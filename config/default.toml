@@ -291,6 +291,10 @@ certificate = true
 certificate_max_coils = 2000
 # Region radii tried, as fractions k/certificate_grid of the no-load coil voltage
 certificate_grid = 400
+# Newton–Kantorovich local uniqueness around the solved point (I.SOL.OPERABILITY_LOCAL_UNIQUENESS)
+kantorovich = true
+# Skip it above this many real coordinates: one sparse solve per coordinate
+kantorovich_max_size = 4000
 
 # ---------------------------------------------------------------------------
 # Thermal-rating inference  (augmentation/thermal.jl)

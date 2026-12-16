@@ -3427,6 +3427,18 @@
       "knowledge_ids": []
     },
     {
+      "code": "I.SOL.OPERABILITY_LOCAL_UNIQUENESS",
+      "severity": "INFO",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "[`check_operability`](@ref): Kantorovich's conditions hold in Float64 at the solved point. With η the size of the Newton correction there, β the infinity norm of the inverse Jacobian and γ a Lipschitz constant of the Jacobian on a ball, βγη ≤ 1/2 gives a solution of the frozen-dispatch equations within the existence radius of the solved point and no other within the uniqueness radius, both in per unit of the voltage bases (largest real or imaginary part of a node voltage change). Raises the tier from `local_regularity` to `local_uniqueness`. Like regularity, it does not identify the high-voltage solution and bounds no margin to collapse (PSK-000020).",
+      "contract_id": null,
+      "knowledge_ids": [
+        "PSK-000020"
+      ]
+    },
+    {
       "code": "I.SOL.OPERABILITY_NO_LOAD_CONNECTED",
       "severity": "INFO",
       "namespace": "SOL",

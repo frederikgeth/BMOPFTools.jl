@@ -25,10 +25,10 @@ function _operability_config(cfg::AbstractDict=_DEFAULT_CONFIG)
     section = _config_section(cfg, "solution", "operability")
     out = Dict{String,Any}()
     for (k, v) in section
-        if k in ("enabled", "certificate")
+        if k in ("enabled", "certificate", "kantorovich")
             v isa Bool || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
                 "`solution.operability.$k` must be true or false, got $(repr(v))"))
-        elseif k == "certificate_max_coils"
+        elseif k in ("certificate_max_coils", "kantorovich_max_size")
             v isa Integer && v >= 0 || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
                 "`solution.operability.$k` must be an integer of at least 0, got $(repr(v))"))
         elseif k == "certificate_grid"
@@ -91,8 +91,17 @@ Returns a dict:
   connects to (spare terminals) carry no equation; they are left out and
   listed in `equilibrium.isolated_nodes`. Equations that cannot be built
   give `not_applicable` with reason `equations_not_constructed`.
-- `tier`: `local_regularity` when the Jacobian is nonsingular, otherwise
-  `none`.
+- `tier`: the strongest statement established at a regular point, in
+  increasing order: `local_regularity` (the Jacobian is nonsingular),
+  `local_uniqueness` (Kantorovich's conditions hold: a solution within
+  `kantorovich.existence_radius` and no other within
+  `kantorovich.uniqueness_radius`, in per unit), `no_load_connected` (the
+  fixed-point certificate holds on a region around the no-load voltages that
+  contains the point). Otherwise `none`. The first two are local and do not
+  identify the high-voltage solution (PSK-000020); a certificate that fails is
+  inconclusive (PSK-000021).
+- `certificate`, `kantorovich`, `tangent`: the blocks of those stages, or
+  `nothing` when they did not run (see the results reference).
 - `regular`: `true`, `false` or `nothing` (not evaluated).
 - `near_singular`: whether the ratio of step 3 is below
   `near_singular_ratio`.
@@ -131,7 +140,7 @@ function _operability_block(; status, tier="none", regular=nothing, reason=nothi
         "reason" => reason, "reasons" => reasons,
         "equilibrium" => nothing, "residual" => nothing, "jacobian" => nothing,
         "critical_buses" => Dict{String,Any}[],
-        "certificate" => nothing, "tangent" => nothing,
+        "certificate" => nothing, "kantorovich" => nothing, "tangent" => nothing,
         "thresholds" => thresholds,
         "knowledge_ids" => copy(_OPERABILITY_ALL_KNOWLEDGE_IDS),
         "does_not_establish" => copy(_OPERABILITY_DOES_NOT_ESTABLISH))
@@ -142,7 +151,7 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
                                t_index::Int=1, config::AbstractDict=_DEFAULT_CONFIG)
     opts = _operability_config(config)
     tol = _solution_tolerances(config)
-    thresholds = Dict{String,Any}(k => v for (k, v) in opts if !(k in ("enabled", "certificate")))
+    thresholds = Dict{String,Any}(k => v for (k, v) in opts if !(k in ("enabled", "certificate", "kantorovich")))
     function indeterminate(reason, message, detail=Dict{String,Any}())
         push!(findings, Finding(WARNING, "W.SOL.OPERABILITY_INDETERMINATE", :operability,
             :network, nothing, message, merge(Dict{String,Any}("reason" => reason), detail)))
@@ -287,6 +296,8 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
     block["tier"] = "local_regularity"
     block["critical_buses"] = _operability_critical_buses(eq, active, jac.vector, opts)
     block["tangent"] = _operability_tangent(eq, V, active, keep, scale, jac.lu, Float64(opts["s_base_VA"]))
+    opts["kantorovich"] &&
+        (block["kantorovich"] = _operability_kantorovich(eq, V, active, scale, jac.lu, opts))
     ratio = jacobian["sigma_min_ratio"]
     block["near_singular"] = ratio === nothing ? nothing : ratio < opts["near_singular_ratio"]
     critical_text = isempty(block["critical_buses"]) ? "" :
@@ -314,8 +325,30 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
         "the high-voltage solution, nor bound the margin to collapse.",
         Dict{String,Any}("sigma_min" => jacobian["sigma_min"],
             "sigma_min_ratio" => ratio, "knowledge_ids" => _OPERABILITY_KNOWLEDGE_IDS)))
+    _kantorovich_findings!(block, findings)
     _certificate_findings!(block, findings)
     return block
+end
+
+# Finding of the Newton–Kantorovich stage, and the tier it raises on a
+# regular point.
+function _kantorovich_findings!(block, findings)
+    nk = block["kantorovich"]
+    (nk isa AbstractDict && nk["outcome"] == "unique") || return
+    block["regular"] === true && block["tier"] == "local_regularity" &&
+        (block["tier"] = "local_uniqueness")
+    push!(findings, Finding(INFO, "I.SOL.OPERABILITY_LOCAL_UNIQUENESS", :operability,
+        :network, nothing,
+        "Kantorovich's conditions hold (Float64) at the solved point: the frozen-dispatch " *
+        "equations have a solution within $(round(nk["existence_radius"]; sigdigits=3)) pu " *
+        "of it and no other within $(round(nk["uniqueness_radius"]; sigdigits=3)) pu " *
+        "(largest real or imaginary part of a node voltage change, in per unit of its " *
+        "voltage base). This does not show that it is the high-voltage solution, nor bound " *
+        "the margin to collapse.",
+        Dict{String,Any}("eta" => nk["eta"], "beta" => nk["beta"], "h" => nk["h"],
+            "existence_radius" => nk["existence_radius"],
+            "uniqueness_radius" => nk["uniqueness_radius"],
+            "knowledge_ids" => _OPERABILITY_KNOWLEDGE_IDS)))
 end
 
 # Findings of the certificate, and the tier it raises.
@@ -331,7 +364,7 @@ function _certificate_findings!(block, findings)
         "candidate_radius" => cert["candidate_radius"], "load_scale_lower_bound" => bound,
         "knowledge_ids" => _CERTIFICATE_KNOWLEDGE_IDS)
     if outcome == "contains_candidate"
-        block["tier"] = "no_load_connected"
+        block["regular"] === true && (block["tier"] = "no_load_connected")
         push!(findings, Finding(INFO, "I.SOL.OPERABILITY_NO_LOAD_CONNECTED", :operability,
             :network, nothing,
             "A sufficient condition holds (Float64): the solved point is the only solution of " *

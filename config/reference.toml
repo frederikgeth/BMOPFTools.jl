@@ -546,6 +546,18 @@ unit = ""
 findings = []
 used_by = ["check_operability"]
 
+["solution.operability.kantorovich"]
+effect = "`true` evaluates Kantorovich's conditions around the solved point when the operability check runs: a solution within a stated per-unit distance of it, and no other within a larger one. Local: it does not identify the high-voltage solution."
+unit = ""
+findings = ["I.SOL.OPERABILITY_LOCAL_UNIQUENESS"]
+used_by = ["check_operability"]
+
+["solution.operability.kantorovich_max_size"]
+effect = "The norm of the inverse Jacobian needs one sparse solve per real coordinate (twice the number of free nodes); above this many coordinates the stage is not assessed (`kantorovich.reason = \"size_budget_exceeded\"`)."
+unit = ""
+findings = []
+used_by = ["check_operability"]
+
 ["solution.operability.n_critical_buses"]
 effect = "Number of buses listed in `critical_buses`, the buses that carry the largest share of the singular vector of the smallest singular value."
 unit = ""

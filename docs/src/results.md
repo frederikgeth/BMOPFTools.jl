@@ -689,6 +689,7 @@ factorizes their Jacobian once. No power flow is solved.
 | `status` | `tier` | Meaning |
 |---|---|---|
 | `evaluated` | `local_regularity` | The Jacobian is nonsingular: the point is a locally isolated solution of these equations (`I.SOL.OPERABILITY_LOCAL_REGULARITY`); `near_singular` says whether the loads have brought its smallest singular value below `near_singular_ratio` of that of the linear part (`W.SOL.JACOBIAN_NEAR_SINGULAR`) |
+| `evaluated` | `local_uniqueness` | Kantorovich's conditions hold at the solved point: a solution lies within `kantorovich.existence_radius` of it and no other within `kantorovich.uniqueness_radius` (`I.SOL.OPERABILITY_LOCAL_UNIQUENESS`) |
 | `evaluated` | `no_load_connected` | The fixed-point certificate holds on a region around the no-load coil voltages that contains the solved point: it is the only solution in a region that also contains the no-load solution (`I.SOL.OPERABILITY_NO_LOAD_CONNECTED`) |
 | `evaluated` | `none` | The Jacobian is singular in Float64 (`W.SOL.JACOBIAN_SINGULAR`) |
 | `indeterminate` | `none` | A voltage is missing, or the reported voltages do not solve these equations within the nodal-balance tolerance (`W.SOL.OPERABILITY_INDETERMINATE`) |
@@ -727,6 +728,29 @@ An `inconclusive` certificate says nothing about whether the network has an
 operating point (PSK-000021). The arithmetic is Float64: "holds" means that
 the sufficient conditions hold when the bounds are evaluated in Float64, not a
 rounding-verified certificate.
+
+`kantorovich` holds the Newton–Kantorovich test, or `null` when
+`solution.operability.kantorovich` is `false` or the point is singular. With
+``\eta`` the infinity norm of the Newton correction at the solved point,
+``\beta`` the infinity norm of the inverse Jacobian there, and ``\gamma`` a
+Lipschitz constant of the Jacobian on a ball of radius ``R``, bounded term by
+term of the load laws, it looks on a geometric grid of ``R`` up to 1 pu for
+``h = \beta\gamma\eta \le 1/2``. Then a solution lies within
+``r_0 = (1 - \sqrt{1 - 2h})/(\beta\gamma)`` of the solved point and no other
+within ``\min(r_1, R)``, ``r_1 = (1 + \sqrt{1 - 2h})/(\beta\gamma)``. Distances
+are the largest change of the real or imaginary part of a node voltage, in per
+unit of its voltage base. Its fields:
+
+| Field | Meaning |
+|---|---|
+| `status` | `assessed`, or `not_assessed` with `reason`: `size_budget_exceeded` (more real coordinates than `kantorovich_max_size`; ``\beta`` needs one sparse solve per coordinate) or `factorization_not_finite` |
+| `outcome` | `unique` (tier `local_uniqueness` unless the certificate raises it further), or `inconclusive` when no ball of the grid satisfies the conditions |
+| `eta`, `beta`, `h`, `ball_radius` | The quantities above, for the ball that gives the largest uniqueness radius |
+| `existence_radius`, `uniqueness_radius` | ``r_0`` and ``\min(r_1, R)`` in per unit |
+
+The statement is local, like regularity: on a two-bus case both solutions
+satisfy the conditions, each with a ball that excludes the other. It does not
+identify the high-voltage solution. The arithmetic is Float64.
 
 `tangent` reports, for a regular point, the first-order change of the per-unit
 voltages per unit of uniform scale of every voltage-dependent injection,

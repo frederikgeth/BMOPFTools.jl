@@ -68,7 +68,7 @@ const CERT_TANGENT_RTOL = 1e-6
         cert = op["certificate"]
         @test cert["outcome"] == "excludes_candidate"
         @test op["regular"] === true            # regular, yet not the certified root
-        @test op["tier"] == "local_regularity"
+        @test op["tier"] in ("local_regularity", "local_uniqueness")   # never no_load_connected
         @test "W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION" in _op_codes(op)
         @test !("I.SOL.OPERABILITY_NO_LOAD_CONNECTED" in _op_codes(op))
         @test cert["candidate_radius"] > cert["radius"]
@@ -79,7 +79,7 @@ const CERT_TANGENT_RTOL = 1e-6
         op = run(λ, 1)
         @test op["regular"] === true
         @test op["certificate"]["outcome"] == "inconclusive"
-        @test op["tier"] == "local_regularity"
+        @test op["tier"] in ("local_regularity", "local_uniqueness")   # never no_load_connected
         @test "I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE" in _op_codes(op)
         # Still a valid lower bound: the threshold, below the current scale.
         @test isapprox(op["certificate"]["load_scale_lower_bound"], λc / λ; rtol=CERT_BOUND_RTOL)
@@ -120,7 +120,7 @@ const CERT_TANGENT_RTOL = 1e-6
             _op_two_bus_result(_op_two_bus_voltage(V0, Z, S, 1)); config=cfg)
         @test op["certificate"]["status"] == "not_assessed"
         @test op["certificate"]["reason"] == "coil_budget_exceeded"
-        @test op["tier"] == "local_regularity"
+        @test op["tier"] in ("local_regularity", "local_uniqueness")   # never no_load_connected
         cfg["solution"]["operability"]["certificate"] = false
         op = check_operability(_op_two_bus(P=real(S), Q=imag(S)),
             _op_two_bus_result(_op_two_bus_voltage(V0, Z, S, 1)); config=cfg)

@@ -147,6 +147,8 @@ Acceptance tolerances and informational checks of `profile_solution` on a suppli
 | `solution.operability.certificate` | `true` | bool | — | `true` evaluates the fixed-point certificate around the no-load voltages when the operability check runs: whether the solved point is the only solution in a region that contains the no-load solution, and a lower bound on the uniform load scale up to which a solution persists there. | `I.SOL.OPERABILITY_NO_LOAD_CONNECTED`, `W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION`, `I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE` | `check_operability` |
 | `solution.operability.certificate_max_coils` | `2000` | integer | — | The certificate needs one sparse solve per loaded coil; above this many coils it is not assessed (`certificate.reason = "coil_budget_exceeded"`). | — | `check_operability` |
 | `solution.operability.certificate_grid` | `400` | integer | — | Number of region radii tried, at k / certificate_grid of each no-load coil voltage, plus the candidate's own radius. A finer grid can only raise the load-scale lower bound. | — | `check_operability` |
+| `solution.operability.kantorovich` | `true` | bool | — | `true` evaluates Kantorovich's conditions around the solved point when the operability check runs: a solution within a stated per-unit distance of it, and no other within a larger one. Local: it does not identify the high-voltage solution. | `I.SOL.OPERABILITY_LOCAL_UNIQUENESS` | `check_operability` |
+| `solution.operability.kantorovich_max_size` | `4000` | integer | — | The norm of the inverse Jacobian needs one sparse solve per real coordinate (twice the number of free nodes); above this many coordinates the stage is not assessed (`kantorovich.reason = "size_budget_exceeded"`). | — | `check_operability` |
 
 ## `[thermal]`: Thermal-rating inference
 
@@ -278,6 +280,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `I.SOL.MULTIPLIER_COMPLEMENTARITY` | `solution.complementarity_rtol` |
 | `I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE` | `solution.operability.certificate` |
 | `I.SOL.OPERABILITY_LOCAL_REGULARITY` | `solution.operability.enabled` |
+| `I.SOL.OPERABILITY_LOCAL_UNIQUENESS` | `solution.operability.kantorovich` |
 | `I.SOL.OPERABILITY_NOT_APPLICABLE` | `solution.operability.enabled` |
 | `I.SOL.OPERABILITY_NO_LOAD_CONNECTED` | `solution.operability.certificate` |
 | `I.SOL.THERMAL_ACTIVE` | `solution.active_fraction` |
@@ -623,6 +626,10 @@ certificate = true
 certificate_max_coils = 2000
 # Region radii tried, as fractions k/certificate_grid of the no-load coil voltage
 certificate_grid = 400
+# Newton–Kantorovich local uniqueness around the solved point (I.SOL.OPERABILITY_LOCAL_UNIQUENESS)
+kantorovich = true
+# Skip it above this many real coordinates: one sparse solve per coordinate
+kantorovich_max_size = 4000
 
 # ---------------------------------------------------------------------------
 # Thermal-rating inference  (augmentation/thermal.jl)
