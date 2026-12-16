@@ -149,6 +149,7 @@ Acceptance tolerances and informational checks of `profile_solution` on a suppli
 | `solution.operability.certificate_grid` | `400` | integer | — | Number of region radii tried, at k / certificate_grid of each no-load coil voltage, plus the candidate's own radius. A finer grid can only raise the load-scale lower bound. | — | `check_operability` |
 | `solution.operability.kantorovich` | `true` | bool | — | `true` evaluates Kantorovich's conditions around the solved point when the operability check runs: a solution within a stated per-unit distance of it, and no other within a larger one. Local: it does not identify the high-voltage solution. | `I.SOL.OPERABILITY_LOCAL_UNIQUENESS` | `check_operability` |
 | `solution.operability.kantorovich_max_size` | `4000` | integer | — | The norm of the inverse Jacobian needs one sparse solve per real coordinate (twice the number of free nodes); above this many coordinates the stage is not assessed (`kantorovich.reason = "size_budget_exceeded"`). | — | `check_operability` |
+| `solution.operability.certificate_exclusion_margin` | `0.001` | float | — | `excludes_candidate` (W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION) needs the candidate to lie more than this fraction of each no-load coil voltage beyond the smallest valid region, which holds the certified solution; closer, the outcome is `inconclusive`, since the candidate solves the equations only within the residual tolerance. | `W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION` | `check_operability` |
 
 ## `[thermal]`: Thermal-rating inference
 
@@ -316,7 +317,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `W.SOL.JACOBIAN_NEAR_SINGULAR` | `solution.operability.enabled`, `solution.operability.near_singular_ratio` |
 | `W.SOL.JACOBIAN_SINGULAR` | `solution.operability.enabled`, `solution.operability.singular_rtol` |
 | `W.SOL.OPERABILITY_INDETERMINATE` | `solution.operability.enabled` |
-| `W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION` | `solution.operability.certificate` |
+| `W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION` | `solution.operability.certificate`, `solution.operability.certificate_exclusion_margin` |
 
 ## Retired keys
 
@@ -630,6 +631,10 @@ certificate_grid = 400
 kantorovich = true
 # Skip it above this many real coordinates: one sparse solve per coordinate
 kantorovich_max_size = 4000
+# Report a candidate as outside the certified region only when it lies more than
+# this fraction of the no-load coil voltage beyond the certified solution; an
+# approximate solution closer than that could be the same solution
+certificate_exclusion_margin = 1e-3
 
 # ---------------------------------------------------------------------------
 # Thermal-rating inference  (augmentation/thermal.jl)

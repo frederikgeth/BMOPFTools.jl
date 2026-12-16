@@ -29,10 +29,10 @@ function _operability_config(cfg::AbstractDict=_DEFAULT_CONFIG)
             v isa Bool || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
                 "`solution.operability.$k` must be true or false, got $(repr(v))"))
         elseif k in ("certificate_max_coils", "kantorovich_max_size")
-            v isa Integer && v >= 0 || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
+            v isa Integer && !(v isa Bool) && v >= 0 || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
                 "`solution.operability.$k` must be an integer of at least 0, got $(repr(v))"))
         elseif k == "certificate_grid"
-            v isa Integer && v >= 2 || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
+            v isa Integer && !(v isa Bool) && v >= 2 || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
                 "`solution.operability.$k` must be an integer of at least 2, got $(repr(v))"))
         elseif k in ("max_iterations", "n_critical_buses")
             v isa Integer && !(v isa Bool) && v >= 1 || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
@@ -359,17 +359,22 @@ function _certificate_findings!(block, findings)
     bound = cert["load_scale_lower_bound"]
     bound_text = bound === nothing ? "" :
         " A unique solution persists in one such region for every uniform scale of the " *
-        "voltage-dependent injections up to $(round(bound; sigdigits=4)) times the solved one."
+        "voltage-dependent injections below $(round(bound; sigdigits=4)) times the solved one."
     detail = Dict{String,Any}("outcome" => outcome, "radius" => cert["radius"],
         "candidate_radius" => cert["candidate_radius"], "load_scale_lower_bound" => bound,
+        "distance_lower_bound" => cert["distance_lower_bound"],
         "knowledge_ids" => _CERTIFICATE_KNOWLEDGE_IDS)
     if outcome == "contains_candidate"
-        block["regular"] === true && (block["tier"] = "no_load_connected")
+        # A contraction around the candidate makes the Jacobian nonsingular,
+        # so this pairing signals a numerical problem: raise nothing.
+        block["regular"] === true || return
+        block["tier"] = "no_load_connected"
         push!(findings, Finding(INFO, "I.SOL.OPERABILITY_NO_LOAD_CONNECTED", :operability,
             :network, nothing,
-            "A sufficient condition holds (Float64): the solved point is the only solution of " *
-            "the frozen-dispatch equations within $(round(100 * cert["radius"]; sigdigits=3)) % " *
-            "of the no-load coil voltages, a region that contains the no-load solution." *
+            "A sufficient condition holds (Float64): the frozen-dispatch equations have exactly " *
+            "one solution within $(round(100 * cert["radius"]; sigdigits=3)) % of the no-load " *
+            "coil voltages, a region connected to the no-load solution, and the solved point " *
+            "lies in it (within the residual tolerance, it approximates that solution)." *
             bound_text * " The statement holds for this model and region only.", detail))
     elseif outcome == "excludes_candidate"
         push!(findings, Finding(WARNING, "W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION",
@@ -377,7 +382,9 @@ function _certificate_findings!(block, findings)
             "A sufficient condition holds (Float64) on a region within " *
             "$(round(100 * cert["radius"]; sigdigits=3)) % of the no-load coil voltages, which " *
             "then holds exactly one solution; the solved point lies " *
-            "$(round(100 * cert["candidate_radius"]; sigdigits=3)) % from them, outside it. " *
+            "$(round(100 * cert["candidate_radius"]; sigdigits=3)) % from them, outside it and at " *
+            "least $(round(100 * cert["distance_lower_bound"]; sigdigits=3)) % from the certified " *
+            "solution (weighted by the no-load coil voltage). " *
             "If the solved point solves the equations, it is a different solution from the one " *
             "connected to no load, for example a low-voltage solution.", detail))
     else
