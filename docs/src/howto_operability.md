@@ -28,7 +28,10 @@ server, pass `operability = true` to
 
 ## Read the result
 
-Read `status` first, then `tier`:
+`op["summary"]["headline"]` states the answer of every stage in one paragraph;
+the rest of `summary` holds the same answers as fields (see
+[Operability report reference](@ref operability-reference-summary)). For the
+detail, read `status` first, then `tier`:
 
 - `status == "not_applicable"`: the case is outside the scope of the
   frozen-dispatch equations; `reasons` says why (for example a DC network).
@@ -125,14 +128,53 @@ net["line"]["l1"]["i_max"] = [80.0]
 margins = check_operability(net, result(voltage(roots[1])))["limit_margins"]
 load = only(d for d in margins["directions"] if d["direction"] == "load")
 @assert load["increase"]["limit_kind"] == "v_min" && !load["increase"]["violated"]
-(limit = load["increase"]["limit_kind"], extra_load = load["increase"]["delta"])
+(limit = load["increase"]["limit_kind"], extra_load = load["increase"]["delta"],
+ far = load["increase"]["beyond_horizon"])
 ```
 
 Here the load can grow by about that fraction before the voltage at bus `l`
 reaches 190 V. The value extrapolates the tangent at the solved point to
 first order: it is accurate for small margins and an estimate for large ones,
-not a certified margin. The `ibr_active_power` direction answers the same
-question for more IBR export, the usual cause of overvoltage on LV feeders.
+not a certified margin. `beyond_horizon` marks a margin larger than
+`limit_margin_horizon`, where the value only says that the limit is far.
+
+The `ibr_active_power` direction answers the same question for more IBR
+export, the usual cause of overvoltage on LV feeders. Add a rooftop PV unit
+exporting 6 kW at bus `l` (the load at that bus draws less, so the case
+solves with a high voltage), declare a `v_max`, and read the first limit as
+the export grows, the unit's grid strength and its reserve:
+
+```@example operability
+pv_net = deepcopy(net)
+pv_net["bus"]["l"]["v_max"] = [245.0]
+pv_net["load"]["ld"]["p_nom"] = [1_000.0]; pv_net["load"]["ld"]["q_nom"] = [400.0]
+pv_net["ibr"] = Dict{String,Any}("pv" => Dict{String,Any}("bus" => "l",
+    "terminal_map" => ["a", "n"], "topology" => "SINGLE_PHASE", "s_max" => [7_000.0],
+    "p_min" => [0.0], "p_max" => [6_000.0], "q_min" => [-3_000.0], "q_max" => [3_000.0]))
+P, Q = 6_000.0, 0.0
+S_net = complex(1_000.0, 400.0) - complex(P, Q)   # net demand at bus l
+c_pv = real(Z * conj(S_net))
+m2 = ((V0^2 - 2c_pv) + sqrt((V0^2 - 2c_pv)^2 - 4abs2(Z) * abs2(S_net))) / 2
+V_pv = (m2 + conj(Z) * S_net) / V0
+pv_result = result(V_pv)
+pv_result["ibr"] = Dict{String,Any}("pv" => Dict{String,Any}("a" => Dict{String,Any}("pg" => P, "qg" => Q)))
+pv = check_operability(pv_net, pv_result)
+export_ = only(d for d in pv["limit_margins"]["directions"] if d["direction"] == "ibr_active_power")
+@assert export_["increase"]["limit_kind"] == "v_max" && !export_["increase"]["violated"]
+coil = only(pv["regulation_reserve"]["coils"])
+@assert coil["q_absorb_reserve_var"] ≈ 3_000.0   # q_min binds before the rating circle √(7000² − 6000²)
+(first_limit = export_["increase"]["limit_kind"], extra_export = export_["increase"]["delta"],
+ scr = only(pv["grid_strength"]["ibrs"])["scr"], q_absorb_var = coil["q_absorb_reserve_var"])
+```
+
+```@example operability
+pv["summary"]["headline"]
+```
+
+The export can grow by that fraction before bus `l` reaches 245 V. The unit
+can still absorb 3 kvar to pull the voltage down, its `q_min`; the rating
+circle would allow 3.6 kvar at 6 kW. The short-circuit ratio counts only the
+line impedance, since the source is ideal.
 
 ## Read the grid strength
 
@@ -146,10 +188,11 @@ source bus with the upstream impedance) for a realistic value.
 ## Read the regulation reserve
 
 `regulation_reserve` lists the free taps with their position in the range,
-and each IBR coil with the reactive power it can still inject or absorb, the
-active power it can still shed, the limits that bind and, under a Volt-var
-law, whether the law is `responsive`, in its `deadband` or saturated. When a
-tap is at a bound, an IBR at a reactive or rating limit, or a Volt-var law
+and each generator and IBR coil with the reactive power it can still inject
+or absorb, the active power it can still shed or add (up to `p_max`, or a
+binding Volt-watt cap), the limits that bind and, under a Volt-var law,
+whether the law is `responsive`, in its `deadband` or saturated. When a tap
+is at a bound, a coil at a reactive or rating limit, or a Volt-var law
 saturated, the check raises `I.SOL.OPERABILITY_REGULATION_RESERVE`. Start
 from `regulation_reserve["summary"]` for the totals.
 
@@ -168,6 +211,8 @@ to change:
   weak.
 - `limit_margins`, `grid_strength` and `regulation_reserve`: set `false` to
   skip those stages.
-- `reserve_rtol`: how close to a bound a tap or an IBR counts as at it.
+- `reserve_rtol`: how close to a bound a tap or a coil counts as at it.
+- `limit_margin_horizon`: the margin above which a first-order estimate is
+  marked `beyond_horizon`.
 - `s_base_VA`: the power base of the reported singular values. The verdict
   does not depend on it.

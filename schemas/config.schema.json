@@ -603,6 +603,11 @@
               "default": true,
               "description": "Report, for the load and the IBR-export directions, the first voltage or line-current limit reached when the scaled quantity grows or shrinks from its solved value, extrapolated to first order along the tangent at a regular point (one sparse solve per direction); `false` skips it. Not a certified margin."
             },
+            "limit_margin_horizon": {
+              "type": "number",
+              "default": 0.5,
+              "description": "A limit margin larger than this fraction of the scaled quantity is reported with `beyond_horizon = true`: the first-order estimate's error grows with the square of the margin, so beyond it the value only says that the limit is far. A choice, not a derived bound."
+            },
             "grid_strength": {
               "type": "boolean",
               "default": true,
@@ -621,7 +626,7 @@
             "regulation_reserve": {
               "type": "boolean",
               "default": true,
-              "description": "Report which voltage-regulating devices can still act: the position of each free tap in its range, the reactive and active power each IBR coil can still inject, absorb, shed or add, the limits that bind, and whether a Volt-var law is responsive, in its deadband or beyond its curve; `false` skips it."
+              "description": "Report which voltage-regulating devices can still act: the position of each free tap in its range, the reactive and active power each generator and IBR coil can still inject, absorb, shed or add (up to `p_max` or a lower Volt-watt cap), the limits that bind, and whether a Volt-var law is responsive, in its deadband or beyond its curve; `false` skips it."
             },
             "reserve_rtol": {
               "type": "number",

@@ -153,10 +153,11 @@ Acceptance tolerances and informational checks of `profile_solution` on a suppli
 | `solution.operability.controllers` | `"droop"` | string | — | `"droop"` replaces the solved reactive power of each IBR coil under Volt-var with the law the OPF modeled (the result's `modeled_volt_var`, smoothing included), and its solved active power with the Volt-watt cap (`modeled_volt_watt`) where the cap binds alone; a law that monitors a voltage other than the coil's own, that the result does not record, or whose cap binds together with `p_max` or the rating stays frozen and is listed in `equilibrium.provenance.droop_laws_frozen`. `"frozen"` holds every setpoint at its solved value. | `I.SOL.OPERABILITY_CONTROLLERS_FROZEN` | `check_operability` |
 | `solution.operability.droop_binding_rtol` | `0.0001` | float | — | A Volt-watt cap counts as binding, and is closed on, when the solved active power lies within this fraction of the cap (and at least 1 W) of it; the same margin to `p_max` or the apparent-power rating marks the cap as binding together with that limit, and the law stays frozen. | — | `check_operability` |
 | `solution.operability.limit_margins` | `true` | bool | — | Report, for the load and the IBR-export directions, the first voltage or line-current limit reached when the scaled quantity grows or shrinks from its solved value, extrapolated to first order along the tangent at a regular point (one sparse solve per direction); `false` skips it. Not a certified margin. | `I.SOL.OPERABILITY_LIMIT_MARGIN` | `check_operability` |
+| `solution.operability.limit_margin_horizon` | `0.5` | float | — | A limit margin larger than this fraction of the scaled quantity is reported with `beyond_horizon = true`: the first-order estimate's error grows with the square of the margin, so beyond it the value only says that the limit is far. A choice, not a derived bound. | `I.SOL.OPERABILITY_LIMIT_MARGIN` | `check_operability` |
 | `solution.operability.grid_strength` | `true` | bool | — | Report the Thevenin impedance, short-circuit power and short-circuit ratio of each IBR from the passive network with the loads removed; `false` skips it. Voltage sources are ideal, so only the impedance modeled in the case counts. | `W.SOL.OPERABILITY_WEAK_GRID` | `check_operability` |
 | `solution.operability.grid_strength_max_ibrs` | `2000` | integer | — | Skip the grid-strength stage when the case has more IBRs than this; it takes one sparse solve per IBR. | — | `check_operability` |
 | `solution.operability.scr_min` | `3` | float | — | Raise `W.SOL.OPERABILITY_WEAK_GRID` for an IBR whose short-circuit ratio is below this value. | `W.SOL.OPERABILITY_WEAK_GRID` | `check_operability` |
-| `solution.operability.regulation_reserve` | `true` | bool | — | Report which voltage-regulating devices can still act: the position of each free tap in its range, the reactive and active power each IBR coil can still inject, absorb, shed or add, the limits that bind, and whether a Volt-var law is responsive, in its deadband or beyond its curve; `false` skips it. | `I.SOL.OPERABILITY_REGULATION_RESERVE` | `check_operability` |
+| `solution.operability.regulation_reserve` | `true` | bool | — | Report which voltage-regulating devices can still act: the position of each free tap in its range, the reactive and active power each generator and IBR coil can still inject, absorb, shed or add (up to `p_max` or a lower Volt-watt cap), the limits that bind, and whether a Volt-var law is responsive, in its deadband or beyond its curve; `false` skips it. | `I.SOL.OPERABILITY_REGULATION_RESERVE` | `check_operability` |
 | `solution.operability.reserve_rtol` | `0.001` | float | — | A tap bound binds within this fraction of the tap range; an IBR bound binds within this fraction of the coil's largest rating or bound (at least 1 W or var). | `I.SOL.OPERABILITY_REGULATION_RESERVE` | `check_operability` |
 
 ## `[thermal]`: Thermal-rating inference
@@ -289,7 +290,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `I.SOL.MULTIPLIER_COMPLEMENTARITY` | `solution.complementarity_rtol` |
 | `I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE` | `solution.operability.certificate` |
 | `I.SOL.OPERABILITY_CONTROLLERS_FROZEN` | `solution.operability.controllers` |
-| `I.SOL.OPERABILITY_LIMIT_MARGIN` | `solution.operability.limit_margins` |
+| `I.SOL.OPERABILITY_LIMIT_MARGIN` | `solution.operability.limit_margins`, `solution.operability.limit_margin_horizon` |
 | `I.SOL.OPERABILITY_LOCAL_REGULARITY` | `solution.operability.enabled` |
 | `I.SOL.OPERABILITY_LOCAL_UNIQUENESS` | `solution.operability.kantorovich` |
 | `I.SOL.OPERABILITY_NOT_APPLICABLE` | `solution.operability.enabled` |
@@ -657,6 +658,10 @@ droop_binding_rtol = 1e-4
 # First limits reached along the load and IBR-export directions, to first order
 # from the solved point; one sparse solve per direction (I.SOL.OPERABILITY_LIMIT_MARGIN)
 limit_margins = true
+# Mark a margin larger than this fraction of the scaled quantity as beyond the
+# range where the first-order estimate can be read (its error grows with the
+# square of the margin); a choice, not a derived bound
+limit_margin_horizon = 0.5
 # Short-circuit ratio of each IBR from the passive network (W.SOL.OPERABILITY_WEAK_GRID);
 # one sparse solve per IBR
 grid_strength = true

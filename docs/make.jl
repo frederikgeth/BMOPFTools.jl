@@ -187,12 +187,10 @@ makedocs(
             "Guide & reference" => [
                 "Run, control and extend a solve" => "howto_opf.md",
                 "Tabulate, export and plot a result" => "howto_results.md",
-                "Check the operability of a solution" => "howto_operability.md",
                 "Solver guide" => "solvers.md",
                 "Choosing an objective" => "objectives.md",
                 "OPF model" => "opf.md",
                 "Transformer equations in the OPF" => "opf_transformers.md",
-                "Operability of a solved point" => "operability_explained.md",
             ],
             "Prices" => [
                 "Marginal prices at electrical ports" => "dlmp_explained.md",
@@ -216,9 +214,12 @@ makedocs(
             "Diagnosing infeasibility" => "tutorial_infeasibility.md",
             "Is the local optimum global?" => "tutorial_global_bounds.md",
             "Solution projection & power-flow comparison" => "solution_projection.md",
+            "Check the operability of a solution" => "howto_operability.md",
+            "Operability of a solved point" => "operability_explained.md",
             "Trusting the solver" => "bounds/solver_trust.md",
             "Diagnosing a formulation" => "bounds/diagnostics.md",
             "OPF result dictionary" => "results.md",
+            "Operability report reference" => "operability_reference.md",
             "OPF solution exchange file" => "solution_file_reference.md",
         ],
         # How the engine itself is tested: methods, evidence and gaps. The

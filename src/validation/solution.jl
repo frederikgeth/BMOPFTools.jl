@@ -49,6 +49,59 @@ function _rating_at(v, k::Int)::Union{Float64,Nothing}
     nothing
 end
 
+# The bus voltage limits a case declares, one entry per limited quantity:
+# `flavour` "v" (phase terminal `a` to earth, `v_min`/`v_max`), "vpn" (phase
+# `a` to the bus neutral `b`, `vpn_min`/`vpn_max`) or "vpp" (phase pair
+# `a`-`b`, `vpp_min`/`vpp_max`). Per-phase arrays follow the phase terminals
+# in `terminal_names` order, neutral and earth excluded; pair arrays follow
+# the upper triangle (i < j) of that order, so a pair index never shifts. A
+# scalar applies to every entry. Ordered v, then vpn, then vpp.
+function _bus_voltage_limits(net, earth=_earth_labels(net))
+    E = @NamedTuple{bus::String, flavour::String, a::String, b::Union{String,Nothing},
+                    label::String, lb::Any, ub::Any}
+    out = E[]
+    at(v, k) = v isa AbstractVector ? get(v, k, nothing) : v
+    buses = get(net, "bus", Dict())
+    phases_of(bus, nt) = [string(t) for t in get(bus, "terminal_names", String[])
+                          if t != nt && !(t in earth)]
+    for (kmin, kmax, flavour) in (("v_min", "v_max", "v"), ("vpn_min", "vpn_max", "vpn"))
+        for (bid, bus) in buses
+            bus isa Dict || continue
+            lo = get(bus, kmin, nothing); hi = get(bus, kmax, nothing)
+            lo === nothing && hi === nothing && continue
+            nt = _neutral_terminal(bus)
+            flavour == "vpn" && nt === nothing && continue
+            for (k, t) in enumerate(phases_of(bus, nt))
+                push!(out, (bus=string(bid), flavour=flavour, a=t,
+                            b=flavour == "v" ? nothing : nt, label=t,
+                            lb=at(lo, k), ub=at(hi, k)))
+            end
+        end
+    end
+    for (bid, bus) in buses
+        bus isa Dict || continue
+        lo = get(bus, "vpp_min", nothing); hi = get(bus, "vpp_max", nothing)
+        lo === nothing && hi === nothing && continue
+        ph = phases_of(bus, _neutral_terminal(bus))
+        idx = 0
+        for i in eachindex(ph), j in (i + 1):length(ph)
+            idx += 1
+            push!(out, (bus=string(bid), flavour="vpp", a=ph[i], b=ph[j],
+                        label="$(ph[i])-$(ph[j])", lb=at(lo, idx), ub=at(hi, idx)))
+        end
+    end
+    out
+end
+
+# The current rating of conductor `k` of a line: the line's `i_max` over its
+# linecode's. `nothing` when neither declares one.
+function _line_conductor_i_max(line, linecodes, k::Int)
+    lcid = get(line, "linecode", nothing)
+    lc = lcid isa String ? get(linecodes, lcid, Dict()) : Dict()
+    lim = _rating_at(get(line, "i_max", nothing), k)
+    lim === nothing ? _rating_at(get(lc, "i_max", nothing), k) : lim
+end
+
 # Recursively collect the dotted paths of every non-finite Number anywhere in a
 # result tree, regardless of nesting depth (bus/line terminals, transformer
 # per-winding dicts, capacitor "terminals" + scalar "q", loss sub-dicts, …).
@@ -958,144 +1011,50 @@ function solution_check(net::Dict{String,Any},
     n_volt_viol   = 0
     n_volt_active = 0
 
-    # ── Voltage magnitude bounds (v_min / v_max) ─────────────────────────────
-    # Per-phase arrays (phase-to-ground), one entry per phase terminal in
-    # terminal_names order; index k corresponds to the k-th phase terminal.
-    for (bid, bus) in buses
-        bus isa Dict || continue
-        v_min = get(bus, "v_min", nothing)
-        v_max = get(bus, "v_max", nothing)
-        v_min === nothing && v_max === nothing && continue
-        t_res = get(bus_res, bid, nothing)
+    # ── Voltage magnitude bounds: v (phase to earth), vpn, vpp ─────────────────
+    # The limits come from `_bus_voltage_limits`, the definition the operability
+    # limit margins share. v reads the reported magnitude `vm`; vpn and vpp the
+    # rectangular parts.
+    for e in _bus_voltage_limits(net, earth)
+        t_res = get(bus_res, e.bus, nothing)
         t_res isa Dict || continue
-        nt = _neutral_terminal(bus)
-
-        term_names = Vector{String}(get(bus, "terminal_names", String[]))
-        phase_ts_ordered = [t for t in term_names if t != nt && !(t in earth)]
-
-        for (k, t) in enumerate(phase_ts_ordered)
-            haskey(t_res, t) || continue
-            tvals = t_res[t]
-            tvals isa Dict || continue
-            vm = get(tvals, "vm", NaN)
-            isfinite(vm) || continue
-            lb = v_min isa AbstractVector ? get(v_min, k, nothing) : v_min
-            ub = v_max isa AbstractVector ? get(v_max, k, nothing) : v_max
-            viol, act = _bound_status(vm, lb, ub)
-            if viol
-                n_volt_viol += 1
-                push!(findings, Finding(ERROR, "E.SOL.VOLT_VIOLATION", :solution, :bus, bid,
-                    "Bus '$bid' terminal '$t': vm=$(_fmt_v(vm)) violates " *
+        haskey(t_res, e.a) || continue
+        va = t_res[e.a]; va isa Dict || continue
+        bid = e.bus; lb = e.lb; ub = e.ub
+        if e.flavour == "v"
+            value = get(va, "vm", NaN)
+        else
+            vb = get(t_res, e.b, nothing); vb isa Dict || continue
+            dvr = get(va, "vr", NaN) - get(vb, "vr", NaN)
+            dvi = get(va, "vi", NaN) - get(vb, "vi", NaN)
+            value = sqrt(dvr^2 + dvi^2)
+        end
+        isfinite(value) || continue
+        viol, act = _bound_status(value, lb, ub)
+        (viol || act) || continue
+        viol ? (n_volt_viol += 1) : (n_volt_active += 1)
+        code = viol ? "E.SOL.VOLT_VIOLATION" : "I.SOL.VOLT_ACTIVE"
+        sev = viol ? ERROR : INFO
+        if e.flavour == "v"
+            msg = viol ? "Bus '$bid' terminal '$(e.a)': vm=$(_fmt_v(value)) violates " *
                     "[$(lb === nothing ? "−∞" : _fmt_v(Float64(lb))), " *
-                    "$(ub === nothing ? "+∞" : _fmt_v(Float64(ub)))].",
-                    Dict{String,Any}("bus"=>bid,"terminal"=>t,"vm"=>vm,
-                                     "v_min"=>lb,"v_max"=>ub,"flavour"=>"vm")))
-            elseif act
-                n_volt_active += 1
-                push!(findings, Finding(INFO, "I.SOL.VOLT_ACTIVE", :solution, :bus, bid,
-                    "Bus '$bid' terminal '$t': vm=$(_fmt_v(vm)) is within 1 % of a " *
-                    "voltage bound (active constraint).",
-                    Dict{String,Any}("bus"=>bid,"terminal"=>t,"vm"=>vm,
-                                     "v_min"=>lb,"v_max"=>ub,"flavour"=>"vm")))
-            end
+                    "$(ub === nothing ? "+∞" : _fmt_v(Float64(ub)))]." :
+                  "Bus '$bid' terminal '$(e.a)': vm=$(_fmt_v(value)) is within 1 % of a " *
+                    "voltage bound (active constraint)."
+            detail = Dict{String,Any}("bus"=>bid,"terminal"=>e.a,"vm"=>value,
+                                      "v_min"=>lb,"v_max"=>ub,"flavour"=>"vm")
+        elseif e.flavour == "vpn"
+            msg = "Bus '$bid' terminal '$(e.a)': |Vpn|=$(_fmt_v(value)) " *
+                  (viol ? "violates vpn bounds." : "is near a vpn bound.")
+            detail = Dict{String,Any}("bus"=>bid,"terminal"=>e.a,"vpn"=>value,
+                                      "vpn_min"=>lb,"vpn_max"=>ub,"flavour"=>"vpn")
+        else
+            msg = "Bus '$bid' phase pair $(e.label): |Vpp|=$(_fmt_v(value)) " *
+                  (viol ? "violates vpp bounds." : "is near a vpp bound.")
+            detail = Dict{String,Any}("bus"=>bid,"pair"=>e.label,"vpp"=>value,
+                                      "vpp_min"=>lb,"vpp_max"=>ub,"flavour"=>"vpp")
         end
-    end
-
-    # ── Phase-to-neutral voltage bounds (vpn_min / vpn_max) ──────────────────
-    # vpn_min/vpn_max are per-phase arrays ordered by terminal_names phase order.
-    # Index k in the bound array corresponds to the k-th phase terminal.
-    for (bid, bus) in buses
-        bus isa Dict || continue
-        vpn_min = get(bus, "vpn_min", nothing)
-        vpn_max = get(bus, "vpn_max", nothing)
-        vpn_min === nothing && vpn_max === nothing && continue
-        t_res = get(bus_res, bid, nothing)
-        t_res isa Dict || continue
-        nt = _neutral_terminal(bus)
-        nt === nothing && continue
-        vr_n = get(get(t_res, nt, Dict()), "vr", NaN)
-        vi_n = get(get(t_res, nt, Dict()), "vi", NaN)
-        isfinite(vr_n) && isfinite(vi_n) || continue
-
-        # Phase terminals in terminal_names order (neutral excluded)
-        term_names = Vector{String}(get(bus, "terminal_names", String[]))
-        phase_ts_ordered = [t for t in term_names if t != nt && !(t in earth)]
-
-        for (k, t) in enumerate(phase_ts_ordered)
-            haskey(t_res, t) || continue
-            tvals = t_res[t]
-            tvals isa Dict || continue
-            vr_t = get(tvals, "vr", NaN); vi_t = get(tvals, "vi", NaN)
-            isfinite(vr_t) && isfinite(vi_t) || continue
-            vpn = sqrt((vr_t - vr_n)^2 + (vi_t - vi_n)^2)
-            # Index into per-phase bound arrays; fall back to scalar for
-            # backward-compatibility with hand-written files that use a scalar.
-            lb = vpn_min isa AbstractVector ? get(vpn_min, k, nothing) : vpn_min
-            ub = vpn_max isa AbstractVector ? get(vpn_max, k, nothing) : vpn_max
-            viol, act = _bound_status(vpn, lb, ub)
-            if viol
-                n_volt_viol += 1
-                push!(findings, Finding(ERROR, "E.SOL.VOLT_VIOLATION", :solution, :bus, bid,
-                    "Bus '$bid' terminal '$t': |Vpn|=$(_fmt_v(vpn)) violates vpn bounds.",
-                    Dict{String,Any}("bus"=>bid,"terminal"=>t,"vpn"=>vpn,
-                                     "vpn_min"=>lb,"vpn_max"=>ub,"flavour"=>"vpn")))
-            elseif act
-                n_volt_active += 1
-                push!(findings, Finding(INFO, "I.SOL.VOLT_ACTIVE", :solution, :bus, bid,
-                    "Bus '$bid' terminal '$t': |Vpn|=$(_fmt_v(vpn)) is near a vpn bound.",
-                    Dict{String,Any}("bus"=>bid,"terminal"=>t,"vpn"=>vpn,
-                                     "vpn_min"=>lb,"vpn_max"=>ub,"flavour"=>"vpn")))
-            end
-        end
-    end
-
-    # ── Phase-to-phase voltage bounds (vpp_min / vpp_max) ────────────────────
-    # vpp_min/vpp_max are per-pair arrays. Pairs are enumerated in the same
-    # order as the upper triangle of phase terminals in terminal_names order:
-    # (ts[1],ts[2]), (ts[1],ts[3]), (ts[2],ts[3]), i.e. i < j in terminal order.
-    for (bid, bus) in buses
-        bus isa Dict || continue
-        vpp_min = get(bus, "vpp_min", nothing)
-        vpp_max = get(bus, "vpp_max", nothing)
-        vpp_min === nothing && vpp_max === nothing && continue
-        t_res = get(bus_res, bid, nothing)
-        t_res isa Dict || continue
-        nt = _neutral_terminal(bus)
-        term_names = Vector{String}(get(bus, "terminal_names", String[]))
-        # Enumerate pairs over the FULL phase list (i<j); the pair index must
-        # match the producer/OPF, so a terminal absent from the result is skipped
-        # without shifting the index (see _add_bus_limit_constraints!).
-        phase_ts_ordered = [t for t in term_names if t != nt && !(t in earth)]
-        length(phase_ts_ordered) < 2 && continue
-
-        pair_idx = 0
-        for i in eachindex(phase_ts_ordered), j in (i+1):length(phase_ts_ordered)
-            pair_idx += 1
-            ta = phase_ts_ordered[i]; tb = phase_ts_ordered[j]
-            (haskey(t_res, ta) && haskey(t_res, tb)) || continue
-            va = t_res[ta]; vb = t_res[tb]
-            dvr = get(va,"vr",NaN) - get(vb,"vr",NaN)
-            dvi = get(va,"vi",NaN) - get(vb,"vi",NaN)
-            isfinite(dvr) && isfinite(dvi) || continue
-            vpp = sqrt(dvr^2 + dvi^2)
-            lb = vpp_min isa AbstractVector ? get(vpp_min, pair_idx, nothing) : vpp_min
-            ub = vpp_max isa AbstractVector ? get(vpp_max, pair_idx, nothing) : vpp_max
-            viol, act = _bound_status(vpp, lb, ub)
-            pair = "$ta-$tb"
-            if viol
-                n_volt_viol += 1
-                push!(findings, Finding(ERROR, "E.SOL.VOLT_VIOLATION", :solution, :bus, bid,
-                    "Bus '$bid' phase pair $pair: |Vpp|=$(_fmt_v(vpp)) violates vpp bounds.",
-                    Dict{String,Any}("bus"=>bid,"pair"=>pair,"vpp"=>vpp,
-                                     "vpp_min"=>lb,"vpp_max"=>ub,"flavour"=>"vpp")))
-            elseif act
-                n_volt_active += 1
-                push!(findings, Finding(INFO, "I.SOL.VOLT_ACTIVE", :solution, :bus, bid,
-                    "Bus '$bid' phase pair $pair: |Vpp|=$(_fmt_v(vpp)) is near a vpp bound.",
-                    Dict{String,Any}("bus"=>bid,"pair"=>pair,"vpp"=>vpp,
-                                     "vpp_min"=>lb,"vpp_max"=>ub,"flavour"=>"vpp")))
-            end
-        end
+        push!(findings, Finding(sev, code, :solution, :bus, bid, msg, detail))
     end
 
     # ── Sequence voltage bounds (vpos / vneg / vzero) ────────────────────────
@@ -1337,8 +1296,7 @@ function solution_check(net::Dict{String,Any},
 
             # i_max: line field takes precedence over linecode field. A scalar
             # rating applies to every conductor (a vector, per conductor).
-            i_lim = _rating_at(i_max_ln, k)
-            i_lim === nothing && (i_lim = _rating_at(i_max_lc, k))
+            i_lim = _line_conductor_i_max(line, linecodes, k)
 
             if i_lim !== nothing
                 viol, act = _bound_status(Float64(cm), nothing, i_lim)

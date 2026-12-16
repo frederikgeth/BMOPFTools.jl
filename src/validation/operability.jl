@@ -98,7 +98,8 @@ function _limit_margin_finding!(findings, margins)
         where_ = haskey(r, "line") ? "line $(r["line"]) $(r["terminal"]) ($(r["side"]) end)" :
                  "bus $(r["bus"]) $(get(r, "terminal", get(r, "pair", "")))"
         push!(parts, "$(d["direction"]) $(sense): $(r["limit_kind"]) at $where_ after " *
-                     "$(round(100 * r["delta"]; sigdigits=3)) %")
+                     "$(round(100 * r["delta"]; sigdigits=3)) %" *
+                     (r["beyond_horizon"] ? " (beyond the first-order horizon: far, value unreliable)" : ""))
     end
     isempty(parts) && return
     push!(findings, Finding(INFO, "I.SOL.OPERABILITY_LIMIT_MARGIN", :operability, :network, nothing,
@@ -219,6 +220,7 @@ function _operability_block(; status, tier="none", regular=nothing, reason=nothi
         "critical_buses" => Dict{String,Any}[],
         "certificate" => nothing, "kantorovich" => nothing, "tangent" => nothing,
         "limit_margins" => nothing, "grid_strength" => nothing, "regulation_reserve" => nothing,
+        "summary" => nothing,
         "thresholds" => thresholds,
         "knowledge_ids" => copy(_OPERABILITY_ALL_KNOWLEDGE_IDS),
         "does_not_establish" => copy(_OPERABILITY_DOES_NOT_ESTABLISH))
@@ -237,7 +239,101 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
         block["regulation_reserve"] = _operability_regulation_reserve(working, result, opts)
         _regulation_reserve_finding!(findings, block["regulation_reserve"])
     end
+    block["summary"] = _operability_summary(block)
     block
+end
+
+const _TIER_TEXT = Dict("none" => "no tier", "local_regularity" => "locally regular",
+    "local_uniqueness" => "locally unique (Kantorovich)",
+    "no_load_connected" => "connected to the no-load solution (certificate)")
+
+_summary_place(r) = haskey(r, "line") ? "line $(r["line"]) $(r["terminal"]) ($(r["side"]) end)" :
+    "bus $(r["bus"]) $(get(r, "terminal", get(r, "pair", "")))"
+
+# The answers of every stage in one place, for a reader who starts here: the
+# tier, the closure, the first limits, the weakest IBR connection and the
+# exhausted regulation, with a one-paragraph headline.
+function _operability_summary(block)
+    s = Dict{String,Any}("status" => block["status"], "tier" => block["tier"],
+        "closure" => block["closure"], "first_limits" => Dict{String,Any}[],
+        "certified_injection_scale" => nothing, "weakest_ibr" => nothing, "n_weak_ibrs" => 0,
+        "regulation" => nothing, "n_droop_laws_closed" => 0, "n_droop_laws_frozen" => 0,
+        "headline" => "")
+    eq = block["equilibrium"]
+    if eq isa AbstractDict
+        prov = get(eq, "provenance", Dict())
+        s["n_droop_laws_frozen"] = length(get(prov, "droop_laws_frozen", []))
+        s["n_droop_laws_closed"] = count(l -> get(l, "reason", nothing) == "closed",
+                                         get(prov, "droop_laws", []))
+    end
+    lm = block["limit_margins"]
+    if lm isa AbstractDict && lm["status"] == "assessed"
+        for d in lm["directions"], sense in ("increase", "decrease")
+            r = d[sense]; r === nothing && continue
+            push!(s["first_limits"], Dict{String,Any}("direction" => d["direction"], "sense" => sense,
+                "limit_kind" => r["limit_kind"], "location" => _summary_place(r),
+                "delta" => r["delta"], "scale" => r["scale"], "beyond_horizon" => r["beyond_horizon"],
+                "violated" => r["violated"]))
+        end
+    end
+    cert = block["certificate"]
+    cert isa AbstractDict && (s["certified_injection_scale"] = cert["load_scale_lower_bound"])
+    gs = block["grid_strength"]
+    if gs isa AbstractDict && gs["status"] == "assessed"
+        rated = [r for r in gs["ibrs"] if r["scr"] isa Real]
+        if !isempty(rated)
+            w = rated[argmin([r["scr"] for r in rated])]
+            s["weakest_ibr"] = Dict{String,Any}("ibr" => w["ibr"], "scr" => w["scr"])
+            s["n_weak_ibrs"] = count(r -> r["scr"] < gs["scr_min"], rated)
+        end
+    end
+    rr = block["regulation_reserve"]
+    if rr isa AbstractDict && rr["status"] == "assessed"
+        sm = rr["summary"]
+        s["regulation"] = Dict{String,Any}("n_free_taps" => sm["n_free_taps"],
+            "n_taps_at_limit" => sm["n_taps_at_limit"],
+            "n_coils_q_exhausted_inject" => sm["n_coils_q_exhausted_inject"],
+            "n_coils_q_exhausted_absorb" => sm["n_coils_q_exhausted_absorb"],
+            "n_volt_var_saturated" => get(sm["volt_var_regions"], "saturated_low_voltage", 0) +
+                                      get(sm["volt_var_regions"], "saturated_high_voltage", 0))
+    end
+    parts = String[]
+    if block["status"] == "evaluated"
+        nc, nf = s["n_droop_laws_closed"], s["n_droop_laws_frozen"]
+        droop = String[]
+        nc > 0 && push!(droop, "$nc droop law(s) on their modeled curves")
+        nf > 0 && push!(droop, "$nf held at their solved setpoints")
+        push!(parts, "The solved point is " * _TIER_TEXT[block["tier"]] *
+            " under the frozen-dispatch equations" *
+            (isempty(droop) ? "" : " (" * join(droop, ", ") * ")") * ".")
+    else
+        push!(parts, "The operability check is $(replace(block["status"], "_" => " "))" *
+            (block["reason"] === nothing ? "" : " ($(block["reason"]))") * ".")
+    end
+    for f in s["first_limits"]
+        f["sense"] == "increase" || continue
+        what = f["direction"] == "load" ? "the load" : "IBR export"
+        push!(parts, f["violated"] ?
+            "As $what grows, $(f["limit_kind"]) at $(f["location"]) is already violated." :
+            "First limit as $what grows: $(f["limit_kind"]) at $(f["location"]) after " *
+            "$(round(100 * f["delta"]; sigdigits=3)) %" *
+            (f["beyond_horizon"] ? " (far; first-order value unreliable)" : "") * ".")
+    end
+    w = s["weakest_ibr"]
+    w === nothing || push!(parts, "Weakest IBR connection: $(w["ibr"]), short-circuit ratio " *
+        "$(round(w["scr"]; sigdigits=3))" * (s["n_weak_ibrs"] > 0 ? " ($(s["n_weak_ibrs"]) below scr_min)" : "") * ".")
+    g = s["regulation"]
+    if g !== nothing
+        bits = String[]
+        g["n_taps_at_limit"] > 0 && push!(bits, "$(g["n_taps_at_limit"]) of $(g["n_free_taps"]) free tap(s) at a bound")
+        g["n_coils_q_exhausted_inject"] > 0 && push!(bits, "$(g["n_coils_q_exhausted_inject"]) coil(s) cannot inject more reactive power")
+        g["n_coils_q_exhausted_absorb"] > 0 && push!(bits, "$(g["n_coils_q_exhausted_absorb"]) coil(s) cannot absorb more")
+        g["n_volt_var_saturated"] > 0 && push!(bits, "$(g["n_volt_var_saturated"]) Volt-var law(s) saturated")
+        push!(parts, isempty(bits) ? "Regulation reserve remains on every device." :
+                     "Regulation: " * join(bits, "; ") * ".")
+    end
+    s["headline"] = join(parts, " ")
+    s
 end
 
 function _operability_equations_evidence(net::Dict{String,Any}, result::AbstractDict,
@@ -405,10 +501,12 @@ function _operability_equations_evidence(net::Dict{String,Any}, result::Abstract
     block["regular"] = true
     block["tier"] = "local_regularity"
     block["critical_buses"] = _operability_critical_buses(eq, active, jac.vector, opts)
-    block["tangent"] = _operability_tangent(eq, V, active, keep, scale, jac.lu, Float64(opts["s_base_VA"]))
+    dirs = _operability_directions(eq, working, V, active, keep, scale, jac.lu,
+                                   Float64(opts["s_base_VA"]))
+    block["tangent"] = _operability_tangent(eq, active, dirs)
     if opts["limit_margins"]
-        block["limit_margins"] = _operability_limit_margins(eq, working, V, active, keep, scale,
-                                                            jac.lu, Float64(opts["s_base_VA"]))
+        block["limit_margins"] = _operability_limit_margins(eq, working, V, dirs,
+                                                            Float64(opts["limit_margin_horizon"]))
         _limit_margin_finding!(findings, block["limit_margins"])
     end
     opts["kantorovich"] &&
@@ -510,26 +608,6 @@ function _certificate_findings!(block, findings)
             "has no operating point, nor that the solved point is not the intended one." *
             bound_text, detail))
     end
-end
-
-# Sensitivity of the solution to a uniform scale λ of every voltage-dependent
-# injection, from J·dV/dλ = −∂F/∂λ at the candidate, in per unit. ∂F/∂λ is the
-# current of those injections, the residual minus its linear part.
-function _operability_tangent(eq::FrozenDispatchEquilibrium, V::AbstractVector{ComplexF64},
-                              active::AbstractVector{Int}, keep::AbstractVector{Int},
-                              scale::AbstractVector{Float64}, F, s_base::Float64)
-    m = length(active)
-    dF = equilibrium_residual(eq, V) .- (eq.Y * V)[eq.free]
-    rhs = -scale .* vcat(real(dF), imag(dF))[keep] ./ s_base
-    t = F \ rhs
-    all(isfinite, t) || return nothing
-    mags = [hypot(t[k], t[k + m]) for k in 1:m]
-    k = argmax(mags)
-    node = eq.nodes[active[k]]
-    Dict{String,Any}("max_sensitivity_pu" => _json_number(mags[k]),
-        "node" => "$(node[1]).$(node[2])", "bus" => node[1],
-        "direction" => "uniform scale of every voltage-dependent injection, the frozen dispatch included",
-        "estimate" => "first-order sensitivity at the solved point; not a margin")
 end
 
 # Residual of the frozen-dispatch equations, row by row against the nodal

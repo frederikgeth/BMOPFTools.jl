@@ -419,9 +419,13 @@ _op_codes(op) = Set(String(f["code"]) for f in op["findings"])
         @test vn["status"] == vn_off["status"]
         @test occursin("Jacobian singular", vn["summary"])
 
+        # The Markdown report renders the block's own headline.
         io = IOBuffer()
-        render_solution(profile_solution(net, res; config=cfg), io)
-        @test occursin("Operability (frozen dispatch)", String(take!(io)))
+        rep = profile_solution(net, res; config=cfg)
+        render_solution(rep, io)
+        headline = rep.results[:verdict]["operability"]["summary"]["headline"]
+        @test !isempty(headline)
+        @test occursin(headline, String(take!(io)))
     end
 
     @testset "execution interface: operability flag and response schema" begin

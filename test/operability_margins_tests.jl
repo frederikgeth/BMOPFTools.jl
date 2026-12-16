@@ -121,6 +121,45 @@ _mg_dir(op, d) = only(x for x in op["limit_margins"]["directions"] if x["directi
         @test errs[2] / errs[1] < MARGIN_QUADRATIC_RATIO
     end
 
+    @testset "scale, horizon, and no limit beyond a full reversal" begin
+        # A v_max that only a negative load would reach is not reported as a
+        # decrease; a far v_min is reported, marked beyond the horizon.
+        net = _op_two_bus()
+        net["bus"]["l"]["v_max"] = [V0 + 50.0]; net["bus"]["l"]["v_min"] = [U - 30.0]
+        d = _mg_dir(check_operability(net, _op_two_bus_result(Vof(1))), "load")
+        @test (V0 + 50.0 - U) / -dU > 1                  # the linear crossing lies below zero load
+        @test d["decrease"] === nothing
+        inc = d["increase"]
+        @test inc["scale"] ≈ 1 + inc["delta"] rtol = RTOL_IDENTITY
+        horizon = BMOPFTools.load_config()["solution"]["operability"]["limit_margin_horizon"]
+        @test inc["beyond_horizon"] == (inc["delta"] > horizon)
+        # The tangent reports the load direction's largest per-unit sensitivity.
+        op = check_operability(net, _op_two_bus_result(Vof(1)))
+        @test op["tangent"]["direction"] == "load"
+        @test op["tangent"]["max_sensitivity_pu"] ≈ abs(Vof(1 + h) - Vof(1 - h)) / (2h) / V0 rtol = MARGIN_FD_RTOL
+    end
+
+    @testset "summary: one headline over every stage" begin
+        net = _mg_ibr_two_bus(; P=3000.0, R=4.0, X=3.0)
+        net["load"]["ld"]["p_nom"] = [1000.0]; net["load"]["ld"]["q_nom"] = [400.0]
+        net["bus"]["l"]["v_max"] = [300.0]
+        Vx = _op_two_bus_voltage(V0, 4.0 + 3.0im, complex(1000.0, 400.0) - 3000.0, 1)
+        op = check_operability(net, _mg_ibr_result(Vx, 3000.0, 0.0))
+        sm = op["summary"]
+        @test sm["tier"] == op["tier"]
+        @test sm["closure"] == op["closure"]
+        @test sm["weakest_ibr"]["scr"] == only(op["grid_strength"]["ibrs"])["scr"]
+        @test sm["n_weak_ibrs"] == 1
+        @test length(sm["first_limits"]) == count(!isnothing,
+            d[k] for d in op["limit_margins"]["directions"] for k in ("increase", "decrease"))
+        @test occursin("short-circuit ratio", sm["headline"])
+        @test occursin("v_max", sm["headline"])
+        # Every status carries a summary.
+        bad = check_operability(net, _op_result(Dict(("s", "a") => V0 + 0im)))
+        @test bad["status"] == "indeterminate"
+        @test occursin("indeterminate", bad["summary"]["headline"])
+    end
+
     @testset "a limit already passed gives no margin and is marked" begin
         net = _op_two_bus(); net["bus"]["l"]["v_min"] = [U + 1.0]
         inc = _mg_dir(check_operability(net, _op_two_bus_result(Vof(1))), "load")["increase"]

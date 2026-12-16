@@ -35,7 +35,7 @@ function _rs_net(; s_max=5000.0, qmin=-2000.0, qmax=2500.0, pmin=0.0, pmax=4000.
 end
 
 _rs_result(V, P, Q) = _mg_ibr_result(V, P, Q)
-_rs_coil(op) = only(op["regulation_reserve"]["ibr_coils"])
+_rs_coil(op) = only(op["regulation_reserve"]["coils"])
 
 @testset "operability regulation reserve" begin
     V = 228.0 + 0im          # the reserve reads no voltage except a Volt-var monitor
@@ -69,6 +69,41 @@ _rs_coil(op) = only(op["regulation_reserve"]["ibr_coils"])
         tol = _RS_RTOL * 5000.0
         r = _rs_coil(check_operability(_rs_net(), _rs_result(V, 1000.0, 2500.0 - 2tol)))
         @test isempty(r["binding"])
+    end
+
+    @testset "a binding Volt-watt cap leaves no active power to add" begin
+        # The cap, as the profiler evaluates it: 5000 · f(U) with f falling from
+        # 1 at 253 V to 0.2 at 260 V; at 256.5 V, f = 0.6 and the cap is 3000 W.
+        net = _rs_net()
+        net["control_profile"] = Dict{String,Any}("vw" => Dict{String,Any}("volt_watt" =>
+            Dict{String,Any}("voltage_reference" => "PN_PER_PHASE", "breakpoints" => [253.0, 260.0],
+                "p_limits" => [0.2, 1.0], "p_unit" => "VA_FRACTION", "p_ref" => "S_MAX")))
+        net["ibr"]["pv"]["control_profile"] = "vw"
+        cap = 5000.0 * (1 - 0.8 * (256.5 - 253) / 7)
+        r = _rs_coil(check_operability(net, _rs_result(256.5 + 0im, cap, 0.0)))
+        @test r["volt_watt_cap_W"] ≈ cap rtol = RTOL_IDENTITY
+        @test r["p_add_reserve_W"] ≈ 0 atol = RTOL_IDENTITY * cap
+        @test "volt_watt" in r["binding"]
+        # Below the cap, the room is up to the cap, not up to p_max.
+        r = _rs_coil(check_operability(net, _rs_result(256.5 + 0im, 1000.0, 0.0)))
+        @test r["p_add_reserve_W"] ≈ cap - 1000.0 rtol = RTOL_IDENTITY
+        @test !("volt_watt" in r["binding"])
+    end
+
+    @testset "generators: reactive reserve and binding limits" begin
+        net = _op_two_bus()
+        net["generator"] = Dict{String,Any}("g" => Dict{String,Any}("bus" => "l",
+            "terminal_map" => ["a", "n"], "configuration" => "WYE", "s_max" => [3000.0],
+            "p_min" => [0.0], "p_max" => [2000.0], "q_min" => [-1000.0], "q_max" => [1500.0]))
+        res = _op_two_bus_result(V)
+        res["generator"] = Dict{String,Any}("g" => Dict{String,Any}("a" =>
+            Dict{String,Any}("pg" => 2000.0, "qg" => 1500.0)))
+        r = only(check_operability(net, res)["regulation_reserve"]["coils"])
+        @test r["component"] == "generator"
+        @test r["q_inject_reserve_var"] ≈ 0 atol = RTOL_IDENTITY * 3000
+        @test r["q_absorb_reserve_var"] ≈ 1500 + min(1000.0, sqrt(3000.0^2 - 2000.0^2)) rtol = RTOL_IDENTITY
+        @test sort(r["binding"]) == ["p_max", "q_max"]
+        @test r["volt_var_region"] === nothing
     end
 
     @testset "Volt-var region from the declared breakpoints" begin
