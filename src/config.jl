@@ -17,6 +17,8 @@ import TOML
 
 # Absolute path to the shipped default configuration.
 const _DEFAULT_CONFIG_PATH = normpath(joinpath(@__DIR__, "..", "config", "default.toml"))
+# The defaults are parsed at precompile time; recompile when the file changes.
+include_dependency(_DEFAULT_CONFIG_PATH)
 
 """
     _deep_merge(base, override) -> Dict

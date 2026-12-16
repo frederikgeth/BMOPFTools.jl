@@ -615,8 +615,8 @@
             },
             "grid_strength_max_ibrs": {
               "type": "integer",
-              "default": 2000,
-              "description": "Skip the grid-strength stage when the case has more IBRs than this; it takes one sparse solve per IBR."
+              "default": 100000,
+              "description": "Skip the grid-strength stage when the case has more IBRs than this. Each IBR costs two sparse triangular solves restricted to the part of the factors its terminals reach, so the budget mainly bounds the length of the report (one row per IBR)."
             },
             "scr_min": {
               "type": "number",

@@ -13,11 +13,17 @@
 #   * grid strength against closed-form Thevenin impedances: a single-phase
 #     unit behind a line sees the line impedance (a constant-impedance load at
 #     its bus does not count), and a balanced three-phase unit behind a
-#     symmetric line sees the positive-sequence impedance Zs − Zm.
+#     symmetric line sees the positive-sequence impedance Zs − Zm;
+#   * the reach-restricted quadratic form conj(b)ᵀ Y⁻¹ b against a dense
+#     LAPACK solve, on random sparse matrices and on the four-wire fixture's
+#     admittance matrix.
 #
 # Shares the fixtures of operability_tests.jl.
 
 using JSON3: JSON3
+using LinearAlgebra: lu as _dense_lu, I as _I
+using SparseArrays: sprand, sparse
+using Random: MersenneTwister
 isdefined(@__MODULE__, :_op_two_bus) || include("operability_tests.jl")
 
 # Central differences of a closed-form or Newton solution with step h = 1e-5
@@ -267,6 +273,32 @@ _mg_dir(op, d) = only(x for x in op["limit_margins"]["directions"] if x["directi
         @test isapprox(Zth, Zs - Zm; rtol=GRID_Z_RTOL)
         Ucoil = abs(V[eq.index[("l", "a")]])
         @test isapprox(r["scr"], 3Ucoil^2 / abs(Zs - Zm) / 12_000.0; rtol=GRID_Z_RTOL)
+    end
+
+    @testset "grid strength: reach-restricted solve against a dense solve" begin
+        # Rounding of two factorizations of the same well-conditioned matrix.
+        rng = MersenneTwister(7)
+        check(Y, idx, val) = begin
+            b = zeros(ComplexF64, size(Y, 1)); b[idx] .= val
+            R = BMOPFTools._ReachLU(_dense_lu(Y))
+            got = BMOPFTools._quadratic_form(R, idx, val)
+            want = sum(conj.(b) .* (Matrix(Y) \ b))
+            @test isapprox(got, want; rtol=GRID_Z_RTOL)
+            @test all(iszero, R.x) && !any(R.mark)      # work arrays returned clean
+        end
+        for n in (5, 60, 400)
+            Y = sprand(rng, ComplexF64, n, n, 3 / n); Y = Y + transpose(Y) + 8n^0.5 * _I
+            for _ in 1:5
+                idx = unique(rand(rng, 1:n, 3))
+                check(Y, idx, randn(rng, ComplexF64, length(idx)))
+            end
+        end
+        # The four-wire fixture's admittance among its free nodes.
+        eq = frozen_dispatch_equilibrium(_op_four_wire())
+        Yff = eq.Y[eq.free, eq.free]
+        for idx in ([1], [2, 3], collect(1:min(4, size(Yff, 1))))
+            check(Yff, idx, ComplexF64[cis(2π * k / 3) for k in eachindex(idx)])
+        end
     end
 
     @testset "weak grid: the Finding follows scr_min" begin

@@ -155,7 +155,7 @@ Acceptance tolerances and informational checks of `profile_solution` on a suppli
 | `solution.operability.limit_margins` | `true` | bool | — | Report, for the load and the IBR-export directions, the first voltage or line-current limit reached when the scaled quantity grows or shrinks from its solved value, extrapolated to first order along the tangent at a regular point (one sparse solve per direction); `false` skips it. Not a certified margin. | `I.SOL.OPERABILITY_LIMIT_MARGIN` | `check_operability` |
 | `solution.operability.limit_margin_horizon` | `0.5` | float | — | A limit margin larger than this fraction of the scaled quantity is reported with `beyond_horizon = true`: the first-order estimate's error grows with the square of the margin, so beyond it the value only says that the limit is far. A choice, not a derived bound. | `I.SOL.OPERABILITY_LIMIT_MARGIN` | `check_operability` |
 | `solution.operability.grid_strength` | `true` | bool | — | Report the Thevenin impedance, short-circuit power and short-circuit ratio of each IBR from the passive network with the loads removed; `false` skips it. Voltage sources are ideal, so only the impedance modeled in the case counts. | `W.SOL.OPERABILITY_WEAK_GRID` | `check_operability` |
-| `solution.operability.grid_strength_max_ibrs` | `2000` | integer | — | Skip the grid-strength stage when the case has more IBRs than this; it takes one sparse solve per IBR. | — | `check_operability` |
+| `solution.operability.grid_strength_max_ibrs` | `100000` | integer | — | Skip the grid-strength stage when the case has more IBRs than this. Each IBR costs two sparse triangular solves restricted to the part of the factors its terminals reach, so the budget mainly bounds the length of the report (one row per IBR). | — | `check_operability` |
 | `solution.operability.scr_min` | `3` | float | — | Raise `W.SOL.OPERABILITY_WEAK_GRID` for an IBR whose short-circuit ratio is below this value. | `W.SOL.OPERABILITY_WEAK_GRID` | `check_operability` |
 | `solution.operability.regulation_reserve` | `true` | bool | — | Report which voltage-regulating devices can still act: the position of each free tap in its range, the reactive and active power each generator and IBR coil can still inject, absorb, shed or add (up to `p_max` or a lower Volt-watt cap), the limits that bind, and whether a Volt-var law is responsive, in its deadband or beyond its curve; `false` skips it. | `I.SOL.OPERABILITY_REGULATION_RESERVE` | `check_operability` |
 | `solution.operability.reserve_rtol` | `0.001` | float | — | A tap bound binds within this fraction of the tap range; an IBR bound binds within this fraction of the coil's largest rating or bound (at least 1 W or var). | `I.SOL.OPERABILITY_REGULATION_RESERVE` | `check_operability` |
@@ -663,10 +663,10 @@ limit_margins = true
 # square of the margin); a choice, not a derived bound
 limit_margin_horizon = 0.5
 # Short-circuit ratio of each IBR from the passive network (W.SOL.OPERABILITY_WEAK_GRID);
-# one sparse solve per IBR
+# two triangular solves per IBR over the reach of its terminals in the factors
 grid_strength = true
-# Skip it above this many IBRs
-grid_strength_max_ibrs = 2000
+# Skip it above this many IBRs (one report row per IBR)
+grid_strength_max_ibrs = 100000
 # Flag a connection whose short-circuit ratio is below this value
 scr_min = 3.0
 # Taps and IBRs at their limits, and Volt-var laws beyond their curve
