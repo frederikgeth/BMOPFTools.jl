@@ -45,6 +45,8 @@ end
 
 _operability_enabled(cfg::AbstractDict=_DEFAULT_CONFIG) = _operability_config(cfg)["enabled"]
 
+const _OPERABILITY_CUTOFFS = YbusCutoffs(line_z_ohm=floatmin(Float64))
+
 """
     check_operability(net, result; t_index=1, config=BMOPFTools._DEFAULT_CONFIG) -> Dict{String,Any}
 
@@ -153,7 +155,10 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
             reason=join(unique!([r["reason"] for r in reasons]), ", "), thresholds)
     end
     eq = try
-        _frozen_dispatch_equilibrium(projected; cutoffs=YbusCutoffs(), config=nothing)
+        # The OPF stamps every line with its own impedance; merging short lines
+        # (the default cutoff) would leave their voltage drop in the residual.
+        # Only lines of exactly zero impedance merge, as in the nodal balance check.
+        _frozen_dispatch_equilibrium(projected; cutoffs=_OPERABILITY_CUTOFFS, config=nothing)
     catch err
         err isa Union{ArgumentError,ErrorException,DomainError} || rethrow()
         message = sprint(showerror, err)
