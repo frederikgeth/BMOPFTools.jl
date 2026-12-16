@@ -27,7 +27,7 @@ module BMOPFTools
 using Dates: Dates, @dateformat_str, DateTime, UTC, now
 using LinearAlgebra: LinearAlgebra, Diagonal, I, Symmetric, cholesky, cond, diag,
     eigen, eigvals, isposdef, lu, norm, opnorm, qr, rank, svd, svdvals
-using SparseArrays: SparseArrays, SparseMatrixCSC, nnz, sparse
+using SparseArrays: SparseArrays, SparseMatrixCSC, findnz, nnz, sparse
 using Logging: Logging, NullLogger, with_logger
 using Statistics: Statistics, mean, median, std
 using Graphs: Graphs, SimpleGraph, add_edge!, add_vertex!, connected_components,
@@ -1232,6 +1232,7 @@ include("io/load_geometry.jl")
 include("io/ybus_linearized.jl")
 include("io/load_components.jl")
 include("io/ybus_augmented.jl")
+include("io/frozen_dispatch.jl")
 
 include("lineconstants/wire.jl")
 include("lineconstants/earth.jl")
@@ -4901,6 +4902,8 @@ VERSION >= v"1.11.0-DEV.469" && eval(Meta.parse("""
         nwinding_yprim, migrate, powerio_version, voltage_zone_summary,
         LoadComponent, LoadVoltageLaw, load_components, load_power, load_admittance,
         load_law_terms, load_voltage, load_node_indices, stamp_load_admittance!,
+        FrozenDispatchEquilibrium, frozen_dispatch_equilibrium, frozen_dispatch_scope,
+        equilibrium_voltages, equilibrium_residual, equilibrium_jacobian,
         render_terminal, render_markdown, render_json, render_solution_markdown
     """))
 

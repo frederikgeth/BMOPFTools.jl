@@ -1,0 +1,137 @@
+# Plan: port the post-OPF operability checker from PowerOptLab
+
+Temporary planning note for a multi-PR series. Delete it when the series
+merges (see `AGENTS.md`).
+
+Source: PowerOptLab `check_opf_operability` (`src/problems/operability.jl`,
+`src/algorithms/operability_continuation.jl`, about 4k lines; docs page
+`problems/operability.md`).
+
+Constraints from the request: cheap, scalable, reliable; no dependency on HELM
+(neither ported nor called through PowerOptLab).
+
+## What to keep
+
+- The single-point scope: one solved equilibrium, no envelope or contingency
+  claim.
+- The honest status vocabulary: a failed sufficient condition is
+  inconclusive; local regularity does not identify the high-voltage branch;
+  out-of-scope inputs are not applicable, never a pass.
+
+## What to change
+
+| PowerOptLab | BMOPFTools |
+|---|---|
+| Any generator or IBR makes the result `:not_applicable` | Frozen-dispatch closure: generators and IBRs are constant-PQ injections at the OPF setpoint; OPF tap values are used |
+| Finite-difference Jacobian, O(n) residual evaluations, dense SVD O(n³) | Analytic sparse Jacobian (`Y_lin` plus 2×2 load-law blocks through the incidence), one sparse LU, σ_min by inverse iteration (Löf et al. 1992) |
+| Grid search over 33 + 12 radii for four geometries | Closed-form radius (the condition is quadratic in the radius); homogeneity in s gives a certified load-margin lower bound |
+| User supplies scaling policy and bases | Use the per-unit bases BMOPFTools derives; certificate conclusions are coordinate-free |
+| Private imports (`_SubLoad`, `_load_subloads`, ...) plus an upstream audit | Public seam in BMOPFTools; PowerOptLab becomes a thin adapter |
+| Legacy aliases, path `dP/dV` branch labels | Dropped; branch identity comes from the no-load-connected certificate |
+| HELM reachability | Not ported; the no-load-connected certificate answers the same question |
+
+Continuation, stress campaigns, ensembles and the HELM cross-check stay in
+PowerOptLab.
+
+## Literature
+
+- Bernstein, Wang, Dall'Anese, Le Boudec, Zhao, IEEE TPWRS 33(6) 2018
+  (arXiv 1702.03310): multiphase wye/delta ZIP existence, uniqueness,
+  Jacobian nonsingularity, fixed-point convergence.
+- Bazrafshan, Gatsis (arXiv 1605.08511): Z-bus contraction, three-phase ZIP,
+  untransposed lines.
+- Wang, Bernstein, Le Boudec, Paolone (arXiv 1602.08372); Bolognani,
+  Zampieri (arXiv 1403.5031): single-phase forerunners.
+- Löf, Smed, Andersson, Hill, IEEE TPWRS 7(1) 1992: sparse minimum singular
+  value as a voltage stability index.
+- Aolaritei, Bolognani, Dörfler, IEEE TPWRS 33(6) 2018: distributed
+  determinant-based index for radial feeders.
+- Lee, Nguyen, Dvijotham, Turitsyn, IEEE TCNS 6(3) 2019; Simpson-Porco,
+  Dörfler, Bullo, Nat. Commun. 7 10790 2016: robust regions and closed-form
+  collapse tests (later feature, not the single-point checker).
+- Krawczyk / interval Newton (Alefeld 1994; IJEPES 2012 current-injection
+  power flow): rounding-verified, optional for small cases.
+- Chiang, Wang, Flueck, IEEE TPWRS 1997 look-ahead margin (estimate only;
+  citation to verify).
+- Book guardrail: misconception `iteration-failure-proves-infeasibility`,
+  claim LOAD-CONTINUATION-001.
+
+Expect the Bernstein-type certificate to be inconclusive at heavily loaded OPF
+optima sitting on the voltage floor; measure the pass rate (PR 3) before
+fixing tier wording.
+
+## Evidence tiers
+
+`none` → `local_regularity` (Jacobian nonsingular at the point, σ_min,
+critical buses; one sparse LU) → `local_uniqueness` (Newton–Kantorovich or
+contraction ball around the OPF point) → `no_load_connected` (region contains
+the no-load solution and the point; load-margin lower bound). Never
+"certified": "sufficient condition holds (Float64)".
+
+## Integration
+
+- `check_operability(net, result; config)` returns check records in the
+  profiler schema (`id`, `category`, `applicability`, `outcome`, `worst`).
+- `[solution.operability]` config section; `profile_solution` runs it;
+  `local_regularity` on by default once benchmarked, certificates opt-in;
+  `solve_opf(...; operability=true)` like `global_bound=true`.
+- `verdict["operability"]` beside `optimality`; never changes feasibility
+  status; coverage entries; summary phrase.
+- The OPF voltages are the candidate; no power flow is solved.
+- Closure recorded as `frozen_dispatch`; volt-var later as a
+  voltage-dependent injection; unsupported elements → not applicable with
+  reasons.
+- Finding codes in `docs/src/findings.md`; `bmopf_verify_solution` section
+  `operability`; `knowledge/executable.toml` entries; recipe when exposed.
+
+## Docs
+
+Split by page type: `operability_explained.md` (explanation),
+`howto_operability.md` (how-to), fields in `solution_file_reference.md` /
+`results.md`, codes in `findings.md`, keys in `config_reference.md`; later a
+SWER tutorial section with asserted `@example` conclusions.
+
+## Tests
+
+- Two-bus constant-PQ closed form (nose and both roots); low-voltage root as
+  a negative fixture that never reaches `no_load_connected`.
+- Singular Jacobian at the nose (boundary).
+- Analytic Jacobian vs finite differences of the residual (consistency).
+- Residual agrees with the KCL recheck in `solution_residuals.jl`.
+- Benchmarks: Texas substation case, ENWL feeders.
+
+## PR series
+
+| PR | Repo | Content |
+|---|---|---|
+| 0 | multi-graph-book | PSK claims for tier semantics, branch identity, inconclusive sufficient certificates |
+| 1 | BMOPFTools | Public seam: frozen-dispatch residual + analytic sparse Jacobian |
+| 2 | BMOPFTools | `check_operability`: LU regularity, σ_min, critical buses, load-scale tangent; Findings, config, verdict, MCP, `solve_opf(...; operability=true)` |
+| 3 | BMOPFTools | No-load-connected certificate, closed-form radius, margin lower bound; radial tree-path \|Z\| bound, meshed exact solves under a budget |
+| 4 | BMOPFTools | Candidate-centered Newton–Kantorovich; Newton correction distance; optional Krawczyk |
+| 5 | BMOPFTools | Explanation, how-to, tutorial section |
+| 6 | BMOPFTools | Controller closures (volt-var Q(V), PV) |
+| 7 | PowerOptLab | Adapter onto the public seam; keep HELM, continuation, stress there |
+
+Research risk: transformers (ratios, shunts, delta) break the tree-path
+\|Z\| bound; PR 3 may need block bounds or the exact fallback.
+
+## PR 1 status
+
+Branch `claude/operability-checker-port-ef1829`. Public, unexported:
+`frozen_dispatch_equilibrium`, `FrozenDispatchEquilibrium`,
+`frozen_dispatch_scope`, `equilibrium_voltages`, `equilibrium_residual`,
+`equilibrium_jacobian` (`src/io/frozen_dispatch.jl`). Composition of
+`project_solution` → `dispatch_as_loads` → `ybus_linearized` +
+`load_components`; source terminals and the source-bus neutral fixed.
+Tests: `test/frozen_dispatch_tests.jl` (closed form, identity, FD
+consistency, scope, serialization), `test/frozen_dispatch_opf_tests.jl`
+(KCL at OPF points, pinned tap discriminates). Validation-matrix row
+`frozen_dispatch`. No Finding, contract or PSK link yet: those come with
+PR 2, which needs the book's PSK claims (PR 0).
+
+Notes for PR 2:
+- Jacobian is in SI; scale rows/columns by the per-unit bases before σ_min.
+- Generators/IBRs on a voltage-source bus are dropped (provenance
+  `dropped_on_source_bus`).
+- Out-of-scope reasons are stable strings; map them to `not_applicable`.

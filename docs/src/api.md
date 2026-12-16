@@ -254,6 +254,25 @@ BMOPFTools.load_node_indices
 BMOPFTools.stamp_load_admittance!
 ```
 
+## Frozen-dispatch equilibrium
+
+The circuit equations of a solved operating point with every generator, IBR
+and free tap held at its solved value, as a residual in the free node voltages
+and its Jacobian. Generators and IBRs become constant-power injections, loads
+keep their voltage laws, and voltage-source terminals are fixed. The OPF
+voltages are a candidate solution of these equations; their Jacobian there is
+the input to a local operability check. These names are public but not
+exported:
+
+```@docs
+BMOPFTools.frozen_dispatch_equilibrium
+BMOPFTools.FrozenDispatchEquilibrium
+BMOPFTools.frozen_dispatch_scope
+BMOPFTools.equilibrium_voltages
+BMOPFTools.equilibrium_residual
+BMOPFTools.equilibrium_jacobian
+```
+
 ## Line constants
 
 ```@docs
