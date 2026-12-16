@@ -1,5 +1,3 @@
-### Changed
-
 - The grid-strength stage of `check_operability` computes each IBR's
   Thevenin impedance from two sparse triangular solves restricted to the
   part of the LU factors its terminals reach, instead of a full solve per

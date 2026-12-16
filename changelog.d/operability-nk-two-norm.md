@@ -1,5 +1,3 @@
-### Changed
-
 - The Newton–Kantorovich stage of `check_operability` works in the 2-norm of
   the per-unit coordinates. It bounds the norm of the inverse Jacobian by
   1/s, with s ≤ σ_min certified by a Cholesky factorization of JᵀJ − s²I,
