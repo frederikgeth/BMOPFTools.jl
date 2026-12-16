@@ -319,7 +319,7 @@ against each other:
 
 `k = 1`, the plain squared form, leaks `1e-8/(2lim²)`: tiny per-unit ratings
 at a large `s_base` turn the absolute slack into a large relative overload (33 %
-at 1e-4 per unit). `k = 1/lim²`, the fully normalized form
+at 9e-5 per unit). `k = 1/lim²`, the fully normalized form
 `(a/lim)² + (b/lim)² ≤ 1`, leaks only 5e-9, but its curvature `2/lim²` turns
 every trial step past a tiny rating into a huge violation: Ipopt's restoration
 failed on a 9,373-bus feeder at a 100 MVA base. `k = 1/lim` leaks `1e-8/(2lim)`
@@ -616,9 +616,9 @@ watts past a zero bound, and `1e-8/|b|` relative past a bound below one per
 unit, which grows with the power base. With σ the relaxation is `1e-8·σ` in
 model units, a fixed fraction of the device's own ratings, and an absolute
 feasibility tolerance on the equality is likewise relative to them. Pass the
-same `scale` for the P and Q rows of one coil: the global bound proves a coil-current box from the identity
-`P² + Q² = (f1² + f2²)|c|²`, which it checks on the stored coefficients of the
-two rows, so they must be scaled alike. σ is recorded with the row
+same `scale` for the P and Q rows of one coil: the global bound proves a
+coil-current box from the identity `P² + Q² = (f1² + f2²)|c|²`, which it checks
+on the stored coefficients of the two rows, so they must be scaled alike. σ is recorded with the row
 (`_row_scale`), so that dual conversions recover the dual of the unscaled row.
 """
 function _box_constraints!(model, expr, lo, hi; scale=nothing)

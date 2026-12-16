@@ -198,16 +198,10 @@ of about `1e-8/(2k·limit²)` relative, against the row's curvature `2k`.
 `k = 1/limit` keeps both moderate when per-unit ratings are small: the plain
 squared row (`k = 1`) overloaded by 33 % at a rating of 9e-5 per unit, and the
 fully normalized row (`k = 1/limit²`) sent Ipopt into a failed restoration on a
-9,373-bus feeder at a 100 MVA base (ScalingOPF study, December 2026; the
-docstring gives the numbers). The limit is recorded in `model.ext`, so that
+9,373-bus ScalingOPF feeder at a 100 MVA base (the docstring gives the
+numbers). The limit is recorded in `model.ext`, so that
 `opf_physical_dual` can report the dual of the normalized row.
 
-`_box_constraints!(model, expr, lo, hi; scale)` stamps a device's P/Q bounds
-divided by one row scale σ per coil (its largest static power rating), so that
-the relaxation past a bound, zero bounds included, is `1e-8·σ`. The P and Q rows
-of a coil share σ: the global bound's coil-current box checks an exact identity
-between their stored coefficients. σ is recorded in `model.ext` (`_row_scale`)
-and divided back out of the dual by `opf_physical_dual`.
 Despite the helper's name, this is a scalar quadratic inequality when the
 components are affine; it does not select a conic solver. It returns a constraint
 handle, or `nothing` for an absent cap or a zero cap whose components are all
@@ -220,6 +214,14 @@ equality, so callers must accept a vector-valued dual. Identically zero
 polynomial components can be omitted; a JuMP parameter currently equal to zero
 is still symbolic. Do not infer structural simplifications from today's
 parameter values.
+
+`_box_constraints!(model, expr, lo, hi; scale)` stamps a device's P/Q bounds
+divided by one row scale σ, its largest static power rating: one σ per
+generator, and one per coil of an IBR or voltage source, so that
+the relaxation past a bound, zero bounds included, is `1e-8·σ`. The P and Q rows
+of a coil share σ: the global bound's coil-current box checks an exact identity
+between their stored coefficients. σ is recorded in `model.ext` (`_row_scale`)
+and divided back out of the dual by `opf_physical_dual`.
 
 `_limit_current_box!` adds the implied component bounds only when the cap applies
 to the supplied current variables themselves. If `I_total = I_series + Y_sh V`,
