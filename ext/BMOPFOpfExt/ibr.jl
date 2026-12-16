@@ -1361,6 +1361,14 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
         q_pin = _static_pin(q_min, q_max, idx)
         implied = flat && q_pin !== nothing && isapprox(q_pin, base * flat_value;
             atol=1e-12 * max(1.0, abs(q_pin)))
+        # The law as written, for the result's `modeled_volt_var` record: the
+        # hinges, their encoding, and the knots written as their exact value
+        # on the window (pruned: below or above it). When the box implies a
+        # flat law the record still holds it: Q = base·baseline either way.
+        get!(ctx.vars, :volt_var_evidence, Dict{Tuple{String,Int},Any}())[(string(inv_id), idx)] =
+            (curve=vv, base=base, mode=softplus,
+             exact_knots=comp === nothing ? Float64[] :
+                vcat([x̄ for (_, x̄) in comp.below], [x̄ for (_, x̄) in comp.above]))
         if !implied
             registrar = _hinge_registrar(ctx, inv_id, idx, :volt_var)
             law_expr = comp === nothing ?

@@ -598,20 +598,10 @@ function _extract_results(model, net, bus_terminals, grounded, vars,
     # Explicit SI curve evidence survives per-unit unwrapping unchanged. A
     # hinge marked "exact" was written as its exact value on the voltage
     # window (`droop_pruning`), so the solution check evaluates it unsmoothed.
-    modeled_vw = Dict{String,Any}()
-    for ((id, idx), item) in get(vars, :volt_watt_evidence, Dict())
-        bus = net["ibr"][id]["bus"]
-        vb = bases === nothing ? 1.0 : bases.v_base[bus]
-        sb = bases === nothing ? 1.0 : _ac_power_base(bases, bus)
-        curve = item.curve
-        rows = get!(modeled_vw, id, Dict{String,Any}())
-        mode = _public_hinge_mode(item.mode)
-        rows[string(idx)] = Dict{String,Any}("units"=>"SI", "mode"=>string(mode),
-            "epsilon_V"=>mode === :complementarity ? nothing : curve.eps*vb, "baseline_W"=>val(item.base*curve.baseline)*sb,
-            "hinges"=>[_modeled_hinge_record(val(item.base*a)*sb/vb, val(x)*vb,
-                                             x in get(item, :exact_knots, ()))
-                       for (a,x) in curve.triples])
-    end
+    modeled_vw = _modeled_curve_rows(get(vars, :volt_watt_evidence, Dict()), net, bases, val,
+                                     "baseline_W", "slope_W_per_V")
+    modeled_vv = _modeled_curve_rows(get(vars, :volt_var_evidence, Dict()), net, bases, val,
+                                     "baseline_var", "slope_var_per_V")
 
     # How far each droop law is from the exact piecewise-linear curve at the
     # solution (SI). Under `droop_encoding=:convex_hull` this is the
@@ -927,6 +917,7 @@ function _extract_results(model, net, bus_terminals, grounded, vars,
         "generator"          => gen_res,
         "ibr"           => inv_res,
         "modeled_volt_watt" => modeled_vw,
+        "modeled_volt_var" => modeled_vv,
         "droop_relaxation" => droop_relaxation,
         "droop_law_residual" => droop_law_residual,
         "complementarity"    => complementarity,
@@ -991,8 +982,31 @@ function _droop_law_rows(evidence, net, bases, has_values, val)
     return out
 end
 
-function _modeled_hinge_record(slope, breakpoint, exact::Bool)
-    row = Dict{String,Any}("slope_W_per_V" => slope, "breakpoint_V" => breakpoint)
+# The droop laws as the model wrote them, in SI, one row per IBR coil: the
+# baseline, the hinges (slope, knot) with the base folded in, the encoding and
+# its smoothing width. A hinge marked "exact" was written as its exact value
+# on the voltage window (`droop_pruning`), so a reader evaluates it unsmoothed.
+function _modeled_curve_rows(evidence, net, bases, val, baseline_key, slope_key)
+    out = Dict{String,Any}()
+    for ((id, idx), item) in evidence
+        bus = net["ibr"][id]["bus"]
+        vb = bases === nothing ? 1.0 : bases.v_base[bus]
+        sb = bases === nothing ? 1.0 : _ac_power_base(bases, bus)
+        curve = item.curve
+        mode = _public_hinge_mode(item.mode)
+        get!(out, id, Dict{String,Any}())[string(idx)] = Dict{String,Any}(
+            "units" => "SI", "mode" => string(mode),
+            "epsilon_V" => mode === :complementarity ? nothing : curve.eps * vb,
+            baseline_key => val(item.base * curve.baseline) * sb,
+            "hinges" => [_modeled_hinge_record(val(item.base * a) * sb / vb, val(x) * vb,
+                                               x in get(item, :exact_knots, ()), slope_key)
+                         for (a, x) in curve.triples])
+    end
+    return out
+end
+
+function _modeled_hinge_record(slope, breakpoint, exact::Bool, slope_key="slope_W_per_V")
+    row = Dict{String,Any}(slope_key => slope, "breakpoint_V" => breakpoint)
     exact && (row["exact"] = true)
     return row
 end

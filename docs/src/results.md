@@ -56,7 +56,7 @@ result = solve_opf(net; optimizer = optimizer_with_attributes(Ipopt.Optimizer,
 always = ["termination_status", "primal_status", "result_count", "feasible", # hide
           "objective", "solve_time", "bus", "line", "switch", "load", "generator", # hide
           "ibr", "transformer", "voltage_source", "ground", "capacitor", "dc_bus", # hide
-          "dc_branch", "modeled_volt_watt", "droop_relaxation", "droop_law_residual", # hide
+          "dc_branch", "modeled_volt_watt", "modeled_volt_var", "droop_relaxation", "droop_law_residual", # hide
           "complementarity", "opt_profile", "provenance", # hide
           "initialisation", "losses"] # hide
 @assert sort(collect(keys(result))) == sort(always) # hide
@@ -121,6 +121,7 @@ ConductorLoading
 | `dc_bus` | Dict | `dc_bus => terminal => {v_dc}` [V], signed pole voltage to earth |
 | `dc_branch` | Dict | `dc_branch => conductor => {i_dc}` [A], plus a `loss` entry (see [`losses`](@ref results-losses)) |
 | `modeled_volt_watt` | Dict | The Volt-watt cap each IBR coil was actually given (curve, base, smoothing mode, or `complementarity` with no smoothing width), for auditing the controller model; a hinge marked `"exact" => true` was written as its exact value on the voltage window (`droop_pruning`) and is evaluated unsmoothed; empty without a Volt-watt IBR |
+| `modeled_volt_var` | Dict | The Volt-var law each IBR coil was given, as `modeled_volt_watt` (`baseline_var`, hinges with `slope_var_per_V`): `Q = baseline_var + Σ slope·h(U − breakpoint)` with `h` the encoding's smoothed hinge; read by [`check_operability`](@ref) to close the frozen-dispatch equations on the law; absent under `droop_encoding=:convex_hull`, which relaxes the law; empty without a Volt-var IBR |
 | `droop_relaxation` | Dict | Empty unless `droop_encoding=:convex_hull`: per IBR coil and law, the monitored voltage, its window, the operating point, the exact law's value there, and the deviation (`deviation_var` for volt-var, `excess_W` over the volt-watt cap); a DC droop converter's entry is under `"dc"`, with `port_voltage_V`, `law_p_W` and `deviation_W` [SI] |
 | `droop_law_residual` | Dict | Empty unless `droop_encoding=:complementarity`: the same rows as `droop_relaxation`, recomputed from the returned point and the curve as declared, so each deviation is the exact law's residual at the solution (`NaN` without a primal point) [SI] |
 | `complementarity` | Dict | Empty unless `droop_encoding=:complementarity`: `n_pairs`, the pairs biactive at the returned point (`n_biactive`, `biactive_pairs`, `biactive_tolerance`), and `solver_certificate`, the solver's own certificate when it reports one (POUNCE: `certificate` one of `"S"`, `"W"`, `"none"`, `"not_searched"`, `"absent"`; `accepted_by`, `n_solves`, `total_iterations`, `max_abs_product`), else `nothing`. A biactive pair makes duals and marginal prices inapplicable |
@@ -688,7 +689,16 @@ is called with `operability=true`. It is the block [`check_operability`](@ref)
 returns. The profiler evaluates the circuit equations of the case with
 generators and IBRs held at their solved setpoints, taps at their solved
 values and loads on their voltage laws, at the reported voltages, and
-factorizes their Jacobian once. No power flow is solved.
+factorizes their Jacobian once. No power flow is solved. Under
+`controllers = "droop"` (the default), Volt-var laws, and Volt-watt caps that
+bind, stay on the curves the OPF modeled (see
+[Droop laws](@ref operability-droop)); `closure` is then `droop`, otherwise
+`frozen_dispatch`. `equilibrium.provenance.droop_laws` lists the laws
+closed, or `not_binding` for a Volt-watt cap held at its setpoint;
+`equilibrium.provenance.droop_laws_frozen` lists those held at their solved
+setpoints, each with a `reason`: `monitors_other_voltage`, `no_modeled_law`,
+`relaxed_encoding`, `volt_watt_at_kink`, `rating_binding` or
+`coil_not_found` (`I.SOL.OPERABILITY_CONTROLLERS_FROZEN`).
 
 | `status` | `tier` | Meaning |
 |---|---|---|
@@ -714,8 +724,8 @@ in `equilibrium.isolated_nodes`.
 
 `certificate` holds the fixed-point test, or `null` when
 `solution.operability.certificate` is `false`. The test works in the voltages
-of the coils with a voltage-dependent injection (loads and the frozen
-dispatch). With ``W`` their voltages with only the network and the
+of the coils with a voltage-dependent injection (loads, the frozen
+dispatch and the closed droop laws). With ``W`` their voltages with only the network and the
 constant-impedance loads present, it looks for a radius ``\rho`` on a grid of
 `certificate_grid` points such that the map ``u \mapsto W - K\,i(u)``,
 ``K = C Y_{ff}^{-1} C^\top``, is a self-map and a contraction on the region
@@ -739,7 +749,7 @@ rounding-verified certificate.
 ``\eta`` the infinity norm of the Newton correction at the solved point,
 ``\beta`` the infinity norm of the inverse Jacobian there, and ``\gamma`` a
 Lipschitz constant of the Jacobian on a ball of radius ``R``, bounded term by
-term of the load laws, it looks on a geometric grid of ``R`` up to 1 pu for
+term of the load laws and the closed droop laws, it looks on a geometric grid of ``R`` up to 1 pu for
 ``h = \beta\gamma\eta \le 1/2``. Then a solution lies within
 ``r_0 = (1 - \sqrt{1 - 2h})/(\beta\gamma)`` of the solved point and no other
 within ``\min(r_1, R)``, ``r_1 = (1 + \sqrt{1 - 2h})/(\beta\gamma)``. Distances

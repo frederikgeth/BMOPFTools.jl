@@ -1233,6 +1233,7 @@ include("io/load_geometry.jl")
 include("io/ybus_linearized.jl")
 include("io/load_components.jl")
 include("io/ybus_augmented.jl")
+include("io/droop_law.jl")
 include("io/frozen_dispatch.jl")
 
 include("lineconstants/wire.jl")

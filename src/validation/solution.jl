@@ -604,6 +604,22 @@ end
 # terminal to earth for PG). `nothing` when a needed voltage is missing.
 function _ibr_droop_monitor_voltage(inv, vref, topo::String, idx::Int, t_ph, t_res,
                                     neutral_labels)
+    spec = _ibr_droop_monitor_terminals(inv, vref, topo, idx, t_ph, neutral_labels)
+    spec === nothing && return nothing
+    mags = [_ibr_monitor_vmag(t_res, a, b, nothing, b === nothing ? :PG : :PN)
+            for (a, b) in spec.pairs]
+    all(isfinite, mags) || return nothing
+    return sum(mags) / length(mags)
+end
+
+# The terminal pairs whose voltage magnitudes a droop law monitors for coil
+# `idx` (phase terminal `t_ph`), mirroring the engine's `_monitor_U`: one pair
+# per phase, averaged, under an averaged reference; one pair otherwise. The
+# second terminal is `nothing` for a magnitude to earth. A missing neutral
+# (PN) or partner phase (PP) falls back to the magnitude to earth, as the
+# engine does. `nothing` for an empty terminal map.
+function _ibr_droop_monitor_terminals(inv, vref, topo::String, idx::Int, t_ph,
+                                      neutral_labels)
     ref = uppercase(String(vref))
     quantity = startswith(ref, "PG") ? :PG : startswith(ref, "PP") ? :PP : :PN
     averaged = endswith(ref, "AVERAGED")
@@ -615,24 +631,26 @@ function _ibr_droop_monitor_voltage(inv, vref, topo::String, idx::Int, t_ph, t_r
     t_n  = np !== nothing ? tm[np] : nothing
     phase_terms = [tm[p] for p in (neutral_labels === nothing ? _phase_positions(tm) :
                                    _phase_positions(tm, neutral_labels))]
-    t_pp = length(phase_terms) >= 2 ? phase_terms[mod1(idx + 1, length(phase_terms))] : nothing
-    U = if topo == "SINGLE_PHASE"
+    partner(k) = length(phase_terms) >= 2 ? phase_terms[mod1(k + 1, length(phase_terms))] : nothing
+    function pair(tp, tpp)
+        (quantity == :PG || (quantity == :PN && t_n === nothing) ||
+         (quantity == :PP && tpp === nothing)) && return (tp, nothing)
+        return quantity == :PN ? (tp, t_n) : (tp, tpp)
+    end
+    P = Tuple{String,Union{String,Nothing}}
+    if topo == "SINGLE_PHASE"
         # One coil across tm[1] → tm[2] (mirrors the engine): PG reads the first
         # terminal to earth; PN and PP both read the coil voltage, whether the
         # second terminal is a neutral or another phase. Aggregation is moot.
         # This must precede the generic missing-neutral fallback below, which
         # would read a phase-to-phase unit at its phase-to-earth magnitude.
-        quantity == :PG || length(tm) < 2 ? _ibr_monitor_vmag(t_res, tm[1], nothing, nothing, :PG) :
-            _ibr_monitor_vmag(t_res, tm[1], tm[2], nothing, :PN)
+        p = quantity == :PG || length(tm) < 2 ? (tm[1], nothing) : (tm[1], tm[2])
+        return (pairs=P[p], averaged=false)
     elseif averaged && !isempty(phase_terms)
-        mags = [_ibr_monitor_vmag(t_res, tp, t_n,
-                    length(phase_terms) >= 2 ? phase_terms[mod1(k + 1, length(phase_terms))] : nothing,
-                    quantity) for (k, tp) in enumerate(phase_terms)]
-        all(isfinite, mags) ? sum(mags) / length(mags) : return nothing
+        return (pairs=P[pair(tp, partner(k)) for (k, tp) in enumerate(phase_terms)], averaged=true)
     else
-        _ibr_monitor_vmag(t_res, t_ph, t_n, t_pp, quantity)
+        return (pairs=P[pair(String(t_ph), partner(idx))], averaged=false)
     end
-    return isfinite(U) ? U : nothing
 end
 
 # Reactive power priority at a solution (`out["reactive_priority"]`). At the
@@ -764,42 +782,9 @@ end
 # Reconstruct a supplied modeled curve independently in SI. This is declared
 # model evidence, not authentication of a solver's constraint stamping.
 function _modeled_volt_watt_cap(row, voltage)
-    row isa AbstractDict && get(row,"units",nothing)=="SI" || return nothing
-    mode=get(row,"mode",nothing); eps=get(row,"epsilon_V",nothing)
-    baseline=get(row,"baseline_W",nothing); hinges=get(row,"hinges",nothing)
-    # The exact (`complementarity`) encoding has no smoothing width.
-    exact = mode == "complementarity"
-    (exact || (mode in ("user_defined","builtin","swish","quadratic_spline",
-                        "cubic_spline") &&
-               eps isa Real && isfinite(eps) && eps>0)) &&
-        baseline isa Real && isfinite(baseline) &&
-        hinges isa AbstractVector || return nothing
-    cap=Float64(baseline)
-    for h in hinges
-        h isa AbstractDict || return nothing
-        a=get(h,"slope_W_per_V",nothing); x=get(h,"breakpoint_V",nothing)
-        a isa Real && x isa Real && isfinite(a) && isfinite(x) || return nothing
-        z=voltage-x
-        # A hinge the builder wrote exactly on the voltage window
-        # (`droop_pruning`) is evaluated unsmoothed under every mode.
-        hinge = if exact || get(h,"exact",false) === true
-            max(z,0)
-        elseif mode=="swish"
-            z >= 0 ? z/(1+exp(-z/eps)) : z*exp(z/eps)/(1+exp(z/eps))
-        elseif mode=="quadratic_spline"
-            # Transition half-width 4·ln2·ε (equal peak error with softplus).
-            w = 4*log(2)*eps
-            z <= -w ? 0.0 : (z >= w ? z : (z+w)^2/(4w))
-        elseif mode=="cubic_spline"
-            # Transition half-width 6·ln2·ε (equal peak error with softplus).
-            w = 6*log(2)*eps
-            z <= -w ? 0.0 : z >= w ? z :
-                z <= 0 ? (z+w)^3/(6w^2) : z + (w-z)^3/(6w^2)
-        else
-            max(z,0)+eps*log1p(exp(-abs(z)/eps))
-        end
-        cap+=a*hinge
-    end
+    law = _modeled_law(row, "baseline_W", "slope_W_per_V")
+    law === nothing && return nothing
+    cap = first(_law_value(law, voltage))
     isfinite(cap) ? cap : nothing
 end
 

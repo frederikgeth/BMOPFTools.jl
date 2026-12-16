@@ -33,6 +33,20 @@ function _nk_second_derivative_bound(terms::Dict{Float64,Float64}, lo::Float64, 
     total
 end
 
+# The same bound for the droop laws of a coil, M ≤ |g''|/r + 3|g'|/r² + 2|g|/r³
+# over r ∈ [lo, hi], from their sup bounds (Inf when an exact knot lies in the
+# interval).
+function _nk_droop_bound(laws::Vector{_ModeledLaw}, lo::Float64, hi::Float64)
+    isempty(laws) && return 0.0
+    lo > 0 || return Inf
+    total = 0.0
+    for law in laws
+        total += _law_curvature_bound(law, lo, hi) / lo + 3 * _law_slope_bound(law) / lo^2 +
+                 2 * _law_value_bound(law, lo, hi) / lo^3
+    end
+    total
+end
+
 """
     _operability_kantorovich(eq, V, active, scale, F, opts) -> Dict
 
@@ -86,13 +100,14 @@ function _operability_kantorovich(eq::FrozenDispatchEquilibrium, V::AbstractVect
     # Coils with a voltage-dependent share (grouped by coil as in the
     # certificate), their free terminals and the larger voltage base of the two.
     local_index = Dict(i => k for (k, i) in enumerate(active))
-    keys_c, terms = _cert_coils(eq)
-    coils = Tuple{Int,Int,Dict{Float64,Float64},Float64,Float64}[]   # p, q, terms, |u*|, base
-    for ((p, q), mags) in zip(keys_c, terms)
+    keys_c, terms, droop = _cert_coils(eq)
+    # p, q, terms, droop laws, |u*|, base
+    coils = Tuple{Int,Int,Dict{Float64,Float64},Vector{_ModeledLaw},Float64,Float64}[]
+    for ((p, q), mags, laws) in zip(keys_c, terms, droop)
         fp = p != 0 && haskey(local_index, p); fq = q != 0 && haskey(local_index, q)
         (fp || fq) || continue
         d = max(fp ? scale[local_index[p]] : 0.0, fq ? scale[local_index[q]] : 0.0)
-        push!(coils, (fp ? p : 0, fq ? q : 0, mags, abs(_fd_coil_voltage(V, p, q)), d))
+        push!(coils, (fp ? p : 0, fq ? q : 0, mags, laws, abs(_fd_coil_voltage(V, p, q)), d))
     end
 
     # γ(R): for each row of J, Σ over coils at its node of
@@ -102,10 +117,11 @@ function _operability_kantorovich(eq::FrozenDispatchEquilibrium, V::AbstractVect
     # free terminal; |Δu| ≤ n_free √2 δ in the ∞-norm δ of the coordinates).
     function gamma(R)
         row = zeros(m)
-        for (p, q, mags, a, d) in coils
+        for (p, q, mags, laws, a, d) in coils
             nfree = (p != 0) + (q != 0)
             δu = nfree * sqrt(2) * R * d          # SI bound on the coil-voltage change
-            M = _nk_second_derivative_bound(mags, a - δu, a + δu) * d^3 / s_base
+            M = (_nk_second_derivative_bound(mags, a - δu, a + δu) +
+                 _nk_droop_bound(laws, a - δu, a + δu)) * d^3 / s_base
             isfinite(M) || return Inf
             contribution = nfree * 2 * M * nfree * sqrt(2)
             p != 0 && (row[local_index[p]] += contribution)

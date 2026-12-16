@@ -3054,6 +3054,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
+    "I.SOL.OPERABILITY_CONTROLLERS_FROZEN" => (
+        severity="INFO",
+        namespace="SOL",
+        catalogue_section="SOL",
+        section_title="solution profiling",
+        meaning="[`check_operability`](@ref) with `controllers = \"droop\"` closes the frozen-dispatch equations on each IBR coil's Volt-var law, and on its Volt-watt cap where the cap binds, as the OPF modeled them. This Finding lists the laws it held at their solved setpoints instead, by reason (`detail.by_reason`, `detail.frozen`): `monitors_other_voltage` (an averaged, phase-to-phase or phase-to-ground reference that is not the coil voltage), `no_modeled_law` (the result does not record the law), `relaxed_encoding` (`droop_encoding = :convex_hull`), `volt_watt_at_kink` or `rating_binding` (the cap binds together with `p_max` or the rating), `coil_not_found`. The check's conclusions then assume those devices do not respond to voltage.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
     "I.SOL.OPERABILITY_LOCAL_UNIQUENESS" => (
         severity="INFO",
         namespace="SOL",
