@@ -1,5 +1,3 @@
-### Changed
-
 - `check_operability` adds a `summary` to its block: the tier and closure,
   the first limits, the certified injection scale, the weakest IBR
   connection and the exhausted regulation, with a one-paragraph `headline`.
