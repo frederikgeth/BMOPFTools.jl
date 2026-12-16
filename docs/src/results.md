@@ -802,7 +802,7 @@ only the impedance in the case counts. Its fields:
 |---|---|
 | `status` | `assessed`, or `not_assessed` with `reason`: `no_ibr`, `ibr_budget_exceeded` (more IBRs than `grid_strength_max_ibrs`; one sparse solve per IBR) or `network_singular_without_loads` |
 | `ibrs[].z_thevenin_ohm`, `x_over_r` | The impedance, `re` and `im` in ohms, and its X/R ratio |
-| `ibrs[].s_short_circuit_VA` | ``\sum_k V_k^2 / |Z|`` over the unit's coils, with ``V_k`` the nominal coil voltage where the case gives one, else the solved one |
+| `ibrs[].s_short_circuit_VA` | ``\sum_k V_k^2 / \lvert Z \rvert`` over the unit's coils, with ``V_k`` the nominal coil voltage where the case gives one, else the solved one |
 | `ibrs[].s_rated_VA`, `scr` | The unit's rating (the sum of `s_max` over its coils) and the short-circuit ratio; `W.SOL.OPERABILITY_WEAK_GRID` when `scr` is below `scr_min` |
 
 `regulation_reserve` says which voltage-regulating devices can still act at
