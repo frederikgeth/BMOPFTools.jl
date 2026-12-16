@@ -79,6 +79,19 @@ end
 _op_two_bus_result(V) = _op_result(Dict(("s", "a") => 230.0 + 0im, ("s", "n") => 0im,
                                         ("l", "a") => V, ("l", "n") => 0im))
 
+# Two-bus feeder with a second, very short line before the load: its
+# impedance is below the default negligible-line cutoff of the Ybus builders.
+function _op_short_line(; Zs=complex(5e-5, 3e-5))
+    net = _op_two_bus()
+    net["bus"]["m"] = Dict{String,Any}("terminal_names" => ["a", "n"],
+                                       "perfectly_grounded_terminals" => ["n"])
+    net["line"]["l1"]["bus_to"] = "m"
+    net["line"]["short"] = Dict{String,Any}("bus_from" => "m", "bus_to" => "l",
+        "terminal_map_from" => ["a"], "terminal_map_to" => ["a"],
+        "R_series_1_1" => real(Zs), "X_series_1_1" => imag(Zs))
+    net
+end
+
 # Four-wire feeder with a floating neutral at the load bus: a ZIP wye load,
 # a constant-current delta load and a single-phase exponential load.
 function _op_four_wire()
@@ -211,6 +224,23 @@ _op_codes(op) = Set(String(f["code"]) for f in op["findings"])
         @test isapprox(b["jacobian"]["sigma_min_ratio"], a["jacobian"]["sigma_min_ratio"];
                        rtol=OP_SIGMA_RTOL)
         @test a["regular"] === b["regular"] === true
+    end
+
+    @testset "a line below the negligible-line cutoff keeps its node" begin
+        # The OPF stamps every line with its impedance; merging this one would
+        # put its voltage drop into the residual. Exact voltages from the
+        # closed form for the series impedance must pass the residual check.
+        Zs = complex(5e-5, 3e-5)
+        @test abs(Zs) < BMOPFTools.YbusCutoffs().line_z_ohm
+        Ztot = complex(0.5, 0.3) + Zs; Sl = complex(10_000.0, 4_000.0)
+        Vl = _op_two_bus_voltage(230.0, Ztot, Sl, 1)
+        Vm = Vl + Zs * conj(Sl / Vl)
+        res = _op_result(Dict(("s", "a") => 230.0 + 0im, ("s", "n") => 0im, ("m", "a") => Vm,
+                              ("m", "n") => 0im, ("l", "a") => Vl, ("l", "n") => 0im))
+        op = check_operability(_op_short_line(; Zs), res)
+        @test op["status"] == "evaluated"
+        @test op["equilibrium"]["n_free_nodes"] == 2
+        @test op["residual"]["worst_tolerance_ratio"] < 1
     end
 
     @testset "four-wire feeder: σ_min against dense singular values" begin
