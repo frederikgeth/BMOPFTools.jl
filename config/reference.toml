@@ -547,7 +547,7 @@ findings = []
 used_by = ["check_operability"]
 
 ["solution.operability.certificate_exclusion_margin"]
-effect = "`excludes_candidate` (W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION) needs the candidate to lie more than this fraction of each no-load coil voltage beyond the smallest valid region, which holds the certified solution; closer, the outcome is `inconclusive`, since the candidate solves the equations only within the residual tolerance."
+effect = "`excludes_candidate` (`W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION`) needs the candidate to lie more than this fraction of each no-load coil voltage beyond the smallest valid region, which holds the certified solution; closer, the outcome is `inconclusive`, since the candidate solves the equations only within the residual tolerance."
 unit = ""
 findings = ["W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION"]
 used_by = ["check_operability"]
