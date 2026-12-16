@@ -582,6 +582,11 @@
               "type": "integer",
               "default": 4000,
               "description": "The norm of the inverse Jacobian needs one sparse solve per real coordinate (twice the number of free nodes); above this many coordinates the stage is not assessed (`kantorovich.reason = \"size_budget_exceeded\"`)."
+            },
+            "certificate_exclusion_margin": {
+              "type": "number",
+              "default": 0.001,
+              "description": "`excludes_candidate` (W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION) needs the candidate to lie more than this fraction of each no-load coil voltage beyond the smallest valid region, which holds the certified solution; closer, the outcome is `inconclusive`, since the candidate solves the equations only within the residual tolerance."
             }
           }
         }

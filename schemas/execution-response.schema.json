@@ -319,7 +319,10 @@
                 "candidate_radius": {"type": ["number", "null"], "minimum": 0},
                 "load_scale_lower_bound": {"type": ["number", "null"], "minimum": 0},
                 "radius_at_bound": {"type": ["number", "null"], "minimum": 0},
-                "n_coils": {"type": "integer", "minimum": 0}
+                "n_coils": {"type": "integer", "minimum": 0},
+                "valid_radius_min": {"type": ["number", "null"], "minimum": 0},
+                "valid_radius_max": {"type": ["number", "null"], "minimum": 0},
+                "distance_lower_bound": {"type": ["number", "null"], "minimum": 0}
               }
             }
           ]

@@ -17,6 +17,7 @@
 #
 # Shares the fixtures of operability_tests.jl.
 
+using Random: Random
 isdefined(@__MODULE__, :_op_two_bus) || include("operability_tests.jl")
 
 # The certified bound is computed from the same products as the closed form,
@@ -27,6 +28,10 @@ const CERT_BOUND_RTOL = 1e-12
 # wrong tangent, which is off by order one.
 const CERT_TANGENT_STEP = 1e-6
 const CERT_TANGENT_RTOL = 1e-6
+# Sampled check of the certificate's conditions on the four-wire fixture:
+# points drawn in the region D(ρ), seeded; the sampled self-map ratio must not
+# exceed 1 and the sampled Lipschitz ratio must stay below 1.
+const CERT_SAMPLES = 4000
 
 @testset "operability certificate" begin
     V0 = 230.0; Z = 0.5 + 0.3im; S1 = 10_000.0 + 4_000.0im
@@ -72,6 +77,20 @@ const CERT_TANGENT_RTOL = 1e-6
         @test "W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION" in _op_codes(op)
         @test !("I.SOL.OPERABILITY_NO_LOAD_CONNECTED" in _op_codes(op))
         @test cert["candidate_radius"] > cert["radius"]
+        # Closed form: the certified solution is the high root, which must lie
+        # in the smallest valid region; the gap is a lower bound on the
+        # distance from the low root to it.
+        Vh = _op_two_bus_voltage(V0, Z, S1, 1); Vl = _op_two_bus_voltage(V0, Z, S1, -1)
+        @test abs(Vh - V0) / V0 <= cert["valid_radius_min"]
+        @test cert["distance_lower_bound"] ≈ cert["candidate_radius"] - cert["valid_radius_min"]
+        @test abs(Vl - Vh) / V0 >= cert["distance_lower_bound"]
+        # Within the exclusion margin the outcome is inconclusive, not a warning.
+        cfg = BMOPFTools.load_config()
+        cfg["solution"]["operability"]["certificate_exclusion_margin"] = cert["distance_lower_bound"] + 0.01
+        near = check_operability(_op_two_bus(P=real(S1), Q=imag(S1)), _op_two_bus_result(Vl); config=cfg)
+        @test near["certificate"]["outcome"] == "inconclusive"
+        @test !("W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION" in _op_codes(near))
+        @test "I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE" in _op_codes(near)
     end
 
     @testset "two-bus: inconclusive between the threshold and the nose" begin
@@ -110,6 +129,47 @@ const CERT_TANGENT_RTOL = 1e-6
         # scale exactly with 1/s.
         @test isapprox(b["load_scale_lower_bound"], a["load_scale_lower_bound"] / 2; rtol=CERT_BOUND_RTOL)
         @test b["radius_at_bound"] == a["radius_at_bound"]
+    end
+
+    @testset "four-wire: sampled self-map and contraction on the certified region" begin
+        # Independent of the bounds: evaluate the map T(u) = W − K i(u) itself
+        # (dense K, coil currents from the load laws) at random points of D(ρ).
+        net = _op_four_wire()
+        eq = frozen_dispatch_equilibrium(net)
+        V = _op_newton(eq)
+        op = check_operability(net, _op_result(Dict(node => V[i] for (node, i) in eq.index if i != 0)))
+        cert = op["certificate"]
+        @test cert["status"] == "assessed"
+        keys_c, _ = BMOPFTools._cert_coils(eq)
+        free = eq.free; pos = eq._free_position
+        Yff = Matrix(eq.Y[free, free]); Yfs = Matrix(eq.Y[free, eq.fixed])
+        Vnl = copy(V); Vnl[free] .= -(Yff \ (Yfs * V[eq.fixed]))
+        W = [BMOPFTools._fd_coil_voltage(Vnl, p, q) for (p, q) in keys_c]
+        C = zeros(length(keys_c), length(free))
+        for (c, (p, q)) in enumerate(keys_c)
+            p != 0 && pos[p] != 0 && (C[c, pos[p]] += 1)
+            q != 0 && pos[q] != 0 && (C[c, pos[q]] -= 1)
+        end
+        K = C * (Yff \ C')
+        icoil(c, u, λ) = λ * sum((BMOPFTools._fd_conj_power_and_slope(cmp, abs(u))[1]
+            for (cmp, rows) in zip(eq.components, eq._component_rows) if rows == keys_c[c]);
+            init=0.0im) / conj(u)
+        T(u, λ) = W .- K * [icoil(c, u[c], λ) for c in eachindex(u)]
+        rng = Random.Xoshiro(20261216)
+        draw(ρ) = [W[c] + ρ * abs(W[c]) * sqrt(rand(rng)) * cis(2π * rand(rng)) for c in eachindex(W)]
+        for (ρ, λ) in ((cert["radius_at_bound"], 0.999 * cert["load_scale_lower_bound"]),
+                       (cert["radius"], 1.0))
+            selfmap = 0.0; lipschitz = 0.0
+            for _ in 1:CERT_SAMPLES
+                u = draw(ρ); v = draw(ρ)
+                Tu = T(u, λ)
+                selfmap = max(selfmap, maximum(abs.(Tu .- W) ./ (ρ .* abs.(W))))
+                du = maximum(abs.(u .- v) ./ abs.(W))
+                lipschitz = max(lipschitz, maximum(abs.(Tu .- T(v, λ)) ./ abs.(W)) / du)
+            end
+            @test selfmap <= 1
+            @test lipschitz < 1
+        end
     end
 
     @testset "not assessed: coil budget" begin

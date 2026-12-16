@@ -20,7 +20,7 @@ import JSON3, JSONSchema
 using BMOPFTools: frozen_dispatch_equilibrium, equilibrium_voltages,
     equilibrium_residual, equilibrium_jacobian
 
-# The iterations stop at a relative change of `iteration_rtol` (1e-10); on a
+# Value comparisons run the iterations to a step change of 1e-13 (_OP_TIGHT); on a
 # 2×2 matrix whose two singular values differ the error after stopping is
 # within a small multiple of it. 1e-6 leaves margin and still catches a wrong
 # determinant, which is off by order one.
@@ -146,7 +146,8 @@ _op_codes(op) = Set(String(f["code"]) for f in op["findings"])
             V = _op_two_bus_voltage(V0, Z, S, 1)
             op = check_operability(_op_two_bus(P=real(S), Q=imag(S)), _op_two_bus_result(V); config=_OP_TIGHT)
             @test op["status"] == "evaluated"
-            @test op["tier"] == "no_load_connected" || (λ >= λc && op["tier"] in ("local_regularity", "local_uniqueness"))
+            @test λ < λc ? op["tier"] == "no_load_connected" :
+                           op["tier"] in ("local_regularity", "local_uniqueness")
             @test op["regular"] === true
             @test op["near_singular"] === false
             @test "I.SOL.OPERABILITY_LOCAL_REGULARITY" in _op_codes(op)

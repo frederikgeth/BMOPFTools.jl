@@ -295,6 +295,10 @@ certificate_grid = 400
 kantorovich = true
 # Skip it above this many real coordinates: one sparse solve per coordinate
 kantorovich_max_size = 4000
+# Report a candidate as outside the certified region only when it lies more than
+# this fraction of the no-load coil voltage beyond the certified solution; an
+# approximate solution closer than that could be the same solution
+certificate_exclusion_margin = 1e-3
 
 # ---------------------------------------------------------------------------
 # Thermal-rating inference  (augmentation/thermal.jl)

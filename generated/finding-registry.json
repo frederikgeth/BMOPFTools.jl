@@ -3444,7 +3444,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "[`check_operability`](@ref): a sufficient condition holds in Float64. The fixed-point map of the frozen-dispatch equations in the loaded coils' voltages is a self-map and a contraction on a region within a fraction ρ of the no-load coil voltages, and the solved point lies in it. The solved point is then the only solution in that region, which contains the no-load solution. Reports ρ and a lower bound on the uniform scale of every voltage-dependent injection up to which a solution persists there. Holds for this model and region only (PSK-000021).",
+      "meaning": "[`check_operability`](@ref): a sufficient condition holds in Float64. The fixed-point map of the frozen-dispatch equations in the loaded coils' voltages is a self-map and a contraction on a region within a fraction ρ of the no-load coil voltages, and the solved point lies in it. That region holds exactly one solution, connected to the no-load solution, and the solved point, which solves the equations within the residual tolerance, approximates it. Reports ρ and a lower bound on the uniform scale of every voltage-dependent injection below which a solution persists there. Holds for this model and region only (PSK-000021).",
       "contract_id": null,
       "knowledge_ids": [
         "PSK-000021"
@@ -3456,7 +3456,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "The certificate holds on a region around the no-load coil voltages, which then holds exactly one solution, but the solved point lies outside every such region. If the solved point solves the equations, it is a different solution from the one connected to no load, for example a low-voltage solution. The feasibility status is unchanged.",
+      "meaning": "The certificate holds on a region around the no-load coil voltages, which then holds exactly one solution, but the solved point lies outside every such region, by more than `certificate_exclusion_margin` beyond the certified solution. If the solved point solves the equations, it is a different solution from the one connected to no load, for example a low-voltage solution. The feasibility status is unchanged.",
       "contract_id": null,
       "knowledge_ids": [
         "PSK-000021"
@@ -3468,7 +3468,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "The sufficient condition does not hold on any radius of the grid (`certificate_grid`). Inconclusive: it does not show that the network has no operating point, nor that the solved point is not the intended one (PSK-000021).",
+      "meaning": "The sufficient condition does not hold on any radius of the grid (`certificate_grid`), or it holds but the solved point lies just outside every valid region, within `certificate_exclusion_margin` of the certified solution. Inconclusive: it does not show that the network has no operating point, nor that the solved point is not the intended one (PSK-000021).",
       "contract_id": null,
       "knowledge_ids": [
         "PSK-000021"

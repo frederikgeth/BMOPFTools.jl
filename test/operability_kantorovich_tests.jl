@@ -12,6 +12,8 @@
 #
 # Shares the fixtures of operability_tests.jl.
 
+using Random: Random
+using LinearAlgebra: opnorm
 isdefined(@__MODULE__, :_op_two_bus) || include("operability_tests.jl")
 
 # A relative perturbation of the exact root that keeps the residual inside the
@@ -19,6 +21,13 @@ isdefined(@__MODULE__, :_op_two_bus) || include("operability_tests.jl")
 # residual then carries about 1e-16/1e-7 = 1e-9 relative rounding, well below
 # the margin r0 − |x − x*| ~ h·η/2 that the theorem leaves.
 const NK_PERTURBATION_REL = 1e-7
+# h, r0 and r1 are dimensionless or per unit; changing the power base changes
+# β and γ by reciprocal factors, so only rounding separates the radii. r0 is
+# of the order of the residual (1e-16 pu) and needs an absolute floor.
+const NK_BASE_RTOL = 1e-9
+const NK_BASE_ATOL = 1e-14
+# Pairs of points sampled in the Kantorovich ball for the Lipschitz check.
+const NK_SAMPLES = 2000
 
 @testset "operability Newton–Kantorovich" begin
     V0 = 230.0; Z = 0.5 + 0.3im; S1 = 10_000.0 + 4_000.0im
@@ -47,11 +56,52 @@ const NK_PERTURBATION_REL = 1e-7
         op = check(1.0, Vl)
         nk = op["kantorovich"]
         @test nk["status"] == "assessed"
-        if nk["outcome"] == "unique"
-            @test pu_distance(Vh, Vl) > nk["uniqueness_radius"]
-            @test op["tier"] == "local_uniqueness"     # never no_load_connected
+        # Both roots satisfy the conditions (the docs say so): local
+        # uniqueness does not identify the branch.
+        @test nk["outcome"] == "unique"
+        @test pu_distance(Vh, Vl) > nk["uniqueness_radius"]
+        @test op["tier"] == "local_uniqueness"     # never no_load_connected
+    end
+
+    @testset "radii do not depend on the power base" begin
+        Vh = _op_two_bus_voltage(V0, Z, S1, 1)
+        radii = map((1e3, 1e6, 1e9)) do s_base
+            cfg = BMOPFTools.load_config()
+            cfg["solution"]["operability"]["s_base_VA"] = s_base
+            nk = check_operability(_op_two_bus(P=real(S1), Q=imag(S1)), _op_two_bus_result(Vh);
+                                   config=cfg)["kantorovich"]
+            (nk["h"], nk["existence_radius"], nk["uniqueness_radius"])
         end
-        @test op["tier"] != "no_load_connected"
+        for r in radii[2:end], k in 1:3
+            @test isapprox(r[k], radii[1][k]; rtol=NK_BASE_RTOL, atol=NK_BASE_ATOL)
+        end
+    end
+
+    @testset "four-wire: γ bounds the sampled Lipschitz constant of J" begin
+        # Independent of the bound: sample pairs of points in the ball and
+        # compare ‖J_pu(x) − J_pu(y)‖∞ / ‖x − y‖∞ with γ = h / (β η).
+        net = _op_four_wire()
+        eq = frozen_dispatch_equilibrium(net)
+        V = _op_newton(eq)
+        op = check_operability(net, _op_result(Dict(node => V[i] for (node, i) in eq.index if i != 0)))
+        nk = op["kantorovich"]
+        @test nk["outcome"] == "unique"
+        γ = nk["h"] / (nk["beta"] * nk["eta"])
+        R = nk["ball_radius"]
+        m = length(eq.free); d = 230.0; s_base = op["jacobian"]["s_base_VA"]
+        Jpu(Vx) = Matrix(equilibrium_jacobian(eq, Vx)) .* (d^2 / s_base)
+        Vof(x) = (W = copy(V); W[eq.free] .= V[eq.free] .+ d .* complex.(x[1:m], x[m+1:end]); W)
+        rng = Random.Xoshiro(20261216)
+        worst = 0.0
+        for k in 1:NK_SAMPLES
+            x = (2 .* rand(rng, 2m) .- 1) .* R; y = (2 .* rand(rng, 2m) .- 1) .* R
+            if iseven(k)
+                x = sign.(randn(rng, 2m)) .* R; y = sign.(randn(rng, 2m)) .* R
+            end
+            δ = maximum(abs, x - y); δ > 0 || continue
+            worst = max(worst, opnorm(Jpu(Vof(x)) - Jpu(Vof(y)), Inf) / δ)
+        end
+        @test worst <= γ
     end
 
     @testset "existence radius contains the exact root" begin

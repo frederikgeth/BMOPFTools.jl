@@ -1827,7 +1827,7 @@ execution = "ci"
 
 [[row.evidence]]
 kind = "invariance"
-note = "The smallest singular value from one sparse LU and inverse iteration against the dense singular values of LinearAlgebra on a four-wire feeder with ZIP, constant-current delta and exponential loads and a floating neutral, solved by Newton in the test; and the scaling of the singular values with the power base, which must be exactly 1/s_base while the singular verdict and the ratio to the linear part do not change."
+note = "For the Kantorovich stage: its Lipschitz bound against the sampled Lipschitz constant of the Jacobian, and its radii under a change of power base. The smallest singular value from one sparse LU and inverse iteration against the dense singular values of LinearAlgebra on a four-wire feeder with ZIP, constant-current delta and exponential loads and a floating neutral, solved by Newton in the test; and the scaling of the singular values with the power base, which must be exactly 1/s_base while the singular verdict and the ratio to the linear part do not change."
 
 [[row.evidence.check]]
 test = "test/operability_tests.jl"
@@ -1838,6 +1838,21 @@ testsets = [
 observable = "iterated sigma_min against svdvals; sigma_min and sigma_min_ratio at two power bases"
 unit = "per unit"
 threshold = "1e-6 relative (OP_SIGMA_RTOL)"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence.check]]
+id = "operability-kantorovich-invariance"
+question = "Is the Kantorovich Lipschitz bound gamma at least the Lipschitz constant of the per-unit Jacobian sampled over the ball on the four-wire fixture, and are h, r0 and r1 unchanged when the power base changes?"
+test = "test/operability_kantorovich_tests.jl"
+testsets = [
+  "four-wire: γ bounds the sampled Lipschitz constant of J",
+  "radii do not depend on the power base",
+]
+observable = "sampled ‖J_pu(x) − J_pu(y)‖∞ / ‖x − y‖∞ against gamma; h, existence_radius and uniqueness_radius at s_base 1e3, 1e6 and 1e9"
+unit = "per unit"
+threshold = "sampled Lipschitz ratio at most gamma, no tolerance; radii within 1e-9 relative (NK_BASE_RTOL) with a 1e-14 pu floor (NK_BASE_ATOL)"
 origin = "derived"
 claim = "agrees"
 execution = "ci"
