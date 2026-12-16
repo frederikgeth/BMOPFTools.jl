@@ -226,8 +226,12 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
     pos = eq._free_position
     keep = vcat([pos[i] for i in active], [pos[i] + m for i in active])
     scale = _operability_scaling(eq, working, Float64(opts["s_base_VA"]))[keep]
-    J = scale .* equilibrium_jacobian(eq, V)[keep, keep] .* scale' ./ opts["s_base_VA"]
-    J0 = scale .* _operability_linear_jacobian(eq)[keep, keep] .* scale' ./ opts["s_base_VA"]
+    # Diagonal products keep this O(nnz); a broadcast of a vector, a sparse
+    # matrix and a row vector takes SparseArrays' generic path, which dominated
+    # the run time on a 3 410-bus feeder.
+    D = Diagonal(scale ./ sqrt(Float64(opts["s_base_VA"])))
+    J = D * equilibrium_jacobian(eq, V)[keep, keep] * D
+    J0 = D * _operability_linear_jacobian(eq)[keep, keep] * D
     jac = _operability_singular_values(J, opts)
     lin = _operability_singular_values(J0, opts)
     jacobian = Dict{String,Any}(

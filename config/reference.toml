@@ -523,7 +523,7 @@ findings = []
 used_by = ["check_operability"]
 
 ["solution.operability.iteration_rtol"]
-effect = "The iterations stop when the singular-value estimate changes by less than this fraction between steps; `jacobian.converged` records whether it did."
+effect = "The iterations stop when the singular-value estimate changes by less than this fraction between steps; `jacobian.converged` records whether it did, and an unconverged run is indeterminate. The step change is not the error: with clustered singular values the estimate keeps moving slowly, so the default is set for a screen against `near_singular_ratio`, not for digits."
 unit = ""
 findings = []
 used_by = ["check_operability"]

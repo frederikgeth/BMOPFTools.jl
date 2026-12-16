@@ -29,6 +29,18 @@ const OP_SIGMA_RTOL = 1e-6
 # stop when the step is below this fraction of the voltage magnitude.
 const OP_NEWTON_STEP_RTOL = 1e-13
 
+# Comparisons of the singular values with a closed form or svdvals run the
+# iterations to a step change of 1e-13 (the packaged default, 1e-4, is set for
+# the near-singular screen, not for digits).
+const _OP_TIGHT = let c = BMOPFTools.load_config()
+    c["solution"]["operability"]["iteration_rtol"] = 1e-13
+    c["solution"]["operability"]["max_iterations"] = 5000
+    c
+end
+# The packaged default must still place σ_min within this fraction of its
+# converged value on the four-wire fixture: far below the 0.1 screen.
+const OP_DEFAULT_SIGMA_RTOL = 1e-2
+
 function _op_two_bus(; V0=230.0, R=0.5, X=0.3, P=10_000.0, Q=4_000.0)
     Dict{String,Any}(
         "bus" => Dict{String,Any}(
@@ -132,7 +144,7 @@ _op_codes(op) = Set(String(f["code"]) for f in op["findings"])
         for λ in (0.5, 1.0, 0.9 * nose)
             S = λ * S1
             V = _op_two_bus_voltage(V0, Z, S, 1)
-            op = check_operability(_op_two_bus(P=real(S), Q=imag(S)), _op_two_bus_result(V))
+            op = check_operability(_op_two_bus(P=real(S), Q=imag(S)), _op_two_bus_result(V); config=_OP_TIGHT)
             @test op["status"] == "evaluated"
             @test op["tier"] == (λ < λc ? "no_load_connected" : "local_regularity")
             @test op["regular"] === true
@@ -155,7 +167,7 @@ _op_codes(op) = Set(String(f["code"]) for f in op["findings"])
     @testset "two-bus: the low-voltage root is also regular (PSK-000020)" begin
         S = 1.0 * S1
         V_low = _op_two_bus_voltage(V0, Z, S, -1)
-        op = check_operability(_op_two_bus(P=real(S), Q=imag(S)), _op_two_bus_result(V_low))
+        op = check_operability(_op_two_bus(P=real(S), Q=imag(S)), _op_two_bus_result(V_low); config=_OP_TIGHT)
         @test op["status"] == "evaluated"
         @test op["regular"] === true
         @test op["tier"] == "local_regularity"
@@ -205,7 +217,7 @@ _op_codes(op) = Set(String(f["code"]) for f in op["findings"])
         eq = frozen_dispatch_equilibrium(net)
         V = _op_newton(eq)
         res = _op_result(Dict(node => V[i] for (node, i) in eq.index if i != 0))
-        op = check_operability(net, res)
+        op = check_operability(net, res; config=_OP_TIGHT)
         @test op["status"] == "evaluated"
         @test op["residual"]["passed"]
         @test op["regular"] === true
@@ -219,6 +231,9 @@ _op_codes(op) = Set(String(f["code"]) for f in op["findings"])
         @test op["jacobian"]["sigma_max"] <= maximum(σ) * (1 + OP_SIGMA_RTOL)
         @test op["critical_buses"][1]["bus"] == "m"
         @test op["equilibrium"]["n_free_nodes"] == length(eq.free)
+        default = check_operability(net, res)
+        @test default["jacobian"]["converged"]
+        @test isapprox(default["jacobian"]["sigma_min"], minimum(σ); rtol=OP_DEFAULT_SIGMA_RTOL)
     end
 
     @testset "indeterminate: voltages that do not solve the equations" begin
@@ -272,7 +287,7 @@ _op_codes(op) = Set(String(f["code"]) for f in op["findings"])
         net = _op_two_bus(P=real(S), Q=imag(S))
         push!(net["bus"]["l"]["terminal_names"], "x")
         V = _op_two_bus_voltage(V0, Z, S, 1)
-        op = check_operability(net, _op_two_bus_result(V))   # no voltage for l.x
+        op = check_operability(net, _op_two_bus_result(V); config=_OP_TIGHT)   # no voltage for l.x
         @test op["status"] == "evaluated"
         @test op["regular"] === true
         @test op["equilibrium"]["n_isolated_nodes"] == 1
@@ -317,7 +332,7 @@ _op_codes(op) = Set(String(f["code"]) for f in op["findings"])
         S = snap["load"]["ld"]["p_nom"][1] + im * snap["load"]["ld"]["q_nom"][1]
         @test real(S) != real(S1)        # the snapshot differs from the base case
         V = _op_two_bus_voltage(V0, Z, S, 1)
-        op = check_operability(ts, _op_two_bus_result(V); t_index=2)
+        op = check_operability(ts, _op_two_bus_result(V); t_index=2, config=_OP_TIGHT)
         @test op["status"] == "evaluated"
         @test op["residual"]["passed"]
         det_closed = 1 / abs2(Z) - abs2(S) / abs(V)^4
