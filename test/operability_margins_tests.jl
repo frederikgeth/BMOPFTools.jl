@@ -1,0 +1,271 @@
+# Tests for the limit-margin and grid-strength stages of `check_operability`.
+#
+# Evidence used:
+#   * limit margins against finite differences of independent solutions: on
+#     the two-bus case the solution at every load scale is the closed-form
+#     high root, and on the four-wire fixture Newton solves the network with
+#     the loads (their constant-impedance share included) scaled by λ ± h. The
+#     reported sensitivity must equal the central difference of the monitored
+#     quantity, and the reported delta (limit − value)/sensitivity;
+#   * first-order behavior: against the exact load scale at which the
+#     closed-form voltage reaches a limit, the error of the estimate must fall
+#     quadratically as the limit approaches the solved voltage;
+#   * grid strength against closed-form Thevenin impedances: a single-phase
+#     unit behind a line sees the line impedance (a constant-impedance load at
+#     its bus does not count), and a balanced three-phase unit behind a
+#     symmetric line sees the positive-sequence impedance Zs − Zm.
+#
+# Shares the fixtures of operability_tests.jl.
+
+using JSON3: JSON3
+isdefined(@__MODULE__, :_op_two_bus) || include("operability_tests.jl")
+
+# Central differences of a closed-form or Newton solution with step h = 1e-5
+# in λ: truncation of order h² times the third derivative, and rounding of
+# order 1e-16/1e-5 relative on the Newton solutions (converged to
+# OP_NEWTON_STEP_RTOL); 1e-6 relative is a margin of about two orders.
+const MARGIN_FD_STEP = 1e-5
+const MARGIN_FD_RTOL = 1e-6
+# Halving the distance to the limit must cut the first-order error by about
+# four; 0.35 allows the next-order term at these distances (≤ 0.1 in λ).
+const MARGIN_QUADRATIC_RATIO = 0.35
+# Thevenin impedances from one sparse solve against closed forms: rounding
+# only, on values of order 1 Ω.
+const GRID_Z_RTOL = 1e-10
+
+function _mg_newton(net)
+    eq = frozen_dispatch_equilibrium(net)
+    V = _op_newton(eq)
+    eq, V
+end
+
+# The four-wire fixture with every load scaled by λ.
+function _mg_four_wire(λ)
+    net = _op_four_wire()
+    for ld in values(net["load"])
+        ld["p_nom"] = λ .* ld["p_nom"]; ld["q_nom"] = λ .* ld["q_nom"]
+    end
+    net
+end
+
+# A single-phase unit at bus l of the two-bus case (frozen at P + jQ, export
+# positive), with an optional ZIP load beside it.
+function _mg_ibr_two_bus(; P=3000.0, Q=0.0, R=0.5, X=0.3, s_max=5000.0, zip=false)
+    net = _op_two_bus(; R, X)
+    net["ibr"] = Dict{String,Any}("pv" => Dict{String,Any}("bus" => "l",
+        "terminal_map" => ["a", "n"], "topology" => "SINGLE_PHASE", "prime_mover" => "PV",
+        "s_max" => [s_max], "p_min" => [P], "p_max" => [P], "q_min" => [Q], "q_max" => [Q]))
+    zip && (net["load"]["z"] = Dict{String,Any}("bus" => "l", "terminal_map" => ["a", "n"],
+        "configuration" => "WYE", "model" => "zip", "v_nom" => [230.0],
+        "p_nom" => [2000.0], "q_nom" => [500.0], "alpha_z" => [1.0], "alpha_i" => [0.0],
+        "alpha_p" => [0.0], "beta_z" => [1.0], "beta_i" => [0.0], "beta_p" => [0.0]))
+    net
+end
+
+function _mg_ibr_result(V, P, Q)
+    res = _op_two_bus_result(V)
+    res["ibr"] = Dict{String,Any}("pv" => Dict{String,Any}("a" => Dict{String,Any}("pg" => P, "qg" => Q)))
+    res
+end
+
+_mg_dir(op, d) = only(x for x in op["limit_margins"]["directions"] if x["direction"] == d)
+
+@testset "operability limit margins and grid strength" begin
+    V0 = 230.0; Z = 0.5 + 0.3im; S = 10_000.0 + 4_000.0im
+    Vof(λ) = _op_two_bus_voltage(V0, Z, λ * S, 1)
+    h = MARGIN_FD_STEP
+    dU = (abs(Vof(1 + h)) - abs(Vof(1 - h))) / (2h)
+    dI = (abs((V0 - Vof(1 + h)) / Z) - abs((V0 - Vof(1 - h)) / Z)) / (2h)
+    U = abs(Vof(1)); Iline = abs((V0 - Vof(1)) / Z)
+
+    @testset "two-bus load direction: voltage and current against the closed form" begin
+        net = _op_two_bus()
+        net["bus"]["l"]["v_min"] = [U - 5.0]; net["bus"]["l"]["v_max"] = [U + 30.0]
+        net["line"]["l1"]["i_max"] = [Iline * 1.2]
+        op = check_operability(net, _op_two_bus_result(Vof(1)))
+        lm = op["limit_margins"]
+        @test lm["status"] == "assessed"
+        @test lm["n_limits"] == 3                         # the voltage, and both line ends
+        d = _mg_dir(op, "load")
+        @test d["scaled_active_power_W"] ≈ real(S) rtol = RTOL_IDENTITY
+        # Growing load: v_min at (U_min − U)/dU or i_max at (I_max − I)/dI, whichever first.
+        δv = (U - 5.0 - U) / dU; δi = (1.2Iline - Iline) / dI
+        inc = d["increase"]
+        @test inc["limit_kind"] == (δv < δi ? "v_min" : "i_max")
+        @test isapprox(inc["delta"], min(δv, δi); rtol=MARGIN_FD_RTOL)
+        @test isapprox(inc["sensitivity"], δv < δi ? dU : dI; rtol=MARGIN_FD_RTOL)
+        @test inc["violated"] === false
+        # Shrinking load raises the voltage toward v_max and lowers the current.
+        dec = d["decrease"]
+        @test dec["limit_kind"] == "v_max"
+        @test isapprox(dec["delta"], 30.0 / -dU; rtol=MARGIN_FD_RTOL)
+        @test _mg_dir(op, "ibr_active_power")["reason"] == "nothing_to_scale"
+        @test "I.SOL.OPERABILITY_LIMIT_MARGIN" in _op_codes(op)
+    end
+
+    @testset "first-order: the error falls quadratically with the distance to the limit" begin
+        # Exact scale at which |V(λ)| reaches a limit, by bisection on the closed form.
+        function exact(lim)
+            lo, hi = 1.0, 2.0
+            for _ in 1:200
+                mid = (lo + hi) / 2
+                abs(Vof(mid)) > lim ? (lo = mid) : (hi = mid)
+            end
+            (lo + hi) / 2 - 1
+        end
+        errs = map((4.0, 2.0)) do gap
+            net = _op_two_bus(); net["bus"]["l"]["v_min"] = [U - gap]
+            δ = _mg_dir(check_operability(net, _op_two_bus_result(Vof(1))), "load")["increase"]["delta"]
+            abs(δ - exact(U - gap))
+        end
+        @test errs[2] / errs[1] < MARGIN_QUADRATIC_RATIO
+    end
+
+    @testset "a limit already passed gives no margin and is marked" begin
+        net = _op_two_bus(); net["bus"]["l"]["v_min"] = [U + 1.0]
+        inc = _mg_dir(check_operability(net, _op_two_bus_result(Vof(1))), "load")["increase"]
+        @test inc["delta"] == 0
+        @test inc["violated"] === true
+    end
+
+    @testset "four-wire: vpn and vpp against Newton solutions of the scaled network" begin
+        # The load bus has a floating neutral, ZIP and constant-current loads:
+        # the constant-impedance share must scale with the rest.
+        eqs = Dict(λ => _mg_newton(_mg_four_wire(λ)) for λ in (1 - h, 1.0, 1 + h))
+        vat(λ, t) = (e = eqs[λ]; e[2][e[1].index[("m", t)]])
+        vpn(λ) = abs(vat(λ, "a") - vat(λ, "n")); vpp(λ) = abs(vat(λ, "b") - vat(λ, "c"))
+        dpn = (vpn(1 + h) - vpn(1 - h)) / (2h); dpp = (vpp(1 + h) - vpp(1 - h)) / (2h)
+        net = _op_four_wire()
+        net["bus"]["m"]["vpn_min"] = [vpn(1.0) - 10, 0.0, 0.0]   # only phase a is close
+        net["bus"]["m"]["vpp_min"] = [0.0, 0.0, vpp(1.0) - 10]   # pairs ab, ac, bc
+        eq, V = eqs[1.0]
+        op = check_operability(net, _op_result(Dict(node => V[i] for (node, i) in eq.index if i != 0)))
+        inc = _mg_dir(op, "load")["increase"]
+        δpn = -10 / dpn; δpp = -10 / dpp
+        @test inc["limit_kind"] == (δpn < δpp ? "vpn_min" : "vpp_min")
+        @test isapprox(inc["delta"], min(δpn, δpp); rtol=MARGIN_FD_RTOL)
+        @test isapprox(inc["sensitivity"], δpn < δpp ? dpn : dpp; rtol=MARGIN_FD_RTOL)
+    end
+
+    @testset "IBR export direction against the closed form" begin
+        P = 3000.0; Q = 500.0
+        Vx(λ) = _op_two_bus_voltage(V0, Z, S - complex(λ * P, Q), 1)   # P scales, Q held
+        dUx = (abs(Vx(1 + h)) - abs(Vx(1 - h))) / (2h)
+        net = _mg_ibr_two_bus(; P, Q)
+        Ux = abs(Vx(1)); net["bus"]["l"]["v_max"] = [Ux + 3.0]
+        op = check_operability(net, _mg_ibr_result(Vx(1), P, Q); config=_OP_TIGHT)
+        d = _mg_dir(op, "ibr_active_power")
+        @test d["scaled_active_power_W"] ≈ P rtol = RTOL_IDENTITY
+        @test d["increase"]["limit_kind"] == "v_max"
+        @test isapprox(d["increase"]["delta"], 3.0 / dUx; rtol=MARGIN_FD_RTOL)
+        @test d["decrease"] === nothing                   # no lower limit declared
+    end
+
+    @testset "grid strength: single-phase unit sees the line impedance" begin
+        P = 3000.0
+        for zip in (false, true)
+            # The ZIP load is constant impedance: it changes the solution but not
+            # the Thevenin impedance of the passive network.
+            net = _mg_ibr_two_bus(; P, zip)
+            eq, V = _mg_newton(BMOPFTools.project_solution(net,
+                _mg_ibr_result(230.0 + 0im, P, 0.0)))
+            res = _op_result(Dict(node => V[i] for (node, i) in eq.index if i != 0))
+            res["ibr"] = _mg_ibr_result(0im, P, 0.0)["ibr"]
+            gs = check_operability(net, res)["grid_strength"]
+            @test gs["status"] == "assessed"
+            r = only(gs["ibrs"])
+            Zth = complex(r["z_thevenin_ohm"]["re"], r["z_thevenin_ohm"]["im"])
+            @test isapprox(Zth, Z; rtol=GRID_Z_RTOL)
+            @test isapprox(r["x_over_r"], imag(Z) / real(Z); rtol=GRID_Z_RTOL)
+            Ucoil = abs(V[eq.index[("l", "a")]])
+            @test isapprox(r["s_short_circuit_VA"], Ucoil^2 / abs(Z); rtol=GRID_Z_RTOL)
+            @test isapprox(r["scr"], Ucoil^2 / abs(Z) / 5000.0; rtol=GRID_Z_RTOL)
+        end
+    end
+
+    @testset "grid strength: balanced three-phase unit sees Zs − Zm" begin
+        Zs = 0.3 + 0.4im; Zm = 0.05 + 0.15im
+        line = Dict{String,Any}("bus_from" => "s", "bus_to" => "l",
+            "terminal_map_from" => ["a", "b", "c"], "terminal_map_to" => ["a", "b", "c"])
+        for i in 1:3, j in 1:3
+            line["R_series_$(i)_$(j)"] = real(i == j ? Zs : Zm)
+            line["X_series_$(i)_$(j)"] = imag(i == j ? Zs : Zm)
+        end
+        bus4() = Dict{String,Any}("terminal_names" => ["a", "b", "c", "n"],
+                                  "perfectly_grounded_terminals" => ["n"])
+        net = Dict{String,Any}("bus" => Dict{String,Any}("s" => bus4(), "l" => bus4()),
+            "voltage_source" => Dict{String,Any}("vs" => Dict{String,Any}("bus" => "s",
+                "terminal_map" => ["a", "b", "c"], "v_magnitude" => fill(230.0, 3),
+                "v_angle" => [0.0, -2pi / 3, 2pi / 3])),
+            "line" => Dict{String,Any}("l1" => line),
+            "ibr" => Dict{String,Any}("pv" => Dict{String,Any}("bus" => "l",
+                "terminal_map" => ["a", "b", "c", "n"], "topology" => "FOUR_LEG",
+                "prime_mover" => "PV", "s_max" => fill(4000.0, 3),
+                "p_min" => fill(3000.0, 3), "p_max" => fill(3000.0, 3),
+                "q_min" => zeros(3), "q_max" => zeros(3))))
+        pv = Dict{String,Any}(t => Dict{String,Any}("pg" => 3000.0, "qg" => 0.0) for t in ("a", "b", "c"))
+        res0 = Dict{String,Any}("bus" => Dict{String,Any}(), "ibr" => Dict{String,Any}("pv" => pv),
+                                "termination_status" => "LOCALLY_SOLVED")
+        eq, V = _mg_newton(BMOPFTools.project_solution(net, res0))
+        res = _op_result(Dict(node => V[i] for (node, i) in eq.index if i != 0))
+        res["ibr"] = Dict{String,Any}("pv" => pv)
+        op = check_operability(net, res)
+        r = only(op["grid_strength"]["ibrs"])
+        @test r["n_coils"] == 3
+        Zth = complex(r["z_thevenin_ohm"]["re"], r["z_thevenin_ohm"]["im"])
+        @test isapprox(Zth, Zs - Zm; rtol=GRID_Z_RTOL)
+        Ucoil = abs(V[eq.index[("l", "a")]])
+        @test isapprox(r["scr"], 3Ucoil^2 / abs(Zs - Zm) / 12_000.0; rtol=GRID_Z_RTOL)
+    end
+
+    @testset "weak grid: the Finding follows scr_min" begin
+        P = 2000.0
+        Vw = _op_two_bus_voltage(V0, 4.0 + 3.0im, S * 0.1 - P, 1)
+        net = _mg_ibr_two_bus(; P, R=4.0, X=3.0); net["load"]["ld"]["p_nom"] = [1000.0]
+        net["load"]["ld"]["q_nom"] = [400.0]
+        res = _mg_ibr_result(Vw, P, 0.0)
+        op = check_operability(net, res)
+        scr = only(op["grid_strength"]["ibrs"])["scr"]
+        @test scr < 3
+        @test "W.SOL.OPERABILITY_WEAK_GRID" in _op_codes(op)
+        cfg = BMOPFTools.load_config(); cfg["solution"]["operability"]["scr_min"] = scr / 2
+        @test !("W.SOL.OPERABILITY_WEAK_GRID" in _op_codes(check_operability(net, res; config=cfg)))
+    end
+
+    @testset "not assessed: no limits, no IBR, budget, disabled" begin
+        res = _op_two_bus_result(Vof(1))
+        op = check_operability(_op_two_bus(), res)
+        @test op["limit_margins"]["status"] == "not_assessed"
+        @test op["limit_margins"]["reason"] == "no_limits"
+        @test op["grid_strength"]["reason"] == "no_ibr"
+        @test !("I.SOL.OPERABILITY_LIMIT_MARGIN" in _op_codes(op))
+        net = _mg_ibr_two_bus()
+        Vx = _op_two_bus_voltage(V0, Z, S - 3000.0, 1)
+        cfg = BMOPFTools.load_config(); cfg["solution"]["operability"]["grid_strength_max_ibrs"] = 0
+        @test check_operability(net, _mg_ibr_result(Vx, 3000.0, 0.0); config=cfg)["grid_strength"]["reason"] ==
+              "ibr_budget_exceeded"
+        cfg = BMOPFTools.load_config()
+        cfg["solution"]["operability"]["limit_margins"] = false
+        cfg["solution"]["operability"]["grid_strength"] = false
+        op = check_operability(net, _mg_ibr_result(Vx, 3000.0, 0.0); config=cfg)
+        @test op["limit_margins"] === nothing
+        @test op["grid_strength"] === nothing
+        for (k, bad) in (("limit_margins", 1), ("grid_strength", "yes"), ("scr_min", 0.0),
+                         ("grid_strength_max_ibrs", -1))
+            cfg = BMOPFTools.load_config(); cfg["solution"]["operability"][k] = bad
+            @test_throws ArgumentError check_operability(net, _mg_ibr_result(Vx, 3000.0, 0.0); config=cfg)
+        end
+    end
+
+    @testset "JSON round trip" begin
+        net = _mg_ibr_two_bus(); net["bus"]["l"]["v_max"] = [260.0]
+        Vx = _op_two_bus_voltage(V0, Z, S - 3000.0, 1)
+        op = check_operability(net, _mg_ibr_result(Vx, 3000.0, 0.0))
+        for key in ("limit_margins", "grid_strength")
+            back = JSON3.read(JSON3.write(op[key]), Dict{String,Any})
+            @test back["status"] == op[key]["status"]
+        end
+        @test JSON3.read(JSON3.write(op["grid_strength"]), Dict{String,Any})["ibrs"][1]["scr"] ≈
+              op["grid_strength"]["ibrs"][1]["scr"] rtol = RTOL_IDENTITY
+    end
+end

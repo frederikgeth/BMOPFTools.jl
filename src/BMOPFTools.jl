@@ -1290,6 +1290,7 @@ include("validation/solution_residuals.jl")
 include("validation/solution_evidence.jl")
 include("validation/operability_certificate.jl")
 include("validation/operability_kantorovich.jl")
+include("validation/operability_margins.jl")
 include("validation/operability.jl")
 include("analysis/transformer_loading.jl")
 

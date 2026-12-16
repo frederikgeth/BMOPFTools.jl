@@ -767,6 +767,44 @@ The statement is local, like regularity: on a two-bus case both solutions
 satisfy the conditions, each with a ball that excludes the other. It does not
 identify the high-voltage solution. The arithmetic is Float64.
 
+`limit_margins` holds, at a regular point, the first limit reached along two
+stress directions, or `null` when `solution.operability.limit_margins` is
+`false` or the point is singular. Along a direction ``\lambda`` (1 at the
+solved point) it takes the tangent ``dV/d\lambda`` from the factorized
+Jacobian (one sparse solve per direction) and, for each declared limit, the
+change ``\Delta\lambda = (\text{limit} - m)/(dm/d\lambda)`` of the scaled
+quantity at which the monitored magnitude ``m`` reaches it, to first order.
+The limits are those the profiler checks: `v_min`/`v_max` (phase to earth),
+`vpn_min`/`vpn_max`, `vpp_min`/`vpp_max` on buses, and `i_max` per conductor
+at both ends of a line. Sequence-voltage, transformer and switch limits are
+not included. Its fields:
+
+| Field | Meaning |
+|---|---|
+| `status` | `assessed`, or `not_assessed` with `reason` `no_limits` |
+| `n_limits`, `n_lines_unassessed` | Monitored quantities, and rated lines whose admittance or terminals could not be read |
+| `directions` | One record per direction: `load` (every load scaled, its constant-impedance share included) and `ibr_active_power` (the active power of every IBR at its setpoint; an IBR curtailed by a closed Volt-watt cap does not scale) |
+| `directions[].scaled_active_power_W`, `n_coils` | The active power the direction scales (consumed, or exported) and the coils it scales; `reason` `nothing_to_scale` when there are none |
+| `directions[].increase`, `.decrease` | The first limit reached when the scaled quantity grows or shrinks: `delta` (the change, as a fraction of the solved value), `limit_kind` (for example `v_min`, `vpn_max`, `i_max`), the bus and terminal or pair, or the line, conductor and end, the solved `value`, the `limit`, the `sensitivity` ``dm/d\lambda`` and `violated` (the limit is already passed; `delta` is 0). `null` when no limit lies in that sense |
+
+The values are first-order estimates, accurate for small margins: they are not
+certified, and the load scale of the certificate is a different quantity.
+`I.SOL.OPERABILITY_LIMIT_MARGIN` summarizes them.
+
+`grid_strength` holds, for each IBR, the Thevenin impedance of the passive
+network with the loads removed, seen by the unit's coils driven together in
+the pattern of their own solved voltages (the positive-sequence impedance for
+a balanced three-phase unit), or `null` when
+`solution.operability.grid_strength` is `false`. Voltage sources are ideal, so
+only the impedance in the case counts. Its fields:
+
+| Field | Meaning |
+|---|---|
+| `status` | `assessed`, or `not_assessed` with `reason`: `no_ibr`, `ibr_budget_exceeded` (more IBRs than `grid_strength_max_ibrs`; one sparse solve per IBR) or `network_singular_without_loads` |
+| `ibrs[].z_thevenin_ohm`, `x_over_r` | The impedance, `re` and `im` in ohms, and its X/R ratio |
+| `ibrs[].s_short_circuit_VA` | ``\sum_k V_k^2 / |Z|`` over the unit's coils, with ``V_k`` the nominal coil voltage where the case gives one, else the solved one |
+| `ibrs[].s_rated_VA`, `scr` | The unit's rating (the sum of `s_max` over its coils) and the short-circuit ratio; `W.SOL.OPERABILITY_WEAK_GRID` when `scr` is below `scr_min` |
+
 `tangent` reports, for a regular point, the first-order change of the per-unit
 voltages per unit of uniform scale of every voltage-dependent injection,
 ``J^{-1}\,\partial F/\partial\lambda``, from the same factorization:

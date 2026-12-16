@@ -576,6 +576,30 @@ unit = ""
 findings = []
 used_by = ["check_operability"]
 
+["solution.operability.limit_margins"]
+effect = "Report, for the load and the IBR-export directions, the first voltage or line-current limit reached when the scaled quantity grows or shrinks from its solved value, extrapolated to first order along the tangent at a regular point (one sparse solve per direction); `false` skips it. Not a certified margin."
+unit = ""
+findings = ["I.SOL.OPERABILITY_LIMIT_MARGIN"]
+used_by = ["check_operability"]
+
+["solution.operability.grid_strength"]
+effect = "Report the Thevenin impedance, short-circuit power and short-circuit ratio of each IBR from the passive network with the loads removed; `false` skips it. Voltage sources are ideal, so only the impedance modeled in the case counts."
+unit = ""
+findings = ["W.SOL.OPERABILITY_WEAK_GRID"]
+used_by = ["check_operability"]
+
+["solution.operability.grid_strength_max_ibrs"]
+effect = "Skip the grid-strength stage when the case has more IBRs than this; it takes one sparse solve per IBR."
+unit = ""
+findings = []
+used_by = ["check_operability"]
+
+["solution.operability.scr_min"]
+effect = "Raise `W.SOL.OPERABILITY_WEAK_GRID` for an IBR whose short-circuit ratio is below this value."
+unit = ""
+findings = ["W.SOL.OPERABILITY_WEAK_GRID"]
+used_by = ["check_operability"]
+
 ["solution.operability.n_critical_buses"]
 effect = "Number of buses listed in `critical_buses`, the buses that carry the largest share of the singular vector of the smallest singular value."
 unit = ""

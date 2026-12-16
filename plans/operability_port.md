@@ -196,3 +196,16 @@ Droop closure on `claude/operability-droop-closure`, stacked on PR 5 (#780).
   `I.SOL.OPERABILITY_CONTROLLERS_FROZEN` with a reason.
 - Open: power-factor closure is unnecessary (tied to held P); PV-bus
   (voltage-setpoint) generators are not modeled by the OPF and stay frozen.
+
+## PR 7 status
+
+Limit margins and grid strength on `claude/operability-margins`, stacked on PR 6 (#782).
+
+- `limit_margins`: first limit along `load` and `ibr_active_power` directions,
+  first-order from the factorized Jacobian (one solve per direction);
+  bus v/vpn/vpp and line i_max. Not yet: sequence, transformer, switch limits.
+- `grid_strength`: Thevenin impedance of the passive network (Z-share of loads
+  subtracted from eq.Y) seen by each IBR in its own voltage pattern; SCR with
+  `W.SOL.OPERABILITY_WEAK_GRID` below `scr_min = 3`.
+- Next candidates: regulation reserve summary (taps/IBRs at limits),
+  dV/dP and dV/dQ sensitivities behind a budget.
