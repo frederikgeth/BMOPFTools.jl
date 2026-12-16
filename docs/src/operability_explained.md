@@ -133,8 +133,12 @@ voltage-dependent injection, so the check also reports the largest
 ``\lambda`` for which they hold on one region: for every scale up to it, a
 unique solution persists in that region. This is a lower bound on the
 loadability in that direction, not an estimate of it. When the conditions
-hold on a region that leaves the solved point out, the region holds another
-solution, and the solved point is not the one connected to no load.
+hold and the solved point lies beyond every region where they hold, by more
+than `certificate_exclusion_margin` (0.1 % of each no-load coil voltage by
+default), the regions hold another solution, and the solved point is not the
+one connected to no load. Closer than that, the solved point may approximate
+the certified solution within the residual tolerance, and the outcome is
+inconclusive.
 
 On a two-bus case with line impedance ``z`` and load ``s`` the conditions hold
 exactly when ``4\lambda|z||s| < V_0^2``. The nose lies at
