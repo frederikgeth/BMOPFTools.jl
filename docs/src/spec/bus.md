@@ -137,7 +137,7 @@ that check bus data are:
   `bus.jl:_add_voltage_bounds!` (phase-to-ground) and `_add_bus_limit_constraints!`
   (`vn_max`, phase-to-neutral, phase-to-phase, angle, symmetrical components,
   `vuf_max`). Upper-only magnitude caps (`vn_max`, `vneg_max`, `vzero_max`) use the
-  normalized form $(a/U^{\max})^2+(b/U^{\max})^2\le 1$. The Fortescue transform is
+  scaled form $(a^2+b^2)/U^{\max}\le U^{\max}$. The Fortescue transform is
   applied as an explicit real expansion of $\textcolor{brown}{\mathbf{F}}$ rather
   than a matrix multiply.
 

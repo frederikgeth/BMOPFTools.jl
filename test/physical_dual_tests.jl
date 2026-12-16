@@ -297,14 +297,24 @@ end
             @test _pdual_compare_all(si, ctx, classic) > 0
         end
 
-        # The raw duals differ by the row base; the physical ones do not.
+        # A power-bound row is stamped divided by its own bound σ (in the
+        # model's power unit), so its raw dual is σ times the dual of the
+        # unscaled row, and it is the same in every coordinate system up to
+        # solver tolerance. The physical dual divides σ and the base back out.
         key = _pdual_key(si, :generator_p_upper, ("der1", 1))
-        @test opf_dual(si, key; units = :model) == opf_physical_dual(si, key).value
-        @test isapprox(opf_dual(classic, key; units = :model),
+        ext = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
+        σ(ctx) = ext._row_scale(BMOPFTools.opf_model(ctx), opf_object(ctx, key))
+        p_max = net["generator"]["der1"]["p_max"][1]
+        @test σ(si) == p_max
+        @test σ(classic) ≈ p_max / opf_physical_scale(classic, :W; bus = "lv2") rtol = PDUAL_RTOL_IDENTITY
+        @test isapprox(opf_dual(si, key; units = :model) / σ(si),
+                       opf_physical_dual(si, key).value; rtol = PDUAL_RTOL_IDENTITY)
+        @test isapprox(opf_dual(classic, key; units = :model) / σ(classic),
                        opf_physical_dual(classic, key).value *
                        opf_physical_scale(classic, :W; bus = "lv2");
                        rtol = PDUAL_RTOL_IDENTITY)
-        @test abs(opf_dual(classic, key; units = :model) / opf_dual(si, key; units = :model)) > 1e5
+        @test isapprox(opf_dual(classic, key; units = :model),
+                       opf_dual(si, key; units = :model); rtol = PDUAL_RTOL_MODE)
 
         # The default of opf_dual is the physical value; :model is the raw one.
         @test opf_dual(classic, key) == opf_physical_dual(classic, key).value
@@ -412,7 +422,12 @@ end
         @test dual.row_unit == :dimensionless
         @test dual.bus == net["line"][key.index[1]]["bus_from"]
         sign = JuMP.objective_sense(BMOPFTools.opf_model(ctx)) == MOI.MIN_SENSE ? 1 : -1
-        @test dual.value == sign * opf_dual(ctx, key; units = :model)
+        # The row is stamped as (a² + b²)/lim ≤ lim; the reported dual is that
+        # of the normalized row (a/lim)² + (b/lim)² ≤ 1, lim times larger.
+        lim = Base.get_extension(BMOPFTools, :BMOPFOpfExt)._recorded_cone_limit(
+            BMOPFTools.opf_model(ctx), opf_object(ctx, key))
+        @test isapprox(dual.value, sign * opf_dual(ctx, key; units = :model) * lim;
+                       rtol = PDUAL_RTOL_IDENTITY)
         @test dual.row_limit_unit == "objective_per_A"
     end
 

@@ -919,10 +919,16 @@ function solution_check(net::Dict{String,Any},
     # power; a 1e-6 W floor would false-flag it. 1 W is negligible against any real
     # device rating (kW–MW) while absorbing that round-trip noise.
     power_floor = tolerances["power_bound_abs"]
-    # Apparent-power circles retain their existing 1e-6 relative tolerance,
-    # with a 1 micro-VA floor so zero-rated phases tolerate round-off.
+    # Apparent-power circles: 1e-6 relative. A positive rating has the power
+    # floor `power_bound_abs` (1 VA by default): a per-unit solve holds a
+    # binding circle `(P² + Q²)/S ≤ S` to about 5e-9 of the power base
+    # (0.005 VA at 1 MVA), which is more than 1e-6 of a 2 kVA rating. A zero
+    # rating is stamped as exact component equalities and keeps the
+    # `apparent_power_abs` floor (1 µVA), so round-off passes but any power
+    # through it is flagged.
     apparent_tol(bound) = max(tolerances["apparent_power_rtol"] * abs(bound),
-                              tolerances["apparent_power_abs"])
+                              abs(bound) > 0 ? max(power_floor, tolerances["apparent_power_abs"]) :
+                                               tolerances["apparent_power_abs"])
 
     # Returns (violated, active) given value v, lower lb, upper ub (either may be nothing).
     # Uses an absolute fallback of 0.01 × |bound| for bounds near zero. `abs_floor`

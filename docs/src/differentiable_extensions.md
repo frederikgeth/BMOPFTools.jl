@@ -270,19 +270,22 @@ opf_dual(ctx, cap; units = :model)   # the solver's raw dual, in working units
 ```
 
 The raw dual (`units = :model`) keeps JuMP/MOI's sign convention and shape and
-is in the model's working coordinates, so it differs between an SI and a
-per-unit solve by the row's base: by a factor of about a million for a
-generator power cap at the default 1 MVA base. Use it for rows without a
-physical conversion, or to pair duals with the model's own rows.
+belongs to the row as stamped, in the model's working coordinates. Most rows
+differ between an SI and a per-unit solve by the row's base. A P/Q bound row is
+stamped divided by the device's largest power rating, in the model's power
+unit, so its raw dual is that rating times the dual of the unscaled row, and it
+is the same in every mode up to solver tolerance. Use the raw dual for rows
+without a physical conversion, or to pair duals with the model's own rows.
 
 The conversion divides the dual by the base of the bus that owns the row and
 corrects for the objective sense. It assumes the objective is in the same
 physical units in every scaling mode, which holds for the native objectives
 and the `opf_*_term` constructors. For a squared voltage-magnitude bound
 ``|V|^2 \le v_{max}^2`` the result also carries `row_limit_sensitivity`, this
-row's contribution to the change per volt of ``v_{max}``. A normalized
-magnitude cone ``(a/\text{lim})^2 + (b/\text{lim})^2 \le 1`` is
-dimensionless, so its dual is already the same in every mode; its
+row's contribution to the change per volt of ``v_{max}``. A magnitude cone is
+stamped as ``(a^2 + b^2)/\text{lim} \le \text{lim}`` and reported as the
+dual of the normalized row ``(a/\text{lim})^2 + (b/\text{lim})^2 \le 1``,
+which is dimensionless and the same in every mode; its
 `row_limit_sensitivity` is its contribution per ampere or volt-ampere of the
 limit. A device rating usually also sets other rows and bounds — the other end
 of a line, the box bounds ``\pm i_{max}`` on the rectangular current

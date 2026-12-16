@@ -211,10 +211,14 @@
                 fams = families(ctx, k)
                 @test :generator_p_equality in fams && :generator_q_equality in fams
                 @test isempty(intersect(fams, box))
-                row = JuMP.constraint_object(opf_object(ctx,
-                    OpfModelKey(:constraint, :generator_p_equality, ("g", k))))
+                cref = opf_object(ctx,
+                    OpfModelKey(:constraint, :generator_p_equality, ("g", k)))
+                row = JuMP.constraint_object(cref)
                 @test row.set isa JuMP.MOI.EqualTo
-                pu || @test row.set.value ≈ p[k]
+                # Power rows are stamped divided by the device's scale σ.
+                σ = Base.get_extension(BMOPFTools, :BMOPFOpfExt)._row_scale(
+                    BMOPFTools.opf_model(ctx), cref)
+                pu || @test row.set.value * σ ≈ p[k]
             end
             res = solve_opf(net; per_unit=pu, solver_options=(
                 "bound_relax_factor" => 0.0, "tol" => 1e-10, "constr_viol_tol" => 1e-10))

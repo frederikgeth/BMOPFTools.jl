@@ -156,21 +156,30 @@ function _add_source_constraints!(model, net, vars, kcl_r, kcl_i;
                 if !isempty(p_min) || !isempty(p_max) || !isempty(q_min) || !isempty(q_max)
                     p_expr = @expression(model, dvr*cr_src[(sid,idx)] + dvi*ci_src[(sid,idx)])
                     q_expr = @expression(model, dvi*cr_src[(sid,idx)] - dvr*ci_src[(sid,idx)])
+                    # The P and Q rows divided by one scale σ, as
+                    # `_box_constraints!` does, so the solver's absolute bound
+                    # relaxation is a fraction of the source's own limits. Lower
+                    # and upper stay separate rows even when equal
+                    # (`source_p_lower/upper`).
+                    at = v -> length(v) >= idx ? v[idx] : nothing
+                    σp = σq = _bound_row_scale(
+                        at(p_min), at(p_max), at(q_min), at(q_max))
+                    scaled = (cref, σ) -> _record_row_scale!(model, cref, σ)
                     if length(p_min) >= idx
                         register(:source_p_lower, (string(sid), idx),
-                            @constraint(model, p_expr >= p_min[idx]))
+                            scaled(@constraint(model, p_expr / σp >= p_min[idx] / σp), σp))
                     end
                     if length(p_max) >= idx
                         register(:source_p_upper, (string(sid), idx),
-                            @constraint(model, p_expr <= p_max[idx]))
+                            scaled(@constraint(model, p_expr / σp <= p_max[idx] / σp), σp))
                     end
                     if length(q_min) >= idx
                         register(:source_q_lower, (string(sid), idx),
-                            @constraint(model, q_expr >= q_min[idx]))
+                            scaled(@constraint(model, q_expr / σq >= q_min[idx] / σq), σq))
                     end
                     if length(q_max) >= idx
                         register(:source_q_upper, (string(sid), idx),
-                            @constraint(model, q_expr <= q_max[idx]))
+                            scaled(@constraint(model, q_expr / σq <= q_max[idx] / σq), σq))
                     end
                 end
 

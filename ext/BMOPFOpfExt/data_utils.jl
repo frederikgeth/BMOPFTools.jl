@@ -306,14 +306,28 @@ end
 """
     _soc_norm!(model, a, b, lim)   /   _soc_norm!(model, a, lim)
 
-Add the magnitude cone `a² + b² ≤ lim²` (or `a² ≤ lim²`) in the NORMALIZED form
-`(a/lim)² + (b/lim)² ≤ 1`, so the constraint function is O(1) regardless of the
-per-unit base. Current and power limits become tiny at a large `s_base` (per-unit
-currents ~1e-3, cone values ~1e-6), and Ipopt's absolute `constr_viol_tol`
-(1e-4) then tolerates gross relative violations — a limit that should force
-infeasibility is silently accepted. The normalized form is exactly
-equivalent (same feasible set) for `lim > 0`. For `lim == 0`, use component
-equalities: the squared inequality has zero gradient at every feasible point.
+Add the magnitude cone `a² + b² ≤ lim²` (or `a² ≤ lim²`) in the form
+`(a² + b²)/lim ≤ lim`: the squared row divided by `lim` once. The feasible set
+is the same for `lim > 0`; the row scaling sets how the solver's absolute
+numbers act on it. Writing a row as `k·(a² + b²) ≤ k·lim²` trades two of them
+against each other:
+
+- Ipopt relaxes the bound by `bound_relax_factor·max(1, |rhs|)` (1e-8), and an
+  active limit converges to the relaxed bound. The overload is about
+  `1e-8/(2k·lim²)` relative while `k·lim² < 1`.
+- The row's curvature in `a`, `b` is `2k`.
+
+`k = 1`, the plain squared form, leaks `1e-8/(2lim²)`: tiny per-unit ratings
+at a large `s_base` turn the absolute slack into a large relative overload (33 %
+at 1e-4 per unit). `k = 1/lim²`, the fully normalized form
+`(a/lim)² + (b/lim)² ≤ 1`, leaks only 5e-9, but its curvature `2/lim²` turns
+every trial step past a tiny rating into a huge violation: Ipopt's restoration
+failed on a 9,373-bus feeder at a 100 MVA base. `k = 1/lim` leaks `1e-8/(2lim)`
+(8e-6 % at 0.06 pu, 8e-3 % at 6e-5 pu) with curvature `2/lim`, and solved at
+every base tested. Under a rating-based scaling policy (`ZonalAmpacityScaling`)
+ratings are near one per unit and the three forms coincide.
+For `lim == 0`, use component equalities: the squared inequality has
+zero gradient at every feasible point.
 The zero-radius result is a scalar equality or a vector equality ConstraintRef
 (with a vector-valued dual), or `nothing` when both components are literal zero.
 Absent/+Inf caps return `nothing`; negative/NaN caps raise `ArgumentError`.
@@ -322,9 +336,9 @@ function _soc_norm!(model, a, b, lim::Union{Real,Nothing})
     lim = _magnitude_limit(lim)
     lim === nothing && return nothing
     iszero(lim) && return _zero_components!(model, a, b)
-    cref = @constraint(model, (a / lim)^2 + (b / lim)^2 <= 1.0)
-    # Recorded so that the cone's dual can be turned into a sensitivity to its
-    # limit (`opf_physical_dual`); the row itself no longer carries `lim`.
+    cref = @constraint(model, (a^2 + b^2) / lim <= lim)
+    # Recorded so that `opf_physical_dual` recognizes the row as a cone and
+    # converts its dual to that of the normalized row `(a/lim)² + (b/lim)² ≤ 1`.
     get!(() -> Dict{Any,Float64}(), model.ext, _CONE_LIMITS_KEY)[JuMP.index(cref)] =
         Float64(lim)
     return cref
@@ -583,7 +597,7 @@ function _delta_load_roles(net)
 end
 
 """
-    _box_constraints!(model, expr, lo, hi)
+    _box_constraints!(model, expr, lo, hi; scale=nothing)
 
 Stamp `lo <= expr <= hi`; `nothing` omits a side. Equal finite static endpoints
 use one equality instead of a zero-width pair of inequalities. That pair has no
@@ -591,12 +605,83 @@ strictly feasible interior and fixes only the difference of its two multipliers,
 so an interior-point solve takes ill-conditioned steps there and can leave the
 intended power-flow root. Static data only: a parameter or expression bound keeps
 both rows, because a re-solve may move the endpoints apart.
+
+Every row is divided by a positive row scale σ and stamped as
+`expr/σ ≥ lo/σ`, `expr/σ ≤ hi/σ` or `expr/σ == lo/σ`. σ is `scale` when that is
+positive and finite, else the largest magnitude among the row's own finite
+static bounds, else 1. An interior-point solver relaxes every inequality bound by an
+absolute amount: Ipopt's `bound_relax_factor` widens a bound `b` by
+`1e-8·max(1, |b|)`. On an unscaled per-unit power row that is `1e-8·s_base`
+watts past a zero bound, and `1e-8/|b|` relative past a bound below one per
+unit, which grows with the power base. With σ the relaxation is `1e-8·σ` in
+model units, a fixed fraction of the device's own ratings, and an absolute
+feasibility tolerance on the equality is likewise relative to them. Pass the
+same `scale` for the P and Q rows of one coil: the global bound proves a coil-current box from the identity
+`P² + Q² = (f1² + f2²)|c|²`, which it checks on the stored coefficients of the
+two rows, so they must be scaled alike. σ is recorded with the row
+(`_row_scale`), so that dual conversions recover the dual of the unscaled row.
 """
-function _box_constraints!(model, expr, lo, hi)
+function _box_constraints!(model, expr, lo, hi; scale=nothing)
+    σ = scale isa Real && isfinite(scale) && scale > 0 ? Float64(scale) :
+        _bound_row_scale(lo, hi)
     if lo isa Real && hi isa Real && isfinite(lo) && lo == hi
-        return (equality=@constraint(model, expr == lo),)
+        return (equality=_record_row_scale!(model,
+            @constraint(model, expr / σ == lo / σ), σ),)
     end
-    lower = lo === nothing ? (;) : (lower=@constraint(model, expr >= lo),)
-    upper = hi === nothing ? (;) : (upper=@constraint(model, expr <= hi),)
+    lower = lo === nothing ? (;) :
+        (lower=_record_row_scale!(model, @constraint(model, expr / σ >= lo / σ), σ),)
+    upper = hi === nothing ? (;) :
+        (upper=_record_row_scale!(model, @constraint(model, expr / σ <= hi / σ), σ),)
     return merge(lower, upper)
+end
+
+"""
+    _bound_row_scale(bounds...) -> Float64
+
+The largest magnitude among the finite static (`Real`) entries of `bounds`, or
+`1.0` when there is none. A parameter or expression bound may move on a
+re-solve, so it never sets a row scale.
+"""
+function _bound_row_scale(bounds...)
+    σ = 0.0
+    for b in bounds
+        b isa Real && isfinite(b) && (σ = max(σ, abs(Float64(b))))
+    end
+    return σ > 0 ? σ : 1.0
+end
+
+"""
+    _device_power_scale(device, fields...) -> Union{Float64,Nothing}
+
+The largest finite magnitude among a device's per-unit power fields (`p_min`,
+`s_max`, ...), or `nothing` when none is set: the row scale σ shared by the
+device's P and Q bound rows (see `_box_constraints!`).
+"""
+function _device_power_scale(device, fields...)
+    σ = 0.0
+    for f in fields
+        values = get(device, f, nothing)
+        values === nothing && continue
+        for v in (values isa AbstractVector ? values : (values,))
+            v isa Real && isfinite(v) && (σ = max(σ, abs(Float64(v))))
+        end
+    end
+    return σ > 0 ? σ : nothing
+end
+
+const _ROW_SCALES_KEY = :BMOPFToolsRowScales
+
+# Record the positive divisor σ a row was stamped with (`expr/σ ≤ b/σ`); σ = 1
+# is the default and is not stored.
+function _record_row_scale!(model, cref, σ::Float64)
+    σ == 1.0 && return cref
+    get!(() -> Dict{Any,Float64}(), model.ext, _ROW_SCALES_KEY)[JuMP.index(cref)] = σ
+    return cref
+end
+
+"The divisor σ a row was stamped with by `_box_constraints!`, or `1.0`."
+function _row_scale(model, cref)
+    scales = get(model.ext, _ROW_SCALES_KEY, nothing)
+    scales === nothing && return 1.0
+    return get(scales, JuMP.index(cref), 1.0)
 end

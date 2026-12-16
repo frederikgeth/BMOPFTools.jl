@@ -417,7 +417,7 @@
         "power_bound_abs": {
           "type": "number",
           "default": 1.0,
-          "description": "Absolute slack on active and reactive power bounds, where a relative slack vanishes on a bound of zero."
+          "description": "Absolute slack on active and reactive power bounds, where a relative slack vanishes on a bound of zero, and the floor of the slack on a positive apparent-power rating."
         },
         "apparent_power_rtol": {
           "type": "number",
@@ -427,7 +427,7 @@
         "apparent_power_abs": {
           "type": "number",
           "default": 1e-06,
-          "description": "Absolute floor of the apparent-power slack."
+          "description": "Absolute slack on a zero apparent-power rating, which the OPF stamps as exact component equalities. A positive rating takes `power_bound_abs` as its floor instead: a per-unit solve holds a binding circle to a few 1e-9 of the power base (about 0.005 VA at 1 MVA), more than the relative slack on a rating of a few kVA."
         },
         "active_fraction": {
           "type": "number",

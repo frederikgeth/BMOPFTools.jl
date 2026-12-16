@@ -28,8 +28,11 @@
         @test !isempty(JuMP.primal_feasibility_report(m, Dict(a => 1.0, b => 0.0)))
         scalar = E._soc_norm!(m, a, 0.0)
         @test JuMP.constraint_object(scalar).set == JuMP.MOI.EqualTo(0.0)
+        # A positive cap is the squared row divided by the cap once.
         positive = E._soc_norm!(m, a, b, 2.0)
-        @test JuMP.constraint_object(positive).set == JuMP.MOI.LessThan(1.0)
+        @test JuMP.constraint_object(positive).set == JuMP.MOI.LessThan(2.0)
+        @test JuMP.isequal_canonical(JuMP.constraint_object(positive).func,
+                                     0.5 * a^2 + 0.5 * b^2)
     end
 
     @testset "reactance-only multi-conductor linecode" begin

@@ -930,6 +930,35 @@ end
     @test profile_solution(net, result).results[:optimization]["has_active_inequalities"] === true
 end
 
+@testset "Apparent-power circle: power floor on a positive rating" begin
+    # A per-unit solve holds a binding circle to about 5e-9 of the power base
+    # (0.005 VA at 1 MVA), more than 1e-6 of a 2 kVA rating. A positive rating
+    # therefore takes the power floor `power_bound_abs` (1 VA by default); a
+    # zero rating keeps the 1 µVA floor (previous test set).
+    witness = JSON3.read(read(joinpath(@__DIR__, "data", "scientific_review",
+        "zero-rated-device-result.json"), String), Dict{String,Any})
+    floor = BMOPFTools._DEFAULT_CONFIG["solution"]["power_bound_abs"]
+    s_max = 2000.0
+    for (family, code) in (("ibr", "E.SOL.IBR_VIOLATION"), ("generator", "E.SOL.GEN_VIOLATION"))
+        net = deepcopy(witness["network"]); result = deepcopy(witness["result"])
+        if family == "generator"
+            net[family] = pop!(net, "ibr"); net[family]["inv"]["configuration"] = "SINGLE_PHASE"
+            result[family] = pop!(result, "ibr")
+        end
+        dev = net[family]["inv"]
+        dev["s_max"] = [s_max]; dev["p_max"] = [s_max]; dev["q_min"] = [-s_max]; dev["q_max"] = [s_max]
+        # P on the rating plus an excess, at zero Q: |S| − s_max is the excess.
+        for (excess, violates) in ((0.005, false), (0.5 * floor, false), (2 * floor, true))
+            result[family]["inv"]["a"]["pg"] = s_max + excess
+            result[family]["inv"]["a"]["qg"] = 0.0
+            fs = Finding[]; solution_check(net, result, fs)
+            matches = filter(f -> f.code == code && haskey(f.detail, "s_max"), fs)
+            @test !isempty(matches) == violates
+            violates && @test only(matches).detail["tolerance_VA"] == floor
+        end
+    end
+end
+
 @testset "Pilot regressions: zero ratings and switch result fields (PSK-000013)" begin
     witness = JSON3.read(read(joinpath(@__DIR__, "data", "scientific_review",
         "zero-rated-device-result.json"), String), Dict{String,Any})
@@ -951,8 +980,10 @@ end
                 @test JSON3.read(JSON3.write(serialized)).detail.excess_VA == q
             end
         end
+        # A positive rating still flags an excess past its slack, whose floor
+        # is `power_bound_abs` (1 VA) rather than the zero rating's 1 µVA.
         net[family][id]["s_max"] = [100.0]
-        result[family][id]["a"]["qg"] = 100.01
+        result[family][id]["a"]["qg"] = 100.0 + 2 * BMOPFTools._DEFAULT_CONFIG["solution"]["power_bound_abs"]
         fs = Finding[]; solution_check(net, result, fs)
         @test any(f -> f.code == code && haskey(f.detail, "s_max"), fs)
     end

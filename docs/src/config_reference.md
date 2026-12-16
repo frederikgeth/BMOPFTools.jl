@@ -116,9 +116,9 @@ Acceptance tolerances and informational checks of `profile_solution` on a suppli
 | `solution.init_rel_error_max` | `0.2` | float | — | Otherwise reports a terminal whose initial voltage magnitude differs from the solved one by more than this fraction. | `W.SOL.INIT_LARGE_ERROR` | `profile_solution` |
 | `solution.bound_violation_rtol` | `0.002` | float | — | A value past a bound by less than this fraction of the bound sits on the bound and is not a violation. Also used for redundant-field consistency and source references. | `E.SOL.VOLT_VIOLATION`, `E.SOL.THERMAL_VIOLATION`, `E.SOL.ANGLE_VIOLATION`, `E.SOL.PHASOR_INCONSISTENT`, `E.SOL.REFERENCE_VIOLATION` | `profile_solution`, `solution_check` |
 | `solution.bound_violation_abs` | `1e-6` | float | — | Absolute floor of the bound-violation slack, in the bound's own unit. | `E.SOL.VOLT_VIOLATION`, `E.SOL.THERMAL_VIOLATION` | `profile_solution`, `solution_check` |
-| `solution.power_bound_abs` | `1` | float | W, var | Absolute slack on active and reactive power bounds, where a relative slack vanishes on a bound of zero. | `E.SOL.GEN_VIOLATION`, `E.SOL.IBR_VIOLATION`, `E.SOL.IBR_Q_VIOLATION` | `profile_solution`, `solution_check` |
+| `solution.power_bound_abs` | `1` | float | W, var | Absolute slack on active and reactive power bounds, where a relative slack vanishes on a bound of zero, and the floor of the slack on a positive apparent-power rating. | `E.SOL.GEN_VIOLATION`, `E.SOL.IBR_VIOLATION`, `E.SOL.IBR_Q_VIOLATION` | `profile_solution`, `solution_check` |
 | `solution.apparent_power_rtol` | `1e-6` | float | — | Relative slack on the apparent-power circles of generators and IBRs. | `E.SOL.GEN_VIOLATION`, `E.SOL.IBR_VIOLATION` | `profile_solution`, `solution_check` |
-| `solution.apparent_power_abs` | `1e-6` | float | VA | Absolute floor of the apparent-power slack. | `E.SOL.GEN_VIOLATION`, `E.SOL.IBR_VIOLATION` | `profile_solution`, `solution_check` |
+| `solution.apparent_power_abs` | `1e-6` | float | VA | Absolute slack on a zero apparent-power rating, which the OPF stamps as exact component equalities. A positive rating takes `power_bound_abs` as its floor instead: a per-unit solve holds a binding circle to a few 1e-9 of the power base (about 0.005 VA at 1 MVA), more than the relative slack on a rating of a few kVA. | `E.SOL.GEN_VIOLATION`, `E.SOL.IBR_VIOLATION` | `profile_solution`, `solution_check` |
 | `solution.active_fraction` | `0.01` | float | — | Reports a value within this fraction of a bound as active. | `I.SOL.VOLT_ACTIVE`, `I.SOL.THERMAL_ACTIVE`, `I.SOL.GEN_ACTIVE`, `I.SOL.IBR_ACTIVE`, `I.SOL.IBR_Q_ACTIVE`, `I.SOL.ANGLE_ACTIVE` | `profile_solution`, `solution_check` |
 | `solution.power_balance_rtol` | `0.01` | float | — | Reports a network power-balance error above this fraction of total load (reactive: of load or generation). | `E.SOL.POWER_BALANCE` | `profile_solution`, `solution_check` |
 | `solution.power_balance_abs` | `1` | float | W, var | Absolute floor of the power-balance tolerance. | `E.SOL.POWER_BALANCE` | `profile_solution`, `solution_check` |
@@ -522,7 +522,10 @@ bound_violation_abs = 1e-6
 # Absolute slack for active/reactive power bounds [W, var]; a relative slack
 # vanishes on a bound of zero
 power_bound_abs = 1.0
-# Apparent-power circles: relative slack and absolute floor [VA]
+# Apparent-power circles: relative slack, and the absolute floor [VA] of a zero
+# rating. A positive rating takes power_bound_abs as its floor: a per-unit
+# solve holds a binding circle to a few 1e-9 of the power base (0.005 VA at
+# 1 MVA), above 1e-6 of a small rating
 apparent_power_rtol = 1e-6
 apparent_power_abs = 1e-6
 # A value within this fraction of a bound is reported as active

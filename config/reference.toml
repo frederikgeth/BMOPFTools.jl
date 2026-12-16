@@ -367,7 +367,7 @@ findings = ["E.SOL.VOLT_VIOLATION", "E.SOL.THERMAL_VIOLATION"]
 used_by = ["profile_solution", "solution_check"]
 
 ["solution.power_bound_abs"]
-effect = "Absolute slack on active and reactive power bounds, where a relative slack vanishes on a bound of zero."
+effect = "Absolute slack on active and reactive power bounds, where a relative slack vanishes on a bound of zero, and the floor of the slack on a positive apparent-power rating."
 unit = "W, var"
 findings = ["E.SOL.GEN_VIOLATION", "E.SOL.IBR_VIOLATION", "E.SOL.IBR_Q_VIOLATION"]
 used_by = ["profile_solution", "solution_check"]
@@ -379,7 +379,7 @@ findings = ["E.SOL.GEN_VIOLATION", "E.SOL.IBR_VIOLATION"]
 used_by = ["profile_solution", "solution_check"]
 
 ["solution.apparent_power_abs"]
-effect = "Absolute floor of the apparent-power slack."
+effect = "Absolute slack on a zero apparent-power rating, which the OPF stamps as exact component equalities. A positive rating takes `power_bound_abs` as its floor instead: a per-unit solve holds a binding circle to a few 1e-9 of the power base (about 0.005 VA at 1 MVA), more than the relative slack on a rating of a few kVA."
 unit = "VA"
 findings = ["E.SOL.GEN_VIOLATION", "E.SOL.IBR_VIOLATION"]
 used_by = ["profile_solution", "solution_check"]
