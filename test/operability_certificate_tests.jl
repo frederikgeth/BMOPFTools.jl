@@ -13,7 +13,10 @@
 #   * homogeneity: scaling every voltage-dependent injection by s scales the
 #     certified bound by exactly 1/s;
 #   * the load-scale tangent against central differences of the closed-form
-#     high root.
+#     high root;
+#   * shifted regions: soundness against the closed-form nose (the best bound
+#     never reaches it), never below the uniform region's bound, and the map
+#     T(u) = W − K i(u) evaluated at points sampled in a shifted region.
 #
 # Shares the fixtures of operability_tests.jl.
 
@@ -32,6 +35,8 @@ const CERT_TANGENT_RTOL = 1e-6
 # points drawn in the region D(ρ), seeded; the sampled self-map ratio must not
 # exceed 1 and the sampled Lipschitz ratio must stay below 1.
 const CERT_SAMPLES = 4000
+
+_cert_uniform(cert) = only(r for r in cert["regions"] if r["name"] == "no_load_uniform")
 
 @testset "operability certificate" begin
     V0 = 230.0; Z = 0.5 + 0.3im; S1 = 10_000.0 + 4_000.0im
@@ -53,9 +58,13 @@ const CERT_SAMPLES = 4000
             @test cert["outcome"] == "contains_candidate"
             @test op["tier"] == "no_load_connected"
             @test "I.SOL.OPERABILITY_NO_LOAD_CONNECTED" in _op_codes(op)
-            @test isapprox(cert["load_scale_lower_bound"], λc / λ; rtol=CERT_BOUND_RTOL)
-            @test cert["radius_at_bound"] == 0.5
+            u = _cert_uniform(cert)
+            @test isapprox(u["load_scale_lower_bound"], λc / λ; rtol=CERT_BOUND_RTOL)
+            @test u["radius_at_bound"] == 0.5
+            @test cert["region"] == "no_load_uniform"
             @test cert["candidate_radius"] <= cert["radius"]
+            # The best region does no worse, and stays below the nose.
+            @test u["load_scale_lower_bound"] <= cert["load_scale_lower_bound"] < nose / λ
         end
     end
 
@@ -64,7 +73,7 @@ const CERT_SAMPLES = 4000
         push!(net["bus"]["l"]["terminal_names"], "x")
         op = check_operability(net, _op_two_bus_result(_op_two_bus_voltage(V0, Z, S1, 1)))
         @test op["certificate"]["outcome"] == "contains_candidate"
-        @test isapprox(op["certificate"]["load_scale_lower_bound"], λc; rtol=CERT_BOUND_RTOL)
+        @test isapprox(_cert_uniform(op["certificate"])["load_scale_lower_bound"], λc; rtol=CERT_BOUND_RTOL)
         @test op["tangent"]["node"] == "l.a"
     end
 
@@ -101,7 +110,7 @@ const CERT_SAMPLES = 4000
         @test op["tier"] in ("local_regularity", "local_uniqueness")   # never no_load_connected
         @test "I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE" in _op_codes(op)
         # Still a valid lower bound: the threshold, below the current scale.
-        @test isapprox(op["certificate"]["load_scale_lower_bound"], λc / λ; rtol=CERT_BOUND_RTOL)
+        @test isapprox(_cert_uniform(op["certificate"])["load_scale_lower_bound"], λc / λ; rtol=CERT_BOUND_RTOL)
         @test op["certificate"]["load_scale_lower_bound"] < 1
     end
 
@@ -125,10 +134,12 @@ const CERT_SAMPLES = 4000
         a = bound(1.0); b = bound(2.0)
         @test a["status"] == b["status"] == "assessed"
         @test a["outcome"] == "contains_candidate"
-        # Both bounds are maxima over the same radius grid of terms that
-        # scale exactly with 1/s.
-        @test isapprox(b["load_scale_lower_bound"], a["load_scale_lower_bound"] / 2; rtol=CERT_BOUND_RTOL)
-        @test b["radius_at_bound"] == a["radius_at_bound"]
+        # The uniform region's bounds are maxima over the same radius grid of
+        # terms that scale exactly with 1/s. (The shifted regions depend on the
+        # solved point, which moves with s.)
+        ua = _cert_uniform(a); ub = _cert_uniform(b)
+        @test isapprox(ub["load_scale_lower_bound"], ua["load_scale_lower_bound"] / 2; rtol=CERT_BOUND_RTOL)
+        @test ub["radius_at_bound"] == ua["radius_at_bound"]
     end
 
     @testset "four-wire: sampled self-map and contraction on the certified region" begin
@@ -140,6 +151,8 @@ const CERT_SAMPLES = 4000
         op = check_operability(net, _op_result(Dict(node => V[i] for (node, i) in eq.index if i != 0)))
         cert = op["certificate"]
         @test cert["status"] == "assessed"
+        @test cert["region"] == "no_load_uniform"
+        ucert = _cert_uniform(cert)
         keys_c, _ = BMOPFTools._cert_coils(eq)
         free = eq.free; pos = eq._free_position
         Yff = Matrix(eq.Y[free, free]); Yfs = Matrix(eq.Y[free, eq.fixed])
@@ -157,7 +170,7 @@ const CERT_SAMPLES = 4000
         T(u, λ) = W .- K * [icoil(c, u[c], λ) for c in eachindex(u)]
         rng = Random.Xoshiro(20261216)
         draw(ρ) = [W[c] + ρ * abs(W[c]) * sqrt(rand(rng)) * cis(2π * rand(rng)) for c in eachindex(W)]
-        for (ρ, λ) in ((cert["radius_at_bound"], 0.999 * cert["load_scale_lower_bound"]),
+        for (ρ, λ) in ((ucert["radius_at_bound"], 0.999 * ucert["load_scale_lower_bound"]),
                        (cert["radius"], 1.0))
             selfmap = 0.0; lipschitz = 0.0
             for _ in 1:CERT_SAMPLES
@@ -170,6 +183,79 @@ const CERT_SAMPLES = 4000
             @test selfmap <= 1
             @test lipschitz < 1
         end
+    end
+
+    @testset "shifted regions: below the closed-form nose, never below the uniform region" begin
+        # Line and load angles that differ, and reverse flow (export), where
+        # the uniform region is weakest.
+        for (Zx, Sx) in ((0.5 + 0.3im, 10_000.0 + 4_000.0im), (0.2 + 0.6im, 20_000.0 + 2_000.0im),
+                         (1.0 + 0.1im, 5_000.0 - 3_000.0im), (0.5 + 0.3im, -15_000.0 + 0.0im))
+            nose_x = V0^2 / (2 * (real(Zx * conj(Sx)) + abs(Zx) * abs(Sx)))
+            for f in (0.2, 0.5, 0.8, 0.95)
+                S = f * nose_x * Sx
+                net = _op_two_bus(P=real(S), Q=imag(S))
+                net["line"]["l1"]["R_series_1_1"] = real(Zx); net["line"]["l1"]["X_series_1_1"] = imag(Zx)
+                cert = check_operability(net, _op_two_bus_result(_op_two_bus_voltage(V0, Zx, S, 1)))["certificate"]
+                @test cert["load_scale_lower_bound"] < 1 / f                 # the nose, in units of S
+                @test cert["load_scale_lower_bound"] >= _cert_uniform(cert)["load_scale_lower_bound"]
+                for r in cert["regions"]
+                    r["load_scale_lower_bound"] === nothing || @test r["load_scale_lower_bound"] < 1 / f
+                end
+            end
+        end
+        # Reverse flow at a fifth of the nose: the uniform region fails, a
+        # shifted region certifies the high root.
+        Sx = -15_000.0 + 0.0im; nose_x = V0^2 / (2 * (real(Z * conj(Sx)) + abs(Z) * abs(Sx)))
+        S = 0.2 * nose_x * Sx
+        op = check_operability(_op_two_bus(P=real(S), Q=imag(S)), _op_two_bus_result(_op_two_bus_voltage(V0, Z, S, 1)))
+        @test !_cert_uniform(op["certificate"])["contains_candidate"]
+        @test op["certificate"]["outcome"] == "contains_candidate"
+        @test op["certificate"]["region"] != "no_load_uniform"
+        @test op["tier"] == "no_load_connected"
+        # The low root is never certified.
+        opl = check_operability(_op_two_bus(P=real(S), Q=imag(S)), _op_two_bus_result(_op_two_bus_voltage(V0, Z, S, -1)))
+        @test opl["certificate"]["outcome"] != "contains_candidate"
+    end
+
+    @testset "four-wire: sampled self-map and contraction on a shifted region" begin
+        # The map T(u) = W − K i(u) itself at random points of the midpoint
+        # region {|u_c − z_c| ≤ ρ s_c}, z midway between the no-load and solved
+        # coil voltages, s = drop/2 + floor·|W|, at its largest valid radius.
+        net = _op_four_wire()
+        eq = frozen_dispatch_equilibrium(net)
+        V = _op_newton(eq)
+        op = check_operability(net, _op_result(Dict(node => V[i] for (node, i) in eq.index if i != 0)))
+        reg = only(r for r in op["certificate"]["regions"] if r["name"] == "midpoint")
+        @test reg["valid_radius_max"] !== nothing
+        keys_c, _ = BMOPFTools._cert_coils(eq)
+        free = eq.free; pos = eq._free_position
+        Yff = Matrix(eq.Y[free, free]); Yfs = Matrix(eq.Y[free, eq.fixed])
+        Vnl = copy(V); Vnl[free] .= -(Yff \ (Yfs * V[eq.fixed]))
+        coil(Vx) = [BMOPFTools._fd_coil_voltage(Vx, p, q) for (p, q) in keys_c]
+        W = coil(Vnl); us = coil(V); z = (W .+ us) ./ 2
+        sh = abs.(us .- W) ./ 2 .+ BMOPFTools._CERT_SHAPE_FLOOR .* abs.(W)
+        C = zeros(length(keys_c), length(free))
+        for (c, (p, q)) in enumerate(keys_c)
+            p != 0 && pos[p] != 0 && (C[c, pos[p]] += 1)
+            q != 0 && pos[q] != 0 && (C[c, pos[q]] -= 1)
+        end
+        K = C * (Yff \ C')
+        icoil(c, u) = sum((BMOPFTools._fd_conj_power_and_slope(cmp, abs(u))[1]
+            for (cmp, rows) in zip(eq.components, eq._component_rows) if rows == keys_c[c]);
+            init=0.0im) / conj(u)
+        T(u) = W .- K * [icoil(c, u[c]) for c in eachindex(u)]
+        ρ = reg["valid_radius_max"]
+        rng = Random.Xoshiro(20261218)
+        draw() = [z[c] + ρ * sh[c] * sqrt(rand(rng)) * cis(2π * rand(rng)) for c in eachindex(z)]
+        selfmap = 0.0; lipschitz = 0.0
+        for _ in 1:CERT_SAMPLES
+            u = draw(); v = draw(); Tu = T(u)
+            selfmap = max(selfmap, maximum(abs.(Tu .- z) ./ (ρ .* sh)))
+            lipschitz = max(lipschitz, maximum(abs.(Tu .- T(v)) ./ sh) / maximum(abs.(u .- v) ./ sh))
+        end
+        @test selfmap <= 1
+        @test lipschitz < 1
+        @test maximum(abs.(W .- z) ./ sh) <= ρ          # the region holds the no-load voltages
     end
 
     @testset "not assessed: coil budget" begin

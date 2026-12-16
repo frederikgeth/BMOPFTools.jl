@@ -388,7 +388,9 @@ dr_closed(op) = [(l["law"], l["reason"]) for l in get(op["equilibrium"]["provena
         T(u, λ) = W .- K * [icoil(c, u[c], λ) for c in eachindex(u)]
         rng = Random.Xoshiro(20261217)
         draw(ρ) = [W[c] + ρ * abs(W[c]) * sqrt(rand(rng)) * cis(2π * rand(rng)) for c in eachindex(W)]
-        for (ρ, λ) in ((cert["radius_at_bound"], 0.999 * cert["load_scale_lower_bound"]),
+        ucert = only(r for r in cert["regions"] if r["name"] == "no_load_uniform")
+        @test cert["region"] == "no_load_uniform"
+        for (ρ, λ) in ((ucert["radius_at_bound"], 0.999 * ucert["load_scale_lower_bound"]),
                        (cert["radius"], 1.0))
             selfmap = 0.0; lipschitz = 0.0
             for _ in 1:DROOP_SAMPLES
