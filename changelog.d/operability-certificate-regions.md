@@ -1,5 +1,3 @@
-### Changed
-
 - The no-load-connected certificate of `check_operability` also tries
   shifted regions, centered at the no-load voltages, midway to the solved
   point, and at the solved point, with a shape from each coil's voltage drop.
