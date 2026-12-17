@@ -812,7 +812,8 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
                                atol=1e-12 * max(1.0, sum(abs, pins)))
             if !implied
                 for (side, cref) in pairs(_box_constraints!(
-                        model, p_net, Float64(p_dc_min), Float64(p_dc_max)))
+                        model, p_net, Float64(p_dc_min), Float64(p_dc_max);
+                        scale=_bound_row_scale(smax..., p_min..., p_max...)))
                     _register_semantic_constraint!(ctx,
                         Symbol(:ibr_dc_power_, side), String(inv_id), cref)
                 end
@@ -1193,9 +1194,14 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
     # (P ≤ min(p_max, p_base·f^VW)). (When p_ref=P_MAX the cap is already ≤ p_max
     # and binds first; when p_ref=S_MAX the cap is a fraction of rated and p_max
     # is what enforces availability.)
+    # One row scale for the coil's P and Q bound rows: its largest static
+    # power rating (see `_box_constraints!`).
+    power_scale = _bound_row_scale(
+        (length(v) >= idx ? v[idx] : nothing for v in (p_min, p_max, q_min, q_max, smax))...,
+        (p_avail_per !== nothing && length(p_avail_per) >= idx ? p_avail_per[idx] : nothing))
     for (side, cref) in pairs(_box_constraints!(model, p_expr,
             length(p_min) >= idx ? p_min[idx] : nothing,
-            length(p_max) >= idx ? p_max[idx] : nothing))
+            length(p_max) >= idx ? p_max[idx] : nothing; scale=power_scale))
         register_constraint(Symbol(:ibr_p_, side), cref)
     end
     if vw !== nothing && ctx.droop_encoding === :convex_hull
@@ -1286,7 +1292,7 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
     # Equal static bounds become one :ibr_q_equality row, as for P.
     for (side, cref) in pairs(_box_constraints!(model, q_expr,
             length(q_min) >= idx ? q_min[idx] : nothing,
-            length(q_max) >= idx ? q_max[idx] : nothing))
+            length(q_max) >= idx ? q_max[idx] : nothing; scale=power_scale))
         register_constraint(Symbol(:ibr_q_, side), cref)
     end
     # Reactive control: constant-PF or Volt-var equality, in addition to capability.

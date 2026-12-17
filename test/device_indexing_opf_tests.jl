@@ -23,8 +23,11 @@ using Test, BMOPFTools, JuMP, Ipopt
             @test !any(x -> x.code=="W.INT.DIM_MISMATCH",_idx_findings(net))
             if kind!="load"
                 for k in 1:n
-                    row=constraint_object(opf_object(ctx,OpfModelKey(:constraint,family,("d",k))))
-                    @test row.set.upper ≈ ctx.net[kind]["d"]["p_max"][k]
+                    cref=opf_object(ctx,OpfModelKey(:constraint,family,("d",k)))
+                    row=constraint_object(cref)
+                    # Bound rows are stamped divided by their scale σ.
+                    σ=Base.get_extension(BMOPFTools,:BMOPFOpfExt)._row_scale(BMOPFTools.opf_model(ctx),cref)
+                    @test row.set.upper*σ ≈ ctx.net[kind]["d"]["p_max"][k]
                 end
             end
         end

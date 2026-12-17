@@ -57,7 +57,10 @@ which shares those names, and are skipped with a warning for any other
 optimizer: the per-unit `constr_viol_tol` of `solve_pf`, `solve_opf` and
 `solve_feasibility_opf`, and the acceptable-termination settings of
 `solve_feasibility_opf` (see
-[Zero-degree-of-freedom solves](@ref solver-square-termination)).
+[Zero-degree-of-freedom solves](@ref solver-square-termination)). A per-unit
+`solve_opf` with Ipopt also uses `mu_strategy = "adaptive"`
+([Ipopt's barrier strategy](@ref solvers-ipopt-mu-strategy)); a value in
+`solver_options` overrides each of these.
 
 ## [When a solve does not succeed](@id howto-opf-failed)
 

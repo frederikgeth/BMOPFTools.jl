@@ -739,6 +739,8 @@
     # Reproduce with test/scripts/pmd_reproduction/acp_sequence.jl.
     # ─────────────────────────────────────────────────────────────────────────
     @testset "S1: vpos_max binds — |V₊|=236 V, der_m 18 kW, der_e 13.2433 kW" begin
+        # A spread well below the observed 12.5 V and well above solver noise.
+        S1_PHASE_SPREAD_MIN = 5.0
         net = parse_bmopf(joinpath(@__DIR__, "data", "pmd_bounds", "S1_vpos_max.json"))
         res = solve_opf(net)
         @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
@@ -746,11 +748,15 @@
         @test abs(vp) ≈ 236.0   atol=1e-2    # binding
         @test abs(v0) ≈ 4.0     atol=1e-2    # side-cap binding
         @test abs(vn) ≈ 3.9685  atol=1e-2    # strictly inside its 4 V cap
-        # unequal phase magnitudes — |V₊| is not a per-phase bound in disguise
-        for (ph, vm) in (("1", 238.2594), ("2", 241.12), ("3", 228.6413))
-            b = res["bus"]["buse"][ph]
-            @test abs(b["vr"] + im * b["vi"]) ≈ vm atol=1e-2
-        end
+        # Unequal phase magnitudes: |V₊| is not a per-phase bound in disguise.
+        # With |V₊| and |V₀| at their caps, the magnitudes are only weakly
+        # determined (they move by about 0.01 V with the barrier strategy at an
+        # unchanged objective), so the test bounds their spread, about 12.5 V,
+        # instead of pinning values: three magnitudes within 1 V of each other
+        # would make |V₊| ≈ the common phase magnitude.
+        vms = [abs(res["bus"]["buse"][ph]["vr"] + im * res["bus"]["buse"][ph]["vi"])
+               for ph in ("1", "2", "3")]
+        @test maximum(vms) - minimum(vms) > S1_PHASE_SPREAD_MIN
         for ph in ("1", "2", "3")
             @test res["generator"]["der_m"][ph]["pg"] ≈ 6000.0 atol=1.0
         end

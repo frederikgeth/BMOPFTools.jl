@@ -72,9 +72,9 @@ All five share the same rules:
    zone-local policy. See the
    [hook checklist](tutorial_custom_formulations.md#6.-Hook-hygiene).
 3. **Raw duals carry the base.** A dual read directly from the JuMP model, or
-   with `opf_dual(ctx, key; units = :model)`, is in model coordinates, so the
-   same constraint's dual differs between an SI and a per-unit solve by the
-   constraint's base factor. [`opf_dual`](@ref) by default, and
+   with `opf_dual(ctx, key; units = :model)`, belongs to the row as stamped,
+   in model coordinates, so the same constraint's dual generally differs
+   between an SI and a per-unit solve by the constraint's base factor. [`opf_dual`](@ref) by default, and
    [`opf_physical_dual`](@ref), return the same sensitivity in every mode;
    compare and report those.
 4. **The solver path depends on the base**, as the next section explains.
