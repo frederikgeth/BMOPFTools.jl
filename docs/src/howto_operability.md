@@ -121,11 +121,11 @@ nose = V0^2 / (2 * (real(Z * conj(S)) + abs(Z) * abs(S)))
 
 ## Read the limit margins
 
-`limit_margins` says which voltage or line-current limit the solved point
-reaches first when the load grows or shrinks, or the IBR export does, and
-after what fraction of the solved value. Declare the limits on the case
-(`v_min`/`v_max`, `vpn_*`, `vpp_*` on buses, `i_max` on lines), then read the
-first limit in each sense:
+`limit_margins` says which limit the solved point reaches first when the
+load grows or shrinks, or the IBR export does, and after what fraction of the
+solved value. Declare the limits on the case (`v_min`/`v_max`, `vpn_*`,
+`vpp_*` on buses, `i_max` on lines and transformers, `s_max` and `i_max` on
+generators and IBRs), then read the first limit in each sense:
 
 ```@example operability
 net["bus"]["l"]["v_min"] = [190.0]
@@ -165,7 +165,8 @@ pv_result = result(V_pv)
 pv_result["ibr"] = Dict{String,Any}("pv" => Dict{String,Any}("a" => Dict{String,Any}("pg" => P, "qg" => Q)))
 pv = check_operability(pv_net, pv_result)
 export_ = only(d for d in pv["limit_margins"]["directions"] if d["direction"] == "ibr_active_power")
-@assert export_["increase"]["limit_kind"] == "v_max" && !export_["increase"]["violated"]
+@assert export_["increase"]["limit_kind"] == "s_max" && !export_["increase"]["violated"]
+@assert export_["increase"]["delta"] ≈ 7_000.0 / 6_000.0 - 1   # |S| = P(1 + δ) at Q = 0
 coil = only(pv["regulation_reserve"]["coils"])
 @assert coil["q_absorb_reserve_var"] ≈ 3_000.0   # q_min binds before the rating circle √(7000² − 6000²)
 (first_limit = export_["increase"]["limit_kind"], extra_export = export_["increase"]["delta"],
@@ -176,8 +177,10 @@ coil = only(pv["regulation_reserve"]["coils"])
 pv["summary"]["headline"]
 ```
 
-The export can grow by that fraction before bus `l` reaches 245 V. The unit
-can still absorb 3 kvar to pull the voltage down, its `q_min`; the rating
+The unit's own rating binds first: at Q = 0 its apparent power is the
+export, so 7 kVA is reached after 1/6 more, before bus `l` reaches 245 V.
+Raise `s_max` and the first limit becomes the bus voltage. The unit can
+still absorb 3 kvar to pull the voltage down, its `q_min`; the rating
 circle would allow 3.6 kvar at 6 kW. The short-circuit ratio counts only the
 line impedance, since the source is ideal.
 
