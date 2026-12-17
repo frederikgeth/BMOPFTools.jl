@@ -306,6 +306,16 @@ controllers = "droop"
 # A Volt-watt cap binds when the solved active power lies within this fraction
 # of the cap (at least 1 W) of it
 droop_binding_rtol = 1e-4
+# First limits reached along the load and IBR-export directions, to first order
+# from the solved point; one sparse solve per direction (I.SOL.OPERABILITY_LIMIT_MARGIN)
+limit_margins = true
+# Short-circuit ratio of each IBR from the passive network (W.SOL.OPERABILITY_WEAK_GRID);
+# one sparse solve per IBR
+grid_strength = true
+# Skip it above this many IBRs
+grid_strength_max_ibrs = 2000
+# Flag a connection whose short-circuit ratio is below this value
+scr_min = 3.0
 
 # ---------------------------------------------------------------------------
 # Thermal-rating inference  (augmentation/thermal.jl)

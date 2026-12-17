@@ -25,10 +25,10 @@ function _operability_config(cfg::AbstractDict=_DEFAULT_CONFIG)
     section = _config_section(cfg, "solution", "operability")
     out = Dict{String,Any}()
     for (k, v) in section
-        if k in ("enabled", "certificate", "kantorovich")
+        if k in ("enabled", "certificate", "kantorovich", "limit_margins", "grid_strength")
             v isa Bool || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
                 "`solution.operability.$k` must be true or false, got $(repr(v))"))
-        elseif k in ("certificate_max_coils", "kantorovich_max_size")
+        elseif k in ("certificate_max_coils", "kantorovich_max_size", "grid_strength_max_ibrs")
             v isa Integer && !(v isa Bool) && v >= 0 || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
                 "`solution.operability.$k` must be an integer of at least 0, got $(repr(v))"))
         elseif k == "certificate_grid"
@@ -86,6 +86,41 @@ function _droop_frozen_finding!(findings, eq::FrozenDispatchEquilibrium)
         "then assume those devices do not respond to voltage.",
         Dict{String,Any}("frozen" => frozen[1:min(end, 50)], "n_frozen" => length(frozen),
                          "by_reason" => counts)))
+end
+
+# The first limit reached in each sense along each stress direction.
+function _limit_margin_finding!(findings, margins)
+    margins["status"] == "assessed" || return
+    parts = String[]
+    for d in margins["directions"], sense in ("increase", "decrease")
+        r = d[sense]; r === nothing && continue
+        where_ = haskey(r, "line") ? "line $(r["line"]) $(r["terminal"]) ($(r["side"]) end)" :
+                 "bus $(r["bus"]) $(get(r, "terminal", get(r, "pair", "")))"
+        push!(parts, "$(d["direction"]) $(sense): $(r["limit_kind"]) at $where_ after " *
+                     "$(round(100 * r["delta"]; sigdigits=3)) %")
+    end
+    isempty(parts) && return
+    push!(findings, Finding(INFO, "I.SOL.OPERABILITY_LIMIT_MARGIN", :operability, :network, nothing,
+        "First limits reached along each stress direction, extrapolated to first order from " *
+        "the solved point (not a certified margin): " * join(parts, "; ") * ".",
+        Dict{String,Any}("directions" => margins["directions"])))
+end
+
+# IBRs whose short-circuit ratio is below scr_min.
+function _grid_strength_findings!(findings, strength)
+    strength["status"] == "assessed" || return
+    smin = strength["scr_min"]
+    for r in strength["ibrs"]
+        r["scr"] === nothing || r["scr"] >= smin || push!(findings, Finding(WARNING,
+            "W.SOL.OPERABILITY_WEAK_GRID", :operability, :ibr, r["ibr"],
+            "IBR '$(r["ibr"])' sees a short-circuit ratio of $(round(r["scr"]; sigdigits=3)), " *
+            "below $(smin) (solution.operability.scr_min): a weak connection, where " *
+            "grid-following control and voltage regulation can be poorly damped. The ratio " *
+            "counts only the impedance modeled in the case.",
+            Dict{String,Any}("scr" => r["scr"], "scr_min" => smin,
+                "s_short_circuit_VA" => r["s_short_circuit_VA"], "s_rated_VA" => r["s_rated_VA"],
+                "z_thevenin_ohm" => r["z_thevenin_ohm"], "x_over_r" => r["x_over_r"])))
+    end
 end
 
 """
@@ -182,6 +217,7 @@ function _operability_block(; status, tier="none", regular=nothing, reason=nothi
         "equilibrium" => nothing, "residual" => nothing, "jacobian" => nothing,
         "critical_buses" => Dict{String,Any}[],
         "certificate" => nothing, "kantorovich" => nothing, "tangent" => nothing,
+        "limit_margins" => nothing, "grid_strength" => nothing,
         "thresholds" => thresholds,
         "knowledge_ids" => copy(_OPERABILITY_ALL_KNOWLEDGE_IDS),
         "does_not_establish" => copy(_OPERABILITY_DOES_NOT_ESTABLISH))
@@ -193,7 +229,8 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
     opts = _operability_config(config)
     tol = _solution_tolerances(config)
     thresholds = Dict{String,Any}(k => v for (k, v) in opts
-                                  if !(k in ("enabled", "certificate", "kantorovich", "controllers")))
+                                  if !(k in ("enabled", "certificate", "kantorovich", "controllers",
+                                              "limit_margins", "grid_strength")))
     function indeterminate(reason, message, detail=Dict{String,Any}())
         push!(findings, Finding(WARNING, "W.SOL.OPERABILITY_INDETERMINATE", :operability,
             :network, nothing, message, merge(Dict{String,Any}("reason" => reason), detail)))
@@ -201,6 +238,7 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
     end
 
     reasons, projected = _fd_result_scope(net, result, t_index)
+    working = is_timeseries(net) ? get_snapshot(net, t_index) : net
     if !isempty(reasons)
         push!(findings, Finding(INFO, "I.SOL.OPERABILITY_NOT_APPLICABLE", :operability,
             :network, nothing,
@@ -218,8 +256,7 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
         eq0 = _frozen_dispatch_equilibrium(projected; cutoffs=_OPERABILITY_CUTOFFS, config=nothing)
         # Volt-var and binding Volt-watt laws act on the law the OPF modeled.
         opts["controllers"] == "droop" ?
-            _fd_close_droop(eq0, is_timeseries(net) ? get_snapshot(net, t_index) : net, result,
-                            Float64(opts["droop_binding_rtol"])) : eq0
+            _fd_close_droop(eq0, working, result, Float64(opts["droop_binding_rtol"])) : eq0
     catch err
         err isa Union{ArgumentError,ErrorException,DomainError} || rethrow()
         message = sprint(showerror, err)
@@ -326,6 +363,10 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
     if opts["certificate"]
         block["certificate"] = _operability_certificate(eq, V, opts; free=active)
     end
+    if opts["grid_strength"]
+        block["grid_strength"] = _operability_grid_strength(eq, working, V, active, opts)
+        _grid_strength_findings!(findings, block["grid_strength"])
+    end
     singular = !jac.factorized || !isfinite(jac.sigma_min) ||
         jac.sigma_min <= opts["singular_rtol"] * jac.sigma_max
     if singular
@@ -348,6 +389,11 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
     block["tier"] = "local_regularity"
     block["critical_buses"] = _operability_critical_buses(eq, active, jac.vector, opts)
     block["tangent"] = _operability_tangent(eq, V, active, keep, scale, jac.lu, Float64(opts["s_base_VA"]))
+    if opts["limit_margins"]
+        block["limit_margins"] = _operability_limit_margins(eq, working, V, active, keep, scale,
+                                                            jac.lu, Float64(opts["s_base_VA"]))
+        _limit_margin_finding!(findings, block["limit_margins"])
+    end
     opts["kantorovich"] &&
         (block["kantorovich"] = _operability_kantorovich(eq, V, active, scale, jac.lu, opts))
     ratio = jacobian["sigma_min_ratio"]

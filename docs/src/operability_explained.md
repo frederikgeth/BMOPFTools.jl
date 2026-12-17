@@ -193,6 +193,37 @@ change per unit of uniform scale and the bus where it occurs. It grows
 without bound toward the nose. It is a first-order sensitivity at the solved
 point, not a margin.
 
+## [Limit margins and grid strength](@id operability-margins)
+
+Two further stages answer questions an operator asks of a solved point. They
+reuse factorizations the check already has, so each costs one sparse solve
+per direction or per IBR.
+
+**Limit margins.** Scale the loads, or the IBR export, by ``\lambda``, with
+``\lambda = 1`` at the solved point. The tangent
+
+```math
+\frac{dV}{d\lambda} = -J^{-1}\,\frac{\partial F}{\partial \lambda}
+```
+
+uses the Jacobian factorized for the regularity check. A monitored magnitude
+``m = |x(V)|`` (a voltage, or a conductor current, both linear in ``V``)
+changes at ``dm/d\lambda = \operatorname{Re}(\bar x\, dx/d\lambda)/|x|``,
+and reaches its limit after ``\Delta\lambda = (\text{limit} - m)/(dm/d\lambda)``
+to first order. The smallest ``\Delta\lambda`` in each sense names the first
+limit reached. The error of this estimate grows with the square of
+``\Delta\lambda``, so it ranks close limits well and only sketches far
+ones. It is not a certificate: the load-scale bound of the certificate is the
+rigorous statement, and it concerns the existence of a solution, not limits.
+
+**Grid strength.** The Thevenin impedance seen by an IBR, from the passive
+network with the loads removed, gives its short-circuit power and, divided by
+its rating, its short-circuit ratio. A low ratio marks a weak connection,
+where grid-following control and voltage regulation can be poorly damped.
+The stage solves a steady-state circuit problem: it does not compute fault
+currents to a standard such as IEC 60909, and with ideal voltage sources it
+counts only the impedance in the case.
+
 ## What the check does not do
 
 - It does not solve a power flow or continue a solution toward the nose.

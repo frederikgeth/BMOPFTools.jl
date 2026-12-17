@@ -281,6 +281,11 @@ dr_closed(op) = [(l["law"], l["reason"]) for l in get(op["equilibrium"]["provena
         op = check_operability(net, res; config=dr_config("droop"))
         @test op["residual"]["passed"]
         @test ("volt_watt", "closed") in dr_closed(op)
+        # Curtailed by its cap, the unit does not scale with more available power.
+        lim = deepcopy(net); lim["bus"]["l"]["v_max"] = [262.0]
+        mg = check_operability(lim, res; config=dr_config("droop"))["limit_margins"]
+        @test only(d for d in mg["directions"] if d["direction"] == "ibr_active_power")["reason"] ==
+              "nothing_to_scale"
         pu = DR_V0^2 / op["jacobian"]["s_base_VA"]
         @test isapprox(op["jacobian"]["sigma_min"] * op["jacobian"]["sigma_max"],
                        abs(det(dr_jacobian(v, Pcap, Qs; load_p=0.0, Z=1.6 + 0.8im))) * pu^2;

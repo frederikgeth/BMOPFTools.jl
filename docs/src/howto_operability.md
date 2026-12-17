@@ -111,6 +111,38 @@ bound_rtol = 1e-12   # the check and the formula differ only by rounding
 V0^2 / (4abs(Z) * abs(S))
 ```
 
+## Read the limit margins
+
+`limit_margins` says which voltage or line-current limit the solved point
+reaches first when the load grows or shrinks, or the IBR export does, and
+after what fraction of the solved value. Declare the limits on the case
+(`v_min`/`v_max`, `vpn_*`, `vpp_*` on buses, `i_max` on lines), then read the
+first limit in each sense:
+
+```@example operability
+net["bus"]["l"]["v_min"] = [190.0]
+net["line"]["l1"]["i_max"] = [80.0]
+margins = check_operability(net, result(voltage(roots[1])))["limit_margins"]
+load = only(d for d in margins["directions"] if d["direction"] == "load")
+@assert load["increase"]["limit_kind"] == "v_min" && !load["increase"]["violated"]
+(limit = load["increase"]["limit_kind"], extra_load = load["increase"]["delta"])
+```
+
+Here the load can grow by about that fraction before the voltage at bus `l`
+reaches 190 V. The value extrapolates the tangent at the solved point to
+first order: it is accurate for small margins and an estimate for large ones,
+not a certified margin. The `ibr_active_power` direction answers the same
+question for more IBR export, the usual cause of overvoltage on LV feeders.
+
+## Read the grid strength
+
+`grid_strength["ibrs"]` gives, for each IBR, the Thevenin impedance of the
+passive network seen by the unit, its short-circuit power and its
+short-circuit ratio (`scr`). Below `scr_min` (3 by default) the check raises
+`W.SOL.OPERABILITY_WEAK_GRID`. Voltage sources are ideal, so the ratio counts
+only the impedance in the case: model the upstream network (a line from the
+source bus with the upstream impedance) for a realistic value.
+
 ## Tune the check
 
 The `[solution.operability]` keys are listed in the
@@ -122,5 +154,8 @@ to change:
 - `certificate_max_coils` and `kantorovich_max_size`: budgets for the two
   checks that need one sparse solve per coil or per coordinate. Above them,
   the check reports `not_assessed` with the reason.
+- `scr_min`: the short-circuit ratio below which an IBR connection counts as
+  weak.
+- `limit_margins` and `grid_strength`: set `false` to skip those stages.
 - `s_base_VA`: the power base of the reported singular values. The verdict
   does not depend on it.
