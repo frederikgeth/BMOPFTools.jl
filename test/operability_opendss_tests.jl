@@ -7,13 +7,16 @@
 # OpenDSS's node voltages must solve the equations BMOPFTools builds from the
 # same deck (`from_dss`).
 #
-# The measure is the Newton step from OpenDSS's voltages, δV = J⁻¹F, over the
-# largest node voltage: the distance, in voltage, from OpenDSS's solution to
-# the solution of BMOPFTools' equations. A current residual alone is the wrong
+# The measure is the Newton step from OpenDSS's voltages, δV = J⁻¹F, at each
+# node over the largest phase voltage OpenDSS reports at that node's bus: the
+# distance, in voltage, from OpenDSS's solution to the solution of BMOPFTools'
+# equations, relative to the local voltage level, so a 400 V bus behind a 33 kV
+# transformer is held to the same relative bound as the 33 kV side. A current residual alone is the wrong
 # measure next to a near-ideal source, where a 1e7 S grounding branch turns
 # picovolts of rounding into amperes. The threshold is in test/tolerances.jl,
-# with the measurements that set it; each deck also checks that a 1 % load
-# error moves the step well past it, so the bound can see a model error.
+# with the measurements that set it; each deck also checks that a 1 % error in
+# its loads, and in its PV injections, moves the step well past it, so the
+# bound can see a model error.
 #
 # PVSystem decks are pinned at OpenDSS's own coil injections,
 # −(V_k − V_return)·conj(I_k). pf_open_delta_reg.dss is left out: OpenDSS stops
@@ -54,7 +57,17 @@ function _ods_res_step(net, Vo)
     F = equilibrium_residual(eq, V)
     d = equilibrium_jacobian(eq, V) \ [real(F); imag(F)]
     m = length(eq.free)
-    maximum(abs, complex.(d[1:m], d[m+1:end])) / maximum(abs, V), eq, V
+    # Each bus's voltage level: its largest phase voltage (nodes 1–3) in
+    # OpenDSS's solution; a bus with none, such as a neutral-only one, takes
+    # the largest node voltage of the deck.
+    vmax = maximum(abs, values(Vo))
+    level = Dict{String,Float64}()
+    for (node, v) in Vo
+        b, k = rsplit(node, '.'; limit=2)
+        k in ("1", "2", "3") && (level[b] = max(get(level, b, 0.0), abs(v)))
+    end
+    scale(i) = (l = get(level, lowercase(eq.nodes[eq.free[i]][1]), 0.0); l > 1e-3vmax ? l : vmax)
+    maximum(abs(complex(d[i], d[m+i])) / scale(i) for i in 1:m), eq, V
 end
 
 # A result with every terminal of every bus: OpenDSS's node voltages, zero on
@@ -83,13 +96,23 @@ end
             @test isempty(BMOPFTools.frozen_dispatch_scope(net))
             step, eq, V = _ods_res_step(net, Vo)
             @test step <= OPERABILITY_OPENDSS_STEP_RTOL
-            # The bound is tight enough to see a 1 % load error on this deck.
+            # The bound is tight enough to see a 1 % error in the loads, and in
+            # the PV injections, of this deck.
             if !isempty(get(net, "load", Dict()))
                 worse = deepcopy(net)
                 for ld in values(worse["load"])
                     ld["p_nom"] = 1.01 .* ld["p_nom"]; ld["q_nom"] = 1.01 .* ld["q_nom"]
                 end
-                @test _ods_res_step(worse, Vo)[1] > 5 * OPERABILITY_OPENDSS_STEP_RTOL
+                ws = _ods_res_step(worse, Vo)[1]
+                @test ws > 5 * OPERABILITY_OPENDSS_STEP_RTOL
+            end
+            if !isempty(get(net, "ibr", Dict()))
+                worse = deepcopy(net)
+                for d in values(worse["ibr"]), k in ("p_min", "p_max", "q_min", "q_max")
+                    d[k] = 1.01 .* d[k]
+                end
+                ws = _ods_res_step(worse, Vo)[1]
+                @test ws > 5 * OPERABILITY_OPENDSS_STEP_RTOL
             end
             # check_operability accepts OpenDSS's voltages as a solution.
             res = _ods_res_result(net, eq, V)

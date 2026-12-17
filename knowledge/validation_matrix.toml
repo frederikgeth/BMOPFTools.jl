@@ -1765,9 +1765,9 @@ note = "Every deck in test/data/pf_comparison/ that OpenDSS solves (all but the 
 [[row.evidence.check]]
 test = "test/operability_opendss_tests.jl"
 testsets = ["operability: the frozen-dispatch equations solve at OpenDSS's voltages"]
-observable = "Newton step J⁻¹F from OpenDSS's voltages over the largest node voltage; the same step with every load scaled by 1.01; check_operability residual verdict"
-unit = "per unit of the largest node voltage"
-threshold = "step at most 2e-7 (OPERABILITY_OPENDSS_STEP_RTOL); the 1 % load error at least 5 times that on every deck with loads"
+observable = "Newton step J⁻¹F from OpenDSS's voltages, at each node over the largest phase voltage at its bus; the same step with every load, and every pinned PV injection, scaled by 1.01; check_operability residual verdict"
+unit = "per unit of the bus's largest phase voltage"
+threshold = "step at most 1e-6 (OPERABILITY_OPENDSS_STEP_RTOL); the 1 % load error, and the 1 % PV error, at least 5 times that on every deck with loads or PV"
 origin = "recomputed_live"
 claim = "distinguishes"
 execution = "ci"
