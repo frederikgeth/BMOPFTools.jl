@@ -1,12 +1,15 @@
 # [Solver coordinates: SI, per-unit and zone bases](@id scaling-explained)
 
 This page explains what the scaling modes of [`solve_opf`](@ref) change and
-what they leave alone. It derives the classic per-unit system from the circuit
-equations, shows that zone-local power bases relax exactly one of its
-conditions, and works out the coefficient that relaxation costs. It is written
-for readers who want to know why classic per-unit uses one power base and what
-a different base in each zone buys. To choose a mode, build a policy or audit
-one, use [Choosing a scaling mode](@ref scaling-modes). To derive the classic
+what they leave alone. Its argument is that the bases worth choosing are the
+voltage and current bases, because voltages and currents are the variables of
+the IVR formulation, and that a power base follows from them. It derives the
+classic per-unit system from the circuit equations, shows that classic
+per-unit sets the current base of every zone from one system power base, and
+works out the one coefficient that a current base chosen per zone costs. It is
+written for readers who want to know why classic per-unit uses one power base
+and what zone bases buy on distribution networks. To choose a mode, build a
+policy or audit one, use [Choosing a scaling mode](@ref scaling-modes). To derive the classic
 bases by hand on one feeder, use the [units tutorial](tutorial_units.md).
 
 !!! note "Prerequisites"
@@ -80,6 +83,16 @@ The objective is scaled separately, by a positive constant that changes
 neither the minimizer nor the sign of a multiplier; see
 [Objective scaling](@ref objective-scaling).
 
+In the IVR formulation most variables are the real and imaginary parts of
+terminal voltages and currents. The power of a device enters through
+``S = V I^*``, which ties it to the voltage and current at its terminals. The
+magnitudes the solver works with are therefore set by ``V_B`` and ``I_B``. A
+power row is in good scale when its voltage and current are, provided its
+power base is their product, as the next section derives. Formulations in
+power and voltage variables, common in transmission analysis, have powers as
+unknowns, and a power base scales them directly; in the IVR formulation a
+power base scales a variable only through the current base it implies.
+
 ## What keeps an equation in its SI form
 
 Substituting the bases into each family shows which relations between the
@@ -120,14 +133,23 @@ regulators, every bus has the same ``V_B`` and ``I_B``, and therefore the same
 ```
 
 Substituting into the current relation gives
-``t\,n\,(I_{B1}/I_{B2})\,i_1 + i_2 = 0``. With ``I_B = S_B/V_B`` and the
-voltage condition, ``n\,I_{B1}/I_{B2} = S_{B1}/S_{B2}``, so
+``t\,n\,(I_{B1}/I_{B2})\,i_1 + i_2 = 0``, which keeps its form when
 
 ```math
-t\,\frac{S_{B1}}{S_{B2}}\,i_1 + i_2 = 0 ,
+\frac{I_{B1}}{I_{B2}} = \frac{1}{n} :
 ```
 
-which keeps its form only when ``S_{B1} = S_{B2}``.
+the current bases change across the transformer in the inverse ratio, as the
+currents of an ideal transformer do. With ``S_B = V_B I_B`` and the voltage
+condition, this is the same as ``S_{B1} = S_{B2}``: an ideal transformer
+conserves power, so bases that follow its currents keep one power base. When
+the condition is dropped, the current relation becomes
+
+```math
+t\,\sigma\,i_1 + i_2 = 0 ,
+\qquad
+\sigma = n\,\frac{I_{B1}}{I_{B2}} = \frac{S_{B1}}{S_{B2}} .
+```
 
 ## Classic per-unit is the solution of all four conditions
 
@@ -158,23 +180,53 @@ coefficient at the transformer:
 |:--|:--|:--|:--|
 | SI | power, Ohm's law, current balance (every base is 1) | ``V_{B1}/V_{B2} = n`` | ``v_1 = t\,n\,v_2``, ``\; t\,n\,i_1 + i_2 = 0`` |
 | Classic per-unit, custom with one power base | all four | none | ``v_1 = t\,v_2``, ``\; t\,i_1 + i_2 = 0`` |
-| Zone-local, zonal ampacity | power, Ohm's law, current balance, ``V_{B1}/V_{B2} = n`` | ``S_{B1} = S_{B2}`` | ``v_1 = t\,v_2``, ``\; t\,\sigma\,i_1 + i_2 = 0`` |
+| Zone-local, zonal ampacity | power, Ohm's law, current balance, ``V_{B1}/V_{B2} = n`` | ``I_{B1}/I_{B2} = 1/n``, equivalently ``S_{B1} = S_{B2}`` | ``v_1 = t\,v_2``, ``\; t\,\sigma\,i_1 + i_2 = 0`` |
 
-with ``\sigma = S_{B1}/S_{B2}``, the ratio of the power bases on the two
-sides. (The transformer specification pages use ``\sigma`` as a side index,
-``\sigma \in \{\text{fr}, \text{to}\}``, and write this ratio out as
-``S_\text{fr}/S_\text{to}``.) A custom policy with one power base is the
+with ``\sigma = n\,I_{B1}/I_{B2} = S_{B1}/S_{B2}``: the factor by which the
+current bases depart from the inverse turns ratio, equal to the ratio of the
+power bases on the two sides. (The transformer specification pages use
+``\sigma`` as a side index, ``\sigma \in \{\text{fr}, \text{to}\}``, and
+write this ratio out as ``S_\text{fr}/S_\text{to}``.) A custom policy with one power base is the
 classic system with voltage bases chosen by hand: the engine requires them to
 meet the same four conditions and rejects them otherwise.
 
-## [Zone power bases: one dropped condition, one coefficient](@id scaling-zone-bases)
+### Current bases under one power base
 
-A zone-local policy keeps one power base per galvanic zone but lets it differ
-between zones. Inside a zone nothing changes: lines, switches, loads, current
-balance and power limits keep their per-unit form, each in its own zone's
-bases. Only equations that relate quantities on two sides of a zone boundary
-gain a coefficient, and every such coefficient is a ratio of the two power
-bases involved, or its reciprocal:
+Classic per-unit takes each zone's voltage base from the zone's nominal
+voltage, so voltages are of order one in every zone. The current base differs
+between zones as well, ``I_B(\text{zone}) = S_B / V_B(\text{zone})``, but it is
+not chosen for the zone: it follows from the voltage base and the one system
+power base. A branch current at its rating ``i^{\max}`` is, in per unit,
+
+```math
+\frac{i^{\max}}{I_B} = \frac{V_B\, i^{\max}}{S_B} ,
+```
+
+the branch's per-conductor apparent-power rating measured on the system power
+base. One power base therefore puts rated currents near one only where branch
+apparent-power ratings are of similar size. On an MV/LV feeder they are not.
+Under a 1 MVA base the current base of a 400 V zone is
+``10^6 / 230.9 \approx 4330`` A, and a 250 A line runs at most at 0.058 per
+unit. Distribution feeders often have hundreds of such zones behind
+distribution transformers.
+
+What one power base buys is the transformer that drops out of the per-unit
+equations, the textbook reason given above. For a solver the alternative costs
+one coefficient per boundary transformer row, which the next section works
+out.
+
+## [Zone current bases: one dropped condition, one coefficient](@id scaling-zone-bases)
+
+A zone-local policy keeps the voltage bases of classic per-unit and chooses a
+current base for each galvanic zone. The zone's power base,
+``S_B = V_B I_B``, follows, so a policy can be stated with either:
+`OpfScaling(; voltage_bases, power_bases)` takes a power base per bus, and the
+zonal ampacity policy derives its power bases from current bases. Inside a
+zone nothing changes: lines, switches, loads, current balance and power limits
+keep their per-unit form, each in its own zone's bases. Only equations that
+relate quantities on two sides of a zone boundary gain a coefficient, and
+every such coefficient is a ratio of the two power bases involved
+(``\sigma`` at a transformer), or its reciprocal:
 
 - the current coupling of the ideal core, ``t\,\sigma\,i_1 + i_2 = 0``, as
   derived above;
@@ -208,7 +260,7 @@ The same derivation says where a zone boundary may not be placed. A
 galvanically continuous regulator (`single_phase_autotransformer`,
 `open_delta_regulator`) bonds its two bus records through a shared conductor,
 so current balance and Ohm's law hold across it: both sides need the same
-voltage and power base, and its tap stays a winding coefficient. The engine
+voltage and current base, and its tap stays a winding coefficient. The engine
 rejects a policy that changes either base across one.
 
 ### The coefficient on a bundled feeder
@@ -261,9 +313,11 @@ zonal = interface(OpfScaling(:zonal_ampacity))
 nothing # hide
 ```
 
-The voltage ratio is unchanged, and the current ratio is now the power ratio
-divided by the voltage ratio, about 1.44 instead of 25. That power ratio is
-the coefficient the current coupling carries. The change of variables is still
+The voltage ratio is unchanged. The current ratio is about 1.44 instead of
+25: the 400 V zone's current base is 250 A, where classic per-unit gives it 25
+times the 173 A current base of the 10 kV side. The current coupling carries
+``\sigma = 25 / 1.44 \approx 17.3``, which is also the ratio of the power
+bases, 1 MVA over 57.7 kVA. The change of variables is still
 exact: a power flow solved in SI, in classic per-unit and with zone bases
 gives the same bus voltages, to within the solver's convergence tolerance.
 The page's build fails if any two differ by a microvolt or more.
@@ -302,16 +356,14 @@ row's own zone base, and one solver tolerance is a different number of amperes
 or watts in each zone. The practical rules for both are in
 [Risks of per-unit coordinates](@ref scaling-risks).
 
-## [Choosing zone bases from ratings](@id scaling-zone-ratings)
+## [Choosing zone current bases from ratings](@id scaling-zone-ratings)
 
-Under one 1 MVA base, the current base of a 400 V zone is
-``10^6 / 230.9 \approx 4330`` A, and a 250 A line runs at most at 0.058 per
-unit. Distribution feeders often have hundreds of such zones behind
-distribution transformers. Choosing the zone base so that the enforced
-currents are of order one is the classic advice for scaling variables: divide
-each variable by a known bound on its magnitude [ref. 74](references.md#refs).
-In a low-voltage zone the line and switch ratings are such a bound, which is
-the rule `OpfScaling(:zonal_ampacity)` applies:
+A zone's voltage base has a reference in the zone itself: its nominal voltage.
+A current base needs one too, and the closest analogue is a bound on the
+zone's currents. Dividing each variable by a known bound on its magnitude is
+the classic advice for scaling variables [ref. 74](references.md#refs), and in
+a low-voltage zone the line and switch ratings are such a bound.
+`OpfScaling(:zonal_ampacity)` applies this rule:
 
 ```math
 I_B(\text{zone}) = \max_{\ell \in \text{zone}} i^{\max}_\ell ,
@@ -320,27 +372,63 @@ S_B(\text{zone}) = V_B(\text{zone})\, I_B(\text{zone}),
 ```
 
 where the maximum runs over the per-conductor ratings of the zone's lines and
-closed switches. Enforced currents are then at most about 1 per unit. A base
-built from the sum of the zone's transformer ratings would grow whenever a tie
-merges two zones; a maximum does not. The rule applies to low-voltage zones
-fed by an isolating transformer; the zones that keep a fixed base instead, the
-fallbacks for zones without ratings and the policy's parameters are in
+closed switches. Rated currents are then at most one per unit, and the power
+base is derived: 57.7 kVA for the 400 V zone of the feeder above. A maximum
+also does not grow when a tie merges two zones, which a power base from the
+sum of the zone's transformer ratings does. The rule applies to low-voltage
+zones fed by an isolating transformer; the zones that keep a fixed power base
+instead, the fallbacks for zones without ratings and the policy's parameters
+are in
 [Ampacity-based zone bases](numerical_workflows.md#Ampacity-based-zone-bases).
 
+### Benchmark evidence
+
 The evidence for the rule is a benchmark recorded in December 2026: 74 OPF
-cases on five utility MV/LV networks, solved with Ipopt 1.17 and MUMPS. The
-network data are restricted and are not distributed with BMOPFTools, so these
-numbers cannot be reproduced from this repository. The comparison was against
-zone power bases from summed transformer ratings. With those, 72 of the 74
-cases solved; with ampacity bases in every zone, the MV zone included, all 74
-did, and the median iteration count per network fell by 3 to 7 %. Six cases
-took more than 15 % more iterations than with the transformer-rating bases,
-four of them with free taps. On the five cases where the MV base
-made a difference, a fixed 1 MVA MV base gave the lowest total iteration count
-of the values tried (0.3 to 2.2 MVA), which is why the source and MV zones
-keep it. The full 74-case set has not been rerun with exactly this rule. Cases
-with volt-var control reached local optima up to 4 % apart in objective under
-different MV bases, so compare objectives with that in mind.
+cases on six MV/LV networks, five of them South Australian utility networks,
+solved with Ipopt 1.17 and MUMPS. The cases are not distributed with
+BMOPFTools, so these numbers cannot be reproduced from this repository. The
+comparison was between power bases from summed transformer ratings, a rule
+that chooses by power, and ampacity bases in every zone, the MV zone included.
+With ampacity bases:
+
+- all 74 cases solved, against 72;
+- on the three cases where it was counted, no constraint row had a derivative
+  above 100 at the optimum, against 460 to 712 rows with transformer-rating
+  bases;
+- the median iteration count per network fell by 3 to 7 %, and six cases took
+  more than 15 % more iterations, four of them with free taps.
+
+A median of the zone's line ratings in place of the maximum took slightly more
+iterations.
+
+The policy differs from that benchmark in its MV zone, which keeps a fixed
+1 MVA, for the reason given next. On 67 of the 74 cases its bases equal those
+of the rule with a fixed 1 MVA MV base; on the other seven they differ only in
+single-bus zones with no lines, which the policy gives the rating of the
+touching transformer. On ten cases rerun with Ipopt, iteration counts and
+objectives matched wherever the bases matched; the full set has not been
+rerun with Ipopt under the policy. POUNCE 0.20 solves all 74 cases under it
+(see [Solvers](solvers.md)).
+
+### Where ratings do not set the base
+
+A rating bounds a current; it does not say how large the current is at the
+optimum. In the MV zone an ampacity base did worse than a fixed one. On the
+five cases where the MV base made a difference, the total iteration count was
+876, 898, 762 and 1050 for MV bases of 0.3, 0.5, 1 and 2.2 MVA, the last being
+the ampacity base. The response is not smooth: on one case, MV bases of 0.3,
+0.5, 1, 2.2 and 4 MVA took 137, 248, 227, 132 and 127 iterations. On the slow
+cases with free taps, Ipopt stalled for over 100 iterations at a barrier
+parameter near ``10^{-5.7}`` with repeated inertia correction. A free tap
+couples the coordinates of the zones on its two sides, so these cases depend
+on the ratio of the two zones' bases.
+
+The source zone, zones above 1 kV and zones that touch no isolating
+transformer keep a fixed power base, 1 MVA by default, which gives
+them the classic current base ``S_B/V_B``. No rule for the MV base has been
+derived; the ampacity rule is a rule for low-voltage zones. Cases with
+volt-var control reached local optima up to 4 % apart in objective under
+different MV bases, so compare objectives across scalings with that in mind.
 
 ## What scaling cannot change
 
@@ -351,7 +439,15 @@ property of the network, flagged by
 [`W.DOM.LINE_IMPEDANCE_SPREAD`](findings.md), and no
 choice of bases removes it. Scaling also does not change the feasible set,
 the thermal limits that are enforced, or a missing rating: a line without
-`i_max` stays unlimited, and only gives the ampacity rule no scale.
+`i_max` stays unlimited, and only gives the ampacity rule no scale. Every
+terminal of a bus shares the bus's bases, so a neutral voltage of a few volts
+is a small number on a 230.9 V base in every per-unit mode.
+
+Per unit is a scaling that is constant within a zone: one voltage base and one
+current base for all of the zone's variables. Dividing each branch current by
+its own rating would bring every current near one, not only the largest, at
+the price of coefficients in the current-balance rows set by the spread of
+ratings at each bus. The engine does not offer a scale per branch.
 
 ## Physical scaling and solver scaling
 
@@ -368,7 +464,11 @@ iterations with the Pock–Chambolle preconditioner
 The two layers compose. The solver's scaling sees only numbers: the
 derivatives at one point, or the entries of one matrix. Physical scaling uses
 what the numbers do not show: the ratings that bound the currents, the
-nominal voltages, and which equations should keep their form. Whether a
+nominal voltages, and which equations should keep their form. In the
+benchmark [above](@ref scaling-zone-ratings), no constraint row had a
+derivative above 100 at the optimum under ampacity bases, the threshold Ipopt
+applies at its starting point, while hundreds of rows did under power bases
+from transformer ratings. Whether a
 physical choice of bases improves on the solver's own scaling for a given
 feeder is an empirical question. Hogg and Scott found that Ipopt ran fastest
 without scaling of its linear systems on most of their test problems
@@ -396,8 +496,8 @@ base that rotates the power-flow equations tightens QC relaxations of AC-OPF
 [ref. 80](references.md#refs). That changes a relaxation, not the nonconvex
 problem, which a change of base leaves exactly as it is.
 
-A literature search in December 2026 found no published evaluation of power
-bases that differ between zones for distribution OPF. The evidence for the
+A literature search in December 2026 found no published evaluation of bases
+that differ between zones for distribution OPF. The evidence for the
 zonal ampacity rule is the benchmark above, which is why the mode is marked
 experimental.
 
