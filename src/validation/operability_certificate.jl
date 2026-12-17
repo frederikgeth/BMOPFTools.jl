@@ -95,6 +95,9 @@ const _CERT_SHIFTED_GRID = 24
 const _CERT_SHAPE_FLOOR = 0.02
 # Coils per block of sparse solves; their |K| columns enter matrix products.
 const _CERT_BLOCK = 64
+# Memory for the per-chunk accumulators and solve buffers of the threaded
+# certificate pass, together: more threads than fit use fewer chunks.
+const _CERT_CHUNK_MEMORY = 2^31
 
 # Lipschitz constant of coil d's current over the annulus [lo, hi]: the terms
 # of its law, Σ_e γ_e (|e| + 1) r^(e−2), and its droop laws, G₀/lo² + G₁/lo.
@@ -311,14 +314,20 @@ function _operability_certificate(eq::FrozenDispatchEquilibrium, V::AbstractVect
     # on the number of chunks, so a given thread count gives the same bits.
     Ct = sparse(transpose(C))
     starts = collect(1:block:nc)
-    nchunks = clamp(something(n_chunks, Threads.nthreads()), 1, max(length(starts), 1))
+    has_droop = any(!=(0), droop_pos)
+    # Each chunk holds its own accumulators and solve buffers: cap the number
+    # of chunks so that they fit in _CERT_CHUNK_MEMORY together.
+    per_chunk = 8 * nc * (2length(exps) + (has_droop ? length(grid) : 0) + 1 + 2ns) + 32 * m * block
+    nchunks = clamp(something(n_chunks, Threads.nthreads()), 1,
+                    max(min(length(starts), _CERT_CHUNK_MEMORY ÷ max(per_chunk, 1)), 1))
     bounds = round.(Int, range(0, length(starts); length=nchunks + 1))
     function accumulate(chunk)
         # `local`: the enclosing function assigns these names too, and a
         # closure would otherwise share them across tasks.
         local A, B, Ad, Bd, Acc, Fc
         A = zeros(nc, length(exps)); B = zeros(nc, length(exps))
-        Ad = zeros(nc, length(grid)); Bd = zeros(nc); Acc = zeros(nc, 2ns)
+        Ad = has_droop ? zeros(nc, length(grid)) : nothing   # only droop coils enter it
+        Bd = zeros(nc); Acc = zeros(nc, 2ns)
         Fc = chunk == 1 ? F : copy(F)
         buffers = Dict{Int,Tuple{Matrix{ComplexF64},Matrix{ComplexF64}}}()   # by block width
         for first_ in starts[bounds[chunk]+1:bounds[chunk+1]]
@@ -345,15 +354,16 @@ function _operability_certificate(eq::FrozenDispatchEquilibrium, V::AbstractVect
     end
     A, B, Ad, Bd, Acc = parts[1]
     for p in parts[2:end]
-        A .+= p[1]; B .+= p[2]; Ad .+= p[3]; Bd .+= p[4]; Acc .+= p[5]
+        A .+= p[1]; B .+= p[2]; has_droop && (Ad .+= p[3]); Bd .+= p[4]; Acc .+= p[5]
     end
+    no_droop = zeros(nc)
 
     # Self-map margin and contraction factor at radius ρ, for unit scale.
     function conditions(j)
         ρ = grid[j]
         fa = [_cert_power_factor(e - 1, ρ) for e in exps]
         fb = [_cert_power_factor(e - 2, ρ) for e in exps]
-        ad = @view Ad[:, j]
+        ad = Ad === nothing ? no_droop : @view Ad[:, j]
         selfmap = A * fa .+ ad ./ (1 - ρ)                                  # must be ≤ ρ |W_c|
         contraction = (B * fb .+ ad ./ (1 - ρ)^2 .+ Bd ./ (1 - ρ)) ./ aW   # must be < 1
         # Largest scale λ for which both hold at this ρ.

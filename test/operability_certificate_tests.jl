@@ -277,6 +277,7 @@ _cert_uniform(cert) = only(r for r in cert["regions"] if r["name"] == "no_load_u
             @test split["region"] == serial["region"]
             @test isapprox(split["load_scale_lower_bound"], serial["load_scale_lower_bound"];
                            rtol=CERT_BOUND_RTOL)
+            @test length(split["regions"]) == length(serial["regions"])
             for (a, b) in zip(split["regions"], serial["regions"])
                 @test a["name"] == b["name"]
                 @test a["contains_candidate"] == b["contains_candidate"]
