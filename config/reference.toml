@@ -607,7 +607,7 @@ findings = ["W.SOL.OPERABILITY_WEAK_GRID"]
 used_by = ["check_operability"]
 
 ["solution.operability.scr_min"]
-effect = "Raise `W.SOL.OPERABILITY_WEAK_GRID` for an IBR whose short-circuit ratio is below this value: the multi-infeed ratio `scr_interaction` where it is assessed, else the single-unit ratio `scr`."
+effect = "Raise `W.SOL.OPERABILITY_WEAK_GRID`, once per feeder section, where IBRs have a short-circuit ratio below this value: the multi-infeed ratio `scr_interaction` where it is assessed, else the single-unit ratio `scr`."
 unit = ""
 findings = ["W.SOL.OPERABILITY_WEAK_GRID"]
 used_by = ["check_operability"]

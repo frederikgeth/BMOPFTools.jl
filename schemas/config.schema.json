@@ -626,7 +626,7 @@
             "scr_min": {
               "type": "number",
               "default": 3.0,
-              "description": "Raise `W.SOL.OPERABILITY_WEAK_GRID` for an IBR whose short-circuit ratio is below this value: the multi-infeed ratio `scr_interaction` where it is assessed, else the single-unit ratio `scr`."
+              "description": "Raise `W.SOL.OPERABILITY_WEAK_GRID`, once per feeder section, where IBRs have a short-circuit ratio below this value: the multi-infeed ratio `scr_interaction` where it is assessed, else the single-unit ratio `scr`."
             },
             "regulation_reserve": {
               "type": "boolean",

@@ -384,6 +384,7 @@ function _operability_grid_strength(eq::FrozenDispatchEquilibrium, net::Dict{Str
             "z_thevenin_ohm" => nothing, "x_over_r" => nothing, "s_short_circuit_VA" => nothing,
             "s_rated_VA" => complete ? rating : nothing, "scr" => nothing,
             "scr_interaction" => nothing, "strongest_neighbor" => nothing,
+            "section" => nothing, "section_transformers" => String[],
             "neighbor_rating_weighted_VA" => nothing)
         push!(block["ibrs"], rec)
         filter!(kv -> !iszero(kv[2]), b)
@@ -403,7 +404,49 @@ function _operability_grid_strength(eq::FrozenDispatchEquilibrium, net::Dict{Str
     # zero or non-finite Z) are neither assessed nor neighbors.
     block["interaction"] = _grid_strength_interaction!(pattern, F, length(active), opts;
                                                        n_left_out=length(block["ibrs"]) - length(pattern))
+    # Feeder sections: the buses joined by lines and closed switches, so that
+    # transformers separate them. Units on one section share its impedance.
+    section, fed_by = _feeder_sections(net)
+    for rec in block["ibrs"]
+        sid = get(section, rec["bus"], rec["bus"])
+        rec["section"] = sid
+        rec["section_transformers"] = get(fed_by, sid, String[])
+    end
     block
+end
+
+# Each bus's feeder section (named by its first bus in sorted order) and, per
+# section, the transformers with a terminal bus in it.
+function _feeder_sections(net)
+    parent = Dict{String,String}()
+    find(b) = (p = get!(parent, b, b); p == b ? b : (r = find(p); parent[b] = r; r))
+    unite(a, b) = ((ra, rb) = (find(a), find(b)); ra == rb || (ra < rb ? parent[rb] = ra : parent[ra] = rb))
+    for b in keys(get(net, "bus", Dict()))
+        find(String(b))
+    end
+    for kind in ("line", "switch"), (id, br) in get(net, kind, Dict())
+        br isa AbstractDict || continue
+        kind == "switch" && get(br, "open_switch", false) === true && continue
+        a = get(br, "bus_from", nothing); b = get(br, "bus_to", nothing)
+        a isa AbstractString && b isa AbstractString && unite(String(a), String(b))
+    end
+    section = Dict(b => find(b) for b in collect(keys(parent)))
+    fed_by = Dict{String,Vector{String}}()
+    for (_, sub) in get(net, "transformer", Dict())
+        sub isa AbstractDict || continue
+        for (tid, x) in sub
+            x isa AbstractDict || continue
+            buses = [get(x, k, nothing) for k in ("bus_from", "bus_to")]
+            for w in get(x, "windings", ())
+                w isa AbstractDict && push!(buses, get(w, "bus", nothing))
+            end
+            for b in unique(filter(b -> b isa AbstractString && haskey(section, b), buses))
+                push!(get!(fed_by, section[b], String[]), string(tid))
+            end
+        end
+    end
+    foreach(sort!, values(fed_by))
+    section, fed_by
 end
 
 # Multi-infeed interaction (CIGRE TB 364). With b_j the terminal pattern of

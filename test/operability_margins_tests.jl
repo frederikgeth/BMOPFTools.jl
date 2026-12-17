@@ -355,11 +355,23 @@ _mg_dir(op, d) = only(x for x in op["limit_margins"]["directions"] if x["directi
         end
         # The weak-grid Finding and the summary read the interaction ratio.
         cfg = BMOPFTools.load_config()
-        cfg["solution"]["operability"]["scr_min"] = (A["scr_interaction"] + A["scr"]) / 2
+        # One unit weak: a threshold between the two interaction ratios.
+        lo, hi = minmax(A["scr_interaction"], B["scr_interaction"])
+        weakest = A["scr_interaction"] < B["scr_interaction"] ? "A" : "B"
+        cfg["solution"]["operability"]["scr_min"] = (lo + hi) / 2
         net, res = chain(; SA, SB)
         op = check_operability(net, res; config=cfg)
-        weak = [f for f in op["findings"] if f["code"] == "W.SOL.OPERABILITY_WEAK_GRID"]
-        @test any(f -> f["detail"]["scr_interaction"] ≈ A["scr_interaction"], weak)
+        weak = only(f for f in op["findings"] if f["code"] == "W.SOL.OPERABILITY_WEAK_GRID")
+        @test weak["detail"]["weakest_ibr"] == weakest && weak["detail"]["n_weak_ibrs"] == 1
+        @test weak["detail"]["n_section_ibrs"] == 2
+        @test weak["detail"]["scr_interaction"] ≈ lo
+        # Both weak: still one Finding for the section, naming the weaker.
+        cfg["solution"]["operability"]["scr_min"] = 2hi
+        op = check_operability(net, res; config=cfg)
+        weak = only(f for f in op["findings"] if f["code"] == "W.SOL.OPERABILITY_WEAK_GRID")
+        @test weak["detail"]["n_weak_ibrs"] == 2 && weak["detail"]["weakest_ibr"] == weakest
+        @test op["summary"]["n_weak_ibrs"] == 2 && op["summary"]["n_weak_sections"] == 1
+        @test op["summary"]["weakest_ibr"]["scr"] ≈ lo
         @test op["summary"]["weakest_ibr"]["scr"] ≈
               minimum(r["scr_interaction"] for r in op["grid_strength"]["ibrs"])
         # Over the interaction budget: not assessed, and the single-unit ratio counts.
@@ -414,6 +426,53 @@ _mg_dir(op, d) = only(x for x in op["limit_margins"]["directions"] if x["directi
         @test isapprox(one["scr_interaction"], Ssc1 / (S1 + S3 / 3); rtol=GRID_Z_RTOL)
         @test isapprox(three["scr_interaction"],
                        Ssc3 / (S3 + 3 * abs(Zs - Zm) / (3abs(Zs)) * S1); rtol=GRID_Z_RTOL)
+    end
+
+    @testset "weak grid: one Finding per feeder section; a transformer separates sections" begin
+        # s –line– m –1:1 unit t– k –line– l: units at m and at l are on two
+        # sections, so two Findings; switch the unit for a line and they are one.
+        function two(; xfmr)
+            net = _op_two_bus(; R=4.0, X=3.0)
+            net["load"]["ld"]["p_nom"] = [500.0]; net["load"]["ld"]["q_nom"] = [100.0]
+            g(n) = Dict{String,Any}("terminal_names" => ["a", "n"], "perfectly_grounded_terminals" => ["n"])
+            net["bus"]["m"] = g(1); net["bus"]["k"] = g(1)
+            net["line"]["l1"]["bus_to"] = "m"
+            net["line"]["l2"] = Dict{String,Any}("bus_from" => "k", "bus_to" => "l",
+                "terminal_map_from" => ["a"], "terminal_map_to" => ["a"],
+                "R_series_1_1" => 4.0, "X_series_1_1" => 3.0)
+            if xfmr
+                net["transformer"] = Dict{String,Any}("single_phase" => Dict{String,Any}(
+                    "t" => Dict{String,Any}("bus_from" => "m", "bus_to" => "k",
+                        "terminal_map_from" => ["a", "n"], "terminal_map_to" => ["a", "n"],
+                        "v_nom_from" => 230.0, "v_nom_to" => 230.0,
+                        "r_series_from" => 0.1, "x_series_from" => 0.2)))
+            else
+                net["line"]["l3"] = Dict{String,Any}("bus_from" => "m", "bus_to" => "k",
+                    "terminal_map_from" => ["a"], "terminal_map_to" => ["a"],
+                    "R_series_1_1" => 0.1, "X_series_1_1" => 0.2)
+            end
+            unit(bus) = Dict{String,Any}("bus" => bus, "terminal_map" => ["a", "n"],
+                "topology" => "SINGLE_PHASE", "prime_mover" => "PV", "s_max" => [6000.0],
+                "p_min" => [1000.0], "p_max" => [1000.0], "q_min" => [0.0], "q_max" => [0.0])
+            net["ibr"] = Dict{String,Any}("near" => unit("m"), "far" => unit("l"))
+            eq, V = _mg_newton(net)
+            res = _op_result(Dict(nd => V[i] for (nd, i) in eq.index if i != 0))
+            res["ibr"] = Dict{String,Any}(id => Dict{String,Any}("a" => Dict{String,Any}("pg" => 1000.0, "qg" => 0.0))
+                                          for id in ("near", "far"))
+            cfg = BMOPFTools.load_config(); cfg["solution"]["operability"]["scr_min"] = 1e6
+            check_operability(net, res; config=cfg)
+        end
+        op = two(xfmr=true)
+        sec = Dict(r["ibr"] => r["section"] for r in op["grid_strength"]["ibrs"])
+        @test sec["near"] != sec["far"]
+        weak = [f for f in op["findings"] if f["code"] == "W.SOL.OPERABILITY_WEAK_GRID"]
+        @test length(weak) == 2
+        @test all(f -> f["detail"]["section_transformers"] == ["t"], weak)
+        @test op["summary"]["n_weak_sections"] == 2
+        op = two(xfmr=false)
+        @test length(unique(r["section"] for r in op["grid_strength"]["ibrs"])) == 1
+        weak = only(f for f in op["findings"] if f["code"] == "W.SOL.OPERABILITY_WEAK_GRID")
+        @test weak["detail"]["n_weak_ibrs"] == 2 && isempty(weak["detail"]["section_transformers"])
     end
 
     @testset "weak grid: the Finding follows scr_min" begin
