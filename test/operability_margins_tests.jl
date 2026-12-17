@@ -236,6 +236,40 @@ _mg_dir(op, d) = only(x for x in op["limit_margins"]["directions"] if x["directi
         @test d["decrease"] === nothing                   # no lower limit declared
     end
 
+    @testset "Markdown report: first limits, grid strength and reserve tables" begin
+        # A PV unit exporting into the two-bus case, with a voltage and a line
+        # limit: every table of the Operability section has a row.
+        P = 3000.0
+        Vx = _op_two_bus_voltage(V0, Z, S - P, 1)
+        net = _mg_ibr_two_bus(; P)
+        net["bus"]["l"]["v_min"] = [0.9 * abs(Vx)]
+        net["line"]["l|1"] = pop!(net["line"], "l1")              # a pipe in an id
+        net["line"]["l|1"]["i_max"] = [1.5 * abs((V0 - Vx) / Z)]
+        cfg = BMOPFTools.load_config()
+        cfg["solution"]["operability"]["enabled"] = true
+        rep = profile_solution(net, _mg_ibr_result(Vx, P, 0.0); config=cfg)
+        op = rep.results[:verdict]["operability"]
+        @test op["limit_margins"]["status"] == "assessed" && !isempty(op["summary"]["first_limits"])
+        io = IOBuffer(); render_solution(rep, io); text = String(take!(io))
+        section = text[first(findfirst("## Operability", text)):first(findfirst("## 1.", text)) - 1]
+        @test occursin("| Direction | Sense | Limit | Location | Change |", section)
+        first_load = only(f for f in op["summary"]["first_limits"]
+                          if f["direction"] == "load" && f["sense"] == "increase")
+        @test occursin("| load | increase | `$(first_load["limit_kind"])` |", section)
+        @test occursin("| IBR | Bus | SCR | X/R |", section)
+        @test occursin("| pv | l | $(round(only(op["grid_strength"]["ibrs"])["scr"]; sigdigits=3)) |", section)
+        @test occursin("| Coils that cannot inject more Q | 1 of 1 |", section)   # q_min = q_max = 0
+        # Every table row has the same number of cells as its header: the
+        # pipe in the line id is escaped.
+        ncells(row) = count(==('|'), replace(row, "\\|" => ""))
+        header = 0
+        for line in split(section, '\n')
+            startswith(line, "|") || (header = 0; continue)
+            header == 0 ? (header = ncells(line)) : (@test ncells(line) == header)
+        end
+        @test occursin("l\\|1", section) || !any(f -> occursin("l|1", f["location"]), op["summary"]["first_limits"])
+    end
+
     @testset "transformer winding current against KCL and Newton" begin
         # Source → 1:1 single-phase unit → line → load: the unit's to-side
         # terminal current is the load current.

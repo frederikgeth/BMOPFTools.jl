@@ -19,7 +19,8 @@ result = solve_opf(net; operability=true)      # writes result["operability"]
 op = check_operability(net, result)            # the same check, run later
 ```
 
-To have [`profile_solution`](@ref) report it in the verdict, set
+To have [`profile_solution`](@ref) report it in the verdict, and in an
+Operability section of the Markdown report ([`render_solution`](@ref)), set
 `enabled = true` in the `[solution.operability]` section of a configuration
 file (see [Tune profiler thresholds](@ref howto-thresholds)), or pass a result
 that carries an `operability` block. Through the JSON interface and the MCP

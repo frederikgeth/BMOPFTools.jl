@@ -681,6 +681,11 @@ candidate objective minus its lower bound. The `outcome` is then:
 
 `verdict["operability"]` holds the block [`check_operability`](@ref) returns.
 Its fields are listed on [Operability report reference](@ref operability-reference).
+The Markdown report gives it a section after the verdict: the summary
+headline, one row per stage (residual, Jacobian, Kantorovich, no-load
+certificate) with the number that carries its outcome, the first limits, the
+weakest IBR connections, the regulation reserve, and the block's
+`does_not_establish` list. A stage that did not run says why.
 
 ### Recomputed circuit equations
 
