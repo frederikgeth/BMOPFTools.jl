@@ -148,7 +148,7 @@ Acceptance tolerances and informational checks of `profile_solution` on a suppli
 | `solution.operability.certificate_max_coils` | `2000` | integer | — | The certificate needs one sparse solve per loaded coil; above this many coils it is not assessed (`certificate.reason = "coil_budget_exceeded"`). | — | `check_operability` |
 | `solution.operability.certificate_grid` | `400` | integer | — | Number of region radii tried, at k / certificate_grid of each no-load coil voltage, plus the candidate's own radius. A finer grid can only raise the load-scale lower bound. | — | `check_operability` |
 | `solution.operability.kantorovich` | `true` | bool | — | `true` evaluates Kantorovich's conditions around the solved point when the operability check runs: a solution within a stated per-unit distance of it, and no other within a larger one. Local: it does not identify the high-voltage solution. | `I.SOL.OPERABILITY_LOCAL_UNIQUENESS` | `check_operability` |
-| `solution.operability.kantorovich_max_size` | `4000` | integer | — | The norm of the inverse Jacobian needs one sparse solve per real coordinate (twice the number of free nodes); above this many coordinates the stage is not assessed (`kantorovich.reason = "size_budget_exceeded"`). | — | `check_operability` |
+| `solution.operability.kantorovich_max_size` | `2000000` | integer | — | The bound on the norm of the inverse Jacobian takes a sparse Cholesky factorization of JᵀJ, whose fill grows with the number of real coordinates (twice the number of free nodes); above this many coordinates the stage is not assessed (`kantorovich.reason = "size_budget_exceeded"`). | — | `check_operability` |
 | `solution.operability.certificate_exclusion_margin` | `0.001` | float | — | `excludes_candidate` (`W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION`) needs the candidate to lie more than this fraction of each no-load coil voltage beyond the smallest valid region, which holds the certified solution; closer, the outcome is `inconclusive`, since the candidate solves the equations only within the residual tolerance. | `W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION` | `check_operability` |
 | `solution.operability.controllers` | `"droop"` | string | — | `"droop"` replaces the solved reactive power of each IBR coil under Volt-var with the law the OPF modeled (the result's `modeled_volt_var`, smoothing included), and its solved active power with the Volt-watt cap (`modeled_volt_watt`) where the cap binds alone; a law that monitors a voltage other than the coil's own, that the result does not record, or whose cap binds together with `p_max` or the rating stays frozen and is listed in `equilibrium.provenance.droop_laws_frozen`. `"frozen"` holds every setpoint at its solved value. | `I.SOL.OPERABILITY_CONTROLLERS_FROZEN` | `check_operability` |
 | `solution.operability.droop_binding_rtol` | `0.0001` | float | — | A Volt-watt cap counts as binding, and is closed on, when the solved active power lies within this fraction of the cap (and at least 1 W) of it; the same margin to `p_max` or the apparent-power rating marks the cap as binding together with that limit, and the law stays frozen. | — | `check_operability` |
@@ -642,8 +642,8 @@ certificate_max_coils = 2000
 certificate_grid = 400
 # Newton–Kantorovich local uniqueness around the solved point (I.SOL.OPERABILITY_LOCAL_UNIQUENESS)
 kantorovich = true
-# Skip it above this many real coordinates: one sparse solve per coordinate
-kantorovich_max_size = 4000
+# Skip it above this many real coordinates (one sparse Cholesky factorization of JᵀJ)
+kantorovich_max_size = 2000000
 # Report a candidate as outside the certified region only when it lies more than
 # this fraction of the no-load coil voltage beyond the certified solution; an
 # approximate solution closer than that could be the same solution

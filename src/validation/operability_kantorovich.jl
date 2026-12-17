@@ -1,11 +1,15 @@
 # Post-OPF operability: Newton–Kantorovich local uniqueness around the candidate.
 #
 # In the per-unit real coordinates x of the free nodes, with F the residual
-# and J its Jacobian, let
+# and J its Jacobian, let, in the Euclidean norm,
 #
-#     η = ‖J(x*)⁻¹ F(x*)‖∞   (the Newton correction at the candidate),
-#     β = ‖J(x*)⁻¹‖∞,
-#     γ(R) a Lipschitz constant of J on the ball ‖x − x*‖∞ ≤ R.
+#     η = ‖J(x*)⁻¹ F(x*)‖₂   (the Newton correction at the candidate),
+#     β = ‖J(x*)⁻¹‖₂ = 1/σ_min(J) ≤ 1/s,
+#     γ(R) a Lipschitz constant of J on the ball ‖x − x*‖₂ ≤ R.
+#
+# s is certified by a Cholesky factorization of JᵀJ − s²I, which exists
+# exactly when σ_min(J) > s: one sparse factorization in place of the one
+# solve per coordinate that the exact ‖J⁻¹‖∞ needs.
 #
 # If h = β γ η ≤ 1/2 and r₀ = (1 − √(1 − 2h)) / (βγ) ≤ R, the equations have a
 # solution within r₀ of the candidate and no other within min(r₁, R),
@@ -17,8 +21,9 @@
 # change by at most M(|u|)·|Δu|, with M(r) ≤ |g''|/r + 3|g'|/r² + 2|g|/r³,
 # bounded term by term of the load law over the annulus the ball allows. A
 # 2×2 real block of (a, b) has ∞-norm at most 2(|a| + |b|), and a change of the
-# free coordinates by δ in ∞-norm changes a coil voltage by at most
-# √2·δ per free terminal. Scientific scope: PSK-000020 (local statements do
+# free coordinates by δ in the 2-norm changes the voltage of a coil with
+# n_free free terminals by at most √n_free·δ. The rows and the columns of the
+# change of J obey the same bound, so it bounds ‖ΔJ‖₂ ≤ √(‖ΔJ‖₁‖ΔJ‖∞) too. Scientific scope: PSK-000020 (local statements do
 # not identify the branch).
 
 # Σ_e γ_e (|e(e−1)| + 3|e| + 2) r^(e−3), maximized term by term over
@@ -47,8 +52,25 @@ function _nk_droop_bound(laws::Vector{_ModeledLaw}, lo::Float64, hi::Float64)
     total
 end
 
+# A certified lower bound s on σ_min(J): the largest of σ_est/2, σ_est/8,
+# σ_est/32 and σ_est/128 for which JᵀJ − s²I has a Cholesky factorization
+# (σ_est, from inverse iteration, is never below σ_min). `nothing` when none
+# does. The factorization succeeds exactly when the matrix is positive
+# definite, up to Float64 rounding in the factorization.
+function _certified_sigma_lower_bound(J::SparseMatrixCSC{Float64}, σ_est::Float64)
+    (isfinite(σ_est) && σ_est > 0) || return nothing
+    JtJ = sparse(transpose(J) * J)
+    s = σ_est / 2
+    for _ in 1:4
+        F = cholesky(Symmetric(JtJ - (s^2) * I); check=false)
+        issuccess(F) && return s
+        s /= 4
+    end
+    nothing
+end
+
 """
-    _operability_kantorovich(eq, V, active, scale, F, opts) -> Dict
+    _operability_kantorovich(eq, V, active, scale, F, opts; J, sigma_min) -> Dict
 
 Newton–Kantorovich check around the candidate in per-unit coordinates. `F`
 is the LU factorization of the per-unit Jacobian restricted to the free nodes
@@ -56,16 +78,20 @@ is the LU factorization of the per-unit Jacobian restricted to the free nodes
 each of those coordinates. Returns `status` (`assessed` or `not_assessed`) and, when
 assessed, `outcome` (`unique` or `inconclusive`), the correction `eta`, `beta`,
 the existence radius `existence_radius` and the uniqueness radius
-`uniqueness_radius`, all in per unit of the voltage bases, in the ∞-norm of
-the real and imaginary parts.
+`uniqueness_radius`, all in per unit of the voltage bases, in the 2-norm of
+the real and imaginary parts. `J` is the per-unit Jacobian that `F`
+factorizes and `sigma_min` the inverse-iteration estimate of its smallest
+singular value.
 """
 function _operability_kantorovich(eq::FrozenDispatchEquilibrium, V::AbstractVector{ComplexF64},
                                   active::AbstractVector{Int}, scale::AbstractVector{Float64},
-                                  F, opts::AbstractDict)
+                                  F, opts::AbstractDict; J::SparseMatrixCSC{Float64},
+                                  sigma_min::Float64)
     out = Dict{String,Any}("status" => "not_assessed", "reason" => nothing,
         "outcome" => nothing, "eta" => nothing, "beta" => nothing, "h" => nothing,
         "existence_radius" => nothing, "uniqueness_radius" => nothing,
-        "ball_radius" => nothing, "norm" => "infinity norm of the per-unit real and imaginary parts",
+        "ball_radius" => nothing, "sigma_min_lower_bound" => nothing,
+        "norm" => "2-norm of the per-unit real and imaginary parts",
         "arithmetic" => "Float64", "knowledge_ids" => ["PSK-000020"])
     m = length(active)
     n = 2m
@@ -82,20 +108,14 @@ function _operability_kantorovich(eq::FrozenDispatchEquilibrium, V::AbstractVect
     r = vcat(real(Fres[rows]), imag(Fres[rows])) .* scale ./ s_base
     step = F \ r
     all(isfinite, step) || (out["reason"] = "factorization_not_finite"; return out)
-    η = maximum(abs, step)
+    η = norm(step)
 
-    # β = ‖J⁻¹‖∞: row sums of |J⁻¹|, one column per solve.
-    rowsum = zeros(n)
-    e = zeros(n)
-    for k in 1:n
-        fill!(e, 0); e[k] = 1
-        x = F \ e
-        rowsum .+= abs.(x)
-    end
-    β = maximum(rowsum)
-    isfinite(β) || (out["reason"] = "factorization_not_finite"; return out)
+    # β = ‖J⁻¹‖₂ ≤ 1/s with σ_min(J) ≥ s certified.
+    s_lo = _certified_sigma_lower_bound(J, sigma_min)
+    s_lo === nothing && (out["reason"] = "sigma_min_not_certified"; return out)
+    β = 1 / s_lo
     out["status"] = "assessed"
-    out["eta"] = η; out["beta"] = β
+    out["eta"] = η; out["beta"] = β; out["sigma_min_lower_bound"] = s_lo
 
     # Coils with a voltage-dependent share (grouped by coil as in the
     # certificate), their free terminals and the larger voltage base of the two.
@@ -110,20 +130,21 @@ function _operability_kantorovich(eq::FrozenDispatchEquilibrium, V::AbstractVect
         push!(coils, (fp ? p : 0, fq ? q : 0, mags, laws, abs(_fd_coil_voltage(V, p, q)), d))
     end
 
-    # γ(R): for each row of J, Σ over coils at its node of
-    # n_free · 2 · M_pu · n_free · √2, with M_pu = M_SI · d³ / s_base and d the
-    # larger base of the coil's terminals (a real block entry changes by at
-    # most |Δa| + |Δb| ≤ M |Δu|; a row of the block has two such entries per
-    # free terminal; |Δu| ≤ n_free √2 δ in the ∞-norm δ of the coordinates).
+    # γ(R): for each row (and, alike, each column) of J, Σ over coils at its
+    # node of n_free · 2 · M_pu · √n_free, with M_pu = M_SI · d³ / s_base and d
+    # the larger base of the coil's terminals (a real block entry changes by
+    # at most |Δa| + |Δb| ≤ M |Δu|; a row or column of the block has two such
+    # entries per free terminal; |Δu| ≤ √n_free δ in the 2-norm δ of the
+    # coordinates).
     function gamma(R)
         row = zeros(m)
         for (p, q, mags, laws, a, d) in coils
             nfree = (p != 0) + (q != 0)
-            δu = nfree * sqrt(2) * R * d          # SI bound on the coil-voltage change
+            δu = sqrt(nfree) * R * d              # SI bound on the coil-voltage change
             M = (_nk_second_derivative_bound(mags, a - δu, a + δu) +
                  _nk_droop_bound(laws, a - δu, a + δu)) * d^3 / s_base
             isfinite(M) || return Inf
-            contribution = nfree * 2 * M * nfree * sqrt(2)
+            contribution = nfree * 2 * M * sqrt(nfree)
             p != 0 && (row[local_index[p]] += contribution)
             q != 0 && (row[local_index[q]] += contribution)
         end

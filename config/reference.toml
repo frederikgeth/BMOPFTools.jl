@@ -553,7 +553,7 @@ findings = ["I.SOL.OPERABILITY_LOCAL_UNIQUENESS"]
 used_by = ["check_operability"]
 
 ["solution.operability.kantorovich_max_size"]
-effect = "The norm of the inverse Jacobian needs one sparse solve per real coordinate (twice the number of free nodes); above this many coordinates the stage is not assessed (`kantorovich.reason = \"size_budget_exceeded\"`)."
+effect = "The bound on the norm of the inverse Jacobian takes a sparse Cholesky factorization of JᵀJ, whose fill grows with the number of real coordinates (twice the number of free nodes); above this many coordinates the stage is not assessed (`kantorovich.reason = \"size_budget_exceeded\"`)."
 unit = ""
 findings = []
 used_by = ["check_operability"]

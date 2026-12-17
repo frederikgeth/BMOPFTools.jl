@@ -204,9 +204,10 @@ to change:
 
 - `near_singular_ratio`: the warning threshold on ``\sigma_\min`` relative to
   the linear part. It is a screen, not a margin.
-- `certificate_max_coils` and `kantorovich_max_size`: budgets for the two
-  checks that need one sparse solve per coil or per coordinate. Above them,
-  the check reports `not_assessed` with the reason.
+- `certificate_max_coils` and `kantorovich_max_size`: budgets for the
+  certificate (one sparse solve per coil) and the Kantorovich test (one sparse
+  Cholesky factorization). Above them, the check reports `not_assessed` with
+  the reason.
 - `scr_min`: the short-circuit ratio below which an IBR connection counts as
   weak.
 - `limit_margins`, `grid_strength` and `regulation_reserve`: set `false` to
