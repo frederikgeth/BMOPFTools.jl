@@ -204,7 +204,10 @@ coverage and the tolerances in force
 bounded like an analysis response (`max_list_items`, default 100, CLI
 `--max-list-items`); the Finding list and `results.verdict` are never
 shortened. `result_sections` (CLI `--section`, `--detail summary`) and
-`config_path` (CLI `--config`) work as for analysis. Solver termination, operation status and
+`config_path` (CLI `--config`) work as for analysis. `operability=true` (CLI
+`--operability`, MCP `"operability": true`) also runs [`check_operability`](@ref)
+on the solved point and returns its block as `results.verdict.operability`; it
+never changes the feasibility status. Solver termination, operation status and
 Finding severity stay separate. In this example, `result_meta.termination_status`
 is `LOCALLY_SOLVED` and the operation status is `completed`, while the
 Findings include the ERROR `E.SOL.VOLT_VIOLATION`.
@@ -385,6 +388,7 @@ outcome changes.
 | `analyze_case` | `analyze-case` on a synthetic three-bus network, plus the spatial opt-out, terminal-ledger and bounded-response options | `W.CONN.DANGLING`, `I.PRE.NO_VOLT_BOUNDS` and `W.CONV.TERMINAL_ROLES_INFERRED` in a `completed` response | A completed report can still contain warnings and readiness disclosures |
 | `parse_case` | `parse-case` on a deliberately incomplete document with a legacy load model | Parsing completes, while a separate `schema_check` raises `E.SCHEMA.REQUIRED` | Successful parsing is not successful validation |
 | `verify_solution` | `verify-solution` on a result that reports `LOCALLY_SOLVED` | `E.SOL.VOLT_VIOLATION` in a `completed` response | Solver status does not replace independent checks ([Trust but verify](tutorial_trust_but_verify.md)) |
+| `verify_operability` | `verify-solution --operability` on the high- and low-voltage roots of one load | Neither fails a feasibility check; `I.SOL.OPERABILITY_NO_LOAD_CONNECTED` for the high root and `W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION` for the low one | Feasibility does not identify the intended operating point ([Check the operability of a solution](@ref howto-operability)) |
 | `explain_finding` | `explain-finding E.SOL.VOLT_VIOLATION` | The catalog entry, without reading the result | A catalog meaning is not case-specific evidence, a cause or a repair |
 | `parallel_member_limits` | The `PSK-000001` contract on its minimized fixture | Status `failed` and `W.CONTRACT.PARALLEL_MEMBER_LIMIT_LOSS` | Summing parallel ratings can relax the member limits |
 | `neutral_ground_reference` | The `PSK-000002` contract on its minimized fixture | Status `failed`, `E.CONTRACT.NEUTRAL_CONTINUITY_MISMATCH` and `E.CONTRACT.GROUND_REFERENCE_RELATION_MISMATCH` | The compact companion to the [grounding tutorial](tutorial_grounding.md) |

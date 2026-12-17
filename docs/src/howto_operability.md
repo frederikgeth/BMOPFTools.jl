@@ -24,7 +24,9 @@ To have [`profile_solution`](@ref) report it in the verdict, set
 file (see [Tune profiler thresholds](@ref howto-thresholds)), or pass a result
 that carries an `operability` block. Through the JSON interface and the MCP
 server, pass `operability = true` to
-[`execute_solution_verification`](@ref) or `bmopf_verify_solution`.
+[`execute_solution_verification`](@ref) or `bmopf_verify_solution`; on the
+command line, add `--operability` to `bin/bmopf verify-solution`. The recipe
+`recipes/verify_operability` runs it on the two roots of one load.
 
 ## Read the result
 

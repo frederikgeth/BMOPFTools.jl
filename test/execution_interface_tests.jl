@@ -473,6 +473,24 @@ using SHA
         "--result", solution_result_path, "--config", joinpath(cli_config_dir, "missing.toml")];
         out=IOBuffer(), err=IOBuffer()) == 1
 
+    # --operability runs check_operability on the solved point; it is off by default.
+    op_fixture = joinpath(root, "test", "fixtures", "negative", "operability-low-voltage-root")
+    op_out = IOBuffer()
+    @test cli_module.main(["verify-solution", "--case", joinpath(op_fixture, "case.json"),
+        "--result", joinpath(op_fixture, "result-low-root.json"), "--operability"];
+        out=op_out, err=IOBuffer()) == 0
+    op_response = JSON3.read(String(take!(op_out)))
+    @test op_response.request.parameters.operability == true
+    @test "W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION" in Set(String(f.code) for f in op_response.result.findings)
+    @test JSONSchema.validate(schema, op_response) === nothing
+    plain_out = IOBuffer()
+    @test cli_module.main(["verify-solution", "--case", joinpath(op_fixture, "case.json"),
+        "--result", joinpath(op_fixture, "result-low-root.json")]; out=plain_out, err=IOBuffer()) == 0
+    plain = JSON3.read(String(take!(plain_out)))
+    @test plain.request.parameters.operability == false
+    @test !any(f -> startswith(String(f.code), "W.SOL.OPERABILITY") || startswith(String(f.code), "I.SOL.OPERABILITY"),
+               plain.result.findings)
+
     explanation_cli_out = IOBuffer()
     explanation_cli_err = IOBuffer()
     explanation_cli_code = cli_module.main([
@@ -610,6 +628,17 @@ using SHA
     @test Set(["E.SOL.VOLT_VIOLATION", "E.SOL.REFERENCE_VIOLATION"]) ⊆
           Set(String(f.code) for f in verification_recipe_response.result.findings)
     @test JSONSchema.validate(schema, verification_recipe_response) === nothing
+
+    # The operability recipe prints the low-voltage root's response.
+    operability_recipe = joinpath(root, "recipes", "verify_operability", "recipe.jl")
+    operability_recipe_response = JSON3.read(read(
+        `$(Base.julia_cmd()) --startup-file=no --project=$root $operability_recipe`, String))
+    @test operability_recipe_response.status == "completed"
+    @test operability_recipe_response.request.parameters.operability == true
+    @test "W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION" in
+          Set(String(f.code) for f in operability_recipe_response.result.findings)
+    @test operability_recipe_response.result.results.verdict.operability.regular == true
+    @test JSONSchema.validate(schema, operability_recipe_response) === nothing
 
     explanation_recipe = joinpath(root, "recipes", "explain_finding", "recipe.jl")
     explanation_recipe_output = read(
