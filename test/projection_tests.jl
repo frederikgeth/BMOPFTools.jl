@@ -390,3 +390,33 @@ end
         end
     end
 end
+
+@testset "dispatch_as_loads: nominal voltage of the injection loads" begin
+    # Own v_nom first; else a load's at the same bus and configuration; else
+    # an injection converted earlier at that bus; else none.
+    pinned(bus; kw...) = Dict{String,Any}("bus" => bus, "terminal_map" => ["a", "n"],
+        "p_min" => [1.0], "p_max" => [1.0], "q_min" => [0.0], "q_max" => [0.0],
+        (String(k) => v for (k, v) in kw)...)
+    net = Dict{String,Any}(
+        "bus" => Dict{String,Any}(b => Dict{String,Any}("terminal_names" => ["a", "n"])
+                                  for b in ("src", "b1", "b2", "b3")),
+        "voltage_source" => Dict{String,Any}("vs" => Dict{String,Any}("bus" => "src")),
+        "load" => Dict{String,Any}(
+            "wye" => Dict{String,Any}("bus" => "b1", "configuration" => "WYE", "v_nom" => [230.0]),
+            "delta" => Dict{String,Any}("bus" => "b1", "configuration" => "DELTA", "v_nom" => [400.0])),
+        "generator" => Dict{String,Any}(
+            "own" => pinned("b1"; v_nom = [240.0]),
+            "borrow" => pinned("b1"),
+            "none" => pinned("b2")),
+        "ibr" => Dict{String,Any}(
+            "after_gen" => pinned("b3"),
+            "delta_ibr" => pinned("b1"; topology = "THREE_LEG")))
+    net["generator"]["seed"] = pinned("b3"; v_nom = [210.0])
+    loaded = dispatch_as_loads(net)
+    vnom(id) = get(loaded["load"]["inj_$(id)"], "v_nom", nothing)
+    @test vnom("own") == [240.0]
+    @test vnom("borrow") == [230.0]          # WYE load, not the DELTA one
+    @test vnom("delta_ibr") == [400.0]       # THREE_LEG maps to DELTA
+    @test vnom("none") === nothing
+    @test vnom("after_gen") == [210.0]       # borrowed from the converted generator
+end
