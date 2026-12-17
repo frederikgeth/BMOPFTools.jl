@@ -2641,6 +2641,33 @@ function _configure_pounce_linear_solver!(model)
     return
 end
 
+# Ipopt's barrier-parameter strategy for a per-unit `solve_opf`. With the
+# default monotone strategy, Ipopt lowers μ as soon as the barrier problem's
+# error falls below 10·μ, and from the flat start that can happen at the first
+# iteration, after which it may settle far from the optimum. Generator and IBR
+# power-bound rows are divided by the device's rating (`_box_constraints!`), and
+# for a kW device at a 1 MVA base their gradient at the start is about 1/σ ≈ 100,
+# at Ipopt's own gradient-scaling threshold (`nlp_scaling_max_gradient`): Ipopt
+# then rescales some of them by a factor that depends on the starting point.
+# On the G1 neutral-shift fixture (test/data/pmd_bounds/G1_vpn_max.json,
+# `vpn_max` removed) under 24 perturbations of ratings, voltage limit and price,
+# that solved 8 of 24 with the monotone strategy and 23 of 24 with the adaptive
+# one, which chooses μ each iteration from the complementarity. On ten
+# ScalingOPF cases (3,410 to 25,456 buses, EV and PV scenarios, 1 MVA base) all
+# solve both ways and the adaptive strategy takes 549 iterations against 630.
+#
+# Scope and limits:
+# - The evidence is per-unit `solve_opf` with Ipopt, so only that sets it. A
+#   power flow, a feasibility OPF, an SI solve and POUNCE keep their default.
+# - A value the caller chose always wins: an option already set on the
+#   optimizer, or passed in `solver_options`, is left alone.
+function _configure_ipopt_mu_strategy!(model)
+    occursin("Ipopt", JuMP.solver_name(model)) || return
+    _raw_attribute_or_nothing(model, "mu_strategy") === nothing || return
+    JuMP.set_attribute(model, "mu_strategy", "adaptive")
+    return
+end
+
 # Whether a solve's working coordinates are per unit (as `_resolve_scaling_policy`
 # decides it): the condition for `_configure_per_unit_constr_viol!`.
 _is_per_unit_solve(per_unit::Bool, scaling_policy) =

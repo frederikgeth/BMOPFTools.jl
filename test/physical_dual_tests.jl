@@ -422,12 +422,7 @@ end
         @test dual.row_unit == :dimensionless
         @test dual.bus == net["line"][key.index[1]]["bus_from"]
         sign = JuMP.objective_sense(BMOPFTools.opf_model(ctx)) == MOI.MIN_SENSE ? 1 : -1
-        # The row is stamped as (a² + b²)/lim ≤ lim; the reported dual is that
-        # of the normalized row (a/lim)² + (b/lim)² ≤ 1, lim times larger.
-        lim = Base.get_extension(BMOPFTools, :BMOPFOpfExt)._recorded_cone_limit(
-            BMOPFTools.opf_model(ctx), opf_object(ctx, key))
-        @test isapprox(dual.value, sign * opf_dual(ctx, key; units = :model) * lim;
-                       rtol = PDUAL_RTOL_IDENTITY)
+        @test dual.value == sign * opf_dual(ctx, key; units = :model)
         @test dual.row_limit_unit == "objective_per_A"
     end
 

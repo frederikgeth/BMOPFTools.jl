@@ -306,28 +306,14 @@ end
 """
     _soc_norm!(model, a, b, lim)   /   _soc_norm!(model, a, lim)
 
-Add the magnitude cone `a² + b² ≤ lim²` (or `a² ≤ lim²`) in the form
-`(a² + b²)/lim ≤ lim`: the squared row divided by `lim` once. The feasible set
-is the same for `lim > 0`; the row scaling sets how the solver's absolute
-numbers act on it. Writing a row as `k·(a² + b²) ≤ k·lim²` trades two of them
-against each other:
-
-- Ipopt relaxes the bound by `bound_relax_factor·max(1, |rhs|)` (1e-8), and an
-  active limit converges to the relaxed bound. The overload is about
-  `1e-8/(2k·lim²)` relative while `k·lim² < 1`.
-- The row's curvature in `a`, `b` is `2k`.
-
-`k = 1`, the plain squared form, leaks `1e-8/(2lim²)`: tiny per-unit ratings
-at a large `s_base` turn the absolute slack into a large relative overload (33 %
-at 9e-5 per unit). `k = 1/lim²`, the fully normalized form
-`(a/lim)² + (b/lim)² ≤ 1`, leaks only 5e-9, but its curvature `2/lim²` turns
-every trial step past a tiny rating into a huge violation: Ipopt's restoration
-failed on a 9,373-bus feeder at a 100 MVA base. `k = 1/lim` leaks `1e-8/(2lim)`
-(8e-6 % at 0.06 pu, 8e-3 % at 6e-5 pu) with curvature `2/lim`, and solved at
-every base tested. Under a rating-based scaling policy (`ZonalAmpacityScaling`)
-ratings are near one per unit and the three forms coincide.
-For `lim == 0`, use component equalities: the squared inequality has
-zero gradient at every feasible point.
+Add the magnitude cone `a² + b² ≤ lim²` (or `a² ≤ lim²`) in the NORMALIZED form
+`(a/lim)² + (b/lim)² ≤ 1`, so the constraint function is O(1) regardless of the
+per-unit base. Current and power limits become tiny at a large `s_base` (per-unit
+currents ~1e-3, cone values ~1e-6), and Ipopt's absolute `constr_viol_tol`
+(1e-4) then tolerates gross relative violations — a limit that should force
+infeasibility is silently accepted. The normalized form is exactly
+equivalent (same feasible set) for `lim > 0`. For `lim == 0`, use component
+equalities: the squared inequality has zero gradient at every feasible point.
 The zero-radius result is a scalar equality or a vector equality ConstraintRef
 (with a vector-valued dual), or `nothing` when both components are literal zero.
 Absent/+Inf caps return `nothing`; negative/NaN caps raise `ArgumentError`.
@@ -336,9 +322,9 @@ function _soc_norm!(model, a, b, lim::Union{Real,Nothing})
     lim = _magnitude_limit(lim)
     lim === nothing && return nothing
     iszero(lim) && return _zero_components!(model, a, b)
-    cref = @constraint(model, (a^2 + b^2) / lim <= lim)
-    # Recorded so that `opf_physical_dual` recognizes the row as a cone and
-    # converts its dual to that of the normalized row `(a/lim)² + (b/lim)² ≤ 1`.
+    cref = @constraint(model, (a / lim)^2 + (b / lim)^2 <= 1.0)
+    # Recorded so that the cone's dual can be turned into a sensitivity to its
+    # limit (`opf_physical_dual`); the row itself no longer carries `lim`.
     get!(() -> Dict{Any,Float64}(), model.ext, _CONE_LIMITS_KEY)[JuMP.index(cref)] =
         Float64(lim)
     return cref

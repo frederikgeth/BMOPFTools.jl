@@ -3476,8 +3476,7 @@ With `units=:model` the solver's raw dual is returned unchanged: JuMP/MOI's
 sign convention, scalar or vector shape, and the model's working coordinates
 of the row as stamped, so it generally differs between scaling modes by the
 row's base. A device's P/Q bound rows are stamped divided by the device's
-largest power rating, and a magnitude cone as `(a² + b²)/lim ≤ lim`; see
-[`opf_physical_dual`](@ref). Use it for rows without
+largest power rating; see [`opf_physical_dual`](@ref). Use it for rows without
 a physical conversion, or to pair duals with the model's own rows (for
 example to assemble a Lagrangian over the per-unit model).
 """
@@ -3501,13 +3500,9 @@ The conversion is ``\\mathrm{sign} \\cdot \\lambda / c``, where ``\\lambda`` is
 the solver dual of the row as the family describes it, ``c`` is the SI size of
 one model unit of the row (the current, voltage or power base of the bus that
 owns it), and the sign is ``+1`` for a minimization and ``-1`` for a
-maximization. Two families are stamped scaled, and ``\\lambda`` undoes it: a
-generator, IBR or voltage-source P/Q bound row is stamped divided by the
-device's largest power rating ``\\sigma`` in model units, so
-``\\lambda = \\lambda_{stamped}/\\sigma``; a magnitude cone is stamped as
-``(a^2 + b^2)/\\text{lim} \\le \\text{lim}`` and reported as the normalized
-row ``(a/\\text{lim})^2 + (b/\\text{lim})^2 \\le 1``, so
-``\\lambda = \\text{lim} \\cdot \\lambda_{stamped}``. It assumes the
+maximization. A generator, IBR or voltage-source P/Q bound row is stamped
+divided by the device's largest power rating ``\\sigma`` in model units, and
+``\\lambda = \\lambda_{stamped}/\\sigma`` undoes it. It assumes the
 objective has the same physical units in every scaling mode, which holds for
 the native objectives and for terms built with the `opf_*_term` constructors,
 but not for a hand-written objective in model units.

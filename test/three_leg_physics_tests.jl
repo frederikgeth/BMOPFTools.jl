@@ -138,11 +138,9 @@ function tl95_row_residual(ctx, net, S, family, k)
     c = constraint_object(cref)
     x = value(v -> vals[v], c.func)
     # Report the residual of the row in its unscaled form: a power bound is
-    # stamped divided by its scale σ, and a magnitude cone `(a² + b²)/lim ≤ lim`
-    # is reported as the normalized row `(a/lim)² + (b/lim)² ≤ 1`.
-    E = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
-    lim = E._recorded_cone_limit(BMOPFTools.opf_model(ctx), cref)
-    unscale = lim === nothing ? E._row_scale(BMOPFTools.opf_model(ctx), cref) : 1 / lim
+    # stamped divided by its scale σ (`_box_constraints!`).
+    unscale = Base.get_extension(BMOPFTools, :BMOPFOpfExt)._row_scale(
+        BMOPFTools.opf_model(ctx), cref)
     if c.set isa JuMP.MOI.LessThan
         return (x - c.set.upper) * unscale
     elseif c.set isa JuMP.MOI.GreaterThan

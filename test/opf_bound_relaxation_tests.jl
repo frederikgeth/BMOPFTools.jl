@@ -9,9 +9,10 @@
 #   the widening is 1e-8·σ, a fixed fraction of the device's ratings. Unscaled,
 #   it is 1e-8/|b| relative past a bound b < 1 per unit, and 1e-8·s_base watts
 #   past a zero bound;
-# - a magnitude cone a² + b² ≤ lim² is stamped as (a² + b²)/lim ≤ lim, whose
-#   widening is an overload of about 1e-8/(2·lim) relative for lim < 1 per unit.
-#   Unscaled it would be 1e-8/(2·lim²).
+# - a magnitude cone a² + b² ≤ lim² is stamped normalized,
+#   (a/lim)² + (b/lim)² ≤ 1, whose widening is an overload of about 1e-8/2
+#   relative at any rating. Unscaled it would be 1e-8/(2·lim²) for lim < 1 per
+#   unit.
 #
 # The expected excess comes from Ipopt's documented relaxation rule and the
 # per-unit bases, not from the package's output. The solves use Ipopt's default
@@ -78,7 +79,7 @@ end
         end
     end
 
-    @testset "cone overload stays below 1e-8/(2 lim) at a large base" begin
+    @testset "cone overload stays below 1e-8/2 at a large base" begin
         # Without the line limit the cheap source would carry the whole load;
         # the 60 A rating forces the expensive local generator to cover the rest.
         i_max = 60.0
@@ -87,7 +88,7 @@ end
         res = solve_opf(net; s_base=s_base)
         @test res["termination_status"] in SOLVED_STATUSES
         lim_pu = i_max * 230.0 / s_base            # 1.4e-4 per unit
-        predicted = OPFRELAX_FACTOR / (2 * lim_pu)  # 3.6e-5 relative
+        predicted = OPFRELAX_FACTOR / 2             # 5e-9 relative
         loading = maximum(max(res["line"]["l"][t]["cm_fr"], res["line"]["l"][t]["cm_to"])
                           for t in ("1", "2", "3")) / i_max
         @test loading >= 1 - OPFRELAX_BINDING        # binding, not interior

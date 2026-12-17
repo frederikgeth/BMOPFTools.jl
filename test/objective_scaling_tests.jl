@@ -27,7 +27,9 @@ Relative agreement of the SI and per-unit optima of one case at Ipopt's
 default tolerances, whose absolute constraint tolerance (1e-4 in the working
 units) lets the two stop at slightly different points. Measured 5.1e-7 on
 `S1_vpos_max` and at most 3e-6 on the 15 `pmd_bounds` and global-optimality
-cases (December 2026).
+cases (December 2026). `S1_vpos_max` has a second local optimum, with phases 1
+and 2 exchanged, 4.6e-5 worse; the comparison is meaningful only when both
+solves reach the same one, so it gives both the same barrier strategy.
 """
 const SI_PU_OPTIMUM_RTOL = 1e-5
 
@@ -53,7 +55,13 @@ end
 const _ENWL_PRICE_FACTOR = 4e-4 / 3
 const _TINY_PRICE_FACTOR = 4e-7 / 3
 
-_objscale_opt() = JuMP.optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0)
+# Ipopt with an explicit barrier strategy, so that SI and per-unit solves (which
+# otherwise default differently) take the same algorithm. Monotone μ is
+# reproducible under a rescale of the prices; on `S1_vpos_max`, whose phase
+# magnitudes are only weakly determined at the optimum, the adaptive strategy
+# amplifies the rounding of the prices into per-unit duals that differ by 5e-4.
+_objscale_opt(mu="monotone") = JuMP.optimizer_with_attributes(
+    Ipopt.Optimizer, "print_level" => 0, "mu_strategy" => mu)
 
 # min a(x−3)² + a·y²  s.t.  x + y = 1,  0 ≤ x ≤ 1.5.
 # The bound x ≤ 1.5 is active, so x = 1.5, y = −0.5 and the objective is
@@ -203,8 +211,10 @@ end
 
     @testset "SI matches per-unit at small prices" begin
         net = _objscale_priced(_ENWL_PRICE_FACTOR)
-        pu = solve_opf(deepcopy(net); optimizer=_objscale_opt(), per_unit=true)
-        si = solve_opf(deepcopy(net); optimizer=_objscale_opt(), per_unit=false)
+        # Monotone μ reaches the worse local optimum in SI and the better one
+        # in per unit; the adaptive strategy reaches the better one in both.
+        pu = solve_opf(deepcopy(net); optimizer=_objscale_opt("adaptive"), per_unit=true)
+        si = solve_opf(deepcopy(net); optimizer=_objscale_opt("adaptive"), per_unit=false)
         @test si["termination_status"] in SOLVED_STATUSES
         @test isapprox(si["objective"], pu["objective"]; rtol=SI_PU_OPTIMUM_RTOL)
         @test !any(f -> f.code == "W.SOL.OBJECTIVE_NEGLIGIBLE",

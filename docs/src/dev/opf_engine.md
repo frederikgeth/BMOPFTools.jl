@@ -192,16 +192,8 @@ conditioning guarantee. Nameplates and lower bounds have stricter domains; see
 [the runtime input rules](@ref opf-magnitude-domain).
 
 `_soc_norm!(model, a, b, limit)` stamps
-`(a^2 + b^2)/limit ≤ limit` for a positive cap. Writing the row as
-`k·(a² + b²) ≤ k·limit²` trades Ipopt's absolute bound relaxation, an overload
-of about `1e-8/(2k·limit²)` relative, against the row's curvature `2k`.
-`k = 1/limit` keeps both moderate when per-unit ratings are small: the plain
-squared row (`k = 1`) overloaded by 33 % at a rating of 9e-5 per unit, and the
-fully normalized row (`k = 1/limit²`) sent Ipopt into a failed restoration on a
-9,373-bus ScalingOPF feeder at a 100 MVA base (the docstring gives the
-numbers). The limit is recorded in `model.ext`, so that
-`opf_physical_dual` can report the dual of the normalized row.
-
+`(a/limit)^2 + (b/limit)^2 ≤ 1` for a positive cap. Normalization makes an absolute
+row tolerance relative to the cap, avoiding tiny unscaled squared residuals.
 Despite the helper's name, this is a scalar quadratic inequality when the
 components are affine; it does not select a conic solver. It returns a constraint
 handle, or `nothing` for an absent cap or a zero cap whose components are all
@@ -221,7 +213,11 @@ generator, and one per coil of an IBR or voltage source, so that
 the relaxation past a bound, zero bounds included, is `1e-8·σ`. The P and Q rows
 of a coil share σ: the global bound's coil-current box checks an exact identity
 between their stored coefficients. σ is recorded in `model.ext` (`_row_scale`)
-and divided back out of the dual by `opf_physical_dual`.
+and divided back out of the dual by `opf_physical_dual`. The scaled rows start
+with gradients near 1/σ, about 100 for a kW device at a 1 MVA base, which is
+Ipopt's own gradient-scaling threshold; per-unit `solve_opf` therefore runs
+Ipopt with `mu_strategy = "adaptive"` (`_configure_ipopt_mu_strategy!`, whose
+comment gives the evidence).
 
 `_limit_current_box!` adds the implied component bounds only when the cap applies
 to the supplied current variables themselves. If `I_total = I_series + Y_sh V`,
@@ -251,11 +247,9 @@ cap, coil voltage for a winding cap. Even `Smax = 0` does not imply `I = 0` at
 zero voltage. A power cap cannot replace neutral ampacity.
 
 !!! note "Exact reformulation does not preserve raw multipliers"
-    For a positive-radius squared cap, if `lambda_stamped` multiplies the
-    stamped row `(a² + b²)/limit − limit`, the multiplier on
-    `a² + b² − limit²` is `lambda_stamped / limit`, and on the normalized row
-    `(a/limit)² + (b/limit)² − 1` it is `lambda_stamped · limit`, in the same
-    working coordinates. Physical-unit
+    For a positive-radius squared cap, if `lambda_scaled` multiplies the
+    normalized row, the multiplier on `a² + b² − limit²` is
+    `lambda_scaled / limit²`, in the same working coordinates. Physical-unit
     conversion is a separate step. At zero radius the representation and dual
     shape change; there is no scalar multiplier conversion by taking that limit.
     Inspect semantic keys and constraint shapes instead of assuming each

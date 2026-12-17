@@ -274,29 +274,36 @@ The library supplies phase-aware voltage starts and defaults to per-unit
 coordinates. Those two choices are usually more important than immediately
 tightening a tolerance.
 
-### Trying adaptive barrier updates with Ipopt
+### [Ipopt's barrier strategy](@id solvers-ipopt-mu-strategy)
 
-For operating-point OPF with dispatch freedom on cases expected to be feasible,
-try Ipopt's adaptive barrier strategy through the existing options interface:
+A per-unit [`solve_opf`](@ref) with Ipopt runs with
+`mu_strategy = "adaptive"`, which chooses the barrier parameter at each
+iteration from the complementarity, instead of Ipopt's default `"monotone"`.
+Generator, IBR and voltage-source power bounds are stamped divided by the
+device's rating, and for small devices those rows sit near Ipopt's own
+gradient-scaling threshold. On a perturbed neutral-shift fixture the monotone
+strategy then solved 8 of 24 variants and the adaptive one 23 of 24; on ten
+3,000–25,000-bus distribution feeders both solved all ten, the adaptive one in
+13 % fewer iterations. The measurements are recorded with
+`_configure_ipopt_mu_strategy!` in `ext/BMOPFOpfExt/core.jl`. A power flow, a
+feasibility OPF, an SI solve and POUNCE keep the solver's default. The engine
+does not retry with the other strategy.
+
+A choice of your own wins, whether passed in `solver_options` or set on the
+optimizer:
 
 ```julia
 result = solve_opf(net;
     optimizer = Ipopt.Optimizer,
-    solver_options = ["mu_strategy" => "adaptive"],
+    solver_options = ["mu_strategy" => "monotone"],
 )
-validation = profile_solution(net, result)
-render_solution(validation, stdout)
 ```
 
-This is opt-in: BMOPFTools does not change its solver defaults or automatically
-retry with another strategy. The [Ipopt options reference](https://coin-or.github.io/Ipopt/OPTIONS.html)
-defines `mu_strategy`; the option is specific to Ipopt.
-
-On priced-DER MV/LV feeders with dispatch freedom, adaptive μ has reduced
-iteration counts and solve times; on hard, heavily loaded cases it can be much
-slower. Keep the default for feasibility screening, and when comparing the two
-strategies give both the same `max_iter` and `max_wall_time` and keep failures
-and time-outs in the record. The
+The [Ipopt options reference](https://coin-or.github.io/Ipopt/OPTIONS.html)
+defines `mu_strategy`. On hard, heavily loaded MV feeders the adaptive strategy
+has been reported much slower than the monotone one, so try `"monotone"` when a
+solve stalls. When comparing the two strategies give both the same `max_iter`
+and `max_wall_time` and keep failures and time-outs in the record. The
 [barrier benchmark](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/bench/ipopt_barrier.md)
 gives a reproducible comparison. See also
 [power-base sensitivity](numerical_workflows.md#Power-base-sensitivity).

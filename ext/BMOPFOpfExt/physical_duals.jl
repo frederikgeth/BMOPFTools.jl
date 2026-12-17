@@ -35,10 +35,8 @@ const _PHYSICAL_DUAL_DC_VOLTAGE_ROWS = (
 # Rows in V² that are not a bound on one magnitude (`|V2|² ≤ u²|V1|²`).
 const _PHYSICAL_DUAL_V2_ROWS = (:bus_voltage_unbalance_factor,)
 
-# Magnitude cones, stamped as `(a² + b²)/lim ≤ lim` (`_soc_norm!`). Their dual
-# is reported as that of the normalized row `(a/lim)² + (b/lim)² ≤ 1`, which is
-# dimensionless. `_cone_limit_owner` says in which unit and bus base each one's
-# `lim` is.
+# Normalized magnitude cones `(a/lim)² + (b/lim)² ≤ 1`: dimensionless rows.
+# `_cone_limit_owner` says in which unit and bus base each one's `lim` is.
 const _PHYSICAL_DUAL_NORMALIZED = (
     :line_current_thermal, :switch_current_thermal,
     :transformer_current_thermal, :nwind_current_thermal,
@@ -351,19 +349,8 @@ function _physical_dual_factor(ctx::OpfContext, key::BMOPFTools.OpfModelKey)
     decl = _physical_dual_declaration(ctx, key.family, key.index)
     decl === nothing && return nothing
     sense_sign = JuMP.objective_sense(ctx.model) == MOI.MAX_SENSE ? -1.0 : 1.0
-    return sense_sign * _stamped_row_factor(ctx.model, _semantic_constraint(ctx, key)) /
-           _physical_row_scale(ctx, decl)
-end
-
-# The factor that turns the dual of a row as stamped into the dual of the row
-# the declarations describe. A magnitude cone `(a² + b²)/lim ≤ lim` is reported
-# as the normalized row `(a/lim)² + (b/lim)² ≤ 1`, which is the stamped row
-# divided by `lim`: its dual is `lim` times larger. A bound row stamped divided
-# by σ (`_box_constraints!`) is reported unscaled: its dual is σ times smaller.
-function _stamped_row_factor(model, cref)
-    lim = _recorded_cone_limit(model, cref)
-    lim !== nothing && return lim
-    return 1.0 / _row_scale(model, cref)
+    return sense_sign / (_row_scale(ctx.model, _semantic_constraint(ctx, key)) *
+                         _physical_row_scale(ctx, decl))
 end
 
 const _PHYSICAL_DUAL_UNIT_LABEL = Dict(
@@ -373,7 +360,7 @@ const _PHYSICAL_DUAL_UNIT_LABEL = Dict(
     :dimensionless => "objective_per_unit_normalized_row",
 )
 
-# The `lim` a magnitude cone was built with, in model units (recorded by
+# The `lim` a normalized cone was built with, in model units (recorded by
 # `_soc_norm!`), or `nothing` for a row it did not build.
 function _recorded_cone_limit(model, cref)
     limits = get(model.ext, _CONE_LIMITS_KEY, nothing)
@@ -395,12 +382,12 @@ function BMOPFTools.opf_physical_dual(ctx::OpfContext,
     set = MOI.get(model, MOI.ConstraintSet(), cref)
     cone = key.family in _PHYSICAL_DUAL_NORMALIZED
     owner = cone ? _cone_limit_owner(ctx, key.family, key.index) : nothing
-    if cone && !(set isa MOI.LessThan && _recorded_cone_limit(model, cref) !== nothing)
+    if cone && !(set isa MOI.LessThan && MOI.constant(set) == 1.0)
         # A zero-radius cap is stamped as component equalities on the cone's
         # own quantity (amperes, volt-amperes or volts of the owning bus).
         (set isa Union{MOI.EqualTo,MOI.Zeros} && owner !== nothing) ||
-            throw(ArgumentError("constraint $key is neither a magnitude cone " *
-                "`(a² + b²)/lim ≤ lim` nor a zero-radius equality"))
+            throw(ArgumentError("constraint $key is neither the normalized form " *
+                "`(a/lim)² + (b/lim)² ≤ 1` nor a zero-radius equality"))
         decl = owner
     elseif !(set isa Union{MOI.EqualTo,MOI.LessThan,MOI.GreaterThan})
         throw(ArgumentError("constraint $key has set $(typeof(set)); only " *
@@ -416,8 +403,10 @@ function BMOPFTools.opf_physical_dual(ctx::OpfContext,
     nonunique === nothing || throw(ArgumentError(
         "no physical dual for $key: $nonunique"))
     raw = JuMP.dual(cref; result=index)
-    # The zero-radius equalities carry no recorded limit or scale: factor 1.
-    raw = raw isa AbstractVector ? raw : raw * _stamped_row_factor(model, cref)
+    # A bound row stamped divided by σ (`_box_constraints!`) is reported
+    # unscaled: its dual is the stamped dual divided by σ. Other rows carry no
+    # recorded scale (σ = 1).
+    raw = raw isa AbstractVector ? raw : raw / _row_scale(model, cref)
     scale = _physical_row_scale(ctx, decl)
     sense_sign = sense == MOI.MIN_SENSE ? 1.0 : -1.0
     value = raw isa AbstractVector ? sense_sign .* Float64.(raw) ./ scale :
@@ -434,8 +423,7 @@ function BMOPFTools.opf_physical_dual(ctx::OpfContext,
         row_limit_sensitivity = 2.0 * value * sqrt(rhs * scale)
         row_limit_unit = "objective_per_V"
     elseif cone && decl.unit === :dimensionless && owner !== nothing
-        # The normalized row (a/lim)² + (b/lim)² ≤ 1 (the value reported) is
-        # a² + b² ≤ lim²·r with r = 1, so moving
+        # (a/lim)² + (b/lim)² ≤ 1 is a² + b² ≤ lim²·r with r = 1, so moving
         # lim moves r by 2/lim: ∂f*/∂lim = 2·(∂f*/∂r)/lim, in model units,
         # then divided by the base of lim.
         lim = _recorded_cone_limit(model, cref)
