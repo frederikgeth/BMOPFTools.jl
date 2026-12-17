@@ -488,6 +488,59 @@ _op_codes(op) = Set(String(f["code"]) for f in op["findings"])
         @test occursin(headline, String(take!(io)))
     end
 
+    @testset "Markdown report: an Operability section, stage by stage" begin
+        S = 1.0 * S1
+        net = _op_two_bus(P=real(S), Q=imag(S))
+        cfg = BMOPFTools.load_config()
+        cfg["solution"]["operability"]["enabled"] = true
+        markdown(res; config=cfg) = let io = IOBuffer()
+            render_solution(profile_solution(net, res; config=config), io); String(take!(io))
+        end
+        high = _op_two_bus_result(_op_two_bus_voltage(V0, Z, S, 1))
+
+        # Without the check there is no section.
+        @test !occursin("## Operability", markdown(high; config=BMOPFTools.load_config()))
+
+        # It follows the verdict and precedes the numbered sections.
+        text = markdown(high)
+        i_verdict, i_op, i_first = (first(findfirst(h, text)) for h in
+            ("## Verdict", "## Operability", "## 1."))
+        @test i_verdict < i_op < i_first
+        @test occursin("The Operability section below gives the evidence.", text)
+        @test occursin("(`no_load_connected`)", text)
+        @test occursin("| Residual at the solved point | passed |", text)
+        @test occursin("| Jacobian | regular |", text)
+        @test occursin("| No-load certificate | contains candidate |", text)
+        op = check_operability(net, high)
+        @test occursin("smallest singular value $(round(op["jacobian"]["sigma_min"]; sigdigits=3)) per unit", text)
+        @test all(x -> occursin("- " * x, text), op["does_not_establish"])
+        # Stages with nothing to assess say why.
+        @test occursin("Grid strength: not assessed (no IBR).", text)
+        @test occursin("Regulation reserve: not assessed (no regulating device).", text)
+
+        # The low-voltage root: regular, but outside the certified region.
+        low = markdown(_op_two_bus_result(_op_two_bus_voltage(V0, Z, S, -1)))
+        @test occursin("| No-load certificate | excludes candidate |", low)
+        @test occursin("(`local_uniqueness`)", low)
+
+        # At the nose the Jacobian is singular.
+        Sn = nose * S1
+        nose_text = let io = IOBuffer()
+            render_solution(profile_solution(_op_two_bus(P=real(Sn), Q=imag(Sn)),
+                _op_two_bus_result(_op_two_bus_voltage(V0, Z, Sn, 0)); config=cfg), io)
+            String(take!(io))
+        end
+        @test occursin("| Jacobian | singular", nose_text)
+
+        # Indeterminate blocks render without the stages that did not run.
+        bad = markdown(_op_two_bus_result(1.01 * _op_two_bus_voltage(V0, Z, S, 1)))
+        @test occursin("did not evaluate the solved point: indeterminate (equations not satisfied)", bad)
+        @test occursin("| Residual at the solved point | failed |", bad)
+        @test occursin("| Jacobian | not run |", bad)
+        missing_v = markdown(_op_result(Dict(("s", "a") => 230.0 + 0im)))
+        @test occursin("indeterminate (missing voltages)", missing_v)
+    end
+
     @testset "execution interface: operability flag and response schema" begin
         S = 1.0 * S1
         net = _op_two_bus(P=real(S), Q=imag(S))
