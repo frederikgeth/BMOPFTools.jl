@@ -36,14 +36,51 @@ F(V) = (Y V)_\text{free} + \sum_c C_c^\top \,\frac{\overline{S_c(|u_c|)}}{\overl
 where ``u_c = C_c V`` is the voltage across coil ``c`` of a voltage-dependent
 injection and ``S_c(|u_c|)`` its complex power (VA) at that voltage, without
 the constant-impedance share. The OPF voltages are a candidate solution of
-these equations; no power flow is solved. A control law that would move a
-setpoint with voltage, such as Volt-var, is frozen at its solved value, and
-the result lists the IBRs concerned.
+these equations; no power flow is solved. Volt-var and binding Volt-watt
+laws stay on their curves (see [Droop laws](@ref operability-droop)); every
+other setpoint is held at its solved value.
 
 The check first evaluates ``F`` at the reported voltages, row by row, against
 the nodal-balance tolerance of the profiler. When a row fails, the reported
 voltages do not solve these equations and the check stops as
 `indeterminate`: a Jacobian there would describe another operating point.
+
+## [Droop laws](@id operability-droop)
+
+An IBR under Volt-var injects ``Q = f(U)``, with ``U`` the voltage magnitude
+its law monitors; under Volt-watt its active power is capped at ``p(U)``. By
+default (`controllers = "droop"`) the check closes the equations on these
+laws. An IBR coil whose law monitors the coil's own voltage draws
+``f(|u_c|)`` instead of its solved reactive power and, where the Volt-watt cap
+binds at the solved point, ``p(|u_c|)`` instead of its solved active power.
+The law is the one the OPF wrote, as the result records it
+(`modeled_volt_var`, `modeled_volt_watt`): the encoding's smoothed hinges,
+not the exact piecewise-linear curve. Closed on the exact curve, the
+equations would not hold at the solved voltages wherever the smoothing moves
+the curve, and the check would stop as `indeterminate`.
+
+A closed law is a voltage law of its coil, like a load's, so the residual,
+the Jacobian, the certificate and the Kantorovich test treat it as one. The
+certificate and the Kantorovich test need bounds on the law and on its first
+two derivatives; these come in closed form from the hinge shapes. An exact
+hinge has unbounded curvature at its knot, so a Kantorovich ball that reaches
+the knot fails. A steep droop weakens both tests: the fixed-point map
+contracts less, and the smoothed law bends sharply near each knot, so the
+Kantorovich ball stops short of the nearest knot's smoothing band.
+
+A law stays at its solved setpoint, and
+`I.SOL.OPERABILITY_CONTROLLERS_FROZEN` lists it, when:
+
+- its reference is not the coil voltage (an averaged reference, or a
+  phase-to-phase or phase-to-ground reference that differs from it);
+- the result does not record it, or the encoding relaxes it (`:convex_hull`);
+- the Volt-watt cap binds together with `p_max` or the rating, where the
+  active power is the smaller of two limits and has a kink.
+
+A Volt-watt cap that does not bind leaves the active power at its setpoint,
+which is what the law gives there. A constant power factor ties the reactive
+power to the held active power and needs no closure. `controllers = "frozen"`
+holds every setpoint at its solved value.
 
 ## Three kinds of evidence
 
@@ -159,8 +196,9 @@ point, not a margin.
 ## What the check does not do
 
 - It does not solve a power flow or continue a solution toward the nose.
-- It does not model controllers that move a setpoint with voltage; those
-  setpoints are frozen.
+- It closes only Volt-var laws and binding Volt-watt caps that monitor the
+  coil voltage. Taps, regulators, capacitor switching and every other
+  setpoint are held at their solved values.
 - It does not assess dynamic or small-signal stability, protection, or
   operation at any other loading than the one solved, except through the
   load-scale lower bound.

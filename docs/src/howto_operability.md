@@ -39,6 +39,12 @@ Read `status` first, then `tier`:
 - `status == "evaluated"`: `tier` is `none` (the Jacobian is singular),
   `local_regularity`, `local_uniqueness` or `no_load_connected`.
 
+IBR droop laws stay on the curves the OPF modeled (`closure == "droop"`).
+When `I.SOL.OPERABILITY_CONTROLLERS_FROZEN` appears, some laws were held at
+their solved setpoints instead; `equilibrium["provenance"]["droop_laws_frozen"]`
+gives each one's `reason` (see [Droop laws](@ref operability-droop)). Set
+`solution.operability.controllers = "frozen"` to hold every setpoint.
+
 The example below builds a source, one line and a constant-power load, and
 checks its two solutions at the same demand. Both are regular; only the
 high-voltage one is connected to no load.

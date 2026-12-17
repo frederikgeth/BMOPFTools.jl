@@ -273,7 +273,7 @@
       "properties": {
         "status": {"enum": ["evaluated", "not_applicable", "indeterminate"]},
         "tier": {"enum": ["none", "local_regularity", "local_uniqueness", "no_load_connected"]},
-        "closure": {"const": "frozen_dispatch"},
+        "closure": {"enum": ["frozen_dispatch", "droop"]},
         "regular": {"type": ["boolean", "null"]},
         "near_singular": {"type": ["boolean", "null"]},
         "reason": {"type": ["string", "null"]},

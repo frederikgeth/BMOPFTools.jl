@@ -1825,6 +1825,23 @@ origin = "derived"
 claim = "agrees"
 execution = "ci"
 
+[[row.evidence.check]]
+id = "operability-droop-two-bus"
+question = "With the equations closed on a smoothed Volt-var law (and on a binding Volt-watt cap), do the voltages that solve the two-bus equations in the test pass the residual check, and does the product of the extreme singular values of the per-unit Jacobian equal the absolute determinant of the finite-difference Jacobian of the same equations, closed and frozen alike? Does the record of the law reproduce the closed-form curve and, after an OPF solve, the solved reactive power?"
+test = "test/operability_droop_tests.jl"
+testsets = [
+  "the record evaluates the smoothed curve",
+  "two-bus: the closed equations, their residual and Jacobian",
+  "two-bus: a binding Volt-watt cap is closed too",
+  "OPF: the exported record reproduces the solved reactive power",
+]
+observable = "sigma_min · sigma_max against |det| of the finite-difference 2×2 Jacobian; the law and its slope against the closed-form curve; the law at the solved voltage against the solved Q"
+unit = "per unit; var"
+threshold = "1e-6 relative for the determinant (DROOP_DET_RTOL); 1e-12 relative for the law (DROOP_LAW_RTOL); 1e-6 relative for its slope (DROOP_FD_RTOL); 1e-3 VA against the OPF (DROOP_RECORD_ATOL_VA)"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
 [[row.evidence]]
 kind = "invariance"
 note = "For the Kantorovich stage: its Lipschitz bound against the sampled Lipschitz constant of the Jacobian, and its radii under a change of power base. The smallest singular value from one sparse LU and inverse iteration against the dense singular values of LinearAlgebra on a four-wire feeder with ZIP, constant-current delta and exponential loads and a floating neutral, solved by Newton in the test; and the scaling of the singular values with the power base, which must be exactly 1/s_base while the singular verdict and the ratio to the linear part do not change."
@@ -1853,6 +1870,22 @@ testsets = [
 observable = "sampled ‖J_pu(x) − J_pu(y)‖∞ / ‖x − y‖∞ against gamma; h, existence_radius and uniqueness_radius at s_base 1e3, 1e6 and 1e9"
 unit = "per unit"
 threshold = "sampled Lipschitz ratio at most gamma, no tolerance; radii within 1e-9 relative (NK_BASE_RTOL) with a 1e-14 pu floor (NK_BASE_ATOL)"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence.check]]
+id = "operability-droop-sampled-bounds"
+question = "Do the sup bounds of a droop law, its slope and its curvature hold at sampled voltages for every encoding, and with the equations closed on the law, is the Kantorovich bound gamma at least the sampled Lipschitz constant of the Jacobian, and do the certificate's self-map and contraction hold at sampled points of the certified region?"
+test = "test/operability_droop_tests.jl"
+testsets = [
+  "sup bounds of the law hold at sampled voltages",
+  "Kantorovich: γ bounds the sampled Lipschitz constant of J with the closure",
+  "certificate: sampled self-map and contraction with the closure",
+]
+observable = "sampled |f|, |f'|, |f''| against their bounds; sampled ‖J_pu(x) − J_pu(y)‖∞ / ‖x − y‖∞ against gamma; sampled self-map and contraction ratios of T(u) = W − K i(u)"
+unit = "var; per unit"
+threshold = "value bound with 1e-12 relative rounding (DROOP_LAW_RTOL); slope bound with 1e-6 relative (DROOP_FD_RTOL); curvature bound with 1e-5 relative and 1e-3 var/V² (DROOP_FD2_RTOL, DROOP_FD2_ATOL); Lipschitz ratio at most gamma, self-map ratio at most 1 and contraction ratio below 1, no tolerance"
 origin = "derived"
 claim = "agrees"
 execution = "ci"

@@ -587,6 +587,16 @@
               "type": "number",
               "default": 0.001,
               "description": "`excludes_candidate` (`W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION`) needs the candidate to lie more than this fraction of each no-load coil voltage beyond the smallest valid region, which holds the certified solution; closer, the outcome is `inconclusive`, since the candidate solves the equations only within the residual tolerance."
+            },
+            "controllers": {
+              "type": "string",
+              "default": "droop",
+              "description": "`\"droop\"` replaces the solved reactive power of each IBR coil under Volt-var with the law the OPF modeled (the result's `modeled_volt_var`, smoothing included), and its solved active power with the Volt-watt cap (`modeled_volt_watt`) where the cap binds alone; a law that monitors a voltage other than the coil's own, that the result does not record, or whose cap binds together with `p_max` or the rating stays frozen and is listed in `equilibrium.provenance.droop_laws_frozen`. `\"frozen\"` holds every setpoint at its solved value."
+            },
+            "droop_binding_rtol": {
+              "type": "number",
+              "default": 0.0001,
+              "description": "A Volt-watt cap counts as binding, and is closed on, when the solved active power lies within this fraction of the cap (and at least 1 W) of it; the same margin to `p_max` or the apparent-power rating marks the cap as binding together with that limit, and the law stays frozen."
             }
           }
         }

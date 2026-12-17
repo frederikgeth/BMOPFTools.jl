@@ -78,6 +78,8 @@ struct FrozenDispatchEquilibrium
     _component_rows::Vector{Tuple{Int,Int}}
     # Position of each row among the free rows (0 = fixed or earth).
     _free_position::Vector{Int}
+    # Droop law replacing a coil's frozen setpoint (`controllers = :droop`).
+    _closures::Vector{Union{Nothing,_DroopClosure}}
 end
 
 Base.show(io::IO, eq::FrozenDispatchEquilibrium) =
@@ -193,7 +195,8 @@ function _fd_source_problem(vs)
 end
 
 """
-    frozen_dispatch_equilibrium(net, result; t_index=1, cutoffs=YbusCutoffs(), config=nothing)
+    frozen_dispatch_equilibrium(net, result; t_index=1, cutoffs=YbusCutoffs(), config=nothing,
+                                controllers=:frozen, binding_rtol=1e-4)
         -> FrozenDispatchEquilibrium
     frozen_dispatch_equilibrium(net; cutoffs=YbusCutoffs(), config=nothing)
         -> FrozenDispatchEquilibrium
@@ -214,6 +217,16 @@ would change a setpoint with voltage (Volt-var, Volt-watt, power factor) is
 frozen at the solved point; `provenance["control_profiles_frozen"]` lists the
 IBRs concerned.
 
+With `controllers = :droop`, an IBR coil whose Volt-var law monitors the
+coil's own voltage draws the law the OPF modeled, as `result` records it
+(`modeled_volt_var`), in place of its solved reactive power; a Volt-watt cap
+(`modeled_volt_watt`) replaces the solved active power where it binds alone,
+within `binding_rtol` of the larger of the cap and the setpoint. A cap that
+binds together with `p_max` or the rating is held. `provenance["droop_laws"]`
+lists the laws closed (or `not_binding`), and
+`provenance["droop_laws_frozen"]` those held, with a reason; see
+[Droop laws](@ref operability-droop).
+
 Throws an `ArgumentError` listing every entry of
 [`frozen_dispatch_scope`](@ref) when the case is out of scope. `cutoffs` sets
 the negligible-line and small-leakage cutoffs as in [`ybus_passive`](@ref).
@@ -223,11 +236,133 @@ The result does not depend on the voltages of `result`: use
 """
 function frozen_dispatch_equilibrium(net::Dict{String,Any}, result::AbstractDict;
                                      t_index::Int=1, cutoffs::YbusCutoffs=YbusCutoffs(),
-                                     config=nothing)
+                                     config=nothing, controllers::Symbol=:frozen,
+                                     binding_rtol::Real=1e-4)
+    controllers in (:frozen, :droop) || throw(ArgumentError(
+        "frozen_dispatch_equilibrium: controllers must be :frozen or :droop, got :$controllers"))
     reasons, projected = _fd_result_scope(net, result, t_index)
     isempty(reasons) || _fd_throw(reasons)
-    _frozen_dispatch_equilibrium(projected; cutoffs, config)
+    eq = _frozen_dispatch_equilibrium(projected; cutoffs, config)
+    controllers === :droop || return eq
+    working = is_timeseries(net) ? get_snapshot(net, t_index) : net
+    _fd_close_droop(eq, working, result, Float64(binding_rtol))
 end
+
+# ── Droop closures ──────────────────────────────────────────────────────────
+#
+# Under `controllers = :droop` an IBR coil whose Volt-var law the result
+# records (`modeled_volt_var`) draws Q(U) instead of its solved Q, and one
+# whose Volt-watt cap binds at the solved point draws P(U) instead of its
+# solved P. The law is the one the OPF wrote, smoothing included, so the
+# solved voltages still satisfy the equations. Only a law that monitors the
+# coil's own voltage is closed: then it is a voltage law of the coil, like a
+# load's. Every other law stays frozen, with a reason:
+#
+#   no_modeled_law          the result has no record of the law (a result from
+#                           before the record, or from another solver);
+#   relaxed_encoding        droop_encoding = :convex_hull relaxes the law;
+#   monitors_other_voltage  an averaged, phase-to-phase or phase-to-ground
+#                           reference that is not the coil voltage;
+#   coil_not_found          no injection coil with the law's terminals;
+#   volt_watt_at_kink       the cap binds together with p_max: P is the
+#                           minimum of the two, which has a kink there;
+#   rating_binding          the apparent-power rating binds as well, which
+#                           ties P to Q (reactive power priority).
+#
+# A Volt-watt cap that does not bind leaves P at its setpoint, which is the
+# law there: `not_binding`, listed with the closed laws as not changed.
+function _fd_close_droop(eq::FrozenDispatchEquilibrium, net::Dict{String,Any},
+                         result::AbstractDict, binding_rtol::Float64)
+    closures = copy(eq._closures)
+    closed = Dict{String,Any}[]; frozen = Dict{String,Any}[]
+    labels = _neutral_labels(net)
+    profiles = get(net, "control_profile", Dict())
+    records = (q = get(result, "modeled_volt_var", Dict()), p = get(result, "modeled_volt_watt", Dict()))
+    encoding = get(get(result, "provenance", Dict()), "droop_encoding", nothing)
+    comp_at = Dict((c.load_id, c.positive, c.negative) => k for (k, c) in enumerate(eq.components))
+    row_of(bus, t) = t === nothing ? 0 : get(eq.index, (bus, t), -1)
+    dropped = Set(get(eq.provenance, "dropped_on_source_bus", String[]))
+    V = equilibrium_voltages(eq, result)
+    for id in sort!(collect(String, keys(get(net, "ibr", Dict()))))
+        inv = net["ibr"][id]
+        inv isa AbstractDict || continue
+        id in dropped && continue
+        laws = _ibr_active_laws(inv, profiles)
+        (laws.volt_var === nothing && laws.volt_watt === nothing) && continue
+        bus = String(get(inv, "bus", "")); topo = String(get(inv, "topology", "FOUR_LEG"))
+        for (idx, (tp, tr)) in enumerate(_ibr_coil_terminals(inv, labels))
+            k = get(comp_at, ("inj_$id", (bus, tp), tr === nothing ? nothing : (bus, tr)), 0)
+            entry(law, reason) = Dict{String,Any}("ibr" => id, "coil" => idx, "law" => law,
+                                                  "reason" => reason)
+            p_law = nothing; q_law = nothing
+            for (law_name, obj, key, bkey, skey) in
+                    (("volt_var", laws.volt_var, :q, "baseline_var", "slope_var_per_V"),
+                     ("volt_watt", laws.volt_watt, :p, "baseline_W", "slope_W_per_V"))
+                obj === nothing && continue
+                if k == 0
+                    push!(frozen, entry(law_name, "coil_not_found")); continue
+                end
+                row = get(get(getfield(records, key), id, Dict()), string(idx), nothing)
+                law = _modeled_law(row, bkey, skey)
+                if law === nothing
+                    push!(frozen, entry(law_name, encoding == "convex_hull" ?
+                                                  "relaxed_encoding" : "no_modeled_law"))
+                    continue
+                end
+                spec = obj isa AbstractDict ?
+                    _ibr_droop_monitor_terminals(inv, get(obj, "voltage_reference", "PN_PER_PHASE"),
+                                                 topo, idx, tp, labels) : nothing
+                coil_rows = eq._component_rows[k]
+                own = spec !== nothing && length(spec.pairs) == 1 &&
+                    let (a, b) = only(spec.pairs), r = (row_of(bus, a), row_of(bus, b))
+                        r == coil_rows || reverse(r) == coil_rows
+                    end
+                if !own
+                    push!(frozen, entry(law_name, "monitors_other_voltage")); continue
+                end
+                if key === :q
+                    q_law = law
+                    push!(closed, entry(law_name, "closed"))
+                    continue
+                end
+                # Volt-watt: closed only where the cap binds, alone.
+                c = eq.components[k]
+                P = -c.p_nominal
+                (p_, q_) = coil_rows
+                U = abs(_fd_coil_voltage(V, p_, q_))
+                cap = first(_law_value(law, U))
+                tol = binding_rtol * max(abs(cap), abs(law.baseline), 1.0)
+                if !(isfinite(U) && isfinite(cap))
+                    push!(frozen, entry(law_name, "no_modeled_law"))
+                elseif cap - P > tol
+                    push!(closed, entry(law_name, "not_binding"))
+                else
+                    pmax = _fd_coil_entry(inv, "p_max", idx)
+                    smax = _fd_coil_entry(inv, "s_max", idx)
+                    if pmax !== nothing && pmax - P <= tol
+                        push!(frozen, entry(law_name, "volt_watt_at_kink"))
+                    elseif smax !== nothing && smax - hypot(P, c.q_nominal) <= tol
+                        push!(frozen, entry(law_name, "rating_binding"))
+                    else
+                        p_law = law
+                        push!(closed, entry(law_name, "closed"))
+                    end
+                end
+            end
+            (p_law === nothing && q_law === nothing) || (closures[k] = _DroopClosure(id, idx, p_law, q_law))
+        end
+    end
+    provenance = copy(eq.provenance)
+    provenance["closure"] = "droop"
+    provenance["droop_laws"] = closed
+    provenance["droop_laws_frozen"] = frozen
+    FrozenDispatchEquilibrium(eq.Y, eq.nodes, eq.index, eq.free, eq.fixed, eq.fixed_voltage,
+        eq.components, provenance, eq._component_rows, eq._free_position, closures)
+end
+
+_fd_coil_entry(inv, key, idx) = (v = get(inv, key, nothing);
+    v isa AbstractVector && idx <= length(v) && v[idx] isa Real && isfinite(v[idx]) ? Float64(v[idx]) : nothing)
+
 
 function frozen_dispatch_equilibrium(net::Dict{String,Any}; cutoffs::YbusCutoffs=YbusCutoffs(),
                                      config=nothing)
@@ -300,7 +435,8 @@ function _frozen_dispatch_equilibrium(pinned::Dict{String,Any}; cutoffs, config)
         "voltage_sources" => source_ids,
     )
     FrozenDispatchEquilibrium(lin.Y, lin.nodes, lin.index, free, fixed,
-        ComplexF64[fixed_value[i] for i in fixed], components, provenance, rows, free_position)
+        ComplexF64[fixed_value[i] for i in fixed], components, provenance, rows, free_position,
+        Union{Nothing,_DroopClosure}[nothing for _ in components])
 end
 
 """
@@ -344,9 +480,18 @@ _fd_check_length(eq, V) = length(V) == length(eq.nodes) || throw(DimensionMismat
 _fd_coil_voltage(V, p, q) = (p == 0 ? zero(eltype(V)) : V[p]) - (q == 0 ? zero(eltype(V)) : V[q])
 
 # S̄(a) = P(a) − jQ(a) and its derivative, without the constant-impedance part.
-function _fd_conj_power_and_slope(c::LoadComponent, a::Float64)
+# A droop closure replaces the frozen law it covers: the coil, a negative load,
+# draws minus the injected power of the law.
+function _fd_conj_power_and_slope(c::LoadComponent, a::Float64,
+                                  closure::Union{Nothing,_DroopClosure}=nothing)
     s = 0.0im; ds = 0.0im
-    for (law, unit) in ((c.p, 1.0 + 0.0im), (c.q, -1.0im))
+    for (law, unit, droop) in ((c.p, 1.0 + 0.0im, closure === nothing ? nothing : closure.p),
+                               (c.q, -1.0im, closure === nothing ? nothing : closure.q))
+        if droop !== nothing
+            f, f1 = _law_value(droop, a)
+            s -= unit * f; ds -= unit * f1
+            continue
+        end
         for t in load_law_terms(law; constant_impedance=false)
             s += unit * t.coefficient * a^t.exponent
             iszero(t.exponent) || (ds += unit * t.coefficient * t.exponent * a^(t.exponent - 1))
@@ -373,10 +518,10 @@ function equilibrium_residual(eq::FrozenDispatchEquilibrium, V::AbstractVector{<
     _fd_check_length(eq, V)
     Vc = ComplexF64.(V)
     F = eq.Y * Vc
-    for (c, (p, q)) in zip(eq.components, eq._component_rows)
+    for (k, (c, (p, q))) in enumerate(zip(eq.components, eq._component_rows))
         u = _fd_coil_voltage(Vc, p, q)
         a = abs(u)
-        s, _ = _fd_conj_power_and_slope(c, a)
+        s, _ = _fd_conj_power_and_slope(c, a, eq._closures[k])
         iszero(s) && continue
         I = a > 0 ? s / conj(u) : complex(NaN, NaN)
         p == 0 || (F[p] += I)
@@ -420,10 +565,10 @@ function equilibrium_jacobian(eq::FrozenDispatchEquilibrium, V::AbstractVector{<
         (r == 0 || c == 0) && continue
         block!(r, c, real(y), -imag(y), imag(y), real(y))
     end
-    for (cmp, (p, q)) in zip(eq.components, eq._component_rows)
+    for (kc, (cmp, (p, q))) in enumerate(zip(eq.components, eq._component_rows))
         u = _fd_coil_voltage(Vc, p, q)
         a = abs(u)
-        s, ds = _fd_conj_power_and_slope(cmp, a)
+        s, ds = _fd_conj_power_and_slope(cmp, a, eq._closures[kc])
         (iszero(s) && iszero(ds)) && continue
         if a > 0
             A = ds / (2a)

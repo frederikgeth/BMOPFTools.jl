@@ -39,21 +39,34 @@ _cert_power_factor(p::Float64, ρ::Float64) =
 # voltage-dependent share S̄(a) = Σ_e γ_e a^e, grouped by exponent: one entry
 # per distinct (positive row, negative row) pair whose current reaches a free
 # node.
+#
+# A droop closure replaces the frozen law it covers; its laws are returned
+# per coil, third, for the stages to bound with `_law_value_bound` and
+# friends.
 function _cert_coils(eq::FrozenDispatchEquilibrium)
     coils = Dict{Tuple{Int,Int},Dict{Float64,ComplexF64}}()
-    for (c, rows) in zip(eq.components, eq._component_rows)
+    droop = Dict{Tuple{Int,Int},Vector{_ModeledLaw}}()
+    for (k, (c, rows)) in enumerate(zip(eq.components, eq._component_rows))
         p, q = rows
         (p != 0 && eq._free_position[p] != 0) || (q != 0 && eq._free_position[q] != 0) || continue
         terms = get!(coils, rows, Dict{Float64,ComplexF64}())
-        for (law, unit) in ((c.p, 1.0 + 0.0im), (c.q, -1.0im))
+        cl = eq._closures[k]
+        for (law, unit, over) in ((c.p, 1.0 + 0.0im, cl === nothing ? nothing : cl.p),
+                                  (c.q, -1.0im, cl === nothing ? nothing : cl.q))
+            if over !== nothing
+                push!(get!(droop, rows, _ModeledLaw[]), over)
+                continue
+            end
             for t in load_law_terms(law; constant_impedance=false)
                 terms[t.exponent] = get(terms, t.exponent, 0.0im) + unit * t.coefficient
             end
         end
     end
-    keys_sorted = sort!([k for (k, v) in coils if any(!iszero, values(v))])
-    keys_sorted, [Dict(e => abs(g) for (e, g) in coils[k] if !iszero(g)) for k in keys_sorted]
+    keys_sorted = sort!([k for (k, v) in coils if any(!iszero, values(v)) || haskey(droop, k)])
+    keys_sorted, [Dict(e => abs(g) for (e, g) in coils[k] if !iszero(g)) for k in keys_sorted],
+        [get(droop, k, _ModeledLaw[]) for k in keys_sorted]
 end
+
 
 """
     _operability_certificate(eq, V, opts; free=eq.free) -> Dict
@@ -90,7 +103,7 @@ function _operability_certificate(eq::FrozenDispatchEquilibrium, V::AbstractVect
         "n_coils" => 0, "norm" => "weighted infinity norm |u_c - W_c| / |W_c|",
         "arithmetic" => "Float64",
         "knowledge_ids" => copy(_CERTIFICATE_KNOWLEDGE_IDS))
-    keys_c, terms = _cert_coils(eq)
+    keys_c, terms, droop = _cert_coils(eq)
     nc = length(keys_c)
     base["n_coils"] = nc
     if nc == 0
@@ -101,6 +114,7 @@ function _operability_certificate(eq::FrozenDispatchEquilibrium, V::AbstractVect
         base["reason"] = "coil_budget_exceeded"
         return base
     end
+    slope_bounds = [sum(_law_slope_bound, l; init=0.0) for l in droop]
 
     # `free` leaves out free nodes that nothing connects to (see check_operability).
     pos = zeros(Int, length(eq.nodes))
@@ -137,9 +151,22 @@ function _operability_certificate(eq::FrozenDispatchEquilibrium, V::AbstractVect
     #   A[c,e] = Σ_d |K_cd| γ_de |W_d|^(e−1)         (current bound)
     #   B[c,e] = Σ_d |K_cd| γ_de (|e|+1) |W_d|^(e−1) (Lipschitz bound × |W_d|)
     # one column of K per sparse solve, without storing K.
-    exps = sort!(unique!(reduce(vcat, [collect(keys(t)) for t in terms])))
+    exps = sort!(unique!(reduce(vcat, [collect(Float64, keys(t)) for t in terms]; init=Float64[])))
     eidx = Dict(e => k for (k, e) in enumerate(exps))
     A = zeros(nc, length(exps)); B = zeros(nc, length(exps))
+    # Droop laws: |i| ≤ G₀/a and Lip(i) ≤ G₀/a² + G₁/a on the annulus
+    # (1 − ρ)|W_d| ≤ a ≤ (1 + ρ)|W_d|, with G₀(ρ) the sup of |g| over it and
+    # G₁ the sup of |g'| over all voltages.
+    #   Ad[c, j] = Σ_d |K_cd| G₀_d(ρ_j) / |W_d|  (× (1 − ρ)⁻¹ in the self-map,
+    #                                           × (1 − ρ)⁻² in the contraction)
+    #   Bd[c]    = Σ_d |K_cd| G₁_d               (× (1 − ρ)⁻¹ in the contraction)
+    ρ_cand = maximum(abs.([_fd_coil_voltage(V, p, q) for (p, q) in keys_c] .- W) ./ aW)
+    n = Int(opts["certificate_grid"])
+    grid = sort!(unique!(vcat([k / n for k in 1:n-1], ρ_cand < 1 ? [ρ_cand] : Float64[])))
+    value_bounds = [isempty(l) ? Float64[] :
+        [sum(law -> _law_value_bound(law, (1 - ρ) * aW[d], (1 + ρ) * aW[d]), l; init=0.0) for ρ in grid]
+        for (d, l) in enumerate(droop)]
+    Ad = zeros(nc, length(grid)); Bd = zeros(nc)
     rhs = zeros(ComplexF64, m)
     for (d, (p, q)) in enumerate(keys_c)
         fill!(rhs, 0)
@@ -155,27 +182,30 @@ function _operability_certificate(eq::FrozenDispatchEquilibrium, V::AbstractVect
                 A[c, eidx[e]] += t
                 B[c, eidx[e]] += t * (abs(e) + 1)
             end
+            if !isempty(droop[d])
+                @views Ad[c, :] .+= (k / aW[d]) .* value_bounds[d]
+                Bd[c] += k * slope_bounds[d]
+            end
         end
     end
 
     # Self-map margin and contraction factor at radius ρ, for unit scale.
-    function conditions(ρ)
+    function conditions(j)
+        ρ = grid[j]
         fa = [_cert_power_factor(e - 1, ρ) for e in exps]
         fb = [_cert_power_factor(e - 2, ρ) for e in exps]
-        selfmap = A * fa              # must be ≤ ρ |W_c|
-        contraction = (B * fb) ./ aW  # must be < 1
+        ad = @view Ad[:, j]
+        selfmap = A * fa .+ ad ./ (1 - ρ)                                  # must be ≤ ρ |W_c|
+        contraction = (B * fb .+ ad ./ (1 - ρ)^2 .+ Bd ./ (1 - ρ)) ./ aW   # must be < 1
         # Largest scale λ for which both hold at this ρ.
         λ = min(minimum(ρ .* aW ./ max.(selfmap, floatmin())),
                 1 / max(maximum(contraction), floatmin()))
         (all(selfmap .<= ρ .* aW) && maximum(contraction) < 1, λ)
     end
 
-    ρ_cand = maximum(abs.([_fd_coil_voltage(V, p, q) for (p, q) in keys_c] .- W) ./ aW)
-    n = Int(opts["certificate_grid"])
-    grid = sort!(unique!(vcat([k / n for k in 1:n-1], ρ_cand < 1 ? [ρ_cand] : Float64[])))
     valid = Float64[]; best_λ = 0.0; best_ρ = nothing
-    for ρ in grid
-        ok, λ = conditions(ρ)
+    for (j, ρ) in enumerate(grid)
+        ok, λ = conditions(j)
         ok && push!(valid, ρ)
         λ > best_λ && (best_λ = λ; best_ρ = ρ)
     end

@@ -37,6 +37,9 @@ function _operability_config(cfg::AbstractDict=_DEFAULT_CONFIG)
         elseif k in ("max_iterations", "n_critical_buses")
             v isa Integer && !(v isa Bool) && v >= 1 || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
                 "`solution.operability.$k` must be an integer of at least 1, got $(repr(v))"))
+        elseif k == "controllers"
+            v in ("droop", "frozen") || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
+                "`solution.operability.controllers` must be \"droop\" or \"frozen\", got $(repr(v))"))
         elseif k == "singular_rtol" && !(v isa Real && !(v isa Bool) && 0 < v < 1)
             throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
                 "`solution.operability.singular_rtol` must lie strictly between 0 and 1, got $(repr(v))"))
@@ -54,6 +57,37 @@ _operability_enabled(cfg::AbstractDict=_DEFAULT_CONFIG) = _operability_config(cf
 
 const _OPERABILITY_CUTOFFS = YbusCutoffs(line_z_ohm=floatmin(Float64))
 
+# The closure the equations were built with, and what it leaves frozen.
+function _operability_closure!(block, eq::FrozenDispatchEquilibrium)
+    closure = get(eq.provenance, "closure", "frozen_dispatch")
+    block["closure"] = closure
+    if closure == "droop"
+        block["does_not_establish"][end] =
+            "behavior of controllers whose setpoints change with voltage, other than the " *
+            "Volt-var and binding Volt-watt laws closed on the law the OPF modeled " *
+            "(equilibrium.provenance.droop_laws); the others are frozen at the solved point"
+    end
+    block
+end
+
+# Droop laws that a droop closure had to leave frozen, by reason.
+function _droop_frozen_finding!(findings, eq::FrozenDispatchEquilibrium)
+    frozen = get(eq.provenance, "droop_laws_frozen", Dict{String,Any}[])
+    isempty(frozen) && return
+    counts = Dict{String,Int}()
+    for f in frozen
+        counts[f["reason"]] = get(counts, f["reason"], 0) + 1
+    end
+    summary = join(("$(n) × $(r)" for (r, n) in sort!(collect(counts))), ", ")
+    push!(findings, Finding(INFO, "I.SOL.OPERABILITY_CONTROLLERS_FROZEN", :operability,
+        :network, nothing,
+        "The operability check holds $(length(frozen)) droop law(s) at their solved " *
+        "setpoints instead of closing the equations on them ($summary). Its conclusions " *
+        "then assume those devices do not respond to voltage.",
+        Dict{String,Any}("frozen" => frozen[1:min(end, 50)], "n_frozen" => length(frozen),
+                         "by_reason" => counts)))
+end
+
 """
     check_operability(net, result; t_index=1, config=BMOPFTools._DEFAULT_CONFIG) -> Dict{String,Any}
 
@@ -64,7 +98,12 @@ The OPF voltages are the candidate; no power flow is solved.
 The equations are those of [`BMOPFTools.frozen_dispatch_equilibrium`](@ref):
 generators and IBRs become constant-power injections at their solved
 setpoints, free taps are held at their solved values, loads keep their
-voltage laws and the source terminals are fixed. The check
+voltage laws and the source terminals are fixed. Under
+`solution.operability.controllers = "droop"` (the default), Volt-var laws, and
+Volt-watt caps that bind, act on the smoothed law the OPF modeled instead of
+holding their setpoints, where the law monitors the coil's own voltage
+(`closure` is `droop`; laws held otherwise raise
+`I.SOL.OPERABILITY_CONTROLLERS_FROZEN`). The check
 
 1. evaluates the residual of these equations at the reported voltages, row by
    row against the nodal-balance tolerances of the `[solution]` section
@@ -153,7 +192,8 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
                                t_index::Int=1, config::AbstractDict=_DEFAULT_CONFIG)
     opts = _operability_config(config)
     tol = _solution_tolerances(config)
-    thresholds = Dict{String,Any}(k => v for (k, v) in opts if !(k in ("enabled", "certificate", "kantorovich")))
+    thresholds = Dict{String,Any}(k => v for (k, v) in opts
+                                  if !(k in ("enabled", "certificate", "kantorovich", "controllers")))
     function indeterminate(reason, message, detail=Dict{String,Any}())
         push!(findings, Finding(WARNING, "W.SOL.OPERABILITY_INDETERMINATE", :operability,
             :network, nothing, message, merge(Dict{String,Any}("reason" => reason), detail)))
@@ -175,7 +215,11 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
         # The OPF stamps every line with its own impedance; merging short lines
         # (the default cutoff) would leave their voltage drop in the residual.
         # Only lines of exactly zero impedance merge, as in the nodal balance check.
-        _frozen_dispatch_equilibrium(projected; cutoffs=_OPERABILITY_CUTOFFS, config=nothing)
+        eq0 = _frozen_dispatch_equilibrium(projected; cutoffs=_OPERABILITY_CUTOFFS, config=nothing)
+        # Volt-var and binding Volt-watt laws act on the law the OPF modeled.
+        opts["controllers"] == "droop" ?
+            _fd_close_droop(eq0, is_timeseries(net) ? get_snapshot(net, t_index) : net, result,
+                            Float64(opts["droop_binding_rtol"])) : eq0
     catch err
         err isa Union{ArgumentError,ErrorException,DomainError} || rethrow()
         message = sprint(showerror, err)
@@ -189,6 +233,7 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
         return _operability_block(; status="not_applicable", reasons=[reason],
             reason="equations_not_constructed", thresholds)
     end
+    _droop_frozen_finding!(findings, eq)
     m = length(eq.free)
     m == 0 && return indeterminate("no_free_nodes",
         "The operability check has nothing to assess: every node is fixed by a source.")
@@ -233,6 +278,7 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
                 "worst_residual_A" => residual["worst_residual_A"],
                 "worst_tolerance_ratio" => residual["worst_tolerance_ratio"]))
         block["residual"] = residual; block["equilibrium"] = equilibrium
+        _operability_closure!(block, eq)
         return block
     end
 
@@ -275,6 +321,7 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
     end
     lin.converged || (jacobian["sigma_min_ratio"] = nothing)
     block = _operability_block(; status="evaluated", thresholds)
+    _operability_closure!(block, eq)
     block["equilibrium"] = equilibrium; block["residual"] = residual; block["jacobian"] = jacobian
     if opts["certificate"]
         block["certificate"] = _operability_certificate(eq, V, opts; free=active)
@@ -428,10 +475,10 @@ end
 function _operability_residual(eq::FrozenDispatchEquilibrium, V::AbstractVector{ComplexF64}, tol)
     F = equilibrium_residual(eq, V)
     scale = (abs.(eq.Y) * abs.(V))
-    for (c, (p, q)) in zip(eq.components, eq._component_rows)
+    for (k, (c, (p, q))) in enumerate(zip(eq.components, eq._component_rows))
         u = _fd_coil_voltage(V, p, q)
         a = abs(u)
-        s, _ = _fd_conj_power_and_slope(c, a)
+        s, _ = _fd_conj_power_and_slope(c, a, eq._closures[k])
         (iszero(s) || a == 0) && continue
         I = abs(s) / a
         p == 0 || (scale[p] += I)

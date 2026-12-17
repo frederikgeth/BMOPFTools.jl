@@ -180,3 +180,19 @@ Certificate and tangent built on `claude/operability-certificate`, stacked on PR
 - Open: measure the coverage and cost of the certificate on ENWL and the Texas
   substation; the norm is a weighted infinity norm with |K| entrywise, which
   can be loose on meshed or long feeders (block bounds are a fallback).
+
+## PR 6 status
+
+Droop closure on `claude/operability-droop-closure`, stacked on PR 5 (#780).
+
+- User decision (2026-12-17): close on the smoothed law the OPF solved with;
+  the exact piecewise-linear curve is too slow (and would fail the residual).
+- The OPF records `modeled_volt_var` (and `modeled_volt_watt` already);
+  `src/io/droop_law.jl` evaluates a record and bounds |f|, |f'|, |f''|.
+- `controllers = "droop"` default in `check_operability`;
+  `frozen_dispatch_equilibrium` keeps `:frozen` as its default.
+- Closed only where the monitored voltage is the coil's own; Volt-watt only
+  when the cap binds alone. Others listed under
+  `I.SOL.OPERABILITY_CONTROLLERS_FROZEN` with a reason.
+- Open: power-factor closure is unnecessary (tied to held P); PV-bus
+  (voltage-setpoint) generators are not modeled by the OPF and stay frozen.

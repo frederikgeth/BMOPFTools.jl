@@ -150,6 +150,8 @@ Acceptance tolerances and informational checks of `profile_solution` on a suppli
 | `solution.operability.kantorovich` | `true` | bool | — | `true` evaluates Kantorovich's conditions around the solved point when the operability check runs: a solution within a stated per-unit distance of it, and no other within a larger one. Local: it does not identify the high-voltage solution. | `I.SOL.OPERABILITY_LOCAL_UNIQUENESS` | `check_operability` |
 | `solution.operability.kantorovich_max_size` | `4000` | integer | — | The norm of the inverse Jacobian needs one sparse solve per real coordinate (twice the number of free nodes); above this many coordinates the stage is not assessed (`kantorovich.reason = "size_budget_exceeded"`). | — | `check_operability` |
 | `solution.operability.certificate_exclusion_margin` | `0.001` | float | — | `excludes_candidate` (`W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION`) needs the candidate to lie more than this fraction of each no-load coil voltage beyond the smallest valid region, which holds the certified solution; closer, the outcome is `inconclusive`, since the candidate solves the equations only within the residual tolerance. | `W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION` | `check_operability` |
+| `solution.operability.controllers` | `"droop"` | string | — | `"droop"` replaces the solved reactive power of each IBR coil under Volt-var with the law the OPF modeled (the result's `modeled_volt_var`, smoothing included), and its solved active power with the Volt-watt cap (`modeled_volt_watt`) where the cap binds alone; a law that monitors a voltage other than the coil's own, that the result does not record, or whose cap binds together with `p_max` or the rating stays frozen and is listed in `equilibrium.provenance.droop_laws_frozen`. `"frozen"` holds every setpoint at its solved value. | `I.SOL.OPERABILITY_CONTROLLERS_FROZEN` | `check_operability` |
+| `solution.operability.droop_binding_rtol` | `0.0001` | float | — | A Volt-watt cap counts as binding, and is closed on, when the solved active power lies within this fraction of the cap (and at least 1 W) of it; the same margin to `p_max` or the apparent-power rating marks the cap as binding together with that limit, and the law stays frozen. | — | `check_operability` |
 
 ## `[thermal]`: Thermal-rating inference
 
@@ -280,6 +282,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `I.SOL.LOSS_FRACTION` | `solution.loss_fraction_max` |
 | `I.SOL.MULTIPLIER_COMPLEMENTARITY` | `solution.complementarity_rtol` |
 | `I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE` | `solution.operability.certificate` |
+| `I.SOL.OPERABILITY_CONTROLLERS_FROZEN` | `solution.operability.controllers` |
 | `I.SOL.OPERABILITY_LOCAL_REGULARITY` | `solution.operability.enabled` |
 | `I.SOL.OPERABILITY_LOCAL_UNIQUENESS` | `solution.operability.kantorovich` |
 | `I.SOL.OPERABILITY_NOT_APPLICABLE` | `solution.operability.enabled` |
@@ -635,6 +638,13 @@ kantorovich_max_size = 4000
 # this fraction of the no-load coil voltage beyond the certified solution; an
 # approximate solution closer than that could be the same solution
 certificate_exclusion_margin = 1e-3
+# "droop": close the equations on each IBR's Volt-var law, and on its Volt-watt
+# cap where that binds, as the OPF modeled them (I.SOL.OPERABILITY_CONTROLLERS_FROZEN
+# lists laws that stay frozen); "frozen": hold every setpoint at its solved value
+controllers = "droop"
+# A Volt-watt cap binds when the solved active power lies within this fraction
+# of the cap (at least 1 W) of it
+droop_binding_rtol = 1e-4
 
 # ---------------------------------------------------------------------------
 # Thermal-rating inference  (augmentation/thermal.jl)
