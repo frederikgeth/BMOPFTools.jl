@@ -373,6 +373,36 @@ _op_codes(op) = Set(String(f["code"]) for f in op["findings"])
         @test op["tier"] == "none"
     end
 
+    @testset "below resolution: indeterminate when the linear part is below the cutoff too" begin
+        # A cutoff that the linear part also falls below stands in for a stiff
+        # feeder: on the four-wire case the passive network's σ_min is a small
+        # fraction of σ_max, so with singular_rtol = 0.5 both fall under it.
+        net = _op_four_wire()
+        eq = frozen_dispatch_equilibrium(net)
+        V = _op_newton(eq)
+        res = _op_result(Dict(node => V[i] for (node, i) in eq.index if i != 0))
+        base = check_operability(net, res)
+        @test base["regular"] === true
+        @test base["jacobian"]["sigma_min_linear_part"] <= 0.5 * base["jacobian"]["sigma_max"]
+        cfg = BMOPFTools.load_config()
+        cfg["solution"]["operability"]["singular_rtol"] = 0.5
+        op = check_operability(net, res; config=cfg)
+        @test op["status"] == "indeterminate"
+        @test op["reason"] == "below_resolution"
+        @test op["regular"] === nothing
+        @test op["tier"] == "none"
+        @test "W.SOL.OPERABILITY_INDETERMINATE" in _op_codes(op)
+        @test !("W.SOL.JACOBIAN_SINGULAR" in _op_codes(op))
+        @test JSON3.read(JSON3.write(op))["reason"] == "below_resolution"
+        # At the nose the linear part stays above the default cutoff, so the
+        # Jacobian is still reported singular (the nose testset above).
+        S = nose * S1
+        opn = check_operability(_op_two_bus(P=real(S), Q=imag(S)),
+                                _op_two_bus_result(_op_two_bus_voltage(V0, Z, S, 0)))
+        @test opn["jacobian"]["sigma_min_linear_part"] > BMOPFTools.load_config()["solution"]["operability"]["singular_rtol"] * opn["jacobian"]["sigma_max"]
+        @test "W.SOL.JACOBIAN_SINGULAR" in _op_codes(opn)
+    end
+
     @testset "time series: the snapshot of t_index" begin
         ts = _op_two_bus()
         ts["time_series"] = Dict{String,Any}("demand" => Dict("values" => [0.5, 1.5]))

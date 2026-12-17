@@ -40,7 +40,7 @@ Start here. `summary` gathers the answers of every stage:
 | `evaluated` | `local_uniqueness` | Kantorovich's conditions hold (`I.SOL.OPERABILITY_LOCAL_UNIQUENESS`) |
 | `evaluated` | `no_load_connected` | The fixed-point certificate holds on a region that contains the solved point (`I.SOL.OPERABILITY_NO_LOAD_CONNECTED`) |
 | `evaluated` | `none` | The Jacobian is singular in Float64 (`W.SOL.JACOBIAN_SINGULAR`) |
-| `indeterminate` | `none` | A voltage is missing, the reported voltages do not solve the equations within the nodal-balance tolerance, or the singular-value iteration did not converge; `reason` says which (`W.SOL.OPERABILITY_INDETERMINATE`) |
+| `indeterminate` | `none` | A voltage is missing, the reported voltages do not solve the equations within the nodal-balance tolerance, the singular-value iteration did not converge (`iteration_not_converged`), or the Jacobian and its linear part alone both have a smallest singular value at most `singular_rtol` of the largest (`below_resolution`); `reason` says which (`W.SOL.OPERABILITY_INDETERMINATE`) |
 | `not_applicable` | `none` | The case or result is outside the scope of the equations; `reasons` lists why (`I.SOL.OPERABILITY_NOT_APPLICABLE`) |
 
 `closure` is `droop` when Volt-var laws and binding Volt-watt caps act on the

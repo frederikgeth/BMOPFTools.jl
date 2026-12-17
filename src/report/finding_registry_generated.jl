@@ -3041,7 +3041,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="SOL",
         catalogue_section="SOL",
         section_title="solution profiling",
-        meaning="The operability check could not conclude: the result lacks a voltage at a free node, the reported voltages do not solve the frozen-dispatch circuit equations within the nodal-balance tolerance (`kcl_abs`, `kcl_rtol`, `current_residual_max_A`), so the Jacobian at that point would describe a different operating point, or the singular-value iteration did not converge within `solution.operability.max_iterations`. `detail.reason` names which. The feasibility status is unchanged.",
+        meaning="The operability check could not conclude: the result lacks a voltage at a free node, the reported voltages do not solve the frozen-dispatch circuit equations within the nodal-balance tolerance (`kcl_abs`, `kcl_rtol`, `current_residual_max_A`), so the Jacobian at that point would describe a different operating point, the singular-value iteration did not converge within `solution.operability.max_iterations`, or the smallest singular value is at most `singular_rtol` of the largest for the linear part (network and constant-impedance loads) as well as for the Jacobian, so stiff elements rather than the loads put it there and Float64 cannot tell singular from regular (`below_resolution`). `detail.reason` names which. The feasibility status is unchanged.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

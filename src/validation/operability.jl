@@ -486,6 +486,28 @@ function _operability_equations_evidence(net::Dict{String,Any}, result::Abstract
         return block
     end
     lin.converged || (jacobian["sigma_min_ratio"] = nothing)
+    # Stiff elements (short lines, solid couplings) set σ_max, so σ_min/σ_max is
+    # small on real feeders even for the passive network: 7e-11 on a 73k-row
+    # feeder against a 1e-12 cutoff. When the linear part is itself below the
+    # cutoff, a small σ_min is no evidence that the loads made the Jacobian
+    # singular, and the check cannot tell; it says so instead of guessing.
+    floor = opts["singular_rtol"] * jac.sigma_max
+    if jac.factorized && isfinite(jac.sigma_min) && jac.sigma_min <= floor &&
+       lin.factorized && lin.converged && lin.sigma_min <= floor
+        block = indeterminate("below_resolution",
+            "The operability check is indeterminate: the smallest singular value of the " *
+            "Jacobian is at most solution.operability.singular_rtol = $(opts["singular_rtol"]) " *
+            "of the largest, but so is that of its linear part (network and constant-impedance " *
+            "loads) alone, so stiff elements, not the voltage-dependent injections, put it " *
+            "there and Float64 cannot tell a singular Jacobian from a regular one.",
+            Dict{String,Any}("sigma_min" => jacobian["sigma_min"],
+                "sigma_min_linear_part" => jacobian["sigma_min_linear_part"],
+                "sigma_max" => jacobian["sigma_max"], "singular_rtol" => opts["singular_rtol"]))
+        block["residual"] = residual; block["equilibrium"] = equilibrium
+        block["jacobian"] = jacobian
+        _operability_closure!(block, eq)
+        return block
+    end
     block = _operability_block(; status="evaluated", thresholds)
     _operability_closure!(block, eq)
     block["equilibrium"] = equilibrium; block["residual"] = residual; block["jacobian"] = jacobian
@@ -496,8 +518,7 @@ function _operability_equations_evidence(net::Dict{String,Any}, result::Abstract
         block["grid_strength"] = _operability_grid_strength(eq, working, V, active, opts)
         _grid_strength_findings!(findings, block["grid_strength"])
     end
-    singular = !jac.factorized || !isfinite(jac.sigma_min) ||
-        jac.sigma_min <= opts["singular_rtol"] * jac.sigma_max
+    singular = !jac.factorized || !isfinite(jac.sigma_min) || jac.sigma_min <= floor
     if singular
         block["regular"] = false
         push!(findings, Finding(WARNING, "W.SOL.JACOBIAN_SINGULAR", :operability, :network, nothing,
