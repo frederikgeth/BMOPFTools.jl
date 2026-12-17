@@ -114,7 +114,9 @@ function _sol_md_operability(r::SolutionReport, io::IO)
     op = get(v, "operability", nothing)
     op isa AbstractDict || return
     sig(x) = x isa Real ? string(round(x; sigdigits=3)) : "n/a"
+    pct(x) = x isa Real ? string(round(100x; sigdigits=3)) * " %" : "n/a"
     words(x) = replace(replace(string(x), "_" => " "), r"\bibrs?\b" => uppercase)
+    cell(x) = replace(string(x), "|" => "\\|")      # a table cell: a pipe would end it
     not_run(b) = b isa AbstractDict ?
         words(get(b, "status", "not assessed")) *
             (get(b, "reason", nothing) === nothing ? "" : " ($(words(b["reason"])))") :
@@ -125,9 +127,20 @@ function _sol_md_operability(r::SolutionReport, io::IO)
     if op["status"] != "evaluated"
         println(io, "The check did not evaluate the solved point: ", words(op["status"]),
                 op["reason"] === nothing ? "" : " ($(words(op["reason"])))", ".\n")
+        reasons = get(op, "reasons", nothing)
+        if reasons isa AbstractVector && !isempty(reasons)
+            for x in first(reasons, 20)
+                println(io, "- ", x isa AbstractDict ?
+                        "$(words(get(x, "reason", ""))) ($(get(x, "component", "")) " *
+                        "$(get(x, "id", ""))): $(get(x, "message", ""))" : string(x))
+            end
+            length(reasons) > 20 && println(io, "- … $(length(reasons) - 20) more in `reasons`")
+            println(io)
+        end
     end
-    println(io, "Tier: **", get(_TIER_TEXT, op["tier"], words(op["tier"])), "** (`", op["tier"],
-            "`). Closure: ", op["closure"] === nothing ? "none" : words(op["closure"]), ".\n")
+    println(io, "Tier: **", get(_TIER_TEXT, op["tier"], words(op["tier"])), "** (`", op["tier"], "`)",
+            op["status"] == "evaluated" && op["closure"] !== nothing ? ". Closure: $(words(op["closure"]))." : ".",
+            "\n")
 
     println(io, "| Stage | Outcome | Evidence |")
     println(io, "|-------|---------|----------|")
@@ -135,7 +148,7 @@ function _sol_md_operability(r::SolutionReport, io::IO)
     println(io, "| Residual at the solved point | ",
             res isa AbstractDict ? (res["passed"] ? "passed" : "failed") : "not run", " | ",
             res isa AbstractDict ? "$(res["n_failed"]) of $(res["n_rows"]) rows fail; worst " *
-                "$(sig(res["worst_residual_A"])) A at $(res["worst_node"]), " *
+                "$(sig(res["worst_residual_A"])) A at $(cell(res["worst_node"])), " *
                 "$(sig(res["worst_tolerance_ratio"])) of its tolerance" : "", " |")
     jac = op["jacobian"]
     println(io, "| Jacobian | ",
@@ -154,13 +167,21 @@ function _sol_md_operability(r::SolutionReport, io::IO)
     println(io, "| No-load certificate | ",
             cert isa AbstractDict && get(cert, "outcome", nothing) !== nothing ? words(cert["outcome"]) : not_run(cert),
             " | ", cert isa AbstractDict && get(cert, "region", nothing) !== nothing ?
-                "region $(words(cert["region"])), radius $(sig(cert["radius"])); solved point at " *
-                "$(sig(cert["candidate_radius"])); injection scale certified up to " *
-                "$(sig(cert["load_scale_lower_bound"]))" : "", " |")
+                (cert["region"] == "no_load_uniform" ?
+                    "within $(pct(cert["radius"])) of the no-load coil voltages; the solved point " *
+                    "is $(pct(cert["candidate_radius"])) from them" :
+                    "shifted region around the $(words(cert["region"])) voltages, radius " *
+                    "$(sig(cert["radius"])) in units of its shape") *
+                (cert["load_scale_lower_bound"] isa Real ?
+                    "; every voltage-dependent injection can scale by up to " *
+                    "$(sig(cert["load_scale_lower_bound"])) with the certificate holding" : "") : "",
+            " |")
     println(io)
     crit = op["critical_buses"]
     isempty(crit) || println(io, "Critical buses (share of the singular vector): ",
         join(("$(c["bus"]) ($(sig(c["share"])))" for c in crit), ", "), ".\n")
+    kz isa AbstractDict && kz["existence_radius"] isa Real &&
+        println(io, "Kantorovich radii are in per unit of the voltage bases.\n")
 
     lm = op["limit_margins"]
     println(io, "### First limits\n")
@@ -170,11 +191,17 @@ function _sol_md_operability(r::SolutionReport, io::IO)
         println(io, "|-----------|-------|-------|----------|-------:|")
         for f in sm["first_limits"]
             change = f["violated"] ? "already violated" : f["at_limit"] ? "at its limit" :
-                "$(sig(100 * f["delta"])) %" * (f["beyond_horizon"] ? " (beyond horizon)" : "")
+                "$(sig(100 * f["delta"])) %" * (f["beyond_horizon"] ? " (far)" : "")
             println(io, "| ", f["direction"] == "load" ? "load" : "IBR export", " | ", f["sense"],
-                    " | `", f["limit_kind"], "` | ", f["location"], " | ", change, " |")
+                    " | `", f["limit_kind"], "` | ", cell(f["location"]), " | ", change, " |")
         end
         println(io)
+        any(f -> f["beyond_horizon"], sm["first_limits"]) && println(io,
+            "*Far*: the change exceeds `limit_margin_horizon`, where the first-order value only ",
+            "says that the limit is far.\n")
+    elseif lm isa AbstractDict && lm["status"] == "assessed"
+        println(io, "Limit margins: $(lm["n_limits"]) limit(s) monitored; none is reached in ",
+                "either direction to first order.\n")
     else
         println(io, "Limit margins: ", not_run(lm), ".\n")
     end
@@ -192,7 +219,7 @@ function _sol_md_operability(r::SolutionReport, io::IO)
             println(io, "| IBR | Bus | SCR | X/R |")
             println(io, "|-----|-----|----:|----:|")
             for x in shown
-                println(io, "| ", x["ibr"], " | ", x["bus"], " | ", sig(x["scr"]), " | ",
+                println(io, "| ", cell(x["ibr"]), " | ", cell(x["bus"]), " | ", sig(x["scr"]), " | ",
                         sig(x["x_over_r"]), " |")
             end
             length(rated) > length(shown) &&

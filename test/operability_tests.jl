@@ -539,6 +539,14 @@ _op_codes(op) = Set(String(f["code"]) for f in op["findings"])
         @test occursin("| Jacobian | not run |", bad)
         missing_v = markdown(_op_result(Dict(("s", "a") => 230.0 + 0im)))
         @test occursin("indeterminate (missing voltages)", missing_v)
+        # Not applicable: the reasons are listed, and no closure is claimed.
+        infeasible = _op_two_bus_result(_op_two_bus_voltage(V0, Z, S, 1)); infeasible["feasible"] = false
+        na = markdown(infeasible)
+        @test occursin("did not evaluate the solved point: not applicable", na)
+        @test occursin("- infeasible result (result feasible)", na)
+        @test !occursin("Closure:", na)
+        # The certificate row states its radius as a share of the no-load voltage.
+        @test occursin(r"within [0-9.]+ % of the no-load coil voltages", text)
     end
 
     @testset "execution interface: operability flag and response schema" begin
