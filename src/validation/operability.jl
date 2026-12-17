@@ -29,7 +29,8 @@ function _operability_config(cfg::AbstractDict=_DEFAULT_CONFIG)
                  "regulation_reserve")
             v isa Bool || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
                 "`solution.operability.$k` must be true or false, got $(repr(v))"))
-        elseif k in ("certificate_max_coils", "kantorovich_max_size", "grid_strength_max_ibrs")
+        elseif k in ("certificate_max_coils", "kantorovich_max_size", "grid_strength_max_ibrs",
+                     "grid_strength_interaction_max_ibrs")
             v isa Integer && !(v isa Bool) && v >= 0 || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
                 "`solution.operability.$k` must be an integer of at least 0, got $(repr(v))"))
         elseif k == "certificate_grid"
@@ -95,8 +96,7 @@ function _limit_margin_finding!(findings, margins)
     parts = String[]
     for d in margins["directions"], sense in ("increase", "decrease")
         r = d[sense]; r === nothing && continue
-        where_ = haskey(r, "line") ? "line $(r["line"]) $(r["terminal"]) ($(r["side"]) end)" :
-                 "bus $(r["bus"]) $(get(r, "terminal", get(r, "pair", "")))"
+        where_ = _summary_place(r)
         push!(parts, "$(d["direction"]) $(sense): $(r["limit_kind"]) at $where_ after " *
                      "$(round(100 * r["delta"]; sigdigits=3)) %" *
                      (r["beyond_horizon"] ? " (beyond the first-order horizon: far, value unreliable)" : ""))
@@ -109,19 +109,46 @@ function _limit_margin_finding!(findings, margins)
 end
 
 # IBRs whose short-circuit ratio is below scr_min.
+# The ratio a weak-grid test reads: the interaction ratio where assessed (it
+# counts the neighbors, so it is never above scr), else scr.
+_effective_scr(r) = get(r, "scr_interaction", nothing) isa Real ? r["scr_interaction"] : r["scr"]
+
 function _grid_strength_findings!(findings, strength)
     strength["status"] == "assessed" || return
     smin = strength["scr_min"]
+    # One Finding per feeder section with weak units: they share its impedance,
+    # so one weak connection is a property of the section, not of each unit.
+    weak = Dict{String,Vector{Dict{String,Any}}}()
     for r in strength["ibrs"]
-        r["scr"] === nothing || r["scr"] >= smin || push!(findings, Finding(WARNING,
-            "W.SOL.OPERABILITY_WEAK_GRID", :operability, :ibr, r["ibr"],
-            "IBR '$(r["ibr"])' sees a short-circuit ratio of $(round(r["scr"]; sigdigits=3)), " *
-            "below $(smin) (solution.operability.scr_min): a weak connection, where " *
-            "grid-following control and voltage regulation can be poorly damped. The ratio " *
-            "counts only the impedance modeled in the case.",
-            Dict{String,Any}("scr" => r["scr"], "scr_min" => smin,
-                "s_short_circuit_VA" => r["s_short_circuit_VA"], "s_rated_VA" => r["s_rated_VA"],
-                "z_thevenin_ohm" => r["z_thevenin_ohm"], "x_over_r" => r["x_over_r"])))
+        e = _effective_scr(r)
+        e === nothing || e >= smin || push!(get!(weak, something(r["section"], r["bus"]), Dict{String,Any}[]), r)
+    end
+    for sid in sort!(collect(keys(weak)))
+        units = sort(weak[sid]; by=_effective_scr)
+        w = first(units); e = _effective_scr(w)
+        interaction = e !== w["scr"]
+        n_section = count(r -> something(r["section"], r["bus"]) == sid, strength["ibrs"])
+        xf = w["section_transformers"]
+        where_ = "the feeder section of bus '$sid'" *
+                 (isempty(xf) ? "" : " (transformer$(length(xf) > 1 ? "s" : "") " *
+                                     join(("'$t'" for t in first(xf, 3)), ", ") *
+                                     (length(xf) > 3 ? ", …" : "") * ")")
+        push!(findings, Finding(WARNING, "W.SOL.OPERABILITY_WEAK_GRID", :operability, :ibr, w["ibr"],
+            "$(length(units)) of $(n_section) IBR$(n_section == 1 ? "" : "s") on $where_ " *
+            (length(units) == 1 ? "sees" : "see") * " a " * (interaction ? "multi-infeed " : "") *
+            "short-circuit ratio below $(smin) (solution.operability.scr_min): " *
+            "$(round(e; sigdigits=3)) at IBR '$(w["ibr"])'" * (length(units) == 1 ? "" : ", the lowest") *
+            (interaction ? " (single-unit ratio $(round(w["scr"]; sigdigits=3)); neighbors' ratings count " *
+                           "by their interaction factors)" : "") *
+            ", a common screen for a weak connection; the check does not model the controls. " *
+            "The ratio counts only the impedance modeled in the case.",
+            Dict{String,Any}("section" => sid, "section_transformers" => xf,
+                "n_weak_ibrs" => length(units), "n_section_ibrs" => n_section,
+                "weak_ibrs" => [r["ibr"] for r in first(units, 20)],
+                "weakest_ibr" => w["ibr"], "scr" => w["scr"],
+                "scr_interaction" => get(w, "scr_interaction", nothing), "scr_min" => smin,
+                "s_short_circuit_VA" => w["s_short_circuit_VA"], "s_rated_VA" => w["s_rated_VA"],
+                "z_thevenin_ohm" => w["z_thevenin_ohm"], "x_over_r" => w["x_over_r"])))
     end
 end
 
@@ -247,8 +274,17 @@ const _TIER_TEXT = Dict("none" => "no tier", "local_regularity" => "locally regu
     "local_uniqueness" => "locally unique (Kantorovich)",
     "no_load_connected" => "connected to the no-load solution (certificate)")
 
-_summary_place(r) = haskey(r, "line") ? "line $(r["line"]) $(r["terminal"]) ($(r["side"]) end)" :
+# Where a margin record's limit sits, for messages.
+function _summary_place(r)
+    haskey(r, "line") && return "line $(r["line"]) $(r["terminal"]) ($(r["side"]) end)"
+    haskey(r, "transformer") &&
+        return "transformer $(r["transformer"]) $(r["side"]) winding $(r["winding"]) ($(r["terminal"]))"
+    for family in ("generator", "ibr")
+        haskey(r, family) && return r["coil"] == "neutral" ? "$family $(r[family]) neutral ($(r["terminal"]))" :
+            "$family $(r[family]) coil $(r["coil"]) ($(r["terminal"]))"
+    end
     "bus $(r["bus"]) $(get(r, "terminal", get(r, "pair", "")))"
+end
 
 # The answers of every stage in one place, for a reader who starts here: the
 # tier, the closure, the first limits, the weakest IBR connection and the
@@ -256,7 +292,7 @@ _summary_place(r) = haskey(r, "line") ? "line $(r["line"]) $(r["terminal"]) ($(r
 function _operability_summary(block)
     s = Dict{String,Any}("status" => block["status"], "tier" => block["tier"],
         "closure" => block["closure"], "first_limits" => Dict{String,Any}[],
-        "certified_injection_scale" => nothing, "weakest_ibr" => nothing, "n_weak_ibrs" => 0,
+        "certified_injection_scale" => nothing, "weakest_ibr" => nothing, "n_weak_ibrs" => 0, "n_weak_sections" => 0,
         "regulation" => nothing, "n_droop_laws_closed" => 0, "n_droop_laws_frozen" => 0,
         "headline" => "")
     eq = block["equilibrium"]
@@ -280,11 +316,14 @@ function _operability_summary(block)
     cert isa AbstractDict && (s["certified_injection_scale"] = cert["load_scale_lower_bound"])
     gs = block["grid_strength"]
     if gs isa AbstractDict && gs["status"] == "assessed"
-        rated = [r for r in gs["ibrs"] if r["scr"] isa Real]
+        rated = [r for r in gs["ibrs"] if _effective_scr(r) isa Real]
         if !isempty(rated)
-            w = rated[argmin([r["scr"] for r in rated])]
-            s["weakest_ibr"] = Dict{String,Any}("ibr" => w["ibr"], "scr" => w["scr"])
-            s["n_weak_ibrs"] = count(r -> r["scr"] < gs["scr_min"], rated)
+            w = rated[argmin([_effective_scr(r) for r in rated])]
+            s["weakest_ibr"] = Dict{String,Any}("ibr" => w["ibr"], "scr" => _effective_scr(w),
+                                                "scr_single" => w["scr"])
+            weak = [r for r in rated if _effective_scr(r) < gs["scr_min"]]
+            s["n_weak_ibrs"] = length(weak)
+            s["n_weak_sections"] = length(unique(something(r["section"], r["bus"]) for r in weak))
         end
     end
     rr = block["regulation_reserve"]
@@ -330,7 +369,7 @@ function _operability_summary(block)
     end
     w = s["weakest_ibr"]
     w === nothing || push!(parts, "Weakest IBR connection: $(w["ibr"]), short-circuit ratio " *
-        "$(round(w["scr"]; sigdigits=3))" * (s["n_weak_ibrs"] > 0 ? " ($(s["n_weak_ibrs"]) below scr_min)" : "") * ".")
+        "$(round(w["scr"]; sigdigits=3))" * (s["n_weak_ibrs"] > 0 ? " ($(s["n_weak_ibrs"]) below scr_min, on $(s["n_weak_sections"]) feeder section$(s["n_weak_sections"] == 1 ? "" : "s"))" : "") * ".")
     g = s["regulation"]
     if g !== nothing
         bits = String[]
@@ -544,7 +583,8 @@ function _operability_equations_evidence(net::Dict{String,Any}, result::Abstract
     if opts["limit_margins"]
         block["limit_margins"] = _operability_limit_margins(eq, working, V, dirs,
                                                             Float64(opts["limit_margin_horizon"]),
-                                                            _solution_tolerances(config))
+                                                            _solution_tolerances(config);
+                                                            xfmr_net=projected)
         _limit_margin_finding!(findings, block["limit_margins"])
     end
     opts["kantorovich"] &&

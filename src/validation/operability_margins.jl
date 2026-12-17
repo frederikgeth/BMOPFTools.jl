@@ -79,7 +79,8 @@ end
 # where the quantity is |x|. Voltage limits as the profiler reads them:
 # v_min/v_max phase-to-earth, vpn phase-to-neutral, vpp per phase pair; line
 # i_max per conductor at each end (line field over linecode field).
-function _margin_monitors(eq::FrozenDispatchEquilibrium, net::Dict{String,Any})
+function _margin_monitors(eq::FrozenDispatchEquilibrium, net::Dict{String,Any};
+                          xfmr_net::Dict{String,Any}=net)
     mons = NamedTuple[]
     row(bus, t) = get(eq.index, (bus, t), nothing)
     # The profiler's own reading of the bus voltage limits (`_bus_voltage_limits`).
@@ -119,7 +120,157 @@ function _margin_monitors(eq::FrozenDispatchEquilibrium, net::Dict{String,Any})
             end
         end
     end
-    mons, n_unassessed
+    n_xfmr_unassessed = _margin_transformer_monitors!(mons, eq, xfmr_net, row)
+    n_coil_unassessed = _margin_coil_monitors!(mons, eq, net)
+    mons, n_unassessed, n_xfmr_unassessed, n_coil_unassessed
+end
+
+# Transformer terminal currents against i_max_from / i_max_to, from the
+# primitive admittance with the taps the equilibrium uses (`xfmr_net`, the
+# projected network). The OPF reports and limits one current per terminal of
+# the map on wye_delta, delta_wye and center_tap units and one per winding pair
+# on single_phase units, there the current of the pair's first terminal;
+# autotransformers, open-delta regulators and n-winding units report winding
+# currents that are not terminal currents and are counted as unassessed.
+function _margin_transformer_monitors!(mons, eq, net, row)
+    n_unassessed = 0
+    labels = _xfmr_neutral_labels(net)
+    for (subtype, sub) in get(net, "transformer", Dict())
+        sub isa AbstractDict || continue
+        for (tid, x) in sub
+            x isa AbstractDict || continue
+            rated = any(f -> get(x, f, nothing) isa AbstractVector && !isempty(x[f]),
+                        ("i_max_from", "i_max_to")) ||
+                    any(w -> w isa AbstractDict && get(w, "i_max", nothing) isa AbstractVector &&
+                             !isempty(w["i_max"]), get(x, "windings", ()))
+            rated || continue
+            if !(subtype in ("single_phase", "wye_delta", "delta_wye", "center_tap"))
+                n_unassessed += 1; continue
+            end
+            # The OPF limits the winding currents; a neutral grounding
+            # impedance (r/x_neutral) is an earth branch outside them.
+            xw = filter(kv -> !startswith(kv[1], "r_neutral_") && !startswith(kv[1], "x_neutral_"), x)
+            nodes, Y = try
+                transformer_yprim(xw, subtype; neutral_labels=labels)
+            catch err
+                err isa ArgumentError || rethrow()
+                n_unassessed += 1; continue
+            end
+            rows = [row(nd...) for nd in nodes]
+            any(isnothing, rows) && (n_unassessed += 1; continue)
+            for (side, field, bus_key, map_key) in (("fr", "i_max_from", "bus_from", "terminal_map_from"),
+                                                    ("to", "i_max_to", "bus_to", "terminal_map_to"))
+                lims = get(x, field, nothing)
+                lims isa AbstractVector || continue
+                tm = Vector{String}(get(x, map_key, String[]))
+                bus = String(get(x, bus_key, ""))
+                terminals = subtype == "single_phase" ?
+                    [tm[p] for (p, _) in _xfmr_winding_pairs(tm, _nlabel_args(labels)...)] : tm
+                for (k, t) in enumerate(terminals)
+                    k <= length(lims) && lims[k] isa Real || continue
+                    a = findfirst(==((bus, t)), nodes)
+                    a === nothing && continue
+                    push!(mons, (kind="i_xfmr", record=Dict{String,Any}("transformer" => string(tid),
+                                 "side" => side, "winding" => k, "terminal" => t),
+                                 rows=Tuple((rows[b], Y[a, b]) for b in eachindex(rows)),
+                                 lo=nothing, hi=Float64(lims[k])))
+                end
+            end
+        end
+    end
+    n_unassessed
+end
+
+# Generator and IBR coils: the current |S̄(|u|)|/|u| against `i_max` and the
+# apparent power |S̄(|u|)| against `s_max`, as the OPF limits them: a device
+# with one coil (single-phase, or a delta across two terminals) against the
+# tightest `i_max` entry, otherwise coil k against `i_max[k]`, and a trailing
+# entry `i_max[n + 1]` against the neutral return of a wye device's n ≥ 2
+# coils. All move with the coil voltages through the frozen setpoints or the
+# closed droop laws, and the IBR export direction scales the active power at
+# the setpoints as well. Returns the number of coils left out (a device whose
+# `i_max` has no entry for the coil).
+function _margin_coil_monitors!(mons, eq, net)
+    n_unassessed = 0
+    coils = Dict{Tuple{String,String},Vector{Int}}()
+    for (k, c) in enumerate(eq.components)
+        startswith(c.load_id, "inj_") || continue
+        id = c.load_id[5:end]
+        family = haskey(get(net, "generator", Dict()), id) ? "generator" :
+                 haskey(get(net, "ibr", Dict()), id) ? "ibr" : nothing
+        family === nothing || push!(get!(coils, (family, id), Int[]), k)
+    end
+    for ((family, id), ks) in sort!(collect(coils); by=first)
+        dev = net[family][id]
+        num(key, i) = (v = _rating_at(get(dev, key, nothing), i); v isa Real ? Float64(v) : nothing)
+        imaxs = get(dev, "i_max", nothing)
+        imaxs isa AbstractVector || (imaxs = nothing)
+        for k in ks
+            c = eq.components[k]
+            rec = Dict{String,Any}(family => string(id), "coil" => c.index, "terminal" => c.positive[2])
+            smax = num("s_max", c.index)
+            smax === nothing || push!(mons, (kind="s_coil", record=rec, component=k, lo=nothing, hi=smax))
+            imaxs === nothing && continue
+            imax = length(ks) == 1 ?
+                minimum((Float64(v) for v in imaxs if v isa Real); init=Inf) : num("i_max", c.index)
+            (imax === nothing || !isfinite(imax)) && (n_unassessed += 1; continue)
+            push!(mons, (kind="i_coil", record=copy(rec), component=k, lo=nothing, hi=imax))
+        end
+        # The neutral return of a wye device: minus the sum of its coil currents.
+        # Like the OPF, only where the coils share a neutral terminal; a wye
+        # device whose coils return to earth has no neutral current to limit.
+        n = length(ks)
+        (imaxs !== nothing && n >= 2 && length(imaxs) == n + 1 && imaxs[end] isa Real) || continue
+        cs = [eq.components[k] for k in ks]
+        all(c -> c.configuration != "DELTA" && c.negative !== nothing, cs) &&
+            length(unique(c.negative for c in cs)) == 1 || continue
+        push!(mons, (kind="i_neutral", record=Dict{String,Any}(family => string(id), "coil" => "neutral",
+                     "terminal" => cs[1].negative[2]), components=ks, lo=nothing, hi=Float64(imaxs[end])))
+    end
+    n_unassessed
+end
+
+# |x| and its rate along the tangent dV (per unit of the direction's scale),
+# for a monitor. A coil monitor's power moves with the coil voltage and, in
+# the IBR export direction, with the scaled active power `explicit`.
+function _margin_value_rate(mon, V, dV, eq, explicit)
+    if haskey(mon, :rows)
+        x = _margin_eval(mon.rows, V)
+        m = abs(x)
+        return m, m > 0 ? real(conj(x) * _margin_eval(mon.rows, dV)) / m : 0.0
+    end
+    if mon.kind == "i_neutral"
+        x = 0.0im; dx = 0.0im
+        for k in mon.components
+            I, dI = _margin_coil_current(k, V, dV, eq, explicit)
+            x += I; dx += dI
+        end
+        m = abs(x)
+        return m, m > 0 ? real(conj(x) * dx) / m : 0.0
+    end
+    k = mon.component
+    p, q = eq._component_rows[k]
+    u = _fd_coil_voltage(V, p, q); a = abs(u)
+    a > 0 || return 0.0, 0.0
+    da = real(conj(u) * _fd_coil_voltage(dV, p, q)) / a
+    sbar, dsbar = _fd_conj_power_and_slope(eq.components[k], a, eq._closures[k])
+    S = abs(sbar)
+    S > 0 || return 0.0, 0.0
+    dS = real(conj(sbar) * (dsbar * da + get(explicit, k, 0.0))) / S
+    mon.kind == "s_coil" ? (S, dS) : (S / a, (dS * a - S * da) / a^2)
+end
+
+# The complex coil current I = s̄/ū (from the positive to the negative
+# terminal) and its rate along dV.
+function _margin_coil_current(k, V, dV, eq, explicit)
+    p, q = eq._component_rows[k]
+    u = _fd_coil_voltage(V, p, q); a = abs(u)
+    a > 0 || return 0.0im, 0.0im
+    du = _fd_coil_voltage(dV, p, q)
+    da = real(conj(u) * du) / a
+    sbar, dsbar = _fd_conj_power_and_slope(eq.components[k], a, eq._closures[k])
+    I = sbar / conj(u)
+    I, (dsbar * da + get(explicit, k, 0.0)) / conj(u) - I * conj(du) / conj(u)
 end
 
 _margin_eval(rows, V) = sum((r == 0 ? 0.0im : w * V[r] for (r, w) in rows); init=0.0im)
@@ -127,13 +278,12 @@ _margin_eval(rows, V) = sum((r == 0 ? 0.0im : w * V[r] for (r, w) in rows); init
 # First limit reached in each sense along the tangent dV.
 # A value within the profiler's violation tolerance of its limit is at the
 # limit (`at_limit`, delta 0), not past it: an OPF solves to that tolerance.
-function _margin_first_limits(mons, V, dV, horizon::Float64, tol)
+function _margin_first_limits(mons, V, dV, horizon::Float64, tol;
+                              eq=nothing, explicit=Dict{Int,Float64}())
     best = Dict{String,Tuple{Float64,Any}}("increase" => (Inf, nothing), "decrease" => (Inf, nothing))
     for mon in mons
-        x = _margin_eval(mon.rows, V)
-        m = abs(x)
+        m, dm = _margin_value_rate(mon, V, dV, eq, explicit)
         m > 0 || continue
-        dm = real(conj(x) * _margin_eval(mon.rows, dV)) / m
         isfinite(dm) && abs(dm) > eps(m) || continue
         for (sense, sgn) in (("increase", 1.0), ("decrease", -1.0))
             rate = sgn * dm                          # change of m per unit of Δλ in this sense
@@ -147,7 +297,8 @@ function _margin_first_limits(mons, V, dV, horizon::Float64, tol)
             sense == "decrease" && δ > 1 && continue
             δ < best[sense][1] || continue
             rec = copy(mon.record)
-            unit_kind = mon.kind == "i" ? "i_max" : "$(mon.kind)_$bound"
+            unit_kind = mon.kind in ("i", "i_xfmr", "i_coil", "i_neutral") ? "i_max" :
+                        mon.kind == "s_coil" ? "s_max" : "$(mon.kind)_$bound"
             merge!(rec, Dict{String,Any}("delta" => _json_number(δ),
                 "scale" => _json_number(1 + sgn * δ), "beyond_horizon" => δ > horizon,
                 "limit_kind" => unit_kind,
@@ -158,6 +309,23 @@ function _margin_first_limits(mons, V, dV, horizon::Float64, tol)
         end
     end
     Dict(k => v[2] for (k, v) in best)
+end
+
+# ∂S̄/∂λ held at fixed voltage, per component, for the coils a direction
+# scales itself: the IBR export direction scales the active power at the
+# setpoint of every IBR coil not curtailed by a binding Volt-watt cap.
+function _margin_explicit(eq::FrozenDispatchEquilibrium, net, direction::String)
+    out = Dict{Int,Float64}()
+    direction == "ibr_active_power" || return out
+    ibr_ids = _margin_ibr_ids(net)
+    for (k, (c, (p, q))) in enumerate(zip(eq.components, eq._component_rows))
+        startswith(c.load_id, "inj_") && c.load_id[5:end] in ibr_ids || continue
+        closure = eq._closures[k]
+        closure !== nothing && closure.p !== nothing && continue
+        all(t -> iszero(t.exponent), load_law_terms(c.p; constant_impedance=true)) || continue
+        out[k] = sum((t.coefficient for t in load_law_terms(c.p; constant_impedance=true)); init=0.0)
+    end
+    out
 end
 
 # The tangent dV/dλ along each stress direction, from the factorized
@@ -211,10 +379,11 @@ end
 
 function _operability_limit_margins(eq::FrozenDispatchEquilibrium, net::Dict{String,Any},
                                     V::AbstractVector{ComplexF64}, dirs, horizon::Float64,
-                                    tol=_solution_tolerances())
-    mons, n_unassessed = _margin_monitors(eq, net)
+                                    tol=_solution_tolerances(); xfmr_net::Dict{String,Any}=net)
+    mons, n_unassessed, n_xfmr, n_coil = _margin_monitors(eq, net; xfmr_net)
     block = Dict{String,Any}("status" => "assessed", "reason" => nothing,
         "n_limits" => length(mons), "n_lines_unassessed" => n_unassessed,
+        "n_transformers_unassessed" => n_xfmr, "n_coils_unassessed" => n_coil,
         "horizon" => horizon,
         "estimate" => "first-order extrapolation along the tangent at the solved point; " *
             "not a certified margin. delta is the change of the scaled quantity as a " *
@@ -233,7 +402,8 @@ function _operability_limit_margins(eq::FrozenDispatchEquilibrium, net::Dict{Str
                                "increase" => nothing, "decrease" => nothing, "reason" => d.reason)
         push!(block["directions"], rec)
         d.dV === nothing && continue
-        first_limits = _margin_first_limits(mons, V, d.dV, horizon, tol)
+        first_limits = _margin_first_limits(mons, V, d.dV, horizon, tol; eq,
+                                            explicit=_margin_explicit(eq, net, direction))
         rec["increase"] = first_limits["increase"]
         rec["decrease"] = first_limits["decrease"]
     end
@@ -323,7 +493,8 @@ function _operability_grid_strength(eq::FrozenDispatchEquilibrium, net::Dict{Str
         "scr_min" => Float64(opts["scr_min"]), "ibrs" => Dict{String,Any}[],
         "network" => "passive network with the loads removed; voltage sources are ideal, " *
             "so only the impedance modeled in the case counts",
-        "voltage_basis" => "nominal coil voltage where the case gives one, else the solved one")
+        "voltage_basis" => "nominal coil voltage where the case gives one, else the solved one",
+        "interaction" => nothing)
     ibr = get(net, "ibr", Dict())
     coils = Dict{String,Vector{Int}}()
     for (k, c) in enumerate(eq.components)
@@ -362,6 +533,7 @@ function _operability_grid_strength(eq::FrozenDispatchEquilibrium, net::Dict{Str
     # One small quadratic form per IBR over the reach of its terminals in the
     # factors, instead of a full solve each (`_quadratic_form`).
     R = _ReachLU(F)
+    pattern = Dict{String,Any}()      # per IBR: terminal pattern, coils, Z_ii, rating
     for id in sort!(collect(keys(coils)))
         dev = ibr[id]
         b = Dict{Int,ComplexF64}()
@@ -381,7 +553,10 @@ function _operability_grid_strength(eq::FrozenDispatchEquilibrium, net::Dict{Str
         end
         rec = Dict{String,Any}("ibr" => id, "bus" => string(get(dev, "bus", "")), "n_coils" => n,
             "z_thevenin_ohm" => nothing, "x_over_r" => nothing, "s_short_circuit_VA" => nothing,
-            "s_rated_VA" => complete ? rating : nothing, "scr" => nothing)
+            "s_rated_VA" => complete ? rating : nothing, "scr" => nothing,
+            "scr_interaction" => nothing, "strongest_neighbor" => nothing,
+            "section" => nothing, "section_transformers" => String[],
+            "neighbor_rating_weighted_VA" => nothing)
         push!(block["ibrs"], rec)
         filter!(kv -> !iszero(kv[2]), b)
         (n == 0 || isempty(b)) && continue
@@ -393,6 +568,128 @@ function _operability_grid_strength(eq::FrozenDispatchEquilibrium, net::Dict{Str
         ssc = vsq / abs(Z)                              # n coils, each V²/|Z|
         rec["s_short_circuit_VA"] = ssc
         complete && rating > 0 && (rec["scr"] = ssc / rating)
+        pattern[id] = (idx=idx, val=[b[i] for i in idx], n=n, z=Z,
+                       rating=complete && rating > 0 ? rating : nothing, rec=rec)
+    end
+    # IBRs without a usable Thevenin impedance (a zero coil voltage, or a
+    # zero or non-finite Z) are neither assessed nor neighbors.
+    block["interaction"] = _grid_strength_interaction!(pattern, F, length(active), opts;
+                                                       n_left_out=length(block["ibrs"]) - length(pattern))
+    # Feeder sections: the buses joined by lines and closed switches, so that
+    # transformers separate them. Units on one section share its impedance.
+    section, fed_by = _feeder_sections(net)
+    for rec in block["ibrs"]
+        sid = get(section, rec["bus"], rec["bus"])
+        rec["section"] = sid
+        rec["section_transformers"] = get(fed_by, sid, String[])
     end
     block
+end
+
+# Each bus's feeder section (named by its first bus in sorted order) and, per
+# section, the transformers with a terminal bus in it.
+function _feeder_sections(net)
+    parent = Dict{String,String}()
+    find(b) = (p = get!(parent, b, b); p == b ? b : (r = find(p); parent[b] = r; r))
+    unite(a, b) = ((ra, rb) = (find(a), find(b)); ra == rb || (ra < rb ? parent[rb] = ra : parent[ra] = rb))
+    for b in keys(get(net, "bus", Dict()))
+        find(String(b))
+    end
+    for kind in ("line", "switch"), (id, br) in get(net, kind, Dict())
+        br isa AbstractDict || continue
+        kind == "switch" && get(br, "open_switch", false) === true && continue
+        a = get(br, "bus_from", nothing); b = get(br, "bus_to", nothing)
+        a isa AbstractString && b isa AbstractString && unite(String(a), String(b))
+    end
+    section = Dict(b => find(b) for b in collect(keys(parent)))
+    fed_by = Dict{String,Vector{String}}()
+    for (_, sub) in get(net, "transformer", Dict())
+        sub isa AbstractDict || continue
+        for (tid, x) in sub
+            x isa AbstractDict || continue
+            buses = [get(x, k, nothing) for k in ("bus_from", "bus_to")]
+            for w in get(x, "windings", ())
+                w isa AbstractDict && push!(buses, get(w, "bus", nothing))
+            end
+            for b in unique(filter(b -> b isa AbstractString && haskey(section, b), buses))
+                push!(get!(fed_by, section[b], String[]), string(tid))
+            end
+        end
+    end
+    foreach(sort!, values(fed_by))
+    section, fed_by
+end
+
+# Multi-infeed interaction (CIGRE TB 364). With b_j the terminal pattern of
+# IBR j (unit vectors along its coil voltages) and n_j its coils, a current I
+# per coil injected by j changes the coil voltages of i by Z_ij·I on average,
+# Z_ij = conj(b_i)ᵀ Y⁻¹ b_j / n_i, and those of i by its own current Z_ii·I.
+# The voltage at i therefore moves by Z_ii·I_i + Σ_j Z_ij·I_j, and neighbor j
+# weighs in i's ratio with MIIF_ij = |Z_ij|/|Z_ii|: the voltage change at i
+# from a current at j, relative to the change from the same current at i (by
+# reciprocity, CIGRE's voltage change at j per 1 % step applied at i). The
+# ratios are per coil, so a neighbor counts with its rating per coil, S_j/n_j,
+# against i's S_i/n_i:
+#   scr_interaction_i = S_sc,i / (S_i + n_i Σ_{j≠i} MIIF_ij S_j/n_j)
+#                     = n_i V² / (|Z_ii| S_i + n_i Σ_{j≠i} |Z_ij| S_j/n_j),
+# which is CIGRE's S_sc,i / (S_i + Σ MIIF S_j) when every unit has as many
+# coils, and scr for a unit alone. One solve per rated IBR, in blocks.
+const _GRID_BLOCK_MEMORY = 2^28   # bytes for the right-hand sides and solutions of one block
+
+function _grid_strength_interaction!(pattern, F, m::Int, opts; n_left_out::Int=0)
+    out = Dict{String,Any}("status" => "not_assessed", "reason" => nothing,
+        "method" => "multi-infeed interaction factors |Z_ij|/|Z_ii| (CIGRE TB 364); " *
+                    "scr_interaction = S_sc / (S + Σ MIIF·S_neighbor)",
+        "n_unrated_ibrs" => count(p -> p.rating === nothing, values(pattern)),
+        "n_ibrs_left_out" => n_left_out)
+    ids = sort!(collect(keys(pattern)))
+    isempty(ids) && (out["reason"] = "no_ibr"; return out)
+    length(ids) > Int(opts["grid_strength_interaction_max_ibrs"]) &&
+        (out["reason"] = "ibr_budget_exceeded"; return out)
+    out["status"] = "assessed"
+    nI = length(ids)
+    load = zeros(nI)                                  # Σ_{j≠i} |Z_ij| S_j/n_j, then ÷ |Z_ii|
+    strongest = [(0.0, "") for _ in 1:nI]
+    rated = [j for j in 1:nI if pattern[ids[j]].rating !== nothing]
+    # Rows conj(b_i)/n_i: a block of solves X = Y⁻¹ [b_j …] gives every Z_ij
+    # of the block in one sparse-dense product.
+    Ir = Int[]; Jc = Int[]; Vv = ComplexF64[]
+    for (i, id) in enumerate(ids), (r, v) in zip(pattern[id].idx, pattern[id].val)
+        push!(Ir, i); push!(Jc, r); push!(Vv, conj(v) / pattern[id].n)
+    end
+    Bt = sparse(Ir, Jc, Vv, nI, m)
+    # Two dense complex m×width blocks (32 bytes per row and column): at most
+    # 64 columns, fewer where the network is large enough that they would
+    # pass _GRID_BLOCK_MEMORY.
+    width = clamp(min(length(rated), _GRID_BLOCK_MEMORY ÷ max(32m, 1)), 1, 64)
+    Bm = zeros(ComplexF64, m, width); X = zeros(ComplexF64, m, width)
+    for first_ in 1:width:length(rated)
+        js = rated[first_:min(first_ + width - 1, length(rated))]
+        w = length(js)
+        fill!(Bm, 0)
+        for (c, j) in enumerate(js), (i, v) in zip(pattern[ids[j]].idx, pattern[ids[j]].val)
+            Bm[i, c] = v
+        end
+        ldiv!(view(X, :, 1:w), F, view(Bm, :, 1:w))
+        M = abs.(Bt * view(X, :, 1:w))                 # |Z_ij|, i over all IBRs, j in the block
+        for (c, j) in enumerate(js)
+            M[j, c] = 0.0                              # not its own neighbor
+        end
+        load .+= M * [pattern[ids[j]].rating / pattern[ids[j]].n for j in js]
+        best, at = findmax(M; dims=2)
+        for i in 1:nI
+            best[i] > strongest[i][1] && (strongest[i] = (best[i], ids[js[at[i][2]]]))
+        end
+    end
+    for (i, id) in enumerate(ids)
+        p = pattern[id]; rec = p.rec
+        zi = abs(p.z)                                  # row i: MIIF_ij = |Z_ij|/|Z_ii|
+        load[i] *= p.n / zi                            # in i's own units: n_i Σ MIIF_ij S_j/n_j
+        rec["strongest_neighbor"] = strongest[i][2] == "" ? nothing :
+            Dict{String,Any}("ibr" => strongest[i][2], "miif" => strongest[i][1] / zi)
+        rec["neighbor_rating_weighted_VA"] = load[i]
+        p.rating === nothing && continue
+        rec["scr_interaction"] = rec["s_short_circuit_VA"] / (p.rating + load[i])
+    end
+    out
 end

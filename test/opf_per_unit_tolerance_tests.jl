@@ -27,6 +27,15 @@ const OPFTOL_TAP = 0.95
 # Relative offset of the current limit from the current the loads draw: the
 # limit is set this far inside (infeasible) or outside (feasible).
 const OPFTOL_LIMIT_OFFSET = 0.01
+# Offset of the witness that Ipopt's default `constr_viol_tol` (1e-4 pu)
+# accepts. Ipopt stalls at a point whose unscaled violation is about
+# 9.3e-3 pu per unit of offset, so at OPFTOL_LIMIT_OFFSET it is 9.3e-5 pu,
+# 7 % inside the tolerance: perturbing the limit by 1e-9 relative, as a
+# different CPU or BLAS can, flipped 1 to 7 solves in 100 to
+# LOCALLY_INFEASIBLE. At 0.1 % the violation is about 1e-5 pu, ten times
+# inside the tolerance, and the profiler still finds KCL breached by about
+# seven times its tolerance.
+const OPFTOL_ACCEPTED_OFFSET = 0.001
 const OPFTOL_DECK = joinpath(@__DIR__, "data", "pf_comparison", "pf_center_tap_loaded.dss")
 
 function opftol_net()
@@ -158,11 +167,16 @@ end
     @testset "solver_options restore Ipopt's default and the KCL violation" begin
         # With Ipopt's own default the case is reported solved at a point the
         # profiler finds in breach of Kirchhoff's current law: the residual
-        # the per-unit default removes.
-        res = solve_opf(tight; solver_options=(quiet...,
+        # the per-unit default removes. The witness is the limit
+        # OPFTOL_ACCEPTED_OFFSET below the drawn current, whose least
+        # violation sits well inside Ipopt's default (see the constant).
+        near = opftol_limited(net, (1 - OPFTOL_ACCEPTED_OFFSET) * cm)
+        @test solve_opf(near; solver_options=quiet)["termination_status"] in
+              PFSQ_REJECTED
+        res = solve_opf(near; solver_options=(quiet...,
             "constr_viol_tol" => PFSQ_IPOPT_DEFAULT_TOL))
         @test res["termination_status"] in SOLVED_STATUSES
-        @test opftol_kcl_ratio(tight, res) > 1
+        @test opftol_kcl_ratio(near, res) > 1
     end
 
     @testset "a limit above the drawn current still solves and holds KCL" begin

@@ -190,6 +190,15 @@ using TOML
     @test verification_recipe.expected_finding_codes == ["E.SOL.VOLT_VIOLATION"]
     @test all(file -> isfile(joinpath(root, String(file.path))), verification_recipe.files)
 
+    operability_recipe = by_id["recipe:verify_operability"]
+    @test operability_recipe.operation == "verify_solution"
+    @test operability_recipe.knowledge_ids == []
+    @test operability_recipe.fixture_ids == []
+    @test !haskey(operability_recipe, :contract_id)
+    @test operability_recipe.expected_status == "completed"
+    @test operability_recipe.expected_finding_codes == ["W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION"]
+    @test all(file -> isfile(joinpath(root, String(file.path))), operability_recipe.files)
+
     explanation_recipe = by_id["recipe:explain_finding"]
     @test explanation_recipe.operation == "explain_finding"
     @test explanation_recipe.knowledge_ids == []

@@ -565,7 +565,7 @@
             },
             "certificate_max_coils": {
               "type": "integer",
-              "default": 2000,
+              "default": 30000,
               "description": "The certificate needs one sparse solve per loaded coil; above this many coils it is not assessed (`certificate.reason = \"coil_budget_exceeded\"`)."
             },
             "certificate_grid": {
@@ -618,10 +618,15 @@
               "default": 100000,
               "description": "Skip the grid-strength stage when the case has more IBRs than this. Each IBR costs two sparse triangular solves restricted to the part of the factors its terminals reach, so the budget mainly bounds the length of the report (one row per IBR)."
             },
+            "grid_strength_interaction_max_ibrs": {
+              "type": "integer",
+              "default": 20000,
+              "description": "Skip the interaction between IBRs (the multi-infeed short-circuit ratio `scr_interaction`) when the case has more IBRs than this. It costs one sparse solve per rated IBR and one short product per pair of IBRs, so the pairs dominate on large fleets."
+            },
             "scr_min": {
               "type": "number",
               "default": 3.0,
-              "description": "Raise `W.SOL.OPERABILITY_WEAK_GRID` for an IBR whose short-circuit ratio is below this value."
+              "description": "Raise `W.SOL.OPERABILITY_WEAK_GRID`, once per feeder section, where IBRs have a short-circuit ratio below this value: the multi-infeed ratio `scr_interaction` where it is assessed, else the single-unit ratio `scr`."
             },
             "regulation_reserve": {
               "type": "boolean",

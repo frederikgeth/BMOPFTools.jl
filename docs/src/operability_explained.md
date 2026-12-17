@@ -246,8 +246,12 @@ regulation reserve reads only the case and the result.
 ```
 
 uses the Jacobian factorized for the regularity check. A monitored magnitude
-``m = |x(V)|`` (a voltage, or a conductor current, both linear in ``V``)
-changes at ``dm/d\lambda = \operatorname{Re}(\bar x\, dx/d\lambda)/|x|``,
+``m = |x(V)|`` (a voltage, or a line or transformer terminal current, all
+linear in ``V``) changes at
+``dm/d\lambda = \operatorname{Re}(\bar x\, dx/d\lambda)/|x|``. A generator
+or IBR coil's apparent power ``|\bar S(|u|)|`` and current
+``|\bar S(|u|)|/|u|`` move with the coil voltage ``u`` through its setpoint
+or droop law, and in the export direction with the scaled active power too,
 and reaches its limit after ``\Delta\lambda = (\text{limit} - m)/(dm/d\lambda)``
 to first order. The smallest ``\Delta\lambda`` in each sense names the first
 limit reached; a shrinkage larger than the whole quantity would reverse it,
@@ -266,9 +270,25 @@ alone, or the IBR export alone, from the solved point.
 network with the loads removed, gives its short-circuit power and, divided by
 its rating, its short-circuit ratio. A low ratio is a common screen for a
 weak connection. The check computes the ratio only: it does not model the
-controls or their response. The stage solves a steady-state circuit problem:
-it does not compute fault currents to a standard such as IEC 60909, and with
-ideal voltage sources it counts only the impedance in the case.
+controls or their response.
+Units on one feeder share its impedance, so each ratio alone overstates the
+strength. With ``Z_{ij}`` the coil-averaged transfer impedance from unit
+``j`` to unit ``i``, the voltage at ``i`` moves by
+``Z_{ii} I_i + \sum_{j \ne i} Z_{ij} I_j``. Neighbor ``j`` therefore weighs
+on ``i`` with the multi-infeed interaction factor (CIGRE TB 364)
+``\mathrm{MIIF}_{ij} = |Z_{ij}|/|Z_{ii}|``: the voltage change at ``i`` from
+a current at ``j``, relative to the change from the same current at ``i``.
+By reciprocity this is CIGRE's voltage change at ``j`` per voltage step
+applied at ``i``. A unit near the transformer feels every unit downstream of
+it in full; a unit at the far end feels an upstream neighbor only through the
+impedance they share. The interaction ratio
+``S_{sc,i} / (S_i + n_i \sum_{j \ne i} \mathrm{MIIF}_{ij} S_j / n_j)``
+counts each neighbor's rating per coil by it (``n`` is the number of coils,
+so a three-phase neighbor of a single-phase unit counts with the third of
+its rating on each phase), and equals the single-unit ratio for a unit alone.
+The stage solves a steady-state circuit problem: it does not compute fault
+currents to a standard such as IEC 60909, and with ideal voltage sources it
+counts only the impedance in the case.
 
 **Regulation reserve.** A solved point can be feasible and still leave no
 room to regulate: every tap at a bound, every generator or inverter at its

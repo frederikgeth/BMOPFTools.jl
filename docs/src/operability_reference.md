@@ -28,7 +28,7 @@ Start here. `summary` gathers the answers of every stage:
 | `status`, `tier`, `closure` | As in the block |
 | `first_limits` | One entry per direction and sense from `limit_margins`: `direction`, `sense`, `limit_kind`, `location`, `delta`, `scale`, `beyond_horizon`, `at_limit`, `violated` |
 | `certified_injection_scale` | `certificate.load_scale_lower_bound`: a scale of every voltage-dependent injection, generation included, not of the load alone |
-| `weakest_ibr`, `n_weak_ibrs` | The IBR with the lowest short-circuit ratio, and the number below `scr_min` |
+| `weakest_ibr`, `n_weak_ibrs`, `n_weak_sections` | The IBR with the lowest short-circuit ratio (`scr`: the multi-infeed ratio where assessed; `scr_single`: the single-unit ratio), the number below `scr_min`, and the number of feeder sections they are on |
 | `regulation` | Free taps and taps at a bound; coils that cannot inject or absorb more reactive power; saturated Volt-var laws |
 | `n_droop_laws_closed`, `n_droop_laws_frozen` | Droop laws on their modeled curves, and those held at their solved setpoints |
 
@@ -71,7 +71,7 @@ Jacobian is to a singular matrix, not a distance in voltage or loading.
 
 | Field | Meaning |
 |---|---|
-| `status` | `assessed`, or `not_assessed` with `reason`: `no_voltage_dependent_injection`, `coil_budget_exceeded` (more coils than `certificate_max_coils`), `no_load_equations_singular` or `zero_no_load_coil_voltage` |
+| `status` | `assessed`, or `not_assessed` with `reason`: `no_voltage_dependent_injection`, `coil_budget_exceeded` (more coils than `certificate_max_coils`; the solves, one per coil in blocks, run in parallel over Julia's threads), `no_load_equations_singular` or `zero_no_load_coil_voltage` |
 | `outcome` | `contains_candidate` (the solved point lies in a region that holds exactly one solution); `excludes_candidate`, when every region where the conditions hold leaves the solved point out by more than `certificate_exclusion_margin`, so it is another solution (`W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION`); `inconclusive` otherwise (`I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE`) |
 | `region` | The region that decides the outcome: `no_load_uniform` (within a fraction of the no-load coil voltages), or a shifted region `no_load`, `midpoint` or `candidate` (contains only) |
 | `radius`, `candidate_radius` | For `contains_candidate` in `no_load_uniform`, the smallest valid radius whose region contains the solved point; in a shifted region, its largest valid radius; for `excludes_candidate`, the largest valid radius. `candidate_radius` is the solved point's in `no_load_uniform` |
@@ -107,18 +107,29 @@ is the `load` direction of the limit margins.
 (see [Limit margins](@ref operability-margins)), or `null` when
 `solution.operability.limit_margins` is `false` or the point is singular.
 The limits are those the profiler checks: `v_min`/`v_max` (phase to earth),
-`vpn_min`/`vpn_max` and `vpp_min`/`vpp_max` on buses, and `i_max` per
-conductor at both ends of a line. Sequence-voltage, transformer, switch and
-line `s_max` limits are not included.
+`vpn_min`/`vpn_max` and `vpp_min`/`vpp_max` on buses; `i_max` per
+conductor at both ends of a line; transformer `i_max_from`/`i_max_to` per
+terminal (`wye_delta`, `delta_wye`, `center_tap`) or winding pair
+(`single_phase`), as winding currents (a neutral grounding impedance
+`r/x_neutral` is an earth branch outside them); and, for each generator and
+IBR, `s_max` per coil and `i_max` as the OPF limits it: the tightest entry for
+a device with one coil, `i_max[k]` for coil ``k`` otherwise, and a trailing
+entry `i_max[n + 1]` for the neutral return of a wye device with ``n \ge 2``
+coils. Sequence-voltage, switch, line `s_max` and transformer nameplate
+(`s_rating`) limits are not included, nor the currents of autotransformers,
+open-delta regulators and n-winding units, which the OPF reports per winding.
+The Yd and Dy magnetizing shunt is in the monitored terminal current but not
+in the current the OPF limits, an offset of the order of the no-load current.
 
 | Field | Meaning |
 |---|---|
 | `status` | `assessed`, or `not_assessed` with `reason` `no_limits` |
 | `n_limits`, `n_lines_unassessed` | Monitored quantities, and rated lines whose admittance or terminals could not be read |
+| `n_transformers_unassessed`, `n_coils_unassessed` | Rated transformers left out (a subtype whose reported currents are not terminal currents, or an unreadable primitive), and generator or IBR coils whose `i_max` has no entry for them |
 | `horizon` | `limit_margin_horizon` |
 | `directions` | `load` (every load scaled, its constant-impedance share included) and `ibr_active_power` (the active power of every IBR at its setpoint; an IBR curtailed by a closed Volt-watt cap does not scale) |
 | `directions[].scaled_active_power_W`, `n_coils`, `reason` | The active power scaled, the coils scaled, and `nothing_to_scale` or `tangent_not_finite` |
-| `directions[].increase`, `.decrease` | The first limit reached as the scaled quantity grows or shrinks, or `null`. `delta`: the change as a fraction of the solved value; `scale`: ``1 \pm`` `delta`; `beyond_horizon`: `delta` exceeds `horizon`, where the estimate only says the limit is far; `limit_kind` (for example `v_min`, `vpn_max`, `i_max`); the bus and terminal or pair, or the line, conductor and end; the solved `value`, the `limit`, the `sensitivity` ``dm/d\lambda``; `at_limit` (the value meets the limit within the profiler's `bound_violation_rtol`, as a binding OPF bound does; `delta` is 0) and `violated` (past the limit beyond that tolerance; `delta` is 0). A shrinkage above 1 would reverse the quantity and is not reported |
+| `directions[].increase`, `.decrease` | The first limit reached as the scaled quantity grows or shrinks, or `null`. `delta`: the change as a fraction of the solved value; `scale`: ``1 \pm`` `delta`; `beyond_horizon`: `delta` exceeds `horizon`, where the estimate only says the limit is far; `limit_kind` (for example `v_min`, `vpn_max`, `i_max`, `s_max`); the bus and terminal or pair, the line, conductor and end, the transformer, side, winding and terminal, or the generator or IBR, coil (or `neutral`) and terminal; the solved `value`, the `limit`, the `sensitivity` ``dm/d\lambda``; `at_limit` (the value meets the limit within the profiler's `bound_violation_rtol`, as a binding OPF bound does; `delta` is 0) and `violated` (past the limit beyond that tolerance; `delta` is 0). A shrinkage above 1 would reverse the quantity and is not reported |
 
 The values are first-order estimates, not certified margins
 (`I.SOL.OPERABILITY_LIMIT_MARGIN`).
@@ -134,7 +145,11 @@ The values are first-order estimates, not certified margins
 | `status` | `assessed`, or `not_assessed` with `reason`: `no_ibr`, `ibr_budget_exceeded` (more IBRs than `grid_strength_max_ibrs`) or `network_singular_without_loads` |
 | `ibrs[].z_thevenin_ohm`, `x_over_r` | The Thevenin impedance (`re`, `im` in ohms) and its X/R ratio |
 | `ibrs[].s_short_circuit_VA` | ``\sum_k V_k^2 / \lvert Z \rvert`` over the unit's coils, ``V_k`` the nominal coil voltage where the case gives one, else the solved one |
-| `ibrs[].s_rated_VA`, `scr` | The sum of `s_max` over the coils, and the short-circuit ratio (`W.SOL.OPERABILITY_WEAK_GRID` below `scr_min`) |
+| `ibrs[].s_rated_VA`, `scr` | The sum of `s_max` over the coils, and the single-unit short-circuit ratio |
+| `ibrs[].scr_interaction` | The multi-infeed short-circuit ratio ``S_{sc,i} / (S_i + n_i \sum_{j \ne i} \mathrm{MIIF}_{ij} S_j / n_j)`` with ``n`` the number of coils, never above `scr`; `W.SOL.OPERABILITY_WEAK_GRID` reads it, where assessed, against `scr_min` |
+| `ibrs[].section`, `section_transformers` | The unit's feeder section, named by its first bus in sorted order (the buses joined by lines and closed switches, so transformers separate sections), and the transformers with a terminal on it. `W.SOL.OPERABILITY_WEAK_GRID` is raised once per section with weak units |
+| `ibrs[].neighbor_rating_weighted_VA`, `strongest_neighbor` | ``n_i \sum_{j \ne i} \mathrm{MIIF}_{ij} S_j / n_j`` over the rated IBRs, and the neighbor with the largest interaction factor (`ibr`, `miif`) |
+| `interaction` | `null` when the stage is not assessed; otherwise `status` (`assessed`, or `not_assessed` with `reason` `no_ibr`, no IBR with a usable Thevenin impedance, or `ibr_budget_exceeded`, more IBRs than `grid_strength_interaction_max_ibrs`), `method`, `n_unrated_ibrs` (IBRs without `s_max` on every coil, which do not count as neighbors) and `n_ibrs_left_out` (IBRs without a usable Thevenin impedance, neither assessed nor neighbors) |
 
 ## Regulation reserve
 

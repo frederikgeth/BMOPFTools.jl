@@ -145,7 +145,7 @@ Acceptance tolerances and informational checks of `profile_solution` on a suppli
 | `solution.operability.iteration_rtol` | `0.0001` | float | — | The iterations stop when the singular-value estimate changes by less than this fraction between steps; `jacobian.converged` records whether it did, and an unconverged run is indeterminate. The step change is not the error: with clustered singular values the estimate keeps moving slowly, so the default is set for a screen against `near_singular_ratio`, not for digits. | — | `check_operability` |
 | `solution.operability.n_critical_buses` | `5` | integer | — | Number of buses listed in `critical_buses`, the buses that carry the largest share of the singular vector of the smallest singular value. | — | `check_operability` |
 | `solution.operability.certificate` | `true` | bool | — | `true` evaluates the fixed-point certificate around the no-load voltages when the operability check runs: whether the solved point is the only solution in a region that contains the no-load solution, and a lower bound on the uniform load scale up to which a solution persists there. | `I.SOL.OPERABILITY_NO_LOAD_CONNECTED`, `W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION`, `I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE` | `check_operability` |
-| `solution.operability.certificate_max_coils` | `2000` | integer | — | The certificate needs one sparse solve per loaded coil; above this many coils it is not assessed (`certificate.reason = "coil_budget_exceeded"`). | — | `check_operability` |
+| `solution.operability.certificate_max_coils` | `30000` | integer | — | The certificate needs one sparse solve per loaded coil; above this many coils it is not assessed (`certificate.reason = "coil_budget_exceeded"`). | — | `check_operability` |
 | `solution.operability.certificate_grid` | `400` | integer | — | Number of region radii tried, at k / certificate_grid of each no-load coil voltage, plus the candidate's own radius. A finer grid can only raise the load-scale lower bound. | — | `check_operability` |
 | `solution.operability.kantorovich` | `true` | bool | — | `true` evaluates Kantorovich's conditions around the solved point when the operability check runs: a solution within a stated per-unit distance of it, and no other within a larger one. Local: it does not identify the high-voltage solution. | `I.SOL.OPERABILITY_LOCAL_UNIQUENESS` | `check_operability` |
 | `solution.operability.kantorovich_max_size` | `2000000` | integer | — | The bound on the norm of the inverse Jacobian takes a sparse Cholesky factorization of JᵀJ, whose fill grows with the number of real coordinates (twice the number of free nodes); above this many coordinates the stage is not assessed (`kantorovich.reason = "size_budget_exceeded"`). | — | `check_operability` |
@@ -156,7 +156,8 @@ Acceptance tolerances and informational checks of `profile_solution` on a suppli
 | `solution.operability.limit_margin_horizon` | `0.5` | float | — | A limit margin larger than this fraction of the scaled quantity is reported with `beyond_horizon = true`: the first-order estimate's error grows with the square of the margin, so beyond it the value only says that the limit is far. A choice, not a derived bound. | `I.SOL.OPERABILITY_LIMIT_MARGIN` | `check_operability` |
 | `solution.operability.grid_strength` | `true` | bool | — | Report the Thevenin impedance, short-circuit power and short-circuit ratio of each IBR from the passive network with the loads removed; `false` skips it. Voltage sources are ideal, so only the impedance modeled in the case counts. | `W.SOL.OPERABILITY_WEAK_GRID` | `check_operability` |
 | `solution.operability.grid_strength_max_ibrs` | `100000` | integer | — | Skip the grid-strength stage when the case has more IBRs than this. Each IBR costs two sparse triangular solves restricted to the part of the factors its terminals reach, so the budget mainly bounds the length of the report (one row per IBR). | — | `check_operability` |
-| `solution.operability.scr_min` | `3` | float | — | Raise `W.SOL.OPERABILITY_WEAK_GRID` for an IBR whose short-circuit ratio is below this value. | `W.SOL.OPERABILITY_WEAK_GRID` | `check_operability` |
+| `solution.operability.grid_strength_interaction_max_ibrs` | `20000` | integer | — | Skip the interaction between IBRs (the multi-infeed short-circuit ratio `scr_interaction`) when the case has more IBRs than this. It costs one sparse solve per rated IBR and one short product per pair of IBRs, so the pairs dominate on large fleets. | `W.SOL.OPERABILITY_WEAK_GRID` | `check_operability` |
+| `solution.operability.scr_min` | `3` | float | — | Raise `W.SOL.OPERABILITY_WEAK_GRID`, once per feeder section, where IBRs have a short-circuit ratio below this value: the multi-infeed ratio `scr_interaction` where it is assessed, else the single-unit ratio `scr`. | `W.SOL.OPERABILITY_WEAK_GRID` | `check_operability` |
 | `solution.operability.regulation_reserve` | `true` | bool | — | Report which voltage-regulating devices can still act: the position of each free tap in its range, the reactive and active power each generator and IBR coil can still inject, absorb, shed or add (up to `p_max` or a lower Volt-watt cap), the limits that bind, and whether a Volt-var law is responsive, in its deadband or beyond its curve; `false` skips it. | `I.SOL.OPERABILITY_REGULATION_RESERVE` | `check_operability` |
 | `solution.operability.reserve_rtol` | `0.001` | float | — | A tap bound binds within this fraction of the tap range; an IBR bound binds within this fraction of the coil's largest rating or bound (at least 1 W or var). | `I.SOL.OPERABILITY_REGULATION_RESERVE` | `check_operability` |
 
@@ -330,7 +331,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `W.SOL.JACOBIAN_SINGULAR` | `solution.operability.enabled`, `solution.operability.singular_rtol` |
 | `W.SOL.OPERABILITY_INDETERMINATE` | `solution.operability.enabled` |
 | `W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION` | `solution.operability.certificate`, `solution.operability.certificate_exclusion_margin` |
-| `W.SOL.OPERABILITY_WEAK_GRID` | `solution.operability.grid_strength`, `solution.operability.scr_min` |
+| `W.SOL.OPERABILITY_WEAK_GRID` | `solution.operability.grid_strength`, `solution.operability.grid_strength_interaction_max_ibrs`, `solution.operability.scr_min` |
 
 ## Retired keys
 
@@ -638,8 +639,10 @@ n_critical_buses = 5
 # Fixed-point certificate around the no-load voltages (W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION,
 # I.SOL.OPERABILITY_NO_LOAD_CONNECTED, I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE)
 certificate = true
-# Skip it above this many loaded coils: one sparse solve per coil
-certificate_max_coils = 2000
+# Skip it above this many loaded coils: one sparse solve per coil, in blocks
+# spread over Julia's threads (24 582 coils on a 36 596-node feeder: 12 s on
+# one thread)
+certificate_max_coils = 30000
 # Region radii tried, as fractions k/certificate_grid of the no-load coil voltage
 certificate_grid = 400
 # Newton–Kantorovich local uniqueness around the solved point (I.SOL.OPERABILITY_LOCAL_UNIQUENESS)
@@ -669,6 +672,9 @@ limit_margin_horizon = 0.5
 grid_strength = true
 # Skip it above this many IBRs (one report row per IBR)
 grid_strength_max_ibrs = 100000
+# Interaction between IBRs (multi-infeed short-circuit ratio): one sparse
+# solve per rated IBR and one product per pair of IBRs; skip above this many
+grid_strength_interaction_max_ibrs = 20000
 # Flag a connection whose short-circuit ratio is below this value
 scr_min = 3.0
 # Taps and IBRs at their limits, and Volt-var laws beyond their curve

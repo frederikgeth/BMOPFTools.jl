@@ -24,7 +24,9 @@ To have [`profile_solution`](@ref) report it in the verdict, set
 file (see [Tune profiler thresholds](@ref howto-thresholds)), or pass a result
 that carries an `operability` block. Through the JSON interface and the MCP
 server, pass `operability = true` to
-[`execute_solution_verification`](@ref) or `bmopf_verify_solution`.
+[`execute_solution_verification`](@ref) or `bmopf_verify_solution`; on the
+command line, add `--operability` to `bin/bmopf verify-solution`. The recipe
+`recipes/verify_operability` runs it on the two roots of one load.
 
 ## Read the result
 
@@ -131,11 +133,11 @@ line impedance and the load:
 
 ## Read the limit margins
 
-`limit_margins` says which voltage or line-current limit the solved point
-reaches first when the load grows or shrinks, or the IBR export does, and
-after what fraction of the solved value. Declare the limits on the case
-(`v_min`/`v_max`, `vpn_*`, `vpp_*` on buses, `i_max` on lines), then read the
-first limit in each sense:
+`limit_margins` says which limit the solved point reaches first when the
+load grows or shrinks, or the IBR export does, and after what fraction of the
+solved value. Declare the limits on the case (`v_min`/`v_max`, `vpn_*`,
+`vpp_*` on buses, `i_max` on lines and transformers, `s_max` and `i_max` on
+generators and IBRs), then read the first limit in each sense:
 
 ```@example operability
 net["bus"]["l"]["v_min"] = [190.0]
@@ -175,7 +177,8 @@ pv_result = result(V_pv)
 pv_result["ibr"] = Dict{String,Any}("pv" => Dict{String,Any}("a" => Dict{String,Any}("pg" => P, "qg" => Q)))
 pv = check_operability(pv_net, pv_result)
 export_ = only(d for d in pv["limit_margins"]["directions"] if d["direction"] == "ibr_active_power")
-@assert export_["increase"]["limit_kind"] == "v_max" && !export_["increase"]["violated"]
+@assert export_["increase"]["limit_kind"] == "s_max" && !export_["increase"]["violated"]
+@assert export_["increase"]["delta"] ≈ 7_000.0 / 6_000.0 - 1   # |S| = P(1 + δ) at Q = 0
 coil = only(pv["regulation_reserve"]["coils"])
 @assert coil["q_absorb_reserve_var"] ≈ 3_000.0   # q_min binds before the rating circle √(7000² − 6000²)
 (first_limit = export_["increase"]["limit_kind"], extra_export = export_["increase"]["delta"],
@@ -186,8 +189,10 @@ coil = only(pv["regulation_reserve"]["coils"])
 pv["summary"]["headline"]
 ```
 
-The export can grow by that fraction before bus `l` reaches 245 V. The unit
-can still absorb 3 kvar to pull the voltage down, its `q_min`; the rating
+The unit's own rating binds first: at Q = 0 its apparent power is the
+export, so 7 kVA is reached after 1/6 more, before bus `l` reaches 245 V.
+Raise `s_max` and the first limit becomes the bus voltage. The unit can
+still absorb 3 kvar to pull the voltage down, its `q_min`; the rating
 circle would allow 3.6 kvar at 6 kW. The short-circuit ratio counts only the
 line impedance, since the source is ideal.
 
@@ -195,8 +200,11 @@ line impedance, since the source is ideal.
 
 `grid_strength["ibrs"]` gives, for each IBR, the Thevenin impedance of the
 passive network seen by the unit, its short-circuit power and its
-short-circuit ratio (`scr`). Below `scr_min` (3 by default) the check raises
-`W.SOL.OPERABILITY_WEAK_GRID`. Voltage sources are ideal, so the ratio counts
+short-circuit ratio (`scr`), and the multi-infeed ratio (`scr_interaction`)
+that also counts its neighbors. When units fall below `scr_min` (3 by
+default) the check raises `W.SOL.OPERABILITY_WEAK_GRID` once per feeder
+section (`section`: the buses joined by lines and closed switches), naming the
+weakest unit and the number of weak ones. Voltage sources are ideal, so the ratio counts
 only the impedance in the case: model the upstream network (a line from the
 source bus with the upstream impedance) for a realistic value.
 
