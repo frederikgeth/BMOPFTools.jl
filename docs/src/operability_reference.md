@@ -110,21 +110,26 @@ The limits are those the profiler checks: `v_min`/`v_max` (phase to earth),
 `vpn_min`/`vpn_max` and `vpp_min`/`vpp_max` on buses; `i_max` per
 conductor at both ends of a line; transformer `i_max_from`/`i_max_to` per
 terminal (`wye_delta`, `delta_wye`, `center_tap`) or winding pair
-(`single_phase`); and, for each generator and IBR coil, `s_max` and the
-conductor's `i_max` (not on a delta coil, whose current is not a conductor
-current). Sequence-voltage, switch, line `s_max` and transformer nameplate
+(`single_phase`), as winding currents (a neutral grounding impedance
+`r/x_neutral` is an earth branch outside them); and, for each generator and
+IBR, `s_max` per coil and `i_max` as the OPF limits it: the tightest entry for
+a device with one coil, `i_max[k]` for coil ``k`` otherwise, and a trailing
+entry `i_max[n + 1]` for the neutral return of a wye device with ``n \ge 2``
+coils. Sequence-voltage, switch, line `s_max` and transformer nameplate
 (`s_rating`) limits are not included, nor the currents of autotransformers,
 open-delta regulators and n-winding units, which the OPF reports per winding.
+The Yd and Dy magnetizing shunt is in the monitored terminal current but not
+in the current the OPF limits, an offset of the order of the no-load current.
 
 | Field | Meaning |
 |---|---|
 | `status` | `assessed`, or `not_assessed` with `reason` `no_limits` |
 | `n_limits`, `n_lines_unassessed` | Monitored quantities, and rated lines whose admittance or terminals could not be read |
-| `n_transformers_unassessed`, `n_coils_unassessed` | Rated transformers left out (a subtype whose reported currents are not terminal currents, or an unreadable primitive), and delta generator or IBR coils whose `i_max` is not monitored |
+| `n_transformers_unassessed`, `n_coils_unassessed` | Rated transformers left out (a subtype whose reported currents are not terminal currents, or an unreadable primitive), and generator or IBR coils whose `i_max` has no entry for them |
 | `horizon` | `limit_margin_horizon` |
 | `directions` | `load` (every load scaled, its constant-impedance share included) and `ibr_active_power` (the active power of every IBR at its setpoint; an IBR curtailed by a closed Volt-watt cap does not scale) |
 | `directions[].scaled_active_power_W`, `n_coils`, `reason` | The active power scaled, the coils scaled, and `nothing_to_scale` or `tangent_not_finite` |
-| `directions[].increase`, `.decrease` | The first limit reached as the scaled quantity grows or shrinks, or `null`. `delta`: the change as a fraction of the solved value; `scale`: ``1 \pm`` `delta`; `beyond_horizon`: `delta` exceeds `horizon`, where the estimate only says the limit is far; `limit_kind` (for example `v_min`, `vpn_max`, `i_max`, `s_max`); the bus and terminal or pair, the line, conductor and end, the transformer, side, winding and terminal, or the generator or IBR, coil and terminal; the solved `value`, the `limit`, the `sensitivity` ``dm/d\lambda``; `at_limit` (the value meets the limit within the profiler's `bound_violation_rtol`, as a binding OPF bound does; `delta` is 0) and `violated` (past the limit beyond that tolerance; `delta` is 0). A shrinkage above 1 would reverse the quantity and is not reported |
+| `directions[].increase`, `.decrease` | The first limit reached as the scaled quantity grows or shrinks, or `null`. `delta`: the change as a fraction of the solved value; `scale`: ``1 \pm`` `delta`; `beyond_horizon`: `delta` exceeds `horizon`, where the estimate only says the limit is far; `limit_kind` (for example `v_min`, `vpn_max`, `i_max`, `s_max`); the bus and terminal or pair, the line, conductor and end, the transformer, side, winding and terminal, or the generator or IBR, coil (or `neutral`) and terminal; the solved `value`, the `limit`, the `sensitivity` ``dm/d\lambda``; `at_limit` (the value meets the limit within the profiler's `bound_violation_rtol`, as a binding OPF bound does; `delta` is 0) and `violated` (past the limit beyond that tolerance; `delta` is 0). A shrinkage above 1 would reverse the quantity and is not reported |
 
 The values are first-order estimates, not certified margins
 (`I.SOL.OPERABILITY_LIMIT_MARGIN`).

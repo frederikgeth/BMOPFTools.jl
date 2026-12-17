@@ -140,13 +140,18 @@ function _margin_transformer_monitors!(mons, eq, net, row)
         for (tid, x) in sub
             x isa AbstractDict || continue
             rated = any(f -> get(x, f, nothing) isa AbstractVector && !isempty(x[f]),
-                        ("i_max_from", "i_max_to"))
+                        ("i_max_from", "i_max_to")) ||
+                    any(w -> w isa AbstractDict && get(w, "i_max", nothing) isa AbstractVector &&
+                             !isempty(w["i_max"]), get(x, "windings", ()))
             rated || continue
             if !(subtype in ("single_phase", "wye_delta", "delta_wye", "center_tap"))
                 n_unassessed += 1; continue
             end
+            # The OPF limits the winding currents; a neutral grounding
+            # impedance (r/x_neutral) is an earth branch outside them.
+            xw = filter(kv -> !startswith(kv[1], "r_neutral_") && !startswith(kv[1], "x_neutral_"), x)
             nodes, Y = try
-                transformer_yprim(x, subtype; neutral_labels=labels)
+                transformer_yprim(xw, subtype; neutral_labels=labels)
             catch err
                 err isa ArgumentError || rethrow()
                 n_unassessed += 1; continue
@@ -176,35 +181,48 @@ function _margin_transformer_monitors!(mons, eq, net, row)
     n_unassessed
 end
 
-# Generator and IBR coils: the current |S̄(|u|)|/|u| against the conductor's
-# i_max and the apparent power |S̄(|u|)| against s_max. Both move with the coil
-# voltage through the frozen setpoint or the closed droop law, and the IBR
-# export direction scales the active power at its setpoint as well. A delta
-# coil's current is not a conductor current: its i_max is not monitored.
+# Generator and IBR coils: the current |S̄(|u|)|/|u| against `i_max` and the
+# apparent power |S̄(|u|)| against `s_max`, as the OPF limits them: a device
+# with one coil (single-phase, or a delta across two terminals) against the
+# tightest `i_max` entry, otherwise coil k against `i_max[k]`, and a trailing
+# entry `i_max[n + 1]` against the neutral return of a wye device's n ≥ 2
+# coils. All move with the coil voltages through the frozen setpoints or the
+# closed droop laws, and the IBR export direction scales the active power at
+# the setpoints as well. Returns the number of coils left out (a device whose
+# `i_max` has no entry for the coil).
 function _margin_coil_monitors!(mons, eq, net)
     n_unassessed = 0
+    coils = Dict{Tuple{String,String},Vector{Int}}()
     for (k, c) in enumerate(eq.components)
         startswith(c.load_id, "inj_") || continue
         id = c.load_id[5:end]
         family = haskey(get(net, "generator", Dict()), id) ? "generator" :
                  haskey(get(net, "ibr", Dict()), id) ? "ibr" : nothing
-        family === nothing && continue
+        family === nothing || push!(get!(coils, (family, id), Int[]), k)
+    end
+    for ((family, id), ks) in sort!(collect(coils); by=first)
         dev = net[family][id]
-        tm = Vector{String}(get(dev, "terminal_map", String[]))
         num(key, i) = (v = _rating_at(get(dev, key, nothing), i); v isa Real ? Float64(v) : nothing)
-        rec() = Dict{String,Any}(family => string(id), "coil" => c.index, "terminal" => c.positive[2])
-        smax = num("s_max", c.index)
-        smax === nothing || push!(mons, (kind="s_coil", record=rec(), component=k, lo=nothing, hi=smax))
-        get(dev, "i_max", nothing) === nothing && continue
-        if c.configuration == "DELTA"
-            n_unassessed += 1; continue
+        imaxs = get(dev, "i_max", nothing)
+        imaxs isa AbstractVector || (imaxs = nothing)
+        for k in ks
+            c = eq.components[k]
+            rec = Dict{String,Any}(family => string(id), "coil" => c.index, "terminal" => c.positive[2])
+            smax = num("s_max", c.index)
+            smax === nothing || push!(mons, (kind="s_coil", record=rec, component=k, lo=nothing, hi=smax))
+            imaxs === nothing && continue
+            imax = length(ks) == 1 ?
+                minimum((Float64(v) for v in imaxs if v isa Real); init=Inf) : num("i_max", c.index)
+            (imax === nothing || !isfinite(imax)) && (n_unassessed += 1; continue)
+            push!(mons, (kind="i_coil", record=copy(rec), component=k, lo=nothing, hi=imax))
         end
-        pos = findfirst(==(c.positive[2]), tm)
-        imax = c.configuration == "SINGLE_PHASE" ?
-            minimum(Float64(v) for v in dev["i_max"] if v isa Real; init=Inf) :
-            (pos === nothing ? nothing : num("i_max", pos))
-        (imax === nothing || !isfinite(imax)) && continue
-        push!(mons, (kind="i_coil", record=rec(), component=k, lo=nothing, hi=imax))
+        # The neutral return of a wye device: minus the sum of its coil currents.
+        n = length(ks)
+        (imaxs !== nothing && n >= 2 && length(imaxs) == n + 1 && imaxs[end] isa Real) || continue
+        cs = [eq.components[k] for k in ks]
+        all(c -> c.configuration != "DELTA", cs) && length(unique(c.negative for c in cs)) == 1 || continue
+        push!(mons, (kind="i_neutral", record=Dict{String,Any}(family => string(id), "coil" => "neutral",
+                     "terminal" => cs[1].negative[2]), components=ks, lo=nothing, hi=Float64(imaxs[end])))
     end
     n_unassessed
 end
@@ -218,6 +236,15 @@ function _margin_value_rate(mon, V, dV, eq, explicit)
         m = abs(x)
         return m, m > 0 ? real(conj(x) * _margin_eval(mon.rows, dV)) / m : 0.0
     end
+    if mon.kind == "i_neutral"
+        x = 0.0im; dx = 0.0im
+        for k in mon.components
+            I, dI = _margin_coil_current(k, V, dV, eq, explicit)
+            x += I; dx += dI
+        end
+        m = abs(x)
+        return m, m > 0 ? real(conj(x) * dx) / m : 0.0
+    end
     k = mon.component
     p, q = eq._component_rows[k]
     u = _fd_coil_voltage(V, p, q); a = abs(u)
@@ -228,6 +255,19 @@ function _margin_value_rate(mon, V, dV, eq, explicit)
     S > 0 || return 0.0, 0.0
     dS = real(conj(sbar) * (dsbar * da + get(explicit, k, 0.0))) / S
     mon.kind == "s_coil" ? (S, dS) : (S / a, (dS * a - S * da) / a^2)
+end
+
+# The complex coil current I = s̄/ū (from the positive to the negative
+# terminal) and its rate along dV.
+function _margin_coil_current(k, V, dV, eq, explicit)
+    p, q = eq._component_rows[k]
+    u = _fd_coil_voltage(V, p, q); a = abs(u)
+    a > 0 || return 0.0im, 0.0im
+    du = _fd_coil_voltage(dV, p, q)
+    da = real(conj(u) * du) / a
+    sbar, dsbar = _fd_conj_power_and_slope(eq.components[k], a, eq._closures[k])
+    I = sbar / conj(u)
+    I, (dsbar * da + get(explicit, k, 0.0)) / conj(u) - I * conj(du) / conj(u)
 end
 
 _margin_eval(rows, V) = sum((r == 0 ? 0.0im : w * V[r] for (r, w) in rows); init=0.0im)
@@ -254,7 +294,7 @@ function _margin_first_limits(mons, V, dV, horizon::Float64, tol;
             sense == "decrease" && δ > 1 && continue
             δ < best[sense][1] || continue
             rec = copy(mon.record)
-            unit_kind = mon.kind in ("i", "i_xfmr", "i_coil") ? "i_max" :
+            unit_kind = mon.kind in ("i", "i_xfmr", "i_coil", "i_neutral") ? "i_max" :
                         mon.kind == "s_coil" ? "s_max" : "$(mon.kind)_$bound"
             merge!(rec, Dict{String,Any}("delta" => _json_number(δ),
                 "scale" => _json_number(1 + sgn * δ), "beyond_horizon" => δ > horizon,

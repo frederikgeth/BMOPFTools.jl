@@ -252,7 +252,8 @@ function _summary_place(r)
     haskey(r, "transformer") &&
         return "transformer $(r["transformer"]) $(r["side"]) winding $(r["winding"]) ($(r["terminal"]))"
     for family in ("generator", "ibr")
-        haskey(r, family) && return "$family $(r[family]) coil $(r["coil"]) ($(r["terminal"]))"
+        haskey(r, family) && return r["coil"] == "neutral" ? "$family $(r[family]) neutral ($(r["terminal"]))" :
+            "$family $(r[family]) coil $(r["coil"]) ($(r["terminal"]))"
     end
     "bus $(r["bus"]) $(get(r, "terminal", get(r, "pair", "")))"
 end
