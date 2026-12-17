@@ -1,0 +1,179 @@
+# [Operability of a solved point](@id operability-explained)
+
+An optimal power flow returns voltages, currents and setpoints that satisfy
+the model's equations and limits at one point. An engineer who dispatches
+those setpoints wants to know more: if the network settles under these
+setpoints, does it settle at this point, and how close is this point to
+voltage collapse? This page is for readers who want the formulation behind
+[`check_operability`](@ref), what each of its results establishes and what it
+does not. For the steps on a case of your own, see
+[Check the operability of a solution](@ref howto-operability).
+
+## The equations being checked
+
+The OPF chooses setpoints. Once they are fixed, the network has fewer
+unknowns than the OPF had: the voltages at the nodes that no source fixes.
+The check freezes the dispatch:
+
+- each generator and inverter-based resource (`ibr`) becomes a constant-power
+  injection at its solved setpoint, on each of its coils;
+- each free tap is held at its solved value;
+- loads keep their voltage laws (constant power, current or impedance, ZIP,
+  exponential);
+- the voltage-source terminals and the declared neutral of the source bus are
+  fixed at the source reference.
+
+The result is a set of steady-state circuit equations, the
+[frozen-dispatch equilibrium](@ref BMOPFTools.frozen_dispatch_equilibrium).
+In the free node voltages ``V`` (V), with ``Y`` the nodal admittance matrix
+of the network and the constant-impedance share of the loads (S), the current
+balance at each free node is
+
+```math
+F(V) = (Y V)_\text{free} + \sum_c C_c^\top \,\frac{\overline{S_c(|u_c|)}}{\overline{u_c}} = 0,
+```
+
+where ``u_c = C_c V`` is the voltage across coil ``c`` of a voltage-dependent
+injection and ``S_c(|u_c|)`` its complex power (VA) at that voltage, without
+the constant-impedance share. The OPF voltages are a candidate solution of
+these equations; no power flow is solved. A control law that would move a
+setpoint with voltage, such as Volt-var, is frozen at its solved value, and
+the result lists the IBRs concerned.
+
+The check first evaluates ``F`` at the reported voltages, row by row, against
+the nodal-balance tolerance of the profiler. When a row fails, the reported
+voltages do not solve these equations and the check stops as
+`indeterminate`: a Jacobian there would describe another operating point.
+
+## Three kinds of evidence
+
+The check reports a tier: the strongest of three statements that it could
+establish in Float64 arithmetic.
+
+| Tier | What holds | What it does not establish |
+|---|---|---|
+| `local_regularity` | The Jacobian of ``F`` is nonsingular at the solved point, so the point is a locally isolated solution | Which solution the point is; any margin to collapse |
+| `local_uniqueness` | Kantorovich's conditions hold around the solved point: a solution exists within a stated distance of it, and no other solution lies within a larger stated distance | Which solution it is; a margin along any stress direction |
+| `no_load_connected` | A fixed-point map is a self-map and a contraction on a region around the no-load voltages that contains the solved point: the point is the only solution in a region that also contains the no-load solution | Behavior outside the region or under another load or control model |
+
+A failed sufficient condition never lowers the evidence below what another
+test established, and it never shows that the network has no operating point.
+
+### Local regularity
+
+The Jacobian ``J`` of ``F`` in the real and imaginary parts of ``V`` is
+assembled analytically. Each coil contributes a 2×2 real block from the
+Wirtinger derivatives of its current ``\overline{S(a)}/\overline{u}``,
+``a = |u|``:
+
+```math
+\frac{\partial i}{\partial u} = \frac{\overline{S}'(a)}{2a}, \qquad
+\frac{\partial i}{\partial \overline{u}} =
+  \frac{\overline{S}'(a)\,u}{2a\,\overline{u}} - \frac{\overline{S}(a)}{\overline{u}^2}.
+```
+
+One sparse LU factorization gives regularity. Inverse iteration with that
+factorization estimates the smallest singular value ``\sigma_\min``, as Löf
+et al. (1992) proposed for voltage-stability indices. Because ``\sigma_\min``
+changes with the coordinates, the check reports it in per unit of the case's
+classic voltage bases and a stated power base, and compares it with the
+smallest singular value of the linear part alone (the network and the
+constant-impedance loads). The ratio is 0 at a singular point such as the
+nose; in a case with one voltage base it does not depend on the bases.
+
+Regularity does not identify the branch. In a two-bus case with a
+constant-power load, both solutions of the quadratic in ``|V|^2`` are regular
+below the nose, and the low-voltage one can show the larger ratio. The book
+records this as PSK-000020.
+
+### Local uniqueness
+
+Kantorovich's theorem turns a regular Jacobian into a statement about a ball.
+With ``\eta`` the size of the Newton correction at the solved point,
+``\beta`` the ∞-norm of ``J^{-1}`` there, and ``\gamma`` a Lipschitz constant of
+``J`` on a ball of radius ``R``, the condition ``h = \beta\gamma\eta \le 1/2``
+gives a solution within ``r_0 = (1 - \sqrt{1-2h})/(\beta\gamma)`` of the solved
+point and no other within ``\min(r_1, R)``,
+``r_1 = (1 + \sqrt{1-2h})/(\beta\gamma)``. The distances are in per unit of the
+voltage bases. Only the voltage-dependent injections make ``J`` vary, so
+``\gamma`` is bounded term by term of their load laws. ``\beta`` needs one
+sparse solve per real coordinate, so the check skips it above
+`kantorovich_max_size`.
+
+The statement is local. On the two-bus case both solutions satisfy the
+conditions, each with a uniqueness ball that leaves the other out, so local
+uniqueness, like regularity, does not identify the branch.
+
+The existence radius ``r_0`` answers a second question: how far the reported
+voltages are from an exact solution of the frozen-dispatch equations.
+
+### Connected to no load
+
+The certificate works in the voltages of the loaded coils. With ``W`` their
+voltages when only the network and the constant-impedance loads are present,
+and ``K = C Y_{ff}^{-1} C^\top`` the coil-space impedance, a solution
+satisfies ``u = W - K\, i(u)``. On the region where every coil voltage lies
+within a fraction ``\rho`` of its no-load value, the map is a self-map and a
+contraction when, for every coil ``c``,
+
+```math
+\sum_d |K_{cd}|\, \bar I_d(\rho) \le \rho\,|W_c|, \qquad
+\sum_d |K_{cd}|\, L_d(\rho)\, |W_d| < |W_c|,
+```
+
+where ``\bar I_d`` and ``L_d`` bound the current of coil ``d`` and its Lipschitz
+constant over the annulus the region allows. Banach's fixed-point theorem
+then gives exactly one solution in the region. These are the conditions of
+Bolognani and Zampieri (2016) and, for multiphase wye and delta loads,
+Bernstein et al. (2018), with the bounds taken term by term so that they hold
+for ZIP and exponential laws of any exponent.
+
+Both conditions scale with a uniform factor ``\lambda`` on every
+voltage-dependent injection, so the check also reports the largest
+``\lambda`` for which they hold on one region: for every scale up to it, a
+unique solution persists in that region. This is a lower bound on the
+loadability in that direction, not an estimate of it. When the conditions
+hold and the solved point lies beyond every region where they hold, by more
+than `certificate_exclusion_margin` (0.1 % of each no-load coil voltage by
+default), the regions hold another solution, and the solved point is not the
+one connected to no load. Closer than that, the solved point may approximate
+the certified solution within the residual tolerance, and the outcome is
+inconclusive.
+
+On a two-bus case with line impedance ``z`` and load ``s`` the conditions hold
+exactly when ``4\lambda|z||s| < V_0^2``. The nose lies at
+``\lambda = V_0^2 / (2|z||s|(1 + \cos\varphi))``, with ``\varphi`` the angle
+between ``z`` and ``s``, so the certificate reaches ``(1 + \cos\varphi)/2`` of
+the nose loading: 99.4 % on the example of the how-to guide, less when the
+load and line angles differ more. Between that threshold and the nose a
+solution exists and the certificate is inconclusive (PSK-000021).
+
+## Sensitivity to load
+
+The tangent ``\mathrm{d}V/\mathrm{d}\lambda = -J^{-1}\,\partial F/\partial
+\lambda`` reuses the factorization. It reports the largest per-unit voltage
+change per unit of uniform scale and the bus where it occurs. It grows
+without bound toward the nose. It is a first-order sensitivity at the solved
+point, not a margin.
+
+## What the check does not do
+
+- It does not solve a power flow or continue a solution toward the nose.
+- It does not model controllers that move a setpoint with voltage; those
+  setpoints are frozen.
+- It does not assess dynamic or small-signal stability, protection, or
+  operation at any other loading than the one solved, except through the
+  load-scale lower bound.
+- Its arithmetic is Float64. "Holds" means that the sufficient condition holds
+  with Float64 evaluation of the bounds, not a rounding-verified certificate.
+
+## References
+
+- P. A. Löf, T. Smed, G. Andersson and D. J. Hill, "Fast calculation of a
+  voltage stability index," *IEEE Trans. Power Systems*, 7(1), 1992.
+- S. Bolognani and S. Zampieri, "On the existence and linear approximation of
+  the power flow solution in power distribution networks," *IEEE Trans. Power
+  Systems*, 31(1), 2016.
+- A. Bernstein, C. Wang, E. Dall'Anese, J.-Y. Le Boudec and C. Zhao, "Load
+  flow in multiphase distribution networks: existence, uniqueness,
+  non-singularity and linear models," *IEEE Trans. Power Systems*, 33(6), 2018.
