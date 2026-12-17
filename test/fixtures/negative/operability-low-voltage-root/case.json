@@ -1,0 +1,67 @@
+{
+    "voltage_source": {
+        "vs": {
+            "v_magnitude": [
+                230
+            ],
+            "terminal_map": [
+                "a"
+            ],
+            "bus": "s",
+            "v_angle": [
+                0
+            ]
+        }
+    },
+    "line": {
+        "l1": {
+            "R_series_1_1": 0.5,
+            "bus_from": "s",
+            "bus_to": "l",
+            "terminal_map_from": [
+                "a"
+            ],
+            "terminal_map_to": [
+                "a"
+            ],
+            "X_series_1_1": 0.3
+        }
+    },
+    "load": {
+        "ld": {
+            "p_nom": [
+                10000
+            ],
+            "model": "constant_power",
+            "q_nom": [
+                4000
+            ],
+            "terminal_map": [
+                "a",
+                "n"
+            ],
+            "bus": "l",
+            "configuration": "WYE"
+        }
+    },
+    "bus": {
+        "l": {
+            "terminal_names": [
+                "a",
+                "n"
+            ],
+            "perfectly_grounded_terminals": [
+                "n"
+            ]
+        },
+        "s": {
+            "terminal_names": [
+                "a",
+                "n"
+            ],
+            "perfectly_grounded_terminals": [
+                "n"
+            ]
+        }
+    }
+}
