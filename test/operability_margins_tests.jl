@@ -10,6 +10,12 @@
 #   * first-order behavior: against the exact load scale at which the
 #     closed-form voltage reaches a limit, the error of the estimate must fall
 #     quadratically as the limit approaches the solved voltage;
+#   * transformer terminal currents against Kirchhoff's current law (the
+#     load current through a 1:1 unit and a line) and against central
+#     differences of Newton solutions at scaled load;
+#   * generator and IBR coil limits in the export direction against closed
+#     forms: |S| grows exactly as |P(1 + λ) + jQ| at constant power, and the
+#     coil current is |S|/|U| with U the closed-form high root;
 #   * grid strength against closed-form Thevenin impedances: a single-phase
 #     unit behind a line sees the line impedance (a constant-impedance load at
 #     its bus does not count), and a balanced three-phase unit behind a
@@ -159,7 +165,9 @@ _mg_dir(op, d) = only(x for x in op["limit_margins"]["directions"] if x["directi
         @test length(sm["first_limits"]) == count(!isnothing,
             d[k] for d in op["limit_margins"]["directions"] for k in ("increase", "decrease"))
         @test occursin("short-circuit ratio", sm["headline"])
-        @test occursin("v_max", sm["headline"])
+        # The unit exports 3 kW at Q = 0 against s_max = 5 kVA: its rating binds
+        # after 2/3 more export, before any voltage limit.
+        @test occursin("s_max at ibr pv", sm["headline"])
         # Every status carries a summary.
         bad = check_operability(net, _op_result(Dict(("s", "a") => V0 + 0im)))
         @test bad["status"] == "indeterminate"
@@ -216,6 +224,76 @@ _mg_dir(op, d) = only(x for x in op["limit_margins"]["directions"] if x["directi
         @test d["increase"]["limit_kind"] == "v_max"
         @test isapprox(d["increase"]["delta"], 3.0 / dUx; rtol=MARGIN_FD_RTOL)
         @test d["decrease"] === nothing                   # no lower limit declared
+    end
+
+    @testset "transformer winding current against KCL and Newton" begin
+        # Source → 1:1 single-phase unit → line → load: the unit's to-side
+        # terminal current is the load current.
+        function xfmr_net(λ)
+            net = _op_two_bus(P=10_000.0 * λ, Q=4_000.0 * λ)
+            net["bus"]["m"] = Dict{String,Any}("terminal_names" => ["a", "n"],
+                                               "perfectly_grounded_terminals" => ["n"])
+            net["line"]["l1"]["bus_from"] = "m"
+            net["transformer"] = Dict{String,Any}("single_phase" => Dict{String,Any}(
+                "t1" => Dict{String,Any}("bus_from" => "s", "bus_to" => "m",
+                    "terminal_map_from" => ["a", "n"], "terminal_map_to" => ["a", "n"],
+                    "v_nom_from" => 230.0, "v_nom_to" => 230.0,
+                    "r_series_from" => 0.2, "x_series_from" => 0.4)))
+            net
+        end
+        h = MARGIN_FD_STEP
+        Iload(λ) = ((eq, V) = _mg_newton(xfmr_net(λ));
+                    abs(complex(10_000.0, 4_000.0) * λ) / abs(V[eq.index[("l", "a")]]))
+        I0 = Iload(1.0); dI = (Iload(1 + h) - Iload(1 - h)) / (2h)
+        net = xfmr_net(1.0)
+        net["transformer"]["single_phase"]["t1"]["i_max_to"] = [1.3 * I0]
+        eq, V = _mg_newton(net)
+        op = check_operability(net, _op_result(Dict(nd => V[i] for (nd, i) in eq.index if i != 0)))
+        lm = op["limit_margins"]
+        @test lm["n_limits"] == 1
+        @test lm["n_transformers_unassessed"] == 0
+        inc = _mg_dir(op, "load")["increase"]
+        @test inc["limit_kind"] == "i_max"
+        @test inc["transformer"] == "t1" && inc["side"] == "to" && inc["terminal"] == "a"
+        @test isapprox(inc["value"], I0; rtol=MARGIN_FD_RTOL)
+        @test isapprox(inc["sensitivity"], dI; rtol=MARGIN_FD_RTOL)
+        @test isapprox(inc["delta"], 0.3 * I0 / dI; rtol=MARGIN_FD_RTOL)
+        @test occursin("transformer t1", only(f["message"] for f in op["findings"]
+                                               if f["code"] == "I.SOL.OPERABILITY_LIMIT_MARGIN"))
+        # A unit whose reported currents are not terminal currents is counted.
+        net["transformer"]["single_phase_autotransformer"] = Dict{String,Any}(
+            "t2" => Dict{String,Any}("i_max_from" => [1.0]))
+        @test BMOPFTools._margin_transformer_monitors!(NamedTuple[], eq, net,
+            (b, t) -> get(eq.index, (b, t), nothing)) == 1
+    end
+
+    @testset "IBR rating and coil current in the export direction against the closed form" begin
+        h = MARGIN_FD_STEP
+        for (P, Q) in ((3000.0, 0.0), (3000.0, 500.0), (2000.0, -800.0))
+            S0 = abs(complex(P, Q)); smax = 1.4 * S0
+            Vx(λ) = _op_two_bus_voltage(V0, Z, S - complex(λ * P, Q), 1)
+            net = _mg_ibr_two_bus(; P, Q, s_max=smax)
+            op = check_operability(net, _mg_ibr_result(Vx(1), P, Q); config=_OP_TIGHT)
+            inc = _mg_dir(op, "ibr_active_power")["increase"]
+            # |S(λ)| = |P(1 + λ) + jQ|: rate P²/|S| at λ = 0.
+            @test inc["limit_kind"] == "s_max"
+            @test inc["ibr"] == "pv" && inc["coil"] == 1
+            @test isapprox(inc["value"], S0; rtol=RTOL_IDENTITY)
+            @test isapprox(inc["delta"], (smax - S0) / (P^2 / S0); rtol=RTOL_IDENTITY)
+            # The coil current |S|/|U| against i_max, with s_max out of reach.
+            Ix(λ) = abs(complex(λ * P, Q)) / abs(Vx(λ))
+            I0 = Ix(1); dI = (Ix(1 + h) - Ix(1 - h)) / (2h)
+            net = _mg_ibr_two_bus(; P, Q, s_max=100 * S0)
+            net["ibr"]["pv"]["i_max"] = [1.1 * I0]
+            op = check_operability(net, _mg_ibr_result(Vx(1), P, Q); config=_OP_TIGHT)
+            inc = _mg_dir(op, "ibr_active_power")["increase"]
+            @test inc["limit_kind"] == "i_max"
+            @test isapprox(inc["value"], I0; rtol=MARGIN_FD_RTOL)
+            @test isapprox(inc["delta"], 0.1 * I0 / dI; rtol=MARGIN_FD_RTOL)
+            # Under the load direction the setpoint is fixed: only the voltage moves it.
+            dl = _mg_dir(op, "load")
+            @test dl["increase"] === nothing || dl["increase"]["limit_kind"] == "i_max"
+        end
     end
 
     @testset "grid strength: single-phase unit sees the line impedance" begin

@@ -79,7 +79,8 @@ end
 # where the quantity is |x|. Voltage limits as the profiler reads them:
 # v_min/v_max phase-to-earth, vpn phase-to-neutral, vpp per phase pair; line
 # i_max per conductor at each end (line field over linecode field).
-function _margin_monitors(eq::FrozenDispatchEquilibrium, net::Dict{String,Any})
+function _margin_monitors(eq::FrozenDispatchEquilibrium, net::Dict{String,Any};
+                          xfmr_net::Dict{String,Any}=net)
     mons = NamedTuple[]
     row(bus, t) = get(eq.index, (bus, t), nothing)
     # The profiler's own reading of the bus voltage limits (`_bus_voltage_limits`).
@@ -119,7 +120,114 @@ function _margin_monitors(eq::FrozenDispatchEquilibrium, net::Dict{String,Any})
             end
         end
     end
-    mons, n_unassessed
+    n_xfmr_unassessed = _margin_transformer_monitors!(mons, eq, xfmr_net, row)
+    n_coil_unassessed = _margin_coil_monitors!(mons, eq, net)
+    mons, n_unassessed, n_xfmr_unassessed, n_coil_unassessed
+end
+
+# Transformer terminal currents against i_max_from / i_max_to, from the
+# primitive admittance with the taps the equilibrium uses (`xfmr_net`, the
+# projected network). The OPF reports and limits one current per terminal of
+# the map on wye_delta, delta_wye and center_tap units and one per winding pair
+# on single_phase units, there the current of the pair's first terminal;
+# autotransformers, open-delta regulators and n-winding units report winding
+# currents that are not terminal currents and are counted as unassessed.
+function _margin_transformer_monitors!(mons, eq, net, row)
+    n_unassessed = 0
+    labels = _xfmr_neutral_labels(net)
+    for (subtype, sub) in get(net, "transformer", Dict())
+        sub isa AbstractDict || continue
+        for (tid, x) in sub
+            x isa AbstractDict || continue
+            rated = any(f -> get(x, f, nothing) isa AbstractVector && !isempty(x[f]),
+                        ("i_max_from", "i_max_to"))
+            rated || continue
+            if !(subtype in ("single_phase", "wye_delta", "delta_wye", "center_tap"))
+                n_unassessed += 1; continue
+            end
+            nodes, Y = try
+                transformer_yprim(x, subtype; neutral_labels=labels)
+            catch err
+                err isa ArgumentError || rethrow()
+                n_unassessed += 1; continue
+            end
+            rows = [row(nd...) for nd in nodes]
+            any(isnothing, rows) && (n_unassessed += 1; continue)
+            for (side, field, bus_key, map_key) in (("fr", "i_max_from", "bus_from", "terminal_map_from"),
+                                                    ("to", "i_max_to", "bus_to", "terminal_map_to"))
+                lims = get(x, field, nothing)
+                lims isa AbstractVector || continue
+                tm = Vector{String}(get(x, map_key, String[]))
+                bus = String(get(x, bus_key, ""))
+                terminals = subtype == "single_phase" ?
+                    [tm[p] for (p, _) in _xfmr_winding_pairs(tm, _nlabel_args(labels)...)] : tm
+                for (k, t) in enumerate(terminals)
+                    k <= length(lims) && lims[k] isa Real || continue
+                    a = findfirst(==((bus, t)), nodes)
+                    a === nothing && continue
+                    push!(mons, (kind="i_xfmr", record=Dict{String,Any}("transformer" => string(tid),
+                                 "side" => side, "winding" => k, "terminal" => t),
+                                 rows=Tuple((rows[b], Y[a, b]) for b in eachindex(rows)),
+                                 lo=nothing, hi=Float64(lims[k])))
+                end
+            end
+        end
+    end
+    n_unassessed
+end
+
+# Generator and IBR coils: the current |S̄(|u|)|/|u| against the conductor's
+# i_max and the apparent power |S̄(|u|)| against s_max. Both move with the coil
+# voltage through the frozen setpoint or the closed droop law, and the IBR
+# export direction scales the active power at its setpoint as well. A delta
+# coil's current is not a conductor current: its i_max is not monitored.
+function _margin_coil_monitors!(mons, eq, net)
+    n_unassessed = 0
+    for (k, c) in enumerate(eq.components)
+        startswith(c.load_id, "inj_") || continue
+        id = c.load_id[5:end]
+        family = haskey(get(net, "generator", Dict()), id) ? "generator" :
+                 haskey(get(net, "ibr", Dict()), id) ? "ibr" : nothing
+        family === nothing && continue
+        dev = net[family][id]
+        tm = Vector{String}(get(dev, "terminal_map", String[]))
+        num(key, i) = (v = _rating_at(get(dev, key, nothing), i); v isa Real ? Float64(v) : nothing)
+        rec() = Dict{String,Any}(family => string(id), "coil" => c.index, "terminal" => c.positive[2])
+        smax = num("s_max", c.index)
+        smax === nothing || push!(mons, (kind="s_coil", record=rec(), component=k, lo=nothing, hi=smax))
+        get(dev, "i_max", nothing) === nothing && continue
+        if c.configuration == "DELTA"
+            n_unassessed += 1; continue
+        end
+        pos = findfirst(==(c.positive[2]), tm)
+        imax = c.configuration == "SINGLE_PHASE" ?
+            minimum(Float64(v) for v in dev["i_max"] if v isa Real; init=Inf) :
+            (pos === nothing ? nothing : num("i_max", pos))
+        (imax === nothing || !isfinite(imax)) && continue
+        push!(mons, (kind="i_coil", record=rec(), component=k, lo=nothing, hi=imax))
+    end
+    n_unassessed
+end
+
+# |x| and its rate along the tangent dV (per unit of the direction's scale),
+# for a monitor. A coil monitor's power moves with the coil voltage and, in
+# the IBR export direction, with the scaled active power `explicit`.
+function _margin_value_rate(mon, V, dV, eq, explicit)
+    if haskey(mon, :rows)
+        x = _margin_eval(mon.rows, V)
+        m = abs(x)
+        return m, m > 0 ? real(conj(x) * _margin_eval(mon.rows, dV)) / m : 0.0
+    end
+    k = mon.component
+    p, q = eq._component_rows[k]
+    u = _fd_coil_voltage(V, p, q); a = abs(u)
+    a > 0 || return 0.0, 0.0
+    da = real(conj(u) * _fd_coil_voltage(dV, p, q)) / a
+    sbar, dsbar = _fd_conj_power_and_slope(eq.components[k], a, eq._closures[k])
+    S = abs(sbar)
+    S > 0 || return 0.0, 0.0
+    dS = real(conj(sbar) * (dsbar * da + get(explicit, k, 0.0))) / S
+    mon.kind == "s_coil" ? (S, dS) : (S / a, (dS * a - S * da) / a^2)
 end
 
 _margin_eval(rows, V) = sum((r == 0 ? 0.0im : w * V[r] for (r, w) in rows); init=0.0im)
@@ -127,13 +235,12 @@ _margin_eval(rows, V) = sum((r == 0 ? 0.0im : w * V[r] for (r, w) in rows); init
 # First limit reached in each sense along the tangent dV.
 # A value within the profiler's violation tolerance of its limit is at the
 # limit (`at_limit`, delta 0), not past it: an OPF solves to that tolerance.
-function _margin_first_limits(mons, V, dV, horizon::Float64, tol)
+function _margin_first_limits(mons, V, dV, horizon::Float64, tol;
+                              eq=nothing, explicit=Dict{Int,Float64}())
     best = Dict{String,Tuple{Float64,Any}}("increase" => (Inf, nothing), "decrease" => (Inf, nothing))
     for mon in mons
-        x = _margin_eval(mon.rows, V)
-        m = abs(x)
+        m, dm = _margin_value_rate(mon, V, dV, eq, explicit)
         m > 0 || continue
-        dm = real(conj(x) * _margin_eval(mon.rows, dV)) / m
         isfinite(dm) && abs(dm) > eps(m) || continue
         for (sense, sgn) in (("increase", 1.0), ("decrease", -1.0))
             rate = sgn * dm                          # change of m per unit of Δλ in this sense
@@ -147,7 +254,8 @@ function _margin_first_limits(mons, V, dV, horizon::Float64, tol)
             sense == "decrease" && δ > 1 && continue
             δ < best[sense][1] || continue
             rec = copy(mon.record)
-            unit_kind = mon.kind == "i" ? "i_max" : "$(mon.kind)_$bound"
+            unit_kind = mon.kind in ("i", "i_xfmr", "i_coil") ? "i_max" :
+                        mon.kind == "s_coil" ? "s_max" : "$(mon.kind)_$bound"
             merge!(rec, Dict{String,Any}("delta" => _json_number(δ),
                 "scale" => _json_number(1 + sgn * δ), "beyond_horizon" => δ > horizon,
                 "limit_kind" => unit_kind,
@@ -158,6 +266,23 @@ function _margin_first_limits(mons, V, dV, horizon::Float64, tol)
         end
     end
     Dict(k => v[2] for (k, v) in best)
+end
+
+# ∂S̄/∂λ held at fixed voltage, per component, for the coils a direction
+# scales itself: the IBR export direction scales the active power at the
+# setpoint of every IBR coil not curtailed by a binding Volt-watt cap.
+function _margin_explicit(eq::FrozenDispatchEquilibrium, net, direction::String)
+    out = Dict{Int,Float64}()
+    direction == "ibr_active_power" || return out
+    ibr_ids = _margin_ibr_ids(net)
+    for (k, (c, (p, q))) in enumerate(zip(eq.components, eq._component_rows))
+        startswith(c.load_id, "inj_") && c.load_id[5:end] in ibr_ids || continue
+        closure = eq._closures[k]
+        closure !== nothing && closure.p !== nothing && continue
+        all(t -> iszero(t.exponent), load_law_terms(c.p; constant_impedance=true)) || continue
+        out[k] = sum((t.coefficient for t in load_law_terms(c.p; constant_impedance=true)); init=0.0)
+    end
+    out
 end
 
 # The tangent dV/dλ along each stress direction, from the factorized
@@ -211,10 +336,11 @@ end
 
 function _operability_limit_margins(eq::FrozenDispatchEquilibrium, net::Dict{String,Any},
                                     V::AbstractVector{ComplexF64}, dirs, horizon::Float64,
-                                    tol=_solution_tolerances())
-    mons, n_unassessed = _margin_monitors(eq, net)
+                                    tol=_solution_tolerances(); xfmr_net::Dict{String,Any}=net)
+    mons, n_unassessed, n_xfmr, n_coil = _margin_monitors(eq, net; xfmr_net)
     block = Dict{String,Any}("status" => "assessed", "reason" => nothing,
         "n_limits" => length(mons), "n_lines_unassessed" => n_unassessed,
+        "n_transformers_unassessed" => n_xfmr, "n_coils_unassessed" => n_coil,
         "horizon" => horizon,
         "estimate" => "first-order extrapolation along the tangent at the solved point; " *
             "not a certified margin. delta is the change of the scaled quantity as a " *
@@ -233,7 +359,8 @@ function _operability_limit_margins(eq::FrozenDispatchEquilibrium, net::Dict{Str
                                "increase" => nothing, "decrease" => nothing, "reason" => d.reason)
         push!(block["directions"], rec)
         d.dV === nothing && continue
-        first_limits = _margin_first_limits(mons, V, d.dV, horizon, tol)
+        first_limits = _margin_first_limits(mons, V, d.dV, horizon, tol; eq,
+                                            explicit=_margin_explicit(eq, net, direction))
         rec["increase"] = first_limits["increase"]
         rec["decrease"] = first_limits["decrease"]
     end
