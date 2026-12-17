@@ -546,6 +546,18 @@ unit = ""
 findings = []
 used_by = ["check_operability"]
 
+["solution.operability.kantorovich"]
+effect = "`true` evaluates Kantorovich's conditions around the solved point when the operability check runs: a solution within a stated per-unit distance of it, and no other within a larger one. Local: it does not identify the high-voltage solution."
+unit = ""
+findings = ["I.SOL.OPERABILITY_LOCAL_UNIQUENESS"]
+used_by = ["check_operability"]
+
+["solution.operability.kantorovich_max_size"]
+effect = "The norm of the inverse Jacobian needs one sparse solve per real coordinate (twice the number of free nodes); above this many coordinates the stage is not assessed (`kantorovich.reason = \"size_budget_exceeded\"`)."
+unit = ""
+findings = []
+used_by = ["check_operability"]
+
 ["solution.operability.certificate_exclusion_margin"]
 effect = "`excludes_candidate` (`W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION`) needs the candidate to lie more than this fraction of each no-load coil voltage beyond the smallest valid region, which holds the certified solution; closer, the outcome is `inconclusive`, since the candidate solves the equations only within the residual tolerance."
 unit = ""

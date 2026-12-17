@@ -269,10 +269,10 @@
     "operability": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["status", "tier", "closure", "regular", "near_singular", "reason", "reasons", "equilibrium", "residual", "jacobian", "critical_buses", "certificate", "tangent", "thresholds", "knowledge_ids", "does_not_establish"],
+      "required": ["status", "tier", "closure", "regular", "near_singular", "reason", "reasons", "equilibrium", "residual", "jacobian", "critical_buses", "certificate", "kantorovich", "tangent", "thresholds", "knowledge_ids", "does_not_establish"],
       "properties": {
         "status": {"enum": ["evaluated", "not_applicable", "indeterminate"]},
-        "tier": {"enum": ["none", "local_regularity", "no_load_connected"]},
+        "tier": {"enum": ["none", "local_regularity", "local_uniqueness", "no_load_connected"]},
         "closure": {"const": "frozen_dispatch"},
         "regular": {"type": ["boolean", "null"]},
         "near_singular": {"type": ["boolean", "null"]},
@@ -323,6 +323,25 @@
                 "valid_radius_min": {"type": ["number", "null"], "minimum": 0},
                 "valid_radius_max": {"type": ["number", "null"], "minimum": 0},
                 "distance_lower_bound": {"type": ["number", "null"], "minimum": 0}
+              }
+            }
+          ]
+        },
+        "kantorovich": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "required": ["status", "reason", "outcome", "eta", "beta", "h", "existence_radius", "uniqueness_radius"],
+              "properties": {
+                "status": {"enum": ["assessed", "not_assessed"]},
+                "reason": {"type": ["string", "null"]},
+                "outcome": {"enum": ["unique", "inconclusive", null]},
+                "eta": {"type": ["number", "null"], "minimum": 0},
+                "beta": {"type": ["number", "null"], "minimum": 0},
+                "h": {"type": ["number", "null"], "minimum": 0},
+                "existence_radius": {"type": ["number", "null"], "minimum": 0},
+                "uniqueness_radius": {"type": ["number", "null"], "minimum": 0}
               }
             }
           ]

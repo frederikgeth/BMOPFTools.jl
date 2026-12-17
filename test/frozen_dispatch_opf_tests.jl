@@ -71,7 +71,7 @@ end
             @test op["residual"]["passed"]
             @test op["regular"] === true
             # The certificate may raise the tier further; it never lowers it.
-            @test op["tier"] in ("local_regularity", "no_load_connected")
+            @test op["tier"] in ("local_regularity", "local_uniqueness", "no_load_connected")
             @test op["certificate"]["outcome"] != "excludes_candidate"
             verdict = profile_solution(net, result).results[:verdict]
             @test verdict["operability"]["tier"] == op["tier"]

@@ -159,7 +159,8 @@ _op_codes(op) = Set(String(f["code"]) for f in op["findings"])
             V = _op_two_bus_voltage(V0, Z, S, 1)
             op = check_operability(_op_two_bus(P=real(S), Q=imag(S)), _op_two_bus_result(V); config=_OP_TIGHT)
             @test op["status"] == "evaluated"
-            @test op["tier"] == (λ < λc ? "no_load_connected" : "local_regularity")
+            @test λ < λc ? op["tier"] == "no_load_connected" :
+                           op["tier"] in ("local_regularity", "local_uniqueness")
             @test op["regular"] === true
             @test op["near_singular"] === false
             @test "I.SOL.OPERABILITY_LOCAL_REGULARITY" in _op_codes(op)
@@ -183,7 +184,7 @@ _op_codes(op) = Set(String(f["code"]) for f in op["findings"])
         op = check_operability(_op_two_bus(P=real(S), Q=imag(S)), _op_two_bus_result(V_low); config=_OP_TIGHT)
         @test op["status"] == "evaluated"
         @test op["regular"] === true
-        @test op["tier"] == "local_regularity"
+        @test op["tier"] in ("local_regularity", "local_uniqueness")   # never no_load_connected
         det_closed = 1 / abs2(Z) - abs2(S) / abs(V_low)^4
         @test det_closed < 0
         @test isapprox(op["jacobian"]["sigma_min"] * op["jacobian"]["sigma_max"],
