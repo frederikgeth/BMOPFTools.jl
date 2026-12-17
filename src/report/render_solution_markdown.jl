@@ -83,14 +83,16 @@ function _sol_md_verdict(r::SolutionReport, io::IO)
             "(rigor reported by its producer: $(gb["producer_rigor"])), gap $(sig(gb["candidate_gap"])).")
     op = get(v, "operability", nothing)
     if op isa AbstractDict
+        sm = get(op, "summary", nothing)
         jac = op["jacobian"]
-        println(io, "Operability (frozen dispatch): ", replace(op["status"], "_" => " "),
-                op["status"] == "evaluated" ? ", tier " * replace(op["tier"], "_" => " ") : "",
-                jac isa AbstractDict ? "; smallest singular value $(sig(jac["sigma_min"])) " *
-                    "per unit, $(sig(jac["sigma_min_ratio"])) of the linear part's" : "",
-                isempty(op["critical_buses"]) ? "" :
-                    "; critical buses " * join((c["bus"] for c in op["critical_buses"]), ", "),
-                ". A regular Jacobian does not identify the high-voltage solution.")
+        println(io, "Operability: ", sm isa AbstractDict ? sm["headline"] :
+                    replace(op["status"], "_" => " "),
+                jac isa AbstractDict ? " Smallest Jacobian singular value $(sig(jac["sigma_min"])) " *
+                    "per unit, $(sig(jac["sigma_min_ratio"])) of the linear part's" *
+                    (isempty(op["critical_buses"]) ? "" :
+                        "; critical buses " * join((c["bus"] for c in op["critical_buses"]), ", ")) * "." : "",
+                " Regularity and local uniqueness do not identify the high-voltage solution; " *
+                "limit margins are first-order estimates.")
     end
     b = v["case_binding"]
     println(io, "Case binding: ", b["status"],
@@ -101,8 +103,9 @@ function _sol_md_verdict(r::SolutionReport, io::IO)
         isempty(cov[key]) || println(io, "**", label, ":** ", join(cov[key], ", "), "  ")
     end
     println(io)
-    println(io, "No entry here is a certificate: each check holds at the tolerances of ",
-            "`results[:verdict][\"tolerances\"]`, and the candidate is not proved feasible.\n")
+    println(io, "No entry here proves the candidate feasible: each check holds at the tolerances of ",
+            "`results[:verdict][\"tolerances\"]`. The operability certificate, where it holds, ",
+            "is a Float64 sufficient condition for the frozen-dispatch model only.\n")
 end
 
 # ── 1. Solution summary ───────────────────────────────────────────────────────

@@ -82,48 +82,23 @@ end
 function _margin_monitors(eq::FrozenDispatchEquilibrium, net::Dict{String,Any})
     mons = NamedTuple[]
     row(bus, t) = get(eq.index, (bus, t), nothing)
-    earth = _earth_labels(net)
-    for (bid, bus) in get(net, "bus", Dict())
-        bus isa Dict || continue
-        nt = _neutral_terminal(bus)
-        phases = [string(t) for t in get(bus, "terminal_names", String[]) if t != nt && !(t in earth)]
-        rn = nt === nothing ? nothing : row(bid, nt)
-        for (kmin, kmax, flavour) in (("v_min", "v_max", "v"), ("vpn_min", "vpn_max", "vpn"))
-            lo = get(bus, kmin, nothing); hi = get(bus, kmax, nothing)
-            lo === nothing && hi === nothing && continue
-            flavour == "vpn" && rn === nothing && continue
-            for (k, t) in enumerate(phases)
-                r = row(bid, t); r === nothing && continue
-                l = _rating_at(lo, k); h = _rating_at(hi, k)
-                l === nothing && h === nothing && continue
-                ref = flavour == "v" ? 0 : rn
-                push!(mons, (kind=flavour, record=Dict{String,Any}("bus" => bid, "terminal" => t),
-                             rows=((r, 1.0), (ref, -1.0)), lo=l, hi=h))
-            end
-        end
-        lo = get(bus, "vpp_min", nothing); hi = get(bus, "vpp_max", nothing)
-        (lo === nothing && hi === nothing) || begin
-            idx = 0
-            for i in eachindex(phases), j in (i + 1):length(phases)
-                idx += 1
-                ra = row(bid, phases[i]); rb = row(bid, phases[j])
-                (ra === nothing || rb === nothing) && continue
-                l = _rating_at(lo, idx); h = _rating_at(hi, idx)
-                l === nothing && h === nothing && continue
-                push!(mons, (kind="vpp", record=Dict{String,Any}("bus" => bid,
-                             "pair" => "$(phases[i])-$(phases[j])"),
-                             rows=((ra, 1.0), (rb, -1.0)), lo=l, hi=h))
-            end
-        end
+    # The profiler's own reading of the bus voltage limits (`_bus_voltage_limits`).
+    for e in _bus_voltage_limits(net)
+        (e.lb === nothing && e.ub === nothing) && continue
+        ra = row(e.bus, e.a); ra === nothing && continue
+        rb = e.b === nothing ? 0 : row(e.bus, e.b); rb === nothing && continue
+        rec = Dict{String,Any}("bus" => e.bus)
+        e.flavour == "vpp" ? (rec["pair"] = e.label) : (rec["terminal"] = e.a)
+        push!(mons, (kind=e.flavour, record=rec, rows=((ra, 1.0), (rb, -1.0)),
+                     lo=e.lb === nothing ? nothing : Float64(e.lb),
+                     hi=e.ub === nothing ? nothing : Float64(e.ub)))
     end
     linecodes = get(net, "linecode", Dict())
     n_unassessed = 0
     for (lid, line) in get(net, "line", Dict())
         line isa Dict || continue
-        lcid = get(line, "linecode", nothing)
-        lc = lcid isa String ? get(linecodes, lcid, Dict()) : Dict()
-        imax_ln = get(line, "i_max", nothing); imax_lc = get(lc, "i_max", nothing)
-        imax_ln === nothing && imax_lc === nothing && continue
+        all(k -> _line_conductor_i_max(line, linecodes, k) === nothing,
+            1:max(length(get(line, "terminal_map_from", String[])), 1)) && continue
         nodes, Y = try
             _line_yprim(line, linecodes)
         catch err
@@ -135,8 +110,7 @@ function _margin_monitors(eq::FrozenDispatchEquilibrium, net::Dict{String,Any})
         rows = [row(nd...) for nd in nodes]
         any(isnothing, rows) && (n_unassessed += 1; continue)
         for k in 1:n
-            lim = _rating_at(imax_ln, k)
-            lim === nothing && (lim = _rating_at(imax_lc, k))
+            lim = _line_conductor_i_max(line, linecodes, k)
             lim === nothing && continue
             for (side, a) in (("fr", k), ("to", k + n))
                 push!(mons, (kind="i", record=Dict{String,Any}("line" => string(lid),
@@ -151,7 +125,9 @@ end
 _margin_eval(rows, V) = sum((r == 0 ? 0.0im : w * V[r] for (r, w) in rows); init=0.0im)
 
 # First limit reached in each sense along the tangent dV.
-function _margin_first_limits(mons, V, dV)
+# A value within the profiler's violation tolerance of its limit is at the
+# limit (`at_limit`, delta 0), not past it: an OPF solves to that tolerance.
+function _margin_first_limits(mons, V, dV, horizon::Float64, tol)
     best = Dict{String,Tuple{Float64,Any}}("increase" => (Inf, nothing), "decrease" => (Inf, nothing))
     for mon in mons
         x = _margin_eval(mon.rows, V)
@@ -163,52 +139,101 @@ function _margin_first_limits(mons, V, dV)
             rate = sgn * dm                          # change of m per unit of Δλ in this sense
             lim, bound = rate > 0 ? (mon.hi, "max") : (mon.lo, "min")
             lim === nothing && continue
-            δ = max((Float64(lim) - m) / rate, 0.0)
+            slack = max(tol["bound_violation_rtol"] * abs(Float64(lim)), tol["bound_violation_abs"])
+            gap = (Float64(lim) - m) * sign(rate)    # > 0 short of the limit, < 0 past it
+            at_limit = abs(gap) <= slack
+            δ = at_limit ? 0.0 : max(gap / abs(rate), 0.0)
+            # Shrinking by more than the whole solved quantity reverses it: no limit.
+            sense == "decrease" && δ > 1 && continue
             δ < best[sense][1] || continue
             rec = copy(mon.record)
             unit_kind = mon.kind == "i" ? "i_max" : "$(mon.kind)_$bound"
-            merge!(rec, Dict{String,Any}("delta" => _json_number(δ), "limit_kind" => unit_kind,
+            merge!(rec, Dict{String,Any}("delta" => _json_number(δ),
+                "scale" => _json_number(1 + sgn * δ), "beyond_horizon" => δ > horizon,
+                "limit_kind" => unit_kind,
                 "value" => _json_number(m), "limit" => Float64(lim),
-                "sensitivity" => _json_number(dm), "violated" => (Float64(lim) - m) * rate < 0))
+                "sensitivity" => _json_number(dm), "at_limit" => at_limit,
+                "violated" => !at_limit && gap < 0))
             best[sense] = (δ, rec)
         end
     end
     Dict(k => v[2] for (k, v) in best)
 end
 
+# The tangent dV/dλ along each stress direction, from the factorized
+# per-unit Jacobian F: one sparse solve per direction. Returns, per direction,
+# the per-unit tangent `t` over the active free nodes (real parts, then
+# imaginary), the SI tangent `dV` over every node, the active power scaled,
+# the coils scaled, and a `reason` when there is no tangent.
+function _operability_directions(eq::FrozenDispatchEquilibrium, net::Dict{String,Any},
+                                 V::AbstractVector{ComplexF64}, active::AbstractVector{Int},
+                                 keep::AbstractVector{Int}, scale::AbstractVector{Float64},
+                                 F, s_base::Float64)
+    m = length(active)
+    ibr_ids = _margin_ibr_ids(net)
+    out = Dict{String,Any}()
+    for (direction, _) in _MARGIN_DIRECTIONS
+        dF, scaled, n = _margin_direction_current(eq, V, direction, ibr_ids)
+        rec = (t=nothing, dV=nothing, scaled=scaled, n=n, reason=nothing)
+        if n == 0
+            rec = merge(rec, (reason="nothing_to_scale",))
+        else
+            t = F \ (-scale .* vcat(real(dF), imag(dF))[keep] ./ s_base)
+            if all(isfinite, t)
+                dV = zeros(ComplexF64, length(eq.nodes))
+                for (k, i) in enumerate(active)
+                    dV[i] = complex(scale[k] * t[k], scale[k + m] * t[k + m])
+                end
+                rec = merge(rec, (t=t, dV=dV))
+            else
+                rec = merge(rec, (reason="tangent_not_finite",))
+            end
+        end
+        out[direction] = rec
+    end
+    out
+end
+
+# Sensitivity of the voltages to the load: the largest per-unit change per
+# unit of load scale (the `load` direction), and where it occurs.
+function _operability_tangent(eq::FrozenDispatchEquilibrium, active::AbstractVector{Int}, dirs)
+    d = dirs["load"]
+    d.t === nothing && return nothing
+    m = length(active)
+    mags = [hypot(d.t[k], d.t[k + m]) for k in 1:m]
+    k = argmax(mags)
+    node = eq.nodes[active[k]]
+    Dict{String,Any}("max_sensitivity_pu" => _json_number(mags[k]),
+        "node" => "$(node[1]).$(node[2])", "bus" => node[1], "direction" => "load",
+        "description" => first(x[2] for x in _MARGIN_DIRECTIONS if x[1] == "load"),
+        "estimate" => "first-order sensitivity at the solved point; not a margin")
+end
+
 function _operability_limit_margins(eq::FrozenDispatchEquilibrium, net::Dict{String,Any},
-                                    V::AbstractVector{ComplexF64}, active::AbstractVector{Int},
-                                    keep::AbstractVector{Int}, scale::AbstractVector{Float64},
-                                    F, s_base::Float64)
+                                    V::AbstractVector{ComplexF64}, dirs, horizon::Float64,
+                                    tol=_solution_tolerances())
     mons, n_unassessed = _margin_monitors(eq, net)
     block = Dict{String,Any}("status" => "assessed", "reason" => nothing,
         "n_limits" => length(mons), "n_lines_unassessed" => n_unassessed,
+        "horizon" => horizon,
         "estimate" => "first-order extrapolation along the tangent at the solved point; " *
             "not a certified margin. delta is the change of the scaled quantity as a " *
-            "fraction of its solved value",
+            "fraction of its solved value, scale = 1 ± delta the resulting multiple of it; " *
+            "beyond_horizon marks a delta above horizon, where the second-order error " *
+            "can dominate",
         "directions" => Dict{String,Any}[])
     if isempty(mons)
         block["status"] = "not_assessed"; block["reason"] = "no_limits"
         return block
     end
-    m = length(active)
-    ibr_ids = _margin_ibr_ids(net)
     for (direction, description) in _MARGIN_DIRECTIONS
+        d = dirs[direction]
         rec = Dict{String,Any}("direction" => direction, "description" => description,
-                               "scaled_active_power_W" => nothing, "n_coils" => 0,
-                               "increase" => nothing, "decrease" => nothing, "reason" => nothing)
+                               "scaled_active_power_W" => _json_number(d.scaled), "n_coils" => d.n,
+                               "increase" => nothing, "decrease" => nothing, "reason" => d.reason)
         push!(block["directions"], rec)
-        dF, scaled, n = _margin_direction_current(eq, V, direction, ibr_ids)
-        rec["n_coils"] = n
-        rec["scaled_active_power_W"] = _json_number(scaled)
-        n == 0 && (rec["reason"] = "nothing_to_scale"; continue)
-        t = F \ (-scale .* vcat(real(dF), imag(dF))[keep] ./ s_base)
-        all(isfinite, t) || (rec["reason"] = "tangent_not_finite"; continue)
-        dV = zeros(ComplexF64, length(eq.nodes))
-        for (k, i) in enumerate(active)
-            dV[i] = complex(scale[k] * t[k], scale[k + m] * t[k + m])
-        end
-        first_limits = _margin_first_limits(mons, V, dV)
+        d.dV === nothing && continue
+        first_limits = _margin_first_limits(mons, V, d.dV, horizon, tol)
         rec["increase"] = first_limits["increase"]
         rec["decrease"] = first_limits["decrease"]
     end

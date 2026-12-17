@@ -3,8 +3,8 @@
 An optimal power flow returns voltages, currents and setpoints that satisfy
 the model's equations and limits at one point. An engineer who dispatches
 those setpoints wants to know more: if the network settles under these
-setpoints, does it settle at this point, and how close is this point to
-voltage collapse? This page is for readers who want the formulation behind
+setpoints, does it settle at this point, how much load or export it takes to
+reach the next limit, and how much regulation is left? This page is for readers who want the formulation behind
 [`check_operability`](@ref), what each of its results establishes and what it
 does not. For the steps on a case of your own, see
 [Check the operability of a solution](@ref howto-operability).
@@ -44,43 +44,6 @@ The check first evaluates ``F`` at the reported voltages, row by row, against
 the nodal-balance tolerance of the profiler. When a row fails, the reported
 voltages do not solve these equations and the check stops as
 `indeterminate`: a Jacobian there would describe another operating point.
-
-## [Droop laws](@id operability-droop)
-
-An IBR under Volt-var injects ``Q = f(U)``, with ``U`` the voltage magnitude
-its law monitors; under Volt-watt its active power is capped at ``p(U)``. By
-default (`controllers = "droop"`) the check closes the equations on these
-laws. An IBR coil whose law monitors the coil's own voltage draws
-``f(|u_c|)`` instead of its solved reactive power and, where the Volt-watt cap
-binds at the solved point, ``p(|u_c|)`` instead of its solved active power.
-The law is the one the OPF wrote, as the result records it
-(`modeled_volt_var`, `modeled_volt_watt`): the encoding's smoothed hinges,
-not the exact piecewise-linear curve. Closed on the exact curve, the
-equations would not hold at the solved voltages wherever the smoothing moves
-the curve, and the check would stop as `indeterminate`.
-
-A closed law is a voltage law of its coil, like a load's, so the residual,
-the Jacobian, the certificate and the Kantorovich test treat it as one. The
-certificate and the Kantorovich test need bounds on the law and on its first
-two derivatives; these come in closed form from the hinge shapes. An exact
-hinge has unbounded curvature at its knot, so a Kantorovich ball that reaches
-the knot fails. A steep droop weakens both tests: the fixed-point map
-contracts less, and the smoothed law bends sharply near each knot, so the
-Kantorovich ball stops short of the nearest knot's smoothing band.
-
-A law stays at its solved setpoint, and
-`I.SOL.OPERABILITY_CONTROLLERS_FROZEN` lists it, when:
-
-- its reference is not the coil voltage (an averaged reference, or a
-  phase-to-phase or phase-to-ground reference that differs from it);
-- the result does not record it, or the encoding relaxes it (`:convex_hull`);
-- the Volt-watt cap binds together with `p_max` or the rating, where the
-  active power is the smaller of two limits and has a kink.
-
-A Volt-watt cap that does not bind leaves the active power at its setpoint,
-which is what the law gives there. A constant power factor ties the reactive
-power to the held active power and needs no closure. `controllers = "frozen"`
-holds every setpoint at its solved value.
 
 ## Three kinds of evidence
 
@@ -185,19 +148,49 @@ the nose loading: 99.4 % on the example of the how-to guide, less when the
 load and line angles differ more. Between that threshold and the nose a
 solution exists and the certificate is inconclusive (PSK-000021).
 
-## Sensitivity to load
+## [Droop laws](@id operability-droop)
 
-The tangent ``\mathrm{d}V/\mathrm{d}\lambda = -J^{-1}\,\partial F/\partial
-\lambda`` reuses the factorization. It reports the largest per-unit voltage
-change per unit of uniform scale and the bus where it occurs. It grows
-without bound toward the nose. It is a first-order sensitivity at the solved
-point, not a margin.
+An IBR under Volt-var injects ``Q = f(U)``, with ``U`` the voltage magnitude
+its law monitors; under Volt-watt its active power is capped at ``p(U)``. By
+default (`controllers = "droop"`) the check closes the equations on these
+laws. An IBR coil whose law monitors the coil's own voltage draws
+``f(|u_c|)`` instead of its solved reactive power and, where the Volt-watt cap
+binds at the solved point, ``p(|u_c|)`` instead of its solved active power.
+The law is the one the OPF wrote, as the result records it
+(`modeled_volt_var`, `modeled_volt_watt`): the encoding's smoothed hinges,
+not the exact piecewise-linear curve. Closed on the exact curve, the
+equations would not hold at the solved voltages wherever the smoothing moves
+the curve, and the check would stop as `indeterminate`.
 
-## [Limit margins and grid strength](@id operability-margins)
+A closed law is a voltage law of its coil, like a load's, so the residual,
+the Jacobian, the certificate and the Kantorovich test treat it as one. The
+certificate and the Kantorovich test need bounds on the law and on its first
+two derivatives; these come in closed form from the hinge shapes. An exact
+hinge has unbounded curvature at its knot, so a Kantorovich ball that reaches
+the knot fails. A steep droop weakens both tests: the fixed-point map
+contracts less, and the smoothed law bends sharply near each knot, so the
+Kantorovich ball stops short of the nearest knot's smoothing band.
 
-Two further stages answer questions an operator asks of a solved point. They
-reuse factorizations the check already has, so each costs one sparse solve
-per direction or per IBR.
+A law stays at its solved setpoint, and
+`I.SOL.OPERABILITY_CONTROLLERS_FROZEN` lists it, when:
+
+- its reference is not the coil voltage (an averaged reference, or a
+  phase-to-phase or phase-to-ground reference that differs from it);
+- the result does not record it, or the encoding relaxes it (`:convex_hull`);
+- the Volt-watt cap binds together with `p_max` or the rating, where the
+  active power is the smaller of two limits and has a kink.
+
+A Volt-watt cap that does not bind leaves the active power at its setpoint,
+which is what the law gives there. A constant power factor ties the reactive
+power to the held active power and needs no closure. `controllers = "frozen"`
+holds every setpoint at its solved value.
+
+## [What else the report gives](@id operability-margins)
+
+Three further stages answer questions an operator asks of a solved point.
+The limit margins and the grid strength reuse factorizations the check
+already has, so each costs one sparse solve per direction or per IBR; the
+regulation reserve reads only the case and the result.
 
 **Limit margins.** Scale the loads, or the IBR export, by ``\lambda``, with
 ``\lambda = 1`` at the solved point. The tangent
@@ -211,10 +204,17 @@ uses the Jacobian factorized for the regularity check. A monitored magnitude
 changes at ``dm/d\lambda = \operatorname{Re}(\bar x\, dx/d\lambda)/|x|``,
 and reaches its limit after ``\Delta\lambda = (\text{limit} - m)/(dm/d\lambda)``
 to first order. The smallest ``\Delta\lambda`` in each sense names the first
-limit reached. The error of this estimate grows with the square of
+limit reached; a shrinkage larger than the whole quantity would reverse it,
+so none is reported. The `tangent` block reports the largest per-unit
+voltage change along the load direction, which grows without bound toward
+the nose. The error of this estimate grows with the square of
 ``\Delta\lambda``, so it ranks close limits well and only sketches far
-ones. It is not a certificate: the load-scale bound of the certificate is the
-rigorous statement, and it concerns the existence of a solution, not limits.
+ones: a margin above `limit_margin_horizon` is marked `beyond_horizon`. It is
+not a certificate. The certificate's `load_scale_lower_bound` is the rigorous
+statement, but it answers another question: it scales every
+voltage-dependent injection, generation included, from no load, and
+concerns the existence of a solution, not limits. The margin scales the loads
+alone, or the IBR export alone, from the solved point.
 
 **Grid strength.** The Thevenin impedance seen by an IBR, from the passive
 network with the loads removed, gives its short-circuit power and, divided by
@@ -225,10 +225,10 @@ currents to a standard such as IEC 60909, and with ideal voltage sources it
 counts only the impedance in the case.
 
 **Regulation reserve.** A solved point can be feasible and still leave no
-room to regulate: every tap at a bound, every inverter at its reactive limit
-or its rating, every Volt-var law past the end of its curve. The stage lists
-those devices and the reserve the others still have, from the case's bounds
-and the solved setpoints. It costs no solve.
+room to regulate: every tap at a bound, every generator or inverter at its
+reactive limit or its rating, every Volt-var law past the end of its curve.
+The stage lists those devices and the reserve the others still have, from
+the case's bounds, a binding Volt-watt cap, and the solved setpoints.
 
 ## What the check does not do
 
@@ -236,9 +236,10 @@ and the solved setpoints. It costs no solve.
 - It closes only Volt-var laws and binding Volt-watt caps that monitor the
   coil voltage. Taps, regulators, capacitor switching and every other
   setpoint are held at their solved values.
-- It does not assess dynamic or small-signal stability, protection, or
-  operation at any other loading than the one solved, except through the
-  load-scale lower bound.
+- It does not assess dynamic or small-signal stability or protection. Other
+  loadings enter only through the certificate's load-scale lower bound
+  (existence) and the first-order limit margins (limits), neither of which
+  continues a solution.
 - Its arithmetic is Float64. "Holds" means that the sufficient condition holds
   with Float64 evaluation of the bounds, not a rounding-verified certificate.
 

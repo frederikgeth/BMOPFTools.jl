@@ -1883,8 +1883,9 @@ testsets = [
   "first-order: the error falls quadratically with the distance to the limit",
   "four-wire: vpn and vpp against Newton solutions of the scaled network",
   "IBR export direction against the closed form",
+  "scale, horizon, and no limit beyond a full reversal",
 ]
-observable = "limit_margins delta and sensitivity against central differences; error ratio when the distance to the limit halves"
+observable = "limit_margins delta and sensitivity against central differences; error ratio when the distance to the limit halves; tangent max_sensitivity_pu against central differences"
 unit = "fraction of the scaled quantity; V or A per unit of scale"
 threshold = "1e-6 relative (MARGIN_FD_RTOL); error ratio below 0.35 (MARGIN_QUADRATIC_RATIO)"
 origin = "derived"
@@ -1908,15 +1909,17 @@ execution = "ci"
 
 [[row.evidence.check]]
 id = "operability-regulation-reserve"
-question = "Are the reactive reserves of an IBR coil min(q_max, √(s_max² − P²)) − Q and Q − max(q_min, −√(s_max² − P²)), its active reserves P − p_min and p_max − P, its binding limits and its Volt-var region those that follow from its bounds and the declared breakpoints, is a free tap placed at (tap − tap_min)/(tap_max − tap_min), and does the at-limit verdict on an OPF tap agree with the engine's tap_binding flag?"
+question = "Are the reactive reserves of a generator or IBR coil min(q_max, √(s_max² − P²)) − Q and Q − max(q_min, −√(s_max² − P²)), its active reserves P − p_min and min(p_max, Volt-watt cap) − P, its binding limits and its Volt-var region those that follow from its bounds and the declared breakpoints, is a free tap placed at (tap − tap_min)/(tap_max − tap_min), and does the at-limit verdict on an OPF tap agree with the engine's tap_binding flag?"
 test = "test/operability_reserve_tests.jl"
 testsets = [
   "IBR reactive and active reserve against the closed form",
   "binding limits: q_max, q_min, the rating, p_max",
   "Volt-var region from the declared breakpoints",
   "taps: position and bounds of a free tap",
+  "a binding Volt-watt cap leaves no active power to add",
+  "generators: reactive reserve and binding limits",
 ]
-observable = "regulation_reserve ibr_coils reserves, binding and volt_var_region; taps position and at_limit"
+observable = "regulation_reserve coils reserves, binding and volt_var_region; taps position and at_limit"
 unit = "var; W; dimensionless"
 threshold = "1e-12 relative (RTOL_IDENTITY); binding within reserve_rtol, outside at twice it"
 origin = "derived"

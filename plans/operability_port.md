@@ -215,3 +215,13 @@ Limit margins and grid strength on `claude/operability-margins`, stacked on PR 6
 Regulation reserve on `claude/operability-reserve`, stacked on PR 7 (#783).
 Taps at bounds, IBR reactive/active reserve and binding limits, Volt-var
 region from the declared breakpoints; reported for every applicable status.
+PR #784.
+
+## PR 9 status
+
+Review fixes on `claude/operability-review-fixes`, stacked on PR 8 (#784):
+`summary` block and Markdown headline; margin `scale`/`beyond_horizon` and no
+reversal limits; generators and the Volt-watt cap in the reserve; shared
+voltage-limit/i_max helpers with the profiler; tangent derived from the
+margins' load direction; field reference page; explanation reordered.
+Benchmark of the new stages on ScalingOPF follows (local only).

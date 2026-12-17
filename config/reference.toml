@@ -582,6 +582,12 @@ unit = ""
 findings = ["I.SOL.OPERABILITY_LIMIT_MARGIN"]
 used_by = ["check_operability"]
 
+["solution.operability.limit_margin_horizon"]
+effect = "A limit margin larger than this fraction of the scaled quantity is reported with `beyond_horizon = true`: the first-order estimate's error grows with the square of the margin, so beyond it the value only says that the limit is far. A choice, not a derived bound."
+unit = ""
+findings = ["I.SOL.OPERABILITY_LIMIT_MARGIN"]
+used_by = ["check_operability"]
+
 ["solution.operability.grid_strength"]
 effect = "Report the Thevenin impedance, short-circuit power and short-circuit ratio of each IBR from the passive network with the loads removed; `false` skips it. Voltage sources are ideal, so only the impedance modeled in the case counts."
 unit = ""
@@ -601,7 +607,7 @@ findings = ["W.SOL.OPERABILITY_WEAK_GRID"]
 used_by = ["check_operability"]
 
 ["solution.operability.regulation_reserve"]
-effect = "Report which voltage-regulating devices can still act: the position of each free tap in its range, the reactive and active power each IBR coil can still inject, absorb, shed or add, the limits that bind, and whether a Volt-var law is responsive, in its deadband or beyond its curve; `false` skips it."
+effect = "Report which voltage-regulating devices can still act: the position of each free tap in its range, the reactive and active power each generator and IBR coil can still inject, absorb, shed or add (up to `p_max` or a lower Volt-watt cap), the limits that bind, and whether a Volt-var law is responsive, in its deadband or beyond its curve; `false` skips it."
 unit = ""
 findings = ["I.SOL.OPERABILITY_REGULATION_RESERVE"]
 used_by = ["check_operability"]
