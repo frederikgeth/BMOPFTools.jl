@@ -1718,6 +1718,55 @@ empirical = "The assembled admittance matrix is a mathematical object with no me
 # ---------------------------------------------------------------------------
 
 [[row]]
+id = "frozen_dispatch"
+component = "Frozen-dispatch equilibrium: residual and Jacobian"
+
+[[row.evidence]]
+kind = "closed_form"
+note = "A source, one line and a constant-power load. The load voltage solves |V|^4 + (2(RP + XQ) - V0^2)|V|^2 + |Z|^2|S|^2 = 0 with V = (|V|^2 + conj(Z)S)/V0, and the determinant of the real Jacobian is 1/|Z|^2 - |S|^2/|V|^4: positive on the high-voltage root, negative on the low one, zero at the nose |V|^2 = |Z||S|."
+
+[[row.evidence.check]]
+id = "frozen-dispatch-two-bus"
+question = "Does the residual vanish on both closed-form roots, and does the Jacobian have the closed-form determinant, including its sign and its zero at the nose?"
+test = "test/frozen_dispatch_tests.jl"
+testsets = [
+  "two-bus closed form: residual vanishes on both roots",
+  "two-bus closed form: Jacobian determinant, sign and nose",
+]
+observable = "nodal current residual at the closed-form roots; determinant of the real Jacobian; ratio of smallest to largest singular value at the nose"
+unit = "A, S^2"
+threshold = "1e-12 relative for the residual (against |Y||V| plus the load current) and for the determinant; singular-value ratio at most 1e-9 at the nose"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence]]
+kind = "equation"
+note = "At a solved OPF point the residual with the solved dispatch and taps pinned must satisfy Kirchhoff's current law to the solver tolerance. The same network held at its nominal tap must not, so the pinned tap is the one that balances."
+
+[[row.evidence.check]]
+test = "test/frozen_dispatch_opf_tests.jl"
+testsets = [
+  "IBR dispatch pinned: residual vanishes at the OPF voltages",
+  "free tap pinned: the solved tap, not the nominal one",
+]
+observable = "nodal current residual at the OPF voltages, with the solved and with the nominal tap"
+unit = "A"
+threshold = "the default KCL tolerance of the solution checker: 1e-6 of the currents meeting at a node plus 1e-6 A"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+shared = "The residual and the engine read the same case and the same line, transformer and load primitives, so an error in a primitive would reach both."
+
+[row.gaps]
+opendss = "OpenDSS does not expose its power-flow Jacobian; its converged voltages are checked against the same linearized matrix in the nodal admittance row."
+
+[row.not_applicable]
+empirical = "The residual and its Jacobian are mathematical objects with no measured counterpart."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
 id = "reduction"
 component = "Network reduction: neutral Kron, bus reduction"
 

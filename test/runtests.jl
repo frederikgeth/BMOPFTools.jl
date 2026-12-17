@@ -4041,6 +4041,7 @@ include("mcp_execution_tests.jl")
             include("transformer_phase_opf_tests.jl")
             include("semantic_block_tests.jl")
             include("opf_tests.jl")
+            include("frozen_dispatch_opf_tests.jl")
             include("marginal_price_tests.jl")
             include("marginal_price_oracle_tests.jl")
             include("marginal_price_mechanism_tests.jl")
@@ -4301,6 +4302,7 @@ include("mcp_execution_tests.jl")
     # checks always run; the OpenDSS power-flow-residual cross-check self-gates.
     # -----------------------------------------------------------------------
     include("ybus_linearized_tests.jl")
+    include("frozen_dispatch_tests.jl")
     include("load_components_tests.jl")
     include("delta_load_geometry_tests.jl")
 
