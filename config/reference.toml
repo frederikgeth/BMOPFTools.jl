@@ -600,8 +600,14 @@ unit = ""
 findings = []
 used_by = ["check_operability"]
 
+["solution.operability.grid_strength_interaction_max_ibrs"]
+effect = "Skip the interaction between IBRs (the multi-infeed short-circuit ratio `scr_interaction`) when the case has more IBRs than this. It costs one sparse solve per rated IBR and one short product per pair of IBRs, so the pairs dominate on large fleets."
+unit = ""
+findings = ["W.SOL.OPERABILITY_WEAK_GRID"]
+used_by = ["check_operability"]
+
 ["solution.operability.scr_min"]
-effect = "Raise `W.SOL.OPERABILITY_WEAK_GRID` for an IBR whose short-circuit ratio is below this value."
+effect = "Raise `W.SOL.OPERABILITY_WEAK_GRID` for an IBR whose short-circuit ratio is below this value: the multi-infeed ratio `scr_interaction` where it is assessed, else the single-unit ratio `scr`."
 unit = ""
 findings = ["W.SOL.OPERABILITY_WEAK_GRID"]
 used_by = ["check_operability"]

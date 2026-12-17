@@ -29,7 +29,8 @@ function _operability_config(cfg::AbstractDict=_DEFAULT_CONFIG)
                  "regulation_reserve")
             v isa Bool || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
                 "`solution.operability.$k` must be true or false, got $(repr(v))"))
-        elseif k in ("certificate_max_coils", "kantorovich_max_size", "grid_strength_max_ibrs")
+        elseif k in ("certificate_max_coils", "kantorovich_max_size", "grid_strength_max_ibrs",
+                     "grid_strength_interaction_max_ibrs")
             v isa Integer && !(v isa Bool) && v >= 0 || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
                 "`solution.operability.$k` must be an integer of at least 0, got $(repr(v))"))
         elseif k == "certificate_grid"
@@ -109,17 +110,27 @@ function _limit_margin_finding!(findings, margins)
 end
 
 # IBRs whose short-circuit ratio is below scr_min.
+# The ratio a weak-grid test reads: the interaction ratio where assessed (it
+# counts the neighbors, so it is never above scr), else scr.
+_effective_scr(r) = get(r, "scr_interaction", nothing) isa Real ? r["scr_interaction"] : r["scr"]
+
 function _grid_strength_findings!(findings, strength)
     strength["status"] == "assessed" || return
     smin = strength["scr_min"]
     for r in strength["ibrs"]
-        r["scr"] === nothing || r["scr"] >= smin || push!(findings, Finding(WARNING,
+        e = _effective_scr(r)
+        interaction = e !== nothing && e !== r["scr"]
+        e === nothing || e >= smin || push!(findings, Finding(WARNING,
             "W.SOL.OPERABILITY_WEAK_GRID", :operability, :ibr, r["ibr"],
-            "IBR '$(r["ibr"])' sees a short-circuit ratio of $(round(r["scr"]; sigdigits=3)), " *
+            "IBR '$(r["ibr"])' sees a " * (interaction ? "multi-infeed " : "") *
+            "short-circuit ratio of $(round(e; sigdigits=3)), " *
             "below $(smin) (solution.operability.scr_min): a weak connection, where " *
-            "grid-following control and voltage regulation can be poorly damped. The ratio " *
-            "counts only the impedance modeled in the case.",
-            Dict{String,Any}("scr" => r["scr"], "scr_min" => smin,
+            "grid-following control and voltage regulation can be poorly damped." *
+            (interaction ? " Its neighbors' ratings count by their interaction factors " *
+                           "(single-unit ratio $(round(r["scr"]; sigdigits=3)))." : "") *
+            " The ratio counts only the impedance modeled in the case.",
+            Dict{String,Any}("scr" => r["scr"], "scr_interaction" => get(r, "scr_interaction", nothing),
+                "scr_min" => smin,
                 "s_short_circuit_VA" => r["s_short_circuit_VA"], "s_rated_VA" => r["s_rated_VA"],
                 "z_thevenin_ohm" => r["z_thevenin_ohm"], "x_over_r" => r["x_over_r"])))
     end
@@ -280,11 +291,12 @@ function _operability_summary(block)
     cert isa AbstractDict && (s["certified_injection_scale"] = cert["load_scale_lower_bound"])
     gs = block["grid_strength"]
     if gs isa AbstractDict && gs["status"] == "assessed"
-        rated = [r for r in gs["ibrs"] if r["scr"] isa Real]
+        rated = [r for r in gs["ibrs"] if _effective_scr(r) isa Real]
         if !isempty(rated)
-            w = rated[argmin([r["scr"] for r in rated])]
-            s["weakest_ibr"] = Dict{String,Any}("ibr" => w["ibr"], "scr" => w["scr"])
-            s["n_weak_ibrs"] = count(r -> r["scr"] < gs["scr_min"], rated)
+            w = rated[argmin([_effective_scr(r) for r in rated])]
+            s["weakest_ibr"] = Dict{String,Any}("ibr" => w["ibr"], "scr" => _effective_scr(w),
+                                                "scr_single" => w["scr"])
+            s["n_weak_ibrs"] = count(r -> _effective_scr(r) < gs["scr_min"], rated)
         end
     end
     rr = block["regulation_reserve"]

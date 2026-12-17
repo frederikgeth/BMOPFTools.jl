@@ -10,6 +10,10 @@
 #   * first-order behavior: against the exact load scale at which the
 #     closed-form voltage reaches a limit, the error of the estimate must fall
 #     quadratically as the limit approaches the solved voltage;
+#   * multi-infeed interaction against closed forms: on a radial chain
+#     s –Z1– m –Z2– l the transfer impedance between m and l is the shared
+#     path Z1, so MIIF(m←l) = |Z1|/|Z1 + Z2| and MIIF(l←m) = 1; two units at
+#     one bus have MIIF = 1; a unit alone has scr_interaction = scr;
 #   * grid strength against closed-form Thevenin impedances: a single-phase
 #     unit behind a line sees the line impedance (a constant-impedance load at
 #     its bus does not count), and a balanced three-phase unit behind a
@@ -237,6 +241,10 @@ _mg_dir(op, d) = only(x for x in op["limit_margins"]["directions"] if x["directi
             Ucoil = abs(V[eq.index[("l", "a")]])
             @test isapprox(r["s_short_circuit_VA"], Ucoil^2 / abs(Z); rtol=GRID_Z_RTOL)
             @test isapprox(r["scr"], Ucoil^2 / abs(Z) / 5000.0; rtol=GRID_Z_RTOL)
+            # Alone, the interaction ratio is the single-unit ratio.
+            @test r["strongest_neighbor"] === nothing
+            @test r["neighbor_rating_weighted_VA"] == 0
+            @test isapprox(r["scr_interaction"], r["scr"]; rtol=RTOL_IDENTITY)
         end
     end
 
@@ -299,6 +307,66 @@ _mg_dir(op, d) = only(x for x in op["limit_margins"]["directions"] if x["directi
         for idx in ([1], [2, 3], collect(1:min(4, size(Yff, 1))))
             check(Yff, idx, ComplexF64[cis(2π * k / 3) for k in eachindex(idx)])
         end
+    end
+
+    @testset "multi-infeed: interaction factors on a radial chain against the closed form" begin
+        Z1 = 0.4 + 0.2im; Z2 = 0.6 + 0.5im
+        function chain(; SA=4000.0, SB=6000.0, PA=2000.0, PB=3000.0, same_bus=false)
+            net = _op_two_bus(; R=real(Z1), X=imag(Z1))
+            net["load"]["ld"]["p_nom"] = [500.0]; net["load"]["ld"]["q_nom"] = [100.0]
+            net["bus"]["m"] = Dict{String,Any}("terminal_names" => ["a", "n"],
+                                               "perfectly_grounded_terminals" => ["n"])
+            net["line"]["l1"]["bus_to"] = "m"
+            net["line"]["l2"] = Dict{String,Any}("bus_from" => "m", "bus_to" => "l",
+                "terminal_map_from" => ["a"], "terminal_map_to" => ["a"],
+                "R_series_1_1" => real(Z2), "X_series_1_1" => imag(Z2))
+            unit(bus, P, Smax) = Dict{String,Any}("bus" => bus, "terminal_map" => ["a", "n"],
+                "topology" => "SINGLE_PHASE", "prime_mover" => "PV", "s_max" => [Smax],
+                "p_min" => [P], "p_max" => [P], "q_min" => [0.0], "q_max" => [0.0])
+            net["ibr"] = Dict{String,Any}("A" => unit(same_bus ? "l" : "m", PA, SA),
+                                          "B" => unit("l", PB, SB))
+            eq, V = _mg_newton(net)
+            res = _op_result(Dict(nd => V[i] for (nd, i) in eq.index if i != 0))
+            res["ibr"] = Dict{String,Any}(id => Dict{String,Any}("a" => Dict{String,Any}("pg" => P, "qg" => 0.0))
+                                          for (id, P) in (("A", PA), ("B", PB)))
+            net, res
+        end
+        SA = 4000.0; SB = 6000.0
+        net, res = chain(; SA, SB)
+        gs = check_operability(net, res)["grid_strength"]
+        @test gs["interaction"]["status"] == "assessed"
+        rec(id) = only(r for r in gs["ibrs"] if r["ibr"] == id)
+        A, B = rec("A"), rec("B")
+        @test isapprox(A["z_thevenin_ohm"]["re"] + im * A["z_thevenin_ohm"]["im"], Z1; rtol=GRID_Z_RTOL)
+        @test isapprox(A["strongest_neighbor"]["miif"], abs(Z1) / abs(Z1 + Z2); rtol=GRID_Z_RTOL)
+        @test isapprox(B["strongest_neighbor"]["miif"], 1.0; rtol=GRID_Z_RTOL)
+        @test A["strongest_neighbor"]["ibr"] == "B" && B["strongest_neighbor"]["ibr"] == "A"
+        @test isapprox(A["scr_interaction"],
+                       A["s_short_circuit_VA"] / (SA + abs(Z1) / abs(Z1 + Z2) * SB); rtol=GRID_Z_RTOL)
+        @test isapprox(B["scr_interaction"], B["s_short_circuit_VA"] / (SB + SA); rtol=GRID_Z_RTOL)
+        @test A["scr_interaction"] < A["scr"] && B["scr_interaction"] < B["scr"]
+        # Two units at one bus share everything: MIIF = 1 both ways.
+        net, res = chain(; same_bus=true)
+        gs = check_operability(net, res)["grid_strength"]
+        for r in gs["ibrs"]
+            @test isapprox(r["strongest_neighbor"]["miif"], 1.0; rtol=GRID_Z_RTOL)
+            @test isapprox(r["scr_interaction"], r["s_short_circuit_VA"] / (SA + SB); rtol=GRID_Z_RTOL)
+        end
+        # The weak-grid Finding and the summary read the interaction ratio.
+        cfg = BMOPFTools.load_config()
+        cfg["solution"]["operability"]["scr_min"] = (A["scr_interaction"] + A["scr"]) / 2
+        net, res = chain(; SA, SB)
+        op = check_operability(net, res; config=cfg)
+        weak = [f for f in op["findings"] if f["code"] == "W.SOL.OPERABILITY_WEAK_GRID"]
+        @test any(f -> f["detail"]["scr_interaction"] ≈ A["scr_interaction"], weak)
+        @test op["summary"]["weakest_ibr"]["scr"] ≈
+              minimum(r["scr_interaction"] for r in op["grid_strength"]["ibrs"])
+        # Over the interaction budget: not assessed, and the single-unit ratio counts.
+        cfg["solution"]["operability"]["grid_strength_interaction_max_ibrs"] = 1
+        op = check_operability(net, res; config=cfg)
+        @test op["grid_strength"]["interaction"]["reason"] == "ibr_budget_exceeded"
+        @test all(r -> r["scr_interaction"] === nothing, op["grid_strength"]["ibrs"])
+        @test op["summary"]["weakest_ibr"]["scr"] ≈ minimum(r["scr"] for r in op["grid_strength"]["ibrs"])
     end
 
     @testset "weak grid: the Finding follows scr_min" begin

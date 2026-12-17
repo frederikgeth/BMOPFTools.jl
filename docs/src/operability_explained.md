@@ -256,6 +256,13 @@ alone, or the IBR export alone, from the solved point.
 network with the loads removed, gives its short-circuit power and, divided by
 its rating, its short-circuit ratio. A low ratio marks a weak connection,
 where grid-following control and voltage regulation can be poorly damped.
+Units on one feeder share its impedance, so each ratio alone overstates the
+strength. The multi-infeed interaction factor (CIGRE TB 364)
+``\mathrm{MIIF}_{ij} = |Z_{ij}|/|Z_{jj}|``, with ``Z_{ij}`` the coil-averaged
+transfer impedance from unit ``j`` to unit ``i``, is the voltage change at
+``i`` per voltage change at ``j``. The interaction ratio
+``S_{sc,i} / (S_i + \sum_{j \ne i} \mathrm{MIIF}_{ij} S_j)`` counts each
+neighbor's rating by it, and equals the single-unit ratio for a unit alone.
 The stage solves a steady-state circuit problem: it does not compute fault
 currents to a standard such as IEC 60909, and with ideal voltage sources it
 counts only the impedance in the case.
