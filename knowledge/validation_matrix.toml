@@ -1758,8 +1758,20 @@ claim = "agrees"
 execution = "ci"
 shared = "The residual and the engine read the same case and the same line, transformer and load primitives, so an error in a primitive would reach both."
 
-[row.gaps]
-opendss = "OpenDSS does not expose its power-flow Jacobian; its converged voltages are checked against the same linearized matrix in the nodal admittance row."
+[[row.evidence]]
+kind = "opendss"
+note = "Every deck in test/data/pf_comparison/ that OpenDSS solves (all but the open-delta regulator, where OpenDSS stops at its iteration limit), imported with from_dss: lines with free, impedance and perfect neutrals, ZIP, exponential and delta loads, capacitors, single-phase, Dy, Yd, center-tap, three- and four-winding and n-winding transformers, a step regulator and PVSystems pinned at OpenDSS's own coil injections. OpenDSS's node voltages must solve the frozen-dispatch equations check_operability builds from the same deck, and check_operability's own residual test must accept them. OpenDSS does not expose its Jacobian, so the Jacobian itself is not compared."
+
+[[row.evidence.check]]
+test = "test/operability_opendss_tests.jl"
+testsets = ["operability: the frozen-dispatch equations solve at OpenDSS's voltages"]
+observable = "Newton step J⁻¹F from OpenDSS's voltages, at each node over the largest phase voltage at its bus; the same step with every load, and every pinned PV injection, scaled by 1.01; check_operability residual verdict"
+unit = "per unit of the bus's largest phase voltage"
+threshold = "step at most 1e-6 (OPERABILITY_OPENDSS_STEP_RTOL); the 1 % load error, and the 1 % PV error, at least 5 times that on every deck with loads or PV"
+origin = "recomputed_live"
+claim = "distinguishes"
+execution = "ci"
+shared = "Both sides read the same deck, the BMOPF side through PowerIO's from_dss, so an error in the deck itself would reach both; a from_dss misreading would show as a step, not hide."
 
 [row.not_applicable]
 empirical = "The residual and its Jacobian are mathematical objects with no measured counterpart."
@@ -1879,18 +1891,22 @@ execution = "ci"
 
 [[row.evidence.check]]
 id = "operability-limit-margins"
-question = "Do the first-order limit margins equal (limit − value)/sensitivity with the sensitivity of the monitored voltage or current from central differences of independent solutions (the closed-form two-bus root under scaled load or IBR export, Newton on the four-wire fixture with every load scaled), and does their error against the exact closed-form crossing fall quadratically with the distance to the limit?"
+question = "Do the first-order limit margins equal (limit − value)/sensitivity with the sensitivity of the monitored voltage or current from central differences of independent solutions (the closed-form two-bus root under scaled load or IBR export, Newton on the four-wire fixture with every load scaled, Newton on a source–transformer–line–load chain), does a transformer terminal current equal the load current it carries (KCL), do a grounded wye winding's four monitored terminal currents sum to zero (star-point KCL), does a wye generator's neutral monitor equal the sum of its coil currents (KCL), does an IBR's apparent power grow as |P(1 + λ) + jQ| in the export direction, and does their error against the exact closed-form crossing fall quadratically with the distance to the limit?"
 test = "test/operability_margins_tests.jl"
 testsets = [
   "two-bus load direction: voltage and current against the closed form",
   "first-order: the error falls quadratically with the distance to the limit",
   "four-wire: vpn and vpp against Newton solutions of the scaled network",
   "IBR export direction against the closed form",
+  "transformer winding current against KCL and Newton",
+  "transformer: a grounded wye neutral is monitored as the winding return (star-point KCL)",
+  "wye neutral return current against KCL and Newton",
+  "IBR rating and coil current in the export direction against the closed form",
   "scale, horizon, and no limit beyond a full reversal",
 ]
-observable = "limit_margins delta and sensitivity against central differences; error ratio when the distance to the limit halves; tangent max_sensitivity_pu against central differences"
+observable = "limit_margins delta, value and sensitivity against central differences, KCL and the closed-form |S(λ)|; error ratio when the distance to the limit halves; tangent max_sensitivity_pu against central differences"
 unit = "fraction of the scaled quantity; V or A per unit of scale"
-threshold = "1e-6 relative (MARGIN_FD_RTOL); error ratio below 0.35 (MARGIN_QUADRATIC_RATIO)"
+threshold = "1e-6 relative (MARGIN_FD_RTOL); 1e-12 relative for the closed-form apparent power (RTOL_IDENTITY) and the star-point sum (MARGIN_KCL_RTOL); error ratio below 0.35 (MARGIN_QUADRATIC_RATIO)"
 origin = "derived"
 claim = "agrees"
 execution = "ci"

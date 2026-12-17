@@ -24,7 +24,7 @@ Usage:
 
   bmopf verify-solution --case CASE.json --result RESULT.json \\
     [--time-index INTEGER] [--detail full|summary] [--section NAME ...] \\
-    [--max-list-items INTEGER] [--config CONFIG.toml] [--pretty]
+    [--max-list-items INTEGER] [--config CONFIG.toml] [--operability] [--pretty]
     (RESULT.json is an OPF solution exchange file, format
     BMOPFTools.opf_solution/1, or a result written by write_result)
 
@@ -35,7 +35,9 @@ redirected and data files are hashed into the response inputs. --detail summary
 returns the severity summary and every Finding without the per-section data;
 --section NAME adds one section back (verify-solution always keeps the verdict).
 --config CONFIG.toml overrides config/default.toml keys (strictly checked) and is
-hashed into the inputs.
+hashed into the inputs. --operability also runs check_operability on the solved
+point (result.results.verdict.operability); it never changes the feasibility
+status.
 
 The command writes one execution-response JSON object to stdout. Diagnostics
 and usage errors are written to stderr. Exit codes are 0 for a completed
@@ -256,12 +258,17 @@ function _cli_parse_solution(args::Vector{String})
     sections = String[]
     max_list_items = nothing
     config_path = nothing
+    operability = false
     pretty = false
     index = 2
     while index <= length(args)
         flag = args[index]
         if flag == "--pretty"
             pretty = true
+            index += 1
+            continue
+        elseif flag == "--operability"
+            operability = true
             index += 1
             continue
         end
@@ -310,6 +317,7 @@ function _cli_parse_solution(args::Vector{String})
         result_sections=_cli_result_sections(detail, sections),
         max_list_items=something(max_list_items, BMOPFTools._DEFAULT_MAX_LIST_ITEMS),
         config_path=config_path,
+        operability=operability,
         pretty=pretty,
     )
 end
@@ -466,6 +474,7 @@ function main(args::Vector{String}=ARGS; out::IO=stdout, err::IO=stderr)::Int
                 result_sections=parsed.result_sections,
                 max_list_items=parsed.max_list_items,
                 config_path=parsed.config_path,
+                operability=parsed.operability,
                 inputs=inputs,
             )
         else

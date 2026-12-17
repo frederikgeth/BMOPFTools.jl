@@ -1,0 +1,5 @@
+- The limit margins of `check_operability` now also monitor transformer currents and generator and IBR ratings.
+  - Transformer `i_max_from`/`i_max_to` are checked per terminal on `wye_delta`, `delta_wye` and `center_tap` units and per winding pair on `single_phase` units. The currents are winding currents from the primitive admittance with the solved taps; a neutral grounding impedance is an earth branch and is left out.
+  - Generator and IBR `s_max` is checked per coil, and `i_max` as the OPF limits it: the tightest entry for a single-coil device, `i_max[k]` per coil otherwise, and the trailing neutral entry against a wye device's return current.
+  - A coil's apparent power and current follow its voltage through the setpoint or the closed droop law. In the IBR export direction they also follow the scaled active power, so an inverter near its rating now shows as the first limit of more export.
+  - New fields `n_transformers_unassessed` and `n_coils_unassessed` count what is left out.
