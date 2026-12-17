@@ -138,7 +138,7 @@ The values are first-order estimates, not certified margins
 | `ibrs[].scr_interaction` | The multi-infeed short-circuit ratio ``S_{sc,i} / (S_i + n_i \sum_{j \ne i} \mathrm{MIIF}_{ij} S_j / n_j)`` with ``n`` the number of coils, never above `scr`; `W.SOL.OPERABILITY_WEAK_GRID` reads it, where assessed, against `scr_min` |
 | `ibrs[].section`, `section_transformers` | The unit's feeder section, named by its first bus in sorted order (the buses joined by lines and closed switches, so transformers separate sections), and the transformers with a terminal on it. `W.SOL.OPERABILITY_WEAK_GRID` is raised once per section with weak units |
 | `ibrs[].neighbor_rating_weighted_VA`, `strongest_neighbor` | ``n_i \sum_{j \ne i} \mathrm{MIIF}_{ij} S_j / n_j`` over the rated IBRs, and the neighbor with the largest interaction factor (`ibr`, `miif`) |
-| `interaction` | `status` (`assessed`, or `not_assessed` with `reason` `no_ibr`, no IBR with a usable Thevenin impedance, or `ibr_budget_exceeded`, more IBRs than `grid_strength_interaction_max_ibrs`), `method`, `n_unrated_ibrs` (IBRs without `s_max` on every coil, which do not count as neighbors) and `n_ibrs_left_out` (IBRs without a usable Thevenin impedance, neither assessed nor neighbors) |
+| `interaction` | `null` when the stage is not assessed; otherwise `status` (`assessed`, or `not_assessed` with `reason` `no_ibr`, no IBR with a usable Thevenin impedance, or `ibr_budget_exceeded`, more IBRs than `grid_strength_interaction_max_ibrs`), `method`, `n_unrated_ibrs` (IBRs without `s_max` on every coil, which do not count as neighbors) and `n_ibrs_left_out` (IBRs without a usable Thevenin impedance, neither assessed nor neighbors) |
 
 ## Regulation reserve
 

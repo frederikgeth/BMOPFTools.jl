@@ -12,8 +12,11 @@
 #     quadratically as the limit approaches the solved voltage;
 #   * multi-infeed interaction against closed forms: on a radial chain
 #     s –Z1– m –Z2– l the transfer impedance between m and l is the shared
-#     path Z1, so MIIF(m←l) = |Z1|/|Z1 + Z2| and MIIF(l←m) = 1; two units at
-#     one bus have MIIF = 1; a unit alone has scr_interaction = scr;
+#     path Z1, so the voltage at m moves by Z1·(I_m + I_l) and that at l by
+#     Z1·I_m + (Z1 + Z2)·I_l: MIIF(m←l) = |Z1|/|Z1| = 1 and
+#     MIIF(l←m) = |Z1|/|Z1 + Z2|, and each ratio equals
+#     V²/(|Z_ii| S_i + |Z_ij| S_j); two units at one bus have MIIF = 1; a
+#     unit alone has scr_interaction = scr;
 #   * grid strength against closed-form Thevenin impedances: a single-phase
 #     unit behind a line sees the line impedance (a constant-impedance load at
 #     its bus does not count), and a balanced three-phase unit behind a
@@ -339,12 +342,16 @@ _mg_dir(op, d) = only(x for x in op["limit_margins"]["directions"] if x["directi
         A, B = rec("A"), rec("B")
         @test isapprox(A["z_thevenin_ohm"]["re"] + im * A["z_thevenin_ohm"]["im"], Z1; rtol=GRID_Z_RTOL)
         @test isapprox(B["z_thevenin_ohm"]["re"] + im * B["z_thevenin_ohm"]["im"], Z1 + Z2; rtol=GRID_Z_RTOL)
-        @test isapprox(A["strongest_neighbor"]["miif"], abs(Z1) / abs(Z1 + Z2); rtol=GRID_Z_RTOL)
-        @test isapprox(B["strongest_neighbor"]["miif"], 1.0; rtol=GRID_Z_RTOL)
+        # The voltage at m moves by Z1·(I_A + I_B): B weighs fully on A. The
+        # voltage at l moves by Z1·I_A + (Z1 + Z2)·I_B: A weighs on B by the
+        # share of the path they have in common.
+        @test isapprox(A["strongest_neighbor"]["miif"], 1.0; rtol=GRID_Z_RTOL)
+        @test isapprox(B["strongest_neighbor"]["miif"], abs(Z1) / abs(Z1 + Z2); rtol=GRID_Z_RTOL)
         @test A["strongest_neighbor"]["ibr"] == "B" && B["strongest_neighbor"]["ibr"] == "A"
-        @test isapprox(A["scr_interaction"],
-                       A["s_short_circuit_VA"] / (SA + abs(Z1) / abs(Z1 + Z2) * SB); rtol=GRID_Z_RTOL)
-        @test isapprox(B["scr_interaction"], B["s_short_circuit_VA"] / (SB + SA); rtol=GRID_Z_RTOL)
+        # In impedance form, V²/(|Z_ii| S_i + |Z_ij| S_j), with V² = S_sc,i |Z_ii|.
+        VA2 = A["s_short_circuit_VA"] * abs(Z1); VB2 = B["s_short_circuit_VA"] * abs(Z1 + Z2)
+        @test isapprox(A["scr_interaction"], VA2 / (abs(Z1) * SA + abs(Z1) * SB); rtol=GRID_Z_RTOL)
+        @test isapprox(B["scr_interaction"], VB2 / (abs(Z1 + Z2) * SB + abs(Z1) * SA); rtol=GRID_Z_RTOL)
         @test A["scr_interaction"] < A["scr"] && B["scr_interaction"] < B["scr"]
         # Two units at one bus share everything: MIIF = 1 both ways.
         net, res = chain(; same_bus=true)
@@ -388,8 +395,11 @@ _mg_dir(op, d) = only(x for x in op["limit_margins"]["directions"] if x["directi
         # a (1), both idle, so the coil voltages are the balanced source ones.
         # With α = cis(2π/3), Y⁻¹ = Zline and b₃ = (1, α², α), b₁ = e_a:
         #   Z₃₃ = Zs − Zm, Z₁₁ = Zs, Z₁₃ = Zs − Zm, Z₃₁ = (Zs − Zm)/3,
-        # so MIIF₁₃ = 1 and MIIF₃₁ = |Zs − Zm|/(3|Zs|). Per coil, the
-        # three-phase unit puts S₃/3 on phase a.
+        # so MIIF₁₃ = |Z₁₃|/|Z₁₁| = |Zs − Zm|/|Zs| and MIIF₃₁ = |Z₃₁|/|Z₃₃| = 1/3:
+        # the balanced unit's currents cancel through the mutual coupling on
+        # phase a, and the single-phase current moves the balanced unit's
+        # averaged coil voltage by a third. Per coil, the three-phase unit
+        # puts S₃/3 on phase a.
         Zs = 0.08 + 0.12im; Zm = 0.02 + 0.05im; S1 = 5_000.0; S3 = 30_000.0; U = 230.0
         line = Dict{String,Any}("bus_from" => "s", "bus_to" => "m",
             "terminal_map_from" => ["a", "b", "c"], "terminal_map_to" => ["a", "b", "c"])
@@ -420,12 +430,11 @@ _mg_dir(op, d) = only(x for x in op["limit_margins"]["directions"] if x["directi
         z(r) = complex(r["z_thevenin_ohm"]["re"], r["z_thevenin_ohm"]["im"])
         @test isapprox(z(one), Zs; rtol=GRID_Z_RTOL)
         @test isapprox(z(three), Zs - Zm; rtol=GRID_Z_RTOL)
-        @test isapprox(one["strongest_neighbor"]["miif"], 1.0; rtol=GRID_Z_RTOL)
-        @test isapprox(three["strongest_neighbor"]["miif"], abs(Zs - Zm) / (3abs(Zs)); rtol=GRID_Z_RTOL)
+        @test isapprox(one["strongest_neighbor"]["miif"], abs(Zs - Zm) / abs(Zs); rtol=GRID_Z_RTOL)
+        @test isapprox(three["strongest_neighbor"]["miif"], 1 / 3; rtol=GRID_Z_RTOL)
         Ssc1 = U^2 / abs(Zs); Ssc3 = 3U^2 / abs(Zs - Zm)
-        @test isapprox(one["scr_interaction"], Ssc1 / (S1 + S3 / 3); rtol=GRID_Z_RTOL)
-        @test isapprox(three["scr_interaction"],
-                       Ssc3 / (S3 + 3 * abs(Zs - Zm) / (3abs(Zs)) * S1); rtol=GRID_Z_RTOL)
+        @test isapprox(one["scr_interaction"], Ssc1 / (S1 + abs(Zs - Zm) / abs(Zs) * S3 / 3); rtol=GRID_Z_RTOL)
+        @test isapprox(three["scr_interaction"], Ssc3 / (S3 + 3 * (1 / 3) * S1); rtol=GRID_Z_RTOL)
     end
 
     @testset "weak grid: one Finding per feeder section; a transformer separates sections" begin
@@ -434,8 +443,8 @@ _mg_dir(op, d) = only(x for x in op["limit_margins"]["directions"] if x["directi
         function two(; xfmr)
             net = _op_two_bus(; R=4.0, X=3.0)
             net["load"]["ld"]["p_nom"] = [500.0]; net["load"]["ld"]["q_nom"] = [100.0]
-            g(n) = Dict{String,Any}("terminal_names" => ["a", "n"], "perfectly_grounded_terminals" => ["n"])
-            net["bus"]["m"] = g(1); net["bus"]["k"] = g(1)
+            g() = Dict{String,Any}("terminal_names" => ["a", "n"], "perfectly_grounded_terminals" => ["n"])
+            net["bus"]["m"] = g(); net["bus"]["k"] = g()
             net["line"]["l1"]["bus_to"] = "m"
             net["line"]["l2"] = Dict{String,Any}("bus_from" => "k", "bus_to" => "l",
                 "terminal_map_from" => ["a"], "terminal_map_to" => ["a"],

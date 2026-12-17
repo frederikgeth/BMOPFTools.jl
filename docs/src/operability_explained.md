@@ -257,10 +257,16 @@ network with the loads removed, gives its short-circuit power and, divided by
 its rating, its short-circuit ratio. A low ratio marks a weak connection,
 where grid-following control and voltage regulation can be poorly damped.
 Units on one feeder share its impedance, so each ratio alone overstates the
-strength. The multi-infeed interaction factor (CIGRE TB 364)
-``\mathrm{MIIF}_{ij} = |Z_{ij}|/|Z_{jj}|``, with ``Z_{ij}`` the coil-averaged
-transfer impedance from unit ``j`` to unit ``i``, is the voltage change at
-``i`` per voltage change at ``j``. The interaction ratio
+strength. With ``Z_{ij}`` the coil-averaged transfer impedance from unit
+``j`` to unit ``i``, the voltage at ``i`` moves by
+``Z_{ii} I_i + \sum_{j \ne i} Z_{ij} I_j``. Neighbor ``j`` therefore weighs
+on ``i`` with the multi-infeed interaction factor (CIGRE TB 364)
+``\mathrm{MIIF}_{ij} = |Z_{ij}|/|Z_{ii}|``: the voltage change at ``i`` from
+a current at ``j``, relative to the change from the same current at ``i``.
+By reciprocity this is CIGRE's voltage change at ``j`` per voltage step
+applied at ``i``. A unit near the transformer feels every unit downstream of
+it in full; a unit at the far end feels an upstream neighbor only through the
+impedance they share. The interaction ratio
 ``S_{sc,i} / (S_i + n_i \sum_{j \ne i} \mathrm{MIIF}_{ij} S_j / n_j)``
 counts each neighbor's rating per coil by it (``n`` is the number of coils,
 so a three-phase neighbor of a single-phase unit counts with the third of

@@ -131,13 +131,14 @@ function _grid_strength_findings!(findings, strength)
         n_section = count(r -> something(r["section"], r["bus"]) == sid, strength["ibrs"])
         xf = w["section_transformers"]
         where_ = "the feeder section of bus '$sid'" *
-                 (isempty(xf) ? "" : " (transformer$(length(xf) > 1 ? "s" : "") " * join(first(xf, 3), ", ") *
+                 (isempty(xf) ? "" : " (transformer$(length(xf) > 1 ? "s" : "") " *
+                                     join(("'$t'" for t in first(xf, 3)), ", ") *
                                      (length(xf) > 3 ? ", …" : "") * ")")
         push!(findings, Finding(WARNING, "W.SOL.OPERABILITY_WEAK_GRID", :operability, :ibr, w["ibr"],
             "$(length(units)) of $(n_section) IBR$(n_section == 1 ? "" : "s") on $where_ " *
             (length(units) == 1 ? "sees" : "see") * " a " * (interaction ? "multi-infeed " : "") *
-            "short-circuit ratio below $(smin) (solution.operability.scr_min), down to " *
-            "$(round(e; sigdigits=3)) at IBR '$(w["ibr"])'" *
+            "short-circuit ratio below $(smin) (solution.operability.scr_min): " *
+            "$(round(e; sigdigits=3)) at IBR '$(w["ibr"])'" * (length(units) == 1 ? "" : ", the lowest") *
             (interaction ? " (single-unit ratio $(round(w["scr"]; sigdigits=3)); neighbors' ratings count " *
                            "by their interaction factors)" : "") *
             ", a common screen for a weak connection; the check does not model the controls. " *

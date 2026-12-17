@@ -323,7 +323,8 @@ function _operability_grid_strength(eq::FrozenDispatchEquilibrium, net::Dict{Str
         "scr_min" => Float64(opts["scr_min"]), "ibrs" => Dict{String,Any}[],
         "network" => "passive network with the loads removed; voltage sources are ideal, " *
             "so only the impedance modeled in the case counts",
-        "voltage_basis" => "nominal coil voltage where the case gives one, else the solved one")
+        "voltage_basis" => "nominal coil voltage where the case gives one, else the solved one",
+        "interaction" => nothing)
     ibr = get(net, "ibr", Dict())
     coils = Dict{String,Vector{Int}}()
     for (k, c) in enumerate(eq.components)
@@ -452,16 +453,22 @@ end
 # Multi-infeed interaction (CIGRE TB 364). With b_j the terminal pattern of
 # IBR j (unit vectors along its coil voltages) and n_j its coils, a current I
 # per coil injected by j changes the coil voltages of i by Z_ij·I on average,
-# Z_ij = conj(b_i)ᵀ Y⁻¹ b_j / n_i, and those of j itself by Z_jj·I. The
-# interaction factor MIIF_ij = |Z_ij|/|Z_jj| is the voltage change at i per
-# voltage change at j. The ratios are per coil, so a neighbor counts with its
-# rating per coil, S_j/n_j, against i's S_i/n_i:
-#   scr_interaction_i = S_sc,i / (S_i + n_i Σ_{j≠i} MIIF_ij S_j/n_j),
-# which is CIGRE's S_sc,i / (S_i + Σ MIIF_ij S_j) when every unit has as many
+# Z_ij = conj(b_i)ᵀ Y⁻¹ b_j / n_i, and those of i by its own current Z_ii·I.
+# The voltage at i therefore moves by Z_ii·I_i + Σ_j Z_ij·I_j, and neighbor j
+# weighs in i's ratio with MIIF_ij = |Z_ij|/|Z_ii|: the voltage change at i
+# from a current at j, relative to the change from the same current at i (by
+# reciprocity, CIGRE's voltage change at j per 1 % step applied at i). The
+# ratios are per coil, so a neighbor counts with its rating per coil, S_j/n_j,
+# against i's S_i/n_i:
+#   scr_interaction_i = S_sc,i / (S_i + n_i Σ_{j≠i} MIIF_ij S_j/n_j)
+#                     = n_i V² / (|Z_ii| S_i + n_i Σ_{j≠i} |Z_ij| S_j/n_j),
+# which is CIGRE's S_sc,i / (S_i + Σ MIIF S_j) when every unit has as many
 # coils, and scr for a unit alone. One solve per rated IBR, in blocks.
+const _GRID_BLOCK_MEMORY = 2^28   # bytes for the right-hand sides and solutions of one block
+
 function _grid_strength_interaction!(pattern, F, m::Int, opts; n_left_out::Int=0)
     out = Dict{String,Any}("status" => "not_assessed", "reason" => nothing,
-        "method" => "multi-infeed interaction factors |Z_ij|/|Z_jj| (CIGRE TB 364); " *
+        "method" => "multi-infeed interaction factors |Z_ij|/|Z_ii| (CIGRE TB 364); " *
                     "scr_interaction = S_sc / (S + Σ MIIF·S_neighbor)",
         "n_unrated_ibrs" => count(p -> p.rating === nothing, values(pattern)),
         "n_ibrs_left_out" => n_left_out)
@@ -471,7 +478,7 @@ function _grid_strength_interaction!(pattern, F, m::Int, opts; n_left_out::Int=0
         (out["reason"] = "ibr_budget_exceeded"; return out)
     out["status"] = "assessed"
     nI = length(ids)
-    load = zeros(nI)                                  # Σ_{j≠i} MIIF_ij S_j
+    load = zeros(nI)                                  # Σ_{j≠i} |Z_ij| S_j/n_j, then ÷ |Z_ii|
     strongest = [(0.0, "") for _ in 1:nI]
     rated = [j for j in 1:nI if pattern[ids[j]].rating !== nothing]
     # Rows conj(b_i)/n_i: a block of solves X = Y⁻¹ [b_j …] gives every Z_ij
@@ -481,7 +488,10 @@ function _grid_strength_interaction!(pattern, F, m::Int, opts; n_left_out::Int=0
         push!(Ir, i); push!(Jc, r); push!(Vv, conj(v) / pattern[id].n)
     end
     Bt = sparse(Ir, Jc, Vv, nI, m)
-    width = clamp(length(rated), 1, 64)
+    # Two dense complex m×width blocks (32 bytes per row and column): at most
+    # 64 columns, fewer where the network is large enough that they would
+    # pass _GRID_BLOCK_MEMORY.
+    width = clamp(min(length(rated), _GRID_BLOCK_MEMORY ÷ max(32m, 1)), 1, 64)
     Bm = zeros(ComplexF64, m, width); X = zeros(ComplexF64, m, width)
     for first_ in 1:width:length(rated)
         js = rated[first_:min(first_ + width - 1, length(rated))]
@@ -494,7 +504,6 @@ function _grid_strength_interaction!(pattern, F, m::Int, opts; n_left_out::Int=0
         M = abs.(Bt * view(X, :, 1:w))                 # |Z_ij|, i over all IBRs, j in the block
         for (c, j) in enumerate(js)
             M[j, c] = 0.0                              # not its own neighbor
-            M[:, c] ./= abs(pattern[ids[j]].z)         # MIIF_ij
         end
         load .+= M * [pattern[ids[j]].rating / pattern[ids[j]].n for j in js]
         best, at = findmax(M; dims=2)
@@ -504,9 +513,10 @@ function _grid_strength_interaction!(pattern, F, m::Int, opts; n_left_out::Int=0
     end
     for (i, id) in enumerate(ids)
         p = pattern[id]; rec = p.rec
-        load[i] *= p.n                                 # in i's own units: n_i Σ MIIF_ij S_j/n_j
+        zi = abs(p.z)                                  # row i: MIIF_ij = |Z_ij|/|Z_ii|
+        load[i] *= p.n / zi                            # in i's own units: n_i Σ MIIF_ij S_j/n_j
         rec["strongest_neighbor"] = strongest[i][2] == "" ? nothing :
-            Dict{String,Any}("ibr" => strongest[i][2], "miif" => strongest[i][1])
+            Dict{String,Any}("ibr" => strongest[i][2], "miif" => strongest[i][1] / zi)
         rec["neighbor_rating_weighted_VA"] = load[i]
         p.rating === nothing && continue
         rec["scr_interaction"] = rec["s_short_circuit_VA"] / (p.rating + load[i])
