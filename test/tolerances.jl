@@ -89,6 +89,23 @@ referral error it guards against was 3.4e-2 at tap 1.05.
 const ORACLE_YPRIM_REGULATOR_RTOL = 1e-6
 
 """
+Largest Newton step from OpenDSS's solved voltages to the solution of the
+frozen-dispatch equations check_operability builds (only exactly-zero
+impedances merged), at each node over the largest phase voltage OpenDSS
+reports at that node's bus, on every deck in `test/data/pf_comparison/`
+(`operability_opendss_tests.jl`). Measured (December 2026): at most 1.4e-7
+(`pf_3wdg_unequal_kva.dss`), so the margin is 7. Scaling every load, or every
+pinned PV injection, by 1.01 moves the step by 7.3e-5 or more, depending on
+the deck, 73 times this bound: each deck's test checks that it exceeds 5
+times it. Tightening OpenDSS's convergence tolerance to 1e-12 does not move
+the measured steps, so the solver's stopping rule does not set them. With
+the default merge cutoffs the step reached 4.2e-6 (relative to the deck's
+largest voltage) on `pf_autotransformer.dss`, from merging the source's
+micro-ohm impedance.
+"""
+const OPERABILITY_OPENDSS_STEP_RTOL = 1e-6
+
+"""
 Relative tolerance on an imported two-bus transformer's primitive admittance
 (series primitive plus its materialized core shunt) against OpenDSS's
 `CktElement.YPrim()` at off-nominal winding-2 taps: the largest entry

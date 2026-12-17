@@ -1758,8 +1758,20 @@ claim = "agrees"
 execution = "ci"
 shared = "The residual and the engine read the same case and the same line, transformer and load primitives, so an error in a primitive would reach both."
 
-[row.gaps]
-opendss = "OpenDSS does not expose its power-flow Jacobian; its converged voltages are checked against the same linearized matrix in the nodal admittance row."
+[[row.evidence]]
+kind = "opendss"
+note = "Every deck in test/data/pf_comparison/ that OpenDSS solves (all but the open-delta regulator, where OpenDSS stops at its iteration limit), imported with from_dss: lines with free, impedance and perfect neutrals, ZIP, exponential and delta loads, capacitors, single-phase, Dy, Yd, center-tap, three- and four-winding and n-winding transformers, a step regulator and PVSystems pinned at OpenDSS's own coil injections. OpenDSS's node voltages must solve the frozen-dispatch equations check_operability builds from the same deck, and check_operability's own residual test must accept them. OpenDSS does not expose its Jacobian, so the Jacobian itself is not compared."
+
+[[row.evidence.check]]
+test = "test/operability_opendss_tests.jl"
+testsets = ["operability: the frozen-dispatch equations solve at OpenDSS's voltages"]
+observable = "Newton step J⁻¹F from OpenDSS's voltages, at each node over the largest phase voltage at its bus; the same step with every load, and every pinned PV injection, scaled by 1.01; check_operability residual verdict"
+unit = "per unit of the bus's largest phase voltage"
+threshold = "step at most 1e-6 (OPERABILITY_OPENDSS_STEP_RTOL); the 1 % load error, and the 1 % PV error, at least 5 times that on every deck with loads or PV"
+origin = "recomputed_live"
+claim = "distinguishes"
+execution = "ci"
+shared = "Both sides read the same deck, the BMOPF side through PowerIO's from_dss, so an error in the deck itself would reach both; a from_dss misreading would show as a step, not hide."
 
 [row.not_applicable]
 empirical = "The residual and its Jacobian are mathematical objects with no measured counterpart."
