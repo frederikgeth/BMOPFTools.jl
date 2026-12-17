@@ -1,13 +1,20 @@
 # [Operability of a solved point](@id operability-explained)
 
 An optimal power flow returns voltages, currents and setpoints that satisfy
-the model's equations and limits at one point. An engineer who dispatches
-those setpoints wants to know more: if the network settles under these
-setpoints, does it settle at this point, how much load or export it takes to
-reach the next limit, and how much regulation is left? This page is for readers who want the formulation behind
+the model's equations and limits at one point. With the setpoints held, the
+same circuit equations can have more than one solution, and the OPF does not
+say which one it returned. An engineer who dispatches those setpoints wants
+to know three things. Is this point the solution that connects continuously
+to the no-load solution as the load grows from zero? How much more load or
+export reaches the next limit? How much regulation is left? All three are
+questions about steady-state solutions: the check does not simulate how the
+network moves from one operating point to another.
+
+This page is for readers who want the formulation behind
 [`check_operability`](@ref), what each of its results establishes and what it
 does not. For the steps on a case of your own, see
-[Check the operability of a solution](@ref howto-operability).
+[Check the operability of a solution](@ref howto-operability); for the fields
+of the result, see [Operability report reference](@ref operability-reference).
 
 ## The equations being checked
 
@@ -105,8 +112,7 @@ one sparse factorization (the exact ∞-norm of ``J^{-1}`` would cost one solve 
 real coordinate).
 
 The statement is local. On the two-bus case both solutions satisfy the
-conditions, each with a uniqueness ball that leaves the other out, so local
-uniqueness, like regularity, does not identify the branch.
+conditions, each with a uniqueness ball that leaves the other out.
 
 The existence radius ``r_0`` answers a second question: how far the reported
 voltages are from an exact solution of the frozen-dispatch equations.
@@ -138,8 +144,8 @@ voltage-dependent injection, so the check also reports the largest
 unique solution persists in that region. This is a lower bound on the
 loadability in that direction, not an estimate of it. When the conditions
 hold and the solved point lies beyond every region where they hold, by more
-than `certificate_exclusion_margin` (0.1 % of each no-load coil voltage by
-default), the regions hold another solution, and the solved point is not the
+than `certificate_exclusion_margin`, a fraction of each no-load coil voltage
+([configuration reference](@ref config-reference)), the regions hold another solution, and the solved point is not the
 one connected to no load. Closer than that, the solved point may approximate
 the certified solution within the residual tolerance, and the outcome is
 inconclusive.
@@ -176,11 +182,14 @@ On a two-bus case with line impedance ``z`` and load ``s`` the region within
 a fraction of ``|W|`` works exactly when ``4\lambda|z||s| < V_0^2``. The nose lies at
 ``\lambda = V_0^2 / (2|z||s|(1 + \cos\varphi))``, with ``\varphi`` the angle
 between ``z`` and ``s``, so the certificate reaches ``(1 + \cos\varphi)/2`` of
-the nose loading: 99.4 % on the example of the how-to guide, less when the
-load and line angles differ more. The shifted regions reach somewhat further,
-most under reverse flow: on a feeder exporting a fifth of its nose power,
-the region around ``W`` fails while a shifted region certifies. Between that threshold and the nose a
-solution exists and the certificate is inconclusive (PSK-000021).
+the nose loading. For the line and load of the how-to guide's example,
+``\varphi`` is 9.2° and the fraction is 99.4 %; it is lower when the load and
+line angles differ more. The shifted regions reach somewhat further, most
+under reverse flow. On the two-bus case exporting at a fifth of its nose
+loading, the region within a fraction of ``|W|`` fails while a shifted region
+certifies the high-voltage solution (`test/operability_certificate_tests.jl`,
+"shifted regions"). Between the certified scale and the nose a solution
+exists and the certificate is inconclusive (PSK-000021).
 
 ## [Droop laws](@id operability-droop)
 
@@ -254,11 +263,12 @@ alone, or the IBR export alone, from the solved point.
 
 **Grid strength.** The Thevenin impedance seen by an IBR, from the passive
 network with the loads removed, gives its short-circuit power and, divided by
-its rating, its short-circuit ratio. A low ratio marks a weak connection,
-where grid-following control and voltage regulation can be poorly damped.
-The stage solves a steady-state circuit problem: it does not compute fault
-currents to a standard such as IEC 60909, and with ideal voltage sources it
-counts only the impedance in the case.
+its rating, its short-circuit ratio. A low ratio is a common screen for a
+weak connection, one where grid-following IBR control and voltage regulation
+are harder to tune. The check computes the ratio only: it does not model the
+controls or their response. The stage solves a steady-state circuit problem:
+it does not compute fault currents to a standard such as IEC 60909, and with
+ideal voltage sources it counts only the impedance in the case.
 
 **Regulation reserve.** A solved point can be feasible and still leave no
 room to regulate: every tap at a bound, every generator or inverter at its
@@ -269,9 +279,9 @@ the case's bounds, a binding Volt-watt cap, and the solved setpoints.
 ## What the check does not do
 
 - It does not solve a power flow or continue a solution toward the nose.
-- It closes only Volt-var laws and binding Volt-watt caps that monitor the
-  coil voltage. Taps, regulators, capacitor switching and every other
-  setpoint are held at their solved values.
+- It holds taps, regulators, capacitor switching and every setpoint other
+  than the [droop laws](@ref operability-droop) it closes at their solved
+  values.
 - It does not assess dynamic or small-signal stability or protection. Other
   loadings enter only through the certificate's load-scale lower bound
   (existence) and the first-order limit margins (limits), neither of which
