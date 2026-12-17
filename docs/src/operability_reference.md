@@ -71,7 +71,7 @@ Jacobian is to a singular matrix, not a distance in voltage or loading.
 
 | Field | Meaning |
 |---|---|
-| `status` | `assessed`, or `not_assessed` with `reason`: `no_voltage_dependent_injection`, `coil_budget_exceeded` (more coils than `certificate_max_coils`), `no_load_equations_singular` or `zero_no_load_coil_voltage` |
+| `status` | `assessed`, or `not_assessed` with `reason`: `no_voltage_dependent_injection`, `coil_budget_exceeded` (more coils than `certificate_max_coils`; the solves, one per coil in blocks, run in parallel over Julia's threads), `no_load_equations_singular` or `zero_no_load_coil_voltage` |
 | `outcome` | `contains_candidate` (the solved point lies in a region that holds exactly one solution); `excludes_candidate`, when every region where the conditions hold leaves the solved point out by more than `certificate_exclusion_margin`, so it is another solution (`W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION`); `inconclusive` otherwise (`I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE`) |
 | `region` | The region that decides the outcome: `no_load_uniform` (within a fraction of the no-load coil voltages), or a shifted region `no_load`, `midpoint` or `candidate` (contains only) |
 | `radius`, `candidate_radius` | For `contains_candidate` in `no_load_uniform`, the smallest valid radius whose region contains the solved point; in a shifted region, its largest valid radius; for `excludes_candidate`, the largest valid radius. `candidate_radius` is the solved point's in `no_load_uniform` |

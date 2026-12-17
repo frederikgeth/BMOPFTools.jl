@@ -261,6 +261,33 @@ _cert_uniform(cert) = only(r for r in cert["regions"] if r["name"] == "no_load_u
         @test maximum(abs.(W .- z) ./ sh) <= ρ          # the region holds the no-load voltages
     end
 
+    @testset "blocked, chunked solves match one serial pass" begin
+        # The sums over |K| are split into blocks of coils and the blocks into
+        # chunks, one task each; only the order of additions changes, so the
+        # results agree to rounding (CERT_BOUND_RTOL) and the outcome exactly.
+        net = _op_four_wire()
+        eq = frozen_dispatch_equilibrium(net)
+        V = _op_newton(eq)
+        opts = BMOPFTools._operability_config(BMOPFTools.load_config())
+        serial = BMOPFTools._operability_certificate(eq, V, opts; n_chunks=1)
+        @test serial["n_coils"] > 3
+        for (n_chunks, block) in ((3, 1), (2, 2), (8, 1))
+            split = BMOPFTools._operability_certificate(eq, V, opts; n_chunks, block)
+            @test split["outcome"] == serial["outcome"]
+            @test split["region"] == serial["region"]
+            @test isapprox(split["load_scale_lower_bound"], serial["load_scale_lower_bound"];
+                           rtol=CERT_BOUND_RTOL)
+            for (a, b) in zip(split["regions"], serial["regions"])
+                @test a["name"] == b["name"]
+                @test a["contains_candidate"] == b["contains_candidate"]
+                for key in ("load_scale_lower_bound", "valid_radius_max")
+                    a[key] === nothing ? (@test b[key] === nothing) :
+                        (@test isapprox(a[key], b[key]; rtol=CERT_BOUND_RTOL))
+                end
+            end
+        end
+    end
+
     @testset "not assessed: coil budget" begin
         cfg = BMOPFTools.load_config()
         cfg["solution"]["operability"]["certificate_max_coils"] = 0

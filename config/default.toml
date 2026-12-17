@@ -287,8 +287,10 @@ n_critical_buses = 5
 # Fixed-point certificate around the no-load voltages (W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION,
 # I.SOL.OPERABILITY_NO_LOAD_CONNECTED, I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE)
 certificate = true
-# Skip it above this many loaded coils: one sparse solve per coil
-certificate_max_coils = 2000
+# Skip it above this many loaded coils: one sparse solve per coil, in blocks
+# spread over Julia's threads (24 582 coils on a 36 596-node feeder: 12 s on
+# one thread)
+certificate_max_coils = 30000
 # Region radii tried, as fractions k/certificate_grid of the no-load coil voltage
 certificate_grid = 400
 # Newton–Kantorovich local uniqueness around the solved point (I.SOL.OPERABILITY_LOCAL_UNIQUENESS)
