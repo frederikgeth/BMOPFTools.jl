@@ -63,7 +63,8 @@ using TOML
     @test manifest.knowledge_ids == [
         "PSK-000001", "PSK-000002", "PSK-000003", "PSK-000004",
         "PSK-000005", "PSK-000006", "PSK-000007", "PSK-000008", "PSK-000009",
-        "PSK-000010", "PSK-000011", "PSK-000012", "PSK-000013", "PSK-000014"]
+        "PSK-000010", "PSK-000011", "PSK-000012", "PSK-000013", "PSK-000014",
+        "PSK-000020", "PSK-000021"]
     @test manifest.contract_ids == [
         "claimed_solution_validity",
         "decision_preservation_manifest_completeness",
@@ -74,6 +75,7 @@ using TOML
         "positive_sequence_collapse_applicability",
         "reference_singularity_validation",
         "solved_network_feasibility_validation",
+        "solved_point_operability",
         "state_dependent_equivalent_provenance",
         "terminal_permutation_invariance",
         "transformer_tap_domain_preservation",
@@ -187,6 +189,15 @@ using TOML
     @test verification_recipe.expected_status == "completed"
     @test verification_recipe.expected_finding_codes == ["E.SOL.VOLT_VIOLATION"]
     @test all(file -> isfile(joinpath(root, String(file.path))), verification_recipe.files)
+
+    operability_recipe = by_id["recipe:verify_operability"]
+    @test operability_recipe.operation == "verify_solution"
+    @test operability_recipe.knowledge_ids == []
+    @test operability_recipe.fixture_ids == []
+    @test !haskey(operability_recipe, :contract_id)
+    @test operability_recipe.expected_status == "completed"
+    @test operability_recipe.expected_finding_codes == ["W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION"]
+    @test all(file -> isfile(joinpath(root, String(file.path))), operability_recipe.files)
 
     explanation_recipe = by_id["recipe:explain_finding"]
     @test explanation_recipe.operation == "explain_finding"
@@ -313,6 +324,15 @@ using TOML
     @test feasibility_fixture.fixture_id in feasibility_contract.fixture_ids
     @test all(code -> haskey(by_id, "finding:" * String(code)),
               feasibility_contract.finding_codes)
+
+    operability_contract = by_id["contract:solved_point_operability"]
+    operability_fixture = by_id["fixture:operability-low-voltage-root-001"]
+    operability_api = by_id["api:check_operability"]
+    @test operability_contract.entrypoint == operability_api.entrypoint == "check_operability"
+    @test operability_contract.knowledge_ids == ["PSK-000020", "PSK-000021"]
+    @test operability_fixture.fixture_id in operability_contract.fixture_ids
+    @test all(code -> haskey(by_id, "finding:" * String(code)),
+              operability_contract.finding_codes)
 
     unit_contract = by_id["contract:unit_base_serialization_invariance"]
     unit_fixture = by_id["fixture:unit-base-serialization-001"]

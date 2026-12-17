@@ -96,8 +96,7 @@ function _limit_margin_finding!(findings, margins)
     parts = String[]
     for d in margins["directions"], sense in ("increase", "decrease")
         r = d[sense]; r === nothing && continue
-        where_ = haskey(r, "line") ? "line $(r["line"]) $(r["terminal"]) ($(r["side"]) end)" :
-                 "bus $(r["bus"]) $(get(r, "terminal", get(r, "pair", "")))"
+        where_ = _summary_place(r)
         push!(parts, "$(d["direction"]) $(sense): $(r["limit_kind"]) at $where_ after " *
                      "$(round(100 * r["delta"]; sigdigits=3)) %" *
                      (r["beyond_horizon"] ? " (beyond the first-order horizon: far, value unreliable)" : ""))
@@ -275,8 +274,17 @@ const _TIER_TEXT = Dict("none" => "no tier", "local_regularity" => "locally regu
     "local_uniqueness" => "locally unique (Kantorovich)",
     "no_load_connected" => "connected to the no-load solution (certificate)")
 
-_summary_place(r) = haskey(r, "line") ? "line $(r["line"]) $(r["terminal"]) ($(r["side"]) end)" :
+# Where a margin record's limit sits, for messages.
+function _summary_place(r)
+    haskey(r, "line") && return "line $(r["line"]) $(r["terminal"]) ($(r["side"]) end)"
+    haskey(r, "transformer") &&
+        return "transformer $(r["transformer"]) $(r["side"]) winding $(r["winding"]) ($(r["terminal"]))"
+    for family in ("generator", "ibr")
+        haskey(r, family) && return r["coil"] == "neutral" ? "$family $(r[family]) neutral ($(r["terminal"]))" :
+            "$family $(r[family]) coil $(r["coil"]) ($(r["terminal"]))"
+    end
     "bus $(r["bus"]) $(get(r, "terminal", get(r, "pair", "")))"
+end
 
 # The answers of every stage in one place, for a reader who starts here: the
 # tier, the closure, the first limits, the weakest IBR connection and the
@@ -575,7 +583,8 @@ function _operability_equations_evidence(net::Dict{String,Any}, result::Abstract
     if opts["limit_margins"]
         block["limit_margins"] = _operability_limit_margins(eq, working, V, dirs,
                                                             Float64(opts["limit_margin_horizon"]),
-                                                            _solution_tolerances(config))
+                                                            _solution_tolerances(config);
+                                                            xfmr_net=projected)
         _limit_margin_finding!(findings, block["limit_margins"])
     end
     opts["kantorovich"] &&

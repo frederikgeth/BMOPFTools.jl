@@ -270,10 +270,12 @@ opf_dual(ctx, cap; units = :model)   # the solver's raw dual, in working units
 ```
 
 The raw dual (`units = :model`) keeps JuMP/MOI's sign convention and shape and
-is in the model's working coordinates, so it differs between an SI and a
-per-unit solve by the row's base: by a factor of about a million for a
-generator power cap at the default 1 MVA base. Use it for rows without a
-physical conversion, or to pair duals with the model's own rows.
+belongs to the row as stamped, in the model's working coordinates. Most rows
+differ between an SI and a per-unit solve by the row's base. A P/Q bound row is
+stamped divided by the device's largest power rating, in the model's power
+unit, so its raw dual is that rating times the dual of the unscaled row, and it
+is the same in every mode up to solver tolerance. Use the raw dual for rows
+without a physical conversion, or to pair duals with the model's own rows.
 
 The conversion divides the dual by the base of the bus that owns the row and
 corrects for the objective sense. It assumes the objective is in the same

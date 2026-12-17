@@ -117,11 +117,16 @@ The formulation follows thirteen design choices:
     exists, it is stamped in addition to the magnitude constraint. Switch,
     generator and transformer-winding currents get this box; a line's series
     current gets it only when hard voltage bounds make a valid box available
-    (see [Lines](#Lines)); IBR currents get none. Every magnitude cap is written
-    in normalized form `(a/lim)² + (b/lim)² ≤ 1` rather than
-    `a² + b² ≤ lim²`, so the constraint value is of order one whatever the
-    per-unit base, and the solver's absolute tolerance stays meaningful. A zero
-    cap becomes component equalities instead of a cone. This is the
+    (see [Lines](#Lines)); IBR currents get none. Ipopt's relaxation and
+    tolerances are absolute amounts in model coordinates, and a rating can be
+    far below one per unit at a large power base, so each limited row is
+    scaled by its own limit. Every magnitude cap is written in normalized form
+    `(a/lim)² + (b/lim)² ≤ 1` rather than `a² + b² ≤ lim²`. A generator, IBR or
+    voltage-source P/Q bound row is divided by the device's largest power
+    rating, so the relaxation past an active bound is `1e-8` of that rating
+    rather than `1e-8` of the power base (0.01 W past a zero bound at 1 MVA).
+    `test/opf_bound_relaxation_tests.jl` checks both overshoots at large
+    bases. A zero cap becomes component equalities instead of a cone. This is the
     constraint-scaling companion to the variable scaling in
     [Units and scaling](#Units-and-scaling).
 12. **The formulation is nonconvex; the start is deterministic.**

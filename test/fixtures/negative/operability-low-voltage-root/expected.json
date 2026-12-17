@@ -1,0 +1,8 @@
+{
+  "contract_id": "solved_point_operability",
+  "knowledge_ids": ["PSK-000020", "PSK-000021"],
+  "finding_codes": ["W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION"],
+  "classification": "regular_root_not_connected_to_no_load",
+  "regular": true,
+  "certificate_outcome": "excludes_candidate"
+}

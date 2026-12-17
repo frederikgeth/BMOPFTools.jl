@@ -58,6 +58,9 @@ function _add_generator_constraints!(model, net, vars, kcl_r, kcl_i;
 
         # P/Q box rows per phase: :generator_{p,q}_{lower,upper}, or one
         # :generator_{p,q}_equality row when a static minimum equals its maximum.
+        # One row scale for every P/Q bound row of the device (see
+        # `_box_constraints!`).
+        power_scale = _device_power_scale(gen, "p_min", "p_max", "q_min", "q_max", "s_max")
         bound(values, category, field, k) = length(values) >= k ?
             (coefficient === nothing ? values[k] :
              coefficient(category, :generator, gid, field, k, values[k])) : nothing
@@ -67,7 +70,8 @@ function _add_generator_constraints!(model, net, vars, kcl_r, kcl_i;
                                  bound(p_max, :availability, :p_max, k)),
                     (:q, q_expr, bound(q_min, :limit, :q_min, k),
                                  bound(q_max, :limit, :q_max, k)))
-                for (side, cref) in pairs(_box_constraints!(model, expr, lo, hi))
+                for (side, cref) in pairs(_box_constraints!(model, expr, lo, hi;
+                                                            scale=power_scale))
                     register(Symbol(:generator_, quantity, :_, side),
                              (string(gid), k), cref)
                 end

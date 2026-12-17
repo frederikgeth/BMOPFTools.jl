@@ -207,6 +207,18 @@ polynomial components can be omitted; a JuMP parameter currently equal to zero
 is still symbolic. Do not infer structural simplifications from today's
 parameter values.
 
+`_box_constraints!(model, expr, lo, hi; scale)` stamps a device's P/Q bounds
+divided by one row scale σ, its largest static power rating: one σ per
+generator, and one per coil of an IBR or voltage source, so that
+the relaxation past a bound, zero bounds included, is `1e-8·σ`. The P and Q rows
+of a coil share σ: the global bound's coil-current box checks an exact identity
+between their stored coefficients. σ is recorded in `model.ext` (`_row_scale`)
+and divided back out of the dual by `opf_physical_dual`. The scaled rows start
+with gradients near 1/σ, about 100 for a kW device at a 1 MVA base, which is
+Ipopt's own gradient-scaling threshold; per-unit `solve_opf` therefore runs
+Ipopt with `mu_strategy = "adaptive"` (`_configure_ipopt_mu_strategy!`, whose
+comment gives the evidence).
+
 `_limit_current_box!` adds the implied component bounds only when the cap applies
 to the supplied current variables themselves. If `I_total = I_series + Y_sh V`,
 then `|I_total| ≤ Imax` does not imply `|I_series| ≤ Imax`: the shunt current

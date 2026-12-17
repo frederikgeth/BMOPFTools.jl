@@ -344,8 +344,10 @@ function BMOPFTools.solve_opf(net::Dict{String,Any};
                      build_spec=build_spec,
                      configure! = m -> begin
                          _configure_pounce_linear_solver!(m)
-                         _is_per_unit_solve(per_unit, scaling_policy) &&
+                         if _is_per_unit_solve(per_unit, scaling_policy)
                              _configure_per_unit_constr_viol!(m, "solve_opf")
+                             _configure_ipopt_mu_strategy!(m)
+                         end
                      end,
                      build! = build_opf!,
                      relu_eps=volt_var_watt_eps,

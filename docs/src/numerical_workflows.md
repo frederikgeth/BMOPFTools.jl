@@ -72,9 +72,9 @@ All five share the same rules:
    zone-local policy. See the
    [hook checklist](tutorial_custom_formulations.md#6.-Hook-hygiene).
 3. **Raw duals carry the base.** A dual read directly from the JuMP model, or
-   with `opf_dual(ctx, key; units = :model)`, is in model coordinates, so the
-   same constraint's dual differs between an SI and a per-unit solve by the
-   constraint's base factor. [`opf_dual`](@ref) by default, and
+   with `opf_dual(ctx, key; units = :model)`, belongs to the row as stamped,
+   in model coordinates, so the same constraint's dual generally differs
+   between an SI and a per-unit solve by the constraint's base factor. [`opf_dual`](@ref) by default, and
    [`opf_physical_dual`](@ref), return the same sensitivity in every mode;
    compare and report those.
 4. **The solver path depends on the base**, as the next section explains.
@@ -143,8 +143,8 @@ Keep the power base fixed and explicit when comparing solver settings: changing
 it changes the coordinates the solver works in, and with them the iteration
 path and the point where the solver stops. How large the effect is depends on
 the feeder; the only recorded measurement is the zonal-ampacity benchmark in
-[Choosing zone bases from ratings](@ref scaling-zone-ratings). There is no universal
-best base; BMOPFTools defaults to 1 MVA, and
+[Choosing zone current bases from ratings](@ref scaling-zone-ratings). There
+is no universal best base; BMOPFTools defaults to 1 MVA, and
 [ampacity-based zone bases](#Ampacity-based-zone-bases) are the supported
 network-derived alternative. The
 [adaptive-barrier comparison](solvers.md#Trying-adaptive-barrier-updates-with-Ipopt)
@@ -257,7 +257,7 @@ Every isolating subtype is supported: `single_phase`, `center_tap`,
 `wye_delta`, `delta_wye` and `n_winding`. The engine stamps the ratio of the
 two power bases into each transformer's current coupling and referred
 impedances, and into the AC/DC converter balance;
-[Zone power bases](@ref scaling-zone-bases)
+[Zone current bases](@ref scaling-zone-bases)
 derives these coefficients and links each subtype's factor.
 
 `opf_coordinate_bases(ctx, bus)` and
@@ -315,7 +315,7 @@ rule of [zone-local coordinates](#Transformer-local-power-bases) and its
 thermal limits; a missing `i_max` stays unenforced.
 
 The rule and the benchmark behind it are discussed in
-[Choosing zone bases from ratings](@ref scaling-zone-ratings).
+[Choosing zone current bases from ratings](@ref scaling-zone-ratings).
 
 ### Auditing a proposed base change
 

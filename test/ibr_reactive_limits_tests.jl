@@ -214,10 +214,13 @@ end
         @test :ibr_p_equality in families && :ibr_q_equality in families
         @test isempty(intersect(families,
             Set([:ibr_p_lower, :ibr_p_upper, :ibr_q_lower, :ibr_q_upper])))
-        row = constraint_object(opf_object(ctx,
-            OpfModelKey(:constraint, :ibr_p_equality, ("pv", 1))))
+        cref = opf_object(ctx, OpfModelKey(:constraint, :ibr_p_equality, ("pv", 1)))
+        row = constraint_object(cref)
         @test row.set isa MOI.EqualTo
-        pu || @test row.set.value ≈ 600.0
+        # Power rows are stamped divided by the coil's scale σ.
+        σ = Base.get_extension(BMOPFTools, :BMOPFOpfExt)._row_scale(
+            BMOPFTools.opf_model(ctx), cref)
+        pu || @test row.set.value * σ ≈ 600.0
         result = solve_reactive_limit(restored; per_unit=pu)
         @test result["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
         for phase in net["voltage_source"]["source"]["terminal_map"]

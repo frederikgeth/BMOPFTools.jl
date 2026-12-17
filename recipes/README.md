@@ -32,6 +32,9 @@ Current recipes:
 - `neutral_ground_reference`: checks the `PSK-000002` neutral-continuity and
   grounding-relation counterexample, complementing the pedagogical grounding
   tutorial;
+- `verify_operability`: verifies the high- and low-voltage roots of one load
+  with `operability = true`; the feasibility verdict cannot tell them apart,
+  the operability certificate does;
 - `verify_solution`: independently profiles a result that says
   `LOCALLY_SOLVED` but violates its case's declared voltage bound, complementing
   the “Trust but verify” tutorial.

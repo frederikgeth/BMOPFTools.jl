@@ -268,17 +268,21 @@ end
     crg = opf_object(ctx, OpfModelKey(:variable, :crg, ("pv", 1)))
     @test JuMP.value(crg) ≈ 0.12 atol=1e-8
     report = opf_differentiability_report(ctx)
-    @test !report.ready
     @test report.coefficient_keys == [key]
     @test isempty(report.unused_coefficient_keys)
     @test report.inequality_constraints > 0
-    @test !isempty(report.near_active_constraints) ||
-          !isempty(report.weakly_active_constraints)
+    # The availability row is scaled by the generator's rating, so it sits on
+    # its bound to within Ipopt's relative relaxation and is classified active,
+    # with a multiplier (the 1/W generation value) far from zero: strict
+    # complementarity holds and the active set is stable, so the gradient of
+    # the selected local solution is reported as ready, qualified as local to
+    # that active set.
+    @test !isempty(report.active_constraints)
+    @test isempty(report.near_active_constraints)
+    @test isempty(report.weakly_active_constraints)
+    @test report.ready
     @test opf_coefficient_usage(ctx)[key] == 1
     @test any(q -> occursin("active set", q), report.qualifications)
-    @test any(q -> occursin("transition tolerance", q) ||
-                   occursin("strict complementarity", q),
-              report.qualifications)
     DiffOpt.set_forward_parameter(model, availability, 1.0)
     DiffOpt.forward_differentiate!(model)
     forward = DiffOpt.get_forward_variable(model, crg)

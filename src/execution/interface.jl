@@ -411,7 +411,10 @@ tolerances in force are echoed in `result.results.verdict.tolerances`.
 `operability=true` also runs [`check_operability`](@ref), as
 `solution.operability.enabled = true` in the configuration does; the block is
 returned as `result.results.verdict.operability`. It never changes the
-feasibility status.
+feasibility status. `request.parameters.operability` echoes this argument
+only: the configuration, or an `operability` block carried by the result,
+runs the check too, so read the presence of `verdict.operability` to know
+whether it ran.
 
 A response has status `completed` whenever profiling ran, even if the solver
 reported an infeasible status or the report contains ERROR Findings. Solver

@@ -565,7 +565,7 @@
             },
             "certificate_max_coils": {
               "type": "integer",
-              "default": 2000,
+              "default": 30000,
               "description": "The certificate needs one sparse solve per loaded coil; above this many coils it is not assessed (`certificate.reason = \"coil_budget_exceeded\"`)."
             },
             "certificate_grid": {

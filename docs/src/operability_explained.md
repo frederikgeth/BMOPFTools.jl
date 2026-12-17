@@ -236,8 +236,12 @@ regulation reserve reads only the case and the result.
 ```
 
 uses the Jacobian factorized for the regularity check. A monitored magnitude
-``m = |x(V)|`` (a voltage, or a conductor current, both linear in ``V``)
-changes at ``dm/d\lambda = \operatorname{Re}(\bar x\, dx/d\lambda)/|x|``,
+``m = |x(V)|`` (a voltage, or a line or transformer terminal current, all
+linear in ``V``) changes at
+``dm/d\lambda = \operatorname{Re}(\bar x\, dx/d\lambda)/|x|``. A generator
+or IBR coil's apparent power ``|\bar S(|u|)|`` and current
+``|\bar S(|u|)|/|u|`` move with the coil voltage ``u`` through its setpoint
+or droop law, and in the export direction with the scaled active power too,
 and reaches its limit after ``\Delta\lambda = (\text{limit} - m)/(dm/d\lambda)``
 to first order. The smallest ``\Delta\lambda`` in each sense names the first
 limit reached; a shrinkage larger than the whole quantity would reverse it,

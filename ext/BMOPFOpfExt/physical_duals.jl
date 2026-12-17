@@ -349,7 +349,8 @@ function _physical_dual_factor(ctx::OpfContext, key::BMOPFTools.OpfModelKey)
     decl = _physical_dual_declaration(ctx, key.family, key.index)
     decl === nothing && return nothing
     sense_sign = JuMP.objective_sense(ctx.model) == MOI.MAX_SENSE ? -1.0 : 1.0
-    return sense_sign / _physical_row_scale(ctx, decl)
+    return sense_sign / (_row_scale(ctx.model, _semantic_constraint(ctx, key)) *
+                         _physical_row_scale(ctx, decl))
 end
 
 const _PHYSICAL_DUAL_UNIT_LABEL = Dict(
@@ -402,6 +403,10 @@ function BMOPFTools.opf_physical_dual(ctx::OpfContext,
     nonunique === nothing || throw(ArgumentError(
         "no physical dual for $key: $nonunique"))
     raw = JuMP.dual(cref; result=index)
+    # A bound row stamped divided by σ (`_box_constraints!`) is reported
+    # unscaled: its dual is the stamped dual divided by σ. Other rows carry no
+    # recorded scale (σ = 1).
+    raw = raw isa AbstractVector ? raw : raw / _row_scale(model, cref)
     scale = _physical_row_scale(ctx, decl)
     sense_sign = sense == MOI.MIN_SENSE ? 1.0 : -1.0
     value = raw isa AbstractVector ? sense_sign .* Float64.(raw) ./ scale :

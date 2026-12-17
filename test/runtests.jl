@@ -4091,6 +4091,7 @@ include("mcp_execution_tests.jl")
             include("global_bound_verified_tests.jl")
             include("pf_square_tolerance_tests.jl")
             include("opf_per_unit_tolerance_tests.jl")
+            include("opf_bound_relaxation_tests.jl")
             include("mutual_coupling_tests.jl")
             include("dc_network_tests.jl")
             include("dc_voltage_reference_tests.jl")
@@ -4271,6 +4272,7 @@ include("mcp_execution_tests.jl")
             include("powerio_numerical_tests.jl")
             include("transformer_opendss_tests.jl")
             include("independence_tests.jl")
+            include("operability_opendss_tests.jl")
         end
     end
 
