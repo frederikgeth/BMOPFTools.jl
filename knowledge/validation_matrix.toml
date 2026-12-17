@@ -1767,6 +1767,56 @@ empirical = "The residual and its Jacobian are mathematical objects with no meas
 # ---------------------------------------------------------------------------
 
 [[row]]
+id = "operability"
+component = "Post-OPF operability: local regularity of the frozen-dispatch equations"
+
+[[row.evidence]]
+kind = "closed_form"
+note = "A source, one line and a constant-power load. For the 2x2 real Jacobian the product of the singular values is |det J|, and det J = 1/|Z|^2 - |S|^2/|V|^4 in closed form, scaled to per unit by (V_base^2/S_base)^2. Both roots are regular below the nose and the Jacobian is singular at the nose |V|^2 = |Z||S|, so the low-voltage root must pass the regularity test (PSK-000020)."
+
+[[row.evidence.check]]
+id = "operability-two-bus"
+question = "Does the iterated sigma_min times sigma_max equal the closed-form determinant on both roots, is the nose reported singular, and is the low-voltage root reported regular?"
+test = "test/operability_tests.jl"
+testsets = [
+  "two-bus closed form: regular high root, σ_min·σ_max = |det|",
+  "two-bus: the low-voltage root is also regular (PSK-000020)",
+  "two-bus: singular at the nose, near singular just below it",
+]
+observable = "product of the iterated singular values of the per-unit Jacobian; regular flag; singular-value ratio to the linear part"
+unit = "per unit"
+threshold = "1e-6 relative for the product against the closed-form determinant (OP_SIGMA_RTOL); singular at the nose by the default singular_rtol"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence]]
+kind = "invariance"
+note = "The smallest singular value from one sparse LU and inverse iteration against the dense singular values of LinearAlgebra on a four-wire feeder with ZIP, constant-current delta and exponential loads and a floating neutral, solved by Newton in the test; and the scaling of the singular values with the power base, which must be exactly 1/s_base while the singular verdict and the ratio to the linear part do not change."
+
+[[row.evidence.check]]
+test = "test/operability_tests.jl"
+testsets = [
+  "four-wire feeder: σ_min against dense singular values",
+  "coordinates: σ scales with 1/s_base, the verdict does not",
+]
+observable = "iterated sigma_min against svdvals; sigma_min and sigma_min_ratio at two power bases"
+unit = "per unit"
+threshold = "1e-6 relative (OP_SIGMA_RTOL)"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[row.gaps]
+opendss = "OpenDSS does not expose its power-flow Jacobian or a regularity test."
+published = "No published regularity results on a shared case are compared. Pass rates on large feeders (Texas substation, ENWL) are not measured yet; the default near_singular_ratio is a screen chosen on the two-bus case."
+
+[row.not_applicable]
+empirical = "Local regularity of a set of equations has no measured counterpart."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
 id = "reduction"
 component = "Network reduction: neutral Kron, bus reduction"
 

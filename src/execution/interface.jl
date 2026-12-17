@@ -392,7 +392,8 @@ end
 
 """
     execute_solution_verification(net, result; t_index=1, result_sections=nothing,
-                                  max_list_items=100, config_path=nothing, inputs=[])
+                                  max_list_items=100, config_path=nothing,
+                                  operability=false, inputs=[])
 
 Profile a solver result against its BMOPF case through the stable, JSON-ready
 execution interface. The operation recomputes the package's solution checks and
@@ -406,6 +407,11 @@ the coverage and the tolerances in force.
 always returned whole, whichever sections are selected. `config_path` is the
 place to change the acceptance tolerances of the `[solution]` section; the
 tolerances in force are echoed in `result.results.verdict.tolerances`.
+
+`operability=true` also runs [`check_operability`](@ref), as
+`solution.operability.enabled = true` in the configuration does; the block is
+returned as `result.results.verdict.operability`. It never changes the
+feasibility status.
 
 A response has status `completed` whenever profiling ran, even if the solver
 reported an infeasible status or the report contains ERROR Findings. Solver
@@ -422,11 +428,14 @@ function execute_solution_verification(
         result_sections::Union{Nothing,AbstractVector{<:AbstractString}}=nothing,
         max_list_items::Integer=_DEFAULT_MAX_LIST_ITEMS,
         config_path::Union{Nothing,AbstractString}=nothing,
+        operability::Bool=false,
         inputs::AbstractVector=Dict{String,Any}[])::Dict{String,Any}
     t_index >= 1 || throw(ArgumentError("t_index must be at least 1"))
     _check_max_list_items(max_list_items)
     sections = result_sections === nothing ? nothing : unique(String.(result_sections))
-    report = profile_solution(net, result; t_index=t_index, config=load_config(config_path))
+    config = load_config(config_path)
+    operability && (config["solution"]["operability"]["enabled"] = true)
+    report = profile_solution(net, result; t_index=t_index, config=config)
     full = _select_result_sections!(_solution_report_to_json(report), sections, "solution";
         keep=("verdict",))
     bounded = _bound_analysis_result(full, max_list_items)
@@ -444,7 +453,8 @@ function execute_solution_verification(
             "contract_id" => nothing,
             "parameters" => Dict{String,Any}("t_index" => t_index,
                 "result_sections" => sections,
-                "max_list_items" => Int(max_list_items)),
+                "max_list_items" => Int(max_list_items),
+                "operability" => operability),
         ),
         "inputs" => _execution_inputs(inputs),
         "result" => bounded,

@@ -260,6 +260,31 @@ complementarity_rtol = 1e-4
 # within objective_abs of it) is reported as closing the gap
 global_gap_rtol = 1e-4
 
+# Post-OPF operability (check_operability): local regularity of the circuit
+# equations with the dispatch held at its solved values. Never changes the
+# feasibility status.
+[solution.operability]
+# Run it in profile_solution. It also runs when the result carries an
+# `operability` block, as solve_opf(...; operability=true) writes.
+enabled = false
+# Power base of the per-unit coordinates the singular values are reported in [VA]
+s_base_VA = 1e6
+# Singular when the smallest singular value is at most this fraction of the
+# largest (W.SOL.JACOBIAN_SINGULAR)
+singular_rtol = 1e-12
+# Near singular when the smallest singular value is below this fraction of that
+# of the linear part (network and constant-impedance loads) alone
+# (W.SOL.JACOBIAN_NEAR_SINGULAR)
+near_singular_ratio = 0.1
+# Power and inverse iteration for the singular values. The estimate settles
+# well before the step change does: on a 3 410-bus feeder a step change below
+# 1e-4 leaves the estimate within 0.3 % of its converged value, ample for the
+# near-singular screen.
+max_iterations = 200
+iteration_rtol = 1e-4
+# Buses listed as carrying the singular vector of the smallest singular value
+n_critical_buses = 5
+
 # ---------------------------------------------------------------------------
 # Thermal-rating inference  (augmentation/thermal.jl)
 # ---------------------------------------------------------------------------

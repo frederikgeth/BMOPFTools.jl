@@ -81,6 +81,17 @@ function _sol_md_verdict(r::SolutionReport, io::IO)
             gb === nothing ? "." :
             "; global bound $(gb["outcome"]), lower bound $(sig(gb["lower_bound"])) " *
             "(rigor reported by its producer: $(gb["producer_rigor"])), gap $(sig(gb["candidate_gap"])).")
+    op = get(v, "operability", nothing)
+    if op isa AbstractDict
+        jac = op["jacobian"]
+        println(io, "Operability (frozen dispatch): ", replace(op["status"], "_" => " "),
+                op["status"] == "evaluated" ? ", tier " * replace(op["tier"], "_" => " ") : "",
+                jac isa AbstractDict ? "; smallest singular value $(sig(jac["sigma_min"])) " *
+                    "per unit, $(sig(jac["sigma_min_ratio"])) of the linear part's" : "",
+                isempty(op["critical_buses"]) ? "" :
+                    "; critical buses " * join((c["bus"] for c in op["critical_buses"]), ", "),
+                ". A regular Jacobian does not identify the high-voltage solution.")
+    end
     b = v["case_binding"]
     println(io, "Case binding: ", b["status"],
             haskey(b, "reason") ? " ($(b["reason"]))." : ".", "\n")

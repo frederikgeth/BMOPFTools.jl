@@ -258,6 +258,13 @@ migration records.
   asks for the exact-arithmetic path (small models). Off by default and
   experimental. [`profile_solution`](@ref) reports it as optimality evidence,
   not as a certificate.
+- `operability` — `true` runs [`check_operability`](@ref) on the result and
+  writes it to `result["operability"]`: whether the solved point is a locally
+  isolated solution of the circuit equations with the dispatch held at its
+  solved values. A regular Jacobian does not identify the high-voltage
+  solution. Off by default. [`profile_solution`](@ref) recomputes the check
+  when the result carries this block; [`write_solution`](@ref) does not store
+  it. The thresholds come from `check_config`.
 
 In per unit (`per_unit=true`, the default, or any non-SI `scaling_policy`)
 with Ipopt, `solve_opf` sets Ipopt's `constr_viol_tol` to `1e-8` (0.01 W at
@@ -325,6 +332,7 @@ function BMOPFTools.solve_opf(net::Dict{String,Any};
                                duals::Bool=false,
                                global_bound::Union{Bool,Symbol}=false,
                                objective_scale=:auto,
+                               operability::Bool=false,
                                check::Symbol=:none,
                                check_config::Dict=BMOPFTools._DEFAULT_CONFIG)
     checked = BMOPFTools._pre_solve_check(net, check, t_index, "solve_opf";
@@ -345,6 +353,9 @@ function BMOPFTools.solve_opf(net::Dict{String,Any};
                      droop_pruning=droop_pruning,
                      verbose, solver_options, model_hook!, solution_hook!)
     checked === nothing || (result["check"] = checked)
+    # Computed from the SI result and the case alone, like profile_solution.
+    operability && (result["operability"] = BMOPFTools.check_operability(net, result;
+        t_index, config=check_config))
     return result
 end
 

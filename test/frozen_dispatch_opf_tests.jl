@@ -59,6 +59,25 @@ end
             @test rank(J) == size(J, 1)
         end
 
+        @testset "solve_opf(...; operability=true) and the profiler's recheck" begin
+            net, _ = add_ibrs(from_dss(joinpath(_FD_OPF_DIR, "pf_1ph_line.dss")))
+            result = solve_opf(net; optimizer=opt, operability=true)
+            @test string(result["termination_status"]) in SOLVED_STATUSES
+            op = result["operability"]
+            # The OPF point solves the frozen-dispatch equations within the KCL
+            # tolerance (checked above), so the check is evaluated; this
+            # lightly loaded feeder is far from its nose.
+            @test op["status"] == "evaluated"
+            @test op["residual"]["passed"]
+            @test op["regular"] === true
+            @test op["tier"] == "local_regularity"
+            verdict = profile_solution(net, result).results[:verdict]
+            @test verdict["operability"]["tier"] == "local_regularity"
+            @test verdict["operability"]["jacobian"]["sigma_min"] == op["jacobian"]["sigma_min"]
+            @test only(r for r in verdict["checks"] if r["id"] == "operability")["category"] ==
+                  "operability"
+        end
+
         @testset "free tap pinned: the solved tap, not the nominal one" begin
             net = from_dss(joinpath(_FD_OPF_DIR, "pf_dy_xfmr_tap.dss"))
             tid = first(keys(net["transformer"]["delta_wye"]))
@@ -71,6 +90,8 @@ end
             @test tid in eq.provenance["pinned_taps"]
             V = equilibrium_voltages(eq, result)
             @test _fd_opf_kcl_ok(eq, V)
+            # check_operability pins the same tap, so the point is evaluated.
+            @test check_operability(net, result)["status"] == "evaluated"
 
             # The same network held at the nominal tap does not balance at the
             # OPF voltages, so the pinned tap is what made the residual vanish.

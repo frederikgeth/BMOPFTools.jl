@@ -456,6 +456,7 @@ function _solution_tolerances(cfg::AbstractDict=_DEFAULT_CONFIG)::Dict{String,Fl
     out = Dict{String,Float64}()
     for (k, v) in section
         v isa Bool && continue      # switches are read by `_solution_switch`
+        v isa AbstractDict && continue  # subsections such as [solution.operability]
         v isa Real && isfinite(v) && v >= 0 || throw(ArgumentError(
             "invalid BMOPFTools configuration:\n  - `solution.$k` must be a " *
             "finite number of at least 0, got $(repr(v))"))

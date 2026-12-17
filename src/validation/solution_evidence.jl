@@ -534,9 +534,22 @@ the objective check failed, `indeterminate` when feasibility is, and
 Findings, the physical consequence first.
 """
 function _solution_verdict(solution::AbstractDict, optimality::AbstractDict,
-                           binding::AbstractDict, findings::Vector{Finding}=Finding[])
+                           binding::AbstractDict, findings::Vector{Finding}=Finding[];
+                           operability::Union{AbstractDict,Nothing}=nothing)
     feasibility_status = get(solution, "verification_status", "indeterminate")
     records = get(solution, "checks", Dict{String,Any}[])
+    coverage = get(solution, "coverage", Dict{String,Any}("assessed" => String[],
+        "partial" => String[], "unassessed" => copy(_SOL_NOT_COVERED),
+        "disabled" => String[], "not_applicable" => String[]))
+    if operability !== nothing
+        # Reported beside feasibility, never part of it: copies, so the
+        # solution section keeps its own records and coverage.
+        record = _operability_record(operability, findings)
+        records = vcat(records, [record])
+        coverage = Dict{String,Any}(k => copy(v) for (k, v) in coverage)
+        push!(coverage[record["applicability"] == "not_applicable" ? "not_applicable" :
+                       record["outcome"] == "indeterminate" ? "partial" : "assessed"], "operability")
+    end
     objective = Dict{String,Any}(get(solution, "objective_check",
                                      Dict{String,Any}("status" => "not_assessed")))
     objective_status = get(objective, "status", "not_assessed")
@@ -565,9 +578,15 @@ function _solution_verdict(solution::AbstractDict, optimality::AbstractDict,
     optimality_text = "optimality evidence: " * replace(tier, "_" => " ") *
         (gb === nothing ? "" : " (global bound $(gb["outcome"]))")
     binding_text = "case binding: " * binding["status"]
-    summary = "$feasibility_text; $objective_text; $optimality_text; $binding_text." *
+    operability_text = operability === nothing ? "" :
+        "; operability: " * (operability["status"] == "evaluated" ?
+            replace(operability["tier"], "_" => " ") *
+            (operability["regular"] === false ? " (Jacobian singular)" :
+             operability["near_singular"] === true ? " (near singular)" : "") :
+            replace(operability["status"], "_" => " "))
+    summary = "$feasibility_text; $objective_text; $optimality_text; $binding_text$operability_text." *
         (isempty(rows_text) ? "" : " " * join(rows_text, "; ") * ".")
-    Dict{String,Any}(
+    verdict = Dict{String,Any}(
         "status" => status,
         "summary" => summary,
         "headline" => headline,
@@ -583,9 +602,26 @@ function _solution_verdict(solution::AbstractDict, optimality::AbstractDict,
         "objective" => objective,
         "optimality" => optimality,
         "case_binding" => binding,
-        "coverage" => get(solution, "coverage", Dict{String,Any}("assessed" => String[],
-            "partial" => String[], "unassessed" => copy(_SOL_NOT_COVERED),
-            "disabled" => String[], "not_applicable" => String[])),
+        "coverage" => coverage,
         "tolerances" => get(solution, "tolerances", _solution_tolerances()),
     )
+    operability === nothing || (verdict["operability"] = operability)
+    verdict
+end
+
+# The verdict's check record for the operability block (category
+# `operability`, outside the feasibility status).
+function _operability_record(op::AbstractDict, findings::Vector{Finding})
+    codes = [f.code for f in findings if f.section == :operability]
+    status = op["status"]
+    status == "not_applicable" && return _check_record("operability", "operability";
+        applicability="not_applicable", outcome="not_assessed", reason=op["reason"],
+        finding_codes=codes)
+    status == "indeterminate" && return _check_record("operability", "operability";
+        outcome="indeterminate", reason=op["reason"], finding_codes=codes)
+    _check_record("operability", "operability";
+        outcome=op["regular"] === true ? "passed" : "failed",
+        reason=op["regular"] === true ? nothing :
+            "the Jacobian of the frozen-dispatch equations is singular at the solved point",
+        finding_codes=codes)
 end

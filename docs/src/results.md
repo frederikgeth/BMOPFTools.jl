@@ -65,8 +65,9 @@ sort(collect(keys(result)))
 
 Every key in this list is present after every `solve_opf` call; a component
 type that the network does not have maps to an empty dictionary. The keys
-`marginal_prices`, `duals` and `global_bound` appear only when you ask for
-them, and the keys in the next section only from other entry points.
+`marginal_prices`, `duals`, `global_bound` and `operability` appear only when
+you ask for them, and the keys in the next section only from other entry
+points.
 
 ## [Tables and plots](@id results-tables)
 
@@ -127,6 +128,7 @@ ConductorLoading
 | `marginal_prices` | Dict | Only with `solve_opf(...; marginal_prices=true)` or `marginal_prices=:decomposed`, which also splits each price into parts: KCL duals per bus terminal, the marginal price of power per device coil, settlement totals, self-checks and `PRICE` findings, in physical units. See [Marginal prices](marginal_prices.md) |
 | `duals` | Dict | Only with `solve_opf(...; duals=true)`: every supported constraint dual as the sensitivity of the optimal objective to the row's right-hand side in SI units, grouped by constraint family with units, the same in every scaling mode. See [`opf_physical_duals`](@ref) |
 | `global_bound` | Dict | Only with `solve_opf(...; global_bound=true)` (or `:estimate`, `:verified`): a lower bound on the global optimum from this solve's multipliers, as [`BMOPFTools.global_bound_to_dict`](@ref) returns it, in objective units. Experimental; see [Global lower bounds](@ref global-bounds). [`profile_solution`](@ref) reads it as supplied optimality evidence |
+| `operability` | Dict | Only with `solve_opf(...; operability=true)`: the block [`check_operability`](@ref) returns, saying whether the solved point is a locally isolated solution of the circuit equations with the dispatch held at its solved values. [`profile_solution`](@ref) recomputes it rather than reading it; [`write_solution`](@ref) does not store it. See [Operability](@ref results-operability) |
 | `next_steps` | Vector | Only from `solve_opf` and `solve_pf`, and only when `termination_status` is not `OPTIMAL`, `LOCALLY_SOLVED` or their `ALMOST_` forms: the diagnostics to run next, in order, each a `Dict` with a stable `id`, a one-line `text`, the documentation source `page` and its published `url`. An infeasible status (`INFEASIBLE`, `LOCALLY_INFEASIBLE`, `ALMOST_INFEASIBLE`, `INFEASIBLE_OR_UNBOUNDED`) gives `preflight`, `feasibility_opf`, `diagnose`; a status that suggests an unbounded objective (`DUAL_INFEASIBLE`, `NORM_LIMIT`) gives `unbounded`, `numerics`, `solver_settings`; any other status first adds `numerics` and `solver_settings`, because the solver stopped without a verdict on feasibility. Match on `id`, not on `text`. See [Diagnosing infeasibility](@ref infeasibility-tutorial) |
 | `check` | Dict | Only with `check=:warn` or `check=:error`: the `mode`, the `error_codes` and the `errors` (`code`, `component_type`, `component_id`, `message`) that [`analyze`](@ref) reported before the solve; empty lists when it reported none. With `:error` and any ERROR Finding the solve throws [`CaseCheckError`](@ref) instead of returning |
 | `provenance` | Dict | What binds the result to its solve (see [`provenance`](#provenance-—-what-the-result-was-solved-on)) |
@@ -673,6 +675,36 @@ candidate objective minus its lower bound. The `outcome` is then:
 | `above_candidate` | The bound passes the reader checks and lies above the candidate's objective. If the bound is valid, the candidate is not feasible for the stored model. The tier is not raised (`W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE`) |
 | `rejected` | A reader check failed or its data are missing; the bound is not used (`W.SOL.GLOBAL_BOUND_REJECTED`) |
 | `not_bounded` | The block carries no bound |
+
+### [Operability](@id results-operability)
+
+`verdict["operability"]` appears when `solution.operability.enabled` is
+`true`, the result carries an `operability` block, or the execution interface
+is called with `operability=true`. It is the block [`check_operability`](@ref)
+returns. The profiler evaluates the circuit equations of the case with
+generators and IBRs held at their solved setpoints, taps at their solved
+values and loads on their voltage laws, at the reported voltages, and
+factorizes their Jacobian once. No power flow is solved.
+
+| `status` | `tier` | Meaning |
+|---|---|---|
+| `evaluated` | `local_regularity` | The Jacobian is nonsingular: the point is a locally isolated solution of these equations (`I.SOL.OPERABILITY_LOCAL_REGULARITY`); `near_singular` says whether the loads have brought its smallest singular value below `near_singular_ratio` of that of the linear part (`W.SOL.JACOBIAN_NEAR_SINGULAR`) |
+| `evaluated` | `none` | The Jacobian is singular in Float64 (`W.SOL.JACOBIAN_SINGULAR`) |
+| `indeterminate` | `none` | A voltage is missing, or the reported voltages do not solve these equations within the nodal-balance tolerance (`W.SOL.OPERABILITY_INDETERMINATE`) |
+| `not_applicable` | `none` | The case or result is outside the scope of the equations; `reasons` lists why (`I.SOL.OPERABILITY_NOT_APPLICABLE`) |
+
+The verdict carries one check record of category `operability` and lists it in
+the coverage; neither enters `feasibility.status` or `status`. The tier
+`local_regularity` does not show that the point is the high-voltage solution:
+in a two-bus constant-power case both solutions are regular below the nose. It
+gives no margin to collapse either. The singular values are in per-unit
+coordinates (`jacobian.s_base_VA` and the classic voltage bases) and change
+with them; `sigma_min_ratio` does not in a case with one voltage base. It is 0
+at a singular point and can exceed 1, and a low-voltage solution may show a
+larger ratio than the high-voltage one: it measures how close the Jacobian is
+to a singular matrix, not a distance in voltage or loading. Free nodes that
+nothing connects to, such as spare terminals, carry no equation and are listed
+in `equilibrium.isolated_nodes`.
 
 ### Recomputed circuit equations
 

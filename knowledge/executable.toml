@@ -1380,3 +1380,15 @@ knowledge_ids = ["PSK-000008", "PSK-000009"]
 [[finding_knowledge]]
 code = "I.PROV.IMPEDANCE_TRANSFORM_MPN"
 knowledge_ids = ["PSK-000008", "PSK-000009"]
+
+[[finding_knowledge]]
+code = "I.SOL.OPERABILITY_LOCAL_REGULARITY"
+knowledge_ids = ["PSK-000020"]
+
+[[finding_knowledge]]
+code = "W.SOL.JACOBIAN_SINGULAR"
+knowledge_ids = ["PSK-000020"]
+
+[[finding_knowledge]]
+code = "W.SOL.JACOBIAN_NEAR_SINGULAR"
+knowledge_ids = ["PSK-000020"]

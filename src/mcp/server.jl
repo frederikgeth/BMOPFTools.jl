@@ -263,6 +263,12 @@ function _mcp_tool_definitions()
                         "Resolved and allowlisted like the case path.",
                 ),
                 "time_index" => time_index,
+                "operability" => Dict{String,Any}("type" => "boolean", "default" => false,
+                    "description" => "Set true to also check local regularity of the circuit " *
+                        "equations with the dispatch held at its solved values " *
+                        "(result.results.verdict.operability). A regular Jacobian means the point " *
+                        "is locally isolated, not that it is the high-voltage solution; this never " *
+                        "changes the feasibility status."),
             ), sections_properties("solution",
                 "solution, voltage_zones, optimization, or transformer_loading",
                 " (the verdict is always included)")),
@@ -575,7 +581,9 @@ function mcp_execute_tool(name::String, arguments::AbstractDict)
             inputs=[inputs; config_inputs],
         )
     elseif name == "bmopf_verify_solution"
-        _mcp_require_keys(arguments, ("case_path", "result_path"), ("time_index", _MCP_SECTION_KEYS...))
+        _mcp_require_keys(arguments, ("case_path", "result_path"),
+            ("time_index", "operability", _MCP_SECTION_KEYS...))
+        operability = _mcp_bool(arguments, "operability", false)
         result_sections = _mcp_result_sections(arguments)
         max_list_items = _mcp_max_list_items(arguments)
         case_path = _mcp_existing_file(_mcp_string(arguments, "case_path"), "case path")
@@ -589,6 +597,7 @@ function mcp_execute_tool(name::String, arguments::AbstractDict)
             result_sections=result_sections,
             max_list_items=max_list_items,
             config_path=config_path,
+            operability=operability,
             inputs=[inputs; _mcp_input("result", result_path); config_inputs],
         )
     elseif name == "bmopf_explain_finding"

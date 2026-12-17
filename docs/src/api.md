@@ -24,7 +24,7 @@ preparation with an external dataset.
 | Save an optional author log | [`write_case_log`](@ref) | [Case development](tutorial_case_development.md) |
 | Reduce a network | [`simplify_network`](@ref), [`kron_reduce_neutrals`](@ref), [`opti_kron_reduction`](@ref) + [`kron_reduce_buses`](@ref) | [Network reduction](network_reduction.md) |
 | Solve the OPF | [`solve_opf`](@ref), [`solve_pf`](@ref), [`solve_feasibility_opf`](@ref) | [Optimal power flow](opf.md) |
-| Inspect / profile a result | [`profile_solution`](@ref), [`render_solution`](@ref), [`diagnose_infeasibility`](@ref) | [OPF result dictionary](results.md) |
+| Inspect / profile a result | [`profile_solution`](@ref), [`render_solution`](@ref), [`check_operability`](@ref), [`diagnose_infeasibility`](@ref) | [OPF result dictionary](results.md) |
 | Extend a staged OPF model | [`build_opf_model`](@ref), [`OpfModelKey`](@ref), [`add_terminal_injection!`](@ref) | [Extending the OPF model](differentiable_extensions.md) |
 | Bind parameters, supply coefficients, re-solve | [`bind_opf_parameter!`](@ref), [`OpfCoefficientProvider`](@ref), [`resolve_opf!`](@ref) | [Repeated solves, parameters and coefficient providers](repeated_solves.md) |
 | Compute a local solution sensitivity | [`opf_differentiability_report`](@ref), [`opf_kkt_diagnostic`](@ref) | [Sensitivities with DiffOpt](diffopt_sensitivities.md) |
@@ -126,6 +126,7 @@ benchmark_readiness_check
 profile_solution
 render_solution
 solution_check
+check_operability
 BMOPFTools.voltage_zone_summary
 BMOPFTools.case_sha256
 ```
@@ -261,7 +262,7 @@ and free tap held at its solved value, as a residual in the free node voltages
 and its Jacobian. Generators and IBRs become constant-power injections, loads
 keep their voltage laws, and voltage-source terminals are fixed. The OPF
 voltages are a candidate solution of these equations; their Jacobian there is
-the input to a local operability check. These names are public but not
+the input to [`check_operability`](@ref). These names are public but not
 exported:
 
 ```@docs

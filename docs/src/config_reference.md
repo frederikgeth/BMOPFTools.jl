@@ -137,6 +137,13 @@ Acceptance tolerances and informational checks of `profile_solution` on a suppli
 | `solution.objective_abs` | `1e-9` | float | — | Absolute floor of the objective tolerance, in objective units. | `E.SOL.OBJECTIVE_MISMATCH` | `profile_solution`, `solution_check` |
 | `solution.complementarity_rtol` | `0.0001` | float | — | Reports multipliers as loosely converged when the sum of the products of multiplier and slack over the inequality rows exceeds this fraction of the objective. | `I.SOL.MULTIPLIER_COMPLEMENTARITY` | `profile_solution`, `solution_check` |
 | `solution.global_gap_rtol` | `0.0001` | float | — | A supplied global lower bound within this fraction of the objective is reported as closing the gap. | `I.SOL.GLOBAL_BOUND` | `profile_solution`, `solution_check` |
+| `solution.operability.enabled` | `false` | bool | — | `true` runs `check_operability` in `profile_solution` and reports it as `verdict["operability"]`. It also runs when the result carries an `operability` block. Never changes the feasibility status. | `I.SOL.OPERABILITY_LOCAL_REGULARITY`, `W.SOL.JACOBIAN_SINGULAR`, `W.SOL.JACOBIAN_NEAR_SINGULAR`, `W.SOL.OPERABILITY_INDETERMINATE`, `I.SOL.OPERABILITY_NOT_APPLICABLE` | `profile_solution`, `check_operability` |
+| `solution.operability.s_base_VA` | `1000000` | float | VA | Power base of the per-unit coordinates in which the singular values of the Jacobian are reported; the voltage bases are the classic bases of the case. The singular values scale with it; the singular test and the ratio to the linear part do not. | — | `check_operability` |
+| `solution.operability.singular_rtol` | `1e-12` | float | — | The Jacobian is reported singular when its smallest singular value is at most this fraction of its largest, or its sparse LU factorization fails. | `W.SOL.JACOBIAN_SINGULAR` | `check_operability` |
+| `solution.operability.near_singular_ratio` | `0.1` | float | — | Warns when the smallest singular value of the Jacobian is below this fraction of that of its linear part (network and constant-impedance loads). A screen on the distance to a singular matrix, not a margin in voltage or loading; the ratio can exceed 1. | `W.SOL.JACOBIAN_NEAR_SINGULAR` | `check_operability` |
+| `solution.operability.max_iterations` | `200` | integer | — | Iteration cap of the power iteration (largest singular value) and of the inverse iteration (smallest singular value). | — | `check_operability` |
+| `solution.operability.iteration_rtol` | `0.0001` | float | — | The iterations stop when the singular-value estimate changes by less than this fraction between steps; `jacobian.converged` records whether it did, and an unconverged run is indeterminate. The step change is not the error: with clustered singular values the estimate keeps moving slowly, so the default is set for a screen against `near_singular_ratio`, not for digits. | — | `check_operability` |
+| `solution.operability.n_critical_buses` | `5` | integer | — | Number of buses listed in `critical_buses`, the buses that carry the largest share of the singular vector of the smallest singular value. | — | `check_operability` |
 
 ## `[thermal]`: Thermal-rating inference
 
@@ -266,6 +273,8 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `I.SOL.IBR_Q_ACTIVE` | `solution.active_fraction` |
 | `I.SOL.LOSS_FRACTION` | `solution.loss_fraction_max` |
 | `I.SOL.MULTIPLIER_COMPLEMENTARITY` | `solution.complementarity_rtol` |
+| `I.SOL.OPERABILITY_LOCAL_REGULARITY` | `solution.operability.enabled` |
+| `I.SOL.OPERABILITY_NOT_APPLICABLE` | `solution.operability.enabled` |
 | `I.SOL.THERMAL_ACTIVE` | `solution.active_fraction` |
 | `I.SOL.VOLT_ACTIVE` | `solution.active_fraction` |
 | `W.DER.OVERSUPPLY` | `augment.placement.oversupply_ratio` |
@@ -296,6 +305,9 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `W.PROV.DSS_DEFAULT_Z` | `provenance.dss_defaults.line_z1_ohm_per_kft`, `provenance.dss_defaults.line_z0_ohm_per_kft` |
 | `W.SOL.INIT_LARGE_ERROR` | `solution.init_rel_error_max` |
 | `W.SOL.INIT_LEVEL_MISMATCH` | `solution.init_ratio_max` |
+| `W.SOL.JACOBIAN_NEAR_SINGULAR` | `solution.operability.enabled`, `solution.operability.near_singular_ratio` |
+| `W.SOL.JACOBIAN_SINGULAR` | `solution.operability.enabled`, `solution.operability.singular_rtol` |
+| `W.SOL.OPERABILITY_INDETERMINATE` | `solution.operability.enabled` |
 
 ## Retired keys
 
@@ -573,6 +585,31 @@ complementarity_rtol = 1e-4
 # A supplied global lower bound within this fraction of the objective (or
 # within objective_abs of it) is reported as closing the gap
 global_gap_rtol = 1e-4
+
+# Post-OPF operability (check_operability): local regularity of the circuit
+# equations with the dispatch held at its solved values. Never changes the
+# feasibility status.
+[solution.operability]
+# Run it in profile_solution. It also runs when the result carries an
+# `operability` block, as solve_opf(...; operability=true) writes.
+enabled = false
+# Power base of the per-unit coordinates the singular values are reported in [VA]
+s_base_VA = 1e6
+# Singular when the smallest singular value is at most this fraction of the
+# largest (W.SOL.JACOBIAN_SINGULAR)
+singular_rtol = 1e-12
+# Near singular when the smallest singular value is below this fraction of that
+# of the linear part (network and constant-impedance loads) alone
+# (W.SOL.JACOBIAN_NEAR_SINGULAR)
+near_singular_ratio = 0.1
+# Power and inverse iteration for the singular values. The estimate settles
+# well before the step change does: on a 3 410-bus feeder a step change below
+# 1e-4 leaves the estimate within 0.3 % of its converged value, ample for the
+# near-singular screen.
+max_iterations = 200
+iteration_rtol = 1e-4
+# Buses listed as carrying the singular vector of the smallest singular value
+n_critical_buses = 5
 
 # ---------------------------------------------------------------------------
 # Thermal-rating inference  (augmentation/thermal.jl)
