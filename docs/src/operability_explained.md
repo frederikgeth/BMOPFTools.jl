@@ -189,7 +189,9 @@ holds every setpoint at its solved value.
 
 Three further stages answer questions an operator asks of a solved point.
 The limit margins and the grid strength reuse factorizations the check
-already has, so each costs one sparse solve per direction or per IBR; the
+already has: the margins take one sparse solve per direction, and the grid
+strength two triangular solves per IBR over the part of the factors its
+terminals reach (Gilbert and Peierls 1988), a small fraction of a solve; the
 regulation reserve reads only the case and the result.
 
 **Limit margins.** Scale the loads, or the IBR export, by ``\lambda``, with
@@ -253,3 +255,5 @@ the case's bounds, a binding Volt-watt cap, and the solved setpoints.
 - A. Bernstein, C. Wang, E. Dall'Anese, J.-Y. Le Boudec and C. Zhao, "Load
   flow in multiphase distribution networks: existence, uniqueness,
   non-singularity and linear models," *IEEE Trans. Power Systems*, 33(6), 2018.
+- J. R. Gilbert and T. Peierls, "Sparse partial pivoting in time proportional
+  to arithmetic operations," *SIAM J. Sci. Stat. Comput.*, 9(5), 1988.

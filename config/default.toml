@@ -314,10 +314,10 @@ limit_margins = true
 # square of the margin); a choice, not a derived bound
 limit_margin_horizon = 0.5
 # Short-circuit ratio of each IBR from the passive network (W.SOL.OPERABILITY_WEAK_GRID);
-# one sparse solve per IBR
+# two triangular solves per IBR over the reach of its terminals in the factors
 grid_strength = true
-# Skip it above this many IBRs
-grid_strength_max_ibrs = 2000
+# Skip it above this many IBRs (one report row per IBR)
+grid_strength_max_ibrs = 100000
 # Flag a connection whose short-circuit ratio is below this value
 scr_min = 3.0
 # Taps and IBRs at their limits, and Volt-var laws beyond their curve

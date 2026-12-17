@@ -240,6 +240,82 @@ function _operability_limit_margins(eq::FrozenDispatchEquilibrium, net::Dict{Str
     block
 end
 
+# Solve T x = b for a lower-triangular CSC matrix T (diagonal stored first in
+# each column) and a sparse b, touching only the reach of b's nonzeros in the
+# graph of T (Gilbert and Peierls 1988): the cost is proportional to the
+# entries of T in that reach, not to the size of T. `x` (zeros on entry) and
+# `mark` (false on entry) are work arrays of length size(T, 1), returned to that
+# state; the result is the reach in topological order and the solution there.
+function _sparse_lower_solve!(x::Vector{T}, mark::Vector{Bool}, L::SparseMatrixCSC{T},
+                              idx::AbstractVector{Int}, val::AbstractVector) where {T}
+    colptr, rowval, nzval = L.colptr, L.rowval, L.nzval
+    order = Int[]                      # post-order of the depth-first search
+    stack = Int[]; next = Int[]
+    for s in idx
+        mark[s] && continue
+        mark[s] = true
+        push!(stack, s); push!(next, colptr[s] + 1)
+        while !isempty(stack)
+            j = stack[end]; p = next[end]
+            if p < colptr[j + 1]
+                next[end] = p + 1
+                i = rowval[p]
+                mark[i] || (mark[i] = true; push!(stack, i); push!(next, colptr[i] + 1))
+            else
+                pop!(stack); pop!(next); push!(order, j)
+            end
+        end
+    end
+    reverse!(order)                    # topological: every j before the rows it updates
+    for (k, s) in enumerate(idx)
+        x[s] += val[k]
+    end
+    vals = Vector{T}(undef, length(order))
+    for (k, j) in enumerate(order)
+        xj = x[j] / nzval[colptr[j]]
+        for p in (colptr[j] + 1):(colptr[j + 1] - 1)
+            x[rowval[p]] -= nzval[p] * xj
+        end
+        vals[k] = xj
+    end
+    for j in order
+        x[j] = zero(T); mark[j] = false
+    end
+    order, vals
+end
+
+# conj(b)ᵀ Y⁻¹ b for a sparse b, from the LU factors of Y: with
+# (R Y)[p, q] = L U, conj(b)ᵀ Y⁻¹ b = (U⁻ᵀ conj(b)[q])ᵀ (L⁻¹ (R b)[p]), two
+# triangular solves over the reach of b's nonzeros only.
+struct _ReachLU
+    L::SparseMatrixCSC{ComplexF64,Int}
+    Ut::SparseMatrixCSC{ComplexF64,Int}
+    pinv::Vector{Int}
+    qinv::Vector{Int}
+    Rs::Vector{Float64}
+    x::Vector{ComplexF64}
+    mark::Vector{Bool}
+end
+
+function _ReachLU(F)
+    n = length(F.p)
+    _ReachLU(F.L, sparse(transpose(F.U)), invperm(F.p), invperm(F.q), F.Rs,
+             zeros(ComplexF64, n), zeros(Bool, n))
+end
+
+function _quadratic_form(R::_ReachLU, idx::Vector{Int}, val::Vector{ComplexF64})
+    oh, h = _sparse_lower_solve!(R.x, R.mark, R.L, R.pinv[idx], R.Rs[idx] .* val)
+    og, g = _sparse_lower_solve!(R.x, R.mark, R.Ut, R.qinv[idx], conj.(val))
+    for (k, j) in enumerate(og)
+        R.x[j] = g[k]
+    end
+    total = sum((R.x[j] * h[k] for (k, j) in enumerate(oh)); init=0.0im)
+    for j in og
+        R.x[j] = 0.0im
+    end
+    total
+end
+
 function _operability_grid_strength(eq::FrozenDispatchEquilibrium, net::Dict{String,Any},
                                     V::AbstractVector{ComplexF64}, active::AbstractVector{Int},
                                     opts::AbstractDict)
@@ -283,17 +359,20 @@ function _operability_grid_strength(eq::FrozenDispatchEquilibrium, net::Dict{Str
     end
     (F === nothing || !issuccess(F)) && (block["reason"] = "network_singular_without_loads"; return block)
     block["status"] = "assessed"
+    # One small quadratic form per IBR over the reach of its terminals in the
+    # factors, instead of a full solve each (`_quadratic_form`).
+    R = _ReachLU(F)
     for id in sort!(collect(keys(coils)))
         dev = ibr[id]
-        b = zeros(ComplexF64, length(active))
+        b = Dict{Int,ComplexF64}()
         vsq = 0.0; rating = 0.0; n = 0; complete = true
         for k in coils[id]
             c = eq.components[k]; (p, q) = eq._component_rows[k]
             u = _fd_coil_voltage(V, p, q)
             abs(u) > 0 || (complete = false; break)
             û = u / abs(u)
-            p != 0 && pos[p] != 0 && (b[pos[p]] += û)
-            q != 0 && pos[q] != 0 && (b[pos[q]] -= û)
+            p != 0 && pos[p] != 0 && (b[pos[p]] = get(b, pos[p], 0.0im) + û)
+            q != 0 && pos[q] != 0 && (b[pos[q]] = get(b, pos[q], 0.0im) - û)
             vn = c.v_nominal === nothing ? abs(u) : c.v_nominal
             vsq += vn^2
             r = _rating_at(get(dev, "s_max", nothing), c.index)
@@ -304,8 +383,10 @@ function _operability_grid_strength(eq::FrozenDispatchEquilibrium, net::Dict{Str
             "z_thevenin_ohm" => nothing, "x_over_r" => nothing, "s_short_circuit_VA" => nothing,
             "s_rated_VA" => complete ? rating : nothing, "scr" => nothing)
         push!(block["ibrs"], rec)
-        (n == 0 || all(iszero, b)) && continue
-        Z = sum(conj.(b) .* (F \ b)) / n               # Σ conj(û_k) c_kᵀ Y⁻¹ Σ û_j c_j / n
+        filter!(kv -> !iszero(kv[2]), b)
+        (n == 0 || isempty(b)) && continue
+        idx = collect(keys(b))
+        Z = _quadratic_form(R, idx, [b[i] for i in idx]) / n   # Σ conj(û_k) c_kᵀ Y⁻¹ Σ û_j c_j / n
         isfinite(Z) && abs(Z) > 0 || continue
         rec["z_thevenin_ohm"] = Dict{String,Any}("re" => real(Z), "im" => imag(Z))
         rec["x_over_r"] = _json_number(imag(Z) / real(Z))
