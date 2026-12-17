@@ -340,6 +340,18 @@ _mg_dir(op, d) = only(x for x in op["limit_margins"]["directions"] if x["directi
         @test isapprox(hit["value"], I0; rtol=MARGIN_FD_RTOL)
         @test isapprox(hit["sensitivity"], dI; rtol=MARGIN_FD_RTOL)
         @test isapprox(hit["delta"], 0.2 * I0 / abs(dI); rtol=MARGIN_FD_RTOL)
+
+        # Without a neutral terminal the coils return to earth: the OPF limits
+        # no neutral current, so a trailing i_max entry is not monitored, and
+        # the check runs.
+        net = gnet(1.0)
+        net["generator"]["g"]["terminal_map"] = ["a", "b", "c"]
+        net["generator"]["g"]["i_max"] = [1e6, 1e6, 1e6, 1e-3]
+        eq, V = _mg_newton(net)
+        op = check_operability(net, _op_result(Dict(nd => V[i] for (nd, i) in eq.index if i != 0)))
+        @test op["limit_margins"]["status"] == "assessed"
+        @test !any(d -> any(s -> d[s] !== nothing && get(d[s], "coil", nothing) == "neutral",
+                            ("increase", "decrease")), op["limit_margins"]["directions"])
     end
 
     @testset "IBR rating and coil current in the export direction against the closed form" begin

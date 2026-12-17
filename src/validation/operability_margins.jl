@@ -217,10 +217,13 @@ function _margin_coil_monitors!(mons, eq, net)
             push!(mons, (kind="i_coil", record=copy(rec), component=k, lo=nothing, hi=imax))
         end
         # The neutral return of a wye device: minus the sum of its coil currents.
+        # Like the OPF, only where the coils share a neutral terminal; a wye
+        # device whose coils return to earth has no neutral current to limit.
         n = length(ks)
         (imaxs !== nothing && n >= 2 && length(imaxs) == n + 1 && imaxs[end] isa Real) || continue
         cs = [eq.components[k] for k in ks]
-        all(c -> c.configuration != "DELTA", cs) && length(unique(c.negative for c in cs)) == 1 || continue
+        all(c -> c.configuration != "DELTA" && c.negative !== nothing, cs) &&
+            length(unique(c.negative for c in cs)) == 1 || continue
         push!(mons, (kind="i_neutral", record=Dict{String,Any}(family => string(id), "coil" => "neutral",
                      "terminal" => cs[1].negative[2]), components=ks, lo=nothing, hi=Float64(imaxs[end])))
     end
