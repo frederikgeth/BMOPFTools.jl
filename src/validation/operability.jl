@@ -140,8 +140,8 @@ function _grid_strength_findings!(findings, strength)
             "$(round(e; sigdigits=3)) at IBR '$(w["ibr"])'" *
             (interaction ? " (single-unit ratio $(round(w["scr"]; sigdigits=3)); neighbors' ratings count " *
                            "by their interaction factors)" : "") *
-            ": a weak connection, where grid-following control and voltage regulation can be poorly " *
-            "damped. The ratio counts only the impedance modeled in the case.",
+            ", a common screen for a weak connection; the check does not model the controls. " *
+            "The ratio counts only the impedance modeled in the case.",
             Dict{String,Any}("section" => sid, "section_transformers" => xf,
                 "n_weak_ibrs" => length(units), "n_section_ibrs" => n_section,
                 "weak_ibrs" => [r["ibr"] for r in first(units, 20)],
