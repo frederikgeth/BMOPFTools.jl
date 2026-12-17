@@ -98,20 +98,25 @@ voltages that holds the only connected solution, so the check raises
 
 `certificate["load_scale_lower_bound"]` is the largest uniform scale of every
 voltage-dependent injection, the frozen dispatch included, for which the
-certificate holds on one region. Above 1, the solved demand is certified;
-below 1, the certificate is inconclusive at the solved demand, which says
-nothing about whether a solution exists:
+certificate holds on one region, the best over the regions tried
+(`region_at_bound`). Below 1 the certificate cannot cover the solved demand,
+which says nothing about whether a solution exists:
 
 ```@example operability
 high["certificate"]["load_scale_lower_bound"]
 ```
 
-For this case the bound equals ``V_0^2 / (4|Z||S|)``:
+`certificate["regions"]` gives each region's own bound. For the region within
+a fraction of the no-load voltage, this case's bound is ``V_0^2 / (4|Z||S|)``;
+the shifted regions reach a little further, and none reaches the nose:
 
 ```@example operability
 bound_rtol = 1e-12   # the check and the formula differ only by rounding
-@assert isapprox(high["certificate"]["load_scale_lower_bound"], V0^2 / (4abs(Z) * abs(S)); rtol=bound_rtol)
-V0^2 / (4abs(Z) * abs(S))
+uniform = only(r for r in high["certificate"]["regions"] if r["name"] == "no_load_uniform")
+@assert isapprox(uniform["load_scale_lower_bound"], V0^2 / (4abs(Z) * abs(S)); rtol=bound_rtol)
+nose = V0^2 / (2 * (real(Z * conj(S)) + abs(Z) * abs(S)))
+@assert uniform["load_scale_lower_bound"] <= high["certificate"]["load_scale_lower_bound"] < nose
+[(r["name"], r["load_scale_lower_bound"]) for r in high["certificate"]["regions"]]
 ```
 
 ## Read the limit margins

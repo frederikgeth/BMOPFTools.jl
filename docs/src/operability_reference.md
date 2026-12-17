@@ -71,10 +71,12 @@ Jacobian is to a singular matrix, not a distance in voltage or loading.
 |---|---|
 | `status` | `assessed`, or `not_assessed` with `reason`: `no_voltage_dependent_injection`, `coil_budget_exceeded` (more coils than `certificate_max_coils`), `no_load_equations_singular` or `zero_no_load_coil_voltage` |
 | `outcome` | `contains_candidate` (the solved point lies in a region that holds exactly one solution); `excludes_candidate`, when every region where the conditions hold leaves the solved point out by more than `certificate_exclusion_margin`, so it is another solution (`W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION`); `inconclusive` otherwise (`I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE`) |
-| `radius`, `candidate_radius` | For `contains_candidate`, the smallest valid radius whose region contains the solved point; for `excludes_candidate`, the largest valid radius. `candidate_radius` is the solved point's |
+| `region` | The region that decides the outcome: `no_load_uniform` (within a fraction of the no-load coil voltages), or a shifted region `no_load`, `midpoint` or `candidate` (contains only) |
+| `radius`, `candidate_radius` | For `contains_candidate` in `no_load_uniform`, the smallest valid radius whose region contains the solved point; in a shifted region, its largest valid radius; for `excludes_candidate`, the largest valid radius. `candidate_radius` is the solved point's in `no_load_uniform` |
 | `valid_radius_min`, `valid_radius_max`, `distance_lower_bound` | The smallest and largest radii on which the conditions hold; for `excludes_candidate`, a lower bound on the weighted distance between the solved point and the certified solution |
-| `load_scale_lower_bound`, `radius_at_bound` | The largest uniform scale of every voltage-dependent injection (loads, the frozen dispatch and the closed droop laws) for which the conditions hold on one region, and that region's radius |
-| `n_coils`, `norm`, `arithmetic` | Coils in the test, the norm of the region, and `Float64` |
+| `load_scale_lower_bound`, `radius_at_bound`, `region_at_bound` | The largest uniform scale of every voltage-dependent injection (loads, the frozen dispatch and the closed droop laws) for which the conditions hold on one region, over every region tried; that region's radius and name |
+| `regions` | One entry per region: `name`, `center`, `shape`, `contains_candidate`, `load_scale_lower_bound`, `radius_at_bound`, `candidate_radius`, `valid_radius_min`, `valid_radius_max`. A shifted region's radii are in units of its shape |
+| `n_coils`, `norm`, `arithmetic` | Coils in the test, the norm of the `no_load_uniform` region, and `Float64` |
 
 An `inconclusive` certificate says nothing about whether the network has an
 operating point (PSK-000021).

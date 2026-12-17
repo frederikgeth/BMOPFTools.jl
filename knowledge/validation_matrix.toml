@@ -1792,16 +1792,18 @@ execution = "ci"
 
 [[row.evidence.check]]
 id = "operability-certificate-two-bus"
-question = "Does the certified load-scale bound equal V0^2/(4|Z||S|) divided by the scale, does the low root fall outside every certified region, is the certificate inconclusive between the threshold and the nose, and does the tangent match the closed form?"
+question = "Does the uniform region's certified load-scale bound equal V0^2/(4|Z||S|) divided by the scale, does the best bound over every region stay below the closed-form nose and at or above the uniform one (including lagging, leading and reverse-flow cases), does the low root fall outside every certified region, does a shifted region satisfy the self-map and contraction conditions when the map itself is sampled, and does the tangent match the closed form?"
 test = "test/operability_certificate_tests.jl"
 testsets = [
   "two-bus: high root certified below the threshold",
   "two-bus: the low root lies outside the certified region",
   "two-bus: inconclusive between the threshold and the nose",
   "homogeneity: the bound scales as 1/s",
+  "shifted regions: below the closed-form nose, never below the uniform region",
+  "four-wire: sampled self-map and contraction on a shifted region",
   "load-scale tangent against the closed form",
 ]
-observable = "load_scale_lower_bound; certificate outcome; max_sensitivity_pu"
+observable = "load_scale_lower_bound per region against the closed-form nose; certificate outcome; sampled self-map and Lipschitz ratios of T(u) = W − K i(u); max_sensitivity_pu"
 unit = "dimensionless scale; per unit voltage per unit scale"
 threshold = "1e-12 relative for the bound (CERT_BOUND_RTOL); 1e-6 relative for the tangent (CERT_TANGENT_RTOL)"
 origin = "derived"

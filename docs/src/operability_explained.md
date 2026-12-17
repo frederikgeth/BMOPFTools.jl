@@ -144,12 +144,42 @@ one connected to no load. Closer than that, the solved point may approximate
 the certified solution within the residual tolerance, and the outcome is
 inconclusive.
 
-On a two-bus case with line impedance ``z`` and load ``s`` the conditions hold
-exactly when ``4\lambda|z||s| < V_0^2``. The nose lies at
+The check also tries shifted regions. Bounding the whole current through
+``|K_{cd}|`` loses the cancellation between phases, and between loads and
+generation. For a region ``|u_c - z_c| \le \rho s_c`` with any center ``z``
+and shape ``s``,
+
+```math
+T_\lambda(u) - z = \bigl(W - z - \lambda K i(z)\bigr) - \lambda K \bigl(i(u) - i(z)\bigr),
+```
+
+and the first term is computed exactly, with one solve. The region is a
+self-map and a contraction when
+
+```math
+|W_c - z_c - \lambda (K i(z))_c| + \lambda \sum_d |K_{cd}|\, \Delta_d \le \rho s_c, \qquad
+\lambda \sum_d |K_{cd}|\, L_d\, s_d < s_c,
+```
+
+with ``\Delta_d`` a bound on ``|i_d(u) - i_d(z_d)|`` over the disc. The first
+condition is convex in ``\lambda`` and the second increasing, so holding at
+``\lambda = 0`` (the region holds ``W``) and at ``\lambda = 1``, they hold for
+every scale in between: the solution moves continuously from ``W`` inside the
+region, and a solved point inside is that solution. Three such regions are
+tried, centered at ``W``, midway to the solved point and at the solved point,
+with ``s`` from the coil's voltage drop; `regions` reports each and
+`region_at_bound` the one that gives the best scale. Only the region within a
+fraction of ``|W|`` decides an exclusion. All the regions share one pass of
+sparse solves (one per coil, in blocks), and the sums enter matrix products.
+
+On a two-bus case with line impedance ``z`` and load ``s`` the region within
+a fraction of ``|W|`` works exactly when ``4\lambda|z||s| < V_0^2``. The nose lies at
 ``\lambda = V_0^2 / (2|z||s|(1 + \cos\varphi))``, with ``\varphi`` the angle
 between ``z`` and ``s``, so the certificate reaches ``(1 + \cos\varphi)/2`` of
 the nose loading: 99.4 % on the example of the how-to guide, less when the
-load and line angles differ more. Between that threshold and the nose a
+load and line angles differ more. The shifted regions reach somewhat further,
+most under reverse flow: on a feeder exporting a fifth of its nose power,
+the region around ``W`` fails while a shifted region certifies. Between that threshold and the nose a
 solution exists and the certificate is inconclusive (PSK-000021).
 
 ## [Droop laws](@id operability-droop)
