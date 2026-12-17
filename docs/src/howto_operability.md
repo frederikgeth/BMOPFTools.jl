@@ -119,6 +119,16 @@ nose = V0^2 / (2 * (real(Z * conj(S)) + abs(Z) * abs(S)))
 [(r["name"], r["load_scale_lower_bound"]) for r in high["certificate"]["regions"]]
 ```
 
+The region within a fraction of the no-load voltage reaches
+``(1 + \cos\varphi)/2`` of the nose, with ``\varphi`` the angle between the
+line impedance and the load:
+
+```@example operability
+φ = angle(Z) - angle(S)
+@assert isapprox(uniform["load_scale_lower_bound"] / nose, (1 + cos(φ)) / 2; rtol=bound_rtol)
+(φ_degrees = rad2deg(φ), share_of_nose = uniform["load_scale_lower_bound"] / nose)
+```
+
 ## Read the limit margins
 
 `limit_margins` says which voltage or line-current limit the solved point

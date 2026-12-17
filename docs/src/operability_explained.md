@@ -183,8 +183,9 @@ a fraction of ``|W|`` works exactly when ``4\lambda|z||s| < V_0^2``. The nose li
 ``\lambda = V_0^2 / (2|z||s|(1 + \cos\varphi))``, with ``\varphi`` the angle
 between ``z`` and ``s``, so the certificate reaches ``(1 + \cos\varphi)/2`` of
 the nose loading. For the line and load of the how-to guide's example,
-``\varphi`` is 9.2° and the fraction is 99.4 %; it is lower when the load and
-line angles differ more. The shifted regions reach somewhat further, most
+``\varphi`` is 9.2° and the fraction is 99.4 %, which the guide's executed
+example checks against the certificate; it is lower when the load and line
+angles differ more. The shifted regions reach somewhat further, most
 under reverse flow. On the two-bus case exporting at a fifth of its nose
 loading, the region within a fraction of ``|W|`` fails while a shifted region
 certifies the high-voltage solution (`test/operability_certificate_tests.jl`,
@@ -264,8 +265,7 @@ alone, or the IBR export alone, from the solved point.
 **Grid strength.** The Thevenin impedance seen by an IBR, from the passive
 network with the loads removed, gives its short-circuit power and, divided by
 its rating, its short-circuit ratio. A low ratio is a common screen for a
-weak connection, one where grid-following IBR control and voltage regulation
-are harder to tune. The check computes the ratio only: it does not model the
+weak connection. The check computes the ratio only: it does not model the
 controls or their response. The stage solves a steady-state circuit problem:
 it does not compute fault currents to a standard such as IEC 60909, and with
 ideal voltage sources it counts only the impedance in the case.
@@ -279,9 +279,9 @@ the case's bounds, a binding Volt-watt cap, and the solved setpoints.
 ## What the check does not do
 
 - It does not solve a power flow or continue a solution toward the nose.
-- It holds taps, regulators, capacitor switching and every setpoint other
-  than the [droop laws](@ref operability-droop) it closes at their solved
-  values.
+- It does not let taps, regulators, capacitor switching or any setpoint
+  respond, except the [droop laws](@ref operability-droop) it closes: they
+  stay at their solved values.
 - It does not assess dynamic or small-signal stability or protection. Other
   loadings enter only through the certificate's load-scale lower bound
   (existence) and the first-order limit margins (limits), neither of which
