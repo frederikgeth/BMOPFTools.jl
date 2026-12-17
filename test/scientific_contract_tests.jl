@@ -19,6 +19,34 @@ using JSON3
         source_model_id="source", target_model_id="target").status == :indeterminate
 end
 
+@testset "Scientific contracts — solved-point operability" begin
+    # Both roots of the two-bus case are closed form (fixture README). The low
+    # root is regular and locally unique, yet not connected to no load.
+    fixture = joinpath(@__DIR__, "fixtures", "negative", "operability-low-voltage-root")
+    load(name) = JSON3.read(read(joinpath(fixture, name), String), Dict{String,Any})
+    expected = load("expected.json")
+    codes(op) = Set(String(f["code"]) for f in op["findings"])
+    case = load("case.json")
+
+    low = check_operability(case, load("result-low-root.json"))
+    @test low["status"] == "evaluated"
+    @test low["regular"] === expected["regular"]
+    @test low["certificate"]["outcome"] == expected["certificate_outcome"]
+    @test Set(expected["finding_codes"]) ⊆ codes(low)
+    @test !("I.SOL.OPERABILITY_NO_LOAD_CONNECTED" in codes(low))
+
+    high = check_operability(case, load("result-high-root.json"))
+    @test high["tier"] == "no_load_connected"
+    @test "I.SOL.OPERABILITY_NO_LOAD_CONNECTED" in codes(high)
+    @test !("W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION" in codes(high))
+
+    # Outside the domain: a missing voltage is indeterminate, not a guess.
+    partial = load("result-low-root.json"); delete!(partial["bus"]["l"], "a")
+    op = check_operability(case, partial)
+    @test op["status"] == "indeterminate"
+    @test "W.SOL.OPERABILITY_INDETERMINATE" in codes(op)
+end
+
 @testset "Scientific contracts — solved-network feasibility witness" begin
     fixture = joinpath(@__DIR__, "fixtures", "negative", "solved-network-feasibility")
     load(name) = JSON3.read(read(joinpath(fixture, name), String), Dict{String,Any})

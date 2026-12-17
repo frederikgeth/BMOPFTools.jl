@@ -1272,6 +1272,88 @@ severity = "WARNING"
 meaning = "A solved result lacks finite, independently computed residual or device-limit witness fields."
 
 [[contract]]
+id = "solved_point_operability"
+knowledge_ids = ["PSK-000020", "PSK-000021"]
+title = "Local regularity and no-load connection of a solved operating point"
+entrypoint = "check_operability"
+scope = "A solved result whose voltages satisfy the frozen-dispatch circuit equations of its case: generators and IBRs at their solved setpoints or on their modeled droop laws, taps at their solved values, loads on their voltage laws."
+applicability = [
+  "The result reports a voltage at every node the equations leave free.",
+  "The reported voltages satisfy the frozen-dispatch circuit equations within the nodal-balance tolerance.",
+  "Every voltage-dependent injection has a nonzero voltage across it.",
+]
+checked_dimensions = ["equation_residual", "jacobian_regularity", "local_uniqueness_radius", "no_load_connected_region", "load_scale_lower_bound"]
+unassessed_dimensions = ["dynamic_stability", "controller_reachability", "global_uniqueness", "solutions_beyond_the_certified_region", "float64_rounding_bounds"]
+finding_codes = [
+  "W.SOL.JACOBIAN_SINGULAR",
+  "W.SOL.JACOBIAN_NEAR_SINGULAR",
+  "I.SOL.OPERABILITY_LOCAL_REGULARITY",
+  "I.SOL.OPERABILITY_LOCAL_UNIQUENESS",
+  "I.SOL.OPERABILITY_NO_LOAD_CONNECTED",
+  "W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION",
+  "I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE",
+  "W.SOL.OPERABILITY_INDETERMINATE",
+  "I.SOL.OPERABILITY_NOT_APPLICABLE",
+]
+fixture_ids = ["operability-low-voltage-root-001"]
+source_paths = [
+  "src/validation/operability.jl",
+  "src/validation/operability_certificate.jl",
+  "src/validation/operability_kantorovich.jl",
+  "src/io/frozen_dispatch.jl",
+  "docs/src/findings.md",
+  "docs/src/operability_explained.md",
+  "test/operability_tests.jl",
+  "test/operability_certificate_tests.jl",
+  "test/operability_kantorovich_tests.jl",
+]
+
+[[finding]]
+code = "W.SOL.JACOBIAN_SINGULAR"
+severity = "WARNING"
+meaning = "The Jacobian of the frozen-dispatch circuit equations is singular at the solved point, as at a nose."
+
+[[finding]]
+code = "W.SOL.JACOBIAN_NEAR_SINGULAR"
+severity = "WARNING"
+meaning = "The voltage-dependent injections bring the Jacobian's smallest singular value below a fraction of the linear part's."
+
+[[finding]]
+code = "I.SOL.OPERABILITY_LOCAL_REGULARITY"
+severity = "INFO"
+meaning = "The Jacobian is nonsingular at the solved point, so the solution is locally isolated."
+
+[[finding]]
+code = "I.SOL.OPERABILITY_LOCAL_UNIQUENESS"
+severity = "INFO"
+meaning = "A Newton–Kantorovich ball around the solved point holds exactly one solution."
+
+[[finding]]
+code = "I.SOL.OPERABILITY_NO_LOAD_CONNECTED"
+severity = "INFO"
+meaning = "A fixed-point certificate places the solved point in a region holding exactly one solution, connected to the no-load solution."
+
+[[finding]]
+code = "W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION"
+severity = "WARNING"
+meaning = "The solved point lies outside the certified region by more than the exclusion margin, so it is not the solution connected to no load."
+
+[[finding]]
+code = "I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE"
+severity = "INFO"
+meaning = "The no-load certificate neither contains nor excludes the solved point."
+
+[[finding]]
+code = "W.SOL.OPERABILITY_INDETERMINATE"
+severity = "WARNING"
+meaning = "The operability check could not conclude; the reason is recorded."
+
+[[finding]]
+code = "I.SOL.OPERABILITY_NOT_APPLICABLE"
+severity = "INFO"
+meaning = "The operability check does not apply to this case and result; the reasons are recorded."
+
+[[contract]]
 id = "unit_base_serialization_invariance"
 knowledge_ids = ["PSK-000014"]
 title = "Unit/base and serialization invariance"
@@ -1380,31 +1462,3 @@ knowledge_ids = ["PSK-000008", "PSK-000009"]
 [[finding_knowledge]]
 code = "I.PROV.IMPEDANCE_TRANSFORM_MPN"
 knowledge_ids = ["PSK-000008", "PSK-000009"]
-
-[[finding_knowledge]]
-code = "I.SOL.OPERABILITY_LOCAL_REGULARITY"
-knowledge_ids = ["PSK-000020"]
-
-[[finding_knowledge]]
-code = "I.SOL.OPERABILITY_LOCAL_UNIQUENESS"
-knowledge_ids = ["PSK-000020"]
-
-[[finding_knowledge]]
-code = "W.SOL.JACOBIAN_SINGULAR"
-knowledge_ids = ["PSK-000020"]
-
-[[finding_knowledge]]
-code = "W.SOL.JACOBIAN_NEAR_SINGULAR"
-knowledge_ids = ["PSK-000020"]
-
-[[finding_knowledge]]
-code = "I.SOL.OPERABILITY_NO_LOAD_CONNECTED"
-knowledge_ids = ["PSK-000021"]
-
-[[finding_knowledge]]
-code = "W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION"
-knowledge_ids = ["PSK-000021"]
-
-[[finding_knowledge]]
-code = "I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE"
-knowledge_ids = ["PSK-000021"]

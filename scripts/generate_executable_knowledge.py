@@ -180,12 +180,21 @@ def validate_and_build() -> tuple[list[dict], dict, list[str]]:
                 errors.append(f"{contract_id}: invalid Finding code {code}")
             if code not in finding_by_code:
                 errors.append(f"{contract_id}: Finding code {code} has no registry definition")
-            if code not in contract_text or code not in finding_docs:
-                errors.append(f"{contract_id}: Finding code {code} is absent from implementation or docs")
+            if code not in finding_docs:
+                errors.append(f"{contract_id}: Finding code {code} is absent from docs")
         source_paths = [ROOT / path_string for path_string in path_strings]
         for path in source_paths:
             if not path.is_file():
                 errors.append(f"{contract_id}: missing source path {path.relative_to(ROOT)}")
+        # A contract's codes are implemented in src/knowledge/contracts.jl or in
+        # one of its own package source files (a check that lives beside the
+        # code it checks, such as check_operability).
+        implementation = contract_text + "".join(
+            path.read_text() for path in source_paths
+            if path.is_file() and path.relative_to(ROOT).parts[0] == "src" and path.suffix == ".jl")
+        for code in codes:
+            if code not in implementation:
+                errors.append(f"{contract_id}: Finding code {code} is absent from implementation")
         all_sources.update(path for path in source_paths if path.is_file())
 
         contract_record = record_base(

@@ -1,0 +1,19 @@
+schema_version = "0.1.0"
+fixture_id = "operability-low-voltage-root-001"
+knowledge_ids = ["PSK-000020", "PSK-000021"]
+contract_id = "solved_point_operability"
+kind = "counterexample"
+title = "A regular, locally unique solved point that is not the solution connected to no load"
+scope = "A two-bus constant-power case and the low-voltage root of its load-flow equations, both roots in closed form."
+minimality_status = "hand_minimized_single_line_single_load"
+source_file = "case.json"
+transformed_file = "result-low-root.json"
+exact_target_file = "result-high-root.json"
+expected_file = "expected.json"
+reproducer = "reproduce.jl"
+expected_finding_codes = ["W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION"]
+does_not_establish = [
+  "A regular Jacobian or local uniqueness identifies the intended operating point.",
+  "The certificate decides every case: between its threshold and the nose it is inconclusive.",
+  "The certified solution is stable in time or reachable by any controller.",
+]
