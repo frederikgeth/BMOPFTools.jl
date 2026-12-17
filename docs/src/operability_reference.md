@@ -10,7 +10,9 @@ when `solution.operability.enabled` is `true`, when the result carries an
 `operability` block (as `solve_opf(...; operability=true)` writes), or when
 the execution interface is called with `operability=true`. The verdict holds
 one check record of category `operability` and lists it in the coverage;
-neither enters `feasibility.status` or `status`.
+neither enters `feasibility.status` or `status`. The record's outcome is
+`failed` when the Jacobian is singular, or when the certificate's outcome is
+`excludes_candidate`.
 
 Every stage has the same shape: a `status` (`assessed` or `not_assessed`) and
 a `reason` when it was not assessed. A stage that is switched off, or that the

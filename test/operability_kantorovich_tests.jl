@@ -47,6 +47,8 @@ const NK_SAMPLES = 2000
             op = check(λ, Vh)
             nk = op["kantorovich"]
             @test "I.SOL.OPERABILITY_LOCAL_UNIQUENESS" in _op_codes(op)
+            f = only(f for f in op["findings"] if f["code"] == "I.SOL.OPERABILITY_LOCAL_UNIQUENESS")
+            @test f["detail"]["norm"] == nk["norm"]
             @test nk["status"] == "assessed"
             @test nk["outcome"] == "unique"
             @test nk["existence_radius"] <= nk["uniqueness_radius"]

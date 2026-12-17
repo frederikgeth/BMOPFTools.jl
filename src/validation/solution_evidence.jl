@@ -582,6 +582,7 @@ function _solution_verdict(solution::AbstractDict, optimality::AbstractDict,
         "; operability: " * (operability["status"] == "evaluated" ?
             replace(operability["tier"], "_" => " ") *
             (operability["regular"] === false ? " (Jacobian singular)" :
+             _operability_excluded(operability) ? " (outside the certified region)" :
              operability["near_singular"] === true ? " (near singular)" : "") :
             replace(operability["status"], "_" => " "))
     summary = "$feasibility_text; $objective_text; $optimality_text; $binding_text$operability_text." *
@@ -619,9 +620,17 @@ function _operability_record(op::AbstractDict, findings::Vector{Finding})
         finding_codes=codes)
     status == "indeterminate" && return _check_record("operability", "operability";
         outcome="indeterminate", reason=op["reason"], finding_codes=codes)
-    _check_record("operability", "operability";
-        outcome=op["regular"] === true ? "passed" : "failed",
-        reason=op["regular"] === true ? nothing :
-            "the Jacobian of the frozen-dispatch equations is singular at the solved point",
-        finding_codes=codes)
+    op["regular"] === true || return _check_record("operability", "operability";
+        outcome="failed", finding_codes=codes,
+        reason="the Jacobian of the frozen-dispatch equations is singular at the solved point")
+    # A regular point that the certificate places outside every region holding
+    # the no-load-connected solution is another solution: not a pass.
+    _operability_excluded(op) && return _check_record("operability", "operability";
+        outcome="failed", finding_codes=codes,
+        reason="the solved point lies outside the region that holds the solution connected " *
+               "to no load (W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION)")
+    _check_record("operability", "operability"; outcome="passed", finding_codes=codes)
 end
+
+_operability_excluded(op::AbstractDict) = (c = get(op, "certificate", nothing);
+    c isa AbstractDict && get(c, "outcome", nothing) == "excludes_candidate")
