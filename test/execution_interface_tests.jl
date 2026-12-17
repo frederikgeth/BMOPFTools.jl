@@ -638,6 +638,8 @@ using SHA
     @test "W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION" in
           Set(String(f.code) for f in operability_recipe_response.result.findings)
     @test operability_recipe_response.result.results.verdict.operability.regular == true
+    @test operability_recipe_response.result.results.verdict.operability.tier == "local_uniqueness"
+    @test operability_recipe_response.result.results.verdict.feasibility.status == "indeterminate"
     @test JSONSchema.validate(schema, operability_recipe_response) === nothing
 
     explanation_recipe = joinpath(root, "recipes", "explain_finding", "recipe.jl")

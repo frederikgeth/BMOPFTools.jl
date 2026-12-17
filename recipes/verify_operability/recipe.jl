@@ -31,14 +31,18 @@ end
 # than passed; the operability block never changes it.)
 for response in (high, low)
     feasibility = response["result"]["results"]["verdict"]["feasibility"]
-    feasibility["status"] != "failed" && isempty(feasibility["failing_codes"]) ||
-        error("a root of the circuit equations failed a feasibility check")
+    feasibility["status"] == "indeterminate" && isempty(feasibility["failing_codes"]) ||
+        error("feasibility of a voltage-only root is not indeterminate without failures")
+    "W.SOL.INCOMPLETE_RESULT" in codes(response) ||
+        error("the voltage-only result is not reported as incomplete")
 end
 
 op_high = high["result"]["results"]["verdict"]["operability"]
 op_low = low["result"]["results"]["verdict"]["operability"]
 op_high["regular"] == true && op_low["regular"] == true ||
     error("both roots should be regular points of the frozen-dispatch equations")
+op_high["tier"] == "no_load_connected" && op_low["tier"] == "local_uniqueness" ||
+    error("the tiers do not separate the roots")
 "I.SOL.OPERABILITY_NO_LOAD_CONNECTED" in codes(high) ||
     error("the high-voltage root is not certified as connected to the no-load solution")
 "W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION" in codes(low) ||

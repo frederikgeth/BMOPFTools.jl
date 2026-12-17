@@ -264,11 +264,12 @@ function _mcp_tool_definitions()
                 ),
                 "time_index" => time_index,
                 "operability" => Dict{String,Any}("type" => "boolean", "default" => false,
-                    "description" => "Set true to also check local regularity of the circuit " *
-                        "equations with the dispatch held at its solved values " *
-                        "(result.results.verdict.operability). A regular Jacobian means the point " *
-                        "is locally isolated, not that it is the high-voltage solution; this never " *
-                        "changes the feasibility status."),
+                    "description" => "Set true to also run check_operability on the solved point, " *
+                        "with the dispatch held at its solved values " *
+                        "(result.results.verdict.operability): local regularity, Kantorovich " *
+                        "local uniqueness, the no-load certificate (whether the point is the " *
+                        "solution connected to no load), first limit margins, grid strength and " *
+                        "regulation reserve. Steady state only; it never changes the feasibility status."),
             ), sections_properties("solution",
                 "solution, voltage_zones, optimization, or transformer_loading",
                 " (the verdict is always included)")),

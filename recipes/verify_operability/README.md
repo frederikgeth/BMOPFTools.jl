@@ -25,13 +25,14 @@ makes that part `indeterminate` rather than `passed`.
 
 `operability = true` adds `result.results.verdict.operability`, the block of
 [`check_operability`](../../docs/src/operability_reference.md). Both roots
-are regular points of the frozen-dispatch equations (tier `local_uniqueness`).
-The certificate then separates them:
+are regular points of the frozen-dispatch equations, and Kantorovich's
+conditions hold around each. The certificate then separates them:
 
 - the high-voltage root lies in a region around the no-load voltages that
-  holds exactly one solution: `I.SOL.OPERABILITY_NO_LOAD_CONNECTED`;
+  holds exactly one solution: `I.SOL.OPERABILITY_NO_LOAD_CONNECTED`, tier
+  `no_load_connected`;
 - the low-voltage root lies outside every such region:
-  `W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION`.
+  `W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION`, tier `local_uniqueness`.
 
 The recipe prints the low-voltage response. The operability block never
 changes the feasibility verdict. It does not assess dynamic stability or

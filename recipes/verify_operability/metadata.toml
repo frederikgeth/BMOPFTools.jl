@@ -19,6 +19,7 @@ interface_paths = [
   "src/validation/operability.jl",
   "src/validation/operability_certificate.jl",
   "src/io/frozen_dispatch.jl",
+  "src/io/result_io.jl",
 ]
 input_paths = [
   "test/fixtures/negative/operability-low-voltage-root/case.json",

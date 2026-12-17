@@ -204,6 +204,7 @@
     "src/io/parse_bmopf.jl",
     "src/io/powerio_findings.jl",
     "src/io/project_solution.jl",
+    "src/io/result_io.jl",
     "src/io/sideload_coordinates.jl",
     "src/io/solution_exchange.jl",
     "src/io/strict_json.jl",

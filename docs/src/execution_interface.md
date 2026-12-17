@@ -207,7 +207,9 @@ shortened. `result_sections` (CLI `--section`, `--detail summary`) and
 `config_path` (CLI `--config`) work as for analysis. `operability=true` (CLI
 `--operability`, MCP `"operability": true`) also runs [`check_operability`](@ref)
 on the solved point and returns its block as `results.verdict.operability`; it
-never changes the feasibility status. Solver termination, operation status and
+never changes the feasibility status. The request echo records the flag
+only; the configuration or a block carried by the result can run the check
+too, so the presence of `verdict.operability` says whether it ran. Solver termination, operation status and
 Finding severity stay separate. In this example, `result_meta.termination_status`
 is `LOCALLY_SOLVED` and the operation status is `completed`, while the
 Findings include the ERROR `E.SOL.VOLT_VIOLATION`.
