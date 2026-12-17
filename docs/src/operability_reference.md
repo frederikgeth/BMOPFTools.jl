@@ -135,9 +135,9 @@ The values are first-order estimates, not certified margins
 | `ibrs[].z_thevenin_ohm`, `x_over_r` | The Thevenin impedance (`re`, `im` in ohms) and its X/R ratio |
 | `ibrs[].s_short_circuit_VA` | ``\sum_k V_k^2 / \lvert Z \rvert`` over the unit's coils, ``V_k`` the nominal coil voltage where the case gives one, else the solved one |
 | `ibrs[].s_rated_VA`, `scr` | The sum of `s_max` over the coils, and the single-unit short-circuit ratio |
-| `ibrs[].scr_interaction` | The multi-infeed short-circuit ratio ``S_{sc,i} / (S_i + \sum_{j \ne i} \mathrm{MIIF}_{ij} S_j)``, never above `scr`; `W.SOL.OPERABILITY_WEAK_GRID` reads it, where assessed, against `scr_min` |
-| `ibrs[].neighbor_rating_weighted_VA`, `strongest_neighbor` | ``\sum_{j \ne i} \mathrm{MIIF}_{ij} S_j`` over the rated IBRs, and the neighbor with the largest interaction factor (`ibr`, `miif`) |
-| `interaction` | `status` (`assessed`, or `not_assessed` with `reason` `ibr_budget_exceeded`, more IBRs than `grid_strength_interaction_max_ibrs`), `method`, and `n_unrated_ibrs` (IBRs without `s_max` on every coil, which do not count as neighbors) |
+| `ibrs[].scr_interaction` | The multi-infeed short-circuit ratio ``S_{sc,i} / (S_i + n_i \sum_{j \ne i} \mathrm{MIIF}_{ij} S_j / n_j)`` with ``n`` the number of coils, never above `scr`; `W.SOL.OPERABILITY_WEAK_GRID` reads it, where assessed, against `scr_min` |
+| `ibrs[].neighbor_rating_weighted_VA`, `strongest_neighbor` | ``n_i \sum_{j \ne i} \mathrm{MIIF}_{ij} S_j / n_j`` over the rated IBRs, and the neighbor with the largest interaction factor (`ibr`, `miif`) |
+| `interaction` | `status` (`assessed`, or `not_assessed` with `reason` `no_ibr`, no IBR with a usable Thevenin impedance, or `ibr_budget_exceeded`, more IBRs than `grid_strength_interaction_max_ibrs`), `method`, `n_unrated_ibrs` (IBRs without `s_max` on every coil, which do not count as neighbors) and `n_ibrs_left_out` (IBRs without a usable Thevenin impedance, neither assessed nor neighbors) |
 
 ## Regulation reserve
 

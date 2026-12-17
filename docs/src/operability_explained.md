@@ -261,8 +261,10 @@ strength. The multi-infeed interaction factor (CIGRE TB 364)
 ``\mathrm{MIIF}_{ij} = |Z_{ij}|/|Z_{jj}|``, with ``Z_{ij}`` the coil-averaged
 transfer impedance from unit ``j`` to unit ``i``, is the voltage change at
 ``i`` per voltage change at ``j``. The interaction ratio
-``S_{sc,i} / (S_i + \sum_{j \ne i} \mathrm{MIIF}_{ij} S_j)`` counts each
-neighbor's rating by it, and equals the single-unit ratio for a unit alone.
+``S_{sc,i} / (S_i + n_i \sum_{j \ne i} \mathrm{MIIF}_{ij} S_j / n_j)``
+counts each neighbor's rating per coil by it (``n`` is the number of coils,
+so a three-phase neighbor of a single-phase unit counts with the third of
+its rating on each phase), and equals the single-unit ratio for a unit alone.
 The stage solves a steady-state circuit problem: it does not compute fault
 currents to a standard such as IEC 60909, and with ideal voltage sources it
 counts only the impedance in the case.

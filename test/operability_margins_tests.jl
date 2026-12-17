@@ -338,6 +338,7 @@ _mg_dir(op, d) = only(x for x in op["limit_margins"]["directions"] if x["directi
         rec(id) = only(r for r in gs["ibrs"] if r["ibr"] == id)
         A, B = rec("A"), rec("B")
         @test isapprox(A["z_thevenin_ohm"]["re"] + im * A["z_thevenin_ohm"]["im"], Z1; rtol=GRID_Z_RTOL)
+        @test isapprox(B["z_thevenin_ohm"]["re"] + im * B["z_thevenin_ohm"]["im"], Z1 + Z2; rtol=GRID_Z_RTOL)
         @test isapprox(A["strongest_neighbor"]["miif"], abs(Z1) / abs(Z1 + Z2); rtol=GRID_Z_RTOL)
         @test isapprox(B["strongest_neighbor"]["miif"], 1.0; rtol=GRID_Z_RTOL)
         @test A["strongest_neighbor"]["ibr"] == "B" && B["strongest_neighbor"]["ibr"] == "A"
@@ -367,6 +368,52 @@ _mg_dir(op, d) = only(x for x in op["limit_margins"]["directions"] if x["directi
         @test op["grid_strength"]["interaction"]["reason"] == "ibr_budget_exceeded"
         @test all(r -> r["scr_interaction"] === nothing, op["grid_strength"]["ibrs"])
         @test op["summary"]["weakest_ibr"]["scr"] ≈ minimum(r["scr"] for r in op["grid_strength"]["ibrs"])
+    end
+
+    @testset "multi-infeed: a single-phase unit beside a balanced three-phase unit" begin
+        # Source → symmetric three-wire line (Zs, Zm), neutrals solidly grounded
+        # → bus m with a balanced FOUR_LEG unit (3) and a single-phase unit on
+        # a (1), both idle, so the coil voltages are the balanced source ones.
+        # With α = cis(2π/3), Y⁻¹ = Zline and b₃ = (1, α², α), b₁ = e_a:
+        #   Z₃₃ = Zs − Zm, Z₁₁ = Zs, Z₁₃ = Zs − Zm, Z₃₁ = (Zs − Zm)/3,
+        # so MIIF₁₃ = 1 and MIIF₃₁ = |Zs − Zm|/(3|Zs|). Per coil, the
+        # three-phase unit puts S₃/3 on phase a.
+        Zs = 0.08 + 0.12im; Zm = 0.02 + 0.05im; S1 = 5_000.0; S3 = 30_000.0; U = 230.0
+        line = Dict{String,Any}("bus_from" => "s", "bus_to" => "m",
+            "terminal_map_from" => ["a", "b", "c"], "terminal_map_to" => ["a", "b", "c"])
+        for i in 1:3, j in 1:3
+            line["R_series_$(i)_$(j)"] = real(i == j ? Zs : Zm)
+            line["X_series_$(i)_$(j)"] = imag(i == j ? Zs : Zm)
+        end
+        bus(t) = Dict{String,Any}("terminal_names" => t, "perfectly_grounded_terminals" => ["n"])
+        idle(tm, topo, n, smax) = Dict{String,Any}("bus" => "m", "terminal_map" => tm, "topology" => topo,
+            "prime_mover" => "PV", "s_max" => fill(smax / n, n),
+            "p_min" => zeros(n), "p_max" => zeros(n), "q_min" => zeros(n), "q_max" => zeros(n))
+        net = Dict{String,Any}(
+            "bus" => Dict{String,Any}("s" => bus(["a", "b", "c", "n"]), "m" => bus(["a", "b", "c", "n"])),
+            "voltage_source" => Dict{String,Any}("vs" => Dict{String,Any}("bus" => "s",
+                "terminal_map" => ["a", "b", "c"], "v_magnitude" => fill(U, 3),
+                "v_angle" => [0.0, -2pi / 3, 2pi / 3])),
+            "line" => Dict{String,Any}("l1" => line),
+            "ibr" => Dict{String,Any}("three" => idle(["a", "b", "c", "n"], "FOUR_LEG", 3, S3),
+                                      "one" => idle(["a", "n"], "SINGLE_PHASE", 1, S1)))
+        eq, V = _mg_newton(net)
+        res = _op_result(Dict(nd => V[i] for (nd, i) in eq.index if i != 0))
+        res["ibr"] = Dict{String,Any}("three" => Dict{String,Any}(t => Dict{String,Any}("pg" => 0.0, "qg" => 0.0)
+                                                                  for t in ("a", "b", "c")),
+                                      "one" => Dict{String,Any}("a" => Dict{String,Any}("pg" => 0.0, "qg" => 0.0)))
+        gs = check_operability(net, res)["grid_strength"]
+        rec(id) = only(r for r in gs["ibrs"] if r["ibr"] == id)
+        one, three = rec("one"), rec("three")
+        z(r) = complex(r["z_thevenin_ohm"]["re"], r["z_thevenin_ohm"]["im"])
+        @test isapprox(z(one), Zs; rtol=GRID_Z_RTOL)
+        @test isapprox(z(three), Zs - Zm; rtol=GRID_Z_RTOL)
+        @test isapprox(one["strongest_neighbor"]["miif"], 1.0; rtol=GRID_Z_RTOL)
+        @test isapprox(three["strongest_neighbor"]["miif"], abs(Zs - Zm) / (3abs(Zs)); rtol=GRID_Z_RTOL)
+        Ssc1 = U^2 / abs(Zs); Ssc3 = 3U^2 / abs(Zs - Zm)
+        @test isapprox(one["scr_interaction"], Ssc1 / (S1 + S3 / 3); rtol=GRID_Z_RTOL)
+        @test isapprox(three["scr_interaction"],
+                       Ssc3 / (S3 + 3 * abs(Zs - Zm) / (3abs(Zs)) * S1); rtol=GRID_Z_RTOL)
     end
 
     @testset "weak grid: the Finding follows scr_min" begin
