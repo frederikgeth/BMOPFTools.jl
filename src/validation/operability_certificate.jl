@@ -95,6 +95,9 @@ const _CERT_SHIFTED_GRID = 24
 const _CERT_SHAPE_FLOOR = 0.02
 # Coils per block of sparse solves; their |K| columns enter matrix products.
 const _CERT_BLOCK = 64
+# Memory for the per-chunk accumulators and solve buffers of the threaded
+# certificate pass, together: more threads than fit use fewer chunks.
+const _CERT_CHUNK_MEMORY = 2^31
 
 # Lipschitz constant of coil d's current over the annulus [lo, hi]: the terms
 # of its law, Σ_e γ_e (|e| + 1) r^(e−2), and its droop laws, G₀/lo² + G₁/lo.
@@ -173,7 +176,9 @@ unique solution lies in that region. It is a lower bound on the loadability in
 that direction, not an estimate of it. All arithmetic is Float64.
 """
 function _operability_certificate(eq::FrozenDispatchEquilibrium, V::AbstractVector{ComplexF64},
-                                  opts::AbstractDict; free::AbstractVector{Int}=eq.free)
+                                  opts::AbstractDict; free::AbstractVector{Int}=eq.free,
+                                  n_chunks::Union{Nothing,Int}=nothing,
+                                  block::Int=_CERT_BLOCK)
     base = Dict{String,Any}("status" => "not_assessed", "reason" => nothing,
         "outcome" => nothing, "radius" => nothing, "candidate_radius" => nothing,
         "load_scale_lower_bound" => nothing, "radius_at_bound" => nothing,
@@ -302,32 +307,70 @@ function _operability_certificate(eq::FrozenDispatchEquilibrium, V::AbstractVect
     end
 
     # One pass: |K| a block of columns at a time (sparse solves), entering
-    # matrix products for every sum above.
-    A = zeros(nc, length(exps)); B = zeros(nc, length(exps))
-    Ad = zeros(nc, length(grid)); Bd = zeros(nc); Acc = zeros(nc, 2ns)
+    # matrix products for every sum above. The blocks are independent: they
+    # are split into contiguous chunks, one per task, each with its own
+    # shallow copy of the factorization (its own solve workspace) and its own
+    # accumulators, which are then added in chunk order. The split depends only
+    # on the number of chunks, so a given thread count gives the same bits.
+    block >= 1 || throw(ArgumentError("block must be at least 1, got $block"))
     Ct = sparse(transpose(C))
-    buffers = Dict{Int,Tuple{Matrix{ComplexF64},Matrix{ComplexF64}}}()   # by block width
-    for first_ in 1:_CERT_BLOCK:nc
-        idx = first_:min(first_ + _CERT_BLOCK - 1, nc)
-        Bm, X = get!(() -> (zeros(ComplexF64, m, length(idx)), zeros(ComplexF64, m, length(idx))),
-                     buffers, length(idx))
-        copyto!(Bm, Ct[:, idx])
-        ldiv!(X, F, Bm)
-        Kb = abs.(C * X)                                   # |K[:, idx]|
-        A .+= Kb * Ga[idx, :]
-        B .+= Kb * Gb[idx, :]
-        Bd .+= Kb * slope_bounds[idx]
-        dl = [k for (k, d) in enumerate(idx) if droop_pos[d] != 0]
-        isempty(dl) || (Ad .+= Kb[:, dl] * VB[droop_pos[collect(idx)[dl]], :])
-        ns > 0 && (Acc .+= Kb * Vm[idx, :])
+    starts = collect(1:block:nc)
+    has_droop = any(!=(0), droop_pos)
+    # Each chunk holds its own accumulators (8 bytes per coil and column), its
+    # solve buffers (two complex m×block), the per-block temporaries C·X and
+    # |K| (24 bytes per coil and block column), and one product as large as
+    # its widest accumulator: cap the number of chunks so that they fit in
+    # _CERT_CHUNK_MEMORY together. The factorization's own workspace, shared
+    # numeric factors aside, is not counted.
+    widest = max(length(exps), has_droop ? length(grid) : 0, 2ns, 1)
+    per_chunk = 8 * nc * (2length(exps) + (has_droop ? length(grid) : 0) + 1 + 2ns + widest) +
+                24 * nc * block + 32 * m * block
+    nchunks = clamp(something(n_chunks, Threads.nthreads()), 1,
+                    max(min(length(starts), _CERT_CHUNK_MEMORY ÷ max(per_chunk, 1)), 1))
+    bounds = round.(Int, range(0, length(starts); length=nchunks + 1))
+    function accumulate(chunk)
+        # `local`: the enclosing function assigns these names too, and a
+        # closure would otherwise share them across tasks.
+        local A, B, Ad, Bd, Acc, Fc
+        A = zeros(nc, length(exps)); B = zeros(nc, length(exps))
+        Ad = has_droop ? zeros(nc, length(grid)) : nothing   # only droop coils enter it
+        Bd = zeros(nc); Acc = zeros(nc, 2ns)
+        Fc = chunk == 1 ? F : copy(F)
+        buffers = Dict{Int,Tuple{Matrix{ComplexF64},Matrix{ComplexF64}}}()   # by block width
+        for first_ in starts[bounds[chunk]+1:bounds[chunk+1]]
+            idx = first_:min(first_ + block - 1, nc)
+            Bm, X = get!(() -> (zeros(ComplexF64, m, length(idx)), zeros(ComplexF64, m, length(idx))),
+                         buffers, length(idx))
+            copyto!(Bm, Ct[:, idx])
+            ldiv!(X, Fc, Bm)
+            Kb = abs.(C * X)                                   # |K[:, idx]|
+            A .+= Kb * Ga[idx, :]
+            B .+= Kb * Gb[idx, :]
+            Bd .+= Kb * slope_bounds[idx]
+            dl = [k for (k, d) in enumerate(idx) if droop_pos[d] != 0]
+            isempty(dl) || (Ad .+= Kb[:, dl] * VB[droop_pos[collect(idx)[dl]], :])
+            ns > 0 && (Acc .+= Kb * Vm[idx, :])
+        end
+        (A, B, Ad, Bd, Acc)
     end
+    parts = if nchunks == 1
+        [accumulate(1)]
+    else
+        tasks = [Threads.@spawn accumulate(c) for c in 1:nchunks]
+        map(fetch, tasks)
+    end
+    A, B, Ad, Bd, Acc = parts[1]
+    for p in parts[2:end]
+        A .+= p[1]; B .+= p[2]; has_droop && (Ad .+= p[3]); Bd .+= p[4]; Acc .+= p[5]
+    end
+    no_droop = zeros(nc)
 
     # Self-map margin and contraction factor at radius ρ, for unit scale.
     function conditions(j)
         ρ = grid[j]
         fa = [_cert_power_factor(e - 1, ρ) for e in exps]
         fb = [_cert_power_factor(e - 2, ρ) for e in exps]
-        ad = @view Ad[:, j]
+        ad = Ad === nothing ? no_droop : @view Ad[:, j]
         selfmap = A * fa .+ ad ./ (1 - ρ)                                  # must be ≤ ρ |W_c|
         contraction = (B * fb .+ ad ./ (1 - ρ)^2 .+ Bd ./ (1 - ρ)) ./ aW   # must be < 1
         # Largest scale λ for which both hold at this ρ.
