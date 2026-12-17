@@ -212,6 +212,9 @@ _cert_uniform(cert) = only(r for r in cert["regions"] if r["name"] == "no_load_u
         @test op["certificate"]["outcome"] == "contains_candidate"
         @test op["certificate"]["region"] != "no_load_uniform"
         @test op["tier"] == "no_load_connected"
+        # The Finding names the region its radius belongs to.
+        f = only(f for f in op["findings"] if f["code"] == "I.SOL.OPERABILITY_NO_LOAD_CONNECTED")
+        @test f["detail"]["region"] == op["certificate"]["region"]
         # The low root is never certified.
         opl = check_operability(_op_two_bus(P=real(S), Q=imag(S)), _op_two_bus_result(_op_two_bus_voltage(V0, Z, S, -1)))
         @test opl["certificate"]["outcome"] != "contains_candidate"

@@ -303,9 +303,16 @@ function _operability_summary(block)
         droop = String[]
         nc > 0 && push!(droop, "$nc droop law(s) on their modeled curves")
         nf > 0 && push!(droop, "$nf held at their solved setpoints")
-        push!(parts, "The solved point is " * _TIER_TEXT[block["tier"]] *
-            " under the frozen-dispatch equations" *
-            (isempty(droop) ? "" : " (" * join(droop, ", ") * ")") * ".")
+        closure_text = isempty(droop) ? "" : " (" * join(droop, ", ") * ")"
+        push!(parts, block["regular"] === false ?
+            "The Jacobian of the frozen-dispatch equations$closure_text is singular at the " *
+            "solved point (Float64): no tier is established." :
+            "The solved point is " * _TIER_TEXT[block["tier"]] *
+            " under the frozen-dispatch equations$closure_text.")
+        cert = block["certificate"]
+        cert isa AbstractDict && cert["outcome"] == "excludes_candidate" && push!(parts,
+            "It lies outside the region that holds the solution connected to no load: if it " *
+            "solves the equations, it is another solution.")
     else
         push!(parts, "The operability check is $(replace(block["status"], "_" => " "))" *
             (block["reason"] === nothing ? "" : " ($(block["reason"]))") * ".")
@@ -421,11 +428,18 @@ function _operability_equations_evidence(net::Dict{String,Any}, result::Abstract
         "n_isolated_nodes" => length(isolated),
         "isolated_nodes" => ["$(eq.nodes[i][1]).$(eq.nodes[i][2])" for i in isolated[1:min(end, 20)]])
     if !residual["passed"]
+        # A coil with a law that draws current at zero voltage has no finite
+        # residual; `_json_number` reports it as `nothing`.
+        worst_A = residual["worst_residual_A"]; worst_ratio = residual["worst_tolerance_ratio"]
         block = indeterminate("equations_not_satisfied",
             "The operability check is indeterminate: the reported voltages do not solve " *
             "the frozen-dispatch circuit equations. The worst row, $(residual["worst_node"]), " *
-            "has a current residual of $(round(residual["worst_residual_A"]; sigdigits=3)) A, " *
-            "$(round(residual["worst_tolerance_ratio"]; sigdigits=3)) times its tolerance.",
+            (worst_A === nothing ?
+                "has no finite current residual: the voltage across a loaded coil there is " *
+                "zero or not finite." :
+                "has a current residual of $(round(worst_A; sigdigits=3)) A" *
+                (worst_ratio === nothing ? "." :
+                    ", $(round(worst_ratio; sigdigits=3)) times its tolerance.")),
             Dict{String,Any}("worst_node" => residual["worst_node"],
                 "worst_residual_A" => residual["worst_residual_A"],
                 "worst_tolerance_ratio" => residual["worst_tolerance_ratio"]))
@@ -559,13 +573,26 @@ function _kantorovich_findings!(block, findings)
         "Kantorovich's conditions hold (Float64) at the solved point: the frozen-dispatch " *
         "equations have a solution within $(round(nk["existence_radius"]; sigdigits=3)) pu " *
         "of it and no other within $(round(nk["uniqueness_radius"]; sigdigits=3)) pu " *
-        "(largest real or imaginary part of a node voltage change, in per unit of its " *
-        "voltage base). This does not show that it is the high-voltage solution, nor bound " *
+        "(2-norm over the real and imaginary parts of every free node voltage, each in per " *
+        "unit of its voltage base). This does not show that it is the high-voltage solution, nor bound " *
         "the margin to collapse.",
         Dict{String,Any}("eta" => nk["eta"], "beta" => nk["beta"], "h" => nk["h"],
             "existence_radius" => nk["existence_radius"],
-            "uniqueness_radius" => nk["uniqueness_radius"],
+            "uniqueness_radius" => nk["uniqueness_radius"], "norm" => nk["norm"],
             "knowledge_ids" => _OPERABILITY_KNOWLEDGE_IDS)))
+end
+
+# The region that decides a `contains_candidate` outcome, in words. The radius
+# of `no_load_uniform` is a fraction of the no-load coil voltages; a shifted
+# region's is in units of its own shape, around its own center.
+function _certificate_region_text(cert)
+    cert["region"] == "no_load_uniform" && return "within " *
+        "$(round(100 * cert["radius"]; sigdigits=3)) % of the no-load coil voltages"
+    center = cert["region"] == "no_load" ? "the no-load coil voltages" :
+             cert["region"] == "midpoint" ? "the midpoint between the no-load and the solved coil voltages" :
+             "the solved coil voltages"
+    "in a region centered at $center that also holds the no-load voltages (shifted region " *
+        "`$(cert["region"])`, radius $(round(cert["radius"]; sigdigits=3)) in units of its shape)"
 end
 
 # Findings of the certificate, and the tier it raises.
@@ -580,6 +607,7 @@ function _certificate_findings!(block, findings)
     detail = Dict{String,Any}("outcome" => outcome, "radius" => cert["radius"],
         "candidate_radius" => cert["candidate_radius"], "load_scale_lower_bound" => bound,
         "distance_lower_bound" => cert["distance_lower_bound"],
+        "region" => cert["region"],
         "knowledge_ids" => _CERTIFICATE_KNOWLEDGE_IDS)
     if outcome == "contains_candidate"
         # A contraction around the candidate makes the Jacobian nonsingular,
@@ -589,8 +617,8 @@ function _certificate_findings!(block, findings)
         push!(findings, Finding(INFO, "I.SOL.OPERABILITY_NO_LOAD_CONNECTED", :operability,
             :network, nothing,
             "A sufficient condition holds (Float64): the frozen-dispatch equations have exactly " *
-            "one solution within $(round(100 * cert["radius"]; sigdigits=3)) % of the no-load " *
-            "coil voltages, a region connected to the no-load solution, and the solved point " *
+            "one solution " * _certificate_region_text(cert) * ", a region connected to the " *
+            "no-load solution, and the solved point " *
             "lies in it (within the residual tolerance, it approximates that solution)." *
             bound_text * " The statement holds for this model and region only.", detail))
     elseif outcome == "excludes_candidate"

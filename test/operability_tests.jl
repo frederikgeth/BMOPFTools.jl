@@ -329,6 +329,24 @@ _op_codes(op) = Set(String(f["code"]) for f in op["findings"])
                        det_closed * pu^2; rtol=OP_SIGMA_RTOL)
     end
 
+    @testset "zero voltage across a loaded coil: indeterminate, no exception" begin
+        # A constant-power coil draws an undefined current at zero voltage, so
+        # its row has no finite residual to report.
+        net = _op_two_bus(P=real(S1), Q=imag(S1))
+        res = _op_two_bus_result(0.0im)
+        op = check_operability(net, res)
+        @test op["status"] == "indeterminate"
+        @test op["reason"] == "equations_not_satisfied"
+        @test op["residual"]["passed"] === false
+        @test op["residual"]["worst_residual_A"] === nothing
+        @test "W.SOL.OPERABILITY_INDETERMINATE" in _op_codes(op)
+        @test JSON3.read(JSON3.write(op))["status"] == "indeterminate"
+        cfg = BMOPFTools.load_config()
+        cfg["solution"]["operability"]["enabled"] = true
+        v = profile_solution(net, res; config=cfg).results[:verdict]
+        @test v["operability"]["status"] == "indeterminate"
+    end
+
     @testset "equations that cannot be built: not applicable, no exception" begin
         net = _op_two_bus()
         net["load"]["ld"]["model"] = "no_such_model"
@@ -418,6 +436,18 @@ _op_codes(op) = Set(String(f["code"]) for f in op["findings"])
         @test only(r for r in vn["checks"] if r["id"] == "operability")["outcome"] == "failed"
         @test vn["status"] == vn_off["status"]
         @test occursin("Jacobian singular", vn["summary"])
+        @test occursin("singular", vn["operability"]["summary"]["headline"])
+
+        # The low-voltage root is regular, yet the certificate places it
+        # outside the region of the no-load-connected solution: not a pass.
+        resl = _op_two_bus_result(_op_two_bus_voltage(V0, Z, S, -1))
+        vl = profile_solution(net, resl; config=cfg).results[:verdict]
+        @test vl["operability"]["regular"] === true
+        @test vl["operability"]["certificate"]["outcome"] == "excludes_candidate"
+        low = only(r for r in vl["checks"] if r["id"] == "operability")
+        @test low["outcome"] == "failed"
+        @test "W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION" in low["finding_codes"]
+        @test vl["status"] == profile_solution(net, resl).results[:verdict]["status"]
 
         # The Markdown report renders the block's own headline.
         io = IOBuffer()
