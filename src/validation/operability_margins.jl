@@ -493,7 +493,8 @@ function _operability_grid_strength(eq::FrozenDispatchEquilibrium, net::Dict{Str
         "scr_min" => Float64(opts["scr_min"]), "ibrs" => Dict{String,Any}[],
         "network" => "passive network with the loads removed; voltage sources are ideal, " *
             "so only the impedance modeled in the case counts",
-        "voltage_basis" => "nominal coil voltage where the case gives one, else the solved one")
+        "voltage_basis" => "nominal coil voltage where the case gives one, else the solved one",
+        "interaction" => nothing)
     ibr = get(net, "ibr", Dict())
     coils = Dict{String,Vector{Int}}()
     for (k, c) in enumerate(eq.components)
@@ -532,6 +533,7 @@ function _operability_grid_strength(eq::FrozenDispatchEquilibrium, net::Dict{Str
     # One small quadratic form per IBR over the reach of its terminals in the
     # factors, instead of a full solve each (`_quadratic_form`).
     R = _ReachLU(F)
+    pattern = Dict{String,Any}()      # per IBR: terminal pattern, coils, Z_ii, rating
     for id in sort!(collect(keys(coils)))
         dev = ibr[id]
         b = Dict{Int,ComplexF64}()
@@ -551,7 +553,10 @@ function _operability_grid_strength(eq::FrozenDispatchEquilibrium, net::Dict{Str
         end
         rec = Dict{String,Any}("ibr" => id, "bus" => string(get(dev, "bus", "")), "n_coils" => n,
             "z_thevenin_ohm" => nothing, "x_over_r" => nothing, "s_short_circuit_VA" => nothing,
-            "s_rated_VA" => complete ? rating : nothing, "scr" => nothing)
+            "s_rated_VA" => complete ? rating : nothing, "scr" => nothing,
+            "scr_interaction" => nothing, "strongest_neighbor" => nothing,
+            "section" => nothing, "section_transformers" => String[],
+            "neighbor_rating_weighted_VA" => nothing)
         push!(block["ibrs"], rec)
         filter!(kv -> !iszero(kv[2]), b)
         (n == 0 || isempty(b)) && continue
@@ -563,6 +568,128 @@ function _operability_grid_strength(eq::FrozenDispatchEquilibrium, net::Dict{Str
         ssc = vsq / abs(Z)                              # n coils, each V²/|Z|
         rec["s_short_circuit_VA"] = ssc
         complete && rating > 0 && (rec["scr"] = ssc / rating)
+        pattern[id] = (idx=idx, val=[b[i] for i in idx], n=n, z=Z,
+                       rating=complete && rating > 0 ? rating : nothing, rec=rec)
+    end
+    # IBRs without a usable Thevenin impedance (a zero coil voltage, or a
+    # zero or non-finite Z) are neither assessed nor neighbors.
+    block["interaction"] = _grid_strength_interaction!(pattern, F, length(active), opts;
+                                                       n_left_out=length(block["ibrs"]) - length(pattern))
+    # Feeder sections: the buses joined by lines and closed switches, so that
+    # transformers separate them. Units on one section share its impedance.
+    section, fed_by = _feeder_sections(net)
+    for rec in block["ibrs"]
+        sid = get(section, rec["bus"], rec["bus"])
+        rec["section"] = sid
+        rec["section_transformers"] = get(fed_by, sid, String[])
     end
     block
+end
+
+# Each bus's feeder section (named by its first bus in sorted order) and, per
+# section, the transformers with a terminal bus in it.
+function _feeder_sections(net)
+    parent = Dict{String,String}()
+    find(b) = (p = get!(parent, b, b); p == b ? b : (r = find(p); parent[b] = r; r))
+    unite(a, b) = ((ra, rb) = (find(a), find(b)); ra == rb || (ra < rb ? parent[rb] = ra : parent[ra] = rb))
+    for b in keys(get(net, "bus", Dict()))
+        find(String(b))
+    end
+    for kind in ("line", "switch"), (id, br) in get(net, kind, Dict())
+        br isa AbstractDict || continue
+        kind == "switch" && get(br, "open_switch", false) === true && continue
+        a = get(br, "bus_from", nothing); b = get(br, "bus_to", nothing)
+        a isa AbstractString && b isa AbstractString && unite(String(a), String(b))
+    end
+    section = Dict(b => find(b) for b in collect(keys(parent)))
+    fed_by = Dict{String,Vector{String}}()
+    for (_, sub) in get(net, "transformer", Dict())
+        sub isa AbstractDict || continue
+        for (tid, x) in sub
+            x isa AbstractDict || continue
+            buses = [get(x, k, nothing) for k in ("bus_from", "bus_to")]
+            for w in get(x, "windings", ())
+                w isa AbstractDict && push!(buses, get(w, "bus", nothing))
+            end
+            for b in unique(filter(b -> b isa AbstractString && haskey(section, b), buses))
+                push!(get!(fed_by, section[b], String[]), string(tid))
+            end
+        end
+    end
+    foreach(sort!, values(fed_by))
+    section, fed_by
+end
+
+# Multi-infeed interaction (CIGRE TB 364). With b_j the terminal pattern of
+# IBR j (unit vectors along its coil voltages) and n_j its coils, a current I
+# per coil injected by j changes the coil voltages of i by Z_ij·I on average,
+# Z_ij = conj(b_i)ᵀ Y⁻¹ b_j / n_i, and those of i by its own current Z_ii·I.
+# The voltage at i therefore moves by Z_ii·I_i + Σ_j Z_ij·I_j, and neighbor j
+# weighs in i's ratio with MIIF_ij = |Z_ij|/|Z_ii|: the voltage change at i
+# from a current at j, relative to the change from the same current at i (by
+# reciprocity, CIGRE's voltage change at j per 1 % step applied at i). The
+# ratios are per coil, so a neighbor counts with its rating per coil, S_j/n_j,
+# against i's S_i/n_i:
+#   scr_interaction_i = S_sc,i / (S_i + n_i Σ_{j≠i} MIIF_ij S_j/n_j)
+#                     = n_i V² / (|Z_ii| S_i + n_i Σ_{j≠i} |Z_ij| S_j/n_j),
+# which is CIGRE's S_sc,i / (S_i + Σ MIIF S_j) when every unit has as many
+# coils, and scr for a unit alone. One solve per rated IBR, in blocks.
+const _GRID_BLOCK_MEMORY = 2^28   # bytes for the right-hand sides and solutions of one block
+
+function _grid_strength_interaction!(pattern, F, m::Int, opts; n_left_out::Int=0)
+    out = Dict{String,Any}("status" => "not_assessed", "reason" => nothing,
+        "method" => "multi-infeed interaction factors |Z_ij|/|Z_ii| (CIGRE TB 364); " *
+                    "scr_interaction = S_sc / (S + Σ MIIF·S_neighbor)",
+        "n_unrated_ibrs" => count(p -> p.rating === nothing, values(pattern)),
+        "n_ibrs_left_out" => n_left_out)
+    ids = sort!(collect(keys(pattern)))
+    isempty(ids) && (out["reason"] = "no_ibr"; return out)
+    length(ids) > Int(opts["grid_strength_interaction_max_ibrs"]) &&
+        (out["reason"] = "ibr_budget_exceeded"; return out)
+    out["status"] = "assessed"
+    nI = length(ids)
+    load = zeros(nI)                                  # Σ_{j≠i} |Z_ij| S_j/n_j, then ÷ |Z_ii|
+    strongest = [(0.0, "") for _ in 1:nI]
+    rated = [j for j in 1:nI if pattern[ids[j]].rating !== nothing]
+    # Rows conj(b_i)/n_i: a block of solves X = Y⁻¹ [b_j …] gives every Z_ij
+    # of the block in one sparse-dense product.
+    Ir = Int[]; Jc = Int[]; Vv = ComplexF64[]
+    for (i, id) in enumerate(ids), (r, v) in zip(pattern[id].idx, pattern[id].val)
+        push!(Ir, i); push!(Jc, r); push!(Vv, conj(v) / pattern[id].n)
+    end
+    Bt = sparse(Ir, Jc, Vv, nI, m)
+    # Two dense complex m×width blocks (32 bytes per row and column): at most
+    # 64 columns, fewer where the network is large enough that they would
+    # pass _GRID_BLOCK_MEMORY.
+    width = clamp(min(length(rated), _GRID_BLOCK_MEMORY ÷ max(32m, 1)), 1, 64)
+    Bm = zeros(ComplexF64, m, width); X = zeros(ComplexF64, m, width)
+    for first_ in 1:width:length(rated)
+        js = rated[first_:min(first_ + width - 1, length(rated))]
+        w = length(js)
+        fill!(Bm, 0)
+        for (c, j) in enumerate(js), (i, v) in zip(pattern[ids[j]].idx, pattern[ids[j]].val)
+            Bm[i, c] = v
+        end
+        ldiv!(view(X, :, 1:w), F, view(Bm, :, 1:w))
+        M = abs.(Bt * view(X, :, 1:w))                 # |Z_ij|, i over all IBRs, j in the block
+        for (c, j) in enumerate(js)
+            M[j, c] = 0.0                              # not its own neighbor
+        end
+        load .+= M * [pattern[ids[j]].rating / pattern[ids[j]].n for j in js]
+        best, at = findmax(M; dims=2)
+        for i in 1:nI
+            best[i] > strongest[i][1] && (strongest[i] = (best[i], ids[js[at[i][2]]]))
+        end
+    end
+    for (i, id) in enumerate(ids)
+        p = pattern[id]; rec = p.rec
+        zi = abs(p.z)                                  # row i: MIIF_ij = |Z_ij|/|Z_ii|
+        load[i] *= p.n / zi                            # in i's own units: n_i Σ MIIF_ij S_j/n_j
+        rec["strongest_neighbor"] = strongest[i][2] == "" ? nothing :
+            Dict{String,Any}("ibr" => strongest[i][2], "miif" => strongest[i][1] / zi)
+        rec["neighbor_rating_weighted_VA"] = load[i]
+        p.rating === nothing && continue
+        rec["scr_interaction"] = rec["s_short_circuit_VA"] / (p.rating + load[i])
+    end
+    out
 end

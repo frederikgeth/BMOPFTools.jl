@@ -1913,14 +1913,16 @@ execution = "ci"
 
 [[row.evidence.check]]
 id = "operability-grid-strength"
-question = "Is the Thevenin impedance seen by an IBR the line impedance for a single-phase unit behind a line (unchanged by a constant-impedance load at its bus), and the positive-sequence impedance Zs − Zm for a balanced three-phase unit behind a symmetric line, with the short-circuit power and ratio that follow, and does the reach-restricted quadratic form conj(b)ᵀ Y⁻¹ b agree with a dense LAPACK solve?"
+question = "Is the Thevenin impedance seen by an IBR the line impedance for a single-phase unit behind a line (unchanged by a constant-impedance load at its bus), and the positive-sequence impedance Zs − Zm for a balanced three-phase unit behind a symmetric line, with the short-circuit power and ratio that follow; on a radial chain s–Z1–m–Z2–l, where the voltage at m moves by Z1 times both units' currents, are the interaction factors 1 (the unit at m, weighting the one at l) and |Z1|/|Z1 + Z2| (the unit at l, weighting the one at m), so that each multi-infeed ratio equals V²/(|Z_ii| S_i + |Z_ij| S_j), and 1 between two units at one bus; for a single-phase unit beside a balanced three-phase one behind a symmetric line are they |Zs − Zm|/|Zs| and 1/3, with the neighbor counted per coil; with the multi-infeed ratio that follows; and does the reach-restricted quadratic form conj(b)ᵀ Y⁻¹ b agree with a dense LAPACK solve?"
 test = "test/operability_margins_tests.jl"
 testsets = [
   "grid strength: single-phase unit sees the line impedance",
   "grid strength: balanced three-phase unit sees Zs − Zm",
   "grid strength: reach-restricted solve against a dense solve",
+  "multi-infeed: interaction factors on a radial chain against the closed form",
+  "multi-infeed: a single-phase unit beside a balanced three-phase unit",
 ]
-observable = "grid_strength z_thevenin_ohm, x_over_r, s_short_circuit_VA and scr against closed forms; conj(b)ᵀ Y⁻¹ b against a dense solve"
+observable = "grid_strength z_thevenin_ohm, x_over_r, s_short_circuit_VA, scr, strongest_neighbor miif and scr_interaction against closed forms; conj(b)ᵀ Y⁻¹ b against a dense solve"
 unit = "ohm; VA; dimensionless"
 threshold = "1e-10 relative (GRID_Z_RTOL)"
 origin = "derived"

@@ -156,7 +156,8 @@ Acceptance tolerances and informational checks of `profile_solution` on a suppli
 | `solution.operability.limit_margin_horizon` | `0.5` | float | — | A limit margin larger than this fraction of the scaled quantity is reported with `beyond_horizon = true`: the first-order estimate's error grows with the square of the margin, so beyond it the value only says that the limit is far. A choice, not a derived bound. | `I.SOL.OPERABILITY_LIMIT_MARGIN` | `check_operability` |
 | `solution.operability.grid_strength` | `true` | bool | — | Report the Thevenin impedance, short-circuit power and short-circuit ratio of each IBR from the passive network with the loads removed; `false` skips it. Voltage sources are ideal, so only the impedance modeled in the case counts. | `W.SOL.OPERABILITY_WEAK_GRID` | `check_operability` |
 | `solution.operability.grid_strength_max_ibrs` | `100000` | integer | — | Skip the grid-strength stage when the case has more IBRs than this. Each IBR costs two sparse triangular solves restricted to the part of the factors its terminals reach, so the budget mainly bounds the length of the report (one row per IBR). | — | `check_operability` |
-| `solution.operability.scr_min` | `3` | float | — | Raise `W.SOL.OPERABILITY_WEAK_GRID` for an IBR whose short-circuit ratio is below this value. | `W.SOL.OPERABILITY_WEAK_GRID` | `check_operability` |
+| `solution.operability.grid_strength_interaction_max_ibrs` | `20000` | integer | — | Skip the interaction between IBRs (the multi-infeed short-circuit ratio `scr_interaction`) when the case has more IBRs than this. It costs one sparse solve per rated IBR and one short product per pair of IBRs, so the pairs dominate on large fleets. | `W.SOL.OPERABILITY_WEAK_GRID` | `check_operability` |
+| `solution.operability.scr_min` | `3` | float | — | Raise `W.SOL.OPERABILITY_WEAK_GRID`, once per feeder section, where IBRs have a short-circuit ratio below this value: the multi-infeed ratio `scr_interaction` where it is assessed, else the single-unit ratio `scr`. | `W.SOL.OPERABILITY_WEAK_GRID` | `check_operability` |
 | `solution.operability.regulation_reserve` | `true` | bool | — | Report which voltage-regulating devices can still act: the position of each free tap in its range, the reactive and active power each generator and IBR coil can still inject, absorb, shed or add (up to `p_max` or a lower Volt-watt cap), the limits that bind, and whether a Volt-var law is responsive, in its deadband or beyond its curve; `false` skips it. | `I.SOL.OPERABILITY_REGULATION_RESERVE` | `check_operability` |
 | `solution.operability.reserve_rtol` | `0.001` | float | — | A tap bound binds within this fraction of the tap range; an IBR bound binds within this fraction of the coil's largest rating or bound (at least 1 W or var). | `I.SOL.OPERABILITY_REGULATION_RESERVE` | `check_operability` |
 
@@ -330,7 +331,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `W.SOL.JACOBIAN_SINGULAR` | `solution.operability.enabled`, `solution.operability.singular_rtol` |
 | `W.SOL.OPERABILITY_INDETERMINATE` | `solution.operability.enabled` |
 | `W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION` | `solution.operability.certificate`, `solution.operability.certificate_exclusion_margin` |
-| `W.SOL.OPERABILITY_WEAK_GRID` | `solution.operability.grid_strength`, `solution.operability.scr_min` |
+| `W.SOL.OPERABILITY_WEAK_GRID` | `solution.operability.grid_strength`, `solution.operability.grid_strength_interaction_max_ibrs`, `solution.operability.scr_min` |
 
 ## Retired keys
 
@@ -671,6 +672,9 @@ limit_margin_horizon = 0.5
 grid_strength = true
 # Skip it above this many IBRs (one report row per IBR)
 grid_strength_max_ibrs = 100000
+# Interaction between IBRs (multi-infeed short-circuit ratio): one sparse
+# solve per rated IBR and one product per pair of IBRs; skip above this many
+grid_strength_interaction_max_ibrs = 20000
 # Flag a connection whose short-circuit ratio is below this value
 scr_min = 3.0
 # Taps and IBRs at their limits, and Volt-var laws beyond their curve

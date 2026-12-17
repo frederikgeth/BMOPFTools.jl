@@ -191,8 +191,11 @@ line impedance, since the source is ideal.
 
 `grid_strength["ibrs"]` gives, for each IBR, the Thevenin impedance of the
 passive network seen by the unit, its short-circuit power and its
-short-circuit ratio (`scr`). Below `scr_min` (3 by default) the check raises
-`W.SOL.OPERABILITY_WEAK_GRID`. Voltage sources are ideal, so the ratio counts
+short-circuit ratio (`scr`), and the multi-infeed ratio (`scr_interaction`)
+that also counts its neighbors. When units fall below `scr_min` (3 by
+default) the check raises `W.SOL.OPERABILITY_WEAK_GRID` once per feeder
+section (`section`: the buses joined by lines and closed switches), naming the
+weakest unit and the number of weak ones. Voltage sources are ideal, so the ratio counts
 only the impedance in the case: model the upstream network (a line from the
 source bus with the upstream impedance) for a realistic value.
 
