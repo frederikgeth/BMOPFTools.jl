@@ -1392,3 +1392,15 @@ knowledge_ids = ["PSK-000020"]
 [[finding_knowledge]]
 code = "W.SOL.JACOBIAN_NEAR_SINGULAR"
 knowledge_ids = ["PSK-000020"]
+
+[[finding_knowledge]]
+code = "I.SOL.OPERABILITY_NO_LOAD_CONNECTED"
+knowledge_ids = ["PSK-000021"]
+
+[[finding_knowledge]]
+code = "W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION"
+knowledge_ids = ["PSK-000021"]
+
+[[finding_knowledge]]
+code = "I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE"
+knowledge_ids = ["PSK-000021"]

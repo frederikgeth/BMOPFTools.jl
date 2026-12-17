@@ -269,10 +269,10 @@
     "operability": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["status", "tier", "closure", "regular", "near_singular", "reason", "reasons", "equilibrium", "residual", "jacobian", "critical_buses", "thresholds", "knowledge_ids", "does_not_establish"],
+      "required": ["status", "tier", "closure", "regular", "near_singular", "reason", "reasons", "equilibrium", "residual", "jacobian", "critical_buses", "certificate", "tangent", "thresholds", "knowledge_ids", "does_not_establish"],
       "properties": {
         "status": {"enum": ["evaluated", "not_applicable", "indeterminate"]},
-        "tier": {"enum": ["none", "local_regularity"]},
+        "tier": {"enum": ["none", "local_regularity", "no_load_connected"]},
         "closure": {"const": "frozen_dispatch"},
         "regular": {"type": ["boolean", "null"]},
         "near_singular": {"type": ["boolean", "null"]},
@@ -305,6 +305,29 @@
             }
           }
         },
+        "certificate": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "required": ["status", "reason", "outcome", "radius", "candidate_radius", "load_scale_lower_bound", "radius_at_bound", "n_coils"],
+              "properties": {
+                "status": {"enum": ["assessed", "not_assessed"]},
+                "reason": {"type": ["string", "null"]},
+                "outcome": {"enum": ["contains_candidate", "excludes_candidate", "inconclusive", null]},
+                "radius": {"type": ["number", "null"], "minimum": 0},
+                "candidate_radius": {"type": ["number", "null"], "minimum": 0},
+                "load_scale_lower_bound": {"type": ["number", "null"], "minimum": 0},
+                "radius_at_bound": {"type": ["number", "null"], "minimum": 0},
+                "n_coils": {"type": "integer", "minimum": 0},
+                "valid_radius_min": {"type": ["number", "null"], "minimum": 0},
+                "valid_radius_max": {"type": ["number", "null"], "minimum": 0},
+                "distance_lower_bound": {"type": ["number", "null"], "minimum": 0}
+              }
+            }
+          ]
+        },
+        "tangent": {"type": ["object", "null"]},
         "thresholds": {"type": "object"},
         "knowledge_ids": {"type": "array", "items": {"type": "string", "pattern": "^PSK-[0-9]{6}$"}},
         "does_not_establish": {"type": "array", "items": {"type": "string", "minLength": 1}}

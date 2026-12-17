@@ -689,6 +689,7 @@ factorizes their Jacobian once. No power flow is solved.
 | `status` | `tier` | Meaning |
 |---|---|---|
 | `evaluated` | `local_regularity` | The Jacobian is nonsingular: the point is a locally isolated solution of these equations (`I.SOL.OPERABILITY_LOCAL_REGULARITY`); `near_singular` says whether the loads have brought its smallest singular value below `near_singular_ratio` of that of the linear part (`W.SOL.JACOBIAN_NEAR_SINGULAR`) |
+| `evaluated` | `no_load_connected` | The fixed-point certificate holds on a region around the no-load coil voltages that contains the solved point: it is the only solution in a region that also contains the no-load solution (`I.SOL.OPERABILITY_NO_LOAD_CONNECTED`) |
 | `evaluated` | `none` | The Jacobian is singular in Float64 (`W.SOL.JACOBIAN_SINGULAR`) |
 | `indeterminate` | `none` | A voltage is missing, or the reported voltages do not solve these equations within the nodal-balance tolerance (`W.SOL.OPERABILITY_INDETERMINATE`) |
 | `not_applicable` | `none` | The case or result is outside the scope of the equations; `reasons` lists why (`I.SOL.OPERABILITY_NOT_APPLICABLE`) |
@@ -705,6 +706,34 @@ larger ratio than the high-voltage one: it measures how close the Jacobian is
 to a singular matrix, not a distance in voltage or loading. Free nodes that
 nothing connects to, such as spare terminals, carry no equation and are listed
 in `equilibrium.isolated_nodes`.
+
+`certificate` holds the fixed-point test, or `null` when
+`solution.operability.certificate` is `false`. The test works in the voltages
+of the coils with a voltage-dependent injection (loads and the frozen
+dispatch). With ``W`` their voltages with only the network and the
+constant-impedance loads present, it looks for a radius ``\rho`` on a grid of
+`certificate_grid` points such that the map ``u \mapsto W - K\,i(u)``,
+``K = C Y_{ff}^{-1} C^\top``, is a self-map and a contraction on the region
+``|u_c - W_c| \le \rho |W_c|``. Its fields:
+
+| Field | Meaning |
+|---|---|
+| `status` | `assessed`, or `not_assessed` with `reason`: `no_voltage_dependent_injection`, `coil_budget_exceeded` (more coils than `certificate_max_coils`), `no_load_equations_singular` or `zero_no_load_coil_voltage` |
+| `outcome` | `contains_candidate` (tier `no_load_connected` at a regular point; the solved point lies in a region that holds exactly one solution and, within the residual tolerance, approximates it); `excludes_candidate`, when the conditions hold on some region but every such region leaves the solved point out, so the solved point, if it solves the equations, is another solution (`W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION`); `inconclusive`, when they hold on no radius of the grid or the solved point lies within `certificate_exclusion_margin` of the certified solution (`I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE`) |
+| `radius`, `candidate_radius` | For `contains_candidate`, the smallest valid radius whose region contains the solved point; for `excludes_candidate`, the largest valid radius. `candidate_radius` is the radius of the solved point |
+| `valid_radius_min`, `valid_radius_max`, `distance_lower_bound` | The smallest and largest radii on which the conditions hold. Each valid region holds exactly one solution, so the certified solution lies within `valid_radius_min`. For `excludes_candidate`, `distance_lower_bound` is `candidate_radius − valid_radius_min`, a lower bound on the weighted distance between the solved point and the certified solution; it must exceed `certificate_exclusion_margin`, otherwise the outcome is `inconclusive` |
+| `load_scale_lower_bound`, `radius_at_bound` | The largest uniform scale of every voltage-dependent injection for which the conditions hold on one region, and that region's radius. For every scale below it, a unique solution lies in that region; a lower bound on the loadability in that direction, not an estimate of it |
+
+An `inconclusive` certificate says nothing about whether the network has an
+operating point (PSK-000021). The arithmetic is Float64: "holds" means that
+the sufficient conditions hold when the bounds are evaluated in Float64, not a
+rounding-verified certificate.
+
+`tangent` reports, for a regular point, the first-order change of the per-unit
+voltages per unit of uniform scale of every voltage-dependent injection,
+``J^{-1}\,\partial F/\partial\lambda``, from the same factorization:
+`max_sensitivity_pu`, at `node` of `bus`. It grows without bound toward the
+nose. It is a sensitivity at the solved point, not a margin.
 
 ### Recomputed circuit equations
 

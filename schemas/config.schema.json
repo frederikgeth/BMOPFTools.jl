@@ -557,6 +557,26 @@
               "type": "integer",
               "default": 5,
               "description": "Number of buses listed in `critical_buses`, the buses that carry the largest share of the singular vector of the smallest singular value."
+            },
+            "certificate": {
+              "type": "boolean",
+              "default": true,
+              "description": "`true` evaluates the fixed-point certificate around the no-load voltages when the operability check runs: whether the solved point is the only solution in a region that contains the no-load solution, and a lower bound on the uniform load scale up to which a solution persists there."
+            },
+            "certificate_max_coils": {
+              "type": "integer",
+              "default": 2000,
+              "description": "The certificate needs one sparse solve per loaded coil; above this many coils it is not assessed (`certificate.reason = \"coil_budget_exceeded\"`)."
+            },
+            "certificate_grid": {
+              "type": "integer",
+              "default": 400,
+              "description": "Number of region radii tried, at k / certificate_grid of each no-load coil voltage, plus the candidate's own radius. A finer grid can only raise the load-scale lower bound."
+            },
+            "certificate_exclusion_margin": {
+              "type": "number",
+              "default": 0.001,
+              "description": "`excludes_candidate` (`W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION`) needs the candidate to lie more than this fraction of each no-load coil voltage beyond the smallest valid region, which holds the certified solution; closer, the outcome is `inconclusive`, since the candidate solves the equations only within the residual tolerance."
             }
           }
         }

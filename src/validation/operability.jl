@@ -11,6 +11,7 @@
 # reported in the per-unit coordinates stated in the block.
 
 const _OPERABILITY_KNOWLEDGE_IDS = ["PSK-000020"]
+const _OPERABILITY_ALL_KNOWLEDGE_IDS = ["PSK-000020", "PSK-000021"]
 
 const _OPERABILITY_DOES_NOT_ESTABLISH = [
     "that the candidate is the high-voltage solution of the frozen-dispatch equations",
@@ -24,9 +25,15 @@ function _operability_config(cfg::AbstractDict=_DEFAULT_CONFIG)
     section = _config_section(cfg, "solution", "operability")
     out = Dict{String,Any}()
     for (k, v) in section
-        if k == "enabled"
+        if k in ("enabled", "certificate")
             v isa Bool || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
-                "`solution.operability.enabled` must be true or false, got $(repr(v))"))
+                "`solution.operability.$k` must be true or false, got $(repr(v))"))
+        elseif k == "certificate_max_coils"
+            v isa Integer && !(v isa Bool) && v >= 0 || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
+                "`solution.operability.$k` must be an integer of at least 0, got $(repr(v))"))
+        elseif k == "certificate_grid"
+            v isa Integer && !(v isa Bool) && v >= 2 || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
+                "`solution.operability.$k` must be an integer of at least 2, got $(repr(v))"))
         elseif k in ("max_iterations", "n_critical_buses")
             v isa Integer && !(v isa Bool) && v >= 1 || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
                 "`solution.operability.$k` must be an integer of at least 1, got $(repr(v))"))
@@ -126,8 +133,9 @@ function _operability_block(; status, tier="none", regular=nothing, reason=nothi
         "reason" => reason, "reasons" => reasons,
         "equilibrium" => nothing, "residual" => nothing, "jacobian" => nothing,
         "critical_buses" => Dict{String,Any}[],
+        "certificate" => nothing, "tangent" => nothing,
         "thresholds" => thresholds,
-        "knowledge_ids" => copy(_OPERABILITY_KNOWLEDGE_IDS),
+        "knowledge_ids" => copy(_OPERABILITY_ALL_KNOWLEDGE_IDS),
         "does_not_establish" => copy(_OPERABILITY_DOES_NOT_ESTABLISH))
 end
 
@@ -136,7 +144,7 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
                                t_index::Int=1, config::AbstractDict=_DEFAULT_CONFIG)
     opts = _operability_config(config)
     tol = _solution_tolerances(config)
-    thresholds = Dict{String,Any}(k => v for (k, v) in opts if k != "enabled")
+    thresholds = Dict{String,Any}(k => v for (k, v) in opts if !(k in ("enabled", "certificate")))
     function indeterminate(reason, message, detail=Dict{String,Any}())
         push!(findings, Finding(WARNING, "W.SOL.OPERABILITY_INDETERMINATE", :operability,
             :network, nothing, message, merge(Dict{String,Any}("reason" => reason), detail)))
@@ -259,6 +267,9 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
     lin.converged || (jacobian["sigma_min_ratio"] = nothing)
     block = _operability_block(; status="evaluated", thresholds)
     block["equilibrium"] = equilibrium; block["residual"] = residual; block["jacobian"] = jacobian
+    if opts["certificate"]
+        block["certificate"] = _operability_certificate(eq, V, opts; free=active)
+    end
     singular = !jac.factorized || !isfinite(jac.sigma_min) ||
         jac.sigma_min <= opts["singular_rtol"] * jac.sigma_max
     if singular
@@ -274,11 +285,13 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
                 "sigma_max" => jacobian["sigma_max"], "factorized" => jac.factorized,
                 "knowledge_ids" => _OPERABILITY_KNOWLEDGE_IDS)))
         jac.factorized && (block["critical_buses"] = _operability_critical_buses(eq, active, jac.vector, opts))
+        _certificate_findings!(block, findings)
         return block
     end
     block["regular"] = true
     block["tier"] = "local_regularity"
     block["critical_buses"] = _operability_critical_buses(eq, active, jac.vector, opts)
+    block["tangent"] = _operability_tangent(eq, V, active, keep, scale, jac.lu, Float64(opts["s_base_VA"]))
     ratio = jacobian["sigma_min_ratio"]
     block["near_singular"] = ratio === nothing ? nothing : ratio < opts["near_singular_ratio"]
     critical_text = isempty(block["critical_buses"]) ? "" :
@@ -306,7 +319,74 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
         "the high-voltage solution, nor bound the margin to collapse.",
         Dict{String,Any}("sigma_min" => jacobian["sigma_min"],
             "sigma_min_ratio" => ratio, "knowledge_ids" => _OPERABILITY_KNOWLEDGE_IDS)))
+    _certificate_findings!(block, findings)
     return block
+end
+
+# Findings of the certificate, and the tier it raises.
+function _certificate_findings!(block, findings)
+    cert = block["certificate"]
+    (cert isa AbstractDict && cert["status"] == "assessed") || return
+    outcome = cert["outcome"]
+    bound = cert["load_scale_lower_bound"]
+    bound_text = bound === nothing ? "" :
+        " A unique solution persists in one such region for every uniform scale of the " *
+        "voltage-dependent injections below $(round(bound; sigdigits=4)) times the solved one."
+    detail = Dict{String,Any}("outcome" => outcome, "radius" => cert["radius"],
+        "candidate_radius" => cert["candidate_radius"], "load_scale_lower_bound" => bound,
+        "distance_lower_bound" => cert["distance_lower_bound"],
+        "knowledge_ids" => _CERTIFICATE_KNOWLEDGE_IDS)
+    if outcome == "contains_candidate"
+        # A contraction around the candidate makes the Jacobian nonsingular,
+        # so this pairing signals a numerical problem: raise nothing.
+        block["regular"] === true || return
+        block["tier"] = "no_load_connected"
+        push!(findings, Finding(INFO, "I.SOL.OPERABILITY_NO_LOAD_CONNECTED", :operability,
+            :network, nothing,
+            "A sufficient condition holds (Float64): the frozen-dispatch equations have exactly " *
+            "one solution within $(round(100 * cert["radius"]; sigdigits=3)) % of the no-load " *
+            "coil voltages, a region connected to the no-load solution, and the solved point " *
+            "lies in it (within the residual tolerance, it approximates that solution)." *
+            bound_text * " The statement holds for this model and region only.", detail))
+    elseif outcome == "excludes_candidate"
+        push!(findings, Finding(WARNING, "W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION",
+            :operability, :network, nothing,
+            "A sufficient condition holds (Float64) on a region within " *
+            "$(round(100 * cert["radius"]; sigdigits=3)) % of the no-load coil voltages, which " *
+            "then holds exactly one solution; the solved point lies " *
+            "$(round(100 * cert["candidate_radius"]; sigdigits=3)) % from them, outside it and at " *
+            "least $(round(100 * cert["distance_lower_bound"]; sigdigits=3)) % from the certified " *
+            "solution (weighted by the no-load coil voltage). " *
+            "If the solved point solves the equations, it is a different solution from the one " *
+            "connected to no load, for example a low-voltage solution.", detail))
+    else
+        push!(findings, Finding(INFO, "I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE", :operability,
+            :network, nothing,
+            "The sufficient condition for a unique solution near the no-load voltages does not " *
+            "hold on any region tried. This is inconclusive: it does not show that the network " *
+            "has no operating point, nor that the solved point is not the intended one." *
+            bound_text, detail))
+    end
+end
+
+# Sensitivity of the solution to a uniform scale λ of every voltage-dependent
+# injection, from J·dV/dλ = −∂F/∂λ at the candidate, in per unit. ∂F/∂λ is the
+# current of those injections, the residual minus its linear part.
+function _operability_tangent(eq::FrozenDispatchEquilibrium, V::AbstractVector{ComplexF64},
+                              active::AbstractVector{Int}, keep::AbstractVector{Int},
+                              scale::AbstractVector{Float64}, F, s_base::Float64)
+    m = length(active)
+    dF = equilibrium_residual(eq, V) .- (eq.Y * V)[eq.free]
+    rhs = -scale .* vcat(real(dF), imag(dF))[keep] ./ s_base
+    t = F \ rhs
+    all(isfinite, t) || return nothing
+    mags = [hypot(t[k], t[k + m]) for k in 1:m]
+    k = argmax(mags)
+    node = eq.nodes[active[k]]
+    Dict{String,Any}("max_sensitivity_pu" => _json_number(mags[k]),
+        "node" => "$(node[1]).$(node[2])", "bus" => node[1],
+        "direction" => "uniform scale of every voltage-dependent injection, the frozen dispatch included",
+        "estimate" => "first-order sensitivity at the solved point; not a margin")
 end
 
 # Residual of the frozen-dispatch equations, row by row against the nodal
@@ -412,7 +492,7 @@ function _operability_singular_values(J::SparseMatrixCSC{Float64,Int}, opts)
         smin = new
     end
     (; factorized=true, sigma_min=smin, sigma_max=max(smax, smin), vector=v,
-     iterations, converged)
+     iterations, converged, lu=F)
 end
 
 # The buses carrying the singular vector: each free node's share of the squared

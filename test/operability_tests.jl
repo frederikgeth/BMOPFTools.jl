@@ -20,7 +20,7 @@ import JSON3, JSONSchema
 using BMOPFTools: frozen_dispatch_equilibrium, equilibrium_voltages,
     equilibrium_residual, equilibrium_jacobian
 
-# The iterations stop at a relative change of `iteration_rtol` (1e-10); on a
+# Value comparisons run the iterations to a step change of 1e-13 (_OP_TIGHT); on a
 # 2×2 matrix whose two singular values differ the error after stopping is
 # within a small multiple of it. 1e-6 leaves margin and still catches a wrong
 # determinant, which is off by order one.
@@ -149,6 +149,9 @@ _op_codes(op) = Set(String(f["code"]) for f in op["findings"])
     V0 = 230.0; Z = 0.5 + 0.3im; S1 = 10_000.0 + 4_000.0im
     nose = V0^2 / (2 * (real(Z * conj(S1)) + abs(Z) * abs(S1)))
     pu = V0^2 / 1e6          # J_pu = J_SI · V_base² / S_base (one voltage base)
+    # Below this scale the no-load certificate holds at the high root and
+    # raises the tier above local regularity (operability_certificate_tests.jl).
+    λc = V0^2 / (4 * abs(Z) * abs(S1))
 
     @testset "two-bus closed form: regular high root, σ_min·σ_max = |det|" begin
         for λ in (0.5, 1.0, 0.9 * nose)
@@ -156,7 +159,7 @@ _op_codes(op) = Set(String(f["code"]) for f in op["findings"])
             V = _op_two_bus_voltage(V0, Z, S, 1)
             op = check_operability(_op_two_bus(P=real(S), Q=imag(S)), _op_two_bus_result(V); config=_OP_TIGHT)
             @test op["status"] == "evaluated"
-            @test op["tier"] == "local_regularity"
+            @test op["tier"] == (λ < λc ? "no_load_connected" : "local_regularity")
             @test op["regular"] === true
             @test op["near_singular"] === false
             @test "I.SOL.OPERABILITY_LOCAL_REGULARITY" in _op_codes(op)
@@ -170,7 +173,7 @@ _op_codes(op) = Set(String(f["code"]) for f in op["findings"])
             # whose two singular values are both 1/|Z|.
             @test isapprox(jac["sigma_min_linear_part"], pu / abs(Z); rtol=OP_SIGMA_RTOL)
             @test op["critical_buses"] == [Dict{String,Any}("bus" => "l", "share" => 1.0)]
-            @test op["knowledge_ids"] == ["PSK-000020"]
+            @test op["knowledge_ids"] == ["PSK-000020", "PSK-000021"]
         end
     end
 
@@ -389,20 +392,20 @@ _op_codes(op) = Set(String(f["code"]) for f in op["findings"])
         cfg = BMOPFTools.load_config()
         cfg["solution"]["operability"]["enabled"] = true
         on = profile_solution(net, res; config=cfg).results[:verdict]
-        @test on["operability"]["tier"] == "local_regularity"
+        @test on["operability"]["tier"] == "no_load_connected"
         @test on["status"] == off["status"]
         @test on["feasibility"] == off["feasibility"]
         record = only(r for r in on["checks"] if r["id"] == "operability")
         @test record["category"] == "operability"
         @test record["outcome"] == "passed"
         @test "operability" in on["coverage"]["assessed"]
-        @test occursin("operability: local regularity", on["summary"])
+        @test occursin("operability: no load connected", on["summary"])
 
         # A result that carries a block (solve_opf(...; operability=true)) is
         # rechecked even with the default configuration.
         carried = merge(res, Dict{String,Any}("operability" => Dict{String,Any}("tier" => "stale")))
         v = profile_solution(net, carried).results[:verdict]
-        @test v["operability"]["tier"] == "local_regularity"
+        @test v["operability"]["tier"] == "no_load_connected"
 
         # At the nose the check fails, and feasibility is unchanged.
         Sn = nose * S1
