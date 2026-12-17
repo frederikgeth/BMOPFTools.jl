@@ -372,6 +372,32 @@ dr_closed(op) = [(l["law"], l["reason"]) for l in get(op["equilibrium"]["provena
         V = equilibrium_voltages(eq, res)
         keys_c, _, droop = BMOPFTools._cert_coils(eq)
         @test any(!isempty, droop)
+        # Chunked sums with a droop coil: move the load one line further, so
+        # that it and the IBR are two coils, and split them over two chunks,
+        # one coil each. The droop accumulator of the chunk that holds the IBR
+        # adds to one that holds none; only the order of additions changes,
+        # so the bound agrees to rounding and the outcome exactly. (The point
+        # need not solve this network: both runs certify around the same V.)
+        net2 = dr_net(; Z)
+        net2["bus"]["k"] = deepcopy(net2["bus"]["l"])
+        net2["line"]["l2"] = merge(deepcopy(net2["line"]["l1"]), Dict{String,Any}("bus_from" => "l", "bus_to" => "k"))
+        net2["load"]["ld"]["bus"] = "k"
+        res2 = deepcopy(res); res2["bus"]["k"] = deepcopy(res2["bus"]["l"])
+        eq2 = frozen_dispatch_equilibrium(net2, res2; controllers=:droop)
+        V2 = equilibrium_voltages(eq2, res2)
+        opts = BMOPFTools._operability_config(dr_config("droop"))
+        serial = BMOPFTools._operability_certificate(eq2, V2, opts; n_chunks=1)
+        @test serial["n_coils"] == 2
+        @test any(!isempty, BMOPFTools._cert_coils(eq2)[3])
+        split = BMOPFTools._operability_certificate(eq2, V2, opts; n_chunks=2, block=1)
+        @test split["outcome"] == serial["outcome"]
+        for (a, b) in zip(split["regions"], serial["regions"])
+            for key in ("load_scale_lower_bound", "valid_radius_max")
+                a[key] === nothing ? (@test b[key] === nothing) :
+                    (@test isapprox(a[key], b[key]; rtol=RTOL_IDENTITY))
+            end
+        end
+        @test_throws ArgumentError BMOPFTools._operability_certificate(eq2, V2, opts; block=0)
         free = eq.free; pos = eq._free_position
         Yff = Matrix(eq.Y[free, free]); Yfs = Matrix(eq.Y[free, eq.fixed])
         Vnl = copy(V); Vnl[free] .= -(Yff \ (Yfs * V[eq.fixed]))

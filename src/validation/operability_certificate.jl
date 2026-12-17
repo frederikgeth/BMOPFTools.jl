@@ -312,12 +312,19 @@ function _operability_certificate(eq::FrozenDispatchEquilibrium, V::AbstractVect
     # shallow copy of the factorization (its own solve workspace) and its own
     # accumulators, which are then added in chunk order. The split depends only
     # on the number of chunks, so a given thread count gives the same bits.
+    block >= 1 || throw(ArgumentError("block must be at least 1, got $block"))
     Ct = sparse(transpose(C))
     starts = collect(1:block:nc)
     has_droop = any(!=(0), droop_pos)
-    # Each chunk holds its own accumulators and solve buffers: cap the number
-    # of chunks so that they fit in _CERT_CHUNK_MEMORY together.
-    per_chunk = 8 * nc * (2length(exps) + (has_droop ? length(grid) : 0) + 1 + 2ns) + 32 * m * block
+    # Each chunk holds its own accumulators (8 bytes per coil and column), its
+    # solve buffers (two complex m×block), the per-block temporaries C·X and
+    # |K| (24 bytes per coil and block column), and one product as large as
+    # its widest accumulator: cap the number of chunks so that they fit in
+    # _CERT_CHUNK_MEMORY together. The factorization's own workspace, shared
+    # numeric factors aside, is not counted.
+    widest = max(length(exps), has_droop ? length(grid) : 0, 2ns, 1)
+    per_chunk = 8 * nc * (2length(exps) + (has_droop ? length(grid) : 0) + 1 + 2ns + widest) +
+                24 * nc * block + 32 * m * block
     nchunks = clamp(something(n_chunks, Threads.nthreads()), 1,
                     max(min(length(starts), _CERT_CHUNK_MEMORY ÷ max(per_chunk, 1)), 1))
     bounds = round.(Int, range(0, length(starts); length=nchunks + 1))
