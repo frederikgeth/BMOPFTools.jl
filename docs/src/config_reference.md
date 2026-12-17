@@ -619,7 +619,9 @@ enabled = false
 # Power base of the per-unit coordinates the singular values are reported in [VA]
 s_base_VA = 1e6
 # Singular when the smallest singular value is at most this fraction of the
-# largest (W.SOL.JACOBIAN_SINGULAR)
+# largest (W.SOL.JACOBIAN_SINGULAR). When the linear part alone is also below
+# it, stiff elements set the ratio and the check is indeterminate
+# (below_resolution) instead
 singular_rtol = 1e-12
 # Near singular when the smallest singular value is below this fraction of that
 # of the linear part (network and constant-impedance loads) alone
