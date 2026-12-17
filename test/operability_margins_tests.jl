@@ -10,6 +10,12 @@
 #   * first-order behavior: against the exact load scale at which the
 #     closed-form voltage reaches a limit, the error of the estimate must fall
 #     quadratically as the limit approaches the solved voltage;
+#   * transformer terminal currents against Kirchhoff's current law (the
+#     load current through a 1:1 unit and a line) and against central
+#     differences of Newton solutions at scaled load;
+#   * generator and IBR coil limits in the export direction against closed
+#     forms: |S| grows exactly as |P(1 + λ) + jQ| at constant power, and the
+#     coil current is |S|/|U| with U the closed-form high root;
 #   * grid strength against closed-form Thevenin impedances: a single-phase
 #     unit behind a line sees the line impedance (a constant-impedance load at
 #     its bus does not count), and a balanced three-phase unit behind a
@@ -35,6 +41,9 @@ const MARGIN_FD_RTOL = 1e-6
 # Halving the distance to the limit must cut the first-order error by about
 # four; 0.35 allows the next-order term at these distances (≤ 0.1 in λ).
 const MARGIN_QUADRATIC_RATIO = 0.35
+# Star-point KCL from a primitive admittance: a sum of four products of
+# order 1e3, so a few ulps of the largest term.
+const MARGIN_KCL_RTOL = 1e-12
 # Thevenin impedances from one sparse solve against closed forms: rounding
 # only, on values of order 1 Ω.
 const GRID_Z_RTOL = 1e-10
@@ -159,7 +168,9 @@ _mg_dir(op, d) = only(x for x in op["limit_margins"]["directions"] if x["directi
         @test length(sm["first_limits"]) == count(!isnothing,
             d[k] for d in op["limit_margins"]["directions"] for k in ("increase", "decrease"))
         @test occursin("short-circuit ratio", sm["headline"])
-        @test occursin("v_max", sm["headline"])
+        # The unit exports 3 kW at Q = 0 against s_max = 5 kVA: its rating binds
+        # after 2/3 more export, before any voltage limit.
+        @test occursin("s_max at ibr pv", sm["headline"])
         # Every status carries a summary.
         bad = check_operability(net, _op_result(Dict(("s", "a") => V0 + 0im)))
         @test bad["status"] == "indeterminate"
@@ -216,6 +227,157 @@ _mg_dir(op, d) = only(x for x in op["limit_margins"]["directions"] if x["directi
         @test d["increase"]["limit_kind"] == "v_max"
         @test isapprox(d["increase"]["delta"], 3.0 / dUx; rtol=MARGIN_FD_RTOL)
         @test d["decrease"] === nothing                   # no lower limit declared
+    end
+
+    @testset "transformer winding current against KCL and Newton" begin
+        # Source → 1:1 single-phase unit → line → load: the unit's to-side
+        # terminal current is the load current.
+        function xfmr_net(λ)
+            net = _op_two_bus(P=10_000.0 * λ, Q=4_000.0 * λ)
+            net["bus"]["m"] = Dict{String,Any}("terminal_names" => ["a", "n"],
+                                               "perfectly_grounded_terminals" => ["n"])
+            net["line"]["l1"]["bus_from"] = "m"
+            net["transformer"] = Dict{String,Any}("single_phase" => Dict{String,Any}(
+                "t1" => Dict{String,Any}("bus_from" => "s", "bus_to" => "m",
+                    "terminal_map_from" => ["a", "n"], "terminal_map_to" => ["a", "n"],
+                    "v_nom_from" => 230.0, "v_nom_to" => 230.0,
+                    "r_series_from" => 0.2, "x_series_from" => 0.4)))
+            net
+        end
+        h = MARGIN_FD_STEP
+        Iload(λ) = ((eq, V) = _mg_newton(xfmr_net(λ));
+                    abs(complex(10_000.0, 4_000.0) * λ) / abs(V[eq.index[("l", "a")]]))
+        I0 = Iload(1.0); dI = (Iload(1 + h) - Iload(1 - h)) / (2h)
+        net = xfmr_net(1.0)
+        net["transformer"]["single_phase"]["t1"]["i_max_to"] = [1.3 * I0]
+        eq, V = _mg_newton(net)
+        op = check_operability(net, _op_result(Dict(nd => V[i] for (nd, i) in eq.index if i != 0)))
+        lm = op["limit_margins"]
+        @test lm["n_limits"] == 1
+        @test lm["n_transformers_unassessed"] == 0
+        inc = _mg_dir(op, "load")["increase"]
+        @test inc["limit_kind"] == "i_max"
+        @test inc["transformer"] == "t1" && inc["side"] == "to" && inc["terminal"] == "a"
+        @test isapprox(inc["value"], I0; rtol=MARGIN_FD_RTOL)
+        @test isapprox(inc["sensitivity"], dI; rtol=MARGIN_FD_RTOL)
+        @test isapprox(inc["delta"], 0.3 * I0 / dI; rtol=MARGIN_FD_RTOL)
+        @test occursin("transformer t1", only(f["message"] for f in op["findings"]
+                                               if f["code"] == "I.SOL.OPERABILITY_LIMIT_MARGIN"))
+        # Units whose reported currents are not terminal currents are counted,
+        # an n-winding unit by its per-winding ratings.
+        net["transformer"]["single_phase_autotransformer"] = Dict{String,Any}(
+            "t2" => Dict{String,Any}("i_max_from" => [1.0]))
+        net["transformer"]["n_winding"] = Dict{String,Any}(
+            "t3" => Dict{String,Any}("windings" => [Dict{String,Any}("i_max" => [1.0])]))
+        @test BMOPFTools._margin_transformer_monitors!(NamedTuple[], eq, net,
+            (b, t) -> get(eq.index, (b, t), nothing)) == 2
+    end
+
+    @testset "transformer: a grounded wye neutral is monitored as the winding return (star-point KCL)" begin
+        # The OPF limits winding currents; r/x_neutral is an earth branch outside
+        # them. With it present, the wye side's four terminal currents must still
+        # sum to zero at any voltage.
+        x = Dict{String,Any}("bus_from" => "hv", "bus_to" => "lv",
+            "terminal_map_from" => ["1", "2", "3", "n"], "terminal_map_to" => ["1", "2", "3"],
+            "v_nom_from" => 11000.0, "v_nom_to" => 400.0, "r_series_from" => 0.5, "x_series_from" => 2.0,
+            "r_neutral_from" => 2.0, "x_neutral_from" => 1.0,
+            "i_max_from" => [10.0, 10.0, 10.0, 10.0], "i_max_to" => [300.0, 300.0, 300.0])
+        net = Dict{String,Any}("transformer" => Dict{String,Any}("wye_delta" => Dict{String,Any}("t" => x)))
+        nodes = [("hv", "1"), ("hv", "2"), ("hv", "3"), ("hv", "n"), ("lv", "1"), ("lv", "2"), ("lv", "3")]
+        mons = NamedTuple[]
+        @test BMOPFTools._margin_transformer_monitors!(mons, nothing, net,
+            (b, t) -> findfirst(==((b, t)), nodes)) == 0
+        wye = [m for m in mons if m.record["side"] == "fr"]
+        @test length(wye) == 4
+        V = ComplexF64[6350 * cis(-2pi * k / 3) for k in 0:2]
+        V = [V; 120.0 + 40.0im; 231 .* cis.(-2pi .* (0:2) ./ 3 .+ pi / 6)]
+        xs = [BMOPFTools._margin_eval(m.rows, V) for m in wye]
+        @test abs(sum(xs)) <= MARGIN_KCL_RTOL * maximum(abs, xs)
+    end
+
+    @testset "coil limits follow the OPF's indexing: tightest entry for one coil, i_max[k] per coil, the neutral entry" begin
+        net = _op_four_wire()
+        gen(tm, P, imax) = Dict{String,Any}("bus" => "m", "terminal_map" => tm, "configuration" => "WYE",
+            "p_min" => P, "p_max" => P, "q_min" => zero(P), "q_max" => zero(P), "i_max" => imax)
+        net["generator"] = Dict{String,Any}(
+            "g3" => gen(["a", "b", "c", "n"], [3000.0, 1000.0, 2000.0], [11.0, 12.0, 13.0, 14.0]),
+            "g1" => gen(["b", "n"], [500.0], [20.0, 15.0]))
+        eq, V = _mg_newton(net)
+        mons = NamedTuple[]
+        @test BMOPFTools._margin_coil_monitors!(mons, eq, net) == 0
+        lim(id, coil) = only(m.hi for m in mons if m.kind in ("i_coil", "i_neutral") &&
+                             m.record["generator"] == id && m.record["coil"] == coil)
+        @test [lim("g3", k) for k in 1:3] == [11.0, 12.0, 13.0]
+        @test lim("g3", "neutral") == 14.0
+        @test lim("g1", 1) == 15.0                    # one coil: the tighter of phase and return
+        @test !any(m -> m.kind == "i_neutral" && m.record["generator"] == "g1", mons)
+    end
+
+    @testset "wye neutral return current against KCL and Newton" begin
+        P = [3000.0, 1000.0, 2000.0]
+        function gnet(λ)
+            net = _mg_four_wire(λ)
+            net["generator"] = Dict{String,Any}("g" => Dict{String,Any}("bus" => "m",
+                "terminal_map" => ["a", "b", "c", "n"], "configuration" => "WYE",
+                "p_min" => P, "p_max" => P, "q_min" => zeros(3), "q_max" => zeros(3)))
+            net
+        end
+        # KCL at the unit's neutral terminal: the sum of its coil currents.
+        function In(λ)
+            eq, V = _mg_newton(gnet(λ))
+            v(t) = (i = eq.index[("m", t)]; i == 0 ? 0.0im : V[i])
+            abs(sum(conj(complex(P[k], 0.0) / (v(t) - v("n"))) for (k, t) in enumerate(("a", "b", "c"))))
+        end
+        h = MARGIN_FD_STEP
+        I0 = In(1.0); dI = (In(1 + h) - In(1 - h)) / (2h)
+        net = gnet(1.0)
+        net["generator"]["g"]["i_max"] = [1e6, 1e6, 1e6, 1.2 * I0]
+        eq, V = _mg_newton(net)
+        op = check_operability(net, _op_result(Dict(nd => V[i] for (nd, i) in eq.index if i != 0)))
+        d = _mg_dir(op, "load")
+        hit = dI > 0 ? d["increase"] : d["decrease"]
+        @test hit["limit_kind"] == "i_max" && hit["coil"] == "neutral" && hit["terminal"] == "n"
+        @test isapprox(hit["value"], I0; rtol=MARGIN_FD_RTOL)
+        @test isapprox(hit["sensitivity"], dI; rtol=MARGIN_FD_RTOL)
+        @test isapprox(hit["delta"], 0.2 * I0 / abs(dI); rtol=MARGIN_FD_RTOL)
+
+        # Without a neutral terminal the coils return to earth: the OPF limits
+        # no neutral current, so a trailing i_max entry is not monitored, and
+        # the check runs.
+        net = gnet(1.0)
+        net["generator"]["g"]["terminal_map"] = ["a", "b", "c"]
+        net["generator"]["g"]["i_max"] = [1e6, 1e6, 1e6, 1e-3]
+        eq, V = _mg_newton(net)
+        op = check_operability(net, _op_result(Dict(nd => V[i] for (nd, i) in eq.index if i != 0)))
+        @test op["limit_margins"]["status"] == "assessed"
+        @test !any(d -> any(s -> d[s] !== nothing && get(d[s], "coil", nothing) == "neutral",
+                            ("increase", "decrease")), op["limit_margins"]["directions"])
+    end
+
+    @testset "IBR rating and coil current in the export direction against the closed form" begin
+        h = MARGIN_FD_STEP
+        for (P, Q) in ((3000.0, 0.0), (3000.0, 500.0), (2000.0, -800.0))
+            S0 = abs(complex(P, Q)); smax = 1.4 * S0
+            Vx(λ) = _op_two_bus_voltage(V0, Z, S - complex(λ * P, Q), 1)
+            net = _mg_ibr_two_bus(; P, Q, s_max=smax)
+            op = check_operability(net, _mg_ibr_result(Vx(1), P, Q); config=_OP_TIGHT)
+            inc = _mg_dir(op, "ibr_active_power")["increase"]
+            # |S(λ)| = |P(1 + λ) + jQ|: rate P²/|S| at λ = 0.
+            @test inc["limit_kind"] == "s_max"
+            @test inc["ibr"] == "pv" && inc["coil"] == 1
+            @test isapprox(inc["value"], S0; rtol=RTOL_IDENTITY)
+            @test isapprox(inc["delta"], (smax - S0) / (P^2 / S0); rtol=RTOL_IDENTITY)
+            # The coil current |S|/|U| against i_max, with s_max out of reach.
+            Ix(λ) = abs(complex(λ * P, Q)) / abs(Vx(λ))
+            I0 = Ix(1); dI = (Ix(1 + h) - Ix(1 - h)) / (2h)
+            net = _mg_ibr_two_bus(; P, Q, s_max=100 * S0)
+            net["ibr"]["pv"]["i_max"] = [1.1 * I0]
+            op = check_operability(net, _mg_ibr_result(Vx(1), P, Q); config=_OP_TIGHT)
+            inc = _mg_dir(op, "ibr_active_power")["increase"]
+            @test inc["limit_kind"] == "i_max"
+            @test isapprox(inc["value"], I0; rtol=MARGIN_FD_RTOL)
+            @test isapprox(inc["delta"], 0.1 * I0 / dI; rtol=MARGIN_FD_RTOL)
+        end
     end
 
     @testset "grid strength: single-phase unit sees the line impedance" begin
