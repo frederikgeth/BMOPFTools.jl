@@ -15,11 +15,15 @@
 # vector slot.
 
 """
-    _projection_phase_order(comp_type, dev) -> (terminal_map, phase_positions)
+    _projection_phase_order(comp_type, dev, neutral_labels) -> (terminal_map, phase_positions)
 
 Reproduce the phase ordering the OPF builder/extractor uses so that the k-th
 entry of `p_min`/`p_max`/`q_min`/`q_max` corresponds to phase terminal
 `terminal_map[phase_positions[k]]`.
+
+Neutral positions are those whose label is in `neutral_labels`, the case's
+neutral labels (`_neutral_labels(net)`, which reads `terminal_conventions`), as
+the OPF result extractor reads them.
 
 - generators: `WYE` → non-neutral positions; `DELTA` → the first position of
   each coil (every position, or position 1 alone for a two-terminal map).
@@ -29,16 +33,16 @@ entry of `p_min`/`p_max`/`q_min`/`q_max` corresponds to phase terminal
 
 Mirrors `generator.jl` / `ibr.jl` and `results.jl`.
 """
-function _projection_phase_order(comp_type::Symbol, dev::Dict{String,Any})
+function _projection_phase_order(comp_type::Symbol, dev::Dict{String,Any}, neutral_labels)
     tm = String.(get(dev, "terminal_map", String[]))
     if comp_type === :generator
         phs = get(dev, "configuration", "WYE") == "DELTA" ?
-              [a for (a, _) in _three_leg_coil_pairs(length(tm))] : _phase_positions(tm)
+              [a for (a, _) in _three_leg_coil_pairs(length(tm))] : _phase_positions(tm, neutral_labels)
     else # :ibr
         topo = get(dev, "topology", "FOUR_LEG")
         phs = topo == "THREE_LEG"   ? [a for (a, _) in _three_leg_coil_pairs(length(tm))] :
               topo == "SINGLE_PHASE" ? (isempty(tm) ? Int[] : [1]) :
-              _phase_positions(tm)   # FOUR_LEG
+              _phase_positions(tm, neutral_labels)   # FOUR_LEG
     end
     return tm, phs
 end
@@ -46,9 +50,9 @@ end
 # Pin one generator/IBR's p_min/p_max/q_min/q_max to the solved pg/qg. Returns
 # `true` if the device was pinned (every reported phase found), `false` if it was
 # left untouched (missing/NaN setpoint). `res` is `result[comp][id]`.
-function _pin_dispatch!(comp_type::Symbol, dev::Dict{String,Any}, res)
+function _pin_dispatch!(comp_type::Symbol, dev::Dict{String,Any}, res, neutral_labels)
     res isa Dict || return false
-    tm, phs = _projection_phase_order(comp_type, dev)
+    tm, phs = _projection_phase_order(comp_type, dev, neutral_labels)
     isempty(phs) && return false
     n = length(phs)
     pg = Vector{Float64}(undef, n)
@@ -125,6 +129,7 @@ function project_solution(net::Dict{String,Any}, result::Dict{String,Any};
     working   = is_timeseries(net) ? get_snapshot(net, t_index) : net
     projected = deepcopy(working)
 
+    nlabels      = _neutral_labels(working)
     pinned_gens  = String[]
     pinned_ibrs  = String[]
     frozen_cps   = String[]
@@ -134,7 +139,7 @@ function project_solution(net::Dict{String,Any}, result::Dict{String,Any};
     gen_res = get(result, "generator", Dict())
     for (gid, gen) in get(projected, "generator", Dict())
         gen isa Dict || continue
-        if _pin_dispatch!(:generator, gen, get(gen_res, gid, nothing))
+        if _pin_dispatch!(:generator, gen, get(gen_res, gid, nothing), nlabels)
             push!(pinned_gens, gid)
         end
     end
@@ -144,7 +149,7 @@ function project_solution(net::Dict{String,Any}, result::Dict{String,Any};
     for (iid, inv) in get(projected, "ibr", Dict())
         inv isa Dict || continue
         had_cp = get(inv, "control_profile", nothing) isa String
-        if _pin_dispatch!(:ibr, inv, get(ibr_res, iid, nothing))
+        if _pin_dispatch!(:ibr, inv, get(ibr_res, iid, nothing), nlabels)
             push!(pinned_ibrs, iid)
             had_cp && push!(frozen_cps, iid)
         end
@@ -218,15 +223,22 @@ end
 # `v_nom`, else borrow from a load already at the same bus with a compatible
 # configuration (IBRs placed by `add_ibrs` always sit on a load bus). Returns
 # `nothing` if none is found — a constant-power load does not require `v_nom`.
-function _injection_v_nom(net::Dict{String,Any}, bus::AbstractString,
+# `vnom_at` maps (bus, configuration) to a load's `v_nom`: one pass over the
+# loads, not one per device, which was quadratic on feeders with thousands of
+# loads and devices.
+function _injection_v_nom(vnom_at::AbstractDict, bus::AbstractString,
                           cfg::AbstractString, dev::Dict{String,Any})
     haskey(dev, "v_nom") && return dev["v_nom"]
-    for (_, ld) in get(net, "load", Dict())
-        ld isa Dict || continue
-        get(ld, "bus", "") == bus && get(ld, "configuration", "") == cfg &&
-            haskey(ld, "v_nom") && return ld["v_nom"]
+    return get(vnom_at, (String(bus), String(cfg)), nothing)
+end
+
+function _load_v_nom_index(loads::AbstractDict)
+    vnom_at = Dict{Tuple{String,String},Any}()
+    for (_, ld) in loads
+        ld isa Dict && haskey(ld, "v_nom") || continue
+        get!(vnom_at, (String(get(ld, "bus", "")), String(get(ld, "configuration", ""))), ld["v_nom"])
     end
-    return nothing
+    return vnom_at
 end
 
 """
@@ -259,6 +271,7 @@ function dispatch_as_loads(net::Dict{String,Any})::Dict{String,Any}
     projected = deepcopy(net)
     vs_buses = Set(String(get(vs, "bus", "")) for vs in values(get(projected, "voltage_source", Dict())) if vs isa Dict)
     loads = get!(projected, "load", Dict{String,Any}())
+    vnom_at = _load_v_nom_index(loads)
 
     converted = String[]; dropped_slack = String[]; skipped = String[]
     for (comp, cfg_of) in (("generator", d -> get(d, "configuration", "WYE") == "DELTA" ? "DELTA" : "WYE"),
@@ -285,8 +298,11 @@ function dispatch_as_loads(net::Dict{String,Any})::Dict{String,Any}
                 "p_nom"        => [-Float64(x) for x in pmin],
                 "q_nom"        => [-Float64(x) for x in qmin],
             )
-            vn = _injection_v_nom(projected, bus, cfg, dev)
-            vn !== nothing && (ld["v_nom"] = vn)
+            vn = _injection_v_nom(vnom_at, bus, cfg, dev)
+            if vn !== nothing
+                ld["v_nom"] = vn
+                get!(vnom_at, (bus, cfg), vn)   # later devices may borrow it, as before
+            end
             loads["inj_$(id)"] = ld
             push!(converted, id)
         end
