@@ -93,7 +93,13 @@ end
             V = equilibrium_voltages(eq, result)
             @test _fd_opf_kcl_ok(eq, V)
             # check_operability pins the same tap, so the point is evaluated.
-            @test check_operability(net, result)["status"] == "evaluated"
+            op = check_operability(net, result)
+            @test op["status"] == "evaluated"
+            # The reserve places the solved tap in [0.9, 1.1], and agrees with
+            # the engine's own tap_binding flag on whether it sits at a bound.
+            row = only(r for r in op["regulation_reserve"]["taps"] if r["transformer"] == tid)
+            @test row["position"] ≈ (result["transformer"][tid]["tap"] - 0.9) / 0.2 rtol = RTOL_IDENTITY
+            @test (row["at_limit"] !== nothing) == (get(result["transformer"][tid], "tap_binding", false) === true)
 
             # The same network held at the nominal tap does not balance at the
             # OPF voltages, so the pinned tap is what made the residual vanish.

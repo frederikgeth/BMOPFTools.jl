@@ -602,6 +602,21 @@ end
 # aggregation come from `vref`, the IBR-level `voltage_aggregation` overrides
 # the aggregation, and a SINGLE_PHASE unit reads its coil voltage (or the first
 # terminal to earth for PG). `nothing` when a needed voltage is missing.
+# The coils of an IBR as (coil index, terminal its result is keyed by): one
+# coil for SINGLE_PHASE, one per phase terminal for FOUR_LEG, one per cyclic
+# terminal pair for THREE_LEG (keyed by its first terminal).
+function _ibr_coil_keys(inv, labels)
+    tm = Vector{String}(get(inv, "terminal_map", String[]))
+    topo = get(inv, "topology", "FOUR_LEG")
+    if topo == "SINGLE_PHASE"
+        length(tm) >= 1 ? [(1, tm[1])] : Tuple{Int,String}[]
+    elseif topo == "FOUR_LEG"
+        [(idx, tm[ph]) for (idx, ph) in enumerate(_phase_positions(tm, labels))]
+    else
+        [(k, tm[a]) for (k, (a, _)) in enumerate(_three_leg_coil_pairs(length(tm)))]
+    end
+end
+
 function _ibr_droop_monitor_voltage(inv, vref, topo::String, idx::Int, t_ph, t_res,
                                     neutral_labels)
     spec = _ibr_droop_monitor_terminals(inv, vref, topo, idx, t_ph, neutral_labels)
@@ -1706,13 +1721,7 @@ function solution_check(net::Dict{String,Any},
                   max(length(_phase_positions(tm, device_labels)), 1)
         t_res   = get(bus_res, get(inv, "bus", ""), Dict())
 
-        phase_keys = if topo == "SINGLE_PHASE"
-            length(tm) >= 1 ? [(1, tm[1])] : Tuple{Int,String}[]
-        elseif topo == "FOUR_LEG"
-            [(idx, tm[ph]) for (idx, ph) in enumerate(_phase_positions(tm, device_labels))]
-        else  # THREE_LEG: one coil per cyclic pair, keyed by its first terminal
-            [(k, tm[a]) for (k, (a, _)) in enumerate(_three_leg_coil_pairs(length(tm)))]
-        end
+        phase_keys = _ibr_coil_keys(inv, device_labels)
 
         # Reactive-priority evidence needs the device's resolved rules and its
         # voltage-independent power ranges, read once per device.

@@ -805,6 +805,25 @@ only the impedance in the case counts. Its fields:
 | `ibrs[].s_short_circuit_VA` | ``\sum_k V_k^2 / \lvert Z \rvert`` over the unit's coils, with ``V_k`` the nominal coil voltage where the case gives one, else the solved one |
 | `ibrs[].s_rated_VA`, `scr` | The unit's rating (the sum of `s_max` over its coils) and the short-circuit ratio; `W.SOL.OPERABILITY_WEAK_GRID` when `scr` is below `scr_min` |
 
+`regulation_reserve` says which voltage-regulating devices can still act at
+the solved point, or is `null` when `solution.operability.regulation_reserve`
+is `false` or the status is `not_applicable`. It reads only the case and the
+result, so it is also reported when the status is `indeterminate`. A bound
+binds within `reserve_rtol` of the tap range, or of the coil's largest rating
+or bound. Its fields:
+
+| Field | Meaning |
+|---|---|
+| `status` | `assessed`, or `not_assessed` with `reason` `no_regulating_device` (no free tap and no IBR with a result) |
+| `taps` | One row per free tap (`tap_min < tap_max`, or `tap_ratio_min < tap_ratio_max`; one row per regulator arm): `transformer`, `subtype`, `arm`, `key`, the solved `value`, `min`, `max`, `position` (0 at the lower bound, 1 at the upper) and `at_limit` (the bound's key, or `null`) |
+| `ibr_coils` | One row per IBR coil: `p_W`, `q_var`; `q_inject_reserve_var` = ``\min(q_\max, \sqrt{s_\max^2 - P^2}) - Q`` and `q_absorb_reserve_var` = ``Q - \max(q_\min, -\sqrt{s_\max^2 - P^2})``; `p_shed_reserve_W` = ``P - p_\min`` and `p_add_reserve_W` = ``p_\max - P``; `binding` (any of `q_max`, `q_min`, `s_max`, `p_max`, `p_min`); `q_inject_exhausted`, `q_absorb_exhausted`; and, under a Volt-var profile, `volt_var_voltage_V` and `volt_var_region`: `responsive` (on a sloped segment of the declared curve), `deadband`, `saturated_low_voltage` or `saturated_high_voltage` (beyond the end knots, where the law no longer moves Q) |
+| `summary` | Counts of free taps and taps at a bound, of IBR coils and coils whose injection or absorption is exhausted, the summed reserves, and the number of coils per Volt-var region |
+
+`I.SOL.OPERABILITY_REGULATION_RESERVE` lists the taps at a bound, the IBR
+coils at a reactive-power or rating limit, and the saturated Volt-var laws.
+The reserves are those the bounds of the case allow; a tap's direction of
+effect on voltage depends on the winding it sits on and is not inferred.
+
 `tangent` reports, for a regular point, the first-order change of the per-unit
 voltages per unit of uniform scale of every voltage-dependent injection,
 ``J^{-1}\,\partial F/\partial\lambda``, from the same factorization:

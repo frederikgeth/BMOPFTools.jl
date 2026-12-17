@@ -209,3 +209,9 @@ Limit margins and grid strength on `claude/operability-margins`, stacked on PR 6
   `W.SOL.OPERABILITY_WEAK_GRID` below `scr_min = 3`.
 - Next candidates: regulation reserve summary (taps/IBRs at limits),
   dV/dP and dV/dQ sensitivities behind a budget.
+
+## PR 8 status
+
+Regulation reserve on `claude/operability-reserve`, stacked on PR 7 (#783).
+Taps at bounds, IBR reactive/active reserve and binding limits, Volt-var
+region from the declared breakpoints; reported for every applicable status.

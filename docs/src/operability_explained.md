@@ -224,6 +224,12 @@ The stage solves a steady-state circuit problem: it does not compute fault
 currents to a standard such as IEC 60909, and with ideal voltage sources it
 counts only the impedance in the case.
 
+**Regulation reserve.** A solved point can be feasible and still leave no
+room to regulate: every tap at a bound, every inverter at its reactive limit
+or its rating, every Volt-var law past the end of its curve. The stage lists
+those devices and the reserve the others still have, from the case's bounds
+and the solved setpoints. It costs no solve.
+
 ## What the check does not do
 
 - It does not solve a power flow or continue a solution toward the nose.

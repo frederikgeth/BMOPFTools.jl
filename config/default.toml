@@ -316,6 +316,12 @@ grid_strength = true
 grid_strength_max_ibrs = 2000
 # Flag a connection whose short-circuit ratio is below this value
 scr_min = 3.0
+# Taps and IBRs at their limits, and Volt-var laws beyond their curve
+# (I.SOL.OPERABILITY_REGULATION_RESERVE)
+regulation_reserve = true
+# A tap or IBR bound binds within this fraction of the tap range or of the
+# device's largest rating or bound
+reserve_rtol = 1e-3
 
 # ---------------------------------------------------------------------------
 # Thermal-rating inference  (augmentation/thermal.jl)

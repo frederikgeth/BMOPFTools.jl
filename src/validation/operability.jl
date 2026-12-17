@@ -25,7 +25,8 @@ function _operability_config(cfg::AbstractDict=_DEFAULT_CONFIG)
     section = _config_section(cfg, "solution", "operability")
     out = Dict{String,Any}()
     for (k, v) in section
-        if k in ("enabled", "certificate", "kantorovich", "limit_margins", "grid_strength")
+        if k in ("enabled", "certificate", "kantorovich", "limit_margins", "grid_strength",
+                 "regulation_reserve")
             v isa Bool || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
                 "`solution.operability.$k` must be true or false, got $(repr(v))"))
         elseif k in ("certificate_max_coils", "kantorovich_max_size", "grid_strength_max_ibrs")
@@ -217,20 +218,36 @@ function _operability_block(; status, tier="none", regular=nothing, reason=nothi
         "equilibrium" => nothing, "residual" => nothing, "jacobian" => nothing,
         "critical_buses" => Dict{String,Any}[],
         "certificate" => nothing, "kantorovich" => nothing, "tangent" => nothing,
-        "limit_margins" => nothing, "grid_strength" => nothing,
+        "limit_margins" => nothing, "grid_strength" => nothing, "regulation_reserve" => nothing,
         "thresholds" => thresholds,
         "knowledge_ids" => copy(_OPERABILITY_ALL_KNOWLEDGE_IDS),
         "does_not_establish" => copy(_OPERABILITY_DOES_NOT_ESTABLISH))
 end
 
+# The regulation reserve reads only the case and the result: it is reported
+# whenever the result applies to the case, also when the equations are not
+# satisfied.
 function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
+                               findings::Vector{Finding}; t_index::Int=1,
+                               config::AbstractDict=_DEFAULT_CONFIG)
+    block = _operability_equations_evidence(net, result, findings; t_index, config)
+    opts = _operability_config(config)
+    if opts["regulation_reserve"] && block["status"] != "not_applicable"
+        working = is_timeseries(net) ? get_snapshot(net, t_index) : net
+        block["regulation_reserve"] = _operability_regulation_reserve(working, result, opts)
+        _regulation_reserve_finding!(findings, block["regulation_reserve"])
+    end
+    block
+end
+
+function _operability_equations_evidence(net::Dict{String,Any}, result::AbstractDict,
                                findings::Vector{Finding};
                                t_index::Int=1, config::AbstractDict=_DEFAULT_CONFIG)
     opts = _operability_config(config)
     tol = _solution_tolerances(config)
     thresholds = Dict{String,Any}(k => v for (k, v) in opts
                                   if !(k in ("enabled", "certificate", "kantorovich", "controllers",
-                                              "limit_margins", "grid_strength")))
+                                              "limit_margins", "grid_strength", "regulation_reserve")))
     function indeterminate(reason, message, detail=Dict{String,Any}())
         push!(findings, Finding(WARNING, "W.SOL.OPERABILITY_INDETERMINATE", :operability,
             :network, nothing, message, merge(Dict{String,Any}("reason" => reason), detail)))

@@ -617,6 +617,16 @@
               "type": "number",
               "default": 3.0,
               "description": "Raise `W.SOL.OPERABILITY_WEAK_GRID` for an IBR whose short-circuit ratio is below this value."
+            },
+            "regulation_reserve": {
+              "type": "boolean",
+              "default": true,
+              "description": "Report which voltage-regulating devices can still act: the position of each free tap in its range, the reactive and active power each IBR coil can still inject, absorb, shed or add, the limits that bind, and whether a Volt-var law is responsive, in its deadband or beyond its curve; `false` skips it."
+            },
+            "reserve_rtol": {
+              "type": "number",
+              "default": 0.001,
+              "description": "A tap bound binds within this fraction of the tap range; an IBR bound binds within this fraction of the coil's largest rating or bound (at least 1 W or var)."
             }
           }
         }

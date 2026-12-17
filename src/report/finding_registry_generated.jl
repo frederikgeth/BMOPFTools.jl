@@ -3072,6 +3072,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
+    "I.SOL.OPERABILITY_REGULATION_RESERVE" => (
+        severity="INFO",
+        namespace="SOL",
+        catalogue_section="SOL",
+        section_title="solution profiling",
+        meaning="Some voltage regulation is exhausted at the solved point: a free transformer tap at `tap_min`/`tap_max` (or a regulator at `tap_ratio_min`/`tap_ratio_max`), an IBR coil at `q_min`, `q_max` or its rating `s_max`, or a Volt-var law whose monitored voltage lies beyond the end knots of its curve, so that the law no longer moves Q. [`check_operability`](@ref) lists them (`detail.taps_at_limit`, `detail.ibr_coils_at_limit`, `detail.volt_var_saturated`) with the reserve totals (`detail.summary`). A bound binds within `solution.operability.reserve_rtol`. Those devices cannot respond further in that sense; the solved point itself is not wrong.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
     "W.SOL.OPERABILITY_WEAK_GRID" => (
         severity="WARNING",
         namespace="SOL",
