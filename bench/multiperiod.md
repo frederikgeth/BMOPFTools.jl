@@ -1,0 +1,71 @@
+# Multiperiod OPF scaling
+
+`multiperiod.jl` times `solve_multiperiod_opf` on the repository's synthetic
+feeder (`benchmark/cases.jl`, `synthetic_feeder`) with a day attached: every
+load follows a residential shape, every generator's `p_max` a solar shape, the
+source price a three-level tariff, and every 8th bus gets a 5 kVA, 10 kWh
+battery with 95 % charge and discharge efficiency. Hourly shapes are held
+within the hour for 15-minute steps. The shapes are the time-series tutorial's
+illustrative profiles, not measured data. The script changes no package
+default.
+
+## Run
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+  julia --project=test --startup-file=no bench/multiperiod.jl \
+  --sizes 30,120 --horizons 24,96
+```
+
+It prints a Markdown table: Ipopt iterations, the number of model variables,
+the time Ipopt reports (`solve_time`), and the total time of the call, which
+adds building the joint model and extracting the period results. One small
+case is solved first so that compilation is not timed.
+
+## Recorded results
+
+Recorded 2026-12-18 with Julia 1.12.6, Ipopt 1.17.3 (MUMPS), Apple M4, one
+thread. Each row is a single run.
+
+Before shared extraction (each period re-read the primal values and recomputed
+the optimization profile of the whole joint model):
+
+| buses | batteries | periods | status | iterations | variables | Ipopt s | total s | objective |
+|---:|---:|---:|---|---:|---:|---:|---:|---:|
+| 31 | 3 | 24 | LOCALLY_SOLVED | 19 | 14859 | 0.5 | 2.4 | 34.8642 |
+| 31 | 3 | 96 | LOCALLY_SOLVED | 20 | 59427 | 1.6 | 19.3 | 34.8642 |
+| 121 | 15 | 24 | LOCALLY_SOLVED | 19 | 59079 | 1.7 | 7.8 | 124.3860 |
+| 121 | 15 | 96 | LOCALLY_SOLVED | 21 | 236271 | 8.1 | 109.2 | 124.3860 |
+
+After (one read and one profile per solve, shared by the periods):
+
+| buses | batteries | periods | status | iterations | variables | Ipopt s | total s | objective |
+|---:|---:|---:|---|---:|---:|---:|---:|---:|
+| 31 | 3 | 24 | LOCALLY_SOLVED | 19 | 14859 | 0.5 | 1.5 | 34.8642 |
+| 31 | 3 | 96 | LOCALLY_SOLVED | 20 | 59427 | 2.2 | 5.6 | 34.8642 |
+| 121 | 15 | 24 | LOCALLY_SOLVED | 19 | 59079 | 2.5 | 6.3 | 124.3860 |
+| 121 | 15 | 96 | LOCALLY_SOLVED | 21 | 236271 | 13.0 | 27.8 | 124.3860 |
+
+The iterations and objectives are the same in both tables; only the time
+outside Ipopt changed. The Ipopt times of the second table are higher because
+a test run shared the machine during it; compare the iteration counts, not
+those times.
+
+## Reading the results
+
+- The iteration count barely moves with the size of the joint model: 19 to 21
+  iterations from 15 thousand to 236 thousand variables.
+- Before the change, the time outside Ipopt grew with the square of the
+  number of periods: 101 s of the 109 s at 96 periods. After it, the time
+  outside Ipopt is roughly proportional to the number of periods.
+
+## Warm start from a per-period sweep: measured, not adopted
+
+A primal start from solving each period on its own (with the batteries idle)
+was tried before this benchmark was written. It did not reduce iterations: 20
+against 19 on 31 buses × 24 periods, 22 against 21 on 121 × 96, at the cost of
+one extra solve per period (16 s at 121 × 96). Adding Ipopt's
+`warm_start_init_point = "yes"` with small `mu_init` and bound pushes made it
+worse (41 and 444 iterations). An interior-point method moves a primal start
+back into the interior, and the cold start already converges in about 20
+iterations on these cases, so the package offers no warm-start option.

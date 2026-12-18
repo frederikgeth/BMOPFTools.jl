@@ -288,8 +288,13 @@ end
     JuMP.value(v -> r(v), e)
 (r::_PrimalReader)(x) = JuMP.value(x)
 
+# Whether the solver left a primal point to read, feasible or not.
+_has_primal_values(model) = JuMP.result_count(model) >= 1 &&
+    JuMP.primal_status(model) in (JuMP.MOI.FEASIBLE_POINT,
+        JuMP.MOI.NEARLY_FEASIBLE_POINT, JuMP.MOI.INFEASIBLE_POINT)
+
 function _extract_results(model, net, bus_terminals, grounded, vars,
-                          branch_inj=nothing; bases=nothing)
+                          branch_inj=nothing; bases=nothing, reader=nothing)
     status = string(JuMP.termination_status(model))
     tsolve = JuMP.solve_time(model)
     nlabels = BMOPFTools._neutral_labels(net)
@@ -309,8 +314,7 @@ function _extract_results(model, net, bus_terminals, grounded, vars,
     # objective_value/value throw in that case rather than returning NaN.
     primal_status = JuMP.primal_status(model)
     feasible = primal_status in (JuMP.MOI.FEASIBLE_POINT, JuMP.MOI.NEARLY_FEASIBLE_POINT)
-    has_values = JuMP.result_count(model) >= 1 && primal_status in (
-        JuMP.MOI.FEASIBLE_POINT, JuMP.MOI.NEARLY_FEASIBLE_POINT, JuMP.MOI.INFEASIBLE_POINT)
+    has_values = _has_primal_values(model)
     obj = has_values ? JuMP.objective_value(model) : NaN
 
     if JuMP.termination_status(model) == JuMP.MOI.ALMOST_LOCALLY_SOLVED
@@ -319,7 +323,7 @@ function _extract_results(model, net, bus_terminals, grounded, vars,
               "residuals and binding constraints with care."
     end
 
-    val = has_values ? _primal_reader(model) : (_ -> NaN)
+    val = !has_values ? (_ -> NaN) : reader !== nothing ? reader : _primal_reader(model)
 
     # ── Bus voltages ─────────────────────────────────────────────────────────
     bus_res = Dict{String,Any}()

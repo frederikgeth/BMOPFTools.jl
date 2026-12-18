@@ -3442,13 +3442,27 @@ function BMOPFTools.extract_result(ctx::OpfContext;
                                    solution_hook!::Union{Function,Nothing}=nothing,
                                    marginal_prices::Union{Bool,Symbol}=false,
                                    duals::Bool=false)
+    return _extract_result(ctx; solution_hook!, marginal_prices, duals)
+end
+
+# `opt_profile` and `reader` (a `_PrimalReader`) cover the whole model. A
+# caller that extracts several contexts of one shared model builds each once
+# and passes it in; otherwise every context would rescan every row and
+# variable of the model, and extraction would grow with the square of the
+# number of contexts.
+function _extract_result(ctx::OpfContext;
+                         solution_hook!::Union{Function,Nothing}=nothing,
+                         marginal_prices::Union{Bool,Symbol}=false,
+                         duals::Bool=false,
+                         opt_profile::Union{Dict{String,Any},Nothing}=nothing,
+                         reader::Union{_PrimalReader,Nothing}=nothing)
     BMOPFTools.opf_stage_completed(ctx, :kcl) || throw(ArgumentError(
         "enforce_kcl! was never called on this staged OPF context. " *
         "$_KCL_SKIPPED_MESSAGE Call `enforce_kcl!(ctx)` before optimizing, " *
         "then extract."))
     result = _extract_results(ctx.model, ctx.net, ctx.bus_terminals,
                               ctx.grounded, ctx.vars, ctx.branch_inj;
-                              bases=ctx.bases)
+                              bases=ctx.bases, reader)
     _run_result_extractors!(ctx, result)
     solution_hook! === nothing || solution_hook!(ctx, result)
     _wants_marginal_prices(marginal_prices) && (result["marginal_prices"] =
@@ -3456,7 +3470,8 @@ function BMOPFTools.extract_result(ctx::OpfContext;
             decompose=marginal_prices === :decomposed)))
     duals && (result["duals"] = BMOPFTools.opf_physical_duals(ctx))
     per_unit = ctx.bases !== nothing
-    result["opt_profile"] = _optimization_profile(ctx.model; per_unit=per_unit)
+    result["opt_profile"] = opt_profile === nothing ?
+        _optimization_profile(ctx.model; per_unit=per_unit) : deepcopy(opt_profile)
     per_unit ? _from_per_unit(result, ctx.bases, ctx.net) : result
 end
 

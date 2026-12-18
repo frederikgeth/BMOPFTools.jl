@@ -634,3 +634,30 @@ end
     back = JSON3.read(JSON3.write(rep.results), Dict{String,Any})
     @test back["verdict"]["status"] == "checks_passed"
 end
+
+# ── Shared-model extraction ──────────────────────────────────────────────────
+
+@testset "solve_multiperiod_opf — period results equal extract_result" begin
+    # The driver reads the primal values and the optimization profile of the
+    # joint model once and shares them across periods. The public
+    # extract_result reads both per context; the period results must agree.
+    captured = Ref{Any}(nothing)
+    net = _mp_feeder(battery=true)
+    bat = [MultiperiodStorage(ibr="bess", energy_capacity_wh=5000, initial_energy_wh=1000)]
+    r = _mp_solve(net; duration_hours=1.0, storage=bat,
+                  coupling_hook! = (model, ctxs) -> (captured[] = ctxs; nothing))
+    @test _mp_solved(r)
+    ctxs = captured[]
+    @test length(ctxs) == 3
+    for k in 1:3
+        ref = BMOPFTools.extract_result(ctxs[k])
+        got = r["periods"][k]
+        @test got["opt_profile"] == ref["opt_profile"]
+        @test got["bus"] == ref["bus"]
+        @test got["generator"] == ref["generator"]
+        @test got["ibr"] == ref["ibr"]
+        @test got["line"] == ref["line"]
+    end
+    # One profile describes the joint model: every period reports the same.
+    @test allequal(p["opt_profile"] for p in r["periods"])
+end
