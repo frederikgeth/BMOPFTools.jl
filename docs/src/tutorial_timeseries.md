@@ -235,8 +235,9 @@ of them.
     ramp limits, or other inter-temporal constraints. `get_snapshot` and
     `t_index` give a sequence of single-period problems, which suits
     hosting-capacity envelopes and worst-hour screening. Battery scheduling or
-    ramp limits need the snapshots coupled in one model: use the
-    [staged API](@ref staged-api). To reuse one parameterized model across
+    ramp limits need the snapshots coupled in one model: the
+    [multiperiod tutorial](tutorial_multiperiod_storage.md) adds a battery to
+    this feeder and solves the day with [`solve_multiperiod_opf`](@ref). To reuse one parameterized model across
     hours instead of rebuilding it, see
     [Repeated solves, parameters and coefficient providers](repeated_solves.md).
 
@@ -291,9 +292,10 @@ bind to which profile:
 - An EV charger is a `load` whose `p_nom` follows a charging profile. A load
   whose power factor changes over the day binds `p_nom` and `q_nom` to
   different profiles.
-- In an independent sweep a battery appears as an `ibr` with
-  `prime_mover = "BATTERY"` in each snapshot, but its state of charge is not
-  carried across hours (see the scope warning above).
+- In an independent sweep a battery appears as an `ibr` in each snapshot, but
+  its state of charge is not carried across hours (see the scope warning
+  above). [`solve_multiperiod_opf`](@ref) carries it, with a
+  [`MultiperiodStorage`](@ref) attached to that `ibr`.
 
 The [time series](spec/timeseries.md) specification gives the full rules, and
 [Modeling notes and FAQ](spec/faq.md) answers other case-building questions.

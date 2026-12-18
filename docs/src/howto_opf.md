@@ -151,6 +151,8 @@ full single-period model of [`solve_opf`](@ref); the periods are linked by
 battery energy states and by any constraints you add. The BMOPF data model has
 no storage fields, so a battery is an existing `ibr` (its inverter) plus a
 [`MultiperiodStorage`](@ref) value that holds the energy data in Julia.
+The [multiperiod tutorial](tutorial_multiperiod_storage.md) works through a
+day on a feeder.
 
 The example below is one bus with a stiff source whose energy price is 0.1
 then 0.3 per kWh, set by a `time_series` profile on the source's `cost`
