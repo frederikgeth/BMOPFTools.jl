@@ -264,6 +264,13 @@ What to know before you use it:
   changes from the periods' SI device powers; `rep.results["verdict"]` states
   the outcome and the `MP` Finding codes ([Finding codes](findings.md)) name
   what failed.
+- **Prices and the value of stored energy.** `marginal_prices=true` adds each
+  period's marginal prices to `r["periods"][k]`, in currency per kWh like a
+  snapshot's ([marginal prices](@ref marginal-prices)). Each storage
+  entry carries `"energy_value_per_kwh"`, what one more kWh stored in period
+  `k` would save over the horizon. With efficiencies below 1, a battery that
+  idles empty or full has a range of valid values, and the solver reports one
+  of them.
 - **Not covered:** a battery on a DC bus, and an exact (complementarity) model
   of charging and discharging. For those, build the model yourself with the
   staged API below.

@@ -104,6 +104,15 @@ result = solve_opf(net; marginal_prices=true)
 result["marginal_prices"]["port"]
 ```
 
+Over several periods, [`solve_multiperiod_opf`](@ref) takes the same keyword
+and writes each period's prices to `result["periods"][k]["marginal_prices"]`.
+Its objective is a cost in currency, each period's cost rate times the
+period's duration, so the raw dual of a period's row is the duration times
+the snapshot price. Each period's duals are divided by its duration before
+they are reported, and a period's prices read as a snapshot's, per kWh. The
+decomposition is not offered there (see
+[Cost and applicability](#Cost-and-applicability)).
+
 ## Delivered power and nominal demand
 
 For a load, two different questions have two different answers:

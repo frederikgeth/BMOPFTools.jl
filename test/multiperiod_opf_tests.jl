@@ -218,6 +218,8 @@ end
                                     initial_energy_wh=0, final_energy_wh=3000)])
     @test !_mp_solved(r)
     @test r["termination_status"] in ("LOCALLY_INFEASIBLE", "INFEASIBLE")
+    # No energy value is read from a stop that is not a local optimum.
+    @test !haskey(r["storage"]["bess"], "energy_value_per_kwh")
 end
 
 # A four-wire feeder (test/data/case_development/feeder.json) with a dispatchable
@@ -660,4 +662,126 @@ end
     end
     # One profile describes the joint model: every period reports the same.
     @test allequal(p["opt_profile"] for p in r["periods"])
+end
+
+# ── Prices and the value of stored energy ────────────────────────────────────
+
+# Active price of one device coil in a period's marginal-price block.
+function _mp_port_price(period, kind, id; coil=1, field="active_price")
+    ports = [p for p in period["marginal_prices"]["port"]
+             if p["component_type"] == kind && p["component_id"] == id && p["coil"] == coil]
+    return only(ports)[field]
+end
+
+@testset "solve_multiperiod_opf — per-period prices, closed form" begin
+    # One bus, no network: the price of the load's power in period k is the
+    # source's energy price in that period, per kWh, whatever the period's
+    # duration. Raw duals of the joint objective would be duration × price.
+    net = _mp_bus([0.3, 0.1])
+    delete!(net, "ibr")
+    for dur in ([1.0, 1.0], [2.0, 0.5])
+        r = _mp_solve(net; duration_hours=dur, marginal_prices=true)
+        @test _mp_solved(r)
+        for (k, price) in enumerate([0.3, 0.1])
+            mp = r["periods"][k]["marginal_prices"]
+            @test mp["status"] == "assessed"
+            @test isapprox(_mp_port_price(r["periods"][k], "load", "ld"), price;
+                           rtol=_MP_CLOSED_FORM_RTOL)
+        end
+    end
+    @test !haskey(_mp_solve(net; duration_hours=1.0)["periods"][1], "marginal_prices")
+    @test_throws ArgumentError _mp_solve(net; duration_hours=1.0, marginal_prices=:decomposed)
+    @test_throws ArgumentError _mp_solve(net; duration_hours=1.0, marginal_prices=:yes)
+end
+
+@testset "solve_multiperiod_opf — prices equal the single-snapshot prices" begin
+    # Without storage the periods are independent, so each period's prices
+    # must be the prices solve_opf reports for that snapshot alone.
+    net = _mp_feeder()
+    r = _mp_solve(net; duration_hours=[1.0, 2.0, 0.5], marginal_prices=true)
+    @test _mp_solved(r)
+    for t in 1:3
+        single = solve_opf(net; optimizer=_MP_OPT, t_index=t, marginal_prices=true)
+        ref = Dict((p["component_type"], p["component_id"], p["coil"]) => p["active_price"]
+                   for p in single["marginal_prices"]["port"] if p["status"] == "assessed")
+        got = Dict((p["component_type"], p["component_id"], p["coil"]) => p["active_price"]
+                   for p in r["periods"][t]["marginal_prices"]["port"] if p["status"] == "assessed")
+        @test keys(got) == keys(ref)
+        scale = maximum(abs, values(ref))
+        @test all(isapprox(got[k], ref[k]; atol=_MP_EQUIVALENCE_RTOL * scale) for k in keys(ref))
+    end
+end
+
+@testset "solve_multiperiod_opf — value of stored energy, closed form" begin
+    # One bus, prices 0.3 then 0.1 per kWh, 1 kWh stored at the start, no end
+    # condition. The battery empties in period 1. A kWh added in period 1 is
+    # discharged in period 1 and saves 0.3; a kWh added in period 2 saves 0.1.
+    # With discharge efficiency η it delivers η kWh, so it is worth η times as much.
+    for dur in ([1.0, 1.0], [2.0, 0.5])
+        st = [MultiperiodStorage(ibr="bess", energy_capacity_wh=3000, initial_energy_wh=1000,
+                                 final_energy_wh=nothing)]
+        r = _mp_solve(_mp_bus([0.3, 0.1]); duration_hours=dur, storage=st)
+        @test _mp_solved(r)
+        value = r["storage"]["bess"]["energy_value_per_kwh"]
+        @test length(value) == 2
+        @test isapprox(value, [0.3, 0.1]; rtol=_MP_CLOSED_FORM_RTOL)
+    end
+    # Boundary: with losses, the empty battery idles in period 2. A kWh added
+    # then saves η·0.1; a kWh taken away must be charged back at 0.1/ηc. The
+    # optimum has a kink there, and any value between the two is a valid
+    # multiplier. Period 1 has no kink: η·0.3.
+    η = 0.9
+    st = [MultiperiodStorage(ibr="bess", energy_capacity_wh=3000, initial_energy_wh=1000,
+                             final_energy_wh=nothing, discharge_efficiency=η)]
+    r = _mp_solve(_mp_bus([0.3, 0.1]); duration_hours=[2.0, 0.5], storage=st)
+    @test _mp_solved(r)
+    value = r["storage"]["bess"]["energy_value_per_kwh"]
+    @test isapprox(value[1], η * 0.3; rtol=_MP_CLOSED_FORM_RTOL)
+    @test η * 0.1 * (1 - _MP_CLOSED_FORM_RTOL) <= value[2] <= 0.1 * (1 + _MP_CLOSED_FORM_RTOL)
+end
+
+# Central differences of the joint optimum. The step is small against the
+# battery's energy and the loads (kWh and kW) and large against the optimum's
+# accuracy under _MP_OPT (objective to ~1e-10 relative), so the truncation and
+# solver errors are both far below the tolerance.
+const _MP_FD_STEP_WH = 5.0
+const _MP_FD_STEP_W = 5.0
+# Measured agreement of the finite differences with the duals: ≤ 5e-10
+# relative (energy value 6e-11, load prices 4e-10 to 5e-10).
+const _MP_FD_RTOL = 1e-7
+
+@testset "solve_multiperiod_opf — prices and energy value against finite differences" begin
+    net = _mp_feeder(battery=true)
+    dur = [1.0, 2.0, 0.5]
+    storage(e0) = [MultiperiodStorage(ibr="bess", energy_capacity_wh=5000,
+        initial_energy_wh=e0, final_energy_wh=nothing,
+        charge_efficiency=0.92, discharge_efficiency=0.92)]
+    r = _mp_solve(net; duration_hours=dur, storage=storage(1000.0), marginal_prices=true)
+    @test _mp_solved(r)
+
+    # Stored energy at the start: the first balance row adds energy in
+    # period 1, which is what a higher initial energy does.
+    up = _mp_solve(net; duration_hours=dur, storage=storage(1000.0 + _MP_FD_STEP_WH))
+    dn = _mp_solve(net; duration_hours=dur, storage=storage(1000.0 - _MP_FD_STEP_WH))
+    fd_value = -(up["objective"] - dn["objective"]) / (2 * _MP_FD_STEP_WH) * 1000
+    value = r["storage"]["bess"]["energy_value_per_kwh"][1]
+    @test value > 0
+    @test isapprox(value, fd_value; rtol=_MP_FD_RTOL)
+
+    # A load coil's price in each period: the joint cost per extra kWh drawn in
+    # that period, divided by the period's duration.
+    snaps = [get_snapshot(net, t) for t in 1:3]
+    load_id = first(sort!(collect(keys(net["load"]))))
+    for k in 1:3
+        shift(δ) = begin
+            nets = deepcopy(snaps)
+            nets[k]["load"][load_id]["p_nom"][1] += δ
+            _mp_solve(nets; duration_hours=dur, storage=storage(1000.0))["objective"]
+        end
+        fd_price = (shift(_MP_FD_STEP_W) - shift(-_MP_FD_STEP_W)) /
+                   (2 * _MP_FD_STEP_W) / dur[k] * 1000
+        price = _mp_port_price(r["periods"][k], "load", load_id;
+                               field="nominal_active_price")
+        @test isapprox(price, fd_price; rtol=_MP_FD_RTOL)
+    end
 end

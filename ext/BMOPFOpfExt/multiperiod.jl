@@ -59,7 +59,13 @@ function _solve_multiperiod(nets::Vector, t_index;
                             verbose::Bool=false,
                             objective_scale=:auto,
                             model_hook!::Union{Function,Nothing}=nothing,
-                            coupling_hook!::Union{Function,Nothing}=nothing)
+                            coupling_hook!::Union{Function,Nothing}=nothing,
+                            marginal_prices::Union{Bool,Symbol}=false)
+    marginal_prices === :decomposed && throw(ArgumentError(
+        "solve_multiperiod_opf: marginal_prices=:decomposed is not supported; " *
+        "the decomposition differentiates one snapshot's objective, not the " *
+        "duration-weighted sum. Use marginal_prices=true."))
+    want_prices = _wants_marginal_prices(marginal_prices)
     T = length(nets)
     dur = BMOPFTools._multiperiod_durations(duration_hours, T)
     units = _check_multiperiod_storage(storage, nets)
@@ -83,6 +89,8 @@ function _solve_multiperiod(nets::Vector, t_index;
             scaling_policy, add_objective=false, build_spec, volt_var_watt_eps,
             softplus, droop_encoding, droop_pruning, verbose, objective_scale)
         model_hook! === nothing || model_hook!(ctx, k)
+        # This period's duals are read per hour (see `_objective_weight`).
+        ctx.extension_state[_OBJECTIVE_WEIGHT_KEY] = dur[k]
         ctx
     end
 
@@ -105,8 +113,14 @@ function _solve_multiperiod(nets::Vector, t_index;
     # variables, T times over.
     profile = _optimization_profile(model; per_unit=ctxs[1].bases !== nothing)
     reader = _has_primal_values(model) ? _primal_reader(model) : nothing
-    periods = [_extract_result(c; opt_profile=profile, reader) for c in ctxs]
+    periods = [_extract_result(c; opt_profile=profile, reader,
+                               marginal_prices=want_prices) for c in ctxs]
     solved = JuMP.has_values(model)
+    # Energy values are multipliers of a local optimum, as prices are: read
+    # them only from a solved model (an infeasible stop can return duals).
+    duals = solved && JuMP.termination_status(model) in (MOI.OPTIMAL,
+        MOI.LOCALLY_SOLVED, MOI.ALMOST_OPTIMAL, MOI.ALMOST_LOCALLY_SOLVED) &&
+        _has_duals(model)
     rates = solved ?
         [JuMP.value(BMOPFTools.generation_cost(c)) for c in ctxs] : fill(NaN, T)
     for k in 1:T
@@ -138,7 +152,7 @@ function _solve_multiperiod(nets::Vector, t_index;
         "duration_hours" => dur,
         "t_index" => t_index,
         "periods" => periods,
-        "storage" => Dict{String,Any}(b.storage.ibr => _storage_result(b, solved)
+        "storage" => Dict{String,Any}(b.storage.ibr => _storage_result(b, solved, duals)
                                       for b in built),
         "ramps" => [_ramp_result(b, solved) for b in built_ramps],
         "provenance" => provenance,
@@ -212,9 +226,11 @@ function _add_multiperiod_storage!(model, ctxs, nets, dur, s::BMOPFTools.Multipe
     s.initial_energy_wh === nothing || JuMP.fix(e[1], s.initial_energy_wh / eu; force=true)
 
     pch = pdis = nothing
+    balance = Vector{JuMP.ConstraintRef}(undef, T)
     if BMOPFTools._storage_is_lossless(s)
         for k in 1:T
-            JuMP.@constraint(model, e[k+1] == e[k] - dur[k] * (pb[k] / eu) * P[k])
+            balance[k] = JuMP.@constraint(model,
+                e[k+1] == e[k] - dur[k] * (pb[k] / eu) * P[k])
         end
     else
         ub = bound_w === nothing ? nothing : 1.0
@@ -228,7 +244,7 @@ function _add_multiperiod_storage!(model, ctxs, nets, dur, s::BMOPFTools.Multipe
             end
             JuMP.set_start_value(pch[k], 0.0); JuMP.set_start_value(pdis[k], 0.0)
             JuMP.@constraint(model, P[k] == (pw / pb[k]) * (pdis[k] - pch[k]))
-            JuMP.@constraint(model, e[k+1] == e[k] +
+            balance[k] = JuMP.@constraint(model, e[k+1] == e[k] +
                 dur[k] * (pw / eu) * (ηc * pch[k] - pdis[k] / ηd))
         end
     end
@@ -238,10 +254,19 @@ function _add_multiperiod_storage!(model, ctxs, nets, dur, s::BMOPFTools.Multipe
         JuMP.@constraint(model, e[T+1] >= s.final_energy_wh / eu)
     end
     return (storage=s, e=e, P=P, pch=pch, pdis=pdis, pb=pb, eu=eu, pw=pw,
-            bound_w=bound_w)
+            bound_w=bound_w, balance=balance)
 end
 
-function _storage_result(b, solved::Bool)
+function _has_duals(model)
+    try
+        return JuMP.has_duals(model)
+    catch err
+        _rethrow_fatal(err)
+        return false
+    end
+end
+
+function _storage_result(b, solved::Bool, duals::Bool=false)
     s = b.storage
     out = Dict{String,Any}(
         "ibr" => s.ibr,
@@ -258,6 +283,14 @@ function _storage_result(b, solved::Bool)
     end
     out["energy_wh"] = JuMP.value.(b.e) .* b.eu
     out["power_w"] = [JuMP.value(b.P[k]) * b.pb[k] for k in eachindex(b.P)]
+    if duals
+        # Row k is e[k+1] - e[k] - (energy moved in period k) == 0 in units of
+        # the capacity. Raising its right-hand side by ε puts ε·capacity Wh
+        # into the store during period k, so ∂cost/∂Wh = dual/capacity
+        # (minimization); its value is the cost saved, the negative of that.
+        out["energy_value_per_kwh"] =
+            [-1000.0 * JuMP.dual(row) / b.eu for row in b.balance]
+    end
     if b.pch === nothing
         out["status"] = "lossless"
         out["max_simultaneous_w"] = 0.0

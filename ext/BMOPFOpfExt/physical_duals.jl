@@ -341,6 +341,15 @@ function _physical_row_scale(ctx::OpfContext, decl)
     throw(ArgumentError("unsupported DC row unit $(decl.unit)"))
 end
 
+# A context whose terms enter a shared objective with a weight reports its
+# duals per unit of its own terms: the sensitivity of the shared objective
+# divided by the weight. `solve_multiperiod_opf` weights each period's cost
+# rate by the period's duration, so a period's duals and prices come out per
+# hour, as for a single snapshot. A context without a recorded weight has 1.
+const _OBJECTIVE_WEIGHT_KEY = :BMOPFToolsObjectiveWeight
+_objective_weight(ctx::OpfContext) =
+    Float64(get(ctx.extension_state, _OBJECTIVE_WEIGHT_KEY, 1.0))
+
 # The factor that turns the raw dual of `key` into ∂f*/∂b_SI, or `nothing`
 # when the family has no declared conversion. Shared with the marginal prices,
 # so both read every dual through one conversion. The caller has checked that
@@ -350,7 +359,7 @@ function _physical_dual_factor(ctx::OpfContext, key::BMOPFTools.OpfModelKey)
     decl === nothing && return nothing
     sense_sign = JuMP.objective_sense(ctx.model) == MOI.MAX_SENSE ? -1.0 : 1.0
     return sense_sign / (_row_scale(ctx.model, _semantic_constraint(ctx, key)) *
-                         _physical_row_scale(ctx, decl))
+                         _physical_row_scale(ctx, decl) * _objective_weight(ctx))
 end
 
 const _PHYSICAL_DUAL_UNIT_LABEL = Dict(
@@ -407,7 +416,7 @@ function BMOPFTools.opf_physical_dual(ctx::OpfContext,
     # unscaled: its dual is the stamped dual divided by σ. Other rows carry no
     # recorded scale (σ = 1).
     raw = raw isa AbstractVector ? raw : raw / _row_scale(model, cref)
-    scale = _physical_row_scale(ctx, decl)
+    scale = _physical_row_scale(ctx, decl) * _objective_weight(ctx)
     sense_sign = sense == MOI.MIN_SENSE ? 1.0 : -1.0
     value = raw isa AbstractVector ? sense_sign .* Float64.(raw) ./ scale :
             sense_sign * Float64(raw) / scale
