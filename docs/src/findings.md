@@ -680,6 +680,28 @@ its network. See [`SolutionReport`](@ref) and [`render_solution`](@ref).
 | `W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION` | W | The certificate holds on a region around the no-load coil voltages, which then holds exactly one solution, but the solved point lies outside every such region, by more than `certificate_exclusion_margin` beyond the certified solution. If the solved point solves the equations, it is a different solution from the one connected to no load, for example a low-voltage solution. The feasibility status is unchanged. |
 | `I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE` | I | The sufficient condition does not hold, with the solved point inside, on any region tried (the radii of `certificate_grid` around the no-load coil voltages, and the shifted regions), or it holds but the solved point lies just outside every valid region, within `certificate_exclusion_margin` of the certified solution. Inconclusive: it does not show that the network has no operating point, nor that the solved point is not the intended one (PSK-000021). |
 
+## MP — multiperiod coupling
+
+Produced by [`profile_multiperiod_solution`](@ref) when checking a
+[`solve_multiperiod_opf`](@ref) result across its periods; each period is also
+profiled on its own with the `SOL` codes above. Every quantity is recomputed
+from the periods' SI device powers, the result's `duration_hours` and the
+caller's [`MultiperiodStorage`](@ref) and [`MultiperiodRamp`](@ref) values.
+Energies are compared at `solution.bound_violation_rtol` of the storage
+capacity with `solution.bound_violation_abs` (Wh) as a floor; powers and ramp
+changes at `solution.power_bound_abs` (W) plus `solution.bound_violation_rtol`
+of the limit.
+
+| Code | Sev | Trigger & rationale |
+|---|---|---|
+| `E.MP.ENERGY_RECURSION` | E | A storage unit's reported energy trajectory differs from the one recomputed from its IBR's power in each period and the period durations (`detail.kind = "trajectory"`), or, for efficiencies below 1, its reported discharge minus charge power differs from the IBR's power in a period (`detail.kind = "power_split"`). The reported energy does not follow from the reported dispatch. |
+| `E.MP.ENERGY_BOUND` | E | The recomputed stored energy at the start of a period, or at the end of the horizon, lies outside the unit's `[min_energy_wh, energy_capacity_wh]` band. `detail.index` is the position in the `T + 1` trajectory. |
+| `E.MP.ENERGY_END_CONDITION` | E | The recomputed trajectory starts away from the declared `initial_energy_wh`, ends away from its start under a cyclic condition, or ends below the required `final_energy_wh` (`detail.condition` is `start`, `cyclic` or `final`). |
+| `W.MP.SIMULTANEOUS_CHARGE` | W | A storage unit with efficiencies below 1 is reported charging and discharging in the same period, both above `solution.power_bound_abs`. The split of the injection into charge and discharge powers is a relaxation that allows this when wasting energy lowers the cost, for example under a negative price. The schedule cannot be realized as reported; the feasibility status is unchanged. |
+| `E.MP.RAMP_VIOLATION` | E | A device's total active power changes between consecutive periods (or from its declared initial power into the first period) by more than its ramp rate times the time between the period midpoints, half the sum of their durations (the first period's duration for the initial step). |
+| `I.MP.RAMP_ACTIVE` | I | A device's power change is within `solution.active_fraction` of its ramp limit: the limit binds. |
+| `W.MP.UNASSESSED` | W | A cross-period check could not be made: the result has no positive duration for each period (`detail.reason = "duration_hours"`), a device is missing from a period result (`device_missing`), or the result reports no energy trajectory or charge/discharge split for a storage unit (`energy_missing`, `split_missing`). The verdict is indeterminate; missing data are not taken as checks passed. |
+
 ## DER — distributed-energy-resource augmentation
 
 | Code | Sev | Trigger & rationale |

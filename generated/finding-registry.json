@@ -3528,6 +3528,76 @@
       ]
     },
     {
+      "code": "E.MP.ENERGY_RECURSION",
+      "severity": "ERROR",
+      "namespace": "MP",
+      "catalogue_section": "MP",
+      "section_title": "multiperiod coupling",
+      "meaning": "A storage unit's reported energy trajectory differs from the one recomputed from its IBR's power in each period and the period durations (`detail.kind = \"trajectory\"`), or, for efficiencies below 1, its reported discharge minus charge power differs from the IBR's power in a period (`detail.kind = \"power_split\"`). The reported energy does not follow from the reported dispatch.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "E.MP.ENERGY_BOUND",
+      "severity": "ERROR",
+      "namespace": "MP",
+      "catalogue_section": "MP",
+      "section_title": "multiperiod coupling",
+      "meaning": "The recomputed stored energy at the start of a period, or at the end of the horizon, lies outside the unit's `[min_energy_wh, energy_capacity_wh]` band. `detail.index` is the position in the `T + 1` trajectory.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "E.MP.ENERGY_END_CONDITION",
+      "severity": "ERROR",
+      "namespace": "MP",
+      "catalogue_section": "MP",
+      "section_title": "multiperiod coupling",
+      "meaning": "The recomputed trajectory starts away from the declared `initial_energy_wh`, ends away from its start under a cyclic condition, or ends below the required `final_energy_wh` (`detail.condition` is `start`, `cyclic` or `final`).",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.MP.SIMULTANEOUS_CHARGE",
+      "severity": "WARNING",
+      "namespace": "MP",
+      "catalogue_section": "MP",
+      "section_title": "multiperiod coupling",
+      "meaning": "A storage unit with efficiencies below 1 is reported charging and discharging in the same period, both above `solution.power_bound_abs`. The split of the injection into charge and discharge powers is a relaxation that allows this when wasting energy lowers the cost, for example under a negative price. The schedule cannot be realized as reported; the feasibility status is unchanged.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "E.MP.RAMP_VIOLATION",
+      "severity": "ERROR",
+      "namespace": "MP",
+      "catalogue_section": "MP",
+      "section_title": "multiperiod coupling",
+      "meaning": "A device's total active power changes between consecutive periods (or from its declared initial power into the first period) by more than its ramp rate times the time between the period midpoints, half the sum of their durations (the first period's duration for the initial step).",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "I.MP.RAMP_ACTIVE",
+      "severity": "INFO",
+      "namespace": "MP",
+      "catalogue_section": "MP",
+      "section_title": "multiperiod coupling",
+      "meaning": "A device's power change is within `solution.active_fraction` of its ramp limit: the limit binds.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.MP.UNASSESSED",
+      "severity": "WARNING",
+      "namespace": "MP",
+      "catalogue_section": "MP",
+      "section_title": "multiperiod coupling",
+      "meaning": "A cross-period check could not be made: the result has no positive duration for each period (`detail.reason = \"duration_hours\"`), a device is missing from a period result (`device_missing`), or the result reports no energy trajectory or charge/discharge split for a storage unit (`energy_missing`, `split_missing`). The verdict is indeterminate; missing data are not taken as checks passed.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
       "code": "W.DER.NO_CANDIDATES",
       "severity": "WARNING",
       "namespace": "DER",

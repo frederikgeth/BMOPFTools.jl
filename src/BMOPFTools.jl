@@ -1322,6 +1322,7 @@ include("infeasibility/solve_guidance.jl")
 
 include("augmentation.jl")
 include("multiperiod.jl")
+include("multiperiod_profile.jl")
 
 # ---------------------------------------------------------------------------
 # Top-level entry points
