@@ -116,7 +116,11 @@ function _solve_multiperiod(nets::Vector, t_index;
     periods = [_extract_result(c; opt_profile=profile, reader,
                                marginal_prices=want_prices) for c in ctxs]
     solved = JuMP.has_values(model)
-    duals = solved && _has_duals(model)
+    # Energy values are multipliers of a local optimum, as prices are: read
+    # them only from a solved model (an infeasible stop can return duals).
+    duals = solved && JuMP.termination_status(model) in (MOI.OPTIMAL,
+        MOI.LOCALLY_SOLVED, MOI.ALMOST_OPTIMAL, MOI.ALMOST_LOCALLY_SOLVED) &&
+        _has_duals(model)
     rates = solved ?
         [JuMP.value(BMOPFTools.generation_cost(c)) for c in ctxs] : fill(NaN, T)
     for k in 1:T

@@ -218,6 +218,8 @@ end
                                     initial_energy_wh=0, final_energy_wh=3000)])
     @test !_mp_solved(r)
     @test r["termination_status"] in ("LOCALLY_INFEASIBLE", "INFEASIBLE")
+    # No energy value is read from a stop that is not a local optimum.
+    @test !haskey(r["storage"]["bess"], "energy_value_per_kwh")
 end
 
 # A four-wire feeder (test/data/case_development/feeder.json) with a dispatchable
