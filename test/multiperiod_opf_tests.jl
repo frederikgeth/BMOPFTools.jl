@@ -785,3 +785,36 @@ const _MP_FD_RTOL = 1e-7
         @test isapprox(price, fd_price; rtol=_MP_FD_RTOL)
     end
 end
+
+@testset "solve_multiperiod_opf — prices read from shared scans" begin
+    # The driver scans the joint model once for weakly active limits and
+    # passes the result to every period's price pass. The public
+    # opf_marginal_prices scans per call; on the same contexts both must give
+    # the same report.
+    captured = Ref{Any}(nothing)
+    net = _mp_feeder(battery=true)
+    bat = [MultiperiodStorage(ibr="bess", energy_capacity_wh=5000, initial_energy_wh=1000,
+                              charge_efficiency=0.92, discharge_efficiency=0.92)]
+    hook = (model, ctxs) -> (captured[] = ctxs; nothing)
+    r = _mp_solve(net; duration_hours=[1.0, 2.0, 0.5], storage=bat, marginal_prices=true,
+                  coupling_hook! = hook)
+    @test _mp_solved(r)
+    for (k, ctx) in enumerate(captured[])
+        ref = opf_marginal_prices(ctx)
+        got = r["periods"][k]["marginal_prices"]
+        @test got["status"] == string(ref.status)
+        @test got["self_checks"]["n_weakly_active"] == ref.self_checks["n_weakly_active"]
+        @test sort([f["code"] for f in got["findings"]]) == sort([f.code for f in ref.findings])
+        @test [p["active_price"] for p in got["port"]] ==
+              [p.active_price for p in ref.port_prices]
+    end
+    # A coupling hook may add to the objective, so the periods are priced on
+    # a custom objective there; with the default objective, on generation cost.
+    @test all(p["marginal_prices"]["objective_kind"] == "custom" for p in r["periods"])
+    plain = _mp_solve(net; duration_hours=[1.0, 2.0, 0.5], storage=bat, marginal_prices=true)
+    for p in plain["periods"]
+        @test p["marginal_prices"]["objective_kind"] == "generation_cost"
+        @test !any(f -> f["code"] == "I.PRICE.OBJECTIVE_NOT_PURE_COST",
+                   p["marginal_prices"]["findings"])
+    end
+end

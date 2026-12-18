@@ -3445,7 +3445,8 @@ function BMOPFTools.extract_result(ctx::OpfContext;
     return _extract_result(ctx; solution_hook!, marginal_prices, duals)
 end
 
-# `opt_profile` and `reader` (a `_PrimalReader`) cover the whole model. A
+# `opt_profile`, `reader` (a `_PrimalReader`) and `weak_activity` (see
+# `_price_weak_activity`) cover the whole model. A
 # caller that extracts several contexts of one shared model builds each once
 # and passes it in; otherwise every context would rescan every row and
 # variable of the model, and extraction would grow with the square of the
@@ -3455,7 +3456,8 @@ function _extract_result(ctx::OpfContext;
                          marginal_prices::Union{Bool,Symbol}=false,
                          duals::Bool=false,
                          opt_profile::Union{Dict{String,Any},Nothing}=nothing,
-                         reader::Union{_PrimalReader,Nothing}=nothing)
+                         reader::Union{_PrimalReader,Nothing}=nothing,
+                         weak_activity::Union{Vector{String},Nothing}=nothing)
     BMOPFTools.opf_stage_completed(ctx, :kcl) || throw(ArgumentError(
         "enforce_kcl! was never called on this staged OPF context. " *
         "$_KCL_SKIPPED_MESSAGE Call `enforce_kcl!(ctx)` before optimizing, " *
@@ -3466,8 +3468,8 @@ function _extract_result(ctx::OpfContext;
     _run_result_extractors!(ctx, result)
     solution_hook! === nothing || solution_hook!(ctx, result)
     _wants_marginal_prices(marginal_prices) && (result["marginal_prices"] =
-        _marginal_prices_dict(BMOPFTools.opf_marginal_prices(ctx;
-            decompose=marginal_prices === :decomposed)))
+        _marginal_prices_dict(_opf_marginal_prices(ctx;
+            decompose=marginal_prices === :decomposed, weak_activity)))
     duals && (result["duals"] = BMOPFTools.opf_physical_duals(ctx))
     per_unit = ctx.bases !== nothing
     result["opt_profile"] = opt_profile === nothing ?

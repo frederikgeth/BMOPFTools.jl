@@ -91,7 +91,15 @@ _price_finding(severity, code, message; component_type::Symbol=:network,
 # A registered generation-cost expression says what the cost is, not what was
 # minimized: a staged caller can scale it, add to it, or sum several snapshots.
 # The objective is the generation cost only if it is that expression.
+# A context built into a shared objective cannot be compared with that
+# objective directly; its builder records the kind instead (see
+# `solve_multiperiod_opf`, which records `:generation_cost` when each period
+# enters only through its duration-weighted generation cost).
+const _OBJECTIVE_KIND_KEY = :BMOPFToolsObjectiveKind
+
 function _price_objective_kind(ctx::OpfContext)
+    recorded = get(ctx.extension_state, _OBJECTIVE_KIND_KEY, nothing)
+    recorded === nothing || return recorded::Symbol
     families = Set(key.family for key in keys(ctx.objects)
                    if key.kind == :objective)
     :composed in families && return :composed
@@ -144,6 +152,30 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
         active_tolerance::Real=1e-7, dual_tolerance::Real=1e-7,
         self_check_tolerance::Real=1e-6, decompose::Bool=false,
         decomposition_tolerance::Real=1e-7, settlement_tolerance::Real=1e-6)
+    return _opf_marginal_prices(ctx; ports, min_port_voltage, active_tolerance,
+        dual_tolerance, self_check_tolerance, decompose, decomposition_tolerance,
+        settlement_tolerance)
+end
+
+# The active inequality rows of `model` whose multiplier vanishes, as the
+# price report's sensitivity gate reads them. It scans every row of the model,
+# so a caller pricing several contexts of one shared model computes it once
+# and passes it to `_opf_marginal_prices` as `weak_activity`.
+function _price_weak_activity(model; active_tolerance::Real=1e-7,
+                              dual_tolerance::Real=1e-7)
+    _, _, weak, _, _, _ = _constraint_activity(model;
+        active_tolerance=Float64(active_tolerance),
+        transition_tolerance=max(1e-5, 10 * Float64(active_tolerance)),
+        dual_tolerance=Float64(dual_tolerance))
+    return weak
+end
+
+function _opf_marginal_prices(ctx::OpfContext;
+        ports=:devices, min_port_voltage::Real=0.1,
+        active_tolerance::Real=1e-7, dual_tolerance::Real=1e-7,
+        self_check_tolerance::Real=1e-6, decompose::Bool=false,
+        decomposition_tolerance::Real=1e-7, settlement_tolerance::Real=1e-6,
+        weak_activity::Union{Vector{String},Nothing}=nothing)
     ctx.lifecycle[] == :kcl_finalized || throw(ArgumentError(
         "opf_marginal_prices needs the KCL rows; call enforce_kcl! and solve first"))
     0.0 < min_port_voltage < 1.0 || throw(ArgumentError(
@@ -442,10 +474,8 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
             "The solver reported $(status); the duals are not converged multipliers.";
             detail=Dict{String,Any}("termination_status" => string(status))))
     end
-    _, _, weak, _, _, _ = _constraint_activity(model;
-        active_tolerance=Float64(active_tolerance),
-        transition_tolerance=max(1e-5, 10 * Float64(active_tolerance)),
-        dual_tolerance=Float64(dual_tolerance))
+    weak = weak_activity !== nothing ? weak_activity :
+        _price_weak_activity(model; active_tolerance, dual_tolerance)
     blocking = [name for (name, record) in ctx.differentiability_annotations
                 if record.blocking]
     if !isempty(weak) || !isempty(blocking)
