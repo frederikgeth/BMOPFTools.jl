@@ -100,7 +100,12 @@ function _solve_multiperiod(nets::Vector, t_index;
 
     BMOPFTools.optimize_opf!(ctxs...)
 
-    periods = [BMOPFTools.extract_result(c) for c in ctxs]
+    # One profile and one read of the primal values of the joint model, shared
+    # by every period: per period, each would scan all T periods' rows and
+    # variables, T times over.
+    profile = _optimization_profile(model; per_unit=ctxs[1].bases !== nothing)
+    reader = _has_primal_values(model) ? _primal_reader(model) : nothing
+    periods = [_extract_result(c; opt_profile=profile, reader) for c in ctxs]
     solved = JuMP.has_values(model)
     rates = solved ?
         [JuMP.value(BMOPFTools.generation_cost(c)) for c in ctxs] : fill(NaN, T)

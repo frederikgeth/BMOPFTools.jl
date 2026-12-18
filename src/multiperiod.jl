@@ -294,7 +294,9 @@ Returns a `Dict{String,Any}` with:
   `nothing` for the vector form)
 - `"periods"` — one ordinary snapshot result per period, as `solve_opf` returns
   it; its `"objective"` is that period's generation cost rate (currency/hour),
-  so it reads as a snapshot result
+  so it reads as a snapshot result. Its `"opt_profile"` describes the joint
+  model (variable and row counts, iterations, active limits of every period),
+  the same in every period
 - `"storage"` — per storage id: `"energy_wh"` (`T + 1` values, start of each
   period then the end of the last), `"power_w"` (net discharge per period),
   `"charge_w"`/`"discharge_w"` (split model only), `"max_simultaneous_w"`, and
