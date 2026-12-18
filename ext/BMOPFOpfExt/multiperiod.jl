@@ -44,6 +44,7 @@ const _MP_SIMULTANEOUS_ATOL_W = 1e-3
 function _solve_multiperiod(nets::Vector, t_index;
                             duration_hours,
                             storage=(),
+                            ramps=(),
                             optimizer=_default_optimizer(),
                             per_unit::Bool=true,
                             s_base::Float64=1e6,
@@ -62,6 +63,7 @@ function _solve_multiperiod(nets::Vector, t_index;
     T = length(nets)
     dur = BMOPFTools._multiperiod_durations(duration_hours, T)
     units = _check_multiperiod_storage(storage, nets)
+    ramp_limits = _check_multiperiod_ramps(ramps, nets)
 
     _check_objective_scale_mode(objective_scale)
     model = JuMP.Model(_with_objective_scaling(optimizer, objective_scale))
@@ -85,6 +87,7 @@ function _solve_multiperiod(nets::Vector, t_index;
     end
 
     built = [_add_multiperiod_storage!(model, ctxs, nets, dur, s) for s in units]
+    built_ramps = [_add_multiperiod_ramp!(model, ctxs, nets, dur, r) for r in ramp_limits]
 
     objective = JuMP.@expression(model,
         sum(dur[k] * BMOPFTools.generation_cost(ctxs[k]) for k in 1:T))
@@ -132,6 +135,7 @@ function _solve_multiperiod(nets::Vector, t_index;
         "periods" => periods,
         "storage" => Dict{String,Any}(b.storage.ibr => _storage_result(b, solved)
                                       for b in built),
+        "ramps" => [_ramp_result(b, solved) for b in built_ramps],
         "provenance" => provenance,
     )
 end
@@ -264,5 +268,146 @@ function _storage_result(b, solved::Bool)
                         _MP_SIMULTANEOUS_RTOL * something(b.bound_w, 0.0))
         out["status"] = sim <= threshold ? "exact" : "simultaneous"
     end
+    return out
+end
+
+# ── Device active power ──────────────────────────────────────────────────────
+# The same per-phase terms `_generation_cost_expr` prices (objective.jl):
+# Δv·c over the device's phase positions, referenced to its neutral (or, for a
+# DELTA generator, to the next terminal).
+
+_ramp_collection(kind::Symbol) = kind === :generator ? "generator" :
+    kind === :ibr ? "ibr" : "voltage_source"
+
+function BMOPFTools.opf_device_active_power(ctx::OpfContext, kind::Symbol, id::AbstractString)
+    id = String(id)
+    kind in BMOPFTools._RAMP_KINDS || throw(ArgumentError(
+        "opf_device_active_power: kind must be one of " *
+        "$(join(repr.(BMOPFTools._RAMP_KINDS), ", ")), got $(repr(kind))"))
+    kind === :ibr && return _ibr_total_active_power(ctx, id)
+    dev = get(get(ctx.net, _ramp_collection(kind), Dict()), id, nothing)
+    dev isa Dict || throw(ArgumentError(
+        "opf_device_active_power: no $(_ramp_collection(kind)) '$id' in the model"))
+    model = ctx.model
+    vr = ctx.vars[:vr]; vi = ctx.vars[:vi]
+    nlabels = BMOPFTools._neutral_labels(ctx.net)
+    bus = get(dev, "bus", "")
+    tm = Vector{String}(get(dev, "terminal_map", String[]))
+    cfg = get(dev, "configuration", "WYE")
+    dv(t_ph, t_ref) = t_ref === nothing ? (vr[(bus, t_ph)], vi[(bus, t_ph)]) :
+        (@expression(model, vr[(bus, t_ph)] - vr[(bus, t_ref)]),
+         @expression(model, vi[(bus, t_ph)] - vi[(bus, t_ref)]))
+    P = JuMP.QuadExpr()
+    if kind === :generator
+        cr = ctx.vars[:crg]; ci = ctx.vars[:cig]
+        ph_pos, n_pos = _generator_positions(tm, cfg, nlabels)
+        t_n = n_pos === nothing ? nothing : tm[n_pos]
+        for (idx, ph) in enumerate(ph_pos)
+            t_ref = cfg == "DELTA" ? tm[(ph % length(tm)) + 1] : t_n
+            dvr, dvi = dv(tm[ph], t_ref)
+            JuMP.add_to_expression!(P, @expression(model,
+                dvr * cr[(id, idx)] + dvi * ci[(id, idx)]))
+        end
+    else
+        cfg in ("WYE", "SINGLE_PHASE") || throw(ArgumentError(
+            "opf_device_active_power: voltage source '$id' has configuration " *
+            "$cfg; only WYE and SINGLE_PHASE are supported"))
+        cr = ctx.vars[:cr_src]; ci = ctx.vars[:ci_src]
+        ph_pos = _phase_positions(tm, nlabels)
+        n_pos = _neutral_pos(tm, nlabels)
+        t_n = n_pos !== nothing ? tm[n_pos] :
+            BMOPFTools._declared_bus_neutral(BMOPFTools._terminal_roles(ctx.net),
+                get(get(ctx.net, "bus", Dict()), bus, nothing))
+        for (idx, ph) in enumerate(ph_pos)
+            dvr, dvi = dv(tm[ph], t_n)
+            JuMP.add_to_expression!(P, @expression(model,
+                dvr * cr[(id, idx)] + dvi * ci[(id, idx)]))
+        end
+    end
+    return P
+end
+
+# ── Ramp limits ──────────────────────────────────────────────────────────────
+
+function _check_multiperiod_ramps(ramps, nets)
+    out = BMOPFTools.MultiperiodRamp[]
+    for r in ramps
+        r isa BMOPFTools.MultiperiodRamp || throw(ArgumentError(
+            "solve_multiperiod_opf: `ramps` entries must be MultiperiodRamp, " *
+            "got $(typeof(r))"))
+        any(o -> o.kind === r.kind && o.device == r.device, out) && throw(ArgumentError(
+            "solve_multiperiod_opf: more than one ramp limit on $(r.kind) '$(r.device)'"))
+        coll = _ramp_collection(r.kind)
+        for (k, n) in enumerate(nets)
+            dev = get(get(n, coll, Dict()), r.device, nothing)
+            dev isa Dict || throw(ArgumentError(
+                "solve_multiperiod_opf: ramp device $coll '$(r.device)' is not in period $k"))
+            if r.kind === :voltage_source
+                cfg = get(dev, "configuration", "WYE")
+                cfg in ("WYE", "SINGLE_PHASE") || throw(ArgumentError(
+                    "solve_multiperiod_opf: ramp on voltage source '$(r.device)' " *
+                    "with configuration $cfg is not supported"))
+            end
+        end
+        push!(out, r)
+    end
+    return out
+end
+
+# A power scale for a device's ramp rows (W): its apparent-power rating or its
+# largest active-power limit, else 1 kW. Only the conditioning of the rows
+# depends on it.
+function _device_power_scale_w(dev::Dict)
+    smax = get(dev, "s_max", nothing)
+    smax isa AbstractVector && !isempty(smax) && return sum(abs, Float64.(smax))
+    lims = Float64[]
+    for key in ("p_max", "p_min")
+        v = get(dev, key, nothing)
+        v isa AbstractVector && append!(lims, abs.(Float64.(v)))
+        v isa Real && push!(lims, abs(Float64(v)))
+    end
+    s = isempty(lims) ? 0.0 : sum(lims) / (length(lims) > 1 ? 2 : 1)
+    return s > 0 ? s : 1e3
+end
+
+function _add_multiperiod_ramp!(model, ctxs, nets, dur, r::BMOPFTools.MultiperiodRamp)
+    T = length(ctxs)
+    coll = _ramp_collection(r.kind)
+    dev1 = nets[1][coll][r.device]
+    bus = String(dev1["bus"])
+    pb = [Float64(BMOPFTools.opf_coordinate_bases(c, bus).power) for c in ctxs]
+    ref = _device_power_scale_w(dev1)
+    # One variable per period for the device's power in units of `ref` watts,
+    # so the ramp rows are linear and O(1) whatever the network's power base.
+    p = JuMP.@variable(model, [1:T], base_name = "mp_ramp_p_$(r.kind)_$(r.device)")
+    for k in 1:T
+        expr = BMOPFTools.opf_device_active_power(ctxs[k], r.kind, r.device)
+        JuMP.@constraint(model, p[k] == (pb[k] / ref) * expr)
+    end
+    τ = [k == 0 ? dur[1] : (dur[k] + dur[k+1]) / 2 for k in 0:T-1]
+    rows!(Δ, τk) = begin
+        r.up_w_per_h === nothing || JuMP.@constraint(model, Δ <= r.up_w_per_h * τk / ref)
+        r.down_w_per_h === nothing || JuMP.@constraint(model, -Δ <= r.down_w_per_h * τk / ref)
+    end
+    r.initial_power_w === nothing || rows!(p[1] - r.initial_power_w / ref, τ[1])
+    for k in 1:T-1
+        rows!(p[k+1] - p[k], τ[k+1])
+    end
+    return (ramp=r, p=p, ref=ref, τ=τ)
+end
+
+function _ramp_result(b, solved::Bool)
+    r = b.ramp
+    out = Dict{String,Any}(
+        "kind" => string(r.kind), "device" => r.device,
+        "up_w_per_h" => r.up_w_per_h, "down_w_per_h" => r.down_w_per_h,
+        "initial_power_w" => r.initial_power_w,
+        "interval_hours" => r.initial_power_w === nothing ? b.τ[2:end] : b.τ,
+    )
+    solved || return out
+    P = JuMP.value.(b.p) .* b.ref
+    out["power_w"] = P
+    out["change_w"] = r.initial_power_w === nothing ? diff(P) :
+        diff(vcat(r.initial_power_w, P))
     return out
 end

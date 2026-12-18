@@ -353,3 +353,141 @@ end
     @test Float64.(back["storage"]["bess"]["energy_wh"]) == r["storage"]["bess"]["energy_wh"]
     @test length(back["periods"]) == 2
 end
+
+# ── Ramp limits ──────────────────────────────────────────────────────────────
+
+# One bus: a stiff source at 0.2/kWh, a constant 4 kW load on phase a, and a
+# cheaper single-phase generator (0.1/kWh, up to 4 kW, ceiling scaled by the
+# `avail` profile). Without a ramp limit the generator runs at its ceiling in
+# every period, and the source supplies (or is credited for) the rest, so each
+# ramp case below has a hand-computed optimum.
+function _mp_gen_bus(avail; load=[1.0, 1.0], gen_cost=0.1)
+    parse_bmopf("""
+    {"bus":{"src":{"terminal_names":["a","b","c","n"],"perfectly_grounded_terminals":["n"]}},
+     "voltage_source":{"grid":{"bus":"src","terminal_map":["a","b","c"],
+       "v_magnitude":[230.0,230.0,230.0],"v_angle":[0.0,-2.0944,2.0944],
+       "cost":[0.2,0.2,0.2]}},
+     "load":{"ld":{"bus":"src","terminal_map":["a","n"],"configuration":"WYE",
+       "p_nom":[4000.0],"q_nom":[0.0],"time_series":{"p_nom":"load"}}},
+     "generator":{"g":{"bus":"src","terminal_map":["a","n"],"configuration":"WYE",
+       "p_min":[0.0],"p_max":[4000.0],"q_min":[0.0],"q_max":[0.0],
+       "cost":[$gen_cost],"time_series":{"p_max":"avail"}}},
+     "time_series":{"avail":{"values":$(avail)},"load":{"values":$(load)}}}
+    """; from_string=true)
+end
+
+_mp_gen_p(r) = [sum(ph["pg"] for ph in values(p["generator"]["g"])) for p in r["periods"]]
+
+@testset "MultiperiodRamp — constructor domain" begin
+    r = MultiperiodRamp(device="g", kind=:generator, up_w_per_h=10)
+    @test r.down_w_per_h === nothing && r.initial_power_w === nothing
+    for kw in [(device="g", kind=:load, up_w_per_h=1),
+               (device="", kind=:generator, up_w_per_h=1),
+               (device="g", kind=:generator),
+               (device="g", kind=:generator, up_w_per_h=-1),
+               (device="g", kind=:generator, down_w_per_h=Inf),
+               (device="g", kind=:generator, up_w_per_h=1, initial_power_w=NaN)]
+        @test_throws ArgumentError MultiperiodRamp(; kw...)
+    end
+end
+
+@testset "solve_multiperiod_opf — closed-form ramp limits" begin
+    up = MultiperiodRamp(device="g", kind=:generator, up_w_per_h=1500)
+    down = MultiperiodRamp(device="g", kind=:generator, down_w_per_h=1500)
+
+    # Unconstrained reference: ceiling 1 kW then 4 kW, the generator follows it:
+    # cost = (0.1·1 + 0.2·3) + (0.1·4 + 0.2·0) = 1.1.
+    r = _mp_solve(_mp_gen_bus([0.25, 1.0]); duration_hours=1.0)
+    @test isapprox(r["objective"], 1.1; rtol=_MP_CLOSED_FORM_RTOL)
+    @test isempty(r["ramps"])
+
+    # Up-ramp 1.5 kW/h over a 1 h step: 1 kW then 2.5 kW,
+    # cost = (0.1·1 + 0.2·3) + (0.1·2.5 + 0.2·1.5) = 1.25.
+    r = _mp_solve(_mp_gen_bus([0.25, 1.0]); duration_hours=1.0, ramps=[up])
+    @test _mp_solved(r)
+    @test isapprox(r["objective"], 1.25; rtol=_MP_CLOSED_FORM_RTOL)
+    @test isapprox(_mp_gen_p(r), [1000.0, 2500.0]; rtol=_MP_CLOSED_FORM_RTOL)
+    rr = only(r["ramps"])
+    @test rr["kind"] == "generator" && rr["device"] == "g"
+    @test isapprox(rr["power_w"], _mp_gen_p(r); rtol=_MP_CLOSED_FORM_RTOL)
+    @test isapprox(rr["change_w"], [1500.0]; rtol=_MP_CLOSED_FORM_RTOL)
+    @test rr["interval_hours"] == [1.0]
+
+    # Down-ramp: the ceiling falls to 1 kW, so the first period may run at
+    # most 2.5 kW: cost = (0.1·2.5 + 0.2·1.5) + (0.1·1 + 0.2·3) = 1.25.
+    r = _mp_solve(_mp_gen_bus([1.0, 0.25]); duration_hours=1.0, ramps=[down])
+    @test isapprox(r["objective"], 1.25; rtol=_MP_CLOSED_FORM_RTOL)
+    @test isapprox(_mp_gen_p(r), [2500.0, 1000.0]; rtol=_MP_CLOSED_FORM_RTOL)
+    # The up-only limit does not bind on a falling ceiling.
+    r = _mp_solve(_mp_gen_bus([1.0, 0.25]); duration_hours=1.0, ramps=[up])
+    @test isapprox(_mp_gen_p(r), [4000.0, 1000.0]; rtol=_MP_CLOSED_FORM_RTOL)
+
+    # Unequal durations 0.5 h and 1.5 h: the step spans (0.5 + 1.5)/2 = 1 h
+    # between period midpoints, so the generator again reaches 2.5 kW:
+    # cost = 0.5·(0.1·1 + 0.2·3) + 1.5·(0.1·2.5 + 0.2·1.5) = 1.175.
+    r = _mp_solve(_mp_gen_bus([0.25, 1.0]); duration_hours=[0.5, 1.5], ramps=[up])
+    @test isapprox(r["objective"], 1.175; rtol=_MP_CLOSED_FORM_RTOL)
+    @test isapprox(_mp_gen_p(r), [1000.0, 2500.0]; rtol=_MP_CLOSED_FORM_RTOL)
+    @test only(r["ramps"])["interval_hours"] == [1.0]
+
+    # Initial power 0 W with a full ceiling: 1.5 kW, then 3 kW:
+    # cost = (0.1·1.5 + 0.2·2.5) + (0.1·3 + 0.2·1) = 1.15.
+    r = _mp_solve(_mp_gen_bus([1.0, 1.0]); duration_hours=1.0,
+        ramps=[MultiperiodRamp(device="g", kind=:generator, up_w_per_h=1500,
+                               initial_power_w=0)])
+    @test isapprox(r["objective"], 1.15; rtol=_MP_CLOSED_FORM_RTOL)
+    @test isapprox(_mp_gen_p(r), [1500.0, 3000.0]; rtol=_MP_CLOSED_FORM_RTOL)
+    rr = only(r["ramps"])
+    @test isapprox(rr["change_w"], [1500.0, 1500.0]; rtol=_MP_CLOSED_FORM_RTOL)
+    @test rr["interval_hours"] == [1.0, 1.0]
+
+    # A voltage-source ramp. The generator now costs 0.5/kWh, so the source
+    # (0.2) serves the load (1 kW then 4 kW) unless its import may rise only
+    # 1.5 kW/h; the generator covers the remaining 1.5 kW:
+    # cost = 0.2·1 + (0.2·2.5 + 0.5·1.5) = 1.45.
+    r = _mp_solve(_mp_gen_bus([1.0, 1.0]; load=[0.25, 1.0], gen_cost=0.5);
+        duration_hours=1.0,
+        ramps=[MultiperiodRamp(device="grid", kind=:voltage_source, up_w_per_h=1500)])
+    @test isapprox(r["objective"], 1.45; rtol=_MP_CLOSED_FORM_RTOL)
+    ps = [sum(ph["ps"] for ph in values(p["voltage_source"]["grid"])) for p in r["periods"]]
+    @test isapprox(only(r["ramps"])["power_w"], ps; rtol=_MP_CLOSED_FORM_RTOL)
+    @test isapprox(ps, [1000.0, 2500.0]; rtol=_MP_CLOSED_FORM_RTOL)
+
+    # An IBR ramp combined with storage on the same inverter: the arbitrage
+    # case above (3 kWh, prices 0.1 then 0.3) with the inverter's power change
+    # limited to 4 kW/h. Charging at −2 kW and discharging at +2 kW is the
+    # largest symmetric swing; it moves 2 kWh:
+    # cost = 0.1·(2 + 2) + 0.3·(2 − 2) = 0.4.
+    r = _mp_solve(_mp_bus([0.1, 0.3]); duration_hours=1.0,
+        storage=[MultiperiodStorage(ibr="bess", energy_capacity_wh=3000,
+                                    initial_energy_wh=0)],
+        ramps=[MultiperiodRamp(device="bess", kind=:ibr, up_w_per_h=4000)])
+    @test isapprox(r["objective"], 0.4; rtol=_MP_CLOSED_FORM_RTOL)
+    @test isapprox(r["storage"]["bess"]["power_w"], [-2000.0, 2000.0];
+                   rtol=_MP_CLOSED_FORM_RTOL)
+end
+
+@testset "solve_multiperiod_opf — ramp refusals and accessor" begin
+    net = _mp_gen_bus([0.25, 1.0])
+    g = MultiperiodRamp(device="g", kind=:generator, up_w_per_h=1)
+    @test_throws ArgumentError _mp_solve(net; duration_hours=1.0, ramps=[g, g])
+    @test_throws ArgumentError _mp_solve(net; duration_hours=1.0,
+        ramps=[MultiperiodRamp(device="nope", kind=:generator, up_w_per_h=1)])
+    @test_throws ArgumentError _mp_solve(net; duration_hours=1.0,
+        ramps=[MultiperiodRamp(device="g", kind=:ibr, up_w_per_h=1)])
+    @test_throws ArgumentError _mp_solve(net; duration_hours=1.0, ramps=[1.0])
+    dl = deepcopy(net); dl["voltage_source"]["grid"]["configuration"] = "DELTA"
+    @test_throws ArgumentError _mp_solve(dl; duration_hours=1.0,
+        ramps=[MultiperiodRamp(device="grid", kind=:voltage_source, up_w_per_h=1)])
+
+    # The accessor's power times the local base equals the extracted SI power.
+    ctx = build_opf_model(get_snapshot(net, 2); optimizer=_MP_OPT)
+    P = opf_device_active_power(ctx, :generator, "g")
+    sb = opf_coordinate_bases(ctx, "src").power
+    optimize_opf!(ctx)
+    res = extract_result(ctx)
+    @test isapprox(JuMP.value(P) * sb, sum(ph["pg"] for ph in values(res["generator"]["g"]));
+                   rtol=_MP_CLOSED_FORM_RTOL)
+    @test_throws ArgumentError opf_device_active_power(ctx, :load, "ld")
+    @test_throws ArgumentError opf_device_active_power(ctx, :generator, "nope")
+end
