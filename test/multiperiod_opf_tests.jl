@@ -818,3 +818,229 @@ end
                    p["marginal_prices"]["findings"])
     end
 end
+
+# ── Validation across scalings, ports, duals, steps and the global bound ─────
+
+# The feeder with a battery that charges and discharges: the source price
+# follows the same profile as the DER (1, 4, 2 × the static cost).
+function _mp_active_feeder()
+    net = _mp_feeder(battery=true)
+    src = first(keys(net["voltage_source"]))
+    net["voltage_source"][src]["time_series"] = Dict{String,Any}("cost" => "der_price")
+    return net
+end
+const _MP_ACTIVE_DUR = [1.0, 2.0, 0.5]
+_mp_active_storage(e0=1000.0) = [MultiperiodStorage(ibr="bess", energy_capacity_wh=5000,
+    initial_energy_wh=e0, final_energy_wh=nothing,
+    charge_efficiency=0.92, discharge_efficiency=0.92)]
+
+# A constant-power probe load of `δ` W across (t, "n") of `bus` in period k.
+function _mp_with_probe(nets, k, bus, terminal, δ)
+    nets = deepcopy(nets)
+    get!(nets[k], "load", Dict{String,Any}())["probe"] = Dict{String,Any}(
+        "bus" => bus, "terminal_map" => [terminal, "n"], "configuration" => "SINGLE_PHASE",
+        "p_nom" => [δ], "q_nom" => [0.0])
+    return nets
+end
+
+# Optimality conditions the duals must satisfy, independent of how they are
+# read: KKT of the storage rows. Measured agreement ≤ 2e-11 relative.
+const _MP_KKT_RTOL = 1e-8
+
+@testset "multiperiod validation — scaling policies, prices, energy value" begin
+    snaps = [get_snapshot(_mp_active_feeder(), t) for t in 1:3]
+    solve(nets, e0=1000.0; kw...) = _mp_solve(nets; duration_hours=_MP_ACTIVE_DUR,
+        storage=_mp_active_storage(e0), kw...)
+    ref = solve(snaps; marginal_prices=true)
+    @test _mp_solved(ref)
+    # The schedule both charges and discharges, so the check is not vacuous.
+    @test minimum(ref["storage"]["bess"]["power_w"]) < -1000 &&
+          maximum(ref["storage"]["bess"]["power_w"]) > 1000
+    ports(r, k) = Dict((p["component_type"], p["component_id"], p["coil"]) => p["active_price"]
+                       for p in r["periods"][k]["marginal_prices"]["port"]
+                       if p["status"] == "assessed")
+    policies = (BMOPFTools.SIUnitsScaling(), BMOPFTools.ClassicPerUnitScaling(1e4),
+                BMOPFTools.ZonalAmpacityScaling())
+    for policy in policies
+        @testset "$(nameof(typeof(policy)))" begin
+            r = solve(snaps; marginal_prices=true, scaling_policy=policy)
+            @test _mp_solved(r)
+            @test isapprox(r["objective"], ref["objective"]; rtol=_MP_EQUIVALENCE_RTOL)
+            @test isapprox(r["storage"]["bess"]["energy_wh"], ref["storage"]["bess"]["energy_wh"];
+                           rtol=_MP_EQUIVALENCE_RTOL, atol=_MP_ZERO_ATOL)
+            @test isapprox(r["storage"]["bess"]["energy_value_per_kwh"],
+                           ref["storage"]["bess"]["energy_value_per_kwh"]; rtol=_MP_EQUIVALENCE_RTOL)
+            for k in 1:3
+                a, b = ports(r, k), ports(ref, k)
+                @test keys(a) == keys(b)
+                @test all(isapprox(a[x], b[x]; rtol=_MP_EQUIVALENCE_RTOL) for x in keys(b))
+            end
+            # Energy value against a finite difference of the start energy.
+            up = solve(snaps, 1000.0 + _MP_FD_STEP_WH; scaling_policy=policy)["objective"]
+            dn = solve(snaps, 1000.0 - _MP_FD_STEP_WH; scaling_policy=policy)["objective"]
+            @test isapprox(r["storage"]["bess"]["energy_value_per_kwh"][1],
+                           -(up - dn) / (2 * _MP_FD_STEP_WH) * 1000; rtol=_MP_FD_RTOL)
+        end
+    end
+
+    # Generator and battery (IBR) port prices against a probe load across the
+    # same terminals; measured agreement ≤ 1e-9 relative.
+    for k in 1:3, (kind, id) in (("generator", "der_far"), ("ibr", "bess"))
+        fd = (solve(_mp_with_probe(snaps, k, "far", "1", _MP_FD_STEP_W))["objective"] -
+              solve(_mp_with_probe(snaps, k, "far", "1", -_MP_FD_STEP_W))["objective"]) /
+             (2 * _MP_FD_STEP_W) / _MP_ACTIVE_DUR[k] * 1000
+        @test isapprox(_mp_port_price(ref["periods"][k], kind, id), fd; rtol=_MP_FD_RTOL)
+    end
+
+    # KKT of the storage rows. Interior discharge: injecting one kWh saves the
+    # port price and uses 1/ηd kWh worth the energy value, so price = value/ηd;
+    # interior charge: price = ηc·value. Interior stored energy between two
+    # periods: equal values on both sides.
+    b = ref["storage"]["bess"]
+    v = b["energy_value_per_kwh"]
+    η = 0.92
+    checked = 0
+    for k in 1:3
+        p = _mp_port_price(ref["periods"][k], "ibr", "bess")
+        if 1.0 < b["discharge_w"][k] < 3999.0
+            @test isapprox(p, v[k] / η; rtol=_MP_KKT_RTOL); checked += 1
+        end
+        if 1.0 < b["charge_w"][k] < 3999.0
+            @test isapprox(p, η * v[k]; rtol=_MP_KKT_RTOL); checked += 1
+        end
+        if k < 3 && 1.0 < b["energy_wh"][k+1] < 4999.0
+            @test isapprox(v[k], v[k+1]; rtol=_MP_KKT_RTOL); checked += 1
+        end
+    end
+    @test checked >= 2
+end
+
+@testset "multiperiod validation — DC port prices" begin
+    # A converter holds a DC bus that feeds a DC load over a resistive branch;
+    # an AC battery couples the periods.
+    dcnet(price, p) = parse_bmopf("""
+    {"bus":{"ac":{"terminal_names":["a","n"],"perfectly_grounded_terminals":["n"]}},
+     "voltage_source":{"grid":{"bus":"ac","terminal_map":["a","n"],
+        "v_magnitude":[230.0,0.0],"v_angle":[0.0,0.0],"cost":[$price]}},
+     "ibr":{"vsc":{"bus":"ac","terminal_map":["a","n"],"topology":"SINGLE_PHASE",
+        "prime_mover":"GENERIC","s_max":[100000.0],"dc_bus":"dcA",
+        "dc_terminal_map":["p","m"],"dc_control":"V","dc_v_set":750.0},
+            "bess":{"bus":"ac","terminal_map":["a","n"],"topology":"SINGLE_PHASE",
+        "prime_mover":"BESS","s_max":[5000.0],"p_min":[-5000.0],"p_max":[5000.0],
+        "cost":[0.0]}},
+     "dc_bus":{"dcA":{"terminal_names":["p","m"],"pole":{"p":"POSITIVE","m":"METALLIC_RETURN"},
+                 "v_dc_min":[600.0,0.0],"v_dc_max":[900.0,0.0]},
+               "dcB":{"terminal_names":["p","m"],"pole":{"p":"POSITIVE","m":"METALLIC_RETURN"},
+                 "v_dc_min":[600.0,0.0],"v_dc_max":[900.0,0.0]}},
+     "dc_grounding":{"gA":{"dc_bus":"dcA","terminal":"m","r":0.0},
+                     "gB":{"dc_bus":"dcB","terminal":"m","r":0.0}},
+     "dc_branch":{"line":{"dc_bus_from":"dcA","dc_bus_to":"dcB",
+        "terminal_map_from":["p"],"terminal_map_to":["p"],"r":[0.5]}},
+     "dc_load":{"dl":{"dc_bus":"dcB","terminal_map":["p","m"],"p":$p}}}
+    """; from_string=true)
+    prices = [0.1, 0.3, 0.2]; loads = [3000.0, 4000.0, 2000.0]
+    nets(k=0, δ=0.0) = [dcnet(prices[j], loads[j] + (j == k ? δ : 0.0)) for j in 1:3]
+    st = [MultiperiodStorage(ibr="bess", energy_capacity_wh=4000, initial_energy_wh=1000,
+          final_energy_wh=nothing, charge_efficiency=0.95, discharge_efficiency=0.95)]
+    solve(n; kw...) = _mp_solve(n; duration_hours=_MP_ACTIVE_DUR, storage=st, kw...)
+    r = solve(nets(); marginal_prices=true)
+    @test _mp_solved(r)
+    @test maximum(abs, r["storage"]["bess"]["power_w"]) > 1000
+    # Measured agreement with the finite difference: 4e-11 relative.
+    for k in 1:3
+        @test r["periods"][k]["marginal_prices"]["status"] == "assessed"
+        fd = (solve(nets(k, _MP_FD_STEP_W))["objective"] -
+              solve(nets(k, -_MP_FD_STEP_W))["objective"]) /
+             (2 * _MP_FD_STEP_W) / _MP_ACTIVE_DUR[k] * 1000
+        @test isapprox(_mp_port_price(r["periods"][k], "dc_load", "dl"), fd; rtol=_MP_FD_RTOL)
+    end
+end
+
+@testset "multiperiod validation — physical duals agree with the price duals" begin
+    r = _mp_solve(_mp_active_feeder(); duration_hours=_MP_ACTIVE_DUR,
+                  storage=_mp_active_storage(), marginal_prices=true, duals=true)
+    @test _mp_solved(r)
+    @test !haskey(_mp_solve(_mp_active_feeder(); duration_hours=1.0)["periods"][1], "duals")
+    for k in 1:3
+        d = r["periods"][k]["duals"]
+        @test d["status"] == "assessed"
+        node = r["periods"][k]["marginal_prices"]["node_dual"]
+        n = 0
+        for (family, part) in (("kcl_r", "re"), ("kcl_i", "im"))
+            for row in d["families"][family]["rows"]
+                bus, terminal = row["index"]
+                haskey(get(node, bus, Dict()), terminal) || continue
+                # Both are the period's sensitivity per hour, per ampere; the
+                # price pass and the duals table read them independently.
+                @test isapprox(row["value"], node[bus][terminal][part];
+                               atol=_MP_EQUIVALENCE_RTOL * max(1.0, abs(row["value"])))
+                n += 1
+            end
+        end
+        @test n > 0
+    end
+end
+
+@testset "multiperiod validation — non-uniform steps are refinement invariant" begin
+    # Splitting a 2 h period into two 1 h periods with the same data does not
+    # change the problem: same total cost, same stored energy at the shared
+    # boundaries, the coarse period's power and prices in both halves.
+    s = [get_snapshot(_mp_active_feeder(), t) for t in 1:3]
+    st = _mp_active_storage()
+    coarse = _mp_solve(s; duration_hours=[1.0, 2.0, 0.5], storage=st, marginal_prices=true)
+    fine = _mp_solve([s[1], s[2], deepcopy(s[2]), s[3]]; duration_hours=[1.0, 1.0, 1.0, 0.5],
+                     storage=st, marginal_prices=true)
+    @test _mp_solved(coarse) && _mp_solved(fine)
+    @test isapprox(fine["objective"], coarse["objective"]; rtol=_MP_EQUIVALENCE_RTOL)
+    ec, ef = coarse["storage"]["bess"]["energy_wh"], fine["storage"]["bess"]["energy_wh"]
+    @test isapprox(ef[[1, 2, 4, 5]], ec; rtol=_MP_EQUIVALENCE_RTOL, atol=_MP_ZERO_ATOL)
+    @test isapprox(ef[3], (ec[2] + ec[3]) / 2; rtol=_MP_EQUIVALENCE_RTOL, atol=_MP_ZERO_ATOL)
+    pc, pf = coarse["storage"]["bess"]["power_w"], fine["storage"]["bess"]["power_w"]
+    @test isapprox(pf, pc[[1, 2, 2, 3]]; rtol=_MP_EQUIVALENCE_RTOL, atol=_MP_ZERO_ATOL)
+    load = first(sort!(collect(keys(s[1]["load"]))))
+    for (kf, kc) in ((1, 1), (2, 2), (3, 2), (4, 3))
+        @test isapprox(_mp_port_price(fine["periods"][kf], "load", load),
+                       _mp_port_price(coarse["periods"][kc], "load", load);
+                       rtol=_MP_EQUIVALENCE_RTOL)
+    end
+    # Energy values where they are unique (the battery is not idle at a bound).
+    vc, vf = coarse["storage"]["bess"]["energy_value_per_kwh"],
+             fine["storage"]["bess"]["energy_value_per_kwh"]
+    @test isapprox(vf[1:3], vc[[1, 2, 2]]; rtol=_MP_EQUIVALENCE_RTOL)
+end
+
+# Measured gap between the estimated bound and the local objective on the
+# active feeder: 4e-10 relative. A bound must not exceed the objective of a
+# feasible point; closing to within this says the estimate is informative.
+const _MP_BOUND_CLOSURE_RTOL = 1e-6
+
+@testset "multiperiod validation — global bound on the joint problem" begin
+    captured = Ref{Any}(nothing)
+    r = _mp_solve(_mp_active_feeder(); duration_hours=_MP_ACTIVE_DUR,
+                  storage=_mp_active_storage(), global_bound=true,
+                  coupling_hook! = (m, c) -> (captured[] = c; nothing))
+    @test _mp_solved(r)
+    gb = r["global_bound"]
+    @test gb["status"] == "bounded"
+    @test gb["scope"] == "joint"
+    @test length(gb["period_case_sha256"]) == 3
+    lb = gb["lower_bound"]
+    @test lb <= r["objective"]
+    @test lb >= r["objective"] * (1 - _MP_BOUND_CLOSURE_RTOL)
+    # The bound reads the whole shared model: every period's context gives the
+    # same bound, on the joint objective.
+    for ctx in captured[]
+        b = BMOPFTools.bound_opf_global_optimum(ctx)
+        @test b.status == :bounded
+        @test b.lower_bound == lb
+        @test isapprox(b.candidate_objective, r["objective"]; rtol=_MP_EQUIVALENCE_RTOL)
+    end
+    @test !haskey(_mp_solve(_mp_active_feeder(); duration_hours=1.0,
+                            storage=_mp_active_storage()), "global_bound")
+    # The verified path has a variable limit that a joint model exceeds.
+    v = _mp_solve(_mp_active_feeder(); duration_hours=_MP_ACTIVE_DUR,
+                  storage=_mp_active_storage(), global_bound=:verified)
+    @test v["global_bound"]["status"] == "indeterminate"
+    @test_throws ArgumentError _mp_solve(_mp_active_feeder(); duration_hours=1.0,
+                                         global_bound=:certified)
+end

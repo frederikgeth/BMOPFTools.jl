@@ -60,7 +60,12 @@ function _solve_multiperiod(nets::Vector, t_index;
                             objective_scale=:auto,
                             model_hook!::Union{Function,Nothing}=nothing,
                             coupling_hook!::Union{Function,Nothing}=nothing,
-                            marginal_prices::Union{Bool,Symbol}=false)
+                            marginal_prices::Union{Bool,Symbol}=false,
+                            global_bound::Union{Bool,Symbol}=false,
+                            duals::Bool=false)
+    global_bound in (false, true, :estimate, :verified) || throw(ArgumentError(
+        "solve_multiperiod_opf: global_bound must be false, true, :estimate or " *
+        ":verified, got $(repr(global_bound))"))
     marginal_prices === :decomposed && throw(ArgumentError(
         "solve_multiperiod_opf: marginal_prices=:decomposed is not supported; " *
         "the decomposition differentiates one snapshot's objective, not the " *
@@ -126,12 +131,13 @@ function _solve_multiperiod(nets::Vector, t_index;
     # the periods are coupled, so any period's sensitivity can depend on it.
     weak = want_prices && _has_duals(model) ? _price_weak_activity(model) : nothing
     periods = [_extract_result(c; opt_profile=profile, reader,
-                               marginal_prices=want_prices, weak_activity=weak)
+                               marginal_prices=want_prices, weak_activity=weak,
+                               duals)
                for c in ctxs]
     solved = JuMP.has_values(model)
     # Energy values are multipliers of a local optimum, as prices are: read
     # them only from a solved model (an infeasible stop can return duals).
-    duals = solved && JuMP.termination_status(model) in (MOI.OPTIMAL,
+    solved_duals = solved && JuMP.termination_status(model) in (MOI.OPTIMAL,
         MOI.LOCALLY_SOLVED, MOI.ALMOST_OPTIMAL, MOI.ALMOST_LOCALLY_SOLVED) &&
         _has_duals(model)
     rates = solved ?
@@ -148,6 +154,17 @@ function _solve_multiperiod(nets::Vector, t_index;
         objective=default_objective ? "duration_weighted_generation_cost" : "custom")
     provenance["period_case_sha256"] = [BMOPFTools.case_sha256(n) for n in nets]
 
+    # The bound reads every variable, row and the objective of the model, so
+    # through any one period's context it bounds the joint problem: the total
+    # cost over the horizon, storage and ramps included.
+    bound = nothing
+    if global_bound !== false
+        bound = BMOPFTools.global_bound_to_dict(BMOPFTools.bound_opf_global_optimum(
+            ctxs[1]; method=global_bound === true ? :estimate : global_bound))
+        bound["scope"] = "joint"
+        bound["period_case_sha256"] = provenance["period_case_sha256"]
+    end
+
     solve_time = try
         JuMP.solve_time(model)
     catch
@@ -162,10 +179,11 @@ function _solve_multiperiod(nets::Vector, t_index;
         "duration_hours" => dur,
         "t_index" => t_index,
         "periods" => periods,
-        "storage" => Dict{String,Any}(b.storage.ibr => _storage_result(b, solved, duals)
+        "storage" => Dict{String,Any}(b.storage.ibr => _storage_result(b, solved, solved_duals)
                                       for b in built),
         "ramps" => [_ramp_result(b, solved) for b in built_ramps],
         "provenance" => provenance,
+        (bound === nothing ? () : ("global_bound" => bound,))...,
     )
 end
 

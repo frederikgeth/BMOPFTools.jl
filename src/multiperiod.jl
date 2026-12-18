@@ -283,6 +283,15 @@ every period has the full single-period physics and limits of
   joint cost's sensitivity to that period's power divided by the period's
   duration, so a period's prices read as a snapshot's. `:decomposed` is
   refused: the decomposition is written for one snapshot's objective.
+- `duals` — `true` adds each period's physical duals to its result, as
+  `solve_opf(...; duals=true)` does, per hour like its prices.
+- `global_bound` — `true`, `:estimate` or `:verified` writes an estimate of a
+  lower bound on the global optimum of the whole horizon to
+  `result["global_bound"]`, as `solve_opf` does for one snapshot (see the
+  experimental [`BMOPFTools.bound_opf_global_optimum`](@ref)). It bounds the
+  joint problem (the total cost, storage and ramps included), so compare it
+  with `result["objective"]`. `:verified` refuses models above its variable
+  limit, which a multiperiod model reaches quickly.
 - `optimizer`, `per_unit`, `s_base`, `solver_options`, `verbose`,
   `objective_scale` — as in `solve_opf`, which also sets the same per-unit
   Ipopt defaults.

@@ -69,3 +69,29 @@ one extra solve per period (16 s at 121 × 96). Adding Ipopt's
 worse (41 and 444 iterations). An interior-point method moves a primal start
 back into the interior, and the cold start already converges in about 20
 iterations on these cases, so the package offers no warm-start option.
+
+## Cost of the result options
+
+Recorded 2026-12-18 on the same machine, after the price-pass change, on
+121 buses × 96 periods (15-minute steps, 236 thousand variables). Each row is a
+single run; Ipopt took 19–21 iterations and 6.9–7.4 s in every run.
+
+| option | total s | over the plain call |
+|---|---:|---:|
+| none | 16.4 | — |
+| `marginal_prices=true` | 18.3 | 1.9 s |
+| `duals=true` | 22.8 | 6.4 s |
+| `global_bound=true` | 258.6 | 242 s |
+
+Outside Ipopt, the plain call spends about 45 % of its profile building the
+96 period models, which grows linearly with the number of periods. The prices
+and the duals table also grow linearly (duals: 1.2 s extra at 12 hourly
+periods, 2.4 s at 24).
+
+The global bound does not: on the hourly 121-bus case it took 8.9 s at 12
+periods and 21.2 s at 24, and 259 s on the 96-period case above. Its time goes
+to the full-space stage (`global_bound_full_space.jl`), which solves the factored
+free block against one dense column per kept coordinate coupled to it; both
+counts grow with the horizon. Exploiting the block structure of a multiperiod
+model there is a change to the estimator, not to the driver, and is not made
+here.

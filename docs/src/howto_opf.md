@@ -273,6 +273,13 @@ What to know before you use it:
   of them. The periods are coupled, so a limit that is active with a
   vanishing multiplier in any period adds `W.PRICE.SENSITIVITY_UNCERTAIN` to
   every period's prices.
+- **Duals and the global bound.** `duals=true` adds each period's physical
+  duals, per hour like its prices. `global_bound=true` writes an estimated
+  lower bound on the global optimum of the whole horizon to
+  `r["global_bound"]` (`"scope" => "joint"`): compare it with `r["objective"]`,
+  not with a period's cost. On long horizons the bound costs far more than
+  the solve (about 240 s against 7 s at 121 buses × 96 periods, see
+  `bench/multiperiod.md`).
 - **Not covered:** a battery on a DC bus, and an exact (complementarity) model
   of charging and discharging. For those, build the model yourself with the
   staged API below.
