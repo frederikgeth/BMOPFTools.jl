@@ -278,6 +278,11 @@ every period has the full single-period physics and limits of
   unit is built; add constraints across periods here. Return `nothing`, or a
   JuMP expression that is added to the objective in currency (for example a
   throughput cost).
+- `marginal_prices` — `true` adds each period's marginal prices to its result,
+  as `solve_opf(...; marginal_prices=true)` does, in currency per kWh: the
+  joint cost's sensitivity to that period's power divided by the period's
+  duration, so a period's prices read as a snapshot's. `:decomposed` is
+  refused: the decomposition is written for one snapshot's objective.
 - `optimizer`, `per_unit`, `s_base`, `solver_options`, `verbose`,
   `objective_scale` — as in `solve_opf`, which also sets the same per-unit
   Ipopt defaults.
@@ -301,7 +306,12 @@ Returns a `Dict{String,Any}` with:
   period then the end of the last), `"power_w"` (net discharge per period),
   `"charge_w"`/`"discharge_w"` (split model only), `"max_simultaneous_w"`, and
   `"status"`: `"lossless"`, `"exact"` (split model, no simultaneous charge and
-  discharge), or `"simultaneous"`
+  discharge), or `"simultaneous"`. When the solver returns duals, also
+  `"energy_value_per_kwh"` (`T` values): what one more kWh put into storage
+  during period `k` would save over the horizon, from the dual of that
+  period's energy balance. Where the battery idles at an energy bound with
+  losses, saving and buying back energy have different values and any value
+  between them is a valid multiplier; the solver returns one of them
 - `"ramps"` — one entry per ramp limit: `"kind"`, `"device"`, `"power_w"` (per
   period), `"change_w"` (from the initial power or the previous period),
   `"interval_hours"` (the ``\\tau`` it was limited over) and the rates
