@@ -199,6 +199,7 @@ makedocs(
             "Studies" => [
                 "Objectives tutorial" => "tutorial_objectives.md",
                 "Time series: a day on an LV feeder" => "tutorial_timeseries.md",
+                "Multiperiod OPF: a battery over a day" => "tutorial_multiperiod_storage.md",
                 "PV volt-var / volt-watt study" => "tutorial_vvwo.md",
                 "One curve, six encodings" => "tutorial_droop_encodings.md",
                 "Transformer tap optimization" => "tutorial_tap.md",
