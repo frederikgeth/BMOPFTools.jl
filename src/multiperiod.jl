@@ -248,8 +248,9 @@ end
 
 """
     solve_multiperiod_opf(net; duration_hours, periods=nothing, storage=(),
-                          optimizer, per_unit=true, s_base=1e6,
+                          ramps=(), optimizer, per_unit=true, s_base=1e6,
                           solver_options=(), verbose=false, objective_scale=:auto,
+                          marginal_prices=false, duals=false, global_bound=false,
                           model_hook! = nothing, coupling_hook! = nothing)
         -> Dict{String,Any}
     solve_multiperiod_opf(nets::AbstractVector; duration_hours, kwargs...)
@@ -283,6 +284,17 @@ every period has the full single-period physics and limits of
   joint cost's sensitivity to that period's power divided by the period's
   duration, so a period's prices read as a snapshot's. `:decomposed` is
   refused: the decomposition is written for one snapshot's objective.
+- `duals` — `true` adds each period's physical duals to its result, as
+  `solve_opf(...; duals=true)` does, per hour like its prices.
+- `global_bound` — `true`, `:estimate` or `:verified` writes an estimate of a
+  lower bound on the global optimum of the whole horizon to
+  `result["global_bound"]`, as `solve_opf` does for one snapshot (see the
+  experimental [`BMOPFTools.bound_opf_global_optimum`](@ref)). It bounds the
+  joint problem (the total cost, storage and ramps included), so compare it
+  with `result["objective"]`. The estimate is not a certificate. `:verified`
+  returns `"indeterminate"` above its variable limit, which a multiperiod
+  model reaches with a few buses and periods. The estimate's time grows
+  faster than the solve's with the number of periods.
 - `optimizer`, `per_unit`, `s_base`, `solver_options`, `verbose`,
   `objective_scale` — as in `solve_opf`, which also sets the same per-unit
   Ipopt defaults.
@@ -306,7 +318,8 @@ Returns a `Dict{String,Any}` with:
   period then the end of the last), `"power_w"` (net discharge per period),
   `"charge_w"`/`"discharge_w"` (split model only), `"max_simultaneous_w"`, and
   `"status"`: `"lossless"`, `"exact"` (split model, no simultaneous charge and
-  discharge), or `"simultaneous"`. When the solver returns duals, also
+  discharge), or `"simultaneous"`. When the solve reaches a local optimum
+  and returns duals, also
   `"energy_value_per_kwh"` (`T` values): what one more kWh put into storage
   during period `k` would save over the horizon, from the dual of that
   period's energy balance. Where the battery idles at an energy bound with
@@ -315,12 +328,15 @@ Returns a `Dict{String,Any}` with:
 - `"ramps"` — one entry per ramp limit: `"kind"`, `"device"`, `"power_w"` (per
   period), `"change_w"` (from the initial power or the previous period),
   `"interval_hours"` (the ``\\tau`` it was limited over) and the rates
+- `"global_bound"` — with `global_bound` set: the bound result, plus
+  `"scope" => "joint"` and the periods' `"period_case_sha256"`
 - `"provenance"` — package, solver and the options the caller set
 
 Checks before building: `storage` ids must name an AC-side IBR (no `dc_bus`) in
 every period, each storage id at most once; each ramp's device must exist in
-every period, at most one ramp per device; durations must be positive. A
-period result can be checked with `profile_solution(get_snapshot(net, t),
+every period, at most one ramp per device; durations must be positive.
+[`profile_multiperiod_solution`](@ref) checks the whole result; a single
+period can be checked with `profile_solution(get_snapshot(net, t),
 result["periods"][k])`.
 """
 function solve_multiperiod_opf end
