@@ -102,6 +102,92 @@ MultiperiodStorage(; ibr::AbstractString, energy_capacity_wh::Real,
 
 export MultiperiodStorage
 
+const _RAMP_KINDS = (:generator, :ibr, :voltage_source)
+
+"""
+    MultiperiodRamp(; device, kind, up_w_per_h=nothing, down_w_per_h=nothing,
+                    initial_power_w=nothing)
+
+A ramp-rate limit on one device's total active power for
+[`solve_multiperiod_opf`](@ref). `kind` is `:generator`, `:ibr` or
+`:voltage_source`; `device` is its id in every period's network.
+
+The power ``P_k`` of period ``k`` is the device's total active power summed
+over its phases, in W: an injection for a generator or IBR, the power the
+source delivers into the network for a voltage source (the quantity its
+`cost` prices). Periods carry average powers, so a change between consecutive
+periods is spread over the time between their midpoints,
+``\\tau_k = (d_k + d_{k+1})/2`` with ``d`` the period durations in hours:
+
+```math
+-R^{\\downarrow} \\tau_k \\le P_{k+1} - P_k \\le R^{\\uparrow} \\tau_k .
+```
+
+- `up_w_per_h`, `down_w_per_h` — the rates ``R^{\\uparrow}``, ``R^{\\downarrow}``
+  in W/h, `≥ 0`; `nothing` leaves that direction unlimited. At least one must
+  be given.
+- `initial_power_w` — the average power of a period just before the first, of
+  the same duration ``d_1``; when given, the first period is limited against it
+  over ``\\tau_0 = d_1``. `nothing` leaves the first period free.
+
+A limit applies to the device's total power, not to each phase.
+"""
+struct MultiperiodRamp
+    kind::Symbol
+    device::String
+    up_w_per_h::Union{Float64,Nothing}
+    down_w_per_h::Union{Float64,Nothing}
+    initial_power_w::Union{Float64,Nothing}
+
+    function MultiperiodRamp(kind::Symbol, device::AbstractString,
+                             up::Union{Real,Nothing}, down::Union{Real,Nothing},
+                             initial::Union{Real,Nothing})
+        kind in _RAMP_KINDS || throw(ArgumentError(
+            "MultiperiodRamp: kind must be one of $(join(repr.(_RAMP_KINDS), ", ")), " *
+            "got $(repr(kind))"))
+        isempty(device) && throw(ArgumentError("MultiperiodRamp: device id is empty"))
+        up === nothing && down === nothing && throw(ArgumentError(
+            "MultiperiodRamp $kind '$device': give up_w_per_h, down_w_per_h or both"))
+        for (name, r) in (("up_w_per_h", up), ("down_w_per_h", down))
+            r === nothing || (isfinite(r) && r >= 0) || throw(ArgumentError(
+                "MultiperiodRamp $kind '$device': $name must be finite and ≥ 0, got $r"))
+        end
+        initial === nothing || isfinite(initial) || throw(ArgumentError(
+            "MultiperiodRamp $kind '$device': initial_power_w must be finite"))
+        new(kind, String(device), up === nothing ? nothing : Float64(up),
+            down === nothing ? nothing : Float64(down),
+            initial === nothing ? nothing : Float64(initial))
+    end
+end
+
+
+MultiperiodRamp(; device::AbstractString, kind::Symbol,
+                up_w_per_h::Union{Real,Nothing}=nothing,
+                down_w_per_h::Union{Real,Nothing}=nothing,
+                initial_power_w::Union{Real,Nothing}=nothing) =
+    MultiperiodRamp(kind, device, up_w_per_h, down_w_per_h, initial_power_w)
+
+export MultiperiodRamp
+
+"""
+    opf_device_active_power(ctx, kind::Symbol, id) -> JuMP expression
+
+The total active power of one device in an OPF context, summed over its
+phases, in model units: multiply by `opf_coordinate_bases(ctx, bus).power`
+(the device's bus) for watts. `kind` is `:generator`, `:ibr` or
+`:voltage_source`. Sign: an injection into the network for a generator or IBR;
+for a voltage source, the power it delivers into the network, which is what its
+`cost` prices.
+
+For a generator or voltage source the expression is bilinear in terminal
+voltages and currents; for an IBR it is the sum of its native power
+auxiliaries ([`opf_ibr_power_key`](@ref)). A voltage source is supported in
+`WYE` and `SINGLE_PHASE` configuration, as for its cost. Implemented in the
+`BMOPFOpfExt` extension.
+"""
+function opf_device_active_power end
+export opf_device_active_power
+
 # Whether the energy recursion needs separate charge and discharge powers.
 _storage_is_lossless(s::MultiperiodStorage) =
     s.charge_efficiency == 1.0 && s.discharge_efficiency == 1.0
@@ -184,6 +270,8 @@ every period has the full single-period physics and limits of
   The optional `time` stamps of a profile are not read.
 - `storage` — a collection of [`MultiperiodStorage`](@ref), each attached to an
   IBR present in every period.
+- `ramps` — a collection of [`MultiperiodRamp`](@ref) limits on device power
+  between consecutive periods.
 - `model_hook!(ctx, k)` — called for each period after its build, with the
   period's position `k` (1-based); use it as in `solve_opf`.
 - `coupling_hook!(model, ctxs)` — called once after every period and storage
@@ -212,10 +300,14 @@ Returns a `Dict{String,Any}` with:
   `"charge_w"`/`"discharge_w"` (split model only), `"max_simultaneous_w"`, and
   `"status"`: `"lossless"`, `"exact"` (split model, no simultaneous charge and
   discharge), or `"simultaneous"`
+- `"ramps"` — one entry per ramp limit: `"kind"`, `"device"`, `"power_w"` (per
+  period), `"change_w"` (from the initial power or the previous period),
+  `"interval_hours"` (the ``\\tau`` it was limited over) and the rates
 - `"provenance"` — package, solver and the options the caller set
 
 Checks before building: `storage` ids must name an AC-side IBR (no `dc_bus`) in
-every period, each storage id at most once; durations must be positive. A
+every period, each storage id at most once; each ramp's device must exist in
+every period, at most one ramp per device; durations must be positive. A
 period result can be checked with `profile_solution(get_snapshot(net, t),
 result["periods"][k])`.
 """

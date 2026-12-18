@@ -232,9 +232,17 @@ What to know before you use it:
 - **Add your own coupling** with `coupling_hook!(model, ctxs)`, called once
   after every period is built; return a JuMP expression to add it to the
   objective. `model_hook!(ctx, k)` runs per period, with the period's position.
-- **Not covered:** ramp limits, a battery on a DC bus, and an exact
-  (complementarity) model of charging and discharging. For those, build the
-  model yourself with the staged API below.
+- **Limit how fast a device's power changes** with
+  [`MultiperiodRamp`](@ref), passed in `ramps`. It applies to a generator,
+  IBR or voltage source, on the device's total power in W per hour. Periods
+  carry average powers, so the change between two periods is spread over the
+  time between their midpoints, half the sum of their durations. Pass
+  `initial_power_w` to limit the first period as well. Each entry of
+  `r["ramps"]` reports the powers and the changes. To write your own coupling
+  on a device's power, use [`opf_device_active_power`](@ref).
+- **Not covered:** a battery on a DC bus, and an exact (complementarity) model
+  of charging and discharging. For those, build the model yourself with the
+  staged API below.
 
 ## [Couple time steps in one model: the staged API](@id staged-api)
 
@@ -339,4 +347,6 @@ generation_cost
 extract_result
 solve_multiperiod_opf
 MultiperiodStorage
+MultiperiodRamp
+opf_device_active_power
 ```
