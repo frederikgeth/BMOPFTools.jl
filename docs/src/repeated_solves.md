@@ -13,7 +13,7 @@ need JuMP and an optimizer; DiffOpt is needed only for derivatives.
 | Network data or independent operating scenarios | Materialize each case/snapshot and build its model. This is the simplest baseline. | [Case families](tutorial_case_development.md), [time series](tutorial_timeseries.md). |
 | Supported coefficient values in an already parameterized model | Update the registered JuMP parameters and follow the cached-model reset/re-solve workflow. | [Updating parameters and resolving](@ref opf-parameter-resolves), [`resolve_opf!`](@ref). |
 | Topology, dimensions, device ownership or voltage-domain certificates | Rebuild the model; a coefficient update does not reconstruct these choices. | [Staged construction](differentiable_extensions.md#Current-extension-substrate), [device replacement](differentiable_extensions.md#Replaceable-device-formulations). |
-| Decisions coupled between time periods | Build multiple contexts into one model, add coupling constraints and solve jointly. | [Multi-period and storage construction](@ref staged-api), [coupled-snapshot example](tutorial_custom_formulations.md#5.-Rung-3-—-two-snapshots,-one-model:-an-energy-budget). |
+| Decisions coupled between time periods | Solve the periods jointly with [`solve_multiperiod_opf`](@ref) (batteries on IBRs), or build multiple contexts into one model and add your own coupling constraints. | [Several periods with storage](@ref howto-multiperiod), [multi-period construction](@ref staged-api), [coupled-snapshot example](tutorial_custom_formulations.md#5.-Rung-3-—-two-snapshots,-one-model:-an-energy-budget). |
 
 Updating the source network dictionary alone does not update an already built
 JuMP model. For a parameterized path, the coefficient-provider reference defines

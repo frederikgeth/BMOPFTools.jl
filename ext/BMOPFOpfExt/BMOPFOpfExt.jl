@@ -160,6 +160,7 @@ include("profile.jl")
 include("per_unit.jl")
 include("core.jl")
 include("objectives.jl")   # needs OpfContext from core.jl
+include("multiperiod.jl")  # staged API + IBR power auxiliaries
 include("marginal_prices.jl")
 include("physical_duals.jl")
 include("marginal_price_decomposition.jl")

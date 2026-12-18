@@ -25,8 +25,9 @@ result = solve_opf(net)
 | What is the cheapest dispatch within the declared limits? | [`solve_opf`](@ref) | The OPF: generation-cost objective, every declared bound |
 | What state do fixed setpoints produce? | [`solve_pf`](@ref) | A determined power flow: no objective, operational limits dropped (see [Power-flow inverter controls](opf.md#Power-flow-inverter-controls)) |
 | Where would current have to be injected to make an infeasible case balance? | [`solve_feasibility_opf`](@ref), then [`diagnose_infeasibility`](@ref) | The OPF with elastic KCL slack currents (see [Feasibility relaxation](opf.md#Feasibility-relaxation)) |
+| What is the cheapest schedule over several periods, with batteries? | [`solve_multiperiod_opf`](@ref) | One OPF per period in a shared model, linked by storage energy states ([storage](@ref howto-multiperiod)) |
 
-All three work on a normalized copy of the input and return results in SI
+All of them work on a normalized copy of the input and return results in SI
 units, whatever coordinates the model was solved in.
 
 ## Set the solver and coordinates
@@ -142,6 +143,99 @@ check; without it, a correct solve fails the verdict with a spurious
 The [custom formulations tutorial](tutorial_custom_formulations.md) works
 through hooks of increasing reach on executed examples.
 
+## [Solve several periods with storage](@id howto-multiperiod)
+
+[`solve_multiperiod_opf`](@ref) solves one OPF over several periods jointly, so
+that what happens in one period can depend on another. Each period gets the
+full single-period model of [`solve_opf`](@ref); the periods are linked by
+battery energy states and by any constraints you add. The BMOPF data model has
+no storage fields, so a battery is an existing `ibr` (its inverter) plus a
+[`MultiperiodStorage`](@ref) value that holds the energy data in Julia.
+
+The example below is one bus with a stiff source whose energy price is 0.1
+then 0.3 per kWh, set by a `time_series` profile on the source's `cost`
+([time series](spec/timeseries.md)). A 2 kW load and a 5 kW battery inverter
+sit on phase `a`. The battery holds 3 kWh, starts empty and must end where it
+started. Because the bus has no branch, the source supplies the load minus the
+battery's injection exactly, so the optimum can be checked by hand.
+
+```@example multiperiod
+using BMOPFTools, JuMP, Ipopt
+
+bus(prices) = parse_bmopf("""
+{"bus":{"src":{"terminal_names":["a","b","c","n"],"perfectly_grounded_terminals":["n"]}},
+ "voltage_source":{"grid":{"bus":"src","terminal_map":["a","b","c"],
+   "v_magnitude":[230.0,230.0,230.0],"v_angle":[0.0,-2.0944,2.0944],
+   "cost":[1.0,1.0,1.0],"time_series":{"cost":"price"}}},
+ "load":{"ld":{"bus":"src","terminal_map":["a","n"],"configuration":"WYE",
+   "p_nom":[2000.0],"q_nom":[0.0]}},
+ "ibr":{"bess":{"bus":"src","terminal_map":["a","n"],"topology":"SINGLE_PHASE",
+   "prime_mover":"BESS","s_max":[5000.0],"p_min":[-5000.0],"p_max":[5000.0],
+   "cost":[0.0]}},
+ "time_series":{"price":{"values":$(prices)}}}
+"""; from_string = true)
+
+battery = MultiperiodStorage(ibr = "bess", energy_capacity_wh = 3000,
+                             initial_energy_wh = 0, final_energy_wh = :cyclic,
+                             charge_efficiency = 0.9, discharge_efficiency = 0.9)
+opt = optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0)
+
+r = solve_multiperiod_opf(bus([0.1, 0.3]); duration_hours = 1.0,
+                          storage = [battery], optimizer = opt)
+b = r["storage"]["bess"]
+println("status       : ", r["termination_status"])
+println("total cost   : ", round(r["objective"]; digits = 4))
+show1(x) = round.(x; digits = 1) .+ 0.0   # adding 0.0 turns -0.0 into 0.0
+println("charge  (W)  : ", show1(b["charge_w"]))
+println("discharge (W): ", show1(b["discharge_w"]))
+println("energy (Wh)  : ", show1(b["energy_wh"]))
+const MP_DOC_RTOL = 1e-6  # relative; a default-tolerance Ipopt solve of a closed form  # hide
+@assert r["termination_status"] == "LOCALLY_SOLVED" # hide
+@assert isapprox(r["objective"], 0.1 * (2 + 3 / 0.9) + 0.3 * (2 - 2.7); rtol = MP_DOC_RTOL) # hide
+@assert b["status"] == "exact" # hide
+```
+
+The battery draws 3000/0.9 ≈ 3333 W in the cheap hour to store 3 kWh, and
+returns 0.9 × 3000 = 2700 W in the dear one. The cost,
+0.1·(2 + 3.333) + 0.3·(2 − 2.7) ≈ 0.323, is below the 0.8 of running without
+the battery. With prices 0.1 and 0.11 the round trip loses money, because
+0.11 × 0.9 × 0.9 < 0.1, and the battery stays idle:
+
+```@example multiperiod
+r2 = solve_multiperiod_opf(bus([0.1, 0.11]); duration_hours = 1.0,
+                           storage = [battery], optimizer = opt)
+println("total cost : ", round(r2["objective"]; digits = 4))
+println("power (W)  : ", round.(r2["storage"]["bess"]["power_w"]; digits = 3))
+@assert isapprox(r2["objective"], 0.1 * 2 + 0.11 * 2; rtol = MP_DOC_RTOL) # hide
+@assert maximum(abs, r2["storage"]["bess"]["power_w"]) < 1.0 # hide
+```
+
+What to know before you use it:
+
+- **Durations are required.** `duration_hours` is one number or one per
+  period. The objective is the sum over periods of duration times the
+  generation cost rate, so `r["objective"]` is a cost in currency, and
+  `r["period_cost"]` splits it by period. Each `r["periods"][k]` is an
+  ordinary snapshot result whose `"objective"` is that period's cost rate, so
+  `profile_solution(get_snapshot(net, t), r["periods"][k])` checks it like any
+  snapshot.
+- **A battery is an AC-side IBR.** Its total active-power injection is the net
+  discharge; it must allow `p_min < 0` to charge. An IBR with a DC side
+  (`dc_bus`) is refused.
+- **Efficiencies below 1 use a relaxation.** The injection is split into
+  charge and discharge powers, which the model allows to be positive at the
+  same time. That wastes energy, so the optimizer does it only when wasting
+  energy lowers the cost, for example under a negative price. The result then
+  reports `"status" => "simultaneous"` and the size in `"max_simultaneous_w"`;
+  that schedule cannot be realized as reported. With both efficiencies equal to
+  1 the recursion has no split and the status is `"lossless"`.
+- **Add your own coupling** with `coupling_hook!(model, ctxs)`, called once
+  after every period is built; return a JuMP expression to add it to the
+  objective. `model_hook!(ctx, k)` runs per period, with the period's position.
+- **Not covered:** ramp limits, a battery on a DC bus, and an exact
+  (complementarity) model of charging and discharging. For those, build the
+  model yourself with the staged API below.
+
 ## [Couple time steps in one model: the staged API](@id staged-api)
 
 `solve_opf` builds, solves and extracts one snapshot in a single call, so it
@@ -163,7 +257,9 @@ Pass the same `model` to every `build_opf_model` call, with
 objective. Each `ctx` keeps its own variables and KCL rows, so snapshots do not
 collide; couple them through variables that a `model_hook!` publishes.
 
-The outline below shows the order of the calls for a storage unit. It is a
+[`solve_multiperiod_opf`](@ref) is this pattern with a storage model; use the
+staged functions directly when you need coupling it does not offer. The
+outline below shows the order of the calls for a storage unit. It is a
 skeleton, not a runnable script: `nets`, `T`, `E_max`, the hook
 `battery_port!(t)` and the battery power expressions `Pexpr[t]` that it
 publishes are yours to define. The
@@ -241,4 +337,6 @@ enforce_kcl!
 optimize_opf!
 generation_cost
 extract_result
+solve_multiperiod_opf
+MultiperiodStorage
 ```

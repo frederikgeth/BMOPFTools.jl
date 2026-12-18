@@ -1321,6 +1321,7 @@ include("infeasibility/infeasibility.jl")
 include("infeasibility/solve_guidance.jl")
 
 include("augmentation.jl")
+include("multiperiod.jl")
 
 # ---------------------------------------------------------------------------
 # Top-level entry points
@@ -4622,8 +4623,9 @@ one call. The staged functions expose the same pipeline as discrete steps so a
 caller can build **several OPF snapshots into one JuMP model**, couple them with
 its own cross-snapshot constraints (e.g. battery state-of-charge dynamics linking
 period `t` to `t+1`), set a single combined objective, [`optimize_opf!`](@ref) once, and
-extract each snapshot's result. This is the supported path for multi-period /
-storage formulations that the single-snapshot `solve_opf` cannot express.
+extract each snapshot's result. This is the supported path for multi-period
+formulations that the single-snapshot `solve_opf` cannot express;
+[`solve_multiperiod_opf`](@ref) packages it for batteries on IBRs.
 
 Typical multi-period skeleton:
 
