@@ -1,0 +1,355 @@
+using Test, BMOPFTools, JuMP, Ipopt, JSON3
+
+# solve_multiperiod_opf and MultiperiodStorage.
+#
+# Expected values come from evidence independent of the driver:
+# - closed-form arbitrage on a single bus, where the source's power is the load
+#   minus the battery's injection exactly (the bus voltage is fixed by the
+#   source and there is no branch), so the optimal schedule and its cost follow
+#   by hand from the prices, the efficiencies and the limits;
+# - a storage-free horizon, which must reproduce independent solve_opf runs
+#   period by period (the periods share nothing);
+# - conservation: the energy trajectory must match the IBR powers that the
+#   ordinary result extraction reports in SI units.
+
+isdefined(@__MODULE__, :SOLVER_TIGHT) || include("tolerances.jl")
+
+# SOLVER_TIGHT plus a tight absolute complementarity tolerance. Ipopt's default
+# `compl_inf_tol` (1e-4) is absolute in model coordinates; with the storage
+# energy bound active it let a SOLVER_TIGHT solve stop 0.17 Wh short of a 3 kWh
+# capacity (complementarity gap 2.4e-4, measured December 2026), because the
+# scaled test that `tol` controls divides by large multipliers.
+const _MP_OPT = optimizer_with_attributes(Ipopt.Optimizer, SOLVER_TIGHT...,
+                                          "compl_inf_tol" => 1e-11)
+
+# Closed-form comparisons on SOLVER_TIGHT solves. The objective and energies
+# below are exact rationals of the data; the solve agrees to 6e-11 relative
+# or better (measured December 2026), so 1e-7 leaves three orders of margin and
+# still catches any wrong coefficient (an efficiency or duration error moves
+# the objective by percent).
+const _MP_CLOSED_FORM_RTOL = 1e-7
+# Absolute part for powers and energies whose closed-form value is zero
+# (an idle battery, an empty state): watts or watt-hours. The solve leaves such
+# quantities below 2e-6 W (measured); 1e-3 W is far below any rating used here (kW).
+const _MP_ZERO_ATOL = 1e-3
+# Equivalence of a storage-free joint solve with independent single-period
+# solves: two different models (one T times the other's size) of the same
+# optimum, each solved as _MP_OPT. Measured December 2026: 1.3e-11 relative on
+# the period cost and 2e-9 V on voltage magnitudes.
+const _MP_EQUIVALENCE_RTOL = 1e-6
+const _MP_EQUIVALENCE_ATOL_V = 1e-6   # volts
+
+# One bus, a stiff three-phase source with a time-varying energy price
+# (currency/kWh, via a time_series on its `cost`), a 2 kW load and a
+# single-phase battery inverter on phase a.
+function _mp_bus(prices; p_min=-5000.0, s_max=5000.0)
+    parse_bmopf("""
+    {"bus":{"src":{"terminal_names":["a","b","c","n"],"perfectly_grounded_terminals":["n"]}},
+     "voltage_source":{"grid":{"bus":"src","terminal_map":["a","b","c"],
+       "v_magnitude":[230.0,230.0,230.0],"v_angle":[0.0,-2.0944,2.0944],
+       "cost":[1.0,1.0,1.0],"time_series":{"cost":"price"}}},
+     "load":{"ld":{"bus":"src","terminal_map":["a","n"],"configuration":"WYE",
+       "p_nom":[2000.0],"q_nom":[0.0]}},
+     "ibr":{"bess":{"bus":"src","terminal_map":["a","n"],"topology":"SINGLE_PHASE",
+       "prime_mover":"BESS","s_max":[$s_max],"p_min":[$p_min],"p_max":[5000.0],
+       "cost":[0.0]}},
+     "time_series":{"price":{"values":$(prices)}}}
+    """; from_string=true)
+end
+
+_mp_solve(net; kwargs...) = solve_multiperiod_opf(net; optimizer=_MP_OPT, kwargs...)
+_mp_solved(r) = r["termination_status"] in SOLVED_STATUSES
+
+@testset "MultiperiodStorage — constructor domain" begin
+    s = MultiperiodStorage(ibr="b", energy_capacity_wh=1000)
+    @test s.final_energy_wh === :cyclic && s.initial_energy_wh === nothing
+    @test BMOPFTools._storage_is_lossless(s)
+    @test !BMOPFTools._storage_is_lossless(
+        MultiperiodStorage(ibr="b", energy_capacity_wh=1000, charge_efficiency=0.95))
+    @test MultiperiodStorage(ibr="b", energy_capacity_wh=1000, initial_energy_wh=0,
+                             final_energy_wh=nothing).final_energy_wh === nothing
+    bad = [
+        (ibr="", energy_capacity_wh=1000),
+        (ibr="b", energy_capacity_wh=0),
+        (ibr="b", energy_capacity_wh=Inf),
+        (ibr="b", energy_capacity_wh=1000, min_energy_wh=1000),
+        (ibr="b", energy_capacity_wh=1000, min_energy_wh=-1),
+        (ibr="b", energy_capacity_wh=1000, charge_efficiency=0),
+        (ibr="b", energy_capacity_wh=1000, discharge_efficiency=1.01),
+        (ibr="b", energy_capacity_wh=1000, initial_energy_wh=1001),
+        (ibr="b", energy_capacity_wh=1000, initial_energy_wh=0, final_energy_wh=2000),
+        (ibr="b", energy_capacity_wh=1000, final_energy_wh=:free),
+        # a free start needs a cyclic end, or the start is unanchored
+        (ibr="b", energy_capacity_wh=1000, final_energy_wh=500),
+    ]
+    for kw in bad
+        @test_throws ArgumentError MultiperiodStorage(; kw...)
+    end
+end
+
+@testset "solve_multiperiod_opf — argument refusals" begin
+    net = _mp_bus([0.1, 0.3])
+    st(; kw...) = [MultiperiodStorage(; ibr="bess", energy_capacity_wh=3000,
+                                      initial_energy_wh=0, kw...)]
+    @test_throws UndefKeywordError solve_multiperiod_opf(net; optimizer=_MP_OPT)
+    @test_throws ArgumentError _mp_solve(net; duration_hours=[1.0])          # 1 for 2
+    @test_throws ArgumentError _mp_solve(net; duration_hours=[1.0, 0.0])
+    @test_throws ArgumentError _mp_solve(net; duration_hours=1.0, periods=Int[])
+    @test_throws ArgumentError _mp_solve(net; duration_hours=1.0, periods=[1, 3])
+    @test_throws ArgumentError _mp_solve(net; duration_hours=1.0,
+        storage=[MultiperiodStorage(ibr="nope", energy_capacity_wh=1)])
+    @test_throws ArgumentError _mp_solve(net; duration_hours=1.0,
+        storage=vcat(st(), st()))
+    @test_throws ArgumentError _mp_solve(net; duration_hours=1.0, storage=["bess"])
+    dc = deepcopy(net); dc["ibr"]["bess"]["dc_bus"] = "d1"
+    @test_throws ArgumentError _mp_solve(dc; duration_hours=1.0, storage=st())
+    # a static network has no steps; the vector form refuses time-series periods
+    @test_throws ArgumentError _mp_solve(get_snapshot(net, 1); duration_hours=1.0)
+    @test_throws ArgumentError _mp_solve([net, net]; duration_hours=1.0)
+    @test_throws ArgumentError _mp_solve(Dict{String,Any}[]; duration_hours=1.0)
+    # referenced profiles of different lengths leave "step t" ambiguous
+    uneven = deepcopy(net)
+    uneven["load"]["ld"]["time_series"] = Dict{String,Any}("p_nom" => "shape")
+    uneven["time_series"]["shape"] = Dict{String,Any}("values" => [1.0, 1.0, 1.0])
+    @test_throws ArgumentError _mp_solve(uneven; duration_hours=1.0)
+end
+
+@testset "solve_multiperiod_opf — closed-form lossless arbitrage" begin
+    # Prices 0.1 then 0.3 per kWh, Δt = 1 h, a 3 kWh battery that starts
+    # empty and must end where it started. It charges 3 kWh in the cheap hour
+    # and returns it in the dear one (the 5 kW inverter is not limiting):
+    # cost = 0.1·(2 + 3) + 0.3·(2 − 3) = 0.2.
+    r = _mp_solve(_mp_bus([0.1, 0.3]); duration_hours=1.0,
+        storage=[MultiperiodStorage(ibr="bess", energy_capacity_wh=3000,
+                                    initial_energy_wh=0)])
+    @test _mp_solved(r)
+    @test isapprox(r["objective"], 0.2; rtol=_MP_CLOSED_FORM_RTOL)
+    @test isapprox(r["period_cost"], [0.5, -0.3]; rtol=_MP_CLOSED_FORM_RTOL)
+    b = r["storage"]["bess"]
+    @test b["status"] == "lossless"
+    @test isapprox(b["energy_wh"], [0.0, 3000.0, 0.0];
+                   rtol=_MP_CLOSED_FORM_RTOL, atol=_MP_ZERO_ATOL)
+    @test isapprox(b["power_w"], [-3000.0, 3000.0]; rtol=_MP_CLOSED_FORM_RTOL)
+    @test r["t_index"] == [1, 2] && r["duration_hours"] == [1.0, 1.0]
+    # a period result reads as a snapshot result: its objective is its rate
+    @test isapprox([p["objective"] for p in r["periods"]], [0.5, -0.3];
+                   rtol=_MP_CLOSED_FORM_RTOL)
+    @test r["provenance"]["problem"] == "multiperiod_opf"
+    @test r["provenance"]["objective"] == "duration_weighted_generation_cost"
+    @test length(r["provenance"]["period_case_sha256"]) == 2
+
+    # Power-limited: a 20 kWh battery meets the 5 kW inverter rating first,
+    # cost = 0.1·(2 + 5) + 0.3·(2 − 5) = −0.2.
+    r = _mp_solve(_mp_bus([0.1, 0.3]); duration_hours=1.0,
+        storage=[MultiperiodStorage(ibr="bess", energy_capacity_wh=20000,
+                                    initial_energy_wh=0)])
+    @test isapprox(r["objective"], -0.2; rtol=_MP_CLOSED_FORM_RTOL)
+    @test isapprox(r["storage"]["bess"]["power_w"], [-5000.0, 5000.0];
+                   rtol=_MP_CLOSED_FORM_RTOL)
+
+    # Unequal durations, 2 h then 0.5 h: discharging 5 kW for 0.5 h returns
+    # 2.5 kWh, so the battery charges only 2.5 kWh at 1.25 kW over 2 h:
+    # cost = 2·0.1·(2 + 1.25) + 0.5·0.3·(2 − 5) = 0.2.
+    r = _mp_solve(_mp_bus([0.1, 0.3]); duration_hours=[2.0, 0.5],
+        storage=[MultiperiodStorage(ibr="bess", energy_capacity_wh=3000,
+                                    initial_energy_wh=0)])
+    @test isapprox(r["objective"], 0.2; rtol=_MP_CLOSED_FORM_RTOL)
+    @test isapprox(r["storage"]["bess"]["power_w"], [-1250.0, 5000.0];
+                   rtol=_MP_CLOSED_FORM_RTOL)
+    @test isapprox(r["period_cost"], [0.65, -0.45]; rtol=_MP_CLOSED_FORM_RTOL)
+
+    # Free start with a cyclic end: the optimizer picks the start, and the
+    # cost is the same as starting empty.
+    r = _mp_solve(_mp_bus([0.1, 0.3]); duration_hours=1.0,
+        storage=[MultiperiodStorage(ibr="bess", energy_capacity_wh=3000)])
+    @test isapprox(r["objective"], 0.2; rtol=_MP_CLOSED_FORM_RTOL)
+    e = r["storage"]["bess"]["energy_wh"]
+    @test isapprox(e[1], e[3]; rtol=_MP_CLOSED_FORM_RTOL, atol=_MP_ZERO_ATOL)
+    @test isapprox(e[2] - e[1], 3000.0; rtol=_MP_CLOSED_FORM_RTOL)
+
+    # SI coordinates give the same schedule as the per-unit default.
+    r = _mp_solve(_mp_bus([0.1, 0.3]); duration_hours=1.0, per_unit=false,
+        storage=[MultiperiodStorage(ibr="bess", energy_capacity_wh=3000,
+                                    initial_energy_wh=0)])
+    @test isapprox(r["objective"], 0.2; rtol=_MP_CLOSED_FORM_RTOL)
+    @test r["provenance"]["per_unit"] == false
+end
+
+@testset "solve_multiperiod_opf — closed-form lossy storage" begin
+    st = [MultiperiodStorage(ibr="bess", energy_capacity_wh=3000, initial_energy_wh=0,
+                             charge_efficiency=0.9, discharge_efficiency=0.9)]
+    # Profitable round trip (0.3·0.81 > 0.1): fill 3 kWh by drawing
+    # 3000/0.9 W for an hour, return 0.9·3000 W in the next:
+    # cost = 0.1·(2 + 10/3) + 0.3·(2 − 2.7) = 0.32333…
+    r = _mp_solve(_mp_bus([0.1, 0.3]); duration_hours=1.0, storage=st)
+    @test _mp_solved(r)
+    @test isapprox(r["objective"], 0.1 * (2 + 10 / 3) + 0.3 * (2 - 2.7);
+                   rtol=_MP_CLOSED_FORM_RTOL)
+    b = r["storage"]["bess"]
+    @test b["status"] == "exact"
+    @test isapprox(b["charge_w"], [3000 / 0.9, 0.0];
+                   rtol=_MP_CLOSED_FORM_RTOL, atol=_MP_ZERO_ATOL)
+    @test isapprox(b["discharge_w"], [0.0, 2700.0];
+                   rtol=_MP_CLOSED_FORM_RTOL, atol=_MP_ZERO_ATOL)
+    @test isapprox(b["energy_wh"], [0.0, 3000.0, 0.0];
+                   rtol=_MP_CLOSED_FORM_RTOL, atol=_MP_ZERO_ATOL)
+
+    # Unprofitable (0.11·0.81 < 0.1): the battery stays idle,
+    # cost = 0.1·2 + 0.11·2 = 0.42.
+    r = _mp_solve(_mp_bus([0.1, 0.11]); duration_hours=1.0, storage=st)
+    @test isapprox(r["objective"], 0.42; rtol=_MP_CLOSED_FORM_RTOL)
+    @test isapprox(r["storage"]["bess"]["power_w"], [0.0, 0.0]; atol=_MP_ZERO_ATOL)
+    @test r["storage"]["bess"]["status"] == "exact"
+
+    # A negative price rewards wasting energy: the relaxation then charges and
+    # discharges at once (here at the 5 kW bound in hour 1), which is not
+    # realizable, and the result says so instead of hiding it.
+    r = _mp_solve(_mp_bus([-0.2, 0.3]); duration_hours=1.0, storage=st)
+    @test _mp_solved(r)
+    @test r["storage"]["bess"]["status"] == "simultaneous"
+    @test r["storage"]["bess"]["max_simultaneous_w"] > 1000.0
+end
+
+@testset "solve_multiperiod_opf — infeasible end condition" begin
+    # The inverter cannot charge (p_min = 0), so an empty battery cannot end
+    # with 3 kWh: no feasible schedule exists.
+    r = _mp_solve(_mp_bus([0.1, 0.3]; p_min=0.0); duration_hours=1.0,
+        storage=[MultiperiodStorage(ibr="bess", energy_capacity_wh=3000,
+                                    initial_energy_wh=0, final_energy_wh=3000)])
+    @test !_mp_solved(r)
+    @test r["termination_status"] in ("LOCALLY_INFEASIBLE", "INFEASIBLE")
+end
+
+# A four-wire feeder (test/data/case_development/feeder.json) with a dispatchable
+# DER, a three-step load profile and, for the storage cases, a battery inverter
+# at the far bus.
+function _mp_feeder(; battery=false)
+    net = parse_bmopf(joinpath(@__DIR__, "data", "case_development", "feeder.json"))
+    for load in values(net["load"])
+        load["time_series"] = Dict{String,Any}("p_nom" => "shape", "q_nom" => "shape")
+    end
+    net["generator"] = Dict{String,Any}("der_far" => Dict{String,Any}(
+        "bus" => "far", "terminal_map" => ["1", "2", "3", "n"],
+        "configuration" => "WYE", "p_min" => zeros(3), "p_max" => fill(3000.0, 3),
+        "q_min" => fill(-1000.0, 3), "q_max" => fill(1000.0, 3),
+        "cost" => fill(0.10, 3), "time_series" => Dict{String,Any}("cost" => "der_price")))
+    net["time_series"] = Dict{String,Any}(
+        "shape" => Dict{String,Any}("values" => [0.5, 1.0, 0.8]),
+        "der_price" => Dict{String,Any}("values" => [1.0, 4.0, 2.0]))
+    if battery
+        net["ibr"] = Dict{String,Any}("bess" => Dict{String,Any}(
+            "bus" => "far", "terminal_map" => ["1", "n"], "topology" => "SINGLE_PHASE",
+            "prime_mover" => "BESS", "s_max" => [4000.0], "p_min" => [-4000.0],
+            "p_max" => [4000.0], "cost" => [0.0]))
+    end
+    return net
+end
+
+@testset "solve_multiperiod_opf — storage-free horizon equals independent solves" begin
+    net = _mp_feeder()
+    r = _mp_solve(net; duration_hours=[1.0, 2.0, 0.5])
+    @test _mp_solved(r)
+    @test isempty(r["storage"])
+    for t in 1:3
+        single = solve_opf(net; optimizer=_MP_OPT, t_index=t)
+        @test single["termination_status"] in SOLVED_STATUSES
+        p = r["periods"][t]
+        @test isapprox(p["objective"], single["objective"]; rtol=_MP_EQUIVALENCE_RTOL)
+        @test isapprox(r["period_cost"][t], r["duration_hours"][t] * single["objective"];
+                       rtol=_MP_EQUIVALENCE_RTOL)
+        for (bus, terms) in single["bus"], (term, v) in terms
+            v isa Dict && haskey(v, "vm") || continue
+            @test isapprox(p["bus"][bus][term]["vm"], v["vm"]; atol=_MP_EQUIVALENCE_ATOL_V)
+        end
+        # the period result is a full snapshot result: profile it as one
+        @test isempty(errors(profile_solution(get_snapshot(net, t), p)))
+    end
+    @test isapprox(r["objective"], sum(r["period_cost"]); rtol=RTOL_IDENTITY)
+
+    # A subset of steps, in the order given.
+    sub = _mp_solve(net; duration_hours=1.0, periods=[3, 1])
+    @test sub["t_index"] == [3, 1]
+    @test isapprox(sub["periods"][1]["objective"], r["periods"][3]["objective"];
+                   rtol=_MP_EQUIVALENCE_RTOL)
+
+    # The vector form solves the same periods.
+    vec = _mp_solve([get_snapshot(net, t) for t in 1:3]; duration_hours=[1.0, 2.0, 0.5])
+    @test vec["t_index"] === nothing
+    @test isapprox(vec["objective"], r["objective"]; rtol=_MP_EQUIVALENCE_RTOL)
+end
+
+@testset "solve_multiperiod_opf — storage on a feeder: conservation and value" begin
+    net = _mp_feeder(battery=true)
+    dur = [1.0, 2.0, 0.5]
+    # Without storage the battery inverter would be a free zero-cost source,
+    # so the comparison case removes it: an idle battery is then a feasible
+    # schedule of the storage problem with exactly this cost.
+    no_battery = deepcopy(net); delete!(no_battery, "ibr")
+    base = _mp_solve(no_battery; duration_hours=dur)
+    @test _mp_solved(base)
+    for (η, status) in ((1.0, "lossless"), (0.92, "exact"))
+        r = _mp_solve(net; duration_hours=dur,
+            storage=[MultiperiodStorage(ibr="bess", energy_capacity_wh=5000,
+                initial_energy_wh=1000, charge_efficiency=η, discharge_efficiency=η)])
+        @test _mp_solved(r)
+        b = r["storage"]["bess"]
+        @test b["status"] == status
+        # The battery idle is a feasible schedule of the same problem, so the
+        # optimum with storage cannot cost more than without it.
+        @test r["objective"] <= base["objective"] * (1 + _MP_EQUIVALENCE_RTOL)
+        # Conservation against the ordinary SI extraction of the IBR power.
+        pg = [sum(ph["pg"] for ph in values(p["ibr"]["bess"])) for p in r["periods"]]
+        @test isapprox(b["power_w"], pg; rtol=_MP_CLOSED_FORM_RTOL, atol=_MP_ZERO_ATOL)
+        ΔE = diff(b["energy_wh"])
+        if η == 1.0
+            @test isapprox(ΔE, -dur .* pg; rtol=_MP_CLOSED_FORM_RTOL, atol=_MP_ZERO_ATOL)
+        else
+            @test isapprox(pg, b["discharge_w"] .- b["charge_w"];
+                           rtol=_MP_CLOSED_FORM_RTOL, atol=_MP_ZERO_ATOL)
+            @test isapprox(ΔE, dur .* (η .* b["charge_w"] .- b["discharge_w"] ./ η);
+                           rtol=_MP_CLOSED_FORM_RTOL, atol=_MP_ZERO_ATOL)
+        end
+        @test isapprox(b["energy_wh"][1], 1000.0; rtol=_MP_CLOSED_FORM_RTOL)
+        @test isapprox(b["energy_wh"][end], b["energy_wh"][1];
+                       rtol=_MP_CLOSED_FORM_RTOL, atol=_MP_ZERO_ATOL)
+        @test all(e -> -_MP_ZERO_ATOL <= e <= 5000.0 + _MP_ZERO_ATOL, b["energy_wh"])
+        for t in 1:3
+            @test isempty(errors(profile_solution(get_snapshot(net, t), r["periods"][t])))
+        end
+    end
+end
+
+@testset "solve_multiperiod_opf — hooks" begin
+    net = _mp_bus([0.1, 0.3])
+    seen = Int[]
+    # A coupling constraint caps the battery's charging energy at 1 kWh, and the
+    # returned expression adds a fixed 0.05 to the objective. Closed form:
+    # charge 1 kWh then return it, cost = 0.1·3 + 0.3·1 + 0.05 = 0.65.
+    r = _mp_solve(net; duration_hours=1.0,
+        storage=[MultiperiodStorage(ibr="bess", energy_capacity_wh=3000,
+                                    initial_energy_wh=0)],
+        model_hook! = (ctx, k) -> push!(seen, k),
+        coupling_hook! = (model, ctxs) -> begin
+            @test length(ctxs) == 2
+            sb = opf_coordinate_bases(ctxs[1], "src").power
+            p1 = opf_object(ctxs[1], opf_ibr_power_key("bess", 1))
+            @constraint(model, -p1 <= 1000.0 / sb)
+            JuMP.AffExpr(0.05)
+        end)
+    @test seen == [1, 2]
+    @test isapprox(r["objective"], 0.65; rtol=_MP_CLOSED_FORM_RTOL)
+    @test r["provenance"]["objective"] == "custom"
+    @test isapprox(r["storage"]["bess"]["power_w"], [-1000.0, 1000.0];
+                   rtol=_MP_CLOSED_FORM_RTOL)
+end
+
+@testset "solve_multiperiod_opf — result serializes" begin
+    r = _mp_solve(_mp_bus([0.1, 0.3]); duration_hours=1.0,
+        storage=[MultiperiodStorage(ibr="bess", energy_capacity_wh=3000,
+                                    initial_energy_wh=0, charge_efficiency=0.9)])
+    back = JSON3.read(JSON3.write(r), Dict{String,Any})
+    @test back["termination_status"] == r["termination_status"]
+    @test back["storage"]["bess"]["status"] == r["storage"]["bess"]["status"]
+    @test Float64.(back["storage"]["bess"]["energy_wh"]) == r["storage"]["bess"]["energy_wh"]
+    @test length(back["periods"]) == 2
+end
