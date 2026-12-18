@@ -65,6 +65,7 @@ The types and accessors of the reports that [`analyze`](@ref) and
 Finding
 SummaryReport
 SolutionReport
+MultiperiodSolutionReport
 Severity
 ERROR
 WARNING
@@ -124,6 +125,7 @@ benchmark_readiness_check
 
 ```@docs
 profile_solution
+profile_multiperiod_solution
 render_solution
 solution_check
 check_operability

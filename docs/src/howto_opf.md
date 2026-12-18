@@ -210,6 +210,22 @@ println("power (W)  : ", round.(r2["storage"]["bess"]["power_w"]; digits = 3))
 @assert maximum(abs, r2["storage"]["bess"]["power_w"]) < 1.0 # hide
 ```
 
+Profile the first result against the battery it was solved with, and against
+a 2 kWh battery that the same schedule overfills:
+
+```@example multiperiod
+ok  = profile_multiperiod_solution(bus([0.1, 0.3]), r; storage = [battery])
+small = MultiperiodStorage(ibr = "bess", energy_capacity_wh = 2000,
+                           initial_energy_wh = 0, charge_efficiency = 0.9,
+                           discharge_efficiency = 0.9)
+bad = profile_multiperiod_solution(bus([0.1, 0.3]), r; storage = [small])
+println("as solved   : ", ok.results["verdict"]["status"])
+println("2 kWh check : ", bad.results["verdict"]["status"], " ",
+        bad.results["verdict"]["failing_codes"])
+@assert ok.results["verdict"]["status"] == "checks_passed" # hide
+@assert "E.MP.ENERGY_BOUND" in bad.results["verdict"]["failing_codes"] # hide
+```
+
 What to know before you use it:
 
 - **Durations are required.** `duration_hours` is one number or one per
@@ -240,6 +256,12 @@ What to know before you use it:
   `initial_power_w` to limit the first period as well. Each entry of
   `r["ramps"]` reports the powers and the changes. To write your own coupling
   on a device's power, use [`opf_device_active_power`](@ref).
+- **Check the result** with [`profile_multiperiod_solution`](@ref), passing
+  the same `storage` and `ramps`. It profiles every period with
+  [`profile_solution`](@ref) and recomputes the stored energy and the ramp
+  changes from the periods' SI device powers; `rep.results["verdict"]` states
+  the outcome and the `MP` Finding codes ([Finding codes](findings.md)) name
+  what failed.
 - **Not covered:** a battery on a DC bus, and an exact (complementarity) model
   of charging and discharging. For those, build the model yourself with the
   staged API below.

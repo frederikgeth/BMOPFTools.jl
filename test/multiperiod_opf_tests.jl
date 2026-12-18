@@ -491,3 +491,146 @@ end
     @test_throws ArgumentError opf_device_active_power(ctx, :load, "ld")
     @test_throws ArgumentError opf_device_active_power(ctx, :generator, "nope")
 end
+
+# ── Multiperiod verification ─────────────────────────────────────────────────
+
+_mp_codes(rep) = Set(f.code for f in rep.findings)
+
+@testset "profile_multiperiod_solution — positive" begin
+    net = _mp_bus([0.1, 0.3])
+    st = [MultiperiodStorage(ibr="bess", energy_capacity_wh=3000, initial_energy_wh=0)]
+    r = _mp_solve(net; duration_hours=1.0, storage=st)
+    rep = profile_multiperiod_solution(net, r; storage=st)
+    @test rep isa MultiperiodSolutionReport
+    @test rep.results["verdict"]["status"] == "checks_passed"
+    @test rep.results["verdict"]["period_status"] == ["checks_passed", "checks_passed"]
+    @test isempty(errors(rep))
+    b = rep.results["storage"]["bess"]
+    @test b["assessed"]
+    # The recomputed trajectory is the hand-computed one.
+    @test isapprox(b["energy_wh"], [0.0, 3000.0, 0.0];
+                   rtol=_MP_CLOSED_FORM_RTOL, atol=_MP_ZERO_ATOL)
+    # The vector form profiles the same periods.
+    rv = profile_multiperiod_solution([get_snapshot(net, t) for t in 1:2], r; storage=st)
+    @test rv.results["verdict"]["status"] == "checks_passed"
+
+    # A binding ramp limit is reported active, not violated.
+    up = MultiperiodRamp(device="g", kind=:generator, up_w_per_h=1500)
+    gnet = _mp_gen_bus([0.25, 1.0])
+    rg = _mp_solve(gnet; duration_hours=1.0, ramps=[up])
+    rep = profile_multiperiod_solution(gnet, rg; ramps=[up])
+    @test rep.results["verdict"]["status"] == "checks_passed"
+    @test "I.MP.RAMP_ACTIVE" in _mp_codes(rep)
+    @test !("E.MP.RAMP_VIOLATION" in _mp_codes(rep))
+    @test isapprox(only(rep.results["ramps"])["change_w"], [1500.0];
+                   rtol=_MP_CLOSED_FORM_RTOL)
+
+    # Lossy storage: the recomputation uses the efficiencies and the split.
+    lossy = [MultiperiodStorage(ibr="bess", energy_capacity_wh=3000, initial_energy_wh=0,
+                                charge_efficiency=0.9, discharge_efficiency=0.9)]
+    r = _mp_solve(net; duration_hours=1.0, storage=lossy)
+    rep = profile_multiperiod_solution(net, r; storage=lossy)
+    @test rep.results["verdict"]["status"] == "checks_passed"
+    @test !("W.MP.SIMULTANEOUS_CHARGE" in _mp_codes(rep))
+end
+
+@testset "profile_multiperiod_solution — negative" begin
+    net = _mp_bus([0.1, 0.3])
+    st = [MultiperiodStorage(ibr="bess", energy_capacity_wh=3000, initial_energy_wh=0)]
+    r = _mp_solve(net; duration_hours=1.0, storage=st)
+    failed(rep) = rep.results["verdict"]["status"] == "failed"
+
+    # The same schedule checked against a smaller battery: 3 kWh stored
+    # exceeds a 2 kWh capacity.
+    small = [MultiperiodStorage(ibr="bess", energy_capacity_wh=2000, initial_energy_wh=0)]
+    rep = profile_multiperiod_solution(net, r; storage=small)
+    @test "E.MP.ENERGY_BOUND" in _mp_codes(rep) && failed(rep)
+    @test "E.MP.ENERGY_BOUND" in rep.results["verdict"]["failing_codes"]
+
+    # A declared start of 500 Wh that the result does not honor.
+    start = [MultiperiodStorage(ibr="bess", energy_capacity_wh=3000, initial_energy_wh=500)]
+    rep = profile_multiperiod_solution(net, r; storage=start)
+    @test "E.MP.ENERGY_END_CONDITION" in _mp_codes(rep) && failed(rep)
+
+    # A required end energy of 3 kWh: the cyclic schedule ends empty.
+    full = [MultiperiodStorage(ibr="bess", energy_capacity_wh=3000, initial_energy_wh=0,
+                               final_energy_wh=3000)]
+    rep = profile_multiperiod_solution(net, r; storage=full)
+    @test "E.MP.ENERGY_END_CONDITION" in _mp_codes(rep)
+
+    # A reported trajectory that does not follow from the dispatch.
+    bad = deepcopy(r); bad["storage"]["bess"]["energy_wh"][2] += 100.0
+    rep = profile_multiperiod_solution(net, bad; storage=st)
+    @test "E.MP.ENERGY_RECURSION" in _mp_codes(rep) && failed(rep)
+
+    # A ramp tighter than the one the schedule was solved with.
+    gnet = _mp_gen_bus([0.25, 1.0])
+    rg = _mp_solve(gnet; duration_hours=1.0,
+        ramps=[MultiperiodRamp(device="g", kind=:generator, up_w_per_h=1500)])
+    tight = MultiperiodRamp(device="g", kind=:generator, up_w_per_h=1000)
+    rep = profile_multiperiod_solution(gnet, rg; ramps=[tight])
+    @test "E.MP.RAMP_VIOLATION" in _mp_codes(rep) && failed(rep)
+    f = only(x for x in rep.findings if x.code == "E.MP.RAMP_VIOLATION")
+    @test f.detail["direction"] == "up" && f.detail["period"] == 2
+    @test isapprox(f.detail["change_w"], 1500.0; rtol=_MP_CLOSED_FORM_RTOL)
+    # An initial power the first period departs from too fast.
+    init = MultiperiodRamp(device="g", kind=:generator, down_w_per_h=100,
+                           initial_power_w=3000)
+    rep = profile_multiperiod_solution(gnet, rg; ramps=[init])
+    @test any(x -> x.code == "E.MP.RAMP_VIOLATION" && x.detail["period"] == 1,
+              rep.findings)
+
+    # Negative price: the relaxation charges and discharges at once. The
+    # schedule follows the recursion, so the verdict stands, with a warning.
+    lossy = [MultiperiodStorage(ibr="bess", energy_capacity_wh=3000, initial_energy_wh=0,
+                                charge_efficiency=0.9, discharge_efficiency=0.9)]
+    rn = _mp_solve(_mp_bus([-0.2, 0.3]); duration_hours=1.0, storage=lossy)
+    rep = profile_multiperiod_solution(_mp_bus([-0.2, 0.3]), rn; storage=lossy)
+    @test "W.MP.SIMULTANEOUS_CHARGE" in _mp_codes(rep)
+    @test !failed(rep)
+    # A split that does not add up to the IBR's power.
+    bad = deepcopy(rn); bad["storage"]["bess"]["charge_w"][1] += 50.0
+    rep = profile_multiperiod_solution(_mp_bus([-0.2, 0.3]), bad; storage=lossy)
+    @test any(x -> x.code == "E.MP.ENERGY_RECURSION" && x.detail["kind"] == "power_split",
+              rep.findings)
+end
+
+@testset "profile_multiperiod_solution — boundaries and missing data" begin
+    net = _mp_bus([0.1, 0.3])
+    st = [MultiperiodStorage(ibr="bess", energy_capacity_wh=3000, initial_energy_wh=0)]
+    r = _mp_solve(net; duration_hours=1.0, storage=st)
+    # The energy tolerance is bound_violation_rtol of the capacity (default
+    # 2e-3 · 3000 Wh = 6 Wh): a 5 Wh disagreement passes, 7 Wh fails.
+    cfg = BMOPFTools._DEFAULT_CONFIG["solution"]
+    etol = max(cfg["bound_violation_abs"], cfg["bound_violation_rtol"] * 3000)
+    for (δ, flagged) in ((etol - 1.0, false), (etol + 1.0, true))
+        bad = deepcopy(r); bad["storage"]["bess"]["energy_wh"][2] += δ
+        rep = profile_multiperiod_solution(net, bad; storage=st)
+        @test ("E.MP.ENERGY_RECURSION" in _mp_codes(rep)) == flagged
+    end
+
+    indeterminate(rep) = rep.results["verdict"]["status"] == "indeterminate"
+    nodur = deepcopy(r); delete!(nodur, "duration_hours")
+    rep = profile_multiperiod_solution(net, nodur; storage=st)
+    @test "W.MP.UNASSESSED" in _mp_codes(rep) && indeterminate(rep)
+    nostore = deepcopy(r); empty!(nostore["storage"])
+    rep = profile_multiperiod_solution(net, nostore; storage=st)
+    @test any(f -> f.code == "W.MP.UNASSESSED" && f.detail["reason"] == "energy_missing",
+              rep.findings) && indeterminate(rep)
+    rep = profile_multiperiod_solution(net, r;
+        ramps=[MultiperiodRamp(device="nope", kind=:generator, up_w_per_h=1)])
+    @test any(f -> f.code == "W.MP.UNASSESSED" && f.detail["reason"] == "device_missing",
+              rep.findings)
+
+    # Refusals: no steps for the time-series form, mismatched period count,
+    # entries of the wrong type.
+    vec = _mp_solve([get_snapshot(net, t) for t in 1:2]; duration_hours=1.0, storage=st)
+    @test_throws ArgumentError profile_multiperiod_solution(net, vec; storage=st)
+    @test_throws ArgumentError profile_multiperiod_solution([get_snapshot(net, 1)], r)
+    @test_throws ArgumentError profile_multiperiod_solution(net, r; storage=["bess"])
+
+    # The report's results serialize.
+    rep = profile_multiperiod_solution(net, r; storage=st)
+    back = JSON3.read(JSON3.write(rep.results), Dict{String,Any})
+    @test back["verdict"]["status"] == "checks_passed"
+end
