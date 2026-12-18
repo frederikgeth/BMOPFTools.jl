@@ -247,17 +247,18 @@ What to know before you use it:
   reports `"status" => "simultaneous"` and the size in `"max_simultaneous_w"`;
   that schedule cannot be realized as reported. With both efficiencies equal to
   1 the recursion has no split and the status is `"lossless"`.
-- **Add your own coupling** with `coupling_hook!(model, ctxs)`, called once
-  after every period is built; return a JuMP expression to add it to the
-  objective. `model_hook!(ctx, k)` runs per period, with the period's position.
 - **Limit how fast a device's power changes** with
   [`MultiperiodRamp`](@ref), passed in `ramps`. It applies to a generator,
   IBR or voltage source, on the device's total power in W per hour. Periods
   carry average powers, so the change between two periods is spread over the
   time between their midpoints, half the sum of their durations. Pass
   `initial_power_w` to limit the first period as well. Each entry of
-  `r["ramps"]` reports the powers and the changes. To write your own coupling
-  on a device's power, use [`opf_device_active_power`](@ref).
+  `r["ramps"]` reports the powers and the changes.
+- **Add your own coupling** with `coupling_hook!(model, ctxs)`, called once
+  after every period is built; return a JuMP expression to add it to the
+  objective. [`opf_device_active_power`](@ref) gives a device's power in a
+  period to write it on. `model_hook!(ctx, k)` runs per period, with the
+  period's position.
 - **Check the result** with [`profile_multiperiod_solution`](@ref), passing
   the same `storage` and `ramps`. It profiles every period with
   [`profile_solution`](@ref) and recomputes the stored energy and the ramp
@@ -277,9 +278,11 @@ What to know before you use it:
   duals, per hour like its prices. `global_bound=true` writes an estimated
   lower bound on the global optimum of the whole horizon to
   `r["global_bound"]` (`"scope" => "joint"`): compare it with `r["objective"]`,
-  not with a period's cost. On long horizons the bound costs far more than
-  the solve (about 240 s against 7 s at 121 buses × 96 periods, see
-  `bench/multiperiod.md`).
+  not with a period's cost. The estimate is not a certificate, and
+  `global_bound=:verified` returns `"indeterminate"` on all but the smallest
+  horizons. On long horizons the estimate costs far more than the solve:
+  about 240 s against 7 s at 121 buses × 96 periods
+  (`bench/multiperiod.md`).
 - **Not covered:** a battery on a DC bus, and an exact (complementarity) model
   of charging and discharging. For those, build the model yourself with the
   staged API below.

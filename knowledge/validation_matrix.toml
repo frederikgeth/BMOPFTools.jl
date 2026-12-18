@@ -2380,6 +2380,112 @@ closed_form = "Not derived by hand; the central differences cover sign and unit,
 opendss = "OpenDSS solves a power flow and returns no multipliers."
 empirical = "A dual is a property of the optimization model, not a measured quantity."
 
+[[row]]
+id = "multiperiod_storage"
+component = "Multiperiod OPF: storage, ramp limits, per-period prices"
+
+[[row.evidence]]
+kind = "closed_form"
+note = "A single bus with a stiff source whose energy price changes between periods, so the source power is the load minus the battery's injection exactly and the optimal schedule follows by hand from the prices, the efficiencies, the limits and the durations: lossless arbitrage limited by energy and by power, unequal durations, a free cyclic start; a lossy round trip that pays and one that does not; generator and voltage-source ramp limits, up, down, from an initial power and across unequal durations; per-period prices and the value of stored energy. With losses the energy value at an idle bound is a kink: the test checks that it lies in the interval of valid multipliers."
+
+[[row.evidence.check]]
+test = "test/multiperiod_opf_tests.jl"
+testsets = [
+  "solve_multiperiod_opf — closed-form lossless arbitrage",
+  "solve_multiperiod_opf — closed-form lossy storage",
+  "solve_multiperiod_opf — closed-form ramp limits",
+  "solve_multiperiod_opf — hooks",
+]
+observable = "joint objective, period costs, battery power, charge and discharge split and energy trajectory, generator and source power, ramp change"
+unit = "currency, W, Wh"
+threshold = "1e-7 relative (_MP_CLOSED_FORM_RTOL); 1e-3 W or Wh absolute on quantities that are zero in closed form (_MP_ZERO_ATOL)"
+
+[[row.evidence.check]]
+test = "test/multiperiod_opf_tests.jl"
+testsets = [
+  "solve_multiperiod_opf — per-period prices, closed form",
+  "solve_multiperiod_opf — value of stored energy, closed form",
+]
+observable = "load port price in each period, with equal and unequal durations; value of stored energy, lossless and lossy"
+unit = "currency/kWh"
+threshold = "1e-7 relative (_MP_CLOSED_FORM_RTOL); the lossy idle value inside [η·p, p] widened by the same factor"
+
+[[row.evidence]]
+kind = "equation"
+note = "Laws recomputed by a route that does not read the driver's storage variables: the energy recursion against the IBR power of the ordinary SI result extraction; the envelope theorem, a central difference of the joint optimum against the price or energy value, re-solving with a 5 W probe load or a 5 Wh change of the start energy; the optimality conditions of the storage rows between the prices and the energy values; and the post-solve recomputation of the recursion, bounds and ramps by profile_multiperiod_solution. The agreement of the physical duals (duals=true) with the price pass's node duals, and of each period's result with extract_result, are consistency checks between two read paths of the same model and are not cited."
+
+[[row.evidence.check]]
+test = "test/multiperiod_opf_tests.jl"
+testsets = ["solve_multiperiod_opf — storage on a feeder: conservation and value"]
+observable = "battery power and energy changes against the SI-extracted IBR power and the durations, with the efficiencies; start, cyclic end and capacity bounds"
+unit = "W, Wh"
+threshold = "1e-7 relative (_MP_CLOSED_FORM_RTOL); 1e-3 W or Wh absolute (_MP_ZERO_ATOL)"
+
+[[row.evidence.check]]
+test = "test/multiperiod_opf_tests.jl"
+testsets = [
+  "solve_multiperiod_opf — prices and energy value against finite differences",
+  "multiperiod validation — scaling policies, prices, energy value",
+  "multiperiod validation — DC port prices",
+]
+observable = "value of stored energy against a central difference of the start energy, per scaling policy; AC load, generator, battery and DC load port prices in every period against a central difference of a probe load"
+unit = "currency/kWh"
+threshold = "1e-7 relative (_MP_FD_RTOL)"
+
+[[row.evidence.check]]
+test = "test/multiperiod_opf_tests.jl"
+testsets = ["multiperiod validation — scaling policies, prices, energy value"]
+observable = "storage optimality conditions: price = value/ηd while discharging, price = ηc·value while charging, equal values across an interior energy boundary"
+unit = "currency/kWh"
+threshold = "1e-8 relative (_MP_KKT_RTOL)"
+
+[[row.evidence.check]]
+test = "test/multiperiod_opf_tests.jl"
+testsets = [
+  "profile_multiperiod_solution — positive",
+  "profile_multiperiod_solution — negative",
+  "profile_multiperiod_solution — boundaries and missing data",
+]
+observable = "recomputed energy trajectory against the hand-computed one; recursion, energy-bound, end-condition and ramp violations flagged by code on altered results; the energy tolerance on both sides of its boundary"
+unit = "Wh, W"
+threshold = "1e-7 relative on the recomputed trajectory (_MP_CLOSED_FORM_RTOL); the profiler's bound_violation_rtol of the capacity, met 1 Wh inside and 1 Wh outside"
+
+[[row.evidence]]
+kind = "invariance"
+note = "Transformations with a known effect on the joint problem: removing all storage makes the periods independent snapshots; a change of scaling policy; splitting a period into two identical periods of half the duration."
+
+[[row.evidence.check]]
+test = "test/multiperiod_opf_tests.jl"
+testsets = [
+  "solve_multiperiod_opf — storage-free horizon equals independent solves",
+  "solve_multiperiod_opf — prices equal the single-snapshot prices",
+]
+observable = "period cost, voltage magnitudes and port prices against independent solve_opf runs"
+unit = "currency/h, V, currency/kWh"
+threshold = "1e-6 relative (_MP_EQUIVALENCE_RTOL); 1e-6 V absolute (_MP_EQUIVALENCE_ATOL_V)"
+
+[[row.evidence.check]]
+test = "test/multiperiod_opf_tests.jl"
+testsets = ["multiperiod validation — scaling policies, prices, energy value"]
+observable = "objective, energy trajectory, energy value and every assessed port price under SI, classic per unit at 10 kVA and zonal ampacity scaling, against the per-unit default"
+unit = "currency, Wh, currency/kWh"
+threshold = "1e-6 relative (_MP_EQUIVALENCE_RTOL)"
+
+[[row.evidence.check]]
+test = "test/multiperiod_opf_tests.jl"
+testsets = ["multiperiod validation — non-uniform steps are refinement invariant"]
+observable = "objective, energy at shared boundaries, battery power, load prices and energy values where unique: a 2 h period against two 1 h periods"
+unit = "currency, Wh, W, currency/kWh"
+threshold = "1e-6 relative (_MP_EQUIVALENCE_RTOL); 1e-3 W or Wh absolute (_MP_ZERO_ATOL)"
+
+[row.not_applicable]
+empirical = "The schedule and its prices are properties of the optimization model, not measured quantities."
+
+[row.gaps]
+opendss = "OpenDSS simulates storage with its own dispatch rules over a time series; it does not optimize a schedule. A projection of each period's setpoints into an OpenDSS snapshot is possible and not done."
+cross_tool = "No stored multinetwork result of another tool (for example PowerModelsDistribution's multinetwork storage OPF) is compared."
+published = "No published multiperiod multiconductor storage OPF result is reproduced."
+
 # ---------------------------------------------------------------------------
 # Limit inventory: every nontrivial limit of the engine (ext/BMOPFOpfExt/),
 # its encoding class (A magnitude, B angle, C sequence, D power), and the test
@@ -2822,3 +2928,42 @@ test = "test/network_limit_tests.jl"
 testsets = [
   "L-A9: neutral current bound — recompute |Iₙ| = |Σ Iₖ|",
 ]
+
+[[limit]]
+name = "Storage energy bounds and end conditions (`MultiperiodStorage`)"
+class = "D"
+encoding = "`e₀ = e_init`, `e_k+1 = e_k + Δt_k (ηc·pc_k − pd_k/ηd)`, `e_min ≤ e_k ≤ capacity`, end `e_T ≥ e_final` or `= e₀`; energy, not power, the nearest class"
+source = ["ext/BMOPFOpfExt/multiperiod.jl"]
+
+[[limit.evidence]]
+status = "binding"
+test = "test/multiperiod_opf_tests.jl"
+testsets = ["solve_multiperiod_opf — closed-form lossless arbitrage"]
+note = "the 3 kWh capacity binds at the hand-computed schedule"
+
+[[limit.evidence]]
+status = "rejects"
+test = "test/multiperiod_opf_tests.jl"
+testsets = ["solve_multiperiod_opf — infeasible end condition"]
+
+[[limit.evidence]]
+status = "post_solve"
+test = "test/multiperiod_opf_tests.jl"
+testsets = ["profile_multiperiod_solution — negative"]
+
+[[limit]]
+name = "Ramp limits between periods (`MultiperiodRamp`)"
+class = "D"
+encoding = "`−r_down·Δt ≤ p_k − p_k−1 ≤ r_up·Δt`, Δt between period midpoints; from `initial_power_w` for the first period"
+source = ["ext/BMOPFOpfExt/multiperiod.jl"]
+
+[[limit.evidence]]
+status = "binding"
+test = "test/multiperiod_opf_tests.jl"
+testsets = ["solve_multiperiod_opf — closed-form ramp limits"]
+
+[[limit.evidence]]
+status = "post_solve"
+test = "test/multiperiod_opf_tests.jl"
+testsets = ["profile_multiperiod_solution — negative"]
+
