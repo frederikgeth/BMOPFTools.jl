@@ -106,6 +106,14 @@ function _solve_multiperiod(nets::Vector, t_index;
         JuMP.@objective(model, Min, objective + extra)
     end
 
+    default_objective = model_hook! === nothing && coupling_hook! === nothing &&
+        isempty(build_spec.coefficient_providers) &&
+        isempty(build_spec.family_builders) && isempty(build_spec.component_builders)
+    # Each period enters the objective only as its weighted generation cost, so
+    # its prices are generation-cost prices (read per hour by the weight).
+    default_objective && foreach(c -> c.extension_state[_OBJECTIVE_KIND_KEY] =
+                                 :generation_cost, ctxs)
+
     BMOPFTools.optimize_opf!(ctxs...)
 
     # One profile and one read of the primal values of the joint model, shared
@@ -113,8 +121,13 @@ function _solve_multiperiod(nets::Vector, t_index;
     # variables, T times over.
     profile = _optimization_profile(model; per_unit=ctxs[1].bases !== nothing)
     reader = _has_primal_values(model) ? _primal_reader(model) : nothing
+    # The price report's sensitivity gate scans every row of the model; read it
+    # once. A weakly active limit in any period flags every period's prices:
+    # the periods are coupled, so any period's sensitivity can depend on it.
+    weak = want_prices && _has_duals(model) ? _price_weak_activity(model) : nothing
     periods = [_extract_result(c; opt_profile=profile, reader,
-                               marginal_prices=want_prices) for c in ctxs]
+                               marginal_prices=want_prices, weak_activity=weak)
+               for c in ctxs]
     solved = JuMP.has_values(model)
     # Energy values are multipliers of a local optimum, as prices are: read
     # them only from a solved model (an infeasible stop can return duals).
@@ -129,9 +142,6 @@ function _solve_multiperiod(nets::Vector, t_index;
         periods[k]["objective"] = rates[k]
     end
 
-    default_objective = model_hook! === nothing && coupling_hook! === nothing &&
-        isempty(build_spec.coefficient_providers) &&
-        isempty(build_spec.family_builders) && isempty(build_spec.component_builders)
     provenance = _result_provenance(model; case_sha256=nothing, t_index,
         problem=:multiperiod_opf, per_unit=_is_per_unit_solve(per_unit, scaling_policy),
         solver_options, droop_encoding,

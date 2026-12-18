@@ -270,7 +270,9 @@ What to know before you use it:
   entry carries `"energy_value_per_kwh"`, what one more kWh stored in period
   `k` would save over the horizon. With efficiencies below 1, a battery that
   idles empty or full has a range of valid values, and the solver reports one
-  of them.
+  of them. The periods are coupled, so a limit that is active with a
+  vanishing multiplier in any period adds `W.PRICE.SENSITIVITY_UNCERTAIN` to
+  every period's prices.
 - **Not covered:** a battery on a DC bus, and an exact (complementarity) model
   of charging and discharging. For those, build the model yourself with the
   staged API below.
