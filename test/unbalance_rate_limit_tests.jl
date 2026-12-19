@@ -141,9 +141,11 @@ const _URX = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
         @test pvur(res; ref="n") ≈ 0.0 atol=ZERO_RATIO_ATOL
     end
 
-    @testset "outside the three-phase domain: not stamped, reported" begin
+    # The OPF skips the limit on such a bus through the same phase selection
+    # (`_sequence_phase_terminals`, `length == 3`); this checks the report.
+    @testset "outside the three-phase domain: reported by the domain rules" begin
         net = feeder(limits=Dict{String,Any}("lvur_max" => 0.02, "pvur_max" => 0.02))
-        # Make b1 two-phase: drop phase 3 everywhere it appears.
+        # Make b1 two-phase in the bus data; the domain rules read only that.
         b = net["bus"]["b1"]
         b["terminal_names"] = ["1", "2", "n"]
         b["v_min"] = b["v_min"][1:2]; b["v_max"] = b["v_max"][1:2]
@@ -170,11 +172,30 @@ const _URX = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
         @test !any(f -> f.code == "E.SOL.VOLT_VIOLATION", findings)
     end
 
+    @testset "physical duals of the rows agree across unit modes" begin
+        # A binding PVUR row's dual in physical units (per volt of the row) is
+        # the same number from an SI and a per-unit solve. Measured agreement
+        # 2e-9 relative under SOLVER_TIGHT; the 1e-6 bound leaves margin.
+        net = feeder(limits=Dict{String,Any}("pvur_max" => pvur0 / 2))
+        ctx_pu, _ = solve(net; per_unit=true)
+        ctx_si, _ = solve(net; per_unit=false)
+        binding = 0
+        for key in opf_object_keys(ctx_si; kind=:constraint)
+            startswith(string(key.family), "bus_phase_voltage_unbalance") || continue
+            d_si = opf_physical_dual(ctx_si, key)
+            @test d_si.row_unit == :V
+            abs(d_si.value) > 1e-9 || continue
+            binding += 1
+            @test opf_physical_dual(ctx_pu, key).value ≈ d_si.value rtol=LIMIT_RTOL
+        end
+        @test binding >= 1
+    end
+
     @testset "global bound: the rows are affine and accepted" begin
         ctx, _ = solve(feeder(limits=Dict{String,Any}("pvur_max" => pvur0 / 2));
                        per_unit=false)
         b = BMOPFTools.bound_opf_global_optimum(ctx)
-        @test b.status in (:bounded, :indeterminate)
-        b.status == :bounded && @test b.lower_bound <= b.candidate_objective
+        @test b.status == :bounded
+        @test b.lower_bound <= b.candidate_objective
     end
 end
