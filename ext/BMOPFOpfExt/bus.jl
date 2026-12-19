@@ -298,6 +298,38 @@ function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
                         V2_r^2 + V2_i^2 <= u^2 * (V1_r^2 + V1_i^2)))
             end
         end
+
+        # ── f. Line and phase voltage unbalance rates (LVUR, PVUR) ──────────
+        # max_k |m_k − m̄| / m̄ <= u over unsquared magnitudes m_k: the three
+        # line-to-line magnitudes (LVUR, pairs ab, bc, ca in declaration
+        # order) or the three phase magnitudes (PVUR, phase-to-neutral where
+        # the neutral floats, phase-to-ground otherwise -- the sequence terms'
+        # reference). The mean of magnitudes has no squared form, so the
+        # magnitudes are variables, shared with every other part of the model
+        # that reads the same terminal pair (voltage_magnitude.jl). Each limit
+        # is then six linear rows, (1 − u)·m̄ <= m_k <= (1 + u)·m̄. The ratio
+        # is invariant under uniform scaling: `u` needs no per-unit conversion.
+        if length(seq_phases) == 3
+            seq_neutral = BMOPFTools._declared_bus_neutral(sequence_roles, bus)
+            for (field, family) in (("lvur_max", :bus_line_voltage_unbalance),
+                                    ("pvur_max", :bus_phase_voltage_unbalance))
+                u = _magnitude_limit(get(bus, field, nothing); name="Bus '$bid'.$field")
+                (u === nothing || !isfinite(u)) && continue
+                u = Float64(u)
+                pairs = field == "lvur_max" ?
+                    [(seq_phases[k], seq_phases[mod1(k + 1, 3)]) for k in 1:3] :
+                    [(t, seq_neutral) for t in seq_phases]
+                ms = [_bus_limit_magnitude(constraint_context, model, vr, vi,
+                                           bid, t, ref) for (t, ref) in pairs]
+                avg = @expression(model, (ms[1] + ms[2] + ms[3]) / 3)
+                for (k, m) in enumerate(ms)
+                    register(Symbol(family, :_upper), (bid, k),
+                        @constraint(model, m - (1 + u) * avg <= 0))
+                    register(Symbol(family, :_lower), (bid, k),
+                        @constraint(model, m - (1 - u) * avg >= 0))
+                end
+            end
+        end
     end
 end
 

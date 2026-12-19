@@ -1618,6 +1618,35 @@ data_path = "One JSON fixture; the reconstruction reads the impedance and shunt 
 shared = "The reconstruction uses the fixture's own data, so an error in the data is not detected. With the rating as encoded the from-end current is 25 A and the series current 24.62 A. Under the alternative the series current reaches 25.00 A, the from-end current 25.37 A, and der_e generates 8.825 kW instead of 8.546 kW; the control asserts margins of 0.1 A and 0.1 kW."
 regression_only = "The W1 test set also asserts the dispatch, 8.5463 kW for der_e. That is this package's own optimum; PowerModelsDistribution 0.16.0 gives 8.5491 kW. It is a regression value, not evidence of agreement."
 
+[[row.evidence.check]]
+id = "unbalance-rate-limits-bind"
+test = "test/unbalance_rate_limit_tests.jl"
+testsets = [
+  "a limit below the free optimum binds (PVUR, LVUR; SI and per unit)",
+  "pvur_max = 0 forces equal phase magnitudes",
+  "floating neutral: PVUR is phase-to-neutral",
+]
+observable = "line voltage unbalance rate (LVUR) and phase voltage unbalance rate (PVUR), max_k |m_k − m̄|/m̄, recomputed from the solved phasors, with the limit set to half the unconstrained value, or to zero"
+unit = "dimensionless"
+threshold = "1e-6 relative on the bound; 1e-8 absolute on a ratio forced to zero"
+origin = "derived"
+claim = "binding"
+execution = "ci"
+
+[[row.evidence]]
+kind = "closed_form"
+note = "The post-solve verifier's LVUR and PVUR ratios on hand-built phasor sets whose ratios follow in closed form."
+
+[[row.evidence.check]]
+test = "test/finding_coverage_contract_solution_tests.jl"
+testsets = ["LVUR / PVUR ratios (E.SOL.VOLT_VIOLATION, W.SOL.LIMIT_UNASSESSED)"]
+observable = "PVUR of phase magnitudes 230, 230, 207 V (46/667); LVUR of equal 230 V magnitudes at 0°, −110°, 120°, from line magnitudes 2·230·sin(Δ/2)"
+unit = "dimensionless"
+threshold = "1e-12 relative"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
 [[row.evidence]]
 kind = "cross_tool"
 note = "Bound-constrained optima against stored PowerModelsDistribution results, with the limited quantity recomputed from the phasors. Two further cases in the file, the shunted line current and the transformer rating, assert this package's own optimum where PowerModelsDistribution differs by a few watts, and are not cited."

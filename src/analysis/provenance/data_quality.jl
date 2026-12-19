@@ -344,9 +344,11 @@ function _check_bus_voltage_bound_applicability(net::Dict{String,Any},
             push!(issues, "vn_max requires a neutral terminal")
         end
         has_seq = any(k -> haskey(bus, k),
-                      ("vpos_min", "vpos_max", "vneg_max", "vzero_max"))
+                      ("vpos_min", "vpos_max", "vneg_max", "vzero_max",
+                       "lvur_max", "pvur_max"))
         if has_seq && n_phase != 3
-            push!(issues, "sequence bounds (vpos/vneg/vzero) require exactly 3 phase " *
+            push!(issues, "sequence and unbalance-rate bounds (vpos/vneg/vzero/lvur/pvur) " *
+                          "require exactly 3 phase " *
                           "terminals (found $n_phase)")
         end
         if n_phase < 2 && (haskey(bus, "vpp_min") || haskey(bus, "vpp_max"))

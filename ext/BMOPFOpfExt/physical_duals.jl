@@ -265,6 +265,11 @@ function _physical_dual_declaration(ctx::OpfContext, family::Symbol, index)
         return ac(:V2, index[1])                                     # u² == |ΔV|²
     elseif family == :bus_voltage_magnitude_lower_bound
         return ac(:V, index[1])                                      # u ≥ 0
+    elseif family in (:bus_line_voltage_unbalance_upper,             # m_k ⋚ (1 ± u)·m̄
+                      :bus_line_voltage_unbalance_lower,
+                      :bus_phase_voltage_unbalance_upper,
+                      :bus_phase_voltage_unbalance_lower)
+        return ac(:V, index[1])
     elseif occursin(r"^v[ri]_(lower_bound|upper_bound|fixed)$", name)
         return ac(:V, index[1])
     elseif (m = match(_CURRENT_BOUND_PATTERN, name)) !== nothing
@@ -318,7 +323,8 @@ const _PHYSICAL_DUAL_DOCUMENTED_FAMILIES = (
     "bus_voltage_unbalance_factor (V²)",
     "normalized magnitude cones (dimensionless) and their zero-radius caps",
     "voltage-dependent load rows (A, V, V², dimensionless)",
-    "DC rows and DC current/power bounds", "IBR voltage-magnitude rows (V², V)",
+    "DC rows and DC current/power bounds", "shared voltage-magnitude rows (V², V)",
+    "bus line/phase voltage-unbalance-rate rows (V)",
     "vr/vi bounds (V)",
     "bounds on line, switch, transformer, n-winding, source, ground, load, generator and IBR currents (A)",
 )

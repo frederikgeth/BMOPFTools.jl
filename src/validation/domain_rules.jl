@@ -111,7 +111,8 @@ end
 # limit is defined over exactly three phases; a phase-to-neutral limit needs a
 # neutral to refer to. The OPF skips a limit it cannot define, so without this
 # report the limit would be absent from the model while present in the data.
-const _SEQUENCE_LIMIT_FIELDS = ("vpos_min", "vpos_max", "vneg_max", "vzero_max", "vuf_max")
+const _SEQUENCE_LIMIT_FIELDS = ("vpos_min", "vpos_max", "vneg_max", "vzero_max", "vuf_max",
+                                "lvur_max", "pvur_max")
 const _PHASE_NEUTRAL_LIMIT_FIELDS = ("vpn_min", "vpn_max")
 function _check_bus_limit_applicability(net, findings, n_checks)
     # A malformed `terminal_conventions` block is reported by the conventions

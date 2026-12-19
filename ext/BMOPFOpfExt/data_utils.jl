@@ -250,7 +250,8 @@ function _magnitude_limit(value; name="magnitude limit", allow_infinite=true)
 end
 
 const _MAGNITUDE_CAP_FIELDS = ("i_max", "i_max_from", "i_max_to", "s_max",
-    "v_max", "vpn_max", "vpp_max", "vn_max", "vpos_max", "vneg_max", "vzero_max", "vuf_max")
+    "v_max", "vpn_max", "vpp_max", "vn_max", "vpos_max", "vneg_max", "vzero_max", "vuf_max",
+    "lvur_max", "pvur_max")
 const _MAGNITUDE_LOWER_FIELDS = ("v_min", "vpn_min", "vpp_min", "vpos_min")
 function _validate_magnitude_fields(device, owner)
     for field in (_MAGNITUDE_CAP_FIELDS..., _MAGNITUDE_LOWER_FIELDS...)

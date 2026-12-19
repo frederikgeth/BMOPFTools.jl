@@ -10,7 +10,8 @@
 
 const _SERVICE_RULES = (:round_robin, :balance_greedy, :seeded_uniform)
 const _LINE_MATRIX_PREFIXES = ("R_series_", "X_series_", "G_from_", "G_to_", "B_from_", "B_to_")
-const _SEQUENCE_BOUND_FIELDS = ("vpos_min", "vpos_max", "vuf_max", "vneg_max", "vzero_max")
+const _SEQUENCE_BOUND_FIELDS = ("vpos_min", "vpos_max", "vuf_max", "vneg_max", "vzero_max",
+                                "lvur_max", "pvur_max")
 
 """
     ServicePhaseEdit(; line_ids, operation, phase_by_line=nothing, assign=nothing, seed=nothing)

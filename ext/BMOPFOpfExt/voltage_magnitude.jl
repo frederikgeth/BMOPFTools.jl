@@ -83,3 +83,14 @@ end
 # model-size reports).
 _n_terminal_voltage_magnitudes(ctx) =
     length(get(ctx.extension_state, _TERMINAL_MAGNITUDE_CACHE_KEY, ()))
+
+# A magnitude for a bus limit: the shared variable when the limit is built in
+# a context, an unshared `umag_var` otherwise (a caller that stamps bus limits
+# on a bare model). `ref === nothing` is a magnitude against earth.
+function _bus_limit_magnitude(ctx, model, vr, vi, bus, t, ref)
+    ctx === nothing || return _terminal_voltage_magnitude!(ctx, bus, t, ref)
+    ref === nothing && return umag_var(model, vr[(bus, t)], vi[(bus, t)])
+    return umag_var(model,
+        @expression(model, vr[(bus, t)] - vr[(bus, ref)]),
+        @expression(model, vi[(bus, t)] - vi[(bus, ref)]))
+end
