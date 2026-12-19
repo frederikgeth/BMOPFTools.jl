@@ -4229,6 +4229,8 @@ export opf_current_term
 """
     opf_report_sequence_voltage(ctx, bus; component=:negative) -> Float64
     opf_report_vuf(ctx, bus; percent=true) -> Float64
+    opf_report_lvur(ctx, bus; percent=true) -> Float64
+    opf_report_pvur(ctx, bus; percent=true) -> Float64
     opf_report_current(ctx, block, id; side=:from, quantity=:neutral) -> Float64
 
 Post-solve reporting for the objective building blocks: solved magnitudes in
@@ -4240,6 +4242,12 @@ the SQUARED ratio — this returns the unsquared, directly comparable percentage
 Reading a squared-VUF objective value as if it were a VUF is the mistake these
 helpers exist to prevent.
 
+`opf_report_lvur` and `opf_report_pvur` return the line and phase voltage
+unbalance rates, the quantities that the `lvur_max` and `pvur_max` bus limits
+bound: the largest deviation of the three line-to-line or phase voltage
+magnitudes from their mean, divided by the mean. Both are computed from the
+solved phasors, so they work on any three-phase bus.
+
 Implemented in the `BMOPFOpfExt` extension.
 """
 function opf_report_sequence_voltage end
@@ -4248,6 +4256,14 @@ export opf_report_sequence_voltage
 @doc (@doc opf_report_sequence_voltage)
 function opf_report_vuf end
 export opf_report_vuf
+
+@doc (@doc opf_report_sequence_voltage)
+function opf_report_lvur end
+export opf_report_lvur
+
+@doc (@doc opf_report_sequence_voltage)
+function opf_report_pvur end
+export opf_report_pvur
 
 @doc (@doc opf_report_sequence_voltage)
 function opf_report_current end

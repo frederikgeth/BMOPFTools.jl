@@ -211,8 +211,10 @@ A bus carries `terminal_names`, optionally `perfectly_grounded_terminals`,
 and optional voltage-magnitude bounds in four flavors: phase-to-ground
 (`v_min`/`v_max`), phase-to-neutral (`vpn_*`), phase-to-phase (`vpp_*`)
 and sequence (`vpos_min`/`vpos_max`, plus the maximum-only `vneg_max` and
-`vzero_max` on the negative- and zero-sequence magnitudes, and the
-dimensionless voltage-unbalance-factor cap `vuf_max`). `v_min`/`v_max` and `vpn_min`/`vpn_max` are
+`vzero_max` on the negative- and zero-sequence magnitudes, the
+dimensionless voltage-unbalance-factor cap `vuf_max`, and the dimensionless
+line and phase voltage unbalance rate caps `lvur_max` and `pvur_max`; see
+[Choosing an objective](@ref objectives)). `v_min`/`v_max` and `vpn_min`/`vpn_max` are
 **per-phase arrays** (one element per phase terminal, in `terminal_names` order,
 neutral excluded); `vpp_min`/`vpp_max` are **per-pair arrays** (one element per
 unordered phase pair, in `(i<j)` order). A terminal declared as protective

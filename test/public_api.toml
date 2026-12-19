@@ -213,6 +213,8 @@ exported = [
     "opf_reduce_norm",
     "opf_regularizations",
     "opf_report_current",
+    "opf_report_lvur",
+    "opf_report_pvur",
     "opf_report_sequence_voltage",
     "opf_report_vuf",
     "opf_research_hashes",
