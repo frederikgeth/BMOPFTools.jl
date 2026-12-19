@@ -573,9 +573,10 @@ end
 @testset "Global bound box: IBR monitored magnitudes are boxed (engine)" begin
     # A single-phase PV builds a monitored magnitude only for a quantity that
     # one of its curves reads: none without a control profile, and here one
-    # phase-to-ground (Volt-var) and one phase-to-neutral (Volt-watt). At b2
-    # the phase-to-ground cap of 245 V and the perfectly grounded neutral
-    # bound both by 245 V, and the global bound stays applicable.
+    # phase-to-ground (Volt-var) and one phase-to-neutral (Volt-watt). The
+    # neutral at b2 is perfectly grounded, so the two are the same magnitude
+    # and share one variable and one definition row. The phase-to-ground cap
+    # of 245 V bounds it by 245 V, and the global bound stays applicable.
     function pv_case(; caps=true, profile=true)
         net = parse_bmopf(joinpath(@__DIR__, "data", "global_optimality", "fourwire2_vmax.json"))
         caps || delete!(net["bus"]["b2"], "v_max")
@@ -606,12 +607,14 @@ end
     magnitude_key(ref) = opf_ibr_voltage_magnitude_key("pv", 1; reference=ref,
                                                        controller=:single)
     n_definitions(snap) =
-        count(r -> occursin("ibr_voltage_magnitude_definition", r.id), snap.rows)
+        count(r -> occursin("bus_voltage_magnitude_definition", r.id), snap.rows)
     vmax = 245.0
     ctx = solve_tight(pv_case(); droop_encoding=:convex_hull)
     snap = _GBX._qcqp_snapshot(ctx)
     box = _GBX._qcqp_box(snap)
-    @test n_definitions(snap) == 2
+    @test n_definitions(snap) == 1
+    @test opf_object(ctx, magnitude_key(:single_pg)) ===
+          opf_object(ctx, magnitude_key(:single_diff))
     for ref in (:single_pg, :single_diff)
         j = _gb_idx(snap, opf_object(ctx, magnitude_key(ref)))
         @test box.hi[j] == vmax
@@ -628,7 +631,7 @@ end
     @test !(magnitude_key(:single_diff) in registered)
     plain_snap = _GBX._qcqp_snapshot(plain)
     @test n_definitions(plain_snap) == 0
-    @test length(plain_snap.variables) == length(snap.variables) - 2
+    @test length(plain_snap.variables) == length(snap.variables) - 1
     @test BMOPFTools.bound_opf_global_optimum(plain).status == :bounded
 
     # Without the caps no finite magnitude follows from the stored rows, so a

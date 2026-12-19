@@ -12,6 +12,8 @@
 # Remaining mixed/current/general exponential models introduce a squared-voltage-drop variable
 #   W = Δvr² + Δvi²            (domain guard implied by physical bounds)
 # and, only when a constant-current term is present, s = √W (s ≥ 0, s² = W).
+# With a build context, s is the shared terminal-voltage magnitude of the coil
+# (voltage_magnitude.jl), defined once as s² = |Δv|².
 # The right-hand side is then:
 #   ZIP:          P = p_nom·(αZ·W/Vnom² + αI·s/Vnom + αP)
 #   exponential:  P = p_nom·(W/Vnom²)^(γP/2)
@@ -65,6 +67,12 @@ function _load_voltage_lower(ctx, vars, bus, positive, negative)
     end
     return nothing
 end
+
+# A zero-argument provider of the shared coil-voltage magnitude, or `nothing`
+# without a build context (the load then builds its own `s`). Lazy: only a law
+# with a constant-current part asks for it.
+_load_magnitude(ctx, bus, t_pos, t_neg) = ctx === nothing ? nothing :
+    () -> _terminal_voltage_magnitude!(ctx, bus, t_pos, t_neg)
 
 # Nominal voltage for sub-load k (length-1 v_nom broadcasts to all sub-loads).
 function _load_vnom_k(load, k::Int)
@@ -167,7 +175,8 @@ end
 function _add_subload_power!(model, load, lid, k, P_tot, Q_tot, p0, q0, dvr, dvi;
                              cr, ci, voltage_lower=nothing,
                              register_constraint=nothing,
-                             register_variable=nothing)
+                             register_variable=nothing,
+                             magnitude=nothing)
     register(family, cref) = register_constraint === nothing ? cref :
         register_constraint(family, (string(lid), k), cref)
     if get(load, "model", "constant_power") == "constant_power"
@@ -236,7 +245,17 @@ function _add_subload_power!(model, load, lid, k, P_tot, Q_tot, p0, q0, dvr, dvi
     register(:load_voltage_squared_lower_bound, JuMP.LowerBoundRef(W))
 
     s = nothing
-    if pt.cs != 0.0 || qt.cs != 0.0
+    if (pt.cs != 0.0 || qt.cs != 0.0) && magnitude !== nothing
+        # The coil-voltage magnitude is shared with every other part of the
+        # model that reads the same terminal pair (see voltage_magnitude.jl):
+        # its definition u² == |ΔV|² (= W) is registered once, under the bus
+        # families. The floor stays a load row; it is implied by W ≥ floor²
+        # and kept so the load's domain guard reads the same as before.
+        s = magnitude()
+        register_variable !== nothing &&
+            register_variable(:load_voltage_magnitude, (string(lid), k), s)
+        register(:load_voltage_magnitude_lower_bound, @constraint(model, s >= floor))
+    elseif pt.cs != 0.0 || qt.cs != 0.0
         s = @variable(model, base_name = "s_$(lid)_$(k)",
                       lower_bound = floor, start = mag_start)
         register_variable !== nothing &&
@@ -314,6 +333,7 @@ function _add_load_constraints!(model, net, vars, kcl_r, kcl_i;
                                     p0, q0, dvr, dvi;
                                     cr=crd[(lid,1)], ci=cid[(lid,1)],
                                     voltage_lower=_load_voltage_lower(constraint_context, vars, bus, t_pos, t_neg),
+                                    magnitude=_load_magnitude(constraint_context, bus, t_pos, t_neg),
                                     register_constraint=(family, index, cref) ->
                                         register(family, index, cref),
                                     register_variable=register_load_variable)
@@ -349,6 +369,7 @@ function _add_load_constraints!(model, net, vars, kcl_r, kcl_i;
                                     p0, q0, dvr, dvi;
                                     cr=crd[(lid,idx)], ci=cid[(lid,idx)],
                                     voltage_lower=_load_voltage_lower(constraint_context, vars, bus, t_ph, t_n),
+                                    magnitude=_load_magnitude(constraint_context, bus, t_ph, t_n),
                                     register_constraint=(family, index, cref) ->
                                         register(family, index, cref),
                                     register_variable=register_load_variable)
@@ -374,6 +395,7 @@ function _add_load_constraints!(model, net, vars, kcl_r, kcl_i;
                                     p0, q0, dvr, dvi;
                                     cr=crd[(lid,k)], ci=cid[(lid,k)],
                                     voltage_lower=_load_voltage_lower(constraint_context, vars, bus, t_pos, t_neg),
+                                    magnitude=_load_magnitude(constraint_context, bus, t_pos, t_neg),
                                     register_constraint=(family, index, cref) ->
                                         register(family, index, cref),
                                     register_variable=register_load_variable)

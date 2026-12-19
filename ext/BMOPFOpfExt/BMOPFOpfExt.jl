@@ -142,6 +142,7 @@ _ipopt_options_reach_solver(model) =
 include("objective_scaling.jl")
 include("data_utils.jl")
 include("control_curves.jl")
+include("voltage_magnitude.jl")  # shared |U_t − U_ref| variables (uses umag_var)
 include("variables.jl")
 include("bus.jl")
 include("shunt.jl")

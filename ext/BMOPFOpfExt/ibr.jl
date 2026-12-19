@@ -272,32 +272,16 @@ function _monitor_U(ctx, vr, vi, bus, ph_terms, t_n, c::DroopCurve, override_avg
                  t_n === nothing ? nothing : String(t_n), quantity, averaged)
     cached = get(cache, cache_key, nothing)
     if cached === nothing
+        # The magnitudes themselves come from the context-wide cache, so two
+        # IBRs at one bus, a voltage-dependent load, or a bus unbalance limit
+        # that read the same terminal pair share one variable and one
+        # definition row (registered under the bus families).
         perphase = Vector{Any}(undef, n)
         for k in 1:n
             tk = ph_terms[k]
-            semantic_index = (String(inv_id), quantity_ref, k)
-            definition_callback = cref -> _register_semantic_constraint!(ctx,
-                :ibr_voltage_magnitude_definition, semantic_index, cref)
-            lower_callback = cref -> _register_semantic_constraint!(ctx,
-                :ibr_voltage_magnitude_lower_bound, semantic_index, cref)
-            if quantity == :PG
-                perphase[k] = umag_var(model, vr[(bus,tk)], vi[(bus,tk)];
-                    on_definition=definition_callback,
-                    on_lower_bound=lower_callback)
-            elseif quantity == :PN
-                perphase[k] = umag_var(model,
-                    @expression(model, vr[(bus,tk)] - vr[(bus,t_n)]),
-                    @expression(model, vi[(bus,tk)] - vi[(bus,t_n)]);
-                    on_definition=definition_callback,
-                    on_lower_bound=lower_callback)
-            else # :PP
-                tj = ph_terms[mod1(k+1, n)]
-                perphase[k] = umag_var(model,
-                    @expression(model, vr[(bus,tk)] - vr[(bus,tj)]),
-                    @expression(model, vi[(bus,tk)] - vi[(bus,tj)]);
-                    on_definition=definition_callback,
-                    on_lower_bound=lower_callback)
-            end
+            ref = quantity == :PG ? nothing :
+                  quantity == :PN ? t_n : ph_terms[mod1(k+1, n)]
+            perphase[k] = _terminal_voltage_magnitude!(ctx, bus, tk, ref)
         end
         ubar = averaged && n >= 1 ? @expression(model, sum(perphase) / n) : nothing
         cached = (perphase=perphase, averaged=ubar, quantity_ref=quantity_ref,
@@ -612,21 +596,14 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
                 reference=:single_pg, controller=:single)
             key_diff = BMOPFTools.opf_ibr_voltage_magnitude_key(inv_id, 1;
                 reference=:single_diff, controller=:single)
-            magnitude_variable(reference, dvr_value, dvi_value) = umag_var(
-                model, dvr_value, dvi_value;
-                on_definition=cref -> _register_semantic_constraint!(ctx,
-                    :ibr_voltage_magnitude_definition,
-                    (String(inv_id), reference, 1), cref),
-                on_lower_bound=cref -> _register_semantic_constraint!(ctx,
-                    :ibr_voltage_magnitude_lower_bound,
-                    (String(inv_id), reference, 1), cref))
             # Each magnitude is built only when a curve monitors it: an unused
             # one would add a variable and a quadratic equality that nothing
             # reads (the FOUR_LEG branch builds its magnitudes the same way).
             monitors(pg) = any(c -> c !== nothing && (c.quantity == :PG) == pg, (vv, vw))
-            U_pg = monitors(true) ? magnitude_variable(:single_pg,
-                vr[(bus, t_ph)], vi[(bus, t_ph)]) : nothing
-            U_diff = monitors(false) ? magnitude_variable(:single_diff, dvr, dvi) : nothing
+            U_pg = monitors(true) ?
+                _terminal_voltage_magnitude!(ctx, bus, t_ph, nothing) : nothing
+            U_diff = monitors(false) ?
+                _terminal_voltage_magnitude!(ctx, bus, t_ph, t_ref) : nothing
             U_pg === nothing || BMOPFTools.register_opf_object!(ctx, key_pg, U_pg)
             U_diff === nothing || BMOPFTools.register_opf_object!(ctx, key_diff, U_diff)
             single_U(c) = c === nothing ? nothing : (c.quantity == :PG ? U_pg : U_diff)
