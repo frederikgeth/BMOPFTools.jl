@@ -809,8 +809,8 @@ end
 # Opt-in design-practice profiles
 # ---------------------------------------------------------------------------
 
-const _EARTH_BAND_POINT_QUANTITIES = ("impedance_ohm", "r_ohm", "prospective_current_a",
-    "prospective_current_ratio", "conductor_ratio")
+const _EARTH_BAND_POINT_QUANTITIES = ("impedance_ohm", "r_ohm", "nominal_tie_current_a",
+    "nominal_tie_current_ratio", "conductor_ratio")
 const _EARTH_BAND_SECTION_QUANTITIES = ("parallel_earth_ohm", "earth_return_share")
 const _EARTH_BAND_ROLES = ("any", "source", "transformer", "customer", "network")
 
