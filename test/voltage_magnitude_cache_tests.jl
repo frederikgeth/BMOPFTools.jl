@@ -118,6 +118,10 @@ const _VMCX = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
             @test s === u
             @test OpfModelKey(:constraint, :load_voltage_magnitude_definition, ("ld", k)) ∉ keys_c
             @test OpfModelKey(:constraint, :load_voltage_magnitude_lower_bound, ("ld", k)) in keys_c
+            # The start of the shared magnitude agrees with the start of the
+            # load's squared magnitude, which is the same number squared.
+            W = opf_object(ctx, OpfModelKey(:variable, :load_voltage_squared, ("ld", k)))
+            @test JuMP.start_value(s)^2 ≈ JuMP.start_value(W) rtol=RTOL_IDENTITY
         end
         # Without an IBR the load still builds exactly its three magnitudes.
         net = case(load_model="constant_current")
