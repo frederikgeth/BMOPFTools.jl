@@ -87,6 +87,81 @@ A standard's limit is also a *temporal* compliance criterion (EN 50160 assesses
 10-minute means across a week). A snapshot OPF constrains one instant; satisfying
 `vuf_max` is necessary for compliance, not sufficient to demonstrate it.
 
+Two other definitions use voltage magnitudes only, with no phase angles. The
+line voltage unbalance rate (LVUR, from NEMA MG 1) is the largest deviation of
+the three line-to-line voltage magnitudes from their mean, divided by the mean.
+The phase voltage unbalance rate (PVUR, from IEEE Std 141) is the same ratio
+over the three phase voltage magnitudes. Other IEEE standards define unbalance
+differently; IEEE Std 1159 uses the sequence ratio. P. Pillay and M. Manyage
+compare the three definitions in "Definitions of voltage unbalance" (IEEE
+Power Engineering Review, 2001).
+
+Declare the limits with the bus fields `lvur_max` and `pvur_max`
+(dimensionless: `0.02` = 2%). With the three magnitudes ``m_k`` (line-to-line
+for LVUR, phase for PVUR, in volts), their mean ``\bar m``, and the field
+value ``u``, a limit reads
+
+```math
+\max_k \lvert m_k - \bar m \rvert \le u\,\bar m ,
+```
+
+which the OPF enforces as six linear rows on the three magnitudes. Each
+magnitude is a variable. An IBR volt-var or volt-watt monitor on the same
+terminals uses the same variable, and so does a voltage-dependent load with a
+constant-current part when a bus voltage bound gives its coil a positive
+floor.
+
+Both definitions cover three-phase voltages only, and so do the limits. On a
+bus without exactly three phase terminals, such as a split-phase (120/240 V)
+service bus, the OPF does not build the limit, `W.DOM.BUS_LIMIT_NOT_APPLICABLE`
+reports the field, and the post-solve check reports
+`W.SOL.LIMIT_UNASSESSED`. The phase count comes from the terminal roles. A
+split-phase bus whose center tap is not labeled as a neutral counts as
+three-phase, and the limit is then applied to voltages it was not defined
+for; declare the roles as in [Terminal-role conventions](@ref).
+
+PVUR uses phase-to-neutral voltages where the bus neutral floats and
+phase-to-ground voltages otherwise, the same reference as the sequence limits.
+On a three-wire bus with no neutral, PVUR is therefore taken against earth. In
+a network without an earth reference on that side, such as an ungrounded
+delta, the phase-to-ground voltages depend on the earth offset, which no
+load connected between phases sees. Use `lvur_max` or `vuf_max` there.
+
+The three ratios are not interchangeable. Three phases of equal magnitude
+whose angles are not 120° apart have a PVUR of zero, but their line-to-line
+magnitudes differ, so LVUR and VUF are positive. Adding the same phasor to all
+three phase voltages (a zero-sequence component) changes the phase magnitudes
+and so PVUR, but leaves the line-to-line voltages, and with them LVUR and VUF,
+unchanged:
+
+```@example unbalance-definitions
+rate(m) = maximum(abs.(m .- sum(m) / 3)) / (sum(m) / 3)
+a = cis(2π / 3)
+pvur(U) = rate(abs.(U))
+lvur(U) = rate(abs.([U[1] - U[2], U[2] - U[3], U[3] - U[1]]))
+vuf(U) = abs(U[1] + a^2 * U[2] + a * U[3]) / abs(U[1] + a * U[2] + a^2 * U[3])
+ratios(U) = (PVUR = round(pvur(U); digits=4), LVUR = round(lvur(U); digits=4),
+             VUF = round(vuf(U); digits=4))
+
+U = 230.0 .* cis.(deg2rad.([0.0, -110.0, 120.0]))   # phase voltages, V
+@assert pvur(U) < 1e-12 && lvur(U) > 0.05 && vuf(U) > 0.05
+ratios(U)
+```
+
+```@example unbalance-definitions
+shifted = U .+ 10.0                                  # 10 V of zero sequence
+@assert pvur(shifted) > 0.02
+@assert isapprox(lvur(shifted), lvur(U); rtol=1e-12)
+@assert isapprox(vuf(shifted), vuf(U); rtol=1e-12)
+ratios(shifted)
+```
+
+A `pvur_max` limit alone does not bound the first kind of unbalance. Report
+the solved values with [`opf_report_lvur`](@ref) and [`opf_report_pvur`](@ref).
+`lvur_max` and `pvur_max` are not in the JSON data schema: a case that carries
+them solves, but `validate_schema` and `analyze` report them as unknown bus
+fields.
+
 Current unbalance is what *heats things*. `opf_current_term` with
 `quantity=:neutral` targets the neutral conductor current directly, which is the
 quantity behind neutral heating (`|Iₙ|²R`) and 4-wire losses. Note that
@@ -334,7 +409,8 @@ the exact ratio bound.
 ### A dimensionless bound is enforced to different precision in the two unit modes
 
 `vuf_max` is a ratio, so per-unit conversion deliberately leaves it unscaled:
-the same number means the same limit in per-unit and in SI.
+the same number means the same limit in per-unit and in SI. The same holds
+for `lvur_max` and `pvur_max`, whose rows have a residual in volts.
 The *semantics* are unit-mode independent. The *numerical enforcement* is not.
 
 The constraint residual `|V₂|² − u²|V₁|²` is dimensionful (volts²) while `u` is

@@ -454,6 +454,8 @@ opf_control_effort_term
 opf_vuf_term
 opf_report_sequence_voltage
 opf_report_vuf
+opf_report_lvur
+opf_report_pvur
 opf_report_current
 smooth_norm
 opf_physical_scale

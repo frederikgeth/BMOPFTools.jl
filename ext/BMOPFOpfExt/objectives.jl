@@ -1398,6 +1398,64 @@ function BMOPFTools.opf_report_vuf(ctx::OpfContext, bus::AbstractString;
     return (percent ? 100.0 : 1.0) * v2 / v1
 end
 
+# Solved unbalance rate max_k |m_k − m̄| / m̄ at `bus`, from the solved phasors.
+# `kind` :lvur uses the line-to-line magnitudes (pairs ab, bc, ca in
+# declaration order), :pvur the phase magnitudes with the sequence terms'
+# reference (phase-to-neutral where the neutral floats). The same selection as
+# the `lvur_max`/`pvur_max` rows in bus.jl and the post-solve verifier.
+function _report_unbalance_rate(ctx::OpfContext, bus::AbstractString, kind::Symbol,
+                                percent::Bool)
+    name = kind === :lvur ? "LVUR" : "PVUR"
+    b = get(get(ctx.net, "bus", Dict()), String(bus), nothing)
+    b === nothing && throw(ArgumentError("opf_report_$(lowercase(name)): unknown bus '$bus'"))
+    roles = BMOPFTools._terminal_roles(ctx.net)
+    phases = BMOPFTools._sequence_phase_terminals(roles, b)
+    length(phases) == 3 || throw(ArgumentError(
+        "opf_report_$(lowercase(name)): $name is defined over three phase terminals; " *
+        "bus '$bus' has $(length(phases))"))
+    vr = ctx.vars[:vr]; vi = ctx.vars[:vi]
+    U(t) = complex(JuMP.value(vr[(String(bus), t)]), JuMP.value(vi[(String(bus), t)]))
+    neutral = BMOPFTools._declared_bus_neutral(roles, b)
+    ref = neutral === nothing ? 0.0im : U(neutral)
+    ms = kind === :lvur ?
+        [abs(U(phases[k]) - U(phases[mod1(k + 1, 3)])) for k in 1:3] :
+        [abs(U(t) - ref) for t in phases]
+    m̄ = sum(ms) / 3
+    m̄ > 0 || throw(ErrorException(
+        "bus '$bus' solved with a zero mean voltage magnitude, so $name is undefined there."))
+    return (percent ? 100.0 : 1.0) * maximum(abs(m - m̄) for m in ms) / m̄
+end
+
+"""
+    BMOPFTools.opf_report_lvur(ctx, bus; percent=true) -> Float64
+    BMOPFTools.opf_report_pvur(ctx, bus; percent=true) -> Float64
+
+Return the solved line or phase voltage unbalance rate at `bus`, as a
+percentage by default (`percent=false` gives the ratio).
+
+The rate is the largest deviation of the three line-to-line (LVUR) or phase
+(PVUR) voltage magnitudes from their mean, divided by the mean. PVUR uses
+phase-to-neutral voltages where the bus neutral floats and phase-to-ground
+voltages otherwise, as the sequence terms do. The value is computed from the
+solved phasors, so the bus need not carry `lvur_max`/`pvur_max`, and it is the
+same in both unit modes.
+
+Domain: a bus with exactly three phase terminals; any other bus throws an
+`ArgumentError`. A zero mean magnitude throws an `ErrorException`. See
+[Choosing an objective](@ref objectives) for how LVUR, PVUR and VUF differ.
+"""
+BMOPFTools.opf_report_lvur(ctx::OpfContext, bus::AbstractString; percent::Bool = true) =
+    _report_unbalance_rate(ctx, bus, :lvur, percent)
+
+"""
+    BMOPFTools.opf_report_pvur(ctx, bus; percent=true) -> Float64
+
+Return the solved phase voltage unbalance rate at `bus`; see
+[`opf_report_lvur`](@ref).
+"""
+BMOPFTools.opf_report_pvur(ctx::OpfContext, bus::AbstractString; percent::Bool = true) =
+    _report_unbalance_rate(ctx, bus, :pvur, percent)
+
 """
     BMOPFTools.opf_report_current(ctx, block, id; side=:from, quantity=:neutral,
                                   component=:zero) -> Float64

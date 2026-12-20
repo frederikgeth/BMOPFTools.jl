@@ -258,4 +258,21 @@ const _URX = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
         @test b.status == :bounded
         @test b.lower_bound <= b.candidate_objective
     end
+
+    @testset "opf_report_lvur / opf_report_pvur" begin
+        # The reports read the solved phasors; the expected values are the
+        # ratios written out above from extract_result, in both unit modes,
+        # on a floating-neutral bus (PVUR phase-to-neutral) and a grounded one.
+        for grounded in (true, false), pu in (true, false)
+            ctx, res = solve(feeder(grounded_b1=grounded); per_unit=pu)
+            @test solved(ctx)
+            @test opf_report_pvur(ctx, "b1"; percent=false) ≈ pvur(res) rtol=RTOL_IDENTITY
+            @test opf_report_lvur(ctx, "b1"; percent=false) ≈ lvur(res) rtol=RTOL_IDENTITY
+            @test opf_report_lvur(ctx, "b1") ≈ 100 * lvur(res) rtol=RTOL_IDENTITY
+            @test opf_report_pvur(ctx, "b1") > 0.1      # percent, genuinely unbalanced
+        end
+        ctx, _ = solve(feeder())
+        @test_throws ArgumentError opf_report_pvur(ctx, "no-such-bus")
+    end
 end
+
