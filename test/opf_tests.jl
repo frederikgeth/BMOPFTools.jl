@@ -2908,8 +2908,12 @@ end
         enforce_kcl!(current_ctx)
         @test isempty(_unregistered_opf_constraint_indices(current_ctx))
         current_keys = Set(opf_object_keys(current_ctx; kind=:constraint))
+        # The coil magnitude is the shared bus-level variable; its definition
+        # is registered once, under the bus family, not per load.
         @test OpfModelKey(:constraint, :load_voltage_magnitude_definition,
-                          ("ld1", 1)) in current_keys
+                          ("ld1", 1)) ∉ current_keys
+        @test count(k -> k.family == :bus_voltage_magnitude_definition,
+                    current_keys) == 1
         @test OpfModelKey(:constraint, :load_voltage_magnitude_lower_bound,
                           ("ld1", 1)) in current_keys
         @test OpfModelKey(:constraint, :load_voltage_magnitude_upper_bound,
