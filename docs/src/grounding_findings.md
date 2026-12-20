@@ -240,7 +240,9 @@ something in the same case, and the comparisons hold unchanged at 120 V, 230 V
 or medium voltage, for single-phase, split-phase and three-phase systems.
 
 `results[:provenance]["earth_points"]` holds the evidence: one record per
-terminal tied to earth.
+terminal tied to earth. A tie is a perfectly grounded terminal, a one-terminal
+shunt, a transformer neutral impedance, or the neutral of a voltage-source
+bus, which the solver holds at the reference.
 
 ```@example grounding
 points = analyze(case("au_men_four_wire")).results[:provenance]["earth_points"]["points"]
@@ -271,12 +273,16 @@ Each record carries:
   neutral.
 
 The conductor path uses the self-impedance of the conductor and ignores its
-coupling to the other conductors of the line.
+coupling to the other conductors of the line. A one-terminal shunt on a phase
+conductor, such as a single-phase capacitor, is also a record (its
+`terminal_role` is `phase`), but it is not an earthing electrode: a capacitor
+counts toward the island's capacitance to earth, and the check after a solve
+leaves such shunts out.
 
 | Code | What it says |
 |---|---|
 | `W.PROV.EARTH_NEAR_SOLID` | A finite tie is far smaller than the conductor path to the nearest other earth, so it acts as a perfect ground. |
-| `W.PROV.EARTH_WEAK_REFERENCE` | An island's only earth ties carry less current than its line capacitance: the reference exists but is weak. |
+| `W.PROV.EARTH_WEAK_REFERENCE` | An island with no voltage source and no perfect earth is held only by ties that carry less current than its capacitance to earth: the reference exists but is weak. |
 | `I.PROV.EARTH_RETURN_DOMINANT` | In a multi-earthed section, a large share of the return current leaves the conductor through earth. |
 | `I.PROV.EARTH_VALUE_NO_EFFECT` | The tie is the island's only tie to the reference, so its value changes no solution. |
 | `I.PROV.EARTH_NEUTRAL_CAPACITIVE`, `I.PROV.EARTH_NEAR_RESONANT` | The reactance of a neutral tie is capacitive, or tuned to the line capacitance. |
