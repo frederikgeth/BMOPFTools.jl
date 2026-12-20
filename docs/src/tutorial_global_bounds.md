@@ -303,10 +303,9 @@ The gap is now negative: the candidate's objective lies below a verified
 bound that holds for every feasible point. The candidate's objective is
 evaluated exactly and rounded up, and the gap is rounded up too, so the sign
 is reliable: the candidate violates some constraint. The loose solve also leaves
-the multipliers less complementary, which loosens the bound on other cases:
-[Global lower bounds](global_bounds.md) reports gaps of 1e-7 to 1e-5 at
-`tol = 1e-10` and 0.1–7 % at `tol = 1e-6` on ENWL feeders. Solve tightly when
-you intend to bound.
+the multipliers less complementary, which loosens the bound on other cases
+([Solver tolerances](@ref global-bounds-tolerances)). Solve tightly when you
+intend to bound.
 
 ## What each call proves
 

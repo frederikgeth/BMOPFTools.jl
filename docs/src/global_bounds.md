@@ -26,9 +26,10 @@ could be.
 
 Pass `global_bound=true` to [`solve_opf`](@ref), and solve at tight Ipopt
 tolerances: the bound is only as tight as the solver's multipliers
-([Solver tolerances](#Solver-tolerances) explains each option). The case is
-the small radial feeder of the tutorial
-[Is the local optimum global?](tutorial_global_bounds.md).
+([Solver tolerances](@ref global-bounds-tolerances) explains each option). The bound is
+off by default because on mid-sized feeders it costs about as much as the
+solve ([Performance](#Performance)). The case is the small radial feeder of
+the tutorial [Is the local optimum global?](tutorial_global_bounds.md).
 
 ```@example gbquick
 using BMOPFTools, JuMP, Ipopt
@@ -49,8 +50,11 @@ The objective is the generation cost in \$/h, and so are `lower_bound` and
 custom objective keeps its own units. `candidate_gap_relative` divides the gap
 by the magnitude of the objective. Here no feasible operating point is cheaper
 than the candidate by more than the gap. [`profile_solution`](@ref) reads the
-block and counts a relative gap up to `global_gap_rtol` (default ``10^{-4}``,
-see the [configuration reference](config_reference.md)) as closed.
+block, checks that it names the result's case and objective and that its gap
+arithmetic holds, and reports it as optimality evidence; it counts a relative
+gap up to `global_gap_rtol` (default ``10^{-4}``, see the
+[configuration reference](config_reference.md)) as closed
+([Verification report fields](@ref results-verification)).
 
 ## What to do with the result
 
@@ -62,7 +66,7 @@ Read the row that matches your result. "Gap" is the relative gap
 |---|---|---|
 | `status = "bounded"`, gap ``\le 10^{-4}`` | No feasible point is cheaper than the candidate by more than the gap. The candidate is globally optimal to that gap, provided it is feasible. | Check feasibility with [`profile_solution`](@ref); a lower bound does not prove it ([What a lower bound does not prove](@ref global-bounds-limits)). |
 | A larger gap, and `terms["complementarity"]` is most of it | The multipliers are loosely converged: the solver left a multiplier on every inactive limit. | Solve again at the tolerances of the [Quick start](#Quick-start). |
-| A larger gap and `I.GLOBAL.NEGATIVE_CURVATURE` | These multipliers cannot certify the point. It does not say the point is poor: on two feeders of this kind, Gurobi placed the local solution within 0.6 % of the global optimum while the estimate's gap was 6 % and 119 % ([tech note, Section 10](@ref global-bound-method)). On the ENWL feeders it occurred mostly under reverse power flow, from constant-power loads. | Accept the point with that caveat, or bound it with a global solver on small models (`scripts/global_optimality/engine_model_bound.jl`). `diagnostics["negative_curvature_sources"]` names the rows responsible. |
+| A larger gap and `I.GLOBAL.NEGATIVE_CURVATURE` | These multipliers cannot certify the point; it does not say the point is poor ([tech note, Section 10](@ref global-bound-method) compares such cases with a global solver). It occurs mostly under reverse power flow, from constant-power loads. | Accept the point with that caveat, or bound it with a global solver on small models (`scripts/global_optimality/engine_model_bound.jl`). `diagnostics["negative_curvature_sources"]` names the rows responsible. |
 | `status = "indeterminate"` with `W.GLOBAL.UNBOXED_COORDINATE` | A variable has no finite limit, so the bound cannot charge its curvature. The detail names the variables. | Add the limits the equipment has, typically `q_min`/`q_max` on generators, or current and power ratings. |
 | `diagnostics["bound_source"] = "objective_box"` | The Lagrangian bound refused and the result is the objective's bound over the box, usually far below the candidate. | Read `diagnostics["lagrangian_refusal"]` and treat it as the row above that matches. |
 | `W.GLOBAL.BASIS_UNVERIFIED` | The elimination of the circuit equations failed its test or exceeded a memory limit. | Try `full_space = :always`, or raise `max_workspace_bytes` if the machine has the memory. |
@@ -71,16 +75,7 @@ Read the row that matches your result. "Gap" is the relative gap
 | `W.GLOBAL.VERIFIED_TOO_LARGE` | `global_bound = :verified` was asked for on a model above `max_variables`. | Use the estimate. |
 | `W.GLOBAL.DUALS_UNAVAILABLE` or `I.GLOBAL.CANDIDATE_NOT_CONVERGED` | The solve gave no usable multipliers, or did not converge. | Fix the solve first; a bound from such a point is usually loose. |
 
-`profile_solution` reports a usable bound in its verdict as optimality
-evidence of tier `estimated_bound` or `producer_verified_bound`, after
-checking that the block names the result's case and objective and that its
-gap arithmetic holds. A bound above the candidate's objective is reported as
-such, not as closure
-([Verification report fields](@ref results-verification)). The bound is off
-by default: on mid-sized feeders it costs about as much as the solve
-([Performance](#Performance)).
-
-## Solver tolerances
+## [Solver tolerances](@id global-bounds-tolerances)
 
 The bound is computed from the multipliers of the solve, so it is only as
 tight as the solve. The options of the [Quick start](#Quick-start) do the
@@ -89,12 +84,9 @@ following in Ipopt:
 - `tol = 1e-10` makes the multipliers complementary: at Ipopt's default
   ``10^{-6}`` an interior-point solver leaves a small multiplier on every
   inactive limit, and their sum appears in the gap as
-  `terms["complementarity"]`. On the 128 reduced ENWL feeders of the
-  [tech note, Section 10](@ref global-bound-method), no solve at ``10^{-6}``
-  had a relative gap below ``10^{-4}``; at ``10^{-10}`` every solve without
-  negative curvature did (gaps from ``1.1 \times 10^{-7}`` to
-  ``2.2 \times 10^{-5}``), and the tighter solve took 1.13 times as long in
-  the median.
+  `terms["complementarity"]`. On the ENWL feeders of the
+  [tech note, Section 10](@ref global-bound-method) this decided whether a
+  gap closed, and the tighter solve took 1.13 times as long in the median.
 - `bound_relax_factor = 0` stops Ipopt from relaxing every variable bound by
   a relative ``10^{-8}``. With the relaxation the candidate can lie slightly
   outside its bounds, and its objective then lies slightly below a valid
@@ -174,18 +166,15 @@ gap against a verified bound proves the candidate infeasible.
 | `diagnostics["negative_curvature_direction"]` | The variables that dominate the most negative direction. |
 | `diagnostics["negative_curvature_sources"]` | `:estimate` only: the curvature of the Lagrangian along that direction, split into the objective's share and one share per row name (the row's name up to its index, such as `load_power_real`). The shares add up to `min_reduced_eigenvalue`; the negative ones name the constraints whose multipliers prevent a certificate. |
 
-A loose bound has one of three causes, and `terms` tells them apart (see the
-gap decomposition in the [tech note, Section 4](@ref global-bound-method)).
-Loosely converged multipliers left on inactive limits show up as
-complementarity, which tight solver tolerances remove
-([Solver tolerances](#Solver-tolerances)). Genuine negative curvature means these multipliers cannot
-certify the point, so a relaxation or a global solver is the next tool. A
-large radius comes from a weakly bounded coordinate, and the fix is to add the
-limits the equipment really has. Two generators on one bus without
-reactive-power limits, or a generator without a reactive limit in parallel
-with the voltage source, can exchange unlimited reactive current at no cost,
-and the result is then `:indeterminate`. An unboxed coordinate alone does not
-force that: for ``\min x^2`` over a free ``x`` both methods give 0.
+`terms` separates the three causes of a loose bound, complementarity,
+negative curvature and a large radius (the gap decomposition is in the
+[tech note, Section 4](@ref global-bound-method); the remedies are in
+[What to do with the result](#What-to-do-with-the-result)). A typical
+unbounded coordinate: two generators on one bus without reactive-power
+limits, or a generator without a reactive limit in parallel with the voltage
+source, can exchange unlimited reactive current at no cost. An unboxed
+coordinate alone does not make the result `:indeterminate`: for ``\min x^2``
+over a free ``x`` both methods give 0.
 
 ## Large models
 
@@ -302,20 +291,16 @@ shows how many parts there were.
 
 ## Limitations
 
-- Only a lower bound. The package computes no upper bound from a point
-  proved feasible, so it never certifies global optimality.
-- The default result is an estimate (`rigor = "estimate"`), computed in
-  Float64 with rounding allowances, not an outward-rounded enclosure. The
-  proved bound (`method = :verified`) is limited to small models
-  (`max_variables = 200` by default).
+Besides what the sections above state (no certificate without a point proved
+feasible, the estimate's Float64 arithmetic, the size limit of the verified
+path, the refused model content):
+
 - Under negative curvature of the Lagrangian the bound is usually too loose
   to act on, at every model size measured
   ([tech note, Section 10](@ref global-bound-method)).
-- Smooth droop encodings, integer variables and parameters are refused
-  ([Applicability](#Applicability)).
-- The basis elimination refuses models whose dense workspace exceeds
-  `max_workspace_bytes`; on such models the penalty route gives a bound only
-  where the Lagrangian has no negative curvature.
+- On models whose basis elimination exceeds `max_workspace_bytes`, only the
+  penalty route remains, and it gives a bound only where the Lagrangian has
+  no negative curvature.
 - The package ships no convex relaxation (SDP, SOC or QC). Where the bound
   does not close, a global solver or a relaxation built outside the package
   is the next tool; the [tech note, Section 8](@ref global-bound-method)

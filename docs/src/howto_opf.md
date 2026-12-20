@@ -277,12 +277,8 @@ What to know before you use it:
 - **Duals and the global bound.** `duals=true` adds each period's physical
   duals, per hour like its prices. `global_bound=true` writes an estimated
   lower bound on the global optimum of the whole horizon to
-  `r["global_bound"]` (`"scope" => "joint"`): compare it with `r["objective"]`,
-  not with a period's cost. The estimate is not a certificate, and
-  `global_bound=:verified` returns `"indeterminate"` on all but the smallest
-  horizons. On the 121-bus benchmark feeder the bound adds 10 s to a 14.4 s
-  call at 96 periods (`bench/multiperiod.md`). See
-  [Multiperiod models](@ref global-bounds-multiperiod) for how to read it.
+  `r["global_bound"]`; [Multiperiod models](@ref global-bounds-multiperiod)
+  says how to read it and what it costs.
 - **Not covered:** a battery on a DC bus, and an exact (complementarity) model
   of charging and discharging. For those, build the model yourself with the
   staged API below.
