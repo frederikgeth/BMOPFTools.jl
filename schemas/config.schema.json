@@ -771,7 +771,7 @@
             "weak_reference_charging_ratio": {
               "type": "number",
               "default": 1.0,
-              "description": "Reports an island with no perfect earth whose line charging current exceeds this multiple of the prospective current of its earth ties."
+              "description": "Reports an island with no perfect earth whose line charging current exceeds this multiple of the nominal tie current of its earth ties."
             },
             "weak_reference_rating_fraction": {
               "type": "number",

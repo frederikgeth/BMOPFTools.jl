@@ -656,7 +656,7 @@ function _check_earth_magnitudes!(findings::Vector{Finding}, net::Dict{String,An
     # Judged against the conductor it parallels. No test against a rating or
     # the nominal voltage is used: electrode impedances do not scale with the
     # voltage level, so an ordinary 10 Ω electrode at medium voltage has a
-    # prospective current far above the rating of a small transformer.
+    # nominal tie current far above the rating of a small transformer.
     cr_min = num("near_solid_conductor_ratio")
     near = [p for p in finite if p["conductor_ratio"] !== nothing && p["conductor_ratio"] < cr_min]
     if !isempty(near)
@@ -681,12 +681,12 @@ function _check_earth_magnitudes!(findings::Vector{Finding}, net::Dict{String,An
         k > 0 && !(k in source_islands) && !(k in firm_islands) || continue
         pts = [p for p in by_island[k] if !capacitive(p)]
         isempty(pts) && continue
-        # Parallel ties: their prospective currents add.
+        # Parallel ties: their nominal tie currents add.
         y_total = sum(1 / p["impedance_ohm"] for p in pts)
         b_line = maximum(p -> something(p["charging_ratio"], 0.0) / p["impedance_ohm"], pts)
         b_total = b_line + sum((1 / p["impedance_ohm"] for p in by_island[k] if capacitive(p)); init=0.0)
         charging = b_total / y_total
-        ratios = [p["prospective_current_ratio"] for p in pts]
+        ratios = [p["nominal_tie_current_ratio"] for p in pts]
         others = setdiff(get(earthed_in, k, Set{_EarthNode}()),
                          Set((p["bus"], p["terminal"]) for p in by_island[k]))
         basis = if b_total > 0 && charging > chg_max
@@ -699,7 +699,7 @@ function _check_earth_magnitudes!(findings::Vector{Finding}, net::Dict{String,An
         basis === nothing && continue
         push!(weak, Dict{String,Any}("basis" => basis, "charging_ratio" => charging,
             "rating_fraction" => all(!isnothing, ratios) ? sum(ratios) : nothing,
-            "points" => [_earth_point_evidence(p, "prospective_current_a") for p in pts]))
+            "points" => [_earth_point_evidence(p, "nominal_tie_current_a") for p in pts]))
     end
     if !isempty(weak)
         labels = join((_earth_point_label(first(w["points"])) for w in first(weak, 5)), ", ")
@@ -729,7 +729,10 @@ function _check_earth_magnitudes!(findings::Vector{Finding}, net::Dict{String,An
             "$(round(100 * share_max; digits=1)) % of a unit return current leaves the " *
             "conductor through earth (largest share $(round(100 * worst; digits=1)) %). The " *
             "earth ties, not the conductor, then set the return path. That is intended for a " *
-            "model with an earthed neutral at every bus; otherwise check the electrode values.",
+            "model with an earthed neutral at every bus and can be genuine on a long " *
+            "multi-grounded overhead feeder; in a short cable section with customer " *
+            "electrodes, check the electrode values. The measure leaves out mutual coupling " *
+            "and so overstates the share on coupled lines.",
             Dict{String,Any}("n" => length(dominant),
                 "sections" => [Dict{String,Any}("id" => s["id"], "n_buses" => s["n_buses"],
                     "n_earth_points" => s["n_earth_points"],
