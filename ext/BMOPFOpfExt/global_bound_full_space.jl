@@ -137,19 +137,24 @@ function _gb_fs_kept_set(Ks::SparseArrays.SparseMatrixCSC, boxed::AbstractVector
         nfact += 1
         Fc = LinearAlgebra.cholesky(KU; shift=-θ, check=false)
         LinearAlgebra.issuccess(Fc) && return done(Fc, round)
+        # The LDLᵀ factorizations below have the same pattern: they refactor
+        # Fc in place, reusing its symbolic analysis (fill-reducing ordering
+        # and elimination tree), which gives the same permutation and pivots
+        # as a fresh analysis.
+        F = Fc
         if round == 1
             nfact += 1
-            Fi = LinearAlgebra.ldlt(KU; shift=_GB_FS_NEGATIVE_PIVOT, check=false)
-            if LinearAlgebra.issuccess(Fi)
-                negative = count(<(0), LinearAlgebra.diag(SparseArrays.sparse(Fi.LD)))
+            LinearAlgebra.ldlt!(F, KU; shift=_GB_FS_NEGATIVE_PIVOT, check=false)
+            if LinearAlgebra.issuccess(F)
+                negative = count(<(0), LinearAlgebra.diag(SparseArrays.sparse(F.LD)))
                 negative > 0 && return done(nothing, round; negative)
             end
         end
         nfact += 1
-        F = LinearAlgebra.ldlt(KU; shift=-θ, check=false)
+        LinearAlgebra.ldlt!(F, KU; shift=-θ, check=false)
         if !LinearAlgebra.issuccess(F)      # an exactly zero pivot: move the shift
             nfact += 1
-            F = LinearAlgebra.ldlt(KU; shift=-θ * (1 + 2.0^-10), check=false)
+            LinearAlgebra.ldlt!(F, KU; shift=-θ * (1 + 2.0^-10), check=false)
         end
         LinearAlgebra.issuccess(F) || break
         D = Vector(LinearAlgebra.diag(SparseArrays.sparse(F.LD)))

@@ -90,6 +90,7 @@ gap against a verified bound proves the candidate infeasible.
 | `diagnostics["full_space"]` | Present when the penalty route was tried; its keys are listed under [Large models](#Large-models). |
 | `diagnostics["error_test"]` | Sparse elimination only: which bound on the elimination error was used, `"comparison"`, `"norm_estimate"` or `"comparison_and_norm_estimate"` (see [Estimate and verified bound](#Estimate-and-verified-bound) and the paragraph on `dense_limit` below). `diagnostics["inverse_residual"]` is the comparison-matrix test value (it passes below 1), `diagnostics["solve_error_ratio"]` the largest relative change of a solve in one refinement step, and `diagnostics["elimination_error_estimate"]` the norm estimate before its factor. |
 | `diagnostics["basis_pivot_tolerance"]` | Present when the first basis had such a column and the columns were selected again with this pivot tolerance, which gave a basis of the same rank without it. |
+| `diagnostics["partition_factorizations"]` | Basis elimination: each sparse QR that proposed the basis, in order, with its `ordering` (`"default"`, fill-reducing; `"grouped"`, the retry that puts the unboxed columns first), its rank `tolerance` (`nothing` for SPQR's own), the `rank` and the `seconds` it took. `diagnostics["row_selection_seconds"]` is the time of the QR that selects independent rows, when it runs. |
 | `diagnostics["unboxed_nonbasic_accepted"]` | Free coordinates without a finite bound whose block needs no radius: proved positive semidefinite with the reduced gradient in its range (`:verified`), or positive definite after its allowance and outside the retained affine rows (`:estimate`); see the [tech note, Section 5](@ref global-bound-method). `diagnostics["radius"]` covers the boxed coordinates only. |
 | `diagnostics["boxed_block_treatment"]` | `:verified` only: per fully boxed block of the reduced Hessian, in block order, which bound was kept, `"diagonal_shift"` (the proved shift) or `"semidefinite_minimum"` (the zero-pivot proof, strictly larger); `diagnostics["semidefinite_boxed_blocks"]` counts the latter. A tie keeps the shift. |
 | `diagnostics["negative_curvature_direction"]` | The variables that dominate the most negative direction. |
@@ -195,8 +196,13 @@ basis elimination alone (`full_space = :never`), the last the default:
 | ENWL reduced `Network_8_Feeder_2`, base | 9,374 | gap 1.7·10⁻⁶, 2.5 s | gap 1.7·10⁻⁶, 0.9 s (penalty route) |
 | ENWL reduced `Network_8_Feeder_2`, doubled DER | 9,374 | gap 4.9, 1.7 s | gap 4.9, 6.6 s (penalty route refuses, basis result) |
 | 3,410-bus MV/LV feeder, loads and generators | 57,254 | gap 5.9·10⁻⁴, 145 s | gap 1.2·10⁻⁸, 9 s (penalty route) |
-| LV network, loads only | 171,846 | refuses (58 GiB workspace) | gap 3.2·10⁻⁶, 120 s (penalty route) |
+| LV network, loads only (SAPN Harrow, evening peak)¹ | 171,846 | refuses after 14 s (58 GiB workspace) | gap 9.3·10⁻⁶, 220 s (penalty route) |
+| LV network with PV export (SAPN Harrow)¹ | 186,116 | refuses after 20 s (workspace), objective box bound | the same result; the penalty route gives way after 30 s |
 | 3,410-bus MV/LV feeder with PV and free taps | 59,616 | objective box bound, `I.GLOBAL.NEGATIVE_CURVATURE` | the same result, 109 s, of which the penalty route takes 39 s before it gives way |
+
+¹ Measured on 2026-12-21 with `scripts/global_bound/benchmark_scaling.jl`
+(`OpfScaling(:zonal_ampacity)`, Ipopt at `tol = 1e-10`), the first row alone
+on the machine.
 
 On a model with negative curvature the penalty route is an added cost;
 `full_space = :never` skips it.
