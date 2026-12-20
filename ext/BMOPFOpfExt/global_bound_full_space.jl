@@ -354,6 +354,9 @@ function _gb_full_space_bound(snap::_QcqpSnapshot, box::_QcqpBox;
             "residual_term_estimate" => out.residual_estimate,
             "residual_term_bound" => out.residual_bound)
         fs["factorizations"] = out.factorizations
+        fs["factored_components"] = out.components
+        fs["kept_groups"] = out.groups
+        fs["largest_kept_group"] = out.largest_group
         fs["seconds"] = time() - t0
         diag["curvature_blocks"] = out.blocks
         diag["radius"] = out.radius
@@ -424,73 +427,221 @@ function _gb_fs_attempt(σ, H, absH, Herr, AtA, absAtA, Ah, absAh, res, reserr, 
     EUU = Kerr[U, U]; EUC = Kerr[U, Cv]
     pK = maximum(diff(K.colptr); init=0)
     γs = _gamma(pK + 3)
-    # K_UU y = b through a factor of the scaled block (unshifted: the shift
-    # of the tested factor would slow the refinement on directions whose
-    # curvature is close to the threshold), with two steps of iterative
-    # refinement.
-    Fs = LinearAlgebra.cholesky(LinearAlgebra.Symmetric(KsU); check=false)
-    LinearAlgebra.issuccess(Fs) || (Fs = ks.factor)
-    function solve(B)
-        Y = DU .* (Fs \ (DU .* B))
-        for _ in 1:2
-            Y .+= DU .* (Fs \ (DU .* (B - KUU * Y)))
-        end
-        return Y
-    end
     gU = g[U]; gUerr = gerr[U]
-    z = -solve(gU)
+    # The factored block is block diagonal over the connected components of
+    # its graph, so K_UU⁻¹ is too: a column of W is zero outside the
+    # components its kept coordinate is coupled to, and the kept block M is
+    # block diagonal over the groups of kept coordinates that share a
+    # component (or an entry of K_CC). Each component is factored and solved
+    # on its own and each group has its own dense block, so the work is the
+    # sum over components of (size × coupled kept coordinates) and not the
+    # product of the totals. With one component this is the whole block.
+    comps = _gb_fs_components(KsU)
+    KCU = SparseArrays.sparse(KUC')
+    colsof = Vector{Vector{Int}}(undef, length(comps))
+    for (q, Uc) in enumerate(comps)
+        colsof[q] = length(comps) == 1 ? findall(>(0), diff(KUC.colptr)) :
+            sort!(unique(SparseArrays.rowvals(KCU[:, Uc])))
+    end
+    kc = count(>(0), diff(KUC.colptr))
+    ECC = Kerr[Cv, Cv]
+    groups, grp, pos = _gb_fs_kept_groups(k, colsof, ECC)
+    workspace = 8.0 * (4.0 * sum(c -> Float64(length(c))^2, groups; init=0.0) +
+        8.0 * maximum(q -> Float64(length(comps[q])) * min(length(colsof[q]), 64),
+                      eachindex(comps); init=0.0))
+    workspace > max_workspace_bytes && return fail(
+        "the kept block needs $(round(workspace / 2^30; digits=2)) GiB ($k kept coordinates)"; k)
+    Rn2 = zeros(k)                      # ‖D_U⁻¹ R_W[:, c]‖₂² per kept coordinate, bounded
+    Wn2 = zeros(k)                      # ‖D_U W[:, c]‖₂² per kept coordinate, bounded
+    xd = zeros(k)                       # computed W[:, c]ᵀ R_W[:, c]
+    Ms = [Matrix(K[Cv[c], Cv[c]]) for c in groups]
+    Merrs = [Matrix(ECC[c, c]) .+ _gamma(4) .* abs.(Ms[q]) for (q, c) in enumerate(groups)]
+    gh = zeros(k); ghb = zeros(k)
+    z = zeros(nU); rz = zeros(nU); rzb = zeros(nU)
+    ρC = ρ[Cv]
+    DUall = 1 ./ dg[U]
+    ν2 = 0.0                            # Σ over components of ‖D_U⁻¹(r_z + R_W d_C)‖² bounds
+    whole = length(comps) == 1
+    for (q, Uc) in enumerate(comps)
+        nc = length(Uc)
+        Dc = whole ? DUall : DUall[Uc]
+        KUUc = whole ? KUU : KUU[Uc, Uc]
+        absKUUc = whole ? absKUU : absKUU[Uc, Uc]
+        EUUc = whole ? EUU : EUU[Uc, Uc]
+        # K_UU y = b through a factor of the scaled block (unshifted: the
+        # shift of the tested factor would slow the refinement on directions
+        # whose curvature is close to the threshold), with two steps of
+        # iterative refinement.
+        Fs = _gb_fs_factor(whole ? KsU : KsU[Uc, Uc])
+        Fs === nothing && return fail("a component of the factored block could not be refactored"; k)
+        function solve(B)
+            Y = Dc .* (Fs \ (Dc .* B))
+            for _ in 1:2
+                Y .+= Dc .* (Fs \ (Dc .* (B - KUUc * Y)))
+            end
+            return Y
+        end
+        gc = gU[Uc]
+        zc = -solve(gc)
+        azc = abs.(zc)
+        rzc = gc + KUUc * zc
+        rzbc = abs.(rzc) + gUerr[Uc] + EUUc * azc + γs * (abs.(gc) + absKUUc * azc) .+ (pK + 3) * _ETA
+        z[Uc] .= zc; rz[Uc] .= rzc; rzb[Uc] .= rzbc
+        νc = LinearAlgebra.norm(Dc .* rzbc)
+        # Kept coordinates coupled to this component: only those need a
+        # column of W here (the others have W = 0 and R_W = 0 exactly on it).
+        # W is formed in column blocks and not stored. Since K_UU W = R_W − K_UC,
+        #     M = K_CC + K_CU W + WᵀR_W,
+        # where the last term is a product with the residual: it is bounded by
+        # ‖D_U W_i‖ ‖D_U⁻¹ R_W,j‖ and charged to the rounding bound of M.
+        cc = colsof[q]
+        if !isempty(cc)
+            KUCc = KUC[Uc, cc]; EUCc = EUC[Uc, cc]
+            KCUc = SparseArrays.sparse(KUCc'); ECUc = SparseArrays.sparse(EUCc')
+            absKCUc = SparseArrays.sparse(absKUC[Uc, cc]')
+            M = Ms[grp[cc[1]]]; Merr = Merrs[grp[cc[1]]]
+            lp = pos[cc]
+            for cb in _gb_column_blocks(length(cc))
+                cols = cc[cb]
+                Nb = Matrix(KUCc[:, cb])
+                Wb = -solve(Nb)
+                aW = abs.(Wb)
+                Rhat = KUUc * Wb + Nb
+                xd[cols] .+= vec(sum(Wb .* Rhat; dims=1))
+                Rb = abs.(Rhat) + EUUc * aW + Matrix(EUCc[:, cb]) +
+                     γs * (absKUUc * aW + abs.(Nb)) .+ (pK + 3) * _ETA
+                rn = vec(sqrt.(sum(abs2, Dc .* Rb; dims=1))) .* (1 + _gamma(nc + 2))
+                wn = vec(sqrt.(sum(abs2, Wb ./ Dc; dims=1))) .* (1 + _gamma(nc + 2))
+                Rn2[cols] .+= rn .^ 2
+                Wn2[cols] .+= wn .^ 2
+                νc += LinearAlgebra.dot(rn, ρC[cols])
+                # K_CU W: each entry sums one sparse row of K_CU against a column of W.
+                M[lp, lp[cb]] .+= KCUc * Wb
+                Merr[lp, lp[cb]] .+= ECUc * aW .+ γs .* (absKCUc * aW) .+ (pK + 3) * _ETA
+                gh[cols] .+= Wb' * rzc
+                ghb[cols] .+= aW' * rzbc .+ _gamma(nc + 2) .* (aW' * abs.(rzc))
+            end
+        end
+        ν2 += (νc * (1 + _gamma(nc + k + 2)))^2
+    end
     az = abs.(z)
-    rz = gU + KUU * z
-    rzb = abs.(rz) + gUerr + EUU * az + γs * (abs.(gU) + absKUU * az) .+ (pK + 3) * _ETA
     c0 = LinearAlgebra.dot(gU, z) + 0.5 * LinearAlgebra.dot(z, KUU * z)
     c0err = LinearAlgebra.dot(gUerr, az) + 0.5 * LinearAlgebra.dot(az, EUU * az) +
             _gamma(nU + pK + 3) * (LinearAlgebra.dot(abs.(gU), az) +
                                    0.5 * LinearAlgebra.dot(az, absKUU * az)) +
             (nU + 3) * _ETA
-    # Kept coordinates coupled to the factored block: only those need a
-    # column of W (the others have W = 0 and R_W = 0 exactly). W is formed in
-    # column blocks and not stored. Since K_UU W = R_W − K_UC,
-    #     M = K_CC + K_CU W + WᵀR_W,
-    # where the last term is a product with the residual: it is bounded by
-    # ‖D_U W_i‖ ‖D_U⁻¹ R_W,j‖ and charged to the rounding bound of M.
-    coupled = findall(>(0), diff(KUC.colptr))
-    kc = length(coupled)
-    workspace = 8.0 * (4.0 * k^2 + 8.0 * nU * min(kc, 64))
-    workspace > max_workspace_bytes && return fail(
-        "the kept block needs $(round(workspace / 2^30; digits=2)) GiB ($k kept coordinates)"; k)
-    Rn = zeros(k)                       # ‖D_U⁻¹ R_W[:, c]‖₂ per kept coordinate, bounded
-    Wn = zeros(k)                       # ‖D_U W[:, c]‖₂ per kept coordinate, bounded
-    xd = zeros(k)                       # computed W[:, c]ᵀ R_W[:, c]
-    KCC = Matrix(K[Cv, Cv])
-    M = copy(KCC)
-    Merr = Matrix(Kerr[Cv, Cv]) .+ _gamma(4) .* abs.(KCC)
-    gh = g[Cv] + KUC' * z
-    ghb = gerr[Cv] + EUC' * az + γs * (abs.(g[Cv]) + absKUC' * az) .+ (pK + 3) * _ETA
-    KCU = SparseArrays.sparse(KUC'); absKCU = SparseArrays.sparse(absKUC'); ECU = SparseArrays.sparse(EUC')
-    for cb in _gb_column_blocks(kc)
-        cols = coupled[cb]
-        Nb = Matrix(KUC[:, cols])
-        Wb = -solve(Nb)
-        aW = abs.(Wb)
-        Rhat = KUU * Wb + Nb
-        xd[cols] .= vec(sum(Wb .* Rhat; dims=1))
-        Rb = abs.(Rhat) + EUU * aW + Matrix(EUC[:, cols]) +
-             γs * (absKUU * aW + abs.(Nb)) .+ (pK + 3) * _ETA
-        Rn[cols] .= vec(sqrt.(sum(abs2, DU .* Rb; dims=1))) .* (1 + _gamma(nU + 2))
-        Wn[cols] .= vec(sqrt.(sum(abs2, Wb ./ DU; dims=1))) .* (1 + _gamma(nU + 2))
-        # K_CU W: each entry sums one sparse row of K_CU against a column of W.
-        M[:, cols] .+= KCU * Wb
-        Merr[:, cols] .+= ECU * aW .+ γs .* (absKCU * aW) .+ (pK + 3) * _ETA
-        gh[cols] .+= Wb' * rz
-        ghb[cols] .+= aW' * rzb .+ _gamma(nU + 2) .* (aW' * abs.(rz))
+    gh .+= g[Cv] + KUC' * z
+    ghb .+= gerr[Cv] + EUC' * az + γs * (abs.(g[Cv]) + absKUC' * az) .+ (pK + 3) * _ETA
+    (all(isfinite, gh) && all(isfinite, ghb)) ||
+        return fail("a term of the kept block is not finite"; k)
+    # A column of W that spans several components has the 2-norm of its parts.
+    nfac = 1 + _gamma(length(comps) + 2)
+    Rn = sqrt.(Rn2) .* nfac
+    Wn = sqrt.(Wn2) .* nfac
+    # Loss of the factored block: min over e of eᵀ(r_z + R_W d_C) + ½eᵀK_UU e
+    # ≥ −‖D_U⁻¹(r_z + R_W d_C)‖²/(2θ), with |d_C| ≤ ρ_C componentwise. The
+    # squared norm is the sum of the components' squared norms.
+    eloss = ν2 * (1 + _gamma(length(comps) + 1)) / (2θ) * (1 + _gamma(4))
+    entry_charge = 0.0; residual_estimate = 0.0; residual_bound = 0.0; errpen = 0.0
+    pen = 0.0; λmin = k == 0 ? 0.0 : Inf; εmax = 0.0; nblocks = 0
+    gb = abs.(gh) + ghb
+    for (q, c) in enumerate(groups)
+        out = _gb_fs_group(Ms[q], Merrs[q], gb[c], ρC[c], xd[c], Wn[c], Rn[c], nU)
+        out === nothing && return fail("a term of the kept block is not finite"; k)
+        entry_charge += out.entry_charge
+        residual_estimate += out.residual_estimate
+        residual_bound += out.residual_bound
+        errpen += out.entry_charge + min(out.residual_estimate, out.residual_bound)
+        pen += out.pen
+        λmin = min(λmin, out.λmin); εmax = max(εmax, out.εmax)
+        nblocks += out.blocks
     end
+    errpen *= (1 + _gamma(2k + 4)) * (1 + _gamma(length(groups) + 1))
+    pen -= errpen
+    pen = pen * (1 + _gamma(nblocks + 1)) - (nblocks + 1) * _ETA
+    return (; ok=true, why="", σ, θ, k, kc, c0, c0err, eloss, kept_penalty=pen, λmin, εmax,
+            entry_charge, residual_estimate, residual_bound,
+            blocks=nblocks, radius=LinearAlgebra.norm(ρC),
+            gnorm=LinearAlgebra.norm(gb), rounds=ks.rounds, factorizations=ks.factorizations,
+            components=length(comps), groups=length(groups),
+            largest_group=maximum(length, groups; init=0))
+end
+
+# Connected components of the graph of a symmetric sparse matrix, each a
+# sorted index vector, ordered by first index.
+function _gb_fs_components(A::SparseArrays.SparseMatrixCSC)
+    n = size(A, 1)
+    parent = collect(1:n)
+    find(i) = (while parent[i] != i; parent[i] = parent[parent[i]]; i = parent[i]; end; i)
+    rows = SparseArrays.rowvals(A)
+    for j in 1:n, p in SparseArrays.nzrange(A, j)
+        a, b = find(rows[p]), find(j)
+        a != b && (parent[a] = b)
+    end
+    label = zeros(Int, n)
+    comps = Vector{Int}[]
+    for i in 1:n
+        r = find(i)
+        label[r] == 0 && (push!(comps, Int[]); label[r] = length(comps))
+        push!(comps[label[r]], i)
+    end
+    return comps
+end
+
+# Groups of kept coordinates whose entries of M can be nonzero: two kept
+# coordinates are in one group when they are coupled to the same component of
+# the factored block (`colsof`) or share an entry of the kept-kept block
+# (`ECC`, whose pattern contains that of K_CC). Returns the groups (sorted
+# index vectors), the group of each coordinate and its position in the group.
+function _gb_fs_kept_groups(k::Int, colsof, ECC::SparseArrays.SparseMatrixCSC)
+    parent = collect(1:k)
+    find(i) = (while parent[i] != i; parent[i] = parent[parent[i]]; i = parent[i]; end; i)
+    link(i, j) = (a = find(i); b = find(j); a != b && (parent[a] = b); nothing)
+    for cc in colsof, j in cc
+        link(cc[1], j)
+    end
+    rows = SparseArrays.rowvals(ECC)
+    for j in 1:k, p in SparseArrays.nzrange(ECC, j)
+        link(rows[p], j)
+    end
+    grp = zeros(Int, k); pos = zeros(Int, k)
+    groups = Vector{Int}[]
+    for i in 1:k
+        r = find(i)
+        grp[r] == 0 && (push!(groups, Int[]); grp[r] = length(groups))
+        grp[i] = grp[r]
+        push!(groups[grp[i]], i)
+        pos[i] = length(groups[grp[i]])
+    end
+    return groups, grp, pos
+end
+
+# Cholesky factor of a scaled component of the factored block: unshifted, or
+# with the shift of the tested factor when rounding makes that fail. Dense for
+# a small component. `nothing` when neither succeeds.
+function _gb_fs_factor(A::SparseArrays.SparseMatrixCSC)
+    if size(A, 1) <= 16
+        F = LinearAlgebra.cholesky(LinearAlgebra.Symmetric(Matrix(A)); check=false)
+        LinearAlgebra.issuccess(F) && return F
+        F = LinearAlgebra.cholesky(LinearAlgebra.Symmetric(Matrix(A) - _GB_FS_PIVOT * LinearAlgebra.I);
+                                   check=false)
+        return LinearAlgebra.issuccess(F) ? F : nothing
+    end
+    F = LinearAlgebra.cholesky(LinearAlgebra.Symmetric(A); check=false)
+    LinearAlgebra.issuccess(F) && return F
+    F = LinearAlgebra.cholesky(LinearAlgebra.Symmetric(A); shift=-_GB_FS_PIVOT, check=false)
+    return LinearAlgebra.issuccess(F) ? F : nothing
+end
+
+# Rounding charges and eigenvalue penalty of one group of kept coordinates
+# (a dense diagonal block of M). `nothing` when a term is not finite.
+function _gb_fs_group(M, Merr, gb, ρC, xd, Wn, Rn, nU)
+    k = length(ρC)
     asym = (M - M') / 2
     M = (M + M') / 2
     Merr = (Merr + Merr') / 2
     Merr .+= (nU + 4) * _ETA .* (Merr .!= 0)
-    (all(isfinite, M) && all(isfinite, Merr) && all(isfinite, gh) && all(isfinite, ghb)) ||
-        return fail("a term of the kept block is not finite"; k)
-    ρC = ρ[Cv]
+    (all(isfinite, M) && all(isfinite, Merr)) || return nothing
     # Rounding of the kept block, charged with the radius of each coordinate:
     # |½ dᵀE d| ≤ ½ ρᵀ|E|ρ for |d| ≤ ρ. An entry of M that is not above its own
     # rounding bound is dropped and charged the same way (|m_ij| ρ_i ρ_j for
@@ -514,15 +665,9 @@ function _gb_fs_attempt(σ, H, absH, Herr, AtA, absAtA, Ah, absAh, res, reserr, 
     residual_estimate = _GB_NORM_ESTIMATE_FACTOR *
         (LinearAlgebra.dot(ρb, abs.(asym) * ρb) + 0.5 * LinearAlgebra.dot(abs.(xd), ρb .^ 2))
     residual_bound = 0.5 * LinearAlgebra.dot(Wn, ρb) * LinearAlgebra.dot(Rn, ρb)
-    errpen = (entry_charge + min(residual_estimate, residual_bound)) * (1 + _gamma(2k + 4))
-    # Loss of the factored block: min over e of eᵀ(r_z + R_W d_C) + ½eᵀK_UU e
-    # ≥ −‖D_U⁻¹(r_z + R_W d_C)‖²/(2θ), with |d_C| ≤ ρ_C componentwise.
-    ν = (LinearAlgebra.norm(DU .* rzb) + LinearAlgebra.dot(Rn, ρC)) * (1 + _gamma(nU + k + 2))
-    eloss = ν^2 / (2θ) * (1 + _gamma(4))
-    # Kept block: the eigenvalue penalty of the basis path, per decoupled block.
-    gb = abs.(gh) + ghb
-    blocks = _gb_blocks(M, falses(k, k))
-    pen = 0.0; λmin = k == 0 ? 0.0 : Inf; εmax = 0.0
+    # The eigenvalue penalty of the basis path, per decoupled block.
+    blocks = k == 1 ? [[1]] : _gb_blocks(M, falses(k, k))
+    pen = 0.0; λmin = Inf; εmax = 0.0
     for c in blocks
         Mc = LinearAlgebra.Symmetric(M[c, c])
         λb = length(c) == 1 ? Mc[1, 1] : LinearAlgebra.eigen(Mc, 1:1).values[1]
@@ -535,10 +680,6 @@ function _gb_fs_attempt(σ, H, absH, Herr, AtA, absAtA, Ah, absAh, res, reserr, 
         pen += λlo > 0 && Gb / λlo <= Rb ? -Gb^2 / (2λlo) : -Gb * Rb + 0.5 * λlo * Rb^2
         λmin = min(λmin, λb); εmax = max(εmax, εb)
     end
-    pen -= errpen
-    pen = pen * (1 + _gamma(length(blocks) + 1)) - (length(blocks) + 1) * _ETA
-    return (; ok=true, why="", σ, θ, k, kc, c0, c0err, eloss, kept_penalty=pen, λmin, εmax,
-            entry_charge, residual_estimate, residual_bound,
-            blocks=length(blocks), radius=LinearAlgebra.norm(ρC),
-            gnorm=LinearAlgebra.norm(gb), rounds=ks.rounds, factorizations=ks.factorizations)
+    return (; entry_charge, residual_estimate, residual_bound, pen, λmin, εmax,
+            blocks=length(blocks))
 end

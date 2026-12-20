@@ -88,10 +88,34 @@ Outside Ipopt, the plain call spends about 45 % of its profile building the
 and the duals table also grow linearly (duals: 1.2 s extra at 12 hourly
 periods, 2.4 s at 24).
 
-The global bound does not: on the hourly 121-bus case it took 8.9 s at 12
-periods and 21.2 s at 24, and 259 s on the 96-period case above. Its time goes
-to the full-space stage (`global_bound_full_space.jl`), which solves the factored
-free block against one dense column per kept coordinate coupled to it; both
-counts grow with the horizon. Exploiting the block structure of a multiperiod
-model there is a change to the estimator, not to the driver, and is not made
-here.
+The global bound did not when this table was recorded: on the hourly 121-bus
+case it took 8.9 s at 12 periods and 21.2 s at 24, and 259 s on the 96-period
+case above. Its time went to the full-space stage
+(`global_bound_full_space.jl`), which solved the whole factored block against
+one dense column per kept coordinate coupled to it; both counts grow with the
+horizon.
+
+### Global bound after the per-component kept block (#809)
+
+Recorded 2026-12-20 on the same machine and case, each row a single run. The
+factored block of a multiperiod model is not connected (2,961 components at 96
+periods), so the stage now solves each component against the kept coordinates
+coupled to it only.
+
+| periods | variables | kept coordinates | components | full-space stage s, before | after | plain call s | with `global_bound=true` s |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 12 (hourly) | 29,547 | 1,425 | 357 | 6.4 | 0.8 | 1.7 | — |
+| 24 (hourly) | 59,079 | 2,865 | 729 | 17.5 | 1.0–1.2 | 3.4 | 5.9 |
+| 96 (15 min) | 236,271 | 11,505 | 2,961 | ≈ 240 | 4.5 | 14.4 | 24.6 |
+
+The lower bounds agree with the earlier ones to rounding (6 periods:
+21.2497461700 before and after). The 12-period total is left out because that
+run included compilation. Of the 10 s the bound adds at 96 periods, the stage
+is 4.6 s; the rest is reading the model and propagating the box.
+
+On these cases the estimate is above the default Ipopt point's objective by
+about 1e-8 relative. That is the candidate's infeasibility, not the bound: the
+point violates a variable bound by 1e-8 (Ipopt's `bound_relax_factor`).
+Re-solved with `bound_relax_factor = 0` and tolerances of 1e-10 to 1e-12, the
+objectives are 14.0200980802 (12 periods) and 124.3859956216 (24 periods),
+above the bounds 14.0200979361 and 124.3859949282.

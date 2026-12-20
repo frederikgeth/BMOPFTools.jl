@@ -1066,6 +1066,15 @@ for its rounding. The kept block ``\hat g^\top d_C + \tfrac12 d_C^\top M_C
 d_C`` gets the eigenvalue penalty of Section 4, block by block, with the box
 radii of Section 5.
 
+The factored block is block diagonal over the connected components of its
+graph, and so is its inverse. A kept coordinate therefore needs a column of
+``W`` only on the components it is coupled to, and ``M_C`` is block diagonal
+over the groups of kept coordinates that share a component. Each component is
+factored and solved on its own and each group has its own dense block, so the
+work is the sum over components of their size times their coupled kept
+coordinates. On a multiperiod model that sum grows with the number of
+periods, where one dense block grew with its square.
+
 A coordinate is kept when its pivot in that factorization is not above
 ``\theta``: the penalty and the Lagrangian together give it no curvature
 once the others are fixed. These are flat directions of the Lagrangian
