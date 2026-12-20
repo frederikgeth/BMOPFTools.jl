@@ -1,0 +1,1 @@
+- Documentation: the grounding findings page gains a section on the size of an earth tie (the `earth_points` measures and the Findings built on them, with executed examples), a new how-to shows how to select or define an earthing design-practice profile, and the bibliography lists the sources of the shipped bands.

@@ -282,3 +282,35 @@ source on each of them. Those pages end with a References section; the
     AC optimal power flow problems via complex per unit normalization,"
     *IEEE Transactions on Power Systems* 36 (1) (2021) 281–291;
     arXiv:1912.05061.
+81. NFPA 70, *National Electrical Code*, 2023 edition, 250.53(A)(2) Exception
+    (a single rod, pipe or plate electrode with a resistance to earth of
+    25 ohms or less needs no supplemental electrode). Read as quoted in
+    EC&M, "Code Quiz: Single Electrode Resistance."
+82. IEEE Std C2, *National Electrical Safety Code*, 2007 edition, Rule 096
+    (096C: not less than four grounds in each mile of a multi-grounded line,
+    not counting grounds at individual services; 096D: an individual made
+    electrode of a single-grounded system not more than 25 ohms where
+    practical). Read in IEEE interpretation request IR532 (2003) and in
+    *IAEI Magazine*, "The 2007 NESC, Part 3," July 2006.
+83. IEEE Std 142-2007, *IEEE Recommended Practice for Grounding of Industrial
+    and Commercial Power Systems*, 1.2.1 (effectively grounded: X0/X1 not
+    greater than 3 and R0/X1 not greater than 1), 1.4.3.1 (high-resistance
+    grounding: resistor current equal to or slightly greater than the total
+    charging current, typically 10 A or less) and 1.4.3.2 (low-resistance
+    grounding: between 100 A and 1000 A, 400 A typical).
+84. Electricity North West, ES333 *Earthing Design for 6.6/11 kV Substations*,
+    issue 2, December 2018, 6.2, 6.4 and 11.5.1 (a separate low-voltage earth
+    of 20 ohms or less in accordance with ENA ER G12; combined HV and LV
+    earths where the earth potential rise is limited to 430 V; the design is
+    no longer based on a 1 ohm rule).
+85. IET, *Wiring Matters* 84, "Broken PEN conductors," March 2021 (ENA ER
+    G12/4 states 20 ohms for the resistance to earth of the combined neutral
+    and earth conductor).
+86. Western Power, *FAQ on Earthing Standards*, August 2018 (prescribed
+    electrode values: combined HV and LV earths at most 1 ohm; HV electrode
+    at most 30 ohms for pole-top transformers up to 315 kVA and pad-mounts up
+    to 160 kVA, 10 ohms for larger pad-mounts; to be replaced by risk-based
+    design under AS/NZS 7000 and AS 2067).
+87. Stromnetz Berlin, Richtlinie VN 37 *Erdung*, February 2016 (the total
+    earthing impedance of TN-C low-voltage networks does not exceed 2 ohms;
+    an operator rule, not a current DIN VDE requirement).
