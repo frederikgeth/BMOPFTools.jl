@@ -89,7 +89,11 @@ source impedance. Finally, five 1000 S (1 mΩ, effectively solid) electrode
 shunts tie the neutral to earth along the feeder: the SWER system's
 earth-return path, written as ordinary data. (The filter on the terminal map
 skips the transformers' core shunts, which the importer also stores as `shunt`
-objects but which are not groundings.) §6 returns to this feeder.
+objects but which are not groundings.) §6 returns to this feeder. The
+profiler does not judge the size of these electrodes: each one is the only
+earth of its conductor, so there is no parallel conductor to compare it with
+(see [The size of an earth tie](@ref earth-tie-size)). What they carry is
+read from a solution instead.
 
 ## 3. Floating, impedance-grounded, solid: one experiment
 

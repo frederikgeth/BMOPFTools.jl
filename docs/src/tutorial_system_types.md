@@ -266,6 +266,10 @@ The explanation page [works through both](grounding_findings.md#An-island-with-n
 | Unearthed delta or IT island | referenced only through modeled shunt admittance; otherwise `E.INT.NO_VOLTAGE_REFERENCE` |
 | AC sections joined by a DC link | one connected network (`dc_links`) |
 
+The profiler does not judge electrode values against a regional practice
+unless you ask: [Compare earthing with a design practice](@ref howto-earthing-profiles)
+shows how to select or define one.
+
 Not recognized, and reported as such rather than guessed:
 
 - **TN-S, TN-C-S, TT and IT** as protective-earthing systems. The model has no

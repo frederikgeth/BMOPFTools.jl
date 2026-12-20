@@ -246,6 +246,26 @@ Grounding semantics (spec Table 10):
   their map (a source whose map includes the neutral references it to
   ground).
 
+### [Words for ground and earth](@id grounding-words)
+
+The documentation and the Finding messages use these words in one sense
+each, because US and IEC usage differ (US practice says "grounding" where IEC
+practice says "earthing"):
+
+- the **ground reference** is the zero-voltage node of the model, to which
+  bus voltages are measured;
+- **earth** is the soil, and an **electrode** is a rod, plate or grid in it;
+- an **earth tie** is any element of the case that connects a terminal to
+  the ground reference: a perfectly grounded terminal, a grounding shunt or a
+  transformer neutral impedance. It may stand for an electrode, a resistor,
+  a reactor or an assumption;
+- the `earth` terminal role names a protective-earth (PE) wire, not the
+  ground reference (see [terminal-role conventions](#Terminal-role-conventions)).
+
+Finding codes keep their established words: `GROUNDING` codes ask whether a
+terminal is referenced at all, `EARTH` codes judge the size of an earth tie
+or what it carries.
+
 ## Lines, linecodes and matrices
 
 A line carries its topology (`bus_from`/`bus_to`, terminal maps, `length`) and
