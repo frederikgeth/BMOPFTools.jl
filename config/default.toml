@@ -377,8 +377,7 @@ z_total = 1e-4          # Ω effective (Z·length) on all diagonals
 # they separate electrode values that occur in practice from unit slips and
 # placeholders by one to two orders of magnitude.
 [provenance.earthing]
-near_solid_conductor_ratio   = 0.01    # tie impedance / conductor path to the nearest other earth
-near_solid_rating_multiple   = 100.0   # prospective tie current / infeed transformer rated current
+near_solid_conductor_ratio   = 0.05    # tie impedance / conductor path to the nearest other earth
 weak_reference_charging_ratio  = 1.0     # island charging current / prospective current of its ties
 weak_reference_rating_fraction = 1e-5    # prospective tie current / infeed transformer rated current
 dominant_return_share        = 0.333   # share of a unit return current that leaves through earth

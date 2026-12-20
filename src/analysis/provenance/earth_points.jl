@@ -641,24 +641,24 @@ function _check_earth_magnitudes!(findings::Vector{Finding}, net::Dict{String,An
     end
 
     # --- near-solid: a finite tie that acts as a perfect one ---
-    cr_min = num("near_solid_conductor_ratio"); fr_max = num("near_solid_rating_multiple")
-    near = [p for p in finite if p["regime"] == "multi" &&
-            ((p["conductor_ratio"] !== nothing && p["conductor_ratio"] < cr_min) ||
-             (p["prospective_current_ratio"] !== nothing && p["prospective_current_ratio"] > fr_max))]
+    # Judged against the conductor it parallels. No test against a rating or
+    # the nominal voltage is used: electrode impedances do not scale with the
+    # voltage level, so an ordinary 10 Ω electrode at medium voltage has a
+    # prospective current far above the rating of a small transformer.
+    cr_min = num("near_solid_conductor_ratio")
+    near = [p for p in finite if p["conductor_ratio"] !== nothing && p["conductor_ratio"] < cr_min]
     if !isempty(near)
         shown, labels = _earth_examples(near)
         push!(findings, Finding(WARNING, "W.PROV.EARTH_NEAR_SOLID", :provenance, :network, nothing,
             "$(length(near)) finite earth tie(s) are so small that they act as perfect grounds " *
             "($labels): the impedance is below $(cr_min) of the conductor path to the nearest " *
-            "other earth, or would carry more than $(fr_max) times the infeed transformer's " *
-            "rated current at nominal voltage. Return current then leaves the conductor for " *
-            "earth. Check the unit (siemens or ohm, per-unit or ohm); where zero voltage is " *
-            "intended, declare `perfectly_grounded_terminals` instead.",
+            "other earth, so return current leaves the conductor for earth. Check the unit " *
+            "(siemens or ohm, per-unit or ohm); where zero voltage is intended, declare " *
+            "`perfectly_grounded_terminals` instead.",
             Dict{String,Any}("n" => length(near),
-                "points" => [_earth_point_evidence(p, "conductor_ratio", "prospective_current_ratio",
-                                                   "nearest_earth_path_ohm") for p in shown],
-                "thresholds" => Dict("near_solid_conductor_ratio" => cr_min,
-                                     "near_solid_rating_multiple" => fr_max))))
+                "points" => [_earth_point_evidence(p, "conductor_ratio", "nearest_earth_path_ohm")
+                             for p in shown],
+                "thresholds" => Dict("near_solid_conductor_ratio" => cr_min))))
         hits["W.PROV.EARTH_NEAR_SOLID"] = near
     end
 

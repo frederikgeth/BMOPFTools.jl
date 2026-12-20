@@ -193,8 +193,7 @@ values from a standard, and apply unchanged at every voltage level.
 | `provenance.dss_defaults.length_leak_share_max` | `0.5` | float | — | Reports lines of length exactly 1.0 when they are at most this share of the lines (scattered unset lengths). | `I.PROV.DSS_DEFAULT_LENGTH` | `analyze`, `provenance_analysis` |
 | `provenance.switch_like.z_per_m` | `1e-6` | float | Ω/m | Reports a line whose every linecode diagonal is below this. | `I.PROV.LINE_SWITCH_LIKE` | `analyze`, `provenance_analysis` |
 | `provenance.switch_like.z_total` | `0.0001` | float | Ω | Reports a line whose impedance × length is below this on every diagonal. | `I.PROV.LINE_SWITCH_LIKE` | `analyze`, `provenance_analysis` |
-| `provenance.earthing.near_solid_conductor_ratio` | `0.01` | float | ratio | Reports a finite earth tie in a multi-earthed section whose impedance is below this fraction of the conductor path to the nearest other earth. | `W.PROV.EARTH_NEAR_SOLID` | `analyze`, `provenance_analysis` |
-| `provenance.earthing.near_solid_rating_multiple` | `100` | float | ratio | Reports a finite earth tie in a multi-earthed section whose prospective current at nominal voltage exceeds this multiple of the infeed transformer's rated current. | `W.PROV.EARTH_NEAR_SOLID` | `analyze`, `provenance_analysis` |
+| `provenance.earthing.near_solid_conductor_ratio` | `0.05` | float | ratio | Reports a finite earth tie in a multi-earthed section whose impedance is below this fraction of the conductor path to the nearest other earth. | `W.PROV.EARTH_NEAR_SOLID` | `analyze`, `provenance_analysis` |
 | `provenance.earthing.weak_reference_charging_ratio` | `1` | float | ratio | Reports an island with no perfect earth whose line charging current exceeds this multiple of the prospective current of its earth ties. | `W.PROV.EARTH_WEAK_REFERENCE` | `analyze`, `provenance_analysis` |
 | `provenance.earthing.weak_reference_rating_fraction` | `1e-5` | float | ratio | Reports an island without line capacitance or any other reference whose earth ties carry less than this fraction of the infeed transformer's rated current. | `W.PROV.EARTH_WEAK_REFERENCE` | `analyze`, `provenance_analysis` |
 | `provenance.earthing.dominant_return_share` | `0.333` | float | fraction | Reports a multi-earthed conductor section in which more than this share of a unit return current leaves through earth. | `I.PROV.EARTH_RETURN_DOMINANT` | `analyze`, `provenance_analysis` |
@@ -337,7 +336,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `W.LOAD.VNOM_MISMATCH` | `domain_rules.load_vnom_ratio_min`, `domain_rules.load_vnom_ratio_max` |
 | `W.PROV.DSS_DEFAULT_SOURCE_Z` | `provenance.dss_defaults.source_mvasc3`, `provenance.dss_defaults.source_x1r1` |
 | `W.PROV.DSS_DEFAULT_Z` | `provenance.dss_defaults.line_z1_ohm_per_kft`, `provenance.dss_defaults.line_z0_ohm_per_kft` |
-| `W.PROV.EARTH_NEAR_SOLID` | `provenance.earthing.near_solid_conductor_ratio`, `provenance.earthing.near_solid_rating_multiple` |
+| `W.PROV.EARTH_NEAR_SOLID` | `provenance.earthing.near_solid_conductor_ratio` |
 | `W.PROV.EARTH_WEAK_REFERENCE` | `provenance.earthing.weak_reference_charging_ratio`, `provenance.earthing.weak_reference_rating_fraction` |
 | `W.SOL.INIT_LARGE_ERROR` | `solution.init_rel_error_max` |
 | `W.SOL.INIT_LEVEL_MISMATCH` | `solution.init_ratio_max` |
@@ -741,8 +740,7 @@ z_total = 1e-4          # Ω effective (Z·length) on all diagonals
 # they separate electrode values that occur in practice from unit slips and
 # placeholders by one to two orders of magnitude.
 [provenance.earthing]
-near_solid_conductor_ratio   = 0.01    # tie impedance / conductor path to the nearest other earth
-near_solid_rating_multiple   = 100.0   # prospective tie current / infeed transformer rated current
+near_solid_conductor_ratio   = 0.05    # tie impedance / conductor path to the nearest other earth
 weak_reference_charging_ratio  = 1.0     # island charging current / prospective current of its ties
 weak_reference_rating_fraction = 1e-5    # prospective tie current / infeed transformer rated current
 dominant_return_share        = 0.333   # share of a unit return current that leaves through earth

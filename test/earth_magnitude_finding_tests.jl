@@ -58,13 +58,11 @@ end
 
     @testset "W.PROV.EARTH_NEAR_SOLID: conductor ratio" begin
         # The transformer electrode against 90 m of neutral, on either side of
-        # the default ratio of 0.01.
+        # the default ratio of 0.05.
         for (factor, fires) in ((0.99, true), (1.01, false))
             net = _em_case("au_men_four_wire")
-            net["shunt"]["men_tx"]["G_1_1"] = 1 / (0.01 * z1 * factor)
-            # Keep the rating criterion out of reach in this subcase.
-            cfg = load_config(); cfg["provenance"]["earthing"]["near_solid_rating_multiple"] = 1e9
-            @test ("W.PROV.EARTH_NEAR_SOLID" in _em_codes(net; config=cfg)) == fires
+            net["shunt"]["men_tx"]["G_1_1"] = 1 / (0.05 * z1 * factor)
+            @test ("W.PROV.EARTH_NEAR_SOLID" in _em_codes(net)) == fires
         end
         net = _em_case("au_men_four_wire")
         net["shunt"]["men_tx"]["G_1_1"] = 1000.0; net["shunt"]["men_2"]["G_1_1"] = 1000.0
@@ -76,25 +74,33 @@ end
         @test JSON3.read(JSON3.write(f.detail), Dict{String,Any})["n"] == 2
     end
 
-    @testset "W.PROV.EARTH_NEAR_SOLID: rating multiple" begin
-        # 5 mΩ: 13 % of the neutral path, so only the prospective current
-        # (U0 / R against the 200 kVA rated current) can report it.
-        net = _em_case("au_men_four_wire")
-        net["shunt"]["men_tx"]["G_1_1"] = 200.0
-        f = _em_one(net, "W.PROV.EARTH_NEAR_SOLID")
-        p = only(f.detail["points"])
-        @test p["conductor_ratio"] > 0.01
-        @test p["prospective_current_ratio"] ≈ (415 / sqrt(3) / 0.005) / i_rated rtol=RTOL_IDENTITY
-        cfg = load_config(); cfg["provenance"]["earthing"]["near_solid_rating_multiple"] = 200.0
-        @test !("W.PROV.EARTH_NEAR_SOLID" in _em_codes(net; config=cfg))
-    end
-
     @testset "W.PROV.EARTH_NEAR_SOLID: not for a single earth" begin
         net = _em_case("eu_tn_four_wire")
         delete!(net["bus"]["lv0"], "perfectly_grounded_terminals")
         net["shunt"] = Dict{String,Any}("e" => Dict{String,Any}("bus" => "lv0",
             "terminal_map" => ["n"], "G_1_1" => 1e6, "B_1_1" => 0.0))
         @test !("W.PROV.EARTH_NEAR_SOLID" in _em_codes(net))
+    end
+
+    @testset "W.PROV.EARTH_NEAR_SOLID: not against voltage or rating" begin
+        # An ordinary 10 Ω electrode at 12.7 kV has a prospective current of
+        # 1270 A, far above the rating of a small single-wire transformer.
+        # Electrode impedances do not scale with voltage, so no such test is
+        # made: with no paralleling conductor, earth-return electrodes are not
+        # judged, whether 10 Ω or the fixture's 1 mΩ stand-in.
+        swer = from_dss(joinpath(@__DIR__, "data", "SWER", "Master.dss"))
+        @test !("W.PROV.EARTH_NEAR_SOLID" in _em_codes(swer))
+        pts = provenance_analysis(swer, Finding[])["earth_points"]["points"]
+        @test all(p -> p["regime"] == "earth_return" && p["conductor_ratio"] === nothing,
+                  [p for p in pts if startswith(p["bus"], "swer_")])
+        # 5 mΩ beside 90 m of neutral (38 mΩ) is 13 % of the path, above the
+        # default 5 %: not reported,
+        # although its prospective current is 172 times the 200 kVA rating.
+        net = _em_case("au_men_four_wire")
+        net["shunt"]["men_tx"]["G_1_1"] = 200.0
+        @test !("W.PROV.EARTH_NEAR_SOLID" in _em_codes(net))
+        p = only(p for p in provenance_analysis(net, Finding[])["earth_points"]["points"] if p["bus"] == "lv0")
+        @test p["prospective_current_ratio"] ≈ (415 / sqrt(3) / 0.005) / i_rated rtol=RTOL_IDENTITY
     end
 
     @testset "I.PROV.EARTH_RETURN_DOMINANT" begin
@@ -253,8 +259,7 @@ end
     end
 
     @testset "the same case at 120 V and 230 V" begin
-        # Ratios to the conductor do not depend on voltage; ratios to rated
-        # current scale with it and stay orders of magnitude inside the limits.
+        # Ratios to the conductor do not depend on the voltage level.
         for (r_tx, r_cust, expected) in ((10.0, 25.0, String[]),
                 (1e-4, 1e-4, ["I.PROV.EARTH_RETURN_DOMINANT", "W.PROV.EARTH_NEAR_SOLID"]))
             lo = _em_two_wire(120.0; r_tx, r_cust); hi = _em_two_wire(230.0; r_tx, r_cust)

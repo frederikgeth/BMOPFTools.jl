@@ -694,12 +694,6 @@ unit = "ratio"
 findings = ["W.PROV.EARTH_NEAR_SOLID"]
 used_by = ["analyze", "provenance_analysis"]
 
-["provenance.earthing.near_solid_rating_multiple"]
-effect = "Reports a finite earth tie in a multi-earthed section whose prospective current at nominal voltage exceeds this multiple of the infeed transformer's rated current."
-unit = "ratio"
-findings = ["W.PROV.EARTH_NEAR_SOLID"]
-used_by = ["analyze", "provenance_analysis"]
-
 ["provenance.earthing.weak_reference_charging_ratio"]
 effect = "Reports an island with no perfect earth whose line charging current exceeds this multiple of the prospective current of its earth ties."
 unit = "ratio"
