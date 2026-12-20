@@ -1990,7 +1990,7 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "A galvanic island has no perfect earth, and its finite earth ties are too large to set its voltage to earth: either the island's line charging current exceeds `weak_reference_charging_ratio` times the prospective current of the ties (`basis = \"charging_current\"`), or the island has no line capacitance and no other reference and the ties carry less than `weak_reference_rating_fraction` of the infeed transformer's rated current (`basis = \"rated_current\"`). The reference exists but is weak, so voltages to earth are sensitive to small data changes. Expected for a deliberately unearthed system with an insulation-monitoring impedance.",
+      "meaning": "A galvanic island has no perfect earth and no voltage source, and its finite earth ties are too large to set its voltage to earth: either the island's charging current (line capacitance, plus capacitors connected to earth) exceeds `weak_reference_charging_ratio` times the prospective current of the ties (`basis = \"charging_current\"`), or the island has no line capacitance and no other reference and the ties carry less than `weak_reference_rating_fraction` of the infeed transformer's rated current (`basis = \"rated_current\"`). The reference exists but is weak, so voltages to earth are sensitive to small data changes. Expected for a deliberately unearthed system with an insulation-monitoring impedance.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2020,7 +2020,7 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "An inductive earth tie has a reactance within a factor `resonance_band` of the reciprocal of the island's line susceptance to earth, as a tuned arc-suppression coil has. Voltages to earth in the island are then sensitive to the capacitance data and to unbalance. `detail[\"points\"][k][\"tuning\"]` is the product of reactance and susceptance (1 at resonance).",
+      "meaning": "In an island with no perfect earth and no voltage source, an inductive earth tie has a reactance within a factor `resonance_band` of the reciprocal of the island's line susceptance to earth, as a tuned arc-suppression coil has. Voltages to earth in the island are then sensitive to the capacitance data and to unbalance. `detail[\"points\"][k][\"tuning\"]` is the product of reactance and susceptance (1 at resonance).",
       "contract_id": null,
       "knowledge_ids": []
     },

@@ -158,6 +158,53 @@ end
         @test !("W.PROV.EARTH_WEAK_REFERENCE" in _em_codes(net))
     end
 
+    @testset "W.PROV.EARTH_WEAK_REFERENCE: capacitors and sources" begin
+        b_line = 6 * 5e-8 * 80
+        monitor(r) = Dict{String,Any}("bus" => "it0", "terminal_map" => ["a"],
+            "G_1_1" => 1 / r, "B_1_1" => 0.0)
+        capacitor(b) = Dict{String,Any}("bus" => "it1", "terminal_map" => ["b"],
+            "G_1_1" => 0.0, "B_1_1" => b)
+        # A capacitor to earth is not a tie that holds the island: alone it
+        # raises nothing.
+        net = _em_case("it_delta_island_capacitive")
+        net["shunt"] = Dict{String,Any}("cap" => capacitor(1e-3))
+        @test !("W.PROV.EARTH_WEAK_REFERENCE" in _em_codes(net))
+        # It adds to the capacitance the monitor is compared with: a monitor at
+        # half the line's limit is firm alone, and weak beside a capacitor of
+        # twice the line susceptance (ratio (1 + 2) / 2 = 1.5).
+        net["shunt"] = Dict{String,Any}("monitor" => monitor(0.5 / b_line))
+        @test !("W.PROV.EARTH_WEAK_REFERENCE" in _em_codes(net))
+        net["shunt"]["cap"] = capacitor(2 * b_line)
+        w = only(_em_one(net, "W.PROV.EARTH_WEAK_REFERENCE").detail["islands"])
+        @test w["charging_ratio"] ≈ 1.5 rtol=RTOL_IDENTITY
+        @test [p["bus"] for p in w["points"]] == ["it0"]
+
+        # An ideal source fixes the voltages of its own island to earth: a
+        # megohm tie beside 20 km of cable there is not a weak reference.
+        net = _em_case("au_men_four_wire")
+        net["bus"]["mv2"] = Dict{String,Any}("terminal_names" => ["a", "b", "c"])
+        cable = Dict{String,Any}()
+        for i in 1:3, j in 1:3
+            cable["R_series_$(i)_$(j)"] = i == j ? 3e-4 : 0.0
+            cable["X_series_$(i)_$(j)"] = i == j ? 1e-4 : 0.0
+            cable["B_from_$(i)_$(j)"] = i == j ? 5e-8 : 0.0
+            cable["B_to_$(i)_$(j)"] = i == j ? 5e-8 : 0.0
+        end
+        net["linecode"]["cable"] = cable
+        net["line"]["mvl"] = Dict{String,Any}("bus_from" => "mv", "bus_to" => "mv2",
+            "terminal_map_from" => ["a", "b", "c"], "terminal_map_to" => ["a", "b", "c"],
+            "linecode" => "cable", "length" => 20000.0)
+        net["shunt"]["sensor"] = Dict{String,Any}("bus" => "mv2", "terminal_map" => ["a"],
+            "G_1_1" => 1e-6, "B_1_1" => 0.0)
+        p = only(p for p in provenance_analysis(net, Finding[])["earth_points"]["points"] if p["bus"] == "mv2")
+        @test p["charging_ratio"] ≈ 6 * 5e-8 * 20000 * 1e6 rtol=RTOL_IDENTITY   # far above 1
+        @test isempty(_em_codes(net))
+        # Nor does a reactor there resonate with the cable: X·B = 1.
+        net["shunt"]["sensor"]["G_1_1"] = 0.0
+        net["shunt"]["sensor"]["B_1_1"] = -6 * 5e-8 * 20000
+        @test isempty(_em_codes(net))
+    end
+
     @testset "W.PROV.EARTH_WEAK_REFERENCE: rated current" begin
         # 100 V service on a 20 kVA center-tapped unit (100 A per leg) with no
         # line capacitance: 10 MΩ carries 1e-7 of rated current.
@@ -209,6 +256,10 @@ end
         @test "I.PROV.EARTH_NEAR_RESONANT" in _em_codes(coil(1.98 / b_total))
         @test !("I.PROV.EARTH_NEAR_RESONANT" in _em_codes(coil(2.02 / b_total)))
         @test !("I.PROV.EARTH_NEAR_RESONANT" in _em_codes(coil(0.49 / b_total)))
+        # Beside a solidly earthed neutral in the same island the coil sets
+        # no voltage to earth, so its tuning is not reported.
+        net = coil(1 / b_total); net["bus"]["lv2"]["perfectly_grounded_terminals"] = ["n"]
+        @test !("I.PROV.EARTH_NEAR_RESONANT" in _em_codes(net))
         # A resistor of the same size is not a tuned coil.
         net = coil(0.0); net["transformer"]["delta_wye"]["sub"]["r_neutral_to"] = 1 / b_total
         @test !("I.PROV.EARTH_NEAR_RESONANT" in _em_codes(net))

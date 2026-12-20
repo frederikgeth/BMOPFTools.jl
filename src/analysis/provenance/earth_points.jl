@@ -639,6 +639,18 @@ function _check_earth_magnitudes!(findings::Vector{Finding}, net::Dict{String,An
     for n in earthed
         push!(get!(earthed_in, get(island_of, n[1], 0), Set{_EarthNode}()), n)
     end
+    # An ideal voltage source fixes the voltages of its island to earth: no
+    # earth tie there is weak, and none can resonate with the capacitance.
+    source_islands = Set{Int}()
+    for (_, vs) in get(net, "voltage_source", Dict())
+        vs isa AbstractDict || continue
+        b = get(vs, "bus", nothing)
+        b isa AbstractString && push!(source_islands, get(island_of, b, 0))
+    end
+    firm_islands = Set(k for (k, pts) in by_island if any(p -> p["kind"] == "perfect", pts))
+    # A capacitor from a conductor to earth is part of the island's capacitance
+    # to earth, not one of the ties that hold the island against it.
+    capacitive(p) = p["kind"] == "finite" && p["x_ohm"] < 0 && -p["x_ohm"] >= abs(p["r_ohm"])
 
     # --- near-solid: a finite tie that acts as a perfect one ---
     # Judged against the conductor it parallels. No test against a rating or
@@ -666,16 +678,17 @@ function _check_earth_magnitudes!(findings::Vector{Finding}, net::Dict{String,An
     chg_max = num("weak_reference_charging_ratio"); fr_min = num("weak_reference_rating_fraction")
     weak = Dict{String,Any}[]
     for k in sort!(collect(keys(by_island)))
-        k > 0 || continue
-        pts = by_island[k]
-        any(p -> p["kind"] == "perfect", pts) && continue
+        k > 0 && !(k in source_islands) && !(k in firm_islands) || continue
+        pts = [p for p in by_island[k] if !capacitive(p)]
+        isempty(pts) && continue
         # Parallel ties: their prospective currents add.
         y_total = sum(1 / p["impedance_ohm"] for p in pts)
-        b_total = maximum(p -> something(p["charging_ratio"], 0.0) / p["impedance_ohm"], pts)
+        b_line = maximum(p -> something(p["charging_ratio"], 0.0) / p["impedance_ohm"], pts)
+        b_total = b_line + sum((1 / p["impedance_ohm"] for p in by_island[k] if capacitive(p)); init=0.0)
         charging = b_total / y_total
         ratios = [p["prospective_current_ratio"] for p in pts]
         others = setdiff(get(earthed_in, k, Set{_EarthNode}()),
-                         Set((p["bus"], p["terminal"]) for p in pts))
+                         Set((p["bus"], p["terminal"]) for p in by_island[k]))
         basis = if b_total > 0 && charging > chg_max
             "charging_current"
         elseif b_total == 0 && isempty(others) && all(!isnothing, ratios) && sum(ratios) < fr_min
@@ -744,6 +757,8 @@ function _check_earth_magnitudes!(findings::Vector{Finding}, net::Dict{String,An
     band = num("resonance_band")
     resonant = Any[]
     for p in finite
+        k = get(island_of, p["bus"], 0)
+        (k in source_islands || k in firm_islands) && continue
         p["charging_ratio"] === nothing && continue
         x = p["x_ohm"]; b = p["charging_ratio"] / p["impedance_ohm"]
         x > 0 && x >= abs(p["r_ohm"]) && b > 0 || continue
