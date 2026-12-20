@@ -550,6 +550,19 @@ const _NEUTRAL_IMPEDANCE_SUBTYPES = ("single_phase", "center_tap", "wye_delta", 
 
 function _transformer_neutral_earthing(net)
     out = Dict{Tuple{String,String},Float64}()
+    for tie in _transformer_neutral_ties(net)
+        key = (tie.bus, tie.terminal)
+        out[key] = min(get(out, key, Inf), tie.solid ? 0.0 : abs(tie.z))
+    end
+    out
+end
+
+# One record per stamped transformer neutral branch: the bus and terminal it
+# earths, its complex impedance (`solid` when both fields are an explicit
+# zero), and the transformer and side that carry it.
+function _transformer_neutral_ties(net)
+    out = NamedTuple{(:bus, :terminal, :z, :solid, :id, :subtype, :side),
+                     Tuple{String,String,ComplexF64,Bool,String,String,String}}[]
     roles = _index_roles(net)
     for record in _connection_records(net)
         record.kind == "transformer" || continue
@@ -564,8 +577,8 @@ function _transformer_neutral_earthing(net)
             # Absent: no branch. Explicit zero: a solid ground (z = 0).
             g = _xfmr_neutral_grounding(c, side)
             g === nothing && continue
-            z = g === :solid ? 0.0 : hypot(Float64(r), Float64(x))
-            isfinite(z) || continue
+            z = g === :solid ? complex(0.0) : complex(Float64(r), Float64(x))
+            isfinite(abs(z)) || continue
             b = get(c, "bus_$side", nothing); tm = get(c, "terminal_map_$side", nothing)
             b isa AbstractString && _index_strings(tm) || continue
             pos = if record.subtype == "center_tap"
@@ -580,8 +593,8 @@ function _transformer_neutral_earthing(net)
                 _neutral_pos(tm, roles.neutral)
             end
             pos === nothing && continue
-            key = (b, string(tm[pos]))
-            out[key] = min(get(out, key, Inf), z)
+            push!(out, (bus=String(b), terminal=string(tm[pos]), z=z, solid=g === :solid,
+                        id=String(record.id), subtype=String(record.subtype), side=side))
         end
     end
     out
