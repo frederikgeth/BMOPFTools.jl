@@ -46,7 +46,7 @@ end
 
 # Tables whose keys are user-defined names (a new smart-IBR region, say). Their
 # contents are passed through unchecked; the consuming pass validates them.
-const _CONFIG_OPEN_TABLES = ("augment.smart_ibr.regions",)
+const _CONFIG_OPEN_TABLES = ("augment.smart_ibr.regions", "provenance.earthing.profiles")
 
 # Optional subtables absent from the defaults. The key is the subtable's name,
 # the value a function of the parent path that says whether it may appear there

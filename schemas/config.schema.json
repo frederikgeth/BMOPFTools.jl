@@ -797,6 +797,15 @@
               "type": "number",
               "default": 2.0,
               "description": "Reports an inductive earth tie whose reactance times the island's line susceptance lies within this factor of one."
+            },
+            "profile": {
+              "type": "string",
+              "default": "",
+              "description": "Design-practice profile to compare earth values with: a key of `provenance.earthing.profiles`, or an empty string for none. An unknown name is an error."
+            },
+            "profiles": {
+              "type": "object",
+              "description": "Bands of published earthing practice by profile name, each with the source it was read from. Add a table to define your own; its bands are checked when the profile is selected, not by `load_config`."
             }
           }
         },

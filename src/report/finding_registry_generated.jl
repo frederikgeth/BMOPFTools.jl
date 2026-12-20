@@ -1812,6 +1812,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
+    "I.PROV.EARTH_OUTSIDE_PROFILE" => (
+        severity="INFO",
+        namespace="PROV",
+        catalogue_section="PROV",
+        section_title="provenance & conventions",
+        meaning="Raised only when `provenance.earthing.profile` names a design-practice profile. An earth value (an electrode impedance, a nominal tie current, or the parallel resistance of a section's earths) lies outside a band of that profile. `detail[\"values\"]` lists each value with its `quantity`, the `allowed` intervals and the `source` the band was read from. The shipped profiles hold upper limits and typical ranges from published practice in the United States, the United Kingdom, Australia and Germany and from IEEE Std 142, each limited to the voltage range and the quantity its source states; none states a lower limit, so a value that is too small is not reported unless you define a band for it. A value outside a band is not a classification of the earthing system: check the value, or the choice of profile.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
     "W.PROV.DSS_DEFAULT_Z" => (
         severity="WARNING",
         namespace="PROV",

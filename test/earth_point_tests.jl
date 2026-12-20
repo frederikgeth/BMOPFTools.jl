@@ -280,7 +280,7 @@ const EARTH_SHARE_RTOL = 1e-8
             ep = analyze(_ep_case(name)).results[:provenance]["earth_points"]
             back = JSON3.read(JSON3.write(ep), Dict{String,Any})
             @test length(back["points"]) == length(ep["points"])
-            @test Set(keys(back)) == Set(["status", "points", "sections", "by_role", "n_unassessed_terminals"])
+            @test Set(keys(back)) == Set(["status", "points", "sections", "by_role", "n_unassessed_terminals", "profile"])
         end
     end
 end

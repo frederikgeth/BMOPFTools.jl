@@ -18,7 +18,7 @@
 
 # Tables whose keys are user-chosen names; contents are passed through to the
 # consuming pass unchecked. Must equal BMOPFTools._CONFIG_OPEN_TABLES.
-open_tables = ["augment.smart_ibr.regions"]
+open_tables = ["augment.smart_ibr.regions", "provenance.earthing.profiles"]
 
 # Keys earlier releases read and this one ignores; load_config warns and drops
 # them. Must equal the keys of BMOPFTools._CONFIG_RETIRED_KEYS.
@@ -728,6 +728,18 @@ used_by = ["analyze", "provenance_analysis"]
 effect = "Reports an inductive earth tie whose reactance times the island's line susceptance lies within this factor of one."
 unit = "ratio"
 findings = ["I.PROV.EARTH_NEAR_RESONANT"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.earthing.profile"]
+effect = "Design-practice profile to compare earth values with: a key of `provenance.earthing.profiles`, or an empty string for none. An unknown name is an error."
+unit = ""
+findings = ["I.PROV.EARTH_OUTSIDE_PROFILE"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.earthing.profiles"]
+effect = "Bands of published earthing practice by profile name, each with the source it was read from. Add a table to define your own; its bands are checked when the profile is selected, not by `load_config`."
+unit = ""
+findings = ["I.PROV.EARTH_OUTSIDE_PROFILE"]
 used_by = ["analyze", "provenance_analysis"]
 
 # ── [augment.*] ─────────────────────────────────────────────────────────────
