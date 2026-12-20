@@ -404,10 +404,15 @@
           "default": 0.2,
           "description": "Otherwise reports a terminal whose initial voltage magnitude differs from the solved one by more than this fraction."
         },
-        "earth_voltage_rise_max": {
+        "earth_voltage_rise_max_v": {
           "type": "number",
-          "default": 0.1,
-          "description": "Reports a finite earth tie whose voltage in the solution exceeds this fraction of the nominal voltage of its bus."
+          "default": 50.0,
+          "description": "Reports a finite earth tie whose voltage in the solution exceeds this many volts. The default is the conventional 50 V a.c. touch-voltage limit of IEC 60364-4-41, used as a screen on the model, not as a touch-voltage assessment."
+        },
+        "earth_voltage_rise_max_fraction": {
+          "type": "number",
+          "default": 0.0,
+          "description": "When positive, also reports a finite earth tie whose voltage exceeds this fraction of the nominal voltage of its bus; 0 turns this test off."
         },
         "bound_violation_rtol": {
           "type": "number",
@@ -776,7 +781,7 @@
             "weak_reference_charging_ratio": {
               "type": "number",
               "default": 1.0,
-              "description": "Reports an island with no perfect earth whose line charging current exceeds this multiple of the prospective current of its earth ties."
+              "description": "Reports an island with no perfect earth whose line charging current exceeds this multiple of the nominal tie current of its earth ties."
             },
             "weak_reference_rating_fraction": {
               "type": "number",
