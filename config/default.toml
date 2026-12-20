@@ -195,6 +195,13 @@ loss_fraction_max = 0.20        # losses above this share of load (I.SOL.LOSS_FR
 # otherwise a relative error above init_rel_error_max (W.SOL.INIT_LARGE_ERROR).
 init_ratio_max = 10.0
 init_rel_error_max = 0.20
+# Voltage across a finite earth tie above which the tie is reported
+# (W.SOL.EARTH_VOLTAGE_RISE). The absolute value is the conventional 50 V a.c.
+# touch-voltage limit of IEC 60364-4-41, used as a screen: the voltage across
+# an electrode is not a touch voltage. The fraction of the bus nominal
+# voltage is an optional second test. 0 turns either test off.
+earth_voltage_rise_max_v = 50.0          # volts; 0 = off
+earth_voltage_rise_max_fraction = 0.0    # of the bus nominal voltage; 0 = off
 #
 # Acceptance tolerances. They are engineering screens on a supplied result,
 # not solver tolerances. The values in force are echoed in

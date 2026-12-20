@@ -764,6 +764,18 @@ requires complete assessed data and no failing checks; it is kept for
 compatibility, and the verdict replaces it. Bus checks derive magnitude and
 angle from `vr`/`vi`; an inconsistent supplied `vm` is an error.
 
+`earth_ties` reports what each finite earth tie on a neutral or earth
+terminal carries at the supplied voltages. `status` is `assessed` or
+`not_assessed` (terminal roles could not be read). `ties` lists up to 50
+records, largest current first, each with `bus`, `terminal`, `role`,
+`impedance_ohm`, `voltage_v`, `current_a` (the voltage over the impedance),
+`dissipated_w`, `nominal_v` and `voltage_ratio`. `n_ties` is the total,
+`n_unassessed` counts ties whose terminal has no reported voltage, and
+`n_phase_terminal_ties` counts one-terminal shunts on phase conductors, which
+are left out. `max_current_a`, `max_voltage_v`, `max_voltage_ratio` and the
+total `dissipated_w` summarize them. `W.SOL.EARTH_VOLTAGE_RISE` is raised
+from these records.
+
 ### Transformer coil loading
 
 `profile_solution(net, result).results[:transformer_loading]` exposes per-coil

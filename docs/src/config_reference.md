@@ -114,6 +114,8 @@ Acceptance tolerances and informational checks of `profile_solution` on a suppli
 | `solution.loss_fraction_max` | `0.2` | float | — | Reports total losses above this share of the load. | `I.SOL.LOSS_FRACTION` | `profile_solution` |
 | `solution.init_ratio_max` | `10` | float | — | Reports a terminal whose initial-to-solved voltage magnitude ratio is above this or below its reciprocal. | `W.SOL.INIT_LEVEL_MISMATCH` | `profile_solution` |
 | `solution.init_rel_error_max` | `0.2` | float | — | Otherwise reports a terminal whose initial voltage magnitude differs from the solved one by more than this fraction. | `W.SOL.INIT_LARGE_ERROR` | `profile_solution` |
+| `solution.earth_voltage_rise_max_v` | `50` | float | V | Reports a finite earth tie whose voltage in the solution exceeds this many volts. The default is the conventional 50 V a.c. touch-voltage limit of IEC 60364-4-41, used as a screen on the model, not as a touch-voltage assessment; 0 turns this test off. | `W.SOL.EARTH_VOLTAGE_RISE` | `profile_solution` |
+| `solution.earth_voltage_rise_max_fraction` | `0` | float | fraction | When positive, also reports a finite earth tie whose voltage exceeds this fraction of the nominal voltage of its bus; 0 turns this test off. | `W.SOL.EARTH_VOLTAGE_RISE` | `profile_solution` |
 | `solution.bound_violation_rtol` | `0.002` | float | — | A value past a bound by less than this fraction of the bound sits on the bound and is not a violation. Also used for redundant-field consistency and source references. | `E.SOL.VOLT_VIOLATION`, `E.SOL.THERMAL_VIOLATION`, `E.SOL.ANGLE_VIOLATION`, `E.SOL.PHASOR_INCONSISTENT`, `E.SOL.REFERENCE_VIOLATION` | `profile_solution`, `solution_check` |
 | `solution.bound_violation_abs` | `1e-6` | float | — | Absolute floor of the bound-violation slack, in the bound's own unit. | `E.SOL.VOLT_VIOLATION`, `E.SOL.THERMAL_VIOLATION` | `profile_solution`, `solution_check` |
 | `solution.power_bound_abs` | `1` | float | W, var | Absolute slack on active and reactive power bounds, where a relative slack vanishes on a bound of zero. | `E.SOL.GEN_VIOLATION`, `E.SOL.IBR_VIOLATION`, `E.SOL.IBR_Q_VIOLATION` | `profile_solution`, `solution_check` |
@@ -336,6 +338,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `W.PROV.DSS_DEFAULT_Z` | `provenance.dss_defaults.line_z1_ohm_per_kft`, `provenance.dss_defaults.line_z0_ohm_per_kft` |
 | `W.PROV.EARTH_NEAR_SOLID` | `provenance.earthing.near_solid_conductor_ratio` |
 | `W.PROV.EARTH_WEAK_REFERENCE` | `provenance.earthing.weak_reference_charging_ratio`, `provenance.earthing.weak_reference_rating_fraction` |
+| `W.SOL.EARTH_VOLTAGE_RISE` | `solution.earth_voltage_rise_max_v`, `solution.earth_voltage_rise_max_fraction` |
 | `W.SOL.INIT_LARGE_ERROR` | `solution.init_rel_error_max` |
 | `W.SOL.INIT_LEVEL_MISMATCH` | `solution.init_ratio_max` |
 | `W.SOL.JACOBIAN_NEAR_SINGULAR` | `solution.operability.enabled`, `solution.operability.near_singular_ratio` |
@@ -556,6 +559,13 @@ loss_fraction_max = 0.20        # losses above this share of load (I.SOL.LOSS_FR
 # otherwise a relative error above init_rel_error_max (W.SOL.INIT_LARGE_ERROR).
 init_ratio_max = 10.0
 init_rel_error_max = 0.20
+# Voltage across a finite earth tie above which the tie is reported
+# (W.SOL.EARTH_VOLTAGE_RISE). The absolute value is the conventional 50 V a.c.
+# touch-voltage limit of IEC 60364-4-41, used as a screen: the voltage across
+# an electrode is not a touch voltage. The fraction of the bus nominal
+# voltage is an optional second test. 0 turns either test off.
+earth_voltage_rise_max_v = 50.0          # volts; 0 = off
+earth_voltage_rise_max_fraction = 0.0    # of the bus nominal voltage; 0 = off
 #
 # Acceptance tolerances. They are engineering screens on a supplied result,
 # not solver tolerances. The values in force are echoed in

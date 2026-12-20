@@ -344,6 +344,18 @@ unit = ""
 findings = ["I.SOL.LOSS_FRACTION"]
 used_by = ["profile_solution"]
 
+["solution.earth_voltage_rise_max_v"]
+effect = "Reports a finite earth tie whose voltage in the solution exceeds this many volts. The default is the conventional 50 V a.c. touch-voltage limit of IEC 60364-4-41, used as a screen on the model, not as a touch-voltage assessment; 0 turns this test off."
+unit = "V"
+findings = ["W.SOL.EARTH_VOLTAGE_RISE"]
+used_by = ["profile_solution"]
+
+["solution.earth_voltage_rise_max_fraction"]
+effect = "When positive, also reports a finite earth tie whose voltage exceeds this fraction of the nominal voltage of its bus; 0 turns this test off."
+unit = "fraction"
+findings = ["W.SOL.EARTH_VOLTAGE_RISE"]
+used_by = ["profile_solution"]
+
 ["solution.init_ratio_max"]
 effect = "Reports a terminal whose initial-to-solved voltage magnitude ratio is above this or below its reciprocal."
 unit = ""
