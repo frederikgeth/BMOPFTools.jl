@@ -195,10 +195,13 @@ loss_fraction_max = 0.20        # losses above this share of load (I.SOL.LOSS_FR
 # otherwise a relative error above init_rel_error_max (W.SOL.INIT_LARGE_ERROR).
 init_ratio_max = 10.0
 init_rel_error_max = 0.20
-# Voltage across a finite earth tie, as a fraction of the nominal voltage of
-# its bus, above which the tie is reported (W.SOL.EARTH_VOLTAGE_RISE). A
-# judgment, not a touch-voltage limit from a standard.
-earth_voltage_rise_max = 0.10
+# Voltage across a finite earth tie above which the tie is reported
+# (W.SOL.EARTH_VOLTAGE_RISE). The absolute value is the conventional 50 V a.c.
+# touch-voltage limit of IEC 60364-4-41, used as a screen: the voltage across
+# an electrode is not a touch voltage. The fraction of the bus nominal
+# voltage is an optional second test; 0 turns it off.
+earth_voltage_rise_max_v = 50.0          # volts
+earth_voltage_rise_max_fraction = 0.0    # of the bus nominal voltage; 0 = off
 #
 # Acceptance tolerances. They are engineering screens on a supplied result,
 # not solver tolerances. The values in force are echoed in
@@ -382,8 +385,8 @@ z_total = 1e-4          # Ω effective (Z·length) on all diagonals
 # placeholders by one to two orders of magnitude.
 [provenance.earthing]
 near_solid_conductor_ratio   = 0.05    # tie impedance / conductor path to the nearest other earth
-weak_reference_charging_ratio  = 1.0     # island charging current / prospective current of its ties
-weak_reference_rating_fraction = 1e-5    # prospective tie current / infeed transformer rated current
+weak_reference_charging_ratio  = 1.0     # island charging current / nominal tie current of its ties
+weak_reference_rating_fraction = 1e-5    # nominal tie current / infeed transformer rated current
 dominant_return_share        = 0.333   # share of a unit return current that leaves through earth
 resonance_band               = 2.0     # tie reactance within this factor of 1/(line susceptance)
 # Design-practice profile: the name of a table of `profiles` below, or "" for
@@ -400,9 +403,9 @@ profile = ""
 # none gives a lower limit for an electrode, so a profile does not report a
 # value that is too small. Add a table to define your own practice.
 [provenance.earthing.profiles.nec_nesc_made_electrode]
-description = "North American practice for a made electrode: 25 Ω is the value above which a single electrode is supplemented."
+description = "United States codes for a made electrode at a service or on a single-grounded system up to 1 kV to ground: 25 Ω is the value above which a single electrode is supplemented, not a required resistance. The NESC sets no ohm value for a multigrounded neutral (it requires a minimum number of grounds per mile), so medium-voltage earths are not compared."
 bands = [
-  { scope = "point", role = "any", quantity = "impedance_ohm", allowed = [[0.0, 25.0]], source = "NFPA 70 (NEC) 2023, 250.53(A)(2) Exception: a single rod, pipe or plate electrode of 25 ohms or less needs no supplemental electrode (read as quoted by EC&M). IEEE C2 (NESC) 2007, Rule 096D: individual made electrode of a single-grounded system not more than 25 ohms where practical (read in IAEI Magazine, July 2006)." },
+  { scope = "point", role = "any", v_max = 1000.0, quantity = "impedance_ohm", allowed = [[0.0, 25.0]], source = "NFPA 70 (NEC) 2023, 250.53(A)(2) Exception: a single rod, pipe or plate electrode of 25 ohms or less needs no supplemental electrode (read as quoted by EC&M). IEEE C2 (NESC) 2007, Rule 096D: individual made electrode of a single-grounded system not more than 25 ohms where practical (read in IAEI Magazine, July 2006)." },
 ]
 
 [provenance.earthing.profiles.ena_g12_pme]
@@ -413,9 +416,9 @@ bands = [
 ]
 
 [provenance.earthing.profiles.western_power_2018]
-description = "Prescribed electrode values of one Australian distributor, which it describes as being replaced by risk-based design under AS/NZS 7000 and AS 2067."
+description = "Prescribed earth values of one Australian distributor, which it describes as being replaced by risk-based design under AS/NZS 7000 and AS 2067. Only the combined HV and LV earth of a transformer site is compared, as the parallel resistance of all earths of its low-voltage neutral; it applies where the HV and LV earths are combined. The HV electrode limits (30 Ω or 10 Ω) concern an electrode that a model with a three-wire medium-voltage network does not hold."
 bands = [
-  { scope = "point", role = "transformer", quantity = "impedance_ohm", allowed = [[0.0, 30.0]], source = "Western Power, FAQ on Earthing Standards (2018): HV electrode at most 30 ohms for pole-top transformers up to 315 kVA and pad-mounts up to 160 kVA, 10 ohms for larger pad-mounts; combined HV and LV earths at most 1 ohm." },
+  { scope = "section", v_max = 1000.0, quantity = "parallel_earth_ohm", allowed = [[0.0, 1.0]], source = "Western Power, FAQ on Earthing Standards (2018): combined HV and LV earths, including the neutral earths, at most 1 ohm at a transformer site (HV electrode at most 30 ohms for pole-top transformers up to 315 kVA and pad-mounts up to 160 kVA, 10 ohms for larger pad-mounts, not compared)." },
 ]
 
 [provenance.earthing.profiles.stromnetz_berlin_vn37]
@@ -425,9 +428,10 @@ bands = [
 ]
 
 [provenance.earthing.profiles.ieee_142_resistance]
-description = "Resistance grounding of a medium-voltage star point: high-resistance (10 A or less) or low-resistance (100 A to 1000 A)."
+description = "Typical ranges for resistance grounding of a star point in an industrial or commercial system above 1 kV line to line: high-resistance (10 A or less) up to the 5 kV class, low-resistance (100 A to 1000 A) at any voltage. A value between the ranges is unusual, not a violation. Utility networks follow other practice; low-voltage systems are not compared."
 bands = [
-  { scope = "point", role = "transformer", v_min = 1000.0, resistive_only = true, quantity = "prospective_current_a", allowed = [[0.0, 10.0], [100.0, 1000.0]], source = "IEEE Std 142-2007, 1.4.3.1 (high-resistance grounding: fault current typically 10 A or less) and 1.4.3.2 (low-resistance grounding: between 100 A and 1000 A, 400 A typical)." },
+  { scope = "point", role = "transformer", v_min = 577.0, v_max = 2887.0, resistive_only = true, quantity = "nominal_tie_current_a", allowed = [[0.0, 10.0], [100.0, 1000.0]], source = "IEEE Std 142-2007, 1.4.3.1 (high-resistance grounding: fault current typically 10 A or less, used on systems of the 5 kV class and below) and 1.4.3.2 (low-resistance grounding: between 100 A and 1000 A, 400 A typical). Band for systems above 1 kV and up to 5 kV line to line." },
+  { scope = "point", role = "transformer", v_min = 2887.0, resistive_only = true, quantity = "nominal_tie_current_a", allowed = [[100.0, 1000.0]], source = "IEEE Std 142-2007, 1.4.3.2 (low-resistance grounding: between 100 A and 1000 A, 400 A typical); high-resistance grounding is not used above the 5 kV class. Band for systems above 5 kV line to line." },
 ]
 
 # ---------------------------------------------------------------------------

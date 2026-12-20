@@ -83,7 +83,7 @@ end
     end
 
     @testset "W.PROV.EARTH_NEAR_SOLID: not against voltage or rating" begin
-        # An ordinary 10 Ω electrode at 12.7 kV has a prospective current of
+        # An ordinary 10 Ω electrode at 12.7 kV has a nominal tie current of
         # 1270 A, far above the rating of a small single-wire transformer.
         # Electrode impedances do not scale with voltage, so no such test is
         # made: with no paralleling conductor, earth-return electrodes are not
@@ -95,12 +95,12 @@ end
                   [p for p in pts if startswith(p["bus"], "swer_")])
         # 5 mΩ beside 90 m of neutral (38 mΩ) is 13 % of the path, above the
         # default 5 %: not reported,
-        # although its prospective current is 172 times the 200 kVA rating.
+        # although its nominal tie current is 172 times the 200 kVA rating.
         net = _em_case("au_men_four_wire")
         net["shunt"]["men_tx"]["G_1_1"] = 200.0
         @test !("W.PROV.EARTH_NEAR_SOLID" in _em_codes(net))
         p = only(p for p in provenance_analysis(net, Finding[])["earth_points"]["points"] if p["bus"] == "lv0")
-        @test p["prospective_current_ratio"] ≈ (415 / sqrt(3) / 0.005) / i_rated rtol=RTOL_IDENTITY
+        @test p["nominal_tie_current_ratio"] ≈ (415 / sqrt(3) / 0.005) / i_rated rtol=RTOL_IDENTITY
     end
 
     @testset "I.PROV.EARTH_RETURN_DOMINANT" begin

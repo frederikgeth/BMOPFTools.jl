@@ -1,5 +1,5 @@
 # Earth-point descriptors (`provenance["earth_points"]`). Expected values are
-# closed forms worked from the fixture data: Ohm's law for the prospective
+# closed forms worked from the fixture data: Ohm's law for the nominal tie
 # current, the transformer nameplate for its rated current, impedance times
 # length for a conductor path, and series/parallel current division for the
 # earth-return share. None is taken from the code under test.
@@ -24,7 +24,7 @@ const EARTH_SHARE_RTOL = 1e-8
     z_m = 0.0003 + 0.0003im
     z1 = 90 * z_m; z2 = 110 * z_m
 
-    @testset "prospective current and rating ratio" begin
+    @testset "nominal tie current and rating ratio" begin
         ep = _ep(_ep_case("au_men_four_wire"))
         @test ep["status"] == "assessed"
         tx = _ep_point(ep, "lv0"); c1 = _ep_point(ep, "lv1"); c2 = _ep_point(ep, "lv2")
@@ -33,12 +33,12 @@ const EARTH_SHARE_RTOL = 1e-8
         @test c1["role"] == "customer" && c2["role"] == "customer"
         @test tx["nominal_v"] ≈ u0 rtol=RTOL_IDENTITY
         @test tx["impedance_ohm"] ≈ r_tx rtol=RTOL_IDENTITY
-        @test tx["prospective_current_a"] ≈ u0 / r_tx rtol=RTOL_IDENTITY
+        @test tx["nominal_tie_current_a"] ≈ u0 / r_tx rtol=RTOL_IDENTITY
         # Rated current per phase of the 200 kVA secondary: S / (3 · U0).
         i_rated = 200e3 / (3 * u0)
         @test tx["reference_rating_va"] == 200e3 && tx["reference_transformer"] == "sub"
-        @test tx["prospective_current_ratio"] ≈ (u0 / r_tx) / i_rated rtol=RTOL_IDENTITY
-        @test c1["prospective_current_ratio"] ≈ (u0 / r_cust) / i_rated rtol=RTOL_IDENTITY
+        @test tx["nominal_tie_current_ratio"] ≈ (u0 / r_tx) / i_rated rtol=RTOL_IDENTITY
+        @test c1["nominal_tie_current_ratio"] ≈ (u0 / r_cust) / i_rated rtol=RTOL_IDENTITY
         # No line in the fixture carries shunt capacitance.
         @test tx["charging_ratio"] == 0.0 && tx["charging_current_a"] == 0.0
         @test ep["by_role"]["customer"]["n"] == 2 && ep["by_role"]["customer"]["n_distinct"] == 1
@@ -109,7 +109,7 @@ const EARTH_SHARE_RTOL = 1e-8
         p = _ep_point(ep, "lv0")
         @test (p["kind"], p["regime"], p["impedance_ohm"]) == ("perfect", "single", 0.0)
         @test p["nearest_earth_path_ohm"] === nothing && p["conductor_ratio"] === nothing
-        @test p["prospective_current_a"] === nothing
+        @test p["nominal_tie_current_a"] === nothing
         sec = _ep_section(ep, "lv0")
         @test sec["earth_return_status"] == "single_earth" && sec["earth_return_share"] === nothing
     end
@@ -124,12 +124,12 @@ const EARTH_SHARE_RTOL = 1e-8
         # The service neutral is a separate section: 120 V and one earth.
         svc = _ep_point(ep, "svc")
         @test svc["regime"] == "single" && svc["nominal_v"] == 120.0
-        @test svc["prospective_current_a"] ≈ 120 / 25 rtol=RTOL_IDENTITY
+        @test svc["nominal_tie_current_a"] ≈ 120 / 25 rtol=RTOL_IDENTITY
         # 25 kVA center-tapped secondary, two 120 V legs: S / (2 · 120 V).
-        @test svc["prospective_current_ratio"] ≈ (120 / 25) / (25e3 / 240) rtol=RTOL_IDENTITY
+        @test svc["nominal_tie_current_ratio"] ≈ (120 / 25) / (25e3 / 240) rtol=RTOL_IDENTITY
         # The 7.2 kV section is fed by a source, which states no rating.
-        @test _ep_point(ep, "lat")["prospective_current_ratio"] === nothing
-        @test _ep_point(ep, "lat")["prospective_current_a"] ≈ 7200 / 25 rtol=RTOL_IDENTITY
+        @test _ep_point(ep, "lat")["nominal_tie_current_ratio"] === nothing
+        @test _ep_point(ep, "lat")["nominal_tie_current_a"] ≈ 7200 / 25 rtol=RTOL_IDENTITY
     end
 
     @testset "the neutral of a source bus is an earth point" begin
@@ -226,7 +226,7 @@ const EARTH_SHARE_RTOL = 1e-8
         net["transformer"]["delta_wye"]["sub"]["r_neutral_to"] = 0.0
         net["transformer"]["delta_wye"]["sub"]["x_neutral_to"] = 0.0
         p = _ep_point(_ep(net), "lv0")
-        @test p["kind"] == "perfect" && p["prospective_current_a"] === nothing
+        @test p["kind"] == "perfect" && p["nominal_tie_current_a"] === nothing
     end
 
     @testset "boundaries" begin
@@ -251,7 +251,7 @@ const EARTH_SHARE_RTOL = 1e-8
         @test !sec["impedance_complete"] && sec["earth_return_status"] == "impedance_unknown"
         @test sec["earth_return_share"] === nothing
         @test _ep_point(ep, "lv2")["conductor_ratio"] === nothing
-        @test _ep_point(ep, "lv2")["prospective_current_a"] ≈ u0 / r_cust rtol=RTOL_IDENTITY
+        @test _ep_point(ep, "lv2")["nominal_tie_current_a"] ≈ u0 / r_cust rtol=RTOL_IDENTITY
 
         # A multi-terminal shunt is not a one-terminal earth tie.
         net = _ep_case("au_men_four_wire")

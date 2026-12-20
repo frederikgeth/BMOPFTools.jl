@@ -1,8 +1,8 @@
 # analysis/provenance/earth_points.jl
 #
-# One record per terminal that the case ties to the earth reference, with the
+# One record per terminal that the case ties to the ground reference, with the
 # size of the tie expressed in quantities that do not depend on the voltage
-# level: prospective current against a transformer rating, electrode impedance
+# level: nominal tie current against a transformer rating, electrode impedance
 # against the conductor that parallels it, and electrode current against the
 # capacitive charging current of the island.
 #
@@ -313,7 +313,7 @@ _finite_or_nothing(x) = x isa Real && isfinite(x) ? Float64(x) : nothing
 """
     _earth_points(net, voltage_levels) -> Dict
 
-Describe every terminal the case ties to the earth reference. `points` holds
+Describe every terminal the case ties to the ground reference. `points` holds
 one record per (bus, terminal); `sections` one per conductor section that
 reaches an earth; `by_role` the spread of finite impedances per role.
 
@@ -546,7 +546,7 @@ function _earth_points(net::Dict{String,Any}, vl::AbstractDict)::Dict{String,Any
             "n_section_earth_points" => sec["n_earth_points"],
             "n_island_earth_points" => n_island,
             "nominal_v" => _finite_or_nothing(u0))
-        for k in ("r_ohm", "x_ohm", "impedance_ohm", "prospective_current_a", "prospective_current_ratio",
+        for k in ("r_ohm", "x_ohm", "impedance_ohm", "nominal_tie_current_a", "nominal_tie_current_ratio",
                   "reference_rating_va", "reference_transformer", "nearest_earth_path_ohm",
                   "conductor_ratio", "charging_current_a", "charging_ratio",
                   "unit_return_current_share")
@@ -566,11 +566,11 @@ function _earth_points(net::Dict{String,Any}, vl::AbstractDict)::Dict{String,Any
             path isa Real && isfinite(path) && path > 0 && (p["conductor_ratio"] = zabs / path)
             p["charging_ratio"] = _finite_or_nothing(bsum * zabs)
             if !isnan(u0)
-                p["prospective_current_a"] = u0 / zabs
+                p["nominal_tie_current_a"] = u0 / zabs
                 ref = get(rating, k, nothing)
                 if ref !== nothing
                     p["reference_rating_va"] = ref[1]; p["reference_transformer"] = ref[3]
-                    p["prospective_current_ratio"] = _finite_or_nothing(u0 / zabs / ref[2])
+                    p["nominal_tie_current_ratio"] = _finite_or_nothing(u0 / zabs / ref[2])
                 end
             end
         end
@@ -661,7 +661,7 @@ function _check_earth_magnitudes!(findings::Vector{Finding}, net::Dict{String,An
     # Judged against the conductor it parallels. No test against a rating or
     # the nominal voltage is used: electrode impedances do not scale with the
     # voltage level, so an ordinary 10 Ω electrode at medium voltage has a
-    # prospective current far above the rating of a small transformer.
+    # nominal tie current far above the rating of a small transformer.
     cr_min = num("near_solid_conductor_ratio")
     near = [p for p in finite if p["conductor_ratio"] !== nothing && p["conductor_ratio"] < cr_min]
     if !isempty(near)
@@ -686,12 +686,12 @@ function _check_earth_magnitudes!(findings::Vector{Finding}, net::Dict{String,An
         k > 0 && !(k in source_islands) && !(k in firm_islands) || continue
         pts = [p for p in by_island[k] if !capacitive(p)]
         isempty(pts) && continue
-        # Parallel ties: their prospective currents add.
+        # Parallel ties: their nominal tie currents add.
         y_total = sum(1 / p["impedance_ohm"] for p in pts)
         b_line = maximum(p -> something(p["charging_ratio"], 0.0) / p["impedance_ohm"], pts)
         b_total = b_line + sum((1 / p["impedance_ohm"] for p in by_island[k] if capacitive(p)); init=0.0)
         charging = b_total / y_total
-        ratios = [p["prospective_current_ratio"] for p in pts]
+        ratios = [p["nominal_tie_current_ratio"] for p in pts]
         others = setdiff(get(earthed_in, k, Set{_EarthNode}()),
                          Set((p["bus"], p["terminal"]) for p in by_island[k]))
         basis = if b_total > 0 && charging > chg_max
@@ -704,7 +704,7 @@ function _check_earth_magnitudes!(findings::Vector{Finding}, net::Dict{String,An
         basis === nothing && continue
         push!(weak, Dict{String,Any}("basis" => basis, "charging_ratio" => charging,
             "rating_fraction" => all(!isnothing, ratios) ? sum(ratios) : nothing,
-            "points" => [_earth_point_evidence(p, "prospective_current_a") for p in pts]))
+            "points" => [_earth_point_evidence(p, "nominal_tie_current_a") for p in pts]))
     end
     if !isempty(weak)
         labels = join((_earth_point_label(first(w["points"])) for w in first(weak, 5)), ", ")
@@ -734,7 +734,10 @@ function _check_earth_magnitudes!(findings::Vector{Finding}, net::Dict{String,An
             "$(round(100 * share_max; digits=1)) % of a unit return current leaves the " *
             "conductor through earth (largest share $(round(100 * worst; digits=1)) %). The " *
             "earth ties, not the conductor, then set the return path. That is intended for a " *
-            "model with an earthed neutral at every bus; otherwise check the electrode values.",
+            "model with an earthed neutral at every bus and can be genuine on a long " *
+            "multi-grounded overhead feeder; in a short cable section with customer " *
+            "electrodes, check the electrode values. The measure leaves out mutual coupling " *
+            "and so overstates the share on coupled lines.",
             Dict{String,Any}("n" => length(dominant),
                 "sections" => [Dict{String,Any}("id" => s["id"], "n_buses" => s["n_buses"],
                     "n_earth_points" => s["n_earth_points"],
@@ -806,8 +809,8 @@ end
 # Opt-in design-practice profiles
 # ---------------------------------------------------------------------------
 
-const _EARTH_BAND_POINT_QUANTITIES = ("impedance_ohm", "r_ohm", "prospective_current_a",
-    "prospective_current_ratio", "conductor_ratio")
+const _EARTH_BAND_POINT_QUANTITIES = ("impedance_ohm", "r_ohm", "nominal_tie_current_a",
+    "nominal_tie_current_ratio", "conductor_ratio")
 const _EARTH_BAND_SECTION_QUANTITIES = ("parallel_earth_ohm", "earth_return_share")
 const _EARTH_BAND_ROLES = ("any", "source", "transformer", "customer", "network")
 

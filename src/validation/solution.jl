@@ -881,7 +881,7 @@ function solution_check(net::Dict{String,Any},
     tolerances = _solution_tolerances(config)
     net = _with_materialized_roles(net)
     sol_cfg = _config_check_numbers(_config_section(config, "solution"), "solution";
-        nonnegative=("loss_fraction_max", "init_rel_error_max", "earth_voltage_rise_max"), at_least_one=("init_ratio_max",))
+        nonnegative=("loss_fraction_max", "init_rel_error_max", "earth_voltage_rise_max_v", "earth_voltage_rise_max_fraction"), at_least_one=("init_ratio_max",))
     out = Dict{String,Any}("controller_compliance"=>Dict{String,Any}[],
                            "reactive_priority"=>Dict{String,Any}[])
     # The case's declared neutral labels, resolved once: device checks below
@@ -2343,7 +2343,8 @@ function solution_check(net::Dict{String,Any},
 
     # ── Finite earth ties: voltage across, current through ───────────────────
     out["earth_ties"] = _check_earth_tie_solution!(findings, net, bus_res;
-                                                   rise_max=sol_cfg["earth_voltage_rise_max"])
+                                                   rise_max_v=sol_cfg["earth_voltage_rise_max_v"],
+                                                   rise_max_fraction=sol_cfg["earth_voltage_rise_max_fraction"])
 
     # ── DC network post-solve checks ──────────────────────────────────────────
     _check_dc_solution(net, result, findings)

@@ -22,25 +22,45 @@ end
     code = "W.SOL.EARTH_VOLTAGE_RISE"
 
     @testset "current, voltage and loss of a 20 Ω electrode" begin
-        findings, summary = _fccs_profile(_ets_net(), _ets_result(30.0))
+        findings, summary = _fccs_profile(_ets_net(), _ets_result(60.0))
         et = summary["earth_ties"]
         @test et["status"] == "assessed" && et["n_ties"] == 1 && et["n_unassessed"] == 0
         tie = only(et["ties"])
         @test (tie["bus"], tie["terminal"], tie["role"]) == ("b1", "n", "customer")
-        @test tie["current_a"] ≈ 30 / 20 rtol=RTOL_IDENTITY
-        @test tie["dissipated_w"] ≈ 30^2 / 20 rtol=RTOL_IDENTITY
-        @test tie["voltage_ratio"] ≈ 30 / 230 rtol=RTOL_IDENTITY
-        @test et["max_current_a"] == tie["current_a"] && et["max_voltage_v"] == 30.0
+        @test tie["current_a"] ≈ 60 / 20 rtol=RTOL_IDENTITY
+        @test tie["dissipated_w"] ≈ 60^2 / 20 rtol=RTOL_IDENTITY
+        @test tie["voltage_ratio"] ≈ 60 / 230 rtol=RTOL_IDENTITY
+        @test et["max_current_a"] == tie["current_a"] && et["max_voltage_v"] == 60.0
         f = _fccs_only(findings, code)
         @test f.severity == WARNING && f.detail["n"] == 1
         @test only(f.detail["ties"])["bus"] == "b1"
         @test JSON3.read(JSON3.write(et), Dict{String,Any})["n_ties"] == 1
     end
 
-    @testset "threshold: 10 % of 230 V" begin
-        # The comparison is strict: 23 V is not reported, a little above is.
-        @test !_fccs_has(first(_fccs_profile(_ets_net(), _ets_result(22.9))), code)
-        @test _fccs_has(first(_fccs_profile(_ets_net(), _ets_result(23.1))), code)
+    @testset "threshold: 50 V, whatever the voltage level" begin
+        # The comparison is strict: 50 V is not reported, a little above is.
+        @test !_fccs_has(first(_fccs_profile(_ets_net(), _ets_result(49.9))), code)
+        @test _fccs_has(first(_fccs_profile(_ets_net(), _ets_result(50.1))), code)
+        # The same 100 V across an electrode is reported at 12.7 kV, although
+        # it is under 1 % of the nominal voltage there.
+        mv = _ets_net()
+        mv["voltage_source"]["src"]["v_magnitude"] = [12.7e3, 12.7e3, 12.7e3, 0.0]
+        findings, summary = _fccs_profile(mv, _ets_result(100.0))
+        @test only(summary["earth_ties"]["ties"])["voltage_ratio"] ≈ 100 / 12.7e3 rtol=RTOL_IDENTITY
+        @test _fccs_has(findings, code)
+    end
+
+    @testset "optional fraction of the nominal voltage" begin
+        # Off by default: 30 V at 230 V (13 %) is under 50 V and not reported.
+        @test !_fccs_has(first(_fccs_profile(_ets_net(), _ets_result(30.0))), code)
+        cfg = deepcopy(_FCCS_SYNTHETIC_RESULT)
+        cfg["solution"]["earth_voltage_rise_max_fraction"] = 0.10
+        profile(vn) = (f = Finding[]; BMOPFTools.solution_check(_ets_net(), _ets_result(vn), f; config=cfg); f)
+        # 10 % of 230 V is 23 V: strict on both sides.
+        @test !_fccs_has(profile(22.9), code)
+        f = _fccs_only(profile(23.1), code)
+        @test f.detail["thresholds"]["earth_voltage_rise_max_fraction"] == 0.10
+        @test f.detail["thresholds"]["earth_voltage_rise_max_v"] == 50.0
     end
 
     @testset "a reactive tie dissipates only in its resistance" begin
@@ -75,12 +95,14 @@ end
         result = _fccs_result(); delete!(result["bus"]["b1"], "n")
         findings, summary = _fccs_profile(_ets_net(), result)
         @test summary["earth_ties"]["n_unassessed"] == 1 && !_fccs_has(findings, code)
-        # No nominal voltage: the current is reported, the ratio is not judged.
+        # No nominal voltage: the ratio is not computed and the absolute test
+        # still applies.
         net = _ets_net(); delete!(net["voltage_source"]["src"], "v_magnitude")
         findings, summary = _fccs_profile(net, _ets_result(30.0))
         tie = only(summary["earth_ties"]["ties"])
         @test tie["voltage_ratio"] === nothing
         @test tie["current_a"] ≈ 1.5 rtol=RTOL_IDENTITY
         @test !_fccs_has(findings, code)
+        @test _fccs_has(first(_fccs_profile(net, _ets_result(60.0))), code)
     end
 end
