@@ -172,6 +172,7 @@ makedocs(
                 "Case augmentation guide" => "augmentation.md",
                 "Scenario edits" => "scenario_edits.md",
                 "Augmentation reference" => "augmentation_reference.md",
+                "Reference transformer units" => "transformer_unit_reference.md",
             ],
             # Decision guide, exact simplification, then Opti-KRON from the
             # six-bus tutorial to the four-wire walkthrough and the theory.

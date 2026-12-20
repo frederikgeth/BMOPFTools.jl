@@ -1,0 +1,194 @@
+# Reference distribution-transformer units (data/transformer_types.toml).
+#
+# Expected values come from the sources themselves, not from the loader: the
+# Energex fault-current column, the EU 548/2014 Tier 1 and Tier 2 tables and
+# their stated relation, and the ENWL ES322 loss table. The gates (IEC 60076-5
+# minimum impedance, GEMS impedance window, physical feasibility) use limits
+# stated in those documents.
+
+using Test
+using TOML
+using BMOPFTools
+
+const _XT_RAW = TOML.parsefile(joinpath(@__DIR__, "..", "data", "transformer_types.toml"))
+
+# Energex prints fault currents to 0.1 kA, so a recomputed current must round
+# to the printed value: within half the last printed digit.
+const ENERGEX_PRINT_HALF_DIGIT_KA = 0.05
+# Loss tables are printed in whole watts; a derived value (90 % of a Tier 1
+# no-load loss, a linear interpolation) is rounded to the watt.
+const LOSS_PRINT_HALF_DIGIT_W = 0.5
+# ENWL ES322 Table 2 prints the 200 kVA load loss, which it says is the EU
+# linear interpolation, as 2015 W; the interpolation gives 2016.7 W.
+const ENWL_INTERPOLATION_RTOL = 1e-3
+
+# Linear interpolation between the rated powers of a loss table, as EU
+# 548/2014 Annex I prescribes for intermediate ratings.
+function _xt_interp(table::Dict{Int,Float64}, S::Int)
+    haskey(table, S) && return table[S]
+    ks = sort!(collect(keys(table)))
+    i = findlast(<(S), ks)
+    a, b = ks[i], ks[i + 1]
+    table[a] + (S - a) / (b - a) * (table[b] - table[a])
+end
+
+_xt_series_table(series, field) = Dict(Int(round(transformer_unit(id).s_rating_VA / 1e3)) =>
+    getfield(transformer_unit(id), field) for id in transformer_units(; series))
+
+@testset "Reference transformer units" begin
+    ids = transformer_units()
+
+    @testset "data file integrity" begin
+        @test _XT_RAW["schema"] == "bmopf-transformer-reference-units/1"
+        raw_ids = [u["id"] for u in _XT_RAW["unit"]]
+        @test allunique(raw_ids)
+        @test sort(raw_ids) == ids
+        series_ids = Set(s["id"] for s in _XT_RAW["series"])
+        value_fields = ("s_rating_kVA", "ratios_V", "vector_group", "mounting",
+                        "uk_percent", "p0_W", "pk_W", "i0_percent", "taps",
+                        "lv_configuration", "mv_connection")
+        for u in _XT_RAW["unit"]
+            @test u["series"] in series_ids
+            # Every value a unit carries names its basis, and every basis resolves.
+            for f in value_fields
+                haskey(u, f) || continue
+                f == "vector_group" && u[f] == "" && continue
+                @test haskey(u["provenance"], f)
+            end
+            for (f, ref) in u["provenance"]
+                @test haskey(u, f)
+                kind, key = split(ref, ":"; limit=2)
+                @test kind in ("source", "assumption")
+                @test haskey(_XT_RAW[kind == "source" ? "sources" : "assumptions"], key)
+            end
+            # The id restates the rating and the phase count.
+            @test endswith(u["id"], "-$(u["s_rating_kVA"])kVA")
+            @test occursin(u["phases"] == 3 ? "-3P-" : "-1P-", u["id"])
+        end
+        # No unit is defined by a vendor document: corroboration entries are not sources.
+        @test isempty(intersect(keys(_XT_RAW["sources"]), keys(_XT_RAW["corroboration"])))
+    end
+
+    @testset "loader" begin
+        u = transformer_unit("UK-ENWL-3P-Dyn11-433V-500kVA")
+        raw = only(filter(r -> r["id"] == u.id, _XT_RAW["unit"]))
+        @test u.s_rating_VA == 1e3 * raw["s_rating_kVA"]
+        @test u.uk_pu == raw["uk_percent"] / 100
+        @test u.r_pu == raw["pk_W"] / u.s_rating_VA
+        @test u.r_pu^2 + u.x_pu^2 ≈ u.uk_pu^2 rtol=RTOL_IDENTITY
+        @test u.taps.tap_min == 0.95 && u.taps.tap_max == 1.05 && u.taps.positions == 5
+        @test u.provenance["pk_W"].kind == :source
+        @test u.provenance["vector_group"].kind == :assumption
+        @test u.provenance["vector_group"].grade == "C"
+        @test (6600.0, 433.0) in u.ratios_V
+
+        # Units without a load loss have no resistance or reactance split.
+        ct = transformer_unit("AU-WA-HP-1P-CT-480-240V-25kVA")
+        @test ct.subtype == "center_tap" && ct.pk_W === nothing
+        @test ct.r_pu === nothing && ct.x_pu === nothing
+
+        @test transformer_units(series = "UK-ENWL") ==
+              filter(id -> startswith(id, "UK-ENWL-"), ids)
+        @test all(id -> transformer_unit(id).phases == 1, transformer_units(phases = 1))
+        @test all(id -> transformer_unit(id).region == "AU-WA", transformer_units(region = "AU-WA"))
+        @test all(id -> transformer_unit(id).subtype == "center_tap",
+                  transformer_units(subtype = "center_tap"))
+        @test isempty(transformer_units(series = "no-such-series"))
+        @test_throws ArgumentError transformer_unit("AU-QLD-3P-Dyn11-433V-400kVA")
+        @test_throws ArgumentError transformer_unit("XX-1")
+    end
+
+    @testset "Energex fault currents recompute at 433 V" begin
+        # Energex, "Low voltage network fault levels": maximum LV three-phase
+        # fault current at 90 % of nominal impedance, infinite HV bus at 1.0 p.u.
+        printed_kA = Dict(25 => 1.1, 63 => 2.3, 100 => 3.7, 200 => 7.4, 315 => 11.7,
+                          500 => 18.5, 750 => 22.2, 1000 => 29.6, 1500 => 35.6)
+        qld = transformer_units(series = "AU-QLD")
+        @test length(qld) == length(printed_kA)
+        fault(u, V) = u.s_rating_VA / (sqrt(3) * V * 0.9 * u.uk_pu) / 1e3
+        for id in qld
+            u = transformer_unit(id)
+            S = Int(round(u.s_rating_VA / 1e3))
+            @test abs(fault(u, 433.0) - printed_kA[S]) <= ENERGEX_PRINT_HALF_DIGIT_KA
+            @test all(r -> r[2] == 433.0, u.ratios_V)
+        end
+        # 415 V does not reproduce the column, which is how the 433 V rating was read.
+        @test count(id -> begin
+                u = transformer_unit(id)
+                abs(fault(u, 415.0) - printed_kA[Int(round(u.s_rating_VA / 1e3))]) >
+                    ENERGEX_PRINT_HALF_DIGIT_KA
+            end, qld) >= 5
+    end
+
+    @testset "EU 548/2014 tables" begin
+        t1p0 = _xt_series_table("EU-548-T1", :p0_W); t1pk = _xt_series_table("EU-548-T1", :pk_W)
+        t2p0 = _xt_series_table("EU-548-T2", :p0_W); t2pk = _xt_series_table("EU-548-T2", :pk_W)
+        @test keys(t1p0) == keys(t2p0)
+        # Annex I Table I.1: the Tier 2 no-load loss is A0 - 10 %.
+        for S in keys(t1p0)
+            @test abs(t2p0[S] - 0.9 * t1p0[S]) <= LOSS_PRINT_HALF_DIGIT_W
+            @test t2pk[S] < t1pk[S]
+        end
+        # Spot values as printed in the consolidated regulation, 400 kVA row.
+        @test (t1pk[400], t1p0[400]) == (4600.0, 430.0)
+        @test (t2pk[400], t2p0[400]) == (3250.0, 387.0)
+
+        # ENWL ES322 Table 2 buys at Tier 2, and is an independent transcription.
+        for id in transformer_units(series = "UK-ENWL")
+            u = transformer_unit(id)
+            S = Int(round(u.s_rating_VA / 1e3))
+            @test abs(u.p0_W - _xt_interp(t2p0, S)) <= LOSS_PRINT_HALF_DIGIT_W
+            if haskey(t2pk, S)
+                @test u.pk_W == t2pk[S]
+            else
+                @test u.pk_W ≈ _xt_interp(t2pk, S) rtol=ENWL_INTERPOLATION_RTOL
+            end
+        end
+
+        # The Australian loss assumptions recompute from the EU tables.
+        for id in vcat(transformer_units(series = "AU-QLD"), transformer_units(series = "AU-WA-HP"))
+            u = transformer_unit(id)
+            u.pk_W === nothing && continue
+            S = Int(round(u.s_rating_VA / 1e3))
+            key = u.provenance["pk_W"].key
+            @test u.provenance["p0_W"].key == key
+            p0t, pkt = key == "au_losses_tier2_fallback_25kva" ? (t2p0, t2pk) : (t1p0, t1pk)
+            key == "au_losses_tier2_fallback_25kva" && @test S == 25
+            @test abs(u.p0_W - _xt_interp(p0t, S)) <= LOSS_PRINT_HALF_DIGIT_W
+            @test abs(u.pk_W - _xt_interp(pkt, S)) <= LOSS_PRINT_HALF_DIGIT_W
+        end
+        # Why 25 kVA falls back: the Tier 1 load loss alone exceeds the 3.3 % impedance.
+        @test t1pk[25] / 25e3 > transformer_unit("AU-QLD-3P-Dyn11-433V-25kVA").uk_pu
+    end
+
+    @testset "gates" begin
+        # A unit's resistance cannot exceed its impedance.
+        for id in ids
+            u = transformer_unit(id)
+            u.r_pu === nothing || @test u.r_pu < u.uk_pu
+        end
+
+        # GEMS (Power Transformers) Determination 2012 s 5(3): units in scope
+        # (10-2500 kVA, 11 or 22 kV networks) have an impedance of 3-8 %.
+        for id in vcat(transformer_units(region = "AU-QLD"), transformer_units(region = "AU-WA"))
+            u = transformer_unit(id)
+            in_scope = 10e3 <= u.s_rating_VA <= 2500e3 &&
+                       any(r -> r[1] in (11000.0, 22000.0), u.ratios_V)
+            in_scope && @test 0.03 <= u.uk_pu <= 0.08
+        end
+
+        # IEC 60076-5 Table 1 recognized minimum impedance of three-phase units.
+        iec_min(S) = S <= 630e3 ? 0.04 : S <= 1250e3 ? 0.05 : S <= 2500e3 ? 0.06 : 0.07
+        below = sort!([id for id in transformer_units(phases = 3)
+                       if transformer_unit(id).uk_pu < iec_min(transformer_unit(id).s_rating_VA)])
+        # Real Australian and UK units sit below the table's values, which are
+        # recognized values, not limits: the 3.3 % small pole units of both
+        # Australian utilities, and the flat 4.75 % of ENWL at 800-1000 kVA.
+        @test below == sort!(["AU-QLD-3P-Dyn11-433V-25kVA", "AU-WA-HP-3P-Dyn1-415V-25kVA",
+                              "AU-WA-HP-3P-Dyn1-415V-63kVA", "UK-ENWL-3P-Dyn11-433V-800kVA",
+                              "UK-ENWL-3P-Dyn11-433V-1000kVA"])
+        # The EU series follow the table exactly at or above its minimum.
+        @test all(id -> transformer_unit(id).uk_pu >= iec_min(transformer_unit(id).s_rating_VA),
+                  filter(id -> startswith(id, "EU-"), ids))
+    end
+end

@@ -288,6 +288,8 @@ exported = [
     "to_dss",
     "to_pmd",
     "transformer_phase_relation",
+    "transformer_unit",
+    "transformer_units",
     "transformer_yprim",
     "voltage_level_analysis",
     "voltage_profile",
