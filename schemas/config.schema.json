@@ -404,6 +404,11 @@
           "default": 0.2,
           "description": "Otherwise reports a terminal whose initial voltage magnitude differs from the solved one by more than this fraction."
         },
+        "earth_voltage_rise_max": {
+          "type": "number",
+          "default": 0.1,
+          "description": "Reports a finite earth tie whose voltage in the solution exceeds this fraction of the nominal voltage of its bus."
+        },
         "bound_violation_rtol": {
           "type": "number",
           "default": 0.002,

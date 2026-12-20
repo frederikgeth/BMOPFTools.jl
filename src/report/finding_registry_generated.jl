@@ -2865,6 +2865,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
+    "W.SOL.EARTH_VOLTAGE_RISE" => (
+        severity="WARNING",
+        namespace="SOL",
+        catalogue_section="SOL",
+        section_title="solution profiling",
+        meaning="In the supplied solution, the voltage across a finite earth tie (a one-terminal shunt or a transformer neutral impedance) exceeds `solution.earth_voltage_rise_max` times the nominal voltage of its bus. The voltage is the reported magnitude of the tied terminal, and the current is that voltage over the tie impedance. A tie carries this much only when load or unbalance current returns through earth instead of a conductor: by design in a single-wire earth-return system, otherwise through a broken or missing return conductor or a wrong electrode value. `results[:solution][\"earth_ties\"]` lists every tie's voltage, current and dissipated power (largest current first, at most 50) with `max_current_a`, `max_voltage_v`, `max_voltage_ratio` and the total `dissipated_w`. The threshold is a judgment, not a touch-voltage limit.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
     "W.SOL.INIT_LEVEL_MISMATCH" => (
         severity="WARNING",
         namespace="SOL",

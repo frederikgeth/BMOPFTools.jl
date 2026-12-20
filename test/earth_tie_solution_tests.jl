@@ -1,0 +1,72 @@
+# Finite earth ties in a supplied solution. Expected values are Ohm's law on
+# the prescribed terminal voltage: I = |V| / |Z| and P = |V|² · R / |Z|².
+# Uses the synthetic case and result of finding_coverage_contract_solution_tests.jl.
+using Test, BMOPFTools, JSON3
+
+function _ets_net(; g=0.05, b=0.0)
+    net = _fccs_net()
+    net["terminal_conventions"] = Dict{String,Any}("phase" => ["a", "b", "c"],
+        "neutral" => ["n"], "earth" => String[])
+    net["voltage_source"]["src"]["v_magnitude"] = [230.0, 230.0, 230.0, 0.0]
+    net["shunt"] = Dict{String,Any}("rod" => Dict{String,Any}("bus" => "b1",
+        "terminal_map" => ["n"], "G_1_1" => g, "B_1_1" => b))
+    net
+end
+function _ets_result(vn)
+    result = _fccs_result()
+    result["bus"]["b1"]["n"] = Dict{String,Any}("vr" => vn, "vi" => 0.0, "vm" => vn, "va" => 0.0)
+    result
+end
+
+@testset "Earth ties in a solution" begin
+    code = "W.SOL.EARTH_VOLTAGE_RISE"
+
+    @testset "current, voltage and loss of a 20 Ω electrode" begin
+        findings, summary = _fccs_profile(_ets_net(), _ets_result(30.0))
+        et = summary["earth_ties"]
+        @test et["status"] == "assessed" && et["n_ties"] == 1 && et["n_unassessed"] == 0
+        tie = only(et["ties"])
+        @test (tie["bus"], tie["terminal"], tie["role"]) == ("b1", "n", "customer")
+        @test tie["current_a"] ≈ 30 / 20 rtol=RTOL_IDENTITY
+        @test tie["dissipated_w"] ≈ 30^2 / 20 rtol=RTOL_IDENTITY
+        @test tie["voltage_ratio"] ≈ 30 / 230 rtol=RTOL_IDENTITY
+        @test et["max_current_a"] == tie["current_a"] && et["max_voltage_v"] == 30.0
+        f = _fccs_only(findings, code)
+        @test f.severity == WARNING && f.detail["n"] == 1
+        @test only(f.detail["ties"])["bus"] == "b1"
+        @test JSON3.read(JSON3.write(et), Dict{String,Any})["n_ties"] == 1
+    end
+
+    @testset "threshold: 10 % of 230 V" begin
+        # The comparison is strict: 23 V is not reported, a little above is.
+        @test !_fccs_has(first(_fccs_profile(_ets_net(), _ets_result(22.9))), code)
+        @test _fccs_has(first(_fccs_profile(_ets_net(), _ets_result(23.1))), code)
+    end
+
+    @testset "a reactive tie dissipates only in its resistance" begin
+        # Y = 0.03 − 0.04j S is Z = 12 + 16j Ω, |Z| = 20 Ω.
+        _, summary = _fccs_profile(_ets_net(g=0.03, b=-0.04), _ets_result(10.0))
+        tie = only(summary["earth_ties"]["ties"])
+        @test tie["impedance_ohm"] ≈ 20.0 rtol=RTOL_IDENTITY
+        @test tie["current_a"] ≈ 0.5 rtol=RTOL_IDENTITY
+        @test tie["dissipated_w"] ≈ 0.5^2 * 12 rtol=RTOL_IDENTITY
+    end
+
+    @testset "nothing to assess" begin
+        # No finite tie: the fixture's only earth is the perfect source neutral.
+        net = _ets_net(); delete!(net, "shunt")
+        findings, summary = _fccs_profile(net, _ets_result(30.0))
+        @test summary["earth_ties"]["n_ties"] == 0 && !_fccs_has(findings, code)
+        # No reported voltage on the tied terminal.
+        result = _fccs_result(); delete!(result["bus"]["b1"], "n")
+        findings, summary = _fccs_profile(_ets_net(), result)
+        @test summary["earth_ties"]["n_unassessed"] == 1 && !_fccs_has(findings, code)
+        # No nominal voltage: the current is reported, the ratio is not judged.
+        net = _ets_net(); delete!(net["voltage_source"]["src"], "v_magnitude")
+        findings, summary = _fccs_profile(net, _ets_result(30.0))
+        tie = only(summary["earth_ties"]["ties"])
+        @test tie["voltage_ratio"] === nothing
+        @test tie["current_a"] ≈ 1.5 rtol=RTOL_IDENTITY
+        @test !_fccs_has(findings, code)
+    end
+end

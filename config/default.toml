@@ -195,6 +195,10 @@ loss_fraction_max = 0.20        # losses above this share of load (I.SOL.LOSS_FR
 # otherwise a relative error above init_rel_error_max (W.SOL.INIT_LARGE_ERROR).
 init_ratio_max = 10.0
 init_rel_error_max = 0.20
+# Voltage across a finite earth tie, as a fraction of the nominal voltage of
+# its bus, above which the tie is reported (W.SOL.EARTH_VOLTAGE_RISE). A
+# judgment, not a touch-voltage limit from a standard.
+earth_voltage_rise_max = 0.10
 #
 # Acceptance tolerances. They are engineering screens on a supplied result,
 # not solver tolerances. The values in force are echoed in
