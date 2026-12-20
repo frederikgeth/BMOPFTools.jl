@@ -701,7 +701,7 @@ findings = ["W.PROV.EARTH_NEAR_SOLID"]
 used_by = ["analyze", "provenance_analysis"]
 
 ["provenance.earthing.weak_reference_charging_ratio"]
-effect = "Reports an island with no perfect earth whose line charging current exceeds this multiple of the prospective current of its earth ties."
+effect = "Reports an island with no perfect earth whose line charging current exceeds this multiple of the nominal tie current of its earth ties."
 unit = "ratio"
 findings = ["W.PROV.EARTH_WEAK_REFERENCE"]
 used_by = ["analyze", "provenance_analysis"]

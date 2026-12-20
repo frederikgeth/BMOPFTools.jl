@@ -195,7 +195,7 @@ values from a standard, and apply unchanged at every voltage level.
 | `provenance.switch_like.z_per_m` | `1e-6` | float | Ω/m | Reports a line whose every linecode diagonal is below this. | `I.PROV.LINE_SWITCH_LIKE` | `analyze`, `provenance_analysis` |
 | `provenance.switch_like.z_total` | `0.0001` | float | Ω | Reports a line whose impedance × length is below this on every diagonal. | `I.PROV.LINE_SWITCH_LIKE` | `analyze`, `provenance_analysis` |
 | `provenance.earthing.near_solid_conductor_ratio` | `0.05` | float | ratio | Reports a finite earth tie in a multi-earthed section whose impedance is below this fraction of the conductor path to the nearest other earth. | `W.PROV.EARTH_NEAR_SOLID` | `analyze`, `provenance_analysis` |
-| `provenance.earthing.weak_reference_charging_ratio` | `1` | float | ratio | Reports an island with no perfect earth whose line charging current exceeds this multiple of the prospective current of its earth ties. | `W.PROV.EARTH_WEAK_REFERENCE` | `analyze`, `provenance_analysis` |
+| `provenance.earthing.weak_reference_charging_ratio` | `1` | float | ratio | Reports an island with no perfect earth whose line charging current exceeds this multiple of the nominal tie current of its earth ties. | `W.PROV.EARTH_WEAK_REFERENCE` | `analyze`, `provenance_analysis` |
 | `provenance.earthing.weak_reference_rating_fraction` | `1e-5` | float | ratio | Reports an island without line capacitance or any other reference whose earth ties carry less than this fraction of the infeed transformer's rated current. | `W.PROV.EARTH_WEAK_REFERENCE` | `analyze`, `provenance_analysis` |
 | `provenance.earthing.dominant_return_share` | `0.333` | float | fraction | Reports a multi-earthed conductor section in which more than this share of a unit return current leaves through earth. | `I.PROV.EARTH_RETURN_DOMINANT` | `analyze`, `provenance_analysis` |
 | `provenance.earthing.resonance_band` | `2` | float | ratio | Reports an inductive earth tie whose reactance times the island's line susceptance lies within this factor of one. | `I.PROV.EARTH_NEAR_RESONANT` | `analyze`, `provenance_analysis` |
@@ -745,8 +745,8 @@ z_total = 1e-4          # Ω effective (Z·length) on all diagonals
 # placeholders by one to two orders of magnitude.
 [provenance.earthing]
 near_solid_conductor_ratio   = 0.05    # tie impedance / conductor path to the nearest other earth
-weak_reference_charging_ratio  = 1.0     # island charging current / prospective current of its ties
-weak_reference_rating_fraction = 1e-5    # prospective tie current / infeed transformer rated current
+weak_reference_charging_ratio  = 1.0     # island charging current / nominal tie current of its ties
+weak_reference_rating_fraction = 1e-5    # nominal tie current / infeed transformer rated current
 dominant_return_share        = 0.333   # share of a unit return current that leaves through earth
 resonance_band               = 2.0     # tie reactance within this factor of 1/(line susceptance)
 

@@ -11,12 +11,14 @@ const EARTH_SHARE_PF_RTOL = 2e-3
 
 # A four-wire feeder: the source neutral is solidly earthed, `nload` equal
 # single-phase loads sit along `len` metres, each with a rod of `r` Ω.
-function _ers_feeder(r; mutual, nload, len=500.0)
-    z_self = 0.5 + 0.2im; z_mut = mutual ? 0.02 + 0.05im : 0.0im     # mΩ/m
-    lc = Dict{String,Any}()
-    for i in 1:4, j in 1:4
-        z = (i == j ? z_self : z_mut) / 1000
-        lc["R_series_$(i)_$(j)"] = real(z); lc["X_series_$(i)_$(j)"] = imag(z)
+function _ers_feeder(r; mutual, nload, len=500.0, lc=nothing)
+    if lc === nothing
+        z_self = 0.5 + 0.2im; z_mut = mutual ? 0.02 + 0.05im : 0.0im     # mΩ/m
+        lc = Dict{String,Any}()
+        for i in 1:4, j in 1:4
+            z = (i == j ? z_self : z_mut) / 1000
+            lc["R_series_$(i)_$(j)"] = real(z); lc["X_series_$(i)_$(j)"] = imag(z)
+        end
     end
     four = ["a", "b", "c", "n"]
     net = Dict{String,Any}(
@@ -40,6 +42,27 @@ function _ers_feeder(r; mutual, nload, len=500.0)
             "G_1_1" => 1 / r, "B_1_1" => 0.0)
     end
     net
+end
+
+# An overhead four-wire line compiled from geometry with modified Carson: the
+# synthetic layout of the line-geometry tutorial (not a utility conductor).
+# Its neutral-to-phase mutual impedance is a large part of the neutral's self
+# impedance, as on real overhead lines, unlike the cable-like line above.
+function _ers_overhead_linecode()
+    net = Dict{String,Any}(
+        "wire_data" => Dict{String,Any}(
+            "phase" => Dict{String,Any}("kind" => "overhead", "r_ac" => 0.00021,
+                "gmr" => 0.006, "radius" => 0.008, "i_max" => 450.0),
+            "neutral" => Dict{String,Any}("kind" => "overhead", "r_ac" => 0.00065,
+                "gmr" => 0.003, "radius" => 0.004, "i_max" => 180.0)),
+        "line_geometry" => Dict{String,Any}("oh" => Dict{String,Any}(
+            "frequency" => 60.0, "earth_resistivity" => 100.0, "earth_model" => "modified_carson",
+            "conductors" => Any[Dict{String,Any}("wire_data" => w, "x" => x, "y" => y, "terminal" => t)
+                for (w, x, y, t) in (("phase", -0.9, 10.5, "a"), ("phase", 0.2, 11.1, "b"),
+                                     ("phase", 1.1, 10.0, "c"), ("neutral", 0.45, 8.8, "n"))])))
+    compile_linecode(net, "oh")
+    lc = net["linecode"]["oh"]
+    Dict{String,Any}(k => v for (k, v) in lc if startswith(k, "R_series_") || startswith(k, "X_series_"))
 end
 
 _ers_measure(net) = only(s for s in provenance_analysis(net, Finding[])["earth_points"]["sections"]
@@ -74,6 +97,18 @@ end
         @test 1.06 < factor < 1.08
         for r in (10.0, 1.0, 0.1, 0.01)
             net = _ers_feeder(r; mutual=true, nload=1)
+            @test _ers_measure(net) / _ers_solved(net, r, 1, opt) ≈ factor rtol=EARTH_SHARE_PF_RTOL
+        end
+    end
+
+    @testset "overhead line: the same factor, and a large one" begin
+        lc = _ers_overhead_linecode()
+        z(i, j) = complex(lc["R_series_$(i)_$(j)"], lc["X_series_$(i)_$(j)"])
+        factor = abs(z(4, 4)) / abs(z(4, 4) - z(1, 4))
+        # The measure overstates the earth current by more than 40 % here.
+        @test factor > 1.4
+        for r in (10.0, 0.1)
+            net = _ers_feeder(r; mutual=true, nload=1, lc=deepcopy(lc))
             @test _ers_measure(net) / _ers_solved(net, r, 1, opt) ≈ factor rtol=EARTH_SHARE_PF_RTOL
         end
     end
