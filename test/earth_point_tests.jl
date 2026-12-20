@@ -132,6 +132,51 @@ const EARTH_SHARE_RTOL = 1e-8
         @test _ep_point(ep, "lat")["prospective_current_a"] ≈ 7200 / 25 rtol=RTOL_IDENTITY
     end
 
+    @testset "the neutral of a source bus is an earth point" begin
+        # The solver fixes the neutral of a voltage-source bus to the reference
+        # (ext/BMOPFOpfExt/source.jl), also when the bus does not declare it
+        # grounded and the source lists only its phase terminals.
+        net = _ep_case("na_mgn_split_phase")
+        @test net["voltage_source"]["grid"]["terminal_map"] == ["a", "b", "c"]
+        delete!(net["bus"]["sub"], "perfectly_grounded_terminals")
+        ep = _ep(net)
+        sub = _ep_point(ep, "sub")
+        @test (sub["kind"], sub["role"], sub["regime"]) == ("perfect", "source", "multi")
+        @test only(sub["sources"])["kind"] == "voltage_source"
+        @test _ep_section(ep, "p1")["n_earth_points"] == 4 && _ep_section(ep, "p1")["n_perfect"] == 1
+        # From the source bus, the nearest other earth is `p1`: 400 m of the
+        # primary neutral at 0.3 + 0.3j mΩ/m.
+        @test sub["nearest_earth_path_ohm"] ≈ 400 * abs(0.0003 + 0.0003im) rtol=RTOL_IDENTITY
+    end
+
+    @testset "a unit between equal voltages carries no return current of its own" begin
+        # A 1:1 single-phase unit with no load behind it draws nothing, so it
+        # must not change where the return current enters the neutral.
+        base = _ep_case("au_men_four_wire")
+        share = _ep_section(_ep(base), "lv2")["earth_return_share"]
+        net = deepcopy(base)
+        net["bus"]["reg"] = Dict{String,Any}("terminal_names" => ["a", "n"])
+        net["transformer"]["single_phase"] = Dict{String,Any}("iso" => Dict{String,Any}(
+            "bus_from" => "lv2", "bus_to" => "reg", "terminal_map_from" => ["a", "n"],
+            "terminal_map_to" => ["a", "n"], "v_nom_from" => 240.0, "v_nom_to" => 240.0,
+            "s_rating" => 5e6, "r_series_from" => 0.01, "x_series_from" => 0.02,
+            "r_series_to" => 0.01, "x_series_to" => 0.02))
+        @test _ep_section(_ep(net), "lv2")["earth_return_share"] ≈ share rtol=EARTH_SHARE_RTOL
+    end
+
+    @testset "a shunt on a phase conductor is a point, not an electrode" begin
+        net = _ep_case("au_men_four_wire")
+        for (k, bus) in enumerate(("lv0", "lv1", "lv2"))
+            net["shunt"]["cap$k"] = Dict{String,Any}("bus" => bus, "terminal_map" => ["a"],
+                "G_1_1" => 0.0, "B_1_1" => 1e-3)
+        end
+        ep = _ep(net)
+        @test _ep_point(ep, "lv1", "a")["terminal_role"] == "phase"
+        @test _ep_point(ep, "lv1", "a")["impedance_ohm"] ≈ 1000.0 rtol=RTOL_IDENTITY
+        # The spread per role counts the neutral electrodes only.
+        @test ep["by_role"]["customer"]["n"] == 2 && ep["by_role"]["transformer"]["n"] == 1
+    end
+
     @testset "earth return: earths joined by devices, not by a conductor" begin
         # Single-wire earth return: one phase conductor, and at each bus a
         # winding from it to a separately earthed terminal. The sections hold

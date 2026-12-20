@@ -32,6 +32,7 @@ function _earth_ties(net)
     source(kind, id; extra...) = Dict{String,Any}("kind" => kind, "id" => id,
         (string(k) => v for (k, v) in extra)...)
     buses = get(net, "bus", Dict())
+    roles = _index_roles(net)
     for id in sort!(collect(keys(buses)))
         b = buses[id]
         b isa AbstractDict || continue
@@ -53,6 +54,15 @@ function _earth_ties(net)
             v isa Real && iszero(v) || continue
             e = entry((String(b), t)); e["perfect"] = true
             push!(e["sources"], source("voltage_source", id))
+        end
+        # The solver holds the neutral of a source bus at the reference, also
+        # when the source lists only its phase terminals.
+        bus = get(buses, b, nothing)
+        nt = bus isa Dict{String,Any} && roles !== nothing ? _declared_bus_neutral(roles, bus) : nothing
+        if nt !== nothing && !any(s -> s["kind"] == "voltage_source" && s["id"] == id,
+                                  get(get(ties, (String(b), String(nt)), Dict()), "sources", ()))
+            e = entry((String(b), String(nt))); e["perfect"] = true
+            push!(e["sources"], source("voltage_source", id; pinned_neutral=true))
         end
     end
     shunts = get(net, "shunt", Dict())
@@ -279,13 +289,16 @@ function _earth_return_share(nodes::Vector{_EarthNode}, edges, ties, inject::Dic
         perfect[k] && (into_earth[k] = delivered[k])
     end
     share = sum(abs, into_earth) / 2
+    n_perfect_at = zeros(Int, n)
+    for (v, t) in ties
+        t["perfect"] && (n_perfect_at[at(v)] += 1)
+    end
     per_tie = Dict{_EarthNode,Float64}()
     for (v, t) in ties
         k = at(v)
         # Ties that share an electrical node share its current by admittance.
         if t["perfect"]
-            np = count(p -> p.second["perfect"] && at(p.first) == k, ties)
-            per_tie[v] = abs(into_earth[k]) / np
+            per_tie[v] = abs(into_earth[k]) / n_perfect_at[k]
         elseif !perfect[k]
             per_tie[v] = abs(t["y"] * volt[k])
         else
@@ -347,6 +360,10 @@ function _earth_points(net::Dict{String,Any}, vl::AbstractDict)::Dict{String,Any
         r = _ds_find!(ds, e.a)
         r in wanted && push!(sec_edges[r], e)
     end
+    sec_ties = Dict{_EarthNode,Vector{_EarthNode}}(r => _EarthNode[] for r in roots)
+    for k in tie_keys
+        push!(sec_ties[section_of[k]], k)
+    end
 
     # --- what is connected at each terminal ---
     kinds_at = Dict{_EarthNode,Set{String}}()
@@ -396,12 +413,16 @@ function _earth_points(net::Dict{String,Any}, vl::AbstractDict)::Dict{String,Any
         s = s isa Real && isfinite(s) && s > 0 ? Float64(s) : NaN
         vs = [nominal(e.bus) for e in eps]
         vmax = maximum(v -> isnan(v) ? -Inf : v, vs)
+        lower(v) = !isnan(v) && isfinite(vmax) && v < vmax * (1 - 1e-6)
+        # A regulator or 1:1 unit joins two parts of one level: it neither
+        # feeds the section nor loads it.
+        steps = any(lower, vs)
         for (e, v) in zip(eps, vs)
-            infeed = !isnan(v) && isfinite(vmax) && v < vmax * (1 - 1e-6)
+            infeed = lower(v)
             for t in e.map
                 mark(e.bus, t, "transformer")
                 infeed && mark(e.bus, t, "infeed")
-                if !infeed && !isnan(s)
+                if steps && !infeed && !isnan(s)
                     key = (String(e.bus), t)
                     inject[key] = get(inject, key, 0.0) + s
                 end
@@ -446,7 +467,7 @@ function _earth_points(net::Dict{String,Any}, vl::AbstractDict)::Dict{String,Any
     for r in roots
         nodes = sort!(sec_nodes[r]); es = sec_edges[r]
         isempty(nodes) && (nodes = [r])
-        local_ties = Dict(k => ties[k] for k in tie_keys if section_of[k] == r)
+        local_ties = Dict(k => ties[k] for k in sec_ties[r])
         complete = all(e -> e.known, es)
         idx = Dict(v => i for (i, v) in enumerate(nodes))
         if complete
@@ -463,10 +484,9 @@ function _earth_points(net::Dict{String,Any}, vl::AbstractDict)::Dict{String,Any
         share = nothing; share_status = length(local_ties) < 2 ? "single_earth" :
             complete ? "assessed" : "impedance_unknown"
         if share_status == "assessed"
-            nodeset = Set(nodes)
-            inj = Dict(k => w for (k, w) in inject if k in nodeset &&
-                       !("source" in get(kinds_at, k, Set{String}()) ||
-                         "infeed" in get(kinds_at, k, Set{String}())))
+            inj = Dict(v => inject[v] for v in nodes if haskey(inject, v) &&
+                       !("source" in get(kinds_at, v, Set{String}()) ||
+                         "infeed" in get(kinds_at, v, Set{String}())))
             # With no rating on any device, every connected device counts once.
             all(iszero, values(inj)) && (inj = Dict(k => 1.0 for k in keys(inj)))
             wd = Set(v for v in nodes if "source" in get(kinds_at, v, Set{String}()) ||
@@ -551,9 +571,11 @@ function _earth_points(net::Dict{String,Any}, vl::AbstractDict)::Dict{String,Any
     end
 
     # --- spread of the finite impedances per role ---
+    # A one-terminal shunt on a phase conductor (a single-phase capacitor) is a
+    # point, but not an earthing electrode: it is left out of the spread.
     for role in ("source", "transformer", "customer", "network")
         zs = sort!([p["impedance_ohm"] for p in out["points"]
-                    if p["role"] == role && p["kind"] == "finite"])
+                    if p["role"] == role && p["kind"] == "finite" && p["terminal_role"] != "phase"])
         isempty(zs) && continue
         out["by_role"][role] = Dict{String,Any}("n" => length(zs),
             "n_distinct" => length(unique(round.(zs; sigdigits=6))),
