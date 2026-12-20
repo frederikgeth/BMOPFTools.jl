@@ -199,8 +199,8 @@ init_rel_error_max = 0.20
 # (W.SOL.EARTH_VOLTAGE_RISE). The absolute value is the conventional 50 V a.c.
 # touch-voltage limit of IEC 60364-4-41, used as a screen: the voltage across
 # an electrode is not a touch voltage. The fraction of the bus nominal
-# voltage is an optional second test; 0 turns it off.
-earth_voltage_rise_max_v = 50.0          # volts
+# voltage is an optional second test. 0 turns either test off.
+earth_voltage_rise_max_v = 50.0          # volts; 0 = off
 earth_voltage_rise_max_fraction = 0.0    # of the bus nominal voltage; 0 = off
 #
 # Acceptance tolerances. They are engineering screens on a supplied result,
@@ -430,8 +430,8 @@ bands = [
 [provenance.earthing.profiles.ieee_142_resistance]
 description = "Typical ranges for resistance grounding of a star point in an industrial or commercial system above 1 kV line to line: high-resistance (10 A or less) up to the 5 kV class, low-resistance (100 A to 1000 A) at any voltage. A value between the ranges is unusual, not a violation. Utility networks follow other practice; low-voltage systems are not compared."
 bands = [
-  { scope = "point", role = "transformer", v_min = 577.0, v_max = 2887.0, resistive_only = true, quantity = "nominal_tie_current_a", allowed = [[0.0, 10.0], [100.0, 1000.0]], source = "IEEE Std 142-2007, 1.4.3.1 (high-resistance grounding: fault current typically 10 A or less; limited in practice to systems of the 5 kV class and below by their charging current, as equipment makers' application notes state) and 1.4.3.2 (low-resistance grounding: between 100 A and 1000 A, 400 A typical). Band for systems above 1 kV and up to 5 kV line to line." },
-  { scope = "point", role = "transformer", v_min = 2887.0, resistive_only = true, quantity = "nominal_tie_current_a", allowed = [[100.0, 1000.0]], source = "IEEE Std 142-2007, 1.4.3.2 (low-resistance grounding: between 100 A and 1000 A, 400 A typical); high-resistance grounding is not used above the 5 kV class. Band for systems above 5 kV line to line." },
+  { scope = "point", role = "transformer", v_min = 577.0, v_max = 2887.0, resistive_only = true, quantity = "nominal_tie_current_a", allowed = [[0.0, 10.0], [100.0, 1000.0]], source = "IEEE Std 142-2007, 1.4.3.1 (high-resistance grounding: fault current typically 10 A or less) and 1.4.3.2 (low-resistance grounding: between 100 A and 1000 A, 400 A typical). The limit of high-resistance grounding to the 5 kV class is not from the standard: it is read in the presentation 'Power System Grounding and Resistance Grounding', IEEE PES meeting of 14 April 2005 (Northern Canada Section), which calls it safe on 2.4 kV and 5 kV systems where the charging current is 5.5 A or less. Band for systems above 1 kV and up to 5 kV line to line." },
+  { scope = "point", role = "transformer", v_min = 2887.0, resistive_only = true, quantity = "nominal_tie_current_a", allowed = [[100.0, 1000.0]], source = "IEEE Std 142-2007, 1.4.3.2 (low-resistance grounding: between 100 A and 1000 A, 400 A typical); high-resistance grounding is not typical for industrial distribution above the 5 kV class (see the first band); practice varies. Band for systems above 5 kV line to line." },
 ]
 
 # ---------------------------------------------------------------------------

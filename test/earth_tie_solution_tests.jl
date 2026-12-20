@@ -61,6 +61,14 @@ end
         f = _fccs_only(profile(23.1), code)
         @test f.detail["thresholds"]["earth_voltage_rise_max_fraction"] == 0.10
         @test f.detail["thresholds"]["earth_voltage_rise_max_v"] == 50.0
+        # 0 turns a test off, for the volts as for the fraction: 500 V is then
+        # reported only by the fraction, and by nothing when both are 0.
+        cfg["solution"]["earth_voltage_rise_max_v"] = 0.0
+        @test !_fccs_has(profile(22.9), code)
+        f = _fccs_only(profile(23.1), code)
+        @test occursin("above 10.0 % of the nominal", f.message)
+        cfg["solution"]["earth_voltage_rise_max_fraction"] = 0.0
+        @test !_fccs_has(profile(500.0), code)
     end
 
     @testset "a reactive tie dissipates only in its resistance" begin

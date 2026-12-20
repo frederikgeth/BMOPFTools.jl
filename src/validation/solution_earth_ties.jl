@@ -14,8 +14,8 @@ const _EARTH_TIE_SOLUTION_EXAMPLES = 50
 Report the voltage across, the current through and the power dissipated in
 every finite earth tie of `net` at the voltages in `bus_res`. Raises
 `W.SOL.EARTH_VOLTAGE_RISE` when the voltage across a tie exceeds `rise_max_v`
-volts, or, when `rise_max_fraction` is positive, that fraction of the nominal
-voltage of its bus. The absolute test is the default because the voltage a
+volts, or `rise_max_fraction` of the nominal voltage of its bus. Either test
+is off when its threshold is 0, the default for the fraction. The absolute test is the default because the voltage a
 person or animal can tolerate does not scale with the voltage level. Ties
 whose terminal has no reported voltage are counted and not assessed; a tie
 whose bus has no nominal voltage is judged by the absolute test only.
@@ -71,12 +71,14 @@ function _check_earth_tie_solution!(findings::Vector{Finding}, net::Dict{String,
     isempty(ratios) || (out["max_voltage_ratio"] = maximum(ratios))
     above_fraction(t) = rise_max_fraction > 0 && t["voltage_ratio"] !== nothing &&
                         t["voltage_ratio"] > rise_max_fraction
-    high = [t for t in ties if t["voltage_v"] > rise_max_v || above_fraction(t)]
+    above_volts(t) = rise_max_v > 0 && t["voltage_v"] > rise_max_v
+    high = [t for t in ties if above_volts(t) || above_fraction(t)]
     if !isempty(high)
         sort!(high; by=t -> -t["voltage_v"])
         w = first(high)
-        limit = "$(_fmt_v(rise_max_v))" * (rise_max_fraction > 0 ?
-            " or $(round(100 * rise_max_fraction; digits=1)) % of the nominal voltage of their bus" : "")
+        limit = join(vcat(rise_max_v > 0 ? [_fmt_v(rise_max_v)] : String[],
+            rise_max_fraction > 0 ? ["$(round(100 * rise_max_fraction; digits=1)) % of the " *
+                "nominal voltage of their bus"] : String[]), " or ")
         push!(findings, Finding(WARNING, "W.SOL.EARTH_VOLTAGE_RISE", :solution, :network, nothing,
             "$(length(high)) finite earth tie(s) carry a voltage above $limit; the " *
             "largest is $(_fmt_v(w["voltage_v"])) across $(round(w["impedance_ohm"]; sigdigits=4)) Ω " *

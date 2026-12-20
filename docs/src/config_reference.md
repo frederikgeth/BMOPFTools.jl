@@ -114,7 +114,7 @@ Acceptance tolerances and informational checks of `profile_solution` on a suppli
 | `solution.loss_fraction_max` | `0.2` | float | — | Reports total losses above this share of the load. | `I.SOL.LOSS_FRACTION` | `profile_solution` |
 | `solution.init_ratio_max` | `10` | float | — | Reports a terminal whose initial-to-solved voltage magnitude ratio is above this or below its reciprocal. | `W.SOL.INIT_LEVEL_MISMATCH` | `profile_solution` |
 | `solution.init_rel_error_max` | `0.2` | float | — | Otherwise reports a terminal whose initial voltage magnitude differs from the solved one by more than this fraction. | `W.SOL.INIT_LARGE_ERROR` | `profile_solution` |
-| `solution.earth_voltage_rise_max_v` | `50` | float | V | Reports a finite earth tie whose voltage in the solution exceeds this many volts. The default is the conventional 50 V a.c. touch-voltage limit of IEC 60364-4-41, used as a screen on the model, not as a touch-voltage assessment. | `W.SOL.EARTH_VOLTAGE_RISE` | `profile_solution` |
+| `solution.earth_voltage_rise_max_v` | `50` | float | V | Reports a finite earth tie whose voltage in the solution exceeds this many volts. The default is the conventional 50 V a.c. touch-voltage limit of IEC 60364-4-41, used as a screen on the model, not as a touch-voltage assessment; 0 turns this test off. | `W.SOL.EARTH_VOLTAGE_RISE` | `profile_solution` |
 | `solution.earth_voltage_rise_max_fraction` | `0` | float | fraction | When positive, also reports a finite earth tie whose voltage exceeds this fraction of the nominal voltage of its bus; 0 turns this test off. | `W.SOL.EARTH_VOLTAGE_RISE` | `profile_solution` |
 | `solution.bound_violation_rtol` | `0.002` | float | — | A value past a bound by less than this fraction of the bound sits on the bound and is not a violation. Also used for redundant-field consistency and source references. | `E.SOL.VOLT_VIOLATION`, `E.SOL.THERMAL_VIOLATION`, `E.SOL.ANGLE_VIOLATION`, `E.SOL.PHASOR_INCONSISTENT`, `E.SOL.REFERENCE_VIOLATION` | `profile_solution`, `solution_check` |
 | `solution.bound_violation_abs` | `1e-6` | float | — | Absolute floor of the bound-violation slack, in the bound's own unit. | `E.SOL.VOLT_VIOLATION`, `E.SOL.THERMAL_VIOLATION` | `profile_solution`, `solution_check` |
@@ -566,8 +566,8 @@ init_rel_error_max = 0.20
 # (W.SOL.EARTH_VOLTAGE_RISE). The absolute value is the conventional 50 V a.c.
 # touch-voltage limit of IEC 60364-4-41, used as a screen: the voltage across
 # an electrode is not a touch voltage. The fraction of the bus nominal
-# voltage is an optional second test; 0 turns it off.
-earth_voltage_rise_max_v = 50.0          # volts
+# voltage is an optional second test. 0 turns either test off.
+earth_voltage_rise_max_v = 50.0          # volts; 0 = off
 earth_voltage_rise_max_fraction = 0.0    # of the bus nominal voltage; 0 = off
 #
 # Acceptance tolerances. They are engineering screens on a supplied result,
@@ -797,8 +797,8 @@ bands = [
 [provenance.earthing.profiles.ieee_142_resistance]
 description = "Typical ranges for resistance grounding of a star point in an industrial or commercial system above 1 kV line to line: high-resistance (10 A or less) up to the 5 kV class, low-resistance (100 A to 1000 A) at any voltage. A value between the ranges is unusual, not a violation. Utility networks follow other practice; low-voltage systems are not compared."
 bands = [
-  { scope = "point", role = "transformer", v_min = 577.0, v_max = 2887.0, resistive_only = true, quantity = "nominal_tie_current_a", allowed = [[0.0, 10.0], [100.0, 1000.0]], source = "IEEE Std 142-2007, 1.4.3.1 (high-resistance grounding: fault current typically 10 A or less; limited in practice to systems of the 5 kV class and below by their charging current, as equipment makers' application notes state) and 1.4.3.2 (low-resistance grounding: between 100 A and 1000 A, 400 A typical). Band for systems above 1 kV and up to 5 kV line to line." },
-  { scope = "point", role = "transformer", v_min = 2887.0, resistive_only = true, quantity = "nominal_tie_current_a", allowed = [[100.0, 1000.0]], source = "IEEE Std 142-2007, 1.4.3.2 (low-resistance grounding: between 100 A and 1000 A, 400 A typical); high-resistance grounding is not used above the 5 kV class. Band for systems above 5 kV line to line." },
+  { scope = "point", role = "transformer", v_min = 577.0, v_max = 2887.0, resistive_only = true, quantity = "nominal_tie_current_a", allowed = [[0.0, 10.0], [100.0, 1000.0]], source = "IEEE Std 142-2007, 1.4.3.1 (high-resistance grounding: fault current typically 10 A or less) and 1.4.3.2 (low-resistance grounding: between 100 A and 1000 A, 400 A typical). The limit of high-resistance grounding to the 5 kV class is not from the standard: it is read in the presentation 'Power System Grounding and Resistance Grounding', IEEE PES meeting of 14 April 2005 (Northern Canada Section), which calls it safe on 2.4 kV and 5 kV systems where the charging current is 5.5 A or less. Band for systems above 1 kV and up to 5 kV line to line." },
+  { scope = "point", role = "transformer", v_min = 2887.0, resistive_only = true, quantity = "nominal_tie_current_a", allowed = [[100.0, 1000.0]], source = "IEEE Std 142-2007, 1.4.3.2 (low-resistance grounding: between 100 A and 1000 A, 400 A typical); high-resistance grounding is not typical for industrial distribution above the 5 kV class (see the first band); practice varies. Band for systems above 5 kV line to line." },
 ]
 
 # ---------------------------------------------------------------------------
