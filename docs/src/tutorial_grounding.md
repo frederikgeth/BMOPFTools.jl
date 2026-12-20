@@ -92,8 +92,8 @@ skips the transformers' core shunts, which the importer also stores as `shunt`
 objects but which are not groundings.) §6 returns to this feeder. The
 profiler does not judge the size of these electrodes: each one is the only
 earth of its conductor, so there is no parallel conductor to compare it with
-(see [How large is the earth tie?](@ref earth-tie-size)). It does report that
-all five share one value, as `I.PROV.EARTH_UNIFORM_VALUES`.
+(see [The size of an earth tie](@ref earth-tie-size)). What they carry is
+read from a solution instead.
 
 ## 3. Floating, impedance-grounded, solid: one experiment
 

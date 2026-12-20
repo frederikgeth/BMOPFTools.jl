@@ -314,3 +314,7 @@ source on each of them. Those pages end with a References section; the
 87. Stromnetz Berlin, Richtlinie VN 37 *Erdung*, February 2016 (the total
     earthing impedance of TN-C low-voltage networks does not exceed 2 ohms;
     an operator rule, not a current DIN VDE requirement).
+88. IEEE Std 80-2013, *IEEE Guide for Safety in AC Substation Grounding*, and
+    EN 50522:2010, *Earthing of power installations exceeding 1 kV a.c.*
+    (earthing designed to tolerable touch and step voltages under a fault,
+    not to a resistance value).

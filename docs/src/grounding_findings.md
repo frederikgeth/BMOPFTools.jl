@@ -230,7 +230,7 @@ missing the thing that references it". If you do not have capacitance data, a
 high-resistance shunt on each phase at one bus is the usual stand-in; state it
 as an assumption.
 
-## [How large is the earth tie?](@id earth-tie-size)
+## [The size of an earth tie](@id earth-tie-size)
 
 The findings above ask whether a tie to earth exists. A further group asks
 whether its size is plausible. An ohm value alone cannot answer that: 10 Ω is
@@ -239,10 +239,19 @@ an ordinary customer electrode, an ordinary 11 kV earthing resistor and an odd
 something in the same case, and the comparisons hold unchanged at 120 V, 230 V
 or medium voltage, for single-phase, split-phase and three-phase systems.
 
-`results[:provenance]["earth_points"]` holds the evidence: one record per
-terminal tied to earth. A tie is a perfectly grounded terminal, a one-terminal
-shunt, a transformer neutral impedance, or the neutral of a voltage-source
-bus, which the solver holds at the reference.
+### What is measured
+
+An earth tie is anything that connects one terminal to the reference: a
+perfectly grounded terminal, a one-terminal shunt, a transformer neutral
+impedance, or the neutral of a voltage-source bus, which the solver holds at
+the reference. Two groupings of the network are used. A **galvanic island**
+is the part of the network that conductors connect; a transformer separates
+two islands. A **conductor section** is one conductor followed through lines
+and closed switches, for example the neutral of a low-voltage feeder.
+
+![A neutral conductor with an electrode at the transformer and at two customers; the electrode at the second customer is compared with the conductor back to the first](assets/earthing/earth_tie_measures.svg)
+
+`results[:provenance]["earth_points"]` holds one record per tied terminal:
 
 ```@example grounding
 points = analyze(case("au_men_four_wire")).results[:provenance]["earth_points"]["points"]
@@ -259,37 +268,60 @@ nothing # hide
 
 Each record carries:
 
-- the **role**, read from what is connected at the terminal: `source`,
+- the role, read from what is connected at the terminal: `source`,
   `transformer`, `customer` (a load, generator or IBR) or `network`;
-- the **regime**: `multi` when the same conductor reaches another earth,
-  `earth_return` when only another conductor section of the island is earthed
-  (the earth then carries device current, as in a single-wire earth-return
-  system), `single` otherwise;
-- the **prospective current**, nominal voltage to earth over the impedance,
-  also as a ratio to the rated current of the island's infeed transformer;
-- the **conductor ratio**: the impedance over the conductor path to the
+- the regime, shown in the next figure;
+- the prospective current: the nominal voltage to earth over the tie
+  impedance. It is a scale for the tie, not a fault current, because it
+  leaves out the source and line impedance. It is also given as a ratio to
+  the rated current of the transformer that feeds the island;
+- the conductor ratio: the tie impedance over the conductor path to the
   nearest other earth. Here the electrodes are several hundred times larger
   than the neutral beside them, so nearly all return current stays in the
   neutral.
 
-The conductor path uses the self-impedance of the conductor and ignores its
-coupling to the other conductors of the line. A one-terminal shunt on a phase
-conductor, such as a single-phase capacitor, is also a record (its
-`terminal_role` is `phase`), but it is not an earthing electrode: a capacitor
-counts toward the island's capacitance to earth, and the check after a solve
-leaves such shunts out.
+![Three sketches: two electrodes on one conductor; two conductors with one electrode each, joined by a device; one conductor with one electrode](assets/earthing/earth_tie_regimes.svg)
 
-| Code | What it says |
-|---|---|
-| `W.PROV.EARTH_NEAR_SOLID` | A finite tie is far smaller than the conductor path to the nearest other earth, so it acts as a perfect ground. |
-| `W.PROV.EARTH_WEAK_REFERENCE` | An island with no voltage source and no perfect earth is held only by ties that carry less current than its capacitance to earth: the reference exists but is weak. |
-| `I.PROV.EARTH_RETURN_DOMINANT` | In a multi-earthed section, a large share of the return current leaves the conductor through earth. |
-| `I.PROV.EARTH_VALUE_NO_EFFECT` | The tie is the island's only tie to the reference, so its value changes no solution. |
-| `I.PROV.EARTH_NEUTRAL_CAPACITIVE`, `I.PROV.EARTH_NEAR_RESONANT` | The reactance of a neutral tie is capacitive, or tuned to the line capacitance. |
-| `I.PROV.EARTH_UNIFORM_VALUES` | Every tie of one role has the same value: usually a placeholder. |
+A conductor section with several earths also carries an earth-return share:
+the fraction of a unit return current, injected by the connected devices in
+proportion to their ratings, that leaves the conductor through earth.
 
-**A stand-in for a perfect ground.** A common shortcut writes a "solid" earth
-as a very large conductance. Do that at both ends of the feeder:
+The conductor path and the share use the self-impedance of the conductor and
+ignore its coupling to the other conductors of the line. On an uncoupled line
+the share equals the earth current of a power-flow solve. On a coupled line
+it overstates it: the phase current induces a voltage along the neutral that
+keeps return current in it. For one load at the end of a line the factor is
+``|z_{nn}| / |z_{nn} - z_{pn}|``, with ``z_{nn}`` the self-impedance of the
+neutral and ``z_{pn}`` its mutual impedance to the loaded phase, both in
+Ω/m. It is 7 % on the test line of `test/earth_return_share_pf_tests.jl`
+and grows with the ratio of mutual to self impedance. The measure ranks
+electrodes and finds the extreme cases; for the current an electrode carries,
+solve the case.
+
+A one-terminal shunt on a phase conductor, such as a single-phase capacitor,
+is also a record (its `terminal_role` is `phase`), but it is not an earthing
+electrode: a capacitor counts toward the island's capacitance to earth, and
+the check after a solve leaves such shunts out.
+
+### The findings and what to do about each
+
+| Code | What it says | What to do |
+|---|---|---|
+| `W.PROV.EARTH_NEAR_SOLID` | A finite tie is below 5 % of the conductor path to the nearest other earth, so it acts as a perfect ground. | Check the unit (siemens or ohm). If zero voltage is meant, declare `perfectly_grounded_terminals`. |
+| `W.PROV.EARTH_WEAK_REFERENCE` | An island with no voltage source and no perfect earth is held only by ties that carry less current than its capacitance to earth. | Check the unit. Expected for a deliberately unearthed system with an insulation monitor. |
+| `I.PROV.EARTH_RETURN_DOMINANT` | In a section with several earths, more than a third of the return current leaves the conductor through earth. | Intended when every bus is earthed; otherwise check the electrode values. |
+| `I.PROV.EARTH_VALUE_NO_EFFECT` | The tie is the island's only tie to the reference, so no current flows in it. | Nothing: the value cannot change a solution. Do not tune it. |
+| `I.PROV.EARTH_NEUTRAL_CAPACITIVE` | A neutral tie has a capacitive reactance. | Check the sign of `x_neutral_*` or of the shunt `B`. |
+| `I.PROV.EARTH_NEAR_RESONANT` | An inductive tie is tuned to within a factor 2 of the island's line capacitance, as an arc-suppression coil is. | Expect voltages to earth that are sensitive to the capacitance data. |
+
+The thresholds are in `provenance.earthing` in the
+[configuration reference](@ref config-reference). They are judgments, not
+values from a standard.
+
+### A stand-in for a perfect ground
+
+A common shortcut writes a "solid" earth as a very large conductance. Do that
+at both ends of the feeder:
 
 ```@example grounding
 net = case("au_men_four_wire")
@@ -297,33 +329,35 @@ net["shunt"]["men_tx"]["G_1_1"] = 1000.0            # 1 mΩ
 net["shunt"]["men_2"]["G_1_1"] = 1000.0
 report = analyze(net)
 println(codes(report, "PROV.EARTH"))
-share = only(report.results[:provenance]["earth_points"]["sections"])["earth_return_share"]
-println("share of the return current through earth: ", round(100 * share; digits = 0), " %")
+share(r) = only(r.results[:provenance]["earth_points"]["sections"])["earth_return_share"]
+println("share of the return current through earth: ",
+        round(100 * share(analyze(case("au_men_four_wire"))); digits = 1), " % with the fixture's electrodes, ",
+        round(100 * share(report); digits = 0), " % with the stand-ins")
 @assert codes(report, "PROV.EARTH") == ["I.PROV.EARTH_RETURN_DOMINANT", "W.PROV.EARTH_NEAR_SOLID"] # hide
-@assert share > 1 / 3 # hide
+@assert isempty(codes(analyze(case("au_men_four_wire")), "PROV.EARTH")) # hide
+@assert share(report) > 1 / 3 > share(analyze(case("au_men_four_wire"))) # hide
 nothing # hide
 ```
 
-With the fixture's electrodes that share is 0.2 %; with the stand-ins the
-earth carries most of the return current and the neutral voltage rise along
-the feeder disappears. If zero neutral voltage is what you mean, declare
-`perfectly_grounded_terminals`, which says so; if it is not, enter the
-electrode resistance. The share is computed for a unit return current that
-the connected devices inject in proportion to their ratings, on the conductor
-self-impedances.
+With the stand-ins the earth carries most of the return current and the
+neutral voltage rise along the feeder disappears. Section 3 of
+[Ground, neutral and earth return](tutorial_grounding.md) solves the three
+circuits and shows what that does to the customer's voltage. If zero neutral
+voltage is what you mean, declare `perfectly_grounded_terminals`, which says
+so; if it is not, enter the electrode resistance.
 
 **When it is right:** a large substation earth mat beside a long, thin
-neutral can legitimately fall under the ratio. The default (5 % of the
-conductor path) is a judgment, not a value from a standard; see
-`provenance.earthing` in the [configuration reference](@ref config-reference).
+neutral can fall under the ratio.
 
-**What it does not judge.** The test is against a conductor, never against
-the nominal voltage or a rating, because electrode impedances do not scale
-with the voltage level: a 10 Ω electrode at 12.7 kV has a prospective current
-of 1270 A, far above the rating of a small transformer, and is still
-ordinary. An earth that no conductor parallels is therefore not judged for
-size. That includes every electrode of a single-wire earth-return feeder, and
-it includes a single earth:
+### What is not judged
+
+The test for a small tie is against a conductor, never against the nominal
+voltage or a rating, because electrode impedances do not scale with the
+voltage level: a 10 Ω electrode at 12.7 kV has a prospective current of
+1270 A, far above the rating of a small transformer, and is still ordinary.
+An earth that no conductor parallels is therefore not judged for size. That
+includes every electrode of a single-wire earth-return feeder, and it
+includes a single earth:
 
 ```@example grounding
 net = case("eu_tn_four_wire")
@@ -338,16 +372,52 @@ nothing # hide
 A micro-ohm electrode that is the island's only tie to earth carries no
 current, so its value cannot change a power flow or an OPF.
 `I.PROV.EARTH_VALUE_NO_EFFECT` says that, so that an odd-looking value is not
-blamed for a result it cannot cause. For such earths, and to compare any
-value with the practice of a region or a utility, select a design-practice
-profile: see [Compare earthing with a design practice](@ref howto-earthing-profiles).
+blamed for a result it cannot cause. To compare such an earth, or any value,
+with the practice of a region or a utility, select a design-practice profile:
+see [Compare earthing with a design practice](@ref howto-earthing-profiles).
 
-**After a solve.** [`profile_solution`](@ref) reads the voltage across every
-finite tie from the result and reports its current and dissipated power in
-`results[:solution]["earth_ties"]`. `W.SOL.EARTH_VOLTAGE_RISE` is raised when
-that voltage exceeds 10 % of the nominal voltage of the bus. This is the
-direct reading of what the case-only measures estimate, and it is the one
-check that applies to earth-return electrodes.
+### A weak reference
+
+An unearthed island is tied to earth through its line capacitance, and often
+through the high impedance of an insulation monitor. The monitor holds the
+island's voltage to earth only while it carries more current than the
+capacitance does. The capacitive fixture has 24 µS of line susceptance to
+earth, which a tie balances at 41.7 kΩ:
+
+```@example grounding
+function monitored(r)
+    net = case("it_delta_island_capacitive")
+    net["shunt"] = Dict{String,Any}("monitor" => Dict{String,Any}(
+        "bus" => "it0", "terminal_map" => ["a"], "G_1_1" => 1 / r, "B_1_1" => 0.0))
+    codes(analyze(net), "PROV.EARTH")
+end
+println("10 kΩ:  ", monitored(10e3))
+println("100 kΩ: ", monitored(100e3))
+@assert monitored(10e3) == String[] # hide
+@assert monitored(100e3) == ["W.PROV.EARTH_WEAK_REFERENCE"] # hide
+nothing # hide
+```
+
+The criterion is the one for high-resistance grounding in IEEE Std 142
+([ref. 83](references.md#refs)): the resistor current is at least the
+system's charging current. The finding is not raised in an island that holds
+a voltage source or a perfect earth, because that island is firmly
+referenced whatever its other ties are.
+
+**When it is right:** an unearthed system with a megohm insulation monitor is
+meant to be weakly referenced.
+
+### After a solve
+
+[`profile_solution`](@ref) reads the voltage across every finite tie on a
+neutral or earth terminal from the result and reports its current and
+dissipated power in `results[:solution]["earth_ties"]`.
+`W.SOL.EARTH_VOLTAGE_RISE` is raised when that voltage exceeds 10 % of the
+nominal voltage of the bus. This is the direct reading of what the case-only
+measures estimate, and it is the one check that applies to earth-return
+electrodes. `I.SOL.NEUTRAL_SHIFT` reports the largest neutral voltage of the
+case whether or not the neutral is earthed there; this check adds the
+current the electrode carries and compares with the nominal voltage.
 
 ## Was the neutral removed, or was it never there?
 
@@ -446,7 +516,12 @@ neutral voltage rise the perfect grounds remove. See
 3. Decide what kind of tie is true: a finite electrode, a transformer
    impedance, line capacitance, or a perfect ground. Each is a statement about
    the physical system.
-4. Re-run and compare codes.
+4. For a finite tie, look at its record in
+   `results[:provenance]["earth_points"]` and at the `EARTH_` findings: is
+   it small enough to act as a perfect ground, or too large to hold the
+   island ([The size of an earth tie](@ref earth-tie-size))?
+5. Re-run and compare codes. After a solve, `results[:solution]["earth_ties"]`
+   shows what each electrode carries.
 
 A worked example of the whole loop is in
 [Profile your first messy case](tutorial_profile_messy_case.md).

@@ -2,7 +2,7 @@
 
 The profiler judges the size of an earth tie by ratios that hold at any
 voltage and in any country (see
-[How large is the earth tie?](@ref earth-tie-size)). It does not know which
+[The size of an earth tie](@ref earth-tie-size)). It does not know which
 earthing practice your network follows, and it does not guess. This page shows
 how to tell it: you select a design-practice profile, and electrode values
 outside the bands of that practice are reported as
@@ -35,8 +35,9 @@ end
 nothing # hide
 ```
 
-With no profile selected, the default, the same case raises nothing: 30 Ω is
-an ordinary customer electrode where the fixture comes from. A value outside a
+With no profile selected, the default, the same case raises nothing (the
+block asserts it): 30 Ω is an ordinary customer electrode where the fixture
+comes from. A value outside a
 band means "check this value, or the choice of profile". It is not a
 classification of the earthing system.
 
@@ -45,22 +46,30 @@ classification of the earthing system.
 Each band records the source it was read from, and the finding repeats it in
 `detail["values"][k]["source"]`. The figures are upper limits or typical
 ranges; the sources are listed in the [bibliography](references.md#refs)
-(refs. 81 to 87).
+(refs. 81 to 88).
 
 | Profile | What it compares | Allowed | Source |
 |---|---|---|---|
-| `nec_nesc_made_electrode` | impedance of every finite neutral earth tie | at most 25 Ω | NEC 250.53(A)(2), NESC Rule 096D |
-| `ena_g12_pme` | impedance of a low-voltage earth at a transformer; all earths of a low-voltage neutral section in parallel | at most 20 Ω each | ENA ER G12, as applied in ENWL ES333 |
-| `western_power_2018` | impedance of an earth at a transformer | at most 30 Ω | Western Power prescribed values |
-| `stromnetz_berlin_vn37` | all earths of a low-voltage neutral section in parallel | at most 2 Ω | Stromnetz Berlin VN 37 |
+| `nec_nesc_made_electrode` | impedance of every finite neutral earth tie | at most 25 Ω | United States: NEC 250.53(A)(2), NESC Rule 096D |
+| `ena_g12_pme` | impedance of a low-voltage earth at a transformer; all earths of a low-voltage neutral section in parallel | at most 20 Ω each | United Kingdom, protective multiple earthing (PME): ENA ER G12, as applied in ENWL ES333 |
+| `western_power_2018` | impedance of an earth at a transformer | at most 30 Ω | One Western Australian distributor's prescribed values of 2018 |
+| `stromnetz_berlin_vn37` | all earths of a low-voltage neutral section in parallel | at most 2 Ω | One German operator's rule of 2016 for networks with a combined neutral and protective conductor (TN-C) |
 | `ieee_142_resistance` | prospective current of a resistive star-point earth above 1 kV | at most 10 A, or 100 A to 1000 A | IEEE Std 142-2007 |
 
-Three limits of these profiles matter when you read a result.
+Each profile is named after the document it encodes, not after a country:
+none of them is a national requirement, and practice differs between the
+utilities of one country. Four limits matter when you read a result.
+
+- Current earthing standards (IEEE Std 80, EN 50522, AS 2067) design to the
+  earth potential rise and touch voltage under a fault, not to an ohm value.
+  This package computes no fault current, so a profile can only compare the
+  ohm values and currents that older rules of practice state.
 
 - The 25 Ω of the North American codes is the value above which a second
-  electrode is added, not a required resistance, and the German 2 Ω is one
-  operator's rule. The band tells you where a value stands against the
-  figure; whether the figure binds your network is your call.
+  electrode is added, not a required resistance: a 30 Ω rod with a second
+  rod beside it complies and is still reported. The band tells you where a
+  value stands against the figure; whether the figure binds your network is
+  your call.
 - No source gives a lower limit for an electrode, so a shipped profile does
   not report a value that is too small, such as a conductance entered as
   ohms. Define a band with a floor for that (next section).
@@ -85,7 +94,15 @@ nothing # hide
 ```
 
 50 A lies between high-resistance grounding (10 A or less) and low-resistance
-grounding (100 A to 1000 A), so the resistor value deserves a look.
+grounding (100 A to 1000 A), so the resistor value deserves a look. A 16 Ω
+resistor, 400 A, is in the low-resistance range and raises nothing:
+
+```@example profiles
+xf["r_neutral_to"] = 16.0
+println(length(outside(analyze(mv; config = cfg))), " values outside the profile")
+@assert isempty(outside(analyze(mv; config = cfg))) # hide
+nothing # hide
+```
 
 ## Define your own practice
 
@@ -113,8 +130,12 @@ v = only(finding.detail["values"])
 println(v["bus"], ": ", round(v["value"]; sigdigits = 3), " Ω, allowed ", v["allowed"],
         " (", v["source"], ")")
 @assert v["bus"] == "lv1" # hide
+@assert isempty(outside(analyze(net; config = load_config("earthing_rules.toml")))) # hide
 nothing # hide
 ```
+
+The unchanged fixture, with 10 Ω and 30 Ω electrodes, is inside both bands
+(the block asserts it).
 
 A band has these keys:
 
@@ -136,7 +157,7 @@ an unknown band key or a malformed interval stops `analyze` with an
 
 ## Related
 
-- [How large is the earth tie?](@ref earth-tie-size) explains the measures
+- [The size of an earth tie](@ref earth-tie-size) explains the measures
   and the findings that need no profile.
 - [Accept and track findings](howto_accept_findings.md) records a decision
   about a value you have checked.
