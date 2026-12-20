@@ -105,8 +105,10 @@ end
         lc = _ers_overhead_linecode()
         z(i, j) = complex(lc["R_series_$(i)_$(j)"], lc["X_series_$(i)_$(j)"])
         factor = abs(z(4, 4)) / abs(z(4, 4) - z(1, 4))
-        # The measure overstates the earth current by more than 40 % here.
-        @test factor > 1.4
+        # The documentation quotes 1.45 for this line: the measure overstates
+        # the earth current by nearly half. The bracket fails if the layout or
+        # the line-constants code moves the factor away from the quoted value.
+        @test 1.4 < factor < 1.5
         for r in (10.0, 0.1)
             net = _ers_feeder(r; mutual=true, nload=1, lc=deepcopy(lc))
             @test _ers_measure(net) / _ers_solved(net, r, 1, opt) ≈ factor rtol=EARTH_SHARE_PF_RTOL
