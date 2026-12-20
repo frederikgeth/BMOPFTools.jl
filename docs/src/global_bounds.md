@@ -8,6 +8,11 @@
     functions as `BMOPFTools.name`. A worked example is in the tutorial
     [Is the local optimum global?](tutorial_global_bounds.md).
 
+This page is for engineers and researchers who have solved an OPF and want
+to know whether a cheaper operating point could exist. After reading it you
+can request a lower bound with the solve, read the gap, and decide what to do
+when the gap does not close.
+
 A nonlinear solver such as Ipopt returns a *local* optimum of the nonconvex
 multiconductor OPF, and AC OPF problems can have several local optima
 ([ref. 36](references.md#refs)). `bound_opf_global_optimum` turns one local
@@ -17,11 +22,97 @@ candidate's objective, the candidate is globally optimal provided it is
 feasible; otherwise the bound still says how much better any feasible point
 could be.
 
+## Quick start
+
+Pass `global_bound=true` to [`solve_opf`](@ref), and solve at tight Ipopt
+tolerances: the bound is only as tight as the solver's multipliers
+([Solver tolerances](#Solver-tolerances) explains each option). The case is
+the small radial feeder of the tutorial
+[Is the local optimum global?](tutorial_global_bounds.md).
+
+```@example gbquick
+using BMOPFTools, JuMP, Ipopt
+
+case = joinpath(pkgdir(BMOPFTools), "test", "data", "global_optimality",
+                "radial3_vmax.json")
+tight = ("tol" => 1e-10, "constr_viol_tol" => 1e-10,
+         "bound_relax_factor" => 0.0, "acceptable_iter" => 0)
+r = solve_opf(parse_bmopf(case); global_bound=true, solver_options=tight)
+gb = r["global_bound"]
+@assert gb["status"] == "bounded" && 0 <= gb["candidate_gap_relative"] <= 1e-4 # hide
+(status = gb["status"], objective = r["objective"], lower_bound = gb["lower_bound"],
+ gap = gb["candidate_gap"], gap_relative = gb["candidate_gap_relative"])
+```
+
+The objective is the generation cost in \$/h, and so are `lower_bound` and
+`candidate_gap`: the bound is always in the units of the objective, and a
+custom objective keeps its own units. `candidate_gap_relative` divides the gap
+by the magnitude of the objective. Here no feasible operating point is cheaper
+than the candidate by more than the gap. [`profile_solution`](@ref) reads the
+block and counts a relative gap up to `global_gap_rtol` (default ``10^{-4}``,
+see the [configuration reference](config_reference.md)) as closed.
+
+## What to do with the result
+
+Read the row that matches your result. "Gap" is the relative gap
+`candidate_gap_relative`, and the Finding codes are in the result's
+`findings`.
+
+| You see | It means | What to do |
+|---|---|---|
+| `status = "bounded"`, gap ``\le 10^{-4}`` | No feasible point is cheaper than the candidate by more than the gap. The candidate is globally optimal to that gap, provided it is feasible. | Check feasibility with [`profile_solution`](@ref); a lower bound does not prove it ([What a lower bound does not prove](@ref global-bounds-limits)). |
+| A larger gap, and `terms["complementarity"]` is most of it | The multipliers are loosely converged: the solver left a multiplier on every inactive limit. | Solve again at the tolerances of the [Quick start](#Quick-start). |
+| A larger gap and `I.GLOBAL.NEGATIVE_CURVATURE` | These multipliers cannot certify the point. It does not say the point is poor: on two feeders of this kind, Gurobi placed the local solution within 0.6 % of the global optimum while the estimate's gap was 6 % and 119 % ([tech note, Section 10](@ref global-bound-method)). On the ENWL feeders it occurred mostly under reverse power flow, from constant-power loads. | Accept the point with that caveat, or bound it with a global solver on small models (`scripts/global_optimality/engine_model_bound.jl`). `diagnostics["negative_curvature_sources"]` names the rows responsible. |
+| `status = "indeterminate"` with `W.GLOBAL.UNBOXED_COORDINATE` | A variable has no finite limit, so the bound cannot charge its curvature. The detail names the variables. | Add the limits the equipment has, typically `q_min`/`q_max` on generators, or current and power ratings. |
+| `diagnostics["bound_source"] = "objective_box"` | The Lagrangian bound refused and the result is the objective's bound over the box, usually far below the candidate. | Read `diagnostics["lagrangian_refusal"]` and treat it as the row above that matches. |
+| `W.GLOBAL.BASIS_UNVERIFIED` | The elimination of the circuit equations failed its test or exceeded a memory limit. | Try `full_space = :always`, or raise `max_workspace_bytes` if the machine has the memory. |
+| A negative gap | The candidate's objective lies below the bound. Against `rigor = "verified"` this proves the candidate infeasible; against an estimate it points the same way. | Solve again with `bound_relax_factor = 0` and check the candidate with [`profile_solution`](@ref). |
+| `status = "inapplicable"` with `I.GLOBAL.NOT_APPLICABLE` | The model has content the method does not support, such as smooth Volt-var droop ([Applicability](#Applicability)). | Use `droop_encoding = :convex_hull` for droop, or remove the unsupported rows. |
+| `W.GLOBAL.VERIFIED_TOO_LARGE` | `global_bound = :verified` was asked for on a model above `max_variables`. | Use the estimate. |
+| `W.GLOBAL.DUALS_UNAVAILABLE` or `I.GLOBAL.CANDIDATE_NOT_CONVERGED` | The solve gave no usable multipliers, or did not converge. | Fix the solve first; a bound from such a point is usually loose. |
+
+`profile_solution` reports a usable bound in its verdict as optimality
+evidence of tier `estimated_bound` or `producer_verified_bound`, after
+checking that the block names the result's case and objective and that its
+gap arithmetic holds. A bound above the candidate's objective is reported as
+such, not as closure
+([Verification report fields](@ref results-verification)). The bound is off
+by default: on mid-sized feeders it costs about as much as the solve
+([Performance](#Performance)).
+
+## Solver tolerances
+
+The bound is computed from the multipliers of the solve, so it is only as
+tight as the solve. The options of the [Quick start](#Quick-start) do the
+following in Ipopt:
+
+- `tol = 1e-10` makes the multipliers complementary: at Ipopt's default
+  ``10^{-6}`` an interior-point solver leaves a small multiplier on every
+  inactive limit, and their sum appears in the gap as
+  `terms["complementarity"]`. On the 128 reduced ENWL feeders of the
+  [tech note, Section 10](@ref global-bound-method), no solve at ``10^{-6}``
+  had a relative gap below ``10^{-4}``; at ``10^{-10}`` every solve without
+  negative curvature did (gaps from ``1.1 \times 10^{-7}`` to
+  ``2.2 \times 10^{-5}``), and the tighter solve took 1.13 times as long in
+  the median.
+- `bound_relax_factor = 0` stops Ipopt from relaxing every variable bound by
+  a relative ``10^{-8}``. With the relaxation the candidate can lie slightly
+  outside its bounds, and its objective then lies slightly below a valid
+  lower bound, which shows as a negative gap of about ``10^{-8}`` relative
+  (recorded on the multiperiod benchmark, `bench/multiperiod.md`).
+- `constr_viol_tol = 1e-10` and `acceptable_iter = 0` stop Ipopt from
+  returning a point that meets only its looser acceptance criteria.
+
+[`solve_opf`](@ref) does not set these for you, because they lengthen every
+solve, including those that do not request a bound.
+
+## How the bound works
+
 The solver's multipliers define a Lagrangian that lies below the objective on
-the whole feasible set. We keep the affine circuit equations exact and
-minimize the Lagrangian over them and over a box that contains every feasible
-point. If the Lagrangian is convex along the circuit equations and the
-candidate is stationary and complementary, that minimum equals the
+the whole feasible set. The method keeps the affine circuit equations exact
+and minimizes the Lagrangian over them and over a box that contains every
+feasible point. If the Lagrangian is convex along the circuit equations and
+the candidate is stationary and complementary, that minimum equals the
 candidate's objective, which is the classical sufficient condition behind
 MATPOWER's `testGlobalOpt` ([ref. 30](references.md#refs)); otherwise the box
 pays for the negative curvature and the residual gradient, and the bound is
@@ -31,18 +122,6 @@ minimum without eliminating the circuit equations, through a penalty on them
 [Global lower bounds from local-solver multipliers](global_bound_method.md)
 derives this, works an example and reviews the literature.
 
-To keep the bound with the result, pass `global_bound=true` (or `:estimate`,
-`:verified`) to [`solve_opf`](@ref). The result then carries the bound as
-`result["global_bound"]`, and [`profile_solution`](@ref) reports it in its
-verdict as optimality evidence of tier `estimated_bound` or
-`producer_verified_bound`, after checking that the block names the result's
-case and objective and that its gap arithmetic holds; a bound above the
-candidate's objective is reported as such, not as closure
-([Verification report fields](@ref results-verification)). It is off by
-default: the bound costs about as much as the solve on mid-sized feeders, and
-at a default solver tolerance the multipliers are usually too loosely
-converged for the gap to close (see [Reading the result](#Reading-the-result)).
-
 ## Estimate and verified bound
 
 |  | `method = :estimate` (default) | `method = :verified` |
@@ -50,7 +129,7 @@ converged for the gap to close (see [Reading the result](#Reading-the-result)).
 | box propagation | Float64, widened by an allowance | rational, each side rounded outward |
 | Lagrangian | Float64 with rounding and underflow allowances ([ref. 43](references.md#refs)) | exact rationals |
 | affine elimination | a sparse QR proposes the basis; LU solve; error bound on the elimination from an approximate inverse (dense), or from comparison matrices and a norm estimate (sparse). Above `dense_limit` equalities a penalty route without a basis is tried first ([Large models](#Large-models)) | exact row reduction: no error term; inconsistent rows prove infeasibility, with the combination of rows exported as exact rationals (replayable) |
-| curvature | eigenvalue penalty; the eigensolver allowance is heuristic | diagonal shift ``S`` proposed on an exactly power-of-two-scaled copy (or, if that copy cannot be formed, an exact Gershgorin shift), proved by an exact LDLᵀ of ``M + \mathrm{diag}(S)`` with positive pivots; the bound uses componentwise radii, ``-\tfrac12 g^\top (M+S)^{-1} g - \tfrac12 \sum_i S_i \rho_i^2``. On each block it also tries an exact LDLᵀ of ``M_b`` with zero pivots: when that proves ``M_b \succeq 0`` with ``g_b`` in its range, the unconstrained minimum ``-\tfrac12 g_b^\top M_b^{+} g_b`` is a bound too, and the larger is kept (neither dominates: the shift uses the box), so a singular convex block need not pay a radius |
+| curvature | eigenvalue penalty; the eigensolver allowance is heuristic | diagonal shift ``S`` proposed on an exactly power-of-two-scaled copy (or, if that copy cannot be formed, an exact Gershgorin shift), proved by an exact LDLᵀ of ``M + S`` (``S`` diagonal) with positive pivots; the bound uses componentwise radii, ``-\tfrac12 g^\top (M+S)^{-1} g - \tfrac12 \sum_i S_i \rho_i^2``. On each block it also tries an exact LDLᵀ of ``M_b`` with zero pivots: when that proves ``M_b \succeq 0`` with ``g_b`` in its range, the unconstrained minimum ``-\tfrac12 g_b^\top M_b^{+} g_b`` is a bound too, and the larger is kept (neither dominates: the shift uses the box), so a singular convex block need not pay a radius |
 | result | estimate of a lower bound | lower bound on the optimum of the stored model, rounded down once |
 | scale | 9,374 variables in about a second (largest reduced ENWL feeder); 171,846 variables in two minutes where the penalty route applies ([Performance](#Performance)) | small models (`max_variables = 200` by default) |
 
@@ -98,10 +177,8 @@ gap against a verified bound proves the candidate infeasible.
 A loose bound has one of three causes, and `terms` tells them apart (see the
 gap decomposition in the [tech note, Section 4](@ref global-bound-method)).
 Loosely converged multipliers left on inactive limits show up as
-complementarity, which tight solver tolerances remove: on ENWL feeders it
-dominates at Ipopt `tol = 1e-6`, with relative gaps of 0.1–7 %, against
-1e-7 to 1e-5 at `tol = 1e-10` (measured with
-`scripts/global_bound/benchmark_enwl.jl --ipopt-tol`). Genuine negative curvature means these multipliers cannot
+complementarity, which tight solver tolerances remove
+([Solver tolerances](#Solver-tolerances)). Genuine negative curvature means these multipliers cannot
 certify the point, so a relaxation or a global solver is the next tool. A
 large radius comes from a weakly bounded coordinate, and the fix is to add the
 limits the equipment really has. Two generators on one bus without
@@ -169,9 +246,9 @@ Both figures are reported.
 
 ## Performance
 
-On the reduced ENWL feeders measured here the estimate takes between a
-quarter of the NLP solve's time and about ten times as long, and at most a
-few seconds. Measured with Ipopt at `tol = 1e-10`, per unit,
+On the five reduced ENWL feeders of the first table the estimate takes
+between a quarter of the NLP solve's time and about ten times as long, and at
+most 2.7 s. Measured with Ipopt at `tol = 1e-10`, per unit,
 `scripts/global_bound/benchmark_enwl.jl`; the last two rows were measured on
 2026-12-10 in one process, in both scenarios, while another job used one core
 of the machine, so they are indicative:
@@ -200,6 +277,49 @@ basis elimination alone (`full_space = :never`), the last the default:
 
 On a model with negative curvature the penalty route is an added cost;
 `full_space = :never` skips it.
+
+The sparse QR of the basis elimination runs on one BLAS thread: with several
+threads it stalled after an OPF solve on a 3,410-bus model. The bound sets
+the BLAS thread count of the whole Julia process to 1 for the duration of
+each QR and restores it afterward, so other tasks in the same process that use
+BLAS at that moment also run on one thread.
+
+## [Multiperiod models](@id global-bounds-multiperiod)
+
+[`solve_multiperiod_opf`](@ref) accepts the same `global_bound` keyword. The
+bound covers the whole horizon in one model, so the result carries it once,
+as `r["global_bound"]` with `"scope" => "joint"`: compare its `lower_bound`
+with `r["objective"]`, not with the cost of one period. The estimate is the
+method that applies: `global_bound = :verified` returns `"indeterminate"`
+(`W.GLOBAL.VERIFIED_TOO_LARGE`) on all but the smallest horizons. On the
+121-bus feeder of `bench/multiperiod.md` (recorded 2026-12-20, one thread),
+the bound adds 2.5 s to a 3.4 s call at 24 hourly periods and 10 s to a
+14.4 s call at 96 periods of 15 minutes. Where the periods are not coupled
+inside the factored block, the penalty route handles each period's part of
+that block separately; a model whose factored block is connected across
+periods costs more, and `diagnostics["full_space"]["factored_components"]`
+shows how many parts there were.
+
+## Limitations
+
+- Only a lower bound. The package computes no upper bound from a point
+  proved feasible, so it never certifies global optimality.
+- The default result is an estimate (`rigor = "estimate"`), computed in
+  Float64 with rounding allowances, not an outward-rounded enclosure. The
+  proved bound (`method = :verified`) is limited to small models
+  (`max_variables = 200` by default).
+- Under negative curvature of the Lagrangian the bound is usually too loose
+  to act on, at every model size measured
+  ([tech note, Section 10](@ref global-bound-method)).
+- Smooth droop encodings, integer variables and parameters are refused
+  ([Applicability](#Applicability)).
+- The basis elimination refuses models whose dense workspace exceeds
+  `max_workspace_bytes`; on such models the penalty route gives a bound only
+  where the Lagrangian has no negative curvature.
+- The package ships no convex relaxation (SDP, SOC or QC). Where the bound
+  does not close, a global solver or a relaxation built outside the package
+  is the next tool; the [tech note, Section 8](@ref global-bound-method)
+  compares the approaches.
 
 ## Applicability
 
@@ -260,9 +380,12 @@ too large, before anything large is allocated.
 
 See the [Finding-code reference](findings.md#GLOBAL-—-global-lower-bounds),
 and, for the evidence behind these methods, the records
-`global-bound-closed-form`, `global-bound-gurobi` and `global-bound-verified`
-in [Verification methods & evidence](validation.md). They compare the bounds
-with closed-form optima and with independent Gurobi global bounds.
+`global-bound-closed-form`, `global-bound-gurobi`, `global-bound-verified`,
+`global-bound-full-space-stage` and `global-bound-sparse-error-estimate` in
+[Verification methods & evidence](validation.md). They compare the bounds
+with closed-form optima, with independent Gurobi global bounds and with the
+basis elimination. [What to do with the result](#What-to-do-with-the-result)
+maps the common Findings to an action.
 
 ## Reference
 

@@ -3934,10 +3934,18 @@ end
         max_variables=200, shift_attempts=20,
         negative_curvature_tolerance=1e-9, full_space=:auto) -> OpfGlobalBound
 
-Numerical estimate of a lower bound on the **global** optimum of a solved OPF,
-from the local solution and its multipliers. No extra optimization solve is
-made. Use it to judge how much better than the solver's point any feasible
-point could be, as a diagnostic: the result carries `rigor = :estimate`.
+Return a lower bound on the **global** optimum of a solved OPF, computed
+from the local solution and its multipliers, in the objective's units. No
+extra optimization solve is made. Use it to judge how much better than the
+solver's point any feasible point could be. The default result is a
+numerical estimate (`rigor = :estimate`); `method = :verified` proves the
+bound in exact arithmetic on small models (`rigor = :verified`).
+
+The bound is only as tight as the multipliers: solve with Ipopt at
+`tol = 1e-10` and `bound_relax_factor = 0` before calling it. How to read the
+result and what to do when the gap does not close is in
+[Global lower bounds](@ref global-bounds); the derivation is in the
+[tech note](@ref global-bound-method).
 
 !!! warning "Experimental, not exported"
     Not part of the public API. Reach it as `BMOPFTools.bound_opf_global_optimum`; its contract may
@@ -4001,6 +4009,7 @@ which, with both values in `terms["lagrangian_bound"]` and
   (relative) below the candidate, and the larger of the two bounds is
   returned. `diagnostics["elimination"]` is `"full_space"` when the stage
   gave the result, and `diagnostics["full_space"]` describes the attempt.
+  Ignored with `method = :verified`.
 - `max_basic_size` — refuse (`:indeterminate`) models whose basic block is
   larger, to cap time and memory.
 - `max_workspace_bytes` — refuse models whose estimated dense workspace
@@ -4031,6 +4040,15 @@ positive semidefinite with the reduced gradient in its range (bound
 definite after its allowance and the coordinate occurs in no retained affine
 equality. Accepted coordinates are listed in
 `diagnostics["unboxed_nonbasic_accepted"]`.
+
+# Findings
+`E.GLOBAL.PROVEN_INFEASIBLE`, `I.GLOBAL.NOT_APPLICABLE`,
+`W.GLOBAL.UNBOXED_COORDINATE`, `W.GLOBAL.BASIS_UNVERIFIED`,
+`W.GLOBAL.BOUND_NOT_FINITE`, `W.GLOBAL.VERIFIED_TOO_LARGE`,
+`W.GLOBAL.CURVATURE_UNVERIFIED`, `W.GLOBAL.NO_CANDIDATE`,
+`W.GLOBAL.DUALS_UNAVAILABLE`, `I.GLOBAL.NEGATIVE_CURVATURE` and
+`I.GLOBAL.CANDIDATE_NOT_CONVERGED`, in the result's `findings`; see the
+[Finding-code reference](@ref "GLOBAL — global lower bounds").
 
 Call after `enforce_kcl!` (or `optimize_opf!`) and a solve, while the model is
 live: the result dictionary of `solve_opf` does not retain the model.

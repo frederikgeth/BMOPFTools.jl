@@ -259,7 +259,9 @@ migration records.
   multipliers as in [`BMOPFTools.bound_opf_global_optimum`](@ref); `:verified`
   asks for the exact-arithmetic path (small models). Off by default and
   experimental. [`profile_solution`](@ref) reports it as optimality evidence,
-  not as a certificate.
+  not as a certificate. The bound is only as tight as the multipliers: pass
+  `solver_options=("tol" => 1e-10, "bound_relax_factor" => 0.0)` or tighter
+  (see [Global lower bounds](@ref global-bounds)).
 - `operability` — `true` runs [`check_operability`](@ref) on the result and
   writes it to `result["operability"]`: whether the solved point is a locally
   isolated solution of the circuit equations with the dispatch held at its
