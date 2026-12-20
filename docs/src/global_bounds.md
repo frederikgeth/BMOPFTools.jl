@@ -347,30 +347,17 @@ component takes the smaller value; where both refuse, the result is
 `max_workspace_bytes` refuse models whose basic block or dense workspace is
 too large, before anything large is allocated.
 
-## Findings
+## Findings and evidence
 
-| Code | When |
-|---|---|
-| `E.GLOBAL.PROVEN_INFEASIBLE` | The stored model has no feasible point (impossible bounds, or contradictory equalities found exactly). |
-| `I.GLOBAL.NOT_APPLICABLE` | The model is outside the supported domain. |
-| `W.GLOBAL.UNBOXED_COORDINATE` | A free coordinate has no finite bound valid for every feasible point, and its curvature block could not be accepted without one. |
-| `W.GLOBAL.BASIS_UNVERIFIED` | The basic block failed its invertibility test, or the basic block or workspace exceeds its limit. For dependent basic columns the detail names the unselected rows and the columns that entered the basis on a small pivot. |
-| `W.GLOBAL.BOUND_NOT_FINITE` | A term of the bound is not finite. |
-| `W.GLOBAL.VERIFIED_TOO_LARGE` | The verified path was requested above `max_variables`. |
-| `W.GLOBAL.CURVATURE_UNVERIFIED` | No positive-definite shift was proved exactly (expected only with `shift_attempts = 0`). |
-| `W.GLOBAL.NO_CANDIDATE` | The model has no primal values. |
-| `W.GLOBAL.DUALS_UNAVAILABLE` | Zero multipliers were used, or non-finite duals were replaced by zero. |
-| `I.GLOBAL.NEGATIVE_CURVATURE` | The reduced Lagrangian Hessian has negative curvature. |
-| `I.GLOBAL.CANDIDATE_NOT_CONVERGED` | The solver did not report a locally optimal status. |
-
-See the [Finding-code reference](findings.md#GLOBAL-—-global-lower-bounds),
-and, for the evidence behind these methods, the records
+Every `GLOBAL` Finding is defined in the
+[Finding-code reference](findings.md#GLOBAL-—-global-lower-bounds);
+[What to do with the result](#What-to-do-with-the-result) maps the common
+ones to an action. The evidence behind the methods is in the records
 `global-bound-closed-form`, `global-bound-gurobi`, `global-bound-verified`,
-`global-bound-full-space-stage` and `global-bound-sparse-error-estimate` in
-[Verification methods & evidence](validation.md). They compare the bounds
+`global-bound-full-space-stage` and `global-bound-sparse-error-estimate` of
+[Verification methods & evidence](validation.md), which compare the bounds
 with closed-form optima, with independent Gurobi global bounds and with the
-basis elimination. [What to do with the result](#What-to-do-with-the-result)
-maps the common Findings to an action.
+basis elimination.
 
 ## Reference
 
