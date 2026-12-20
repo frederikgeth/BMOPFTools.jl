@@ -306,7 +306,8 @@ function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
         # the neutral floats, phase-to-ground otherwise -- the sequence terms'
         # reference). The mean of magnitudes has no squared form, so the
         # magnitudes are variables, shared with every other part of the model
-        # that reads the same terminal pair (voltage_magnitude.jl). Each limit
+        # that takes a magnitude variable for the same terminal pair
+        # (voltage_magnitude.jl). Each limit
         # is then six linear rows, (1 − u)·m̄ <= m_k <= (1 + u)·m̄. The ratio
         # is invariant under uniform scaling: `u` needs no per-unit conversion.
         if length(seq_phases) == 3

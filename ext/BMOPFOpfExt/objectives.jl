@@ -1430,13 +1430,19 @@ end
     BMOPFTools.opf_report_lvur(ctx, bus; percent=true) -> Float64
     BMOPFTools.opf_report_pvur(ctx, bus; percent=true) -> Float64
 
-Solved line or phase voltage unbalance rate at a three-phase `bus`, as a
-percentage by default: the largest deviation of the three line-to-line (LVUR)
-or phase (PVUR) voltage magnitudes from their mean, divided by the mean. PVUR
-uses phase-to-neutral voltages where the bus neutral floats and phase-to-ground
-voltages otherwise, as the sequence terms do. Computed from the solved phasors,
-so it works whether or not the bus carries `lvur_max`/`pvur_max`.
-Dimensionless, so it is identical in both unit modes.
+Return the solved line or phase voltage unbalance rate at `bus`, as a
+percentage by default (`percent=false` gives the ratio).
+
+The rate is the largest deviation of the three line-to-line (LVUR) or phase
+(PVUR) voltage magnitudes from their mean, divided by the mean. PVUR uses
+phase-to-neutral voltages where the bus neutral floats and phase-to-ground
+voltages otherwise, as the sequence terms do. The value is computed from the
+solved phasors, so the bus need not carry `lvur_max`/`pvur_max`, and it is the
+same in both unit modes.
+
+Domain: a bus with exactly three phase terminals; any other bus throws an
+`ArgumentError`. A zero mean magnitude throws an `ErrorException`. See
+[Choosing an objective](@ref objectives) for how LVUR, PVUR and VUF differ.
 """
 BMOPFTools.opf_report_lvur(ctx::OpfContext, bus::AbstractString; percent::Bool = true) =
     _report_unbalance_rate(ctx, bus, :lvur, percent)
@@ -1444,7 +1450,8 @@ BMOPFTools.opf_report_lvur(ctx::OpfContext, bus::AbstractString; percent::Bool =
 """
     BMOPFTools.opf_report_pvur(ctx, bus; percent=true) -> Float64
 
-Solved phase voltage unbalance rate at `bus`; see [`opf_report_lvur`](@ref).
+Return the solved phase voltage unbalance rate at `bus`; see
+[`opf_report_lvur`](@ref).
 """
 BMOPFTools.opf_report_pvur(ctx::OpfContext, bus::AbstractString; percent::Bool = true) =
     _report_unbalance_rate(ctx, bus, :pvur, percent)
