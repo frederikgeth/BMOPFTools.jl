@@ -297,7 +297,10 @@ source on each of them. Those pages end with a References section; the
     greater than 3 and R0/X1 not greater than 1), 1.4.3.1 (high-resistance
     grounding: resistor current equal to or slightly greater than the total
     charging current, typically 10 A or less) and 1.4.3.2 (low-resistance
-    grounding: between 100 A and 1000 A, 400 A typical).
+    grounding: between 100 A and 1000 A, 400 A typical). The limit of
+    high-resistance grounding to systems of the 5 kV class and below, set by
+    their charging current, is read in equipment makers' application notes,
+    not in the standard.
 84. Electricity North West, ES333 *Earthing Design for 6.6/11 kV Substations*,
     issue 2, December 2018, 6.2, 6.4 and 11.5.1 (a separate low-voltage earth
     of 20 ohms or less in accordance with ENA ER G12; combined HV and LV
@@ -310,7 +313,8 @@ source on each of them. Those pages end with a References section; the
     electrode values: combined HV and LV earths at most 1 ohm; HV electrode
     at most 30 ohms for pole-top transformers up to 315 kVA and pad-mounts up
     to 160 kVA, 10 ohms for larger pad-mounts; to be replaced by risk-based
-    design under AS/NZS 7000 and AS 2067).
+    design under AS/NZS 7000 and AS 2067). The `western_power_2018` profile
+    compares only the 1 ohm combined value.
 87. Stromnetz Berlin, Richtlinie VN 37 *Erdung*, February 2016 (the total
     earthing impedance of TN-C low-voltage networks does not exceed 2 ohms;
     an operator rule, not a current DIN VDE requirement).
