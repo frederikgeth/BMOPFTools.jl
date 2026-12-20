@@ -52,6 +52,20 @@ end
         @test tie["dissipated_w"] ≈ 0.5^2 * 12 rtol=RTOL_IDENTITY
     end
 
+    @testset "a shunt on a phase conductor is not an earthing electrode" begin
+        # A single-phase capacitor sees the full phase voltage by design: it
+        # is counted, and neither listed nor reported.
+        net = _ets_net()
+        net["shunt"]["cap"] = Dict{String,Any}("bus" => "b1", "terminal_map" => ["a"],
+            "G_1_1" => 0.0, "B_1_1" => 1e-3)
+        findings, summary = _fccs_profile(net, _ets_result(1.0))
+        et = summary["earth_ties"]
+        @test et["n_ties"] == 1 && et["n_phase_terminal_ties"] == 1
+        @test only(et["ties"])["terminal_role"] == "neutral"
+        @test et["max_voltage_ratio"] ≈ 1 / 230 rtol=RTOL_IDENTITY
+        @test !_fccs_has(findings, code)
+    end
+
     @testset "nothing to assess" begin
         # No finite tie: the fixture's only earth is the perfect source neutral.
         net = _ets_net(); delete!(net, "shunt")

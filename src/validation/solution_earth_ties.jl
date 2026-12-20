@@ -16,10 +16,15 @@ every finite earth tie of `net` at the voltages in `bus_res`. Raises
 `W.SOL.EARTH_VOLTAGE_RISE` when the voltage across a tie exceeds `rise_max`
 times the nominal voltage of its bus. Ties whose terminal has no reported
 voltage, or whose bus has no nominal voltage, are counted and not assessed.
+
+A one-terminal shunt on a phase conductor (a single-phase capacitor, the
+insulation monitor of an unearthed system) carries the phase voltage by
+design. It is counted in `n_phase_terminal_ties` and left out.
 """
 function _check_earth_tie_solution!(findings::Vector{Finding}, net::Dict{String,Any},
                                     bus_res::AbstractDict; rise_max::Real)
     out = Dict{String,Any}("status" => "not_assessed", "n_ties" => 0, "n_unassessed" => 0,
+        "n_phase_terminal_ties" => 0,
         "ties" => Dict{String,Any}[], "max_current_a" => nothing, "max_voltage_v" => nothing,
         "max_voltage_ratio" => nothing, "dissipated_w" => nothing)
     ep = _with_analysis_memo() do
@@ -30,6 +35,10 @@ function _check_earth_tie_solution!(findings::Vector{Finding}, net::Dict{String,
     ties = Dict{String,Any}[]
     for p in ep["points"]
         p["kind"] == "finite" || continue
+        if p["terminal_role"] == "phase"
+            out["n_phase_terminal_ties"] += 1
+            continue
+        end
         t_res = get(bus_res, p["bus"], nothing)
         rec = t_res isa AbstractDict ? get(t_res, p["terminal"], nothing) : nothing
         vm = rec isa AbstractDict ? get(rec, "vm", nothing) : nothing
@@ -43,7 +52,7 @@ function _check_earth_tie_solution!(findings::Vector{Finding}, net::Dict{String,
         loss = vm^2 * p["r_ohm"] / z^2
         u0 = p["nominal_v"]
         push!(ties, Dict{String,Any}("bus" => p["bus"], "terminal" => p["terminal"],
-            "role" => p["role"], "impedance_ohm" => z, "voltage_v" => Float64(vm),
+            "terminal_role" => p["terminal_role"], "role" => p["role"], "impedance_ohm" => z, "voltage_v" => Float64(vm),
             "current_a" => current, "dissipated_w" => loss, "nominal_v" => u0,
             "voltage_ratio" => u0 === nothing ? nothing : vm / u0))
     end
