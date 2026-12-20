@@ -1,5 +1,3 @@
-### Changed
-
 - `bound_opf_global_optimum` (`:estimate`): a coordinate that occurs in no
   retained affine row and in no term of the Lagrangian (an inactive slack, a
   variable a hook adds and leaves unused) no longer needs a box. Before, one
