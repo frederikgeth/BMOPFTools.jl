@@ -199,6 +199,8 @@ values from a standard, and apply unchanged at every voltage level.
 | `provenance.earthing.weak_reference_rating_fraction` | `1e-5` | float | ratio | Reports an island without line capacitance or any other reference whose earth ties carry less than this fraction of the infeed transformer's rated current. | `W.PROV.EARTH_WEAK_REFERENCE` | `analyze`, `provenance_analysis` |
 | `provenance.earthing.dominant_return_share` | `0.333` | float | fraction | Reports a multi-earthed conductor section in which more than this share of a unit return current leaves through earth. | `I.PROV.EARTH_RETURN_DOMINANT` | `analyze`, `provenance_analysis` |
 | `provenance.earthing.resonance_band` | `2` | float | ratio | Reports an inductive earth tie whose reactance times the island's line susceptance lies within this factor of one. | `I.PROV.EARTH_NEAR_RESONANT` | `analyze`, `provenance_analysis` |
+| `provenance.earthing.profile` | `""` | string | — | Design-practice profile to compare earth values with: a key of `provenance.earthing.profiles`, or an empty string for none. An unknown name is an error. | `I.PROV.EARTH_OUTSIDE_PROFILE` | `analyze`, `provenance_analysis` |
+| `provenance.earthing.profiles` | `nec_nesc_made_electrode`, `ena_g12_pme`, `western_power_2018`, `stromnetz_berlin_vn37`, `ieee_142_resistance` | table | — | Bands of published earthing practice by profile name, each with the source it was read from. Add a table to define your own; its bands are checked when the profile is selected, not by `load_config`. | `I.PROV.EARTH_OUTSIDE_PROFILE` | `analyze`, `provenance_analysis` |
 
 ## `[augment]`: Augmentation
 
@@ -290,6 +292,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `I.PROV.DSS_DEFAULT_PF` | `provenance.dss_defaults.pf` |
 | `I.PROV.DSS_DEFAULT_XFMR` | `provenance.dss_defaults.xhl_pu`, `provenance.dss_defaults.rw_pu` |
 | `I.PROV.EARTH_NEAR_RESONANT` | `provenance.earthing.resonance_band` |
+| `I.PROV.EARTH_OUTSIDE_PROFILE` | `provenance.earthing.profile`, `provenance.earthing.profiles` |
 | `I.PROV.EARTH_RETURN_DOMINANT` | `provenance.earthing.dominant_return_share` |
 | `I.PROV.LINE_SWITCH_LIKE` | `provenance.switch_like.z_per_m`, `provenance.switch_like.z_total` |
 | `I.SOL.ANGLE_ACTIVE` | `solution.active_fraction` |
@@ -749,6 +752,49 @@ weak_reference_charging_ratio  = 1.0     # island charging current / prospective
 weak_reference_rating_fraction = 1e-5    # prospective tie current / infeed transformer rated current
 dominant_return_share        = 0.333   # share of a unit return current that leaves through earth
 resonance_band               = 2.0     # tie reactance within this factor of 1/(line susceptance)
+# Design-practice profile: the name of a table of `profiles` below, or "" for
+# none (the default). A profile compares earth values with bands taken from
+# one published practice; a value outside a band raises
+# I.PROV.EARTH_OUTSIDE_PROFILE (INFO). No profile is inferred from the case.
+profile = ""
+
+# Each band selects earth points (scope "point": by role, terminal_role and
+# the nominal-voltage range v_min..v_max in volts to the reference) or
+# conductor sections (scope "section"), names a quantity of the `earth_points`
+# record, and lists the allowed [min, max] intervals. `source` says where the
+# figure was read. The published figures are upper limits or typical ranges;
+# none gives a lower limit for an electrode, so a profile does not report a
+# value that is too small. Add a table to define your own practice.
+[provenance.earthing.profiles.nec_nesc_made_electrode]
+description = "North American practice for a made electrode: 25 Ω is the value above which a single electrode is supplemented."
+bands = [
+  { scope = "point", role = "any", quantity = "impedance_ohm", allowed = [[0.0, 25.0]], source = "NFPA 70 (NEC) 2023, 250.53(A)(2) Exception: a single rod, pipe or plate electrode of 25 ohms or less needs no supplemental electrode (read as quoted by EC&M). IEEE C2 (NESC) 2007, Rule 096D: individual made electrode of a single-grounded system not more than 25 ohms where practical (read in IAEI Magazine, July 2006)." },
+]
+
+[provenance.earthing.profiles.ena_g12_pme]
+description = "United Kingdom protective multiple earthing: 20 Ω for the low-voltage neutral earth."
+bands = [
+  { scope = "point", role = "transformer", v_max = 1000.0, quantity = "impedance_ohm", allowed = [[0.0, 20.0]], source = "Electricity North West ES333 issue 2 (2018), 6.4 and 11.5.1: a separate LV earth of 20 ohms or less, in accordance with ENA ER G12." },
+  { scope = "section", v_max = 1000.0, quantity = "parallel_earth_ohm", allowed = [[0.0, 20.0]], source = "ENA ER G12/4: 20 ohms for the resistance of the combined neutral and earth conductor to earth (read in IET Wiring Matters 84, March 2021)." },
+]
+
+[provenance.earthing.profiles.western_power_2018]
+description = "Prescribed electrode values of one Australian distributor, which it describes as being replaced by risk-based design under AS/NZS 7000 and AS 2067."
+bands = [
+  { scope = "point", role = "transformer", quantity = "impedance_ohm", allowed = [[0.0, 30.0]], source = "Western Power, FAQ on Earthing Standards (2018): HV electrode at most 30 ohms for pole-top transformers up to 315 kVA and pad-mounts up to 160 kVA, 10 ohms for larger pad-mounts; combined HV and LV earths at most 1 ohm." },
+]
+
+[provenance.earthing.profiles.stromnetz_berlin_vn37]
+description = "One German network operator's limit on the total earthing impedance of a TN-C low-voltage network. It is operator practice, not a current DIN VDE requirement."
+bands = [
+  { scope = "section", v_max = 1000.0, quantity = "parallel_earth_ohm", allowed = [[0.0, 2.0]], source = "Stromnetz Berlin, Richtlinie VN 37 (2016): the total earthing impedance of TN-C low-voltage networks does not exceed 2 ohms." },
+]
+
+[provenance.earthing.profiles.ieee_142_resistance]
+description = "Resistance grounding of a medium-voltage star point: high-resistance (10 A or less) or low-resistance (100 A to 1000 A)."
+bands = [
+  { scope = "point", role = "transformer", v_min = 1000.0, resistive_only = true, quantity = "prospective_current_a", allowed = [[0.0, 10.0], [100.0, 1000.0]], source = "IEEE Std 142-2007, 1.4.3.1 (high-resistance grounding: fault current typically 10 A or less) and 1.4.3.2 (low-resistance grounding: between 100 A and 1000 A, 400 A typical)." },
+]
 
 # ---------------------------------------------------------------------------
 # Augmentation: voltage-level snapping  (augmentation/voltage_bounds.jl)

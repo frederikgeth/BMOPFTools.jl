@@ -501,6 +501,10 @@ function _earth_points(net::Dict{String,Any}, vl::AbstractDict)::Dict{String,Any
         sbuses = sort!(unique!([v[1] for v in nodes]))
         levels = sort!(unique!([round(v; sigdigits=6) for v in nominal.(sbuses) if !isnan(v)]))
         n_perfect = count(t -> t["perfect"], values(local_ties))
+        # Every earth of the section in parallel, as seen from the conductor
+        # when its own impedance is neglected.
+        parallel = n_perfect > 0 ? 0.0 :
+            _finite_or_nothing(inv(abs(sum(t["y"] for t in values(local_ties)))))
         push!(sections, Dict{String,Any}(
             "id" => length(sections) + 1,
             "buses" => sbuses, "n_buses" => length(sbuses), "n_nodes" => length(nodes),
@@ -508,6 +512,7 @@ function _earth_points(net::Dict{String,Any}, vl::AbstractDict)::Dict{String,Any
             "regime" => length(local_ties) >= 2 ? "multi" : "single",
             "nominal_v_levels" => levels, "bonded_across_levels" => length(levels) > 1,
             "impedance_complete" => complete,
+            "parallel_earth_ohm" => parallel,
             "earth_return_share" => share, "earth_return_status" => share_status))
         sec_index[r] = length(sections)
     end
@@ -795,4 +800,128 @@ function _check_earth_magnitudes!(findings::Vector{Finding}, net::Dict{String,An
         hits["I.PROV.EARTH_VALUE_NO_EFFECT"] = no_effect
     end
     hits
+end
+
+# ---------------------------------------------------------------------------
+# Opt-in design-practice profiles
+# ---------------------------------------------------------------------------
+
+const _EARTH_BAND_POINT_QUANTITIES = ("impedance_ohm", "r_ohm", "prospective_current_a",
+    "prospective_current_ratio", "conductor_ratio")
+const _EARTH_BAND_SECTION_QUANTITIES = ("parallel_earth_ohm", "earth_return_share")
+const _EARTH_BAND_ROLES = ("any", "source", "transformer", "customer", "network")
+
+# The bands of the selected profile, checked, or `nothing` when none is
+# selected. Throws an `ArgumentError` that names the offending key.
+function _earthing_profile(cfg::AbstractDict)
+    name = get(cfg, "profile", "")
+    name isa AbstractString || throw(ArgumentError(
+        "invalid BMOPFTools configuration:\n  - `provenance.earthing.profile` must be a string, got $(repr(name))"))
+    isempty(name) && return nothing
+    profiles = get(cfg, "profiles", Dict{String,Any}())
+    profile = profiles isa AbstractDict ? get(profiles, name, nothing) : nothing
+    profile isa AbstractDict || throw(ArgumentError(
+        "invalid BMOPFTools configuration:\n  - `provenance.earthing.profile` names " *
+        "$(repr(name)), which is not a table of `provenance.earthing.profiles` " *
+        "(available: $(join(sort!(collect(string.(keys(profiles)))), ", ")))"))
+    raw = get(profile, "bands", nothing)
+    path = "provenance.earthing.profiles.$name.bands"
+    bad(k, why) = throw(ArgumentError("invalid BMOPFTools configuration:\n  - `$path[$k]` $why"))
+    raw isa AbstractVector && !isempty(raw) || throw(ArgumentError(
+        "invalid BMOPFTools configuration:\n  - `$path` must be a non-empty array of tables"))
+    bands = NamedTuple[]
+    for (k, b) in enumerate(raw)
+        b isa AbstractDict || bad(k, "must be a table")
+        extra = setdiff(string.(keys(b)), ("scope", "role", "terminal_role", "quantity", "allowed",
+            "v_min", "v_max", "resistive_only", "source"))
+        isempty(extra) || bad(k, "has unknown key(s) $(join(sort!(extra), ", "))")
+        scope = get(b, "scope", "point")
+        scope in ("point", "section") || bad(k, "`scope` must be \"point\" or \"section\"")
+        quantity = get(b, "quantity", nothing)
+        quantity in (scope == "point" ? _EARTH_BAND_POINT_QUANTITIES : _EARTH_BAND_SECTION_QUANTITIES) ||
+            bad(k, "`quantity` $(repr(quantity)) is not a $scope quantity")
+        role = get(b, "role", "any")
+        role in _EARTH_BAND_ROLES || bad(k, "`role` must be one of $(join(_EARTH_BAND_ROLES, ", "))")
+        scope == "section" && role != "any" && bad(k, "a section band has no `role`")
+        tr = get(b, "terminal_role", "neutral")
+        tr in ("any", "neutral", "phase") || bad(k, "`terminal_role` must be any, neutral or phase")
+        allowed = get(b, "allowed", nothing)
+        allowed isa AbstractVector && !isempty(allowed) &&
+            all(r -> r isa AbstractVector && length(r) == 2 && all(x -> x isa Real && !isnan(x), r) &&
+                     r[1] <= r[2], allowed) ||
+            bad(k, "`allowed` must be a non-empty array of [min, max] pairs")
+        vmin = get(b, "v_min", 0.0); vmax = get(b, "v_max", Inf)
+        vmin isa Real && vmax isa Real && 0 <= vmin <= vmax || bad(k, "needs 0 <= `v_min` <= `v_max`")
+        resistive = get(b, "resistive_only", false)
+        resistive isa Bool || bad(k, "`resistive_only` must be true or false")
+        src = get(b, "source", "")
+        src isa AbstractString || bad(k, "`source` must be a string")
+        push!(bands, (scope=String(scope), role=String(role), terminal_role=String(tr),
+            quantity=String(quantity), allowed=[(Float64(r[1]), Float64(r[2])) for r in allowed],
+            v_min=Float64(vmin), v_max=Float64(vmax), resistive_only=resistive, source=String(src)))
+    end
+    (name=String(name), bands=bands)
+end
+
+"""
+    _check_earth_profile!(findings, ep; cfg) -> Vector
+
+Compare the earth points with the bands of the design-practice profile named
+by `provenance.earthing.profile`, and raise `I.PROV.EARTH_OUTSIDE_PROFILE` for
+the values outside them. With no profile selected (the default) nothing is
+compared. A band is a statement of one practice, cited in its `source`; a
+value outside it is not a classification of the earthing system.
+"""
+function _check_earth_profile!(findings::Vector{Finding}, ep::AbstractDict;
+                               cfg::AbstractDict=_earthing_cfg())
+    profile = _earthing_profile(cfg)
+    out = Dict{String,Any}[]
+    (profile === nothing || ep["status"] != "assessed") && return out
+    inside(v, allowed) = any(r -> r[1] <= v <= r[2], allowed)
+    section_levels = Dict(s["id"] => s["nominal_v_levels"] for s in ep["sections"])
+    for band in profile.bands
+        ranges = [[r[1], r[2]] for r in band.allowed]
+        if band.scope == "point"
+            for p in ep["points"]
+                p["kind"] == "finite" || continue
+                band.role == "any" || p["role"] == band.role || continue
+                band.terminal_role == "any" || p["terminal_role"] == band.terminal_role || continue
+                u0 = p["nominal_v"]
+                u0 !== nothing && band.v_min <= u0 <= band.v_max || continue
+                band.resistive_only && abs(p["x_ohm"]) > abs(p["r_ohm"]) && continue
+                v = p[band.quantity]
+                v === nothing && continue
+                inside(v, band.allowed) && continue
+                push!(out, Dict{String,Any}("scope" => "point", "bus" => p["bus"],
+                    "terminal" => p["terminal"], "role" => p["role"], "nominal_v" => u0,
+                    "quantity" => band.quantity, "value" => v, "allowed" => ranges,
+                    "source" => band.source))
+            end
+        else
+            for s in ep["sections"]
+                levels = section_levels[s["id"]]
+                isempty(levels) && continue
+                band.v_min <= maximum(levels) <= band.v_max || continue
+                v = s[band.quantity]
+                v === nothing && continue
+                inside(v, band.allowed) && continue
+                push!(out, Dict{String,Any}("scope" => "section", "section" => s["id"],
+                    "buses" => first(s["buses"], _EARTH_FINDING_EXAMPLES), "n_buses" => s["n_buses"],
+                    "nominal_v" => maximum(levels), "quantity" => band.quantity, "value" => v,
+                    "allowed" => ranges, "source" => band.source))
+            end
+        end
+    end
+    isempty(out) && return out
+    label(d) = d["scope"] == "point" ? "$(d["bus"]).$(d["terminal"])" : "section $(d["section"])"
+    labels = join((label(d) * " ($(d["quantity"]) = $(round(d["value"]; sigdigits=4)))"
+                   for d in first(out, 5)), ", ")
+    length(out) > 5 && (labels *= ", …")
+    push!(findings, Finding(INFO, "I.PROV.EARTH_OUTSIDE_PROFILE", :provenance, :network, nothing,
+        "$(length(out)) earth value(s) are outside the bands of the configured design-practice " *
+        "profile `$(profile.name)`: $labels. Each band cites its source in the detail. Check " *
+        "the value, or the choice of profile if the network follows another practice.",
+        Dict{String,Any}("profile" => profile.name, "n" => length(out),
+            "values" => first(out, _EARTH_FINDING_EXAMPLES))))
+    out
 end
