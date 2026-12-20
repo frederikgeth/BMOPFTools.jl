@@ -1,8 +1,8 @@
 # analysis/provenance/earth_points.jl
 #
-# One record per terminal that the case ties to the earth reference, with the
+# One record per terminal that the case ties to the ground reference, with the
 # size of the tie expressed in quantities that do not depend on the voltage
-# level: prospective current against a transformer rating, electrode impedance
+# level: nominal tie current against a transformer rating, electrode impedance
 # against the conductor that parallels it, and electrode current against the
 # capacitive charging current of the island.
 #
@@ -313,7 +313,7 @@ _finite_or_nothing(x) = x isa Real && isfinite(x) ? Float64(x) : nothing
 """
     _earth_points(net, voltage_levels) -> Dict
 
-Describe every terminal the case ties to the earth reference. `points` holds
+Describe every terminal the case ties to the ground reference. `points` holds
 one record per (bus, terminal); `sections` one per conductor section that
 reaches an earth; `by_role` the spread of finite impedances per role.
 
@@ -539,7 +539,7 @@ function _earth_points(net::Dict{String,Any}, vl::AbstractDict)::Dict{String,Any
             "n_section_earth_points" => sec["n_earth_points"],
             "n_island_earth_points" => n_island,
             "nominal_v" => _finite_or_nothing(u0))
-        for k in ("r_ohm", "x_ohm", "impedance_ohm", "prospective_current_a", "prospective_current_ratio",
+        for k in ("r_ohm", "x_ohm", "impedance_ohm", "nominal_tie_current_a", "nominal_tie_current_ratio",
                   "reference_rating_va", "reference_transformer", "nearest_earth_path_ohm",
                   "conductor_ratio", "charging_current_a", "charging_ratio",
                   "unit_return_current_share")
@@ -559,11 +559,11 @@ function _earth_points(net::Dict{String,Any}, vl::AbstractDict)::Dict{String,Any
             path isa Real && isfinite(path) && path > 0 && (p["conductor_ratio"] = zabs / path)
             p["charging_ratio"] = _finite_or_nothing(bsum * zabs)
             if !isnan(u0)
-                p["prospective_current_a"] = u0 / zabs
+                p["nominal_tie_current_a"] = u0 / zabs
                 ref = get(rating, k, nothing)
                 if ref !== nothing
                     p["reference_rating_va"] = ref[1]; p["reference_transformer"] = ref[3]
-                    p["prospective_current_ratio"] = _finite_or_nothing(u0 / zabs / ref[2])
+                    p["nominal_tie_current_ratio"] = _finite_or_nothing(u0 / zabs / ref[2])
                 end
             end
         end
