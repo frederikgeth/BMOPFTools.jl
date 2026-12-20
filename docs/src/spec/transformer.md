@@ -153,6 +153,7 @@ the table summarizes what the engine does.
 
 | Case | Engine behavior | Finding |
 |---|---|---|
+| No leakage reactance field on a two-bus isolating subtype | Read as zero: ideal coupling, as for explicit zero leakage | `W.DOM.XFMR_LEAKAGE_ABSENT` |
 | All leakage zero | Ideal coupling: the voltage rows become exact ratios; no admittance is inverted (see [Zero-impedance transformers](#Zero-impedance-(ideal)-transformers)) | `I.DOM.XFMR_IDEAL` |
 | An ideal row implied by other ideal elements or fixed voltages | The OPF build refuses the case | `E.INT.IDEAL_LOOP` |
 | Very small nonzero leakage | Built as given | `W.DOM.XFMR_LOW_IMPEDANCE` |
@@ -179,7 +180,7 @@ check transformer data and the transformer model are:
 | `E.DOM.XFMR_VREF_INVALID` | E | Nonpositive nominal voltage |
 | `E.DOM.XFMR_NEUTRAL_UNSUPPORTED` | E | Neutral grounding impedance where no neutral can be grounded |
 | `E.DOM.XFMR_TAP_BOUNDS_INVALID`, `I.DOM.XFMR_TAP_FIXED_AT_BOUND` | E, I | Tap bounds that are not a valid range, or equal bounds |
-| `I.DOM.XFMR_IDEAL`, `W.DOM.XFMR_LOW_IMPEDANCE` | I, W | Zero or very small leakage |
+| `I.DOM.XFMR_IDEAL`, `W.DOM.XFMR_LOW_IMPEDANCE`, `W.DOM.XFMR_LEAKAGE_ABSENT` | I, W, W | Zero, very small or absent leakage |
 | `W.DOM.XFMR_X_NONINDUCTIVE`, `W.DOM.XFMR_X_NOT_PSD` | W | Negative reactance, or a leakage reactance matrix that is not positive semidefinite |
 | `W.DOM.XFMR_RATIO_OOB`, `W.DOM.XFMR_REVERSED`, `W.DOM.XFMR_STEP_UP`, `W.VOLT.XFMR_RATIO` | W | Ratio or orientation inconsistent with the network |
 | `W.SPEC.XFMR_TMAP_ARITY` | W | Terminal-map length differs from the subtype's arity |
