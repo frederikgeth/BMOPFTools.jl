@@ -132,6 +132,23 @@ const EARTH_SHARE_RTOL = 1e-8
         @test _ep_point(ep, "lat")["prospective_current_a"] ≈ 7200 / 25 rtol=RTOL_IDENTITY
     end
 
+    @testset "earth return: earths joined by devices, not by a conductor" begin
+        # Single-wire earth return: one phase conductor, and at each bus a
+        # winding from it to a separately earthed terminal. The sections hold
+        # one earth each; the island holds several.
+        swer = from_dss(joinpath(@__DIR__, "data", "SWER", "Master.dss"))
+        ep = _ep(swer)
+        for bus in ("swer_0", "swer_1", "swer_2")
+            p = _ep_point(ep, bus)
+            @test p["regime"] == "earth_return" && p["n_section_earth_points"] == 1
+            @test p["n_island_earth_points"] >= 3
+            @test p["conductor_ratio"] === nothing
+        end
+        # A service neutral with its own island and one earth stays single.
+        @test _ep_point(ep, "lv_1")["regime"] == "single"
+        @test _ep_point(_ep(_ep_case("na_mgn_split_phase")), "svc")["regime"] == "single"
+    end
+
     @testset "charging current of an unearthed island" begin
         # 80 m of cable with 50 nS/m per phase at each end: 6 · 50e-9 · 80 S.
         net = _ep_case("it_delta_island_capacitive")

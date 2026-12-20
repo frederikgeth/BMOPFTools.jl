@@ -307,7 +307,10 @@ reaches an earth; `by_role` the spread of finite impedances per role.
 A point's `role` is read from what is connected at its terminal: `source`,
 `transformer`, `customer` (a load, generator or IBR), otherwise `network`.
 Its `regime` is `multi` when its conductor section reaches another earth
-point and `single` otherwise. Metrics that cannot be computed are `nothing`.
+point, `earth_return` when it does not but another section of the same
+galvanic island is earthed (devices then drive current through earth, as in a
+single-wire earth-return system), and `single` otherwise. Metrics that cannot
+be computed are `nothing`.
 """
 function _earth_points(net::Dict{String,Any}, vl::AbstractDict)::Dict{String,Any}
     out = Dict{String,Any}("status" => "assessed", "points" => Dict{String,Any}[],
@@ -491,6 +494,13 @@ function _earth_points(net::Dict{String,Any}, vl::AbstractDict)::Dict{String,Any
     # --- per point ---
     term_role(t) = t in roles.neutral ? "neutral" : t in roles.phase ? "phase" :
                    t in roles.earth ? "earth" : "unknown"
+    # Earth points of other conductor sections in the same galvanic island are
+    # joined to this one through devices: the earth then carries their current.
+    island_points = Dict{Int,Int}()
+    for key in tie_keys
+        k = get(island_of, key[1], 0)
+        island_points[k] = get(island_points, k, 0) + 1
+    end
     for key in tie_keys
         t = ties[key]; bus, term = key
         sec = sections[sec_index[section_of[key]]]
@@ -501,10 +511,13 @@ function _earth_points(net::Dict{String,Any}, vl::AbstractDict)::Dict{String,Any
                "customer" in kinds ? "customer" : "network"
         u0 = nominal(bus)
         isnan(u0) && !isempty(sec["nominal_v_levels"]) && (u0 = maximum(sec["nominal_v_levels"]))
+        n_island = get(island_points, get(island_of, bus, 0), 1)
+        regime = sec["regime"] == "multi" ? "multi" : n_island > 1 ? "earth_return" : "single"
         p = Dict{String,Any}("bus" => bus, "terminal" => term, "terminal_role" => term_role(term),
             "kind" => t["perfect"] ? "perfect" : "finite", "role" => role,
-            "sources" => t["sources"], "section" => sec["id"], "regime" => sec["regime"],
+            "sources" => t["sources"], "section" => sec["id"], "regime" => regime,
             "n_section_earth_points" => sec["n_earth_points"],
+            "n_island_earth_points" => n_island,
             "nominal_v" => _finite_or_nothing(u0))
         for k in ("r_ohm", "x_ohm", "impedance_ohm", "prospective_current_a", "prospective_current_ratio",
                   "reference_rating_va", "reference_transformer", "nearest_earth_path_ohm",
