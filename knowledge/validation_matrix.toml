@@ -1623,6 +1623,8 @@ id = "unbalance-rate-limits-bind"
 test = "test/unbalance_rate_limit_tests.jl"
 testsets = [
   "a limit below the free optimum binds (PVUR, LVUR; SI and per unit)",
+  "floating neutral: a PVUR limit binds on phase-to-neutral",
+  "lvur_max = 0 forces equal line magnitudes",
   "pvur_max = 0 forces equal phase magnitudes",
   "floating neutral: PVUR is phase-to-neutral",
 ]

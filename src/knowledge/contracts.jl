@@ -2400,7 +2400,7 @@ function check_claimed_solution_validity(
     if isempty(blocking) && any(f -> f.code in ("W.SOL.VUF_UNDEFINED", "W.SOL.LIMIT_UNASSESSED"), report.findings)
         return _claimed_solution_refusal(
             :indeterminate, "W.CONTRACT.SOLUTION_VALIDATION_INDETERMINATE", WARNING,
-            "Claimed-solution validity is indeterminate: a declared sequence limit could not be assessed.",
+            "Claimed-solution validity is indeterminate: a declared sequence or unbalance-rate limit could not be assessed.",
             "sequence and unbalance-rate limits require three phases, vuf_max a nonvanishing positive-sequence voltage, and lvur_max/pvur_max a nonvanishing mean magnitude", termination_status)
     end
     observed_codes = sort(unique(finding.code for finding in report.findings))

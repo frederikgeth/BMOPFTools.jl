@@ -1081,7 +1081,7 @@ function solution_check(net::Dict{String,Any},
         phase_ts = _sequence_phase_terminals(sequence_roles, bus)
         if length(phase_ts) != 3
             push!(findings, Finding(WARNING, "W.SOL.LIMIT_UNASSESSED", :solution, :bus, bid,
-                "Sequence limits require a complete three-phase bus.",
+                "Sequence and unbalance-rate limits require a complete three-phase bus.",
                 Dict{String,Any}("dimension"=>"sequence_limits", "phase_count"=>length(phase_ts))))
             continue
         end
