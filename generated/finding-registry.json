@@ -2035,16 +2035,6 @@
       "knowledge_ids": []
     },
     {
-      "code": "I.PROV.EARTH_UNIFORM_VALUES",
-      "severity": "INFO",
-      "namespace": "PROV",
-      "catalogue_section": "PROV",
-      "section_title": "provenance & conventions",
-      "meaning": "At least `uniform_min_points` finite earth ties of one role (`transformer`, `customer`, `network`, `source`) share one impedance. Measured electrode resistances vary, so a single value is usually a placeholder.",
-      "contract_id": null,
-      "knowledge_ids": []
-    },
-    {
       "code": "W.PROV.DSS_DEFAULT_Z",
       "severity": "WARNING",
       "namespace": "PROV",

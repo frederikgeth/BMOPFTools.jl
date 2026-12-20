@@ -476,7 +476,6 @@ Geth, Heidari & Koirala (ACM e-Energy 2022, doi:[10.1145/3538637.3538844](https:
 | `I.PROV.EARTH_NEUTRAL_CAPACITIVE` | I | A finite earth tie on a neutral-role terminal has a capacitive reactance (a negative `x_neutral_*`, or a one-terminal shunt with positive `B`). Earthing reactors and arc-suppression coils are inductive, so this is usually a sign error. |
 | `I.PROV.EARTH_NEAR_RESONANT` | I | In an island with no perfect earth and no voltage source, an inductive earth tie has a reactance within a factor `resonance_band` of the reciprocal of the island's line susceptance to earth, as a tuned arc-suppression coil has. Voltages to earth in the island are then sensitive to the capacitance data and to unbalance. `detail["points"][k]["tuning"]` is the product of reactance and susceptance (1 at resonance). |
 | `I.PROV.EARTH_VALUE_NO_EFFECT` | I | A finite earth tie is the only tie to the reference in its galvanic island (no other earth, no line capacitance, no device written against earth). No current can return through a single earth, so the impedance value changes no power-flow or OPF solution. Reported so that a value that looks wrong is not mistaken for a cause of a result. |
-| `I.PROV.EARTH_UNIFORM_VALUES` | I | At least `uniform_min_points` finite earth ties of one role (`transformer`, `customer`, `network`, `source`) share one impedance. Measured electrode resistances vary, so a single value is usually a placeholder. |
 
 ### OpenDSS default fingerprints
 

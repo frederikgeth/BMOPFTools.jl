@@ -288,27 +288,6 @@ end
         @test !("I.PROV.EARTH_VALUE_NO_EFFECT" in _em_codes(net))
     end
 
-    @testset "I.PROV.EARTH_UNIFORM_VALUES" begin
-        function customers(values)
-            net = _em_case("au_men_four_wire")
-            for (k, r) in enumerate(values)
-                b = "c$k"
-                net["bus"][b] = deepcopy(net["bus"]["lv2"])
-                net["line"]["s$k"] = merge(deepcopy(net["line"]["f2"]),
-                    Dict{String,Any}("bus_from" => "lv2", "bus_to" => b, "length" => 20.0))
-                net["load"]["l$k"] = merge(deepcopy(net["load"]["h3"]), Dict{String,Any}("bus" => b))
-                net["shunt"]["e$k"] = Dict{String,Any}("bus" => b, "terminal_map" => ["n"],
-                    "G_1_1" => 1 / r, "B_1_1" => 0.0)
-            end
-            delete!(net["shunt"], "men_1"); delete!(net["shunt"], "men_2")
-            net
-        end
-        f = _em_one(customers(fill(30.0, 5)), "I.PROV.EARTH_UNIFORM_VALUES")
-        @test f.detail["roles"]["customer"]["n"] == 5
-        @test !("I.PROV.EARTH_UNIFORM_VALUES" in _em_codes(customers(fill(30.0, 4))))
-        @test !("I.PROV.EARTH_UNIFORM_VALUES" in _em_codes(customers([30.0, 30.0, 30.0, 30.0, 18.0])))
-    end
-
     @testset "the same case at 120 V and 230 V" begin
         # Ratios to the conductor do not depend on the voltage level.
         for (r_tx, r_cust, expected) in ((10.0, 25.0, String[]),

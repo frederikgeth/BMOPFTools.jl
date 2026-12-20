@@ -787,11 +787,6 @@
               "type": "number",
               "default": 2.0,
               "description": "Reports an inductive earth tie whose reactance times the island's line susceptance lies within this factor of one."
-            },
-            "uniform_min_points": {
-              "type": "integer",
-              "default": 5,
-              "description": "Reports a role whose finite earth ties all share one impedance once it has at least this many."
             }
           }
         },

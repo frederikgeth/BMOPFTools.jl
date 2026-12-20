@@ -674,7 +674,7 @@ function _check_earth_magnitudes!(findings::Vector{Finding}, net::Dict{String,An
         hits["W.PROV.EARTH_NEAR_SOLID"] = near
     end
 
-    # --- nominal-only: the island's earth ties carry less than its capacitance ---
+    # --- weak reference: the island's earth ties carry less than its capacitance ---
     chg_max = num("weak_reference_charging_ratio"); fr_min = num("weak_reference_rating_fraction")
     weak = Dict{String,Any}[]
     for k in sort!(collect(keys(by_island)))
@@ -780,35 +780,19 @@ function _check_earth_magnitudes!(findings::Vector{Finding}, net::Dict{String,An
     end
 
     # --- the value has no effect: the island's only tie to the reference ---
-    inert = [p for p in finite if p["regime"] == "single" &&
+    no_effect = [p for p in finite if p["regime"] == "single" &&
              get(earthed_in, get(island_of, p["bus"], 0), Set{_EarthNode}()) ==
                  Set([(p["bus"], p["terminal"])])]
-    if !isempty(inert)
-        shown, labels = _earth_examples(inert)
+    if !isempty(no_effect)
+        shown, labels = _earth_examples(no_effect)
         push!(findings, Finding(INFO, "I.PROV.EARTH_VALUE_NO_EFFECT", :provenance, :network, nothing,
-            "$(length(inert)) finite earth tie(s) are the only tie to the reference in their " *
+            "$(length(no_effect)) finite earth tie(s) are the only tie to the reference in their " *
             "island ($labels). No current can return through a single earth, so the " *
             "impedance value does not change a power-flow or OPF solution; it matters once " *
             "a second earth path is added.",
-            Dict{String,Any}("n" => length(inert),
+            Dict{String,Any}("n" => length(no_effect),
                 "points" => [_earth_point_evidence(p, "nominal_v") for p in shown])))
-        hits["I.PROV.EARTH_VALUE_NO_EFFECT"] = inert
-    end
-
-    # --- every tie of one role carries the same value ---
-    n_min = Int(cfg["uniform_min_points"])
-    uniform = [role => s for (role, s) in ep["by_role"] if s["n"] >= n_min && s["n_distinct"] == 1]
-    if !isempty(uniform)
-        sort!(uniform; by=first)
-        text = join(("$(s["n"]) $(role) ties at $(round(s["min_ohm"]; sigdigits=4)) Ω"
-                     for (role, s) in uniform), "; ")
-        push!(findings, Finding(INFO, "I.PROV.EARTH_UNIFORM_VALUES", :provenance, :network, nothing,
-            "Every finite earth tie of one role has the same impedance ($text). Measured " *
-            "electrode resistances vary with soil and construction, so a single value is " *
-            "usually a placeholder.",
-            Dict{String,Any}("roles" => Dict{String,Any}(role => s for (role, s) in uniform),
-                "thresholds" => Dict("uniform_min_points" => n_min))))
-        hits["I.PROV.EARTH_UNIFORM_VALUES"] = uniform
+        hits["I.PROV.EARTH_VALUE_NO_EFFECT"] = no_effect
     end
     hits
 end

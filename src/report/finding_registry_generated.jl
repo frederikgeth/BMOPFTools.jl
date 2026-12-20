@@ -1812,15 +1812,6 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
-    "I.PROV.EARTH_UNIFORM_VALUES" => (
-        severity="INFO",
-        namespace="PROV",
-        catalogue_section="PROV",
-        section_title="provenance & conventions",
-        meaning="At least `uniform_min_points` finite earth ties of one role (`transformer`, `customer`, `network`, `source`) share one impedance. Measured electrode resistances vary, so a single value is usually a placeholder.",
-        contract_id=nothing,
-        knowledge_ids=String[],
-    ),
     "W.PROV.DSS_DEFAULT_Z" => (
         severity="WARNING",
         namespace="PROV",
