@@ -995,6 +995,17 @@ claim = "agrees"
 execution = "ci"
 
 [[row.evidence.check]]
+id = "global-bound-complementarity-finding"
+test = "test/global_bound_tests.jl"
+testsets = ["Global bound: gap from complementarity"]
+observable = "lower bound, Lagrangian gap, complementarity and its share against the closed-form values 2 − 5t − t²/2, 5t + t²/2, 5t and 1/(1 + t/10) of a two-variable convex QP with multiplier −t on an inactive row; presence of I.GLOBAL.GAP_FROM_COMPLEMENTARITY above the open-gap threshold (t = 1e-4, 0.1) and absence below it (t = 0, 1e-5), when the objective's box bound is returned (t = 20) and for a curvature-only gap (min x s.t. x² = 1); on radial3_vmax and fourwire2_vmax per unit, presence after a solve with Ipopt mu_target = 1e-3 and absence after a tight solve"
+unit = "objective units; dimensionless (share)"
+threshold = "bound at most 1e-10 relative (floor 1) below the closed-form value and never above it; gap, complementarity and share within 1e-10/t relative of the closed-form values"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence.check]]
 id = "global-bound-sparse-error-estimate"
 test = "test/global_bound_tests.jl"
 testsets = [

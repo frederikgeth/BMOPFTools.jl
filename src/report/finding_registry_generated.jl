@@ -3882,6 +3882,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
+    "I.GLOBAL.GAP_FROM_COMPLEMENTARITY" => (
+        severity="INFO",
+        namespace="GLOBAL",
+        catalogue_section="GLOBAL",
+        section_title="global lower bounds",
+        meaning="The returned bound is the Lagrangian bound, its gap to the candidate's objective exceeds 10⁻⁴ of the objective's magnitude (the default `solution.global_gap_rtol`), and at least half of that gap is the complementarity term ``f(\\hat x) - L(\\hat x)``: multipliers left on limits that are not active, which an interior-point solver leaves in proportion to its tolerance. Tightening the solver tolerance (Ipopt `tol = 1e-10`, `bound_relax_factor = 0`) removes that part. The detail gives the Lagrangian gap, the complementarity and its share.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
     "I.GLOBAL.NEGATIVE_CURVATURE" => (
         severity="INFO",
         namespace="GLOBAL",

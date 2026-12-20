@@ -1256,6 +1256,84 @@ end
     @test b.lower_bound <= b.candidate_objective
 end
 
+@testset "Global bound: gap from complementarity" begin
+    # min (x−2)² + (y−2)² s.t. x + y ≤ 2 (active: x = y = 1, f = 2, multiplier
+    # −2) and x − y ≤ 5 (inactive, slack 5), on the box [−10, 10]². With the
+    # solver's multiplier on the active row and −t on the inactive one, by hand:
+    # complementarity f(x̂) − L(x̂) = 5t; L is minimized at x = 1 − t/2,
+    # y = 1 + t/2 (inside the box, Hessian 2I), so LB = 2 − 5t − t²/2 and the
+    # gap 5t + t²/2 is complementarity for a share 1/(1 + t/10). The open-gap
+    # threshold is 10⁻⁴·|f| = 2·10⁻⁴: t = 10⁻⁵ (gap 5·10⁻⁵) stays below it,
+    # t = 10⁻⁴ (gap ≈ 5·10⁻⁴) lies above. At t = 20 the box bound 0 exceeds the
+    # Lagrangian bound −298, and the decomposition does not describe it.
+    m = Model()
+    @variable(m, -10 <= x <= 10)
+    @variable(m, -10 <= y <= 10)
+    @constraint(m, x + y <= 2)
+    c2 = @constraint(m, x - y <= 5)
+    @objective(m, Min, (x - 2)^2 + (y - 2)^2)
+    _gb_solve!(m)
+    snap = _GBL._qcqp_snapshot(m)
+    function at(t)
+        ys = [r.ref == c2 ? -t : something(r.dual, 0.0) for r in snap.rows]
+        r = _GBL._qcqp_lower_bound(snap; multipliers=ys)
+        return r, _GBL._gb_complementarity_finding(r.terms, r.candidate_objective, r.diagnostics)
+    end
+    for t in (0.0, 1e-5)
+        r, f = at(t)
+        @test _gb_tight(r.lower_bound, 2 - 5t - t^2 / 2)
+        @test f === nothing
+    end
+    for t in (1e-4, 0.1)
+        r, f = at(t)
+        @test _gb_tight(r.lower_bound, 2 - 5t - t^2 / 2)
+        @test f !== nothing && f.code == "I.GLOBAL.GAP_FROM_COMPLEMENTARITY"
+        @test f.severity == BMOPFTools.INFO
+        @test f.detail["lagrangian_gap"] ≈ 5t + t^2 / 2 rtol=GB_ROUNDING_MARGIN_RTOL / t
+        @test f.detail["complementarity"] ≈ 5t rtol=GB_ROUNDING_MARGIN_RTOL / t
+        @test f.detail["share"] ≈ 1 / (1 + t / 10) rtol=GB_ROUNDING_MARGIN_RTOL / t
+    end
+    r, f = at(20.0)
+    @test r.diagnostics["bound_source"] == "objective_box"
+    @test f === nothing
+
+    # Curvature, not complementarity: min x s.t. x² = 1 from x = 1 has gap 2
+    # and zero complementarity.
+    m = Model()
+    @variable(m, x, start=1.0)
+    @constraint(m, x^2 == 1)
+    @objective(m, Min, x)
+    _gb_solve!(m)
+    r = _gb_bound(m)
+    @test _GBL._gb_complementarity_finding(r.terms, r.candidate_objective, r.diagnostics) === nothing
+
+    # On the public API: Ipopt's `mu_target` stops the barrier at a point that
+    # is stationary but whose inequality multipliers keep complementarity of
+    # about `mu_target` per row, a controlled version of a loose solve. The
+    # same case solved tightly gets no such finding. Both per-unit engine
+    # cases, which have no negative curvature.
+    codes(b) = Set(f.code for f in b.findings)
+    for file in ("radial3_vmax.json", "fourwire2_vmax.json")
+        ctx = _gb_engine(_gb_case(file); per_unit=true)
+        @test !("I.GLOBAL.GAP_FROM_COMPLEMENTARITY" in codes(BMOPFTools.bound_opf_global_optimum(ctx)))
+        loose = build_opf_model(_gb_case(file); optimizer=Ipopt.Optimizer, per_unit=true)
+        for (k, v) in (SOLVER_TIGHT..., "mu_target" => 1e-3)
+            set_attribute(opf_model(loose), k, v)
+        end
+        optimize_opf!(loose)
+        b = BMOPFTools.bound_opf_global_optimum(loose)
+        @test b.status == :bounded
+        @test "I.GLOBAL.GAP_FROM_COMPLEMENTARITY" in codes(b)
+        @test !("I.GLOBAL.NEGATIVE_CURVATURE" in codes(b))
+        f = only(filter(f -> f.code == "I.GLOBAL.GAP_FROM_COMPLEMENTARITY", b.findings))
+        @test f.detail["share"] >= _GBL._GB_COMPLEMENTARITY_SHARE
+        @test b.candidate_gap_relative > _GBL._GB_OPEN_GAP_RTOL
+        # Serialized with the rest of the result.
+        d = BMOPFTools.global_bound_to_dict(b)
+        @test "I.GLOBAL.GAP_FROM_COMPLEMENTARITY" in [x["code"] for x in d["findings"]]
+    end
+end
+
 @testset "Global bound: non-finite multipliers, duals and terms" begin
     m = Model()
     @variable(m, x, start=1.0)

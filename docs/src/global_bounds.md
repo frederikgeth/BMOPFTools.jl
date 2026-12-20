@@ -61,7 +61,7 @@ Read the row that matches your result. "Gap" is the relative gap
 | You see | It means | What to do |
 |---|---|---|
 | `status = "bounded"`, gap ``\le 10^{-4}`` | No feasible point is cheaper than the candidate by more than the gap. The candidate is globally optimal to that gap, provided it is feasible. | Check feasibility with [`profile_solution`](@ref); a lower bound does not prove it ([What a lower bound does not prove](@ref global-bounds-limits)). |
-| A larger gap, and `terms["complementarity"]` is most of it | The multipliers are loosely converged: the solver left a multiplier on every inactive limit. | Solve again at the tolerances of the [Quick start](#Quick-start). |
+| A larger gap and `I.GLOBAL.GAP_FROM_COMPLEMENTARITY` (`terms["complementarity"]` is at least half of it) | The multipliers are loosely converged: the solver left a multiplier on every inactive limit. | Solve again at the tolerances of the [Quick start](#Quick-start). |
 | A larger gap and `I.GLOBAL.NEGATIVE_CURVATURE` | These multipliers cannot certify the point. It does not say the point is poor: on two feeders of this kind, Gurobi placed the local solution within 0.6 % of the global optimum while the estimate's gap was 6 % and 119 % ([tech note, Section 10](@ref global-bound-method)). On the ENWL feeders it occurred mostly under reverse power flow, from constant-power loads. | Accept the point with that caveat, or bound it with a global solver on small models (`scripts/global_optimality/engine_model_bound.jl`). `diagnostics["negative_curvature_sources"]` names the rows responsible. |
 | `status = "indeterminate"` with `W.GLOBAL.UNBOXED_COORDINATE` | A variable has no finite limit, so the bound cannot charge its curvature. The detail names the variables. | Add the limits the equipment has, typically `q_min`/`q_max` on generators, or current and power ratings. |
 | `diagnostics["bound_source"] = "objective_box"` | The Lagrangian bound refused and the result is the objective's bound over the box, usually far below the candidate. | Read `diagnostics["lagrangian_refusal"]` and treat it as the row above that matches. |
@@ -375,6 +375,7 @@ too large, before anything large is allocated.
 | `W.GLOBAL.CURVATURE_UNVERIFIED` | No positive-definite shift was proved exactly (expected only with `shift_attempts = 0`). |
 | `W.GLOBAL.NO_CANDIDATE` | The model has no primal values. |
 | `W.GLOBAL.DUALS_UNAVAILABLE` | Zero multipliers were used, or non-finite duals were replaced by zero. |
+| `I.GLOBAL.GAP_FROM_COMPLEMENTARITY` | The gap exceeds 10⁻⁴ of the objective and at least half of it is complementarity, which a tighter solver tolerance removes. |
 | `I.GLOBAL.NEGATIVE_CURVATURE` | The reduced Lagrangian Hessian has negative curvature. |
 | `I.GLOBAL.CANDIDATE_NOT_CONVERGED` | The solver did not report a locally optimal status. |
 

@@ -737,6 +737,41 @@ function _gb_require_finalized(ctx::OpfContext, caller::AbstractString)
     return nothing
 end
 
+# A gap larger than this fraction of the candidate's objective is open. The
+# value is the default of `solution.global_gap_rtol`, the threshold at which
+# `profile_solution` counts a supplied bound as closing the gap.
+const _GB_OPEN_GAP_RTOL = 1e-4
+
+# Complementarity must make up at least this share of an open Lagrangian gap
+# for `I.GLOBAL.GAP_FROM_COMPLEMENTARITY`: then tightening the solver alone
+# would close more than half of the gap, which makes it the first thing to do.
+const _GB_COMPLEMENTARITY_SHARE = 0.5
+
+# `I.GLOBAL.GAP_FROM_COMPLEMENTARITY`, or `nothing`. The Lagrangian gap
+# f(x̂) − LB splits into complementarity f(x̂) − L(x̂), the anchor correction
+# and the price of the box (tech note, Section 4); the finding says that the
+# first part dominates an open gap. It needs the Lagrangian bound to be the
+# returned bound, because the decomposition does not describe the objective's
+# box bound.
+function _gb_complementarity_finding(terms, fstar, diagnostics)
+    get(diagnostics, "bound_source", nothing) == "lagrangian" || return nothing
+    comp = get(terms, "complementarity", nothing)
+    lag = get(terms, "lagrangian_bound", nothing)
+    (comp === nothing || lag === nothing || fstar === nothing) && return nothing
+    (isfinite(comp) && isfinite(lag) && isfinite(fstar) && fstar != 0) || return nothing
+    gap = fstar - lag
+    gap > _GB_OPEN_GAP_RTOL * abs(fstar) || return nothing
+    comp >= _GB_COMPLEMENTARITY_SHARE * gap || return nothing
+    return _gb_finding(BMOPFTools.INFO, "I.GLOBAL.GAP_FROM_COMPLEMENTARITY",
+        "The gap to the candidate ($(gap), relative $(gap / abs(fstar))) is mostly " *
+        "complementarity ($(comp)): the solver left multipliers on limits that are " *
+        "not active, so the gap reflects the solver tolerance rather than the candidate. " *
+        "Solve again with a tighter tolerance (Ipopt `tol = 1e-10`, " *
+        "`bound_relax_factor = 0`) before reading the gap.";
+        detail=Dict{String,Any}("lagrangian_gap" => gap, "complementarity" => comp,
+                                "share" => comp / gap))
+end
+
 # The bound on a snapshot the caller has taken; `t_snap` is the time the
 # snapshot took, reported in the result's runtime.
 function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
@@ -830,6 +865,10 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
     end
     lb = res.lower_bound
     fstar = res.candidate_objective
+    if res.status == :bounded
+        cf = _gb_complementarity_finding(res.terms, fstar, res.diagnostics)
+        cf === nothing || push!(findings, cf)
+    end
     # Exact difference, rounded up: with a verified lower bound and the
     # candidate's exactly evaluated objective (rounded up), gap < 0 proves the
     # candidate infeasible.
