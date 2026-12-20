@@ -1070,6 +1070,49 @@ end
     @test _gb_tight(rw.lower_bound, -1.0)
 end
 
+@testset "Global bound: full-space stage, decoupled blocks (#809)" begin
+    # T copies of: min w·z with a = z, a free, −1 ≤ z ≤ 1. The Lagrangian is
+    # affine, so each z is kept and each a is its own component of the
+    # factored block. Optimum −Σ|wₜ| (closed form). The kept block must split
+    # into one group per copy, with the same bound as the basis path.
+    T = 12
+    w = [1 + (t % 5) / 5 for t in 1:T]
+    opt = -sum(abs, w)
+    m = Model()
+    @variable(m, a[1:T]); @variable(m, -1 <= z[1:T] <= 1)
+    @constraint(m, [t in 1:T], a[t] == z[t])
+    @objective(m, Min, sum(w[t] * z[t] for t in 1:T))
+    _gb_solve!(m)
+    fs = _gb_bound(m; full_space=:always)
+    d = fs.diagnostics["full_space"]
+    @test fs.diagnostics["elimination"] == "full_space"
+    @test d["kept_coordinates"] == T
+    @test d["factored_components"] == T
+    @test d["kept_groups"] == T && d["largest_kept_group"] == 1
+    @test fs.lower_bound <= opt
+    dn = _gb_bound(m; full_space=:never)
+    @test abs(fs.lower_bound - dn.lower_bound) <= GB_ROUNDING_MARGIN_RTOL * abs(opt)
+
+    # Linked copies: c[t] = z[t] + z[t+1] couples neighboring kept coordinates
+    # through a component of its own, so a column of W spans up to three
+    # components and all kept coordinates form one group. Same optimum.
+    ml = Model()
+    @variable(ml, al[1:T]); @variable(ml, cl[1:T-1]); @variable(ml, -1 <= zl[1:T] <= 1)
+    @constraint(ml, [t in 1:T], al[t] == zl[t])
+    @constraint(ml, [t in 1:T-1], cl[t] == zl[t] + zl[t+1])
+    @objective(ml, Min, sum(w[t] * zl[t] for t in 1:T))
+    _gb_solve!(ml)
+    fl = _gb_bound(ml; full_space=:always)
+    dl = fl.diagnostics["full_space"]
+    @test fl.diagnostics["elimination"] == "full_space"
+    @test dl["kept_coordinates"] == T
+    @test dl["factored_components"] == 2T - 1
+    @test dl["kept_groups"] == 1 && dl["largest_kept_group"] == T
+    @test fl.lower_bound <= opt
+    ln = _gb_bound(ml; full_space=:never)
+    @test abs(fl.lower_bound - ln.lower_bound) <= GB_ROUNDING_MARGIN_RTOL * abs(opt)
+end
+
 @testset "Global bound: full-space stage, kept-set proposal" begin
     # Ks = [1 0 0; 0 1 1; 0 1 1]: the block on coordinates 2, 3 has
     # eigenvalues 2 and 0 (a flat direction). Keeping one of the two leaves a
