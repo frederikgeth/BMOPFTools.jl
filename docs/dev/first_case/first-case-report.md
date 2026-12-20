@@ -1,6 +1,6 @@
 # BMOPF Network Summary: case_development_example
 
-**Generated:** 2026-12-18 07:29:33  
+**Generated:** 2026-12-20 06:33:21  
 **Findings:** 0 errors · 1 warnings · 11 info  
 **Convention:** LV_230V: 4-wire; 1 grounding point(s); series-only line model
 
