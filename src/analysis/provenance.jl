@@ -62,6 +62,7 @@ function provenance_analysis(net::Dict{String,Any},
     result["impedance_transform"] = _classify_impedance_transformation(
                                         net, findings, result["linecodes"]; voltage_levels=vl)
     result["earthing_zones"]      = _earthing_zones(net, vl)
+    result["earth_points"]        = _earth_points(net, vl)
     _check_regulator_patterns(net, findings, vl)
     _check_bus_shunts(net, findings)
     result["capacitor_like_shunts"]       = _check_capacitor_like_shunts(net, findings)
@@ -171,4 +172,5 @@ end
 include("provenance/interpretation.jl")
 include("provenance/linecodes.jl")
 include("provenance/wires_grounding.jl")
+include("provenance/earth_points.jl")
 include("provenance/data_quality.jl")
