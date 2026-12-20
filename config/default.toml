@@ -199,8 +199,8 @@ init_rel_error_max = 0.20
 # (W.SOL.EARTH_VOLTAGE_RISE). The absolute value is the conventional 50 V a.c.
 # touch-voltage limit of IEC 60364-4-41, used as a screen: the voltage across
 # an electrode is not a touch voltage. The fraction of the bus nominal
-# voltage is an optional second test; 0 turns it off.
-earth_voltage_rise_max_v = 50.0          # volts
+# voltage is an optional second test. 0 turns either test off.
+earth_voltage_rise_max_v = 50.0          # volts; 0 = off
 earth_voltage_rise_max_fraction = 0.0    # of the bus nominal voltage; 0 = off
 #
 # Acceptance tolerances. They are engineering screens on a supplied result,
