@@ -45,7 +45,7 @@ earthing system.
 Each band records the source it was read from, and the finding repeats it in
 `detail["values"][k]["source"]`. The figures are upper limits or typical
 ranges; the sources are listed in the [bibliography](references.md#refs)
-(refs. 81 to 88).
+(refs. 81 to 88 and 90).
 
 | Profile | What it compares | Allowed | Source |
 |---|---|---|---|

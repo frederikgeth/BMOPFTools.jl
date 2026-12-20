@@ -774,7 +774,8 @@ records, largest current first, each with `bus`, `terminal`, `role`,
 `n_phase_terminal_ties` counts one-terminal shunts on phase conductors, which
 are left out. `max_current_a`, `max_voltage_v`, `max_voltage_ratio` and the
 total `dissipated_w` summarize them. `W.SOL.EARTH_VOLTAGE_RISE` is raised
-from these records.
+from these records; the measures of the same ties without a solution are
+under [The size of an earth tie](@ref earth-tie-size).
 
 ### Transformer coil loading
 

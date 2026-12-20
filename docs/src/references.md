@@ -299,8 +299,7 @@ source on each of them. Those pages end with a References section; the
     charging current, typically 10 A or less) and 1.4.3.2 (low-resistance
     grounding: between 100 A and 1000 A, 400 A typical). The limit of
     high-resistance grounding to systems of the 5 kV class and below, set by
-    their charging current, is read in equipment makers' application notes,
-    not in the standard.
+    their charging current, is not read in the standard but in ref. 90.
 84. Electricity North West, ES333 *Earthing Design for 6.6/11 kV Substations*,
     issue 2, December 2018, 6.2, 6.4 and 11.5.1 (a separate low-voltage earth
     of 20 ohms or less in accordance with ENA ER G12; combined HV and LV
@@ -322,3 +321,14 @@ source on each of them. Those pages end with a References section; the
     EN 50522:2010, *Earthing of power installations exceeding 1 kV a.c.*
     (earthing designed to tolerable touch and step voltages under a fault,
     not to a resistance value).
+89. IEC 60364-4-41:2005, *Low-voltage electrical installations, Part 4-41:
+    Protection for safety, Protection against electric shock* (50 V a.c. as
+    the conventional touch-voltage limit; the default of
+    `solution.earth_voltage_rise_max_v`, used as a screen and not as a
+    touch-voltage assessment).
+90. "Power System Grounding and Resistance Grounding," presentation, IEEE
+    PES meeting, Northern Canada Section, 14 April 2005 (high-resistance
+    grounding used mainly on 480 V and 600 V systems, and safe on 2.4 kV and
+    5 kV systems where the charging current is 5.5 A or less). A slide deck,
+    not a standard: it supports the 5 kV-class limit of the
+    `ieee_142_resistance` profile as common practice only.

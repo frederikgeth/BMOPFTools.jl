@@ -423,7 +423,8 @@ meant to be weakly referenced.
 neutral or earth terminal from the result and reports its current and
 dissipated power in `results[:solution]["earth_ties"]`.
 `W.SOL.EARTH_VOLTAGE_RISE` is raised when that voltage exceeds 50 V, the
-conventional a.c. touch-voltage limit of IEC 60364-4-41. The threshold is in
+conventional a.c. touch-voltage limit of IEC 60364-4-41 (ref. 89 in the
+[bibliography](references.md#refs)). The threshold is in
 volts, not a share of the nominal voltage, because the voltage a person or
 animal tolerates does not scale with the voltage level: 10 % of nominal would
 be 23 V at 230 V and 1270 V at 12.7 kV. The voltage across an electrode is not
