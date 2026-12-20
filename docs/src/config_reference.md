@@ -173,7 +173,9 @@ Used by `augment_case` when it infers current ratings from linecodes.
 
 `dss_defaults` holds the values OpenDSS substitutes when a field is missing; a
 match means the value probably came from the tool, not from data.
-`switch_like` decides when a line is electrically a switch.
+`switch_like` decides when a line is electrically a switch. `earthing` holds
+the ratios that judge the size of a finite earth tie; they are judgments, not
+values from a standard, and apply unchanged at every voltage level.
 
 | Key | Default | Kind | Unit | Effect | Findings | Used by |
 |---|---|---|---|---|---|---|
@@ -191,6 +193,13 @@ match means the value probably came from the tool, not from data.
 | `provenance.dss_defaults.length_leak_share_max` | `0.5` | float | — | Reports lines of length exactly 1.0 when they are at most this share of the lines (scattered unset lengths). | `I.PROV.DSS_DEFAULT_LENGTH` | `analyze`, `provenance_analysis` |
 | `provenance.switch_like.z_per_m` | `1e-6` | float | Ω/m | Reports a line whose every linecode diagonal is below this. | `I.PROV.LINE_SWITCH_LIKE` | `analyze`, `provenance_analysis` |
 | `provenance.switch_like.z_total` | `0.0001` | float | Ω | Reports a line whose impedance × length is below this on every diagonal. | `I.PROV.LINE_SWITCH_LIKE` | `analyze`, `provenance_analysis` |
+| `provenance.earthing.near_solid_conductor_ratio` | `0.01` | float | ratio | Reports a finite earth tie in a multi-earthed section whose impedance is below this fraction of the conductor path to the nearest other earth. | `W.PROV.EARTH_NEAR_SOLID` | `analyze`, `provenance_analysis` |
+| `provenance.earthing.near_solid_rating_multiple` | `100` | float | ratio | Reports a finite earth tie in a multi-earthed section whose prospective current at nominal voltage exceeds this multiple of the infeed transformer's rated current. | `W.PROV.EARTH_NEAR_SOLID` | `analyze`, `provenance_analysis` |
+| `provenance.earthing.weak_reference_charging_ratio` | `1` | float | ratio | Reports an island with no perfect earth whose line charging current exceeds this multiple of the prospective current of its earth ties. | `W.PROV.EARTH_WEAK_REFERENCE` | `analyze`, `provenance_analysis` |
+| `provenance.earthing.weak_reference_rating_fraction` | `1e-5` | float | ratio | Reports an island without line capacitance or any other reference whose earth ties carry less than this fraction of the infeed transformer's rated current. | `W.PROV.EARTH_WEAK_REFERENCE` | `analyze`, `provenance_analysis` |
+| `provenance.earthing.dominant_return_share` | `0.333` | float | fraction | Reports a multi-earthed conductor section in which more than this share of a unit return current leaves through earth. | `I.PROV.EARTH_RETURN_DOMINANT` | `analyze`, `provenance_analysis` |
+| `provenance.earthing.resonance_band` | `2` | float | ratio | Reports an inductive earth tie whose reactance times the island's line susceptance lies within this factor of one. | `I.PROV.EARTH_NEAR_RESONANT` | `analyze`, `provenance_analysis` |
+| `provenance.earthing.uniform_min_points` | `5` | integer | count | Reports a role whose finite earth ties all share one impedance once it has at least this many. | `I.PROV.EARTH_UNIFORM_VALUES` | `analyze`, `provenance_analysis` |
 
 ## `[augment]`: Augmentation
 
@@ -281,6 +290,9 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `I.PROV.DSS_DEFAULT_LENGTH` | `provenance.dss_defaults.length_leak_share_max` |
 | `I.PROV.DSS_DEFAULT_PF` | `provenance.dss_defaults.pf` |
 | `I.PROV.DSS_DEFAULT_XFMR` | `provenance.dss_defaults.xhl_pu`, `provenance.dss_defaults.rw_pu` |
+| `I.PROV.EARTH_NEAR_RESONANT` | `provenance.earthing.resonance_band` |
+| `I.PROV.EARTH_RETURN_DOMINANT` | `provenance.earthing.dominant_return_share` |
+| `I.PROV.EARTH_UNIFORM_VALUES` | `provenance.earthing.uniform_min_points` |
 | `I.PROV.LINE_SWITCH_LIKE` | `provenance.switch_like.z_per_m`, `provenance.switch_like.z_total` |
 | `I.SOL.ANGLE_ACTIVE` | `solution.active_fraction` |
 | `I.SOL.GEN_ACTIVE` | `solution.active_fraction` |
@@ -325,6 +337,8 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `W.LOAD.VNOM_MISMATCH` | `domain_rules.load_vnom_ratio_min`, `domain_rules.load_vnom_ratio_max` |
 | `W.PROV.DSS_DEFAULT_SOURCE_Z` | `provenance.dss_defaults.source_mvasc3`, `provenance.dss_defaults.source_x1r1` |
 | `W.PROV.DSS_DEFAULT_Z` | `provenance.dss_defaults.line_z1_ohm_per_kft`, `provenance.dss_defaults.line_z0_ohm_per_kft` |
+| `W.PROV.EARTH_NEAR_SOLID` | `provenance.earthing.near_solid_conductor_ratio`, `provenance.earthing.near_solid_rating_multiple` |
+| `W.PROV.EARTH_WEAK_REFERENCE` | `provenance.earthing.weak_reference_charging_ratio`, `provenance.earthing.weak_reference_rating_fraction` |
 | `W.SOL.INIT_LARGE_ERROR` | `solution.init_rel_error_max` |
 | `W.SOL.INIT_LEVEL_MISMATCH` | `solution.init_ratio_max` |
 | `W.SOL.JACOBIAN_NEAR_SINGULAR` | `solution.operability.enabled`, `solution.operability.near_singular_ratio` |
@@ -719,6 +733,21 @@ length_leak_share_max = 0.5
 [provenance.switch_like]
 z_per_m = 1e-6          # Ω/m on all diagonals
 z_total = 1e-4          # Ω effective (Z·length) on all diagonals
+
+# Size of a finite earth tie  (analysis/provenance/earth_points.jl)
+#
+# Every threshold is a ratio, so it applies unchanged at any voltage level and
+# in any wiring system. The values are judgments, not taken from a standard:
+# they separate electrode values that occur in practice from unit slips and
+# placeholders by one to two orders of magnitude.
+[provenance.earthing]
+near_solid_conductor_ratio   = 0.01    # tie impedance / conductor path to the nearest other earth
+near_solid_rating_multiple   = 100.0   # prospective tie current / infeed transformer rated current
+weak_reference_charging_ratio  = 1.0     # island charging current / prospective current of its ties
+weak_reference_rating_fraction = 1e-5    # prospective tie current / infeed transformer rated current
+dominant_return_share        = 0.333   # share of a unit return current that leaves through earth
+resonance_band               = 2.0     # tie reactance within this factor of 1/(line susceptance)
+uniform_min_points           = 5       # ties of one role before a single shared value is reported
 
 # ---------------------------------------------------------------------------
 # Augmentation: voltage-level snapping  (augmentation/voltage_bounds.jl)

@@ -480,6 +480,7 @@ _feeder_length_cfg(cfg=_DEFAULT_CONFIG) =
     get(get(cfg, "operational", Dict{String,Any}()), "feeder_length", Dict{String,Any}())
 _dss_defaults_cfg(cfg=_DEFAULT_CONFIG)  = cfg["provenance"]["dss_defaults"]
 _switch_like_cfg(cfg=_DEFAULT_CONFIG)   = cfg["provenance"]["switch_like"]
+_earthing_cfg(cfg=_DEFAULT_CONFIG)      = cfg["provenance"]["earthing"]
 # Guarded so a user TOML predating the [augment] section still resolves to the
 # packaged defaults (which always carry it via the deep-merge in load_config).
 _voltage_snap_cfg(cfg=_DEFAULT_CONFIG)  =
