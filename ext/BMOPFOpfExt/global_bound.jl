@@ -1212,12 +1212,16 @@ end
 # ── Partition and coverage ─────────────────────────────────────────────────
 
 """
-    _qcqp_partition(snap, box) -> NamedTuple
+    _qcqp_partition(snap, box; coverage=false) -> NamedTuple
 
 Affine-equality matrix `A x = b` (scalar affine, vector components, fixings),
 and a proposed basic/nonbasic split from a sparse QR (rows scaled to unit
 max-norm, unboxed columns ordered first so that they become basic where the
 rows allow). Proposal only: the lower-bound proof verifies the block it uses.
+
+With `coverage = true` it also returns `unavoidable_unboxed`, the unboxed
+coordinates that no split can make basic (one more sparse QR); otherwise that
+field is `nothing`.
 
 Before the split, a free variable that occurs in exactly one row, an affine
 equality, and nowhere else (no bound, no other row, not in the objective) is
@@ -1232,7 +1236,7 @@ kept if it has the same rank and leaves no more unboxed columns nonbasic
 (`pivot_tolerance` then holds the value). Otherwise the first basis stays and
 `small_pivots` lists the columns with their pivots.
 """
-function _qcqp_partition(snap::_QcqpSnapshot, box::_QcqpBox)
+function _qcqp_partition(snap::_QcqpSnapshot, box::_QcqpBox; coverage::Bool=false)
     n = length(snap.variables)
     eqs = [r for r in snap.rows if _is_equality(r) && _is_affine(r.poly)]
     boxed = _boxed(box)
@@ -1321,8 +1325,10 @@ function _qcqp_partition(snap::_QcqpSnapshot, box::_QcqpBox)
                   by=t -> t.pivot)
     unboxed = filter(j -> !boxed[j], active)
     # Unboxed coordinates that no partition can make basic: the rank
-    # deficiency of the unboxed columns.
-    unboxed_rank = isempty(unboxed) || size(A, 1) == 0 ? 0 :
+    # deficiency of the unboxed columns. A diagnostic of the coverage report
+    # only, and a sparse QR of its own, so the bound does not compute it.
+    unboxed_rank = !coverage ? nothing :
+        isempty(unboxed) || size(A, 1) == 0 ? 0 :
         _gb_one_blas_thread(() -> LinearAlgebra.rank(LinearAlgebra.qr(A[:, unboxed])))
     x0 = snap.primal
     Rw = if all(boxed[nonbasic])
@@ -1338,7 +1344,8 @@ function _qcqp_partition(snap::_QcqpSnapshot, box::_QcqpBox)
             eliminated=eliminated,
             eliminated_rows=[r.id for (k, r) in enumerate(eqs) if dropped[k]],
             unboxed_nonbasic=[j for j in nonbasic if !boxed[j]],
-            unavoidable_unboxed=length(unboxed) - unboxed_rank,
+            unavoidable_unboxed=unboxed_rank === nothing ? nothing :
+                                length(unboxed) - unboxed_rank,
             radius=Rw)
 end
 
@@ -1442,7 +1449,7 @@ Deterministic summary of explicit and derived box coverage, the proposed
 partition and what remains unboxed, by variable family.
 """
 function _qcqp_coverage(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap))
-    part = _qcqp_partition(snap, box)
+    part = _qcqp_partition(snap, box; coverage=true)
     boxed = _boxed(box)
     count_by(f, js) = (d = Dict{String,Int}();
         for j in js; k = string(f[j]); d[k] = get(d, k, 0) + 1; end; d)
