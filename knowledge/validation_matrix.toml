@@ -995,6 +995,20 @@ claim = "agrees"
 execution = "ci"
 
 [[row.evidence.check]]
+id = "global-bound-line-limit-orientation"
+test = "test/global_bound_tests.jl"
+testsets = [
+  "Global bound: a binding line current limit in either orientation",
+  "Global bound: objectives built after the model",
+]
+observable = "on radial3_vmax with a binding 250 A limit on line l12, in SI and per unit: the estimate against the exact verified bound, and the optimum, the estimate and the verified bound with the line's orientation reversed against the original orientation; the optimum above the stored Gurobi bound of the case without the limit; for objectives changed after the build, a nonlinear term refused and a quadratic term and a boxed affine epigraph term accepted with a tight bound"
+unit = "objective units"
+threshold = "within max(1e-6, 1e-6 relative); relative gap at most 1e-6; verified bound never above the candidate's objective"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence.check]]
 id = "global-bound-sparse-error-estimate"
 test = "test/global_bound_tests.jl"
 testsets = [
