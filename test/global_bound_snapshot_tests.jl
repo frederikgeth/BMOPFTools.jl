@@ -224,6 +224,66 @@ end
     @test box.sos[:not_psd] == 1
 end
 
+@testset "Global bound box: quadratic rows with a linear part" begin
+    # x² + y² ≤ 1 + t is a limit with an allowance t. On t ∈ [tlo, thi] the
+    # form is at most 1 + thi, so |x|, |y| ≤ √(1 + thi); the row is used once
+    # t is boxed, including a box t only gets from propagation.
+    function allowance(; t_box=(0.0, 3.0), t_from_row=false, rhs=1.0)
+        m = Model()
+        @variable(m, x)
+        @variable(m, y)
+        @variable(m, t)
+        if t_from_row
+            @variable(m, 0 <= s <= 3)
+            @constraint(m, t == s)          # t is boxed only by propagation
+        elseif t_box !== nothing
+            set_lower_bound(t, t_box[1]); set_upper_bound(t, t_box[2])
+        end
+        @constraint(m, x^2 + y^2 - t <= rhs)
+        return m, x, y, t
+    end
+    for t_from_row in (false, true)
+        m, x, y, _ = allowance(; t_from_row)
+        snap = _GBX._qcqp_snapshot(m)
+        for exact in (false, true)
+            box = _GBX._qcqp_box(snap; exact)
+            for v in (x, y)
+                j = _gb_idx(snap, v)
+                @test _gb_close_outside(box.lo[j], box.hi[j], -2.0, 2.0)
+            end
+            @test box.sos[:linear_terms_proved] == 1
+            @test !haskey(box.sos, :linear_terms_unboxed)
+        end
+    end
+    # A negative allowance tightens: t ∈ [−3/4, −1/2] gives x² + y² ≤ 1/2.
+    m, x, _, _ = allowance(; t_box=(-0.75, -0.5))
+    snap = _GBX._qcqp_snapshot(m)
+    box = _GBX._qcqp_box(snap)
+    @test _gb_close_outside(box.lo[_gb_idx(snap, x)], box.hi[_gb_idx(snap, x)],
+                            -sqrt(0.5), sqrt(0.5))
+    # Boundary: a right-hand side of exactly zero on the box fixes x and y
+    # at zero.
+    m, x, y, _ = allowance(; t_box=(-1.0, -1.0))
+    snap = _GBX._qcqp_snapshot(m)
+    box = _GBX._qcqp_box(snap; exact=true)
+    for v in (x, y)
+        @test box.lo[_gb_idx(snap, v)] == 0 && box.hi[_gb_idx(snap, v)] == 0
+    end
+    # Negative: an unboxed allowance bounds nothing.
+    m, x, y, _ = allowance(; t_box=nothing)
+    snap = _GBX._qcqp_snapshot(m)
+    box = _GBX._qcqp_box(snap)
+    @test isinf(box.hi[_gb_idx(snap, x)]) && isinf(box.hi[_gb_idx(snap, y)])
+    @test box.sos[:linear_terms_unboxed] == 1
+    # A right-hand side negative everywhere on the box proves nothing (the
+    # row is infeasible there; the box does not claim it).
+    m, x, _, _ = allowance(; t_box=(-3.0, -2.0))
+    snap = _GBX._qcqp_snapshot(m)
+    box = _GBX._qcqp_box(snap)
+    @test isinf(box.hi[_gb_idx(snap, x)])
+    @test box.sos[:linear_terms_empty_row] == 1
+end
+
 @testset "Global bound box: false-box regression" begin
     # (x + y)² + (x + a·y)² ≤ 1 with a = prevfloat(1.0). JuMP stores the
     # expanded monomials; by hand: x²: 2, xy: 2 + 2a = 4 - 2^-52 rounded to 4
@@ -504,6 +564,43 @@ end
     # A voltage floor on a different form gives no lower bound on vr² + vi²,
     # and the voltage boxes contain zero: no current box.
     m, cr, ci = coil_model(floor_form=:other)
+    snap = _GBX._qcqp_snapshot(m)
+    box = _GBX._qcqp_box(snap)
+    @test isinf(box.hi[_gb_idx(snap, cr)])
+    @test box.sos[:coil_no_voltage_floor] >= 1
+end
+
+@testset "Global bound box: coil-power implication with an allowance on the floor" begin
+    # The coil model of the previous set, with its voltage floor relaxed by an
+    # allowance: vr² + vi² + t ≥ 1/2 with t ∈ [0, 1/4] still gives
+    # vr² + vi² ≥ 1/4, so |c|² ≤ 2/(1/4) = 8. With t unboxed it gives
+    # nothing.
+    function coil_allowance(t_boxed)
+        m = Model()
+        @variable(m, -2 <= vr <= 2)
+        @variable(m, -2 <= vi <= 2)
+        @variable(m, cr)
+        @variable(m, ci)
+        @variable(m, t)
+        t_boxed && (set_lower_bound(t, 0.0); set_upper_bound(t, 0.25))
+        @constraint(m, -1 <= vr * cr + vi * ci <= 1)
+        @constraint(m, -1 <= vi * cr - vr * ci <= 1)
+        @constraint(m, vr^2 + vi^2 + t >= 0.5)
+        @objective(m, Min, vr)
+        return m, cr, ci
+    end
+    m, cr, ci = coil_allowance(true)
+    snap = _GBX._qcqp_snapshot(m)
+    r8 = sqrt(8.0)
+    for exact in (false, true)
+        box = _GBX._qcqp_box(snap; exact)
+        for v in (cr, ci)
+            j = _gb_idx(snap, v)
+            @test _gb_close_outside(box.lo[j], box.hi[j], -r8, r8)
+        end
+        @test box.sos[:coil_proved] == 1
+    end
+    m, cr, _ = coil_allowance(false)
     snap = _GBX._qcqp_snapshot(m)
     box = _GBX._qcqp_box(snap)
     @test isinf(box.hi[_gb_idx(snap, cr)])

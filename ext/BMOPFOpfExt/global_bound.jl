@@ -27,11 +27,12 @@
 #
 # The box (`_qcqp_box`) is the intersection of:
 # 1. explicit variable bounds and fixings;
-# 2. for each quadratic `<=` row with no linear part, the bounds implied by an
-#    EXACT rational LDLᵀ of its stored quadratic form (a proof that the form is
-#    a nonnegative sum of squares of linear forms, read off the stored
-#    coefficients; nearly-PSD forms are refused, see the false-box regression
-#    in the tests);
+# 2. for each quadratic `<=` row, the bounds implied by an EXACT rational LDLᵀ
+#    of its stored quadratic form (a proof that the form is a nonnegative sum
+#    of squares of linear forms, read off the stored coefficients; nearly-PSD
+#    forms are refused, see the false-box regression in the tests). A row
+#    with a linear part q(x) + aᵀx ≤ h is used once aᵀx is boxed, with the
+#    right-hand side h − min_box(aᵀx);
 # 3. interval propagation over affine rows and the linear-form bounds of 2,
 #    with outward widening for floating-point rounding;
 # 4. the coil-current and magnitude-definition implications (sections below),
@@ -720,6 +721,7 @@ function _qcqp_box(snap::_QcqpSnapshot; max_sweeps::Int=50, exact::Bool=false)
                              Union{Nothing,Rational{BigInt}},Union{Nothing,Rational{BigInt}}}}[]
     forms = NamedTuple[]
     sos = Dict{Symbol,Int}()
+    linear_sos = NamedTuple[]
     for r in snap.rows
         if r.kind in (:affine, :vector_affine)
             c = r.poly.constant
@@ -734,10 +736,6 @@ function _qcqp_box(snap::_QcqpSnapshot; max_sweeps::Int=50, exact::Bool=false)
                           hq=exact && isfinite(r.hi) ? Rq(r.hi) - Rq(c) : nothing))
         elseif r.kind == :quadratic
             isfinite(r.hi) || continue                 # only `<=` sides imply boxes
-            if SparseArrays.nnz(r.poly.a) > 0
-                sos[:linear_terms] = get(sos, :linear_terms, 0) + 1
-                continue
-            end
             vars = sort!(unique!(vcat(SparseArrays.findnz(r.poly.Q)[1:2]...)))
             if length(vars) > 12
                 sos[:too_large] = get(sos, :too_large, 0) + 1
@@ -748,46 +746,29 @@ function _qcqp_box(snap::_QcqpSnapshot; max_sweeps::Int=50, exact::Bool=false)
                 sos[Ls] = get(sos, Ls, 0) + 1
                 continue
             end
+            if SparseArrays.nnz(r.poly.a) > 0
+                # q(x) + aᵀx + c ≤ hi: the right-hand side of q depends on the
+                # box of aᵀx, so these rows are applied between propagation
+                # rounds (`_linear_sos_boxes!`).
+                push!(linear_sos, (id=r.id, ds=ds, Ls=Ls, vars=vars,
+                                   aidx=SparseArrays.nonzeroinds(r.poly.a),
+                                   acoef=SparseArrays.nonzeros(r.poly.a),
+                                   hi=r.hi, constant=r.poly.constant))
+                continue
+            end
             rhs = Rational{BigInt}(r.hi) - Rational{BigInt}(r.poly.constant)
             if rhs < 0
                 sos[:empty_row] = get(sos, :empty_row, 0) + 1
                 continue
             end
-            proved = true
-            overflow = false
-            for (d, L) in zip(ds, Ls)
-                if !all(_exactly_float, L)
-                    proved = false
-                    continue
-                end
-                radius = _sqrt_up(rhs / d)
-                # A radius beyond the Float64 range bounds nothing.
-                if !isfinite(radius)
-                    overflow = true
-                    continue
-                end
-                nz = findall(!iszero, L)
-                idx = vars[nz]
-                coef = _float_down.(L[nz])            # exact: checked above
-                if length(idx) == 1
-                    # |s·x| ≤ radius ⇒ |x| ≤ radius/|s|, rounded up exactly.
-                    t = _float_up(Rational{BigInt}(radius) / abs(Rational{BigInt}(coef[1])))
-                    _tighten!(lo, hi, los, his, idx[1], -t, t, r.id; rtol=0.0)
-                else
-                    push!(forms, (id=r.id, idx=idx, coef=coef, radius=radius))
-                    push!(props, (id=r.id, idx=idx, coef=coef, l=-radius, h=radius,
-                                  rhs_err=0.0,
-                                  lq=exact ? -Rational{BigInt}(radius) : nothing,
-                                  hq=exact ? Rational{BigInt}(radius) : nothing))
-                end
-            end
-            key = overflow ? :radius_overflow : proved ? :proved : :inexact_form
+            key, _ = _apply_sos!(lo, hi, los, his, props, forms, r.id, ds, Ls, vars, rhs, exact)
             sos[key] = get(sos, key, 0) + 1
         end
     end
 
     sweeps = 0
     coils = Dict{Symbol,Int}()
+    linear_stats = Dict{Symbol,Int}()
     magnitudes = Dict{Symbol,Int}()
     # Propagation, then the coil-current and magnitude-definition
     # implications (which need voltage boxes), then propagation again; a second
@@ -805,7 +786,12 @@ function _qcqp_box(snap::_QcqpSnapshot; max_sweeps::Int=50, exact::Bool=false)
         round == 3 && break
         coil_changed = _coil_current_boxes!(lo, hi, los, his, snap, coils; exact=exact)
         magnitude_changed = _magnitude_boxes!(lo, hi, los, his, snap, magnitudes)
-        (coil_changed || magnitude_changed) || break
+        linear_changed = _linear_sos_boxes!(lo, hi, los, his, props, forms, linear_sos,
+                                            linear_stats, exact)
+        (coil_changed || magnitude_changed || linear_changed) || break
+    end
+    for (k, v) in linear_stats
+        sos[Symbol("linear_terms_", k)] = v
     end
     for (k, v) in coils
         sos[Symbol("coil_", k)] = v
@@ -814,6 +800,81 @@ function _qcqp_box(snap::_QcqpSnapshot; max_sweeps::Int=50, exact::Bool=false)
         sos[Symbol("magnitude_", k)] = v
     end
     return _QcqpBox(lo, hi, los, his, BitVector(explicit), forms, sos, sweeps)
+end
+
+# The boxes and linear-form bounds implied by Σ_k d_k (L_kᵀx)² ≤ rhs (an exact
+# SOS of a row's quadratic form, `rhs` exact): |L_kᵀx| ≤ sqrt(rhs/d_k) for
+# each k, rounded up. A one-variable form tightens that variable's box; a
+# longer one is added to `props` (and `forms`) for propagation. Returns the
+# outcome (`:proved`, `:inexact_form` when a form's coefficients are not
+# Float64 numbers, `:radius_overflow`) and whether a box changed.
+function _apply_sos!(lo, hi, los, his, props, forms, id, ds, Ls, vars, rhs, exact)
+    proved = true
+    overflow = false
+    changed = false
+    for (d, L) in zip(ds, Ls)
+        if !all(_exactly_float, L)
+            proved = false
+            continue
+        end
+        radius = _sqrt_up(rhs / d)
+        # A radius beyond the Float64 range bounds nothing.
+        if !isfinite(radius)
+            overflow = true
+            continue
+        end
+        nz = findall(!iszero, L)
+        idx = vars[nz]
+        coef = _float_down.(L[nz])            # exact: checked above
+        if length(idx) == 1
+            # |s·x| ≤ radius ⇒ |x| ≤ radius/|s|, rounded up exactly.
+            t = _float_up(Rational{BigInt}(radius) / abs(Rational{BigInt}(coef[1])))
+            changed |= _tighten!(lo, hi, los, his, idx[1], -t, t, id; rtol=0.0)
+        else
+            push!(forms, (id=id, idx=idx, coef=coef, radius=radius))
+            push!(props, (id=id, idx=idx, coef=coef, l=-radius, h=radius,
+                          rhs_err=0.0,
+                          lq=exact ? -Rational{BigInt}(radius) : nothing,
+                          hq=exact ? Rational{BigInt}(radius) : nothing))
+            changed = true
+        end
+    end
+    return (overflow ? :radius_overflow : proved ? :proved : :inexact_form), changed
+end
+
+# Quadratic `<=` rows with a linear part, q(x) + aᵀx + c ≤ hi with q an exact
+# SOS: on the box, q(x) ≤ hi − c − min_box(aᵀx), evaluated exactly. A row is
+# applied once, at the first round where every variable of aᵀx is boxed (its
+# right-hand side can still shrink later, which is not used: one form per
+# row keeps the propagation rows bounded). `stats` counts `:proved`,
+# `:empty_row` (the right-hand side is negative on the box), `:unboxed`
+# (the linear part was never boxed) and the `_apply_sos!` outcomes.
+function _linear_sos_boxes!(lo, hi, los, his, props, forms, rows, stats, exact)
+    Rq = Rational{BigInt}
+    changed = false
+    bump!(k) = (stats[k] = get(stats, k, 0) + 1)
+    remaining = NamedTuple[]
+    for r in rows
+        if !all(j -> isfinite(lo[j]) && isfinite(hi[j]), r.aidx)
+            push!(remaining, r)
+            continue
+        end
+        m = zero(Rq)                               # exact min of aᵀx over the box
+        for (j, a) in zip(r.aidx, r.acoef)
+            m += a > 0 ? Rq(a) * Rq(lo[j]) : Rq(a) * Rq(hi[j])
+        end
+        rhs = Rq(r.hi) - Rq(r.constant) - m
+        if rhs < 0
+            bump!(:empty_row)
+            continue
+        end
+        key, ch = _apply_sos!(lo, hi, los, his, props, forms, r.id, r.ds, r.Ls, r.vars, rhs, exact)
+        bump!(key)
+        changed |= ch
+    end
+    empty!(rows); append!(rows, remaining)
+    isempty(rows) ? delete!(stats, :unboxed) : (stats[:unboxed] = length(rows))
+    return changed
 end
 
 # ── Coil-current implication ───────────────────────────────────────────────
@@ -903,9 +964,22 @@ function _coil_current_boxes!(lo, hi, los, his, snap::_QcqpSnapshot, stats;
     for r in snap.rows
         r.kind == :quadratic || continue
         p = r.poly
-        any(j -> !zeroed(j), SparseArrays.nonzeroinds(p.a)) && continue
+        linear_live = any(j -> !zeroed(j), SparseArrays.nonzeroinds(p.a))
         I, J, V = SparseArrays.findnz(p.Q)
         diag_live = any(k -> I[k] == J[k] && !zeroed(I[k]), eachindex(I))
+        # A floor q(v) + aᵀx + c ≥ lo with a live linear part (an allowance)
+        # still bounds q from below on the box: q(v) ≥ lo − c − max_box(aᵀx),
+        # evaluated exactly; skipped while a variable of aᵀx is unboxed.
+        shift = zero(Rq)
+        if linear_live
+            (isfinite(r.lo) && diag_live) || continue
+            for (j, a) in zip(SparseArrays.nonzeroinds(p.a), SparseArrays.nonzeros(p.a))
+                zeroed(j) && continue
+                (isfinite(lo[j]) && isfinite(hi[j])) || (shift = nothing; break)
+                shift += a > 0 ? Rq(a) * Rq(hi[j]) : Rq(a) * Rq(lo[j])
+            end
+            shift === nothing && continue
+        end
         if isfinite(r.lo) && diag_live
             # Candidate voltage lower-bound row: keep its live quadratic form.
             live = Dict{Tuple{Int,Int},Rq}()
@@ -915,9 +989,9 @@ function _coil_current_boxes!(lo, hi, los, his, snap::_QcqpSnapshot, stats;
             end
             vars = sort!(unique!(vcat([k[1] for k in keys(live)], [k[2] for k in keys(live)])))
             push!(get!(ge_rows, vars, Tuple{Dict{Tuple{Int,Int},Rq},Rq,String}[]),
-                  (live, Rq(r.lo) - Rq(p.constant), r.id))
+                  (live, Rq(r.lo) - Rq(p.constant) - shift, r.id))
         end
-        diag_live && continue
+        (diag_live || linear_live) && continue
         edges = [(i, j) for (i, j, v) in zip(I, J, V) if i != j]
         isempty(edges) && continue
         key = Tuple(zip(I, J, V))
