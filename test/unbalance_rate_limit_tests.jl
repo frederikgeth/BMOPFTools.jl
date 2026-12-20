@@ -90,6 +90,29 @@ const _URX = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
         end
     end
 
+    # The default feeder grounds the neutral at b1. With a floating neutral
+    # PVUR is phase-to-neutral, a different number from the phase-to-ground
+    # ratio, and the limit binds on that one.
+    @testset "floating neutral: a PVUR limit binds on phase-to-neutral" begin
+        _, free = solve(feeder(grounded_b1=false))
+        limit = pvur(free) / 2
+        for pu in (true, false)
+            net = feeder(grounded_b1=false, limits=Dict{String,Any}("pvur_max" => limit))
+            ctx, res = solve(net; per_unit=pu)
+            @test solved(ctx)
+            @test pvur(res) ≈ limit rtol=LIMIT_RTOL
+            # The phase-to-ground ratio is not the bounded quantity.
+            pg = rate([abs(phasor(res, t)) for t in ("1", "2", "3")])
+            @test abs(pg - limit) > 1e-2 * limit
+            findings = Finding[]
+            BMOPFTools.solution_check(net, res, findings)
+            @test !any(f -> f.code == "E.SOL.VOLT_VIOLATION", findings)
+            @test only(f for f in findings if f.code == "I.SOL.VOLT_ACTIVE" &&
+                       get(f.detail, "flavour", "") == "pvur").detail["value"] ≈
+                  pvur(res) rtol=RTOL_IDENTITY
+        end
+    end
+
     @testset "a limit above the free optimum changes nothing" begin
         ctx, res = solve(feeder(limits=Dict{String,Any}(
             "pvur_max" => 2 * pvur0, "lvur_max" => 2 * lvur0)))
@@ -104,6 +127,12 @@ const _URX = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
         ctx, res = solve(feeder(limits=Dict{String,Any}("pvur_max" => 0.0), smax=20_000.0))
         @test solved(ctx)
         @test pvur(res) ≈ 0.0 atol=ZERO_RATIO_ATOL
+    end
+
+    @testset "lvur_max = 0 forces equal line magnitudes" begin
+        ctx, res = solve(feeder(limits=Dict{String,Any}("lvur_max" => 0.0), smax=20_000.0))
+        @test solved(ctx)
+        @test lvur(res) ≈ 0.0 atol=ZERO_RATIO_ATOL
     end
 
     @testset "rows and magnitudes: six rows per limit, shared magnitudes" begin
@@ -189,6 +218,37 @@ const _URX = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
             @test opf_physical_dual(ctx_pu, key).value ≈ d_si.value rtol=LIMIT_RTOL
         end
         @test binding >= 1
+    end
+
+    @testset "without a build context the limit builds its own magnitudes" begin
+        # `_add_bus_limit_constraints!` on a bare model has no cache to draw
+        # from: it adds three unshared magnitudes and the same six rows.
+        net = feeder(limits=Dict{String,Any}("pvur_max" => 0.02))
+        ctx = build_opf_model(net; per_unit=true, add_objective=false)
+        model = opf_model(ctx)
+        n_umag() = count(v -> startswith(JuMP.name(v), "umag"), JuMP.all_variables(model))
+        n_rows() = JuMP.num_constraints(model, JuMP.AffExpr, JuMP.MOI.LessThan{Float64}) +
+                   JuMP.num_constraints(model, JuMP.AffExpr, JuMP.MOI.GreaterThan{Float64})
+        umag0 = n_umag(); rows0 = n_rows()
+        @test umag0 == 3
+        _URX._add_bus_limit_constraints!(model, ctx.net, ctx.bus_terminals,
+                                         ctx.grounded, ctx.vars)
+        @test n_umag() == umag0 + 3
+        @test n_rows() == rows0 + 6
+        @test _URX._n_terminal_voltage_magnitudes(ctx) == 3   # the cache is untouched
+    end
+
+    @testset "multiperiod: each period has its own magnitudes and meets the limit" begin
+        limit = pvur0 / 2
+        heavy = feeder(limits=Dict{String,Any}("pvur_max" => limit))
+        light = feeder(limits=Dict{String,Any}("pvur_max" => limit))
+        light["load"]["ld"]["p_nom"] = [3000.0, 1000.0, 500.0]
+        r = solve_multiperiod_opf([heavy, light]; optimizer=Ipopt.Optimizer,
+                                  duration_hours=1.0, solver_options=SOLVER_TIGHT)
+        @test r["termination_status"] in SOLVED_STATUSES
+        ratios = [pvur(p) for p in r["periods"]]
+        @test ratios[1] ≈ limit rtol=LIMIT_RTOL            # binds under the heavy load
+        @test all(<=(limit * (1 + LIMIT_RTOL)), ratios)
     end
 
     @testset "global bound: the rows are affine and accepted" begin

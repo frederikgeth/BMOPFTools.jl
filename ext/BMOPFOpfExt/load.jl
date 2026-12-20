@@ -13,7 +13,10 @@
 #   W = Δvr² + Δvi²            (domain guard implied by physical bounds)
 # and, only when a constant-current term is present, s = √W (s ≥ 0, s² = W).
 # With a build context, s is the shared terminal-voltage magnitude of the coil
-# (voltage_magnitude.jl), defined once as s² = |Δv|².
+# (voltage_magnitude.jl), defined once as s² = |Δv|². A law with a
+# constant-current part reaches W and s only when a bus voltage bound gives
+# the coil a positive floor; without one it uses the log-magnitude variable
+# below and shares nothing.
 # The right-hand side is then:
 #   ZIP:          P = p_nom·(αZ·W/Vnom² + αI·s/Vnom + αP)
 #   exponential:  P = p_nom·(W/Vnom²)^(γP/2)
@@ -249,9 +252,14 @@ function _add_subload_power!(model, load, lid, k, P_tot, Q_tot, p0, q0, dvr, dvi
         # The coil-voltage magnitude is shared with every other part of the
         # model that reads the same terminal pair (see voltage_magnitude.jl):
         # its definition u² == |ΔV|² (= W) is registered once, under the bus
-        # families. The floor stays a load row; it is implied by W ≥ floor²
-        # and kept so the load's domain guard reads the same as before.
+        # families. The floor stays a load row, although W ≥ floor² implies
+        # it: `:load_voltage_magnitude_lower_bound` is a registered key of the
+        # load, and a bound on the shared variable would belong to the bus.
         s = magnitude()
+        # The shared variable starts at the magnitude of the voltage start;
+        # keep the load's start at or above its floor, as W's start is.
+        something(JuMP.start_value(s), 0.0) < mag_start &&
+            JuMP.set_start_value(s, mag_start)
         register_variable !== nothing &&
             register_variable(:load_voltage_magnitude, (string(lid), k), s)
         register(:load_voltage_magnitude_lower_bound, @constraint(model, s >= floor))
