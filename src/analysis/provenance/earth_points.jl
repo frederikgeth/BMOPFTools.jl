@@ -328,7 +328,7 @@ be computed are `nothing`.
 function _earth_points(net::Dict{String,Any}, vl::AbstractDict)::Dict{String,Any}
     out = Dict{String,Any}("status" => "assessed", "points" => Dict{String,Any}[],
         "sections" => Dict{String,Any}[], "by_role" => Dict{String,Any}(),
-        "n_unassessed_terminals" => 0)
+        "n_unassessed_terminals" => 0, "profile" => nothing)
     roles = _index_roles(net)
     if roles === nothing
         out["status"] = "indeterminate"
@@ -871,12 +871,21 @@ by `provenance.earthing.profile`, and raise `I.PROV.EARTH_OUTSIDE_PROFILE` for
 the values outside them. With no profile selected (the default) nothing is
 compared. A band is a statement of one practice, cited in its `source`; a
 value outside it is not a classification of the earthing system.
+
+`ep["profile"]` records the selected profile, whether it was `applied` or
+`not_assessed` (the earth points could not be read), and how many values lie
+outside it, so that a comparison that did not run is not mistaken for one
+that found nothing.
 """
 function _check_earth_profile!(findings::Vector{Finding}, ep::AbstractDict;
                                cfg::AbstractDict=_earthing_cfg())
     profile = _earthing_profile(cfg)
     out = Dict{String,Any}[]
-    (profile === nothing || ep["status"] != "assessed") && return out
+    profile === nothing && return out
+    applied = ep["status"] == "assessed"
+    ep["profile"] = Dict{String,Any}("name" => profile.name,
+        "status" => applied ? "applied" : "not_assessed", "n_outside" => 0)
+    applied || return out
     inside(v, allowed) = any(r -> r[1] <= v <= r[2], allowed)
     section_levels = Dict(s["id"] => s["nominal_v_levels"] for s in ep["sections"])
     for band in profile.bands
@@ -913,6 +922,7 @@ function _check_earth_profile!(findings::Vector{Finding}, ep::AbstractDict;
         end
     end
     isempty(out) && return out
+    ep["profile"]["n_outside"] = length(out)
     label(d) = d["scope"] == "point" ? "$(d["bus"]).$(d["terminal"])" : "section $(d["section"])"
     labels = join((label(d) * " ($(d["quantity"]) = $(round(d["value"]; sigdigits=4)))"
                    for d in first(out, 5)), ", ")

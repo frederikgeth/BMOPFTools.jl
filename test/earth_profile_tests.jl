@@ -102,6 +102,23 @@ end
         @test isempty(_pr_values(_pr_case("au_men_four_wire"), cfg))
     end
 
+    @testset "the result says whether the profile was applied" begin
+        ep(net, cfg) = provenance_analysis(net, Finding[]; config=cfg)["earth_points"]
+        net = _pr_case("na_mgn_split_phase")
+        @test ep(net, load_config())["profile"] === nothing
+        @test ep(net, _pr_cfg("nec_nesc_made_electrode"))["profile"] ==
+              Dict{String,Any}("name" => "nec_nesc_made_electrode", "status" => "applied", "n_outside" => 0)
+        net["shunt"]["gnd_p1"]["G_1_1"] = 1 / 26.0
+        net["shunt"]["gnd_p2"]["G_1_1"] = 1 / 40.0
+        @test ep(net, _pr_cfg("nec_nesc_made_electrode"))["profile"]["n_outside"] == 2
+        # Without readable terminal roles nothing can be compared: the result
+        # says so instead of looking like a clean comparison.
+        net["terminal_conventions"]["phase"] = Any[1, 2, 3]
+        prof = ep(net, _pr_cfg("nec_nesc_made_electrode"))["profile"]
+        @test prof["status"] == "not_assessed" && prof["n_outside"] == 0
+        @test isempty(_pr_values(net, _pr_cfg("nec_nesc_made_electrode")))
+    end
+
     @testset "a user profile can state a lower limit" begin
         # Conductances entered as ohms (30 S for 30 Ω) pass every shipped
         # band, which hold upper limits only. A band with a floor reports them.
