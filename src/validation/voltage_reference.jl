@@ -358,9 +358,8 @@ end
 
 # ── The one source of voltage-reference evidence ─────────────────────────────
 
-# Returns the unreferenced conductor `groups` and `earthed_buses`, the buses
-# that carry at least one terminal tied to earth.
-function _conductor_reference(net)
+# Every tie and every earth the elements of `net` stamp.
+function _reference_evidence(net)
     ev = _ReferenceEvidence()
     engine_neutrals = try _neutral_labels(net) catch; nothing end
     _reference_buses!(ev, net)
@@ -373,7 +372,13 @@ function _conductor_reference(net)
     _reference_generators!(ev, net, engine_neutrals)
     _reference_shunts!(ev, net)
     _reference_transformers!(ev, net)
+    ev
+end
 
+# Returns the unreferenced conductor `groups` and `earthed_buses`, the buses
+# that carry at least one terminal tied to earth.
+function _conductor_reference(net)
+    ev = _reference_evidence(net)
     referenced = Set(_ds_find!(ev.conductors, n) for n in ev.earthed)
     groups = [g for (root, g) in _ds_groups(ev.conductors) if !(root in referenced)]
     (groups=sort!([sort!(g) for g in groups]),

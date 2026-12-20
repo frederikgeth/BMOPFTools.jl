@@ -453,8 +453,10 @@ function _earth_points(net::Dict{String,Any}, vl::AbstractDict)::Dict{String,Any
         end
         for Y in (Yfr, Yto)
             Y === nothing && continue
+            # Phase conductors only: their row sums are the admittance to
+            # earth that a common shift of the phase voltages sees (3ωC0).
             m = min(length(tf), size(Y, 1))
-            b = sum(imag, @view Y[1:m, 1:m]; init=0.0)
+            b = sum((imag(Y[i, j]) for i in 1:m if tf[i] in roles.phase for j in 1:m); init=0.0)
             isfinite(b) && (charging_b[k] = get(charging_b, k, 0.0) + b)
         end
     end
@@ -582,4 +584,218 @@ function _earth_points(net::Dict{String,Any}, vl::AbstractDict)::Dict{String,Any
             "min_ohm" => first(zs), "max_ohm" => last(zs))
     end
     out
+end
+
+# ---------------------------------------------------------------------------
+# Findings on the size of an earth tie
+# ---------------------------------------------------------------------------
+
+# At most this many example points are listed in a Finding; `n` gives the total.
+const _EARTH_FINDING_EXAMPLES = 20
+
+_earth_point_label(p) = "$(p["bus"]).$(p["terminal"])"
+function _earth_point_evidence(p, keys...)
+    d = Dict{String,Any}("bus" => p["bus"], "terminal" => p["terminal"], "role" => p["role"],
+        "impedance_ohm" => p["impedance_ohm"])
+    for k in keys
+        d[k] = p[k]
+    end
+    d
+end
+function _earth_examples(points)
+    shown = first(points, _EARTH_FINDING_EXAMPLES)
+    labels = join((_earth_point_label(p) for p in first(points, 5)), ", ")
+    length(points) > 5 && (labels *= ", …")
+    (shown, labels)
+end
+
+"""
+    _check_earth_magnitudes!(findings, net, ep; cfg) -> Dict
+
+Raise the Findings that judge the size of a finite earth tie, from the
+`earth_points` record `ep`. Every test is on a dimensionless measure, so one
+threshold serves every voltage level and wiring system. Returns the points
+each Finding names, keyed by code.
+"""
+function _check_earth_magnitudes!(findings::Vector{Finding}, net::Dict{String,Any},
+                                  ep::AbstractDict; cfg::AbstractDict=_earthing_cfg())
+    hits = Dict{String,Any}()
+    ep["status"] == "assessed" || return hits
+    finite = [p for p in ep["points"] if p["kind"] == "finite"]
+    isempty(finite) && return hits
+    num(key) = Float64(cfg[key])
+    island_of = Dict{String,Int}()
+    for (k, isl) in enumerate(_galvanic_islands(net)), b in isl
+        island_of[b] = k
+    end
+    by_island = Dict{Int,Vector{Any}}()
+    for p in ep["points"]
+        push!(get!(by_island, get(island_of, p["bus"], 0), Any[]), p)
+    end
+    # Every node any element ties to the reference, as the integrity check
+    # reads it: line capacitance and coils written against earth included.
+    earthed = _reference_evidence(net).earthed
+    earthed_in = Dict{Int,Set{_EarthNode}}()
+    for n in earthed
+        push!(get!(earthed_in, get(island_of, n[1], 0), Set{_EarthNode}()), n)
+    end
+    # An ideal voltage source fixes the voltages of its island to earth: no
+    # earth tie there is weak, and none can resonate with the capacitance.
+    source_islands = Set{Int}()
+    for (_, vs) in get(net, "voltage_source", Dict())
+        vs isa AbstractDict || continue
+        b = get(vs, "bus", nothing)
+        b isa AbstractString && push!(source_islands, get(island_of, b, 0))
+    end
+    firm_islands = Set(k for (k, pts) in by_island if any(p -> p["kind"] == "perfect", pts))
+    # A capacitor from a conductor to earth is part of the island's capacitance
+    # to earth, not one of the ties that hold the island against it.
+    capacitive(p) = p["kind"] == "finite" && p["x_ohm"] < 0 && -p["x_ohm"] >= abs(p["r_ohm"])
+
+    # --- near-solid: a finite tie that acts as a perfect one ---
+    # Judged against the conductor it parallels. No test against a rating or
+    # the nominal voltage is used: electrode impedances do not scale with the
+    # voltage level, so an ordinary 10 Ω electrode at medium voltage has a
+    # nominal tie current far above the rating of a small transformer.
+    cr_min = num("near_solid_conductor_ratio")
+    near = [p for p in finite if p["conductor_ratio"] !== nothing && p["conductor_ratio"] < cr_min]
+    if !isempty(near)
+        shown, labels = _earth_examples(near)
+        push!(findings, Finding(WARNING, "W.PROV.EARTH_NEAR_SOLID", :provenance, :network, nothing,
+            "$(length(near)) finite earth tie(s) are so small that they act as perfect grounds " *
+            "($labels): the impedance is below $(cr_min) of the conductor path to the nearest " *
+            "other earth, so return current leaves the conductor for earth. Check the unit " *
+            "(siemens or ohm, per-unit or ohm); where zero voltage is intended, declare " *
+            "`perfectly_grounded_terminals` instead.",
+            Dict{String,Any}("n" => length(near),
+                "points" => [_earth_point_evidence(p, "conductor_ratio", "nearest_earth_path_ohm")
+                             for p in shown],
+                "thresholds" => Dict("near_solid_conductor_ratio" => cr_min))))
+        hits["W.PROV.EARTH_NEAR_SOLID"] = near
+    end
+
+    # --- weak reference: the island's earth ties carry less than its capacitance ---
+    chg_max = num("weak_reference_charging_ratio"); fr_min = num("weak_reference_rating_fraction")
+    weak = Dict{String,Any}[]
+    for k in sort!(collect(keys(by_island)))
+        k > 0 && !(k in source_islands) && !(k in firm_islands) || continue
+        pts = [p for p in by_island[k] if !capacitive(p)]
+        isempty(pts) && continue
+        # Parallel ties: their nominal tie currents add.
+        y_total = sum(1 / p["impedance_ohm"] for p in pts)
+        b_line = maximum(p -> something(p["charging_ratio"], 0.0) / p["impedance_ohm"], pts)
+        b_total = b_line + sum((1 / p["impedance_ohm"] for p in by_island[k] if capacitive(p)); init=0.0)
+        charging = b_total / y_total
+        ratios = [p["nominal_tie_current_ratio"] for p in pts]
+        others = setdiff(get(earthed_in, k, Set{_EarthNode}()),
+                         Set((p["bus"], p["terminal"]) for p in by_island[k]))
+        basis = if b_total > 0 && charging > chg_max
+            "charging_current"
+        elseif b_total == 0 && isempty(others) && all(!isnothing, ratios) && sum(ratios) < fr_min
+            "rated_current"
+        else
+            nothing
+        end
+        basis === nothing && continue
+        push!(weak, Dict{String,Any}("basis" => basis, "charging_ratio" => charging,
+            "rating_fraction" => all(!isnothing, ratios) ? sum(ratios) : nothing,
+            "points" => [_earth_point_evidence(p, "nominal_tie_current_a") for p in pts]))
+    end
+    if !isempty(weak)
+        labels = join((_earth_point_label(first(w["points"])) for w in first(weak, 5)), ", ")
+        push!(findings, Finding(WARNING, "W.PROV.EARTH_WEAK_REFERENCE", :provenance, :network, nothing,
+            "$(length(weak)) island(s) are referenced only through earth ties too large to " *
+            "set their voltage to earth (at $labels): the ties carry less current than the " *
+            "island's line capacitance, or less than $(fr_min) of the infeed transformer's " *
+            "rated current. The island is close to unearthed and its voltages to earth are " *
+            "sensitive to small changes. Check the unit; if the system is meant to be " *
+            "unearthed, this is expected.",
+            Dict{String,Any}("n" => length(weak), "islands" => first(weak, _EARTH_FINDING_EXAMPLES),
+                "thresholds" => Dict("weak_reference_charging_ratio" => chg_max,
+                                     "weak_reference_rating_fraction" => fr_min))))
+        hits["W.PROV.EARTH_WEAK_REFERENCE"] = weak
+    end
+
+    # --- earth carries a large share of the return current ---
+    share_max = num("dominant_return_share")
+    # A section whose earths are all perfect has no electrode value to check.
+    dominant = [s for s in ep["sections"]
+                if s["earth_return_share"] !== nothing && s["earth_return_share"] > share_max &&
+                   s["n_perfect"] < s["n_earth_points"]]
+    if !isempty(dominant)
+        worst = maximum(s -> s["earth_return_share"], dominant)
+        push!(findings, Finding(INFO, "I.PROV.EARTH_RETURN_DOMINANT", :provenance, :network, nothing,
+            "In $(length(dominant)) multi-earthed conductor section(s), more than " *
+            "$(round(100 * share_max; digits=1)) % of a unit return current leaves the " *
+            "conductor through earth (largest share $(round(100 * worst; digits=1)) %). The " *
+            "earth ties, not the conductor, then set the return path. That is intended for a " *
+            "model with an earthed neutral at every bus and can be genuine on a long " *
+            "multi-grounded overhead feeder; in a short cable section with customer " *
+            "electrodes, check the electrode values. The measure leaves out mutual coupling " *
+            "and so overstates the share on coupled lines.",
+            Dict{String,Any}("n" => length(dominant),
+                "sections" => [Dict{String,Any}("id" => s["id"], "n_buses" => s["n_buses"],
+                    "n_earth_points" => s["n_earth_points"],
+                    "earth_return_share" => s["earth_return_share"],
+                    "buses" => first(s["buses"], _EARTH_FINDING_EXAMPLES))
+                    for s in first(dominant, _EARTH_FINDING_EXAMPLES)],
+                "method" => "unit return current weighted by device rating; conductor self-impedance only",
+                "thresholds" => Dict("dominant_return_share" => share_max))))
+        hits["I.PROV.EARTH_RETURN_DOMINANT"] = dominant
+    end
+
+    # --- reactance of a neutral tie: capacitive, or tuned to the capacitance ---
+    capacitive = [p for p in finite if p["terminal_role"] == "neutral" &&
+                  p["x_ohm"] < -0.01 * p["impedance_ohm"]]
+    if !isempty(capacitive)
+        shown, labels = _earth_examples(capacitive)
+        push!(findings, Finding(INFO, "I.PROV.EARTH_NEUTRAL_CAPACITIVE", :provenance, :network, nothing,
+            "$(length(capacitive)) neutral earth tie(s) have a capacitive reactance ($labels). " *
+            "An earthing reactor or arc-suppression coil is inductive; a negative " *
+            "`x_neutral_*` or a positive shunt `B` on a neutral is usually a sign error.",
+            Dict{String,Any}("n" => length(capacitive),
+                "points" => [_earth_point_evidence(p, "r_ohm", "x_ohm") for p in shown])))
+        hits["I.PROV.EARTH_NEUTRAL_CAPACITIVE"] = capacitive
+    end
+    band = num("resonance_band")
+    resonant = Any[]
+    for p in finite
+        k = get(island_of, p["bus"], 0)
+        (k in source_islands || k in firm_islands) && continue
+        p["charging_ratio"] === nothing && continue
+        x = p["x_ohm"]; b = p["charging_ratio"] / p["impedance_ohm"]
+        x > 0 && x >= abs(p["r_ohm"]) && b > 0 || continue
+        1 / band <= x * b <= band && push!(resonant, p)
+    end
+    if !isempty(resonant)
+        shown, labels = _earth_examples(resonant)
+        push!(findings, Finding(INFO, "I.PROV.EARTH_NEAR_RESONANT", :provenance, :network, nothing,
+            "$(length(resonant)) inductive earth tie(s) are tuned to within a factor $(band) of " *
+            "the island's line capacitance ($labels), as an arc-suppression coil is. Voltages " *
+            "to earth in such an island are sensitive to the line capacitance data and to " *
+            "unbalance.",
+            Dict{String,Any}("n" => length(resonant),
+                "points" => [merge(_earth_point_evidence(p, "r_ohm", "x_ohm", "charging_ratio"),
+                    Dict{String,Any}("tuning" => p["x_ohm"] * p["charging_ratio"] / p["impedance_ohm"]))
+                    for p in shown],
+                "thresholds" => Dict("resonance_band" => band))))
+        hits["I.PROV.EARTH_NEAR_RESONANT"] = resonant
+    end
+
+    # --- the value has no effect: the island's only tie to the reference ---
+    no_effect = [p for p in finite if p["regime"] == "single" &&
+             get(earthed_in, get(island_of, p["bus"], 0), Set{_EarthNode}()) ==
+                 Set([(p["bus"], p["terminal"])])]
+    if !isempty(no_effect)
+        shown, labels = _earth_examples(no_effect)
+        push!(findings, Finding(INFO, "I.PROV.EARTH_VALUE_NO_EFFECT", :provenance, :network, nothing,
+            "$(length(no_effect)) finite earth tie(s) are the only tie to the reference in their " *
+            "island ($labels). No current can return through a single earth, so the " *
+            "impedance value does not change a power-flow or OPF solution; it matters once " *
+            "a second earth path is added.",
+            Dict{String,Any}("n" => length(no_effect),
+                "points" => [_earth_point_evidence(p, "nominal_v") for p in shown])))
+        hits["I.PROV.EARTH_VALUE_NO_EFFECT"] = no_effect
+    end
+    hits
 end

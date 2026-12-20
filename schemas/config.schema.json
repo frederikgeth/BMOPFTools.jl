@@ -759,6 +759,37 @@
             }
           }
         },
+        "earthing": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "near_solid_conductor_ratio": {
+              "type": "number",
+              "default": 0.05,
+              "description": "Reports a finite earth tie in a multi-earthed section whose impedance is below this fraction of the conductor path to the nearest other earth."
+            },
+            "weak_reference_charging_ratio": {
+              "type": "number",
+              "default": 1.0,
+              "description": "Reports an island with no perfect earth whose line charging current exceeds this multiple of the nominal tie current of its earth ties."
+            },
+            "weak_reference_rating_fraction": {
+              "type": "number",
+              "default": 1e-05,
+              "description": "Reports an island without line capacitance or any other reference whose earth ties carry less than this fraction of the infeed transformer's rated current."
+            },
+            "dominant_return_share": {
+              "type": "number",
+              "default": 0.333,
+              "description": "Reports a multi-earthed conductor section in which more than this share of a unit return current leaves through earth."
+            },
+            "resonance_band": {
+              "type": "number",
+              "default": 2.0,
+              "description": "Reports an inductive earth tie whose reactance times the island's line susceptance lies within this factor of one."
+            }
+          }
+        },
         "grounding": {
           "type": "object",
           "additionalProperties": false,

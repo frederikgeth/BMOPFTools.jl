@@ -69,7 +69,9 @@ title = "Provenance fingerprints"
 intro = """
 `dss_defaults` holds the values OpenDSS substitutes when a field is missing; a
 match means the value probably came from the tool, not from data.
-`switch_like` decides when a line is electrically a switch."""
+`switch_like` decides when a line is electrically a switch. `earthing` holds
+the ratios that judge the size of a finite earth tie; they are judgments, not
+values from a standard, and apply unchanged at every voltage level."""
 
 [section.augment]
 title = "Augmentation"
@@ -686,7 +688,38 @@ unit = "Ω"
 findings = ["I.PROV.LINE_SWITCH_LIKE"]
 used_by = ["analyze", "provenance_analysis"]
 
+["provenance.earthing.near_solid_conductor_ratio"]
+effect = "Reports a finite earth tie in a multi-earthed section whose impedance is below this fraction of the conductor path to the nearest other earth."
+unit = "ratio"
+findings = ["W.PROV.EARTH_NEAR_SOLID"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.earthing.weak_reference_charging_ratio"]
+effect = "Reports an island with no perfect earth whose line charging current exceeds this multiple of the nominal tie current of its earth ties."
+unit = "ratio"
+findings = ["W.PROV.EARTH_WEAK_REFERENCE"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.earthing.weak_reference_rating_fraction"]
+effect = "Reports an island without line capacitance or any other reference whose earth ties carry less than this fraction of the infeed transformer's rated current."
+unit = "ratio"
+findings = ["W.PROV.EARTH_WEAK_REFERENCE"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.earthing.dominant_return_share"]
+effect = "Reports a multi-earthed conductor section in which more than this share of a unit return current leaves through earth."
+unit = "fraction"
+findings = ["I.PROV.EARTH_RETURN_DOMINANT"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.earthing.resonance_band"]
+effect = "Reports an inductive earth tie whose reactance times the island's line susceptance lies within this factor of one."
+unit = "ratio"
+findings = ["I.PROV.EARTH_NEAR_RESONANT"]
+used_by = ["analyze", "provenance_analysis"]
+
 # ── [augment.*] ─────────────────────────────────────────────────────────────
+
 ["augment.placement.oversupply_ratio"]
 effect = "Warns when the capacity a placement added exceeds this multiple of the total load active power: Σ generator `p_max` for `add_generators`, Σ IBR `s_max` for `add_ibrs`. Warning threshold only; the recipe sets the sizing."
 unit = ""

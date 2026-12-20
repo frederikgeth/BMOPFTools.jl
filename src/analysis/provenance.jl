@@ -63,6 +63,8 @@ function provenance_analysis(net::Dict{String,Any},
                                         net, findings, result["linecodes"]; voltage_levels=vl)
     result["earthing_zones"]      = _earthing_zones(net, vl)
     result["earth_points"]        = _earth_points(net, vl)
+    _check_earth_magnitudes!(findings, net, result["earth_points"];
+                             cfg=_section("earthing", _earthing_cfg()))
     _check_regulator_patterns(net, findings, vl)
     _check_bus_shunts(net, findings)
     result["capacitor_like_shunts"]       = _check_capacitor_like_shunts(net, findings)
