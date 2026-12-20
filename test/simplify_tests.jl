@@ -966,13 +966,17 @@ end
 @testset "collapse_closed_switches — scalar & vpn bounds combined, not dropped (#277)" begin
     net = Dict{String,Any}(
         "bus" => Dict(
-            "A" => Dict("terminal_names" => ["1","n"], "vpn_max" => [250.0], "vneg_max" => 10.0),
-            "B" => Dict("terminal_names" => ["1","n"], "vpn_max" => [245.0], "vneg_max" => 8.0)),
+            "A" => Dict("terminal_names" => ["1","n"], "vpn_max" => [250.0], "vneg_max" => 10.0,
+                        "lvur_max" => 0.02),
+            "B" => Dict("terminal_names" => ["1","n"], "vpn_max" => [245.0], "vneg_max" => 8.0,
+                        "lvur_max" => 0.03, "pvur_max" => 0.01)),
         "switch" => Dict("sw" => _switch("A", "B"; open=false)),
     )
     A = collapse_closed_switches(net)["bus"]["A"]
     @test A["vpn_max"]  ≈ [245.0]   # min of 250, 245 (per-phase, name-aligned)
     @test A["vneg_max"] ≈ 8.0       # min of 10, 8 (absorbed bus's tighter scalar kept)
+    @test A["lvur_max"] == 0.02     # min of 0.02, 0.03
+    @test A["pvur_max"] == 0.01     # only the absorbed bus declared it
 end
 
 @testset "merge_series_lines — parallel pair not merged into self-loop (#277)" begin

@@ -440,6 +440,50 @@ end
         @test !_fccs_has(first(_fccs_profile(_fccs_net(), result)), code)
     end
 
+    @testset "LVUR / PVUR ratios (E.SOL.VOLT_VIOLATION, W.SOL.LIMIT_UNASSESSED)" begin
+        # Expected ratios from closed forms, not from the verifier.
+        flav(findings, code, f) = [x for x in findings
+                                   if x.code == code && get(x.detail, "flavour", "") == f]
+        # Phase magnitudes 230, 230, 207 V: mean 667/3, largest deviation
+        # 230·2 − 2·207 over 3 = 46/3, so PVUR = 46/667.
+        net = _fccs_net()
+        net["bus"]["b1"]["pvur_max"] = 0.05
+        result = _fccs_result()
+        result["bus"]["b1"]["c"] = _fccs_phasor(207.0, 2π / 3)
+        findings, _ = _fccs_profile(net, result)
+        v = only(flav(findings, "E.SOL.VOLT_VIOLATION", "pvur"))
+        @test v.detail["value"] ≈ 46 / 667 rtol=RTOL_IDENTITY
+        @test v.detail["bound_max"] == 0.05
+
+        # Equal phase magnitudes 230 V at 0°, −110°, 120°: PVUR is zero, and
+        # the line magnitudes are 2·230·sin(Δ/2) for Δ = 110°, 130°, 120°.
+        net = _fccs_net()
+        net["bus"]["b1"]["pvur_max"] = 0.01
+        net["bus"]["b1"]["lvur_max"] = 0.01
+        result = _fccs_result()
+        result["bus"]["b1"]["b"] = _fccs_phasor(230.0, deg2rad(-110.0))
+        findings, _ = _fccs_profile(net, result)
+        @test isempty(flav(findings, "E.SOL.VOLT_VIOLATION", "pvur"))
+        @test isempty(flav(findings, "I.SOL.VOLT_ACTIVE", "pvur"))
+        ms = [460.0 * sind(d / 2) for d in (110.0, 130.0, 120.0)]
+        m̄ = sum(ms) / 3
+        v = only(flav(findings, "E.SOL.VOLT_VIOLATION", "lvur"))
+        @test v.detail["value"] ≈ maximum(abs.(ms .- m̄)) / m̄ rtol=RTOL_IDENTITY
+
+        # Three zero phasors: the ratio is undefined and the limit unassessed.
+        # (Without magnitude bounds, which zero voltages would violate.)
+        delete!(net["bus"]["b1"], "v_min"); delete!(net["bus"]["b1"], "v_max")
+        result = _fccs_result()
+        for t in ("a", "b", "c")
+            result["bus"]["b1"][t] = _fccs_phasor(0.0, 0.0)
+        end
+        findings, summary = _fccs_profile(net, result)
+        un = [x for x in findings if x.code == "W.SOL.LIMIT_UNASSESSED"]
+        @test sort([x.detail["dimension"] for x in un]) == ["lvur", "pvur"]
+        @test all(x -> x.detail["reason"] == "vanishing_mean_magnitude", un)
+        @test summary["verification_status"] == "indeterminate"
+    end
+
     @testset "I.SOL.ANGLE_ACTIVE" begin
         code = "I.SOL.ANGLE_ACTIVE"
         of_type(findings, type) = filter(f -> f.code == code && f.component_type == type, findings)

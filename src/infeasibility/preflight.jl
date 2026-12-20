@@ -60,8 +60,9 @@ end
 
 # Bus voltage-magnitude bound pairs of the data model: phase-to-ground,
 # phase-to-neutral, phase-to-phase and positive-sequence. Unbalance and
-# neutral-shift limits (`vneg_max`, `vzero_max`, `vuf_max`, `vn_max`) do not
-# bound the phase voltage magnitude and are not counted as coverage.
+# neutral-shift limits (`vneg_max`, `vzero_max`, `vuf_max`, `lvur_max`,
+# `pvur_max`, `vn_max`) do not bound the phase voltage magnitude and are not
+# counted as coverage.
 const _BUS_VOLTAGE_MAGNITUDE_BOUNDS = (
     ("v", "v_min", "v_max"), ("vpn", "vpn_min", "vpn_max"),
     ("vpp", "vpp_min", "vpp_max"), ("vpos", "vpos_min", "vpos_max"))

@@ -2866,7 +2866,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "A declared limit cannot be assessed: a sequence limit outside the complete three-phase domain, or a line limit with incomplete terminal maps, unsupported angle bounds, or undefined endpoint angle. Structured detail identifies the reason; profiling reports indeterminate coverage.",
+      "meaning": "A declared limit cannot be assessed: a sequence or unbalance-rate limit outside the complete three-phase domain, an `lvur_max`/`pvur_max` limit at a mean voltage magnitude of at most 1 μV, or a line limit with incomplete terminal maps, unsupported angle bounds, or undefined endpoint angle. Structured detail identifies the reason; profiling reports indeterminate coverage.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2896,7 +2896,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "A bus terminal voltage magnitude (vm, vpn, vpp, sequence component, or vuf ratio) lies outside its declared bound.",
+      "meaning": "A bus terminal voltage magnitude (vm, vpn, vpp, sequence component, or vuf, LVUR or PVUR ratio) lies outside its declared bound.",
       "contract_id": null,
       "knowledge_ids": []
     },

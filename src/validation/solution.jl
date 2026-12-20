@@ -1068,8 +1068,11 @@ function solution_check(net::Dict{String,Any},
         vneg_max  = get(bus, "vneg_max",  nothing)
         vzero_max = get(bus, "vzero_max", nothing)
         vuf_max = get(bus, "vuf_max", nothing)
+        lvur_max = get(bus, "lvur_max", nothing)
+        pvur_max = get(bus, "pvur_max", nothing)
         (vpos_min === nothing && vpos_max === nothing &&
-         vneg_max === nothing && vzero_max === nothing && vuf_max === nothing) && continue
+         vneg_max === nothing && vzero_max === nothing && vuf_max === nothing &&
+         lvur_max === nothing && pvur_max === nothing) && continue
 
         t_res = get(bus_res, bid, nothing)
         t_res isa Dict || continue
@@ -1078,7 +1081,7 @@ function solution_check(net::Dict{String,Any},
         phase_ts = _sequence_phase_terminals(sequence_roles, bus)
         if length(phase_ts) != 3
             push!(findings, Finding(WARNING, "W.SOL.LIMIT_UNASSESSED", :solution, :bus, bid,
-                "Sequence limits require a complete three-phase bus.",
+                "Sequence and unbalance-rate limits require a complete three-phase bus.",
                 Dict{String,Any}("dimension"=>"sequence_limits", "phase_count"=>length(phase_ts))))
             continue
         end
@@ -1129,6 +1132,36 @@ function solution_check(net::Dict{String,Any},
                             "bound_max"=>vuf_max, "vpos_V"=>V1, "vneg_V"=>V2)))
                     viol ? (n_volt_viol += 1) : (n_volt_active += 1)
                 end
+            end
+        end
+
+        # LVUR / PVUR: max_k |m_k − m̄| / m̄ over the line-to-line magnitudes
+        # (pairs ab, bc, ca) or the phase magnitudes, with the same reference
+        # as above (phase-to-neutral where the neutral floats), as the OPF
+        # rows in ext/BMOPFOpfExt/bus.jl §f.
+        for (label, field, lim) in (("lvur", "lvur_max", lvur_max),
+                                    ("pvur", "pvur_max", pvur_max))
+            lim === nothing && continue
+            ms = label == "lvur" ?
+                [hypot(dvr[k] - dvr[mod1(k + 1, 3)], dvi[k] - dvi[mod1(k + 1, 3)]) for k in 1:3] :
+                [hypot(dvr[k], dvi[k]) for k in 1:3]
+            avg = sum(ms) / 3
+            if avg <= 1e-6
+                push!(findings, Finding(WARNING, "W.SOL.LIMIT_UNASSESSED", :solution, :bus, bid,
+                    "Bus '$bid': $field cannot be assessed at a vanishing mean voltage magnitude.",
+                    Dict{String,Any}("dimension"=>label, "reason"=>"vanishing_mean_magnitude",
+                                     "mean_magnitude_V"=>avg, "voltage_floor_V"=>1e-6)))
+                continue
+            end
+            ratio = maximum(abs(m - avg) for m in ms) / avg
+            viol, act = _bound_status(ratio, nothing, lim)
+            if viol || act
+                push!(findings, Finding(viol ? ERROR : INFO,
+                    viol ? "E.SOL.VOLT_VIOLATION" : "I.SOL.VOLT_ACTIVE",
+                    :solution, :bus, bid, "Bus '$bid': $(uppercase(label)) checked against $field.",
+                    Dict{String,Any}("flavour"=>label, "value"=>ratio, "bound_max"=>lim,
+                                     "magnitudes_V"=>ms, "mean_magnitude_V"=>avg)))
+                viol ? (n_volt_viol += 1) : (n_volt_active += 1)
             end
         end
 

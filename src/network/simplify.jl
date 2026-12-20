@@ -502,7 +502,8 @@ function _series_decision(net, bus_id, s, warned_buses, series_merge_policy,
     # only chain; apparent-power limits depend on the local voltage.
     constrained_fields = [k for k in ("v_min", "v_max", "vpn_min", "vpn_max",
         "vpp_min", "vpp_max", "vn_max", "vpos_min", "vpos_max", "vneg_max",
-        "vzero_max", "vuf_max", "va_diff_min", "va_diff_max") if haskey(bus_obj, k)]
+        "vzero_max", "vuf_max", "lvur_max", "pvur_max", "va_diff_min", "va_diff_max")
+        if haskey(bus_obj, k)]
     lcs = get(net, "linecode", Dict())
     has_power_or_angle_limit(l) = any(k -> haskey(l, k), ("s_max", "va_diff_min", "va_diff_max")) ||
         haskey(get(lcs, get(l, "linecode", ""), Dict()), "s_max")
@@ -1031,6 +1032,7 @@ function _collapse_switch!(net, sid, _, cs::_CollapseState)
     # v_max survived, so an absorbed bus's tighter scalar bound was lost.
     for (field, op) in (("vpos_min", max), ("vpos_max", min),
                         ("vneg_max", min), ("vzero_max", min), ("vuf_max", min),
+                        ("lvur_max", min), ("pvur_max", min),
                         ("vn_max",   min),
                         ("va_diff_min", max), ("va_diff_max", min))
         vf = get(bus_f, field, nothing); vt = get(bus_t, field, nothing)

@@ -30,7 +30,8 @@ function _sp_net()
         "bus" => Dict{String,Any}("s" => b(tm4; perfectly_grounded_terminals=["n"]),
             "p" => b(tm4), "c1" => b(["1", "n"]), "c2" => b(["1", "n"]),
             "c3" => b(tm4; vpn_min=[207.0, 208.0, 209.0], vpn_max=[253.0, 254.0, 255.0],
-                      vpp_min=[360.0, 360.0, 360.0], vuf_max=0.02),
+                      vpp_min=[360.0, 360.0, 360.0], vuf_max=0.02,
+                      lvur_max=0.03, pvur_max=0.03),
             "c4" => b(tm4)),
         "voltage_source" => Dict{String,Any}("grid" => Dict{String,Any}("bus" => "s",
             "terminal_map" => ["1", "2", "3"], "v_magnitude" => [230.0, 230.0, 230.0],
@@ -71,6 +72,7 @@ end
         @test bus["terminal_names"] == ["3", "n"]
         @test bus["vpn_min"] == [209.0] && bus["vpn_max"] == [255.0]
         @test !haskey(bus, "vpp_min") && !haskey(bus, "vuf_max")
+        @test !haskey(bus, "lvur_max") && !haskey(bus, "pvur_max")
         @test out["bus"]["c4"] == net["bus"]["c4"]       # unselected service untouched
         @test all(e -> e.rule == "scenario_service_collapse", mf.entries)
         @test any(e -> occursin("not Kron", e.note), mf.entries)
