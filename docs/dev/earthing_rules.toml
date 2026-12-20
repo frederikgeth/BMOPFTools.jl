@@ -1,0 +1,9 @@
+[provenance.earthing]
+profile = "my_utility"
+
+[provenance.earthing.profiles.my_utility]
+description = "Distribution earthing manual, section 4"
+bands = [
+  { role = "customer",    quantity = "impedance_ohm", allowed = [[1.0, 100.0]], source = "earthing manual 4.2" },
+  { role = "transformer", quantity = "impedance_ohm", allowed = [[0.0, 10.0]],  source = "earthing manual 4.1" },
+]
