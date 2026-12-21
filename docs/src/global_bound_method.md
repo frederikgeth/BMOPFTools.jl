@@ -209,7 +209,7 @@ factorization of the circuit equations plus an eigenvalue or factorization
 problem per decoupled block. On the reduced ENWL feeders (up to 9,374
 variables) the estimate takes between a quarter of the NLP solve's time
 and about ten times as long, and at most a few seconds
-([Global lower bounds](global_bounds.md), Performance).
+([Performance](@ref global-bounds-performance)).
 
 ## 2. Weak duality and the classical condition
 
@@ -888,7 +888,7 @@ elimination, whose error with the basis a sparse QR proposes is bounded
 componentwise. Beyond `dense_limit` rows that bound comes from comparison
 matrices of the sparse LU factors or, where they refuse, from a norm estimate
 by a few solves with the factors, which is one more reason the result is an
-estimate ([Global lower bounds](global_bounds.md)). The QR orders unboxed variables first so that they become
+estimate ([Accuracy of the basis elimination](@ref global-bounds-accuracy)). The QR orders unboxed variables first so that they become
 basic where the rows allow. A column whose pivot is below 10⁻⁶ of the
 largest coefficient of its row is left out of the basis when another column
 can take its place without losing rank: such a column (a current tied to the
@@ -960,8 +960,8 @@ The elimination needs a basis of ``A`` and the block ``B^{-1} A_{:,K}``,
 which has one row per basic variable and one column per free coordinate and
 is dense. On a feeder model with 57,254 variables that is the expensive part
 of the estimate (145 s), and on one with 171,846 variables its workspace
-(58 GiB) exceeds the default limit; the measurements are in
-[Global lower bounds](@ref global-bounds). The penalty route of Section 3
+(58 GiB) exceeds the default limit; the measurements are under
+[Performance](@ref global-bounds-performance). The penalty route of Section 3
 reaches the same reduced problem with a sparse factorization of a matrix the
 size of the model. The estimate tries it first on models with more than
 `dense_limit` affine equalities.
@@ -1440,7 +1440,7 @@ global solver is not a routine fallback there.
 
 Beyond the ENWL feeders we measured four models from the same draft
 benchmark, at `tol = 1e-10` (2026-12-14; the table with times is under
-Performance in [Global lower bounds](global_bounds.md)). Two have loads and
+[Performance](@ref global-bounds-performance)). Two have loads and
 generators only: a 3,410-bus MV/LV feeder with 57,254 variables, and an LV
 network with 171,846 variables. On both the penalty route of Section 6 gives
 the result, with relative gaps of 1.2·10⁻⁸ and 3.2·10⁻⁶. On the first the
