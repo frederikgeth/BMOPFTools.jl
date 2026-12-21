@@ -114,9 +114,9 @@ of 800 and 1000 kVA (4.75 %) sit below it. The
 that minimum.
 
 The choice is the utility's. Electricity North West
-specifies 4.75 % for every rating from 25 to 1000 kVA ([ref. 94](references.md#refs)), Energex
-publishes a ladder from 3.3 % to 6.25 % ([ref. 95](references.md#refs)), and the EU regulation does
-not specify an impedance at all ([ref. 91](references.md#refs)). Two networks with the same rating and the same voltages can
+specifies 4.75 % for every rating from 25 to 1000 kVA ([ref. 95](references.md#refs)), Energex
+publishes a ladder from 3.3 % to 6.25 % ([ref. 96](references.md#refs)), and the EU regulation does
+not specify an impedance at all ([ref. 92](references.md#refs)). Two networks with the same rating and the same voltages can
 therefore have units whose impedances differ by a fifth.
 
 ## Regulated losses, unregulated impedance
@@ -124,11 +124,11 @@ therefore have units whose impedances differ by a fifth.
 A transformer's losses cost energy every hour it is energized, over a life of
 decades, and its owner does not always pay for them. Energy regulation
 therefore sets them: the European Union by maximum no-load and load losses
-for each rating (Regulation 548/2014, two tiers; [ref. 91](references.md#refs)), the United States
-by a minimum efficiency at half load (10 CFR 431.196; [ref. 92](references.md#refs)), and Australia
+for each rating (Regulation 548/2014, two tiers; [ref. 92](references.md#refs)), the United States
+by a minimum efficiency at half load (10 CFR 431.196; [ref. 93](references.md#refs)), and Australia
 by a minimum efficiency at half load (the GEMS Determination referencing
-AS 2374.1.2; [ref. 93](references.md#refs), its Table 1 reproduced in
-[ref. 97](references.md#refs)). Impedance, by
+AS 2374.1.2; [ref. 94](references.md#refs), its Table 1 reproduced in
+[ref. 98](references.md#refs)). Impedance, by
 contrast, is a system-design choice with no direct energy cost, so no
 regulation in the library fixes it.
 
@@ -217,7 +217,7 @@ equations).
 On those bases the full-winding test measures ``z_H + z_L/2`` and the
 half-winding test ``z_H + z_L``. One measured impedance fixes only the first
 sum, so it does not determine the arms. Snohomish PUD publishes both values
-for its units ([ref. 96](references.md#refs)):
+for its units ([ref. 97](references.md#refs)):
 
 ```@example types
 for id in ("NA-1P-CT-OH-120-240V-25kVA", "NA-1P-CT-PAD-120-240V-25kVA",
