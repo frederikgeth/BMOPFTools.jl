@@ -103,6 +103,26 @@ _ups_xfmr(out) = only(values(out["transformer"]["delta_wye"]))
         err = try apply_scenario(net, [UpstreamSupplyEdit(source_ids="grid", v_upstream=11_000.0,
             unit="UK-ENWL-3P-Dyn11-433V-500kVA")]); "" catch e; sprint(showerror, e) end
         @test occursin("tap_out_of_range", err) && occursin("v_setpoint_pu", err)
+        # The same unit with a free tap starts at its upper end, 1.05: the OPF
+        # may still choose any position in range.
+        out, mf = apply_scenario(net, [UpstreamSupplyEdit(v_upstream=11_000.0,
+            unit="UK-ENWL-3P-Dyn11-433V-500kVA", tap=:free)])
+        @test isempty(_ups_excluded(mf))
+        @test _ups_xfmr(out)["tap"] ≈ 1.05 rtol=RTOL_IDENTITY
+        # Snapping stays inside the range: positions 0.95, 0.99, 1.03, 1.07 for a
+        # 0.04 step up to 1.10; a calibrated 433·1.04/400 = 1.1258 would round
+        # to 1.11 unclamped, so it snaps to 1.07, then lies in range.
+        Psnap = merge(_UPS_FIXTURE_PARAMS, Dict("v_secondary" => 433.0, "tap_range" => (0.95, 1.10),
+                                                "tap_step" => 0.04))
+        out, mf = apply_scenario(net, [UpstreamSupplyEdit(v_upstream=10_000.0, parameters=Psnap,
+            v_setpoint_pu=1.04, snap_tap=true)])
+        @test isempty(_ups_excluded(mf))
+        @test _ups_xfmr(out)["tap"] ≈ 1.07 rtol=RTOL_IDENTITY
+        # No step: snap_tap is ignored and the Finding says so.
+        Pnostep = merge(_UPS_FIXTURE_PARAMS, Dict("v_secondary" => 433.0, "tap_range" => (0.95, 1.10)))
+        _, mf = apply_scenario(net, [UpstreamSupplyEdit(v_upstream=10_000.0, parameters=Pnostep, snap_tap=true)])
+        f = only(f for f in mf.edit_findings if f.code == "I.SCENARIO.SUPPLY_TAP_CALIBRATED")
+        @test f.detail["snapped"] == false && occursin("no tap step", f.message)
         # A unit that does not offer the primary voltage.
         _, mf = apply_scenario(net, [UpstreamSupplyEdit(v_upstream=33_000.0, unit="UK-ENWL-3P-Dyn11-433V-500kVA")])
         @test _ups_excluded(mf) == ["no_matching_unit"]

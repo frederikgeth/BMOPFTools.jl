@@ -70,7 +70,9 @@ Selection
 is unknown or ineligible raises an `ArgumentError`; under `:all` an ineligible
 source is reported as `I.SCENARIO.EXCLUDED` with `reason` one of
 `unresolved_terminal_roles`, `malformed_setpoint`, `no_phase_terminal`,
-`time_varying_setpoint`, `not_three_phase` or `already_has_source_impedance`
+`time_varying_setpoint`, `not_three_phase`, `shared_bus` (another voltage source
+sits on the same bus, which would get a second branch in parallel) or
+`already_has_source_impedance`
 (the source was already moved by this edit or by [`UpstreamSupplyEdit`](@ref),
 or it sits behind a line whose linecode is tagged as a Thevenin equivalent,
 as [`from_dss`](@ref) imports an OpenDSS `Vsource`; apply edits to the base
@@ -219,6 +221,8 @@ function _srcmove_eligibility(net, sid, vs, roles)
         return (phases, String[], "already_has_source_impedance")
     _srcmove_behind_thevenin(net, vs["bus"]) &&
         return (phases, String[], "already_has_source_impedance")
+    any(((k, o),) -> k != sid && o isa AbstractDict && get(o, "bus", nothing) == vs["bus"],
+        get(net, "voltage_source", Dict())) && return (phases, String[], "shared_bus")
     bus = net["bus"][vs["bus"]]
     neutrals = String[t for t in String.(get(bus, "terminal_names", String[]))
                       if roles !== nothing && t in roles.neutral]
@@ -263,7 +267,7 @@ function _srcmove_plan!(writes, plan, net, sid, vs, phases, neutrals, newbus, an
         g = vcat(grounded, missing_n)
         push!(writes, _FieldWrite(["bus", bid, "perfectly_grounded_terminals"], g))
         push!(plan.entries, TransformEntry(:bus, bid, "perfectly_grounded_terminals",
-            haskey(bus, "perfectly_grounded_terminals") ? copy(grounded) : nothing, copy(g),
+            copy(grounded), copy(g),   # an absent field is the empty list, as in the baseline
             rule, :synthetic,
             "$(plan.name): neutral held at 0 V by voltage_source '$sid' before it moved, now an ideal ground"))
         _scenario_baseline(net, "bus", bid, "perfectly_grounded_terminals") === nothing &&
