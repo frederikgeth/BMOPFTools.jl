@@ -679,7 +679,8 @@ function _earthing_zones(net::Dict{String,Any},vl::Dict{String,Any};
                          neutral_systems::Union{Nothing,Vector}=nothing)::Vector{Dict{String,Any}}
     buses=get(net,"bus",Dict()); isempty(buses) && return Dict{String,Any}[]
     neutral_of=_bus_neutral_map(buses, _case_neutral_labels(net)); earth=_terminal_earthing(net)
-    neutral_earth=Dict(b=>z for (b,z) in _bus_neutral_earthing(net,neutral_of)
+    all_neutral_earth=_bus_neutral_earthing(net,neutral_of)
+    neutral_earth=Dict(b=>z for (b,z) in all_neutral_earth
         if !_is_grounded_reference(buses[b],neutral_of[b]))
     carried=_neutral_branch_buses(net)
     vmap=get(vl,"bus_voltage_map",Dict()); zones=Dict{String,Any}[]
@@ -792,7 +793,9 @@ function _earthing_zones(net::Dict{String,Any},vl::Dict{String,Any};
         # current closes through every electrode on the earth-return terminal,
         # the infeed earth and the load-side transformer earths alike.
         is_swer=any(in(swer),isl)
-        n_return=is_swer ? count(s -> isfinite(get(earth,s,Inf)),stars)+n_down : 0
+        # Perfect grounds count as electrodes on both sides of the infeed.
+        n_return=is_swer ? count(s -> isfinite(get(earth,s,Inf)),stars) +
+            count(b -> haskey(all_neutral_earth,b) && !(b in infeed_buses),isl) : 0
         tag=kind=="indeterminate" ? (isempty(stars) && isempty(ground_referenced_sources) ?
                 "earthing indeterminate (no infeed star point identified)" :
                 "earthing indeterminate (infeed grounding unassessed)") :

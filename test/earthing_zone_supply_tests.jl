@@ -95,6 +95,19 @@ end
         @test z["earth_return"] === true
         @test z["n_return_electrodes"] == 2
         @test startswith(z["tag"], "earth return (SWER) through 2 electrode(s)")
+        # Boundary: a perfectly grounded isolator earth is still one of the
+        # return electrodes.
+        solid = deepcopy(net)
+        delete!(solid["shunt"], "e_iso")
+        solid["bus"]["w0"]["perfectly_grounded_terminals"] = ["4"]
+        zs = _ez_row(solid, "w0")
+        @test zs["star_earthing"] == "perfect"
+        @test zs["n_return_electrodes"] == 2
+        # A perfectly grounded load-side earth counts the same way.
+        solid2 = deepcopy(net)
+        delete!(solid2["shunt"], "e_dt")
+        solid2["bus"]["w1"]["perfectly_grounded_terminals"] = ["4"]
+        @test _ez_row(solid2, "w0")["n_return_electrodes"] == 2
         # The customer zone is fed by that same unit's LV winding.
         zc = _ez_row(net, "c")
         @test [s["bus"] for s in zc["star_points"]] == ["c"]
