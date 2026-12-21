@@ -492,6 +492,71 @@ function _check_voltage_source_sequence(net::Dict{String,Any},
 end
 
 # ---------------------------------------------------------------------------
+# Voltage source pinned on an LV busbar
+# ---------------------------------------------------------------------------
+# A voltage source is ideal: the bus it sits on is an infinite bus. When that
+# bus is low voltage and its galvanic section (lines and closed switches)
+# supplies loads, the supply transformer is not in the case. Pinning a busbar
+# can be the intended boundary (a measured busbar voltage), so this is a hint
+# naming the two scenario edits that model what lies upstream. A source behind
+# a Thevenin line (a linecode tagged as a source equivalent, as from_dss and
+# SourceImpedanceEdit write it) is not pinned on the busbar and is not reported;
+# neither is a source the edits cannot move (not three-phase, unresolved roles).
+function _check_source_at_lv_busbar(net::Dict{String,Any}, findings::Vector{Finding},
+                                    vl::AbstractDict)::Dict{String,Any}
+    vmap = get(vl, "bus_voltage_map", Dict())
+    buses = get(net, "bus", Dict())
+    linecodes = get(net, "linecode", Dict())
+    roles = _index_roles(net)
+    adj = Dict{String,Vector{String}}()
+    thevenin_buses = Set{String}()
+    for kind in ("line", "switch"), (_, c) in get(net, kind, Dict())
+        c isa AbstractDict || continue
+        kind == "switch" && get(c, "open_switch", false) === true && continue
+        a, b = get(c, "bus_from", nothing), get(c, "bus_to", nothing)
+        a isa AbstractString && b isa AbstractString || continue
+        push!(get!(adj, a, String[]), b); push!(get!(adj, b, String[]), a)
+        if kind == "line" && _is_source_equivalent_linecode(get(linecodes, get(c, "linecode", ""), nothing))
+            push!(thevenin_buses, a, b)
+        end
+    end
+    loads_at = Dict{String,Int}()
+    for (_, ld) in get(net, "load", Dict())
+        b = ld isa AbstractDict ? get(ld, "bus", nothing) : nothing
+        b isa AbstractString && (loads_at[b] = get(loads_at, b, 0) + 1)
+    end
+    ids = String[]
+    for (sid, vs) in sort!(collect(get(net, "voltage_source", Dict())); by=first)
+        vs isa AbstractDict || continue
+        bid = get(vs, "bus", nothing)
+        bid isa AbstractString && haskey(buses, bid) && !(bid in thevenin_buses) || continue
+        v = get(vmap, bid, nothing)
+        v isa Real && _voltage_band(v) == "LV" || continue
+        _, _, reason = _srcmove_eligibility(net, sid, vs, roles)
+        reason === nothing || continue
+        seen = Set([bid]); queue = [bid]; n_loads = 0
+        while !isempty(queue)
+            b = popfirst!(queue)
+            n_loads += get(loads_at, b, 0)
+            for nb in get(adj, b, String[])
+                nb in seen || (push!(seen, nb); push!(queue, nb))
+            end
+        end
+        n_loads > 0 || continue
+        push!(ids, sid)
+        push!(findings, Finding(INFO, "I.PROV.SOURCE_AT_LV_BUSBAR", :provenance,
+            :voltage_source, sid,
+            "Voltage source '$sid' pins LV bus '$bid', which supplies $n_loads load(s) " *
+            "through lines and switches: the busbar has no transformer drop, rating or " *
+            "unbalance of its own. If the busbar voltage is not a measured boundary, " *
+            "UpstreamSupplyEdit adds the supply transformer and SourceImpedanceEdit the " *
+            "grid strength.",
+            Dict{String,Any}("bus" => bid, "v_nom" => Float64(v), "n_loads" => n_loads)))
+    end
+    Dict{String,Any}("n" => length(ids), "ids" => ids)
+end
+
+# ---------------------------------------------------------------------------
 # OpenDSS default fingerprints
 # ---------------------------------------------------------------------------
 # When a .dss file omits a property, OpenDSS substitutes a documented default.
