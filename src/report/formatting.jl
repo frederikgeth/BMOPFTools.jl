@@ -129,6 +129,14 @@ function _count_table(io::IO, counts::Dict; indent::Int=2)
         println(io, " "^indent * rpad(string(k), w) * string(counts[k]))
     end
 end
+# A zone's shared neutral system, as "N1 (16 zones)", or "—" when its neutral
+# joins no other galvanic zone.
+function _neutral_system_label(zone)
+    ns=get(zone,"neutral_system",nothing)
+    ns isa AbstractDict || return "—"
+    "$(ns["id"]) ($(ns["n_zones"]) zones)"
+end
+
 function _star_earthing_label(zone)
     kind=get(zone,"star_earthing","indeterminate")
     kind=="perfect" && return "perfect (0 Ω)"

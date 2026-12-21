@@ -775,11 +775,13 @@ function _galvanic_zones(net::Dict{String,Any};
 
     roles = include_neutral_only ? nothing : _index_roles(net)
     for (_, l) in get(net, "line", Dict())
+        l isa AbstractDict || continue
         _neutral_only_branch(l, roles) && continue
         f = get(l, "bus_from", nothing); t = get(l, "bus_to", nothing)
         (f isa AbstractString && t isa AbstractString && f != t) && add_edge!(f, t)
     end
     for (_, sw) in get(net, "switch", Dict())
+        sw isa AbstractDict || continue
         get(sw, "open_switch", false) && continue
         _neutral_only_branch(sw, roles) && continue
         f = get(sw, "bus_from", nothing); t = get(sw, "bus_to", nothing)
@@ -791,6 +793,7 @@ function _galvanic_zones(net::Dict{String,Any};
         sub = get(xfmr, subtype, nothing)
         sub isa Dict || continue
         for (_, t) in sub
+            t isa AbstractDict || continue
             f = get(t, "bus_from", nothing); b = get(t, "bus_to", nothing)
             (f isa AbstractString && b isa AbstractString && f != b) && add_edge!(f, b)
         end

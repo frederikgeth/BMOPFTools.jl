@@ -185,4 +185,52 @@ _zone_sets(net) = Set(Set(z) for z in BMOPFTools._galvanic_zones(net))
         meshed = only(f for f in analyze(net).findings if f.code == "W.CONN.MESHED")
         @test JSON3.read(JSON3.write(meshed.detail), Dict{String,Any})["neutral_only_cycle_rank"] == 1
     end
+    # #831: the earthing table groups rows by the same phase-continuity zones
+    # as the topology section; a neutral-only bond ties their neutrals into
+    # one shared neutral system instead of merging the rows.
+    @testset "Earthing table shares the galvanic-zone partition" begin
+        net = parse(_bus_graph_bond_witness())
+        report = analyze(net)
+        rows = report.results[:provenance]["earthing_zones"]
+        topo = report.results[:connectivity]["structure"]["galvanic_zones"]
+        @test Set(Set(z["buses"]) for z in rows) == _zone_sets(net)
+        @test length(rows) == length(topo) == 2
+        # One neutral system over both zones: src, pad and sec (3 buses).
+        for z in rows
+            ns = z["neutral_system"]
+            @test ns["id"] == "N1"
+            @test ns["n_zones"] == 2
+            @test ns["zone_anchors"] == ["pad", "sec"]
+            @test ns["n_buses"] == 3
+        end
+        # The secondary row carries its own nominal voltage, not the primary's.
+        sec = only(z for z in rows if z["buses"] == ["sec"])
+        @test sec["n_buses"] == 1
+        md = joinpath(mktempdir(), "report.md")
+        render(report, md)
+        text = read(md, String)
+        @test occursin("| Neutral system |", text)
+        @test count("N1 (2 zones)", text) == 2
+        js = joinpath(mktempdir(), "report.json")
+        render(report, js)
+        zones = JSON3.read(read(js, String), Dict{String,Any})["results"]["provenance"]["earthing_zones"]
+        @test all(z -> z["neutral_system"]["id"] == "N1", zones)
+
+        # Negative: without the bond each zone has its own neutral.
+        unbonded = deepcopy(net)
+        delete!(unbonded["line"], "bond")
+        urows = analyze(unbonded).results[:provenance]["earthing_zones"]
+        @test length(urows) == 2
+        @test all(z -> z["neutral_system"] === nothing, urows)
+
+        # Boundary: a line that also carries a phase conductor joins the zones,
+        # in the earthing table and the topology section alike.
+        joined = deepcopy(net)
+        joined["line"]["bond"]["terminal_map_from"] = ["1", "4"]
+        joined["line"]["bond"]["terminal_map_to"] = ["1", "4"]
+        jr = analyze(joined)
+        jrows = jr.results[:provenance]["earthing_zones"]
+        @test length(jrows) == length(jr.results[:connectivity]["structure"]["galvanic_zones"]) == 1
+        @test only(jrows)["neutral_system"] === nothing
+    end
 end

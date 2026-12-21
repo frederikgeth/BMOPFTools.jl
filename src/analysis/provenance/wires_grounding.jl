@@ -443,60 +443,20 @@ end
 # ---------------------------------------------------------------------------
 
 """
-Connected components over lines, closed switches, and the galvanically-continuous
-transformer subtypes (`single_phase_autotransformer`, `open_delta_regulator`,
-listed in `GALVANIC_CONTINUOUS_SUBTYPES`); isolating transformer windings are
-galvanic separations. Returns sorted bus-id vectors.
+Conductor-continuity islands: `_galvanic_zones(net; include_neutral_only=true)`
+as sorted bus-id vectors, ordered by smallest bus. Every line and closed switch
+joins its buses, neutral-only bonds included, as do the galvanically-continuous
+transformer subtypes (`GALVANIC_CONTINUOUS_SUBTYPES`); isolating transformer
+windings are galvanic separations.
+
+Callers that need conductive continuity use this form: integrity's island
+count, earth-point grouping, service phase edits, and the shared neutral
+systems of the earthing table. Report rows grouped by galvanic zone use
+`_galvanic_zones(net)` (phase continuity), so a neutral-only bond does not
+merge two zones in one table and split them in another.
 """
-function _galvanic_islands(net::Dict{String,Any})::Vector{Vector{String}}
-    busset = Set(keys(get(net, "bus", Dict())))
-    adj = Dict{String,Vector{String}}()
-    for comp_type in ("line", "switch")
-        for (_, c) in get(net, comp_type, Dict())
-            c isa AbstractDict || continue
-            comp_type == "switch" && get(c, "open_switch", false) && continue
-            f = get(c, "bus_from", nothing); t = get(c, "bus_to", nothing)
-            (f isa AbstractString && t isa AbstractString &&
-             f in busset && t in busset) || continue
-            push!(get!(adj, f, String[]), t)
-            push!(get!(adj, t, String[]), f)
-        end
-    end
-    # Regulators (autotransformer / open-delta) do not isolate: both sides stay
-    # in one island.
-    xfmr = get(net, "transformer", Dict())
-    for subtype in GALVANIC_CONTINUOUS_SUBTYPES
-        sub = get(xfmr, subtype, nothing)
-        sub isa Dict || continue
-        for (_, c) in sub
-            c isa AbstractDict || continue
-            f = get(c, "bus_from", nothing); t = get(c, "bus_to", nothing)
-            (f isa AbstractString && t isa AbstractString &&
-             f in busset && t in busset) || continue
-            push!(get!(adj, f, String[]), t)
-            push!(get!(adj, t, String[]), f)
-        end
-    end
-    visited = Set{String}()
-    islands = Vector{Vector{String}}()
-    for start in sort(collect(busset))
-        start in visited && continue
-        comp = String[]
-        queue = String[start]
-        push!(visited, start)
-        while !isempty(queue)
-            b = popfirst!(queue)
-            push!(comp, b)
-            for nb in get(adj, b, String[])
-                nb in visited && continue
-                push!(visited, nb)
-                push!(queue, nb)
-            end
-        end
-        push!(islands, sort(comp))
-    end
-    islands
-end
+_galvanic_islands(net::Dict{String,Any})::Vector{Vector{String}} =
+    sort!([sort!(collect(z)) for z in _galvanic_zones(net; include_neutral_only=true)]; by=first)
 
 # ---------------------------------------------------------------------------
 # Earthing system classification per galvanic island
@@ -682,6 +642,27 @@ function _wire_description(net,ids,branches,malformed;carried=nothing)
     "$n-wire"
 end
 
+# Neutral systems shared across galvanic zones. Conductor continuity (every
+# line and closed switch, neutral-only bonds included) groups the phase zones
+# in `zones`; a group of two or more zones is one shared neutral system,
+# labeled N1, N2, ... in order of its smallest bus. Each zone gets that
+# system's record, or `nothing` when its neutral joins no other zone.
+function _shared_neutral_systems(net,zones::Vector{Vector{String}})
+    out=Union{Nothing,Dict{String,Any}}[nothing for _ in zones]
+    zone_of=Dict{String,Int}(b=>k for (k,z) in enumerate(zones) for b in z)
+    n=0
+    for isl in _galvanic_islands(net)
+        members=sort!(unique([zone_of[b] for b in isl if haskey(zone_of,b)]))
+        length(members)>1 || continue
+        n+=1
+        rec=Dict{String,Any}("id"=>"N$n","n_zones"=>length(members),
+            "zone_anchors"=>[first(zones[m]) for m in members],
+            "n_buses"=>length(isl))
+        for m in members; out[m]=rec; end
+    end
+    out
+end
+
 """Describe represented earthing per galvanic zone; protective-system identity is indeterminate."""
 function _earthing_zones(net::Dict{String,Any},vl::Dict{String,Any})::Vector{Dict{String,Any}}
     buses=get(net,"bus",Dict()); isempty(buses) && return Dict{String,Any}[]
@@ -693,11 +674,16 @@ function _earthing_zones(net::Dict{String,Any},vl::Dict{String,Any})::Vector{Dic
     roles=_index_roles(net)
     neutral_labels=roles===nothing ? Set{String}() : roles.neutral
     unassessed=_unassessed_earthing_terminals(net)
+    # Rows are galvanic zones by phase-conductor continuity, the partition the
+    # topology section and the solution profile use. A neutral-only line (a
+    # primary-to-secondary neutral bond) does not merge zones; it ties their
+    # neutrals into one shared neutral system, reported per row.
     # Bucket sources, transformer endpoints, branches and unassessed terminals
-    # by island once (islands partition the buses), keeping each collection's
-    # iteration order, instead of rescanning the case for every island.
-    islands=_galvanic_islands(net)
+    # by zone once (zones partition the buses), keeping each collection's
+    # iteration order, instead of rescanning the case for every zone.
+    islands=sort!([sort!(collect(z)) for z in _galvanic_zones(net)],by=first)
     island_of=Dict{String,Int}(b=>k for (k,isl) in enumerate(islands) for b in isl)
+    neutral_system=_shared_neutral_systems(net,islands)
     island(b)=b isa AbstractString ? get(island_of,b,0) : 0
     sources_in=[Any[] for _ in islands]
     for (_,vs) in get(net,"voltage_source",Dict())
@@ -771,6 +757,7 @@ function _earthing_zones(net::Dict{String,Any},vl::Dict{String,Any})::Vector{Dic
                 for (b,t) in unassessed_in[k]],
             "knowledge_ids"=>["PSK-000002"],
             "n_buses_with_neutral_conductor"=>nc,
+            "neutral_system"=>neutral_system[k],
             "star_points"=>vcat([Dict{String,Any}("bus"=>b,"terminal"=>t,
                 "impedance_ohm"=>get(earth,(b,t),Inf)) for (b,t) in stars],
                 [Dict{String,Any}("bus"=>b,"terminal"=>nothing,"impedance_ohm"=>0.0,
