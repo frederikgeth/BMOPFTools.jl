@@ -20,6 +20,9 @@ _schema_ok(schema, d) = JSONSchema.validate(schema, _as_json(d)) === nothing
 
     @test Set(reference["open_tables"]) == Set(BMOPFTools._CONFIG_OPEN_TABLES)
     @test Set(reference["retired"]) == Set(keys(BMOPFTools._CONFIG_RETIRED_KEYS))
+    # Empty defaults that hold strings are declared in both places.
+    @test Set(k for (k, e) in reference if e isa AbstractDict && get(e, "items", nothing) == "string") ==
+          Set(BMOPFTools._CONFIG_STRING_ARRAYS)
 
     @test _schema_ok(schema, load_config())
 
@@ -34,6 +37,12 @@ _schema_ok(schema, d) = JSONSchema.validate(schema, _as_json(d)) === nothing
         ("retired keys", Dict("provenance" => Dict(
             "grounding" => Dict("earth_solid_ohm" => 1.0),
             "dss_defaults" => Dict("emergamps" => 600.0))), true),
+        ("strings in an empty string-array default", Dict("provenance" => Dict(
+            "transformer_reference" => Dict("series" => ["EU-548-T1"]))), true),
+        ("numbers in an empty string-array default", Dict("provenance" => Dict(
+            "transformer_reference" => Dict("series" => [1.0]))), false),
+        ("strings in an empty number-array default", Dict("augment" => Dict(
+            "voltage_snap" => Dict("levels" => ["230"]))), false),
         ("unknown key", Dict("domain_rules" => Dict("pf_mn" => 0.85)), false),
         ("unknown section", Dict("domian_rules" => Dict("pf_min" => 0.85)), false),
         ("string for float", Dict("domain_rules" => Dict("pf_min" => "0.85")), false),

@@ -396,5 +396,18 @@ end
             @test js["code"] == h.code && js["component_id"] == h.component_id
         end
         @test JSON3.read(JSON3.write(rep.results[:provenance]["transformer_reference"]))["status"] == "checked"
+
+        # A series list given through the configuration is accepted (an empty
+        # default array otherwise holds numbers) and restricts the comparison:
+        # against Tier 2 alone the fixture's r = 1 % (4000 W) exceeds the
+        # 400 kVA Tier 2 load loss with its tolerance, 3250 × 1.15 = 3737.5 W.
+        cfg = load_config()
+        cfg["provenance"]["transformer_reference"]["region"] = "EU"
+        cfg["provenance"]["transformer_reference"]["series"] = ["EU-548-T2"]
+        rep = analyze(eu; config = cfg)
+        rec = only(values(rep.results[:provenance]["transformer_reference"]["by_transformer"]))
+        @test rec["band_units"] == ["EU-548-T2-3P-Dyn-400V-400kVA"]
+        @test rec["load_loss_limit_W"] ≈ 3250 * 1.15 rtol=RTOL_IDENTITY
+        @test [x.code for x in rep.findings if x.code in ours] == ["W.PROV.XFMR_LOSS_ATYPICAL"]
     end
 end

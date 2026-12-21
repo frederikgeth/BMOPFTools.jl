@@ -765,8 +765,8 @@
             "series": {
               "type": "array",
               "items": {
-                "type": "number",
-                "default": 0.0
+                "type": "string",
+                "default": ""
               },
               "default": [],
               "description": "Restricts the comparison to these series of the region, in order of preference; empty uses every series of the region."

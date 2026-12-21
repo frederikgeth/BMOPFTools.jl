@@ -180,10 +180,15 @@ end
 _config_only_retired(t::AbstractDict, path::String) =
     !isempty(t) && all(haskey(_CONFIG_RETIRED_KEYS, _config_path(path, k)) for k in keys(t))
 
+# Keys whose empty default holds strings; config/reference.toml marks the same
+# keys `items = "string"` (checked by test/config_schema_tests.jl).
+const _CONFIG_STRING_ARRAYS = ("provenance.transformer_reference.series",)
+
 # Array elements take the kind of the default's elements; an empty default
-# (`augment.voltage_snap.levels`) holds numbers.
+# holds numbers (`augment.voltage_snap.levels`) unless listed above.
 function _config_check_array!(problems, v::AbstractVector, expected::AbstractVector, path::String)
-    ek = isempty(expected) ? :float : _config_kind(first(expected))
+    ek = !isempty(expected) ? _config_kind(first(expected)) :
+         path in _CONFIG_STRING_ARRAYS ? :string : :float
     for (i, x) in enumerate(v)
         gk = _config_kind(x)
         _config_value_ok(ek, x) && continue

@@ -100,6 +100,9 @@ def validate(defaults: dict, reference: dict) -> list[str]:
         for field in ("effect", "unit", "findings", "used_by"):
             if field not in entry:
                 errors.append(f"config/reference.toml `{key}` lacks `{field}`")
+        items = entry.get("items")
+        if items is not None and items != "string":
+            errors.append(f"config/reference.toml `{key}` has items = {items!r}; only \"string\" is defined")
         for code in entry.get("findings", []):
             if code not in codes:
                 errors.append(f"config/reference.toml `{key}` cites `{code}`, which is not in the Finding registry")
@@ -108,7 +111,7 @@ def validate(defaults: dict, reference: dict) -> list[str]:
 
 # ── JSON Schema ─────────────────────────────────────────────────────────────
 
-def value_schema(value, description: str | None = None) -> dict:
+def value_schema(value, description: str | None = None, items: str | None = None) -> dict:
     k = kind(value)
     out: dict
     if k == "bool":
@@ -121,7 +124,9 @@ def value_schema(value, description: str | None = None) -> dict:
     elif k == "string":
         out = {"type": "string"}
     elif k == "array":
-        item = value[0] if value else 0.0
+        # An empty default holds numbers unless its reference entry declares
+        # `items = "string"`.
+        item = value[0] if value else ("" if items == "string" else 0.0)
         out = {"type": "array", "items": value_schema(item)}
     else:
         raise TypeError(k)
@@ -138,12 +143,13 @@ def table_schema(table: dict, path: tuple, reference: dict, open_tables: set[str
         sub = path + (key,)
         dotted = ".".join(sub)
         desc = ref.get(reference_key(sub), {}).get("effect")
+        items = ref.get(reference_key(sub), {}).get("items")
         if dotted in open_tables:
             props[key] = {"type": "object", "description": desc} if desc else {"type": "object"}
         elif isinstance(value, dict):
             props[key] = table_schema(value, sub, reference, open_tables)
         else:
-            props[key] = value_schema(value, desc)
+            props[key] = value_schema(value, desc, items)
     # Optional multi-boundary policy under each feeder-length band.
     if path[: len(BAND_PARENT)] == BAND_PARENT and len(path) == len(BAND_PARENT) + 1:
         props["multi_boundary"] = {

@@ -699,6 +699,7 @@ effect = "Restricts the comparison to these series of the region, in order of pr
 unit = ""
 findings = ["W.PROV.XFMR_Z_ATYPICAL", "W.PROV.XFMR_XR_ATYPICAL", "W.PROV.XFMR_LOSS_ATYPICAL", "I.PROV.XFMR_RATING_OFF_SERIES", "I.PROV.XFMR_REFERENCE_UNMATCHED"]
 used_by = ["analyze", "provenance_analysis"]
+items = "string"
 
 ["provenance.transformer_reference.voltage_rtol"]
 effect = "A reference unit is compatible when both its rated voltages are within this fraction of the transformer's. 3 % separates 400, 415 and 433 V."
