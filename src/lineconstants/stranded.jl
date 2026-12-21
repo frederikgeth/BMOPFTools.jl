@@ -205,7 +205,8 @@ outside the models' domain, with the reason in `caveats`.
 - `diameter`: overall diameter [m]; the AC resistance uses a tube from the
   core to this radius.
 - `r_dc_20C`: the published DC resistance at 20 °C [Ω/m], corrected to
-  `temperature_C` with `alpha_20` (left at 20 °C without it).
+  `temperature_C` with `alpha_20`. Without it both resistances stay at 20 °C,
+  the returned `temperature_C` is 20 and a caveat says so.
 - `magnetic`: the conducting wires are steel or aluminum-clad steel; both
   models then decline.
 - `core_magnetization`: a steel core under an odd number of aluminum layers
@@ -247,8 +248,10 @@ function stranded_conductor_parameters(stranding::AbstractString, diameter::Unio
     r_dc = r_dc_20C === nothing ? nothing :
            (alpha_20 === nothing ? Float64(r_dc_20C) :
             Float64(r_dc_20C) * (1 + Float64(alpha_20) * (t - 20)))
-    alpha_20 === nothing && r_dc !== nothing && t != 20 &&
-        push!(caveats, "no temperature coefficient: DC resistance left at 20 °C")
+    if alpha_20 === nothing && r_dc !== nothing && t != 20
+        push!(caveats, "no temperature coefficient: resistances left at 20 °C, not $t °C")
+        t = 20.0   # the temperature the returned resistances refer to
+    end
     gmr = nothing
     r_ac = nothing
     ratio = nothing
