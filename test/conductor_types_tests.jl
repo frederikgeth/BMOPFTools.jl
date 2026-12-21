@@ -1,8 +1,8 @@
 # Standard overhead conductors (data/conductor_types.toml), the shared
 # type-library core (src/augmentation/type_library.jl), and the derivation of
-# conductor parameters from the catalogue's primitive data.
+# conductor parameters from the catalog's primitive data.
 #
-# The catalogue holds no impedance. Expected values come from evidence outside
+# The catalog holds no impedance. Expected values come from evidence outside
 # both the transcription and the calculation layer: the resistivities the
 # material standards give (IEC 60889, EN 50183, IEC 60028), each source's own
 # redundancy (season and temperature order of a rating table, the post-fault
@@ -21,7 +21,7 @@ const _CT_RAW = TOML.parsefile(_CT_PATH)
 const _CT_ORACLES = TOML.parsefile(joinpath(@__DIR__, "data", "conductor_types", "published_impedances.toml"))
 
 # Resistivity at 20 C [nΩ m] of the conducting material, from the material
-# standards: IEC 60889 hard-drawn aluminium (61 % IACS), EN 50183 AL3
+# standards: IEC 60889 hard-drawn aluminum (61 % IACS), EN 50183 AL3
 # (52.5 % IACS), IEC 60028 annealed copper over 0.97 for hard-drawn (97 %
 # IACS). R_dc A / ρ is the stranding increment, the extra length of the
 # helically laid wires, 1 % to 3 % for 7 to 91 wires; 0 to 4 % allows for
@@ -61,11 +61,11 @@ const NGED_POST_PRE_RANGE = (1.08, 1.11)
 # NPG's 3 % excursion ratings exceed its 0 % ratings by the ER P27 factor for
 # the circuit type, 1.12 to 1.15 across Tables 14-16.
 const NPG_EXC3_EXC0_RANGE = (1.11, 1.16)
-# Skin effect alone keeps R_ac / R_dc above 1; the largest catalogued
+# Skin effect alone keeps R_ac / R_dc above 1; the largest catalogd
 # conductor (957 mm2) at 60 Hz stays below 1.15.
 const AC_DC_RATIO_MAX = 1.15
 # Kersting's 50 C, 60 Hz resistance and GMR against the derived values for the
-# matching catalogue construction: three significant figures and his
+# matching catalog construction: three significant figures and his
 # sources' own skin-effect allowances, 2 %. His ACSR resistances sit 2.7 %
 # above TransPowr's own (336.4 kcmil: 0.306 ohm/mile against Linnet's
 # 0.0615 ohm/kft at 75 C referred to 50 C, 0.298 ohm/mile): 3.5 % there.
@@ -78,7 +78,7 @@ const ODS_CARSON_RTOL = 1e-4
 _ct(id) = conductor_type(id)
 _ct_code(code) = conductor_type(only(conductor_types(; code)))
 
-# A minimal valid catalogue, for the loader's rejection tests.
+# A minimal valid catalog, for the loader's rejection tests.
 function _ct_minimal()
     Dict{String,Any}(
         "schema" => "bmopf-conductor-types/2",
@@ -87,7 +87,7 @@ function _ct_minimal()
         "assumptions" => Dict{String,Any}("a" => Dict{String,Any}(
             "statement" => "st", "basis" => "b")),
         "materials" => Dict{String,Any}("AL" => Dict{String,Any}(
-            "description" => "aluminium", "magnetic" => false)),
+            "description" => "aluminum", "magnetic" => false)),
         "series" => Any[Dict{String,Any}("id" => "X", "region" => "AU", "frequency_Hz" => 50,
                                          "conductor_material" => "AL")],
         "conductor" => Any[Dict{String,Any}(
@@ -143,7 +143,7 @@ _ct_layers(c) = BMOPFTools._strand_layers(c.stranding)
         @test Set(s["region"] for s in _CT_RAW["series"]) == Set(["AU", "US", "GB", "DE"])
     end
 
-    @testset "loader rejects a broken catalogue" begin
+    @testset "loader rejects a broken catalog" begin
         @test _ct_load(_ct_minimal()) == ["X-1"]
         @test _ct_rejects(r -> delete!(r["conductor"][1]["provenance"], "stranding"))
         @test _ct_rejects(r -> r["conductor"][1]["provenance"]["stranding"] = "source:nowhere")
@@ -230,7 +230,7 @@ _ct_layers(c) = BMOPFTools._strand_layers(c.stranding)
             rho = get(MATERIAL_RESISTIVITY_NOHM_M, c.conductor_material, nothing)
             # Homogeneous conductors only: in steel-reinforced conductors some
             # publishers count the core's conductance (TransPowr at 8 % IACS,
-            # aluminium-clad steel) and some do not.
+            # aluminum-clad steel) and some do not.
             if rho !== nothing && c.core_material === nothing && c.area_m2 !== nothing &&
                c.r_dc_20C !== nothing
                 k = c.r_dc_20C * c.area_m2 / (rho * 1e-9)
@@ -341,7 +341,7 @@ _ct_layers(c) = BMOPFTools._strand_layers(c.stranding)
 
     @testset "Ergon Table 14-4 reactance differences follow the derived GMR" begin
         # On one construction, X1(a) - X1(b) = (ω μ0 / 2π) ln(GMR_b / GMR_a).
-        # 11 kV intermediate delta column, all-aluminium conductors.
+        # 11 kV intermediate delta column, all-aluminum conductors.
         x1 = Dict("LIBRA" => 0.370, "MARS" => 0.356, "MOON" => 0.341, "PLUTO" => 0.321,
                   "CHLORINE" => 0.382, "HELIUM" => 0.356, "IODINE" => 0.341)
         k = 2π * 50 * 2e-7
@@ -357,7 +357,7 @@ _ct_layers(c) = BMOPFTools._strand_layers(c.stranding)
         for r in _CT_ORACLES["kersting"]
             haskey(r, "catalog_id") || continue
             c = _ct(r["catalog_id"])
-            # Same construction: Kersting's diameter is the catalogue's.
+            # Same construction: Kersting's diameter is the catalog's.
             @test isapprox(r["diameter_in"] * 0.0254, c.diameter_m; rtol = PRINTED_DIAMETER_RTOL)
             p = conductor_parameters(c.id; temperature_C = r["r_ac_temperature_C"], frequency_Hz = 60)
             @test isapprox(p.gmr, r["gmr_ft"] * 0.3048; rtol = KERSTING_RTOL)

@@ -1,10 +1,10 @@
 # augmentation/conductor_types.jl
 #
 # Standard overhead conductors: the loader for data/conductor_types.toml (or a
-# utility's own catalogue in the same format). A conductor is one construction
+# utility's own catalog in the same format). A conductor is one construction
 # of a conductor standard, held as primitive data (stranding, materials,
 # diameter, DC resistance); its ampacities are rating-table rows, each column
-# carrying the conditions it holds under. Impedances are not catalogue data:
+# carrying the conditions it holds under. Impedances are not catalog data:
 # `conductor_parameters` derives them with the calculation layer in
 # lineconstants/stranded.jl. This file only reads and derives;
 # `conductor_wire_data` returns a `wire_data` entry but writes nothing into a
@@ -21,7 +21,7 @@ const _KFT = 304.8
 const _MILE = 1609.344
 const _CONDUCTOR_UNITS = (
     area       = ("area_mm2" => 1e-6, "area_in2" => 0.0254^2),
-    area_al    = ("area_aluminium_mm2" => 1e-6, "area_aluminium_in2" => 0.0254^2),
+    area_al    = ("area_aluminum_mm2" => 1e-6, "area_aluminum_in2" => 0.0254^2),
     area_steel = ("area_steel_mm2" => 1e-6,),
     diameter   = ("diameter_mm" => 1e-3, "diameter_in" => 0.0254),
     r_dc_20C   = ("r_dc_20C_ohm_per_km" => 1e-3, "r_dc_20C_ohm_per_kft" => 1 / _KFT),
@@ -30,7 +30,7 @@ const _CONDUCTOR_VALUE_FIELDS = (
     "stranding", "alpha_20_per_C",
     (first(p) for alts in _CONDUCTOR_UNITS for p in alts)...)
 # Published impedances belong to the calculation layer's test oracles, not to
-# a catalogue of primitive data; schema 1 carried them.
+# a catalog of primitive data; schema 1 carried them.
 const _CONDUCTOR_IMPEDANCE_FIELDS = (
     "r_ac_ohm_per_km", "r_ac_ohm_per_kft", "r_ac_ohm_per_mile", "r_ac_temperature_C",
     "gmr_mm", "gmr_ft", "xa_ohm_per_km", "xa_ohm_per_kft")
@@ -143,10 +143,12 @@ end
 
 _opt(x, scale = 1.0) = x === nothing ? nothing : scale * Float64(x)
 
-# Parsed catalogue: conductors by id and rating rows by conductor id. Cached
-# per path; a user catalogue is read once per session.
+# Parsed catalog: conductors by id and rating rows by conductor id. Cached
+# per path; a user catalog is read once per session.
 function _conductor_type_table(path::AbstractString = _CONDUCTOR_TYPES_PATH)
-    key = abspath(path)
+    # Keyed by modification time too, so that a user's catalog edited during a
+    # session is read again.
+    key = "$(abspath(path))|$(mtime(path))"
     haskey(_CONDUCTOR_TABLES, key) && return _CONDUCTOR_TABLES[key]
     lib = _conductor_library(path)
     conductors = Dict{String,Any}()
@@ -166,7 +168,7 @@ function _conductor_type_table(path::AbstractString = _CONDUCTOR_TYPES_PATH)
             conductor_material = sr["conductor_material"], core_material = core,
             magnetic = mats[sr["conductor_material"]]["magnetic"],
             area_m2 = _conductor_si(c, :area),
-            area_aluminium_m2 = _conductor_si(c, :area_al),
+            area_aluminum_m2 = _conductor_si(c, :area_al),
             area_steel_m2 = _conductor_si(c, :area_steel),
             diameter_m = d, radius_m = d / 2, diameter_from_stranding = derived,
             r_dc_20C = _conductor_si(c, :r_dc_20C),
@@ -208,7 +210,7 @@ _conductor_names(c) = uppercase.(vcat(c.code, c.aliases))
 Ids of the standard overhead conductors in `data/conductor_types.toml`, sorted,
 optionally filtered by `region` (a conductor for `"AU"` applies in `"AU-QLD"`),
 `series` (for example `"AU-AAC1350"`) and `code` (the code name or an alias,
-case-insensitive, such as `"moon"`). `library` names another catalogue in the
+case-insensitive, such as `"moon"`). `library` names another catalog in the
 same format, such as a utility's own standard conductors.
 
 See [`conductor_type`](@ref) for what a conductor holds and
@@ -233,20 +235,20 @@ as AS/NZS 1531 AAC 1350 "Moon", as primitive data. Fields, in SI units:
 - `code`, `aliases` (other spellings found in sources and network data),
   `size` (an AWG, kcmil or square-inch designation), `stranding` (as printed:
   `"7/4.75"` in mm, `"26x0.1013 + 7x0.0788"` in inches, core after `+`);
-- `conductor_material`, `core_material` (keys of the catalogue's materials;
+- `conductor_material`, `core_material` (keys of the catalog's materials;
   `core_material` `nothing` for a homogeneous conductor), `magnetic` (the
   conducting wires are steel);
-- `area_m2`, `area_aluminium_m2`, `area_steel_m2`, `diameter_m`, `radius_m`;
+- `area_m2`, `area_aluminum_m2`, `area_steel_m2`, `diameter_m`, `radius_m`;
   `diameter_from_stranding` is `true` where no source prints the diameter
   and it is the stranding's;
 - `r_dc_20C`, the DC resistance at 20 °C [Ω/m]; `alpha_20`, its temperature
   coefficient [1/°C];
 - each `nothing` where no source or assumption gives it; `note` where the
-  catalogue explains an omission or a conversion;
-- `provenance`, a `Dict` from catalogue field name to its basis
+  catalog explains an omission or a conversion;
+- `provenance`, a `Dict` from catalog field name to its basis
   `(kind, key, grade, text, url)`.
 
-The catalogue holds no impedance: [`conductor_parameters`](@ref) derives the
+The catalog holds no impedance: [`conductor_parameters`](@ref) derives the
 GMR and AC resistance from these fields. A conductor's ampacity depends on the
 weather and the allowed temperature, so it is not a field here either: see
 [`conductor_ratings`](@ref).
@@ -312,8 +314,8 @@ from the stranding, and `r_dc`, `r_ac` [Ω/m] at `temperature_C` and
 `frequency_Hz` (default: the conductor's series frequency), with the model
 name and `caveats`. `gmr` and `r_ac` are `nothing` outside the model's
 domain, with the reason in `caveats`: steel conducting wires, a core sharing
-its layer with aluminium wires, and what core magnetization changes in a
-steel-cored conductor with one or three aluminium layers unless
+its layer with aluminum wires, and what core magnetization changes in a
+steel-cored conductor with one or three aluminum layers unless
 `core_magnetization = :neglect`.
 
 # Example
@@ -345,6 +347,11 @@ derives. Where the model declines a value it is left out, so the engine's
 cross-default applies and is recorded in the linecode's derivation (for
 example the solid-round GMR of a steel conductor). A geometry's own
 `temperature` rescales `r_ac` with `alpha_20`.
+
+Where the model declines the AC resistance (single-layer ACSR, steel wires),
+the entry has no `r_ac` and no `temperature_ref`: the engine then takes
+1.02 `r_dc` at 20 °C, and `temperature_C` has no effect unless the geometry
+sets its own `temperature`.
 
 `rating = (table, column)` also sets `i_max` to that published rating; with
 no rating the entry has no current limit. The entry carries no provenance of

@@ -72,8 +72,11 @@ function _conductor_element_resistances(kind, el)
         m = off[(length(off) + 1) ÷ 2]
         return (r = [R[i, i] - m for i in 1:n], reason = nothing)
     end
-    r = get(el, "r_dc", nothing)
-    r isa Real || (r = get(el, "r_ac", nothing))
+    # The engine reads r_ac at temperature_ref, and r_dc only as the 1.02 r_dc
+    # fallback when r_ac is absent (lineconstants/wire.jl); conductor_wire_data
+    # writes r_dc at 20 C next to an r_ac at temperature_ref.
+    r = get(el, "r_ac", nothing)
+    r isa Real || (r = get(el, "r_dc", nothing))
     r isa Real && r > 0 || return (r = Float64[], reason = "the wire has no r_dc or r_ac")
     (r = [Float64(r)], reason = nothing)
 end
@@ -83,11 +86,11 @@ _conductor_regions(library) =
 
 function _conductor_pool(; region, series = nothing, library = nothing)
     region isa AbstractString && !isempty(region) || throw(ArgumentError(
-        "a region is required to match standard conductors; regions of the catalogue: " *
+        "a region is required to match standard conductors; regions of the catalog: " *
         join(_conductor_regions(library), ", ")))
     ids = conductor_types(; region = String(region), library)
     isempty(ids) && throw(ArgumentError("no standard conductor applies in region '$region'; " *
-        "regions of the catalogue: $(join(_conductor_regions(library), ", "))"))
+        "regions of the catalog: $(join(_conductor_regions(library), ", "))"))
     order = series === nothing ? String[] :
             series isa AbstractString ? [String(series)] : String.(collect(series))
     known = unique([conductor_type(i; library).series for i in ids])
@@ -113,7 +116,10 @@ conductor when they carry its code or an alias: the whole name equals the
 code (separators ignored), or a code of one word of three or more letters
 appears as a word of the name (`"MOON_3ph"` names Moon; `"0.1 HDC"` must be
 the whole name). `series` (a name or a vector of names) restricts the
-candidates.
+candidates. Many code names are ordinary words (Ant, Dog, Elm, Rose), so a
+linecode named after a street or a feeder can name a conductor by accident;
+its resistance then usually contradicts the name, and the result is
+`:inconsistent`, not `:unnamed`.
 
 The resistance then confirms or contradicts the name; it never identifies a
 conductor alone. A conductor's band runs from its DC resistance at the low
@@ -177,7 +183,8 @@ function _match_conductor(net, kind, id, el, pool; temperature_range_C = (20.0, 
     named = [c for c in pool.ids
              if any(n -> _conductor_name_matches(conductor_type(c; library = lib), n), names)]
 
-    # A wire's resistance is read at its own reference temperature.
+    # A wire's resistance (r_ac, or r_dc without one) is read at its own
+    # reference temperature.
     if kind == "wire_data"
         t = get(el, "temperature_ref", 20.0)
         t isa Real && (t_lo = t_hi = Float64(t))

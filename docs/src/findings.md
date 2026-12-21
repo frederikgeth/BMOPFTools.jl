@@ -533,8 +533,8 @@ name carries no code is not reported.
 
 | Code | Sev | Trigger & rationale |
 |---|---|---|
-| `W.PROV.CONDUCTOR_NAME_MISMATCH` | W | The name identifies one or more standard conductors, but no band holds any of the element's conductor resistances (a linecode's self less median mutual resistance, which cancels the earth return; a wire's `r_dc` or `r_ac` at its `temperature_ref`). A resistance in Ω/km stored as Ω/m is off by a factor of 1000. `detail` gives `named`, `resistance_rtol` and `temperature_range_C`. |
-| `I.PROV.CONDUCTOR_NAME_AMBIGUOUS` | I | Elements whose name identifies several standard conductors that the resistance does not separate, such as AL3 and AL5 "Oak", or one-conductor linecodes whose resistance includes the earth return. `detail["elements"]` lists them and `detail["named"]` the conductors for each. Restrict `provenance.conductor_reference.series` to decide. |
+| `W.PROV.CONDUCTOR_NAME_MISMATCH` | W | The name identifies one or more standard conductors, but no band holds any of the element's conductor resistances (a linecode's self less median mutual resistance, which cancels the earth return; a wire's `r_ac`, or its `r_dc` when it has no `r_ac`, at its `temperature_ref`). A resistance in Ω/km stored as Ω/m is off by a factor of 1000. `detail` gives `named`, `resistance_rtol` and `temperature_range_C`. |
+| `I.PROV.CONDUCTOR_NAME_AMBIGUOUS` | I | Elements whose name identifies several standard conductors that the resistance does not separate, such as AL3 and AL5 "Oak". A one-conductor linecode, whose resistance includes the earth return, is matched by its name alone and is not counted here. `detail["elements"]` lists them and `detail["named"]` the conductors for each. Restrict `provenance.conductor_reference.series` to decide. |
 
 ### Control devices
 

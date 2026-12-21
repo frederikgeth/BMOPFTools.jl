@@ -3,7 +3,7 @@
 # check of analyze (src/analysis/provenance/conductor_reference.jl).
 #
 # The cases are built here: a linecode compiled by compile_linecode from a
-# catalogue conductor carries that conductor's resistance by construction,
+# catalog conductor carries that conductor's resistance by construction,
 # and the deliberate errors (a resistance in Ω/km stored as Ω/m, a name that
 # says one conductor and a resistance three times another's) are the faults
 # the check exists to catch.
@@ -65,6 +65,15 @@ end
         @test s.status === :matched && occursin("name only", s.reason) && isempty(s.fitting)
         @test m("wire_data", "moon").status === :matched
         @test m("wire_data", "mars_wrong").status === :inconsistent
+        # A wire built by conductor_wire_data at 75 C carries r_dc at 20 C and
+        # r_ac at its temperature_ref; the r_ac is compared.
+        hot = Dict{String,Any}("wire_data" => Dict{String,Any}(
+            "moon" => conductor_wire_data("AU-AAC1350-MOON"; temperature_C = 75.0)))
+        @test match_conductor_type(hot, "wire_data", "moon"; region = "AU-QLD").status === :matched
+        # A wire with r_dc only is read at its temperature_ref (20 C by default).
+        dc_only = Dict{String,Any}("wire_data" => Dict{String,Any}("moon" => Dict{String,Any}(
+            "kind" => "overhead", "r_dc" => conductor_type("AU-AAC1350-MOON").r_dc_20C)))
+        @test match_conductor_type(dc_only, "wire_data", "moon"; region = "AU-QLD").status === :matched
         # Region: Oak is a GB conductor; AL3 and AL5 Oak overlap between 20
         # and 90 C, so only the series decides.
         @test m("linecode", "oak").status === :unnamed
