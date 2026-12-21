@@ -412,7 +412,9 @@ lists for review. Supported boundaries are voltage sources and untapped two-port
 `n_winding`, `single_phase`, `wye_delta` and `delta_wye` transformers whose
 voltage bases agree (source magnitudes within 5%, cycle ratios within 10⁻⁹).
 Anything else leaves the distance unassessed with a stated reason rather than a
-guess. The metric is graph distance; it does not compute voltage drop, flow or
+guess. A zone of one bus has no line to measure, so its `status` and
+`threshold_status` are `inapplicable` with reason `single_bus_zone`, and
+`boundary_reach_m` is `nothing`. The metric is graph distance; it does not compute voltage drop, flow or
 energization. Missing or invalid lengths leave it indeterminate; regularized
 electrical lengths suppress the threshold comparison.
 
@@ -685,9 +687,11 @@ cannot express.
 | `comprehensive_validation` | Bool | Always `false`: coverage is not a validation score |
 
 Each check record has `check`, `entity_unit`, `n_entities`, `status`,
-`status_counts`, `reason_counts`, `reason` and `outcome`. A status is one of `assessed`,
+`status_counts`, `reason_counts`, `reason_counts_by_status`, `reason` and `outcome`.
+A status is one of `assessed`,
 `skipped`, `inapplicable`, `indeterminate` or `unknown`; it is separate from
-severity. Reports show a one-line summary plus the checks you can act on.
+severity. A check's status ignores the entities it does not apply to: a check
+whose entities are all `assessed` or `inapplicable` is `assessed`. Reports show a one-line summary plus the checks you can act on.
 Passes without a complete coverage ledger appear only in JSON, as
 `<pass>_remaining_coverage` checks with status `unknown`.
 

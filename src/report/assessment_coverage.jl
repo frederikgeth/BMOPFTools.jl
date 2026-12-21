@@ -3,7 +3,7 @@ function _assessment_coverage(results)
     checks = Dict{String,Any}[]
     function add(id, rows, unit; empty_reason="no_entities")
         counts = Dict(s => 0 for s in ("assessed", "skipped", "inapplicable", "indeterminate", "unknown"))
-        reasons = Dict{String,Int}()
+        reasons = Dict{String,Int}(); by_status = Dict{String,Dict{String,Int}}()
         for row in rows
             status = get(row, "status", "unknown")
             status == "estimated" && (status = "assessed")
@@ -11,13 +11,18 @@ function _assessment_coverage(results)
             haskey(counts, status) || (status = "unknown")
             counts[status] += 1
             reason = get(row, "reason", nothing)
-            reason === nothing || (reasons[string(reason)] = get(reasons, string(reason), 0)+1)
+            reason === nothing && continue
+            reasons[string(reason)] = get(reasons, string(reason), 0)+1
+            r = get!(() -> Dict{String,Int}(), by_status, status)
+            r[string(reason)] = get(r, string(reason), 0)+1
         end
+        # Entities the check does not apply to leave the status of the rest unchanged.
+        applicable = length(rows) - counts["inapplicable"]
         push!(checks, Dict{String,Any}("check" => id, "entity_unit" => unit, "n_entities" => length(rows),
-            "status_counts" => counts, "reason_counts" => reasons,
-            "status" => isempty(rows) ? "inapplicable" : counts["assessed"] == length(rows) ? "assessed" :
-                counts["inapplicable"] == length(rows) ? "inapplicable" : counts["skipped"] == length(rows) ? "skipped" :
-                counts["unknown"] == length(rows) ? "unknown" : "indeterminate",
+            "status_counts" => counts, "reason_counts" => reasons, "reason_counts_by_status" => by_status,
+            "status" => applicable == 0 ? "inapplicable" : counts["assessed"] == applicable ? "assessed" :
+                counts["skipped"] == applicable ? "skipped" :
+                counts["unknown"] == applicable ? "unknown" : "indeterminate",
             "reason" => isempty(rows) ? empty_reason : nothing))
     end
     schema = get(results, :schema, Dict())
@@ -67,10 +72,16 @@ function _render_assessment_coverage(report, io; markdown=false)
         "$(st("inapplicable")) not applicable (of $(length(listed)) tracked checks; not a validation score).")
     for c in listed
         c["status"] in ("indeterminate", "skipped", "unknown") && c["n_entities"] > 0 || continue
-        reasons = join(["$(_humanize(k)) ($v)" for (k, v) in sort!(collect(c["reason_counts"]), by=first)], ", ")
+        counts = c["status_counts"]; by_status = c["reason_counts_by_status"]
+        reason_text(statuses) = join(["$(_humanize(k)) ($v)" for (k, v) in sort!(collect(mergewith(+, Dict{String,Int}(),
+            (get(by_status, s, Dict{String,Int}()) for s in statuses)...)), by=first)], ", ")
+        pending = ("indeterminate", "skipped", "unknown")
+        reasons = reason_text(pending); n_na = counts["inapplicable"]
+        na_reasons = reason_text(("inapplicable",))
         println(io, "$pre- $(_humanize(c["check"])): $(c["status"]) for " *
-            "$(c["n_entities"] - c["status_counts"]["assessed"]) of $(c["n_entities"]) $(_humanize(c["entity_unit"]))(s)" *
-            (isempty(reasons) ? "" : " — $reasons"))
+            "$(sum(counts[s] for s in pending)) of $(c["n_entities"]) $(_humanize(c["entity_unit"]))(s)" *
+            (isempty(reasons) ? "" : " — $reasons") *
+            (n_na == 0 ? "" : "; not applicable for $n_na" * (isempty(na_reasons) ? "" : " — $na_reasons")))
     end
     println(io)
 end
@@ -131,11 +142,14 @@ function _render_operational_evidence(r, io; markdown=false)
                 "(from the zone anchor: $(distance(z["anchor_extent_m"])))")
         end
     end
-    unassessed = filter(z -> z["status"] != "assessed" && z["n_buses"] > 1, reach)
+    # Same set as the coverage header: every zone row, single-bus zones counted as not applicable.
+    unassessed = filter(z -> !(z["status"] in ("assessed", "inapplicable")), reach)
     if !isempty(unassessed)
         reasons = Dict{String,Int}()
         for z in unassessed; reasons[_humanize(z["reason"])] = get(reasons, _humanize(z["reason"]), 0) + 1; end
-        println(io, "\n$(pre)Supply-boundary distance unassessed for $(length(unassessed)) zone(s): " *
+        n_single = count(z -> z["reason"] == "single_bus_zone", reach)
+        println(io, "\n$(pre)Supply-boundary distance indeterminate for $(length(unassessed)) of $(length(reach)) " *
+            "galvanic zone(s)" * (n_single == 0 ? "" : " ($n_single single-bus zone(s) not applicable)") * ": " *
             join(["$k ($v)" for (k, v) in sort!(collect(reasons), by=first)], ", ") * ". " *
             "Supported boundaries: voltage sources and untapped two-port n-winding, single-phase, wye-delta and " *
             "delta-wye transformers with consistent voltage bases.")
