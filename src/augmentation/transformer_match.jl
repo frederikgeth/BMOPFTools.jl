@@ -25,10 +25,15 @@ end
 
 _positive_number(v) = v isa Real && !(v isa Bool) && isfinite(v) && v > 0
 
-# The case's frequency, when it states one (meta.frequency, Hz).
+# The case's frequency, when it states one (meta.frequency, Hz). A frequency
+# from_dss took from PowerIO is not a statement: OpenDSS supplies 60 Hz to
+# every deck that does not set its base frequency, so it would rule out the
+# 50 Hz regions on a deck that says nothing (_meta.frequency_source = "powerio").
 function _case_frequency(net)
     meta = get(net, "meta", nothing)
     meta isa AbstractDict || return nothing
+    m_ = get(net, "_meta", nothing)
+    m_ isa AbstractDict && get(m_, "frequency_source", nothing) == "powerio" && return nothing
     f = get(meta, "frequency", nothing)
     _positive_number(f) ? Float64(f) : nothing
 end
@@ -106,7 +111,11 @@ the case states `meta.frequency`), and a rated voltage pair within
 the per-leg `v_nom_to`. Among compatible units, one with the same `s_rating`
 **matches**. `series` (a name or a vector of names, in order of preference)
 restricts the candidates, and `mounting` keeps the units whose mounting
-contains that word (`"pad"` keeps `pad` and `pole_and_padmount` units).
+contains that word, in any case (`"pad"` keeps `pad` and `pole_and_padmount`
+units). A series or mounting that no unit of the region has is an
+`ArgumentError`. A `meta.frequency` that `from_dss` took from PowerIO
+(`_meta.frequency_source = "powerio"`) is not compared: OpenDSS supplies 60 Hz
+to every deck that does not state a base frequency.
 
 Returns `(status, unit, rating_transfer, reason, candidates)`:
 
@@ -160,9 +169,23 @@ function _match_unit(net, subtype, id, t; region, series=nothing, mounting=nothi
     order = series === nothing ? String[] :
             series isa AbstractString ? [String(series)] : String.(collect(series))
     pool = filter(u -> u.region == region, pool)
+    # A series or mounting that no unit of the region has is a typo, not a
+    # filter that should silently leave nothing to match.
+    for s in order
+        any(u -> u.series == s, pool) || throw(ArgumentError(
+            "unknown series '$s' in region $region; one of " *
+            join(sort!(unique(getfield.(pool, :series))), ", ")))
+    end
+    if mounting !== nothing
+        mt = lowercase(String(mounting))
+        known = sort!(unique([u.mounting for u in pool if u.mounting !== nothing]))
+        any(k -> occursin(mt, lowercase(k)), known) || throw(ArgumentError(
+            "no unit in region $region has a mounting matching '$mounting'; " *
+            "mountings: $(join(known, ", "))"))
+    end
     isempty(order) || filter!(u -> u.series in order, pool)
     mounting === nothing || filter!(u -> u.mounting !== nothing &&
-                                         occursin(String(mounting), u.mounting), pool)
+                                         occursin(lowercase(String(mounting)), lowercase(u.mounting)), pool)
     sort!(pool; by = u -> u.id)
     result(status, unit, transfer, reason, cands) =
         (status = status, unit = unit, rating_transfer = transfer, reason = reason,
@@ -185,7 +208,8 @@ function _match_unit(net, subtype, id, t; region, series=nothing, mounting=nothi
             "no $subtype unit in region $region at $(_case_frequency(net)) Hz" :
             "no $subtype unit in region $region within $(round(100voltage_rtol; digits=2)) % " *
             "of $(join(round.(Int, _case_unit_voltages(t, subtype)), "/")) V; offered: " *
-            join(sort!(unique(["$(round(Int, p[1]))/$(round(Int, p[2]))" for u in same
+            join(sort!(unique(["$(round(Int, p[1]))/$(round(Int, p[2]))"
+                               for (u, c) in zip(same, cands) if c.evidence["frequency"].ok
                                for p in u.ratios_V])), ", ") * " V"
         return result(:no_match, nothing, false, reason, cands)
     end

@@ -105,6 +105,15 @@ const HAND_SIXFIG_RTOL = 1e-5
         @test m.status === :no_match && occursin("60.0 Hz", m.reason)
         net["meta"]["frequency"] = 50
         @test match_transformer_unit(net, "delta_wye", "tx"; region = "AU-QLD").status === :matched
+        # A frequency from_dss took from PowerIO is OpenDSS's default for a
+        # deck that states none, not a statement: it is ignored. An override is
+        # a statement.
+        net["meta"]["frequency"] = 60
+        net["_meta"] = Dict{String,Any}("frequency_source" => "powerio")
+        @test match_transformer_unit(net, "delta_wye", "tx"; region = "AU-QLD").status === :matched
+        net["_meta"]["frequency_source"] = "override"
+        @test match_transformer_unit(net, "delta_wye", "tx"; region = "AU-QLD").status === :no_match
+        delete!(net, "_meta")
         # A malformed frequency is ignored rather than trusted.
         net["meta"]["frequency"] = "fifty"
         @test match_transformer_unit(net, "delta_wye", "tx"; region = "AU-QLD").status === :matched
@@ -121,9 +130,9 @@ const HAND_SIXFIG_RTOL = 1e-5
         @test m.unit == "EU-548-T2-3P-Dyn-400V-400kVA"
         @test match_transformer_unit(eu, "delta_wye", "tx"; region = "EU",
                                      series = "EU-548-T1").unit == "EU-548-T1-3P-Dyn-400V-400kVA"
-        # A series that does not exist leaves nothing to match.
-        @test match_transformer_unit(eu, "delta_wye", "tx"; region = "EU",
-                                     series = "EU-548-T9").status === :no_match
+        # A series that does not exist is an error, not an empty filter.
+        @test_throws ArgumentError match_transformer_unit(eu, "delta_wye", "tx"; region = "EU",
+                                                          series = "EU-548-T9")
         # A caller-supplied pool replaces the library.
         pool = [transformer_unit("EU-548-T1-3P-Dyn-400V-400kVA")]
         @test match_transformer_unit(eu, "delta_wye", "tx"; region = "EU", units = pool).unit ==
@@ -209,6 +218,15 @@ const HAND_SIXFIG_RTOL = 1e-5
                                                           voltage_rtol = 0)
         @test_throws ArgumentError match_transformer_unit(net, "delta_wye", "tx"; region = "AU-QLD",
                                                           voltage_rtol = 1.5)
+        # A series or mounting no unit of the region has is a typo, not a filter.
+        err = try match_transformer_unit(net, "delta_wye", "tx"; region = "AU-QLD", series = "EU-548-T1") catch e; e end
+        @test err isa ArgumentError && occursin("unknown series", err.msg)
+        err = try match_transformer_unit(net, "delta_wye", "tx"; region = "AU-QLD", mounting = "podmount") catch e; e end
+        @test err isa ArgumentError && occursin("mounting", err.msg)
+        # Mounting words are matched without regard to case.
+        ct = _tm_net("center_tap", _tm_ct(0.005 + 0.008im, 0.01 + 0.006im))
+        @test match_transformer_unit(ct, "center_tap", "tx"; region = "US", mounting = "Pad").unit ==
+              "NA-1P-CT-PAD-120-240V-25kVA"
     end
 end
 
@@ -239,10 +257,21 @@ end
         @test w.detail["winding"] == "full"
         # At 10 % and above the IEC tolerance is ±7.5 % (IEC 60076-1 Table 1).
         @test _TM._unit_z_tolerance(0.0999) == 0.10 && _TM._unit_z_tolerance(0.10) == 0.075
-        # An absent reactance is left to W.DOM.XFMR_LEAKAGE_ABSENT.
-        t = _tm_dy(); delete!(t, "x_series_from")
+        # No reactance field at all is left to W.DOM.XFMR_LEAKAGE_ABSENT.
+        t = _tm_dy(); delete!(t, "x_series_from"); delete!(t, "x_series_to")
         f, res = _tm_check(_tm_net("delta_wye", t); region = "AU-QLD")
         @test isempty(f) && !haskey(res["by_transformer"]["delta_wye/tx"], "z_full_pu")
+        # One winding's fields alone are read as the OPF reads them, the other
+        # side at 0 Ω: r = 1.2381 %/2 and x = 3.8036 %/2 here, |z| = 2.00 %.
+        t = _tm_dy(); delete!(t, "x_series_to"); delete!(t, "r_series_to")
+        f, res = _tm_check(_tm_net("delta_wye", t); region = "AU-QLD")
+        @test res["by_transformer"]["delta_wye/tx"]["z_full_pu"] ≈ 0.02 rtol=RTOL_IDENTITY
+        @test "W.PROV.XFMR_Z_ATYPICAL" in _tm_codes(f)
+        # Only one side's resistance: X/R uses the resistance that is there,
+        # x/r = 3.8036/(1.2381/2), where reading r as absent left it unchecked.
+        t = _tm_dy(); delete!(t, "r_series_to")
+        f, res = _tm_check(_tm_net("delta_wye", t); region = "AU-QLD")
+        @test res["by_transformer"]["delta_wye/tx"]["xr"] ≈ 2 * 3.80357 / 1.23810 rtol=HAND_SIXFIG_RTOL
         # The legacy lumped wye-side form is read on the wye base (433²/315e3 Ω).
         t = _tm_dy(); foreach(k -> delete!(t, k), ("r_series_from", "x_series_from", "r_series_to", "x_series_to"))
         t["r_series"] = r * 433^2 / 315e3; t["x_series"] = sqrt(0.04^2 - r^2) * 433^2 / 315e3
@@ -288,6 +317,13 @@ end
             @test !isempty(hit) == flagged
             flagged && @test only(hit).detail["loss"] == "no_load"
         end
+        # An explicit no_load_shunt is not compared (only g_no_load is).
+        t = _tm_dy(; extra=Dict{String,Any}("no_load_shunt" => Dict{String,Any}("g" => 1.0, "b" => 0.0)))
+        f, res = _tm_check(_tm_net("delta_wye", t); region = "AU-QLD")
+        @test !("W.PROV.XFMR_LOSS_ATYPICAL" in _tm_codes(f))
+        # Option ranges.
+        @test_throws ArgumentError _tm_check(_tm_net("delta_wye", _tm_dy()); region = "AU-QLD", xr_band_factor = 0.5)
+        @test_throws ArgumentError _tm_check(_tm_net("delta_wye", _tm_dy()); region = "AU-QLD", loss_tolerance = 1.0)
         f, _ = _tm_check(_tm_net("delta_wye", _tm_dy(; r=4490 / 315e3)); region = "AU-QLD",
                          loss_tolerance = 0.2)
         @test !("W.PROV.XFMR_LOSS_ATYPICAL" in _tm_codes(f))

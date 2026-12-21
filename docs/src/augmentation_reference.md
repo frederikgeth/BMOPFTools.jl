@@ -467,14 +467,19 @@ treat_zero_as_missing = false
 voltage_rtol = 0.03
 ```
 
-Each value written is a manifest entry with rule `transformer_snap:<unit id>`
-and confidence `:heuristic`; its note names the unit, the half-winding rule, a
+Each value written is a manifest entry for component `"<subtype>/<id>"`
+with rule `transformer_snap:<unit id>` and confidence `:heuristic`; its note names the unit, the half-winding rule, a
 per-unit transfer to another rating, and the sources. A transformer that is
 not snapped gets one `(transformer_snap_skipped)` entry with the match status
 and the reason. The case records every transformer considered under
 `meta.provenance.transformer_snap["<subtype>/<id>"]`: the status, the unit,
 the fields written and those left alone with the reason, and the basis of
-each unit value. The [how-to guide](@ref howto-transformer-units) walks through
+each unit value. A later run that writes nothing keeps an earlier record of
+a snapped unit. In `fill_missing` mode, with `treat_zero_as_missing`, zero
+placeholders the new values supersede (a lumped `r/x_series`, a second leg)
+are removed. `replace` keeps an explicit `no_load_shunt` unless the unit
+states both its no-load loss and its magnetizing current. A tap range that
+would exclude the stored `tap` is not written. The [how-to guide](@ref howto-transformer-units) walks through
 the options.
 
 ```@docs

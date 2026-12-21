@@ -39,7 +39,12 @@ function _center_tap_arms(u, rule, r, x)
             return zh, zl, "kersting_interlaced", "the unit states no half-winding impedance"
         end
         d = u.uk_half_pu^2 - 2.25r^2
-        s = d > 0 && x > 0 ? sqrt(d) / x : NaN
+        if !(d > 0 && x > 0)
+            zh, zl, _, _ = _center_tap_arms(u, "kersting_interlaced", r, x)
+            return zh, zl, "kersting_interlaced",
+                "the unit's half-winding impedance is not above its half-winding resistance 1.5r"
+        end
+        s = sqrt(d) / x
         if !(1 <= s <= 2)
             zh, zl, _, _ = _center_tap_arms(u, "kersting_interlaced", r, x)
             return zh, zl, "kersting_interlaced",
@@ -61,8 +66,9 @@ end
 The fields of reference unit `unit` (an id or a record from
 [`transformer_unit`](@ref)) written on the bases of `transformer`, a BMOPF
 transformer record of `subtype`: its `s_rating`, `v_nom_from` and `v_nom_to`.
-The unit's per-unit values are used, so the result is exact when the ratings
-match and a per-unit transfer when they do not. Returns
+The unit's per-unit values are used, so the result reproduces the unit when
+the ratings and voltages match, and is a per-unit transfer when they do not
+(no voltage check is made here; [`match_transformer_unit`](@ref) makes one). Returns
 `(fields, rule, note)`: `fields` maps field names to values, `rule` is the
 half-winding rule applied (`nothing` except for `center_tap`) and `note`
 explains a fallback.
@@ -156,6 +162,8 @@ function _snap_options(cfg)
     o.mode in _SNAP_MODES || bad("mode", o.mode, _SNAP_MODES)
     o.rating_mismatch in ("skip", "per_unit") || bad("rating_mismatch", o.rating_mismatch, ("skip", "per_unit"))
     o.half_winding_rule in _HALF_WINDING_RULES || bad("half_winding_rule", o.half_winding_rule, _HALF_WINDING_RULES)
+    isempty(o.fields) && throw(ArgumentError(
+        "augment.transformer_snap.fields must name at least one of $(join(_SNAP_FIELD_GROUPS, ", "))"))
     for f in o.fields
         f in _SNAP_FIELD_GROUPS || bad("fields", f, _SNAP_FIELD_GROUPS)
     end
@@ -207,6 +215,12 @@ function _snap_one!(t, entries, id, subtype, u, params, o, rule, note)
                     for k in pair
                         write!(k, f[k])
                     end
+                    # Zero placeholders read as missing would otherwise stay
+                    # beside the new values: a zero second leg makes one leg
+                    # ideal, and a lumped field beside split ones is refused.
+                    for k in (legacy, leg2)
+                        haskey(t, k) && write!(k, nothing)
+                    end
                 elseif n == 1
                     kept[join(pair, "/")] = "only one winding's value is supplied"
                 elseif n == 0
@@ -218,9 +232,14 @@ function _snap_one!(t, entries, id, subtype, u, params, o, rule, note)
     if "no_load" in o.fields
         if haskey(t, "no_load_shunt") && !replace_mode
             kept["no_load"] = "an explicit no_load_shunt is supplied"
+        elseif haskey(t, "no_load_shunt") && !(haskey(f, "g_no_load") && haskey(f, "b_no_load"))
+            # Replacing the shunt with half of the unit's branch would drop the
+            # other component (EU units state no magnetizing current).
+            kept["no_load"] = "an explicit no_load_shunt is kept: the unit states no " *
+                (haskey(f, "g_no_load") ? "magnetizing current" : "no-load loss") *
+                ", so replacing the shunt would drop that component"
         else
-            replace_mode && haskey(t, "no_load_shunt") &&
-                (haskey(f, "g_no_load") || haskey(f, "b_no_load")) && write!("no_load_shunt", nothing)
+            replace_mode && haskey(t, "no_load_shunt") && write!("no_load_shunt", nothing)
             for k in ("g_no_load", "b_no_load")
                 if !haskey(f, k)
                     kept[k] = "the unit states no $(k == "g_no_load" ? "no-load loss" : "magnetizing current")"
@@ -231,10 +250,19 @@ function _snap_one!(t, entries, id, subtype, u, params, o, rule, note)
         end
     end
     if "taps" in o.fields
+        tap = get(t, "tap", nothing)
+        taps = tap isa Real ? [tap] : tap isa AbstractVector ? filter(v -> v isa Real, tap) : Real[]
         if !haskey(f, "tap_min")
             kept["taps"] = "the unit states no tap range"
+        elseif any(v -> !(f["tap_min"] <= v <= f["tap_max"]), taps)
+            # A range that excludes the stored tap would make the case
+            # inconsistent (and the tap an OPF decision starting outside it).
+            kept["taps"] = "the stored tap $(repr(tap)) lies outside the unit's range " *
+                           "[$(f["tap_min"]), $(f["tap_max"])]"
         elseif replace_mode || (!sup("tap_min") && !sup("tap_max"))
             write!("tap_min", f["tap_min"]); write!("tap_max", f["tap_max"])
+        elseif sup("tap_min") != sup("tap_max")
+            kept["taps"] = "only one of tap_min and tap_max is supplied"
         end
     end
     written, kept
@@ -259,7 +287,7 @@ function _apply_transformer_snap!(net′::Dict{String,Any}, entries::Vector{Tran
                             voltage_rtol=o.voltage_rtol,
                             rating_mismatch=Symbol(o.rating_mismatch))
             if m.status !== :matched
-                push!(entries, TransformEntry(:transformer, id, "(transformer_snap_skipped)",
+                push!(entries, TransformEntry(:transformer, key, "(transformer_snap_skipped)",
                     nothing, nothing, "transformer_snap", :heuristic,
                     "$subtype transformer not snapped ($(m.status)): $(m.reason)"))
                 records[key] = Dict{String,Any}("status" => String(m.status), "reason" => m.reason)
@@ -277,7 +305,7 @@ function _apply_transformer_snap!(net′::Dict{String,Any}, entries::Vector{Tran
                    (params.note === nothing ? "" : "$(params.note); ") *
                    "a plausible unit of the region, not the installed one; basis: $src"
             rule = "transformer_snap:$(u.id)"
-            written, kept = _snap_one!(t, entries, id, subtype, u, params, o, rule, note)
+            written, kept = _snap_one!(t, entries, key, subtype, u, params, o, rule, note)
             records[key] = Dict{String,Any}(
                 "status" => "snapped", "unit" => u.id, "series" => u.series,
                 "region" => u.region, "mode" => o.mode, "rating_transfer" => m.rating_transfer,
@@ -291,6 +319,16 @@ function _apply_transformer_snap!(net′::Dict{String,Any}, entries::Vector{Tran
     meta = get!(net′, "meta", Dict{String,Any}())
     prov = get!(meta, "provenance", Dict{String,Any}())
     snap = get!(prov, "transformer_snap", Dict{String,Any}())
-    merge!(snap, records)
+    for (key, rec) in records
+        # A later run that writes nothing (fill_missing finds the fields
+        # supplied, or the unit no longer matches) must not erase the record
+        # of the unit whose values the case still carries.
+        prior = get(snap, key, nothing)
+        if prior isa AbstractDict && get(prior, "status", nothing) == "snapped" &&
+           !(rec["status"] == "snapped" && !isempty(rec["fields_written"]))
+            continue
+        end
+        snap[key] = rec
+    end
     nothing
 end
