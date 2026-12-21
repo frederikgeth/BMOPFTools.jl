@@ -137,19 +137,24 @@ function _gb_fs_kept_set(Ks::SparseArrays.SparseMatrixCSC, boxed::AbstractVector
         nfact += 1
         Fc = LinearAlgebra.cholesky(KU; shift=-θ, check=false)
         LinearAlgebra.issuccess(Fc) && return done(Fc, round)
+        # The LDLᵀ factorizations below have the same pattern: they refactor
+        # Fc in place, reusing its symbolic analysis (fill-reducing ordering
+        # and elimination tree), which gives the same permutation and pivots
+        # as a fresh analysis.
+        F = Fc
         if round == 1
             nfact += 1
-            Fi = LinearAlgebra.ldlt(KU; shift=_GB_FS_NEGATIVE_PIVOT, check=false)
-            if LinearAlgebra.issuccess(Fi)
-                negative = count(<(0), LinearAlgebra.diag(SparseArrays.sparse(Fi.LD)))
+            LinearAlgebra.ldlt!(F, KU; shift=_GB_FS_NEGATIVE_PIVOT, check=false)
+            if LinearAlgebra.issuccess(F)
+                negative = count(<(0), LinearAlgebra.diag(SparseArrays.sparse(F.LD)))
                 negative > 0 && return done(nothing, round; negative)
             end
         end
         nfact += 1
-        F = LinearAlgebra.ldlt(KU; shift=-θ, check=false)
+        LinearAlgebra.ldlt!(F, KU; shift=-θ, check=false)
         if !LinearAlgebra.issuccess(F)      # an exactly zero pivot: move the shift
             nfact += 1
-            F = LinearAlgebra.ldlt(KU; shift=-θ * (1 + 2.0^-10), check=false)
+            LinearAlgebra.ldlt!(F, KU; shift=-θ * (1 + 2.0^-10), check=false)
         end
         LinearAlgebra.issuccess(F) || break
         D = Vector(LinearAlgebra.diag(SparseArrays.sparse(F.LD)))
@@ -289,8 +294,17 @@ function _gb_full_space_bound(snap::_QcqpSnapshot, box::_QcqpBox;
     absAtA = absAh' * absAh
     hscale = maximum(abs, SparseArrays.nonzeros(H); init=0.0)
     hscale = (hscale > 0 && isfinite(hscale)) ? hscale : 1.0
-    boxed = [isfinite(box.lo[j]) && isfinite(box.hi[j]) for j in 1:n]
-    ρ = [boxed[j] ? max(abs(box.lo[j] - x[j]), abs(box.hi[j] - x[j])) * (1 + _gamma(2)) : Inf
+    # Inert coordinates: no stored term of the Lagrangian (no linear term, no
+    # curvature entry) and no affine equality. Their rows and columns of the
+    # penalized Hessian and their gradient entries are exactly zero for every
+    # weight, so they are kept with a zero radius whatever their box (as in
+    # the basis elimination, `_qcqp_basis_lower_bound`).
+    inert = [qC[j] == 0 && isempty(SparseArrays.nzrange(Hcnt, j)) &&
+             isempty(SparseArrays.nzrange(Ah, j)) for j in 1:n]
+    diag["inert_coordinates"] = count(inert)
+    boxed = [inert[j] || (isfinite(box.lo[j]) && isfinite(box.hi[j])) for j in 1:n]
+    ρ = [inert[j] ? 0.0 :
+         boxed[j] ? max(abs(box.lo[j] - x[j]), abs(box.hi[j] - x[j])) * (1 + _gamma(2)) : Inf
          for j in 1:n]
 
     # Every weight gives a valid bound, so the largest is kept; the loop stops
@@ -437,11 +451,29 @@ function _gb_fs_attempt(σ, H, absH, Herr, AtA, absAtA, Ah, absAh, res, reserr, 
     # sum over components of (size × coupled kept coordinates) and not the
     # product of the totals. With one component this is the whole block.
     comps = _gb_fs_components(KsU)
-    KCU = SparseArrays.sparse(KUC')
+    whole = length(comps) == 1
+    # With several components, order the factored coordinates component by
+    # component once, so that each component's blocks are contiguous ranges:
+    # a sparse slice by an index vector costs O(nU) per call, which summed
+    # over the components (one or more per period of a multiperiod model)
+    # grows with their product. The permuted slices hold the same entries in
+    # the same order as the slices by `Uc`, so the results do not change.
+    perm = whole ? Int[] : reduce(vcat, comps)
+    span = Vector{UnitRange{Int}}(undef, length(comps))
+    let o = 0
+        for (q, Uc) in enumerate(comps)
+            span[q] = o+1:o+length(Uc); o += length(Uc)
+        end
+    end
+    KUUp, absKUUp, EUUp, KsUp = whole ? (KUU, absKUU, EUU, KsU) :
+        (KUU[perm, perm], absKUU[perm, perm], EUU[perm, perm], KsU[perm, perm])
+    KUCp, absKUCp, EUCp = whole ? (KUC, absKUC, EUC) :
+        (KUC[perm, :], absKUC[perm, :], EUC[perm, :])
+    KCUp = SparseArrays.sparse(KUCp')
     colsof = Vector{Vector{Int}}(undef, length(comps))
-    for (q, Uc) in enumerate(comps)
-        colsof[q] = length(comps) == 1 ? findall(>(0), diff(KUC.colptr)) :
-            sort!(unique(SparseArrays.rowvals(KCU[:, Uc])))
+    for q in eachindex(comps)
+        colsof[q] = whole ? findall(>(0), diff(KUC.colptr)) :
+            sort!(unique(SparseArrays.rowvals(KCUp[:, span[q]])))
     end
     kc = count(>(0), diff(KUC.colptr))
     ECC = Kerr[Cv, Cv]
@@ -454,25 +486,26 @@ function _gb_fs_attempt(σ, H, absH, Herr, AtA, absAtA, Ah, absAh, res, reserr, 
     Rn2 = zeros(k)                      # ‖D_U⁻¹ R_W[:, c]‖₂² per kept coordinate, bounded
     Wn2 = zeros(k)                      # ‖D_U W[:, c]‖₂² per kept coordinate, bounded
     xd = zeros(k)                       # computed W[:, c]ᵀ R_W[:, c]
-    Ms = [Matrix(K[Cv[c], Cv[c]]) for c in groups]
+    KCC = K[Cv, Cv]
+    Ms = [Matrix(KCC[c, c]) for c in groups]
     Merrs = [Matrix(ECC[c, c]) .+ _gamma(4) .* abs.(Ms[q]) for (q, c) in enumerate(groups)]
     gh = zeros(k); ghb = zeros(k)
     z = zeros(nU); rz = zeros(nU); rzb = zeros(nU)
     ρC = ρ[Cv]
     DUall = 1 ./ dg[U]
     ν2 = 0.0                            # Σ over components of ‖D_U⁻¹(r_z + R_W d_C)‖² bounds
-    whole = length(comps) == 1
     for (q, Uc) in enumerate(comps)
         nc = length(Uc)
+        sq = span[q]
         Dc = whole ? DUall : DUall[Uc]
-        KUUc = whole ? KUU : KUU[Uc, Uc]
-        absKUUc = whole ? absKUU : absKUU[Uc, Uc]
-        EUUc = whole ? EUU : EUU[Uc, Uc]
+        KUUc = whole ? KUU : KUUp[sq, sq]
+        absKUUc = whole ? absKUU : absKUUp[sq, sq]
+        EUUc = whole ? EUU : EUUp[sq, sq]
         # K_UU y = b through a factor of the scaled block (unshifted: the
         # shift of the tested factor would slow the refinement on directions
         # whose curvature is close to the threshold), with two steps of
         # iterative refinement.
-        Fs = _gb_fs_factor(whole ? KsU : KsU[Uc, Uc])
+        Fs = _gb_fs_factor(whole ? KsU : KsUp[sq, sq])
         Fs === nothing && return fail("a component of the factored block could not be refactored"; k)
         function solve(B)
             Y = Dc .* (Fs \ (Dc .* B))
@@ -496,9 +529,10 @@ function _gb_fs_attempt(σ, H, absH, Herr, AtA, absAtA, Ah, absAh, res, reserr, 
         # ‖D_U W_i‖ ‖D_U⁻¹ R_W,j‖ and charged to the rounding bound of M.
         cc = colsof[q]
         if !isempty(cc)
-            KUCc = KUC[Uc, cc]; EUCc = EUC[Uc, cc]
+            rows = whole ? Uc : sq
+            KUCc = KUCp[rows, cc]; EUCc = EUCp[rows, cc]
             KCUc = SparseArrays.sparse(KUCc'); ECUc = SparseArrays.sparse(EUCc')
-            absKCUc = SparseArrays.sparse(absKUC[Uc, cc]')
+            absKCUc = SparseArrays.sparse(absKUCp[rows, cc]')
             M = Ms[grp[cc[1]]]; Merr = Merrs[grp[cc[1]]]
             lp = pos[cc]
             for cb in _gb_column_blocks(length(cc))
