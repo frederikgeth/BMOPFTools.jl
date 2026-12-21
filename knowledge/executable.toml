@@ -178,6 +178,10 @@
 # explicit permutation (PSK-000012); seeded draws are SHA-256 based; no contract.
 # Load-law presets (data/load_law_presets.toml) are literature data with page-level
 # provenance (Bokhari et al. 2014); no PSK claim or contract.
+# Reference transformer units (data/transformer_types.toml, transformer_unit /
+# transformer_units) are utility-specification and regulation data with per-value
+# provenance (source or labeled assumption); read-only, nothing writes them into a
+# case. No PSK claim, contract, Finding or JSON adapter.
 # Inverter droop curves on the voltage window, priority guards and reactive-
 # priority evidence (PRs #683, #684, #692, #693, #694): the API
 # droop_window_restriction, the droop_pruning build option, the Findings
