@@ -1,6 +1,6 @@
 # BMOPF Network Summary: case_development_example
 
-**Generated:** 2026-12-21 07:46:29  
+**Generated:** 2026-12-21 07:58:24  
 **Findings:** 0 errors · 1 warnings · 11 info  
 **Convention:** LV_230V: 4-wire; 1 grounding point(s); series-only line model
 
@@ -153,9 +153,9 @@ Farthest bus from the nearest supply boundary (declared line lengths; up to 10 z
 
 **Earthing system per galvanic zone:**
 
-| Zone | Buses | Wires | Star point | Downstream earths | Likely system |
-|------|------:|-------|------------|------------------:|---------------|
-| 230.0 V | 4 | 4-wire | perfect (0 Ω) | 0 | grounded infeed reference; protective-earthing system indeterminate |
+| Zone | Buses | Wires | Star point | Downstream earths | Neutral system | Likely system |
+|------|------:|-------|------------|------------------:|----------------|---------------|
+| 230.0 V | 4 | 4-wire | perfect (0 Ω) | 0 | — | grounded infeed reference; protective-earthing system indeterminate |
 
 > 🔵 **[I.PROV.SEQ_DERIVED]** 1 linecode(s) have a balanced phase block and an explicit extra conductor. Sequence input materialized by a converter, separately supplied neutral parameters, transposition or physical symmetry can explain this. Inspect that conductor's coupling and grounding: cable.
 > 🔵 **[I.PROV.LINE_MODEL_UNIFORM]** All 1 line-model definition(s) use a single, consistent model: pure series impedance. Shunt charging is neglected network-wide — expected for LV / short-cable networks, but worth confirming for feeders with long MV/HV overhead or underground-cable sections.

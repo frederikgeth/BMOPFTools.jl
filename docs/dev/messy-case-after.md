@@ -1,6 +1,6 @@
 # BMOPF Network Summary: eu_tn_four_wire
 
-**Generated:** 2026-12-21 07:49:02  
+**Generated:** 2026-12-21 08:01:49  
 **Findings:** 0 errors · 0 warnings · 7 info  
 **Convention:** MV_5.8kV: no branch conductors represented; LV_231V: 4-wire; 1 grounding point(s); series-only line model
 
@@ -175,10 +175,10 @@ At each load's nominal voltage; losses, mutual coupling and neutral displacement
 
 **Earthing system per galvanic zone:**
 
-| Zone | Buses | Wires | Star point | Downstream earths | Likely system |
-|------|------:|-------|------------|------------------:|---------------|
-| 5.77 kV | 1 | no branch conductors represented | perfect (0 Ω) | 0 | grounded infeed reference; protective-earthing system indeterminate |
-| 231.0 V | 3 | 4-wire | perfect (0 Ω) | 0 | grounded infeed reference; protective-earthing system indeterminate |
+| Zone | Buses | Wires | Star point | Downstream earths | Neutral system | Likely system |
+|------|------:|-------|------------|------------------:|----------------|---------------|
+| 5.77 kV | 1 | no branch conductors represented | perfect (0 Ω) | 0 | — | grounded infeed reference; protective-earthing system indeterminate |
+| 231.0 V | 3 | 4-wire | perfect (0 Ω) | 0 | — | grounded infeed reference; protective-earthing system indeterminate |
 
 > 🔵 **[I.PROV.SEQ_DERIVED]** 1 linecode(s) have a balanced phase block and an explicit extra conductor. Sequence input materialized by a converter, separately supplied neutral parameters, transposition or physical symmetry can explain this. Inspect that conductor's coupling and grounding: cable.
 > 🔵 **[I.PROV.LINE_MODEL_UNIFORM]** All 1 line-model definition(s) use a single, consistent model: pure series impedance. Shunt charging is neglected network-wide — expected for LV / short-cable networks, but worth confirming for feeders with long MV/HV overhead or underground-cable sections.
