@@ -1,0 +1,1 @@
+- `analyze` now warns with `W.DOM.XFMR_LEAKAGE_ABSENT` when a `single_phase`, `center_tap`, `wye_delta` or `delta_wye` transformer has no leakage reactance field. The OPF and the admittance export read an absent field as 0 Ω, so such a unit was an ideal winding with no finding at all; an explicit zero still gives `I.DOM.XFMR_IDEAL`.

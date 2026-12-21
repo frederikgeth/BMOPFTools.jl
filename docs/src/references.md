@@ -335,3 +335,28 @@ source on each of them. Those pages end with a References section; the
 91. A. Oustry, C. D'Ambrosio, L. Liberti, M. Ruiz, "Certified and accurate
     SDP bounds for the ACOPF problem," *Electric Power Systems Research* 212
     (2022) 108278, doi:10.1016/j.epsr.2022.108278.
+92. Commission Regulation (EU) No 548/2014 of 21 May 2014 on ecodesign
+    requirements for small, medium and large power transformers,
+    consolidated text as amended by Regulation (EU) 2019/1783, Annex I
+    (maximum load and no-load losses of medium power transformers, Tier 1
+    and Tier 2).
+93. 10 CFR 431.196, *Energy conservation standards and their compliance
+    dates* (distribution transformers), paragraph (a)(2): minimum
+    efficiencies of liquid-immersed units manufactured on or after
+    1 January 2016, at 50 % load.
+94. Greenhouse and Energy Minimum Standards (Power Transformers)
+    Determination 2012 (Cth), referencing AS 2374.1.2 for minimum energy
+    performance.
+95. Electricity North West, ES322 *Ground Mounted Distribution
+    Transformers*, Issue 12, September 2021 (impedance 4.75 % for every
+    rating, Table B1).
+96. Energex, *Fault levels*, section "Low voltage network fault levels"
+    (transformer impedances from 3.3 % to 6.25 % by rating).
+97. Snohomish County PUD No. 1, *Distribution Transformer Impedance and
+    Fault Currents* (full-winding and half-winding impedances of
+    single-phase 120/240 V units).
+98. Equipment Energy Efficiency Program, *Consultation Regulatory Impact
+    Statement: Review of Minimum Energy Performance Standards for
+    Distribution Transformers*, May 2011, Table 1 (reproduces the
+    AS 2374.1.2-2003 minimum efficiencies at 50 % load).
+    <https://www.energyrating.gov.au/sites/default/files/2023-05/201107-draft-consult-ris-transformers_0.pdf>

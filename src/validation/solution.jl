@@ -1580,6 +1580,7 @@ function solution_check(net::Dict{String,Any},
                     ("pg", pg, p_min, p_max),
                     ("qg", qg, q_min, q_max))
                 isfinite(v) || continue
+                fmt = field == "qg" ? _fmt_var : _fmt_mw
                 lo = idx <= length(lo_arr) ? lo_arr[idx] : nothing
                 hi = idx <= length(hi_arr) ? hi_arr[idx] : nothing
                 lo === nothing && hi === nothing && continue
@@ -1588,16 +1589,16 @@ function solution_check(net::Dict{String,Any},
                     n_gen_viol += 1
                     push!(findings, Finding(ERROR, "E.SOL.GEN_VIOLATION",
                         :solution, :generator, gid,
-                        "Generator '$gid' phase '$t_ph': $field=$(_fmt_mw(v)) violates " *
-                        "[$(lo === nothing ? "−∞" : _fmt_mw(lo)), " *
-                        "$(hi === nothing ? "+∞" : _fmt_mw(hi))].",
+                        "Generator '$gid' phase '$t_ph': $field=$(fmt(v)) violates " *
+                        "[$(lo === nothing ? "−∞" : fmt(lo)), " *
+                        "$(hi === nothing ? "+∞" : fmt(hi))].",
                         Dict{String,Any}("generator"=>gid,"terminal"=>t_ph,
                                          "field"=>field,"value"=>v,"lo"=>lo,"hi"=>hi)))
                 elseif act
                     n_gen_active += 1
                     push!(findings, Finding(INFO, "I.SOL.GEN_ACTIVE",
                         :solution, :generator, gid,
-                        "Generator '$gid' phase '$t_ph': $field=$(_fmt_mw(v)) is within " *
+                        "Generator '$gid' phase '$t_ph': $field=$(fmt(v)) is within " *
                         "1 % of its bound (active).",
                         Dict{String,Any}("generator"=>gid,"terminal"=>t_ph,
                                          "field"=>field,"value"=>v,"lo"=>lo,"hi"=>hi)))
@@ -2197,7 +2198,7 @@ function solution_check(net::Dict{String,Any},
     if terms_complete && q_balance_err > q_balance_tol
         push!(findings, Finding(ERROR, "E.SOL.POWER_BALANCE", :solution, :network, nothing,
             "Network reactive-power balance error: |qg + q_cap − qd − q_shunt − q_loss| = " *
-            "$(_fmt_mw(q_balance_err)) var, above the tolerance of $(_fmt_mw(q_balance_tol)) var. " *
+            "$(_fmt_var(q_balance_err)), above the tolerance of $(_fmt_var(q_balance_tol)). " *
             "qg=$(round(q_gen/1e3;digits=2)) kvar, q_cap=$(round(q_cap/1e3;digits=2)) kvar, " *
             "qd=$(round(q_load/1e3;digits=2)) kvar, q_shunt=$(round(q_shunt/1e3;digits=2)) kvar, " *
             "q_loss=$(round(q_loss/1e3;digits=2)) kvar.",
@@ -2887,6 +2888,9 @@ _fmt_a(v::Float64)  = "$(round(v; digits=2)) A"
 _fmt_mw(v::Float64) = abs(v) >= 1e6 ? "$(round(v/1e6; digits=3)) MW" :
                        abs(v) >= 1e3 ? "$(round(v/1e3; digits=3)) kW" :
                                        "$(round(v; digits=2)) W"
+_fmt_var(v::Real)    = abs(v) >= 1e6 ? "$(round(v/1e6; digits=3)) Mvar" :
+                        abs(v) >= 1e3 ? "$(round(v/1e3; digits=3)) kvar" :
+                                        "$(round(v; digits=2)) var"
 _fmt_va(v::Float64) = abs(v) >= 1e6 ? "$(round(v/1e6; digits=3)) MVA" :
                        abs(v) >= 1e3 ? "$(round(v/1e3; digits=3)) kVA" :
                                        "$(round(v; digits=2)) VA"

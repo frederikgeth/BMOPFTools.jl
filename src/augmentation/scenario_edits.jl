@@ -23,7 +23,8 @@
 Supertype of the scenario edits accepted by [`apply_scenario`](@ref),
 [`preview_scenario`](@ref) and [`CaseScenario`](@ref)'s `edits` field.
 Implemented edits: [`SourceVoltageEdit`](@ref), [`LoadLawEdit`](@ref),
-[`DeltaLoadEdit`](@ref), [`GroundingEdit`](@ref), [`ServicePhaseEdit`](@ref).
+[`DeltaLoadEdit`](@ref), [`GroundingEdit`](@ref), [`ServicePhaseEdit`](@ref),
+[`TransformerSnapEdit`](@ref).
 """
 abstract type ScenarioEdit end
 

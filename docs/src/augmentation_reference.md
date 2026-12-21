@@ -12,7 +12,8 @@ use each scenario edit and the physics behind it, see
 
 Use this table to find which operation can have written a field of a prepared
 case; the manifest then gives the rule and the confidence. Numbers are pass
-numbers. `augment_case` fills missing fields only. Placement and
+numbers. `augment_case` fills missing fields only, except pass 7 with
+`mode = "replace"`. Placement and
 `augment_case` never write the same field: placement writes the nameplate and
 the active-power side, and `augment_case` writes the bounds derived from
 them.
@@ -21,7 +22,7 @@ them.
 |---|---|---|---|---|
 | `bus` | removes buses with no path to a source, and their elements (1); removes satisfied source-bus bounds (5); `perfectly_grounded_terminals` (7) | — | `v_declared` (0); `v_min`/`v_max`, `vpn_*`, `vpp_*`, `vuf_max` (1); `va_nom`, `va_diff_*` (1, opt-in) | `perfectly_grounded_terminals` (`GroundingEdit`, `:ideal`); `terminal_names`, `vpn_*` at a collapsed leaf (`ServicePhaseEdit`) |
 | `line`, `switch`, `linecode` | merges series lines and removes stubs (2); removes earthed ideal conductors (8); lines to switches (4); `i_max` from neighbors (6) | — | linecode `i_max` (2, opt-in); `i_max` from `s_max` (2, opt-in) | `terminal_map_from`/`_to`, cloned `linecode` (`ServicePhaseEdit`) |
-| `transformer` | zeroes placeholder leakage (10) | — | — | — |
+| `transformer` | zeroes placeholder leakage (10) | — | leakage `r/x_series_from`, `r/x_series_to`, `g_no_load`, `b_no_load`; `tap_min`/`tap_max` if asked (7, opt-in) | the same fields, replaced with a chosen unit's; removes `r/x_series`, `r/x_series_to_2`, `no_load_shunt` (`TransformerSnapEdit`) |
 | `shunt`, `capacitor` | removes grounding shunts (7); capacitive shunt to `capacitor` (9) | — | — | adds or replaces neutral-to-earth `shunt`s (`GroundingEdit`) |
 | `load` | removes zero loads (3) | — | — | `model`, ZIP coefficients or exponents, `v_nom` (`LoadLawEdit`); `configuration`, `terminal_map`, `p_nom`, `q_nom`, `v_nom` (`DeltaLoadEdit`, `ServicePhaseEdit`) |
 | `generator` | `s_max` (11, opt-in) | `bus`, `terminal_map`, `configuration`, `p_min`, `p_max`, `cost` | `q_min`, `q_max` (3); per-conductor `i_max` shape | — |
@@ -443,6 +444,44 @@ Controlled by `apply_dc`. A `dc_bus` with `v_dc_nom` and neither `v_dc_min` nor
 (default ±10 %). A `dc_source` with a rated injection `p` gets `p_min = 0` and
 `p_max = p` (curtailable) where absent.
 
+### Pass 7 — Reference transformer units (optional)
+
+Off by default; enabled in the TOML `config` under `[augment.transformer_snap]`
+with a `region`. Each `single_phase`, `center_tap`, `wye_delta` or `delta_wye`
+transformer that matches exactly one [reference unit](transformer_unit_reference.md)
+of the region (see [`match_transformer_unit`](@ref)) receives that unit's
+values, converted to the transformer's own bases by
+[`transformer_unit_parameters`](@ref):
+
+```toml
+[augment.transformer_snap]
+enabled = true
+region = "EU"                    # required: "AU-QLD", "AU-WA", "UK", "EU", "US"
+series = []                      # restrict to these series, in order of preference
+mounting = ""                    # e.g. "pole" or "pad"
+mode = "fill_missing"            # or "replace"
+rating_mismatch = "skip"         # or "per_unit"
+fields = ["leakage", "no_load"]  # add "taps" for the off-circuit tap range
+half_winding_rule = "unit"       # center_tap: or "kersting_interlaced", "rh15_xh20"
+treat_zero_as_missing = false
+voltage_rtol = 0.03
+```
+
+Each value written is a manifest entry for component `"<subtype>/<id>"`
+with rule `transformer_snap:<unit id>` and confidence `:heuristic`; its note names the unit, the half-winding rule, a
+per-unit transfer to another rating, and the sources. A transformer that is
+not snapped gets one `(transformer_snap_skipped)` entry with the match status
+and the reason. The case records every transformer considered under
+`meta.provenance.transformer_snap["<subtype>/<id>"]`: the status, the unit,
+the fields written and those left alone with the reason, and the basis of
+each unit value. A later run that writes nothing keeps an earlier record of
+a snapped unit. In `fill_missing` mode, with `treat_zero_as_missing`, zero
+placeholders the new values supersede (a lumped `r/x_series`, a second leg)
+are removed. `replace` keeps an explicit `no_load_shunt` unless the unit
+states both its no-load loss and its magnetizing current. A tap range that
+would exclude the stored `tap` is not written. The [how-to guide](@ref howto-transformer-units) walks through
+the options.
+
 ```@docs
 augment_case
 AugmentationRecipe
@@ -650,6 +689,7 @@ The edits name components the way the placement recipes do (`bus_ids`,
 | [`DeltaLoadEdit`](@ref) | `load_ids` | required | `allocation` (`:sequence_match`/`:equal`/`:weights`), `sequence`, `law_policy` |
 | [`GroundingEdit`](@ref) | `bus_ids`, or `template` (`:load_buses`, `:leaf_buses`, `:transformer_secondaries`) with `every` | required | `impedance` (Ω or `:ideal`), `policy` (`:add`/`:replace`/`:skip_if_grounded`) |
 | [`ServicePhaseEdit`](@ref) | `line_ids`, or the keys of `phase_by_line` | required | `operation` (`:rephase`/`:collapse`), `phase_by_line` or `assign` (`:round_robin`/`:balance_greedy`/`:seeded_uniform`), `seed` |
+| [`TransformerSnapEdit`](@ref) | `transformer_ids` (`id` or `"<subtype>/<id>"`), or the keys of a `unit` Dict | `:all` | `region`, `pick` (`:match`/`:lowest_uk`/`:highest_uk`) or `unit`, `series`, `mounting`, `fields`, `half_winding_rule`, `rating_mismatch` |
 
 Every edit treats an ineligible component the same way. A component named
 explicitly is an error, and the message lists every such id. A component
@@ -676,6 +716,7 @@ load_law_preset
 DeltaLoadEdit
 GroundingEdit
 ServicePhaseEdit
+TransformerSnapEdit
 apply_scenario
 preview_scenario
 ScenarioPreview

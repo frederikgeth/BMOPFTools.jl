@@ -277,3 +277,54 @@ end
     @test response["status"] == "completed"
     @test response["result"]["results"]["assessment"]["comprehensive_validation"] === false
 end
+
+# #832: a single-bus zone has no line to measure, so its boundary distance is
+# not applicable; the coverage header and the operational section count the
+# same zone rows.
+@testset "profiler single-bus zones are not applicable" begin
+    # The fixture's source bus `up` is one single-bus zone; `tail` is a second,
+    # behind a two-winding unit on the five-bus chain. By construction: three
+    # zones, two of them single-bus.
+    net = _profiler_fixture()
+    net["bus"]["tail"] = Dict{String,Any}("terminal_names" => ["a", "n"])
+    stub = deepcopy(net["transformer"]["n_winding"]["left"]["windings"])
+    stub[1]["bus"] = "c"; stub[1]["v_nom"] = 230.0
+    stub[2]["bus"] = "tail"; stub[2]["v_nom"] = 400.0
+    net["transformer"]["n_winding"]["stub"] = Dict{String,Any}("s_rating" => 1000.0, "x_sc" => Dict("1_2" => 0.1), "windings" => stub)
+    rows = _profiler_reach(net)
+    @test length(rows) == 3
+    single = filter(r -> r["n_buses"] == 1, rows)
+    @test sort([r["zone_anchor"] for r in single]) == ["tail", "up"]
+    for r in single
+        @test r["status"] == "inapplicable"
+        @test r["reason"] == "single_bus_zone"
+        @test r["boundary_reach_m"] === nothing
+        @test r["threshold_status"] == "inapplicable"
+        @test r["threshold_reason"] == "single_bus_zone"
+    end
+    lv = _profiler_lv(rows)
+    @test lv["status"] == "assessed"
+    @test lv["boundary_reach_m"] == 200.0 # same four-edge chain oracle; the stub port is load side
+    coverage = BMOPFTools._assessment_coverage(Dict(:operational => Dict("feeder_length" => rows)))
+    distance = only(filter(c -> c["check"] == "boundary_distance", coverage["checks"]))
+    @test distance["status"] == "assessed" # inapplicable rows do not demote the assessed one
+    @test distance["status_counts"]["inapplicable"] == 2
+    @test distance["reason_counts_by_status"]["inapplicable"]["single_bus_zone"] == 2
+    decoded = JSON3.read(JSON3.write(BMOPFTools._jsonable(single[1])))
+    @test decoded.status == "inapplicable" && decoded.reason == "single_bus_zone"
+
+    # A third winding on `left` leaves the chain's boundary unresolved: one
+    # indeterminate zone, two not applicable, in both report places.
+    push!(net["transformer"]["n_winding"]["left"]["windings"], deepcopy(stub[2]))
+    report = analyze(net)
+    rows = report.results[:operational]["feeder_length"]
+    @test count(r -> r["status"] == "indeterminate", rows) == 1
+    @test count(r -> r["status"] == "inapplicable", rows) == 2
+    for renderer in (BMOPFTools.render_terminal, BMOPFTools.render_markdown)
+        io = IOBuffer(); renderer(report, io); text = String(take!(io))
+        @test occursin("boundary distance: indeterminate for 1 of 3 galvanic zone(s) — unresolved boundary (1); " *
+            "not applicable for 2 — single bus zone (2)", text)
+        @test occursin("Supply-boundary distance indeterminate for 1 of 3 galvanic zone(s) " *
+            "(2 single-bus zone(s) not applicable): unresolved boundary (1).", text)
+    end
+end

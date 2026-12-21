@@ -485,7 +485,10 @@ not derivable, and the provenance discipline of the
 [augmentation provenance tutorial](tutorial_nameplate.md) applies in full:
 
 - **No OC test → no core branch.** Omit `g_no_load`/`b_no_load` rather than
-  inventing them; a lossless core is an honest, documented approximation.
+  inventing them; a lossless core is an honest, documented approximation. If a
+  study needs a plausible core, take it from a published reference unit with
+  the [reference-unit pass](@ref howto-transformer-units), which records the
+  unit and its sources instead of hiding the choice.
 - **Beware inherited defaults.** OpenDSS fills `xhl = 7 %`, `%r = 0.2` when a
   deck omits them — plausible-looking numbers with zero provenance.
   [`analyze`](@ref) flags them as [`I.PROV.DSS_DEFAULT_XFMR`](findings.md),
