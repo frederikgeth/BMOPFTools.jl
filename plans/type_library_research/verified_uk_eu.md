@@ -1,7 +1,7 @@
 # UK and EU overhead conductors: verified source record
 
 Checked 2026-12-21 against the primary documents. Tabular extracts are in
-`extracts/`; full-text copies of the documents are not kept in the
+`test/data/conductor_types/sources/`; full-text copies of the documents are not kept in the
 repository (re-extract them from the URLs below). Under the separation rule in `../type_library_plan.md` §3, only
 primitive data and ratings with their stated conditions go into the
 catalogue. Published impedances (NPG Appendix 3, ENWL CP204, catalog Xa)

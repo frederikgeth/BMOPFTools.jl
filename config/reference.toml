@@ -726,7 +726,7 @@ findings = ["W.PROV.XFMR_LOSS_ATYPICAL"]
 used_by = ["analyze", "provenance_analysis"]
 
 ["provenance.conductor_reference.region"]
-effect = "Region whose standard conductors the linecodes and wire_data entries are compared with: a region of `conductor_types` (a conductor of `\"GB\"` applies in `\"GB-NPG\"`), or an empty string to skip the comparison (the default). A region no conductor applies in is an error."
+effect = "Region whose standard conductors the linecodes and `wire_data` entries are compared with: a region of `conductor_types` (a conductor of `\"GB\"` applies in `\"GB-NPG\"`), or an empty string to skip the comparison (the default). A region no conductor applies in is an error."
 unit = ""
 findings = ["W.PROV.CONDUCTOR_NAME_MISMATCH", "I.PROV.CONDUCTOR_NAME_AMBIGUOUS"]
 used_by = ["analyze", "provenance_analysis"]
