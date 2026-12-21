@@ -3905,7 +3905,7 @@
       "namespace": "SCENARIO",
       "catalogue_section": "SCENARIO",
       "section_title": "scenario edits",
-      "meaning": "An [`UpstreamSupplyEdit`](@ref) with `tap = :calibrate` set the new transformer's delta-winding tap so that the no-load secondary phase voltage equals the moved source's old phase magnitude. With `snap_tap = true` the tap is rounded to the unit's step and the no-load voltage differs from the target by the residual. Evidence: `tap`, `tap_calibrated`, `snapped`, `residual` (`tap_calibrated / tap − 1`), `v_target` [V].",
+      "meaning": "An [`UpstreamSupplyEdit`](@ref) with `tap = :calibrate` set the new transformer's delta-winding tap so that the ideal no-load ratio returns the moved source's old phase magnitude (the magnetizing current's drop across the leakage impedance is not compensated). With `snap_tap = true` the tap is rounded to the unit's nearest position within its range and the no-load voltage differs from the target by the residual. Evidence: `tap`, `tap_calibrated`, `snapped`, `residual` (`tap_calibrated / tap − 1`), `v_target` [V].",
       "contract_id": null,
       "knowledge_ids": []
     },

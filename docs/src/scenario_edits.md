@@ -250,10 +250,11 @@ transformer. The transformer comes from the
 `parameters`, and its star point grounds the busbar neutral that the source
 used to hold at 0 V.
 
-By default the edit keeps the original case as its no-load limit. The
-source's angles are advanced by 30° to compensate the delta–wye phase shift,
-and the tap is calibrated so that the no-load secondary voltage equals the
-old setpoint. Under load, the busbar voltage is then a result of the
+By default the edit keeps the original case as its no-load limit, up to
+the magnetizing current's drop across the leakage impedance. The source's
+angles are advanced by 30° to compensate the delta–wye phase shift, and the
+tap is calibrated so that the ideal no-load ratio returns the old setpoint
+(its balanced mean, if the setpoint was unbalanced). Under load, the busbar voltage is then a result of the
 transformer drop. `tap = :free` makes the tap an OPF decision in the unit's
 range, and `s_sc` adds the [`SourceImpedanceEdit`](@ref) impedance of the
 upstream grid.
