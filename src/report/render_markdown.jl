@@ -586,10 +586,12 @@ function _md_provenance(r::SummaryReport, io::IO)
 
     wl = get(d, "wires_by_level", Dict())
     if !isempty(wl)
-        println(io, "| Voltage level | Wires | Buses with neutral |")
-        println(io, "|---------------|-------|-------------------:|")
+        println(io, "| Voltage level | Wires | Buses with a neutral terminal | Buses on a neutral conductor |")
+        println(io, "|---------------|-------|------------------------------:|-----------------------------:|")
         for (label, info) in sort(collect(wl), by=x -> -x[2]["nominal_v"])
-            println(io, "| $label | $(info["wires"]) | $(info["n_with_neutral"]) / $(info["n_buses"]) |")
+            nt = get(info, "n_with_neutral_terminal", "?")
+            println(io, "| $label | $(info["wires"]) | $nt / $(info["n_buses"]) | " *
+                        "$(info["n_with_neutral"]) / $(info["n_buses"]) |")
         end
         println(io)
     end
@@ -598,7 +600,7 @@ function _md_provenance(r::SummaryReport, io::IO)
     if get(g, "n_buses_with_neutral", 0) > 0
         println(io, "| Neutral grounding | Value |")
         println(io, "|-------------------|------:|")
-        println(io, "| Buses with neutral | $(g["n_buses_with_neutral"]) |")
+        println(io, "| Buses with a neutral terminal | $(g["n_buses_with_neutral"]) |")
         println(io, "| Neutral branches | $(get(g,"n_neutral_branches",0)) |")
         println(io, "| Grounding points | $(get(g,"n_grounding_points",0)) |")
         println(io, "| Neutral sections | $(get(g,"n_neutral_components","?")) |")
