@@ -119,6 +119,21 @@ end
               "not_three_phase"
         err = try apply_scenario(sp, [SourceImpedanceEdit(source_ids=["grid"], s_sc=1e6)]); "" catch e; sprint(showerror, e) end
         @test occursin("not_three_phase", err)
+        # A source already behind a tagged Thevenin line (as from_dss imports a
+        # Vsource) is not given a second impedance in series.
+        th = _srcz_lv_only()
+        th["bus"]["emf"] = Dict{String,Any}("terminal_names" => ["a", "b", "c"])
+        th["linecode"]["vs_z"] = Dict{String,Any}("source" => "OpenDSS Vsource.grid Thevenin impedance",
+            (k => 0.0 for i in 1:3, j in 1:3 for k in ("R_series_$(i)_$(j)", "X_series_$(i)_$(j)"))...)
+        th["line"]["vs_z"] = Dict{String,Any}("bus_from" => "emf", "bus_to" => "lv0", "linecode" => "vs_z",
+            "length" => 1.0, "terminal_map_from" => ["a", "b", "c"], "terminal_map_to" => ["a", "b", "c"])
+        th["voltage_source"]["grid"]["bus"] = "emf"
+        th["voltage_source"]["grid"]["terminal_map"] = ["a", "b", "c"]
+        th["voltage_source"]["grid"]["v_magnitude"] = fill(400 / sqrt(3), 3)
+        th["voltage_source"]["grid"]["v_angle"] = [0.0, -2π/3, 2π/3]
+        _, mft = apply_scenario(th, [SourceImpedanceEdit(s_sc=1e6)])
+        @test only(f for f in mft.edit_findings if f.code == "I.SCENARIO.EXCLUDED").detail["reason"] ==
+              "already_has_source_impedance"
     end
 
     @testset "source bounds are referred upstream" begin

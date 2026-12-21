@@ -814,7 +814,7 @@ Reason codes of `I.SCENARIO.EXCLUDED` (and of the `ArgumentError` for explicit s
 | | `unit_off_rating` | The named `unit` has another rating and `rating_mismatch = :skip`. |
 | [`SourceImpedanceEdit`](@ref) | `unresolved_terminal_roles`, `malformed_setpoint`, `no_phase_terminal`, `time_varying_setpoint` | As for [`SourceVoltageEdit`](@ref). |
 | | `not_three_phase` | The source does not have exactly three phase-role terminals; the sequence impedances define a three-phase branch. |
-| | `already_has_source_impedance` | The source was already moved behind an impedance by a source-moving edit (its baseline is in `extras.scenario_provenance`); apply the edit to the base case, or [`clear_scenario_provenance`](@ref) to make the edited case a new base. |
+| | `already_has_source_impedance` | The source was already moved behind an impedance by a source-moving edit (its baseline is in `extras.scenario_provenance`), or it sits behind a line whose linecode is tagged as a Thevenin equivalent, as [`from_dss`](@ref) imports an OpenDSS `Vsource`. Apply the edit to the base case, or [`clear_scenario_provenance`](@ref) to make the edited case a new base; an imported Vsource impedance has to be replaced by hand. |
 | [`UpstreamSupplyEdit`](@ref) | the reasons of [`SourceImpedanceEdit`](@ref) | As for [`SourceImpedanceEdit`](@ref). |
 | | `no_matching_unit` | No `delta_wye` unit of the region (or the named unit) offers `v_upstream` to a secondary within 15 % of the bus's line-to-line voltage at the required rating. |
 | | `ambiguous_unit` | Units of several series fit at the smallest adequate rating; pass `series` or `unit`. |
