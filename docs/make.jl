@@ -170,8 +170,11 @@ makedocs(
                 "Placing DERs and reading the binding constraint" => "tutorial_ders.md",
                 "Phase-allocation Monte Carlo" => "tutorial_phase_allocation.md",
                 "Case augmentation guide" => "augmentation.md",
+                "Fill transformer data from reference units" => "howto_transformer_units.md",
+                "Why distribution transformers differ" => "transformer_types_explained.md",
                 "Scenario edits" => "scenario_edits.md",
                 "Augmentation reference" => "augmentation_reference.md",
+                "Reference transformer units" => "transformer_unit_reference.md",
             ],
             # Decision guide, exact simplification, then Opti-KRON from the
             # six-bus tutorial to the four-wire walkthrough and the theory.
@@ -252,6 +255,7 @@ makedocs(
             "Solver coordinates explained" => "scaling_explained.md",
             "Scaling, initialization & diagnostics" => "numerical_workflows.md",
             "Global lower bounds" => "global_bounds.md",
+            "Global lower bounds reference" => "global_bounds_reference.md",
             "Tech note: lower bounds from multipliers" => "global_bound_method.md",
             # Theory of bounds and solution branches. The practical pages
             # (solver_trust, diagnostics) sit under Verify & diagnose results.

@@ -80,7 +80,7 @@ bin/bmopf parse-case --input recipes/parse_case/input.json --pretty
 ```
 
 Julia callers use `execute_case_parse(net)` after `parse_bmopf`. The result
-has `network_name`, `declared_schema_uri`, `is_timeseries`,
+has `network_name` (the top-level `name`, else `meta.title`), `declared_schema_uri`, `is_timeseries`,
 `component_counts`, `migration_notes` and `terminal_coercions`. It runs no
 validation: use `analyze-case` for schema, domain and readiness checks.
 

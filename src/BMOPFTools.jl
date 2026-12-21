@@ -252,6 +252,18 @@ struct SolutionReport
     findings::Vector{Finding}
 end
 
+# The name a report shows for `net`: a non-empty top-level `name`, else a
+# non-empty `meta.title`, else `nothing` (the renderers then say "Unnamed
+# Network"). The result is stored as `network_name`.
+function _network_display_name(net::AbstractDict)
+    name = get(net, "name", nothing)
+    name isa AbstractString && !isempty(strip(name)) && return String(name)
+    meta = get(net, "meta", nothing)
+    title = meta isa AbstractDict ? get(meta, "title", nothing) : nothing
+    title isa AbstractString && !isempty(strip(title)) && return String(title)
+    return nothing
+end
+
 errors(r::SolutionReport)   = errors(r.findings)
 warnings(r::SolutionReport) = warnings(r.findings)
 infos(r::SolutionReport)    = infos(r.findings)
@@ -1394,7 +1406,7 @@ function _analyze(net::Dict{String,Any}, t_index::Int, config::Dict)
     results[:config] = _config_record(config)
 
     SummaryReport(
-        get(net, "name", nothing),
+        _network_display_name(net),
         now(),
         results,
         findings
@@ -1517,7 +1529,7 @@ function profile_solution(net::Dict{String,Any}, result::Dict{String,Any};
         "objective"          => get(result, "objective",          NaN),
         "solve_time"         => get(result, "solve_time",         NaN),
     )
-    SolutionReport(get(net, "name", nothing), now(), meta, results, findings)
+    SolutionReport(_network_display_name(net), now(), meta, results, findings)
 end
 
 profile_solution(net::Dict{String,Any}, path::AbstractString; kwargs...) =
@@ -4911,6 +4923,8 @@ export CaseScenario, materialize_scenario, run_case_sweep, write_case_log
 export ScenarioEdit, ScenarioPreview, SourceVoltageEdit, apply_scenario, preview_scenario
 export LoadLawEdit, mix_zip, DeltaLoadEdit, GroundingEdit, ServicePhaseEdit
 export load_law_preset, load_law_presets
+export transformer_unit, transformer_units, match_transformer_unit, transformer_unit_parameters,
+       TransformerSnapEdit
 export render_scenario, clear_scenario_provenance
 export diagnose_infeasibility
 export merge_series_lines, remove_dangling_lines

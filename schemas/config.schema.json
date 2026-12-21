@@ -753,6 +753,46 @@
             }
           }
         },
+        "transformer_reference": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "region": {
+              "type": "string",
+              "default": "",
+              "description": "Region whose reference transformer units each transformer is compared with: a region of `transformer_units`, or an empty string to skip the comparison (the default). An unknown region is an error."
+            },
+            "series": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "default": ""
+              },
+              "default": [],
+              "description": "Restricts the comparison to these series of the region, in order of preference; empty uses every series of the region."
+            },
+            "voltage_rtol": {
+              "type": "number",
+              "default": 0.03,
+              "description": "A reference unit is compatible when both its rated voltages are within this fraction of the transformer's. 3 % separates 400, 415 and 433 V."
+            },
+            "z_band_factor": {
+              "type": "number",
+              "default": 1.5,
+              "description": "An impedance outside the band of the reference units (their range widened by the IEC 60076-1 delivery tolerance) is listed; one further outside than this factor is a warning. The default sits below √3, the smallest error a wrong voltage base makes. It is a screening margin, not taken from a standard."
+            },
+            "xr_band_factor": {
+              "type": "number",
+              "default": 2.0,
+              "description": "The X/R band is the range of the reference units at the rating, divided and multiplied by this factor. It is a screening margin, not taken from a standard."
+            },
+            "loss_tolerance": {
+              "type": "number",
+              "default": 0.15,
+              "description": "A loss above the largest value of the reference units at the rating by more than this fraction is reported. The default is the IEC 60076-1 Table 1 tolerance on a component loss (+15 %)."
+            }
+          }
+        },
         "switch_like": {
           "type": "object",
           "additionalProperties": false,
@@ -858,6 +898,73 @@
               },
               "default": [],
               "description": "Extra phase-to-neutral levels merged with the preset."
+            }
+          }
+        },
+        "transformer_snap": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false,
+              "description": "Runs pass 7 of `augment_case`: snap transformers to the reference units of `region`."
+            },
+            "region": {
+              "type": "string",
+              "default": "",
+              "description": "Region of the reference units: a region of `transformer_units`. Required when the pass is enabled; an unknown or empty region is an error."
+            },
+            "series": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "default": ""
+              },
+              "default": [],
+              "description": "Restricts matching to these series of the region, in order of preference; the first series with a match decides, which resolves, for example, EU Tier 1 against Tier 2."
+            },
+            "mounting": {
+              "type": "string",
+              "default": "",
+              "description": "Keeps the units whose mounting contains this word (for example `pad` or `pole`); empty keeps all."
+            },
+            "mode": {
+              "type": "string",
+              "default": "fill_missing",
+              "description": "`fill_missing` writes only fields the transformer lacks (resistances and reactances as winding pairs; a pair with one winding supplied is left alone). `replace` writes the unit's whole set and removes the legacy lumped and second-leg leakage fields it supersedes."
+            },
+            "rating_mismatch": {
+              "type": "string",
+              "default": "skip",
+              "description": "`skip` leaves a transformer whose rating no unit has. `per_unit` applies the per-unit values of the nearest rating (by ratio) on the transformer's own rating, recorded as a rating transfer."
+            },
+            "fields": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "default": "leakage"
+              },
+              "default": [
+                "leakage",
+                "no_load"
+              ],
+              "description": "Field groups to write: `leakage` (series resistance and reactance), `no_load` (`g_no_load`, `b_no_load`) and `taps` (`tap_min`, `tap_max`). A tap range makes the tap a continuous OPF decision, so `taps` is not in the default."
+            },
+            "half_winding_rule": {
+              "type": "string",
+              "default": "unit",
+              "description": "How a `center_tap` unit's impedance is split between primary and legs: `unit` reproduces the unit's own half-winding impedance (falling back to `kersting_interlaced`), `kersting_interlaced` uses primary 0.5R + j0.8X and legs R + j0.4X, `rh15_xh20` a half-winding impedance of 1.5R + j2.0X (a manufacturer's rule of thumb with no utility or standard source)."
+            },
+            "treat_zero_as_missing": {
+              "type": "boolean",
+              "default": false,
+              "description": "Counts an exact zero as absent. An explicit zero leakage otherwise means an ideal unit and is kept."
+            },
+            "voltage_rtol": {
+              "type": "number",
+              "default": 0.03,
+              "description": "A unit is compatible when both its rated voltages are within this fraction of the transformer's."
             }
           }
         },

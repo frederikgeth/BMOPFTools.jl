@@ -372,6 +372,20 @@ source_x1r1 = 4.0       # default source X1/R1
 length_normalized_share = 0.9
 length_leak_share_max = 0.5
 
+# Reference transformer units  (analysis/provenance/transformer_reference.jl)
+#
+# Opt-in: compare each transformer's impedance, X/R, losses and rating with the
+# reference units of one region (data/transformer_types.toml). With region = ""
+# (the default) nothing is checked. The impedance band also allows the IEC
+# 60076-1 delivery tolerance, which is not configurable.
+[provenance.transformer_reference]
+region = ""             # "AU-QLD", "AU-WA", "UK", "EU", "US", or "" for none
+series = []             # restrict to these series, in order of preference
+voltage_rtol = 0.03     # rated voltages within 3 % on both windings are compatible
+z_band_factor = 1.5     # impedance further than this factor outside the band is a warning
+xr_band_factor = 2.0    # X/R band: the units' range divided and multiplied by this
+loss_tolerance = 0.15   # IEC 60076-1 Table 1 tolerance on a component loss
+
 # Switch-like (near-zero-impedance) line detection
 [provenance.switch_like]
 z_per_m = 1e-6          # Ω/m on all diagonals
@@ -457,6 +471,27 @@ enabled = false         # opt-in
 preset = "IEC_50Hz"     # "IEC_50Hz" | "ANSI_60Hz" | "none" (use only `levels`)
 tolerance = 0.10        # snap only if |v / std − 1| ≤ tolerance
 levels = []             # extra phase-to-neutral volts, merged with the preset
+
+# ---------------------------------------------------------------------------
+# Augmentation: reference transformer units  (augmentation/transformer_snap.jl)
+#
+# augment_case pass 7. Each transformer that matches one reference unit of
+# `region` (data/transformer_types.toml; see match_transformer_unit) receives
+# that unit's values for the selected `fields`. A snapped value describes a
+# plausible unit of the region, not the installed one; the manifest and
+# meta.provenance.transformer_snap record every write. Off by default.
+# ---------------------------------------------------------------------------
+[augment.transformer_snap]
+enabled = false                  # opt-in
+region = ""                      # required when enabled: "AU-QLD", "AU-WA", "UK", "EU", "US"
+series = []                      # restrict to these series, in order of preference
+mounting = ""                    # keep units whose mounting contains this word, e.g. "pad"
+mode = "fill_missing"            # "fill_missing" (absent fields only) | "replace"
+rating_mismatch = "skip"         # "skip" | "per_unit" (nearest rating's per-unit values)
+fields = ["leakage", "no_load"]  # add "taps" to write the off-circuit range (makes the tap an OPF decision)
+half_winding_rule = "unit"       # center_tap: "unit" | "kersting_interlaced" | "rh15_xh20"
+treat_zero_as_missing = false    # true: an exact 0 counts as absent (imports that write 0 placeholders)
+voltage_rtol = 0.03              # rated voltages within 3 % on both windings are compatible
 
 # ---------------------------------------------------------------------------
 # Augmentation: DER and IBR placement advisories

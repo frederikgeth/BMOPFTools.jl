@@ -1632,7 +1632,26 @@ function _check_transformer_ideal(net, findings, thresh, n_checks)
                 rvals = Float64[Float64(t[k]) for k in
                                 ("r_series_from", "r_series_to", "r_series") if haskey(t, k)]
             end
-            isempty(xvals) && continue   # reactance unspecified → a completeness issue, not here
+            if isempty(xvals)
+                # `n_winding` requires `x_sc`, so only the two-bus subtypes reach
+                # here. The OPF builder reads an absent leakage field as 0.0, so a
+                # unit with no reactance field at all is silently ideal, unlike an
+                # explicit zero, which `I.DOM.XFMR_IDEAL` reports as a choice.
+                subtype == "n_winding" && continue
+                subtype == "center_tap" && haskey(t, "x_series_to_2") && continue
+                n_checks[] += 1
+                push!(findings, Finding(WARNING, "W.DOM.XFMR_LEAKAGE_ABSENT", :domain_rules,
+                    :transformer, id,
+                    "Transformer '$id' ($subtype) has no leakage reactance field, so the " *
+                    "OPF and the admittance export model it as an ideal winding with " *
+                    "no series voltage drop. Set the measured or nameplate leakage, or " *
+                    "set the reactance fields to exactly 0 if an ideal unit is intended.",
+                    Dict{String,Any}("subtype" => subtype,
+                                     "r_fields_present" => [k for k in
+                                         ("r_series_from", "r_series_to", "r_series")
+                                         if haskey(t, k)])))
+                continue
+            end
             n_checks[] += 1
             X = sum(abs, xvals)
             R = isempty(rvals) ? 0.0 : sum(abs, rvals)

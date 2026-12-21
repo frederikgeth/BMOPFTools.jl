@@ -25,18 +25,31 @@ function render_solution_markdown(report::SolutionReport, io::IO; verbose::Bool=
     println(io)
     println(io, "---\n")
 
+    # Verdict and Operability are an unnumbered preamble. The sections after
+    # them are numbered 1..n in the order they are written; a section with
+    # nothing to show is skipped and takes no number.
     _sol_md_verdict(report, io)
     _sol_md_operability(report, io)
-    _sol_md_summary(report, io)
-    _sol_md_voltage_zones(report, io; verbose)
-    _sol_md_voltage(report, io)
-    _sol_md_thermal(report, io)
-    _sol_md_transformer_loading(report, io)
-    _sol_md_generator(report, io)
-    _sol_md_residuals(report, io)
-    _sol_md_optimization(report, io)
-    _sol_md_findings(report, io; verbose)
+    sec = Ref(0)
+    _sol_md_summary(report, io, sec)
+    _sol_md_voltage_zones(report, io, sec; verbose)
+    _sol_md_voltage(report, io, sec)
+    _sol_md_thermal(report, io, sec)
+    _sol_md_transformer_loading(report, io, sec)
+    _sol_md_generator(report, io, sec)
+    _sol_md_residuals(report, io, sec)
+    _sol_md_optimization(report, io, sec)
+    _sol_md_findings(report, io, sec; verbose)
 end
+
+# Write the heading of the next numbered section.
+function _sol_md_heading(io::IO, sec::Base.RefValue{Int}, title::AbstractString)
+    sec[] += 1
+    println(io, "## ", sec[], ". ", title, "\n")
+end
+
+# Severity column of the finding tables: E (bold), W or I.
+_sol_md_sev(f::Finding) = f.severity == ERROR ? "**E**" : f.severity == WARNING ? "W" : "I"
 
 # ── Verdict ───────────────────────────────────────────────────────────────────
 
@@ -259,12 +272,12 @@ function _sol_md_operability(r::SolutionReport, io::IO)
     end
 end
 
-# ── 1. Solution summary ───────────────────────────────────────────────────────
+# ── Solution summary ──────────────────────────────────────────────────────────
 
-function _sol_md_summary(r::SolutionReport, io::IO)
+function _sol_md_summary(r::SolutionReport, io::IO, sec::Base.RefValue{Int})
     d = get(r.results, :solution, nothing)
     d isa Dict || return
-    println(io, "## 1. Solution Summary\n")
+    _sol_md_heading(io, sec, "Solution Summary")
 
     status = get(d, "termination_status", "UNKNOWN")
     has_checks = haskey(d, "n_nan_fields")
@@ -283,14 +296,14 @@ function _sol_md_summary(r::SolutionReport, io::IO)
     isfinite(p_gen)  && println(io, "| Total generation | $(_fmt_mw(p_gen)) |")
     isfinite(p_load) && println(io, "| Total load | $(_fmt_mw(p_load)) |")
     isfinite(p_loss) && println(io, "| Total network losses (P) | $(_fmt_mw(p_loss)) |")
-    isfinite(q_loss) && println(io, "| Total network losses (Q) | $(_fmt_mw(q_loss)) var |")
+    isfinite(q_loss) && println(io, "| Total network losses (Q) | $(_fmt_var(q_loss)) |")
     isfinite(lf)     && println(io, "| Loss fraction | $(_fmt_pct(lf * 100)) |")
     if get(d, "power_balance_assessed", true) === false
         println(io, "| Active power balance error | not assessed (evidence missing) |")
     elseif isfinite(bal)
         println(io, "| Active power balance error | $(_fmt_mw(bal)) |")
     end
-    isfinite(q_bal)  && println(io, "| Reactive power balance error | $(_fmt_mw(q_bal)) var |")
+    isfinite(q_bal)  && println(io, "| Reactive power balance error | $(_fmt_var(q_bal)) |")
 
     vn_v = get(d, "max_neutral_shift_v",   NaN)
     vn_b = get(d, "max_neutral_shift_bus", "")
@@ -317,15 +330,16 @@ function _sol_md_summary(r::SolutionReport, io::IO)
     end
 end
 
-# ── 2. Voltage zone band ──────────────────────────────────────────────────────
+# ── Voltage zone band ─────────────────────────────────────────────────────────
 
-function _sol_md_voltage_zones(r::SolutionReport, io::IO; verbose::Bool=true)
+function _sol_md_voltage_zones(r::SolutionReport, io::IO, sec::Base.RefValue{Int};
+                               verbose::Bool=true)
     vz = get(r.results, :voltage_zones, nothing)
     vz isa Dict || return
     zones = get(vz, "zones", nothing)
     (zones isa AbstractVector && !isempty(zones)) || return
 
-    println(io, "## 2. Voltage by Galvanic Zone\n")
+    _sol_md_heading(io, sec, "Voltage by Galvanic Zone")
     println(io, "Per-unit magnitudes are relative to each zone's own voltage base; ",
                 "volts are not comparable across transformer boundaries.\n")
     println(io, "| St | Zone | V base | Buses | Vm min (pu) | Vm max (pu) | Max imbalance | Max neutral shift |")
@@ -398,17 +412,17 @@ _fmt_pu_bus(pu, bus) =
 
 _bus_tag(bus) = (bus isa AbstractString && !isempty(bus)) ? " (`$bus`)" : ""
 
-# ── 2b. Voltage bound findings ────────────────────────────────────────────────
+# ── Voltage bound findings ────────────────────────────────────────────────────
 
-function _sol_md_voltage(r::SolutionReport, io::IO)
+function _sol_md_voltage(r::SolutionReport, io::IO, sec::Base.RefValue{Int})
     volt_findings = filter(f -> f.code in ("E.SOL.VOLT_VIOLATION", "I.SOL.VOLT_ACTIVE"),
                            r.findings)
     isempty(volt_findings) && return
-    println(io, "## 2. Voltage Bounds\n")
+    _sol_md_heading(io, sec, "Voltage Bounds")
     println(io, "| Sev | Bus | Terminal/Seq | Flavor | Value | Bound |")
     println(io, "|-----|-----|-------------|---------|-------|-------|")
     for f in volt_findings
-        sev  = f.severity == ERROR ? "**E**" : "W"
+        sev  = _sol_md_sev(f)
         bid  = get(f.detail, "bus", "?")
         flav = get(f.detail, "flavour", "vm")
         t    = get(f.detail, "terminal", get(f.detail, "pair",
@@ -429,9 +443,9 @@ function _sol_md_voltage(r::SolutionReport, io::IO)
     println(io)
 end
 
-# ── 3. Thermal limit findings ─────────────────────────────────────────────────
+# ── Thermal limit findings ────────────────────────────────────────────────────
 
-function _sol_md_thermal(r::SolutionReport, io::IO)
+function _sol_md_thermal(r::SolutionReport, io::IO, sec::Base.RefValue{Int})
     therm_findings = filter(f -> f.code in ("E.SOL.THERMAL_VIOLATION", "I.SOL.THERMAL_ACTIVE"),
                             r.findings)
     if haskey(r.results,:transformer_loading)
@@ -440,11 +454,11 @@ function _sol_md_thermal(r::SolutionReport, io::IO)
                       haskey(f.detail,"s_max")),therm_findings)
     end
     isempty(therm_findings) && return
-    println(io, "## 3. Thermal Limits\n")
+    _sol_md_heading(io, sec, "Thermal Limits")
     println(io, "| Sev | Component | ID | Terminal | cm (A) | i\\_max (A) |")
     println(io, "|-----|-----------|----|---------:|-------:|----------:|")
     for f in therm_findings
-        sev   = f.severity == ERROR ? "**E**" : "W"
+        sev   = _sol_md_sev(f)
         ctype = string(f.component_type)
         cid   = something(f.component_id, "?")
         t     = get(f.detail, "terminal", "?")
@@ -457,13 +471,13 @@ function _sol_md_thermal(r::SolutionReport, io::IO)
     println(io)
 end
 
-# ── 4. Generator dispatch findings ────────────────────────────────────────────
+# ── Transformer coil loading ──────────────────────────────────────────────────
 
-function _sol_md_transformer_loading(r::SolutionReport, io::IO)
+function _sol_md_transformer_loading(r::SolutionReport, io::IO, sec::Base.RefValue{Int})
     loading = get(r.results,:transformer_loading,nothing)
     loading isa Dict || return
     isempty(loading["coils"]) && isempty(loading["unassessed"]) && return
-    println(io,"## Transformer Coil Loading\n")
+    _sol_md_heading(io, sec, "Transformer Coil Loading")
     println(io,"Supplied result evidence: **$(loading["candidate_status"])** ",
         "(termination: `$(loading["termination_status"])`). ",
         "Diagnostic candidates are not physical operating solutions. ",
@@ -488,36 +502,59 @@ function _sol_md_transformer_loading(r::SolutionReport, io::IO)
     println(io,"\nThis is separate from the 90% downstream nominal-demand screening warning `W.OPS.XFMR_OVERLOADED`.\n")
 end
 
-function _sol_md_generator(r::SolutionReport, io::IO)
+# ── Generator dispatch findings ───────────────────────────────────────────────
+
+function _sol_md_generator(r::SolutionReport, io::IO, sec::Base.RefValue{Int})
     gen_findings = filter(f -> f.code in ("E.SOL.GEN_VIOLATION", "I.SOL.GEN_ACTIVE"),
                           r.findings)
     isempty(gen_findings) && return
-    println(io, "## 4. Generator Dispatch\n")
+    _sol_md_heading(io, sec, "Generator Dispatch")
     println(io, "| Sev | Generator | Terminal | Field | Value | Bound |")
     println(io, "|-----|-----------|----------|-------|-------|-------|")
     for f in gen_findings
-        sev   = f.severity == ERROR ? "**E**" : "W"
-        gid   = something(f.component_id, "?")
-        t     = get(f.detail, "terminal", "?")
-        field = get(f.detail, "field",    "?")
-        v     = get(f.detail, "value",    NaN)
-        lo    = get(f.detail, "lo",       nothing)
-        hi    = get(f.detail, "hi",       nothing)
-        v_s   = isfinite(v) ? _fmt_mw(v) : "?"
-        lo_s  = lo !== nothing ? _fmt_mw(Float64(lo)) : "−∞"
-        hi_s  = hi !== nothing ? _fmt_mw(Float64(hi)) : "+∞"
-        println(io, "| $sev | `$gid` | `$t` | $field | $v_s | [$lo_s, $hi_s] |")
+        gid = something(f.component_id, "?")
+        t   = get(f.detail, "terminal", "?")
+        field, v_s, bound_s = _sol_md_generator_row(f.detail)
+        println(io, "| $(_sol_md_sev(f)) | `$gid` | `$t` | $field | $v_s | $bound_s |")
     end
     println(io)
 end
 
-# ── 5. Constraint residuals ───────────────────────────────────────────────────
+# Field label, value and bound of one generator finding, each in its own unit.
+# The detail shapes are those `E.SOL.GEN_VIOLATION` and `I.SOL.GEN_ACTIVE`
+# write in `solution_check`: a `pg`/`qg` box bound, the apparent-power circle
+# (`s`, `s_max`), and a phase or neutral current limit (`i_mag`, `i_max`).
+# A field this function does not know is shown as a number without a unit.
+function _sol_md_generator_row(d::AbstractDict)
+    num(x) = x isa Real && isfinite(x)
+    field = get(d, "field", nothing)
+    if haskey(d, "i_mag") && haskey(d, "i_max")
+        fmt = x -> _fmt_a(Float64(x))
+        label = field === nothing ? "\\|I\\|" : string(field)
+        return label, num(d["i_mag"]) ? fmt(d["i_mag"]) : "?",
+               num(d["i_max"]) ? "≤ " * fmt(d["i_max"]) : "?"
+    elseif field === nothing && haskey(d, "s") && haskey(d, "s_max")
+        fmt = x -> _fmt_va(Float64(x))
+        return "\\|S\\|", num(d["s"]) ? fmt(d["s"]) : "?",
+               num(d["s_max"]) ? "≤ " * fmt(d["s_max"]) : "?"
+    end
+    fmt = field == "pg" ? (x -> _fmt_mw(Float64(x))) :
+          field == "qg" ? _fmt_var :
+                          (x -> string(round(Float64(x); sigdigits=4)))
+    v  = get(d, "value", nothing)
+    lo = get(d, "lo",    nothing)
+    hi = get(d, "hi",    nothing)
+    return something(field, "?"), num(v) ? fmt(v) : "?",
+           "[" * (num(lo) ? fmt(lo) : "−∞") * ", " * (num(hi) ? fmt(hi) : "+∞") * "]"
+end
 
-function _sol_md_residuals(r::SolutionReport, io::IO)
+# ── Constraint residuals ──────────────────────────────────────────────────────
+
+function _sol_md_residuals(r::SolutionReport, io::IO, sec::Base.RefValue{Int})
     resid_findings = filter(f -> f.code == "E.SOL.LOAD_RESIDUAL", r.findings)
     bal_findings   = filter(f -> f.code == "E.SOL.POWER_BALANCE", r.findings)
     isempty(resid_findings) && isempty(bal_findings) && return
-    println(io, "## 5. Constraint Residuals\n")
+    _sol_md_heading(io, sec, "Constraint Residuals")
     if !isempty(bal_findings)
         for f in bal_findings
             println(io, "> ⚠ $(f.message)")
@@ -542,10 +579,10 @@ end
 
 # ── Optimization fingerprint ──────────────────────────────────────────────────
 
-function _sol_md_optimization(r::SolutionReport, io::IO)
+function _sol_md_optimization(r::SolutionReport, io::IO, sec::Base.RefValue{Int})
     o = get(r.results, :optimization, nothing)
     (o isa Dict && get(o, "available", false) === true) || return
-    println(io, "## Optimization Profile\n")
+    _sol_md_heading(io, sec, "Optimization Profile")
     _row(k, v) = v === nothing ? nothing : println(io, "| $k | $v |")
     println(io, "| Metric | Value |")
     println(io, "|--------|-------|")
@@ -564,12 +601,13 @@ function _sol_md_optimization(r::SolutionReport, io::IO)
     println(io)
 end
 
-# ── 6. All findings ───────────────────────────────────────────────────────────
+# ── All findings ──────────────────────────────────────────────────────────────
 
-function _sol_md_findings(r::SolutionReport, io::IO; verbose::Bool=true)
+function _sol_md_findings(r::SolutionReport, io::IO, sec::Base.RefValue{Int};
+                          verbose::Bool=true)
     fs = verbose ? r.findings : filter(f -> f.severity != INFO, r.findings)
     isempty(fs) && return
-    println(io, "## 6. All Findings\n")
+    _sol_md_heading(io, sec, "All Findings")
     for f in fs
         sev_label = f.severity == ERROR   ? "**ERROR**" :
                     f.severity == WARNING  ? "**WARN**"  : "INFO"

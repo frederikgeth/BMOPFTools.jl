@@ -18,10 +18,12 @@ does not establish physical feasibility or standards compliance.
                and/or `"provenance"` entries; a missing entry is computed
                internally, and an `analysis` holding neither is an
                `ArgumentError`. If `nothing`, both are computed internally
-- `config`   — tunable thresholds (see `load_config`); currently drives
-               optional voltage-level snapping (`[augment.voltage_snap]`), which
-               snaps each bus's derived nominal to a standard IEC/ANSI level and
-               writes `v_declared` before the bounds pass. Off by default.
+- `config`   — tunable thresholds (see `load_config`); drives optional
+               voltage-level snapping (`[augment.voltage_snap]`), which snaps
+               each bus's derived nominal to a standard IEC/ANSI level and
+               writes `v_declared` before the bounds pass, and the optional
+               reference-transformer pass (`[augment.transformer_snap]`). Both
+               are off by default.
 
 # Returns
 A 2-tuple `(net′, manifest)` where:
@@ -43,12 +45,17 @@ A 2-tuple `(net′, manifest)` where:
 5. **Smart-IBR controls** — Volt-var / Volt-watt defaults (AS/NZS 4777.2;
    `[augment.smart_ibr]` in `config`)
 6. **DC network** — `dc_bus` bounds and `dc_source` dispatch (`apply_dc`)
+7. **Reference transformer units** *(optional)* — fill a transformer's absent
+   leakage and no-load fields (and, if asked, its tap range) from the matching
+   reference unit of a declared region (`[augment.transformer_snap]` in
+   `config`; off by default; see [`transformer_unit_parameters`](@ref))
 
 Passes 1b (intra-bus angle-difference bounds, `apply_va_diff_bounds`) and the
 power-to-current conversion after pass 2 also run. Each pass is controlled by
 the recipe's `apply_*` flags or its `config` section.
-Existing values are not overwritten; a scalar single-phase `i_max` is
-reshaped to its per-conductor vector form.
+Existing values are not overwritten, except by pass 7 with
+`mode = "replace"`; a scalar single-phase `i_max` is reshaped to its
+per-conductor vector form.
 
 # Example
 ```julia
@@ -112,6 +119,9 @@ function augment_case(net::Dict{String,Any};
 
     # ── Pass 6: DC network defaults (dc_bus bounds, dc_source dispatch) ──
     recipe.apply_dc && _apply_dc_network_augmentation!(net′, entries, recipe)
+
+    # ── Pass 7: reference transformer units (opt-in, config-driven) ──────
+    _apply_transformer_snap!(net′, entries, _transformer_snap_cfg(config))
 
     # ── Snapshot findings_after ───────────────────────────────────────────────
     fa = Finding[]

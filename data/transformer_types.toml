@@ -1,0 +1,1389 @@
+# Reference distribution-transformer units for `transformer_unit` and
+# `transformer_units`.
+#
+# Each [[unit]] is one rating of one reference unit, close to a real unit, as
+# a utility purchase specification, a utility publication or a regulation
+# class defines it. Vendor documents never define a unit; they appear only in
+# [corroboration.*], and the documentation shows their key, not the vendor. Parameters are
+# never interpolated between units.
+#
+# Every parameter of a unit names its basis in `provenance`:
+#   "source:<key>"      a value read in that source (as printed, or the rule
+#                       the source itself states, such as the EU regulation's
+#                       linear interpolation between rated powers);
+#   "assumption:<key>"  a labeled working assumption, stated below with its
+#                       basis. Assumptions are replaced when a source is read.
+# A parameter no source or assumption gives is absent, not guessed.
+#
+# Fields:
+#   phases, subtype      BMOPF transformer subtype the unit matches.
+#   vector_group         IEC symbol; "Dyn" when the clock number is not
+#                        defined; "" for single-phase units.
+#   s_rating_kVA         rated power.
+#   ratios_V             rated [primary, secondary] voltage pairs the unit is
+#                        offered at, with the same parameters; line-to-line
+#                        for three-phase units, winding voltage otherwise
+#                        (a 480-240 V split winding is listed as 480 V).
+#   uk_percent           short-circuit impedance at rated current, principal
+#                        tap, on the unit's own rating.
+#   uk_half_percent      center_tap only: impedance from the primary to one
+#                        half of the secondary, the other half open, on the
+#                        unit's rating at the half-winding voltage.
+#   p0_W, pk_W           no-load loss, and load loss at rated current. A
+#                        load loss is at the reference temperature of its
+#                        source (75 °C in IEC 60076-1, which the EU
+#                        regulation and ENWL follow; 55 °C for the North
+#                        American units, whose losses follow from the
+#                        efficiency of 10 CFR 431.196, defined at 50 % load
+#                        and 55 °C; for the Australian units, whose losses
+#                        follow from the AS 2374.1.2 efficiency at 50 % load,
+#                        the temperature AS 2374.1.2 sets, not read here).
+#                        uk_percent is as its source prints it.
+#   i0_percent           no-load current at rated voltage, percent of rated
+#                        current: the whole exciting current, as IEC 60076-1
+#                        defines it. Its reactive (magnetizing) part is
+#                        √(i0² − (p0/S)²).
+#   taps                 off-circuit tap range on the primary winding, percent
+#                        of rated voltage.
+#
+# test/transformer_types_tests.jl compares the EU loss tables with a second
+# transcription of Annex I Table I.1, checks the other transcriptions against
+# each source's own redundancy (the Energex fault currents recompute from the
+# printed impedance; ENWL's losses equal the EU Tier 2 table), checks the
+# units against the gates (IEC 60076-5 recognized minimum impedance, the GEMS
+# impedance window, a no-load current above its loss component) and recomputes
+# the loss and impedance assumptions.
+
+schema = "bmopf-transformer-reference-units/1"
+
+# ── Sources ──────────────────────────────────────────────────────────────────
+
+[sources.eu_548_2014]
+citation = "Commission Regulation (EU) No 548/2014 of 21 May 2014 on implementing Directive 2009/125/EC with regard to small, medium and large power transformers, consolidated text of 14 November 2019 (as amended by Regulation (EU) 2019/1783), Annex I, Table I.1"
+url = "https://eur-lex.europa.eu/eli/reg/2014/548/2019-11-14/eng"
+kind = "regulation"
+grade = "A"
+note = "Table I.1: three-phase liquid-immersed medium power transformers, one winding Um <= 24 kV, the other Um <= 3.6 kV. Tier 1 (from 1 July 2015): Ck load loss (Bk above 1000 kVA) and A0 no-load loss. Tier 2 (from 1 July 2021): Ak and A0 - 10 %. Intermediate ratings by linear interpolation."
+
+[sources.iec_60076_5]
+citation = "IEC 60076-5:2006, Power transformers - Part 5: Ability to withstand short circuit, clause 3.2.2.3, Table 1"
+kind = "standard"
+grade = "A"
+note = "Recognized minimum short-circuit impedance of two-winding transformers: 4.0 % for 25-630 kVA, 5.0 % for 631-1250 kVA, 6.0 % for 1251-2500 kVA, 7.0 % for 2501-6300 kVA."
+
+[sources.gems_2012]
+citation = "Greenhouse and Energy Minimum Standards (Power Transformers) Determination 2012 (Cth), s 5"
+url = "https://www.legislation.gov.au/F2012L02135/latest/text"
+kind = "regulation"
+grade = "A"
+note = "Scope of the Australian MEPS: 10-2500 kVA, system highest voltage up to 24 kV, transformers designed for 11 or 22 kV networks; excludes impedance below 3 % or above 8 %. The efficiency values are in AS 2374.1.2-2003 Tables 1-4, which the Determination references but does not reproduce; e3_meps_ris_2011 reproduces Table 1."
+
+[sources.e3_meps_ris_2011]
+citation = "Equipment Energy Efficiency Program, Consultation Regulatory Impact Statement: Review of Minimum Energy Performance Standards for Distribution Transformers, May 2011, section 2.5, Table 1 'Existing MEPS levels for oil-immersed transformers' (repeated as the MEPS1 column of Table 5)"
+url = "https://www.energyrating.gov.au/sites/default/files/2023-05/201107-draft-consult-ris-transformers_0.pdf"
+kind = "government_report"
+grade = "B"
+accessed = "2026-12-21"
+note = "Reproduces the AS 2374.1.2-2003 minimum power efficiency at 50 % load of oil-immersed transformers (MEPS1), in force since 1 October 2004 and called up by gems_2012. Three-phase: 25 kVA 98.28 %, 63 kVA 98.62 %, 100 kVA 98.76 %, 200 kVA 98.94 %, 315 kVA 99.04 %, 500 kVA 99.13 %, 750 kVA 99.21 %, 1000 kVA 99.27 %, 1500 kVA 99.35 %, 2000 kVA 99.39 %, 2500 kVA 99.40 %. Single phase and SWER: 10 kVA 98.3 %, 16 kVA 98.52 %, 25 kVA 98.7 %, 50 kVA 98.9 %. It fixes the total loss at half load, P0 + Pk/4, not the split, and gives no rule for ratings between the rows."
+
+[sources.energex_fault_levels]
+citation = "Energex, Fault levels, section 'Low voltage network fault levels' (identical on the Ergon Energy Network site)"
+url = "https://www.energex.com.au/our-network/fault-levels"
+kind = "utility_publication"
+grade = "B"
+accessed = "2026-12-21"
+note = "Network rating, transformer type, nominal impedance and maximum LV three-phase fault current for 25-1500 kVA. Fault currents at 90 % of nominal impedance (+/-10 % tolerance) and an infinite HV bus at 1.0 p.u. Ergon Energy Network publishes the identical table at https://www.ergon.com.au/network/our-network/fault-levels."
+
+[sources.stnw3369]
+citation = "Energy Queensland, Standard for Distribution Line Design - Underground (STNW3369), Document ID 3054145, Release 5, 12 June 2026, section 6.1"
+kind = "utility_standard"
+grade = "B"
+note = "Equation 1 takes the transformer no-load (magnetizing) current as typically 0.8 % of rated current; transformers made before cold-rolled grain-oriented steel typically up to 5 %."
+
+[sources.horizon_power_dt_spec]
+citation = "Horizon Power, Specification - Distribution Transformers, HPC-8DJ-07-0001-2013, document 1759206, last updated 28 July 2023, sections 3.1.1, 4.8, 4.9 and Tables 3-8"
+kind = "utility_specification"
+grade = "B"
+note = "Regional Western Australia. Three-phase units Dyn1 (4.8.2, Table 5). Seven-position off-circuit taps +10 % to -5 % in 2.5 % steps (4.9). Losses must meet AS 2374.1.2 Table 1 MEPS (4.15.1); no loss values are given. Table 3 prints 18,525 V and 18,050 V for 19.1 kV taps 6 and 7, which do not follow the 2.5 % step."
+
+[sources.enwl_es322]
+citation = "Electricity North West, ES322 Ground Mounted Distribution Transformers, Issue 12, September 2021, sections 7.4, 7.7 and Appendix B Table B1"
+url = "https://www.enwl.co.uk/globalassets/get-connected/cic/icpsidnos/g81-policy/policy-library-documents/plant-and-equipment/es322-ground-mounted-distribution-transformers-i12.pdf"
+kind = "utility_specification"
+grade = "B"
+note = "Three-phase losses per EU 548/2014 Tier 2 (Table 2; 200 kVA by the regulation's linear interpolation). Impedance 4.75 % for every rating (Table B1). Off-load taps +/-2.5 % and +/-5 % (7.4.1). The vector group is not stated in the specification."
+
+[sources.cfr_431_196]
+citation = "10 CFR 431.196(a)(2), Energy conservation standards for liquid-immersed distribution transformers manufactured on or after January 1, 2016, single-phase table"
+url = "https://www.ecfr.gov/current/title-10/chapter-II/subchapter-D/part-431/subpart-K/section-431.196"
+kind = "regulation"
+grade = "A"
+note = "Minimum efficiency at 50 % of rated load, 60 Hz liquid-immersed units: 15 kVA 98.82 %, 25 kVA 98.95 %, 37.5 kVA 99.05 %, 50 kVA 99.11 %, 75 kVA 99.19 %, 100 kVA 99.25 %, 167 kVA 99.33 %. It fixes the total loss at half load, P0 + Pk/4, not the split. Appendix A to subpart K of part 431 takes the load loss at a reference temperature of 55 °C for liquid-immersed units."
+
+[sources.snopud_fault_currents]
+citation = "Snohomish County PUD No. 1, Distribution Transformer Impedance and Fault Currents, Short Circuit Current Table for 1-phase Transformers"
+kind = "utility_publication"
+grade = "B"
+note = "Impedance and fault current at the 240 V full winding and the 120 V half winding, pad-mounted and overhead, 15-167 kVA. The 240 V fault currents equal S / (240 V x uk); the 120 V impedance is stated on the full rating at 120 V."
+
+# ── Corroboration (never a defining source; not named in the documentation) ──
+
+[corroboration.vendor_catalog_de_2016]
+citation = "Planning data for oil-immersed distribution transformers (Ecodesign), manufacturer catalog, status 11/16"
+supports = ["eu_customary_uk", "au_losses_meps_half_load"]
+note = "Catalog rows 100-3150 kVA, 10 and 20 kV / 400 V, uk 4 % up to 630 kVA and 6 % from 800 kVA, with no-load and load losses equal to the EU Tier 1 Ck-A0 limits at every rating."
+
+[corroboration.au_meps_draft_2001]
+citation = "George Wilkenfeld and Associates, Regulatory Impact Statement: Minimum Energy Performance Standards and Alternative Strategies for Electricity Distribution Transformers, public discussion draft, Report No 2002/18, January 2002, Table 13 note (b)"
+url = "https://www.energyrating.gov.au/sites/default/files/2023-02/MEPS%20and%20alternative%20strategies%20for%20distribution%20transformers.pdf"
+supports = ["au_losses_meps_half_load"]
+note = "Table 13 prints the 2001 draft of AS 2374.1.2, whose efficiencies differ from the published 2003 table (25 kVA 98.20 % against 98.28 %); its note (b) calculates the efficiency of intermediate ratings by linear interpolation."
+
+[corroboration.vendor_typical_25kva_1p]
+citation = "Typical performance of a 25 kVA, 7200 V / 120/240 V pole-mounted unit, manufacturer guide, 2002"
+supports = ["na_loss_split_one_third"]
+note = "Impedance 1.6 %, no-load loss 104 W and total loss 419 W at rated load, so P0/Pk = 104/315 = 0.33 and X/R = 0.78."
+
+# ── Assumptions ──────────────────────────────────────────────────────────────
+
+[assumptions.au_losses_meps_half_load]
+statement = "Australian three-phase units have the total loss at half load, P0 + Pk/4, that gives the AS 2374.1.2-2003 Table 1 minimum efficiency at 50 % load (from e3_meps_ris_2011), with efficiency taken as output over output plus losses at unity power factor. The total is split between no-load and load loss in the ratio of the EU 548/2014 Tier 1 limits (eu_548_2014) at the same rating; where Tier 1 has no row for the rating (63, 200, 750 and 1500 kVA), each limit is interpolated linearly first, as the regulation prescribes, and the ratio is taken of the interpolated limits. For 160 and 630 kVA, which Table 1 does not list, the efficiency is interpolated linearly in rated power. Losses are rounded to the watt."
+basis = "The MEPS fixes only the half-load total, and Table 1 of e3_meps_ris_2011 is headed 'power efficiency at 50 % load' with no power factor stated; unity gives the largest output and so the largest permitted loss. Tier 1 covers the same class (50 Hz, liquid-immersed, Um <= 24 kV), and its ratio P0/Pk (0.073-0.093 over 25-1500 kVA) is that of real catalog units at those limits (corroboration: vendor_catalog_de_2016); X/R follows from the split. At 25 kVA the split gives a resistance of 2.7 %, below the 3.3 % impedance. AS 2374.1.2 itself has not been read: the 2001 draft printed in the 2002 MEPS regulatory impact statement interpolates intermediate ratings linearly (corroboration: au_meps_draft_2001), and Horizon Power units must meet Table 1 (horizon_power_dt_spec 4.15.1)."
+
+[assumptions.au_qld_vector_dyn11]
+statement = "Queensland three-phase distribution transformers are Dyn11."
+basis = "Stated in a secondary review of Australian distribution practice; no Energex or Ergon primary source was found (JTS02-03-01 was not available). The Horizon Power value, Dyn1, is Western Australian. Snapping never changes topology, so this value is used only for matching."
+
+[assumptions.au_qld_433v_lv]
+statement = "Queensland units have a 433 V rated secondary voltage, offered at 11, 22 and 33 kV primary."
+basis = "The Energex and Ergon fault currents recompute from the printed impedance at 433 V and not at 415 V (test/transformer_types_tests.jl). The published table does not state the primary voltage; Ergon operates 11, 22 and 33 kV distribution."
+
+[assumptions.au_qld_taps_from_horizon]
+statement = "Queensland units have seven off-circuit taps from +10 % to -5 % in 2.5 % steps."
+basis = "Borrowed from horizon_power_dt_spec, the only Australian utility transformer specification read."
+
+[assumptions.au_i0_from_stnw3369]
+statement = "Western Australian three-phase units have a no-load current of 0.8 % of rated current."
+basis = "Borrowed from stnw3369 (Queensland), the only Australian utility value read."
+
+[assumptions.au_swer_iso_taps]
+statement = "SWER isolating units have the same off-circuit taps as the other Horizon Power units."
+basis = "horizon_power_dt_spec section 4.9 states the tap requirement for each transformer; Table 3 lists no isolating-unit row."
+
+[assumptions.uk_vector_dyn11]
+statement = "UK ground-mounted distribution transformers are Dyn11."
+basis = "Usual UK practice for 11 kV / 433 V units; enwl_es322 does not state it and ENA TS 35-1 has not been read."
+
+[assumptions.eu_customary_uk]
+statement = "EU units have uk = 4 % up to 630 kVA and 6 % from 800 kVA."
+basis = "IEC 60076-5 Table 1 makes 4 % the minimum up to 630 kVA, 5 % to 1250 kVA and 6 % to 2500 kVA; 4 % / 6 % is customary continental practice (corroboration: vendor_catalog_de_2016). The EU series stops at 2500 kVA: above it, 6 % would be below the 7 % minimum."
+
+[assumptions.eu_ratios]
+statement = "EU units are offered at 10 kV and 20 kV primary, 400 V secondary, ground-mounted."
+basis = "The regulation defines loss classes by rated power, not by voltage; 10 and 20 kV / 400 V are the common continental ratios."
+
+[assumptions.eu_vector_dyn]
+statement = "EU units are delta-star with a neutral; the clock number is not defined."
+basis = "Dyn11 and Dyn5 are both common; the regulation does not distinguish them."
+
+[assumptions.eu_taps]
+statement = "EU units have five off-circuit taps, +/-2 x 2.5 %."
+basis = "Common continental practice; not defined by the regulation."
+
+[assumptions.na_loss_split_one_third]
+statement = "North American split-phase units have a no-load loss of one third of their load loss, P0 = Pk/3, with P0 + Pk/4 equal to the 10 CFR 431.196 total at half load."
+basis = "cfr_431_196 fixes only the half-load total. A manufacturer's typical 25 kVA unit has P0/Pk = 0.33 (corroboration: vendor_typical_25kva_1p). Losses are rounded to the watt."
+
+[assumptions.na_primary_voltages]
+statement = "North American split-phase units are offered with the same parameters at 7.2, 7.62, 7.97 and 14.4 kV primary (the phase-to-neutral voltages of 12.47, 13.2, 13.8 and 24.94 kV systems)."
+basis = "snopud_fault_currents does not state a primary voltage, and the 10 CFR 431.196 liquid-immersed efficiency does not depend on it. Snohomish PUD distributes at 12.47 kV."
+
+# ── Series ───────────────────────────────────────────────────────────────────
+
+[[series]]
+id = "AU-QLD"
+region = "AU-QLD"
+frequency_Hz = 50
+description = "Queensland (Energex, Ergon Energy Network) three-phase distribution transformers, 25-1500 kVA."
+
+[[series]]
+id = "AU-WA-HP"
+region = "AU-WA"
+frequency_Hz = 50
+description = "Horizon Power (regional Western Australia): three-phase pole and ground units, single-phase and SWER units with a 480-240 V split secondary, and SWER isolating units."
+
+[[series]]
+id = "UK-ENWL"
+region = "UK"
+frequency_Hz = 50
+description = "Electricity North West three-phase ground-mounted units, 6.6 and 11 kV / 433 V, 25-1000 kVA."
+
+[[series]]
+id = "EU-548-T1"
+region = "EU"
+frequency_Hz = 50
+description = "Units at the EU 548/2014 Tier 1 loss limits, 25-2500 kVA (purchased 2015-2021; an upper bound on the losses of that vintage)."
+
+[[series]]
+id = "EU-548-T2"
+region = "EU"
+frequency_Hz = 50
+description = "Units at the EU 548/2014 Tier 2 loss limits, 25-2500 kVA (purchased from July 2021)."
+
+[[series]]
+id = "NA-1P-CT"
+region = "US"
+frequency_Hz = 60
+description = "North American single-phase split-phase units, 120/240 V, 15-167 kVA, pad-mounted and overhead: Snohomish PUD impedances with 10 CFR 431.196 (2016) losses."
+
+# ── Units ────────────────────────────────────────────────────────────────────
+
+# ── AU-QLD: Energex / Ergon Energy Network (Queensland) ──
+
+[[unit]]
+id = "AU-QLD-3P-Dyn11-433V-25kVA"
+series = "AU-QLD"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn11"
+s_rating_kVA = 25
+ratios_V = [[11000, 433], [22000, 433], [33000, 433]]
+mounting = "pole"
+uk_percent = 3.3
+p0_W = 52
+pk_W = 667
+i0_percent = 0.8
+taps = { kind = "off_circuit", range_percent = [-5.0, 10.0], step_percent = 2.5, positions = 7 }
+provenance = { uk_percent = "source:energex_fault_levels", s_rating_kVA = "source:energex_fault_levels", mounting = "source:energex_fault_levels", ratios_V = "assumption:au_qld_433v_lv", vector_group = "assumption:au_qld_vector_dyn11", p0_W = "assumption:au_losses_meps_half_load", pk_W = "assumption:au_losses_meps_half_load", i0_percent = "source:stnw3369", taps = "assumption:au_qld_taps_from_horizon" }
+
+[[unit]]
+id = "AU-QLD-3P-Dyn11-433V-63kVA"
+series = "AU-QLD"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn11"
+s_rating_kVA = 63
+ratios_V = [[11000, 433], [22000, 433], [33000, 433]]
+mounting = "pole"
+uk_percent = 4.0
+p0_W = 109
+pk_W = 1327
+i0_percent = 0.8
+taps = { kind = "off_circuit", range_percent = [-5.0, 10.0], step_percent = 2.5, positions = 7 }
+provenance = { uk_percent = "source:energex_fault_levels", s_rating_kVA = "source:energex_fault_levels", mounting = "source:energex_fault_levels", ratios_V = "assumption:au_qld_433v_lv", vector_group = "assumption:au_qld_vector_dyn11", p0_W = "assumption:au_losses_meps_half_load", pk_W = "assumption:au_losses_meps_half_load", i0_percent = "source:stnw3369", taps = "assumption:au_qld_taps_from_horizon" }
+
+[[unit]]
+id = "AU-QLD-3P-Dyn11-433V-100kVA"
+series = "AU-QLD"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn11"
+s_rating_kVA = 100
+ratios_V = [[11000, 433], [22000, 433], [33000, 433]]
+mounting = "pole"
+uk_percent = 4.0
+p0_W = 156
+pk_W = 1886
+i0_percent = 0.8
+taps = { kind = "off_circuit", range_percent = [-5.0, 10.0], step_percent = 2.5, positions = 7 }
+provenance = { uk_percent = "source:energex_fault_levels", s_rating_kVA = "source:energex_fault_levels", mounting = "source:energex_fault_levels", ratios_V = "assumption:au_qld_433v_lv", vector_group = "assumption:au_qld_vector_dyn11", p0_W = "assumption:au_losses_meps_half_load", pk_W = "assumption:au_losses_meps_half_load", i0_percent = "source:stnw3369", taps = "assumption:au_qld_taps_from_horizon" }
+
+[[unit]]
+id = "AU-QLD-3P-Dyn11-433V-200kVA"
+series = "AU-QLD"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn11"
+s_rating_kVA = 200
+ratios_V = [[11000, 433], [22000, 433], [33000, 433]]
+mounting = "pole"
+uk_percent = 4.0
+p0_W = 286
+pk_W = 3143
+i0_percent = 0.8
+taps = { kind = "off_circuit", range_percent = [-5.0, 10.0], step_percent = 2.5, positions = 7 }
+provenance = { uk_percent = "source:energex_fault_levels", s_rating_kVA = "source:energex_fault_levels", mounting = "source:energex_fault_levels", ratios_V = "assumption:au_qld_433v_lv", vector_group = "assumption:au_qld_vector_dyn11", p0_W = "assumption:au_losses_meps_half_load", pk_W = "assumption:au_losses_meps_half_load", i0_percent = "source:stnw3369", taps = "assumption:au_qld_taps_from_horizon" }
+
+[[unit]]
+id = "AU-QLD-3P-Dyn11-433V-315kVA"
+series = "AU-QLD"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn11"
+s_rating_kVA = 315
+ratios_V = [[11000, 433], [22000, 433], [33000, 433]]
+mounting = "pole_and_padmount"
+uk_percent = 4.0
+p0_W = 412
+pk_W = 4460
+i0_percent = 0.8
+taps = { kind = "off_circuit", range_percent = [-5.0, 10.0], step_percent = 2.5, positions = 7 }
+provenance = { uk_percent = "source:energex_fault_levels", s_rating_kVA = "source:energex_fault_levels", mounting = "source:energex_fault_levels", ratios_V = "assumption:au_qld_433v_lv", vector_group = "assumption:au_qld_vector_dyn11", p0_W = "assumption:au_losses_meps_half_load", pk_W = "assumption:au_losses_meps_half_load", i0_percent = "source:stnw3369", taps = "assumption:au_qld_taps_from_horizon" }
+
+[[unit]]
+id = "AU-QLD-3P-Dyn11-433V-500kVA"
+series = "AU-QLD"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn11"
+s_rating_kVA = 500
+ratios_V = [[11000, 433], [22000, 433], [33000, 433]]
+mounting = "pole_and_padmount"
+uk_percent = 4.0
+p0_W = 594
+pk_W = 6402
+i0_percent = 0.8
+taps = { kind = "off_circuit", range_percent = [-5.0, 10.0], step_percent = 2.5, positions = 7 }
+provenance = { uk_percent = "source:energex_fault_levels", s_rating_kVA = "source:energex_fault_levels", mounting = "source:energex_fault_levels", ratios_V = "assumption:au_qld_433v_lv", vector_group = "assumption:au_qld_vector_dyn11", p0_W = "assumption:au_losses_meps_half_load", pk_W = "assumption:au_losses_meps_half_load", i0_percent = "source:stnw3369", taps = "assumption:au_qld_taps_from_horizon" }
+
+[[unit]]
+id = "AU-QLD-3P-Dyn11-433V-750kVA"
+series = "AU-QLD"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn11"
+s_rating_kVA = 750
+ratios_V = [[11000, 433], [22000, 433], [33000, 433]]
+mounting = "pole"
+uk_percent = 5.0
+p0_W = 731
+pk_W = 9021
+i0_percent = 0.8
+taps = { kind = "off_circuit", range_percent = [-5.0, 10.0], step_percent = 2.5, positions = 7 }
+provenance = { uk_percent = "source:energex_fault_levels", s_rating_kVA = "source:energex_fault_levels", mounting = "source:energex_fault_levels", ratios_V = "assumption:au_qld_433v_lv", vector_group = "assumption:au_qld_vector_dyn11", p0_W = "assumption:au_losses_meps_half_load", pk_W = "assumption:au_losses_meps_half_load", i0_percent = "source:stnw3369", taps = "assumption:au_qld_taps_from_horizon" }
+
+[[unit]]
+id = "AU-QLD-3P-Dyn11-433V-1000kVA"
+series = "AU-QLD"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn11"
+s_rating_kVA = 1000
+ratios_V = [[11000, 433], [22000, 433], [33000, 433]]
+mounting = "pole"
+uk_percent = 5.0
+p0_W = 834
+pk_W = 11372
+i0_percent = 0.8
+taps = { kind = "off_circuit", range_percent = [-5.0, 10.0], step_percent = 2.5, positions = 7 }
+provenance = { uk_percent = "source:energex_fault_levels", s_rating_kVA = "source:energex_fault_levels", mounting = "source:energex_fault_levels", ratios_V = "assumption:au_qld_433v_lv", vector_group = "assumption:au_qld_vector_dyn11", p0_W = "assumption:au_losses_meps_half_load", pk_W = "assumption:au_losses_meps_half_load", i0_percent = "source:stnw3369", taps = "assumption:au_qld_taps_from_horizon" }
+
+[[unit]]
+id = "AU-QLD-3P-Dyn11-433V-1500kVA"
+series = "AU-QLD"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn11"
+s_rating_kVA = 1500
+ratios_V = [[11000, 433], [22000, 433], [33000, 433]]
+mounting = "pole"
+uk_percent = 6.25
+p0_W = 1255
+pk_W = 14610
+i0_percent = 0.8
+taps = { kind = "off_circuit", range_percent = [-5.0, 10.0], step_percent = 2.5, positions = 7 }
+provenance = { uk_percent = "source:energex_fault_levels", s_rating_kVA = "source:energex_fault_levels", mounting = "source:energex_fault_levels", ratios_V = "assumption:au_qld_433v_lv", vector_group = "assumption:au_qld_vector_dyn11", p0_W = "assumption:au_losses_meps_half_load", pk_W = "assumption:au_losses_meps_half_load", i0_percent = "source:stnw3369", taps = "assumption:au_qld_taps_from_horizon" }
+
+# ── AU-WA-HP: Horizon Power (regional Western Australia) ──
+
+[[unit]]
+id = "AU-WA-HP-3P-Dyn1-415V-25kVA"
+series = "AU-WA-HP"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn1"
+s_rating_kVA = 25
+ratios_V = [[11000, 415], [6380, 415], [22000, 415], [33000, 415]]
+mounting = "pole"
+uk_percent = 3.3
+p0_W = 52
+pk_W = 667
+i0_percent = 0.8
+taps = { kind = "off_circuit", range_percent = [-5.0, 10.0], step_percent = 2.5, positions = 7 }
+provenance = { uk_percent = "source:horizon_power_dt_spec", s_rating_kVA = "source:horizon_power_dt_spec", ratios_V = "source:horizon_power_dt_spec", vector_group = "source:horizon_power_dt_spec", mounting = "source:horizon_power_dt_spec", p0_W = "assumption:au_losses_meps_half_load", pk_W = "assumption:au_losses_meps_half_load", i0_percent = "assumption:au_i0_from_stnw3369", taps = "source:horizon_power_dt_spec" }
+
+[[unit]]
+id = "AU-WA-HP-3P-Dyn1-415V-63kVA"
+series = "AU-WA-HP"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn1"
+s_rating_kVA = 63
+ratios_V = [[11000, 415], [6380, 415], [22000, 415], [33000, 415]]
+mounting = "pole"
+uk_percent = 3.3
+p0_W = 109
+pk_W = 1327
+i0_percent = 0.8
+taps = { kind = "off_circuit", range_percent = [-5.0, 10.0], step_percent = 2.5, positions = 7 }
+provenance = { uk_percent = "source:horizon_power_dt_spec", s_rating_kVA = "source:horizon_power_dt_spec", ratios_V = "source:horizon_power_dt_spec", vector_group = "source:horizon_power_dt_spec", mounting = "source:horizon_power_dt_spec", p0_W = "assumption:au_losses_meps_half_load", pk_W = "assumption:au_losses_meps_half_load", i0_percent = "assumption:au_i0_from_stnw3369", taps = "source:horizon_power_dt_spec" }
+
+[[unit]]
+id = "AU-WA-HP-3P-Dyn1-415V-100kVA"
+series = "AU-WA-HP"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn1"
+s_rating_kVA = 100
+ratios_V = [[11000, 415], [6380, 415], [22000, 415], [33000, 415]]
+mounting = "pole"
+uk_percent = 4.0
+p0_W = 156
+pk_W = 1886
+i0_percent = 0.8
+taps = { kind = "off_circuit", range_percent = [-5.0, 10.0], step_percent = 2.5, positions = 7 }
+provenance = { uk_percent = "source:horizon_power_dt_spec", s_rating_kVA = "source:horizon_power_dt_spec", ratios_V = "source:horizon_power_dt_spec", vector_group = "source:horizon_power_dt_spec", mounting = "source:horizon_power_dt_spec", p0_W = "assumption:au_losses_meps_half_load", pk_W = "assumption:au_losses_meps_half_load", i0_percent = "assumption:au_i0_from_stnw3369", taps = "source:horizon_power_dt_spec" }
+
+[[unit]]
+id = "AU-WA-HP-3P-Dyn1-415V-160kVA"
+series = "AU-WA-HP"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn1"
+s_rating_kVA = 160
+ratios_V = [[11000, 415], [6380, 415], [22000, 415], [33000, 415]]
+mounting = "ground"
+uk_percent = 4.0
+p0_W = 241
+pk_W = 2699
+i0_percent = 0.8
+taps = { kind = "off_circuit", range_percent = [-5.0, 10.0], step_percent = 2.5, positions = 7 }
+provenance = { uk_percent = "source:horizon_power_dt_spec", s_rating_kVA = "source:horizon_power_dt_spec", ratios_V = "source:horizon_power_dt_spec", vector_group = "source:horizon_power_dt_spec", mounting = "source:horizon_power_dt_spec", p0_W = "assumption:au_losses_meps_half_load", pk_W = "assumption:au_losses_meps_half_load", i0_percent = "assumption:au_i0_from_stnw3369", taps = "source:horizon_power_dt_spec" }
+
+[[unit]]
+id = "AU-WA-HP-3P-Dyn1-415V-200kVA"
+series = "AU-WA-HP"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn1"
+s_rating_kVA = 200
+ratios_V = [[11000, 415], [6380, 415], [22000, 415], [33000, 415]]
+mounting = "pole"
+uk_percent = 4.0
+p0_W = 286
+pk_W = 3143
+i0_percent = 0.8
+taps = { kind = "off_circuit", range_percent = [-5.0, 10.0], step_percent = 2.5, positions = 7 }
+provenance = { uk_percent = "source:horizon_power_dt_spec", s_rating_kVA = "source:horizon_power_dt_spec", ratios_V = "source:horizon_power_dt_spec", vector_group = "source:horizon_power_dt_spec", mounting = "source:horizon_power_dt_spec", p0_W = "assumption:au_losses_meps_half_load", pk_W = "assumption:au_losses_meps_half_load", i0_percent = "assumption:au_i0_from_stnw3369", taps = "source:horizon_power_dt_spec" }
+
+[[unit]]
+id = "AU-WA-HP-3P-Dyn1-415V-315kVA"
+series = "AU-WA-HP"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn1"
+s_rating_kVA = 315
+ratios_V = [[11000, 415], [6380, 415], [22000, 415], [33000, 415]]
+mounting = "pole_and_ground"
+uk_percent = 4.0
+p0_W = 412
+pk_W = 4460
+i0_percent = 0.8
+taps = { kind = "off_circuit", range_percent = [-5.0, 10.0], step_percent = 2.5, positions = 7 }
+provenance = { uk_percent = "source:horizon_power_dt_spec", s_rating_kVA = "source:horizon_power_dt_spec", ratios_V = "source:horizon_power_dt_spec", vector_group = "source:horizon_power_dt_spec", mounting = "source:horizon_power_dt_spec", p0_W = "assumption:au_losses_meps_half_load", pk_W = "assumption:au_losses_meps_half_load", i0_percent = "assumption:au_i0_from_stnw3369", taps = "source:horizon_power_dt_spec" }
+
+[[unit]]
+id = "AU-WA-HP-3P-Dyn1-415V-630kVA"
+series = "AU-WA-HP"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn1"
+s_rating_kVA = 630
+ratios_V = [[11000, 415], [6380, 415], [22000, 415], [33000, 415]]
+mounting = "ground"
+uk_percent = 4.0
+p0_W = 710
+pk_W = 7687
+i0_percent = 0.8
+taps = { kind = "off_circuit", range_percent = [-5.0, 10.0], step_percent = 2.5, positions = 7 }
+provenance = { uk_percent = "source:horizon_power_dt_spec", s_rating_kVA = "source:horizon_power_dt_spec", ratios_V = "source:horizon_power_dt_spec", vector_group = "source:horizon_power_dt_spec", mounting = "source:horizon_power_dt_spec", p0_W = "assumption:au_losses_meps_half_load", pk_W = "assumption:au_losses_meps_half_load", i0_percent = "assumption:au_i0_from_stnw3369", taps = "source:horizon_power_dt_spec" }
+
+[[unit]]
+id = "AU-WA-HP-3P-Dyn1-415V-1000kVA"
+series = "AU-WA-HP"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn1"
+s_rating_kVA = 1000
+ratios_V = [[11000, 415], [6380, 415], [22000, 415], [33000, 415]]
+mounting = "ground"
+uk_percent = 6.0
+p0_W = 834
+pk_W = 11372
+i0_percent = 0.8
+taps = { kind = "off_circuit", range_percent = [-5.0, 10.0], step_percent = 2.5, positions = 7 }
+provenance = { uk_percent = "source:horizon_power_dt_spec", s_rating_kVA = "source:horizon_power_dt_spec", ratios_V = "source:horizon_power_dt_spec", vector_group = "source:horizon_power_dt_spec", mounting = "source:horizon_power_dt_spec", p0_W = "assumption:au_losses_meps_half_load", pk_W = "assumption:au_losses_meps_half_load", i0_percent = "assumption:au_i0_from_stnw3369", taps = "source:horizon_power_dt_spec" }
+
+[[unit]]
+id = "AU-WA-HP-1P-CT-480-240V-10kVA"
+series = "AU-WA-HP"
+phases = 1
+subtype = "center_tap"
+vector_group = ""
+s_rating_kVA = 10
+ratios_V = [[11000, 480], [6380, 480], [12700, 480], [19100, 480], [22000, 480]]
+lv_configuration = "split_480_240"
+mv_connection = ["phase_phase", "swer"]
+mounting = "pole"
+uk_percent = 3.3
+taps = { kind = "off_circuit", range_percent = [-5.0, 10.0], step_percent = 2.5, positions = 7 }
+provenance = { uk_percent = "source:horizon_power_dt_spec", s_rating_kVA = "source:horizon_power_dt_spec", ratios_V = "source:horizon_power_dt_spec", lv_configuration = "source:horizon_power_dt_spec", mv_connection = "source:horizon_power_dt_spec", mounting = "source:horizon_power_dt_spec", taps = "source:horizon_power_dt_spec" }
+
+[[unit]]
+id = "AU-WA-HP-1P-CT-480-240V-25kVA"
+series = "AU-WA-HP"
+phases = 1
+subtype = "center_tap"
+vector_group = ""
+s_rating_kVA = 25
+ratios_V = [[12700, 480], [19100, 480], [22000, 480], [33000, 480]]
+lv_configuration = "split_480_240"
+mv_connection = ["phase_phase", "swer"]
+mounting = "pole"
+uk_percent = 3.3
+taps = { kind = "off_circuit", range_percent = [-5.0, 10.0], step_percent = 2.5, positions = 7 }
+provenance = { uk_percent = "source:horizon_power_dt_spec", s_rating_kVA = "source:horizon_power_dt_spec", ratios_V = "source:horizon_power_dt_spec", lv_configuration = "source:horizon_power_dt_spec", mv_connection = "source:horizon_power_dt_spec", mounting = "source:horizon_power_dt_spec", taps = "source:horizon_power_dt_spec" }
+
+[[unit]]
+id = "AU-WA-HP-1P-SWER-ISO-63kVA"
+series = "AU-WA-HP"
+phases = 1
+subtype = "single_phase"
+vector_group = ""
+s_rating_kVA = 63
+ratios_V = [[22000, 12700], [33000, 19100]]
+mv_connection = ["phase_phase_to_swer"]
+mounting = "pole"
+uk_percent = 3.5
+taps = { kind = "off_circuit", range_percent = [-5.0, 10.0], step_percent = 2.5, positions = 7 }
+provenance = { uk_percent = "source:horizon_power_dt_spec", s_rating_kVA = "source:horizon_power_dt_spec", ratios_V = "source:horizon_power_dt_spec", mv_connection = "source:horizon_power_dt_spec", mounting = "source:horizon_power_dt_spec", taps = "assumption:au_swer_iso_taps" }
+
+[[unit]]
+id = "AU-WA-HP-1P-SWER-ISO-200kVA"
+series = "AU-WA-HP"
+phases = 1
+subtype = "single_phase"
+vector_group = ""
+s_rating_kVA = 200
+ratios_V = [[22000, 12700], [33000, 19100]]
+mv_connection = ["phase_phase_to_swer"]
+mounting = "pole"
+uk_percent = 3.5
+taps = { kind = "off_circuit", range_percent = [-5.0, 10.0], step_percent = 2.5, positions = 7 }
+provenance = { uk_percent = "source:horizon_power_dt_spec", s_rating_kVA = "source:horizon_power_dt_spec", ratios_V = "source:horizon_power_dt_spec", mv_connection = "source:horizon_power_dt_spec", mounting = "source:horizon_power_dt_spec", taps = "assumption:au_swer_iso_taps" }
+
+[[unit]]
+id = "AU-WA-HP-1P-SWER-ISO-315kVA"
+series = "AU-WA-HP"
+phases = 1
+subtype = "single_phase"
+vector_group = ""
+s_rating_kVA = 315
+ratios_V = [[22000, 12700], [33000, 19100]]
+mv_connection = ["phase_phase_to_swer"]
+mounting = "pole"
+uk_percent = 3.5
+taps = { kind = "off_circuit", range_percent = [-5.0, 10.0], step_percent = 2.5, positions = 7 }
+provenance = { uk_percent = "source:horizon_power_dt_spec", s_rating_kVA = "source:horizon_power_dt_spec", ratios_V = "source:horizon_power_dt_spec", mv_connection = "source:horizon_power_dt_spec", mounting = "source:horizon_power_dt_spec", taps = "assumption:au_swer_iso_taps" }
+
+# ── UK-ENWL: Electricity North West ES322 Issue 12 (2021), three-phase ground-mounted ──
+
+[[unit]]
+id = "UK-ENWL-3P-Dyn11-433V-25kVA"
+series = "UK-ENWL"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn11"
+s_rating_kVA = 25
+ratios_V = [[6600, 433], [11000, 433]]
+mounting = "ground"
+uk_percent = 4.75
+p0_W = 63
+pk_W = 600
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "source:enwl_es322", s_rating_kVA = "source:enwl_es322", ratios_V = "source:enwl_es322", mounting = "source:enwl_es322", vector_group = "assumption:uk_vector_dyn11", p0_W = "source:enwl_es322", pk_W = "source:enwl_es322", taps = "source:enwl_es322" }
+
+[[unit]]
+id = "UK-ENWL-3P-Dyn11-433V-50kVA"
+series = "UK-ENWL"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn11"
+s_rating_kVA = 50
+ratios_V = [[6600, 433], [11000, 433]]
+mounting = "ground"
+uk_percent = 4.75
+p0_W = 81
+pk_W = 750
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "source:enwl_es322", s_rating_kVA = "source:enwl_es322", ratios_V = "source:enwl_es322", mounting = "source:enwl_es322", vector_group = "assumption:uk_vector_dyn11", p0_W = "source:enwl_es322", pk_W = "source:enwl_es322", taps = "source:enwl_es322" }
+
+[[unit]]
+id = "UK-ENWL-3P-Dyn11-433V-100kVA"
+series = "UK-ENWL"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn11"
+s_rating_kVA = 100
+ratios_V = [[6600, 433], [11000, 433]]
+mounting = "ground"
+uk_percent = 4.75
+p0_W = 130
+pk_W = 1250
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "source:enwl_es322", s_rating_kVA = "source:enwl_es322", ratios_V = "source:enwl_es322", mounting = "source:enwl_es322", vector_group = "assumption:uk_vector_dyn11", p0_W = "source:enwl_es322", pk_W = "source:enwl_es322", taps = "source:enwl_es322" }
+
+[[unit]]
+id = "UK-ENWL-3P-Dyn11-433V-200kVA"
+series = "UK-ENWL"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn11"
+s_rating_kVA = 200
+ratios_V = [[6600, 433], [11000, 433]]
+mounting = "ground"
+uk_percent = 4.75
+p0_W = 225
+pk_W = 2015
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "source:enwl_es322", s_rating_kVA = "source:enwl_es322", ratios_V = "source:enwl_es322", mounting = "source:enwl_es322", vector_group = "assumption:uk_vector_dyn11", p0_W = "source:enwl_es322", pk_W = "source:enwl_es322", taps = "source:enwl_es322" }
+
+[[unit]]
+id = "UK-ENWL-3P-Dyn11-433V-315kVA"
+series = "UK-ENWL"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn11"
+s_rating_kVA = 315
+ratios_V = [[6600, 433], [11000, 433]]
+mounting = "ground"
+uk_percent = 4.75
+p0_W = 324
+pk_W = 2800
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "source:enwl_es322", s_rating_kVA = "source:enwl_es322", ratios_V = "source:enwl_es322", mounting = "source:enwl_es322", vector_group = "assumption:uk_vector_dyn11", p0_W = "source:enwl_es322", pk_W = "source:enwl_es322", taps = "source:enwl_es322" }
+
+[[unit]]
+id = "UK-ENWL-3P-Dyn11-433V-500kVA"
+series = "UK-ENWL"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn11"
+s_rating_kVA = 500
+ratios_V = [[6600, 433], [11000, 433]]
+mounting = "ground"
+uk_percent = 4.75
+p0_W = 459
+pk_W = 3900
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "source:enwl_es322", s_rating_kVA = "source:enwl_es322", ratios_V = "source:enwl_es322", mounting = "source:enwl_es322", vector_group = "assumption:uk_vector_dyn11", p0_W = "source:enwl_es322", pk_W = "source:enwl_es322", taps = "source:enwl_es322" }
+
+[[unit]]
+id = "UK-ENWL-3P-Dyn11-433V-800kVA"
+series = "UK-ENWL"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn11"
+s_rating_kVA = 800
+ratios_V = [[6600, 433], [11000, 433]]
+mounting = "ground"
+uk_percent = 4.75
+p0_W = 585
+pk_W = 6000
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "source:enwl_es322", s_rating_kVA = "source:enwl_es322", ratios_V = "source:enwl_es322", mounting = "source:enwl_es322", vector_group = "assumption:uk_vector_dyn11", p0_W = "source:enwl_es322", pk_W = "source:enwl_es322", taps = "source:enwl_es322" }
+
+[[unit]]
+id = "UK-ENWL-3P-Dyn11-433V-1000kVA"
+series = "UK-ENWL"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn11"
+s_rating_kVA = 1000
+ratios_V = [[6600, 433], [11000, 433]]
+mounting = "ground"
+uk_percent = 4.75
+p0_W = 693
+pk_W = 7600
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "source:enwl_es322", s_rating_kVA = "source:enwl_es322", ratios_V = "source:enwl_es322", mounting = "source:enwl_es322", vector_group = "assumption:uk_vector_dyn11", p0_W = "source:enwl_es322", pk_W = "source:enwl_es322", taps = "source:enwl_es322" }
+
+# ── EU-548-T1: EU Regulation 548/2014 Table I.1, Tier 1 class limits ──
+
+[[unit]]
+id = "EU-548-T1-3P-Dyn-400V-25kVA"
+series = "EU-548-T1"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 25
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 4.0
+p0_W = 70
+pk_W = 900
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T1-3P-Dyn-400V-50kVA"
+series = "EU-548-T1"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 50
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 4.0
+p0_W = 90
+pk_W = 1100
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T1-3P-Dyn-400V-100kVA"
+series = "EU-548-T1"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 100
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 4.0
+p0_W = 145
+pk_W = 1750
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T1-3P-Dyn-400V-160kVA"
+series = "EU-548-T1"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 160
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 4.0
+p0_W = 210
+pk_W = 2350
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T1-3P-Dyn-400V-250kVA"
+series = "EU-548-T1"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 250
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 4.0
+p0_W = 300
+pk_W = 3250
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T1-3P-Dyn-400V-315kVA"
+series = "EU-548-T1"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 315
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 4.0
+p0_W = 360
+pk_W = 3900
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T1-3P-Dyn-400V-400kVA"
+series = "EU-548-T1"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 400
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 4.0
+p0_W = 430
+pk_W = 4600
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T1-3P-Dyn-400V-500kVA"
+series = "EU-548-T1"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 500
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 4.0
+p0_W = 510
+pk_W = 5500
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T1-3P-Dyn-400V-630kVA"
+series = "EU-548-T1"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 630
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 4.0
+p0_W = 600
+pk_W = 6500
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T1-3P-Dyn-400V-800kVA"
+series = "EU-548-T1"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 800
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 6.0
+p0_W = 650
+pk_W = 8400
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T1-3P-Dyn-400V-1000kVA"
+series = "EU-548-T1"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 1000
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 6.0
+p0_W = 770
+pk_W = 10500
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T1-3P-Dyn-400V-1250kVA"
+series = "EU-548-T1"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 1250
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 6.0
+p0_W = 950
+pk_W = 11000
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T1-3P-Dyn-400V-1600kVA"
+series = "EU-548-T1"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 1600
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 6.0
+p0_W = 1200
+pk_W = 14000
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T1-3P-Dyn-400V-2000kVA"
+series = "EU-548-T1"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 2000
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 6.0
+p0_W = 1450
+pk_W = 18000
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T1-3P-Dyn-400V-2500kVA"
+series = "EU-548-T1"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 2500
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 6.0
+p0_W = 1750
+pk_W = 22000
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+# ── EU-548-T2: EU Regulation 548/2014 Table I.1, Tier 2 class limits ──
+
+[[unit]]
+id = "EU-548-T2-3P-Dyn-400V-25kVA"
+series = "EU-548-T2"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 25
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 4.0
+p0_W = 63
+pk_W = 600
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T2-3P-Dyn-400V-50kVA"
+series = "EU-548-T2"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 50
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 4.0
+p0_W = 81
+pk_W = 750
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T2-3P-Dyn-400V-100kVA"
+series = "EU-548-T2"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 100
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 4.0
+p0_W = 130
+pk_W = 1250
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T2-3P-Dyn-400V-160kVA"
+series = "EU-548-T2"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 160
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 4.0
+p0_W = 189
+pk_W = 1750
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T2-3P-Dyn-400V-250kVA"
+series = "EU-548-T2"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 250
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 4.0
+p0_W = 270
+pk_W = 2350
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T2-3P-Dyn-400V-315kVA"
+series = "EU-548-T2"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 315
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 4.0
+p0_W = 324
+pk_W = 2800
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T2-3P-Dyn-400V-400kVA"
+series = "EU-548-T2"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 400
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 4.0
+p0_W = 387
+pk_W = 3250
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T2-3P-Dyn-400V-500kVA"
+series = "EU-548-T2"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 500
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 4.0
+p0_W = 459
+pk_W = 3900
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T2-3P-Dyn-400V-630kVA"
+series = "EU-548-T2"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 630
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 4.0
+p0_W = 540
+pk_W = 4600
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T2-3P-Dyn-400V-800kVA"
+series = "EU-548-T2"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 800
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 6.0
+p0_W = 585
+pk_W = 6000
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T2-3P-Dyn-400V-1000kVA"
+series = "EU-548-T2"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 1000
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 6.0
+p0_W = 693
+pk_W = 7600
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T2-3P-Dyn-400V-1250kVA"
+series = "EU-548-T2"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 1250
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 6.0
+p0_W = 855
+pk_W = 9500
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T2-3P-Dyn-400V-1600kVA"
+series = "EU-548-T2"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 1600
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 6.0
+p0_W = 1080
+pk_W = 12000
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T2-3P-Dyn-400V-2000kVA"
+series = "EU-548-T2"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 2000
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 6.0
+p0_W = 1305
+pk_W = 15000
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+[[unit]]
+id = "EU-548-T2-3P-Dyn-400V-2500kVA"
+series = "EU-548-T2"
+phases = 3
+subtype = "delta_wye"
+vector_group = "Dyn"
+s_rating_kVA = 2500
+ratios_V = [[10000, 400], [20000, 400]]
+mounting = "ground"
+uk_percent = 6.0
+p0_W = 1575
+pk_W = 18500
+taps = { kind = "off_circuit", range_percent = [-5.0, 5.0], step_percent = 2.5, positions = 5 }
+provenance = { uk_percent = "assumption:eu_customary_uk", s_rating_kVA = "source:eu_548_2014", ratios_V = "assumption:eu_ratios", vector_group = "assumption:eu_vector_dyn", mounting = "assumption:eu_ratios", p0_W = "source:eu_548_2014", pk_W = "source:eu_548_2014", taps = "assumption:eu_taps" }
+
+# ── NA-1P-CT: Snohomish PUD impedances, 10 CFR 431.196 losses ──
+
+[[unit]]
+id = "NA-1P-CT-OH-120-240V-15kVA"
+series = "NA-1P-CT"
+phases = 1
+subtype = "center_tap"
+vector_group = ""
+s_rating_kVA = 15
+ratios_V = [[7200, 240], [7620, 240], [7970, 240], [14400, 240]]
+lv_configuration = "split_240_120"
+mounting = "pole"
+uk_percent = 1.55
+uk_half_percent = 2.13
+p0_W = 51
+pk_W = 154
+provenance = { s_rating_kVA = "source:snopud_fault_currents", uk_percent = "source:snopud_fault_currents", uk_half_percent = "source:snopud_fault_currents", mounting = "source:snopud_fault_currents", lv_configuration = "source:snopud_fault_currents", ratios_V = "assumption:na_primary_voltages", p0_W = "assumption:na_loss_split_one_third", pk_W = "assumption:na_loss_split_one_third" }
+
+[[unit]]
+id = "NA-1P-CT-OH-120-240V-25kVA"
+series = "NA-1P-CT"
+phases = 1
+subtype = "center_tap"
+vector_group = ""
+s_rating_kVA = 25
+ratios_V = [[7200, 240], [7620, 240], [7970, 240], [14400, 240]]
+lv_configuration = "split_240_120"
+mounting = "pole"
+uk_percent = 1.4
+uk_half_percent = 1.92
+p0_W = 76
+pk_W = 227
+provenance = { s_rating_kVA = "source:snopud_fault_currents", uk_percent = "source:snopud_fault_currents", uk_half_percent = "source:snopud_fault_currents", mounting = "source:snopud_fault_currents", lv_configuration = "source:snopud_fault_currents", ratios_V = "assumption:na_primary_voltages", p0_W = "assumption:na_loss_split_one_third", pk_W = "assumption:na_loss_split_one_third" }
+
+[[unit]]
+id = "NA-1P-CT-OH-120-240V-37.5kVA"
+series = "NA-1P-CT"
+phases = 1
+subtype = "center_tap"
+vector_group = ""
+s_rating_kVA = 37.5
+ratios_V = [[7200, 240], [7620, 240], [7970, 240], [14400, 240]]
+lv_configuration = "split_240_120"
+mounting = "pole"
+uk_percent = 1.49
+uk_half_percent = 2.09
+p0_W = 103
+pk_W = 308
+provenance = { s_rating_kVA = "source:snopud_fault_currents", uk_percent = "source:snopud_fault_currents", uk_half_percent = "source:snopud_fault_currents", mounting = "source:snopud_fault_currents", lv_configuration = "source:snopud_fault_currents", ratios_V = "assumption:na_primary_voltages", p0_W = "assumption:na_loss_split_one_third", pk_W = "assumption:na_loss_split_one_third" }
+
+[[unit]]
+id = "NA-1P-CT-OH-120-240V-50kVA"
+series = "NA-1P-CT"
+phases = 1
+subtype = "center_tap"
+vector_group = ""
+s_rating_kVA = 50
+ratios_V = [[7200, 240], [7620, 240], [7970, 240], [14400, 240]]
+lv_configuration = "split_240_120"
+mounting = "pole"
+uk_percent = 1.4
+uk_half_percent = 1.99
+p0_W = 128
+pk_W = 385
+provenance = { s_rating_kVA = "source:snopud_fault_currents", uk_percent = "source:snopud_fault_currents", uk_half_percent = "source:snopud_fault_currents", mounting = "source:snopud_fault_currents", lv_configuration = "source:snopud_fault_currents", ratios_V = "assumption:na_primary_voltages", p0_W = "assumption:na_loss_split_one_third", pk_W = "assumption:na_loss_split_one_third" }
+
+[[unit]]
+id = "NA-1P-CT-OH-120-240V-75kVA"
+series = "NA-1P-CT"
+phases = 1
+subtype = "center_tap"
+vector_group = ""
+s_rating_kVA = 75
+ratios_V = [[7200, 240], [7620, 240], [7970, 240], [14400, 240]]
+lv_configuration = "split_240_120"
+mounting = "pole"
+uk_percent = 1.55
+uk_half_percent = 2.22
+p0_W = 175
+pk_W = 525
+provenance = { s_rating_kVA = "source:snopud_fault_currents", uk_percent = "source:snopud_fault_currents", uk_half_percent = "source:snopud_fault_currents", mounting = "source:snopud_fault_currents", lv_configuration = "source:snopud_fault_currents", ratios_V = "assumption:na_primary_voltages", p0_W = "assumption:na_loss_split_one_third", pk_W = "assumption:na_loss_split_one_third" }
+
+[[unit]]
+id = "NA-1P-CT-OH-120-240V-100kVA"
+series = "NA-1P-CT"
+phases = 1
+subtype = "center_tap"
+vector_group = ""
+s_rating_kVA = 100
+ratios_V = [[7200, 240], [7620, 240], [7970, 240], [14400, 240]]
+lv_configuration = "split_240_120"
+mounting = "pole"
+uk_percent = 1.55
+uk_half_percent = 2.24
+p0_W = 216
+pk_W = 648
+provenance = { s_rating_kVA = "source:snopud_fault_currents", uk_percent = "source:snopud_fault_currents", uk_half_percent = "source:snopud_fault_currents", mounting = "source:snopud_fault_currents", lv_configuration = "source:snopud_fault_currents", ratios_V = "assumption:na_primary_voltages", p0_W = "assumption:na_loss_split_one_third", pk_W = "assumption:na_loss_split_one_third" }
+
+[[unit]]
+id = "NA-1P-CT-OH-120-240V-167kVA"
+series = "NA-1P-CT"
+phases = 1
+subtype = "center_tap"
+vector_group = ""
+s_rating_kVA = 167
+ratios_V = [[7200, 240], [7620, 240], [7970, 240], [14400, 240]]
+lv_configuration = "split_240_120"
+mounting = "pole"
+uk_percent = 1.7
+uk_half_percent = 2.49
+p0_W = 322
+pk_W = 966
+provenance = { s_rating_kVA = "source:snopud_fault_currents", uk_percent = "source:snopud_fault_currents", uk_half_percent = "source:snopud_fault_currents", mounting = "source:snopud_fault_currents", lv_configuration = "source:snopud_fault_currents", ratios_V = "assumption:na_primary_voltages", p0_W = "assumption:na_loss_split_one_third", pk_W = "assumption:na_loss_split_one_third" }
+
+[[unit]]
+id = "NA-1P-CT-PAD-120-240V-15kVA"
+series = "NA-1P-CT"
+phases = 1
+subtype = "center_tap"
+vector_group = ""
+s_rating_kVA = 15
+ratios_V = [[7200, 240], [7620, 240], [7970, 240], [14400, 240]]
+lv_configuration = "split_240_120"
+mounting = "pad"
+uk_percent = 1.3
+uk_half_percent = 1.78
+p0_W = 51
+pk_W = 154
+provenance = { s_rating_kVA = "source:snopud_fault_currents", uk_percent = "source:snopud_fault_currents", uk_half_percent = "source:snopud_fault_currents", mounting = "source:snopud_fault_currents", lv_configuration = "source:snopud_fault_currents", ratios_V = "assumption:na_primary_voltages", p0_W = "assumption:na_loss_split_one_third", pk_W = "assumption:na_loss_split_one_third" }
+
+[[unit]]
+id = "NA-1P-CT-PAD-120-240V-25kVA"
+series = "NA-1P-CT"
+phases = 1
+subtype = "center_tap"
+vector_group = ""
+s_rating_kVA = 25
+ratios_V = [[7200, 240], [7620, 240], [7970, 240], [14400, 240]]
+lv_configuration = "split_240_120"
+mounting = "pad"
+uk_percent = 1.3
+uk_half_percent = 1.78
+p0_W = 76
+pk_W = 227
+provenance = { s_rating_kVA = "source:snopud_fault_currents", uk_percent = "source:snopud_fault_currents", uk_half_percent = "source:snopud_fault_currents", mounting = "source:snopud_fault_currents", lv_configuration = "source:snopud_fault_currents", ratios_V = "assumption:na_primary_voltages", p0_W = "assumption:na_loss_split_one_third", pk_W = "assumption:na_loss_split_one_third" }
+
+[[unit]]
+id = "NA-1P-CT-PAD-120-240V-37.5kVA"
+series = "NA-1P-CT"
+phases = 1
+subtype = "center_tap"
+vector_group = ""
+s_rating_kVA = 37.5
+ratios_V = [[7200, 240], [7620, 240], [7970, 240], [14400, 240]]
+lv_configuration = "split_240_120"
+mounting = "pad"
+uk_percent = 1.5
+uk_half_percent = 2.11
+p0_W = 103
+pk_W = 308
+provenance = { s_rating_kVA = "source:snopud_fault_currents", uk_percent = "source:snopud_fault_currents", uk_half_percent = "source:snopud_fault_currents", mounting = "source:snopud_fault_currents", lv_configuration = "source:snopud_fault_currents", ratios_V = "assumption:na_primary_voltages", p0_W = "assumption:na_loss_split_one_third", pk_W = "assumption:na_loss_split_one_third" }
+
+[[unit]]
+id = "NA-1P-CT-PAD-120-240V-50kVA"
+series = "NA-1P-CT"
+phases = 1
+subtype = "center_tap"
+vector_group = ""
+s_rating_kVA = 50
+ratios_V = [[7200, 240], [7620, 240], [7970, 240], [14400, 240]]
+lv_configuration = "split_240_120"
+mounting = "pad"
+uk_percent = 1.44
+uk_half_percent = 2.05
+p0_W = 128
+pk_W = 385
+provenance = { s_rating_kVA = "source:snopud_fault_currents", uk_percent = "source:snopud_fault_currents", uk_half_percent = "source:snopud_fault_currents", mounting = "source:snopud_fault_currents", lv_configuration = "source:snopud_fault_currents", ratios_V = "assumption:na_primary_voltages", p0_W = "assumption:na_loss_split_one_third", pk_W = "assumption:na_loss_split_one_third" }
+
+[[unit]]
+id = "NA-1P-CT-PAD-120-240V-75kVA"
+series = "NA-1P-CT"
+phases = 1
+subtype = "center_tap"
+vector_group = ""
+s_rating_kVA = 75
+ratios_V = [[7200, 240], [7620, 240], [7970, 240], [14400, 240]]
+lv_configuration = "split_240_120"
+mounting = "pad"
+uk_percent = 1.33
+uk_half_percent = 1.91
+p0_W = 175
+pk_W = 525
+provenance = { s_rating_kVA = "source:snopud_fault_currents", uk_percent = "source:snopud_fault_currents", uk_half_percent = "source:snopud_fault_currents", mounting = "source:snopud_fault_currents", lv_configuration = "source:snopud_fault_currents", ratios_V = "assumption:na_primary_voltages", p0_W = "assumption:na_loss_split_one_third", pk_W = "assumption:na_loss_split_one_third" }
+
+[[unit]]
+id = "NA-1P-CT-PAD-120-240V-100kVA"
+series = "NA-1P-CT"
+phases = 1
+subtype = "center_tap"
+vector_group = ""
+s_rating_kVA = 100
+ratios_V = [[7200, 240], [7620, 240], [7970, 240], [14400, 240]]
+lv_configuration = "split_240_120"
+mounting = "pad"
+uk_percent = 1.35
+uk_half_percent = 1.95
+p0_W = 216
+pk_W = 648
+provenance = { s_rating_kVA = "source:snopud_fault_currents", uk_percent = "source:snopud_fault_currents", uk_half_percent = "source:snopud_fault_currents", mounting = "source:snopud_fault_currents", lv_configuration = "source:snopud_fault_currents", ratios_V = "assumption:na_primary_voltages", p0_W = "assumption:na_loss_split_one_third", pk_W = "assumption:na_loss_split_one_third" }
+
+[[unit]]
+id = "NA-1P-CT-PAD-120-240V-167kVA"
+series = "NA-1P-CT"
+phases = 1
+subtype = "center_tap"
+vector_group = ""
+s_rating_kVA = 167
+ratios_V = [[7200, 240], [7620, 240], [7970, 240], [14400, 240]]
+lv_configuration = "split_240_120"
+mounting = "pad"
+uk_percent = 1.38
+uk_half_percent = 2.02
+p0_W = 322
+pk_W = 966
+provenance = { s_rating_kVA = "source:snopud_fault_currents", uk_percent = "source:snopud_fault_currents", uk_half_percent = "source:snopud_fault_currents", mounting = "source:snopud_fault_currents", lv_configuration = "source:snopud_fault_currents", ratios_V = "assumption:na_primary_voltages", p0_W = "assumption:na_loss_split_one_third", pk_W = "assumption:na_loss_split_one_third" }
