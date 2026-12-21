@@ -1440,6 +1440,10 @@ code = "E.TMAP.DEVICE_ROLES"
 knowledge_ids = ["PSK-000002"]
 
 [[finding_knowledge]]
+code = "W.PROV.NEUTRAL_EARTH_RETURN_ONLY"
+knowledge_ids = ["PSK-000002"]
+
+[[finding_knowledge]]
 code = "I.PROV.SEQ_DERIVED"
 knowledge_ids = ["PSK-000009"]
 

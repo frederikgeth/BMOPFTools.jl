@@ -1749,6 +1749,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
+    "W.PROV.NEUTRAL_EARTH_RETURN_ONLY" => (
+        severity="WARNING",
+        namespace="PROV",
+        catalogue_section="PROV",
+        section_title="provenance & conventions",
+        meaning="A neutral section that carries a neutral conductor (two or more buses) and is earthed, but in which a galvanic zone has no zero-impedance tie from its neutral to its own supply reference: no perfectly grounded neutral terminal in the section (or one pinned to 0 V by a source or an explicitly solid transformer neutral), no voltage source in the zone that maps the neutral, and no neutral terminal of a winding that may feed that zone. A winding ties only its own zone, so a neutral-only bond to a service secondary's center tap does not tie the feeder to its source; load-side windings do not count, and a zone with no identified supply is not judged. The section's return current can then reach the source only through earth electrodes, for example a four-wire feeder whose neutral was never bonded to the substation star point, or the part of a feeder beyond a broken neutral. The earthing table's star point can still read \"perfect (0 Ω)\" here, because the source itself is ground-referenced. `detail` lists the section `buses`, `zone_anchors`, `untied_zone_anchors`, `electrodes` (bus, terminal, `impedance_ohm`), `n_electrodes`, `min_electrode_ohm` and whether loads or generators use the neutral (`used`). A section with no earth at all is `E/W.PROV.FLOATING_NEUTRAL` instead.",
+        contract_id=nothing,
+        knowledge_ids=String["PSK-000002"],
+    ),
     "I.PROV.WYE_NEUTRAL_UNGROUNDED" => (
         severity="INFO",
         namespace="PROV",

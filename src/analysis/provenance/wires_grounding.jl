@@ -324,6 +324,7 @@ function _grounding_analysis(net::Dict{String,Any},
     visited = Set{String}()
     n_components = 0
     floating = Vector{Vector{String}}()
+    sections = Vector{Vector{String}}()
     for start in sort(nbuses)
         start in visited && continue
         n_components += 1
@@ -339,7 +340,7 @@ function _grounding_analysis(net::Dict{String,Any},
                 push!(queue, nb)
             end
         end
-        any(b -> b in grounded, comp) || push!(floating, sort(comp))
+        any(b -> b in grounded, comp) ? push!(sections, sort(comp)) : push!(floating, sort(comp))
     end
     res["n_neutral_components"] = n_components
     res["n_floating"]           = length(floating)
@@ -357,6 +358,9 @@ function _grounding_analysis(net::Dict{String,Any},
             Dict{String,Any}("buses" => comp, "used" => used)))
     end
 
+    res["earth_return_only_sections"] = _neutral_earth_return_only!(findings, net,
+        neutral_of, sections, neutral_users, earthing_paths)
+
     if res["all_perfectly_grounded"] && n_neutral_branches > 0
         push!(findings, Finding(INFO, "I.PROV.KRON_REDUCIBLE", :provenance,
             :network, nothing,
@@ -368,6 +372,83 @@ function _grounding_analysis(net::Dict{String,Any},
     end
 
     res
+end
+
+# A grounded neutral section that carries a neutral conductor (two or more
+# buses) in which some galvanic zone has no zero-impedance tie from its neutral
+# to its own supply reference: that zone's return current to its source can
+# close only through earth electrodes. Ties, per zone of the section:
+# - a perfectly grounded neutral terminal anywhere in the section (or one
+#   pinned to 0 V by a source or an explicitly solid transformer neutral),
+#   which ties the neutral to ground, the reference of every voltage source;
+# - a voltage source in the zone that maps the neutral of a section bus;
+# - the neutral terminal, on a section bus, of a winding that may feed the zone
+#   (`_winding_supply_sides`; load-side windings do not count).
+# A winding ties only its own zone: a neutral-only bond that joins a feeder
+# neutral to a service secondary's center tap does not tie the feeder to its
+# source. Zones with no identified supply are not judged. A section with no
+# earth at all is a floating neutral, reported by E/W.PROV.FLOATING_NEUTRAL.
+# Returns the flagged sections.
+function _neutral_earth_return_only!(findings, net, neutral_of, sections,
+                                     neutral_users, earthing_paths)
+    out = Dict{String,Any}[]
+    isempty(sections) && return out
+    zones = sort!([sort!(collect(z)) for z in _galvanic_zones(net)], by=first)
+    zone_of = Dict{String,Int}(b => k for (k, z) in enumerate(zones) for b in z)
+    infeed, _ = _winding_supply_sides(net, zones, zone_of)
+    neutral_at(b) = get(neutral_of, b, nothing)
+    solid = Set(b for (b, n) in neutral_of
+                if n !== nothing && iszero(get(earthing_paths, (b, n), Inf)))
+    # Per zone: is a voltage source there, and which buses carry a neutral tie
+    # to the zone's own supply (source-mapped neutral or feeding winding).
+    has_source = falses(length(zones))
+    own_tie = [Set{String}() for _ in zones]
+    for (_, vs) in get(net, "voltage_source", Dict())
+        vs isa AbstractDict || continue
+        b = get(vs, "bus", nothing); k = b isa AbstractString ? get(zone_of, b, 0) : 0
+        k > 0 || continue
+        has_source[k] = true
+        n = neutral_at(b)
+        n !== nothing && n in get(vs, "terminal_map", String[]) && push!(own_tie[k], b)
+    end
+    for (k, eps) in enumerate(infeed), (b, map) in eps
+        n = neutral_at(b)
+        n !== nothing && _index_strings(map) && n in map && push!(own_tie[k], b)
+    end
+    for comp in sections
+        length(comp) >= 2 || continue
+        any(in(solid), comp) && continue
+        members = sort!(unique([zone_of[b] for b in comp if haskey(zone_of, b)]))
+        untied = [k for k in members if (has_source[k] || !isempty(infeed[k])) &&
+                  !any(in(own_tie[k]), comp)]
+        isempty(untied) && continue
+        electrodes = [(b, earthing_paths[(b, neutral_at(b))]) for b in comp
+                      if haskey(earthing_paths, (b, neutral_at(b)))]
+        isempty(electrodes) && continue
+        used = any(in(neutral_users), comp)
+        rec = Dict{String,Any}("buses" => comp, "n_buses" => length(comp),
+            "zone_anchors" => [first(zones[k]) for k in members],
+            "untied_zone_anchors" => [first(zones[k]) for k in untied], "used" => used,
+            "n_electrodes" => length(electrodes),
+            "min_electrode_ohm" => minimum(last, electrodes),
+            "electrodes" => [Dict{String,Any}("bus" => b, "terminal" => neutral_at(b),
+                                              "impedance_ohm" => z) for (b, z) in electrodes],
+            "status" => "assessed", "knowledge_ids" => ["PSK-000002"])
+        push!(out, rec)
+        shown = join(first(rec["untied_zone_anchors"], 5), ", ") *
+                (length(untied) > 5 ? ", …" : "")
+        push!(findings, Finding(WARNING, "W.PROV.NEUTRAL_EARTH_RETURN_ONLY", :provenance,
+            :bus, first(comp),
+            "Neutral section spanning $(length(comp)) bus(es) has no zero-impedance tie to " *
+            "the supply reference of $(length(untied)) galvanic zone(s) ($shown): no perfectly " *
+            "grounded neutral terminal, no source that maps the neutral and no supplying " *
+            "transformer neutral. Return current there can reach the source only through " *
+            "$(length(electrodes)) earth electrode(s) (lowest " *
+            "$(round(minimum(last, electrodes); sigdigits=3)) Ω). Bond the neutral to the " *
+            "source star point if that is the intended system.",
+            rec))
+    end
+    out
 end
 
 """
@@ -674,6 +755,39 @@ function _shared_neutral_systems(net,zones::Vector{Vector{String}})
     ids,systems
 end
 
+# Transformer windings by galvanic zone, split into possible infeeds and
+# load-side windings. A winding is an infeed of its zone only when the unit's
+# other side is nearer a voltage source (in transformers crossed). A winding
+# whose other side is farther from the source is load-side: the earth on its
+# neutral is a downstream earth, not the zone's star point. Equal or unknown
+# distances leave the direction unresolved, and such a winding is kept as a
+# possible infeed. Returns two vectors indexed like `zones`, each holding
+# (bus, terminal_map) pairs.
+function _winding_supply_sides(net,zones,zone_of)
+    zone(b)=b isa AbstractString ? get(zone_of,b,0) : 0
+    unit_zones=Vector{Vector{Int}}(); unit_endpoints=Vector{Vector{Tuple{Int,String,Any}}}()
+    for record in _connection_records(net)
+        record.kind=="transformer" || continue
+        record.subtype in GALVANIC_CONTINUOUS_SUBTYPES && continue
+        eps=Tuple{Int,String,Any}[]
+        for e in _connection_endpoints(record)
+            k=zone(e.bus); k>0 && push!(eps,(k,e.bus,e.map))
+        end
+        isempty(eps) && continue
+        push!(unit_endpoints,eps); push!(unit_zones,unique(first.(eps)))
+    end
+    dist=_zone_source_distance(net,zone_of,length(zones),
+        [zs for zs in unit_zones if length(zs)>1])
+    infeed=[Tuple{String,Any}[] for _ in zones]
+    load_side=[Tuple{String,Any}[] for _ in zones]
+    for eps in unit_endpoints, (k,bus,map) in eps
+        others=[dist[j] for (j,_,_) in eps if j!=k]
+        down=dist[k]>=0 && !isempty(others) && all(d -> d>dist[k],others)
+        push!(down ? load_side[k] : infeed[k],(bus,map))
+    end
+    infeed,load_side
+end
+
 """Describe represented earthing per galvanic zone; protective-system identity is indeterminate."""
 function _earthing_zones(net::Dict{String,Any},vl::Dict{String,Any};
                          neutral_systems::Union{Nothing,Vector}=nothing)::Vector{Dict{String,Any}}
@@ -703,32 +817,7 @@ function _earthing_zones(net::Dict{String,Any},vl::Dict{String,Any};
     for (_,vs) in get(net,"voltage_source",Dict())
         k=island(get(vs,"bus",nothing)); k>0 && push!(sources_in[k],vs)
     end
-    # A transformer winding is an infeed of its zone only when the unit's other
-    # side is nearer a voltage source (in transformers crossed). A winding whose
-    # other side is farther from the source is a load-side winding: the earth on
-    # its neutral is a downstream earth, not the zone's star point. Equal or
-    # unknown distances leave the direction unresolved, and such a winding is
-    # kept as a possible infeed.
-    unit_zones=Vector{Vector{Int}}(); unit_endpoints=Vector{Vector{Tuple{Int,String,Any}}}()
-    for record in _connection_records(net)
-        record.kind=="transformer" || continue
-        record.subtype in GALVANIC_CONTINUOUS_SUBTYPES && continue
-        eps=Tuple{Int,String,Any}[]
-        for e in _connection_endpoints(record)
-            k=island(e.bus); k>0 && push!(eps,(k,e.bus,e.map))
-        end
-        isempty(eps) && continue
-        push!(unit_endpoints,eps); push!(unit_zones,unique(first.(eps)))
-    end
-    dist=_zone_source_distance(net,island_of,length(islands),
-        [zs for zs in unit_zones if length(zs)>1])
-    endpoints_in=[Tuple{String,Any}[] for _ in islands]
-    load_side_in=[Tuple{String,Any}[] for _ in islands]
-    for eps in unit_endpoints, (k,bus,map) in eps
-        others=[dist[j] for (j,_,_) in eps if j!=k]
-        load_side=dist[k]>=0 && !isempty(others) && all(d -> d>dist[k],others)
-        push!(load_side ? load_side_in[k] : endpoints_in[k],(bus,map))
-    end
+    endpoints_in,load_side_in=_winding_supply_sides(net,islands,island_of)
     swer=Set{String}()
     for z in _classify_zones(net)
         z.topology==:swer && union!(swer,z.buses)
