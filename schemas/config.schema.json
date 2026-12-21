@@ -776,6 +776,11 @@
               "default": 0.03,
               "description": "A reference unit is compatible when both its rated voltages are within this fraction of the transformer's. 3 % separates 400, 415 and 433 V."
             },
+            "z_band_factor": {
+              "type": "number",
+              "default": 1.5,
+              "description": "An impedance outside the band of the reference units (their range widened by the IEC 60076-1 delivery tolerance) is listed; one further outside than this factor is a warning. The default sits below √3, the smallest error a wrong voltage base makes. It is a screening margin, not taken from a standard."
+            },
             "xr_band_factor": {
               "type": "number",
               "default": 2.0,

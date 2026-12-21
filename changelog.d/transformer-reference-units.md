@@ -6,5 +6,4 @@
   labeled working assumption. The new page "Reference transformer units" is
   generated from the data file by
   `scripts/generate_transformer_unit_reference.py`, with charts from
-  `scripts/diagrams/generate_transformer_unit_diagrams.py`. Nothing writes
-  these units into a case yet.
+  `scripts/diagrams/generate_transformer_unit_diagrams.py`.

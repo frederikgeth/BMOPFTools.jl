@@ -92,7 +92,7 @@ end
 
 One reference distribution-transformer unit: a single rating of a unit that a
 utility specification, a utility publication or a regulation class defines.
-Units are close to real units; no unit is defined by a manufacturer's
+No unit is defined by a manufacturer's
 document, and parameters are never interpolated between units. Fields, in SI
 units and per unit of the unit's own rating:
 
@@ -109,8 +109,11 @@ units and per unit of the unit's own rating:
 - `uk_half_pu` (`center_tap` units only), the impedance from the primary to one
   half of the secondary with the other half open, on the unit's rating at the
   half-winding voltage;
-- `p0_W`, `pk_W`, the no-load and load losses at rated current; `i0_pu`, the
-  magnetizing current; each `nothing` where no source or assumption gives it;
+- `p0_W`, `pk_W`, the no-load loss and the load loss at rated current (at the
+  source's reference temperature, 75 °C under IEC 60076-1); `i0_pu`, the
+  no-load current at rated voltage, whose reactive part is
+  `√(i0_pu² − (p0_W / s_rating_VA)²)`; each `nothing` where no source or
+  assumption gives it;
 - `taps`, the off-circuit tap range as `(kind, tap_min, tap_max, step,
   positions)` ratios on the primary winding, or `nothing`;
 - `mounting`, `lv_configuration`, `mv_connection` where stated;
