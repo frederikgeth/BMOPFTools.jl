@@ -4,7 +4,7 @@
 # Each [[unit]] is one rating of one reference unit, close to a real unit, as
 # a utility purchase specification, a utility publication or a regulation
 # class defines it. Vendor documents never define a unit; they appear only in
-# [corroboration.*] and are not named in the documentation. Parameters are
+# [corroboration.*], and the documentation shows their key, not the vendor. Parameters are
 # never interpolated between units.
 #
 # Every parameter of a unit names its basis in `provenance`:
@@ -29,16 +29,27 @@
 #   uk_half_percent      center_tap only: impedance from the primary to one
 #                        half of the secondary, the other half open, on the
 #                        unit's rating at the half-winding voltage.
-#   p0_W, pk_W           no-load loss and load loss at rated current.
-#   i0_percent           magnetizing (no-load) current, percent of rated current.
+#   p0_W, pk_W           no-load loss, and load loss at rated current. A
+#                        load loss is at the reference temperature of its
+#                        source (75 °C in IEC 60076-1, which the EU
+#                        regulation and ENWL follow; 55 °C for the North
+#                        American units, whose losses follow from the
+#                        efficiency of 10 CFR 431.196, defined at 50 % load
+#                        and 55 °C). uk_percent is as its source prints it.
+#   i0_percent           no-load current at rated voltage, percent of rated
+#                        current: the whole exciting current, as IEC 60076-1
+#                        defines it. Its reactive (magnetizing) part is
+#                        √(i0² − (p0/S)²).
 #   taps                 off-circuit tap range on the primary winding, percent
 #                        of rated voltage.
 #
-# test/transformer_types_tests.jl checks the transcription against each
-# source's own redundancy (the Energex and Ergon fault currents recompute from
-# the printed impedance; EU Tier 2 no-load losses are 90 % of Tier 1), checks
-# the units against the gates (IEC 60076-5 minimum impedance, EU Tier class,
-# the GEMS impedance window) and recomputes every assumption-derived value.
+# test/transformer_types_tests.jl compares the EU loss tables with a second
+# transcription of Annex I Table I.1, checks the other transcriptions against
+# each source's own redundancy (the Energex fault currents recompute from the
+# printed impedance; ENWL's losses equal the EU Tier 2 table), checks the
+# units against the gates (IEC 60076-5 recognized minimum impedance, the GEMS
+# impedance window, a no-load current above its loss component) and recomputes
+# the loss and impedance assumptions.
 
 schema = "bmopf-transformer-reference-units/1"
 
@@ -76,7 +87,7 @@ note = "Network rating, transformer type, nominal impedance and maximum LV three
 citation = "Energy Queensland, Standard for Distribution Line Design - Underground (STNW3369), Document ID 3054145, Release 5, 12 June 2026, section 6.1"
 kind = "utility_standard"
 grade = "B"
-note = "Equation 1 takes the transformer magnetising current as typically 0.8 % of rated current; transformers made before cold-rolled grain-oriented steel typically up to 5 %."
+note = "Equation 1 takes the transformer no-load (magnetizing) current as typically 0.8 % of rated current; transformers made before cold-rolled grain-oriented steel typically up to 5 %."
 
 [sources.horizon_power_dt_spec]
 citation = "Horizon Power, Specification - Distribution Transformers, HPC-8DJ-07-0001-2013, document 1759206, last updated 28 July 2023, sections 3.1.1, 4.8, 4.9 and Tables 3-8"
@@ -96,7 +107,7 @@ citation = "10 CFR 431.196(a)(2), Energy conservation standards for liquid-immer
 url = "https://www.ecfr.gov/current/title-10/chapter-II/subchapter-D/part-431/subpart-K/section-431.196"
 kind = "regulation"
 grade = "A"
-note = "Minimum efficiency at 50 % of rated load, 60 Hz liquid-immersed units: 15 kVA 98.82 %, 25 kVA 98.95 %, 37.5 kVA 99.05 %, 50 kVA 99.11 %, 75 kVA 99.19 %, 100 kVA 99.25 %, 167 kVA 99.33 %. It fixes the total loss at half load, P0 + Pk/4, not the split."
+note = "Minimum efficiency at 50 % of rated load, 60 Hz liquid-immersed units: 15 kVA 98.82 %, 25 kVA 98.95 %, 37.5 kVA 99.05 %, 50 kVA 99.11 %, 75 kVA 99.19 %, 100 kVA 99.25 %, 167 kVA 99.33 %. It fixes the total loss at half load, P0 + Pk/4, not the split. Appendix A to subpart K of part 431 takes the load loss at a reference temperature of 55 °C for liquid-immersed units."
 
 [sources.snopud_fault_currents]
 citation = "Snohomish County PUD No. 1, Distribution Transformer Impedance and Fault Currents, Short Circuit Current Table for 1-phase Transformers"
@@ -106,10 +117,10 @@ note = "Impedance and fault current at the 240 V full winding and the 120 V half
 
 # ── Corroboration (never a defining source; not named in the documentation) ──
 
-[corroboration.vendor_catalogue_de_2016]
-citation = "Planning data for oil-immersed distribution transformers (Ecodesign), manufacturer catalogue, status 11/16"
+[corroboration.vendor_catalog_de_2016]
+citation = "Planning data for oil-immersed distribution transformers (Ecodesign), manufacturer catalog, status 11/16"
 supports = ["eu_customary_uk", "au_losses_eu_tier1_proxy"]
-note = "Catalogue rows 100-3150 kVA, 10 and 20 kV / 400 V, uk 4 % up to 630 kVA and 6 % from 800 kVA, with no-load and load losses equal to the EU Tier 1 Ck-A0 limits at every rating."
+note = "Catalog rows 100-3150 kVA, 10 and 20 kV / 400 V, uk 4 % up to 630 kVA and 6 % from 800 kVA, with no-load and load losses equal to the EU Tier 1 Ck-A0 limits at every rating."
 
 [corroboration.vendor_typical_25kva_1p]
 citation = "Typical performance of a 25 kVA, 7200 V / 120/240 V pole-mounted unit, manufacturer guide, 2002"
@@ -152,7 +163,7 @@ basis = "Usual UK practice for 11 kV / 433 V units; enwl_es322 does not state it
 
 [assumptions.eu_customary_uk]
 statement = "EU units have uk = 4 % up to 630 kVA and 6 % from 800 kVA."
-basis = "IEC 60076-5 Table 1 makes 4 % the minimum up to 630 kVA, 5 % to 1250 kVA and 6 % to 2500 kVA; 4 % / 6 % is customary continental practice (corroboration: vendor_catalogue_de_2016). The EU series stops at 2500 kVA: above it, 6 % would be below the 7 % minimum."
+basis = "IEC 60076-5 Table 1 makes 4 % the minimum up to 630 kVA, 5 % to 1250 kVA and 6 % to 2500 kVA; 4 % / 6 % is customary continental practice (corroboration: vendor_catalog_de_2016). The EU series stops at 2500 kVA: above it, 6 % would be below the 7 % minimum."
 
 [assumptions.eu_ratios]
 statement = "EU units are offered at 10 kV and 20 kV primary, 400 V secondary, ground-mounted."

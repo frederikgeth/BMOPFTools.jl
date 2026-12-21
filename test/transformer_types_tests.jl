@@ -78,10 +78,12 @@ _xt_series_table(series, field) = Dict(Int(round(transformer_unit(id).s_rating_V
 
     @testset "loader" begin
         u = transformer_unit("UK-ENWL-3P-Dyn11-433V-500kVA")
-        raw = only(filter(r -> r["id"] == u.id, _XT_RAW["unit"]))
-        @test u.s_rating_VA == 1e3 * raw["s_rating_kVA"]
-        @test u.uk_pu == raw["uk_percent"] / 100
-        @test u.r_pu == raw["pk_W"] / u.s_rating_VA
+        # ES322 Table B1 (4.75 %) and Table 2 (3900 W, the EU Tier 2 Ak limit),
+        # typed here from the sources: r = Pk/S, x² = uk² − r².
+        @test u.s_rating_VA == 500e3
+        @test u.uk_pu ≈ 0.0475 rtol=RTOL_IDENTITY
+        @test u.r_pu ≈ 3900 / 500e3 rtol=RTOL_IDENTITY
+        @test u.x_pu ≈ sqrt(0.0475^2 - 0.0078^2) rtol=RTOL_IDENTITY
         @test u.r_pu^2 + u.x_pu^2 ≈ u.uk_pu^2 rtol=RTOL_IDENTITY
         @test u.taps.tap_min == 0.95 && u.taps.tap_max == 1.05 && u.taps.positions == 5
         @test u.provenance["pk_W"].kind == :source
@@ -136,9 +138,22 @@ _xt_series_table(series, field) = Dict(Int(round(transformer_unit(id).s_rating_V
             @test abs(t2p0[S] - 0.9 * t1p0[S]) <= LOSS_PRINT_HALF_DIGIT_W
             @test t2pk[S] < t1pk[S]
         end
-        # Spot values as printed in the consolidated regulation, 400 kVA row.
-        @test (t1pk[400], t1p0[400]) == (4600.0, 430.0)
-        @test (t2pk[400], t2p0[400]) == (3250.0, 387.0)
+        # Annex I Table I.1 of the consolidated text of 14 November 2019, typed
+        # here from EUR-Lex (read 2026-12-21) as a second transcription:
+        # rated power (kVA) => (Tier 1 Pk, Tier 1 Po, Tier 2 Pk, Tier 2 Po), W.
+        printed = Dict(
+            25 => (900, 70, 600, 63),           50 => (1100, 90, 750, 81),
+            100 => (1750, 145, 1250, 130),      160 => (2350, 210, 1750, 189),
+            250 => (3250, 300, 2350, 270),      315 => (3900, 360, 2800, 324),
+            400 => (4600, 430, 3250, 387),      500 => (5500, 510, 3900, 459),
+            630 => (6500, 600, 4600, 540),      800 => (8400, 650, 6000, 585),
+            1000 => (10500, 770, 7600, 693),    1250 => (11000, 950, 9500, 855),
+            1600 => (14000, 1200, 12000, 1080), 2000 => (18000, 1450, 15000, 1305),
+            2500 => (22000, 1750, 18500, 1575))
+        @test Set(keys(t1pk)) == Set(keys(printed))
+        for (S, row) in printed
+            @test (t1pk[S], t1p0[S], t2pk[S], t2p0[S]) == Float64.(row)
+        end
 
         # ENWL ES322 Table 2 buys at Tier 2, and is an independent transcription.
         for id in transformer_units(series = "UK-ENWL")
@@ -153,7 +168,10 @@ _xt_series_table(series, field) = Dict(Int(round(transformer_unit(id).s_rating_V
         end
 
         # The Australian loss assumptions recompute from the EU tables.
-        for id in vcat(transformer_units(series = "AU-QLD"), transformer_units(series = "AU-WA-HP"))
+        au = vcat(transformer_units(series = "AU-QLD"), transformer_units(series = "AU-WA-HP"))
+        # All nine Queensland ratings carry losses, so the loop below is not empty.
+        @test count(id -> transformer_unit(id).pk_W !== nothing, au) >= 9
+        for id in au
             u = transformer_unit(id)
             u.pk_W === nothing && continue
             S = Int(round(u.s_rating_VA / 1e3))
@@ -214,6 +232,29 @@ _xt_series_table(series, field) = Dict(Int(round(transformer_unit(id).s_rating_V
             in_scope = 10e3 <= u.s_rating_VA <= 2500e3 &&
                        any(r -> r[1] in (11000.0, 22000.0), u.ratios_V)
             in_scope && @test 0.03 <= u.uk_pu <= 0.08
+        end
+        @test any(id -> 11000.0 in first.(transformer_unit(id).ratios_V),
+                  transformer_units(region = "AU-QLD"))
+
+        # A no-load current is the whole exciting current, so it exceeds its
+        # loss component P0/S; otherwise the magnetizing part would be imaginary.
+        with_i0 = filter(id -> transformer_unit(id).i0_pu !== nothing, ids)
+        @test !isempty(with_i0)
+        for id in with_i0
+            u = transformer_unit(id)
+            u.p0_W === nothing || @test u.i0_pu > u.p0_W / u.s_rating_VA
+        end
+        # STNW3369 section 6.1: typically 0.8 % of rated current.
+        @test all(id -> transformer_unit(id).i0_pu == 0.008, transformer_units(series = "AU-QLD"))
+
+        # Impedances as their bases state them: ENWL ES322 Table B1 gives 4.75 %
+        # at every rating; the EU assumption is 4 % to 630 kVA and 6 % from 800 kVA.
+        enwl = transformer_units(series = "UK-ENWL")
+        @test !isempty(enwl)
+        @test all(id -> transformer_unit(id).uk_pu ≈ 0.0475, enwl)
+        for series in ("EU-548-T1", "EU-548-T2"), id in transformer_units(; series)
+            u = transformer_unit(id)
+            @test u.uk_pu == (u.s_rating_VA <= 630e3 ? 0.04 : 0.06)
         end
 
         # IEC 60076-5 Table 1 recognized minimum impedance of three-phase units.

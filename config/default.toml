@@ -382,6 +382,7 @@ length_leak_share_max = 0.5
 region = ""             # "AU-QLD", "AU-WA", "UK", "EU", "US", or "" for none
 series = []             # restrict to these series, in order of preference
 voltage_rtol = 0.03     # rated voltages within 3 % on both windings are compatible
+z_band_factor = 1.5     # impedance further than this factor outside the band is a warning
 xr_band_factor = 2.0    # X/R band: the units' range divided and multiplied by this
 loss_tolerance = 0.15   # IEC 60076-1 Table 1 tolerance on a component loss
 
