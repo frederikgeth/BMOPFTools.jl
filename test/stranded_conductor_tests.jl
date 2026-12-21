@@ -86,8 +86,8 @@ end
         for (n, kg) in (7 => 0.7256, 19 => 0.7577, 37 => 0.7678, 61 => 0.7722)
             @test isapprox(ratio("$n/3.00"), kg; atol = PRYSMIAN_KG_ATOL)
         end
-        # NPG IMP/001/011 Table 49: homogeneous and ACSR (aluminium wires only,
-        # equal aluminium and steel wire diameters).
+        # NPG IMP/001/011 Table 49: homogeneous and ACSR (aluminum wires only,
+        # equal aluminum and steel wire diameters).
         for (s, k) in ("7/3.00" => 0.726, "19/3.00" => 0.758, "37/3.00" => 0.768, "61/3.00" => 0.772,
                        "6/3.00 + 1/3.00" => 0.768, "18/3.00 + 1/3.00" => 0.776,
                        "30/3.00 + 7/3.00" => 0.826, "54/3.00 + 7/3.00" => 0.810)

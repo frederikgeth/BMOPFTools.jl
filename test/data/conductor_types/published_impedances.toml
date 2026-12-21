@@ -1,5 +1,5 @@
 # Published conductor impedances: test oracles for the calculation layer
-# (src/lineconstants/stranded.jl), never catalogue values. Moved here from
+# (src/lineconstants/stranded.jl), never catalog values. Moved here from
 # data/conductor_types.toml schema 1, as each source prints them, in the
 # source's units: r_ac at r_ac_temperature_C and the series frequency, gmr,
 # and xa (inductive reactance to 0.3048 m). Each publisher's AC resistance and
@@ -1552,7 +1552,7 @@ gmr_ft = 0.0371
 xa_ohm_per_kft = 0.0757
 
 # Kersting's IEEE test-feeder conductor table (Table 3), by size and type: the
-# resistance is the 60 Hz value at 50 C. `catalog_id` names the US catalogue
+# resistance is the 60 Hz value at 50 C. `catalog_id` names the US catalog
 # construction of the same size and stranding, where one matches.
 
 [[kersting]]

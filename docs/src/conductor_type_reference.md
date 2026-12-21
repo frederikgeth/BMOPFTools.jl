@@ -4,7 +4,7 @@ This page lists the standard bare overhead conductors in `data/conductor_types.t
 
 ## Primitive data and derived parameters
 
-The catalogue holds primitive data only: the stranding, the materials, the overall diameter, the DC resistance at 20 °C and its temperature coefficient, each with the source or labeled assumption behind it. It holds no impedance. A conductor is one construction of a conductor standard, such as AS/NZS 1531 AAC 1350 "Moon" (7/4.75 mm) or BS EN 50182 AAAC "Oak" (7/4.65 mm). Every maker builds a standard construction to the same dimensions, so a manufacturer's catalog may be the source of its values.
+The catalog holds primitive data only: the stranding, the materials, the overall diameter, the DC resistance at 20 °C and its temperature coefficient, each with the source or labeled assumption behind it. It holds no impedance. A conductor is one construction of a conductor standard, such as AS/NZS 1531 AAC 1350 "Moon" (7/4.75 mm) or BS EN 50182 AAAC "Oak" (7/4.65 mm). Every maker builds a standard construction to the same dimensions, so a manufacturer's catalog may be the source of its values.
 
 [`conductor_parameters`](@ref) derives the geometric mean radius (GMR) and the AC resistance from these data with [`stranded_conductor_parameters`](@ref), and [`compile_linecode`](@ref) then applies Carson's equations to a line geometry. The two layers are separate on purpose: a better conductor model (for example a finite-element cable model) can replace the calculation without touching the data. The models are:
 
@@ -16,9 +16,9 @@ The models decline, returning `nothing` with the reason in `caveats`, where they
 | Case | `gmr` | `r_ac` | Why |
 | :-- | :-- | :-- | :-- |
 | Steel conducting wires (`AU-SC-GZ`, `AU-SC-AC`) | `nothing` | `nothing` | The internal impedance of magnetic wire is not modeled |
-| A core sharing its layer with aluminium wires (3/4, 4/3) | `nothing` | `nothing` | Standards do not fix the wire arrangement |
-| Steel core under one aluminium layer (6/1, 6/7) | `nothing` | `nothing` | The layer's net helical current magnetizes the core |
-| Steel core under three aluminium layers (54/7) | derived | `nothing` | The core loss adds a few percent to the AC resistance |
+| A core sharing its layer with aluminum wires (3/4, 4/3) | `nothing` | `nothing` | Standards do not fix the wire arrangement |
+| Steel core under one aluminum layer (6/1, 6/7) | `nothing` | `nothing` | The layer's net helical current magnetizes the core |
+| Steel core under three aluminum layers (54/7) | derived | `nothing` | The core loss adds a few percent to the AC resistance |
 
 `core_magnetization = :neglect` returns the nonmagnetic values for the last two rows with a caveat: the GMR is then an upper bound and the AC resistance a lower bound. Published values show the size of what is neglected: single-layer ACSR GMRs are 15 % to several times smaller than the nonmagnetic value, depending on the current at which the publisher measured them.
 
