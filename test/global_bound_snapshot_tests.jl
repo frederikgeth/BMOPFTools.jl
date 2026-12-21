@@ -496,9 +496,13 @@ end
     @constraint(m, u * v <= 1)    # u and v also occur here: neither is a free slack
     snap = _GBX._qcqp_snapshot(m)
     box = _GBX._qcqp_box(snap)
-    part = _GBX._qcqp_partition(snap, box)
+    part = _GBX._qcqp_partition(snap, box; coverage=true)
     @test part.rank == 1 && part.nullity == 2
     @test part.unavoidable_unboxed == 1
+    # The bound does not ask for the diagnostic, and the split is the same.
+    fast = _GBX._qcqp_partition(snap, box)
+    @test fast.unavoidable_unboxed === nothing
+    @test fast.basic == part.basic && fast.nonbasic == part.nonbasic
     @test length(part.unboxed_nonbasic) == 1
     @test _gb_idx(snap, x) in part.nonbasic
     @test part.radius == Inf
