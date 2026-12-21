@@ -372,6 +372,19 @@ source_x1r1 = 4.0       # default source X1/R1
 length_normalized_share = 0.9
 length_leak_share_max = 0.5
 
+# Reference transformer units  (analysis/provenance/transformer_reference.jl)
+#
+# Opt-in: compare each transformer's impedance, X/R, losses and rating with the
+# reference units of one region (data/transformer_types.toml). With region = ""
+# (the default) nothing is checked. The impedance band also allows the IEC
+# 60076-1 delivery tolerance, which is not configurable.
+[provenance.transformer_reference]
+region = ""             # "AU-QLD", "AU-WA", "UK", "EU", "US", or "" for none
+series = []             # restrict to these series, in order of preference
+voltage_rtol = 0.03     # rated voltages within 3 % on both windings are compatible
+xr_band_factor = 2.0    # X/R band: the units' range divided and multiplied by this
+loss_tolerance = 0.15   # IEC 60076-1 Table 1 tolerance on a component loss
+
 # Switch-like (near-zero-impedance) line detection
 [provenance.switch_like]
 z_per_m = 1e-6          # Ω/m on all diagonals

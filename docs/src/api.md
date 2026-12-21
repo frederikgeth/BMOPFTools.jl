@@ -542,4 +542,4 @@ them. Every public name is listed either above or here.
   [`apply_scenario`](@ref), [`preview_scenario`](@ref), [`ScenarioPreview`](@ref),
   [`render_scenario`](@ref), [`clear_scenario_provenance`](@ref).
 - **Reference transformer units** ([Reference transformer units](@ref transformer-unit-reference)):
-  [`transformer_unit`](@ref), [`transformer_units`](@ref).
+  [`transformer_unit`](@ref), [`transformer_units`](@ref), [`match_transformer_unit`](@ref).

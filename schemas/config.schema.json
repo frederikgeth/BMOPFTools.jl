@@ -753,6 +753,41 @@
             }
           }
         },
+        "transformer_reference": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "region": {
+              "type": "string",
+              "default": "",
+              "description": "Region whose reference transformer units each transformer is compared with: a region of `transformer_units`, or an empty string to skip the comparison (the default). An unknown region is an error."
+            },
+            "series": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "default": 0.0
+              },
+              "default": [],
+              "description": "Restricts the comparison to these series of the region, in order of preference; empty uses every series of the region."
+            },
+            "voltage_rtol": {
+              "type": "number",
+              "default": 0.03,
+              "description": "A reference unit is compatible when both its rated voltages are within this fraction of the transformer's. 3 % separates 400, 415 and 433 V."
+            },
+            "xr_band_factor": {
+              "type": "number",
+              "default": 2.0,
+              "description": "The X/R band is the range of the reference units at the rating, divided and multiplied by this factor. It is a screening margin, not taken from a standard."
+            },
+            "loss_tolerance": {
+              "type": "number",
+              "default": 0.15,
+              "description": "A loss above the largest value of the reference units at the rating by more than this fraction is reported. The default is the IEC 60076-1 Table 1 tolerance on a component loss (+15 %)."
+            }
+          }
+        },
         "switch_like": {
           "type": "object",
           "additionalProperties": false,

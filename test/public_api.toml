@@ -150,6 +150,7 @@ exported = [
     "load_law_presets",
     "load_model_analysis",
     "manifest_to_dict",
+    "match_transformer_unit",
     "materialize_scenario",
     "merge_series_lines",
     "mix_zip",

@@ -18,6 +18,13 @@ const ENERGEX_PRINT_HALF_DIGIT_KA = 0.05
 # Loss tables are printed in whole watts; a derived value (90 % of a Tier 1
 # no-load loss, a linear interpolation) is rounded to the watt.
 const LOSS_PRINT_HALF_DIGIT_W = 0.5
+# Snohomish PUD prints fault currents to the ampere; the 120 V column was
+# computed from an impedance printed to 0.01 %, so its recomputation can differ
+# by half that digit: 0.005/1.78 of the current.
+const SNOPUD_120V_RTOL = 0.005 / 1.78
+# 10 CFR 431.196 prints efficiency to 0.01 %; rounding the derived losses to
+# the watt moves the recomputed half-load efficiency by less than half that.
+const CFR_PRINT_HALF_DIGIT_PERCENT = 0.005
 # ENWL ES322 Table 2 prints the 200 kVA load loss, which it says is the EU
 # linear interpolation, as 2015 W; the interpolation gives 2016.7 W.
 const ENWL_INTERPOLATION_RTOL = 1e-3
@@ -45,7 +52,7 @@ _xt_series_table(series, field) = Dict(Int(round(transformer_unit(id).s_rating_V
         @test sort(raw_ids) == ids
         series_ids = Set(s["id"] for s in _XT_RAW["series"])
         value_fields = ("s_rating_kVA", "ratios_V", "vector_group", "mounting",
-                        "uk_percent", "p0_W", "pk_W", "i0_percent", "taps",
+                        "uk_percent", "uk_half_percent", "p0_W", "pk_W", "i0_percent", "taps",
                         "lv_configuration", "mv_connection")
         for u in _XT_RAW["unit"]
             @test u["series"] in series_ids
@@ -159,6 +166,38 @@ _xt_series_table(series, field) = Dict(Int(round(transformer_unit(id).s_rating_V
         end
         # Why 25 kVA falls back: the Tier 1 load loss alone exceeds the 3.3 % impedance.
         @test t1pk[25] / 25e3 > transformer_unit("AU-QLD-3P-Dyn11-433V-25kVA").uk_pu
+    end
+
+    @testset "North American split-phase units" begin
+        na = transformer_units(series = "NA-1P-CT")
+        @test length(na) == 14
+        # Snohomish PUD table: (pad 240 V A, pad 120 V A, overhead 240 V A, overhead 120 V A).
+        printed_A = Dict(15 => (4808, 7006, 4032, 5876), 25 => (8013, 11677, 7440, 10843),
+                         37.5 => (10417, 14819, 10487, 14919), 50 => (14468, 20346, 14881, 20928),
+                         75 => (23496, 32749, 20161, 28101), 100 => (30864, 42719, 26882, 37207),
+                         167 => (50423, 68964, 40931, 55983))
+        # 10 CFR 431.196(a)(2), single-phase liquid-immersed, efficiency at 50 % load (%).
+        cfr = Dict(15 => 98.82, 25 => 98.95, 37.5 => 99.05, 50 => 99.11,
+                   75 => 99.19, 100 => 99.25, 167 => 99.33)
+        for id in na
+            u = transformer_unit(id)
+            S = u.s_rating_VA / 1e3
+            key = isinteger(S) ? Int(S) : S
+            pad = occursin("-PAD-", id)
+            A240, A120 = pad ? printed_A[key][1:2] : printed_A[key][3:4]
+            # The 240 V current is S / (240 V · uk); the 120 V current uses the
+            # half-winding impedance on the full rating at 120 V.
+            @test round(u.s_rating_VA / (240 * u.uk_pu)) == A240
+            @test u.s_rating_VA / (120 * u.uk_half_pu) ≈ A120 rtol=SNOPUD_120V_RTOL
+            # Total loss at half load reproduces the regulated efficiency.
+            eff = 100 * 0.5u.s_rating_VA / (0.5u.s_rating_VA + u.p0_W + u.pk_W / 4)
+            @test abs(eff - cfr[key]) <= CFR_PRINT_HALF_DIGIT_PERCENT
+            @test abs(u.p0_W - u.pk_W / 3) <= LOSS_PRINT_HALF_DIGIT_W + 1 / 3
+            @test u.frequency_Hz == 60.0
+            @test all(r -> r[2] == 240.0, u.ratios_V)
+            # The half winding has the higher impedance, as the test data show.
+            @test u.uk_half_pu > u.uk_pu
+        end
     end
 
     @testset "gates" begin

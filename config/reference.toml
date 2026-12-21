@@ -688,6 +688,36 @@ unit = "V"
 findings = ["I.PROV.DSS_DEFAULT_KV"]
 used_by = ["analyze", "provenance_analysis"]
 
+["provenance.transformer_reference.region"]
+effect = "Region whose reference transformer units each transformer is compared with: a region of `transformer_units`, or an empty string to skip the comparison (the default). An unknown region is an error."
+unit = ""
+findings = ["W.PROV.XFMR_Z_ATYPICAL", "W.PROV.XFMR_XR_ATYPICAL", "W.PROV.XFMR_LOSS_ATYPICAL", "I.PROV.XFMR_RATING_OFF_SERIES", "I.PROV.XFMR_REFERENCE_UNMATCHED"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.transformer_reference.series"]
+effect = "Restricts the comparison to these series of the region, in order of preference; empty uses every series of the region."
+unit = ""
+findings = ["W.PROV.XFMR_Z_ATYPICAL", "W.PROV.XFMR_XR_ATYPICAL", "W.PROV.XFMR_LOSS_ATYPICAL", "I.PROV.XFMR_RATING_OFF_SERIES", "I.PROV.XFMR_REFERENCE_UNMATCHED"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.transformer_reference.voltage_rtol"]
+effect = "A reference unit is compatible when both its rated voltages are within this fraction of the transformer's. 3 % separates 400, 415 and 433 V."
+unit = "1"
+findings = ["I.PROV.XFMR_REFERENCE_UNMATCHED"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.transformer_reference.xr_band_factor"]
+effect = "The X/R band is the range of the reference units at the rating, divided and multiplied by this factor. It is a screening margin, not taken from a standard."
+unit = "1"
+findings = ["W.PROV.XFMR_XR_ATYPICAL"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.transformer_reference.loss_tolerance"]
+effect = "A loss above the largest value of the reference units at the rating by more than this fraction is reported. The default is the IEC 60076-1 Table 1 tolerance on a component loss (+15 %)."
+unit = "1"
+findings = ["W.PROV.XFMR_LOSS_ATYPICAL"]
+used_by = ["analyze", "provenance_analysis"]
+
 ["provenance.switch_like.z_per_m"]
 effect = "Reports a line whose every linecode diagonal is below this."
 unit = "Ω/m"

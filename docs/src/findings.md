@@ -494,6 +494,23 @@ the table).
 | `I.PROV.DSS_DEFAULT_KV` | I | Components sitting exactly at `provenance.dss_defaults.basekv_v` or `kv_v` (defaults 115 kV and 12.47 kV, the OpenDSS `basekv`/`kv` defaults). Both are also real North American system voltages, so the value alone is not reported: the Finding requires that the case records an OpenDSS import or that another OpenDSS default fingerprint in this table matched (`detail["corroboration"]` says which). Unreported matches stay in the result as `default_voltage_matches`. Expected on a genuine 12.47 kV feeder; a strong sign of an unset `kv` where that voltage is not used. |
 | `I.PROV.DSS_DEFAULT_LENGTH` | I | A *minority* of lines (at most `provenance.dss_defaults.length_leak_share_max`, default 50 %) with length exactly 1.0 among varied lengths. (Universal 1.0 is detected as a deliberate length-normalized convention and reported in the convention statement instead.) |
 
+### Reference transformer units
+
+Raised only when `provenance.transformer_reference.region` names a region.
+Each `single_phase`, `center_tap`, `wye_delta` and `delta_wye` transformer is
+compared with the [reference units](@ref transformer-unit-reference) of that
+region that have its type, frequency and rated voltages: those at its rating,
+or else the nearest rating below and above. A value outside the band is not
+proof of an error. Check the value, its base and the declared region.
+
+| Code | Sev | Trigger & rationale |
+|---|---|---|
+| `W.PROV.XFMR_Z_ATYPICAL` | W | The impedance on the transformer's own rating lies outside the range of the units, widened by the IEC 60076-1 delivery tolerance (±10 % below 10 % impedance, ±7.5 % above). For `center_tap` the full-winding impedance (both legs in series) and, where the units state one, the half-winding impedance are checked separately (`detail["winding"]`). `detail` gives `value_pu`, `band_pu`, `units` and `nearest_unit`. |
+| `W.PROV.XFMR_XR_ATYPICAL` | W | X/R lies outside the range of the units divided and multiplied by `provenance.transformer_reference.xr_band_factor` (default 2). A resistance of zero is not checked. |
+| `W.PROV.XFMR_LOSS_ATYPICAL` | W | The load loss implied by the series resistance at rated current, or the no-load loss implied by `g_no_load` at rated voltage (`detail["loss"]`), exceeds the largest value of the units, scaled to the transformer's rating, by more than `provenance.transformer_reference.loss_tolerance` (default 15 %, the IEC 60076-1 tolerance on a component loss). A loss below the units is not reported: a better unit than the regulation requires is real. |
+| `I.PROV.XFMR_RATING_OFF_SERIES` | I | Transformers whose `s_rating` no compatible unit has; they are judged against the nearest ratings below and above. `detail["transformers"]` lists them. |
+| `I.PROV.XFMR_REFERENCE_UNMATCHED` | I | Transformers that no unit of the region can be compared with, by type, frequency (`meta.frequency`) or rated voltage (`provenance.transformer_reference.voltage_rtol`), or because a voltage or the rating is missing; they are not checked. `detail["reasons"]` gives the reason for each. |
+
 ### Control devices
 
 | Code | Sev | Trigger & rationale |

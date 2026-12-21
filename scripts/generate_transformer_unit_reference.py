@@ -27,7 +27,8 @@ FIGS = "assets/transformer_units"
 
 FIELD_LABEL = {
     "s_rating_kVA": "rating", "ratios_V": "voltage ratios", "vector_group": "vector group",
-    "mounting": "mounting", "uk_percent": "impedance", "p0_W": "no-load loss",
+    "mounting": "mounting", "uk_percent": "impedance",
+    "uk_half_percent": "half-winding impedance", "p0_W": "no-load loss",
     "pk_W": "load loss", "i0_percent": "no-load current", "taps": "taps",
     "lv_configuration": "secondary configuration", "mv_connection": "primary connection",
 }
@@ -71,8 +72,8 @@ def check_refs(data) -> list[str]:
             if key not in table:
                 errors.append(f"{u['id']}: {field} names undefined {ref}")
             used[kind].add(key)
-    # The gate sources are cited by the tests and the page, not by a unit field.
-    gate_sources = {"iec_60076_5", "gems_2012"}
+    # Gate sources are cited by the tests and assumptions, not by a unit field.
+    gate_sources = {"iec_60076_5", "gems_2012", "cfr_431_196"}
     for key in data["sources"]:
         if key not in used["source"] and key not in gate_sources:
             errors.append(f"source {key} is used by no unit")
@@ -85,17 +86,21 @@ def check_refs(data) -> list[str]:
 def series_section(series, units) -> list[str]:
     out = [f"### {series['id']}", "", series["description"], ""]
     three = all(u["phases"] == 3 for u in units)
-    head = ["Unit", "kVA", "kV", "Group" if three else "Group or secondary", "uk (%)",
-            "P0 (W)", "Pk (W)", "X/R", "I0 (%)", "Taps", "Mounting"]
+    half = any("uk_half_percent" in u for u in units)
+    head = ["Unit", "kVA", "kV", "Group" if three else "Group or secondary", "uk (%)"] + \
+        (["uk half (%)"] if half else []) + \
+        ["P0 (W)", "Pk (W)", "X/R", "I0 (%)", "Taps", "Mounting"]
     out += ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for u in units:
         col4 = u["vector_group"] if u["phases"] == 3 else \
             u.get("lv_configuration", "").replace("split_", "split ").replace("_", "-") or "—"
         row = [f"`{u['id']}`", fmt_num(u["s_rating_kVA"]), fmt_ratios(u["ratios_V"]), col4,
-               fmt_num(u["uk_percent"]), fmt_num(u["p0_W"]) if "p0_W" in u else "—",
+               fmt_num(u["uk_percent"])] + \
+              ([fmt_num(u["uk_half_percent"]) if "uk_half_percent" in u else "—"] if half else []) + \
+              [fmt_num(u["p0_W"]) if "p0_W" in u else "—",
                fmt_num(u["pk_W"]) if "pk_W" in u else "—", xr(u) or "—",
                fmt_num(u["i0_percent"]) if "i0_percent" in u else "—",
-               fmt_taps(u.get("taps")), u.get("mounting", "").replace("_", " ")]
+               fmt_taps(u.get("taps")) or "—", u.get("mounting", "").replace("_", " ")]
         out.append("| " + " | ".join(row) + " |")
     out.append("")
     # Basis of each field across the series, in field order.
@@ -139,6 +144,7 @@ def render(data) -> str:
         "```@docs",
         "transformer_units",
         "transformer_unit",
+        "match_transformer_unit",
         "```",
         "",
         "## Reading the tables",
@@ -146,7 +152,10 @@ def render(data) -> str:
         "Impedance `uk` is the short-circuit impedance at rated current on the "
         "principal tap, on the unit's own rating. `P0` and `Pk` are the no-load "
         "loss and the load loss at rated current, and `I0` the no-load current "
-        "in percent of rated current. Voltage ratios are rated primary/secondary "
+        "(magnetizing current) in percent of rated current. For a split-phase "
+        "unit, `uk half` is the impedance from the primary to one half of the "
+        "secondary with the other half open, on the unit's rating at the "
+        "half-winding voltage. Voltage ratios are rated primary/secondary "
         "voltages in kV, line to line for three-phase units; a unit offered at "
         "several primary voltages has the same parameters at each. Taps are "
         "off-circuit taps on the primary winding. The X/R column is derived, "
@@ -203,8 +212,8 @@ def render(data) -> str:
     out += [
         "## Not covered",
         "",
-        "- North American units (pole-mounted split-phase, pad-mounted three-phase) "
-        "and the US efficiency classes of 10 CFR 431.196 are not in the data.",
+        "- North American three-phase pad-mounted units and the three-phase "
+        "classes of 10 CFR 431.196 are not in the data.",
         "- Single-phase units of the UK and EU are not in the data. ENWL ES322 "
         "Table 1 gives their losses but no impedance.",
         "- Queensland losses rest on the EU proxy: the Australian MEPS tables "
