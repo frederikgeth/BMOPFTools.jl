@@ -1,6 +1,6 @@
 # BMOPF Network Summary: eu_tn_four_wire
 
-**Generated:** 2026-12-21 08:01:49  
+**Generated:** 2026-12-21 08:44:13  
 **Findings:** 0 errors · 0 warnings · 7 info  
 **Convention:** MV_5.8kV: no branch conductors represented; LV_231V: 4-wire; 1 grounding point(s); series-only line model
 
@@ -146,14 +146,14 @@ At each load's nominal voltage; losses, mutual coupling and neutral displacement
 
 **Inferred convention:** MV_5.8kV: no branch conductors represented; LV_231V: 4-wire; 1 grounding point(s); series-only line model
 
-| Voltage level | Wires | Buses with neutral |
-|---------------|-------|-------------------:|
-| MV_5.8kV | no branch conductors represented | 0 / 1 |
-| LV_231V | 4-wire | 3 / 3 |
+| Voltage level | Wires | Buses with a neutral terminal | Buses on a neutral conductor |
+|---------------|-------|------------------------------:|-----------------------------:|
+| MV_5.8kV | no branch conductors represented | 0 / 1 | 0 / 1 |
+| LV_231V | 4-wire | 3 / 3 | 3 / 3 |
 
 | Neutral grounding | Value |
 |-------------------|------:|
-| Buses with neutral | 3 |
+| Buses with a neutral terminal | 3 |
 | Neutral branches | 2 |
 | Grounding points | 1 |
 | Neutral sections | 1 |

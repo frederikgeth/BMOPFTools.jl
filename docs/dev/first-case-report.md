@@ -1,6 +1,6 @@
 # BMOPF Network Summary: case_development_example
 
-**Generated:** 2026-12-21 07:58:24  
+**Generated:** 2026-12-21 08:40:33  
 **Findings:** 0 errors · 1 warnings · 11 info  
 **Convention:** LV_230V: 4-wire; 1 grounding point(s); series-only line model
 
@@ -125,13 +125,13 @@ Farthest bus from the nearest supply boundary (declared line lengths; up to 10 z
 
 **Inferred convention:** LV_230V: 4-wire; 1 grounding point(s); series-only line model
 
-| Voltage level | Wires | Buses with neutral |
-|---------------|-------|-------------------:|
-| LV_230V | 4-wire | 4 / 4 |
+| Voltage level | Wires | Buses with a neutral terminal | Buses on a neutral conductor |
+|---------------|-------|------------------------------:|-----------------------------:|
+| LV_230V | 4-wire | 4 / 4 | 4 / 4 |
 
 | Neutral grounding | Value |
 |-------------------|------:|
-| Buses with neutral | 4 |
+| Buses with a neutral terminal | 4 |
 | Neutral branches | 3 |
 | Grounding points | 1 |
 | Neutral sections | 1 |
