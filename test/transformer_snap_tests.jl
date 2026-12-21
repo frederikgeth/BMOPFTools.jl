@@ -75,7 +75,7 @@ function _ts_snap(net; kw...)
 end
 
 const EU400 = "EU-548-T1-3P-Dyn-400V-400kVA"      # uk 4 %, Pk 4600 W, P0 430 W, taps ±5 %
-const QLD315 = "AU-QLD-3P-Dyn11-433V-315kVA"      # uk 4 %, Pk 3900 W, P0 360 W, i0 0.8 %
+const QLD315 = "AU-QLD-3P-Dyn11-433V-315kVA"      # uk 4 %, Pk 4460 W, P0 412 W, i0 0.8 %
 const NA25 = "NA-1P-CT-OH-120-240V-25kVA"         # uk 1.40 %, uk_half 1.92 %, Pk 227 W, P0 76 W
 
 @testset "Reference unit parameters" begin
@@ -95,10 +95,10 @@ const NA25 = "NA-1P-CT-OH-120-240V-25kVA"         # uk 1.40 %, uk_half 1.92 %, P
         @test !haskey(f, "b_no_load")          # EU 548/2014 states no no-load current
         @test f["tap_min"] ≈ 0.95 rtol=RTOL_IDENTITY
         @test f["tap_max"] ≈ 1.05 rtol=RTOL_IDENTITY
-        # No-load current 0.8 % with a loss component 360/315e3 = 0.114 %: the
-        # reactive part is √(0.008² − (360/315e3)²), and Q0 = 3·|b|·(433/√3)².
+        # No-load current 0.8 % with a loss component 412/315e3 = 0.131 %: the
+        # reactive part is √(0.008² − (412/315e3)²), and Q0 = 3·|b|·(433/√3)².
         q = transformer_unit_parameters(QLD315, _ts_dy(S=315e3, vf=11000.0, vt=433.0), "delta_wye").fields
-        @test q["b_no_load"] ≈ -sqrt(0.008^2 - (360 / 315e3)^2) * 315e3 * 3 / 433^2 rtol=RTOL_IDENTITY
+        @test q["b_no_load"] ≈ -sqrt(0.008^2 - (412 / 315e3)^2) * 315e3 * 3 / 433^2 rtol=RTOL_IDENTITY
         # A record passed directly gives the same as its id.
         @test transformer_unit_parameters(transformer_unit(EU400), _ts_dy(), "delta_wye").fields == f
     end
@@ -106,7 +106,7 @@ const NA25 = "NA-1P-CT-OH-120-240V-25kVA"         # uk 1.40 %, uk_half 1.92 %, P
     @testset "nameplate tests on the snapped primitive" begin
         a = cis(-2pi / 3)
         for (id, S, vf, vt, r, uk, p0, i0) in ((EU400, 400e3, 10000.0, 400.0, 4600 / 400e3, 0.04, 430.0, 0.0),
-                                                (QLD315, 315e3, 11000.0, 433.0, 3900 / 315e3, 0.04, 360.0, 0.008))
+                                                (QLD315, 315e3, 11000.0, 433.0, 4460 / 315e3, 0.04, 412.0, 0.008))
             t = _ts_dy(S=S, vf=vf, vt=vt)
             merge!(t, transformer_unit_parameters(id, t, "delta_wye").fields)
             nodes, Y = _TS.transformer_yprim(t, "delta_wye")

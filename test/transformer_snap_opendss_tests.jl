@@ -42,12 +42,12 @@ New Transformer.t1 phases=3 windings=2 ppm_antifloat=0
 ~ wdg=2 bus=lv.1.2.3.4 conn=wye kv=0.4 kva=400 %r=R2
 ~ xhl=XHL %noloadloss=$(100 * 430 / 400e3) %imag=0
 """, "[10, 0.4]"),
-        (QLD315, "delta_wye", _ts_dy(S=315e3, vf=11000.0, vt=433.0), 3900 / 315e3, 0.04, """
+        (QLD315, "delta_wye", _ts_dy(S=315e3, vf=11000.0, vt=433.0), 4460 / 315e3, 0.04, """
 New Circuit.c basekv=11 phases=3 bus1=hv.1.2.3
 New Transformer.t1 phases=3 windings=2 ppm_antifloat=0
 ~ wdg=1 bus=hv.1.2.3 conn=delta kv=11 kva=315 %r=R2
 ~ wdg=2 bus=lv.1.2.3.4 conn=wye kv=0.433 kva=315 %r=R2
-~ xhl=XHL %noloadloss=$(100 * 360 / 315e3) %imag=$(100 * sqrt(0.008^2 - (360 / 315e3)^2))
+~ xhl=XHL %noloadloss=$(100 * 412 / 315e3) %imag=$(100 * sqrt(0.008^2 - (412 / 315e3)^2))
 """, "[11, 0.433]"))
     for (id, sub, t, r, uk, deck, bases) in cases
         merge!(t, transformer_unit_parameters(id, t, sub).fields)

@@ -126,30 +126,34 @@ decades, and its owner does not always pay for them. Energy regulation
 therefore sets them: the European Union by maximum no-load and load losses
 for each rating (Regulation 548/2014, two tiers; [ref. 91](references.md#refs)), the United States
 by a minimum efficiency at half load (10 CFR 431.196; [ref. 92](references.md#refs)), and Australia
-by minimum efficiencies (the GEMS Determination referencing AS 2374.1.2;
-[ref. 93](references.md#refs)). The library does not yet hold the Australian efficiency table:
-its Australian units carry the EU Tier 1 limits as a labeled stand-in
-(assumption `au_losses_eu_tier1_proxy` on the
-[reference page](@ref transformer-unit-reference)), so their losses are not
-Australian regulatory values. Impedance, by
+by a minimum efficiency at half load (the GEMS Determination referencing
+AS 2374.1.2; [ref. 93](references.md#refs), its Table 1 reproduced in
+[ref. 97](references.md#refs)). Impedance, by
 contrast, is a system-design choice with no direct energy cost, so no
 regulation in the library fixes it.
 
 Two consequences follow for a reference unit. Its losses are firm where the
-library reads them from the regulation of its own region (the EU, UK and
-North American units), and they are the largest losses the regulation
+library reads them from the regulation of its own region (every unit with
+losses), and they are the largest losses the regulation
 permits: a reference unit is the least efficient unit a utility may buy, not
 the average of an installed fleet, which contains older units with higher
 losses and newer ones with lower. Its impedance is firm only where a utility
 specification states it; elsewhere it is a labeled assumption, recorded as
-such in the unit's `provenance`.
+such in the unit's `provenance`. An efficiency at half load fixes only the
+total loss ``P_0 + P_k/4``, so for the North American and Australian units
+the split between no-load and load loss, and the X/R that follows from it, is
+a labeled assumption: one third for North America, and the ratio of the EU
+Tier 1 limits at the same rating for Australia (assumption
+`au_losses_meps_half_load` on the
+[reference page](@ref transformer-unit-reference)).
 
 A load loss also depends on the winding temperature it is stated at. The EU
 and UK units state it at 75 °C, the reference temperature of IEC 60076-1
 ([ref. 62](references.md#refs)). The North American losses follow from an efficiency that
 10 CFR 431 defines at 55 °C and half load, so their resistance is that of a
 cooler winding, lower than the same unit's at 75 °C by the temperature
-coefficient of its conductor.
+coefficient of its conductor. The reference temperature of the Australian
+efficiencies is set in AS 2374.1.2 itself, which the library has not read.
 
 ## X/R ratio and rating
 
