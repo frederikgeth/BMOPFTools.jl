@@ -206,6 +206,11 @@
 # (magnetic wires, mixed layers, magnetized ACSR cores) with a caveat.
 # Read-only; conductor_wire_data returns a wire_data entry and writes nothing
 # into a case. No PSK claim, contract, Finding or JSON adapter.
+# Grid-code presets (data/grid_code_presets.toml, grid_code_presets /
+# grid_code_preset / voltage_limit_recipe) are supply-standard voltage limits and
+# inverter-standard default settings, each value with its basis; read-only
+# configuration data, not a scientific claim. No PSK claim, contract, Finding or
+# JSON adapter.
 # Inverter droop curves on the voltage window, priority guards and reactive-
 # priority evidence (PRs #683, #684, #692, #693, #694): the API
 # droop_window_restriction, the droop_pruning build option, the Findings

@@ -433,7 +433,8 @@ Off by default; enabled in the TOML `config` under `[augment.smart_ibr]`
 (`enabled = true`, `region = "Aus_A" | "Aus_B" | "Aus_C" | "NZ"`). For every
 `control_profile` that declares a `volt_var` or `volt_watt` sub-object, missing
 fields (breakpoints, limits, units, references) are filled from the selected
-AS/NZS 4777.2:2020 regional preset. A profile without the sub-object gets none,
+AS/NZS 4777.2:2020 regional preset (the values and their basis are in
+[Grid-code presets](@ref grid-code-reference)). A profile without the sub-object gets none,
 and fields already present are kept, so a study can pin individual breakpoints.
 Each fill is recorded with rule `AS_NZS_4777.2:2020_<region>_<law>_default`.
 
