@@ -13,7 +13,8 @@
 #     v_nominal_V         the nominal phase-to-neutral voltage the limits refer to;
 #     lv_min_pu, lv_max_pu  low-voltage limits, per unit of the nominal voltage;
 #     mv_min_pu, mv_max_pu  medium-voltage limits, per unit of the declared voltage;
-#     statistic           what the limit applies to, as the standard states it.
+#     statistic           what the low-voltage limit applies to;
+#     mv_statistic        what the medium-voltage limit applies to, where stated.
 #   inverter_settings (phase-to-neutral volts; fractions of rated apparent power):
 #     volt_var_breakpoints_V  [V1, V2, V3, V4];
 #     volt_var_q_limits       [at V4 (absorbing, ≤ 0), at V1 (supplying, ≥ 0)];
@@ -25,11 +26,12 @@
 
 schema = "bmopf-grid-code-presets/1"
 
-[sources.en50160_2010]
-citation = "EN 50160:2010, Voltage characteristics of electricity supplied by public electricity networks, 4.2.2 (low voltage) and 5.2.2 (medium voltage): supply voltage variations"
-kind = "standard"
-grade = "A"
-note = "Under normal operating conditions, 95 % of the 10-minute mean r.m.s. values of each period of one week within ±10 % of the nominal (LV) or declared (MV) voltage; all 10-minute means within +10 %/−15 % at LV."
+[sources.eci_en50160_2013]
+citation = "A. Klajn and M. Bątkiewicz-Pantuła, 'Application Note - Standard EN 50160: Voltage characteristics of electricity supplied by public electricity networks', ECI Publication Cu0147, issue 02, March 2013: Table 1 (low voltage, p. 17) and Table 6 (medium voltage)"
+url = "https://leonardo-energy.pl/wp-content/uploads/2016/07/EIM01201-Norma-EN-50160-ang..pdf"
+kind = "application_note"
+grade = "B"
+note = "Under normal operating conditions, over each week. LV: 95 % of the 10-minute mean r.m.s. values within ±10 % of the nominal voltage, all within +10 %/−15 %. MV: 99 % within ±10 % of the declared voltage, none beyond ±15 %. The standard itself was not read for this catalog."
 
 [sources.usda_rus_1724d_113]
 citation = "USDA Rural Utilities Service, Bulletin 1724D-113, citing ANSI C84.1-2011, Table 1: voltage ranges on a 120-volt base"
@@ -38,11 +40,12 @@ kind = "government_report"
 grade = "B"
 note = "Service voltage: Range A 114 to 126 V, Range B 110 to 127 V on 120 V. Range A is the design range; voltages in Range B should be infrequent and call for corrective action. Utilization-voltage minimums are lower (108 V Range A, 104 V Range B) and are not transcribed."
 
-[sources.powerlogic_lv_range]
-citation = "PowerLogic, 'LV Voltage Range and Implications' (article): from 2000 until 2022 the allowable supply range at the supply terminals in Australia was +10 % and −6 % about 230 V"
-url = "https://www.powerlogic.com.au/lv-voltage-range-and-implications/"
-kind = "article"
+[sources.elphick_2024_supply_voltage]
+citation = "S. Elphick, J. C. Knott, G. Drury, T. Langstaff and D. A. Robinson, 'Quantifying the Economic Impact of Supply Voltage Magnitude on Consumers', Energies 17(22), 5590, 2024, Section 2"
+url = "https://www.mdpi.com/1996-1073/17/22/5590"
+kind = "journal_article"
 grade = "B"
+note = "AS IEC 60038-2022: lower limit 230 V −10 % = 207 V; its predecessor AS 60038-2012: 230 V −6 % = 216 V. AS 61000.3.100, in most jurisdictions: 99th percentile 253 V (+10 %), 1st percentile 216 V (−6 %). The limits of the two current standards no longer align."
 
 [sources.jemena_ies_settings_2021]
 citation = "Jemena, Inverter Energy System Embedded Generators Protection Requirements and Settings Summary, effective 18 December 2021: Australia A volt-watt and volt-var response values (pp. 3 and 5)"
@@ -51,10 +54,6 @@ kind = "utility_publication"
 grade = "B"
 note = "The settings AS/NZS 4777.2:2020 sets for the Australia A parameter set: volt-watt 253 V 100 %, 260 V 20 %; volt-var 207 V 44 % supplying, 220 V and 240 V 0 %, 258 V 60 % absorbing, of rated apparent power."
 
-[assumptions.as61000_3_100_equals_supply_range]
-statement = "AS 61000.3.100's steady-state limits for 230 V low-voltage systems are 230 V +10 %/−6 % (216 V to 253 V), applied to the 99th and 1st percentiles of the 10-minute means (V99 % and V1 %)."
-basis = "The supply range Australia used before 2022 is +10 %/−6 % (powerlogic_lv_range); AS 61000.3.100 lists V1 %/V99 % survey analysis in Appendix D. The clause text of the standard (sold by Standards Australia) was not read for this catalog."
-
 [assumptions.as4777_region_b]
 statement = "The AS/NZS 4777.2:2020 Australia B default settings are volt-var 205, 220, 235, 255 V with 30 % supplying and 40 % absorbing, and volt-watt 250 V (100 %) to 260 V (20 %)."
 basis = "Carried from the package's earlier configuration. No source read prints the standard's Australia B table; Western Power's settings agree (corroboration western_power_4777_transition)."
@@ -62,6 +61,11 @@ basis = "Carried from the package's earlier configuration. No source read prints
 [assumptions.as4777_regions_c_nz]
 statement = "The AS/NZS 4777.2:2020 Australia C and New Zealand default settings are those in config/default.toml [augment.smart_ibr.regions]."
 basis = "Carried from the package's earlier configuration, which marked them 'verify'. No source read for this catalog prints them; the standard itself is sold by Standards Australia and Standards New Zealand."
+
+[corroboration.powerlogic_lv_range]
+citation = "PowerLogic, 'LV Voltage Range and Implications' (article): the supply range in Australia was +10 %/−6 % about 230 V from 2000 to 2022 and is ±10 % since AS IEC 60038 was updated in 2022; AS 61000.3.100 has not been updated since"
+url = "https://www.powerlogic.com.au/lv-voltage-range-and-implications/"
+supports = ["elphick_2024_supply_voltage"]
 
 [corroboration.sapn_inverter_settings]
 citation = "SA Power Networks, 'Solar inverter settings' (web page): volt-var and volt-watt response modes, Tables 3.7 and 3.6 of AS/NZS 4777.2:2020 for the Australia A region"
@@ -82,6 +86,11 @@ description = "EN 50160 supply voltage variation limits."
 id = "ANSI-C84.1"
 region = "US"
 description = "ANSI C84.1 service voltage ranges."
+
+[[series]]
+id = "AS-IEC-60038"
+region = "AU"
+description = "AS IEC 60038 low-voltage supply range."
 
 [[series]]
 id = "AS61000.3.100"
@@ -108,7 +117,9 @@ lv_max_pu = 1.10
 mv_min_pu = 0.90
 mv_max_pu = 1.10
 statistic = "95 % of the 10-minute means of each week"
-provenance = { v_nominal_V = "source:en50160_2010", lv_min_pu = "source:en50160_2010", lv_max_pu = "source:en50160_2010", mv_min_pu = "source:en50160_2010", mv_max_pu = "source:en50160_2010", statistic = "source:en50160_2010" }
+mv_statistic = "99 % of the 10-minute means of each week"
+note = "All 10-minute means within +10 %/−15 % at LV, and within ±15 % at MV."
+provenance = { v_nominal_V = "source:eci_en50160_2013", lv_min_pu = "source:eci_en50160_2013", lv_max_pu = "source:eci_en50160_2013", mv_min_pu = "source:eci_en50160_2013", mv_max_pu = "source:eci_en50160_2013", statistic = "source:eci_en50160_2013", mv_statistic = "source:eci_en50160_2013" }
 
 [[preset]]
 id = "ANSI_C84.1_RANGE_A"
@@ -133,14 +144,26 @@ note = "110 V and 127 V on the 120 V base."
 provenance = { v_nominal_V = "source:usda_rus_1724d_113", lv_min_pu = "source:usda_rus_1724d_113", lv_max_pu = "source:usda_rus_1724d_113", statistic = "source:usda_rus_1724d_113" }
 
 [[preset]]
+id = "AS_IEC_60038_2022"
+series = "AS-IEC-60038"
+kind = "voltage_limits"
+v_nominal_V = 230.0
+lv_min_pu = 0.90
+lv_max_pu = 1.10
+statistic = "supply voltage range; the source states no percentile"
+note = "207 V and 253 V. The 2012 edition's lower limit was 216 V (−6 %)."
+provenance = { v_nominal_V = "source:elphick_2024_supply_voltage", lv_min_pu = "source:elphick_2024_supply_voltage", lv_max_pu = "source:elphick_2024_supply_voltage", statistic = "source:elphick_2024_supply_voltage" }
+
+[[preset]]
 id = "AS61000.3.100"
 series = "AS61000.3.100"
 kind = "voltage_limits"
 v_nominal_V = 230.0
 lv_min_pu = 0.94
 lv_max_pu = 1.10
-statistic = "V1 % and V99 % of the 10-minute means"
-provenance = { v_nominal_V = "assumption:as61000_3_100_equals_supply_range", lv_min_pu = "assumption:as61000_3_100_equals_supply_range", lv_max_pu = "assumption:as61000_3_100_equals_supply_range", statistic = "assumption:as61000_3_100_equals_supply_range" }
+statistic = "1st percentile (V1 %) at the minimum, 99th percentile (V99 %) at the maximum"
+note = "Printed as 216 V and 253 V. Not updated to the ±10 % supply range of AS IEC 60038:2022."
+provenance = { v_nominal_V = "source:elphick_2024_supply_voltage", lv_min_pu = "source:elphick_2024_supply_voltage", lv_max_pu = "source:elphick_2024_supply_voltage", statistic = "source:elphick_2024_supply_voltage" }
 
 [[preset]]
 id = "AS4777.2_AUS_A"

@@ -13,7 +13,11 @@ const _GRID_CODE_PRESETS_PATH =
 const _GRID_CODE_SCHEMA = "bmopf-grid-code-presets/1"
 const _GRID_CODE_KINDS = ("voltage_limits", "inverter_settings")
 const _GRID_CODE_VOLTAGE_FIELDS = ("v_nominal_V", "lv_min_pu", "lv_max_pu", "mv_min_pu",
-                                   "mv_max_pu", "statistic")
+                                   "mv_max_pu", "statistic", "mv_statistic")
+# A preset's nominal voltage is declared for LV buses within this fraction of it,
+# the default tolerance of [augment.voltage_snap]. Buses of another nominal
+# (277 V beside ANSI's 120 V base) keep their own.
+const _GRID_CODE_NOMINAL_TOL = 0.10
 const _GRID_CODE_INVERTER_FIELDS = ("volt_var_breakpoints_V", "volt_var_q_limits",
                                     "volt_watt_breakpoints_V", "volt_watt_p_limits")
 const _GRID_CODE_TABLES = Dict{String,Any}()
@@ -78,6 +82,7 @@ function _grid_code_table(path::AbstractString = _GRID_CODE_PRESETS_PATH)
             lv_pu = haskey(e, "lv_min_pu") ? (Float64(e["lv_min_pu"]), Float64(e["lv_max_pu"])) : nothing,
             mv_pu = haskey(e, "mv_min_pu") ? (Float64(e["mv_min_pu"]), Float64(e["mv_max_pu"])) : nothing,
             statistic = get(e, "statistic", nothing),
+            mv_statistic = get(e, "mv_statistic", nothing),
             config_region = get(e, "config_region", nothing),
             volt_var_breakpoints_V = fl("volt_var_breakpoints_V"),
             volt_var_q_limits = fl("volt_var_q_limits"),
@@ -117,9 +122,9 @@ documents that agree with a value but do not define it).
 
 A `:voltage_limits` preset has `v_nominal_V`, `lv_pu` (low-voltage
 `(min, max)` per unit of the nominal voltage), `mv_pu` (medium voltage, per
-unit of the declared voltage, or `nothing`) and `statistic` (what the
-standard applies the limits to, such as 95 % of the 10-minute means of a
-week). The limits of a statistic are not hard limits on every instant; an
+unit of the declared voltage, or `nothing`), `statistic` (what the standard
+applies the low-voltage limits to, such as 95 % of the 10-minute means of a
+week) and `mv_statistic` (the same for medium voltage, or `nothing`). The limits of a statistic are not hard limits on every instant; an
 optimization that holds every bus within them at every period is stricter
 than the standard. [`voltage_limit_recipe`](@ref) writes them into an
 [`AugmentationRecipe`](@ref).
@@ -144,11 +149,17 @@ end
 `recipe` with the phase-to-neutral and phase-to-phase low-voltage bounds
 (`vpn_lv_pu`, `vpp_lv_pu`) and, where the preset states them, the
 medium-voltage bounds (`vpn_mv_pu`, `vpp_mv_pu`) of the `:voltage_limits`
-preset `id` (see [`grid_code_presets`](@ref)). Other fields are unchanged.
+preset `id` (see [`grid_code_presets`](@ref)). The low-voltage limits refer to
+the preset's nominal voltage, so unless `recipe` sets `v_declared_lv` itself,
+it becomes `v_nominal_V` for buses whose own nominal is within 10 % of it: a
+bus fed by a 250 V transformer gets 207 V to 253 V from `"EN50160"`. Other
+low-voltage buses take the per-unit limits on their own nominal, and a bus's
+explicit `v_declared` always wins. The manifest names the preset as the rule of
+the bounds it sets (`"grid_code:EN50160"`). Other fields are unchanged.
 
 # Example
 ```julia
-net′, manifest = augment_case(net; recipe = voltage_limit_recipe("AS61000.3.100"))
+net′, manifest = augment_case(net; recipe = voltage_limit_recipe("AS_IEC_60038_2022"))
 ```
 """
 function voltage_limit_recipe(id::Union{AbstractString,Symbol}; recipe::AugmentationRecipe = default_recipe())
@@ -156,9 +167,13 @@ function voltage_limit_recipe(id::Union{AbstractString,Symbol}; recipe::Augmenta
     p.kind === :voltage_limits || throw(ArgumentError(
         "grid-code preset '$id' is a $(p.kind) preset; voltage_limit_recipe needs a voltage_limits preset"))
     kw = Dict{Symbol,Any}(f => getfield(recipe, f) for f in fieldnames(AugmentationRecipe))
-    kw[:vpn_lv_pu] = p.lv_pu; kw[:vpp_lv_pu] = p.lv_pu
+    rule = "grid_code:$(p.id)"
+    kw[:vpn_lv_pu] = p.lv_pu; kw[:vpp_lv_pu] = p.lv_pu; kw[:lv_limit_rule] = rule
+    if recipe.v_declared_lv === nothing
+        kw[:v_declared_lv] = p.v_nominal_V; kw[:v_declared_lv_tol] = _GRID_CODE_NOMINAL_TOL
+    end
     if p.mv_pu !== nothing
-        kw[:vpn_mv_pu] = p.mv_pu; kw[:vpp_mv_pu] = p.mv_pu
+        kw[:vpn_mv_pu] = p.mv_pu; kw[:vpp_mv_pu] = p.mv_pu; kw[:mv_limit_rule] = rule
     end
     AugmentationRecipe(; kw...)
 end

@@ -3,7 +3,8 @@
 #
 # Expected values are the numbers the cited documents print, typed here in
 # their own units: ANSI C84.1 service voltages in volts on a 120 V base (USDA
-# RUS Bulletin 1724D-113, Table 1), EN 50160 ±10 %, and the Australia A
+# RUS Bulletin 1724D-113, Table 1), EN 50160 ±10 % (ECI Cu0147, Tables 1 and
+# 6), 207 V, 216 V and 253 V for Australia (Elphick et al. 2024, Section 2), and the Australia A
 # settings of AS/NZS 4777.2:2020 as Jemena's settings summary prints them.
 # The smart-IBR defaults in config/default.toml must equal the presets, so the
 # two copies cannot drift apart.
@@ -20,9 +21,10 @@ const AS61000_PRINTED_VOLT_ATOL = 0.5
 @testset "Grid-code presets" begin
     @testset "catalog" begin
         ids = grid_code_presets()
-        @test issorted(ids) && length(ids) == 8
+        @test issorted(ids) && length(ids) == 9
         @test grid_code_presets(kind = :voltage_limits) ==
-              ["ANSI_C84.1_RANGE_A", "ANSI_C84.1_RANGE_B", "AS61000.3.100", "EN50160"]
+              ["ANSI_C84.1_RANGE_A", "ANSI_C84.1_RANGE_B", "AS61000.3.100",
+               "AS_IEC_60038_2022", "EN50160"]
         @test grid_code_presets(kind = :inverter_settings, region = "AU-QLD") ==
               ["AS4777.2_AUS_A", "AS4777.2_AUS_B", "AS4777.2_AUS_C"]
         @test grid_code_presets(region = "NZ") == ["AS4777.2_NZ"]
@@ -39,6 +41,11 @@ const AS61000_PRINTED_VOLT_ATOL = 0.5
         @test isapprox(collect(b.lv_pu), [110, 127] ./ 120; rtol = GRID_CODE_PU_RTOL)
         en = grid_code_preset("EN50160")
         @test en.lv_pu == (0.90, 1.10) && en.mv_pu == (0.90, 1.10) && en.v_nominal_V == 230.0
+        # LV 95 %, MV 99 % of the weekly 10-minute means.
+        @test startswith(en.statistic, "95 %") && startswith(en.mv_statistic, "99 %")
+        @test a.mv_statistic === nothing
+        iec = grid_code_preset("AS_IEC_60038_2022")
+        @test isapprox(collect(iec.lv_pu) .* 230, [207, 253]; rtol = GRID_CODE_PU_RTOL)
         as = grid_code_preset("AS61000.3.100")
         @test isapprox(as.lv_pu[1] * 230, 216; atol = AS61000_PRINTED_VOLT_ATOL)
         @test isapprox(as.lv_pu[2] * 230, 253; atol = AS61000_PRINTED_VOLT_ATOL)
@@ -51,12 +58,15 @@ const AS61000_PRINTED_VOLT_ATOL = 0.5
 
     @testset "provenance" begin
         aa = grid_code_preset("AS4777.2_AUS_A")
-        # A utility's statement of the standard is grade B; EN 50160 itself is A.
+        # A document that restates a standard is grade B.
         @test all(b -> b.kind === :source && b.grade == "B", values(aa.provenance))
-        @test all(b -> b.grade == "A", values(grid_code_preset("EN50160").provenance))
+        for id in grid_code_presets(kind = :voltage_limits)
+            @test all(b -> b.kind === :source && b.grade == "B", values(grid_code_preset(id).provenance))
+        end
+        @test grid_code_preset("AS61000.3.100").corroboration == ["powerlogic_lv_range"]
         @test aa.corroboration == ["sapn_inverter_settings"]
         # Values no source read prints are labeled assumptions, grade C.
-        for id in ("AS61000.3.100", "AS4777.2_AUS_B", "AS4777.2_AUS_C", "AS4777.2_NZ")
+        for id in ("AS4777.2_AUS_B", "AS4777.2_AUS_C", "AS4777.2_NZ")
             @test all(b -> b.kind === :assumption && b.grade == "C",
                       values(grid_code_preset(id).provenance))
         end
@@ -86,8 +96,48 @@ const AS61000_PRINTED_VOLT_ATOL = 0.5
         @test r.apply_thermal == base.apply_thermal  # everything else unchanged
         e = voltage_limit_recipe("EN50160"; recipe = AugmentationRecipe(apply_thermal = true))
         @test e.vpn_mv_pu == e.vpp_mv_pu == (0.90, 1.10) && e.apply_thermal
+        @test r.v_declared_lv == 230.0 && r.lv_limit_rule == "grid_code:AS61000.3.100"
+        @test r.mv_limit_rule == base.mv_limit_rule && e.mv_limit_rule == "grid_code:EN50160"
+        # A declared voltage the caller set is kept, for every LV bus.
+        own = voltage_limit_recipe("EN50160"; recipe = AugmentationRecipe(v_declared_lv = 240.0))
+        @test own.v_declared_lv == 240.0 && own.v_declared_lv_tol === nothing
         @test_throws ArgumentError voltage_limit_recipe("AS4777.2_AUS_A")
         @test_throws ArgumentError voltage_limit_recipe("nope")
+    end
+
+    @testset "bounds refer to the preset's nominal voltage" begin
+        function bounds(id, v; declared = nothing, recipe = default_recipe())
+            bus() = Dict{String,Any}("terminal_names" => ["a", "b", "c", "n"],
+                                     "perfectly_grounded_terminals" => ["n"])
+            load = bus()
+            declared === nothing || (load["v_declared"] = declared)
+            net = Dict{String,Any}("bus" => Dict{String,Any}("src" => bus(), "b" => load),
+                "voltage_source" => Dict{String,Any}("s" => Dict{String,Any}("bus" => "src",
+                    "terminal_map" => ["a", "b", "c", "n"], "v_magnitude" => [v, v, v, 0.0],
+                    "v_angle" => [0.0, -2π / 3, 2π / 3, 0.0])),
+                "line" => Dict{String,Any}("l" => Dict{String,Any}("bus_from" => "src", "bus_to" => "b",
+                    "terminal_map_from" => ["a", "b", "c", "n"], "terminal_map_to" => ["a", "b", "c", "n"],
+                    "linecode" => "lc", "length" => 1.0)),
+                "linecode" => Dict{String,Any}("lc" => Dict{String,Any}(
+                    "R_series_$(i)_$(j)" => i == j ? 1e-4 : 0.0 for i in 1:4, j in 1:4)))
+            out, m = augment_case(net; recipe = voltage_limit_recipe(id; recipe))
+            b = out["bus"]["b"]
+            rules = Set(x.rule for x in m.entries if x.component_id == "b" &&
+                        x.field in ("vpn_min", "vpn_max", "vpp_min", "vpp_max"))
+            (vpn = [b["vpn_min"][1], b["vpn_max"][1]], vpp = [b["vpp_min"][1], b["vpp_max"][1]], rules = rules)
+        end
+        # A 250 V transformer secondary in a 230 V network: 216 V to 253 V,
+        # not −6 %/+10 % of 250 V.
+        x = bounds("AS61000.3.100", 250.0)
+        @test isapprox(x.vpn, [216, 253]; atol = AS61000_PRINTED_VOLT_ATOL)
+        @test isapprox(x.vpp, sqrt(3) .* x.vpn; rtol = GRID_CODE_PU_RTOL)
+        @test x.rules == Set(["grid_code:AS61000.3.100"])
+        @test isapprox(bounds("AS_IEC_60038_2022", 250.0).vpn, [207, 253]; rtol = GRID_CODE_PU_RTOL)
+        # 480Y/277 V under the 120 V preset: Range A's ±5 % of 277 V.
+        @test isapprox(bounds("ANSI_C84.1_RANGE_A", 277.0).vpn, 277 .* [114, 126] ./ 120;
+                       rtol = GRID_CODE_PU_RTOL)
+        # A bus's own declared voltage wins.
+        @test isapprox(bounds("EN50160", 250.0; declared = 240.0).vpn, [216, 264]; rtol = GRID_CODE_PU_RTOL)
     end
 
     @testset "loader rejects" begin
@@ -110,7 +160,7 @@ const AS61000_PRINTED_VOLT_ATOL = 0.5
                       "absorbing")
         @test rejects(s -> replace(s, "lv_max_pu = 1.10\nmv_min_pu" => "lv_max_pu = 0.99\nmv_min_pu"; count = 1),
                       "0 < min < 1 < max")
-        @test rejects(s -> replace(s, ", statistic = \"source:en50160_2010\" }" => " }"; count = 1),
+        @test rejects(s -> replace(s, ", mv_statistic = \"source:eci_en50160_2013\" }" => " }"; count = 1),
                       "without a basis")
     end
 end

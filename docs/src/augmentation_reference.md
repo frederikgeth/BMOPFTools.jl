@@ -182,7 +182,8 @@ is resolved per bus in priority order:
    `v_nom` to a standard level; never overrides an explicit value
 3. `AugmentationRecipe` fields `v_declared_lv` / `v_declared_mv` /
    `v_declared_hv`: a regional fallback (e.g. `v_declared_lv = 230.0` for
-   Europe/Australia)
+   Europe/Australia); `v_declared_lv_tol` limits the low-voltage one to buses
+   whose nominal is within that fraction of it
 4. `v_nom` from `voltage_level_analysis`: the last resort when none of
    the above is set
 
@@ -201,7 +202,8 @@ regardless of voltage level.
 
 #### Power-quality bounds
 
-Applied to all non-source buses. Percentage windows follow EN 50160:2010.
+Applied to all non-source buses. Percentage windows follow EN 50160:2010
+unless the recipe comes from [`voltage_limit_recipe`](@ref).
 
 | Bound | Level | Default (pu of `v_declared`) | Standard |
 |---|---|---|---|
