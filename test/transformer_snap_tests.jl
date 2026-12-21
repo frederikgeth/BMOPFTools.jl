@@ -92,7 +92,7 @@ const NA25 = "NA-1P-CT-OH-120-240V-25kVA"         # uk 1.40 %, uk_half 1.92 %, P
         @test f["x_series_to"] ≈ x / 2 * 0.4 rtol=RTOL_IDENTITY
         # Wye-side per-phase conductance: 430 W = 3·g·(400/√3)², g = 3·430/400².
         @test f["g_no_load"] ≈ 3 * 430 / 400^2 rtol=RTOL_IDENTITY
-        @test !haskey(f, "b_no_load")          # EU 548/2014 states no magnetizing current
+        @test !haskey(f, "b_no_load")          # EU 548/2014 states no no-load current
         @test f["tap_min"] ≈ 0.95 rtol=RTOL_IDENTITY
         @test f["tap_max"] ≈ 1.05 rtol=RTOL_IDENTITY
         # No-load current 0.8 % with a loss component 360/315e3 = 0.114 %: the
@@ -307,7 +307,7 @@ end
         @test rec["status"] == "snapped" && rec["unit"] == EU400 && rec["region"] == "EU"
         @test rec["mode"] == "fill_missing" && rec["rating_transfer"] === false
         @test rec["half_winding_rule"] === nothing
-        @test rec["fields_kept"] == Dict("b_no_load" => "the unit states no magnetizing current")
+        @test rec["fields_kept"] == Dict("b_no_load" => "the unit states no no-load current")
         @test rec["basis"]["pk_W"] == "source:eu_548_2014"
         @test rec["basis"]["uk_percent"] == "assumption:eu_customary_uk"
         # The manifest serializes.

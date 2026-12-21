@@ -246,13 +246,13 @@ function _snap_one!(t, entries, id, subtype, u, params, o, rule, note)
             # Replacing the shunt with half of the unit's branch would drop the
             # other component (EU units state no magnetizing current).
             kept["no_load"] = "an explicit no_load_shunt is kept: the unit states no " *
-                (haskey(f, "g_no_load") ? "magnetizing current" : "no-load loss") *
+                (haskey(f, "g_no_load") ? "no-load current" : "no-load loss") *
                 ", so replacing the shunt would drop that component"
         else
             replace_mode && haskey(t, "no_load_shunt") && write!("no_load_shunt", nothing)
             for k in ("g_no_load", "b_no_load")
                 if !haskey(f, k)
-                    kept[k] = "the unit states no $(k == "g_no_load" ? "no-load loss" : "magnetizing current")"
+                    kept[k] = "the unit states no $(k == "g_no_load" ? "no-load loss" : "no-load current")"
                 elseif replace_mode || !sup(k)
                     write!(k, f[k])
                 end
