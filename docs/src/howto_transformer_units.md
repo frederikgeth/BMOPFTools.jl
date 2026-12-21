@@ -163,6 +163,28 @@ secondary that is not interlaced) gives 2.53 %. A unit that states no
 half-winding impedance falls back to the interlaced split, and the record
 says so.
 
+## Bracket over plausible units
+
+When several units fit a transformer, the pass skips it as ambiguous rather
+than choose. To see whether the choice matters, run the case once with each
+end of the range: [`TransformerSnapEdit`](@ref) replaces the transformer data
+with the lowest- or highest-impedance compatible unit of a region, and
+[`run_case_sweep`](@ref) solves both.
+
+```julia
+low  = CaseScenario(name = "lowest uk",
+                    edits = [TransformerSnapEdit(region = "EU", pick = :lowest_uk)])
+high = CaseScenario(name = "highest uk",
+                    edits = [TransformerSnapEdit(region = "EU", pick = :highest_uk)])
+rows = run_case_sweep(net, [low, high]; solve = n -> solve_pf(n; optimizer = Ipopt.Optimizer))
+```
+
+At 400 kVA the EU Tier 1 and Tier 2 units have the same 4 % impedance, so
+the picks differ in load loss (4600 W and 3250 W). Unlike the pass, the edit
+always replaces the fields it writes, and each row's manifest records the unit
+chosen for each transformer. [Scenario edits](@ref scenario-edits) describes
+the edit in full.
+
 ## Check the result
 
 Two checks are worth running after a snap:

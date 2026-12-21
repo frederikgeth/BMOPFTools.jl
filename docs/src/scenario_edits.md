@@ -2,8 +2,8 @@
 
 This page is for you if you have a prepared case and want to study what
 happens when one physical assumption changes: the substation voltage, the
-load model, a load connection, the earthing, or which phase each customer is
-on. Each [`ScenarioEdit`](@ref) makes one such change on purpose and records
+load model, a load connection, the earthing, which phase each customer is
+on, or which transformer unit is installed. Each [`ScenarioEdit`](@ref) makes one such change on purpose and records
 it in a manifest. After reading the page you can choose an edit, preview what
 it will touch, apply it, and read the record it leaves.
 
@@ -28,6 +28,7 @@ that is the point of the study.
 | How much depends on loads being phase-to-neutral rather than phase-to-phase? | [`DeltaLoadEdit`](@ref) |
 | How do TT and multiple-earthed-neutral earthing compare? | [`GroundingEdit`](@ref) |
 | What spread of unbalance and neutral current do unknown customer phases cause? | [`ServicePhaseEdit`](@ref), swept over seeds |
+| Does my conclusion depend on which plausible transformer unit is installed? | [`TransformerSnapEdit`](@ref), with the lowest- and highest-impedance units |
 
 The keywords, defaults and eligibility rules of every edit are listed together
 in the [reference table](@ref scenario-edits-reference).
@@ -493,6 +494,50 @@ multi-terminal shunt), with a load law that differs between phases, or whose
 linecode is compiled from a line geometry are skipped under a rule and
 refused when named; the [reason codes](@ref "SCENARIO — scenario edits") say
 which.
+
+## Transformer reference-unit scenarios
+
+A case built from a utility's GIS often gives a transformer's rating and
+voltages but not its impedance or losses. [`augment_case`](@ref) can fill the
+gaps from a [reference unit](@ref transformer-unit-reference) of the region
+([how-to](@ref howto-transformer-units)), but several units of one region may
+fit the same nameplate: the EU Tier 1 and Tier 2 classes, or pole- and
+pad-mounted North American units. [`TransformerSnapEdit`](@ref) replaces the
+data of selected transformers with one chosen unit, so a sweep can test
+whether a result depends on that choice.
+
+- `pick = :lowest_uk` and `pick = :highest_uk` choose, among the units of
+  `region` that are compatible with each transformer (subtype, frequency,
+  voltages within `voltage_rtol`, and the rating), the one with the smallest
+  or largest impedance ``u_k``. Equal impedances are ordered by load loss.
+- `pick = :match` takes the unit that [`match_transformer_unit`](@ref) returns;
+  a transformer it finds ambiguous is skipped under a rule.
+- `unit` names the unit, for all selected transformers or per transformer.
+
+The edit always replaces: every field in `fields` (by default `"leakage"`
+and `"no_load"`; `"taps"` makes the tap an OPF decision) takes the unit's
+value, and fields the unit set supersedes, such as a lumped `r_series` or an
+explicit `no_load_shunt`, are removed. The old values stay in the manifest.
+
+```julia
+using JuMP, Ipopt
+low  = CaseScenario(name = "lowest uk",
+                    edits = [TransformerSnapEdit(region = "EU", pick = :lowest_uk)])
+high = CaseScenario(name = "highest uk",
+                    edits = [TransformerSnapEdit(region = "EU", pick = :highest_uk)])
+rows = run_case_sweep(net, [low, high]; solve = n -> solve_pf(n; optimizer = Ipopt.Optimizer))
+[r["manifest"]["edit_selections"][1]["choices"] for r in rows]
+```
+
+Each choice (the transformer as `"<subtype>/<id>"`, the unit, its ``u_k`` and
+whether its per-unit values were moved to another rating) is in the
+selection's `"choices"`, and the edited case records it under
+`meta.provenance.transformer_snap`. The two picks bound the impedance and, at
+equal impedance, the load loss among the candidates. They do not bound every
+quantity derived from them: at a low power factor the voltage drop follows
+the reactance, which is smaller in a unit with a larger resistance at the same
+``u_k``. A spread between the two rows is the spread over the library's units
+of the region, not over the units installed in the field.
 
 ## [References](@id scenario-refs)
 
