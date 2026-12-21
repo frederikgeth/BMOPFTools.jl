@@ -498,27 +498,22 @@ end
 # bus is low voltage and its galvanic section (lines and closed switches)
 # supplies loads, the supply transformer is not in the case. Pinning a busbar
 # can be the intended boundary (a measured busbar voltage), so this is a hint
-# naming the two scenario edits that model what lies upstream. A source behind
-# a Thevenin line (a linecode tagged as a source equivalent, as from_dss and
-# SourceImpedanceEdit write it) is not pinned on the busbar and is not reported;
-# neither is a source the edits cannot move (not three-phase, unresolved roles).
+# naming the two scenario edits that model what lies upstream. A source the
+# edits would not move is not reported: not three-phase, unresolved roles, or
+# already behind an impedance (a tagged Thevenin line as from_dss imports an
+# OpenDSS Vsource, or a previous source-moving edit).
 function _check_source_at_lv_busbar(net::Dict{String,Any}, findings::Vector{Finding},
                                     vl::AbstractDict)::Dict{String,Any}
     vmap = get(vl, "bus_voltage_map", Dict())
     buses = get(net, "bus", Dict())
-    linecodes = get(net, "linecode", Dict())
     roles = _index_roles(net)
     adj = Dict{String,Vector{String}}()
-    thevenin_buses = Set{String}()
     for kind in ("line", "switch"), (_, c) in get(net, kind, Dict())
         c isa AbstractDict || continue
         kind == "switch" && get(c, "open_switch", false) === true && continue
         a, b = get(c, "bus_from", nothing), get(c, "bus_to", nothing)
         a isa AbstractString && b isa AbstractString || continue
         push!(get!(adj, a, String[]), b); push!(get!(adj, b, String[]), a)
-        if kind == "line" && _is_source_equivalent_linecode(get(linecodes, get(c, "linecode", ""), nothing))
-            push!(thevenin_buses, a, b)
-        end
     end
     loads_at = Dict{String,Int}()
     for (_, ld) in get(net, "load", Dict())
@@ -529,9 +524,11 @@ function _check_source_at_lv_busbar(net::Dict{String,Any}, findings::Vector{Find
     for (sid, vs) in sort!(collect(get(net, "voltage_source", Dict())); by=first)
         vs isa AbstractDict || continue
         bid = get(vs, "bus", nothing)
-        bid isa AbstractString && haskey(buses, bid) && !(bid in thevenin_buses) || continue
+        bid isa AbstractString && haskey(buses, bid) || continue
         v = get(vmap, bid, nothing)
         v isa Real && _voltage_band(v) == "LV" || continue
+        # The edits' own eligibility: three-phase, resolved roles, and no
+        # impedance behind the source yet (provenance or a tagged Thevenin line).
         _, _, reason = _srcmove_eligibility(net, sid, vs, roles)
         reason === nothing || continue
         seen = Set([bid]); queue = [bid]; n_loads = 0

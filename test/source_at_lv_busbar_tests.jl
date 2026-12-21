@@ -28,6 +28,13 @@ _salb_feeder() = parse_bmopf(joinpath(@__DIR__, "data", "case_development", "fee
             out, _ = apply_scenario(net, edit)
             @test isempty(_salb_codes(out))
         end
+        # An OpenDSS import: the Vsource arrives behind its Thevenin line, which
+        # is why the source is not reported (the edits refuse it for that reason).
+        dss = from_dss(joinpath(@__DIR__, "data", "pf_comparison", "pf_3ph_line.dss"))
+        @test isempty(_salb_codes(dss))
+        _, mft = apply_scenario(dss, SourceImpedanceEdit(s_sc=1e6))
+        @test only(f for f in mft.edit_findings if f.code == "I.SCENARIO.EXCLUDED").detail["reason"] ==
+              "already_has_source_impedance"
         # A source at 10 kV feeding through its transformer.
         mv = parse_bmopf(joinpath(@__DIR__, "data", "profiler_systems", "eu_tn_four_wire.json"))
         @test isempty(_salb_codes(mv))
