@@ -642,15 +642,18 @@ function _md_provenance(r::SummaryReport, io::IO)
     zones = get(d, "earthing_zones", Any[])
     if !isempty(zones)
         println(io, "**Earthing system per galvanic zone:**\n")
-        println(io, "| Zone | Buses | Wires | Star point | Downstream earths | Likely system |")
-        println(io, "|------|------:|-------|------------|------------------:|---------------|")
+        println(io, "| Zone | Buses | Wires | Star point | Downstream earths | Neutral system | Likely system |")
+        println(io, "|------|------:|-------|------------|------------------:|----------------|---------------|")
         for z in zones
             vlab = isnan(z["nominal_v"]) ? "?" : _fmt_kv(z["nominal_v"])
             star = _star_earthing_label(z)
             println(io, "| $vlab | $(z["n_buses"]) | $(z["wires"]) | $star | " *
-                        "$(z["n_downstream_earths"]) | $(z["tag"]) |")
+                        "$(z["n_downstream_earths"]) | $(_neutral_system_label(z, zones)) | $(z["tag"]) |")
         end
         println(io)
+        any(z -> get(z, "neutral_system", nothing) isa AbstractString, zones) &&
+            println(io, "Rows are galvanic zones joined by phase conductors. Zones that share a neutral " *
+                        "system have their neutrals tied by return-only (neutral or earth) lines.\n")
     end
 
     pc = get(d, "powerio_conversion", Dict())
