@@ -297,6 +297,10 @@ records the clock number of a reference unit but does not reproduce it: the
 `delta_wye` model always makes the secondary lag by 30°, which matters only
 when the upstream bus has other sources.
 
+The [upstream-supply tutorial](@ref tutorial-upstream-supply) compares the
+pinned busbar with the supplied feeder on PV hosting capacity, unbalance,
+transformer loading and fault level, and sweeps the tap against the MV voltage.
+
 ## Voltage-dependent load laws
 
 [`LoadLawEdit`](@ref) assigns one of the engine's load laws to selected loads:
