@@ -5,7 +5,7 @@
 
 # [Reference transformer units](@id transformer-unit-reference)
 
-The 74 reference distribution-transformer units that [`transformer_unit`](@ref) returns, with the source or labeled assumption behind every value. Use this page to look up a unit's parameters or to check where a value comes from. Each unit is one rating of a unit that a utility purchase specification, a utility publication or a regulation class defines. A unit describes a plausible real transformer of its region, not the one installed in a given network. [`transformer_unit_parameters`](@ref) converts a unit's values to a transformer's own bases, and the opt-in pass 7 of [`augment_case`](@ref) writes them into matching transformers (see [Fill transformer data from reference units](@ref howto-transformer-units)).
+The 74 reference distribution-transformer units that [`transformer_unit`](@ref) returns, with the source or labeled assumption behind every value. Use this page to look up a unit's parameters or to check where a value comes from. Each unit is one rating of a unit that a utility purchase specification, a utility publication or a regulation class defines. A unit describes a plausible real transformer of its region, not the one installed in a given network. [`transformer_unit_parameters`](@ref) converts a unit's values to a transformer's own bases, and the opt-in pass 7 of [`augment_case`](@ref) writes them into matching transformers (see [Fill transformer data from reference units](@ref howto-transformer-units)). [Why distribution transformers differ](@ref transformer-types-explained) explains what sets the values and what a unit cannot tell you.
 
 ```@docs
 transformer_units

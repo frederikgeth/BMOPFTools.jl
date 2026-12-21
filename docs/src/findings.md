@@ -503,6 +503,12 @@ compared with the [reference units](@ref transformer-unit-reference) of that
 region that have its type, frequency and rated voltages: those at its rating,
 or else the nearest rating below and above. A value outside the band is not
 proof of an error. Check the value, its base and the declared region.
+[Why distribution transformers differ](@ref transformer-types-explained)
+explains how far a reference unit can stand in for an installed one, and
+[Fill transformer data from reference units](@ref howto-transformer-units)
+shows the check after a snap. The impedance is graded in three zones:
+
+![An impedance axis with five zones: inside the band of the reference units no finding, up to a factor of 1.5 beyond the band the transformer is listed, further out the warning](assets/transformer_units/check_bands.svg)
 
 | Code | Sev | Trigger & rationale |
 |---|---|---|

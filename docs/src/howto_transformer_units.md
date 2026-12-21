@@ -8,6 +8,11 @@ will select a set of [reference units](transformer_unit_reference.md), let
 [`augment_case`](@ref) write their values into the transformers that match
 one, and read back what it wrote and why.
 
+![The workflow: declare a region, match each transformer to the reference units of the region, check the case with analyze, and optionally snap matching transformers with augment_case](assets/transformer_units/workflow.svg)
+
+Matching and checking read the case and change nothing, so you can run them
+first; this page goes straight to the snap and checks afterwards.
+
 A snapped value describes a plausible unit of that region. It is not a
 measurement of the transformer installed in your network, and not every value
 of a unit comes from a document of its region: each one names either a source
@@ -28,6 +33,8 @@ The page uses the nameplate quantities of the
   a test report);
 - ``P_k``, the load loss at rated current, and ``P_0``, the no-load loss;
 - ``I_0``, the no-load current.
+
+![Per-phase equivalent circuit of a two-winding transformer record: a series impedance on each winding and a shunt branch across the to winding, with the formulas that turn the load loss, the impedance, the no-load loss and the no-load current into those fields](assets/transformer_units/nameplate_fields.svg)
 
 [From test report to transformer model](tutorial_transformer_tests.md) shows
 how these become the fields of a transformer record. A **region** is where
@@ -215,3 +222,7 @@ Two checks are worth running after a snap:
 - It does not set the vector group, the terminal mapping, or the grounding.
 - It never fills a field the unit does not state: a unit without a load loss
   gives no leakage, because its X/R is unknown.
+
+[Why distribution transformers differ](@ref transformer-types-explained)
+explains how utilities choose impedances, why losses are regulated, and what
+a reference unit cannot tell you.
