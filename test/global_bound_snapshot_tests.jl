@@ -6,7 +6,7 @@
 # code under test.
 
 using JuMP
-using SparseArrays: nonzeroinds, nonzeros, findnz, spzeros
+using SparseArrays: nonzeroinds, nonzeros, findnz, spzeros, sparse
 
 const _GBX = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
 
@@ -506,6 +506,39 @@ end
     @test length(part.unboxed_nonbasic) == 1
     @test _gb_idx(snap, x) in part.nonbasic
     @test part.radius == Inf
+end
+
+@testset "Global bound partition: the grouped retry makes an unboxed column basic" begin
+    # u − x_i == 0 for i = 1..8 with the x_i boxed and u not: u is in every
+    # row, each x_i in one, so the fill-reducing first QR takes the sparse
+    # x_i as the basis and leaves u nonbasic. The retry orders u first and
+    # each group for fill, and must make u basic at the same rank.
+    m = Model()
+    @variable(m, 0 <= x[1:8] <= 1)
+    @variable(m, u)
+    for i in 1:8
+        @constraint(m, u - x[i] == 0)
+    end
+    @constraint(m, u * x[1] <= 1)        # u is no free slack
+    snap = _GBX._qcqp_snapshot(m)
+    box = _GBX._qcqp_box(snap)
+    ju = _gb_idx(snap, u)
+    box.lo[ju], box.hi[ju] = -Inf, Inf   # keep u unboxed (propagation boxes it)
+    part = _GBX._qcqp_partition(snap, box)
+    @test [f["ordering"] for f in part.factorizations] == ["default", "grouped"]
+    @test part.rank == 8
+    @test ju in part.basic
+    @test all(f -> f["rank"] == 8 && f["seconds"] >= 0, part.factorizations)
+
+    # The order itself: a permutation that keeps the first group first, also
+    # when that group is everything or nothing.
+    A = sparse([Float64(i * j % 7 == 0) for i in 1:40, j in 1:60])
+    for nfirst in (0, 7, 60)
+        p = _GBX._gb_grouped_column_order(A, nfirst)
+        @test isperm(p) && length(p) == 60
+        @test all(q -> p[q] <= nfirst, 1:nfirst)
+    end
+    @test _GBX._gb_grouped_column_order(spzeros(0, 5), 2) == 1:5
 end
 
 @testset "Global bound snapshot: engine model (radial3_vmax, SI)" begin

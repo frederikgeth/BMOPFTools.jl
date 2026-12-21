@@ -1373,6 +1373,15 @@ function _qcqp_partition(snap::_QcqpSnapshot, box::_QcqpBox; coverage::Bool=fals
     A = SparseArrays.sparse(I, J, V, length(kept), n)
     active = setdiff(1:n, eliminated)
     pivot_tol = nothing          # SPQR's default rank tolerance unless raised below
+    qrs = Dict{String,Any}[]     # each factorization: ordering, tolerance, rank, seconds
+    function basic_columns(As, order, ordering; tol=nothing)
+        t = time()
+        out = _qr_basic_columns(As, order, ordering; tol=tol)
+        push!(qrs, Dict{String,Any}(
+            "ordering" => ordering == SparseArrays.SPQR.ORDERING_FIXED ? "grouped" : "default",
+            "tolerance" => tol, "rank" => out[1], "seconds" => time() - t))
+        return out
+    end
     order = vcat(filter(j -> !boxed[j], active), filter(j -> boxed[j], active))
     if size(A, 1) == 0
         basic = Int[]
@@ -1383,11 +1392,22 @@ function _qcqp_partition(snap::_QcqpSnapshot, box::_QcqpBox; coverage::Bool=fals
         scale = 1 ./ _row_maxabs(A)
         As = SparseArrays.spdiagm(0 => scale) * A[:, order]
         # A fill-reducing ordering first (cheap at feeder scale); if it leaves
-        # an unboxed column nonbasic, retry with the fixed order that puts the
-        # unboxed columns first.
-        rk, basic, pivots = _qr_basic_columns(As, order, SparseArrays.SPQR.ORDERING_DEFAULT)
+        # an unboxed column nonbasic, retry in an order that puts the unboxed
+        # columns first and is fill-reducing within each group (`grouped`,
+        # formed once; the order of the columns themselves gives a fill that
+        # can make the factorization take hours on a large model).
+        rk, basic, pivots = basic_columns(As, order, SparseArrays.SPQR.ORDERING_DEFAULT)
+        grouped = nothing
+        function grouped_columns(; tol=nothing)
+            if grouped === nothing
+                nunboxed = count(j -> !boxed[j], order)
+                g = _gb_grouped_column_order(As, nunboxed)
+                grouped = (As[:, g], order[g])
+            end
+            return basic_columns(grouped..., SparseArrays.SPQR.ORDERING_FIXED; tol=tol)
+        end
         if any(j -> !boxed[j], setdiff(active, basic))
-            rk, basic, pivots = _qr_basic_columns(As, order, SparseArrays.SPQR.ORDERING_FIXED)
+            rk, basic, pivots = grouped_columns()
         end
         # A basis with a small pivot is close to singular. Factorize again
         # with those pivots treated as zero, so that a later column takes the
@@ -1395,8 +1415,10 @@ function _qcqp_partition(snap::_QcqpSnapshot, box::_QcqpBox; coverage::Bool=fals
         # rank, and no more unboxed columns left nonbasic.
         if any(<(_GB_SMALL_PIVOT), pivots)
             unboxed_out(cols) = count(j -> !boxed[j], setdiff(active, cols))
-            for ordering in (SparseArrays.SPQR.ORDERING_DEFAULT, SparseArrays.SPQR.ORDERING_FIXED)
-                rk2, basic2, pivots2 = _qr_basic_columns(As, order, ordering; tol=_GB_SMALL_PIVOT)
+            for ordering in (:default, :grouped)
+                rk2, basic2, pivots2 = ordering === :default ?
+                    basic_columns(As, order, SparseArrays.SPQR.ORDERING_DEFAULT; tol=_GB_SMALL_PIVOT) :
+                    grouped_columns(; tol=_GB_SMALL_PIVOT)
                 if rk2 == rk && unboxed_out(basic2) <= unboxed_out(basic)
                     basic, pivots, pivot_tol = basic2, pivots2, _GB_SMALL_PIVOT
                     break
@@ -1425,6 +1447,7 @@ function _qcqp_partition(snap::_QcqpSnapshot, box::_QcqpBox; coverage::Bool=fals
     return (A=A, b=b, rows=[r.id for r in kept], rank=rk,
             nullity=length(active) - rk, active=active,
             basic=basic, nonbasic=nonbasic, small_pivots=small, pivot_tolerance=pivot_tol,
+            factorizations=qrs,
             eliminated=eliminated,
             eliminated_rows=[r.id for (k, r) in enumerate(eqs) if dropped[k]],
             unboxed_nonbasic=[j for j in nonbasic if !boxed[j]],
@@ -1462,6 +1485,27 @@ tied to the rest only through line-charging terms, and a smallest pivot of
 about 1e-2 once those columns are left out of the basis.
 """
 const _GB_SMALL_PIVOT = 1e-6
+
+# Column order for a sparse QR of `As` that keeps its first `nfirst` columns
+# ahead of the rest and orders each of the two groups to reduce fill: the
+# constrained COLAMD of SuiteSparse (CCOLAMD, through CHOLMOD) on the rows of
+# Asᵀ, i.e. on AsᵀAs. The QR then runs with the order fixed. Falls back to
+# the columns' own order if CHOLMOD reports a failure.
+function _gb_grouped_column_order(As::SparseArrays.SparseMatrixCSC, nfirst::Int)
+    n = size(As, 2)
+    (n == 0 || size(As, 1) == 0) && return collect(1:n)
+    At = SparseArrays.CHOLMOD.Sparse(SparseArrays.sparse(As'))
+    cmember = [j <= nfirst ? 0 : 1 for j in 1:n]
+    perm = Vector{Int}(undef, n)
+    ok = SparseArrays.LibSuiteSparse.cholmod_l_ccolamd(At, C_NULL, 0, cmember, perm,
+                                                        SparseArrays.CHOLMOD.getcommon(Int))
+    ok == 1 || return collect(1:n)
+    perm .+= 1
+    # CCOLAMD keeps the constraint sets in order; checked, since the QR's
+    # preference for the first group depends on it.
+    (isperm(perm) && all(q -> perm[q] <= nfirst, 1:nfirst)) || return collect(1:n)
+    return perm
+end
 
 # Runs `f` with BLAS on one thread and restores the previous thread count,
 # also when `f` throws. The sparse QR (SPQR) calls BLAS on many small frontal
