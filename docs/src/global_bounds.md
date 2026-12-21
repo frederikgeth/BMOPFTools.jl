@@ -139,7 +139,10 @@ The figure gives the same rows as questions, in the order to ask them.
 ![Five questions asked of a global-bound result from top to bottom, each with the action a matching answer leads to: no Lagrangian bound, read the Finding and add the missing limits or change the unsupported rows; a negative gap, solve with bound_relax_factor = 0 and check the candidate; a gap of at most 10⁻⁴, closed, check the candidate's feasibility; at least half of the gap is complementarity, solve again at tight solver tolerances; negative curvature reported, these multipliers cannot certify the point, use a global solver or a relaxation.](assets/global_bounds/flow_outcomes.svg)
 
 The threshold ``10^{-4}`` is the default of `solution.global_gap_rtol`; if
-you configured another value, read the table with it.
+you configured another value, read the table with it, and pass it as
+`gap_rtol` to [`BMOPFTools.bound_opf_global_optimum`](@ref) so that
+`I.GLOBAL.GAP_FROM_COMPLEMENTARITY` uses it too (the `global_bound` keyword
+of `solve_opf` uses the default).
 
 ## [Solver tolerances](@id global-bounds-tolerances)
 

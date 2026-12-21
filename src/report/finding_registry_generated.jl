@@ -3887,7 +3887,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="GLOBAL",
         catalogue_section="GLOBAL",
         section_title="global lower bounds",
-        meaning="The returned bound is the Lagrangian bound, its gap to the candidate's objective exceeds 10⁻⁴ of the objective's magnitude (the default `solution.global_gap_rtol`), and at least half of that gap is the complementarity term ``f(\\hat x) - L(\\hat x)``: multipliers left on limits that are not active, which an interior-point solver leaves in proportion to its tolerance. Tightening the solver tolerance (Ipopt `tol = 1e-10`, `bound_relax_factor = 0`) removes that part. The detail gives the Lagrangian gap, the complementarity and its share.",
+        meaning="The returned bound is the Lagrangian bound, its gap to the candidate's objective exceeds `gap_rtol` of the objective's magnitude (10⁻⁴ by default, the default of `solution.global_gap_rtol`), and at least half of that gap is the complementarity term ``f(\\hat x) - L(\\hat x)``: multipliers left on limits that are not active, which an interior-point solver leaves in proportion to its tolerance, and residuals of rows that carry a multiplier. Tightening the solver tolerances (for Ipopt, `BMOPFTools.GLOBAL_BOUND_IPOPT_OPTIONS`) removes that part. The detail gives the Lagrangian gap, the complementarity, its share and the threshold used.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

@@ -739,7 +739,9 @@ end
 
 # A gap larger than this fraction of the candidate's objective is open. The
 # value is the default of `solution.global_gap_rtol`, the threshold at which
-# `profile_solution` counts a supplied bound as closing the gap.
+# `profile_solution` counts a supplied bound as closing the gap, and the
+# default of the keyword `gap_rtol` of `bound_opf_global_optimum`, through
+# which a caller who configured another threshold passes it.
 const _GB_OPEN_GAP_RTOL = 1e-4
 
 # Complementarity must make up at least this share of an open Lagrangian gap
@@ -752,24 +754,29 @@ const _GB_COMPLEMENTARITY_SHARE = 0.5
 # and the price of the box (tech note, Section 4); the finding says that the
 # first part dominates an open gap. It needs the Lagrangian bound to be the
 # returned bound, because the decomposition does not describe the objective's
-# box bound.
-function _gb_complementarity_finding(terms, fstar, diagnostics)
+# box bound. The complementarity term is Σ yᵢ(gᵢ(x̂) − bᵢ) over the dualized
+# rows: multipliers on limits that are not active, and residuals of rows
+# that carry a multiplier (the quadratic equalities among them), so the
+# message names both and both tolerances.
+function _gb_complementarity_finding(terms, fstar, diagnostics;
+                                     gap_rtol::Float64=_GB_OPEN_GAP_RTOL)
     get(diagnostics, "bound_source", nothing) == "lagrangian" || return nothing
     comp = get(terms, "complementarity", nothing)
     lag = get(terms, "lagrangian_bound", nothing)
     (comp === nothing || lag === nothing || fstar === nothing) && return nothing
     (isfinite(comp) && isfinite(lag) && isfinite(fstar) && fstar != 0) || return nothing
     gap = fstar - lag
-    gap > _GB_OPEN_GAP_RTOL * abs(fstar) || return nothing
+    gap > gap_rtol * abs(fstar) || return nothing
     comp >= _GB_COMPLEMENTARITY_SHARE * gap || return nothing
     return _gb_finding(BMOPFTools.INFO, "I.GLOBAL.GAP_FROM_COMPLEMENTARITY",
         "The gap to the candidate ($(gap), relative $(gap / abs(fstar))) is mostly " *
         "complementarity ($(comp)): the solver left multipliers on limits that are " *
-        "not active, so the gap reflects the solver tolerance rather than the candidate. " *
-        "Solve again with a tighter tolerance (Ipopt `tol = 1e-10`, " *
-        "`bound_relax_factor = 0`) before reading the gap.";
+        "not active, or residuals on rows that carry a multiplier, so the gap reflects " *
+        "the solver tolerances rather than the candidate. Solve again with tighter " *
+        "tolerances (for Ipopt, `BMOPFTools.GLOBAL_BOUND_IPOPT_OPTIONS`: `tol = 1e-10`, " *
+        "`constr_viol_tol = 1e-10`, `bound_relax_factor = 0`) before reading the gap.";
         detail=Dict{String,Any}("lagrangian_gap" => gap, "complementarity" => comp,
-                                "share" => comp / gap))
+                                "share" => comp / gap, "gap_rtol" => gap_rtol))
 end
 
 # The bound on a snapshot the caller has taken; `t_snap` is the time the
@@ -779,9 +786,12 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
         multipliers=:solver, dense_limit::Int=4000,
         max_basic_size::Int=typemax(Int), max_workspace_bytes::Real=8 * 2.0^30,
         max_variables::Int=200, shift_attempts::Int=20,
-        negative_curvature_tolerance::Float64=1e-9, full_space::Symbol=:auto)
+        negative_curvature_tolerance::Float64=1e-9, full_space::Symbol=:auto,
+        gap_rtol::Float64=_GB_OPEN_GAP_RTOL)
     method in (:estimate, :verified) || throw(ArgumentError(
         "method must be :estimate or :verified, got $(repr(method))"))
+    (isfinite(gap_rtol) && gap_rtol >= 0) || throw(ArgumentError(
+        "gap_rtol must be finite and nonnegative, got $(gap_rtol)"))
     t0 = time() - t_snap
     t1 = time()
     # The verified path refuses oversized models before the exact box is built.
@@ -866,7 +876,7 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
     lb = res.lower_bound
     fstar = res.candidate_objective
     if res.status == :bounded
-        cf = _gb_complementarity_finding(res.terms, fstar, res.diagnostics)
+        cf = _gb_complementarity_finding(res.terms, fstar, res.diagnostics; gap_rtol)
         cf === nothing || push!(findings, cf)
     end
     # Exact difference, rounded up: with a verified lower bound and the

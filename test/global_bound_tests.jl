@@ -1316,6 +1316,46 @@ end
     @test r.diagnostics["bound_source"] == "objective_box"
     @test f === nothing
 
+    # The threshold is the keyword `gap_rtol`: at t = 10⁻⁵ the relative gap is
+    # 2.5·10⁻⁵, open against 10⁻⁵ and closed against the default 10⁻⁴; the
+    # detail records the value used.
+    r = _GBL._qcqp_lower_bound(snap; multipliers=[r.ref == c2 ? -1e-5 : something(r.dual, 0.0)
+                                                  for r in snap.rows])
+    f = _GBL._gb_complementarity_finding(r.terms, r.candidate_objective, r.diagnostics;
+                                         gap_rtol=1e-5)
+    @test f !== nothing && f.detail["gap_rtol"] == 1e-5
+    @test _GBL._gb_complementarity_finding(r.terms, r.candidate_objective, r.diagnostics) === nothing
+
+    # A residual on a dualized equality counts as complementarity too:
+    # min (x − 1/2)² s.t. x² = 1 from x = 1 has f = 1/4 and the multiplier 1/2
+    # on the row (2(x − 1/2) = 2yx), and L = x²/2 − x + 3/4 is convex with
+    # minimum 1/4 at x = 1. (The row boxes x to [−1, 1], where the objective
+    # alone goes down to 0, so the Lagrangian bound is the one returned.) At a
+    # candidate x̂ = 1 + δ, which misses the equality by 2δ + δ², by hand:
+    # f(x̂) = (1/2 + δ)², gap δ + δ², complementarity f(x̂) − L(x̂) =
+    # (x̂² − 1)/2 = δ + δ²/2, share (1 + δ/2)/(1 + δ). No limit is inactive
+    # here: the whole term is the equality's residual.
+    m = Model()
+    @variable(m, -10 <= x <= 10, start=1.0)
+    ceq = @constraint(m, x^2 == 1)
+    @objective(m, Min, (x - 0.5)^2)
+    _gb_solve!(m)
+    snap = _GBL._qcqp_snapshot(m)
+    δ = 2.0^-10
+    snap.primal[_gb_idx(snap, x)] = 1 + δ
+    for (i, rw) in enumerate(snap.rows)        # row values follow the candidate
+        snap.rows[i] = typeof(rw)(rw.id, rw.kind, rw.ref, rw.component, rw.lo, rw.hi,
+                                  rw.poly, nothing, rw.dual)
+    end
+    r = _GBL._qcqp_lower_bound(snap; multipliers=[rw.ref == ceq ? 0.5 : 0.0 for rw in snap.rows])
+    @test r.diagnostics["bound_source"] == "lagrangian"
+    @test _gb_tight(r.lower_bound, 0.25)
+    f = _GBL._gb_complementarity_finding(r.terms, r.candidate_objective, r.diagnostics)
+    @test f !== nothing && f.code == "I.GLOBAL.GAP_FROM_COMPLEMENTARITY"
+    @test f.detail["lagrangian_gap"] ≈ δ + δ^2 rtol=GB_ROUNDING_MARGIN_RTOL / δ
+    @test f.detail["complementarity"] ≈ δ + δ^2 / 2 rtol=GB_ROUNDING_MARGIN_RTOL / δ
+    @test f.detail["share"] ≈ (1 + δ / 2) / (1 + δ) rtol=GB_ROUNDING_MARGIN_RTOL / δ
+
     # Curvature, not complementarity: min x s.t. x² = 1 from x = 1 has gap 2
     # and zero complementarity.
     m = Model()
@@ -1347,6 +1387,16 @@ end
         f = only(filter(f -> f.code == "I.GLOBAL.GAP_FROM_COMPLEMENTARITY", b.findings))
         @test f.detail["share"] >= _GBL._GB_COMPLEMENTARITY_SHARE
         @test b.candidate_gap_relative > _GBL._GB_OPEN_GAP_RTOL
+        # The verified path reports it as well, and so does a call that tries
+        # the penalty route first; a threshold above the gap silences it.
+        bv = BMOPFTools.bound_opf_global_optimum(loose; method=:verified)
+        @test bv.status == :bounded && "I.GLOBAL.GAP_FROM_COMPLEMENTARITY" in codes(bv)
+        bf = BMOPFTools.bound_opf_global_optimum(loose; full_space=:always)
+        @test haskey(bf.diagnostics, "full_space")       # the route was tried
+        @test "I.GLOBAL.GAP_FROM_COMPLEMENTARITY" in codes(bf)
+        quiet = BMOPFTools.bound_opf_global_optimum(loose; gap_rtol=2 * b.candidate_gap_relative)
+        @test !("I.GLOBAL.GAP_FROM_COMPLEMENTARITY" in codes(quiet))
+        @test_throws ArgumentError BMOPFTools.bound_opf_global_optimum(loose; gap_rtol=-1.0)
         # Serialized with the rest of the result.
         d = BMOPFTools.global_bound_to_dict(b)
         @test "I.GLOBAL.GAP_FROM_COMPLEMENTARITY" in [x["code"] for x in d["findings"]]
