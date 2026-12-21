@@ -30,8 +30,8 @@ page measures it on one feeder in three models:
 
 The feeder is `test/data/case_development/feeder.json`, which ships with the
 package: four buses on one four-wire cable, two unbalanced loads of 3.9 kW
-each, and the EN 50160 phase-to-neutral window of 207–253 V on the buses that
-have customers. The cable is stretched from 200 m to 600 m so that voltage
+each, and the EN 50160 phase-to-neutral window of 207–253 V on the source bus
+and the buses that have customers. The cable is stretched from 200 m to 600 m so that voltage
 rise, not the 90 A cable rating, limits export. A three-phase PV system at
 the far end may export up to 30 kW per phase at unity power factor, and its
 negative cost makes the OPF export as much as the constraints allow. That
@@ -85,14 +85,24 @@ result:
 - the transformer loading, the source's apparent power over the rating. The
   source sits on the 11 kV side, so this includes the transformer's losses.
 - the short-circuit ratio (SCR) at the busbar, the busbar fault level over
-  the hosting capacity. The fault level is the IEC 60909 positive-sequence
-  closed form ``S''_k = 1/(u_k/S_r + 1/S''_{k,\text{MV}})`` from the unit's
-  nameplate and the grid's fault level, with the voltage factor ``c = 1``.
+  the hosting capacity. The fault level is the three-phase
+  ``S''_k = U_n^2/|Z_T + Z_Q|`` at the busbar's 400 V nominal voltage, in the
+  IEC 60909 manner: the transformer impedance ``Z_T`` from the unit's
+  ``r`` and ``x`` per unit on its rated 433 V, and the grid impedance
+  ``Z_Q`` from its 50 MVA at X/R 10, referred to 433 V by the rated ratio.
+  The voltage and transformer correction factors are taken as 1.
 
 ```@example upstream
 const V_MAX = 253.0
 const FEEDER = ("source", "near", "joint", "far")   # the LV buses
-const UK = transformer_unit(choice["unit"]).uk_pu
+const UNIT = transformer_unit(choice["unit"])
+const U_N = 400.0                         # busbar nominal line-to-line voltage [V]
+function fault_level(s_sc_mv)             # three-phase S''k at the busbar [VA]
+    u_rt = UNIT.ratios_V[1][2]            # rated secondary, 433 V
+    z_t = (UNIT.r_pu + im * UNIT.x_pu) * u_rt^2 / UNIT.s_rating_VA
+    z_q = isfinite(s_sc_mv) ? u_rt^2 / s_sc_mv * (1 + 10im) / abs(1 + 10im) : 0im
+    U_N^2 / abs(z_t + z_q)
+end
 vph(r, b, t) = complex(r["bus"][b][t]["vr"], r["bus"][b][t]["vi"]) -
                complex(r["bus"][b]["n"]["vr"], r["bus"][b]["n"]["vi"])
 function vuf(r, b)
@@ -115,7 +125,7 @@ function study(net; s_sc_mv = Inf)
     cable >= 0.99 && push!(binding, "cable rating")
     s_src / s_r >= 0.99 && push!(binding, "transformer rating")
     tx !== nothing && get(tx, "tap_binding", false) === true && push!(binding, "tap range")
-    s_k = isfinite(s_r) ? 1 / (UK / s_r + 1 / s_sc_mv) : Inf
+    s_k = isfinite(s_r) ? fault_level(s_sc_mv) : Inf
     tap = tx !== nothing && haskey(tx, "tap") ? tx["tap"] :
           isfinite(s_r) ? net["transformer"]["delta_wye"]["upstream_grid"]["tap"] : NaN
     (; status = r["termination_status"], p, vmax, binding = join(binding, " + "),
@@ -152,7 +162,9 @@ Two quantities exist only in models B and C: the transformer loading and
 the busbar fault level behind the SCR. Here the loading stays well below the
 rating, so the transformer constrains this feeder through its impedance and
 tap, not its rating. The 50 MVA grid lowers the busbar fault level only a
-little, because the transformer's ``u_k`` of 4 % on 100 kVA dominates it. In
+little, because the transformer's ``u_k`` of 4 % on 100 kVA dominates it.
+The unit's rated 433 V is above the 400 V busbar, so the fault level at the
+busbar's own voltage is below the unit's nameplate figure ``S_r/u_k``. In
 model A the fault level is infinite, so the SCR is too, and any
 grid-strength argument about inverters made from that model is empty.
 
