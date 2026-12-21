@@ -289,8 +289,17 @@ function _gb_full_space_bound(snap::_QcqpSnapshot, box::_QcqpBox;
     absAtA = absAh' * absAh
     hscale = maximum(abs, SparseArrays.nonzeros(H); init=0.0)
     hscale = (hscale > 0 && isfinite(hscale)) ? hscale : 1.0
-    boxed = [isfinite(box.lo[j]) && isfinite(box.hi[j]) for j in 1:n]
-    ρ = [boxed[j] ? max(abs(box.lo[j] - x[j]), abs(box.hi[j] - x[j])) * (1 + _gamma(2)) : Inf
+    # Inert coordinates: no stored term of the Lagrangian (no linear term, no
+    # curvature entry) and no affine equality. Their rows and columns of the
+    # penalized Hessian and their gradient entries are exactly zero for every
+    # weight, so they are kept with a zero radius whatever their box (as in
+    # the basis elimination, `_qcqp_basis_lower_bound`).
+    inert = [qC[j] == 0 && isempty(SparseArrays.nzrange(Hcnt, j)) &&
+             isempty(SparseArrays.nzrange(Ah, j)) for j in 1:n]
+    diag["inert_coordinates"] = count(inert)
+    boxed = [inert[j] || (isfinite(box.lo[j]) && isfinite(box.hi[j])) for j in 1:n]
+    ρ = [inert[j] ? 0.0 :
+         boxed[j] ? max(abs(box.lo[j] - x[j]), abs(box.hi[j] - x[j])) * (1 + _gamma(2)) : Inf
          for j in 1:n]
 
     # Every weight gives a valid bound, so the largest is kept; the loop stops

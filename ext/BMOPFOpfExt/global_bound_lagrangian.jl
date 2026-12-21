@@ -419,7 +419,15 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
     # solve of a zero right-hand side), so Z's column is the unit vector and
     # the elimination error does not depend on that coordinate.
     zeroN = diff(Ns.colptr) .== 0
-    unboxed = [!(isfinite(box.lo[j]) && isfinite(box.hi[j])) for j in K]
+    # Inert coordinates: in no retained affine row, and with no stored term of
+    # the Lagrangian (no linear term, no curvature entry). Their entries of
+    # the reduced gradient and of M are exactly zero, so they contribute
+    # nothing whatever their range: they need no radius, and a missing or
+    # overflowing box on them costs nothing. Decided structurally, so an
+    # exact cancellation never counts as inert.
+    inert = [zeroN[c] && qC[K[c]] == 0 && isempty(SparseArrays.nzrange(Hcnt, K[c]))
+             for c in 1:k]
+    unboxed = [!inert[c] && !(isfinite(box.lo[K[c]]) && isfinite(box.hi[K[c]])) for c in 1:k]
     coupled_unboxed = [K[c] for c in 1:k if unboxed[c] && !zeroN[c]]
     isempty(coupled_unboxed) || return unboxed_out(coupled_unboxed,
         "and it occurs in a retained affine equality: the estimate accepts unboxed " *
@@ -433,8 +441,8 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
     T = zeros(r, k)
     # Per-coordinate radius of w over the box (the anchor keeps the
     # candidate's nonbasic part). Infinite on accepted unboxed coordinates.
-    ρw = [max(abs(box.lo[j] - x0[j]), abs(box.hi[j] - x0[j])) for j in K] .*
-         (1 + _gamma(2))
+    ρw = [inert[c] ? 0.0 : max(abs(box.lo[K[c]] - x0[K[c]]), abs(box.hi[K[c]] - x0[K[c]]))
+          for c in 1:k] .* (1 + _gamma(2))
     Rw = LinearAlgebra.norm(ρw) * (1 + _gamma(k + 2))
     # The radius over the boxed coordinates alone (diagnostic), and ρw with
     # the unboxed entries zeroed for the products whose other factor is
@@ -580,7 +588,10 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
     reduced = 0.0
     εmax = 0.0
     worst = (Inf, Int[], Float64[])
+    nblocks = 0
     for c in blocks
+        all(q -> inert[q], c) && continue          # exactly zero form, see `inert`
+        nblocks += 1
         Mc = LinearAlgebra.Symmetric(M[c, c])
         ev = LinearAlgebra.eigen(Mc, 1:1)
         λb = ev.values[1]
@@ -611,9 +622,9 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
         εmax = max(εmax, εb)
         λb < worst[1] && (worst = (λb, c, ev.vectors[:, 1]))
     end
-    reduced = reduced * (1 + _gamma(length(blocks) + 1)) - (length(blocks) + 1) * _ETA
-    k > 0 && (λc = worst[1])
-    if k > 0 && λc < 0
+    reduced = reduced * (1 + _gamma(nblocks + 1)) - (nblocks + 1) * _ETA
+    nblocks > 0 && (λc = worst[1])
+    if nblocks > 0 && λc < 0
         # Where the negative curvature lives: largest entries of Z v.
         # Z v from T directly, without forming the block's basis columns.
         cw, vw = worst[2], worst[3]
@@ -693,6 +704,7 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
 
     diag["radius"] = Rboxed
     any(unboxed) && (diag["unboxed_nonbasic_accepted"] = [snap.names[K[c]] for c in 1:k if unboxed[c]])
+    diag["inert_coordinates"] = count(inert)
     diag["affine_error_radius"] = E
     diag["reduced_gradient_norm"] = nZg
     diag["dualized_rows"] = nd

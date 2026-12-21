@@ -825,6 +825,58 @@ end
     @test b.candidate_gap_relative > 1                # loose, as stated
 end
 
+@testset "Global bound: inert coordinates need no radius" begin
+    # A variable w added after the build that occurs in no row the bound
+    # keeps and in no term of the Lagrangian contributes exactly zero, so
+    # the bound must equal the bound of the model without it, whatever its
+    # box: wide enough that its radius overflows Float64 (2^1200), not
+    # boxed by its row (2^-1060 w² ≤ 2^1000), or free. The verified bound
+    # (exact arithmetic) is the independent reference. A w with a linear
+    # objective term is not inert: unbounded, the bound is refused.
+    function with_w(kind)
+        ctx = build_opf_model(_gb_case("radial3_vmax.json"); optimizer=Ipopt.Optimizer)
+        m = opf_model(ctx)
+        if kind != :none
+            w = @variable(m, base_name = "w")
+            kind == :wide && @constraint(m, 2.0^-600 * w^2 <= 2.0^600)
+            kind == :open && @constraint(m, 2.0^-1060 * w^2 <= 2.0^1000)
+            kind == :linear && @objective(m, Min, objective_function(m) + 1e-12 * w)
+        end
+        for (k, v) in SOLVER_TIGHT
+            set_attribute(m, k, v)
+        end
+        optimize_opf!(ctx)
+        return ctx
+    end
+    ref = BMOPFTools.bound_opf_global_optimum(with_w(:none))
+    @test ref.diagnostics["inert_coordinates"] == 0
+    for kind in (:wide, :open, :free)
+        ctx = with_w(kind)
+        b = BMOPFTools.bound_opf_global_optimum(ctx)
+        bv = BMOPFTools.bound_opf_global_optimum(ctx; method=:verified)
+        @test b.status == :bounded && bv.status == :bounded
+        @test b.diagnostics["bound_source"] == "lagrangian"
+        @test b.diagnostics["inert_coordinates"] == 1
+        @test isempty(b.findings)
+        @test isapprox(b.lower_bound, ref.lower_bound;
+                       rtol=GLOBAL_OPTIMALITY_GAP_RTOL, atol=GLOBAL_OPTIMALITY_GAP_ATOL)
+        @test isapprox(b.lower_bound, bv.lower_bound;
+                       rtol=GLOBAL_OPTIMALITY_GAP_RTOL, atol=GLOBAL_OPTIMALITY_GAP_ATOL)
+        back = JSON3.read(JSON3.write(BMOPFTools.global_bound_to_dict(b)), Dict{String,Any})
+        @test back["diagnostics"]["inert_coordinates"] == 1
+        # The penalty route keeps such a coordinate with a zero radius.
+        bf = BMOPFTools.bound_opf_global_optimum(ctx; full_space=:always)
+        @test bf.status == :bounded
+        @test bf.diagnostics["elimination"] == "full_space"
+        @test bf.diagnostics["inert_coordinates"] == 1
+        @test isapprox(bf.lower_bound, bv.lower_bound;
+                       rtol=GLOBAL_OPTIMALITY_GAP_RTOL, atol=GLOBAL_OPTIMALITY_GAP_ATOL)
+    end
+    b = BMOPFTools.bound_opf_global_optimum(with_w(:linear))
+    @test b.status == :indeterminate
+    @test "W.GLOBAL.UNBOXED_COORDINATE" in Set(f.code for f in b.findings)
+end
+
 @testset "Global bound: serialization" begin
     ctx = _gb_engine(_gb_case("radial3_vmax.json"); per_unit=true)
     b = BMOPFTools.bound_opf_global_optimum(ctx)
