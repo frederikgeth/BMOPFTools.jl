@@ -10,7 +10,7 @@ Steps:
 
 1. `solve_opf` with Ipopt and `OpfScaling(:zonal_ampacity)`, as the ScalingOPF
    benchmark runs do.
-2. `project_solution` pins every generator to its solved setpoint;
+2. `project_solution` pins every generator and IBR to its solved setpoint;
    `dispatch_as_loads` turns each pinned device into a negative constant-power
    load. Tellegen's power flow does not accept generator or IBR injections.
 3. Delete `v_nom` from the constant-power loads. Tellegen reads a load's
@@ -43,6 +43,7 @@ function main(case::AbstractString, out::AbstractString)
     snap = dispatch_as_loads(project_solution(net, res))
     meta = snap["_meta"]["dispatch_as_loads"]
     println("pinned as loads: ", length(meta["converted"]), "; skipped: ", length(meta["skipped"]))
+    isempty(meta["skipped"]) || error("devices left unpinned: ", join(meta["skipped"], ", "))
     delete!(snap, "_meta")
     for comp in ("generator", "ibr")
         isempty(get(snap, comp, Dict())) && delete!(snap, comp)

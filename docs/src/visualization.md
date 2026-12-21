@@ -169,7 +169,8 @@ file, 89 line sections carry their rated current to within one part per
 million and five phase-to-neutral voltages sit at the 216 V lower bound; the
 largest excess over a rating is five parts per billion. Tellegen checks the
 solution against the same declared limits, so a value a solver tolerance past
-its bound is listed as a violation. The top line carries 250.0000011 A against
+its bound is listed as a violation. The line from the search example,
+the first LV section out of its transformer, carries 250.0000011 A against
 an `i_max` of 250 A, which Tellegen reports as 100.0 % and over its rating. Read
 such a list as "where the optimum is constrained", and look for values clearly
 beyond a limit before treating an issue as a violation.
