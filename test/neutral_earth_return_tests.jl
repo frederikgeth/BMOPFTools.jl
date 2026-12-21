@@ -120,6 +120,16 @@ _ner_findings(net) = [f for f in analyze(net).findings if f.code == _NER_CODE]
             "x_series_from" => 40.0, "x_series_to" => 0.01)))
         @test only(_ner_findings(net)).detail["buses"] == ["f0", "f1", "f2"]
 
+        # A multi-terminal shunt on the neutral (a grounding bank) is not
+        # assessed by the scalar earthing observation and may carry the
+        # return conductively, so the section is not judged.
+        bank = _ner_witness()
+        bank["shunt"]["zz"] = Dict{String,Any}("bus" => "f0", "terminal_map" => ["1", "2", "3", "4"],
+            "G_1_1" => 1.0, "G_2_2" => 1.0, "G_3_3" => 1.0, "G_4_4" => 3.0,
+            "G_1_4" => -1.0, "G_4_1" => -1.0, "G_2_4" => -1.0, "G_4_2" => -1.0,
+            "G_3_4" => -1.0, "G_4_3" => -1.0)
+        @test isempty(_ner_findings(bank))
+
         # A section with no earth is a floating neutral, not this finding.
         floating = _ner_witness()
         delete!(floating, "shunt")
@@ -143,5 +153,8 @@ _ner_findings(net) = [f for f in analyze(net).findings if f.code == _NER_CODE]
         @test [e["bus"] for e in f["detail"]["electrodes"]] == ["f0", "f1", "f2"]
         sections = doc["results"]["provenance"]["grounding"]["earth_return_only_sections"]
         @test only(sections)["buses"] == ["f0", "f1", "f2"]
+        # The key is present, and empty, when nothing is flagged.
+        quiet = analyze(_ner_witness(bonded=true)).results[:provenance]["grounding"]
+        @test quiet["earth_return_only_sections"] == []
     end
 end

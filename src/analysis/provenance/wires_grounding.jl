@@ -222,6 +222,7 @@ function _grounding_analysis(net::Dict{String,Any},
         res["n_grounding_points"]  = 0
         res["n_neutral_components"] = 0
         res["n_floating"]          = 0
+        res["earth_return_only_sections"] = Dict{String,Any}[]
         return res
     end
     nbus_set = Set(nbuses)
@@ -303,6 +304,7 @@ function _grounding_analysis(net::Dict{String,Any},
         # the provenance of a reduction.
         res["n_neutral_components"] = length(nbuses)
         res["n_floating"] = 0
+        res["earth_return_only_sections"] = Dict{String,Any}[]
         res["convention"] = "no_neutral_branches"
         ungrounded_users = sort(collect(setdiff(neutral_users, grounded)))
         if !isempty(ungrounded_users)
@@ -386,8 +388,12 @@ end
 #   (`_winding_supply_sides`; load-side windings do not count).
 # A winding ties only its own zone: a neutral-only bond that joins a feeder
 # neutral to a service secondary's center tap does not tie the feeder to its
-# source. Zones with no identified supply are not judged. A section with no
-# earth at all is a floating neutral, reported by E/W.PROV.FLOATING_NEUTRAL.
+# source. Zones with no identified supply are not judged, and neither is a
+# section whose neutral touches a terminal the scalar earthing observation does
+# not assess (`_unassessed_earthing_terminals`: a multi-terminal shunt such as a
+# grounding bank, or an authored internal winding neutral impedance), which may
+# carry a conductive return path. A section with no earth at all is a floating
+# neutral, reported by E/W.PROV.FLOATING_NEUTRAL.
 # Returns the flagged sections.
 function _neutral_earth_return_only!(findings, net, neutral_of, sections,
                                      neutral_users, earthing_paths)
@@ -397,6 +403,7 @@ function _neutral_earth_return_only!(findings, net, neutral_of, sections,
     zone_of = Dict{String,Int}(b => k for (k, z) in enumerate(zones) for b in z)
     infeed, _ = _winding_supply_sides(net, zones, zone_of)
     neutral_at(b) = get(neutral_of, b, nothing)
+    unassessed = _unassessed_earthing_terminals(net)
     solid = Set(b for (b, n) in neutral_of
                 if n !== nothing && iszero(get(earthing_paths, (b, n), Inf)))
     # Per zone: is a voltage source there, and which buses carry a neutral tie
@@ -418,6 +425,7 @@ function _neutral_earth_return_only!(findings, net, neutral_of, sections,
     for comp in sections
         length(comp) >= 2 || continue
         any(in(solid), comp) && continue
+        any(b -> (b, something(neutral_at(b), "")) in unassessed, comp) && continue
         members = sort!(unique([zone_of[b] for b in comp if haskey(zone_of, b)]))
         untied = [k for k in members if (has_source[k] || !isempty(infeed[k])) &&
                   !any(in(own_tie[k]), comp)]
