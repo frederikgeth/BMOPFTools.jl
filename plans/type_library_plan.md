@@ -80,6 +80,23 @@ Background material outside this repo:
   depth, ground temperature), not wire geometry. ABC needs bundle geometry;
   skipped for now.
 
+- **Primitive data and calculation are separate layers (user, 2026-12-21).**
+  The catalogue holds only primitive, sourced data: construction (wire counts
+  and diameters per layer, core and outer materials), DC resistance at 20 °C
+  and its temperature coefficient, and published ratings with their stated
+  conditions. It holds no published impedance, Xa, GMR or AC resistance.
+  A separate calculation layer derives GMR (from layer geometry), AC
+  resistance (skin effect; core magnetization for single-layer ACSR), and the
+  line impedances (Carson today, via `compile_linecode`), recording the model
+  and version it used. The calculation can later be replaced (FEM,
+  LineCableModels.jl) without touching the data. Published impedances
+  (Ergon Table 14-4, ENWL CP204, NPG Appendix 3, catalog Xa) are used only as
+  test oracles for the calculation, never stored as catalogue values.
+  Consequence: #852 must drop `xa_ohm_per_km`, `gmr_mm`/`gmr_ft` and
+  `r_ac_*` from `data/conductor_types.toml` and gain per-layer construction
+  fields; its tests turn into checks of the calculation layer against those
+  published values.
+
 ## 4. PR series
 
 1. **Type-library core** (`src/typelib/` or `src/augmentation/type_library.jl`).
@@ -126,21 +143,21 @@ belong in operability checks).
 ## 5. Progress
 
 - [x] 1 core (`src/augmentation/type_library.jl`; transformer loader on it)
-- [x] 2 conductor catalogue, AU + US overhead (91 + 115 conductors; branch
-      `claude/standardized-model-snapping-strategy-b38b1d`)
-  - next series, from `plans/type_library_research/`:
-    - UK: ENWL CP204 impedances (Hazel, Oak, Ash, Poplar, Gopher, Rabbit, Dog)
-      and NPG IMP/001/011 ratings (P27 basis, 50/65/75 C); GMR from NPG's
-      GMR/radius ratios. Cables: ENWL CP203 / NPG IMP/001/013 Waveform,
-      CONSAC, triplex (cable PR).
-    - EU: AL1/ST1A from BDK and 4S tables (R_dc, ratings; no GMR, use Kg rule
-      as a labeled assumption); NAYY / NA2XS(F)2Y cables (Südkabel, Faber)
-      for the cable PR. pandapower NAYY C values look like susceptance
-      entered as capacitance (note in research_eu.md).
-    - US: Kersting cables (CN 250 AA, TS 1/0 AA), RUS 1724E-200 and Ameren
-      seasonal ratings (research_us.md) as extra rating tables.
-    - AU: Energex/Ergon underground cables (STNW3369) for the cable PR; LV ABC.
-  - source scratch generators are not in the repo; the TOML is the source.
+- [x] 2 conductor catalogue (#852, reworked 2026-12-21): schema
+      `bmopf-conductor-types/2`, primitive data only; AU 91, US 100, GB 47,
+      DE 68 conductors; ratings Prysmian AU, Ergon, Energex, TransPowr, NGED
+      SD8A/3, NPG IMP/001/011, BDK. Calculation layer
+      `src/lineconstants/stranded.jl` (equal-current GMR, equivalent-tube
+      skin effect; declines magnetic wires, mixed layers, magnetized ACSR
+      cores unless `core_magnetization = :neglect`). Published impedances in
+      `test/data/conductor_types/published_impedances.toml` (oracles only).
+      Kersting's IEEE conductors moved there; their 15 entries are no longer
+      catalogue conductors.
+  - still open for the catalogue: UK cables (ENWL CP203, NPG IMP/001/013),
+    EU cables (NAYY, NA2XS(F)2Y), US Kersting cables and RUS/Ameren rating
+    tables, AU underground cables (STNW3369) and LV ABC; a cable
+    calculation layer (concentric neutral, tape screen; FEM later).
+  - the generator is a scratch script; the TOML is the source.
 - [ ] 3 matching + Findings
 - [ ] 4 snap pass + sweep edit
 - [ ] 5 presets

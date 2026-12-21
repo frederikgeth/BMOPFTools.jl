@@ -728,36 +728,65 @@ empirical = "A reference unit is a plausible unit of its region, not a measureme
 
 [[row]]
 id = "conductor_standard_types"
-component = "Overhead conductor data from the standard-conductor catalogue (conductor_type, conductor_wire_data)"
+component = "Overhead conductor parameters derived from the standard-conductor catalogue (stranded_conductor_parameters, conductor_parameters, conductor_wire_data)"
+
+[[row.evidence]]
+kind = "closed_form"
+note = "The equivalent-tube skin effect against the exact R_ac/R_dc of a solid round rod (Kelvin functions summed from their power series) for q = 0.5 to 5; the equal-current stranded GMR against the GMR/radius factors two publishers print for concentric stranding (Northern Powergrid IMP/001/011 Table 49, Prysmian Australia's Kg) and against the product-of-chords identity for a ring of wires."
+
+[[row.evidence.check]]
+test = "test/stranded_conductor_tests.jl"
+testsets = [
+  "skin effect of a rod against the Kelvin-function solution",
+  "GMR against published stranding factors",
+]
+observable = "R_ac/R_dc of a rod; GMR divided by the overall radius"
+unit = "1"
+threshold = "2e-5 relative on the skin-effect ratio (SKIN_SHELLS_RTOL, the 400-shell discretization); 5e-4 absolute against NPG's three-decimal factors (NPG_TABLE49_HALF_DIGIT); 2e-4 absolute against Prysmian's (PRYSMIAN_KG_ATOL)"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
 
 [[row.evidence]]
 kind = "published"
-note = "The catalogue's transcription against a second publication and against the formulas its source states: Ergon STNW3361 Table 6-4 resistances of the same AS/NZS 1531 and 3607 constructions; Ergon Table 14-4 positive-sequence reactance differences between all-aluminium conductors, which depend only on the GMR; the Prysmian Australia GMR (0.5 D Kg) and Xa formulas; Kersting's IEEE test-feeder AAC resistances against the US catalog interpolated to 50 C."
+note = "Derived GMR and AC resistance against the values publishers print, kept as oracles in test/data/conductor_types/published_impedances.toml (Prysmian Australia, General Cable TransPowr), against Ergon STNW3361 Table 6-4 resistances and Table 14-4 reactance differences, and against Kersting's IEEE test-feeder table. Single-layer ACSR, whose published values include core magnetization, is checked only for the direction of the difference. Separately, the transcription of the primitive data against the material standards' resistivities (IEC 60889, EN 50183, IEC 60028), printed diameters against the stranding, and the rating tables against their own redundancy."
 
 [[row.evidence.check]]
 test = "test/conductor_types_tests.jl"
 testsets = [
+  "derived parameters against published values",
   "resistances against Ergon STNW3361 Table 6-4",
-  "Ergon Table 14-4 reactance differences follow the GMR",
-  "Prysmian AU: GMR = 0.5 D Kg and Xa from the GMR (catalog p. 17)",
-  "Kersting's IEEE feeder conductors against the US catalog",
+  "Ergon Table 14-4 reactance differences follow the derived GMR",
+  "Kersting's IEEE feeder conductors",
 ]
-observable = "DC resistance at 20 C and AC resistance at 75 C; difference of positive-sequence reactances on one construction; GMR and inductive reactance to 0.3048 m; AC resistance at 50 C"
-unit = "ohm/m, m"
-threshold = "1 % (DC) and 2.5 % (AC) relative between publishers (PUBLISHER_RDC_RTOL, PUBLISHER_RAC_RTOL); printed half-digits for the formula and reactance checks; 1 % relative against Kersting (KERSTING_AAC_R50_RTOL)"
+observable = "GMR; AC resistance at the publisher's temperature and frequency; difference of positive-sequence reactances on one construction"
+unit = "m, ohm/m"
+threshold = "GMR 1 % relative (PUBLISHED_GMR_RTOL), 1.5 % for two-layer ACSR (PUBLISHED_ACSR2_GMR_RTOL); AC resistance 2.5 % relative (PUBLISHER_RAC_RTOL); Ergon reactance differences two printed half-digits (ERGON_X1_DIFFERENCE_ATOL_OHM_PER_M); Kersting 2 % relative, 3.5 % for ACSR resistance (KERSTING_RTOL, KERSTING_ACSR_RAC_RTOL)"
 origin = "stored_external"
 claim = "agrees"
 execution = "ci"
-shared = "Both publishers describe the same standard constructions but compute their electrical values independently; the checks catch transcription errors and publisher misprints, not a conductor's deviation from its standard in service."
+shared = "The publishers compute their values with their own skin-effect and core models from the same standard constructions; agreement shows the derivation reproduces them within print precision, not that any of them matches a conductor in service."
+
+[[row.evidence.check]]
+test = "test/conductor_types_tests.jl"
+testsets = [
+  "transcriptions: resistivity and diameter",
+  "rating tables: each source's own redundancy",
+]
+observable = "R_dc A / rho; printed against stranding diameter; ratios and order of published ratings"
+unit = "1"
+threshold = "stranding increment 1.00 to 1.04 (STRANDING_INCREMENT_RANGE); diameter 1.5 % relative (PRINTED_DIAMETER_RTOL); NGED post/pre 1.08 to 1.11 (NGED_POST_PRE_RANGE); NPG 1.11 to 1.16 (NPG_EXC3_EXC0_RANGE)"
+origin = "stored_external"
+claim = "agrees"
+execution = "ci"
 
 [[row.evidence]]
 kind = "opendss"
-note = "conductor_wire_data for AAC 1350 Moon phases and a Mars neutral, compiled on an original flat geometry, against OpenDSS's line constants for a deck whose WireData was typed from the catalog in its own units."
+note = "conductor_wire_data for AAC 1350 Moon phases and a Mars neutral, compiled on an original flat geometry, against OpenDSS's line constants for a deck whose WireData is written at test time from the same derived parameters."
 
 [[row.evidence.check]]
 test = "test/conductor_types_tests.jl"
 testsets = ["conductor_wire_data compiles like OpenDSS WireData (live)"]
-fixtures = ["test/data/conductor_types/moon_mars_flat.dss"]
 observable = "series resistance and reactance matrices of the unreduced 4-conductor line"
 unit = "ohm/m"
 threshold = "1e-4 relative (max-abs) on each matrix (ODS_CARSON_RTOL)"

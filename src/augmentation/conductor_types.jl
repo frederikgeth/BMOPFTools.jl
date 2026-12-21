@@ -2,14 +2,17 @@
 #
 # Standard overhead conductors: the loader for data/conductor_types.toml (or a
 # utility's own catalogue in the same format). A conductor is one construction
-# of a conductor standard; its ampacities are rating-table rows, each column
-# carrying the conditions it holds under. This file only reads and derives;
+# of a conductor standard, held as primitive data (stranding, materials,
+# diameter, DC resistance); its ampacities are rating-table rows, each column
+# carrying the conditions it holds under. Impedances are not catalogue data:
+# `conductor_parameters` derives them with the calculation layer in
+# lineconstants/stranded.jl. This file only reads and derives;
 # `conductor_wire_data` returns a `wire_data` entry but writes nothing into a
 # case.
 
 const _CONDUCTOR_TYPES_PATH =
     normpath(joinpath(@__DIR__, "..", "..", "data", "conductor_types.toml"))
-const _CONDUCTOR_TYPES_SCHEMA = "bmopf-conductor-types/1"
+const _CONDUCTOR_TYPES_SCHEMA = "bmopf-conductor-types/2"
 const _CONDUCTOR_TABLES = Dict{String,Any}()
 
 # A quantity may be given in the unit its source prints it in; each alternative
@@ -22,14 +25,15 @@ const _CONDUCTOR_UNITS = (
     area_steel = ("area_steel_mm2" => 1e-6,),
     diameter   = ("diameter_mm" => 1e-3, "diameter_in" => 0.0254),
     r_dc_20C   = ("r_dc_20C_ohm_per_km" => 1e-3, "r_dc_20C_ohm_per_kft" => 1 / _KFT),
-    r_ac       = ("r_ac_ohm_per_km" => 1e-3, "r_ac_ohm_per_kft" => 1 / _KFT,
-                  "r_ac_ohm_per_mile" => 1 / _MILE),
-    gmr        = ("gmr_mm" => 1e-3, "gmr_ft" => 0.3048),
-    xa         = ("xa_ohm_per_km" => 1e-3, "xa_ohm_per_kft" => 1 / _KFT),
 )
 const _CONDUCTOR_VALUE_FIELDS = (
-    "stranding", "r_ac_temperature_C", "alpha_20_per_C",
+    "stranding", "alpha_20_per_C",
     (first(p) for alts in _CONDUCTOR_UNITS for p in alts)...)
+# Published impedances belong to the calculation layer's test oracles, not to
+# a catalogue of primitive data; schema 1 carried them.
+const _CONDUCTOR_IMPEDANCE_FIELDS = (
+    "r_ac_ohm_per_km", "r_ac_ohm_per_kft", "r_ac_ohm_per_mile", "r_ac_temperature_C",
+    "gmr_mm", "gmr_ft", "xa_ohm_per_km", "xa_ohm_per_kft")
 
 # The SI value of `quantity` from whichever unit alternative the entry carries.
 function _conductor_si(c::AbstractDict, quantity::Symbol)
@@ -47,10 +51,47 @@ function _conductor_unit_problems(raw)
             n = count(f -> haskey(c, first(f)), getfield(_CONDUCTOR_UNITS, q))
             n > 1 && push!(p, "conductor '$id' gives $q in more than one unit")
         end
-        _conductor_si(c, :diameter) === nothing && push!(p, "conductor '$id' has no diameter")
         haskey(c, "code") || push!(p, "conductor '$id' has no code")
-        _conductor_si(c, :r_ac) === nothing || haskey(c, "r_ac_temperature_C") ||
-            push!(p, "conductor '$id' gives an AC resistance without its temperature")
+        for f in _CONDUCTOR_IMPEDANCE_FIELDS
+            haskey(c, f) && push!(p, "conductor '$id' carries '$f': impedances are " *
+                "derived by the calculation layer, not stored (published values go " *
+                "to its test oracles)")
+        end
+        s = get(c, "stranding", nothing)
+        if !(s isa AbstractString)
+            push!(p, "conductor '$id' has no stranding")
+        else
+            try
+                _parse_stranding(s)
+                _conductor_si(c, :diameter) === nothing && _stranding_diameter(s) === nothing &&
+                    push!(p, "conductor '$id' has no diameter and its stranding '$s' fixes none")
+            catch e
+                e isa ArgumentError || rethrow()
+                push!(p, "conductor '$id': $(e.msg)")
+            end
+        end
+    end
+    p
+end
+
+# Materials and the series that name them; a table's assumed conditions.
+function _conductor_material_problems(raw)
+    p = String[]
+    mats = get(raw, "materials", Dict{String,Any}())
+    for (k, m) in mats
+        haskey(m, "description") || push!(p, "material '$k' has no description")
+        get(m, "magnetic", nothing) isa Bool || push!(p, "material '$k' has no magnetic = true|false")
+    end
+    for s in get(raw, "series", Any[])
+        sid = get(s, "id", "<no id>")
+        get(s, "conductor_material", nothing) in keys(mats) ||
+            push!(p, "series '$sid' names unknown conductor_material $(repr(get(s, "conductor_material", nothing)))")
+        haskey(s, "core_material") && !(s["core_material"] in keys(mats)) &&
+            push!(p, "series '$sid' names unknown core_material $(repr(s["core_material"]))")
+    end
+    for (k, t) in get(raw, "rating_table", Dict{String,Any}())
+        haskey(t, "conditions_basis") && !_type_ref_ok(raw, t["conditions_basis"]) &&
+            push!(p, "rating_table '$k' names an unresolvable conditions_basis $(repr(t["conditions_basis"]))")
     end
     p
 end
@@ -96,6 +137,7 @@ function _conductor_library(path::AbstractString)
     _read_type_library(path; schema = _CONDUCTOR_TYPES_SCHEMA, entry_key = "conductor",
                        value_fields = _CONDUCTOR_VALUE_FIELDS,
                        extra_problems = raw -> vcat(_conductor_unit_problems(raw),
+                                                    _conductor_material_problems(raw),
                                                     _conductor_rating_problems(raw)))
 end
 
@@ -108,24 +150,26 @@ function _conductor_type_table(path::AbstractString = _CONDUCTOR_TYPES_PATH)
     haskey(_CONDUCTOR_TABLES, key) && return _CONDUCTOR_TABLES[key]
     lib = _conductor_library(path)
     conductors = Dict{String,Any}()
+    mats = get(lib.raw, "materials", Dict{String,Any}())
     for c in lib.entries
         sr = lib.series[c["series"]]
         d = _conductor_si(c, :diameter)
+        derived = d === nothing
+        derived && (d = _stranding_diameter(c["stranding"]))
+        core = get(sr, "core_material", nothing)
         conductors[c["id"]] = (
             id = c["id"], series = c["series"], region = sr["region"],
             standard = get(sr, "standard", nothing), family = get(sr, "family", nothing),
             frequency_Hz = _opt(get(sr, "frequency_Hz", nothing)),
             code = c["code"], aliases = String.(get(c, "aliases", String[])),
-            size = get(c, "size", nothing), stranding = get(c, "stranding", nothing),
+            size = get(c, "size", nothing), stranding = c["stranding"],
+            conductor_material = sr["conductor_material"], core_material = core,
+            magnetic = mats[sr["conductor_material"]]["magnetic"],
             area_m2 = _conductor_si(c, :area),
             area_aluminium_m2 = _conductor_si(c, :area_al),
             area_steel_m2 = _conductor_si(c, :area_steel),
-            diameter_m = d, radius_m = d / 2,
+            diameter_m = d, radius_m = d / 2, diameter_from_stranding = derived,
             r_dc_20C = _conductor_si(c, :r_dc_20C),
-            r_ac = _conductor_si(c, :r_ac),
-            r_ac_temperature_C = _opt(get(c, "r_ac_temperature_C", nothing)),
-            gmr_m = _conductor_si(c, :gmr),
-            xa = _conductor_si(c, :xa),
             alpha_20 = _opt(get(c, "alpha_20_per_C", nothing)),
             note = get(c, "note", nothing),
             provenance = _type_provenance(lib, c))
@@ -144,6 +188,8 @@ function _conductor_type_table(path::AbstractString = _CONDUCTOR_TYPES_PATH)
                 i_max = Float64(a), max_conductor_C = tmax,
                 duty = get(cond, "duty", nothing),
                 conditions = Dict{String,Any}(cond),
+                conditions_basis = haskey(t, "conditions_basis") ?
+                    _type_basis(lib, t["conditions_basis"]) : nothing,
                 provenance = basis))
         end
     end
@@ -180,33 +226,36 @@ end
     conductor_type(id; library=nothing) -> NamedTuple
 
 One standard overhead conductor: a construction of a conductor standard, such
-as AS/NZS 1531 AAC 1350 "Moon". Fields, in SI units:
+as AS/NZS 1531 AAC 1350 "Moon", as primitive data. Fields, in SI units:
 
-- `id`, `series`, `region`, `standard`, `family`, `frequency_Hz` (of the AC
-  resistance and `xa`);
+- `id`, `series`, `region`, `standard`, `family`, `frequency_Hz` (the
+  network frequency of the standard's region);
 - `code`, `aliases` (other spellings found in sources and network data),
-  `size` (the AWG or kcmil designation of North American conductors),
-  `stranding`;
+  `size` (an AWG, kcmil or square-inch designation), `stranding` (as printed:
+  `"7/4.75"` in mm, `"26x0.1013 + 7x0.0788"` in inches, core after `+`);
+- `conductor_material`, `core_material` (keys of the catalogue's materials;
+  `core_material` `nothing` for a homogeneous conductor), `magnetic` (the
+  conducting wires are steel);
 - `area_m2`, `area_aluminium_m2`, `area_steel_m2`, `diameter_m`, `radius_m`;
-- `r_dc_20C`, the DC resistance at 20 °C [Ω/m]; `r_ac`, the AC resistance
-  [Ω/m] at `r_ac_temperature_C`, including skin effect and, for
-  steel-reinforced conductors, core magnetization;
-- `gmr_m`, the geometric mean radius; `xa`, the inductive reactance to
-  0.3048 m at `frequency_Hz` [Ω/m], as the source prints it;
-- `alpha_20`, the temperature coefficient of resistance at 20 °C [1/°C];
+  `diameter_from_stranding` is `true` where no source prints the diameter
+  and it is the stranding's;
+- `r_dc_20C`, the DC resistance at 20 °C [Ω/m]; `alpha_20`, its temperature
+  coefficient [1/°C];
 - each `nothing` where no source or assumption gives it; `note` where the
-  catalogue omits a value a source prints inconsistently;
+  catalogue explains an omission or a conversion;
 - `provenance`, a `Dict` from catalogue field name to its basis
   `(kind, key, grade, text, url)`.
 
-A conductor's ampacity depends on the weather and the allowed temperature, so
-it is not a field here: see [`conductor_ratings`](@ref).
+The catalogue holds no impedance: [`conductor_parameters`](@ref) derives the
+GMR and AC resistance from these fields. A conductor's ampacity depends on the
+weather and the allowed temperature, so it is not a field here either: see
+[`conductor_ratings`](@ref).
 
 # Example
 ```julia
 c = conductor_type("AU-AAC1350-MOON")
-c.r_ac * 1e3, c.gmr_m * 1e3        # Ω/km at 75 °C, mm
-c.provenance["gmr_mm"].text
+c.stranding, c.r_dc_20C * 1e3      # "7/4.75", Ω/km
+c.provenance["r_dc_20C_ohm_per_km"].text
 ```
 """
 function conductor_type(id::Union{AbstractString,Symbol}; library=nothing)
@@ -224,11 +273,13 @@ end
                       library=nothing) -> Vector{NamedTuple}
 
 The published ampacities of conductor `id`, one per rating-table column, each
-`(table, column, region, i_max, max_conductor_C, duty, conditions, provenance)`:
-`i_max` in A, `max_conductor_C` and `duty` `nothing` where the source states none, `conditions` the column's stated conditions (`ambient_C`,
-`wind_m_per_s`, `wind_angle_deg`, `solar_direct_W_per_m2`, `emissivity`, ...;
-a condition the source does not state is absent), `provenance` the source of
-the currents. Optionally filtered by `region` (tables whose region applies
+`(table, column, region, i_max, max_conductor_C, duty, conditions,
+conditions_basis, provenance)`: `i_max` in A, `max_conductor_C` and `duty`
+`nothing` where the source states none, `conditions` the column's conditions
+(`ambient_C`, `wind_m_per_s`, `wind_angle_deg`, `solar_direct_W_per_m2`,
+`emissivity`, ...; a condition the source does not state is absent),
+`conditions_basis` `nothing` where the source states the conditions or the
+assumption that supplies them, `provenance` the source of the currents. Optionally filtered by `region` (tables whose region applies
 there), `table` and `duty` (`"normal"` or `"emergency"`).
 
 A rating holds only under its conditions: choose the column that describes the
@@ -252,18 +303,53 @@ function conductor_ratings(id::Union{AbstractString,Symbol}; region=nothing, tab
 end
 
 """
-    conductor_wire_data(id; rating=nothing, library=nothing) -> Dict{String,Any}
+    conductor_parameters(id; temperature_C=20, frequency_Hz=nothing,
+                         core_magnetization=:decline, library=nothing) -> NamedTuple
+
+The series parameters of conductor `id` derived from its primitive data by
+the calculation layer ([`stranded_conductor_parameters`](@ref)): `gmr` [m]
+from the stranding, and `r_dc`, `r_ac` [Ω/m] at `temperature_C` and
+`frequency_Hz` (default: the conductor's series frequency), with the model
+name and `caveats`. `gmr` and `r_ac` are `nothing` outside the model's
+domain, with the reason in `caveats`: steel conducting wires, a core sharing
+its layer with aluminium wires, and what core magnetization changes in a
+steel-cored conductor with one or three aluminium layers unless
+`core_magnetization = :neglect`.
+
+# Example
+```julia
+p = conductor_parameters("AU-AAC1350-MOON"; temperature_C = 75)
+p.gmr * 1e3, p.r_ac * 1e3          # mm, Ω/km
+```
+"""
+function conductor_parameters(id::Union{AbstractString,Symbol}; temperature_C::Real = 20.0,
+                              frequency_Hz = nothing, core_magnetization::Symbol = :decline,
+                              library = nothing)
+    c = conductor_type(id; library)
+    f = frequency_Hz === nothing ? c.frequency_Hz : Float64(frequency_Hz)
+    f === nothing && throw(ArgumentError("conductor '$(c.id)': its series gives no frequency; pass frequency_Hz"))
+    stranded_conductor_parameters(c.stranding, c.diameter_m, c.r_dc_20C;
+        alpha_20 = c.alpha_20, temperature_C, frequency_Hz = f,
+        magnetic = c.magnetic, core_magnetization)
+end
+
+"""
+    conductor_wire_data(id; rating=nothing, temperature_C=20,
+                        core_magnetization=:decline, library=nothing) -> Dict{String,Any}
 
 A `wire_data` entry for conductor `id`, for a `line_geometry` that
-[`compile_linecode`](@ref) turns into a linecode: `kind = "overhead"`, `r_ac`
-at `temperature_ref` with `alpha_20` (so a geometry's `temperature` rescales
-it), `r_dc`, `gmr` and `radius`, in SI. Fields the catalogue does not give are
-left out, so the engine's cross-defaults apply and are recorded (for example
-the solid-round GMR of a steel conductor).
+[`compile_linecode`](@ref) turns into a linecode: `kind = "overhead"`, `r_dc`,
+`radius`, `alpha_20`, and the `gmr` and `r_ac` (at `temperature_ref =
+temperature_C`, the series frequency) that [`conductor_parameters`](@ref)
+derives. Where the model declines a value it is left out, so the engine's
+cross-default applies and is recorded in the linecode's derivation (for
+example the solid-round GMR of a steel conductor). A geometry's own
+`temperature` rescales `r_ac` with `alpha_20`.
 
 `rating = (table, column)` also sets `i_max` to that published rating; with
 no rating the entry has no current limit. The entry carries no provenance of
-its own: record `conductor_type(id).provenance` with the case.
+its own: record `conductor_type(id).provenance` and the parameters' `model`
+with the case.
 
 # Example
 ```julia
@@ -271,16 +357,19 @@ net["wire_data"]["moon"] = conductor_wire_data("AU-AAC1350-MOON";
     rating = ("ergon_stnw3361", "south_coastal_summer_noon_normal"))
 ```
 """
-function conductor_wire_data(id::Union{AbstractString,Symbol}; rating=nothing, library=nothing)
+function conductor_wire_data(id::Union{AbstractString,Symbol}; rating = nothing,
+                             temperature_C::Real = 20.0, core_magnetization::Symbol = :decline,
+                             library = nothing)
     c = conductor_type(id; library)
+    p = conductor_parameters(id; temperature_C, core_magnetization, library)
     w = Dict{String,Any}("kind" => "overhead", "radius" => c.radius_m)
-    if c.r_ac !== nothing
-        w["r_ac"] = c.r_ac
-        c.r_ac_temperature_C === nothing || (w["temperature_ref"] = c.r_ac_temperature_C)
-    end
     c.r_dc_20C === nothing || (w["r_dc"] = c.r_dc_20C)
-    c.gmr_m === nothing || (w["gmr"] = c.gmr_m)
     c.alpha_20 === nothing || (w["alpha_20"] = c.alpha_20)
+    if p.r_ac !== nothing
+        w["r_ac"] = p.r_ac
+        w["temperature_ref"] = p.temperature_C
+    end
+    p.gmr === nothing || (w["gmr"] = p.gmr)
     if rating !== nothing
         tab, col = rating
         rs = conductor_ratings(id; table = String(tab), library)
