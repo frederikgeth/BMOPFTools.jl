@@ -437,11 +437,29 @@ function _gb_fs_attempt(σ, H, absH, Herr, AtA, absAtA, Ah, absAh, res, reserr, 
     # sum over components of (size × coupled kept coordinates) and not the
     # product of the totals. With one component this is the whole block.
     comps = _gb_fs_components(KsU)
-    KCU = SparseArrays.sparse(KUC')
+    whole = length(comps) == 1
+    # With several components, order the factored coordinates component by
+    # component once, so that each component's blocks are contiguous ranges:
+    # a sparse slice by an index vector costs O(nU) per call, which summed
+    # over the components (one or more per period of a multiperiod model)
+    # grows with their product. The permuted slices hold the same entries in
+    # the same order as the slices by `Uc`, so the results do not change.
+    perm = whole ? Int[] : reduce(vcat, comps)
+    span = Vector{UnitRange{Int}}(undef, length(comps))
+    let o = 0
+        for (q, Uc) in enumerate(comps)
+            span[q] = o+1:o+length(Uc); o += length(Uc)
+        end
+    end
+    KUUp, absKUUp, EUUp, KsUp = whole ? (KUU, absKUU, EUU, KsU) :
+        (KUU[perm, perm], absKUU[perm, perm], EUU[perm, perm], KsU[perm, perm])
+    KUCp, absKUCp, EUCp = whole ? (KUC, absKUC, EUC) :
+        (KUC[perm, :], absKUC[perm, :], EUC[perm, :])
+    KCUp = SparseArrays.sparse(KUCp')
     colsof = Vector{Vector{Int}}(undef, length(comps))
-    for (q, Uc) in enumerate(comps)
-        colsof[q] = length(comps) == 1 ? findall(>(0), diff(KUC.colptr)) :
-            sort!(unique(SparseArrays.rowvals(KCU[:, Uc])))
+    for q in eachindex(comps)
+        colsof[q] = whole ? findall(>(0), diff(KUC.colptr)) :
+            sort!(unique(SparseArrays.rowvals(KCUp[:, span[q]])))
     end
     kc = count(>(0), diff(KUC.colptr))
     ECC = Kerr[Cv, Cv]
@@ -454,25 +472,26 @@ function _gb_fs_attempt(σ, H, absH, Herr, AtA, absAtA, Ah, absAh, res, reserr, 
     Rn2 = zeros(k)                      # ‖D_U⁻¹ R_W[:, c]‖₂² per kept coordinate, bounded
     Wn2 = zeros(k)                      # ‖D_U W[:, c]‖₂² per kept coordinate, bounded
     xd = zeros(k)                       # computed W[:, c]ᵀ R_W[:, c]
-    Ms = [Matrix(K[Cv[c], Cv[c]]) for c in groups]
+    KCC = K[Cv, Cv]
+    Ms = [Matrix(KCC[c, c]) for c in groups]
     Merrs = [Matrix(ECC[c, c]) .+ _gamma(4) .* abs.(Ms[q]) for (q, c) in enumerate(groups)]
     gh = zeros(k); ghb = zeros(k)
     z = zeros(nU); rz = zeros(nU); rzb = zeros(nU)
     ρC = ρ[Cv]
     DUall = 1 ./ dg[U]
     ν2 = 0.0                            # Σ over components of ‖D_U⁻¹(r_z + R_W d_C)‖² bounds
-    whole = length(comps) == 1
     for (q, Uc) in enumerate(comps)
         nc = length(Uc)
+        sq = span[q]
         Dc = whole ? DUall : DUall[Uc]
-        KUUc = whole ? KUU : KUU[Uc, Uc]
-        absKUUc = whole ? absKUU : absKUU[Uc, Uc]
-        EUUc = whole ? EUU : EUU[Uc, Uc]
+        KUUc = whole ? KUU : KUUp[sq, sq]
+        absKUUc = whole ? absKUU : absKUUp[sq, sq]
+        EUUc = whole ? EUU : EUUp[sq, sq]
         # K_UU y = b through a factor of the scaled block (unshifted: the
         # shift of the tested factor would slow the refinement on directions
         # whose curvature is close to the threshold), with two steps of
         # iterative refinement.
-        Fs = _gb_fs_factor(whole ? KsU : KsU[Uc, Uc])
+        Fs = _gb_fs_factor(whole ? KsU : KsUp[sq, sq])
         Fs === nothing && return fail("a component of the factored block could not be refactored"; k)
         function solve(B)
             Y = Dc .* (Fs \ (Dc .* B))
@@ -496,9 +515,10 @@ function _gb_fs_attempt(σ, H, absH, Herr, AtA, absAtA, Ah, absAh, res, reserr, 
         # ‖D_U W_i‖ ‖D_U⁻¹ R_W,j‖ and charged to the rounding bound of M.
         cc = colsof[q]
         if !isempty(cc)
-            KUCc = KUC[Uc, cc]; EUCc = EUC[Uc, cc]
+            rows = whole ? Uc : sq
+            KUCc = KUCp[rows, cc]; EUCc = EUCp[rows, cc]
             KCUc = SparseArrays.sparse(KUCc'); ECUc = SparseArrays.sparse(EUCc')
-            absKCUc = SparseArrays.sparse(absKUC[Uc, cc]')
+            absKCUc = SparseArrays.sparse(absKUCp[rows, cc]')
             M = Ms[grp[cc[1]]]; Merr = Merrs[grp[cc[1]]]
             lp = pos[cc]
             for cb in _gb_column_blocks(length(cc))
