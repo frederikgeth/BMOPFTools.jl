@@ -742,6 +742,11 @@ end
             ctx = _gb_engine(limited(reverse); per_unit)
             fstar = objective_value(opf_model(ctx))
             @test fstar > g + gtol                       # the limit binds
+            # Directly: the line carries its rating at the optimum, at both
+            # ends (a series line without shunts).
+            ln = extract_result(ctx)["line"]["l12"]["1"]
+            @test isapprox(ln["cm_fr"], 250.0; rtol=GLOBAL_OPTIMALITY_GAP_RTOL)
+            @test isapprox(ln["cm_to"], 250.0; rtol=GLOBAL_OPTIMALITY_GAP_RTOL)
             be = BMOPFTools.bound_opf_global_optimum(ctx)
             bv = BMOPFTools.bound_opf_global_optimum(ctx; method=:verified)
             @test be.status == :bounded && bv.status == :bounded
@@ -775,8 +780,9 @@ end
             @objective(m, Min, f0 + 1e-3 * exp(x))
         elseif kind == :quadratic
             @objective(m, Min, f0 + 1e-3 * x^2)
-        elseif kind == :epigraph
-            t = @variable(m, base_name = "hook_t", upper_bound = 1e4)
+        elseif kind in (:epigraph, :open_epigraph)
+            t = kind == :epigraph ? @variable(m, base_name = "hook_t", upper_bound = 1e4) :
+                                    @variable(m, base_name = "hook_t")
             @constraint(m, t >= x)
             @constraint(m, t >= -x)
             @objective(m, Min, f0 + 1e-3 * t)
@@ -805,6 +811,18 @@ end
         @test b.lower_bound <= b.candidate_objective
         @test b.candidate_gap_relative <= GLOBAL_OPTIMALITY_GAP_RTOL
     end
+    # Negative: without an upper bound the epigraph variable has no box and a
+    # linear Lagrangian term that is zero only to solver accuracy, so the
+    # Lagrangian bound refuses and names it. What is returned is the
+    # objective's bound over the box, which is valid and loose.
+    b = BMOPFTools.bound_opf_global_optimum(hooked(:open_epigraph))
+    @test "W.GLOBAL.UNBOXED_COORDINATE" in codes(b)
+    f = only(filter(f -> f.code == "W.GLOBAL.UNBOXED_COORDINATE", b.findings))
+    @test "hook_t" in f.detail["variables"]
+    @test b.status == :bounded
+    @test b.diagnostics["bound_source"] == "objective_box"
+    @test b.lower_bound <= b.candidate_objective
+    @test b.candidate_gap_relative > 1                # loose, as stated
 end
 
 @testset "Global bound: serialization" begin
