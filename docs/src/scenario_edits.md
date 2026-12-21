@@ -3,7 +3,8 @@
 This page is for you if you have a prepared case and want to study what
 happens when one physical assumption changes: the substation voltage, the
 load model, a load connection, the earthing, which phase each customer is
-on, or which transformer unit is installed. Each [`ScenarioEdit`](@ref) makes one such change on purpose and records
+on, which transformer unit is installed, or how strong the grid behind the
+source is. Each [`ScenarioEdit`](@ref) makes one such change on purpose and records
 it in a manifest. After reading the page you can choose an edit, preview what
 it will touch, apply it, and read the record it leaves.
 
@@ -29,6 +30,7 @@ that is the point of the study.
 | How do TT and multiple-earthed-neutral earthing compare? | [`GroundingEdit`](@ref) |
 | What spread of unbalance and neutral current do unknown customer phases cause? | [`ServicePhaseEdit`](@ref), swept over seeds |
 | Does my conclusion depend on which plausible transformer unit is installed? | [`TransformerSnapEdit`](@ref), with the lowest- and highest-impedance units |
+| How much does the grid behind the source (its fault level) change voltages and unbalance? | [`SourceImpedanceEdit`](@ref) |
 
 The keywords, defaults and eligibility rules of every edit are listed together
 in the [reference table](@ref scenario-edits-reference).
@@ -170,6 +172,66 @@ the case's own baseline setpoint, not to a separately declared `basekv`. Editing
 one source in an AC island that has other sources raises
 `W.SCENARIO.SOURCE_REFERENCE_CHANGED`; the other sources are not adjusted. A
 source whose `time_series` scales `v_magnitude` is not supported yet.
+
+## Source impedance and grid strength
+
+A voltage source pins the voltages of its bus and supplies any current, so
+that bus behaves as an infinite bus: no voltage drop, no unbalance and no
+limit on short-circuit power. When the source sits on the busbar you study,
+the busbar voltage is an input rather than a result.
+[`SourceImpedanceEdit`](@ref) puts a Thevenin impedance behind the source. It
+moves the source to a new internal bus and joins that bus to the original one
+through a three-phase branch, so the original bus becomes a result of the
+power flow.
+
+Give the impedance as the three-phase short-circuit power at the bus, the
+figure a network operator publishes for a substation, and the edit applies
+the IEC 60909-0 network-feeder relation ``|Z_1| = c\,U^2/S''_k``
+([ref. 10](@ref scenario-refs)). Here ``U`` is the line-to-line voltage, by
+default √3 times the source's phase setpoint, and ``c`` is the voltage factor,
+1 by default. The magnitude is split by `x_over_r`, which defaults to 10, the
+standard's ``R = 0.1\,X`` for an unknown ratio. The zero-sequence impedance
+is `z0_over_z1` times ``|Z_1|``. You can give `z1` and `z0` in ohms instead,
+for example the `Z1`/`Z0` of an OpenDSS `Vsource`. The edit grounds the
+original bus's neutral ideally, because the source held it at 0 V. Afterward
+only the series impedance differs from the original case. The source's
+bounds and cost stay on the source and now apply behind the impedance, which
+`W.SCENARIO.SOURCE_BOUNDS_REFERRED` reports.
+
+On the shipped feeder, a weaker grid lowers the busbar voltage and the
+lowest customer voltage:
+
+```@example scenario_strength
+using BMOPFTools, JuMP, Ipopt
+base = parse_bmopf(joinpath(pkgdir(BMOPFTools), "test", "data", "case_development", "feeder.json"))
+quiet = optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0, "sb" => "yes")
+function strength_point(net)
+    res = solve_pf(net; optimizer = quiet)
+    res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL") || return (NaN, NaN)
+    v(b, t) = abs(complex(res["bus"][b][t]["vr"], res["bus"][b][t]["vi"]) -
+                  complex(res["bus"][b]["n"]["vr"], res["bus"][b]["n"]["vi"]))
+    (minimum(v("source", t) for t in ("1", "2", "3")),
+     minimum(v(b, t) for b in ("source", "near", "joint", "far") for t in ("1", "2", "3")))
+end
+println(rpad("fault level", 14), rpad("busbar V_pn [V]", 17), "lowest V_pn [V]")
+ideal = strength_point(base)
+println(rpad("ideal", 14), rpad(round(ideal[1]; digits = 2), 17), round(ideal[2]; digits = 2))
+rows = Dict{Float64,Any}()
+for s_sc in (10e6, 2e6)
+    net, _ = apply_scenario(base, SourceImpedanceEdit(s_sc = s_sc); name = "s_sc_$s_sc")
+    rows[s_sc] = strength_point(net)
+    println(rpad("$(s_sc / 1e6) MVA", 14), rpad(round(rows[s_sc][1]; digits = 2), 17),
+            round(rows[s_sc][2]; digits = 2))
+end
+@assert ideal[1] ≈ 230.0                     # the ideal source pins the busbar
+@assert rows[2e6][2] < rows[10e6][2] < ideal[2]   # a weaker grid, a lower minimum
+```
+
+The busbar voltage moves only once there is impedance behind it. A
+short-circuit ratio or unbalance study needs that impedance too: the
+grid-strength report of [`check_operability`](@ref) counts only impedance
+that the case models. The edit does not model what lies between the
+upstream grid and the bus, such as a distribution transformer and its tap.
 
 ## Voltage-dependent load laws
 
@@ -575,3 +637,5 @@ Numbered citations on this page refer to this list.
    Power Systems* 31(3) (2016) 2192–2203.
 9. J. Zhu, M.-Y. Chow, F. Zhang, "Phase balancing using mixed-integer
    programming," *IEEE Transactions on Power Systems* 13(4) (1998) 1487–1492.
+10. IEC 60909-0:2016, *Short-circuit currents in three-phase a.c. systems —
+    Part 0: Calculation of currents*, §6.2 (network feeders).

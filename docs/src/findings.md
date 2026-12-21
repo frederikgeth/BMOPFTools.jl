@@ -765,6 +765,7 @@ Raised by [`apply_scenario`](@ref) and [`preview_scenario`](@ref) and stored in 
 | `W.SCENARIO.LOAD_REFERENCE_UNCHECKED` | W | A [`LoadLawEdit`](@ref) could not determine an edited load's connection voltage (no propagated nominal voltage, or a phase arrangement that does not fix the pair voltage), so its reference was not checked. Evidence: `v_nom`, `reason`. |
 | `W.SCENARIO.DELTA_PAIR_NEGATIVE_POWER` | W | A [`DeltaLoadEdit`](@ref) allocation gave a delta pair negative nominal active power: under strong unbalance the sequence-matched (or weighted) pair powers can have either sign, and the pair then supplies active power at the reference while the load as a whole still absorbs its total. The allocation is reported, not repaired. Evidence: `allocation`, `pairs` (1-based) and the resulting `p_nom`. |
 | `I.SCENARIO.GROUNDING_PARALLEL_PATH` | I | A [`GroundingEdit`](@ref) with `policy = :add` placed a neutral-to-earth shunt where an earth path already exists (an authored shunt touching the neutral, or transformer-internal neutral grounding). Both are kept: parallel earth paths are legitimate, and equal impedances do not make them duplicates. Evidence: the new `shunt`, `existing_shunts`, and `transformer_internal_grounding`. |
+| `W.SCENARIO.SOURCE_BOUNDS_REFERRED` | W | A [`SourceImpedanceEdit`](@ref) moved a voltage source that has `p_min`, `p_max`, `q_min`, `q_max` or `cost` onto a new bus behind the added impedance. The bounds and the cost are kept as they are, so they now apply upstream of the impedance and include its losses; the edit does not rescale them. Evidence: `fields`, `old_bus`, `new_bus`. |
 
 Reason codes of `I.SCENARIO.EXCLUDED` (and of the `ArgumentError` for explicit selections):
 
@@ -808,6 +809,10 @@ Reason codes of `I.SCENARIO.EXCLUDED` (and of the `ArgumentError` for explicit s
 | | `off_series` | No unit at the transformer's rating and `rating_mismatch = :skip`; pass `:per_unit` to use the nearest rating. |
 | | `unit_incompatible` | The named `unit` differs from the transformer in subtype, frequency or voltages. |
 | | `unit_off_rating` | The named `unit` has another rating and `rating_mismatch = :skip`. |
+| [`SourceImpedanceEdit`](@ref) | `unresolved_terminal_roles`, `malformed_setpoint`, `no_phase_terminal`, `time_varying_setpoint` | As for [`SourceVoltageEdit`](@ref). |
+| | `not_three_phase` | The source does not have exactly three phase-role terminals; the sequence impedances define a three-phase branch. |
+| | `shared_bus` | Another voltage source sits on the same bus. Each source would get its own branch in parallel, doubling the fault level; merge the sources first. |
+| | `already_has_source_impedance` | The source was already moved behind an impedance by a source-moving edit (its baseline is in `extras.scenario_provenance`), or it sits behind a line whose linecode is tagged as a Thevenin equivalent, as [`from_dss`](@ref) imports an OpenDSS `Vsource`. Apply the edit to the base case, or [`clear_scenario_provenance`](@ref) to make the edited case a new base; an imported Vsource impedance has to be replaced by hand. |
 | | `unit_states_no_values` | The unit states none of the values of the selected `fields` for this transformer (for example a unit with no losses and `fields = ["leakage", "no_load"]`), so the edit would change nothing. |
 | | `unsupported_load_terminal` | A load at the leaf uses a terminal that is neither a phase nor the neutral. |
 | | `malformed_load` | A load's `p_nom`/`q_nom` do not match its phase count. |

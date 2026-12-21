@@ -727,6 +727,54 @@ empirical = "A reference unit is a plausible unit of its region, not a measureme
 # ---------------------------------------------------------------------------
 
 [[row]]
+id = "source_impedance"
+component = "Source Thevenin impedance (SourceImpedanceEdit)"
+
+[[row.evidence]]
+kind = "closed_form"
+note = "The written phase matrix returns the IEC 60909-0 network-feeder impedance |Z1| = c·U²/S″k split by X/R, and the requested zero-sequence magnitude and X/R, through the identities Z1 = Zs − Zm and Z0 = Zs + 2Zm."
+
+[[row.evidence.check]]
+test = "test/source_impedance_edit_tests.jl"
+testsets = [
+  "fault level: IEC 60909 network feeder",
+  "explicit sequence impedances and defaults",
+]
+observable = "positive- and zero-sequence impedance recovered from the linecode entries"
+unit = "Ω"
+threshold = "1e-12 relative (RTOL_IDENTITY)"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence]]
+kind = "opendss"
+note = "The four-wire line case with the edit's impedance behind its source against OpenDSS with the same impedance on the Vsource, given once as explicit Z1/Z0 and once as MVAsc3/MVAsc1 with X1R1/X0R0. The unbalanced load drives zero-sequence current through the source, so the Z0 entry is exercised."
+
+[[row.evidence.check]]
+test = "test/source_impedance_edit_opendss_tests.jl"
+testsets = [
+  "explicit Z1/Z0",
+  "fault level (MVAsc3 = MVAsc1, X/R = 4)",
+]
+observable = "complex node voltages, neutral included"
+unit = "V"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
+rtol = 2e-4
+fixtures = [
+  "test/data/scenario_edits/pf_3ph_line_thevenin.dss",
+  "test/data/scenario_edits/pf_3ph_line_mvasc.dss",
+]
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: Vsource with Z1/Z0 or MVAsc3/MVAsc1"
+shared = "The deck and the hand-built network are written from one specification, and OpenDSS's fault-level conversion is the same textbook relation the edit uses, so the check covers the edit's construction (bus, branch, source move, neutral reference), not the choice of fault level."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
 id = "transformer_n_winding"
 component = "n-winding transformer, wye and delta windings"
 

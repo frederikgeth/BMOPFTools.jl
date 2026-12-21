@@ -3450,6 +3450,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
+    "W.SCENARIO.SOURCE_BOUNDS_REFERRED" => (
+        severity="WARNING",
+        namespace="SCENARIO",
+        catalogue_section="SCENARIO",
+        section_title="scenario edits",
+        meaning="A [`SourceImpedanceEdit`](@ref) moved a voltage source that has `p_min`, `p_max`, `q_min`, `q_max` or `cost` onto a new bus behind the added impedance. The bounds and the cost are kept as they are, so they now apply upstream of the impedance and include its losses; the edit does not rescale them. Evidence: `fields`, `old_bus`, `new_bus`.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
     "I.BENCH.AUGMENTATION" => (
         severity="INFO",
         namespace="BENCH",
