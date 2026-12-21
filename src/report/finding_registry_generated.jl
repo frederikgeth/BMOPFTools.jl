@@ -1907,7 +1907,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="PROV",
         catalogue_section="PROV",
         section_title="provenance & conventions",
-        meaning="The load loss implied by the series resistance at rated current, or the no-load loss implied by `g_no_load` at rated voltage (`detail[\"loss\"]`), exceeds the largest value of the units, scaled to the transformer's rating, by more than `provenance.transformer_reference.loss_tolerance` (default 15 %, the IEC 60076-1 tolerance on a component loss). A loss below the units is not reported: a better unit than the regulation requires is real.",
+        meaning="The load loss implied by the series resistance at rated current, or the no-load loss implied by `g_no_load` at rated voltage (`detail[\"loss\"]`), exceeds the largest value of the units, scaled to the transformer's rating, by more than `provenance.transformer_reference.loss_tolerance` (default 15 %, the IEC 60076-1 tolerance on a component loss). A loss below the units is not reported: a better unit than the regulation requires is real. A transformer with an explicit `no_load_shunt` gets no no-load comparison.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
