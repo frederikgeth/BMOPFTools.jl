@@ -71,8 +71,10 @@ is unknown or ineligible raises an `ArgumentError`; under `:all` an ineligible
 source is reported as `I.SCENARIO.EXCLUDED` with `reason` one of
 `unresolved_terminal_roles`, `malformed_setpoint`, `no_phase_terminal`,
 `time_varying_setpoint`, `not_three_phase` or `already_has_source_impedance`
-(the source was already moved by this edit or by another source-moving edit;
-apply edits to the base case instead).
+(the source was already moved by this edit or by another source-moving edit,
+or it sits behind a line whose linecode is tagged as a Thevenin equivalent,
+as [`from_dss`](@ref) imports an OpenDSS `Vsource`; apply edits to the base
+case, or replace that impedance by hand).
 
 # Example
 ```julia
@@ -194,6 +196,16 @@ function _scenario_fresh_id!(taken::Set{String}, base::AbstractString)
     id
 end
 
+# Whether a line at `bid` carries a linecode tagged as a source (Thevenin)
+# equivalent, as from_dss writes the impedance of an OpenDSS Vsource.
+function _srcmove_behind_thevenin(net, bid)
+    lcs = get(net, "linecode", Dict())
+    any(get(net, "line", Dict())) do (_, l)
+        l isa AbstractDict && (get(l, "bus_from", nothing) == bid || get(l, "bus_to", nothing) == bid) &&
+            _is_source_equivalent_linecode(get(lcs, get(l, "linecode", ""), nothing))
+    end
+end
+
 # Eligibility shared by the two source-moving edits: the source's three phase
 # positions, the neutral-role terminals of its bus, and a reason (`nothing` if
 # eligible).
@@ -204,6 +216,8 @@ function _srcmove_eligibility(net, sid, vs, roles)
     prov = _scenario_provenance(net)
     prov !== nothing && (haskey(prov, "voltage_source/$sid/source_impedance") ||
                          haskey(prov, "voltage_source/$sid/upstream_supply")) &&
+        return (phases, String[], "already_has_source_impedance")
+    _srcmove_behind_thevenin(net, vs["bus"]) &&
         return (phases, String[], "already_has_source_impedance")
     bus = net["bus"][vs["bus"]]
     neutrals = String[t for t in String.(get(bus, "terminal_names", String[]))

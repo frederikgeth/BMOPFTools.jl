@@ -811,7 +811,7 @@ Reason codes of `I.SCENARIO.EXCLUDED` (and of the `ArgumentError` for explicit s
 | | `unit_off_rating` | The named `unit` has another rating and `rating_mismatch = :skip`. |
 | [`SourceImpedanceEdit`](@ref) | `unresolved_terminal_roles`, `malformed_setpoint`, `no_phase_terminal`, `time_varying_setpoint` | As for [`SourceVoltageEdit`](@ref). |
 | | `not_three_phase` | The source does not have exactly three phase-role terminals; the sequence impedances define a three-phase branch. |
-| | `already_has_source_impedance` | The source was already moved behind an impedance by a source-moving edit (its baseline is in `extras.scenario_provenance`); apply the edit to the base case, or [`clear_scenario_provenance`](@ref) to make the edited case a new base. |
+| | `already_has_source_impedance` | The source was already moved behind an impedance by a source-moving edit (its baseline is in `extras.scenario_provenance`), or it sits behind a line whose linecode is tagged as a Thevenin equivalent, as [`from_dss`](@ref) imports an OpenDSS `Vsource`. Apply the edit to the base case, or [`clear_scenario_provenance`](@ref) to make the edited case a new base; an imported Vsource impedance has to be replaced by hand. |
 | | `unit_states_no_values` | The unit states none of the values of the selected `fields` for this transformer (for example a unit with no losses and `fields = ["leakage", "no_load"]`), so the edit would change nothing. |
 | | `unsupported_load_terminal` | A load at the leaf uses a terminal that is neither a phase nor the neutral. |
 | | `malformed_load` | A load's `p_nom`/`q_nom` do not match its phase count. |
