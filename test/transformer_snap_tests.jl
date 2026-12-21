@@ -178,7 +178,7 @@ const NA25 = "NA-1P-CT-OH-120-240V-25kVA"         # uk 1.40 %, uk_half 1.92 %, P
         for (uk_half, why) in ((nothing, "states no half-winding"),
                                (0.99 * abs(complex(1.5r, x)), "negative arm reactance"),
                                (1.01 * abs(complex(1.5r, 2x)), "negative arm reactance"),
-                               (1.0r, "negative arm reactance"))        # uk_half² < 2.25r²
+                               (1.0r, "not above its half-winding resistance"))   # uk_half² < 2.25r²
             p = transformer_unit_parameters(merge(u, (uk_half_pu=uk_half,)), _ts_ct(), "center_tap")
             @test p.rule == "kersting_interlaced"
             @test occursin(why, p.note)
@@ -293,7 +293,7 @@ end
         @test sort!([e.field for e in snaps]) ==
               sort!(["r_series_from", "r_series_to", "x_series_from", "x_series_to", "g_no_load"])
         @test all(e -> e.rule == "transformer_snap:$EU400" && e.confidence === :heuristic &&
-                       e.component_type === :transformer && e.component_id == "t1" &&
+                       e.component_type === :transformer && e.component_id == "delta_wye/t1" &&
                        e.old_value === nothing && e.new_value == t[e.field], snaps)
         @test all(e -> occursin("not the installed one", e.note) && occursin("eu_548_2014", e.note), snaps)
         @test t["r_series_from"] ≈ 0.00575 * 250 rtol=RTOL_IDENTITY
@@ -361,7 +361,7 @@ end
 
     @testset "replace mode and field groups" begin
         old = _ts_dy(extra=Dict{String,Any}("r_series" => 0.002, "x_series" => 0.007,
-            "r_series_from" => 9.0, "g_no_load" => 1.0, "no_load_shunt" => Dict{String,Any}()))
+            "r_series_from" => 9.0, "g_no_load" => 1.0))
         net = _ts_net("delta_wye", old)
         e = _ts_snap(net; region="EU", series=["EU-548-T1"], mode="replace")
         t = net["transformer"]["delta_wye"]["tx"]
@@ -397,6 +397,78 @@ end
         kept = n4["meta"]["provenance"]["transformer_snap"]["single_phase/tx"]["fields_kept"]
         @test kept["leakage"] == "the unit states no load loss, so its X/R is unknown"
         @test kept["g_no_load"] == "the unit states no no-load loss"
+    end
+
+    @testset "zero placeholders, kept shunts, reruns and tap ranges" begin
+        # Zero placeholders read as missing are removed with the fill: a zero
+        # second leg would leave one leg ideal, and a lumped field beside the
+        # split ones is refused by the parser.
+        z = Dict{String,Any}(k => 0.0 for k in ("r_series_from", "x_series_from", "r_series_to",
+                                                "x_series_to", "r_series_to_2", "x_series_to_2"))
+        ct = _ts_net("center_tap", _ts_ct(extra=z))
+        _ts_snap(ct; region="US", mounting="pad", treat_zero_as_missing=true)
+        t = ct["transformer"]["center_tap"]["tx"]
+        @test !haskey(t, "r_series_to_2") && !haskey(t, "x_series_to_2")
+        @test t["r_series_to"] > 0 && t["x_series_to"] > 0
+        lz = _ts_net("delta_wye", _ts_dy(extra=Dict{String,Any}("r_series" => 0.0, "x_series" => 0.0)))
+        _ts_snap(lz; region="EU", series=["EU-548-T1"], treat_zero_as_missing=true)
+        t = lz["transformer"]["delta_wye"]["tx"]
+        @test !haskey(t, "r_series") && !haskey(t, "x_series")
+        @test t["r_series_from"] ≈ 0.00575 * 250 rtol=RTOL_IDENTITY
+        # Without treat_zero_as_missing the zeros are data and nothing moves.
+        lz2 = _ts_net("delta_wye", _ts_dy(extra=Dict{String,Any}("r_series" => 0.0, "x_series" => 0.0)))
+        _ts_snap(lz2; region="EU", series=["EU-548-T1"])
+        @test lz2["transformer"]["delta_wye"]["tx"]["r_series"] == 0.0 &&
+              !haskey(lz2["transformer"]["delta_wye"]["tx"], "r_series_from")
+
+        # replace keeps an explicit no_load_shunt when the unit states only one
+        # of its components (EU units state no magnetizing current) ...
+        shunt = Dict{String,Any}("winding" => 2, "g" => 1e-3, "b" => -5e-3)
+        sh = _ts_net("delta_wye", _ts_dy(extra=Dict{String,Any}("no_load_shunt" => deepcopy(shunt))))
+        _ts_snap(sh; region="EU", series=["EU-548-T2"], mode="replace")
+        t = sh["transformer"]["delta_wye"]["tx"]
+        @test t["no_load_shunt"] == shunt && !haskey(t, "g_no_load") && !haskey(t, "b_no_load")
+        @test occursin("no_load_shunt is kept",
+                       sh["meta"]["provenance"]["transformer_snap"]["delta_wye/tx"]["fields_kept"]["no_load"])
+        # ... and replaces it when the unit states both (QLD 315 kVA: P0 and i0).
+        sq = _ts_net("delta_wye", _ts_dy(S=315e3, vf=11000.0, vt=433.0,
+                                         extra=Dict{String,Any}("no_load_shunt" => deepcopy(shunt))))
+        _ts_snap(sq; region="AU-QLD", mode="replace")
+        t = sq["transformer"]["delta_wye"]["tx"]
+        @test !haskey(t, "no_load_shunt") && haskey(t, "g_no_load") && haskey(t, "b_no_load")
+
+        # A second run that writes nothing, or a run with another region, keeps
+        # the record of the unit whose values the case carries.
+        rr = _ts_net("delta_wye", _ts_dy(S=315e3, vf=11000.0, vt=433.0))
+        _ts_snap(rr; region="AU-QLD")
+        first_rec = deepcopy(rr["meta"]["provenance"]["transformer_snap"]["delta_wye/tx"])
+        @test length(first_rec["fields_written"]) == 6
+        e2 = _ts_snap(rr; region="AU-QLD")
+        @test isempty(filter(e -> e.field != "(transformer_snap_skipped)", e2))
+        @test rr["meta"]["provenance"]["transformer_snap"]["delta_wye/tx"] == first_rec
+        _ts_snap(rr; region="EU")
+        @test rr["meta"]["provenance"]["transformer_snap"]["delta_wye/tx"] == first_rec
+
+        # Taps: a stored tap outside the unit's range keeps the range out; one
+        # supplied bound is kept with its reason. EU range: ±5 % → 0.95–1.05.
+        tp = _ts_net("delta_wye", _ts_dy(extra=Dict{String,Any}("tap" => 1.1)))
+        _ts_snap(tp; region="EU", series=["EU-548-T1"], fields=["taps"])
+        t = tp["transformer"]["delta_wye"]["tx"]
+        @test !haskey(t, "tap_min") && !haskey(t, "tap_max")
+        @test occursin("outside the unit's range",
+                       tp["meta"]["provenance"]["transformer_snap"]["delta_wye/tx"]["fields_kept"]["taps"])
+        tin = _ts_net("delta_wye", _ts_dy(extra=Dict{String,Any}("tap" => 1.02)))
+        _ts_snap(tin; region="EU", series=["EU-548-T1"], fields=["taps"])
+        @test tin["transformer"]["delta_wye"]["tx"]["tap_min"] ≈ 0.95 rtol=RTOL_IDENTITY
+        one = _ts_net("delta_wye", _ts_dy(extra=Dict{String,Any}("tap_min" => 0.9)))
+        _ts_snap(one; region="EU", series=["EU-548-T1"], fields=["taps"])
+        @test one["meta"]["provenance"]["transformer_snap"]["delta_wye/tx"]["fields_kept"]["taps"] ==
+              "only one of tap_min and tap_max is supplied"
+        # Entries name the transformer with its subtype.
+        e = _ts_snap(_ts_net("delta_wye", _ts_dy()); region="EU", series=["EU-548-T1"])
+        @test all(x -> x.component_id == "delta_wye/tx", e)
+        # An empty field list is an option error.
+        @test_throws ArgumentError _ts_snap(_ts_net("delta_wye", _ts_dy()); region="EU", fields=String[])
     end
 
     @testset "unmatched transformers are recorded, not guessed" begin
