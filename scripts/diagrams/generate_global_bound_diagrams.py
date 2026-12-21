@@ -29,7 +29,11 @@ Writes ``docs/src/assets/global_bounds/*.svg``:
   local solutions;
 * ``flow_two_routes.svg``: the two routes of the estimate to a bound (the
   penalized Hessian without a basis, and the basis elimination) and how the
-  result is chosen between them.
+  result is chosen between them;
+* ``flow_outcomes.svg``: for the reference page, the questions to ask of a
+  result in order (is there a Lagrangian bound, is the gap negative, is it
+  closed, is it mostly complementarity, is there negative curvature) and the
+  action each answer leads to.
 
 The curves are closed forms evaluated here (Python standard library only),
 independently of the Julia implementation. The drawing primitives and palette
@@ -535,6 +539,59 @@ def flow_two_routes() -> Svg:
     return s
 
 
+def flow_outcomes() -> Svg:
+    rows = [
+        ("is there a Lagrangian bound?", "bound_source = \"lagrangian\"",
+         "no", "Refused or inapplicable", ["read the Finding: add the missing",
+                                          "limits, or change the unsupported rows"],
+         MUTE, SOFT),
+        ("is the gap negative?", "candidate below the bound",
+         "yes", "Candidate outside its limits", ["solve with bound_relax_factor = 0,",
+                                                "then check the candidate"],
+         ORANGE, ORANGE_FILL),
+        ("is the gap at most 10⁻⁴?", "relative to the objective",
+         "yes", "Closed", ["no cheaper feasible point beyond the",
+                           "gap; check the candidate's feasibility"],
+         GREEN, GREEN_FILL),
+        ("is half of it complementarity?", "terms[\"complementarity\"]",
+         "yes", "Loose multipliers", ["solve again at tight", "solver tolerances"],
+         ORANGE, ORANGE_FILL),
+        ("is negative curvature reported?", "I.GLOBAL.NEGATIVE_CURVATURE",
+         "yes", "These multipliers cannot certify", ["the point may still be good: use a",
+                                                    "global solver or a relaxation"],
+         ORANGE, ORANGE_FILL),
+    ]
+    step, top, qx, qw, qh, ax, aw = 84, 14, 150, 250, 62, 500, 268
+    s = Svg(780, top + step * len(rows) + 6, "From the result to the next step",
+            "Five questions asked of a global-bound result, from top to bottom; "
+            "the first that applies gives the action. Is there a Lagrangian "
+            "bound? If not, the bound refused or the model is inapplicable: read "
+            "the Finding and add the missing limits or change the unsupported "
+            "rows. Is the gap negative? Then the candidate lies outside its "
+            "limits: solve with bound_relax_factor = 0 and check the candidate. "
+            "Is the relative gap at most 0.0001? Then it is closed: no cheaper "
+            "feasible point exists beyond the gap, and the candidate's "
+            "feasibility remains to be checked. Is at least half of the gap "
+            "complementarity? Then the multipliers are loose: solve again at "
+            "tight solver tolerances. Is negative curvature reported? Then "
+            "these multipliers cannot certify the point, which may still be "
+            "good: use a global solver or a relaxation.")
+    flow_box(s, 12, top, 106, qh, ["status, gap,", "Findings"], head="Result",
+             fill=BLUE_FILL, stroke=VAR)
+    flow_arrow(s, (121, top + qh / 2), (qx - 3, top + qh / 2))
+    for i, (q, sub, ans, head, lines, color, fill) in enumerate(rows):
+        y = top + i * step
+        flow_box(s, qx, y, qw, qh, [q, sub])
+        flow_box(s, ax, y, aw, qh, lines, head=head, fill=fill, stroke=color)
+        flow_arrow(s, (qx + qw + 3, y + qh / 2), (ax - 3, y + qh / 2), color=color,
+                   label=ans, label_at=(qx + qw + 36, y + qh / 2 - 6))
+        if i + 1 < len(rows):
+            flow_arrow(s, (qx + qw / 2, y + qh + 2), (qx + qw / 2, y + step - 3),
+                       label="yes" if ans == "no" else "no",
+                       label_at=(qx + qw / 2 + 22, y + qh + 16))
+    return s
+
+
 FIGURES = {
     "circuit_plane.svg": circuit_plane,
     "two_solutions.svg": two_solutions,
@@ -544,6 +601,7 @@ FIGURES = {
     "flow_contributions.svg": flow_contributions,
     "penalty_curvature.svg": penalty_curvature,
     "flow_two_routes.svg": flow_two_routes,
+    "flow_outcomes.svg": flow_outcomes,
 }
 
 
