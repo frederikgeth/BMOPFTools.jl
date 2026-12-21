@@ -57,7 +57,7 @@ Every selected transformer receives the unit's whole set for `fields`
 [`transformer_unit_parameters`](@ref) with `half_winding_rule`. Fields the set
 supersedes (the legacy lumped `r_series`/`x_series`, a separate second leg,
 and an explicit `no_load_shunt` when the unit states both its no-load loss and
-its magnetizing current) are removed; a field the unit does not state keeps
+its no-load current) are removed; a field the unit does not state keeps
 its value, and a stored `tap` outside the unit's range keeps the tap range
 out. A transformer on which the unit would change nothing (its unit states
 none of the selected values) is skipped with reason `unit_states_no_values`,
@@ -189,7 +189,7 @@ end
 
 # The unit for one transformer: (unit record, rating transfer, nothing) or
 # (nothing, false, reason).
-function _snap_edit_unit(net, e, subtype, id, t, uid)
+function _snap_edit_unit(net, e, subtype, id, t, uid, pool)
     if uid !== nothing
         u = transformer_unit(uid)
         why = _unit_inapplicable_reason(net, subtype, t)
@@ -200,8 +200,7 @@ function _snap_edit_unit(net, e, subtype, id, t, uid)
         e.rating_mismatch === :per_unit || return (nothing, false, "unit_off_rating")
         return (u, true, nothing)
     end
-    m = _match_unit(net, subtype, id, t; region=e.region, series=e.series,
-                    mounting=e.mounting, voltage_rtol=e.voltage_rtol,
+    m = _match_unit(net, subtype, id, t; pool, voltage_rtol=e.voltage_rtol,
                     rating_mismatch=e.rating_mismatch)
     if e.pick === :match
         m.status === :matched || return (nothing, false, String(m.status))
@@ -258,6 +257,9 @@ function _plan_edit(net, e::TransformerSnapEdit, plan::_ScenarioPlan)
         Set(keys(unitmap)) == Set(keys_) ||
             throw(ArgumentError("TransformerSnapEdit unit keys must name the transformers of transformer_ids"))
     end
+    # One pool for the whole edit: its filtering does not depend on the transformer.
+    pool = e.unit === nothing ?
+        _unit_pool(; region=e.region, series=e.series, mounting=e.mounting) : nothing
     writes = _FieldWrite[]
     selected = String[]
     choices = Dict{String,Any}[]
@@ -265,7 +267,7 @@ function _plan_edit(net, e::TransformerSnapEdit, plan::_ScenarioPlan)
         t = net["transformer"][subtype][id]
         key = "$subtype/$id"
         uid = unitmap !== nothing ? unitmap[key] : e.unit
-        u, transfer, reason = _snap_edit_unit(net, e, subtype, id, t, uid)
+        u, transfer, reason = _snap_edit_unit(net, e, subtype, id, t, uid, pool)
         if reason !== nothing
             _scenario_reject!(plan, e, explicit, "transformer", "$subtype/$id", reason)
             continue
