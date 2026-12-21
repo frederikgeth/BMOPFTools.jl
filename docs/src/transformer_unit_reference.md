@@ -287,7 +287,7 @@ Each assumption stands until a source replaces it; its basis says which source w
 
 Australian no-load and load losses are the EU 548/2014 Tier 1 limits at the same rating, interpolated linearly as the regulation prescribes.
 
-Basis: AS 2374.1.2-2003 (the Australian MEPS, called up by gems_2012) is paywalled and its tables have not been read. Tier 1 covers the same class (50 Hz, liquid-immersed, Um <= 24 kV) and fixes both the magnitude and the split between no-load and load loss, which X/R follows from. Replace with AS 2374.1.2 Table 1 when it is read.
+Basis: AS 2374.1.2-2003 (the Australian MEPS, called up by [`gems_2012`](@ref src-gems-2012)) is paywalled and its tables have not been read. Tier 1 covers the same class (50 Hz, liquid-immersed, Um <= 24 kV) and fixes both the magnitude and the split between no-load and load loss, which X/R follows from. Replace with AS 2374.1.2 Table 1 when it is read.
 
 ### [`au_losses_tier2_fallback_25kva`](@id asm-au-losses-tier2-fallback-25kva)
 
@@ -305,13 +305,13 @@ Basis: Stated in a secondary review of Australian distribution practice; no Ener
 
 Queensland units have a 433 V rated secondary voltage, offered at 11, 22 and 33 kV primary.
 
-Basis: The Energex and Ergon fault currents recompute from the printed impedance at 433 V and not at 415 V (test/transformer_types_tests.jl). The published table does not state the primary voltage; Ergon operates 11, 22 and 33 kV distribution.
+Basis: The Energex and Ergon fault currents recompute from the printed impedance at 433 V and not at 415 V (`test/transformer_types_tests.jl`). The published table does not state the primary voltage; Ergon operates 11, 22 and 33 kV distribution.
 
 ### [`au_qld_taps_from_horizon`](@id asm-au-qld-taps-from-horizon)
 
 Queensland units have seven off-circuit taps from +10 % to -5 % in 2.5 % steps.
 
-Basis: Borrowed from horizon_power_dt_spec, the only Australian utility transformer specification read.
+Basis: Borrowed from [`horizon_power_dt_spec`](@ref src-horizon-power-dt-spec), the only Australian utility transformer specification read.
 
 ### [`au_i0_from_stnw3369`](@id asm-au-i0-from-stnw3369)
 
@@ -323,19 +323,19 @@ Basis: Borrowed from stnw3369 (Queensland), the only Australian utility value re
 
 SWER isolating units have the same off-circuit taps as the other Horizon Power units.
 
-Basis: horizon_power_dt_spec section 4.9 states the tap requirement for each transformer; Table 3 lists no isolating-unit row.
+Basis: [`horizon_power_dt_spec`](@ref src-horizon-power-dt-spec) section 4.9 states the tap requirement for each transformer; Table 3 lists no isolating-unit row.
 
 ### [`uk_vector_dyn11`](@id asm-uk-vector-dyn11)
 
 UK ground-mounted distribution transformers are Dyn11.
 
-Basis: Usual UK practice for 11 kV / 433 V units; enwl_es322 does not state it and ENA TS 35-1 has not been read.
+Basis: Usual UK practice for 11 kV / 433 V units; [`enwl_es322`](@ref src-enwl-es322) does not state it and ENA TS 35-1 has not been read.
 
 ### [`eu_customary_uk`](@id asm-eu-customary-uk)
 
 EU units have uk = 4 % up to 630 kVA and 6 % from 800 kVA.
 
-Basis: IEC 60076-5 Table 1 makes 4 % the minimum up to 630 kVA, 5 % to 1250 kVA and 6 % to 2500 kVA; 4 % / 6 % is customary continental practice (corroboration: vendor_catalogue_de_2016). The EU series stops at 2500 kVA: above it, 6 % would be below the 7 % minimum.
+Basis: IEC 60076-5 Table 1 makes 4 % the minimum up to 630 kVA, 5 % to 1250 kVA and 6 % to 2500 kVA; 4 % / 6 % is customary continental practice (corroboration: `vendor_catalogue_de_2016`). The EU series stops at 2500 kVA: above it, 6 % would be below the 7 % minimum.
 
 ### [`eu_ratios`](@id asm-eu-ratios)
 
@@ -359,13 +359,13 @@ Basis: Common continental practice; not defined by the regulation.
 
 North American split-phase units have a no-load loss of one third of their load loss, P0 = Pk/3, with P0 + Pk/4 equal to the 10 CFR 431.196 total at half load.
 
-Basis: cfr_431_196 fixes only the half-load total. A manufacturer's typical 25 kVA unit has P0/Pk = 0.33 (corroboration: vendor_typical_25kva_1p). Losses are rounded to the watt.
+Basis: [`cfr_431_196`](@ref src-cfr-431-196) fixes only the half-load total. A manufacturer's typical 25 kVA unit has P0/Pk = 0.33 (corroboration: `vendor_typical_25kva_1p`). Losses are rounded to the watt.
 
 ### [`na_primary_voltages`](@id asm-na-primary-voltages)
 
 North American split-phase units are offered with the same parameters at 7.2, 7.62, 7.97 and 14.4 kV primary (the phase-to-neutral voltages of 12.47, 13.2, 13.8 and 24.94 kV systems).
 
-Basis: snopud_fault_currents does not state a primary voltage, and the 10 CFR 431.196 liquid-immersed efficiency does not depend on it. Snohomish PUD distributes at 12.47 kV.
+Basis: [`snopud_fault_currents`](@ref src-snopud-fault-currents) does not state a primary voltage, and the 10 CFR 431.196 liquid-immersed efficiency does not depend on it. Snohomish PUD distributes at 12.47 kV.
 
 ## Not covered
 
