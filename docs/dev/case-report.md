@@ -1,6 +1,6 @@
 # BMOPF Network Summary: eu_tn_four_wire
 
-**Generated:** 2026-12-21 07:43:22  
+**Generated:** 2026-12-21 07:46:53  
 **Findings:** 0 errors · 1 warnings · 7 info  
 **Convention:** MV_5.8kV: no branch conductors represented; LV_231V: 4-wire; 1 grounding point(s); series-only line model
 
@@ -9,8 +9,8 @@
 
 **Assessment coverage:** 0 assessed, 2 indeterminate, 1 skipped, 3 not applicable (of 6 tracked checks; not a validation score).
 - structural schema: skipped for 1 of 1 document(s) — unsupported schema structural validation skipped (1)
-- boundary distance: indeterminate for 1 of 2 galvanic zone(s) — unresolved boundary (1)
-- feeder threshold: indeterminate for 1 of 2 galvanic zone(s) — unresolved boundary (1)
+- boundary distance: indeterminate for 1 of 2 galvanic zone(s) — unresolved boundary (1); not applicable for 1 — single bus zone (1)
+- feeder threshold: indeterminate for 1 of 2 galvanic zone(s) — unresolved boundary (1); not applicable for 1 — single bus zone (1)
 
 ## 1. Component Inventory
 
@@ -121,10 +121,7 @@ Radial component estimates (1):
 | sub | 400.0 kVA | 6.6% |
 
 
-Farthest bus from the nearest supply boundary (declared line lengths; up to 10 zones):
-- mv: 0.0 m (from the zone anchor: 0.0 m)
-
-Supply-boundary distance unassessed for 1 zone(s): unresolved boundary (1). Supported boundaries: voltage sources and untapped two-port n-winding, single-phase, wye-delta and delta-wye transformers with consistent voltage bases.
+Supply-boundary distance indeterminate for 1 of 2 galvanic zone(s) (1 single-bus zone(s) not applicable): unresolved boundary (1). Supported boundaries: voltage sources and untapped two-port n-winding, single-phase, wye-delta and delta-wye transformers with consistent voltage bases.
 
 ## 6. Infeasibility Pre-flight
 
