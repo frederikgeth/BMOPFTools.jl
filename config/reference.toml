@@ -691,13 +691,13 @@ used_by = ["analyze", "provenance_analysis"]
 ["provenance.transformer_reference.region"]
 effect = "Region whose reference transformer units each transformer is compared with: a region of `transformer_units`, or an empty string to skip the comparison (the default). An unknown region is an error."
 unit = ""
-findings = ["W.PROV.XFMR_Z_ATYPICAL", "W.PROV.XFMR_XR_ATYPICAL", "W.PROV.XFMR_LOSS_ATYPICAL", "I.PROV.XFMR_RATING_OFF_SERIES", "I.PROV.XFMR_REFERENCE_UNMATCHED"]
+findings = ["W.PROV.XFMR_Z_ATYPICAL", "I.PROV.XFMR_Z_OFF_REFERENCE", "W.PROV.XFMR_XR_ATYPICAL", "W.PROV.XFMR_LOSS_ATYPICAL", "I.PROV.XFMR_RATING_OFF_SERIES", "I.PROV.XFMR_REFERENCE_UNMATCHED"]
 used_by = ["analyze", "provenance_analysis"]
 
 ["provenance.transformer_reference.series"]
 effect = "Restricts the comparison to these series of the region, in order of preference; empty uses every series of the region."
 unit = ""
-findings = ["W.PROV.XFMR_Z_ATYPICAL", "W.PROV.XFMR_XR_ATYPICAL", "W.PROV.XFMR_LOSS_ATYPICAL", "I.PROV.XFMR_RATING_OFF_SERIES", "I.PROV.XFMR_REFERENCE_UNMATCHED"]
+findings = ["W.PROV.XFMR_Z_ATYPICAL", "I.PROV.XFMR_Z_OFF_REFERENCE", "W.PROV.XFMR_XR_ATYPICAL", "W.PROV.XFMR_LOSS_ATYPICAL", "I.PROV.XFMR_RATING_OFF_SERIES", "I.PROV.XFMR_REFERENCE_UNMATCHED"]
 used_by = ["analyze", "provenance_analysis"]
 items = "string"
 
@@ -705,6 +705,12 @@ items = "string"
 effect = "A reference unit is compatible when both its rated voltages are within this fraction of the transformer's. 3 % separates 400, 415 and 433 V."
 unit = "1"
 findings = ["I.PROV.XFMR_REFERENCE_UNMATCHED"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.transformer_reference.z_band_factor"]
+effect = "An impedance outside the band of the reference units (their range widened by the IEC 60076-1 delivery tolerance) is listed; one further outside than this factor is a warning. The default sits below √3, the smallest error a wrong voltage base makes. It is a screening margin, not taken from a standard."
+unit = "1"
+findings = ["W.PROV.XFMR_Z_ATYPICAL", "I.PROV.XFMR_Z_OFF_REFERENCE"]
 used_by = ["analyze", "provenance_analysis"]
 
 ["provenance.transformer_reference.xr_band_factor"]
