@@ -1,9 +1,9 @@
 # lineconstants/stranded.jl
 #
 # The conductor's own impedance from its construction: the calculation layer
-# between a conductor catalogue's primitive data (stranding, diameter, DC
+# between a conductor catalog's primitive data (stranding, diameter, DC
 # resistance) and the wire parameters Carson's equations take (GMR, AC
-# resistance). Kept apart from the catalogue so that this model can be
+# resistance). Kept apart from the catalog so that this model can be
 # replaced (finite elements, LineCableModels.jl) without touching the data.
 #
 # Two models, each with a stated domain:
@@ -24,11 +24,11 @@
 #   below the precision of any published resistance.
 #
 # Outside the domain each model returns `nothing` with a reason, so callers
-# can fall back explicitly: magnetic conductors (steel, aluminium-clad steel),
+# can fall back explicitly: magnetic conductors (steel, aluminum-clad steel),
 # whose internal inductance and resistance depend on permeability and current;
 # mixed-material single layers, whose strand arrangement standards do not fix;
 # and what the core magnetization of steel-cored conductors with an odd number
-# of aluminium layers changes (the internal inductance with one layer, the AC
+# of aluminum layers changes (the internal inductance with one layer, the AC
 # resistance with one or three), unless the caller accepts the nonmagnetic
 # values explicitly.
 
@@ -68,7 +68,7 @@ conductor); `n_conducting_layers`; and `reason`, `nothing` or why the
 geometry is outside the model's domain (then `layers` is empty).
 
 Homogeneous conductors are centered (1, 6, 12, ... wires) or three wires in
-contact. Around a core, each aluminium layer holds six more wires than the
+contact. Around a core, each aluminum layer holds six more wires than the
 one inside it, and the first layer holds as many as fit on its circle or
 fewer: the arrangement of the standards' common constructions (6/1, 26/7,
 30/7, 45/7, 54/7, ...).
@@ -206,9 +206,9 @@ outside the models' domain, with the reason in `caveats`.
   core to this radius.
 - `r_dc_20C`: the published DC resistance at 20 °C [Ω/m], corrected to
   `temperature_C` with `alpha_20` (left at 20 °C without it).
-- `magnetic`: the conducting wires are steel or aluminium-clad steel; both
+- `magnetic`: the conducting wires are steel or aluminum-clad steel; both
   models then decline.
-- `core_magnetization`: a steel core under an odd number of aluminium layers
+- `core_magnetization`: a steel core under an odd number of aluminum layers
   is magnetized by the layers' net helical current. With one layer this
   changes the internal inductance and the AC resistance markedly (published
   single-layer ACSR GMRs are 15 % to several times smaller than the
@@ -258,20 +258,20 @@ function stranded_conductor_parameters(stranding::AbstractString, diameter::Unio
     elseif geo.reason !== nothing
         push!(caveats, geo.reason)
     else
-        # A steel core under an odd number of aluminium layers is magnetized
+        # A steel core under an odd number of aluminum layers is magnetized
         # by the net helical current: extra internal flux (single layer) and
         # a current-dependent core loss (one and three layers).
         magnetized = geo.core_radius > 0 && isodd(geo.n_conducting_layers)
         neglect = core_magnetization === :neglect
         single = magnetized && geo.n_conducting_layers == 1
         if magnetized && !neglect
-            push!(caveats, "steel core under $(geo.n_conducting_layers) aluminium " *
+            push!(caveats, "steel core under $(geo.n_conducting_layers) aluminum " *
                 "layer(s): core magnetization changes the AC resistance" *
                 (single ? " and the internal inductance" : "") *
                 "; not modeled (pass core_magnetization = :neglect to accept the " *
                 "nonmagnetic values)")
         elseif magnetized
-            push!(caveats, "steel core under $(geo.n_conducting_layers) aluminium " *
+            push!(caveats, "steel core under $(geo.n_conducting_layers) aluminum " *
                 "layer(s): core magnetization neglected; r_ac is a lower bound" *
                 (single ? " and gmr an upper bound" : ""))
         end

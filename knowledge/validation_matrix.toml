@@ -728,7 +728,7 @@ empirical = "A reference unit is a plausible unit of its region, not a measureme
 
 [[row]]
 id = "conductor_standard_types"
-component = "Overhead conductor parameters derived from the standard-conductor catalogue (stranded_conductor_parameters, conductor_parameters, conductor_wire_data)"
+component = "Overhead conductor parameters derived from the standard-conductor catalog (stranded_conductor_parameters, conductor_parameters, conductor_wire_data)"
 
 [[row.evidence]]
 kind = "closed_form"
@@ -793,6 +793,7 @@ threshold = "1e-4 relative (max-abs) on each matrix (ODS_CARSON_RTOL)"
 origin = "recomputed_live"
 claim = "agrees"
 execution = "ci"
+shared = "Both sides take the same derived GMR and AC resistance, so the check shows that a conductor_wire_data entry compiles to the line OpenDSS builds from the same wire; it does not check the derived conductor parameters, which the closed_form and published cells cover."
 
 # ---------------------------------------------------------------------------
 

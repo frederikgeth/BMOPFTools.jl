@@ -1,13 +1,18 @@
 # augmentation/type_library.jl
 #
-# Equipment type libraries: the loader and validator every catalogue of
+# Equipment type libraries: the loader and validator every catalog of
 # standard equipment types shares (data/transformer_types.toml,
-# data/conductor_types.toml, and a utility's own catalogue in the same
+# data/conductor_types.toml, and a utility's own catalog in the same
 # format). A library is a TOML file with
 #
 #   schema = "<name>/<version>"
 #   [sources.<key>]        citation, kind, grade ("A" or "B"), url?, note?
 #   [assumptions.<key>]    statement, basis; grade "C" by definition
+#
+# Grades: "A" is a regulation or a published standard, read as printed; "B" is
+# any other document read as printed: a utility's standard or specification, a
+# manufacturer's catalog, a government report or article that reproduces a
+# standard's table. An assumption is "C".
 #   [corroboration.<key>]  citation, supports = [<source or assumption key>]
 #   [[series]]             id, region, description?, ...
 #   [[<entry>]]            id, series, <value fields>,
@@ -173,7 +178,7 @@ end
 
 Parse and check a type library. Throws an `ArgumentError` listing every
 problem `_type_library_problems` and the component's own `extra_problems(raw)`
-find, so a broken catalogue never loads half-way.
+find, so a broken catalog never loads half-way.
 """
 function _read_type_library(path::AbstractString; schema::AbstractString,
                             entry_key::AbstractString, value_fields,
