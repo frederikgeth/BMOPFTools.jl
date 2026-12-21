@@ -773,7 +773,9 @@ function _qcqp_box(snap::_QcqpSnapshot; max_sweeps::Int=50, exact::Bool=false)
     # Propagation, then the coil-current and magnitude-definition
     # implications (which need voltage boxes), then propagation again; a second
     # pass of both picks up boxes the first propagation produced.
-    for round in 1:3
+    round = 0
+    while true
+        round += 1
         changed = true
         while changed && sweeps < max_sweeps
             changed = false
@@ -783,9 +785,15 @@ function _qcqp_box(snap::_QcqpSnapshot; max_sweeps::Int=50, exact::Bool=false)
                                    _propagate_row!(lo, hi, los, his, p)
             end
         end
-        round == 3 && break
-        coil_changed = _coil_current_boxes!(lo, hi, los, his, snap, coils; exact=exact)
-        magnitude_changed = _magnitude_boxes!(lo, hi, los, his, snap, magnitudes)
+        # The coil and magnitude implications run in the first two rounds.
+        # The rows with a linear part run in every round, because each is
+        # applied once and may box the linear part of another (a chain of
+        # allowances): the loop ends when a round applies none that changes a
+        # box, after at most one round per such row beyond the second.
+        coil_changed = round <= 2 &&
+            _coil_current_boxes!(lo, hi, los, his, snap, coils; exact=exact)
+        magnitude_changed = round <= 2 &&
+            _magnitude_boxes!(lo, hi, los, his, snap, magnitudes)
         linear_changed = _linear_sos_boxes!(lo, hi, los, his, props, forms, linear_sos,
                                             linear_stats, exact)
         (coil_changed || magnitude_changed || linear_changed) || break
@@ -846,7 +854,9 @@ end
 # SOS: on the box, q(x) ≤ hi − c − min_box(aᵀx), evaluated exactly. A row is
 # applied once, at the first round where every variable of aᵀx is boxed (its
 # right-hand side can still shrink later, which is not used: one form per
-# row keeps the propagation rows bounded). `stats` counts `:proved`,
+# row keeps the propagation rows bounded). The caller repeats the rounds
+# until none applies a row that changes a box, so a row left over has a
+# linear part that the final box does not bound. `stats` counts `:proved`,
 # `:empty_row` (the right-hand side is negative on the box), `:unboxed`
 # (the linear part was never boxed) and the `_apply_sos!` outcomes.
 function _linear_sos_boxes!(lo, hi, los, his, props, forms, rows, stats, exact)

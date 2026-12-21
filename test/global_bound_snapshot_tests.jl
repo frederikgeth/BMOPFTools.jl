@@ -282,6 +282,25 @@ end
     box = _GBX._qcqp_box(snap)
     @test isinf(box.hi[_gb_idx(snap, x)])
     @test box.sos[:linear_terms_empty_row] == 1
+    # A chain of allowances, declared so that each row's linear part is boxed
+    # only by the row after it: s ∈ [0, 9] gives t² ≤ 9, then x² + y² ≤ 1 + 3,
+    # then z² ≤ 2. Every row is applied, whatever the number of links.
+    m = Model()
+    @variable(m, x); @variable(m, y); @variable(m, z); @variable(m, t)
+    @variable(m, 0 <= s <= 9)
+    @constraint(m, z^2 - x <= 0)
+    @constraint(m, x^2 + y^2 - t <= 1)
+    @constraint(m, t^2 - s <= 0)
+    snap = _GBX._qcqp_snapshot(m)
+    for exact in (false, true)
+        box = _GBX._qcqp_box(snap; exact)
+        @test _gb_close_outside(box.lo[_gb_idx(snap, t)], box.hi[_gb_idx(snap, t)], -3.0, 3.0)
+        @test _gb_close_outside(box.lo[_gb_idx(snap, x)], box.hi[_gb_idx(snap, x)], -2.0, 2.0)
+        @test _gb_close_outside(box.lo[_gb_idx(snap, z)], box.hi[_gb_idx(snap, z)],
+                                -sqrt(2.0), sqrt(2.0))
+        @test box.sos[:linear_terms_proved] == 3
+        @test !haskey(box.sos, :linear_terms_unboxed)
+    end
 end
 
 @testset "Global bound box: false-box regression" begin

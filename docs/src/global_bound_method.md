@@ -778,7 +778,9 @@ variables in the form, which includes the voltage and current caps. A row
 with a linear part, ``x^\top Q x + a^\top z \le u`` (a limit relaxed by an
 allowance ``z``), is used once every variable of ``a^\top z`` has a bound, with
 ``u - \min_{\text{box}} a^\top z`` in place of ``u``, evaluated in exact
-arithmetic.
+arithmetic. Each such row is applied once, and the rounds repeat until none
+applies, so a chain of allowances in which one row bounds the allowance of
+the next is followed to its end.
 
 Device coil currents are bounded through their power rows. For a coil current
 ``c = c_1 + j c_2`` and voltage forms ``f = f_1 + j f_2``, the stored rows are
@@ -824,8 +826,11 @@ One case needs no floating-point test: a coordinate in no retained affine
 row and in no term of the Lagrangian (no linear term, no curvature entry,
 decided from the stored pattern) has exactly zero reduced gradient and
 curvature, so it contributes nothing whatever its range. Such an inert
-coordinate needs no radius in either method; a slack that ends inactive, or a
-variable a hook adds and leaves unused, is one.
+coordinate needs no radius in either method, and the penalty route of
+Section 6 keeps it with a zero radius. A variable a hook adds and leaves
+unused is one. A slack that ends inactive usually is not: an interior-point
+solver leaves a small multiplier on its bound, which is a linear term of the
+Lagrangian.
 
 When a block with an unboxed coordinate is not accepted, the Lagrangian
 bound refuses and names the coordinate. The method then returns the

@@ -756,6 +756,13 @@ end
                        rtol=GLOBAL_OPTIMALITY_GAP_RTOL, atol=GLOBAL_OPTIMALITY_GAP_ATOL)
         back = JSON3.read(JSON3.write(BMOPFTools.global_bound_to_dict(b)), Dict{String,Any})
         @test back["diagnostics"]["inert_coordinates"] == 1
+        # The penalty route keeps such a coordinate with a zero radius.
+        bf = BMOPFTools.bound_opf_global_optimum(ctx; full_space=:always)
+        @test bf.status == :bounded
+        @test bf.diagnostics["elimination"] == "full_space"
+        @test bf.diagnostics["inert_coordinates"] == 1
+        @test isapprox(bf.lower_bound, bv.lower_bound;
+                       rtol=GLOBAL_OPTIMALITY_GAP_RTOL, atol=GLOBAL_OPTIMALITY_GAP_ATOL)
     end
     b = BMOPFTools.bound_opf_global_optimum(with_w(:linear))
     @test b.status == :indeterminate

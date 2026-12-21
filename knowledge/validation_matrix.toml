@@ -998,7 +998,7 @@ execution = "ci"
 id = "global-bound-inert-coordinates"
 test = "test/global_bound_tests.jl"
 testsets = ["Global bound: inert coordinates need no radius"]
-observable = "estimate on radial3_vmax with an added variable that occurs in no kept row and no Lagrangian term (box 2^1200, unboxed, free) against the estimate without it and the exact verified bound; a variable with a linear objective term and no box refused"
+observable = "estimate on radial3_vmax with an added variable that occurs in no kept row and no Lagrangian term (box 2^1200, unboxed, free) against the estimate without it and the exact verified bound, by the basis elimination and by the penalty route (full_space = :always); a variable with a linear objective term and no box refused"
 unit = "objective units"
 threshold = "within max(1e-6, 1e-6 relative)"
 origin = "derived"
@@ -1012,7 +1012,7 @@ testsets = [
   "Global bound box: quadratic rows with a linear part",
   "Global bound box: coil-power implication with an allowance on the floor",
 ]
-observable = "box of x, y from x² + y² − t ≤ 1 against the closed form √(1 + max t) for boxed and propagated t, a zero right-hand side, an unboxed t and an empty row; coil-current box √8 from a voltage floor with a boxed allowance, none with an unboxed one"
+observable = "box of x, y from x² + y² − t ≤ 1 against the closed form √(1 + max t) for boxed and propagated t, a zero right-hand side, an unboxed t and an empty row; a chain of three rows in which each boxes the linear part of the one before (|t| ≤ 3, |x| ≤ 2, |z| ≤ √2); coil-current box √8 from a voltage floor with a boxed allowance, none with an unboxed one"
 unit = "variable units"
 threshold = "contains the closed-form interval and exceeds it by at most GB_BOX_WIDEN_RTOL relative"
 origin = "derived"
