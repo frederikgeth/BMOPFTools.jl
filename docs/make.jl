@@ -168,6 +168,7 @@ makedocs(
                 "Developing OPF case families" => "tutorial_case_development.md",
                 "From test report to transformer model" => "tutorial_transformer_tests.md",
                 "Placing DERs and reading the binding constraint" => "tutorial_ders.md",
+                "Busbar, transformer or grid: where the source sits" => "tutorial_upstream_supply.md",
                 "Phase-allocation Monte Carlo" => "tutorial_phase_allocation.md",
                 "Case augmentation guide" => "augmentation.md",
                 "Fill transformer data from reference units" => "howto_transformer_units.md",
