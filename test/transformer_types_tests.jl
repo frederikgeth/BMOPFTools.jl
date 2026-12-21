@@ -2,7 +2,8 @@
 #
 # Expected values come from the sources themselves, not from the loader: the
 # Energex fault-current column, the EU 548/2014 Tier 1 and Tier 2 tables and
-# their stated relation, and the ENWL ES322 loss table. The gates (IEC 60076-5
+# their stated relation, the ENWL ES322 loss table, and the AS 2374.1.2 and
+# 10 CFR 431.196 efficiencies at half load. The gates (IEC 60076-5
 # minimum impedance, GEMS impedance window, physical feasibility) use limits
 # stated in those documents.
 
@@ -25,6 +26,11 @@ const SNOPUD_120V_RTOL = 0.005 / 1.78
 # 10 CFR 431.196 prints efficiency to 0.01 %; rounding the derived losses to
 # the watt moves the recomputed half-load efficiency by less than half that.
 const CFR_PRINT_HALF_DIGIT_PERCENT = 0.005
+# The Australian losses are compared in watts, not in efficiency: P0 and Pk are
+# each rounded to the watt, so the half-load total P0 + Pk/4 can differ from
+# the loss the AS 2374.1.2 efficiency implies by half a watt plus a quarter of
+# half a watt. A half-digit of the printed efficiency would be 8 W at 315 kVA.
+const MEPS_HALF_LOAD_LOSS_ATOL_W = LOSS_PRINT_HALF_DIGIT_W * (1 + 1 / 4)
 # ENWL ES322 Table 2 prints the 200 kVA load loss, which it says is the EU
 # linear interpolation, as 2015 W; the interpolation gives 2016.7 W.
 const ENWL_INTERPOLATION_RTOL = 1e-3
@@ -166,8 +172,15 @@ _xt_series_table(series, field) = Dict(Int(round(transformer_unit(id).s_rating_V
                 @test u.pk_W ≈ _xt_interp(t2pk, S) rtol=ENWL_INTERPOLATION_RTOL
             end
         end
+    end
 
-        # The Australian loss assumptions recompute from the EU tables.
+    @testset "Australian losses at the AS 2374.1.2 MEPS" begin
+        t1p0 = _xt_series_table("EU-548-T1", :p0_W); t1pk = _xt_series_table("EU-548-T1", :pk_W)
+        # AS 2374.1.2-2003 Table 1, three-phase oil-immersed, minimum efficiency
+        # at 50 % load (%), typed from the May 2011 E3 consultation RIS, Table 1.
+        meps = Dict(25 => 98.28, 63 => 98.62, 100 => 98.76, 200 => 98.94, 315 => 99.04,
+                    500 => 99.13, 750 => 99.21, 1000 => 99.27, 1500 => 99.35,
+                    2000 => 99.39, 2500 => 99.40)
         au = vcat(transformer_units(series = "AU-QLD"), transformer_units(series = "AU-WA-HP"))
         # All nine Queensland ratings carry losses, so the loop below is not empty.
         @test count(id -> transformer_unit(id).pk_W !== nothing, au) >= 9
@@ -175,15 +188,18 @@ _xt_series_table(series, field) = Dict(Int(round(transformer_unit(id).s_rating_V
             u = transformer_unit(id)
             u.pk_W === nothing && continue
             S = Int(round(u.s_rating_VA / 1e3))
-            key = u.provenance["pk_W"].key
-            @test u.provenance["p0_W"].key == key
-            p0t, pkt = key == "au_losses_tier2_fallback_25kva" ? (t2p0, t2pk) : (t1p0, t1pk)
-            key == "au_losses_tier2_fallback_25kva" && @test S == 25
-            @test abs(u.p0_W - _xt_interp(p0t, S)) <= LOSS_PRINT_HALF_DIGIT_W
-            @test abs(u.pk_W - _xt_interp(pkt, S)) <= LOSS_PRINT_HALF_DIGIT_W
+            @test u.provenance["p0_W"].key == u.provenance["pk_W"].key == "au_losses_meps_half_load"
+            # Total loss at half load is the loss the MEPS efficiency implies
+            # at unity power factor, output/(output + loss) with output S/2
+            # (160 and 630 kVA interpolated between the printed rows).
+            half_load_loss = 0.5u.s_rating_VA * (100 / _xt_interp(meps, S) - 1)
+            @test abs(u.p0_W + u.pk_W / 4 - half_load_loss) <= MEPS_HALF_LOAD_LOSS_ATOL_W
+            # The split is the ratio of the EU Tier 1 limits at that rating
+            # (each limit interpolated first where Tier 1 has no row), up to
+            # rounding each loss to the watt.
+            ratio = _xt_interp(t1p0, S) / _xt_interp(t1pk, S)
+            @test abs(u.p0_W - ratio * u.pk_W) <= LOSS_PRINT_HALF_DIGIT_W * (1 + ratio)
         end
-        # Why 25 kVA falls back: the Tier 1 load loss alone exceeds the 3.3 % impedance.
-        @test t1pk[25] / 25e3 > transformer_unit("AU-QLD-3P-Dyn11-433V-25kVA").uk_pu
     end
 
     @testset "North American split-phase units" begin

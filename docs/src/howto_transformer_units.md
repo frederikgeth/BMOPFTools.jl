@@ -16,8 +16,10 @@ first; this page goes straight to the snap and checks afterwards.
 A snapped value describes a plausible unit of that region. It is not a
 measurement of the transformer installed in your network, and not every value
 of a unit comes from a document of its region: each one names either a source
-or a labeled assumption. The Australian losses, for example, are the EU
-Tier 1 limits used as a stand-in, and the EU impedances are customary values.
+or a labeled assumption. The Australian losses, for example, meet the
+Australian minimum efficiency at half load, but their split between no-load
+and load loss is borrowed from the EU limits, and the EU impedances are
+customary values.
 Every value written is tagged `:heuristic` in the
 [manifest](augmentation_reference.md), and the case records which unit and
 which sources or assumptions it came from.

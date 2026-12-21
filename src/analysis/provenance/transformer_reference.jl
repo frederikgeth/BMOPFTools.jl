@@ -200,7 +200,7 @@ function _check_transformer_reference(net::Dict{String,Any}, findings::Vector{Fi
                     "at its rating ($(_ref_round(limit)) W with the $(round(Int, 100loss_tol)) % " *
                     "loss tolerance). " *
                     (isempty(assumed) ? "" : "The reference losses rest on a labeled assumption " *
-                        "($(join(assumed, ", "))), not on a loss table of the region. ") *
+                        "($(join(assumed, ", "))), not on loss values that a source prints. ") *
                     "Check the $(kind == "load" ? "series resistance" : "no-load conductance") " *
                     "and its base.", ev))
             end

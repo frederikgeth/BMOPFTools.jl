@@ -21,7 +21,7 @@ const _TE_EU = joinpath(@__DIR__, "data", "profiler_systems", "eu_tn_four_wire.j
 const _TE_NA = joinpath(@__DIR__, "data", "profiler_systems", "na_mgn_split_phase.json")
 const _TE_EU_T1 = "EU-548-T1-3P-Dyn-400V-400kVA"    # uk 4 %, Pk 4600 W
 const _TE_EU_T2 = "EU-548-T2-3P-Dyn-400V-400kVA"    # uk 4 %, Pk 3250 W
-const _TE_QLD315 = "AU-QLD-3P-Dyn11-433V-315kVA"    # uk 4 %, Pk 3900 W
+const _TE_QLD315 = "AU-QLD-3P-Dyn11-433V-315kVA"    # uk 4 %, Pk 4460 W
 const _TE_NA25_OH = "NA-1P-CT-OH-120-240V-25kVA"    # uk 1.40 %, Pk 227 W
 const _TE_NA25_PAD = "NA-1P-CT-PAD-120-240V-25kVA"  # uk 1.30 %, Pk 227 W
 
@@ -131,8 +131,8 @@ _te_fields(p) = Dict((_te_id(e), e.field) => e.new_value for e in p.entries
         p = preview_scenario(off, [TransformerSnapEdit(region="AU-QLD", rating_mismatch=:per_unit)])
         @test _te_choice(p) == Dict("delta_wye/tx" => _TE_QLD315)
         @test p.selections[1]["choices"][1]["rating_transfer"] === true
-        # Per-unit transfer: r_from = ½·(3900/315e3)·11000²/350e3.
-        @test _te_fields(p)[("tx", "r_series_from")] ≈ 0.5 * (3900 / 315e3) * 11000^2 / 350e3 rtol = RTOL_IDENTITY
+        # Per-unit transfer: r_from = ½·(4460/315e3)·11000²/350e3.
+        @test _te_fields(p)[("tx", "r_series_from")] ≈ 0.5 * (4460 / 315e3) * 11000^2 / 350e3 rtol = RTOL_IDENTITY
         @test all(e -> occursin("per-unit values of the 315.0 kVA unit", e.note),
                   filter(e -> e.component_type === :transformer, p.entries))
     end

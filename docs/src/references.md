@@ -355,3 +355,8 @@ source on each of them. Those pages end with a References section; the
 97. Snohomish County PUD No. 1, *Distribution Transformer Impedance and
     Fault Currents* (full-winding and half-winding impedances of
     single-phase 120/240 V units).
+98. Equipment Energy Efficiency Program, *Consultation Regulatory Impact
+    Statement: Review of Minimum Energy Performance Standards for
+    Distribution Transformers*, May 2011, Table 1 (reproduces the
+    AS 2374.1.2-2003 minimum efficiencies at 50 % load).
+    <https://www.energyrating.gov.au/sites/default/files/2023-05/201107-draft-consult-ris-transformers_0.pdf>
