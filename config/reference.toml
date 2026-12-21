@@ -831,7 +831,7 @@ findings = []
 used_by = ["augment_case"]
 
 ["augment.transformer_snap.half_winding_rule"]
-effect = "How a `center_tap` unit's impedance is split between primary and legs: `unit` reproduces the unit's own half-winding impedance (falling back to `kersting_interlaced`), `kersting_interlaced` uses primary 0.5R + j0.8X and legs R + j0.4X, `rh15_xh20` a half-winding impedance of 1.5R + j2.0X."
+effect = "How a `center_tap` unit's impedance is split between primary and legs: `unit` reproduces the unit's own half-winding impedance (falling back to `kersting_interlaced`), `kersting_interlaced` uses primary 0.5R + j0.8X and legs R + j0.4X, `rh15_xh20` a half-winding impedance of 1.5R + j2.0X (a manufacturer's rule of thumb with no utility or standard source)."
 unit = ""
 findings = []
 used_by = ["augment_case"]

@@ -7,7 +7,7 @@
 # - the nameplate tests a manufacturer runs, simulated on the primitive
 #   admittance the package builds for the snapped record: the short-circuit
 #   test must return uk with resistance Pk/S, the open-circuit test P0 and
-#   I0·S, and for a center-tap unit the half-winding test the unit's stated
+#   an apparent power I0·S, and for a center-tap unit the half-winding test the unit's stated
 #   half-winding impedance;
 # - OpenDSS's own Transformer YPrim for a deck written directly from the
 #   published values (gated on OpenDSSDirect).
@@ -95,9 +95,10 @@ const NA25 = "NA-1P-CT-OH-120-240V-25kVA"         # uk 1.40 %, uk_half 1.92 %, P
         @test !haskey(f, "b_no_load")          # EU 548/2014 states no magnetizing current
         @test f["tap_min"] ≈ 0.95 rtol=RTOL_IDENTITY
         @test f["tap_max"] ≈ 1.05 rtol=RTOL_IDENTITY
-        # Magnetizing current: Q0 = 0.008·315e3 = 3·|b|·(433/√3)².
+        # No-load current 0.8 % with a loss component 360/315e3 = 0.114 %: the
+        # reactive part is √(0.008² − (360/315e3)²), and Q0 = 3·|b|·(433/√3)².
         q = transformer_unit_parameters(QLD315, _ts_dy(S=315e3, vf=11000.0, vt=433.0), "delta_wye").fields
-        @test q["b_no_load"] ≈ -0.008 * 315e3 * 3 / 433^2 rtol=RTOL_IDENTITY
+        @test q["b_no_load"] ≈ -sqrt(0.008^2 - (360 / 315e3)^2) * 315e3 * 3 / 433^2 rtol=RTOL_IDENTITY
         # A record passed directly gives the same as its id.
         @test transformer_unit_parameters(transformer_unit(EU400), _ts_dy(), "delta_wye").fields == f
     end
@@ -124,8 +125,11 @@ const NA25 = "NA-1P-CT-OH-120-240V-25kVA"         # uk 1.40 %, uk_half 1.92 %, P
                 _ts_node("lv", "3") => v * a^2, _ts_node("lv", "n") => 0, _ts_node("hv", "1") => 0)
             s0 = _ts_power(oc, _ts_terminal(nodes, Y, oc))
             @test real(s0) ≈ p0 rtol=TERMINAL_TEST_RTOL
+            # The no-load current times the rated voltage is the apparent
+            # power of the test, |S0| = I0·S; with no stated current only the
+            # loss flows.
             i0 == 0 ? (@test abs(imag(s0)) <= TERMINAL_TEST_RTOL * p0) :
-                      (@test imag(s0) ≈ i0 * S rtol=TERMINAL_TEST_RTOL)
+                      (@test abs(s0) ≈ i0 * S rtol=TERMINAL_TEST_RTOL)
         end
     end
 

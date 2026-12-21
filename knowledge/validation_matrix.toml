@@ -697,8 +697,8 @@ testsets = [
   "center_tap: half-winding rules",
   "wye_delta and single_phase conversions",
 ]
-observable = "per-unit short-circuit impedance from the primary with the secondary shorted; full-winding and half-winding impedance of a center-tap unit; no-load active and reactive power at rated secondary voltage"
-unit = "per unit, W, var"
+observable = "per-unit short-circuit impedance from the primary with the secondary shorted; full-winding and half-winding impedance of a center-tap unit; no-load active and apparent power at rated secondary voltage"
+unit = "per unit, W, VA"
 threshold = "1e-9 relative (TERMINAL_TEST_RTOL)"
 origin = "derived"
 claim = "agrees"
@@ -707,7 +707,7 @@ shared = "The published values are the inputs of the conversion, so the check es
 
 [[row.evidence]]
 kind = "opendss"
-note = "The primitive admittance of snapped Dy units (one with magnetizing current) and of a split-phase center-tap unit against OpenDSS's Transformer YPrim for a deck written directly from the unit's published values."
+note = "The primitive admittance of snapped Dy units (one with magnetizing current) and of a split-phase center-tap unit (under the interlaced rule and under the default rule) against OpenDSS's Transformer YPrim for a deck written directly from the unit's published values."
 
 [[row.evidence.check]]
 test = "test/transformer_snap_opendss_tests.jl"
@@ -719,7 +719,7 @@ origin = "recomputed_live"
 claim = "agrees"
 execution = "ci"
 reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of the transformer"
-shared = "The deck is written from the unit's percent values with OpenDSS's conventions (%r per winding, xhl, %noloadloss, %imag; the center-tap unit in the interlaced three-winding form), not from the snapped record, so the check covers the per-unit to ohm and siemens conversion and the excitation-voltage convention of each subtype."
+shared = "The deck is written from the unit's percent values with OpenDSS's conventions (%r per winding, xhl, %noloadloss, %imag as the reactive part of the no-load current; the center-tap unit in the three-winding form, with the reactances of each rule), not from the snapped record, so the check covers the per-unit to ohm and siemens conversion and the excitation-voltage convention of each subtype."
 
 [row.not_applicable]
 empirical = "A reference unit is a plausible unit of its region, not a measurement of an installed unit; the pass makes no claim about any particular transformer."
