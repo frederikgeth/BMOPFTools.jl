@@ -14,16 +14,22 @@ page gives the reasons.
     The examples use only BMOPFTools and the data file it ships
     (`data/transformer_types.toml`); no solver is needed.
 
-## The low-voltage system decides the unit
+## Supply systems and unit types
 
 A distribution transformer is built for the low-voltage system behind it, and
 the three common systems need three different units:
 
 ![Three supply systems: a three-phase delta-wye unit supplying a four-wire 230/400 V network; a single-phase center-tapped unit supplying 120/240 V split-phase service; a single-wire earth return isolating unit whose primary current returns through earth](assets/transformer_units/supply_systems.svg)
 
-- **Three-phase four-wire, 230/400 V** (Europe, the United Kingdom,
-  Australia). A delta-wye unit, usually Dyn11, with its LV star point
-  earthed. In BMOPFTools it is a `delta_wye` transformer.
+- **Three-phase four-wire, nominally 230/400 V** (Europe, the United Kingdom,
+  Australia). A delta-wye unit with its LV star point earthed. Its vector
+  group, the IEC symbol for the winding connections and their phase shift, is
+  usually Dyn11: delta primary, wye secondary with the neutral brought out,
+  secondary voltages leading by 30° (regional Western Australia uses Dyn1).
+  The rated secondary voltage is above the nominal one, to cover the drop in
+  the network: 400 V on the continental units of the library, 415 V in
+  Western Australia and 433 V in Queensland and the United Kingdom. In
+  BMOPFTools the unit is a `delta_wye` transformer.
 - **Split-phase, 120/240 V** (North America). A single-phase unit whose
   secondary is center-tapped: two 120 V legs in series, the center tap
   earthed and carried as the neutral. It is a `center_tap` transformer.
@@ -31,18 +37,23 @@ the three common systems need three different units:
   isolating transformer takes one SWER line from two phases of the
   three-phase network, and distribution transformers along the line feed
   their primary current back through earth. The isolating unit is a
-  `single_phase` transformer whose primary is connected phase to phase.
+  `single_phase` transformer whose primary is connected phase to phase. The
+  [SWER case study](tutorial_swer.md) works with such a feeder.
 
 The vector group, the voltages and the subtype follow from the system, so the
 library matches a transformer to units of the same subtype and voltages
 before it compares anything else. What remains to choose is the impedance and
 the losses.
 
-## How the impedance is chosen
+## Impedance, fault current and voltage drop
 
-The short-circuit impedance ``u_k`` (per unit of the rating) sets two
-quantities that pull in opposite directions. With an infinitely strong
-supply, the current of a bolted fault at the LV terminals is the rated
+The short-circuit impedance ``u_k`` is the voltage, per unit of rated
+voltage, that drives rated current through the unit with its secondary
+shorted; a test report calls it `%Z`
+([From test report to transformer model](tutorial_transformer_tests.md)). It
+sets two quantities that pull in opposite directions. With an infinitely strong
+supply, the current of a bolted fault (a short circuit of zero impedance) at
+the LV terminals is the rated
 current divided by the impedance, so a low impedance means a high fault
 current that the LV fuses and cables must withstand:
 
@@ -93,39 +104,54 @@ The first-order drop agrees with the exact one within 0.1 % on both units
 fault current above 10 kA at the terminals, and a lower impedance would raise
 it further. The 25 kVA unit is small enough that its fault current stays near
 7 kA even at 1.4 %, so North American utilities buy single-phase units with
-impedances below 2 % and keep the voltage drop small. IEC 60076-5 sets a
-minimum impedance that rises with rating, from 4 % up to 630 kVA (ref. 64),
-so that larger units, whose rated current is higher, do not produce
-excessive fault currents. The [impedance chart](transformer_unit_reference.md)
-shows each series against that minimum.
+impedances below 2 % and keep the voltage drop small. IEC 60076-5 lists a
+recognized minimum impedance that rises with rating, from 4 % up to 630 kVA
+([ref. 64](references.md#refs)): the value a unit's short-circuit withstand is designed for when
+the purchaser specifies nothing else. It is not a limit. The Queensland and
+Western Australian 25 kVA units (3.3 %) and the Electricity North West units
+of 800 and 1000 kVA (4.75 %) sit below it. The
+[impedance chart](transformer_unit_reference.md) shows each series against
+that minimum.
 
-Within those limits the choice is the utility's. Electricity North West
-specifies 4.75 % for every rating from 25 to 1000 kVA (ref. 94), Energex
-publishes a ladder from 3.3 % to 6.25 % (ref. 95), and the EU regulation does
-not specify an impedance at all (ref. 91). Two networks with the same rating and the same voltages can
+The choice is the utility's. Electricity North West
+specifies 4.75 % for every rating from 25 to 1000 kVA ([ref. 94](references.md#refs)), Energex
+publishes a ladder from 3.3 % to 6.25 % ([ref. 95](references.md#refs)), and the EU regulation does
+not specify an impedance at all ([ref. 91](references.md#refs)). Two networks with the same rating and the same voltages can
 therefore have units whose impedances differ by a fifth.
 
-## Why losses are regulated and impedance is not
+## Regulated losses, unregulated impedance
 
 A transformer's losses cost energy every hour it is energized, over a life of
 decades, and its owner does not always pay for them. Energy regulation
 therefore sets them: the European Union by maximum no-load and load losses
-for each rating (Regulation 548/2014, two tiers; ref. 91), the United States
-by a minimum efficiency at half load (10 CFR 431.196; ref. 92), and Australia
+for each rating (Regulation 548/2014, two tiers; [ref. 91](references.md#refs)), the United States
+by a minimum efficiency at half load (10 CFR 431.196; [ref. 92](references.md#refs)), and Australia
 by minimum efficiencies (the GEMS Determination referencing AS 2374.1.2;
-ref. 93). Impedance, by
+[ref. 93](references.md#refs)). The library does not yet hold the Australian efficiency table:
+its Australian units carry the EU Tier 1 limits as a labeled stand-in
+(assumption `au_losses_eu_tier1_proxy` on the
+[reference page](@ref transformer-unit-reference)), so their losses are not
+Australian regulatory values. Impedance, by
 contrast, is a system-design choice with no direct energy cost, so no
 regulation in the library fixes it.
 
-Two consequences follow for a reference unit. Its losses are firm where a
-regulation defines them, and they are the largest losses the regulation
+Two consequences follow for a reference unit. Its losses are firm where the
+library reads them from the regulation of its own region (the EU, UK and
+North American units), and they are the largest losses the regulation
 permits: a reference unit is the least efficient unit a utility may buy, not
 the average of an installed fleet, which contains older units with higher
 losses and newer ones with lower. Its impedance is firm only where a utility
 specification states it; elsewhere it is a labeled assumption, recorded as
 such in the unit's `provenance`.
 
-## Why X/R rises with rating
+A load loss also depends on the winding temperature it is stated at. The EU
+and UK units state it at 75 °C, the reference temperature of IEC 60076-1
+([ref. 62](references.md#refs)). The North American losses follow from an efficiency that
+10 CFR 431 defines at 55 °C and half load, so their resistance is that of a
+cooler winding, lower than the same unit's at 75 °C by the temperature
+coefficient of its conductor.
+
+## X/R ratio and rating
 
 The ratio of reactance to resistance decides how the voltage drop depends on
 the power factor, and it changes with size. The per-unit resistance is the
@@ -165,9 +191,11 @@ independent of the reactive load, and large units one dominated by reactance.
 A transformer that keeps OpenDSS's defaults has an X/R of 17.5 whatever its
 rating, more than twice the largest X/R of any unit in the library (the last
 lines of the block). On a small unit that makes the voltage drop respond to
-reactive power far more than a real unit's would.
+reactive power far more than a real unit's would. [`analyze`](@ref) reports a
+transformer that still carries those defaults as `I.PROV.DSS_DEFAULT_XFMR`
+([Finding reference](findings.md)).
 
-## One impedance does not fill a split-phase unit
+## Half-winding impedance of split-phase units
 
 A split-phase unit has two short-circuit tests, and a full description needs
 both. In the full-winding test the two legs are shorted together at their
@@ -178,11 +206,13 @@ so current flows through half the secondary:
 ![The full-winding and half-winding short-circuit tests of a split-phase unit, and the leakage star of the model: a primary arm and two equal leg arms](assets/transformer_units/half_winding.svg)
 
 The model represents the unit as a star of three leakage arms: ``z_H`` on the
-primary and ``z_L`` on each leg, each on the base of its own winding voltage.
+primary and ``z_L`` on each leg, each on the base of its own winding voltage
+(the [center-tap specification](spec/transformers/center_tap.md) gives the
+equations).
 On those bases the full-winding test measures ``z_H + z_L/2`` and the
 half-winding test ``z_H + z_L``. One measured impedance fixes only the first
 sum, so it does not determine the arms. Snohomish PUD publishes both values
-for its units (ref. 96):
+for its units ([ref. 96](references.md#refs)):
 
 ```@example types
 for id in ("NA-1P-CT-OH-120-240V-25kVA", "NA-1P-CT-PAD-120-240V-25kVA",
@@ -198,10 +228,12 @@ nothing # hide
 ```
 
 How the leakage divides between the arms depends on the winding arrangement.
-In an interlaced secondary, where each leg is wound in two halves on either
-side of the primary, Kersting's split (ref. 5) gives a half-winding impedance
-of ``1.5r + j1.2x``. A rule used for secondaries that are not interlaced
-takes it as ``1.5r + j2.0x``. The relative error of each rule against the
+In an interlaced secondary (the specification's "interleaved" half-windings),
+where each leg is wound in two halves on either side of the primary,
+Kersting's split ([ref. 5](references.md#refs)) gives a half-winding impedance of ``1.5r + j1.2x``.
+A manufacturer's rule of thumb takes it as ``1.5r + j2.0x``; no utility
+document or standard read for the library states that rule, so it is offered
+only as a named convention. The relative error of each rule against the
 published half-winding values:
 
 ```@example types
@@ -220,20 +252,24 @@ The half-winding impedance is 1.3 to 1.5 times the full-winding impedance on
 every unit of the series.
 
 The interlaced split comes within 16 % of every unit, mostly below, and the
-other rule overestimates every unit by a quarter or more, so neither
+rule of thumb overestimates every unit by a quarter or more, so neither
 describes these units well. The snap pass therefore fits the split to the unit's own half-winding
 value, keeping both rules' resistance split, and falls back to the interlaced
 split when a unit gives none; the [`transformer_unit_parameters`](@ref)
 docstring states all three rules.
 
-## What a reference unit can and cannot tell you
+## Limits of a reference unit
 
 A reference unit is a real-looking unit of its region: one rating of a unit
 that a utility specification, a utility publication or a regulation class
 defines, with the source of every value. It can tell you:
 
 - whether a transformer's data are plausible for its region, which is what
-  the reference-unit check of [`analyze`](@ref) asks;
+  the reference-unit check of [`analyze`](@ref) asks. An impedance outside
+  the units' delivery tolerance is only listed, because another supplier's
+  unit differs by that much; the check warns from a factor of 1.5 beyond it,
+  where a wrong impedance base (off by √3, 3 or 4) is the usual cause
+  ([Finding reference](findings.md));
 - values to fill when a case has none, with a record of where they came from,
   which is what the snap pass of [`augment_case`](@ref) does.
 
@@ -242,7 +278,7 @@ It cannot tell you:
 - the installed unit's values. Units of one rating and series built by
   different manufacturers differ within the delivery tolerances of
   IEC 60076-1: ±10 % on an impedance below 10 % and +15 % on each loss
-  (ref. 62).
+  ([ref. 62](references.md#refs)).
 - the installed fleet's losses. A reference unit sits at its regulation's
   limit; an older unit can have higher losses, and a unit bought to a
   utility's loss-capitalization formula lower ones.

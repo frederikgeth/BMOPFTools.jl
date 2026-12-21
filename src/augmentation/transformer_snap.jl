@@ -24,8 +24,8 @@ const _SNAP_SUPERSEDED = ("r_series", "x_series", "r_series_to_2", "x_series_to_
 # - "kersting_interlaced": zh = 0.5r + j0.8x, zl = r + j0.4x, the interlaced
 #   split of Kersting, Distribution System Modeling and Analysis, §8.2, which
 #   gives a half-winding impedance of 1.5r + j1.2x.
-# - "rh15_xh20": half winding 1.5r + j2.0x, the rule for a non-interlaced
-#   secondary; then zl = r + j2x and zh = 0.5r.
+# - "rh15_xh20": half winding 1.5r + j2.0x, a manufacturer's rule of thumb
+#   with no utility or standard source; then zl = r + j2x and zh = 0.5r.
 # - "unit": the resistance split of both rules (zh = 0.5r, zl = r) with the
 #   reactance split that reproduces the unit's own half-winding impedance:
 #   zh = 0.5r + j(2 − s)x, zl = r + j2(s − 1)x with s = √(uk_half² − 2.25r²)/x.
@@ -80,7 +80,9 @@ explains a fallback.
   a wye coil both use the line-to-line voltage). For `center_tap` the star arms
   follow `half_winding_rule` (see below); the two legs are equal.
 - **No-load** (`g_no_load`, `b_no_load`, S): `g = P0/V²` and
-  `b = −I0·S/V²`, where `V` is the voltage of the excited coils as the
+  `b = −√(I0² − (P0/S)²)·S/V²`, the reactive part of the no-load current
+  `I0` (the loss component is `P0/S`; without a no-load loss, `b = −I0·S/V²`),
+  where `V` is the voltage of the excited coils as the
   data model defines `g/b_no_load` (the wye coil's phase-to-neutral voltage for
   `delta_wye`, the delta coil's line-to-line voltage for `wye_delta`, the coil
   voltage for `single_phase`, the leg voltage for `center_tap`), as
@@ -97,7 +99,10 @@ resistance and reactance:
   without a negative reactance, and `note` says so;
 - `"kersting_interlaced"`: primary `0.5r + j0.8x`, each leg `r + j0.4x`
   (interlaced secondary; half-winding impedance `1.5r + j1.2x`);
-- `"rh15_xh20"`: half-winding impedance `1.5r + j2.0x` (non-interlaced).
+- `"rh15_xh20"`: half-winding impedance `1.5r + j2.0x`, a manufacturer's rule
+  of thumb. No utility document or standard read for the library states it,
+  and it overestimates every unit that publishes a half-winding value, so use
+  it only to reproduce a study that used it.
 
 A unit without a load loss gives no leakage, since its X/R is unknown.
 Throws an `ArgumentError` for a subtype other than the four above, a single-phase
@@ -132,7 +137,12 @@ function transformer_unit_parameters(unit, t::AbstractDict, subtype::AbstractStr
                                          get(t, "bus_to", ""))
     vexc = vt / _legacy_excitation_voltage_divisor(t, subtype, labels)
     u.p0_W === nothing || (fields["g_no_load"] = u.p0_W / u.s_rating_VA * S / vexc^2)
-    u.i0_pu === nothing || (fields["b_no_load"] = -u.i0_pu * S / vexc^2)
+    if u.i0_pu !== nothing
+        # The no-load current is the whole exciting current; the susceptance
+        # carries its reactive part, what is left after the loss component.
+        g_pu = u.p0_W === nothing ? 0.0 : u.p0_W / u.s_rating_VA
+        fields["b_no_load"] = -sqrt(max(u.i0_pu^2 - g_pu^2, 0.0)) * S / vexc^2
+    end
     if u.taps !== nothing
         fields["tap_min"] = u.taps.tap_min; fields["tap_max"] = u.taps.tap_max
     end
@@ -284,6 +294,8 @@ function _apply_transformer_snap!(net′::Dict{String,Any}, entries::Vector{Tran
     o.enabled || return nothing
     records = Dict{String,Any}()
     xfmrs = get(net′, "transformer", Dict())
+    pool = _unit_pool(; region=o.region, series=isempty(o.series) ? nothing : o.series,
+                      mounting=isempty(o.mounting) ? nothing : o.mounting)
     for subtype in _UNIT_MATCH_SUBTYPES
         coll = get(xfmrs, subtype, nothing)
         coll isa AbstractDict || continue
@@ -291,10 +303,7 @@ function _apply_transformer_snap!(net′::Dict{String,Any}, entries::Vector{Tran
             t = coll[id]
             t isa AbstractDict || continue
             key = "$subtype/$id"
-            m = _match_unit(net′, subtype, id, t; region=o.region,
-                            series=isempty(o.series) ? nothing : o.series,
-                            mounting=isempty(o.mounting) ? nothing : o.mounting,
-                            voltage_rtol=o.voltage_rtol,
+            m = _match_unit(net′, subtype, id, t; pool, voltage_rtol=o.voltage_rtol,
                             rating_mismatch=Symbol(o.rating_mismatch))
             if m.status !== :matched
                 push!(entries, TransformEntry(:transformer, key, "(transformer_snap_skipped)",

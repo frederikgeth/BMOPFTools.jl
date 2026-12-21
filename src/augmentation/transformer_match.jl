@@ -158,12 +158,12 @@ function match_transformer_unit(net::AbstractDict, subtype::AbstractString, id::
                 voltage_rtol, rating_mismatch, units)
 end
 
-function _match_unit(net, subtype, id, t; region, series=nothing, mounting=nothing,
-                     voltage_rtol=0.03, rating_mismatch=:skip, units=nothing)
-    rating_mismatch in (:skip, :per_unit) ||
-        throw(ArgumentError("rating_mismatch must be :skip or :per_unit, got :$rating_mismatch"))
-    _positive_number(voltage_rtol) && voltage_rtol < 1 ||
-        throw(ArgumentError("voltage_rtol must be in (0, 1), got $voltage_rtol"))
+# The units one matching run draws from: those of `region`, restricted by
+# `series` and `mounting`, sorted by id, with the series preference order and a
+# memo of results. A loop over a case's transformers builds it once: the
+# filtering and its checks do not depend on the transformer, and transformers
+# of one subtype, rating and voltage pair get the same answer.
+function _unit_pool(; region, series=nothing, mounting=nothing, units=nothing)
     pool = units === nothing ? collect(values(_transformer_type_table())) : collect(units)
     region = units === nothing ? _check_unit_region(region) : String(region)
     order = series === nothing ? String[] :
@@ -187,12 +187,34 @@ function _match_unit(net, subtype, id, t; region, series=nothing, mounting=nothi
     mounting === nothing || filter!(u -> u.mounting !== nothing &&
                                          occursin(lowercase(String(mounting)), lowercase(u.mounting)), pool)
     sort!(pool; by = u -> u.id)
+    (region = region, order = order, units = pool, memo = Dict{Any,Any}())
+end
+
+function _match_unit(net, subtype, id, t; region=nothing, series=nothing, mounting=nothing,
+                     voltage_rtol=0.03, rating_mismatch=:skip, units=nothing, pool=nothing)
+    rating_mismatch in (:skip, :per_unit) ||
+        throw(ArgumentError("rating_mismatch must be :skip or :per_unit, got :$rating_mismatch"))
+    _positive_number(voltage_rtol) && voltage_rtol < 1 ||
+        throw(ArgumentError("voltage_rtol must be in (0, 1), got $voltage_rtol"))
+    p = pool === nothing ? _unit_pool(; region, series, mounting, units) : pool
+    region, order, pool = p.region, p.order, p.units
     result(status, unit, transfer, reason, cands) =
         (status = status, unit = unit, rating_transfer = transfer, reason = reason,
          candidates = cands)
 
     why = _unit_inapplicable_reason(net, subtype, t)
     why === nothing || return result(:not_applicable, nothing, false, why, NamedTuple[])
+    # Everything below depends on the transformer only through these values.
+    memo_key = (subtype, _case_unit_voltages(t, subtype), Float64(t["s_rating"]),
+                _case_frequency(net), Float64(voltage_rtol), rating_mismatch)
+    get!(p.memo, memo_key) do
+        _match_unit_uncached(net, subtype, t, region, order, pool, voltage_rtol,
+                             rating_mismatch, result)
+    end
+end
+
+function _match_unit_uncached(net, subtype, t, region, order, pool, voltage_rtol,
+                              rating_mismatch, result)
     same = filter(u -> u.subtype == subtype, pool)
     isempty(same) && return result(:no_match, nothing, false,
         "no $subtype unit in region $region" *

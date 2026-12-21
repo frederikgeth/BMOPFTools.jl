@@ -11,6 +11,12 @@
 # ±10 % below. The band takes the IEC form.
 _unit_z_tolerance(uk) = uk >= 0.10 ? 0.075 : 0.10
 
+# The bases ("source:<key>" or "assumption:<key>") of one field over a set of
+# units, sorted; the evidence of a loss Finding names them, because a limit
+# that rests on a labeled assumption is weaker than one a regulation prints.
+_unit_field_bases(units, field) = sort!(unique(["$(String(b.kind)):$(b.key)"
+    for u in units for b in (get(u.provenance, field, nothing),) if b !== nothing]))
+
 # Total leakage of a transformer in per unit of its own rating, as reference
 # units state it: the full-winding impedance and, for center_tap, also the
 # half-winding impedance (primary to one leg, the other open). An absent
@@ -82,12 +88,17 @@ function _check_transformer_reference(net::Dict{String,Any}, findings::Vector{Fi
     rtol = Float64(get(cfg, "voltage_rtol", 0.03))
     xr_factor = Float64(get(cfg, "xr_band_factor", 2.0))
     loss_tol = Float64(get(cfg, "loss_tolerance", 0.15))
+    z_factor = Float64(get(cfg, "z_band_factor", 1.5))
+    isfinite(z_factor) && z_factor >= 1 || throw(ArgumentError(
+        "provenance.transformer_reference.z_band_factor must be at least 1, got $z_factor"))
     isfinite(xr_factor) && xr_factor >= 1 || throw(ArgumentError(
         "provenance.transformer_reference.xr_band_factor must be at least 1, got $xr_factor"))
     isfinite(loss_tol) && 0 <= loss_tol < 1 || throw(ArgumentError(
         "provenance.transformer_reference.loss_tolerance must be in [0, 1), got $loss_tol"))
     by = Dict{String,Any}()
     unmatched = String[]; off_series = String[]; n_checked = 0
+    off_reference = Dict{String,Any}[]
+    pool = _unit_pool(; region, series=isempty(series) ? nothing : series)
     xfmrs = get(net, "transformer", Dict())
     for subtype in _UNIT_MATCH_SUBTYPES
         coll = get(xfmrs, subtype, nothing)
@@ -96,8 +107,7 @@ function _check_transformer_reference(net::Dict{String,Any}, findings::Vector{Fi
             t = coll[id]
             t isa AbstractDict || continue
             key = "$subtype/$id"
-            m = _match_unit(net, subtype, id, t; region, voltage_rtol=rtol,
-                            series=isempty(series) ? nothing : series)
+            m = _match_unit(net, subtype, id, t; pool, voltage_rtol=rtol)
             rec = Dict{String,Any}("status" => String(m.status), "unit" => m.unit,
                                    "reason" => m.reason)
             by[key] = rec
@@ -117,6 +127,10 @@ function _check_transformer_reference(net::Dict{String,Any}, findings::Vector{Fi
                                          "units" => rec["band_units"])
 
             # Impedance: the units' values widened by the delivery tolerance.
+            # A value outside that band differs from the units of the region,
+            # which another supplier's or an older unit also does, so it is
+            # only listed. Beyond the band widened by the screening factor the
+            # usual cause is a wrong base (√3, 3 or 4), and it is a warning.
             for (label, zc, getuk) in (("full", z.full, u -> u.uk_pu),
                                        ("half", z.half, u -> u.uk_half_pu))
                 zc === nothing && continue
@@ -127,15 +141,21 @@ function _check_transformer_reference(net::Dict{String,Any}, findings::Vector{Fi
                 v = abs(zc)
                 rec["z_$(label)_pu"] = v; rec["z_$(label)_band_pu"] = [lo, hi]
                 lo <= v <= hi && continue
+                if lo / z_factor <= v <= hi * z_factor
+                    push!(off_reference, Dict{String,Any}("transformer" => key, "winding" => label,
+                                                         "value_pu" => v, "band_pu" => [lo, hi]))
+                    continue
+                end
                 ev = ev_base(); ev["winding"] = label; ev["value_pu"] = v
-                ev["band_pu"] = [lo, hi]
+                ev["band_pu"] = [lo, hi]; ev["z_band_factor"] = z_factor
                 ev["nearest_unit"] = nearest(u -> getuk(u) === nothing ? Inf : getuk(u) - v)
                 push!(findings, Finding(WARNING, "W.PROV.XFMR_Z_ATYPICAL", :provenance,
                     :transformer, id,
                     "Transformer '$id' ($subtype) has a $(label == "half" ? "half-winding " : "")" *
-                    "impedance of $(_ref_round(100v)) %, outside the " *
+                    "impedance of $(_ref_round(100v)) %, more than a factor of $(z_factor) outside the " *
                     "$(_ref_round(100lo))–$(_ref_round(100hi)) % of the $region reference " *
-                    "units at its rating and voltage, delivery tolerance included. " *
+                    "units at its rating and voltage (delivery tolerance included). A " *
+                    "deviation of this size usually means a wrong impedance base. " *
                     "Check the impedance and its base, or the declared region.", ev))
             end
 
@@ -159,10 +179,10 @@ function _check_transformer_reference(net::Dict{String,Any}, findings::Vector{Fi
             end
 
             # Losses above every unit's value plus the tolerance on component losses.
-            for (kind, value, ulim) in (
-                    ("load", r_ > 0 ? r_ * S : nothing,
+            for (kind, field, value, ulim) in (
+                    ("load", "pk_W", r_ > 0 ? r_ * S : nothing,
                      [u.pk_W * S / u.s_rating_VA for u in band if u.pk_W !== nothing]),
-                    ("no_load", _xfmr_reference_p0(net, t, subtype),
+                    ("no_load", "p0_W", _xfmr_reference_p0(net, t, subtype),
                      [u.p0_W * S / u.s_rating_VA for u in band if u.p0_W !== nothing]))
                 (value === nothing || isempty(ulim)) && continue
                 limit = maximum(ulim) * (1 + loss_tol)
@@ -170,16 +190,32 @@ function _check_transformer_reference(net::Dict{String,Any}, findings::Vector{Fi
                 value <= limit && continue
                 ev = ev_base(); ev["loss"] = kind; ev["value_W"] = value
                 ev["limit_W"] = limit; ev["loss_tolerance"] = loss_tol
+                bases = _unit_field_bases(band, field)
+                ev["basis"] = bases
+                assumed = [b[12:end] for b in bases if startswith(b, "assumption:")]
                 push!(findings, Finding(WARNING, "W.PROV.XFMR_LOSS_ATYPICAL", :provenance,
                     :transformer, id,
                     "Transformer '$id' ($subtype) implies a $(replace(kind, "_" => "-")) " *
                     "loss of $(_ref_round(value)) W, more than every $region reference unit " *
                     "at its rating ($(_ref_round(limit)) W with the $(round(Int, 100loss_tol)) % " *
-                    "loss tolerance). Check the $(kind == "load" ? "series resistance" : "no-load conductance") " *
+                    "loss tolerance). " *
+                    (isempty(assumed) ? "" : "The reference losses rest on a labeled assumption " *
+                        "($(join(assumed, ", "))), not on a loss table of the region. ") *
+                    "Check the $(kind == "load" ? "series resistance" : "no-load conductance") " *
                     "and its base.", ev))
             end
         end
     end
+    isempty(off_reference) || push!(findings, Finding(INFO, "I.PROV.XFMR_Z_OFF_REFERENCE",
+        :provenance, :transformer, nothing,
+        "$(length(off_reference)) transformer impedance(s) lie outside the range of the $region " *
+        "reference units at their rating and voltage, delivery tolerance included, but within " *
+        "a factor of $(z_factor) of it: " *
+        join(unique([d["transformer"] for d in off_reference]), ", ") *
+        ". Units of another supplier or period differ by this much; confirm the values if " *
+        "they were meant to be the region's units.",
+        Dict{String,Any}("region" => region, "z_band_factor" => z_factor,
+                         "transformers" => off_reference)))
     isempty(off_series) || push!(findings, Finding(INFO, "I.PROV.XFMR_RATING_OFF_SERIES",
         :provenance, :transformer, nothing,
         "$(length(off_series)) transformer(s) have a rating that no $region reference unit " *

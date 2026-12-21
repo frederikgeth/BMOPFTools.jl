@@ -10,11 +10,38 @@ one, and read back what it wrote and why.
 
 ![The workflow: declare a region, match each transformer to the reference units of the region, check the case with analyze, and optionally snap matching transformers with augment_case](assets/transformer_units/workflow.svg)
 
-A snapped value describes a real-looking unit of that region, built to its
-utility specification or regulation. It is not a measurement of the
-transformer installed in your network. Every value written is tagged
-`:heuristic` in the manifest, and the case records which unit and which
-sources it came from.
+Matching and checking read the case and change nothing, so you can run them
+first; this page goes straight to the snap and checks afterwards.
+
+A snapped value describes a plausible unit of that region. It is not a
+measurement of the transformer installed in your network, and not every value
+of a unit comes from a document of its region: each one names either a source
+or a labeled assumption. The Australian losses, for example, are the EU
+Tier 1 limits used as a stand-in, and the EU impedances are customary values.
+Every value written is tagged `:heuristic` in the
+[manifest](augmentation_reference.md), and the case records which unit and
+which sources or assumptions it came from.
+
+!!! note "Prerequisites"
+    BMOPFTools only; the pass runs no solver. The bracketing example near the
+    end also needs JuMP and Ipopt.
+
+The page uses the nameplate quantities of the
+[reference unit tables](@ref transformer-unit-reference):
+
+- ``u_k``, the short-circuit impedance in per unit of the rating (the `%Z` of
+  a test report);
+- ``P_k``, the load loss at rated current, and ``P_0``, the no-load loss;
+- ``I_0``, the no-load current.
+
+![Per-phase equivalent circuit of a two-winding transformer record: a series impedance on each winding and a shunt branch across the to winding, with the formulas that turn the load loss, the impedance, the no-load loss and the no-load current into those fields](assets/transformer_units/nameplate_fields.svg)
+
+[From test report to transformer model](tutorial_transformer_tests.md) shows
+how these become the fields of a transformer record. A **region** is where
+the units are used (`"AU-QLD"`, `"AU-WA"`, `"UK"`, `"EU"` or `"US"`), and a
+**series** is one family of units within a region, such as `"EU-548-T1"` and
+`"EU-548-T2"`, the units at the Tier 1 (2015) and Tier 2 (2021) loss limits of
+EU Regulation 548/2014. [`transformer_units`](@ref) lists both.
 
 ## Snap a case
 
@@ -51,7 +78,7 @@ nothing # hide
 The unit's 4600 W load loss gives a resistance of 1.15 % and its 4 %
 impedance a reactance of 3.83 %, split equally between the windings in per
 unit. The 430 W no-load loss becomes the wye-side conductance
-`g_no_load = 3 × 430 / 400²` S. EU 548/2014 states no magnetizing current, so
+`g_no_load = 3 × 430 / 400²` S. EU 548/2014 states no no-load current, so
 `b_no_load` stays absent. The [`transformer_unit_parameters`](@ref) docstring
 gives the conversion for every subtype.
 
@@ -114,7 +141,7 @@ The defaults write only what is missing:
 - **`mode = "replace"`** writes the unit's whole set and removes the fields it
   supersedes. Use it to replace values you know are placeholders. The
   manifest keeps each old value. An explicit `no_load_shunt` is replaced only
-  when the unit states both its no-load loss and its magnetizing current, so
+  when the unit states both its no-load loss and its no-load current, so
   that neither component is dropped.
 - **`fields`** selects the groups: `"leakage"`, `"no_load"` and `"taps"`. The
   default leaves out `"taps"`, because a tap range makes the tap a continuous
@@ -160,9 +187,12 @@ nothing # hide
 
 All three keep the unit's 1.40 % full-winding impedance. The default, `"unit"`,
 also reproduces the 1.92 % half-winding impedance Snohomish PUD publishes for
-this unit. `"kersting_interlaced"` (primary 0.5R + j0.8X, legs R + j0.4X, for an
-interlaced secondary) gives 1.87 %, and `"rh15_xh20"` (1.5R + j2.0X, for a
-secondary that is not interlaced) gives 2.53 %. A unit that states no
+this unit. `"kersting_interlaced"` (primary 0.5R + j0.8X, legs R + j0.4X, for a
+secondary whose legs are each wound in two halves around the primary) gives
+1.87 %. `"rh15_xh20"` (1.5R + j2.0X) is a manufacturer's rule of thumb that no
+utility document or standard read for the library states; it gives 2.53 %, a
+third above the published value, and is there to reproduce studies that used
+it. A unit that states no
 half-winding impedance falls back to the interlaced split, and the record
 says so.
 
@@ -198,7 +228,7 @@ Two checks are worth running after a snap:
   finding after the snap points at a transformer the pass did not touch.
 - The tests of this package simulate the factory tests on the snapped
   records: the short-circuit test returns the unit's impedance and load loss,
-  the open-circuit test its no-load loss and magnetizing current, and the
+  the open-circuit test its no-load loss and no-load current, and the
   primitive admittance matches OpenDSS for a deck written from the same
   published values. The `transformer_reference_units` row of the
   [validation matrix](validation.md) lists them.
@@ -209,7 +239,8 @@ Two checks are worth running after a snap:
   rating and series give the same values; real units differ by their
   manufacturer's design, within the tolerances of IEC 60076-1.
 - It does not snap `n_winding` units, regulators, or single-phase banks
-  written as one record, and no reference unit is wye-delta.
+  written as one record. A `wye_delta` record is converted like the others,
+  but the library holds no wye-delta unit, so none matches one today.
 - It does not set the vector group, the terminal mapping, or the grounding.
 - It never fills a field the unit does not state: a unit without a load loss
   gives no leakage, because its X/R is unknown.

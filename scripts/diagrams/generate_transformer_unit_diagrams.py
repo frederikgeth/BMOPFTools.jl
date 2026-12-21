@@ -17,7 +17,11 @@ file, so a chart cannot disagree with the units:
   transformer subtype each needs (``docs/src/transformer_types_explained.md``);
 * ``half_winding.svg``: the full-winding and half-winding short-circuit tests
   of a split-phase unit and the leakage star of the model (same page);
-* ``workflow.svg``: match, check and snap (``docs/src/howto_transformer_units.md``).
+* ``workflow.svg``: match, check and snap (``docs/src/howto_transformer_units.md``);
+* ``nameplate_fields.svg``: where a unit's nameplate values land in a
+  transformer record (same page);
+* ``check_bands.svg``: the zones of the impedance check of ``analyze``
+  (``docs/src/findings.md``).
 
 Only the Python standard library is needed:
 
@@ -417,6 +421,75 @@ def fig_workflow() -> Svg:
     return g
 
 
+def fig_nameplate_fields() -> Svg:
+    g = Svg(900, 350, "Where the nameplate values of a reference unit go",
+            "Per-phase equivalent circuit of a two-winding transformer record: a series "
+            "impedance on the from winding (r_series_from, x_series_from), an ideal "
+            "transformer, a series impedance on the to winding (r_series_to, x_series_to) "
+            "and a shunt branch across the to winding (g_no_load, b_no_load). The load loss "
+            "Pk gives the resistance r = Pk/S and the impedance uk the reactance "
+            "x = sqrt(uk^2 - r^2), each split equally between the two windings in per unit. "
+            "The no-load loss P0 gives the conductance g = P0/V^2 and the no-load current I0 "
+            "the susceptance b = -sqrt(I0^2 - (P0/S)^2) S/V^2.")
+    yt, yb, xc = 110, 220, 380
+    g.terminal(60, yt, "from", side="left")
+    g.terminal(60, yb, "", side="left")
+    g.zbox_h(60, xc - 24, yt, "", w=70)
+    g.line(60, yb, xc - 24, yb)
+    _pair(g, xc, yt, yb)
+    g.zbox_h(xc + 24, 660, yt, "", w=70)
+    g.line(xc + 24, yb, 780, yb)
+    g.node(660, yt)
+    g.node(660, yb)
+    g.zbox_v(660, yt, yb, "", h=46)
+    g.line(660, yt, 780, yt)
+    g.terminal(780, yt, "to", side="right")
+    g.terminal(780, yb, "", side="right")
+    g.text(208, 62, "r_series_from", anchor="middle", font="mono", color=INK, size=12)
+    g.text(208, 80, "x_series_from", anchor="middle", font="mono", color=INK, size=12)
+    g.text(532, 62, "r_series_to", anchor="middle", font="mono", color=INK, size=12)
+    g.text(532, 80, "x_series_to", anchor="middle", font="mono", color=INK, size=12)
+    g.text(676, 160, "g_no_load", font="mono", color=INK, size=12)
+    g.text(676, 178, "b_no_load", font="mono", color=INK, size=12)
+    g.text(xc, 262, "load loss and impedance, half on each winding in per unit",
+           anchor="middle", size=12)
+    g.math(xc, 292, r"$r = P_k / S_r, \quad x = \sqrt{u_k^2 - r^2}$", color=CPAR,
+           anchor="middle", check=False)
+    g.text(700, 262, "no-load loss and no-load current", anchor="middle", size=12)
+    g.math(700, 292, r"$g = P_0 / V^2$", color=CPAR, anchor="middle", check=False)
+    g.math(700, 326, r"$b = -\sqrt{I_0^2 - (P_0/S_r)^2}\; S_r / V^2$", color=CPAR,
+           anchor="middle", check=False)
+    return g
+
+
+def fig_check_bands() -> Svg:
+    g = Svg(900, 210, "How the reference check grades an impedance",
+            "A horizontal impedance axis with five zones. In the middle, the band of the "
+            "reference units at the transformer's rating, widened by the delivery "
+            "tolerance: no finding. On either side, up to a factor of 1.5 beyond the "
+            "band: the transformer is listed in I.PROV.XFMR_Z_OFF_REFERENCE. Further "
+            "out: the warning W.PROV.XFMR_Z_ATYPICAL, the size of a wrong impedance base.")
+    y, h = 70, 34
+    xs = [40, 200, 350, 550, 700, 860]
+    fills = ["#f3d2cf", "#f8e9c6", "#d9ecd9", "#f8e9c6", "#f3d2cf"]
+    names = ["warning", "listed", "no finding", "listed", "warning"]
+    for k in range(5):
+        g.rect(xs[k], y, xs[k + 1] - xs[k], h, fill=fills[k], width=1.0)
+        g.text((xs[k] + xs[k + 1]) / 2, y + 22, names[k], anchor="middle", color=INK, size=13)
+    for x, lab in ((xs[1], "band bottom over 1.5"), (xs[2], "band bottom"),
+                   (xs[3], "band top"), (xs[4], "1.5 times the band top")):
+        g.line(x, y + h, x, y + h + 8)
+        g.text(x, y + h + 26, lab, anchor="middle", size=12)
+    g.text(450, y - 30, "band: smallest to largest impedance of the units,", anchor="middle", size=12)
+    g.text(450, y - 14, "widened by the IEC 60076-1 delivery tolerance", anchor="middle", size=12)
+    g.text(120, 160, "XFMR_Z_ATYPICAL", anchor="middle", font="mono", color=INK, size=11)
+    g.text(780, 160, "XFMR_Z_ATYPICAL", anchor="middle", font="mono", color=INK, size=11)
+    g.text(275, 178, "XFMR_Z_OFF_REFERENCE", anchor="middle", font="mono", color=INK, size=11)
+    g.text(625, 178, "XFMR_Z_OFF_REFERENCE", anchor="middle", font="mono", color=INK, size=11)
+    g.text(450, 200, "impedance on the transformer's own rating", anchor="middle", size=12)
+    return g
+
+
 FIGURES = {
     "impedance.svg": fig_impedance,
     "x_over_r.svg": fig_x_over_r,
@@ -424,6 +497,8 @@ FIGURES = {
     "supply_systems.svg": fig_supply_systems,
     "half_winding.svg": fig_half_winding,
     "workflow.svg": fig_workflow,
+    "nameplate_fields.svg": fig_nameplate_fields,
+    "check_bands.svg": fig_check_bands,
 }
 
 
