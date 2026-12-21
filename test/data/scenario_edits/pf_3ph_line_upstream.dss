@@ -1,0 +1,50 @@
+! pf_3ph_line.dss supplied from 11 kV through a delta-wye transformer
+! (UpstreamSupplyEdit oracle). The 0.415 kV source of pf_3ph_line.dss moves
+! to bus upstream_source at 11 kV, pu = 1.02, with its angles advanced by 30
+! degrees (preserve_angles); a 500 kVA Dyn unit supplies the old source bus src.
+! Nameplate: uk = 4 %, load loss 1 % (split equally between the windings, as
+! the edit writes it), no-load loss 0.3 %, magnetizing current 1 %. The edit
+! calibrates the delta tap to 1.02 so that src is at 0.415 kV at no load. The
+! star point is the src neutral, earthed as in pf_3ph_line.dss.
+
+Clear
+Set DefaultBaseFreq=50
+
+New Circuit.pf_upstream_supply basekv=11.0 pu=1.02 angle=30 phases=3 bus1=upstream_source.1.2.3 model=ideal
+
+New Transformer.t1 phases=3 windings=2
+~ wdg=1 bus=upstream_source.1.2.3 conn=delta kv=11.0  %r=0.5 kva=500 tap=1.02
+~ wdg=2 bus=src.1.2.3.4           conn=wye   kv=0.415 %r=0.5 kva=500
+~ xhl=3.872983346207417
+~ %noloadloss=0.3
+~ %imag=1.0
+
+! The source-bus neutral is earthed solidly: a BMOPF voltage source fixes
+! its bus neutral at 0 V, so a finite reactor here would make the two tools
+! solve different circuits (issue #555). 1e-7 ohm keeps OpenDSS well posed.
+New Reactor.grnd bus1=src.4 bus2=src.0 R=1e-7 X=0
+
+! 4-wire linecode: 4×4 lower-triangular Rmatrix/Xmatrix in Ω/km.
+! Phase self-impedance 0.5 Ω/km; neutral self 0.5 Ω/km; mutual 0.02 Ω/km.
+New Linecode.4w nphases=4
+~ Rmatrix=[0.500|0.020 0.500|0.020 0.020 0.500|0.020 0.020 0.020 0.500]
+~ Xmatrix=[0.200|0.050 0.200|0.050 0.050 0.200|0.050 0.050 0.050 0.200]
+~ Cmatrix=[0|0 0|0 0 0|0 0 0 0]
+~ units=km
+
+New Line.l1 bus1=src.1.2.3.4 bus2=lb.1.2.3.4 linecode=4w length=500 units=m
+
+! Unbalanced constant-power wye-to-neutral loads (model=1).
+! Vminpu=0 Vmaxpu=2: disable ODS voltage-dependent load switching so model=1
+! behaves as strict constant P+Q at all voltages, matching BMOPF.
+New Load.ld1 bus1=lb.1.4 kv=0.240 kw=15 kvar=5  phases=1 model=1 Vminpu=0 Vmaxpu=2
+New Load.ld2 bus1=lb.2.4 kv=0.240 kw=10 kvar=3  phases=1 model=1 Vminpu=0 Vmaxpu=2
+New Load.ld3 bus1=lb.3.4 kv=0.240 kw=20 kvar=7  phases=1 model=1 Vminpu=0 Vmaxpu=2
+
+Set VoltageBases=[11.0, 0.415]
+CalcVoltageBases
+! Tolerance 1e-8 (<< the voltage-comparison tolerance) removes OpenDSS-side
+! convergence slop; MaxIterations raised so the tighter target is reached.
+Set Tolerance=1e-8
+Set MaxIterations=100
+Solve
