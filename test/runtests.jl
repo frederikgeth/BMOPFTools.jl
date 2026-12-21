@@ -3035,6 +3035,74 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
                 "r_series_from" => 0.0, "x_series_from" => 0.0,
                 "r_series_to" => 0.0, "x_series_to" => 0.0))))
         @test !("I.DOM.XFMR_IDEAL" in codes(reg))
+        @test !("W.DOM.XFMR_LEAKAGE_ABSENT" in codes(reg))
+
+        # Absent leakage: the OPF reads a missing field as 0 Ω, so the unit is
+        # silently ideal. Flagged as a warning, distinct from explicit zero.
+        drop(net, ks...) = (t = net["transformer"]["single_phase"]["tx"];
+                            foreach(k -> delete!(t, k), ks); net)
+        absent_all = drop(mkxf(1.0, 5.0, 0.001, 0.002),
+                          "r_series_from", "x_series_from", "r_series_to", "x_series_to")
+        let f = (fs = Finding[]; domain_rules_check(absent_all, fs); fs)
+            hit = filter(x -> x.code == "W.DOM.XFMR_LEAKAGE_ABSENT", f)
+            @test length(hit) == 1
+            @test hit[1].severity == WARNING
+            @test hit[1].detail["subtype"] == "single_phase"
+            @test isempty(hit[1].detail["r_fields_present"])
+            @test !any(x -> x.code == "I.DOM.XFMR_IDEAL", f)
+        end
+        # Resistance given, reactance absent: still flagged; detail names the R fields.
+        absent_x = drop(mkxf(1.0, 5.0, 0.001, 0.002), "x_series_from", "x_series_to")
+        let f = (fs = Finding[]; domain_rules_check(absent_x, fs); fs)
+            hit = filter(x -> x.code == "W.DOM.XFMR_LEAKAGE_ABSENT", f)
+            @test length(hit) == 1
+            @test Set(hit[1].detail["r_fields_present"]) == Set(["r_series_from", "r_series_to"])
+        end
+        # Boundary: one reactance field present (even zero) is not "absent".
+        one_x = drop(mkxf(1.0, 0.0, 0.001, 0.002), "x_series_to")
+        @test !("W.DOM.XFMR_LEAKAGE_ABSENT" in codes(one_x))
+        @test "I.DOM.XFMR_IDEAL" in codes(one_x)
+        # Explicit zero everywhere: the INFO, not the warning.
+        @test !("W.DOM.XFMR_LEAKAGE_ABSENT" in codes(mkxf(0.0, 0.0, 0.0, 0.0)))
+        # Delta–wye with only the legacy lumped `x_series` is not absent.
+        dy(x) = Dict{String,Any}("transformer" => Dict{String,Any}(
+            "delta_wye" => Dict{String,Any}("t3" => merge(Dict{String,Any}(
+                "bus_from" => "a", "bus_to" => "b",
+                "terminal_map_from" => ["1","2","3"], "terminal_map_to" => ["1","2","3","n"],
+                "v_nom_from" => 11000.0, "v_nom_to" => 415.0, "s_rating" => 315000.0), x))))
+        @test !("W.DOM.XFMR_LEAKAGE_ABSENT" in codes(dy(Dict{String,Any}("x_series" => 0.02))))
+        @test "W.DOM.XFMR_LEAKAGE_ABSENT" in codes(dy(Dict{String,Any}()))
+        # Wye–delta: the same rule, and the evidence names the subtype.
+        yd = Dict{String,Any}("transformer" => Dict{String,Any}(
+            "wye_delta" => Dict{String,Any}("t4" => Dict{String,Any}(
+                "bus_from" => "a", "bus_to" => "b",
+                "terminal_map_from" => ["1","2","3","n"], "terminal_map_to" => ["1","2","3"],
+                "v_nom_from" => 11000.0, "v_nom_to" => 415.0, "s_rating" => 315000.0,
+                "r_series" => 0.01))))
+        let f = (fs = Finding[]; domain_rules_check(yd, fs); fs)
+            hit = only(filter(x -> x.code == "W.DOM.XFMR_LEAKAGE_ABSENT", f))
+            @test hit.detail["subtype"] == "wye_delta"
+            @test hit.detail["r_fields_present"] == ["r_series"]
+        end
+        # Center tap: leg 2 reactance alone counts as specified.
+        ct(x) = Dict{String,Any}("transformer" => Dict{String,Any}(
+            "center_tap" => Dict{String,Any}("ct" => merge(Dict{String,Any}(
+                "bus_from" => "a", "bus_to" => "b",
+                "terminal_map_from" => ["1","n"], "terminal_map_to" => ["1","n","2"],
+                "v_nom_from" => 7200.0, "v_nom_to" => 120.0, "s_rating" => 25000.0), x))))
+        @test !("W.DOM.XFMR_LEAKAGE_ABSENT" in codes(ct(Dict{String,Any}("x_series_to_2" => 0.01))))
+        @test "W.DOM.XFMR_LEAKAGE_ABSENT" in codes(ct(Dict{String,Any}()))
+        # Serialization: the finding survives the JSON report round trip.
+        let f = (fs = Finding[]; domain_rules_check(absent_all, fs); fs)
+            hit = only(filter(x -> x.code == "W.DOM.XFMR_LEAKAGE_ABSENT", f))
+            d = BMOPFTools._finding_to_json(hit)
+            @test d["code"] == "W.DOM.XFMR_LEAKAGE_ABSENT"
+            @test d["detail"]["subtype"] == "single_phase"
+            # Through JSON text and back, as a written report carries it.
+            back = BMOPFTools.JSON3.read(BMOPFTools.JSON3.write(d), Dict{String,Any})
+            @test back["code"] == "W.DOM.XFMR_LEAKAGE_ABSENT"
+            @test isempty(back["detail"]["r_fields_present"])
+        end
     end
 
     @testset "Domain rules — non-uniform per-phase cost warning" begin
