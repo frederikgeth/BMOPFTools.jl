@@ -844,7 +844,7 @@ findings = []
 used_by = ["augment_case"]
 
 ["augment.conductor_snap.rating_column"]
-effect = "Column of `rating_table`, such as `pre_fault_summer_50C`. Required when `fields` holds `\"rating\"`; a conductor without a value in it is reported and left alone."
+effect = "Column of `rating_table`, such as `pre_fault_summer_50C`. Required when `fields` holds `\"rating\"`; a conductor without a value in it is left alone, and its record in `meta.provenance.conductor_snap` says why. The table must apply in `region`."
 unit = ""
 findings = []
 used_by = ["augment_case"]

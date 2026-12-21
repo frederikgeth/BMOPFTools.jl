@@ -241,7 +241,7 @@ The smart-IBR presets are the AS/NZS 4777.2:2020 default response modes; only
 | `augment.conductor_snap.region` | `""` | string | — | Region of the standard conductors: a region of `conductor_types`. Required when the pass is enabled; an unknown or empty region is an error. | — | `augment_case` |
 | `augment.conductor_snap.series` | `[]` | array | — | Restricts matching to these series of the region; empty uses every series. | — | `augment_case` |
 | `augment.conductor_snap.rating_table` | `""` | string | — | Rating table whose column `rating` writes, such as `nged_sd8a3`; its stated conditions (and their basis) are recorded with every snapped element. Required when `fields` holds `"rating"`. | — | `augment_case` |
-| `augment.conductor_snap.rating_column` | `""` | string | — | Column of `rating_table`, such as `pre_fault_summer_50C`. Required when `fields` holds `"rating"`; a conductor without a value in it is reported and left alone. | — | `augment_case` |
+| `augment.conductor_snap.rating_column` | `""` | string | — | Column of `rating_table`, such as `pre_fault_summer_50C`. Required when `fields` holds `"rating"`; a conductor without a value in it is left alone, and its record in `meta.provenance.conductor_snap` says why. The table must apply in `region`. | — | `augment_case` |
 | `augment.conductor_snap.mode` | `"fill_missing"` | string | — | `"fill_missing"` writes only absent fields; a wire's resistance fields are written together, and only when it states no resistance. `"replace"` overwrites, and removes a stored `gmr` or `r_ac` the calculation layer declines so the engine's recorded default applies. | — | `augment_case` |
 | `augment.conductor_snap.fields` | `["rating"]` | array | — | Field groups to write: `"rating"` (`i_max`; every conductor of a linecode gets the named conductor's rating) and `"impedance"` (a wire's `r_dc`, `alpha_20`, `radius` and derived `gmr` and `r_ac`; a linecode's impedance depends on its geometry and is never written). A wire's values reach a linecode when `compile_linecodes!` recompiles it. | — | `augment_case` |
 | `augment.conductor_snap.temperature_C` | `75` | float | °C | Conductor temperature at which a written `r_ac` is derived; it is written as the wire's `temperature_ref`. | — | `augment_case` |
@@ -928,7 +928,7 @@ voltage_rtol = 0.03              # rated voltages within 3 % on both windings ar
 enabled = false          # opt-in
 region = ""              # required when enabled: "AU-QLD", "US", "GB-NGED", "DE", ...
 series = []              # restrict to these series
-rating_table = ""        # required for "rating": a rating table of the catalogue, e.g. "nged_sd8a3"
+rating_table = ""        # required for "rating": a rating table of the catalog, e.g. "nged_sd8a3"
 rating_column = ""       # required for "rating": one of its columns, e.g. "pre_fault_summer_50C"
 mode = "fill_missing"    # "fill_missing" (absent fields only) | "replace"
 fields = ["rating"]      # "rating" (i_max); "impedance" (a wire's r_dc, alpha_20, r_ac, gmr, radius)

@@ -2,12 +2,12 @@
 # opt-in [augment.conductor_snap] pass and ConductorSnapEdit
 # (src/augmentation/conductor_snap.jl).
 #
-# Expected ratings are read from the source text, not from the catalogue:
+# Expected ratings are read from the source text, not from the catalog:
 # National Grid Electricity Distribution (NGED) SD8A/3, Appendix C.4, row
 # "100mmAAAC/OakAL3/(7/4.65mm)" (plans/type_library_research/extracts/
 # nged_sd8a3_appC.txt), prints 298 A pre-fault summer and 335 A pre-fault
 # winter at a 50 °C design temperature. The linecodes are compiled here from
-# catalogue conductors, so their names and resistances agree by construction;
+# catalog conductors, so their names and resistances agree by construction;
 # the deliberate faults are a resistance in Ω/km stored as Ω/m and a name with
 # no conductor code.
 
@@ -87,6 +87,9 @@ _cs_snap!(net; kw...) = (e = _CS.TransformEntry[];
         @test_throws ArgumentError _cs_snap!(_cs_net(); fields = String[])
         @test_throws ArgumentError _cs_snap!(_cs_net(); rating_table = "")
         @test_throws ArgumentError _cs_snap!(_cs_net(); rating_column = "summer")
+        # NGED's table rates conductors in GB-NGED only, not in another
+        # operator's area.
+        @test_throws ArgumentError _cs_snap!(_cs_net(); region = "GB-NPG")
         # Without "rating" the rating table is not needed.
         @test _cs_snap!(_cs_net(); fields = ["impedance"], rating_table = "") isa Vector
     end
@@ -111,6 +114,7 @@ _cs_snap!(net; kw...) = (e = _CS.TransformEntry[];
         @test rec["linecode/oak"]["rating_column"] == "pre_fault_summer_50C"
         @test rec["linecode/oak"]["fields_written"] == ["i_max"]
         @test rec["linecode/oak_rated"]["fields_kept"]["rating"] == "i_max is supplied"
+        @test rec["linecode/oak_rated"]["status"] == "unchanged"   # nothing written
         @test rec["linecode/OAK_bad_units"]["status"] == "inconsistent"
         @test !haskey(rec, "linecode/lc_17")
         # The wire named Oak gets the same rating; Dog has none in this column.
@@ -128,7 +132,7 @@ _cs_snap!(net; kw...) = (e = _CS.TransformEntry[];
 
     @testset "impedance of a wire" begin
         dog = conductor_parameters("GB-ACSR-DOG"; temperature_C = 75.0)
-        @test dog.gmr === nothing && dog.r_ac === nothing   # one aluminium layer: declined
+        @test dog.gmr === nothing && dog.r_ac === nothing   # one aluminum layer: declined
         oak = conductor_type("GB-AAAC-AL3-OAK")
         # fill_missing: a wire that states no resistance gets the conductor's.
         net = _cs_net()
@@ -169,6 +173,16 @@ _cs_snap!(net; kw...) = (e = _CS.TransformEntry[];
         # The thermal pass ran, and estimated the linecodes the snap left alone.
         @test any(x -> x.component_id == "lc_17" && x.field == "i_max" &&
                        x.rule == "heuristic_ampacity_estimate", m.entries)
+        # A wire snapped with its impedance at 75 C still matches its name,
+        # in analyze and in a second run.
+        w, _ = augment_case(_cs_net(); config = _cs_cfg(fields = ["rating", "impedance"]))
+        c = _cs_cfg(fields = ["rating", "impedance"])
+        c["provenance"]["conductor_reference"]["region"] = "GB-NGED"
+        c["provenance"]["conductor_reference"]["series"] = ["GB-AAAC-AL3", "GB-ACSR"]
+        @test !any(f -> f.code == "W.PROV.CONDUCTOR_NAME_MISMATCH" && f.component_type === :wire_data,
+                   analyze(w; config = c).findings)
+        _, mw = augment_case(w; config = _cs_cfg(fields = ["rating", "impedance"]))
+        @test !any(x -> x.component_type === :wire_data && x.field == "(conductor_snap_skipped)", mw.entries)
         # A second run writes nothing and keeps the record.
         net″, m2 = augment_case(net′; config = _cs_cfg())
         @test !any(x -> startswith(x.rule, "conductor_snap") &&
@@ -194,6 +208,13 @@ end
         @test_throws ArgumentError bad(region = "GB-NGED", fields = ["impedance"])   # linecode
         @test_throws ArgumentError bad(conductor = "GB-NOPE", rating = ("nged_sd8a3", "pre_fault_summer_50C"))
         @test_throws ArgumentError ConductorSnapEdit(rating = ("nged_sd8a3",))
+        @test_throws ArgumentError bad(region = "GB-NPG", rating = ("nged_sd8a3", "pre_fault_summer_50C"))
+        # A requested rating the chosen conductor lacks rejects an explicit
+        # element, even when its impedance could be written (Wolf is not in
+        # NGED's table).
+        @test_throws ArgumentError preview_scenario(net, [ConductorSnapEdit(kind = "wire_data",
+            ids = ["dog"], conductor = "GB-ACSR-WOLF", fields = ["rating", "impedance"],
+            rating = ("nged_sd8a3", "pre_fault_summer_50C"))])
         # An explicit id the edit cannot snap is an error.
         @test_throws ArgumentError preview_scenario(net, [ConductorSnapEdit(ids = ["lc_17"],
             region = "GB-NGED", rating = ("nged_sd8a3", "pre_fault_summer_50C"))])

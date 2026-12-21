@@ -20,14 +20,19 @@ const _CONDUCTOR_WIRE_GEOMETRY_FIELDS = ("gmr", "radius")
 _conductor_snap_cfg(cfg=_DEFAULT_CONFIG) =
     get(get(cfg, "augment", Dict{String,Any}()), "conductor_snap", Dict{String,Any}())
 
-# A rating table and column of the catalogue, checked.
-function _check_conductor_rating_column(table, column; library = nothing)
+# A rating table and column of the catalog, checked.
+function _check_conductor_rating_column(table, column; region = nothing, library = nothing)
     tables = _conductor_type_table(_conductor_lib_path(library)).tables
     t = get(tables, table, nothing)
     t === nothing && throw(ArgumentError("unknown conductor rating table '$table'; one of " *
         join(sort!(collect(keys(tables))), ", ")))
     haskey(t["columns"], column) || throw(ArgumentError("rating table '$table' has no column " *
         "'$column'; its columns: $(join(sort!(collect(keys(t["columns"]))), ", "))"))
+    # A table rates conductors under one operator's or maker's conditions; it
+    # applies in its own region and the regions within it.
+    region === nothing || _type_region_applies(t["region"], String(region)) ||
+        throw(ArgumentError("rating table '$table' applies in region $(t["region"]), " *
+                            "not in '$region'; choose a table of the region"))
     nothing
 end
 
@@ -52,7 +57,8 @@ function _conductor_snap_options(cfg)
     for f in o.fields
         f in _CONDUCTOR_SNAP_FIELDS || bad("fields", f, _CONDUCTOR_SNAP_FIELDS)
     end
-    "rating" in o.fields && _check_conductor_rating_column(o.rating_table, o.rating_column)
+    "rating" in o.fields && _check_conductor_rating_column(o.rating_table, o.rating_column;
+                                                           region = o.region)
     o
 end
 
@@ -122,7 +128,7 @@ end
 
 function _conductor_snap_record(cid, mode, written, kept, table, column, temperature_C)
     c = conductor_type(cid)
-    rec = Dict{String,Any}("status" => "snapped", "conductor" => cid, "series" => c.series,
+    rec = Dict{String,Any}("status" => isempty(written) ? "unchanged" : "snapped", "conductor" => cid, "series" => c.series,
         "region" => c.region, "mode" => mode, "fields_written" => written, "fields_kept" => kept,
         "basis" => Dict(k => "$(String(b.kind)):$(b.key)" for (k, b) in c.provenance))
     if "i_max" in written
@@ -310,7 +316,7 @@ function _validate_edit(e::ConductorSnapEdit)
     if "rating" in e.fields
         e.rating === nothing && throw(ArgumentError(
             "ConductorSnapEdit needs rating = (table, column) to write a rating"))
-        _check_conductor_rating_column(e.rating...)
+        _check_conductor_rating_column(e.rating...; region = e.region)
     end
     "impedance" in e.fields && e.kind == "linecode" && throw(ArgumentError(
         "ConductorSnapEdit cannot write a linecode's impedance: it depends on the line geometry; " *
@@ -368,7 +374,10 @@ function _plan_edit(net, e::ConductorSnapEdit, plan::_ScenarioPlan)
             cid = m.conductor
         end
         tw, kept = _conductor_snap_plan(e.kind, el, cid, e.fields, true, table, column, e.temperature_C)
-        if isempty(tw)
+        # A requested rating the conductor lacks rejects the element, even
+        # when other fields could be written: a sweep over rating columns must
+        # not mix rated and unrated elements silently.
+        if isempty(tw) || ("rating" in e.fields && haskey(kept, "rating"))
             _scenario_reject!(plan, e, explicit, e.kind, id,
                               haskey(kept, "rating") ? "no_rating" : "no_values")
             continue
