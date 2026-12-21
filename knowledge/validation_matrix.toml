@@ -727,6 +727,47 @@ empirical = "A reference unit is a plausible unit of its region, not a measureme
 # ---------------------------------------------------------------------------
 
 [[row]]
+id = "conductor_standard_types"
+component = "Overhead conductor data from the standard-conductor catalogue (conductor_type, conductor_wire_data)"
+
+[[row.evidence]]
+kind = "published"
+note = "The catalogue's transcription against a second publication and against the formulas its source states: Ergon STNW3361 Table 6-4 resistances of the same AS/NZS 1531 and 3607 constructions; Ergon Table 14-4 positive-sequence reactance differences between all-aluminium conductors, which depend only on the GMR; the Prysmian Australia GMR (0.5 D Kg) and Xa formulas; Kersting's IEEE test-feeder AAC resistances against the US catalog interpolated to 50 C."
+
+[[row.evidence.check]]
+test = "test/conductor_types_tests.jl"
+testsets = [
+  "resistances against Ergon STNW3361 Table 6-4",
+  "Ergon Table 14-4 reactance differences follow the GMR",
+  "Prysmian AU: GMR = 0.5 D Kg and Xa from the GMR (catalog p. 17)",
+  "Kersting's IEEE feeder conductors against the US catalog",
+]
+observable = "DC resistance at 20 C and AC resistance at 75 C; difference of positive-sequence reactances on one construction; GMR and inductive reactance to 0.3048 m; AC resistance at 50 C"
+unit = "ohm/m, m"
+threshold = "1 % (DC) and 2.5 % (AC) relative between publishers (PUBLISHER_RDC_RTOL, PUBLISHER_RAC_RTOL); printed half-digits for the formula and reactance checks; 1 % relative against Kersting (KERSTING_AAC_R50_RTOL)"
+origin = "stored_external"
+claim = "agrees"
+execution = "ci"
+shared = "Both publishers describe the same standard constructions but compute their electrical values independently; the checks catch transcription errors and publisher misprints, not a conductor's deviation from its standard in service."
+
+[[row.evidence]]
+kind = "opendss"
+note = "conductor_wire_data for AAC 1350 Moon phases and a Mars neutral, compiled on an original flat geometry, against OpenDSS's line constants for a deck whose WireData was typed from the catalog in its own units."
+
+[[row.evidence.check]]
+test = "test/conductor_types_tests.jl"
+testsets = ["conductor_wire_data compiles like OpenDSS WireData (live)"]
+fixtures = ["test/data/conductor_types/moon_mars_flat.dss"]
+observable = "series resistance and reactance matrices of the unreduced 4-conductor line"
+unit = "ohm/m"
+threshold = "1e-4 relative (max-abs) on each matrix (ODS_CARSON_RTOL)"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+
+# ---------------------------------------------------------------------------
+
+[[row]]
 id = "transformer_n_winding"
 component = "n-winding transformer, wye and delta windings"
 

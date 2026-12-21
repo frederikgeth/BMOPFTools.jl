@@ -195,6 +195,13 @@
 # TransformerSnapEdit replaces selected transformers' data with a chosen reference
 # unit for scenario sweeps (I.SCENARIO.EXCLUDED reasons in docs/src/findings.md);
 # a study assumption, no PSK claim, contract, new Finding or JSON adapter.
+# Standard overhead conductors (data/conductor_types.toml, conductor_type /
+# conductor_types / conductor_ratings / conductor_wire_data) are conductor-standard
+# constructions with per-value provenance and ratings tied to their stated
+# conditions, on the shared type-library loader (src/augmentation/type_library.jl)
+# that the transformer units now also use. Read-only; conductor_wire_data returns a
+# wire_data entry and writes nothing into a case. No PSK claim, contract, Finding
+# or JSON adapter.
 # Inverter droop curves on the voltage window, priority guards and reactive-
 # priority evidence (PRs #683, #684, #692, #693, #694): the API
 # droop_window_restriction, the droop_pruning build option, the Findings

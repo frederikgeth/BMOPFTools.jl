@@ -544,3 +544,6 @@ them. Every public name is listed either above or here.
 - **Reference transformer units** ([Reference transformer units](@ref transformer-unit-reference)):
   [`transformer_unit`](@ref), [`transformer_units`](@ref), [`match_transformer_unit`](@ref),
   [`transformer_unit_parameters`](@ref).
+- **Standard overhead conductors** ([Standard overhead conductors](@ref conductor-type-reference)):
+  [`conductor_types`](@ref), [`conductor_type`](@ref), [`conductor_ratings`](@ref),
+  [`conductor_wire_data`](@ref).
