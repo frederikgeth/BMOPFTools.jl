@@ -36,8 +36,7 @@ function _check_conductor_reference(net::Dict{String,Any}, findings::Vector{Find
             m.status === :inconsistent || continue
             push!(findings, Finding(WARNING, "W.PROV.CONDUCTOR_NAME_MISMATCH", :provenance,
                 Symbol(kind), id,
-                "The name of $kind '$id' identifies the standard conductor " *
-                "$(join(m.named, " or ")), but its resistance does not fit: $(m.reason). " *
+                "$(kind == "linecode" ? "Linecode" : "Wire") '$id': $(m.reason). " *
                 "Check the resistance and its unit (Ω/km against Ω/m, Ω/mile), or whether " *
                 "the name describes this conductor.",
                 Dict{String,Any}("region" => region, "kind" => kind, "named" => m.named,
