@@ -9,6 +9,7 @@
 # the check exists to catch.
 
 using Test
+using JSON3
 using BMOPFTools
 
 # Ω/km stored where Ω/m belongs: a factor of 1000.
@@ -112,6 +113,14 @@ end
         c = load_config(); c["provenance"]["conductor_reference"]["region"] = "AU-QLD"
         rep = analyze(net; config = c)
         @test count(x -> x.code == "W.PROV.CONDUCTOR_NAME_MISMATCH", rep.findings) == 2
+        # Findings and the result section survive a JSON round trip.
+        for h in filter(x -> startswith(x.code, "W.PROV.CONDUCTOR"), rep.findings)
+            js = JSON3.read(JSON3.write(BMOPFTools._finding_to_json(h)))
+            @test js["code"] == h.code && js["component_id"] == h.component_id
+            @test collect(js["detail"]["named"]) == h.detail["named"]
+        end
+        sec = JSON3.read(JSON3.write(rep.results[:provenance]["conductor_reference"]))
+        @test sec["status"] == "checked" && sec["n_matched"] == 3
         @test_throws ArgumentError BMOPFTools._check_conductor_reference(net, Finding[];
                                                                          cfg = cfg("AU-QLD"; resistance_rtol = 1.5))
     end
