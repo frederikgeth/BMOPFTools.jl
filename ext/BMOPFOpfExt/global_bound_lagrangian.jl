@@ -276,6 +276,7 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
         "eliminated_slacks" => length(part.eliminated),
         "relaxed_rows" => copy(part.eliminated_rows))
     part.pivot_tolerance === nothing || (diag["basis_pivot_tolerance"] = part.pivot_tolerance)
+    diag["partition_factorizations"] = part.factorizations
     # Basic columns that entered on a small pivot: the basic block is then
     # close to singular, which costs the bound its accuracy or the basis its
     # verification below.
@@ -396,7 +397,9 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
     else
         # The selection is a proposal (the inverse test below verifies the
         # block on the original rows).
+        t_rows = time()
         rr, rows = _gb_independent_rows(A, J)
+        diag["row_selection_seconds"] = time() - t_rows
         if rr != r
             # Fewer independent rows than basic columns: the proposed columns
             # are dependent. Name the rows left over, and the columns that
