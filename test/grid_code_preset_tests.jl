@@ -18,13 +18,15 @@ const GRID_CODE_PU_RTOL = 1e-12
 const AS61000_PRINTED_VOLT_ATOL = 0.5
 
 @testset "Grid-code presets" begin
-    @testset "catalogue" begin
+    @testset "catalog" begin
         ids = grid_code_presets()
         @test issorted(ids) && length(ids) == 8
         @test grid_code_presets(kind = :voltage_limits) ==
               ["ANSI_C84.1_RANGE_A", "ANSI_C84.1_RANGE_B", "AS61000.3.100", "EN50160"]
         @test grid_code_presets(kind = :inverter_settings, region = "AU-QLD") ==
-              ["AS4777.2_AUS_A", "AS4777.2_AUS_B", "AS4777.2_AUS_C", "AS4777.2_NZ"]
+              ["AS4777.2_AUS_A", "AS4777.2_AUS_B", "AS4777.2_AUS_C"]
+        @test grid_code_presets(region = "NZ") == ["AS4777.2_NZ"]
+        @test grid_code_presets(region = "EU") == ["EN50160"]
         @test isempty(grid_code_presets(region = "FR"))
         @test_throws ArgumentError grid_code_preset("IEEE1547_CAT_B")
     end
@@ -49,7 +51,9 @@ const AS61000_PRINTED_VOLT_ATOL = 0.5
 
     @testset "provenance" begin
         aa = grid_code_preset("AS4777.2_AUS_A")
-        @test all(b -> b.kind === :source && b.grade == "A", values(aa.provenance))
+        # A utility's statement of the standard is grade B; EN 50160 itself is A.
+        @test all(b -> b.kind === :source && b.grade == "B", values(aa.provenance))
+        @test all(b -> b.grade == "A", values(grid_code_preset("EN50160").provenance))
         @test aa.corroboration == ["sapn_inverter_settings"]
         # Values no source read prints are labeled assumptions, grade C.
         for id in ("AS61000.3.100", "AS4777.2_AUS_B", "AS4777.2_AUS_C", "AS4777.2_NZ")

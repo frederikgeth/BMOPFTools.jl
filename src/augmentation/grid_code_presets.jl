@@ -62,7 +62,7 @@ function _grid_code_problems(raw)
 end
 
 function _grid_code_table(path::AbstractString = _GRID_CODE_PRESETS_PATH)
-    key = abspath(path)
+    key = "$(abspath(path))|$(mtime(path))"   # an edited file is read again
     haskey(_GRID_CODE_TABLES, key) && return _GRID_CODE_TABLES[key]
     lib = _read_type_library(path; schema = _GRID_CODE_SCHEMA, entry_key = "preset",
                              value_fields = (_GRID_CODE_VOLTAGE_FIELDS..., _GRID_CODE_INVERTER_FIELDS...),
@@ -96,7 +96,8 @@ end
 
 Ids of the grid-code presets in `data/grid_code_presets.toml`, sorted,
 optionally filtered by `kind` (`:voltage_limits` or `:inverter_settings`) and
-`region` (a preset for `"AU"` applies in `"AU-QLD"`). See
+`region` (a preset for `"AU"` applies in `"AU-QLD"`). EN 50160 is filed
+under `"EU"`, which no country code nests under: ask for `region = "EU"`. See
 [`grid_code_preset`](@ref) for what a preset holds.
 """
 function grid_code_presets(; kind = nothing, region = nothing)

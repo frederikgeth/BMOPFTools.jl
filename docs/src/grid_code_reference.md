@@ -9,8 +9,9 @@ of [`augment_case`](@ref) come from and how firm they are.
 ## What each value rests on
 
 Every value names its basis, in the format all equipment type libraries share:
-a document that was read (grade A: the standard or a utility's statement of
-it; grade B: a secondary summary), or a labeled working assumption (grade C).
+a document that was read (grade A: a regulation or published standard; grade
+B: any other document, such as a utility's statement of a standard or a
+report that reproduces its table), or a labeled working assumption (grade C).
 A corroborating document agrees with a value but does not define it.
 [`grid_code_preset`](@ref) returns the basis of every field.
 
@@ -20,7 +21,7 @@ A corroborating document agrees with a value but does not define it.
 | `ANSI_C84.1_RANGE_A` | voltage limits | 114 V to 126 V on 120 V | ANSI C84.1 as cited by USDA RUS Bulletin 1724D-113 (B) |
 | `ANSI_C84.1_RANGE_B` | voltage limits | 110 V to 127 V on 120 V | the same (B) |
 | `AS61000.3.100` | voltage limits | 216 V to 253 V (−6 %/+10 % of 230 V) | assumption (C) |
-| `AS4777.2_AUS_A` | inverter settings | Australia A volt-var and volt-watt | Jemena's settings summary (A); SA Power Networks agrees |
+| `AS4777.2_AUS_A` | inverter settings | Australia A volt-var and volt-watt | Jemena's settings summary (B); SA Power Networks agrees |
 | `AS4777.2_AUS_B` | inverter settings | Australia B | assumption (C); Western Power's settings agree |
 | `AS4777.2_AUS_C` | inverter settings | Australia C | assumption (C) |
 | `AS4777.2_NZ` | inverter settings | New Zealand | assumption (C) |
@@ -53,7 +54,7 @@ The `[augment.smart_ibr.regions]` defaults in `config/default.toml` hold the
 same values as the `AS4777.2_*` presets (`config_region` names the entry); a
 test fails if the two copies differ. Pass 5 of [`augment_case`](@ref) reads
 the configuration, so a study can still change a region's curve there.
-IEEE 1547 categories are not in the catalogue.
+IEEE 1547 categories are not in the catalog.
 
 ```@docs
 grid_code_presets
