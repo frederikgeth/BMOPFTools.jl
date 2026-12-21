@@ -1,0 +1,40 @@
+! pf_3ph_line.dss with a source impedance given as a fault level
+! (SourceImpedanceEdit oracle for s_sc). MVAsc3 = MVAsc1 = 5 MVA and
+! X1R1 = X0R0 = 4 at basekv 0.415, which OpenDSS turns into Z1 = Z0 with
+! |Z1| = kV^2/MVAsc3. Everything else is unchanged from pf_3ph_line.dss.
+
+Clear
+Set DefaultBaseFreq=50
+
+New Circuit.pf_3ph_line_mvasc basekv=0.415 pu=1.0 angle=0 phases=3 bus1=src.1.2.3
+~ MVAsc3=5 MVAsc1=5 X1R1=4 X0R0=4
+
+! The source-bus neutral is earthed solidly: a BMOPF voltage source fixes
+! its bus neutral at 0 V, so a finite reactor here would make the two tools
+! solve different circuits (issue #555). 1e-7 ohm keeps OpenDSS well posed.
+New Reactor.grnd bus1=src.4 bus2=src.0 R=1e-7 X=0
+
+! 4-wire linecode: 4×4 lower-triangular Rmatrix/Xmatrix in Ω/km.
+! Phase self-impedance 0.5 Ω/km; neutral self 0.5 Ω/km; mutual 0.02 Ω/km.
+New Linecode.4w nphases=4
+~ Rmatrix=[0.500|0.020 0.500|0.020 0.020 0.500|0.020 0.020 0.020 0.500]
+~ Xmatrix=[0.200|0.050 0.200|0.050 0.050 0.200|0.050 0.050 0.050 0.200]
+~ Cmatrix=[0|0 0|0 0 0|0 0 0 0]
+~ units=km
+
+New Line.l1 bus1=src.1.2.3.4 bus2=lb.1.2.3.4 linecode=4w length=500 units=m
+
+! Unbalanced constant-power wye-to-neutral loads (model=1).
+! Vminpu=0 Vmaxpu=2: disable ODS voltage-dependent load switching so model=1
+! behaves as strict constant P+Q at all voltages, matching BMOPF.
+New Load.ld1 bus1=lb.1.4 kv=0.240 kw=15 kvar=5  phases=1 model=1 Vminpu=0 Vmaxpu=2
+New Load.ld2 bus1=lb.2.4 kv=0.240 kw=10 kvar=3  phases=1 model=1 Vminpu=0 Vmaxpu=2
+New Load.ld3 bus1=lb.3.4 kv=0.240 kw=20 kvar=7  phases=1 model=1 Vminpu=0 Vmaxpu=2
+
+Set VoltageBases=[0.415]
+CalcVoltageBases
+! Tolerance 1e-8 (<< the voltage-comparison tolerance) removes OpenDSS-side
+! convergence slop; MaxIterations raised so the tighter target is reached.
+Set Tolerance=1e-8
+Set MaxIterations=100
+Solve

@@ -4926,6 +4926,7 @@ export LoadLawEdit, mix_zip, DeltaLoadEdit, GroundingEdit, ServicePhaseEdit
 export load_law_preset, load_law_presets
 export transformer_unit, transformer_units, match_transformer_unit, transformer_unit_parameters,
        TransformerSnapEdit
+export SourceImpedanceEdit, UpstreamSupplyEdit
 export conductor_type, conductor_types, conductor_ratings, conductor_wire_data,
        conductor_parameters, stranded_conductor_parameters
 export grid_code_presets, grid_code_preset, voltage_limit_recipe

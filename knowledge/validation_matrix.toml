@@ -727,73 +727,109 @@ empirical = "A reference unit is a plausible unit of its region, not a measureme
 # ---------------------------------------------------------------------------
 
 [[row]]
-id = "conductor_standard_types"
-component = "Overhead conductor parameters derived from the standard-conductor catalog (stranded_conductor_parameters, conductor_parameters, conductor_wire_data)"
+id = "source_impedance"
+component = "Source Thevenin impedance (SourceImpedanceEdit)"
 
 [[row.evidence]]
 kind = "closed_form"
-note = "The equivalent-tube skin effect against the exact R_ac/R_dc of a solid round rod (Kelvin functions summed from their power series) for q = 0.5 to 5; the equal-current stranded GMR against the GMR/radius factors two publishers print for concentric stranding (Northern Powergrid IMP/001/011 Table 49, Prysmian Australia's Kg) and against the product-of-chords identity for a ring of wires."
+note = "The written phase matrix returns the IEC 60909-0 network-feeder impedance |Z1| = c·U²/S″k split by X/R, and the requested zero-sequence magnitude and X/R, through the identities Z1 = Zs − Zm and Z0 = Zs + 2Zm."
 
 [[row.evidence.check]]
-test = "test/stranded_conductor_tests.jl"
+test = "test/source_impedance_edit_tests.jl"
 testsets = [
-  "skin effect of a rod against the Kelvin-function solution",
-  "GMR against published stranding factors",
+  "fault level: IEC 60909 network feeder",
+  "explicit sequence impedances and defaults",
 ]
-observable = "R_ac/R_dc of a rod; GMR divided by the overall radius"
-unit = "1"
-threshold = "2e-5 relative on the skin-effect ratio (SKIN_SHELLS_RTOL, the 400-shell discretization); 5e-4 absolute against NPG's three-decimal factors (NPG_TABLE49_HALF_DIGIT); 2e-4 absolute against Prysmian's (PRYSMIAN_KG_ATOL)"
+observable = "positive- and zero-sequence impedance recovered from the linecode entries"
+unit = "Ω"
+threshold = "1e-12 relative (RTOL_IDENTITY)"
 origin = "derived"
 claim = "agrees"
 execution = "ci"
 
 [[row.evidence]]
-kind = "published"
-note = "Derived GMR and AC resistance against the values publishers print, kept as oracles in test/data/conductor_types/published_impedances.toml (Prysmian Australia, General Cable TransPowr), against Ergon STNW3361 Table 6-4 resistances and Table 14-4 reactance differences, and against Kersting's IEEE test-feeder table. Single-layer ACSR, whose published values include core magnetization, is checked only for the direction of the difference. Separately, the transcription of the primitive data against the material standards' resistivities (IEC 60889, EN 50183, IEC 60028), printed diameters against the stranding, and the rating tables against their own redundancy."
+kind = "opendss"
+note = "The four-wire line case with the edit's impedance behind its source against OpenDSS with the same impedance on the Vsource, given once as explicit Z1/Z0 and once as MVAsc3/MVAsc1 with X1R1/X0R0. The unbalanced load drives zero-sequence current through the source, so the Z0 entry is exercised."
 
 [[row.evidence.check]]
-test = "test/conductor_types_tests.jl"
+test = "test/source_impedance_edit_opendss_tests.jl"
 testsets = [
-  "derived parameters against published values",
-  "resistances against Ergon STNW3361 Table 6-4",
-  "Ergon Table 14-4 reactance differences follow the derived GMR",
-  "Kersting's IEEE feeder conductors",
+  "explicit Z1/Z0",
+  "fault level (MVAsc3 = MVAsc1, X/R = 4)",
 ]
-observable = "GMR; AC resistance at the publisher's temperature and frequency; difference of positive-sequence reactances on one construction"
-unit = "m, ohm/m"
-threshold = "GMR 1 % relative (PUBLISHED_GMR_RTOL), 1.5 % for two-layer ACSR (PUBLISHED_ACSR2_GMR_RTOL); AC resistance 2.5 % relative (PUBLISHER_RAC_RTOL); Ergon reactance differences two printed half-digits (ERGON_X1_DIFFERENCE_ATOL_OHM_PER_M); Kersting 2 % relative, 3.5 % for ACSR resistance (KERSTING_RTOL, KERSTING_ACSR_RAC_RTOL)"
-origin = "stored_external"
+observable = "complex node voltages, neutral included"
+unit = "V"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
+rtol = 2e-4
+fixtures = [
+  "test/data/scenario_edits/pf_3ph_line_thevenin.dss",
+  "test/data/scenario_edits/pf_3ph_line_mvasc.dss",
+]
+origin = "recomputed_live"
 claim = "agrees"
 execution = "ci"
-shared = "The publishers compute their values with their own skin-effect and core models from the same standard constructions; agreement shows the derivation reproduces them within print precision, not that any of them matches a conductor in service."
+reference = "OpenDSS, through OpenDSSDirect.jl: Vsource with Z1/Z0 or MVAsc3/MVAsc1"
+shared = "The deck and the hand-built network are written from one specification, and OpenDSS's fault-level conversion is the same textbook relation the edit uses, so the check covers the edit's construction (bus, branch, source move, neutral reference), not the choice of fault level."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "upstream_supply"
+component = "Upstream supply through a delta-wye transformer (UpstreamSupplyEdit)"
+
+[[row.evidence]]
+kind = "closed_form"
+note = "The 10 kV / 400 V unit of an authored four-wire fixture, rebuilt by the edit from its nameplate (uk, load loss, rating) after the 10 kV level is stripped, carries the authored ohms and solves to the authored case's voltages; at no load the calibrated tap returns the old busbar phasors, the ratio V_mv·v_sec/(v_upstream·tap)."
 
 [[row.evidence.check]]
-test = "test/conductor_types_tests.jl"
+test = "test/upstream_supply_edit_tests.jl"
 testsets = [
-  "transcriptions: resistivity and diameter",
-  "rating tables: each source's own redundancy",
+  "nameplate parameters rebuild the authored unit",
+  "angles and calibrated tap",
+  "reference units: by id, by region, snapping, ranges",
 ]
-observable = "R_dc A / rho; printed against stranding diameter; ratios and order of published ratings"
-unit = "1"
-threshold = "stranding increment 1.00 to 1.04 (STRANDING_INCREMENT_RANGE); diameter 1.5 % relative (PRINTED_DIAMETER_RTOL); NGED post/pre 1.08 to 1.11 (NGED_POST_PRE_RANGE); NPG 1.11 to 1.16 (NPG_EXC3_EXC0_RANGE)"
-origin = "stored_external"
+observable = "transformer leakage ohms, ratings and nominal voltages against the authored fixture; calibrated, snapped and free taps against the no-load ratio"
+unit = "Ω, V, VA, per unit"
+threshold = "1e-12 relative (RTOL_IDENTITY)"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence.check]]
+test = "test/upstream_supply_edit_opf_tests.jl"
+testsets = [
+  "rebuilt fixture equals the authored case",
+  "no load: calibrated tap returns the old setpoint",
+]
+observable = "complex node voltages of the rebuilt case against the authored case; no-load busbar phase-to-neutral phasors against the moved source's old setpoint"
+unit = "V"
+threshold = "1e-6 V absolute (ATOL_UPS_SAME_CIRCUIT_V)"
+origin = "derived"
 claim = "agrees"
 execution = "ci"
 
 [[row.evidence]]
 kind = "opendss"
-note = "conductor_wire_data for AAC 1350 Moon phases and a Mars neutral, compiled on an original flat geometry, against OpenDSS's line constants for a deck whose WireData is written at test time from the same derived parameters."
+note = "The four-wire line case with its source moved to 11 kV behind a 500 kVA Dy unit (calibrated tap 1.02, no-load loss and magnetizing current included, source angles advanced 30°) against an OpenDSS deck with the same transformer and Vsource, the 11 kV bus included."
 
 [[row.evidence.check]]
-test = "test/conductor_types_tests.jl"
-testsets = ["conductor_wire_data compiles like OpenDSS WireData (live)"]
-observable = "series resistance and reactance matrices of the unreduced 4-conductor line"
-unit = "ohm/m"
-threshold = "1e-4 relative (max-abs) on each matrix (ODS_CARSON_RTOL)"
+test = "test/upstream_supply_edit_opendss_tests.jl"
+testsets = ["UpstreamSupplyEdit against OpenDSS Dy supply"]
+observable = "complex node voltages, neutral and 11 kV bus included"
+unit = "V"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
+rtol = 2e-4
+fixtures = ["test/data/scenario_edits/pf_3ph_line_upstream.dss"]
 origin = "recomputed_live"
 claim = "agrees"
 execution = "ci"
-shared = "Both sides take the same derived GMR and AC resistance, so the check shows that a conductor_wire_data entry compiles to the line OpenDSS builds from the same wire; it does not check the derived conductor parameters, which the closed_form and published cells cover."
+reference = "OpenDSS, through OpenDSSDirect.jl: Vsource at 11 kV and a two-winding delta-wye Transformer"
+shared = "The deck is written from the same nameplate percentages the edit reads, with OpenDSS's conventions (%r per winding, xhl, %noloadloss, %imag as the reactive part of the no-load current, tap on winding 1), so the check covers the edit's construction and the per-unit conversion, not the choice of unit."
+
+[row.not_applicable]
+empirical = "A reference unit and an upstream voltage are study assumptions; the edit makes no claim about the installed transformer or the actual upstream voltage."
 
 # ---------------------------------------------------------------------------
 
@@ -3174,3 +3210,73 @@ status = "post_solve"
 test = "test/multiperiod_opf_tests.jl"
 testsets = ["profile_multiperiod_solution — negative"]
 
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "conductor_standard_types"
+component = "Overhead conductor parameters derived from the standard-conductor catalog (stranded_conductor_parameters, conductor_parameters, conductor_wire_data)"
+
+[[row.evidence]]
+kind = "closed_form"
+note = "The equivalent-tube skin effect against the exact R_ac/R_dc of a solid round rod (Kelvin functions summed from their power series) for q = 0.5 to 5; the equal-current stranded GMR against the GMR/radius factors two publishers print for concentric stranding (Northern Powergrid IMP/001/011 Table 49, Prysmian Australia's Kg) and against the product-of-chords identity for a ring of wires."
+
+[[row.evidence.check]]
+test = "test/stranded_conductor_tests.jl"
+testsets = [
+  "skin effect of a rod against the Kelvin-function solution",
+  "GMR against published stranding factors",
+]
+observable = "R_ac/R_dc of a rod; GMR divided by the overall radius"
+unit = "1"
+threshold = "2e-5 relative on the skin-effect ratio (SKIN_SHELLS_RTOL, the 400-shell discretization); 5e-4 absolute against NPG's three-decimal factors (NPG_TABLE49_HALF_DIGIT); 2e-4 absolute against Prysmian's (PRYSMIAN_KG_ATOL)"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence]]
+kind = "published"
+note = "Derived GMR and AC resistance against the values publishers print, kept as oracles in test/data/conductor_types/published_impedances.toml (Prysmian Australia, General Cable TransPowr), against Ergon STNW3361 Table 6-4 resistances and Table 14-4 reactance differences, and against Kersting's IEEE test-feeder table. Single-layer ACSR, whose published values include core magnetization, is checked only for the direction of the difference. Separately, the transcription of the primitive data against the material standards' resistivities (IEC 60889, EN 50183, IEC 60028), printed diameters against the stranding, and the rating tables against their own redundancy."
+
+[[row.evidence.check]]
+test = "test/conductor_types_tests.jl"
+testsets = [
+  "derived parameters against published values",
+  "resistances against Ergon STNW3361 Table 6-4",
+  "Ergon Table 14-4 reactance differences follow the derived GMR",
+  "Kersting's IEEE feeder conductors",
+]
+observable = "GMR; AC resistance at the publisher's temperature and frequency; difference of positive-sequence reactances on one construction"
+unit = "m, ohm/m"
+threshold = "GMR 1 % relative (PUBLISHED_GMR_RTOL), 1.5 % for two-layer ACSR (PUBLISHED_ACSR2_GMR_RTOL); AC resistance 2.5 % relative (PUBLISHER_RAC_RTOL); Ergon reactance differences two printed half-digits (ERGON_X1_DIFFERENCE_ATOL_OHM_PER_M); Kersting 2 % relative, 3.5 % for ACSR resistance (KERSTING_RTOL, KERSTING_ACSR_RAC_RTOL)"
+origin = "stored_external"
+claim = "agrees"
+execution = "ci"
+shared = "The publishers compute their values with their own skin-effect and core models from the same standard constructions; agreement shows the derivation reproduces them within print precision, not that any of them matches a conductor in service."
+
+[[row.evidence.check]]
+test = "test/conductor_types_tests.jl"
+testsets = [
+  "transcriptions: resistivity and diameter",
+  "rating tables: each source's own redundancy",
+]
+observable = "R_dc A / rho; printed against stranding diameter; ratios and order of published ratings"
+unit = "1"
+threshold = "stranding increment 1.00 to 1.04 (STRANDING_INCREMENT_RANGE); diameter 1.5 % relative (PRINTED_DIAMETER_RTOL); NGED post/pre 1.08 to 1.11 (NGED_POST_PRE_RANGE); NPG 1.11 to 1.16 (NPG_EXC3_EXC0_RANGE)"
+origin = "stored_external"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence]]
+kind = "opendss"
+note = "conductor_wire_data for AAC 1350 Moon phases and a Mars neutral, compiled on an original flat geometry, against OpenDSS's line constants for a deck whose WireData is written at test time from the same derived parameters."
+
+[[row.evidence.check]]
+test = "test/conductor_types_tests.jl"
+testsets = ["conductor_wire_data compiles like OpenDSS WireData (live)"]
+observable = "series resistance and reactance matrices of the unreduced 4-conductor line"
+unit = "ohm/m"
+threshold = "1e-4 relative (max-abs) on each matrix (ODS_CARSON_RTOL)"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+shared = "Both sides take the same derived GMR and AC resistance, so the check shows that a conductor_wire_data entry compiles to the line OpenDSS builds from the same wire; it does not check the derived conductor parameters, which the closed_form and published cells cover."
