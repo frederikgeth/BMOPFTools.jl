@@ -206,6 +206,9 @@
 # optionally a SourceImpedanceEdit Thevenin branch. I.SCENARIO.SUPPLY_TAP_CALIBRATED,
 # W.SCENARIO.SUPPLY_UNIT_UNDERSIZED and its exclusion reasons are defined in
 # docs/src/findings.md. A study assumption: no PSK claim, contract or JSON adapter.
+# analyze raises I.PROV.SOURCE_AT_LV_BUSBAR (defined in docs/src/findings.md) for a
+# three-phase voltage source pinned on an LV bus that supplies loads with no Thevenin
+# line behind it, naming the two edits; a modeling hint, no PSK claim or contract.
 # Inverter droop curves on the voltage window, priority guards and reactive-
 # priority evidence (PRs #683, #684, #692, #693, #694): the API
 # droop_window_restriction, the droop_pruning build option, the Findings

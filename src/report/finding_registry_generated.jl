@@ -1668,6 +1668,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
+    "I.PROV.SOURCE_AT_LV_BUSBAR" => (
+        severity="INFO",
+        namespace="PROV",
+        catalogue_section="PROV",
+        section_title="provenance & conventions",
+        meaning="A three-phase voltage source sits on a low-voltage bus (below 1 kV phase-to-neutral) whose section of lines and closed switches supplies loads, with no Thevenin line behind it (a linecode tagged as a source equivalent). An ideal source makes that busbar an infinite bus: no transformer leakage drop, no transformer rating or losses, no unbalance or neutral shift at the busbar. This is a legitimate boundary when the busbar voltage is measured. Otherwise [`UpstreamSupplyEdit`](@ref) adds the supply transformer and [`SourceImpedanceEdit`](@ref) the upstream grid strength. Evidence: `bus`, `v_nom` [V, per conductor], `n_loads`.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
     "W.PROV.PHASE_COUNT_EXCEEDS_SUPPLY" => (
         severity="WARNING",
         namespace="PROV",

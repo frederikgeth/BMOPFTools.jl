@@ -464,6 +464,7 @@ modeling conventions it encodes. The physics is in
 | `line_voltage_level_bridges` | Dict | `n`, `ids` of lines whose endpoints sit at different voltage levels |
 | `redundant_voltage_bounds`, `inconsistent_bounds`, `inapplicable_voltage_bounds`, `overlapping_voltage_bounds` | Dict | `n`, `ids` of buses with voltage-bound declarations of that kind |
 | `voltage_source_sequence` | Dict | `n`, `ids` and `arrangements`: voltage sources whose angle arrangement is not a positive-sequence rotation |
+| `source_at_lv_busbar` | Dict | `n` and `ids`: three-phase voltage sources pinned on a low-voltage bus that supplies loads, with no Thevenin line behind them (`I.PROV.SOURCE_AT_LV_BUSBAR`) |
 | `i_max_incomplete` | Dict | Lines, switches and transformers with partial or absent current ratings |
 | `powerio_conversion` | Dict | What the OpenDSS import could not carry: `n_classes`, `n_diagnostics`, `by_code`, `source` |
 

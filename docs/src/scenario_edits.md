@@ -238,7 +238,8 @@ upstream grid and the bus, such as a distribution transformer and its tap;
 ## Supplying a feeder through its transformer
 
 Many low-voltage cases start at the secondary busbar of the distribution
-transformer, with the voltage source pinned there. The transformer is then
+transformer, with the voltage source pinned there; [`analyze`](@ref) reports
+such a source as `I.PROV.SOURCE_AT_LV_BUSBAR`. The transformer is then
 missing from the study. Its leakage drop is missing too, a few percent of
 voltage at full load and a similar rise under reverse power flow, together
 with its tap, its rating, its losses and the path it gives unbalanced
