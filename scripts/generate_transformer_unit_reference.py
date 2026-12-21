@@ -143,7 +143,9 @@ def render(data) -> str:
         "[`transformer_unit_parameters`](@ref) converts a unit's values to a "
         "transformer's own bases, and the opt-in pass 7 of [`augment_case`](@ref) "
         "writes them into matching transformers (see "
-        "[Fill transformer data from reference units](@ref howto-transformer-units)).",
+        "[Fill transformer data from reference units](@ref howto-transformer-units)). "
+        "[Why distribution transformers differ](@ref transformer-types-explained) "
+        "explains what sets the values and what a unit cannot tell you.",
         "",
         "```@docs",
         "transformer_units",

@@ -8,6 +8,8 @@ will select a set of [reference units](transformer_unit_reference.md), let
 [`augment_case`](@ref) write their values into the transformers that match
 one, and read back what it wrote and why.
 
+![The workflow: declare a region, match each transformer to the reference units of the region, check the case with analyze, and optionally snap matching transformers with augment_case](assets/transformer_units/workflow.svg)
+
 A snapped value describes a real-looking unit of that region, built to its
 utility specification or regulation. It is not a measurement of the
 transformer installed in your network. Every value written is tagged
@@ -177,6 +179,11 @@ Two checks are worth running after a snap:
   [validation matrix](validation.md) lists them.
 
 ## What the pass does not do
+
+[Why distribution transformers differ](@ref transformer-types-explained)
+explains how utilities choose impedances, why losses are regulated, and what
+a reference unit cannot tell you.
+
 
 - It does not identify the installed transformer. Two units of the same
   rating and series give the same values; real units differ by their
