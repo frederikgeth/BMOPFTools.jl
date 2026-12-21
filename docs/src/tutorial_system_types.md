@@ -187,6 +187,50 @@ vmag(id, t) = hypot(result["bus"][id][t]["vr"], result["bus"][id][t]["vi"]) # hi
 nothing # hide
 ```
 
+A closed bank adds a second power unit across the high leg and the other
+lighting leg, so that three single-phase units form the delta. In the data
+model it is one more `single_phase` record; nothing else changes:
+
+```@example systems
+closed = deepcopy(net)
+power2 = deepcopy(closed["transformer"]["single_phase"]["power"])
+power2["terminal_map_from"] = ["c", "n"]     # primary on the third phase
+power2["terminal_map_to"] = ["c", "a"]       # high leg to lighting leg a
+closed["transformer"]["single_phase"]["power2"] = power2
+report = analyze(closed)
+banks = report.results[:voltage_levels]["high_leg_banks"]
+println([(b["power_unit"], b["status"]) for b in banks])
+@assert isempty(errors(report)) && isempty(warnings(report)) # hide
+@assert all(b -> b["status"] == "verified", banks) && length(banks) == 2 # hide
+result_closed = redirect_stdout(devnull) do
+    solve_pf(closed)
+end
+for t in ("a", "b", "c")
+    v = result_closed["bus"]["svc"][t]
+    println(t, ": ", round(hypot(v["vr"], v["vi"]), digits = 1), " V to neutral")
+end
+vc(res, t) = hypot(res["bus"]["svc"][t]["vr"], res["bus"]["svc"][t]["vi"]) # hide
+ratio(res) = vc(res, "c") / vc(res, "a") / sqrt(3) # hide
+@assert vc(result_closed, "a") > vc(result, "a") # hide
+@assert abs(ratio(result_closed) - 1) < abs(ratio(result) - 1) # hide
+nothing # hide
+```
+
+Both power units are verified, each with `c` as its high leg. The second unit
+carries part of the three-phase load that the lighting unit carried alone, so
+the legs drop less, and the high leg comes closer to √3 times the leg voltage.
+
+Two things a bank cannot be. It cannot be one record: no subtype holds a
+three-phase unit with a center-tapped delta secondary, so a monolithic
+four-wire delta unit is written as three single-phase records, which leaves
+out the magnetic coupling between the phases of a shared core. And the power
+units have no [reference unit](@ref transformer-unit-reference): the library's
+North American units are center-tapped.
+
+The test suite compares the open bank, the closed bank, and a closed bank
+with line-to-line primaries with OpenDSS, from the records built here and from
+the same deck read with [`from_dss`](@ref) (`test/high_leg_bank_opendss_tests.jl`).
+
 ## [Japan: three-wire primary and V-connection](@id systems-japan)
 
 The Japanese 6.6 kV primary is three-wire, with no neutral conductor. A pole

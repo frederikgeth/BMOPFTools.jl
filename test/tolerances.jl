@@ -75,6 +75,12 @@ The step-voltage regulator and the open-delta bank meet the same tolerance
 since their series impedance is referred as OpenDSS refers it at an
 off-nominal tap (issue #559): the 2.5 kV regulated node agrees to about 1e-6
 relative, the open-delta bank to 6e-6.
+High-leg delta banks composed of a center-tap lighting unit and one or two
+single-phase power units (wye and delta primaries) agree within 3.4e-10
+relative when built by hand and 6.2e-9 when read with `from_dss`
+(`high_leg_bank_opendss_tests.jl`, December 2026); leaving out the second
+power unit of the closed bank moves the legs by 1.8e-3, six times the
+combined tolerance at 120 V.
 """
 const ORACLE_PF_ATOL_V = 0.01
 const ORACLE_PF_RTOL = 2e-4

@@ -163,6 +163,15 @@ secondary that is not interlaced) gives 2.53 %. A unit that states no
 half-winding impedance falls back to the interlaced split, and the record
 says so.
 
+## High-leg delta banks
+
+A high-leg (four-wire) delta bank is a `center_tap` lighting unit with one or
+two `single_phase` power units ([system types](@ref systems-high-leg)). The
+pass snaps the lighting unit like any split-phase unit. The power units are
+240 V single-phase units, which the library does not hold, so the pass
+records them as `no_match` and leaves their data alone: write their leakage
+and core values from a nameplate or a test report.
+
 ## Bracket over plausible units
 
 When several units fit a transformer, the pass skips it as ambiguous rather
