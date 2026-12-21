@@ -1,9 +1,9 @@
 # BMOPF Solution Profile: case_development_example
 
-**Generated:** 2026-12-21 07:34:27  
+**Generated:** 2026-12-21 07:43:05  
 **Status:** `LOCALLY_SOLVED`  
 **Objective:** 1.9568  
-**Solve time:** 0.003 s  
+**Solve time:** 0.002 s  
 **Findings:** 0 errors · 0 warnings · 2 info  
 
 ---
@@ -49,10 +49,10 @@ No entry here proves the candidate feasible: each check holds at the tolerances 
 | Total generation | 7.827 kW |
 | Total load | 7.8 kW |
 | Total network losses (P) | 27.1 W |
-| Total network losses (Q) | 4.84 W var |
+| Total network losses (Q) | 4.84 var |
 | Loss fraction | 0.3% |
 | Active power balance error | 0.0 W |
-| Reactive power balance error | 0.0 W var |
+| Reactive power balance error | 0.0 var |
 | Max neutral shift | 0.352 V (bus `far`) |
 
 ### Bound status
@@ -82,7 +82,7 @@ Per-unit magnitudes are relative to each zone's own voltage base; volts are not 
 | ✅ | `near` | 229.4 | 229.6 | 0.997 | 0.998 | 0.1 % | 0.16 V |
 | ✅ | `source` | 230.0 | 230.0 | 1.0 | 1.0 | 0.0 % | — |
 
-## Optimization Profile
+## 3. Optimization Profile
 
 | Metric | Value |
 |--------|-------|
@@ -95,9 +95,9 @@ Per-unit magnitudes are relative to each zone's own voltage base; volts are not 
 | Strict complementarity screen | true |
 | Weakly active inequalities | 0 |
 | Barrier iterations | 1 |
-| Solve time (s) | 0.002513885498046875 |
+| Solve time (s) | 0.00244903564453125 |
 
-## 6. All Findings
+## 4. All Findings
 
 - INFO `I.SOL.BINDING_SUMMARY`  
   Solution bound summary: 0 violation(s), 0 active constraint(s). Voltage: 0V / 0A. Thermal: 0V / 0A. Generator: 0V / 0A. IBR: 0V / 0A.
