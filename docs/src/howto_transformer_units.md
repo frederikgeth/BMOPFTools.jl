@@ -183,11 +183,6 @@ Two checks are worth running after a snap:
 
 ## What the pass does not do
 
-[Why distribution transformers differ](@ref transformer-types-explained)
-explains how utilities choose impedances, why losses are regulated, and what
-a reference unit cannot tell you.
-
-
 - It does not identify the installed transformer. Two units of the same
   rating and series give the same values; real units differ by their
   manufacturer's design, within the tolerances of IEC 60076-1.
@@ -196,3 +191,7 @@ a reference unit cannot tell you.
 - It does not set the vector group, the terminal mapping, or the grounding.
 - It never fills a field the unit does not state: a unit without a load loss
   gives no leakage, because its X/R is unknown.
+
+[Why distribution transformers differ](@ref transformer-types-explained)
+explains how utilities choose impedances, why losses are regulated, and what
+a reference unit cannot tell you.
