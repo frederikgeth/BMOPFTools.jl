@@ -200,6 +200,7 @@ values from a standard, and apply unchanged at every voltage level.
 | `provenance.earthing.weak_reference_rating_fraction` | `1e-5` | float | ratio | Reports an island without line capacitance or any other reference whose earth ties carry less than this fraction of the infeed transformer's rated current. | `W.PROV.EARTH_WEAK_REFERENCE` | `analyze`, `provenance_analysis` |
 | `provenance.earthing.dominant_return_share` | `0.333` | float | fraction | Reports a multi-earthed conductor section in which more than this share of a unit return current leaves through earth. | `I.PROV.EARTH_RETURN_DOMINANT` | `analyze`, `provenance_analysis` |
 | `provenance.earthing.resonance_band` | `2` | float | ratio | Reports an inductive earth tie whose reactance times the island's line susceptance lies within this factor of one. | `I.PROV.EARTH_NEAR_RESONANT` | `analyze`, `provenance_analysis` |
+| `provenance.earthing.solid_tie_ohm` | `0.001` | float | ohm | Treats an earth tie at or below this impedance as a solid tie to the ground reference when judging whether a neutral section's return can reach its source only through earth. | `W.PROV.NEUTRAL_EARTH_RETURN_ONLY` | `analyze`, `provenance_analysis` |
 | `provenance.earthing.profile` | `""` | string | — | Design-practice profile to compare earth values with: a key of `provenance.earthing.profiles`, or an empty string for none. An unknown name is an error. | `I.PROV.EARTH_OUTSIDE_PROFILE` | `analyze`, `provenance_analysis` |
 | `provenance.earthing.profiles` | `nec_nesc_made_electrode`, `ena_g12_pme`, `western_power_2018`, `stromnetz_berlin_vn37`, `ieee_142_resistance` | table | — | Bands of published earthing practice by profile name, each with the source it was read from. Add a table to define your own; its bands are checked when the profile is selected, not by `load_config`. | `I.PROV.EARTH_OUTSIDE_PROFILE` | `analyze`, `provenance_analysis` |
 
@@ -341,6 +342,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `W.PROV.DSS_DEFAULT_Z` | `provenance.dss_defaults.line_z1_ohm_per_kft`, `provenance.dss_defaults.line_z0_ohm_per_kft` |
 | `W.PROV.EARTH_NEAR_SOLID` | `provenance.earthing.near_solid_conductor_ratio` |
 | `W.PROV.EARTH_WEAK_REFERENCE` | `provenance.earthing.weak_reference_charging_ratio`, `provenance.earthing.weak_reference_rating_fraction` |
+| `W.PROV.NEUTRAL_EARTH_RETURN_ONLY` | `provenance.earthing.solid_tie_ohm` |
 | `W.SOL.EARTH_VOLTAGE_RISE` | `solution.earth_voltage_rise_max_v`, `solution.earth_voltage_rise_max_fraction` |
 | `W.SOL.INIT_LARGE_ERROR` | `solution.init_rel_error_max` |
 | `W.SOL.INIT_LEVEL_MISMATCH` | `solution.init_ratio_max` |
@@ -756,6 +758,10 @@ weak_reference_charging_ratio  = 1.0     # island charging current / nominal tie
 weak_reference_rating_fraction = 1e-5    # nominal tie current / infeed transformer rated current
 dominant_return_share        = 0.333   # share of a unit return current that leaves through earth
 resonance_band               = 2.0     # tie reactance within this factor of 1/(line susceptance)
+# The one absolute value here: an earth tie at or below it is a solid tie, the
+# stand-in for a perfect ground that OpenDSS decks write as a tiny reactor. It
+# sits two orders of magnitude below practical electrode values (0.1 Ω and up).
+solid_tie_ohm                = 1e-3    # Ω
 # Design-practice profile: the name of a table of `profiles` below, or "" for
 # none (the default). A profile compares earth values with bands taken from
 # one published practice; a value outside a band raises

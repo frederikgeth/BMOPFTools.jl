@@ -706,6 +706,12 @@ unit = "ratio"
 findings = ["W.PROV.EARTH_NEAR_SOLID"]
 used_by = ["analyze", "provenance_analysis"]
 
+["provenance.earthing.solid_tie_ohm"]
+effect = "Treats an earth tie at or below this impedance as a solid tie to the ground reference when judging whether a neutral section's return can reach its source only through earth."
+unit = "ohm"
+findings = ["W.PROV.NEUTRAL_EARTH_RETURN_ONLY"]
+used_by = ["analyze", "provenance_analysis"]
+
 ["provenance.earthing.weak_reference_charging_ratio"]
 effect = "Reports an island with no perfect earth whose line charging current exceeds this multiple of the nominal tie current of its earth ties."
 unit = "ratio"

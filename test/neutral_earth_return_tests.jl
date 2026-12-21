@@ -81,6 +81,19 @@ _ner_findings(net) = [f for f in analyze(net).findings if f.code == _NER_CODE]
 
     @testset "Bonded neutral is not flagged" begin
         @test isempty(_ner_findings(_ner_witness(bonded=true)))
+        # A tiny grounding reactor (the OpenDSS idiom for a solid ground) at
+        # or below `solid_tie_ohm` ties the neutral like a perfect ground.
+        solid = _ner_witness()
+        solid["shunt"]["sub"]["G_1_1"] = 1e7          # 1e-7 Ω
+        @test isempty(_ner_findings(solid))
+        # Boundary: just above the threshold it is an electrode again.
+        cfg = load_config()
+        limit = cfg["provenance"]["earthing"]["solid_tie_ohm"]
+        above = _ner_witness()
+        above["shunt"]["sub"]["G_1_1"] = 1 / (10 * limit)
+        @test length(_ner_findings(above)) == 1
+        cfg["provenance"]["earthing"]["solid_tie_ohm"] = 20 * limit
+        @test !any(f -> f.code == _NER_CODE, analyze(above; config=cfg).findings)
     end
 
     @testset "Other zero-impedance ties" begin

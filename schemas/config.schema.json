@@ -798,6 +798,11 @@
               "default": 2.0,
               "description": "Reports an inductive earth tie whose reactance times the island's line susceptance lies within this factor of one."
             },
+            "solid_tie_ohm": {
+              "type": "number",
+              "default": 0.001,
+              "description": "Treats an earth tie at or below this impedance as a solid tie to the ground reference when judging whether a neutral section's return can reach its source only through earth."
+            },
             "profile": {
               "type": "string",
               "default": "",

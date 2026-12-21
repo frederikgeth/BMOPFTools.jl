@@ -54,7 +54,9 @@ function provenance_analysis(net::Dict{String,Any},
     result["line_models"]         = _classify_line_models(net, findings)
     result["geometry_crosscheck"] = _crosscheck_geometry_linecodes(net, findings)
     result["wires_by_level"]      = _wires_by_level(net, findings, vl)
-    result["grounding"]           = _grounding_analysis(net, findings)
+    earthing_cfg = _section("earthing", _earthing_cfg())
+    result["grounding"]           = _grounding_analysis(net, findings;
+        solid_tie_ohm=Float64(get(earthing_cfg, "solid_tie_ohm", _earthing_cfg()["solid_tie_ohm"])))
     _check_ungrounded_wye_neutrals(net, findings)
     result["opendss_defaults"]    = _check_opendss_defaults(net, findings,
                                         result["linecodes"];

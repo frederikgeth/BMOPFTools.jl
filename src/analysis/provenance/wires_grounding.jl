@@ -213,7 +213,8 @@ end
 # ---------------------------------------------------------------------------
 
 function _grounding_analysis(net::Dict{String,Any},
-                              findings::Vector{Finding})::Dict{String,Any}
+                              findings::Vector{Finding};
+                              solid_tie_ohm::Float64=1e-3)::Dict{String,Any}
     buses = get(net, "bus", Dict())
     neutral_of = _bus_neutral_map(buses, _case_neutral_labels(net))
     nbuses = sort([id for (id, nn) in neutral_of if nn !== nothing])
@@ -361,7 +362,7 @@ function _grounding_analysis(net::Dict{String,Any},
     end
 
     res["earth_return_only_sections"] = _neutral_earth_return_only!(findings, net,
-        neutral_of, sections, neutral_users, earthing_paths)
+        neutral_of, sections, neutral_users, earthing_paths; solid_tie_ohm)
 
     if res["all_perfectly_grounded"] && n_neutral_branches > 0
         push!(findings, Finding(INFO, "I.PROV.KRON_REDUCIBLE", :provenance,
@@ -381,8 +382,10 @@ end
 # to its own supply reference: that zone's return current to its source can
 # close only through earth electrodes. Ties, per zone of the section:
 # - a perfectly grounded neutral terminal anywhere in the section (or one
-#   pinned to 0 V by a source or an explicitly solid transformer neutral),
-#   which ties the neutral to ground, the reference of every voltage source;
+#   pinned to 0 V by a source or an explicitly solid transformer neutral), or an
+#   earth tie at or below `solid_tie_ohm` (`provenance.earthing.solid_tie_ohm`,
+#   the tiny reactor OpenDSS decks use for a solid ground), which ties the
+#   neutral to ground, the reference of every voltage source;
 # - a voltage source in the zone that maps the neutral of a section bus;
 # - the neutral terminal, on a section bus, of a winding that may feed the zone
 #   (`_winding_supply_sides`; load-side windings do not count).
@@ -396,7 +399,7 @@ end
 # neutral, reported by E/W.PROV.FLOATING_NEUTRAL.
 # Returns the flagged sections.
 function _neutral_earth_return_only!(findings, net, neutral_of, sections,
-                                     neutral_users, earthing_paths)
+                                     neutral_users, earthing_paths; solid_tie_ohm=1e-3)
     out = Dict{String,Any}[]
     isempty(sections) && return out
     zones = sort!([sort!(collect(z)) for z in _galvanic_zones(net)], by=first)
@@ -405,7 +408,7 @@ function _neutral_earth_return_only!(findings, net, neutral_of, sections,
     neutral_at(b) = get(neutral_of, b, nothing)
     unassessed = _unassessed_earthing_terminals(net)
     solid = Set(b for (b, n) in neutral_of
-                if n !== nothing && iszero(get(earthing_paths, (b, n), Inf)))
+                if n !== nothing && get(earthing_paths, (b, n), Inf) <= solid_tie_ohm)
     # Per zone: is a voltage source there, and which buses carry a neutral tie
     # to the zone's own supply (source-mapped neutral or feeding winding).
     has_source = falses(length(zones))
