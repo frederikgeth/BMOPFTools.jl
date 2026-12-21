@@ -58,12 +58,16 @@ are the old angles plus 30°, so the secondary phase angles match the old
 source's at no load.
 
 - `tap = :calibrate` (default) chooses the tap on the delta winding so that
-  the no-load secondary voltage equals the old setpoint, so the edited case
-  agrees with the original at no load. `snap_tap = true` rounds it to the
-  unit's tap step and `I.SCENARIO.SUPPLY_TAP_CALIBRATED` records the residual.
+  the ideal no-load ratio returns the old setpoint. The edited case then
+  agrees with the original at no load up to the magnetizing current's drop
+  across the leakage impedance (a fraction of a volt for library units). The
+  source magnitudes are the balanced mean of the old setpoint, so an
+  unbalanced setpoint becomes balanced. `snap_tap = true` rounds the tap to
+  the unit's nearest position (ignored, and said so, when the unit states no
+  step), and `I.SCENARIO.SUPPLY_TAP_CALIBRATED` records the residual.
 - `tap = :nominal` uses 1.0; a number fixes the tap.
 - `tap = :free` makes the tap an OPF decision within the unit's range
-  (`tap_min`, `tap_max`), starting from the calibrated value.
+  (`tap_min`, `tap_max`), starting from the calibrated value clamped to it.
 
 A calibrated or fixed tap outside the unit's range skips the source
 (`tap_out_of_range`): choose `v_setpoint_pu`, a unit with a matching
@@ -324,11 +328,15 @@ function _plan_edit(net, e::UpstreamSupplyEdit, plan::_ScenarioPlan)
         tap = e.tap === :nominal ? 1.0 : e.tap isa Float64 ? e.tap : tap_cal
         snapped = false
         if e.snap_tap && u.taps !== nothing && u.taps.step !== nothing
-            k = round((tap - u.taps.tap_min) / u.taps.step)
+            # Nearest position of the unit, clamped to its range.
+            n_pos = floor(Int, (u.taps.tap_max - u.taps.tap_min) / u.taps.step + 1e-9)
+            k = clamp(round(Int, (tap - u.taps.tap_min) / u.taps.step), 0, n_pos)
             tap = u.taps.tap_min + k * u.taps.step
             snapped = true
         end
         e.tap === :free && trange === nothing && (reject(sid, "no_tap_range"); continue)
+        # A free tap only starts at the calibrated value; the OPF may move it.
+        e.tap === :free && (tap = clamp(tap, trange...))
         if trange !== nothing && e.tap !== :nominal &&
            !(trange[1] - 1e-12 <= tap <= trange[2] + 1e-12)
             reject(sid, "tap_out_of_range"); continue
@@ -391,7 +399,8 @@ function _plan_edit(net, e::UpstreamSupplyEdit, plan::_ScenarioPlan)
                 "UpstreamSupplyEdit set the tap of '$tid' to $(round(tap; sigdigits=6))" *
                 (snapped ? " (calibrated $(round(tap_cal; sigdigits=6)), snapped to the unit's step)" : "") *
                 " so that '$bid' is at $(round(v_old; sigdigits=6)) V phase-to-neutral at no load" *
-                (snapped ? " within $(round(100 * abs(tap_cal / tap - 1); sigdigits=3)) %." : "."),
+                (snapped ? " within $(round(100 * abs(tap_cal / tap - 1); sigdigits=3)) %." :
+                 e.snap_tap ? "; not snapped, because the unit states no tap step." : "."),
                 Dict{String,Any}("edit" => editname, "edit_index" => plan.edit_index,
                     "tap" => tap, "tap_calibrated" => tap_cal, "snapped" => snapped,
                     "residual" => tap_cal / tap - 1, "v_target" => v_old)))

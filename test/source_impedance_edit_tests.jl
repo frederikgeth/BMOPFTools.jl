@@ -65,7 +65,7 @@ end
         @test count(e -> e.field == "*", ch) == 3
         @test sort!([e.field for e in ch if e.component_type == :voltage_source]) ==
               ["bus", "terminal_map", "v_angle", "v_magnitude"]
-        @test only(e for e in ch if e.component_type == :bus && e.field != "*").old_value === nothing
+        @test only(e for e in ch if e.component_type == :bus && e.field != "*").old_value == String[]   # absent: the empty list, as in the baseline
         prov = out["extras"]["scenario_provenance"]
         @test prov["voltage_source/grid/source_impedance"]["baseline"]["bus"] == "lv0"
         @test all(haskey(prov, "$f/srcz_grid/owner") for f in ("bus", "line", "linecode"))
@@ -119,6 +119,12 @@ end
               "not_three_phase"
         err = try apply_scenario(sp, [SourceImpedanceEdit(source_ids=["grid"], s_sc=1e6)]); "" catch e; sprint(showerror, e) end
         @test occursin("not_three_phase", err)
+        # Two sources on one bus would get parallel impedances.
+        two = _srcz_lv_only()
+        two["voltage_source"]["grid2"] = deepcopy(two["voltage_source"]["grid"])
+        _, mft2 = apply_scenario(two, [SourceImpedanceEdit(s_sc=1e6)])
+        @test sort([f.detail["reason"] for f in mft2.edit_findings if f.code == "I.SCENARIO.EXCLUDED"]) ==
+              ["shared_bus", "shared_bus"]
         # A source already behind a tagged Thevenin line (as from_dss imports a
         # Vsource) is not given a second impedance in series.
         th = _srcz_lv_only()
