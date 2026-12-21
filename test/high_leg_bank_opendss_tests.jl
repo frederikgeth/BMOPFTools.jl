@@ -21,7 +21,7 @@ using BMOPFTools
 const _HL_FIXTURE = joinpath(@__DIR__, "data", "profiler_systems", "na_high_leg_open_delta.json")
 const _HL_VLL = 7200.0 * sqrt(3)
 # The high leg sits at √3 times the leg voltage less the load-dependent drop
-# across the transformer impedances: 0.03 % in these cases. One percent is the
+# across the transformer impedances: 0.03 to 0.08 % in these cases. One percent is the
 # bound the system-types tutorial states for the same bank; a high leg on the
 # wrong side of a lighting leg is 2.6 times the leg voltage, not √3.
 const HIGH_LEG_RATIO_RTOL = 0.01
@@ -106,10 +106,10 @@ function _hl_bmopf(net)
     res = redirect_stdout(devnull) do
         solve_pf(net; optimizer=Main.Ipopt.Optimizer)
     end
-    @test string(res["termination_status"]) in ("LOCALLY_SOLVED", "OPTIMAL", "ALMOST_LOCALLY_SOLVED")
+    @test string(res["termination_status"]) in SOLVED_STATUSES
     Dict(t => complex(res["bus"]["svc"][t]["vr"], res["bus"]["svc"][t]["vi"]) for t in ("a", "b", "c"))
 end
-_hl_close(v, ref) = all(abs(v[t] - ref[t]) <= ORACLE_PF_ATOL_V + ORACLE_PF_RTOL * abs(ref[t])
+_hl_close(v, ref) = all(isapprox(v[t], ref[t]; atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL)
                         for t in ("a", "b", "c"))
 
 @testset "High-leg delta banks match OpenDSS" begin

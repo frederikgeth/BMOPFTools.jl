@@ -216,20 +216,22 @@ ratio(res) = vc(res, "c") / vc(res, "a") / sqrt(3) # hide
 nothing # hide
 ```
 
-Both power units are verified, each with `c` as its high leg. The second unit
-carries part of the three-phase load that the lighting unit carried alone, so
-the legs drop less, and the high leg comes closer to √3 times the leg voltage.
+Both power units are verified, each with `c` as its high leg. In the open bank
+the load between `c` and `a` flows through the lighting unit and the first
+power unit in series. The second power unit gives it a direct path, so the
+legs drop less. With this load the high leg also comes closer to √3 times the
+leg voltage; a load across the high leg can move the ratio the other way.
 
-Two things a bank cannot be. It cannot be one record: no subtype holds a
+Two limits apply. A bank cannot be one record: no subtype holds a
 three-phase unit with a center-tapped delta secondary, so a monolithic
 four-wire delta unit is written as three single-phase records, which leaves
-out the magnetic coupling between the phases of a shared core. And the power
-units have no [reference unit](@ref transformer-unit-reference): the library's
+out the magnetic coupling between the phases of a shared core. The power
+units also have no [reference unit](@ref transformer-unit-reference): the library's
 North American units are center-tapped.
 
-The test suite compares the open bank, the closed bank, and a closed bank
-with line-to-line primaries with OpenDSS, from the records built here and from
-the same deck read with [`from_dss`](@ref) (`test/high_leg_bank_opendss_tests.jl`).
+The test suite compares three banks with OpenDSS: open, closed, and closed
+with line-to-line primaries. It uses these transformer records without the
+primary line and the earth electrodes, and also the OpenDSS decks read with [`from_dss`](@ref) (`test/high_leg_bank_opendss_tests.jl`).
 
 ## [Japan: three-wire primary and V-connection](@id systems-japan)
 
