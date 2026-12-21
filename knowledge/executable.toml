@@ -195,6 +195,11 @@
 # TransformerSnapEdit replaces selected transformers' data with a chosen reference
 # unit for scenario sweeps (I.SCENARIO.EXCLUDED reasons in docs/src/findings.md);
 # a study assumption, no PSK claim, contract, new Finding or JSON adapter.
+# SourceImpedanceEdit moves a voltage source behind a Thevenin impedance built from
+# a short-circuit power (IEC 60909-0 network feeder) or explicit sequence
+# impedances; W.SCENARIO.SOURCE_BOUNDS_REFERRED and its I.SCENARIO.EXCLUDED reasons
+# are defined in docs/src/findings.md. A study assumption: no PSK claim, contract or
+# JSON adapter.
 # Inverter droop curves on the voltage window, priority guards and reactive-
 # priority evidence (PRs #683, #684, #692, #693, #694): the API
 # droop_window_restriction, the droop_pruning build option, the Findings
