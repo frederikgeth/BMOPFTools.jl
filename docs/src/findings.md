@@ -799,6 +799,7 @@ Reason codes of `I.SCENARIO.EXCLUDED` (and of the `ArgumentError` for explicit s
 | | `off_series` | No unit at the transformer's rating and `rating_mismatch = :skip`; pass `:per_unit` to use the nearest rating. |
 | | `unit_incompatible` | The named `unit` differs from the transformer in subtype, frequency or voltages. |
 | | `unit_off_rating` | The named `unit` has another rating and `rating_mismatch = :skip`. |
+| | `unit_states_no_values` | The unit states none of the values of the selected `fields` for this transformer (for example a unit with no losses and `fields = ["leakage", "no_load"]`), so the edit would change nothing. |
 | | `unsupported_load_terminal` | A load at the leaf uses a terminal that is neither a phase nor the neutral. |
 | | `malformed_load` | A load's `p_nom`/`q_nom` do not match its phase count. |
 | | `unequal_load_law` | A load's law or `v_nom` differs between phases, so its phases cannot be merged into one. |

@@ -28,7 +28,8 @@ Selection
   subtypes (other subtypes, such as `n_winding`, are not considered); one with
   no usable unit is skipped and reported as `I.SCENARIO.EXCLUDED` with
   `reason` one of `not_applicable`, `no_match`, `ambiguous`, `off_series`,
-  `unit_incompatible` or `unit_off_rating`. The selection records each
+  `unit_incompatible`, `unit_off_rating` or `unit_states_no_values`. The
+  selection records each
   transformer as `"<subtype>/<id>"`.
 
 Which unit
@@ -54,9 +55,14 @@ Which unit
 Every selected transformer receives the unit's whole set for `fields`
 (`"leakage"`, `"no_load"`, `"taps"`), converted by
 [`transformer_unit_parameters`](@ref) with `half_winding_rule`. Fields the set
-supersedes (the legacy lumped `r_series`/`x_series`, a separate second leg, an
-explicit `no_load_shunt`) are removed; a field the unit does not state keeps
-its value. Each change is a manifest entry with rule
+supersedes (the legacy lumped `r_series`/`x_series`, a separate second leg,
+and an explicit `no_load_shunt` when the unit states both its no-load loss and
+its magnetizing current) are removed; a field the unit does not state keeps
+its value, and a stored `tap` outside the unit's range keeps the tap range
+out. A transformer on which the unit would change nothing (its unit states
+none of the selected values) is skipped with reason `unit_states_no_values`,
+so that a sweep cannot mistake an unchanged case for an insensitive one. Each
+change is a manifest entry for component `"<subtype>/<id>"` with rule
 `scenario_transformer_snap:<unit id>` and confidence `:heuristic`; the
 selection's `"choices"` give the unit chosen for each transformer, and the case
 records it under `meta.provenance.transformer_snap`.
@@ -97,6 +103,7 @@ function TransformerSnapEdit(; transformer_ids=:all, region=nothing, pick::Symbo
         str(unit, "unit")
     ser = series === nothing ? nothing : series isa AbstractString ? [String(series)] :
           _edit_ids(series, "series")
+    ser isa Symbol && throw(ArgumentError("series must be a series name or a vector of them, got $(repr(series))"))
     fl = fields isa AbstractString ? [String(fields)] : _edit_ids(fields, "fields")
     fl isa Symbol && throw(ArgumentError("fields must be a vector of field groups"))
     TransformerSnapEdit(_edit_ids(transformer_ids, "transformer_ids"), str(region, "region"),
@@ -124,10 +131,6 @@ function _validate_edit(e::TransformerSnapEdit)
             haskey(_transformer_type_table(), uid) ||
                 throw(ArgumentError("unknown reference transformer unit '$uid'"))
         end
-        if e.unit isa Dict && e.transformer_ids isa Vector
-            Set(keys(e.unit)) == Set(e.transformer_ids) ||
-                throw(ArgumentError("TransformerSnapEdit unit keys must equal transformer_ids"))
-        end
     end
     isempty(e.fields) && throw(ArgumentError("TransformerSnapEdit fields must not be empty"))
     for f in e.fields
@@ -149,7 +152,8 @@ _reason_hint(::TransformerSnapEdit, r::AbstractString) =
     r == "no_match" ? "no unit of the region has this subtype, frequency and voltages" :
     r == "not_applicable" ? "the transformer cannot be compared with a reference unit" :
     r == "unit_incompatible" ? "the unit's subtype, frequency or voltages differ from the transformer's" :
-    r == "unit_off_rating" ? "pass rating_mismatch = :per_unit to transfer the unit's per-unit values" : ""
+    r == "unit_off_rating" ? "pass rating_mismatch = :per_unit to transfer the unit's per-unit values" :
+    r == "unit_states_no_values" ? "the unit states none of the selected fields' values; choose other fields or another unit" : ""
 
 # Every transformer of the snappable subtypes as (subtype, id), sorted.
 function _snap_edit_all(net)
@@ -165,9 +169,10 @@ function _snap_edit_all(net)
     sort!(out)
 end
 
-# Resolve one selected name, `id` or `"<subtype>/<id>"`, to (subtype, id).
+# Resolve one selected name, `id` or `"<subtype>/<id>"`, to (subtype, id). An
+# id that itself contains "/" is taken as an id first.
 function _snap_edit_resolve(all_, name)
-    if occursin('/', name)
+    if occursin('/', name) && !any(p -> p[2] == name, all_)
         st, id = split(name, '/'; limit=2)
         (String(st), String(id)) in all_ && return (String(st), String(id))
         throw(ArgumentError("no $st transformer '$id' (TransformerSnapEdit selects " *
@@ -184,9 +189,8 @@ end
 
 # The unit for one transformer: (unit record, rating transfer, nothing) or
 # (nothing, false, reason).
-function _snap_edit_unit(net, e, subtype, id, t, name)
-    if e.unit !== nothing
-        uid = e.unit isa Dict ? e.unit[name] : e.unit
+function _snap_edit_unit(net, e, subtype, id, t, uid)
+    if uid !== nothing
         u = transformer_unit(uid)
         why = _unit_inapplicable_reason(net, subtype, t)
         why === nothing || return (nothing, false, "not_applicable")
@@ -222,8 +226,12 @@ function _snap_edit_unit(net, e, subtype, id, t, name)
         at = filter(u -> u.s_rating_VA == only(near), compat)
         transfer = true
     end
+    # A unit with no load loss writes no leakage (its X/R is unknown), so it
+    # ranks after the units with one at the same impedance.
+    noloss(u) = u.pk_W === nothing ? 1 : 0
     loss(u) = u.pk_W === nothing ? 0.0 : u.pk_W
-    key(u) = e.pick === :lowest_uk ? (u.uk_pu, loss(u), u.id) : (-u.uk_pu, -loss(u), u.id)
+    key(u) = e.pick === :lowest_uk ? (u.uk_pu, noloss(u), loss(u), u.id) :
+                                     (-u.uk_pu, noloss(u), -loss(u), u.id)
     (first(sort(at; by=key)), transfer, nothing)
 end
 
@@ -239,18 +247,35 @@ function _plan_edit(net, e::TransformerSnapEdit, plan::_ScenarioPlan)
     keys_ = ["$(c[1])/$(c[2])" for c in candidates]
     allunique(keys_) || throw(ArgumentError(
         "TransformerSnapEdit selects a transformer twice: $(join(unique(filter(k -> count(==(k), keys_) > 1, keys_)), ", "))"))
+    # A per-transformer unit, keyed by the resolved transformer, so that "t1"
+    # and "center_tap/t1" name the same one.
+    unitmap = e.unit isa Dict ?
+        Dict("$(r[1])/$(r[2])" => uid for (n, uid) in e.unit for r in (_snap_edit_resolve(all_, n),)) :
+        nothing
+    if unitmap !== nothing
+        length(unitmap) == length(e.unit) || throw(ArgumentError(
+            "TransformerSnapEdit unit names one transformer twice"))
+        Set(keys(unitmap)) == Set(keys_) ||
+            throw(ArgumentError("TransformerSnapEdit unit keys must name the transformers of transformer_ids"))
+    end
     writes = _FieldWrite[]
     selected = String[]
     choices = Dict{String,Any}[]
     for (subtype, id, name) in candidates
         t = net["transformer"][subtype][id]
-        u, transfer, reason = _snap_edit_unit(net, e, subtype, id, t, name)
+        key = "$subtype/$id"
+        uid = unitmap !== nothing ? unitmap[key] : e.unit
+        u, transfer, reason = _snap_edit_unit(net, e, subtype, id, t, uid)
         if reason !== nothing
             _scenario_reject!(plan, e, explicit, "transformer", "$subtype/$id", reason)
             continue
         end
         params = transformer_unit_parameters(u, t, subtype; net, half_winding_rule=e.half_winding_rule)
         tw, kept = _snap_plan(t, params.fields, e.fields, true, false)
+        if isempty(tw)
+            _scenario_reject!(plan, e, explicit, "transformer", key, "unit_states_no_values")
+            continue
+        end
         rule = "scenario_transformer_snap:$(u.id)"
         pickname = e.unit === nothing ? String(e.pick) : "unit"
         note = "$(plan.name): reference unit $(u.id) ($(u.series), $(u.region)), pick $pickname; " *
@@ -261,10 +286,9 @@ function _plan_edit(net, e::TransformerSnapEdit, plan::_ScenarioPlan)
                "a plausible unit of the region, not the installed one"
         for (k, v) in tw
             push!(writes, _FieldWrite(["transformer", subtype, id, k], v === nothing ? _DELETE_FIELD : v))
-            push!(plan.entries, TransformEntry(:transformer, id, k, deepcopy(get(t, k, nothing)),
+            push!(plan.entries, TransformEntry(:transformer, key, k, deepcopy(get(t, k, nothing)),
                                                deepcopy(v), rule, :heuristic, note))
         end
-        key = "$subtype/$id"
         rec = Dict{String,Any}(
             "status" => "snapped", "unit" => u.id, "series" => u.series, "region" => u.region,
             "mode" => "scenario", "scenario" => plan.name, "pick" => pickname,

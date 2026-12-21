@@ -516,8 +516,12 @@ whether a result depends on that choice.
 
 The edit always replaces: every field in `fields` (by default `"leakage"`
 and `"no_load"`; `"taps"` makes the tap an OPF decision) takes the unit's
-value, and fields the unit set supersedes, such as a lumped `r_series` or an
-explicit `no_load_shunt`, are removed. The old values stay in the manifest.
+value, and fields the unit set supersedes, such as a lumped `r_series`, are
+removed; an explicit `no_load_shunt` is replaced only when the unit states
+both its no-load loss and its magnetizing current. The old values stay in the
+manifest. A transformer on which the chosen unit would change nothing is
+skipped (`unit_states_no_values`), so an unchanged case is never mistaken for
+an insensitive one.
 
 ```julia
 using JuMP, Ipopt
