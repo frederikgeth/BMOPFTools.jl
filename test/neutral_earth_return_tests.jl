@@ -81,19 +81,25 @@ _ner_findings(net) = [f for f in analyze(net).findings if f.code == _NER_CODE]
 
     @testset "Bonded neutral is not flagged" begin
         @test isempty(_ner_findings(_ner_witness(bonded=true)))
-        # A tiny grounding reactor (the OpenDSS idiom for a solid ground) at
-        # or below `solid_tie_ohm` ties the neutral like a perfect ground.
-        solid = _ner_witness()
-        solid["shunt"]["sub"]["G_1_1"] = 1e7          # 1e-7 Ω
-        @test isempty(_ner_findings(solid))
-        # Boundary: just above the threshold it is an electrode again.
+        # An earth tie acts as a perfect ground when it is below
+        # `near_solid_conductor_ratio` of the neutral path it serves. The
+        # path from f0 to f2 is two 500 m spans of the "mv" linecode's
+        # neutral self-impedance, 4e-4 + 4e-4im Ω/m, read off the fixture.
+        path = 2 * 500.0 * abs(4e-4 + 4e-4im)
+        ratio = load_config()["provenance"]["earthing"]["near_solid_conductor_ratio"]
+        with_tie(ohm) = (n = _ner_witness(); n["shunt"]["sub"]["G_1_1"] = 1 / ohm; n)
+        @test isempty(_ner_findings(with_tie(1e-7)))      # the OpenDSS solid-ground reactor
+        @test isempty(_ner_findings(with_tie(0.5 * ratio * path)))
+        @test length(_ner_findings(with_tie(2.0 * ratio * path))) == 1
+        # The ratio is the configured one.
         cfg = load_config()
-        limit = cfg["provenance"]["earthing"]["solid_tie_ohm"]
-        above = _ner_witness()
-        above["shunt"]["sub"]["G_1_1"] = 1 / (10 * limit)
-        @test length(_ner_findings(above)) == 1
-        cfg["provenance"]["earthing"]["solid_tie_ohm"] = 20 * limit
-        @test !any(f -> f.code == _NER_CODE, analyze(above; config=cfg).findings)
+        cfg["provenance"]["earthing"]["near_solid_conductor_ratio"] = 4.0 * ratio
+        @test !any(f -> f.code == _NER_CODE, analyze(with_tie(2.0 * ratio * path); config=cfg).findings)
+        # A conductor with no usable impedance leaves the path unknown, so the
+        # tie counts as an electrode.
+        unknown = with_tie(1e-7)
+        delete!(unknown["line"]["b"], "linecode")
+        @test length(_ner_findings(unknown)) == 1
     end
 
     @testset "Other zero-impedance ties" begin
@@ -104,6 +110,13 @@ _ner_findings(net) = [f for f in analyze(net).findings if f.code == _NER_CODE]
         net["voltage_source"]["grid"]["v_magnitude"] = [7200.0, 7200.0, 7200.0, 0.0]
         net["voltage_source"]["grid"]["v_angle"] = [0.0, -2pi / 3, 2pi / 3, 0.0]
         @test isempty(_ner_findings(net))
+
+        # A voltage source pins the neutral of its own bus to zero volts, even
+        # when its map holds only phases.
+        at_bus = _ner_witness()
+        delete!(at_bus["line"], "thev"); delete!(at_bus["bus"], "src")
+        at_bus["voltage_source"]["grid"]["bus"] = "f0"
+        @test isempty(_ner_findings(at_bus))
 
         # A supplying wye winding's neutral ties it, even impedance-earthed
         # (the TT case): the neutral returns to the winding star point.

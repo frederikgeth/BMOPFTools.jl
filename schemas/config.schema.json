@@ -776,7 +776,7 @@
             "near_solid_conductor_ratio": {
               "type": "number",
               "default": 0.05,
-              "description": "Reports a finite earth tie in a multi-earthed section whose impedance is below this fraction of the conductor path to the nearest other earth."
+              "description": "Reports a finite earth tie in a multi-earthed section whose impedance is below this fraction of the conductor path to the nearest other earth, and treats a neutral earth tie below this fraction of the neutral conductor path it serves as a solid tie when judging an earth-only return."
             },
             "weak_reference_charging_ratio": {
               "type": "number",
@@ -797,11 +797,6 @@
               "type": "number",
               "default": 2.0,
               "description": "Reports an inductive earth tie whose reactance times the island's line susceptance lies within this factor of one."
-            },
-            "solid_tie_ohm": {
-              "type": "number",
-              "default": 0.001,
-              "description": "Treats an earth tie at or below this impedance as a solid tie to the ground reference when judging whether a neutral section's return can reach its source only through earth."
             },
             "profile": {
               "type": "string",

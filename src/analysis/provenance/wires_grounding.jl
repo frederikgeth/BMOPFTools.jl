@@ -214,7 +214,7 @@ end
 
 function _grounding_analysis(net::Dict{String,Any},
                               findings::Vector{Finding};
-                              solid_tie_ohm::Float64=1e-3)::Dict{String,Any}
+                              near_solid_ratio::Float64=0.05)::Dict{String,Any}
     buses = get(net, "bus", Dict())
     neutral_of = _bus_neutral_map(buses, _case_neutral_labels(net))
     nbuses = sort([id for (id, nn) in neutral_of if nn !== nothing])
@@ -362,7 +362,7 @@ function _grounding_analysis(net::Dict{String,Any},
     end
 
     res["earth_return_only_sections"] = _neutral_earth_return_only!(findings, net,
-        neutral_of, sections, neutral_users, earthing_paths; solid_tie_ohm)
+        neutral_of, sections, neutral_users, earthing_paths; near_solid_ratio)
 
     if res["all_perfectly_grounded"] && n_neutral_branches > 0
         push!(findings, Finding(INFO, "I.PROV.KRON_REDUCIBLE", :provenance,
@@ -382,10 +382,15 @@ end
 # to its own supply reference: that zone's return current to its source can
 # close only through earth electrodes. Ties, per zone of the section:
 # - a perfectly grounded neutral terminal anywhere in the section (or one
-#   pinned to 0 V by a source or an explicitly solid transformer neutral), or an
-#   earth tie at or below `solid_tie_ohm` (`provenance.earthing.solid_tie_ohm`,
-#   the tiny reactor OpenDSS decks use for a solid ground), which ties the
-#   neutral to ground, the reference of every voltage source;
+#   pinned to 0 V by a source or an explicitly solid transformer neutral), the
+#   neutral of a voltage source's bus (the engine pins it to zero volts), or an
+#   earth tie that acts as a perfect ground: its impedance is below
+#   `near_solid_ratio` (`provenance.earthing.near_solid_conductor_ratio`, the
+#   ratio of W.PROV.EARTH_NEAR_SOLID) of the neutral conductor path from it to
+#   the farthest bus of the section. Such a tie, for example the tiny reactor
+#   OpenDSS decks use for a solid ground, ties the neutral to ground, the
+#   reference of every voltage source. When a conductor of the section has no
+#   usable impedance the path is unknown and the tie counts as an electrode;
 # - a voltage source in the zone that maps the neutral of a section bus;
 # - the neutral terminal, on a section bus, of a winding that may feed the zone
 #   (`_winding_supply_sides`; load-side windings do not count).
@@ -399,7 +404,7 @@ end
 # neutral, reported by E/W.PROV.FLOATING_NEUTRAL.
 # Returns the flagged sections.
 function _neutral_earth_return_only!(findings, net, neutral_of, sections,
-                                     neutral_users, earthing_paths; solid_tie_ohm=1e-3)
+                                     neutral_users, earthing_paths; near_solid_ratio=0.05)
     out = Dict{String,Any}[]
     isempty(sections) && return out
     zones = sort!([sort!(collect(z)) for z in _galvanic_zones(net)], by=first)
@@ -408,7 +413,36 @@ function _neutral_earth_return_only!(findings, net, neutral_of, sections,
     neutral_at(b) = get(neutral_of, b, nothing)
     unassessed = _unassessed_earthing_terminals(net)
     solid = Set(b for (b, n) in neutral_of
-                if n !== nothing && get(earthing_paths, (b, n), Inf) <= solid_tie_ohm)
+                if n !== nothing && iszero(get(earthing_paths, (b, n), Inf)))
+    for (_, vs) in get(net, "voltage_source", Dict())
+        vs isa AbstractDict || continue
+        b = get(vs, "bus", nothing)
+        b isa AbstractString && neutral_at(b) !== nothing && push!(solid, b)
+    end
+    # Neutral conductor graph with |z| weights, for the near-solid test.
+    nadj = Dict{String,Vector{Tuple{String,Float64}}}(); unknown_at = Set{String}()
+    for e in _conductor_edges(net)
+        (a, ta), (c, tc) = e.a, e.b
+        (neutral_at(a) == ta && neutral_at(c) == tc) || continue
+        e.known || (push!(unknown_at, a); push!(unknown_at, c); continue)
+        push!(get!(nadj, a, Tuple{String,Float64}[]), (c, abs(e.z)))
+        push!(get!(nadj, c, Tuple{String,Float64}[]), (a, abs(e.z)))
+    end
+    # Farthest neutral-path impedance from `src` within `comp`, or `nothing`
+    # when a conductor of the section has no usable impedance.
+    function farthest(src, comp)
+        any(in(unknown_at), comp) && return nothing
+        dist = Dict{String,Float64}(src => 0.0); heap = Tuple{Float64,String}[(0.0, src)]
+        while !isempty(heap)
+            k = argmin(first.(heap)); d, v = heap[k]; deleteat!(heap, k)
+            d > dist[v] && continue
+            for (w, z) in get(nadj, v, Tuple{String,Float64}[])
+                nd = d + z
+                nd < get(dist, w, Inf) && (dist[w] = nd; push!(heap, (nd, w)))
+            end
+        end
+        maximum(values(dist))
+    end
     # Per zone: is a voltage source there, and which buses carry a neutral tie
     # to the zone's own supply (source-mapped neutral or feeding winding).
     has_source = falses(length(zones))
@@ -429,6 +463,13 @@ function _neutral_earth_return_only!(findings, net, neutral_of, sections,
         length(comp) >= 2 || continue
         any(in(solid), comp) && continue
         any(b -> (b, something(neutral_at(b), "")) in unassessed, comp) && continue
+        near_solid = any(comp) do b
+            z = get(earthing_paths, (b, something(neutral_at(b), "")), Inf)
+            isfinite(z) || return false
+            path = farthest(b, comp)
+            path !== nothing && z < near_solid_ratio * path
+        end
+        near_solid && continue
         members = sort!(unique([zone_of[b] for b in comp if haskey(zone_of, b)]))
         untied = [k for k in members if (has_source[k] || !isempty(infeed[k])) &&
                   !any(in(own_tie[k]), comp)]
