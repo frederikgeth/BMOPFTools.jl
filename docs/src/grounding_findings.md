@@ -230,6 +230,91 @@ missing the thing that references it". If you do not have capacitance data, a
 high-resistance shunt on each phase at one bus is the usual stand-in; state it
 as an assumption.
 
+## [A neutral tied to its source only through earth](@id earth-return-only)
+
+A neutral section can have earths and still be wrong. In a multiple-earthed
+system the neutral conductor is bonded to the star point of the transformer
+that supplies it, and the electrodes along the feeder are in parallel with
+that bond. If the bond is missing from the data, every ampere that returns on
+the neutral has to leave it through an electrode and cross the earth to reach
+the star point. The figure shows the two cases.
+
+![Two feeders from an earthed transformer star point: on the left the neutral conductor is bonded to the star point and the return current flows back in the neutral; on the right the neutral is not bonded and is earthed only through electrodes, so the return current passes through earth](assets/earthing/neutral_earth_return.svg)
+
+The block below takes the Australian MEN feeder and moves the transformer to
+its own bus, `tx`, joined to `lv0` by a three-wire lead. The star point stays
+perfectly grounded at `tx`, but the feeder neutral now starts at `lv0`, where
+its only earth is the 10 Ω transformer electrode:
+
+```@example grounding
+net = case("au_men_four_wire")
+net["bus"]["tx"] = Dict{String,Any}("terminal_names" => ["a", "b", "c", "n"],
+                                    "perfectly_grounded_terminals" => ["n"])
+net["transformer"]["delta_wye"]["sub"]["bus_to"] = "tx"
+net["line"]["lead"] = Dict{String,Any}("bus_from" => "tx", "bus_to" => "lv0",
+    "terminal_map_from" => ["a", "b", "c"], "terminal_map_to" => ["a", "b", "c"],
+    "length" => 1.0, "R_series_1_1" => 1e-3, "R_series_2_2" => 1e-3, "R_series_3_3" => 1e-3)
+report = analyze(net)
+println(codes(report, "NEUTRAL", "FLOATING", "NO_VOLTAGE"))
+f = only(f for f in report.findings if f.code == "W.PROV.NEUTRAL_EARTH_RETURN_ONLY")
+println(f.detail["buses"], ": ", f.detail["n_electrodes"], " electrodes, lowest ",
+        round(f.detail["min_electrode_ohm"]; digits = 1), " Ω")
+@assert codes(report, "NEUTRAL", "FLOATING", "NO_VOLTAGE") == ["W.PROV.NEUTRAL_EARTH_RETURN_ONLY"] # hide
+@assert isempty(codes(analyze(case("au_men_four_wire")), "NEUTRAL_EARTH")) # hide
+nothing # hide
+```
+
+The neutral is earthed, so it is not floating, and the island is referenced,
+so the earlier findings stay silent. `W.PROV.NEUTRAL_EARTH_RETURN_ONLY` names
+the section and its electrodes. The earthing table does not show the defect:
+
+```@example grounding
+for z in report.results[:provenance]["earthing_zones"]
+    println(rpad(join(z["buses"], ","), 16), z["star_earthing"])
+end
+lv = only(z for z in report.results[:provenance]["earthing_zones"] if "lv0" in z["buses"]) # hide
+@assert lv["star_earthing"] == "perfect" # hide
+nothing # hide
+```
+
+The LV zone's star point reads `perfect`, which is true of the star point at
+`tx`. The table reports how each zone's supply is referenced; whether the
+neutral conductor reaches that reference is the finding's question.
+
+Carry the neutral on the lead and the bond is restored:
+
+```@example grounding
+net["line"]["lead"]["terminal_map_from"] = ["a", "b", "c", "n"]
+net["line"]["lead"]["terminal_map_to"] = ["a", "b", "c", "n"]
+net["line"]["lead"]["R_series_4_4"] = 1e-3
+println(codes(analyze(net), "NEUTRAL_EARTH"))
+@assert isempty(codes(analyze(net), "NEUTRAL_EARTH")) # hide
+nothing # hide
+```
+
+A tie counts as a bond when it holds the neutral at the reference: a perfect
+ground on the neutral, the neutral of a voltage source's bus, the neutral of a
+transformer winding that supplies the zone, or an earth tie small enough to
+act as a perfect ground. The last test reuses the ratio of
+`W.PROV.EARTH_NEAR_SOLID`: an electrode below
+`provenance.earthing.near_solid_conductor_ratio` (5 %) of the neutral
+conductor path it serves counts as a bond. That covers the 0.1 µΩ reactor that
+OpenDSS decks use to write a solid ground, and it does not depend on the
+voltage level.
+
+**When it is right:** rarely in a multiple-earthed system, where the bond is
+part of the design. The common legitimate cause is a study of a broken
+neutral: the part of the feeder beyond the break really does return through
+earth, and the finding marks it. A model that leaves out the bond at the
+substation, or that brings a star point out on a terminal the feeder neutral
+does not connect to, is a data error; the earth return then carries the whole
+unbalance current and raises the neutral voltage at every customer.
+
+The finding does not judge a section that touches a grounding bank or another
+multi-terminal shunt, or a winding neutral with an internal impedance, because
+those can carry a conductive return that the check cannot see. Nor does it
+judge a zone with no identified supply.
+
 ## [The size of an earth tie](@id earth-tie-size)
 
 The findings above ask whether a tie to earth exists. A further group asks
@@ -533,11 +618,14 @@ neutral voltage rise the perfect grounds remove. See
 3. Decide what kind of tie is true: a finite electrode, a transformer
    impedance, line capacitance, or a perfect ground. Each is a statement about
    the physical system.
-4. For a finite tie, look at its record in
+4. If `W.PROV.NEUTRAL_EARTH_RETURN_ONLY` is raised, find where the neutral
+   should be bonded to its source
+   ([A neutral tied to its source only through earth](@ref earth-return-only)).
+5. For a finite tie, look at its record in
    `results[:provenance]["earth_points"]` and at the `EARTH_` findings: is
    it small enough to act as a perfect ground, or too large to hold the
    island ([The size of an earth tie](@ref earth-tie-size))?
-5. Re-run and compare codes. After a solve, `results[:solution]["earth_ties"]`
+6. Re-run and compare codes. After a solve, `results[:solution]["earth_ties"]`
    shows what each electrode carries.
 
 A worked example of the whole loop is in

@@ -1758,6 +1758,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
+    "W.PROV.NEUTRAL_EARTH_RETURN_ONLY" => (
+        severity="WARNING",
+        namespace="PROV",
+        catalogue_section="PROV",
+        section_title="provenance & conventions",
+        meaning="An earthed neutral section with a neutral conductor (two or more buses) in which a galvanic zone has no tie from its neutral to its own supply reference, so the section's return current can reach the source only through earth electrodes. A tie is a perfectly grounded neutral terminal, the neutral of a voltage source's bus or one a source maps, the neutral of a winding that may feed the zone (each winding ties only its own zone; load-side windings do not count), or an earth tie below `provenance.earthing.near_solid_conductor_ratio` of the neutral conductor path from it to the farthest bus of the section. Typical causes are a feeder neutral never bonded to the substation star point, a star point on a terminal the feeder neutral does not reach, and the part of a feeder beyond a broken neutral. The earthing table's star point can still read \"perfect\", because the source itself is ground-referenced. Not judged: a zone with no identified supply, and a section that touches a multi-terminal shunt (such as a grounding bank) or an authored internal winding neutral impedance, which may carry a conductive return. `detail` lists `buses`, `zone_anchors`, `untied_zone_anchors`, `electrodes` (bus, terminal, `impedance_ohm`), `n_electrodes`, `min_electrode_ohm` and `used` (loads or generators use the neutral). A section with no earth at all is `E/W.PROV.FLOATING_NEUTRAL` instead. Explained in [A neutral tied to its source only through earth](@ref earth-return-only).",
+        contract_id=nothing,
+        knowledge_ids=String["PSK-000002"],
+    ),
     "I.PROV.WYE_NEUTRAL_UNGROUNDED" => (
         severity="INFO",
         namespace="PROV",

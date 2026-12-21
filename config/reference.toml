@@ -738,9 +738,9 @@ findings = ["I.PROV.LINE_SWITCH_LIKE"]
 used_by = ["analyze", "provenance_analysis"]
 
 ["provenance.earthing.near_solid_conductor_ratio"]
-effect = "Reports a finite earth tie in a multi-earthed section whose impedance is below this fraction of the conductor path to the nearest other earth."
+effect = "Reports a finite earth tie in a multi-earthed section whose impedance is below this fraction of the conductor path to the nearest other earth, and treats a neutral earth tie below this fraction of the neutral conductor path it serves as a solid tie when judging an earth-only return."
 unit = "ratio"
-findings = ["W.PROV.EARTH_NEAR_SOLID"]
+findings = ["W.PROV.EARTH_NEAR_SOLID", "W.PROV.NEUTRAL_EARTH_RETURN_ONLY"]
 used_by = ["analyze", "provenance_analysis"]
 
 ["provenance.earthing.weak_reference_charging_ratio"]

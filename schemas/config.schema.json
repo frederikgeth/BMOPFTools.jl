@@ -816,7 +816,7 @@
             "near_solid_conductor_ratio": {
               "type": "number",
               "default": 0.05,
-              "description": "Reports a finite earth tie in a multi-earthed section whose impedance is below this fraction of the conductor path to the nearest other earth."
+              "description": "Reports a finite earth tie in a multi-earthed section whose impedance is below this fraction of the conductor path to the nearest other earth, and treats a neutral earth tie below this fraction of the neutral conductor path it serves as a solid tie when judging an earth-only return."
             },
             "weak_reference_charging_ratio": {
               "type": "number",
