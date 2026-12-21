@@ -145,10 +145,16 @@ rec = net′["meta"]["provenance"]["conductor_snap"]["linecode/oak_4w"]
 (rec["conductor"], rec["rating_table"], rec["rating_column"], rec["rating_basis"])
 ```
 
-The pass fills only absent values unless `mode = "replace"`. Every conductor
-of a linecode gets the named conductor's rating; a neutral of another size
-needs its own `wire_data` entry and a linecode compiled from the geometry,
-where each wire carries its own `i_max`.
+The pass fills only absent values unless `mode = "replace"`. A conductor whose
+resistance does not fit the named conductor, usually a reduced neutral, never
+gets its rating. With `mode = "replace"` it keeps the `i_max` entry it has;
+without one the linecode is left unrated. Give such a neutral its own
+`wire_data` entry and compile the linecode from the geometry, where each wire
+carries its own `i_max`.
+
+A line's own `i_max` overrides its linecode's in the OPF. The record lists such
+lines under `lines_with_own_i_max`, and [`ConductorSnapEdit`](@ref) raises
+`W.SCENARIO.LINE_RATING_OVERRIDES` for them.
 
 ## Compare rating sets
 
