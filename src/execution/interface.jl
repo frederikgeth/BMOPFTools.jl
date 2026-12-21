@@ -148,7 +148,7 @@ function execute_case_parse(
         inputs::AbstractVector=Dict{String,Any}[])::Dict{String,Any}
     meta = get(net, "meta", nothing)
     internal_meta = get(net, "_meta", nothing)
-    network_name = get(net, "name", nothing)
+    network_name = _network_display_name(net)
     schema_uri = meta isa AbstractDict ? get(meta, "\$schema", nothing) : nothing
     migration_notes = internal_meta isa AbstractDict ?
         get(internal_meta, "migration_notes", Any[]) : Any[]
@@ -166,7 +166,7 @@ function execute_case_parse(
         ),
         "inputs" => _execution_inputs(inputs),
         "result" => Dict{String,Any}(
-            "network_name" => network_name isa AbstractString ? String(network_name) : nothing,
+            "network_name" => network_name,
             "declared_schema_uri" => schema_uri isa AbstractString ? String(schema_uri) : nothing,
             "is_timeseries" => is_timeseries(net),
             "component_counts" => _execution_component_counts(net),
