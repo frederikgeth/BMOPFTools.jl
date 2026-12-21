@@ -3929,6 +3929,24 @@ struct OpfGlobalBound
 end
 
 """
+    BMOPFTools.GLOBAL_BOUND_IPOPT_OPTIONS
+
+Ipopt options for a solve whose result will be bounded with
+[`BMOPFTools.bound_opf_global_optimum`](@ref) or `global_bound=true`:
+`tol = 1e-10`, `constr_viol_tol = 1e-10`, `bound_relax_factor = 0` and
+`acceptable_iter = 0`, as a tuple of pairs for the `solver_options` keyword.
+Add your own options after it: `(GLOBAL_BOUND_IPOPT_OPTIONS..., "max_iter" => 5000)`.
+
+They make the multipliers complementary and keep the candidate inside its
+bounds, which the bound needs to be tight
+([Solver tolerances](@ref global-bounds-tolerances)). They are for Ipopt;
+another solver needs its own equivalents. Not exported, and experimental with
+the bound itself.
+"""
+const GLOBAL_BOUND_IPOPT_OPTIONS = ("tol" => 1e-10, "constr_viol_tol" => 1e-10,
+                                    "bound_relax_factor" => 0.0, "acceptable_iter" => 0)
+
+"""
     BMOPFTools.bound_opf_global_optimum(ctx; method=:estimate, multipliers=:solver,
         dense_limit=4000, max_basic_size=typemax(Int), max_workspace_bytes=8 * 2.0^30,
         max_variables=200, shift_attempts=20,
@@ -3941,8 +3959,8 @@ solver's point any feasible point could be. The default result is a
 numerical estimate (`rigor = :estimate`); `method = :verified` proves the
 bound in exact arithmetic on small models (`rigor = :verified`).
 
-The bound is only as tight as the multipliers: solve with Ipopt at
-`tol = 1e-10` and `bound_relax_factor = 0` before calling it. How to read the
+The bound is only as tight as the multipliers: solve with Ipopt at the
+options of [`BMOPFTools.GLOBAL_BOUND_IPOPT_OPTIONS`](@ref) before calling it. How to read the
 result and what to do when the gap does not close is in
 [Global lower bounds](@ref global-bounds); the derivation is in the
 [tech note](@ref global-bound-method).

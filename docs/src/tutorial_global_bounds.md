@@ -32,8 +32,7 @@ using BMOPFTools, JuMP, Ipopt
 
 const CASE = joinpath(pkgdir(BMOPFTools), "test", "data", "global_optimality",
                       "radial3_vmax.json")
-const TIGHT = ("tol" => 1e-10, "constr_viol_tol" => 1e-10,
-               "bound_relax_factor" => 0.0, "acceptable_iter" => 0, "print_level" => 0)
+const TIGHT = (BMOPFTools.GLOBAL_BOUND_IPOPT_OPTIONS..., "print_level" => 0)
 
 function solved(net; options=TIGHT, kw...)
     ctx = build_opf_model(net; optimizer=Ipopt.Optimizer, kw...)

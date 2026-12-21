@@ -717,6 +717,25 @@ end
     end
 end
 
+@testset "Global bound: the Ipopt options preset" begin
+    # `solve_opf` with the preset closes the gap on both engine cases: the
+    # bound in the result agrees with the stored Gurobi bound and lies at or
+    # below the candidate. At Ipopt's defaults the candidate lies below the
+    # bound (its variable bounds are relaxed), which the preset prevents.
+    for file in ("radial3_vmax.json", "fourwire2_vmax.json")
+        g = GB_GUROBI[file]
+        tol = max(GLOBAL_OPTIMALITY_GAP_ATOL, GLOBAL_OPTIMALITY_GAP_RTOL * abs(g))
+        r = solve_opf(_gb_case(file); global_bound=true,
+                      solver_options=BMOPFTools.GLOBAL_BOUND_IPOPT_OPTIONS)
+        gb = r["global_bound"]
+        @test gb["status"] == "bounded"
+        @test g - tol <= gb["lower_bound"] <= g + tol
+        @test 0 <= gb["candidate_gap_relative"] <= GLOBAL_OPTIMALITY_GAP_RTOL
+        r0 = solve_opf(_gb_case(file); global_bound=true)
+        @test r0["global_bound"]["candidate_gap"] < 0
+    end
+end
+
 @testset "Global bound: serialization" begin
     ctx = _gb_engine(_gb_case("radial3_vmax.json"); per_unit=true)
     b = BMOPFTools.bound_opf_global_optimum(ctx)
