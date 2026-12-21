@@ -209,7 +209,7 @@ factorization of the circuit equations plus an eigenvalue or factorization
 problem per decoupled block. On the reduced ENWL feeders (up to 9,374
 variables) the estimate takes between a quarter of the NLP solve's time
 and about ten times as long, and at most a few seconds
-([Global lower bounds](global_bounds.md), Performance).
+([Performance](@ref global-bounds-performance)).
 
 ## 2. Weak duality and the classical condition
 
@@ -773,15 +773,22 @@ so a voltage cap ``|V_a - V_n|^2 \le v_{\max}^2`` bounds the real and
 imaginary parts of the phase-to-neutral voltage. We obtain the factorization
 from an exact rational ``LDL^\top`` of the stored form and refuse a form that
 is only nearly semidefinite, because rounding can turn an intended ``|x + a
-y| \le 1`` into an indefinite form. The rule covers rows without a linear part
-and with at most 12 variables, which includes the voltage and current caps.
+y| \le 1`` into an indefinite form. The rule covers rows with at most 12
+variables in the form, which includes the voltage and current caps. A row
+with a linear part, ``x^\top Q x + a^\top z \le u`` (a limit relaxed by an
+allowance ``z``), is used once every variable of ``a^\top z`` has a bound, with
+``u - \min_{\text{box}} a^\top z`` in place of ``u``, evaluated in exact
+arithmetic. Each such row is applied once, and the rounds repeat until none
+applies, so a chain of allowances in which one row bounds the allowance of
+the next is followed to its end.
 
 Device coil currents are bounded through their power rows. For a coil current
 ``c = c_1 + j c_2`` and voltage forms ``f = f_1 + j f_2``, the stored rows are
 ``P = f_1 c_1 + f_2 c_2`` and ``Q = \pm(f_2 c_1 - f_1 c_2)``, and Lagrange's
 identity gives ``P^2 + Q^2 = (f_1^2 + f_2^2)(c_1^2 + c_2^2)``, the
 rectangular form of ``|S| = |V|\,|I|``. Bounded ``P`` and ``Q`` together with
-a voltage floor (a matching ``\ge`` row, or fixed source voltages) then give
+a voltage floor (a matching ``\ge`` row, or fixed source voltages; a linear
+part in the floor row is bounded over the box the same way) then give
 ``|c| \le S_{\max} / |V|_{\min}``. We check the identity on the stored
 coefficients rather than assume it from device metadata. Monitored voltage
 magnitudes are handled the same way: a droop input ``u`` defined by
@@ -815,6 +822,15 @@ the proved shift (Section 6). The estimate cannot check the range condition in
 floating point, so it accepts a block only when it is positive definite
 after its rounding allowance and its unboxed coordinates occur in no
 retained affine row, whose elimination error would otherwise grow with them.
+One case needs no floating-point test: a coordinate in no retained affine
+row and in no term of the Lagrangian (no linear term, no curvature entry,
+decided from the stored pattern) has exactly zero reduced gradient and
+curvature, so it contributes nothing whatever its range. Such an inert
+coordinate needs no radius in either method, and the penalty route of
+Section 6 keeps it with a zero radius. A variable a hook adds and leaves
+unused is one. A slack that ends inactive usually is not: an interior-point
+solver leaves a small multiplier on its bound, which is a linear term of the
+Lagrangian.
 
 When a block with an unboxed coordinate is not accepted, the Lagrangian
 bound refuses and names the coordinate. The method then returns the
@@ -872,7 +888,7 @@ elimination, whose error with the basis a sparse QR proposes is bounded
 componentwise. Beyond `dense_limit` rows that bound comes from comparison
 matrices of the sparse LU factors or, where they refuse, from a norm estimate
 by a few solves with the factors, which is one more reason the result is an
-estimate ([Global lower bounds](global_bounds.md)). The QR orders unboxed variables first so that they become
+estimate ([Accuracy of the basis elimination](@ref global-bounds-accuracy)). The QR orders unboxed variables first so that they become
 basic where the rows allow. A column whose pivot is below 10⁻⁶ of the
 largest coefficient of its row is left out of the basis when another column
 can take its place without losing rank: such a column (a current tied to the
@@ -944,8 +960,8 @@ The elimination needs a basis of ``A`` and the block ``B^{-1} A_{:,K}``,
 which has one row per basic variable and one column per free coordinate and
 is dense. On a feeder model with 57,254 variables that is the expensive part
 of the estimate (145 s), and on one with 171,846 variables its workspace
-(58 GiB) exceeds the default limit; the measurements are in
-[Global lower bounds](@ref global-bounds). The penalty route of Section 3
+(58 GiB) exceeds the default limit; the measurements are under
+[Performance](@ref global-bounds-performance). The penalty route of Section 3
 reaches the same reduced problem with a sparse factorization of a matrix the
 size of the model. The estimate tries it first on models with more than
 `dense_limit` affine equalities.
@@ -1195,8 +1211,11 @@ gap, as in Phan's Lagrangian branch and bound for OPF
 ([ref. 53](references.md#refs)), Alpine's adaptive partitioning
 ([ref. 54](references.md#refs)), Gurobi's nonconvex quadratic solver, and
 SDP-based bound tightening that proves global optimality on PGLib cases
-([ref. 55](references.md#refs)). The package uses Gurobi only as an
-independent reference (Section 9).
+([ref. 55](references.md#refs)). Oustry, D'Ambrosio, Liberti and Ruiz
+([ref. 91](references.md#refs)) compute certified bounds from the SDP
+relaxation of the AC OPF, the concern the verified method here has for the
+Lagrangian bound; we have not compared with it.
+The package uses Gurobi only as an independent reference (Section 9).
 
 Phan ([ref. 53](references.md#refs), Section 3.2 and Table 1) evaluated the
 Lagrangian dual function of the power-injection OPF at the multipliers Ipopt
@@ -1420,11 +1439,12 @@ global solver is not a routine fallback there.
 ### Larger models
 
 Beyond the ENWL feeders we measured four models from the same draft
-benchmark, at `tol = 1e-10` (2026-12-14; the table with times is under
-Performance in [Global lower bounds](global_bounds.md)). Two have loads and
+benchmark, at `tol = 1e-10` (2026-12-14, the 171,846-variable network again
+on 2026-12-21; the table with times is under
+[Performance](@ref global-bounds-performance)). Two have loads and
 generators only: a 3,410-bus MV/LV feeder with 57,254 variables, and an LV
 network with 171,846 variables. On both the penalty route of Section 6 gives
-the result, with relative gaps of 1.2·10⁻⁸ and 3.2·10⁻⁶. On the first the
+the result, with relative gaps of 1.2·10⁻⁸ and 9.3·10⁻⁶. On the first the
 basis elimination alone leaves 5.9·10⁻⁴; on the second it refuses on its
 workspace. The other two are 3,410-bus feeders with PV, one of them with
 free transformer taps. Their Lagrangians have negative curvature along the
@@ -1434,15 +1454,18 @@ The pattern of the ENWL feeders thus carries over: the bound closes where
 the multipliers leave no negative curvature, at any size we tried, and does
 not close where they do.
 
-For practice this gives a simple rule. Solve at a tight tolerance before
-calling the bound. A small gap then supports the candidate. The finding
+For practice this gives a simple rule. Solve at a tight tolerance, and
+without relaxed variable bounds, before calling the bound (the Ipopt options
+are `BMOPFTools.GLOBAL_BOUND_IPOPT_OPTIONS`,
+[Solver tolerances](@ref global-bounds-tolerances)). A small gap then
+supports the candidate. The finding
 `I.GLOBAL.NEGATIVE_CURVATURE` with a large gap says that these multipliers
 cannot certify the point; it does not say that the point is poor.
 
 ## 11. Open problems
 
 The method needs a QCQP, so the smooth droop encodings (softplus, quadratic
-spline, swish) are refused as nonlinear rows. The convex-hull encoding is
+spline, cubic spline, swish) are refused as nonlinear rows. The convex-hull encoding is
 linear in the droop and accepted, and since its rows contain the declared
 curves exactly, its bound also bounds the exact piecewise-linear laws
 ([Droop curve encodings](relu_softplus_encoding.md)).

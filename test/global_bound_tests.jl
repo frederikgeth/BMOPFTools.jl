@@ -717,6 +717,185 @@ end
     end
 end
 
+@testset "Global bound: a binding line current limit in either orientation" begin
+    # radial3_vmax with a 250 A rating on line l12, below the 289 A it
+    # carries at the unconstrained optimum, so the limit binds: the optimum
+    # rises above the stored Gurobi bound of the unconstrained case. Reversing
+    # the line's orientation (bus_from ↔ bus_to with the terminal maps) leaves
+    # the circuit unchanged, so the optimum and every valid bound are the
+    # same; the multiplier of the limit row changes side, which is what this
+    # checks. The estimate is checked against the exact verified bound.
+    function limited(reverse)
+        net = _gb_case("radial3_vmax.json")
+        net["linecode"]["lc12"]["i_max"] = [250.0]
+        if reverse
+            l = net["line"]["l12"]
+            l["bus_from"], l["bus_to"] = l["bus_to"], l["bus_from"]
+            l["terminal_map_from"], l["terminal_map_to"] = l["terminal_map_to"], l["terminal_map_from"]
+        end
+        return net
+    end
+    g = GB_GUROBI["radial3_vmax.json"]
+    gtol = max(GLOBAL_OPTIMALITY_GAP_ATOL, GLOBAL_OPTIMALITY_GAP_RTOL * abs(g))
+    for per_unit in (false, true)
+        bs = map((false, true)) do reverse
+            ctx = _gb_engine(limited(reverse); per_unit)
+            fstar = objective_value(opf_model(ctx))
+            @test fstar > g + gtol                       # the limit binds
+            # Directly: the line carries its rating at the optimum, at both
+            # ends (a series line without shunts).
+            ln = extract_result(ctx)["line"]["l12"]["1"]
+            @test isapprox(ln["cm_fr"], 250.0; rtol=GLOBAL_OPTIMALITY_GAP_RTOL)
+            @test isapprox(ln["cm_to"], 250.0; rtol=GLOBAL_OPTIMALITY_GAP_RTOL)
+            be = BMOPFTools.bound_opf_global_optimum(ctx)
+            bv = BMOPFTools.bound_opf_global_optimum(ctx; method=:verified)
+            @test be.status == :bounded && bv.status == :bounded
+            @test bv.lower_bound <= be.candidate_objective
+            @test isapprox(be.lower_bound, bv.lower_bound;
+                           rtol=GLOBAL_OPTIMALITY_GAP_RTOL, atol=GLOBAL_OPTIMALITY_GAP_ATOL)
+            @test 0 <= be.candidate_gap_relative <= GLOBAL_OPTIMALITY_GAP_RTOL
+            (estimate=be.lower_bound, verified=bv.lower_bound, objective=fstar)
+        end
+        @test isapprox(bs[1].objective, bs[2].objective;
+                       rtol=GLOBAL_OPTIMALITY_GAP_RTOL, atol=GLOBAL_OPTIMALITY_GAP_ATOL)
+        @test isapprox(bs[1].estimate, bs[2].estimate;
+                       rtol=GLOBAL_OPTIMALITY_GAP_RTOL, atol=GLOBAL_OPTIMALITY_GAP_ATOL)
+        @test isapprox(bs[1].verified, bs[2].verified;
+                       rtol=GLOBAL_OPTIMALITY_GAP_RTOL, atol=GLOBAL_OPTIMALITY_GAP_ATOL)
+    end
+end
+
+@testset "Global bound: objectives built after the model" begin
+    # The intake decides by the objective's function type. A term added with
+    # a JuMP nonlinear operator makes the model inapplicable; a quadratic
+    # term and an affine epigraph variable are accepted. The epigraph
+    # variable t ≥ |x| is given an upper bound here: without one it is a
+    # coordinate the box cannot bound.
+    function hooked(kind)
+        ctx = build_opf_model(_gb_case("radial3_vmax.json"); optimizer=Ipopt.Optimizer)
+        m = opf_model(ctx)
+        f0 = objective_function(m)
+        x = first(keys(f0.terms)).a              # a voltage of the cost term
+        if kind == :nonlinear
+            @objective(m, Min, f0 + 1e-3 * exp(x))
+        elseif kind == :quadratic
+            @objective(m, Min, f0 + 1e-3 * x^2)
+        elseif kind in (:epigraph, :open_epigraph)
+            t = kind == :epigraph ? @variable(m, base_name = "hook_t", upper_bound = 1e4) :
+                                    @variable(m, base_name = "hook_t")
+            @constraint(m, t >= x)
+            @constraint(m, t >= -x)
+            @objective(m, Min, f0 + 1e-3 * t)
+        end
+        for (k, v) in SOLVER_TIGHT
+            set_attribute(m, k, v)
+        end
+        optimize_opf!(ctx)
+        return ctx
+    end
+    codes(b) = Set(f.code for f in b.findings)
+    b = BMOPFTools.bound_opf_global_optimum(hooked(:nonlinear))
+    @test b.status == :inapplicable
+    @test b.lower_bound === nothing
+    @test "I.GLOBAL.NOT_APPLICABLE" in codes(b)
+    @test any(r -> r["id"] == "objective" && r["reason"] == "unsupported_objective",
+              b.diagnostics["refusals"])
+    for kind in (:quadratic, :epigraph)
+        ctx = hooked(kind)
+        b = BMOPFTools.bound_opf_global_optimum(ctx)
+        @test b.status == :bounded
+        @test !("I.GLOBAL.NOT_APPLICABLE" in codes(b))
+        @test b.diagnostics["bound_source"] == "lagrangian"
+        # Valid on the hooked objective's own candidate, and tight: both
+        # added terms are convex.
+        @test b.lower_bound <= b.candidate_objective
+        @test b.candidate_gap_relative <= GLOBAL_OPTIMALITY_GAP_RTOL
+    end
+    # Negative: without an upper bound the epigraph variable has no box and a
+    # linear Lagrangian term that is zero only to solver accuracy, so the
+    # Lagrangian bound refuses and names it. What is returned is the
+    # objective's bound over the box, which is valid and loose.
+    b = BMOPFTools.bound_opf_global_optimum(hooked(:open_epigraph))
+    @test "W.GLOBAL.UNBOXED_COORDINATE" in codes(b)
+    f = only(filter(f -> f.code == "W.GLOBAL.UNBOXED_COORDINATE", b.findings))
+    @test "hook_t" in f.detail["variables"]
+    @test b.status == :bounded
+    @test b.diagnostics["bound_source"] == "objective_box"
+    @test b.lower_bound <= b.candidate_objective
+    @test b.candidate_gap_relative > 1                # loose, as stated
+end
+
+@testset "Global bound: inert coordinates need no radius" begin
+    # A variable w added after the build that occurs in no row the bound
+    # keeps and in no term of the Lagrangian contributes exactly zero, so
+    # the bound must equal the bound of the model without it, whatever its
+    # box: wide enough that its radius overflows Float64 (2^1200), not
+    # boxed by its row (2^-1060 w² ≤ 2^1000), or free. The verified bound
+    # (exact arithmetic) is the independent reference. A w with a linear
+    # objective term is not inert: unbounded, the bound is refused.
+    function with_w(kind)
+        ctx = build_opf_model(_gb_case("radial3_vmax.json"); optimizer=Ipopt.Optimizer)
+        m = opf_model(ctx)
+        if kind != :none
+            w = @variable(m, base_name = "w")
+            kind == :wide && @constraint(m, 2.0^-600 * w^2 <= 2.0^600)
+            kind == :open && @constraint(m, 2.0^-1060 * w^2 <= 2.0^1000)
+            kind == :linear && @objective(m, Min, objective_function(m) + 1e-12 * w)
+        end
+        for (k, v) in SOLVER_TIGHT
+            set_attribute(m, k, v)
+        end
+        optimize_opf!(ctx)
+        return ctx
+    end
+    ref = BMOPFTools.bound_opf_global_optimum(with_w(:none))
+    @test ref.diagnostics["inert_coordinates"] == 0
+    for kind in (:wide, :open, :free)
+        ctx = with_w(kind)
+        b = BMOPFTools.bound_opf_global_optimum(ctx)
+        bv = BMOPFTools.bound_opf_global_optimum(ctx; method=:verified)
+        @test b.status == :bounded && bv.status == :bounded
+        @test b.diagnostics["bound_source"] == "lagrangian"
+        @test b.diagnostics["inert_coordinates"] == 1
+        @test isempty(b.findings)
+        @test isapprox(b.lower_bound, ref.lower_bound;
+                       rtol=GLOBAL_OPTIMALITY_GAP_RTOL, atol=GLOBAL_OPTIMALITY_GAP_ATOL)
+        @test isapprox(b.lower_bound, bv.lower_bound;
+                       rtol=GLOBAL_OPTIMALITY_GAP_RTOL, atol=GLOBAL_OPTIMALITY_GAP_ATOL)
+        back = JSON3.read(JSON3.write(BMOPFTools.global_bound_to_dict(b)), Dict{String,Any})
+        @test back["diagnostics"]["inert_coordinates"] == 1
+        # The penalty route keeps such a coordinate with a zero radius.
+        bf = BMOPFTools.bound_opf_global_optimum(ctx; full_space=:always)
+        @test bf.status == :bounded
+        @test bf.diagnostics["elimination"] == "full_space"
+        @test bf.diagnostics["inert_coordinates"] == 1
+        @test isapprox(bf.lower_bound, bv.lower_bound;
+                       rtol=GLOBAL_OPTIMALITY_GAP_RTOL, atol=GLOBAL_OPTIMALITY_GAP_ATOL)
+    end
+    b = BMOPFTools.bound_opf_global_optimum(with_w(:linear))
+    @test b.status == :indeterminate
+    @test "W.GLOBAL.UNBOXED_COORDINATE" in Set(f.code for f in b.findings)
+end
+
+@testset "Global bound: the Ipopt options preset" begin
+    # `solve_opf` with the preset closes the gap on both engine cases: the
+    # bound in the result agrees with the stored Gurobi bound and lies at or
+    # below the candidate. At Ipopt's defaults the candidate lies below the
+    # bound (its variable bounds are relaxed), which the preset prevents.
+    for file in ("radial3_vmax.json", "fourwire2_vmax.json")
+        g = GB_GUROBI[file]
+        tol = max(GLOBAL_OPTIMALITY_GAP_ATOL, GLOBAL_OPTIMALITY_GAP_RTOL * abs(g))
+        r = solve_opf(_gb_case(file); global_bound=true,
+                      solver_options=BMOPFTools.GLOBAL_BOUND_IPOPT_OPTIONS)
+        gb = r["global_bound"]
+        @test gb["status"] == "bounded"
+        @test g - tol <= gb["lower_bound"] <= g + tol
+        @test 0 <= gb["candidate_gap_relative"] <= GLOBAL_OPTIMALITY_GAP_RTOL
+        r0 = solve_opf(_gb_case(file); global_bound=true)
+        @test r0["global_bound"]["candidate_gap"] < 0
+    end
+end
+
 @testset "Global bound: serialization" begin
     ctx = _gb_engine(_gb_case("radial3_vmax.json"); per_unit=true)
     b = BMOPFTools.bound_opf_global_optimum(ctx)
@@ -1254,6 +1433,134 @@ end
     @test !isempty(b.diagnostics["negative_curvature_direction"])
     @test b.lower_bound <= g + tol
     @test b.lower_bound <= b.candidate_objective
+end
+
+@testset "Global bound: gap from complementarity" begin
+    # min (x−2)² + (y−2)² s.t. x + y ≤ 2 (active: x = y = 1, f = 2, multiplier
+    # −2) and x − y ≤ 5 (inactive, slack 5), on the box [−10, 10]². With the
+    # solver's multiplier on the active row and −t on the inactive one, by hand:
+    # complementarity f(x̂) − L(x̂) = 5t; L is minimized at x = 1 − t/2,
+    # y = 1 + t/2 (inside the box, Hessian 2I), so LB = 2 − 5t − t²/2 and the
+    # gap 5t + t²/2 is complementarity for a share 1/(1 + t/10). The open-gap
+    # threshold is 10⁻⁴·|f| = 2·10⁻⁴: t = 10⁻⁵ (gap 5·10⁻⁵) stays below it,
+    # t = 10⁻⁴ (gap ≈ 5·10⁻⁴) lies above. At t = 20 the box bound 0 exceeds the
+    # Lagrangian bound −298, and the decomposition does not describe it.
+    m = Model()
+    @variable(m, -10 <= x <= 10)
+    @variable(m, -10 <= y <= 10)
+    @constraint(m, x + y <= 2)
+    c2 = @constraint(m, x - y <= 5)
+    @objective(m, Min, (x - 2)^2 + (y - 2)^2)
+    _gb_solve!(m)
+    snap = _GBL._qcqp_snapshot(m)
+    function at(t)
+        ys = [r.ref == c2 ? -t : something(r.dual, 0.0) for r in snap.rows]
+        r = _GBL._qcqp_lower_bound(snap; multipliers=ys)
+        return r, _GBL._gb_complementarity_finding(r.terms, r.candidate_objective, r.diagnostics)
+    end
+    for t in (0.0, 1e-5)
+        r, f = at(t)
+        @test _gb_tight(r.lower_bound, 2 - 5t - t^2 / 2)
+        @test f === nothing
+    end
+    for t in (1e-4, 0.1)
+        r, f = at(t)
+        @test _gb_tight(r.lower_bound, 2 - 5t - t^2 / 2)
+        @test f !== nothing && f.code == "I.GLOBAL.GAP_FROM_COMPLEMENTARITY"
+        @test f.severity == BMOPFTools.INFO
+        @test f.detail["lagrangian_gap"] ≈ 5t + t^2 / 2 rtol=GB_ROUNDING_MARGIN_RTOL / t
+        @test f.detail["complementarity"] ≈ 5t rtol=GB_ROUNDING_MARGIN_RTOL / t
+        @test f.detail["share"] ≈ 1 / (1 + t / 10) rtol=GB_ROUNDING_MARGIN_RTOL / t
+    end
+    r, f = at(20.0)
+    @test r.diagnostics["bound_source"] == "objective_box"
+    @test f === nothing
+
+    # The threshold is the keyword `gap_rtol`: at t = 10⁻⁵ the relative gap is
+    # 2.5·10⁻⁵, open against 10⁻⁵ and closed against the default 10⁻⁴; the
+    # detail records the value used.
+    r = _GBL._qcqp_lower_bound(snap; multipliers=[r.ref == c2 ? -1e-5 : something(r.dual, 0.0)
+                                                  for r in snap.rows])
+    f = _GBL._gb_complementarity_finding(r.terms, r.candidate_objective, r.diagnostics;
+                                         gap_rtol=1e-5)
+    @test f !== nothing && f.detail["gap_rtol"] == 1e-5
+    @test _GBL._gb_complementarity_finding(r.terms, r.candidate_objective, r.diagnostics) === nothing
+
+    # A residual on a dualized equality counts as complementarity too:
+    # min (x − 1/2)² s.t. x² = 1 from x = 1 has f = 1/4 and the multiplier 1/2
+    # on the row (2(x − 1/2) = 2yx), and L = x²/2 − x + 3/4 is convex with
+    # minimum 1/4 at x = 1. (The row boxes x to [−1, 1], where the objective
+    # alone goes down to 0, so the Lagrangian bound is the one returned.) At a
+    # candidate x̂ = 1 + δ, which misses the equality by 2δ + δ², by hand:
+    # f(x̂) = (1/2 + δ)², gap δ + δ², complementarity f(x̂) − L(x̂) =
+    # (x̂² − 1)/2 = δ + δ²/2, share (1 + δ/2)/(1 + δ). No limit is inactive
+    # here: the whole term is the equality's residual.
+    m = Model()
+    @variable(m, -10 <= x <= 10, start=1.0)
+    ceq = @constraint(m, x^2 == 1)
+    @objective(m, Min, (x - 0.5)^2)
+    _gb_solve!(m)
+    snap = _GBL._qcqp_snapshot(m)
+    δ = 2.0^-10
+    snap.primal[_gb_idx(snap, x)] = 1 + δ
+    for (i, rw) in enumerate(snap.rows)        # row values follow the candidate
+        snap.rows[i] = typeof(rw)(rw.id, rw.kind, rw.ref, rw.component, rw.lo, rw.hi,
+                                  rw.poly, nothing, rw.dual)
+    end
+    r = _GBL._qcqp_lower_bound(snap; multipliers=[rw.ref == ceq ? 0.5 : 0.0 for rw in snap.rows])
+    @test r.diagnostics["bound_source"] == "lagrangian"
+    @test _gb_tight(r.lower_bound, 0.25)
+    f = _GBL._gb_complementarity_finding(r.terms, r.candidate_objective, r.diagnostics)
+    @test f !== nothing && f.code == "I.GLOBAL.GAP_FROM_COMPLEMENTARITY"
+    @test f.detail["lagrangian_gap"] ≈ δ + δ^2 rtol=GB_ROUNDING_MARGIN_RTOL / δ
+    @test f.detail["complementarity"] ≈ δ + δ^2 / 2 rtol=GB_ROUNDING_MARGIN_RTOL / δ
+    @test f.detail["share"] ≈ (1 + δ / 2) / (1 + δ) rtol=GB_ROUNDING_MARGIN_RTOL / δ
+
+    # Curvature, not complementarity: min x s.t. x² = 1 from x = 1 has gap 2
+    # and zero complementarity.
+    m = Model()
+    @variable(m, x, start=1.0)
+    @constraint(m, x^2 == 1)
+    @objective(m, Min, x)
+    _gb_solve!(m)
+    r = _gb_bound(m)
+    @test _GBL._gb_complementarity_finding(r.terms, r.candidate_objective, r.diagnostics) === nothing
+
+    # On the public API: Ipopt's `mu_target` stops the barrier at a point that
+    # is stationary but whose inequality multipliers keep complementarity of
+    # about `mu_target` per row, a controlled version of a loose solve. The
+    # same case solved tightly gets no such finding. Both per-unit engine
+    # cases, which have no negative curvature.
+    codes(b) = Set(f.code for f in b.findings)
+    for file in ("radial3_vmax.json", "fourwire2_vmax.json")
+        ctx = _gb_engine(_gb_case(file); per_unit=true)
+        @test !("I.GLOBAL.GAP_FROM_COMPLEMENTARITY" in codes(BMOPFTools.bound_opf_global_optimum(ctx)))
+        loose = build_opf_model(_gb_case(file); optimizer=Ipopt.Optimizer, per_unit=true)
+        for (k, v) in (SOLVER_TIGHT..., "mu_target" => 1e-3)
+            set_attribute(opf_model(loose), k, v)
+        end
+        optimize_opf!(loose)
+        b = BMOPFTools.bound_opf_global_optimum(loose)
+        @test b.status == :bounded
+        @test "I.GLOBAL.GAP_FROM_COMPLEMENTARITY" in codes(b)
+        @test !("I.GLOBAL.NEGATIVE_CURVATURE" in codes(b))
+        f = only(filter(f -> f.code == "I.GLOBAL.GAP_FROM_COMPLEMENTARITY", b.findings))
+        @test f.detail["share"] >= _GBL._GB_COMPLEMENTARITY_SHARE
+        @test b.candidate_gap_relative > _GBL._GB_OPEN_GAP_RTOL
+        # The verified path reports it as well, and so does a call that tries
+        # the penalty route first; a threshold above the gap silences it.
+        bv = BMOPFTools.bound_opf_global_optimum(loose; method=:verified)
+        @test bv.status == :bounded && "I.GLOBAL.GAP_FROM_COMPLEMENTARITY" in codes(bv)
+        bf = BMOPFTools.bound_opf_global_optimum(loose; full_space=:always)
+        @test haskey(bf.diagnostics, "full_space")       # the route was tried
+        @test "I.GLOBAL.GAP_FROM_COMPLEMENTARITY" in codes(bf)
+        quiet = BMOPFTools.bound_opf_global_optimum(loose; gap_rtol=2 * b.candidate_gap_relative)
+        @test !("I.GLOBAL.GAP_FROM_COMPLEMENTARITY" in codes(quiet))
+        @test_throws ArgumentError BMOPFTools.bound_opf_global_optimum(loose; gap_rtol=-1.0)
+        # Serialized with the rest of the result.
+        d = BMOPFTools.global_bound_to_dict(b)
+        @test "I.GLOBAL.GAP_FROM_COMPLEMENTARITY" in [x["code"] for x in d["findings"]]
+    end
 end
 
 @testset "Global bound: non-finite multipliers, duals and terms" begin

@@ -255,6 +255,7 @@ makedocs(
             "Solver coordinates explained" => "scaling_explained.md",
             "Scaling, initialization & diagnostics" => "numerical_workflows.md",
             "Global lower bounds" => "global_bounds.md",
+            "Global lower bounds reference" => "global_bounds_reference.md",
             "Tech note: lower bounds from multipliers" => "global_bound_method.md",
             # Theory of bounds and solution branches. The practical pages
             # (solver_trust, diagnostics) sit under Verify & diagnose results.
