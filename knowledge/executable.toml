@@ -188,6 +188,10 @@
 # I.PROV.XFMR_REFERENCE_UNMATCHED; defined in
 # docs/src/findings.md) compare a case with those units; screening heuristics, not a
 # scientific claim. No PSK claim, contract or JSON adapter.
+# transformer_unit_parameters and augment_case pass 7 ([augment.transformer_snap],
+# opt-in) write those units' values into matching transformers, tagged :heuristic
+# in the manifest and recorded in meta.provenance.transformer_snap; a study
+# assumption, not a scientific claim. No PSK claim, contract, Finding or JSON adapter.
 # Inverter droop curves on the voltage window, priority guards and reactive-
 # priority evidence (PRs #683, #684, #692, #693, #694): the API
 # droop_window_restriction, the droop_pruning build option, the Findings

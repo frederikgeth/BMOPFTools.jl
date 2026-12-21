@@ -473,6 +473,27 @@ tolerance = 0.10        # snap only if |v / std − 1| ≤ tolerance
 levels = []             # extra phase-to-neutral volts, merged with the preset
 
 # ---------------------------------------------------------------------------
+# Augmentation: reference transformer units  (augmentation/transformer_snap.jl)
+#
+# augment_case pass 7. Each transformer that matches one reference unit of
+# `region` (data/transformer_types.toml; see match_transformer_unit) receives
+# that unit's values for the selected `fields`. A snapped value describes a
+# plausible unit of the region, not the installed one; the manifest and
+# meta.provenance.transformer_snap record every write. Off by default.
+# ---------------------------------------------------------------------------
+[augment.transformer_snap]
+enabled = false                  # opt-in
+region = ""                      # required when enabled: "AU-QLD", "AU-WA", "UK", "EU", "US"
+series = []                      # restrict to these series, in order of preference
+mounting = ""                    # keep units whose mounting contains this word, e.g. "pad"
+mode = "fill_missing"            # "fill_missing" (absent fields only) | "replace"
+rating_mismatch = "skip"         # "skip" | "per_unit" (nearest rating's per-unit values)
+fields = ["leakage", "no_load"]  # add "taps" to write the off-circuit range (makes the tap an OPF decision)
+half_winding_rule = "unit"       # center_tap: "unit" | "kersting_interlaced" | "rh15_xh20"
+treat_zero_as_missing = false    # true: an exact 0 counts as absent (imports that write 0 placeholders)
+voltage_rtol = 0.03              # rated voltages within 3 % on both windings are compatible
+
+# ---------------------------------------------------------------------------
 # Augmentation: DER and IBR placement advisories
 # (augmentation/der_placement.jl, augmentation/ibr_placement.jl)
 #

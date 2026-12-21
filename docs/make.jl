@@ -170,6 +170,7 @@ makedocs(
                 "Placing DERs and reading the binding constraint" => "tutorial_ders.md",
                 "Phase-allocation Monte Carlo" => "tutorial_phase_allocation.md",
                 "Case augmentation guide" => "augmentation.md",
+                "Fill transformer data from reference units" => "howto_transformer_units.md",
                 "Scenario edits" => "scenario_edits.md",
                 "Augmentation reference" => "augmentation_reference.md",
                 "Reference transformer units" => "transformer_unit_reference.md",
