@@ -547,4 +547,4 @@ them. Every public name is listed either above or here.
 - **Standard overhead conductors** ([Standard overhead conductors](@ref conductor-type-reference)):
   [`conductor_types`](@ref), [`conductor_type`](@ref), [`conductor_ratings`](@ref),
   [`conductor_parameters`](@ref), [`stranded_conductor_parameters`](@ref),
-  [`conductor_wire_data`](@ref).
+  [`conductor_wire_data`](@ref), [`match_conductor_type`](@ref).

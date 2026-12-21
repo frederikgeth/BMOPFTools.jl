@@ -1,0 +1,58 @@
+# analysis/provenance/conductor_reference.jl
+#
+# Compare each linecode and wire_data entry whose name identifies a standard
+# conductor (data/conductor_types.toml) with that conductor's resistance.
+# Opt-in: with `provenance.conductor_reference.region = ""` (the default)
+# nothing is checked and no Finding is raised.
+
+function _check_conductor_reference(net::Dict{String,Any}, findings::Vector{Finding};
+                                    cfg::AbstractDict=_DEFAULT_CONFIG["provenance"]["conductor_reference"])
+    region = String(get(cfg, "region", ""))
+    isempty(region) && return Dict{String,Any}("status" => "skipped",
+        "reason" => "no region declared (provenance.conductor_reference.region)")
+    series = String.(collect(get(cfg, "series", String[])))
+    rtol = Float64(get(cfg, "resistance_rtol", 0.05))
+    trange = (Float64(get(cfg, "temperature_min_C", 20.0)), Float64(get(cfg, "temperature_max_C", 90.0)))
+    0 <= rtol < 1 || throw(ArgumentError(
+        "provenance.conductor_reference.resistance_rtol must be in [0, 1), got $rtol"))
+    trange[1] <= trange[2] || throw(ArgumentError(
+        "provenance.conductor_reference.temperature_min_C must not exceed temperature_max_C"))
+    pool = _conductor_pool(; region, series = isempty(series) ? nothing : series)
+    by = Dict{String,Any}()
+    ambiguous = String[]; n_matched = 0
+    for kind in _CONDUCTOR_MATCH_KINDS
+        coll = get(net, kind, nothing)
+        coll isa AbstractDict || continue
+        for id in sort!(collect(keys(coll)))
+            el = coll[id]
+            el isa AbstractDict || continue
+            key = "$kind/$id"
+            m = _match_conductor(net, kind, id, el, pool; temperature_range_C = trange,
+                                 resistance_rtol = rtol)
+            by[key] = Dict{String,Any}("status" => String(m.status), "conductor" => m.conductor,
+                                       "reason" => m.reason, "named" => m.named)
+            m.status === :matched && (n_matched += 1)
+            m.status === :ambiguous && push!(ambiguous, key)
+            m.status === :inconsistent || continue
+            push!(findings, Finding(WARNING, "W.PROV.CONDUCTOR_NAME_MISMATCH", :provenance,
+                Symbol(kind), id,
+                "The name of $kind '$id' identifies the standard conductor " *
+                "$(join(m.named, " or ")), but its resistance does not fit: $(m.reason). " *
+                "Check the resistance and its unit (Ω/km against Ω/m, Ω/mile), or whether " *
+                "the name describes this conductor.",
+                Dict{String,Any}("region" => region, "kind" => kind, "named" => m.named,
+                                 "resistance_rtol" => rtol,
+                                 "temperature_range_C" => collect(trange))))
+        end
+    end
+    isempty(ambiguous) || push!(findings, Finding(INFO, "I.PROV.CONDUCTOR_NAME_AMBIGUOUS",
+        :provenance, :linecode, nothing,
+        "$(length(ambiguous)) linecode(s) or wire(s) have a name that identifies several " *
+        "standard conductors of $region which the resistance does not separate: " *
+        join(ambiguous, ", ") * ". Restrict provenance.conductor_reference.series to " *
+        "decide between them.",
+        Dict{String,Any}("region" => region, "elements" => ambiguous,
+                         "named" => Dict(k => by[k]["named"] for k in ambiguous))))
+    Dict{String,Any}("status" => "checked", "region" => region, "n_matched" => n_matched,
+                     "by_element" => by)
+end

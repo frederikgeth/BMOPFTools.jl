@@ -386,6 +386,18 @@ z_band_factor = 1.5     # impedance further than this factor outside the band is
 xr_band_factor = 2.0    # X/R band: the units' range divided and multiplied by this
 loss_tolerance = 0.15   # IEC 60076-1 Table 1 tolerance on a component loss
 
+# Standard conductors  (analysis/provenance/conductor_reference.jl)
+#
+# Opt-in: compare each linecode and wire_data entry whose name identifies a
+# standard conductor of one region (data/conductor_types.toml) with that
+# conductor's resistance band. With region = "" (the default) nothing is checked.
+[provenance.conductor_reference]
+region = ""             # "AU", "AU-QLD", "US", "GB", "GB-NGED", "DE", ..., or "" for none
+series = []             # restrict to these series
+resistance_rtol = 0.05  # widen each conductor's resistance band by this fraction
+temperature_min_C = 20.0  # the band runs from the DC resistance at this temperature ...
+temperature_max_C = 90.0  # ... to the AC resistance at this one
+
 # Switch-like (near-zero-impedance) line detection
 [provenance.switch_like]
 z_per_m = 1e-6          # Ω/m on all diagonals

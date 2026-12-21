@@ -69,6 +69,10 @@ A value no source or assumption gives is `nothing`, not a guess. Values a source
 
 [`conductor_wire_data`](@ref) returns a `wire_data` entry for [`compile_linecode`](@ref) with the derived GMR and AC resistance, optionally with one chosen rating as `i_max`. Where the model declines a value, the entry leaves it out and the engine's recorded cross-default applies.
 
+## Matching a case to standard conductors
+
+[`match_conductor_type`](@ref) identifies the standard conductor a linecode or `wire_data` entry describes from the code its id or `name` carries (`"MOON_3ph"` names Moon). The resistance then confirms or contradicts the name: a resistance band holds conductors of several materials and constructions, so it never identifies a conductor alone. With `provenance.conductor_reference.region` set, [`analyze`](@ref) runs the comparison for every linecode and wire and raises `W.PROV.CONDUCTOR_NAME_MISMATCH` where a name and a resistance disagree (see the [Finding reference](@ref findings-standard-conductors)).
+
 ```@docs
 conductor_types
 conductor_type
@@ -76,4 +80,5 @@ conductor_ratings
 conductor_parameters
 stranded_conductor_parameters
 conductor_wire_data
+match_conductor_type
 ```

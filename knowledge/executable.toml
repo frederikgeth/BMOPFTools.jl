@@ -206,6 +206,12 @@
 # (magnetic wires, mixed layers, magnetized ACSR cores) with a caveat.
 # Read-only; conductor_wire_data returns a wire_data entry and writes nothing
 # into a case. No PSK claim, contract, Finding or JSON adapter.
+# match_conductor_type and the opt-in provenance.conductor_reference check of
+# analyze (W.PROV.CONDUCTOR_NAME_MISMATCH, I.PROV.CONDUCTOR_NAME_AMBIGUOUS;
+# defined in docs/src/findings.md) compare a linecode or wire_data entry whose
+# name carries a standard conductor's code with that conductor's resistance
+# band; a screening heuristic, not a scientific claim. No PSK claim, contract
+# or JSON adapter.
 # Inverter droop curves on the voltage window, priority guards and reactive-
 # priority evidence (PRs #683, #684, #692, #693, #694): the API
 # droop_window_restriction, the droop_pruning build option, the Findings

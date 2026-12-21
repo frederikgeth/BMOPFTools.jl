@@ -793,6 +793,41 @@
             }
           }
         },
+        "conductor_reference": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "region": {
+              "type": "string",
+              "default": "",
+              "description": "Region whose standard conductors the linecodes and wire_data entries are compared with: a region of `conductor_types` (a conductor of `\"GB\"` applies in `\"GB-NPG\"`), or an empty string to skip the comparison (the default). A region no conductor applies in is an error."
+            },
+            "series": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "default": ""
+              },
+              "default": [],
+              "description": "Restricts the comparison to these series of the region; empty uses every series. Separates conductors of one code name in two series, such as AL3 and AL5 Oak."
+            },
+            "resistance_rtol": {
+              "type": "number",
+              "default": 0.05,
+              "description": "Each conductor's resistance band is widened by this fraction at both ends. 5 % covers the three significant figures of printed resistances and publishers' different conductivity allowances; a unit error (Ω/km as Ω/m) is a factor of 1000."
+            },
+            "temperature_min_C": {
+              "type": "number",
+              "default": 20.0,
+              "description": "Low end of the conductor temperatures a case's resistance may refer to: the band starts at the DC resistance at this temperature."
+            },
+            "temperature_max_C": {
+              "type": "number",
+              "default": 90.0,
+              "description": "High end of the conductor temperatures a case's resistance may refer to: the band ends at the derived AC resistance at this temperature."
+            }
+          }
+        },
         "switch_like": {
           "type": "object",
           "additionalProperties": false,

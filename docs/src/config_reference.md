@@ -199,6 +199,11 @@ values from a standard, and apply unchanged at every voltage level.
 | `provenance.transformer_reference.z_band_factor` | `1.5` | float | 1 | An impedance outside the band of the reference units (their range widened by the IEC 60076-1 delivery tolerance) is listed; one further outside than this factor is a warning. The default sits below √3, the smallest error a wrong voltage base makes. It is a screening margin, not taken from a standard. | `W.PROV.XFMR_Z_ATYPICAL`, `I.PROV.XFMR_Z_OFF_REFERENCE` | `analyze`, `provenance_analysis` |
 | `provenance.transformer_reference.xr_band_factor` | `2` | float | 1 | The X/R band is the range of the reference units at the rating, divided and multiplied by this factor. It is a screening margin, not taken from a standard. | `W.PROV.XFMR_XR_ATYPICAL` | `analyze`, `provenance_analysis` |
 | `provenance.transformer_reference.loss_tolerance` | `0.15` | float | 1 | A loss above the largest value of the reference units at the rating by more than this fraction is reported. The default is the IEC 60076-1 Table 1 tolerance on a component loss (+15 %). | `W.PROV.XFMR_LOSS_ATYPICAL` | `analyze`, `provenance_analysis` |
+| `provenance.conductor_reference.region` | `""` | string | — | Region whose standard conductors the linecodes and wire_data entries are compared with: a region of `conductor_types` (a conductor of `"GB"` applies in `"GB-NPG"`), or an empty string to skip the comparison (the default). A region no conductor applies in is an error. | `W.PROV.CONDUCTOR_NAME_MISMATCH`, `I.PROV.CONDUCTOR_NAME_AMBIGUOUS` | `analyze`, `provenance_analysis` |
+| `provenance.conductor_reference.series` | `[]` | array | — | Restricts the comparison to these series of the region; empty uses every series. Separates conductors of one code name in two series, such as AL3 and AL5 Oak. | `W.PROV.CONDUCTOR_NAME_MISMATCH`, `I.PROV.CONDUCTOR_NAME_AMBIGUOUS` | `analyze`, `provenance_analysis` |
+| `provenance.conductor_reference.resistance_rtol` | `0.05` | float | 1 | Each conductor's resistance band is widened by this fraction at both ends. 5 % covers the three significant figures of printed resistances and publishers' different conductivity allowances; a unit error (Ω/km as Ω/m) is a factor of 1000. | `W.PROV.CONDUCTOR_NAME_MISMATCH` | `analyze`, `provenance_analysis` |
+| `provenance.conductor_reference.temperature_min_C` | `20` | float | °C | Low end of the conductor temperatures a case's resistance may refer to: the band starts at the DC resistance at this temperature. | `W.PROV.CONDUCTOR_NAME_MISMATCH` | `analyze`, `provenance_analysis` |
+| `provenance.conductor_reference.temperature_max_C` | `90` | float | °C | High end of the conductor temperatures a case's resistance may refer to: the band ends at the derived AC resistance at this temperature. | `W.PROV.CONDUCTOR_NAME_MISMATCH` | `analyze`, `provenance_analysis` |
 | `provenance.switch_like.z_per_m` | `1e-6` | float | Ω/m | Reports a line whose every linecode diagonal is below this. | `I.PROV.LINE_SWITCH_LIKE` | `analyze`, `provenance_analysis` |
 | `provenance.switch_like.z_total` | `0.0001` | float | Ω | Reports a line whose impedance × length is below this on every diagonal. | `I.PROV.LINE_SWITCH_LIKE` | `analyze`, `provenance_analysis` |
 | `provenance.earthing.near_solid_conductor_ratio` | `0.05` | float | ratio | Reports a finite earth tie in a multi-earthed section whose impedance is below this fraction of the conductor path to the nearest other earth, and treats a neutral earth tie below this fraction of the neutral conductor path it serves as a solid tie when judging an earth-only return. | `W.PROV.EARTH_NEAR_SOLID`, `W.PROV.NEUTRAL_EARTH_RETURN_ONLY` | `analyze`, `provenance_analysis` |
@@ -303,6 +308,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `I.DOM.XFMR_IDEAL` | `domain_rules.xfmr_z_min_ohm` |
 | `I.OPS.FEEDER_LONG` | `operational.feeder_length.*.reach_long_m` |
 | `I.OPS.FEEDER_SHORT` | `operational.feeder_length.*.reach_short_m` |
+| `I.PROV.CONDUCTOR_NAME_AMBIGUOUS` | `provenance.conductor_reference.region`, `provenance.conductor_reference.series` |
 | `I.PROV.DSS_DEFAULT_AMPS` | `provenance.dss_defaults.normamps` |
 | `I.PROV.DSS_DEFAULT_KV` | `provenance.dss_defaults.basekv_v`, `provenance.dss_defaults.kv_v` |
 | `I.PROV.DSS_DEFAULT_LENGTH` | `provenance.dss_defaults.length_leak_share_max` |
@@ -356,6 +362,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `W.IBR.OVERSUPPLY` | `augment.placement.oversupply_ratio` |
 | `W.INT.LOW_IMPEDANCE_LINE` | `integrity.low_impedance_rel_median`, `integrity.low_impedance_min_lines` |
 | `W.LOAD.VNOM_MISMATCH` | `domain_rules.load_vnom_ratio_min`, `domain_rules.load_vnom_ratio_max` |
+| `W.PROV.CONDUCTOR_NAME_MISMATCH` | `provenance.conductor_reference.region`, `provenance.conductor_reference.series`, `provenance.conductor_reference.resistance_rtol`, `provenance.conductor_reference.temperature_min_C`, `provenance.conductor_reference.temperature_max_C` |
 | `W.PROV.DSS_DEFAULT_SOURCE_Z` | `provenance.dss_defaults.source_mvasc3`, `provenance.dss_defaults.source_x1r1` |
 | `W.PROV.DSS_DEFAULT_Z` | `provenance.dss_defaults.line_z1_ohm_per_kft`, `provenance.dss_defaults.line_z0_ohm_per_kft` |
 | `W.PROV.EARTH_NEAR_SOLID` | `provenance.earthing.near_solid_conductor_ratio` |
@@ -775,6 +782,18 @@ voltage_rtol = 0.03     # rated voltages within 3 % on both windings are compati
 z_band_factor = 1.5     # impedance further than this factor outside the band is a warning
 xr_band_factor = 2.0    # X/R band: the units' range divided and multiplied by this
 loss_tolerance = 0.15   # IEC 60076-1 Table 1 tolerance on a component loss
+
+# Standard conductors  (analysis/provenance/conductor_reference.jl)
+#
+# Opt-in: compare each linecode and wire_data entry whose name identifies a
+# standard conductor of one region (data/conductor_types.toml) with that
+# conductor's resistance band. With region = "" (the default) nothing is checked.
+[provenance.conductor_reference]
+region = ""             # "AU", "AU-QLD", "US", "GB", "GB-NGED", "DE", ..., or "" for none
+series = []             # restrict to these series
+resistance_rtol = 0.05  # widen each conductor's resistance band by this fraction
+temperature_min_C = 20.0  # the band runs from the DC resistance at this temperature ...
+temperature_max_C = 90.0  # ... to the AC resistance at this one
 
 # Switch-like (near-zero-impedance) line detection
 [provenance.switch_like]

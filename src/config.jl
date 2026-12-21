@@ -183,6 +183,7 @@ _config_only_retired(t::AbstractDict, path::String) =
 # Keys whose empty default holds strings; config/reference.toml marks the same
 # keys `items = "string"` (checked by test/config_schema_tests.jl).
 const _CONFIG_STRING_ARRAYS = ("provenance.transformer_reference.series",
+                               "provenance.conductor_reference.series",
                                "augment.transformer_snap.series")
 
 # Array elements take the kind of the default's elements; an empty default
@@ -487,6 +488,7 @@ _feeder_length_cfg(cfg=_DEFAULT_CONFIG) =
 _dss_defaults_cfg(cfg=_DEFAULT_CONFIG)  = cfg["provenance"]["dss_defaults"]
 _switch_like_cfg(cfg=_DEFAULT_CONFIG)   = cfg["provenance"]["switch_like"]
 _transformer_reference_cfg(cfg=_DEFAULT_CONFIG) = cfg["provenance"]["transformer_reference"]
+_conductor_reference_cfg(cfg=_DEFAULT_CONFIG) = cfg["provenance"]["conductor_reference"]
 _earthing_cfg(cfg=_DEFAULT_CONFIG)      = cfg["provenance"]["earthing"]
 # Guarded so a user TOML predating the [augment] section still resolves to the
 # packaged defaults (which always carry it via the deep-merge in load_config).

@@ -725,6 +725,37 @@ unit = "1"
 findings = ["W.PROV.XFMR_LOSS_ATYPICAL"]
 used_by = ["analyze", "provenance_analysis"]
 
+["provenance.conductor_reference.region"]
+effect = "Region whose standard conductors the linecodes and wire_data entries are compared with: a region of `conductor_types` (a conductor of `\"GB\"` applies in `\"GB-NPG\"`), or an empty string to skip the comparison (the default). A region no conductor applies in is an error."
+unit = ""
+findings = ["W.PROV.CONDUCTOR_NAME_MISMATCH", "I.PROV.CONDUCTOR_NAME_AMBIGUOUS"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.conductor_reference.series"]
+effect = "Restricts the comparison to these series of the region; empty uses every series. Separates conductors of one code name in two series, such as AL3 and AL5 Oak."
+unit = ""
+findings = ["W.PROV.CONDUCTOR_NAME_MISMATCH", "I.PROV.CONDUCTOR_NAME_AMBIGUOUS"]
+used_by = ["analyze", "provenance_analysis"]
+items = "string"
+
+["provenance.conductor_reference.resistance_rtol"]
+effect = "Each conductor's resistance band is widened by this fraction at both ends. 5 % covers the three significant figures of printed resistances and publishers' different conductivity allowances; a unit error (Ω/km as Ω/m) is a factor of 1000."
+unit = "1"
+findings = ["W.PROV.CONDUCTOR_NAME_MISMATCH"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.conductor_reference.temperature_min_C"]
+effect = "Low end of the conductor temperatures a case's resistance may refer to: the band starts at the DC resistance at this temperature."
+unit = "°C"
+findings = ["W.PROV.CONDUCTOR_NAME_MISMATCH"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.conductor_reference.temperature_max_C"]
+effect = "High end of the conductor temperatures a case's resistance may refer to: the band ends at the derived AC resistance at this temperature."
+unit = "°C"
+findings = ["W.PROV.CONDUCTOR_NAME_MISMATCH"]
+used_by = ["analyze", "provenance_analysis"]
+
 ["provenance.switch_like.z_per_m"]
 effect = "Reports a line whose every linecode diagonal is below this."
 unit = "Ω/m"
