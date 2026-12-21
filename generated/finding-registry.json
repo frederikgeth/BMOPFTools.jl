@@ -4368,6 +4368,16 @@
       "knowledge_ids": []
     },
     {
+      "code": "I.GLOBAL.GAP_FROM_COMPLEMENTARITY",
+      "severity": "INFO",
+      "namespace": "GLOBAL",
+      "catalogue_section": "GLOBAL",
+      "section_title": "global lower bounds",
+      "meaning": "The returned bound is the Lagrangian bound, its gap to the candidate's objective exceeds `gap_rtol` of the objective's magnitude (10⁻⁴ by default, the default of `solution.global_gap_rtol`), and at least half of that gap is the complementarity term ``f(\\hat x) - L(\\hat x)``: multipliers left on limits that are not active, which an interior-point solver leaves in proportion to its tolerance, and residuals of rows that carry a multiplier. Tightening the solver tolerances (for Ipopt, `BMOPFTools.GLOBAL_BOUND_IPOPT_OPTIONS`) removes that part. The detail gives the Lagrangian gap, the complementarity, its share and the threshold used.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
       "code": "I.GLOBAL.NEGATIVE_CURVATURE",
       "severity": "INFO",
       "namespace": "GLOBAL",

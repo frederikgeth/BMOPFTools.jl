@@ -3950,7 +3950,8 @@ const GLOBAL_BOUND_IPOPT_OPTIONS = ("tol" => 1e-10, "constr_viol_tol" => 1e-10,
     BMOPFTools.bound_opf_global_optimum(ctx; method=:estimate, multipliers=:solver,
         dense_limit=4000, max_basic_size=typemax(Int), max_workspace_bytes=8 * 2.0^30,
         max_variables=200, shift_attempts=20,
-        negative_curvature_tolerance=1e-9, full_space=:auto) -> OpfGlobalBound
+        negative_curvature_tolerance=1e-9, full_space=:auto,
+        gap_rtol=1e-4) -> OpfGlobalBound
 
 Return a lower bound on the **global** optimum of a solved OPF, computed
 from the local solution and its multipliers, in the objective's units. No
@@ -4042,6 +4043,11 @@ which, with both values in `terms["lagrangian_bound"]` and
   neither proof succeeds on some block.
 - `negative_curvature_tolerance` — relative threshold for the
   `I.GLOBAL.NEGATIVE_CURVATURE` finding.
+- `gap_rtol` — relative gap above which `I.GLOBAL.GAP_FROM_COMPLEMENTARITY`
+  can be reported. The default is that of `solution.global_gap_rtol`, at
+  which [`profile_solution`](@ref) counts a gap as closed; pass your value
+  if you configured another. `solve_opf(...; global_bound=true)` uses the
+  default.
 
 # Applicability
 Supported: a continuous minimization with an affine or quadratic objective,
@@ -4064,7 +4070,8 @@ equality. Accepted coordinates are listed in
 `W.GLOBAL.UNBOXED_COORDINATE`, `W.GLOBAL.BASIS_UNVERIFIED`,
 `W.GLOBAL.BOUND_NOT_FINITE`, `W.GLOBAL.VERIFIED_TOO_LARGE`,
 `W.GLOBAL.CURVATURE_UNVERIFIED`, `W.GLOBAL.NO_CANDIDATE`,
-`W.GLOBAL.DUALS_UNAVAILABLE`, `I.GLOBAL.NEGATIVE_CURVATURE` and
+`W.GLOBAL.DUALS_UNAVAILABLE`, `I.GLOBAL.GAP_FROM_COMPLEMENTARITY`,
+`I.GLOBAL.NEGATIVE_CURVATURE` and
 `I.GLOBAL.CANDIDATE_NOT_CONVERGED`, in the result's `findings`; see the
 [Finding-code reference](@ref "GLOBAL — global lower bounds").
 
