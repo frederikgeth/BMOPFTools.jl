@@ -14,7 +14,7 @@ transformer_unit
 
 ## Reading the tables
 
-Impedance `uk` is the short-circuit impedance at rated current on the principal tap, on the unit's own rating. `P0` and `Pk` are the no-load loss and the load loss at rated current, and `I0` the no-load current in percent of rated current. Voltage ratios are rated primary/secondary voltages in kV, line to line for three-phase units; a unit offered at several primary voltages has the same parameters at each. Taps are off-circuit taps on the primary winding. The X/R column is derived, not printed in any source: the per-unit resistance is the load loss over the rating, and the reactance follows from the impedance.
+Impedance `uk` is the short-circuit impedance at rated current on the principal tap, on the unit's own rating. `P0` and `Pk` are the no-load loss and the load loss at rated current, and `I0` the no-load current at rated voltage in percent of rated current: the whole exciting current, whose reactive (magnetizing) part is √(I0² − (P0/S)²). A load loss and its impedance are at the reference temperature of their source, 75 °C for the units that follow IEC 60076-1. Voltage ratios are rated primary/secondary voltages in kV, line to line for three-phase units; a unit offered at several primary voltages has the same parameters at each. Taps are off-circuit taps on the primary winding. The X/R column is derived, not printed in any source: the per-unit resistance is the load loss over the rating, and the reactance follows from the impedance.
 
 ```math
 r = \frac{P_k}{S_r}, \qquad x = \sqrt{u_k^2 - r^2}
@@ -220,7 +220,7 @@ Network rating, transformer type, nominal impedance and maximum LV three-phase f
 
 Grade B. Energy Queensland, Standard for Distribution Line Design - Underground (STNW3369), Document ID 3054145, Release 5, 12 June 2026, section 6.1.
 
-Equation 1 takes the transformer magnetising current as typically 0.8 % of rated current; transformers made before cold-rolled grain-oriented steel typically up to 5 %.
+Equation 1 takes the transformer no-load (magnetizing) current as typically 0.8 % of rated current; transformers made before cold-rolled grain-oriented steel typically up to 5 %.
 
 ### [`horizon_power_dt_spec`](@id src-horizon-power-dt-spec)
 
@@ -290,7 +290,7 @@ Basis: Usual UK practice for 11 kV / 433 V units; [`enwl_es322`](@ref src-enwl-e
 
 EU units have uk = 4 % up to 630 kVA and 6 % from 800 kVA.
 
-Basis: IEC 60076-5 Table 1 makes 4 % the minimum up to 630 kVA, 5 % to 1250 kVA and 6 % to 2500 kVA; 4 % / 6 % is customary continental practice (corroboration: `vendor_catalogue_de_2016`). The EU series stops at 2500 kVA: above it, 6 % would be below the 7 % minimum.
+Basis: IEC 60076-5 Table 1 makes 4 % the minimum up to 630 kVA, 5 % to 1250 kVA and 6 % to 2500 kVA; 4 % / 6 % is customary continental practice (corroboration: `vendor_catalog_de_2016`). The EU series stops at 2500 kVA: above it, 6 % would be below the 7 % minimum.
 
 ### [`eu_ratios`](@id asm-eu-ratios)
 
