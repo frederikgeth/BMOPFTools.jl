@@ -61,7 +61,9 @@ function provenance_analysis(net::Dict{String,Any},
                                         cfg=_section("dss_defaults", _dss_defaults_cfg()))
     result["impedance_transform"] = _classify_impedance_transformation(
                                         net, findings, result["linecodes"]; voltage_levels=vl)
-    result["earthing_zones"]      = _earthing_zones(net, vl)
+    neutral_systems = Dict{String,Any}[]
+    result["earthing_zones"]      = _earthing_zones(net, vl; neutral_systems)
+    result["neutral_systems"]     = neutral_systems
     result["earth_points"]        = _earth_points(net, vl)
     _check_earth_magnitudes!(findings, net, result["earth_points"];
                              cfg=_section("earthing", _earthing_cfg()))

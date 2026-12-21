@@ -196,13 +196,12 @@ _zone_sets(net) = Set(Set(z) for z in BMOPFTools._galvanic_zones(net))
         @test Set(Set(z["buses"]) for z in rows) == _zone_sets(net)
         @test length(rows) == length(topo) == 2
         # One neutral system over both zones: src, pad and sec (3 buses).
-        for z in rows
-            ns = z["neutral_system"]
-            @test ns["id"] == "N1"
-            @test ns["n_zones"] == 2
-            @test ns["zone_anchors"] == ["pad", "sec"]
-            @test ns["n_buses"] == 3
-        end
+        @test all(z -> z["neutral_system"] == "N1", rows)
+        ns = only(report.results[:provenance]["neutral_systems"])
+        @test ns["id"] == "N1"
+        @test ns["n_zones"] == 2
+        @test ns["zone_anchors"] == ["pad", "sec"]
+        @test ns["n_buses"] == 3
         # The secondary row carries its own nominal voltage, not the primary's.
         sec = only(z for z in rows if z["buses"] == ["sec"])
         @test sec["n_buses"] == 1
@@ -213,13 +212,16 @@ _zone_sets(net) = Set(Set(z) for z in BMOPFTools._galvanic_zones(net))
         @test count("N1 (2 zones)", text) == 2
         js = joinpath(mktempdir(), "report.json")
         render(report, js)
-        zones = JSON3.read(read(js, String), Dict{String,Any})["results"]["provenance"]["earthing_zones"]
-        @test all(z -> z["neutral_system"]["id"] == "N1", zones)
+        prov = JSON3.read(read(js, String), Dict{String,Any})["results"]["provenance"]
+        @test all(z -> z["neutral_system"] == "N1", prov["earthing_zones"])
+        @test only(prov["neutral_systems"])["n_zones"] == 2
 
         # Negative: without the bond each zone has its own neutral.
         unbonded = deepcopy(net)
         delete!(unbonded["line"], "bond")
-        urows = analyze(unbonded).results[:provenance]["earthing_zones"]
+        uprov = analyze(unbonded).results[:provenance]
+        urows = uprov["earthing_zones"]
+        @test isempty(uprov["neutral_systems"])
         @test length(urows) == 2
         @test all(z -> z["neutral_system"] === nothing, urows)
 

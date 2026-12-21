@@ -355,8 +355,8 @@ function _render_provenance(r::SummaryReport, io::IO; color::Bool=false)
             println(io, "    $(rpad(vlab, 10)) $(rpad("$(z["n_buses"]) bus(es)", 12)) " *
                         "$(rpad(z["wires"], 8)) star: $(rpad(star, 12)) " *
                         "+$(z["n_downstream_earths"]) downstream" *
-                        (get(z, "neutral_system", nothing) isa AbstractDict ?
-                            ", neutral $(_neutral_system_label(z))" : "") *
+                        (get(z, "neutral_system", nothing) isa AbstractString ?
+                            ", neutral $(_neutral_system_label(z, zones))" : "") *
                         " → $(z["tag"])")
         end
     end

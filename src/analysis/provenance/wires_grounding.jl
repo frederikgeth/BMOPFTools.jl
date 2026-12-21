@@ -643,28 +643,29 @@ function _wire_description(net,ids,branches,malformed;carried=nothing)
 end
 
 # Neutral systems shared across galvanic zones. Conductor continuity (every
-# line and closed switch, neutral-only bonds included) groups the phase zones
-# in `zones`; a group of two or more zones is one shared neutral system,
-# labeled N1, N2, ... in order of its smallest bus. Each zone gets that
-# system's record, or `nothing` when its neutral joins no other zone.
+# line and closed switch, return-only lines included) groups the phase zones in
+# `zones`; a group of two or more zones is one shared neutral system, labeled
+# N1, N2, ... in order of its smallest bus. Returns, per zone, the system id or
+# `nothing`, and one record per system. Rows carry only the id, so the report
+# grows linearly with the number of zones.
 function _shared_neutral_systems(net,zones::Vector{Vector{String}})
-    out=Union{Nothing,Dict{String,Any}}[nothing for _ in zones]
+    ids=Union{Nothing,String}[nothing for _ in zones]
+    systems=Dict{String,Any}[]
     zone_of=Dict{String,Int}(b=>k for (k,z) in enumerate(zones) for b in z)
-    n=0
     for isl in _galvanic_islands(net)
         members=sort!(unique([zone_of[b] for b in isl if haskey(zone_of,b)]))
         length(members)>1 || continue
-        n+=1
-        rec=Dict{String,Any}("id"=>"N$n","n_zones"=>length(members),
-            "zone_anchors"=>[first(zones[m]) for m in members],
-            "n_buses"=>length(isl))
-        for m in members; out[m]=rec; end
+        id="N$(length(systems)+1)"
+        push!(systems,Dict{String,Any}("id"=>id,"n_zones"=>length(members),
+            "zone_anchors"=>[first(zones[m]) for m in members],"n_buses"=>length(isl)))
+        for m in members; ids[m]=id; end
     end
-    out
+    ids,systems
 end
 
 """Describe represented earthing per galvanic zone; protective-system identity is indeterminate."""
-function _earthing_zones(net::Dict{String,Any},vl::Dict{String,Any})::Vector{Dict{String,Any}}
+function _earthing_zones(net::Dict{String,Any},vl::Dict{String,Any};
+                         neutral_systems::Union{Nothing,Vector}=nothing)::Vector{Dict{String,Any}}
     buses=get(net,"bus",Dict()); isempty(buses) && return Dict{String,Any}[]
     neutral_of=_bus_neutral_map(buses, _case_neutral_labels(net)); earth=_terminal_earthing(net)
     neutral_earth=Dict(b=>z for (b,z) in _bus_neutral_earthing(net,neutral_of)
@@ -683,7 +684,8 @@ function _earthing_zones(net::Dict{String,Any},vl::Dict{String,Any})::Vector{Dic
     # iteration order, instead of rescanning the case for every zone.
     islands=sort!([sort!(collect(z)) for z in _galvanic_zones(net)],by=first)
     island_of=Dict{String,Int}(b=>k for (k,isl) in enumerate(islands) for b in isl)
-    neutral_system=_shared_neutral_systems(net,islands)
+    neutral_system,systems=_shared_neutral_systems(net,islands)
+    neutral_systems===nothing || append!(neutral_systems,systems)
     island(b)=b isa AbstractString ? get(island_of,b,0) : 0
     sources_in=[Any[] for _ in islands]
     for (_,vs) in get(net,"voltage_source",Dict())
