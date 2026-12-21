@@ -1,7 +1,7 @@
 # BMOPF Network Summary: case_development_example
 
-**Generated:** 2026-12-21 13:09:01  
-**Findings:** 0 errors · 1 warnings · 11 info  
+**Generated:** 2026-12-21 13:11:13  
+**Findings:** 0 errors · 1 warnings · 12 info  
 **Convention:** LV_230V: 4-wire; 1 grounding point(s); series-only line model
 
 ---
@@ -159,6 +159,7 @@ Farthest bus from the nearest supply boundary (declared line lengths; up to 10 z
 
 > 🔵 **[I.PROV.SEQ_DERIVED]** 1 linecode(s) have a balanced phase block and an explicit extra conductor. Sequence input materialized by a converter, separately supplied neutral parameters, transposition or physical symmetry can explain this. Inspect that conductor's coupling and grounding: cable.
 > 🔵 **[I.PROV.LINE_MODEL_UNIFORM]** All 1 line-model definition(s) use a single, consistent model: pure series impedance. Shunt charging is neglected network-wide — expected for LV / short-cable networks, but worth confirming for feeders with long MV/HV overhead or underground-cable sections.
+> 🔵 **[I.PROV.SOURCE_AT_LV_BUSBAR]** Voltage source 'grid' pins LV bus 'source', which supplies 2 load(s) through lines and switches: the busbar has no transformer drop, rating or unbalance of its own. If the busbar voltage is not a measured boundary, UpstreamSupplyEdit adds the supply transformer and SourceImpedanceEdit the grid strength.
 
 ## 8. Spec Conformance & Benchmark Readiness
 
@@ -198,7 +199,7 @@ Farthest bus from the nearest supply boundary (declared line lengths; up to 10 z
 
 ## 9. Data Quality Summary
 
-**Total findings:** 12 (0 errors, 1 warnings, 11 info)
+**Total findings:** 13 (0 errors, 1 warnings, 12 info)
 
 ### 🟡 Warnings
 
@@ -246,6 +247,9 @@ Farthest bus from the nearest supply boundary (declared line lengths; up to 10 z
 
 - **[I.PROV.LINE_MODEL_UNIFORM]** `linecode`  
   All 1 line-model definition(s) use a single, consistent model: pure series impedance. Shunt charging is neglected network-wide — expected for LV / short-cable networks, but worth confirming for feeders with long MV/HV overhead or underground-cable sections.
+
+- **[I.PROV.SOURCE_AT_LV_BUSBAR]** `grid`  
+  Voltage source 'grid' pins LV bus 'source', which supplies 2 load(s) through lines and switches: the busbar has no transformer drop, rating or unbalance of its own. If the busbar voltage is not a measured boundary, UpstreamSupplyEdit adds the supply transformer and SourceImpedanceEdit the grid strength.
 
 - **[I.PRE.NO_VOLT_BOUNDS]** `bus`  
   1 bus(es) have no voltage magnitude bounds — voltage will be unconstrained at these buses.
