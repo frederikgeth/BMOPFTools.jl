@@ -409,13 +409,18 @@ Each transformer port records a `port_role`: `source_beyond_port` (a possible
 supply into the zone), `no_source_beyond_port` (load side) or `unresolved`. Two
 or more ports with a source beyond them mean parallel supply, which the report
 lists for review. Supported boundaries are voltage sources and untapped two-port
-`n_winding`, `single_phase`, `wye_delta` and `delta_wye` transformers whose
-voltage bases agree (source magnitudes within 5%, cycle ratios within 10⁻⁹).
-Anything else leaves the distance unassessed with a stated reason rather than a
-guess. A zone of one bus has no line to measure, so its `status` and
-`threshold_status` are `inapplicable` with reason `single_bus_zone`, and
-`boundary_reach_m` is `nothing`. The metric is graph distance; it does not compute voltage drop, flow or
-energization. Missing or invalid lengths leave it indeterminate; regularized
+`n_winding`, `single_phase`, `center_tap`, `wye_delta` and `delta_wye`
+transformers whose voltage bases agree (source magnitudes within 5%, cycle
+ratios within 10⁻⁹). A port's `v_nom` is on the bus basis, phase to reference:
+a `single_phase` or `center_tap` winding across two phases with no neutral is
+line-to-line, so its `v_nom` is divided by √3, which assumes the two phases
+are 120° apart, as in a three-phase system. A `center_tap` secondary keeps its
+per-leg `v_nom_to`, the leg-to-center-tap voltage. Anything else leaves the
+distance unassessed with a stated reason rather than a guess. A zone of one
+bus has no line to measure, so its `status` and `threshold_status` are
+`inapplicable` with reason `single_bus_zone`, and `boundary_reach_m` is
+`nothing`. The metric is graph distance; it does not compute voltage drop,
+flow or energization. Missing or invalid lengths leave it indeterminate; regularized
 electrical lengths suppress the threshold comparison.
 
 A zone with more than one qualified supply-boundary bus is compared only
@@ -688,11 +693,12 @@ cannot express.
 | `comprehensive_validation` | Bool | Always `false`: coverage is not a validation score |
 
 Each check record has `check`, `entity_unit`, `n_entities`, `status`,
-`status_counts`, `reason_counts`, `reason_counts_by_status`, `reason` and `outcome`.
-A status is one of `assessed`,
-`skipped`, `inapplicable`, `indeterminate` or `unknown`; it is separate from
-severity. A check's status ignores the entities it does not apply to: a check
-whose entities are all `assessed` or `inapplicable` is `assessed`. Reports show a one-line summary plus the checks you can act on.
+`status_counts`, `reason_counts`, `reason_counts_by_status`, `reason` and
+`outcome`. A status is one of `assessed`, `skipped`, `inapplicable`,
+`indeterminate` or `unknown`; it is separate from severity. A check's status
+ignores the entities it does not apply to: a check whose entities are all
+`assessed` or `inapplicable` is `assessed`. Reports show a one-line summary
+plus the checks you can act on.
 Passes without a complete coverage ledger appear only in JSON, as
 `<pass>_remaining_coverage` checks with status `unknown`.
 
