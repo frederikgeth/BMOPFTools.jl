@@ -398,11 +398,11 @@ end
         "n_ineq_constraints" => 16, "barrier_iterations" => 12,
     )
     io = IOBuffer(); render_solution(profile_solution(net, r1), io)
-    @test occursin("## Optimization Profile", String(take!(io)))
+    @test occursin(r"^## \d+\. Optimization Profile$"m, String(take!(io)))
 
     # without a profile → section omitted
     io2 = IOBuffer(); render_solution(profile_solution(net, _base_result()), io2)
-    @test !occursin("## Optimization Profile", String(take!(io2)))
+    @test !occursin("Optimization Profile", String(take!(io2)))
 end
 
 # ── T12: render_solution produces valid Markdown ───────────────────────────────
@@ -420,10 +420,94 @@ end
 
     @test occursin("# BMOPF Solution Profile", md)
     @test occursin("## 1. Solution Summary", md)
-    @test occursin("## 3. Thermal Limits", md)
-    @test occursin("## 6. All Findings", md)
+    @test occursin(r"^## \d+\. Thermal Limits$"m, md)
+    @test occursin(r"^## \d+\. All Findings$"m, md)
     @test occursin("LOCALLY_SOLVED", md)
     @test occursin("l1", md)
+end
+
+# ── T12b: units, numbering, severity labels and title (#827) ──────────────────
+
+# Numbers of the numbered "## n. Title" headings, in document order.
+_sol_md_section_numbers(md) =
+    [parse(Int, m.captures[1]) for m in eachmatch(r"^## (\d+)\. "m, md)]
+
+@testset "SOL — solution profile rendering (#827)" begin
+    base = profile_solution(_base_net(), _base_result())
+
+    # Hand-made findings, one per generator detail shape solution_check writes,
+    # plus an info-level voltage finding.
+    gen(sev, code, detail) = Finding(sev, code, :solution, :generator, "g1", "m",
+                                     merge(Dict{String,Any}("terminal" => "a"), detail))
+    findings = Finding[
+        gen(INFO,  "I.SOL.GEN_ACTIVE",    Dict{String,Any}("field" => "qg", "value" => -1500.0,
+                                                           "lo" => -1500.0, "hi" => 1500.0)),
+        gen(ERROR, "E.SOL.GEN_VIOLATION", Dict{String,Any}("field" => "pg", "value" => 2500.0,
+                                                           "lo" => 0.0, "hi" => 2000.0)),
+        gen(ERROR, "E.SOL.GEN_VIOLATION", Dict{String,Any}("s" => 2600.0, "s_max" => 2500.0)),
+        gen(ERROR, "E.SOL.GEN_VIOLATION", Dict{String,Any}("field" => "neutral_current",
+                                                           "i_mag" => 12.0, "i_max" => 10.0)),
+        gen(ERROR, "E.SOL.GEN_VIOLATION", Dict{String,Any}("field" => "x_unknown", "value" => 3.0,
+                                                           "lo" => nothing, "hi" => 2.0)),
+        Finding(INFO, "I.SOL.VOLT_ACTIVE", :solution, :bus, "b1", "m",
+                Dict{String,Any}("bus" => "b1", "terminal" => "a", "vm" => 259.0,
+                                 "v_min" => 200.0, "v_max" => 260.0)),
+    ]
+    results = Dict{Symbol,Dict{String,Any}}(
+        :solution => Dict{String,Any}("termination_status" => "LOCALLY_SOLVED",
+                                      "p_loss" => 9000.0, "q_loss" => 7655.0,
+                                      "q_power_balance_err" => 0.0))
+    report = SolutionReport(nothing, base.generated_at, base.result_meta, results, findings)
+    md = sprint(io -> render_solution(report, io))
+
+    # Reactive quantities are in var, never W or kW followed by "var".
+    @test !occursin(r"W var", md)
+    @test occursin("| Total network losses (Q) | 7.655 kvar |", md)
+    @test occursin("| Reactive power balance error | 0.0 var |", md)
+    @test occursin("| I | `g1` | `a` | qg | -1.5 kvar | [-1.5 kvar, 1.5 kvar] |", md)
+    @test occursin("| **E** | `g1` | `a` | pg | 2.5 kW | [0.0 W, 2.0 kW] |", md)
+    @test occursin("| **E** | `g1` | `a` | \\|S\\| | 2.6 kVA | ≤ 2.5 kVA |", md)
+    @test occursin("| **E** | `g1` | `a` | neutral_current | 12.0 A | ≤ 10.0 A |", md)
+    @test occursin("| **E** | `g1` | `a` | x_unknown | 3.0 | [−∞, 2.0] |", md)   # no unit guessed
+    # Info-level rows are labeled I, not W.
+    @test occursin("| I | `b1` | `a` |", md)
+    @test !occursin(r"^\| W \|"m, md)
+
+    # Numbered headings run 1..n in order: no gaps, no duplicates.
+    nums = _sol_md_section_numbers(md)
+    @test nums == collect(1:length(nums))
+    @test occursin("## 1. Solution Summary", md)
+    @test occursin(r"^## \d+\. Voltage Bounds$"m, md)
+    @test occursin(r"^## \d+\. Generator Dispatch$"m, md)
+    @test occursin(r"^## \d+\. All Findings$"m, md)
+    @test !occursin(r"^## (?!\d+\. |Verdict$|Operability$)"m, md)  # every other section is numbered
+
+    # A profile with more sections (verdict, zones, thermal) is numbered the same way.
+    result = _base_result()
+    result["line"]["l1"]["a"]["cr_fr"] = 250.0
+    result["line"]["l1"]["a"]["cm_fr"] = 250.0
+    md_full = sprint(io -> render_solution(profile_solution(_base_net(), result), io))
+    nums_full = _sol_md_section_numbers(md_full)
+    @test nums_full == collect(1:length(nums_full))
+    @test !occursin(r"^## (?!\d+\. |Verdict$|Operability$)"m, md_full)
+
+    # Title: top-level name first, then meta.title, then the placeholder.
+    titled = _base_net()
+    delete!(titled, "name")
+    titled["meta"] = Dict{String,Any}("title" => "Titled feeder")
+    r_title = profile_solution(titled, _base_result())
+    @test r_title.network_name == "Titled feeder"
+    @test startswith(sprint(io -> render_solution(r_title, io)),
+                     "# BMOPF Solution Profile: Titled feeder\n")
+    @test analyze(titled).network_name == "Titled feeder"
+    @test execute_case_parse(titled)["result"]["network_name"] == "Titled feeder"
+    named = deepcopy(titled); named["name"] = "named_net"
+    @test profile_solution(named, _base_result()).network_name == "named_net"
+    @test analyze(named).network_name == "named_net"
+    untitled = deepcopy(titled); untitled["meta"] = Dict{String,Any}("title" => "")
+    r_none = profile_solution(untitled, _base_result())
+    @test r_none.network_name === nothing
+    @test occursin("# BMOPF Solution Profile: Unnamed Network", sprint(io -> render_solution(r_none, io)))
 end
 
 # ── T13: render_solution to file ─────────────────────────────────────────────
