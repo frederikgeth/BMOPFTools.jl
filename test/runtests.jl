@@ -3071,6 +3071,18 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
                 "v_nom_from" => 11000.0, "v_nom_to" => 415.0, "s_rating" => 315000.0), x))))
         @test !("W.DOM.XFMR_LEAKAGE_ABSENT" in codes(dy(Dict{String,Any}("x_series" => 0.02))))
         @test "W.DOM.XFMR_LEAKAGE_ABSENT" in codes(dy(Dict{String,Any}()))
+        # Wye–delta: the same rule, and the evidence names the subtype.
+        yd = Dict{String,Any}("transformer" => Dict{String,Any}(
+            "wye_delta" => Dict{String,Any}("t4" => Dict{String,Any}(
+                "bus_from" => "a", "bus_to" => "b",
+                "terminal_map_from" => ["1","2","3","n"], "terminal_map_to" => ["1","2","3"],
+                "v_nom_from" => 11000.0, "v_nom_to" => 415.0, "s_rating" => 315000.0,
+                "r_series" => 0.01))))
+        let f = (fs = Finding[]; domain_rules_check(yd, fs); fs)
+            hit = only(filter(x -> x.code == "W.DOM.XFMR_LEAKAGE_ABSENT", f))
+            @test hit.detail["subtype"] == "wye_delta"
+            @test hit.detail["r_fields_present"] == ["r_series"]
+        end
         # Center tap: leg 2 reactance alone counts as specified.
         ct(x) = Dict{String,Any}("transformer" => Dict{String,Any}(
             "center_tap" => Dict{String,Any}("ct" => merge(Dict{String,Any}(
@@ -3085,6 +3097,10 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
             d = BMOPFTools._finding_to_json(hit)
             @test d["code"] == "W.DOM.XFMR_LEAKAGE_ABSENT"
             @test d["detail"]["subtype"] == "single_phase"
+            # Through JSON text and back, as a written report carries it.
+            back = BMOPFTools.JSON3.read(BMOPFTools.JSON3.write(d), Dict{String,Any})
+            @test back["code"] == "W.DOM.XFMR_LEAKAGE_ABSENT"
+            @test isempty(back["detail"]["r_fields_present"])
         end
     end
 
