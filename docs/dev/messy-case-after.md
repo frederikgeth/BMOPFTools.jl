@@ -1,6 +1,6 @@
 # BMOPF Network Summary: eu_tn_four_wire
 
-**Generated:** 2026-12-21 08:49:45  
+**Generated:** 2026-12-21 09:40:57  
 **Findings:** 0 errors · 0 warnings · 7 info  
 **Convention:** MV_5.8kV: no branch conductors represented; LV_231V: 4-wire; 1 grounding point(s); series-only line model
 
@@ -119,7 +119,7 @@ Radial component estimates (1):
 | sub | 400.0 kVA | 6.6% |
 
 
-Supply-boundary distance indeterminate for 1 of 2 galvanic zone(s) (1 single-bus zone(s) not applicable): unresolved boundary (1). Supported boundaries: voltage sources and untapped two-port n-winding, single-phase, wye-delta and delta-wye transformers with consistent voltage bases.
+Supply-boundary distance indeterminate for 1 of 2 galvanic zone(s) (1 single-bus zone(s) not applicable): unresolved boundary (1). Supported boundaries: voltage sources and untapped two-port n-winding, single-phase (phase-to-neutral or phase-to-phase), center-tap, wye-delta and delta-wye transformers with consistent voltage bases.
 
 ## 6. Infeasibility Pre-flight
 
