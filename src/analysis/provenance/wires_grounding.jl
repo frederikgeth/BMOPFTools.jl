@@ -27,6 +27,32 @@
 #
 # The test is per section, not per nominal voltage: two feeders at the same
 # voltage do not vouch for each other.
+# Distance of each zone from a voltage source, in isolating transformers
+# crossed: 0 for a zone holding a source, -1 for a zone with no path to one.
+# `units` lists, per isolating unit, the zones its windings land in.
+function _zone_source_distance(net, zone_of, nz, units)
+    dist = fill(-1, nz)
+    queue = Int[]
+    for (_, vs) in get(net, "voltage_source", Dict())
+        vs isa AbstractDict || continue
+        k = get(zone_of, string(get(vs, "bus", "")), 0)
+        (k == 0 || dist[k] == 0) && continue
+        dist[k] = 0; push!(queue, k)
+    end
+    neighbors = [Int[] for _ in 1:nz]
+    for zs in units, k in zs, j in zs
+        j == k || push!(neighbors[k], j)
+    end
+    while !isempty(queue)
+        k = popfirst!(queue)
+        for j in neighbors[k]
+            dist[j] == -1 || continue
+            dist[j] = dist[k] + 1; push!(queue, j)
+        end
+    end
+    dist
+end
+
 function _section_supply(net)::Dict{String,Symbol}
     zones = _galvanic_zones(net)
     nz = length(zones)
@@ -62,26 +88,7 @@ function _section_supply(net)::Dict{String,Symbol}
         end
     end
 
-    # Distance of each section from a source, in transformers crossed.
-    dist = fill(-1, nz)
-    queue = Int[]
-    for (_, vs) in get(net, "voltage_source", Dict())
-        vs isa AbstractDict || continue
-        k = get(zone_of, string(get(vs, "bus", "")), 0)
-        (k == 0 || dist[k] == 0) && continue
-        dist[k] = 0; push!(queue, k)
-    end
-    neighbors = [Int[] for _ in 1:nz]
-    for windings in units, (k, _) in windings, (j, _) in windings
-        j == k || push!(neighbors[k], j)
-    end
-    while !isempty(queue)
-        k = popfirst!(queue)
-        for j in neighbors[k]
-            dist[j] == -1 || continue
-            dist[j] = dist[k] + 1; push!(queue, j)
-        end
-    end
+    dist = _zone_source_distance(net, zone_of, nz, [first.(w) for w in units])
 
     n_delta = zeros(Int, nz); n_other = zeros(Int, nz); tied = falses(nz)
     for windings in units, (k, delta) in windings
@@ -123,6 +130,9 @@ function _wires_by_level(net::Dict{String,Any},
         ids = get(info, "buses", String[])
         isempty(ids) && continue
         n_with_n = count(in(carried), ids)
+        # Buses whose terminals include a neutral (bus `neutral_terminal` or a
+        # case neutral label), whether or not a branch carries it.
+        n_with_terminal = count(b -> get(neutral_of, b, nothing) !== nothing, ids)
         nominal_v = Float64(get(info, "nominal_v", 0.0))
         is_lv = _voltage_band(nominal_v) == "LV"
 
@@ -144,6 +154,7 @@ function _wires_by_level(net::Dict{String,Any},
             "nominal_v"               => nominal_v,
             "n_buses"                 => length(ids),
             "n_with_neutral"          => n_with_n,
+            "n_with_neutral_terminal" => n_with_terminal,
             "wires"                   => wires,
             "is_lv"                   => is_lv,
             "n_implicit_ground_loads" => length(implicit_loads)
@@ -691,12 +702,35 @@ function _earthing_zones(net::Dict{String,Any},vl::Dict{String,Any};
     for (_,vs) in get(net,"voltage_source",Dict())
         k=island(get(vs,"bus",nothing)); k>0 && push!(sources_in[k],vs)
     end
-    endpoints_in=[Tuple{String,Any}[] for _ in islands]
+    # A transformer winding is an infeed of its zone only when the unit's other
+    # side is nearer a voltage source (in transformers crossed). A winding whose
+    # other side is farther from the source is a load-side winding: the earth on
+    # its neutral is a downstream earth, not the zone's star point. Equal or
+    # unknown distances leave the direction unresolved, and such a winding is
+    # kept as a possible infeed.
+    unit_zones=Vector{Vector{Int}}(); unit_endpoints=Vector{Vector{Tuple{Int,String,Any}}}()
     for record in _connection_records(net)
         record.kind=="transformer" || continue
+        record.subtype in GALVANIC_CONTINUOUS_SUBTYPES && continue
+        eps=Tuple{Int,String,Any}[]
         for e in _connection_endpoints(record)
-            k=island(e.bus); k>0 && push!(endpoints_in[k],(e.bus,e.map))
+            k=island(e.bus); k>0 && push!(eps,(k,e.bus,e.map))
         end
+        isempty(eps) && continue
+        push!(unit_endpoints,eps); push!(unit_zones,unique(first.(eps)))
+    end
+    dist=_zone_source_distance(net,island_of,length(islands),
+        [zs for zs in unit_zones if length(zs)>1])
+    endpoints_in=[Tuple{String,Any}[] for _ in islands]
+    load_side_in=[Tuple{String,Any}[] for _ in islands]
+    for eps in unit_endpoints, (k,bus,map) in eps
+        others=[dist[j] for (j,_,_) in eps if j!=k]
+        load_side=dist[k]>=0 && !isempty(others) && all(d -> d>dist[k],others)
+        push!(load_side ? load_side_in[k] : endpoints_in[k],(bus,map))
+    end
+    swer=Set{String}()
+    for z in _classify_zones(net)
+        z.topology==:swer && union!(swer,z.buses)
     end
     branches_in=[Any[] for _ in islands]; malformed_branch=false
     for kind in ("line","switch"),(_,c) in get(net,kind,Dict())
@@ -715,10 +749,14 @@ function _earthing_zones(net::Dict{String,Any},vl::Dict{String,Any};
         known=filter(isfinite,[Float64(get(vmap,b,NaN)) for b in isl])
         vnom=isempty(known) ? NaN : maximum(known)
         stars=Tuple{String,String}[]; infeed_buses=Set{String}()
-        # A voltage source whose map holds only phase terminals pins each
-        # phase-to-reference voltage: an ideal source referenced to ground by
-        # construction, whatever the bus neutral does.
-        ground_referenced_sources=String[]
+        # A voltage source connects to ground (spec: voltage sources always
+        # reference ground). One whose map holds no neutral or earth terminal
+        # pins each terminal-to-ground voltage: an ideal source referenced to
+        # ground by construction, whatever the bus neutral does. A terminal in
+        # none of the declared role lists does not change that; it is reported
+        # by W.CONV.TERMINAL_UNCLASSIFIED and recorded on the star point.
+        ground_referenced_sources=String[]; unclassified_source_terminals=Dict{String,Vector{String}}()
+        earth_labels=roles===nothing ? Set{String}() : roles.earth
         for vs in sources_in[k]
             b=get(vs,"bus",nothing)
             push!(infeed_buses,b)
@@ -726,8 +764,12 @@ function _earthing_zones(net::Dict{String,Any},vl::Dict{String,Any};
             for t in tm
                 t in neutral_labels && push!(stars,(b,t))
             end
-            _index_strings(tm) && !isempty(tm) && roles!==nothing &&
-                all(t -> t in roles.phase,tm) && push!(ground_referenced_sources,b)
+            if _index_strings(tm) && !isempty(tm) && roles!==nothing &&
+                    !any(t -> t in neutral_labels || t in earth_labels,tm)
+                push!(ground_referenced_sources,b)
+                odd=[string(t) for t in tm if !(t in roles.phase)]
+                isempty(odd) || append!(get!(unclassified_source_terminals,b,String[]),odd)
+            end
         end
         for (bus,map) in endpoints_in[k]
             _index_strings(map) || continue
@@ -746,7 +788,15 @@ function _earthing_zones(net::Dict{String,Any},vl::Dict{String,Any};
         n_down=count(b -> haskey(neutral_earth,b) && !(b in infeed_buses),isl)
         nc=count(in(carried),isl)
         wires=_wire_description(net,isl,branches_in[k],malformed_branch;carried)
-        tag=kind=="indeterminate" ? "earthing indeterminate (infeed grounding unassessed)" :
+        # A SWER zone (I.PROV.SWER_ZONE) has no metallic neutral: its return
+        # current closes through every electrode on the earth-return terminal,
+        # the infeed earth and the load-side transformer earths alike.
+        is_swer=any(in(swer),isl)
+        n_return=is_swer ? count(s -> isfinite(get(earth,s,Inf)),stars)+n_down : 0
+        tag=kind=="indeterminate" ? (isempty(stars) && isempty(ground_referenced_sources) ?
+                "earthing indeterminate (no infeed star point identified)" :
+                "earthing indeterminate (infeed grounding unassessed)") :
+            is_swer ? "earth return (SWER) through $n_return electrode(s); protective-earthing system indeterminate" :
             n_down>0 ? "multi-earthed neutral; protective-earthing system indeterminate" :
             kind=="perfect" ? "grounded infeed reference; protective-earthing system indeterminate" :
             kind=="impedance" ? "impedance-earthed infeed; protective-earthing system indeterminate" :
@@ -759,11 +809,16 @@ function _earthing_zones(net::Dict{String,Any},vl::Dict{String,Any};
                 for (b,t) in unassessed_in[k]],
             "knowledge_ids"=>["PSK-000002"],
             "n_buses_with_neutral_conductor"=>nc,
+            "n_buses_with_neutral_terminal"=>count(b -> neutral_of[b]!==nothing,isl),
+            "earth_return"=>is_swer,
+            "n_return_electrodes"=>is_swer ? n_return : nothing,
+            "load_side_windings"=>[Dict{String,Any}("bus"=>b,"terminal_map"=>m) for (b,m) in load_side_in[k]],
             "neutral_system"=>neutral_system[k],
             "star_points"=>vcat([Dict{String,Any}("bus"=>b,"terminal"=>t,
                 "impedance_ohm"=>get(earth,(b,t),Inf)) for (b,t) in stars],
                 [Dict{String,Any}("bus"=>b,"terminal"=>nothing,"impedance_ohm"=>0.0,
-                    "basis"=>"voltage_source_pins_phase_to_reference")
+                    "basis"=>"voltage_source_pins_phase_to_reference",
+                    "unclassified_terminals"=>sort!(unique(get(unclassified_source_terminals,b,String[]))))
                  for b in sort!(unique(ground_referenced_sources))]),
             "neutral_earths"=>[Dict{String,Any}("bus"=>b,"terminal"=>neutral_of[b],
                 "impedance_ohm"=>neutral_earth[b]) for b in isl if haskey(neutral_earth,b)]))
