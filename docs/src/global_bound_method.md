@@ -773,15 +773,22 @@ so a voltage cap ``|V_a - V_n|^2 \le v_{\max}^2`` bounds the real and
 imaginary parts of the phase-to-neutral voltage. We obtain the factorization
 from an exact rational ``LDL^\top`` of the stored form and refuse a form that
 is only nearly semidefinite, because rounding can turn an intended ``|x + a
-y| \le 1`` into an indefinite form. The rule covers rows without a linear part
-and with at most 12 variables, which includes the voltage and current caps.
+y| \le 1`` into an indefinite form. The rule covers rows with at most 12
+variables in the form, which includes the voltage and current caps. A row
+with a linear part, ``x^\top Q x + a^\top z \le u`` (a limit relaxed by an
+allowance ``z``), is used once every variable of ``a^\top z`` has a bound, with
+``u - \min_{\text{box}} a^\top z`` in place of ``u``, evaluated in exact
+arithmetic. Each such row is applied once, and the rounds repeat until none
+applies, so a chain of allowances in which one row bounds the allowance of
+the next is followed to its end.
 
 Device coil currents are bounded through their power rows. For a coil current
 ``c = c_1 + j c_2`` and voltage forms ``f = f_1 + j f_2``, the stored rows are
 ``P = f_1 c_1 + f_2 c_2`` and ``Q = \pm(f_2 c_1 - f_1 c_2)``, and Lagrange's
 identity gives ``P^2 + Q^2 = (f_1^2 + f_2^2)(c_1^2 + c_2^2)``, the
 rectangular form of ``|S| = |V|\,|I|``. Bounded ``P`` and ``Q`` together with
-a voltage floor (a matching ``\ge`` row, or fixed source voltages) then give
+a voltage floor (a matching ``\ge`` row, or fixed source voltages; a linear
+part in the floor row is bounded over the box the same way) then give
 ``|c| \le S_{\max} / |V|_{\min}``. We check the identity on the stored
 coefficients rather than assume it from device metadata. Monitored voltage
 magnitudes are handled the same way: a droop input ``u`` defined by
@@ -815,6 +822,15 @@ the proved shift (Section 6). The estimate cannot check the range condition in
 floating point, so it accepts a block only when it is positive definite
 after its rounding allowance and its unboxed coordinates occur in no
 retained affine row, whose elimination error would otherwise grow with them.
+One case needs no floating-point test: a coordinate in no retained affine
+row and in no term of the Lagrangian (no linear term, no curvature entry,
+decided from the stored pattern) has exactly zero reduced gradient and
+curvature, so it contributes nothing whatever its range. Such an inert
+coordinate needs no radius in either method, and the penalty route of
+Section 6 keeps it with a zero radius. A variable a hook adds and leaves
+unused is one. A slack that ends inactive usually is not: an interior-point
+solver leaves a small multiplier on its bound, which is a linear term of the
+Lagrangian.
 
 When a block with an unboxed coordinate is not accepted, the Lagrangian
 bound refuses and names the coordinate. The method then returns the

@@ -717,6 +717,166 @@ end
     end
 end
 
+@testset "Global bound: a binding line current limit in either orientation" begin
+    # radial3_vmax with a 250 A rating on line l12, below the 289 A it
+    # carries at the unconstrained optimum, so the limit binds: the optimum
+    # rises above the stored Gurobi bound of the unconstrained case. Reversing
+    # the line's orientation (bus_from ↔ bus_to with the terminal maps) leaves
+    # the circuit unchanged, so the optimum and every valid bound are the
+    # same; the multiplier of the limit row changes side, which is what this
+    # checks. The estimate is checked against the exact verified bound.
+    function limited(reverse)
+        net = _gb_case("radial3_vmax.json")
+        net["linecode"]["lc12"]["i_max"] = [250.0]
+        if reverse
+            l = net["line"]["l12"]
+            l["bus_from"], l["bus_to"] = l["bus_to"], l["bus_from"]
+            l["terminal_map_from"], l["terminal_map_to"] = l["terminal_map_to"], l["terminal_map_from"]
+        end
+        return net
+    end
+    g = GB_GUROBI["radial3_vmax.json"]
+    gtol = max(GLOBAL_OPTIMALITY_GAP_ATOL, GLOBAL_OPTIMALITY_GAP_RTOL * abs(g))
+    for per_unit in (false, true)
+        bs = map((false, true)) do reverse
+            ctx = _gb_engine(limited(reverse); per_unit)
+            fstar = objective_value(opf_model(ctx))
+            @test fstar > g + gtol                       # the limit binds
+            # Directly: the line carries its rating at the optimum, at both
+            # ends (a series line without shunts).
+            ln = extract_result(ctx)["line"]["l12"]["1"]
+            @test isapprox(ln["cm_fr"], 250.0; rtol=GLOBAL_OPTIMALITY_GAP_RTOL)
+            @test isapprox(ln["cm_to"], 250.0; rtol=GLOBAL_OPTIMALITY_GAP_RTOL)
+            be = BMOPFTools.bound_opf_global_optimum(ctx)
+            bv = BMOPFTools.bound_opf_global_optimum(ctx; method=:verified)
+            @test be.status == :bounded && bv.status == :bounded
+            @test bv.lower_bound <= be.candidate_objective
+            @test isapprox(be.lower_bound, bv.lower_bound;
+                           rtol=GLOBAL_OPTIMALITY_GAP_RTOL, atol=GLOBAL_OPTIMALITY_GAP_ATOL)
+            @test 0 <= be.candidate_gap_relative <= GLOBAL_OPTIMALITY_GAP_RTOL
+            (estimate=be.lower_bound, verified=bv.lower_bound, objective=fstar)
+        end
+        @test isapprox(bs[1].objective, bs[2].objective;
+                       rtol=GLOBAL_OPTIMALITY_GAP_RTOL, atol=GLOBAL_OPTIMALITY_GAP_ATOL)
+        @test isapprox(bs[1].estimate, bs[2].estimate;
+                       rtol=GLOBAL_OPTIMALITY_GAP_RTOL, atol=GLOBAL_OPTIMALITY_GAP_ATOL)
+        @test isapprox(bs[1].verified, bs[2].verified;
+                       rtol=GLOBAL_OPTIMALITY_GAP_RTOL, atol=GLOBAL_OPTIMALITY_GAP_ATOL)
+    end
+end
+
+@testset "Global bound: objectives built after the model" begin
+    # The intake decides by the objective's function type. A term added with
+    # a JuMP nonlinear operator makes the model inapplicable; a quadratic
+    # term and an affine epigraph variable are accepted. The epigraph
+    # variable t ≥ |x| is given an upper bound here: without one it is a
+    # coordinate the box cannot bound.
+    function hooked(kind)
+        ctx = build_opf_model(_gb_case("radial3_vmax.json"); optimizer=Ipopt.Optimizer)
+        m = opf_model(ctx)
+        f0 = objective_function(m)
+        x = first(keys(f0.terms)).a              # a voltage of the cost term
+        if kind == :nonlinear
+            @objective(m, Min, f0 + 1e-3 * exp(x))
+        elseif kind == :quadratic
+            @objective(m, Min, f0 + 1e-3 * x^2)
+        elseif kind in (:epigraph, :open_epigraph)
+            t = kind == :epigraph ? @variable(m, base_name = "hook_t", upper_bound = 1e4) :
+                                    @variable(m, base_name = "hook_t")
+            @constraint(m, t >= x)
+            @constraint(m, t >= -x)
+            @objective(m, Min, f0 + 1e-3 * t)
+        end
+        for (k, v) in SOLVER_TIGHT
+            set_attribute(m, k, v)
+        end
+        optimize_opf!(ctx)
+        return ctx
+    end
+    codes(b) = Set(f.code for f in b.findings)
+    b = BMOPFTools.bound_opf_global_optimum(hooked(:nonlinear))
+    @test b.status == :inapplicable
+    @test b.lower_bound === nothing
+    @test "I.GLOBAL.NOT_APPLICABLE" in codes(b)
+    @test any(r -> r["id"] == "objective" && r["reason"] == "unsupported_objective",
+              b.diagnostics["refusals"])
+    for kind in (:quadratic, :epigraph)
+        ctx = hooked(kind)
+        b = BMOPFTools.bound_opf_global_optimum(ctx)
+        @test b.status == :bounded
+        @test !("I.GLOBAL.NOT_APPLICABLE" in codes(b))
+        @test b.diagnostics["bound_source"] == "lagrangian"
+        # Valid on the hooked objective's own candidate, and tight: both
+        # added terms are convex.
+        @test b.lower_bound <= b.candidate_objective
+        @test b.candidate_gap_relative <= GLOBAL_OPTIMALITY_GAP_RTOL
+    end
+    # Negative: without an upper bound the epigraph variable has no box and a
+    # linear Lagrangian term that is zero only to solver accuracy, so the
+    # Lagrangian bound refuses and names it. What is returned is the
+    # objective's bound over the box, which is valid and loose.
+    b = BMOPFTools.bound_opf_global_optimum(hooked(:open_epigraph))
+    @test "W.GLOBAL.UNBOXED_COORDINATE" in codes(b)
+    f = only(filter(f -> f.code == "W.GLOBAL.UNBOXED_COORDINATE", b.findings))
+    @test "hook_t" in f.detail["variables"]
+    @test b.status == :bounded
+    @test b.diagnostics["bound_source"] == "objective_box"
+    @test b.lower_bound <= b.candidate_objective
+    @test b.candidate_gap_relative > 1                # loose, as stated
+end
+
+@testset "Global bound: inert coordinates need no radius" begin
+    # A variable w added after the build that occurs in no row the bound
+    # keeps and in no term of the Lagrangian contributes exactly zero, so
+    # the bound must equal the bound of the model without it, whatever its
+    # box: wide enough that its radius overflows Float64 (2^1200), not
+    # boxed by its row (2^-1060 w² ≤ 2^1000), or free. The verified bound
+    # (exact arithmetic) is the independent reference. A w with a linear
+    # objective term is not inert: unbounded, the bound is refused.
+    function with_w(kind)
+        ctx = build_opf_model(_gb_case("radial3_vmax.json"); optimizer=Ipopt.Optimizer)
+        m = opf_model(ctx)
+        if kind != :none
+            w = @variable(m, base_name = "w")
+            kind == :wide && @constraint(m, 2.0^-600 * w^2 <= 2.0^600)
+            kind == :open && @constraint(m, 2.0^-1060 * w^2 <= 2.0^1000)
+            kind == :linear && @objective(m, Min, objective_function(m) + 1e-12 * w)
+        end
+        for (k, v) in SOLVER_TIGHT
+            set_attribute(m, k, v)
+        end
+        optimize_opf!(ctx)
+        return ctx
+    end
+    ref = BMOPFTools.bound_opf_global_optimum(with_w(:none))
+    @test ref.diagnostics["inert_coordinates"] == 0
+    for kind in (:wide, :open, :free)
+        ctx = with_w(kind)
+        b = BMOPFTools.bound_opf_global_optimum(ctx)
+        bv = BMOPFTools.bound_opf_global_optimum(ctx; method=:verified)
+        @test b.status == :bounded && bv.status == :bounded
+        @test b.diagnostics["bound_source"] == "lagrangian"
+        @test b.diagnostics["inert_coordinates"] == 1
+        @test isempty(b.findings)
+        @test isapprox(b.lower_bound, ref.lower_bound;
+                       rtol=GLOBAL_OPTIMALITY_GAP_RTOL, atol=GLOBAL_OPTIMALITY_GAP_ATOL)
+        @test isapprox(b.lower_bound, bv.lower_bound;
+                       rtol=GLOBAL_OPTIMALITY_GAP_RTOL, atol=GLOBAL_OPTIMALITY_GAP_ATOL)
+        back = JSON3.read(JSON3.write(BMOPFTools.global_bound_to_dict(b)), Dict{String,Any})
+        @test back["diagnostics"]["inert_coordinates"] == 1
+        # The penalty route keeps such a coordinate with a zero radius.
+        bf = BMOPFTools.bound_opf_global_optimum(ctx; full_space=:always)
+        @test bf.status == :bounded
+        @test bf.diagnostics["elimination"] == "full_space"
+        @test bf.diagnostics["inert_coordinates"] == 1
+        @test isapprox(bf.lower_bound, bv.lower_bound;
+                       rtol=GLOBAL_OPTIMALITY_GAP_RTOL, atol=GLOBAL_OPTIMALITY_GAP_ATOL)
+    end
+    b = BMOPFTools.bound_opf_global_optimum(with_w(:linear))
+    @test b.status == :indeterminate
+    @test "W.GLOBAL.UNBOXED_COORDINATE" in Set(f.code for f in b.findings)
+end
+
 @testset "Global bound: the Ipopt options preset" begin
     # `solve_opf` with the preset closes the gap on both engine cases: the
     # bound in the result agrees with the stored Gurobi bound and lies at or

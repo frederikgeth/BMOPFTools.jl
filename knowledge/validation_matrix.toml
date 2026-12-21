@@ -995,6 +995,45 @@ claim = "agrees"
 execution = "ci"
 
 [[row.evidence.check]]
+id = "global-bound-line-limit-orientation"
+test = "test/global_bound_tests.jl"
+testsets = [
+  "Global bound: a binding line current limit in either orientation",
+  "Global bound: objectives built after the model",
+]
+observable = "on radial3_vmax with a binding 250 A limit on line l12, in SI and per unit: the estimate against the exact verified bound, and the optimum, the estimate and the verified bound with the line's orientation reversed against the original orientation; the optimum above the stored Gurobi bound of the case without the limit, and the line current magnitude at both ends against the 250 A rating; for objectives changed after the build, a nonlinear term refused, a quadratic term and a boxed affine epigraph term accepted with a tight bound, and an epigraph variable without an upper bound refused by the Lagrangian bound (W.GLOBAL.UNBOXED_COORDINATE naming it) with the objective's box bound returned"
+unit = "objective units"
+threshold = "within max(1e-6, 1e-6 relative); relative gap at most 1e-6; line current within 1e-6 relative of the rating; verified bound never above the candidate's objective"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence.check]]
+id = "global-bound-inert-coordinates"
+test = "test/global_bound_tests.jl"
+testsets = ["Global bound: inert coordinates need no radius"]
+observable = "estimate on radial3_vmax with an added variable that occurs in no kept row and no Lagrangian term (box 2^1200, unboxed, free) against the estimate without it and the exact verified bound, by the basis elimination and by the penalty route (full_space = :always); a variable with a linear objective term and no box refused"
+unit = "objective units"
+threshold = "within max(1e-6, 1e-6 relative)"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence.check]]
+id = "global-bound-linear-part-boxes"
+test = "test/global_bound_snapshot_tests.jl"
+testsets = [
+  "Global bound box: quadratic rows with a linear part",
+  "Global bound box: coil-power implication with an allowance on the floor",
+]
+observable = "box of x, y from x² + y² − t ≤ 1 against the closed form √(1 + max t) for boxed and propagated t, a zero right-hand side, an unboxed t and an empty row; a chain of three rows in which each boxes the linear part of the one before (|t| ≤ 3, |x| ≤ 2, |z| ≤ √2); coil-current box √8 from a voltage floor with a boxed allowance, none with an unboxed one"
+unit = "variable units"
+threshold = "contains the closed-form interval and exceeds it by at most GB_BOX_WIDEN_RTOL relative"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence.check]]
 id = "global-bound-ipopt-options"
 test = "test/global_bound_tests.jl"
 testsets = ["Global bound: the Ipopt options preset"]
