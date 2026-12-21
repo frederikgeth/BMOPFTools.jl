@@ -1439,11 +1439,12 @@ global solver is not a routine fallback there.
 ### Larger models
 
 Beyond the ENWL feeders we measured four models from the same draft
-benchmark, at `tol = 1e-10` (2026-12-14; the table with times is under
+benchmark, at `tol = 1e-10` (2026-12-14, the 171,846-variable network again
+on 2026-12-21; the table with times is under
 [Performance](@ref global-bounds-performance)). Two have loads and
 generators only: a 3,410-bus MV/LV feeder with 57,254 variables, and an LV
 network with 171,846 variables. On both the penalty route of Section 6 gives
-the result, with relative gaps of 1.2·10⁻⁸ and 3.2·10⁻⁶. On the first the
+the result, with relative gaps of 1.2·10⁻⁸ and 9.3·10⁻⁶. On the first the
 basis elimination alone leaves 5.9·10⁻⁴; on the second it refuses on its
 workspace. The other two are 3,410-bus feeders with PV, one of them with
 free transformer taps. Their Lagrangians have negative curvature along the
