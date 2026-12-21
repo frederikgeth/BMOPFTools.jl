@@ -10,6 +10,11 @@ Writes ``docs/src/assets/earthing/*.svg``:
 * ``earth_tie_regimes.svg``: the three regimes of an earth point: several
   earths on one conductor (``multi``), earths on separate conductors of one
   island that devices join (``earth_return``), and one earth (``single``).
+* ``neutral_earth_return.svg``: the figure of the section "A neutral tied to
+  its source only through earth". Two feeders from a transformer star point:
+  one whose neutral conductor is bonded to the star point, and one whose
+  neutral is earthed only through electrodes, so the return current reaches
+  the star point only through earth.
 
     python3 scripts/diagrams/generate_earthing_diagrams.py          # write
     python3 scripts/diagrams/generate_earthing_diagrams.py --check  # verify
@@ -100,9 +105,61 @@ def fig_regimes() -> Svg:
     return s
 
 
+def _feeder(s: Svg, x0: float, y: float, bonded: bool) -> None:
+    """A star point at x0 and a neutral past two customers, 300 px wide."""
+    xs = (x0 + 90, x0 + 180, x0 + 270)
+    s.xfmr_oneline(x0, y - 70)
+    s.text(x0, y - 98, "transformer", anchor="middle", size=12)
+    s.line(x0, y - 57, x0, y)
+    s.node(x0, y)
+    s.text(x0 - 10, y + 4, "star point", anchor="end", size=12)
+    s.ground(x0, y + 36)
+    s.line(x0, y, x0, y + 36)
+    if bonded:
+        s.line(x0, y, xs[2], y)
+    else:
+        s.line(xs[0] - 34, y, xs[2], y)
+        s.text((x0 + xs[0] - 34) / 2, y - 8, "no bond", anchor="middle", size=11, color=PAR)
+    for k, x in enumerate(xs):
+        electrode(s, x, y, "R_{%d}" % k, depth=56)
+    s.text(xs[2] + 10, y + 4, "neutral", size=12)
+    # return current entering at the far customer
+    s.line(xs[2], y - 44, xs[2], y - 22, color=VAR)
+    s.arrow(xs[2], y - 18, 90, label="I", color=VAR, offset=(12, -4), anchor="start")
+    if bonded:
+        s.path(f"M {xs[2] - 20} {y - 30} L {x0 + 14} {y - 30}", color=GREEN, width=1.4, dash="5 3")
+        s.arrow(x0 + 14, y - 30, 180, color=GREEN, size=5)
+        s.text((x0 + xs[2]) / 2, y - 38, "most returns in the neutral", color=GREEN,
+               anchor="middle", size=12)
+    else:
+        yg = y + 96
+        s.path(f"M {xs[2] + 16} {y + 72} L {xs[2] + 16} {yg} L {x0 + 16} {yg} L {x0 + 16} {y + 50}",
+               color=GREEN, width=1.4, dash="5 3")
+        s.arrow(x0 + 16, y + 52, 270, color=GREEN, size=5)
+        s.text((x0 + xs[2]) / 2, yg + 22, "all of it returns through earth", color=GREEN,
+               anchor="middle", size=12)
+
+
+def fig_earth_return_only() -> Svg:
+    s = Svg(820, 285, "A neutral tied to its source only through earth",
+            "Two feeders from a transformer star point that is earthed. On the left the "
+            "neutral conductor is bonded to the star point, so a customer's return current "
+            "flows back mostly in the neutral. On the right the neutral conductor is not "
+            "bonded to the star point and is earthed only through electrodes R0, R1 and R2, "
+            "so all of the return current passes through earth to reach the star point.")
+    s.text(200, 26, "bonded: the neutral is tied to its source", anchor="middle",
+           weight="bold", color=INK)
+    s.text(620, 26, "not bonded: the return reaches it only through earth", anchor="middle",
+           weight="bold", color=INK)
+    _feeder(s, 70, 150, bonded=True)
+    _feeder(s, 490, 150, bonded=False)
+    return s
+
+
 FIGURES = {
     "earth_tie_measures.svg": fig_measures,
     "earth_tie_regimes.svg": fig_regimes,
+    "neutral_earth_return.svg": fig_earth_return_only,
 }
 
 
