@@ -32,15 +32,22 @@ function _xfmr_reference_pu(t, subtype)
         # Full winding: both legs in series on the 2·v_nom_to base.
         return (full = zh + (zl1 + zl2) / 4, half = zh + zl1)
     end
-    pu = _xfmr_pu(t, subtype)
-    pu === nothing && return nothing
-    r, x = pu
-    x === nothing && return nothing
-    (full = complex(something(r, 0.0), x), half = nothing)
+    # As the OPF reads them: an absent field is 0 Ω, so one winding's value
+    # alone still counts. The legacy lumped fields are on the wye winding.
+    has(ks) = any(k -> num(k) !== nothing, ks)
+    has(("x_series_from", "x_series_to", "x_series")) || return nothing
+    v0(k) = something(num(k), 0.0)
+    zbf, zbt = vf^2 / S, vt^2 / S
+    zbw = subtype == "wye_delta" ? zbf : zbt
+    r = v0("r_series_from") / zbf + v0("r_series_to") / zbt + v0("r_series") / zbw
+    x = v0("x_series_from") / zbf + v0("x_series_to") / zbt + v0("x_series") / zbw
+    (full = complex(r, x), half = nothing)
 end
 
 # No-load loss implied by the legacy g_no_load at rated voltage (W), or nothing.
+# An explicit no_load_shunt is not compared (it gives nothing).
 function _xfmr_reference_p0(net, t, subtype)
+    haskey(t, "no_load_shunt") && return nothing
     g = get(t, "g_no_load", nothing)
     (g isa Real && !(g isa Bool) && isfinite(g)) || return nothing
     vt = Float64(t["v_nom_to"])
@@ -75,6 +82,10 @@ function _check_transformer_reference(net::Dict{String,Any}, findings::Vector{Fi
     rtol = Float64(get(cfg, "voltage_rtol", 0.03))
     xr_factor = Float64(get(cfg, "xr_band_factor", 2.0))
     loss_tol = Float64(get(cfg, "loss_tolerance", 0.15))
+    isfinite(xr_factor) && xr_factor >= 1 || throw(ArgumentError(
+        "provenance.transformer_reference.xr_band_factor must be at least 1, got $xr_factor"))
+    isfinite(loss_tol) && 0 <= loss_tol < 1 || throw(ArgumentError(
+        "provenance.transformer_reference.loss_tolerance must be in [0, 1), got $loss_tol"))
     by = Dict{String,Any}()
     unmatched = String[]; off_series = String[]; n_checked = 0
     xfmrs = get(net, "transformer", Dict())

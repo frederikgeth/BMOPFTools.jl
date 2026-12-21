@@ -507,7 +507,7 @@ proof of an error. Check the value, its base and the declared region.
 |---|---|---|
 | `W.PROV.XFMR_Z_ATYPICAL` | W | The impedance on the transformer's own rating lies outside the range of the units, widened by the IEC 60076-1 delivery tolerance (±10 % below 10 % impedance, ±7.5 % above). For `center_tap` the full-winding impedance (both legs in series) and, where the units state one, the half-winding impedance are checked separately (`detail["winding"]`). `detail` gives `value_pu`, `band_pu`, `units` and `nearest_unit`. |
 | `W.PROV.XFMR_XR_ATYPICAL` | W | X/R lies outside the range of the units divided and multiplied by `provenance.transformer_reference.xr_band_factor` (default 2). A resistance of zero is not checked. |
-| `W.PROV.XFMR_LOSS_ATYPICAL` | W | The load loss implied by the series resistance at rated current, or the no-load loss implied by `g_no_load` at rated voltage (`detail["loss"]`), exceeds the largest value of the units, scaled to the transformer's rating, by more than `provenance.transformer_reference.loss_tolerance` (default 15 %, the IEC 60076-1 tolerance on a component loss). A loss below the units is not reported: a better unit than the regulation requires is real. |
+| `W.PROV.XFMR_LOSS_ATYPICAL` | W | The load loss implied by the series resistance at rated current, or the no-load loss implied by `g_no_load` at rated voltage (`detail["loss"]`), exceeds the largest value of the units, scaled to the transformer's rating, by more than `provenance.transformer_reference.loss_tolerance` (default 15 %, the IEC 60076-1 tolerance on a component loss). A loss below the units is not reported: a better unit than the regulation requires is real. A transformer with an explicit `no_load_shunt` gets no no-load comparison. |
 | `I.PROV.XFMR_RATING_OFF_SERIES` | I | Transformers whose `s_rating` no compatible unit has; they are judged against the nearest ratings below and above. `detail["transformers"]` lists them. |
 | `I.PROV.XFMR_REFERENCE_UNMATCHED` | I | Transformers that no unit of the region can be compared with, by type, frequency (`meta.frequency`) or rated voltage (`provenance.transformer_reference.voltage_rtol`), or because a voltage or the rating is missing; they are not checked. `detail["reasons"]` gives the reason for each. |
 
@@ -799,6 +799,7 @@ Reason codes of `I.SCENARIO.EXCLUDED` (and of the `ArgumentError` for explicit s
 | | `off_series` | No unit at the transformer's rating and `rating_mismatch = :skip`; pass `:per_unit` to use the nearest rating. |
 | | `unit_incompatible` | The named `unit` differs from the transformer in subtype, frequency or voltages. |
 | | `unit_off_rating` | The named `unit` has another rating and `rating_mismatch = :skip`. |
+| | `unit_states_no_values` | The unit states none of the values of the selected `fields` for this transformer (for example a unit with no losses and `fields = ["leakage", "no_load"]`), so the edit would change nothing. |
 | | `unsupported_load_terminal` | A load at the leaf uses a terminal that is neither a phase nor the neutral. |
 | | `malformed_load` | A load's `p_nom`/`q_nom` do not match its phase count. |
 | | `unequal_load_law` | A load's law or `v_nom` differs between phases, so its phases cannot be merged into one. |

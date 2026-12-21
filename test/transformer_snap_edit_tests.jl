@@ -46,7 +46,9 @@ catch err
     err
 end
 _te_choice(p) = Dict(c["transformer"] => c["unit"] for c in p.selections[1]["choices"])
-_te_fields(p) = Dict((e.component_id, e.field) => e.new_value for e in p.entries
+# Entries name the transformer "<subtype>/<id>"; keyed here by the bare id.
+_te_id(e) = String(last(split(e.component_id, '/')))
+_te_fields(p) = Dict((_te_id(e), e.field) => e.new_value for e in p.entries
                      if e.component_type === :transformer)
 
 @testset "TransformerSnapEdit" begin
@@ -67,7 +69,7 @@ _te_fields(p) = Dict((e.component_id, e.field) => e.new_value for e in p.entries
                           ((region="EU", transformer_ids=["tx", "tx"]), "duplicates"),
                           ((region="EU", transformer_ids=:some), ":all or a vector"),
                           ((transformer_ids=["tx"], unit=Dict("other" => _TE_EU_T1)),
-                           "unit keys must equal transformer_ids"))
+                           "no single_phase"))
             err = bad(; kw...)
             @test err isa ArgumentError && occursin(msg, err.msg)
         end
@@ -196,13 +198,13 @@ _te_fields(p) = Dict((e.component_id, e.field) => e.new_value for e in p.entries
         @test err isa ArgumentError && occursin("unit_off_rating", err.msg) && occursin("per_unit", err.msg)
         p = preview_scenario(r, [TransformerSnapEdit(transformer_ids="tx", unit=_TE_EU_T1, rating_mismatch=:per_unit)])
         @test _te_fields(p)[("tx", "r_series_from")] ≈ 0.5 * (4600 / 400e3) * 1e8 / 500e3 rtol = RTOL_IDENTITY
-        # A regulator is not comparable.
-        reg = _te_net(("delta_wye", "tx", _te_dy(extra=Dict{String,Any}("tap_controls" => Dict{String,Any}()))))
-        why = _TE._unit_inapplicable_reason(reg, "delta_wye", reg["transformer"]["delta_wye"]["tx"])
-        if why !== nothing
-            err = _te_err(() -> preview_scenario(reg, [TransformerSnapEdit(transformer_ids="tx", unit=_TE_EU_T1)]))
-            @test err isa ArgumentError && occursin("not_applicable", err.msg)
-        end
+        # A transformer with no rating cannot be compared with any unit.
+        nr = _te_dy(); delete!(nr, "s_rating")
+        na = _te_net(("delta_wye", "tx", nr))
+        err = _te_err(() -> preview_scenario(na, [TransformerSnapEdit(transformer_ids="tx", unit=_TE_EU_T1)]))
+        @test err isa ArgumentError && occursin("not_applicable", err.msg)
+        p = preview_scenario(na, [TransformerSnapEdit(region="EU", pick=:lowest_uk)])
+        @test only(f for f in p.findings if f.code == "I.SCENARIO.EXCLUDED").detail["reason"] == "not_applicable"
     end
 
     @testset "the unit's set replaces the transformer data" begin
@@ -212,23 +214,31 @@ _te_fields(p) = Dict((e.component_id, e.field) => e.new_value for e in p.entries
         net = _te_net(("delta_wye", "tx", t))
         p = preview_scenario(net, [TransformerSnapEdit(unit=_TE_EU_T1)])
         f = _te_fields(p)
-        for k in ("r_series_from", "r_series_to", "x_series_from", "x_series_to", "g_no_load")
+        for k in ("r_series_from", "r_series_to", "x_series_from", "x_series_to")
             @test f[("tx", k)] isa Real
         end
-        for k in ("r_series", "x_series", "no_load_shunt")
+        # The EU unit states no magnetizing current, so replacing the explicit
+        # no_load_shunt would drop its susceptance: the shunt is kept whole.
+        @test !haskey(f, ("tx", "no_load_shunt")) && !haskey(f, ("tx", "g_no_load"))
+        for k in ("r_series", "x_series")
             @test haskey(f, ("tx", k)) && f[("tx", k)] === nothing    # removed, old value in the entry
         end
-        old = Dict((e.component_id, e.field) => e.old_value for e in p.entries)
+        old = Dict((_te_id(e), e.field) => e.old_value for e in p.entries)
         @test old[("tx", "x_series_from")] == 9.0 && old[("tx", "r_series")] == 0.1
-        # Taps are outside the default fields; the EU unit states no magnetizing
-        # current, so b_no_load is kept with that reason.
-        @test !haskey(f, ("tx", "tap_min")) && !haskey(f, ("tx", "b_no_load"))
+        # Taps are outside the default fields.
+        @test !haskey(f, ("tx", "tap_min"))
         out, _ = apply_scenario(net, [TransformerSnapEdit(unit=_TE_EU_T1)])
         tx = out["transformer"]["delta_wye"]["tx"]
-        @test !haskey(tx, "r_series") && !haskey(tx, "no_load_shunt") && tx["tap_min"] == 0.9
+        @test !haskey(tx, "r_series") && haskey(tx, "no_load_shunt") && tx["tap_min"] == 0.9
         rec = out["meta"]["provenance"]["transformer_snap"]["delta_wye/tx"]
         @test rec["unit"] == _TE_EU_T1 && rec["mode"] == "scenario" && rec["pick"] == "unit"
-        @test haskey(rec["fields_kept"], "b_no_load")
+        @test occursin("no_load_shunt is kept", rec["fields_kept"]["no_load"])
+        # Without a shunt, the unit's no-load loss is written and the missing
+        # magnetizing current is recorded.
+        ns = deepcopy(net); delete!(ns["transformer"]["delta_wye"]["tx"], "no_load_shunt")
+        out, _ = apply_scenario(ns, [TransformerSnapEdit(unit=_TE_EU_T1)])
+        rec = out["meta"]["provenance"]["transformer_snap"]["delta_wye/tx"]
+        @test haskey(out["transformer"]["delta_wye"]["tx"], "g_no_load") && haskey(rec["fields_kept"], "b_no_load")
         @test net["transformer"]["delta_wye"]["tx"]["r_series"] == 0.1   # input untouched
         # fields = ["taps"]: only the tap range (EU unit: ±5 % → 0.95/1.05).
         out, _ = apply_scenario(net, [TransformerSnapEdit(unit=_TE_EU_T1, fields=["taps"])])
@@ -243,6 +253,35 @@ _te_fields(p) = Dict((e.component_id, e.field) => e.new_value for e in p.entries
         @test all(e -> occursin("eu-t1", e.note), m.entries)
         @test all(e -> occursin("not the installed one", e.note),
                   filter(e -> e.component_type === :transformer, m.entries))
+    end
+
+    @testset "review regressions" begin
+        # A unit that states none of the selected values changes nothing: the
+        # AU-WA split-phase units state an impedance but no losses.
+        wa = _te_net(("center_tap", "t1", Dict{String,Any}("bus_from" => "a", "bus_to" => "b",
+            "terminal_map_from" => ["1", "n"], "terminal_map_to" => ["1", "n", "2"],
+            "v_nom_from" => 12700.0, "v_nom_to" => 240.0, "s_rating" => 25e3,
+            "r_series_from" => 1.0, "x_series_from" => 2.0, "r_series_to" => 0.01, "x_series_to" => 0.02)))
+        for pk in (:lowest_uk, :highest_uk)
+            p = preview_scenario(wa, [TransformerSnapEdit(region="AU-WA", pick=pk)])
+            @test isempty(p.entries) && isempty(p.selections[1]["choices"])
+            @test only(f for f in p.findings if f.code == "I.SCENARIO.EXCLUDED").detail["reason"] ==
+                  "unit_states_no_values"
+        end
+        # series as a Symbol is an argument error, not a MethodError.
+        @test_throws ArgumentError TransformerSnapEdit(region="EU", series=:x)
+        # Per-transformer unit keys are compared after resolution.
+        net = _te_net(("delta_wye", "tx", _te_dy()))
+        p = preview_scenario(net, [TransformerSnapEdit(transformer_ids=["delta_wye/tx"], unit=Dict("tx" => _TE_EU_T2))])
+        @test _te_choice(p) == Dict("delta_wye/tx" => _TE_EU_T2)
+        err = _te_err(() -> preview_scenario(net, [TransformerSnapEdit(unit=Dict("tx" => _TE_EU_T1, "delta_wye/tx" => _TE_EU_T2))]))
+        @test err isa ArgumentError && occursin("twice", err.msg)
+        # An id that itself contains "/" is an id.
+        sl = _te_net(("delta_wye", "feeder/tx", _te_dy()))
+        p = preview_scenario(sl, [TransformerSnapEdit(transformer_ids="feeder/tx", unit=_TE_EU_T1)])
+        @test _te_choice(p) == Dict("delta_wye/feeder/tx" => _TE_EU_T1)
+        # Entries name the transformer with its subtype.
+        @test all(e -> startswith(e.component_id, "delta_wye/") || e.component_type === :meta, p.entries)
     end
 
     @testset "center_tap half-winding rule is recorded" begin
@@ -292,7 +331,7 @@ _te_fields(p) = Dict((e.component_id, e.field) => e.new_value for e in p.entries
         row = match(r"\| \[`TransformerSnapEdit`\]\(@ref\)(.*?)\n\n"s, doc)
         @test row !== nothing
         for r in ("not_applicable", "no_match", "ambiguous", "off_series",
-                  "unit_incompatible", "unit_off_rating")
+                  "unit_incompatible", "unit_off_rating", "unit_states_no_values")
             @test row !== nothing && occursin("`$r`", row.captures[1])
             @test !isempty(_TE._reason_hint(TransformerSnapEdit(region="EU"), r))
         end
