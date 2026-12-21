@@ -995,6 +995,17 @@ claim = "agrees"
 execution = "ci"
 
 [[row.evidence.check]]
+id = "global-bound-ipopt-options"
+test = "test/global_bound_tests.jl"
+testsets = ["Global bound: the Ipopt options preset"]
+observable = "on radial3_vmax and fourwire2_vmax, the lower bound in the result of solve_opf(...; global_bound=true) with BMOPFTools.GLOBAL_BOUND_IPOPT_OPTIONS against the stored Gurobi bound, and its relative gap to the candidate; at Ipopt's default options the gap is negative"
+unit = "objective units"
+threshold = "within max(1e-6, 1e-6 relative) of the Gurobi bound; relative gap between 0 and 1e-6"
+origin = "stored_external"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence.check]]
 id = "global-bound-sparse-error-estimate"
 test = "test/global_bound_tests.jl"
 testsets = [
