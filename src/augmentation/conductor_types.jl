@@ -351,7 +351,8 @@ example the solid-round GMR of a steel conductor). A geometry's own
 Where the model declines the AC resistance (single-layer ACSR, steel wires),
 the entry has no `r_ac` and no `temperature_ref`: the engine then takes
 1.02 `r_dc` at 20 °C, and `temperature_C` has no effect unless the geometry
-sets its own `temperature`.
+sets its own `temperature`. A conductor without a temperature coefficient
+gets `r_ac` at 20 °C and `temperature_ref = 20`, whatever `temperature_C` is.
 
 `rating = (table, column)` also sets `i_max` to that published rating; with
 no rating the entry has no current limit. The entry carries no provenance of

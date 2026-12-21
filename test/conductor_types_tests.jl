@@ -295,16 +295,19 @@ _ct_layers(c) = BMOPFTools._strand_layers(c.stranding)
                 # published ones: GMR above, AC resistance below.
                 @test p.gmr === nothing && p.r_ac === nothing
                 o.gmr === nothing || @test pn.gmr > (1 + SINGLE_LAYER_GMR_SHRINK) * o.gmr
-                o.r_ac === nothing || c.alpha_20 === nothing || @test pn.r_ac < o.r_ac
+                # An aluminum-clad core conducts and has a lower temperature
+                # coefficient than the aluminum value assumed for the family
+                # (alpha_acsr_ac), so the bound holds to the publisher
+                # tolerance there: Angling's is 0.7 % above the printed value.
+                slack = c.series == "AU-ACSR-AC" ? PUBLISHER_RAC_RTOL : 0.0
+                o.r_ac === nothing || @test pn.r_ac < (1 + slack) * o.r_ac
                 continue
             end
             if o.gmr !== nothing
                 tol = core && layers == 2 ? PUBLISHED_ACSR2_GMR_RTOL : PUBLISHED_GMR_RTOL
                 @test isapprox(p.gmr, o.gmr; rtol = tol)
             end
-            # Without alpha the derived DC resistance stays at 20 C: no
-            # comparison at the published temperature (AU ACSR/AC).
-            (o.r_ac === nothing || c.alpha_20 === nothing || c.r_dc_20C === nothing) && continue
+            (o.r_ac === nothing || c.r_dc_20C === nothing) && continue
             if core && layers == 3
                 @test p.r_ac === nothing
                 @test pn.r_ac < o.r_ac       # the core loss is not modeled
@@ -381,6 +384,17 @@ _ct_layers(c) = BMOPFTools._strand_layers(c.stranding)
         dog = conductor_wire_data("GB-ACSR-DOG")
         @test !haskey(dog, "gmr") && !haskey(dog, "r_ac") && haskey(dog, "r_dc")
         @test haskey(conductor_wire_data("GB-ACSR-DOG"; core_magnetization = :neglect), "gmr")
+        # Prysmian prints 0.223 ohm/km for ACSR/AC Cricket at 75 C.
+        cricket = conductor_wire_data("AU-ACSR-AC-CRICKET"; temperature_C = 75)
+        @test cricket["temperature_ref"] == 75
+        @test isapprox(cricket["r_ac"], 0.223e-3; rtol = PUBLISHER_RAC_RTOL)
+        # Without a temperature coefficient the resistance stays at 20 C, and
+        # the entry says 20 C, not the temperature asked for.
+        path = joinpath(mktempdir(), "conductors.toml")
+        open(io -> TOML.print(io, _ct_minimal()), path, "w")
+        w20 = conductor_wire_data("X-1"; temperature_C = 20, library = path)
+        w75 = conductor_wire_data("X-1"; temperature_C = 75, library = path)
+        @test w75["temperature_ref"] == 20 && w75["r_ac"] == w20["r_ac"]
     end
 
     if @isdefined(_HAS_ODS) && _HAS_ODS
