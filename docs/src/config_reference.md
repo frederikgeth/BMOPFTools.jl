@@ -237,6 +237,17 @@ The smart-IBR presets are the AS/NZS 4777.2:2020 default response modes; only
 | `augment.transformer_snap.half_winding_rule` | `"unit"` | string | — | How a `center_tap` unit's impedance is split between primary and legs: `unit` reproduces the unit's own half-winding impedance (falling back to `kersting_interlaced`), `kersting_interlaced` uses primary 0.5R + j0.8X and legs R + j0.4X, `rh15_xh20` a half-winding impedance of 1.5R + j2.0X (a manufacturer's rule of thumb with no utility or standard source). | — | `augment_case` |
 | `augment.transformer_snap.treat_zero_as_missing` | `false` | bool | — | Counts an exact zero as absent. An explicit zero leakage otherwise means an ideal unit and is kept. | — | `augment_case` |
 | `augment.transformer_snap.voltage_rtol` | `0.03` | float | 1 | A unit is compatible when both its rated voltages are within this fraction of the transformer's. | — | `augment_case` |
+| `augment.conductor_snap.enabled` | `false` | bool | — | Runs the standard-conductor half of pass 2 of `augment_case`, before the R₁₁ thermal estimate: snap linecodes and `wire_data` entries to the standard conductors their names identify in `region`. | — | `augment_case` |
+| `augment.conductor_snap.region` | `""` | string | — | Region of the standard conductors: a region of `conductor_types`. Required when the pass is enabled; an unknown or empty region is an error. | — | `augment_case` |
+| `augment.conductor_snap.series` | `[]` | array | — | Restricts matching to these series of the region; empty uses every series. | — | `augment_case` |
+| `augment.conductor_snap.rating_table` | `""` | string | — | Rating table whose column `rating` writes, such as `nged_sd8a3`; its stated conditions (and their basis) are recorded with every snapped element. Required when `fields` holds `"rating"`. | — | `augment_case` |
+| `augment.conductor_snap.rating_column` | `""` | string | — | Column of `rating_table`, such as `pre_fault_summer_50C`. Required when `fields` holds `"rating"`; a conductor without a value in it is reported and left alone. | — | `augment_case` |
+| `augment.conductor_snap.mode` | `"fill_missing"` | string | — | `"fill_missing"` writes only absent fields; a wire's resistance fields are written together, and only when it states no resistance. `"replace"` overwrites, and removes a stored `gmr` or `r_ac` the calculation layer declines so the engine's recorded default applies. | — | `augment_case` |
+| `augment.conductor_snap.fields` | `["rating"]` | array | — | Field groups to write: `"rating"` (`i_max`; every conductor of a linecode gets the named conductor's rating) and `"impedance"` (a wire's `r_dc`, `alpha_20`, `radius` and derived `gmr` and `r_ac`; a linecode's impedance depends on its geometry and is never written). A wire's values reach a linecode when `compile_linecodes!` recompiles it. | — | `augment_case` |
+| `augment.conductor_snap.temperature_C` | `75` | float | °C | Conductor temperature at which a written `r_ac` is derived; it is written as the wire's `temperature_ref`. | — | `augment_case` |
+| `augment.conductor_snap.resistance_rtol` | `0.05` | float | 1 | Matching: each conductor's resistance band is widened by this fraction (see `provenance.conductor_reference.resistance_rtol`). | — | `augment_case` |
+| `augment.conductor_snap.temperature_min_C` | `20` | float | °C | Matching: the resistance band starts at the DC resistance at this temperature. | — | `augment_case` |
+| `augment.conductor_snap.temperature_max_C` | `90` | float | °C | Matching: the resistance band ends at the derived AC resistance at this temperature. | — | `augment_case` |
 | `augment.placement.oversupply_ratio` | `1.5` | float | — | Warns when the capacity a placement added exceeds this multiple of the total load active power: Σ generator `p_max` for `add_generators`, Σ IBR `s_max` for `add_ibrs`. Warning threshold only; the recipe sets the sizing. | `W.DER.OVERSUPPLY`, `W.IBR.OVERSUPPLY` | `add_generators`, `add_ibrs` |
 | `augment.smart_ibr.enabled` | `false` | bool | — | `true` fills blank `volt_var`/`volt_watt` sub-objects of IBR control profiles from the region preset. Explicit values are never overwritten. | — | `augment_case` |
 | `augment.smart_ibr.region` | `"Aus_A"` | string | — | Preset to use: a key of `augment.smart_ibr.regions`. | — | `augment_case` |
@@ -901,6 +912,30 @@ fields = ["leakage", "no_load"]  # add "taps" to write the off-circuit range (ma
 half_winding_rule = "unit"       # center_tap: "unit" | "kersting_interlaced" | "rh15_xh20"
 treat_zero_as_missing = false    # true: an exact 0 counts as absent (imports that write 0 placeholders)
 voltage_rtol = 0.03              # rated voltages within 3 % on both windings are compatible
+
+# ---------------------------------------------------------------------------
+# Augmentation: standard conductors  (augmentation/conductor_snap.jl)
+#
+# augment_case pass 2, before the R11 thermal estimate. Each linecode and
+# wire_data entry whose name identifies one standard conductor of `region`
+# (data/conductor_types.toml; see match_conductor_type) receives that
+# conductor's values for the selected `fields`. A snapped rating is the
+# published rating of the named conductor under the rating table's stated
+# conditions, not a measurement of the installed line; the manifest and
+# meta.provenance.conductor_snap record every write. Off by default.
+# ---------------------------------------------------------------------------
+[augment.conductor_snap]
+enabled = false          # opt-in
+region = ""              # required when enabled: "AU-QLD", "US", "GB-NGED", "DE", ...
+series = []              # restrict to these series
+rating_table = ""        # required for "rating": a rating table of the catalogue, e.g. "nged_sd8a3"
+rating_column = ""       # required for "rating": one of its columns, e.g. "pre_fault_summer_50C"
+mode = "fill_missing"    # "fill_missing" (absent fields only) | "replace"
+fields = ["rating"]      # "rating" (i_max); "impedance" (a wire's r_dc, alpha_20, r_ac, gmr, radius)
+temperature_C = 75.0     # conductor temperature of a written r_ac
+resistance_rtol = 0.05   # matching: widen each resistance band by this fraction
+temperature_min_C = 20.0 # matching: the band starts at the DC resistance here ...
+temperature_max_C = 90.0 # ... and ends at the AC resistance here
 
 # ---------------------------------------------------------------------------
 # Augmentation: DER and IBR placement advisories

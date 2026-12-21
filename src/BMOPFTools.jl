@@ -4927,7 +4927,8 @@ export load_law_preset, load_law_presets
 export transformer_unit, transformer_units, match_transformer_unit, transformer_unit_parameters,
        TransformerSnapEdit
 export conductor_type, conductor_types, conductor_ratings, conductor_wire_data,
-       conductor_parameters, stranded_conductor_parameters, match_conductor_type
+       conductor_parameters, stranded_conductor_parameters, match_conductor_type,
+       ConductorSnapEdit
 export render_scenario, clear_scenario_provenance
 export diagnose_infeasibility
 export merge_series_lines, remove_dangling_lines

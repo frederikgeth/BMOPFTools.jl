@@ -153,6 +153,7 @@ exported = [
     "match_transformer_unit",
     "transformer_unit_parameters",
     "TransformerSnapEdit",
+    "ConductorSnapEdit",
     "conductor_parameters",
     "conductor_ratings",
     "conductor_type",

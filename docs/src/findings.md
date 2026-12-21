@@ -823,6 +823,11 @@ Reason codes of `I.SCENARIO.EXCLUDED` (and of the `ArgumentError` for explicit s
 | | `ambiguous` | `pick = :match` found units with different parameters (pass `series` or `mounting`, or use a bracketing pick), or the rating lies equally far from two of the series' ratings. |
 | | `off_series` | No unit at the transformer's rating and `rating_mismatch = :skip`; pass `:per_unit` to use the nearest rating. |
 | | `unit_incompatible` | The named `unit` differs from the transformer in subtype, frequency or voltages. |
+| [`ConductorSnapEdit`](@ref) | `unnamed` | The element's id and `name` carry no code of a standard conductor of `region`; pass `conductor`. |
+| | `ambiguous` | The name identifies several conductors that the resistance does not separate; pass `series` or `conductor`. |
+| | `inconsistent` | The name identifies a conductor whose resistance band holds none of the element's resistances; check the data, or pass `conductor`. |
+| | `no_rating` | The conductor has no value in the chosen rating column. |
+| | `no_values` | The conductor supplies none of the selected fields. |
 | | `unit_off_rating` | The named `unit` has another rating and `rating_mismatch = :skip`. |
 | | `unit_states_no_values` | The unit states none of the values of the selected `fields` for this transformer (for example a unit with no losses and `fields = ["leakage", "no_load"]`), so the edit would change nothing. |
 | | `unsupported_load_terminal` | A load at the leaf uses a terminal that is neither a phase nor the neutral. |

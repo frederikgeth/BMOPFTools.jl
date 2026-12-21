@@ -1003,6 +1003,77 @@
             }
           }
         },
+        "conductor_snap": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false,
+              "description": "Runs the standard-conductor half of pass 2 of `augment_case`, before the R₁₁ thermal estimate: snap linecodes and `wire_data` entries to the standard conductors their names identify in `region`."
+            },
+            "region": {
+              "type": "string",
+              "default": "",
+              "description": "Region of the standard conductors: a region of `conductor_types`. Required when the pass is enabled; an unknown or empty region is an error."
+            },
+            "series": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "default": ""
+              },
+              "default": [],
+              "description": "Restricts matching to these series of the region; empty uses every series."
+            },
+            "rating_table": {
+              "type": "string",
+              "default": "",
+              "description": "Rating table whose column `rating` writes, such as `nged_sd8a3`; its stated conditions (and their basis) are recorded with every snapped element. Required when `fields` holds `\"rating\"`."
+            },
+            "rating_column": {
+              "type": "string",
+              "default": "",
+              "description": "Column of `rating_table`, such as `pre_fault_summer_50C`. Required when `fields` holds `\"rating\"`; a conductor without a value in it is reported and left alone."
+            },
+            "mode": {
+              "type": "string",
+              "default": "fill_missing",
+              "description": "`\"fill_missing\"` writes only absent fields; a wire's resistance fields are written together, and only when it states no resistance. `\"replace\"` overwrites, and removes a stored `gmr` or `r_ac` the calculation layer declines so the engine's recorded default applies."
+            },
+            "fields": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "default": "rating"
+              },
+              "default": [
+                "rating"
+              ],
+              "description": "Field groups to write: `\"rating\"` (`i_max`; every conductor of a linecode gets the named conductor's rating) and `\"impedance\"` (a wire's `r_dc`, `alpha_20`, `radius` and derived `gmr` and `r_ac`; a linecode's impedance depends on its geometry and is never written). A wire's values reach a linecode when `compile_linecodes!` recompiles it."
+            },
+            "temperature_C": {
+              "type": "number",
+              "default": 75.0,
+              "description": "Conductor temperature at which a written `r_ac` is derived; it is written as the wire's `temperature_ref`."
+            },
+            "resistance_rtol": {
+              "type": "number",
+              "default": 0.05,
+              "description": "Matching: each conductor's resistance band is widened by this fraction (see `provenance.conductor_reference.resistance_rtol`)."
+            },
+            "temperature_min_C": {
+              "type": "number",
+              "default": 20.0,
+              "description": "Matching: the resistance band starts at the DC resistance at this temperature."
+            },
+            "temperature_max_C": {
+              "type": "number",
+              "default": 90.0,
+              "description": "Matching: the resistance band ends at the derived AC resistance at this temperature."
+            }
+          }
+        },
         "placement": {
           "type": "object",
           "additionalProperties": false,

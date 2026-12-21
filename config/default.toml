@@ -506,6 +506,30 @@ treat_zero_as_missing = false    # true: an exact 0 counts as absent (imports th
 voltage_rtol = 0.03              # rated voltages within 3 % on both windings are compatible
 
 # ---------------------------------------------------------------------------
+# Augmentation: standard conductors  (augmentation/conductor_snap.jl)
+#
+# augment_case pass 2, before the R11 thermal estimate. Each linecode and
+# wire_data entry whose name identifies one standard conductor of `region`
+# (data/conductor_types.toml; see match_conductor_type) receives that
+# conductor's values for the selected `fields`. A snapped rating is the
+# published rating of the named conductor under the rating table's stated
+# conditions, not a measurement of the installed line; the manifest and
+# meta.provenance.conductor_snap record every write. Off by default.
+# ---------------------------------------------------------------------------
+[augment.conductor_snap]
+enabled = false          # opt-in
+region = ""              # required when enabled: "AU-QLD", "US", "GB-NGED", "DE", ...
+series = []              # restrict to these series
+rating_table = ""        # required for "rating": a rating table of the catalogue, e.g. "nged_sd8a3"
+rating_column = ""       # required for "rating": one of its columns, e.g. "pre_fault_summer_50C"
+mode = "fill_missing"    # "fill_missing" (absent fields only) | "replace"
+fields = ["rating"]      # "rating" (i_max); "impedance" (a wire's r_dc, alpha_20, r_ac, gmr, radius)
+temperature_C = 75.0     # conductor temperature of a written r_ac
+resistance_rtol = 0.05   # matching: widen each resistance band by this fraction
+temperature_min_C = 20.0 # matching: the band starts at the DC resistance here ...
+temperature_max_C = 90.0 # ... and ends at the AC resistance here
+
+# ---------------------------------------------------------------------------
 # Augmentation: DER and IBR placement advisories
 # (augmentation/der_placement.jl, augmentation/ibr_placement.jl)
 #

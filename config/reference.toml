@@ -818,6 +818,73 @@ unit = ""
 findings = ["W.DER.OVERSUPPLY", "W.IBR.OVERSUPPLY"]
 used_by = ["add_generators", "add_ibrs"]
 
+["augment.conductor_snap.enabled"]
+effect = "Runs the standard-conductor half of pass 2 of `augment_case`, before the R₁₁ thermal estimate: snap linecodes and `wire_data` entries to the standard conductors their names identify in `region`."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+["augment.conductor_snap.region"]
+effect = "Region of the standard conductors: a region of `conductor_types`. Required when the pass is enabled; an unknown or empty region is an error."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+["augment.conductor_snap.series"]
+effect = "Restricts matching to these series of the region; empty uses every series."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+items = "string"
+
+["augment.conductor_snap.rating_table"]
+effect = "Rating table whose column `rating` writes, such as `nged_sd8a3`; its stated conditions (and their basis) are recorded with every snapped element. Required when `fields` holds `\"rating\"`."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+["augment.conductor_snap.rating_column"]
+effect = "Column of `rating_table`, such as `pre_fault_summer_50C`. Required when `fields` holds `\"rating\"`; a conductor without a value in it is reported and left alone."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+["augment.conductor_snap.mode"]
+effect = "`\"fill_missing\"` writes only absent fields; a wire's resistance fields are written together, and only when it states no resistance. `\"replace\"` overwrites, and removes a stored `gmr` or `r_ac` the calculation layer declines so the engine's recorded default applies."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+["augment.conductor_snap.fields"]
+effect = "Field groups to write: `\"rating\"` (`i_max`; every conductor of a linecode gets the named conductor's rating) and `\"impedance\"` (a wire's `r_dc`, `alpha_20`, `radius` and derived `gmr` and `r_ac`; a linecode's impedance depends on its geometry and is never written). A wire's values reach a linecode when `compile_linecodes!` recompiles it."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+["augment.conductor_snap.temperature_C"]
+effect = "Conductor temperature at which a written `r_ac` is derived; it is written as the wire's `temperature_ref`."
+unit = "°C"
+findings = []
+used_by = ["augment_case"]
+
+["augment.conductor_snap.resistance_rtol"]
+effect = "Matching: each conductor's resistance band is widened by this fraction (see `provenance.conductor_reference.resistance_rtol`)."
+unit = "1"
+findings = []
+used_by = ["augment_case"]
+
+["augment.conductor_snap.temperature_min_C"]
+effect = "Matching: the resistance band starts at the DC resistance at this temperature."
+unit = "°C"
+findings = []
+used_by = ["augment_case"]
+
+["augment.conductor_snap.temperature_max_C"]
+effect = "Matching: the resistance band ends at the derived AC resistance at this temperature."
+unit = "°C"
+findings = []
+used_by = ["augment_case"]
+
 ["augment.transformer_snap.enabled"]
 effect = "Runs pass 7 of `augment_case`: snap transformers to the reference units of `region`."
 unit = ""
