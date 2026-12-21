@@ -7,7 +7,8 @@ Output: docs/src/transformer_unit_reference.md.
     python3 scripts/generate_transformer_unit_reference.py --write
     python3 scripts/generate_transformer_unit_reference.py --check   # CI: fail when stale
 
-The check also fails when a unit's provenance names a source or assumption
+The check also fails when the page would contain an underscore that Markdown
+reads as emphasis, when a unit's provenance names a source or assumption
 that the file does not define, or when a defined source or assumption is used
 by no unit.
 """
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -61,6 +63,25 @@ def basis_link(ref: str) -> str:
     return f"[`{key}`](@ref {'src' if kind == 'source' else 'asm'}-{key.replace('_', '-')})"
 
 
+# Free text from the data file: a source or assumption key becomes a link to
+# its entry, and any other token with an underscore (a file path, an
+# identifier) is set in code, so Markdown does not read the underscore as
+# emphasis.
+def prose(text: str, data) -> str:
+    keys = {**{k: "source" for k in data["sources"]},
+            **{k: "assumption" for k in data["assumptions"]}}
+    def repl(m):
+        tok = m.group(0)
+        core = tok.rstrip(".,;:)")
+        tail = tok[len(core):]
+        if core in keys:
+            return basis_link(f"{keys[core]}:{core}") + tail
+        return f"`{core}`{tail}"
+    parts = re.split(r"(`[^`]*`|<[^>]*>)", text)
+    return "".join(p if i % 2 else re.sub(r"[\w./-]*[A-Za-z0-9]_[\w./-]*", repl, p)
+                   for i, p in enumerate(parts))
+
+
 def check_refs(data) -> list[str]:
     errors = []
     used = {"source": set(), "assumption": set()}
@@ -82,8 +103,8 @@ def check_refs(data) -> list[str]:
     return errors
 
 
-def series_section(series, units) -> list[str]:
-    out = [f"### {series['id']}", "", series["description"], ""]
+def series_section(series, units, data) -> list[str]:
+    out = [f"### {series['id']}", "", prose(series["description"], data), ""]
     three = all(u["phases"] == 3 for u in units)
     head = ["Unit", "kVA", "kV", "Group" if three else "Group or secondary", "uk (%)",
             "P0 (W)", "Pk (W)", "X/R", "I0 (%)", "Taps", "Mounting"]
@@ -187,19 +208,19 @@ def render(data) -> str:
         "",
     ]
     for s in data["series"]:
-        out += series_section(s, units_by_series.get(s["id"], []))
+        out += series_section(s, units_by_series.get(s["id"], []), data)
 
     out += ["## Sources", ""]
     for key, s in data["sources"].items():
         out += [f'### [`{key}`](@id src-{key.replace("_", "-")})', "",
                 f"Grade {s['grade']}. {s['citation']}."
-                + (f" <{s['url']}>" if "url" in s else ""), "", s["note"], ""]
+                + (f" <{s['url']}>" if "url" in s else ""), "", prose(s["note"], data), ""]
     out += ["## Assumptions", "",
             "Each assumption stands until a source replaces it; its basis says "
             "which source would.", ""]
     for key, a in data["assumptions"].items():
         out += [f'### [`{key}`](@id asm-{key.replace("_", "-")})', "",
-                a["statement"], "", f"Basis: {a['basis']}", ""]
+                prose(a["statement"], data), "", f"Basis: {prose(a['basis'], data)}", ""]
     out += [
         "## Not covered",
         "",
@@ -217,6 +238,23 @@ def render(data) -> str:
     return "\n".join(out)
 
 
+# Lines of prose (outside code, math, links' targets, HTML comments and image
+# lines) with a bare word-internal underscore, which Markdown would read as
+# emphasis; the docs build rejects them (docs/rendered_markup.jl).
+def bare_underscores(text: str) -> list[str]:
+    bad, fenced = [], False
+    for n, line in enumerate(text.splitlines(), 1):
+        if line.startswith("```"):
+            fenced = not fenced
+            continue
+        if fenced or line.startswith(("<!--", "     ", "![")) or line.startswith("#"):
+            continue
+        plain = re.sub(r"``[^`]*``|`[^`]*`|\(@[^)]*\)|<[^>]*>", "", line)
+        if re.search(r"[A-Za-z0-9]_[A-Za-z0-9]", plain):
+            bad.append(f"line {n}: bare underscore in prose: {line[:80]}")
+    return bad
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     g = ap.add_mutually_exclusive_group(required=True)
@@ -225,9 +263,10 @@ def main() -> int:
     args = ap.parse_args()
     data = tomllib.loads(DATA.read_text())
     errors = check_refs(data)
+    text = render(data)
+    errors += bare_underscores(text)
     for e in errors:
         print(e, file=sys.stderr)
-    text = render(data)
     if args.check:
         if not PAGE.is_file() or PAGE.read_text() != text:
             print(f"stale: {PAGE.relative_to(ROOT)}; run with --write", file=sys.stderr)
