@@ -7,7 +7,7 @@
 # - the nameplate tests a manufacturer runs, simulated on the primitive
 #   admittance the package builds for the snapped record: the short-circuit
 #   test must return uk with resistance Pk/S, the open-circuit test P0 and
-#   I0·S, and for a center-tap unit the half-winding test the unit's stated
+#   an apparent power I0·S, and for a center-tap unit the half-winding test the unit's stated
 #   half-winding impedance;
 # - OpenDSS's own Transformer YPrim for a deck written directly from the
 #   published values (gated on OpenDSSDirect).
@@ -75,7 +75,7 @@ function _ts_snap(net; kw...)
 end
 
 const EU400 = "EU-548-T1-3P-Dyn-400V-400kVA"      # uk 4 %, Pk 4600 W, P0 430 W, taps ±5 %
-const QLD315 = "AU-QLD-3P-Dyn11-433V-315kVA"      # uk 4 %, Pk 3900 W, P0 360 W, i0 0.8 %
+const QLD315 = "AU-QLD-3P-Dyn11-433V-315kVA"      # uk 4 %, Pk 4460 W, P0 412 W, i0 0.8 %
 const NA25 = "NA-1P-CT-OH-120-240V-25kVA"         # uk 1.40 %, uk_half 1.92 %, Pk 227 W, P0 76 W
 
 @testset "Reference unit parameters" begin
@@ -92,12 +92,13 @@ const NA25 = "NA-1P-CT-OH-120-240V-25kVA"         # uk 1.40 %, uk_half 1.92 %, P
         @test f["x_series_to"] ≈ x / 2 * 0.4 rtol=RTOL_IDENTITY
         # Wye-side per-phase conductance: 430 W = 3·g·(400/√3)², g = 3·430/400².
         @test f["g_no_load"] ≈ 3 * 430 / 400^2 rtol=RTOL_IDENTITY
-        @test !haskey(f, "b_no_load")          # EU 548/2014 states no magnetizing current
+        @test !haskey(f, "b_no_load")          # EU 548/2014 states no no-load current
         @test f["tap_min"] ≈ 0.95 rtol=RTOL_IDENTITY
         @test f["tap_max"] ≈ 1.05 rtol=RTOL_IDENTITY
-        # Magnetizing current: Q0 = 0.008·315e3 = 3·|b|·(433/√3)².
+        # No-load current 0.8 % with a loss component 412/315e3 = 0.131 %: the
+        # reactive part is √(0.008² − (412/315e3)²), and Q0 = 3·|b|·(433/√3)².
         q = transformer_unit_parameters(QLD315, _ts_dy(S=315e3, vf=11000.0, vt=433.0), "delta_wye").fields
-        @test q["b_no_load"] ≈ -0.008 * 315e3 * 3 / 433^2 rtol=RTOL_IDENTITY
+        @test q["b_no_load"] ≈ -sqrt(0.008^2 - (412 / 315e3)^2) * 315e3 * 3 / 433^2 rtol=RTOL_IDENTITY
         # A record passed directly gives the same as its id.
         @test transformer_unit_parameters(transformer_unit(EU400), _ts_dy(), "delta_wye").fields == f
     end
@@ -105,7 +106,7 @@ const NA25 = "NA-1P-CT-OH-120-240V-25kVA"         # uk 1.40 %, uk_half 1.92 %, P
     @testset "nameplate tests on the snapped primitive" begin
         a = cis(-2pi / 3)
         for (id, S, vf, vt, r, uk, p0, i0) in ((EU400, 400e3, 10000.0, 400.0, 4600 / 400e3, 0.04, 430.0, 0.0),
-                                                (QLD315, 315e3, 11000.0, 433.0, 3900 / 315e3, 0.04, 360.0, 0.008))
+                                                (QLD315, 315e3, 11000.0, 433.0, 4460 / 315e3, 0.04, 412.0, 0.008))
             t = _ts_dy(S=S, vf=vf, vt=vt)
             merge!(t, transformer_unit_parameters(id, t, "delta_wye").fields)
             nodes, Y = _TS.transformer_yprim(t, "delta_wye")
@@ -124,8 +125,11 @@ const NA25 = "NA-1P-CT-OH-120-240V-25kVA"         # uk 1.40 %, uk_half 1.92 %, P
                 _ts_node("lv", "3") => v * a^2, _ts_node("lv", "n") => 0, _ts_node("hv", "1") => 0)
             s0 = _ts_power(oc, _ts_terminal(nodes, Y, oc))
             @test real(s0) ≈ p0 rtol=TERMINAL_TEST_RTOL
+            # The no-load current times the rated voltage is the apparent
+            # power of the test, |S0| = I0·S; with no stated current only the
+            # loss flows.
             i0 == 0 ? (@test abs(imag(s0)) <= TERMINAL_TEST_RTOL * p0) :
-                      (@test imag(s0) ≈ i0 * S rtol=TERMINAL_TEST_RTOL)
+                      (@test abs(s0) ≈ i0 * S rtol=TERMINAL_TEST_RTOL)
         end
     end
 
@@ -303,7 +307,7 @@ end
         @test rec["status"] == "snapped" && rec["unit"] == EU400 && rec["region"] == "EU"
         @test rec["mode"] == "fill_missing" && rec["rating_transfer"] === false
         @test rec["half_winding_rule"] === nothing
-        @test rec["fields_kept"] == Dict("b_no_load" => "the unit states no magnetizing current")
+        @test rec["fields_kept"] == Dict("b_no_load" => "the unit states no no-load current")
         @test rec["basis"]["pk_W"] == "source:eu_548_2014"
         @test rec["basis"]["uk_percent"] == "assumption:eu_customary_uk"
         # The manifest serializes.

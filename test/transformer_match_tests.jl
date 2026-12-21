@@ -3,7 +3,8 @@
 #
 # Expected bands and values are computed by hand in the comments from the
 # source values of data/transformer_types.toml (the Energex impedance ladder,
-# the EU 548/2014 tables, the Snohomish PUD impedances) and the IEC 60076-1
+# the EU 548/2014 tables, the AS 2374.1.2 MEPS efficiencies, the Snohomish PUD
+# impedances) and the IEC 60076-1
 # tolerances, not read back from the code under test.
 
 using Test
@@ -14,7 +15,7 @@ const _TM = BMOPFTools
 
 # A delta_wye unit whose leakage is `uk` with resistance `r` (per unit of S),
 # split equally between the windings on their own bases.
-function _tm_dy(; S=315e3, vf=11000.0, vt=433.0, r=3900 / 315e3, uk=0.04, x=nothing,
+function _tm_dy(; S=315e3, vf=11000.0, vt=433.0, r=4460 / 315e3, uk=0.04, x=nothing,
                 extra=Dict{String,Any}())
     x === nothing && (x = sqrt(uk^2 - r^2))
     zbf, zbt = vf^2 / S, vt^2 / S
@@ -230,6 +231,27 @@ const HAND_SIXFIG_RTOL = 1e-5
     end
 end
 
+@testset "Reference transformer unit matching: tolerance boundary and shared pool" begin
+    # 433 V against a 420 V record deviates by 433/420 − 1 = 3.095 %.
+    net = _tm_net("delta_wye", _tm_dy(; vt=420.0))
+    @test match_transformer_unit(net, "delta_wye", "tx"; region = "AU-QLD", voltage_rtol = 0.031).status == :matched
+    @test match_transformer_unit(net, "delta_wye", "tx"; region = "AU-QLD", voltage_rtol = 0.0309).status == :no_match
+    # A pool built once for a loop gives the answer of a fresh match, and the
+    # same record for a second transformer with the same rating and voltages.
+    net = _tm_net("delta_wye", _tm_dy())
+    t = net["transformer"]["delta_wye"]["tx"]
+    pool = _TM._unit_pool(; region = "AU-QLD")
+    a = _TM._match_unit(net, "delta_wye", "tx", t; pool)
+    fresh = match_transformer_unit(net, "delta_wye", "tx"; region = "AU-QLD")
+    @test (a.status, a.unit, a.rating_transfer) == (fresh.status, fresh.unit, fresh.rating_transfer)
+    @test a.unit == "AU-QLD-3P-Dyn11-433V-315kVA"
+    @test _TM._match_unit(net, "delta_wye", "other", copy(t); pool) === a
+    # A different rating is not served from the first one's record.
+    t2 = copy(t); t2["s_rating"] = 500e3
+    @test _TM._match_unit(net, "delta_wye", "big", t2; pool).unit == "AU-QLD-3P-Dyn11-433V-500kVA"
+    @test_throws ArgumentError _TM._unit_pool(; region = "Mars")
+end
+
 @testset "Reference transformer unit check (analyze)" begin
     @testset "skipped without a region" begin
         f, res = _tm_check(_tm_net("delta_wye", _tm_dy(; x=0.5)))
@@ -244,11 +266,38 @@ end
         @test isempty(f) && res["n_checked"] == 1
         @test rec["z_full_band_pu"] ≈ [0.036, 0.044] rtol=RTOL_IDENTITY
         @test rec["band_units"] == ["AU-QLD-3P-Dyn11-433V-315kVA"]
-        r = 3900 / 315e3
-        for (uk, flagged) in ((0.0439, false), (0.0441, true), (0.0361, false), (0.0359, true))
+        r = 4460 / 315e3
+        # Outside the band a value is listed (INFO); the warning starts a factor
+        # of 1.5 further out: above 4.40 % × 1.5 = 6.60 % and below
+        # 3.60 % / 1.5 = 2.40 %.
+        for (uk, code) in ((0.0439, nothing), (0.0441, "I.PROV.XFMR_Z_OFF_REFERENCE"),
+                           (0.0361, nothing), (0.0359, "I.PROV.XFMR_Z_OFF_REFERENCE"),
+                           (0.0659, "I.PROV.XFMR_Z_OFF_REFERENCE"), (0.0661, "W.PROV.XFMR_Z_ATYPICAL"),
+                           (0.0241, "I.PROV.XFMR_Z_OFF_REFERENCE"), (0.0239, "W.PROV.XFMR_Z_ATYPICAL"))
             f, _ = _tm_check(_tm_net("delta_wye", _tm_dy(; uk)); region = "AU-QLD")
-            @test ("W.PROV.XFMR_Z_ATYPICAL" in _tm_codes(f)) == flagged
+            z = filter(c -> occursin("XFMR_Z_", c), _tm_codes(f))
+            @test z == (code === nothing ? String[] : [code])
         end
+        # The wrong-base errors the warning is for: 4 % entered on a base that
+        # is off by √3 either way.
+        for uk in (0.04 * sqrt(3), 0.04 / sqrt(3))
+            f, _ = _tm_check(_tm_net("delta_wye", _tm_dy(; uk)); region = "AU-QLD")
+            @test "W.PROV.XFMR_Z_ATYPICAL" in _tm_codes(f)
+        end
+        # The listing is one INFO with the value and the band of each transformer.
+        f, _ = _tm_check(_tm_net("delta_wye", _tm_dy(; uk=0.05)); region = "AU-QLD")
+        info = only(filter(x -> x.code == "I.PROV.XFMR_Z_OFF_REFERENCE", f))
+        @test info.severity == _TM.INFO && info.component_id === nothing
+        row = only(info.detail["transformers"])
+        @test row["transformer"] == "delta_wye/tx" && row["winding"] == "full"
+        @test row["value_pu"] ≈ 0.05 rtol=RTOL_IDENTITY
+        @test row["band_pu"] ≈ [0.036, 0.044] rtol=RTOL_IDENTITY
+        # The factor is configurable; 1 restores a warning at the band itself.
+        f, _ = _tm_check(_tm_net("delta_wye", _tm_dy(; uk=0.05)); region = "AU-QLD", z_band_factor = 1.0)
+        @test "W.PROV.XFMR_Z_ATYPICAL" in _tm_codes(f)
+        @test !("I.PROV.XFMR_Z_OFF_REFERENCE" in _tm_codes(f))
+        @test_throws ArgumentError _tm_check(_tm_net("delta_wye", _tm_dy()); region = "AU-QLD",
+                                             z_band_factor = 0.9)
         f, _ = _tm_check(_tm_net("delta_wye", _tm_dy(; uk=0.07)); region = "AU-QLD")
         w = only(filter(x -> x.code == "W.PROV.XFMR_Z_ATYPICAL", f))
         @test w.severity == _TM.WARNING && w.component_id == "tx"
@@ -262,16 +311,16 @@ end
         f, res = _tm_check(_tm_net("delta_wye", t); region = "AU-QLD")
         @test isempty(f) && !haskey(res["by_transformer"]["delta_wye/tx"], "z_full_pu")
         # One winding's fields alone are read as the OPF reads them, the other
-        # side at 0 Ω: r = 1.2381 %/2 and x = 3.8036 %/2 here, |z| = 2.00 %.
+        # side at 0 Ω: r = 1.4159 %/2 and x = 3.7410 %/2 here, |z| = 2.00 %.
         t = _tm_dy(); delete!(t, "x_series_to"); delete!(t, "r_series_to")
         f, res = _tm_check(_tm_net("delta_wye", t); region = "AU-QLD")
         @test res["by_transformer"]["delta_wye/tx"]["z_full_pu"] ≈ 0.02 rtol=RTOL_IDENTITY
         @test "W.PROV.XFMR_Z_ATYPICAL" in _tm_codes(f)
         # Only one side's resistance: X/R uses the resistance that is there,
-        # x/r = 3.8036/(1.2381/2), where reading r as absent left it unchecked.
+        # x/r = 3.7410/(1.4159/2), where reading r as absent left it unchecked.
         t = _tm_dy(); delete!(t, "r_series_to")
         f, res = _tm_check(_tm_net("delta_wye", t); region = "AU-QLD")
-        @test res["by_transformer"]["delta_wye/tx"]["xr"] ≈ 2 * 3.80357 / 1.23810 rtol=HAND_SIXFIG_RTOL
+        @test res["by_transformer"]["delta_wye/tx"]["xr"] ≈ 2 * 3.74103 / 1.41587 rtol=HAND_SIXFIG_RTOL
         # The legacy lumped wye-side form is read on the wye base (433²/315e3 Ω).
         t = _tm_dy(); foreach(k -> delete!(t, k), ("r_series_from", "x_series_from", "r_series_to", "x_series_to"))
         t["r_series"] = r * 433^2 / 315e3; t["x_series"] = sqrt(0.04^2 - r^2) * 433^2 / 315e3
@@ -281,12 +330,12 @@ end
     end
 
     @testset "X/R band" begin
-        # AU-QLD 315 kVA: r = 3900/315000 = 1.2381 %, x = √(4² − 1.2381²) = 3.8036 %,
-        # X/R = 3.0721; band 3.0721/2 to 3.0721·2.
+        # AU-QLD 315 kVA: r = 4460/315000 = 1.4159 %, x = √(4² − 1.4159²) = 3.7410 %,
+        # X/R = 2.6422; band 2.6422/2 to 2.6422·2, 1.3211 to 5.2844.
         f, res = _tm_check(_tm_net("delta_wye", _tm_dy()); region = "AU-QLD")
-        @test res["by_transformer"]["delta_wye/tx"]["xr_band"] ≈ [1.53606, 6.14422] rtol=HAND_SIXFIG_RTOL
-        for (r, flagged) in ((0.04 / sqrt(1 + 6.0^2), false), (0.04 / sqrt(1 + 6.3^2), true),
-                             (0.04 / sqrt(1 + 1.6^2), false), (0.04 / sqrt(1 + 1.5^2), true))
+        @test res["by_transformer"]["delta_wye/tx"]["xr_band"] ≈ [1.32110, 5.28441] rtol=HAND_SIXFIG_RTOL
+        for (r, flagged) in ((0.04 / sqrt(1 + 5.2^2), false), (0.04 / sqrt(1 + 5.4^2), true),
+                             (0.04 / sqrt(1 + 1.35^2), false), (0.04 / sqrt(1 + 1.3^2), true))
             f, _ = _tm_check(_tm_net("delta_wye", _tm_dy(; r)); region = "AU-QLD")
             @test ("W.PROV.XFMR_XR_ATYPICAL" in _tm_codes(f)) == flagged
         end
@@ -294,23 +343,23 @@ end
         f, res = _tm_check(_tm_net("delta_wye", _tm_dy(; r=0.0)); region = "AU-QLD")
         @test !("W.PROV.XFMR_XR_ATYPICAL" in _tm_codes(f))
         @test !haskey(res["by_transformer"]["delta_wye/tx"], "xr")
-        # The factor is configurable.
-        f, _ = _tm_check(_tm_net("delta_wye", _tm_dy(; r=0.04 / sqrt(1 + 6.0^2))); region = "AU-QLD",
+        # The factor is configurable: X/R 5.2 is above 2.6422 · 1.5 = 3.9633.
+        f, _ = _tm_check(_tm_net("delta_wye", _tm_dy(; r=0.04 / sqrt(1 + 5.2^2))); region = "AU-QLD",
                          xr_band_factor = 1.5)
         @test "W.PROV.XFMR_XR_ATYPICAL" in _tm_codes(f)
     end
 
     @testset "loss limits" begin
-        # Load loss: 3900 W · 1.15 = 4485 W.
-        for (pk, flagged) in ((4480.0, false), (4490.0, true))
+        # Load loss: 4460 W · 1.15 = 5129 W.
+        for (pk, flagged) in ((5120.0, false), (5140.0, true))
             f, res = _tm_check(_tm_net("delta_wye", _tm_dy(; r=pk / 315e3)); region = "AU-QLD")
             @test ("W.PROV.XFMR_LOSS_ATYPICAL" in _tm_codes(f)) == flagged
-            @test res["by_transformer"]["delta_wye/tx"]["load_loss_limit_W"] ≈ 4485 rtol=RTOL_IDENTITY
+            @test res["by_transformer"]["delta_wye/tx"]["load_loss_limit_W"] ≈ 5129 rtol=RTOL_IDENTITY
         end
-        # No-load: EU Tier 1 interpolated at 315 kVA, 360 W · 1.15 = 414 W. A
+        # No-load: 412 W at 315 kVA, so 412 W · 1.15 = 473.8 W. A
         # delta_wye g_no_load is the sum over the wye coils at phase-to-neutral
         # voltage: P0 = g · 433²/3.
-        for (p0, flagged) in ((410.0, false), (420.0, true))
+        for (p0, flagged) in ((470.0, false), (480.0, true))
             t = _tm_dy(; extra=Dict{String,Any}("g_no_load" => 3p0 / 433^2))
             f, _ = _tm_check(_tm_net("delta_wye", t); region = "AU-QLD")
             hit = filter(x -> x.code == "W.PROV.XFMR_LOSS_ATYPICAL", f)
@@ -324,9 +373,18 @@ end
         # Option ranges.
         @test_throws ArgumentError _tm_check(_tm_net("delta_wye", _tm_dy()); region = "AU-QLD", xr_band_factor = 0.5)
         @test_throws ArgumentError _tm_check(_tm_net("delta_wye", _tm_dy()); region = "AU-QLD", loss_tolerance = 1.0)
-        f, _ = _tm_check(_tm_net("delta_wye", _tm_dy(; r=4490 / 315e3)); region = "AU-QLD",
+        f, _ = _tm_check(_tm_net("delta_wye", _tm_dy(; r=5140 / 315e3)); region = "AU-QLD",
                          loss_tolerance = 0.2)
         @test !("W.PROV.XFMR_LOSS_ATYPICAL" in _tm_codes(f))
+        # The evidence names what the limit rests on: an assumption for the
+        # Queensland units (the MEPS total and its split), the regulation for EU ones.
+        f, _ = _tm_check(_tm_net("delta_wye", _tm_dy(; r=5140 / 315e3)); region = "AU-QLD")
+        @test only(x for x in f if x.code == "W.PROV.XFMR_LOSS_ATYPICAL").detail["basis"] ==
+              ["assumption:au_losses_meps_half_load"]
+        f, _ = _tm_check(_tm_net("delta_wye", _tm_dy(; S=400e3, vf=20000.0, vt=400.0, r=0.0135));
+                         region = "EU")
+        @test only(x for x in f if x.code == "W.PROV.XFMR_LOSS_ATYPICAL").detail["basis"] ==
+              ["source:eu_548_2014"]
         # A unit better than every reference unit is not reported.
         f, _ = _tm_check(_tm_net("delta_wye", _tm_dy(; r=1000 / 315e3)); region = "AU-QLD")
         @test !("W.PROV.XFMR_LOSS_ATYPICAL" in _tm_codes(f))
@@ -372,10 +430,15 @@ end
         @test rec["z_half_band_pu"] ≈ [0.01602, 0.02112] rtol=RTOL_IDENTITY
         @test !any(x -> x.code == "W.PROV.XFMR_Z_ATYPICAL", f)
         # Putting the whole leakage on the legs keeps the full winding at
-        # 1.39 % but raises the half winding to 2·(0.85 + 1.1j) % = 2.780 %.
+        # 1.39 % but raises the half winding to 2·(0.85 + 1.1j) % = 2.780 %:
+        # outside the band, inside 2.112 % × 1.5 = 3.168 %, so it is listed.
         f, _ = _tm_check(_tm_net("center_tap", _tm_ct(0im, 2(0.0085 + 0.011im))); region = "US")
-        w = only(filter(x -> x.code == "W.PROV.XFMR_Z_ATYPICAL", f))
-        @test w.detail["winding"] == "half"
+        @test !("W.PROV.XFMR_Z_ATYPICAL" in _tm_codes(f))
+        row = only(only(filter(x -> x.code == "I.PROV.XFMR_Z_OFF_REFERENCE", f)).detail["transformers"])
+        @test row["winding"] == "half"
+        # Three times the leakage on the legs (half winding 4.17 %) is a warning.
+        f, _ = _tm_check(_tm_net("center_tap", _tm_ct(0im, 3(0.0085 + 0.011im))); region = "US")
+        @test any(x -> x.code == "W.PROV.XFMR_Z_ATYPICAL" && x.detail["winding"] == "half", f)
         # Unequal legs: the full winding averages them.
         t = _tm_ct(zh, zl); t["x_series_to_2"] = 3 * t["x_series_to"]
         _, res = _tm_check(_tm_net("center_tap", t); region = "US")
@@ -404,7 +467,8 @@ end
         # Default configuration: skipped, no Finding of this check.
         rep = analyze(eu)
         @test rep.results[:provenance]["transformer_reference"]["status"] == "skipped"
-        ours = ("W.PROV.XFMR_Z_ATYPICAL", "W.PROV.XFMR_XR_ATYPICAL", "W.PROV.XFMR_LOSS_ATYPICAL",
+        ours = ("W.PROV.XFMR_Z_ATYPICAL", "I.PROV.XFMR_Z_OFF_REFERENCE",
+                "W.PROV.XFMR_XR_ATYPICAL", "W.PROV.XFMR_LOSS_ATYPICAL",
                 "I.PROV.XFMR_RATING_OFF_SERIES", "I.PROV.XFMR_REFERENCE_UNMATCHED")
         @test !any(x -> x.code in ours, rep.findings)
         # The fixture's 400 kVA Dyn unit: r = 1.25/250 + 0.002/0.4 = 1 %,
@@ -419,14 +483,17 @@ end
 
         # The split-phase teaching fixture: zh = 10.368/2073.6 + j31.104/2073.6
         # = 0.5 + 1.5j %, zl = 0.00288/0.576 + j0.00864/0.576 = 0.5 + 1.5j %;
-        # full 0.75 + 2.25j % (2.37 %), half 1 + 3j % (3.16 %), X/R 3.
+        # full 0.75 + 2.25j % (2.372 %), half 1 + 3j % (3.162 %), X/R 3. The
+        # full winding is beyond 1.54 % × 1.5 = 2.31 % (a warning); the half
+        # winding is just inside 2.112 % × 1.5 = 3.168 % (listed).
         na = BMOPFTools.parse_bmopf(joinpath(@__DIR__, "data", "profiler_systems", "na_mgn_split_phase.json"))
         cfg["provenance"]["transformer_reference"]["region"] = "US"
         rep = analyze(na; config = cfg)
         hits = filter(x -> x.code in ours, rep.findings)
         @test sort!([(x.code, get(x.detail, "winding", "")) for x in hits]) ==
-              [("W.PROV.XFMR_XR_ATYPICAL", ""), ("W.PROV.XFMR_Z_ATYPICAL", "full"),
-               ("W.PROV.XFMR_Z_ATYPICAL", "half")]
+              [("I.PROV.XFMR_Z_OFF_REFERENCE", ""), ("W.PROV.XFMR_XR_ATYPICAL", ""),
+               ("W.PROV.XFMR_Z_ATYPICAL", "full")]
+        @test only(only(x for x in hits if x.code == "I.PROV.XFMR_Z_OFF_REFERENCE").detail["transformers"])["winding"] == "half"
         for h in hits
             js = JSON3.read(JSON3.write(BMOPFTools._finding_to_json(h)))
             @test js["code"] == h.code && js["component_id"] == h.component_id

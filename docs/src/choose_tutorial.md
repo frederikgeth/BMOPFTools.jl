@@ -46,6 +46,7 @@ To look up a Finding you do not recognize, see
 | I want to… | Start here | Then |
 |---|---|---|
 | Compare operating scenarios on one feeder | [Developing OPF case families](tutorial_case_development.md) | [Scenario edits](scenario_edits.md) |
+| Add the distribution transformer and grid behind an LV feeder pinned at its busbar | [Busbar, transformer or grid](tutorial_upstream_supply.md) | [Scenario edits](scenario_edits.md#Supplying-a-feeder-through-its-transformer) |
 | Run a day of operation in hourly snapshots | [Time series: a day on an LV feeder](tutorial_timeseries.md) | [Time series spec](spec/timeseries.md) |
 | Choose or compare objectives such as losses, unbalance or cost | [Objectives tutorial](tutorial_objectives.md) | [Choosing an objective](objectives.md) |
 | Pick a solver and its settings | [Solver guide](solvers.md) | [Scaling, initialization & diagnostics](numerical_workflows.md) |

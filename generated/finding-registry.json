@@ -820,6 +820,16 @@
       "knowledge_ids": []
     },
     {
+      "code": "W.DOM.XFMR_LEAKAGE_ABSENT",
+      "severity": "WARNING",
+      "namespace": "DOM",
+      "catalogue_section": "DOM",
+      "section_title": "domain plausibility",
+      "meaning": "A `single_phase`, `center_tap`, `wye_delta` or `delta_wye` transformer has no leakage reactance field (`x_series_from`, `x_series_to`, legacy `x_series`, or for `center_tap` `x_series_to_2`). The OPF and the admittance export read an absent field as 0 Ω, so the unit is an ideal winding with no series voltage drop, the same as an explicit zero but without the data saying so. An explicit zero is reported as `I.DOM.XFMR_IDEAL` instead. `detail` holds the `subtype` and the resistance fields that are present (`r_fields_present`). **Fix:** set the measured or nameplate leakage, or set the reactance fields to exactly 0 if an ideal unit is intended. Regulators and `n_winding` units are not checked: `n_winding` requires `x_sc`.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
       "code": "W.DOM.XFMR_LOW_IMPEDANCE",
       "severity": "WARNING",
       "namespace": "DOM",
@@ -1854,6 +1864,16 @@
       "knowledge_ids": []
     },
     {
+      "code": "I.PROV.SOURCE_AT_LV_BUSBAR",
+      "severity": "INFO",
+      "namespace": "PROV",
+      "catalogue_section": "PROV",
+      "section_title": "provenance & conventions",
+      "meaning": "A three-phase voltage source sits on a low-voltage bus (below 1 kV phase-to-neutral) whose section of lines and closed switches supplies loads, with no Thevenin line behind it (a linecode tagged as a source equivalent). An ideal source makes that busbar an infinite bus: no transformer leakage drop, no transformer rating or losses, no unbalance or neutral shift at the busbar. This is a legitimate boundary when the busbar voltage is measured. Otherwise [`UpstreamSupplyEdit`](@ref) adds the supply transformer and [`SourceImpedanceEdit`](@ref) the upstream grid strength. Evidence: `bus`, `v_nom` [V, per conductor], `n_loads`.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
       "code": "W.PROV.PHASE_COUNT_EXCEEDS_SUPPLY",
       "severity": "WARNING",
       "namespace": "PROV",
@@ -1963,6 +1983,18 @@
       "meaning": "Same, but unused — latent rather than active.",
       "contract_id": null,
       "knowledge_ids": []
+    },
+    {
+      "code": "W.PROV.NEUTRAL_EARTH_RETURN_ONLY",
+      "severity": "WARNING",
+      "namespace": "PROV",
+      "catalogue_section": "PROV",
+      "section_title": "provenance & conventions",
+      "meaning": "An earthed neutral section with a neutral conductor (two or more buses) in which a galvanic zone has no tie from its neutral to its own supply reference, so the section's return current can reach the source only through earth electrodes. A tie is a perfectly grounded neutral terminal, the neutral of a voltage source's bus or one a source maps, the neutral of a winding that may feed the zone (each winding ties only its own zone; load-side windings do not count), or an earth tie below `provenance.earthing.near_solid_conductor_ratio` of the neutral conductor path from it to the farthest bus of the section. Typical causes are a feeder neutral never bonded to the substation star point, a star point on a terminal the feeder neutral does not reach, and the part of a feeder beyond a broken neutral. The earthing table's star point can still read \"perfect\", because the source itself is ground-referenced. Not judged: a zone with no identified supply, and a section that touches a multi-terminal shunt (such as a grounding bank) or an authored internal winding neutral impedance, which may carry a conductive return. `detail` lists `buses`, `zone_anchors`, `untied_zone_anchors`, `electrodes` (bus, terminal, `impedance_ohm`), `n_electrodes`, `min_electrode_ohm` and `used` (loads or generators use the neutral). A section with no earth at all is `E/W.PROV.FLOATING_NEUTRAL` instead. Explained in [A neutral tied to its source only through earth](@ref earth-return-only).",
+      "contract_id": null,
+      "knowledge_ids": [
+        "PSK-000002"
+      ]
     },
     {
       "code": "I.PROV.WYE_NEUTRAL_UNGROUNDED",
@@ -2120,7 +2152,17 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "The impedance on the transformer's own rating lies outside the range of the units, widened by the IEC 60076-1 delivery tolerance (±10 % below 10 % impedance, ±7.5 % above). For `center_tap` the full-winding impedance (both legs in series) and, where the units state one, the half-winding impedance are checked separately (`detail[\"winding\"]`). `detail` gives `value_pu`, `band_pu`, `units` and `nearest_unit`.",
+      "meaning": "The impedance on the transformer's own rating lies more than a factor of `provenance.transformer_reference.z_band_factor` (default 1.5) outside the band of the units. The band is the range of the units widened by the IEC 60076-1 delivery tolerance (±10 % below 10 % impedance, ±7.5 % above). A deviation of this size usually means a wrong base: an impedance entered on the wrong voltage or rating is off by √3, 3 or 4. The factor is a screening margin, not taken from a standard. For `center_tap` the full-winding impedance (both legs in series) and, where the units state one, the half-winding impedance are checked separately (`detail[\"winding\"]`). `detail` gives `value_pu`, `band_pu`, `z_band_factor`, `units` and `nearest_unit`.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "I.PROV.XFMR_Z_OFF_REFERENCE",
+      "severity": "INFO",
+      "namespace": "PROV",
+      "catalogue_section": "PROV",
+      "section_title": "provenance & conventions",
+      "meaning": "Transformers whose impedance lies outside the band of the units but within the factor above. Units of another supplier or period differ from a region's reference units by this much, so the value is listed, not warned about. One Finding lists them: `detail[\"transformers\"]` gives `transformer`, `winding`, `value_pu` and `band_pu` for each.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2140,7 +2182,7 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "The load loss implied by the series resistance at rated current, or the no-load loss implied by `g_no_load` at rated voltage (`detail[\"loss\"]`), exceeds the largest value of the units, scaled to the transformer's rating, by more than `provenance.transformer_reference.loss_tolerance` (default 15 %, the IEC 60076-1 tolerance on a component loss). A loss below the units is not reported: a better unit than the regulation requires is real. A transformer with an explicit `no_load_shunt` gets no no-load comparison.",
+      "meaning": "The load loss implied by the series resistance at rated current, or the no-load loss implied by `g_no_load` at rated voltage (`detail[\"loss\"]`), exceeds the largest value of the units, scaled to the transformer's rating, by more than `provenance.transformer_reference.loss_tolerance` (default 15 %, the IEC 60076-1 tolerance on a component loss). A loss below the units is not reported: a better unit than the regulation requires is real. A transformer with an explicit `no_load_shunt` gets no no-load comparison. `detail[\"basis\"]` names the source or assumption behind the units' losses; where it is an assumption (the Australian and North American units meet a regulated efficiency at half load, and their split between no-load and load loss is assumed), the message says so.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3858,6 +3900,36 @@
       "knowledge_ids": []
     },
     {
+      "code": "W.SCENARIO.SOURCE_BOUNDS_REFERRED",
+      "severity": "WARNING",
+      "namespace": "SCENARIO",
+      "catalogue_section": "SCENARIO",
+      "section_title": "scenario edits",
+      "meaning": "A [`SourceImpedanceEdit`](@ref) or [`UpstreamSupplyEdit`](@ref) moved a voltage source that has `p_min`, `p_max`, `q_min`, `q_max` or `cost` onto a new bus behind the added impedance or transformer. The bounds and the cost are kept as they are, so they now apply upstream of the added equipment and include its losses; the edit does not rescale them. Evidence: `fields`, `old_bus`, `new_bus`.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "I.SCENARIO.SUPPLY_TAP_CALIBRATED",
+      "severity": "INFO",
+      "namespace": "SCENARIO",
+      "catalogue_section": "SCENARIO",
+      "section_title": "scenario edits",
+      "meaning": "An [`UpstreamSupplyEdit`](@ref) with `tap = :calibrate` set the new transformer's delta-winding tap so that the ideal no-load ratio returns the moved source's old phase magnitude (the magnetizing current's drop across the leakage impedance is not compensated). With `snap_tap = true` the tap is rounded to the unit's nearest position within its range and the no-load voltage differs from the target by the residual. Evidence: `tap`, `tap_calibrated`, `snapped`, `residual` (`tap_calibrated / tap − 1`), `v_target` [V].",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.SCENARIO.SUPPLY_UNIT_UNDERSIZED",
+      "severity": "WARNING",
+      "namespace": "SCENARIO",
+      "catalogue_section": "SCENARIO",
+      "section_title": "scenario edits",
+      "meaning": "An [`UpstreamSupplyEdit`](@ref) wrote a transformer whose `s_rating` is below the summed nominal apparent power of the loads in the source's AC island (each load's `\\|Σp_nom + jΣq_nom\\|`). The OPF enforces the rating, so it may bind or make the case infeasible; the edit does not resize the unit. Evidence: `s_rating`, `load_VA`.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
       "code": "I.BENCH.AUGMENTATION",
       "severity": "INFO",
       "namespace": "BENCH",
@@ -4414,6 +4486,16 @@
       "catalogue_section": "GLOBAL",
       "section_title": "global lower bounds",
       "meaning": "The solver returned no duals, so the bound used zero multipliers, or it returned non-finite duals for some rows, which were replaced by zero (the detail counts them). Zero multipliers are admissible (weak duality holds for any sign-valid multipliers), but the result is usually looser.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "I.GLOBAL.GAP_FROM_COMPLEMENTARITY",
+      "severity": "INFO",
+      "namespace": "GLOBAL",
+      "catalogue_section": "GLOBAL",
+      "section_title": "global lower bounds",
+      "meaning": "The returned bound is the Lagrangian bound, its gap to the candidate's objective exceeds `gap_rtol` of the objective's magnitude (10⁻⁴ by default, the default of `solution.global_gap_rtol`), and at least half of that gap is the complementarity term ``f(\\hat x) - L(\\hat x)``: multipliers left on limits that are not active, which an interior-point solver leaves in proportion to its tolerance, and residuals of rows that carry a multiplier. Tightening the solver tolerances (for Ipopt, `BMOPFTools.GLOBAL_BOUND_IPOPT_OPTIONS`) removes that part. The detail gives the Lagrangian gap, the complementarity, its share and the threshold used.",
       "contract_id": null,
       "knowledge_ids": []
     },

@@ -409,11 +409,18 @@ Each transformer port records a `port_role`: `source_beyond_port` (a possible
 supply into the zone), `no_source_beyond_port` (load side) or `unresolved`. Two
 or more ports with a source beyond them mean parallel supply, which the report
 lists for review. Supported boundaries are voltage sources and untapped two-port
-`n_winding`, `single_phase`, `wye_delta` and `delta_wye` transformers whose
-voltage bases agree (source magnitudes within 5%, cycle ratios within 10⁻⁹).
-Anything else leaves the distance unassessed with a stated reason rather than a
-guess. The metric is graph distance; it does not compute voltage drop, flow or
-energization. Missing or invalid lengths leave it indeterminate; regularized
+`n_winding`, `single_phase`, `center_tap`, `wye_delta` and `delta_wye`
+transformers whose voltage bases agree (source magnitudes within 5%, cycle
+ratios within 10⁻⁹). A port's `v_nom` is on the bus basis, phase to reference:
+a `single_phase` or `center_tap` winding across two phases with no neutral is
+line-to-line, so its `v_nom` is divided by √3, which assumes the two phases
+are 120° apart, as in a three-phase system. A `center_tap` secondary keeps its
+per-leg `v_nom_to`, the leg-to-center-tap voltage. Anything else leaves the
+distance unassessed with a stated reason rather than a guess. A zone of one
+bus has no line to measure, so its `status` and `threshold_status` are
+`inapplicable` with reason `single_bus_zone`, and `boundary_reach_m` is
+`nothing`. The metric is graph distance; it does not compute voltage drop,
+flow or energization. Missing or invalid lengths leave it indeterminate; regularized
 electrical lengths suppress the threshold comparison.
 
 A zone with more than one qualified supply-boundary bus is compared only
@@ -445,17 +452,19 @@ modeling conventions it encodes. The physics is in
 | `inline_line_matrices` | Dict | Invariant checks on lines that carry their own matrices: `checked`, `n_checked` |
 | `line_models` | Dict | Line model per element (series, symmetric π, asymmetric π, Γ): `counts`, `by_element`, and the `asymmetric_pi`, `gamma` and `shunt_conductance` lists |
 | `geometry_crosscheck` | Dict | Linecodes compared with their compiled conductor geometry: `checked`, `mismatched`, `n_checked` |
-| `wires_by_level` | Dict | Level label → wire count (`wires`) and `nominal_v`, among others |
-| `grounding` | Dict | Neutral grounding structure: `convention`, `n_grounding_points`, `n_floating`, `floating_components`, `all_perfectly_grounded`, `n_buses_with_neutral`, `n_neutral_branches`, `n_neutral_components` |
-| `earthing_zones` | Vector | One record per galvanic zone: earthing `tag`, `status`, star-point earthing, downstream neutral earths and `protective_system_status` |
+| `wires_by_level` | Dict | Level label → wire count (`wires`), `nominal_v`, `n_with_neutral_terminal` (buses whose terminals include a neutral) and `n_with_neutral` (buses on a branch that carries a neutral conductor), among others |
+| `grounding` | Dict | Neutral grounding structure: `convention`, `n_grounding_points`, `n_floating`, `floating_components`, `all_perfectly_grounded`, `n_buses_with_neutral`, `n_neutral_branches`, `n_neutral_components`, and `earth_return_only_sections` (the sections flagged by `W.PROV.NEUTRAL_EARTH_RETURN_ONLY`, empty when none) |
+| `earthing_zones` | Vector | One record per galvanic zone (phase-conductor continuity, as in the topology section): earthing `tag`, `status`, star-point earthing, downstream neutral earths, `protective_system_status`, and `neutral_system`, the id of the shared neutral system when return-only (neutral or earth) lines tie the zone's neutral to other zones, else `nothing`. Star points are the zone's infeeds: voltage sources and the transformer windings whose other side is nearer a source; a winding whose other side is farther from the source is listed in `load_side_windings`, and its neutral earth counts as a downstream earth. A `single_phase_autotransformer` or `open_delta_regulator` joins its buses into one zone and supplies no star point. For a zone reported as `I.PROV.SWER_ZONE`, `earth_return` is `true` and `n_return_electrodes` counts every electrode on the earth-return terminal, perfect grounds included |
+| `neutral_systems` | Vector | One record per shared neutral system (`id`, `n_zones`, `zone_anchors`, `n_buses`), referenced by `earthing_zones[*]["neutral_system"]` |
 | `earth_points` | Dict | One record per terminal tied to the ground reference (`points`), per conductor section that reaches an earth (`sections`), and the spread of finite impedances per role (`by_role`, ties on phase conductors left out). The neutral of a voltage-source bus is a perfect point: the solver holds it at the reference. A one-terminal shunt on a phase conductor, such as a single-phase capacitor, is a point with `terminal_role` `phase`. A point carries its complex impedance, `role` (`source`, `transformer`, `customer`, `network`), `regime` (`multi` when its conductor section reaches another earth, `earth_return` when only another section of its galvanic island does, otherwise `single`), nominal voltage, the nominal tie current `nominal_tie_current_a` (nominal voltage to ground over the tie impedance: a scale for the tie, not a fault current) and its ratio `nominal_tie_current_ratio` to the rated current of the island's infeed transformer, `conductor_ratio` (impedance over the conductor path to the nearest other earth), `charging_ratio` (island charging current over nominal tie current) and `unit_return_current_share`. A section carries `parallel_earth_ohm` (all its earths in parallel) and `earth_return_share`: the fraction of a unit return current, injected by the connected devices in proportion to their ratings, that leaves the conductor through earth. `profile` is `nothing` unless `provenance.earthing.profile` selects a design-practice profile; it then holds the profile's `name`, its `status` (`applied`, or `not_assessed` when the earth points could not be read) and `n_outside`. Conductors are represented by their self-impedance, so the share is that of a power-flow solve on an uncoupled line and overstates it on a coupled one, for a single load by the factor ``|z_{nn}| / |z_{nn} - z_{pn}|`` (1.07 on a cable-like test line, 1.45 on a synthetic overhead line compiled with modified Carson; `test/earth_return_share_pf_tests.jl`); a metric that cannot be computed is `nothing` |
 | `opendss_defaults` | Dict | `n_default_hits`, `default_z_linecodes`, `length_normalized` |
-| `transformer_reference` | Dict | `status` (`skipped` when no region is declared, else `checked`), `region`, `n_checked`, and `by_transformer`: per `subtype/id`, the match `status`, `unit`, `reason`, `band_units`, and the values compared with their bands (`z_full_pu`, `z_full_band_pu`, `z_half_pu`, `xr`, `xr_band`, `load_loss_W`, `no_load_loss_W` and their limits) |
+| `transformer_reference` | Dict | `status` (`skipped` when no region is declared, else `checked`), `region`, `n_checked`, and `by_transformer`: per `subtype/id`, the match `status`, `unit`, `reason`, `band_units`, and the values compared with their bands (`z_full_pu`, `z_full_band_pu`, `z_half_pu`, `z_half_band_pu`, `xr`, `xr_band`, `load_loss_W`, `no_load_loss_W` and their limits) |
 | `capacitor_like_shunts`, `reactor_like_shunts` | Dict | `n`, `ids` of shunts that look like capacitor or reactor banks |
 | `switch_like_lines` | Dict | `n`, `ids` of lines below the switch-like impedance thresholds |
 | `line_voltage_level_bridges` | Dict | `n`, `ids` of lines whose endpoints sit at different voltage levels |
 | `redundant_voltage_bounds`, `inconsistent_bounds`, `inapplicable_voltage_bounds`, `overlapping_voltage_bounds` | Dict | `n`, `ids` of buses with voltage-bound declarations of that kind |
 | `voltage_source_sequence` | Dict | `n`, `ids` and `arrangements`: voltage sources whose angle arrangement is not a positive-sequence rotation |
+| `source_at_lv_busbar` | Dict | `n` and `ids`: three-phase voltage sources pinned on a low-voltage bus that supplies loads, with no Thevenin line behind them (`I.PROV.SOURCE_AT_LV_BUSBAR`) |
 | `i_max_incomplete` | Dict | Lines, switches and transformers with partial or absent current ratings |
 | `powerio_conversion` | Dict | What the OpenDSS import could not carry: `n_classes`, `n_diagnostics`, `by_code`, `source` |
 
@@ -685,9 +694,12 @@ cannot express.
 | `comprehensive_validation` | Bool | Always `false`: coverage is not a validation score |
 
 Each check record has `check`, `entity_unit`, `n_entities`, `status`,
-`status_counts`, `reason_counts`, `reason` and `outcome`. A status is one of `assessed`,
-`skipped`, `inapplicable`, `indeterminate` or `unknown`; it is separate from
-severity. Reports show a one-line summary plus the checks you can act on.
+`status_counts`, `reason_counts`, `reason_counts_by_status`, `reason` and
+`outcome`. A status is one of `assessed`, `skipped`, `inapplicable`,
+`indeterminate` or `unknown`; it is separate from severity. A check's status
+ignores the entities it does not apply to: a check whose entities are all
+`assessed` or `inapplicable` is `assessed`. Reports show a one-line summary
+plus the checks you can act on.
 Passes without a complete coverage ledger appear only in JSON, as
 `<pass>_remaining_coverage` checks with status `unknown`.
 

@@ -16,7 +16,7 @@ transformer_unit_parameters
 
 ## Reading the tables
 
-Impedance `uk` is the short-circuit impedance at rated current on the principal tap, on the unit's own rating. `P0` and `Pk` are the no-load loss and the load loss at rated current, and `I0` the no-load current (magnetizing current) in percent of rated current. For a split-phase unit, `uk half` is the impedance from the primary to one half of the secondary with the other half open, on the unit's rating at the half-winding voltage. Voltage ratios are rated primary/secondary voltages in kV, line to line for three-phase units; a unit offered at several primary voltages has the same parameters at each. Taps are off-circuit taps on the primary winding. The X/R column is derived, not printed in any source: the per-unit resistance is the load loss over the rating, and the reactance follows from the impedance.
+Impedance `uk` is the short-circuit impedance at rated current on the principal tap, on the unit's own rating. `P0` and `Pk` are the no-load loss and the load loss at rated current, and `I0` the no-load current at rated voltage in percent of rated current: the whole exciting current, whose reactive (magnetizing) part is √(I0² − (P0/S)²). A load loss and its impedance are at the reference temperature of their source: 75 °C for the units that follow IEC 60076-1, and 55 °C for the North American units, whose losses follow from an efficiency that 10 CFR 431 defines at that temperature. For a split-phase unit, `uk half` is the impedance from the primary to one half of the secondary with the other half open, on the unit's rating at the half-winding voltage. Voltage ratios are rated primary/secondary voltages in kV, line to line for three-phase units; a unit offered at several primary voltages has the same parameters at each. Taps are off-circuit taps on the primary winding. The X/R column is derived, not printed in any source: the per-unit resistance is the load loss over the rating, and the reactance follows from the impedance.
 
 ```math
 r = \frac{P_k}{S_r}, \qquad x = \sqrt{u_k^2 - r^2}
@@ -24,7 +24,7 @@ r = \frac{P_k}{S_r}, \qquad x = \sqrt{u_k^2 - r^2}
 
 Here ``S_r`` is the rated power in VA and ``u_k`` the impedance in per unit. A dash marks a value that no source or assumption gives; the loader returns `nothing` for it rather than a guess.
 
-Each value's basis is a source, read as printed (or by a rule the source states, such as the EU regulation's linear interpolation between rated powers), or a labeled assumption, listed with its reasons under [Assumptions](#Assumptions). `transformer_unit(id).provenance` returns the same basis for each field. Sources are graded A (a regulation or international standard) or B (a utility document); an assumption is grade C. Manufacturer documents only corroborate an assumption in the data file and define no unit.
+Each value's basis is a source, read as printed (or by a rule the source states, such as the EU regulation's linear interpolation between rated powers), or a labeled assumption, listed with its reasons under [Assumptions](#Assumptions). `transformer_unit(id).provenance` returns the same basis for each field. Sources are graded A (a regulation or international standard) or B (a utility document, or a government report that reproduces a standard's table); an assumption is grade C. Manufacturer documents only corroborate an assumption in the data file and define no unit.
 
 ## Impedance, X/R and losses against rating
 
@@ -44,15 +44,15 @@ Queensland (Energex, Ergon Energy Network) three-phase distribution transformers
 
 | Unit | kVA | kV | Group | uk (%) | P0 (W) | Pk (W) | X/R | I0 (%) | Taps | Mounting |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `AU-QLD-3P-Dyn11-433V-25kVA` | 25 | 11/0.433, 22/0.433, 33/0.433 | Dyn11 | 3.3 | 63 | 600 | 0.94 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole |
-| `AU-QLD-3P-Dyn11-433V-63kVA` | 63 | 11/0.433, 22/0.433, 33/0.433 | Dyn11 | 4 | 104 | 1269 | 1.72 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole |
-| `AU-QLD-3P-Dyn11-433V-100kVA` | 100 | 11/0.433, 22/0.433, 33/0.433 | Dyn11 | 4 | 145 | 1750 | 2.06 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole |
-| `AU-QLD-3P-Dyn11-433V-200kVA` | 200 | 11/0.433, 22/0.433, 33/0.433 | Dyn11 | 4 | 250 | 2750 | 2.73 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole |
-| `AU-QLD-3P-Dyn11-433V-315kVA` | 315 | 11/0.433, 22/0.433, 33/0.433 | Dyn11 | 4 | 360 | 3900 | 3.07 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole and padmount |
-| `AU-QLD-3P-Dyn11-433V-500kVA` | 500 | 11/0.433, 22/0.433, 33/0.433 | Dyn11 | 4 | 510 | 5500 | 3.50 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole and padmount |
-| `AU-QLD-3P-Dyn11-433V-750kVA` | 750 | 11/0.433, 22/0.433, 33/0.433 | Dyn11 | 5 | 635 | 7841 | 4.68 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole |
-| `AU-QLD-3P-Dyn11-433V-1000kVA` | 1000 | 11/0.433, 22/0.433, 33/0.433 | Dyn11 | 5 | 770 | 10500 | 4.66 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole |
-| `AU-QLD-3P-Dyn11-433V-1500kVA` | 1500 | 11/0.433, 22/0.433, 33/0.433 | Dyn11 | 6.25 | 1129 | 13143 | 7.06 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole |
+| `AU-QLD-3P-Dyn11-433V-25kVA` | 25 | 11/0.433, 22/0.433, 33/0.433 | Dyn11 | 3.3 | 52 | 667 | 0.73 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole |
+| `AU-QLD-3P-Dyn11-433V-63kVA` | 63 | 11/0.433, 22/0.433, 33/0.433 | Dyn11 | 4 | 109 | 1327 | 1.61 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole |
+| `AU-QLD-3P-Dyn11-433V-100kVA` | 100 | 11/0.433, 22/0.433, 33/0.433 | Dyn11 | 4 | 156 | 1886 | 1.87 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole |
+| `AU-QLD-3P-Dyn11-433V-200kVA` | 200 | 11/0.433, 22/0.433, 33/0.433 | Dyn11 | 4 | 286 | 3143 | 2.34 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole |
+| `AU-QLD-3P-Dyn11-433V-315kVA` | 315 | 11/0.433, 22/0.433, 33/0.433 | Dyn11 | 4 | 412 | 4460 | 2.64 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole and padmount |
+| `AU-QLD-3P-Dyn11-433V-500kVA` | 500 | 11/0.433, 22/0.433, 33/0.433 | Dyn11 | 4 | 594 | 6402 | 2.96 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole and padmount |
+| `AU-QLD-3P-Dyn11-433V-750kVA` | 750 | 11/0.433, 22/0.433, 33/0.433 | Dyn11 | 5 | 731 | 9021 | 4.03 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole |
+| `AU-QLD-3P-Dyn11-433V-1000kVA` | 1000 | 11/0.433, 22/0.433, 33/0.433 | Dyn11 | 5 | 834 | 11372 | 4.28 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole |
+| `AU-QLD-3P-Dyn11-433V-1500kVA` | 1500 | 11/0.433, 22/0.433, 33/0.433 | Dyn11 | 6.25 | 1255 | 14610 | 6.34 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole |
 
 | Field | Basis |
 |---|---|
@@ -61,8 +61,8 @@ Queensland (Energex, Ergon Energy Network) three-phase distribution transformers
 | vector group | [`au_qld_vector_dyn11`](@ref asm-au-qld-vector-dyn11) |
 | mounting | [`energex_fault_levels`](@ref src-energex-fault-levels) |
 | impedance | [`energex_fault_levels`](@ref src-energex-fault-levels) |
-| no-load loss | [`au_losses_tier2_fallback_25kva`](@ref asm-au-losses-tier2-fallback-25kva), [`au_losses_eu_tier1_proxy`](@ref asm-au-losses-eu-tier1-proxy) |
-| load loss | [`au_losses_tier2_fallback_25kva`](@ref asm-au-losses-tier2-fallback-25kva), [`au_losses_eu_tier1_proxy`](@ref asm-au-losses-eu-tier1-proxy) |
+| no-load loss | [`au_losses_meps_half_load`](@ref asm-au-losses-meps-half-load) |
+| load loss | [`au_losses_meps_half_load`](@ref asm-au-losses-meps-half-load) |
 | no-load current | [`stnw3369`](@ref src-stnw3369) |
 | taps | [`au_qld_taps_from_horizon`](@ref asm-au-qld-taps-from-horizon) |
 
@@ -77,14 +77,14 @@ Horizon Power (regional Western Australia): three-phase pole and ground units, s
 | `AU-WA-HP-1P-SWER-ISO-63kVA` | 63 | 22/12.7, 33/19.1 | — | 3.5 | — | — | — | — | -5 to +10 % (7 × 2.5 %) | pole |
 | `AU-WA-HP-1P-SWER-ISO-200kVA` | 200 | 22/12.7, 33/19.1 | — | 3.5 | — | — | — | — | -5 to +10 % (7 × 2.5 %) | pole |
 | `AU-WA-HP-1P-SWER-ISO-315kVA` | 315 | 22/12.7, 33/19.1 | — | 3.5 | — | — | — | — | -5 to +10 % (7 × 2.5 %) | pole |
-| `AU-WA-HP-3P-Dyn1-415V-25kVA` | 25 | 11/0.415, 6.38/0.415, 22/0.415, 33/0.415 | Dyn1 | 3.3 | 63 | 600 | 0.94 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole |
-| `AU-WA-HP-3P-Dyn1-415V-63kVA` | 63 | 11/0.415, 6.38/0.415, 22/0.415, 33/0.415 | Dyn1 | 3.3 | 104 | 1269 | 1.30 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole |
-| `AU-WA-HP-3P-Dyn1-415V-100kVA` | 100 | 11/0.415, 6.38/0.415, 22/0.415, 33/0.415 | Dyn1 | 4 | 145 | 1750 | 2.06 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole |
-| `AU-WA-HP-3P-Dyn1-415V-160kVA` | 160 | 11/0.415, 6.38/0.415, 22/0.415, 33/0.415 | Dyn1 | 4 | 210 | 2350 | 2.53 | 0.8 | -5 to +10 % (7 × 2.5 %) | ground |
-| `AU-WA-HP-3P-Dyn1-415V-200kVA` | 200 | 11/0.415, 6.38/0.415, 22/0.415, 33/0.415 | Dyn1 | 4 | 250 | 2750 | 2.73 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole |
-| `AU-WA-HP-3P-Dyn1-415V-315kVA` | 315 | 11/0.415, 6.38/0.415, 22/0.415, 33/0.415 | Dyn1 | 4 | 360 | 3900 | 3.07 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole and ground |
-| `AU-WA-HP-3P-Dyn1-415V-630kVA` | 630 | 11/0.415, 6.38/0.415, 22/0.415, 33/0.415 | Dyn1 | 4 | 600 | 6500 | 3.75 | 0.8 | -5 to +10 % (7 × 2.5 %) | ground |
-| `AU-WA-HP-3P-Dyn1-415V-1000kVA` | 1000 | 11/0.415, 6.38/0.415, 22/0.415, 33/0.415 | Dyn1 | 6 | 770 | 10500 | 5.63 | 0.8 | -5 to +10 % (7 × 2.5 %) | ground |
+| `AU-WA-HP-3P-Dyn1-415V-25kVA` | 25 | 11/0.415, 6.38/0.415, 22/0.415, 33/0.415 | Dyn1 | 3.3 | 52 | 667 | 0.73 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole |
+| `AU-WA-HP-3P-Dyn1-415V-63kVA` | 63 | 11/0.415, 6.38/0.415, 22/0.415, 33/0.415 | Dyn1 | 3.3 | 109 | 1327 | 1.21 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole |
+| `AU-WA-HP-3P-Dyn1-415V-100kVA` | 100 | 11/0.415, 6.38/0.415, 22/0.415, 33/0.415 | Dyn1 | 4 | 156 | 1886 | 1.87 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole |
+| `AU-WA-HP-3P-Dyn1-415V-160kVA` | 160 | 11/0.415, 6.38/0.415, 22/0.415, 33/0.415 | Dyn1 | 4 | 241 | 2699 | 2.15 | 0.8 | -5 to +10 % (7 × 2.5 %) | ground |
+| `AU-WA-HP-3P-Dyn1-415V-200kVA` | 200 | 11/0.415, 6.38/0.415, 22/0.415, 33/0.415 | Dyn1 | 4 | 286 | 3143 | 2.34 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole |
+| `AU-WA-HP-3P-Dyn1-415V-315kVA` | 315 | 11/0.415, 6.38/0.415, 22/0.415, 33/0.415 | Dyn1 | 4 | 412 | 4460 | 2.64 | 0.8 | -5 to +10 % (7 × 2.5 %) | pole and ground |
+| `AU-WA-HP-3P-Dyn1-415V-630kVA` | 630 | 11/0.415, 6.38/0.415, 22/0.415, 33/0.415 | Dyn1 | 4 | 710 | 7687 | 3.12 | 0.8 | -5 to +10 % (7 × 2.5 %) | ground |
+| `AU-WA-HP-3P-Dyn1-415V-1000kVA` | 1000 | 11/0.415, 6.38/0.415, 22/0.415, 33/0.415 | Dyn1 | 6 | 834 | 11372 | 5.18 | 0.8 | -5 to +10 % (7 × 2.5 %) | ground |
 
 | Field | Basis |
 |---|---|
@@ -93,8 +93,8 @@ Horizon Power (regional Western Australia): three-phase pole and ground units, s
 | vector group | [`horizon_power_dt_spec`](@ref src-horizon-power-dt-spec) |
 | mounting | [`horizon_power_dt_spec`](@ref src-horizon-power-dt-spec) |
 | impedance | [`horizon_power_dt_spec`](@ref src-horizon-power-dt-spec) |
-| no-load loss | [`au_losses_tier2_fallback_25kva`](@ref asm-au-losses-tier2-fallback-25kva), [`au_losses_eu_tier1_proxy`](@ref asm-au-losses-eu-tier1-proxy) |
-| load loss | [`au_losses_tier2_fallback_25kva`](@ref asm-au-losses-tier2-fallback-25kva), [`au_losses_eu_tier1_proxy`](@ref asm-au-losses-eu-tier1-proxy) |
+| no-load loss | [`au_losses_meps_half_load`](@ref asm-au-losses-meps-half-load) |
+| load loss | [`au_losses_meps_half_load`](@ref asm-au-losses-meps-half-load) |
 | no-load current | [`au_i0_from_stnw3369`](@ref asm-au-i0-from-stnw3369) |
 | taps | [`horizon_power_dt_spec`](@ref src-horizon-power-dt-spec), [`au_swer_iso_taps`](@ref asm-au-swer-iso-taps) |
 | secondary configuration | [`horizon_power_dt_spec`](@ref src-horizon-power-dt-spec) |
@@ -242,7 +242,13 @@ Recognized minimum short-circuit impedance of two-winding transformers: 4.0 % fo
 
 Grade A. Greenhouse and Energy Minimum Standards (Power Transformers) Determination 2012 (Cth), s 5. <https://www.legislation.gov.au/F2012L02135/latest/text>
 
-Scope of the Australian MEPS: 10-2500 kVA, system highest voltage up to 24 kV, transformers designed for 11 or 22 kV networks; excludes impedance below 3 % or above 8 %. The efficiency values are in AS 2374.1.2-2003 Tables 1-4, which the Determination references but does not reproduce.
+Scope of the Australian MEPS: 10-2500 kVA, system highest voltage up to 24 kV, transformers designed for 11 or 22 kV networks; excludes impedance below 3 % or above 8 %. The efficiency values are in AS 2374.1.2-2003 Tables 1-4, which the Determination references but does not reproduce; [`e3_meps_ris_2011`](@ref src-e3-meps-ris-2011) reproduces Table 1.
+
+### [`e3_meps_ris_2011`](@id src-e3-meps-ris-2011)
+
+Grade B. Equipment Energy Efficiency Program, Consultation Regulatory Impact Statement: Review of Minimum Energy Performance Standards for Distribution Transformers, May 2011, section 2.5, Table 1 'Existing MEPS levels for oil-immersed transformers' (repeated as the MEPS1 column of Table 5). <https://www.energyrating.gov.au/sites/default/files/2023-05/201107-draft-consult-ris-transformers_0.pdf>
+
+Reproduces the AS 2374.1.2-2003 minimum power efficiency at 50 % load of oil-immersed transformers (MEPS1), in force since 1 October 2004 and called up by [`gems_2012`](@ref src-gems-2012). Three-phase: 25 kVA 98.28 %, 63 kVA 98.62 %, 100 kVA 98.76 %, 200 kVA 98.94 %, 315 kVA 99.04 %, 500 kVA 99.13 %, 750 kVA 99.21 %, 1000 kVA 99.27 %, 1500 kVA 99.35 %, 2000 kVA 99.39 %, 2500 kVA 99.40 %. Single phase and SWER: 10 kVA 98.3 %, 16 kVA 98.52 %, 25 kVA 98.7 %, 50 kVA 98.9 %. It fixes the total loss at half load, P0 + Pk/4, not the split, and gives no rule for ratings between the rows.
 
 ### [`energex_fault_levels`](@id src-energex-fault-levels)
 
@@ -254,7 +260,7 @@ Network rating, transformer type, nominal impedance and maximum LV three-phase f
 
 Grade B. Energy Queensland, Standard for Distribution Line Design - Underground (STNW3369), Document ID 3054145, Release 5, 12 June 2026, section 6.1.
 
-Equation 1 takes the transformer magnetising current as typically 0.8 % of rated current; transformers made before cold-rolled grain-oriented steel typically up to 5 %.
+Equation 1 takes the transformer no-load (magnetizing) current as typically 0.8 % of rated current; transformers made before cold-rolled grain-oriented steel typically up to 5 %.
 
 ### [`horizon_power_dt_spec`](@id src-horizon-power-dt-spec)
 
@@ -272,7 +278,7 @@ Three-phase losses per EU 548/2014 Tier 2 (Table 2; 200 kVA by the regulation's 
 
 Grade A. 10 CFR 431.196(a)(2), Energy conservation standards for liquid-immersed distribution transformers manufactured on or after January 1, 2016, single-phase table. <https://www.ecfr.gov/current/title-10/chapter-II/subchapter-D/part-431/subpart-K/section-431.196>
 
-Minimum efficiency at 50 % of rated load, 60 Hz liquid-immersed units: 15 kVA 98.82 %, 25 kVA 98.95 %, 37.5 kVA 99.05 %, 50 kVA 99.11 %, 75 kVA 99.19 %, 100 kVA 99.25 %, 167 kVA 99.33 %. It fixes the total loss at half load, P0 + Pk/4, not the split.
+Minimum efficiency at 50 % of rated load, 60 Hz liquid-immersed units: 15 kVA 98.82 %, 25 kVA 98.95 %, 37.5 kVA 99.05 %, 50 kVA 99.11 %, 75 kVA 99.19 %, 100 kVA 99.25 %, 167 kVA 99.33 %. It fixes the total loss at half load, P0 + Pk/4, not the split. Appendix A to subpart K of part 431 takes the load loss at a reference temperature of 55 °C for liquid-immersed units.
 
 ### [`snopud_fault_currents`](@id src-snopud-fault-currents)
 
@@ -284,17 +290,11 @@ Impedance and fault current at the 240 V full winding and the 120 V half winding
 
 Each assumption stands until a source replaces it; its basis says which source would.
 
-### [`au_losses_eu_tier1_proxy`](@id asm-au-losses-eu-tier1-proxy)
+### [`au_losses_meps_half_load`](@id asm-au-losses-meps-half-load)
 
-Australian no-load and load losses are the EU 548/2014 Tier 1 limits at the same rating, interpolated linearly as the regulation prescribes.
+Australian three-phase units have the total loss at half load, P0 + Pk/4, that gives the AS 2374.1.2-2003 Table 1 minimum efficiency at 50 % load (from [`e3_meps_ris_2011`](@ref src-e3-meps-ris-2011)), with efficiency taken as output over output plus losses at unity power factor. The total is split between no-load and load loss in the ratio of the EU 548/2014 Tier 1 limits ([`eu_548_2014`](@ref src-eu-548-2014)) at the same rating; where Tier 1 has no row for the rating (63, 200, 750 and 1500 kVA), each limit is interpolated linearly first, as the regulation prescribes, and the ratio is taken of the interpolated limits. For 160 and 630 kVA, which Table 1 does not list, the efficiency is interpolated linearly in rated power. Losses are rounded to the watt.
 
-Basis: AS 2374.1.2-2003 (the Australian MEPS, called up by [`gems_2012`](@ref src-gems-2012)) is paywalled and its tables have not been read. Tier 1 covers the same class (50 Hz, liquid-immersed, Um <= 24 kV) and fixes both the magnitude and the split between no-load and load loss, which X/R follows from. Replace with AS 2374.1.2 Table 1 when it is read.
-
-### [`au_losses_tier2_fallback_25kva`](@id asm-au-losses-tier2-fallback-25kva)
-
-For 25 kVA Australian units the losses are the EU Tier 2 limits.
-
-Basis: The Tier 1 25 kVA load loss (900 W) implies a resistance of 3.6 %, above the 3.3 % impedance both Australian utilities give, which no real unit can have. The Tier 2 values (63 W, 600 W) are feasible.
+Basis: The MEPS fixes only the half-load total, and Table 1 of [`e3_meps_ris_2011`](@ref src-e3-meps-ris-2011) is headed 'power efficiency at 50 % load' with no power factor stated; unity gives the largest output and so the largest permitted loss. Tier 1 covers the same class (50 Hz, liquid-immersed, Um <= 24 kV), and its ratio P0/Pk (0.073-0.093 over 25-1500 kVA) is that of real catalog units at those limits (corroboration: `vendor_catalog_de_2016`); X/R follows from the split. At 25 kVA the split gives a resistance of 2.7 %, below the 3.3 % impedance. AS 2374.1.2 itself has not been read: the 2001 draft printed in the 2002 MEPS regulatory impact statement interpolates intermediate ratings linearly (corroboration: `au_meps_draft_2001`), and Horizon Power units must meet Table 1 ([`horizon_power_dt_spec`](@ref src-horizon-power-dt-spec) 4.15.1).
 
 ### [`au_qld_vector_dyn11`](@id asm-au-qld-vector-dyn11)
 
@@ -336,7 +336,7 @@ Basis: Usual UK practice for 11 kV / 433 V units; [`enwl_es322`](@ref src-enwl-e
 
 EU units have uk = 4 % up to 630 kVA and 6 % from 800 kVA.
 
-Basis: IEC 60076-5 Table 1 makes 4 % the minimum up to 630 kVA, 5 % to 1250 kVA and 6 % to 2500 kVA; 4 % / 6 % is customary continental practice (corroboration: `vendor_catalogue_de_2016`). The EU series stops at 2500 kVA: above it, 6 % would be below the 7 % minimum.
+Basis: IEC 60076-5 Table 1 makes 4 % the minimum up to 630 kVA, 5 % to 1250 kVA and 6 % to 2500 kVA; 4 % / 6 % is customary continental practice (corroboration: `vendor_catalog_de_2016`). The EU series stops at 2500 kVA: above it, 6 % would be below the 7 % minimum.
 
 ### [`eu_ratios`](@id asm-eu-ratios)
 

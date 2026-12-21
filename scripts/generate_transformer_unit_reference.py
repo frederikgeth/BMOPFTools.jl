@@ -94,7 +94,7 @@ def check_refs(data) -> list[str]:
                 errors.append(f"{u['id']}: {field} names undefined {ref}")
             used[kind].add(key)
     # Gate sources are cited by the tests and assumptions, not by a unit field.
-    gate_sources = {"iec_60076_5", "gems_2012", "cfr_431_196"}
+    gate_sources = {"iec_60076_5", "gems_2012", "cfr_431_196", "e3_meps_ris_2011"}
     for key in data["sources"]:
         if key not in used["source"] and key not in gate_sources:
             errors.append(f"source {key} is used by no unit")
@@ -180,10 +180,15 @@ def render(data) -> str:
         "Impedance `uk` is the short-circuit impedance at rated current on the "
         "principal tap, on the unit's own rating. `P0` and `Pk` are the no-load "
         "loss and the load loss at rated current, and `I0` the no-load current "
-        "(magnetizing current) in percent of rated current. For a split-phase "
-        "unit, `uk half` is the impedance from the primary to one half of the "
-        "secondary with the other half open, on the unit's rating at the "
-        "half-winding voltage. Voltage ratios are rated primary/secondary "
+        "at rated voltage in percent of rated current: the whole exciting "
+        "current, whose reactive (magnetizing) part is √(I0² − (P0/S)²). A "
+        "load loss and its impedance are at the reference temperature of "
+        "their source: 75 °C for the units that follow IEC 60076-1, and "
+        "55 °C for the North American units, whose losses follow from an "
+        "efficiency that 10 CFR 431 defines at that temperature. For a "
+        "split-phase unit, `uk half` is the impedance from the primary to "
+        "one half of the secondary with the other half open, on the unit's "
+        "rating at the half-winding voltage. Voltage ratios are rated primary/secondary "
         "voltages in kV, line to line for three-phase units; a unit offered at "
         "several primary voltages has the same parameters at each. Taps are "
         "off-circuit taps on the primary winding. The X/R column is derived, "
@@ -203,7 +208,8 @@ def render(data) -> str:
         "rated powers), or a labeled assumption, listed with its reasons under "
         "[Assumptions](#Assumptions). `transformer_unit(id).provenance` returns "
         "the same basis for each field. Sources are graded A (a regulation or "
-        "international standard) or B (a utility document); an assumption is "
+        "international standard) or B (a utility document, or a government report "
+        "that reproduces a standard's table); an assumption is "
         "grade C. Manufacturer documents only corroborate an assumption in the "
         "data file and define no unit.",
         "",

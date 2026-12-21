@@ -21,7 +21,7 @@ const _TE_EU = joinpath(@__DIR__, "data", "profiler_systems", "eu_tn_four_wire.j
 const _TE_NA = joinpath(@__DIR__, "data", "profiler_systems", "na_mgn_split_phase.json")
 const _TE_EU_T1 = "EU-548-T1-3P-Dyn-400V-400kVA"    # uk 4 %, Pk 4600 W
 const _TE_EU_T2 = "EU-548-T2-3P-Dyn-400V-400kVA"    # uk 4 %, Pk 3250 W
-const _TE_QLD315 = "AU-QLD-3P-Dyn11-433V-315kVA"    # uk 4 %, Pk 3900 W
+const _TE_QLD315 = "AU-QLD-3P-Dyn11-433V-315kVA"    # uk 4 %, Pk 4460 W
 const _TE_NA25_OH = "NA-1P-CT-OH-120-240V-25kVA"    # uk 1.40 %, Pk 227 W
 const _TE_NA25_PAD = "NA-1P-CT-PAD-120-240V-25kVA"  # uk 1.30 %, Pk 227 W
 
@@ -131,8 +131,8 @@ _te_fields(p) = Dict((_te_id(e), e.field) => e.new_value for e in p.entries
         p = preview_scenario(off, [TransformerSnapEdit(region="AU-QLD", rating_mismatch=:per_unit)])
         @test _te_choice(p) == Dict("delta_wye/tx" => _TE_QLD315)
         @test p.selections[1]["choices"][1]["rating_transfer"] === true
-        # Per-unit transfer: r_from = ½·(3900/315e3)·11000²/350e3.
-        @test _te_fields(p)[("tx", "r_series_from")] ≈ 0.5 * (3900 / 315e3) * 11000^2 / 350e3 rtol = RTOL_IDENTITY
+        # Per-unit transfer: r_from = ½·(4460/315e3)·11000²/350e3.
+        @test _te_fields(p)[("tx", "r_series_from")] ≈ 0.5 * (4460 / 315e3) * 11000^2 / 350e3 rtol = RTOL_IDENTITY
         @test all(e -> occursin("per-unit values of the 315.0 kVA unit", e.note),
                   filter(e -> e.component_type === :transformer, p.entries))
     end
@@ -179,6 +179,27 @@ _te_fields(p) = Dict((_te_id(e), e.field) => e.new_value for e in p.entries
         @test only(f for f in p.findings if f.code == "I.SCENARIO.EXCLUDED").detail["reason"] == "ambiguous"
     end
 
+    @testset "mounting and series narrow pick = :match" begin
+        # US 25 kVA: the pad-mounted unit is 1.30 %, the overhead one 1.40 %.
+        net = _te_net(("center_tap", "ct", _te_ct()))
+        net["meta"] = Dict{String,Any}("frequency" => 60.0)
+        p = preview_scenario(net, [TransformerSnapEdit(region="US", mounting="pad")])
+        @test _te_choice(p) == Dict("center_tap/ct" => _TE_NA25_PAD)
+        p = preview_scenario(net, [TransformerSnapEdit(region="US", mounting="pole")])
+        @test _te_choice(p) == Dict("center_tap/ct" => _TE_NA25_OH)
+        # Without it the two units are ambiguous, and the transformer is excluded.
+        p = preview_scenario(net, [TransformerSnapEdit(region="US")])
+        @test only(f for f in p.findings if f.code == "I.SCENARIO.EXCLUDED").detail["reason"] == "ambiguous"
+        # A mounting no unit of the region has is an error, not an empty match.
+        @test_throws ArgumentError preview_scenario(net, [TransformerSnapEdit(region="US", mounting="vault")])
+        # A wider voltage tolerance lets a 415 V record take the 400 V unit.
+        v415 = _te_net(("delta_wye", "tx", _te_dy(vt=415.0)))
+        p = preview_scenario(v415, [TransformerSnapEdit(region="EU", series="EU-548-T1")])
+        @test only(f for f in p.findings if f.code == "I.SCENARIO.EXCLUDED").detail["reason"] == "no_match"
+        p = preview_scenario(v415, [TransformerSnapEdit(region="EU", series="EU-548-T1", voltage_rtol=0.05)])
+        @test _te_choice(p) == Dict("delta_wye/tx" => _TE_EU_T1)
+    end
+
     @testset "an explicit unit is checked against the transformer" begin
         net = _te_net(("delta_wye", "tx", _te_dy()), ("delta_wye", "qld", _te_dy(S=315e3, vf=11000.0, vt=433.0)))
         p = preview_scenario(net, [TransformerSnapEdit(transformer_ids="tx", unit=_TE_EU_T2)])
@@ -198,6 +219,11 @@ _te_fields(p) = Dict((_te_id(e), e.field) => e.new_value for e in p.entries
         @test err isa ArgumentError && occursin("unit_off_rating", err.msg) && occursin("per_unit", err.msg)
         p = preview_scenario(r, [TransformerSnapEdit(transformer_ids="tx", unit=_TE_EU_T1, rating_mismatch=:per_unit)])
         @test _te_fields(p)[("tx", "r_series_from")] ≈ 0.5 * (4600 / 400e3) * 1e8 / 500e3 rtol = RTOL_IDENTITY
+        # Wrong frequency: a 50 Hz unit on a case that states 60 Hz.
+        hz = _te_net(("delta_wye", "tx", _te_dy()))
+        hz["meta"] = Dict{String,Any}("frequency" => 60.0)
+        err = _te_err(() -> preview_scenario(hz, [TransformerSnapEdit(transformer_ids="tx", unit=_TE_EU_T1)]))
+        @test err isa ArgumentError && occursin("unit_incompatible", err.msg)
         # A transformer with no rating cannot be compared with any unit.
         nr = _te_dy(); delete!(nr, "s_rating")
         na = _te_net(("delta_wye", "tx", nr))
@@ -217,7 +243,7 @@ _te_fields(p) = Dict((_te_id(e), e.field) => e.new_value for e in p.entries
         for k in ("r_series_from", "r_series_to", "x_series_from", "x_series_to")
             @test f[("tx", k)] isa Real
         end
-        # The EU unit states no magnetizing current, so replacing the explicit
+        # The EU unit states no no-load current, so replacing the explicit
         # no_load_shunt would drop its susceptance: the shunt is kept whole.
         @test !haskey(f, ("tx", "no_load_shunt")) && !haskey(f, ("tx", "g_no_load"))
         for k in ("r_series", "x_series")
@@ -255,7 +281,7 @@ _te_fields(p) = Dict((_te_id(e), e.field) => e.new_value for e in p.entries
                   filter(e -> e.component_type === :transformer, m.entries))
     end
 
-    @testset "review regressions" begin
+    @testset "a unit with no values is excluded; unit keys resolve; ids may contain a slash" begin
         # A unit that states none of the selected values changes nothing: the
         # AU-WA split-phase units state an impedance but no losses.
         wa = _te_net(("center_tap", "t1", Dict{String,Any}("bus_from" => "a", "bus_to" => "b",

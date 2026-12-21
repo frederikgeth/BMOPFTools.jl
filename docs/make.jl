@@ -168,6 +168,7 @@ makedocs(
                 "Developing OPF case families" => "tutorial_case_development.md",
                 "From test report to transformer model" => "tutorial_transformer_tests.md",
                 "Placing DERs and reading the binding constraint" => "tutorial_ders.md",
+                "Busbar, transformer or grid: where the source sits" => "tutorial_upstream_supply.md",
                 "Phase-allocation Monte Carlo" => "tutorial_phase_allocation.md",
                 "Case augmentation guide" => "augmentation.md",
                 "Fill transformer data from reference units" => "howto_transformer_units.md",
@@ -255,6 +256,7 @@ makedocs(
             "Solver coordinates explained" => "scaling_explained.md",
             "Scaling, initialization & diagnostics" => "numerical_workflows.md",
             "Global lower bounds" => "global_bounds.md",
+            "Global lower bounds reference" => "global_bounds_reference.md",
             "Tech note: lower bounds from multipliers" => "global_bound_method.md",
             # Theory of bounds and solution branches. The practical pages
             # (solver_trust, diagnostics) sit under Verify & diagnose results.

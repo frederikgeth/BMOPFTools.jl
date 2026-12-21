@@ -54,14 +54,19 @@ function provenance_analysis(net::Dict{String,Any},
     result["line_models"]         = _classify_line_models(net, findings)
     result["geometry_crosscheck"] = _crosscheck_geometry_linecodes(net, findings)
     result["wires_by_level"]      = _wires_by_level(net, findings, vl)
-    result["grounding"]           = _grounding_analysis(net, findings)
+    earthing_cfg = _section("earthing", _earthing_cfg())
+    result["grounding"]           = _grounding_analysis(net, findings;
+        near_solid_ratio=Float64(get(earthing_cfg, "near_solid_conductor_ratio",
+                                     _earthing_cfg()["near_solid_conductor_ratio"])))
     _check_ungrounded_wye_neutrals(net, findings)
     result["opendss_defaults"]    = _check_opendss_defaults(net, findings,
                                         result["linecodes"];
                                         cfg=_section("dss_defaults", _dss_defaults_cfg()))
     result["impedance_transform"] = _classify_impedance_transformation(
                                         net, findings, result["linecodes"]; voltage_levels=vl)
-    result["earthing_zones"]      = _earthing_zones(net, vl)
+    neutral_systems = Dict{String,Any}[]
+    result["earthing_zones"]      = _earthing_zones(net, vl; neutral_systems)
+    result["neutral_systems"]     = neutral_systems
     result["earth_points"]        = _earth_points(net, vl)
     _check_earth_magnitudes!(findings, net, result["earth_points"];
                              cfg=_section("earthing", _earthing_cfg()))
@@ -79,6 +84,7 @@ function provenance_analysis(net::Dict{String,Any},
     result["inapplicable_voltage_bounds"] = _check_bus_voltage_bound_applicability(net, findings)
     result["overlapping_voltage_bounds"]  = _check_bus_voltage_bound_overlap(net, findings)
     result["voltage_source_sequence"]     = _check_voltage_source_sequence(net, findings)
+    result["source_at_lv_busbar"]         = _check_source_at_lv_busbar(net, findings, vl)
     result["i_max_incomplete"]            = _check_i_max_completeness(net, findings)
     result["zone_current_bases"]          = _check_zone_current_bases(net, findings)
     result["switch_like_lines"]           = _check_switch_like_lines(net, findings;

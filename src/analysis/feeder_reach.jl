@@ -120,6 +120,26 @@ function _reach_path(tree, bus; limit=20)
         "branch_ids_from_farthest" => edges, "n_path_edges" => n, "path_truncated" => n > limit)
 end
 
+# Per-conductor (phase-to-reference) base of a single-phase or center-tap
+# winding, the basis of bus nominals; `nothing` for any other terminal pattern.
+# A phase-to-neutral winding's v_nom is that base. A phase-to-phase winding (two
+# phases, no neutral, e.g. a SWER isolating unit across two MV phases) is
+# line-to-line, √3 above it, the convention of the nominal-voltage propagation
+# in voltage_levels.jl. A center-tap secondary [leg 1, center tap, leg 2]
+# declares the per-leg voltage, which is the leg-to-center-tap base.
+function _reach_single_phase_base(tm, v, roles, split)
+    tm isa AbstractVector || return nothing
+    isphase(t) = t in roles.phase; isneutral(t) = t in roles.neutral
+    if split
+        length(tm) == 3 && isphase(tm[1]) && isphase(tm[3]) && tm[1] != tm[3] && isneutral(tm[2]) || return nothing
+        return v
+    end
+    length(tm) == 2 || return nothing
+    count(isphase, tm) == 1 && count(isneutral, tm) == 1 && return v
+    all(isphase, tm) && tm[1] != tm[2] && return v / sqrt(3.0)
+    nothing
+end
+
 # Only explicit, mapped two-port nominal relations qualify the initial screen.
 # Other ports remain visible, without interpreting winding 1 as a supply side.
 function _reach_boundaries(net, zones, zi)
@@ -163,7 +183,7 @@ function _reach_boundaries(net, zones, zi)
                     "v_nom" => get(xf, "v_nom_$s", nothing)) for s in ("from", "to")]
             end
             raw isa AbstractVector || continue
-            supported = roles_valid && length(raw) == 2 && subtype in ("n_winding", "single_phase", "wye_delta", "delta_wye") &&
+            supported = roles_valid && length(raw) == 2 && subtype in ("n_winding", "single_phase", "center_tap", "wye_delta", "delta_wye") &&
                 !any(haskey(xf, f) for f in ("tap_min", "tap_max", "control", "control_mode", "control_profile"))
             subtype == "n_winding" && any(haskey(xf, f) || any(w isa AbstractDict && haskey(w,f) for w in raw) for f in _PROFILE_NW_TAP_KEYS) && (supported = false)
             if supported && subtype in ("wye_delta", "delta_wye")
@@ -175,7 +195,7 @@ function _reach_boundaries(net, zones, zi)
                     all(t -> t in roles.phase, dt) && all(t -> t in union(roles.phase,roles.neutral), wt)
             end
             vnom = Float64[]; phase_counts = Int[]
-            for w in raw
+            for (k, w) in enumerate(raw)
                 if !_profile_port_map(net, w) || !_profile_finite(get(w, "v_nom", nothing)) || w["v_nom"] <= 0
                     supported = false; push!(vnom, NaN); continue
                 end
@@ -191,15 +211,14 @@ function _reach_boundaries(net, zones, zi)
                     elseif cfg != "WYE" || count(t -> t in neutral, tm) != 1
                         supported = false
                     end
-                elseif subtype == "single_phase"
-                    tm = w["terminal_map"]
-                    roles_valid && push!(phase_counts, count(t -> t in roles.phase, tm))
-                    roles_valid && count(t -> t in roles.neutral, tm) == 1 &&
-                        any(t -> t in roles.phase, tm) && all(t -> t in union(roles.phase,roles.neutral), tm) || (supported = false)
+                elseif subtype in ("single_phase", "center_tap")
+                    base = roles_valid ? _reach_single_phase_base(w["terminal_map"], v, roles,
+                        subtype == "center_tap" && k == 2) : nothing
+                    base === nothing ? (supported = false) : (v = base)
                 end
                 push!(vnom, v)
             end
-            subtype in ("n_winding", "single_phase") && length(unique(phase_counts)) != 1 && (supported = false)
+            subtype == "n_winding" && length(unique(phase_counts)) != 1 && (supported = false)
             tap = get(xf, "tap", 1.0)
             # Non-unity tap semantics vary by subtype; do not guess a voltage base.
             supported &= _profile_finite(tap) && tap == 1.0
@@ -520,7 +539,10 @@ function _feeder_length_check(net::Dict{String,Any}, zones::Vector{Set{String}},
         atree = _reach_distances(graph.adj, zone, [anchor])
         tree = _reach_distances(graph.adj, zone, starts)
         complete = length(tree.dist) == length(zone)
+        # A single-bus zone has no line to measure: every boundary on it is at
+        # distance zero, so the metric does not apply (it is not unassessed).
         status, reason = !lengths_valid ? ("indeterminate", "invalid_or_missing_length_or_switch") :
+            length(zone) == 1 ? ("inapplicable", "single_bus_zone") :
             unresolved ? ("indeterminate", "unresolved_boundary") : isempty(starts) ? ("indeterminate", "no_qualified_boundary") :
             !consistent ? ("indeterminate", "conflicting_boundary_voltages") : !complete ? ("indeterminate", "unreachable_buses_or_distance_overflow") :
             ("assessed", nothing)
@@ -539,7 +561,8 @@ function _feeder_length_check(net::Dict{String,Any}, zones::Vector{Set{String}},
             "length_basis" => "declared_electrical_length_m", "supply_allocation" => "unassessed",
             "energization" => "unassessed", "voltage_rtol" => _REACH_VOLTAGE_RTOL,
             "cycle_ratio_rtol" => _REACH_CYCLE_RTOL,
-            "threshold_status" => "unassessed", "threshold_reason" => reason)
+            "threshold_status" => status == "inapplicable" ? "inapplicable" : "unassessed",
+            "threshold_reason" => reason)
         if reach !== nothing
             far = first(sort!([b for (b, d) in tree.dist if d == reach]))
             entry["path_witness"] = _reach_path(tree, far)

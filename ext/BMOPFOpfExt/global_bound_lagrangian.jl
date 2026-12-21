@@ -276,6 +276,7 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
         "eliminated_slacks" => length(part.eliminated),
         "relaxed_rows" => copy(part.eliminated_rows))
     part.pivot_tolerance === nothing || (diag["basis_pivot_tolerance"] = part.pivot_tolerance)
+    diag["partition_factorizations"] = part.factorizations
     # Basic columns that entered on a small pivot: the basic block is then
     # close to singular, which costs the bound its accuracy or the basis its
     # verification below.
@@ -313,6 +314,7 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
     nonfinite > 0 && (ys = [isfinite(y) ? y : 0.0 for y in ys])
     diag["nonfinite_duals"] = nonfinite
     kept = Set(part.rows)
+    eliminated = Set(part.eliminated_rows)
     HI, HJ, HV, HA = Int[], Int[], Float64[], Float64[]
     qL = zeros(n); qA = zeros(n); qC = zeros(Int, n)
     cL = 0.0; cA = 0.0; cC = 0
@@ -340,7 +342,7 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
     comp = 0.0
     for (k, r) in enumerate(snap.rows)
         (r.id in kept) && continue           # affine equality kept in A x = b
-        r.id in part.eliminated_rows && continue
+        r.id in eliminated && continue
         y, side = _gb_side(r, ys[k])
         ys[k] != y && (nneg += 1)
         y == 0 && continue
@@ -395,7 +397,9 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
     else
         # The selection is a proposal (the inverse test below verifies the
         # block on the original rows).
+        t_rows = time()
         rr, rows = _gb_independent_rows(A, J)
+        diag["row_selection_seconds"] = time() - t_rows
         if rr != r
             # Fewer independent rows than basic columns: the proposed columns
             # are dependent. Name the rows left over, and the columns that
@@ -418,7 +422,15 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
     # solve of a zero right-hand side), so Z's column is the unit vector and
     # the elimination error does not depend on that coordinate.
     zeroN = diff(Ns.colptr) .== 0
-    unboxed = [!(isfinite(box.lo[j]) && isfinite(box.hi[j])) for j in K]
+    # Inert coordinates: in no retained affine row, and with no stored term of
+    # the Lagrangian (no linear term, no curvature entry). Their entries of
+    # the reduced gradient and of M are exactly zero, so they contribute
+    # nothing whatever their range: they need no radius, and a missing or
+    # overflowing box on them costs nothing. Decided structurally, so an
+    # exact cancellation never counts as inert.
+    inert = [zeroN[c] && qC[K[c]] == 0 && isempty(SparseArrays.nzrange(Hcnt, K[c]))
+             for c in 1:k]
+    unboxed = [!inert[c] && !(isfinite(box.lo[K[c]]) && isfinite(box.hi[K[c]])) for c in 1:k]
     coupled_unboxed = [K[c] for c in 1:k if unboxed[c] && !zeroN[c]]
     isempty(coupled_unboxed) || return unboxed_out(coupled_unboxed,
         "and it occurs in a retained affine equality: the estimate accepts unboxed " *
@@ -432,8 +444,8 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
     T = zeros(r, k)
     # Per-coordinate radius of w over the box (the anchor keeps the
     # candidate's nonbasic part). Infinite on accepted unboxed coordinates.
-    ρw = [max(abs(box.lo[j] - x0[j]), abs(box.hi[j] - x0[j])) for j in K] .*
-         (1 + _gamma(2))
+    ρw = [inert[c] ? 0.0 : max(abs(box.lo[K[c]] - x0[K[c]]), abs(box.hi[K[c]] - x0[K[c]]))
+          for c in 1:k] .* (1 + _gamma(2))
     Rw = LinearAlgebra.norm(ρw) * (1 + _gamma(k + 2))
     # The radius over the boxed coordinates alone (diagnostic), and ρw with
     # the unboxed entries zeroed for the products whose other factor is
@@ -579,7 +591,10 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
     reduced = 0.0
     εmax = 0.0
     worst = (Inf, Int[], Float64[])
+    nblocks = 0
     for c in blocks
+        all(q -> inert[q], c) && continue          # exactly zero form, see `inert`
+        nblocks += 1
         Mc = LinearAlgebra.Symmetric(M[c, c])
         ev = LinearAlgebra.eigen(Mc, 1:1)
         λb = ev.values[1]
@@ -610,9 +625,9 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
         εmax = max(εmax, εb)
         λb < worst[1] && (worst = (λb, c, ev.vectors[:, 1]))
     end
-    reduced = reduced * (1 + _gamma(length(blocks) + 1)) - (length(blocks) + 1) * _ETA
-    k > 0 && (λc = worst[1])
-    if k > 0 && λc < 0
+    reduced = reduced * (1 + _gamma(nblocks + 1)) - (nblocks + 1) * _ETA
+    nblocks > 0 && (λc = worst[1])
+    if nblocks > 0 && λc < 0
         # Where the negative curvature lives: largest entries of Z v.
         # Z v from T directly, without forming the block's basis columns.
         cw, vw = worst[2], worst[3]
@@ -633,7 +648,7 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
         co = qf(fobj)
         co == 0 || (src["objective"] = co)
         for (q, rw) in enumerate(snap.rows)
-            (rw.id in kept || rw.id in part.eliminated_rows) && continue
+            (rw.id in kept || rw.id in eliminated) && continue
             y, _ = _gb_side(rw, ys[q])
             y == 0 && continue
             cq = -y * qf(rw.poly)
@@ -692,6 +707,7 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
 
     diag["radius"] = Rboxed
     any(unboxed) && (diag["unboxed_nonbasic_accepted"] = [snap.names[K[c]] for c in 1:k if unboxed[c]])
+    diag["inert_coordinates"] = count(inert)
     diag["affine_error_radius"] = E
     diag["reduced_gradient_norm"] = nZg
     diag["dualized_rows"] = nd
@@ -737,16 +753,61 @@ function _gb_require_finalized(ctx::OpfContext, caller::AbstractString)
     return nothing
 end
 
-# The bound on an existing snapshot, so that the bracket judges the bound and
-# the witness against the same snapshot.
+# A gap larger than this fraction of the candidate's objective is open. The
+# value is the default of `solution.global_gap_rtol`, the threshold at which
+# `profile_solution` counts a supplied bound as closing the gap, and the
+# default of the keyword `gap_rtol` of `bound_opf_global_optimum`, through
+# which a caller who configured another threshold passes it.
+const _GB_OPEN_GAP_RTOL = 1e-4
+
+# Complementarity must make up at least this share of an open Lagrangian gap
+# for `I.GLOBAL.GAP_FROM_COMPLEMENTARITY`: then tightening the solver alone
+# would close more than half of the gap, which makes it the first thing to do.
+const _GB_COMPLEMENTARITY_SHARE = 0.5
+
+# `I.GLOBAL.GAP_FROM_COMPLEMENTARITY`, or `nothing`. The Lagrangian gap
+# f(x̂) − LB splits into complementarity f(x̂) − L(x̂), the anchor correction
+# and the price of the box (tech note, Section 4); the finding says that the
+# first part dominates an open gap. It needs the Lagrangian bound to be the
+# returned bound, because the decomposition does not describe the objective's
+# box bound. The complementarity term is Σ yᵢ(gᵢ(x̂) − bᵢ) over the dualized
+# rows: multipliers on limits that are not active, and residuals of rows
+# that carry a multiplier (the quadratic equalities among them), so the
+# message names both and both tolerances.
+function _gb_complementarity_finding(terms, fstar, diagnostics;
+                                     gap_rtol::Float64=_GB_OPEN_GAP_RTOL)
+    get(diagnostics, "bound_source", nothing) == "lagrangian" || return nothing
+    comp = get(terms, "complementarity", nothing)
+    lag = get(terms, "lagrangian_bound", nothing)
+    (comp === nothing || lag === nothing || fstar === nothing) && return nothing
+    (isfinite(comp) && isfinite(lag) && isfinite(fstar) && fstar != 0) || return nothing
+    gap = fstar - lag
+    gap > gap_rtol * abs(fstar) || return nothing
+    comp >= _GB_COMPLEMENTARITY_SHARE * gap || return nothing
+    return _gb_finding(BMOPFTools.INFO, "I.GLOBAL.GAP_FROM_COMPLEMENTARITY",
+        "The gap to the candidate ($(gap), relative $(gap / abs(fstar))) is mostly " *
+        "complementarity ($(comp)): the solver left multipliers on limits that are " *
+        "not active, or residuals on rows that carry a multiplier, so the gap reflects " *
+        "the solver tolerances rather than the candidate. Solve again with tighter " *
+        "tolerances (for Ipopt, `BMOPFTools.GLOBAL_BOUND_IPOPT_OPTIONS`: `tol = 1e-10`, " *
+        "`constr_viol_tol = 1e-10`, `bound_relax_factor = 0`) before reading the gap.";
+        detail=Dict{String,Any}("lagrangian_gap" => gap, "complementarity" => comp,
+                                "share" => comp / gap, "gap_rtol" => gap_rtol))
+end
+
+# The bound on a snapshot the caller has taken; `t_snap` is the time the
+# snapshot took, reported in the result's runtime.
 function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
         method::Symbol=:estimate,
         multipliers=:solver, dense_limit::Int=4000,
         max_basic_size::Int=typemax(Int), max_workspace_bytes::Real=8 * 2.0^30,
         max_variables::Int=200, shift_attempts::Int=20,
-        negative_curvature_tolerance::Float64=1e-9, full_space::Symbol=:auto)
+        negative_curvature_tolerance::Float64=1e-9, full_space::Symbol=:auto,
+        gap_rtol::Float64=_GB_OPEN_GAP_RTOL)
     method in (:estimate, :verified) || throw(ArgumentError(
         "method must be :estimate or :verified, got $(repr(method))"))
+    (isfinite(gap_rtol) && gap_rtol >= 0) || throw(ArgumentError(
+        "gap_rtol must be finite and nonnegative, got $(gap_rtol)"))
     t0 = time() - t_snap
     t1 = time()
     # The verified path refuses oversized models before the exact box is built.
@@ -830,6 +891,10 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
     end
     lb = res.lower_bound
     fstar = res.candidate_objective
+    if res.status == :bounded
+        cf = _gb_complementarity_finding(res.terms, fstar, res.diagnostics; gap_rtol)
+        cf === nothing || push!(findings, cf)
+    end
     # Exact difference, rounded up: with a verified lower bound and the
     # candidate's exactly evaluated objective (rounded up), gap < 0 proves the
     # candidate infeasible.
