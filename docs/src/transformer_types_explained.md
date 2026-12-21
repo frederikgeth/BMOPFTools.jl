@@ -132,10 +132,11 @@ AS 2374.1.2; [ref. 93](references.md#refs), its Table 1 reproduced in
 contrast, is a system-design choice with no direct energy cost, so no
 regulation in the library fixes it.
 
-Two consequences follow for a reference unit. Its losses are firm where the
-library reads them from the regulation of its own region (every unit with
-losses), and they are the largest losses the regulation
-permits: a reference unit is the least efficient unit a utility may buy, not
+Two consequences follow for a reference unit. Its losses come from the
+regulation of its own region: the EU and UK units carry the loss limits the
+regulation prints, the North American and Australian units the total loss at
+half load that the regulated efficiency implies. In both cases they are the
+largest losses the regulation permits: a reference unit is the least efficient unit a utility may buy, not
 the average of an installed fleet, which contains older units with higher
 losses and newer ones with lower. Its impedance is firm only where a utility
 specification states it; elsewhere it is a labeled assumption, recorded as

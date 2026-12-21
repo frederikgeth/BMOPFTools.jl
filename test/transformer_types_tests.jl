@@ -26,9 +26,11 @@ const SNOPUD_120V_RTOL = 0.005 / 1.78
 # 10 CFR 431.196 prints efficiency to 0.01 %; rounding the derived losses to
 # the watt moves the recomputed half-load efficiency by less than half that.
 const CFR_PRINT_HALF_DIGIT_PERCENT = 0.005
-# AS 2374.1.2 Table 1 prints three-phase efficiency to 0.01 % as well; the
-# rounding argument is the same.
-const MEPS_PRINT_HALF_DIGIT_PERCENT = 0.005
+# The Australian losses are compared in watts, not in efficiency: P0 and Pk are
+# each rounded to the watt, so the half-load total P0 + Pk/4 can differ from
+# the loss the AS 2374.1.2 efficiency implies by half a watt plus a quarter of
+# half a watt. A half-digit of the printed efficiency would be 8 W at 315 kVA.
+const MEPS_HALF_LOAD_LOSS_ATOL_W = LOSS_PRINT_HALF_DIGIT_W * (1 + 1 / 4)
 # ENWL ES322 Table 2 prints the 200 kVA load loss, which it says is the EU
 # linear interpolation, as 2015 W; the interpolation gives 2016.7 W.
 const ENWL_INTERPOLATION_RTOL = 1e-3
@@ -187,12 +189,14 @@ _xt_series_table(series, field) = Dict(Int(round(transformer_unit(id).s_rating_V
             u.pk_W === nothing && continue
             S = Int(round(u.s_rating_VA / 1e3))
             @test u.provenance["p0_W"].key == u.provenance["pk_W"].key == "au_losses_meps_half_load"
-            # Total loss at half load reproduces the MEPS efficiency (160 and
-            # 630 kVA interpolated between the printed rows).
-            eff = 100 * 0.5u.s_rating_VA / (0.5u.s_rating_VA + u.p0_W + u.pk_W / 4)
-            @test abs(eff - _xt_interp(meps, S)) <= MEPS_PRINT_HALF_DIGIT_PERCENT
-            # The split is the EU Tier 1 ratio at that rating, up to rounding
-            # each loss to the watt.
+            # Total loss at half load is the loss the MEPS efficiency implies
+            # at unity power factor, output/(output + loss) with output S/2
+            # (160 and 630 kVA interpolated between the printed rows).
+            half_load_loss = 0.5u.s_rating_VA * (100 / _xt_interp(meps, S) - 1)
+            @test abs(u.p0_W + u.pk_W / 4 - half_load_loss) <= MEPS_HALF_LOAD_LOSS_ATOL_W
+            # The split is the ratio of the EU Tier 1 limits at that rating
+            # (each limit interpolated first where Tier 1 has no row), up to
+            # rounding each loss to the watt.
             ratio = _xt_interp(t1p0, S) / _xt_interp(t1pk, S)
             @test abs(u.p0_W - ratio * u.pk_W) <= LOSS_PRINT_HALF_DIGIT_W * (1 + ratio)
         end
