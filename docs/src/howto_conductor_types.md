@@ -4,7 +4,7 @@ Imported cases often name a line's conductor, such as `OAK_4w` or `MOON_3ph`,
 but carry no current rating, or a rating whose basis nobody recorded. This
 page is for you if the names in your case are conductor code names and you
 can say which region the network belongs to. You will look up the conductor
-in the [standard conductor catalogue](@ref conductor-type-reference), check
+in the [standard conductor catalog](@ref conductor-type-reference), check
 that each name agrees with its linecode's resistance, and let
 [`augment_case`](@ref) write the published rating of the named conductor.
 
@@ -22,7 +22,7 @@ the rating table, the column and its conditions.
 
 A **region** is where a conductor is used, such as `"AU-QLD"`, `"GB-NGED"` or
 `"DE"`; a conductor listed for `"GB"` applies in `"GB-NGED"`. A **series** is
-one family within a region, such as the AL3 and AL5 aluminium-alloy
+one family within a region, such as the AL3 and AL5 aluminum-alloy
 conductors of BS EN 50182, which share code names. Look a code up with
 [`conductor_types`](@ref):
 
@@ -48,7 +48,7 @@ whose conditions match your study.
 
 ## Check the names in a case
 
-This page builds a small case: an Oak linecode compiled from the catalogue,
+This page builds a small case: an Oak linecode compiled from the catalog,
 the same linecode with its resistance in Ω/km stored as Ω/m (a common import
 error), and a linecode whose name carries no code.
 
