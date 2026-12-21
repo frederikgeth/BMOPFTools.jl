@@ -1039,7 +1039,7 @@
             "mode": {
               "type": "string",
               "default": "fill_missing",
-              "description": "`\"fill_missing\"` writes only absent fields; a wire's resistance fields are written together, and only when it states no resistance. `\"replace\"` overwrites, and removes a stored `gmr` or `r_ac` the calculation layer declines so the engine's recorded default applies."
+              "description": "`\"fill_missing\"` writes only absent fields; a wire's resistance is written only when it states none, with `temperature_ref` set to match; a supplied `alpha_20` is kept. `\"replace\"` overwrites, and removes a stored `gmr` or `r_ac` the calculation layer declines so the engine's recorded default applies."
             },
             "fields": {
               "type": "array",
@@ -1050,7 +1050,7 @@
               "default": [
                 "rating"
               ],
-              "description": "Field groups to write: `\"rating\"` (`i_max`; every conductor of a linecode gets the named conductor's rating) and `\"impedance\"` (a wire's `r_dc`, `alpha_20`, `radius` and derived `gmr` and `r_ac`; a linecode's impedance depends on its geometry and is never written). A wire's values reach a linecode when `compile_linecodes!` recompiles it."
+              "description": "Field groups to write: `\"rating\"` (`i_max`; a linecode with a conductor of another resistance, such as a reduced neutral, is rated only where that conductor already has an entry to keep) and `\"impedance\"` (a wire's `r_dc`, `alpha_20`, `radius` and derived `gmr` and `r_ac`; a linecode's impedance depends on its geometry and is never written). A wire's values reach a linecode when `compile_linecodes!` recompiles it."
             },
             "temperature_C": {
               "type": "number",

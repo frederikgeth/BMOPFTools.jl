@@ -68,6 +68,23 @@ function _cs_cfg(; kw...)
     c
 end
 
+# A supplied temperature coefficient unlike any in the catalog, and a rating
+# for a reduced neutral: inputs, chosen to be recognizable.
+const CS_SUPPLIED_ALPHA = 0.0035
+const CS_NEUTRAL_A = 122.0
+
+# Linecode "oak" with a neutral of three times the phase resistance.
+function _cs_mixed_net()
+    net = _cs_net()
+    net["linecode"]["oak"]["R_series_4_4"] *= 3
+    net
+end
+
+# Two lines of linecode "oak"; l1 carries its own rating.
+_cs_lines() = Dict{String,Any}(
+    "l1" => Dict{String,Any}("linecode" => "oak", "i_max" => fill(100.0, 4)),
+    "l2" => Dict{String,Any}("linecode" => "oak"))
+
 _cs_snap!(net; kw...) = (e = _CS.TransformEntry[];
     _CS._apply_conductor_snap!(net, e, _cs_cfg(; kw...)["augment"]["conductor_snap"]); e)
 
@@ -162,6 +179,56 @@ _cs_snap!(net; kw...) = (e = _CS.TransformEntry[];
               s -> occursin("line geometry", s)
     end
 
+    @testset "a wire's supplied coefficient and reference temperature" begin
+        oak = conductor_type("GB-AAAC-AL3-OAK")
+        net = _cs_net()
+        merge!(net["wire_data"]["oak_bare"], Dict{String,Any}("alpha_20" => CS_SUPPLIED_ALPHA,
+                                                              "temperature_ref" => 40.0))
+        e = _cs_snap!(net; fields = ["impedance"])
+        ob = net["wire_data"]["oak_bare"]
+        @test ob["alpha_20"] == CS_SUPPLIED_ALPHA             # supplied: kept
+        @test ob["temperature_ref"] == 75.0                   # that of the r_ac written
+        @test any(x -> x.component_id == "oak_bare" && x.field == "temperature_ref" &&
+                       x.old_value == 40.0, e)
+        # Dog's r_ac is declined, so only its 20 C r_dc is written.
+        net = _cs_net()
+        delete!(net["wire_data"]["dog"], "r_ac")
+        net["wire_data"]["dog"]["temperature_ref"] = 75.0
+        _cs_snap!(net; fields = ["impedance"])
+        d = net["wire_data"]["dog"]
+        @test d["r_dc"] == conductor_type("GB-ACSR-DOG").r_dc_20C && !haskey(d, "r_ac")
+        @test d["temperature_ref"] == 20.0
+    end
+
+    @testset "a conductor of another size, and cables" begin
+        # No rating for the neutral: the linecode is left unrated.
+        net = _cs_mixed_net()
+        _cs_snap!(net)
+        rec = net["meta"]["provenance"]["conductor_snap"]
+        @test !haskey(net["linecode"]["oak"], "i_max")
+        @test occursin("conductor(s) 4", rec["linecode/oak"]["fields_kept"]["rating"])
+        # replace keeps the neutral's own rating.
+        net = _cs_mixed_net()
+        net["linecode"]["oak"]["i_max"] = fill(CS_NEUTRAL_A, 4)
+        _cs_snap!(net; mode = "replace")
+        @test net["linecode"]["oak"]["i_max"] == [fill(NGED_OAK_AL3_SUMMER_50C_A, 3); CS_NEUTRAL_A]
+        # A cable named like a bare conductor gets nothing.
+        net = _cs_net()
+        net["wire_data"]["oak_bare"]["kind"] = "cn_cable"
+        before = deepcopy(net["wire_data"]["oak_bare"])
+        _cs_snap!(net; fields = ["rating", "impedance"], mode = "replace")
+        @test net["wire_data"]["oak_bare"] == before
+        @test net["meta"]["provenance"]["conductor_snap"]["wire_data/oak_bare"]["status"] == "inapplicable"
+    end
+
+    @testset "lines with their own rating are recorded" begin
+        net = _cs_net()
+        net["line"] = _cs_lines()
+        _cs_snap!(net)
+        rec = net["meta"]["provenance"]["conductor_snap"]
+        @test rec["linecode/oak"]["lines_with_own_i_max"] == ["l1"]
+    end
+
     @testset "through augment_case, before the thermal estimate" begin
         net = _cs_net()
         net′, m = augment_case(net; config = _cs_cfg(),
@@ -243,6 +310,35 @@ end
         rec = w["meta"]["provenance"]["conductor_snap"]["linecode/oak"]
         @test rec["scenario"] == "winter" && rec["rating_column"] == "pre_fault_winter_50C"
         @test net == _cs_net()   # the input case is untouched
+    end
+
+    @testset "a conductor of another size, and cables" begin
+        net = _cs_mixed_net()
+        out, m = apply_scenario(net, [summer]; name = "mixed")
+        @test !haskey(out["linecode"]["oak"], "i_max")
+        reasons = Dict(f.component_id => f.detail["reason"] for f in m.edit_findings
+                       if f.code == "I.SCENARIO.EXCLUDED")
+        @test reasons["oak"] == "mixed_conductors"
+        net["linecode"]["oak"]["i_max"] = fill(CS_NEUTRAL_A, 4)
+        out, _ = apply_scenario(net, [summer]; name = "mixed")
+        @test out["linecode"]["oak"]["i_max"] == [fill(NGED_OAK_AL3_SUMMER_50C_A, 3); CS_NEUTRAL_A]
+        # A cable is excluded even when the caller names a conductor.
+        net["wire_data"]["oak_bare"]["kind"] = "ts_cable"
+        e = ConductorSnapEdit(kind = "wire_data", conductor = "GB-AAAC-AL3-OAK",
+                              rating = ("nged_sd8a3", "pre_fault_summer_50C"))
+        out, m = apply_scenario(net, [e]; name = "cable")
+        @test !haskey(out["wire_data"]["oak_bare"], "i_max")
+        @test any(f -> f.component_id == "oak_bare" && f.detail["reason"] == "inapplicable", m.edit_findings)
+    end
+
+    @testset "a line's own i_max hides the rating" begin
+        net = _cs_net()
+        @test !any(f -> f.code == "W.SCENARIO.LINE_RATING_OVERRIDES",
+                   last(apply_scenario(net, [summer]; name = "s")).edit_findings)
+        net["line"] = _cs_lines()
+        f = only(f for f in last(apply_scenario(net, [summer]; name = "s")).edit_findings
+                 if f.code == "W.SCENARIO.LINE_RATING_OVERRIDES")
+        @test f.detail["lines"] == Dict("oak" => ["l1"])
     end
 
     @testset "chosen conductor, not the name" begin
