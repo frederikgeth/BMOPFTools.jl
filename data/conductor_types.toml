@@ -123,6 +123,10 @@ accessed = "2026-12-21"
 statement = "Every conductor of a family has the temperature coefficient of resistance that ergon_stnw3361 Table 6-4 or 6-5 prints for the family's members: 0.00403 /C for AAC 1350, 0.0039 /C for AAAC 1120, 0.0042 /C for ACSR/GZ and 0.00381 /C for hard-drawn copper."
 basis = "The coefficient is a property of the wire material, which is the same for every size of a family (AS/NZS 1531 1350 and 1120 aluminum, AS 1746 hard-drawn copper). For ACSR/GZ the printed value is Ergon's for the composite conductor; the galvanized core carries little current."
 
+[assumptions.alpha_acsr_ac]
+statement = "Every ACSR/AC conductor has the temperature coefficient of resistance of its aluminum 1350 wires, 0.00403 /C at 20 C."
+basis = "The aluminum carries most of the current; ergon_stnw3361 Table 6-4 prints 0.00403 /C for AAC 1350, and no source read prints a value for the aluminum-clad steel reinforced composite. The two-layer conductors' AC resistances at 75 C derived with it agree with prysmian_au_bohc_2022's (test/conductor_types_tests.jl)."
+
 [[series]]
 id = "AU-AAC1350"
 region = "AU"
@@ -907,7 +911,8 @@ area_steel_mm2 = 9.6
 area_mm2 = 16.8
 diameter_mm = 5.3
 r_dc_20C_ohm_per_km = 2.75
-provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022" }
+alpha_20_per_C = 0.00403
+provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022", alpha_20_per_C = "assumption:alpha_acsr_ac" }
 
 [[conductor]]
 id = "AU-ACSR-AC-SOCCER"
@@ -919,7 +924,8 @@ area_steel_mm2 = 19.6
 area_mm2 = 34.3
 diameter_mm = 7.5
 r_dc_20C_ohm_per_km = 1.34
-provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022" }
+alpha_20_per_C = 0.00403
+provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022", alpha_20_per_C = "assumption:alpha_acsr_ac" }
 
 [[conductor]]
 id = "AU-ACSR-AC-SWIMMING"
@@ -931,7 +937,8 @@ area_steel_mm2 = 21.2
 area_mm2 = 49.5
 diameter_mm = 9
 r_dc_20C_ohm_per_km = 0.807
-provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022" }
+alpha_20_per_C = 0.00403
+provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022", alpha_20_per_C = "assumption:alpha_acsr_ac" }
 
 [[conductor]]
 id = "AU-ACSR-AC-TENNIS"
@@ -943,7 +950,8 @@ area_steel_mm2 = 33.1
 area_mm2 = 77.3
 diameter_mm = 11.3
 r_dc_20C_ohm_per_km = 0.517
-provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022" }
+alpha_20_per_C = 0.00403
+provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022", alpha_20_per_C = "assumption:alpha_acsr_ac" }
 
 [[conductor]]
 id = "AU-ACSR-AC-ANGLING"
@@ -955,7 +963,8 @@ area_steel_mm2 = 4.9
 area_mm2 = 34.4
 diameter_mm = 7.5
 r_dc_20C_ohm_per_km = 0.923
-provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022" }
+alpha_20_per_C = 0.00403
+provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022", alpha_20_per_C = "assumption:alpha_acsr_ac" }
 
 [[conductor]]
 id = "AU-ACSR-AC-ARCHERY"
@@ -967,7 +976,8 @@ area_steel_mm2 = 7.1
 area_mm2 = 49.5
 diameter_mm = 9
 r_dc_20C_ohm_per_km = 0.641
-provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022" }
+alpha_20_per_C = 0.00403
+provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022", alpha_20_per_C = "assumption:alpha_acsr_ac" }
 
 [[conductor]]
 id = "AU-ACSR-AC-BASEBALL"
@@ -979,7 +989,8 @@ area_steel_mm2 = 11
 area_mm2 = 77.3
 diameter_mm = 11.3
 r_dc_20C_ohm_per_km = 0.41
-provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022" }
+alpha_20_per_C = 0.00403
+provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022", alpha_20_per_C = "assumption:alpha_acsr_ac" }
 
 [[conductor]]
 id = "AU-ACSR-AC-BOWLS"
@@ -991,7 +1002,8 @@ area_steel_mm2 = 14.1
 area_mm2 = 120
 diameter_mm = 14.3
 r_dc_20C_ohm_per_km = 0.259
-provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022" }
+alpha_20_per_C = 0.00403
+provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022", alpha_20_per_C = "assumption:alpha_acsr_ac" }
 
 [[conductor]]
 id = "AU-ACSR-AC-CRICKET"
@@ -1003,7 +1015,8 @@ area_steel_mm2 = 34.4
 area_mm2 = 182
 diameter_mm = 17.5
 r_dc_20C_ohm_per_km = 0.182
-provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022" }
+alpha_20_per_C = 0.00403
+provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022", alpha_20_per_C = "assumption:alpha_acsr_ac" }
 
 [[conductor]]
 id = "AU-ACSR-AC-DARTS"
@@ -1015,7 +1028,8 @@ area_steel_mm2 = 49.5
 area_mm2 = 262
 diameter_mm = 21
 r_dc_20C_ohm_per_km = 0.126
-provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022" }
+alpha_20_per_C = 0.00403
+provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022", alpha_20_per_C = "assumption:alpha_acsr_ac" }
 
 [[conductor]]
 id = "AU-ACSR-AC-DICE"
@@ -1027,7 +1041,8 @@ area_steel_mm2 = 58.1
 area_mm2 = 307
 diameter_mm = 22.8
 r_dc_20C_ohm_per_km = 0.108
-provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022" }
+alpha_20_per_C = 0.00403
+provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022", alpha_20_per_C = "assumption:alpha_acsr_ac" }
 
 [[conductor]]
 id = "AU-ACSR-AC-DIVING"
@@ -1039,7 +1054,8 @@ area_steel_mm2 = 67.3
 area_mm2 = 356
 diameter_mm = 24.5
 r_dc_20C_ohm_per_km = 0.0928
-provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022" }
+alpha_20_per_C = 0.00403
+provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022", alpha_20_per_C = "assumption:alpha_acsr_ac" }
 
 [[conductor]]
 id = "AU-ACSR-AC-GOLF"
@@ -1051,7 +1067,8 @@ area_steel_mm2 = 49.5
 area_mm2 = 431
 diameter_mm = 27
 r_dc_20C_ohm_per_km = 0.0726
-provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022" }
+alpha_20_per_C = 0.00403
+provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022", alpha_20_per_C = "assumption:alpha_acsr_ac" }
 
 [[conductor]]
 id = "AU-ACSR-AC-GYMNASTICS"
@@ -1063,7 +1080,8 @@ area_steel_mm2 = 58.1
 area_mm2 = 506
 diameter_mm = 29.3
 r_dc_20C_ohm_per_km = 0.0619
-provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022" }
+alpha_20_per_C = 0.00403
+provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022", alpha_20_per_C = "assumption:alpha_acsr_ac" }
 
 [[conductor]]
 id = "AU-ACSR-AC-HURDLES"
@@ -1075,7 +1093,8 @@ area_steel_mm2 = 67.3
 area_mm2 = 587
 diameter_mm = 31.5
 r_dc_20C_ohm_per_km = 0.0533
-provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022" }
+alpha_20_per_C = 0.00403
+provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022", alpha_20_per_C = "assumption:alpha_acsr_ac" }
 
 [[conductor]]
 id = "AU-ACSR-AC-LACROSSE"
@@ -1087,7 +1106,8 @@ area_steel_mm2 = 75.5
 area_mm2 = 672
 diameter_mm = 33.8
 r_dc_20C_ohm_per_km = 0.0465
-provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022" }
+alpha_20_per_C = 0.00403
+provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022", alpha_20_per_C = "assumption:alpha_acsr_ac" }
 
 [[conductor]]
 id = "AU-ACSR-AC-RUGBY"
@@ -1099,7 +1119,8 @@ area_steel_mm2 = 121
 area_mm2 = 1078
 diameter_mm = 42.8
 r_dc_20C_ohm_per_km = 0.029
-provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022" }
+alpha_20_per_C = 0.00403
+provenance = { area_aluminum_mm2 = "source:prysmian_au_bohc_2022", area_steel_mm2 = "source:prysmian_au_bohc_2022", stranding = "source:prysmian_au_bohc_2022", area_mm2 = "source:prysmian_au_bohc_2022", diameter_mm = "source:prysmian_au_bohc_2022", r_dc_20C_ohm_per_km = "source:prysmian_au_bohc_2022", alpha_20_per_C = "assumption:alpha_acsr_ac" }
 
 [[conductor]]
 id = "AU-HDCU-7x1.00"

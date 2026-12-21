@@ -530,7 +530,7 @@ with the conductor's resistance band ([`match_conductor_type`](@ref)): from
 its DC resistance at `temperature_min_C` to its derived AC resistance at
 `temperature_max_C`, widened by `resistance_rtol`. The name identifies the
 conductor; the resistance only confirms or contradicts it. An element whose
-name carries no code is not reported.
+name carries no code is not reported, nor is a `wire_data` entry of a cable.
 
 | Code | Sev | Trigger & rationale |
 |---|---|---|
