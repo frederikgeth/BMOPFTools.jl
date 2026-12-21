@@ -154,6 +154,7 @@ exported = [
     "transformer_unit_parameters",
     "TransformerSnapEdit",
     "SourceImpedanceEdit",
+    "UpstreamSupplyEdit",
     "materialize_scenario",
     "merge_series_lines",
     "mix_zip",

@@ -20,7 +20,7 @@ preparation with an external dataset.
 | Place DERs | [`add_generators`](@ref), [`add_ibrs`](@ref) | [DER placement](tutorial_ders.md) |
 | Audit every change | [`render_manifest`](@ref), [`manifest_to_dict`](@ref) | [Case augmentation](augmentation.md) |
 | Develop operating scenarios | [`CaseScenario`](@ref), [`materialize_scenario`](@ref), [`run_case_sweep`](@ref) | [Case development](tutorial_case_development.md) |
-| Edit the physics of a scenario | [`apply_scenario`](@ref), [`preview_scenario`](@ref), [`SourceVoltageEdit`](@ref), [`LoadLawEdit`](@ref), [`DeltaLoadEdit`](@ref), [`GroundingEdit`](@ref), [`ServicePhaseEdit`](@ref), [`TransformerSnapEdit`](@ref), [`SourceImpedanceEdit`](@ref) | [Scenario edits](@ref scenario-edits) |
+| Edit the physics of a scenario | [`apply_scenario`](@ref), [`preview_scenario`](@ref), [`SourceVoltageEdit`](@ref), [`LoadLawEdit`](@ref), [`DeltaLoadEdit`](@ref), [`GroundingEdit`](@ref), [`ServicePhaseEdit`](@ref), [`TransformerSnapEdit`](@ref), [`SourceImpedanceEdit`](@ref), [`UpstreamSupplyEdit`](@ref) | [Scenario edits](@ref scenario-edits) |
 | Save an optional author log | [`write_case_log`](@ref) | [Case development](tutorial_case_development.md) |
 | Reduce a network | [`simplify_network`](@ref), [`kron_reduce_neutrals`](@ref), [`opti_kron_reduction`](@ref) + [`kron_reduce_buses`](@ref) | [Network reduction](network_reduction.md) |
 | Solve the OPF | [`solve_opf`](@ref), [`solve_pf`](@ref), [`solve_feasibility_opf`](@ref) | [Optimal power flow](opf.md) |
@@ -539,7 +539,7 @@ them. Every public name is listed either above or here.
   [`ScenarioEdit`](@ref), [`SourceVoltageEdit`](@ref), [`LoadLawEdit`](@ref),
   [`load_law_preset`](@ref), [`load_law_presets`](@ref), [`mix_zip`](@ref),
   [`DeltaLoadEdit`](@ref), [`GroundingEdit`](@ref), [`ServicePhaseEdit`](@ref),
-  [`TransformerSnapEdit`](@ref), [`SourceImpedanceEdit`](@ref), [`apply_scenario`](@ref), [`preview_scenario`](@ref), [`ScenarioPreview`](@ref),
+  [`TransformerSnapEdit`](@ref), [`SourceImpedanceEdit`](@ref), [`UpstreamSupplyEdit`](@ref), [`apply_scenario`](@ref), [`preview_scenario`](@ref), [`ScenarioPreview`](@ref),
   [`render_scenario`](@ref), [`clear_scenario_provenance`](@ref).
 - **Reference transformer units** ([Reference transformer units](@ref transformer-unit-reference)):
   [`transformer_unit`](@ref), [`transformer_units`](@ref), [`match_transformer_unit`](@ref),

@@ -1,0 +1,215 @@
+# UpstreamSupplyEdit. Expected transformer data come from an authored fixture
+# (the 10 kV / 400 V unit of eu_tn_four_wire.json, rebuilt from its nameplate)
+# and from hand-computed per-unit relations; expected taps follow from the
+# no-load ratio tap = v_setpoint_pu · v_secondary / (√3 · V_phase).
+using Test, BMOPFTools
+
+# The authored unit of eu_tn_four_wire.json: r = 1.25/250 + 0.002/0.4 = 0.01 pu,
+# x = 5/250 + 0.008/0.4 = 0.04 pu on 400 kVA, split equally between windings.
+const _UPS_FIXTURE_PARAMS = Dict("s_rating" => 400e3, "v_secondary" => 400.0,
+                                 "uk" => sqrt(0.01^2 + 0.04^2), "pk" => 4000.0)
+
+_ups_lv_only() = _srcz_lv_only()
+_ups_changes(mf) = [e for e in mf.entries if e.component_type != :extras]
+_ups_excluded(mf) = [f.detail["reason"] for f in mf.edit_findings if f.code == "I.SCENARIO.EXCLUDED"]
+_ups_xfmr(out) = only(values(out["transformer"]["delta_wye"]))
+
+@testset "Scenario edits: upstream supply" begin
+    @testset "nameplate parameters rebuild the authored unit" begin
+        net = _ups_lv_only()
+        hash0 = BMOPFTools._case_hash(net)
+        out, mf = apply_scenario(net, [UpstreamSupplyEdit(v_upstream=10_000.0,
+            parameters=_UPS_FIXTURE_PARAMS, tap=:nominal, preserve_angles=false)])
+        @test BMOPFTools._case_hash(net) == hash0
+        orig = parse_bmopf(joinpath(@__DIR__, "data", "profiler_systems", "eu_tn_four_wire.json"))
+        ref = orig["transformer"]["delta_wye"]["sub"]
+        t = out["transformer"]["delta_wye"]["upstream_grid"]
+        for k in ("v_nom_from", "v_nom_to", "s_rating", "r_series_from", "x_series_from",
+                  "r_series_to", "x_series_to")
+            @test t[k] ≈ ref[k] rtol=RTOL_IDENTITY
+        end
+        @test (t["bus_from"], t["bus_to"], t["tap"]) == ("upstream_grid", "lv0", 1.0)
+        @test t["terminal_map_from"] == ["a", "b", "c"] && t["terminal_map_to"] == ["a", "b", "c", "n"]
+        @test (t["r_neutral_to"], t["x_neutral_to"]) == (0.0, 0.0)     # solid star point
+        @test !haskey(t, "tap_min") && !haskey(t, "g_no_load")
+        # The source drives the 10 kV bus, phase entries only, angles unchanged.
+        vs = out["voltage_source"]["grid"]
+        @test vs["bus"] == "upstream_grid" && vs["terminal_map"] == ["a", "b", "c"]
+        @test vs["v_magnitude"] ≈ fill(10_000 / sqrt(3), 3) rtol=RTOL_IDENTITY
+        @test vs["v_angle"] == [0.0, -2π/3, 2π/3]
+        @test out["bus"]["upstream_grid"]["terminal_names"] == ["a", "b", "c"]
+        # The old bus's neutral is grounded by the transformer, not ideally.
+        @test !haskey(out["bus"]["lv0"], "perfectly_grounded_terminals")
+        ch = _ups_changes(mf)
+        @test sort!([string(e.component_type) for e in ch if e.field == "*"]) == ["bus", "transformer"]
+        prov = out["extras"]["scenario_provenance"]
+        @test prov["voltage_source/grid/upstream_supply"]["transformer"] == "delta_wye/upstream_grid"
+        @test prov["voltage_source/grid/upstream_supply"]["baseline"]["bus"] == "lv0"
+        @test haskey(prov, "transformer/upstream_grid/owner") && haskey(prov, "bus/upstream_grid/owner")
+        choice = only(mf.edit_selections[1]["choices"])
+        @test choice["unit"] == "parameters" && choice["tap_policy"] == "nominal"
+        fs = Finding[]
+        r = schema_check(out, fs)
+        @test isempty(get(r, "unknown_fields_by_type", Dict()))
+        @test !any(f -> f.severity == ERROR, fs)
+    end
+
+    @testset "angles and calibrated tap" begin
+        net = _ups_lv_only()
+        # Default: +30° compensates the delta-wye lag; a 400 V secondary at
+        # 1.0 pu needs tap 1.
+        out, mf = apply_scenario(net, [UpstreamSupplyEdit(v_upstream=10_000.0, parameters=_UPS_FIXTURE_PARAMS)])
+        @test out["voltage_source"]["grid"]["v_angle"] ≈ [π/6, -2π/3 + π/6, 2π/3 + π/6] rtol=RTOL_IDENTITY
+        @test _ups_xfmr(out)["tap"] ≈ 1.0 rtol=RTOL_IDENTITY
+        f = only(f for f in mf.edit_findings if f.code == "I.SCENARIO.SUPPLY_TAP_CALIBRATED")
+        @test f.detail["snapped"] == false
+        @test f.detail["v_target"] ≈ 400 / sqrt(3) rtol=RTOL_IDENTITY
+        # A 433 V unit on the 400 V bus at 1.02 pu: tap = 1.02 · 433 / 400.
+        p433 = merge(_UPS_FIXTURE_PARAMS, Dict("v_secondary" => 433.0))
+        out, _ = apply_scenario(net, [UpstreamSupplyEdit(v_upstream=10_000.0, v_setpoint_pu=1.02, parameters=p433)])
+        @test _ups_xfmr(out)["tap"] ≈ 1.02 * 433 / 400 rtol=RTOL_IDENTITY
+        @test out["voltage_source"]["grid"]["v_magnitude"] ≈ fill(1.02 * 10_000 / sqrt(3), 3) rtol=RTOL_IDENTITY
+        # A fixed tap is written as given.
+        out, mf = apply_scenario(net, [UpstreamSupplyEdit(v_upstream=10_000.0, parameters=p433, tap=1.05)])
+        @test _ups_xfmr(out)["tap"] == 1.05
+        @test !("I.SCENARIO.SUPPLY_TAP_CALIBRATED" in [f.code for f in mf.edit_findings])
+    end
+
+    @testset "reference units: by id, by region, snapping, ranges" begin
+        net = _ups_lv_only()
+        # AU 433 V unit: calibrated tap 433/400 = 1.0825, inside 0.95–1.10.
+        id = "AU-QLD-3P-Dyn11-433V-100kVA"
+        out, mf = apply_scenario(net, [UpstreamSupplyEdit(v_upstream=11_000.0, unit=id)])
+        t = _ups_xfmr(out)
+        @test t["tap"] ≈ 433 / 400 rtol=RTOL_IDENTITY
+        @test (t["v_nom_from"], t["v_nom_to"], t["s_rating"]) == (11_000.0, 433.0, 100e3)
+        @test haskey(t, "g_no_load") && haskey(t, "b_no_load") && !haskey(t, "tap_min")
+        choice = only(mf.edit_selections[1]["choices"])
+        @test choice["unit"] == id && choice["vector_group"] == "Dyn11"
+        # Snapped to the 2.5 % step from 0.95: 0.95 + 5·0.025 = 1.075.
+        out, mf = apply_scenario(net, [UpstreamSupplyEdit(v_upstream=11_000.0, unit=id, snap_tap=true)])
+        @test _ups_xfmr(out)["tap"] ≈ 1.075 rtol=RTOL_IDENTITY
+        f = only(f for f in mf.edit_findings if f.code == "I.SCENARIO.SUPPLY_TAP_CALIBRATED")
+        @test f.detail["residual"] ≈ (433 / 400) / 1.075 - 1 rtol=RTOL_IDENTITY
+        # Free tap: the unit's range, starting from the calibrated value.
+        out, _ = apply_scenario(net, [UpstreamSupplyEdit(v_upstream=11_000.0, unit=id, tap=:free)])
+        t = _ups_xfmr(out)
+        @test (t["tap_min"], t["tap_max"]) == (0.95, 1.1)
+        @test t["tap"] ≈ 433 / 400 rtol=RTOL_IDENTITY
+        # A UK 433 V unit tops out at 1.05: refused.
+        uk = UpstreamSupplyEdit(v_upstream=11_000.0, unit="UK-ENWL-3P-Dyn11-433V-500kVA")
+        _, mf = apply_scenario(net, [uk])
+        @test _ups_excluded(mf) == ["tap_out_of_range"]
+        err = try apply_scenario(net, [UpstreamSupplyEdit(source_ids="grid", v_upstream=11_000.0,
+            unit="UK-ENWL-3P-Dyn11-433V-500kVA")]); "" catch e; sprint(showerror, e) end
+        @test occursin("tap_out_of_range", err) && occursin("v_setpoint_pu", err)
+        # A unit that does not offer the primary voltage.
+        _, mf = apply_scenario(net, [UpstreamSupplyEdit(v_upstream=33_000.0, unit="UK-ENWL-3P-Dyn11-433V-500kVA")])
+        @test _ups_excluded(mf) == ["no_matching_unit"]
+        # Region pick: the smallest unit at or above the floor; EU needs a series.
+        _, mf = apply_scenario(net, [UpstreamSupplyEdit(v_upstream=10_000.0, region="EU", s_rating=300e3)])
+        @test _ups_excluded(mf) == ["ambiguous_unit"]
+        out, mf = apply_scenario(net, [UpstreamSupplyEdit(v_upstream=10_000.0, region="EU",
+            series="EU-548-T2", s_rating=300e3)])
+        @test only(mf.edit_selections[1]["choices"])["unit"] == "EU-548-T2-3P-Dyn-400V-315kVA"
+        # Without s_rating the floor is the summed nominal load: |Σp + jΣq| per load.
+        loads = net["load"]
+        s_load = sum(abs(complex(sum(l["p_nom"]), sum(l["q_nom"]))) for l in values(loads))
+        out, mf = apply_scenario(net, [UpstreamSupplyEdit(v_upstream=10_000.0, region="EU", series="EU-548-T1")])
+        u = transformer_unit(only(mf.edit_selections[1]["choices"])["unit"])
+        smaller = [transformer_unit(i).s_rating_VA for i in transformer_units(series="EU-548-T1", subtype="delta_wye")
+                   if transformer_unit(i).s_rating_VA < u.s_rating_VA]
+        @test u.s_rating_VA >= s_load && all(<(s_load), smaller)
+        # A voltage far from the bus is refused.
+        p690 = merge(_UPS_FIXTURE_PARAMS, Dict("v_secondary" => 690.0))
+        _, mf = apply_scenario(net, [UpstreamSupplyEdit(v_upstream=10_000.0, parameters=p690)])
+        @test _ups_excluded(mf) == ["voltage_base_mismatch"]
+        # :free without a range.
+        _, mf = apply_scenario(net, [UpstreamSupplyEdit(v_upstream=10_000.0, parameters=_UPS_FIXTURE_PARAMS, tap=:free)])
+        @test _ups_excluded(mf) == ["no_tap_range"]
+    end
+
+    @testset "neutral grounding of the old bus" begin
+        net = _ups_lv_only()
+        e(g) = UpstreamSupplyEdit(v_upstream=10_000.0, parameters=_UPS_FIXTURE_PARAMS, lv_neutral_grounding=g)
+        out, _ = apply_scenario(net, [e(5.0 + 1.0im)])
+        @test (_ups_xfmr(out)["r_neutral_to"], _ups_xfmr(out)["x_neutral_to"]) == (5.0, 1.0)
+        out, _ = apply_scenario(net, [e(:none)])
+        @test !haskey(_ups_xfmr(out), "r_neutral_to")
+        # Already ideally grounded: nothing to add, and an impedance is refused.
+        g = deepcopy(net); g["bus"]["lv0"]["perfectly_grounded_terminals"] = ["n"]
+        out, _ = apply_scenario(g, [e(:solid)])
+        @test !haskey(_ups_xfmr(out), "r_neutral_to")
+        @test out["bus"]["lv0"]["perfectly_grounded_terminals"] == ["n"]
+        _, mf = apply_scenario(g, [e(2.0)])
+        @test _ups_excluded(mf) == ["neutral_ideally_grounded"]
+        # A three-wire secondary bus: the wye map has no neutral.
+        w = deepcopy(net)
+        for b in values(w["bus"]); b["terminal_names"] = ["a", "b", "c"]; end
+        w["voltage_source"]["grid"]["terminal_map"] = ["a", "b", "c"]
+        w["voltage_source"]["grid"]["v_magnitude"] = fill(400 / sqrt(3), 3)
+        w["voltage_source"]["grid"]["v_angle"] = [0.0, -2π/3, 2π/3]
+        delete!(w, "load"); delete!(w, "line")
+        out, _ = apply_scenario(w, [e(:solid)])
+        @test _ups_xfmr(out)["terminal_map_to"] == ["a", "b", "c"]
+        @test !haskey(_ups_xfmr(out), "r_neutral_to")
+    end
+
+    @testset "upstream Thevenin impedance, findings and selection" begin
+        net = _ups_lv_only()
+        net["voltage_source"]["grid"]["cost"] = 1.0
+        out, mf = apply_scenario(net, [UpstreamSupplyEdit(v_upstream=10_000.0,
+            parameters=merge(_UPS_FIXTURE_PARAMS, Dict("s_rating" => 10e3, "pk" => 100.0)), s_sc=100e6)])
+        vs = out["voltage_source"]["grid"]
+        @test vs["bus"] == "srcz_grid"
+        ln = out["line"]["srcz_grid"]
+        @test (ln["bus_from"], ln["bus_to"]) == ("srcz_grid", "upstream_grid")
+        # |Z1| = 10 kV² / 100 MVA = 1 Ω, X/R = 10.
+        lc = out["linecode"]["srcz_grid"]
+        @test lc["derivation"]["v_base_V"] == 10_000.0
+        z1 = complex(lc["R_series_1_1"] - lc["R_series_1_2"], lc["X_series_1_1"] - lc["X_series_1_2"])
+        @test abs(z1) ≈ 1.0 rtol=RTOL_IDENTITY
+        codes = [f.code for f in mf.edit_findings]
+        @test "W.SCENARIO.SOURCE_BOUNDS_REFERRED" in codes
+        @test occursin("transformer", only(f for f in mf.edit_findings if f.code == "W.SCENARIO.SOURCE_BOUNDS_REFERRED").message)
+        @test "W.SCENARIO.SUPPLY_UNIT_UNDERSIZED" in codes
+        # Applying again, or a source-impedance edit afterwards, is refused.
+        once = out
+        _, mf2 = apply_scenario(once, [UpstreamSupplyEdit(v_upstream=10_000.0, parameters=_UPS_FIXTURE_PARAMS)])
+        @test _ups_excluded(mf2) == ["already_has_source_impedance"]
+        _, mf3 = apply_scenario(once, [SourceImpedanceEdit(s_sc=1e6)])
+        @test _ups_excluded(mf3) == ["already_has_source_impedance"]
+        # Preview equals apply; JSON round trip keeps the record.
+        e = UpstreamSupplyEdit(v_upstream=10_000.0, region="EU", series="EU-548-T1", s_sc=250e6)
+        p = preview_scenario(_ups_lv_only(), [e])
+        out, mf = apply_scenario(_ups_lv_only(), [e])
+        @test [(x.component_id, x.field) for x in p.entries] == [(x.component_id, x.field) for x in mf.entries]
+        path = tempname() * ".json"
+        write_bmopf(out, path)
+        back = parse_bmopf(path)
+        @test _ups_xfmr(back)["tap"] == _ups_xfmr(out)["tap"]
+        @test _ups_excluded(last(apply_scenario(back, [e]))) == ["already_has_source_impedance"]
+        rm(path; force=true)
+    end
+
+    @testset "malformed edits" begin
+        net = _ups_lv_only()
+        P = _UPS_FIXTURE_PARAMS
+        for kw in ((v_upstream=10e3,), (v_upstream=10e3, unit="X", region="EU"),
+                   (v_upstream=-1.0, parameters=P), (v_upstream=10e3, parameters=P, tap=:auto),
+                   (v_upstream=10e3, parameters=P, tap=-1.0), (v_upstream=10e3, parameters=P, snap_tap=true, tap=:nominal),
+                   (v_upstream=10e3, parameters=P, lv_neutral_grounding=:floating),
+                   (v_upstream=10e3, parameters=P, lv_neutral_grounding=0.0),
+                   (v_upstream=10e3, parameters=P, series="EU-548-T1"),
+                   (v_upstream=10e3, parameters=P, s_rating=1e5),
+                   (v_upstream=10e3, parameters=merge(P, Dict("bogus" => 1))),
+                   (v_upstream=10e3, parameters=Dict("s_rating" => 1e5)),
+                   (v_upstream=10e3, parameters=merge(P, Dict("pk" => 1e5))),
+                   (v_upstream=10e3, parameters=merge(P, Dict("tap_range" => (1.1, 0.9)))),
+                   (v_upstream=10e3, parameters=P, s_sc=-1.0))
+            @test_throws ArgumentError apply_scenario(net, [UpstreamSupplyEdit(; kw...)])
+        end
+        @test_throws ArgumentError apply_scenario(net, [UpstreamSupplyEdit(v_upstream=10e3,
+            unit="NA-1P-CT-OH-120-240V-15kVA")])
+    end
+end

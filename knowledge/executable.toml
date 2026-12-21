@@ -200,6 +200,12 @@
 # impedances; W.SCENARIO.SOURCE_BOUNDS_REFERRED and its I.SCENARIO.EXCLUDED reasons
 # are defined in docs/src/findings.md. A study assumption: no PSK claim, contract or
 # JSON adapter.
+# UpstreamSupplyEdit moves a voltage source up one voltage level behind a delta_wye
+# transformer from the reference-unit library or nameplate parameters (calibrated,
+# fixed or free tap; transformer star-point grounding of the old bus's neutral) and
+# optionally a SourceImpedanceEdit Thevenin branch. I.SCENARIO.SUPPLY_TAP_CALIBRATED,
+# W.SCENARIO.SUPPLY_UNIT_UNDERSIZED and its exclusion reasons are defined in
+# docs/src/findings.md. A study assumption: no PSK claim, contract or JSON adapter.
 # Inverter droop curves on the voltage window, priority guards and reactive-
 # priority evidence (PRs #683, #684, #692, #693, #694): the API
 # droop_window_restriction, the droop_pruning build option, the Findings

@@ -31,6 +31,7 @@ that is the point of the study.
 | What spread of unbalance and neutral current do unknown customer phases cause? | [`ServicePhaseEdit`](@ref), swept over seeds |
 | Does my conclusion depend on which plausible transformer unit is installed? | [`TransformerSnapEdit`](@ref), with the lowest- and highest-impedance units |
 | How much does the grid behind the source (its fault level) change voltages and unbalance? | [`SourceImpedanceEdit`](@ref) |
+| What changes when the feeder is supplied through its distribution transformer rather than from a pinned busbar? | [`UpstreamSupplyEdit`](@ref) |
 
 The keywords, defaults and eligibility rules of every edit are listed together
 in the [reference table](@ref scenario-edits-reference).
@@ -231,7 +232,68 @@ The busbar voltage moves only once there is impedance behind it. A
 short-circuit ratio or unbalance study needs that impedance too: the
 grid-strength report of [`check_operability`](@ref) counts only impedance
 that the case models. The edit does not model what lies between the
-upstream grid and the bus, such as a distribution transformer and its tap.
+upstream grid and the bus, such as a distribution transformer and its tap;
+[`UpstreamSupplyEdit`](@ref) does.
+
+## Supplying a feeder through its transformer
+
+Many low-voltage cases start at the secondary busbar of the distribution
+transformer, with the voltage source pinned there. The transformer is then
+missing from the study. Its leakage drop is missing too, a few percent of
+voltage at full load and a similar rise under reverse power flow, together
+with its tap, its rating, its losses and the path it gives unbalanced
+currents. [`UpstreamSupplyEdit`](@ref) moves the source up one voltage level
+and supplies the old busbar through a new three-phase `delta_wye`
+transformer. The transformer comes from the
+[reference-unit library](@ref transformer-unit-reference) (`unit`, or
+`region` with an optional `series` and minimum `s_rating`) or from nameplate
+`parameters`, and its star point grounds the busbar neutral that the source
+used to hold at 0 V.
+
+By default the edit keeps the original case as its no-load limit. The
+source's angles are advanced by 30° to compensate the delta–wye phase shift,
+and the tap is calibrated so that the no-load secondary voltage equals the
+old setpoint. Under load, the busbar voltage is then a result of the
+transformer drop. `tap = :free` makes the tap an OPF decision in the unit's
+range, and `s_sc` adds the [`SourceImpedanceEdit`](@ref) impedance of the
+upstream grid.
+
+```@example scenario_strength
+function supply_point(net)
+    res = solve_pf(net; optimizer = quiet)
+    res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL") || return (NaN, NaN)
+    v(b, t) = abs(complex(res["bus"][b][t]["vr"], res["bus"][b][t]["vi"]) -
+                  complex(res["bus"][b]["n"]["vr"], res["bus"][b]["n"]["vi"]))
+    (minimum(v("source", t) for t in ("1", "2", "3")),
+     minimum(v(b, t) for b in ("source", "near", "joint", "far") for t in ("1", "2", "3")))
+end
+supplied, manifest = apply_scenario(base, UpstreamSupplyEdit(v_upstream = 10_000.0,
+    region = "EU", series = "EU-548-T1"); name = "supplied")
+choice = only(manifest.edit_selections[1]["choices"])
+println("unit: ", choice["unit"], ", tap ", round(choice["tap"]; digits = 4))
+println(rpad("case", 24), rpad("busbar V_pn [V]", 17), "lowest V_pn [V]")
+for (label, net) in (("pinned busbar", base), ("through transformer", supplied))
+    bb, low = supply_point(net)
+    println(rpad(label, 24), rpad(round(bb; digits = 2), 17), round(low; digits = 2))
+end
+@assert supply_point(supplied)[2] < supply_point(base)[2]
+```
+
+The pinned case holds the busbar at 230 V. Through the transformer, the
+busbar voltage falls with the load, and the lowest customer voltage falls
+with it. Check `manifest.edit_findings` as well. `W.SCENARIO.SOURCE_BOUNDS_REFERRED`
+says that the source's cost now prices power at 10 kV, transformer losses
+included, and `W.SCENARIO.SUPPLY_UNIT_UNDERSIZED` flags a unit rated below
+the summed nominal load. The edit chooses the smallest unit that carries the
+nominal load; the installed unit may be larger.
+
+The edit adds assumptions as well as physics. A reference unit is a plausible
+unit of its region, not the installed one, and the upstream voltage is an
+assumption too. When the busbar voltage is known from measurement, a pinned
+source at that voltage can be the better boundary condition. The edit
+records the clock number of a reference unit but does not reproduce it: the
+`delta_wye` model always makes the secondary lag by 30°, which matters only
+when the upstream bus has other sources.
 
 ## Voltage-dependent load laws
 
