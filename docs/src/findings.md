@@ -530,7 +530,7 @@ with the conductor's resistance band ([`match_conductor_type`](@ref)): from
 its DC resistance at `temperature_min_C` to its derived AC resistance at
 `temperature_max_C`, widened by `resistance_rtol`. The name identifies the
 conductor; the resistance only confirms or contradicts it. An element whose
-name carries no code is not reported.
+name carries no code is not reported, nor is a `wire_data` entry of a cable.
 
 | Code | Sev | Trigger & rationale |
 |---|---|---|
@@ -785,6 +785,7 @@ Raised by [`apply_scenario`](@ref) and [`preview_scenario`](@ref) and stored in 
 | `W.SCENARIO.SOURCE_BOUNDS_REFERRED` | W | A [`SourceImpedanceEdit`](@ref) or [`UpstreamSupplyEdit`](@ref) moved a voltage source that has `p_min`, `p_max`, `q_min`, `q_max` or `cost` onto a new bus behind the added impedance or transformer. The bounds and the cost are kept as they are, so they now apply upstream of the added equipment and include its losses; the edit does not rescale them. Evidence: `fields`, `old_bus`, `new_bus`. |
 | `I.SCENARIO.SUPPLY_TAP_CALIBRATED` | I | An [`UpstreamSupplyEdit`](@ref) with `tap = :calibrate` set the new transformer's delta-winding tap so that the ideal no-load ratio returns the moved source's old phase magnitude (the magnetizing current's drop across the leakage impedance is not compensated). With `snap_tap = true` the tap is rounded to the unit's nearest position within its range and the no-load voltage differs from the target by the residual. Evidence: `tap`, `tap_calibrated`, `snapped`, `residual` (`tap_calibrated / tap − 1`), `v_target` [V]. |
 | `W.SCENARIO.SUPPLY_UNIT_UNDERSIZED` | W | An [`UpstreamSupplyEdit`](@ref) wrote a transformer whose `s_rating` is below the summed nominal apparent power of the loads in the source's AC island (each load's `\|Σp_nom + jΣq_nom\|`). The OPF enforces the rating, so it may bind or make the case infeasible; the edit does not resize the unit. Evidence: `s_rating`, `load_VA`. |
+| `W.SCENARIO.LINE_RATING_OVERRIDES` | W | A [`ConductorSnapEdit`](@ref) wrote a rating on a linecode, but one or more lines of that linecode carry their own `i_max`, which the OPF uses instead. The edit does not change those lines' limit, so a sweep over ratings shows no difference there. Evidence: `edit`, `edit_index` and `lines`, the line ids per linecode. |
 
 Reason codes of `I.SCENARIO.EXCLUDED` (and of the `ArgumentError` for explicit selections):
 
@@ -830,6 +831,8 @@ Reason codes of `I.SCENARIO.EXCLUDED` (and of the `ArgumentError` for explicit s
 | [`ConductorSnapEdit`](@ref) | `unnamed` | The element's id and `name` carry no code of a standard conductor of `region`; pass `conductor`. |
 | | `ambiguous` | The name identifies several conductors that the resistance does not separate; pass `series` or `conductor`. |
 | | `inconsistent` | The name identifies a conductor whose resistance band holds none of the element's resistances; check the data, or pass `conductor`. |
+| | `inapplicable` | The `wire_data` entry is a cable; the catalog holds bare overhead conductors. |
+| | `mixed_conductors` | A conductor of the linecode, usually a reduced neutral, has a resistance outside the named conductor's band and no `i_max` entry to keep; set the linecode's `i_max` first, or pass `conductor` to rate every conductor alike. |
 | | `no_rating` | The conductor has no value in the chosen rating column. |
 | | `no_values` | The conductor supplies none of the selected fields. |
 | | `unit_off_rating` | The named `unit` has another rating and `rating_mismatch = :skip`. |

@@ -17,6 +17,12 @@
 # at its upper end.
 const _CONDUCTOR_MAGNETIZED_R_ALLOWANCE = 0.20
 
+# Temperature coefficients at 20 C [1/C] of the conducting metals the catalog
+# holds, from cadmium copper (0.0031) to the composite ACSR/GZ value (0.0042),
+# with a small margin. A conductor of a user's catalog without a coefficient
+# gets the widest band these allow, not one that stays at 20 C.
+const _CONDUCTOR_ALPHA_RANGE = (0.0030, 0.0045)
+
 const _CONDUCTOR_MATCH_KINDS = ("linecode", "wire_data")
 
 # Upper-case alphanumeric tokens of a name, and the name with every separator
@@ -45,14 +51,17 @@ end
 # `nothing` when it has no DC resistance. The lower end is the DC resistance
 # at the low temperature; the upper end the derived AC resistance at the high
 # temperature (the DC resistance with the magnetization allowance where the
-# calculation layer declines it).
+# calculation layer declines it). Without a temperature coefficient the layer
+# leaves its resistances at 20 C, and `_CONDUCTOR_ALPHA_RANGE` corrects them.
 function _conductor_r_band(id, t_lo, t_hi, frequency; library = nothing)
     c = conductor_type(id; library)
     c.r_dc_20C === nothing && return nothing
     lo = conductor_parameters(id; temperature_C = t_lo, frequency_Hz = frequency, library)
     hi = conductor_parameters(id; temperature_C = t_hi, frequency_Hz = frequency, library)
     upper = hi.r_ac !== nothing ? hi.r_ac : hi.r_dc * (1 + _CONDUCTOR_MAGNETIZED_R_ALLOWANCE)
-    (lo.r_dc, upper)
+    c.alpha_20 === nothing || return (lo.r_dc, upper)
+    f(t) = [1 + a * (t - 20) for a in _CONDUCTOR_ALPHA_RANGE]
+    (lo.r_dc * minimum(f(t_lo)), upper * maximum(f(t_hi)))
 end
 
 # The conductor resistances [Ω/m] an element shows, and why none can be read.
@@ -125,7 +134,9 @@ The resistance then confirms or contradicts the name; it never identifies a
 conductor alone. A conductor's band runs from its DC resistance at the low
 end of `temperature_range_C` to its derived AC resistance at the high end
 ([`conductor_parameters`](@ref)), widened by `resistance_rtol`. Where the
-calculation layer declines the AC resistance (magnetized ACSR cores), the
+conductor has no temperature coefficient, the band allows for any from 0.0030
+to 0.0045 /°C. Where the calculation layer declines the AC resistance
+(magnetized ACSR cores), the
 upper end is the DC resistance plus 20 %, the largest excess of a published
 single-layer ACSR resistance over the nonmagnetic value. A linecode's
 conductor resistances are read as self less median mutual resistance, which
@@ -134,7 +145,10 @@ sequence linecode); a one-conductor linecode's resistance is not compared. A
 `wire_data` entry's `r_dc` (or else `r_ac`) is compared at its
 `temperature_ref` (default 20 °C).
 
-Returns `(status, conductor, reason, named, fitting)`:
+The catalog holds bare overhead conductors, so a `wire_data` entry of another
+`kind` (a cable) is never matched.
+
+Returns `(status, conductor, reason, named, fitting, conductors_fit)`:
 
 - `:matched`: the name identifies one conductor and its band holds one of
   the element's resistances (or no resistance can be compared, and `reason`
@@ -144,11 +158,16 @@ Returns `(status, conductor, reason, named, fitting)`:
 - `:ambiguous`: the name identifies several conductors that the resistance
   does not separate (for example AL3 and AL5 "Oak" in a linecode whose
   resistance fits both); pass `series`.
+- `:inapplicable`: the name identifies conductors, but the `wire_data` entry
+  is a cable.
 - `:unnamed`: the name identifies no conductor.
 
 `named` lists the conductors the name identifies; `fitting` the conductors of
 the region whose band holds one of the element's resistances, empty when no
-resistance can be compared.
+resistance can be compared. `conductors_fit` is for a `:matched` element: one
+`Bool` per conductor of the element, whether its resistance lies in the
+matched conductor's band. A `false` marks a conductor of another size, usually
+a reduced neutral. It is empty when no resistance can be compared.
 
 # Example
 ```julia
@@ -174,14 +193,22 @@ function _match_conductor(net, kind, id, el, pool; temperature_range_C = (20.0, 
     t_lo, t_hi = Float64.(Tuple(temperature_range_C))
     t_lo <= t_hi || throw(ArgumentError("temperature_range_C must be increasing, got $temperature_range_C"))
     0 <= resistance_rtol < 1 || throw(ArgumentError("resistance_rtol must be in [0, 1), got $resistance_rtol"))
-    result(status, c, reason, named, fitting) =
-        (status = status, conductor = c, reason = reason, named = named, fitting = fitting)
+    result(status, c, reason, named, fitting, conductors_fit = Bool[]) =
+        (status = status, conductor = c, reason = reason, named = named, fitting = fitting,
+         conductors_fit = conductors_fit)
     lib = pool.library
     names = [id]
     nm = get(el, "name", nothing)
     nm isa AbstractString && !isempty(nm) && nm != id && push!(names, nm)
     named = [c for c in pool.ids
              if any(n -> _conductor_name_matches(conductor_type(c; library = lib), n), names)]
+
+    wire_kind = kind == "wire_data" ? get(el, "kind", "overhead") : "overhead"
+    wire_kind == "overhead" || return isempty(named) ?
+        result(:unnamed, nothing, "the name identifies no standard conductor of region $(pool.region)",
+               named, String[]) :
+        result(:inapplicable, nothing, "the name identifies $(join(named, ", ")), a bare overhead " *
+               "conductor, but the wire's kind is '$wire_kind'", named, String[])
 
     # A wire's resistance (r_ac, or r_dc without one) is read at its own
     # reference temperature.
@@ -196,8 +223,9 @@ function _match_conductor(net, kind, id, el, pool; temperature_range_C = (20.0, 
         _conductor_r_band(c, t_lo, t_hi, cf; library = lib)
     end
     # true, false, or missing (the conductor has no DC resistance).
-    fits(c) = (b = band(c); b === nothing ? missing :
-               any(r -> b[1] * (1 - resistance_rtol) <= r <= b[2] * (1 + resistance_rtol), rs.r))
+    each_fits(c) = (b = band(c); b === nothing ? nothing :
+                    Bool[b[1] * (1 - resistance_rtol) <= r <= b[2] * (1 + resistance_rtol) for r in rs.r])
+    fits(c) = (v = each_fits(c); v === nothing ? missing : any(v))
     comparable = !isempty(rs.r)
     fitting = comparable ? [c for c in pool.ids if fits(c) === true] : String[]
 
@@ -217,7 +245,8 @@ function _match_conductor(net, kind, id, el, pool; temperature_range_C = (20.0, 
             named, fitting)
     end
     length(ok) == 1 && return result(:matched, only(ok),
-        comparable ? "" : "matched by name only: $(rs.reason)", named, fitting)
+        comparable ? "" : "matched by name only: $(rs.reason)", named, fitting,
+        something(comparable ? each_fits(only(ok)) : nothing, Bool[]))
     result(:ambiguous, nothing, "the name identifies several standard conductors that " *
            (comparable ? "the resistance does not separate" : "no resistance separates") *
            ": $(join(ok, ", "))", named, fitting)

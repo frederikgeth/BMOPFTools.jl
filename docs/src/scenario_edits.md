@@ -693,8 +693,11 @@ whether a thermal conclusion depends on the rating set.
   lists a conductor's tables and columns with their stated conditions.
 
 The edit always replaces, so a sweep over columns compares like with like.
-Every conductor of a linecode gets the named conductor's rating; a separate
-neutral of another size needs its own `wire_data` and a compiled linecode.
+A conductor whose resistance lies outside the named conductor's band, usually
+a reduced neutral, keeps its own `i_max` entry; a linecode that has none for it
+is skipped (`mixed_conductors`). A line's own `i_max` overrides its linecode's
+in the OPF, so `W.SCENARIO.LINE_RATING_OVERRIDES` lists the lines the sweep does
+not affect.
 With `kind = "wire_data"` and `fields = ["impedance"]` the edit also writes a
 wire's resistance and geometry. Those values reach a linecode only when
 [`compile_linecodes!`](@ref) recompiles it (`force = true`).

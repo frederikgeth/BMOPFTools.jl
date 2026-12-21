@@ -90,6 +90,63 @@ end
         @test !BMOPFTools._conductor_name_matches(h, "line 0.1 hdc spur")
     end
 
+    @testset "ACSR/AC and conductors without a temperature coefficient" begin
+        # Prysmian Australia prints Cricket's AC resistance at 75 C: 0.223 ohm/km.
+        hot(name) = Dict{String,Any}("linecode" => Dict{String,Any}(name => Dict{String,Any}(
+            "R_series_1_1" => 0.223e-3, "R_series_2_2" => 0.223e-3,
+            "R_series_1_2" => 0.0, "R_series_2_1" => 0.0)))
+        @test match_conductor_type(hot("cricket"), "linecode", "cricket"; region = "AU").status === :matched
+        # A user's catalog without the coefficient: the same hot resistance is
+        # not a contradiction, and a unit error still is.
+        lib = joinpath(mktempdir(), "conductors.toml")
+        write(lib, """
+            schema = "bmopf-conductor-types/2"
+            [sources.s]
+            citation = "c"
+            kind = "utility_standard"
+            grade = "B"
+            [materials.AL]
+            description = "aluminum"
+            magnetic = false
+            [[series]]
+            id = "X"
+            region = "AU"
+            frequency_Hz = 50
+            conductor_material = "AL"
+            [[conductor]]
+            id = "X-CRICKET"
+            series = "X"
+            code = "CRICKET"
+            stranding = "30/3.00 + 7/3.00"
+            r_dc_20C_ohm_per_km = 0.182
+            provenance = { stranding = "source:s", r_dc_20C_ohm_per_km = "source:s" }
+            """)
+        user(n) = match_conductor_type(n, "linecode", "cricket"; region = "AU", library = lib).status
+        @test user(hot("cricket")) === :matched
+        bad = hot("cricket")
+        for k in ("R_series_1_1", "R_series_2_2")
+            bad["linecode"]["cricket"][k] *= KM_AS_M
+        end
+        @test user(bad) === :inconsistent
+    end
+
+    @testset "cables, and conductors of another size" begin
+        moon_r = conductor_type("AU-AAC1350-MOON").r_dc_20C
+        cable = Dict{String,Any}("wire_data" => Dict{String,Any}(
+            "moon_cn" => Dict{String,Any}("kind" => "cn_cable", "r_ac" => moon_r),
+            "c1" => Dict{String,Any}("kind" => "ts_cable", "r_ac" => moon_r)))
+        c = match_conductor_type(cable, "wire_data", "moon_cn"; region = "AU")
+        @test c.status === :inapplicable && c.conductor === nothing && occursin("cn_cable", c.reason)
+        @test match_conductor_type(cable, "wire_data", "c1"; region = "AU").status === :unnamed
+        # Moon phases with a neutral of three times the resistance.
+        mixed = Dict{String,Any}("linecode" => Dict{String,Any}("moon" => Dict{String,Any}(
+            "R_series_$(i)_$(j)" => i == j ? (i == 4 ? 3moon_r : moon_r) : 0.0 for i in 1:4, j in 1:4)))
+        x = match_conductor_type(mixed, "linecode", "moon"; region = "AU")
+        @test x.status === :matched && x.conductors_fit == [true, true, true, false]
+        @test m("linecode", "moon_3ph").conductors_fit == fill(true, 4)
+        @test isempty(m("linecode", "moon_swer").conductors_fit)
+    end
+
     @testset "arguments" begin
         @test_throws ArgumentError match_conductor_type(net, "linecode", "moon_3ph"; region = "")
         @test_throws ArgumentError match_conductor_type(net, "linecode", "moon_3ph"; region = "FR")

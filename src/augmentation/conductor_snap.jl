@@ -69,12 +69,22 @@ function _conductor_column_rating(cid, table, column)
     i === nothing ? nothing : rs[i]
 end
 
+# Lines of linecode `lcid` that carry their own i_max, which the OPF uses in
+# place of the linecode's.
+_lines_with_own_i_max(net, lcid) =
+    sort!([String(k) for (k, l) in get(net, "line", Dict())
+           if l isa AbstractDict && get(l, "linecode", nothing) == lcid && _conductor_supplied(l, "i_max")])
+
 _conductor_supplied(el, k) = haskey(el, k) && el[k] !== nothing
 
 # Decide the writes for one element without writing: (writes, kept), where a
 # write is `field => value` (`nothing` deletes the field) and `kept` gives the
-# reason for each field group left alone.
-function _conductor_snap_plan(kind, el, cid, fields, replace_mode, table, column, temperature_C)
+# reason for each field group left alone. `conductors_fit` is the match's
+# per-conductor verdict (empty when the resistance was not compared or the
+# conductor was chosen by the caller): a conductor of another size, usually a
+# reduced neutral, never gets the named conductor's rating.
+function _conductor_snap_plan(kind, el, cid, fields, replace_mode, table, column, temperature_C,
+                              conductors_fit = Bool[])
     writes = Pair{String,Any}[]; kept = Dict{String,String}()
     if "rating" in fields
         r = _conductor_column_rating(cid, table, column)
@@ -83,9 +93,21 @@ function _conductor_snap_plan(kind, el, cid, fields, replace_mode, table, column
         elseif replace_mode || !_conductor_supplied(el, "i_max")
             if kind == "linecode"
                 n = _count_conductors(el)
-                # Every conductor of the linecode gets the named conductor's
-                # rating; the name says nothing about a separate neutral.
-                push!(writes, "i_max" => fill(r.i_max, n))
+                if all(conductors_fit)
+                    push!(writes, "i_max" => fill(r.i_max, n))
+                else
+                    other = findall(!, conductors_fit)
+                    old = get(el, "i_max", nothing)
+                    if old isa AbstractVector && length(old) == n && all(x -> x isa Real, old)
+                        push!(writes, "i_max" => [k in other ? Float64(old[k]) : r.i_max for k in 1:n])
+                        kept["rating_conductors"] = "conductor(s) $(join(other, ", ")) have another " *
+                            "resistance than $cid and keep their rating"
+                    else
+                        kept["rating"] = "conductor(s) $(join(other, ", ")) have another resistance " *
+                            "than $cid and no rating of their own; rate the wires of its " *
+                            "line_geometry and recompile it, or set i_max"
+                    end
+                end
             else
                 push!(writes, "i_max" => r.i_max)
             end
@@ -111,9 +133,19 @@ function _conductor_snap_plan(kind, el, cid, fields, replace_mode, table, column
                 # describe one resistance, so they are filled only when the
                 # wire states none of them.
                 if !any(k -> _conductor_supplied(el, k), ("r_dc", "r_ac"))
-                    for k in _CONDUCTOR_WIRE_R_FIELDS
+                    for k in ("r_dc", "r_ac")
                         haskey(w, k) && push!(writes, k => w[k])
                     end
+                    # A supplied coefficient is kept. A supplied reference
+                    # temperature describes a resistance the wire does not
+                    # state, so it follows the one written: 20 C for an r_dc
+                    # without an r_ac.
+                    haskey(w, "alpha_20") && !_conductor_supplied(el, "alpha_20") &&
+                        push!(writes, "alpha_20" => w["alpha_20"])
+                    t = get(w, "temperature_ref", 20.0)
+                    haskey(w, "r_dc") && (haskey(w, "temperature_ref") ||
+                                          get(el, "temperature_ref", t) != t) &&
+                        push!(writes, "temperature_ref" => t)
                 else
                     kept["resistance"] = "the wire states a resistance"
                 end
@@ -175,7 +207,8 @@ function _apply_conductor_snap!(net′::Dict{String,Any}, entries::Vector{Transf
                 continue
             end
             writes, kept = _conductor_snap_plan(kind, el, m.conductor, o.fields, o.mode == "replace",
-                                                o.rating_table, o.rating_column, o.temperature_C)
+                                                o.rating_table, o.rating_column, o.temperature_C,
+                                                m.conductors_fit)
             rule = "conductor_snap:$(m.conductor)"
             c = conductor_type(m.conductor)
             note = "standard conductor $(c.id) ($(c.series)), identified by name; " *
@@ -187,8 +220,11 @@ function _apply_conductor_snap!(net′::Dict{String,Any}, entries::Vector{Transf
                 v === nothing ? delete!(el, k) : (el[k] = v)
                 push!(entries, TransformEntry(Symbol(kind), id, k, old, v, rule, :heuristic, note))
             end
-            records[key] = _conductor_snap_record(m.conductor, o.mode, first.(writes), kept,
-                                                  o.rating_table, o.rating_column, o.temperature_C)
+            rec = _conductor_snap_record(m.conductor, o.mode, first.(writes), kept,
+                                         o.rating_table, o.rating_column, o.temperature_C)
+            own = kind == "linecode" && "i_max" in first.(writes) ? _lines_with_own_i_max(net′, id) : String[]
+            isempty(own) || (rec["lines_with_own_i_max"] = own)
+            records[key] = rec
         end
     end
     isempty(records) && return nothing
@@ -231,7 +267,8 @@ Selection
   `ArgumentError`; an explicit id with no usable conductor too. `:all` takes
   every element of `kind`; one with no usable conductor is skipped and
   reported as `I.SCENARIO.EXCLUDED` with `reason` one of `unnamed`,
-  `ambiguous`, `inconsistent`, `no_rating` or `no_values`.
+  `ambiguous`, `inconsistent`, `inapplicable`, `mixed_conductors`,
+  `no_rating` or `no_values`.
 
 Which conductor
 ---------------
@@ -240,10 +277,14 @@ Which conductor
   `resistance_rtol` and `temperature_range_C`).
 - `conductor` — a conductor id for every selected element, or a `Dict` from
   element id to conductor id (its keys are then the explicit selection). The
-  name is not consulted.
+  name is not consulted, and every conductor of a linecode gets the rating.
 
-`rating = (table, column)` names the rating written as `i_max` (every
-conductor of a linecode gets it); `fields` takes `"rating"` and, for
+`rating = (table, column)` names the rating written as `i_max`. In a linecode
+matched by name, a conductor whose resistance lies outside the named
+conductor's band (a reduced neutral) keeps its own `i_max` entry; if it has
+none, the linecode is not rated (`mixed_conductors`). A line's own `i_max`
+overrides its linecode's in the OPF, so `W.SCENARIO.LINE_RATING_OVERRIDES`
+lists the lines where the written rating has no effect. `fields` takes `"rating"` and, for
 `wire_data`, `"impedance"`, which writes the conductor's `r_dc`, `alpha_20`,
 `radius`, and the derived `gmr` and `r_ac` at `temperature_C`
 ([`conductor_wire_data`](@ref)), removing a stored `gmr` or `r_ac` the
@@ -341,6 +382,9 @@ _reason_hint(::ConductorSnapEdit, r::AbstractString) =
     r == "unnamed" ? "the name identifies no standard conductor; pass conductor" :
     r == "ambiguous" ? "pass series, or conductor" :
     r == "inconsistent" ? "the resistance contradicts the name; check the data, or pass conductor" :
+    r == "inapplicable" ? "the wire is a cable; the catalog holds bare overhead conductors" :
+    r == "mixed_conductors" ? "a conductor has another resistance and no rating of its own; set the " *
+                              "linecode's i_max first, or pass conductor to rate every conductor alike" :
     r == "no_rating" ? "the conductor has no rating in the chosen column" :
     r == "no_values" ? "the conductor supplies none of the selected fields" : ""
 
@@ -358,12 +402,18 @@ function _plan_edit(net, e::ConductorSnapEdit, plan::_ScenarioPlan)
             "ConductorSnapEdit conductor keys must name the elements of ids"))
     end
     pool = e.conductor === nothing ? _conductor_pool(; region = e.region, series = e.series) : nothing
+    hidden = Dict{String,Vector{String}}()
     writes = _FieldWrite[]; selected = String[]; choices = Dict{String,Any}[]
     table, column = e.rating === nothing ? ("", "") : e.rating
     for id in names
         el = coll[id]
         key = "$(e.kind)/$id"
         cid = e.conductor isa Dict ? e.conductor[id] : e.conductor
+        if e.kind == "wire_data" && get(el, "kind", "overhead") != "overhead"
+            _scenario_reject!(plan, e, explicit, e.kind, id, "inapplicable")
+            continue
+        end
+        conductors_fit = Bool[]
         if cid === nothing
             m = _match_conductor(net, e.kind, id, el, pool; temperature_range_C = e.temperature_range_C,
                                  resistance_rtol = e.resistance_rtol)
@@ -372,14 +422,18 @@ function _plan_edit(net, e::ConductorSnapEdit, plan::_ScenarioPlan)
                 continue
             end
             cid = m.conductor
+            conductors_fit = m.conductors_fit
         end
-        tw, kept = _conductor_snap_plan(e.kind, el, cid, e.fields, true, table, column, e.temperature_C)
+        tw, kept = _conductor_snap_plan(e.kind, el, cid, e.fields, true, table, column, e.temperature_C,
+                                        conductors_fit)
         # A requested rating the conductor lacks rejects the element, even
         # when other fields could be written: a sweep over rating columns must
         # not mix rated and unrated elements silently.
         if isempty(tw) || ("rating" in e.fields && haskey(kept, "rating"))
             _scenario_reject!(plan, e, explicit, e.kind, id,
-                              haskey(kept, "rating") ? "no_rating" : "no_values")
+                              !haskey(kept, "rating") ? "no_values" :
+                              _conductor_column_rating(cid, table, column) === nothing ? "no_rating" :
+                              "mixed_conductors")
             continue
         end
         rule = "scenario_conductor_snap:$cid"
@@ -397,8 +451,22 @@ function _plan_edit(net, e::ConductorSnapEdit, plan::_ScenarioPlan)
         push!(writes, _FieldWrite(["meta", "provenance", "conductor_snap", key], rec))
         push!(plan.entries, TransformEntry(:meta, "provenance.conductor_snap", key,
             deepcopy(old), deepcopy(rec), rule, :heuristic, "$(plan.name): record of the conductor chosen"))
+        if e.kind == "linecode" && "rating" in e.fields
+            own = _lines_with_own_i_max(net, id)
+            isempty(own) || (hidden[id] = own)
+        end
         push!(selected, key)
         push!(choices, Dict{String,Any}("element" => key, "conductor" => cid, "how" => how))
+    end
+    if !isempty(hidden)
+        n = sum(length, values(hidden))
+        push!(plan.findings, Finding(WARNING, "W.SCENARIO.LINE_RATING_OVERRIDES", :scenario,
+            :linecode, nothing,
+            "$n line(s) carry their own i_max, which the OPF uses in place of the rating " *
+            "ConductorSnapEdit wrote on their linecode ($(join(sort!(collect(keys(hidden))), ", "))): " *
+            "the edit does not change their limit. Remove the lines' i_max to use the linecode's.",
+            Dict{String,Any}("edit" => "ConductorSnapEdit", "edit_index" => plan.edit_index,
+                             "lines" => hidden)))
     end
     push!(plan.selections, Dict{String,Any}("edit" => "ConductorSnapEdit", "selected" => selected,
                                             "explicit" => explicit, "choices" => choices))
