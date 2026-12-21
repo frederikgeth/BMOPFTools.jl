@@ -193,6 +193,12 @@ values from a standard, and apply unchanged at every voltage level.
 | `provenance.dss_defaults.source_x1r1` | `4` | float | — | OpenDSS default source X1/R1 ratio. | `W.PROV.DSS_DEFAULT_SOURCE_Z` | `analyze`, `provenance_analysis` |
 | `provenance.dss_defaults.length_normalized_share` | `0.9` | float | — | When at least this share of lines has length 1.0, the case is read as length-normalized (`length_normalized` in the results) rather than as unset lengths. | — | `analyze`, `provenance_analysis` |
 | `provenance.dss_defaults.length_leak_share_max` | `0.5` | float | — | Reports lines of length exactly 1.0 when they are at most this share of the lines (scattered unset lengths). | `I.PROV.DSS_DEFAULT_LENGTH` | `analyze`, `provenance_analysis` |
+| `provenance.transformer_reference.region` | `""` | string | — | Region whose reference transformer units each transformer is compared with: a region of `transformer_units`, or an empty string to skip the comparison (the default). An unknown region is an error. | `W.PROV.XFMR_Z_ATYPICAL`, `I.PROV.XFMR_Z_OFF_REFERENCE`, `W.PROV.XFMR_XR_ATYPICAL`, `W.PROV.XFMR_LOSS_ATYPICAL`, `I.PROV.XFMR_RATING_OFF_SERIES`, `I.PROV.XFMR_REFERENCE_UNMATCHED` | `analyze`, `provenance_analysis` |
+| `provenance.transformer_reference.series` | `[]` | array | — | Restricts the comparison to these series of the region, in order of preference; empty uses every series of the region. | `W.PROV.XFMR_Z_ATYPICAL`, `I.PROV.XFMR_Z_OFF_REFERENCE`, `W.PROV.XFMR_XR_ATYPICAL`, `W.PROV.XFMR_LOSS_ATYPICAL`, `I.PROV.XFMR_RATING_OFF_SERIES`, `I.PROV.XFMR_REFERENCE_UNMATCHED` | `analyze`, `provenance_analysis` |
+| `provenance.transformer_reference.voltage_rtol` | `0.03` | float | 1 | A reference unit is compatible when both its rated voltages are within this fraction of the transformer's. 3 % separates 400, 415 and 433 V. | `I.PROV.XFMR_REFERENCE_UNMATCHED` | `analyze`, `provenance_analysis` |
+| `provenance.transformer_reference.z_band_factor` | `1.5` | float | 1 | An impedance outside the band of the reference units (their range widened by the IEC 60076-1 delivery tolerance) is listed; one further outside than this factor is a warning. The default sits below √3, the smallest error a wrong voltage base makes. It is a screening margin, not taken from a standard. | `W.PROV.XFMR_Z_ATYPICAL`, `I.PROV.XFMR_Z_OFF_REFERENCE` | `analyze`, `provenance_analysis` |
+| `provenance.transformer_reference.xr_band_factor` | `2` | float | 1 | The X/R band is the range of the reference units at the rating, divided and multiplied by this factor. It is a screening margin, not taken from a standard. | `W.PROV.XFMR_XR_ATYPICAL` | `analyze`, `provenance_analysis` |
+| `provenance.transformer_reference.loss_tolerance` | `0.15` | float | 1 | A loss above the largest value of the reference units at the rating by more than this fraction is reported. The default is the IEC 60076-1 Table 1 tolerance on a component loss (+15 %). | `W.PROV.XFMR_LOSS_ATYPICAL` | `analyze`, `provenance_analysis` |
 | `provenance.switch_like.z_per_m` | `1e-6` | float | Ω/m | Reports a line whose every linecode diagonal is below this. | `I.PROV.LINE_SWITCH_LIKE` | `analyze`, `provenance_analysis` |
 | `provenance.switch_like.z_total` | `0.0001` | float | Ω | Reports a line whose impedance × length is below this on every diagonal. | `I.PROV.LINE_SWITCH_LIKE` | `analyze`, `provenance_analysis` |
 | `provenance.earthing.near_solid_conductor_ratio` | `0.05` | float | ratio | Reports a finite earth tie in a multi-earthed section whose impedance is below this fraction of the conductor path to the nearest other earth. | `W.PROV.EARTH_NEAR_SOLID` | `analyze`, `provenance_analysis` |
@@ -296,6 +302,9 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `I.PROV.EARTH_OUTSIDE_PROFILE` | `provenance.earthing.profile`, `provenance.earthing.profiles` |
 | `I.PROV.EARTH_RETURN_DOMINANT` | `provenance.earthing.dominant_return_share` |
 | `I.PROV.LINE_SWITCH_LIKE` | `provenance.switch_like.z_per_m`, `provenance.switch_like.z_total` |
+| `I.PROV.XFMR_RATING_OFF_SERIES` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series` |
+| `I.PROV.XFMR_REFERENCE_UNMATCHED` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.voltage_rtol` |
+| `I.PROV.XFMR_Z_OFF_REFERENCE` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.z_band_factor` |
 | `I.SOL.ANGLE_ACTIVE` | `solution.active_fraction` |
 | `I.SOL.GEN_ACTIVE` | `solution.active_fraction` |
 | `I.SOL.GLOBAL_BOUND` | `solution.global_gap_rtol` |
@@ -341,6 +350,9 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `W.PROV.DSS_DEFAULT_Z` | `provenance.dss_defaults.line_z1_ohm_per_kft`, `provenance.dss_defaults.line_z0_ohm_per_kft` |
 | `W.PROV.EARTH_NEAR_SOLID` | `provenance.earthing.near_solid_conductor_ratio` |
 | `W.PROV.EARTH_WEAK_REFERENCE` | `provenance.earthing.weak_reference_charging_ratio`, `provenance.earthing.weak_reference_rating_fraction` |
+| `W.PROV.XFMR_LOSS_ATYPICAL` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.loss_tolerance` |
+| `W.PROV.XFMR_XR_ATYPICAL` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.xr_band_factor` |
+| `W.PROV.XFMR_Z_ATYPICAL` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.z_band_factor` |
 | `W.SOL.EARTH_VOLTAGE_RISE` | `solution.earth_voltage_rise_max_v`, `solution.earth_voltage_rise_max_fraction` |
 | `W.SOL.INIT_LARGE_ERROR` | `solution.init_rel_error_max` |
 | `W.SOL.INIT_LEVEL_MISMATCH` | `solution.init_ratio_max` |
@@ -738,6 +750,20 @@ source_x1r1 = 4.0       # default source X1/R1
 # scattered unset lengths and is reported (I.PROV.DSS_DEFAULT_LENGTH).
 length_normalized_share = 0.9
 length_leak_share_max = 0.5
+
+# Reference transformer units  (analysis/provenance/transformer_reference.jl)
+#
+# Opt-in: compare each transformer's impedance, X/R, losses and rating with the
+# reference units of one region (data/transformer_types.toml). With region = ""
+# (the default) nothing is checked. The impedance band also allows the IEC
+# 60076-1 delivery tolerance, which is not configurable.
+[provenance.transformer_reference]
+region = ""             # "AU-QLD", "AU-WA", "UK", "EU", "US", or "" for none
+series = []             # restrict to these series, in order of preference
+voltage_rtol = 0.03     # rated voltages within 3 % on both windings are compatible
+z_band_factor = 1.5     # impedance further than this factor outside the band is a warning
+xr_band_factor = 2.0    # X/R band: the units' range divided and multiplied by this
+loss_tolerance = 0.15   # IEC 60076-1 Table 1 tolerance on a component loss
 
 # Switch-like (near-zero-impedance) line detection
 [provenance.switch_like]

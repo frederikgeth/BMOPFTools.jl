@@ -182,6 +182,12 @@
 # transformer_units) are utility-specification and regulation data with per-value
 # provenance (source or labeled assumption); read-only, nothing writes them into a
 # case. No PSK claim, contract, Finding or JSON adapter.
+# match_transformer_unit and the opt-in provenance.transformer_reference check of
+# analyze (W.PROV.XFMR_Z_ATYPICAL, W.PROV.XFMR_XR_ATYPICAL, W.PROV.XFMR_LOSS_ATYPICAL,
+# I.PROV.XFMR_Z_OFF_REFERENCE, I.PROV.XFMR_RATING_OFF_SERIES,
+# I.PROV.XFMR_REFERENCE_UNMATCHED; defined in
+# docs/src/findings.md) compare a case with those units; screening heuristics, not a
+# scientific claim. No PSK claim, contract or JSON adapter.
 # Inverter droop curves on the voltage window, priority guards and reactive-
 # priority evidence (PRs #683, #684, #692, #693, #694): the API
 # droop_window_restriction, the droop_pruning build option, the Findings

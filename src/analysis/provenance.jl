@@ -84,6 +84,9 @@ function provenance_analysis(net::Dict{String,Any},
     result["switch_like_lines"]           = _check_switch_like_lines(net, findings;
                                                 cfg=_section("switch_like", _switch_like_cfg()))
     result["powerio_conversion"]          = _report_powerio_conversion(net, findings)
+    result["transformer_reference"]       = _check_transformer_reference(net, findings;
+                                                cfg=_section("transformer_reference",
+                                                             _transformer_reference_cfg()))
     result["convention"]          = _convention_statement(result)
     result
 end
@@ -178,3 +181,4 @@ include("provenance/linecodes.jl")
 include("provenance/wires_grounding.jl")
 include("provenance/earth_points.jl")
 include("provenance/data_quality.jl")
+include("provenance/transformer_reference.jl")

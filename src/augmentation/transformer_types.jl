@@ -53,7 +53,9 @@ function _transformer_type_table()
             phases = Int(u["phases"]), subtype = u["subtype"],
             vector_group = u["vector_group"], s_rating_VA = S,
             ratios_V = [(Float64(p[1]), Float64(p[2])) for p in u["ratios_V"]],
-            uk_pu = uk, r_pu = r, x_pu = x, p0_W = p0, pk_W = pk,
+            uk_pu = uk, r_pu = r, x_pu = x,
+            uk_half_pu = haskey(u, "uk_half_percent") ? Float64(u["uk_half_percent"]) / 100 : nothing,
+            p0_W = p0, pk_W = pk,
             i0_pu = haskey(u, "i0_percent") ? Float64(u["i0_percent"]) / 100 : nothing,
             taps = taps, mounting = get(u, "mounting", nothing),
             lv_configuration = get(u, "lv_configuration", nothing),
@@ -69,8 +71,8 @@ end
 
 Ids of the reference distribution-transformer units in
 `data/transformer_types.toml`, sorted, optionally filtered by `series` (for
-example `"AU-QLD"`, `"UK-ENWL"`, `"EU-548-T2"`), `region` (`"AU-QLD"`,
-`"AU-WA"`, `"UK"`, `"EU"`), BMOPF transformer `subtype` and number of
+example `"AU-QLD"`, `"UK-ENWL"`, `"EU-548-T2"`, `"NA-1P-CT"`), `region`
+(`"AU-QLD"`, `"AU-WA"`, `"UK"`, `"EU"`, `"US"`), BMOPF transformer `subtype` and number of
 `phases`. See [`transformer_unit`](@ref) for what a unit holds and the
 [reference-unit table](@ref transformer-unit-reference) for every unit and its
 sources.
@@ -104,6 +106,9 @@ units and per unit of the unit's own rating:
 - `uk_pu`, the short-circuit impedance at rated current on the principal tap;
   `r_pu = pk_W / s_rating_VA` and `x_pu = √(uk_pu² − r_pu²)`, or `nothing`
   without a load loss;
+- `uk_half_pu` (`center_tap` units only), the impedance from the primary to one
+  half of the secondary with the other half open, on the unit's rating at the
+  half-winding voltage;
 - `p0_W`, `pk_W`, the no-load loss and the load loss at rated current (at the
   source's reference temperature, 75 °C under IEC 60076-1); `i0_pu`, the
   no-load current at rated voltage, whose reactive part is

@@ -5,16 +5,17 @@
 
 # [Reference transformer units](@id transformer-unit-reference)
 
-The 60 reference distribution-transformer units that [`transformer_unit`](@ref) returns, with the source or labeled assumption behind every value. Use this page to look up a unit's parameters or to check where a value comes from. Each unit is one rating of a unit that a utility purchase specification, a utility publication or a regulation class defines. A unit describes a plausible real transformer of its region, not the one installed in a given network.
+The 74 reference distribution-transformer units that [`transformer_unit`](@ref) returns, with the source or labeled assumption behind every value. Use this page to look up a unit's parameters or to check where a value comes from. Each unit is one rating of a unit that a utility purchase specification, a utility publication or a regulation class defines. A unit describes a plausible real transformer of its region, not the one installed in a given network.
 
 ```@docs
 transformer_units
 transformer_unit
+match_transformer_unit
 ```
 
 ## Reading the tables
 
-Impedance `uk` is the short-circuit impedance at rated current on the principal tap, on the unit's own rating. `P0` and `Pk` are the no-load loss and the load loss at rated current, and `I0` the no-load current at rated voltage in percent of rated current: the whole exciting current, whose reactive (magnetizing) part is √(I0² − (P0/S)²). A load loss and its impedance are at the reference temperature of their source, 75 °C for the units that follow IEC 60076-1. Voltage ratios are rated primary/secondary voltages in kV, line to line for three-phase units; a unit offered at several primary voltages has the same parameters at each. Taps are off-circuit taps on the primary winding. The X/R column is derived, not printed in any source: the per-unit resistance is the load loss over the rating, and the reactance follows from the impedance.
+Impedance `uk` is the short-circuit impedance at rated current on the principal tap, on the unit's own rating. `P0` and `Pk` are the no-load loss and the load loss at rated current, and `I0` the no-load current at rated voltage in percent of rated current: the whole exciting current, whose reactive (magnetizing) part is √(I0² − (P0/S)²). A load loss and its impedance are at the reference temperature of their source: 75 °C for the units that follow IEC 60076-1, and 55 °C for the North American units, whose losses follow from an efficiency that 10 CFR 431 defines at that temperature. For a split-phase unit, `uk half` is the impedance from the primary to one half of the secondary with the other half open, on the unit's rating at the half-winding voltage. Voltage ratios are rated primary/secondary voltages in kV, line to line for three-phase units; a unit offered at several primary voltages has the same parameters at each. Taps are off-circuit taps on the primary winding. The X/R column is derived, not printed in any source: the per-unit resistance is the load loss over the rating, and the reactance follows from the impedance.
 
 ```math
 r = \frac{P_k}{S_r}, \qquad x = \sqrt{u_k^2 - r^2}
@@ -190,6 +191,38 @@ Units at the EU 548/2014 Tier 2 loss limits, 25-2500 kVA (purchased from July 20
 | load loss | [`eu_548_2014`](@ref src-eu-548-2014) |
 | taps | [`eu_taps`](@ref asm-eu-taps) |
 
+### NA-1P-CT
+
+North American single-phase split-phase units, 120/240 V, 15-167 kVA, pad-mounted and overhead: Snohomish PUD impedances with 10 CFR 431.196 (2016) losses.
+
+| Unit | kVA | kV | Group or secondary | uk (%) | uk half (%) | P0 (W) | Pk (W) | X/R | I0 (%) | Taps | Mounting |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `NA-1P-CT-OH-120-240V-15kVA` | 15 | 7.2/0.24, 7.62/0.24, 7.97/0.24, 14.4/0.24 | split 240-120 | 1.55 | 2.13 | 51 | 154 | 1.13 | — | — | pole |
+| `NA-1P-CT-PAD-120-240V-15kVA` | 15 | 7.2/0.24, 7.62/0.24, 7.97/0.24, 14.4/0.24 | split 240-120 | 1.3 | 1.78 | 51 | 154 | 0.78 | — | — | pad |
+| `NA-1P-CT-OH-120-240V-25kVA` | 25 | 7.2/0.24, 7.62/0.24, 7.97/0.24, 14.4/0.24 | split 240-120 | 1.4 | 1.92 | 76 | 227 | 1.17 | — | — | pole |
+| `NA-1P-CT-PAD-120-240V-25kVA` | 25 | 7.2/0.24, 7.62/0.24, 7.97/0.24, 14.4/0.24 | split 240-120 | 1.3 | 1.78 | 76 | 227 | 1.02 | — | — | pad |
+| `NA-1P-CT-OH-120-240V-37.5kVA` | 37.5 | 7.2/0.24, 7.62/0.24, 7.97/0.24, 14.4/0.24 | split 240-120 | 1.49 | 2.09 | 103 | 308 | 1.51 | — | — | pole |
+| `NA-1P-CT-PAD-120-240V-37.5kVA` | 37.5 | 7.2/0.24, 7.62/0.24, 7.97/0.24, 14.4/0.24 | split 240-120 | 1.5 | 2.11 | 103 | 308 | 1.53 | — | — | pad |
+| `NA-1P-CT-OH-120-240V-50kVA` | 50 | 7.2/0.24, 7.62/0.24, 7.97/0.24, 14.4/0.24 | split 240-120 | 1.4 | 1.99 | 128 | 385 | 1.52 | — | — | pole |
+| `NA-1P-CT-PAD-120-240V-50kVA` | 50 | 7.2/0.24, 7.62/0.24, 7.97/0.24, 14.4/0.24 | split 240-120 | 1.44 | 2.05 | 128 | 385 | 1.58 | — | — | pad |
+| `NA-1P-CT-OH-120-240V-75kVA` | 75 | 7.2/0.24, 7.62/0.24, 7.97/0.24, 14.4/0.24 | split 240-120 | 1.55 | 2.22 | 175 | 525 | 1.98 | — | — | pole |
+| `NA-1P-CT-PAD-120-240V-75kVA` | 75 | 7.2/0.24, 7.62/0.24, 7.97/0.24, 14.4/0.24 | split 240-120 | 1.33 | 1.91 | 175 | 525 | 1.62 | — | — | pad |
+| `NA-1P-CT-OH-120-240V-100kVA` | 100 | 7.2/0.24, 7.62/0.24, 7.97/0.24, 14.4/0.24 | split 240-120 | 1.55 | 2.24 | 216 | 648 | 2.17 | — | — | pole |
+| `NA-1P-CT-PAD-120-240V-100kVA` | 100 | 7.2/0.24, 7.62/0.24, 7.97/0.24, 14.4/0.24 | split 240-120 | 1.35 | 1.95 | 216 | 648 | 1.83 | — | — | pad |
+| `NA-1P-CT-OH-120-240V-167kVA` | 167 | 7.2/0.24, 7.62/0.24, 7.97/0.24, 14.4/0.24 | split 240-120 | 1.7 | 2.49 | 322 | 966 | 2.76 | — | — | pole |
+| `NA-1P-CT-PAD-120-240V-167kVA` | 167 | 7.2/0.24, 7.62/0.24, 7.97/0.24, 14.4/0.24 | split 240-120 | 1.38 | 2.02 | 322 | 966 | 2.17 | — | — | pad |
+
+| Field | Basis |
+|---|---|
+| rating | [`snopud_fault_currents`](@ref src-snopud-fault-currents) |
+| voltage ratios | [`na_primary_voltages`](@ref asm-na-primary-voltages) |
+| mounting | [`snopud_fault_currents`](@ref src-snopud-fault-currents) |
+| impedance | [`snopud_fault_currents`](@ref src-snopud-fault-currents) |
+| half-winding impedance | [`snopud_fault_currents`](@ref src-snopud-fault-currents) |
+| no-load loss | [`na_loss_split_one_third`](@ref asm-na-loss-split-one-third) |
+| load loss | [`na_loss_split_one_third`](@ref asm-na-loss-split-one-third) |
+| secondary configuration | [`snopud_fault_currents`](@ref src-snopud-fault-currents) |
+
 ## Sources
 
 ### [`eu_548_2014`](@id src-eu-548-2014)
@@ -233,6 +266,18 @@ Regional Western Australia. Three-phase units Dyn1 (4.8.2, Table 5). Seven-posit
 Grade B. Electricity North West, ES322 Ground Mounted Distribution Transformers, Issue 12, September 2021, sections 7.4, 7.7 and Appendix B Table B1. <https://www.enwl.co.uk/globalassets/get-connected/cic/icpsidnos/g81-policy/policy-library-documents/plant-and-equipment/es322-ground-mounted-distribution-transformers-i12.pdf>
 
 Three-phase losses per EU 548/2014 Tier 2 (Table 2; 200 kVA by the regulation's linear interpolation). Impedance 4.75 % for every rating (Table B1). Off-load taps +/-2.5 % and +/-5 % (7.4.1). The vector group is not stated in the specification.
+
+### [`cfr_431_196`](@id src-cfr-431-196)
+
+Grade A. 10 CFR 431.196(a)(2), Energy conservation standards for liquid-immersed distribution transformers manufactured on or after January 1, 2016, single-phase table. <https://www.ecfr.gov/current/title-10/chapter-II/subchapter-D/part-431/subpart-K/section-431.196>
+
+Minimum efficiency at 50 % of rated load, 60 Hz liquid-immersed units: 15 kVA 98.82 %, 25 kVA 98.95 %, 37.5 kVA 99.05 %, 50 kVA 99.11 %, 75 kVA 99.19 %, 100 kVA 99.25 %, 167 kVA 99.33 %. It fixes the total loss at half load, P0 + Pk/4, not the split. Appendix A to subpart K of part 431 takes the load loss at a reference temperature of 55 °C for liquid-immersed units.
+
+### [`snopud_fault_currents`](@id src-snopud-fault-currents)
+
+Grade B. Snohomish County PUD No. 1, Distribution Transformer Impedance and Fault Currents, Short Circuit Current Table for 1-phase Transformers.
+
+Impedance and fault current at the 240 V full winding and the 120 V half winding, pad-mounted and overhead, 15-167 kVA. The 240 V fault currents equal S / (240 V x uk); the 120 V impedance is stated on the full rating at 120 V.
 
 ## Assumptions
 
@@ -310,9 +355,21 @@ EU units have five off-circuit taps, +/-2 x 2.5 %.
 
 Basis: Common continental practice; not defined by the regulation.
 
+### [`na_loss_split_one_third`](@id asm-na-loss-split-one-third)
+
+North American split-phase units have a no-load loss of one third of their load loss, P0 = Pk/3, with P0 + Pk/4 equal to the 10 CFR 431.196 total at half load.
+
+Basis: [`cfr_431_196`](@ref src-cfr-431-196) fixes only the half-load total. A manufacturer's typical 25 kVA unit has P0/Pk = 0.33 (corroboration: `vendor_typical_25kva_1p`). Losses are rounded to the watt.
+
+### [`na_primary_voltages`](@id asm-na-primary-voltages)
+
+North American split-phase units are offered with the same parameters at 7.2, 7.62, 7.97 and 14.4 kV primary (the phase-to-neutral voltages of 12.47, 13.2, 13.8 and 24.94 kV systems).
+
+Basis: [`snopud_fault_currents`](@ref src-snopud-fault-currents) does not state a primary voltage, and the 10 CFR 431.196 liquid-immersed efficiency does not depend on it. Snohomish PUD distributes at 12.47 kV.
+
 ## Not covered
 
-- North American units (pole-mounted split-phase, pad-mounted three-phase) and the US efficiency classes of 10 CFR 431.196 are not in the data.
+- North American three-phase pad-mounted units and the three-phase classes of 10 CFR 431.196 are not in the data.
 - Single-phase units of the UK and EU are not in the data. ENWL ES322 Table 1 gives their losses but no impedance.
 - Queensland losses rest on the EU proxy: the Australian MEPS tables (AS 2374.1.2) have not been read.
 - Zero-sequence impedance, core construction (three-limb or five-limb) and the split of a center-tapped unit's impedance between its half windings are not given for any unit.
