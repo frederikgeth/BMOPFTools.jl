@@ -313,6 +313,7 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
     nonfinite > 0 && (ys = [isfinite(y) ? y : 0.0 for y in ys])
     diag["nonfinite_duals"] = nonfinite
     kept = Set(part.rows)
+    eliminated = Set(part.eliminated_rows)
     HI, HJ, HV, HA = Int[], Int[], Float64[], Float64[]
     qL = zeros(n); qA = zeros(n); qC = zeros(Int, n)
     cL = 0.0; cA = 0.0; cC = 0
@@ -340,7 +341,7 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
     comp = 0.0
     for (k, r) in enumerate(snap.rows)
         (r.id in kept) && continue           # affine equality kept in A x = b
-        r.id in part.eliminated_rows && continue
+        r.id in eliminated && continue
         y, side = _gb_side(r, ys[k])
         ys[k] != y && (nneg += 1)
         y == 0 && continue
@@ -633,7 +634,7 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
         co = qf(fobj)
         co == 0 || (src["objective"] = co)
         for (q, rw) in enumerate(snap.rows)
-            (rw.id in kept || rw.id in part.eliminated_rows) && continue
+            (rw.id in kept || rw.id in eliminated) && continue
             y, _ = _gb_side(rw, ys[q])
             y == 0 && continue
             cq = -y * qf(rw.poly)
