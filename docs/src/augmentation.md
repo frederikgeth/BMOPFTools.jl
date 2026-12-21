@@ -28,7 +28,7 @@ Four operations prepare and vary a case. Each returns a
 |---|---|---|
 | [`fix_case`](@ref) | Structural repairs: drops islands and inert elements, optionally idealizes near-zero impedances, removes redundant bounds | [`fix_case` passes](@ref fix) |
 | [`add_generators`](@ref), [`add_ibrs`](@ref) | Places dispatchable `generator` or `ibr` elements at buses chosen by a stated rule, never at random | [Adding generators](@ref "Adding generators (DER placement)"), [Adding IBRs](@ref adding-IBRs-der-placement) |
-| [`augment_case`](@ref) | Fills missing voltage bounds, optional thermal limits, the slack price and DER reactive capability; never overwrites a value | [`augment_case` passes](@ref "augment_case — audited study assumptions") |
+| [`augment_case`](@ref) | Fills missing voltage bounds, optional thermal limits, the slack price and DER reactive capability, and optionally transformer data from reference units; never overwrites a value unless that last pass is asked to replace it | [`augment_case` passes](@ref "augment_case — audited study assumptions") |
 | [`apply_scenario`](@ref) | Changes a physical assumption on purpose, such as a source setpoint or a load law | [Scenario edits](@ref scenario-edits) |
 
 The manifest records every value an operation writes or deliberately skips,

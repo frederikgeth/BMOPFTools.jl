@@ -688,6 +688,43 @@ unit = "V"
 findings = ["I.PROV.DSS_DEFAULT_KV"]
 used_by = ["analyze", "provenance_analysis"]
 
+["provenance.transformer_reference.region"]
+effect = "Region whose reference transformer units each transformer is compared with: a region of `transformer_units`, or an empty string to skip the comparison (the default). An unknown region is an error."
+unit = ""
+findings = ["W.PROV.XFMR_Z_ATYPICAL", "I.PROV.XFMR_Z_OFF_REFERENCE", "W.PROV.XFMR_XR_ATYPICAL", "W.PROV.XFMR_LOSS_ATYPICAL", "I.PROV.XFMR_RATING_OFF_SERIES", "I.PROV.XFMR_REFERENCE_UNMATCHED"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.transformer_reference.series"]
+effect = "Restricts the comparison to these series of the region, in order of preference; empty uses every series of the region."
+unit = ""
+findings = ["W.PROV.XFMR_Z_ATYPICAL", "I.PROV.XFMR_Z_OFF_REFERENCE", "W.PROV.XFMR_XR_ATYPICAL", "W.PROV.XFMR_LOSS_ATYPICAL", "I.PROV.XFMR_RATING_OFF_SERIES", "I.PROV.XFMR_REFERENCE_UNMATCHED"]
+used_by = ["analyze", "provenance_analysis"]
+items = "string"
+
+["provenance.transformer_reference.voltage_rtol"]
+effect = "A reference unit is compatible when both its rated voltages are within this fraction of the transformer's. 3 % separates 400, 415 and 433 V."
+unit = "1"
+findings = ["I.PROV.XFMR_REFERENCE_UNMATCHED"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.transformer_reference.z_band_factor"]
+effect = "An impedance outside the band of the reference units (their range widened by the IEC 60076-1 delivery tolerance) is listed; one further outside than this factor is a warning. The default sits below √3, the smallest error a wrong voltage base makes. It is a screening margin, not taken from a standard."
+unit = "1"
+findings = ["W.PROV.XFMR_Z_ATYPICAL", "I.PROV.XFMR_Z_OFF_REFERENCE"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.transformer_reference.xr_band_factor"]
+effect = "The X/R band is the range of the reference units at the rating, divided and multiplied by this factor. It is a screening margin, not taken from a standard."
+unit = "1"
+findings = ["W.PROV.XFMR_XR_ATYPICAL"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.transformer_reference.loss_tolerance"]
+effect = "A loss above the largest value of the reference units at the rating by more than this fraction is reported. The default is the IEC 60076-1 Table 1 tolerance on a component loss (+15 %)."
+unit = "1"
+findings = ["W.PROV.XFMR_LOSS_ATYPICAL"]
+used_by = ["analyze", "provenance_analysis"]
+
 ["provenance.switch_like.z_per_m"]
 effect = "Reports a line whose every linecode diagonal is below this."
 unit = "Ω/m"
@@ -749,6 +786,67 @@ effect = "Warns when the capacity a placement added exceeds this multiple of the
 unit = ""
 findings = ["W.DER.OVERSUPPLY", "W.IBR.OVERSUPPLY"]
 used_by = ["add_generators", "add_ibrs"]
+
+["augment.transformer_snap.enabled"]
+effect = "Runs pass 7 of `augment_case`: snap transformers to the reference units of `region`."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+["augment.transformer_snap.region"]
+effect = "Region of the reference units: a region of `transformer_units`. Required when the pass is enabled; an unknown or empty region is an error."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+["augment.transformer_snap.series"]
+effect = "Restricts matching to these series of the region, in order of preference; the first series with a match decides, which resolves, for example, EU Tier 1 against Tier 2."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+items = "string"
+
+["augment.transformer_snap.mounting"]
+effect = "Keeps the units whose mounting contains this word (for example `pad` or `pole`); empty keeps all."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+["augment.transformer_snap.mode"]
+effect = "`fill_missing` writes only fields the transformer lacks (resistances and reactances as winding pairs; a pair with one winding supplied is left alone). `replace` writes the unit's whole set and removes the legacy lumped and second-leg leakage fields it supersedes."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+["augment.transformer_snap.rating_mismatch"]
+effect = "`skip` leaves a transformer whose rating no unit has. `per_unit` applies the per-unit values of the nearest rating (by ratio) on the transformer's own rating, recorded as a rating transfer."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+["augment.transformer_snap.fields"]
+effect = "Field groups to write: `leakage` (series resistance and reactance), `no_load` (`g_no_load`, `b_no_load`) and `taps` (`tap_min`, `tap_max`). A tap range makes the tap a continuous OPF decision, so `taps` is not in the default."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+["augment.transformer_snap.half_winding_rule"]
+effect = "How a `center_tap` unit's impedance is split between primary and legs: `unit` reproduces the unit's own half-winding impedance (falling back to `kersting_interlaced`), `kersting_interlaced` uses primary 0.5R + j0.8X and legs R + j0.4X, `rh15_xh20` a half-winding impedance of 1.5R + j2.0X (a manufacturer's rule of thumb with no utility or standard source)."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+["augment.transformer_snap.treat_zero_as_missing"]
+effect = "Counts an exact zero as absent. An explicit zero leakage otherwise means an ideal unit and is kept."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+["augment.transformer_snap.voltage_rtol"]
+effect = "A unit is compatible when both its rated voltages are within this fraction of the transformer's."
+unit = "1"
+findings = []
+used_by = ["augment_case"]
 
 ["augment.voltage_snap.enabled"]
 effect = "`true` snaps each bus's derived nominal voltage to the nearest standard level before voltage bounds are computed. A bus with an explicit `v_declared` is never re-snapped."

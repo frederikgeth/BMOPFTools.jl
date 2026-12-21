@@ -178,6 +178,23 @@
 # explicit permutation (PSK-000012); seeded draws are SHA-256 based; no contract.
 # Load-law presets (data/load_law_presets.toml) are literature data with page-level
 # provenance (Bokhari et al. 2014); no PSK claim or contract.
+# Reference transformer units (data/transformer_types.toml, transformer_unit /
+# transformer_units) are utility-specification and regulation data with per-value
+# provenance (source or labeled assumption); read-only, nothing writes them into a
+# case. No PSK claim, contract, Finding or JSON adapter.
+# match_transformer_unit and the opt-in provenance.transformer_reference check of
+# analyze (W.PROV.XFMR_Z_ATYPICAL, W.PROV.XFMR_XR_ATYPICAL, W.PROV.XFMR_LOSS_ATYPICAL,
+# I.PROV.XFMR_Z_OFF_REFERENCE, I.PROV.XFMR_RATING_OFF_SERIES,
+# I.PROV.XFMR_REFERENCE_UNMATCHED; defined in
+# docs/src/findings.md) compare a case with those units; screening heuristics, not a
+# scientific claim. No PSK claim, contract or JSON adapter.
+# transformer_unit_parameters and augment_case pass 7 ([augment.transformer_snap],
+# opt-in) write those units' values into matching transformers, tagged :heuristic
+# in the manifest and recorded in meta.provenance.transformer_snap; a study
+# assumption, not a scientific claim. No PSK claim, contract, Finding or JSON adapter.
+# TransformerSnapEdit replaces selected transformers' data with a chosen reference
+# unit for scenario sweeps (I.SCENARIO.EXCLUDED reasons in docs/src/findings.md);
+# a study assumption, no PSK claim, contract, new Finding or JSON adapter.
 # Inverter droop curves on the voltage window, priority guards and reactive-
 # priority evidence (PRs #683, #684, #692, #693, #694): the API
 # droop_window_restriction, the droop_pruning build option, the Findings

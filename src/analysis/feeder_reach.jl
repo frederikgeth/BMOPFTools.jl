@@ -520,7 +520,10 @@ function _feeder_length_check(net::Dict{String,Any}, zones::Vector{Set{String}},
         atree = _reach_distances(graph.adj, zone, [anchor])
         tree = _reach_distances(graph.adj, zone, starts)
         complete = length(tree.dist) == length(zone)
+        # A single-bus zone has no line to measure: every boundary on it is at
+        # distance zero, so the metric does not apply (it is not unassessed).
         status, reason = !lengths_valid ? ("indeterminate", "invalid_or_missing_length_or_switch") :
+            length(zone) == 1 ? ("inapplicable", "single_bus_zone") :
             unresolved ? ("indeterminate", "unresolved_boundary") : isempty(starts) ? ("indeterminate", "no_qualified_boundary") :
             !consistent ? ("indeterminate", "conflicting_boundary_voltages") : !complete ? ("indeterminate", "unreachable_buses_or_distance_overflow") :
             ("assessed", nothing)
@@ -539,7 +542,8 @@ function _feeder_length_check(net::Dict{String,Any}, zones::Vector{Set{String}},
             "length_basis" => "declared_electrical_length_m", "supply_allocation" => "unassessed",
             "energization" => "unassessed", "voltage_rtol" => _REACH_VOLTAGE_RTOL,
             "cycle_ratio_rtol" => _REACH_CYCLE_RTOL,
-            "threshold_status" => "unassessed", "threshold_reason" => reason)
+            "threshold_status" => status == "inapplicable" ? "inapplicable" : "unassessed",
+            "threshold_reason" => reason)
         if reach !== nothing
             far = first(sort!([b for (b, d) in tree.dist if d == reach]))
             entry["path_witness"] = _reach_path(tree, far)
