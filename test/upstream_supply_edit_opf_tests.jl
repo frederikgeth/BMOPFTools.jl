@@ -1,0 +1,59 @@
+# Solved witnesses for UpstreamSupplyEdit. The authored 10 kV / 400 V
+# teaching fixture (eu_tn_four_wire.json), stripped to an LV-only case and
+# rebuilt by the edit from its nameplate, must solve to the authored case's
+# voltages; at no load the calibrated tap must return the old busbar setpoint
+# (the closed-form ratio V_mv · v_sec / (v_upstream · tap)); a free tap must
+# solve inside the unit's range. Uses _srcz_lv_only and _UPS_FIXTURE_PARAMS
+# from the scenario test files.
+using Test, BMOPFTools, JuMP, Ipopt
+
+# Both cases are the same circuit solved to SOLVER_TIGHT (1e-11 scaled
+# residuals); 1e-6 V on 230 V phasors is far above solver noise and far below
+# any modeling difference (the transformer drop is volts).
+const ATOL_UPS_SAME_CIRCUIT_V = 1e-6
+# Ipopt may sit on a variable bound up to its bound relaxation (1e-8 relative
+# by default); 1e-8 absolute on a tap near 1 allows for that.
+const ATOL_UPS_TAP_BOUND = 1e-8
+# The leakage drop of the authored unit at this load is volts; 0.1 V shows the
+# rebuilt busbar is a result, not the pinned setpoint.
+const ATOL_UPS_DROP_V = 0.1
+
+_ups_v(res, bus, t) = complex(res["bus"][bus][t]["vr"], res["bus"][bus][t]["vi"])
+
+@testset "UpstreamSupplyEdit solved witnesses" begin
+    opt = optimizer_with_attributes(Ipopt.Optimizer, SOLVER_TIGHT...)
+    @testset "rebuilt fixture equals the authored case" begin
+        orig = parse_bmopf(joinpath(@__DIR__, "data", "profiler_systems", "eu_tn_four_wire.json"))
+        net, _ = apply_scenario(_srcz_lv_only(), [UpstreamSupplyEdit(v_upstream=10_000.0,
+            parameters=_UPS_FIXTURE_PARAMS, tap=:nominal, preserve_angles=false)])
+        r0 = solve_pf(orig; optimizer=opt); r1 = solve_pf(net; optimizer=opt)
+        @test r0["termination_status"] in SOLVED_STATUSES && r1["termination_status"] in SOLVED_STATUSES
+        for b in ("lv0", "lv1", "lv2"), t in ("a", "b", "c", "n")
+            @test abs(_ups_v(r1, b, t) - _ups_v(r0, b, t)) < ATOL_UPS_SAME_CIRCUIT_V
+        end
+        # The transformer drop is real: lv0 is not at the old 230.94 V setpoint.
+        @test abs(abs(_ups_v(r1, "lv0", "a")) - 400 / sqrt(3)) > ATOL_UPS_DROP_V
+    end
+    @testset "no load: calibrated tap returns the old setpoint" begin
+        lv = _srcz_lv_only()
+        delete!(lv, "load")
+        p433 = merge(_UPS_FIXTURE_PARAMS, Dict("v_secondary" => 433.0))
+        net, _ = apply_scenario(lv, [UpstreamSupplyEdit(v_upstream=11_000.0, v_setpoint_pu=1.03,
+                                                        parameters=p433)])
+        res = solve_pf(net; optimizer=opt)
+        @test res["termination_status"] in SOLVED_STATUSES
+        vs = lv["voltage_source"]["grid"]
+        for (k, t) in enumerate(("a", "b", "c"))
+            target = vs["v_magnitude"][k] * cis(vs["v_angle"][k])
+            @test abs(_ups_v(res, "lv0", t) - _ups_v(res, "lv0", "n") - target) < ATOL_UPS_SAME_CIRCUIT_V
+        end
+    end
+    @testset "free tap solves inside the unit's range" begin
+        net, _ = apply_scenario(_srcz_lv_only(), [UpstreamSupplyEdit(v_upstream=11_000.0,
+            unit="AU-QLD-3P-Dyn11-433V-100kVA", tap=:free)])
+        res = solve_opf(net; optimizer=opt)
+        @test res["termination_status"] in SOLVED_STATUSES
+        tap = only(values(res["transformer"]))["tap"]
+        @test all(x -> 0.95 - ATOL_UPS_TAP_BOUND <= x <= 1.1 + ATOL_UPS_TAP_BOUND, tap isa AbstractVector ? tap : [tap])
+    end
+end

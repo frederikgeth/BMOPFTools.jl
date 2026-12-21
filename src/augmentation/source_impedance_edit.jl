@@ -73,7 +73,7 @@ source is reported as `I.SCENARIO.EXCLUDED` with `reason` one of
 `time_varying_setpoint`, `not_three_phase`, `shared_bus` (another voltage source
 sits on the same bus, which would get a second branch in parallel) or
 `already_has_source_impedance`
-(the source was already moved by this edit or by another source-moving edit,
+(the source was already moved by this edit or by [`UpstreamSupplyEdit`](@ref),
 or it sits behind a line whose linecode is tagged as a Thevenin equivalent,
 as [`from_dss`](@ref) imports an OpenDSS `Vsource`; apply edits to the base
 case, or replace that impedance by hand).
@@ -242,14 +242,16 @@ function _srcmove_candidates(net, ids)
 end
 
 # Plan the move of source `sid` to bus `newbus` (phase entries only) and the
-# ideal grounding of the neutrals it held at 0 V on its old bus. `angle_shift`
-# is added to every phase angle. Returns the old source fields (the baseline).
+# ideal grounding of the neutrals it held at 0 V on its old bus (unless
+# `ground_neutrals = false`). `angle_shift` is added to every phase angle;
+# `magnitudes` replaces the phase magnitudes. Returns the old source fields.
 function _srcmove_plan!(writes, plan, net, sid, vs, phases, neutrals, newbus, angle_shift,
-                        rule, note, editname)
+                        rule, note, editname; ground_neutrals::Bool=true, added="impedance",
+                        magnitudes=nothing)
     old = Dict{String,Any}(k => deepcopy(vs[k]) for k in ("bus", "terminal_map", "v_magnitude", "v_angle"))
     tm = String.(vs["terminal_map"])
     new = Dict{String,Any}("bus" => newbus, "terminal_map" => tm[phases],
-        "v_magnitude" => Float64.(vs["v_magnitude"])[phases],
+        "v_magnitude" => magnitudes === nothing ? Float64.(vs["v_magnitude"])[phases] : magnitudes,
         "v_angle" => Float64.(vs["v_angle"])[phases] .+ angle_shift)
     for k in ("bus", "terminal_map", "v_magnitude", "v_angle")
         old[k] == new[k] && continue
@@ -260,7 +262,7 @@ function _srcmove_plan!(writes, plan, net, sid, vs, phases, neutrals, newbus, an
     bid = vs["bus"]
     bus = net["bus"][bid]
     grounded = String.(get(bus, "perfectly_grounded_terminals", String[]))
-    missing_n = [n for n in neutrals if !(n in grounded)]
+    missing_n = ground_neutrals ? [n for n in neutrals if !(n in grounded)] : String[]
     if !isempty(missing_n)
         g = vcat(grounded, missing_n)
         push!(writes, _FieldWrite(["bus", bid, "perfectly_grounded_terminals"], g))
@@ -280,7 +282,7 @@ function _srcmove_plan!(writes, plan, net, sid, vs, phases, neutrals, newbus, an
         "W.SCENARIO.SOURCE_BOUNDS_REFERRED", :scenario, :voltage_source, sid,
         "$editname moved voltage_source '$sid' from bus '$bid' to bus '$newbus': its " *
         "$(join(bounded, ", ")) now apply at the new bus, upstream of the added " *
-        "impedance, and include its losses. Rescale them if they were meant at '$bid'.",
+        "$added, and include its losses. Rescale them if they were meant at '$bid'.",
         Dict{String,Any}("edit" => editname, "edit_index" => plan.edit_index,
                          "fields" => bounded, "old_bus" => bid, "new_bus" => newbus)))
     old
@@ -301,6 +303,39 @@ end
 # Line-to-line base of a three-phase source: √3 × mean phase magnitude.
 _srcmove_v_ll(vs, phases) = sqrt(3) * sum(Float64.(vs["v_magnitude"])[phases]) / 3
 
+# Add the Thevenin bus, linecode and line of `e` for source `sid` (phase
+# labels `ph`, line-to-line base `U`), the line ending at bus `to_bus`. Returns
+# the new ids and the manifest note.
+function _srcz_branch!(writes, plan, taken, e::SourceImpedanceEdit, sid, ph, U, to_bus, editname)
+    z1, z0 = _srcz_sequence(e, U)
+    base = "$(e.id_prefix)$sid"
+    nb = _scenario_fresh_id!(taken["bus"], base)
+    lid = _scenario_fresh_id!(taken["line"], base)
+    lcid = _scenario_fresh_id!(taken["linecode"], base)
+    derivation = Dict{String,Any}(
+        "method" => e.s_sc === nothing ? "sequence_impedance" : "iec60909_network_feeder",
+        "tool" => "BMOPFTools $editname",
+        "z1_ohm" => [real(z1), imag(z1)], "z0_ohm" => [real(z0), imag(z0)])
+    if e.s_sc !== nothing
+        derivation["s_sc_VA"] = e.s_sc; derivation["v_base_V"] = U
+        derivation["c_factor"] = e.c_factor; derivation["x_over_r"] = e.x_over_r
+        derivation["z0_over_z1"] = e.z0_over_z1
+    end
+    desc = e.s_sc === nothing ? "Z1 = $(z1) Ω, Z0 = $(z0) Ω" :
+           "S″k = $(e.s_sc) VA at U = $(round(U; sigdigits=6)) V (Z1 = $(round(z1; sigdigits=6)) Ω)"
+    note = "$(plan.name): Thevenin equivalent behind voltage_source '$sid', $desc"
+    owner = Dict{String,Any}("source" => sid)
+    _scenario_add_object!(writes, plan, ["bus", nb], Dict{String,Any}("terminal_names" => copy(ph)),
+        "scenario_source_impedance", note, editname, owner)
+    _scenario_add_object!(writes, plan, ["linecode", lcid], _srcz_linecode(z1, z0, derivation),
+        "scenario_source_impedance", note, editname, owner)
+    _scenario_add_object!(writes, plan, ["line", lid],
+        Dict{String,Any}("bus_from" => nb, "bus_to" => to_bus, "terminal_map_from" => copy(ph),
+                         "terminal_map_to" => copy(ph), "linecode" => lcid, "length" => 1.0),
+        "scenario_source_impedance", note, editname, owner)
+    (nb, lid, lcid, note)
+end
+
 function _plan_edit(net, e::SourceImpedanceEdit, plan::_ScenarioPlan)
     _validate_edit(e)
     candidates, explicit = _srcmove_candidates(net, e.source_ids)
@@ -319,33 +354,9 @@ function _plan_edit(net, e::SourceImpedanceEdit, plan::_ScenarioPlan)
         push!(selected, sid)
         bid = vs["bus"]
         U = something(e.v_base, _srcmove_v_ll(vs, phases))
-        z1, z0 = _srcz_sequence(e, U)
-        base = "$(e.id_prefix)$sid"
-        nb = _scenario_fresh_id!(taken["bus"], base)
-        lid = _scenario_fresh_id!(taken["line"], base)
-        lcid = _scenario_fresh_id!(taken["linecode"], base)
         ph = String.(vs["terminal_map"])[phases]
-        derivation = Dict{String,Any}(
-            "method" => e.s_sc === nothing ? "sequence_impedance" : "iec60909_network_feeder",
-            "tool" => "BMOPFTools SourceImpedanceEdit",
-            "z1_ohm" => [real(z1), imag(z1)], "z0_ohm" => [real(z0), imag(z0)])
-        if e.s_sc !== nothing
-            derivation["s_sc_VA"] = e.s_sc; derivation["v_base_V"] = U
-            derivation["c_factor"] = e.c_factor; derivation["x_over_r"] = e.x_over_r
-            derivation["z0_over_z1"] = e.z0_over_z1
-        end
-        desc = e.s_sc === nothing ? "Z1 = $(z1) Ω, Z0 = $(z0) Ω" :
-               "S″k = $(e.s_sc) VA at U = $(round(U; sigdigits=6)) V (Z1 = $(round(z1; sigdigits=6)) Ω)"
-        note = "$(plan.name): Thevenin equivalent behind voltage_source '$sid', $desc"
-        _scenario_add_object!(writes, plan, ["bus", nb],
-            Dict{String,Any}("terminal_names" => copy(ph)), "scenario_source_impedance", note,
-            "SourceImpedanceEdit", Dict{String,Any}("source" => sid))
-        _scenario_add_object!(writes, plan, ["linecode", lcid], _srcz_linecode(z1, z0, derivation),
-            "scenario_source_impedance", note, "SourceImpedanceEdit", Dict{String,Any}("source" => sid))
-        _scenario_add_object!(writes, plan, ["line", lid],
-            Dict{String,Any}("bus_from" => nb, "bus_to" => bid, "terminal_map_from" => copy(ph),
-                             "terminal_map_to" => copy(ph), "linecode" => lcid, "length" => 1.0),
-            "scenario_source_impedance", note, "SourceImpedanceEdit", Dict{String,Any}("source" => sid))
+        nb, lid, lcid, note = _srcz_branch!(writes, plan, taken, e, sid, ph, U, bid,
+                                            "SourceImpedanceEdit")
         old = _srcmove_plan!(writes, plan, net, sid, vs, phases, neutrals, nb, 0.0,
                              "scenario_source_impedance", note, "SourceImpedanceEdit")
         push!(plan.baselines, ("voltage_source/$sid/source_impedance", Dict{String,Any}(
