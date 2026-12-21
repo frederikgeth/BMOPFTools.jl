@@ -332,3 +332,6 @@ source on each of them. Those pages end with a References section; the
     5 kV systems where the charging current is 5.5 A or less). A slide deck,
     not a standard: it supports the 5 kV-class limit of the
     `ieee_142_resistance` profile as common practice only.
+91. A. Oustry, C. D'Ambrosio, L. Liberti, M. Ruiz, "Certified and accurate
+    SDP bounds for the ACOPF problem," *Electric Power Systems Research* 212
+    (2022) 108278, doi:10.1016/j.epsr.2022.108278.

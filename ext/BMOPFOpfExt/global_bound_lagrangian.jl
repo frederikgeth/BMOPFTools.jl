@@ -750,8 +750,8 @@ function _gb_require_finalized(ctx::OpfContext, caller::AbstractString)
     return nothing
 end
 
-# The bound on an existing snapshot, so that the bracket judges the bound and
-# the witness against the same snapshot.
+# The bound on a snapshot the caller has taken; `t_snap` is the time the
+# snapshot took, reported in the result's runtime.
 function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
         method::Symbol=:estimate,
         multipliers=:solver, dense_limit::Int=4000,

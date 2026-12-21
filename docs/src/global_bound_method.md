@@ -1211,8 +1211,11 @@ gap, as in Phan's Lagrangian branch and bound for OPF
 ([ref. 53](references.md#refs)), Alpine's adaptive partitioning
 ([ref. 54](references.md#refs)), Gurobi's nonconvex quadratic solver, and
 SDP-based bound tightening that proves global optimality on PGLib cases
-([ref. 55](references.md#refs)). The package uses Gurobi only as an
-independent reference (Section 9).
+([ref. 55](references.md#refs)). Oustry, D'Ambrosio, Liberti and Ruiz
+([ref. 91](references.md#refs)) compute certified bounds from the SDP
+relaxation of the AC OPF, the concern the verified method here has for the
+Lagrangian bound; we have not compared with it.
+The package uses Gurobi only as an independent reference (Section 9).
 
 Phan ([ref. 53](references.md#refs), Section 3.2 and Table 1) evaluated the
 Lagrangian dual function of the power-injection OPF at the multipliers Ipopt
@@ -1450,15 +1453,18 @@ The pattern of the ENWL feeders thus carries over: the bound closes where
 the multipliers leave no negative curvature, at any size we tried, and does
 not close where they do.
 
-For practice this gives a simple rule. Solve at a tight tolerance before
-calling the bound. A small gap then supports the candidate. The finding
+For practice this gives a simple rule. Solve at a tight tolerance, and
+without relaxed variable bounds, before calling the bound (the Ipopt options
+are `BMOPFTools.GLOBAL_BOUND_IPOPT_OPTIONS`,
+[Solver tolerances](@ref global-bounds-tolerances)). A small gap then
+supports the candidate. The finding
 `I.GLOBAL.NEGATIVE_CURVATURE` with a large gap says that these multipliers
 cannot certify the point; it does not say that the point is poor.
 
 ## 11. Open problems
 
 The method needs a QCQP, so the smooth droop encodings (softplus, quadratic
-spline, swish) are refused as nonlinear rows. The convex-hull encoding is
+spline, cubic spline, swish) are refused as nonlinear rows. The convex-hull encoding is
 linear in the droop and accepted, and since its rows contain the declared
 curves exactly, its bound also bounds the exact piecewise-linear laws
 ([Droop curve encodings](relu_softplus_encoding.md)).
