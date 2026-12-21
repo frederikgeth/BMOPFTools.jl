@@ -137,8 +137,11 @@ The confidence tag tells you what to revisit:
   so the ampacity is a heuristic estimate, tagged `:heuristic` rather than
   presented as a standard, and written only when the thermal pass is requested.
 - Values a datasheet omits, such as a transformer's core-loss branch or a
-  load's ZIP split, are not invented. `augment_case` adds no such field; it
-  fills operating envelopes, not missing physics.
+  load's ZIP split, are not invented. By default `augment_case` adds no such
+  field; it fills operating envelopes, not missing physics. The one exception
+  is opt-in: the [reference-unit pass](@ref howto-transformer-units) copies a
+  transformer's leakage and core losses from a published unit of a region you
+  name, tagged `:heuristic` and recorded unit by unit.
 - Where to place DER, and how large, is a study input, not a derivable
   quantity. [`add_generators`](@ref) records every placement as a
   `:synthetic` entry with its stated strategy; it never places at random.

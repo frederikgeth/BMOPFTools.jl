@@ -2,7 +2,8 @@
 #
 # Match a case's transformer to the reference units of data/transformer_types.toml.
 # Read-only: nothing here writes into a case. The analysis check
-# (analysis/provenance/transformer_reference.jl) and the snap pass use it.
+# (analysis/provenance/transformer_reference.jl) and the snap pass
+# (augmentation/transformer_snap.jl) use it.
 
 # Subtypes a reference unit can describe. Regulators and n-winding units have
 # no unit in the library and are never matched.

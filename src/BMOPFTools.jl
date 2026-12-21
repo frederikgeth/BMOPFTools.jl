@@ -4868,7 +4868,7 @@ export CaseScenario, materialize_scenario, run_case_sweep, write_case_log
 export ScenarioEdit, ScenarioPreview, SourceVoltageEdit, apply_scenario, preview_scenario
 export LoadLawEdit, mix_zip, DeltaLoadEdit, GroundingEdit, ServicePhaseEdit
 export load_law_preset, load_law_presets
-export transformer_unit, transformer_units, match_transformer_unit
+export transformer_unit, transformer_units, match_transformer_unit, transformer_unit_parameters
 export render_scenario, clear_scenario_provenance
 export diagnose_infeasibility
 export merge_series_lines, remove_dangling_lines

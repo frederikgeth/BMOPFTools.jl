@@ -683,6 +683,50 @@ threshold = "2e-6 relative on voltage; 2e-5 relative on losses"
 # ---------------------------------------------------------------------------
 
 [[row]]
+id = "transformer_reference_units"
+component = "Transformer parameters from reference units (transformer_unit_parameters, augment_case pass 7)"
+
+[[row.evidence]]
+kind = "published"
+note = "The factory tests a manufacturer runs, simulated on the primitive admittance of the snapped record, return the values the unit's sources publish: the short-circuit impedance and load loss (EU 548/2014, Energex, Snohomish PUD, 10 CFR 431.196 through the stated loss split), the no-load loss and magnetizing current, and for a center-tap unit the Snohomish half-winding impedance under the default half-winding rule."
+
+[[row.evidence.check]]
+test = "test/transformer_snap_tests.jl"
+testsets = [
+  "nameplate tests on the snapped primitive",
+  "center_tap: half-winding rules",
+  "wye_delta and single_phase conversions",
+]
+observable = "per-unit short-circuit impedance from the primary with the secondary shorted; full-winding and half-winding impedance of a center-tap unit; no-load active and reactive power at rated secondary voltage"
+unit = "per unit, W, var"
+threshold = "1e-9 relative (TERMINAL_TEST_RTOL)"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+shared = "The published values are the inputs of the conversion, so the check establishes that the snapped record reproduces its source's test values through the package's transformer model, not that the source describes the installed unit. The center-tap half-winding value holds by construction under the default rule; the Kersting and rh15_xh20 rules are checked against their own closed forms."
+
+[[row.evidence]]
+kind = "opendss"
+note = "The primitive admittance of snapped Dy units (one with magnetizing current) and of a split-phase center-tap unit against OpenDSS's Transformer YPrim for a deck written directly from the unit's published values."
+
+[[row.evidence.check]]
+test = "test/transformer_snap_opendss_tests.jl"
+testsets = ["Snapped transformer Yprim matches OpenDSS"]
+observable = "primitive admittance matrix, core branch included"
+unit = "S"
+threshold = "1e-11 relative (infinity norm) on the matrix (ORACLE_YPRIM_TRANSFORMER_RTOL)"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of the transformer"
+shared = "The deck is written from the unit's percent values with OpenDSS's conventions (%r per winding, xhl, %noloadloss, %imag; the center-tap unit in the interlaced three-winding form), not from the snapped record, so the check covers the per-unit to ohm and siemens conversion and the excitation-voltage convention of each subtype."
+
+[row.not_applicable]
+empirical = "A reference unit is a plausible unit of its region, not a measurement of an installed unit; the pass makes no claim about any particular transformer."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
 id = "transformer_n_winding"
 component = "n-winding transformer, wye and delta windings"
 

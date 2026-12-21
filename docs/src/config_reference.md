@@ -221,6 +221,16 @@ The smart-IBR presets are the AS/NZS 4777.2:2020 default response modes; only
 | `augment.voltage_snap.preset` | `"IEC_50Hz"` | string | — | Standard levels to snap to: `"IEC_50Hz"`, `"ANSI_60Hz"` or `"none"` (only `levels`). | — | `augment_case` |
 | `augment.voltage_snap.tolerance` | `0.1` | float | — | Snaps only when the relative distance to the nearest standard level, abs(v / standard − 1), is at most this; other buses are left unchanged. | — | `augment_case` |
 | `augment.voltage_snap.levels` | `[]` | array | V | Extra phase-to-neutral levels merged with the preset. | — | `augment_case` |
+| `augment.transformer_snap.enabled` | `false` | bool | — | Runs pass 7 of `augment_case`: snap transformers to the reference units of `region`. | — | `augment_case` |
+| `augment.transformer_snap.region` | `""` | string | — | Region of the reference units: a region of `transformer_units`. Required when the pass is enabled; an unknown or empty region is an error. | — | `augment_case` |
+| `augment.transformer_snap.series` | `[]` | array | — | Restricts matching to these series of the region, in order of preference; the first series with a match decides, which resolves, for example, EU Tier 1 against Tier 2. | — | `augment_case` |
+| `augment.transformer_snap.mounting` | `""` | string | — | Keeps the units whose mounting contains this word (for example `pad` or `pole`); empty keeps all. | — | `augment_case` |
+| `augment.transformer_snap.mode` | `"fill_missing"` | string | — | `fill_missing` writes only fields the transformer lacks (resistances and reactances as winding pairs; a pair with one winding supplied is left alone). `replace` writes the unit's whole set and removes the legacy lumped and second-leg leakage fields it supersedes. | — | `augment_case` |
+| `augment.transformer_snap.rating_mismatch` | `"skip"` | string | — | `skip` leaves a transformer whose rating no unit has. `per_unit` applies the per-unit values of the nearest rating (by ratio) on the transformer's own rating, recorded as a rating transfer. | — | `augment_case` |
+| `augment.transformer_snap.fields` | `["leakage", "no_load"]` | array | — | Field groups to write: `leakage` (series resistance and reactance), `no_load` (`g_no_load`, `b_no_load`) and `taps` (`tap_min`, `tap_max`). A tap range makes the tap a continuous OPF decision, so `taps` is not in the default. | — | `augment_case` |
+| `augment.transformer_snap.half_winding_rule` | `"unit"` | string | — | How a `center_tap` unit's impedance is split between primary and legs: `unit` reproduces the unit's own half-winding impedance (falling back to `kersting_interlaced`), `kersting_interlaced` uses primary 0.5R + j0.8X and legs R + j0.4X, `rh15_xh20` a half-winding impedance of 1.5R + j2.0X. | — | `augment_case` |
+| `augment.transformer_snap.treat_zero_as_missing` | `false` | bool | — | Counts an exact zero as absent. An explicit zero leakage otherwise means an ideal unit and is kept. | — | `augment_case` |
+| `augment.transformer_snap.voltage_rtol` | `0.03` | float | 1 | A unit is compatible when both its rated voltages are within this fraction of the transformer's. | — | `augment_case` |
 | `augment.placement.oversupply_ratio` | `1.5` | float | — | Warns when the capacity a placement added exceeds this multiple of the total load active power: Σ generator `p_max` for `add_generators`, Σ IBR `s_max` for `add_ibrs`. Warning threshold only; the recipe sets the sizing. | `W.DER.OVERSUPPLY`, `W.IBR.OVERSUPPLY` | `add_generators`, `add_ibrs` |
 | `augment.smart_ibr.enabled` | `false` | bool | — | `true` fills blank `volt_var`/`volt_watt` sub-objects of IBR control profiles from the region preset. Explicit values are never overwritten. | — | `augment_case` |
 | `augment.smart_ibr.region` | `"Aus_A"` | string | — | Preset to use: a key of `augment.smart_ibr.regions`. | — | `augment_case` |
@@ -847,6 +857,27 @@ enabled = false         # opt-in
 preset = "IEC_50Hz"     # "IEC_50Hz" | "ANSI_60Hz" | "none" (use only `levels`)
 tolerance = 0.10        # snap only if |v / std − 1| ≤ tolerance
 levels = []             # extra phase-to-neutral volts, merged with the preset
+
+# ---------------------------------------------------------------------------
+# Augmentation: reference transformer units  (augmentation/transformer_snap.jl)
+#
+# augment_case pass 7. Each transformer that matches one reference unit of
+# `region` (data/transformer_types.toml; see match_transformer_unit) receives
+# that unit's values for the selected `fields`. A snapped value describes a
+# plausible unit of the region, not the installed one; the manifest and
+# meta.provenance.transformer_snap record every write. Off by default.
+# ---------------------------------------------------------------------------
+[augment.transformer_snap]
+enabled = false                  # opt-in
+region = ""                      # required when enabled: "AU-QLD", "AU-WA", "UK", "EU", "US"
+series = []                      # restrict to these series, in order of preference
+mounting = ""                    # keep units whose mounting contains this word, e.g. "pad"
+mode = "fill_missing"            # "fill_missing" (absent fields only) | "replace"
+rating_mismatch = "skip"         # "skip" | "per_unit" (nearest rating's per-unit values)
+fields = ["leakage", "no_load"]  # add "taps" to write the off-circuit range (makes the tap an OPF decision)
+half_winding_rule = "unit"       # center_tap: "unit" | "kersting_interlaced" | "rh15_xh20"
+treat_zero_as_missing = false    # true: an exact 0 counts as absent (imports that write 0 placeholders)
+voltage_rtol = 0.03              # rated voltages within 3 % on both windings are compatible
 
 # ---------------------------------------------------------------------------
 # Augmentation: DER and IBR placement advisories

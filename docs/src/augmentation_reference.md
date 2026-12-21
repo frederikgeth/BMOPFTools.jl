@@ -12,7 +12,8 @@ use each scenario edit and the physics behind it, see
 
 Use this table to find which operation can have written a field of a prepared
 case; the manifest then gives the rule and the confidence. Numbers are pass
-numbers. `augment_case` fills missing fields only. Placement and
+numbers. `augment_case` fills missing fields only, except pass 7 with
+`mode = "replace"`. Placement and
 `augment_case` never write the same field: placement writes the nameplate and
 the active-power side, and `augment_case` writes the bounds derived from
 them.
@@ -21,7 +22,7 @@ them.
 |---|---|---|---|---|
 | `bus` | removes buses with no path to a source, and their elements (1); removes satisfied source-bus bounds (5); `perfectly_grounded_terminals` (7) | — | `v_declared` (0); `v_min`/`v_max`, `vpn_*`, `vpp_*`, `vuf_max` (1); `va_nom`, `va_diff_*` (1, opt-in) | `perfectly_grounded_terminals` (`GroundingEdit`, `:ideal`); `terminal_names`, `vpn_*` at a collapsed leaf (`ServicePhaseEdit`) |
 | `line`, `switch`, `linecode` | merges series lines and removes stubs (2); removes earthed ideal conductors (8); lines to switches (4); `i_max` from neighbors (6) | — | linecode `i_max` (2, opt-in); `i_max` from `s_max` (2, opt-in) | `terminal_map_from`/`_to`, cloned `linecode` (`ServicePhaseEdit`) |
-| `transformer` | zeroes placeholder leakage (10) | — | — | — |
+| `transformer` | zeroes placeholder leakage (10) | — | leakage `r/x_series_from`, `r/x_series_to`, `g_no_load`, `b_no_load`; `tap_min`/`tap_max` if asked (7, opt-in) | — |
 | `shunt`, `capacitor` | removes grounding shunts (7); capacitive shunt to `capacitor` (9) | — | — | adds or replaces neutral-to-earth `shunt`s (`GroundingEdit`) |
 | `load` | removes zero loads (3) | — | — | `model`, ZIP coefficients or exponents, `v_nom` (`LoadLawEdit`); `configuration`, `terminal_map`, `p_nom`, `q_nom`, `v_nom` (`DeltaLoadEdit`, `ServicePhaseEdit`) |
 | `generator` | `s_max` (11, opt-in) | `bus`, `terminal_map`, `configuration`, `p_min`, `p_max`, `cost` | `q_min`, `q_max` (3); per-conductor `i_max` shape | — |
@@ -442,6 +443,39 @@ Controlled by `apply_dc`. A `dc_bus` with `v_dc_nom` and neither `v_dc_min` nor
 `v_dc_max` gets signed line-to-ground bounds `v_dc_nom ∓ dc_v_band_frac·|v_dc_nom|`
 (default ±10 %). A `dc_source` with a rated injection `p` gets `p_min = 0` and
 `p_max = p` (curtailable) where absent.
+
+### Pass 7 — Reference transformer units (optional)
+
+Off by default; enabled in the TOML `config` under `[augment.transformer_snap]`
+with a `region`. Each `single_phase`, `center_tap`, `wye_delta` or `delta_wye`
+transformer that matches exactly one [reference unit](transformer_unit_reference.md)
+of the region (see [`match_transformer_unit`](@ref)) receives that unit's
+values, converted to the transformer's own bases by
+[`transformer_unit_parameters`](@ref):
+
+```toml
+[augment.transformer_snap]
+enabled = true
+region = "EU"                    # required: "AU-QLD", "AU-WA", "UK", "EU", "US"
+series = []                      # restrict to these series, in order of preference
+mounting = ""                    # e.g. "pole" or "pad"
+mode = "fill_missing"            # or "replace"
+rating_mismatch = "skip"         # or "per_unit"
+fields = ["leakage", "no_load"]  # add "taps" for the off-circuit tap range
+half_winding_rule = "unit"       # center_tap: or "kersting_interlaced", "rh15_xh20"
+treat_zero_as_missing = false
+voltage_rtol = 0.03
+```
+
+Each value written is a manifest entry with rule `transformer_snap:<unit id>`
+and confidence `:heuristic`; its note names the unit, the half-winding rule, a
+per-unit transfer to another rating, and the sources. A transformer that is
+not snapped gets one `(transformer_snap_skipped)` entry with the match status
+and the reason. The case records every transformer considered under
+`meta.provenance.transformer_snap["<subtype>/<id>"]`: the status, the unit,
+the fields written and those left alone with the reason, and the basis of
+each unit value. The [how-to guide](@ref howto-transformer-units) walks through
+the options.
 
 ```@docs
 augment_case
