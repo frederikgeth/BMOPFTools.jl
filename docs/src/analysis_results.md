@@ -409,8 +409,12 @@ Each transformer port records a `port_role`: `source_beyond_port` (a possible
 supply into the zone), `no_source_beyond_port` (load side) or `unresolved`. Two
 or more ports with a source beyond them mean parallel supply, which the report
 lists for review. Supported boundaries are voltage sources and untapped two-port
-`n_winding`, `single_phase`, `wye_delta` and `delta_wye` transformers whose
-voltage bases agree (source magnitudes within 5%, cycle ratios within 10⁻⁹).
+`n_winding`, `single_phase`, `center_tap`, `wye_delta` and `delta_wye`
+transformers whose voltage bases agree (source magnitudes within 5%, cycle
+ratios within 10⁻⁹). A port's `v_nom` is on the bus basis, phase to reference:
+a `single_phase` or `center_tap` winding across two phases with no neutral is
+line-to-line, so its `v_nom` is divided by √3, and a `center_tap` secondary
+keeps its per-leg `v_nom_to`, the leg-to-center-tap voltage.
 Anything else leaves the distance unassessed with a stated reason rather than a
 guess. A zone of one bus has no line to measure, so its `status` and
 `threshold_status` are `inapplicable` with reason `single_bus_zone`, and

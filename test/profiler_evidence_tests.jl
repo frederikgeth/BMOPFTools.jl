@@ -328,3 +328,74 @@ end
             "(2 single-bus zone(s) not applicable): unresolved boundary (1).", text)
     end
 end
+
+# #832: phase-to-phase single-phase windings and center-tap units qualify as
+# supply boundaries. Each case is built here with declared line lengths, so the
+# expected distance is their sum; the voltage bases follow the bus convention
+# (phase-to-reference): a phase-to-phase winding is √3 above it, a center-tap
+# secondary declares its per-leg voltage.
+function _reach_case(xf_subtype, xf, lines; source_v)
+    buses = Dict{String,Any}("src" => Dict{String,Any}("terminal_names" => ["1", "2", "3", "4"]))
+    for (a, b, _) in lines, x in (a, b)
+        buses[x] = Dict{String,Any}("terminal_names" => xf_subtype == "center_tap" ? ["1", "2", "4"] : ["1", "4"])
+    end
+    tm = xf_subtype == "center_tap" ? ["1", "4", "2"] : ["1", "4"]
+    Dict{String,Any}("name" => "reach $xf_subtype",
+        "terminal_conventions" => Dict{String,Any}("phase" => ["1", "2", "3"], "neutral" => ["4"], "earth" => String[]),
+        "bus" => buses,
+        "voltage_source" => Dict{String,Any}("source" => Dict{String,Any}("bus" => "src",
+            "terminal_map" => ["1", "2", "3"], "v_magnitude" => fill(source_v, 3), "v_angle" => [0.0, -120.0, 120.0])),
+        "transformer" => Dict{String,Any}(xf_subtype => Dict{String,Any}("t" => xf)),
+        "line" => Dict{String,Any}(string(k) => Dict{String,Any}("bus_from" => a, "bus_to" => b,
+            "terminal_map_from" => tm, "terminal_map_to" => tm, "length" => len)
+            for (k, (a, b, len)) in enumerate(lines)))
+end
+_reach_zone(rows, anchor) = only(filter(r -> anchor in (r["zone_anchor"],), rows))
+_reach_port(row) = only(filter(p -> p["kind"] == "transformer", row["boundaries"]))
+
+@testset "profiler boundaries through phase-to-phase and center-tap units" begin
+    # SWER isolating unit: 11 kV across two MV phases to 19.05 kV phase-to-earth.
+    swer_lines = [("s0", "s1", 300.0), ("s1", "s2", 450.0)]
+    iso() = Dict{String,Any}("bus_from" => "src", "bus_to" => "s0", "terminal_map_from" => ["1", "2"],
+        "terminal_map_to" => ["1", "4"], "v_nom_from" => 11000.0, "v_nom_to" => 19052.0, "s_rating" => 1e5)
+    net = _reach_case("single_phase", iso(), swer_lines; source_v=11000 / sqrt(3))
+    rows = _profiler_reach(net)
+    swer = _reach_zone(rows, "s0")
+    @test swer["status"] == "assessed"
+    @test swer["boundary_reach_m"] == 300.0 + 450.0
+    port = _reach_port(swer)
+    @test port["qualification"] == "qualified_source_connected_boundary"
+    @test port["other_v_nom"] ≈ 11000 / sqrt(3) rtol=RTOL_IDENTITY # line-to-line coil, phase-to-ground base
+    @test _reach_zone(rows, "src")["status"] == "inapplicable" # the source bus alone
+    # A phase-to-phase coil declared at the phase-to-ground voltage is √3 off the
+    # source, so the source side's own nominal conflicts with the source.
+    bad = deepcopy(net); bad["transformer"]["single_phase"]["t"]["v_nom_from"] = 11000 / sqrt(3)
+    row = _reach_zone(_profiler_reach(bad), "s0")
+    @test row["status"] == "indeterminate"
+    @test _reach_port(row)["reason"] == "conflicting_or_incomplete_source_side"
+
+    # Center-tap unit: 7.2 kV phase-to-neutral to 120/240 V, then two sections.
+    ct() = Dict{String,Any}("bus_from" => "src", "bus_to" => "sec", "terminal_map_from" => ["1", "4"],
+        "terminal_map_to" => ["1", "4", "2"], "v_nom_from" => 7200.0, "v_nom_to" => 120.0, "s_rating" => 25e3)
+    ct_lines = [("sec", "a", 20.0), ("a", "b", 15.0)]
+    net = _reach_case("center_tap", ct(), ct_lines; source_v=7200.0)
+    split = _reach_zone(_profiler_reach(net), "a")
+    @test split["status"] == "assessed"
+    @test split["boundary_reach_m"] == 20.0 + 15.0
+    @test split["v_nom"] == 120.0 # per-leg declaration is the leg-to-center-tap base
+    @test split["band"] == "LV"
+    # A phase-to-phase primary on the same unit resolves through the √3 base too.
+    pp = ct(); pp["terminal_map_from"] = ["1", "2"]; pp["v_nom_from"] = 12470.0
+    @test _reach_zone(_profiler_reach(_reach_case("center_tap", pp, ct_lines; source_v=12470 / sqrt(3))), "a")["status"] == "assessed"
+    # Negative and boundary cases stay unresolved rather than guessed.
+    for (label, edit!, reason) in (
+            ("primary base off the source", t -> t["v_nom_from"] = 11000.0, "conflicting_or_incomplete_source_side"),
+            ("off-nominal tap", t -> t["tap"] = 1.025, "unsupported_port_relation"),
+            ("center tap not in the middle", t -> t["terminal_map_to"] = ["1", "2", "4"], "unsupported_port_relation"))
+        t = ct(); edit!(t)
+        row = _reach_zone(_profiler_reach(_reach_case("center_tap", t, ct_lines; source_v=7200.0)), "a")
+        @test row["status"] == "indeterminate"
+        @test row["reason"] == "unresolved_boundary"
+        @test _reach_port(row)["reason"] == reason
+    end
+end

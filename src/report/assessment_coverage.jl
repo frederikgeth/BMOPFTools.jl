@@ -151,8 +151,8 @@ function _render_operational_evidence(r, io; markdown=false)
         println(io, "\n$(pre)Supply-boundary distance indeterminate for $(length(unassessed)) of $(length(reach)) " *
             "galvanic zone(s)" * (n_single == 0 ? "" : " ($n_single single-bus zone(s) not applicable)") * ": " *
             join(["$k ($v)" for (k, v) in sort!(collect(reasons), by=first)], ", ") * ". " *
-            "Supported boundaries: voltage sources and untapped two-port n-winding, single-phase, wye-delta and " *
-            "delta-wye transformers with consistent voltage bases.")
+            "Supported boundaries: voltage sources and untapped two-port n-winding, single-phase (phase-to-neutral " *
+            "or phase-to-phase), center-tap, wye-delta and delta-wye transformers with consistent voltage bases.")
     end
     role_text = Dict("source_beyond_port" => "source beyond (possible supply)",
         "no_source_beyond_port" => "no source beyond (load side)", "unresolved" => "role unresolved")
