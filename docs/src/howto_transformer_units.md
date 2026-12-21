@@ -109,15 +109,18 @@ The defaults write only what is missing:
   so. The legacy lumped `r_series`/`x_series` and a separate second leg of a
   center-tap unit count as supplied. An explicit zero means an ideal winding
   and is kept, unless you set `treat_zero_as_missing = true` for an importer
-  that writes zeros for unknown values. An explicit `no_load_shunt` is kept
-  whole.
+  that writes zeros for unknown values; the zero placeholders the new values
+  supersede are then removed. An explicit `no_load_shunt` is kept whole.
 - **`mode = "replace"`** writes the unit's whole set and removes the fields it
   supersedes. Use it to replace values you know are placeholders. The
-  manifest keeps each old value.
+  manifest keeps each old value. An explicit `no_load_shunt` is replaced only
+  when the unit states both its no-load loss and its magnetizing current, so
+  that neither component is dropped.
 - **`fields`** selects the groups: `"leakage"`, `"no_load"` and `"taps"`. The
   default leaves out `"taps"`, because a tap range makes the tap a continuous
   decision of the OPF (see the [tap tutorial](tutorial_tap.md)); add it only
-  when that is what you want.
+  when that is what you want. A range that would exclude the stored `tap` is
+  not written.
 - **`rating_mismatch = "per_unit"`** applies the nearest rating by ratio to a
   transformer whose rating no unit has. The values are then the per-unit
   values of another unit on your transformer's rating, and the record says
@@ -202,11 +205,6 @@ Two checks are worth running after a snap:
 
 ## What the pass does not do
 
-[Why distribution transformers differ](@ref transformer-types-explained)
-explains how utilities choose impedances, why losses are regulated, and what
-a reference unit cannot tell you.
-
-
 - It does not identify the installed transformer. Two units of the same
   rating and series give the same values; real units differ by their
   manufacturer's design, within the tolerances of IEC 60076-1.
@@ -215,3 +213,7 @@ a reference unit cannot tell you.
 - It does not set the vector group, the terminal mapping, or the grounding.
 - It never fills a field the unit does not state: a unit without a load loss
   gives no leakage, because its X/R is unknown.
+
+[Why distribution transformers differ](@ref transformer-types-explained)
+explains how utilities choose impedances, why losses are regulated, and what
+a reference unit cannot tell you.
