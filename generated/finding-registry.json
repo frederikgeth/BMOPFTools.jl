@@ -820,6 +820,16 @@
       "knowledge_ids": []
     },
     {
+      "code": "W.DOM.XFMR_LEAKAGE_ABSENT",
+      "severity": "WARNING",
+      "namespace": "DOM",
+      "catalogue_section": "DOM",
+      "section_title": "domain plausibility",
+      "meaning": "A `single_phase`, `center_tap`, `wye_delta` or `delta_wye` transformer has no leakage reactance field (`x_series_from`, `x_series_to`, legacy `x_series`, or for `center_tap` `x_series_to_2`). The OPF and the admittance export read an absent field as 0 Ω, so the unit is an ideal winding with no series voltage drop, the same as an explicit zero but without the data saying so. An explicit zero is reported as `I.DOM.XFMR_IDEAL` instead. `detail` holds the `subtype` and the resistance fields that are present (`r_fields_present`). **Fix:** set the measured or nameplate leakage, or set the reactance fields to exactly 0 if an ideal unit is intended. Regulators and `n_winding` units are not checked: `n_winding` requires `x_sc`.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
       "code": "W.DOM.XFMR_LOW_IMPEDANCE",
       "severity": "WARNING",
       "namespace": "DOM",
