@@ -243,7 +243,7 @@ _te_fields(p) = Dict((_te_id(e), e.field) => e.new_value for e in p.entries
         for k in ("r_series_from", "r_series_to", "x_series_from", "x_series_to")
             @test f[("tx", k)] isa Real
         end
-        # The EU unit states no magnetizing current, so replacing the explicit
+        # The EU unit states no no-load current, so replacing the explicit
         # no_load_shunt would drop its susceptance: the shunt is kept whole.
         @test !haskey(f, ("tx", "no_load_shunt")) && !haskey(f, ("tx", "g_no_load"))
         for k in ("r_series", "x_series")
