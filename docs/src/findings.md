@@ -801,6 +801,13 @@ Reason codes of `I.SCENARIO.EXCLUDED` (and of the `ArgumentError` for explicit s
 | | `unresolved_terminal_roles` | A line conductor does not join two phase-role (or neutral) terminals; declare `terminal_conventions`. |
 | | `leaf_has_other_phases` | The leaf bus has phase terminals that the service line does not feed. |
 | | `multi_phase_equipment` | A DELTA or phase-to-phase load, or a generator, IBR, capacitor or multi-terminal shunt, uses a phase that the collapse removes. |
+| [`TransformerSnapEdit`](@ref) | `not_applicable` | The transformer cannot be compared with a reference unit: a regulator, missing voltages or rating, or a single-phase bank. |
+| | `no_match` | No unit of the region has the transformer's subtype, frequency and voltages within `voltage_rtol`. |
+| | `ambiguous` | `pick = :match` found units with different parameters (pass `series` or `mounting`, or use a bracketing pick), or the rating lies equally far from two of the series' ratings. |
+| | `off_series` | No unit at the transformer's rating and `rating_mismatch = :skip`; pass `:per_unit` to use the nearest rating. |
+| | `unit_incompatible` | The named `unit` differs from the transformer in subtype, frequency or voltages. |
+| | `unit_off_rating` | The named `unit` has another rating and `rating_mismatch = :skip`. |
+| | `unit_states_no_values` | The unit states none of the values of the selected `fields` for this transformer (for example a unit with no losses and `fields = ["leakage", "no_load"]`), so the edit would change nothing. |
 | | `unsupported_load_terminal` | A load at the leaf uses a terminal that is neither a phase nor the neutral. |
 | | `malformed_load` | A load's `p_nom`/`q_nom` do not match its phase count. |
 | | `unequal_load_law` | A load's law or `v_nom` differs between phases, so its phases cannot be merged into one. |

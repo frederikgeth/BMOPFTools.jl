@@ -193,17 +193,16 @@ function _snap_write!(t, entries, id, k, v, rule, note)
     push!(entries, TransformEntry(:transformer, id, k, old, v, rule, :heuristic, note))
 end
 
-# Decide which fields to write for one matched transformer; returns the
-# written field names and the per-field reasons for anything left alone.
-function _snap_one!(t, entries, id, subtype, u, params, o, rule, note)
-    f = params.fields
-    written = String[]; kept = Dict{String,String}()
-    zm = o.treat_zero_as_missing
-    sup(k) = _snap_supplied(t, k, zm)
-    write!(k, v) = (_snap_write!(t, entries, id, k, v, rule, note); push!(written, k))
-    replace_mode = o.mode == "replace"
-
-    if "leakage" in o.fields
+# Decide which fields to write for one matched transformer, without writing:
+# returns the writes in order (`field => value`, `nothing` deletes the field)
+# and the reasons for each field group left alone. `f` holds the unit's values
+# on the transformer's bases (transformer_unit_parameters). Shared by the
+# augment pass and TransformerSnapEdit (always `replace_mode`).
+function _snap_plan(t, f, groups, replace_mode::Bool, zero_missing::Bool)
+    writes = Pair{String,Any}[]; kept = Dict{String,String}()
+    sup(k) = _snap_supplied(t, k, zero_missing)
+    write!(k, v) = push!(writes, k => v)
+    if "leakage" in groups
         if !haskey(f, "r_series_from")
             kept["leakage"] = "the unit states no load loss, so its X/R is unknown"
         elseif replace_mode
@@ -239,7 +238,7 @@ function _snap_one!(t, entries, id, subtype, u, params, o, rule, note)
             end
         end
     end
-    if "no_load" in o.fields
+    if "no_load" in groups
         if haskey(t, "no_load_shunt") && !replace_mode
             kept["no_load"] = "an explicit no_load_shunt is supplied"
         elseif haskey(t, "no_load_shunt") && !(haskey(f, "g_no_load") && haskey(f, "b_no_load"))
@@ -259,7 +258,7 @@ function _snap_one!(t, entries, id, subtype, u, params, o, rule, note)
             end
         end
     end
-    if "taps" in o.fields
+    if "taps" in groups
         tap = get(t, "tap", nothing)
         taps = tap isa Real ? [tap] : tap isa AbstractVector ? filter(v -> v isa Real, tap) : Real[]
         if !haskey(f, "tap_min")
@@ -275,7 +274,18 @@ function _snap_one!(t, entries, id, subtype, u, params, o, rule, note)
             kept["taps"] = "only one of tap_min and tap_max is supplied"
         end
     end
-    written, kept
+    writes, kept
+end
+
+# Apply the plan for one matched transformer; returns the written field names
+# and the reasons for anything left alone.
+function _snap_one!(t, entries, id, subtype, u, params, o, rule, note)
+    writes, kept = _snap_plan(t, params.fields, o.fields, o.mode == "replace",
+                              o.treat_zero_as_missing)
+    for (k, v) in writes
+        _snap_write!(t, entries, id, k, v, rule, note)
+    end
+    first.(writes), kept
 end
 
 function _apply_transformer_snap!(net′::Dict{String,Any}, entries::Vector{TransformEntry},

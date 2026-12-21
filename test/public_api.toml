@@ -152,6 +152,7 @@ exported = [
     "manifest_to_dict",
     "match_transformer_unit",
     "transformer_unit_parameters",
+    "TransformerSnapEdit",
     "materialize_scenario",
     "merge_series_lines",
     "mix_zip",
