@@ -15,6 +15,8 @@ using JuMP
 using Ipopt
 using JSON3
 
+isdefined(@__MODULE__, :SOLVER_TIGHT) || include("tolerances.jl")
+
 # Tolerances.
 # Duals of two solves in different coordinates are compared in a common
 # reference scale: each row's physical dual times the classic per-unit base of
@@ -33,6 +35,9 @@ const PDUAL_RTOL_DIFFERENCE = 1e-3
 # plus two solves at tol = 1e-10. Tight enough to reject the cone's
 # contribution alone, which differs from the total by ~2e-4 relative here.
 const PDUAL_RTOL_RATING = 1e-5
+# A limit sensitivity against its closed form: only the error of one solve
+# at tol = 1e-10 separates them, about 1e-8 relative where measured (December 2026).
+const PDUAL_RTOL_CLOSED_FORM = 1e-6
 # A limit part of a price that is present at all (objective per kWh): about 0.016
 # for the sequence-voltage caps here, against exactly zero in the wrong group.
 const PDUAL_PRICE_PART_MIN = 1e-3
@@ -437,6 +442,64 @@ end
         @test isapprox(opf_physical_dual(si,
                            _pdual_key(si, :bus_voltage_upper, ("b1", 1))).value,
                        dual.value; rtol = PDUAL_RTOL_MODE)
+    end
+
+    @testset "limit sensitivities per hour when a period is not one hour long" begin
+        # Both feeders export a real current I = (v - 240)/0.2 over 0.2 Ω at
+        # unity power factor, so the period's cost rate (currency/h) is
+        #   f = [0.30·(-240·I) + 0.05·(2000 + v·I)]/1000,  v = 240 + 0.2·I.
+        # Differentiating by the one binding limit gives, per hour,
+        #   ∂f/∂v = [-0.30·240 + 0.05·(2v - 240)]/(0.2·1000)   (voltage cap)
+        #   ∂f/∂I = [-0.30·240 + 0.05·(240 + 0.4·I)]/1000      (line rating)
+        # whatever the durations. The two unequal durations, both different
+        # from 1 h, reject any power of the duration left in a sensitivity.
+        durations = [2.0, 0.25]
+        optimizer = optimizer_with_attributes(Ipopt.Optimizer,
+                                              "print_level" => 0, "tol" => 1e-10)
+        solve(nets; kw...) = solve_multiperiod_opf(nets; duration_hours = durations,
+                                                   optimizer, kw...)
+        row(period, family, index) = only(filter(r -> r["index"] == index,
+            period["duals"]["families"][family]["rows"]))
+
+        caps = [245.0, 246.0]
+        rating = 10.0
+        for per_unit in (false, true)
+            r = solve(_pdual_voltage_cap_net.(caps); duals = true, per_unit)
+            @test r["termination_status"] in SOLVED_STATUSES
+            for (k, v) in enumerate(caps)
+                cap = row(r["periods"][k], "bus_voltage_upper", ["b1", 1])
+                per_volt = (-0.30 * 240 + 0.05 * (2v - 240)) / (0.2 * 1000)
+                @test cap["row_limit_unit"] == "objective_per_V"
+                @test isapprox(cap["row_limit_sensitivity"], per_volt;
+                               rtol = PDUAL_RTOL_CLOSED_FORM)
+                @test isapprox(cap["row_limit_sensitivity"], 2v * cap["value"];
+                               rtol = PDUAL_RTOL_IDENTITY)
+
+                # Moving one period's cap moves the joint objective by that
+                # period's duration times its sensitivity per hour.
+                δ = 0.05
+                moved(d) = solve(_pdual_voltage_cap_net.(
+                    [j == k ? c + d : c for (j, c) in enumerate(caps)]);
+                    per_unit)["objective"]
+                fd = (moved(δ) - moved(-δ)) / (2δ)
+                @test isapprox(durations[k] * cap["row_limit_sensitivity"], fd;
+                               rtol = PDUAL_RTOL_DIFFERENCE)
+            end
+
+            # The normalized cone: its contribution plus that of the box
+            # bounds the same rating sets on the current components.
+            r = solve([_pdual_line_rating_net(rating) for _ in durations];
+                      duals = true, per_unit)
+            @test r["termination_status"] in SOLVED_STATUSES
+            for period in r["periods"]
+                cone = row(period, "line_current_thermal", ["l1", "from", 1])
+                box = sum(sign * row(period, "$(c)_fr_$(side)_bound", ["l1", 1])["value"]
+                          for c in ("cr", "ci"), (side, sign) in (("upper", 1), ("lower", -1)))
+                per_ampere = (-0.30 * 240 + 0.05 * (240 + 0.4 * rating)) / 1000
+                @test isapprox(cone["row_limit_sensitivity"] + box, per_ampere;
+                               rtol = PDUAL_RTOL_CLOSED_FORM)
+            end
+        end
     end
 
     @testset "voltage unbalance factor: the dual of the row before its division by u²" begin
