@@ -293,6 +293,35 @@ _trc_outcome(rep, id) = only(c for c in rep.results[:solution]["checks"] if c["i
         @test rep.results[:verdict]["status"] == "checks_passed"
         balance = rep.results[:solution]["equation_residuals"]["nodal_balance"]
         @test balance["n_assessed"] == balance["n_rows"]
+
+        status(net, r) = profile_solution(net, r).results[:verdict]["status"]
+        missing_tap(net, r) = (rep = profile_solution(net, r);
+            rep.results[:verdict]["status"] == "indeterminate" &&
+            all(haskey(rep.results[:solution]["equation_residuals"][g]["unassessed_by_reason"],
+                       "missing_transformer_tap") for g in ("nodal_balance", "transformer_currents")))
+        solved = get(x, key, wide(1.0))
+        # `null` is an unreported tap.
+        q = deepcopy(r); q["transformer"]["tx"][key] = kind == "open_delta_regulator" ? [nothing, nothing] : nothing
+        @test status(net, q) == "checks_passed"
+        # The point was solved at another tap than the stored one.
+        x[key] = solved .* 1.001
+        @test _trc_outcome(profile_solution(net, r), "terminal_kcl") == "failed"
+        # A range of one value fixes the tap, whatever is stored.
+        x[key * "_min"] = x[key * "_max"] = solved
+        @test status(net, r) == "checks_passed"
+        # A stored tap outside its range is not the solved one.
+        x[key] = solved; x[key * "_min"] = solved .* 1.01; x[key * "_max"] = solved .* 1.1
+        @test missing_tap(net, r)
+        # Nothing tests the stored tap of a unit without leakage impedance.
+        x[key * "_min"] = wide(0.9); x[key * "_max"] = wide(1.1)
+        foreach(k -> haskey(x, k) && (x[k] = 0.0),
+                ("r_series_from", "r_series_to", "x_series_from", "x_series_to"))
+        @test missing_tap(net, r)
+        for bad in (-1.0, "1")
+            r["transformer"]["tx"][key] = kind == "open_delta_regulator" ? [bad, 1.0] : bad
+            rep = profile_solution(net, r)
+            @test rep.results[:verdict]["status"] == "indeterminate"
+        end
     end
 
     @testset "free taps as solved: $kind" for (kind, key) in (("single_phase", "tap"),
@@ -323,7 +352,12 @@ _trc_outcome(rep, id) = only(c for c in rep.results[:solution]["checks"] if c["i
         r = _trc_solve(net)
         x["i_max_from"] = _trc_source(r, "p") / 2
         @test only(_trc_findings(profile_solution(net, r), "E.SOL.THERMAL_VIOLATION")).detail["winding"] == 1
-        for bad in ("5000", -5.0, 0.0)
+        wnet = _trc_case("n_winding"); wr = _trc_solve(wnet)
+        wnet["transformer"]["n_winding"]["tx"]["s_rating"] = 0.0
+        wrep = profile_solution(wnet, wr)
+        @test only(_trc_findings(wrep, "W.SOL.LIMIT_UNASSESSED")).detail["reason"] == "invalid_rating"
+        @test wrep.results[:verdict]["status"] == "indeterminate"
+        for bad in ("5000", -5.0, 0.0, [1.0])
             net = _trc_case("single_phase"); net["transformer"]["single_phase"]["tx"]["s_rating"] = bad
             rep = profile_solution(net, r)
             f = only(_trc_findings(rep, "W.SOL.LIMIT_UNASSESSED"))

@@ -219,14 +219,16 @@ end
 
 # Every rating field the case fills in, as (field, value).
 function _xfmr_rating_entries(x, subtype)
-    subtype == "n_winding" || return Tuple{String,Any}[(f, v)
-        for f in ("s_rating", "i_max_from", "i_max_to") for v in _xfmr_entries(get(x, f, nothing))]
+    s = get(x, "s_rating", nothing)
+    nameplate = Tuple{String,Any}[("s_rating", v) for v in (s,) if v !== nothing]
+    subtype == "n_winding" || return append!(nameplate, Tuple{String,Any}[(f, v)
+        for f in ("i_max_from", "i_max_to") for v in _xfmr_entries(get(x, f, nothing))])
     ws = get(x, "windings", ())
-    Tuple{String,Any}[(f, w[f]) for w in (ws isa AbstractVector ? ws : ()) if w isa AbstractDict
-        for f in ("i_max", "s_max") if get(w, f, nothing) !== nothing]
+    append!(nameplate, Tuple{String,Any}[(f, w[f]) for w in (ws isa AbstractVector ? ws : ()) if w isa AbstractDict
+        for f in ("i_max", "s_max") if get(w, f, nothing) !== nothing])
 end
 # Whether a record the winding reader cannot read still declares a rating.
-_xfmr_declares_rating(x, subtype) = any(((f, v),) -> _xfmr_cap(v) !== nothing && !(f == "s_rating" && iszero(v)),
+_xfmr_declares_rating(x, subtype) = any(((f, v),) -> _xfmr_cap(v) !== nothing && !(f == "s_rating" && (iszero(v) || subtype == "n_winding")),
                                         _xfmr_rating_entries(x, subtype))
 # Fields holding something that is not a rating: not a number, NaN, negative, or
 # a zero `s_rating`, which the OPF refuses. A `null` in place of a whole field is
@@ -236,50 +238,62 @@ _xfmr_invalid_ratings(x, subtype) = sort!(unique!(String[f for (f, v) in _xfmr_r
 
 # The record at the tap of the operating point. A tap is a decision when the
 # case gives it a range; its solved value is then part of the result. A result
-# that reports none (a power flow at the stored tap, or another tool's) is read
-# at the tap the case fixes: the single value of its range, else the stored tap.
-# The nodal balance tests that assumption, since a point solved at another tap
-# does not balance. Returns the record and, when the reported tap is unusable,
-# the reason.
+# that reports none (or `null`) is read at the tap the case fixes: the single
+# value of its range, else the stored tap. Returns the record, the reason the
+# tap is unusable or `nothing`, and whether the stored tap was assumed. The
+# nodal balance tests that assumption, since a point solved at another tap does
+# not balance, except for a unit without a usable leakage impedance: callers
+# must treat such a unit as missing its tap. A stored tap outside the range
+# cannot be the solved one, so it is never assumed.
 function _xfmr_at_solved_tap(x::Dict{String,Any}, subtype, rec)
     value(v) = (t = _evidence(v); t > 0 ? t : nothing)
+    # The tap, the reason it is unusable, and whether it was assumed.
+    function solved(reported, stored, lo, hi)
+        if reported !== nothing
+            t = value(reported)
+            return t, t === nothing ? "invalid_transformer_tap" : nothing, false
+        end
+        lo == hi && return lo, nothing, false
+        t = value(stored)
+        t === nothing || !(lo <= t <= hi) ? (nothing, "missing_transformer_tap", true) : (t, nothing, true)
+    end
     if subtype == "open_delta_regulator"
         free = [_odr_ratio_coeff_bounds(x, k) !== nothing for k in 1:2]
-        any(free) || return x, nothing
+        any(free) || return x, nothing, false
         reported = get(rec, "tap_ratio", nothing)
+        reported === nothing || (reported isa AbstractVector && length(reported) >= 2) ||
+            return x, "invalid_transformer_tap", false
         taps = map(1:2) do k
             stored = _odr_entry(get(x, "tap_ratio", nothing), k, 1.0)
-            free[k] || return stored
-            if reported === nothing
-                lo, hi = (_odr_entry(x[f], k, nothing) for f in ("tap_ratio_min", "tap_ratio_max"))
-                return lo == hi ? lo : stored
-            end
-            reported isa AbstractVector && k <= length(reported) ? value(reported[k]) : nothing
+            free[k] || return stored, nothing, false
+            lo, hi = (_odr_entry(x[f], k, nothing) for f in ("tap_ratio_min", "tap_ratio_max"))
+            solved(reported === nothing ? nothing : reported[k], stored, lo, hi)
         end
-        any(isnothing, taps) && return x, "invalid_transformer_tap"
-        return merge(x, Dict{String,Any}("tap_ratio" => collect(Float64, taps))), nothing
+        assumed = any(last, taps)
+        for (_, reason, _) in taps
+            reason === nothing || return x, reason, assumed
+        end
+        return merge(x, Dict{String,Any}("tap_ratio" => Float64[first(t) for t in taps])), nothing, assumed
     end
-    (subtype == "n_winding" || _xfmr_ratio_coeff_bounds(subtype, x) === nothing) && return x, nothing
+    (subtype == "n_winding" || _xfmr_ratio_coeff_bounds(subtype, x) === nothing) && return x, nothing, false
     key = subtype == "single_phase_autotransformer" ? "tap_ratio" : "tap"
-    reported = get(rec, key, nothing)
-    if reported === nothing
-        lo, hi = x[key * "_min"], x[key * "_max"]
-        return (lo == hi ? merge(x, Dict{String,Any}(key => lo)) : x), nothing
-    end
-    t = value(reported)
-    t === nothing && return x, "invalid_transformer_tap"
-    merge(x, Dict{String,Any}(key => t)), nothing
+    t, reason, assumed = solved(get(rec, key, nothing), get(x, key, 1.0), x[key * "_min"], x[key * "_max"])
+    reason === nothing || return x, reason, assumed
+    merge(x, Dict{String,Any}(key => t)), nothing, assumed
 end
 
 const _XFMR_UNASSESSED_TEXT = Dict(
     "transformer_needs_ideal_coupling" =>
         "its leakage impedance is zero or too small for the voltages to determine a winding current",
     "invalid_transformer_tap" => "the result reports a tap for it that is not a positive number",
+    "missing_transformer_tap" =>
+        "the result reports no tap for it, and the case's tap is outside its range or cannot be " *
+        "tested without a leakage impedance",
     "missing_voltage" => "the result has no voltage for one of its terminals",
     "current_not_resolved" =>
         "the loading is closer to the rating than the reported voltages can resolve, and no " *
         "reported winding current settles it",
-    "invalid_rating" => "the case gives it a value that is not a positive number",
+    "invalid_rating" => "the case gives it a value that is not a valid rating",
     "transformer_record_unreadable" => "its winding equations cannot be read from the case")
 
 """
@@ -306,8 +320,11 @@ function _transformer_winding_states(net, result)
             # A malformed record is reported by the validation checks; here it
             # leaves the unit unassessed and never stops the profile.
             windings, reason = try
-                at_tap, tap_reason = _xfmr_at_solved_tap(x, subtype, rec)
-                _xfmr_windings(at_tap, subtype; neutral_labels=labels), tap_reason
+                at_tap, tap_reason, assumed = _xfmr_at_solved_tap(x, subtype, rec)
+                ws = _xfmr_windings(at_tap, subtype; neutral_labels=labels)
+                # Nothing tests an assumed tap on a unit without winding equations.
+                untested = assumed && any(w -> w.current === nothing, ws)
+                ws, tap_reason === nothing && untested ? "missing_transformer_tap" : tap_reason
             catch err
                 err isa InterruptException && rethrow()
                 nothing, "transformer_record_unreadable"

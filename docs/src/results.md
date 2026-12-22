@@ -708,7 +708,10 @@ the case and the reported voltages, currents and powers, and no solver data:
   was a decision enters at the reported tap, so the balance tests that tap too.
   A result that reports no tap is read at the case's (the value of a range with
   equal ends, else the stored `tap` or `tap_ratio`): a power flow at that tap
-  balances, and a point solved at another tap fails.
+  balances, and a point solved at another tap fails. The stored tap is not
+  assumed when it lies outside the range, or when the unit has no usable leakage
+  impedance and so no balance to test it; the unit is then unassessed
+  (`missing_transformer_tap`).
   Perfectly grounded
   terminals, and the earthed neutral of a voltage-source bus, keep a row
   closed by the reported earth current; a terminal bonded to them through a
@@ -736,7 +739,9 @@ the case and the reported voltages, currents and powers, and no solver data:
   admittance has no such equation and is not assessed
   (`transformer_needs_ideal_coupling`). A winding whose current the result
   leaves out counts as missing evidence (`missing_winding_current`), and so does
-  a reported tap that is not a positive number (`invalid_transformer_tap`).
+  a tap that is unreported and cannot be taken from the case
+  (`missing_transformer_tap`) or reported as something other than a positive
+  number (`invalid_transformer_tap`).
 - `device_power`: each reported load, generator, IBR and voltage-source coil
   power against `V · conj(I)`, and each transformer's reported coil power `s` and
   cap `s_max` against its reported current and the rating of the case

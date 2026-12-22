@@ -106,6 +106,11 @@ const _TRC_KINDS = ("single_phase", "wye_delta", "delta_wye", "center_tap",
             x = _trc_record("single_phase"); x["s_rating"] = value
             @test BMOPFTools._xfmr_invalid_ratings(x, "single_phase") == (invalid ? ["s_rating"] : String[])
         end
+        # `s_rating` caps nothing on an `n_winding` unit, but must still be valid.
+        for (value, invalid) in ((0.0, true), (-5.0, true), (nothing, false), (9000.0, false))
+            x = Dict{String,Any}("windings" => Any[], "s_rating" => value)
+            @test BMOPFTools._xfmr_invalid_ratings(x, "n_winding") == (invalid ? ["s_rating"] : String[])
+        end
         # A zero current rating is a limit; a null entry of a list is invalid.
         for (value, invalid) in (([0.0], false), ([nothing], true), (nothing, false))
             x = _trc_record("single_phase"); x["i_max_from"] = value
