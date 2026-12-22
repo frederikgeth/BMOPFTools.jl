@@ -434,7 +434,8 @@ function BMOPFTools.opf_physical_dual(ctx::OpfContext,
     # unscaled: its dual is the stamped dual divided by σ. Other rows carry no
     # recorded scale (σ = 1).
     raw = raw isa AbstractVector ? raw : raw / _row_scale(model, cref)
-    scale = _physical_row_scale(ctx, decl) * _objective_weight(ctx)
+    unit_scale = _physical_row_scale(ctx, decl)
+    scale = unit_scale * _objective_weight(ctx)
     sense_sign = sense == MOI.MIN_SENSE ? 1.0 : -1.0
     value = raw isa AbstractVector ? sense_sign .* Float64.(raw) ./ scale :
             sense_sign * Float64(raw) / scale
@@ -443,11 +444,12 @@ function BMOPFTools.opf_physical_dual(ctx::OpfContext,
     row_limit_unit = nothing
     if key.family in _PHYSICAL_DUAL_V2_BOUNDS
         # Row |ΔV|² ≷ v_lim² with v_lim in model volts: by the chain rule
-        # ∂f*/∂v_lim,SI = ∂f*/∂(v_lim,SI²) · 2 v_lim,SI.
+        # ∂f*/∂v_lim,SI = ∂f*/∂(v_lim,SI²) · 2 v_lim,SI. The objective weight is
+        # already in `value`; v_lim,SI takes the row's unit conversion alone.
         rhs = MOI.constant(set)
         rhs >= 0 || throw(ArgumentError(
             "constraint $key has a negative squared-magnitude bound $rhs"))
-        row_limit_sensitivity = 2.0 * value * sqrt(rhs * scale)
+        row_limit_sensitivity = 2.0 * value * sqrt(rhs * unit_scale)
         row_limit_unit = "objective_per_V"
     elseif cone && decl.unit === :dimensionless && owner !== nothing
         # (a/lim)² + (b/lim)² ≤ 1 is a² + b² ≤ lim²·r with r = 1, so moving

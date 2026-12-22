@@ -42,9 +42,9 @@ conductor version.
 | | [`simplify_network`](@ref) | [`kron_reduce_neutrals`](@ref) | Opti-KRON ([`opti_kron_reduction`](@ref) + [`kron_reduce_buses`](@ref)) |
 |---|---|---|---|
 | Removes | topology artifacts: closed switches, stubs, unloaded pass-through buses (series merging) | neutral conductors | buses, including loaded ones |
-| Exact when | no shunt-bearing line is merged (or `series_merge_policy=:exact`, default `:allow_approximate`), no stub with a shunt is pruned, no rated switch is collapsed (check `_simplification_log`) | neutrals are *perfectly* earthed | never exactly: devices move to a nearby bus |
+| Exact when | no shunt-bearing line is merged (or `series_merge_policy=:exact`, default `:allow_approximate`), no stub with a shunt is pruned, no rated switch is collapsed, and no branch it shorts had a limit that could bind (check `_simplification_log` for warnings) | neutrals are *perfectly* earthed | never exactly: devices move to a nearby bus |
 | Guarantee instead | — | — | voltage error ≤ Ē at every original bus, for every injection in an uncertainty set, under a linear model |
-| Loses | voltages of merged buses; ratings of collapsed switches | neutral voltages and currents; finite earthing (forced to ideal) | current limits of eliminated lines; per-bus voltages (estimated afterward by [`lift_solution`](@ref)) |
+| Loses | voltages of merged buses; ratings of collapsed switches and of the branches they short | neutral voltages and currents; finite earthing (forced to ideal) | current limits of eliminated lines; per-bus voltages (estimated afterward by [`lift_solution`](@ref)) |
 | Records | `_simplification_log` | `_meta.kron_reduction` | `_kron_reduction` |
 
 All three return a new BMOPF case and leave the original unchanged. The

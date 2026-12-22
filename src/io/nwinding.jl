@@ -67,6 +67,57 @@ function _nw_windings(xfmr::Dict{String,Any})
 end
 
 """
+    _check_nw_couplings(owner, xfmr)
+
+Throw an `ArgumentError`, prefixed with `owner`, unless the couplings of an
+`n_winding` transformer are stated in full. Two rules:
+
+- `x_sc` holds exactly one finite reactance per winding pair, keyed `"i_j"` with
+  `i < j`. An explicit `0.0` is a statement (an ideal coupling) and is accepted.
+  An absent pair has no default, and an unexpected key such as `"2_1"` is
+  refused, because ignoring it would leave its pair unstated.
+- `delta_roll` of a `DELTA` winding, when given, is the integer +1 or −1. A
+  two-terminal winding is one coil and has no rotation, so it is not checked.
+
+The Ybus builders and the OPF and power-flow build both call this, so they
+accept and refuse the same couplings. The lenient readers in this file do not:
+the analysis passes use them on incomplete cases, which
+`E.COMP.MISSING_REQUIRED` reports. A `windings` field that is not a list of at
+least two objects is left to the caller's own checks.
+"""
+function _check_nw_couplings(owner::AbstractString, xfmr::AbstractDict)
+    raw = get(xfmr, "windings", nothing)
+    raw isa AbstractVector && length(raw) >= 2 && all(w -> w isa AbstractDict, raw) || return nothing
+    for (k, w) in enumerate(raw)
+        tm = get(w, "terminal_map", nothing)
+        single_coil = tm isa AbstractVector && length(tm) == 2
+        uppercase(string(get(w, "configuration", "WYE"))) == "DELTA" && !single_coil || continue
+        roll = get(w, "delta_roll", 1)
+        roll isa Integer && !(roll isa Bool) && roll in (-1, 1) || throw(ArgumentError(
+            "$owner winding $k: delta_roll must be the integer +1 or -1, got $(repr(roll))."))
+    end
+    pairs = get(xfmr, "x_sc", nothing)
+    pairs isa AbstractDict || throw(ArgumentError(
+        "$owner: x_sc must give the short-circuit reactance of every winding pair in ohms, " *
+        "got $(pairs === nothing ? "none" : repr(pairs)). Enter 0.0 for an ideal coupling."))
+    expected = ["$(i)_$(j)" for i in eachindex(raw) for j in i+1:length(raw)]
+    missing_pairs = filter(k -> !haskey(pairs, k), expected)
+    unexpected = sort!([string(k) for k in keys(pairs) if !(k in expected)])
+    problems = String[]
+    isempty(missing_pairs) || push!(problems, "is missing $(join(repr.(missing_pairs), ", "))")
+    isempty(unexpected) || push!(problems, "has unexpected $(join(repr.(unexpected), ", "))")
+    isempty(problems) || throw(ArgumentError(
+        "$owner: x_sc $(join(problems, " and ")). It needs one entry per winding pair, " *
+        "keyed \"i_j\" with i < j; enter 0.0 for an ideal coupling."))
+    for k in expected
+        x = pairs[k]
+        x isa Real && !(x isa Bool) && isfinite(x) || throw(ArgumentError(
+            "$owner: x_sc[$(repr(k))] must be a finite reactance in ohms, got $(repr(x))."))
+    end
+    nothing
+end
+
+"""
     _nw_turns_ratios(xfmr) -> Vector{Float64}
 
 Per-winding turns ratio `N_k = v_nom[k] / v_nom[1]` (so `N_1 == 1`). Winding 1 is
@@ -140,6 +191,10 @@ when the reactance matrix is positive semidefinite.
 
 `r_winding[k]` is referred from winding k's own base to winding 1 via `/N_k²`
 (`N_k = v_nom[k]/v_nom[1]`); `x_sc` is already on winding 1's base.
+
+An absent pair reads as 0 Ω here, so that the analysis passes survive an
+incomplete case. A caller that builds a model from the result must first call
+[`_check_nw_couplings`](@ref).
 """
 function _nw_zb_matrix(xfmr::Dict{String,Any}, ::Type{T}=Float64) where {T<:Real}
     ws = _nw_windings(xfmr)

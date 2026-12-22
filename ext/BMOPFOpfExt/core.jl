@@ -2910,6 +2910,9 @@ function _prepare_working_net(net::Dict{String,Any}, t_index::Int,
     _, pf_errors = BMOPFTools._minimum_pf_configuration(working)
     isempty(pf_errors) || throw(ArgumentError(
         "invalid minimum-power-factor policy: " * join((e["reason"] for e in pf_errors), ", ")))
+    # Before normalization, which reads `delta_roll` to place a no-load shunt, and
+    # before scaling, which reduces `x_sc` to the per-unit leakage matrix.
+    _validate_nwinding_couplings(working)
     # Normalize before unit conversion and indexing, including combined leakage
     # and explicit winding-connected excitation. Mutates only our private copy.
     BMOPFTools._normalize_bmopf!(working)
