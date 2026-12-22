@@ -611,7 +611,9 @@ function _exact_sos(Q, vars::Vector{Int})
         # Largest remaining diagonal pivot (exact comparison).
         p = remaining[argmax([C[i, i] for i in remaining])]
         piv = C[p, p]
-        if piv < 0
+        # Eliminating a variable only lowers the other diagonals, so one
+        # negative diagonal already settles the outcome.
+        if any(i -> C[i, i] < 0, remaining)
             return nothing, :not_psd
         elseif piv == 0
             # PSD with a zero diagonal forces the remaining block to vanish.
@@ -619,16 +621,21 @@ function _exact_sos(Q, vars::Vector{Int})
                 return nothing, :not_psd
             break
         end
+        # Only the variables coupled to the pivot change. The forms of a
+        # network model are sparse, and exact arithmetic on zeros is not free.
+        filter!(!=(p), remaining)
+        coupled = [i for i in remaining if !iszero(C[i, p])]
         l = zeros(T, k)
-        for i in remaining
+        l[p] = one(T)
+        for i in coupled
             l[i] = C[i, p] / piv
         end
         push!(ds, piv)
         push!(Ls, l)
-        for i in remaining, j in remaining
-            C[i, j] -= piv * l[i] * l[j]
+        for (n, i) in enumerate(coupled), j in view(coupled, 1:n)
+            C[i, j] -= l[i] * C[j, p]
+            C[j, i] = C[i, j]
         end
-        filter!(!=(p), remaining)
     end
     return ds, Ls
 end
@@ -773,16 +780,32 @@ function _qcqp_box(snap::_QcqpSnapshot; max_sweeps::Int=50, exact::Bool=false)
     # Propagation, then the coil-current and magnitude-definition
     # implications (which need voltage boxes), then propagation again; a second
     # pass of both picks up boxes the first propagation produced.
+    # Propagating a row reads and writes only the bounds of its own variables,
+    # so a row is skipped while none of them can have moved since it was last
+    # evaluated: the evaluation would change nothing. `moved[j]` and
+    # `evaluated[k]` count row evaluations.
     round = 0
+    tick = 0
+    moved = zeros(Int, n)
     while true
         round += 1
+        # The other implications of the previous round may have moved any
+        # bound and added rows: evaluate every row again.
+        evaluated = zeros(Int, length(props))
         changed = true
         while changed && sweeps < max_sweeps
             changed = false
             sweeps += 1
-            for p in props
-                changed |= exact ? _propagate_row_exact!(lo, hi, los, his, p) :
-                                   _propagate_row!(lo, hi, los, his, p)
+            for (k, p) in enumerate(props)
+                all(j -> moved[j] < evaluated[k], p.idx) && continue
+                tick += 1
+                evaluated[k] = tick
+                row_changed = exact ? _propagate_row_exact!(lo, hi, los, his, p) :
+                                      _propagate_row!(lo, hi, los, his, p)
+                if row_changed
+                    moved[p.idx] .= tick
+                    changed = true
+                end
             end
         end
         # The coil and magnitude implications run in the first two rounds.

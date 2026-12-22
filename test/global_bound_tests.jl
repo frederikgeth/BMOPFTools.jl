@@ -896,6 +896,28 @@ end
     end
 end
 
+@testset "Global bound: the runtime covers a full-space attempt that is not used" begin
+    # Multipliers of the bilinear equality rows with the opposite sign are
+    # valid, but make the Lagrangian indefinite: the basis stage gives the
+    # better bound, after the full-space stage has run.
+    ctx = _gb_engine(_gb_case("fourwire2_vmax.json"); per_unit=true)
+    rows = _GBL._qcqp_snapshot(ctx).rows
+    y = [(r.dual === nothing ? 0.0 : r.dual) *
+         (r.kind == :quadratic && _GBL._is_equality(r) ? -1 : 1) for r in rows]
+    b = BMOPFTools.bound_opf_global_optimum(ctx; full_space=:always, multipliers=y)
+    @test b.status == :bounded
+    @test b.diagnostics["elimination"] == "dense"
+    # "bound" can never be shorter than one stage it covers. Were a stage left
+    # out, a single run could still pass when the other stage happened to take
+    # longer, so repeat it.
+    for _ in 1:20
+        r = BMOPFTools.bound_opf_global_optimum(ctx; full_space=:always, multipliers=y)
+        rt = r.runtime
+        @test rt["bound"] >= r.diagnostics["full_space"]["seconds"] > 0
+        @test rt["snapshot"] + rt["box"] + rt["bound"] <= rt["total"]
+    end
+end
+
 @testset "Global bound: serialization" begin
     ctx = _gb_engine(_gb_case("radial3_vmax.json"); per_unit=true)
     b = BMOPFTools.bound_opf_global_optimum(ctx)

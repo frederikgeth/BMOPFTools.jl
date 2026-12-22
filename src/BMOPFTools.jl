@@ -3944,7 +3944,9 @@ solve.
 - `findings` — stable `GLOBAL` Finding codes.
 - `provenance` — solver statuses, a hash of every stored coefficient, the
   coordinate system and the multipliers used.
-- `runtime` — stage times in seconds (not deterministic).
+- `runtime` — stage times in seconds (not deterministic): `"snapshot"`,
+  `"box"`, `"bound"` (every bounding stage that ran, including one whose
+  result was not used) and `"total"`.
 """
 struct OpfGlobalBound
     status::Symbol
