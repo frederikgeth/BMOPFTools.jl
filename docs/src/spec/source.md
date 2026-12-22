@@ -134,7 +134,10 @@ where $\Delta\textcolor{blue}{U_{s,k}}$ is the phase-to-neutral voltage of phase
 $k$ at the source bus.
 
 The OPF and the feasibility OPF impose these bounds. [`solve_pf`](@ref) does
-not: the source is the swing there, and its P and Q are results.
+not: the source is the swing there, and its P and Q are results. With two
+sources on the same terminals only their total power is determined, and the split
+that `solve_pf` returns is arbitrary (`W.SPEC.N_SOURCES` reports the second
+source).
 [`solution_check`](@ref) does not assess them, so compare `ps` and `qs` in the
 result with the bounds.
 

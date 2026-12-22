@@ -95,10 +95,9 @@ end
     # the tight limit; the same field with room to spare leaves the case feasible.
     @testset "$name, per_unit=$per_unit" for (name, tight, loose, _) in PF_BOUNDS_CASES,
             per_unit in (false, true)
-        opf(case) = _pf_bounds_solved(_pf_bounds_solve(solve_opf,
-            _pf_bounds_feeder(; case...); per_unit))
-        @test !opf(tight)
-        @test opf(loose)
+        opf(case) = _pf_bounds_solve(solve_opf, _pf_bounds_feeder(; case...); per_unit)
+        @test opf(tight)["termination_status"] == "LOCALLY_INFEASIBLE"
+        @test _pf_bounds_solved(opf(loose))
     end
 end
 

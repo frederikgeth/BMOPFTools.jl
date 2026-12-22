@@ -1071,11 +1071,12 @@ the result, and [`solution_check`](@ref) flags a coil above its share as
 `E.SOL.ANGLE_VIOLATION`. It does not assess voltage-source P/Q bounds: compare
 `ps` and `qs` in the result with them yourself.
 
-Three kinds of limit are **kept**, so a power flow that violates one returns
+These limits are **kept**, so a power flow that violates one returns
 `LOCALLY_INFEASIBLE`:
 
 - declared IBR P/Q bounds, including `p_min`/`p_max` of a converter whose DC
   side sets its active power;
+- the DC-link power range `p_dc_min`/`p_dc_max` of a `dc_link_coupled` IBR;
 - the Volt-watt cap and the minimum power factor of an IBR;
 - `dc_bus` voltage bounds, because equal bounds are a voltage reference and a
   finite band can supply the reference of an otherwise floating DC group.

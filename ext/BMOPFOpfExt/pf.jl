@@ -10,9 +10,10 @@
 #      flow solves the network as-is and reports whatever currents and voltages
 #      result; limit violations are a separate validation concern. This mirrors
 #      PowerModels `build_pf_iv` (variable_*(bounded=false)).
-#      Three inequality families ARE kept: an IBR's P/Q box, a Volt-watt cap and
-#      minimum power factor (its capability and control laws), and the voltage
-#      bands of a DC bus (see `_strip_operational_limits!`).
+#      Some inequalities ARE kept: an IBR's P/Q box, DC-link power range,
+#      Volt-watt cap and minimum power factor (its capability and control
+#      laws), and the voltage bands of a DC bus (see
+#      `_strip_operational_limits!`).
 #      Transformer nameplates (`s_rating`, n_winding `s_max`) are built for
 #      reporting only: the coil power is computed and returned against its
 #      rating, but not capped, so an overloaded case solves and reports the
@@ -43,8 +44,9 @@ bounds removed — the network's physics (fixed source voltages + constant-power
 injections + exact KCL) fully determine the solution. Device current/thermal
 limits, transformer nameplates, AC voltage bounds, line angle-difference windows
 and the P/Q bounds of a voltage source are not imposed; use `solve_opf` when
-limits must be enforced. An IBR's P/Q bounds and control laws, and the voltage
-bounds of a `dc_bus`, are kept.
+limits must be enforced. An IBR's P/Q bounds, DC-link power range
+(`p_dc_min`/`p_dc_max`) and control laws, and the voltage bounds of a `dc_bus`,
+are kept.
 
 **Transformer loading is reported.** A transformer's nameplate (`s_rating`, or
 an `n_winding` winding's `s_max`) is not a cap here, since loading beyond
@@ -251,7 +253,9 @@ function _strip_operational_limits!(net::Dict{String,Any})
     end
 
     # The voltage source is the swing: its voltages are fixed and its P and Q
-    # are outputs, so its P/Q box is a connection limit. On generators, IBRs and
+    # are outputs, so its P/Q box is a connection limit. (Two sources holding the
+    # same terminals are not determined: only their total is an output.
+    # Validation reports a second source as W.SPEC.N_SOURCES.) On generators, IBRs and
     # DC sources the same fields are the dispatch setpoint and are kept.
     for (_, vs) in get(net, "voltage_source", Dict())
         vs isa Dict || continue

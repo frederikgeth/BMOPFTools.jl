@@ -211,7 +211,7 @@ The line current and power limits are checked in row `limits`.
 ## Reconciliation notes
 
 !!! warning "Angle-difference fields absent from the schema"
-    `va_diff_min`/`va_diff_max` on a line are enforced by the solver but are not in
+    `va_diff_min`/`va_diff_max` on a line are enforced by the OPF but are not in
     the bundled schema's line properties (which disallow additional properties), so
     data that uses them does not validate against the schema.
 

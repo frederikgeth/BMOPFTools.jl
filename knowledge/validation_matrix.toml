@@ -3159,10 +3159,10 @@ testsets = [
 note = "rejected 1 % below the operating point, per coil: the load is unbalanced and the winding's total VA is below the rejected limit"
 
 [[limit]]
-name = "Generator and source P, Q limits"
+name = "Generator P, Q limits"
 class = "D"
 encoding = "bounds on `p=vr·ir+vi·ii`"
-source = ["ext/BMOPFOpfExt/generator.jl", "ext/BMOPFOpfExt/source.jl"]
+source = ["ext/BMOPFOpfExt/generator.jl"]
 
 [[limit.evidence]]
 status = "binding"
