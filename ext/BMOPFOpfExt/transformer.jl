@@ -137,8 +137,8 @@ function _validate_native_transformers(net)
                     # A two-terminal map is one coil, first terminal to second,
                     # with any labels; longer maps are read by label.
                     single_coil = length(tm) == 2
-                    single_coil || all(t -> lowercase(string(t)) in ("a","b","c","n"), tm) ||
-                        throw(ArgumentError("Transformer '$tid' winding $k: native n_winding supports a/b/c phase labels and n neutral only, except in a two-terminal (single-coil) map."))
+                    BMOPFTools._nw_native_map(string.(tm)) || throw(ArgumentError(
+                        "Transformer '$tid' winding $k: $(BMOPFTools._NW_MAP_DOMAIN); got $(repr(string.(tm)))."))
                     phases, neutral = BMOPFTools._nw_phase_terminals(string.(tm))
                     count = length(phases)
                     count > 0 && (phase_count === nothing || phase_count == count) ||

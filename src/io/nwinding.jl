@@ -134,8 +134,11 @@ end
     _nw_phase_terminals(terminal_map) -> (phases, neutral)
 
 Split a winding terminal map into its ordered phase terminals (`a`/`b`/`c`,
-case-insensitive) and its single neutral terminal (`n`), or `nothing` if absent.
-Self-contained; does not call the shared `_phase_positions` helper.
+case-insensitive) and its single neutral terminal, or `nothing` if absent. The
+neutral is a label the naming convention gives the neutral role
+(`_is_convention_neutral`): `n`, or the grounded return `n_ref` that `from_dss`
+writes for OpenDSS node 0. Any other label is in neither part;
+[`_nw_native_map`](@ref) tells whether the map is fully read.
 
 A two-terminal map, of any labels and either configuration, is one coil
 oriented by terminal order: the first terminal is its dotted end and the
@@ -157,6 +160,25 @@ function _nw_phase_terminals(terminal_map::Vector{String})
     end
     (phases, neutral)
 end
+
+"""
+    _nw_native_map(terminal_map) -> Bool
+
+Whether [`_nw_phase_terminals`](@ref) accounts for every terminal of the map:
+a two-terminal (single-coil) map with any labels, or a longer map of
+`a`/`b`/`c` phases and at most one neutral. The OPF and power-flow build and
+the Ybus builders both refuse any other map, since the unread terminal would
+be left out of the coils.
+"""
+function _nw_native_map(terminal_map::Vector{String})
+    length(terminal_map) == 2 && return true
+    phases, neutral = _nw_phase_terminals(terminal_map)
+    length(phases) + (neutral === nothing ? 0 : 1) == length(terminal_map)
+end
+
+# The refusal text both builders share.
+const _NW_MAP_DOMAIN = "n_winding supports the phase labels a/b/c and one neutral " *
+    "(n, or the grounded return n_ref) per winding, except in a two-terminal (single-coil) map"
 
 """
     _nw_delta_other(pk, nph, roll=1) -> Int

@@ -24,11 +24,12 @@ function _profile_nw_domain(net, raw)
     for w in raw
         _profile_port_map(net, w) || return "invalid_winding_map"
         tm = lowercase.(w["terminal_map"])
-        all(t -> t in ("a", "b", "c", "n"), tm) || return "unsupported_native_terminal_labels"
         n = count(t -> t in ("a", "b", "c"), tm)
+        neutrals = count(_is_convention_neutral, tm)
+        n + neutrals == length(tm) && neutrals <= 1 || return "unsupported_native_terminal_labels"
         cfg = uppercase(string(get(w, "configuration", "WYE")))
         cfg in ("WYE", "DELTA") || return "unsupported_configuration"
-        n > 0 && (cfg != "DELTA" || (n >= 2 && !("n" in tm))) || return "invalid_phase_count"
+        n > 0 && (cfg != "DELTA" || (n >= 2 && neutrals == 0)) || return "invalid_phase_count"
         any(haskey(w, k) for k in _PROFILE_NW_TAP_KEYS) && return "unsupported_tap_declaration"
         v = get(w, "v_nom", 1.0)
         _profile_square_scale(v) || return "invalid_nominal_voltage"

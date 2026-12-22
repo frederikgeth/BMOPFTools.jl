@@ -218,8 +218,9 @@ winding-1 impedance base, while winding-local shunts, limits and recovered
 results keep their own winding's bases. A two-terminal
 winding map is one coil from its first terminal to its second, with any labels
 and in either configuration. For longer maps the builder accepts only the
-terminal labels `a`/`b`/`c` (phases) and `n` (neutral) and identifies coils by
-them alone. `no_load_shunt` is placed across the same coils; a
+terminal labels `a`/`b`/`c` (phases) and one neutral, `n` or the
+[grounded return](@ref earth-terminal) `n_ref`, and identifies coils by them
+alone. The admittance builders accept the same maps (`_nw_native_map`). `no_load_shunt` is placed across the same coils; a
 case-level `terminal_conventions` declaration does not change them for this
 subtype. The subtype has no internal neutral-grounding branch: a neutral is
 grounded by a shunt or a perfectly grounded terminal at its bus, and
