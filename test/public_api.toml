@@ -155,6 +155,7 @@ exported = [
     "TransformerSnapEdit",
     "SourceImpedanceEdit",
     "UpstreamSupplyEdit",
+    "ConductorSnapEdit",
     "conductor_parameters",
     "conductor_ratings",
     "conductor_type",

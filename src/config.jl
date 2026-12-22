@@ -184,7 +184,8 @@ _config_only_retired(t::AbstractDict, path::String) =
 # keys `items = "string"` (checked by test/config_schema_tests.jl).
 const _CONFIG_STRING_ARRAYS = ("provenance.transformer_reference.series",
                                "provenance.conductor_reference.series",
-                               "augment.transformer_snap.series")
+                               "augment.transformer_snap.series",
+                               "augment.conductor_snap.series")
 
 # Array elements take the kind of the default's elements; an empty default
 # holds numbers (`augment.voltage_snap.levels`) unless listed above.

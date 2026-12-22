@@ -3504,6 +3504,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
+    "W.SCENARIO.LINE_RATING_OVERRIDES" => (
+        severity="WARNING",
+        namespace="SCENARIO",
+        catalogue_section="SCENARIO",
+        section_title="scenario edits",
+        meaning="A [`ConductorSnapEdit`](@ref) wrote a rating on a linecode, but one or more lines of that linecode carry their own `i_max`, which the OPF uses instead. The edit does not change those lines' limit, so a sweep over ratings shows no difference there. Evidence: `edit`, `edit_index` and `lines`, the line ids per linecode.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
     "I.BENCH.AUGMENTATION" => (
         severity="INFO",
         namespace="BENCH",

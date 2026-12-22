@@ -22,7 +22,8 @@ does not establish physical feasibility or standards compliance.
                voltage-level snapping (`[augment.voltage_snap]`), which snaps
                each bus's derived nominal to a standard IEC/ANSI level and
                writes `v_declared` before the bounds pass, and the optional
-               reference-transformer pass (`[augment.transformer_snap]`). Both
+               reference-transformer pass (`[augment.transformer_snap]`), and the
+               standard-conductor pass (`[augment.conductor_snap]`). All three
                are off by default.
 
 # Returns
@@ -38,7 +39,13 @@ A 2-tuple `(net′, manifest)` where:
    (`[augment.voltage_snap]` in `config`; off by default)
 1. **Voltage bounds** — `v_min`/`v_max`, `vpn_min`/`vpn_max`,
    `vpp_min`/`vpp_max`, `vuf_max` on supported buses (instantaneous study policies)
-2. **Thermal limits** — opt-in synthetic `i_max` estimates from R₁₁; no verified ampacity claim
+2. **Thermal limits** — first, *optionally*, standard conductors: the
+   `i_max` of a linecode or `wire_data` entry whose name identifies a standard
+   conductor is filled with that conductor's published rating, and (if asked)
+   a wire's resistance and geometry ([`match_conductor_type`](@ref);
+   `[augment.conductor_snap]` in `config`; off by default). Then opt-in
+   synthetic `i_max` estimates from R₁₁ for the linecodes still without one;
+   no verified ampacity claim
 3. **Generation** — slack cost on voltage sources; `q_min`/`q_max` on
    existing generators with `p_max` (cos φ capability, EN 50549-1 default)
 4. **IBR bounds** — missing P and Q bounds on IBRs (`apply_ibr`)
@@ -53,8 +60,8 @@ A 2-tuple `(net′, manifest)` where:
 Passes 1b (intra-bus angle-difference bounds, `apply_va_diff_bounds`) and the
 power-to-current conversion after pass 2 also run. Each pass is controlled by
 the recipe's `apply_*` flags or its `config` section.
-Existing values are not overwritten, except by pass 7 with
-`mode = "replace"`; a scalar single-phase `i_max` is reshaped to its
+Existing values are not overwritten, except with `mode = "replace"` by
+`[augment.conductor_snap]` in pass 2 and by pass 7; a scalar single-phase `i_max` is reshaped to its
 per-conductor vector form.
 
 # Example
@@ -101,6 +108,11 @@ function augment_case(net::Dict{String,Any};
 
     # ── Pass 1b: intra-bus angle-difference bounds (opt-in) ──────────────────
     recipe.apply_va_diff_bounds && _apply_angle_diff_bounds!(net′, entries, recipe)
+
+    # ── Pass 2, first: standard conductors (opt-in, config-driven) ───────────
+    # Before the thermal pass, so that a linecode a standard conductor rates is
+    # not also given an R11-lookup estimate.
+    _apply_conductor_snap!(net′, entries, _conductor_snap_cfg(config))
 
     # ── Pass 2: thermal limits ────────────────────────────────────────────────
     _apply_thermal!(net′, entries, recipe, lc_classifications; config)

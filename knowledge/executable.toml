@@ -226,6 +226,13 @@
 # name carries a standard conductor's code with that conductor's resistance
 # band; a screening heuristic, not a scientific claim. No PSK claim, contract
 # or JSON adapter.
+# augment_case's opt-in [augment.conductor_snap] (before the R11 thermal estimate
+# in pass 2) and ConductorSnapEdit write a named standard conductor's published
+# rating, and for wire_data its derived resistance and geometry, tagged
+# :heuristic and recorded in meta.provenance.conductor_snap; a study assumption,
+# not a scientific claim. W.SCENARIO.LINE_RATING_OVERRIDES (docs/src/findings.md)
+# lists lines whose own i_max hides the rating. No PSK claim, contract or JSON
+# adapter.
 # Inverter droop curves on the voltage window, priority guards and reactive-
 # priority evidence (PRs #683, #684, #692, #693, #694): the API
 # droop_window_restriction, the droop_pruning build option, the Findings
