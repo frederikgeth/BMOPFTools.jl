@@ -376,10 +376,12 @@ Terminal roles tell phases from returns; they do not tell a three-phase pair
 from a split-phase pair. For a coil between two phases the engine follows both
 conductors through lines, closed switches, regulators and transformer banks to
 a source, a three-phase winding or a center tap that fixes the angle between
-them. If nothing does, as for a zone that one phase-to-phase coil supplies on two
+them. If this trace finds none, as for a zone that one phase-to-phase coil supplies on two
 isolated conductors, the engine assumes √3 and uses the winding only for zones it
 can reach in no other way. Two more cases are assumed, with $k=1$: a coil that
 ends at the midpoint of a zig-zag leg, and a coil on a terminal without a role.
+Roles inferred from names count a return conductor called, say, `4` as a phase:
+declare `terminal_conventions`.
 Each assumption a base rests on is recorded in
 `opf_bases(ctx).v_base_assumptions`. An assumption about a base does not enter
 the physics: it rescales the coordinates and the

@@ -112,6 +112,13 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
             @test BMOPFTools._coil_factor(context, "pole", ["a", "b"]).assumed == open
         end
 
+        # Single-phase sources declare their angles in one common reference.
+        net = _wv_two("single_phase", ("a", "b"), ll, ("a", "n"), 230)
+        net["voltage_source"] = _WV_D(p => _WV_D("bus" => "s", "terminal_map" => [p], "v_magnitude" => [ln],
+            "v_angle" => [deg2rad(d)]) for (p, d) in (("a", 0.0), ("b", -120.0), ("c", 120.0)))
+        @test _wv_bases(net).v_base["l"] ≈ 230 rtol=RTOL_IDENTITY
+        @test isempty(_wv_bases(net).v_base_assumptions)
+
         # Open-wye and closed-wye banks keep each conductor's angle.
         wye_bank = _wv_net(_WV_D("single_phase" => _WV_D(
                 ("u$p" => _wv_unit("s", (p, "n"), ln, "l", (p, "n"), lv) for p in ("a", "b"))...,
@@ -156,6 +163,12 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
         delete!(net, "terminal_conventions")
         @test _wv_bases(net).v_base["l"] ≈ 230 rtol=RTOL_IDENTITY
         @test isempty(_wv_bases(net).v_base_assumptions)
+        # Without that either, the label "4" is read as a phase: recorded.
+        delete!(net["bus"]["l"], "neutral_terminal")
+        @test only(_wv_bases(net).v_base_assumptions)["reason"] == "phase_pair_unknown_angle"
+        # Tables that are null are read as empty.
+        net["load"] = net["shunt"] = nothing
+        @test haskey(_wv_bases(net).v_base, "l")
     end
 
     @testset "an assumption never decides what the case establishes" begin
@@ -169,6 +182,17 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
             @test _wv_bases(net).v_base["l"] ≈ 120 rtol=RTOL_IDENTITY
             @test isempty(_wv_bases(net).v_base_assumptions)
         end
+        # The closed bank with line-to-line primaries: the lighting unit still
+        # fixes the legs, although the power units carry a, b and c across.
+        lighting = (_WV_D("center_tap" => _WV_D("t" => _wv_unit("s", ("a", "b"), ll, "l", ("a", "n", "b"), 120))),
+                    _WV_D("n_winding" => _WV_D("t" => _WV_D("windings" => Any[_wv_winding("s", ("a", "b"), ll),
+                        _wv_winding("l", ("a", "n"), 120), _wv_winding("l", ("n", "b"), 120)]))))
+        for bank in lighting
+            bank["single_phase"] = _WV_D("p1" => _wv_unit("s", ("b", "c"), ll, "l", ("b", "c"), 240),
+                                         "p2" => _wv_unit("s", ("c", "a"), ll, "l", ("c", "a"), 240))
+            @test _wv_bases(_wv_net(bank)).v_base["l"] ≈ 120 rtol=RTOL_IDENTITY
+            @test isempty(_wv_bases(_wv_net(bank)).v_base_assumptions)
+        end
         # A zig-zag leg: two coils in series through an internal midpoint. The
         # coil rating alone does not give the phase voltage.
         leg = _wv_nw(_wv_winding("s", ("a", "b"), ll, "DELTA"), _wv_winding("l", ("a", "5"), 133),
@@ -176,6 +200,30 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
         records = _wv_bases(leg).v_base_assumptions
         @test !isempty(records)
         @test all(r -> r["reason"] == "series_midpoint" && r["assumed_factor"] == 1.0, records)
+        # The corners of an unloaded delta and the conductor between two units in
+        # cascade also join two coils, but are supply conductors.
+        corners = _wv_net(_WV_D("single_phase" => _WV_D(
+            "u1" => _wv_unit("s", ("a", "n"), ln, "l", ("a", "b"), 400),
+            "u2" => _wv_unit("s", ("b", "n"), ln, "l", ("b", "c"), 400))))
+        @test _wv_bases(corners).v_base["l"] ≈ lv rtol=RTOL_IDENTITY
+        @test only(_wv_bases(corners).v_base_assumptions)["reason"] == "phase_pair_unknown_angle"
+        cascade = _wv_net(_WV_D("single_phase" => _WV_D(
+                ("u$p" => _wv_unit("s", (p, q), ll, "l", (p, "n"), lv) for (p, q) in (("a", "b"), ("b", "c"), ("c", "a")))...,
+                "z" => _wv_unit("l", ("a", "b"), 400, "m", ("a", "n"), 48)));
+            extra=_WV_D("m" => _wv_bus("a", "n")))
+        @test _wv_bases(cascade).v_base["m"] ≈ 48 rtol=RTOL_IDENTITY
+        # Units of unequal ratio do not reproduce the primary triangle.
+        uneven = _wv_net(_WV_D("single_phase" => _WV_D(
+            "u1" => _wv_unit("s", ("a", "b"), ll, "l", ("a", "b"), 400),
+            "u2" => _wv_unit("s", ("b", "c"), ll, "l", ("b", "c"), 230))))
+        @test !isempty(_wv_bases(uneven).v_base_assumptions)
+        # A winding shared by two assumed edges is recorded once.
+        shared = _wv_net(_WV_D(
+                "single_phase" => _WV_D("u" => _wv_unit("s", ("a", "b"), ll, "l", ("a", "b"), ll)),
+                "n_winding" => _WV_D("t" => _WV_D("windings" => Any[_wv_winding("l", ("a", "b"), ll),
+                    _wv_winding("m", ("a", "n"), 230), _wv_winding("k", ("a", "n"), 48)])));
+            extra=_WV_D("m" => _wv_bus("a", "n"), "k" => _wv_bus("a", "n")))
+        @test allunique(_wv_bases(shared).v_base_assumptions)
         # Two paralleled coils on an unloaded bus are not in series.
         paralleled = _wv_nw(_wv_winding("s", ("a", "b"), ll), _wv_winding("l", ("a", "n"), 230),
             _wv_winding("l", ("a", "n"), 230))
