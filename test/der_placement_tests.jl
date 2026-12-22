@@ -275,16 +275,18 @@ end
             for b in Iterators.flatten((values(net["line"]),
                 Iterators.filter(s -> !s["open_switch"], values(net["switch"])))))
         gens = net["generator"]
-        expected = Set(Set([a, b]) for a in keys(gens) for b in keys(gens)
-            if a < b && !isempty(gens[a]["cost"]) && gens[a]["cost"] == gens[b]["cost"] &&
+        # Every pair once, in the order the generators are stored.
+        ids = collect(keys(gens))
+        expected = [[a, b] for (i, a) in enumerate(ids) for b in ids[(i + 1):end]
+            if !isempty(gens[a]["cost"]) && gens[a]["cost"] == gens[b]["cost"] &&
                (gens[a]["bus"] == gens[b]["bus"] ||
-                Set([gens[a]["bus"], gens[b]["bus"]]) in joined))
+                Set([gens[a]["bus"], gens[b]["bus"]]) in joined)]
         findings = Finding[]
         result = benchmark_readiness_check(net, findings)
         @test result["n_same_cost_gen_pairs"] == length(expected)
         hits = filter(f -> f.code == "W.BENCH.GEN_DEGENERATE_COST", findings)
         @test isempty(expected) ? isempty(hits) :
-              Set(Set(p) for p in only(hits).detail["pairs"]) == expected
+              only(hits).detail["pairs"] == expected
         exercised += length(expected)
     end
     @test exercised > 100
