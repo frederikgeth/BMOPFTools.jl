@@ -6,7 +6,7 @@
 ! through the HV neutral. ppm_antifloat=0 removes the artificial shunts that
 ! OpenDSS adds and from_dss does not import. The loads are constant power at
 ! every voltage (vminpu=0 vmaxpu=2), so both tools solve the same load law.
-! test/nwinding_bare_bus_tests.jl rewrites the "buses=" list for its variants.
+! test/nwinding_bare_bus_opendss_tests.jl rewrites the "buses=" list for its variants.
 Clear
 Set DefaultBaseFreq=60
 New Circuit.c basekv=12.47 pu=1.0 phases=3 bus1=src model=ideal

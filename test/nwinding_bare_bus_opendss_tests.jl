@@ -162,6 +162,31 @@ end
         end
     end
 
+    @testset "OPF, augmented Ybus and profiler" begin
+        case = _bare_case(_bare_deck("wye_wye_delta.dss"))
+        res = solve_opf(case.net; optimizer=_bare_options())
+        @test res["termination_status"] in SOLVED_STATUSES
+        volts = Dict("$b.$(_BARE_NODE[t])" => _bare_volt(res, (b, t))
+                     for (b, ts) in res["bus"] for t in keys(ts))
+        _cmp_volts(case.volts, volts; label="bare, OPF: ")
+        # No operational limit is active, so the OPF point is the power flow.
+
+        # With finite leakage the augmented system has no coupling rows and is
+        # the passive Ybus.
+        passive, augmented = ybus_passive(case.net), ybus_augmented(case.net)
+        order = [augmented.index[n] for n in passive.nodes]
+        @test isempty(augmented.couplings)
+        @test augmented.K[order, order] ≈ passive.Y rtol=RTOL_IDENTITY
+
+        # 310 kW of load is above 90 % of a 300 kVA nameplate, and no winding
+        # has a cap.
+        case.net["transformer"]["n_winding"]["t"]["s_rating"] = 300e3
+        findings = Finding[]
+        BMOPFTools.operational_analysis(case.net, findings)
+        codes = [f.code for f in findings]
+        @test "W.OPS.XFMR_OVERLOADED" in codes && "W.OPS.XFMR_UNCONSTRAINED" in codes
+    end
+
     # Four windings, bare bus names, with all six pairwise reactances given.
     @testset "four windings" begin
         deck = replace(_bare_deck("wye_wye_wye.dss"; buses="hv mv lv tv"),

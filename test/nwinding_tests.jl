@@ -601,6 +601,17 @@ end
     on_delta["transformer"]["n_winding"]["t"]["windings"][3]["configuration"] = "DELTA"
     @test_throws ArgumentError ybus_passive(on_delta)
 
+    # Two terminals are one coil with any labels, also on a DELTA winding, and
+    # the cap coverage reads them as the builders do.
+    for tm in (["a", "n_ref"], ["n_ref", "a"], ["a", "b"], ["a", "5"]), cfg in ("WYE", "DELTA")
+        net = relabel(["a", "n"], tm, ["a", "n"])
+        for b in ("b1", "b2", "b3"); net["bus"][b]["perfectly_grounded_terminals"] = net["bus"][b]["terminal_names"][2:2]; end
+        net["transformer"]["n_winding"]["t"]["windings"][2]["configuration"] = cfg
+        @test size(B.nwinding_yprim(net["transformer"]["n_winding"]["t"])[2]) == (6, 6)
+        coverage = only(B._winding_limit_coverage(net, Finding[])["transformers"])
+        @test coverage["reason"] === nothing && coverage["coverage"] == "absent"
+    end
+
     # A core shunt sits across the coils whose neutral the map names, also on a
     # bus that carries both neutrals.
     for neutral in ("n", "n_ref")

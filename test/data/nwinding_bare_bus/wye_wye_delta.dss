@@ -8,7 +8,7 @@
 ! every voltage (vminpu=0 vmaxpu=2), so both tools solve the same load law.
 ! One corner of the delta is earthed: without it the tertiary has no earth
 ! reference and its node voltages are arbitrary.
-! test/nwinding_bare_bus_tests.jl rewrites the "buses=" list for its variants.
+! test/nwinding_bare_bus_opendss_tests.jl rewrites the "buses=" list for its variants.
 Clear
 Set DefaultBaseFreq=60
 New Circuit.c basekv=12.47 pu=1.0 phases=3 bus1=src model=ideal

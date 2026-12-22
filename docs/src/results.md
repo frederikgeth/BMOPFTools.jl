@@ -823,8 +823,8 @@ A 100 kVA three-coil bank can show 40% aggregate loading while one coil is at
 | `n_winding` | `w1`…`wN`, phase-leg indices | Each winding's own `s_max` shared over its legs |
 
 Slot interpretation follows the native model's declared terminal maps and neutral
-resolution; for `n_winding` the labels a/b/c/n are recognized, as in its native
-reader.
+resolution; for `n_winding` the labels a/b/c and one neutral (`n` or `n_ref`) are
+recognized, as in its native reader.
 Unsupported subtypes, malformed mappings and unrecognized supplied S/cap slots
 are listed in `unassessed`, with no inferred physical allocation. This covers
 apparent-power records, not a reinterpretation of conductor-current limits.
