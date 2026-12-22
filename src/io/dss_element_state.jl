@@ -127,22 +127,32 @@ function _dss_ports(x)
     return Tuple{String,Vector{String}}[(lowercase(string(b)), string.(collect(t))) for (b, t) in ends]
 end
 
+# Records of the families in `_DSS_STATE_COLLECTIONS` by family and lower-case
+# name, as `(path, parent, key)`. A transformer name can occur in several subtypes.
+function _dss_record_index(net)
+    index = Dict{Tuple{String,String},Vector{Tuple{String,Dict{String,Any},String}}}()
+    for family in values(_DSS_STATE_COLLECTIONS)
+        records = get(net, family, Dict{String,Any}())
+        parents = family == "transformer" ?
+            [("transformer.$subtype", r) for (subtype, r) in records] : [(family, records)]
+        for (path, parent) in parents, key in keys(parent)
+            name = lowercase(key)
+            push!(get!(index, (family, name), []), ("$path.$name", parent, key))
+        end
+    end
+    return index
+end
+
 # The records that carry the name of a source element, as `path => (parent,
 # key)`. PowerIO splits a three-phase wye–wye transformer `x` into `x_1`,
 # `x_2` and `x_3`.
-function _dss_named_records(net, e)
-    out = Dict{String,Tuple{Dict{String,Any},String}}()
+function _dss_named_records(index, e)
     family = _DSS_STATE_COLLECTIONS[e.collection]
-    records = get(net, family, Dict{String,Any}())
-    parents = family == "transformer" ?
-        [("transformer.$subtype", r) for (subtype, r) in records] : [(family, records)]
-    for names in ((e.name,), ntuple(k -> "$(e.name)_$k", 3))
-        for (path, parent) in parents, key in keys(parent)
-            lowercase(key) in names && (out["$path.$(lowercase(key))"] = (parent, key))
-        end
-        family == "transformer" && isempty(out) || break
+    found = get(index, (family, e.name), [])
+    if isempty(found) && family == "transformer"
+        found = reduce(vcat, [get(index, (family, "$(e.name)_$k"), []) for k in 1:3])
     end
-    return out
+    return Dict(path => (parent, key) for (path, parent, key) in found)
 end
 
 # Whether a record can be the translation of a source element, for two elements
@@ -194,7 +204,8 @@ function _exclude_disabled_dss_equipment!(net::Dict{String,Any}, dn)
     isempty(excluded) && isempty(uncertain) && return dn
 
     claims = Dict{String,Vector{Int}}()
-    named = [_dss_named_records(net, e) for e in elements]
+    index = _dss_record_index(net)
+    named = [_dss_named_records(index, e) for e in elements]
     for (i, records) in enumerate(named), path in keys(records)
         push!(get!(claims, path, Int[]), i)
     end
@@ -271,6 +282,7 @@ function _drop_unreached_ports!(net, ports)
             family == "transformer" ? foreach(visit, values(record)) : visit(record)
         end
     end
+    reached_buses = Set(first.(reached))
     removed_buses = String[]; removed_terminals = String[]
     for (name, terminals) in ports
         id = get(keys_by_name, name, nothing)
@@ -284,7 +296,7 @@ function _drop_unreached_ports!(net, ports)
             filter!(t -> !(string(t) in unreached), bus[field])
             field == "perfectly_grounded_terminals" && isempty(bus[field]) && delete!(bus, field)
         end
-        if !any(p -> p[1] == name, reached)
+        if !(name in reached_buses)
             delete!(buses, id)
             push!(removed_buses, name)
         end
