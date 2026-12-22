@@ -169,11 +169,12 @@ const GLOBAL_OPTIMALITY_LIMIT_TOL_W = 1e-3
 
 """
 Relative agreement of a solution between SI and per-unit coordinates: node
-voltages over the bus's nominal voltage, and the objective. Both solves use
-SOLVER_TIGHT. Measured December 2026 on the four cases of
-`winding_voltage_base_opf_tests.jl`; see that file.
+voltages over the bus's nominal voltage, and the objective, with Ipopt's `tol`
+at 1e-10. Measured December 2026 on the four cases of
+`winding_voltage_base_opf_tests.jl`: at most 6.3e-10
+(`single_phase_nwinding_rneut.dss`), so the margin is 15.
 """
-const RTOL_BASE_INVARIANCE = 1e-6
+const RTOL_BASE_INVARIANCE = 1e-8
 
 # --- Ratchet ----------------------------------------------------------------
 

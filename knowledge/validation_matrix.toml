@@ -598,7 +598,7 @@ test = "test/winding_voltage_base_opf_tests.jl"
 testsets = ["Bases through phase-to-phase windings leave the solution alone"]
 observable = "complex node voltages over the bus nominal, and the objective of a priced source, in SI, classic and zonal-ampacity coordinates, on units whose primary is a delta winding or a coil between two phases"
 unit = "1"
-threshold = "1e-6 relative (RTOL_BASE_INVARIANCE)"
+threshold = "1e-8 relative (RTOL_BASE_INVARIANCE)"
 fixtures = [
   "test/data/pf_comparison/pf_4wdg_dyyn.dss",
   "test/data/pf_comparison/pf_3wdg_unequal_kva.dss",
