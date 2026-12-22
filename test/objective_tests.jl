@@ -1009,18 +1009,13 @@ end
     # DIMENSIONLESS: alone among the bus voltage bounds it must NOT be rescaled
     # between unit modes — the same number means the same limit in both.
     #
-    # The agreement tolerance is 5e-3, not 1e-6, and that is a property of the
-    # SOLVER, not of the constraint. The residual `|V2|^2 - u^2 |V1|^2` is
-    # dimensionful (volts^2) while `u` is not, so its absolute magnitude differs
-    # between modes by v_base^2 ~ 5e4. Ipopt's `constr_viol_tol` is ABSOLUTE, so
-    # at default tolerance the same bound is enforced to ~2e-3 relative in
-    # per-unit and ~1e-7 relative in SI.
+    # The row is stamped divided by u² (issue #862), so the solver's absolute
+    # tolerance is relative to the limit in both modes; the next test set holds
+    # tight limits to `_VUF_LIMIT_RTOL`.
     @test v_pu ≈ v_si rtol=5e-3
 
-    # Proof that the gap above is tolerance and not a scaling defect: tightening
-    # `constr_viol_tol` drives the per-unit overshoot to zero (2.2e-3 at
-    # default, 2.0e-5 at 1e-10, 2.2e-7 at 1e-12). A mis-scaled bound would not
-    # improve with tolerance.
+    # A tighter solver tolerance does not move the point off the limit; a
+    # mis-scaled bound would keep its error.
     (st_tight, v_tight) = solve_with(limit, true; tol=1e-10)
     @test st_tight in _OBJ_SOLVED
     @test (v_tight - limit) / limit < 1e-4
