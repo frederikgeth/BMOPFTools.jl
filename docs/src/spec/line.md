@@ -47,6 +47,9 @@ protective-earth conductors are exempt, for the reasons below. With $\textcolor{
 Both bounds must be supplied and lie strictly within $(-\pi/2, \pi/2)$; the rows are
 scaled by $\cos$ of each bound, and an equal-endpoint window adds $c\ge 0$. Zero
 voltage has no defined angle, so these rows do not imply a voltage lower bound.
+The OPF and the feasibility OPF impose the window. [`solve_pf`](@ref) does not;
+[`solution_check`](@ref) reports a phase conductor outside it as
+`E.SOL.ANGLE_VIOLATION`.
 
 A neutral voltage is a small residual set by the return current, and on an
 unbalanced feeder its angle can change far more along a section than the phase
@@ -75,7 +78,7 @@ violating, or as unassessable, on a conductor the engine never bounded.
 | Very low impedance | Built as given | `W.DOM.LINE_LOW_IMPEDANCE`, `W.INT.LOW_IMPEDANCE_LINE` | `runtests.jl` |
 | Shunt entries absent | No Π shunt, and no to-end current limit | – | – |
 | Shunt entries zero | No shunt current; the to-end current limit is still stamped, and is redundant | – | – |
-| `length` absent | Read as 1 m | – | – |
+| `length` absent | Read as 1 m | – | `simplify_tests.jl` |
 | `length` negative | The OPF build refuses the line | `E.DOM.NEGATIVE_VALUE` | `finding_coverage_domain_tests.jl` |
 | Both a linecode and inline matrices, or neither | Inline matrices win; ratings still fall back to the linecode | `E.INT.LINE_IMPEDANCE_SOURCE` | `inline_impedance_tests.jl` |
 | Matrix dimension differs from the terminal maps | The OPF build refuses the line | `E.INT.LINE_DIM_MISMATCH` | `connection_map_tests.jl` |
@@ -208,7 +211,7 @@ The line current and power limits are checked in row `limits`.
 ## Reconciliation notes
 
 !!! warning "Angle-difference fields absent from the schema"
-    `va_diff_min`/`va_diff_max` on a line are enforced by the solver but are not in
+    `va_diff_min`/`va_diff_max` on a line are enforced by the OPF but are not in
     the bundled schema's line properties (which disallow additional properties), so
     data that uses them does not validate against the schema.
 

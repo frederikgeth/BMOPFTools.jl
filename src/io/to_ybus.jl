@@ -1031,9 +1031,12 @@ function _center_tap_port_blocks(x)
     [(inc,ComplexF64[zh+zl1 zh; zh zh+zl2])]
 end
 
+# A bare record knows its id only if the caller stored one.
+_nw_ybus_owner(x) = haskey(x, "id") ? "Transformer '$(x["id"])'" : "n_winding transformer"
+
 # Validate the geometry actually interpreted by the n-winding Ybus seam.
 # Do not silently reinterpret unknown connections as WYE or ignore terminals.
-function _validate_nw_ybus_domain(x)
+function _validate_nw_ybus_domain(x, owner=_nw_ybus_owner(x))
     raw=get(x,"windings",nothing)
     raw isa AbstractVector && length(raw)>=2 || throw(ArgumentError("n_winding requires at least two windings"))
     finite_real(v)=v isa Real && !(v isa Bool) && isfinite(v)
@@ -1062,20 +1065,14 @@ function _validate_nw_ybus_domain(x)
         connection in ("WYE","DELTA") || throw(ArgumentError("n_winding supports WYE and DELTA only"))
         if connection=="DELTA" && !single_coil
             ph==3 && !("n" in labels) || throw(ArgumentError("n_winding DELTA requires three phases and no neutral"))
-            roll=get(w,"delta_roll",1)
-            roll isa Integer && !(roll isa Bool) && roll in (-1,1) ||
-                throw(ArgumentError("n_winding delta_roll must be +1 or -1"))
         end
     end
     # A neutral impedance on an n_winding unit is refused here and in the OPF
     # (`_check_xfmr_neutral_grounding`); from_dss lifts imported ones to explicit
     # network groundings.
     _check_xfmr_neutral_grounding(_ybus_xfmr_name(x), x, "n_winding")
-    pairs=get(x,"x_sc",nothing)
-    pairs isa AbstractDict || throw(ArgumentError("n_winding requires explicit pairwise x_sc"))
-    expected=Set("$(i)_$(j)" for i in 1:length(raw) for j in i+1:length(raw))
-    Set(keys(pairs))==expected && all(finite_real,values(pairs)) ||
-        throw(ArgumentError("n_winding x_sc must contain every explicit finite pair"))
+    # `x_sc` and `delta_roll`: one rule, shared with the OPF and power-flow build.
+    _check_nw_couplings(owner, x)
     all(k->finite_real(get(x,k,0.)),("g_no_load","b_no_load")) ||
         throw(ArgumentError("n_winding no-load admittance must be finite"))
     nothing
@@ -1111,7 +1108,7 @@ end
 function _validate_nw_ybus_references(net)
     buses = get(net, "bus", Dict())
     for (id, x) in get(get(net, "transformer", Dict()), "n_winding", Dict())
-        _validate_nw_ybus_domain(x)
+        _validate_nw_ybus_domain(x, "Transformer '$id'")
         for (k, w) in enumerate(x["windings"])
             bus = get(buses, w["bus"], nothing)
             bus isa AbstractDict || throw(ArgumentError(

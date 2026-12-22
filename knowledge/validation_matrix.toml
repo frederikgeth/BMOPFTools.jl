@@ -885,6 +885,13 @@ observable = "residual of each page equation"
 unit = "V, A"
 threshold = "1e-8 relative; 1e-7 relative to the terminal current for current balance"
 
+[[row.evidence.check]]
+test = "test/nwinding_tests.jl"
+testsets = ["n_winding — complete couplings against the star circuit and the Ybus"]
+observable = "complex voltages of both secondaries of a loaded single-phase three-winding unit against its star-equivalent circuit, solved in the test by fixed-point iteration, for X23 = 4 % and for X23 stated as zero, in the OPF and the power flow, in SI and per unit"
+unit = "V"
+threshold = "1e-6 relative"
+
 [[row.evidence]]
 kind = "opendss"
 note = "Three and four windings, with and without a delta winding, solid and impedance-grounded neutral, balanced and unbalanced loading, in SI and per unit. A unit with unequal winding ratings agrees with OpenDSS at primitive-admittance level and in node voltages."
@@ -2626,21 +2633,36 @@ id = "physical_duals"
 component = "Constraint duals in physical units (opf_physical_dual)"
 
 [[row.evidence]]
+kind = "closed_form"
+note = "A generator exporting a real current through a 0.2 Ω line until one limit binds, so the cost rate is a quadratic in that limit and its derivative follows by hand. Solved as two periods of 2 h and 0.25 h, whose sensitivities per hour must not depend on the durations. Other row families have no closed form here; the central differences cover the sign and unit of those listed under `equation`, and the KCL duals have a closed-form case under marginal_prices."
+
+[[row.evidence.check]]
+test = "test/physical_dual_tests.jl"
+testsets = ["limit sensitivities per hour when a period is not one hour long"]
+observable = "sensitivity per hour to a binding voltage-magnitude cap, and to a binding line current rating as the cone's contribution plus its current-component box bounds, in each period (SI and per unit)"
+unit = "objective per V, objective per A"
+threshold = "1e-6 relative (PDUAL_RTOL_CLOSED_FORM)"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence]]
 kind = "equation"
-note = "The envelope theorem: the dual equals the derivative of the optimal objective with respect to the row's right-hand side. Each check perturbs that right-hand side in SI in the input data, re-solves in SI, and compares a central difference of the objective with the dual from a per-unit solve. The route reads no dual."
+note = "The envelope theorem: the dual equals the derivative of the optimal objective with respect to the row's right-hand side. Each check perturbs that right-hand side in SI in the input data, re-solves in SI, and compares a central difference of the objective with the dual from a per-unit solve; the two-period check re-solves in the mode of the dual, SI and per unit. The route reads no dual."
 
 [[row.evidence.check]]
 test = "test/physical_dual_tests.jl"
 testsets = [
   "central differences of the SI objective",
   "voltage-magnitude bound: V² row and limit sensitivity",
+  "limit sensitivities per hour when a period is not one hour long",
   "$field: the dual of its cone and the sensitivity to the cap",
   "$name: generator rating against a central difference",
   "DC rows",
   "rating sensitivity sums every row and bound the rating sets",
   "rating sensitivity of a binding transformer limit",
 ]
-observable = "dual of a generator active-power cap, a load's active demand, a DC load's power; sensitivity to an active voltage-magnitude cap, to a binding negative- and zero-sequence voltage cap (SI and per unit), to a binding generator apparent-power, phase-current and neutral-current rating (star and delta, SI and per unit), to a binding transformer rating (SI, classic and zone-local), and to a binding line current rating as the cone's row contribution plus its current-component box bounds (SI and per unit)"
+observable = "dual of a generator active-power cap, a load's active demand, a DC load's power; sensitivity to an active voltage-magnitude cap (a single snapshot, per unit; two periods of 2 h and 0.25 h, SI and per unit), to a binding negative- and zero-sequence voltage cap (SI and per unit), to a binding generator apparent-power, phase-current and neutral-current rating (star and delta, SI and per unit), to a binding transformer rating (SI, classic and zone-local), and to a binding line current rating as the cone's row contribution plus its current-component box bounds (SI and per unit)"
 unit = "objective per W, objective per V, objective per VA, objective per A"
 threshold = "1e-3 relative (PDUAL_RTOL_DIFFERENCE); 1e-5 relative on the line rating (PDUAL_RTOL_RATING)"
 origin = "derived"
@@ -2677,9 +2699,6 @@ threshold = "1e-4 relative (PDUAL_RTOL_MODE)"
 origin = "derived"
 claim = "agrees"
 execution = "ci"
-
-[row.gaps]
-closed_form = "Not derived by hand; the central differences cover sign and unit, and the KCL duals already have a closed-form case under marginal_prices."
 
 [row.not_applicable]
 opendss = "OpenDSS solves a power flow and returns no multipliers."
@@ -3006,6 +3025,35 @@ testsets = [
 ]
 note = "lower bound"
 
+[[limit.evidence]]
+status = "rejects"
+test = "test/pf_operational_bounds_tests.jl"
+testsets = [
+  "solve_opf rejects a violated line angle window or source P/Q bound",
+]
+
+[[limit.evidence]]
+status = "post_solve"
+test = "test/pf_operational_bounds_tests.jl"
+testsets = [
+  "solution_check reports the angle window a power flow leaves violated",
+]
+note = "solve_pf leaves the window out and solution_check raises E.SOL.ANGLE_VIOLATION"
+
+[[limit]]
+name = "Voltage-source active and reactive power (`p_min`/`p_max`, `q_min`/`q_max`)"
+class = "D"
+encoding = "`P/σ ∈ [p_min/σ, p_max/σ]`, `Q/σ ∈ [q_min/σ, q_max/σ]` per phase, linear in the slack current"
+source = ["ext/BMOPFOpfExt/source.jl"]
+
+[[limit.evidence]]
+status = "rejects"
+test = "test/pf_operational_bounds_tests.jl"
+testsets = [
+  "solve_opf rejects a violated line angle window or source P/Q bound",
+]
+note = "imposed by the OPF, left out by solve_pf; solution_check does not assess it"
+
 [[limit]]
 name = "Switch current"
 class = "A"
@@ -3130,10 +3178,10 @@ testsets = [
 note = "rejected 1 % below the operating point, per coil: the load is unbalanced and the winding's total VA is below the rejected limit"
 
 [[limit]]
-name = "Generator and source P, Q limits"
+name = "Generator P, Q limits"
 class = "D"
 encoding = "bounds on `p=vr·ir+vi·ii`"
-source = ["ext/BMOPFOpfExt/generator.jl", "ext/BMOPFOpfExt/source.jl"]
+source = ["ext/BMOPFOpfExt/generator.jl"]
 
 [[limit.evidence]]
 status = "binding"

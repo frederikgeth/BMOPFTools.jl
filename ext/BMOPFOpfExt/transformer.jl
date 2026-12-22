@@ -82,6 +82,16 @@ function _validate_transformer_nominal_voltages(net)
     end
 end
 
+# The leakage matrix and the delta coils of an `n_winding` unit are read with
+# defaults, so an unstated coupling would solve as a different transformer.
+function _validate_nwinding_couplings(net)
+    devices = get(get(net, "transformer", Dict()), "n_winding", nothing)
+    devices isa AbstractDict || return
+    for (tid, xf) in devices
+        xf isa AbstractDict && BMOPFTools._check_nw_couplings("Transformer '$tid'", xf)
+    end
+end
+
 # Native transformer ownership is fixed by the build-spec contract. Validate
 # even unknown-only collections, which otherwise have no native family IDs.
 function _validate_native_transformers(net)
