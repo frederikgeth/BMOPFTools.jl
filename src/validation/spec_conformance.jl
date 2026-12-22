@@ -752,7 +752,21 @@ function benchmark_readiness_check(net::Dict{String,Any},
 
     disp_gens = [(id, g) for (id, g) in gens if g isa Dict && _is_dispatchable(g)]
     same_cost_pairs = Tuple{String,String,Float64}[]
-    for i in eachindex(disp_gens), j in (i+1):length(disp_gens)
+    # Generators by bus, so that each one is compared only with those on its own
+    # and adjacent buses, not with every other generator of the network.
+    gens_at = Dict{Any,Vector{Int}}()
+    for (i, (_, g)) in enumerate(disp_gens)
+        push!(get!(gens_at, get(g, "bus", ""), Int[]), i)
+    end
+    function later_neighbors(i)
+        bus = get(disp_gens[i][2], "bus", "")
+        js = filter(>(i), gens_at[bus])
+        for nb in get(bus_adj, bus, ())
+            nb == bus || append!(js, Iterators.filter(>(i), get(gens_at, nb, ())))
+        end
+        sort!(js)
+    end
+    for i in eachindex(disp_gens), j in later_neighbors(i)
         id_a, ga = disp_gens[i]
         id_b, gb = disp_gens[j]
         cost_a = Float64.(get(ga, "cost", Float64[]))
@@ -760,10 +774,6 @@ function benchmark_readiness_check(net::Dict{String,Any},
         (isempty(cost_a) || isempty(cost_b)) && continue
         # Compare first (representative) cost coefficient
         abs(cost_a[1] - cost_b[1]) > 1e-12 * max(abs(cost_a[1]), 1.0) && continue
-        bus_a = get(ga, "bus", ""); bus_b = get(gb, "bus", "")
-        same_bus  = bus_a == bus_b
-        one_hop   = bus_b in get(bus_adj, bus_a, Set{String}())
-        (same_bus || one_hop) || continue
         push!(same_cost_pairs, (id_a, id_b, cost_a[1]))
     end
     result["n_same_cost_gen_pairs"] = length(same_cost_pairs)

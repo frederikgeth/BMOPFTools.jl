@@ -202,6 +202,7 @@ function _apply_der_placement!(net′::Dict{String,Any},
     # 2. shared filters
     src_buses     = _source_buses(net′)
     dangling      = Set(get(conn, "dangling_buses", String[]))
+    occupied      = _occupied_buses(net′, "generator")
     selected = String[]
     for bus in candidate_buses
         haskey(loads, bus)                       || continue          # only at load buses
@@ -216,7 +217,7 @@ function _apply_der_placement!(net′::Dict{String,Any},
         # |S| = √(ΣP² + ΣQ²), not active power alone.
         hypot(sum(agg.p_nom), sum(agg.q_nom)) < recipe.min_local_load_va && continue
         # overwrite guard
-        if !recipe.overwrite_existing && _bus_has_generator(net′, bus)
+        if !recipe.overwrite_existing && bus in occupied
             continue
         end
         push!(selected, bus)
@@ -424,11 +425,10 @@ function _source_buses(net)::Set{String}
         for (_, vs) in get(net, "voltage_source", Dict()) if vs isa Dict)
 end
 
-function _bus_has_generator(net, bus::String)::Bool
-    for (_, g) in get(net, "generator", Dict())
-        g isa Dict && string(get(g, "bus", "")) == bus && return true
-    end
-    false
+# Buses that already carry a device of `kind` ("generator" or "ibr").
+function _occupied_buses(net, kind::String)::Set{String}
+    Set{String}(string(get(d, "bus", ""))
+        for d in values(get(net, kind, Dict())) if d isa Dict)
 end
 
 function _total_load_w(net)::Float64
@@ -480,6 +480,7 @@ function _xfmr_downstream(net, loads)
     # Collect each rated transformer's downstream set once.
     xfmr = get(net, "transformer", Dict())
     entries = Tuple{String,Float64,Set{String},Float64}[]
+    adj = _placement_adjacency(net)
     for subtype in TRANSFORMER_SUBTYPES
         sub = get(xfmr, subtype, nothing)
         sub isa Dict || continue
@@ -489,7 +490,7 @@ function _xfmr_downstream(net, loads)
             s_rating > 0 || continue
             _, to_buses = _xfmr_from_to_buses(subtype, t)   # covers n_winding
             isempty(to_buses) && continue
-            down = _downstream_buses(net, string(id), to_buses)
+            down = _downstream_buses(net, string(id), to_buses; adj)
             down_total = sum(Float64[sum(loads[b].p_nom) for b in down if haskey(loads, b)]; init = 0.0)
             push!(entries, (string(id), s_rating, down, down_total))
         end
@@ -510,11 +511,17 @@ function _xfmr_downstream(net, loads)
     (bus_info = bus_info,)
 end
 
-# Buses electrically downstream of a transformer (mirrors _downstream_load's BFS,
-# including its exclusion of neutral-only branches).
-function _downstream_buses(net, xfmr_id::String, to_buses::Vector{String})::Set{String}
-    adj = Dict{String,Vector{String}}()
-    add!(a, b) = (push!(get!(adj, a, String[]), b); push!(get!(adj, b, String[]), a))
+# Bus adjacency over lines, closed switches and transformers, without
+# neutral-only branches. Each edge carries the ID of the transformer it belongs
+# to (`nothing` for a line or switch), so one index serves the traversal below
+# for every transformer.
+function _placement_adjacency(net)
+    Edge = Tuple{String,Union{Nothing,String}}
+    adj = Dict{String,Vector{Edge}}()
+    function add!(a, b, owner=nothing)
+        push!(get!(adj, a, Edge[]), (b, owner))
+        push!(get!(adj, b, Edge[]), (a, owner))
+    end
     roles = _index_roles(net)
     for (_, l) in get(net, "line", Dict())
         _neutral_only_branch(l, roles) && continue
@@ -532,19 +539,26 @@ function _downstream_buses(net, xfmr_id::String, to_buses::Vector{String})::Set{
         sub = get(xfmr, subtype, nothing)
         sub isa Dict || continue
         for (oid, ot) in sub
-            string(oid) == xfmr_id && continue
             # Include n_winding windings so BFS can traverse OTHER transformers.
             fb, tb = _xfmr_from_to_buses(subtype, ot)
             for f in fb, t in tb
-                add!(f, t)
+                add!(f, t, string(oid))
             end
         end
     end
+    adj
+end
+
+# Buses electrically downstream of a transformer (mirrors _downstream_load's BFS,
+# including its exclusion of neutral-only branches): what its to-side buses reach
+# without passing through the transformer itself.
+function _downstream_buses(net, xfmr_id::String, to_buses::Vector{String};
+                           adj=_placement_adjacency(net))::Set{String}
     seen = Set{String}(to_buses); q = copy(to_buses)
     while !isempty(q)
         b = popfirst!(q)
-        for nb in get(adj, b, String[])
-            nb in seen && continue
+        for (nb, owner) in get(adj, b, ())
+            (owner == xfmr_id || nb in seen) && continue
             push!(seen, nb); push!(q, nb)
         end
     end

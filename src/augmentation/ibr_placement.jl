@@ -321,6 +321,7 @@ function _apply_ibr_placement!(net′::Dict{String,Any},
     # 2. shared filters
     src_buses = _source_buses(net′)
     dangling  = Set(get(conn, "dangling_buses", String[]))
+    occupied  = _occupied_buses(net′, "ibr")
     selected = String[]
     for bus in candidate_buses
         haskey(loads, bus)                           || continue      # only at load buses
@@ -334,7 +335,7 @@ function _apply_ibr_placement!(net′::Dict{String,Any},
         # min_local_load_va is a VA threshold — compare against apparent power
         # |S| = √(ΣP² + ΣQ²), not active power alone.
         hypot(sum(agg.p_nom), sum(agg.q_nom)) < recipe.min_local_load_va && continue
-        if !recipe.overwrite_existing && _bus_has_ibr(net′, bus)
+        if !recipe.overwrite_existing && bus in occupied
             continue
         end
         push!(selected, bus)
@@ -526,13 +527,4 @@ function _emit_ibr_findings!(inv_findings::Vector{Finding}, net′, recipe, n_pl
             Dict{String,Any}("rating_load_ratio" => ratio,
                              "threshold" => oversupply_ratio)))
     end
-end
-
-# ── Helpers ───────────────────────────────────────────────────────────────────
-
-function _bus_has_ibr(net, bus::String)::Bool
-    for (_, inv) in get(net, "ibr", Dict())
-        inv isa Dict && string(get(inv, "bus", "")) == bus && return true
-    end
-    false
 end
