@@ -165,7 +165,7 @@ function _add_dc_network_constraints!(model, net, vars;
         b = get(gr, "dc_bus", nothing); t = get(gr, "terminal", nothing)
         r = get(gr, "r", nothing)
         (b isa AbstractString && t isa AbstractString && r !== nothing &&
-         Float64(r) > 0 && haskey(v_dc, (b, t))) || continue
+         !iszero(Float64(r)) && haskey(v_dc, (b, t))) || continue
         _dc_kcl_add!(kcl, b, t, -v_dc[(b, t)] / Float64(r))
     end
 
@@ -186,14 +186,14 @@ function _add_dc_network_constraints!(model, net, vars;
         bf = String(get(br, "dc_bus_from", "")); bt = String(get(br, "dc_bus_to", ""))
         tmf = string.(get(br, "terminal_map_from", String[]))
         tmt = string.(get(br, "terminal_map_to",   String[]))
-        rv  = Float64.(get(br, "r", Float64[]))
         imax = Float64.(get(br, "i_max", Float64[]))
         n = min(length(tmf), length(tmt))
+        rv = _dc_branch_resistance(id, br, n)
         for k in 1:n
             i = idc_br[(id, k)]
             kf = (bf, tmf[k]); kt = (bt, tmt[k])
             (haskey(v_dc, kf) && haskey(v_dc, kt)) || continue
-            if k <= length(rv) && rv[k] > 0
+            if !iszero(rv[k])
                 register(:dc_branch_voltage_drop, (id, k),
                     @constraint(model, i == (v_dc[kf] - v_dc[kt]) / rv[k]))
             else
@@ -252,6 +252,24 @@ function _add_dc_network_constraints!(model, net, vars;
     # ── Line-to-neutral / line-to-line magnitude bounds ─────────────────────
     _add_dc_voltage_pair_bounds!(model, net, v_dc; vars=vars,
                                  constraint_context=constraint_context)
+end
+
+# Resistance of each of the `n` conductors of a dc_branch. Every finite value has
+# a meaning: zero is an ideal conductor and a negative value is Ohm's law with
+# that value (validation warns on both, W.DOM.DC_R_ZERO and W.DOM.DC_R_NEGATIVE).
+# A value that is absent or not finite has none, so it is refused, as a missing
+# line impedance is; reading it as zero would drop the conductor's voltage drop
+# and loss without a trace.
+function _dc_branch_resistance(id, br, n::Int)
+    r = get(br, "r", nothing)
+    r === nothing && throw(ArgumentError("dc_branch '$id': no resistance 'r'. " *
+        "Declare exact zero resistance explicitly for an ideal conductor."))
+    length(r) == n || throw(ArgumentError("dc_branch '$id': r has " *
+        "$(length(r)) entry(ies) but the branch has $n conductor(s) " *
+        "(E.SPEC.DC_BRANCH_R_DIM)."))
+    all(x -> x isa Real && isfinite(x), r) || throw(ArgumentError(
+        "dc_branch '$id': every entry of r must be a finite number."))
+    return Float64[x for x in r]
 end
 
 # Couple a 1- or 2-terminal DC port carrying current `I` to power `p` (a constant

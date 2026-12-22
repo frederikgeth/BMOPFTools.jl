@@ -1723,6 +1723,13 @@ unit = "A, V"
 threshold = "1e-6 relative"
 
 [[row.evidence.check]]
+test = "test/dc_spec_equations_tests.jl"
+testsets = ["conductor and grounding resistance: every finite value, nothing else"]
+observable = "load voltage and conductor current behind a positive, zero or negative resistance; DC loss"
+unit = "V, A, W"
+threshold = "default isapprox (1.5e-8 relative) on voltage and current; 1e-4 W absolute on the loss"
+
+[[row.evidence.check]]
 test = "test/droop_encoding_tests.jl"
 testsets = ["DC converter droop: hull of the V–P characteristic"]
 observable = "converter AC active power against the hull envelopes at the pinned port voltage"

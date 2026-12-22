@@ -249,7 +249,7 @@ function _physical_dual_declaration(ctx::OpfContext, family::Symbol, index)
         # `v_from == v_to` (volts) for an ideal one.
         branch = ctx.net["dc_branch"][string(index[1])]
         r = get(branch, "r", Float64[])
-        resistive = index[2] <= length(r) && r[index[2]] > 0
+        resistive = index[2] <= length(r) && !iszero(r[index[2]])
         return dc(resistive ? :A : :V, String(branch["dc_bus_from"]))
     elseif family == :dc_source_power
         return dc(:W, _dual_owner_bus(ctx, "dc_source", index, "dc_bus"))

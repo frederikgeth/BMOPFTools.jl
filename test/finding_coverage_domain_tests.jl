@@ -220,13 +220,32 @@ _fcd_mut(base::Dict, mutate!::Function) = _fcd_mut(mutate!, base)
         end
     end
 
-    @testset "E.DOM.DC_GROUNDING_R_NEGATIVE" begin
+    @testset "W.DOM.DC_GROUNDING_R_NEGATIVE" begin
         # Base grounding has r = 0 (boundary).
-        @test !_fcd_has(dc_base, "E.DOM.DC_GROUNDING_R_NEGATIVE")
+        @test !_fcd_has(dc_base, "W.DOM.DC_GROUNDING_R_NEGATIVE")
         f = _fcd_mut(dc, n -> n["dc_grounding"]["g"]["r"] = -0.5)
-        h = only(_fcd_hits(f, "E.DOM.DC_GROUNDING_R_NEGATIVE"))
+        h = only(_fcd_hits(f, "W.DOM.DC_GROUNDING_R_NEGATIVE"))
         @test h.component_id == "g"
         @test h.detail["r"] == -0.5
+        @test h.severity == WARNING
+    end
+
+    @testset "W.DOM.DC_R_NEGATIVE, W.DOM.DC_R_ZERO" begin
+        branch!(n, r) = (n["dc_branch"]["br"] = Dict{String,Any}("dc_bus_from" => "d",
+            "dc_bus_to" => "d", "terminal_map_from" => ["p", "q", "m"],
+            "terminal_map_to" => ["p", "q", "m"], "r" => r))
+        f = _fcd_mut(dc, n -> branch!(n, [0.1, 1e-9, 0.1]))
+        @test !_fcd_has(f, "W.DOM.DC_R_NEGATIVE") && !_fcd_has(f, "W.DOM.DC_R_ZERO")
+        # A null entry is neither: the OPF build refuses it.
+        f = _fcd_mut(dc, n -> branch!(n, Any[0.1, nothing, 0.1]))
+        @test !_fcd_has(f, "W.DOM.DC_R_NEGATIVE") && !_fcd_has(f, "W.DOM.DC_R_ZERO")
+        f = _fcd_mut(dc, n -> branch!(n, [0.1, -0.2, 0.0]))
+        for (code, position) in (("W.DOM.DC_R_NEGATIVE", 2), ("W.DOM.DC_R_ZERO", 3))
+            h = only(_fcd_hits(f, code))
+            @test h.component_type == :dc_branch && h.component_id == "br"
+            @test h.severity == WARNING
+            @test h.detail["conductors"] == [position]
+        end
     end
 
     @testset "I.DOM.DC_MULTIPOINT_GROUNDING" begin

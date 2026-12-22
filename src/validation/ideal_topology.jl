@@ -51,7 +51,7 @@ function _dc_grounded_terminals(net::Dict{String,Any})
         b = get(gr, "dc_bus", nothing); t = get(gr, "terminal", nothing)
         (b isa AbstractString && t isa AbstractString) || continue
         r = get(gr, "r", nothing)
-        (r === nothing || (r isa Real && r <= 0)) && push!(g, (String(b), String(t)))
+        (r === nothing || (r isa Real && iszero(r))) && push!(g, (String(b), String(t)))
     end
     g
 end
@@ -73,9 +73,9 @@ Every connection of a DC terminal to earth that the OPF builder stamps, each as
 `(kind, owner, node)` with `node = (dc_bus, terminal)`:
 
 - `:perfect_grounding`: a terminal in `dc_bus.perfectly_grounded_terminals`,
-  or a `dc_grounding` with `r` absent or not positive
+  or a `dc_grounding` with `r` absent or zero
   (`_dc_grounded_terminals`, which also decides what the builder fixes at 0 V);
-- `:resistive_grounding`: a `dc_grounding` with a positive `r`, whose earth
+- `:resistive_grounding`: a `dc_grounding` with a nonzero `r`, whose earth
   current `U/r` the builder adds to the terminal's balance;
 - `:earth_return_port`: the terminal of a one-terminal port of a converter
   (`ibr.dc_terminal_map`), `dc_load` or `dc_source` (`terminal_map`), whose
@@ -96,7 +96,7 @@ function _dc_earth_connections(net::Dict{String,Any})
         gr = groundings[id]; gr isa AbstractDict || continue
         b = get(gr, "dc_bus", nothing); t = get(gr, "terminal", nothing)
         r = get(gr, "r", nothing)
-        (b isa AbstractString && t isa AbstractString && r isa Real && r > 0) || continue
+        (b isa AbstractString && t isa AbstractString && r isa Real && !iszero(r)) || continue
         push!(out, (kind=:resistive_grounding, owner=id, node=(String(b), String(t))))
     end
     for (family, field) in (("ibr", "dc_terminal_map"), ("dc_load", "terminal_map"),
@@ -324,7 +324,7 @@ two-terminal ports of `V` converters. `status` is
 
 - `:anchored`: the group holds an unconditional anchor, a voltage to earth that
   holds at any current: a grounding (perfect or resistive,
-  `_dc_grounded_terminals` and `dc_grounding` with `r > 0`), a terminal fixed by
+  `_dc_grounded_terminals` and `dc_grounding` with `r` nonzero), a terminal fixed by
   equal `v_dc_min` and `v_dc_max` (`_dc_fixed_terminals`), or a one-terminal
   port of a `V` converter;
 - `:indeterminate`: no unconditional anchor, but a device whose voltage
@@ -537,14 +537,17 @@ function _dc_fixed_terminals(net::Dict{String,Any})
 end
 
 # Conductors of a dc_branch as (k, from-node, to-node, ideal::Bool); `ideal`
-# means no positive resistance is given for conductor k.
+# means conductor k is given a resistance of exactly zero. A missing entry is not
+# ideal: the builder refuses it.
 function _dc_branch_conductors(br)
     bf = _bus_id(get(br, "dc_bus_from", "")); bt = _bus_id(get(br, "dc_bus_to", ""))
     tmf = _terminal_list(get(br, "terminal_map_from", String[]))
     tmt = _terminal_list(get(br, "terminal_map_to", String[]))
-    rv = get(br, "r", Float64[]); rv isa AbstractVector || (rv = Float64[])
+    rv = get(br, "r", Float64[])
+    rv isa Real && (rv = [rv])
+    rv isa AbstractVector || (rv = Float64[])
     [(k, (bf, tmf[k]), (bt, tmt[k]),
-      !(k <= length(rv) && rv[k] isa Real && rv[k] > 0))
+      k <= length(rv) && rv[k] isa Real && iszero(rv[k]))
      for k in 1:min(length(tmf), length(tmt))]
 end
 
