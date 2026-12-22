@@ -69,12 +69,12 @@ separate policy configured in `extras`, applies to generation only (see
 | `q_limits` | number[2] | – | | $[q^{\text{abs}},\,q^{\text{inj}}]$, in `q_unit`; needed for the law to apply |
 | `q_unit` | string | – | | `VA_FRACTION` (fraction of `s_max`; default, the only supported value) or `VAR` |
 | `q_ref` | string | – | | `VAR_MAX` (fixed limits; default, the only supported value) or `VAR_AVAILABLE` (limits that scale with the remaining apparent power) |
-| `p_min_for_q` | number | – | | Active-power threshold below which reactive output is zero (OpenDSS `%PminNoVars`, a percentage); no unit is defined because the field is not modeled, and the law is skipped when it is present |
-| `p_min_for_q_max` | number | – | | Active-power threshold below which reactive capability is derated (OpenDSS `%PminkvarMax`, a percentage); no unit is defined because the field is not modeled, and the law is skipped when it is present |
+| `p_min_for_q` | number | – | | Active-power threshold below which reactive output is zero (OpenDSS `%PminNoVars`, a percentage); no unit is defined because the field is not modeled, and the OPF refuses the case when it is present |
+| `p_min_for_q_max` | number | – | | Active-power threshold below which reactive capability is derated (OpenDSS `%PminkvarMax`, a percentage); no unit is defined because the field is not modeled, and the OPF refuses the case when it is present |
 
 The law is [Volt-VAr](ibr/control_profile.md#Volt-VAr). The **Req.** column
 follows the schema, which requires neither `breakpoints` nor `q_limits`; the
-builder applies the law only with four breakpoints and two limits
+builder refuses a law without four breakpoints and two limits
 (`E.INT.VOLT_VAR_SHAPE`).
 
 ### `volt_watt`
@@ -90,7 +90,7 @@ builder applies the law only with four breakpoints and two limits
 The law is [Volt-Watt](ibr/control_profile.md#Volt-Watt), including the base
 each `p_ref` selects and how `P_AVAILABLE` divides the device's `p_avail` over
 its coils. As for `volt_var`, the schema does not require `breakpoints` and
-`p_limits`, but the builder applies the law only with two of each
+`p_limits`, but the builder refuses a law without two of each
 (`E.INT.VOLT_WATT_SHAPE`).
 
 ### Voltage reference
@@ -115,12 +115,17 @@ aggregation implied here.
 | No law sub-object | Reactive power dispatchable within its bounds | – | – |
 | `pf` zero, non-finite or outside −1…1 | The OPF build refuses the profile | `E.INT.CONSTANT_PF_INVALID` | `ibr_minimum_pf_tests.jl` |
 | `pf` of magnitude 1 | The law reads $Q=0$ | – | `ibr_reactive_limits_tests.jl` |
-| `power_factor` with a curve | The builder uses the power factor and drops both curves, with a warning | `E.INT.CONTROL_PROFILE_CONFLICT` | `ibr_volt_watt_inputs_tests.jl` |
-| Wrong number of breakpoints or limits | The law is skipped with a warning; the IBR keeps its bounds | `E.INT.VOLT_VAR_SHAPE`, `E.INT.VOLT_WATT_SHAPE` | `volt_var_watt_tests.jl` |
+| `power_factor` with a curve | The OPF and power flow refuse the case | `E.INT.CONTROL_PROFILE_CONFLICT` | `volt_var_watt_tests.jl` |
+| Wrong number of breakpoints or limits | The OPF and power flow refuse the case | `E.INT.VOLT_VAR_SHAPE`, `E.INT.VOLT_WATT_SHAPE` | `volt_var_watt_tests.jl` |
 | Breakpoints not strictly increasing | The build refuses the curve | `E.INT.VOLT_VAR_BREAKPOINTS`, `E.INT.VOLT_WATT_BREAKPOINTS` | `finding_coverage_structure_tests.jl` |
 | `q_limits` out of order | The curve is built as given | `W.INT.VOLT_VAR_QLIMITS` | `finding_coverage_structure_tests.jl` |
 | `p_limits` outside $0\le p^{\text{low}}\le p^{\text{high}}\le1$ | The curve is built as given; reversed entries give a ceiling that rises with the voltage | `W.INT.VOLT_WATT_PLIMITS` | `ibr_volt_watt_inputs_tests.jl` |
-| Unsupported `q_unit`, `q_ref`, `p_unit`, `p_ref`, or `p_min_for_q`/`p_min_for_q_max` present | The law is skipped with a warning; the IBR keeps its bounds | `E.INT.DROOP_UNSUPPORTED` | `volt_var_watt_tests.jl` |
+| Unsupported `q_unit`, `q_ref`, `p_unit`, `p_ref`, or `p_min_for_q`/`p_min_for_q_max` present | The OPF and power flow refuse the case | `E.INT.DROOP_UNSUPPORTED` | `volt_var_watt_tests.jl` |
+| Unknown `voltage_reference`, or a curve that is not an object | The OPF and power flow refuse the case | `E.INT.DROOP_UNSUPPORTED` | `volt_var_watt_tests.jl` |
+| A curve on a `THREE_LEG` IBR, or a `PP` reference on a `FOUR_LEG` IBR with one phase | The OPF and power flow refuse the case | `E.INT.DROOP_UNSUPPORTED` | `volt_var_watt_tests.jl` |
+| A `PN` reference on an IBR with no neutral terminal | The coils return to the 0 V reference, so the curve reads the phase-to-earth voltage, with a warning | – | `volt_var_watt_tests.jl` |
+| The IBR names a profile that does not exist | The OPF and power flow refuse the case | `E.INT.UNKNOWN_CONTROL_PROFILE` | `volt_var_watt_tests.jl` |
+| An unsupported profile that no IBR names | No effect on the model | The code of its defect | `volt_var_watt_tests.jl` |
 | Volt-Watt base absent on the device | The base is zero, so $P\le0$ | `E.INT.VOLT_WATT_BASE_MISSING` | `ibr_volt_watt_inputs_tests.jl` |
 | Volt-Watt base negative | Built as given | `E.INT.VOLT_WATT_BASE_NEGATIVE` | `ibr_volt_watt_inputs_tests.jl` |
 | `priority = "ACTIVE"` | The OPF and power flow refuse it | `E.INT.IBR_PRIORITY_UNSUPPORTED` | `vvwc_priority_guard_tests.jl` |
@@ -136,7 +141,8 @@ check a control profile and the controlled operating point are:
 | `E.INT.CONTROL_PROFILE_CONFLICT` | E | `power_factor` together with a curve |
 | `E.INT.VOLT_VAR_SHAPE`, `E.INT.VOLT_WATT_SHAPE` | E | Wrong number of breakpoints or limits |
 | `E.INT.VOLT_VAR_BREAKPOINTS`, `E.INT.VOLT_WATT_BREAKPOINTS` | E | Breakpoints not strictly increasing |
-| `E.INT.DROOP_UNSUPPORTED` | E | A curve option the builder does not implement |
+| `E.INT.DROOP_UNSUPPORTED` | E | A curve option the builder does not implement, or a curve the device cannot carry |
+| `E.INT.UNKNOWN_CONTROL_PROFILE` | E | An IBR names a profile that does not exist |
 | `E.INT.IBR_PRIORITY_UNSUPPORTED` | E | `priority = "ACTIVE"` |
 | `E.INT.VOLT_WATT_BASE_MISSING`, `E.INT.VOLT_WATT_BASE_NEGATIVE` | E | The base `p_ref` selects is absent or negative on a device |
 | `W.INT.VOLT_VAR_QLIMITS`, `W.INT.VOLT_WATT_PLIMITS` | W | Curve limits out of order or range |
@@ -148,27 +154,26 @@ check a control profile and the controlled operating point are:
 
 ## Implementation in BMOPFTools
 
-How each law becomes a row of the OPF, the smoothed curves and the fallback
-warnings are on [Inverter-based resources: control laws](@ref ibr-control-laws).
+How each law becomes a row of the OPF, the smoothed curves and the refused
+settings are on [Inverter-based resources: control laws](@ref ibr-control-laws).
 The rules specific to the profile object:
 
 - **Supported forms.** The builder applies a law only in the forms marked as
   supported in the tables above. A profile that uses `q_unit = "VAR"`,
   `q_ref = "VAR_AVAILABLE"` or `p_unit = "W"`, or that gives
   `p_min_for_q` or `p_min_for_q_max`, is reported as
-  `E.INT.DROOP_UNSUPPORTED`; if it reaches the builder anyway, the law is
-  skipped with a warning and the IBR keeps its bounds only.
+  `E.INT.DROOP_UNSUPPORTED`, and the OPF and power flow refuse the case with an
+  `ArgumentError`.
 - **`power_factor` with a curve.** The integrity check reports it as an error
   (`E.INT.CONTROL_PROFILE_CONFLICT`), for `volt_watt` as well as for
-  `volt_var`. If the model is built anyway, it uses the power factor and drops
-  both curves, the Volt-Watt cap included. The combination of `power_factor`
+  `volt_var`, and the OPF and power flow refuse the case. The combination of `power_factor`
   and `volt_watt`, which the
   [control laws](ibr/control_profile.md#4.-Properties-and-boundary-cases) allow,
   is therefore not available.
 - **Volt-Watt base.** A device whose active Volt-Watt law selects a base it
   does not declare (`s_max` for `S_MAX`, `p_max` for `P_MAX`, `p_avail` for
   `P_AVAILABLE`) is reported as `E.INT.VOLT_WATT_BASE_MISSING`, one per device;
-  a curve the builder skips is not checked. If the model is built anyway, the
+  a curve the builder refuses is not checked. If the model is built anyway, the
   base is zero, that is $P\le0$, in the builder and in `solution_check` alike.
   Augmentation can supply a missing `p_max` (from `p_avail` or `s_max`); it
   does not supply `p_avail`. A negative selected base is
@@ -178,13 +183,12 @@ The rules specific to the profile object:
   rule for dividing `p_avail` over the coils, the weights of the Volt-Watt
   law: a missing `p_max` derived from `p_avail` equals the `P_AVAILABLE` base
   coil by coil.
-- **Voltage reference.** A `PN` reference on a device with no neutral
-  terminal, and a `PP` reference on a device with fewer than two phases, fall
-  back to phase-to-earth with a warning. Validation reports an unknown value as
-  `E.INT.DROOP_UNSUPPORTED`; the builder reads it as `PN_PER_PHASE`.
+- **Voltage reference.** The coils of a device with no neutral terminal return
+  to the 0 V reference, so a `PN` reference reads the phase-to-earth voltage,
+  with a warning. An unknown value, and a `PP` reference on a `FOUR_LEG` device
+  with one phase, are refused (`E.INT.DROOP_UNSUPPORTED`).
 - **Topology.** The builder applies the curves to `SINGLE_PHASE` and
-  `FOUR_LEG` IBRs only. A `THREE_LEG` IBR keeps its bounds, with a warning;
-  the constant power factor applies to every topology.
+  `FOUR_LEG` IBRs only, and refuses a curve on a `THREE_LEG` IBR; the constant power factor applies to every topology.
 - **Per unit.** Breakpoints are divided by the voltage base of the host bus.
   Curve coefficients can be registered as live parameters for repeated solves.
 

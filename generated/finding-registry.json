@@ -2322,7 +2322,7 @@
       "namespace": "INT",
       "catalogue_section": "INT",
       "section_title": "structural integrity",
-      "meaning": "An IBR references a `control_profile` id that does not exist in the network's `control_profile` table.",
+      "meaning": "An IBR references a `control_profile` id that does not exist in the network's `control_profile` table. The OPF and power flow refuse the case.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2332,7 +2332,7 @@
       "namespace": "INT",
       "catalogue_section": "INT",
       "section_title": "structural integrity",
-      "meaning": "An IBR's `voltage_aggregation` is neither `PER_PHASE` nor `AVERAGE` — the engine cannot resolve which voltage the droop/limits reference.",
+      "meaning": "An IBR's `voltage_aggregation` is neither `PER_PHASE` nor `AVERAGE` — the engine cannot resolve which voltage the droop/limits reference, and refuses the case when the IBR has a droop.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2362,7 +2362,7 @@
       "namespace": "INT",
       "catalogue_section": "INT",
       "section_title": "structural integrity",
-      "meaning": "A `control_profile` declares both `power_factor` and a Volt-var/Volt-watt droop. These are mutually exclusive reactive-control modes; only one may be active.",
+      "meaning": "A `control_profile` declares both `power_factor` and a Volt-var/Volt-watt droop. These are mutually exclusive reactive-control modes; only one may be active. The OPF and power flow refuse the case.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2452,7 +2452,7 @@
       "namespace": "INT",
       "catalogue_section": "INT",
       "section_title": "structural integrity",
-      "meaning": "A Volt-var/Volt-watt droop uses an option the engine does not implement: a `voltage_reference` outside the six `voltage_reference_type` values, a `q_unit`/`p_unit`/`q_ref`/`p_ref` outside the supported set, or the Volt-var active-power gates `p_min_for_q`/`p_min_for_q_max` (OpenDSS `%PminNoVars`/`%PminkvarMax`), which make reactive output depend on active power discontinuously. The OPF skips such a law and uses the reactive box. Evidence names the unsupported `fields` where applicable.",
+      "meaning": "A Volt-var/Volt-watt droop uses an option the engine does not implement: a `voltage_reference` outside the six `voltage_reference_type` values, a `q_unit`/`p_unit`/`q_ref`/`p_ref` outside the supported set, or the Volt-var active-power gates `p_min_for_q`/`p_min_for_q_max` (OpenDSS `%PminNoVars`/`%PminkvarMax`), which make reactive output depend on active power discontinuously. Also reported on an IBR that cannot carry its curve: a `THREE_LEG` device, or a phase-to-phase reference on a `FOUR_LEG` device with one phase. The OPF and power flow refuse the case. Evidence names the unsupported `fields` where applicable.",
       "contract_id": null,
       "knowledge_ids": []
     },

@@ -73,7 +73,7 @@ Static reading of a `volt_var` object. `spec` is
 `(breakpoints, q_limits, voltage_reference)` when the builder supports the
 object, else `nothing` with `reason` one of `:not_an_object`, `:shape`,
 `:q_unit`, `:q_ref`, `:p_min_for_q` (either active-power gate declared): the
-device then falls back to its box bounds.
+builder then refuses the case ([`_ibr_control_refusal`](@ref)).
 """
 function _volt_var_spec(vv)
     vv isa Dict || return (nothing, :not_an_object)
@@ -117,7 +117,8 @@ a constant power factor suppresses both droop laws, and `THREE_LEG` carries no
 droop. `volt_var`/`volt_watt` are the raw profile objects (still to be read by
 [`_volt_var_spec`](@ref) / [`_volt_watt_spec`](@ref)) or `nothing`. `dropped`
 says why declared droop objects were set aside: `:three_leg`,
-`:constant_pf`, or `nothing`.
+`:constant_pf`, or `nothing`. The builder refuses a case with a set-aside
+droop object ([`_ibr_control_refusal`](@ref)).
 """
 function _ibr_active_laws(inv, profiles)
     pf = nothing; vv = nothing; vw = nothing
@@ -140,6 +141,91 @@ function _ibr_active_laws(inv, profiles)
         dropped === nothing || (vv = nothing; vw = nothing)
     end
     (constant_pf=pf, volt_var=vv, volt_watt=vw, dropped=dropped)
+end
+
+const _VOLTAGE_REFERENCE_VALUES = ("PN_PER_PHASE", "PG_PER_PHASE", "PP_PER_PHASE",
+                                   "PN_AVERAGED", "PG_AVERAGED", "PP_AVERAGED")
+
+_known_voltage_reference(raw) =
+    raw isa AbstractString && uppercase(raw) in _VOLTAGE_REFERENCE_VALUES
+
+"""
+    _ibr_droop_device_issue(inv, curves, nlabels) -> Union{Nothing,String}
+
+Why this device cannot carry the droop objects `curves` (`law => object` pairs)
+although the engine supports the objects themselves: a `THREE_LEG` unit carries
+no droop, and a phase-to-phase reference needs two phases unless the unit is
+`SINGLE_PHASE`, whose reference is its own terminal pair.
+"""
+function _ibr_droop_device_issue(inv, curves, nlabels)
+    topology = get(inv, "topology", "FOUR_LEG")
+    topology == "THREE_LEG" &&
+        return "a THREE_LEG unit does not support $(join(first.(curves), " or "))"
+    if topology == "FOUR_LEG" && _ibr_coil_count(inv, nlabels) < 2
+        for (law, obj) in curves
+            ref = obj isa AbstractDict ? get(obj, "voltage_reference", nothing) : nothing
+            ref isa AbstractString && startswith(uppercase(ref), "PP") &&
+                return "$law voltage_reference '$ref' needs at least two phases"
+        end
+    end
+    return nothing
+end
+
+"""
+    _ibr_control_refusal(inv, profiles, nlabels) -> Union{Nothing,NamedTuple}
+
+`(; code, reason)` when this IBR asks for a control the engine cannot apply as
+declared, else `nothing`. `code` is the Finding validation reports for the same
+data. The OPF and the power flow refuse such a case: leaving the law out or
+replacing it would return a solution of a different device. Only profiles an
+IBR refers to are read.
+
+A `PN` reference on a unit without a neutral terminal is not refused: its coils
+return to the 0 V reference, so its phase-to-neutral voltage is the
+phase-to-earth voltage. Invalid `power_factor` values, breakpoints that do not
+increase and `priority` have their own checks.
+"""
+function _ibr_control_refusal(inv, profiles, nlabels)
+    refuse(code, reason) = (; code, reason)
+    cp_id = get(inv, "control_profile", nothing)
+    cp_id === nothing && return nothing
+    cp = cp_id isa AbstractString && profiles isa AbstractDict ?
+        get(profiles, cp_id, nothing) : nothing
+    cp isa AbstractDict || return refuse("E.INT.UNKNOWN_CONTROL_PROFILE",
+        "control_profile $(repr(cp_id)) is not defined")
+    curves = [law => cp[law] for law in ("volt_var", "volt_watt")
+              if get(cp, law, nothing) !== nothing]
+    isempty(curves) && return nothing
+    in_profile(reason) = "control_profile '$cp_id': $reason"
+
+    _constant_pf_value(cp) === nothing || return refuse("E.INT.CONTROL_PROFILE_CONFLICT",
+        in_profile("power_factor cannot be combined with $(join(first.(curves), " or "))"))
+    for (law, obj) in curves
+        spec, why = law == "volt_var" ? _volt_var_spec(obj) : _volt_watt_spec(obj)
+        shape = law == "volt_var" ? "4 breakpoints and 2 q_limits" :
+                                    "2 breakpoints and 2 p_limits"
+        why === :shape && return refuse(
+            law == "volt_var" ? "E.INT.VOLT_VAR_SHAPE" : "E.INT.VOLT_WATT_SHAPE",
+            in_profile("$law needs $shape"))
+        why === :not_an_object && return refuse("E.INT.DROOP_UNSUPPORTED",
+            in_profile("$law must be an object"))
+        why === :p_min_for_q && return refuse("E.INT.DROOP_UNSUPPORTED",
+            in_profile("volt_var p_min_for_q and p_min_for_q_max are not supported"))
+        spec === nothing && return refuse("E.INT.DROOP_UNSUPPORTED",
+            in_profile("$law $why = $(repr(obj[String(why)])) is not supported"))
+        _known_voltage_reference(spec.voltage_reference) || return refuse(
+            "E.INT.DROOP_UNSUPPORTED", in_profile("$law voltage_reference " *
+            "$(repr(spec.voltage_reference)) is not one of " *
+            join(_VOLTAGE_REFERENCE_VALUES, ", ")))
+    end
+    issue = _ibr_droop_device_issue(inv, curves, nlabels)
+    issue === nothing || return refuse("E.INT.DROOP_UNSUPPORTED", in_profile(issue))
+    aggregation = get(inv, "voltage_aggregation", nothing)
+    aggregation === nothing || (aggregation isa AbstractString &&
+        uppercase(aggregation) in ("PER_PHASE", "AVERAGE")) ||
+        return refuse("E.INT.VOLTAGE_AGGREGATION_INVALID",
+            "voltage_aggregation $(repr(aggregation)) is not PER_PHASE or AVERAGE")
+    return nothing
 end
 
 """

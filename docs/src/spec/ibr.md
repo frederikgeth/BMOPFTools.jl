@@ -317,27 +317,27 @@ review bounds that augmentation added as well as authored ones.
   $P_{r,k}\ge0$ and a wedge on $Q_{r,k}$ beside any control law; see
   [Minimum power factor for generation](@ref).
 
-!!! warning "Control requests the engine cannot honor fall back, with a warning"
-    A control profile is applied only in the forms the builder supports.
-    Otherwise the device keeps its P/Q box and a warning is logged:
+!!! warning "Control requests the engine cannot apply are refused"
+    A control profile is applied as declared or not at all. The OPF and the
+    power flow stop with an `ArgumentError` that names the IBR, the setting and
+    the Finding code when an IBR asks for:
 
-    - `volt_var` needs four breakpoints, two `q_limits`,
-      `q_unit = "VA_FRACTION"`, `q_ref = "VAR_MAX"`, and neither
-      `p_min_for_q` nor `p_min_for_q_max`;
-    - `volt_watt` needs two breakpoints, two `p_limits`,
-      `p_unit = "VA_FRACTION"`, and `p_ref` in `S_MAX`/`P_MAX`/`P_AVAILABLE`;
-    - a `THREE_LEG` unit carries no Volt-VAr or Volt-Watt law;
-    - a profile with both `power_factor` and a curve uses the power factor and
-      drops **both** curves, the Volt-Watt cap included;
-    - an unknown `voltage_reference` is read as `PN_PER_PHASE`; a `PN`
-      reference on a unit without a neutral, or a `PP` reference with fewer
-      than two phases, is read as phase-to-earth.
+    - a `volt_var` without four breakpoints, two `q_limits`,
+      `q_unit = "VA_FRACTION"` and `q_ref = "VAR_MAX"`, or with `p_min_for_q`
+      or `p_min_for_q_max`;
+    - a `volt_watt` without two breakpoints, two `p_limits`,
+      `p_unit = "VA_FRACTION"` and `p_ref` in `S_MAX`/`P_MAX`/`P_AVAILABLE`;
+    - a Volt-VAr or Volt-Watt law on a `THREE_LEG` unit;
+    - `power_factor` together with a curve;
+    - an unknown `voltage_reference` or `voltage_aggregation`, or a `PP`
+      reference on a `FOUR_LEG` unit with one phase;
+    - `priority = "ACTIVE"`;
+    - a profile that does not exist.
 
-    Validation reports these cases first (see
-    [Control profiles](control-profile.md#Findings)). Check the log, or the
-    `modeled_volt_watt` result block, when a study depends on the controller
-    being active. A profile with `priority = "ACTIVE"` is not a fallback: the
-    build refuses it with an `ArgumentError`.
+    Validation reports the same cases (see
+    [Control profiles](control-profile.md#Findings)). A profile that no IBR
+    names does not affect the model. To solve without the control, remove the
+    IBR's `control_profile`.
 
 `solution_check` reads the same coils, monitored voltage and current limits
 as the builder, including the smaller `i_max` entry of a `SINGLE_PHASE` unit

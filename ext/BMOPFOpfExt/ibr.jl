@@ -34,11 +34,9 @@ const _ibr_coil_count = BMOPFTools._ibr_coil_count
 The reactive-power control equality the builder stamps for this IBR:
 `:constant_pf`, `:volt_var`, or `nothing` when reactive power is left to its box.
 
-This mirrors `_add_ibr_constraints!` rather than the declared profile, because
-a declaration is not always honored: a constant power factor takes precedence
-over a droop, `THREE_LEG` carries no droop at all, and a malformed or
-unsupported Volt-var object falls back to the box. `solve_pf` relies on it to
-decide whether reactive power is determined; a test holds the two in step.
+This mirrors `_add_ibr_constraints!`, which refuses a declaration it cannot
+apply (`BMOPFTools._ibr_control_refusal`). `solve_pf` relies on it to decide
+whether reactive power is determined; a test holds the two in step.
 """
 function _ibr_reactive_law(inv, profiles)
     laws = BMOPFTools._ibr_active_laws(inv, profiles)
@@ -215,15 +213,11 @@ end
 
 # The six `voltage_reference_type` enum values split into a monitored quantity
 # (phase-to-neutral / phase-to-ground / phase-to-phase) and a per-phase-vs-average
-# aggregation. Unknown values fall back to the PN-per-phase default with a warning.
-const _VREF_VALUES = ("PN_PER_PHASE","PG_PER_PHASE","PP_PER_PHASE",
-                      "PN_AVERAGED","PG_AVERAGED","PP_AVERAGED")
+# aggregation. Unknown values are refused.
 function _split_voltage_reference(raw)
+    BMOPFTools._known_voltage_reference(raw) || throw(ArgumentError(
+        "unsupported voltage_reference $(repr(raw))"))
     s = uppercase(String(raw))
-    if !(s in _VREF_VALUES)
-        @warn "volt-var/watt: unsupported voltage_reference '$raw' — using PN_PER_PHASE."
-        return (:PN, false)
-    end
     quantity = startswith(s, "PG") ? :PG : startswith(s, "PP") ? :PP : :PN
     (quantity, endswith(s, "AVERAGED"))
 end
@@ -236,8 +230,8 @@ Per-phase monitored-voltage magnitude expressions for droop curve `c`, one entry
 per controlled phase in `ph_terms`:
 
 - `:PG` → `|V_φ|` (phase-to-ground; ground is the rectangular-frame zero)
-- `:PN` → `|V_φ − V_n|` (phase-to-neutral; falls back to PG with a warning if the
-  IBR has no neutral terminal)
+- `:PN` → `|V_φ − V_n|` (phase-to-neutral; on an IBR with no neutral terminal the
+  coils return to the 0 V reference, so this is `|V_φ|`, with a warning)
 - `:PP` → `|V_φ − V_ψ|` with ψ the next phase cyclically (phase-to-phase)
 
 When the effective aggregation is averaged (`override_avg`, else the curve's own
@@ -254,9 +248,6 @@ function _monitor_U(ctx, vr, vi, bus, ph_terms, t_n, c::DroopCurve, override_avg
     quantity = c.quantity
     if quantity == :PN && t_n === nothing
         @warn "IBR at bus '$bus': PN voltage_reference but no neutral terminal — using PG."
-        quantity = :PG
-    elseif quantity == :PP && n < 2
-        @warn "IBR at bus '$bus': PP voltage_reference needs ≥2 phases — using PG."
         quantity = :PG
     end
     quantity_ref = lowercase(String(quantity)) |> Symbol
@@ -312,20 +303,13 @@ end
 Build the reactive-power droop curve Q/Q_base = f(U) from a `volt_var` sub-object.
 The monitored-voltage quantity/aggregation is taken from `voltage_reference` (any
 of the six `voltage_reference_type` values; see [`_split_voltage_reference`]).
-`q_unit` must be VA_FRACTION and `q_ref` VAR_MAX; other variants warn and skip so
-the IBR falls back to its box bounds.
+`q_unit` must be VA_FRACTION and `q_ref` VAR_MAX; the caller has refused other
+variants, so `nothing` means the profile declares no Volt-var law.
 """
 function _resolve_volt_var(vv, Uscale::Float64, relu_eps::Float64;
                            coefficient=nothing, profile_id="")
-    spec, reason = BMOPFTools._volt_var_spec(vv)
-    if spec === nothing
-        reason === :shape  && @warn "volt_var needs 4 breakpoints and 2 q_limits — skipping"
-        reason === :q_unit && @warn "volt_var q_unit ≠ VA_FRACTION not yet supported — skipping"
-        reason === :q_ref  && @warn "volt_var q_ref ≠ VAR_MAX not yet supported — skipping"
-        reason === :p_min_for_q &&
-            @warn "volt_var p_min_for_q / p_min_for_q_max not yet supported — skipping"
-        return nothing
-    end
+    vv === nothing && return nothing
+    spec, _ = BMOPFTools._volt_var_spec(vv)
     bps_si = spec.breakpoints; ql_default = spec.q_limits
     bps_default = bps_si ./ Uscale
     bps = coefficient === nothing ? bps_default : Any[
@@ -349,18 +333,14 @@ end
     _resolve_volt_watt(vw, Uscale, relu_eps) -> DroopCurve | nothing
 
 Build the active-power cap curve P/P_base = f(U) from a `volt_watt` sub-object.
-Supports VA_FRACTION p_unit with p_ref ∈ {S_MAX, P_MAX, P_AVAILABLE}; other
-variants warn and skip.
+Supports VA_FRACTION p_unit with p_ref ∈ {S_MAX, P_MAX, P_AVAILABLE}; the caller
+has refused other variants, so `nothing` means the profile declares no Volt-watt
+law.
 """
 function _resolve_volt_watt(vw, Uscale::Float64, relu_eps::Float64;
                             coefficient=nothing, profile_id="")
-    spec, reason = BMOPFTools._volt_watt_spec(vw)
-    if spec === nothing
-        reason === :shape  && @warn "volt_watt needs 2 breakpoints and 2 p_limits — skipping"
-        reason === :p_unit && @warn "volt_watt p_unit ≠ VA_FRACTION not yet supported — skipping"
-        reason === :p_ref  && @warn "volt_watt p_ref '$(get(vw, "p_ref", "S_MAX"))' not supported — skipping"
-        return nothing
-    end
+    vw === nothing && return nothing
+    spec, _ = BMOPFTools._volt_watt_spec(vw)
     bps_si = spec.breakpoints; pl_default = spec.p_limits
     bps_default = bps_si ./ Uscale
     bps = coefficient === nothing ? bps_default : Any[
@@ -386,6 +366,14 @@ _droop_base(c::DroopCurve, idx::Int, smax, p_max, p_avail_per) =
 
 _same_working_voltage_base(a::Float64, b::Float64) =
     isapprox(a, b; rtol=1e-12, atol=0.0)
+
+# Stop the build rather than solve without a control the case asks for.
+function _refuse_unsupported_ibr_control(inv_id, inv, profiles, nlabels)
+    refusal = BMOPFTools._ibr_control_refusal(inv, profiles, nlabels)
+    refusal === nothing || throw(ArgumentError(
+        "IBR '$inv_id': $(refusal.reason); see $(refusal.code)."))
+    return nothing
+end
 
 """
     _add_ibr_constraints!(ctx, kcl_r, kcl_i; parameterized_profiles, coefficient)
@@ -414,7 +402,8 @@ Constraints applied per phase:
 
 Volt-var/Volt-watt droop is applied for SINGLE_PHASE and FOUR_LEG IBRs only;
 for THREE_LEG (delta) there are too few degrees of freedom for a per-phase droop,
-so a profile is ignored (box bounds retained) with a warning.
+so the case is refused, as is any other control the engine cannot apply as
+declared (`BMOPFTools._ibr_control_refusal`).
 """
 function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
                                parameterized_profiles::Set{String}=Set{String}(),
@@ -468,8 +457,7 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
             coefficient(:limit, :ibr, inv_id, :q_max, i, value)
             for (i, value) in enumerate(q_max)]
 
-        # Control objects after precedence (constant power factor over droop,
-        # no droop on THREE_LEG): the shared reading of the record.
+        # The control objects of the record, in the shared reading.
         laws   = BMOPFTools._ibr_active_laws(inv, profiles)
         pf_val = laws.constant_pf
         vv_obj = laws.volt_var
@@ -483,10 +471,7 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
             throw(ArgumentError("IBR '$inv_id': control_profile '$cp_id' declares " *
                 "priority = \"ACTIVE\", which is not modeled (only reactive power " *
                 "priority is); see E.INT.IBR_PRIORITY_UNSUPPORTED."))
-        laws.dropped === :three_leg &&
-            @warn "IBR '$inv_id': Volt-var/Volt-watt not supported for THREE_LEG — using box bounds."
-        laws.dropped === :constant_pf &&
-            @warn "IBR '$inv_id': control_profile has both power_factor and Volt-var/Volt-watt — using power_factor."
+        _refuse_unsupported_ibr_control(inv_id, inv, profiles, nlabels)
 
         # Voltage scale for SI→model-unit conversion of breakpoints.
         Uscale = bases === nothing ? 1.0 : Float64(get(bases.v_base, bus, 1.0))
