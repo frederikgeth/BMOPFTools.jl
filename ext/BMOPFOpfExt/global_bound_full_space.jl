@@ -373,6 +373,7 @@ function _gb_full_space_bound(snap::_QcqpSnapshot, box::_QcqpBox;
         fs["largest_kept_group"] = out.largest_group
         fs["seconds"] = time() - t0
         diag["curvature_blocks"] = out.blocks
+        diag["min_reduced_eigenvalue_matrix"] = out.k > 0 ? "kept_block" : "none"
         diag["radius"] = out.radius
         diag["reduced_gradient_norm"] = out.gnorm
         diag["dualized_rows"] = nd
@@ -380,7 +381,7 @@ function _gb_full_space_bound(snap::_QcqpSnapshot, box::_QcqpBox;
         diag["max_candidate_violation"] = _gb_max_violation(snap)
         return (; status=:bounded, reason="", lower_bound=lb, candidate_objective=fstar,
                 min_reduced_eigenvalue=out.λmin, terms, diagnostics=diag,
-                dual_fallback=fallback, seconds=time() - t0, curvature_margin=out.εmax)
+                dual_fallback=fallback, seconds=time() - t0, curvature=out.curvature)
     end
     fs["penalty_weight"] = last.σ
     haskey(last, :k) && (fs["kept_coordinates"] = last.k)
@@ -578,6 +579,7 @@ function _gb_fs_attempt(σ, H, absH, Herr, AtA, absAtA, Ah, absAh, res, reserr, 
     eloss = ν2 * (1 + _gamma(length(comps) + 1)) / (2θ) * (1 + _gamma(4))
     entry_charge = 0.0; residual_estimate = 0.0; residual_bound = 0.0; errpen = 0.0
     pen = 0.0; λmin = k == 0 ? 0.0 : Inf; εmax = 0.0; nblocks = 0
+    curvature = _GbNegativeBlock[]
     gb = abs.(gh) + ghb
     for (q, c) in enumerate(groups)
         out = _gb_fs_group(Ms[q], Merrs[q], gb[c], ρC[c], xd[c], Wn[c], Rn[c], nU)
@@ -589,11 +591,12 @@ function _gb_fs_attempt(σ, H, absH, Herr, AtA, absAtA, Ah, absAh, res, reserr, 
         pen += out.pen
         λmin = min(λmin, out.λmin); εmax = max(εmax, out.εmax)
         nblocks += out.blocks
+        append!(curvature, out.curvature)
     end
     errpen *= (1 + _gamma(2k + 4)) * (1 + _gamma(length(groups) + 1))
     pen -= errpen
     pen = pen * (1 + _gamma(nblocks + 1)) - (nblocks + 1) * _ETA
-    return (; ok=true, why="", σ, θ, k, kc, c0, c0err, eloss, kept_penalty=pen, λmin, εmax,
+    return (; ok=true, why="", σ, θ, k, kc, c0, c0err, eloss, kept_penalty=pen, λmin, εmax, curvature,
             entry_charge, residual_estimate, residual_bound,
             blocks=nblocks, radius=LinearAlgebra.norm(ρC),
             gnorm=LinearAlgebra.norm(gb), rounds=ks.rounds, factorizations=ks.factorizations,
@@ -702,6 +705,7 @@ function _gb_fs_group(M, Merr, gb, ρC, xd, Wn, Rn, nU)
     # The eigenvalue penalty of the basis path, per decoupled block.
     blocks = k == 1 ? [[1]] : _gb_blocks(M, falses(k, k))
     pen = 0.0; λmin = Inf; εmax = 0.0
+    curvature = _GbNegativeBlock[]
     for c in blocks
         Mc = LinearAlgebra.Symmetric(M[c, c])
         λb = length(c) == 1 ? Mc[1, 1] : LinearAlgebra.eigen(Mc, 1:1).values[1]
@@ -713,7 +717,16 @@ function _gb_fs_group(M, Merr, gb, ρC, xd, Wn, Rn, nU)
         Rb = LinearAlgebra.norm(ρC[c]) * (1 + _gamma(length(c) + 2))
         pen += λlo > 0 && Gb / λlo <= Rb ? -Gb^2 / (2λlo) : -Gb * Rb + 0.5 * λlo * Rb^2
         λmin = min(λmin, λb); εmax = max(εmax, εb)
+        if λb < 0
+            # The block is a difference of terms of the size of the penalty
+            # weight. Its rounding is charged separately above (`entry_charge`
+            # and the residual term), so it is not in εb, but it can make the
+            # computed eigenvalue negative: here it counts.
+            rounding = εb + LinearAlgebra.norm(Merr[c, c]) + _GB_NORM_ESTIMATE_FACTOR *
+                LinearAlgebra.norm(abs.(asym[c, c]) + LinearAlgebra.Diagonal(abs.(xd[c])))
+            push!(curvature, _GbNegativeBlock(λb, rounding, Rb, -0.5 * λb * Rb^2))
+        end
     end
-    return (; entry_charge, residual_estimate, residual_bound, pen, λmin, εmax,
+    return (; entry_charge, residual_estimate, residual_bound, pen, λmin, εmax, curvature,
             blocks=length(blocks))
 end

@@ -672,6 +672,41 @@ these multipliers cannot certify the point, and a relaxation or a global
 solver is the next tool. The result reports these parts under `terms`
 (Section 6).
 
+The size of an eigenvalue does not say whether this last case applies. An
+eigenvalue has units of objective per squared coordinate, so it changes with
+the unit of the coordinates and with the currency, while the bound does not.
+The estimate therefore compares amounts of money. Each decoupled block ``b``
+of ``M`` with ``\lambda_b < 0`` is charged ``\|g_b\| R_b + \tfrac12
+|\lambda_b| R_b^2``; a flat block with the same gradient would be charged only
+the first part, so the curvature costs
+
+```math
+P \;=\; \sum_{b:\ \lambda_b < -\varepsilon_b} \tfrac12\, |\lambda_b|\, R_b^2 .
+```
+
+The finding `I.GLOBAL.NEGATIVE_CURVATURE` is reported when ``P`` alone would
+keep the gap open, that is, when ``P`` exceeds ``10^{-4}`` (the keyword
+`gap_rtol`) of the larger of ``|f(\hat x)|`` and the gap
+``|f(\hat x) - \mathrm{LB}|``. The second quantity matters when the objective is
+near zero. If the coordinates are scaled by ``s``, ``\lambda_b`` is divided by
+``s^2`` and ``R_b^2`` multiplied by it; if the prices are scaled, all three
+amounts scale alike. The decision does not change in either case. Where
+voltages and currents have different scale factors, the ball of radius
+``R_b`` encloses the box differently and the bound itself can change; the
+finding then describes the bound that was computed. ``\varepsilon_b`` is ten
+times what rounding can do to ``\lambda_b``, estimated from the entries of the
+block itself, so it scales with ``\lambda_b``.
+
+``P`` need not be the largest part of the gap, and the finding's detail gives
+its `share`. Multipliers that are wrong, and not only loose, leave a gradient
+``g_b`` whose charge grows with the first power of their error. That charge can
+exceed ``P`` while ``P`` still rules out closing the gap. The penalty route
+applies the same rule to its kept blocks (Section 6), and the verified path
+uses the cost ``\tfrac12 \sum_i S_i \rho_i^2`` of its proved shift ``S`` on each
+block with ``\lambda_b < -\varepsilon_b``. At the low-voltage point of the
+worked example ``P = \tfrac12 \cdot 1 \cdot 3^2 = 4.5``, which is the whole
+gap to the Lagrangian bound, ``3 - (-1.5)``.
+
 The reported `candidate_gap` is measured against the returned bound, the
 larger of ``\mathrm{LB}`` and the objective's box bound. When the box bound
 wins, subtract its improvement over ``\mathrm{LB}`` from the sum above to
@@ -1142,7 +1177,13 @@ computed quantities carry allowances, and not every allowance is a bound:
 | the term ``W^\top R_W`` of ``M_C`` | estimated, not bounded |
 | eigenvalue of each kept block | eigensolver with a heuristic allowance, as in the basis elimination |
 
-The fifth row needs a word. ``M_C`` is formed without storing ``W``, as
+The kept block is a difference of terms of the size of ``\sigma``, so the
+eigenvalue of a flat kept coordinate is often negative by rounding alone. For
+the finding of Section 4, ``\varepsilon_b`` therefore includes the rounding of
+the block's entries (rows four and five of the table), which the bound itself
+charges separately.
+
+The fifth row of the table needs a word. ``M_C`` is formed without storing ``W``, as
 ``K_{CC} + K_{CU} W + W^\top R_W``, which is the same matrix. The last term
 multiplies ``W`` by the residual of its own solves, which is itself at
 rounding level, so a bound on it is a bound on rounding with ``W`` as the

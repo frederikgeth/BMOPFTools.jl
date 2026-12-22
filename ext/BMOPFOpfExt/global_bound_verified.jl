@@ -320,7 +320,7 @@ function _qcqp_verified_lagrangian_bound(snap::_QcqpSnapshot;
     out(status, reason; kw...) = (; status, reason, lower_bound=nothing,
         candidate_objective=nothing, min_reduced_eigenvalue=nothing,
         terms=Dict{String,Float64}(), diagnostics=Dict{String,Any}(),
-        dual_fallback=false, seconds=time() - t0, curvature_margin=0.0, kw...)
+        dual_fallback=false, seconds=time() - t0, kw...)
 
     imp = _gb_impossible_rows(snap)
     isempty(imp) || return out(:infeasible, "a stored row has impossible bounds: no feasible point";
@@ -553,6 +553,7 @@ function _qcqp_verified_lagrangian_bound(snap::_QcqpSnapshot;
     fallbacks = 0
     psd_blocks = 0
     treatment = String[]            # per boxed block, in block order
+    curvature = _GbNegativeBlock[]
     for blk in blocks
         Mb = M[blk, blk]
         gb = gq[blk]
@@ -608,6 +609,16 @@ function _qcqp_verified_lagrangian_bound(snap::_QcqpSnapshot;
         end
         # Diagnostic only; a Float64 copy may not exist (overflow).
         λb = _float_eigmin(Mb)
+        # A block proved semidefinite has no negative curvature, whatever the
+        # sign of the Float64 eigenvalue. Otherwise the payment is that of the
+        # proved shift, and the entries are exact, so the only rounding is that
+        # of the eigensolver on the Float64 copy (allowance as in the estimate).
+        if λb !== nothing && λb < 0 && last(treatment) == "diagonal_shift"
+            push!(curvature, _GbNegativeBlock(λb,
+                10 * length(blk) * eps() * LinearAlgebra.opnorm(_float_down.(Mb), 1),
+                sqrt(_float_up(sum(ρ2))),
+                _float_up(sum(S[t] * ρ2[t] for t in eachindex(S)) / 2)))
+        end
         λmin = λmin === nothing || λb === nothing ? nothing : min(λmin, λb)
     end
     diag["shift_fallbacks"] = fallbacks
@@ -630,6 +641,8 @@ function _qcqp_verified_lagrangian_bound(snap::_QcqpSnapshot;
             candidate_objective=fstar, diagnostics=diag)
     end
     diag["curvature_blocks"] = length(blocks)
+    λmin === nothing ||
+        (diag["min_reduced_eigenvalue_matrix"] = k > 0 ? "reduced_hessian" : "none")
     diag["max_shift"] = σmax
     diag["radius"] = sqrt(_float_up(sum(r2; init=zero(_QQ))))
     terms = Dict{String,Float64}(
@@ -647,5 +660,5 @@ function _qcqp_verified_lagrangian_bound(snap::_QcqpSnapshot;
     diag["bound_source"] = ebox !== nothing && ebox > lag ? "objective_box" : "lagrangian"
     return (; status=:bounded, reason="", lower_bound=lb, candidate_objective=fstar,
             min_reduced_eigenvalue=λmin, terms, diagnostics=diag,
-            dual_fallback=fallback, seconds=time() - t0, curvature_margin=0.0)
+            dual_fallback=fallback, seconds=time() - t0, curvature)
 end

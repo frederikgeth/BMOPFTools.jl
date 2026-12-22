@@ -3941,9 +3941,23 @@ solve.
   is not verified feasible, so this is **not** a verified optimality gap: a
   small gap means no feasible point is much better than the candidate's
   objective, not that the candidate is feasible.
-- `min_reduced_eigenvalue` — smallest eigenvalue of the Lagrangian Hessian on
-  the affine feasible directions. Clearly negative values explain a loose
-  bound.
+- `min_reduced_eigenvalue` — smallest eigenvalue of the matrix whose curvature
+  the bound pays for. `diagnostics["min_reduced_eigenvalue_matrix"]` names it:
+  - `"reduced_hessian"` (basis elimination and `method = :verified`): the
+    Lagrangian Hessian on the affine feasible directions, in the free
+    coordinates of the basis the route chose.
+  - `"kept_block"` (full-space stage, `diagnostics["elimination"]` is
+    `"full_space"`): the block of the penalized Lagrangian Hessian left on the
+    kept coordinates after the others are minimized out. It covers only those
+    coordinates and depends on the penalty weight, so it is not comparable
+    with the reduced Hessian's value.
+  - `"none"`: no coordinate is left in the matrix, and the value is exactly
+    `0.0` by convention, not a computed eigenvalue.
+
+  The value has units of objective per squared model coordinate, so its size
+  means nothing by itself: `I.GLOBAL.NEGATIVE_CURVATURE` says when negative
+  curvature alone keeps the gap open, and its detail gives the cost in objective
+  units.
 - `terms` — the margins that separate the bound from the candidate's
   objective, in objective units. `"complementarity"` is `f(x) − L(x)` at the
   solver's candidate (the multipliers times the row residuals there);
@@ -4002,8 +4016,7 @@ const GLOBAL_BOUND_IPOPT_OPTIONS = ("tol" => 1e-10, "constr_viol_tol" => 1e-10,
     BMOPFTools.bound_opf_global_optimum(ctx; method=:estimate, multipliers=:solver,
         dense_limit=4000, max_basic_size=typemax(Int), max_workspace_bytes=8 * 2.0^30,
         max_variables=200, shift_attempts=20,
-        negative_curvature_tolerance=1e-9, full_space=:auto,
-        gap_rtol=1e-4) -> OpfGlobalBound
+        full_space=:auto, gap_rtol=1e-4) -> OpfGlobalBound
 
 Return a lower bound on the **global** optimum of a solved OPF, computed
 from the local solution and its multipliers, in the objective's units. No
@@ -4093,10 +4106,10 @@ which, with both values in `terms["lagrangian_bound"]` and
   gradient in its range) is still tried, so a boxed `min (x − y)²` still
   gives a verified 0. `W.GLOBAL.CURVATURE_UNVERIFIED` is reported only when
   neither proof succeeds on some block.
-- `negative_curvature_tolerance` — relative threshold for the
-  `I.GLOBAL.NEGATIVE_CURVATURE` finding.
 - `gap_rtol` — relative gap above which `I.GLOBAL.GAP_FROM_COMPLEMENTARITY`
-  can be reported. The default is that of `solution.global_gap_rtol`, at
+  can be reported, and relative cost of negative curvature above which
+  `I.GLOBAL.NEGATIVE_CURVATURE` is (relative to the larger of the candidate's
+  objective and the gap to the Lagrangian bound, in magnitude). The default is that of `solution.global_gap_rtol`, at
   which [`profile_solution`](@ref) counts a gap as closed; pass your value
   if you configured another. `solve_opf(...; global_bound=true)` uses the
   default.

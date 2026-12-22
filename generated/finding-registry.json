@@ -4565,7 +4565,7 @@
       "namespace": "GLOBAL",
       "catalogue_section": "GLOBAL",
       "section_title": "global lower bounds",
-      "meaning": "The Lagrangian of the multipliers has negative curvature on the affine feasible directions beyond rounding. The method still applies and the result loses tightness; this is expected where the problem is genuinely nonconvex.",
+      "meaning": "Negative curvature of the Lagrangian on the affine feasible directions by itself keeps the gap open: it lowers the Lagrangian bound by more than `gap_rtol` (10⁻⁴ by default) of the larger of the candidate's objective and its gap to that bound, in magnitude. The cost is ``\\tfrac12 \\lvert\\lambda_b\\rvert R_b^2`` summed over the curvature blocks whose smallest eigenvalue ``\\lambda_b`` is negative beyond the block's own rounding, with ``R_b`` the box radius (for `method = :verified`, the cost of the proved shift). It is in objective units, so per unit, SI and the currency do not change the decision. The bound is still a lower bound, but these multipliers cannot close the gap; this is expected where the problem is genuinely nonconvex. When the objective's box bound is the one returned, the gap meant is that of the Lagrangian bound. The detail gives the cost (`curvature_payment`), the Lagrangian gap, the cost's share of it, the threshold used, `min_reduced_eigenvalue`, and the eigenvalue, radius and cost of the block that costs most.",
       "contract_id": null,
       "knowledge_ids": []
     },
