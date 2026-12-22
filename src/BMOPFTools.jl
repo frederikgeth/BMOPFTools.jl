@@ -2261,7 +2261,9 @@ network dict. Same device models as [`solve_opf`](@ref), with **no objective**
 and operational bounds removed: fixed source voltages, constant-power injections, and
 exact KCL fully determine the nodal state.
 
-Device current/thermal limits and voltage bounds are ignored. A transformer's
+Device current/thermal limits, AC voltage bounds, line angle-difference windows
+and voltage-source P/Q bounds are ignored. An IBR's P/Q bounds, DC-link power
+range and control laws, and `dc_bus` voltage bounds, are kept. A transformer's
 nameplate (`s_rating`, or an `n_winding` winding's `s_max`) is reported, not
 imposed: each capped coil's apparent power `s` and its share `s_max` are in the
 result, and [`solution_check`](@ref) reports a coil above its share as

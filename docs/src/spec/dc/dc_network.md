@@ -363,7 +363,8 @@ of voltage references) are shared with validation in
   only `p` curtailable. `solve_pf` requires a fixed source power.
 - **Power flow.** `solve_pf` omits `i_max` and `p_max` of the branches.
   `solution_check` assesses both on any result (`E.SOL.DC_THERMAL_VIOLATION`),
-  with `p_max` as defined in §5.
+  with `p_max` as defined in §5. `solve_pf` keeps the voltage bounds of the
+  buses.
 - **Start values.** Voltages start at `v_dc_nom`, else at the middle of their
   bounds, to keep the bilinear port equations away from zero voltage.
 - **Per unit.** The DC network has its own voltage base; results are in SI.

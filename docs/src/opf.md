@@ -1059,16 +1059,27 @@ determine the dispatch and a fixed active setpoint is still required. A fixed
 setpoint above the Volt-watt cap is incompatible with the controller; power
 flow does not disable that cap.
 
-`solve_pf` drops operational limits (voltage bounds, line, switch, generator,
+`solve_pf` drops operational limits: AC voltage bounds, line, switch, generator,
 IBR, transformer and `n_winding` winding current limits, line and DC-branch
-power limits). Transformer nameplates (`s_rating` on the two-winding subtypes,
+power limits, line angle-difference windows, and the P/Q bounds of a voltage
+source. The voltage source is the swing of the power flow, so its P and Q are
+results. Transformer nameplates (`s_rating` on the two-winding subtypes,
 the per-winding `s_max` of an `n_winding` transformer) are **reported, not
 imposed**: each capped coil's apparent power `s` and its share `s_max` are in
 the result, and [`solution_check`](@ref) flags a coil above its share as
-`E.SOL.THERMAL_VIOLATION`. Two kinds of limit are **kept**:
+`E.SOL.THERMAL_VIOLATION`. It flags a line angle outside its window as
+`E.SOL.ANGLE_VIOLATION`. It does not assess voltage-source P/Q bounds: compare
+`ps` and `qs` in the result with them yourself.
 
-- voltage-source P/Q bounds;
-- declared IBR `q_min`/`q_max`.
+These limits are **kept**, so a power flow that violates one returns
+`LOCALLY_INFEASIBLE`:
+
+- declared IBR P/Q bounds, including `p_min`/`p_max` of a converter whose DC
+  side sets its active power;
+- the DC-link power range `p_dc_min`/`p_dc_max` of a `dc_link_coupled` IBR;
+- the Volt-watt cap and the minimum power factor of an IBR;
+- `dc_bus` voltage bounds, because equal bounds are a voltage reference and a
+  finite band can supply the reference of an otherwise floating DC group.
 
 The optional study floor `v_floor_pu` (off by default; see
 [Feasibility relaxation](#Feasibility-relaxation)) adds a lower bound on buses
