@@ -811,7 +811,8 @@ end
         # must still finish.
         for bad in (nothing, "20")
             net["wire_data"]["w"]["temperature_ref"] = bad
-            codes = [f.code for f in analyze(net).findings]
+            @test isempty(hits(net, code))
+            codes = [f.code for f in analyze(round_trip(net)).findings]
             @test "E.SCHEMA.TYPE" in codes && !(code in codes)
         end
         delete!(net["wire_data"]["w"], "temperature_ref")
