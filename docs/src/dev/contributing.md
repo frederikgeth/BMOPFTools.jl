@@ -136,12 +136,22 @@ Then run the tests:
 # when the package cannot be loaded, unless BMOPF_REQUIRE_TEST_DEPS=true (as in CI)
 julia --project=test --startup-file=no test/runtests.jl
 
+# the same suite in three processes, as in CI; each needs about 3.5 GB of memory
+julia --project=test --startup-file=no test/run_parallel.jl 3
+
 # one part of the suite: patterns match test-set names and included file names.
 # The setup (imports, helpers) of the other test files is still evaluated.
 julia --project=test --startup-file=no test/run_selected.jl --list
 julia --project=test --startup-file=no test/run_selected.jl opf_warm_start "IBR element"
 
 ```
+
+The parallel run takes its test files from `test/runtests.jl`, so a new file
+needs no other entry. The processes are balanced with the times in
+`test/test_unit_seconds.toml`. If one process regularly finishes much later than
+the others, refresh them with `test/run_parallel.jl --update-times`.
+Top-level helpers of a test file are global to the suite: give them a
+file-specific prefix, so that no other file redefines them.
 
 The DiffOpt, ExaModels and downstream-extension suites each have their own
 environment and their own CI job. Instantiate each one once, as in
