@@ -192,6 +192,13 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
                                          "p2" => _wv_unit("s", ("c", "a"), ll, "l", ("c", "a"), 240))
             @test _wv_bases(_wv_net(bank)).v_base["l"] ≈ 120 rtol=RTOL_IDENTITY
             @test isempty(_wv_bases(_wv_net(bank)).v_base_assumptions)
+            # The center tap stays on its own side of the bank: the primaries
+            # remain sides of the source's three-phase system.
+            context = BMOPFTools._WindingContext(_wv_net(bank))
+            for pair in (["a", "b"], ["b", "c"], ["c", "a"])
+                @test BMOPFTools._coil_factor(context, "s", pair) == (k=sqrt(3.0), basis=:three_phase_pair, assumed=false)
+                @test BMOPFTools._coil_factor(context, "l", pair).k == 2
+            end
             # A 240/208 V three-phase unit on the service puts its phases 120°
             # apart; the bus stays referred to the center tap. Its own secondary
             # is 208/√3 V to neutral.

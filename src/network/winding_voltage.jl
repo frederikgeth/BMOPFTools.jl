@@ -48,11 +48,13 @@ const _BANK_RATIO_RTOL = 0.01
 Nominal angle evidence for pairs of phase conductors, built once per case.
 
 Conductors joined by lines, closed switches and regulators are one `copper` node,
-followed terminal by terminal through the terminal maps. `nodes` also joins what a
-transformer keeps in phase: the phase-to-reference coils of one orientation on one
-core, or on cores excited by the same two conductors, and the sides of an
-open-delta or closed bank of phase-to-phase units that carries three conductors
-across at one voltage ratio. Each of these nodes then collects witnesses,
+followed terminal by terminal through the terminal maps. `in_phase` also joins the
+phase-to-reference coils of one orientation on one core, or on cores excited by
+the same two conductors. `nodes` joins, on top of that, the sides of an open-delta
+or closed bank of phase-to-phase units that carries three conductors across at one
+voltage ratio. Such a bank passes on voltage differences, not a reference, so a
+center tap on one side says nothing about the other: angles about a center tap
+(`opposed`) are kept on `in_phase`, all others (`witnesses`) on `nodes`, each as
 `(device, angle)`:
 
 - the voltage sources give the angles they declare, in one common reference;
@@ -72,6 +74,8 @@ struct _PairEvidence
     copper::_DisjointSets{Tuple{String,String}}
     nodes::_DisjointSets{Tuple{String,String}}
     witnesses::Dict{Tuple{String,String},Dict{Tuple{String,String},Float64}}
+    in_phase::_DisjointSets{Tuple{String,String}}
+    opposed::Dict{Tuple{String,String},Dict{Tuple{String,String},Float64}}
     # Midpoints of two coils in series between a phase and the neutral, as in a
     # zig-zag leg (`_coil_midpoints`). They are never evidence.
     midpoints::Set{Tuple{String,String}}
@@ -215,6 +219,7 @@ function _PairEvidence(ctx::_WindingContext)
             leg!(a, b)
         end
     end
+    in_phase = _DisjointSets{Node}(copy(nodes.parent))
     # Phase-to-phase units between the same two buses reproduce the primary
     # triangle on the secondary when they carry three conductors across one to
     # one at one ratio: two units (open delta) or three (closed delta).
@@ -232,9 +237,14 @@ function _PairEvidence(ctx::_WindingContext)
 
     # Witnesses, on the joined nodes.
     witnesses = Dict{Node,Dict{Tuple{String,String},Float64}}()
-    function witness!(kind, id, node, angle)
-        seen = get!(witnesses, _ds_find!(nodes, node), Dict{Tuple{String,String},Float64}())
+    opposed = Dict{Node,Dict{Tuple{String,String},Float64}}()
+    function witness!(kind, id, node, angle; about=witnesses, sets=nodes)
+        seen = get!(about, _ds_find!(sets, node), Dict{Tuple{String,String},Float64}())
         get!(seen, (kind, id), Float64(angle))
+    end
+    function opposed!(kind, id, one, two)
+        witness!(kind, id, one, 0.0; about=opposed, sets=in_phase)
+        witness!(kind, id, two, pi; about=opposed, sets=in_phase)
     end
     triangle!(kind, id, bus, terminals) =
         foreach((t, a) -> witness!(kind, id, (bus, String(t)), a), terminals, (0.0, -2pi/3, 2pi/3))
@@ -254,8 +264,7 @@ function _PairEvidence(ctx::_WindingContext)
         if subtype == "center_tap" && k == 2
             length(tm) == 3 && tm[1] != tm[3] || continue
             one, two = (bus, String(tm[1])), (bus, String(tm[3]))
-            witness!("$subtype/$k", id, one, 0.0)
-            witness!("$subtype/$k", id, two, pi)
+            opposed!("$subtype/$k", id, one, two)
             leg!(one, two)
         elseif subtype in ("wye_delta", "delta_wye", "n_winding")
             phases = [String(t) for t in tm if isphase(bus, t)]
@@ -264,7 +273,7 @@ function _PairEvidence(ctx::_WindingContext)
     end
     for (key, (plus, minus)) in cores
         (isempty(plus) || isempty(minus)) && continue
-        witness!("core", string(key), first(plus), 0.0); witness!("core", string(key), first(minus), pi)
+        opposed!("core", string(key), first(plus), first(minus))
     end
     for (bus, at_bus) in sides
         length(at_bus) >= 3 || continue
@@ -277,7 +286,7 @@ function _PairEvidence(ctx::_WindingContext)
             isapprox(lo, hi; rtol=_BANK_RATIO_RTOL) && triangle!("triangle", "$bus/$a/$b/$c", bus, (a, b, c))
         end
     end
-    evidence = _PairEvidence(copper, nodes, witnesses, midpoints, legs, Set{Node}())
+    evidence = _PairEvidence(copper, nodes, witnesses, in_phase, opposed, midpoints, legs, Set{Node}())
     for pair in legs
         :three_phase in _witnessed_geometries(evidence, pair...) && union!(evidence.high_leg, pair)
     end
@@ -336,14 +345,15 @@ end
 # Every geometry that a common witness of two conductors gives them.
 function _witnessed_geometries(evidence::_PairEvidence, one, two)
     found = Set{Symbol}()
-    witnessed(node) = get(evidence.witnesses, _ds_find!(evidence.nodes, node), nothing)
-    a, b = witnessed(one), witnessed(two)
-    (a === nothing || b === nothing) && return found
-    for (device, angle) in a
-        haskey(b, device) || continue
-        apart = abs(rem2pi(angle - b[device], RoundNearest)) * 180 / pi
-        push!(found, abs(apart - 120) <= _PHASE_PAIR_ANGLE_TOL_DEG ? :three_phase :
-                     abs(apart - 180) <= _PHASE_PAIR_ANGLE_TOL_DEG ? :split_phase : :other)
+    for (sets, seen) in ((evidence.nodes, evidence.witnesses), (evidence.in_phase, evidence.opposed))
+        a, b = (get(seen, _ds_find!(sets, node), nothing) for node in (one, two))
+        (a === nothing || b === nothing) && continue
+        for (device, angle) in a
+            haskey(b, device) || continue
+            apart = abs(rem2pi(angle - b[device], RoundNearest)) * 180 / pi
+            push!(found, abs(apart - 120) <= _PHASE_PAIR_ANGLE_TOL_DEG ? :three_phase :
+                         abs(apart - 180) <= _PHASE_PAIR_ANGLE_TOL_DEG ? :split_phase : :other)
+        end
     end
     return found
 end
