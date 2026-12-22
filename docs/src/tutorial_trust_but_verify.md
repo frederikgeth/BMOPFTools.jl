@@ -145,10 +145,10 @@ the rectangular voltages and flags redundant fields that disagree. It also
 recomputes three of the checks above from the case: Kirchhoff's current law
 at every reported bus terminal (earthed neutrals and both sides of closed
 switches included), the end currents of every line, and each device's power
-from its voltage and current. For the default generation-cost objective
+from its voltage and current. Transformer winding currents are recomputed in
+the same way. For the default generation-cost objective
 it recomputes the objective from the reported dispatch. It does not recompute
-reported transformer winding currents or the losses, so keep checks like
-those above when those quantities matter.
+the losses, so keep checks like those above when they matter.
 
 ```@example trustverify
 report = profile_solution(feeder(), r)

@@ -170,7 +170,8 @@ end
     for renderer in (BMOPFTools.render_terminal, BMOPFTools.render_markdown)
         io = IOBuffer(); renderer(report,io); output = String(take!(io))
         @test occursin("Radial component estimates (1)",output)
-        @test occursin("Upper-bound estimates (2)",output)
+        @test occursin("No estimate (2)",output)
+        @test count("parallel path",output) >= 2
     end
     cfg = load_config(); cfg["operational"]["feeder_length"]["LV"]["multi_boundary"] = Dict("reach_long_m"=>0.0, "reach_short_m"=>0.0)
     row = _review_chain(_review_reach(_review_profile_fixture(); config=cfg))

@@ -232,7 +232,8 @@ BMOPF conventions:
 - **No slack price** — the imported `voltage_source` is left without a `cost`;
   the [augmentation pass](augmentation.md) supplies one (below).
 
-What is **faithful**: connectivity, phasing, linecode matrices, load models,
+What is **faithful**: connectivity, phasing, linecode matrices,
+[load models](@ref dss-load-models) inside their voltage band,
 transformer neutral grounding, native 3-winding transformer data, and SI
 impedances pass through unchanged. What is **lossy or not yet supported** —
 dynamic regulator control, unsupported auto-transformer representations, and
@@ -799,6 +800,50 @@ The spec distinguishes `SINGLE_PHASE` (any two nodes) from `WYE` (4-terminal
 midpoint return). 2-terminal loads are `SINGLE_PHASE`; PMD has no such
 configuration, so `to_pmd` writes a `SINGLE_PHASE` load as a PMD 2-terminal
 "wye" load.
+
+### [Load models](@id dss-load-models)
+
+`from_dss` maps each OpenDSS load model number to a BMOPF load law. ``v`` is
+the voltage across the load coil in per unit of the load's `kV`: the
+phase-to-neutral value for a two- or three-phase wye load, and `kV` itself for a
+delta or a single-phase load.
+
+| OpenDSS `model` | Law | BMOPF `load.model` | Ledger |
+|---|---|---|---|
+| 1 | constant P and Q | `constant_power` | not listed: PowerIO reports no `model` field for the default |
+| 2 | P and Q follow ``v^2`` | `constant_impedance` | mapped |
+| 3 | constant P, Q follows ``v^2`` | `exponential`, exponents 0 and 2 | mapped |
+| 4 | P follows ``v`` to the power `CVRwatts`, Q to the power `CVRvars` | `exponential` | mapped; a `CVRcurve` is refused |
+| 5 | P and Q follow ``v`` | `constant_current` | mapped |
+| 6 | constant P, fixed Q | `constant_power` | mapped |
+| 7 | constant P, Q of a fixed impedance, so it follows ``v^2`` | `zip`, P = (0, 0, 1) and Q = (1, 0, 0) as (Z, I, P) fractions | mapped |
+| 8 | ZIP with the `ZIPV` fractions | `zip` | mapped when the cutoff voltage in `ZIPV` is 0, otherwise unmapped and blocking |
+
+The [ledger](@ref source-field-ledger) lists a load under `model` only if the
+imported record has the law of its model number. PowerIO 0.12.7 emits model 7 as
+constant power; `from_dss` replaces that with the ZIP law and records the repair
+in `_meta.powerio_intake_repairs`.
+
+The table holds within these limits:
+
+- **Voltage band.** Outside `vminpu` to `vmaxpu`, OpenDSS changes most of these
+  laws to constant impedance. The imported load does not. The thresholds are
+  kept as a [behavior contract](@ref source-field-ledger), except for a load of
+  model 2, 6 or 7 whose deck does not state them. OpenDSS then uses 0.95 and
+  1.05, and the import has no record of it.
+- **ZIPV cutoff.** OpenDSS disconnects a model-8 load when its voltage is between
+  `vlowpu` (0.5 by default) and the cutoff. The imported load stays connected.
+  The ledger reports every positive cutoff, whether or not the load reaches it.
+- **Snapshot.** Models 6 and 7 differ from models 1 and 3 when a load shape or
+  `LoadMult` scales the load: OpenDSS then scales P and leaves Q alone. The
+  import carries the nominal powers and applies no multiplier.
+
+Each model is compared with OpenDSS at source voltages of 0.97 and 1.07 per unit,
+on wye, delta, phase-to-neutral and phase-to-phase loads. The coil voltages are
+then below 0.97 and above 1.03 per unit. Node voltages agree within 0.01 V or
+2e-4 relative, and the P and Q of each load within 6e-4 relative.
+[`to_dss`](@ref) writes the imported model-7 load as `model=8` with a zero
+cutoff, and OpenDSS solves that deck to the same voltages and powers.
 
 ### Transformer impedance bases
 
