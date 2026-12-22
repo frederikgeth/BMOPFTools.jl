@@ -169,7 +169,7 @@ producer states) are recorded under `producer`.
 
 Throws an `ArgumentError` when the result claims a feasible point and a
 primal value is missing or not finite, and when the result already names
-another case than `case`, or names it with another fingerprint method.
+another case than `case`, or names one without this version's fingerprint method.
 """
 function solution_document(result::AbstractDict; case::Union{AbstractDict,Nothing}=nothing,
                            t_index::Integer=1, problem::AbstractString="opf",
@@ -181,10 +181,10 @@ function solution_document(result::AbstractDict; case::Union{AbstractDict,Nothin
         snap = is_timeseries(case) ? get_snapshot(case, t_index) : case
         fingerprint = case_sha256(snap)
         recorded = get(prov, "case_sha256", nothing)
-        method = get(prov, "case_hash_method", nothing)
-        recorded === nothing || method === nothing ||
-            _fingerprint_method_problem(method) === nothing || throw(ArgumentError(
-            _fingerprint_method_problem(method) * "; solve the case again to bind a result to it"))
+        problem = recorded === nothing ? nothing :
+            _fingerprint_method_problem(get(prov, "case_hash_method", nothing))
+        problem === nothing || throw(ArgumentError(
+            "in the result's provenance, $problem; solve the case again to bind a result to it"))
         recorded === nothing || recorded == fingerprint || throw(ArgumentError(
             "the result's provenance names case $recorded, not the case supplied ($fingerprint)"))
         prov["case_sha256"] = fingerprint

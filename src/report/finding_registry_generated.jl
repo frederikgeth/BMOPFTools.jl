@@ -3167,7 +3167,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="SOL",
         catalogue_section="SOL",
         section_title="solution profiling",
-        meaning="The case fingerprint recorded in `result[\"provenance\"][\"case_sha256\"]` differs from the fingerprint of the case passed to `profile_solution` ([`BMOPFTools.case_sha256`](@ref)), or the result was solved for another snapshot. The checks still run against the supplied case; the status of the assessed checks is unchanged. A case and its `write_bmopf` export have the same fingerprint.",
+        meaning="The case fingerprint recorded in `result[\"provenance\"][\"case_sha256\"]` differs from the fingerprint of the case passed to `profile_solution` ([`BMOPFTools.case_sha256`](@ref)), or the result was solved for another snapshot. The checks still run against the supplied case; the status of the assessed checks is unchanged. A case read with `parse_bmopf` or `from_dss` and its default `write_bmopf` export have the same fingerprint.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

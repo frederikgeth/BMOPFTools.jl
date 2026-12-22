@@ -73,6 +73,16 @@ end
                 @test fp(cf_reload(net)) == fp(net)
             end
         end
+        # A set is stored in its iteration order, so only the round trip is
+        # checked. Ten elements: a copied set often iterates in another order.
+        for k in 1:20
+            net = cf_memory(Set("element_$(k)_$i" for i in 1:10))
+            @test fp(cf_reload(net)) == fp(net)
+        end
+        # BigFloat values outside the Float64 range round to 0 when stored, or
+        # hash as Inf; neither may throw after a solve.
+        @test fp(cf_memory(big"1e-400")) == fp(cf_parsed("0"))
+        @test fp(cf_memory(big"1e400")) == fp(cf_memory(Inf))
         # Date-times: the stored text is the writer's choice, so only the
         # round trip is checked.
         for value in (Dates.Date(2026, 1, 2), Dates.DateTime(2026, 1, 2))
@@ -103,6 +113,11 @@ end
         before = deepcopy(legacy)
         @test fp(legacy) == fp(current) == fp(cf_reload(legacy))
         @test legacy == before      # the caller's dict is not normalized
+        # A legacy field in a narrow float: `r_series` is moved to a winding
+        # by the parser, which must read the stored decimal.
+        lumped(x) = (net = cf_parsed(nothing); net["transformer"] = Dict{String,Any}(
+            "wye_delta" => Dict{String,Any}("t" => Dict{String,Any}("r_series" => x))); net)
+        @test fp(lumped(0.1f0)) == fp(lumped(0.1)) == fp(cf_reload(lumped(0.1f0)))
         # Numeric terminals in a file mean 1, 2, 3 and neutral.
         numeric(names) = """{"bus":{"b":{"terminal_names":$names}}}"""
         parsed = parse_bmopf(numeric("[1,2,3,4]"); from_string=true)
@@ -115,6 +130,21 @@ end
         @test fp(raw) == fp(parsed)
         @test isempty(cf_reload(raw)["terminal_conventions"]["neutral"])
         @test fp(cf_reload(raw)) != fp(raw)
+    end
+
+    @testset "neutral_terminal counts only where it is not derived" begin
+        # "n" is the neutral by name; "1" as neutral is another circuit.
+        bus(net) = net["bus"]["b"]
+        plain, derived, other, none = (cf_parsed(nothing) for _ in 1:4)
+        bus(derived)["neutral_terminal"] = "n"
+        bus(other)["neutral_terminal"] = "1"
+        bus(none)["neutral_terminal"] = nothing     # declares no neutral
+        @test fp(derived) == fp(plain)
+        @test allunique(fp.((plain, other, none)))
+        # With declared roles the parser stamps the field itself.
+        declared = cf_reload(plain)
+        @test bus(declared)["neutral_terminal"] == "n"
+        @test fp(declared) == fp(plain)
     end
 
     @testset "the hashed text belongs to the method string" begin
@@ -164,6 +194,10 @@ end
         # reported as another case.
         result["provenance"]["case_sha256"] = "0"^64
         @test names_both(() -> solution_document(result; case=net))
+        # No recorded method is said to be that, not to be another case.
+        unnamed = deepcopy(result)
+        delete!(unnamed["provenance"], "case_hash_method")
+        @test_throws "no method is recorded" solution_document(unnamed; case=net)
         report = profile_solution(net, result)
         binding = report.results[:verdict]["case_binding"]
         @test binding["status"] == "unbound"

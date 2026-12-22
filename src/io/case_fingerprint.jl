@@ -12,17 +12,18 @@
 #            `parse_bmopf` reads the JSON number `-0.0` as the integer 0;
 #            NaN and ±Inf by name (`write_bmopf` refuses them)
 #   string   length-prefixed, so no escaping is needed
-#   literal  `true`, `false`, `null` (`nothing` and `missing`)
-#   other    the JSON value that `write_bmopf` stores for it
+#   literal  `true`, `false`, `null`
 #
-# The fingerprint is taken of the case as `parse_bmopf` returns it:
+# The fingerprint is taken of the case as `parse_bmopf` would return it:
 #
 #   - the top-level `meta` block (source, license, export time) and the
 #     top-level tool-private `_meta` block are left out;
-#   - legacy fields and numeric terminal names are normalized first, on a
-#     copy, as `parse_bmopf` and every solve do;
-#   - the bus field `neutral_terminal`, which the parser derives and
-#     `write_bmopf` strips, is left out;
+#   - every value is first replaced by the JSON value it is stored as, on a
+#     copy, and then legacy fields and numeric terminal names are normalized
+#     as `parse_bmopf` does;
+#   - the bus field `neutral_terminal`, which `write_bmopf` strips, is left out
+#     where it is the neutral the terminal names and roles already give. A
+#     field that says otherwise changes what a solve does, so it is hashed;
 #   - `terminal_conventions` is the explicit block `write_bmopf` writes,
 #     including the roles it infers for a case that declared none.
 #
@@ -46,76 +47,90 @@ end
 # Layout version of the result dictionary (`result["provenance"]["format"]`).
 const _RESULT_FORMAT = "BMOPFTools.opf_result/1"
 
+# Hash text of a value made by `_json_value`.
 function _fingerprint_write(io::IO, value)
-    if value === nothing || value === missing
+    if value === nothing
         write(io, "null")
     elseif value isa Bool
         write(io, value ? "true" : "false")
     elseif value isa Real
-        write(io, 'n', repr(_fingerprint_float(value)), ';')
-    elseif value isa Union{AbstractString,Symbol,AbstractChar}
-        text = string(value)
-        write(io, 's', string(ncodeunits(text)), ':', text)
+        write(io, 'n', repr(Float64(value)), ';')
     elseif value isa AbstractDict
-        entries = sort!([(string(k), v) for (k, v) in value];
-                        by=entry -> codeunits(entry[1]))
         write(io, '{')
-        for (key, item) in entries
+        for key in sort!(collect(keys(value)); by=codeunits)
             _fingerprint_write(io, key)
-            _fingerprint_write(io, item)
+            _fingerprint_write(io, value[key])
         end
         write(io, '}')
-    elseif value isa Union{AbstractVector,Tuple}
+    elseif value isa AbstractVector
         write(io, '[')
         foreach(item -> _fingerprint_write(io, item), value)
         write(io, ']')
     else
-        _fingerprint_write(io, _json_value(value))
+        write(io, 's', string(ncodeunits(value)), ':', value)
     end
     return io
 end
 
-# The Float64 a stored number reads back as. The writer prints a float of
-# another width as the shortest decimal of its own type, so `0.1f0` is stored as
-# 0.1, which is not `Float64(0.1f0)`.
-function _fingerprint_float(value::Real)::Float64
-    x = value isa AbstractFloat && !(value isa Float64) ?
-        parse(Float64, string(value)) : Float64(value)
-    return iszero(x) ? 0.0 : x
+# The value `write_bmopf` → `parse_bmopf` gives back for `value`, as a
+# `Dict{String,Any}`, `Vector{Any}`, `String`, number, `Bool` or `nothing`.
+# Nothing is shared with `value`.
+function _json_value(value)
+    value === nothing || value === missing ? nothing :
+    value isa Bool ? value :
+    value isa Real ? _json_real(value) :
+    value isa Union{AbstractString,Symbol,AbstractChar} ? String(string(value)) :
+    value isa AbstractDict ? Dict{String,Any}(string(k) => _json_value(v) for (k, v) in value) :
+    value isa Union{AbstractVector,Tuple} ? Any[_json_value(v) for v in value] :
+    _json_value_of_other(value)
 end
 
-# Any other value (a matrix, set, named tuple, date, ...) as the JSON value it
-# is stored as; as text when it has no JSON form.
-function _json_value(value)
-    try
-        return JSON3.read(JSON3.write(value; allow_inf=true); allow_inf=true)
+# The writer prints a narrow float as the shortest decimal of its own type, so
+# `0.1f0` is stored as 0.1, which is not `Float64(0.1f0)`. The reader returns
+# a number with an integral value as an integer, which also drops the sign of
+# zero; past 2^53 the two types hash alike and the float is kept.
+function _json_real(value::Real)
+    value isa Integer && return value
+    x = value isa Union{Float16,Float32} ? parse(Float64, string(value)) : Float64(value)
+    return isinteger(x) && abs(x) <= 2.0^53 ? Int64(x) : x
+end
+
+# A matrix, set, named tuple, date, ...: through the JSON writer, or as text
+# when it has no JSON form.
+function _json_value_of_other(value)
+    stored = try
+        JSON3.read(JSON3.write(value; allow_inf=true); allow_inf=true)
     catch err
         err isa InterruptException && rethrow()
-        return string(value)
+        string(value)
     end
+    return _json_value(stored)
 end
 
 """
     BMOPFTools.case_sha256(net) -> String
 
-SHA-256 fingerprint (64 hex digits) of a case's JSON content, taken of the
-case as [`parse_bmopf`](@ref) returns it after [`write_bmopf`](@ref), without
-the descriptive `meta` block. The case passed to a solve and the same case
-written and parsed again have the same fingerprint, whatever the container and
-number types; negative zero counts as zero. A solve records the fingerprint of
-the snapshot it solved in `result["provenance"]["case_sha256"]`, with the
-method that made it in `case_hash_method`, and [`profile_solution`](@ref)
-compares it with the case it is given. Fingerprints made with different
-methods cannot be compared.
+SHA-256 fingerprint (64 hex digits) of a case's JSON content, without the
+descriptive `meta` block. A case that [`parse_bmopf`](@ref) or
+[`from_dss`](@ref) returned keeps its fingerprint when it is written with
+[`write_bmopf`](@ref) (with its default options) and parsed again, whatever the
+container and number types; negative zero counts as zero. A solve records the
+fingerprint of the snapshot it solved in
+`result["provenance"]["case_sha256"]`, with the method that made it in
+`case_hash_method`, and [`profile_solution`](@ref) compares it with the case it
+is given. Fingerprints made with different methods cannot be compared.
 
-One kind of case is outside this rule: an in-memory dict with numeric terminal
-names (`[1, 2, 3, 4]`) and no `terminal_conventions`. `parse_bmopf` and the
-solves read terminal 4 as the neutral, but `write_bmopf` stores such a dict with
-4 as a phase, so the stored case is a different one. Parse it before use.
+`write_bmopf` changes some dicts built by hand, and then the stored case is
+another case with another fingerprint. It loses the neutral of a dict without
+`terminal_conventions` whose terminal names are numbers or whose bus records
+have `Symbol` keys, and a `neutral_terminal` that differs from the neutral the
+terminal names and roles give. A time-series case with `Float32` data can also
+change, because a snapshot scales the values before they are hashed. Pass such
+a dict through `write_bmopf` and `parse_bmopf` before you solve it.
 
-Equal fingerprints mean equal case content. Different fingerprints mean that
-some field differs, including a field that no equation reads, such as a name
-or a coordinate.
+Equal fingerprints mean equal case content, as `parse_bmopf` reads it.
+Different fingerprints mean that some field differs, including a field that no
+equation reads, such as a name or a coordinate.
 """
 function case_sha256(net::AbstractDict)::String
     io = IOBuffer()
@@ -124,25 +139,39 @@ function case_sha256(net::AbstractDict)::String
 end
 
 function _fingerprint_case(net::AbstractDict)
-    content = Dict{String,Any}(string(k) => v for (k, v) in net if !(string(k) in ("meta", "_meta")))
+    content = Dict{Any,Any}(k => v for (k, v) in net if !(string(k) in ("meta", "_meta")))
     # A case that cannot be normalized cannot be parsed or solved either; it is
     # hashed as it stands, and other checks report the problem.
     case = try
-        _normalize_bmopf!(_copy_for_normalization(content))
+        _normalize_bmopf!(_json_value(content))
     catch err
         err isa InterruptException && rethrow()
-        _copy_for_normalization(content)
+        _json_value(content)
     end
     delete!(case, "_meta")
-    buses = get(case, "bus", nothing)
-    buses isa Dict && (case["bus"] = _strip_derived_bus_fields(buses; include_coordinates=true))
     # A case whose terminal roles cannot be resolved keeps its own block.
     roles = try
-        _terminal_conventions_dict(case)
+        _terminal_roles(case)
     catch err
         err isa InterruptException && rethrow()
         nothing
     end
-    roles === nothing || (case["terminal_conventions"] = roles)
+    buses = get(case, "bus", nothing)
+    if buses isa Dict
+        for bus in values(buses)
+            bus isa Dict && _drop_derived_neutral!(bus, roles)
+        end
+    end
+    roles === nothing || (case["terminal_conventions"] = _terminal_conventions_dict(case))
     return case
+end
+
+function _drop_derived_neutral!(bus::Dict, roles)
+    haskey(bus, "neutral_terminal") || return bus
+    names = get(bus, "terminal_names", nothing)
+    names isa AbstractVector || (names = Any[])
+    derived = roles === nothing || roles.inferred ? _neutral_terminal(names) :
+        _neutral_terminal(names, roles.neutral)
+    bus["neutral_terminal"] == derived && delete!(bus, "neutral_terminal")
+    return bus
 end

@@ -213,21 +213,24 @@ it with the case it is given and reports `case_binding` as `matched` or
 `read_solution(path; case = net)` refuses a file whose fingerprint differs
 from that of `net`, with an `ArgumentError`.
 
-The fingerprint covers the case content without its `meta` block. It is the
-same before and after a case is written with [`write_bmopf`](@ref) and read
-with [`parse_bmopf`](@ref): key order, number types (`1` and `1.0`) and the sign
-of zero do not count, and terminal roles that the case leaves out are filled in
-first, as `write_bmopf` does. The exception is a dictionary built in memory with
-numeric terminal names and no `terminal_conventions`, which `write_bmopf` stores
-without its neutral; see [`BMOPFTools.case_sha256`](@ref).
+The fingerprint covers the case content without its `meta` block. A case from
+[`parse_bmopf`](@ref) or [`from_dss`](@ref) keeps its fingerprint when it is
+written with [`write_bmopf`](@ref) and read again: key order, number types (`1`
+and `1.0`) and the sign of zero do not count, and terminal roles that the case
+leaves out are filled in first, as `write_bmopf` does. Writing with
+`include_coordinates = false` removes content and changes the fingerprint.
+[`BMOPFTools.case_sha256`](@ref) lists the dictionaries built by hand that
+`write_bmopf` stores as another case.
 
 `hash_method` names the rule that made the fingerprint, and its number changes
 whenever the same case can hash differently. Only fingerprints made with the
 same method are compared. For a file with another method,
 `read_solution(path; case = net)` throws an `ArgumentError` that names both
 methods, and `profile_solution` reports `case_binding` as `unbound` with the
-same reason and raises no finding. The file still reads without `case`; solve
-the case again to bind a solution to it.
+same reason and raises no `W.SOL.CASE_MISMATCH`. A global bound in such a file
+is not used (`W.SOL.GLOBAL_BOUND_REJECTED`), because the case it was computed on
+cannot be checked. The file still reads without `case`; solve the case again
+to bind a solution to it.
 
 ## What a checked file establishes
 
