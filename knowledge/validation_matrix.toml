@@ -2518,9 +2518,9 @@ testsets = [
   "zone without a voltage reference: pair prices only",
   "zone without a voltage reference: referenced zones stay assessed",
 ]
-observable = "active and reactive price between two terminals of an unearthed delta island behind a wye-delta transformer, from three start points in per unit and one in SI, against the closed form of a balanced load behind the per-phase impedance; ports to earth indeterminate there, and assessed at the closed-form pair price with line capacitance to earth or with one corner earthed"
+observable = "active and reactive price between two terminals of an unearthed delta island behind a wye-delta transformer, from three start points in per unit and one in SI, against the closed form of a balanced load behind the per-phase impedance; ports to earth indeterminate there, and assessed at the closed-form pair price with line capacitance to earth, with one corner earthed, or behind a star winding built from phase to earth"
 unit = "currency/kWh, currency/kvarh"
-threshold = "1e-6 relative (ZONE_PRICE_RTOL)"
+threshold = "1e-6 relative (ZONE_PRICE_RTOL); 1e-5 relative on the price to earth with line capacitance in SI (ZONE_WEAK_EARTH_RTOL)"
 
 [[row.evidence.check]]
 test = "test/marginal_price_tests.jl"

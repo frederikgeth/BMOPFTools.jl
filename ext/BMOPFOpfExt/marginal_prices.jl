@@ -130,10 +130,9 @@ function _inapplicable_price_report(status, objective_kind, reason)
     return BMOPFTools.OpfMarginalPriceReport(
         :inapplicable, reason, string(status), objective_kind,
         Dict{Tuple{String,String},ComplexF64}(),
-        Dict{Tuple{String,String},String}(),
         Dict{Tuple{String,String},Float64}(), BMOPFTools.OpfPortPrice[],
         Dict{String,Any}(), Dict{String,Any}(), copy(_NO_DECOMPOSITION),
-        [finding])
+        [finding], Dict{Tuple{String,String},String}())
 end
 
 function _probe_ports(ports)
@@ -332,6 +331,13 @@ function _opf_marginal_prices(ctx::OpfContext;
     # Whether their power matters is decided once every port is read.
     omitted = Dict{String,Any}[]
     unpriced_in_zone = zeros(Int, length(floating.zones))
+    ledger = get(ctx.extension_state, _PORT_LEDGER_KEY, nothing)
+    live_coils = _live_dispatch_coils(isempty(floating.zones) ? nothing : ledger,
+        port -> (voltage(port.bus, port.terminal_from) -
+                 (port.terminal_to === nothing ? 0.0 :
+                  voltage(port.bus, port.terminal_to))) *
+                complex(JuMP.value(port.cr), -JuMP.value(port.ci)) *
+                current_scale(port.bus))
 
     function unpriced_port!(kind, id, coil, bus, t_from, t_to, u, p, q, device,
                             reason)
@@ -395,13 +401,16 @@ function _opf_marginal_prices(ctx::OpfContext;
         end
         zone = _zone_of(floating, bus, t_from)
         zone_to = _zone_of(floating, bus, t_to)
-        if zone !== zone_to
+        reference = get(bus_reference, (bus, zone), 0.0)
+        if zone !== zone_to && (kind, id, coil) in live_coils
+            # A dispatched coil prices its own port, so its voltage counts too.
+            reference = max(reference, get(bus_reference, (bus, zone_to), 0.0), abs(u))
+        elseif zone !== zone_to
             # The two ends do not share the undetermined constant.
             foreach(k -> k === nothing || (unpriced_in_zone[k] += 1), (zone, zone_to))
             return unpriced_port!(kind, id, coil, bus, t_from, t_to, u, p, q,
                 device, zone_reasons[something(zone, zone_to)])
         end
-        reference = get(bus_reference, (bus, zone), 0.0)
         (abs(u) > min_port_voltage * reference && reference > 0.0) ||
             return small_port!(kind, id, coil, bus, t_from, t_to, u, reference,
                                p, q, device)
@@ -464,7 +473,6 @@ function _opf_marginal_prices(ctx::OpfContext;
         return
     end
 
-    ledger = get(ctx.extension_state, _PORT_LEDGER_KEY, nothing)
     if ledger !== nothing
         union!(converters, (port.id for port in values(ledger)
                             if port.kind == :dc_converter))
@@ -492,9 +500,11 @@ function _opf_marginal_prices(ctx::OpfContext;
         length(zone) > 1 || unpriced_in_zone[k] > 0 || continue
         push!(findings, _price_finding(BMOPFTools.INFO,
             "I.PRICE.UNREFERENCED_ZONE",
-            "Prices to earth are undefined in the zone holding " *
-            "$(_zone_label(zone)): no element of the model fixes its voltage to " *
-            "earth. Only prices between two of its terminals are reported.";
+            "Prices to earth are not established in the zone holding " *
+            "$(_zone_label(zone)): no equation of the model fixes its voltage " *
+            "to earth. Prices between two of its terminals are reported. For " *
+            "prices to earth, model the zone's earthing or its capacitance to " *
+            "earth.";
             component_type=:bus, component_id=first(zone)[1],
             detail=Dict{String,Any}(
                 "terminals" => ["$bus.$t" for (bus, t) in first(zone, 20)],
@@ -600,9 +610,9 @@ function _opf_marginal_prices(ctx::OpfContext;
         isempty(reasons) ? "assessed" : "indeterminate")
     return BMOPFTools.OpfMarginalPriceReport(
         isempty(reasons) ? :assessed : :indeterminate, join(reasons, "; "),
-        string(status), objective_kind, node_duals, indeterminate_node_duals,
-        dc_node_duals, port_prices,
-        settlement, self_checks, decomposition, findings)
+        string(status), objective_kind, node_duals, dc_node_duals, port_prices,
+        settlement, self_checks, decomposition, findings,
+        indeterminate_node_duals)
 end
 
 # Result-dict form used by `solve_opf(...; marginal_prices=true)`. Everything is

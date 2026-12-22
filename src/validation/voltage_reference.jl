@@ -238,7 +238,10 @@ end
 #
 # A record the rules cannot read is not a reason to report a floating
 # conductor: all its terminals are then tied together.
-function _reference_ibrs!(ev, net, engine_neutrals)
+#
+# With `fixed_only`, a coil whose power is free ties nothing (see
+# `_reference_evidence`).
+function _reference_ibrs!(ev, net, engine_neutrals; fixed_only::Bool=false)
     profiles = _ref_table(net, "control_profile")
     minimum_pf = try
         first(_power_factor_config_check!(net, Finding[]))
@@ -263,6 +266,7 @@ function _reference_ibrs!(ev, net, engine_neutrals)
         states = _ibr_coil_states(rules)
         for (k, (positive, reference)) in enumerate(rules.coils)
             states[k] === :zero && continue
+            fixed_only && states[k] !== :fixed && continue
             if reference === nothing
                 states[k] === :fixed && _ref_earth!(ev, b, positive)
             else
@@ -313,8 +317,10 @@ end
 
 _reference_loads!(ev, net, engine_neutrals) =
     _reference_coil_elements!(ev, net, "load", _load_coil_active, _load_coil_active, engine_neutrals)
-_reference_generators!(ev, net, engine_neutrals) =
-    _reference_coil_elements!(ev, net, "generator", _generator_coil_active, _generator_coil_pins, engine_neutrals)
+_reference_generators!(ev, net, engine_neutrals; fixed_only::Bool=false) =
+    _reference_coil_elements!(ev, net, "generator",
+        fixed_only ? _generator_coil_pins : _generator_coil_active,
+        _generator_coil_pins, engine_neutrals)
 
 # Only what the admittance matrix couples is tied: a nonzero entry
 # between two terminals, and a nonzero row sum to earth. Listing a
@@ -356,10 +362,53 @@ function _reference_transformers!(ev, net)
     end
 end
 
+# Whether the coils of one winding are built between a phase and earth: a star
+# winding with no neutral in its map, read as `_xfmr_winding_pairs` and
+# `_nw_phase_terminals` read it for the solver.
+function _winding_returns_to_earth(record, endpoint, neutral_labels)
+    map = String.(endpoint.map)
+    subtype = record.subtype
+    if subtype in WINDING_LIST_SUBTYPES
+        uppercase(string(get(endpoint.raw, "configuration", "WYE"))) == "DELTA" && return false
+        return _nw_phase_terminals(map)[2] === nothing
+    end
+    star = subtype in ("single_phase", "single_phase_autotransformer") ||
+        (subtype == "wye_delta" && endpoint.side == "from") ||
+        (subtype == "delta_wye" && endpoint.side == "to")
+    star || return false
+    return any(pair -> pair[2] === nothing, _xfmr_winding_pairs(map, neutral_labels))
+end
+
+# A coil between a phase and earth has the voltage of the opposite coil, up to
+# the leakage drop. An opposite coil between two terminals fixes it. If every
+# winding of the unit returns to earth, their zones share one voltage to earth.
+function _reference_earth_return_windings!(ev, net, engine_neutrals)
+    engine_neutrals === nothing && return
+    for record in _connection_records(net)
+        record.kind == "transformer" || continue
+        ends = _connection_endpoints(record)
+        all(e -> e.bus isa AbstractString && _ref_strings(e.map) && !isempty(e.map), ends) || continue
+        returns = [_winding_returns_to_earth(record, e, engine_neutrals) for e in ends]
+        any(returns) || continue
+        nodes = [_ref_node(e.bus, first(e.map)) for (e, r) in zip(ends, returns) if r]
+        if all(returns)
+            foreach(n -> _ref_tie!(ev, nodes[1], n), nodes)
+        else
+            foreach(n -> _ref_earth!(ev, n...), nodes)
+        end
+    end
+end
+
 # ── The one source of voltage-reference evidence ─────────────────────────────
 
 # Every tie and every earth the elements of `net` stamp.
-function _reference_evidence(net)
+#
+# `for_multipliers` answers a stricter question, which marginal prices ask: is
+# the voltage to earth, and with it the KCL dual, fixed by equations rather than
+# by the dispatch? A generator or IBR coil with free power then ties nothing,
+# since its output absorbs a common shift. The star windings that the solver
+# builds against earth are read only there.
+function _reference_evidence(net; for_multipliers::Bool=false)
     ev = _ReferenceEvidence()
     engine_neutrals = try _neutral_labels(net) catch; nothing end
     _reference_buses!(ev, net)
@@ -367,11 +416,12 @@ function _reference_evidence(net)
     _reference_lines!(ev, net)
     _reference_switches!(ev, net)
     _reference_capacitors!(ev, net)
-    _reference_ibrs!(ev, net, engine_neutrals)
+    _reference_ibrs!(ev, net, engine_neutrals; fixed_only=for_multipliers)
     _reference_loads!(ev, net, engine_neutrals)
-    _reference_generators!(ev, net, engine_neutrals)
+    _reference_generators!(ev, net, engine_neutrals; fixed_only=for_multipliers)
     _reference_shunts!(ev, net)
     _reference_transformers!(ev, net)
+    for_multipliers && _reference_earth_return_windings!(ev, net, engine_neutrals)
     ev
 end
 

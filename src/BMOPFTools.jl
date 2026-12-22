@@ -3751,10 +3751,6 @@ Result of [`opf_marginal_prices`](@ref).
 - `node_duals` — `(bus, terminal) => μ`, the complex KCL dual in objective
   units per hour per ampere withdrawn. This is the primitive; port prices are
   derived from it.
-- `indeterminate_node_duals` — `(bus, terminal) => reason` for every entry of
-  `node_duals` whose value is not defined on its own, because the terminal's
-  zone has no voltage reference. Differences between such duals of one zone are
-  defined.
 - `dc_node_duals` — `(dc_bus, terminal) => μ`, the real KCL dual of the DC
   network in the same unit.
 - `port_prices` — one [`OpfPortPrice`](@ref) per device coil, DC port and
@@ -3777,6 +3773,9 @@ Result of [`opf_marginal_prices`](@ref).
   `"indeterminate"` with a `"reason"`), what was held, the reference energy
   price, and the residuals of the decomposition.
 - `findings` — stable `PRICE` Finding codes.
+- `indeterminate_node_duals` — `(bus, terminal) => reason` for every entry of
+  `node_duals` whose value is not established on its own, because the terminal's
+  zone has no voltage reference. Differences between such duals of one zone are.
 
 A report that is `:inapplicable` carries no prices. A report that is
 `:indeterminate` carries the prices that were read together with the Finding
@@ -3788,13 +3787,13 @@ struct OpfMarginalPriceReport
     termination_status::String
     objective_kind::Symbol
     node_duals::Dict{Tuple{String,String},ComplexF64}
-    indeterminate_node_duals::Dict{Tuple{String,String},String}
     dc_node_duals::Dict{Tuple{String,String},Float64}
     port_prices::Vector{OpfPortPrice}
     settlement::Dict{String,Any}
     self_checks::Dict{String,Any}
     decomposition::Dict{String,Any}
     findings::Vector{Finding}
+    indeterminate_node_duals::Dict{Tuple{String,String},String}
 end
 
 """
@@ -3893,13 +3892,14 @@ declared, or a self-check fails. Prices describe the selected local solution
 of a nonconvex problem.
 
 A single port is `:indeterminate`, with the report unaffected, when its voltage
-is too small, or when it ends at earth or in another zone and no element fixes
-the voltage of its zone to earth, as in an unearthed delta island. In such a
-zone the KCL duals and the voltages are defined only up to a common constant,
-so a price to earth does not exist. `I.PRICE.UNREFERENCED_ZONE` names each zone,
-and `indeterminate_node_duals` lists its duals. Ports between two terminals of
-the zone are assessed. The zones are found from the network data and the KCL
-rows, without a factorization.
+is too small, or when it ends at earth or in another zone and no equation fixes
+the voltage of its zone to earth, as in an unearthed delta island. The KCL duals
+and the voltages of such a zone can carry a common constant that the solution
+does not determine. `I.PRICE.UNREFERENCED_ZONE` names each zone, and
+`indeterminate_node_duals` lists its duals. Ports between two terminals of the
+zone are assessed, as is the port of a generator or IBR coil that carries
+current between the zone and earth. The zones are found from the network data
+and the KCL rows, without a factorization.
 
 `:assessed` means these checks passed; it does not
 prove that a price is a two-sided derivative. Where a limit starts or stops

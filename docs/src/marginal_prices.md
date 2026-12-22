@@ -55,8 +55,9 @@ prices the report prints. Without it, a price recomputed from the exported
 duals comes out 1000 times too small. Earth has ``\mu = 0`` and
 ``U = 0``, so a port to earth is the per-phase nodal price of a three-wire
 model, provided that the model fixes the voltage of that zone to earth (see
-[Zones without a voltage reference](@ref price-floating-zones)). A phase-to-neutral port, a phase-to-phase port and each coil of a delta
-device are the same expression with different terminals.
+[Zones without a voltage reference](@ref price-floating-zones)). A
+phase-to-neutral port, a phase-to-phase port and each coil of a delta device are
+the same expression with different terminals.
 
 For a load, the expression is also the stationarity condition of the coil
 current, so it equals the dual of the load's own `P = Re(U I*)` row.
@@ -82,16 +83,25 @@ terminals of the zone, and hence every delta coil, has a price and is
 `I.PRICE.UNREFERENCED_ZONE` reports each such zone, and
 `indeterminate_node_duals` lists the duals concerned.
 
-What fixes a zone is an earthed terminal, a voltage source, a shunt or a line
-shunt admittance to earth, a transformer neutral impedance, or a load or a
-generator of given nonzero power between a terminal and earth. A generator
-between the zone and earth whose output is free does not: a common shift of the
-voltages is absorbed by its output. The port of such a generator is
-`indeterminate` as well. This is conservative, since limits or costs can still
-determine that voltage at the solution. The zones are found from the network
-data. A current added with [`add_terminal_injection!`](@ref) is not in the data;
-it is taken as a path to earth when the summed KCL rows of the zone retain
-it. No rank is computed.
+The voltage of a zone to earth is fixed by an earthed terminal, a voltage
+source, a shunt or a line shunt admittance to earth, a transformer neutral
+impedance, a load of nonzero power, or a generator of given nonzero power,
+between a terminal and earth. A star winding with no neutral in its map is built
+from phase to earth and fixes it too, unless every winding of the unit is built
+so and the zones behind the others are not fixed either. A generator or IBR between the zone and
+earth whose power is free does not, whether it returns through earth or an
+earthed neutral conductor: a common shift of the voltages is absorbed by its
+output. Costs or active limits may still determine the voltage at the solution.
+The report does not establish that, and leaves the zone's prices to earth
+`indeterminate`. The one exception is the port of a generator or IBR coil that
+carries current (more than 10⁻⁴ of the largest device power): the coil's own
+marginal cost and active limits set its price, so it is `assessed`.
+
+The zones are found from the network data, and no rank is computed. A current
+added with [`add_terminal_injection!`](@ref) is not in the data. If it is
+written in the terminal voltages, such as a resistance to earth, the KCL rows
+show whether it fixes the zone. If it is a variable of its own, the zone stays
+`indeterminate`.
 
 ### What to expect
 
@@ -332,7 +342,7 @@ unaffected.
 | Field | Meaning |
 |---|---|
 | `node_duals` | ``\mu`` per `(bus, terminal)`, in objective units per hour per ampere withdrawn. The primitive from which every price is derived. It is the [`opf_physical_dual`](@ref) of the terminal's `kcl_r` and `kcl_i` rows, read through the same conversion as every other dual. |
-| `indeterminate_node_duals` | The reason, per `(bus, terminal)`, for each entry of `node_duals` that is defined only up to a constant common to its [zone](@ref price-floating-zones). In the result dictionary, the `status` and `reason` of each `node_dual` entry say the same. [`opf_physical_duals`](@ref) does not mark its `kcl_r` and `kcl_i` rows. |
+| `indeterminate_node_duals` | The reason, per `(bus, terminal)`, for each entry of `node_duals` that is established only up to a constant common to its [zone](@ref price-floating-zones). In the result dictionary, the `status` and `reason` of each `node_dual` entry say the same. [`opf_physical_duals`](@ref) does not mark its `kcl_r` and `kcl_i` rows. |
 | `dc_node_duals` | The real KCL dual per `(dc_bus, terminal)` of the DC network, in the same unit. |
 | `port_prices` | One [`OpfPortPrice`](@ref) per device coil, DC port and probe port: prices per kWh and per kvarh, port voltage in volts, the power withdrawn in W and var (negative for an injecting device), and the `reason` for a port without a price. |
 | `settlement` | Per hour, over assessed device ports: `payments` by loads, `revenues` of sources, generators and IBRs, and their difference `surplus`. A converter on the DC network has a port on each side, both inside the network being priced; their net is `converter_net` and is in neither total. `status` is `complete` or `incomplete`; `omitted_ports` lists the device ports that carry power but have no price, with their power. |
@@ -368,7 +378,7 @@ completeness. Completeness is separate from the status of the prices.
 | `inapplicable` | The model is not solved to a locally optimal point, the solver returned no duals, the model has no objective, or it has discrete variables. No prices are returned. |
 | `indeterminate` | The solver stopped at an almost-optimal point, an active inequality has a vanishing multiplier, a blocking differentiability annotation is declared, or a self-check failed. Prices are returned with the Finding that explains the doubt. |
 | port `indeterminate` | The port voltage is below `min_port_voltage` times the largest terminal voltage at the bus. |
-| port `indeterminate` | The port joins a [zone without a voltage reference](@ref price-floating-zones) to earth or to another zone. Inside such a zone, `min_port_voltage` is taken against the largest voltage between two of its terminals at the bus. |
+| port `indeterminate` | The port joins a [zone without a voltage reference](@ref price-floating-zones) to earth or to another zone, and is not a generator or IBR coil that carries current. Inside such a zone, `min_port_voltage` is taken against the largest voltage between two of its terminals at the bus. |
 
 A vanishing multiplier on an active limit is a warning about sensitivity. The
 solution may sit where the limit starts or stops binding, where a price can
@@ -449,7 +459,8 @@ thresholds.
 
 - Prices are local: they describe the solution the solver returned.
 - Device coils built by a custom device builder are not listed; price them
-  with a probe port.
+  with a probe port. The check for a zone without a voltage reference reads the
+  record of such a device in the network data, not what the builder stamped.
 - Probe ports are AC only.
 - The check for a zone without a voltage reference covers the AC network. On a
   DC network with no reference, a port to earth is not marked.
