@@ -125,13 +125,12 @@ function _margin_monitors(eq::FrozenDispatchEquilibrium, net::Dict{String,Any};
     mons, n_unassessed, n_xfmr_unassessed, n_coil_unassessed
 end
 
-# Transformer terminal currents against i_max_from / i_max_to, from the
-# primitive admittance with the taps the equilibrium uses (`xfmr_net`, the
-# projected network). The OPF reports and limits one current per terminal of
-# the map on wye_delta, delta_wye and center_tap units and one per winding pair
-# on single_phase units, there the current of the pair's first terminal;
-# autotransformers, open-delta regulators and n-winding units report winding
-# currents that are not terminal currents and are counted as unassessed.
+# Transformer winding currents against i_max_from / i_max_to, from the winding
+# equations the solution profile checks ratings with (`_xfmr_windings`), at the
+# taps the equilibrium uses (`xfmr_net`, the projected network). Neutral
+# grounding impedances are earth branches outside the windings.
+# Autotransformers, open-delta regulators and n-winding units are counted as
+# unassessed.
 function _margin_transformer_monitors!(mons, eq, net, row)
     n_unassessed = 0
     labels = _xfmr_neutral_labels(net)
@@ -147,34 +146,24 @@ function _margin_transformer_monitors!(mons, eq, net, row)
             if !(subtype in ("single_phase", "wye_delta", "delta_wye", "center_tap"))
                 n_unassessed += 1; continue
             end
-            # The OPF limits the winding currents; a neutral grounding
-            # impedance (r/x_neutral) is an earth branch outside them.
-            xw = filter(kv -> !startswith(kv[1], "r_neutral_") && !startswith(kv[1], "x_neutral_"), x)
-            nodes, Y = try
-                transformer_yprim(xw, subtype; neutral_labels=labels)
+            windings = try
+                _xfmr_windings(x isa Dict{String,Any} ? x : Dict{String,Any}(x), subtype; neutral_labels=labels)
             catch err
                 err isa ArgumentError || rethrow()
                 n_unassessed += 1; continue
             end
-            rows = [row(nd...) for nd in nodes]
-            any(isnothing, rows) && (n_unassessed += 1; continue)
-            for (side, field, bus_key, map_key) in (("fr", "i_max_from", "bus_from", "terminal_map_from"),
-                                                    ("to", "i_max_to", "bus_to", "terminal_map_to"))
-                lims = get(x, field, nothing)
-                lims isa AbstractVector || continue
-                tm = Vector{String}(get(x, map_key, String[]))
-                bus = String(get(x, bus_key, ""))
-                terminals = subtype == "single_phase" ?
-                    [tm[p] for (p, _) in _xfmr_winding_pairs(tm, _nlabel_args(labels)...)] : tm
-                for (k, t) in enumerate(terminals)
-                    k <= length(lims) && lims[k] isa Real || continue
-                    a = findfirst(==((bus, t)), nodes)
-                    a === nothing && continue
-                    push!(mons, (kind="i_xfmr", record=Dict{String,Any}("transformer" => string(tid),
-                                 "side" => side, "winding" => k, "terminal" => t),
-                                 rows=Tuple((rows[b], Y[a, b]) for b in eachindex(rows)),
-                                 lo=nothing, hi=Float64(lims[k])))
-                end
+            any(w -> w.current === nothing, windings) && (n_unassessed += 1; continue)
+            forms = [_vrow_add!(copy(w.current), w.excitation) for w in windings]
+            nodes = unique!(collect(Iterators.flatten(keys.(forms))))
+            rows = Dict(nd => row(nd...) for nd in nodes)
+            any(isnothing, values(rows)) && (n_unassessed += 1; continue)
+            for (w, form) in zip(windings, forms)
+                lims = get(x, w.side == "fr" ? "i_max_from" : "i_max_to", nothing)
+                lims isa AbstractVector && w.k <= length(lims) && lims[w.k] isa Real || continue
+                push!(mons, (kind="i_xfmr", record=Dict{String,Any}("transformer" => string(tid),
+                             "side" => w.side, "winding" => w.k, "terminal" => w.terminal),
+                             rows=Tuple((rows[nd], c) for (nd, c) in form),
+                             lo=nothing, hi=Float64(lims[w.k])))
             end
         end
     end

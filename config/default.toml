@@ -228,8 +228,8 @@ power_balance_abs = 1.0
 load_residual_abs = 1.0
 # Fixed-power-factor residual, relative to the device rating
 pf_residual_rtol = 1e-3
-# Recompute the circuit equations (nodal current balance, line end currents,
-# device power against voltage and current) from the case. Set to false for a
+# Recompute the circuit equations (nodal current balance, line end and
+# transformer winding currents, device power against voltage and current) from the case. Set to false for a
 # result that is not meant to be a circuit solution; the checks are then
 # reported as not assessed.
 equation_residuals = true
@@ -241,12 +241,12 @@ equation_residuals = true
 # it accepts 2 A. Use current_residual_max_A for an engineering threshold.
 kcl_rtol = 1e-6
 kcl_abs = 1e-6
-# Reported line end currents against the currents recomputed from the
+# Reported line end and transformer winding currents against the currents recomputed from the
 # reported voltages, with the same kind of numerical scale
 branch_current_rtol = 1e-6
 branch_current_abs = 1e-6
 # When positive, an engineering cap on the tolerance of the nodal balance and
-# the line end currents [A]: a residual above it fails whatever the scale.
+# the line end and transformer winding currents [A]: a residual above it fails whatever the scale.
 # 0 leaves the numerical tolerance alone.
 current_residual_max_A = 0.0
 # Voltages on the two sides of a closed switch, an internal transformer bond

@@ -584,10 +584,145 @@ function _powerio_pf_is_demonstrated(raw_pf, converted::AbstractDict)::Bool
     return true
 end
 
+# A load law as one component (active or reactive) of one coil sees it: either
+# ZIP fractions `(Z, I, P)` or, for an exponent other than 0, 1 and 2, `(γ,)`.
+# Equal laws have equal values here whichever BMOPF `model` spells them.
+_exponent_law(γ) = γ == 0 ? (0.0, 0.0, 1.0) : γ == 1 ? (0.0, 1.0, 0.0) :
+                   γ == 2 ? (1.0, 0.0, 0.0) : (Float64(γ),)
+
+function _bmopf_component_law(load, component::Symbol, k::Int)
+    model = get(load, "model", "constant_power")
+    model == "constant_power" && return _exponent_law(0)
+    model == "constant_current" && return _exponent_law(1)
+    model == "constant_impedance" && return _exponent_law(2)
+    function coefficient(field)
+        value = get(load, field, nothing)
+        value isa AbstractVector || return _powerio_float(value)
+        k <= length(value) ? _powerio_float(value[k]) : nothing
+    end
+    if model == "zip"
+        prefix = component === :p ? "alpha" : "beta"
+        law = Tuple(coefficient("$(prefix)_$part") for part in ("z", "i", "p"))
+        return any(isnothing, law) ? nothing : law
+    elseif model == "exponential"
+        γ = coefficient(component === :p ? "gamma_p" : "gamma_q")
+        return γ === nothing ? nothing : _exponent_law(γ)
+    end
+    nothing
+end
+
+# OpenDSS load models whose law the model number fixes, as exponents of the coil
+# voltage in per unit of the load's kV: P ∝ |v|^γ_p and Q ∝ |v|^γ_q, inside the
+# vminpu/vmaxpu band. In OpenDSS, models 6 and 7 differ from 1 and 3 only in
+# that a load shape or LoadMult does not scale their Q; an imported snapshot
+# applies neither. Checked against OpenDSS off nominal voltage in
+# test/dss_load_models_opendss_tests.jl.
+const _DSS_LOAD_MODEL_EXPONENTS = Dict(
+    1 => (0, 0),   # constant P and Q
+    2 => (2, 2),   # constant impedance
+    3 => (0, 2),   # constant P, quadratic Q
+    5 => (1, 1),   # constant current magnitude
+    6 => (0, 0),   # constant P, fixed Q
+    7 => (0, 2),   # constant P, fixed-impedance Q
+)
+
+"""
+The seven numbers of an OpenDSS `ZIPV` array, or `nothing` if it cannot be read:
+`(Z, I, P)` for P, then for Q, then the cutoff voltage in per unit. OpenDSS reads
+an array of six numbers as one with no cutoff.
+"""
+function _dss_zipv(item)
+    raw = _powerio_extra(item, "zipv")
+    raw === nothing && return nothing
+    values = raw isa AbstractVector ? _powerio_float.(raw) :
+        _powerio_float.(split(string(raw), c -> isspace(c) || c in ",()[]{}\"'"; keepempty=false))
+    length(values) in (6, 7) && !any(isnothing, values) || return nothing
+    length(values) == 7 ? Float64.(values) : Float64[values; 0.0]
+end
+
+"""
+The laws `(p, q)` an OpenDSS load follows on coil `k`, in the form of
+[`_bmopf_component_law`](@ref), or `nothing` when no BMOPF law represents the
+source load. That is the case for an unknown model number, and for model 8 with
+any positive cutoff voltage: OpenDSS disconnects the load between `vlowpu` and
+the cutoff.
+"""
+function _dss_load_laws(item, k::Int)
+    model = _powerio_float(_powerio_extra(item, "model"))
+    model === nothing && return nothing
+    exponents = get(_DSS_LOAD_MODEL_EXPONENTS, model, nothing)
+    exponents === nothing || return _exponent_law.(exponents)
+    if model == 4   # CVRwatts/CVRvars, which PowerIO carries in its typed law
+        law = hasproperty(item, :voltage_model) ? item.voltage_model : nothing
+        law isa AbstractDict || return nothing
+        gammas = map(("gamma_p", "gamma_q")) do field
+            values = get(law, field, nothing)
+            values isa AbstractVector && k <= length(values) ? _powerio_float(values[k]) : nothing
+        end
+        return any(isnothing, gammas) ? nothing : _exponent_law.(gammas)
+    elseif model == 8
+        zipv = _dss_zipv(item)
+        (zipv === nothing || zipv[7] > 0) && return nothing
+        return (Tuple(zipv[1:3]), Tuple(zipv[4:6]))
+    end
+    nothing
+end
+
+# Per-coil nominal powers and positive nominal voltages, aligned with each other.
+function _load_has_aligned_nominals(load)
+    p, q, v = (get(load, field, nothing) for field in ("p_nom", "q_nom", "v_nom"))
+    all(x -> x isa AbstractVector, (p, q, v)) || return false
+    !isempty(p) && length(p) == length(q) == length(v) &&
+        all(x -> x isa Real && isfinite(x) && x > 0, v)
+end
+
+"""
+Whether the converted `load` has the law of the OpenDSS load `item`, as that law
+is inside the `vminpu`/`vmaxpu` band. The change of law outside the band is not
+part of the comparison. A `ZIPV` cutoff voltage is: a load that has one is never
+reproduced, even if the cutoff lies below `vminpu`.
+"""
+function _reproduces_dss_load_model(item, load)
+    _load_has_aligned_nominals(load) || return false
+    all(eachindex(load["p_nom"])) do k
+        laws = _dss_load_laws(item, k)
+        laws !== nothing && laws[1] == _bmopf_component_law(load, :p, k) &&
+            laws[2] == _bmopf_component_law(load, :q, k)
+    end
+end
+
+# PowerIO (checked with 0.12.7) emits OpenDSS load model 7 as constant power.
+# The law is constant P with constant-impedance Q, which a ZIP load represents.
+# A load already emitted with that law, in any spelling, is left alone.
+function _restore_dss_load_model_7!(net, dn, repairs)
+    for item in dn.data.loads
+        _powerio_float(_powerio_extra(item, "model")) == 7 || continue
+        name = lowercase(string(item.name))
+        load = get(get(net, "load", Dict()), name, nothing)
+        load isa AbstractDict || continue
+        _reproduces_dss_load_model(item, load) && continue
+        _load_has_aligned_nominals(load) || throw(ArgumentError(
+            "DSS model-7 load $name lacks aligned powers and positive nominal coil voltages"))
+        emitted = get(load, "model", "constant_power")
+        delete!(load, "gamma_p"); delete!(load, "gamma_q")
+        load["model"] = "zip"
+        count = length(load["p_nom"])
+        for (field, value) in (("alpha_z", 0.0), ("alpha_i", 0.0), ("alpha_p", 1.0),
+                               ("beta_z", 1.0), ("beta_i", 0.0), ("beta_p", 0.0))
+            load[field] = fill(value, count)
+        end
+        push!(repairs, Dict{String,Any}("component" => "load.$name",
+            "rule" => "dss_load_model_7_constant_impedance_reactive_power",
+            "emitted_model" => emitted, "restored_model" => "zip"))
+    end
+    net
+end
+
 # Validate static CVR emission (#333) and reconstruct source-declared winding
 # resistance (#356) from PowerIO's public IR. Neither changes BMOPF JSON intake.
 function _restore_dss_intake_fidelity!(net, dn)
     repairs = Dict{String,Any}[]
+    _restore_dss_load_model_7!(net, dn, repairs)
     for item in dn.data.loads
         _powerio_float(_powerio_extra(item, "model")) == 4.0 || continue
         name = lowercase(string(item.name))
@@ -753,17 +888,15 @@ function _powerio_bmopf_field_mapping(dn, net; diagnostics=nothing,
             converted = get(load_net, name, nothing)
             converted isa AbstractDict || continue
             if field == "model"
-                model = lowercase(string(get(converted, "model", "")))
-                model in ("constant_power", "constant_current", "constant_impedance", "zip", "exponential") || continue
-                _powerio_float(_powerio_extra(item, "model")) == 4.0 && model != "exponential" && continue
+                _reproduces_dss_load_model(item, converted) || continue
             elseif field in ("cvrwatts", "cvrvars")
                 get(converted, "model", "") == "exponential" || continue
                 key = field == "cvrwatts" ? "gamma_p" : "gamma_q"
                 all(==(_powerio_float(_powerio_extra(item, field))), get(converted, key, [])) || continue
             else
-                lowercase(string(get(converted, "model", ""))) == "zip" || continue
-                all(haskey(converted, key) for key in
-                    ("alpha_z", "alpha_i", "alpha_p", "beta_z", "beta_i", "beta_p")) || continue
+                # Only model 8 reads ZIPV.
+                _powerio_float(_powerio_extra(item, "model")) == 8 &&
+                    _reproduces_dss_load_model(item, converted) || continue
             end
             push!(scopes, _powerio_scope("load", name))
         end

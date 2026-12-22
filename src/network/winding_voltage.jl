@@ -15,7 +15,10 @@
 #            being present: in a zone without one, the balanced voltage to
 #            earth is still v_nom/√3. `wye_delta` and `delta_wye` units rate
 #            both sides phase to phase, so √3 cancels in their ratio
-#   k = 2    the coil lies between the two legs of a split-phase (180°) system
+#   k = 2    the coil lies between the two legs of a split-phase (180°) system,
+#            whose reference is the center tap; or on a high-leg delta, a
+#            triangle with one side center-tapped: every side is twice the leg
+#            voltage, so any coil or delta winding across its sides counts too
 #
 # Two phase labels do not say which of the last two holds. The angle between
 # the two conductors is taken from what supplies them (`_PairEvidence`); when
@@ -35,8 +38,8 @@ _assumed_factor(k, basis)::_WindingFactor = (k=Float64(k), basis=basis, assumed=
 # while admitting the few degrees of an unbalanced source setpoint.
 const _PHASE_PAIR_ANGLE_TOL_DEG = 10.0
 
-# Units of one phase-to-phase bank must state one voltage ratio for their
-# secondaries to form an equilateral triangle. This admits nameplate rounding.
+# Coils of one phase-to-phase bank must state one voltage (or one voltage ratio)
+# to form an equilateral triangle. This admits nameplate rounding.
 const _BANK_RATIO_RTOL = 0.01
 
 """
@@ -44,29 +47,36 @@ const _BANK_RATIO_RTOL = 0.01
 
 Nominal angle evidence for pairs of phase conductors, built once per case.
 
-Conductors joined by lines, closed switches and regulators are one node, followed
-terminal by terminal through the terminal maps. Nodes that a transformer keeps
-in phase (the two sides of a phase-to-reference coil pair, and the sides of an
+Conductors joined by lines, closed switches and regulators are one `copper` node,
+followed terminal by terminal through the terminal maps. `nodes` also joins what a
+transformer keeps in phase: the phase-to-reference coils of one orientation on one
+core, or on cores excited by the same two conductors, and the sides of an
 open-delta or closed bank of phase-to-phase units that carries three conductors
-across at one voltage ratio) are joined as well. A bank with a center-tapped side,
-the power units of a closed high-leg delta, is not joined: its zone is referred to
-the center tap, not to the middle of the triangle, so √3 does not apply there.
-Each node then collects witnesses, `(device, angle)`:
+across at one voltage ratio. Each of these nodes then collects witnesses,
+`(device, angle)`:
 
 - the voltage sources give the angles they declare, in one common reference;
-- a three-phase winding gives 120° between its phase terminals;
-- a center-tap secondary, or two `n_winding` coils of opposite orientation on
-  one core, gives 180° between its legs.
+- a three-phase winding, or three phase-to-phase coils of one rating in a
+  triangle, gives 120° between its phase terminals;
+- a center-tap secondary, or two phase-to-reference coils of opposite orientation
+  on one core or on cores excited alike, gives 180° between its legs.
 
 Two conductors with a common witness have a known angle. Labels are never
 evidence of an angle.
+
+`legs` holds the copper pairs on the two sides of a center tap: their bus is
+referred to it, whatever else connects them. `high_leg` holds those legs that a
+witness also puts 120° apart: they belong to a triangle.
 """
 struct _PairEvidence
+    copper::_DisjointSets{Tuple{String,String}}
     nodes::_DisjointSets{Tuple{String,String}}
     witnesses::Dict{Tuple{String,String},Dict{Tuple{String,String},Float64}}
     # Midpoints of two coils in series between a phase and the neutral, as in a
-    # zig-zag leg (`_coil_midpoints`). A midpoint has no witness.
+    # zig-zag leg (`_coil_midpoints`). They are never evidence.
     midpoints::Set{Tuple{String,String}}
+    legs::Set{Set{Tuple{String,String}}}
+    high_leg::Set{Tuple{String,String}}
 end
 
 """
@@ -115,101 +125,109 @@ function _winding_ports(subtype, t)
                       for s in ("from", "to")]
 end
 
+# Nameplate voltages of a record, in the order of `_winding_ports`.
+_winding_ratings(subtype, t) = subtype in WINDING_LIST_SUBTYPES ?
+    [w.v_nom for w in _nw_windings(t)] : [get(t, "v_nom_from", nothing), get(t, "v_nom_to", nothing)]
+
 # Nameplate ratio of a two-winding record, or `nothing`.
-function _winding_ratio(subtype, t)
-    v = subtype in WINDING_LIST_SUBTYPES ? [w.v_nom for w in _nw_windings(t)] :
-        [get(t, "v_nom_from", nothing), get(t, "v_nom_to", nothing)]
+function _winding_ratio(v)
     length(v) == 2 && all(x -> x isa Real && isfinite(x) && x > 0, v) ? Float64(v[2] / v[1]) : nothing
 end
 
 function _PairEvidence(ctx::_WindingContext)
     Node = Tuple{String,String}
     net = ctx.net
-    isphase(bus, t) = _wv_role(ctx, bus, t) === :phase
-    isreturn(bus, t) = _wv_role(ctx, bus, t) === :return
-    nodes = _DisjointSets{Node}()
     units = Tuple{String,String,Vector{Tuple{String,Any}}}[]
-    ratios = Union{Float64,Nothing}[]
+    ratings = Vector[]
     for subtype in TRANSFORMER_SUBTYPES, (id, t) in _wv_records(get(net, "transformer", Dict()), subtype)
         push!(units, (subtype, id, _winding_ports(subtype, t)))
-        push!(ratios, _winding_ratio(subtype, t))
+        push!(ratings, _winding_ratings(subtype, t))
     end
-    join!(a, ta, b, tb) = _ds_union!(nodes, (a, String(ta)), (b, String(tb)))
+    midpoints = _coil_midpoints(ctx, units)
+    isphase(bus, t) = _wv_role(ctx, bus, t) === :phase && !((bus, String(t)) in midpoints)
+    isreturn(bus, t) = _wv_role(ctx, bus, t) === :return
+
+    copper = _DisjointSets{Node}()
     function join_maps!(a, tma, b, tmb)
         _wv_strings(tma) && _wv_strings(tmb) || return
-        foreach((x, y) -> join!(a, x, b, y), tma, tmb)
+        foreach((x, y) -> _ds_union!(copper, (a, String(x)), (b, String(y))), tma, tmb)
     end
-
-    # Copper.
     for family in ("line", "switch"), (_, c) in _wv_records(net, family)
         family == "switch" && get(c, "open_switch", false) === true && continue
         join_maps!(string(get(c, "bus_from", "")), get(c, "terminal_map_from", nothing),
                    string(get(c, "bus_to", "")), get(c, "terminal_map_to", nothing))
     end
+    for (subtype, _, ports) in units
+        subtype in GALVANIC_CONTINUOUS_SUBTYPES && join_maps!(ports[1]..., ports[2]...)
+    end
+    nodes = _DisjointSets{Node}(copy(copper.parent))
 
-    # Transformers that keep conductors in phase, and coils on one core that do not.
-    opposed = Tuple{String,Node,Node}[]
+    # Two-terminal coils. `cores`: phase ends by orientation, per core or per
+    # pair of conductors that excites it. `sides`: the smallest and largest
+    # rating of the phase-to-phase coils on each pair of conductors of a bus.
+    cores = Dict{Any,NTuple{2,Vector{Node}}}()
+    sides = Dict{String,Dict{NTuple{2,String},NTuple{2,Float64}}}()
     banks = Dict{Tuple{String,String},
                  Vector{Tuple{Vector{String},Vector{String},Union{Float64,Nothing}}}}()
-    for ((subtype, id, ports), ratio) in zip(units, ratios)
-        if subtype in GALVANIC_CONTINUOUS_SUBTYPES
-            join_maps!(ports[1]..., ports[2]...)
-            continue
-        end
+    for ((subtype, id, ports), rated) in zip(units, ratings)
         subtype in ("single_phase", "n_winding") || continue
-        ends = Dict(false => Node[], true => Node[])      # reversed? => phase ends
-        for (bus, tm) in ports
-            _wv_strings(tm) && length(tm) == 2 || continue
-            if isphase(bus, tm[1]) && isreturn(bus, tm[2])
-                push!(ends[false], (bus, String(tm[1])))
-            elseif isreturn(bus, tm[1]) && isphase(bus, tm[2])
-                push!(ends[true], (bus, String(tm[2])))
+        key, flip = (subtype, id), false
+        ends = (Node[], Node[])
+        across = 0
+        for (k, (bus, tm)) in enumerate(ports)
+            _wv_strings(tm) && length(tm) == 2 && tm[1] != tm[2] || continue
+            x, y = String(tm[1]), String(tm[2])
+            if isphase(bus, x) && isphase(bus, y)
+                across += 1
+                if key == (subtype, id)
+                    rx, ry = _ds_find!(copper, (bus, x)), _ds_find!(copper, (bus, y))
+                    flip = rx > ry
+                    key = flip ? (ry, rx) : (rx, ry)
+                end
+                v = get(rated, k, nothing)
+                v isa Real && isfinite(v) && v > 0 || continue
+                at_bus = get!(sides, bus, valtype(sides)())
+                lo, hi = get(at_bus, minmax(x, y), (Inf, 0.0))
+                at_bus[minmax(x, y)] = (min(lo, v), max(hi, v))
+            elseif isphase(bus, x) && isreturn(bus, y)
+                push!(ends[1], (bus, x))
+            elseif isreturn(bus, x) && isphase(bus, y)
+                push!(ends[2], (bus, y))
             end
         end
-        for same in values(ends), other in same
+        core = get!(cores, key, (Node[], Node[]))
+        append!(core[1], ends[flip ? 2 : 1]); append!(core[2], ends[flip ? 1 : 2])
+        if length(ports) == 2 && across == 2 && ports[1][1] != ports[2][1]
+            push!(get!(banks, (ports[1][1], ports[2][1]), valtype(banks)()),
+                  (String.(ports[1][2]), String.(ports[2][2]), _winding_ratio(rated)))
+        end
+    end
+
+    legs = Set{Set{Node}}()
+    leg!(a, b) = push!(legs, Set((_ds_find!(copper, a), _ds_find!(copper, b))))
+    for (plus, minus) in values(cores)
+        for same in (plus, minus), other in same
             _ds_union!(nodes, first(same), other)
         end
-        isempty(ends[false]) || isempty(ends[true]) ||
-            push!(opposed, ("$subtype/$id", first(ends[false]), first(ends[true])))
-        if length(ports) == 2 && all(p -> _wv_strings(p[2]) && length(p[2]) == 2 &&
-                                          all(t -> isphase(p[1], t), p[2]), ports) &&
-           ports[1][1] != ports[2][1]
-            push!(get!(banks, (ports[1][1], ports[2][1]), valtype(banks)()),
-                  (String.(ports[1][2]), String.(ports[2][2]), ratio))
+        at_bus = Dict{String,Vector{Node}}()
+        foreach(node -> push!(get!(at_bus, node[1], Node[]), node), minus)
+        for a in unique(plus), b in unique(get(at_bus, a[1], Node[]))
+            leg!(a, b)
         end
     end
     # Phase-to-phase units between the same two buses reproduce the primary
     # triangle on the secondary when they carry three conductors across one to
     # one at one ratio: two units (open delta) or three (closed delta).
-    legs = Set{Set{Node}}()              # conductor pairs held 180° apart
-    for (_, plus, minus) in opposed
-        push!(legs, Set((_ds_find!(nodes, plus), _ds_find!(nodes, minus))))
-    end
-    for (subtype, _, ports) in units
-        subtype == "center_tap" || continue
-        bus, tm = ports[2]
-        _wv_strings(tm) && length(tm) == 3 || continue
-        push!(legs, Set(_ds_find!(nodes, (bus, String(t))) for t in (tm[1], tm[3])))
-    end
-    split_phase(bus, terminals) = any(
-        Set(_ds_find!(nodes, (bus, t)) for t in pair) in legs
-        for pair in ((x, y) for x in terminals for y in terminals if x < y))
-    carried = Tuple{String,String,Dict{String,String}}[]
     for ((from, to), members) in banks
         forward = Dict{String,String}()
         consistent = all(members) do (tf, tt, _)
             all(get!(forward, a, b) == b for (a, b) in zip(tf, tt))
         end
         consistent && length(forward) == 3 && allunique(values(forward)) || continue
-        ratio = first(members)[3]
-        ratio !== nothing && all(m -> m[3] !== nothing &&
-            isapprox(m[3], ratio; rtol=_BANK_RATIO_RTOL), members) || continue
-        split_phase(from, keys(forward)) || split_phase(to, values(forward)) ||
-            push!(carried, (from, to, forward))
-    end
-    # Joined only now, so that every bank above was read on the same nodes.
-    for (from, to, forward) in carried
-        foreach(((a, b),) -> join!(from, a, to, b), forward)
+        any(m -> m[3] === nothing, members) && continue
+        lo, hi = extrema(m[3] for m in members)
+        isapprox(lo, hi; rtol=_BANK_RATIO_RTOL) || continue
+        foreach(((a, b),) -> _ds_union!(nodes, (from, a), (to, b)), forward)
     end
 
     # Witnesses, on the joined nodes.
@@ -218,6 +236,8 @@ function _PairEvidence(ctx::_WindingContext)
         seen = get!(witnesses, _ds_find!(nodes, node), Dict{Tuple{String,String},Float64}())
         get!(seen, (kind, id), Float64(angle))
     end
+    triangle!(kind, id, bus, terminals) =
+        foreach((t, a) -> witness!(kind, id, (bus, String(t)), a), terminals, (0.0, -2pi/3, 2pi/3))
     for (_, vs) in _wv_records(net, "voltage_source")
         tm = get(vs, "terminal_map", nothing); va = get(vs, "v_angle", nothing)
         vm = get(vs, "v_magnitude", nothing)
@@ -232,29 +252,46 @@ function _PairEvidence(ctx::_WindingContext)
         subtype in GALVANIC_CONTINUOUS_SUBTYPES && continue
         _wv_strings(tm) || continue
         if subtype == "center_tap" && k == 2
-            length(tm) == 3 || continue
-            witness!("$subtype/$k", id, (bus, String(tm[1])), 0.0)
-            witness!("$subtype/$k", id, (bus, String(tm[3])), pi)
+            length(tm) == 3 && tm[1] != tm[3] || continue
+            one, two = (bus, String(tm[1])), (bus, String(tm[3]))
+            witness!("$subtype/$k", id, one, 0.0)
+            witness!("$subtype/$k", id, two, pi)
+            leg!(one, two)
         elseif subtype in ("wye_delta", "delta_wye", "n_winding")
             phases = [String(t) for t in tm if isphase(bus, t)]
-            length(tm) >= 3 && length(phases) == 3 || continue
-            foreach((t, a) -> witness!("$subtype/$k", id, (bus, t), a), phases, (0.0, -2pi/3, 2pi/3))
+            length(tm) >= 3 && length(phases) == 3 && triangle!("$subtype/$k", id, bus, phases)
         end
     end
-    for (id, plus, minus) in opposed
-        witness!("core", id, plus, 0.0); witness!("core", id, minus, pi)
+    for (key, (plus, minus)) in cores
+        (isempty(plus) || isempty(minus)) && continue
+        witness!("core", string(key), first(plus), 0.0); witness!("core", string(key), first(minus), pi)
     end
-    return _PairEvidence(nodes, witnesses, _coil_midpoints(ctx, units, nodes, witnesses))
+    for (bus, at_bus) in sides
+        length(at_bus) >= 3 || continue
+        terminals = sort!(unique!([t for pair in keys(at_bus) for t in pair]))
+        for (i, a) in enumerate(terminals), j in i+1:length(terminals), c in terminals[j+1:end]
+            b = terminals[j]
+            all(haskey(at_bus, pair) for pair in ((a, b), (b, c), (a, c))) || continue
+            lo = minimum(at_bus[p][1] for p in ((a, b), (b, c), (a, c)))
+            hi = maximum(at_bus[p][2] for p in ((a, b), (b, c), (a, c)))
+            isapprox(lo, hi; rtol=_BANK_RATIO_RTOL) && triangle!("triangle", "$bus/$a/$b/$c", bus, (a, b, c))
+        end
+    end
+    evidence = _PairEvidence(copper, nodes, witnesses, midpoints, legs, Set{Node}())
+    for pair in legs
+        :three_phase in _witnessed_geometries(evidence, pair...) && union!(evidence.high_leg, pair)
+    end
+    return evidence
 end
 
 # Midpoints of coils in series. A conductor is one when exactly two coil ends and
-# nothing else reach it, one coil goes on to a phase and the other to the neutral
-# or earth, and their units connect the same buses. The last two conditions tell
-# a zig-zag leg from the corner of a delta (both coils go on to phases) and from
-# a conductor between two transformers in cascade (the units connect different
-# buses). `witnesses` marks conductors whose angle is known: supply conductors,
-# however few devices reach them.
-function _coil_midpoints(ctx, units, nodes, witnesses)
+# nothing else but shunts reach it, one coil goes on to a phase and the other to
+# the neutral or earth, their units connect the same buses, and no other coil of
+# units between those buses ends at that phase. These conditions tell a zig-zag
+# leg from the corner of a delta (both coils go on to phases), from a conductor
+# between two transformers in cascade (the units connect different buses), and
+# from a leg of a closed high-leg delta (two coils end at the high leg).
+function _coil_midpoints(ctx, units)
     Node = Tuple{String,String}
     net = ctx.net
     far_ends = Dict{Node,Vector{Tuple{String,Set{String}}}}(); other = Set{Node}()
@@ -272,21 +309,23 @@ function _coil_midpoints(ctx, units, nodes, witnesses)
         end
     end
     touch!(bus, tm) = _wv_strings(tm) && foreach(t -> push!(other, (string(bus), String(t))), tm)
-    for family in ("load", "generator", "voltage_source", "shunt", "ibr", "capacitor"),
-        (id, c) in _wv_records(net, family)
-        # PowerIO writes a unit's core branch as a shunt across its coil.
-        family == "shunt" && startswith(id, "powerio_core_") && continue
+    for family in ("load", "generator", "voltage_source", "ibr", "capacitor"),
+        (_, c) in _wv_records(net, family)
         touch!(get(c, "bus", ""), get(c, "terminal_map", nothing))
     end
     for family in ("line", "switch"), (_, c) in _wv_records(net, family)
         touch!(get(c, "bus_from", ""), get(c, "terminal_map_from", nothing))
         touch!(get(c, "bus_to", ""), get(c, "terminal_map_to", nothing))
     end
-    in_series(bus, far) = length(far) == 2 && far[1][2] == far[2][2] &&
-        Set(_wv_role(ctx, bus, t) for (t, _) in far) == Set((:phase, :return))
+    function in_series(bus, far)
+        length(far) == 2 && far[1][2] == far[2][2] || return false
+        roles = [_wv_role(ctx, bus, t) for (t, _) in far]
+        Set(roles) == Set((:phase, :return)) || return false
+        outer, buses = far[findfirst(==(:phase), roles)]
+        return count(coil -> coil[2] == buses, far_ends[(bus, outer)]) == 1
+    end
     Set{Node}(node for (node, far) in far_ends
-              if in_series(node[1], far) && !(node in other) &&
-                 !haskey(witnesses, _ds_find!(nodes, node)))
+              if _wv_role(ctx, node...) === :phase && in_series(node[1], far) && !(node in other))
 end
 
 function _evidence(ctx::_WindingContext)::_PairEvidence
@@ -294,24 +333,35 @@ function _evidence(ctx::_WindingContext)::_PairEvidence
     return ctx.evidence[]
 end
 
-# Nominal angle geometry of two conductors of one bus: `:three_phase`,
-# `:split_phase`, or `nothing` when no witness, or only conflicting ones,
-# establishes it.
-function _pair_geometry(evidence::_PairEvidence, bus, t1, t2)
-    witnessed(t) = get(evidence.witnesses,
-        _ds_find!(evidence.nodes, (String(bus), String(t))), nothing)
-    a, b = witnessed(t1), witnessed(t2)
-    (a === nothing || b === nothing) && return nothing
+# Every geometry that a common witness of two conductors gives them.
+function _witnessed_geometries(evidence::_PairEvidence, one, two)
     found = Set{Symbol}()
+    witnessed(node) = get(evidence.witnesses, _ds_find!(evidence.nodes, node), nothing)
+    a, b = witnessed(one), witnessed(two)
+    (a === nothing || b === nothing) && return found
     for (device, angle) in a
         haskey(b, device) || continue
         apart = abs(rem2pi(angle - b[device], RoundNearest)) * 180 / pi
         push!(found, abs(apart - 120) <= _PHASE_PAIR_ANGLE_TOL_DEG ? :three_phase :
                      abs(apart - 180) <= _PHASE_PAIR_ANGLE_TOL_DEG ? :split_phase : :other)
     end
-    length(found) == 1 || return nothing
-    geometry = only(found)
-    return geometry === :other ? nothing : geometry
+    return found
+end
+
+_center_tapped(evidence::_PairEvidence, bus, t1, t2) =
+    Set(_ds_find!(evidence.copper, (String(bus), String(t))) for t in (t1, t2)) in evidence.legs
+
+# Nominal geometry of two conductors of one bus: `:split_phase`, `:three_phase`,
+# `:high_leg` (a side of a triangle whose reference is a center tap), or
+# `nothing` when no witness, or only conflicting ones, establishes it.
+function _pair_geometry(evidence::_PairEvidence, bus, t1, t2)
+    _center_tapped(evidence, bus, t1, t2) && return :split_phase
+    one, two = (String(bus), String(t1)), (String(bus), String(t2))
+    found = _witnessed_geometries(evidence, one, two)
+    found == Set((:split_phase,)) && return :split_phase
+    found == Set((:three_phase,)) || return nothing
+    return any(n -> _ds_find!(evidence.copper, n) in evidence.high_leg, (one, two)) ?
+        :high_leg : :three_phase
 end
 
 """
@@ -345,12 +395,23 @@ function _coil_factor(ctx::_WindingContext, bus, tm)::_WindingFactor
     geometry = _pair_geometry(evidence, bus, tm[1], tm[2])
     geometry === :three_phase && return _known_factor(sqrt(3.0), :three_phase_pair)
     geometry === :split_phase && return _known_factor(2, :split_phase_pair)
+    geometry === :high_leg && return _known_factor(2, :high_leg_pair)
     # With one end held at earth, the other end's voltage to earth is the coil's.
     record = get(get(ctx.net, "bus", Dict()), bus, nothing)
     grounded = record isa AbstractDict ? get(record, "perfectly_grounded_terminals", nothing) : nothing
     grounded isa AbstractVector && count(in(grounded), tm) == 1 &&
         return _known_factor(1, :phase_to_grounded_terminal)
     return _assumed_factor(sqrt(3.0), :phase_pair_unknown_angle)
+end
+
+# A three-terminal delta winding: 2 on a high-leg delta, √3 otherwise.
+function _delta_factor(ctx::_WindingContext, bus, tm)::_WindingFactor
+    balanced = _known_factor(sqrt(3.0), :delta_winding)
+    _wv_strings(tm) || return balanced
+    evidence = _evidence(ctx)
+    isempty(evidence.legs) && return balanced
+    return any(_center_tapped(evidence, bus, tm[i], tm[j]) for i in eachindex(tm) for j in 1:i-1) ?
+        _known_factor(2, :high_leg_delta) : balanced
 end
 
 """
@@ -363,18 +424,26 @@ function _winding_factors(ctx::_WindingContext, subtype, t)::Vector{_WindingFact
     if subtype == "n_winding"
         return _WindingFactor[
             length(w.terminal_map) == 2 ? _coil_factor(ctx, w.bus, w.terminal_map) :
-            w.connection == "DELTA" ?
-                _known_factor(sqrt(3.0), :delta_winding) : _known_factor(1, :wye_winding)
+            w.connection == "DELTA" ? _delta_factor(ctx, w.bus, w.terminal_map) : _known_factor(1, :wye_winding)
             for w in _nw_windings(t)]
     end
     coil(side) = _coil_factor(ctx, string(get(t, "bus_$side", "")),
                               get(t, "terminal_map_$side", nothing))
     subtype == "single_phase" && return [coil("from"), coil("to")]
     subtype == "center_tap" && return [coil("from"), _known_factor(1, :center_tap_leg)]
-    subtype in ("wye_delta", "delta_wye") &&
-        return fill(_known_factor(sqrt(3.0), :phase_to_phase_rating), 2)
+    if subtype in ("wye_delta", "delta_wye")
+        factors = fill(_known_factor(sqrt(3.0), :phase_to_phase_rating), 2)
+        k, side = subtype == "delta_wye" ? (1, "from") : (2, "to")
+        factors[k] = _delta_factor(ctx, string(get(t, "bus_$side", "")), get(t, "terminal_map_$side", nothing))
+        return factors
+    end
     return fill(_known_factor(1, :galvanic), 2)
 end
+
+# The winding an `n_winding` unit's other windings are compared with: the first
+# one whose factor is determined, so that an assumption about one winding does
+# not enter the ratio of two others.
+_reference_winding(factors) = something(findfirst(f -> !f.assumed, factors), 1)
 
 # Every factor the wiring of an undetermined winding could have: a grounded
 # corner (1), a three-phase pair (√3), a split-phase pair (2), and, for a coil

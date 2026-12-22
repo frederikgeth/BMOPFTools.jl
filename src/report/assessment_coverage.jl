@@ -173,8 +173,9 @@ function _render_operational_evidence(r, io; markdown=false)
         end
     end
     util = get(d, "transformer_utilisation", [])
-    n_upper = count(u -> u["estimate_status"] == "upper_bound", util)
-    n_upper > 0 && println(io, "\n$pre$n_upper transformer load estimate(s) are upper bounds (parallel paths); " *
+    n_indeterminate = count(u -> u["estimate_status"] == "indeterminate", util)
+    n_indeterminate > 0 && println(io, "\n$pre$n_indeterminate transformer(s) have no downstream load estimate, because " *
+        "removing them does not leave one side with a voltage source and the rest without; " *
         "they do not trigger overload warnings.")
     println(io)
 end
@@ -200,23 +201,39 @@ function _render_nameplate_estimates(r, io; markdown=false)
     isempty(estimates) && return
     pre = _pre(markdown)
     println(io, "\n$(pre)Transformer nameplate comparison (nominal load estimate):\n")
-    for (status, label) in (("radial_component", "Radial component estimates"), ("upper_bound", "Upper-bound estimates"))
-        entries = sort!(filter(u -> get(u, "estimate_status", "radial_component") == status, estimates);
-            by=u -> (get(u,"subtype",""), u["id"]))
-        isempty(entries) && continue
-        println(io, "$pre$label ($(length(entries))):\n")
-        status == "upper_bound" && println(io, "$(pre)Attribution is ambiguous; these do not trigger overload warnings.\n")
+    ordered(status) = sort!(filter(u -> u["estimate_status"] == status, estimates);
+        by=u -> (u["subtype"], u["id"]))
+    radial = ordered("radial_component")
+    if !isempty(radial)
+        println(io, "$(pre)Radial component estimates ($(length(radial))):\n")
         if markdown
             println(io, "| ID | Nameplate | Nominal demand/nameplate (est.) |")
             println(io, "|---|---|---:|")
         end
-        for u in entries
-            marker = status == "radial_component" && u["utilisation_pct"] > 90 ? " ⚠" : ""
+        for u in radial
+            marker = u["utilisation_pct"] > 90 ? " ⚠" : ""
             if markdown
                 println(io, "| $(u["id"]) | $(_fmt_mva(u["s_rating_va"])) | $(_fmt_pct(u["utilisation_pct"]))$marker |")
             else
                 println(io, "    $(u["id"]): $(_fmt_mva(u["s_rating_va"])) nameplate; $(_fmt_pct(u["utilisation_pct"]))$marker")
             end
+        end
+        n_gen = count(u -> u["downstream_generation_capacity_w"] > 0, radial)
+        n_gen > 0 && println(io, "\n$(pre)$n_gen of these also have generation capacity downstream. " *
+            "It is neither subtracted from the demand nor compared with the nameplate.")
+        println(io)
+    end
+    indeterminate = ordered("indeterminate")
+    if !isempty(indeterminate)
+        println(io, "$(pre)No estimate ($(length(indeterminate))); these do not trigger overload warnings:\n")
+        if markdown
+            println(io, "| ID | Nameplate | Reason |")
+            println(io, "|---|---|---|")
+        end
+        for u in indeterminate
+            reason = _humanize(u["indeterminate_reason"])
+            println(io, markdown ? "| $(u["id"]) | $(_fmt_mva(u["s_rating_va"])) | $reason |" :
+                "    $(u["id"]): $(_fmt_mva(u["s_rating_va"])) nameplate; $reason")
         end
         println(io)
     end

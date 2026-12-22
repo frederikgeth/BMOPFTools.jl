@@ -475,7 +475,7 @@
       "namespace": "OPS",
       "catalogue_section": "OPS",
       "section_title": "operational loading",
-      "meaning": "Estimated downstream apparent load exceeds 90 % of a transformer's rating at nominal setpoints **and** removing that transformer separates its from and to bus sets. A parallel path makes the load sum an upper bound and suppresses this warning; a neutral-only branch, such as a neutral bond beside the transformer, is not a parallel path. On an applicable radial component this is a nominal-demand/nameplate review screen; it does not establish that a winding cap exists or that a solved limit is violated. Inspect load/rating bases and subtype-specific limits (see [methodology](methodology.md)).",
+      "meaning": "The nominal apparent load downstream of a transformer exceeds 90 % of its rating. Downstream is read from the network, not from `bus_from`: it is every side that has no voltage source once the transformer is removed. The warning needs exactly one side with a source. When another path joins the sides, when several sides reach a source, or when none does, there is no estimate and no warning; a neutral-only branch, such as a neutral bond beside the transformer, is not a path. Generation downstream is recorded in the evidence but neither subtracted from the demand nor compared with the nameplate, so overload by export is not assessed. This is a nominal-demand/nameplate review screen; it does not establish that a winding cap exists or that a solved limit is violated. Inspect load/rating bases and subtype-specific limits (see [methodology](methodology.md)).",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3078,7 +3078,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "A declared limit cannot be assessed: a sequence or unbalance-rate limit outside the complete three-phase domain, an `lvur_max`/`pvur_max` limit at a mean voltage magnitude of at most 1 μV, or a line limit with incomplete terminal maps, unsupported angle bounds, or undefined endpoint angle. Structured detail identifies the reason; profiling reports indeterminate coverage.",
+      "meaning": "A declared limit cannot be assessed: a sequence or unbalance-rate limit outside the complete three-phase domain, an `lvur_max`/`pvur_max` limit at a mean voltage magnitude of at most 1 μV, a line limit with incomplete terminal maps, unsupported angle bounds, or undefined endpoint angle, or a transformer rating whose winding loading cannot be recomputed (no leakage impedance, a missing terminal voltage or solved tap, an unreadable record, a rating that is not a nonnegative number, or a loading closer to the rating than the voltages resolve). For a transformer, `limits` lists the ratings left open and `invalid_fields` the unusable rating fields. Structured detail identifies the reason; profiling reports indeterminate coverage.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3148,7 +3148,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "A thermal/loading limit is exceeded in the solved result: a **line** conductor current at either endpoint (including pi-shunts), or a **switch** conductor current, over `i_max` or its ground-referenced apparent power `\\|S\\|=v·cm` over `s_max` (element or linecode); a **transformer** per-winding current over `i_max_from`/`i_max_to`; or a **transformer** winding coil apparent power `\\|S\\|` over its nameplate cap (`s_max`, the per-winding share of `s_rating`; recorded in the result so no coil-voltage reconstruction is needed).",
+      "meaning": "A thermal/loading limit is exceeded in the solved result: a **line** conductor current at either endpoint (including pi-shunts), or a **switch** conductor current, over `i_max` or its ground-referenced apparent power `\\|S\\|=v·cm` over `s_max` (element or linecode); a **transformer** per-winding current over `i_max_from`/`i_max_to` (for `n_winding`, the winding's `i_max`); or a **transformer** winding coil apparent power `\\|S\\|` over its share of `s_rating` (for `n_winding`, of the winding's `s_max`). Transformer ratings are read from the case, and the winding current is recomputed from the case impedances and the reported voltages and taps; the result's own `s`, `s_max` and `cm` do not decide the check. `basis` is `recomputed`, or `reported` where the voltages do not settle the current and the reported winding current is used.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3478,7 +3478,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "A reported line end current (`cr_fr`/`ci_fr`, `cr_to`/`ci_to`) differs from the current recomputed from the case's line impedance and shunt admittance at the reported end voltages by more than `branch_current_abs + branch_current_rtol ×` the sum of the magnitudes of the terms of that row. One Finding lists the ten worst line ends.",
+      "meaning": "A reported line end current (`cr_fr`/`ci_fr`, `cr_to`/`ci_to`) or transformer winding current (`cr`/`ci`) differs from the current recomputed from the case's impedances and admittances at the reported voltages (and, for a transformer, the solved tap) by more than `branch_current_abs + branch_current_rtol ×` the sum of the magnitudes of the terms of that row. Lines and transformers raise one Finding each, listing the ten worst rows.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3488,7 +3488,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "The reported active and reactive power of a load, generator, IBR or voltage-source coil (`pd`/`qd`, `pg`/`qg`, `ps`/`qs`) differs from `V · conj(I)` of the reported coil voltage and current by more than `load_residual_abs` plus `device_power_rtol` times the product of the voltage and current magnitudes. One Finding lists the ten worst coils.",
+      "meaning": "The reported active and reactive power of a load, generator, IBR or voltage-source coil (`pd`/`qd`, `pg`/`qg`, `ps`/`qs`) differs from `V · conj(I)` of the reported coil voltage and current by more than `load_residual_abs` plus `device_power_rtol` times the product of the voltage and current magnitudes. The same Finding covers a transformer coil whose reported `s` differs from the product of its reported voltage and current magnitudes, or whose reported `s_max` differs from its share of the case rating. One Finding lists the ten worst coils.",
       "contract_id": null,
       "knowledge_ids": []
     },
