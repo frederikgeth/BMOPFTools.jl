@@ -4,6 +4,8 @@
 # Evidence, independent of the conversion under test:
 #   * central finite differences of the SI objective under an SI perturbation
 #     of the right-hand side (generator cap, load demand, DC load, voltage cap);
+#   * closed-form limit sensitivities of a line exporting a real current, per
+#     hour, in periods that are not one hour long;
 #   * the same physical dual from SI, classic, custom and zone-local solves,
 #     whose raw duals differ by orders of magnitude;
 #   * minimizing f and maximizing −f describe one problem, so their

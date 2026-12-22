@@ -2627,7 +2627,7 @@ component = "Constraint duals in physical units (opf_physical_dual)"
 
 [[row.evidence]]
 kind = "closed_form"
-note = "A generator exporting a real current through a 0.2 Ω line until one limit binds, so the cost rate is a quadratic in that limit and its derivative follows by hand. Solved as two periods of 2 h and 0.25 h, whose sensitivities per hour must not depend on the durations. Other row families have no closed form here; the central differences cover their sign and unit, and the KCL duals have a closed-form case under marginal_prices."
+note = "A generator exporting a real current through a 0.2 Ω line until one limit binds, so the cost rate is a quadratic in that limit and its derivative follows by hand. Solved as two periods of 2 h and 0.25 h, whose sensitivities per hour must not depend on the durations. Other row families have no closed form here; the central differences cover the sign and unit of those listed under `equation`, and the KCL duals have a closed-form case under marginal_prices."
 
 [[row.evidence.check]]
 test = "test/physical_dual_tests.jl"
