@@ -1577,8 +1577,7 @@ function _check_transformer_orientation(net, findings, n_checks)
             (df === nothing || dt === nothing || df == dt) && continue
             # Another path can make the to side look closer to a source even
             # when this transformer's direction and nameplate are correct.
-            _, alternate_path = _downstream_load(net, string(id), [fb], [tb])
-            alternate_path && continue
+            _transformer_downstream(net, subtype, string(id)).separated || continue
             n_checks[] += 1
 
             reversed = dt < df                       # bus_to is the upstream side

@@ -941,12 +941,15 @@ function solution_check(net::Dict{String,Any},
     out["n_voltage_floor_active"], out["n_voltage_floor_violations"] =
         _check_voltage_floor(result, findings)
 
+    xfmr_units = _transformer_winding_states(net, result)
+
     # ── Circuit equations recomputed from the case ───────────────────────────
     out["equation_residuals"] = _solution_switch(config, "equation_residuals") ?
-        _solution_equation_residuals(net, result, findings; tolerances) :
+        _solution_equation_residuals(net, result, findings; tolerances, xfmr_units) :
         Dict{String,Any}(key => Dict{String,Any}("status" => "disabled",
                 "reason" => "disabled by configuration (solution.equation_residuals)")
-            for key in ("nodal_balance", "ideal_connections", "open_switches", "line_currents", "device_power"))
+            for key in ("nodal_balance", "ideal_connections", "open_switches", "line_currents",
+                        "transformer_currents", "device_power"))
 
     # ── Helpers ───────────────────────────────────────────────────────────────
     # Threshold for "active" (near-binding): within this fraction of the bound value.
@@ -1447,88 +1450,46 @@ function solution_check(net::Dict{String,Any},
         end
     end
 
-    # ── Thermal limits — transformer per-winding currents ─────────────────────
-    # Two-bus subtypes carry per-winding i_max_from / i_max_to (A); the result
-    # exposes each winding's current magnitude `cm` positionally under "fr"/"to".
-    # (n_winding rates its windings inside the winding list; its currents are not
-    # re-checked here, but its coil apparent power is — see the nameplate loop.)
-    xfmr_res = get(result, "transformer", Dict())
-    for (subtype, subdict) in get(net, "transformer", Dict())
-        subtype == "n_winding" && continue
-        subdict isa Dict || continue
-        for (tid, xfmr) in subdict
-            xfmr isa Dict || continue
-            xr = get(xfmr_res, tid, nothing)
-            xr isa Dict || continue
-            for (side, field) in (("fr", "i_max_from"), ("to", "i_max_to"))
-                ilim_v = get(xfmr, field, nothing)
-                ilim_v isa AbstractVector || continue
-                side_res = get(xr, side, Dict())
-                for k in eachindex(ilim_v)
-                    cvals = get(side_res, string(k), nothing)
-                    cvals isa Dict || continue
-                    cm = get(cvals, "cm", NaN)
-                    isfinite(cm) || continue
-                    ilim = Float64(ilim_v[k])
-                    viol, act = _bound_status(cm, nothing, ilim)
-                    if viol
-                        n_therm_viol += 1
-                        push!(findings, Finding(ERROR, "E.SOL.THERMAL_VIOLATION",
-                            :solution, :transformer, tid,
-                            "Transformer '$tid' winding $(side)/$k: |I|=$(_fmt_a(cm)) " *
-                            "exceeds $(field)=$(_fmt_a(ilim)).",
-                            Dict{String,Any}("transformer"=>tid,"side"=>side,
-                                             "winding"=>k,"cm"=>cm,"i_max"=>ilim)))
-                    elseif act
-                        n_therm_active += 1
-                        push!(findings, Finding(INFO, "I.SOL.THERMAL_ACTIVE",
-                            :solution, :transformer, tid,
-                            "Transformer '$tid' winding $(side)/$k: |I|=$(_fmt_a(cm)) " *
-                            "is within 1 % of $(field)=$(_fmt_a(ilim)).",
-                            Dict{String,Any}("transformer"=>tid,"side"=>side,
-                                             "winding"=>k,"cm"=>cm,"i_max"=>ilim)))
-                    end
-                end
-            end
+    # ── Thermal limits — transformer windings ────────────────────────────────
+    # The ratings come from the case and the loading from the winding equations
+    # at the reported voltages; the result's own `s`, `s_max` and `cm` are
+    # annotations, compared with them in the equation checks.
+    unresolved = Dict{String,Vector{NamedTuple}}()
+    for check in _transformer_rating_checks(xfmr_units, tolerances, _bound_status)
+        tid = check.unit.id
+        check.status === :within && continue
+        if check.status === :unassessed
+            push!(get!(unresolved, tid, NamedTuple[]), check); continue
         end
+        w = check.cap.winding; limit = check.cap.limit; field = check.cap.field
+        viol = check.status === :violated
+        viol ? (n_therm_viol += 1) : (n_therm_active += 1)
+        relation = viol ? "exceeds" : "is within 1 % of"
+        source = check.basis == "reported" ? " (from the reported winding current)" : ""
+        detail = Dict{String,Any}("transformer"=>tid, "side"=>w.side, "basis"=>check.basis, "field"=>field)
+        if check.cap.quantity === :current
+            merge!(detail, Dict{String,Any}("winding"=>w.k, "cm"=>check.value, "i_max"=>limit))
+            text = "|I|=$(_fmt_a(check.value)) $relation $field=$(_fmt_a(limit))$source."
+        else
+            merge!(detail, Dict{String,Any}("winding"=>string(w.k), "s"=>check.value, "s_max"=>limit))
+            text = "coil |S|=$(_fmt_va(check.value)) $relation its share $(_fmt_va(limit)) of $field$source."
+        end
+        push!(findings, Finding(viol ? ERROR : INFO,
+            viol ? "E.SOL.THERMAL_VIOLATION" : "I.SOL.THERMAL_ACTIVE", :solution, :transformer, tid,
+            "Transformer '$tid' winding $(w.side)/$(w.k): $text", detail))
     end
-
-    # ── Thermal limits — transformer nameplate (per-winding coil apparent power) ─
-    # The solve records each capped winding's coil |S| and its cap (`s`/`s_max`,
-    # VA) in the result — the exact quantity the native cone constrained — so no
-    # coil-voltage reconstruction is needed. Covers all two-bus subtypes ("fr"/
-    # "to") and n_winding ("w1".."wN"); only capped windings carry the fields.
-    for (tid, xr) in xfmr_res
-        xr isa Dict || continue
-        for (side_key, side_res) in xr
-            side_res isa Dict || continue
-            for (wk, wvals) in side_res
-                wvals isa Dict || continue
-                s    = get(wvals, "s", nothing)
-                slim = get(wvals, "s_max", nothing)
-                (s isa Number && slim isa Number && isfinite(s) && isfinite(slim)) || continue
-                viol, act = _bound_status(Float64(s), nothing, Float64(slim))
-                if viol
-                    n_therm_viol += 1
-                    push!(findings, Finding(ERROR, "E.SOL.THERMAL_VIOLATION",
-                        :solution, :transformer, tid,
-                        "Transformer '$tid' winding $(side_key)/$(wk): coil " *
-                        "|S|=$(_fmt_va(Float64(s))) exceeds nameplate cap " *
-                        "s_max=$(_fmt_va(Float64(slim))).",
-                        Dict{String,Any}("transformer"=>tid,"side"=>side_key,
-                                         "winding"=>wk,"s"=>s,"s_max"=>slim)))
-                elseif act
-                    n_therm_active += 1
-                    push!(findings, Finding(INFO, "I.SOL.THERMAL_ACTIVE",
-                        :solution, :transformer, tid,
-                        "Transformer '$tid' winding $(side_key)/$(wk): coil " *
-                        "|S|=$(_fmt_va(Float64(s))) is within 1 % of nameplate cap " *
-                        "s_max=$(_fmt_va(Float64(slim))).",
-                        Dict{String,Any}("transformer"=>tid,"side"=>side_key,
-                                         "winding"=>wk,"s"=>s,"s_max"=>slim)))
-                end
-            end
-        end
+    for (tid, checks) in sort!(collect(unresolved); by=first)
+        reasons = sort!(unique(c.reason for c in checks))
+        limits = [Dict{String,Any}("side"=>c.cap.winding.side, "winding"=>string(c.cap.winding.k),
+                      "field"=>c.cap.field, "limit"=>c.cap.limit, "reason"=>c.reason)
+                  for c in checks if c.cap !== nothing]
+        invalid = _xfmr_invalid_ratings(first(checks).unit.x, first(checks).unit.subtype)
+        push!(findings, Finding(WARNING, "W.SOL.LIMIT_UNASSESSED", :solution, :transformer, tid,
+            "Transformer '$tid': $(isempty(limits) ? "a" : length(limits)) winding rating(s) cannot be checked because " *
+            join((_XFMR_UNASSESSED_TEXT[r] for r in reasons), "; and ") *
+            ". The result is not shown to respect them.",
+            Dict{String,Any}("transformer"=>tid, "reason"=>first(reasons), "reasons"=>reasons,
+                             "limits"=>limits, "invalid_fields"=>invalid)))
     end
 
     out["n_thermal_violations"] = n_therm_viol

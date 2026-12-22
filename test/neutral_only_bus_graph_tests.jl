@@ -76,7 +76,9 @@ _zone_sets(net) = Set(Set(z) for z in BMOPFTools._galvanic_zones(net))
         @test whole["cycle_rank"] == 1
         @test whole["transformer_mediated_cycle_rank"] == 1
         # The bond is not a parallel supply path around the transformer.
-        @test BMOPFTools._downstream_load(net, "ct", ["pad"], ["sec"]) == (house_va, false)
+        down = BMOPFTools._transformer_downstream(net, "center_tap", "ct")
+        @test down.separated
+        @test down.buses == ["sec"]
         row = only(report.results[:operational]["transformer_utilisation"])
         @test row["estimate_status"] == "radial_component"
         @test row["s_load_va"] ≈ house_va
@@ -105,7 +107,7 @@ _zone_sets(net) = Set(Set(z) for z in BMOPFTools._galvanic_zones(net))
         meshed = only(f for f in report.findings if f.code == "W.CONN.MESHED")
         @test meshed.detail["extra_edges"] == 1
         @test meshed.detail["neutral_only_cycle_rank"] == 0
-        @test last(BMOPFTools._downstream_load(net, "ct", ["pad"], ["sec"]))
+        @test !BMOPFTools._transformer_downstream(net, "center_tap", "ct").separated
         # A phase loop and a neutral bond: only the phase loop is a mesh.
         net = parse(_bus_graph_bond_witness())
         net["line"]["tie"] = Dict{String,Any}("bus_from" => "src", "bus_to" => "pad",

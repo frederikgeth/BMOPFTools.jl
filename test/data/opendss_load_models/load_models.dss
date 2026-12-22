@@ -1,0 +1,25 @@
+! Synthetic four-wire feeder for the voltage dependence of OpenDSS load models.
+! No external case data. See README.md.
+!
+! test/dss_load_models_opendss_tests.jl replaces `model=7` with each load model
+! in turn, and `pu=0.97` with a source voltage above nominal.
+! Vminpu/Vmaxpu are set wide so that OpenDSS stays on the load's own law: outside
+! that band it changes to constant impedance, which BMOPF does not model.
+Clear
+Set DefaultBaseFrequency=50
+New Circuit.load_models basekv=0.4 pu=0.97 phases=3 bus1=src model=ideal
+New Linecode.lc nphases=4 units=km
+~ rmatrix=[0.30 |0.05 0.30 |0.05 0.05 0.30 |0.05 0.05 0.05 0.30]
+~ xmatrix=[0.25 |0.10 0.25 |0.10 0.10 0.25 |0.10 0.10 0.10 0.25]
+~ cmatrix=[0 |0 0 |0 0 0 |0 0 0 0]
+New Line.l bus1=src.1.2.3.0 bus2=lb.1.2.3.4 phases=4 linecode=lc length=0.1 units=km
+! Three-phase wye: 230.94 V per coil.
+New Load.wye bus1=lb.1.2.3.4 phases=3 conn=wye kv=0.4 kw=12 kvar=8 model=7 Vminpu=0.1 Vmaxpu=2
+! Three-phase delta: 400 V per coil.
+New Load.delta bus1=lb.1.2.3 phases=3 conn=delta kv=0.4 kw=9 kvar=6 model=7 Vminpu=0.1 Vmaxpu=2
+! Single phase to neutral, reactive power given by a power factor.
+New Load.ln bus1=lb.2.4 phases=1 kv=0.23 kw=4 pf=0.8 model=7 Vminpu=0.1 Vmaxpu=2
+! Single phase to phase.
+New Load.ll bus1=lb.3.1 phases=1 kv=0.4 kw=3 kvar=2 model=7 Vminpu=0.1 Vmaxpu=2
+Set Tolerance=1e-10
+Solve
