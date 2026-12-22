@@ -176,9 +176,13 @@ function _nw_native_map(terminal_map::Vector{String})
     length(phases) + (neutral === nothing ? 0 : 1) == length(terminal_map)
 end
 
-# The refusal text both builders share.
+# The refusal text both builders share. This is a rule about labels: neither name
+# is checked for grounding here. An `n_ref` its bus does not ground is solved as a
+# floating neutral; `analyze` reports it as `E.INT.NO_VOLTAGE_REFERENCE` when
+# nothing else references its conductors, and as `W.PROV.IMPLICIT_GROUNDING` when
+# a load or generator uses it and no branch carries a neutral.
 const _NW_MAP_DOMAIN = "n_winding supports the phase labels a/b/c and one neutral " *
-    "(n, or the grounded return n_ref) per winding, except in a two-terminal (single-coil) map"
+    "label (n or n_ref) per winding, except in a two-terminal (single-coil) map"
 
 """
     _nw_delta_other(pk, nph, roll=1) -> Int

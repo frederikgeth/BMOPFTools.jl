@@ -554,6 +554,8 @@ end
 
 # The solve and the Ybus builders read the terminal labels of a winding map
 # longer than two alike (issue #899).
+# Rounding: both sides assemble the same matrix entries.
+const _NWL_YBUS_RTOL = 1e-12
 function _nwl_net()
     bus() = Dict{String,Any}("terminal_names" => ["a", "b", "c", "n"],
                              "perfectly_grounded_terminals" => ["n"])
@@ -582,12 +584,18 @@ end
     refused = ("no role" => named("x"), "earth wire" => named("pe"), "numbered node" => named("5"),
                "two neutrals" => ["a", "b", "c", "n", "n_ref"])
 
-    reference = B.nwinding_yprim(relabel(fill(named("n"), 3)...)["transformer"]["n_winding"]["t"])[2]
+    ref_nodes, reference = B.nwinding_yprim(relabel(fill(named("n"), 3)...)["transformer"]["n_winding"]["t"])
+    phase_rows = findall(node -> node[2] in ("a", "b", "c"), ref_nodes)
     for (label, maps) in accepted
         net = relabel(maps...)
         # The neutral's name does not enter the admittance.
         @test B.nwinding_yprim(net["transformer"]["n_winding"]["t"])[2] == reference
-        @test ybus_passive(net) isa Any
+        # The unit is the only branch and its neutrals are at 0 V, so the system
+        # matrix is the phase block of the primitive.
+        r = ybus_passive(net)
+        @test sort(r.nodes) == sort(ref_nodes[phase_rows])
+        order = [r.index[node] for node in ref_nodes[phase_rows]]
+        @test Matrix(r.Y)[order, order] ≈ reference[phase_rows, phase_rows] rtol=_NWL_YBUS_RTOL
         coverage = B._winding_limit_coverage(net, Finding[])
         @test only(coverage["transformers"])["reason"] === nothing
     end
@@ -613,6 +621,19 @@ end
         @test coverage["reason"] === nothing && coverage["coverage"] == "absent"
     end
 
+    # The label grounds nothing: `analyze` reports an `n_ref` its bus leaves floating.
+    for grounded in (true, false)
+        net = relabel(fill(named("n_ref"), 3)...)
+        grounded || delete!(net["bus"]["b2"], "perfectly_grounded_terminals")
+        net["load"] = Dict{String,Any}("l" => Dict{String,Any}("bus" => "b2",
+            "terminal_map" => ["a", "n_ref"], "configuration" => "SINGLE_PHASE",
+            "p_nom" => [1e5], "q_nom" => [0.0]))
+        codes = Set(f.code for f in analyze(net).findings)
+        for code in ("E.INT.NO_VOLTAGE_REFERENCE", "W.PROV.IMPLICIT_GROUNDING")
+            @test (code in codes) == !grounded
+        end
+    end
+
     # A core shunt sits across the coils whose neutral the map names, also on a
     # bus that carries both neutrals.
     for neutral in ("n", "n_ref")
@@ -629,7 +650,14 @@ end
 
     if _HAS_JUMP_IPOPT
         for (label, maps) in accepted
-            @test build_opf_model(relabel(maps...)) isa Any
+            # Closed form: with no load and no core shunt no current flows, so
+            # each winding sits at the source voltage times its turns ratio.
+            res = solve_pf(relabel(maps...))
+            @test res["termination_status"] in SOLVED_STATUSES
+            for (b, kv) in (("b2", 24.9), ("b3", 4.16)), (t, angle) in (("a", 0.0), ("b", -2pi / 3), ("c", 2pi / 3))
+                v = res["bus"][b][t]
+                @test v["vr"] + im * v["vi"] ≈ cis(angle) * kv * 1e3 / sqrt(3) rtol=_NWC_SOLVE_RTOL
+            end
         end
         for (label, tm) in refused
             @test_throws "phase labels a/b/c and one neutral" build_opf_model(
