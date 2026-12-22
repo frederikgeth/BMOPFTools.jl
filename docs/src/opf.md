@@ -366,7 +366,7 @@ coil, so the factor $k$ states where the coil is connected:
 |:--|:--|
 | Between a phase and a neutral or earth terminal; a wye winding of an `n_winding` unit; one leg of a center-tap secondary | 1 |
 | Between two phases of a three-phase system: a delta winding of an `n_winding` unit, or a two-terminal coil such as the 11 kV side of a rural single-phase service or of a SWER isolating unit | √3 |
-| Between the two legs of a split-phase (180°) system | 2 |
+| Between the two legs of a split-phase (180°) system, or on any side of a high-leg delta, whose reference is the center tap of one side | 2 |
 
 `wye_delta` and `delta_wye` units give both nominal voltages phase to phase, so
 the factor cancels. In a zone without a neutral the base is the balanced voltage

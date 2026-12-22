@@ -120,13 +120,15 @@ function _compute_classic_bases(net::Dict{String,Any}, s_base::Float64)
                     (2, String(get(xfmr, "bus_to", "")), Float64(get(xfmr, "v_nom_to", 1.0)), f_to))
         end
     end
-    # n-winding: every other winding is referred to winding 1.
+    # n-winding: every other winding is referred to one reference winding.
     for (id, xfmr) in get(xfmr_dict, "n_winding", Dict())
         ws = _nw_windings(xfmr)
         isempty(ws) && continue
         fs = _winding_factors(windings, "n_winding", xfmr)
-        for j in 2:length(ws)
-            couple!("n_winding", id, (1, ws[1].bus, ws[1].v_nom, fs[1]),
+        r = _reference_winding(fs)
+        for j in eachindex(ws)
+            j == r && continue
+            couple!("n_winding", id, (r, ws[r].bus, ws[r].v_nom, fs[r]),
                     (j, ws[j].bus, ws[j].v_nom, fs[j]))
         end
     end
@@ -138,20 +140,21 @@ function _compute_classic_bases(net::Dict{String,Any}, s_base::Float64)
     #
     # An edge that rests on an assumption is held back until no determined edge
     # reaches a new zone, so it never decides a base that the case establishes.
+    # Among held edges, those resting on one assumption go before those on two.
     zone_base = Dict{String,Float64}()
     v_base_assumptions = Dict{String,Any}[]
     queue = String[]
-    held = Tuple{String,Edge}[]
+    held = (Tuple{String,Edge}[], Tuple{String,Edge}[])
     if !isempty(src_bus)
         zone_base[zone(src_bus)] = src_vbase
         push!(queue, zone(src_bus))
     end
-    while !isempty(queue) || !isempty(held)
+    while !isempty(queue) || !all(isempty, held)
         if isempty(queue)
-            z, edge = popfirst!(held)
+            z, edge = popfirst!(isempty(held[1]) ? held[2] : held[1])
             haskey(zone_base, edge.to) && continue
             zone_base[edge.to] = zone_base[z] * edge.ratio
-            union!(v_base_assumptions, edge.assumptions)   # winding 1 is on every edge of its unit
+            union!(v_base_assumptions, edge.assumptions)   # one winding can be on several edges
             push!(queue, edge.to)
             continue
         end
@@ -162,7 +165,7 @@ function _compute_classic_bases(net::Dict{String,Any}, s_base::Float64)
                 zone_base[edge.to] = zone_base[z] * edge.ratio
                 push!(queue, edge.to)
             else
-                push!(held, (z, edge))
+                push!(held[length(edge.assumptions)], (z, edge))
             end
         end
     end

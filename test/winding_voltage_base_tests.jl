@@ -192,7 +192,37 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
                                          "p2" => _wv_unit("s", ("c", "a"), ll, "l", ("c", "a"), 240))
             @test _wv_bases(_wv_net(bank)).v_base["l"] ≈ 120 rtol=RTOL_IDENTITY
             @test isempty(_wv_bases(_wv_net(bank)).v_base_assumptions)
+            # A 240/208 V three-phase unit on the service puts its phases 120°
+            # apart; the bus stays referred to the center tap. Its own secondary
+            # is 208/√3 V to neutral.
+            for (subtype, unit) in (
+                    "delta_wye" => _wv_unit("l", abc, 240, "m", abcn, 208),
+                    "n_winding" => _WV_D("windings" => Any[_wv_winding("l", abc, 240, "DELTA"),
+                                                           _wv_winding("m", abcn, 208 / sqrt(3))]))
+                loaded = deepcopy(bank)
+                get!(loaded, subtype, _WV_D())["d"] = unit
+                bases = _wv_bases(_wv_net(loaded; extra=_WV_D("m" => _wv_bus(abcn...))))
+                @test bases.v_base["l"] ≈ 120 rtol=RTOL_IDENTITY
+                @test bases.v_base["m"] ≈ 208 / sqrt(3) rtol=RTOL_IDENTITY
+                @test isempty(bases.v_base_assumptions)
+            end
         end
+        # The lighting unit written as two half units, in both id orders.
+        for (h, p) in (("a", "z"), ("z", "a"))
+            halves = _wv_net(_WV_D("single_phase" => _WV_D(
+                h * "1" => _wv_unit("s", ("a", "b"), ll, "l", ("a", "n"), 120),
+                h * "2" => _wv_unit("s", ("a", "b"), ll, "l", ("n", "b"), 120),
+                p * "1" => _wv_unit("s", ("b", "c"), ll, "l", ("b", "c"), 240),
+                p * "2" => _wv_unit("s", ("c", "a"), ll, "l", ("c", "a"), 240))))
+            @test _wv_bases(halves).v_base["l"] ≈ 120 rtol=RTOL_IDENTITY
+            @test isempty(_wv_bases(halves).v_base_assumptions)
+        end
+        # An undetermined first winding does not enter the ratio of two others.
+        three = _wv_nw(_wv_winding("q", ("a", "b"), 240), _wv_winding("s", ("a", "b"), ll),
+            _wv_winding("l", ("a", "n"), 230); extra=_WV_D("q" => _wv_bus("a", "b")))
+        records = _wv_bases(three).v_base_assumptions
+        @test _wv_bases(three).v_base["l"] ≈ 230 rtol=RTOL_IDENTITY
+        @test only(records)["bus"] == "q"
         # A zig-zag leg: two coils in series through an internal midpoint. The
         # coil rating alone does not give the phase voltage.
         leg = _wv_nw(_wv_winding("s", ("a", "b"), ll, "DELTA"), _wv_winding("l", ("a", "5"), 133),
@@ -200,6 +230,19 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
         records = _wv_bases(leg).v_base_assumptions
         @test !isempty(records)
         @test all(r -> r["reason"] == "series_midpoint" && r["assumed_factor"] == 1.0, records)
+        # The same leg on a wye primary, where the inner coil looks like a
+        # phase-to-neutral one, and with a shunt on the midpoint.
+        internal = _WV_D("l" => _wv_bus("a", "b", "c", "n", "5", "6", "7"))
+        inner = (("a", "5", "7"), ("b", "6", "5"), ("c", "7", "6"))
+        zigzag = _wv_net(_WV_D("n_winding" => _WV_D("t$p" => _WV_D("windings" => Any[_wv_winding("s", (p, "n"), ln),
+            _wv_winding("l", (p, own), lv / sqrt(3)), _wv_winding("l", ("n", other), lv / sqrt(3))])
+            for (p, own, other) in inner)); extra=internal)
+        zigzag["terminal_conventions"]["phase"] = ["a", "b", "c", "5", "6", "7"]
+        for shunt in (false, true)
+            shunt && (zigzag["shunt"] = _WV_D("x" => _WV_D("bus" => "l", "terminal_map" => ["5"])))
+            records = _wv_bases(zigzag).v_base_assumptions
+            @test !isempty(records) && all(r -> r["reason"] == "series_midpoint", records)
+        end
         # The corners of an unloaded delta and the conductor between two units in
         # cascade also join two coils, but are supply conductors.
         corners = _wv_net(_WV_D("single_phase" => _WV_D(
@@ -212,6 +255,16 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
                 "z" => _wv_unit("l", ("a", "b"), 400, "m", ("a", "n"), 48)));
             extra=_WV_D("m" => _wv_bus("a", "n")))
         @test _wv_bases(cascade).v_base["m"] ≈ 48 rtol=RTOL_IDENTITY
+        # Closing the delta makes it a triangle of equal sides: determined.
+        corners["transformer"]["single_phase"]["u3"] = _wv_unit("s", ("c", "n"), ln, "l", ("c", "a"), 400)
+        @test _wv_bases(corners).v_base["l"] ≈ lv rtol=RTOL_IDENTITY
+        @test isempty(_wv_bases(corners).v_base_assumptions)
+        # Whether units share a ratio does not depend on their names.
+        for ids in (("u1", "u2", "u3"), ("u3", "u1", "u2"), ("u2", "u3", "u1"))
+            spread = _wv_net(_WV_D("single_phase" => _WV_D(id => _wv_unit("s", pair, ll, "l", pair, v)
+                for (id, pair, v) in zip(ids, (("a", "b"), ("b", "c"), ("c", "a")), (400, 403.6, 396.8)))))
+            @test !isempty(_wv_bases(spread).v_base_assumptions)
+        end
         # Units of unequal ratio do not reproduce the primary triangle.
         uneven = _wv_net(_WV_D("single_phase" => _WV_D(
             "u1" => _wv_unit("s", ("a", "b"), ll, "l", ("a", "b"), 400),
