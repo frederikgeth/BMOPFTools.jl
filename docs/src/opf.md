@@ -376,8 +376,9 @@ Terminal roles tell phases from returns; they do not tell a three-phase pair
 from a split-phase pair. For a coil between two phases the engine follows both
 conductors through lines, closed switches, regulators and transformer banks to
 a source, a three-phase winding or a center tap that fixes the angle between
-them. If this trace finds none, as for a zone that one phase-to-phase coil supplies on two
-isolated conductors, the engine assumes √3 and uses the winding only for zones it
+them. The trace follows conductors, it does not compute phasors. If it finds
+nothing, as for a zone that one phase-to-phase coil supplies on two isolated
+conductors, or behind an open-wye/open-delta bank, the engine assumes √3 and uses the winding only for zones it
 can reach in no other way. Two more cases are assumed, with $k=1$: a coil that
 ends at the midpoint of a zig-zag leg, and a coil on a terminal without a role.
 Roles inferred from names count a return conductor called, say, `4` as a phase:

@@ -213,6 +213,9 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
                 @test bases.v_base["m"] ≈ 208 / sqrt(3) rtol=RTOL_IDENTITY
                 @test isempty(bases.v_base_assumptions)
             end
+            # From the high conductor to the neutral: √3 times the leg voltage.
+            bank["single_phase"]["h"] = _wv_unit("l", ("c", "n"), 120sqrt(3), "m", ("a", "n"), 48)
+            @test _wv_bases(_wv_net(bank; extra=_WV_D("m" => _wv_bus("a", "n")))).v_base["m"] ≈ 48 rtol=RTOL_IDENTITY
         end
         # The lighting unit written as two half units, in both id orders.
         for (h, p) in (("a", "z"), ("z", "a"))
