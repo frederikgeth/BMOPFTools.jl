@@ -209,6 +209,17 @@
 # analyze raises I.PROV.SOURCE_AT_LV_BUSBAR (defined in docs/src/findings.md) for a
 # three-phase voltage source pinned on an LV bus that supplies loads with no Thevenin
 # line behind it, naming the two edits; a modeling hint, no PSK claim or contract.
+# Standard overhead conductors (data/conductor_types.toml, conductor_type /
+# conductor_types / conductor_ratings / conductor_parameters /
+# conductor_wire_data) are conductor-standard constructions held as primitive
+# data (stranding, materials, diameter, DC resistance) with per-value
+# provenance and ratings tied to their stated conditions, on the shared
+# type-library loader (src/augmentation/type_library.jl) that the transformer
+# units now also use. stranded_conductor_parameters (src/lineconstants/
+# stranded.jl) derives GMR and AC resistance and declines outside its domain
+# (magnetic wires, mixed layers, magnetized ACSR cores) with a caveat.
+# Read-only; conductor_wire_data returns a wire_data entry and writes nothing
+# into a case. No PSK claim, contract, Finding or JSON adapter.
 # Inverter droop curves on the voltage window, priority guards and reactive-
 # priority evidence (PRs #683, #684, #692, #693, #694): the API
 # droop_window_restriction, the droop_pruning build option, the Findings
