@@ -116,16 +116,13 @@ The formulation follows seventeen design choices:
     negative resistance is Ohm's law with that value (`W.DOM.DC_R_NEGATIVE`,
     `W.PROV.NONPASSIVE`), and a zero resistance is an ideal conductor
     (principle 4). A value from which no model follows raises an error when the
-    model is built: a missing or non-finite resistance, a zero nominal voltage
-    (undefined `1/v_nom`), or a negative line length. Structural ideal-conductor
+    model is built: a missing or non-finite resistance, a missing or zero nominal
+    voltage of a transformer winding, or a negative line length. Structural ideal-conductor
     cycles, including parallel edges and self-loops, are rejected as well,
     because they leave a circulating current undetermined. These checks are not a
     complete well-posedness or rank test. The cycle check follows coefficient
     resolution and native builder ownership; it is not a general Jacobian-rank
-    certificate. Three cases do not follow this principle:
-    - A two-winding transformer whose `v_nom_from` or `v_nom_to` is missing is
-      built with 1 V in its place. Only validation reports it
-      (`E.COMP.MISSING_REQUIRED`), so validate a case before solving it.
+    certificate. Two cases do not follow this principle:
     - An IBR control setting that the engine does not support is skipped or
       replaced with a logged warning.
     - A negative shunt conductance is solved as given but reported as an error
