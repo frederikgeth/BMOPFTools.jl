@@ -19,7 +19,8 @@
 
 Compare the case fingerprint recorded in `result["provenance"]` with the case
 `profile_solution` was given. `status` is `matched`, `mismatch` (raises
-`W.SOL.CASE_MISMATCH`) or `unbound` (the result carries no fingerprint).
+`W.SOL.CASE_MISMATCH`) or `unbound` (the result carries no fingerprint, or one
+made with another method, which `reason` names).
 """
 function _check_result_binding(net::Dict{String,Any}, result::AbstractDict,
                                t_index::Int, findings::Vector{Finding})
@@ -34,9 +35,9 @@ function _check_result_binding(net::Dict{String,Any}, result::AbstractDict,
         return out
     end
     out["recorded_case_sha256"] = String(recorded)
-    method = get(prov, "case_hash_method", nothing)
-    if method != _CASE_FINGERPRINT_METHOD
-        out["reason"] = "the fingerprint was made with an unknown method ($(repr(method)))"
+    problem = _fingerprint_method_problem(get(prov, "case_hash_method", nothing))
+    if problem !== nothing
+        out["reason"] = problem
         return out
     end
     reason = nothing
@@ -454,9 +455,14 @@ function _optimality_evidence(result::AbstractDict, optimization::AbstractDict,
     checks = Dict{String,Any}()
     # The bound must be for the case being profiled, not merely for the case
     # the result says it was solved on: both hashes in the result could
-    # describe another case.
+    # describe another case. The block's hash was made with the method the
+    # result's provenance names; one of another method cannot be compared.
     block_case = get(gb, "case_sha256", nothing)
-    checks["case_identity"] = !(block_case isa AbstractString) || profiled_case === nothing ? "missing" :
+    prov = get(result, "provenance", nothing)
+    method = prov isa AbstractDict ? get(prov, "case_hash_method", nothing) : nothing
+    comparable = method === nothing || _fingerprint_method_problem(method) === nothing
+    checks["case_identity"] = !(block_case isa AbstractString) || profiled_case === nothing ||
+        !comparable ? "missing" :
         block_case == profiled_case ? "passed" : "failed"
     checks["objective_identity"] = solver_objective === nothing || candidate === nothing ||
             !isfinite(reported) ? "missing" :

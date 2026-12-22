@@ -25,7 +25,7 @@
         "hash_method": {
           "type": "string",
           "minLength": 1,
-          "description": "Method of the fingerprint, for example BMOPFTools.case_sha256/2."
+          "description": "Method of the fingerprint, for example BMOPFTools.case_sha256/3."
         },
         "t_index": {
           "type": "integer",

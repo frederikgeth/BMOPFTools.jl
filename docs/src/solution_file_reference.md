@@ -51,7 +51,7 @@ The top-level object has these fields:
 | Field | Required | Content |
 |---|---|---|
 | `format` | yes | `"BMOPFTools.opf_solution/1"`: the format and its major version |
-| `case` | yes | `sha256`, `hash_method` and `t_index`: the fingerprint of the solved snapshot ([`BMOPFTools.case_sha256`](@ref)), its method (`"BMOPFTools.case_sha256/2"`) and the snapshot of a time-series case |
+| `case` | yes | `sha256`, `hash_method` and `t_index`: the fingerprint of the solved snapshot ([`BMOPFTools.case_sha256`](@ref)), its method (`"BMOPFTools.case_sha256/3"`) and the snapshot of a time-series case |
 | `problem` | yes | `"opf"`, `"power_flow"`, `"feasibility_opf"`, or a producer-defined name |
 | `objective` | yes | `kind` and `value`: the claimed objective value and which objective it is. `"generation_cost"` is the default cost rate, ``\sum_k c_k P_k / 1000`` over the priced coils, which the profiler recomputes; any other kind is reported and not recomputed |
 | `producer` | yes | `package` (`name`, `version`), `solver` (`name`, `version`, `options`), and optionally `tolerances`, `solve_time_s` and `settings` (such as the scaling mode) |
@@ -168,7 +168,7 @@ I = 100e3 / V                                     # load current (A)
 minimal(v_load) = """
 {"format": "BMOPFTools.opf_solution/1",
  "case": {"sha256": "$(BMOPFTools.case_sha256(two_bus))",
-          "hash_method": "BMOPFTools.case_sha256/2", "t_index": 1},
+          "hash_method": "BMOPFTools.case_sha256/3", "t_index": 1},
  "problem": "opf",
  "objective": {"kind": "generation_cost", "value": $(0.2 * 1000 * I / 1000)},
  "producer": {"package": {"name": "my_solver", "version": "1.0"},
@@ -211,11 +211,23 @@ The file names its case by fingerprint. [`profile_solution`](@ref) compares
 it with the case it is given and reports `case_binding` as `matched` or
 `mismatch`, with `W.SOL.CASE_MISMATCH` for a mismatch.
 `read_solution(path; case = net)` refuses a file whose fingerprint differs
-from that of `net`, with an `ArgumentError`. The fingerprint covers the case
-content without its `meta` block, and a case written with
-[`write_bmopf`](@ref) states its terminal roles explicitly, so a case built in
-memory and its exported file have different fingerprints: bind the solution
-to the case as it is stored.
+from that of `net`, with an `ArgumentError`.
+
+The fingerprint covers the case content without its `meta` block. It is the
+same before and after a case is written with [`write_bmopf`](@ref) and read
+with [`parse_bmopf`](@ref): key order, number types (`1` and `1.0`) and the sign
+of zero do not count, and terminal roles that the case leaves out are filled in
+first, as `write_bmopf` does. The exception is a dictionary built in memory with
+numeric terminal names and no `terminal_conventions`, which `write_bmopf` stores
+without its neutral; see [`BMOPFTools.case_sha256`](@ref).
+
+`hash_method` names the rule that made the fingerprint, and its number changes
+whenever the same case can hash differently. Only fingerprints made with the
+same method are compared. For a file with another method,
+`read_solution(path; case = net)` throws an `ArgumentError` that names both
+methods, and `profile_solution` reports `case_binding` as `unbound` with the
+same reason and raises no finding. The file still reads without `case`; solve
+the case again to bind a solution to it.
 
 ## What a checked file establishes
 

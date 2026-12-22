@@ -1,0 +1,208 @@
+# The case fingerprint `BMOPFTools.case_sha256`: it is the same before and after
+# `write_bmopf` → `parse_bmopf`, it separates cases that differ, and results
+# made with another fingerprint method are refused by name.
+#
+# Expected equalities come from the JSON text a value is stored as (RFC 8259
+# has one number type and no NaN, Infinity or sign-of-zero semantics) and from
+# IEEE 754 (-0.0 == 0.0; a Float32 prints as the shortest decimal that
+# identifies it among Float32 values). They are stated as hand-written JSON.
+
+using SHA
+
+function cf_reload(net)
+    io = IOBuffer(); write_bmopf(net, io)
+    return parse_bmopf(String(take!(io)); from_string=true)
+end
+
+# A one-load case with the JSON text `token` as an extra field of the load, or
+# without the field.
+cf_text(token) = """
+{"bus":{"b":{"terminal_names":["1","n"],"perfectly_grounded_terminals":["n"]}},
+ "load":{"ld":{"bus":"b","terminal_map":["1","n"],"configuration":"SINGLE_PHASE",
+   "p_nom":[1000.0],"q_nom":[0.0]$(token === nothing ? "" : ",\"probe\":" * token)}}}
+"""
+cf_parsed(token) = parse_bmopf(cf_text(token); from_string=true)
+function cf_memory(value)
+    net = cf_parsed(nothing)
+    net["load"]["ld"]["probe"] = value
+    return net
+end
+
+# Import warnings are not what these tests are about.
+cf_from_dss(path) = Base.CoreLogging.with_logger(() -> from_dss(path),
+                                                 Base.CoreLogging.NullLogger())
+
+function cf_has_negative_zero(x)
+    x isa AbstractDict && return any(cf_has_negative_zero, values(x))
+    x isa AbstractVector && return any(cf_has_negative_zero, x)
+    return x isa AbstractFloat && iszero(x) && signbit(x)
+end
+
+@testset "case fingerprint" begin
+    fp = BMOPFTools.case_sha256
+
+    @testset "equal content: in memory, hand-written JSON, and round trip" begin
+        for (value, token) in [
+                # Sign of zero, as a scalar, in arrays, and in Float32.
+                (-0.0, "0"), (-0.0, "-0.0"), (0.0, "-0.0"), (-0.0f0, "0"),
+                ([-0.0, 1.0], "[0, 1]"), (Any[Any[-0.0]], "[[0]]"),
+                # One number type: integer, fraction and exponent spellings.
+                (1, "1.0"), (1.0, "1"), (1.0, "1e0"), (big(1), "1"), (0x01, "1"),
+                ([1.0, 2.0], "[1, 2]"), ([1, 2], "[1.0, 2.0]"),
+                # Range ends and shortest round-trip decimals of Float64.
+                (0.1 + 0.2, "0.30000000000000004"), (1e22, "1e22"),
+                (floatmax(Float64), "1.7976931348623157e308"), (5e-324, "5e-324"),
+                (typemax(Int64), "9223372036854775807"),
+                (typemax(UInt64), "18446744073709551615"),
+                # Other real types are stored as decimals.
+                (0.1f0, "0.1"), (Float16(0.1), "0.1"), (big"0.1", "0.1"), (1 // 4, "0.25"),
+                # null, strings and literals.
+                (nothing, "null"), (missing, "null"), (Any[nothing, missing], "[null, null]"),
+                (:WYE, "\"WYE\""), ('a', "\"a\""), (SubString("abc", 1:2), "\"ab\""),
+                ("é\"\\\n", "\"\\u00e9\\\"\\\\\\n\""), (true, "true"),
+                # Containers: key types and order do not count; a matrix is
+                # stored as its column-major elements.
+                (Dict(:a => 1, :b => 2), "{\"b\": 2, \"a\": 1}"), (Dict(2 => 1), "{\"2\": 1}"),
+                ((a=1, b=-0.0), "{\"a\": 1, \"b\": 0}"), ("a" => 1, "{\"a\": 1}"),
+                ((1, 2.0), "[1, 2]"), (1:3, "[1, 2, 3]"), (Set([1.0]), "[1]"),
+                ([1.0 2.0; 3.0 4.0], "[1, 3, 2, 4]"),
+            ]
+            net = cf_memory(value)
+            @testset "$(repr(value)) as $token" begin
+                @test fp(net) == fp(cf_parsed(token))
+                @test fp(cf_reload(net)) == fp(net)
+            end
+        end
+        # Date-times: the stored text is the writer's choice, so only the
+        # round trip is checked.
+        for value in (Dates.Date(2026, 1, 2), Dates.DateTime(2026, 1, 2))
+            @test fp(cf_reload(cf_memory(value))) == fp(cf_memory(value))
+        end
+    end
+
+    @testset "different content" begin
+        hashes = [fp(cf_parsed(token)) for token in (nothing, "null", "0", "false", "\"0\"",
+            "\"\"", "[]", "{}", "[0]", "[[0]]", "1", "-1", "true", "\"1\"", "[1, 2]", "[2, 1]",
+            "1.0000000000000002", "5e-324", "{\"a\": 1}", "{\"a\": 2}")]
+        @test allunique(hashes)
+        # Not legal in a stored case: the writer refuses them, and the
+        # fingerprint does not confuse them with each other or with null.
+        for value in (NaN, Inf, -Inf)
+            @test_throws Exception write_bmopf(cf_memory(value), IOBuffer())
+        end
+        @test allunique([fp(cf_memory(v)) for v in (NaN, Inf, -Inf, nothing, 0.0)])
+    end
+
+    @testset "legacy fields and terminal names" begin
+        # `v_rated` is the legacy name of a capacitor's `v_nom`.
+        legacy = cf_parsed(nothing)
+        legacy["capacitor"] = Dict{String,Any}("c" => Dict{String,Any}(
+            "bus" => "b", "terminal_map" => ["1", "n"], "v_rated" => 230.0))
+        current = deepcopy(legacy)
+        current["capacitor"]["c"]["v_nom"] = pop!(current["capacitor"]["c"], "v_rated")
+        before = deepcopy(legacy)
+        @test fp(legacy) == fp(current) == fp(cf_reload(legacy))
+        @test legacy == before      # the caller's dict is not normalized
+        # Numeric terminals in a file mean 1, 2, 3 and neutral.
+        numeric(names) = """{"bus":{"b":{"terminal_names":$names}}}"""
+        parsed = parse_bmopf(numeric("[1,2,3,4]"); from_string=true)
+        @test fp(parsed) == fp(parse_bmopf(numeric("""["1","2","3","n"]"""); from_string=true))
+        @test fp(cf_reload(parsed)) == fp(parsed)
+        # The documented exception: written without parsing, the dict loses its
+        # neutral, so the stored case is another one and must not bind.
+        raw = Dict{String,Any}("bus" => Dict{String,Any}(
+            "b" => Dict{String,Any}("terminal_names" => Any[1, 2, 3, 4])))
+        @test fp(raw) == fp(parsed)
+        @test isempty(cf_reload(raw)["terminal_conventions"]["neutral"])
+        @test fp(cf_reload(raw)) != fp(raw)
+    end
+
+    @testset "the hashed text belongs to the method string" begin
+        # The text of this case, written out by hand from the rules at the top
+        # of `case_fingerprint.jl`. If it changes, the method string must too.
+        text = "{s4:basen0.0;s4:names1:xs20:terminal_conventions" *
+               "{s5:earth[]s7:neutral[]s5:phase[]}}"
+        @test BMOPFTools._CASE_FINGERPRINT_METHOD == "BMOPFTools.case_sha256/3"
+        @test fp(Dict{String,Any}("name" => "x", "base" => -0.0,
+            "meta" => Dict{String,Any}("title" => "t"))) == bytes2hex(sha256(text))
+    end
+
+    @testset "every pf_comparison deck" begin
+        dir = joinpath(@__DIR__, "data", "pf_comparison")
+        decks = filter(endswith(".dss"), readdir(dir))
+        @test !isempty(decks)
+        n_negative_zero = 0
+        for deck in decks
+            net = cf_from_dss(joinpath(dir, deck))
+            n_negative_zero += cf_has_negative_zero(
+                Dict(k => v for (k, v) in net if k != "_meta"))
+            stored = cf_reload(net)
+            @testset "$deck" begin
+                @test fp(stored) == fp(net)
+                @test fp(cf_reload(stored)) == fp(net)
+            end
+        end
+        # The decks do contain what this property is about.
+        @test n_negative_zero > 0
+    end
+
+    @testset "a result of another fingerprint method is refused by name" begin
+        old, new = "BMOPFTools.case_sha256/2", BMOPFTools._CASE_FINGERPRINT_METHOD
+        names_both(f) = try
+            f(); false
+        catch err
+            err isa ArgumentError && occursin(old, err.msg) && occursin(new, err.msg)
+        end
+        net = sx_net()
+        # The hash is right, and still not compared.
+        text = replace(sx_minimal_text(net), new => old)
+        @test occursin(old, text)
+        @test names_both(() -> read_solution(text; from_string=true, case=net))
+        result = read_solution(text; from_string=true)      # reads without a case
+        @test names_both(() -> solution_document(result; case=net))
+        # The method is checked before the hash, so a hash that differs is not
+        # reported as another case.
+        result["provenance"]["case_sha256"] = "0"^64
+        @test names_both(() -> solution_document(result; case=net))
+        report = profile_solution(net, result)
+        binding = report.results[:verdict]["case_binding"]
+        @test binding["status"] == "unbound"
+        @test occursin(old, binding["reason"]) && occursin(new, binding["reason"])
+        @test !("W.SOL.CASE_MISMATCH" in sx_codes(report))
+        # A global bound carries a hash of the same method: not comparable, so
+        # its case identity is missing evidence, not a failed check.
+        result["global_bound"] = Dict{String,Any}("status" => "bounded", "lower_bound" => 0.0,
+            "case_sha256" => "0"^64)
+        report = profile_solution(net, result)
+        gb = report.results[:verdict]["optimality"]["global_bound"]
+        @test gb["reader_checks"]["case_identity"] == "missing"
+        @test gb["outcome"] == "rejected"
+    end
+
+    if _HAS_JUMP_IPOPT
+        @testset "solve, store case and solution, reload, bind" begin
+            path = joinpath(@__DIR__, "data", "pf_comparison", "pf_dy_xfmr.dss")
+            net = cf_from_dss(path)
+            @test cf_has_negative_zero(net["shunt"])
+            result = solve_pf(net; optimizer=Ipopt.Optimizer,
+                              solver_options=collect(SOLVER_TIGHT))
+            @test result["termination_status"] in SOLVED_STATUSES
+            mktempdir() do dir
+                case_path = joinpath(dir, "case.json"); sol = joinpath(dir, "case.sol.json")
+                write_bmopf(net, case_path); write_solution(result, sol)
+                stored = parse_bmopf(case_path)
+                @test read_solution(sol; case=stored) isa Dict
+                for r in (result, read_solution(sol))
+                    report = profile_solution(stored, r)
+                    @test report.results[:verdict]["case_binding"]["status"] == "matched"
+                    @test !("W.SOL.CASE_MISMATCH" in sx_codes(report))
+                end
+                # A case with another load is still refused.
+                other = deepcopy(stored)
+                load = first(values(other["load"]))
+                load["p_nom"] = load["p_nom"] .+ 1
+                @test_throws ArgumentError read_solution(sol; case=other)
+            end
+        end
+    end
+end

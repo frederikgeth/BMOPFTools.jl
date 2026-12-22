@@ -168,7 +168,8 @@ is then computed from it, and `problem` names the problem solved.
 producer states) are recorded under `producer`.
 
 Throws an `ArgumentError` when the result claims a feasible point and a
-primal value is missing or not finite.
+primal value is missing or not finite, and when the result already names
+another case than `case`, or names it with another fingerprint method.
 """
 function solution_document(result::AbstractDict; case::Union{AbstractDict,Nothing}=nothing,
                            t_index::Integer=1, problem::AbstractString="opf",
@@ -180,6 +181,10 @@ function solution_document(result::AbstractDict; case::Union{AbstractDict,Nothin
         snap = is_timeseries(case) ? get_snapshot(case, t_index) : case
         fingerprint = case_sha256(snap)
         recorded = get(prov, "case_sha256", nothing)
+        method = get(prov, "case_hash_method", nothing)
+        recorded === nothing || method === nothing ||
+            _fingerprint_method_problem(method) === nothing || throw(ArgumentError(
+            _fingerprint_method_problem(method) * "; solve the case again to bind a result to it"))
         recorded === nothing || recorded == fingerprint || throw(ArgumentError(
             "the result's provenance names case $recorded, not the case supplied ($fingerprint)"))
         prov["case_sha256"] = fingerprint
@@ -376,7 +381,8 @@ needs from the primal point and reports the checks of supplied derived
 values as not assessed.
 
 With `case`, the case fingerprint in the file must equal that of `case`
-(at the file's `t_index`), or an `ArgumentError` is thrown.
+(at the file's `t_index`) and must have been made with the same method, or an
+`ArgumentError` is thrown.
 """
 function read_solution(io::IO; case::Union{AbstractDict,Nothing}=nothing)::Dict{String,Any}
     _result_from_solution(_parse_solution_text(read(io, String)); case)
@@ -418,9 +424,8 @@ function _result_from_solution(doc::AbstractDict; case=nothing)
         t = Int(c["t_index"])
         snap = is_timeseries(case) ? get_snapshot(case, t) : case
         fingerprint = case_sha256(snap)
-        c["hash_method"] == _CASE_FINGERPRINT_METHOD || throw(ArgumentError(
-            "the solution's case fingerprint was made with $(repr(c["hash_method"])), " *
-            "not $_CASE_FINGERPRINT_METHOD; it cannot be compared with this case"))
+        problem = _fingerprint_method_problem(c["hash_method"])
+        problem === nothing || throw(ArgumentError("in the solution file, $problem"))
         c["sha256"] == fingerprint || throw(ArgumentError(
             "the solution belongs to case $(c["sha256"]), not to the case supplied " *
             "($fingerprint, snapshot $t)"))

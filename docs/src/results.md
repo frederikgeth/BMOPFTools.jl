@@ -483,10 +483,10 @@ it; `extract_result` on a staged model does not.
 [`profile_solution`](@ref) compares `case_sha256` with the case it is given
 and raises `W.SOL.CASE_MISMATCH` when they differ, and it recomputes the
 objective only when `objective` is `"generation_cost"`. The fingerprint covers
-the case content without its `meta` block. `write_bmopf` writes terminal
-roles out explicitly, so a case built in memory and its exported file have
-different fingerprints: to keep a case and a result as a pair, solve the case
-as it is stored.
+the case content without its `meta` block, and does not change when the case is
+written with [`write_bmopf`](@ref) and read again. Fingerprints made with
+different `case_hash_method` values are not compared; see
+[Case binding](solution_file_reference.md#Case-binding).
 
 ## `initialisation` — Ipopt start values
 
@@ -617,7 +617,7 @@ report and the JSON response say the same thing:
 | `feasibility` | `status` of primal feasibility alone (`checks_passed`, `failed`, `indeterminate`), `failing_codes` and `n_failing_findings` |
 | `objective` | `status` (`passed`, `failed`, `not_assessed`) of the reported objective, with the `reported` and `recomputed` values |
 | `optimality` | `tier` (`none`, `local_screens`, `estimated_bound`, `producer_verified_bound`), the multiplier screens, and the supplied global lower bound with its reader checks and `outcome` |
-| `case_binding` | `status` (`matched`, `mismatch`, `unbound`) and the two fingerprints |
+| `case_binding` | `status` (`matched`, `mismatch`, or `unbound` when the result has no fingerprint or one made with another method), the two fingerprints, and the `reason` when not matched |
 | `coverage` | Check ids by kind: `assessed`, `partial`, `unassessed`, `disabled`, `not_applicable`; `unassessed` also lists dimensions no check covers, such as `stationarity` |
 | `tolerances` | Every tolerance in force ([`[solution]`](@ref config-reference)) |
 
