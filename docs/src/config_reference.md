@@ -126,12 +126,12 @@ Acceptance tolerances and informational checks of `profile_solution` on a suppli
 | `solution.power_balance_abs` | `1` | float | W, var | Absolute floor of the power-balance tolerance. | `E.SOL.POWER_BALANCE` | `profile_solution`, `solution_check` |
 | `solution.load_residual_abs` | `1` | float | W, var | Reports a load whose reported power differs from its setpoint or its load law by more than this. Also the absolute floor of the device-power check. | `E.SOL.LOAD_RESIDUAL`, `E.SOL.LOAD_MODEL_RESIDUAL`, `E.SOL.DEVICE_POWER_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.pf_residual_rtol` | `0.001` | float | — | Reports a fixed-power-factor IBR whose residual, relative to its rating, exceeds this. | `E.SOL.IBR_PF_DEVIATION` | `profile_solution`, `solution_check` |
-| `solution.equation_residuals` | `true` | bool | — | `false` skips the recomputed circuit equations (nodal current balance, line end currents, device power) and reports them as not assessed. For a result that is not meant to be a circuit solution. | `E.SOL.KCL_RESIDUAL`, `E.SOL.BRANCH_CURRENT_RESIDUAL`, `E.SOL.DEVICE_POWER_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.equation_residuals` | `true` | bool | — | `false` skips the recomputed circuit equations (nodal current balance, line end and transformer winding currents, device power) and reports them as not assessed. For a result that is not meant to be a circuit solution. | `E.SOL.KCL_RESIDUAL`, `E.SOL.BRANCH_CURRENT_RESIDUAL`, `E.SOL.DEVICE_POWER_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.kcl_rtol` | `1e-6` | float | — | Kirchhoff's current law fails at a bus terminal whose residual exceeds `kcl_abs` plus this fraction of the numerical scale of the row: the sum of the admittance-voltage products and of the injected current magnitudes. The scale measures cancellation, not a physical current; see `current_residual_max_A`. | `E.SOL.KCL_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.kcl_abs` | `1e-6` | float | A | Absolute floor of the nodal current-balance tolerance. | `E.SOL.KCL_RESIDUAL` | `profile_solution`, `solution_check` |
-| `solution.branch_current_rtol` | `1e-6` | float | — | A reported line end current fails when it differs from the recomputed one by more than `branch_current_abs` plus this fraction of the numerical scale of the row (the sum of the magnitudes of its terms). | `E.SOL.BRANCH_CURRENT_RESIDUAL` | `profile_solution`, `solution_check` |
-| `solution.branch_current_abs` | `1e-6` | float | A | Absolute floor of the line end current tolerance. | `E.SOL.BRANCH_CURRENT_RESIDUAL` | `profile_solution`, `solution_check` |
-| `solution.current_residual_max_A` | `0` | float | A | When positive, caps the tolerance of the nodal current balance and the line end currents: a residual above this fails whatever the numerical scale of the row. `0` leaves the numerical tolerance alone. | `E.SOL.KCL_RESIDUAL`, `E.SOL.BRANCH_CURRENT_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.branch_current_rtol` | `1e-6` | float | — | A reported line end or transformer winding current fails when it differs from the recomputed one by more than `branch_current_abs` plus this fraction of the numerical scale of the row (the sum of the magnitudes of its terms). A transformer rating is decided on the recomputed current when its loading is outside this tolerance of the acceptance limit. | `E.SOL.BRANCH_CURRENT_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.branch_current_abs` | `1e-6` | float | A | Absolute floor of the line end and transformer winding current tolerance. | `E.SOL.BRANCH_CURRENT_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.current_residual_max_A` | `0` | float | A | When positive, caps the tolerance of the nodal current balance and of the line end and transformer winding currents: a residual above this fails whatever the numerical scale of the row. `0` leaves the numerical tolerance alone. | `E.SOL.KCL_RESIDUAL`, `E.SOL.BRANCH_CURRENT_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.connection_voltage_rtol` | `1e-6` | float | — | The voltages on the two sides of a closed switch, an internal transformer bond or a zero-impedance line may differ by `connection_voltage_abs` plus this fraction of the larger magnitude. | `E.SOL.CONNECTION_VOLTAGE_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.connection_voltage_abs` | `1e-6` | float | V | Absolute floor of the ideal-connection voltage tolerance. | `E.SOL.CONNECTION_VOLTAGE_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.device_power_rtol` | `1e-6` | float | — | A reported coil power fails when it differs from V·conj(I) by more than `load_residual_abs` plus this fraction of the product of the coil voltage and current magnitudes. | `E.SOL.DEVICE_POWER_RESIDUAL` | `profile_solution`, `solution_check` |
@@ -636,8 +636,8 @@ power_balance_abs = 1.0
 load_residual_abs = 1.0
 # Fixed-power-factor residual, relative to the device rating
 pf_residual_rtol = 1e-3
-# Recompute the circuit equations (nodal current balance, line end currents,
-# device power against voltage and current) from the case. Set to false for a
+# Recompute the circuit equations (nodal current balance, line end and
+# transformer winding currents, device power against voltage and current) from the case. Set to false for a
 # result that is not meant to be a circuit solution; the checks are then
 # reported as not assessed.
 equation_residuals = true
@@ -649,12 +649,12 @@ equation_residuals = true
 # it accepts 2 A. Use current_residual_max_A for an engineering threshold.
 kcl_rtol = 1e-6
 kcl_abs = 1e-6
-# Reported line end currents against the currents recomputed from the
+# Reported line end and transformer winding currents against the currents recomputed from the
 # reported voltages, with the same kind of numerical scale
 branch_current_rtol = 1e-6
 branch_current_abs = 1e-6
 # When positive, an engineering cap on the tolerance of the nodal balance and
-# the line end currents [A]: a residual above it fails whatever the scale.
+# the line end and transformer winding currents [A]: a residual above it fails whatever the scale.
 # 0 leaves the numerical tolerance alone.
 current_residual_max_A = 0.0
 # Voltages on the two sides of a closed switch, an internal transformer bond

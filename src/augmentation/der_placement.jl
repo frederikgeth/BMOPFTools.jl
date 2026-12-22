@@ -549,9 +549,10 @@ function _placement_adjacency(net)
     adj
 end
 
-# Buses electrically downstream of a transformer (mirrors _downstream_load's BFS,
-# including its exclusion of neutral-only branches): what its to-side buses reach
-# without passing through the transformer itself.
+# Buses that a transformer's to side reaches without passing through the
+# transformer itself; neutral-only branches are excluded. This takes the to side
+# as downstream, unlike `_transformer_downstream`, which reads the downstream
+# side from the network.
 function _downstream_buses(net, xfmr_id::String, to_buses::Vector{String};
                            adj=_placement_adjacency(net))::Set{String}
     seen = Set{String}(to_buses); q = copy(to_buses)
