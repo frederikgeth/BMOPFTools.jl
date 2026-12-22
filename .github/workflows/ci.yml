@@ -12,12 +12,13 @@ on:
 permissions:
   actions: write
   contents: read
-# A newer push to the same pull request supersedes the running one. Every
-# other run (main, release branches, tags, schedule) gets its own group, so it
+# A newer push to the same pull request, or to main, supersedes the running
+# one: main always contains the earlier merges, so its newest run covers them.
+# Every other run (release branches, tags, schedule) gets its own group, so it
 # is neither canceled nor dropped while queued.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 jobs:
   metadata:
     runs-on: ubuntu-latest
