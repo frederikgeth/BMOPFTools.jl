@@ -6,10 +6,11 @@
 # hand; the permutation cases use the invariance itself: reordering the
 # entries of a source together with its map does not change the network.
 
-using Test, BMOPFTools, JSON3
+using Test, BMOPFTools, JSON3, JuMP, Ipopt
 
 const _SSB_OOB = "W.PRE.SOURCE_VOLTAGE_OOB"
 const _SSB_NEAR = "W.DOM.SOURCE_V_NEAR_BOUND"
+const _SSB_UNASSESSED = "W.PRE.SOURCE_SETPOINT_UNASSESSED"
 
 _ssb_bus(names; kw...) = merge(Dict{String,Any}("terminal_names" => collect(names)),
     Dict{String,Any}(string(k) => v for (k, v) in kw))
@@ -68,8 +69,9 @@ _ssb_orders(v) = length(v) <= 1 ? [collect(v)] :
         net["terminal_conventions"] = Dict{String,Any}(
             "phase" => ["a", "b"], "neutral" => ["n"], "earth" => ["pe"])
         @test _ssb_terminals(_ssb_oob(net)) == ["b"]
-        # The `neutral_terminal` field of a bus names its neutral as well.
-        net = _ssb_net(_ssb_bus(("1", "2", "4"); neutral_terminal="4", v_min=[216.0, 231.0]),
+        # A neutral named only by the bus's `neutral_terminal` field has an entry
+        # in the bound vector the OPF reads, but it is not a phase.
+        net = _ssb_net(_ssb_bus(("1", "2", "4"); neutral_terminal="4", v_min=[216.0, 231.0, 216.0]),
                        _ssb_source(("4", "2", "1"), (0, 230, 230)))
         @test _ssb_terminals(_ssb_oob(net)) == ["2"]
         # A second neutral-role terminal has its own entry in a bound vector, as
@@ -81,6 +83,157 @@ _ssb_orders(v) = length(v) <= 1 ? [collect(v)] :
         # 0 V on that neutral is its normal value, not one near its lower bound.
         @test isempty(_ssb_near(_ssb_net(
             _ssb_bus(two; v_min=[200.0, 200.0, 0.0], v_max=[260.0, 260.0, 10.0]), source)))
+    end
+
+    @testset "0 V on a perfectly grounded terminal is not compared" begin
+        # Numeric neutral "4", known only through its grounding, with a phase
+        # bound on all four terminals: what `augment_case` writes for
+        # test/data/powerio_v08_bmopf.json, which is checked itself below.
+        four = ("1", "2", "3", "4")
+        kw = (v_min=fill(200.0, 4), v_max=fill(260.0, 4))
+        source = _ssb_source(four, (230, 230, 230, 0))
+        net = _ssb_net(_ssb_bus(four; perfectly_grounded_terminals=["4"], kw...), source)
+        @test isempty(_ssb_oob(net))
+        @test isempty(_ssb_near(net))
+        @test _ssb_section(net)["status"] == "assessed"
+        # The phases of the same bus are still compared.
+        net["bus"]["src"]["v_min"] = [200.0, 231.0, 200.0, 200.0]
+        @test _ssb_terminals(_ssb_oob(net)) == ["2"]
+        # Known gap: without grounding, conventions or a neutral_terminal field,
+        # nothing says that "4" is a neutral, and the OPF treats it as a phase.
+        net = _ssb_net(_ssb_bus(four; kw...), source)
+        @test _ssb_terminals(_ssb_oob(net)) == ["4"]
+        @test _ssb_terminals(_ssb_near(net)) == ["4"]
+        # A nonzero setpoint contradicts the grounding and is still compared.
+        net = _ssb_net(_ssb_bus(four; perfectly_grounded_terminals=["4"], kw...),
+                       _ssb_source(four, (230, 230, 230, 5)))
+        @test _ssb_terminals(_ssb_oob(net)) == ["4"]
+
+        # A grounded node-0 return next to the neutral, mapped by the source.
+        five = ("a", "b", "c", "n", "n_ref")
+        net = _ssb_net(_ssb_bus(five; perfectly_grounded_terminals=["n_ref"], kw...),
+                       _ssb_source(("a", "b", "c", "n_ref"), (230, 230, 230, 0)))
+        @test isempty(_ssb_oob(net))
+        @test isempty(_ssb_near(net))
+
+        # 0 V reaching a grounded neighbor terminal over a line.
+        net = _ssb_net(_ssb_bus(four), source)
+        net["bus"]["nb"] = _ssb_bus(four; perfectly_grounded_terminals=["4"], kw...)
+        net["line"] = Dict{String,Any}("l" => Dict{String,Any}("bus_from" => "src",
+            "bus_to" => "nb", "terminal_map_from" => collect(four), "terminal_map_to" => collect(four)))
+        @test isempty(_ssb_near(net))
+
+        aug, _ = augment_case(parse_bmopf(joinpath(@__DIR__, "data", "powerio_v08_bmopf.json")))
+        bus = aug["bus"]["sourcebus"]
+        @test bus["perfectly_grounded_terminals"] == ["4"]
+        @test length(bus["v_min"]) == 4
+        @test only(values(aug["voltage_source"]))["v_magnitude"][4] == 0.0
+        @test isempty(_ssb_oob(aug))
+        @test isempty(_ssb_near(aug))
+    end
+
+    @testset "bound length is the one the OPF accepts" begin
+        # Buses on which naming, the `neutral_terminal` field and grounding
+        # disagree about how many phases there are. The OPF build is the oracle.
+        cases = [
+            (_ssb_bus(("1", "2", "3", "4"); neutral_terminal="4"), ("1", "2", "3"), nothing),
+            (_ssb_bus(("a", "b", "c", "n", "n_ref"); perfectly_grounded_terminals=["n_ref"]),
+                ("a", "b", "c", "n"), nothing),
+            (_ssb_bus(("a", "b", "c", "n")), ("a", "b", "c", "n"), nothing),
+            (_ssb_bus(("1", "2", "3", "4")), ("1", "2", "3", "4"),
+                Dict{String,Any}("phase" => ["1", "2", "3"], "neutral" => ["4"], "earth" => String[])),
+            (_ssb_bus(("pe", "a", "b", "c")), ("a", "b", "c"),
+                Dict{String,Any}("phase" => ["a", "b", "c"], "neutral" => String[], "earth" => ["pe"])),
+        ]
+        for (bus, map, conventions) in cases, len in 3:4
+            vm = [i <= 3 ? 230 : 0 for i in eachindex(map)]
+            net = _ssb_net(merge(bus, Dict{String,Any}("v_min" => fill(0.0, len))), _ssb_source(map, vm))
+            conventions === nothing || (net["terminal_conventions"] = conventions)
+            accepted = try
+                build_opf_model(net, Ipopt.Optimizer)
+                true
+            catch err
+                occursin("v_min must be a per-phase array", sprint(showerror, err)) || rethrow()
+                false
+            end
+            @test (_ssb_section(net)["n_unassessed"] == 0) == accepted
+        end
+
+        # Four entries on the first of them: 230 V is below 240 V on each phase.
+        net = _ssb_net(_ssb_bus(("1", "2", "3", "4"); neutral_terminal="4", v_min=[240.0, 240.0, 240.0, 0.0]),
+                       _ssb_source(("1", "2", "3"), (230, 230, 230)))
+        @test _ssb_terminals(_ssb_oob(net)) == ["1", "2", "3"]
+        @test _ssb_section(net)["status"] == "assessed"
+    end
+
+    @testset "an uncompared setpoint is visible" begin
+        # The OPF reads one entry each for a, b, c and n_ref; the case has three.
+        five = ("a", "b", "c", "n", "n_ref")
+        bus = _ssb_bus(five; v_min=fill(240.0, 3), perfectly_grounded_terminals=["n_ref"])
+        net = _ssb_net(bus, _ssb_source(("a", "b", "c", "n"), (230, 230, 230, 0)))
+        report = analyze(net)
+        section = report.results[:preflight]["source_setpoints"]
+        @test section["status"] == "indeterminate"
+        @test section["n_source_oob"] == 0
+        f = only(filter(f -> f.code == _SSB_UNASSESSED, report.findings))
+        @test f.severity == WARNING
+        @test (f.component_type, f.component_id) == (:voltage_source, "vs")
+        @test JSON3.read(JSON3.write(f.detail), Dict{String,Any}) == Dict{String,Any}(
+            "source" => "vs", "bus" => "src", "reason" => "v_min_length_mismatch",
+            "field" => "v_min", "observed_length" => 3,
+            "expected_terminals" => ["a", "b", "c", "n_ref"])
+        ledger = only(filter(c -> c["check"] == "source_setpoint_bounds",
+                             report.results[:assessment]["checks"]))
+        @test ledger["status"] == "indeterminate"
+        @test ledger["reason_counts"] == Dict("v_min_length_mismatch" => 1)
+        for text in (sprint(render, report), sprint(render_markdown, report))
+            @test occursin("source vs at bus src: v min length mismatch", text)
+        end
+
+        # A fully compared case is assessed; a bus without v bounds needs nothing.
+        for (bounds, status) in ((fill(216.0, 4), "assessed"), (nothing, "inapplicable"))
+            b = _ssb_bus(five; perfectly_grounded_terminals=["n_ref"])
+            bounds === nothing || (b["v_min"] = bounds)
+            report = analyze(_ssb_net(b, _ssb_source(("a", "b", "c", "n"), (230, 230, 230, 0))))
+            @test report.results[:preflight]["source_setpoints"]["status"] == "assessed"
+            @test only(filter(c -> c["check"] == "source_setpoint_bounds",
+                              report.results[:assessment]["checks"]))["status"] == status
+            @test !any(f -> f.code == _SSB_UNASSESSED, report.findings)
+            @test !occursin("not fully compared", sprint(render, report))
+        end
+
+        # Raised exactly when the integrity pass is silent about the cause.
+        abcn = ("a", "b", "c", "n")
+        good = _ssb_source(abcn, (230, 230, 230, 0))
+        ok = _ssb_bus(abcn; v_min=fill(216.0, 3))
+        for (bus, source, uncovered) in (
+                (_ssb_bus(abcn; v_max=[260.0, NaN, 260.0]), good, true),
+                (ok, _ssb_source(abcn, (230, NaN, 230, 0)), true),
+                (ok, _ssb_source(abcn, (230, Inf, 230, 0)), true),
+                (_ssb_bus(("1", "2", "3", "4"); neutral_terminal="4", v_min=fill(216.0, 3)),
+                    _ssb_source(("1", "2", "3", "4"), (230, 230, 230, 0)), true),
+                (_ssb_bus(abcn; v_min=fill(216.0, 4)), good, false),
+                (_ssb_bus(abcn; v_min=["x", "y", "z"]), good, false),
+                (ok, _ssb_source(abcn, (230,)), false),
+                (ok, _ssb_source(("a", "z"), (230, 230)), false))
+            net = _ssb_net(bus, source)
+            integrity = Finding[]
+            integrity_check(net, integrity)
+            codes = ("W.INT.DIM_MISMATCH", "W.INT.DEVICE_INDEXING_UNASSESSED")
+            @test any(f -> f.code in codes, integrity) == !uncovered
+            @test length(first(_ssb_run(infeasibility_preflight, net, _SSB_UNASSESSED))) == uncovered
+            @test _ssb_section(net)["status"] == "indeterminate"
+        end
+    end
+
+    @testset "near-bound message says which side of the bound" begin
+        run(v) = only(_ssb_near(_ssb_net(_ssb_bus(("a", "n"); v_min=[200.0], v_max=[260.0]),
+                                         _ssb_source(("a", "n"), (v, 0))))).message
+        @test occursin("within 5.0 % of the band width from the upper voltage bound", run(258))
+        @test !occursin("outside", run(258))
+        @test occursin("is above the upper voltage bound", run(262))
+        @test occursin("outside its declared band", run(262))
+        @test occursin("is below the lower voltage bound", run(199))
     end
 
     @testset "source map order does not matter" begin

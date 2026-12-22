@@ -172,14 +172,22 @@ function _check_source_setpoints(net::Dict{String,Any},
     # to it by terminal label and those are not compared (`_source_phase_setpoints`).
     violations = Dict{String,Any}[]
     unassessed = Dict{String,Any}[]
-    result(status) = Dict{String,Any}("status" => status,
+    # One row per source for the assessment-coverage ledger.
+    sources = Dict{String,Any}[]
+    row!(sid, bid, status, reason) = push!(sources, Dict{String,Any}(
+        "source" => sid, "bus" => bid, "status" => status, "reason" => reason))
+    result(status) = Dict{String,Any}("status" => status, "sources" => sources,
         "n_source_oob" => length(violations), "violations" => violations,
         "n_unassessed" => length(unassessed), "unassessed" => unassessed)
     # A malformed `terminal_conventions` block is reported by the conventions
     # check; without usable roles the phase entries cannot be identified.
     roles = _terminal_roles_or_nothing(net)
-    roles === nothing &&
+    if roles === nothing
+        for (sid, vs) in get(net, "voltage_source", Dict())
+            vs isa Dict && row!(sid, get(vs, "bus", nothing), "indeterminate", "terminal_roles_unresolved")
+        end
         return merge(result("not_assessed"), Dict{String,Any}("reason" => "terminal_roles_unresolved"))
+    end
 
     for (sid, vs) in get(net, "voltage_source", Dict())
         vs isa Dict || continue
@@ -188,16 +196,39 @@ function _check_source_setpoints(net::Dict{String,Any},
         if !(bus isa Dict)
             push!(unassessed, Dict{String,Any}("source" => sid, "bus" => bid,
                                                "reason" => "unknown_bus"))
+            row!(sid, bid, "indeterminate", "unknown_bus")
             continue
         end
-        get(bus, "v_min", nothing) === nothing && get(bus, "v_max", nothing) === nothing && continue
+        if get(bus, "v_min", nothing) === nothing && get(bus, "v_max", nothing) === nothing
+            row!(sid, bid, "inapplicable", "no_terminal_to_earth_bounds")
+            continue
+        end
 
         rows, reasons = _source_phase_setpoints(vs, bus, roles)
         lower, lower_reason = _bus_phase_limit(bus, roles, "v_min")
         upper, upper_reason = _bus_phase_limit(bus, roles, "v_max")
-        for reason in (reasons..., lower_reason, upper_reason)
-            reason === nothing || push!(unassessed, Dict{String,Any}(
-                "source" => sid, "bus" => bid, "reason" => reason))
+        missed = String[r for r in (reasons..., lower_reason, upper_reason) if r !== nothing]
+        row!(sid, bid, isempty(missed) ? "assessed" : "indeterminate",
+             isempty(missed) ? nothing : first(missed))
+        for reason in missed
+            entry = Dict{String,Any}("source" => sid, "bus" => bid, "reason" => reason)
+            push!(unassessed, entry)
+            _integrity_reports_setpoint_reason(net, sid, vs, bid, bus, reason) && continue
+            detail = copy(entry)
+            explanation = _setpoint_reason_text(reason)
+            if endswith(reason, "_length_mismatch")
+                field = first(split(reason, "_length"))
+                detail["field"] = field
+                detail["observed_length"] = length(bus[field])
+                detail["expected_terminals"] = _bound_vector_terminals(bus, roles)
+                explanation = "$field has $(length(bus[field])) entries, but the OPF reads one for " *
+                    "each of the terminals $(join(detail["expected_terminals"], ", ")) and refuses " *
+                    "any other length"
+            end
+            push!(findings, Finding(WARNING, "W.PRE.SOURCE_SETPOINT_UNASSESSED",
+                :preflight, :voltage_source, sid,
+                "Voltage source '$sid' was not fully compared with the voltage bounds of " *
+                "bus '$bid': $explanation.", detail))
         end
 
         for (phase, terminal, vm) in rows
@@ -222,8 +253,13 @@ function _check_source_setpoints(net::Dict{String,Any},
         end
     end
 
-    result("assessed")
+    result(isempty(unassessed) ? "assessed" : "indeterminate")
 end
+
+_setpoint_reason_text(reason) =
+    reason == "v_magnitude_not_finite" ? "a v_magnitude entry is not finite" :
+    endswith(reason, "_has_nan") ? "$(first(split(reason, "_has_nan"))) has a NaN entry" :
+    _humanize(reason)
 
 function _check_source_bus_generators(net::Dict{String,Any},
                                        findings::Vector{Finding})::Dict{String,Any}

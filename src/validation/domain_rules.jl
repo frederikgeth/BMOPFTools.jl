@@ -687,6 +687,30 @@ function _check_source_voltage_margin(net, findings, thresh, n_checks)
         end
     end
 
+    # What the check needs of a bus, read once however many sources and branches
+    # reach it: the band (entry position, lower, upper) of each terminal that has
+    # both bounds, and its grounded terminals. Neutral-role terminals are left out:
+    # a second one can have a bound entry, but its normal voltage is 0 V, so being
+    # near a lower bound of 0 V says nothing.
+    Band = @NamedTuple{phase::Int, lo::Float64, hi::Float64}
+    limits = Dict{String,Tuple{Dict{String,Band},Vector{String}}}()
+    function bus_limits(bid)
+        get!(limits, bid) do
+            bands = Dict{String,Band}()
+            bus = get(buses, bid, nothing)
+            bus isa Dict || return bands, String[]
+            vmin, _ = _bus_phase_limit(bus, roles, "v_min")
+            vmax, _ = _bus_phase_limit(bus, roles, "v_max")
+            neutral = _declared_bus_neutral(roles, bus)
+            for (k, t) in enumerate(_bound_vector_terminals(bus, roles))
+                (t == neutral || t in roles.neutral) && continue
+                haskey(vmin, t) && haskey(vmax, t) || continue
+                vmax[t] > vmin[t] && (bands[t] = (phase=k, lo=vmin[t], hi=vmax[t]))
+            end
+            bands, String.(_terminal_list(get(bus, "perfectly_grounded_terminals", nothing)))
+        end
+    end
+
     for (sid, vs) in sources
         vs isa Dict || continue
         src_bus = get(vs, "bus", "")
@@ -694,61 +718,53 @@ function _check_source_voltage_margin(net, findings, thresh, n_checks)
         source_bus = get(buses, src_bus, nothing)
         source_bus isa Dict || continue
         setpoints, _ = _source_phase_setpoints(vs, source_bus, roles)
-        # A second neutral-role terminal can have a bound entry, but its normal
-        # voltage is 0 V: being near a lower bound of 0 V says nothing.
         filter!(r -> !(r.terminal in roles.neutral), setpoints)
         isempty(setpoints) && continue
         n_checks[] += 1
 
-        # Source bus plus its same-base neighbors (one hop is enough to cover
+        # The Finding for setpoint `v` arriving at `terminal` of bus `bid`, or
+        # `nothing` when it is clear of both bounds there.
+        function near_bound(bid, terminal, v)
+            bands, grounded = bus_limits(bid)
+            at = get(bands, terminal, nothing)
+            (at === nothing || _grounded_zero(grounded, terminal, v)) && return nothing
+            band = at.hi - at.lo
+            margin = margin_frac * band
+            near_lo = v <= at.lo + margin
+            near_lo || v >= at.hi - margin || return nothing
+            side = near_lo ? "lower" : "upper"
+            bound = near_lo ? at.lo : at.hi
+            outside = near_lo ? v < bound : v > bound
+            position = outside ? "is $(near_lo ? "below" : "above") the $side voltage bound" :
+                "is within $(round(margin_frac*100, digits=1)) % of the band width from the $side voltage bound"
+            where, consequence = bid != src_bus ?
+                ("neighbor bus '$bid'", "little OPF headroom; risk of infeasibility") :
+                ("its bus '$bid'", outside ?
+                    "the source fixes this terminal outside its declared band, which the OPF does not enforce there" :
+                    "the source fixes this terminal, so its voltage cannot move away from the bound")
+            Finding(WARNING, "W.DOM.SOURCE_V_NEAR_BOUND", :domain_rules, :voltage_source, sid,
+                "Voltage source '$sid' magnitude $(round(v, digits=1)) V (terminal '$terminal') " *
+                "$position $(round(bound, digits=1)) V on $where — $consequence.",
+                Dict{String,Any}("v_magnitude" => v, "bus" => bid, "terminal" => terminal,
+                    "phase" => at.phase, "side" => side, "bound" => bound, "band" => band))
+        end
+        # Source bus, then its same-base neighbors (one hop is enough to cover
         # "the next bus"; lines/switches share the base so bounds are comparable).
-        checks = [(src_bus, [(r.terminal, r.vm) for r in setpoints])]
-        for (nb, pairs) in get(adj, src_bus, [])
-            push!(checks, (nb, [(far, r.vm) for r in setpoints
-                                for (near, far) in pairs if near == r.terminal]))
-        end
-
-        flagged = false
-        for (bid, reached) in checks
-            flagged && break
-            bus = get(buses, bid, nothing)
-            bus isa Dict || continue
-            vmin, _ = _bus_phase_limit(bus, roles, "v_min")
-            vmax, _ = _bus_phase_limit(bus, roles, "v_max")
-            phases = _sequence_phase_terminals(roles, bus)
-            for (terminal, v) in reached
-                terminal in roles.neutral && continue
-                haskey(vmin, terminal) && haskey(vmax, terminal) || continue
-                k = findfirst(==(terminal), phases)
-                lo = vmin[terminal]; hi = vmax[terminal]
-                band = hi - lo
-                band > 0 || continue
-                margin = margin_frac * band
-                near_lo = v <= lo + margin
-                near_hi = v >= hi - margin
-                if near_lo || near_hi
-                    side = near_lo ? "lower" : "upper"
-                    bound = near_lo ? lo : hi
-                    consequence = bid == src_bus ?
-                        "the source fixes this terminal at or beyond the edge of its declared band" :
-                        "little OPF headroom; risk of infeasibility"
-                    where = bid == src_bus ? "its bus '$bid'" :
-                            "neighbor bus '$bid'"
-                    push!(findings, Finding(WARNING, "W.DOM.SOURCE_V_NEAR_BOUND",
-                        :domain_rules, :voltage_source, sid,
-                        "Voltage source '$sid' magnitude $(round(v, digits=1)) V " *
-                        "(terminal '$terminal') is within $(round(margin_frac*100, digits=1)) % " *
-                        "of the $side voltage bound " *
-                        "$(round(bound, digits=1)) V on $where — $consequence.",
-                        Dict{String,Any}("v_magnitude" => v, "bus" => bid,
-                            "terminal" => terminal, "phase" => k,
-                            "side" => side, "bound" => bound,
-                            "band" => band)))
-                    flagged = true   # one warning per source
-                    break
-                end
+        # One warning per source.
+        function first_near_bound()
+            for r in setpoints
+                f = near_bound(src_bus, r.terminal, r.vm)
+                f === nothing || return f
             end
+            for (nb, pairs) in get(adj, src_bus, ()), r in setpoints, (near, far) in pairs
+                near == r.terminal || continue
+                f = near_bound(nb, far, r.vm)
+                f === nothing || return f
+            end
+            return nothing
         end
+        f = first_near_bound()
+        f === nothing || push!(findings, f)
     end
 end
 
