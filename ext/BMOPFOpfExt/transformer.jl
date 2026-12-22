@@ -37,8 +37,8 @@
 # ── wye_delta (Yd) ─────────────────────────────────────────────────────────
 #   Wye side (from) : n_ph phase terminals + 1 neutral
 #   Delta side (to) : n_ph terminals
-#   N = v_nom_from / v_nom_to  (both v_nom as phase-to-neutral equivalents)
-#   n_eff = √3 / N             (effective turns ratio per winding)
+#   N = v_nom_from / v_nom_to  (both v_nom are phase-to-phase voltages)
+#   n_eff = √3 / N             (delta coil volts per wye coil volt)
 #
 #   Voltage (k = 1..n_ph, k_next = k%n_ph + 1):
 #     vr_del[k] - vr_del[k_next] = n_eff * (vr_wye_ph[k] - vr_wye_neutral)
@@ -922,12 +922,9 @@ Add wye-delta (Yd) or delta-wye (Dy) transformer constraints.
 `wye_is_from=true`  → wye side is `bus_from` (Yd: wye is HV primary).
 `wye_is_from=false` → wye side is `bus_to`   (Dy: delta is HV primary).
 
-The effective per-winding turns ratio accounts for the √3 factor introduced by the
-delta connection geometry (phase-to-neutral `v_nom` on both sides as convention):
-```
-  n_eff = √3 / N   (Yd, wye is HV,    N = V_wye_ref / V_del_ref)
-  n_eff = N · √3   (Dy, delta is HV,  N = V_del_ref / V_wye_ref)
-```
+The rows are written in coil quantities. `n_eff` is the ratio of the coil voltages,
+delta coil volts per wye coil volt, which `_yd_coil_ratio` reads from the two
+phase-to-phase `v_nom` fields.
 
 Voltage constraints (k = 1..n_ph, k_next = (k % n_ph) + 1):
 ```
@@ -968,7 +965,7 @@ function _add_yd_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl
     register(family, index, cref) = _register_semantic_constraint!(
         constraint_context, family, index, cref)
     kadd = _xf_kadd(kcl_r, kcl_i, branch_inj, tid)
-    N = _xfmr_turns_ratio(xfmr)   # v_nom_from / v_nom_to
+    subtype = wye_is_from ? "wye_delta" : "delta_wye"
     i_max_fr   = Float64.(get(xfmr, "i_max_from", Float64[]))
     i_max_to_v = Float64.(get(xfmr, "i_max_to",   Float64[]))
     if wye_is_from
@@ -1003,13 +1000,13 @@ function _add_yd_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl
         xfmr, "_wye_to_delta_power_factor", inv(delta_current_factor)))
 
     # Effective from→to ratio n_eff. Fixed: from N0·tap multiplier (default 1.0, so
-    # legacy data is unchanged). Free: the tap variable IS n_eff (= N·√3 for Dy,
-    # √3/N for Yd), warm-started at nominal. `inv_neff` carries the 1/n_eff factor of
+    # legacy data is unchanged). Free: the tap variable IS n_eff, the ratio of the
+    # coil voltages, warm-started at nominal. `inv_neff` carries the 1/n_eff factor of
     # the delta-arm referral: a Float64 when fixed, else an auxiliary variable pinned
     # by n_eff·inv_neff = 1 so the rows stay degree-2 (no rational term).
     if tap === nothing
         N     = _xfmr_turns_ratio(xfmr) * BMOPFTools._xfmr_tap_mult(xfmr)
-        n_eff = wye_is_from ? sqrt(3) / N : N * sqrt(3)
+        n_eff = BMOPFTools._yd_coil_ratio(subtype, N)
         inv_neff = 1.0 / n_eff
     else
         n_eff = tap
@@ -1109,7 +1106,7 @@ function _add_yd_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl
     # `n_eff0` is the NOMINAL effective ratio (before the tap). Both coefficients
     # are degree-1 in {n_eff, inv_neff}, so the drop stays quadratic for a free tap.
     N0     = _xfmr_turns_ratio(xfmr)
-    n_eff0 = wye_is_from ? sqrt(3) / N0 : N0 * sqrt(3)
+    n_eff0 = BMOPFTools._yd_coil_ratio(subtype, N0)
     if wye_is_from      # Yd: the wye (from) winding is tapped
         Rw_coef = n_eff0^2 * inv_neff
         Rd_coef = delta_impedance_factor * n_ph * inv_neff

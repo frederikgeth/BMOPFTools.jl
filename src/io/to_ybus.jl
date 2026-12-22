@@ -353,7 +353,7 @@ function _winding_incidence_yd(xfmr::Dict{String,Any}; wye_is_from::Bool, neutra
     # Delta-coil / wye-coil voltage ratio: V_del_coil = n_eff·V_wye_pn
     # (same convention as the OPF builder `_add_yd_transformer!`), so the
     # rank-1 ratio with u1 = wye coil, u2 = delta coil is a = 1/n_eff.
-    n_eff = wye_is_from ? sqrt(3.0)/N : N*sqrt(3.0)
+    n_eff = _yd_coil_ratio(wye_is_from ? "wye_delta" : "delta_wye", N)
     a     = 1.0 / n_eff
 
     n_ph   = length(tm_del)
@@ -607,7 +607,7 @@ function _yprim_yd(xfmr::Dict{String,Any}; wye_is_from::Bool, series::Bool=true,
     N     = _xfmr_turns_ratio(xfmr) * _xfmr_tap_mult(xfmr)
     # Delta-coil / wye-coil voltage ratio: V_del_coil = n_eff·V_wye_pn
     # (same convention as the OPF builder `_add_yd_transformer!`).
-    n_eff = wye_is_from ? sqrt(3.0)/N : N*sqrt(3.0)
+    n_eff = _yd_coil_ratio(wye_is_from ? "wye_delta" : "delta_wye", N)
 
     # Per-winding impedances mapped to wye/delta sides.
     r_fr = Float64(get(xfmr, "r_series_from", 0.0))
@@ -637,8 +637,8 @@ function _yprim_yd(xfmr::Dict{String,Any}; wye_is_from::Bool, series::Bool=true,
     #   Yd (wye = from, tapped) : Z_total = (n_eff0/n_eff)²·Z_sc_nom   (∝ tap²)
     #   Dy (delta = from, tapped): Z_total = Z_sc_nom                  (constant)
     # At n_eff = n_eff0 both equal the legacy Zw + (n_ph/n_eff²)·Zd.
-    n_eff0 = wye_is_from ? sqrt(3.0) / _xfmr_turns_ratio(xfmr) :
-                           _xfmr_turns_ratio(xfmr) * sqrt(3.0)
+    n_eff0 = _yd_coil_ratio(wye_is_from ? "wye_delta" : "delta_wye",
+                            _xfmr_turns_ratio(xfmr))
     Z_sc_nom = Zw + (n_ph / n_eff0^2) * Zd
     Z_total  = wye_is_from ? (n_eff0 / n_eff)^2 * Z_sc_nom : Z_sc_nom
 
