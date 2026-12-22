@@ -907,9 +907,15 @@ end
     b = BMOPFTools.bound_opf_global_optimum(ctx; full_space=:always, multipliers=y)
     @test b.status == :bounded
     @test b.diagnostics["elimination"] == "dense"
-    rt = b.runtime
-    @test rt["bound"] >= b.diagnostics["full_space"]["seconds"] > 0
-    @test rt["snapshot"] + rt["box"] + rt["bound"] <= rt["total"]
+    # "bound" can never be shorter than one stage it covers. Were a stage left
+    # out, a single run could still pass when the other stage happened to take
+    # longer, so repeat it.
+    for _ in 1:20
+        r = BMOPFTools.bound_opf_global_optimum(ctx; full_space=:always, multipliers=y)
+        rt = r.runtime
+        @test rt["bound"] >= r.diagnostics["full_space"]["seconds"] > 0
+        @test rt["snapshot"] + rt["box"] + rt["bound"] <= rt["total"]
+    end
 end
 
 @testset "Global bound: serialization" begin
