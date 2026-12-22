@@ -9,29 +9,26 @@
 const _TRANSFORMER_TYPES_PATH =
     normpath(joinpath(@__DIR__, "..", "..", "data", "transformer_types.toml"))
 const _TRANSFORMER_TYPES = Ref{Any}(nothing)
+const _TRANSFORMER_TYPES_SCHEMA = "bmopf-transformer-reference-units/1"
 
-# Resolve a provenance reference ("source:<key>" or "assumption:<key>") to a
-# NamedTuple carrying the citation or the stated assumption.
-function _xfmr_type_basis(ref::AbstractString, raw)
-    kind, key = split(ref, ":"; limit=2)
-    if kind == "source"
-        s = raw["sources"][key]
-        return (kind = :source, key = String(key), grade = s["grade"],
-                text = s["citation"], url = get(s, "url", nothing))
-    elseif kind == "assumption"
-        a = raw["assumptions"][key]
-        return (kind = :assumption, key = String(key), grade = "C",
-                text = a["statement"], url = nothing)
-    end
-    throw(ArgumentError("transformer_types.toml: unknown provenance kind in '$ref'"))
-end
+# Every value field a unit may carry; each names its basis in `provenance`
+# (the empty vector group of a single-phase unit is a placeholder, not a value).
+const _TRANSFORMER_VALUE_FIELDS =
+    ("s_rating_kVA", "ratios_V", "vector_group", "mounting", "uk_percent",
+     "uk_half_percent", "p0_W", "pk_W", "i0_percent", "taps",
+     "lv_configuration", "mv_connection")
+
+_transformer_library(path::AbstractString = _TRANSFORMER_TYPES_PATH) =
+    _read_type_library(path; schema = _TRANSFORMER_TYPES_SCHEMA, entry_key = "unit",
+                       value_fields = _TRANSFORMER_VALUE_FIELDS,
+                       exempt = (u, f) -> f == "vector_group" && u[f] == "")
 
 function _transformer_type_table()
     _TRANSFORMER_TYPES[] === nothing || return _TRANSFORMER_TYPES[]
-    raw = TOML.parsefile(_TRANSFORMER_TYPES_PATH)
-    series = Dict(s["id"] => s for s in raw["series"])
+    lib = _transformer_library()
+    series = lib.series
     table = Dict{String,Any}()
-    for u in raw["unit"]
+    for u in lib.entries
         sr = series[u["series"]]
         S = 1e3 * Float64(u["s_rating_kVA"])
         uk = Float64(u["uk_percent"]) / 100
@@ -46,7 +43,7 @@ function _transformer_type_table()
             tap_max = 1 + Float64(tp["range_percent"][2]) / 100,
             step = Float64(tp["step_percent"]) / 100,
             positions = Int(tp["positions"]))
-        prov = Dict{String,Any}(k => _xfmr_type_basis(v, raw) for (k, v) in u["provenance"])
+        prov = _type_provenance(lib, u)
         table[u["id"]] = (
             id = u["id"], series = u["series"], region = sr["region"],
             frequency_Hz = Float64(sr["frequency_Hz"]),

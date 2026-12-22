@@ -1,0 +1,38 @@
+# SPEN ESDD-02-007 Issue 7, Table 25 Overhead Line Winter Ratings (MVA), extracted in-page with PDF.js 2026-12-21
+# https://www.spenergynetworks.co.uk/userfiles/file/ESDD-02-007.pdf
+# Basis: ER P27 (Nov 1986) + CERL RD/L/N/129/79; wind 0.5 m/s, ambient winter 2 C / summer 20 C, solar nil, max conductor 50 C.
+# Winter Oct-Apr, summer May-Sep; summer ~0.8 x winter (Table 26; text extraction lost blank-column alignment, not transcribed).
+# New conductor ~8% lower than weathered. *Multi-circuit derate 0.96 for intensive industrial loads.
+# Columns: size material stranding [code] | multi-circuit 11kV 33kV | single-circuit LV 11kV 33kV | 1-phase LV 11kV
+10 Ericsson 3x10/10 Excel - - - 1.353 - - 0.781
+0.0225 HDC 7/.064 - - 0.080 - - 0.046 -
+14 HDC 7/1.6 - - 0.078 - - 0.045 -
+0.025 HDC 3/.104 - - 0.089 2.363 - 0.051 1.364
+16 HDC 3/2.65 - - 0.089 2.363 7.088 0.051 1.364
+25 AAAC 7/2.34 Almond - - 0.094 - - 0.054 -
+25 ACSR 6+1/2.36 Gopher - - - 2.382 - - 1.375
+0.05 HDC 3/.147 - - 0.140 3.715 - 0.081 2.145
+32 HDC 3/3.75 - - 0.140 3.715 - 0.081 2.145
+35 HDC 7/2.5 - - 0.141 3.734 - 0.081 2.156
+0.058 HDC 7/.104 4.496 13.489 - 3.963 11.889 - 2.288
+0.075 HDC 7/.116 5.182 - 0.173 4.573 - 0.100 2.640
+50 AAAC 7/3.3 Hazel - - - 3.925 11.774 - 2.266
+50 ACSR 6+1/3.35 Rabbit - - - 3.772 11.317 - 2.178
+50 AAC 7/3.1 Ant - - 0.166 - - 0.096 -
+50 HDC 7/3.0 5.316 - 0.177 4.687 - 0.102 2.706
+0.082 HDC 1/0 - - 0.244 - - 0.141 -
+0.095 HDC 2/0 - - 0.266 7.049 - 0.154 4.070
+0.1 HDC 7/.136 6.402 19.205 - 5.640 16.919 - 3.256
+70 HDC 7/3.55 19.891 - - 17.547 - -    # one column ambiguous in source extraction
+100 AAAC 7/4.65 Oak - - - 6.173 18.519 - 3.564
+100 ACSR 6/4.72+7/1.57 Dog 6.687 20.062 - 5.925 17.776 - 3.421
+100 AAC 7/4.39 Wasp - - 0.262 - - 0.151 -
+0.15 HDC 7/.166 8.326 24.978 - 7.335 22.006 - 4.235
+100 HDC 7/4.3 8.516 25.549 - 7.526 22.577 - 4.345
+0.2 HDC 7/.193 10.155 30.465 - 8.955 26.864 - 5.170
+150 AAAC 19/3.48 Ash - - 0.308 8.154 24.463 0.178 4.708
+150 ACSR 18+1/3.35 Dingo - - 0.303 8.021 24.063 0.175 4.631
+150 ACSR 30+7/2.59 Wolf 9.298 27.893 - 8.212 24.635 - 4.741
+200 AAAC 37/2.87 Poplar - 33.209 - - 29.436 - -
+300 AAAC 37/3.53 Upas - 44.011 - - 38.810 - -
+400 AAC 37/3.78 Centipede - 51.442 - - 45.383 - -

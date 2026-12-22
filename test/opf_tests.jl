@@ -12,6 +12,10 @@
 #   - diagonal or resistive-only linecodes to enable closed-form derivations
 #   - grounded neutral where not under test
 
+# T1b: two solves at default tolerance (1e-8 per unit) on a 1 kV, 100 A circuit.
+const _NONPASSIVE_VM_ATOL = 1e-3     # V
+const _NONPASSIVE_LOSS_ATOL = 1e-1   # W, the voltage tolerance times 100 A
+
 @testset "IBR current starts preserve complex power (PSK-000013)" begin
     ext = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
     # Check the physical identity, independently of the rectangular expansion.
@@ -124,6 +128,59 @@ end
         @test res["bus"]["bus1"]["1"]["vm"] ≈ V_exp   atol=0.01
         @test abs(res["bus"]["bus1"]["1"]["vi"]) < 0.01  # imaginary ≈ 0
         @test res["objective"] ≈ 0.0   atol=1e-6         # no generator
+    end
+
+    @testset "T1b: negative series resistance — solved as given, with a warning" begin
+        # Same circuit and closed form as T1, U = (E + √(E² − 4RP))/2, with
+        # R = −0.5 Ω: U > E and the line loss R(P/U)² is negative.
+        E, P = 1000.0, 100_000.0
+        function feeder(R; inline)
+            matrix = Dict{String,Any}("R_series_1_1" => R, "X_series_1_1" => 0.0)
+            line = Dict{String,Any}("bus_from" => "s", "bus_to" => "b", "length" => 1.0,
+                "terminal_map_from" => ["1"], "terminal_map_to" => ["1"])
+            inline ? merge!(line, matrix) : (line["linecode"] = "lc")
+            bus() = Dict{String,Any}("terminal_names" => ["1", "n"],
+                "perfectly_grounded_terminals" => ["n"])
+            net = Dict{String,Any}(
+                "bus" => Dict{String,Any}("s" => bus(), "b" => bus()),
+                "voltage_source" => Dict{String,Any}("vs" => Dict{String,Any}("bus" => "s",
+                    "terminal_map" => ["1"], "v_magnitude" => [E], "v_angle" => [0.0])),
+                "line" => Dict{String,Any}("l1" => line),
+                "load" => Dict{String,Any}("ld" => Dict{String,Any}("bus" => "b",
+                    "terminal_map" => ["1", "n"], "configuration" => "SINGLE_PHASE",
+                    "p_nom" => [P], "q_nom" => [0.0])))
+            inline || (net["linecode"] = Dict{String,Any}("lc" => matrix))
+            return net
+        end
+        passivity = ("E.PROV.NONPASSIVE", "W.PROV.NONPASSIVE", "E.DOM.NEGATIVE_VALUE")
+        for inline in (false, true), R in (0.5, -0.5)
+            net = feeder(R; inline)
+            found = filter(f -> f.code in passivity, analyze(net).findings)
+            if R < 0
+                f = only(found)
+                @test f.code == "W.PROV.NONPASSIVE" && f.severity == WARNING
+                @test f.component_type == (inline ? :line : :linecode)
+                @test f.detail["r_eigenvalues"] == [R]
+            else
+                @test isempty(found)
+            end
+            U = (E + sqrt(E^2 - 4 * R * P)) / 2
+            loss = R * (P / U)^2
+            for per_unit in (false, true)
+                res = solve_opf(net; per_unit)
+                @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
+                @test res["bus"]["b"]["1"]["vm"] ≈ U atol=_NONPASSIVE_VM_ATOL
+                @test res["line"]["l1"]["loss"]["p_loss"] ≈ loss atol=_NONPASSIVE_LOSS_ATOL
+                errs = [f.code for f in profile_solution(net, res).findings
+                        if f.severity == ERROR]
+                @test isempty(errs)
+                # The solution check still catches a negative loss that the
+                # line's data does not explain.
+                res["line"]["l1"]["loss"]["p_loss"] = -abs(loss)
+                codes = [f.code for f in profile_solution(net, res).findings]
+                @test ("E.SOL.NEG_LOSS" in codes) == (R > 0)
+            end
+        end
     end
 
     @testset "two-terminal single-phase load has one branch current" begin
@@ -5016,3 +5073,77 @@ end
     end
 
 end  # @testset "OPF — solve_opf extension"
+
+# Ideal transformers at default tolerance (1e-8 per unit) on at most 1.1 kV.
+const _XFMR_V_NOM_ATOL = 1e-3   # V
+
+@testset "transformer nominal voltages: required, never defaulted" begin
+    # The turns ratio is v_nom_from / v_nom_to, so no default exists for a
+    # missing value. The controls are ideal units, whose secondary voltage is
+    # the source voltage divided by the declared ratio.
+    function case(subtype, from, to, record)
+        bus(t) = Dict{String,Any}("terminal_names" => t,
+            "perfectly_grounded_terminals" => filter(==("n"), t))
+        phases = filter(!=("n"), from)
+        n = length(phases)
+        load_map = subtype == "center_tap" ? ["a", "n"] : to
+        Dict{String,Any}(
+            "bus" => Dict{String,Any}("s" => bus(union(from, ["n"])), "b" => bus(union(to, ["n"]))),
+            "voltage_source" => Dict{String,Any}("vs" => Dict{String,Any}("bus" => "s",
+                "terminal_map" => phases, "v_magnitude" => fill(1000.0, n),
+                "v_angle" => [0.0, -2pi / 3, 2pi / 3][1:n])),
+            "load" => Dict{String,Any}("ld" => Dict{String,Any}("bus" => "b",
+                "terminal_map" => load_map,
+                "configuration" => length(load_map) == 2 ? "SINGLE_PHASE" :
+                                   "n" in load_map ? "WYE" : "DELTA",
+                "p_nom" => fill(1000.0, length(load_map) == 2 ? 1 : 3),
+                "q_nom" => fill(0.0, length(load_map) == 2 ? 1 : 3))),
+            "transformer" => Dict{String,Any}(subtype => Dict{String,Any}("t" => record)))
+    end
+    pair(from, to; kw...) = merge(Dict{String,Any}("bus_from" => "s", "bus_to" => "b",
+        "terminal_map_from" => from, "terminal_map_to" => to, "s_rating" => 50e3),
+        Dict{String,Any}(String(k) => v for (k, v) in kw))
+    abc, abcn = ["a", "b", "c"], ["a", "b", "c", "n"]
+    two_winding = (("single_phase", ["a", "n"], ["a", "n"]),
+        ("center_tap", ["a", "n"], ["a", "n", "b"]),
+        ("wye_delta", abcn, abc), ("delta_wye", abc, abcn))
+
+    for (subtype, from, to) in two_winding
+        complete() = case(subtype, from, to, pair(from, to; v_nom_from=1000.0, v_nom_to=250.0,
+            r_series_from=0.1, x_series_from=0.1, r_series_to=0.1, x_series_to=0.1))
+        # The control: the same record builds when both values are given.
+        @test (build_opf_model(complete()); true)
+        for field in ("v_nom_from", "v_nom_to"), per_unit in (false, true)
+            net = complete()
+            delete!(net["transformer"][subtype]["t"], field)
+            err = try build_opf_model(net; per_unit); nothing catch e; e end
+            @test err isa ArgumentError && occursin(field, err.msg) && occursin("'t'", err.msg)
+            net["transformer"][subtype]["t"][field] = nothing   # JSON null
+            @test_throws ArgumentError build_opf_model(net; per_unit)
+        end
+    end
+
+    winding(b, v) = Dict{String,Any}("bus" => b, "terminal_map" => ["a", "n"],
+        "configuration" => "WYE", "v_nom" => v, "r_winding" => 0.0)
+    nwinding() = case("n_winding", ["a", "n"], ["a", "n"], Dict{String,Any}(
+        "windings" => Any[winding("s", 1000.0), winding("b", 250.0)],
+        "x_sc" => Dict{String,Any}("1_2" => 0.0), "s_rating" => 50e3))
+    for k in 1:2, per_unit in (false, true)
+        net = nwinding()
+        delete!(net["transformer"]["n_winding"]["t"]["windings"][k], "v_nom")
+        @test_throws ArgumentError build_opf_model(net; per_unit)
+    end
+
+    single = case("single_phase", ["a", "n"], ["a", "n"],
+        pair(["a", "n"], ["a", "n"]; v_nom_from=1000.0, v_nom_to=250.0))
+    # A regulator's ratio is its tap_ratio (type B: V_to = a·V_fr), so it needs
+    # no nominal voltage.
+    regulator = case("single_phase_autotransformer", ["a", "n"], ["a", "n"],
+        pair(["a", "n"], ["a", "n"]; tap_ratio=1.05, regulator_type="B"))
+    for (net, expected) in ((single, 250.0), (nwinding(), 250.0), (regulator, 1050.0)),
+            per_unit in (false, true)
+        res = solve_opf(net; per_unit)
+        @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
+        @test res["bus"]["b"]["a"]["vm"] ≈ expected atol=_XFMR_V_NOM_ATOL
+    end
+end

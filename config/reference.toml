@@ -725,6 +725,37 @@ unit = "1"
 findings = ["W.PROV.XFMR_LOSS_ATYPICAL"]
 used_by = ["analyze", "provenance_analysis"]
 
+["provenance.conductor_reference.region"]
+effect = "Region whose standard conductors the linecodes and `wire_data` entries are compared with: a region of `conductor_types` (a conductor of `\"GB\"` applies in `\"GB-NPG\"`), or an empty string to skip the comparison (the default). A region no conductor applies in is an error."
+unit = ""
+findings = ["W.PROV.CONDUCTOR_NAME_MISMATCH", "I.PROV.CONDUCTOR_NAME_AMBIGUOUS"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.conductor_reference.series"]
+effect = "Restricts the comparison to these series of the region; empty uses every series. Separates conductors of one code name in two series, such as AL3 and AL5 Oak."
+unit = ""
+findings = ["W.PROV.CONDUCTOR_NAME_MISMATCH", "I.PROV.CONDUCTOR_NAME_AMBIGUOUS"]
+used_by = ["analyze", "provenance_analysis"]
+items = "string"
+
+["provenance.conductor_reference.resistance_rtol"]
+effect = "Each conductor's resistance band is widened by this fraction at both ends. 5 % covers the three significant figures of printed resistances and publishers' different conductivity allowances; a unit error (Ω/km as Ω/m) is a factor of 1000."
+unit = "1"
+findings = ["W.PROV.CONDUCTOR_NAME_MISMATCH"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.conductor_reference.temperature_min_C"]
+effect = "Low end of the conductor temperatures a case's resistance may refer to: the band starts at the DC resistance at this temperature."
+unit = "°C"
+findings = ["W.PROV.CONDUCTOR_NAME_MISMATCH"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.conductor_reference.temperature_max_C"]
+effect = "High end of the conductor temperatures a case's resistance may refer to: the band ends at the derived AC resistance at this temperature."
+unit = "°C"
+findings = ["W.PROV.CONDUCTOR_NAME_MISMATCH"]
+used_by = ["analyze", "provenance_analysis"]
+
 ["provenance.switch_like.z_per_m"]
 effect = "Reports a line whose every linecode diagonal is below this."
 unit = "Ω/m"
@@ -786,6 +817,73 @@ effect = "Warns when the capacity a placement added exceeds this multiple of the
 unit = ""
 findings = ["W.DER.OVERSUPPLY", "W.IBR.OVERSUPPLY"]
 used_by = ["add_generators", "add_ibrs"]
+
+["augment.conductor_snap.enabled"]
+effect = "Runs the standard-conductor half of pass 2 of `augment_case`, before the R₁₁ thermal estimate: snap linecodes and `wire_data` entries to the standard conductors their names identify in `region`."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+["augment.conductor_snap.region"]
+effect = "Region of the standard conductors: a region of `conductor_types`. Required when the pass is enabled; an unknown or empty region is an error."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+["augment.conductor_snap.series"]
+effect = "Restricts matching to these series of the region; empty uses every series."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+items = "string"
+
+["augment.conductor_snap.rating_table"]
+effect = "Rating table whose column `rating` writes, such as `nged_sd8a3`; its stated conditions (and their basis) are recorded with every snapped element. Required when `fields` holds `\"rating\"`."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+["augment.conductor_snap.rating_column"]
+effect = "Column of `rating_table`, such as `pre_fault_summer_50C`. Required when `fields` holds `\"rating\"`; a conductor without a value in it is left alone, and its record in `meta.provenance.conductor_snap` says why. The table must apply in `region`."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+["augment.conductor_snap.mode"]
+effect = "`\"fill_missing\"` writes only absent fields; a wire's resistance is written only when it states none, with `temperature_ref` set to match; a supplied `alpha_20` is kept. `\"replace\"` overwrites, and removes a stored `gmr` or `r_ac` the calculation layer declines so the engine's recorded default applies."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+["augment.conductor_snap.fields"]
+effect = "Field groups to write: `\"rating\"` (`i_max`; a linecode with a conductor of another resistance, such as a reduced neutral, is rated only where that conductor already has an entry to keep) and `\"impedance\"` (a wire's `r_dc`, `alpha_20`, `radius` and derived `gmr` and `r_ac`; a linecode's impedance depends on its geometry and is never written). A wire's values reach a linecode when `compile_linecodes!` recompiles it."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+["augment.conductor_snap.temperature_C"]
+effect = "Conductor temperature at which a written `r_ac` is derived; it is written as the wire's `temperature_ref`."
+unit = "°C"
+findings = []
+used_by = ["augment_case"]
+
+["augment.conductor_snap.resistance_rtol"]
+effect = "Matching: each conductor's resistance band is widened by this fraction (see `provenance.conductor_reference.resistance_rtol`)."
+unit = "1"
+findings = []
+used_by = ["augment_case"]
+
+["augment.conductor_snap.temperature_min_C"]
+effect = "Matching: the resistance band starts at the DC resistance at this temperature."
+unit = "°C"
+findings = []
+used_by = ["augment_case"]
+
+["augment.conductor_snap.temperature_max_C"]
+effect = "Matching: the resistance band ends at the derived AC resistance at this temperature."
+unit = "°C"
+findings = []
+used_by = ["augment_case"]
 
 ["augment.transformer_snap.enabled"]
 effect = "Runs pass 7 of `augment_case`: snap transformers to the reference units of `region`."

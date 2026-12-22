@@ -1249,6 +1249,7 @@ include("io/droop_law.jl")
 include("io/frozen_dispatch.jl")
 
 include("lineconstants/wire.jl")
+include("lineconstants/stranded.jl")
 include("lineconstants/earth.jl")
 include("lineconstants/series.jl")
 include("lineconstants/shunt.jl")
@@ -4929,6 +4930,10 @@ export load_law_preset, load_law_presets
 export transformer_unit, transformer_units, match_transformer_unit, transformer_unit_parameters,
        TransformerSnapEdit
 export SourceImpedanceEdit, UpstreamSupplyEdit
+export conductor_type, conductor_types, conductor_ratings, conductor_wire_data,
+       conductor_parameters, stranded_conductor_parameters, match_conductor_type,
+       ConductorSnapEdit
+export grid_code_presets, grid_code_preset, voltage_limit_recipe
 export render_scenario, clear_scenario_provenance
 export diagnose_infeasibility
 export merge_series_lines, remove_dangling_lines

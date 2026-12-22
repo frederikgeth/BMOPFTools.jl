@@ -25,8 +25,8 @@ coordinates [1, 5]:
   otherwise non-reciprocal materials) — hard (`E.PROV.NONRECIPROCAL`).
 - **Passivity** (R ⪰ 0) holds by the dissipation argument, and survives
   Kron reduction: elimination of grounded conductors is a Schur complement,
-  and Schur complements of accretive matrices remain accretive [10, 11] —
-  hard (`E.PROV.NONPASSIVE`).
+  and Schur complements of accretive matrices remain accretive [10, 11]
+  (`W.PROV.NONPASSIVE`).
 - **Inductive realizability** (X ⪰ 0, positive diagonals): the inductance
   matrix is PSD by the magnetic-energy argument; matrices with both R, X
   PSD are *sectorial*, and sectorial matrices are closed under Schur
@@ -38,11 +38,13 @@ coordinates [1, 5]:
   geometry-derived data, but only *typical*: reductions and fitting can
   perturb it (`I.PROV.NEGATIVE_MUTUAL_R`, soft).
 
-Severity follows the consequence of a violated invariant. Asymmetry and a
-resistance matrix that is not PSD are errors: the first breaks reciprocity, the
-second lets the line deliver active power. The reactance and susceptance
-checks (`W.PROV.X_NOT_PSD`, `W.PROV.X_NONINDUCTIVE`, `W.PROV.B_SIGN` below) are
-warnings. For a symmetric Z the absorbed active power is Iᴴ R I whatever X is
+Severity follows the consequence of a violated invariant. Asymmetry is an error,
+as it breaks reciprocity. A resistance matrix that is not PSD is a warning
+(`W.PROV.NONPASSIVE`): it lets the line deliver active power, which no physical
+line does, but the equations are well defined and the OPF solves them as given.
+The reactance and susceptance checks (`W.PROV.X_NOT_PSD`,
+`W.PROV.X_NONINDUCTIVE`, `W.PROV.B_SIGN` below) are warnings too. For a
+symmetric Z the absorbed active power is Iᴴ R I whatever X is
 (likewise Vᴴ G V for a shunt, whatever B is), so a violation there makes the
 data physically unrealizable without creating an active-power source.
 

@@ -2318,7 +2318,7 @@ function solution_check(net::Dict{String,Any},
     end
 
     # ── Negative active loss on passive branches ──────────────────────────────
-    _check_negative_losses(result, findings, out)
+    _check_negative_losses(net, result, findings, out)
 
     # ── Informational: neutral shift ──────────────────────────────────────────
     max_neutral_vm = 0.0
@@ -2561,7 +2561,7 @@ function _derived_dc_branch_loss(net, result)
         cres = _record(dc_br_res, id)
         for k in 1:min(length(tmf), length(tmt))
             i = _evidence(get(_record(cres, string(k)), "i_dc", nothing))
-            r = k <= length(rv) ? max(_evidence(rv[k]), 0.0) : 0.0
+            r = k <= length(rv) ? _evidence(rv[k]) : 0.0
             isnan(i) && continue
             isnan(r) && (r = 0.0)
             total += r * i^2
@@ -2579,7 +2579,9 @@ end
 # Active power dissipated by a passive branch is ≥ 0 by construction (series
 # R ≥ 0, shunt G ≥ 0). A negative p_loss beyond numerical noise is non-physical —
 # the branch would be a net source of active power — and signals a non-converged
-# or ill-conditioned solution, a sign error, or a negative-resistance input.
+# or ill-conditioned solution, or a sign error. A line whose own series R is not
+# positive semidefinite can generate power in a correct solution, so it is
+# skipped; the data check reports it (W.PROV.NONPASSIVE).
 # p_loss is a difference of large near-equal terminal powers, so its cancellation
 # noise scales with the power flowing through the branch; the tolerance is
 # therefore throughput-relative with a small absolute floor. Reactive loss is
@@ -2588,7 +2590,7 @@ end
 const _NEG_LOSS_ABS_W    = 1.0    # absolute floor [W] — ignore sub-watt noise
 const _NEG_LOSS_REL_FRAC = 1e-4   # relative floor as a fraction of |s_through|
 
-function _check_negative_losses(result::Dict{String,Any},
+function _check_negative_losses(net, result::Dict{String,Any},
                                 findings::Vector{Finding},
                                 out::Dict{String,Any})
     n_neg = 0
@@ -2604,6 +2606,9 @@ function _check_negative_losses(result::Dict{String,Any},
             s_through = abs(Float64(get(loss, "s_through", 0.0)))
             tol = max(_NEG_LOSS_ABS_W, _NEG_LOSS_REL_FRAC * s_through)
             pl < -tol || continue
+            block == "line" &&
+                _line_is_nonpassive(net, get(get(net, "line", Dict()), id, nothing)) &&
+                continue
             n_neg += 1
             pl < worst_p && (worst_p = pl; worst_id = id)
             rel = s_through > 0 ? -pl / s_through : NaN
@@ -2612,8 +2617,8 @@ function _check_negative_losses(result::Dict{String,Any},
                 "$(_fmt_mw(pl))" *
                 (isfinite(rel) ? " ($(round(rel*100; digits=2)) % of throughput)" : "") *
                 " — a passive branch cannot generate active power. This points to a " *
-                "non-converged or ill-conditioned solution, a sign error, or a " *
-                "negative-resistance input. (Reactive loss may legitimately be " *
+                "non-converged or ill-conditioned solution, or a sign error. " *
+                "(Reactive loss may legitimately be " *
                 "negative; active cannot.)",
                 Dict{String,Any}("p_loss"=>pl, "s_through"=>s_through, "rel"=>rel)))
         end

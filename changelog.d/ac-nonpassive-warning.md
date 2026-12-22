@@ -1,0 +1,3 @@
+- A line whose series resistance matrix has a negative eigenvalue is now a warning: **`W.PROV.NONPASSIVE` replaces `E.PROV.NONPASSIVE`**, so code that matches the old code needs the new name. The OPF already solved such a case with the matrix as given, and still does.
+- `E.DOM.NEGATIVE_VALUE` now covers `line.length` only. It also fired for a negative `R_series_1_1` or `X_series_1_1` of a linecode, which are the warnings `W.PROV.NONPASSIVE` and `W.PROV.X_NONINDUCTIVE`.
+- `E.SOL.NEG_LOSS` no longer fires on a line whose own series resistance matrix is non-passive, where a negative loss can be the correct result. It is unchanged for every other line and for transformers.

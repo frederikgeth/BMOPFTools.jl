@@ -86,6 +86,11 @@ include("load_law_edit_tests.jl")
 _HAS_JUMP_IPOPT && include("load_law_edit_opf_tests.jl")
 include("load_law_preset_tests.jl")
 include("transformer_types_tests.jl")
+include("stranded_conductor_tests.jl")
+include("conductor_types_tests.jl")
+include("conductor_match_tests.jl")
+include("conductor_snap_tests.jl")
+include("grid_code_preset_tests.jl")
 include("transformer_match_tests.jl")
 include("transformer_snap_tests.jl")
 include("transformer_snap_edit_tests.jl")
@@ -2228,7 +2233,7 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         @test res3["linecodes"]["by_linecode"]["lc_diag"]["verdict"] == "decoupled"
         @test any(f -> f.code == "I.PROV.DECOUPLED_PHASES", findings3)
 
-        # Non-passive R block (eigenvalues 1.1, -0.4, -0.4) → ERROR
+        # Non-passive R block (eigenvalues 1.1, -0.4, -0.4) → WARNING
         net4 = deepcopy(net)
         net4["linecode"]["lc_bad"] = Dict{String,Any}(
             "R_series_1_1" => 0.1, "R_series_2_2" => 0.1, "R_series_3_3" => 0.1,
@@ -2236,7 +2241,7 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
             "X_series_1_1" => 0.9)
         findings4 = Finding[]
         provenance_analysis(net4, findings4)
-        @test any(f -> f.code == "E.PROV.NONPASSIVE" &&
+        @test any(f -> f.code == "W.PROV.NONPASSIVE" &&
                        f.component_id == "lc_bad", findings4)
 
         # Non-reciprocal matrix → ERROR
@@ -4360,6 +4365,7 @@ include("mcp_execution_tests.jl")
             include("powerio_numerical_tests.jl")
             include("transformer_opendss_tests.jl")
             include("transformer_snap_opendss_tests.jl")
+            include("high_leg_bank_opendss_tests.jl")
             include("independence_tests.jl")
             include("operability_opendss_tests.jl")
         end

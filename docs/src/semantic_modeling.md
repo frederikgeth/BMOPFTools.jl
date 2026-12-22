@@ -134,7 +134,7 @@ supports different checks:
   matrix, the same question is the inverse Carson problem: recover a geometry
   that could have produced it, of which there may be none or many.
   Per-length and total matrices therefore support only weaker checks, such as
-  reciprocity and passivity (`E.PROV.NONRECIPROCAL`, `E.PROV.NONPASSIVE`) and
+  reciprocity and passivity (`E.PROV.NONRECIPROCAL`, `W.PROV.NONPASSIVE`) and
   the per-meter plausibility check `W.DOM.LINE_IMPLIED_PER_LENGTH`.
 - **A matrix holds at one frequency; geometry does not.** Compiled matrices
   are valid only at the frequency they were computed for, which is why

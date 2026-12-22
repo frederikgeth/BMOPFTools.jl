@@ -125,6 +125,9 @@ function _v_declared(bus::Dict{String,Any}, v_nom::Float64,
     vd = get(bus, "v_declared", nothing)
     vd isa Number && return Float64(vd)
     level = _level_name(v_nom)
+    tol = r.v_declared_lv_tol
+    level == "LV" && tol !== nothing && r.v_declared_lv !== nothing &&
+        abs(v_nom - r.v_declared_lv) > tol * r.v_declared_lv && return v_nom
     fallback = level == "LV" ? r.v_declared_lv :
                level == "MV" ? r.v_declared_mv :
                                r.v_declared_hv
@@ -137,6 +140,9 @@ function _level_name(v_nom::Float64)::String
     band = _voltage_band(v_nom)
     band == "EHV" ? "HV" : band
 end
+
+_limit_rule(v_nom::Float64, r::AugmentationRecipe) =
+    _level_name(v_nom) == "LV" ? r.lv_limit_rule : r.mv_limit_rule
 
 function _vpn_pu(v_nom::Float64, r::AugmentationRecipe)::Tuple{Float64,Float64}
     _level_name(v_nom) == "LV" ? r.vpn_lv_pu : r.vpn_mv_pu
@@ -214,7 +220,7 @@ function _apply_voltage_bounds!(net′::Dict{String,Any},
                     bus[field] = val
                     push!(entries, TransformEntry(
                         :bus, bid, field, nothing, val,
-                        "EN50160:2010§3.5", :standard,
+                        _limit_rule(v_nom, r), :standard,
                         "vpn_declared=$(round(v_pn_dec, digits=1)) V × $pu ($(n_phase) phase(s))"))
                 end
             end
@@ -257,7 +263,7 @@ function _apply_voltage_bounds!(net′::Dict{String,Any},
                     bus[field] = val
                     push!(entries, TransformEntry(
                         :bus, bid, field, nothing, val,
-                        "EN50160:2010§3.5", :standard,
+                        _limit_rule(v_nom, r), :standard,
                         "pair nominal voltages=$(pair_nominals) V × $pu ($(n_pairs) pair(s))"))
                 end
             end
