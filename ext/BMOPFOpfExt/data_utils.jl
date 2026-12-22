@@ -666,7 +666,7 @@ function _record_row_scale!(model, cref, σ::Float64)
     return cref
 end
 
-"The divisor σ a row was stamped with by `_box_constraints!`, or `1.0`."
+"The divisor σ recorded for a row by `_record_row_scale!`, or `1.0`."
 function _row_scale(model, cref)
     scales = get(model.ext, _ROW_SCALES_KEY, nothing)
     scales === nothing && return 1.0

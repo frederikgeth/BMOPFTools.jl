@@ -12,6 +12,13 @@ const _OBJEXT = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
 # failure, so the status set accepts it — and `acceptable_tol` is pinned two
 # orders below the rtol these tests assert, so accepting it cannot let a
 # materially worse solution through.
+# A binding `vuf_max` against the limit: the default solver tolerance (1e-8 on
+# the row, 1e-6 on the unscaled constraints) with margin. The row before issue
+# #862 misses by 4e-1 at u = 1e-4 and 5e-3 at u = 1e-3.
+const _VUF_LIMIT_RTOL = 1e-4
+# `vuf_max = 0` is a linear equality in volts, held to the solver's 1e-8 or
+# better on about 230 V.
+const _VUF_ZERO_ATOL = 1e-7
 const _OBJ_SOLVED = (JuMP.LOCALLY_SOLVED, JuMP.OPTIMAL, JuMP.ALMOST_LOCALLY_SOLVED)
 _obj_tight!(m) = (JuMP.set_attribute(m, "tol", 1e-10);
                   JuMP.set_attribute(m, "acceptable_tol", 1e-8))
@@ -1026,6 +1033,29 @@ end
     (st2, slack) = solve_with(10.0 * free, true)
     @test st2 in _OBJ_SOLVED
     @test slack ≈ free rtol=1e-4
+end
+
+@testset "vuf_max — tight limits are held at solver defaults" begin
+    # The oracle is the limit itself, on a binding row (issue #862). The solver
+    # relaxes a row by an absolute 1e-8, so a row not divided by u² would stop at
+    # sqrt(u² + 1e-8): 41 % over a limit of 1e-4 in per unit.
+    function solved_vuf(u, pu)
+        net = _obj_net(4000.0)
+        net["bus"]["b1"]["vuf_max"] = u
+        ctx = BMOPFTools.build_opf_model(net; per_unit=pu)
+        m = BMOPFTools.opf_model(ctx)
+        BMOPFTools.enforce_kcl!(ctx)
+        JuMP.set_silent(m)
+        JuMP.optimize!(m)
+        @test JuMP.termination_status(m) == JuMP.LOCALLY_SOLVED
+        return BMOPFTools.opf_report_vuf(ctx, "b1") / 100   # reported in percent
+    end
+    for pu in (true, false)
+        for u in (1e-4, 1e-3)
+            @test solved_vuf(u, pu) ≈ u rtol=_VUF_LIMIT_RTOL
+        end
+        @test solved_vuf(0.0, pu) < _VUF_ZERO_ATOL
+    end
 end
 
 @testset "post-solve reporting helpers agree with hand computation" begin

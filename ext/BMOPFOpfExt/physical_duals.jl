@@ -32,7 +32,8 @@ const _PHYSICAL_DUAL_DC_VOLTAGE_ROWS = (
     :v_dc_lower_bound, :v_dc_upper_bound, :v_dc_fixed,
 )
 
-# Rows in V² that are not a bound on one magnitude (`|V2|² ≤ u²|V1|²`).
+# Rows in V² that are not a bound on one magnitude (`|V2|² ≤ u²|V1|²`, stamped
+# divided by u²; at u = 0 it is `V2 = 0`, two component rows in V).
 const _PHYSICAL_DUAL_V2_ROWS = (:bus_voltage_unbalance_factor,)
 
 # Normalized magnitude cones `(a/lim)² + (b/lim)² ≤ 1`: dimensionless rows.
@@ -320,7 +321,7 @@ const _PHYSICAL_DUAL_DOCUMENTED_FAMILIES = (
     "line/switch/ibr/transformer/nwind power links (W, var)",
     "transformer and n-winding voltage (V) and current (A) rows",
     "dc_load_power (W, DC)", "bus voltage-magnitude bounds (V²)",
-    "bus_voltage_unbalance_factor (V²)",
+    "bus_voltage_unbalance_factor (V²; V for a zero vuf_max)",
     "normalized magnitude cones (dimensionless) and their zero-radius caps",
     "voltage-dependent load rows (A, V, V², dimensionless)",
     "DC rows and DC current/power bounds", "shared voltage-magnitude rows (V², V)",
@@ -404,6 +405,8 @@ function BMOPFTools.opf_physical_dual(ctx::OpfContext,
             throw(ArgumentError("constraint $key is neither the normalized form " *
                 "`(a/lim)² + (b/lim)² ≤ 1` nor a zero-radius equality"))
         decl = owner
+    elseif key.family in _PHYSICAL_DUAL_V2_ROWS && set isa Union{MOI.EqualTo,MOI.Zeros}
+        decl = (unit=:V, domain=decl.domain, bus=decl.bus)
     elseif !(set isa Union{MOI.EqualTo,MOI.LessThan,MOI.GreaterThan})
         throw(ArgumentError("constraint $key has set $(typeof(set)); only " *
             "scalar rows and zero-radius caps have a physical-unit dual"))
@@ -418,7 +421,7 @@ function BMOPFTools.opf_physical_dual(ctx::OpfContext,
     nonunique === nothing || throw(ArgumentError(
         "no physical dual for $key: $nonunique"))
     raw = JuMP.dual(cref; result=index)
-    # A bound row stamped divided by σ (`_box_constraints!`) is reported
+    # A row stamped divided by σ (`_box_constraints!`, `vuf_max`) is reported
     # unscaled: its dual is the stamped dual divided by σ. Other rows carry no
     # recorded scale (σ = 1).
     raw = raw isa AbstractVector ? raw : raw / _row_scale(model, cref)

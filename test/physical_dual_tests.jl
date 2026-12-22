@@ -59,6 +59,35 @@ function _pdual_central_difference(net, mutate!, delta)
     return (_pdual_objective(up) - _pdual_objective(down)) / (2delta)
 end
 
+# An unbalanced load and a costed generator that can balance it, so that a tight
+# `vuf_max` at the load bus binds and has a price.
+function _pdual_vuf_net(vuf_max)
+    return Dict{String,Any}(
+        "bus" => Dict{String,Any}(
+            "src" => Dict{String,Any}("terminal_names" => ["1", "2", "3", "n"],
+                "perfectly_grounded_terminals" => ["n"]),
+            "b1" => Dict{String,Any}("terminal_names" => ["1", "2", "3", "n"],
+                "perfectly_grounded_terminals" => ["n"], "vuf_max" => vuf_max)),
+        "voltage_source" => Dict{String,Any}("vs" => Dict{String,Any}(
+            "bus" => "src", "terminal_map" => ["1", "2", "3"],
+            "v_magnitude" => fill(230.0, 3), "v_angle" => [0.0, -2pi/3, 2pi/3],
+            "cost" => fill(1.0, 3))),
+        "linecode" => Dict{String,Any}("lc" => Dict{String,Any}(
+            ("R_series_$(k)_$(k)" => 0.2 for k in 1:3)...,
+            ("X_series_$(k)_$(k)" => 0.08 for k in 1:3)...)),
+        "line" => Dict{String,Any}("l1" => Dict{String,Any}(
+            "bus_from" => "src", "bus_to" => "b1", "linecode" => "lc", "length" => 1.0,
+            "terminal_map_from" => ["1", "2", "3"], "terminal_map_to" => ["1", "2", "3"])),
+        "load" => Dict{String,Any}("ld" => Dict{String,Any}("bus" => "b1",
+            "terminal_map" => ["1", "2", "3", "n"], "configuration" => "WYE",
+            "p_nom" => [6000.0, 2000.0, 1000.0], "q_nom" => [600.0, 200.0, 100.0])),
+        "generator" => Dict{String,Any}("g1" => Dict{String,Any}("bus" => "b1",
+            "terminal_map" => ["1", "2", "3", "n"], "configuration" => "WYE",
+            "p_min" => zeros(3), "p_max" => fill(8000.0, 3),
+            "q_min" => fill(-8000.0, 3), "q_max" => fill(8000.0, 3),
+            "cost" => fill(2.0, 3))))
+end
+
 # The bundled 10 kV / 400 V feeder with a cheap three-phase DER at its
 # active-power cap, as in the units tutorial.
 function _pdual_der_feeder()
@@ -377,6 +406,32 @@ end
         @test isapprox(opf_physical_dual(si,
                            _pdual_key(si, :bus_voltage_upper, ("b1", 1))).value,
                        dual.value; rtol = PDUAL_RTOL_MODE)
+    end
+
+    @testset "voltage unbalance factor: the dual of the row before its division by u²" begin
+        # |V2|² ≤ u²|V1|² + b: moving u moves the right-hand side by 2u|V1|², so
+        # ∂f*/∂u = 2u|V1|²·(∂f*/∂b), checked against re-solves at u ± δ.
+        net = _pdual_vuf_net(0.002)
+        pu = _pdual_solve(net)
+        si = _pdual_solve(net; per_unit = false)
+        key = _pdual_key(pu, :bus_voltage_unbalance_factor, "b1")
+        dual = opf_physical_dual(pu, key)
+        @test dual.row_unit == :V2 && dual.unit == "objective_per_V2"
+        @test dual.value < 0               # a looser limit costs less
+        @test isapprox(opf_physical_dual(si, key).value, dual.value;
+                       rtol = PDUAL_RTOL_MODE)
+        v1 = BMOPFTools.opf_report_sequence_voltage(pu, "b1"; component = :positive)
+        fd = _pdual_central_difference(net,
+            (n, d) -> n["bus"]["b1"]["vuf_max"] += d, 2e-5)
+        @test isapprox(2 * 0.002 * abs(v1)^2 * dual.value, fd;
+                       rtol = PDUAL_RTOL_DIFFERENCE)
+
+        # A zero limit is V2 = 0: two component rows, with duals per volt.
+        zero_net = _pdual_vuf_net(0.0)
+        zpu = opf_physical_dual(_pdual_solve(zero_net), key)
+        zsi = opf_physical_dual(_pdual_solve(zero_net; per_unit = false), key)
+        @test zpu.row_unit == :V && length(zpu.value) == 2
+        @test isapprox(zpu.value, zsi.value; rtol = PDUAL_RTOL_MODE)
     end
 
     @testset "DC rows" begin
