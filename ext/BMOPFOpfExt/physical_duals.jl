@@ -42,6 +42,8 @@ const _PHYSICAL_DUAL_NORMALIZED = (
     :line_current_thermal, :switch_current_thermal,
     :transformer_current_thermal, :nwind_current_thermal,
     :ibr_current_thermal, :ibr_neutral_current_thermal,
+    :generator_current_thermal, :generator_neutral_current_thermal,
+    :generator_power_circle,
     :transformer_apparent_power_circle, :nwind_apparent_power_circle,
     :line_apparent_power_circle, :switch_apparent_power_circle,
     :ibr_power_circle, :bus_neutral_voltage_upper,
@@ -167,6 +169,10 @@ function _cone_limit_owner(ctx::OpfContext, family::Symbol, index)
         return ac(:A, _dual_owner_bus(ctx, "ibr", index[1]))
     elseif family == :ibr_power_circle
         return ac(:VA, _dual_owner_bus(ctx, "ibr", index[1]))
+    elseif family in (:generator_current_thermal, :generator_neutral_current_thermal)
+        return ac(:A, _dual_owner_bus(ctx, "generator", index[1]))
+    elseif family == :generator_power_circle
+        return ac(:VA, _dual_owner_bus(ctx, "generator", index[1]))
     elseif family == :transformer_current_thermal
         return ac(:A, _dual_side_bus(_dual_transformer(ctx, index[1])[2], index[2]))
     elseif family == :transformer_apparent_power_circle

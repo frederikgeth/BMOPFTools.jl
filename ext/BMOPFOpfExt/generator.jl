@@ -119,7 +119,8 @@ function _add_generator_constraints!(model, net, vars, kcl_r, kcl_i;
 
                 # Current magnitude limit (per conductor; single-phase collapsed)
                 if phase_ilim[idx] !== nothing
-                    _soc_norm!(model, crg[(gid,idx)], cig[(gid,idx)], phase_ilim[idx])
+                    register(:generator_current_thermal, (string(gid), idx),
+                        _soc_norm!(model, crg[(gid,idx)], cig[(gid,idx)], phase_ilim[idx]))
                     _limit_current_box!(crg[(gid,idx)], cig[(gid,idx)], phase_ilim[idx])
                 end
 
@@ -131,7 +132,8 @@ function _add_generator_constraints!(model, net, vars, kcl_r, kcl_i;
                     JuMP.set_start_value(qg_v, q_seed)
                     @constraint(model, pg_v == p_expr)
                     @constraint(model, qg_v == q_expr)
-                    _soc_norm!(model, pg_v, qg_v, s_max_g[idx])
+                    register(:generator_power_circle, (string(gid), idx),
+                        _soc_norm!(model, pg_v, qg_v, s_max_g[idx]))
                 end
 
                 _record_port!(constraint_context, :generator, gid, idx, bus, t_ph, t_n, crg[(gid,idx)], cig[(gid,idx)], -1)
@@ -144,9 +146,10 @@ function _add_generator_constraints!(model, net, vars, kcl_r, kcl_i;
             # Neutral-conductor current limit (≥2 phases): cap the neutral return
             # current = −Σ phase currents at the trailing per-conductor entry.
             if neutral_ilim !== nothing
-                _neutral_current_limit!(model,
-                    [crg[(gid,idx)] for idx in 1:n_ph],
-                    [cig[(gid,idx)] for idx in 1:n_ph], neutral_ilim)
+                register(:generator_neutral_current_thermal, (string(gid), n_ph + 1),
+                    _neutral_current_limit!(model,
+                        [crg[(gid,idx)] for idx in 1:n_ph],
+                        [cig[(gid,idx)] for idx in 1:n_ph], neutral_ilim))
             end
 
         elseif cfg == "DELTA"
@@ -173,7 +176,8 @@ function _add_generator_constraints!(model, net, vars, kcl_r, kcl_i;
                 coil_ilim = n_c == 2 ? (isempty(i_max_g) ? nothing : minimum(i_max_g)) :
                             (length(i_max_g) >= k ? i_max_g[k] : nothing)
                 if coil_ilim !== nothing
-                    _soc_norm!(model, crg[(gid,k)], cig[(gid,k)], coil_ilim)
+                    register(:generator_current_thermal, (string(gid), k),
+                        _soc_norm!(model, crg[(gid,k)], cig[(gid,k)], coil_ilim))
                     _limit_current_box!(crg[(gid,k)], cig[(gid,k)], coil_ilim)
                 end
 
@@ -185,7 +189,8 @@ function _add_generator_constraints!(model, net, vars, kcl_r, kcl_i;
                     JuMP.set_start_value(qg_v, q_seed)
                     @constraint(model, pg_v == p_expr)
                     @constraint(model, qg_v == q_expr)
-                    _soc_norm!(model, pg_v, qg_v, s_max_g[k])
+                    register(:generator_power_circle, (string(gid), k),
+                        _soc_norm!(model, pg_v, qg_v, s_max_g[k]))
                 end
 
                 _record_port!(constraint_context, :generator, gid, k, bus, t_pos, t_neg, crg[(gid,k)], cig[(gid,k)], -1)
