@@ -1286,6 +1286,11 @@ _canonical_sha256(value) = bytes2hex(SHA.sha256(_canonical_bytes(value)))
 _stable_model_text(value) =
     sprint(show, value; context=:compact => true)
 
+# `v` ordered by `key`, which is evaluated once per element. `sort!(v; by=key)`
+# evaluates it in every comparison, which dominates when the key prints an
+# index. Ties keep their order in both.
+_sort_by_key(v, key) = v[sortperm(map(key, v))]
+
 function _model_structure_record(ctx::OpfContext)
     variables = Dict{String,Any}[
         Dict(
@@ -1306,11 +1311,13 @@ function _model_structure_record(ctx::OpfContext)
         # existence is represented by variables[i]["parameter"], while its
         # current value belongs exclusively in _parameter_state_record.
         S <: JuMP.MOI.Parameter && continue
+        # Printing a type is slow, so name each one once, not once per row.
+        function_type, set_type = string(F), string(S)
         for constraint in JuMP.all_constraints(ctx.model, F, S)
             object = JuMP.constraint_object(constraint)
             push!(constraints, Dict{String,Any}(
-                "function_type" => string(F),
-                "set_type" => string(S),
+                "function_type" => function_type,
+                "set_type" => set_type,
                 "name" => JuMP.name(constraint),
                 "function" => _stable_model_text(object.func),
                 "set" => _stable_model_text(object.set),
@@ -1321,8 +1328,8 @@ function _model_structure_record(ctx::OpfContext)
         record["function_type"], record["set_type"], record["name"],
         record["function"], record["set"]))
     semantic_keys = [_model_key_record(key) for key in
-        sort!(collect(keys(ctx.objects));
-            by=key -> (string(key.kind), string(key.family), repr(key.index)))]
+        _sort_by_key(collect(keys(ctx.objects)),
+            key -> (string(key.kind), string(key.family), repr(key.index)))]
     return Dict{String,Any}(
         "schema" => "BMOPFTools.opf_model_structure/v1",
         "problem" => string(ctx.manifest.problem),
@@ -1716,13 +1723,13 @@ function BMOPFTools.opf_differentiability_report(
             inequality_count += JuMP.num_constraints(ctx.model, F, S)
         end
     end
-    coefficient_keys = sort!(collect(keys(ctx.build_spec.coefficient_providers));
-        by=key -> (string(key.category), string(key.family), key.component,
-                   string(key.field), repr(key.index)))
+    coefficient_keys = _sort_by_key(collect(keys(ctx.build_spec.coefficient_providers)),
+        key -> (string(key.category), string(key.family), key.component,
+               string(key.field), repr(key.index)))
     unused = [key for key in coefficient_keys
               if get(ctx.coefficient_usage, key, 0) == 0]
-    parameter_keys = sort!(collect(keys(ctx.parameter_bindings));
-        by=key -> (string(key.family), repr(key.index)))
+    parameter_keys = _sort_by_key(collect(keys(ctx.parameter_bindings)),
+        key -> (string(key.family), repr(key.index)))
     active, near, weak, violated, minimum_inactive_slack, activity_failures = successful ?
         _constraint_activity(ctx.model; active_tolerance=active_tol,
             transition_tolerance=transition_tol, dual_tolerance=dual_tol) :
@@ -1917,8 +1924,8 @@ function BMOPFTools.opf_research_provenance(
     manifest = ctx.manifest
 
     parameter_records = Dict{String,Any}[]
-    for key in sort!(collect(keys(ctx.parameter_bindings));
-                     by=key -> (string(key.family), repr(key.index)))
+    for key in _sort_by_key(collect(keys(ctx.parameter_bindings)),
+                     key -> (string(key.family), repr(key.index)))
         binding = ctx.parameter_bindings[key]
         push!(parameter_records, Dict{String,Any}(
             "key" => _model_key_record(key),
@@ -1938,8 +1945,8 @@ function BMOPFTools.opf_research_provenance(
     end
 
     coefficient_records = Dict{String,Any}[]
-    for key in sort!(collect(keys(ctx.build_spec.coefficient_providers));
-                     by=key -> (string(key.category), string(key.family),
+    for key in _sort_by_key(collect(keys(ctx.build_spec.coefficient_providers)),
+                     key -> (string(key.category), string(key.family),
                          key.component, string(key.field), repr(key.index)))
         provider = ctx.build_spec.coefficient_providers[key]
         push!(coefficient_records, Dict{String,Any}(
@@ -1964,17 +1971,19 @@ function BMOPFTools.opf_research_provenance(
     annotation_records = [_differentiability_annotation_record(
             ctx.differentiability_annotations[name])
         for name in sort!(collect(keys(ctx.differentiability_annotations)))]
-    object_keys = sort!(collect(keys(ctx.objects));
-        by=key -> (string(key.kind), string(key.family), repr(key.index)))
+    object_keys = _sort_by_key(collect(keys(ctx.objects)),
+        key -> (string(key.kind), string(key.family), repr(key.index)))
+    type_names = IdDict{Any,String}()   # printing a type is slow; few are distinct
     reference_counts = Dict{String,Any}()
     reference_records = Dict{String,Any}[]
     objective_records = Dict{String,Any}[]
     for key in object_keys
         kind = string(key.kind)
+        type = typeof(ctx.objects[key])
         reference_counts[kind] = get(reference_counts, kind, 0) + 1
         push!(reference_records, Dict{String,Any}(
             "key" => _model_key_record(key),
-            "object_type" => string(typeof(ctx.objects[key])),
+            "object_type" => get!(() -> string(type), type_names, type),
         ))
         if key.kind == :objective
             value = _safe_provenance(() ->
