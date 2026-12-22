@@ -605,8 +605,9 @@ those with the same feeding transformer as the bus, or in the same connected
 part of the network when the bus has none.
 
 !!! warning "Parallel transformers"
-    A bus below two transformers in parallel is sized from a transformer
-    further upstream, whose rating can be much larger than that of the pair.
+    Where a transformer further upstream does have a downstream side, a bus
+    below two transformers in parallel is sized from it, and its rating can be
+    much larger than that of the pair.
     Check the manifest note, or set `size_basis = :fraction_of_local_load` or
     a `capacity_budget`.
 
