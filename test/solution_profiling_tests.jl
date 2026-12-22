@@ -506,11 +506,18 @@ _sol_md_thermal_counts(md) =
     @test _sol_md_thermal_counts(md) == (2, 0)
 
     # Transformer winding currents, with a coil |S| finding that the table
-    # leaves to Transformer Coil Loading but the count includes.
+    # leaves to Transformer Coil Loading but the count includes. The resistance
+    # is Ohm's law for 12 A at the reported voltages, and the turns ratio
+    # 9.95:12 makes the to winding carry 9.95 A.
     net = _base_net(); result = _base_result()
+    ratio = 9.95 / 12.0
+    volt(bus) = complex(result["bus"][bus]["a"]["vr"], result["bus"][bus]["a"]["vi"]) -
+                complex(result["bus"][bus]["n"]["vr"], result["bus"][bus]["n"]["vi"])
+    ohms = abs(volt("sourcebus") - ratio * volt("b1")) / 12.0
     net["transformer"] = Dict{String,Any}("single_phase" => Dict{String,Any}(
         "t1" => Dict{String,Any}("bus_from" => "sourcebus", "bus_to" => "b1",
             "terminal_map_from" => ["a", "n"], "terminal_map_to" => ["a", "n"],
+            "v_nom_from" => 9.95, "v_nom_to" => 12.0, "r_series_from" => ohms,
             "i_max_from" => [10.0], "i_max_to" => [10.0])))
     winding(amps) = Dict{String,Any}("1" => Dict{String,Any}("cm" => amps))
     result["transformer"] = Dict{String,Any}("t1" => Dict{String,Any}(
@@ -522,7 +529,8 @@ _sol_md_thermal_counts(md) =
     @test _sol_md_thermal_counts(md) == (1, 1)
     @test !occursin("coil apparent-power finding(s)", md)
 
-    merge!(result["transformer"]["t1"]["fr"]["1"], Dict("s" => 2500.0, "s_max" => 2000.0))
+    # The coil power is 230 V · 12 A = 2.76 kVA.
+    net["transformer"]["single_phase"]["t1"]["s_rating"] = 2000.0
     md = render(net, result)
     @test _sol_md_thermal_rows(md) == rows
     @test _sol_md_thermal_counts(md) == (2, 1)

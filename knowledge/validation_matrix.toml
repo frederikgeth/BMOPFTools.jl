@@ -3122,8 +3122,8 @@ note = "rejected 1 % below the operating point"
 [[limit]]
 name = "Transformer winding and terminal currents"
 class = "A"
-encoding = "`Is²,It²,In² ≤ i_max²` (native); post-solve per-winding `cm ≤ i_max_from/to`"
-source = ["ext/BMOPFOpfExt/transformer.jl", "ext/BMOPFOpfExt/results.jl"]
+encoding = "`Is²,It²,In² ≤ i_max²` (native); post-solve on the winding current recomputed from the voltages"
+source = ["ext/BMOPFOpfExt/transformer.jl", "ext/BMOPFOpfExt/results.jl", "src/validation/transformer_windings.jl"]
 
 [[limit.evidence]]
 status = "rejects"
@@ -3140,10 +3140,18 @@ testsets = [
   "center-tap cap boxes and all five thermal rows",
 ]
 
+[[limit.evidence]]
+status = "post_solve"
+test = "test/transformer_rating_check_opf_tests.jl"
+testsets = [
+  "Transformer ratings are checked against the case",
+]
+note = "all seven subtypes, 0.3 % above the rating and 0.1 % above it (inside the 0.2 % acceptance tolerance), with the result's `s`, `s_max` and `cm` intact, removed and falsified; the expected loading is the source current or the prescribed load"
+
 [[limit]]
 name = "Transformer nameplate power (`s_rating`, enforced by the OPF, reported by the power flow)"
 class = "D"
-encoding = "per-winding coil `P²+Q² ≤ (s_rating/n_ph)²` (native in the OPF); center-tap half windings `≤ (s_rating/2)²`; post-solve coil `|S| ≤ s_max`"
+encoding = "per-winding coil `P²+Q² ≤ (s_rating/n_ph)²` (native in the OPF); center-tap half windings `≤ (s_rating/2)²`; post-solve on the coil power recomputed from the voltages, against the share of the case's `s_rating`"
 source = ["ext/BMOPFOpfExt/transformer.jl", "ext/BMOPFOpfExt/results.jl"]
 
 [[limit.evidence]]
@@ -3178,11 +3186,19 @@ testsets = [
 ]
 note = "solve_pf reports the coil power against its share and solution_check raises E.SOL.THERMAL_VIOLATION"
 
+[[limit.evidence]]
+status = "post_solve"
+test = "test/transformer_rating_check_opf_tests.jl"
+testsets = [
+  "Transformer ratings are checked against the case",
+]
+note = "each subtype with an `s_rating` share, 0.3 % and 0.1 % above it, with the result's `s`, `s_max` and `cm` intact, removed and falsified; the expected coil power is the source's or the prescribed load's"
+
 [[limit]]
 name = "n-winding per-winding power (`s_max`)"
 class = "D"
 encoding = "per-winding coil `P²+Q² ≤ (s_max/n_ph)²` (native and post-solve)"
-source = ["ext/BMOPFOpfExt/nwinding.jl", "ext/BMOPFOpfExt/results.jl"]
+source = ["ext/BMOPFOpfExt/nwinding.jl", "ext/BMOPFOpfExt/results.jl", "src/validation/transformer_windings.jl"]
 
 [[limit.evidence]]
 status = "binding"
@@ -3199,6 +3215,14 @@ testsets = [
   "n-winding s_max: inside, on, outside",
 ]
 note = "rejected 1 % below the operating point, per coil: the load is unbalanced and the winding's total VA is below the rejected limit"
+
+[[limit.evidence]]
+status = "post_solve"
+test = "test/transformer_rating_check_opf_tests.jl"
+testsets = [
+  "Transformer ratings are checked against the case",
+]
+note = "both windings of a wye-wye unit, 0.3 % and 0.1 % above the per-leg share"
 
 [[limit]]
 name = "Generator P, Q limits"

@@ -211,8 +211,8 @@ For the two-bus (two-winding) subtypes, `s_rating` plays two roles:
    The OPF enforces the cap. [`solve_pf`](@ref) does not: loading beyond
    nameplate is a normal operating state (IEC 60076-1 §5.1.4), so the power
    flow returns each capped coil's apparent power `s` and its share `s_max`, and
-   [`solution_check`](@ref) reports a coil above its share as
-   `E.SOL.THERMAL_VIOLATION`. A supplied `s_rating` must be finite and strictly
+   [`solution_check`](@ref) recomputes the coil loading and reports a coil above
+   its share as `E.SOL.THERMAL_VIOLATION`. A supplied `s_rating` must be finite and strictly
    positive; an **absent** `s_rating` leaves the unit uncapped. Keep in mind that a from-side coil
    carries load *plus* copper losses, so at exactly-rated delivery a from-side
    cap binds slightly below the secondary nameplate throughput (by the loss

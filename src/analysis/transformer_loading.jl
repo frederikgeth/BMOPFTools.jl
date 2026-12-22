@@ -6,6 +6,8 @@ _coil_derived(x) = x !== nothing && isfinite(x) ? x : nothing
 
 # Enumerate native nameplate result slots, not every conductor-current slot.
 # Caps themselves always come from supplied s_max; never divide a bank rating.
+# `solution_check` compares the ratings of the case with the recomputed loading;
+# its Findings on a coil take precedence over the supplied comparison here.
 function _transformer_coil_slots(net, subtype, xf)
     slots = NamedTuple[]
     add(side, k, bus, terminals) = push!(slots, (; side, coil=string(k), bus, terminals))
@@ -85,6 +87,10 @@ function _transformer_loading_summary(net, result, solution, findings)
     evidence = no_candidate ? "no_candidate" : claimed && !failed ? "supplied_feasible_candidate" :
         claimed && failed ? "diagnostic_candidate" :
         primal == "INFEASIBLE_POINT" ? "diagnostic_candidate" : "no_candidate"
+    tol = get(solution,"tolerances",nothing)
+    tol isa AbstractDict || (tol = _solution_tolerances())
+    over(s,cap) = s > cap + max(tol["bound_violation_rtol"]*cap,tol["bound_violation_abs"])
+    near(s,cap) = s > cap - max(tol["active_fraction"]*cap,1e-6)
     rows = Dict{String,Any}[]
     groups = Dict{String,Any}[]
     unassessed = Dict{String,Any}[]
@@ -138,8 +144,8 @@ function _transformer_loading_summary(net, result, solution, findings)
                     get(f.detail,"side",nothing) == slot.side &&
                     get(f.detail,"winding",nothing) == slot.coil && haskey(f.detail,"s_max")]))
                 assessed = evidence == "supplied_feasible_candidate" && isempty(missing)
-                comparison = !assessed ? "unassessed" : "E.SOL.THERMAL_VIOLATION" in codes ?
-                    "violation" : "I.SOL.THERMAL_ACTIVE" in codes ? "active" : "within_reported_cap"
+                comparison = !assessed ? "unassessed" : "E.SOL.THERMAL_VIOLATION" in codes || over(s,cap) ?
+                    "violation" : "I.SOL.THERMAL_ACTIVE" in codes || near(s,cap) ? "active" : "within_reported_cap"
                 row = Dict{String,Any}("transformer"=>tid,"subtype"=>subtype,
                     "side"=>slot.side,"coil"=>slot.coil,"bus"=>slot.bus,"terminals"=>slot.terminals,
                     "evidence"=>"supplied_s_and_s_max","candidate_status"=>evidence,
