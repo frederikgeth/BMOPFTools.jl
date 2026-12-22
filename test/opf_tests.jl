@@ -12,6 +12,10 @@
 #   - diagonal or resistive-only linecodes to enable closed-form derivations
 #   - grounded neutral where not under test
 
+# T1b: two solves at default tolerance (1e-8 per unit) on a 1 kV, 100 A circuit.
+const _NONPASSIVE_VM_ATOL = 1e-3     # V
+const _NONPASSIVE_LOSS_ATOL = 1e-1   # W, the voltage tolerance times 100 A
+
 @testset "IBR current starts preserve complex power (PSK-000013)" begin
     ext = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
     # Check the physical identity, independently of the rectangular expansion.
@@ -124,6 +128,59 @@ end
         @test res["bus"]["bus1"]["1"]["vm"] ≈ V_exp   atol=0.01
         @test abs(res["bus"]["bus1"]["1"]["vi"]) < 0.01  # imaginary ≈ 0
         @test res["objective"] ≈ 0.0   atol=1e-6         # no generator
+    end
+
+    @testset "T1b: negative series resistance — solved as given, with a warning" begin
+        # Same circuit and closed form as T1, U = (E + √(E² − 4RP))/2, with
+        # R = −0.5 Ω: U > E and the line loss R(P/U)² is negative.
+        E, P = 1000.0, 100_000.0
+        function feeder(R; inline)
+            matrix = Dict{String,Any}("R_series_1_1" => R, "X_series_1_1" => 0.0)
+            line = Dict{String,Any}("bus_from" => "s", "bus_to" => "b", "length" => 1.0,
+                "terminal_map_from" => ["1"], "terminal_map_to" => ["1"])
+            inline ? merge!(line, matrix) : (line["linecode"] = "lc")
+            bus() = Dict{String,Any}("terminal_names" => ["1", "n"],
+                "perfectly_grounded_terminals" => ["n"])
+            net = Dict{String,Any}(
+                "bus" => Dict{String,Any}("s" => bus(), "b" => bus()),
+                "voltage_source" => Dict{String,Any}("vs" => Dict{String,Any}("bus" => "s",
+                    "terminal_map" => ["1"], "v_magnitude" => [E], "v_angle" => [0.0])),
+                "line" => Dict{String,Any}("l1" => line),
+                "load" => Dict{String,Any}("ld" => Dict{String,Any}("bus" => "b",
+                    "terminal_map" => ["1", "n"], "configuration" => "SINGLE_PHASE",
+                    "p_nom" => [P], "q_nom" => [0.0])))
+            inline || (net["linecode"] = Dict{String,Any}("lc" => matrix))
+            return net
+        end
+        passivity = ("E.PROV.NONPASSIVE", "W.PROV.NONPASSIVE", "E.DOM.NEGATIVE_VALUE")
+        for inline in (false, true), R in (0.5, -0.5)
+            net = feeder(R; inline)
+            found = filter(f -> f.code in passivity, analyze(net).findings)
+            if R < 0
+                f = only(found)
+                @test f.code == "W.PROV.NONPASSIVE" && f.severity == WARNING
+                @test f.component_type == (inline ? :line : :linecode)
+                @test f.detail["r_eigenvalues"] == [R]
+            else
+                @test isempty(found)
+            end
+            U = (E + sqrt(E^2 - 4 * R * P)) / 2
+            loss = R * (P / U)^2
+            for per_unit in (false, true)
+                res = solve_opf(net; per_unit)
+                @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
+                @test res["bus"]["b"]["1"]["vm"] ≈ U atol=_NONPASSIVE_VM_ATOL
+                @test res["line"]["l1"]["loss"]["p_loss"] ≈ loss atol=_NONPASSIVE_LOSS_ATOL
+                errs = [f.code for f in profile_solution(net, res).findings
+                        if f.severity == ERROR]
+                @test isempty(errs)
+                # The solution check still catches a negative loss that the
+                # line's data does not explain.
+                res["line"]["l1"]["loss"]["p_loss"] = -abs(loss)
+                codes = [f.code for f in profile_solution(net, res).findings]
+                @test ("E.SOL.NEG_LOSS" in codes) == (R > 0)
+            end
+        end
     end
 
     @testset "two-terminal single-phase load has one branch current" begin
