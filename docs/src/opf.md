@@ -122,9 +122,9 @@ The formulation follows seventeen design choices:
     because they leave a circulating current undetermined. These checks are not a
     complete well-posedness or rank test. The cycle check follows coefficient
     resolution and native builder ownership; it is not a general Jacobian-rank
-    certificate. One case does not follow this principle: an IBR control setting
-    that the engine does not support is skipped or replaced with a logged
-    warning.
+    certificate. A control setting the engine cannot apply as declared, such as a
+    Volt-var curve on a `THREE_LEG` inverter, is refused too: solving without it
+    would describe a different device.
 11. **Prefer a hard variable bound; scale the constraint that is left.**
     Interior-point solvers enforce variable bounds more tightly than general
     nonlinear constraints: Ipopt relaxes a bound only by its
