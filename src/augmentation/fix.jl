@@ -380,7 +380,7 @@ function _fix_low_impedance!(net′, entries, threshold_ohm)
         line isa Dict || continue
         lcid = get(line, "linecode", nothing)
         lc   = lcid !== nothing ? get(linecodes, string(lcid), nothing) : nothing
-        len  = Float64(get(line, "length", 1.0))
+        len  = _line_length_m(line)
 
         z_max = _line_z_max(lc, len)
         z_max === nothing && continue

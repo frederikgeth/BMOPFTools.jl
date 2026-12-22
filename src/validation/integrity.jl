@@ -402,7 +402,7 @@ function integrity_check(net::Dict{String,Any},
         R = _pattern_keys_to_matrix(lc, "R_series_")
         X = _pattern_keys_to_matrix(lc, "X_series_")
         if R isa AbstractMatrix
-            len = Float64(get(l, "length", 1.0))
+            len = _line_length_m(l)
             zd = maximum(hypot(R[i, i],
                                X isa AbstractMatrix && size(X) == size(R) ?
                                    X[i, i] : 0.0) for i in 1:size(R, 1))

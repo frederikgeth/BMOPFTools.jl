@@ -650,14 +650,18 @@ function _merge_series_pair!(net, bus_id, d, s, series_merge_policy)
                 "error_quantified" => false, "knowledge_ids" => ["PSK-000013"]))
     end
 
-    len1 = Float64(get(l1, "length", 0.0))
-    len2 = Float64(get(l2, "length", 0.0))
+    # An inline line's `length` only describes the section, so an undeclared one
+    # stays unknown. With a linecode it scales the impedance: read it as the
+    # model does.
+    undeclared = d.inline_sum !== nothing && !(haskey(l1, "length") && haskey(l2, "length"))
+    len2 = undeclared ? nothing : _line_length_m(l2)
+    new_length = undeclared ? nothing : _line_length_m(l1) + len2
 
     l1["bus_from"]        = d.A
     l1["bus_to"]          = d.C
     l1["terminal_map_from"] = d.tmap_A
     l1["terminal_map_to"]   = d.tmap_C
-    l1["length"]          = len1 + len2
+    new_length === nothing ? delete!(l1, "length") : (l1["length"] = new_length)
     l1["_merged_from"]    = vcat(get(l1, "_merged_from", String[]), [d.l2_id])
 
     # The corridor carries one current through both segments, so its
@@ -709,10 +713,13 @@ function _merge_series_pair!(net, bus_id, d, s, series_merge_policy)
 
     _simlog!(net, "merge_series_lines", "LINES_MERGED", "info",
         "line", d.l1_id,
+        new_length === nothing ?
+        "Merged line $(d.l2_id) into $(d.l1_id) at pass-through bus $bus_id; " *
+        "length left undeclared, as at least one segment declares none." :
         "Merged line $(d.l2_id) ($(len2) m) into $(d.l1_id) at pass-through bus $bus_id; " *
-        "new length $(len1 + len2) m.",
+        "new length $(new_length) m.",
         detail=Dict("absorbed_line" => d.l2_id, "removed_bus" => bus_id,
-                    "new_length" => len1 + len2))
+                    "new_length" => new_length))
     # l1 changed (endpoints, maps, length, limits), so both its ends re-decide.
     Tuple(b for b in (d.A, d.C) if b isa AbstractString)
 end
@@ -1147,6 +1154,10 @@ small error or preservation of segment current limits. `:exact` refuses these
 merges; `:off` disables series merging. Set `allow_drop_bus_constraints=true`
 in approximate mode to permit removal of intermediate bus bounds separately.
 Segment apparent-power and angle limits remain blockers in every enabled mode.
+
+Lengths add, and a linecode line without a `length` counts as 1 m, as in the
+rest of the package. Inline-impedance lines add their matrices; the merged line
+has a `length` only when both segments declare one.
 
 Successful merges record `_merged_from` on the surviving line and emit
 `LINES_MERGED` (info). The merged series-only corridor's `i_max` is the

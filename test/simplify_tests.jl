@@ -126,6 +126,54 @@ _log_sevs(net)  = [e["severity"] for e in get(net, "_simplification_log", [])]
     @test haskey(net["bus"], "B")
 end
 
+# An absent `length` is 1 m (docs/src/spec/line.md). The expected admittance is
+# the series combination worked out here from the linecode by hand: z is the
+# per-meter impedance, so segments of total length L between s and e have
+# Y(e,e) = inv(L z) with s grounded.
+@testset "merge_series_lines — absent length read as 1 m (#897)" begin
+    z = [0.5+0.3im 0.05+0.1im; 0.05+0.1im 0.6+0.4im]
+    lc = Dict{String,Any}()
+    for i in 1:2, j in 1:2
+        lc["R_series_$(i)_$(j)"] = real(z[i, j]); lc["X_series_$(i)_$(j)"] = imag(z[i, j])
+    end
+    seg(f, t, len) = (l = _line(f, t; lc="lc", len=len); len === nothing && delete!(l, "length"); l)
+    case(len1, len2) = Dict{String,Any}(
+        "bus" => Dict{String,Any}("s" => _bus(; grounded=["1", "n"]), "m" => _bus(), "e" => _bus()),
+        "linecode" => Dict{String,Any}("lc" => lc),
+        "line" => Dict{String,Any}("l1" => seg("s", "m", len1), "l2" => seg("m", "e", len2)),
+        "load" => Dict{String,Any}("ld" => _load("e")))
+    for (len1, len2, total) in ((nothing, nothing, 2.0), (nothing, 10.0, 11.0), (10.0, nothing, 11.0), (4.0, 6.0, 10.0))
+        red = merge_series_lines(case(len1, len2))
+        @test only(values(red["line"]))["length"] == total
+        entry = only(e for e in red["_simplification_log"] if e["code"] == "LINES_MERGED")
+        @test entry["detail"]["new_length"] == total
+        y = ybus_passive(red)
+        @test length(y.nodes) == 2
+        idx = [y.index[("e", t)] for t in ("1", "n")]
+        @test isapprox(Matrix(y.Y)[idx, idx], inv(total * z); rtol=RTOL_IDENTITY)
+    end
+end
+
+# An inline line's matrices are section totals and its `length` is descriptive,
+# so an undeclared one must not become a number.
+@testset "merge_series_lines — inline lines without length keep it undeclared (#897)" begin
+    function case(len1, len2)
+        net = Dict{String,Any}("bus" => Dict{String,Any}(b => _bus(; terminals=["1"]) for b in ("s", "m", "e")),
+            "line" => Dict{String,Any}("l1" => _line("s", "m"; tmap=["1"]), "l2" => _line("m", "e"; tmap=["1"])))
+        for (id, len) in (("l1", len1), ("l2", len2))
+            l = net["line"][id]; delete!(l, "linecode")
+            len === nothing ? delete!(l, "length") : (l["length"] = len)
+            l["R_series_1_1"] = 0.5; l["X_series_1_1"] = 0.25
+        end
+        net
+    end
+    for (len1, len2, total) in ((nothing, nothing, nothing), (nothing, 10.0, nothing), (10.0, nothing, nothing), (4.0, 6.0, 10.0))
+        l = only(values(merge_series_lines(case(len1, len2))["line"]))
+        @test get(l, "length", nothing) == total
+        @test (l["R_series_1_1"], l["X_series_1_1"]) == (1.0, 0.5)
+    end
+end
+
 @testset "merge_series_lines — absorbed line's i_max/s_max preserved" begin
     # Regression: the corridor rating was silently dropped when the rated
     # segment was the absorbed one; and with both present, the tighter wins.
