@@ -71,6 +71,7 @@ violating, or as unassessable, on a conductor the engine never bounded.
 | Zero series impedance (or `length` zero) | An ideal connection: the end voltages are equal | `W.DOM.ZERO_LENGTH`, `W.DOM.LC_ZERO_R` | `runtests.jl` |
 | Zero-impedance lines or closed switches in a loop | The OPF build refuses the case | `E.INT.IDEAL_LOOP` | `opf_review_regression_tests.jl` |
 | Series resistance matrix with a negative eigenvalue | Built as given; the line can generate power | `W.PROV.NONPASSIVE` | `opf_tests.jl` |
+| Shunt conductance matrix not positive semidefinite | Built as given; the shunt can generate power | `W.PROV.NEGATIVE_G` | `opf_tests.jl` |
 | Very low impedance | Built as given | `W.DOM.LINE_LOW_IMPEDANCE`, `W.INT.LOW_IMPEDANCE_LINE` | `runtests.jl` |
 | Shunt entries absent | No Π shunt, and no to-end current limit | – | – |
 | Shunt entries zero | No shunt current; the to-end current limit is still stamped, and is redundant | – | – |
@@ -92,8 +93,8 @@ that check line and linecode data are:
 | `E.INT.IDEAL_LOOP` | E | Zero-impedance lines or closed switches in a loop |
 | `E.DOM.NEGATIVE_VALUE`, `W.DOM.LC_ZERO_R`, `W.DOM.ZERO_LENGTH` | E, W | Negative length; zero or negative self-resistance, or zero length |
 | `W.DOM.LINE_LOW_IMPEDANCE`, `W.INT.LOW_IMPEDANCE_LINE` | W | Very low series impedance |
-| `E.PROV.NONRECIPROCAL`, `E.PROV.NEGATIVE_G` | E | Impedance or shunt matrix not symmetric, or shunt conductance not passive |
-| `W.PROV.NONPASSIVE`, `W.PROV.X_NONINDUCTIVE` | W | Series resistance matrix not positive semidefinite; series self-reactance not positive |
+| `E.PROV.NONRECIPROCAL` | E | Impedance or shunt matrix not symmetric |
+| `W.PROV.NONPASSIVE`, `W.PROV.NEGATIVE_G`, `W.PROV.X_NONINDUCTIVE` | W | Series resistance or shunt conductance matrix not positive semidefinite; series self-reactance not positive |
 | `W.PROV.ASYMMETRIC_PI` | W | Unequal shunts at the two ends |
 | `W.DOM.ZERO_LIMIT`, `W.DOM.POWER_LIMIT_NEUTRAL` | W | Zero rating, or a power rating on the neutral |
 | `W.PROV.I_MAX_ABSENT`, `W.PROV.I_MAX_INCOMPLETE`, `W.OPS.LINE_UNCONSTRAINED` | W | No rating, or a rating that misses conductors |

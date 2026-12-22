@@ -1,0 +1,2 @@
+- A shunt conductance matrix, of a bus shunt or a line, that is not positive semidefinite is now a warning: **`W.PROV.NEGATIVE_G` replaces `E.PROV.NEGATIVE_G`**, so code that matches the old code needs the new name. The OPF already solved such a case with the matrix as given, and still does.
+- `E.SOL.NEG_LOSS` no longer fires on a line whose own shunt conductance matrix is non-passive, where a negative loss can be the correct result.

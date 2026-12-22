@@ -126,6 +126,13 @@ unit = "V, W"
 threshold = "1e-3 V and 0.1 W absolute"
 
 [[row.evidence.check]]
+test = "test/opf_tests.jl"
+testsets = ["T1c: negative shunt conductance — solved as given, with a warning"]
+observable = "load-bus voltage magnitude and line loss for G = 0.05 and −0.05 S at the load bus, as a bus shunt, a linecode shunt and an inline line shunt, in SI and per unit"
+unit = "V, W"
+threshold = "1e-3 V and 0.1 W absolute"
+
+[[row.evidence.check]]
 id = "t9-from-end-shunt-injection"
 test = "test/opf_tests.jl"
 testsets = ["T9: total current limit includes from-end π-shunt"]
