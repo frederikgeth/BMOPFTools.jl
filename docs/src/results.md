@@ -361,8 +361,11 @@ input network.
 
 `s`/`s_max` appear only on the coil the nameplate cap is stamped on (see
 [current vs. apparent-power limits](opf.md#Current-vs-apparent-power-limits)); the
-opposite side carries currents only. `profile_solution` compares `s` against
-`s_max` and reports `E.SOL.THERMAL_VIOLATION` / `I.SOL.THERMAL_ACTIVE`.
+opposite side carries currents only. `profile_solution` does not take the rating
+or the loading from these two fields. It reads the rating from the case,
+recomputes the loading from the reported voltages, and reports
+`E.SOL.THERMAL_VIOLATION` / `I.SOL.THERMAL_ACTIVE`; see
+[Transformer ratings](@ref transformer-rating-check).
 
 For ideal transformers the apparent power `S = V·I*` is conserved across
 windings (up to the ideal turns ratio). Series winding impedances
@@ -630,7 +633,7 @@ tolerance and their ratio, all for the same location, so the comparison can be
 reproduced) and the failing `finding_codes`. The checks are
 `declared_bounds_and_ratings`, `source_and_ground_references`,
 `result_consistency`, `load_setpoints_and_models`, `aggregate_power_balance`,
-`dc_network`, the five recomputed equation checks below, and
+`dc_network`, the six recomputed equation checks below, and
 `objective_value`. Each record is authoritative: a check that has nothing to
 check in the case is `not_applicable`, one whose input is missing is
 `indeterminate`, and expected rows are counted from the case before the
@@ -639,8 +642,8 @@ result is read, so a missing device coil counts as an unassessed row.
 An enabled check whose input is missing from the result is `indeterminate`,
 and makes primal feasibility indeterminate unless another check failed: a
 result without line currents does not pass the line check. Rows outside what
-the checker models (a transformer whose tap was a decision variable, a custom
-formulation's devices) are counted as not assessed and reduce the coverage,
+the checker models (the winding currents of a transformer without leakage
+impedance, a custom formulation's devices) are counted as not assessed and reduce the coverage,
 not the status. A disabled check is reported as disabled.
 
 The [severity](@ref finding-severity) of a solution Finding tells you how it
@@ -692,7 +695,7 @@ weakest IBR connections, the regulation reserve, and the block's
 
 ### Recomputed circuit equations
 
-`report.results[:solution]["equation_residuals"]` holds five checks that use
+`report.results[:solution]["equation_residuals"]` holds six checks that use
 the case and the reported voltages, currents and powers, and no solver data:
 
 - `nodal_balance`: Kirchhoff's current law at every reported bus terminal.
@@ -701,7 +704,9 @@ the case and the reported voltages, currents and powers, and no solver data:
   reported voltages, the current it draws from each terminal is compared with
   the reported device, switch and earth currents injected there
   (`E.SOL.KCL_RESIDUAL`). Switches are not merged: each side keeps its
-  own row and the reported switch current enters both. Perfectly grounded
+  own row and the reported switch current enters both. A transformer whose tap
+  was a decision enters at the reported tap, so the balance tests that tap too.
+  Perfectly grounded
   terminals, and the earthed neutral of a voltage-source bus, keep a row
   closed by the reported earth current; a terminal bonded to them through a
   connection whose current is not reported (a regulator's shared neutral)
@@ -721,8 +726,15 @@ the case and the reported voltages, currents and powers, and no solver data:
 - `line_currents`: each reported line end current against the line's
   impedance and shunt admittance at the reported end voltages
   (`E.SOL.BRANCH_CURRENT_RESIDUAL`).
+- `transformer_currents`: each reported transformer winding current against the
+  winding's own equation, from the leakage impedance and turns ratio of the case,
+  the solved tap and the reported voltages (`E.SOL.BRANCH_CURRENT_RESIDUAL`). A
+  transformer whose leakage impedance is zero or too small for a primitive
+  admittance has no such equation and is not assessed.
 - `device_power`: each reported load, generator, IBR and voltage-source coil
-  power against `V · conj(I)` (`E.SOL.DEVICE_POWER_RESIDUAL`).
+  power against `V · conj(I)`, and each transformer's reported coil power `s` and
+  cap `s_max` against its reported current and the rating of the case
+  (`E.SOL.DEVICE_POWER_RESIDUAL`).
 
 Each summary has a `status` (`passed`, `failed`, `not_assessed`,
 `not_applicable`), the row counts, `unassessed_by_reason` with
@@ -743,8 +755,7 @@ checks use the magnitude of the rectangular current, which the equation
 checks also read, and a supplied magnitude that disagrees raises
 `E.SOL.CURRENT_MAGNITUDE_INCONSISTENT`.
 
-Reported transformer winding currents and the DC network equations are not
-recomputed; the transformers enter the nodal balance through their admittance.
+The DC network equations are not part of these checks.
 The aggregate power balance is not assessed when a device, capacitor or loss
 total is missing from the result, rather than read as zero. A missing device
 current leaves it indeterminate; missing loss totals and capacitor records,
@@ -786,13 +797,46 @@ total `dissipated_w` summarize them. `W.SOL.EARTH_VOLTAGE_RISE` is raised
 from these records; the measures of the same ties without a solution are
 under [The size of an earth tie](@ref earth-tie-size).
 
+### [Transformer ratings](@id transformer-rating-check)
+
+`profile_solution` checks a transformer against the ratings the case declares.
+`i_max_from` and `i_max_to` (for `n_winding`, the `i_max` of a winding) rate the
+winding currents, and `s_rating` rates coil power by the
+[per-subtype share](@ref transformer-nameplate-cap) the OPF enforces; an
+`n_winding` unit is rated by the `s_max` of each winding. The loading is the
+winding current recomputed from the case impedances, the reported voltages and
+the solved tap, or that current times the coil voltage. A result therefore gets the
+same answer whether it carries `s`, `s_max` and `cm`, omits them, or reports
+other values; values that disagree fail the `transformer_currents` or
+`device_power` check.
+
+The `basis` of the Finding says where the loading came from. It is `recomputed`,
+except in two cases:
+
+- The voltages fix a current only to the tolerance of the `transformer_currents`
+  check. When the acceptance limit lies inside that interval, the reported
+  winding current decides, provided it satisfies the winding equation
+  (`basis` is `reported`).
+- The voltages do not determine the current at all: the unit has no leakage
+  impedance, or a voltage or a solved tap is missing. A reported loading above
+  the rating is then a violation (`basis` is `reported`), but one below it is
+  not evidence of compliance.
+
+A rating that neither route settles, or whose value is negative or not a
+number, raises `W.SOL.LIMIT_UNASSESSED`, which
+leaves `declared_bounds_and_ratings`, and so the verdict, `indeterminate`. An
+ideal transformer with a rating always ends there unless it is overloaded: give
+the unit its leakage impedance to have the rating checked.
+
 ### Transformer coil loading
 
 `profile_solution(net, result).results[:transformer_loading]` exposes per-coil
 loading alongside aggregates, in `render_solution` Markdown and in the
 `execute_solution_verification` JSON response. Its Findings are the
 `E.SOL.THERMAL_VIOLATION` and `I.SOL.THERMAL_ACTIVE` codes of `solution_check`,
-with the same tolerances.
+with the same tolerances. The table shows the values the result supplies, so on a
+result whose annotations are wrong or missing the Findings and the table can
+differ; the Findings decide the verdict.
 
 Each `coils` row identifies transformer/subtype, constrained `side`, positional
 `coil`, bus and terminal pair, supplied `s_VA` and `cap_VA`, utilization `s/cap`,
@@ -802,7 +846,9 @@ JSON serialization without inventing a finite total. A null second terminal
 denotes the ground reference. Caps are taken from result `s_max`, never inferred
 by dividing the case's nameplate. Missing or invalid values remain null with
 explicit field paths; a zero cap is retained, with null utilization and finite
-headroom. `within_reported_cap` describes only the supplied comparison.
+headroom. `comparison_status` is `violation` when the supplied `s` exceeds the
+supplied cap or a Finding reports the coil over its case rating;
+`within_reported_cap` describes only the supplied comparison.
 
 `groups` contains sums of apparent-power magnitudes and caps for each constrained
 side/winding, with aggregate and worst-coil utilization. It does not sum opposite

@@ -96,32 +96,38 @@ function operational_analysis(net::Dict{String,Any},
             s_rating = Float64(rating)
             s_rating <= 0 && continue
 
-            # Estimate loading: sum all loads downstream of this transformer.
-            # Uses from/to buses that also cover the winding-list (n_winding)
-            # shape, which has no bus_from/bus_to and was previously skipped.
-            from_buses, to_buses = _xfmr_from_to_buses(subtype, t)
-            (isempty(from_buses) || isempty(to_buses)) && continue
-            s_load, upstream_reachable = _downstream_load(net, id, from_buses, to_buses)
-            util_pct = round(100.0 * s_load / s_rating, digits=1)
+            # Nominal demand on the side(s) the transformer separates from the
+            # voltage source; no number when the network defines no such side.
+            length(_transformer_sides(subtype, t)) >= 2 || continue
+            down = _transformer_downstream(net, subtype, string(id))
+            determinate = down.reason === nothing
+            util_pct = determinate ? round(100.0 * down.load_va / s_rating, digits=1) : nothing
 
             entry = Dict{String,Any}(
                 "id"           => id,
                 "subtype"      => subtype,
                 "s_rating_va"  => s_rating,
-                "s_load_va"    => s_load,
+                "s_load_va"    => down.load_va,
                 "utilisation_pct" => util_pct,
-                "estimate_status" => upstream_reachable ? "upper_bound" : "radial_component",
+                "estimate_status" => determinate ? "radial_component" : "indeterminate",
+                "indeterminate_reason" => down.reason,
+                "downstream_sides" => down.sides,
+                "downstream_buses" => down.buses,
+                "downstream_generation_capacity_w" => down.gen_w,
                 "comparison_basis" => "nominal_demand_to_nameplate",
                 "modeled_limit_compliance" => "unassessed"
             )
             push!(xfmr_util, entry)
 
-            if util_pct > 90.0 && !upstream_reachable
+            if determinate && util_pct > 90.0
                 push!(findings, Finding(WARNING, "W.OPS.XFMR_OVERLOADED", :operational,
                     :transformer, id,
                     "Transformer '$id' has estimated nominal downstream demand at $(util_pct)% of its nameplate. " *
                     "Inspect load/rating bases and modeled winding limits; this is not solved thermal loading.",
                     Dict{String,Any}("id" => id, "utilisation_pct" => util_pct,
+                        "downstream_sides" => down.sides,
+                        "downstream_buses" => down.buses,
+                        "downstream_generation_capacity_w" => down.gen_w,
                         "comparison_basis" => "nominal_demand_to_nameplate",
                         "modeled_limit_compliance" => "unassessed")))
             end
@@ -241,189 +247,18 @@ function _ibr_active_capacity(net::Dict{String,Any})::Float64
     total = 0.0
     for (_, inv) in get(net, "ibr", Dict())
         inv isa Dict || continue
-        get(inv, "prime_mover", nothing) in ("STATCOM", "DSTATCOM") && continue
-        for key in ("p_max", "p_avail", "s_max")
-            v = get(inv, key, nothing)
-            v === nothing && continue
-            total += sum(Float64.(v isa AbstractVector ? v : [v]))
-            break
-        end
+        total += _ibr_unit_active_capacity(inv)
     end
     total
 end
 
-"""
-Sum apparent power of all loads electrically downstream of a transformer.
-
-Method: build the bus adjacency from lines, closed switches, and all
-transformers *except* the one under analysis, then BFS from the `to_buses`.
-Every bus reached without crossing the excluded transformer is downstream
-only if the removed transformer separates its from and to sides. If a
-parallel path reaches a `from` bus, the resulting figure is an upper bound;
-it cannot support `W.OPS.XFMR_OVERLOADED`. `from_buses`/`to_buses` are vectors so the
-winding-list (`n_winding`) shape — winding 1 upstream, all other windings
-downstream — is handled alongside the two-bus shape. Neutral-only lines and
-switches (see `_neutral_only_branch`), such as a neutral bond beside the
-transformer, deliver no load and are not parallel supply paths.
-"""
-function _downstream_load(net::Dict{String,Any}, xfmr_id::String,
-                           from_buses::Vector{String}, to_buses::Vector{String})::Tuple{Float64,Bool}
-    graph = _memoized(() -> _downstream_graph(net), :downstream_graph, net)
-
-    # Shortcut for a two-bus transformer whose excluded edges all join its
-    # from bus f and to bus t: once the traversal from t reaches f, removing
-    # the transformer leaves t's whole component connected (a path through an
-    # f–t edge can resume from f or t), so the downstream set is that
-    # component minus f. This avoids flooding the network once per transformer
-    # when a parallel path exists (e.g. sibling legs through a star bus).
-    shortcut = length(from_buses) == 1 && length(to_buses) == 1 &&
-        from_buses[1] != to_buses[1] &&
-        get(graph.owner_pairs, xfmr_id, nothing) == Set([minmax(from_buses[1], to_buses[1])])
-
-    # BFS from all to-side buses, never crossing an edge of a transformer with
-    # the id under analysis (in any subtype).
-    downstream = Set{String}(to_buses)
-    queue = copy(to_buses)
-    head = 1
-    while head <= length(queue)
-        b = queue[head]; head += 1
-        for (nb, owner) in get(graph.adj, b, graph.no_edges)
-            graph.work[] += 1
-            owner == xfmr_id && continue
-            nb in downstream && continue
-            shortcut && nb == from_buses[1] &&
-                return _component_load(graph, to_buses[1], from_buses[1]), true
-            push!(downstream, nb)
-            push!(queue, nb)
-        end
+# The contribution of one `ibr` record to `_ibr_active_capacity`.
+function _ibr_unit_active_capacity(inv)::Float64
+    get(inv, "prime_mover", nothing) in ("STATCOM", "DSTATCOM") && return 0.0
+    for key in ("p_max", "p_avail", "s_max")
+        v = get(inv, key, nothing)
+        v === nothing && continue
+        return sum(Float64.(v isa AbstractVector ? v : [v]))
     end
-    upstream_reachable = any(b -> b in downstream, from_buses)
-    # A from (upstream) bus reached via a meshed parallel path is not downstream.
-    setdiff!(downstream, Set(from_buses))
-
-    # Sum apparent power of loads at downstream buses, in the loads' iteration
-    # order so the floating-point sum does not depend on the traversal.
-    picked = Int[]
-    for b in downstream
-        append!(picked, get(graph.loads_at, b, graph.no_loads))
-    end
-    sort!(picked)
-    graph.work[] += length(picked)
-    s = 0.0
-    for i in picked
-        haskey(graph.load_error, i) && throw(graph.load_error[i])
-        s += graph.load_s[i]
-    end
-    s, upstream_reachable
-end
-
-# Apparent power of every load in the component of `bus`, except loads at
-# `excluded`, summed in the loads' iteration order. Cached per component when
-# `excluded` carries no load (the usual case: a transformer's from bus), and
-# per (component, excluded) otherwise, so repeated shortcuts do not rescan the
-# component. A sum that raises is not cached and raises again on every call,
-# as an uncached scan would.
-function _component_load(graph, bus::String, excluded::String)::Float64
-    c = graph.component_of[bus]
-    key = haskey(graph.loads_at, excluded) ? (c, excluded) : (c, nothing)
-    cached = get(graph.component_sums, key, nothing)
-    cached === nothing || return cached
-    s = 0.0
-    for i in graph.component_loads[c]
-        graph.work[] += 1
-        graph.load_bus[i] == excluded && continue
-        haskey(graph.load_error, i) && throw(graph.load_error[i])
-        s += graph.load_s[i]
-    end
-    graph.component_sums[key] = s
-end
-
-# Bus adjacency over lines, closed switches and every transformer, built once
-# per analysis run. Each edge records the id of the transformer that made it
-# (`nothing` for lines and switches) so a traversal can exclude one transformer
-# without rebuilding the graph. `loads_at` maps a bus to the positions of its
-# loads in the load collection's iteration order; `load_s` is each load's
-# apparent power.
-function _downstream_graph(net::Dict{String,Any})
-    Edge = Tuple{String,Union{Nothing,String}}
-    adj = Dict{String,Vector{Edge}}()
-    add!(a, b, owner) = (push!(get!(() -> Edge[], adj, a), (b, owner));
-                         push!(get!(() -> Edge[], adj, b), (a, owner)))
-
-    roles = _index_roles(net)
-    for (_, l) in get(net, "line", Dict())
-        _neutral_only_branch(l, roles) && continue
-        f = get(l, "bus_from", nothing); t = get(l, "bus_to", nothing)
-        (f isa AbstractString && t isa AbstractString) && add!(f, t, nothing)
-    end
-    for (_, sw) in get(net, "switch", Dict())
-        get(sw, "open_switch", false) && continue
-        _neutral_only_branch(sw, roles) && continue
-        f = get(sw, "bus_from", nothing); t = get(sw, "bus_to", nothing)
-        (f isa AbstractString && t isa AbstractString) && add!(f, t, nothing)
-    end
-    xfmr = get(net, "transformer", Dict())
-    owner_pairs = Dict{String,Set{Tuple{String,String}}}()   # transformer id => bus pairs
-    for subtype in TRANSFORMER_SUBTYPES
-        sub = get(xfmr, subtype, nothing)
-        sub isa Dict || continue
-        for (oid, ot) in sub
-            fb, tb = _xfmr_from_to_buses(subtype, ot)
-            pairs = get!(() -> Set{Tuple{String,String}}(), owner_pairs, oid)
-            for f in fb, t in tb
-                add!(f, t, oid)          # connect every winding pair for traversal
-                push!(pairs, minmax(f, t))
-            end
-        end
-    end
-
-    # A load whose P/Q cannot be summed raises only if it is ever counted,
-    # as it did when loads were summed per transformer.
-    loads_at = Dict{String,Vector{Int}}()
-    load_s = Float64[]
-    load_bus = Any[]
-    load_error = Dict{Int,Any}()
-    for (_, l) in get(net, "load", Dict())
-        value = try
-            p = sum(Float64.(get(l, "p_nom", Float64[])))
-            q = sum(Float64.(get(l, "q_nom", Float64[])))
-            hypot(p, q)
-        catch err
-            err isa InterruptException && rethrow()
-            load_error[length(load_s) + 1] = err
-            NaN
-        end
-        push!(load_s, value)
-        b = get(l, "bus", "")
-        push!(load_bus, b)
-        b isa AbstractString && push!(get!(() -> Int[], loads_at, b), length(load_s))
-    end
-
-    # Connected components over every edge; each component's loads in order.
-    component_of = Dict{String,Int}()
-    n_components = 0
-    for start in keys(adj)
-        haskey(component_of, start) && continue
-        c = n_components += 1
-        component_of[start] = c
-        stack = [start]
-        while !isempty(stack)
-            b = pop!(stack)
-            for (nb, _) in adj[b]
-                haskey(component_of, nb) && continue
-                component_of[nb] = c
-                push!(stack, nb)
-            end
-        end
-    end
-    component_loads = [Int[] for _ in 1:n_components]
-    for (i, b) in enumerate(load_bus)
-        c = b isa AbstractString ? get(component_of, b, 0) : 0
-        c > 0 && push!(component_loads[c], i)
-    end
-    (; adj, owner_pairs, loads_at, load_s, load_bus, load_error,
-       component_of, component_loads,
-       component_sums=Dict{Tuple{Int,Union{Nothing,String}},Float64}(),
-       work=Ref(0),   # edges examined plus loads summed, for the scaling test
-       no_edges=Edge[], no_loads=Int[])
+    0.0
 end

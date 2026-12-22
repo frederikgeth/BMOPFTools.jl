@@ -64,7 +64,7 @@ end
     end
 end
 
-# Downstream-load work (edges examined plus loads summed) over every
+# Downstream-load work (edges examined plus sides queried) over every
 # transformer, as operational and domain_rules call it. Wall time can grow
 # quadratically while allocation stays linear (a rescan that allocates
 # nothing), so this counts the work itself.
@@ -73,9 +73,9 @@ function _downstream_work(net)
     BMOPFTools._with_analysis_memo() do
         BMOPFTools.operational_analysis(working, BMOPFTools.Finding[]; config=BMOPFTools._DEFAULT_CONFIG)
         BMOPFTools.domain_rules_check(working, BMOPFTools.Finding[])
-        graph = BMOPFTools._memoized(() -> error("downstream graph was not built"),
-            :downstream_graph, working)
-        graph.work[]
+        index = BMOPFTools._memoized(() -> error("downstream index was not built"),
+            :transformer_downstream, working)
+        index.work[]
     end
 end
 
@@ -112,39 +112,36 @@ end
     @test !haskey(task_local_storage(), BMOPFTools._ANALYSIS_MEMO_KEY)
 end
 
-@testset "Downstream load defers a malformed load to its transformer" begin
-    net = BMOPFTools._normalize_bmopf!(synthetic_feeder(3; delta_wye_every=100))
-    net["load"]["ld1_1"]["p_nom"] = ["not a number"]
-    working = BMOPFTools._with_materialized_roles(net)
-    BMOPFTools._with_analysis_memo() do
-        # Transformer sp2 feeds lateral 2 only: the bad load on lateral 1 is not counted.
-        s, parallel = BMOPFTools._downstream_load(working, "sp2", ["mv2"], ["lv2_0"])
-        @test !parallel
-        @test s ≈ 4 * hypot(2000.0, 500.0) rtol=RTOL_IDENTITY
-        # Transformer sp1 feeds the bad load: the conversion error surfaces as before.
-        @test_throws MethodError BMOPFTools._downstream_load(working, "sp1", ["mv1"], ["lv1_0"])
+@testset "Nested transformers do not multiply downstream-load work" begin
+    # A chain of n transformers: each has every later one downstream, so a
+    # traversal per transformer examines about n^2/2 edges.
+    function chain(n)
+        t(k) = Dict{String,Any}("bus_from" => "b$k", "bus_to" => "b$(k + 1)", "s_rating" => 1e3)
+        Dict{String,Any}(
+            "bus" => Dict{String,Any}("b$k" => Dict{String,Any}() for k in 1:n+1),
+            "voltage_source" => Dict{String,Any}("s" => Dict{String,Any}("bus" => "b1")),
+            "transformer" => Dict{String,Any}("single_phase" =>
+                Dict{String,Any}("t$k" => t(k) for k in 1:n)))
     end
+    function chain_work(n)
+        net = chain(n)
+        BMOPFTools._with_analysis_memo() do
+            for k in 1:n
+                BMOPFTools._transformer_downstream(net, "single_phase", "t$k")
+            end
+            BMOPFTools._memoized(() -> error("not built"), :transformer_downstream, net).work[]
+        end
+    end
+    @test chain_work(400) / chain_work(200) <= LINEAR_DOUBLING_BOUND
 end
 
-@testset "Downstream load with a parallel path covers the whole component" begin
-    # Three single-phase laterals of four 2000 W + 500 var loads each. A tie
-    # from lateral 2 back to the backbone gives transformer sp2 a parallel
-    # path, so everything except its from bus (mv2, which has no load) counts.
+@testset "A malformed load reaches only the transformers that feed it" begin
     net = BMOPFTools._normalize_bmopf!(synthetic_feeder(3; delta_wye_every=100))
-    net["line"]["tie"] = Dict{String,Any}("bus_from" => "lv2_3", "bus_to" => "mv3",
-        "length" => 10.0, "linecode" => "lv2", "terminal_map_from" => ["1", "4"],
-        "terminal_map_to" => ["1", "4"])
-    working = BMOPFTools._with_materialized_roles(net)
-    per_load = hypot(2000.0, 500.0)
-    BMOPFTools._with_analysis_memo() do
-        s, parallel = BMOPFTools._downstream_load(working, "sp2", ["mv2"], ["lv2_0"])
-        @test parallel
-        @test s ≈ 12 * per_load rtol=RTOL_IDENTITY
-        # A transformer without a parallel path still sees only its lateral.
-        s1, parallel1 = BMOPFTools._downstream_load(working, "sp1", ["mv1"], ["lv1_0"])
-        @test !parallel1
-        @test s1 ≈ 4 * per_load rtol=RTOL_IDENTITY
-    end
+    net["load"]["ld1_1"]["p_nom"] = ["not a number"]
+    # Four 2000 W + 500 var loads on lateral 2; the bad load is on lateral 1.
+    down(id) = BMOPFTools._transformer_downstream(net, "single_phase", id)
+    @test down("sp2").load_va ≈ 4 * hypot(2000.0, 500.0) rtol=RTOL_IDENTITY
+    @test isnan(down("sp1").load_va)
 end
 
 @testset "Source phase index and direct scan treat malformed records alike" begin

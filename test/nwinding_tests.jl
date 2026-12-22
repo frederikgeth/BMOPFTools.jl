@@ -155,6 +155,7 @@ end
     e = findfirst(x -> x["id"] == "t1", util)
     @test e !== nothing
     @test util[e]["s_load_va"] > 20e6            # ≈ 21.5 MVA downstream
+    @test util[e]["downstream_sides"] == ["winding_2", "winding_3"]
 
     # integrity: a clean n_winding produces no false floating/unused terminals,
     # and a dangling winding-bus reference IS caught.
