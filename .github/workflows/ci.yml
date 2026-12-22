@@ -98,6 +98,10 @@ jobs:
       - uses: julia-actions/julia-runtest@v1
         with:
           coverage: ${{ matrix.version == '1' }}
+        env:
+          # The suite is mostly single-threaded compilation: use the runner's
+          # other cores. Each process needs about 3.5 GB (test/run_parallel.jl).
+          BMOPF_TEST_PROCESSES: '3'
       - uses: julia-actions/julia-processcoverage@v1
         if: matrix.version == '1'
       - uses: codecov/codecov-action@v7

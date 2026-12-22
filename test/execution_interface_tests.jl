@@ -593,19 +593,19 @@ using SHA
     @test unsupported_response.error.code == "invalid_request"
     @test occursin("unsupported contract", String(take!(unsupported_err)))
 
-    # Run the recipes as a user does, with Julia's default flags. `Base.julia_cmd()`
-    # would pass on the coverage and bounds-check flags of this process, and the
-    # package would be precompiled again for them.
-    julia = joinpath(Sys.BINDIR, Base.julia_exename())
+    # The recipes run in the test environment here; test/fresh_install.jl runs
+    # them in the package's own.
+    @isdefined(julia_launch) || include("subprocess_helpers.jl")
+    julia = julia_launch()
     recipe = joinpath(root, "recipes", "parallel_member_limits", "recipe.jl")
-    recipe_output = read(`$julia --startup-file=no --project=$root $recipe`, String)
+    recipe_output = read(`$julia $recipe`, String)
     recipe_response = JSON3.read(recipe_output)
     @test recipe_response.status == "failed"
     @test JSONSchema.validate(schema, recipe_response) === nothing
 
     neutral_recipe = joinpath(root, "recipes", "neutral_ground_reference", "recipe.jl")
     neutral_recipe_output = read(
-        `$julia --startup-file=no --project=$root $neutral_recipe`, String)
+        `$julia $neutral_recipe`, String)
     neutral_recipe_response = JSON3.read(neutral_recipe_output)
     @test neutral_recipe_response.status == "failed"
     @test Set(String(finding.code) for finding in neutral_recipe_response.result.findings) == Set([
@@ -616,7 +616,7 @@ using SHA
 
     analysis_recipe = joinpath(root, "recipes", "analyze_case", "recipe.jl")
     analysis_recipe_output = read(
-        `$julia --startup-file=no --project=$root $analysis_recipe`, String)
+        `$julia $analysis_recipe`, String)
     analysis_recipe_response = JSON3.read(analysis_recipe_output)
     @test analysis_recipe_response.status == "completed"
     @test analysis_recipe_response.result.summary.errors == 0
@@ -624,7 +624,7 @@ using SHA
 
     verification_recipe = joinpath(root, "recipes", "verify_solution", "recipe.jl")
     verification_recipe_output = read(
-        `$julia --startup-file=no --project=$root $verification_recipe`, String)
+        `$julia $verification_recipe`, String)
     verification_recipe_response = JSON3.read(verification_recipe_output)
     @test verification_recipe_response.status == "completed"
     @test verification_recipe_response.result.result_meta.termination_status ==
@@ -636,7 +636,7 @@ using SHA
     # The operability recipe prints the low-voltage root's response.
     operability_recipe = joinpath(root, "recipes", "verify_operability", "recipe.jl")
     operability_recipe_response = JSON3.read(read(
-        `$julia --startup-file=no --project=$root $operability_recipe`, String))
+        `$julia $operability_recipe`, String))
     @test operability_recipe_response.status == "completed"
     @test operability_recipe_response.request.parameters.operability == true
     @test "W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION" in
@@ -648,7 +648,7 @@ using SHA
 
     explanation_recipe = joinpath(root, "recipes", "explain_finding", "recipe.jl")
     explanation_recipe_output = read(
-        `$julia --startup-file=no --project=$root $explanation_recipe`, String)
+        `$julia $explanation_recipe`, String)
     explanation_recipe_response = JSON3.read(explanation_recipe_output)
     @test explanation_recipe_response.status == "completed"
     @test explanation_recipe_response.result.code == "E.SOL.VOLT_VIOLATION"
@@ -657,7 +657,7 @@ using SHA
 
     parse_recipe = joinpath(root, "recipes", "parse_case", "recipe.jl")
     parse_recipe_output = read(
-        `$julia --startup-file=no --project=$root $parse_recipe`, String)
+        `$julia $parse_recipe`, String)
     parse_recipe_response = JSON3.read(parse_recipe_output)
     @test parse_recipe_response.status == "completed"
     @test parse_recipe_response.result.component_counts.load == 1

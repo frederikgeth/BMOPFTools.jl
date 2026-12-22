@@ -1,3 +1,13 @@
+# BMOPF_TEST_PROCESSES=N runs the suite in N processes (see run_parallel.jl). A
+# selected run and the processes themselves evaluate this file in place.
+if parse(Int, get(ENV, "BMOPF_TEST_PROCESSES", "1")) > 1 && !isdefined(Main, :SelectiveRun)
+    include("run_parallel.jl")
+    ParallelRun.run_suite(parse(Int, ENV["BMOPF_TEST_PROCESSES"]);
+                          require_all=ParallelRun.require_all_units()) ||
+        error("the parallel test run failed; see the output above")
+    exit(0)
+end
+
 using Test
 using BMOPFTools
 using PowerIO
@@ -62,6 +72,7 @@ end
 include("tolerances.jl")
 _HAS_QUALITY_TOOLS && include("package_quality_tests.jl")
 include("selective_run_tests.jl")
+include("parallel_run_tests.jl")
 include("public_api_tests.jl")
 include("tolerance_policy_tests.jl")
 include("config_tests.jl")
