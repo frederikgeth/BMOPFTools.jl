@@ -102,9 +102,19 @@ const _TRC_KINDS = ("single_phase", "wye_delta", "delta_wye", "center_tap",
         @test (c.winding.side, c.winding.k, c.limit) == ("fr", 1, 5.0)
         # A value that cannot be a rating is listed, an absent one is not.
         for (value, invalid) in ((-1.0, true), (NaN, true), ("5000", true), (true, true),
-                                 (0.0, false), (Inf, false), (nothing, false))
+                                 (0.0, true), (Inf, false), (nothing, false))
             x = _trc_record("single_phase"); x["s_rating"] = value
             @test BMOPFTools._xfmr_invalid_ratings(x, "single_phase") == (invalid ? ["s_rating"] : String[])
+        end
+        # `s_rating` caps nothing on an `n_winding` unit, but must still be valid.
+        for (value, invalid) in ((0.0, true), (-5.0, true), (nothing, false), (9000.0, false))
+            x = Dict{String,Any}("windings" => Any[], "s_rating" => value)
+            @test BMOPFTools._xfmr_invalid_ratings(x, "n_winding") == (invalid ? ["s_rating"] : String[])
+        end
+        # A zero current rating is a limit; a null entry of a list is invalid.
+        for (value, invalid) in (([0.0], false), ([nothing], true), (nothing, false))
+            x = _trc_record("single_phase"); x["i_max_from"] = value
+            @test BMOPFTools._xfmr_invalid_ratings(x, "single_phase") == (invalid ? ["i_max_from"] : String[])
         end
         # Current ratings are positional and an infinite one is no limit.
         x = _trc_record("center_tap")
