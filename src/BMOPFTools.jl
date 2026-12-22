@@ -3954,6 +3954,10 @@ solve.
   - `"none"`: no coordinate is left in the matrix, and the value is exactly
     `0.0` by convention, not a computed eigenvalue.
 
+  The basis elimination leaves inert coordinates (in no kept row and no term
+  of the Lagrangian) out of the matrix; the other two count each as an
+  eigenvalue 0.
+
   The value has units of objective per squared model coordinate, so its size
   means nothing by itself: `I.GLOBAL.NEGATIVE_CURVATURE` says when negative
   curvature alone keeps the gap open, and its detail gives the cost in objective
@@ -4108,8 +4112,8 @@ which, with both values in `terms["lagrangian_bound"]` and
   neither proof succeeds on some block.
 - `gap_rtol` — relative gap above which `I.GLOBAL.GAP_FROM_COMPLEMENTARITY`
   can be reported, and relative cost of negative curvature above which
-  `I.GLOBAL.NEGATIVE_CURVATURE` is (relative to the larger of the candidate's
-  objective and the gap to the Lagrangian bound, in magnitude). The default is that of `solution.global_gap_rtol`, at
+  `I.GLOBAL.NEGATIVE_CURVATURE` is (relative to the larger of the magnitude of
+  the candidate's objective and the gap to the Lagrangian bound). The default is that of `solution.global_gap_rtol`, at
   which [`profile_solution`](@ref) counts a gap as closed; pass your value
   if you configured another. `solve_opf(...; global_bound=true)` uses the
   default.

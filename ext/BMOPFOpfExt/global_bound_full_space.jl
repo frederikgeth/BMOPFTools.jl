@@ -717,14 +717,17 @@ function _gb_fs_group(M, Merr, gb, ρC, xd, Wn, Rn, nU)
         Rb = LinearAlgebra.norm(ρC[c]) * (1 + _gamma(length(c) + 2))
         pen += λlo > 0 && Gb / λlo <= Rb ? -Gb^2 / (2λlo) : -Gb * Rb + 0.5 * λlo * Rb^2
         λmin = min(λmin, λb); εmax = max(εmax, εb)
-        if λb < 0
+        if λlo < 0
             # The block is a difference of terms of the size of the penalty
             # weight. Its rounding is charged separately above (`entry_charge`
             # and the residual term), so it is not in εb, but it can make the
             # computed eigenvalue negative: here it counts.
-            rounding = εb + LinearAlgebra.norm(Merr[c, c]) + _GB_NORM_ESTIMATE_FACTOR *
-                LinearAlgebra.norm(abs.(asym[c, c]) + LinearAlgebra.Diagonal(abs.(xd[c])))
-            push!(curvature, _GbNegativeBlock(λb, rounding, Rb, -0.5 * λb * Rb^2))
+            Er = Merr[c, c] + _GB_NORM_ESTIMATE_FACTOR *
+                (abs.(asym[c, c]) + LinearAlgebra.Diagonal(abs.(xd[c])))
+            let Mb = M[c, c], Er = Er, ρb = ρC[c]
+                push!(curvature, _GbNegativeBlock(λb, εb + LinearAlgebra.norm(Er), Rb,
+                    -0.5 * λlo * Rb^2, () -> _gb_scaled_block(Mb, Er, ρb)))
+            end
         end
     end
     return (; entry_charge, residual_estimate, residual_bound, pen, λmin, εmax, curvature,

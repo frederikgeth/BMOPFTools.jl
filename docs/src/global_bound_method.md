@@ -684,8 +684,8 @@ the first part, so the curvature costs
 P \;=\; \sum_{b:\ \lambda_b < -\varepsilon_b} \tfrac12\, |\lambda_b|\, R_b^2 .
 ```
 
-The finding `I.GLOBAL.NEGATIVE_CURVATURE` is reported when ``P`` alone would
-keep the gap open, that is, when ``P`` exceeds ``10^{-4}`` (the keyword
+The finding `I.GLOBAL.NEGATIVE_CURVATURE` is reported when the gap to
+``\mathrm{LB}`` is open and ``P`` alone would keep it open, that is, when ``P`` exceeds ``10^{-4}`` (the keyword
 `gap_rtol`) of the larger of ``|f(\hat x)|`` and the gap
 ``|f(\hat x) - \mathrm{LB}|``. The second quantity matters when the objective is
 near zero. If the coordinates are scaled by ``s``, ``\lambda_b`` is divided by
@@ -695,15 +695,19 @@ voltages and currents have different scale factors, the ball of radius
 ``R_b`` encloses the box differently and the bound itself can change; the
 finding then describes the bound that was computed. ``\varepsilon_b`` is ten
 times what rounding can do to ``\lambda_b``, estimated from the entries of the
-block itself, so it scales with ``\lambda_b``.
+block itself, so it scales with ``\lambda_b``. A block that mixes large and
+small coordinates can hide the curvature of one behind the entries of the
+other, so an eigenvalue that fails this test is tested again with each
+coordinate divided by its box radius.
 
 ``P`` need not be the largest part of the gap, and the finding's detail gives
 its `share`. Multipliers that are wrong, and not only loose, leave a gradient
 ``g_b`` whose charge grows with the first power of their error. That charge can
 exceed ``P`` while ``P`` still rules out closing the gap. The penalty route
 applies the same rule to its kept blocks (Section 6), and the verified path
-uses the cost ``\tfrac12 \sum_i S_i \rho_i^2`` of its proved shift ``S`` on each
-block with ``\lambda_b < -\varepsilon_b``. At the low-voltage point of the
+uses the smaller cost of the two scalings it tries: the uniform one above, and
+the one in coordinates divided by their radius. The cost of its proved shift
+is not used, because that shift also balances the gradient. At the low-voltage point of the
 worked example ``P = \tfrac12 \cdot 1 \cdot 3^2 = 4.5``, which is the whole
 gap to the Lagrangian bound, ``3 - (-1.5)``.
 
@@ -1181,7 +1185,10 @@ The kept block is a difference of terms of the size of ``\sigma``, so the
 eigenvalue of a flat kept coordinate is often negative by rounding alone. For
 the finding of Section 4, ``\varepsilon_b`` therefore includes the rounding of
 the block's entries (rows four and five of the table), which the bound itself
-charges separately.
+charges separately. Curvature of the kept block that is negative beyond
+rounding is a property of the multipliers and of the finite weight together:
+as the example shows, a larger weight can remove it. The finding's detail
+names the matrix (`matrix`, `"kept_block"` here).
 
 The fifth row of the table needs a word. ``M_C`` is formed without storing ``W``, as
 ``K_{CC} + K_{CU} W + W^\top R_W``, which is the same matrix. The last term

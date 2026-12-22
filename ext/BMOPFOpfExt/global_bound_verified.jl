@@ -260,6 +260,30 @@ function _prove_diagonal_shift(M::Matrix{_QQ}, g::Vector{_QQ}, ρ2::Vector{_QQ},
     return F, S, true
 end
 
+# What negative curvature costs on a boxed block of the verified path, or
+# `nothing` where the block has none beyond the eigensolver's rounding. The
+# proved shift is not billed: it is chosen to balance the reduced gradient as
+# well, and it carries a margin for its proof, so its cost can be large on a
+# flat block. The cost is that of the smallest shifts that remove the negative
+# curvature in the two scalings the path tries: uniform, ½|λ|R², and in
+# coordinates divided by (a power of two near) their radius. The entries are
+# exact, so the scaling is exact and the only rounding is that of the
+# eigensolver on the Float64 copy.
+function _gb_verified_curvature(M::Matrix{_QQ}, ρ2::Vector{_QQ}, λ::Union{Float64,Nothing})
+    kb = size(M, 1)
+    d = [r > 0 ? _QQ(2)^fld(_exp2_floor(r), 2) : zero(_QQ) for r in ρ2]
+    Ms = [d[i] * M[i, j] * d[j] for i in 1:kb, j in 1:kb]
+    λs = _float_eigmin(Ms)
+    (λs === nothing || λs >= 0) && return nothing
+    ε = 10 * kb * eps() * LinearAlgebra.opnorm(_float_down.(Ms), 1)
+    -λs > _GB_CURVATURE_ROUNDING_FACTOR * ε || return nothing
+    R2 = _float_up(sum(ρ2))
+    Rs2 = _float_up(sum((ρ2[i] / d[i]^2 for i in 1:kb if d[i] > 0); init=zero(_QQ)))
+    cost = -0.5 * λs * Rs2
+    λ !== nothing && λ < 0 && (cost = min(cost, -0.5 * λ * R2))
+    return _GbNegativeBlock(something(λ, NaN), 0.0, sqrt(R2), cost, () -> (λs, ε, sqrt(Rs2)))
+end
+
 # Exact reduced row echelon form of [A | b] in place. With `track`, also the
 # row operations as sparse rows: row i of the result equals Σ_k E[i][k]·(row k
 # of the original). Tracking is requested only to build a certificate.
@@ -610,14 +634,10 @@ function _qcqp_verified_lagrangian_bound(snap::_QcqpSnapshot;
         # Diagnostic only; a Float64 copy may not exist (overflow).
         λb = _float_eigmin(Mb)
         # A block proved semidefinite has no negative curvature, whatever the
-        # sign of the Float64 eigenvalue. Otherwise the payment is that of the
-        # proved shift, and the entries are exact, so the only rounding is that
-        # of the eigensolver on the Float64 copy (allowance as in the estimate).
-        if λb !== nothing && λb < 0 && last(treatment) == "diagonal_shift"
-            push!(curvature, _GbNegativeBlock(λb,
-                10 * length(blk) * eps() * LinearAlgebra.opnorm(_float_down.(Mb), 1),
-                sqrt(_float_up(sum(ρ2))),
-                _float_up(sum(S[t] * ρ2[t] for t in eachindex(S)) / 2)))
+        # sign of the Float64 eigenvalue.
+        if last(treatment) == "diagonal_shift"
+            nb = _gb_verified_curvature(Mb, ρ2, λb)
+            nb === nothing || push!(curvature, nb)
         end
         λmin = λmin === nothing || λb === nothing ? nothing : min(λmin, λb)
     end

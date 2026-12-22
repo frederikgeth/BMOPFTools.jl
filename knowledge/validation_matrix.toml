@@ -1241,12 +1241,13 @@ id = "global-bound-negative-curvature-finding"
 test = "test/global_bound_tests.jl"
 testsets = [
   "Global bound: the negative-curvature finding has no units (#892)",
+  "Global bound: what the negative-curvature finding does not bill (#892)",
   "Global bound: no negative-curvature finding on convex models (#892)",
   "Global bound: findings do not depend on units or prices (#892)",
 ]
-observable = "I.GLOBAL.NEGATIVE_CURVATURE and its detail for min cx + cy² s.t. x² = 1 with x = su against the closed-form eigenvalue −cs², radius 2/s, cost 2c and gap 2c, for s in {2^-10, 1, 2^10} and c in {2^-17, 1, 2^17}, by the basis elimination, the penalty route and the verified path; presence and absence on either side of the threshold gap_rtol·max(|f|, gap), set by hand through a multiplier on an inactive row and a constant in the objective; absence on random convex quadratic models with a singular Hessian under power-of-two scaling; the same codes on radial3_vmax and fourwire2_vmax, with published and negated generator costs, in per unit and SI at costs times 1e-5, 1 and 1e5"
+observable = "I.GLOBAL.NEGATIVE_CURVATURE and its detail for min cx + cy² s.t. x² = 1 with x = su against the closed-form eigenvalue −cs², radius 2/s, cost 2c and gap 2c, for s in {2^-10, 1, 2^10} and c in {2^-17, 1, 2^17}, by the basis elimination, the penalty route and the verified path; presence and absence on either side of the threshold gap_rtol·max(|f|, gap), set by hand through a multiplier on an inactive row and a constant in the objective; cost ε of min x − εx² against a gradient charge of 1; absence for a candidate below the Lagrangian bound; presence for one indefinite form at coordinate ratios 1 to 2^30; absence on random convex quadratic models with a singular Hessian under power-of-two scaling; the same codes on radial3_vmax and fourwire2_vmax, with published and negated generator costs, in per unit and SI at costs times 1e-5, 1 and 1e5"
 unit = "objective units; objective units per squared coordinate; coordinate units"
-threshold = "1e-10 relative; on the verified path also 2e-12·max(1/s², c) absolute on cost and gap"
+threshold = "1e-10 relative; on the verified path also 2e-12·max(1, 4c) absolute on the gap"
 origin = "derived"
 claim = "agrees"
 execution = "ci"
