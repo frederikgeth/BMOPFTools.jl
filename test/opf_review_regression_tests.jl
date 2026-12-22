@@ -510,9 +510,12 @@
                     "q_min" => fill(0.0, 3), "q_max" => fill(0.0, 3))
         @test_throws ArgumentError solve_pf(ibr_net(four(coupled)))
 
+        # The OPF refuses the laws it cannot stamp, too.
+        @test_throws ArgumentError build_opf_model(ibr_net(three(ranged_q); profile=volt_var))
+        @test_throws ArgumentError build_opf_model(ibr_net(four(ranged_q); profile=malformed))
+
         # The validator's notion of "a reactive law applies" is the builder's.
-        for (device, profile) in ((four(ranged_q), volt_var), (three(ranged_q), volt_var),
-                                  (four(ranged_q), malformed), (four(ranged_q), nothing),
+        for (device, profile) in ((four(ranged_q), volt_var), (four(ranged_q), nothing),
                                   (four(ranged_q), D("power_factor" => D("pf" => 0.95))),
                                   (three(ranged_q), D("power_factor" => D("pf" => 0.95))))
             net = ibr_net(device; profile)

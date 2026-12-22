@@ -949,11 +949,10 @@ guess led to and report success.
 Two refinements follow from asking what is *stamped* rather than what is
 *declared*:
 
-- **A control law counts only where it is applied.** `THREE_LEG` carries no
-  droop, a malformed Volt-var curve falls back to the reactive box, and a
-  constant power factor takes precedence over a droop in the same profile. A
-  `THREE_LEG` unit with a Volt-var profile and a reactive range is therefore
-  undetermined, and is rejected.
+- **A control law counts only where it is applied.** A Volt-watt curve caps
+  active power without fixing it, so it does not replace the active-power
+  setpoint. A law the engine cannot apply, such as a droop on a `THREE_LEG` unit
+  or a malformed Volt-var curve, is refused, as in the OPF.
 - **A DC side determines one number, and only if it supplies an equation.**
   For a **single-coil** unit the active-power requirement is waived when the DC
   side fixes that power:
@@ -1075,15 +1074,14 @@ P/Q boxes, apparent-power circles and conductor-current limits stay enforced.
 Compatible signed constant PF may be combined with the envelope when
 `abs(pf) >= pf_min`; a lower constant PF is rejected explicitly. The usual sign
 convention is retained: positive constant PF absorbs Q for P>0; negative injects
-Q. Constant PF plus droop is rejected when this minimum-PF policy is enabled;
-without the policy, constant PF takes precedence over droop with a warning.
+Q. Constant PF plus droop is rejected, with or without this policy.
 
 `SINGLE_PHASE` and `FOUR_LEG` may combine minimum PF with supported Volt-var and/or
 Volt-watt curves: `VA_FRACTION`, Volt-var `VAR_MAX`, and Volt-watt `S_MAX`, `P_MAX`
 or scalar `P_AVAILABLE`, with finite ordered breakpoints, valid limits and
-complete normalization bases. Optional control options that the native resolver
-would otherwise ignore (including Volt-var low-P thresholds) are rejected in
-this combined policy. THREE_LEG droop remains unsupported and is rejected here.
+complete normalization bases. Control options the engine does not support
+(including Volt-var low-P thresholds) and `THREE_LEG` droop are rejected, with
+or without this policy.
 A control equality is never clipped to fit the envelope. Conflicting Q bounds
 or droop targets can make the intersection infeasible.
 

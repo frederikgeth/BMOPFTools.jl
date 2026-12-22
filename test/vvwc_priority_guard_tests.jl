@@ -165,14 +165,15 @@ end
 end
 
 if isdefined(@__MODULE__, :JuMP)
-    @testset "The OPF refuses ACTIVE priority and skips gated laws" begin
+    @testset "The OPF refuses ACTIVE priority and gated laws" begin
         @test_throws ArgumentError build_opf_model(pg_net(priority="ACTIVE"); kcl_guard=false)
         @test_throws ArgumentError solve_pf(pg_net(priority="ACTIVE"))
         ctx = build_opf_model(pg_net(priority="REACTIVE"); kcl_guard=false)
         @test opf_object(ctx, OpfModelKey(:constraint, :ibr_q_volt_var, ("pv", 1))) isa
               JuMP.ConstraintRef
-        ctx = @test_logs (:warn, r"p_min_for_q") match_mode=:any build_opf_model(
-            pg_net(gates=Dict{String,Any}("p_min_for_q_max" => 0.2)); kcl_guard=false)
-        @test_throws Exception opf_object(ctx, OpfModelKey(:constraint, :ibr_q_volt_var, ("pv", 1)))
+        for gate in ("p_min_for_q", "p_min_for_q_max")
+            @test_throws ArgumentError build_opf_model(
+                pg_net(gates=Dict{String,Any}(gate => 0.2)); kcl_guard=false)
+        end
     end
 end

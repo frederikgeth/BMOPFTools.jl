@@ -9,7 +9,8 @@
 #     Volt-var equality that drives Q onto the curve, each verified to bind to
 #     the smooth curve value at the solved voltage;
 #   - SI / per-unit invariance of the droop;
-#   - THREE_LEG fall-back (warn, box bounds);
+#   - refusal of control settings the engine cannot apply (THREE_LEG droop,
+#     unsupported options, conflicts, unknown profiles);
 #   - integrity validation of the droop sub-objects and config-driven defaults.
 
 # Reach into the extension module for the (JuMP-independent) encoding helpers.
@@ -406,12 +407,7 @@ const _OPFEXT = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
         @test _OPFEXT._split_voltage_reference("PN_AVERAGED")  == (:PN, true)
         @test _OPFEXT._split_voltage_reference("PG_AVERAGED")  == (:PG, true)
         @test _OPFEXT._split_voltage_reference("PP_AVERAGED")  == (:PP, true)
-        # unknown value ⇒ warn and fall back to PN per-phase
-        local split
-        @test_logs (:warn,) match_mode=:any begin
-            split = _OPFEXT._split_voltage_reference("BOGUS")
-        end
-        @test split == (:PN, false)
+        @test_throws ArgumentError _OPFEXT._split_voltage_reference("BOGUS")
     end
 
     @testset "enum _AVERAGED suffix drives aggregation (no legacy voltage_aggregation)" begin
@@ -466,9 +462,9 @@ const _OPFEXT = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
     end
 
     # ─────────────────────────────────────────────────────────────────────────
-    # THREE_LEG: droop unsupported — warns and falls back to box bounds.
+    # THREE_LEG: droop unsupported — the build is refused.
     # ─────────────────────────────────────────────────────────────────────────
-    @testset "THREE_LEG — droop ignored with warning" begin
+    @testset "THREE_LEG — droop refused" begin
         net = parse_bmopf("""
         {"bus":{
             "src":{"terminal_names":["1","2","3"],
@@ -497,8 +493,89 @@ const _OPFEXT = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
              "control_profile":"vv","cost":[0.1,0.1,0.1]}}}
         """; from_string=true)
 
-        res = @test_logs (:warn,) match_mode=:any solve_opf(net)
-        @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
+        @test_throws ArgumentError solve_opf(net)
+        delete!(net["ibr"]["pv1"], "control_profile")      # the same device without the droop
+        @test solve_opf(net)["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
+    end
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # A control the engine cannot apply as declared stops the build, and
+    # validation reports the code the message names.
+    # ─────────────────────────────────────────────────────────────────────────
+    @testset "unsupported control settings are refused" begin
+        D = Dict{String,Any}
+        vw() = D("breakpoints" => [253.0, 260.0], "p_limits" => [0.2, 1.0])
+        integrity(net) = (f = Finding[]; BMOPFTools.integrity_check(net, f); f)
+        four(change!) = (net = _volt_var_4leg_net("PER_PHASE"); change!(net); net)
+        vv!(field, value) = four(n -> n["control_profile"]["vv"]["volt_var"][field] = value)
+        vw!(field, value) = four(n -> n["control_profile"]["vv"] =
+            D("volt_watt" => merge(vw(), D(field => value))))
+        one_phase(ref) = four() do n
+            merge!(n["ibr"]["pv1"], D("terminal_map" => ["1", "n"], "s_max" => [3000.0],
+                "p_min" => [0.0], "p_max" => [0.0]))
+            n["control_profile"]["vv"]["volt_var"]["voltage_reference"] = ref
+        end
+        unsupported = "E.INT.DROOP_UNSUPPORTED"
+        refused = (
+            (vv!("breakpoints", [207.0, 220.0, 240.0]), "E.INT.VOLT_VAR_SHAPE", "4 breakpoints"),
+            (vv!("q_limits", [0.44]), "E.INT.VOLT_VAR_SHAPE", "2 q_limits"),
+            (vv!("q_unit", "VAR"), unsupported, "q_unit"),
+            (vv!("q_ref", "VAR_AVAILABLE"), unsupported, "q_ref"),
+            (vv!("p_min_for_q", 0.1), unsupported, "p_min_for_q"),
+            (vv!("voltage_reference", "BOGUS"), unsupported, "BOGUS"),
+            (vw!("p_limits", [1.0]), "E.INT.VOLT_WATT_SHAPE", "2 p_limits"),
+            (vw!("p_unit", "W"), unsupported, "p_unit"),
+            (vw!("p_ref", "P_RATED"), unsupported, "P_RATED"),
+            (four(n -> n["control_profile"]["vv"]["volt_var"] = "curve"), unsupported, "object"),
+            (four(n -> n["control_profile"]["vv"]["power_factor"] = D("pf" => 0.95)),
+             "E.INT.CONTROL_PROFILE_CONFLICT", "power_factor"),
+            (four(n -> n["control_profile"]["vv"] = D("volt_watt" => vw(),
+                "power_factor" => D("pf" => 0.95))), "E.INT.CONTROL_PROFILE_CONFLICT", "volt_watt"),
+            (four(n -> n["ibr"]["pv1"]["control_profile"] = "missing"),
+             "E.INT.UNKNOWN_CONTROL_PROFILE", "missing"),
+            (four(n -> n["ibr"]["pv1"]["voltage_aggregation"] = "MEAN"),
+             "E.INT.VOLTAGE_AGGREGATION_INVALID", "MEAN"),
+            (one_phase("PP_PER_PHASE"), unsupported, "two phases"),
+        )
+        for (net, code, word) in refused, per_unit in (false, true)
+            err = try build_opf_model(net; per_unit); nothing catch e; e end
+            @test err isa ArgumentError
+            err isa ArgumentError &&
+                @test all(w -> occursin(w, err.msg), ("'pv1'", code, word))
+            @test any(f -> f.code == code && f.severity == ERROR, integrity(net))
+        end
+        # solve_pf names the control setting, not a free reactive power.
+        err = try solve_pf(vv!("q_unit", "VAR")); nothing catch e; e end
+        @test err isa ArgumentError && occursin("q_unit", err.msg)
+
+        # Still accepted: the unchanged case, a bad profile that no IBR uses, a
+        # phase-to-neutral reference on one phase, and explicit default options.
+        accepted = (four(identity),
+            four(n -> n["control_profile"]["unused"] = D("volt_var" => D("q_unit" => "VAR"))),
+            one_phase("PN_PER_PHASE"),
+            (vw!("p_ref", ref) for ref in ("S_MAX", "P_MAX"))...)
+        for net in accepted
+            @test (build_opf_model(net); true)
+            @test !any(f -> f.component_type == :ibr && f.code == unsupported, integrity(net))
+        end
+    end
+
+    @testset "PN reference without a neutral terminal is the coil voltage" begin
+        # The coils of a FOUR_LEG unit with no neutral terminal return to the
+        # 0 V reference, so PN and PG name the same voltage.
+        qg_atol = 1.0   # var on a 3 kVA coil; the law is an equality at the solution
+        q(ref) = begin
+            net = _volt_var_4leg_net("PER_PHASE")
+            net["ibr"]["pv1"]["terminal_map"] = ["1", "2", "3"]
+            net["control_profile"]["vv"]["volt_var"]["voltage_reference"] = ref
+            res = solve_opf(net; per_unit=true)
+            @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
+            [(res["ibr"]["pv1"][p]["qg"], _vv_curve_si(res["bus"]["b1"][p]["vm"]))
+             for p in ("1", "2", "3")]
+        end
+        for ref in ("PN_PER_PHASE", "PG_PER_PHASE"), (qg, curve) in q(ref)
+            @test qg ≈ curve atol = qg_atol
+        end
     end
 
     # ─────────────────────────────────────────────────────────────────────────
