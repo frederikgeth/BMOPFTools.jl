@@ -1,10 +1,12 @@
 using Test, BMOPFTools, JuMP, Ipopt
 
-# What the default DC-link range lets a coupled battery do in the OPF. Uses the
-# one-bus case and the reasoning of `ibr_dc_link_default_tests.jl`.
+# What the default DC-link range lets a coupled battery do in the OPF. The case
+# is one bus whose voltage the source fixes, with no branch, so the source's
+# power is the load minus the battery's injection and the optimum follows from
+# the prices and the limits.
 
 isdefined(@__MODULE__, :SOLVER_TIGHT) || include("tolerances.jl")
-isdefined(@__MODULE__, :_dcl_augment) || include("ibr_dc_link_default_tests.jl")
+isdefined(@__MODULE__, :_dcl_augment) || include("ibr_dc_link_fixture.jl")
 
 # As in multiperiod_opf_tests.jl: Ipopt's default `compl_inf_tol` is absolute
 # and stops short of an active energy bound.

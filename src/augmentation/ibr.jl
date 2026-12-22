@@ -118,7 +118,7 @@ function _apply_ibr_augmentation!(net′::Dict{String,Any},
                     "Q_min = -s_max per phase"))
             end
 
-            _apply_dc_link_bounds!(inv, inv_id, entries, is_statcom, p_min_declared)
+            _apply_dc_link_bounds!(inv, inv_id, entries, is_statcom, n_phase, p_min_declared)
             continue
         end
 
@@ -175,7 +175,7 @@ function _apply_ibr_augmentation!(net′::Dict{String,Any},
         end
 
         # ── DC-link net active-power bounds (shared-DC-link converters) ──────
-        _apply_dc_link_bounds!(inv, inv_id, entries, is_statcom, p_min_declared)
+        _apply_dc_link_bounds!(inv, inv_id, entries, is_statcom, n_phase, p_min_declared)
 
         # ── Q bounds (only when no PF control profile) ───────────────────────
         has_pf_profile = let cp_id = get(inv, "control_profile", nothing)
@@ -224,7 +224,8 @@ end
 # `p_min_declared` says whether the case stated `p_min` itself, as opposed to
 # this pass having filled it.
 function _apply_dc_link_bounds!(inv::Dict, inv_id, entries::Vector{TransformEntry},
-                                is_statcom::Bool, p_min_declared::Bool)
+                                is_statcom::Bool, n_phase::Int,
+                                p_min_declared::Bool)
     get(inv, "dc_link_coupled", false) === true || return
     # When the converter attaches to a shared dc_bus, the active-power balance is
     # enforced on the DC node (DC KCL), not as a private per-IBR bound.
@@ -246,7 +247,7 @@ function _apply_dc_link_bounds!(inv::Dict, inv_id, entries::Vector{TransformEntr
     if !haskey(inv, "p_dc_min")
         lo, rule, confidence, basis = is_statcom ?
             (0.0, "STATCOM_dc_link_balance", :standard, "no active source") :
-            _dc_link_lower_default(inv, p_min_declared)
+            _dc_link_lower_default(inv, n_phase, p_min_declared)
         inv["p_dc_min"] = lo
         push!(entries, TransformEntry(
             :ibr, inv_id, "p_dc_min", nothing, lo, rule, confidence,
@@ -258,10 +259,11 @@ end
 # (value, rule, confidence, basis). A PV array cannot take net power. For any
 # other device, per-coil limits whose sum is negative allow net absorption, and
 # a zero floor here would contradict them, so their sum is the bound. Without a
-# `p_min`, a battery (or a device whose net power must be negative) is limited
-# by its converter rating. Otherwise nothing in the case says that the device
-# absorbs, and the floor is zero.
-function _dc_link_lower_default(inv::Dict, p_min_declared::Bool)
+# `p_min` (a battery with a scalar `p_max` still has none here), a battery's
+# charge limit is assumed equal to its discharge limit, and a device whose upper
+# limits force it to absorb is limited by its converter rating. Otherwise
+# nothing in the case says that the device absorbs, and the floor is zero.
+function _dc_link_lower_default(inv::Dict, n_phase::Int, p_min_declared::Bool)
     prime_mover = get(inv, "prime_mover", nothing)
     prime_mover == "PV" &&
         return (0.0, "ibr_dc_link_balance", :standard, "PV cannot absorb active power")
@@ -269,17 +271,21 @@ function _dc_link_lower_default(inv::Dict, p_min_declared::Bool)
     p_min = _ibr_boundvec(get(inv, "p_min", nothing))
     if !isempty(p_min)
         net = sum(p_min)
-        net < 0 && return p_min_declared ?
-            (net, "ibr_dc_link_sum_p_min", :standard, "sum of the declared p_min") :
-            (net, "ibr_dc_link_sum_p_min", :heuristic, "sum of the assumed p_min")
-        return (0.0, "ibr_dc_link_balance", :standard, "p_min allows no net absorption")
+        confidence = p_min_declared ? :standard : :heuristic
+        return net < 0 ?
+            (net, "ibr_dc_link_sum_p_min", confidence, "sum of p_min") :
+            (0.0, "ibr_dc_link_balance", confidence, "p_min allows no net absorption")
     end
 
+    p_max = sum(_ibr_boundvec(get(inv, "p_max", nothing)); init = 0.0)
+    prime_mover == "BATTERY" && p_max > 0 &&
+        return (-p_max, "BATTERY_symmetric_charge", :heuristic,
+                "battery charge limit assumed equal to discharge limit")
     s_max = _ibr_boundvec(get(inv, "s_max", nothing))
     p_dc_max = get(inv, "p_dc_max", nothing)
-    absorbs = prime_mover == "BATTERY" || (p_dc_max isa Number && p_dc_max < 0)
-    absorbs && !isempty(s_max) &&
-        return (-sum(s_max), "ibr_dc_link_sum_s_max", :heuristic,
+    must_absorb = p_max < 0 || (p_dc_max isa Number && p_dc_max < 0)
+    must_absorb && length(s_max) >= n_phase &&
+        return (-sum(s_max[1:n_phase]), "ibr_dc_link_sum_s_max", :heuristic,
                 "no p_min; limited by the converter rating")
     return (0.0, "ibr_dc_link_balance", :heuristic, "the case states no absorption limit")
 end

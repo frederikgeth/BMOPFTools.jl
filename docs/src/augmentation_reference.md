@@ -669,10 +669,11 @@ absent `p_dc_min` depends on what sits behind the DC link:
 |---|---|---|
 | `STATCOM`, `DSTATCOM` | 0 | `STATCOM_dc_link_balance`, `:standard` |
 | `PV` | 0 (PV cannot absorb active power) | `ibr_dc_link_balance`, `:standard` |
-| Others, `p_min` with a negative sum | the sum of `p_min` | `ibr_dc_link_sum_p_min`, `:standard` for a declared `p_min` and `:heuristic` for the one assumed above |
-| Others, `p_min` with a sum of zero or more | 0 | `ibr_dc_link_balance`, `:standard` |
-| `BATTERY` still without a `p_min`, or any other device with neither `p_min` nor a nonnegative `p_dc_max` | minus the sum of `s_max` | `ibr_dc_link_sum_s_max`, `:heuristic` |
-| Others, no `p_min` | 0 | `ibr_dc_link_balance`, `:heuristic` |
+| Others, `p_min` with a negative sum | the sum of `p_min` | `ibr_dc_link_sum_p_min`, `:standard` when `p_min` was in the case and `:heuristic` when this call filled it |
+| Others, `p_min` with a sum of zero or more | 0 | `ibr_dc_link_balance`, confidence as in the row above |
+| `BATTERY` with a scalar `p_max` and no `p_min` | `-p_max` | `BATTERY_symmetric_charge`, `:heuristic` |
+| Others, no `p_min`, and a negative sum of `p_max` or negative `p_dc_max` | minus the sum of `s_max`, when it has an entry per coil | `ibr_dc_link_sum_s_max`, `:heuristic` |
+| Others, no `p_min` and no such sign of absorption | 0 | `ibr_dc_link_balance`, `:heuristic` |
 
 A PV inverter can then redistribute its available power across phases, and a
 battery can charge as well as move power between them: three 5 kVA legs give
@@ -680,6 +681,10 @@ battery can charge as well as move power between them: three 5 kVA legs give
 `p_dc_min = 0` on a battery with negative `p_min` therefore still rules out net
 charging, which `W.DOM.IBR_DC_LINK_NO_CHARGE` reports. The STATCOM bounds above
 are recorded with confidence `:standard`.
+
+The default DC range is taken from the base values of a time-series case. If a `time_series` profile scales `p_min`, `p_max` or `p_avail`, the
+default DC range does not follow it; declare `p_dc_min` and `p_dc_max` wide enough for
+every step, or attach the same profile to them.
 
 ```@docs
 add_statcom!

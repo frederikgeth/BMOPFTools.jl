@@ -1,49 +1,13 @@
 using Test, BMOPFTools, JSON3
 
 # The default net DC-link range of a `dc_link_coupled` IBR (augmentation), the
-# Finding for a battery that its DC floor keeps from charging, and what the
-# default lets the OPF do.
-#
-# Expected values come from hand arithmetic on the declared ratings. The solves
-# use one bus whose voltage the source fixes, with no branch, so the source's
-# power is the load minus the battery's injection and the optimum follows from
-# the prices and the limits.
-
-isdefined(@__MODULE__, :SOLVER_TIGHT) || include("tolerances.jl")
+# Finding for a battery that its DC floor keeps from charging. Expected values
+# come from hand arithmetic on the declared ratings. What the default lets the
+# OPF do is in `ibr_dc_link_storage_opf_tests.jl`.
 
 const _DCL_CODE = "W.DOM.IBR_DC_LINK_NO_CHARGE"
 
-# A 1 kW per phase load and a four-leg IBR at the source bus; `price` is the
-# energy price per period, in currency/kWh.
-function _dcl_net(; price=[1.0], drop=String[], fields...)
-    ibr = Dict{String,Any}("bus" => "b", "terminal_map" => ["a", "b", "c", "n"],
-        "topology" => "FOUR_LEG", "s_max" => fill(5000.0, 3),
-        "dc_link_coupled" => true, "cost" => zeros(3))
-    for (k, v) in fields
-        ibr[string(k)] = v
-    end
-    foreach(k -> delete!(ibr, k), drop)
-    Dict{String,Any}(
-        "bus" => Dict{String,Any}("b" => Dict{String,Any}(
-            "terminal_names" => ["a", "b", "c", "n"],
-            "perfectly_grounded_terminals" => ["n"])),
-        "voltage_source" => Dict{String,Any}("s" => Dict{String,Any}("bus" => "b",
-            "terminal_map" => ["a", "b", "c"], "v_magnitude" => fill(230.0, 3),
-            "v_angle" => [0.0, -2π / 3, 2π / 3], "cost" => ones(3),
-            "time_series" => Dict{String,Any}("cost" => "price"))),
-        "load" => Dict{String,Any}("l" => Dict{String,Any}("bus" => "b",
-            "terminal_map" => ["a", "b", "c", "n"], "configuration" => "WYE",
-            "p_nom" => fill(1000.0, 3), "q_nom" => zeros(3))),
-        "ibr" => Dict{String,Any}("x" => ibr),
-        "time_series" => Dict{String,Any}("price" => Dict{String,Any}("values" => price)))
-end
-
-function _dcl_augment(; kwargs...)
-    net, manifest = augment_case(_dcl_net(; kwargs...))
-    entry(f) = (es = filter(e -> e.component_type === :ibr && e.field == f, manifest.entries);
-                isempty(es) ? nothing : only(es))
-    return net["ibr"]["x"], entry, net, manifest
-end
+isdefined(@__MODULE__, :_dcl_augment) || include("ibr_dc_link_fixture.jl")
 
 @testset "DC-link default — range per prime mover" begin
     # Three 5 kVA legs: ±15 kW for a battery without further data.
@@ -84,11 +48,35 @@ end
     @test entry("p_dc_min").confidence === :heuristic
     x, _ = _dcl_augment(prime_mover="GENERIC", p_min=fill(-2000.0, 3))
     @test x["p_dc_min"] == -6000.0
-    # A device that can only absorb gets a nonempty range from its rating.
+    # A device that must absorb gets a floor from its rating, whichever field
+    # says so (the Q box is a separate default and is not checked here).
     x, entry = _dcl_augment(prime_mover="GENERIC", p_max=fill(-1000.0, 3))
     @test (x["p_dc_min"], x["p_dc_max"]) == (-15000.0, -3000.0)
     @test entry("p_dc_min").rule == "ibr_dc_link_sum_s_max"
     @test entry("p_dc_min").confidence === :heuristic
+    for extra in ((; p_avail=0.0), (; p_dc_max=0.0))
+        x, _ = _dcl_augment(; prime_mover="GENERIC", p_max=fill(-1000.0, 3), extra...)
+        @test (x["p_dc_min"], x["p_dc_max"]) == (-15000.0, 0.0)
+    end
+
+    # An assumed p_min of zero leaves an assumed floor.
+    x, entry = _dcl_augment(prime_mover="BATTERY", p_avail=0.0)
+    @test (x["p_dc_min"], x["p_dc_max"]) == (0.0, 0.0)
+    @test entry("p_dc_min").confidence === :heuristic
+
+    # One coil: a scalar p_max reads as a one-entry vector.
+    for p_max in (3000.0, [3000.0])
+        x, entry = _dcl_augment(prime_mover="BATTERY", topology="SINGLE_PHASE",
+            terminal_map=["a", "n"], s_max=[5000.0], p_max=p_max)
+        @test (x["p_dc_min"], x["p_dc_max"]) == (-3000.0, 3000.0)
+        @test entry("p_dc_min").confidence === :heuristic
+    end
+    # Entries beyond the coils are not ratings of this device.
+    x, _ = _dcl_augment(prime_mover="GENERIC", p_max=fill(-1000.0, 3), s_max=fill(5000.0, 4))
+    @test x["p_dc_min"] == -15000.0
+    # A rating vector that is too short supports no range in either direction.
+    x, _ = _dcl_augment(prime_mover="BATTERY", s_max=[5000.0])
+    @test (x["p_dc_min"], x["p_dc_max"]) == (0.0, 0.0)
 end
 
 @testset "DC-link default — what augmentation leaves alone" begin
@@ -108,7 +96,7 @@ end
     @test !haskey(x, "p_dc_min") && !haskey(x, "p_dc_max")
     inv = _dcl_net(prime_mover="BATTERY", dc_bus="d")["ibr"]["x"]
     entries = BMOPFTools.TransformEntry[]
-    BMOPFTools._apply_dc_link_bounds!(inv, "x", entries, false, false)
+    BMOPFTools._apply_dc_link_bounds!(inv, "x", entries, false, 3, false)
     @test isempty(entries) && !haskey(inv, "p_dc_min")
 end
 

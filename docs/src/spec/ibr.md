@@ -410,7 +410,8 @@ voltage-source converter with no active-power source. It is an IBR with
 it is the same converter as any other grid-tied inverter. The OPF builder does
 not read the prime mover. Validation checks that it is one of the allowed
 values (`W.SPEC.INV_PRIME_MOVER`) and warns when a `PV` unit has a negative
-`p_min` (`W.DOM.INV_PV_ABSORBS`). Augmentation fills missing bounds from it:
+`p_min` (`W.DOM.INV_PV_ABSORBS`) or a coupled `BATTERY` cannot charge
+(`W.DOM.IBR_DC_LINK_NO_CHARGE`). Augmentation fills missing bounds from it:
 an absent `p_min` becomes zero for `PV`, and $-$`p_max` for `BATTERY` when
 `p_max` is given. For a STATCOM:
 
@@ -445,7 +446,7 @@ declared, else zero. The lower bound is zero for `PV`: the same coupling then
 lets a curtailable inverter redistribute its available power across the phases.
 For the others it is the sum of `p_min` when that is negative, so a `BATTERY`,
 whose absent `p_min` is filled first, can charge; the
-[augmentation reference](@ref pass-4-IBR-dispatch-bounds) tabulates the cases.
+[augmentation reference](@ref "STATCOMs and active power circulation") tabulates the cases.
 A battery whose coils may absorb but whose lower DC-link bound is zero or more
 can circulate power and cannot charge (`W.DOM.IBR_DC_LINK_NO_CHARGE`). With
 a `dc_bus`, the net power is balanced through DC KCL instead, and augmentation
