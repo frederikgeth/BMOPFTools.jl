@@ -699,7 +699,10 @@ at most ten times that term, the rule replaces ``|f(\hat x)|`` by the distance f
 the farther end of the objective's range over the box. A gap below ``10^{-4}`` of the
 objective's range then counts as closed for this finding, whatever the
 reported relative gap says. Where the box bounds the objective on neither side,
-``|f(\hat x)|`` stays the scale, and the finding can report residue.
+``|f(\hat x)|`` stays the scale, and the finding can report residue. A model
+without any cost has no scale at all: its box bound 0 is returned and closes
+the gap, but the finding reports any charge on the Lagrangian bound, however
+small (gaps below the normal `Float64` range excepted).
 
 If the coordinates are scaled by ``s``, ``\lambda_b`` is divided by
 ``s^2`` and ``R_b^2`` multiplied by it; if the prices are scaled, all three

@@ -912,14 +912,16 @@ end
 # eigendecomposition is then needed). The threshold is gap_rtol·max(s, gap),
 # with s of `_gb_objective_scale` and gap = f(x̂) − LB for the Lagrangian bound
 # LB: gap > gap_rtol·s is the definition of an open gap, and the second argument
-# drops an amount that is negligible in the gap.
+# drops an amount that is negligible in the gap. With an objective that is
+# identically zero nothing sets s, and every gap is open except one below the
+# normal Float64 range, which is the bound's allowance for underflow.
 function _gb_curvature_account(res; gap_rtol::Float64=_GB_OPEN_GAP_RTOL)
     fstar = res.candidate_objective
     lag = get(res.terms, "lagrangian_bound", nothing)
     (lag === nothing || fstar === nothing || !haskey(res, :curvature)) && return nothing
     gap = fstar - lag
     scale = _gb_objective_scale(res)
-    (isfinite(gap) && gap > gap_rtol * scale) || return nothing
+    (isfinite(gap) && gap > max(gap_rtol * scale, floatmin(Float64))) || return nothing
     threshold = gap_rtol * max(scale, gap)
     sum(b -> b.payment, res.curvature; init=0.0) > threshold || return nothing
     blocks = [_gb_curvature_payment(b) for b in res.curvature]

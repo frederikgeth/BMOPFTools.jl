@@ -1958,17 +1958,24 @@ end
 
     # The engine case: no cost at all, so the optimum is 0 and so is the box
     # bound, which is returned; the penalty route's Lagrangian bound falls short
-    # by its allowance on one kept block.
-    net = parse_bmopf(joinpath(@__DIR__, "data", "profiler_systems", "au_men_four_wire.json"))
-    b = BMOPFTools.bound_opf_global_optimum(_gb_engine(net; per_unit=false); full_space=:always)
-    @test b.lower_bound == b.candidate_objective == 0
-    @test b.diagnostics["elimination"] == "full_space"
-    f = only(filter(f -> f.code == "I.GLOBAL.NEGATIVE_CURVATURE", b.findings))
-    @test f.detail["cause"] == "rounding"
-    @test f.detail["curvature_payment"] == 0
-    @test f.detail["rounding_payment"] == b.diagnostics["curvature_rounding_payment"]
-    @test f.detail["rounding_payment"] > f.detail["lagrangian_gap"] / 2
-    @test occursin("over the box", f.message)
+    # by its allowance on one kept block, by much more in SI than in per unit.
+    # The basis route has no curvature at all, only an allowance for underflow.
+    for per_unit in (true, false)
+        net = parse_bmopf(joinpath(@__DIR__, "data", "profiler_systems", "au_men_four_wire.json"))
+        ctx = _gb_engine(net; per_unit)
+        b = BMOPFTools.bound_opf_global_optimum(ctx; full_space=:always)
+        @test b.lower_bound == b.candidate_objective == 0
+        @test b.diagnostics["elimination"] == "full_space"
+        f = only(filter(f -> f.code == "I.GLOBAL.NEGATIVE_CURVATURE", b.findings))
+        @test f.detail["cause"] == "rounding"
+        @test f.detail["curvature_payment"] == 0
+        @test f.detail["rounding_payment"] == b.diagnostics["curvature_rounding_payment"]
+        per_unit || @test f.detail["rounding_payment"] > f.detail["lagrangian_gap"] / 2
+        @test occursin("over the box", f.message)
+        b = BMOPFTools.bound_opf_global_optimum(ctx; full_space=:never)
+        @test -floatmin(Float64) < b.terms["lagrangian_bound"] <= 0
+        @test !("I.GLOBAL.NEGATIVE_CURVATURE" in [f.code for f in b.findings])
+    end
 
     # The keyword that set the old threshold is refused by name.
     ctx = _gb_engine(_gb_case("radial3_vmax.json"); per_unit=true)
