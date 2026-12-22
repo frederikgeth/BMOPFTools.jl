@@ -150,7 +150,7 @@ _ssb_orders(v) = length(v) <= 1 ? [collect(v)] :
             net = _ssb_net(merge(bus, Dict{String,Any}("v_min" => fill(0.0, len))), _ssb_source(map, vm))
             conventions === nothing || (net["terminal_conventions"] = conventions)
             accepted = try
-                build_opf_model(net, Ipopt.Optimizer)
+                build_opf_model(net; optimizer=Ipopt.Optimizer)
                 true
             catch err
                 occursin("v_min must be a per-phase array", sprint(showerror, err)) || rethrow()
@@ -186,7 +186,7 @@ _ssb_orders(v) = length(v) <= 1 ? [collect(v)] :
                              report.results[:assessment]["checks"]))
         @test ledger["status"] == "indeterminate"
         @test ledger["reason_counts"] == Dict("v_min_length_mismatch" => 1)
-        for text in (sprint(render, report), sprint(render_markdown, report))
+        for text in (sprint(io -> render(report, io)), sprint(io -> BMOPFTools.render_markdown(report, io)))
             @test occursin("source vs at bus src: v min length mismatch", text)
         end
 
@@ -199,7 +199,7 @@ _ssb_orders(v) = length(v) <= 1 ? [collect(v)] :
             @test only(filter(c -> c["check"] == "source_setpoint_bounds",
                               report.results[:assessment]["checks"]))["status"] == status
             @test !any(f -> f.code == _SSB_UNASSESSED, report.findings)
-            @test !occursin("not fully compared", sprint(render, report))
+            @test !occursin("not fully compared", sprint(io -> render(report, io)))
         end
 
         # Raised exactly when the integrity pass is silent about the cause.
