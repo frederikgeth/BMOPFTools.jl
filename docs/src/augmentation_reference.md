@@ -183,7 +183,8 @@ is resolved per bus in priority order:
    `v_nom` to a standard level; never overrides an explicit value
 3. `AugmentationRecipe` fields `v_declared_lv` / `v_declared_mv` /
    `v_declared_hv`: a regional fallback (e.g. `v_declared_lv = 230.0` for
-   Europe/Australia)
+   Europe/Australia); `v_declared_lv_tol` limits the low-voltage one to buses
+   whose nominal is within that fraction of it
 4. `v_nom` from `voltage_level_analysis`: the last resort when none of
    the above is set
 
@@ -202,7 +203,8 @@ regardless of voltage level.
 
 #### Power-quality bounds
 
-Applied to all non-source buses. Percentage windows follow EN 50160:2010.
+Applied to all non-source buses. Percentage windows follow EN 50160:2010
+unless the recipe comes from [`voltage_limit_recipe`](@ref).
 
 | Bound | Level | Default (pu of `v_declared`) | Standard |
 |---|---|---|---|
@@ -434,7 +436,8 @@ Off by default; enabled in the TOML `config` under `[augment.smart_ibr]`
 (`enabled = true`, `region = "Aus_A" | "Aus_B" | "Aus_C" | "NZ"`). For every
 `control_profile` that declares a `volt_var` or `volt_watt` sub-object, missing
 fields (breakpoints, limits, units, references) are filled from the selected
-AS/NZS 4777.2:2020 regional preset. A profile without the sub-object gets none,
+AS/NZS 4777.2:2020 regional preset (the values and their basis are in
+[Grid-code presets](@ref grid-code-reference)). A profile without the sub-object gets none,
 and fields already present are kept, so a study can pin individual breakpoints.
 Each fill is recorded with rule `AS_NZS_4777.2:2020_<region>_<law>_default`.
 

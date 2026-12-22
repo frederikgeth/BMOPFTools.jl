@@ -34,7 +34,9 @@ Full precedence for the declared voltage, highest first:
 2. the optional **voltage-snap** pass (`[augment.voltage_snap]` in the TOML
    `config`) — snaps `v_nom` to a standard IEC/ANSI level and writes
    `v_declared`; never overrides an explicit `v_declared`
-3. these recipe fallbacks (`v_declared_lv/mv/hv`)
+3. these recipe fallbacks (`v_declared_lv/mv/hv`); with `v_declared_lv_tol`
+   set, `v_declared_lv` applies only to buses whose `v_nom` is within that
+   fraction of it, so a 277 V bus is not declared at 120 V
 4. `v_nom` from voltage-level analysis
 
 Snapping (off by default) is the recommended way to pull imported 240/250 V
@@ -44,6 +46,7 @@ Base.@kwdef struct AugmentationRecipe
     # ── Declared supply voltage fallbacks (V) ────────────────────────────────
     # Used when bus["v_declared"] is absent. `nothing` → fall back to v_nom.
     v_declared_lv :: Union{Float64,Nothing} = nothing   # e.g. 230.0 for EU/AU (L-N)
+    v_declared_lv_tol :: Union{Float64,Nothing} = nothing   # `nothing` → every LV bus
     v_declared_mv :: Union{Float64,Nothing} = nothing   # e.g. 6350.0 (= 11 kV L-L /√3)
     v_declared_hv :: Union{Float64,Nothing} = nothing
 
@@ -68,6 +71,11 @@ Base.@kwdef struct AugmentationRecipe
     # shall not exceed 2 % of the positive-sequence component."
     # Legacy keyword: controls the dimensionless vuf_max ratio written to 3-phase buses.
     vneg_max_pu :: Float64 = 0.02
+
+    # ── Rule named in the manifest for the vpn/vpp bounds, per level ─────────
+    # `voltage_limit_recipe` sets it to the preset the bounds come from.
+    lv_limit_rule :: String = "EN50160:2010§3.5"
+    mv_limit_rule :: String = "EN50160:2010§3.5"
 
     # ── Intra-bus angle-difference window ─────────────────────────────────────
     # Symmetric window (radians) injected as va_diff_min = −window, va_diff_max =

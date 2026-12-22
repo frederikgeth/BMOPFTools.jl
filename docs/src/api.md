@@ -548,3 +548,5 @@ them. Every public name is listed either above or here.
   [`conductor_types`](@ref), [`conductor_type`](@ref), [`conductor_ratings`](@ref),
   [`conductor_parameters`](@ref), [`stranded_conductor_parameters`](@ref),
   [`conductor_wire_data`](@ref), [`match_conductor_type`](@ref).
+- **Grid-code presets** ([Grid-code presets](@ref grid-code-reference)):
+  [`grid_code_presets`](@ref), [`grid_code_preset`](@ref), [`voltage_limit_recipe`](@ref).

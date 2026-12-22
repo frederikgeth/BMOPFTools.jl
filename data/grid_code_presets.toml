@@ -1,0 +1,210 @@
+# Grid-code presets for `grid_code_presets`, `grid_code_preset` and
+# `voltage_limit_recipe`: steady-state voltage limits of supply standards and
+# the default power-quality response settings of inverter standards.
+#
+# The format is the shared type-library format (src/augmentation/type_library.jl):
+# every value names its basis in `provenance`, a source read ("source:<key>") or
+# a labeled working assumption ("assumption:<key>"). A value no source or
+# assumption gives is absent.
+#
+# Preset fields:
+#   kind                  "voltage_limits" or "inverter_settings".
+#   voltage_limits:
+#     v_nominal_V         the nominal phase-to-neutral voltage the limits refer to;
+#     lv_min_pu, lv_max_pu  low-voltage limits, per unit of the nominal voltage;
+#     mv_min_pu, mv_max_pu  medium-voltage limits, per unit of the declared voltage;
+#     statistic           what the low-voltage limit applies to;
+#     mv_statistic        what the medium-voltage limit applies to, where stated.
+#   inverter_settings (phase-to-neutral volts; fractions of rated apparent power):
+#     volt_var_breakpoints_V  [V1, V2, V3, V4];
+#     volt_var_q_limits       [at V4 (absorbing, ≤ 0), at V1 (supplying, ≥ 0)];
+#     volt_watt_breakpoints_V [V where output starts to fall, V where it reaches its minimum];
+#     volt_watt_p_limits      [output at the second voltage, output at the first].
+#
+# test/grid_code_preset_tests.jl checks that the defaults of
+# [augment.smart_ibr.regions] in config/default.toml equal these presets.
+
+schema = "bmopf-grid-code-presets/1"
+
+[sources.eci_en50160_2013]
+citation = "A. Klajn and M. Bątkiewicz-Pantuła, 'Application Note - Standard EN 50160: Voltage characteristics of electricity supplied by public electricity networks', ECI Publication Cu0147, issue 02, March 2013: Table 1 (low voltage, p. 17) and Table 6 (medium voltage)"
+url = "https://leonardo-energy.pl/wp-content/uploads/2016/07/EIM01201-Norma-EN-50160-ang..pdf"
+kind = "application_note"
+grade = "B"
+note = "Under normal operating conditions, over each week. LV: 95 % of the 10-minute mean r.m.s. values within ±10 % of the nominal voltage, all within +10 %/−15 %. MV: 99 % within ±10 % of the declared voltage, none beyond ±15 %. The standard itself was not read for this catalog."
+
+[sources.usda_rus_1724d_113]
+citation = "USDA Rural Utilities Service, Bulletin 1724D-113, citing ANSI C84.1-2011, Table 1: voltage ranges on a 120-volt base"
+url = "https://rd.usda.gov/sites/default/files/UEP_Bulletin_1724D-113.pdf"
+kind = "government_report"
+grade = "B"
+note = "Service voltage: Range A 114 to 126 V, Range B 110 to 127 V on 120 V. Range A is the design range; voltages in Range B should be infrequent and call for corrective action. Utilization-voltage minimums are lower (108 V Range A, 104 V Range B) and are not transcribed."
+
+[sources.elphick_2024_supply_voltage]
+citation = "S. Elphick, J. C. Knott, G. Drury, T. Langstaff and D. A. Robinson, 'Quantifying the Economic Impact of Supply Voltage Magnitude on Consumers', Energies 17(22), 5590, 2024, Section 2"
+url = "https://www.mdpi.com/1996-1073/17/22/5590"
+kind = "journal_article"
+grade = "B"
+note = "AS IEC 60038-2022: lower limit 230 V −10 % = 207 V; its predecessor AS 60038-2012: 230 V −6 % = 216 V. AS 61000.3.100, in most jurisdictions: 99th percentile 253 V (+10 %), 1st percentile 216 V (−6 %). The limits of the two current standards no longer align."
+
+[sources.jemena_ies_settings_2021]
+citation = "Jemena, Inverter Energy System Embedded Generators Protection Requirements and Settings Summary, effective 18 December 2021: Australia A volt-watt and volt-var response values (pp. 3 and 5)"
+url = "https://jemena.com.au/siteassets/asset-folder/documents/electricity/embedded-generation/eg-inverter-requirements-settings-asnzs-4777-2_2020v2.pdf"
+kind = "utility_publication"
+grade = "B"
+note = "The settings AS/NZS 4777.2:2020 sets for the Australia A parameter set: volt-watt 253 V 100 %, 260 V 20 %; volt-var 207 V 44 % supplying, 220 V and 240 V 0 %, 258 V 60 % absorbing, of rated apparent power."
+
+[assumptions.as4777_region_b]
+statement = "The AS/NZS 4777.2:2020 Australia B default settings are volt-var 205, 220, 235, 255 V with 30 % supplying and 40 % absorbing, and volt-watt 250 V (100 %) to 260 V (20 %)."
+basis = "Carried from the package's earlier configuration. No source read prints the standard's Australia B table; Western Power's settings agree (corroboration western_power_4777_transition)."
+
+[assumptions.as4777_regions_c_nz]
+statement = "The AS/NZS 4777.2:2020 Australia C and New Zealand default settings are those in config/default.toml [augment.smart_ibr.regions]."
+basis = "Carried from the package's earlier configuration, which marked them 'verify'. No source read for this catalog prints them; the standard itself is sold by Standards Australia and Standards New Zealand."
+
+[corroboration.powerlogic_lv_range]
+citation = "PowerLogic, 'LV Voltage Range and Implications' (article): the supply range in Australia was +10 %/−6 % about 230 V from 2000 to 2022 and is ±10 % since AS IEC 60038 was updated in 2022; AS 61000.3.100 has not been updated since"
+url = "https://www.powerlogic.com.au/lv-voltage-range-and-implications/"
+supports = ["elphick_2024_supply_voltage"]
+
+[corroboration.sapn_inverter_settings]
+citation = "SA Power Networks, 'Solar inverter settings' (web page): volt-var and volt-watt response modes, Tables 3.7 and 3.6 of AS/NZS 4777.2:2020 for the Australia A region"
+url = "https://www.sapowernetworks.com.au/your-power/quality-reliability/solar-inverter-settings/"
+supports = ["jemena_ies_settings_2021"]
+
+[corroboration.western_power_4777_transition]
+citation = "Western Power, 'Transition requirements for new standards AS/NZS 4777.2:2020' (30 November 2021): inverters compliant with AS/NZS 4777.2:2020 must be configured to 'Australia Region B'; Tables 1 and 2 give Western Power's volt-var (205, 220, 235, 255 V; 30 % supplying, 40 % absorbing) and volt-watt (250 V 100 %, 260 V 20 %) settings, which the page does not label as the Region B defaults"
+url = "https://www.westernpower.com.au/news/transition-requirements-for-new-standards-asnzs-4777.22020"
+supports = ["as4777_region_b"]
+
+[[series]]
+id = "EN50160"
+region = "EU"
+description = "EN 50160 supply voltage variation limits."
+
+[[series]]
+id = "ANSI-C84.1"
+region = "US"
+description = "ANSI C84.1 service voltage ranges."
+
+[[series]]
+id = "AS-IEC-60038"
+region = "AU"
+description = "AS IEC 60038 low-voltage supply range."
+
+[[series]]
+id = "AS61000.3.100"
+region = "AU"
+description = "AS 61000.3.100 steady-state voltage limits."
+
+[[series]]
+id = "AS-NZS-4777.2-AU"
+region = "AU"
+description = "AS/NZS 4777.2:2020 default power quality response settings of inverters, Australian regions."
+
+[[series]]
+id = "AS-NZS-4777.2-NZ"
+region = "NZ"
+description = "AS/NZS 4777.2:2020 default power quality response settings of inverters, New Zealand."
+
+[[preset]]
+id = "EN50160"
+series = "EN50160"
+kind = "voltage_limits"
+v_nominal_V = 230.0
+lv_min_pu = 0.90
+lv_max_pu = 1.10
+mv_min_pu = 0.90
+mv_max_pu = 1.10
+statistic = "95 % of the 10-minute means of each week"
+mv_statistic = "99 % of the 10-minute means of each week"
+note = "All 10-minute means within +10 %/−15 % at LV, and within ±15 % at MV."
+provenance = { v_nominal_V = "source:eci_en50160_2013", lv_min_pu = "source:eci_en50160_2013", lv_max_pu = "source:eci_en50160_2013", mv_min_pu = "source:eci_en50160_2013", mv_max_pu = "source:eci_en50160_2013", statistic = "source:eci_en50160_2013", mv_statistic = "source:eci_en50160_2013" }
+
+[[preset]]
+id = "ANSI_C84.1_RANGE_A"
+series = "ANSI-C84.1"
+kind = "voltage_limits"
+v_nominal_V = 120.0
+lv_min_pu = 0.95
+lv_max_pu = 1.05
+statistic = "service voltage, design range"
+note = "114 V and 126 V on the 120 V base."
+provenance = { v_nominal_V = "source:usda_rus_1724d_113", lv_min_pu = "source:usda_rus_1724d_113", lv_max_pu = "source:usda_rus_1724d_113", statistic = "source:usda_rus_1724d_113" }
+
+[[preset]]
+id = "ANSI_C84.1_RANGE_B"
+series = "ANSI-C84.1"
+kind = "voltage_limits"
+v_nominal_V = 120.0
+lv_min_pu = 0.9166666666666666
+lv_max_pu = 1.0583333333333333
+statistic = "service voltage, tolerable range for infrequent excursions"
+note = "110 V and 127 V on the 120 V base."
+provenance = { v_nominal_V = "source:usda_rus_1724d_113", lv_min_pu = "source:usda_rus_1724d_113", lv_max_pu = "source:usda_rus_1724d_113", statistic = "source:usda_rus_1724d_113" }
+
+[[preset]]
+id = "AS_IEC_60038_2022"
+series = "AS-IEC-60038"
+kind = "voltage_limits"
+v_nominal_V = 230.0
+lv_min_pu = 0.90
+lv_max_pu = 1.10
+statistic = "supply voltage range; the source states no percentile"
+note = "207 V and 253 V. The 2012 edition's lower limit was 216 V (−6 %)."
+provenance = { v_nominal_V = "source:elphick_2024_supply_voltage", lv_min_pu = "source:elphick_2024_supply_voltage", lv_max_pu = "source:elphick_2024_supply_voltage", statistic = "source:elphick_2024_supply_voltage" }
+
+[[preset]]
+id = "AS61000.3.100"
+series = "AS61000.3.100"
+kind = "voltage_limits"
+v_nominal_V = 230.0
+lv_min_pu = 0.94
+lv_max_pu = 1.10
+statistic = "1st percentile (V1 %) at the minimum, 99th percentile (V99 %) at the maximum"
+note = "Printed as 216 V and 253 V. Not updated to the ±10 % supply range of AS IEC 60038:2022."
+provenance = { v_nominal_V = "source:elphick_2024_supply_voltage", lv_min_pu = "source:elphick_2024_supply_voltage", lv_max_pu = "source:elphick_2024_supply_voltage", statistic = "source:elphick_2024_supply_voltage" }
+
+[[preset]]
+id = "AS4777.2_AUS_A"
+series = "AS-NZS-4777.2-AU"
+kind = "inverter_settings"
+config_region = "Aus_A"
+volt_var_breakpoints_V = [207.0, 220.0, 240.0, 258.0]
+volt_var_q_limits = [-0.60, 0.44]
+volt_watt_breakpoints_V = [253.0, 260.0]
+volt_watt_p_limits = [0.20, 1.00]
+provenance = { volt_var_breakpoints_V = "source:jemena_ies_settings_2021", volt_var_q_limits = "source:jemena_ies_settings_2021", volt_watt_breakpoints_V = "source:jemena_ies_settings_2021", volt_watt_p_limits = "source:jemena_ies_settings_2021" }
+
+[[preset]]
+id = "AS4777.2_AUS_B"
+series = "AS-NZS-4777.2-AU"
+kind = "inverter_settings"
+config_region = "Aus_B"
+volt_var_breakpoints_V = [205.0, 220.0, 235.0, 255.0]
+volt_var_q_limits = [-0.40, 0.30]
+volt_watt_breakpoints_V = [250.0, 260.0]
+volt_watt_p_limits = [0.20, 1.00]
+provenance = { volt_var_breakpoints_V = "assumption:as4777_region_b", volt_var_q_limits = "assumption:as4777_region_b", volt_watt_breakpoints_V = "assumption:as4777_region_b", volt_watt_p_limits = "assumption:as4777_region_b" }
+
+[[preset]]
+id = "AS4777.2_AUS_C"
+series = "AS-NZS-4777.2-AU"
+kind = "inverter_settings"
+config_region = "Aus_C"
+volt_var_breakpoints_V = [215.0, 230.0, 240.0, 255.0]
+volt_var_q_limits = [-0.60, 0.44]
+volt_watt_breakpoints_V = [253.0, 260.0]
+volt_watt_p_limits = [0.20, 1.00]
+provenance = { volt_var_breakpoints_V = "assumption:as4777_regions_c_nz", volt_var_q_limits = "assumption:as4777_regions_c_nz", volt_watt_breakpoints_V = "assumption:as4777_regions_c_nz", volt_watt_p_limits = "assumption:as4777_regions_c_nz" }
+
+[[preset]]
+id = "AS4777.2_NZ"
+series = "AS-NZS-4777.2-NZ"
+kind = "inverter_settings"
+config_region = "NZ"
+volt_var_breakpoints_V = [207.0, 220.0, 235.0, 244.0]
+volt_var_q_limits = [-0.60, 0.60]
+volt_watt_breakpoints_V = [242.0, 250.0]
+volt_watt_p_limits = [0.20, 1.00]
+provenance = { volt_var_breakpoints_V = "assumption:as4777_regions_c_nz", volt_var_q_limits = "assumption:as4777_regions_c_nz", volt_watt_breakpoints_V = "assumption:as4777_regions_c_nz", volt_watt_p_limits = "assumption:as4777_regions_c_nz" }
