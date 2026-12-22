@@ -476,6 +476,15 @@ function _unreferenced_groups(ev::_ReferenceEvidence)
     return sort!([sort!(g) for g in groups])
 end
 
+# The biconnected blocks of the graph on vertices `1:n` with the edges `pairs`,
+# `(i, j)` with `i < j`, each as the list of its edges.
+function _biconnected_blocks(n::Int, pairs)
+    graph = SimpleGraph(n)
+    foreach(pair -> add_edge!(graph, pair...), pairs)
+    return [[(src(e), dst(e)) for e in block]
+            for block in Graphs.biconnected_components(graph)]
+end
+
 # Returns the unreferenced conductor `groups` and `earthed_buses`, the buses
 # that carry at least one terminal tied to earth.
 function _conductor_reference(net)

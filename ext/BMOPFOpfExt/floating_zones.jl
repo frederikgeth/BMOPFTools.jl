@@ -202,10 +202,7 @@ function _tie_power_coils!(evidence, ctx::OpfContext, voltage)
         push!(get!(() -> Any[], links, minmax(a, b)),
               (a, b, _coil_shift_response(u, s, slope), drawn))
     end
-    graph = BMOPFTools.SimpleGraph(length(roots))
-    foreach(pair -> BMOPFTools.add_edge!(graph, pair...), keys(links))
-    for block in BMOPFTools.Graphs.biconnected_components(graph)
-        pairs = [(BMOPFTools.src(e), BMOPFTools.dst(e)) for e in block]
+    for pairs in BMOPFTools._biconnected_blocks(length(roots), keys(links))
         _block_is_fixed(reduce(vcat, (links[pair] for pair in pairs))) || continue
         for (a, b) in pairs
             x, y = roots[a], roots[b]
