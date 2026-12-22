@@ -54,7 +54,8 @@ objective units per watt-hour. The factor 1000 gives the per-kWh and per-kvarh
 prices the report prints. Without it, a price recomputed from the exported
 duals comes out 1000 times too small. Earth has ``\mu = 0`` and
 ``U = 0``, so a port to earth is the per-phase nodal price of a three-wire
-model. A phase-to-neutral port, a phase-to-phase port and each coil of a delta
+model, provided that the model fixes the voltage of that zone to earth (see
+[Zones without a voltage reference](@ref price-floating-zones)). A phase-to-neutral port, a phase-to-phase port and each coil of a delta
 device are the same expression with different terminals.
 
 For a load, the expression is also the stationarity condition of the coil
@@ -63,6 +64,34 @@ current, so it equals the dual of the load's own `P = Re(U I*)` row.
 largest mismatch. The same is not true of a generator or an IBR: its cost is
 written on the same current, and a current limit acts on it too, so the dual of
 its power row is not its port price.
+
+### [Zones without a voltage reference](@id price-floating-zones)
+
+A delta winding passes no current to earth. If nothing behind it is earthed
+and no capacitance to earth is modeled, as in an unearthed (IT) island, every
+current that enters the zone also leaves it within the zone. Two things
+follow. A withdrawal between one terminal and earth has no return path, so its
+price does not exist. The voltages of the zone can also shift together, and
+so can its duals ``\mu``, without changing any equation, so the values the
+solver returns for them depend on its start point.
+
+Differences inside the zone do not have this freedom. A port between two
+terminals of the zone, and hence every delta coil, has a price and is
+`assessed`. A port from the zone to earth, or to a terminal of another zone, is
+`indeterminate`, and its `reason` names the zone. The Finding
+`I.PRICE.UNREFERENCED_ZONE` reports each such zone, and
+`indeterminate_node_duals` lists the duals concerned.
+
+What fixes a zone is an earthed terminal, a voltage source, a shunt or a line
+shunt admittance to earth, a transformer neutral impedance, or a load or a
+generator of given nonzero power between a terminal and earth. A generator
+between the zone and earth whose output is free does not: a common shift of the
+voltages is absorbed by its output. The port of such a generator is
+`indeterminate` as well. This is conservative, since limits or costs can still
+determine that voltage at the solution. The zones are found from the network
+data. A current added with [`add_terminal_injection!`](@ref) is not in the data;
+it is taken as a path to earth when the summed KCL rows of the zone retain
+it. No rank is computed.
 
 ### What to expect
 
@@ -303,8 +332,9 @@ unaffected.
 | Field | Meaning |
 |---|---|
 | `node_duals` | ``\mu`` per `(bus, terminal)`, in objective units per hour per ampere withdrawn. The primitive from which every price is derived. It is the [`opf_physical_dual`](@ref) of the terminal's `kcl_r` and `kcl_i` rows, read through the same conversion as every other dual. |
+| `indeterminate_node_duals` | The reason, per `(bus, terminal)`, for each entry of `node_duals` that is defined only up to a constant common to its [zone](@ref price-floating-zones). In the result dictionary, the `status` and `reason` of each `node_dual` entry say the same. [`opf_physical_duals`](@ref) does not mark its `kcl_r` and `kcl_i` rows. |
 | `dc_node_duals` | The real KCL dual per `(dc_bus, terminal)` of the DC network, in the same unit. |
-| `port_prices` | One [`OpfPortPrice`](@ref) per device coil, DC port and probe port: prices per kWh and per kvarh, port voltage in volts, and the power withdrawn in W and var (negative for an injecting device). |
+| `port_prices` | One [`OpfPortPrice`](@ref) per device coil, DC port and probe port: prices per kWh and per kvarh, port voltage in volts, the power withdrawn in W and var (negative for an injecting device), and the `reason` for a port without a price. |
 | `settlement` | Per hour, over assessed device ports: `payments` by loads, `revenues` of sources, generators and IBRs, and their difference `surplus`. A converter on the DC network has a port on each side, both inside the network being priced; their net is `converter_net` and is in neither total. `status` is `complete` or `incomplete`; `omitted_ports` lists the device ports that carry power but have no price, with their power. |
 | `self_checks` | Largest mismatch against device power rows, largest dual on a grounded terminal, and the number of weakly active constraints. |
 | `decomposition` | Status of the optional decomposition, what was held and dropped, whether the energy split was made, the reference energy price, the rank and the residuals. |
@@ -320,7 +350,8 @@ from a local solution of a nonconvex problem do not guarantee that payments
 cover revenues.
 
 Check `settlement["status"]` before reading the surplus. A device port whose
-voltage is below the `min_port_voltage` cutoff has no price, so its payment or
+voltage is below the `min_port_voltage` cutoff, or that joins a zone without a
+voltage reference to earth, has no price, so its payment or
 revenue cannot be in the totals. When such a port carries power the settlement
 is `incomplete`, `W.PRICE.SETTLEMENT_INCOMPLETE` is raised, and the port is
 listed in `omitted_ports`. A 120 W load across a 12 V port between terminals at
@@ -337,6 +368,7 @@ completeness. Completeness is separate from the status of the prices.
 | `inapplicable` | The model is not solved to a locally optimal point, the solver returned no duals, the model has no objective, or it has discrete variables. No prices are returned. |
 | `indeterminate` | The solver stopped at an almost-optimal point, an active inequality has a vanishing multiplier, a blocking differentiability annotation is declared, or a self-check failed. Prices are returned with the Finding that explains the doubt. |
 | port `indeterminate` | The port voltage is below `min_port_voltage` times the largest terminal voltage at the bus. |
+| port `indeterminate` | The port joins a [zone without a voltage reference](@ref price-floating-zones) to earth or to another zone. Inside such a zone, `min_port_voltage` is taken against the largest voltage between two of its terminals at the bus. |
 
 A vanishing multiplier on an active limit is a warning about sensitivity. The
 solution may sit where the limit starts or stops binding, where a price can
@@ -396,6 +428,10 @@ is the package's own:
   nominal-demand price of a constant-impedance load, the loss and demand parts
   of the worked example above, and the price and loss part at a DC load fed
   through a converter and a DC branch. A ZIP load is checked against DiffOpt.
+- **Zone without a voltage reference.** In an unearthed delta island, the
+  price between two terminals equals a closed form for four combinations of
+  start point and unit mode, while the ports to earth are `indeterminate`. With
+  line capacitance to earth in the same island, all ports are `assessed`.
 
 The [validation matrix](@ref validation-matrix) lists the test sets and
 thresholds.
@@ -415,6 +451,8 @@ thresholds.
 - Device coils built by a custom device builder are not listed; price them
   with a probe port.
 - Probe ports are AC only.
+- The check for a zone without a voltage reference covers the AC network. On a
+  DC network with no reference, a port to earth is not marked.
 - The cross-check against device power rows covers loads and DC loads. A
   generator or IBR has its cost written on the same coil current, so the dual
   of its power row is not its port price.

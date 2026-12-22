@@ -2513,6 +2513,16 @@ unit = "currency/h, W"
 threshold = "1e-6 relative (PRICE_RTOL_SOLVE); surplus within 1e-6 of the payments when complete"
 
 [[row.evidence.check]]
+test = "test/marginal_price_zone_tests.jl"
+testsets = [
+  "zone without a voltage reference: pair prices only",
+  "zone without a voltage reference: referenced zones stay assessed",
+]
+observable = "active and reactive price between two terminals of an unearthed delta island behind a wye-delta transformer, from three start points in per unit and one in SI, against the closed form of a balanced load behind the per-phase impedance; ports to earth indeterminate there, and assessed at the closed-form pair price with line capacitance to earth or with one corner earthed"
+unit = "currency/kWh, currency/kvarh"
+threshold = "1e-6 relative (ZONE_PRICE_RTOL)"
+
+[[row.evidence.check]]
 test = "test/marginal_price_tests.jl"
 testsets = ["a kink in the marginal cost: the price is a supporting multiplier"]
 observable = "one-sided slopes of the optimal cost at a kink between a 0.10 and a 0.30 per kWh supplier, from dispatch arithmetic, against 1 W re-solves; the reported price lies between them"

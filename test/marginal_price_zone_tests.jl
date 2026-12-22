@@ -1,0 +1,236 @@
+# Marginal prices in a zone with no voltage reference (an unearthed delta
+# island). The KCL duals and the voltages of such a zone are defined only up to
+# a common constant, so a price to earth does not exist while the price between
+# two of its terminals does.
+#
+# The expected pair price is a closed form: a balanced constant-power delta load
+# behind a wye-delta transformer and a line is one phase of a two-bus feeder.
+
+using Test
+using BMOPFTools
+using JuMP
+using Ipopt
+using JSON3
+
+const _ZONE_COST = 0.30           # source tariff, per kWh
+const _ZONE_FIXTURES = joinpath(@__DIR__, "data", "profiler_systems")
+const _ZONE_CODE = "I.PRICE.UNREFERENCED_ZONE"
+
+# The engine against the closed form, solved by Ipopt at tol = 1e-10. The
+# measured difference is 1e-11 in per unit and 3e-9 in SI.
+const ZONE_PRICE_RTOL = 1e-6
+
+function _zone_net(name)
+    net = parse_bmopf(joinpath(_ZONE_FIXTURES, "$name.json"))
+    for source in values(net["voltage_source"])
+        source["cost"] = fill(_ZONE_COST, length(source["v_magnitude"]))
+    end
+    return net
+end
+
+# `shift` moves the start of the island's voltages by a common offset in volts,
+# which changes nothing that the island's equations can see.
+function _zone_solve(net; per_unit=true, shift=0.0, hook=nothing)
+    ctx = build_opf_model(net; per_unit)
+    hook === nothing || hook(ctx)
+    model = BMOPFTools.opf_model(ctx)
+    JuMP.set_silent(model)
+    JuMP.set_attribute(model, "tol", 1e-10)
+    for ((bus, _), v) in ctx.vars[:vr]
+        bus in ("it0", "it1") || continue
+        base = BMOPFTools.opf_coordinate_bases(ctx, bus).voltage
+        JuMP.set_start_value(v, something(JuMP.start_value(v), 0.0) + shift / base)
+    end
+    optimize_opf!(ctx)
+    return ctx
+end
+
+const _ZONE_PORTS = [("it1", "a", nothing), ("it1", "b", nothing), ("it1", "a", "b")]
+_zone_probe(report, id) = only(filter(
+    p -> p.component_type == :probe && p.component_id == id, report.port_prices))
+_zone_findings(report) = filter(f -> f.code == _ZONE_CODE, report.findings)
+
+# Active and reactive price of a balanced increment, per kWh and per kvarh.
+# Per phase: source E, impedance R + jX, load P + jQ, and y = |U|² from
+# y² + (2(RP + XQ) − E²)y + |Z|²(P² + Q²) = 0. The source supplies
+# P + R(P² + Q²)/y, and the derivatives of y follow from the same equation.
+# Leakages are per-phase equivalents on each side (docs/src/spec/transformers/
+# wye_delta.md); the off-diagonal line entries reduce the balanced impedance.
+function _zone_closed_form()
+    E2 = 400.0^2 / 3
+    referral = (400.0 / 10000.0)^2
+    R = 2.0 * referral + 0.0032 + 80 * (3e-4 - 5e-5)
+    X = 6.0 * referral + 0.0096 + 80 * (3e-4 - 1e-4)
+    P = 8000.0; Q = 2629.5
+    Z2 = R^2 + X^2; S2 = P^2 + Q^2
+    b = 2 * (R * P + X * Q) - E2
+    y = (-b + sqrt(b^2 - 4 * Z2 * S2)) / 2
+    dy(r, s) = -(2 * r * y + 2 * Z2 * s) / (2 * y + b)
+    active = 1 + R * (2 * P * y - S2 * dy(R, P)) / y^2
+    reactive = R * (2 * Q * y - S2 * dy(X, Q)) / y^2
+    return (active=_ZONE_COST * active, reactive=_ZONE_COST * reactive)
+end
+
+@testset "zone without a voltage reference: pair prices only" begin
+    expected = _zone_closed_form()
+    # A start 5000 V off leaves the pair voltage below a tenth of the largest
+    # voltage to earth, which says nothing about the pair.
+    for (per_unit, shift) in ((true, 0.0), (true, 30.0), (true, 5000.0), (false, 30.0))
+        ctx = _zone_solve(_zone_net("it_delta_island_unreferenced"); per_unit, shift)
+        report = opf_marginal_prices(ctx; ports=_ZONE_PORTS)
+        @test report.status == :assessed
+
+        for id in ("it1:a-earth", "it1:b-earth")
+            port = _zone_probe(report, id)
+            @test port.status == :indeterminate
+            @test port.active_price === nothing && port.reactive_price === nothing
+            @test occursin("voltage to earth", port.reason)
+            @test occursin("it0.a", port.reason)          # names the zone
+        end
+
+        coils = filter(p -> p.component_type == :load, report.port_prices)
+        @test length(coils) == 3
+        for port in [coils; _zone_probe(report, "it1:a-b")]
+            @test port.status == :assessed && isempty(port.reason)
+            @test port.active_price ≈ expected.active rtol=ZONE_PRICE_RTOL
+            @test port.reactive_price ≈ expected.reactive rtol=ZONE_PRICE_RTOL
+        end
+
+        # The duals are marked, in the zone and nowhere else, and their
+        # differences still give the pair price.
+        @test Set(keys(report.indeterminate_node_duals)) ==
+            Set((bus, t) for bus in ("it0", "it1") for t in ("a", "b", "c"))
+        mu = report.node_duals
+        u(t) = complex(JuMP.value(ctx.vars[:vr][("it1", t)]),
+                       JuMP.value(ctx.vars[:vi][("it1", t)])) *
+               BMOPFTools.opf_coordinate_bases(ctx, "it1").voltage
+        pair = 1000 * conj((mu[("it1", "a")] - mu[("it1", "b")]) / (u("a") - u("b")))
+        @test real(pair) ≈ expected.active rtol=ZONE_PRICE_RTOL
+
+        finding = only(_zone_findings(report))
+        @test finding.severity == BMOPFTools.INFO
+        @test finding.detail["n_terminals"] == 6
+        @test finding.detail["n_unpriced_ports"] == 2
+        # No device ends at earth in the island, so nothing is missing.
+        @test report.settlement["status"] == "complete"
+    end
+end
+
+@testset "zone without a voltage reference: referenced zones stay assessed" begin
+    expected = _zone_closed_form()
+    # Line capacitance to earth. The network and the load are symmetric under a
+    # rotation of the phases, so duals and voltages sum to zero over the phases
+    # and the price to earth is the pair price.
+    for per_unit in (true, false)
+        report = opf_marginal_prices(
+            _zone_solve(_zone_net("it_delta_island_capacitive"); per_unit);
+            ports=_ZONE_PORTS)
+        @test report.status == :assessed
+        @test isempty(report.indeterminate_node_duals)
+        @test isempty(_zone_findings(report))
+        @test all(p -> p.status == :assessed && isempty(p.reason), report.port_prices)
+        @test _zone_probe(report, "it1:a-b").active_price ≈
+              expected.active rtol=ZONE_PRICE_RTOL
+        per_unit && @test _zone_probe(report, "it1:a-earth").active_price ≈
+              expected.active rtol=ZONE_PRICE_RTOL
+    end
+
+    # One corner earthed: the b-earth port is then the b-a pair.
+    net = _zone_net("it_delta_island_unreferenced")
+    net["bus"]["it1"]["perfectly_grounded_terminals"] = ["a"]
+    report = opf_marginal_prices(_zone_solve(net); ports=_ZONE_PORTS)
+    @test isempty(report.indeterminate_node_duals)
+    @test _zone_probe(report, "it1:b-earth").active_price ≈
+          expected.active rtol=ZONE_PRICE_RTOL
+    corner = _zone_probe(report, "it1:a-earth")
+    @test corner.status == :indeterminate && occursin("too small", corner.reason)
+
+    # A grounded four-wire system has no such zone.
+    report = opf_marginal_prices(_zone_solve(_zone_net("au_men_four_wire")))
+    @test isempty(report.indeterminate_node_duals)
+    @test isempty(_zone_findings(report))
+    @test all(p -> p.status == :assessed, report.port_prices)
+end
+
+@testset "zone without a voltage reference: ports that leave the zone" begin
+    # An earthed terminal and one nothing touches, at a bus of the island.
+    net = _zone_net("it_delta_island_unreferenced")
+    append!(net["bus"]["it1"]["terminal_names"], ["n", "x"])
+    net["bus"]["it1"]["perfectly_grounded_terminals"] = ["n"]
+    report = opf_marginal_prices(_zone_solve(net);
+        ports=[("it1", "a", "n"), ("it1", "n", "a"), ("it1", "a", "x"),
+               ("it1", "x", nothing), ("it1", "a", "b")])
+    for id in ("it1:a-n", "it1:n-a", "it1:a-x", "it1:x-earth")
+        port = _zone_probe(report, id)
+        @test port.status == :indeterminate && occursin("voltage to earth", port.reason)
+    end
+    @test _zone_probe(report, "it1:a-b").status == :assessed
+    @test haskey(report.indeterminate_node_duals, ("it1", "x"))
+    @test !haskey(report.indeterminate_node_duals, ("it1", "n"))
+    @test sort([f.detail["n_terminals"] for f in _zone_findings(report)]) == [1, 6]
+
+    # A generator between the island and earth whose output is free does not fix
+    # the island's voltage, so its own port has no price either.
+    net = _zone_net("it_delta_island_unreferenced")
+    net["generator"] = Dict{String,Any}("g" => Dict{String,Any}(
+        "bus" => "it1", "terminal_map" => ["a"], "configuration" => "SINGLE_PHASE",
+        "p_min" => [-1000.0], "p_max" => [1000.0],
+        "q_min" => [-1000.0], "q_max" => [1000.0], "cost" => [0.5]))
+    report = opf_marginal_prices(_zone_solve(net))
+    unit = only(filter(p -> p.component_type == :generator, report.port_prices))
+    @test unit.status == :indeterminate && occursin("voltage to earth", unit.reason)
+end
+
+@testset "zone without a voltage reference: currents added by the caller" begin
+    # `model_hook!`-style additions are not in the data, only in the KCL rows.
+    function resistor!(ctx, from, to)
+        base = BMOPFTools.opf_coordinate_bases(ctx, "it1")
+        g = 1e-3 * base.voltage / base.current        # 1 mS
+        node(t) = (ctx.vars[:vr][("it1", t)], ctx.vars[:vi][("it1", t)])
+        far = to === nothing ? (0.0, 0.0) : node(to)
+        i = g .* (node(from) .- far)
+        BMOPFTools.add_terminal_injection!(ctx, "it1", from, -i[1], -i[2])
+        to === nothing || BMOPFTools.add_terminal_injection!(ctx, "it1", to, i...)
+    end
+    net = _zone_net("it_delta_island_unreferenced")
+    earthed = opf_marginal_prices(
+        _zone_solve(net; hook=ctx -> resistor!(ctx, "a", nothing)); ports=_ZONE_PORTS)
+    @test isempty(earthed.indeterminate_node_duals)
+    @test isempty(_zone_findings(earthed))
+    # The resistor holds a at earth potential, so b-earth is the b-a pair.
+    @test _zone_probe(earthed, "it1:b-earth").active_price ≈
+          _zone_closed_form().active rtol=ZONE_PRICE_RTOL
+
+    inside = opf_marginal_prices(
+        _zone_solve(net; hook=ctx -> resistor!(ctx, "a", "b")); ports=_ZONE_PORTS)
+    @test _zone_probe(inside, "it1:a-earth").status == :indeterminate
+    @test length(inside.indeterminate_node_duals) == 6
+end
+
+@testset "zone without a voltage reference: result dictionaries" begin
+    net = _zone_net("it_delta_island_unreferenced")
+    net["generator"] = Dict{String,Any}("g" => Dict{String,Any}(
+        "bus" => "it1", "terminal_map" => ["a"], "configuration" => "SINGLE_PHASE",
+        "p_min" => [-1000.0], "p_max" => [1000.0],
+        "q_min" => [-1000.0], "q_max" => [1000.0], "cost" => [0.5]))
+    optimizer = optimizer_with_attributes(Ipopt.Optimizer,
+        "print_level" => 0, "tol" => 1e-10)
+    single = solve_opf(net; optimizer, marginal_prices=true)
+    several = BMOPFTools.solve_multiperiod_opf([net, net]; optimizer,
+        duration_hours=[1.0, 2.0], marginal_prices=true)
+    @test length(several["periods"]) == 2
+    for result in [single; several["periods"]]
+        prices = JSON3.read(JSON3.write(result["marginal_prices"]))
+        @test prices.node_dual.it1.a.status == "indeterminate"
+        @test occursin("voltage to earth", prices.node_dual.it1.a.reason)
+        @test prices.node_dual.mv.a.status == "assessed"
+        @test isempty(prices.node_dual.mv.a.reason)
+        port(kind) = first(p for p in prices.port if p.component_type == kind)
+        @test port("generator").status == "indeterminate"
+        @test port("generator").active_price === nothing
+        @test occursin("voltage to earth", port("generator").reason)
+        @test port("load").status == "assessed" && isempty(port("load").reason)
+        @test port("load").active_price ≈ _zone_closed_form().active rtol=ZONE_PRICE_RTOL
+        @test count(f -> f.code == _ZONE_CODE, prices.findings) == 1
+    end
+end

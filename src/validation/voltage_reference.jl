@@ -375,13 +375,18 @@ function _reference_evidence(net)
     ev
 end
 
+# The conductor groups of `ev` that no earth evidence touches, sorted.
+function _unreferenced_groups(ev::_ReferenceEvidence)
+    referenced = Set(_ds_find!(ev.conductors, n) for n in ev.earthed)
+    groups = [g for (root, g) in _ds_groups(ev.conductors) if !(root in referenced)]
+    return sort!([sort!(g) for g in groups])
+end
+
 # Returns the unreferenced conductor `groups` and `earthed_buses`, the buses
 # that carry at least one terminal tied to earth.
 function _conductor_reference(net)
     ev = _reference_evidence(net)
-    referenced = Set(_ds_find!(ev.conductors, n) for n in ev.earthed)
-    groups = [g for (root, g) in _ds_groups(ev.conductors) if !(root in referenced)]
-    (groups=sort!([sort!(g) for g in groups]),
+    (groups=_unreferenced_groups(ev),
      earthed_buses=Set{String}(n[1] for n in ev.earthed))
 end
 

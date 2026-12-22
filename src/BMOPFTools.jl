@@ -3668,7 +3668,10 @@ Fields:
 - `unsupported_families` — family name ⇒ number of registered rows that have
   no declared physical conversion and are left out.
 
-The values are the same in every scaling mode.
+The values are the same in every scaling mode, except where a multiplier is not
+unique. In a zone with no voltage reference the `kcl_r` and `kcl_i` values are
+defined only up to a common constant. This table does not mark them;
+`indeterminate_node_duals` of [`opf_marginal_prices`](@ref) does.
 """
 function opf_physical_duals end
 
@@ -3685,7 +3688,9 @@ Marginal price of power across one terminal pair (a port) of a solved OPF.
   are ports of the DC network, and `bus` is then a `dc_bus`.
 - `bus`, `terminal_from`, `terminal_to` — the port; `terminal_to === nothing`
   is earth.
-- `status` — `:assessed` or `:indeterminate` (port voltage too small).
+- `status` — `:assessed` or `:indeterminate`; `reason` says why when it is not
+  `:assessed`: the port voltage is too small, or the port ends at earth or in
+  another zone and its zone has no voltage reference.
 - `active_price`, `reactive_price` — marginal objective change per kWh and per
   kvarh of power delivered across the port; `nothing` when indeterminate. A DC
   port has no `reactive_price`.
@@ -3694,7 +3699,8 @@ Marginal price of power across one terminal pair (a port) of a solved OPF.
   (`p_nom`, `q_nom`). It equals the delivered-power price for a constant-power
   load, and that price times the share of the nominal power drawn at the solved
   voltage for a voltage-dependent load. `nothing` for any other port.
-- `voltage` — port voltage magnitude in volts.
+- `voltage` — port voltage magnitude in volts. It is the solver's value and not
+  a determined quantity when `reason` names a zone without a voltage reference.
 - `active_power`, `reactive_power` — solved power withdrawn across the port in
   W and var (negative for an injecting device; zero for a probe).
 - `row_mismatch` — absolute difference between the price and the dual of the
@@ -3706,6 +3712,7 @@ Marginal price of power across one terminal pair (a port) of a solved OPF.
   is not made), `:voltage`, `:congestion`, `:device`, and `:other`. Every key
   is present, zero-valued where nothing contributes, and the entries sum to
   the price.
+- `reason` — why the port is `:indeterminate`; empty when it is `:assessed`.
 """
 struct OpfPortPrice
     component_type::Symbol
@@ -3724,6 +3731,7 @@ struct OpfPortPrice
     reactive_power::Float64
     row_mismatch::Union{Float64,Nothing}
     components::Dict{Symbol,ComplexF64}
+    reason::String
 end
 
 """
@@ -3743,14 +3751,17 @@ Result of [`opf_marginal_prices`](@ref).
 - `node_duals` — `(bus, terminal) => μ`, the complex KCL dual in objective
   units per hour per ampere withdrawn. This is the primitive; port prices are
   derived from it.
+- `indeterminate_node_duals` — `(bus, terminal) => reason` for every entry of
+  `node_duals` whose value is not defined on its own, because the terminal's
+  zone has no voltage reference. Differences between such duals of one zone are
+  defined.
 - `dc_node_duals` — `(dc_bus, terminal) => μ`, the real KCL dual of the DC
   network in the same unit.
 - `port_prices` — one [`OpfPortPrice`](@ref) per device coil, DC port and
   probe port.
 - `settlement` — in objective units per hour over assessed device ports (a
-  device port that is `:indeterminate` for its small voltage is left out, so
-  check its `W.PRICE.PORT_VOLTAGE_TOO_SMALL` Finding before reading the
-  surplus):
+  device port that is `:indeterminate` is left out, so check `"status"` before
+  reading the surplus):
   `"payments"` by loads, `"revenues"` of sources, generators and IBRs, and
   their difference `"surplus"`. A converter on the DC network has a port on
   each side, both inside the network; their net is `"converter_net"` and is in
@@ -3777,6 +3788,7 @@ struct OpfMarginalPriceReport
     termination_status::String
     objective_kind::Symbol
     node_duals::Dict{Tuple{String,String},ComplexF64}
+    indeterminate_node_duals::Dict{Tuple{String,String},String}
     dc_node_duals::Dict{Tuple{String,String},Float64}
     port_prices::Vector{OpfPortPrice}
     settlement::Dict{String,Any}
@@ -3815,8 +3827,9 @@ delta, and phase-to-earth connections. A DC port uses the real form
   the largest terminal voltage at its bus is `:indeterminate`. The threshold
   applies to every port. A price divides by the port voltage, so a
   neutral-to-earth port usually falls below it; one with a large enough
-  neutral voltage is assessed. A device port below the threshold is not
-  counted in `settlement`.
+  neutral voltage is assessed. In a zone without a voltage reference the
+  threshold is a fraction of the largest voltage between two of its terminals
+  at the bus. A device port below the threshold is not counted in `settlement`.
 - `active_tolerance`, `dual_tolerance` — active-set scan tolerances, as in
   [`opf_differentiability_report`](@ref).
 - `self_check_tolerance` — relative tolerance on the device-row cross-check.
@@ -3877,7 +3890,18 @@ point, has no duals, has no objective, or has discrete variables. It is
 `:indeterminate` when the status is only almost-optimal, an active inequality
 has a vanishing multiplier, a blocking differentiability annotation is
 declared, or a self-check fails. Prices describe the selected local solution
-of a nonconvex problem. `:assessed` means these checks passed; it does not
+of a nonconvex problem.
+
+A single port is `:indeterminate`, with the report unaffected, when its voltage
+is too small, or when it ends at earth or in another zone and no element fixes
+the voltage of its zone to earth, as in an unearthed delta island. In such a
+zone the KCL duals and the voltages are defined only up to a common constant,
+so a price to earth does not exist. `I.PRICE.UNREFERENCED_ZONE` names each zone,
+and `indeterminate_node_duals` lists its duals. Ports between two terminals of
+the zone are assessed. The zones are found from the network data and the KCL
+rows, without a factorization.
+
+`:assessed` means these checks passed; it does not
 prove that a price is a two-sided derivative. Where a limit starts or stops
 binding, the returned multiplier can lie strictly between the left and right
 slopes of the optimal cost.
