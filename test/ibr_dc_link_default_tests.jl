@@ -41,23 +41,24 @@ isdefined(@__MODULE__, :_dcl_augment) || include("ibr_dc_link_fixture.jl")
         @test entry("p_dc_min").confidence === :standard
     end
 
-    # GENERIC says nothing about its source: a declared absorption limit
-    # counts, and without one the floor is a zero assumption.
-    x, entry = _dcl_augment(prime_mover="GENERIC")
-    @test (x["p_dc_min"], x["p_dc_max"]) == (0.0, 15000.0)
-    @test entry("p_dc_min").confidence === :heuristic
-    x, _ = _dcl_augment(prime_mover="GENERIC", p_min=fill(-2000.0, 3))
-    @test x["p_dc_min"] == -6000.0
-    # A device that must absorb gets a floor from its rating, whichever field
-    # says so (the Q box is a separate default and is not checked here).
-    x, entry = _dcl_augment(prime_mover="GENERIC", p_max=fill(-1000.0, 3))
-    @test (x["p_dc_min"], x["p_dc_max"]) == (-15000.0, -3000.0)
-    @test entry("p_dc_min").rule == "ibr_dc_link_sum_s_max"
-    @test entry("p_dc_min").confidence === :heuristic
-    for extra in ((; p_avail=0.0), (; p_dc_max=0.0))
-        x, _ = _dcl_augment(; prime_mover="GENERIC", p_max=fill(-1000.0, 3), extra...)
-        @test (x["p_dc_min"], x["p_dc_max"]) == (-15000.0, 0.0)
+    # Only a battery gets a negative floor. A coil needs p_min < 0 just to pass
+    # power to another phase, so it is no evidence of a store behind the link.
+    for pm in ("GENERIC", "WIND"), extra in ((;), (; p_min=fill(-2000.0, 3)),
+                                             (; p_max=fill(-1000.0, 3)), (; p_dc_max=-1.0))
+        x, entry = _dcl_augment(; prime_mover=pm, extra...)
+        @test x["p_dc_min"] == 0.0
+        @test entry("p_dc_min").rule == "ibr_dc_link_balance"
+        @test entry("p_dc_min").confidence === :standard
     end
+    x, _ = _dcl_augment(prime_mover="GENERIC", p_min=fill(-2000.0, 3), p_dc_min=-6000.0)
+    @test x["p_dc_min"] == -6000.0
+
+    # p_avail is a PV field: a battery's range may use it, as an estimate.
+    x, entry = _dcl_augment(prime_mover="BATTERY", p_avail=6000.0)
+    @test (x["p_dc_min"], x["p_dc_max"]) == (-6000.0, 6000.0)
+    @test entry("p_dc_max").confidence === :heuristic
+    _, entry = _dcl_augment(prime_mover="BATTERY")
+    @test entry("p_dc_max").confidence === :standard
 
     # An assumed p_min of zero leaves an assumed floor.
     x, entry = _dcl_augment(prime_mover="BATTERY", p_avail=0.0)
@@ -71,9 +72,16 @@ isdefined(@__MODULE__, :_dcl_augment) || include("ibr_dc_link_fixture.jl")
         @test (x["p_dc_min"], x["p_dc_max"]) == (-3000.0, 3000.0)
         @test entry("p_dc_min").confidence === :heuristic
     end
-    # Entries beyond the coils are not ratings of this device.
-    x, _ = _dcl_augment(prime_mover="GENERIC", p_max=fill(-1000.0, 3), s_max=fill(5000.0, 4))
-    @test x["p_dc_min"] == -15000.0
+    # On three coils a scalar is malformed and supports no range.
+    x, _ = _dcl_augment(prime_mover="BATTERY", p_max=6000.0)
+    @test (x["p_dc_min"], x["p_dc_max"]) == (0.0, 0.0)
+    # Entries beyond the coils are not limits of this device.
+    x, _ = _dcl_augment(prime_mover="BATTERY", p_min=fill(-1000.0, 4), p_max=fill(2000.0, 4))
+    @test (x["p_dc_min"], x["p_dc_max"]) == (-3000.0, 6000.0)
+    # A p_min that is not a number is no declared limit.
+    x, entry = _dcl_augment(prime_mover="BATTERY", p_min=[NaN, -1.0, -1.0])
+    @test x["p_dc_min"] == 0.0
+    @test entry("p_dc_min").confidence === :heuristic
     # A rating vector that is too short supports no range in either direction.
     x, _ = _dcl_augment(prime_mover="BATTERY", s_max=[5000.0])
     @test (x["p_dc_min"], x["p_dc_max"]) == (0.0, 0.0)
@@ -116,22 +124,31 @@ end
         filter(f -> f.code == _DCL_CODE, fs)
     end
     charge = fill(-5000.0, 3)
-    f = only(hits(prime_mover="BATTERY", p_min=charge, p_dc_min=0.0))
-    @test f.severity == BMOPFTools.WARNING && f.component_id == "x"
-    @test f.detail["p_min"] == charge && f.detail["p_dc_min"] == 0.0
-    @test f.detail["p_dc_min_declared"] === true
-    @test JSON3.read(JSON3.write(f.detail))["p_dc_min"] == 0.0
     # The OPF reads an absent floor as zero.
-    @test only(hits(prime_mover="BATTERY", p_min=charge)).detail["p_dc_min_declared"] === false
-    # Boundary: the least negative floor allows charging.
+    f = only(hits(prime_mover="BATTERY", p_min=charge))
+    @test f.severity == BMOPFTools.WARNING && f.component_id == "x"
+    @test f.detail["p_min"] == charge && f.detail["p_min_declared"] === true
+    @test collect(JSON3.read(JSON3.write(f.detail))["p_min"]) == charge
+    # An absent p_min leaves the coils free to absorb.
+    f = only(hits(prime_mover="BATTERY"))
+    @test isempty(f.detail["p_min"]) && f.detail["p_min_declared"] === false
+    # Boundary: the coils' limits must allow net absorption.
+    @test isempty(hits(prime_mover="BATTERY", p_min=zeros(3)))
+    @test isempty(hits(prime_mover="BATTERY", p_min=[-1000.0, 1000.0, 0.0]))
+    @test length(hits(prime_mover="BATTERY", p_min=[-1.0, 0.0, 0.0])) == 1
+    # A declared floor states the intent, whether it is a pure phase balancer
+    # or a battery that may discharge but not charge.
+    @test isempty(hits(prime_mover="BATTERY", p_min=charge, p_dc_min=0.0, p_dc_max=0.0))
+    @test isempty(hits(prime_mover="BATTERY", p_min=charge, p_dc_min=0.0))
     @test isempty(hits(prime_mover="BATTERY", p_min=charge, p_dc_min=-1.0))
-    @test isempty(hits(prime_mover="BATTERY", p_min=zeros(3), p_dc_min=0.0))
-    @test isempty(hits(prime_mover="BATTERY", p_dc_min=0.0))
-    @test isempty(hits(prime_mover="BATTERY", p_min=charge, p_dc_min="0"))  # malformed: a schema matter
-    @test isempty(hits(prime_mover="STATCOM", p_min=charge, p_dc_min=0.0))
+    @test isempty(hits(prime_mover="BATTERY", p_min=charge, p_dc_min=true))  # malformed: a schema matter
+    # A declared ceiling says nothing about charging.
+    @test length(hits(prime_mover="BATTERY", p_min=charge, p_dc_max=0.0)) == 1
+    @test isempty(hits(prime_mover="STATCOM", p_min=charge))
+    @test isempty(hits(prime_mover="GENERIC", p_min=charge))
     @test isempty(hits(prime_mover="BATTERY", p_min=charge, dc_link_coupled=false))
     @test isempty(hits(prime_mover="BATTERY", p_min=charge, dc_bus="d"))
-    # Augmentation leaves no such battery behind unless the case asked for it.
+    # Augmentation leaves no such battery behind.
     _, _, net, _ = _dcl_augment(prime_mover="BATTERY")
     fs = Finding[]
     BMOPFTools.domain_rules_check(net, fs)

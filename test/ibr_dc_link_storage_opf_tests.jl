@@ -36,6 +36,16 @@ _dcl_net_power(r) = sum(r["ibr"]["x"][t]["pg"] for t in ("a", "b", "c"))
     end
 end
 
+@testset "DC-link default — a generic device takes no net power" begin
+    # Paid to draw power, with each leg allowed to absorb 2 kW, it still has no
+    # declared store: the source delivers the 3 kW load only, −0.3 per h.
+    _, _, net, _ = _dcl_augment(; prime_mover="GENERIC", price=[-0.1], p_min=fill(-2000.0, 3))
+    r = solve_opf(get_snapshot(net, 1); optimizer=_DCL_OPT)
+    @test r["termination_status"] in SOLVED_STATUSES
+    @test isapprox(_dcl_net_power(r), 0.0; atol=_DCL_ZERO_ATOL)
+    @test isapprox(r["objective"], -0.3; rtol=_DCL_CLOSED_FORM_RTOL)
+end
+
 @testset "DC-link default — charge and discharge over two periods" begin
     # Prices 0.1 then 0.5 per kWh, one hour each, 20 kWh starting empty and
     # returning to empty: charge at the limit, then return the same energy.

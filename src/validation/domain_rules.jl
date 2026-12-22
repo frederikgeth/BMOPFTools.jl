@@ -1333,22 +1333,25 @@ function _check_ibr_capability(net, findings, n_checks)
                 Dict{String,Any}("p_min" => pmin_v)))
         end
 
-        # A battery whose coils may absorb but whose shared DC link may not: the
-        # net power, the only thing that charges it, has a nonnegative floor. An
-        # absent p_dc_min is read as zero by the OPF, so it counts.
-        dc_floor = get(inv, "p_dc_min", 0.0)
+        # A battery whose coils may absorb (an absent p_min sets no floor) but
+        # whose case leaves out p_dc_min, which the OPF reads as zero: it cannot
+        # take net power. A declared p_dc_min is not reported, whatever its
+        # value: zero is how a case asks for phase balancing only.
         if get(inv, "prime_mover", nothing) == "BATTERY" &&
            get(inv, "dc_link_coupled", false) === true && !haskey(inv, "dc_bus") &&
-           dc_floor isa Real && dc_floor >= 0 && sum(pmin_v; init=0.0) < 0
+           !haskey(inv, "p_dc_min") &&
+           (!haskey(inv, "p_min") || sum(pmin_v; init=0.0) < 0)
             push!(findings, Finding(WARNING, "W.DOM.IBR_DC_LINK_NO_CHARGE", :domain_rules,
                 :ibr, id,
-                "IBR '$id' is prime_mover=BATTERY with dc_link_coupled=true and " *
-                "p_min sums to $(sum(pmin_v)) W, but p_dc_min " *
-                (haskey(inv, "p_dc_min") ? "is $(dc_floor) W" : "is absent, which the OPF reads as 0 W") *
-                "; the battery can move power between phases but cannot charge " *
-                "from the network. Set p_dc_min below zero to allow charging.",
-                Dict{String,Any}("p_min" => pmin_v, "p_dc_min" => Float64(dc_floor),
-                                 "p_dc_min_declared" => haskey(inv, "p_dc_min"))))
+                "IBR '$id' is prime_mover=BATTERY with dc_link_coupled=true and its " *
+                "coils may absorb active power " *
+                (haskey(inv, "p_min") ? "(p_min sums to $(sum(pmin_v)) W)" : "(no p_min)") *
+                ", but p_dc_min is absent, which the OPF reads as 0 W; the battery " *
+                "can move power between phases but cannot charge from the network. " *
+                "Set p_dc_min to the charge limit (a negative number), or run " *
+                "`augment_case`; set it to 0 if no net charging is intended.",
+                Dict{String,Any}("p_min" => pmin_v,
+                                 "p_min_declared" => haskey(inv, "p_min"))))
         end
     end
 end
