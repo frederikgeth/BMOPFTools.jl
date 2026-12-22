@@ -31,6 +31,8 @@ jobs:
         with:
           version: '1'
       - uses: julia-actions/cache@v3
+        with:
+          save-always: 'false'   # see ci.yml
       - name: Install dependencies
         run: julia --project=docs/ -e 'using Pkg; Pkg.develop(PackageSpec(path=pwd())); Pkg.instantiate()'
       - name: Build and deploy
