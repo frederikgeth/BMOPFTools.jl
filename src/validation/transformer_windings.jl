@@ -1,0 +1,434 @@
+# validation/transformer_windings.jl
+#
+# Winding currents and ratings of a transformer, read from the case and the
+# reported voltages.
+#
+# The rating checks of `solution_check` compare a loaded quantity with a limit.
+# Neither may come from the solver's annotations (`s`, `s_max`, `cm`): the
+# limit is read from the case, by the rule the OPF caps each winding with, and
+# the current is the winding's own equation at the reported voltages. The
+# equations are the coil incidences and leakage impedances of
+# `_xfmr_port_blocks`, the data `ybus_augmented` stamps; the primitive
+# admittance of `transformer_yprim` is the terminal form of the same relation.
+# The operability limit margins monitor the same rows.
+#
+# Winding quantities, as the OPF defines them. A current is positive into the
+# winding at its dotted end, and the earth branch of `r/x_neutral` is never
+# part of it.
+#
+#   subtype              reported and coil-power current   `i_max` applies to
+#   single_phase         coil current without excitation   adds the to-side excitation
+#   wye_delta, delta_wye terminal current without excitation   the same
+#   center_tap           terminal current with excitation  the same
+#   autotransformer      coil current without excitation   adds the from-side excitation
+#   open_delta_regulator coil current without excitation   the same
+#   n_winding            coil current without excitation   the same
+
+# A linear form in the terminal voltages: node => coefficient.
+const _VoltageRow = Dict{_Node,ComplexF64}
+
+function _vrow_add!(row::_VoltageRow, other::_VoltageRow, scale=1.0)
+    for (node, c) in other
+        row[node] = get(row, node, 0.0im) + scale * c
+    end
+    row
+end
+_vrow_scale(row::_VoltageRow, scale) = _vrow_add!(_VoltageRow(), row, scale)
+
+function _vrow(nodes, coeffs, scale=1.0)
+    row = _VoltageRow()
+    for (node, c) in zip(nodes, coeffs)
+        key = (string(node[1]), string(node[2]))
+        row[key] = get(row, key, 0.0im) + scale * c
+    end
+    row
+end
+
+# The value of a row at the reported voltages and the sum of the magnitudes of
+# its terms (the cancellation scale of the residual tolerances). NaN when a
+# voltage is missing.
+function _vrow_eval(row::_VoltageRow, bus_res)
+    value = 0.0im; scale = 0.0
+    for (node, c) in row
+        term = c * _resid_voltage(bus_res, node)
+        value += term; scale += abs(term)
+    end
+    value, scale
+end
+
+"""
+    _xfmr_windings(x, subtype; neutral_labels=nothing) -> Vector{NamedTuple}
+
+The windings of one transformer, one entry per result slot
+(`result["transformer"][id][side][string(k)]`): `side`, `k`, the dotted
+`terminal`, the `coil` voltage (`nothing` for a neutral or delta terminal,
+which is not a coil), the winding `current` and the `excitation` its `i_max`
+adds, as rows of coefficients on the terminal voltages.
+
+`current` is `nothing` when the leakage is at or below the cutoff at which
+[`transformer_yprim`](@ref) refuses the unit: the voltages then do not
+determine the current. Throws for a record it cannot read.
+"""
+function _xfmr_windings(x::Dict{String,Any}, subtype::AbstractString; neutral_labels=nothing)
+    subtype in TRANSFORMER_SUBTYPES ||
+        throw(ArgumentError("unknown transformer subtype: $(repr(subtype))"))
+    L = _nlabel_args(neutral_labels)
+    tmf = string.(get(x, "terminal_map_from", String[])); tmt = string.(get(x, "terminal_map_to", String[]))
+    yd = subtype in ("wye_delta", "delta_wye")
+    if yd
+        wye, delta = subtype == "wye_delta" ? (tmf, tmt) : (tmt, tmf)
+        _check_yd_three_phase(_ybus_xfmr_name(x), wye, delta; nlabels=neutral_labels)
+    end
+    blocks = _xfmr_port_blocks(x, subtype; neutral_labels)
+    solvable = !_xfmr_leakage_policy(x, subtype, YbusCutoffs().xfmr_z_ohm).needs_border
+    y0 = complex(Float64(get(x, "g_no_load", 0.0)), Float64(get(x, "b_no_load", 0.0)))
+    none = _VoltageRow()
+    out = NamedTuple[]
+    add!(side, k, terminal, coil, current, excitation=none) = push!(out,
+        (; side, k, terminal=string(terminal), coil, current, excitation))
+    # Current through each port of a block: Z⁻¹ times the port voltages
+    # u1 − ratio·u2. Combined with real weights, `nothing` when Z is refused.
+    function port_currents((incidence, Z))
+        solvable || return nothing
+        Y = inv(Z)
+        ports = [_vrow_add!(_vrow(e.w1_nodes, e.w1_coeffs), _vrow(e.w2_nodes, e.w2_coeffs), -e.ratio)
+                 for e in incidence]
+        [foldl((row, q) -> _vrow_add!(row, ports[q], Y[p, q]), eachindex(ports); init=_VoltageRow())
+         for p in eachindex(ports)]
+    end
+    combine(currents, weights) = currents === nothing ? nothing :
+        foldl((row, (i, w)) -> _vrow_add!(row, i, w), zip(currents, weights); init=_VoltageRow())
+    coil1(e) = _vrow(e.w1_nodes, e.w1_coeffs)
+    coil2(e) = _vrow(e.w2_nodes, e.w2_coeffs)
+
+    if subtype in ("single_phase", "single_phase_autotransformer", "open_delta_regulator")
+        for (k, block) in enumerate(blocks)
+            e = only(block[1]); i = port_currents(block)
+            u1 = coil1(e); u2 = coil2(e)
+            # The exciting branch sits across winding 2 of a two-winding unit
+            # and across the from coil of a regulator; the open-delta `i_max`
+            # leaves it out.
+            from_exc = subtype == "single_phase_autotransformer" ? _vrow_scale(u1, y0) : none
+            to_exc = subtype == "single_phase" ? _vrow_scale(u2, y0 / length(blocks)) : none
+            add!("fr", k, e.w1_nodes[1][2], u1, combine(i, (1.0,)), from_exc)
+            add!("to", k, e.w2_nodes[1][2], u2, combine(i, (-e.ratio,)), to_exc)
+        end
+    elseif yd
+        cores = [only(b[1]) for b in blocks]
+        solved = map(port_currents, blocks)
+        currents = any(isnothing, solved) ? nothing : [only(i) for i in solved]
+        side_w, side_d = subtype == "wye_delta" ? ("fr", "to") : ("to", "fr")
+        phases = _phase_positions(wye, L...); np = _neutral_pos(wye, L...)
+        for (k, t) in enumerate(wye)
+            c = findfirst(==(k), phases)
+            if c !== nothing
+                add!(side_w, k, t, coil1(cores[c]), combine(currents, [Float64(c == j) for j in eachindex(cores)]))
+            elseif k == np
+                add!(side_w, k, t, nothing, combine(currents, fill(-1.0, length(cores))))
+            end
+        end
+        # A delta terminal joins two coils: the reported current is the line's.
+        for (k, t) in enumerate(delta)
+            weights = [-e.ratio * sum((c for (nd, c) in zip(e.w2_nodes, e.w2_coeffs) if nd[2] == t); init=0.0)
+                       for e in cores]
+            add!(side_d, k, t, nothing, combine(currents, weights))
+        end
+    elseif subtype == "center_tap"
+        block = only(blocks); i = port_currents(block)
+        leg1, leg2 = block[1]
+        turns = leg1.w1_coeffs[1]            # 1/N, ports are referred to the LV side
+        u1 = coil2(leg1); u2 = coil2(leg2)
+        exc(row, s) = row === nothing ? nothing : _vrow_add!(row, u1, s * y0)
+        add!("fr", 1, tmf[1], _vrow(leg1.w1_nodes, (1.0, -1.0)), combine(i, (turns, turns)))
+        add!("fr", 2, tmf[2], nothing, combine(i, (-turns, -turns)))
+        add!("to", 1, tmt[1], u1, exc(combine(i, (-1.0, 0.0)), 1.0))
+        add!("to", 2, tmt[2], nothing, exc(combine(i, (1.0, -1.0)), -1.0))
+        add!("to", 3, tmt[3], u2, combine(i, (0.0, 1.0)))
+    else # n_winding: port p joins winding 1 and winding p + 1
+        for (leg, block) in enumerate(blocks)
+            inc = block[1]; i = port_currents(block)
+            add!("w1", leg, inc[1].w1_nodes[1][2], coil1(inc[1]), combine(i, ones(length(inc))))
+            for (p, e) in enumerate(inc)
+                add!("w$(p + 1)", leg, e.w2_nodes[1][2], coil2(e),
+                     combine(i, [p == q ? -e.ratio : 0.0 for q in eachindex(inc)]))
+            end
+        end
+    end
+    out
+end
+
+_xfmr_cap(v) = v isa Real && !(v isa Bool) && isfinite(v) && v >= 0 ? Float64(v) : nothing
+_xfmr_nameplate(x) = (s = _xfmr_cap(get(x, "s_rating", nothing)); s === nothing || iszero(s) ? nothing : s)
+
+"""
+    _xfmr_winding_caps(x, subtype, windings) -> Vector{NamedTuple}
+
+The ratings the case puts on each winding, by the rule the OPF enforces:
+`(winding, quantity, limit, field)` with `quantity` `:current` (A) or `:power`
+(VA). `i_max_from` and `i_max_to` rate the winding currents one entry each.
+`s_rating` rates coil power:
+
+- `single_phase`: `s_rating / n` on each of the `n` from-side coils;
+- `wye_delta`, `delta_wye`: `s_rating / 3` on each wye coil;
+- `center_tap`: `s_rating` on the HV coil, half of it on each LV half winding;
+- `single_phase_autotransformer`: `s_rating` on the from-side through power;
+- `open_delta_regulator`: `s_rating` on the from side of each regulator;
+- `n_winding`: no cap from `s_rating`; winding `j` is rated by its own `i_max`
+  per leg and `s_max / n_legs`.
+
+An absent, infinite or invalid value is not a rating, nor is `s_rating = 0`.
+"""
+function _xfmr_winding_caps(x, subtype::AbstractString, windings)
+    caps = NamedTuple[]
+    add!(w, quantity, limit, field) = push!(caps, (; winding=w, quantity, limit, field))
+    if subtype == "n_winding"
+        for w in windings
+            j = parse(Int, w.side[2:end])
+            rec = x["windings"][j]
+            imax = _xfmr_cap(get(rec, "i_max", nothing)); smax = _xfmr_cap(get(rec, "s_max", nothing))
+            legs = count(v -> v.side == w.side, windings)
+            imax === nothing || add!(w, :current, imax, "i_max")
+            smax === nothing || add!(w, :power, smax / legs, "s_max")
+        end
+        return caps
+    end
+    for w in windings
+        field = w.side == "fr" ? "i_max_from" : "i_max_to"
+        v = get(x, field, nothing)
+        limit = v isa AbstractVector && w.k <= length(v) ? _xfmr_cap(v[w.k]) : nothing
+        limit === nothing || add!(w, :current, limit, field)
+    end
+    s = _xfmr_nameplate(x)
+    s === nothing && return caps
+    rated_side = subtype == "delta_wye" ? "to" : "fr"
+    coils = [w for w in windings if w.side == rated_side && w.coil !== nothing]
+    share = subtype in ("single_phase", "wye_delta", "delta_wye") ? s / length(coils) : s
+    foreach(w -> add!(w, :power, share, "s_rating"), coils)
+    if subtype == "center_tap"
+        foreach(w -> w.side == "to" && w.coil !== nothing && add!(w, :power, s / 2, "s_rating"), windings)
+    end
+    caps
+end
+
+# Whether a record the winding reader cannot read still declares a rating.
+_xfmr_declares_rating(x, subtype) = subtype == "n_winding" ?
+    any(w -> w isa AbstractDict && any(f -> _xfmr_cap(get(w, f, nothing)) !== nothing, ("i_max", "s_max")),
+        (ws = get(x, "windings", ()); ws isa AbstractVector ? ws : ())) :
+    _xfmr_nameplate(x) !== nothing || any(("i_max_from", "i_max_to")) do f
+        v = get(x, f, nothing)
+        v isa AbstractVector && any(e -> _xfmr_cap(e) !== nothing, v)
+    end
+
+# The record at the tap of the operating point. A tap is a decision when the
+# case gives it a range; its solved value is then part of the result. Returns
+# the record and, when that value is needed and missing, the reason.
+function _xfmr_at_solved_tap(x::Dict{String,Any}, subtype, rec)
+    value(v) = (t = _evidence(v); t > 0 ? t : nothing)
+    pinned(lo, hi) = lo == hi ? value(lo) : nothing
+    if subtype == "open_delta_regulator"
+        any(k -> _odr_ratio_coeff_bounds(x, k) !== nothing, 1:2) || return x, nothing
+        reported = get(rec, "tap_ratio", nothing)
+        taps = map(1:2) do k
+            _odr_ratio_coeff_bounds(x, k) === nothing && return _odr_entry(get(x, "tap_ratio", nothing), k, 1.0)
+            t = reported isa AbstractVector && k <= length(reported) ? value(reported[k]) : nothing
+            t !== nothing ? t : pinned((_odr_entry(x[f], k, nothing) for f in ("tap_ratio_min", "tap_ratio_max"))...)
+        end
+        any(isnothing, taps) && return x, "missing_transformer_tap"
+        return merge(x, Dict{String,Any}("tap_ratio" => collect(Float64, taps))), nothing
+    end
+    (subtype == "n_winding" || _xfmr_ratio_coeff_bounds(subtype, x) === nothing) && return x, nothing
+    key = subtype == "single_phase_autotransformer" ? "tap_ratio" : "tap"
+    t = value(get(rec, key, nothing))
+    t === nothing && (t = pinned(x[key * "_min"], x[key * "_max"]))
+    t === nothing && return x, "missing_transformer_tap"
+    merge(x, Dict{String,Any}(key => t)), nothing
+end
+
+const _XFMR_UNASSESSED_TEXT = Dict(
+    "transformer_needs_ideal_coupling" =>
+        "its leakage impedance is zero or too small for the voltages to determine a winding current",
+    "missing_transformer_tap" => "its tap is a decision of the OPF and the result does not report it",
+    "missing_voltage" => "the result has no voltage for one of its terminals",
+    "current_not_resolved" =>
+        "the loading is closer to the rating than the reported voltages can resolve, and no " *
+        "reported winding current settles it",
+    "transformer_record_unreadable" => "its winding equations cannot be read from the case")
+
+"""
+    _transformer_winding_states(net, result, tol) -> Vector{NamedTuple}
+
+Every winding of every transformer at the reported operating point, grouped
+per unit as `(id, subtype, x, reason, states)`. A state holds the `winding`,
+its recomputed `current` (A), the `rated` current (the one `i_max` applies
+to), the cancellation scale of each, the coil `voltage` (V) and the `reported`
+record. A quantity the reported voltages do not determine is NaN, and `reason`
+says why. `states` is `nothing` when the record is unreadable.
+"""
+function _transformer_winding_states(net, result)
+    units = NamedTuple[]
+    bus_res = _record(result, "bus"); xfmr_res = _record(result, "transformer")
+    labels = _xfmr_neutral_labels(net)
+    xfmrs = get(net, "transformer", Dict())
+    for (subtype, sub) in (xfmrs isa AbstractDict ? xfmrs : Dict())
+        sub isa AbstractDict || continue
+        for (tid, raw) in sub
+            raw isa AbstractDict || continue
+            id = string(tid); rec = _record(xfmr_res, id)
+            x = raw isa Dict{String,Any} ? raw : Dict{String,Any}(string(k) => v for (k, v) in raw)
+            # A malformed record is reported by the validation checks; here it
+            # leaves the unit unassessed and never stops the profile.
+            windings, reason = try
+                at_tap, tap_reason = _xfmr_at_solved_tap(x, subtype, rec)
+                _xfmr_windings(at_tap, subtype; neutral_labels=labels), tap_reason
+            catch err
+                err isa InterruptException && rethrow()
+                nothing, "transformer_record_unreadable"
+            end
+            if windings === nothing
+                push!(units, (; id, subtype, x, reason, states=nothing)); continue
+            end
+            if reason === nothing && any(w -> w.current === nothing, windings)
+                reason = "transformer_needs_ideal_coupling"
+            end
+            nan = complex(NaN, NaN)
+            states = map(windings) do w
+                voltage = w.coil === nothing ? nan : first(_vrow_eval(w.coil, bus_res))
+                excitation = first(_vrow_eval(w.excitation, bus_res))
+                current, scale = nan, NaN
+                rated, rated_scale = nan, NaN
+                if reason === nothing
+                    current, scale = _vrow_eval(w.current, bus_res)
+                    rated, rated_scale = _vrow_eval(_vrow_add!(copy(w.current), w.excitation), bus_res)
+                end
+                leaf = _record(_record(rec, w.side), string(w.k))
+                (; winding=w, voltage, excitation, current, scale, rated, rated_scale, reported=leaf)
+            end
+            if reason === nothing && any(s -> !isfinite(s.current), states)
+                reason = "missing_voltage"
+            end
+            push!(units, (; id, subtype, x, reason, states))
+        end
+    end
+    units
+end
+
+_xfmr_reported_current(leaf) = _resid_complex(leaf, "cr", "ci")
+# The magnitude alone, for a record without the rectangular current.
+function _xfmr_reported_magnitude(leaf)
+    i = _xfmr_reported_current(leaf)
+    isfinite(i) ? abs(i) : _evidence(get(leaf, "cm", nothing))
+end
+
+# Reported winding currents against the winding equations. The slots are
+# counted from the case, so a winding the result leaves out is missing evidence.
+function _transformer_current_residuals(units, findings, tol)
+    rtol = tol["branch_current_rtol"]; atol = tol["branch_current_abs"]
+    cap = tol["current_residual_max_A"]
+    rows = Dict{String,Any}[]
+    unassessed = Dict{String,Int}()
+    n_total = 0
+    for unit in units
+        if unit.states === nothing
+            n_total += 1; _count!(unassessed, unit.reason); continue
+        end
+        for s in unit.states
+            n_total += 1
+            reported = _xfmr_reported_current(s.reported)
+            magnitude = _xfmr_reported_magnitude(s.reported)
+            if !isfinite(s.current)
+                _count!(unassessed, something(unit.reason, "missing_voltage")); continue
+            elseif !isfinite(magnitude)
+                _count!(unassessed, "missing_winding_current"); continue
+            end
+            residual = isfinite(reported) ? abs(reported - s.current) : abs(magnitude - abs(s.current))
+            w = s.winding; scale = s.scale + magnitude
+            push!(rows, _resid_row("transformer '$(unit.id)' winding $(w.side)/$(w.k)",
+                Dict{String,Any}("transformer" => unit.id, "side" => w.side, "winding" => w.k),
+                residual, "A", scale, _resid_tolerance(atol, rtol, scale, cap)))
+        end
+    end
+    summary = _residual_summary(rows, n_total, unassessed, "A", rtol, atol,
+                                _CURRENT_TOLERANCE_DEFINITION; cap)
+    _residual_finding!(findings, "E.SOL.BRANCH_CURRENT_RESIDUAL", summary, "transformer winding currents",
+        "the reported winding current differs from the current recomputed from the case " *
+        "impedances and the reported voltages.")
+    return summary
+end
+
+# The reported coil power `s` against |U|·|I| of the reported winding current,
+# and the reported cap `s_max` against the rating of the case. Only a result
+# that carries the annotations has such rows; `add!` receives each one.
+function _transformer_annotation_rows!(add!, unit)
+    unit.states === nothing && return
+    caps = _xfmr_winding_caps(unit.x, unit.subtype, [s.winding for s in unit.states])
+    for s in unit.states
+        w = s.winding
+        w.coil === nothing && continue
+        where = "transformer '$(unit.id)' winding $(w.side)/$(w.k)"
+        reported = _evidence(get(s.reported, "s", nothing))
+        computed = abs(s.voltage) * _xfmr_reported_magnitude(s.reported)
+        isfinite(reported) && add!("$where coil power", w, reported, computed)
+        reported = _evidence(get(s.reported, "s_max", nothing))
+        c = findfirst(c -> c.quantity === :power && c.winding === w, caps)
+        isfinite(reported) && c !== nothing && add!("$where power cap", w, reported, caps[c].limit)
+    end
+end
+
+"""
+    _transformer_rating_checks(units, tol, bound_status) -> Vector{NamedTuple}
+
+Compare each rating of the case with the loading of its winding, as
+`(unit, cap, value, basis, status, reason)` with `status` `:within`,
+`:active`, `:violated` or `:unassessed`.
+
+The loading is the recomputed current, or the coil voltage times it. The
+voltages fix a current only to the tolerance of the winding current check; when
+that interval straddles the acceptance limit, the reported winding current
+decides if it satisfies the winding equation. When the voltages do not
+determine the current at all, a reported loading above the rating is a
+violation, and one below it is not evidence of compliance: the rating stays
+unassessed.
+"""
+function _transformer_rating_checks(units, tol, bound_status)
+    out = NamedTuple[]
+    resolution(scale) = _resid_tolerance(tol["branch_current_abs"], tol["branch_current_rtol"],
+                                         scale, tol["current_residual_max_A"])
+    status(value, limit) = ((viol, act) = bound_status(value, nothing, limit);
+                            viol ? :violated : act ? :active : :within)
+    for unit in units
+        if unit.states === nothing
+            _xfmr_declares_rating(unit.x, unit.subtype) && push!(out, (; unit, cap=nothing,
+                value=NaN, basis="none", status=:unassessed, reason=unit.reason))
+            continue
+        end
+        for cap in _xfmr_winding_caps(unit.x, unit.subtype, [s.winding for s in unit.states])
+            s = unit.states[findfirst(s -> s.winding === cap.winding, unit.states)]
+            power = cap.quantity === :power
+            scale = power ? abs(s.voltage) : 1.0
+            value = power ? scale * abs(s.current) : abs(s.rated)
+            u = scale * resolution(power ? s.scale : s.rated_scale)
+            # The same loading from the reported winding current.
+            reported_i = _xfmr_reported_current(s.reported)
+            reported = power ? scale * _xfmr_reported_magnitude(s.reported) :
+                iszero(s.excitation) ? _xfmr_reported_magnitude(s.reported) : abs(reported_i + s.excitation)
+            power && !isfinite(reported) && (reported = _evidence(get(s.reported, "s", nothing)))
+            add!(value, basis, status, reason=nothing) = push!(out, (; unit, cap, value, basis, status, reason))
+            if isfinite(value)
+                if status(max(value - u, 0.0), cap.limit) === :violated
+                    add!(value, "recomputed", :violated)
+                elseif status(value + u, cap.limit) !== :violated
+                    add!(value, "recomputed", status(value, cap.limit))
+                elseif isfinite(reported) && abs(reported - value) <= u
+                    add!(reported, "reported", status(reported, cap.limit))
+                else
+                    add!(value, "recomputed", :unassessed, "current_not_resolved")
+                end
+            elseif isfinite(reported) && status(reported, cap.limit) === :violated
+                add!(reported, "reported", :violated)
+            else
+                add!(reported, "none", :unassessed, something(unit.reason, "missing_voltage"))
+            end
+        end
+    end
+    out
+end

@@ -167,14 +167,14 @@ const _SOL_EQUATION_CHECKS = (
     ("ideal_connections", "ideal_connections", "ideal connections"),
     ("open_switches", "open_switches", "open switch conductors"),
     ("line_end_currents", "line_currents", "line end currents"),
+    ("transformer_winding_currents", "transformer_currents", "transformer winding currents"),
     ("device_power", "device_power", "device coil powers"),
 )
 
 const _SOL_OBJECTIVE_CODES = ("E.SOL.OBJECTIVE_MISMATCH",)
 
 # Dimensions no check of this report covers.
-const _SOL_NOT_COVERED = ["reported_transformer_winding_currents",
-    "independent_loss_reconstruction", "complete_limit_coverage",
+const _SOL_NOT_COVERED = ["independent_loss_reconstruction", "complete_limit_coverage",
     "stationarity", "global_optimality"]
 
 function _check_record(id, category; applicability="applicable", outcome, reason=nothing,
@@ -220,6 +220,7 @@ const _EQUATION_CODES = Dict("terminal_kcl" => "E.SOL.KCL_RESIDUAL",
     "ideal_connections" => "E.SOL.CONNECTION_VOLTAGE_RESIDUAL",
     "open_switches" => "E.SOL.OPEN_SWITCH_CURRENT",
     "line_end_currents" => "E.SOL.BRANCH_CURRENT_RESIDUAL",
+    "transformer_winding_currents" => "E.SOL.BRANCH_CURRENT_RESIDUAL",
     "device_power" => "E.SOL.DEVICE_POWER_RESIDUAL")
 
 """
