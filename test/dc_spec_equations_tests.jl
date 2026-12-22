@@ -12,6 +12,9 @@ const _DC_TOL = SOLVER_TIGHT
 # measure the solver can reach.
 const _DC_TOL_LAW = SOLVER_TIGHT_HINGE
 const _DC_SOLVED = SOLVED_STATUSES
+# Watts. A loss is a voltage difference (solved to about 1e-8 of 800 V) times the
+# 10 A conductor current.
+const _DC_LOSS_ATOL = 1e-4
 
 # `n` single-phase AC feeders f1..fn, each a 230 V source on a grounded neutral.
 function _dc_net(n; cost=fill(1.0, n))
@@ -456,6 +459,69 @@ end
             r = _dc_opf(net)
             @test r["termination_status"] in _DC_SOLVED
             @test _dc_u(r, "A", "m") == 0.0
+        end
+    end
+
+    @testset "conductor and grounding resistance: every finite value, nothing else" begin
+        # An 800 V master at A feeds a constant-power load at B through one
+        # conductor, with earth return. The load voltage solves
+        # U² − E·U + R·P = 0; the root near E is the operating point.
+        E, P = 800.0, 8000.0
+        closed(R) = (E + sqrt(E^2 - 4 * R * P)) / 2
+        single() = Dict{String,Any}("terminal_names" => ["p"],
+            "pole" => Dict{String,Any}("p" => "POSITIVE"), "v_dc_nom" => [E])
+        function feeder(r)
+            net = _dc_net(1)
+            net["dc_bus"]["A"] = single(); net["dc_bus"]["B"] = single()
+            net["dc_branch"]["ln"] = _dc_branch("A", "B", ["p"], r)
+            net["dc_load"]["ld"] = Dict{String,Any}("dc_bus" => "B",
+                "terminal_map" => ["p"], "p" => P)
+            net["ibr"]["c1"] = _dc_converter(1, "A", ["p"]; dc_control="V", dc_v_set=E)
+            net
+        end
+        solve(net, per_unit) = solve_opf(net; per_unit, solver_options=_DC_TOL)
+        codes(net, r) = Set(f.code for f in profile_solution(net, r).findings)
+        for R in (0.5, 0.0, -0.5), per_unit in (false, true)
+            net = feeder([R])
+            r = solve(net, per_unit)
+            @test r["termination_status"] in _DC_SOLVED
+            U = closed(R)
+            @test _dc_u(r, "B", "p") ≈ U
+            @test _dc_i(r, "ln", 1) ≈ P / U
+            # A negative resistance generates: its loss is negative.
+            loss = R * (P / U)^2
+            @test r["losses"]["p_loss_dc"] ≈ loss atol=_DC_LOSS_ATOL
+            @test isdisjoint(codes(net, r), ("E.SOL.DC_OHM_RESIDUAL",
+                "E.SOL.DC_LOSS_SHARE_MISMATCH", "E.SOL.POWER_BALANCE"))
+        end
+
+        # No value, no conductor model: refused in both unit modes.
+        missing_r = feeder([0.5]); delete!(missing_r["dc_branch"]["ln"], "r")
+        for net in (missing_r, feeder(Float64[]), feeder([0.5, 0.5]), feeder([NaN]),
+                    feeder([Inf]), feeder(Any[nothing])), per_unit in (false, true)
+            @test_throws ArgumentError solve(net, per_unit)
+        end
+        # Two conductors with one unresolved resistance are not a loop of ideal
+        # conductors: the case is refused for the missing value.
+        @test isempty(BMOPFTools._dc_ideal_loops(missing_r))
+
+        # A negative conductor is not ideal, so two in parallel are no loop.
+        parallel = feeder([-0.5])
+        parallel["dc_branch"]["ln2"] = _dc_branch("A", "B", ["p"], [-0.5])
+        @test isempty(BMOPFTools._dc_ideal_loops(parallel))
+        @test _dc_u(solve(parallel, true), "B", "p") ≈ closed(-0.25)
+
+        # A negative grounding resistance is Ohm's law too, not a perfect ground:
+        # it adds U/R to the current balance at B, which gives
+        # U²(1 + R/Rg) − E·U + R·P = 0.
+        R, Rg = 0.5, -100.0
+        a = 1 + R / Rg
+        for per_unit in (false, true)
+            net = feeder([R])
+            net["dc_grounding"]["g"] = Dict{String,Any}("dc_bus" => "B",
+                "terminal" => "p", "r" => Rg)
+            @test _dc_u(solve(net, per_unit), "B", "p") ≈
+                (E + sqrt(E^2 - 4 * a * R * P)) / (2a)
         end
     end
 
