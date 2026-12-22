@@ -426,6 +426,109 @@ end
     @test occursin("l1", md)
 end
 
+# ── T12a: thermal table rows (#826) ───────────────────────────────────────────
+
+# Rows of the "Thermal Limits" table, and the thermal line of "Bound status" as
+# (violated, active).
+function _sol_md_thermal_rows(md)
+    section = match(r"^## \d+\. Thermal Limits\n(.*?)(?=^## |\z)"ms, md)
+    section === nothing && return String[]
+    filter(l -> startswith(l, "| ") && !startswith(l, "| Sev"),
+           String.(split(section.captures[1], '\n')))
+end
+_sol_md_thermal_counts(md) =
+    Tuple(parse.(Int, match(r"^\| Thermal +\| (\d+) \| (\d+) \|$"m, md).captures))
+
+@testset "SOL — thermal table rows (#826)" begin
+    # The linecode rates every conductor of l1 at 200 A.
+    function set_current!(result, side, amps)
+        r = result["line"]["l1"]["a"]
+        r["cr_$side"] = amps; r["ci_$side"] = 0.0; r["cm_$side"] = abs(amps)
+    end
+    render(net, result) = sprint(io -> render_solution(profile_solution(net, result), io))
+
+    # Both ends near the limit: one row per end, each with its own current.
+    net = _base_net(); result = _base_result()
+    set_current!(result, "fr", 199.5); set_current!(result, "to", -199.0)
+    md = render(net, result)
+    @test _sol_md_thermal_rows(md) == [
+        "| I | line | `l1` | `a` | from | I | 199.5 A | 200.0 A |",
+        "| I | line | `l1` | `a` | to | I | 199.0 A | 200.0 A |"]
+    @test _sol_md_thermal_counts(md) == (0, 2)
+
+    # One end past the limit and the other near it: the severities differ.
+    set_current!(result, "fr", 250.0)
+    md = render(net, result)
+    @test _sol_md_thermal_rows(md) == [
+        "| **E** | line | `l1` | `a` | from | I | 250.0 A | 200.0 A |",
+        "| I | line | `l1` | `a` | to | I | 199.0 A | 200.0 A |"]
+    @test _sol_md_thermal_counts(md) == (1, 1)
+
+    # Only the to end past the limit.
+    result = _base_result(); set_current!(result, "to", -250.0)
+    md = render(net, result)
+    @test _sol_md_thermal_rows(md) ==
+        ["| **E** | line | `l1` | `a` | to | I | 250.0 A | 200.0 A |"]
+    @test _sol_md_thermal_counts(md) == (1, 0)
+
+    # No limit reached: no table.
+    @test isempty(_sol_md_thermal_rows(render(_base_net(), _base_result())))
+
+    # The to end is named by its own terminal when the line relabels it.
+    net = _base_net(); result = _base_result()
+    net["bus"]["b1"]["terminal_names"] = ["x", "b", "c", "n"]
+    net["line"]["l1"]["terminal_map_to"] = ["x", "b", "c", "n"]
+    result["bus"]["b1"]["x"] = pop!(result["bus"]["b1"], "a")
+    set_current!(result, "to", -250.0)
+    @test _sol_md_thermal_rows(render(net, result)) ==
+        ["| **E** | line | `l1` | `x` | to | I | 250.0 A | 200.0 A |"]
+
+    # Line s_max: |S| = 230 V · 5 A = 1.15 kVA at both ends.
+    net = _base_net()
+    net["line"]["l1"]["s_max"] = [100.0, 1e9, 1e9, 1e9]
+    md = render(net, _base_result())
+    @test _sol_md_thermal_rows(md) == [
+        "| **E** | line | `l1` | `a` | from | \\|S\\| | 1.15 kVA | 100.0 VA |",
+        "| **E** | line | `l1` | `a` | to | \\|S\\| | 1.15 kVA | 100.0 VA |"]
+    @test _sol_md_thermal_counts(md) == (2, 0)
+
+    # A switch has one current, so no end. |S| = 230 V · 12 A = 2.76 kVA.
+    net = _base_net(); result = _base_result()
+    net["switch"] = Dict{String,Any}("sw1" => Dict{String,Any}(
+        "bus_from" => "sourcebus", "bus_to" => "b1", "terminal_map_from" => ["a"],
+        "terminal_map_to" => ["a"], "i_max" => [10.0], "s_max" => [1000.0]))
+    result["switch"] = Dict{String,Any}("sw1" => Dict{String,Any}(
+        "a" => Dict{String,Any}("cr" => 12.0, "ci" => 0.0, "cm" => 12.0)))
+    md = render(net, result)
+    @test _sol_md_thermal_rows(md) == [
+        "| **E** | switch | `sw1` | `a` | — | I | 12.0 A | 10.0 A |",
+        "| **E** | switch | `sw1` | `a` | — | \\|S\\| | 2.76 kVA | 1.0 kVA |"]
+    @test _sol_md_thermal_counts(md) == (2, 0)
+
+    # Transformer winding currents, with a coil |S| finding that the table
+    # leaves to Transformer Coil Loading but the count includes.
+    net = _base_net(); result = _base_result()
+    net["transformer"] = Dict{String,Any}("single_phase" => Dict{String,Any}(
+        "t1" => Dict{String,Any}("bus_from" => "sourcebus", "bus_to" => "b1",
+            "terminal_map_from" => ["a", "n"], "terminal_map_to" => ["a", "n"],
+            "i_max_from" => [10.0], "i_max_to" => [10.0])))
+    winding(amps) = Dict{String,Any}("1" => Dict{String,Any}("cm" => amps))
+    result["transformer"] = Dict{String,Any}("t1" => Dict{String,Any}(
+        "fr" => winding(12.0), "to" => winding(9.95)))
+    rows = ["| **E** | transformer | `t1` | winding 1 | from | I | 12.0 A | 10.0 A |",
+            "| I | transformer | `t1` | winding 1 | to | I | 9.95 A | 10.0 A |"]
+    md = render(net, result)
+    @test _sol_md_thermal_rows(md) == rows
+    @test _sol_md_thermal_counts(md) == (1, 1)
+    @test !occursin("coil apparent-power finding(s)", md)
+
+    merge!(result["transformer"]["t1"]["fr"]["1"], Dict("s" => 2500.0, "s_max" => 2000.0))
+    md = render(net, result)
+    @test _sol_md_thermal_rows(md) == rows
+    @test _sol_md_thermal_counts(md) == (2, 1)
+    @test occursin("also include 1 transformer coil apparent-power finding(s)", md)
+end
+
 # ── T12b: units, numbering, severity labels and title (#827) ──────────────────
 
 # Numbers of the numbered "## n. Title" headings, in document order.
