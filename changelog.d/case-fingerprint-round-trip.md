@@ -3,3 +3,4 @@
 - A bus whose `neutral_terminal` differs from the neutral its terminal names and roles give now has its own fingerprint. The field changes the solution but was left out of the hash, so a result could bind to a case with another neutral.
 - A supplied global bound is used only when its result is bound to the profiled case. Before, a result that recorded no fingerprint method was reported as `unbound` while its bound passed the `case_identity` check.
 - `BMOPFTools.case_sha256` throws an `ArgumentError` for a dict with two keys that are written as the same JSON key, such as `:a` and `"a"`. Which value a reader gets back depends on the iteration order.
+- `solve_opf`, `solve_pf` and `solve_multiperiod_opf` take the case fingerprint before the solver starts, so a case that cannot be hashed fails without losing a solution.
