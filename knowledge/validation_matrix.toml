@@ -572,11 +572,9 @@ observable = "phase voltage magnitude OpenDSS solves with the loads disabled, ov
 unit = "1"
 threshold = "within 5e-3 of 1 (NO_LOAD_NOMINAL_RTOL)"
 origin = "recomputed_live"
-claim = "distinguishes"
+claim = "agrees"
 execution = "ci"
 reference = "OpenDSS, through OpenDSSDirect.jl: Circuit.AllBusVolts() after a snapshot power flow"
-alternative = "the raw ratio of the winding voltages, which misses the per-conductor base by √3"
-rejects_alternative = true
 shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss."
 
 [[row.evidence]]
