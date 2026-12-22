@@ -811,8 +811,8 @@ end
 # ── collapse_closed_switches ───────────────────────────────────────────────────
 #
 # Specified as a repeated walk over the switches in collection order: log each
-# conflicting switch the walk passes (on every walk; there is no once-only
-# guard), collapse the first collapsible one, redirect every reference to the
+# conflicting switch the walk passes (on every walk, except
+# `MERGE_CONFLICT_PARALLEL`, logged once per switch), collapse the first collapsible one, redirect every reference to the
 # absorbed bus, and start again. `_ordered_walk!` reproduces that exactly. A
 # collapse changes only the two merged buses (their terminals and bounds, and
 # which elements and sources reference them), so only the switches at those
@@ -897,7 +897,8 @@ end
 #   * A line or closed switch that the switch does not short conductor by
 #     conductor (a cross-phase tie) would be a real coupling between two
 #     terminals of the merged bus.
-#   * A line with a negative or non-finite length has no defined shunt.
+#   * A line whose `length` is not a finite nonnegative number has no defined
+#     shunt.
 function _parallel_conflict(net, sid, sw, b_fr, b_to, cs::_CollapseState)
     out = Tuple{String,String,String}[]
     for (component, _, id) in _spanning(cs.branches_at, b_fr, b_to)
@@ -909,7 +910,7 @@ function _parallel_conflict(net, sid, sw, b_fr, b_to, cs::_CollapseState)
         len = get(l, "length", nothing)
         if !_shorted_by(sw, l)
             push!(out, (component, id, "terminal_map"))
-        elseif len isa Number && !(isfinite(len) && len >= 0)
+        elseif haskey(l, "length") && !(len isa Real && isfinite(len) && len >= 0)
             push!(out, (component, id, "length"))
         end
     end
@@ -941,14 +942,14 @@ end
 # carries is the collapsed switch's own current, shared between the two. The
 # line's π-shunts are not shorted: both now sit at the merged bus, so their sum
 # is kept as a bus shunt.
-function _remove_shorted_branch!(net, sid, component, id, b_fr, b_to)
+function _remove_shorted_branch!(net, cs::_CollapseState, sid, component, id, b_fr, b_to)
     branch = pop!(net[component], id)
     detail = Dict{String,Any}("collapsed_switch" => sid, "bus_from" => b_fr,
                               "bus_to_absorbed" => b_to)
     limits = _thermal_limits(net, branch)
     note = ""
     if component == "line"
-        shunt_id = _restamp_line_shunt!(net, id, branch, b_fr)
+        shunt_id = _restamp_line_shunt!(net, cs, id, branch, b_fr)
         if shunt_id !== nothing
             detail["shunt_id"] = shunt_id
             note *= " Its π-shunt admittance is kept as shunt $shunt_id at bus $b_fr."
@@ -959,7 +960,8 @@ function _remove_shorted_branch!(net, sid, component, id, b_fr, b_to)
         for k in ("va_diff_min", "va_diff_max")
             haskey(branch, k) && (limits[k] = deepcopy(branch[k]))
         end
-        # Without a shunt the line's current is zero and its rating is inert.
+        # Without a shunt the line's current is zero and its rating is inert; the
+        # angle difference is zero either way.
         could_bind = angle_binds ||
             (shunt_id !== nothing && any(k -> haskey(limits, k), ("i_max", "s_max")))
     else
@@ -971,7 +973,7 @@ function _remove_shorted_branch!(net, sid, component, id, b_fr, b_to)
         detail["dropped_limits"] = limits
         note *= " Its limits ($(join(sort!(collect(keys(limits))), ", "))) are dropped with it" *
             (could_bind ? " and could have bound: the feasible set may change." :
-                          "; they could not bind, since it carries no current.")
+                          "; they could not bind while the switch shorts it.")
     end
     _simlog!(net, "collapse_closed_switches", "PARALLEL_BRANCH_REMOVED",
         could_bind ? "warning" : "info", component, id,
@@ -983,7 +985,7 @@ end
 # Add the sum of a line's from- and to-side π-shunts to `bus` as a shunt, read
 # as `ybus_passive` reads them. Returns the new shunt's id, or nothing when the
 # line has no nonzero shunt.
-function _restamp_line_shunt!(net, lid, line, bus)
+function _restamp_line_shunt!(net, cs::_CollapseState, lid, line, bus)
     tmap = string.(line["terminal_map_from"])
     n = length(tmap)
     Y = zeros(ComplexF64, n, n)
@@ -1002,6 +1004,9 @@ function _restamp_line_shunt!(net, lid, line, bus)
         shunt["B_$(i)_$(j)"] = imag(Y[i, j])
     end
     shunts[id] = shunt
+    # Later collapses redirect through the index, once it exists.
+    cs.refs === nothing ||
+        push!(get!(() -> Tuple{Any,String}[], cs.refs, bus), (shunt, "bus"))
     id
 end
 
@@ -1284,11 +1289,11 @@ function _collapse_switch!(net, sid, _, cs::_CollapseState)
     shorted_lines = _spanning(cs.branches_at, b_fr, b_to)
     shorted_switches = filter!(!=(sid), _spanning(cs.switches_at, b_fr, b_to))
     for key in shorted_lines
-        _remove_shorted_branch!(net, sid, "line", key[3], b_fr, b_to)
+        _remove_shorted_branch!(net, cs, sid, "line", key[3], b_fr, b_to)
         delete!(cs.branches_at[b_fr], key); delete!(cs.branches_at[b_to], key)
     end
     for id in shorted_switches
-        _remove_shorted_branch!(net, sid, "switch", id, b_fr, b_to)
+        _remove_shorted_branch!(net, cs, sid, "switch", id, b_fr, b_to)
     end
 
     _redirect_bus_indexed!(net, cs, b_to, b_fr)
@@ -1435,14 +1440,16 @@ Collapse is blocked — and a warning logged — when:
 - the switch is a self-loop: code `MERGE_CONFLICT_TERMINALS`
 - a transformer of any subtype has terminals on both buses (a regulator with a
   closed bypass switch, for example), or a line or closed switch between them
-  joins different terminal names: code `MERGE_CONFLICT_PARALLEL`. The switch
-  stays in the case as an explicit branch.
+  joins different terminal names, or such a line's `length` is not a finite
+  nonnegative number: code `MERGE_CONFLICT_PARALLEL`. The switch stays in the
+  case as an explicit branch.
 
 Successful collapses emit `SWITCH_COLLAPSED` (info).
 
-A line or second switch in parallel with the collapsed switch, conductor by
-conductor, has equal voltages at its two ends and is removed with
-`PARALLEL_BRANCH_REMOVED`. A line's π-shunts are kept: their sum becomes a shunt
+A line or second closed switch in parallel with the collapsed switch, conductor
+by conductor, has equal voltages at its two ends and is removed with
+`PARALLEL_BRANCH_REMOVED`. So is an open switch in parallel with it, which
+carries no current. A line's π-shunts are kept: their sum becomes a shunt
 at the surviving bus, named in the entry's `shunt_id`. The branch's limits are
 lost and listed in `dropped_limits`; the entry is a warning when one of them
 could bind (a line with charging current, a closed rated switch), and info

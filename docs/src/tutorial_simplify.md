@@ -103,7 +103,7 @@ isempty(log1) ? println("no closed switch elements collapsed") :
                 println(log1[1]["message"])
 ```
 
-A line or second switch in parallel with a collapsed switch is shorted by it,
+A line or second switch (closed or open) in parallel with a collapsed switch is shorted by it,
 so the pass removes it, keeps a line's shunt admittance as a bus shunt, and
 logs `PARALLEL_BRANCH_REMOVED`. A transformer in parallel with a closed switch,
 such as a bypassed regulator, blocks the collapse instead

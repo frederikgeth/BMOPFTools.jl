@@ -1240,11 +1240,32 @@ end
             sid = e["detail"]["shunt_id"]
             @test sid != "l2_shunt" && red["shunt"]["l2_shunt"]["G_1_1"] == 1e-3   # no clash
             @test red["shunt"][sid]["bus"] == "m"
+            # By hand, for the 50 m line: (3 + 5) µS/m of B on conductor 1.
+            get(l2, "length", 0.0) == 50.0 && l2["linecode"] == "lcp" &&
+                @test red["shunt"][sid]["B_1_1"] ≈ 8e-6 * 50.0 rtol=RTOL_IDENTITY
             @test _same_ybus(net, red)
             without = deepcopy(red); delete!(without["shunt"], sid)
             @test !_same_ybus(net, without)             # the comparison sees the shunt
             @test isempty(_self_loops(red))
         end
+    end
+end
+
+@testset "collapse_closed_switches — kept shunt follows later collapses (#889)" begin
+    # x =sa= y, b =sb= c, a =sc= b, a —up— x, and a shunted tie b — c. The shunt
+    # lands on b, which another collapse absorbs. The walk order follows the
+    # Dict's hash order, so every assignment of switch names is tried.
+    ends = [("x", "y"), ("b", "c"), ("a", "b")]
+    for p in ([1,2,3], [1,3,2], [2,1,3], [2,3,1], [3,1,2], [3,2,1])
+        net = _parallel_case(linecode=Dict{String,Any}("B_from_1_1" => 3e-6, "B_to_1_1" => 5e-6))
+        net["bus"] = Dict{String,Any}(b => _bus() for b in ("a", "b", "c", "x", "y"))
+        net["line"] = Dict{String,Any}("up" => _line("a", "x"), "tie" => _line("b", "c"; lc="lcp"))
+        net["switch"] = Dict{String,Any}("s$k" => _switch(ends[p[k]]...) for k in 1:3)
+        net["voltage_source"]["vs"]["bus"] = "x"; net["load"]["ld"]["bus"] = "c"
+        red = collapse_closed_switches(net)
+        @test isempty(red["switch"])
+        @test only(values(red["shunt"]))["bus"] in keys(red["bus"])
+        @test _same_ybus(net, red)
     end
 end
 
@@ -1313,13 +1334,14 @@ end
     for (case, id, reason) in (
             (_parallel_case(lines=Dict{String,Any}("l2" => crossed)), "l2", "terminal_map"),
             (_parallel_case(lines=Dict{String,Any}("l2" => _line("m", "e"; len=-1.0))), "l2", "length"),
+            (_parallel_case(lines=Dict{String,Any}("l2" => _line("m", "e"; len="10"))), "l2", "length"),
             (_parallel_case(switches=Dict{String,Any}("sw2" => crossed_sw)), "sw2", "terminal_map"))
         red = collapse_closed_switches(case)
         @test haskey(red["switch"], "sw") && haskey(red["bus"], "e")
         e = only(_entries(red, "MERGE_CONFLICT_PARALLEL"))
         @test only(e["detail"]["parallel"])["element_id"] == id
         @test only(e["detail"]["parallel"])["reason"] == reason
-        @test isempty(_self_loops(red))
+        @test red["line"] == case["line"] && red["switch"] == case["switch"]
     end
 end
 
@@ -1376,6 +1398,7 @@ end
         red = f(case)
         @test issubset(ends(red), ends(case))
         @test issubset(_self_loops(red), _self_loops(case))
+        @test all(sh -> haskey(red["bus"], sh["bus"]), values(get(red, "shunt", Dict())))
         removed += length(_entries(red, "PARALLEL_BRANCH_REMOVED"))
         blocked += length(_entries(red, "MERGE_CONFLICT_PARALLEL"))
     end
