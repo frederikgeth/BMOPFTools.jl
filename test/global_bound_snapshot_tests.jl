@@ -5,7 +5,8 @@
 # interval arithmetic, or from the case data (voltage caps), never from the
 # code under test.
 
-using JuMP
+using JuMP, Random
+using LinearAlgebra: Diagonal
 using SparseArrays: nonzeroinds, nonzeros, findnz, spzeros, sparse
 
 const _GBX = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
@@ -839,4 +840,83 @@ end
     # Bound from the content: 4000 rows of 2 monomials and a few hundred bytes
     # of identity each, far below one n-length pointer array per row.
     @test Base.summarysize(snap.rows) < 4000 * 8 * (n + 1) ÷ 20
+end
+
+@testset "Global bound box: exact sum of squares of sparse forms" begin
+    # Small integer forms, for which positive semidefiniteness is decided
+    # exactly by the principal minors (all of them nonnegative), and the
+    # decomposition is checked by expanding it in rational arithmetic.
+    rng = Random.MersenneTwister(20261224)
+    Rq = Rational{BigInt}
+    # Determinant by Laplace expansion along the first row.
+    det(A, rows, cols) = isempty(rows) ? 1 :
+        sum((-1)^(c + 1) * A[rows[1], cols[c]] *
+            det(A, rows[2:end], cols[setdiff(1:end, c)]) for c in eachindex(cols))
+    outcomes = Dict(true => 0, false => 0)
+    for _ in 1:300
+        k = rand(rng, 1:5)
+        # A Gram matrix of sparse integer vectors, sometimes shifted down.
+        G = rand(rng, [-1, 0, 0, 0, 1, 2], rand(rng, 1:k), k)
+        C = G' * G
+        rand(rng, Bool) && (C -= Matrix(Diagonal(rand(rng, [0, 0, 1], k))))
+        subsets = ([i for i in 1:k if isodd(s >> (i - 1))] for s in 1:(2^k - 1))
+        psd = all(S -> det(C, S, S) >= 0, subsets)
+        outcomes[psd] += 1
+        # Stored form: monomial coefficients in the upper triangle.
+        vars = sort!(Random.shuffle(rng, 1:9)[1:k])
+        Q = spzeros(9, 9)
+        for i in 1:k, j in i:k
+            C[i, j] == 0 || (Q[vars[i], vars[j]] = i == j ? C[i, i] : 2 * C[i, j])
+        end
+        ds, Ls = _GBX._exact_sos(Q, vars)
+        if psd
+            @test all(>(0), ds)
+            back = zeros(Rq, k, k)
+            for (d, L) in zip(ds, Ls)
+                back += d * L * L'
+            end
+            @test back == C
+        else
+            @test ds === nothing && Ls === :not_psd
+        end
+    end
+    @test min(outcomes[true], outcomes[false]) > 50
+end
+
+@testset "Global bound box: propagation reaches rows whose bounds move later" begin
+    # x₁ ∈ [0, 1] and xᵢ₊₁ = xᵢ + 1, with the rows stored from the last to the
+    # first: each sweep moves one more variable, so a row has to be evaluated
+    # again long after its first evaluation. Exact box: xᵢ ∈ [i − 1, i].
+    n = 20
+    m = Model()
+    @variable(m, x[1:n])
+    set_lower_bound(x[1], 0.0); set_upper_bound(x[1], 1.0)
+    for i in (n - 1):-1:1
+        @constraint(m, x[i+1] - x[i] == 1)
+    end
+    snap = _GBX._qcqp_snapshot(m)
+    for exact in (false, true)
+        box = _GBX._qcqp_box(snap; exact)
+        for i in 1:n
+            j = _gb_idx(snap, x[i])
+            @test _gb_close_outside(box.lo[j], box.hi[j], i - 1.0, Float64(i))
+        end
+        # One sweep per link, and the last one that finds nothing to move.
+        @test box.sweeps == n
+    end
+
+    # A box that only the quadratic row with a linear part can give, after
+    # the first propagation: x² + y ≤ 4 with y = w ∈ [0, 1] gives |x| ≤ 2,
+    # and then z = x + 1 ∈ [−1, 3] through a row already evaluated.
+    m = Model()
+    @variable(m, z); @variable(m, x); @variable(m, y); @variable(m, 0 <= w <= 1)
+    @constraint(m, z - x == 1)
+    @constraint(m, y - w == 0)
+    @constraint(m, x^2 + y <= 4)
+    snap = _GBX._qcqp_snapshot(m)
+    for exact in (false, true)
+        box = _GBX._qcqp_box(snap; exact)
+        j = _gb_idx(snap, z)
+        @test _gb_close_outside(box.lo[j], box.hi[j], -1.0, 3.0)
+    end
 end

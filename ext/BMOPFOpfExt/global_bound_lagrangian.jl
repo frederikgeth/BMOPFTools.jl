@@ -814,6 +814,7 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
     oversized = method === :verified && length(snap.variables) > max_variables
     box = oversized ? nothing : _qcqp_box(snap; exact=method === :verified)
     t_box = time() - t1
+    t2 = time()
     res = oversized ? _qcqp_verified_lower_bound(snap; box=_QcqpBox(Float64[], Float64[],
                           String[], String[], BitVector(), NamedTuple[], Dict{Symbol,Int}(), 0),
                           multipliers=multipliers, max_variables=max_variables) :
@@ -824,6 +825,9 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
         _qcqp_lower_bound(snap; box=box, multipliers=multipliers,
                           dense_limit=dense_limit, max_basic_size=max_basic_size,
                           max_workspace_bytes=max_workspace_bytes, full_space=full_space)
+    # Timed here and not taken from `res.seconds`, which covers only the stage
+    # that produced `res`: the basis stage and the full-space stage may both run.
+    t_bound = time() - t2
     rigor = method === :verified ? :verified : :estimate
     model = ctx.model
     findings = BMOPFTools.Finding[]
@@ -915,7 +919,7 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
         provenance["objective_value"], gap, rel, res.min_reduced_eigenvalue,
         res.terms, diagnostics, findings, provenance,
         Dict{String,Float64}("snapshot" => t_snap, "box" => t_box,
-                             "bound" => res.seconds, "total" => time() - t0))
+                             "bound" => t_bound, "total" => time() - t0))
 end
 
 # Componentwise bound on |e| for B e = rhs with |rhs| ≤ s, from a sparse LU
