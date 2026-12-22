@@ -462,7 +462,7 @@ _sol_md_section_numbers(md) =
 
     # Reactive quantities are in var, never W or kW followed by "var".
     @test !occursin(r"W var", md)
-    @test occursin("| Total network losses (Q) | 7.655 kvar |", md)
+    @test occursin("| Branch losses (Q) | 7.655 kvar |", md)
     @test occursin("| Reactive power balance error | 0.0 var |", md)
     @test occursin("| I | `g1` | `a` | qg | -1.5 kvar | [-1.5 kvar, 1.5 kvar] |", md)
     @test occursin("| **E** | `g1` | `a` | pg | 2.5 kW | [0.0 W, 2.0 kW] |", md)
@@ -508,6 +508,59 @@ _sol_md_section_numbers(md) =
     r_none = profile_solution(untitled, _base_result())
     @test r_none.network_name === nothing
     @test occursin("# BMOPF Solution Profile: Unnamed Network", sprint(io -> render_solution(r_none, io)))
+end
+
+# ── T12c: shunt dissipation in the summary (#825) ─────────────────────────────
+
+@testset "SOL — summary reports shunt dissipation (#825)" begin
+    render(report) = sprint(io -> render_solution(report, io))
+
+    # 0.01 S from phase a (230 V) to earth dissipates 230²·0.01 = 529 W, which
+    # the generator supplies: 4279 W − 3000 W load = 750 W branch loss + 529 W.
+    net = _base_net(); result = _base_result()
+    net["shunt"] = Dict{String,Any}("e1" => Dict{String,Any}(
+        "bus" => "b1", "terminal_map" => ["a"], "G_1_1" => 0.01, "B_1_1" => 0.0))
+    result["generator"]["g1"]["a"]["pg"] += 529.0
+    report = profile_solution(net, result)
+    summary = report.results[:solution]
+    @test summary["p_shunt"] ≈ 529.0
+    @test summary["p_loss"] ≈ 750.0      # branch losses only
+    @test "E.SOL.POWER_BALANCE" ∉ codes(report.findings)
+    md = render(report)
+    @test occursin("| Total generation | 4.279 kW |", md)
+    @test occursin("| Total load | 3.0 kW |", md)
+    @test occursin("| Branch losses (P) | 750.0 W |", md)
+    @test occursin("| Shunt dissipation (P) | 529.0 W |", md)
+    @test occursin("| Total losses (P) | 1.279 kW |", md)
+    @test occursin("| Branch losses / load | 25.0% |", md)
+    @test occursin("| Active power balance error | 0.0 W |", md)
+    @test occursin("generation − load − branch losses − shunt dissipation.", md)
+
+    # A missing loss total is unknown, not zero, so no total is stated.
+    partial = deepcopy(result); delete!(partial, "losses")
+    md = render(profile_solution(net, partial))
+    @test occursin("| Shunt dissipation (P) | 529.0 W |", md)
+    @test !occursin("Total losses (P)", md)
+    @test occursin("| Branch losses (P) | not supplied |", md)
+    @test occursin("| Branch losses (Q) | not supplied |", md)
+    @test !occursin("Branch losses / load", md)
+    @test occursin("| Active power balance error | not assessed (evidence missing) |", md)
+    @test !occursin("Branch losses cover", md)
+
+    # Without shunts the branch losses are the whole loss.
+    md = render(profile_solution(_base_net(), _base_result()))
+    @test occursin("| Branch losses (P) | 750.0 W |", md)
+    @test !occursin("Shunt dissipation", md) && !occursin("Total losses (P)", md)
+    @test occursin("generation − load − branch losses.", md)
+
+    # The DC share is listed apart, since the AC balance does not contain it.
+    dc = SolutionReport(nothing, report.generated_at, report.result_meta,
+        Dict{Symbol,Dict{String,Any}}(:solution => Dict{String,Any}(
+            "termination_status" => "LOCALLY_SOLVED", "p_loss" => 750.0,
+            "p_loss_dc" => 200.0, "p_shunt" => 0.0)), Finding[])
+    md = render(dc)
+    @test occursin("| Branch losses (P), DC share | 200.0 W |", md)
+    @test occursin("branch losses + DC share, because converter", md)
 end
 
 # ── T13: render_solution to file ─────────────────────────────────────────────
