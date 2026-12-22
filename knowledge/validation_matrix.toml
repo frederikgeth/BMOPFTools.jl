@@ -119,6 +119,13 @@ unit = "V"
 threshold = "0.01 V absolute"
 
 [[row.evidence.check]]
+test = "test/opf_tests.jl"
+testsets = ["T1b: negative series resistance — solved as given, with a warning"]
+observable = "load-bus voltage magnitude and line loss for R = 0.5 and −0.5 Ω, from a linecode and inline, in SI and per unit"
+unit = "V, W"
+threshold = "1e-3 V and 0.1 W absolute"
+
+[[row.evidence.check]]
 id = "t9-from-end-shunt-injection"
 test = "test/opf_tests.jl"
 testsets = ["T9: total current limit includes from-end π-shunt"]

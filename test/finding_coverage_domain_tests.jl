@@ -328,10 +328,11 @@ _fcd_mut(base::Dict, mutate!::Function) = _fcd_mut(mutate!, base)
             "W.DOM.LC_ZERO_R")
 
         f = _fcd_mut(ac, n -> n["linecode"]["lc"]["X_series_1_1"] = -1.0)
-        h = only(_fcd_hits(f, "E.DOM.NEGATIVE_VALUE"))
-        @test h.component_type == :linecode
-        @test h.detail["field"] == "X_series_1_1"
-        @test h.detail["value"] == -1.0
+        # Negative series values are solved as given: warnings from the
+        # provenance pass, not a domain error.
+        @test !_fcd_has(f, "E.DOM.NEGATIVE_VALUE")
+        f = _fcd_mut(ac, n -> n["linecode"]["lc"]["R_series_1_1"] = -1.0)
+        @test !_fcd_has(f, "E.DOM.NEGATIVE_VALUE")
         f = _fcd_mut(ac, n -> n["line"]["l2"]["length"] = -1.0)
         h = only(_fcd_hits(f, "E.DOM.NEGATIVE_VALUE"))
         @test h.component_type == :line

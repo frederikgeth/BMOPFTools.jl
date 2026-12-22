@@ -53,6 +53,35 @@
 # ── delta_wye (Dy) ─────────────────────────────────────────────────────────
 #   Symmetric to wye_delta with from↔to swapped; n_eff = N * √3.
 
+# Every winding states its nominal voltage, except on a regulator, whose ratio
+# comes from its `tap_ratio`. The turns ratio is the ratio of these voltages, so
+# a missing one has no default: any substitute is a different transformer.
+# Malformed collections and records are left to `_validate_native_transformers`.
+function _validate_transformer_nominal_voltages(net)
+    check(record, field, owner) = begin
+        v = get(record, field, nothing)
+        v isa Real && !(v isa Bool) || throw(ArgumentError(
+            "$owner: $field must be an explicit positive nominal voltage in volts, got " *
+            "$(v === nothing ? "none" : repr(v)); the turns ratio is undefined without it."))
+    end
+    for (subtype, devices) in get(net, "transformer", Dict())
+        devices isa AbstractDict && subtype in BMOPFTools.TRANSFORMER_SUBTYPES || continue
+        subtype in BMOPFTools.GALVANIC_CONTINUOUS_SUBTYPES && continue
+        for (tid, xf) in devices
+            xf isa AbstractDict || continue
+            if subtype == "n_winding"
+                windings = get(xf, "windings", nothing)
+                windings isa AbstractVector || continue
+                for (k, w) in enumerate(windings)
+                    w isa AbstractDict && check(w, "v_nom", "Transformer '$tid' winding $k")
+                end
+            else
+                foreach(f -> check(xf, f, "Transformer '$tid'"), ("v_nom_from", "v_nom_to"))
+            end
+        end
+    end
+end
+
 # Native transformer ownership is fixed by the build-spec contract. Validate
 # even unknown-only collections, which otherwise have no native family IDs.
 function _validate_native_transformers(net)
@@ -88,7 +117,7 @@ function _validate_native_transformers(net)
                         value === nothing || value isa Real || throw(ArgumentError(
                             "Transformer '$tid' winding $k: $field must be a scalar cap."))
                     end
-                    _check_square_scale(get(w,"v_nom",1.0), "Transformer '$tid' winding $k nominal voltage")
+                    _check_square_scale(w["v_nom"], "Transformer '$tid' winding $k nominal voltage")
                     uppercase(string(get(w,"configuration","WYE"))) in ("WYE","DELTA") ||
                         throw(ArgumentError("Transformer '$tid' winding $k: unsupported configuration."))
                     tm = get(w,"terminal_map",String[])
@@ -113,7 +142,9 @@ function _validate_native_transformers(net)
                 continue
             end
             for field in ("v_nom_from", "v_nom_to")
-                _check_square_scale(get(xf,field,1.0), "Transformer '$tid'.$field")
+                # Absent only on a regulator: `_validate_transformer_nominal_voltages`.
+                v = get(xf, field, nothing)
+                v === nothing || _check_square_scale(v, "Transformer '$tid'.$field")
             end
             fr, to = get(xf,"terminal_map_from",String[]), get(xf,"terminal_map_to",String[])
             for (side, tm) in (("from",fr), ("to",to))
