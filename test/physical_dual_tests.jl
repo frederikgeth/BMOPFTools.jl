@@ -33,6 +33,9 @@ const PDUAL_RTOL_DIFFERENCE = 1e-3
 # plus two solves at tol = 1e-10. Tight enough to reject the cone's
 # contribution alone, which differs from the total by ~2e-4 relative here.
 const PDUAL_RTOL_RATING = 1e-5
+# A limit part of a price that is present at all (objective per kWh): about 0.016
+# for the sequence-voltage caps here, against exactly zero in the wrong group.
+const PDUAL_PRICE_PART_MIN = 1e-3
 # Exact identities that only rounding separates.
 const PDUAL_RTOL_IDENTITY = 1e-9
 
@@ -456,6 +459,15 @@ end
             table = opf_physical_duals(ctx)
             @test haskey(table["families"], String(family))
             @test !haskey(table["unsupported_families"], String(family))
+            # The price decomposition reads the row's name: a binding cap on a
+            # sequence voltage is a voltage limit, not an unclassified one.
+            prices = opf_marginal_prices(ctx; decompose=true)
+            @test prices.decomposition["status"] == "assessed"
+            for port in prices.port_prices
+                port.component_type == :generator || continue
+                @test abs(port.components[:voltage]) > PDUAL_PRICE_PART_MIN
+                @test iszero(port.components[:other])
+            end
         end
 
         # A zero cap is two component rows, with duals per volt.
