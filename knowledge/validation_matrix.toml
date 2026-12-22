@@ -363,7 +363,7 @@ execution = "ci"
 
 [[row.evidence]]
 kind = "opendss"
-note = "ZIP with distinct active and reactive fractions, exponential, and delta-connected loads."
+note = "ZIP with distinct active and reactive fractions, exponential, and delta-connected loads, on hand-built networks; and every OpenDSS load model number read with from_dss, off nominal voltage."
 
 [[row.evidence.check]]
 test = "test/powerflow_comparison_tests.jl"
@@ -390,6 +390,29 @@ fixtures = [
 
 # ---------------------------------------------------------------------------
 shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
+
+[[row.evidence.check]]
+id = "load-model-import-voltage-dependence"
+test = "test/dss_load_models_opendss_tests.jl"
+testsets = ["OpenDSS load models off nominal voltage through from_dss"]
+question = "Does a load imported from OpenDSS follow the voltage dependence of its OpenDSS model number?"
+observable = "complex node voltages, for load models 1 to 8 on one feeder with a wye, a delta, a phase-to-neutral and a phase-to-phase load, at source voltages 0.97 and 1.07 pu; the same test set also compares the active and reactive power of each load, within 6e-4 relative, and repeats both comparisons on the deck written by to_dss"
+unit = "V"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
+rtol = 2e-4
+origin = "recomputed_live"
+claim = "distinguishes"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: Circuit.AllBusVolts() and CktElement.Powers() of each load after a snapshot power flow"
+alternative = "Load model 7 (constant P, constant-impedance Q) read as constant power, which draws the same power at nominal voltage"
+rejects_alternative = true
+controls = ["constant power is rejected for load model 7"]
+alternative_detail = "The imported loads are set to constant power and compared with the same OpenDSS powers; the comparison fails. Every coil is below 0.97 pu, so the reactive power of the alternative is at least 6 % too high, against a tolerance of 0.06 %."
+data_path = "One deck. OpenDSS reads it directly; BMOPFTools reads it with from_dss and solves it with solve_pf."
+shared = "The deck. Each tool reads it and evaluates the load law on its own."
+open_question = "OpenDSS's change of law outside vminpu/vmaxpu, and its disconnection of a ZIPV load between vlowpu and the cutoff voltage, are not modeled by the package; the deck keeps the band wide."
+fixtures = ["test/data/opendss_load_models/load_models.dss"]
 
 [[row]]
 id = "capacitor"
