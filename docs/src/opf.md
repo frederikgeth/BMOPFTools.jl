@@ -594,8 +594,8 @@ the bilinear coil power, optional current circles (with a neutral limit for a
 `FOUR_LEG` unit), at most one reactive control law, an optional Volt-Watt cap,
 and an optional DC-link balance. The model is stated on
 [Inverter-based resources: AC model](spec/ibr/ac_model.md). The rows as the
-OPF stamps them, the control laws and the requests that fall back to the
-bounds are in [Inverter-based resources: realization](spec/ibr.md#Realisation).
+OPF stamps them, the control laws and the control requests it refuses are in
+[Inverter-based resources: realization](spec/ibr.md#Realisation).
 
 ##### STATCOMs (D-STATCOMs)
 
