@@ -1,3 +1,5 @@
+using Random
+
 # Inline ABSOLUTE line impedances (Ω/S on the line object, replacing a
 # linecode reference). Units by location: linecode = per meter × length,
 # line = section total, never scaled. Covers consistency rules, validation
@@ -176,4 +178,49 @@ end
             end
         end
     end
+end
+
+@testset "Matrix keys: size, symmetric shorthand and spelling" begin
+    read_matrix(pairs...; prefix="G_") =
+        BMOPFTools._pattern_keys_to_matrix(Dict{String,Any}(pairs...), prefix)
+
+    # Full storage of a non-symmetric matrix, with two-digit indices, among
+    # keys of other fields.
+    rng = Random.MersenneTwister(20261223)
+    M = rand(rng, 12, 12)
+    full = Dict{String,Any}("R_series_$(i)_$(j)" => M[i, j] for i in 1:12 for j in 1:12)
+    merge!(full, Dict{String,Any}("X_series_13_13" => 1.0, "i_max" => [1.0], "R_series" => 1.0))
+    @test BMOPFTools._pattern_keys_to_matrix(full, "R_series_") == M
+
+    # Either triangle alone gives the symmetric matrix; a stored entry wins,
+    # including a stored zero; an absent pair is zero.
+    @test read_matrix("G_1_1" => 1, "G_1_2" => 2.0) == [1.0 2.0; 2.0 0.0]
+    @test read_matrix("G_1_1" => 1, "G_2_1" => 2.0) == [1.0 2.0; 2.0 0.0]
+    @test read_matrix("G_1_2" => 2.0, "G_2_1" => 0.0) == [0.0 2.0; 0.0 0.0]
+    @test read_matrix("G_2_2" => 3.0) == [0.0 0.0; 0.0 3.0]
+
+    # Not matrix keys of this prefix.
+    for key in ("G_", "G_1", "G_1_", "G__1", "G_a_1", "G_1_a", "G_1_1_1", "G_-1_1",
+                "G_1 _1", "G_1_1x", "G_１_1", "G_é_1", "G_from_1_1", "B_1_1", "g_1_1")
+        @test read_matrix(key => 1.0) === nothing
+    end
+    @test read_matrix() === nothing
+
+    # An index with a leading zero or an index of zero counts towards the size
+    # but is not read, as `W.SPEC.SHUNT_ENTRY_OUTSIDE_MAP` reports for shunts.
+    @test read_matrix("G_1_1" => 1.0, "G_02_2" => 5.0) == [1.0 0.0; 0.0 0.0]
+    @test read_matrix("G_1_1" => 1.0, "G_0_2" => 5.0) == [1.0 0.0; 0.0 0.0]
+    @test read_matrix("G_0_0" => 5.0) === nothing
+    # An index beyond the integer range is an error, not a wrapped-around size.
+    huge = "99999999999999999999"
+    @test_throws OverflowError read_matrix("G_1_$huge" => 1.0)
+    @test_throws OverflowError read_matrix("G_$(huge)_1" => 1.0)
+    # A key that is not a matrix key is ignored, however long its digits are.
+    for key in ("G_$huge", "G_$(huge)_", "G_$(huge)_x", "G_1_$(huge)x", "G_$(huge)_1_1")
+        @test read_matrix("G_1_1" => 1.0, key => 5.0) == [1.0;;]
+    end
+    # The limit itself: the largest Int parses, one more does not.
+    limit = string(typemax(Int))
+    @test BMOPFTools._matrix_key_indices("G_1_$limit", "G_") == (1, typemax(Int), true)
+    @test_throws OverflowError BMOPFTools._matrix_key_indices("G_1_$(big(typemax(Int)) + 1)", "G_")
 end
