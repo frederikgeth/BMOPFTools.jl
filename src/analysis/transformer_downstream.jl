@@ -121,11 +121,17 @@ end
 What transformer `id` separates from the voltage source, found by removing it
 from the bus graph:
 
-- `separated` — no two sides at different buses stay connected without it.
+- `separated` — the sides are at different buses and no two of those buses stay
+  connected without it.
 - `reason` — `nothing` when a downstream part exists, otherwise why not:
   - `"no_source"`: no side reaches a voltage source;
-  - `"parallel_path"`: another path joins the source side to a further side;
-  - `"multiple_sources"`: more than one side reaches a voltage source.
+  - `"same_bus"`: every side is on one bus, so there is nothing to separate;
+  - `"multiple_sources"`: the parts left without it hold a voltage source in
+    more than one place;
+  - `"parallel_path"`: another path joins the source side to a further side.
+
+  The first that applies is given, so the answer does not depend on which
+  source the search started from.
 - `sides`, `buses` — the downstream sides (`"from"`, `"to"`, or `"winding_k"`
   of an `n_winding` unit) and their buses.
 - `load_va`, `gen_w` — the sum of the nominal apparent powers of the loads, and
@@ -153,8 +159,9 @@ function _transformer_downstream(net::Dict{String,Any}, subtype::AbstractString,
     cut_side_joined = any(k -> part_of[k] !== nothing && sides[k][3] != cut[part_of[k]], eachindex(sides))
 
     reason = entry == 0 || ix.n_sources[ix.root[node]] == 0 ? "no_source" :
-        entry_side_joined ? "parallel_path" :
-        any(c -> ix.n_sources[c] > 0, cut) ? "multiple_sources" : nothing
+        allequal(b for (_, _, b) in sides) ? "same_bus" :
+        any(c -> ix.n_sources[c] > 0, cut) ? "multiple_sources" :
+        entry_side_joined ? "parallel_path" : nothing
     down = reason === nothing ? [k for k in eachindex(sides) if part_of[k] !== nothing] : Int[]
     (separated = !(entry_side_joined || cut_side_joined),
      reason = reason,

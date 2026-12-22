@@ -373,7 +373,7 @@ downstream.
 |---|---|---|
 | `id`, `subtype`, `s_rating_va` | | The transformer and its nameplate |
 | `estimate_status` | String | `radial_component`: exactly one side reaches a source, and the figures below apply. `indeterminate`: they are `nothing` |
-| `indeterminate_reason` | String or `nothing` | `parallel_path`: another path joins the source side to a further side, such as a parallel unit or a mesh. `multiple_sources`: several sides reach a source. `no_source`: none does |
+| `indeterminate_reason` | String or `nothing` | `parallel_path`: another path joins the source side to a further side, such as a parallel unit or a mesh. `multiple_sources`: without the transformer, separate parts each hold a source. `no_source`: no side reaches one. `same_bus`: every side is on one bus |
 | `downstream_sides` | Vector | `from` or `to`; `winding_k` for an `n_winding` unit, which can have several |
 | `downstream_buses` | Vector | The transformer's own buses on those sides |
 | `s_load_va` | Float or `nothing` | Sum of the nominal apparent powers of the loads downstream |

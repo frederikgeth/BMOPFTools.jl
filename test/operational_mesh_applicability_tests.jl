@@ -156,6 +156,8 @@ end
             island = _ds_feeder(); delete!(island["line"], "l1")
             _ds_indeterminate(orient!(island), "no_source")
         end
+        loop = _ds_feeder(); loop["transformer"]["single_phase"]["t1"]["bus_to"] = "mv"
+        _ds_indeterminate(loop, "same_bus")
         # An open tie is not a path: the radial estimate stands.
         net = _ds_feeder()
         net["switch"] = Dict{String,Any}("tie" => merge(_ds_line("src", "end"),
@@ -192,6 +194,13 @@ end
         _ds_indeterminate(mesh, "parallel_path")
         fed = three_winding(("mv", "lv", "x")); fed["voltage_source"]["s2"] = _ds_source("x")
         _ds_indeterminate(fed, "multiple_sources")
+        # A second source on two joined windings: the reason must not depend on
+        # which source the search visits first, that is on the source ids.
+        for k in 1:20
+            both = three_winding(("mv", "lv", "x")); both["line"]["j"] = _ds_line("end", "x")
+            both["voltage_source"] = Dict{String,Any}("s$k" => _ds_source("src"), "r$k" => _ds_source("x"))
+            _ds_indeterminate(both, "multiple_sources")
+        end
     end
 
     @testset "report lists estimates and reasons" begin
