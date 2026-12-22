@@ -1034,14 +1034,33 @@ end
 _xfmr_tap_mult(xfmr::Dict{String,Any})::Float64 = Float64(get(xfmr, "tap", 1.0))
 
 """
+    _yd_coil_ratio(subtype, N) -> Float64
+
+Delta coil volts per wye coil volt of a `wye_delta` or `delta_wye` unit, from its
+declared ratio `N = v_nom_from / v_nom_to` (times the tap multiplier, if any).
+
+Both `v_nom` fields are phase-to-phase voltages. A delta coil spans two phases, so
+its voltage is `v_nom`; a wye coil spans phase to neutral, so its voltage is
+`v_nom/√3`. This is the only place that `√3` enters: the winding rows, the
+initialization and the nodal admittance all take the ratio of coil voltages from
+here, as an `n_winding` record declares it directly. Scaling does not add one,
+because both sides are per-unitized on the same kind of bus base.
+"""
+function _yd_coil_ratio(subtype::AbstractString, N::Real)::Float64
+    subtype == "delta_wye" && return sqrt(3.0) * N   # v_from / (v_to/√3)
+    subtype == "wye_delta" && return sqrt(3.0) / N   # v_to / (v_from/√3)
+    throw(ArgumentError("no wye-delta coil ratio for transformer subtype '$subtype'"))
+end
+
+"""
     _xfmr_ratio_coeff_fn(subtype, N0) -> Function
 
 Effective from→to ratio coefficient as a function of the dimensionless tap `t`
 (multiplier on the nominal ratio `N0 = v_nom_from/v_nom_to`).
 """
 function _xfmr_ratio_coeff_fn(subtype::AbstractString, N0::Float64)
-    subtype == "delta_wye" && return t -> sqrt(3.0) * N0 * t   # Dy: n_eff = N·√3
-    subtype == "wye_delta" && return t -> sqrt(3.0) / (N0 * t) # Yd: n_eff = √3/N
+    subtype in ("delta_wye", "wye_delta") &&
+        return t -> _yd_coil_ratio(subtype, N0 * t)             # Yd/Dy: n_eff
     return t -> N0 * t                                          # single_phase: N
 end
 
@@ -1192,10 +1211,10 @@ function _xfmr_tap_from_coeff(subtype::AbstractString, xfmr::Dict{String,Any}, c
     if subtype in ("single_phase", "center_tap")
         N0 = _xfmr_turns_ratio(xfmr); return iszero(N0) ? coeff : coeff / N0
     elseif subtype == "delta_wye"
-        N0 = _xfmr_turns_ratio(xfmr); return iszero(N0) ? coeff : coeff / (sqrt(3.0) * N0)
+        N0 = _xfmr_turns_ratio(xfmr); return iszero(N0) ? coeff : coeff / _yd_coil_ratio(subtype, N0)
     elseif subtype == "wye_delta"
         N0 = _xfmr_turns_ratio(xfmr)
-        return iszero(N0) || iszero(coeff) ? coeff : sqrt(3.0) / (N0 * coeff)
+        return iszero(N0) || iszero(coeff) ? coeff : _yd_coil_ratio(subtype, N0) / coeff
     elseif subtype in ("single_phase_autotransformer", "open_delta_regulator")
         rt = string(get(xfmr, "regulator_type", "B"))
         return uppercase(strip(rt)) == "A" ? coeff : (iszero(coeff) ? coeff : 1.0 / coeff)

@@ -1,0 +1,1 @@
+- The wye-delta and delta-wye turns ratio is computed in one internal function, from the two coil voltages, instead of repeating the `√3` in the OPF, its initialization, the nodal admittance and the leakage check. Results do not change. A source comment that called the two `v_nom` fields phase-to-neutral now says phase-to-phase, as the specification pages do.

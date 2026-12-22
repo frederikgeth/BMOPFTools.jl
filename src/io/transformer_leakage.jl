@@ -182,7 +182,7 @@ function _xfmr_leakage_values(x, subtype)
         end
         yd = subtype == "wye_delta"
         np = length(get(x, yd ? "terminal_map_to" : "terminal_map_from", []))
-        n0 = yd ? sqrt(3.0)/n : sqrt(3.0)*n
+        n0 = _yd_coil_ratio(subtype, n)
         return ComplexF64[(yd ? t^2 : 1.0) * ((yd ? zf : zt) + np/n0^2 * (yd ? zt : zf))]
     elseif subtype == "single_phase_autotransformer"
         _ybus_regulator_ratios(x, subtype) # validate the taps
