@@ -413,7 +413,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="OPS",
         catalogue_section="OPS",
         section_title="operational loading",
-        meaning="Estimated downstream apparent load exceeds 90 % of a transformer's rating at nominal setpoints **and** removing that transformer separates its from and to bus sets. A parallel path makes the load sum an upper bound and suppresses this warning; a neutral-only branch, such as a neutral bond beside the transformer, is not a parallel path. On an applicable radial component this is a nominal-demand/nameplate review screen; it does not establish that a winding cap exists or that a solved limit is violated. Inspect load/rating bases and subtype-specific limits (see [methodology](methodology.md)).",
+        meaning="The nominal apparent load downstream of a transformer exceeds 90 % of its rating. Downstream is read from the network, not from `bus_from`: it is every side that has no voltage source once the transformer is removed. The warning needs exactly one side with a source. When another path joins the sides, when several sides reach a source, or when none does, there is no estimate and no warning; a neutral-only branch, such as a neutral bond beside the transformer, is not a path. Generation downstream is recorded in the evidence but neither subtracted from the demand nor compared with the nameplate, so overload by export is not assessed. This is a nominal-demand/nameplate review screen; it does not establish that a winding cap exists or that a solved limit is violated. Inspect load/rating bases and subtype-specific limits (see [methodology](methodology.md)).",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
