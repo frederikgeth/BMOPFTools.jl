@@ -167,9 +167,9 @@ function _check_source_setpoints(net::Dict{String,Any},
     # The source fixes the voltage to earth of every terminal it maps. The OPF
     # leaves `v_min`/`v_max` out at source-fixed terminals, so a setpoint outside
     # the band does not make the model infeasible: it makes the declared band one
-    # that the solution cannot meet at that bus. The band is phase-to-earth and has
-    # one entry per phase terminal, so setpoints are matched to it by terminal
-    # label and the neutral's setpoint is not compared (`_source_phase_setpoints`).
+    # that the solution cannot meet at that bus. The band is terminal-to-earth and has
+    # no entry for the bus neutral or a protective earth, so setpoints are matched
+    # to it by terminal label and those are not compared (`_source_phase_setpoints`).
     violations = Dict{String,Any}[]
     unassessed = Dict{String,Any}[]
     result(status) = Dict{String,Any}("status" => status,
@@ -184,8 +184,7 @@ function _check_source_setpoints(net::Dict{String,Any},
     for (sid, vs) in get(net, "voltage_source", Dict())
         vs isa Dict || continue
         bid = get(vs, "bus", nothing)
-        bid isa AbstractString || continue
-        bus = get(get(net, "bus", Dict()), bid, nothing)
+        bus = bid isa AbstractString ? get(get(net, "bus", Dict()), bid, nothing) : nothing
         if !(bus isa Dict)
             push!(unassessed, Dict{String,Any}("source" => sid, "bus" => bid,
                                                "reason" => "unknown_bus"))

@@ -6,7 +6,8 @@
   against other phases' bounds. The bus neutral and earth terminals are no
   longer compared. For a neighbor bus, `W.DOM.SOURCE_V_NEAR_BOUND` follows the
   terminal maps of the connecting line or switch, and a branch without usable
-  maps is skipped; a scalar bound now covers every phase instead of the first.
+  maps is skipped; that check also applies a scalar bound to every phase, not
+  only the first.
   In both Findings, `detail["phase"]` is now the position of the terminal's
   entry in `v_min`/`v_max` (before: the position in the source map), and
   `detail["terminal"]` is new. A bound vector whose length is not the phase

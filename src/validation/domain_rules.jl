@@ -694,6 +694,9 @@ function _check_source_voltage_margin(net, findings, thresh, n_checks)
         source_bus = get(buses, src_bus, nothing)
         source_bus isa Dict || continue
         setpoints, _ = _source_phase_setpoints(vs, source_bus, roles)
+        # A second neutral-role terminal can have a bound entry, but its normal
+        # voltage is 0 V: being near a lower bound of 0 V says nothing.
+        filter!(r -> !(r.terminal in roles.neutral), setpoints)
         isempty(setpoints) && continue
         n_checks[] += 1
 
@@ -714,6 +717,7 @@ function _check_source_voltage_margin(net, findings, thresh, n_checks)
             vmax, _ = _bus_phase_limit(bus, roles, "v_max")
             phases = _sequence_phase_terminals(roles, bus)
             for (terminal, v) in reached
+                terminal in roles.neutral && continue
                 haskey(vmin, terminal) && haskey(vmax, terminal) || continue
                 k = findfirst(==(terminal), phases)
                 lo = vmin[terminal]; hi = vmax[terminal]
@@ -726,7 +730,7 @@ function _check_source_voltage_margin(net, findings, thresh, n_checks)
                     side = near_lo ? "lower" : "upper"
                     bound = near_lo ? lo : hi
                     consequence = bid == src_bus ?
-                        "the source fixes this terminal at the edge of its declared band" :
+                        "the source fixes this terminal at or beyond the edge of its declared band" :
                         "little OPF headroom; risk of infeasibility"
                     where = bid == src_bus ? "its bus '$bid'" :
                             "neighbor bus '$bid'"

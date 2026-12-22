@@ -78,6 +78,9 @@ _ssb_orders(v) = length(v) <= 1 ? [collect(v)] :
         source = _ssb_source(two, (230, 230, 0, 0))
         @test _ssb_terminals(_ssb_oob(_ssb_net(_ssb_bus(two; v_min=[216.0, 216.0, 1.0]), source))) == ["N"]
         @test isempty(_ssb_oob(_ssb_net(_ssb_bus(two; v_min=216.0), source)))
+        # 0 V on that neutral is its normal value, not one near its lower bound.
+        @test isempty(_ssb_near(_ssb_net(
+            _ssb_bus(two; v_min=[200.0, 200.0, 0.0], v_max=[260.0, 260.0, 10.0]), source)))
     end
 
     @testset "source map order does not matter" begin
@@ -145,6 +148,9 @@ _ssb_orders(v) = length(v) <= 1 ? [collect(v)] :
         @test reasons(_ssb_net(bus, _ssb_source(("a", "n"), (NaN, 0)))) == ["v_magnitude_not_finite"]
         @test reasons(_ssb_net(bus, _ssb_source(("a",), (230,); bus="gone"))) == ["unknown_bus"]
         @test reasons(_ssb_net(_ssb_bus(abcn; v_max=["x", "y", "z"]), good)) == ["v_max_not_numeric"]
+        net = _ssb_net(_ssb_bus(abcn; v_max=[229.0, NaN, 260.0]), good)
+        @test reasons(net) == ["v_max_has_nan"]
+        @test _ssb_terminals(_ssb_oob(net)) == ["a"]
         # An omitted trailing neutral needs no setpoint.
         @test isempty(reasons(_ssb_net(bus, _ssb_source(abcn, (240, 240, 240)))))
         source = _ssb_source(("a",), (230,)); delete!(source, "v_magnitude")
