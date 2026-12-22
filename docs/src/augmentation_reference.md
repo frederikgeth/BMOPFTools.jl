@@ -21,7 +21,8 @@ them.
 | Component | `fix_case` | `add_generators`, `add_ibrs`, `add_statcom!` | `augment_case` | Scenario edits |
 |---|---|---|---|---|
 | `bus` | removes buses with no path to a source, and their elements (1); removes satisfied source-bus bounds (5); `perfectly_grounded_terminals` (7) | — | `v_declared` (0); `v_min`/`v_max`, `vpn_*`, `vpp_*`, `vuf_max` (1); `va_nom`, `va_diff_*` (1, opt-in) | `perfectly_grounded_terminals` (`GroundingEdit`, `:ideal`; `SourceImpedanceEdit`, at the source's former bus); `terminal_names`, `vpn_*` at a collapsed leaf (`ServicePhaseEdit`); adds the source's internal bus (`SourceImpedanceEdit`) or upstream bus (`UpstreamSupplyEdit`) |
-| `line`, `switch`, `linecode` | merges series lines and removes stubs (2); removes earthed ideal conductors (8); lines to switches (4); `i_max` from neighbors (6) | — | linecode `i_max` (2, opt-in); `i_max` from `s_max` (2, opt-in) | `terminal_map_from`/`_to`, cloned `linecode` (`ServicePhaseEdit`); adds a Thevenin `line` and `linecode` (`SourceImpedanceEdit`) |
+| `line`, `switch`, `linecode` | merges series lines and removes stubs (2); removes earthed ideal conductors (8); lines to switches (4); `i_max` from neighbors (6) | — | linecode `i_max` from a named standard conductor (2, opt-in), else estimated from R₁₁ (2, opt-in); `i_max` from `s_max` (2, opt-in) | `terminal_map_from`/`_to`, cloned `linecode` (`ServicePhaseEdit`); adds a Thevenin `line` and `linecode` (`SourceImpedanceEdit`); linecode `i_max`, replaced with a standard conductor's rating (`ConductorSnapEdit`) |
+| `wire_data` | — | — | `i_max`; `r_dc`, `alpha_20`, `r_ac`, `temperature_ref`, `gmr`, `radius` if asked (2, opt-in) | the same fields, replaced with a standard conductor's (`ConductorSnapEdit`) |
 | `transformer` | zeroes placeholder leakage (10) | — | leakage `r/x_series_from`, `r/x_series_to`, `g_no_load`, `b_no_load`; `tap_min`/`tap_max` if asked (7, opt-in) | the same fields, replaced with a chosen unit's; removes `r/x_series`, `r/x_series_to_2`, `no_load_shunt` (`TransformerSnapEdit`); adds a `delta_wye` supply transformer (`UpstreamSupplyEdit`) |
 | `shunt`, `capacitor` | removes grounding shunts (7); capacitive shunt to `capacitor` (9) | — | — | adds or replaces neutral-to-earth `shunt`s (`GroundingEdit`) |
 | `load` | removes zero loads (3) | — | — | `model`, ZIP coefficients or exponents, `v_nom` (`LoadLawEdit`); `configuration`, `terminal_map`, `p_nom`, `q_nom`, `v_nom` (`DeltaLoadEdit`, `ServicePhaseEdit`) |
@@ -695,6 +696,7 @@ The edits name components the way the placement recipes do (`bus_ids`,
 | [`TransformerSnapEdit`](@ref) | `transformer_ids` (`id` or `"<subtype>/<id>"`), or the keys of a `unit` Dict | `:all` | `region`, `pick` (`:match`/`:lowest_uk`/`:highest_uk`) or `unit`, `series`, `mounting`, `fields`, `half_winding_rule`, `rating_mismatch` |
 | [`SourceImpedanceEdit`](@ref) | `source_ids` | `:all` | `s_sc` with `x_over_r`, `z0_over_z1`, `x0_over_r0`, `v_base`, `c_factor`; or `z1`, `z0`; `id_prefix` |
 | [`UpstreamSupplyEdit`](@ref) | `source_ids` | `:all` | `v_upstream`, `v_setpoint_pu`; `unit`, or `region` with `series`, `s_rating`, or `parameters`; `tap` (`:calibrate`/`:nominal`/`:free`/value), `snap_tap`, `preserve_angles`, `lv_neutral_grounding`; `s_sc`, `x_over_r`, `z0_over_z1`; `id_prefix` |
+| [`ConductorSnapEdit`](@ref) | `kind` (`"linecode"`/`"wire_data"`) and `ids`, or the keys of a `conductor` Dict | `:all` | `region` or `conductor`, `series`, `rating` (`(table, column)`), `fields`, `temperature_C` |
 
 Every edit treats an ineligible component the same way. A component named
 explicitly is an error, and the message lists every such id. A component
@@ -724,6 +726,7 @@ ServicePhaseEdit
 TransformerSnapEdit
 SourceImpedanceEdit
 UpstreamSupplyEdit
+ConductorSnapEdit
 apply_scenario
 preview_scenario
 ScenarioPreview

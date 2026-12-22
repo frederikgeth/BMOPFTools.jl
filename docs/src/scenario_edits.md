@@ -32,6 +32,7 @@ that is the point of the study.
 | Does my conclusion depend on which plausible transformer unit is installed? | [`TransformerSnapEdit`](@ref), with the lowest- and highest-impedance units |
 | How much does the grid behind the source (its fault level) change voltages and unbalance? | [`SourceImpedanceEdit`](@ref) |
 | What changes when the feeder is supplied through its distribution transformer rather than from a pinned busbar? | [`UpstreamSupplyEdit`](@ref) |
+| Does my conclusion depend on which rating set the lines have (summer or winter, normal or emergency)? | [`ConductorSnapEdit`](@ref), one scenario per rating column |
 
 The keywords, defaults and eligibility rules of every edit are listed together
 in the [reference table](@ref scenario-edits-reference).
@@ -672,6 +673,50 @@ quantity derived from them: at a low power factor the voltage drop follows
 the reactance, which is smaller in a unit with a larger resistance at the same
 ``u_k``. A spread between the two rows is the spread over the library's units
 of the region, not over the units installed in the field.
+
+## Standard-conductor rating scenarios
+
+A conductor's ampacity is not one number: a rating table gives one per season,
+time of day, wind assumption or design temperature, and utilities publish
+different tables for the same conductor. [`ConductorSnapEdit`](@ref) writes
+the rating of one table column as the `i_max` of every linecode (or
+`wire_data` entry) whose name identifies a
+[standard conductor](@ref conductor-type-reference), so a sweep can show
+whether a thermal conclusion depends on the rating set.
+
+- With `region`, each element's conductor is the one its name identifies
+  ([`match_conductor_type`](@ref)); an element whose name identifies none, or
+  whose resistance contradicts its name, is skipped under `ids = :all`.
+- `conductor` names the conductor instead, for all selected elements or per
+  element.
+- `rating = (table, column)` picks the rating; [`conductor_ratings`](@ref)
+  lists a conductor's tables and columns with their stated conditions.
+
+The edit always replaces, so a sweep over columns compares like with like.
+A conductor whose resistance lies outside the named conductor's band, usually
+a reduced neutral, keeps its own `i_max` entry; a linecode that has none for it
+is skipped (`mixed_conductors`). A line's own `i_max` overrides its linecode's
+in the OPF, so `W.SCENARIO.LINE_RATING_OVERRIDES` lists the lines the sweep does
+not affect.
+With `kind = "wire_data"` and `fields = ["impedance"]` the edit also writes a
+wire's resistance and geometry. Those values reach a linecode only when
+[`compile_linecodes!`](@ref) recompiles it (`force = true`).
+
+```julia
+summer = CaseScenario(name = "summer",
+    edits = [ConductorSnapEdit(region = "GB-NGED",
+                               rating = ("nged_sd8a3", "pre_fault_summer_50C"))])
+winter = CaseScenario(name = "winter",
+    edits = [ConductorSnapEdit(region = "GB-NGED",
+                               rating = ("nged_sd8a3", "pre_fault_winter_50C"))])
+rows = run_case_sweep(net, [summer, winter]; solve = n -> solve_opf(n; optimizer = Ipopt.Optimizer))
+```
+
+The edited case records each element's conductor, the table, the column, its
+stated conditions and their basis under `meta.provenance.conductor_snap`.
+A published rating describes the named conductor under the table's
+conditions; it is not a rating of the installed line, whose sag clearances,
+joints and terminations may limit it further.
 
 ## [References](@id scenario-refs)
 

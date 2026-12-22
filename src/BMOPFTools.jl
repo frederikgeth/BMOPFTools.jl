@@ -4928,7 +4928,8 @@ export transformer_unit, transformer_units, match_transformer_unit, transformer_
        TransformerSnapEdit
 export SourceImpedanceEdit, UpstreamSupplyEdit
 export conductor_type, conductor_types, conductor_ratings, conductor_wire_data,
-       conductor_parameters, stranded_conductor_parameters
+       conductor_parameters, stranded_conductor_parameters, match_conductor_type,
+       ConductorSnapEdit
 export grid_code_presets, grid_code_preset, voltage_limit_recipe
 export render_scenario, clear_scenario_provenance
 export diagnose_infeasibility

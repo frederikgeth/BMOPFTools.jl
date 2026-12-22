@@ -1,0 +1,1 @@
+- Documented the closed high-leg (four-wire) delta bank (a center-tapped lighting unit plus two single-phase power units) in the system-types tutorial, and added an OpenDSS cross-check of open and closed banks, with wye and line-to-line primaries, built by hand and read with `from_dss`.

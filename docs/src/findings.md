@@ -521,6 +521,22 @@ shows the check after a snap. The impedance is graded in three zones:
 | `I.PROV.XFMR_RATING_OFF_SERIES` | I | Transformers whose `s_rating` no compatible unit has; they are judged against the nearest ratings below and above. `detail["transformers"]` lists them. |
 | `I.PROV.XFMR_REFERENCE_UNMATCHED` | I | Transformers that no unit of the region can be compared with, by type, frequency (`meta.frequency`) or rated voltage (`provenance.transformer_reference.voltage_rtol`), or because a voltage or the rating is missing; they are not checked. `detail["reasons"]` gives the reason for each. |
 
+### [Standard conductors](@id findings-standard-conductors)
+
+Raised only when `provenance.conductor_reference.region` names a region.
+Each linecode and `wire_data` entry whose id or `name` carries the code of a
+[standard conductor](@ref conductor-type-reference) of that region is compared
+with the conductor's resistance band ([`match_conductor_type`](@ref)): from
+its DC resistance at `temperature_min_C` to its derived AC resistance at
+`temperature_max_C`, widened by `resistance_rtol`. The name identifies the
+conductor; the resistance only confirms or contradicts it. An element whose
+name carries no code is not reported, nor is a `wire_data` entry of a cable.
+
+| Code | Sev | Trigger & rationale |
+|---|---|---|
+| `W.PROV.CONDUCTOR_NAME_MISMATCH` | W | The name identifies one or more standard conductors, but no band holds any of the element's conductor resistances (a linecode's self less median mutual resistance, which cancels the earth return; a wire's `r_ac`, or its `r_dc` when it has no `r_ac`, at its `temperature_ref`). A resistance in Ω/km stored as Ω/m is off by a factor of 1000. `detail` gives `named`, `resistance_rtol` and `temperature_range_C`. |
+| `I.PROV.CONDUCTOR_NAME_AMBIGUOUS` | I | Elements whose name identifies several standard conductors that the resistance does not separate, such as AL3 and AL5 "Oak". A one-conductor linecode, whose resistance includes the earth return, is matched by its name alone and is not counted here. `detail["elements"]` lists them and `detail["named"]` the conductors for each. Restrict `provenance.conductor_reference.series` to decide. |
+
 ### Control devices
 
 | Code | Sev | Trigger & rationale |
@@ -769,6 +785,7 @@ Raised by [`apply_scenario`](@ref) and [`preview_scenario`](@ref) and stored in 
 | `W.SCENARIO.SOURCE_BOUNDS_REFERRED` | W | A [`SourceImpedanceEdit`](@ref) or [`UpstreamSupplyEdit`](@ref) moved a voltage source that has `p_min`, `p_max`, `q_min`, `q_max` or `cost` onto a new bus behind the added impedance or transformer. The bounds and the cost are kept as they are, so they now apply upstream of the added equipment and include its losses; the edit does not rescale them. Evidence: `fields`, `old_bus`, `new_bus`. |
 | `I.SCENARIO.SUPPLY_TAP_CALIBRATED` | I | An [`UpstreamSupplyEdit`](@ref) with `tap = :calibrate` set the new transformer's delta-winding tap so that the ideal no-load ratio returns the moved source's old phase magnitude (the magnetizing current's drop across the leakage impedance is not compensated). With `snap_tap = true` the tap is rounded to the unit's nearest position within its range and the no-load voltage differs from the target by the residual. Evidence: `tap`, `tap_calibrated`, `snapped`, `residual` (`tap_calibrated / tap − 1`), `v_target` [V]. |
 | `W.SCENARIO.SUPPLY_UNIT_UNDERSIZED` | W | An [`UpstreamSupplyEdit`](@ref) wrote a transformer whose `s_rating` is below the summed nominal apparent power of the loads in the source's AC island (each load's `\|Σp_nom + jΣq_nom\|`). The OPF enforces the rating, so it may bind or make the case infeasible; the edit does not resize the unit. Evidence: `s_rating`, `load_VA`. |
+| `W.SCENARIO.LINE_RATING_OVERRIDES` | W | A [`ConductorSnapEdit`](@ref) wrote a rating on a linecode, but one or more lines of that linecode carry their own `i_max`, which the OPF uses instead. The edit does not change those lines' limit, so a sweep over ratings shows no difference there. Evidence: `edit`, `edit_index` and `lines`, the line ids per linecode. |
 
 Reason codes of `I.SCENARIO.EXCLUDED` (and of the `ArgumentError` for explicit selections):
 
@@ -811,6 +828,13 @@ Reason codes of `I.SCENARIO.EXCLUDED` (and of the `ArgumentError` for explicit s
 | | `ambiguous` | `pick = :match` found units with different parameters (pass `series` or `mounting`, or use a bracketing pick), or the rating lies equally far from two of the series' ratings. |
 | | `off_series` | No unit at the transformer's rating and `rating_mismatch = :skip`; pass `:per_unit` to use the nearest rating. |
 | | `unit_incompatible` | The named `unit` differs from the transformer in subtype, frequency or voltages. |
+| [`ConductorSnapEdit`](@ref) | `unnamed` | The element's id and `name` carry no code of a standard conductor of `region`; pass `conductor`. |
+| | `ambiguous` | The name identifies several conductors that the resistance does not separate; pass `series` or `conductor`. |
+| | `inconsistent` | The name identifies a conductor whose resistance band holds none of the element's resistances; check the data, or pass `conductor`. |
+| | `inapplicable` | The `wire_data` entry is a cable; the catalog holds bare overhead conductors. |
+| | `mixed_conductors` | A conductor of the linecode, usually a reduced neutral, has a resistance outside the named conductor's band and no `i_max` entry to keep; set the linecode's `i_max` first, or pass `conductor` to rate every conductor alike. |
+| | `no_rating` | The conductor has no value in the chosen rating column. |
+| | `no_values` | The conductor supplies none of the selected fields. |
 | | `unit_off_rating` | The named `unit` has another rating and `rating_mismatch = :skip`. |
 | [`SourceImpedanceEdit`](@ref) | `unresolved_terminal_roles`, `malformed_setpoint`, `no_phase_terminal`, `time_varying_setpoint` | As for [`SourceVoltageEdit`](@ref). |
 | | `not_three_phase` | The source does not have exactly three phase-role terminals; the sequence impedances define a three-phase branch. |

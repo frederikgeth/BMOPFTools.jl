@@ -386,6 +386,18 @@ z_band_factor = 1.5     # impedance further than this factor outside the band is
 xr_band_factor = 2.0    # X/R band: the units' range divided and multiplied by this
 loss_tolerance = 0.15   # IEC 60076-1 Table 1 tolerance on a component loss
 
+# Standard conductors  (analysis/provenance/conductor_reference.jl)
+#
+# Opt-in: compare each linecode and wire_data entry whose name identifies a
+# standard conductor of one region (data/conductor_types.toml) with that
+# conductor's resistance band. With region = "" (the default) nothing is checked.
+[provenance.conductor_reference]
+region = ""             # "AU", "AU-QLD", "US", "GB", "GB-NGED", "DE", ..., or "" for none
+series = []             # restrict to these series
+resistance_rtol = 0.05  # widen each conductor's resistance band by this fraction
+temperature_min_C = 20.0  # the band runs from the DC resistance at this temperature ...
+temperature_max_C = 90.0  # ... to the AC resistance at this one
+
 # Switch-like (near-zero-impedance) line detection
 [provenance.switch_like]
 z_per_m = 1e-6          # Ω/m on all diagonals
@@ -492,6 +504,30 @@ fields = ["leakage", "no_load"]  # add "taps" to write the off-circuit range (ma
 half_winding_rule = "unit"       # center_tap: "unit" | "kersting_interlaced" | "rh15_xh20"
 treat_zero_as_missing = false    # true: an exact 0 counts as absent (imports that write 0 placeholders)
 voltage_rtol = 0.03              # rated voltages within 3 % on both windings are compatible
+
+# ---------------------------------------------------------------------------
+# Augmentation: standard conductors  (augmentation/conductor_snap.jl)
+#
+# augment_case pass 2, before the R11 thermal estimate. Each linecode and
+# wire_data entry whose name identifies one standard conductor of `region`
+# (data/conductor_types.toml; see match_conductor_type) receives that
+# conductor's values for the selected `fields`. A snapped rating is the
+# published rating of the named conductor under the rating table's stated
+# conditions, not a measurement of the installed line; the manifest and
+# meta.provenance.conductor_snap record every write. Off by default.
+# ---------------------------------------------------------------------------
+[augment.conductor_snap]
+enabled = false          # opt-in
+region = ""              # required when enabled: "AU-QLD", "US", "GB-NGED", "DE", ...
+series = []              # restrict to these series
+rating_table = ""        # required for "rating": a rating table of the catalog, e.g. "nged_sd8a3"
+rating_column = ""       # required for "rating": one of its columns, e.g. "pre_fault_summer_50C"
+mode = "fill_missing"    # "fill_missing" (absent fields only) | "replace"
+fields = ["rating"]      # "rating" (i_max); "impedance" (a wire's r_dc, alpha_20, r_ac, gmr, radius)
+temperature_C = 75.0     # conductor temperature of a written r_ac
+resistance_rtol = 0.05   # matching: widen each resistance band by this fraction
+temperature_min_C = 20.0 # matching: the band starts at the DC resistance here ...
+temperature_max_C = 90.0 # ... and ends at the AC resistance here
 
 # ---------------------------------------------------------------------------
 # Augmentation: DER and IBR placement advisories
