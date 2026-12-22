@@ -395,13 +395,15 @@ injected currents sum to zero internally, the result is independent of the
 ground voltage reference.
 
 The top-level `losses` dict holds the network totals over all lines,
-transformers, and **DC branches**:
+transformers, and **DC branches**. It does not include the power a case's
+`shunt` elements dissipate, such as earth electrodes: `profile_solution`
+reports that as `p_shunt` ([Other fields of `:solution`](@ref solution-other-fields)).
 
 | Field | Unit | Description |
 |---|---|---|
-| `p_loss` | W | Total active power dissipated (≥ 0 for a passive network) |
+| `p_loss` | W | Active power dissipated in lines, transformers and DC branches (≥ 0 for a passive network) |
 | `p_loss_dc` | W | The share of `p_loss` dissipated in DC branches (zero without a DC network). `p_loss − p_loss_dc` is the AC-network loss, which is what closes the AC power balance: a converter enters that balance through its AC injection, which already nets out its DC side. The post-solve validator does not trust this field: it recomputes the share as Σ r·i² from the case resistances and the solved branch currents, and checks each reported voltage drop against r·i |
-| `q_loss` | var | Net reactive absorption; **negative** when the network is net-capacitive (line charging, capacitor shunts) |
+| `q_loss` | var | Net reactive absorption; **negative** when these elements are net-capacitive (line charging). `capacitor` and `shunt` elements are not included |
 
 The same identity is attached **per element** under each line and transformer as
 a `"loss"` sub-dict:
@@ -427,7 +429,8 @@ result["dc_branch"][branch_id]["loss"]  => Dict("p_loss" => …)   # W
 and included in `losses["p_loss"]`. (There is no reactive power on a DC
 conductor, so `q_loss` is unaffected.) With DC losses in the total, the power
 balance of a hybrid network closes: source injections minus load consumption
-equal `losses["p_loss"]`, converters being lossless.
+equal `losses["p_loss"]` plus the power dissipated in shunts, converters being
+lossless.
 
 Switches are ideal (lossless) and carry no `"loss"` entry. The per-element
 sub-dicts are present only when the result was produced with the loss ledger
@@ -752,17 +755,23 @@ limit and objective checks and listed under `derived_from_primal`; the
 `device_power` check counts that coil as not assessed
 (see [OPF solution exchange file](solution_file_reference.md#Checking-a-file)).
 
-### Other fields of `:solution`
+### [Other fields of `:solution`](@id solution-other-fields)
 
 `report.results[:solution]` also holds `checks` (the records above),
 `solver_claimed_feasible`, `verification_status` (the verdict's
 `feasibility.status`), `missing_result_fields`, `coverage` and
 `unassessed_dimensions`, together with the power balance
-(`power_balance_err`, in W), `loss_fraction` (losses divided by total load)
-and counts of active and violated limits. Its `feasible` flag additionally
-requires complete assessed data and no failing checks; it is kept for
-compatibility, and the verdict replaces it. Bus checks derive magnitude and
-angle from `vr`/`vi`; an inconsistent supplied `vm` is an error.
+(`power_balance_err`, in W), `loss_fraction` (`p_loss` divided by total load)
+and counts of active and violated limits. `p_loss` repeats
+[`losses`](@ref results-losses). `p_shunt` (W) is the power that the case's
+`shunt` elements dissipate at the supplied voltages, leaving out a shunt that
+represents a transformer core, whose loss is in `p_loss`. Without DC branches,
+`p_gen` − `p_load` equals `p_loss` + `p_shunt` to within `power_balance_err`.
+
+The `feasible` flag of `:solution` additionally requires complete assessed
+data and no failing checks; it is kept for compatibility, and the verdict
+replaces it. Bus checks derive magnitude and angle from `vr`/`vi`; an
+inconsistent supplied `vm` is an error.
 
 `earth_ties` reports what each finite earth tie on a neutral or earth
 terminal carries at the supplied voltages. `status` is `assessed` or

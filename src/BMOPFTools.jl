@@ -4409,8 +4409,9 @@ export opf_vuf_term
     opf_element_loss(ctx, block, id) -> JuMP expression
     opf_total_loss(ctx; blocks=("line","transformer","dc_branch")) -> JuMP expression
 
-Active-power loss of one two-port element, or of the whole network, as a JuMP
-expression in the model's WORKING units (per-unit when `per_unit=true`).
+Active-power loss of one two-port element, or of every element in `blocks`, as
+a JuMP expression in the model's WORKING units (per-unit when `per_unit=true`).
+Power dissipated in `shunt` elements, such as earth electrodes, is not included.
 
 Built from the same per-device terminal-injection ledger the post-solve result
 uses, so these expressions and `result["losses"]["p_loss"]` are the same

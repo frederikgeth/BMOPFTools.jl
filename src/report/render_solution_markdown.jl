@@ -290,15 +290,32 @@ function _sol_md_summary(r::SolutionReport, io::IO, sec::Base.RefValue{Int})
     p_loss = get(d, "p_loss", NaN)
     q_loss = get(d, "q_loss", NaN)
     lf     = get(d, "loss_fraction", NaN)
+    # Standalone shunts are not branches, so `p_loss` excludes them (#825).
+    p_shunt = get(d, "p_shunt", NaN)
+    p_dc    = get(d, "p_loss_dc", NaN)
+    has_shunt = isfinite(p_shunt) && !iszero(p_shunt)
+    has_dc    = isfinite(p_dc) && !iszero(p_dc)
     bal    = get(d, "power_balance_err", NaN)
     q_bal  = get(d, "q_power_balance_err", NaN)
 
     isfinite(p_gen)  && println(io, "| Total generation | $(_fmt_mw(p_gen)) |")
     isfinite(p_load) && println(io, "| Total load | $(_fmt_mw(p_load)) |")
-    isfinite(p_loss) && println(io, "| Total network losses (P) | $(_fmt_mw(p_loss)) |")
-    isfinite(q_loss) && println(io, "| Total network losses (Q) | $(_fmt_var(q_loss)) |")
-    isfinite(lf)     && println(io, "| Loss fraction | $(_fmt_pct(lf * 100)) |")
-    if get(d, "power_balance_assessed", true) === false
+    # A loss total that the result does not supply is stored as zero. It is
+    # unknown, so neither it nor a figure built on it is printed as a number.
+    absent = get(d, "derived_not_supplied", String[])
+    "losses.p_loss" in absent && (p_loss = lf = NaN;
+        println(io, "| Branch losses (P) | not supplied |"))
+    assessed = get(d, "power_balance_assessed", true) !== false
+    isfinite(p_loss) && println(io, "| Branch losses (P) | $(_fmt_mw(p_loss)) |")
+    has_dc           && println(io, "| Branch losses (P), DC share | $(_fmt_mw(p_dc)) |")
+    has_shunt        && println(io, "| Shunt dissipation (P) | $(_fmt_mw(p_shunt)) |")
+    has_shunt && assessed && isfinite(p_loss) &&
+        println(io, "| Total losses (P) | $(_fmt_mw(p_loss + p_shunt)) |")
+    "losses.q_loss" in absent && (q_loss = NaN;
+        println(io, "| Branch losses (Q) | not supplied |"))
+    isfinite(q_loss) && println(io, "| Branch losses (Q) | $(_fmt_var(q_loss)) |")
+    isfinite(lf)     && println(io, "| Branch losses / load | $(_fmt_pct(lf * 100)) |")
+    if !assessed
         println(io, "| Active power balance error | not assessed (evidence missing) |")
     elseif isfinite(bal)
         println(io, "| Active power balance error | $(_fmt_mw(bal)) |")
@@ -312,6 +329,14 @@ function _sol_md_summary(r::SolutionReport, io::IO, sec::Base.RefValue{Int})
     end
 
     println(io)
+    if assessed && isfinite(p_loss)
+        println(io, "Branch losses cover lines, transformers and DC branches",
+            has_shunt ? "; shunt dissipation covers the case's shunts, such as earth electrodes" : "",
+            ". The active power balance error is generation − load − branch losses",
+            has_shunt ? " − shunt dissipation" : "",
+            has_dc ? " + DC share, because converter injections are already net of DC losses" : "",
+            ".\n")
+    end
 
     if has_checks
         n_vv = get(d, "n_volt_violations",    0)
