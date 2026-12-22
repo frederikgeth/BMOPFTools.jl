@@ -4357,6 +4357,7 @@ include("mcp_execution_tests.jl")
         else
             include("opendss_oracle_helpers.jl")
             include("powerflow_comparison_tests.jl")
+            include("pvsystem_import_tests.jl")
             include("load_law_edit_opendss_tests.jl")
             include("grounding_edit_opendss_tests.jl")
             include("source_impedance_edit_opendss_tests.jl")

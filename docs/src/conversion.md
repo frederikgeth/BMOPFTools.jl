@@ -199,8 +199,9 @@ BMOPF conventions:
   `n_winding` cases. PowerIO 0.12 writes these, and the `ibr` and
   `control_profile` tables, as top-level schema 0.2.0 fields. `from_dss` renames
   the fields whose 0.2.0 name differs from the draft (`tap_ratio` → `tap` on
-  two-winding transformers, `energy_cost_rate` → `cost`) and records the
-  renames in `_meta.powerio_bmopf_dialect`. Files written by PowerIO 0.11 under
+  two-winding transformers, `energy_cost_rate` → `cost`), reverses the sign of a
+  constant `power_factor.pf`, and records both under
+  `_meta.powerio_bmopf_dialect`. Files written by PowerIO 0.11 under
   schema 0.1.0 parked these fields under `extras`; `migrate` still folds them
   back (`W.MIGRATE.XFMR_EXTRAS_FOLD`, `W.MIGRATE.TOP_LEVEL_EXTRAS_FOLD`). This
   does not imply support for every field in the 0.2.0 schema. An explicit
@@ -226,10 +227,8 @@ BMOPF conventions:
 - **PV systems become IBRs** — an OpenDSS `PVSystem` imports as an `ibr`
   (`prime_mover = "PV"`) together
   with a `control_profile` for its control law, for example a `power_factor`
-  profile for a fixed-PF unit. Both arrive through the `extras` fold described
-  above. A PV system connected to node 0 is a known gap: its `terminal_map`
-  keeps the label `"0"` while the bus carries `n_ref`, so integrity reports
-  `E.INT.UNKNOWN_TERMINAL` until the map is corrected by hand.
+  profile for a fixed-PF unit. [PV systems](@ref pvsystem-import) below states
+  the sign, terminal and rating conventions, and what is not carried over.
 - **No slack price** — the imported `voltage_source` is left without a `cost`;
   the [augmentation pass](augmentation.md) supplies one (below).
 
@@ -240,6 +239,38 @@ dynamic regulator control, unsupported auto-transformer representations, and
 source fields with no BMOPF counterpart — is cataloged under
 [Known limitations](#Known-limitations); most are tracked as upstream PowerIO.jl
 issues.
+
+### [PV systems](@id pvsystem-import)
+
+These rules apply to a `PVSystem` read by `from_dss`:
+
+| OpenDSS | BMOPF `ibr` |
+|---|---|
+| `pf` | `power_factor.pf` with the opposite sign: a positive OpenDSS `pf` injects reactive power, and in BMOPF [a negative `pf` does](spec/ibr.md). Unity has no direction and is kept. |
+| `phases=1` | `SINGLE_PHASE`, from phase to neutral, phase to phase, or phase to earth |
+| `phases=3 conn=wye` | `FOUR_LEG`, with the return on the conductor neutral `n` or on earth |
+| `phases=3 conn=delta` | `THREE_LEG` |
+| node 0, written or implied | the bus's perfectly grounded terminal `n_ref`, separate from the conductor neutral `n` |
+| `kVA` | `s_max`, in equal shares per coil |
+| `Pmpp`, `%Pmpp`, `irradiance` | `p_avail` is the power at the deck's irradiance. `p_max` is the lower of the panel limit and `p_avail`, per coil. When the irradiance lowers it, `_meta.opendss_pv_available_power` keeps the panel limit. |
+
+`to_dss` reverses the power-factor sign again when it writes a `PVSystem`.
+
+OpenDSS runs a PV system at its available power, while the active power of an
+`ibr` is a decision between `p_min = 0` and `p_max`. To reproduce the OpenDSS
+snapshot, set `p_min` equal to `p_max`. With that setting, the solved terminal
+power agrees with OpenDSS within 1 VA, and the voltages within 0.01 V or 2e-4
+relative, for power factors 0.95, −0.95 and 1 on each connection in the table
+(`test/pvsystem_import_tests.jl`, on a two-bus four-wire feeder).
+
+Some settings are not carried over:
+
+- A fixed `kvar` setpoint is dropped and leaves the reactive power free within
+  `q_min` and `q_max`. `%cutin`, `%cutout` and `VarFollowInverter` are dropped
+  too, so a unit that OpenDSS would switch off at low irradiance still
+  produces. Each dropped field is reported as `EMIT.BMOPF.FIELD_DROPPED`.
+- An `InvControl` volt-var curve arrives with `q_unit = "PU"`, which the solvers
+  refuse with `E.INT.DROOP_UNSUPPORTED`.
 
 ### [Ingest warnings: the full report](@id ingest-warnings)
 

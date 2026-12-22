@@ -31,12 +31,36 @@ end
 #   - the autotransformer and open-delta regulator forms state
 #     `voltage_ratio[_min|_max]`; the draft calls these `tap_ratio[_min|_max]`;
 #   - priced components state `energy_cost_rate`; the draft calls it `cost`;
+#   - a constant `power_factor.pf` has the OpenDSS sign in 0.2.0 (positive puts
+#     Q on the same side as P) and the opposite sign in the draft (positive
+#     absorbs Q while P is injected), so its sign is reversed;
 #   - `meta.schema_version` replaces `meta.\$schema`. The translated document
 #     follows the draft, so it is stamped with the draft URI and the 0.2.0
 #     identity stays under `meta.provenance` and `_meta`.
 const _POWERIO_REGULATOR_SUBTYPES = ("single_phase_autotransformer",
                                      "open_delta_regulator")
 const _POWERIO_PRICED_COMPONENTS = ("generator", "voltage_source", "ibr")
+
+# Control profiles with the sign of every constant power factor reversed: the
+# conversion between the OpenDSS (and BMOPF 0.2.0) sign and the draft's, which is
+# the same in both directions. Returns `(profiles, ids of the profiles changed)`
+# and leaves the input as it is. Unity has no direction and is kept; a value that
+# is not a power factor is left for validation to report.
+function _reverse_power_factor_sign(profiles::AbstractDict)
+    out = Dict{String,Any}(string(id) => profile for (id, profile) in profiles)
+    changed = String[]
+    for (id, profile) in out
+        profile isa AbstractDict || continue
+        law = get(profile, "power_factor", nothing)
+        law isa AbstractDict || continue
+        pf = get(law, "pf", nothing)
+        _pf_finite(pf) && 0 < abs(pf) < 1 || continue
+        out[id] = merge(Dict{String,Any}(profile), Dict{String,Any}(
+            "power_factor" => merge(Dict{String,Any}(law), Dict{String,Any}("pf" => -pf))))
+        push!(changed, id)
+    end
+    return out, sort!(changed)
+end
 
 function _powerio_bmopf_to_draft!(raw::Dict{String,Any})
     renamed = String[]
@@ -71,12 +95,19 @@ function _powerio_bmopf_to_draft!(raw::Dict{String,Any})
             push!(renamed, "$component.$id.energy_cost_rate")
         end
     end
+    reversed = String[]
+    profiles = get(raw, "control_profile", nothing)
+    if profiles isa AbstractDict
+        raw["control_profile"], ids = _reverse_power_factor_sign(profiles)
+        append!(reversed, ("control_profile.$id.power_factor.pf" for id in ids))
+    end
     meta = get!(raw, "meta", Dict{String,Any}())
     schema_version = pop!(meta, "schema_version", nothing)
     haskey(meta, "\$schema") || (meta["\$schema"] = _BMOPF_SCHEMA_URI)
     internal = get!(raw, "_meta", Dict{String,Any}())
     internal["powerio_bmopf_dialect"] = Dict{String,Any}(
-        "schema_version" => schema_version, "renamed_fields" => sort!(renamed))
+        "schema_version" => schema_version, "renamed_fields" => sort!(renamed),
+        "sign_reversed_fields" => reversed)
     return raw
 end
 
@@ -1032,8 +1063,11 @@ function from_dss(path::AbstractString;
     _powerio_bmopf_to_draft!(raw)
     net = _postprocess(raw, _DEFAULT_TERMINAL_ALIASES)
     _canonicalize_identifiers!(net)
-    _remap_opendss_terminals!(net; grounded_references=Dict(
-        lowercase(string(b.id)) => String.(b.grounded) for b in dn.data.buses))
+    grounded_references = Dict(
+        lowercase(string(b.id)) => String.(b.grounded) for b in dn.data.buses)
+    _resolve_ibr_node_zero!(net, grounded_references)
+    _remap_opendss_terminals!(net; grounded_references)
+    _limit_pv_to_available_power!(net)
     _recover_center_tap_legs!(net, dn)
     _normalize_transformer_no_load_shunts!(net, dn)
     _normalize_transformer_secondary_taps!(net, dn)
@@ -1219,6 +1253,57 @@ function _canonicalize_identifiers!(net::Dict{String,Any})
     isempty(collisions) || throw(ErrorException(
         "from_dss: case-folding identifiers produced collisions (OpenDSS " *
         "identifiers must be unique up to case):\n  " * join(collisions, "\n  ")))
+    return net
+end
+
+"""
+    _resolve_ibr_node_zero!(net, grounded_references)
+
+Replace node `"0"` in an IBR's `terminal_map` with the terminal PowerIO
+materialized for node 0 at that bus. PowerIO does this for loads, generators and
+windings, but leaves `"0"`, which no bus declares, in the map of a `PVSystem`.
+`grounded_references` maps each bus id to the source IR's grounded terminal
+names. A bus without exactly one such terminal is left alone, and integrity
+reports the unknown terminal.
+"""
+function _resolve_ibr_node_zero!(net::Dict{String,Any}, grounded_references)
+    for (_, ibr) in get(net, "ibr", Dict())
+        ibr isa AbstractDict || continue
+        tm = get(ibr, "terminal_map", nothing)
+        tm isa AbstractVector && any(t -> string(t) == "0", tm) || continue
+        refs = get(grounded_references, string(get(ibr, "bus", "")), String[])
+        length(refs) == 1 || continue
+        ibr["terminal_map"] = [string(t) == "0" ? only(refs) : string(t) for t in tm]
+    end
+    return net
+end
+
+"""
+    _limit_pv_to_available_power!(net)
+
+Lower the `p_max` of each imported PV IBR to its share of `p_avail`. PowerIO
+writes the panel rating (`Pmpp`, less any `%Pmpp` limit) to `p_max` and the
+power at the deck's irradiance to `p_avail`. The solvers enforce `p_max` only, so
+without this a unit at half irradiance could be dispatched at its full rating.
+A `p_max` already below the available power is kept. The coil shares are those of
+[`_ibr_p_avail_per_coil`](@ref), and `_meta.opendss_pv_available_power` records
+the original bound of every unit changed.
+"""
+function _limit_pv_to_available_power!(net::Dict{String,Any})
+    changed = Dict{String,Any}()
+    for (id, ibr) in get(net, "ibr", Dict())
+        ibr isa AbstractDict && get(ibr, "prime_mover", nothing) == "PV" || continue
+        available, p_max = get(ibr, "p_avail", nothing), get(ibr, "p_max", nothing)
+        _pf_finite(available) && available >= 0 || continue
+        p_max isa AbstractVector && !isempty(p_max) && all(_pf_finite, p_max) || continue
+        limited = min.(p_max, _ibr_p_avail_per_coil(ibr, length(p_max)))
+        # Shares that differ from the bound by rounding only are not a change.
+        all(isapprox.(limited, p_max)) && continue
+        changed[id] = Dict{String,Any}("p_max_source" => copy(p_max))
+        ibr["p_max"] = limited
+    end
+    isempty(changed) ||
+        (get!(net, "_meta", Dict{String,Any}())["opendss_pv_available_power"] = changed)
     return net
 end
 

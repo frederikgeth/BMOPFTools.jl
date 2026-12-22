@@ -261,9 +261,7 @@ for new tests, is set out in [Verification design](design.md#Prefer-an-independe
 The same decks hold the **profiler** to account. Every deck in
 `pf_comparison/` (and the SWER feeder) is a case OpenDSS accepts, so `analyze` must
 report no error on them and a bounded number of warnings: the noise-budget test
-in `test/profiler_consolidation_tests.jl`. One exception is recorded there by
-name (`pf_pv_1ph`, `E.INT.UNKNOWN_TERMINAL`, an import artifact), so a new error
-on any other deck fails the test. The profiler's
+in `test/profiler_consolidation_tests.jl`. The profiler's
 own system-type verdicts (voltage levels, high-leg banks, which island is
 referenced) are checked against `solve_pf` on the JSON fixtures in
 [`test/data/profiler_systems/`](https://github.com/frederikgeth/BMOPFTools.jl/tree/main/test/data/profiler_systems),

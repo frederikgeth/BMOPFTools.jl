@@ -496,7 +496,10 @@ record the checks:
   factor, single-phase and four-leg, against the OpenDSS PVSystem: complex node
   voltages within 0.01 V or 2e-4 relative, whichever is larger
   (`powerflow_comparison_tests.jl`). The deck and the BMOPF network are
-  written from one specification, so a misreading of it would reach both.
+  written from one specification, so a misreading of it would reach both. The
+  converted deck is compared as well, for each connection and both
+  power-factor signs (`pvsystem_import_tests.jl`); see
+  [PV systems](@ref pvsystem-import).
 
 ## Reconciliation notes
 
