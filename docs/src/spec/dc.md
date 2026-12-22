@@ -65,7 +65,7 @@ role is required, else a hard error — never a non-convex squared form).
 |-------|------|:----:|:----:|-------------|
 | `dc_bus_from`, `dc_bus_to` | string | – | ✔ | Endpoint DC buses |
 | `terminal_map_from`, `terminal_map_to` | string[] | – | ✔ | Per-wire terminal maps (1/2/3 wires) |
-| `r` | number[] | Ω | ✔ | Per-conductor resistance (no mutual coupling) |
+| `r` | number[] | Ω | ✔ | Per-conductor resistance (no mutual coupling), one finite value per conductor |
 | `i_max` | number[] | A | | Per-conductor current limit |
 | `p_max` | number | W | | Branch active-power limit |
 
@@ -78,7 +78,12 @@ law** (or an ideal conductor when $\textcolor{red}{r_k}=0$):
 i^{\text{dc}}_{\ell,k} = \frac{v^{\text{dc}}_{b^{\text{fr}},k} - v^{\text{dc}}_{b^{\text{to}},k}}{\textcolor{red}{r_k}}.
 ```
 
-It enters DC KCL with opposite sign at each end. **Thermal** and **power** limits:
+A negative $\textcolor{red}{r_k}$ is applied as given and reported as
+`W.DOM.DC_R_NEGATIVE`; a zero is reported as `W.DOM.DC_R_ZERO`. A branch whose `r`
+is missing, not finite, or not one value per conductor is refused by the OPF build
+with an `ArgumentError`, because no conductor model follows from it.
+
+The current enters DC KCL with opposite sign at each end. **Thermal** and **power** limits:
 $(i^{\text{dc}}_{\ell,k})^2 \le (\textcolor{red}{i^{\max}_{\ell,k}})^2$ and, on the
 first conductor (taken as the pole) with its from-end voltage,
 $(v^{\text{dc}}_{b^{\text{fr}},1}\,i^{\text{dc}}_{\ell,1})^2 \le (\textcolor{red}{p^{\max}_\ell})^2$.
@@ -92,9 +97,9 @@ grounds) leaves a circulating current undetermined and is rejected
 
 Sets the signed-voltage reference of a DC island: fields `dc_bus`, `terminal`
 (required) and `r` [Ω]. `r = 0` (or omitted) is **perfect**
-grounding ($v^{\text{dc}}=0$ with a free earth current); `r > 0` is grounding through
-a resistance, drawing $i^{\text{earth}} = v^{\text{dc}}/\textcolor{red}{r}$ from the
-node. Each group of tied DC terminals needs a voltage reference: a grounding,
+grounding ($v^{\text{dc}}=0$ with a free earth current); any other `r` is grounding
+through a resistance, drawing $i^{\text{earth}} = v^{\text{dc}}/\textcolor{red}{r}$
+from the node (a negative one is reported as `W.DOM.DC_GROUNDING_R_NEGATIVE`). Each group of tied DC terminals needs a voltage reference: a grounding,
 a `perfectly_grounded_terminals` entry, a terminal fixed by equal bounds, or a
 one-terminal port of a `V` converter (`E.INT.NO_DC_VOLTAGE_REFERENCE`). A
 reference that depends on a constant-power port's current or a droop slope is

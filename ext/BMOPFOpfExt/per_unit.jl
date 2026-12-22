@@ -736,12 +736,14 @@ function _pu_scale_dc!(net, bases)
         br isa Dict || continue
         bf = String(get(br, "dc_bus_from", ""))
         zb = get(zdb, bf, 1.0); ib = get(idb, bf, 1.0)
-        haskey(br, "r")     && (br["r"]     = Float64.(br["r"]) ./ zb)
+        # A null entry of `r` is left for the builder to refuse.
+        haskey(br, "r") &&
+            (br["r"] = [x isa Real ? Float64(x) / zb : x for x in br["r"]])
         haskey(br, "i_max") && (br["i_max"] = Float64.(br["i_max"]) ./ ib)
         haskey(br, "p_max") && (br["p_max"] = Float64(br["p_max"]) / sb)
     end
 
-    # Resistive DC grounding (Ω → pu). Perfect grounds (r ≤ 0) stay ≤ 0.
+    # Resistive DC grounding (Ω → pu). A perfect ground (r = 0) stays 0.
     for (_, gr) in get(net, "dc_grounding", Dict())
         gr isa Dict || continue
         zb = get(zdb, String(get(gr, "dc_bus", "")), 1.0)

@@ -289,7 +289,7 @@ end
     @test "W.INT.DC_NO_VOLTAGE_REGULATION" in codes # both converters default P-control
     @test !("E.INT.DC_NO_VOLTAGE_CONTROL" in codes) # retired (#521)
     @test "E.SPEC.DC_BUS_ARITY" in codes           # 4-wire dc_bus
-    @test "E.DOM.DC_R_NEGATIVE" in codes           # r = −0.1
+    @test "W.DOM.DC_R_NEGATIVE" in codes           # r = −0.1
 
     # Line-to-neutral bound without a pole role to orient it → required-role error.
     net2 = Dict{String,Any}(

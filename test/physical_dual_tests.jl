@@ -393,6 +393,13 @@ end
         @test isempty(_pdual_unsupported(pu))
         kcl = opf_physical_dual(pu, _pdual_key(pu, :kcl_dc, ("dcB", "p")))
         @test kcl.unit == "objective_per_A" && kcl.domain == :dc
+        # Ohm's law on a negative resistance is a current row, as on a positive.
+        net["dc_branch"]["line"]["r"] = [-0.5]
+        pu = _pdual_solve(net)
+        si = _pdual_solve(net; per_unit = false)
+        @test _pdual_compare_all(si, pu, pu) > 0
+        ohm = opf_physical_dual(pu, _pdual_key(pu, :dc_branch_voltage_drop, ("line", 1)))
+        @test ohm.row_unit == :A && ohm.domain == :dc
     end
 
     @testset "maximizing −f flips the sensitivity" begin

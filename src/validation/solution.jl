@@ -2561,7 +2561,7 @@ function _derived_dc_branch_loss(net, result)
         cres = _record(dc_br_res, id)
         for k in 1:min(length(tmf), length(tmt))
             i = _evidence(get(_record(cres, string(k)), "i_dc", nothing))
-            r = k <= length(rv) ? max(_evidence(rv[k]), 0.0) : 0.0
+            r = k <= length(rv) ? _evidence(rv[k]) : 0.0
             isnan(i) && continue
             isnan(r) && (r = 0.0)
             total += r * i^2
