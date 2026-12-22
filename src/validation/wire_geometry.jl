@@ -168,6 +168,18 @@ function _check_wire_data(net, findings, n_checks, wg=_wire_geometry_thresholds(
             end
         end
 
+        missing_ins = _missing_insulation_fields(w)
+        if !isempty(missing_ins)
+            push!(findings, Finding(WARNING, "W.DOM.WIRE_INSULATION_MISSING",
+                :domain_rules, :wire_data, id,
+                "wire_data '$id': cable without $(join(missing_ins, " and ")), " *
+                "so a linecode compiled from it has zero shunt capacitance " *
+                "and no charging current for this cable. Add both insulation " *
+                "dimensions and eps_r.",
+                Dict{String,Any}("missing_fields" => missing_ins,
+                                 "kind" => w["kind"])))
+        end
+
         _check_cable_layers(id, w, findings)
     end
 end
@@ -321,6 +333,28 @@ function _check_line_geometry(net, findings, n_checks, wg=_wire_geometry_thresho
                     Dict{String,Any}("ratio" => ratio,
                                      "conductors" => [oh[a], oh[b]],
                                      "threshold" => _THIN_WIRE_RATIO_MAX)))
+            end
+        end
+
+        # a requested temperature that some wire cannot be corrected to
+        t = get(geo, "temperature", nothing)
+        if t isa Real
+            kept = Dict{String,Any}(
+                wid => _wire_temperature_ref(wire_lib[wid]) for wid in unique(wids)
+                if get(wire_lib, wid, nothing) isa Dict &&
+                   get(wire_lib[wid], "temperature_ref", 20.0) isa Real &&  # else E.SCHEMA.TYPE
+                   _temperature_uncorrected(wire_lib[wid], t))
+            if !isempty(kept)
+                push!(findings, Finding(WARNING, "W.DOM.GEOM_TEMPERATURE_NOT_APPLIED",
+                    :domain_rules, :line_geometry, id,
+                    "line_geometry '$id': temperature = $t °C is not applied to " *
+                    join(("wire_data '$wid' (resistance kept at $(kept[wid]) °C)"
+                          for wid in sort!(collect(keys(kept)))), ", ") *
+                    ", for want of alpha_20, so the compiled resistance is not " *
+                    "the one at the requested temperature. Add alpha_20, or " *
+                    "state r_ac at that temperature and set temperature_ref.",
+                    Dict{String,Any}("temperature" => Float64(t),
+                                     "resistance_temperatures" => kept)))
             end
         end
 

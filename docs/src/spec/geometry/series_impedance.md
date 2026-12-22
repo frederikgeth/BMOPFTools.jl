@@ -311,9 +311,13 @@ conductors on plain vectors, without the data model.
 
 - **Provenance.** The linecode carries `source = "geometry"`, a `line_geometry`
   back-reference and a `derivation` block with `method`, `capacitance_model`,
-  `earth_resistivity`, `frequency`, `temperature`, `shields_reduced`,
-  `defaults_applied` and the tool version. The provenance analysis re-derives
-  such linecodes and compares.
+  `earth_resistivity`, `frequency`, `shields_reduced`, `defaults_applied` and
+  the tool version. When the geometry has a `temperature`, the block also has
+  `resistance_temperatures`, the temperature each wire's resistance is at (for
+  a cable, its core). It has `temperature` if every wire is at the geometry's
+  temperature, and `temperature_requested` in its place if some wire could not
+  be corrected.
+  The provenance analysis re-derives such linecodes and compares.
 - **Rejected inputs.** A missing `frequency`, an unknown earth model, a
   conductor without a terminal, a repeated terminal, overlapping constructions
   and a bare conductor that touches the earth surface are errors

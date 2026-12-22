@@ -134,7 +134,8 @@ them to be resolved, not a rule that either wins.
 16. **Cable dimension fields are diameters, conductor fields are radii**
     (`d_insulation`, `d_shield`, `d_cable` against `radius`, `cap_radius`).
 17. **Insulation dimensions are optional for a cable**, in which case it has
-    no capacitance and nothing says so.
+    no capacitance. BMOPFTools warns and records it; a specification could
+    require the dimensions.
 18. **Distance from a concentric neutral to another cable's core.** The draft
     takes the center distance, as BMOPFTools does. The geometric mean distance
     from a ring of $k$ strands is $(D^k-R^k)^{1/k}$, which OpenDSS applies to

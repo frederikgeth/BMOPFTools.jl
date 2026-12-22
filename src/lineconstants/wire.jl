@@ -24,13 +24,18 @@ const _TS_RHO_COPPER = 2.3718e-8     # [Ω·m]
 struct _ResolvedWire
     id::String
     kind::String            # "overhead" | "cn_cable" | "ts_cable"
-    r_ac::Float64           # phase/core AC resistance at operating temp [Ω/m]
+    r_ac::Float64           # phase/core AC resistance at `t_r` [Ω/m]
+    t_ref::Float64          # temperature the wire states its resistance at [°C]
+    t_r::Float64            # temperature `r_ac` is at [°C]: the geometry's when
+                            # the wire has `alpha_20`, else `t_ref`
+    alpha_20::Union{Float64,Nothing}   # coefficient used for t_ref → t_r [1/K]
     gmr::Float64            # phase/core GMR [m]
     radius::Float64         # physical outside radius of the core [m]
     cap_radius::Float64     # electrostatic radius [m]
     i_max::Union{Float64,Nothing}
     # coaxial capacitance parameters (cables; NaN when not applicable)
     c_shunt::Float64        # phase-to-shield capacitance [F/m]; 0.0 for overhead
+                            # and for a cable without insulation dimensions
     # shield equivalent subconductor (cables; nothing for overhead)
     r_shield::Union{Float64,Nothing}   # [Ω/m]
     gmr_shield::Union{Float64,Nothing} # [m]
@@ -58,15 +63,44 @@ end
 
 "Temperature-correct a resistance from t_ref to t_op using α at 20 °C."
 function _r_at_temperature(r_ref::Float64, t_ref::Float64, t_op::Float64,
-                           alpha20::Union{Float64,Nothing})::Float64
-    (alpha20 === nothing || t_op == t_ref) && return r_ref
+                           alpha20::Float64)::Float64
+    t_op == t_ref && return r_ref
     r_ref * (1 + alpha20 * (t_op - 20.0)) / (1 + alpha20 * (t_ref - 20.0))
 end
+
+"Temperature [°C] a `wire_data` entry states its resistances at."
+_wire_temperature_ref(w::AbstractDict)::Float64 =
+    Float64(get(w, "temperature_ref", 20.0))
+
+"""
+    _temperature_uncorrected(w, temperature) -> Bool
+
+Whether a geometry's `temperature` [°C] cannot be applied to a `wire_data`
+entry: it differs from the temperature the resistance is stated at, and the
+wire has no `alpha_20` to correct with.
+"""
+_temperature_uncorrected(w::AbstractDict, temperature::Real)::Bool =
+    !haskey(w, "alpha_20") && Float64(temperature) != _wire_temperature_ref(w)
+
+"""
+    _missing_insulation_fields(w) -> Vector{String}
+
+The insulation dimensions a cable entry lacks. Its capacitance needs both, so
+a cable missing either is compiled with zero capacitance. Empty for a bare
+overhead conductor, whose capacitance comes from the geometry.
+"""
+_missing_insulation_fields(w::AbstractDict)::Vector{String} =
+    get(w, "kind", "overhead") in ("cn_cable", "ts_cable") ?
+    String[f for f in ("d_insulation", "t_insulation")
+           if get(w, f, nothing) === nothing] : String[]
 
 """
 Resolve a `wire_data` entry to the effective parameters at the geometry's
 operating conditions. `defaults` collects `"field:wire_id"` strings for each
-cross-default applied. Throws for missing required data.
+cross-default applied, and for each quantity left out for want of data:
+`alpha_20` when a requested temperature correction could not be made, and
+`c_insulation` when a cable's capacitance is set to zero. Throws for missing
+required data.
 """
 function _resolve_wire(id::String, w::Dict{String,Any},
                        temperature::Union{Float64,Nothing},
@@ -87,10 +121,19 @@ function _resolve_wire(id::String, w::Dict{String,Any},
     else
         r_ac = Float64(r_ac)
     end
-    t_ref = Float64(get(w, "temperature_ref", 20.0))
+    t_ref = _wire_temperature_ref(w)
     alpha = haskey(w, "alpha_20") ? Float64(w["alpha_20"]) : nothing
-    t_op  = temperature === nothing ? t_ref : temperature
-    r_ac  = _r_at_temperature(r_ac, t_ref, t_op, alpha)
+    t_r   = t_ref
+    if temperature !== nothing
+        # The reference temperature matters only once a correction is asked for.
+        haskey(w, "temperature_ref") || push!(defaults, "temperature_ref:$id")
+        if alpha !== nothing
+            r_ac = _r_at_temperature(r_ac, t_ref, temperature, alpha)
+            t_r  = temperature
+        elseif _temperature_uncorrected(w, temperature)
+            push!(defaults, "alpha_20:$id")
+        end
+    end
 
     # -- inductive and electrostatic radii: gmr ↔ 0.7788·radius -------------
     gmr    = get(w, "gmr", nothing)
@@ -145,6 +188,8 @@ function _resolve_wire(id::String, w::Dict{String,Any},
                 error("wire_data '$id': t_insulation must be > 0 to compute " *
                       "the insulation capacitance (0 < t_insulation < d_insulation/2).")
             c_shunt = 2pi * _EPS0 * eps_r / log(rad_out / rad_in)
+        else
+            push!(defaults, "c_insulation:$id")
         end
         # layers must nest radially: core inside the insulation
         if d_ins !== nothing && radius >= Float64(d_ins) / 2
@@ -201,6 +246,6 @@ function _resolve_wire(id::String, w::Dict{String,Any},
         rad_shield = gmr_shield
     end
 
-    _ResolvedWire(id, kind, r_ac, gmr, radius, cap_radius, i_max,
+    _ResolvedWire(id, kind, r_ac, t_ref, t_r, alpha, gmr, radius, cap_radius, i_max,
                   c_shunt, r_shield, gmr_shield, rad_shield)
 end

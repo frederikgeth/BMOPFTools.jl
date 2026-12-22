@@ -82,7 +82,7 @@ The two models agree when the radii are small against the distances.
 
 A cable with a grounded screen has no electric field outside its insulation.
 It contributes its own insulation capacitance on the diagonal and nothing
-else:
+else (zero when its insulation dimensions are not given):
 
 ```math
 \textcolor{red}{C_{ii}}=\textcolor{red}{C_{w(i)}},\qquad\textcolor{red}{C_{ij}}=0 .
@@ -183,3 +183,8 @@ nonzero.
 - **Permittivity.** A missing `eps_r` on a cable is taken as 2.3 and recorded
   as an applied default; values outside 1.5 to 10 warn
   (`W.DOM.WIRE_EPS_R_RANGE`).
+- **Missing insulation dimensions.** A cable without `d_insulation` or
+  `t_insulation` contributes zero, warns, and is recorded as an applied
+  default (`W.DOM.WIRE_INSULATION_MISSING`).
+- **Zero matrices.** The linecode has no `B_from_*` and `B_to_*` entries when
+  the whole matrix is zero, which the line model reads as zero.
