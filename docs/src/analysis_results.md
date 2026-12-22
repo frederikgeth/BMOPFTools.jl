@@ -363,15 +363,33 @@ resources with negligible capacity; a passive feeder imports by construction.
 
 ### Transformer utilization
 
-Each `transformer_utilisation` entry has `id`, `subtype`, `s_rating_va`,
-`s_load_va`, `utilisation_pct`, `estimate_status`, and the fixed labels
-`comparison_basis = "nominal_demand_to_nameplate"` and
-`modeled_limit_compliance = "unassessed"`. The downstream-load estimate excludes
-the transformer under analysis. If its from side remains reachable from its to
-side, `estimate_status` is `upper_bound` and the entry does not raise
-`W.OPS.XFMR_OVERLOADED`; parallel siblings and other alternate paths defeat the
-radial attribution. Otherwise `estimate_status` is `radial_component`. This is
-an aggregate nameplate screen; the per-coil estimate is the
+Each `transformer_utilisation` entry compares the nominal demand downstream of
+a transformer with its nameplate. Which side is downstream comes from the
+network, because `bus_from` and winding 1 are only the first side listed: with
+the transformer removed, a side that no longer reaches a voltage source is
+downstream.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `id`, `subtype`, `s_rating_va` | | The transformer and its nameplate |
+| `estimate_status` | String | `radial_component`: exactly one side reaches a source, and the figures below apply. `indeterminate`: they are `nothing` |
+| `indeterminate_reason` | String or `nothing` | `parallel_path`: another path joins the source side to a further side, such as a parallel unit or a mesh. `multiple_sources`: several sides reach a source. `no_source`: none does |
+| `downstream_sides` | Vector | `from` or `to`; `winding_k` for an `n_winding` unit, which can have several |
+| `downstream_buses` | Vector | The transformer's own buses on those sides |
+| `s_load_va` | Float or `nothing` | Sum of the nominal apparent powers of the loads downstream |
+| `utilisation_pct` | Float or `nothing` | `s_load_va` as a percentage of the nameplate; above 90 raises `W.OPS.XFMR_OVERLOADED` |
+| `downstream_generation_capacity_w` | Float or `nothing` | Declared active capacity of the generators and IBRs downstream |
+| `comparison_basis` | String | Always `nominal_demand_to_nameplate` |
+| `modeled_limit_compliance` | String | Always `unassessed` |
+
+Generators and IBRs do not count as sources, so the network side of a PV
+step-up unit is its source side. Such a unit usually shows 0 % utilization: its
+nominal demand is zero, and its generation capacity is reported but not
+compared with the nameplate. Overload by export is therefore not assessed. The
+demand of all downstream windings of an `n_winding` unit is added and compared
+with its single `s_rating`.
+
+This is an aggregate nameplate screen; the per-coil estimate is the
 [coil headroom](#Qualified-nominal-transformer-coil-headroom) in pre-flight.
 
 ### Transformer winding caps
