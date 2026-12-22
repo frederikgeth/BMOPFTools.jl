@@ -551,10 +551,13 @@ Placement is controlled by a [`GeneratorRecipe`](@ref):
   in W from `fixed_tier_w`. The default, `size_basis = nothing`, resolves per
   strategy: `:fraction_of_transformer_rating` for `:hosting_capacity` and
   `:fraction_of_local_load` for the others. Each unit's transformer-rating
-  basis is the `s_rating` of the nearest transformer upstream times the bus's
-  share of the load below that transformer, so the units below one
-  transformer share `der_p_fraction × s_rating`. A bus with no transformer
-  upstream falls back to its local load.
+  basis is the `s_rating` of the nearest rated transformer upstream times the
+  bus's share of the active load below that transformer. When every load bus
+  below a transformer has it as nearest and receives a unit, the units share
+  `der_p_fraction × s_rating`. `:fraction_of_downstream_load` gives each unit
+  that transformer's whole downstream load, not a share of it. A bus with no
+  such transformer falls back to its local load; see
+  [Feeding transformer of a bus](@ref).
 - **Cost**: `cost_basis` (`:cheaper_than_slack`, `:tiered_by_level`,
   `:uniform`). Pricing DERs below the slack makes the dispatch non-trivial:
   the solver uses local generation until a voltage or thermal constraint
@@ -572,6 +575,40 @@ add_generators
 GeneratorRecipe
 default_generator_recipe
 ```
+
+### Feeding transformer of a bus
+
+`add_generators` and `add_ibrs` find the transformer behind the
+`:fraction_of_transformer_rating` and `:fraction_of_downstream_load` sizes in
+the same way. The order of `bus_from` and `bus_to`, or of the windings of an
+`n_winding` unit, does not matter. The downstream side is read from the
+network: with the transformer removed, exactly one of its sides still reaches a
+voltage source, and the other sides are downstream. Lines, closed switches and
+other transformers connect buses; open switches and neutral-only branches do
+not. Load on the source side is never counted.
+
+A transformer has no downstream side in these cases, and is then never a sizing
+basis:
+
+| Reason in the manifest note | Case |
+|---|---|
+| `parallel_path` | Another path, such as a second transformer or a closed tie, joins the source side to another side |
+| `multiple_sources` | More than one side reaches a voltage source |
+| `no_source` | No side reaches a voltage source, including any case without one |
+| `same_bus` | All sides are at one bus |
+
+A bus below such a transformer uses the next rated transformer upstream that
+does have a downstream side. When there is none, it uses its local load. The
+`note` of the unit's `p_max` or `s_max` manifest entry names the basis used and
+lists up to three of the transformers passed over, with the reason. They are
+those with the same feeding transformer as the bus, or in the same connected
+part of the network when the bus has none.
+
+!!! warning "Parallel transformers"
+    A bus below two transformers in parallel is sized from a transformer
+    further upstream, whose rating can be much larger than that of the pair.
+    Check the manifest note, or set `size_basis = :fraction_of_local_load` or
+    a `capacity_budget`.
 
 ## [Adding IBRs (DER placement)](@id adding-IBRs-der-placement)
 

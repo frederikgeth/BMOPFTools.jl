@@ -25,7 +25,8 @@ as a neutral bond beside a transformer, delivers no load and does not join.
 
 Per node, `pre` is the visiting order, `last` the largest `pre` in its subtree
 and `low` the smallest `pre` adjacent to its subtree. `load_va`, `gen_w` and
-`n_sources` are subtree totals. Time and memory are linear in the number of
+`n_sources` are subtree totals. `node_of` maps a bus to its node and `order`
+lists the nodes as visited. Time and memory are linear in the number of
 buses, branches, windings and connected devices.
 """
 function _transformer_downstream_index(net::Dict{String,Any})
@@ -112,7 +113,7 @@ function _transformer_downstream_index(net::Dict{String,Any})
         last[p] = max(last[p], last[v]); low[p] = min(low[p], low[v])
         load_va[p] += load_va[v]; gen_w[p] += gen_w[v]; n_sources[p] += n_sources[v]
     end
-    (; units, pre, last, low, parent, root, load_va, gen_w, n_sources, work)
+    (; units, node_of, order, pre, last, low, parent, root, load_va, gen_w, n_sources, work)
 end
 
 """
@@ -137,12 +138,19 @@ from the bus graph:
 - `load_va`, `gen_w` — the sum of the nominal apparent powers of the loads, and
   the declared active capacity of the generators and IBRs, in the downstream
   parts. Sides that share a part count it once.
+- `parts` — the index node at the top of each downstream part.
+
+A caller without an active analysis memo that asks about many transformers
+builds the index once and passes it instead of `net`.
 
 Generators and IBRs are not sources here: a part that holds only those is
 downstream.
 """
-function _transformer_downstream(net::Dict{String,Any}, subtype::AbstractString, id::AbstractString)
-    ix = _memoized(() -> _transformer_downstream_index(net), :transformer_downstream, net)
+_transformer_downstream(net::Dict{String,Any}, subtype::AbstractString, id::AbstractString) =
+    _transformer_downstream(_memoized(() -> _transformer_downstream_index(net),
+                                      :transformer_downstream, net), subtype, id)
+
+function _transformer_downstream(ix::NamedTuple, subtype::AbstractString, id::AbstractString)
     node, sides = ix.units[(subtype, id)]
     ix.work[] += length(sides)
 
@@ -168,7 +176,8 @@ function _transformer_downstream(net::Dict{String,Any}, subtype::AbstractString,
      sides = String[sides[k][1] for k in down],
      buses = sort!(unique!(String[sides[k][2] for k in down])),
      load_va = reason === nothing ? sum(ix.load_va[c] for c in cut) : nothing,
-     gen_w = reason === nothing ? sum(ix.gen_w[c] for c in cut) : nothing)
+     gen_w = reason === nothing ? sum(ix.gen_w[c] for c in cut) : nothing,
+     parts = reason === nothing ? cut : Int[])
 end
 
 # Named sides of a transformer with a bus reference, in winding order.
