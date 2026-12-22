@@ -168,11 +168,13 @@ keys of one dict that are written as the same JSON key raise an
 `ArgumentError`.
 
 `write_bmopf` changes some cases, and then the stored case is another case with
-another fingerprint. It loses the neutral of a dict without
-`terminal_conventions` whose terminal names are numbers or whose bus records
-have `Symbol` keys, and a `neutral_terminal` that differs from the neutral the
-terminal names and roles give (also when a JSON file sets that field). To keep
-such a case and its results together, use string keys and terminal names and
+another fingerprint. Without `terminal_conventions`, it loses the neutral of a
+dict whose bus terminal names are numbers or whose bus records are not `Dict`s
+with string keys, and the meaning of a number in a component's terminal map (4
+is the neutral in memory, and the name `"4"` in the stored case). It always
+loses a `neutral_terminal` that differs from the neutral the terminal names and
+roles give (also when a JSON file sets that field). To keep such a case and its
+results together, use `Dict`s with string keys, use string terminal names, and
 declare the neutral in `terminal_conventions`. A time-series case with
 `Float32` data can also change, because a snapshot scales the values before
 they are hashed: convert the data to `Float64`.
@@ -227,8 +229,10 @@ end
 
 # ── method BMOPFTools.case_sha256/2 ──────────────────────────────────────────
 #
-# The previous method, kept unchanged to check fingerprints that older files
-# record. It hashes the sign of zero, does not normalize legacy fields, and
+# The previous method, kept to check fingerprints that older files record. It
+# still calls `_strip_derived_bus_fields` and `_terminal_conventions_dict`: an
+# edit there that changes their output makes files of this method `unbound`, so
+# keep a copy of the old behavior here in that case. The method hashes the sign of zero, does not normalize legacy fields, and
 # leaves every `neutral_terminal` out. Do not use it for a new fingerprint.
 
 function _case_sha256_2(net::AbstractDict)::String

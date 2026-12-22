@@ -34,6 +34,22 @@ end
 cf_from_dss(path) = Base.CoreLogging.with_logger(() -> from_dss(path),
                                                  Base.CoreLogging.NullLogger())
 
+# A transformer `t` of `subtype` with the JSON fields `fields` and a core shunt
+# of 0.25 - 0.5j across the coils of `winding`, and its hash text: `hashed` is
+# the text of the fields, `incidence` the coil incidence matrix on `terminals`.
+function core_shunt_case(subtype, fields, winding, hashed, terminals, incidence)
+    str(s) = "s$(length(s)):$s"
+    entries = join(str("$(m)_$(i)_$(j)") * "n$(iszero(y * incidence[i, j]) ? 0.0 : y * incidence[i, j]);"
+        for (m, y) in (("B", -0.5), ("G", 0.25))
+        for i in eachindex(terminals) for j in eachindex(terminals))
+    json = "{\"transformer\":{\"$subtype\":{\"t\":{$fields," *
+           "\"no_load_shunt\":{\"winding\":$winding,\"g\":0.25,\"b\":-0.5}}}}}"
+    return json => "{s5:shunt{$(str("powerio_core_$(subtype)_t")){$entries" *
+        "s3:buss1:ps12:terminal_map[$(join(str.(terminals)))]}}" *
+        "s20:terminal_conventions{s5:earth[]s7:neutral[]s5:phase[]}" *
+        "s11:transformer{$(str(subtype)){s1:t{$hashed}}}}"
+end
+
 function cf_has_negative_zero(x)
     x isa AbstractDict && return any(cf_has_negative_zero, values(x))
     x isa AbstractVector && return any(cf_has_negative_zero, x)
@@ -197,6 +213,69 @@ end
                     "{s5:shunt{s27:powerio_core_single_phase_t$shunt}$(roles)" *
                     "s11:transformer{s12:single_phase{s1:t{" *
                     "s8:bus_froms1:ps17:terminal_map_from[s1:1s1:n]}}}}",
+                # Load models are written in lower case.
+                "{\"load\":{\"l\":{\"model\":\"ZIP\"}}}" =>
+                    "{s4:load{s1:l{s5:models3:zip}}$roles}",
+                # IBR `voltage_ref`, transformer `v_ref_*`, and a winding's
+                # `v_ref` and `connection` are renamed. A unit `tap_ratio` of
+                # a winding is removed, another one is kept.
+                "{\"ibr\":{\"i\":{\"voltage_ref\":\"x\"}}}" =>
+                    "{s3:ibr{s1:i{s19:voltage_aggregations1:x}}$roles}",
+                "{\"transformer\":{\"single_phase\":{\"t\":{\"v_ref_from\":2,\"v_ref_to\":1}}}}" =>
+                    "{$(roles)s11:transformer{s12:single_phase{s1:t{" *
+                    "s10:v_nom_fromn2.0;s8:v_nom_ton1.0;}}}}",
+                "{\"transformer\":{\"n_winding\":{\"t\":{\"windings\":[" *
+                "{\"v_ref\":2,\"connection\":\"WYE\",\"tap_ratio\":1},{\"tap_ratio\":1.5}]}}}}" =>
+                    "{$(roles)s11:transformer{s9:n_winding{s1:t{s8:windings[" *
+                    "{s13:configurations3:WYEs5:v_nomn2.0;}{s9:tap_ration1.5;}]}}}}",
+                # Transformer data under `extras`: a complete record, and a field.
+                "{\"extras\":{\"transformer\":{\"open_delta_regulator\":{\"t\":{\"v_nom_from\":1}}}}}" =>
+                    "{s6:extras{}$(roles)s11:transformer{s20:open_delta_regulator{" *
+                    "s1:t{s10:v_nom_fromn1.0;}}}}",
+                "{\"transformer\":{\"single_phase\":{\"t\":{}}}," *
+                "\"extras\":{\"transformer\":{\"single_phase\":{\"t\":{\"tap\":1.5}}}}}" =>
+                    "{s6:extras{}$(roles)s11:transformer{s12:single_phase{s1:t{" *
+                    "s3:tapn1.5;}}}}",
+                # Tables under `extras` move to the top level; `dc_line` is `dc_branch`.
+                "{\"extras\":{" * join(("\"$t\":{\"x\":{}}" for t in ("ibr", "control_profile",
+                    "dc_bus", "dc_line", "dc_load", "dc_source", "time_series")), ",") * "}}" =>
+                    "{s15:control_profile{s1:x{}}s9:dc_branch{s1:x{}}s6:dc_bus{s1:x{}}" *
+                    "s7:dc_load{s1:x{}}s9:dc_source{s1:x{}}s6:extras{}s3:ibr{s1:x{}}" *
+                    "$(roles)s11:time_series{s1:x{}}}",
+                # Terminals 1 to 4 are 1, 2, 3 and n; with any other number, all
+                # keep their digits.
+                "{\"bus\":{\"b\":{\"terminal_names\":[1,2,3,4]}},\"load\":{\"l\":{\"terminal_map\":[1,4]}}}" =>
+                    "{s3:bus{s1:b{s14:terminal_names[s1:1s1:2s1:3s1:n]}}" *
+                    "s4:load{s1:l{s12:terminal_map[s1:1s1:n]}}" *
+                    "s20:terminal_conventions{s5:earth[]s7:neutral[s1:n]s5:phase[s1:1s1:2s1:3]}}",
+                "{\"bus\":{\"b\":{\"terminal_names\":[4,5]}}}" =>
+                    "{s3:bus{s1:b{s14:terminal_names[s1:4s1:5]}}" *
+                    "s20:terminal_conventions{s5:earth[]s7:neutral[]s5:phase[s1:4s1:5]}}",
+                # Core shunts by winding: 0.25 - 0.5j times the coil incidence
+                # matrix, written out here, with the neutral moved last.
+                core_shunt_case("wye_delta", "\"bus_to\":\"p\",\"terminal_map_to\":[\"1\",\"2\",\"3\"]", 2,
+                    "s6:bus_tos1:ps15:terminal_map_to[s1:1s1:2s1:3]",
+                    ["1", "2", "3"], [2 -1 -1; -1 2 -1; -1 -1 2]),
+                core_shunt_case("wye_delta", "\"bus_from\":\"p\",\"terminal_map_from\":[\"1\",\"2\",\"3\",\"n\"]", 1,
+                    "s8:bus_froms1:ps17:terminal_map_from[s1:1s1:2s1:3s1:n]",
+                    ["1", "2", "3", "n"], [1 0 0 -1; 0 1 0 -1; 0 0 1 -1; -1 -1 -1 3]),
+                core_shunt_case("center_tap", "\"bus_to\":\"p\",\"terminal_map_to\":[\"1\",\"n\",\"2\"]", 3,
+                    "s6:bus_tos1:ps15:terminal_map_to[s1:1s1:ns1:2]",
+                    ["1", "2", "n"], [0 0 0; 0 1 -1; 0 -1 1]),
+                core_shunt_case("open_delta_regulator", "\"connection\":\"ABBC\"," *
+                    "\"bus_from\":\"p\",\"terminal_map_from\":[\"1\",\"2\",\"3\"]", 1,
+                    "s8:bus_froms1:ps10:connections4:ABBC" *
+                    "s17:terminal_map_from[s1:1s1:2s1:3]",
+                    ["1", "2", "3"], [1 -1 0; -1 2 -1; 0 -1 1]),
+                core_shunt_case("n_winding", "\"windings\":[{\"bus\":\"p\"," *
+                    "\"terminal_map\":[\"a\",\"b\",\"n\"]}]", 1,
+                    "s8:windings[{s3:buss1:ps12:terminal_map[s1:as1:bs1:n]}]",
+                    ["a", "b", "n"], [1 0 -1; 0 1 -1; -1 -1 2]),
+                core_shunt_case("n_winding", "\"windings\":[{\"bus\":\"p\"," *
+                    "\"configuration\":\"DELTA\",\"terminal_map\":[\"a\",\"b\",\"c\"]}]", 1,
+                    "s8:windings[{s3:buss1:ps13:configurations5:DELTA" *
+                    "s12:terminal_map[s1:as1:bs1:c]}]",
+                    ["a", "b", "c"], [2 -1 -1; -1 2 -1; -1 -1 2]),
             ]
             raw = JSON3.read(token, Dict{String,Any})
             @test fp(raw) == fp(parse_bmopf(token; from_string=true)) == bytes2hex(sha256(text))
@@ -370,6 +449,16 @@ end
     end
 
     if _HAS_JUMP_IPOPT
+        @testset "a case that cannot be hashed is refused before the solve" begin
+            net = sx_net()
+            net["note"] = Dict{Any,Any}(:a => 1, "a" => 2)
+            solves = Ref(0)
+            hook = (_, _) -> (solves[] += 1)
+            @test_throws "written as \"a\"" solve_opf(net; optimizer=Ipopt.Optimizer,
+                                                     solution_hook! = hook)
+            @test solves[] == 0
+        end
+
         @testset "solve, store case and solution, reload, bind" begin
             path = joinpath(@__DIR__, "data", "pf_comparison", "pf_dy_xfmr.dss")
             net = cf_from_dss(path)

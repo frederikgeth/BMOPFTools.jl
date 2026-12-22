@@ -181,8 +181,15 @@ changes:
 2. Decide what readers do with files of the previous method, in
    `_compare_fingerprint`, and update the table in Case binding.
 3. Write the new expected text by hand in the test set "the hashed text belongs
-   to the method string" of `test/case_fingerprint_tests.jl`. It has one case per
-   kind of normalization and fails when a migration edit changes the hash.
+   to the method string" of `test/case_fingerprint_tests.jl`. It has a
+   case for each migration and terminal alias, and for the kinds of
+   transformer core shunt. Add one with each new migration: an edit that no
+   case covers goes unnoticed.
+
+The check of `/2` files also calls `_strip_derived_bus_fields` and
+`_terminal_conventions_dict`. If their output changes, keep the old behavior in
+the `/2` section of `case_fingerprint.jl`; otherwise older files become
+`unbound`.
 
 ## Other guard-rails tied to releases
 

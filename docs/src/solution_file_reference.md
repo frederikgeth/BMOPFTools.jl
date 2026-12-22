@@ -243,6 +243,10 @@ with a negative zero got another fingerprint after it was written and read.
 A `/2` match has one gap: the method did not hash a bus's `neutral_terminal`.
 Two cases that differ only in a `neutral_terminal` that overrides the derived
 neutral match the same `/2` file, although they are different circuits.
+`solution_document(result; case)` then records the `/3` fingerprint of the case
+it is given, so the new file shows a plain match. Before you rebind an older
+solution of a case that uses `neutral_terminal` this way, check that the case is
+the one that was solved, or solve it again.
 
 A global bound in the file is used only when the result is bound to the case.
 A file reads without `case` whatever its method. To bind a solution that cannot
