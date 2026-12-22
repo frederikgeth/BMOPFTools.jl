@@ -299,6 +299,11 @@ every period has the full single-period physics and limits of
   `objective_scale` — as in `solve_opf`, which also sets the same per-unit
   Ipopt defaults.
 
+As in `solve_opf`, a period with a load or a fixed injection that nothing
+supplies is refused with an `ArgumentError`, unless a hook or `build_spec`
+changes the model
+(see [Parts of the network without a supply](@ref howto-unsupplied-islands)).
+
 The objective is `Σ_k duration_hours[k] · generation_cost(ctx_k)` plus any
 `coupling_hook!` term: a cost in currency, not a rate.
 

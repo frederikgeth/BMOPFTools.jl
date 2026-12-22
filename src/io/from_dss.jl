@@ -660,8 +660,15 @@ end
 
 """Record source fields that are demonstrably represented by BMOPF fields."""
 function _powerio_bmopf_field_mapping(dn, net; diagnostics=nothing,
-                                      leadlag_records=Dict{String,Any}[])
+                                      leadlag_records=Dict{String,Any}[],
+                                      enabled_scopes=String[])
     by_field = Dict{String,Any}()
+    # `enabled` decides whether an element is in the network at all.
+    isempty(enabled_scopes) || (by_field["enabled"] = Dict{String,Any}(
+        "status" => "mapped",
+        "target" => "presence of the component",
+        "transform" => "opendss_disabled_equipment_excluded",
+        "mapped_scopes" => sort!(unique(enabled_scopes))))
     # leadlag counts as represented only where the converted clock was checked
     # against the source clock (or leadlag cannot act on the connection pair).
     leadlag_scopes = String[r["scope"] for r in leadlag_records
@@ -875,6 +882,14 @@ function _powerio_bmopf_field_mapping(dn, net; diagnostics=nothing,
         field = String(match_result.captures[1])
         push!(get!(warning_scopes, field, String[]), _powerio_warning_scope(text))
     end
+    # A field dropped from an element that is not in the network is no gap in
+    # it. A scope an enabled element shares (a capacitor and a reactor of one
+    # name) stays.
+    excluded_scopes = _dss_excluded_scopes(net, dn)
+    for (field, scopes) in warning_scopes
+        field == "enabled" || filter!(!in(excluded_scopes), scopes)
+    end
+    filter!(p -> !isempty(p.second), warning_scopes)
     classified = length(warnings) - length(unclassified) -
         count(message -> occursin("warning list truncated at", String(message)), warnings)
     # A ledger that cannot read all of its own input must not present an empty
@@ -1002,6 +1017,14 @@ returns remain distinct as perfectly grounded `"n_ref"` terminals; per-bus
   ungrouped upstream evidence; missing component targets are not inferred from
   message text. No entries are fabricated when PowerIO supplies no diagnostics.
 
+# Disabled equipment
+An element the deck disables is left out, as OpenDSS leaves it out of its
+solution. The import warns, records the elements in
+`_meta["opendss_equipment_state"]`, and reports `W.PROV.DSS_DISABLED_EXCLUDED`.
+When the deck does not settle an element's state, the import assumes one and
+reports `W.PROV.DSS_STATE_UNCERTAIN`. See
+[Disabled equipment](@ref disabled-equipment).
+
 # Conversion findings
 PowerIO reports every piece of information that cannot be represented in BMOPF
 JSON (e.g. shunt admittance, load shape time series, RegControl OLTC taps).
@@ -1061,6 +1084,10 @@ function from_dss(path::AbstractString;
 
     raw = JSON3.read(json_raw, Dict{String,Any})
     _powerio_bmopf_to_draft!(raw)
+    source_metadata = _powerio_source_metadata(dn)
+    enabled_scopes = _dss_enabled_scopes(dn)
+    # From here on `dn` holds the enabled elements only.
+    dn = _exclude_disabled_dss_equipment!(raw, dn)
     net = _postprocess(raw, _DEFAULT_TERMINAL_ALIASES)
     _canonicalize_identifiers!(net)
     grounded_references = Dict(
@@ -1098,15 +1125,21 @@ function from_dss(path::AbstractString;
     net["_meta"]["powerio_diagnostics"] =
         _powerio_diagnostic_records(diagnostics; fold_ids=true)
     net["_meta"]["powerio_source"]   = abspath_dss
-    net["_meta"]["powerio_source_metadata"] = _powerio_source_metadata(dn)
+    net["_meta"]["powerio_source_metadata"] = source_metadata
     _apply_dss_leadlag_clock!(net, dn)
     leadlag_records = _dss_leadlag_records(dn, net)
     source_mapping = _powerio_bmopf_field_mapping(dn, net; diagnostics=diagnostics,
-                                                  leadlag_records=leadlag_records)
+                                                  leadlag_records=leadlag_records,
+                                                  enabled_scopes=enabled_scopes)
     net["_meta"]["powerio_source_mapped_fields"] = source_mapping["fields"]
     net["_meta"]["powerio_source_mapping"] = source_mapping
     net["_meta"]["powerio_source_semantics"] = _powerio_source_semantics(dn; leadlag_records=leadlag_records)
     findings === nothing || append!(findings, powerio_findings(net))
+    state_findings = _dss_equipment_state_findings(net)
+    findings === nothing || append!(findings, state_findings)
+    for f in state_findings
+        @warn "from_dss: $(f.code): $(f.message)"
+    end
 
     # Capture the system frequency PowerIO parsed from the DSS circuit
     # (OpenDSS `Set DefaultBaseFreq`, itself defaulting to 60 Hz), or the

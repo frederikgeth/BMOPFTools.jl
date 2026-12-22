@@ -272,6 +272,49 @@ Some settings are not carried over:
 - An `InvControl` volt-var curve arrives with `q_unit = "PU"`, which the solvers
   refuse with `E.INT.DROOP_UNSUPPORTED`.
 
+### [Disabled equipment](@id disabled-equipment)
+
+OpenDSS solves a circuit as if a disabled element were not in the deck, and
+`from_dss` leaves such an element out of the network. The rest is the network
+you would get by deleting the element: buses and terminals that only disabled
+equipment reached are removed as well. A bus that enabled equipment reaches
+stays, even when nothing supplies it any more.
+
+| OpenDSS class | Left out when disabled |
+|---|---|
+| `Load`, `Generator`, `PVSystem`, `Capacitor`, shunt `Reactor`, `Transformer` | yes, from the `enabled` property and the `Enable`/`Disable` commands |
+| `Line`, `Vsource`, `Storage` | yes, by PowerIO |
+| `RegControl`, `InvControl` and other controls | no: their state is not read |
+
+The import warns with `W.PROV.DSS_DISABLED_EXCLUDED`, which names the elements.
+`net["_meta"]["opendss_equipment_state"]` lists them with the removed records,
+buses and terminals, and is absent when nothing was disabled. The network
+itself has no in-service flag, so [`to_dss`](@ref) writes the enabled equipment
+only.
+
+PowerIO 0.12.7 does not report the order of a property edit and a command, or
+whether a property was copied by `like=`
+([eigenergy/powerio#1066](https://github.com/eigenergy/powerio/issues/1066)).
+The state is then an assumption:
+
+| Deck | Assumed | Warning |
+|---|---|---|
+| `enabled=` and a command that names the element disagree | the command came last | `W.PROV.DSS_STATE_UNCERTAIN` |
+| `Disable load.*` or `Enable load.*` decides the state | every element of the class was already defined | `W.PROV.DSS_STATE_UNCERTAIN` |
+| an element is defined `like=` a disabled one | it is disabled too, whereas OpenDSS enables it | none of its own: it appears in the list of `W.PROV.DSS_DISABLED_EXCLUDED` |
+
+`W.PROV.DSS_STATE_UNCERTAIN` also covers two elements that PowerIO gives the
+same record name, of which it keeps one: a capacitor and a reactor both called
+`x`, or a wye–wye bank `x`, which becomes `x_1`, `x_2` and `x_3`, next to a
+transformer called `x_1`. To avoid all of these, write `enabled=` once in the
+definition of each element, also on a `like=` copy, and give elements distinct
+names.
+
+`test/disabled_equipment_tests.jl` compares the import with OpenDSS for each
+class in the first row of the first table, disabled by property and by command:
+the network equals that of the deck without the element, its buses are those of
+OpenDSS, and with all of them disabled at once the voltages agree within 0.01 V.
+
 ### [Ingest warnings: the full report](@id ingest-warnings)
 
 `from_dss` is loud about fidelity loss: every piece of OpenDSS information

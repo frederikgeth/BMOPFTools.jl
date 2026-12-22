@@ -70,6 +70,11 @@ the definition, the floored magnitudes and any that sit on the floor;
 [`profile_solution`](@ref) raises `W.SOL.VOLTAGE_FLOOR_ACTIVE` for those and
 `E.SOL.VOLTAGE_FLOOR_VIOLATION` for a magnitude materially below it.
 
+A load or a fixed injection on a part of the network that nothing supplies is
+refused with an `ArgumentError` that names the buses and devices, unless
+`model_hook!` or `build_spec` changes the model
+(see [Parts of the network without a supply](@ref howto-unsupplied-islands)).
+
 Generators must be specified as **fixed setpoints** (`p_min == p_max` and
 `q_min == q_max`); a non-degenerate P/Q range is rejected, since a power flow has
 no objective to select a dispatch within the range.

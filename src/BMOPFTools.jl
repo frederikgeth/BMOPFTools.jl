@@ -1248,6 +1248,7 @@ include("io/result_io.jl")
 include("io/to_pmd.jl")
 include("io/powerio_findings.jl")
 include("io/dss_conversion_error.jl")
+include("io/dss_element_state.jl")
 include("io/from_dss.jl")
 include("io/to_dss.jl")
 include("io/project_solution.jl")
@@ -2098,6 +2099,10 @@ written; see [Objective scaling](@ref objective-scaling).
   Pass `softplus=:swish` to emit `z * logistic(z / epsilon)` using a native
   logistic primitive. This mode is solver-specific and does not retain the
   softplus surrogate's monotonicity or convexity.
+- A load or a fixed injection on a part of the network that nothing supplies is
+  refused with an `ArgumentError` that names the buses and devices, unless
+  `model_hook!` or `build_spec` changes the model
+  (see [Parts of the network without a supply](@ref howto-unsupplied-islands)).
 - `model_hook!` is the formulation extension point: a function `hook!(ctx)`
   called after the standard model is built and **before** KCL is enforced and
   the model is solved. Use [`opf_model`](@ref), [`opf_network`](@ref),

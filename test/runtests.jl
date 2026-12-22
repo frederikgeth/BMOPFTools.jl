@@ -4174,6 +4174,7 @@ include("mcp_execution_tests.jl")
             include("geometry_spec_equations_tests.jl")
             include("parameter_resolve_tests.jl")
             include("opf_warm_start_tests.jl")
+            include("unsupplied_islands_tests.jl")
             include("pmd_opf_port_tests.jl")
             include("pmd_opf_bounds_tests.jl")
             include("volt_var_watt_tests.jl")
@@ -4380,6 +4381,7 @@ include("mcp_execution_tests.jl")
             include("high_leg_bank_opendss_tests.jl")
             include("independence_tests.jl")
             include("operability_opendss_tests.jl")
+            include("disabled_equipment_tests.jl")
         end
     end
 

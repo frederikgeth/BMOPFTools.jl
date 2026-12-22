@@ -96,6 +96,34 @@ same configuration as your own `analyze(net; config)` call. The check catches da
 crossed bounds; a case whose data is consistent but whose limits cannot all be
 met passes it and still reaches the solver.
 
+### [Parts of the network without a supply](@id howto-unsupplied-islands)
+
+An open switch or a removed branch can leave loads on buses that no voltage
+source reaches. A constant-power load has no operating point there: the solver
+drives the voltage toward infinity, where the load current vanishes, and can
+report success at millions of volts. `solve_pf`, `solve_opf` and
+`solve_multiperiod_opf` therefore stop with an `ArgumentError` that names the
+buses and the devices.
+
+| On the disconnected part | Result |
+|---|---|
+| Load that is not a constant impedance, or a fixed nonzero generator or IBR | Refused |
+| Lines, shunts, zero-power devices or constant-impedance loads only | Solved. A constant-impedance load settles at 0 V, which a lower voltage bound in `solve_opf` makes infeasible |
+| Any of these, together with a voltage source, a generator or IBR whose P or Q can move, a Volt-var law, or a converter on a `dc_bus` | Solved. Whether that supply is large enough is left to the solver |
+
+To continue, close the switch or restore the branch, add a supply, or remove
+the named buses and their devices from the case. The engine does not remove
+them for you. An IBR marked `grid_forming` does not count as a supply by that
+flag, because the model does not use it.
+
+The check follows buses, not single conductors, so a load on a phase that the
+feeding line does not carry is not caught here;
+[`analyze`](@ref) reports it as `W.INT.FLOATING_LOAD_TERMINAL`. Three cases are
+not checked: a solve with a `model_hook!`, a `coupling_hook!` or a non-empty `build_spec`,
+because these can add a supply that the case data does not show; the staged
+API, for the same reason; and `solve_feasibility_opf`, whose slack currents
+can supply every bus.
+
 ## [Add a constraint or a device: hooks](@id extending-the-formulation)
 
 To add a constraint, swap the objective, or stamp a new device without forking
