@@ -126,6 +126,7 @@ function integrity_check(net::Dict{String,Any},
 
         _check_volt_watt_base!(findings, id, inv, profiles)
         _check_ibr_priority!(findings, id, inv, profiles, net)
+        _check_ibr_droop_device!(findings, id, inv, profiles, net)
     end
 
     # --- control_profile droop-law consistency ---
@@ -914,6 +915,11 @@ function _check_droop_profile!(findings::Vector{Finding}, cp_id, cp::Dict)
     has_pf = get(cp, "power_factor", nothing) isa Dict
     vv = get(cp, "volt_var",  nothing)
     vw = get(cp, "volt_watt", nothing)
+    for (law, obj) in (("volt_var", vv), ("volt_watt", vw))
+        obj === nothing || obj isa Dict || push!(findings, Finding(ERROR,
+            "E.INT.DROOP_UNSUPPORTED", :integrity, :control_profile, cp_id,
+            "$law in '$cp_id' must be an object.", Dict{String,Any}("fields" => [law])))
+    end
 
     if has_pf && (vv isa Dict || vw isa Dict)
         push!(findings, Finding(ERROR, "E.INT.CONTROL_PROFILE_CONFLICT", :integrity,
@@ -945,13 +951,13 @@ function _check_droop_profile!(findings::Vector{Finding}, cp_id, cp::Dict)
                 "got $(ql).", Dict{String,Any}()))
         end
         _check_droop_options!(findings, cp_id, "volt_var", vv,
-            "q_unit", "VA_FRACTION", "q_ref", "VAR_MAX")
+            "q_unit", "VA_FRACTION", "q_ref", ("VAR_MAX",))
         gates = [f for f in ("p_min_for_q", "p_min_for_q_max") if haskey(vv, f)]
         isempty(gates) || push!(findings, Finding(ERROR,
             "E.INT.DROOP_UNSUPPORTED", :integrity, :control_profile, cp_id,
             "volt_var in '$cp_id': $(join(gates, " and ")) not yet supported: the " *
-            "active-power gates on reactive output are not modeled, so the OPF skips " *
-            "this Volt-var law and uses the reactive box. Remove the field(s) to model the curve.",
+            "active-power gates on reactive output are not modeled, and the OPF refuses " *
+            "the case. Remove the field(s) to model the curve without them.",
             Dict{String,Any}("fields" => gates)))
     end
 
@@ -976,7 +982,7 @@ function _check_droop_profile!(findings::Vector{Finding}, cp_id, cp::Dict)
                 Dict{String,Any}("p_low" => pl[1], "p_high" => pl[2])))
         end
         _check_droop_options!(findings, cp_id, "volt_watt", vw,
-            "p_unit", "VA_FRACTION", "p_ref", nothing)
+            "p_unit", "VA_FRACTION", "p_ref", ("S_MAX", "P_MAX", "P_AVAILABLE"))
     end
 end
 
@@ -988,7 +994,7 @@ end
 # the curve is active is decided by the builder's own resolvers
 # (`_ibr_active_laws`, `_volt_watt_spec`): a THREE_LEG device carries no droop,
 # a power factor drops the curves (E.INT.CONTROL_PROFILE_CONFLICT), and a curve
-# with an unsupported shape or option is skipped (E.INT.VOLT_WATT_SHAPE,
+# with an unsupported shape or option is refused (E.INT.VOLT_WATT_SHAPE,
 # E.INT.DROOP_UNSUPPORTED), so none of these is checked here.
 function _check_volt_watt_base!(findings::Vector{Finding}, id, inv::Dict, profiles)
     cp_id = get(inv, "control_profile", nothing)
@@ -1037,14 +1043,36 @@ function _check_volt_watt_base!(findings::Vector{Finding}, id, inv::Dict, profil
     nothing
 end
 
-# Reject option values outside the subset the OPF builder currently supports, so
-# unsupported configs fail loudly rather than silently mis-solving. `ref_ok`
-# being `nothing` means any value of the ref field is accepted (volt_watt p_ref).
+# A droop the profile states correctly but this device cannot carry; the builder
+# refuses it by the same rule (`_ibr_control_refusal`).
+function _check_ibr_droop_device!(findings::Vector{Finding}, id, inv::Dict, profiles, net)
+    cp_id = get(inv, "control_profile", nothing)
+    cp = cp_id isa AbstractString ? get(profiles, cp_id, nothing) : nothing
+    cp isa AbstractDict || return nothing
+    curves = [law => cp[law] for law in ("volt_var", "volt_watt") if get(cp, law, nothing) isa Dict]
+    isempty(curves) && return nothing
+    issue = try
+        _ibr_droop_device_issue(inv, curves, _neutral_labels(net))
+    catch e
+        # Malformed terminal maps are reported by their own checks.
+        e isa Union{ArgumentError,MethodError} || rethrow()
+        nothing
+    end
+    issue === nothing || push!(findings, Finding(ERROR, "E.INT.DROOP_UNSUPPORTED",
+        :integrity, :ibr, id,
+        "IBR '$id' uses control_profile '$cp_id': $issue. The OPF refuses the case.",
+        Dict{String,Any}("ibr" => String(id), "control_profile" => String(cp_id),
+                         "topology" => get(inv, "topology", "FOUR_LEG"))))
+    return nothing
+end
+
+# Report option values outside the subset the OPF builder supports; the builder
+# refuses them (`_ibr_control_refusal`). `ref_ok` lists the accepted values of
+# the ref field, the default first.
 function _check_droop_options!(findings, cp_id, law, obj,
                                unit_field, unit_ok, ref_field, ref_ok)
     vref = get(obj, "voltage_reference", "PN_PER_PHASE")
-    vref in ("PN_PER_PHASE", "PG_PER_PHASE", "PP_PER_PHASE",
-             "PN_AVERAGED", "PG_AVERAGED", "PP_AVERAGED") || push!(findings, Finding(ERROR,
+    vref in _VOLTAGE_REFERENCE_VALUES || push!(findings, Finding(ERROR,
         "E.INT.DROOP_UNSUPPORTED", :integrity, :control_profile, cp_id,
         "$law in '$cp_id': voltage_reference '$vref' is not a valid " *
         "voltage_reference_type value.", Dict{String,Any}()))
@@ -1053,13 +1081,11 @@ function _check_droop_options!(findings, cp_id, law, obj,
         "E.INT.DROOP_UNSUPPORTED", :integrity, :control_profile, cp_id,
         "$law in '$cp_id': $unit_field '$unit' not yet supported (only $unit_ok).",
         Dict{String,Any}()))
-    if ref_ok !== nothing
-        rv = get(obj, ref_field, ref_ok)
-        rv == ref_ok || push!(findings, Finding(ERROR,
-            "E.INT.DROOP_UNSUPPORTED", :integrity, :control_profile, cp_id,
-            "$law in '$cp_id': $ref_field '$rv' not yet supported (only $ref_ok).",
-            Dict{String,Any}()))
-    end
+    rv = get(obj, ref_field, first(ref_ok))
+    rv in ref_ok || push!(findings, Finding(ERROR,
+        "E.INT.DROOP_UNSUPPORTED", :integrity, :control_profile, cp_id,
+        "$law in '$cp_id': $ref_field '$rv' not yet supported (only $(join(ref_ok, ", "))).",
+        Dict{String,Any}()))
 end
 
 """

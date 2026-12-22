@@ -487,8 +487,7 @@ preset (e.g. AS/NZS 4777.2 `"Aus_A"`), so a study can pin individual breakpoints
 default the rest. The OPF currently implements `volt_var` with
 `q_unit = VA_FRACTION` and `q_ref = VAR_MAX`, and `volt_watt` with
 `p_unit = VA_FRACTION` and any of the three `p_ref` values. Validation reports other variants as
-`E.INT.DROOP_UNSUPPORTED`; if one reaches the OPF builder anyway, it is skipped
-with a warning and the IBR keeps its box bounds. See [the IBR reference](@ref ibr-droop-encoding) for how each law is stamped as a
+`E.INT.DROOP_UNSUPPORTED`, and the OPF and power flow refuse the case. See [the IBR reference](@ref ibr-droop-encoding) for how each law is stamped as a
 smooth constraint, and the [VVWO tutorial](tutorial_vvwo.md) for a worked example.
 
 **DC-port control.** A converter's DC-side law is *also* an IBR control law, but it
@@ -886,7 +885,7 @@ downstream code should treat them as advisory.
 
 | Key | Set by | Contents |
 |---|---|---|
-| `parsed_at` | [`parse_bmopf`](@ref) | Timestamp when the JSON was parsed. Stamped only when the parsed dict has no `_meta` yet, so it is absent on `from_dss` output; never persisted. |
+| `parsed_at` | [`parse_bmopf`](@ref) | Timestamp when the JSON was parsed. Stamped only when the parsed dict has no `_meta` yet, so it is absent on `from_dss` output; never persisted, and left out of the hashes that identify a case (`prepared_working_network_sha256`, `case_fingerprint`). |
 | `terminal_coercions` | [`parse_bmopf`](@ref) | `{"n": <count>, "mode": "aliases" or "verbatim-string"}` — populated when non-string terminal IDs were normalized. See `W.SPEC.TERMINAL_TYPES`. |
 | `powerio_source` | `from_dss` | Absolute path of the `.dss` file that was converted. |
 | `powerio_warnings` | `from_dss` | Array of `CODE: message` lines, one per diagnostic the DSS→JSON converter emitted, verbatim and ungrouped. |

@@ -25,13 +25,12 @@ function _check_bus_shunts(net::Dict{String,Any}, findings::Vector{Finding})
                     "Y·(M∆)ᵀM∆, which is symmetric).", nothing))
             end
             if isG
-                evg = eigvals(Symmetric((M + transpose(M)) / 2))
-                if any(M[i, i] < -1e-12 for i in 1:size(M, 1)) ||
-                   minimum(evg) < -1e-9 * max(maximum(abs.(evg)), 1e-12)
-                    push!(findings, Finding(ERROR, "E.PROV.NEGATIVE_G",
+                if _is_negative_conductance(M)
+                    push!(findings, Finding(WARNING, "W.PROV.NEGATIVE_G",
                         :provenance, :shunt, id,
                         "Shunt '$id' conductance block is not positive " *
-                        "semidefinite — an active (power-generating) element.",
+                        "semidefinite; the OPF uses it as given, and the " *
+                        "shunt can generate power.",
                         nothing))
                 end
             end

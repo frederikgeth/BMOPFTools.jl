@@ -39,7 +39,7 @@ const CM_ALL_FAMS = (CM_VV_FAMS..., CM_VW_FAMS..., CM_PF_FAMS..., CM_MINPF_FAMS.
 
 Base.@kwdef struct CMCell
     encoding::Symbol = :softplus
-    law::Symbol = :vv_vw            # :vv, :vw, :vv_vw, :pf_vv, :minpf_vv
+    law::Symbol = :vv_vw            # :vv, :vw, :vv_vw, :pf, :pf_vv, :minpf_vv
     topology::String = "SINGLE_PHASE"
     vref::String = "PN_PER_PHASE"
     vw_base::String = "S_MAX"
@@ -88,7 +88,7 @@ function cm_net(c::CMCell)
         cp["volt_watt"] = merge(deepcopy(CM_VW), Dict{String,Any}("voltage_reference" => c.vref,
                                                                    "p_ref" => c.vw_base))
     end
-    c.law === :pf_vv && (cp["power_factor"] = Dict{String,Any}("pf" => 0.95))
+    c.law in (:pf, :pf_vv) && (cp["power_factor"] = Dict{String,Any}("pf" => 0.95))
     c.priority === nothing || (cp["priority"] = c.priority)
     net = Dict{String,Any}(
         "bus" => Dict{String,Any}("src" => src, "b" => b),
@@ -123,15 +123,14 @@ cm_class(c, xs, ys, law) = droop_window_restriction(xs, ys, cm_window(c)...; law
 function cm_expected(c::CMCell)
     c.priority == "ACTIVE" && return ArgumentError            # only REACTIVE is modeled
     c.law === :minpf_vv && c.dc !== :none && return ArgumentError   # min-PF refuses DC coupling
-    # A minimum-PF policy beside a declared droop on a delta device is an
-    # unsupported combination (E.INT.MINIMUM_PF_INVALID).
-    c.law === :minpf_vv && c.topology == "THREE_LEG" && return ArgumentError
+    c.law === :pf_vv && return ArgumentError                  # one reactive law at most
+    # A delta device carries no droop.
+    c.law !== :pf && c.topology == "THREE_LEG" && return ArgumentError
     c.live && c.encoding === :convex_hull && return ArgumentError   # the hull needs numbers
-    droop = c.topology != "THREE_LEG" && c.law !== :pf_vv           # PF wins; no droop on delta
-    has_vv = droop && c.law in (:vv, :vv_vw, :minpf_vv)
-    has_vw = droop && c.law in (:vw, :vv_vw)
+    has_vv = c.law in (:vv, :vv_vw, :minpf_vv)
+    has_vw = c.law in (:vw, :vv_vw)
     want = Dict{Symbol,Union{Int,Symbol}}()     # family => count, or :some
-    c.law === :pf_vv && (want[:ibr_power_factor] = 1)
+    c.law === :pf && (want[:ibr_power_factor] = 1)
     if c.law === :minpf_vv
         want[:ibr_minimum_pf_generation] = 1; want[:ibr_minimum_pf_upper] = 1
         want[:ibr_minimum_pf_lower] = 1
@@ -234,7 +233,7 @@ end
 
 @testset "Inverter control-law combination matrix" begin
     @testset "encoding × law × topology" begin
-        for e in CM_ENCODINGS, law in (:vv, :vw, :vv_vw, :pf_vv, :minpf_vv),
+        for e in CM_ENCODINGS, law in (:vv, :vw, :vv_vw, :pf, :pf_vv, :minpf_vv),
             t in ("SINGLE_PHASE", "FOUR_LEG", "THREE_LEG")
             cm_check(CMCell(encoding=e, law=law, topology=t))
         end

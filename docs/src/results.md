@@ -413,7 +413,7 @@ result["transformer"][xfmr_id]["loss"]  => Dict
 
 | Field | Unit | Description |
 |---|---|---|
-| `p_loss` | W | Active power dissipated by this element (≥ 0 for a passive element; a negative value is flagged by `E.SOL.NEG_LOSS`, except on a line whose own resistance matrix is non-passive) |
+| `p_loss` | W | Active power dissipated by this element (≥ 0 for a passive element; a negative value is flagged by `E.SOL.NEG_LOSS`, except on a line whose own resistance or shunt conductance matrix is non-passive) |
 | `q_loss` | var | Net reactive absorption (negative = element is net-capacitive, e.g. line charging or transformer magnetizing) |
 | `s_through` | VA | Throughput scale `Σ|V_t||I_t|` over the element's terminals, used to size numerical tolerances (`p_loss` is a difference of large near-equal terminal powers, so its cancellation noise scales with this) |
 

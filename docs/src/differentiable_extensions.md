@@ -390,7 +390,9 @@ defensive metadata copies.
 changing layers:
 
 - `prepared_working_network_sha256`: the snapshot actually presented to the
-  engine after time selection and optional per-unit transformation;
+  engine after time selection and optional per-unit transformation, without the
+  time it was parsed (`_meta.parsed_at`), so that parsing a file again gives
+  the same hash;
 - `model_structure_sha256`: variables, constraints, objective, construction
   manifest, and semantic keys, excluding solver results and parameter values;
 - `parameter_state_sha256`: all current JuMP parameter values, including raw

@@ -345,8 +345,7 @@ which equations fix the dispatch, not which fields are present.
 - **Reactive power** must be fixed per coil (`q_min == q_max`) or set by a
   control equality the builder actually stamps for this device
   ([`_ibr_reactive_law`](@ref)): a constant power factor, or a Volt-var curve
-  on a topology that supports one. A declared but unapplied law — Volt-var on
-  `THREE_LEG`, or a malformed curve — does not count.
+  on a topology that supports one. A law the engine cannot apply is refused.
 """
 function _validate_pf_ibrs(net::Dict{String,Any})
     profiles = get(net, "control_profile", Dict())
@@ -354,6 +353,7 @@ function _validate_pf_ibrs(net::Dict{String,Any})
     for (id, inv) in get(net, "ibr", Dict())
         inv isa Dict || continue
         owner = "IBR '$id'"
+        _refuse_unsupported_ibr_control(id, inv, profiles, nlabels)
         ncoils = _ibr_coil_count(inv, nlabels)
         p_lo = Float64.(get(inv, "p_min", Float64[]))
         p_hi = Float64.(get(inv, "p_max", Float64[]))

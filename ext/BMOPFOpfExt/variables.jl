@@ -607,8 +607,7 @@ function _set_topology_aware_voltage_start_values!(
             nphase == 0 && continue
             nominal_ratio = BMOPFTools._xfmr_turns_ratio(transformer) *
                 BMOPFTools._xfmr_tap_mult(transformer)
-            effective = wye_from ? sqrt(3.0) / nominal_ratio :
-                nominal_ratio * sqrt(3.0)
+            effective = BMOPFTools._yd_coil_ratio(subtype, nominal_ratio)
             for k in 1:nphase
                 other = wye_from ? mod1(k + 1, nphase) : mod1(k - 1, nphase)
                 terms = Pair{Tuple{String,String},Float64}[
@@ -840,7 +839,7 @@ function _set_yd_dy_start_values!(
                 get(xfmr, "terminal_map_to",   String[]) :
                 get(xfmr, "terminal_map_from", String[]))
             N     = BMOPFTools._xfmr_turns_ratio(xfmr) * BMOPFTools._xfmr_tap_mult(xfmr)
-            n_eff = wye_is_from ? sqrt(3) / N : N * sqrt(3)
+            n_eff = BMOPFTools._yd_coil_ratio(subtype, N)
             ph_idx = BMOPFTools._phase_positions(tm_wye, nlabels)
             n_pos  = BMOPFTools._neutral_pos(tm_wye, nlabels)
             side_wye = wye_is_from ? "fr" : "to"

@@ -6,6 +6,28 @@ _interop_case(kind) = JSON3.read(read(joinpath(@__DIR__, "data",
 _interop_tx(net, kind) = net["transformer"][kind]["tx"]
 _interop_parse(net) = parse_bmopf(JSON3.write(net); from_string=true)
 
+@testset "wye-delta coil ratio: the two coil voltages of the nameplate" begin
+    # An 11 kV / 400 V unit: a delta coil sees the phase-to-phase voltage, a wye
+    # coil 1/√3 of it. The ratio is delta coil volts per wye coil volt.
+    rtol = RTOL_IDENTITY
+    for (subtype, delta_coil, wye_coil) in (("delta_wye", 11000.0, 400.0 / sqrt(3)),
+                                            ("wye_delta", 400.0, 11000.0 / sqrt(3)))
+        xfmr = Dict{String,Any}("v_nom_from" => 11000.0, "v_nom_to" => 400.0,
+                                "tap_min" => 0.9, "tap_max" => 1.1)
+        N0 = BMOPFTools._xfmr_turns_ratio(xfmr)
+        @test isapprox(BMOPFTools._yd_coil_ratio(subtype, N0), delta_coil / wye_coil; rtol)
+        # The tap multiplies the from-side winding: the delta coil of a Dy, the
+        # wye coil of a Yd. The reported tap is the one the ratio was made with.
+        for tap in (0.9, 1.0, 1.1)
+            ratio = subtype == "delta_wye" ? tap * delta_coil / wye_coil :
+                                             delta_coil / (tap * wye_coil)
+            @test isapprox(BMOPFTools._yd_coil_ratio(subtype, N0 * tap), ratio; rtol)
+            @test isapprox(BMOPFTools._xfmr_tap_from_coeff(subtype, xfmr, ratio), tap; rtol)
+        end
+    end
+    @test_throws ArgumentError BMOPFTools._yd_coil_ratio("single_phase", 1.0)
+end
+
 @testset "Transformer exchange normalization (#393)" begin
     for kind in ("wye_delta", "delta_wye"), component in ("r", "x")
         raw = _interop_case(kind)

@@ -252,8 +252,9 @@ function _pi_topology(elem::Dict)
 end
 
 # Shared physics gates for one shunt admittance block, reported against either a
-# linecode template or an inline line (`ctype`). G blocks must be passive (PSD,
-# non-negative diagonals); B blocks come from the Maxwell capacitance matrix
+# linecode template or an inline line (`ctype`). A physical G block is passive
+# (PSD, non-negative diagonals); the equations hold for any finite G and the OPF
+# solves it as given, so a violation is a warning. B blocks come from the Maxwell capacitance matrix
 # (PSD, non-negative diagonals, non-positive off-diagonals). Reciprocity (block
 # symmetry) is required of both.
 function _check_shunt_block_physics!(findings::Vector{Finding}, id,
@@ -269,13 +270,12 @@ function _check_shunt_block_physics!(findings::Vector{Finding}, id,
             nothing))
     end
     if startswith(prefix, "G_")
-        evg = eigvals(Symmetric((M + transpose(M)) / 2))
-        if any(M[i, i] < -1e-12 for i in 1:nm) ||
-           minimum(evg) < -1e-9 * max(maximum(abs.(evg)), 1e-12)
-            push!(findings, Finding(ERROR, "E.PROV.NEGATIVE_G", :provenance,
+        if _is_negative_conductance(M)
+            push!(findings, Finding(WARNING, "W.PROV.NEGATIVE_G", :provenance,
                 ctype, id,
                 "$label '$id' $(prefix)conductance block is not positive " *
-                "semidefinite — an active (power-generating) shunt.", nothing))
+                "semidefinite; the OPF uses it as given, and the shunt can " *
+                "generate power.", nothing))
         end
     else
         evb = eigvals(Symmetric((M + transpose(M)) / 2))
@@ -774,16 +774,27 @@ end
 _resistance_eigenvalues(R) = eigvals(Symmetric((R + transpose(R)) / 2))
 _is_nonpassive(ev) = minimum(ev) < -1e-9 * max(maximum(abs.(ev)), 1e-12)
 
-# Whether the series resistance a line is solved with, inline or from its
-# linecode, is non-passive (`W.PROV.NONPASSIVE`).
+# Whether a conductance block has a negative diagonal or a negative eigenvalue
+# beyond rounding (`W.PROV.NEGATIVE_G`).
+_is_negative_conductance(G) =
+    any(G[i, i] < -1e-12 for i in 1:size(G, 1)) ||
+    _is_nonpassive(eigvals(Symmetric((G + transpose(G)) / 2)))
+
+# Whether the series resistance or a shunt conductance a line is solved with,
+# inline or from its linecode, is non-passive (`W.PROV.NONPASSIVE`,
+# `W.PROV.NEGATIVE_G`).
 function _line_is_nonpassive(net, line)
     line isa AbstractDict || return false
     owner = _line_has_inline_z(line) ? line :
         get(get(net, "linecode", Dict()), get(line, "linecode", nothing), nothing)
     owner isa AbstractDict || return false
     R = _pattern_keys_to_matrix(owner, "R_series_")
-    return R isa AbstractMatrix && all(isfinite, R) &&
-           _is_nonpassive(_resistance_eigenvalues(R))
+    R isa AbstractMatrix && all(isfinite, R) &&
+        _is_nonpassive(_resistance_eigenvalues(R)) && return true
+    return any(("G_from_", "G_to_")) do prefix
+        G = _pattern_keys_to_matrix(owner, prefix)
+        G isa AbstractMatrix && all(isfinite, G) && _is_negative_conductance(G)
+    end
 end
 
 function _check_inline_line_matrices(net::Dict{String,Any},

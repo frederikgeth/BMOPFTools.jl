@@ -12,7 +12,7 @@
 #   - diagonal or resistive-only linecodes to enable closed-form derivations
 #   - grounded neutral where not under test
 
-# T1b: two solves at default tolerance (1e-8 per unit) on a 1 kV, 100 A circuit.
+# T1b, T1c: solves at default tolerance (1e-8 per unit) on a 1 kV, 100 A circuit.
 const _NONPASSIVE_VM_ATOL = 1e-3     # V
 const _NONPASSIVE_LOSS_ATOL = 1e-1   # W, the voltage tolerance times 100 A
 
@@ -179,6 +179,62 @@ end
                 res["line"]["l1"]["loss"]["p_loss"] = -abs(loss)
                 codes = [f.code for f in profile_solution(net, res).findings]
                 @test ("E.SOL.NEG_LOSS" in codes) == (R > 0)
+            end
+        end
+    end
+
+    @testset "T1c: negative shunt conductance — solved as given, with a warning" begin
+        # Source E behind R, constant power P and a conductance G at the load
+        # bus: (E − U)/R = P/U + G U, so (1 + RG)U² − EU + RP = 0. The series
+        # current is P/U + G U. A line shunt's loss G U² counts as line loss; a
+        # bus shunt's does not.
+        E, R, P = 1000.0, 0.5, 100_000.0
+        function feeder(G, kind)
+            matrix = Dict{String,Any}("R_series_1_1" => R, "X_series_1_1" => 0.0)
+            kind == :shunt || merge!(matrix, Dict("G_to_1_1" => G, "B_to_1_1" => 0.0))
+            line = Dict{String,Any}("bus_from" => "s", "bus_to" => "b", "length" => 1.0,
+                "terminal_map_from" => ["1"], "terminal_map_to" => ["1"])
+            kind == :line ? merge!(line, matrix) : (line["linecode"] = "lc")
+            bus() = Dict{String,Any}("terminal_names" => ["1", "n"],
+                "perfectly_grounded_terminals" => ["n"])
+            net = Dict{String,Any}(
+                "bus" => Dict{String,Any}("s" => bus(), "b" => bus()),
+                "voltage_source" => Dict{String,Any}("vs" => Dict{String,Any}("bus" => "s",
+                    "terminal_map" => ["1"], "v_magnitude" => [E], "v_angle" => [0.0])),
+                "line" => Dict{String,Any}("l1" => line),
+                "load" => Dict{String,Any}("ld" => Dict{String,Any}("bus" => "b",
+                    "terminal_map" => ["1", "n"], "configuration" => "SINGLE_PHASE",
+                    "p_nom" => [P], "q_nom" => [0.0])))
+            kind == :line || (net["linecode"] = Dict{String,Any}("lc" => matrix))
+            kind == :shunt && (net["shunt"] = Dict{String,Any}("sh" => Dict{String,Any}(
+                "bus" => "b", "terminal_map" => ["1"], "G_1_1" => G, "B_1_1" => 0.0)))
+            return net
+        end
+        for kind in (:shunt, :linecode, :line), G in (0.05, -0.05)
+            net = feeder(G, kind)
+            found = filter(f -> endswith(f.code, "PROV.NEGATIVE_G"), analyze(net).findings)
+            if G < 0
+                f = only(found)
+                @test f.code == "W.PROV.NEGATIVE_G" && f.severity == WARNING
+                @test f.component_type == kind
+            else
+                @test isempty(found)
+            end
+            a = 1 + R * G
+            U = (E + sqrt(E^2 - 4 * a * R * P)) / (2a)
+            loss = R * (P / U + G * U)^2 + (kind == :shunt ? 0.0 : G * U^2)
+            for per_unit in (false, true)
+                res = solve_opf(net; per_unit)
+                @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
+                @test res["bus"]["b"]["1"]["vm"] ≈ U atol=_NONPASSIVE_VM_ATOL
+                @test res["line"]["l1"]["loss"]["p_loss"] ≈ loss atol=_NONPASSIVE_LOSS_ATOL
+                @test isempty([f.code for f in profile_solution(net, res).findings
+                               if f.severity == ERROR])
+                # A negative loss is excused only by the line's own data, not
+                # by a bus shunt next to it.
+                res["line"]["l1"]["loss"]["p_loss"] = -abs(loss)
+                codes = [f.code for f in profile_solution(net, res).findings]
+                @test ("E.SOL.NEG_LOSS" in codes) == (G > 0 || kind == :shunt)
             end
         end
     end
@@ -1689,6 +1745,32 @@ end
             "regularization_declarations_sha256",
             "differentiability_annotations_sha256"))
         @test opf_research_hashes(ctx) == first_hashes
+        # The time of parsing is not part of the network's identity; the rest
+        # of the tool metadata is. `ctx.net` keeps its stamp.
+        network_hash() = opf_research_hashes(ctx)["prepared_working_network_sha256"]
+        saved_meta = pop!(ctx.net, "_meta", nothing)
+        unstamped = network_hash()
+        ctx.net["_meta"] = Dict{String,Any}("parsed_at" => "2026-01-01T00:00:00")
+        @test network_hash() == unstamped
+        @test ctx.net["_meta"]["parsed_at"] == "2026-01-01T00:00:00"
+        ctx.net["_meta"]["source_revision"] = "A"
+        with_revision = network_hash()
+        @test with_revision != unstamped
+        ctx.net["_meta"]["parsed_at"] = "2026-01-02T00:00:00"
+        @test network_hash() == with_revision
+        saved_meta === nothing ? delete!(ctx.net, "_meta") : (ctx.net["_meta"] = saved_meta)
+        @test network_hash() == first_hashes["prepared_working_network_sha256"]
+        # End to end: two parses of one file, with different stamps.
+        mktempdir() do dir
+            path = joinpath(dir, "case.json")
+            write_bmopf(net, path)
+            parses = [parse_bmopf(path) for _ in 1:2]
+            for (parsed, stamp) in zip(parses, ("2026-01-01T00:00:00", "2026-01-02T00:00:00"))
+                parsed["_meta"]["parsed_at"] = stamp
+            end
+            hashes = [opf_research_hashes(build_opf_model(parsed)) for parsed in parses]
+            @test hashes[1] == hashes[2]
+        end
         returned_regularizations = opf_regularizations(ctx)
         empty!(returned_regularizations[:battery_tie_break].targets)
         returned_regularizations[:battery_tie_break].metadata["reported"] = false
@@ -2030,6 +2112,16 @@ end
             "key"]["family"] == "generation_cost"
         @test provenance["semantic_references"]["objective_terms"][1][
             "value"] ≈ opf_objective_value(ctx) atol=1e-8
+        # One record per registered object, by kind, family and printed index,
+        # each with the type of its own object.
+        records = provenance["semantic_references"]["objects"]
+        place(r) = (r["key"]["kind"], r["key"]["family"], r["key"]["index"])
+        @test issorted(records; by=place)
+        @test Dict(place(r) => r["object_type"] for r in records) ==
+              Dict((string(k.kind), string(k.family), repr(k.index)) =>
+                       string(typeof(opf_object(ctx, k))) for k in opf_object_keys(ctx))
+        @test length(records) == length(opf_object_keys(ctx))
+        @test length(unique(r["object_type"] for r in records)) > 1
         @test isempty(provenance["regularizations"])
         @test provenance["hashes"] == second_hashes
         @test JSON3.write(provenance) isa String
