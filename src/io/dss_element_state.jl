@@ -124,7 +124,10 @@ function _dss_ports(x)
     else
         []
     end
-    return Tuple{String,Vector{String}}[(lowercase(string(b)), string.(collect(t))) for (b, t) in ends]
+    # Not `collect(t)`: on an array of the source document its alias check reads
+    # the whole document.
+    return Tuple{String,Vector{String}}[
+        (lowercase(string(b)), String[string(n) for n in t]) for (b, t) in ends]
 end
 
 # Records of the families in `_DSS_STATE_COLLECTIONS` by family and lower-case
