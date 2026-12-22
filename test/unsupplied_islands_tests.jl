@@ -95,6 +95,8 @@ end
     @testset "which devices are a supply" begin
         refused(extra) = !isempty(_ui_islands(_ui_net(; extra)))
         @test refused(_ui_gen((1500.0, 1500.0), (0.0, 0.0)))
+        # solve_pf accepts this pair as a fixed setpoint, so it is one here too.
+        @test refused(_ui_gen((1500.0, 1500.0 + 1e-7), (0.0, 0.0)))
         @test !refused(_ui_gen((0.0, 5000.0), (0.0, 0.0)))
         @test !refused(_ui_gen((1500.0, 1500.0), (-5000.0, 5000.0)))
         @test refused(_ui_ibr())

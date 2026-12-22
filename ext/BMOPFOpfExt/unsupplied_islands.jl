@@ -87,8 +87,12 @@ function _can_supply(d, profiles)
     haskey(d, "dc_bus") && return true
     laws = BMOPFTools._ibr_active_laws(d, profiles)
     laws.volt_var === nothing || return true
-    fixed(q) = haskey(d, "$(q)_min") && haskey(d, "$(q)_max") &&
-        !isempty(d["$(q)_min"]) && d["$(q)_min"] == d["$(q)_max"]
+    function fixed(q)
+        lo = get(d, "$(q)_min", Float64[]); hi = get(d, "$(q)_max", Float64[])
+        # Equal as solve_pf's setpoint check reads it.
+        return !isempty(lo) && length(lo) == length(hi) &&
+            all(isapprox(a, b; rtol=1e-9) for (a, b) in zip(lo, hi))
+    end
     return !(fixed("p") && (fixed("q") || laws.constant_pf !== nothing))
 end
 
