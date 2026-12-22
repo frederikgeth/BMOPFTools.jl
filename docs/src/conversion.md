@@ -805,8 +805,8 @@ configuration, so `to_pmd` writes a `SINGLE_PHASE` load as a PMD 2-terminal
 
 `from_dss` maps each OpenDSS load model number to a BMOPF load law. ``v`` is
 the voltage across the load coil in per unit of the load's `kV`: the
-phase-to-neutral value for a three-phase wye load, and `kV` itself for a delta
-or a single-phase load.
+phase-to-neutral value for a two- or three-phase wye load, and `kV` itself for a
+delta or a single-phase load.
 
 | OpenDSS `model` | Law | BMOPF `load.model` | Ledger |
 |---|---|---|---|
@@ -827,10 +827,13 @@ in `_meta.powerio_intake_repairs`.
 The table holds within these limits:
 
 - **Voltage band.** Outside `vminpu` to `vmaxpu`, OpenDSS changes most of these
-  laws to constant impedance. The imported load does not. The ledger keeps both
-  thresholds as a [behavior contract](@ref source-field-ledger).
-- **ZIPV cutoff.** Below the cutoff voltage OpenDSS disconnects a model-8 load.
-  The imported load stays connected.
+  laws to constant impedance. The imported load does not. The thresholds are
+  kept as a [behavior contract](@ref source-field-ledger), except for a load of
+  model 2, 6 or 7 whose deck does not state them. OpenDSS then uses 0.95 and
+  1.05, and the import has no record of it.
+- **ZIPV cutoff.** OpenDSS disconnects a model-8 load when its voltage is between
+  `vlowpu` (0.5 by default) and the cutoff. The imported load stays connected.
+  The ledger reports every positive cutoff, whether or not the load reaches it.
 - **Snapshot.** Models 6 and 7 differ from models 1 and 3 when a load shape or
   `LoadMult` scales the load: OpenDSS then scales P and leaves Q alone. The
   import carries the nominal powers and applies no multiplier.

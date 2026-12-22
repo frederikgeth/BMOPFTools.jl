@@ -3,14 +3,13 @@
 # where two load models that agree at nominal voltage draw different power.
 # Requires opendss_oracle_helpers.jl (included by runtests.jl before this file).
 
-const _LOAD_MODEL_DECK = joinpath(@__DIR__, "data", "opendss_load_models", "load_models.dss")
-
-# Each load model as the deck spells it.
+# Each load model as the deck spells it. A ZIPV array of six has no cutoff.
 const _LOAD_MODEL_SPELLINGS = [
     1 => "model=1", 2 => "model=2", 3 => "model=3",
     4 => "model=4 CVRwatts=0.8 CVRvars=3",
     5 => "model=5", 6 => "model=6", 7 => "model=7",
-    8 => "model=8 ZIPV=(0.2 0.3 0.5 0.6 0.1 0.3 0)"]
+    8 => "model=8 ZIPV=(0.2 0.3 0.5 0.6 0.1 0.3 0)",
+    8 => "model=8 ZIPV=(0.2 0.3 0.5 0.6 0.1 0.3)"]
 
 """
 Relative tolerance on the active and reactive power of a load against OpenDSS.
@@ -19,9 +18,9 @@ steepest law in the deck, by three times as much.
 """
 const LOAD_MODEL_POWER_RTOL = 3 * ORACLE_PF_RTOL
 
-function _write_load_model_deck(dir, spelling, source_pu)
+function _write_load_model_deck(dir, deck, spelling, source_pu)
     path = joinpath(dir, "case.dss")
-    write(path, replace(read(_LOAD_MODEL_DECK, String),
+    write(path, replace(read(deck, String),
         "model=7 " => spelling * " ", "pu=0.97" => "pu=$source_pu"))
     return path
 end
@@ -62,13 +61,16 @@ function _compare_load_powers(net, res, powers)
 end
 
 @testset "OpenDSS load models off nominal voltage through from_dss" begin
+    deck = joinpath(@__DIR__, "data", "opendss_load_models", "load_models.dss")
     for (number, spelling) in _LOAD_MODEL_SPELLINGS, source_pu in (0.97, 1.07)
-        @testset "load model $number, source at $source_pu pu" begin
+        @testset "load $spelling, source at $source_pu pu" begin
             mktempdir() do dir
-                path = _write_load_model_deck(dir, spelling, source_pu)
+                path = _write_load_model_deck(dir, deck, spelling, source_pu)
                 volts = _ods_volts(path)
                 net = from_dss(path)
                 powers = Dict(id => _ods_load_power_W(id) for id in keys(net["load"]))
+                @test isempty(intersect(["model", "zipv"],
+                    net["_meta"]["powerio_source_mapping"]["unmapped_fields"]))
                 @test Set(keys(powers)) == Set(["wye", "delta", "ln", "ll"])
 
                 coils = _load_coil_voltages_pu(net, volts)
@@ -97,7 +99,7 @@ end
 
     @testset "constant power is rejected for load model 7" begin
         mktempdir() do dir
-            path = _write_load_model_deck(dir, "model=7", 0.97)
+            path = _write_load_model_deck(dir, deck, "model=7", 0.97)
             _ods_volts(path)
             net = from_dss(path)
             powers = Dict(id => _ods_load_power_W(id) for id in keys(net["load"]))
@@ -113,7 +115,7 @@ end
     # reports the load as unmapped.
     @testset "a ZIPV cutoff voltage drops the load in OpenDSS only" begin
         mktempdir() do dir
-            path = _write_load_model_deck(dir, "model=8 ZIPV=(0.2 0.3 0.5 0.6 0.1 0.3 0.8)", 0.6)
+            path = _write_load_model_deck(dir, deck, "model=8 ZIPV=(0.2 0.3 0.5 0.6 0.1 0.3 0.8)", 0.6)
             _ods_volts(path)
             net = from_dss(path)
             res = solve_pf(net; optimizer=Ipopt.Optimizer)

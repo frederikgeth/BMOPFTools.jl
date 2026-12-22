@@ -248,6 +248,7 @@ end
             (item(6), Dict("model" => "constant_power"), true), (item(6), zip(P, Z), false),
             (item(8; zipv = "1 0 0 0 1 0 0"), zip(Z, I), true),
             (item(8; zipv = "1 0 0 0 1 0 0"), zip(I, Z), false),
+            (item(8; zipv = "1 0 0 0 1 0"), zip(Z, I), true),
             (item(8; zipv = "1 0 0 0 1 0 0.8"), zip(Z, I), false),
             (item(8; zipv = "1 0 0"), zip(Z, I), false), (item(8), zip(Z, I), false),
             (item(9), Dict("model" => "constant_power"), false),

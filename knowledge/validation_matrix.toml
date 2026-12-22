@@ -410,8 +410,8 @@ rejects_alternative = true
 controls = ["constant power is rejected for load model 7"]
 alternative_detail = "The imported loads are set to constant power and compared with the same OpenDSS powers; the comparison fails. Every coil is below 0.97 pu, so the reactive power of the alternative is at least 6 % too high, against a tolerance of 0.06 %."
 data_path = "One deck. OpenDSS reads it directly; BMOPFTools reads it with from_dss and solves it with solve_pf."
-shared = "The deck, and PowerIO's reading of the line and source data. The load law is evaluated by each tool on its own."
-open_question = "OpenDSS's change of law outside vminpu/vmaxpu, and its disconnection of a ZIPV load below the cutoff voltage, are not modeled by the package; the deck keeps the band wide."
+shared = "The deck. Each tool reads it and evaluates the load law on its own."
+open_question = "OpenDSS's change of law outside vminpu/vmaxpu, and its disconnection of a ZIPV load between vlowpu and the cutoff voltage, are not modeled by the package; the deck keeps the band wide."
 fixtures = ["test/data/opendss_load_models/load_models.dss"]
 
 [[row]]

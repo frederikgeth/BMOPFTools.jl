@@ -627,22 +627,25 @@ const _DSS_LOAD_MODEL_EXPONENTS = Dict(
 )
 
 """
-The seven numbers of an OpenDSS `ZIPV` array — `(Z, I, P)` for P, then for Q,
-then the cutoff voltage in per unit — or `nothing` if it does not hold seven.
+The seven numbers of an OpenDSS `ZIPV` array, or `nothing` if it cannot be read:
+`(Z, I, P)` for P, then for Q, then the cutoff voltage in per unit. OpenDSS reads
+an array of six numbers as one with no cutoff.
 """
 function _dss_zipv(item)
     raw = _powerio_extra(item, "zipv")
     raw === nothing && return nothing
     values = raw isa AbstractVector ? _powerio_float.(raw) :
         _powerio_float.(split(string(raw), c -> isspace(c) || c in ",()[]{}\"'"; keepempty=false))
-    length(values) == 7 && !any(isnothing, values) ? Float64.(values) : nothing
+    length(values) in (6, 7) && !any(isnothing, values) || return nothing
+    length(values) == 7 ? Float64.(values) : Float64[values; 0.0]
 end
 
 """
 The laws `(p, q)` an OpenDSS load follows on coil `k`, in the form of
 [`_bmopf_component_law`](@ref), or `nothing` when no BMOPF law represents the
 source load. That is the case for an unknown model number, and for model 8 with
-a cutoff voltage: below it OpenDSS disconnects the load.
+any positive cutoff voltage: OpenDSS disconnects the load between `vlowpu` and
+the cutoff.
 """
 function _dss_load_laws(item, k::Int)
     model = _powerio_float(_powerio_extra(item, "model"))
@@ -674,8 +677,10 @@ function _load_has_aligned_nominals(load)
 end
 
 """
-Whether the converted `load` draws the power the OpenDSS load `item` draws at
-every voltage inside its `vminpu`/`vmaxpu` band.
+Whether the converted `load` has the law of the OpenDSS load `item`, as that law
+is inside the `vminpu`/`vmaxpu` band. The change of law outside the band is not
+part of the comparison. A `ZIPV` cutoff voltage is: a load that has one is never
+reproduced, even if the cutoff lies below `vminpu`.
 """
 function _reproduces_dss_load_model(item, load)
     _load_has_aligned_nominals(load) || return false
