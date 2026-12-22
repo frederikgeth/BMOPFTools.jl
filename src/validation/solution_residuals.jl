@@ -176,7 +176,7 @@ end
 const _RESID_MISSING_REASONS = ("missing_voltage", "missing_device_current",
     "missing_line_current", "missing_device_current_or_power",
     "missing_switch_current", "missing_earth_current",
-    "missing_winding_current", "missing_transformer_tap")
+    "missing_winding_current", "missing_transformer_tap", "invalid_transformer_tap")
 
 # The tolerance of one row: `abs + rtol · scale`, capped by `cap` when positive.
 _resid_tolerance(abs_, rtol, scale, cap) = (t = abs_ + rtol * scale; cap > 0 ? min(t, cap) : t)
@@ -361,12 +361,13 @@ function _nodal_balance_residuals(net, result, findings, tol)
         sub isa AbstractDict || continue
         for (xid, x) in sub
             x isa AbstractDict || continue
-            # A tap that was a decision enters at its reported value, so the
-            # balance tests that value along with the currents.
+            # A tap that was a decision enters at its reported value, or at the
+            # case's when none is reported, so the balance tests that value
+            # along with the currents.
             rec = _record(xfmr_res, string(xid))
-            tap_reason = nothing
+            tap_reason, assumed = nothing, false
             prim = try
-                x, tap_reason = _xfmr_at_solved_tap(x isa Dict{String,Any} ? x : Dict{String,Any}(x), subtype, rec)
+                x, tap_reason, assumed = _xfmr_at_solved_tap(x isa Dict{String,Any} ? x : Dict{String,Any}(x), subtype, rec)
                 subtype == "n_winding" ? nwinding_yprim(x; cutoffs) :
                     transformer_yprim(x, subtype; cutoffs, neutral_labels=xlabels)
             catch err
@@ -379,7 +380,7 @@ function _nodal_balance_residuals(net, result, findings, tol)
                     w isa AbstractDict && push!(buses, string(get(w, "bus", "")))
                 end
                 for b in buses, t in get(get(get(net, "bus", Dict()), b, Dict()), "terminal_names", String[])
-                    block!((b, string(t)), "transformer_needs_ideal_coupling")
+                    block!((b, string(t)), assumed ? "missing_transformer_tap" : "transformer_needs_ideal_coupling")
                 end
                 continue
             end
