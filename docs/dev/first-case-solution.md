@@ -1,9 +1,9 @@
 # BMOPF Solution Profile: case_development_example
 
-**Generated:** 2026-12-22 20:57:08  
+**Generated:** 2026-12-22 21:08:44  
 **Status:** `LOCALLY_SOLVED`  
 **Objective:** 1.9568  
-**Solve time:** 0.002 s  
+**Solve time:** 0.003 s  
 **Findings:** 0 errors · 0 warnings · 2 info  
 
 ---
@@ -22,22 +22,24 @@ Solver's claim: `LOCALLY_SOLVED`, primal status `FEASIBLE_POINT`.
 | load setpoints and models | passed |  |  |  |  |
 | aggregate power balance | passed |  |  |  |  |
 | dc network | not applicable |  |  |  |  |
-| terminal kcl | passed | 16 of 16 | bus 'far' terminal '2' | 1.94e-11 A | 0.0147 A |
+| terminal kcl | passed | 16 of 16 | bus 'source' terminal '1' | 1.03e-11 A | 0.011 A |
 | ideal connections | not applicable |  |  |  |  |
 | open switches | not applicable |  |  |  |  |
-| line end currents | passed | 24 of 24 | line 'l3' conductor '2' (fr end) | 1.83e-11 A | 0.0147 A |
-| device power | passed | 9 of 9 | voltage_source 'grid' coil '3' | 4.58e-13 VA | 1.0 VA |
-| objective value | passed |  | objective | 0.0 objective units | 1.96e-6 objective units |
+| line end currents | passed | 24 of 24 | line 'l1' conductor '1' (fr end) | 1.01e-11 A | 0.011 A |
+| transformer winding currents | not applicable |  |  |  |  |
+| device power | passed | 9 of 9 | voltage_source 'grid' coil '2' | 5.68e-13 VA | 1.0 VA |
+| objective value | passed |  | objective | 2.22e-16 objective units | 1.96e-6 objective units |
 
 - *dc network*: the case has nothing for this check
 - *ideal connections*: the case has no ideal connections
 - *open switches*: the case has no open switch conductors
+- *transformer winding currents*: the case has no transformer winding currents
 
 Optimality evidence: local screens.
 Case binding: matched.
 
-**Not assessed:** reported_transformer_winding_currents, independent_loss_reconstruction, complete_limit_coverage, stationarity, global_optimality  
-**Not applicable:** dc_network, ideal_connections, open_switches  
+**Not assessed:** independent_loss_reconstruction, complete_limit_coverage, stationarity, global_optimality  
+**Not applicable:** dc_network, ideal_connections, open_switches, transformer_winding_currents  
 
 No entry here proves the candidate feasible: each check holds at the tolerances of `results[:verdict]["tolerances"]`. The operability certificate, where it holds, is a Float64 sufficient condition for the frozen-dispatch model only.
 
@@ -97,7 +99,7 @@ Per-unit magnitudes are relative to each zone's own voltage base; volts are not 
 | Strict complementarity screen | true |
 | Weakly active inequalities | 0 |
 | Barrier iterations | 1 |
-| Solve time (s) | 0.0023009777069091797 |
+| Solve time (s) | 0.002629995346069336 |
 
 ## 4. All Findings
 
