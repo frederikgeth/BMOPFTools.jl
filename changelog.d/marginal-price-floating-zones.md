@@ -3,7 +3,7 @@
   unearthed delta island. The KCL duals and the voltages of such a zone carry a
   common constant that the solution does not determine, and the price to earth
   changed with the solver's start point. Such a port, and a port to another
-  zone, is now `:indeterminate`; a generator or IBR coil that carries current is
+  zone, is now `:indeterminate`; a generator or IBR coil that delivers power is
   still priced. `I.PRICE.UNREFERENCED_ZONE` names the zone, the new last field
   `indeterminate_node_duals` of `OpfMarginalPriceReport` lists its duals, and
   `OpfPortPrice` has a new last field `reason` (code that constructs either type

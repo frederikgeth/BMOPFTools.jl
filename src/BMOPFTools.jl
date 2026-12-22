@@ -3897,8 +3897,8 @@ the voltage of its zone to earth, as in an unearthed delta island. The KCL duals
 and the voltages of such a zone can carry a common constant that the solution
 does not determine. `I.PRICE.UNREFERENCED_ZONE` names each zone, and
 `indeterminate_node_duals` lists its duals. Ports between two terminals of the
-zone are assessed, as is the port of a generator or IBR coil that carries
-current between the zone and earth. The zones are found from the network data
+zone are assessed, as is the port of a generator or IBR coil that delivers
+power between the zone and earth. The zones are found from the network data
 and the KCL rows, without a factorization.
 
 `:assessed` means these checks passed; it does not

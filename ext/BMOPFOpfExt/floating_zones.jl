@@ -132,20 +132,40 @@ _floating_zone_reason(zone) =
     "$(_zone_label(zone)), so only differences between its terminals are " *
     "established"
 
-# Share of the largest device power above which a generator or IBR coil that
-# leaves a floating zone counts as carrying current. It is far above the power
-# error of a solve and far below a dispatch worth settling.
+# A generator or IBR coil that leaves a floating zone counts as delivering power
+# above this share of the largest device power in the zone. It is far above the
+# power error of a solve. The zone's own devices set the scale, so a load
+# elsewhere in the network does not decide it.
 const _LIVE_COIL_RTOL = 1e-4
+# The same against the largest device power in the network, for a zone whose
+# devices all sit at the solver's noise. It equals the default
+# `settlement_tolerance`, below which a port without a price is not missed.
+const _LIVE_COIL_NETWORK_RTOL = 1e-6
 
-# Generator and IBR coils that carry current, as ledger keys. Stationarity of
-# the coil's own current fixes the price at its port: its marginal cost, moved
-# by its active limits. A coil forced to zero current by the KCL rows is left
-# out, because a limit active at zero power leaves that price open.
-function _live_dispatch_coils(ledger, power_of)
-    ledger === nothing && return Set{Tuple{Symbol,String,Int}}()
+# Generator and IBR coils that leave a floating zone and deliver power, as
+# ledger keys. Stationarity of the coil's own current fixes the price at its
+# port: its marginal cost, moved by its active limits. A coil forced to zero
+# current by the KCL rows is left out, because a limit active at zero power
+# leaves that price open.
+function _live_dispatch_coils(floating::_FloatingZones, ledger, power_of)
+    live = Set{Tuple{Symbol,String,Int}}()
+    (isempty(floating.zones) || ledger === nothing) && return live
+    ends(port) = (_zone_of(floating, port.bus, port.terminal_from),
+                  _zone_of(floating, port.bus, port.terminal_to))
     powers = Dict(key => abs(power_of(port)) for (key, port) in ledger
                   if port.domain == :ac)
-    largest = maximum(values(powers); init=0.0)
-    return Set(key for (key, power) in powers
-               if key[1] in (:generator, :ibr) && power > _LIVE_COIL_RTOL * largest)
+    network = maximum(values(powers); init=0.0)
+    largest = zeros(length(floating.zones))
+    for (key, power) in powers, k in ends(ledger[key])
+        k === nothing || (largest[k] = max(largest[k], power))
+    end
+    for (key, power) in powers
+        key[1] in (:generator, :ibr) || continue
+        from, to = ends(ledger[key])
+        from === to && continue
+        scale = maximum(largest[k] for k in (from, to) if k !== nothing)
+        power > max(_LIVE_COIL_RTOL * scale, _LIVE_COIL_NETWORK_RTOL * network) &&
+            push!(live, key)
+    end
+    return live
 end

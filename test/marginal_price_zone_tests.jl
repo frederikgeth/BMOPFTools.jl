@@ -257,6 +257,28 @@ end
         @test _zone_probe(report, "it1:a-earth").status == :indeterminate
         @test report.settlement["status"] == "complete"
     end
+    # A small inverter in the island of a system with a load 40000 times its
+    # size elsewhere: that load does not decide whether the inverter is priced.
+    net = with_generator(["a"], "SINGLE_PHASE", 0.0)
+    delete!(net, "generator")
+    net["ibr"] = Dict{String,Any}("pv" => Dict{String,Any}(
+        "bus" => "it1", "terminal_map" => ["a", "b", "c", "n"],
+        "topology" => "FOUR_LEG", "s_max" => fill(1000.0, 3),
+        "p_min" => zeros(3), "p_max" => fill(300.0, 3),
+        "q_min" => zeros(3), "q_max" => zeros(3), "cost" => zeros(3)))
+    net["load"]["mv"] = Dict{String,Any}(
+        "bus" => "mv", "terminal_map" => ["a", "b", "c", "n"],
+        "configuration" => "WYE", "p_nom" => fill(12e6, 3), "q_nom" => zeros(3))
+    report = opf_marginal_prices(_zone_solve(net); ports=_ZONE_PORTS)
+    coils = filter(p -> p.component_type == :ibr, report.port_prices)
+    @test length(coils) == 3
+    for coil in coils
+        @test coil.status == :assessed
+        # The power it delivers displaces power from the source.
+        @test coil.active_power < -299 && coil.active_price > _ZONE_COST
+    end
+    @test _zone_probe(report, "it1:a-earth").status == :indeterminate
+    @test report.settlement["status"] == "complete"
 end
 
 @testset "zone without a voltage reference: currents added by the caller" begin

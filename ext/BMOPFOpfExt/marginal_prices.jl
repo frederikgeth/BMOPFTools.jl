@@ -332,7 +332,7 @@ function _opf_marginal_prices(ctx::OpfContext;
     omitted = Dict{String,Any}[]
     unpriced_in_zone = zeros(Int, length(floating.zones))
     ledger = get(ctx.extension_state, _PORT_LEDGER_KEY, nothing)
-    live_coils = _live_dispatch_coils(isempty(floating.zones) ? nothing : ledger,
+    live_coils = _live_dispatch_coils(floating, ledger,
         port -> (voltage(port.bus, port.terminal_from) -
                  (port.terminal_to === nothing ? 0.0 :
                   voltage(port.bus, port.terminal_to))) *
