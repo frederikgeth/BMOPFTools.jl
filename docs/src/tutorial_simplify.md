@@ -103,6 +103,12 @@ isempty(log1) ? println("no closed switch elements collapsed") :
                 println(log1[1]["message"])
 ```
 
+A line or second switch in parallel with a collapsed switch is shorted by it,
+so the pass removes it, keeps a line's shunt admittance as a bus shunt, and
+logs `PARALLEL_BRANCH_REMOVED`. A transformer in parallel with a closed switch,
+such as a bypassed regulator, blocks the collapse instead
+(`MERGE_CONFLICT_PARALLEL`), and the switch stays in the case.
+
 !!! warning "A rated switch loses its flow limit when collapsed"
     A closed switch is flow-limited in the OPF like a line when it carries an
     `i_max`. Collapsing it fuses its two buses into one node, so the cut its

@@ -34,6 +34,10 @@
 #   BOUND_DROPPED             warning collapse_closed_switches a merged bound could not be carried across the collapse
 #   MERGE_CONFLICT_TERMINALS  warning collapse_closed_switches terminal-map cross-phase/partial mismatch — not collapsed
 #   MERGE_CONFLICT_SOURCE     warning collapse_closed_switches both buses have voltage sources — not collapsed
+#   MERGE_CONFLICT_PARALLEL   warning collapse_closed_switches a transformer, or a branch the switch does not short
+#                                     conductor by conductor, spans the same two buses — not collapsed
+#   PARALLEL_BRANCH_REMOVED   info /  collapse_closed_switches line or switch shorted by the collapsed switch removed;
+#                             warning any π-shunt re-stamped as a bus shunt. Warning when a lost limit could bind
 
 # ── Internal helpers ───────────────────────────────────────────────────────────
 
@@ -814,10 +818,21 @@ end
 # which elements and sources reference them), so only the switches at those
 # buses re-decide. References are redirected through a bus => (element,
 # field) index instead of a scan per collapse.
+#
+# An element with one end on each merged bus would come out with both ends on
+# the survivor. A line or switch the collapsed switch shorts conductor by
+# conductor is removed instead (`_remove_shorted_branch!`); any other element
+# across the two buses blocks the collapse (`_parallel_conflict`). So a
+# collapse never creates a self-loop.
+
+# (component, transformer subtype or "", element id)
+const _BranchKey = Tuple{String,String,String}
 
 mutable struct _CollapseState
     refs::Any                                   # nothing until the first collapse, then the index
     switches_at::Dict{String,Set{String}}       # bus => switches with an endpoint there
+    branches_at::Dict{String,Set{_BranchKey}}   # bus => lines and transformers connected there
+    warned_parallel::Set{String}                # switches already logged as MERGE_CONFLICT_PARALLEL
 end
 
 function _collapse_state(net)
@@ -828,7 +843,166 @@ function _collapse_state(net)
             b isa AbstractString && push!(get!(() -> Set{String}(), at, b), sid)
         end
     end
-    _CollapseState(nothing, at)
+    branches = Dict{String,Set{_BranchKey}}()
+    add(b, key) = b isa AbstractString &&
+        push!(get!(() -> Set{_BranchKey}(), branches, b), key)
+    for (lid, l) in get(net, "line", Dict())
+        l isa AbstractDict || continue
+        add(get(l, "bus_from", nothing), ("line", "", lid))
+        add(get(l, "bus_to", nothing), ("line", "", lid))
+    end
+    xfmr = get(net, "transformer", Dict())
+    for subtype in TRANSFORMER_SUBTYPES
+        sub = get(xfmr, subtype, nothing)
+        sub isa AbstractDict || continue
+        for (tid, t) in sub
+            t isa AbstractDict || continue
+            key = ("transformer", subtype, tid)
+            if subtype in WINDING_LIST_SUBTYPES
+                for w in get(t, "windings", Any[])
+                    w isa AbstractDict && add(get(w, "bus", nothing), key)
+                end
+            else
+                add(get(t, "bus_from", nothing), key)
+                add(get(t, "bus_to", nothing), key)
+            end
+        end
+    end
+    _CollapseState(nothing, at, branches, Set{String}())
+end
+
+# Elements indexed at both buses, in a fixed order. Iterates the smaller set,
+# so a high-degree bus costs nothing extra.
+function _spanning(index::Dict{String,Set{T}}, a, b) where {T}
+    (haskey(index, a) && haskey(index, b)) || return T[]
+    small, large = index[a], index[b]
+    length(small) > length(large) && ((small, large) = (large, small))
+    sort!(T[k for k in small if k in large])
+end
+
+# True if closed switch `sw` shorts every conductor of `branch`, which spans the
+# same two buses: conductor k joins the same terminal name on both sides, and
+# the switch ties that name.
+function _shorted_by(sw, branch)
+    tf = string.(get(branch, "terminal_map_from", String[]))
+    tt = string.(get(branch, "terminal_map_to", String[]))
+    !isempty(tf) && tf == tt && issubset(tf, string.(get(sw, "terminal_map_from", String[])))
+end
+
+# The elements across switch `sid`'s two buses that a collapse could neither
+# keep nor remove exactly, as (component, id, reason).
+#   * A transformer couples its two sides through its turns ratio. Across a
+#     closed switch it can carry a circulating current (off-nominal tap,
+#     phase shift), and its no-load and rating data have no home on one bus.
+#   * A line or closed switch that the switch does not short conductor by
+#     conductor (a cross-phase tie) would be a real coupling between two
+#     terminals of the merged bus.
+#   * A line with a negative or non-finite length has no defined shunt.
+function _parallel_conflict(net, sid, sw, b_fr, b_to, cs::_CollapseState)
+    out = Tuple{String,String,String}[]
+    for (component, _, id) in _spanning(cs.branches_at, b_fr, b_to)
+        if component == "transformer"
+            push!(out, (component, id, "transformer"))
+            continue
+        end
+        l = net["line"][id]
+        len = get(l, "length", nothing)
+        if !_shorted_by(sw, l)
+            push!(out, (component, id, "terminal_map"))
+        elseif len isa Number && !(isfinite(len) && len >= 0)
+            push!(out, (component, id, "length"))
+        end
+    end
+    for id in _spanning(cs.switches_at, b_fr, b_to)
+        id == sid && continue
+        other = net["switch"][id]
+        get(other, "open_switch", false) === true && continue
+        _shorted_by(sw, other) || push!(out, ("switch", id, "terminal_map"))
+    end
+    out
+end
+
+# Nonzero thermal limits the model applies to a line or switch: its own field,
+# else its linecode's.
+function _thermal_limits(net, branch)
+    lc = get(get(net, "linecode", Dict()), get(branch, "linecode", nothing), nothing)
+    out = Dict{String,Any}()
+    for key in ("i_max", "s_max")
+        lim = get(branch, key, lc isa AbstractDict ? get(lc, key, nothing) : nothing)
+        lim isa AbstractVector && any(x -> x isa Number && !iszero(x), lim) &&
+            (out[key] = deepcopy(lim))
+    end
+    out
+end
+
+# Remove a line or switch that the collapsed switch `sid` shorts. Every
+# conductor of the branch has equal voltages at its two ends, so a line's
+# series current is zero and an open switch carries none; what a closed switch
+# carries is the collapsed switch's own current, shared between the two. The
+# line's π-shunts are not shorted: both now sit at the merged bus, so their sum
+# is kept as a bus shunt.
+function _remove_shorted_branch!(net, sid, component, id, b_fr, b_to)
+    branch = pop!(net[component], id)
+    detail = Dict{String,Any}("collapsed_switch" => sid, "bus_from" => b_fr,
+                              "bus_to_absorbed" => b_to)
+    limits = _thermal_limits(net, branch)
+    note = ""
+    if component == "line"
+        shunt_id = _restamp_line_shunt!(net, id, branch, b_fr)
+        if shunt_id !== nothing
+            detail["shunt_id"] = shunt_id
+            note *= " Its π-shunt admittance is kept as shunt $shunt_id at bus $b_fr."
+        end
+        excludes_zero(k, bad) = (v = get(branch, k, nothing);
+            any(x -> x isa Number && bad(x), v isa AbstractVector ? v : (v,)))
+        angle_binds = excludes_zero("va_diff_min", >(0)) || excludes_zero("va_diff_max", <(0))
+        for k in ("va_diff_min", "va_diff_max")
+            haskey(branch, k) && (limits[k] = deepcopy(branch[k]))
+        end
+        # Without a shunt the line's current is zero and its rating is inert.
+        could_bind = angle_binds ||
+            (shunt_id !== nothing && any(k -> haskey(limits, k), ("i_max", "s_max")))
+    else
+        open = get(branch, "open_switch", false) === true
+        detail["open_switch"] = open
+        could_bind = !open && !isempty(limits)
+    end
+    if !isempty(limits)
+        detail["dropped_limits"] = limits
+        note *= " Its limits ($(join(sort!(collect(keys(limits))), ", "))) are dropped with it" *
+            (could_bind ? " and could have bound: the feasible set may change." :
+                          "; they could not bind, since it carries no current.")
+    end
+    _simlog!(net, "collapse_closed_switches", "PARALLEL_BRANCH_REMOVED",
+        could_bind ? "warning" : "info", component, id,
+        "Removed $component $id: it is in parallel with collapsed closed switch " *
+        "$sid (buses $b_fr and $b_to), which shorts it.$note"; detail)
+    nothing
+end
+
+# Add the sum of a line's from- and to-side π-shunts to `bus` as a shunt, read
+# as `ybus_passive` reads them. Returns the new shunt's id, or nothing when the
+# line has no nonzero shunt.
+function _restamp_line_shunt!(net, lid, line, bus)
+    tmap = string.(line["terminal_map_from"])
+    n = length(tmap)
+    Y = zeros(ComplexF64, n, n)
+    for side in _line_shunt_complex(line, get(net, "linecode", Dict()))
+        side === nothing || (Y .+= _zero_padded_block(side, n))
+    end
+    all(iszero, Y) && return nothing
+    shunts = get!(() -> Dict{String,Any}(), net, "shunt")
+    id = "$(lid)_shunt"; k = 1
+    while haskey(shunts, id)
+        k += 1; id = "$(lid)_shunt_$k"
+    end
+    shunt = Dict{String,Any}("bus" => bus, "terminal_map" => tmap)
+    for i in 1:n, j in 1:n
+        shunt["G_$(i)_$(j)"] = real(Y[i, j])
+        shunt["B_$(i)_$(j)"] = imag(Y[i, j])
+    end
+    shunts[id] = shunt
+    id
 end
 
 # bus => (element dict, field) for every reference `_redirect_bus!` rewrites,
@@ -890,8 +1064,9 @@ function _redirect_bus_indexed!(net, cs::_CollapseState, old, new)
     nothing
 end
 
-function _collapse_decision(net, sid)
-    sw = get(net, "switch", Dict())[sid]
+function _collapse_decision(net, sid, cs::_CollapseState)
+    sw = get(get(net, "switch", Dict()), sid, nothing)
+    sw === nothing && return _SKIP              # removed as a shorted parallel switch
     get(sw, "open_switch", false) && return _SKIP
 
     b_fr = get(sw, "bus_from", nothing)
@@ -946,6 +1121,23 @@ function _collapse_decision(net, sid)
             detail=Dict("bus_from" => b_fr, "bus_to" => b_to,
                         "tmap_from" => tmap_fr, "tmap_to" => tmap_to,
                         "shared_terminals" => sort(collect(shared)))))
+    end
+
+    conflicts = _parallel_conflict(net, sid, sw, b_fr, b_to, cs)
+    if !isempty(conflicts)
+        sid in cs.warned_parallel && return _SKIP
+        return (:once, () -> begin
+            push!(cs.warned_parallel, sid)
+            _simlog!(net, "collapse_closed_switches", "MERGE_CONFLICT_PARALLEL", "warning",
+                "switch", sid,
+                "Switch $sid is in parallel with " *
+                join(("$c $id" for (c, id, _) in conflicts), ", ") *
+                " across buses $b_fr and $b_to — not collapsed; merging the buses " *
+                "would connect both ends to one bus.",
+                detail=Dict("bus_from" => b_fr, "bus_to" => b_to,
+                    "parallel" => [Dict("element_type" => c, "element_id" => id, "reason" => why)
+                                   for (c, id, why) in conflicts]))
+        end)
     end
     (:act, nothing)
 end
@@ -1087,6 +1279,18 @@ function _collapse_switch!(net, sid, _, cs::_CollapseState)
             detail=Dict("bus_from" => b_fr, "bus_to" => b_to, lim_key => lim))
     end
 
+    # Branches the switch shorts would become self-loops at b_fr: remove them
+    # before redirecting. `_collapse_decision` admitted no other kind.
+    shorted_lines = _spanning(cs.branches_at, b_fr, b_to)
+    shorted_switches = filter!(!=(sid), _spanning(cs.switches_at, b_fr, b_to))
+    for key in shorted_lines
+        _remove_shorted_branch!(net, sid, "line", key[3], b_fr, b_to)
+        delete!(cs.branches_at[b_fr], key); delete!(cs.branches_at[b_to], key)
+    end
+    for id in shorted_switches
+        _remove_shorted_branch!(net, sid, "switch", id, b_fr, b_to)
+    end
+
     _redirect_bus_indexed!(net, cs, b_to, b_fr)
     delete!(get(net, "switch", Dict()), sid)
     delete!(buses, b_to)
@@ -1099,15 +1303,19 @@ function _collapse_switch!(net, sid, _, cs::_CollapseState)
     # Switches at either merged bus may decide differently now.
     touched = union(get(cs.switches_at, b_fr, Set{String}()), get(cs.switches_at, b_to, Set{String}()))
     delete!(touched, sid)
-    cs.switches_at[b_fr] = copy(touched)
+    # Removed switches stay in `touched` so the walk re-decides (skips) them.
+    cs.switches_at[b_fr] = setdiff(touched, shorted_switches)
     delete!(cs.switches_at, b_to)
+    here = get(cs.branches_at, b_fr, Set{_BranchKey}())
+    there = pop!(cs.branches_at, b_to, Set{_BranchKey}())
+    cs.branches_at[b_fr] = length(here) < length(there) ? union!(there, here) : union!(here, there)
     collect(touched)
 end
 
 function _collapse_closed_switches!(net)
     cs = _collapse_state(net)
     _ordered_walk!(collect(keys(get(net, "switch", Dict()))), cs,
-        (sid, _) -> _collapse_decision(net, sid),
+        (sid, state) -> _collapse_decision(net, sid, state),
         (sid, data, state) -> _collapse_switch!(net, sid, data, state))
     net
 end
@@ -1225,8 +1433,20 @@ Collapse is blocked — and a warning logged — when:
 - both buses carry a voltage source: code `MERGE_CONFLICT_SOURCE`
 - the switch's terminal-map arities differ: code `MERGE_CONFLICT_TERMINALS`
 - the switch is a self-loop: code `MERGE_CONFLICT_TERMINALS`
+- a transformer of any subtype has terminals on both buses (a regulator with a
+  closed bypass switch, for example), or a line or closed switch between them
+  joins different terminal names: code `MERGE_CONFLICT_PARALLEL`. The switch
+  stays in the case as an explicit branch.
 
 Successful collapses emit `SWITCH_COLLAPSED` (info).
+
+A line or second switch in parallel with the collapsed switch, conductor by
+conductor, has equal voltages at its two ends and is removed with
+`PARALLEL_BRANCH_REMOVED`. A line's π-shunts are kept: their sum becomes a shunt
+at the surviving bus, named in the entry's `shunt_id`. The branch's limits are
+lost and listed in `dropped_limits`; the entry is a warning when one of them
+could bind (a line with charging current, a closed rated switch), and info
+otherwise. The result has a branch with both ends on one bus only if `net` did.
 
 A closed switch carrying an `i_max` is flow-limited in the OPF like a line, but
 collapsing fuses its two buses into a single node — the cut its rating

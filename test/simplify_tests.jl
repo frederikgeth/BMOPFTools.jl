@@ -1170,3 +1170,214 @@ end
         @test (@allocated f(large)) / (@allocated f(small)) <= SIMPLIFY_SWITCH_DOUBLING_BOUND
     end
 end
+
+# ── Branches in parallel with a collapsed switch (#889) ───────────────────────
+# An ideal closed switch holds the two ends of a parallel branch at equal
+# voltage. `ybus_passive` of the ORIGINAL case fuses the switch terminals by
+# union-find and stamps every element, so it is evidence independent of the
+# collapse pass: on the surviving nodes the simplified case must give the same
+# matrix.
+
+# s —l1— m =sw= e, with the load at e. Two conductors, coupled linecode.
+function _parallel_case(; lines=Dict{String,Any}(), switches=Dict{String,Any}(), linecode=Dict{String,Any}())
+    lc = Dict{String,Any}(
+        "R_series_1_1" => 0.5e-3, "X_series_1_1" => 0.3e-3, "R_series_2_2" => 0.6e-3, "X_series_2_2" => 0.4e-3,
+        "R_series_1_2" => 0.05e-3, "X_series_1_2" => 0.1e-3, "R_series_2_1" => 0.05e-3, "X_series_2_1" => 0.1e-3)
+    Dict{String,Any}(
+        "bus" => Dict{String,Any}("s" => _bus(; grounded=["n"]), "m" => _bus(), "e" => _bus()),
+        "linecode" => Dict{String,Any}("lc1" => lc, "lcp" => merge(lc, linecode)),
+        "line" => merge(Dict{String,Any}("l1" => _line("s", "m"; len=10.0)), lines),
+        "switch" => merge(Dict{String,Any}("sw" => _switch("m", "e")), switches),
+        "voltage_source" => Dict{String,Any}("vs" => _vsource("s")),
+        "load" => Dict{String,Any}("ld" => _load("e")))
+end
+
+# Admittance matrix over the simplified case's nodes, read from each case.
+function _same_ybus(orig, red)
+    y0 = ybus_passive(orig); y1 = ybus_passive(red)
+    i0 = [y0.index[nd] for nd in y1.nodes]
+    length(y0.nodes) == length(y1.nodes) && isapprox(Matrix(y0.Y)[i0, i0], Matrix(y1.Y); rtol=RTOL_IDENTITY)
+end
+
+_entries(net, code) = [e for e in net["_simplification_log"] if e["code"] == code]
+_self_loops(net) = sort!([(string(f.component_type), string(f.component_id))
+                          for f in analyze(net).findings if f.code == "E.CONN.SELF_LOOP"])
+
+@testset "collapse_closed_switches — parallel series-only line removed and logged (#889)" begin
+    for f in (collapse_closed_switches, simplify_network), (a, b) in (("m", "e"), ("e", "m"))
+        net = _parallel_case(lines=Dict{String,Any}("l2" => merge(_line(a, b), Dict{String,Any}("i_max" => [100.0, 80.0]))))
+        red = f(net)
+        @test collect(keys(red["line"])) == ["l1"]
+        @test isempty(red["switch"])
+        e = only(_entries(red, "PARALLEL_BRANCH_REMOVED"))
+        @test (e["element_type"], e["element_id"], e["severity"]) == ("line", "l2", "info")
+        @test e["detail"]["collapsed_switch"] == "sw"
+        @test e["detail"]["dropped_limits"] == Dict("i_max" => [100.0, 80.0])
+        @test !haskey(e["detail"], "shunt_id")
+        @test isempty(get(red, "shunt", Dict()))
+        @test isempty(_self_loops(red))
+        @test _same_ybus(net, red)
+        @test haskey(net["line"], "l2")
+    end
+end
+
+@testset "collapse_closed_switches — parallel line's π-shunt kept as a bus shunt (#889)" begin
+    shunt = Dict{String,Any}("G_from_1_1" => 1e-6, "B_from_1_1" => 3e-6, "B_from_2_2" => 2e-6,
+        "B_from_1_2" => -1e-6, "B_from_2_1" => -1e-6, "B_to_1_1" => 5e-6, "i_max" => [100.0, 100.0])
+    # Per-meter shunts from the linecode, the same with `length` absent (1 m),
+    # and absolute shunts declared inline.
+    unlengthed = delete!(_line("m", "e"; lc="lcp"), "length")
+    inline = merge(_line("m", "e"), Dict{String,Any}("R_series_1_1" => 0.1, "R_series_2_2" => 0.1,
+        "X_series_1_1" => 0.1, "X_series_2_2" => 0.1, "B_from_1_1" => 1e-4, "B_to_2_2" => 2e-4))
+    for (l2, sev) in ((_line("m", "e"; lc="lcp", len=50.0), "warning"), (unlengthed, "warning"), (inline, "info"))
+        net = _parallel_case(lines=Dict{String,Any}("l2" => l2), linecode=shunt)
+        net["shunt"] = Dict{String,Any}("l2_shunt" => Dict{String,Any}("bus" => "e", "terminal_map" => ["1", "n"],
+            "G_1_1" => 1e-3, "B_1_1" => 0.0))
+        for f in (collapse_closed_switches, simplify_network)
+            red = f(net)
+            e = only(_entries(red, "PARALLEL_BRANCH_REMOVED"))
+            @test e["severity"] == sev                  # charging current makes a rating bindable
+            sid = e["detail"]["shunt_id"]
+            @test sid != "l2_shunt" && red["shunt"]["l2_shunt"]["G_1_1"] == 1e-3   # no clash
+            @test red["shunt"][sid]["bus"] == "m"
+            @test _same_ybus(net, red)
+            without = deepcopy(red); delete!(without["shunt"], sid)
+            @test !_same_ybus(net, without)             # the comparison sees the shunt
+            @test isempty(_self_loops(red))
+        end
+    end
+end
+
+@testset "collapse_closed_switches — parallel transformer blocks the collapse (#889)" begin
+    two_bus = Dict{String,Any}("bus_from" => "m", "bus_to" => "e",
+        "terminal_map_from" => ["1", "n"], "terminal_map_to" => ["1", "n"])
+    cases = [(st, st in BMOPFTools.WINDING_LIST_SUBTYPES ? _nwinding(["m", "e"]) : deepcopy(two_bus))
+             for st in BMOPFTools.TRANSFORMER_SUBTYPES]
+    push!(cases, ("n_winding", _nwinding(["s", "e", "m"])))
+    for (subtype, unit) in cases
+        # A line also in parallel must stay when the collapse is blocked.
+        net = _parallel_case(lines=Dict{String,Any}("l2" => _line("m", "e")))
+        net["transformer"] = Dict{String,Any}(subtype => Dict{String,Any}("t" => unit))
+        for f in (collapse_closed_switches, simplify_network)
+            red = f(net)
+            @test haskey(red["switch"], "sw") && haskey(red["line"], "l2")
+            @test Set(keys(red["bus"])) == Set(["s", "m", "e"])
+            @test red["transformer"] == net["transformer"]
+            e = only(_entries(red, "MERGE_CONFLICT_PARALLEL"))
+            @test (e["severity"], e["element_id"]) == ("warning", "sw")
+            @test e["detail"]["parallel"] == [Dict("element_type" => "transformer",
+                "element_id" => "t", "reason" => "transformer")]
+            @test isempty(_entries(red, "SWITCH_COLLAPSED"))
+        end
+    end
+end
+
+@testset "collapse_closed_switches — transformer across a chain of switches (#889)" begin
+    # m =sw= e =sw2= f with a transformer m—f: either switch may go, not both.
+    net = _parallel_case(switches=Dict{String,Any}("sw2" => _switch("e", "f")))
+    net["bus"]["f"] = _bus()
+    net["transformer"] = Dict{String,Any}("n_winding" => Dict{String,Any}("t" => _nwinding(["m", "f"])))
+    red = collapse_closed_switches(net)
+    @test length(red["switch"]) == 1
+    @test length(_entries(red, "SWITCH_COLLAPSED")) == 1
+    @test length(_entries(red, "MERGE_CONFLICT_PARALLEL")) == 1
+    @test allunique(w["bus"] for w in red["transformer"]["n_winding"]["t"]["windings"])
+end
+
+@testset "collapse_closed_switches — parallel switches (#889)" begin
+    rated = merge(_switch("e", "m"), Dict{String,Any}("i_max" => [50.0, 50.0]))
+    for (other, sev, open) in ((_switch("m", "e"), "info", false), (_switch("m", "e"; tmap=["1"]), "info", false),
+                               (_switch("m", "e"; open=true), "info", true))
+        net = _parallel_case(switches=Dict{String,Any}("sw2" => other))
+        red = collapse_closed_switches(net)
+        @test isempty(red["switch"])
+        @test length(_entries(red, "SWITCH_COLLAPSED")) == 1
+        e = only(_entries(red, "PARALLEL_BRANCH_REMOVED"))
+        @test (e["element_type"], e["severity"], e["detail"]["open_switch"]) == ("switch", sev, open)
+        @test isempty(_self_loops(red))
+        @test _same_ybus(net, red)
+    end
+    # Both rated, so whichever goes first the other's limit is reported too.
+    net = _parallel_case(switches=Dict{String,Any}("sw2" => rated))
+    net["switch"]["sw"]["i_max"] = [60.0, 60.0]
+    red = collapse_closed_switches(net)
+    e = only(_entries(red, "PARALLEL_BRANCH_REMOVED"))
+    @test e["severity"] == "warning"
+    @test e["detail"]["dropped_limits"] == Dict("i_max" => net["switch"][e["element_id"]]["i_max"])
+    @test length(_entries(red, "SWITCH_LIMIT_DROPPED")) == 1
+end
+
+@testset "collapse_closed_switches — cross-phase or invalid parallel branch blocks (#889)" begin
+    crossed = merge(_line("m", "e"), Dict{String,Any}("terminal_map_to" => ["n", "1"]))
+    crossed_sw = merge(_switch("m", "e"), Dict{String,Any}("terminal_map_to" => ["n", "1"]))
+    for (case, id, reason) in (
+            (_parallel_case(lines=Dict{String,Any}("l2" => crossed)), "l2", "terminal_map"),
+            (_parallel_case(lines=Dict{String,Any}("l2" => _line("m", "e"; len=-1.0))), "l2", "length"),
+            (_parallel_case(switches=Dict{String,Any}("sw2" => crossed_sw)), "sw2", "terminal_map"))
+        red = collapse_closed_switches(case)
+        @test haskey(red["switch"], "sw") && haskey(red["bus"], "e")
+        e = only(_entries(red, "MERGE_CONFLICT_PARALLEL"))
+        @test only(e["detail"]["parallel"])["element_id"] == id
+        @test only(e["detail"]["parallel"])["reason"] == reason
+        @test isempty(_self_loops(red))
+    end
+end
+
+@testset "collapse_closed_switches — line angle window that excludes zero is a warning (#889)" begin
+    for (window, sev) in ((Dict{String,Any}("va_diff_min" => -0.1, "va_diff_max" => 0.1), "info"),
+                          (Dict{String,Any}("va_diff_min" => 0.05), "warning"))
+        red = collapse_closed_switches(_parallel_case(lines=Dict{String,Any}("l2" => merge(_line("m", "e"), window))))
+        e = only(_entries(red, "PARALLEL_BRANCH_REMOVED"))
+        @test e["severity"] == sev && e["detail"]["dropped_limits"] == window
+    end
+end
+
+@testset "simplification creates no self-loop (#889)" begin
+    # Fixtures of this file, and every small network under test/data, each as
+    # given and with a closed switch bridging every line and transformer.
+    nets = Any[_parallel_case(), _switch_chain(5), _simplify_chain(5), _simplify_hub(3; series=true)]
+    data = joinpath(@__DIR__, "data")
+    for (root, _, files) in walkdir(data), file in files
+        path = joinpath(root, file)
+        endswith(file, ".json") && filesize(path) < 200_000 || continue
+        net = try parse_bmopf(path) catch; continue end
+        haskey(net, "bus") && haskey(net, "voltage_source") && push!(nets, net)
+    end
+    @test length(nets) > 10
+    function bridged(net)
+        out = deepcopy(net); sw = get!(out, "switch", Dict{String,Any}())
+        branches = Any[l for l in values(get(out, "line", Dict()))]
+        for sub in values(get(out, "transformer", Dict())), t in values(sub)
+            t isa AbstractDict && haskey(t, "bus_from") && push!(branches, t)
+        end
+        for (k, b) in enumerate(branches)
+            terms(e) = out["bus"][b[e]]["terminal_names"]
+            all(e -> haskey(out["bus"], get(b, e, "")), ("bus_from", "bus_to")) || continue
+            shared = intersect(terms("bus_from"), terms("bus_to"))
+            b["bus_from"] == b["bus_to"] || isempty(shared) ||
+                (sw["bridge$k"] = _switch(b["bus_from"], b["bus_to"]; tmap=shared))
+        end
+        out
+    end
+    function ends(net)
+        out = Set{Tuple{String,String}}()
+        for c in ("line", "switch"), (id, e) in get(net, c, Dict())
+            e["bus_from"] == e["bus_to"] && push!(out, (c, id))
+        end
+        for (st, sub) in get(net, "transformer", Dict()), (id, t) in sub
+            t isa AbstractDict || continue
+            bs = haskey(t, "windings") ? [w["bus"] for w in t["windings"]] : [t["bus_from"], t["bus_to"]]
+            allunique(bs) || push!(out, (st, id))
+        end
+        out
+    end
+    removed = blocked = 0
+    for net in nets, case in (net, bridged(net)), f in (collapse_closed_switches, simplify_network)
+        red = f(case)
+        @test issubset(ends(red), ends(case))
+        @test issubset(_self_loops(red), _self_loops(case))
+        removed += length(_entries(red, "PARALLEL_BRANCH_REMOVED"))
+        blocked += length(_entries(red, "MERGE_CONFLICT_PARALLEL"))
+    end
+    @test removed > 0 && blocked > 0        # the bridged cases exercise both outcomes
+end
