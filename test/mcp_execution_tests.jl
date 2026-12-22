@@ -484,18 +484,13 @@ using SHA: SHA
         @test responses[3].result.structuredContent.status == "completed"
         @test occursin("allowed roots:", log)
     end
-    julia = joinpath(Sys.BINDIR, Base.julia_exename())
-    project = something(Base.active_project(), joinpath(root, "Project.toml"))
+    @isdefined(julia_launch) || include("subprocess_helpers.jl")
     module_cmd = addenv(
-        `$julia --startup-file=no --project=$project -e "using BMOPFTools; exit(BMOPFTools.MCPServer.main())"`,
+        `$(julia_launch()) -e "using BMOPFTools; exit(BMOPFTools.MCPServer.main())"`,
         "BMOPFTOOLS_MCP_ALLOWED_ROOTS" => root)
     check_smoke(run_server(module_cmd, smoke_messages)...)
-    # The shell launcher needs an instantiated checkout environment.
-    if !Sys.iswindows() && isfile(joinpath(root, "Manifest.toml"))
-        launcher_cmd = addenv(`$(joinpath(root, "bin", "bmopf-mcp"))`,
-            "JULIA" => julia, "BMOPFTOOLS_MCP_ALLOWED_ROOTS" => root)
-        check_smoke(run_server(launcher_cmd, smoke_messages)...)
-    end
+    # The shell launcher bin/bmopf-mcp runs in the checkout's own environment,
+    # which has other dependency versions; test/fresh_install.jl runs it.
 
     # A misconfigured allowlist fails at startup instead of on every call.
     withenv("BMOPFTOOLS_MCP_ALLOWED_ROOTS" => joinpath(root, "no-such-directory")) do
