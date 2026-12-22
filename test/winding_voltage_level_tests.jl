@@ -114,6 +114,21 @@ const _WV_LEVEL_CODES = ("E.VOLT.LEVEL_MISMATCH", "W.VOLT.XFMR_RATIO", "W.VOLT.W
         _, findings = _wv_levels(bank)
         @test [f.detail["levels_resting_on_assumption"] for f in findings
                if f.code == "W.VOLT.WINDING_BASIS"] == [["l"], ["l"]]
+        # Which of two undetermined units sets a level does not depend on names:
+        # an open delta behind an open high-leg bank, 1:2 from its 240 V sides.
+        # The a-b unit is undetermined on one side only.
+        for (p, q) in (("p", "q"), ("q", "p"), ("x9", "x10"), ("x10", "x9"))
+            net = _wv_net(_WV_D(
+                "center_tap" => _WV_D("t" => _wv_unit("s", ("a", "b"), ll, "l", ("a", "n", "b"), 120)),
+                "single_phase" => _WV_D("w" => _wv_unit("s", ("b", "c"), ll, "l", ("b", "c"), 240),
+                    p => _wv_unit("l", ("a", "b"), 240, "m", ("a", "b"), 480),
+                    q => _wv_unit("l", ("b", "c"), 240, "m", ("b", "c"), 480)));
+                extra=_WV_D("m" => _wv_bus("a", "b", "c")))
+            levels, _ = _wv_levels(net)
+            @test levels["bus_voltage_map"]["m"] ≈ 480/sqrt(3) rtol=RTOL_IDENTITY
+            @test _wv_bases(net).v_base["m"] ≈ 480/sqrt(3) rtol=RTOL_IDENTITY
+        end
+
         # An undetermined first winding does not enter the level of the third.
         three = _wv_nw(_wv_winding("q", ("a", "b"), 240), _wv_winding("s", ("a", "b"), ll),
             _wv_winding("l", ("a", "n"), 230); extra=_WV_D("q" => _wv_bus("a", "b")))

@@ -55,7 +55,7 @@ The map holds one per-conductor value per bus. Three cases need care:
   The map holds the per-conductor value: `v_nom/√3` in a three-phase system,
   `v_nom/2` between the legs of a split-phase one or on a side of a high-leg delta. The angle between the two
   conductors is traced to a source, a three-phase winding, a center tap or a
-  transformer bank; when nothing establishes it, the value for a three-phase
+  transformer bank; where that trace finds nothing, the value for a three-phase
   pair is used and `W.VOLT.WINDING_BASIS` says so.
 - An `n_winding` DELTA winding's `v_nom` is its line-to-line coil voltage; the map
   again holds the per-conductor value of the bus it lands on. The value is the

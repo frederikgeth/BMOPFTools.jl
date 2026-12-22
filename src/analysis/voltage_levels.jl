@@ -229,11 +229,12 @@ function _build_voltage_adjacency(net::Dict{String,Any}, units=_level_transforme
     # buses, the transformer must win to detect line-crossing violations correctly.
     # That holds for a transformer whose winding factor is an assumption, too: the
     # assumption is wrong by 2 at most, a line across a unit by its whole ratio.
-    # Among transformers, the determined ones come first.
-    for assumed in (false, true), u in units
-        assumed == !isempty(u.assumed) || continue
+    # Among transformers, the determined ones come first, then those with one
+    # undetermined winding, in an order that does not depend on the dictionary.
+    rank(u) = isempty(u.assumed) ? (0, "", "") : (length(u.assumed), u.subtype, u.id)
+    for u in sort(units; by=rank)
         # A negative rating (E.DOM.XFMR_VREF_INVALID) defines no level.
-        add_adj!(u.from, u.to, :transformer, u.id, u.ratio > 0 ? u.ratio : 1.0, assumed)
+        add_adj!(u.from, u.to, :transformer, u.id, u.ratio > 0 ? u.ratio : 1.0, !isempty(u.assumed))
     end
 
     # A neutral-only branch carries no phase conductor and therefore no
@@ -288,7 +289,7 @@ const _ASSUMED_BASIS_NOTE = " The transformer's ratio is itself an assumption (W
 
 const _WINDING_BASIS_REASONS = Dict(
     "phase_pair_unknown_angle" =>
-        "between two phases, and nothing in the case establishes the angle between them " *
+        "between two phases, and neither the sources nor the wiring show the angle between them " *
         "(read as a three-phase pair: v_nom/√3; a split-phase pair would be v_nom/2)",
     "series_midpoint" =>
         "in series with another coil through an internal terminal, as in a zig-zag leg, so its " *
