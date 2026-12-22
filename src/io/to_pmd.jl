@@ -502,31 +502,53 @@ present), the missing lower-triangle entry `i_j` is filled from `j_i` automatica
 Full storage always takes precedence: if both `i_j` and `j_i` are present, `i_j` is used.
 """
 function _pattern_keys_to_matrix(d::Dict{String}, prefix::String)
-    # find the size from existing keys; prefix ends with "_" so the
-    # remaining suffix is "i_j" (e.g. "R_series_" + "1_2")
     n = 0
     for k in keys(d)
-        if startswith(k, prefix)
-            suffix = k[length(prefix)+1:end]
-            m = match(r"^(\d+)_(\d+)$", suffix)
-            m === nothing && continue
-            i, j = parse(Int, m[1]), parse(Int, m[2])
-            n = max(n, i, j)
-        end
+        i, j, _ = _matrix_key_indices(k, prefix)
+        n = max(n, i, j)
     end
     n == 0 && return nothing
 
     mat = zeros(n, n)
+    stored = falses(n, n)
+    for (k, v) in d
+        i, j, canonical = _matrix_key_indices(k, prefix)
+        (canonical && i > 0 && j > 0) || continue
+        mat[i,j] = Float64(v)
+        stored[i,j] = true
+    end
+    # BMOPF stores symmetric matrices upper-triangular only
     for i in 1:n, j in 1:n
-        key = "$(prefix)$(i)_$(j)"
-        if haskey(d, key)
-            mat[i,j] = Float64(d[key])
-        elseif haskey(d, "$(prefix)$(j)_$(i)")
-            # BMOPF stores symmetric matrices upper-triangular only
-            mat[i,j] = Float64(d["$(prefix)$(j)_$(i)"])
-        end
+        !stored[i,j] && stored[j,i] && (mat[i,j] = mat[j,i])
     end
     mat
+end
+
+# `(i, j, canonical)` of a matrix key "<prefix>i_j", or `(0, 0, false)` for any
+# other key. An index with a leading zero ("01") is not canonical: it counts
+# towards the matrix size, but its value is not read. This runs for every key
+# of every line and linecode, so it reads the bytes without allocating.
+function _matrix_key_indices(k::String, prefix::String)
+    none = (0, 0, false)
+    startswith(k, prefix) || return none
+    i, p, canonical_i = _read_index(k, ncodeunits(prefix) + 1)
+    (p == 0 || p > ncodeunits(k) || codeunit(k, p) != UInt8('_')) && return none
+    j, p, canonical_j = _read_index(k, p + 1)
+    p == ncodeunits(k) + 1 || return none
+    (i, j, canonical_i && canonical_j)
+end
+
+# The decimal integer that starts at byte `start` of `k`, the position after
+# it (0 if there is no digit), and whether it has no leading zero.
+function _read_index(k::String, start::Int)
+    value = 0
+    p = start
+    while p <= ncodeunits(k) && UInt8('0') <= codeunit(k, p) <= UInt8('9')
+        value = Base.checked_add(Base.checked_mul(value, 10), Int(codeunit(k, p) - UInt8('0')))
+        p += 1
+    end
+    p == start && return (0, 0, false)
+    (value, p, p == start + 1 || codeunit(k, start) != UInt8('0'))
 end
 
 """
