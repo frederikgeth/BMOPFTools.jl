@@ -33,6 +33,9 @@ function _assessment_coverage(results)
     add("structural_schema", [row], "document"); checks[end]["outcome"] = row["outcome"]
     ops = get(results, :operational, Dict())
     add("winding_limits", get(get(ops, "winding_limit_coverage", Dict()), "transformers", []), "transformer")
+    add("nominal_transformer_demand", [Dict(
+        "status" => u["estimate_status"] == "radial_component" ? "estimated" : u["estimate_status"],
+        "reason" => u["indeterminate_reason"]) for u in get(ops, "transformer_utilisation", [])], "transformer")
     reach = get(ops, "feeder_length", [])
     add("boundary_distance", reach, "galvanic_zone")
     add("feeder_threshold", [Dict("status" => get(r, "threshold_status", "unknown"),
@@ -172,11 +175,6 @@ function _render_operational_evidence(r, io; markdown=false)
             end
         end
     end
-    util = get(d, "transformer_utilisation", [])
-    n_indeterminate = count(u -> u["estimate_status"] == "indeterminate", util)
-    n_indeterminate > 0 && println(io, "\n$pre$n_indeterminate transformer(s) have no downstream load estimate, because " *
-        "removing them does not leave one side with a voltage source and the rest without; " *
-        "they do not trigger overload warnings.")
     println(io)
 end
 
