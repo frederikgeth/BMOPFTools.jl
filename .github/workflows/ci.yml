@@ -12,6 +12,9 @@ on:
 permissions:
   actions: write
   contents: read
+# Every julia-actions/cache step sets `save-always: 'false'`. By default it also
+# saves when a run is canceled, and later runs then restore that incomplete
+# cache and precompile every dependency again.
 # A newer push to the same pull request, or to main, supersedes the running
 # one: main always contains the earlier merges, so its newest run covers them.
 # Every other run (release branches, tags, schedule) gets its own group, so it
@@ -61,6 +64,8 @@ jobs:
         with:
           version: ${{ matrix.julia }}
       - uses: julia-actions/cache@v3
+        with:
+          save-always: 'false'
       - run: julia --startup-file=no test/fresh_install.jl '${{ matrix.jump }}'
 
   test:
@@ -85,10 +90,18 @@ jobs:
           version: ${{ matrix.version }}
           arch: ${{ matrix.arch }}
       - uses: julia-actions/cache@v3
+        with:
+          save-always: 'false'
       - uses: julia-actions/julia-buildpkg@v1
+      # Both versions run every test. Coverage slows compilation, which is most
+      # of the suite's time, so only the latest stable Julia collects it.
       - uses: julia-actions/julia-runtest@v1
+        with:
+          coverage: ${{ matrix.version == '1' }}
       - uses: julia-actions/julia-processcoverage@v1
+        if: matrix.version == '1'
       - uses: codecov/codecov-action@v7
+        if: matrix.version == '1'
         with:
           files: lcov.info
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -111,6 +124,8 @@ jobs:
         with:
           version: '1'
       - uses: julia-actions/cache@v3
+        with:
+          save-always: 'false'
       - name: Instantiate isolated DiffOpt test environment
         run: >-
           julia --project=test/diffopt -e
@@ -129,6 +144,8 @@ jobs:
         with:
           version: '1'
       - uses: julia-actions/cache@v3
+        with:
+          save-always: 'false'
       - name: Instantiate isolated ExaModels test environment
         run: >-
           julia --project=test/examodels -e
@@ -147,6 +164,8 @@ jobs:
         with:
           version: '1'
       - uses: julia-actions/cache@v3
+        with:
+          save-always: 'false'
       - name: Instantiate downstream-package test environment
         run: >-
           julia --project=test/downstream -e
