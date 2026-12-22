@@ -194,7 +194,9 @@ cylinder:
   $\textcolor{red}{g^{\text{cn}}_{w}}\to\textcolor{red}{R^{\text{cn}}_{w}}$,
   the value for a thin tube, which is the tape-shield case.
 - **Only the core resistance follows the temperature.** The strand resistance
-  is used as given, and the tape resistivity is fixed at its 50 °C value.
+  is used as given, which is at `temperature_ref`, and the tape resistivity is
+  fixed at its 50 °C value. A cable compiled at another temperature is hot in
+  its core only, and the compiled linecode has to say so.
 - **Without insulation dimensions there is no capacitance.** `d_insulation`
   and `t_insulation` are optional; a cable that lacks either contributes none,
   and the compiled linecode has to say so. A cable's charging current is then
@@ -214,11 +216,16 @@ parameters.
   `alpha_20:<wire>`, warns when the linecode is compiled, and is reported by
   validation (`W.DOM.GEOM_TEMPERATURE_NOT_APPLIED`).
   `derivation.resistance_temperatures` gives, per wire, the temperature its
-  resistance is at. For a cable that is the core resistance, and
-  `screen_corrected = false` marks that the screen resistance did not follow.
+  resistance is at. A zero `alpha_20` counts as none.
+- A cable screen that is not at the geometry's `temperature` gives the same
+  warning and finding, and is recorded as `screen_temperature:<wire>`. In
+  `resistance_temperatures`, the `temperature` of a cable is that of its core,
+  and `screen_temperature` that of its screen.
 - A cable without `d_insulation` or `t_insulation` gets zero capacitance. This
   is recorded as `c_insulation:<wire>`, warns when the linecode is compiled,
-  and is reported by validation (`W.DOM.WIRE_INSULATION_MISSING`).
+  and is reported by validation (`W.DOM.WIRE_INSULATION_MISSING`). An `eps_r`
+  of zero is recorded and warned about in the same way
+  (`W.DOM.WIRE_EPS_R_RANGE` in validation).
 - A wire with neither resistance, with neither radius, with a geometric mean
   radius above its radius, with layers that do not nest, or with an insulation
   thickness that is not positive is rejected

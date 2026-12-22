@@ -17,6 +17,7 @@ const _GMR_FACTOR = exp(-0.25)
 
 # Tape-shield resistivity: OpenDSS hard-codes copper at 50 °C.
 const _TS_RHO_COPPER = 2.3718e-8     # [Ω·m]
+const _TS_TEMPERATURE = 50.0         # [°C]
 
 # Effective series parameters of one circuit conductor, plus the optional
 # shield/concentric-neutral subconductor a cable contributes. Internal
@@ -27,15 +28,17 @@ struct _ResolvedWire
     r_ac::Float64           # phase/core AC resistance at `t_r` [Ω/m]
     t_ref::Float64          # temperature the wire states its resistance at [°C]
     t_r::Float64            # temperature `r_ac` is at [°C]: the geometry's when
-                            # the wire has `alpha_20`, else `t_ref`
+                            # the wire has an `alpha_20`, else `t_ref`
     alpha_20::Union{Float64,Nothing}   # coefficient used for t_ref → t_r [1/K]
+    t_shield::Union{Float64,Nothing}   # temperature `r_shield` is at [°C]; it is
+                            # never corrected (nothing for overhead)
     gmr::Float64            # phase/core GMR [m]
     radius::Float64         # physical outside radius of the core [m]
     cap_radius::Float64     # electrostatic radius [m]
     i_max::Union{Float64,Nothing}
     # coaxial capacitance parameters (cables; NaN when not applicable)
     c_shunt::Float64        # phase-to-shield capacitance [F/m]; 0.0 for overhead
-                            # and for a cable without insulation dimensions
+                            # and for a cable whose insulation data give none
     # shield equivalent subconductor (cables; nothing for overhead)
     r_shield::Union{Float64,Nothing}   # [Ω/m]
     gmr_shield::Union{Float64,Nothing} # [m]
@@ -68,6 +71,12 @@ function _r_at_temperature(r_ref::Float64, t_ref::Float64, t_op::Float64,
     r_ref * (1 + alpha20 * (t_op - 20.0)) / (1 + alpha20 * (t_ref - 20.0))
 end
 
+# A temperature or coefficient as JSON gives it. `Bool <: Real` in Julia, so
+# `true` would otherwise pass for 1.
+_is_number(v)::Bool = v isa Real && !(v isa Bool) && isfinite(v)
+_number(v, what::String)::Float64 =
+    _is_number(v) ? Float64(v) : error("$what must be a finite number, got $(repr(v)).")
+
 "Temperature [°C] a `wire_data` entry states its resistances at."
 _wire_temperature_ref(w::AbstractDict)::Float64 =
     Float64(get(w, "temperature_ref", 20.0))
@@ -75,12 +84,30 @@ _wire_temperature_ref(w::AbstractDict)::Float64 =
 """
     _temperature_uncorrected(w, temperature) -> Bool
 
-Whether a geometry's `temperature` [°C] cannot be applied to a `wire_data`
-entry: it differs from the temperature the resistance is stated at, and the
-wire has no `alpha_20` to correct with.
+Whether a geometry's `temperature` [°C] cannot be applied to the conductor (for
+a cable, the core) of a `wire_data` entry: it differs from the temperature the
+resistance is stated at, and the wire has no `alpha_20` to correct with. A zero
+`alpha_20` corrects nothing and counts as none.
 """
-_temperature_uncorrected(w::AbstractDict, temperature::Real)::Bool =
-    !haskey(w, "alpha_20") && Float64(temperature) != _wire_temperature_ref(w)
+function _temperature_uncorrected(w::AbstractDict, temperature::Real)::Bool
+    alpha = get(w, "alpha_20", nothing)
+    (!_is_number(alpha) || iszero(alpha)) &&
+        Float64(temperature) != _wire_temperature_ref(w)
+end
+
+"""
+    _screen_temperature(w) -> Union{Float64,Nothing}
+
+Temperature [°C] at which the screen resistance of a cable enters the
+impedance, whatever temperature the geometry asks for: `temperature_ref` for
+concentric-neutral strands, 50 °C for a tape shield. `nothing` for a bare
+conductor.
+"""
+function _screen_temperature(w::AbstractDict)::Union{Float64,Nothing}
+    kind = get(w, "kind", "overhead")
+    kind == "cn_cable" ? _wire_temperature_ref(w) :
+    kind == "ts_cable" ? _TS_TEMPERATURE : nothing
+end
 
 """
     _missing_insulation_fields(w) -> Vector{String}
@@ -98,8 +125,9 @@ _missing_insulation_fields(w::AbstractDict)::Vector{String} =
 Resolve a `wire_data` entry to the effective parameters at the geometry's
 operating conditions. `defaults` collects `"field:wire_id"` strings for each
 cross-default applied, and for each quantity left out for want of data:
-`alpha_20` when a requested temperature correction could not be made, and
-`c_insulation` when a cable's capacitance is set to zero. Throws for missing
+`alpha_20` when a requested temperature correction could not be made,
+`screen_temperature` when a cable's screen is not at the requested temperature,
+and `c_insulation` when a cable's capacitance is zero. Throws for missing
 required data.
 """
 function _resolve_wire(id::String, w::Dict{String,Any},
@@ -121,18 +149,24 @@ function _resolve_wire(id::String, w::Dict{String,Any},
     else
         r_ac = Float64(r_ac)
     end
+    haskey(w, "temperature_ref") &&
+        _number(w["temperature_ref"], "wire_data '$id': `temperature_ref`")
     t_ref = _wire_temperature_ref(w)
-    alpha = haskey(w, "alpha_20") ? Float64(w["alpha_20"]) : nothing
+    alpha = get(w, "alpha_20", nothing)
+    alpha === nothing || (alpha = _number(alpha, "wire_data '$id': `alpha_20`"))
     t_r   = t_ref
+    t_shield = _screen_temperature(w)
     if temperature !== nothing
         # The reference temperature matters only once a correction is asked for.
         haskey(w, "temperature_ref") || push!(defaults, "temperature_ref:$id")
-        if alpha !== nothing
+        if _temperature_uncorrected(w, temperature)
+            push!(defaults, "alpha_20:$id")
+        elseif t_ref != temperature
             r_ac = _r_at_temperature(r_ac, t_ref, temperature, alpha)
             t_r  = temperature
-        elseif _temperature_uncorrected(w, temperature)
-            push!(defaults, "alpha_20:$id")
         end
+        t_shield === nothing || t_shield == temperature ||
+            push!(defaults, "screen_temperature:$id")
     end
 
     # -- inductive and electrostatic radii: gmr ↔ 0.7788·radius -------------
@@ -188,6 +222,7 @@ function _resolve_wire(id::String, w::Dict{String,Any},
                 error("wire_data '$id': t_insulation must be > 0 to compute " *
                       "the insulation capacitance (0 < t_insulation < d_insulation/2).")
             c_shunt = 2pi * _EPS0 * eps_r / log(rad_out / rad_in)
+            iszero(eps_r) && push!(defaults, "c_insulation:$id")
         else
             push!(defaults, "c_insulation:$id")
         end
@@ -246,6 +281,6 @@ function _resolve_wire(id::String, w::Dict{String,Any},
         rad_shield = gmr_shield
     end
 
-    _ResolvedWire(id, kind, r_ac, t_ref, t_r, alpha, gmr, radius, cap_radius, i_max,
+    _ResolvedWire(id, kind, r_ac, t_ref, t_r, alpha, t_shield, gmr, radius, cap_radius, i_max,
                   c_shunt, r_shield, gmr_shield, rad_shield)
 end

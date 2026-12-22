@@ -28,8 +28,10 @@ Earth model (`modified_carson` default | `full_carson` | `deri`), earth
 resistivity [Ω·m], **frequency [Hz]** (required — no ambient default, no
 rescaling; both 50 and 60 Hz are computed exactly from ω), and conductor
 temperature [°C] are read from the geometry object. The temperature is applied
-to the wires that have an `alpha_20`; the others keep the resistance they
-state, with a warning (`W.DOM.GEOM_TEMPERATURE_NOT_APPLIED` in validation).
+to the wires that have a nonzero `alpha_20`; the others keep the resistance they
+state. The screen of a cable is never corrected: strand resistance is used as
+given (taken as stated at `temperature_ref`), tape resistivity is that at 50 °C.
+Either case warns (`W.DOM.GEOM_TEMPERATURE_NOT_APPLIED` in validation).
 Note OpenDSS's default earth model is **deri** — set it on the geometry when
 cross-validating against OpenDSS. Physically impossible inputs (GMR > radius, overlapping
 conductor circles, non-nesting cable layers) error; inputs that strain the
@@ -42,7 +44,8 @@ Shunt susceptance: overhead conductors get the Maxwell potential-coefficient
 capacitance (perfect-earth images, electrostatic radius); cables their
 coaxial phase-to-shield capacitance (diagonal). A cable that lacks
 `d_insulation` or `t_insulation` gets zero capacitance, with a warning
-(`W.DOM.WIRE_INSULATION_MISSING` in validation). When the whole matrix is zero
+(`W.DOM.WIRE_INSULATION_MISSING` in validation); so does one with `eps_r = 0`
+(`W.DOM.WIRE_EPS_R_RANGE`). When the whole matrix is zero
 no `B_*` keys are written, which readers take as zero. The geometry's
 `capacitance_model` selects the overhead kernel: `"thin_wire"` (default,
 OpenDSS parity; warned when ``(r_i + r_j)/d > 0.5`` for some pair, see
@@ -55,11 +58,12 @@ Provenance is stamped on the linecode: `source="geometry"`, a
 applied cross-defaults, tool version). For a geometry with a `temperature` the
 block also holds `resistance_temperatures`: per wire, the `temperature` its
 resistance is at, the `temperature_ref` it was stated at, whether it was
-`corrected`, and then the `alpha_20` used. For a cable this is the core; its
-screen resistance never follows the temperature, recorded as
-`screen_corrected = false`. The block's `temperature` field is written only
-when every wire (for a cable, its core) is at the geometry's temperature;
-otherwise the request is kept as `temperature_requested`. The provenance analyzer
+`corrected`, and then the `alpha_20` used. For a cable this is the core;
+`screen_temperature` is the temperature its screen resistance is at, and
+`screen_corrected = false` says that it does not follow. The block's
+`temperature` field is written only when every wire, and every cable screen, is
+at the geometry's temperature; otherwise the request is kept as
+`temperature_requested`. The provenance analyzer
 re-derives and cross-checks linecodes that carry these fields.
 
 An existing linecode `id` is only overwritten with `force=true`.
@@ -92,7 +96,9 @@ function compile_linecode(net::Dict{String,Any}, geometry_id::String;
               "explicitly so the case is self-contained.")
     f = Float64(geo["frequency"])
     f > 0 || error("line_geometry '$geometry_id': `frequency` must be > 0 Hz.")
-    temperature = haskey(geo, "temperature") ? Float64(geo["temperature"]) : nothing
+    temperature = haskey(geo, "temperature") ?
+        _number(geo["temperature"], "line_geometry '$geometry_id': `temperature`") :
+        nothing
 
     entries = get(geo, "conductors", nothing)
     entries isa AbstractVector && !isempty(entries) ||
@@ -157,7 +163,7 @@ function compile_linecode(net::Dict{String,Any}, geometry_id::String;
 
     _warn_geometry_assumptions(geometry_id, wires, xs, ys, model, f, rho;
                                capacitance_model = cmodel)
-    _warn_missing_wire_data(geometry_id, wires, temperature, defaults)
+    _warn_missing_wire_data(geometry_id, wires, wire_lib, temperature, defaults)
 
     # -- primitive system: circuit conductors, then cable shields -----------
     prims = [_PrimitiveConductor(w.r_ac, w.gmr, xs[i], ys[i], nothing, 0.0)
@@ -218,8 +224,10 @@ function compile_linecode(net::Dict{String,Any}, geometry_id::String;
     )
     if temperature !== nothing
         # `temperature` says what the conductors are at, so it is written only
-        # when every one of them is (cable screens: see the per-wire record).
-        reached = all(w.t_r == temperature for w in wires)
+        # when every one of them is, cable screens included.
+        reached = all(w.t_r == temperature &&
+                      (w.t_shield === nothing || w.t_shield == temperature)
+                      for w in wires)
         derivation[reached ? "temperature" : "temperature_requested"] = temperature
         derivation["resistance_temperatures"] = Dict{String,Any}(
             w.id => _resistance_temperature_record(w) for w in wires)
@@ -237,8 +245,10 @@ function _resistance_temperature_record(w::_ResolvedWire)::Dict{String,Any}
     rec = Dict{String,Any}("temperature" => w.t_r, "temperature_ref" => w.t_ref,
                            "corrected" => w.t_r != w.t_ref)
     rec["corrected"] && (rec["alpha_20"] = w.alpha_20)
-    # Strand resistance is used as given, tape resistivity is that at 50 °C.
-    w.kind == "overhead" || (rec["screen_corrected"] = false)
+    if w.t_shield !== nothing
+        rec["screen_temperature"] = w.t_shield
+        rec["screen_corrected"] = false
+    end
     rec
 end
 
@@ -246,25 +256,48 @@ end
 # analysis pass reports the same conditions as the W.DOM findings named here
 # (validation/wire_geometry.jl).
 function _warn_missing_wire_data(geometry_id::String, wires::Vector{_ResolvedWire},
+                                 wire_lib::AbstractDict,
                                  temperature::Union{Float64,Nothing},
                                  defaults::Vector{String})
-    cold = temperature === nothing ? _ResolvedWire[] :
-           unique(w -> w.id, filter(w -> w.t_r != temperature, wires))
-    if !isempty(cold)
-        @warn "line_geometry '$geometry_id': temperature = $(temperature) °C is " *
-              "not applied to " *
-              join(("wire_data '$(w.id)' (resistance kept at $(w.t_r) °C)"
-                    for w in cold), ", ") *
-              ", for want of alpha_20. Add alpha_20, or state r_ac at that " *
-              "temperature and set temperature_ref." code = "W.DOM.GEOM_TEMPERATURE_NOT_APPLIED"
+    if temperature !== nothing
+        kept = Dict{String,Float64}(w.id => w.t_r for w in wires if w.t_r != temperature)
+        screens = Dict{String,Float64}(w.id => w.t_shield for w in wires
+            if w.t_shield !== nothing && w.t_shield != temperature)
+        isempty(kept) && isempty(screens) ||
+            @warn _temperature_not_applied_message(geometry_id, temperature, kept,
+                screens) code = "W.DOM.GEOM_TEMPERATURE_NOT_APPLIED"
     end
-    bare = unique(w.id for w in wires if "c_insulation:$(w.id)" in defaults)
+    zero_c = unique(w.id for w in wires if "c_insulation:$(w.id)" in defaults)
+    bare   = filter(id -> !isempty(_missing_insulation_fields(wire_lib[id])), zero_c)
     if !isempty(bare)
         @warn "line_geometry '$geometry_id': capacitance set to zero for cable " *
               "wire_data " * join(("'$id'" for id in bare), ", ") *
               ", for want of d_insulation or t_insulation; the linecode has no " *
               "charging current there. Add both dimensions (and eps_r)." code = "W.DOM.WIRE_INSULATION_MISSING"
     end
+    void = setdiff(zero_c, bare)
+    if !isempty(void)
+        @warn "line_geometry '$geometry_id': eps_r = 0 gives zero capacitance for " *
+              "cable wire_data " * join(("'$id'" for id in void), ", ") *
+              "; the linecode has no charging current there. A relative " *
+              "permittivity is at least 1; omit eps_r to use 2.3." code = "W.DOM.WIRE_EPS_R_RANGE"
+    end
+end
+
+# Text shared by the compile warning and the Finding for a `temperature` that
+# some conductor (`kept`) or cable screen (`screens`) is not at. Both map a
+# wire_data id to the temperature [°C] its resistance is at.
+function _temperature_not_applied_message(geometry_id, temperature, kept, screens)::String
+    list(d, what) = join(("$what '$id' (resistance kept at $(d[id]) °C)"
+                          for id in sort!(collect(keys(d)))), ", ")
+    msg = "line_geometry '$geometry_id': temperature = $temperature °C is not " *
+          "applied to every resistance."
+    isempty(kept) || (msg *= " No usable alpha_20: " * list(kept, "wire_data") *
+        ". Add a nonzero alpha_20, or state r_ac at that temperature and set " *
+        "temperature_ref.")
+    isempty(screens) || (msg *= " Screens are never corrected: " *
+        list(screens, "cable wire_data") * ".")
+    msg
 end
 
 # Assumption-validity warnings at compile time — the same conditions the

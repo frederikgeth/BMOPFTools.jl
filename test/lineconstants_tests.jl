@@ -765,6 +765,7 @@ end
         @test (f.component_type, f.component_id) == (:line_geometry, "g")
         @test f.detail["temperature"] == 90.0
         @test f.detail["resistance_temperatures"] == Dict("ne" => 25.0)
+        @test isempty(f.detail["screen_temperatures"])
 
         # The record survives JSON, and re-derivation agrees with it.
         net2 = round_trip(net)
@@ -816,6 +817,33 @@ end
             @test "E.SCHEMA.TYPE" in codes && !(code in codes)
         end
         delete!(net["wire_data"]["w"], "temperature_ref")
+        # A zero coefficient corrects nothing, and a null one is an absent one.
+        for none in (0.0, nothing)
+            net["wire_data"]["w"]["alpha_20"] = none
+            @test_logs (:warn, r"No usable alpha_20: wire_data 'w'") compile_linecode(
+                net, "g"; force = true)
+            lc = net["linecode"]["g"]
+            @test self_r(lc, 1) ≈ 3.0e-4 rtol = RTOL_IDENTITY
+            @test "alpha_20:w" in recorded(lc)
+            @test !haskey(lc["derivation"], "temperature")
+            @test lc["derivation"]["resistance_temperatures"]["w"] == Dict{String,Any}(
+                "temperature" => 20.0, "temperature_ref" => 20.0, "corrected" => false)
+            @test length(hits(net, code)) == 1
+        end
+        delete!(net["wire_data"]["w"], "alpha_20")
+        # Values that are not numbers are refused by name; `true` is not 1 °C.
+        geo, wire = net["line_geometry"]["g"], net["wire_data"]["w"]
+        for (object, field) in ((geo, "temperature"), (wire, "temperature_ref"),
+                                (wire, "alpha_20")), bad in (true, "75", NaN)
+            saved = get(object, field, nothing)
+            object[field] = bad
+            @test_throws Regex("`$field` must be a finite number") compile_linecode(
+                net, "g"; force = true)
+            @test !isempty(analyze(net).findings)   # analysis still finishes
+            saved === nothing ? delete!(object, field) : (object[field] = saved)
+        end
+        geo["temperature"] = true
+        @test isempty(hits(net, code))
         # No temperature requested: nothing to record or report.
         delete!(net["line_geometry"]["g"], "temperature")
         @test_logs compile_linecode(net, "g"; force = true)
@@ -864,19 +892,15 @@ end
         @test c ≈ _geometry_reference(case).C[1, 1] rtol = opendss_c_rtol
         @test isempty(recorded(lc))
         @test isempty(hits(net, code))
-        # A zero capacitance that follows from the data is not a missing one.
+        # A zero permittivity gives a zero capacitance too. The dimensions are
+        # there, so it is the permittivity that is reported.
         wire["eps_r"] = 0.0
-        @test_logs compile_linecode(net, "g"; force = true)
-        @test isempty(recorded(net["linecode"]["g"]))
-        # The core follows a requested temperature; the screen does not, and
-        # the record says so.
-        wire["alpha_20"] = al; wire["temperature_ref"] = 20.0
-        net["line_geometry"]["g"]["temperature"] = 90.0
-        @test_logs compile_linecode(net, "g"; force = true)
-        record = net["linecode"]["g"]["derivation"]["resistance_temperatures"]["c"]
-        @test record["corrected"] && !record["screen_corrected"]
-        foreach(k -> delete!(wire, k), ("alpha_20", "temperature_ref"))
-        delete!(net["line_geometry"]["g"], "temperature")
+        @test_logs (:warn, r"eps_r = 0 gives zero capacitance for cable wire_data 'c'") compile_linecode(
+            net, "g"; force = true)
+        @test !has_b(net["linecode"]["g"])
+        @test recorded(net["linecode"]["g"]) == ["c_insulation:c"]
+        @test isempty(hits(net, code))
+        @test length(hits(net, "W.DOM.WIRE_EPS_R_RANGE")) == 1
         # Dimensions without permittivity: the documented default 2.3, recorded.
         delete!(wire, "eps_r")
         @test_logs compile_linecode(net, "g"; force = true)
@@ -884,6 +908,63 @@ end
         @test (lc["B_from_1_1"] + lc["B_to_1_1"]) / (2pi * 50.0) ≈ c * 2.3 / eps_r rtol = RTOL_IDENTITY
         @test recorded(lc) == ["eps_r:c"]
         @test isempty(hits(net, code))
+    end
+
+    # The core of a cable follows a requested temperature, its screen does not:
+    # strands stay at `temperature_ref`, a tape at 50 °C.
+    @testset "cable screen temperature: $kind" for (kind, cable, t_screen) in (
+            ("cn_cable", cn, 20.0), ("ts_cable", ts, 50.0))
+        code = "W.DOM.GEOM_TEMPERATURE_NOT_APPLIED"
+        insulated = merge(cable(), Dict{String,Any}("d_insulation" => 0.022,
+            "t_insulation" => 0.006, "eps_r" => 2.5, "temperature_ref" => 20.0,
+            "alpha_20" => al))
+        net = network(Dict{String,Any}("c" => insulated),
+                      Any[conductor("c", 0, "a"; y = -1.0)])
+        compile_linecode(net, "g")
+        z(lc) = complex(lc["R_series_1_1"], lc["X_series_1_1"])
+        z20 = z(net["linecode"]["g"])
+
+        net["line_geometry"]["g"]["temperature"] = 90.0
+        @test_logs (:warn, r"Screens are never corrected: cable wire_data 'c'") compile_linecode(
+            net, "g"; force = true)
+        lc = net["linecode"]["g"]
+        # The screen is eliminated, so a change of the core resistance alone
+        # moves the self impedance by that change: 0.00403·70 = 0.2821 of it.
+        # Loss of digits in the difference of two impedances.
+        difference_rtol = 1e-9
+        @test z(lc) - z20 ≈ insulated["r_ac"] * 0.2821 rtol = difference_rtol
+        d = lc["derivation"]
+        @test !haskey(d, "temperature")
+        @test d["temperature_requested"] == 90.0
+        @test d["resistance_temperatures"]["c"] == Dict{String,Any}(
+            "temperature" => 90.0, "temperature_ref" => 20.0, "corrected" => true,
+            "alpha_20" => al, "screen_temperature" => t_screen, "screen_corrected" => false)
+        @test recorded(lc) == ["screen_temperature:c"]
+        f = only(hits(net, code))
+        @test isempty(f.detail["resistance_temperatures"])
+        @test f.detail["screen_temperatures"] == Dict("c" => t_screen)
+
+        net2 = round_trip(net)
+        @test net2["linecode"]["g"]["derivation"] == d
+        found = [f.code for f in analyze(net2).findings]
+        @test !any(in(found), ("W.PROV.GEOMETRY_MISMATCH", "I.SCHEMA.UNKNOWN_FIELDS",
+                               "E.SCHEMA.TYPE"))
+
+        # At the temperature the screen is at, the whole cable is.
+        net["line_geometry"]["g"]["temperature"] = t_screen
+        @test_logs compile_linecode(net, "g"; force = true)
+        lc = net["linecode"]["g"]
+        @test lc["derivation"]["temperature"] == t_screen
+        @test isempty(recorded(lc))
+        @test isempty(hits(net, code))
+
+        # Without a coefficient, core and screen are both named in one warning.
+        delete!(insulated, "alpha_20")
+        net["line_geometry"]["g"]["temperature"] = 90.0
+        @test_logs (:warn, r"No usable alpha_20: wire_data 'c'.*Screens are never") compile_linecode(
+            net, "g"; force = true)
+        @test recorded(net["linecode"]["g"]) == ["alpha_20:c", "screen_temperature:c"]
+        @test only(hits(net, code)).detail["resistance_temperatures"] == Dict("c" => 20.0)
     end
 
     @testset "insulation is not asked of overhead conductors" begin

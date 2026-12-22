@@ -336,25 +336,24 @@ function _check_line_geometry(net, findings, n_checks, wg=_wire_geometry_thresho
             end
         end
 
-        # a requested temperature that some wire cannot be corrected to
+        # a requested temperature that some conductor or cable screen is not at.
+        # A malformed number is E.SCHEMA.TYPE's to report.
         t = get(geo, "temperature", nothing)
-        if t isa Real
-            kept = Dict{String,Any}(
-                wid => _wire_temperature_ref(wire_lib[wid]) for wid in unique(wids)
-                if get(wire_lib, wid, nothing) isa Dict &&
-                   get(wire_lib[wid], "temperature_ref", 20.0) isa Real &&  # else E.SCHEMA.TYPE
-                   _temperature_uncorrected(wire_lib[wid], t))
-            if !isempty(kept)
+        if _is_number(t)
+            used = Dict(wid => wire_lib[wid] for wid in unique(wids)
+                        if get(wire_lib, wid, nothing) isa Dict &&
+                           _is_number(get(wire_lib[wid], "temperature_ref", 20.0)))
+            kept = Dict{String,Any}(wid => _wire_temperature_ref(w) for (wid, w) in used
+                                    if _temperature_uncorrected(w, t))
+            screens = Dict{String,Any}(wid => _screen_temperature(w) for (wid, w) in used
+                                       if !(_screen_temperature(w) in (nothing, Float64(t))))
+            if !isempty(kept) || !isempty(screens)
                 push!(findings, Finding(WARNING, "W.DOM.GEOM_TEMPERATURE_NOT_APPLIED",
                     :domain_rules, :line_geometry, id,
-                    "line_geometry '$id': temperature = $t °C is not applied to " *
-                    join(("wire_data '$wid' (resistance kept at $(kept[wid]) °C)"
-                          for wid in sort!(collect(keys(kept)))), ", ") *
-                    ", for want of alpha_20, so the compiled resistance is not " *
-                    "the one at the requested temperature. Add alpha_20, or " *
-                    "state r_ac at that temperature and set temperature_ref.",
+                    _temperature_not_applied_message(id, Float64(t), kept, screens),
                     Dict{String,Any}("temperature" => Float64(t),
-                                     "resistance_temperatures" => kept)))
+                                     "resistance_temperatures" => kept,
+                                     "screen_temperatures" => screens)))
             end
         end
 

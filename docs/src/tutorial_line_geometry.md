@@ -68,8 +68,9 @@ construction (as below) rather than carrying unit fields around.
   defaults. Each of these lands in `derivation.defaults_applied`, so a dataset
   audit can see which numbers were assumed rather than supplied. So does what
   could not be computed: `c_insulation` for a cable without insulation
-  dimensions, whose capacitance is set to zero, and `alpha_20` for a wire that
-  could not be corrected to the geometry's temperature. `cap_radius`
+  dimensions, whose capacitance is set to zero, `alpha_20` for a wire that
+  could not be corrected to the geometry's temperature, and
+  `screen_temperature` for a cable screen that is not at it. `cap_radius`
   silently defaults to `radius` and is not listed there; the earth model and
   resistivity used are recorded as values in `derivation`.
 - **GMR and radii.** `gmr` enters the series (magnetic) terms. Using it there
@@ -216,6 +217,10 @@ Dict(w => r["temperature"] for (w, r) in derivation["resistance_temperatures"])
 The phase conductors are at 75 °C and the neutral is at 20 °C. Supply the
 missing coefficient, or state `r_ac` at the operating temperature and set
 `temperature_ref` to it.
+
+For a cable, only the core is corrected. Its concentric neutral or tape shield
+keeps its own temperature, so a cable geometry with a `temperature` normally
+gives the same warning.
 
 ## Compiling in bulk, and without a network
 

@@ -109,7 +109,8 @@ them to be resolved, not a rule that either wins.
    whatever the `temperature` of the geometry, and a lap correction taken from
    OpenDSS. A shield resistivity field would remove both.
 6. **Only the core resistance is corrected for temperature.** The strand
-   resistance of a concentric neutral is not.
+   resistance of a concentric neutral is not. The compile warns, but the
+   impedance is that of a cable with a cold screen.
 7. **The 2 % rule** for a missing AC resistance, and 0.7788 for a missing
    radius, are defaults taken from OpenDSS. They are wrong for large and for
    stranded conductors. A specification could require the values.

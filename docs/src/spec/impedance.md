@@ -46,7 +46,7 @@ terminal.
 | `earth_model` | string | – | | `modified_carson` (default), `full_carson`, or `deri` |
 | `earth_resistivity` | number | Ω·m | | Homogeneous earth resistivity (default 100) |
 | `capacitance_model` | string | – | | `thin_wire` (default; a line charge at each conductor center) or `charge_simulation` (resolves each conductor's surface charge; accurate for tightly bundled conductors) |
-| `temperature` | number | °C | | Conductor operating temperature (resistances corrected from `temperature_ref` via `alpha_20`; a wire without it keeps its resistance, with a warning) |
+| `temperature` | number | °C | | Conductor operating temperature (resistances corrected from `temperature_ref` via `alpha_20`; a wire without it, and a cable screen, keep their resistance, with a warning) |
 
 The `conductors` **order defines the matrix row order** of the compiled linecode, and
 each conductor maps to exactly one circuit terminal.

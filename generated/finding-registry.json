@@ -1145,7 +1145,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "Insulation `eps_r` outside [1.5, 10] — XLPE 2.3, EPR ~3, PVC 3–8; IEC 60287-1-1.",
+      "meaning": "Insulation `eps_r` outside [1.5, 10] — XLPE 2.3, EPR ~3, PVC 3–8; IEC 60287-1-1. With `eps_r = 0` the cable has no capacitance: `compile_linecode` warns and records `c_insulation:<wire>` under `derivation.defaults_applied`.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1195,7 +1195,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "A `line_geometry` asks for a conductor `temperature`, and at least one of its wires has no `alpha_20` and states its resistance at another `temperature_ref` (default 20 °C). `compile_linecode` keeps that wire's resistance at the reference temperature, records `alpha_20:<wire>` under `derivation.defaults_applied`, and warns. `detail[\"resistance_temperatures\"]` gives the temperature of each such wire. For aluminum, 20 °C instead of 75 °C understates the resistance by about 18 %.",
+      "meaning": "A `line_geometry` asks for a conductor `temperature`, and at least one resistance is not brought to it. Either a wire has no `alpha_20` (or a zero one) and states its resistance at another `temperature_ref` (default 20 °C), or a cable has a screen, whose resistance is never corrected: concentric-neutral strands stay at `temperature_ref`, a tape shield at 50 °C. `compile_linecode` keeps that resistance as it is, records `alpha_20:<wire>` or `screen_temperature:<wire>` under `derivation.defaults_applied`, and warns. `detail[\"resistance_temperatures\"]` and `detail[\"screen_temperatures\"]` give the temperatures of the conductors and the screens concerned. For aluminum, 20 °C instead of 75 °C understates the resistance by about 18 %.",
       "contract_id": null,
       "knowledge_ids": []
     },
