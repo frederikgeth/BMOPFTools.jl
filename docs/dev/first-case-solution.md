@@ -1,6 +1,6 @@
 # BMOPF Solution Profile: case_development_example
 
-**Generated:** 2026-12-22 09:52:07  
+**Generated:** 2026-12-22 10:03:26  
 **Status:** `LOCALLY_SOLVED`  
 **Objective:** 1.9568  
 **Solve time:** 0.002 s  
@@ -22,12 +22,12 @@ Solver's claim: `LOCALLY_SOLVED`, primal status `FEASIBLE_POINT`.
 | load setpoints and models | passed |  |  |  |  |
 | aggregate power balance | passed |  |  |  |  |
 | dc network | not applicable |  |  |  |  |
-| terminal kcl | passed | 16 of 16 | bus 'source' terminal '1' | 1.03e-11 A | 0.011 A |
+| terminal kcl | passed | 16 of 16 | bus 'far' terminal '2' | 1.94e-11 A | 0.0147 A |
 | ideal connections | not applicable |  |  |  |  |
 | open switches | not applicable |  |  |  |  |
-| line end currents | passed | 24 of 24 | line 'l1' conductor '1' (fr end) | 1.01e-11 A | 0.011 A |
-| device power | passed | 9 of 9 | voltage_source 'grid' coil '2' | 5.68e-13 VA | 1.0 VA |
-| objective value | passed |  | objective | 2.22e-16 objective units | 1.96e-6 objective units |
+| line end currents | passed | 24 of 24 | line 'l3' conductor '2' (fr end) | 1.83e-11 A | 0.0147 A |
+| device power | passed | 9 of 9 | voltage_source 'grid' coil '3' | 4.58e-13 VA | 1.0 VA |
+| objective value | passed |  | objective | 0.0 objective units | 1.96e-6 objective units |
 
 - *dc network*: the case has nothing for this check
 - *ideal connections*: the case has no ideal connections
@@ -48,12 +48,14 @@ No entry here proves the candidate feasible: each check holds at the tolerances 
 | Status | `LOCALLY_SOLVED` |
 | Total generation | 7.827 kW |
 | Total load | 7.8 kW |
-| Total network losses (P) | 27.1 W |
-| Total network losses (Q) | 4.84 var |
-| Loss fraction | 0.3% |
+| Branch losses (P) | 27.1 W |
+| Branch losses (Q) | 4.84 var |
+| Branch losses / load | 0.3% |
 | Active power balance error | 0.0 W |
 | Reactive power balance error | 0.0 var |
 | Max neutral shift | 0.352 V (bus `far`) |
+
+Branch losses cover lines, transformers and DC branches. The active power balance error is generation − load − branch losses.
 
 ### Bound status
 
@@ -95,7 +97,7 @@ Per-unit magnitudes are relative to each zone's own voltage base; volts are not 
 | Strict complementarity screen | true |
 | Weakly active inequalities | 0 |
 | Barrier iterations | 1 |
-| Solve time (s) | 0.002446889877319336 |
+| Solve time (s) | 0.0022220611572265625 |
 
 ## 4. All Findings
 
