@@ -22,7 +22,7 @@ specification's shunt model without extensions.
 | Shunt on a perfectly grounded terminal | That terminal is held at 0 V, so its entries contribute nothing | `W.DOM.SHUNT_ON_GROUNDED` | `runtests.jl` |
 | Matrix larger or smaller than the terminal map | Entries outside the map are ignored; missing entries are zero | `W.SPEC.SHUNT_ENTRY_OUTSIDE_MAP` for a nonzero entry outside the map or under a non-canonical key | `ybus_tests.jl`, `component_data_findings_tests.jl` |
 | `G` or `B` not symmetric | Used as given | `E.PROV.NONRECIPROCAL` | `runtests.jl` |
-| `G` not positive semidefinite | Used as given (the shunt generates power) | `E.PROV.NEGATIVE_G` | `runtests.jl` |
+| `G` not positive semidefinite | Used as given (the shunt can generate power) | `W.PROV.NEGATIVE_G` | `opf_tests.jl` |
 
 The [nodal admittance builders](nodal-admittance.md) read the same data the
 same way.
@@ -36,7 +36,7 @@ that check shunt data are:
 |---|---|---|
 | `W.DOM.SHUNT_ON_GROUNDED` | W | Shunt on a terminal held at 0 V |
 | `E.PROV.NONRECIPROCAL` | E | `G` or `B` not symmetric |
-| `E.PROV.NEGATIVE_G` | E | `G` not positive semidefinite, or a negative diagonal |
+| `W.PROV.NEGATIVE_G` | W | `G` not positive semidefinite, or a negative diagonal |
 | `W.SPEC.SHUNT_ENTRY_OUTSIDE_MAP` | W | Nonzero matrix entry the model never reads (beyond the map, index 0, non-canonical key) |
 | `I.RED.ZERO_SHUNTS` | I | Every entry zero |
 | `I.PROV.SHUNT_LIKELY_CAPACITOR`, `I.PROV.SHUNT_LIKELY_REACTOR` | I | A pure positive or negative susceptance, which a [capacitor](capacitor.md) could describe from its nameplate |

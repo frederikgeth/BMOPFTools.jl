@@ -12,7 +12,7 @@
 #   - diagonal or resistive-only linecodes to enable closed-form derivations
 #   - grounded neutral where not under test
 
-# T1b: two solves at default tolerance (1e-8 per unit) on a 1 kV, 100 A circuit.
+# T1b, T1c: solves at default tolerance (1e-8 per unit) on a 1 kV, 100 A circuit.
 const _NONPASSIVE_VM_ATOL = 1e-3     # V
 const _NONPASSIVE_LOSS_ATOL = 1e-1   # W, the voltage tolerance times 100 A
 
@@ -179,6 +179,62 @@ end
                 res["line"]["l1"]["loss"]["p_loss"] = -abs(loss)
                 codes = [f.code for f in profile_solution(net, res).findings]
                 @test ("E.SOL.NEG_LOSS" in codes) == (R > 0)
+            end
+        end
+    end
+
+    @testset "T1c: negative shunt conductance — solved as given, with a warning" begin
+        # Source E behind R, constant power P and a conductance G at the load
+        # bus: (E − U)/R = P/U + G U, so (1 + RG)U² − EU + RP = 0. The series
+        # current is P/U + G U. A line shunt's loss G U² counts as line loss; a
+        # bus shunt's does not.
+        E, R, P = 1000.0, 0.5, 100_000.0
+        function feeder(G, kind)
+            matrix = Dict{String,Any}("R_series_1_1" => R, "X_series_1_1" => 0.0)
+            kind == :shunt || merge!(matrix, Dict("G_to_1_1" => G, "B_to_1_1" => 0.0))
+            line = Dict{String,Any}("bus_from" => "s", "bus_to" => "b", "length" => 1.0,
+                "terminal_map_from" => ["1"], "terminal_map_to" => ["1"])
+            kind == :line ? merge!(line, matrix) : (line["linecode"] = "lc")
+            bus() = Dict{String,Any}("terminal_names" => ["1", "n"],
+                "perfectly_grounded_terminals" => ["n"])
+            net = Dict{String,Any}(
+                "bus" => Dict{String,Any}("s" => bus(), "b" => bus()),
+                "voltage_source" => Dict{String,Any}("vs" => Dict{String,Any}("bus" => "s",
+                    "terminal_map" => ["1"], "v_magnitude" => [E], "v_angle" => [0.0])),
+                "line" => Dict{String,Any}("l1" => line),
+                "load" => Dict{String,Any}("ld" => Dict{String,Any}("bus" => "b",
+                    "terminal_map" => ["1", "n"], "configuration" => "SINGLE_PHASE",
+                    "p_nom" => [P], "q_nom" => [0.0])))
+            kind == :line || (net["linecode"] = Dict{String,Any}("lc" => matrix))
+            kind == :shunt && (net["shunt"] = Dict{String,Any}("sh" => Dict{String,Any}(
+                "bus" => "b", "terminal_map" => ["1"], "G_1_1" => G, "B_1_1" => 0.0)))
+            return net
+        end
+        for kind in (:shunt, :linecode, :line), G in (0.05, -0.05)
+            net = feeder(G, kind)
+            found = filter(f -> endswith(f.code, "PROV.NEGATIVE_G"), analyze(net).findings)
+            if G < 0
+                f = only(found)
+                @test f.code == "W.PROV.NEGATIVE_G" && f.severity == WARNING
+                @test f.component_type == kind
+            else
+                @test isempty(found)
+            end
+            a = 1 + R * G
+            U = (E + sqrt(E^2 - 4 * a * R * P)) / (2a)
+            loss = R * (P / U + G * U)^2 + (kind == :shunt ? 0.0 : G * U^2)
+            for per_unit in (false, true)
+                res = solve_opf(net; per_unit)
+                @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
+                @test res["bus"]["b"]["1"]["vm"] ≈ U atol=_NONPASSIVE_VM_ATOL
+                @test res["line"]["l1"]["loss"]["p_loss"] ≈ loss atol=_NONPASSIVE_LOSS_ATOL
+                @test isempty([f.code for f in profile_solution(net, res).findings
+                               if f.severity == ERROR])
+                # A negative loss is excused only by the line's own data, not
+                # by a bus shunt next to it.
+                res["line"]["l1"]["loss"]["p_loss"] = -abs(loss)
+                codes = [f.code for f in profile_solution(net, res).findings]
+                @test ("E.SOL.NEG_LOSS" in codes) == (G > 0 || kind == :shunt)
             end
         end
     end

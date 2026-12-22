@@ -1341,7 +1341,7 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         @test any(x -> x.code == "E.PROV.NONRECIPROCAL" &&
                        x.component_type == :shunt, f5)
 
-        # bus shunt: negative conductance → ERROR
+        # bus shunt: negative conductance → WARNING
         net6 = deepcopy(base)
         net6["shunt"] = Dict{String,Any}(
             "active" => Dict{String,Any}(
@@ -1349,7 +1349,7 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
                 "G_1_1" => -0.5, "B_1_1" => 0.0))
         f6 = Finding[]
         provenance_analysis(net6, f6)
-        @test any(x -> x.code == "E.PROV.NEGATIVE_G", f6)
+        @test any(x -> x.code == "W.PROV.NEGATIVE_G", f6)
 
         # domain rules: zero limits, zero length, degree angles, negative load
         net7 = deepcopy(base)

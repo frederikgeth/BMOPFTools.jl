@@ -2579,9 +2579,10 @@ end
 # Active power dissipated by a passive branch is ≥ 0 by construction (series
 # R ≥ 0, shunt G ≥ 0). A negative p_loss beyond numerical noise is non-physical —
 # the branch would be a net source of active power — and signals a non-converged
-# or ill-conditioned solution, or a sign error. A line whose own series R is not
-# positive semidefinite can generate power in a correct solution, so it is
-# skipped; the data check reports it (W.PROV.NONPASSIVE).
+# or ill-conditioned solution, or a sign error. A line whose own series R or
+# shunt G is not positive semidefinite can generate power in a correct solution,
+# so it is skipped; the data check reports it (W.PROV.NONPASSIVE,
+# W.PROV.NEGATIVE_G).
 # p_loss is a difference of large near-equal terminal powers, so its cancellation
 # noise scales with the power flowing through the branch; the tolerance is
 # therefore throughput-relative with a small absolute floor. Reactive loss is

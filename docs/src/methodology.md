@@ -42,6 +42,8 @@ Severity follows the consequence of a violated invariant. Asymmetry is an error,
 as it breaks reciprocity. A resistance matrix that is not PSD is a warning
 (`W.PROV.NONPASSIVE`): it lets the line deliver active power, which no physical
 line does, but the equations are well defined and the OPF solves them as given.
+A shunt conductance matrix that is not PSD is a warning for the same reason
+(`W.PROV.NEGATIVE_G`).
 The reactance and susceptance checks (`W.PROV.X_NOT_PSD`,
 `W.PROV.X_NONINDUCTIVE`, `W.PROV.B_SIGN` below) are warnings too. For a
 symmetric Z the absorbed active power is Iᴴ R I whatever X is
