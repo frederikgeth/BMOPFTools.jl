@@ -206,8 +206,8 @@ The formulation follows seventeen design choices:
 16. **Name the rows and report duals in physical units.** Rows are registered
     under a stable key, and a row stamped divided by a power rating or by `u²`
     records that scale, so that [`opf_physical_dual`](@ref) returns the dual of
-    the undivided row in SI units whatever scaling the solve used. Some rows have
-    no key, including the generator current and apparent-power caps.
+    the undivided row in SI units whatever scaling the solve used. A few
+    rows have no key, such as those that define a generator's auxiliary powers.
 17. **The neutral and earth are part of the circuit.** A neutral conductor has its
     own voltage, KCL equation and, where the data gives one, current limit. It is
     at zero volts only where it is grounded. Earth is an explicit return path: a
