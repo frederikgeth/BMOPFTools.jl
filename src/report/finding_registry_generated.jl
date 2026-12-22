@@ -957,6 +957,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
+    "W.DOM.IBR_DC_LINK_NO_CHARGE" => (
+        severity="WARNING",
+        namespace="DOM",
+        catalogue_section="DOM",
+        section_title="domain plausibility",
+        meaning="A `prime_mover=BATTERY` IBR with `dc_link_coupled = true` and no `dc_bus` has per-coil `p_min` values that sum below zero, but a `p_dc_min` of zero or more. An absent `p_dc_min` counts, because the OPF reads it as zero. The battery can move active power between phases but cannot charge from the network. `detail` holds `p_min`, the effective `p_dc_min` and whether it was declared. **Fix:** set `p_dc_min` to the charge limit (a negative number), or leave it out and run `augment_case`, which fills it from `p_min`.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
     "W.DOM.DROOP_BREAKPOINT_OUTSIDE_BAND" => (
         severity="WARNING",
         namespace="DOM",

@@ -660,10 +660,26 @@ to `augment_case`, which fills it according to the `dc_link_coupled` flag:
   phases (see [Shared DC link](@ref ibr-dc-link) and the
   [D-STATCOM unbalance study](@ref statcom-unbalance)).
 
-The same `dc_link_coupled` augmentation applies to any IBR: for a non-STATCOM
-source it defaults the band to `0 … p_avail`, so a curtailable PV inverter can
-redistribute its available power across phases. Every derived bound is recorded
-as a `:standard` `TransformEntry`.
+The same `dc_link_coupled` augmentation applies to any IBR without a `dc_bus`.
+For a device other than a STATCOM, an absent `p_dc_max` becomes `p_avail`, else
+the sum of `p_max`, else zero (rule `ibr_dc_link_balance`, `:standard`). An
+absent `p_dc_min` depends on what sits behind the DC link:
+
+| `prime_mover` | `p_dc_min` written | Rule, confidence |
+|---|---|---|
+| `STATCOM`, `DSTATCOM` | 0 | `STATCOM_dc_link_balance`, `:standard` |
+| `PV` | 0 (PV cannot absorb active power) | `ibr_dc_link_balance`, `:standard` |
+| Others, `p_min` with a negative sum | the sum of `p_min` | `ibr_dc_link_sum_p_min`, `:standard` for a declared `p_min` and `:heuristic` for the one assumed above |
+| Others, `p_min` with a sum of zero or more | 0 | `ibr_dc_link_balance`, `:standard` |
+| `BATTERY` still without a `p_min`, or any other device with neither `p_min` nor a nonnegative `p_dc_max` | minus the sum of `s_max` | `ibr_dc_link_sum_s_max`, `:heuristic` |
+| Others, no `p_min` | 0 | `ibr_dc_link_balance`, `:heuristic` |
+
+A PV inverter can then redistribute its available power across phases, and a
+battery can charge as well as move power between them: three 5 kVA legs give
+`-15000 … 15000` W. A bound that the case declares is kept. A declared
+`p_dc_min = 0` on a battery with negative `p_min` therefore still rules out net
+charging, which `W.DOM.IBR_DC_LINK_NO_CHARGE` reports. The STATCOM bounds above
+are recorded with confidence `:standard`.
 
 ```@docs
 add_statcom!
