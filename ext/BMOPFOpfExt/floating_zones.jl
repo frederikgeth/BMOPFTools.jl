@@ -154,9 +154,11 @@ function _block_is_fixed(links)
     all(x -> isfinite(x) && x > 0, size) || return false
     all(abs(net[k]) <= _ALIGNED_CURRENT_SHARE * drawn[k] for k in 1:n) || return false
     weight = repeat(1 ./ sqrt.(size); inner=2)
-    # One zone is the reference of the block.
-    reduced = (weight .* laplacian .* weight')[3:end, 3:end]
-    return minimum(LinearAlgebra.svdvals(reduced)) > _SHIFT_RESPONSE_RTOL
+    # Shifting all zones together changes nothing, which gives two zero singular
+    # values. The next one decides. No zone is singled out as the reference, so the
+    # order of the zones does not matter. For two zones it is twice their response.
+    scaled = weight .* laplacian .* weight'
+    return LinearAlgebra.svdvals(scaled)[2n-2] > 2 * _SHIFT_RESPONSE_RTOL
 end
 
 # Tie or earth the zones that coils with given powers fix. The zones and earth are

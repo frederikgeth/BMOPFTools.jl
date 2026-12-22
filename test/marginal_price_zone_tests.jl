@@ -16,7 +16,7 @@ const _ZONE_COST = 0.30           # source tariff, per kWh
 const _ZONE_FIXTURES = joinpath(@__DIR__, "data", "profiler_systems")
 const _ZONE_CODE = "I.PRICE.UNREFERENCED_ZONE"
 
-# The engine against the closed form, solved by Ipopt at tol = 1e-10. The
+# The engine against the closed form, solved as `_zone_solve` does. The
 # measured difference is 1e-11 in per unit and 3e-9 in SI.
 const ZONE_PRICE_RTOL = 1e-6
 # A price to earth where only a small capacitance fixes the zone, solved in SI:
@@ -39,7 +39,9 @@ function _zone_solve(net; per_unit=true, shift=0.0, hook=nothing)
     hook === nothing || hook(ctx)
     model = BMOPFTools.opf_model(ctx)
     JuMP.set_silent(model)
-    JuMP.set_attribute(model, "tol", 1e-10)
+    # In SI the power rows are in watts, and 1e-10 is below their rounding error:
+    # Ipopt can then stop at an "almost solved" point, which is not assessed.
+    JuMP.set_attribute(model, "tol", per_unit ? 1e-10 : 1e-8)
     for ((bus, _), v) in ctx.vars[:vr]
         bus in ("it0", "it1") || continue
         base = BMOPFTools.opf_coordinate_bases(ctx, bus).voltage
@@ -295,8 +297,7 @@ end
 # Every port that a report marks `:assessed` is compared over four starts, three
 # in per unit and one in SI.
 
-# Largest relative change of an assessed price over the starts, solved at
-# tol = 1e-10. The measured change is below 1e-7; a dual constant that is not
+# Largest relative change of an assessed price over the starts. The measured change is below 1e-7; a dual constant that is not
 # fixed moves the prices to earth by more than 1e-3.
 const ZONE_START_RTOL = 1e-5
 
@@ -336,6 +337,21 @@ function _zone_net_with_pe()
     return net
 end
 
+# Keep the voltages of the island to earth, or to a neutral `n`, below `limit`.
+# They are otherwise open. A model can then have a further local solution far
+# out, where all phases lie on one side of earth and coils to earth cannot all
+# inject. A solver can also run to a point where a coil has a huge voltage and
+# almost no current. The limits do not bind at the solutions used here. Loads
+# that leave a zone open are solved without them: the model is then singular, and
+# the barrier terms of the limits disturb prices solved in SI by up to 6e-4.
+function _zone_bounded!(net, limit; to="v_max")
+    for id in ("it0", "it1")
+        to == "v_max" || "n" in net["bus"][id]["terminal_names"] || continue
+        net["bus"][id][to] = fill(limit, 3)
+    end
+    return net
+end
+
 _zone_load(map, configuration, p; model="constant_power") = Dict{String,Any}(
     "bus" => "it1", "terminal_map" => map, "configuration" => configuration,
     "model" => model, "p_nom" => p, "q_nom" => zeros(length(p)),
@@ -350,6 +366,7 @@ _zone_load(map, configuration, p; model="constant_power") = Dict{String,Any}(
         "topology" => "FOUR_LEG", "s_max" => fill(1000.0, 3),
         "p_min" => zeros(3), "p_max" => fill(300.0, 3),
         "q_min" => zeros(3), "q_max" => zeros(3), "cost" => zeros(3)))
+    _zone_bounded!(net, 300.0)
     report = _zone_invariant(net, [("it1", "n", nothing), ("it1", "a", "n"), ("it1", "a", "b")])
     neutral = _zone_probe(report, "it1:n-earth")
     @test neutral.status == :indeterminate && occursin("too small", neutral.reason)
@@ -380,6 +397,7 @@ _zone_load(map, configuration, p; model="constant_power") = Dict{String,Any}(
             (_zone_load(star, "WYE", fill(1000.0, 3); model="constant_impedance"), true))
         net = _zone_net("it_delta_island_unreferenced")
         net["load"]["earth"] = load
+        fixed && _zone_bounded!(net, 400.0)
         report = _zone_invariant(net, _ZONE_PORTS;
             solution_port=allequal(load["p_nom"]) ? nothing : "it1:a-earth")
         @test isempty(report.indeterminate_node_duals) == fixed
@@ -387,20 +405,32 @@ _zone_load(map, configuration, p; model="constant_power") = Dict{String,Any}(
         @test _zone_probe(report, "it1:a-b").status == :assessed
     end
 
-    # A constant power whose current has no way back has no solution. The solver
-    # still reports one, with a voltage to earth far off and a current within its
-    # tolerance. Two such loads on one phase are no better.
-    for at in (["it1"], ["it0", "it1"]), shift in (30.0, 500.0, -3000.0)
-        net = _zone_net("it_delta_island_unreferenced")
+    # A constant power whose current only a generator of free power returns. The
+    # generator absorbs a common shift, so nothing fixes the island. Two such
+    # loads on one phase act as one.
+    for at in (["it1"], ["it0", "it1"])
+        net = _zone_bounded!(_zone_net("it_delta_island_unreferenced"), 300.0)
         for bus in at
             net["load"]["earth_$bus"] = merge(_zone_load(["a"], "SINGLE_PHASE", [1000.0]),
                 Dict{String,Any}("bus" => bus))
         end
-        report = opf_marginal_prices(_zone_solve(net; shift); ports=_ZONE_PORTS)
+        net["generator"] = Dict{String,Any}("g" => Dict{String,Any}(
+            "bus" => "it1", "terminal_map" => ["b"], "configuration" => "SINGLE_PHASE",
+            "p_min" => [-5000.0], "p_max" => [5000.0],
+            "q_min" => [-5000.0], "q_max" => [5000.0], "cost" => [_ZONE_COST]))
+        report = opf_marginal_prices(_zone_solve(net); ports=_ZONE_PORTS)
         @test length(report.indeterminate_node_duals) == 6
         for port in report.port_prices
             port.terminal_to === nothing && @test port.status == :indeterminate
         end
+        # Without the generator the model has no solution. Whether Ipopt still
+        # reports one, with a voltage to earth far off, depends on the platform.
+        # If it does, the ports to earth must not be priced.
+        delete!(net, "generator")
+        foreach(bus -> delete!(bus, "v_max"), (net["bus"]["it0"], net["bus"]["it1"]))
+        report = opf_marginal_prices(_zone_solve(net; shift=30.0); ports=_ZONE_PORTS)
+        @test all(p -> p.terminal_to !== nothing || p.status == :indeterminate,
+            report.port_prices)
     end
 
     # The same rule fixes a neutral that is not earthed to the phases, or not.
@@ -408,6 +438,7 @@ _zone_load(map, configuration, p; model="constant_power") = Dict{String,Any}(
         net = _zone_net("it_delta_island_unreferenced")
         push!(net["bus"]["it1"]["terminal_names"], "n")
         net["load"]["star"] = _zone_load(["a", "b", "c", "n"], "WYE", p)
+        fixed && _zone_bounded!(net, 400.0; to="vpn_max")
         report = _zone_invariant(net, [("it1", "a", "n"); _ZONE_PORTS];
             solution_port=allequal(p) ? nothing : "it1:a-n")
         coils = filter(p -> p.component_id == "star", report.port_prices)
@@ -417,6 +448,56 @@ _zone_load(map, configuration, p; model="constant_power") = Dict{String,Any}(
         @test sort([f.detail["n_terminals"] for f in _zone_findings(report)]) ==
               (fixed ? [7] : [1, 6])
         @test _zone_probe(report, "it1:a-earth").status == :indeterminate
+    end
+end
+
+@testset "zone without a voltage reference: order of the data" begin
+    # The verdict on a block of zones does not depend on how its coils are listed
+    # or which way they point. The responses run from nearly canceling to not.
+    ext = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
+    u, turn = 230.0, cis(2pi / 3)
+    coil(a, b, s, angle) = (a, b, ext._coil_shift_response(u * angle, s, 0.0im),
+                            conj(s / (u * angle)))
+    flip((a, b, response, current)) = (b, a, response, -current)
+    verdicts = map((0.0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.6)) do unequal
+        star(a, b, size) = [coil(a, b, size * (1 + unequal * (k == 1)), turn^k) for k in 0:2]
+        links = [star(1, 2, 1000.0); star(2, 3, 40.0); star(1, 3, 5000.0)]
+        renumber(p, (a, b, response, current)) = (p[a], p[b], response, current)
+        found = [ext._block_is_fixed([renumber(p, isodd(k) ? flip(l) : l)
+                                      for (k, l) in enumerate(circshift(links, n))])
+                 for p in ((1, 2, 3), (2, 3, 1), (3, 1, 2), (2, 1, 3)) for n in 0:8]
+        @test allequal(found)
+        first(found)
+    end
+    @test !first(verdicts) && last(verdicts)
+
+    # The report of a network whose tables are rebuilt in another order, with
+    # other element names, marks the same terminals and ports.
+    base = _zone_net("it_delta_island_unreferenced")
+    push!(base["bus"]["it1"]["terminal_names"], "n")
+    base["load"]["star"] = _zone_load(["a", "b", "c", "n"], "WYE", fill(1000.0, 3))
+    function reordered(net, prefix)
+        copied = deepcopy(net)
+        for table in ("line", "load")
+            copied[table] = Dict{String,Any}("$prefix$id" => net[table][id]
+                for id in sort!(collect(keys(net[table])); rev=true))
+        end
+        copied["bus"] = sizehint!(Dict{String,Any}(), 200)
+        foreach(id -> copied["bus"][id] = deepcopy(net["bus"][id]),
+                sort!(collect(keys(net["bus"])); rev=true))
+        return copied
+    end
+    function marks(net)
+        report = opf_marginal_prices(_zone_solve(net); ports=[("it1", "a", "n"); _ZONE_PORTS])
+        return (sort!(collect(keys(report.indeterminate_node_duals))),
+            [f.detail["terminals"] for f in _zone_findings(report)],
+            sort!([(p.component_type, p.coil, p.terminal_from, something(p.terminal_to, ""),
+                    p.status) for p in report.port_prices]))
+    end
+    expected = marks(base)
+    @test length.(expected[2]) == [6, 1]
+    for prefix in ("", "z", "7_", "long prefix ")
+        @test marks(reordered(base, prefix)) == expected
     end
 end
 

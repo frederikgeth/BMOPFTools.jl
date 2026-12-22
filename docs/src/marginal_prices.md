@@ -110,7 +110,10 @@ fixed output, fix a zone only under two conditions:
 The same test applies between any two zones. It decides, for example, whether
 the loads on a neutral that is not earthed fix its dual. If they are equal
 constant powers on balanced phases they do not, and the price at each of those
-phase-to-neutral ports is `indeterminate`.
+phase-to-neutral ports is `indeterminate`. The other prices are then defined, but
+the model is singular and the solver reaches them less accurately. In a test
+island they agreed to 3·10⁻⁷ over start points in per unit, and only to 6·10⁻⁴
+when solved in SI (`per_unit=false`) with voltage limits.
 
 A generator or IBR whose power is free fixes nothing, whether it returns through
 earth or an earthed neutral conductor: a common shift of the voltages is absorbed
