@@ -1235,6 +1235,14 @@ A line must have exactly one impedance source (`E.INT.LINE_IMPEDANCE_SOURCE`).
 _line_has_inline_z(line::AbstractDict)::Bool =
     haskey(line, "R_series_1_1") || haskey(line, "X_series_1_1")
 
+"""
+    _line_length_m(line) -> Float64
+
+The length (m) that scales a line's linecode matrices. An absent `length` is
+1 m, not 0 m: zero would turn the line into an ideal connection.
+"""
+_line_length_m(line::AbstractDict)::Float64 = Float64(get(line, "length", 1.0))
+
 # ---------------------------------------------------------------------------
 # Submodule includes — order matters; IO first, then analysis, then report
 # ---------------------------------------------------------------------------
