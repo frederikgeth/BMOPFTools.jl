@@ -21,8 +21,8 @@ A level is the nominal voltage of one conductor to the reference, so a
 transformer edge takes the ratio of the per-conductor voltages its windings
 imply: a coil between two phases of a three-phase system counts with `v_nom/√3`,
 one between two split-phase legs with `v_nom/2` (`_winding_factors`). Where the
-case does not determine a winding's factor, the edge assigns a level only to
-buses that nothing else reaches, and `W.VOLT.WINDING_BASIS` reports it. A
+case does not determine a winding's factor, a determined transformer between the
+same buses goes first, and `W.VOLT.WINDING_BASIS` reports the winding. A
 consistency Finding that compares against such an edge says so
 (`detail["winding_basis_assumed"]`).
 """
@@ -156,12 +156,13 @@ end
 
 # One record per winding pair of an isolating or regulating unit:
 #   ratio    per-conductor nominal of `to` over that of `from`
-#   rated    both nameplate voltages are given (otherwise `ratio` is 1)
+#   windings the two winding numbers
+#   rated    both nameplate voltages are given and nonzero
 #   assumed  windings whose factor the case does not determine, as the records
 #            `W.VOLT.WINDING_BASIS` reports
 # High-leg power units are left out: the center-tapped unit of the bank fixes the
 # scalar nominal of their bus, and `_check_high_leg_ratio` checks their ratio.
-const _LevelUnit = @NamedTuple{subtype::String, id::String, winding::Int, from::String,
+const _LevelUnit = @NamedTuple{subtype::String, id::String, windings::NTuple{2,Int}, from::String,
                                to::String, ratio::Float64, rated::Bool, assumed::Vector{Dict{String,Any}}}
 
 function _level_transformer_edges(net::Dict{String,Any}; high_leg=_high_leg_power_units(net))
@@ -182,27 +183,29 @@ function _level_transformer_edges(net::Dict{String,Any}; high_leg=_high_leg_powe
             (f isa AbstractString && b isa AbstractString) || continue
             vf = get(t, "v_nom_from", nothing)
             vt = get(t, "v_nom_to",   nothing)
-            rated = vf !== nothing && vt !== nothing && Float64(vf) > 0
+            rated = vf !== nothing && vt !== nothing && Float64(vf) != 0
             f_from, f_to = _winding_factors(ctx, subtype, t)
             # The raw ratio first: equal factors leave it exactly as it is.
             ratio = rated ? Float64(vt) / Float64(vf) * (f_from.k / f_to.k) : 1.0
-            push!(units, (subtype=subtype, id=string(id), winding=2, from=String(f), to=String(b),
+            push!(units, (subtype=subtype, id=string(id), windings=(1, 2), from=String(f), to=String(b),
                           ratio=ratio, rated=rated, assumed=assumed((1, f, vf, f_from), (2, b, vt, f_to))))
         end
     end
-    # n-winding: winding 1 to every other winding.
+    # n-winding: a reference winding to every other winding.
     for (id, t) in get(xfmr, "n_winding", Dict())
         ws = _nw_windings(t)
         isempty(ws) && continue
         fs = _winding_factors(ctx, "n_winding", t)
-        w1, v1 = ws[1], ws[1].v_nom / fs[1].k
+        r = _reference_winding(fs)
+        w1, v1 = ws[r], ws[r].v_nom / fs[r].k
         isempty(w1.bus) && continue
-        for j in 2:length(ws)
+        for j in eachindex(ws)
+            j == r && continue
             w, v = ws[j], ws[j].v_nom / fs[j].k
             (isempty(w.bus) || w.bus == w1.bus) && continue
-            push!(units, (subtype="n_winding", id=string(id), winding=j, from=w1.bus, to=w.bus,
+            push!(units, (subtype="n_winding", id=string(id), windings=(r, j), from=w1.bus, to=w.bus,
                           ratio=v1 > 0 ? v / v1 : 1.0, rated=v1 > 0,
-                          assumed=assumed((1, w1.bus, w1.v_nom, fs[1]), (j, w.bus, w.v_nom, fs[j]))))
+                          assumed=assumed((r, w1.bus, w1.v_nom, fs[r]), (j, w.bus, w.v_nom, fs[j]))))
         end
     end
     units
@@ -224,8 +227,13 @@ function _build_voltage_adjacency(net::Dict{String,Any}, units=_level_transforme
     # Transformers first so transformer-defined level boundaries take BFS priority
     # over line edges. When both a transformer and a line connect the same two
     # buses, the transformer must win to detect line-crossing violations correctly.
-    for u in units
-        add_adj!(u.from, u.to, :transformer, u.id, u.ratio, !isempty(u.assumed))
+    # That holds for a transformer whose winding factor is an assumption, too: the
+    # assumption is wrong by 2 at most, a line across a unit by its whole ratio.
+    # Among transformers, the determined ones come first.
+    for assumed in (false, true), u in units
+        assumed == !isempty(u.assumed) || continue
+        # A negative rating (E.DOM.XFMR_VREF_INVALID) defines no level.
+        add_adj!(u.from, u.to, :transformer, u.id, u.ratio > 0 ? u.ratio : 1.0, assumed)
     end
 
     # A neutral-only branch carries no phase conductor and therefore no
@@ -250,45 +258,26 @@ end
 
 # Breadth-first propagation from the buses already in `assigned`. Calls
 # `on_conflict(bus, existing_v, expected_v, edge_id, assumed)` when an edge
-# disagrees with a level by more than 5 %. An assumed edge is held back until no
-# determined edge reaches a new bus, so an assumption never overrides what the
-# case establishes; it is compared like any other, and `assumed` tells the caller.
-# Returns, per transformer edge used on an assumption, the bus that received its
-# level from it.
+# disagrees with a level by more than 5 %; `assumed` marks an edge whose ratio
+# rests on an undetermined winding. Returns the ratio of every such edge that
+# assigned a level, by (from, to) bus.
 function _propagate_levels!(on_conflict, assigned::Dict{String,Float64}, adjacency)
     queue = collect(keys(assigned))
-    held = Tuple{String,String,String,Float64}[]        # from, to, unit, ratio
-    resting = Dict{Tuple{String,String},Vector{String}}()   # unit, from-to pair => bus
-    # Consistency allows 5 % between the level a bus has and the one an edge implies.
-    function compare(bus, expected_v, id, assumed)
-        existing_v = assigned[bus]
-        abs(existing_v - expected_v) / max(expected_v, 1.0) > 0.05 &&
-            on_conflict(bus, existing_v, expected_v, id, assumed)
-    end
-    while !isempty(queue) || !isempty(held)
-        if isempty(queue)
-            bus, neighbor, id, ratio = popfirst!(held)
-            expected_v = assigned[bus] * ratio
-            if haskey(assigned, neighbor)
-                compare(neighbor, expected_v, id, true)
-                continue
-            end
-            assigned[neighbor] = expected_v
-            push!(get!(resting, (id, bus), String[]), neighbor)
-            push!(queue, neighbor)
-            continue
-        end
+    resting = Dict{Tuple{String,String},Float64}()
+    while !isempty(queue)
         bus = popfirst!(queue)
         current_v = assigned[bus]
         for (neighbor, _, edge_id, ratio, assumed) in get(adjacency, bus, [])
             expected_v = current_v * ratio
             if haskey(assigned, neighbor)
-                compare(neighbor, expected_v, edge_id, assumed)
-            elseif assumed
-                push!(held, (bus, neighbor, edge_id, ratio))
+                existing_v = assigned[neighbor]
+                # Check consistency: allow 5% tolerance for floating point
+                abs(existing_v - expected_v) / max(expected_v, 1.0) > 0.05 &&
+                    on_conflict(neighbor, existing_v, expected_v, edge_id, assumed)
             else
                 assigned[neighbor] = expected_v
                 push!(queue, neighbor)
+                assumed && (resting[(bus, neighbor)] = ratio)
             end
         end
     end
@@ -320,8 +309,12 @@ function _winding_basis_findings!(findings, units, resting, assigned)
     for key in sort!(collect(keys(grouped)))
         subtype, id = key
         windings = sort!(unique(w for u in grouped[key] for w in u.assumed); by=w -> w["winding"])
-        buses = sort!(unique(String[b for u in grouped[key] for (from, to) in ((u.from, u.to), (u.to, u.from))
-                                    for b in get(resting, (id, from), String[]) if b == to]))
+        # Every unit that implies the level an assumed edge between its buses set,
+        # not only the one of several parallel units that happened to set it.
+        set_by(from, to, ratio) = isapprox(get(resting, (from, to), NaN), ratio; rtol=0.05)
+        buses = sort!(unique!(String[b for u in grouped[key] for (a, b, ratio) in
+                                     ((u.from, u.to, u.ratio), (u.to, u.from, 1 / u.ratio))
+                                     if set_by(a, b, ratio)]))
         record = Dict{String,Any}("id" => id, "subtype" => subtype, "windings" => windings,
                                   "levels_resting_on_assumption" => buses)
         push!(records, record)
@@ -330,8 +323,8 @@ function _winding_basis_findings!(findings, units, resting, assigned)
         consequence = isempty(buses) ?
             "The levels of its buses come from other paths; its ratio is compared with them on this reading." :
             "The nominal voltage of bus $(join(("'$b'" for b in buses), ", ")), and of everything " *
-            "supplied from there, rests on this reading. Declare `v_declared` on those buses if you " *
-            "know the nominal voltage."
+            "supplied from there, rests on this reading. Check it before using limits inferred from " *
+            "the level; `augment_case` takes a bus's `v_declared` instead where one is given."
         push!(findings, Finding(WARNING, "W.VOLT.WINDING_BASIS", :voltage_levels, :transformer, id,
             "Transformer '$id': $described. $consequence", deepcopy(record)))
     end
@@ -572,8 +565,8 @@ function _check_transformer_ratio_consistency(net::Dict{String,Any},
         detail = Dict{String,Any}("id" => u.id, "turns_ratio" => u.ratio, "bus_ratio" => actual_ratio)
         label = "Transformer '$(u.id)'"
         if u.subtype == "n_winding"
-            detail["winding"] = u.winding
-            label *= " winding 1 to winding $(u.winding)"
+            detail["winding"] = u.windings[2]
+            label *= " winding $(u.windings[1]) to winding $(u.windings[2])"
         end
         assumed = !isempty(u.assumed)
         assumed && (detail["winding_basis_assumed"] = true)
