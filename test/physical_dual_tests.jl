@@ -92,6 +92,33 @@ function _pdual_sequence_net(field, limit)
             "cost" => fill(2.0, 3))))
 end
 
+# The same feeder without a voltage limit and with a generator cheaper than the
+# source, whose fields `edits` replaces.
+function _pdual_generator_net(edits)
+    net = _pdual_sequence_net("vuf_max", 1.0)
+    delete!(net["bus"]["b1"], "vuf_max")
+    merge!(net["generator"]["g1"], Dict{String,Any}("cost" => fill(0.5, 3)), edits)
+    return net
+end
+
+const _PDUAL_DELTA = Dict{String,Any}("configuration" => "DELTA",
+                                      "terminal_map" => ["1", "2", "3"])
+# name, row family, rating field, entry, SI step of the difference, edits. The
+# neutral case holds two phases at 1 kW, so the neutral carries the unbalance.
+const _PDUAL_GENERATOR_LIMITS = (
+    ("star s_max", :generator_power_circle, "s_max", 1, 5.0,
+     Dict{String,Any}("s_max" => fill(3000.0, 3))),
+    ("star phase i_max", :generator_current_thermal, "i_max", 1, 0.02,
+     Dict{String,Any}("i_max" => [12.0, 12.0, 12.0, 50.0])),
+    ("star neutral i_max", :generator_neutral_current_thermal, "i_max", 4, 0.02,
+     Dict{String,Any}("i_max" => [50.0, 50.0, 50.0, 8.0],
+                      "p_max" => [6000.0, 1000.0, 1000.0])),
+    ("delta s_max", :generator_power_circle, "s_max", 1, 5.0,
+     merge(_PDUAL_DELTA, Dict{String,Any}("s_max" => fill(3000.0, 3)))),
+    ("delta coil i_max", :generator_current_thermal, "i_max", 1, 0.02,
+     merge(_PDUAL_DELTA, Dict{String,Any}("i_max" => fill(8.0, 3)))),
+)
+
 # The bundled 10 kV / 400 V feeder with a cheap three-phase DER at its
 # active-power cap, as in the units tutorial.
 function _pdual_der_feeder()
@@ -477,6 +504,57 @@ end
         @test zpu.row_unit == :V && zpu.bus == "b1" && length(zpu.value) == 2
         @test zpu.row_limit_sensitivity === nothing
         @test isapprox(zpu.value, zsi.value; rtol = PDUAL_RTOL_MODE)
+    end
+
+    @testset "$name: generator rating against a central difference" for
+            (name, family, field, entry, delta, edits) in _PDUAL_GENERATOR_LIMITS
+        # A cheap generator exports until the rating binds. A phase current
+        # rating also sets the box ±i_max on the current's components, so its
+        # sensitivity is the sum over the circle and that box.
+        net = _pdual_generator_net(edits)
+        fd = _pdual_central_difference(net,
+            (n, d) -> n["generator"]["g1"][field][entry] += d, delta)
+        @test fd < 0                                  # a larger rating costs less
+        unit = field == "s_max" ? "objective_per_VA" : "objective_per_A"
+        for per_unit in (true, false)
+            ctx = _pdual_solve(net; per_unit)
+            circle = opf_physical_dual(ctx, _pdual_key(ctx, family, ("g1", entry)))
+            @test circle.row_unit == :dimensionless && circle.bus == "b1"
+            @test circle.row_limit_unit == unit
+            box = family != :generator_current_thermal ? 0.0 :
+                sum(opf_physical_dual(ctx, _pdual_key(ctx, bound, ("g1", entry))).value *
+                    (endswith(String(bound), "upper_bound") ? 1 : -1)
+                    for bound in (:crg_upper_bound, :crg_lower_bound,
+                                  :cig_upper_bound, :cig_lower_bound))
+            @test isapprox(circle.row_limit_sensitivity + box, fd;
+                           rtol = PDUAL_RTOL_DIFFERENCE)
+            table = opf_physical_duals(ctx)
+            @test haskey(table["families"], String(family))
+            @test !haskey(table["unsupported_families"], String(family))
+        end
+    end
+
+    @testset "a binding generator current rating is priced as a device limit" begin
+        ctx = _pdual_solve(_pdual_generator_net(Dict("i_max" => [12.0, 12.0, 12.0, 50.0])))
+        prices = opf_marginal_prices(ctx; decompose=true)
+        @test prices.decomposition["status"] == "assessed"
+        ports = [p for p in prices.port_prices if p.component_type == :generator]
+        @test length(ports) == 3
+        @test all(p -> abs(p.components[:device]) > PDUAL_PRICE_PART_MIN, ports)
+        @test all(p -> iszero(p.components[:other]), ports)
+    end
+
+    @testset "a zero generator rating: two component duals" begin
+        for (family, field, value, index, unit) in (
+                (:generator_neutral_current_thermal, "i_max", [50.0, 50.0, 50.0, 0.0], 4, :A),
+                (:generator_power_circle, "s_max", zeros(3), 1, :VA))
+            net = _pdual_generator_net(Dict(field => value, "p_min" => fill(-8000.0, 3)))
+            pu, si = (opf_physical_dual(ctx, _pdual_key(ctx, family, ("g1", index))) for
+                      ctx in (_pdual_solve(net), _pdual_solve(net; per_unit = false)))
+            @test pu.row_unit == unit && pu.bus == "b1" && length(pu.value) == 2
+            @test pu.row_limit_sensitivity === nothing
+            @test isapprox(pu.value, si.value; rtol = PDUAL_RTOL_MODE)
+        end
     end
 
     @testset "DC rows" begin
