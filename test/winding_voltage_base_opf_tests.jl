@@ -29,6 +29,13 @@
         @test ext._compute_bases(lone, policy(400 / k)).v_base["l"] == 400 / k
     end
     @test_throws ArgumentError ext._compute_bases(lone, policy(400 / 3))
+    # A closed high-leg delta: its service bus is referred to the 120 V legs.
+    bank = _wv_net(_WV_D(
+        "center_tap" => _WV_D("t" => _wv_unit("s", ("a", "b"), 11000, "l", ("a", "n", "b"), 120)),
+        "single_phase" => _WV_D("p1" => _wv_unit("s", ("b", "c"), 11000, "l", ("b", "c"), 240),
+                                "p2" => _wv_unit("s", ("c", "a"), 11000, "l", ("c", "a"), 240))))
+    @test ext._compute_bases(bank, policy(120)).v_base["l"] == 120
+    @test_throws ArgumentError ext._compute_bases(bank, policy(240 / sqrt(3)))
 end
 
 @testset "Bases through phase-to-phase windings leave the solution alone" begin

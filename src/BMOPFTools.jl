@@ -3331,7 +3331,9 @@ function opf_network end
 
 For zone-local policies, `s_base` is a compatibility/reference value rather
 than a universal local power base. Use [`opf_coordinate_bases`](@ref) for
-bus-local hook literals and residual interpretation.
+bus-local hook literals and residual interpretation. `v_base_assumptions`
+lists the transformer windings whose relation to the per-conductor base the case
+does not determine and that a base rests on.
 """
 function opf_bases end
 

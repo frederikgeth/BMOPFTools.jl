@@ -151,7 +151,7 @@ function _compute_classic_bases(net::Dict{String,Any}, s_base::Float64)
             z, edge = popfirst!(held)
             haskey(zone_base, edge.to) && continue
             zone_base[edge.to] = zone_base[z] * edge.ratio
-            append!(v_base_assumptions, edge.assumptions)
+            union!(v_base_assumptions, edge.assumptions)   # winding 1 is on every edge of its unit
             push!(queue, edge.to)
             continue
         end
