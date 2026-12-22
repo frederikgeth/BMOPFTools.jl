@@ -445,30 +445,53 @@ end
 
 # ── Thermal limit findings ────────────────────────────────────────────────────
 
+# The conductor end a thermal finding was checked at. A line records it as
+# `endpoint` and a transformer as `side`; a switch has one current for both ends.
+function _sol_md_thermal_end(detail)
+    e = get(detail, "endpoint", get(detail, "side", nothing))
+    e === nothing ? "—" : e == "fr" ? "from" : string(e)
+end
+
+# Quantity, value and limit of a thermal finding, with units. The limit field
+# says which quantity was checked: `s_max` in VA, otherwise `i_max` in A.
+function _sol_md_thermal_values(detail)
+    fmt(x, f) = x isa Real && isfinite(x) ? f(Float64(x)) : "?"
+    haskey(detail, "s_max") &&
+        return "\\|S\\|", fmt(get(detail, "s", nothing), _fmt_va), fmt(detail["s_max"], _fmt_va)
+    # A line finding holds the current of its own end only (`cm_fr` or `cm_to`).
+    cm = get(detail, "cm_fr", get(detail, "cm_to", get(detail, "cm", nothing)))
+    return "I", fmt(cm, _fmt_a), fmt(get(detail, "i_max", nothing), _fmt_a)
+end
+
+# One row per finding. The two ends of a line conductor are separate limits
+# with separate findings, so both can appear; the End column tells them apart.
 function _sol_md_thermal(r::SolutionReport, io::IO, sec::Base.RefValue{Int})
     therm_findings = filter(f -> f.code in ("E.SOL.THERMAL_VIOLATION", "I.SOL.THERMAL_ACTIVE"),
                             r.findings)
+    n_all = length(therm_findings)
     if haskey(r.results,:transformer_loading)
-        # VA coil evidence has its own table; do not render it as unknown amps.
+        # Coil |S| evidence has its own table.
         filter!(f -> !(f.component_type == :transformer && haskey(f.detail,"s") &&
                       haskey(f.detail,"s_max")),therm_findings)
     end
     isempty(therm_findings) && return
+    n_coil = n_all - length(therm_findings)
     _sol_md_heading(io, sec, "Thermal Limits")
-    println(io, "| Sev | Component | ID | Terminal | cm (A) | i\\_max (A) |")
-    println(io, "|-----|-----------|----|---------:|-------:|----------:|")
+    println(io, "| Sev | Component | ID | Terminal | End | Quantity | Value | Limit |")
+    println(io, "|-----|-----------|----|----------|-----|----------|------:|------:|")
     for f in therm_findings
         sev   = _sol_md_sev(f)
         ctype = string(f.component_type)
         cid   = something(f.component_id, "?")
-        t     = get(f.detail, "terminal", "?")
-        cm    = get(f.detail, "cm_fr", get(f.detail, "cm", NaN))
-        ilim  = get(f.detail, "i_max", NaN)
-        cm_s  = isfinite(cm)   ? "$(round(cm;   digits=2))" : "?"
-        il_s  = isfinite(ilim) ? "$(round(ilim; digits=2))" : "?"
-        println(io, "| $sev | $ctype | `$cid` | `$t` | $cm_s | $il_s |")
+        t     = haskey(f.detail, "winding") ? "winding $(f.detail["winding"])" :
+                "`$(get(f.detail, "terminal", "?"))`"
+        qty, val, lim = _sol_md_thermal_values(f.detail)
+        println(io, "| $sev | $ctype | `$cid` | $t | $(_sol_md_thermal_end(f.detail)) ",
+                    "| $qty | $val | $lim |")
     end
     println(io)
+    n_coil > 0 && println(io, "The thermal counts under Bound status also include ", n_coil,
+        " transformer coil apparent-power finding(s), listed under Transformer Coil Loading.\n")
 end
 
 # ── Transformer coil loading ──────────────────────────────────────────────────
