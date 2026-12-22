@@ -22,8 +22,9 @@ transformer edge takes the ratio of the per-conductor voltages its windings
 imply: a coil between two phases of a three-phase system counts with `v_nom/√3`,
 one between two split-phase legs with `v_nom/2` (`_winding_factors`). Where the
 case does not determine a winding's factor, the edge assigns a level only to
-buses that nothing else reaches, takes no part in the consistency checks, and is
-reported as `W.VOLT.WINDING_BASIS`.
+buses that nothing else reaches, and `W.VOLT.WINDING_BASIS` reports it. A
+consistency Finding that compares against such an edge says so
+(`detail["winding_basis_assumed"]`).
 """
 function voltage_level_analysis(net::Dict{String,Any},
                                  findings::Vector{Finding}; phase_order=Dict())::Dict{String,Any}
@@ -57,16 +58,17 @@ function voltage_level_analysis(net::Dict{String,Any},
     units = _level_transformer_edges(net; high_leg=high_leg)
     adjacency = _build_voltage_adjacency(net, units)
 
-    resting = _propagate_levels!(assigned_level, adjacency) do neighbor, existing_v, expected_v, edge_id
+    resting = _propagate_levels!(assigned_level, adjacency) do neighbor, existing_v, expected_v, edge_id, assumed
+        detail = Dict{String,Any}("bus" => neighbor,
+                                  "existing_v" => existing_v,
+                                  "expected_v" => expected_v,
+                                  "via_edge"   => edge_id)
+        assumed && (detail["winding_basis_assumed"] = true)
         push!(findings, Finding(ERROR, "E.VOLT.LEVEL_MISMATCH",
             :voltage_levels, :bus, neighbor,
             "Bus '$neighbor' assigned conflicting voltage levels " *
             "$(round(existing_v/1000, digits=2)) kV and " *
-            "$(round(expected_v/1000, digits=2)) kV.",
-            Dict{String,Any}("bus" => neighbor,
-                             "existing_v" => existing_v,
-                             "expected_v" => expected_v,
-                             "via_edge"   => edge_id)))
+            "$(round(expected_v/1000, digits=2)) kV." * (assumed ? _ASSUMED_BASIS_NOTE : ""), detail))
     end
     assumed_windings = _winding_basis_findings!(findings, units, resting, assigned_level)
 
@@ -247,20 +249,31 @@ function _build_voltage_adjacency(net::Dict{String,Any}, units=_level_transforme
 end
 
 # Breadth-first propagation from the buses already in `assigned`. Calls
-# `on_conflict(bus, existing_v, expected_v, edge_id)` when a determined edge
+# `on_conflict(bus, existing_v, expected_v, edge_id, assumed)` when an edge
 # disagrees with a level by more than 5 %. An assumed edge is held back until no
-# determined edge reaches a new bus, and is never compared: an assumption neither
-# overrides nor contradicts what the case establishes. Returns, per transformer
-# edge used on an assumption, the bus that received its level from it.
+# determined edge reaches a new bus, so an assumption never overrides what the
+# case establishes; it is compared like any other, and `assumed` tells the caller.
+# Returns, per transformer edge used on an assumption, the bus that received its
+# level from it.
 function _propagate_levels!(on_conflict, assigned::Dict{String,Float64}, adjacency)
     queue = collect(keys(assigned))
     held = Tuple{String,String,String,Float64}[]        # from, to, unit, ratio
     resting = Dict{Tuple{String,String},Vector{String}}()   # unit, from-to pair => bus
+    # Consistency allows 5 % between the level a bus has and the one an edge implies.
+    function compare(bus, expected_v, id, assumed)
+        existing_v = assigned[bus]
+        abs(existing_v - expected_v) / max(expected_v, 1.0) > 0.05 &&
+            on_conflict(bus, existing_v, expected_v, id, assumed)
+    end
     while !isempty(queue) || !isempty(held)
         if isempty(queue)
             bus, neighbor, id, ratio = popfirst!(held)
-            haskey(assigned, neighbor) && continue
-            assigned[neighbor] = assigned[bus] * ratio
+            expected_v = assigned[bus] * ratio
+            if haskey(assigned, neighbor)
+                compare(neighbor, expected_v, id, true)
+                continue
+            end
+            assigned[neighbor] = expected_v
             push!(get!(resting, (id, bus), String[]), neighbor)
             push!(queue, neighbor)
             continue
@@ -268,16 +281,11 @@ function _propagate_levels!(on_conflict, assigned::Dict{String,Float64}, adjacen
         bus = popfirst!(queue)
         current_v = assigned[bus]
         for (neighbor, _, edge_id, ratio, assumed) in get(adjacency, bus, [])
-            if assumed
-                haskey(assigned, neighbor) || push!(held, (bus, neighbor, edge_id, ratio))
-                continue
-            end
             expected_v = current_v * ratio
             if haskey(assigned, neighbor)
-                existing_v = assigned[neighbor]
-                # Check consistency: allow 5% tolerance for floating point
-                abs(existing_v - expected_v) / max(expected_v, 1.0) > 0.05 &&
-                    on_conflict(neighbor, existing_v, expected_v, edge_id)
+                compare(neighbor, expected_v, edge_id, assumed)
+            elseif assumed
+                push!(held, (bus, neighbor, edge_id, ratio))
             else
                 assigned[neighbor] = expected_v
                 push!(queue, neighbor)
@@ -286,6 +294,8 @@ function _propagate_levels!(on_conflict, assigned::Dict{String,Float64}, adjacen
     end
     resting
 end
+
+const _ASSUMED_BASIS_NOTE = " The transformer's ratio is itself an assumption (W.VOLT.WINDING_BASIS)."
 
 const _WINDING_BASIS_REASONS = Dict(
     "phase_pair_unknown_angle" =>
@@ -318,7 +328,7 @@ function _winding_basis_findings!(findings, units, resting, assigned)
         described = join(("winding $(w["winding"]) at bus '$(w["bus"])' is connected " *
                           _WINDING_BASIS_REASONS[w["reason"]] for w in windings), "; ")
         consequence = isempty(buses) ?
-            "The levels of its buses come from other paths, and its ratio was not checked against them." :
+            "The levels of its buses come from other paths; its ratio is compared with them on this reading." :
             "The nominal voltage of bus $(join(("'$b'" for b in buses), ", ")), and of everything " *
             "supplied from there, rests on this reading. Declare `v_declared` on those buses if you " *
             "know the nominal voltage."
@@ -553,9 +563,7 @@ function _check_transformer_ratio_consistency(net::Dict{String,Any},
         _check_high_leg_ratio(roles, bank.id, power_units[bank.id], assigned, findings, bank)
     end
     for u in units
-        # An undetermined winding gives no ratio to compare; `W.VOLT.WINDING_BASIS`
-        # reports it.
-        u.rated && isempty(u.assumed) || continue
+        u.rated || continue
         vf_bus = get(assigned, u.from, nothing)
         vt_bus = get(assigned, u.to, nothing)
         (vf_bus === nothing || vt_bus === nothing) && continue
@@ -567,11 +575,13 @@ function _check_transformer_ratio_consistency(net::Dict{String,Any},
             detail["winding"] = u.winding
             label *= " winding 1 to winding $(u.winding)"
         end
+        assumed = !isempty(u.assumed)
+        assumed && (detail["winding_basis_assumed"] = true)
         push!(findings, Finding(WARNING, "W.VOLT.XFMR_RATIO",
             :voltage_levels, :transformer, u.id,
             "$label turns ratio $(round(u.ratio, digits=3)) " *
             "inconsistent with adjacent bus voltage ratio " *
-            "$(round(actual_ratio, digits=3)).", detail))
+            "$(round(actual_ratio, digits=3))." * (assumed ? _ASSUMED_BASIS_NOTE : ""), detail))
     end
 end
 

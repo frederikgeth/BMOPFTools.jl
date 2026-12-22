@@ -4124,6 +4124,7 @@ include("mcp_execution_tests.jl")
     include("neutral_only_voltage_level_tests.jl")
     include("zone_current_base_finding_tests.jl")
     include("winding_voltage_base_tests.jl")
+    include("winding_voltage_level_tests.jl")
 
     # -----------------------------------------------------------------------
     # OPF extension — requires JuMP and Ipopt
@@ -4383,6 +4384,7 @@ include("mcp_execution_tests.jl")
             include("transformer_snap_opendss_tests.jl")
             include("high_leg_bank_opendss_tests.jl")
             include("winding_voltage_base_opendss_tests.jl")
+            include("winding_voltage_level_opendss_tests.jl")
             include("independence_tests.jl")
             include("operability_opendss_tests.jl")
             include("disabled_equipment_tests.jl")

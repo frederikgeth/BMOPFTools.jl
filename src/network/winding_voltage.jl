@@ -22,8 +22,8 @@
 # nothing in the case establishes it, k is an assumption and is marked as one.
 #
 # Consumers: `_compute_classic_bases` and the custom-base check (per-unit
-# bases). Regulators and autotransformers are copper, not a change of nominal,
-# and never reach this file.
+# bases), and `voltage_level_analysis` (nominal levels). Regulators and
+# autotransformers have the same factor on both sides.
 
 const _WindingFactor = @NamedTuple{k::Float64, basis::Symbol, assumed::Bool}
 
