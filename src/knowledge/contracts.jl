@@ -2397,7 +2397,8 @@ function check_claimed_solution_validity(
         "E.SOL.ANGLE_VIOLATION",
     ])
     blocking = [finding for finding in report.findings if finding.code in blocking_codes]
-    if isempty(blocking) && any(f -> f.code in ("W.SOL.VUF_UNDEFINED", "W.SOL.LIMIT_UNASSESSED"), report.findings)
+    if isempty(blocking) && any(f -> f.component_type !== :transformer &&
+            f.code in ("W.SOL.VUF_UNDEFINED", "W.SOL.LIMIT_UNASSESSED"), report.findings)
         return _claimed_solution_refusal(
             :indeterminate, "W.CONTRACT.SOLUTION_VALIDATION_INDETERMINATE", WARNING,
             "Claimed-solution validity is indeterminate: a declared sequence or unbalance-rate limit could not be assessed.",

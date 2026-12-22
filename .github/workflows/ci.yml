@@ -118,11 +118,13 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
       # The selective runner must be able to run one test file on its own,
       # including one that uses helpers defined in a sibling file.
+      # Pkg.test forces bounds checks; the same flag here reuses its build
+      # instead of compiling every dependency again.
       - name: Selected run of a single test file
         if: matrix.version == '1'
         run: |
-          julia --color=yes --project=test -e 'using Pkg; Pkg.develop(path="."); Pkg.instantiate()'
-          julia --color=yes --project=test --startup-file=no test/run_selected.jl opf_review_opendss
+          julia --color=yes --check-bounds=yes --project=test -e 'using Pkg; Pkg.develop(path="."); Pkg.instantiate()'
+          julia --color=yes --check-bounds=yes --project=test --startup-file=no test/run_selected.jl opf_review_opendss
 
   # Suites that need their own environment. They run one after another in one
   # job, which takes one runner and one cache instead of three. A failing suite
