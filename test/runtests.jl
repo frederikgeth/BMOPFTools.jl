@@ -4370,6 +4370,7 @@ include("mcp_execution_tests.jl")
             include("high_leg_bank_opendss_tests.jl")
             include("independence_tests.jl")
             include("operability_opendss_tests.jl")
+            include("disabled_equipment_tests.jl")
         end
     end
 
