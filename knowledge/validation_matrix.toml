@@ -3156,7 +3156,7 @@ test = "test/transformer_rating_check_opf_tests.jl"
 testsets = [
   "Transformer ratings are checked against the case",
 ]
-note = "all seven subtypes, 0.3 % above the rating and 0.1 % above it (inside the 0.2 % acceptance tolerance), with the result's `s`, `s_max` and `cm` intact, removed and falsified; the expected loading is the source current or the prescribed load"
+note = "all seven subtypes, with and without a no-load branch, 0.3 % above the rating and 0.1 % above it (inside the 0.2 % acceptance tolerance), with the result's `s`, `s_max` and `cm` intact, removed and falsified; the expected loading is the source current or the prescribed load"
 
 [[limit]]
 name = "Transformer nameplate power (`s_rating`, enforced by the OPF, reported by the power flow)"
@@ -3202,7 +3202,7 @@ test = "test/transformer_rating_check_opf_tests.jl"
 testsets = [
   "Transformer ratings are checked against the case",
 ]
-note = "each subtype with an `s_rating` share, 0.3 % and 0.1 % above it, with the result's `s`, `s_max` and `cm` intact, removed and falsified; the expected coil power is the source's or the prescribed load's"
+note = "each subtype with an `s_rating` share, with and without a no-load branch, 0.3 % and 0.1 % above it, with the result's `s`, `s_max` and `cm` intact, removed and falsified; the expected coil power is the source's or the prescribed load's"
 
 [[limit]]
 name = "n-winding per-winding power (`s_max`)"
