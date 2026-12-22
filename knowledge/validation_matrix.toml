@@ -885,6 +885,13 @@ observable = "residual of each page equation"
 unit = "V, A"
 threshold = "1e-8 relative; 1e-7 relative to the terminal current for current balance"
 
+[[row.evidence.check]]
+test = "test/nwinding_tests.jl"
+testsets = ["n_winding — complete couplings against the star circuit and the Ybus"]
+observable = "complex voltages of both secondaries of a loaded single-phase three-winding unit against its star-equivalent circuit, solved in the test by fixed-point iteration, for X23 = 4 % and for X23 stated as zero, in the OPF and the power flow, in SI and per unit"
+unit = "V"
+threshold = "1e-6 relative"
+
 [[row.evidence]]
 kind = "opendss"
 note = "Three and four windings, with and without a delta winding, solid and impedance-grounded neutral, balanced and unbalanced loading, in SI and per unit. A unit with unequal winding ratings agrees with OpenDSS at primitive-admittance level and in node voltages."

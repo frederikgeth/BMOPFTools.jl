@@ -374,3 +374,179 @@ if _HAS_JUMP_IPOPT
     end
 
 end
+
+# Coupling validation: `x_sc` key set and `delta_roll`, shared by the Ybus
+# builders and the OPF / power-flow build (`_check_nw_couplings`).
+
+# 11 kV / 240 V / 240 V, 100 kVA single-phase unit, X12 = X13 = 6 % and
+# X23 = 4 % on winding 1's base, no resistance, both secondaries loaded.
+const _NWC_ZBASE = 11000.0^2 / 100e3
+# Ipopt's default tolerance is 1e-8; the largest error measured, in SI and per
+# unit, is 1.1e-9 relative. The margin allows for other platforms.
+const _NWC_SOLVE_RTOL = 1e-6
+# A voltage error is divided by the 2 % leakage before it reaches a power.
+const _NWC_POWER_RTOL = 1e-4
+const _NWC_LOADS = (40e3 + 10e3im, 20e3 + 5e3im)
+function _nwc_net()
+    bus() = Dict{String,Any}("terminal_names" => ["a", "n"], "perfectly_grounded_terminals" => ["n"])
+    w(b, v) = Dict{String,Any}("bus" => b, "terminal_map" => ["a", "n"],
+        "configuration" => "WYE", "v_nom" => v, "r_winding" => 0.0)
+    ld(b, s) = Dict{String,Any}("bus" => b, "terminal_map" => ["a", "n"],
+        "configuration" => "SINGLE_PHASE", "p_nom" => [real(s)], "q_nom" => [imag(s)])
+    Dict{String,Any}(
+        "bus" => Dict{String,Any}(b => bus() for b in ("b1", "b2", "b3")),
+        "voltage_source" => Dict{String,Any}("s" => Dict{String,Any}("bus" => "b1",
+            "terminal_map" => ["a"], "v_magnitude" => [11000.0], "v_angle" => [0.0], "cost" => [1.0])),
+        "load" => Dict{String,Any}("l2" => ld("b2", _NWC_LOADS[1]), "l3" => ld("b3", _NWC_LOADS[2])),
+        "transformer" => Dict{String,Any}("n_winding" => Dict{String,Any}("t1" => Dict{String,Any}(
+            "s_rating" => 100e3,
+            "windings" => Any[w("b1", 11000.0), w("b2", 240.0), w("b3", 240.0)],
+            "x_sc" => Dict{String,Any}("1_2" => 0.06 * _NWC_ZBASE, "1_3" => 0.06 * _NWC_ZBASE,
+                                       "2_3" => 0.04 * _NWC_ZBASE)))))
+end
+
+# 11 kV delta / 400 V wye, 4 %, lightly loaded: the winding whose rotation is checked.
+function _nwc_delta_net(roll)
+    net = Dict{String,Any}(
+        "bus" => Dict{String,Any}(
+            "hv" => Dict{String,Any}("terminal_names" => ["a", "b", "c"]),
+            "lv" => Dict{String,Any}("terminal_names" => ["a", "b", "c", "n"],
+                "perfectly_grounded_terminals" => ["n"])),
+        "voltage_source" => Dict{String,Any}("s" => Dict{String,Any}("bus" => "hv",
+            "terminal_map" => ["a", "b", "c"], "v_magnitude" => fill(11000 / sqrt(3), 3),
+            "v_angle" => [0.0, -2pi / 3, 2pi / 3], "cost" => ones(3))),
+        "load" => Dict{String,Any}("l" => Dict{String,Any}("bus" => "lv",
+            "terminal_map" => ["a", "b", "c", "n"], "configuration" => "WYE",
+            "p_nom" => fill(1000.0, 3), "q_nom" => zeros(3))),
+        "transformer" => Dict{String,Any}("n_winding" => Dict{String,Any}("t1" => Dict{String,Any}(
+            "s_rating" => 100e3, "x_sc" => Dict{String,Any}("1_2" => 0.04 * 3 * _NWC_ZBASE),
+            "windings" => Any[
+                Dict{String,Any}("bus" => "hv", "terminal_map" => ["a", "b", "c"],
+                    "configuration" => "DELTA", "v_nom" => 11000.0),
+                Dict{String,Any}("bus" => "lv", "terminal_map" => ["a", "b", "c", "n"],
+                    "configuration" => "WYE", "v_nom" => 400 / sqrt(3))]))))
+    roll === missing || (_nwc_unit(net)["windings"][1]["delta_roll"] = roll)
+    net
+end
+_nwc_unit(net) = net["transformer"]["n_winding"]["t1"]
+_nwc_set_xsc!(net, x) = (_nwc_unit(net)["x_sc"] = x; net)
+_nwc_edit(f) = (net = _nwc_net(); f(_nwc_unit(net)["x_sc"]); net)
+
+# label => (network, text the error must contain besides the transformer id).
+_nwc_refused() = [
+    "missing pair" => (_nwc_edit(x -> delete!(x, "2_3")), "\"2_3\""),
+    "reversed key" => (_nwc_edit(x -> (x["2_1"] = pop!(x, "1_2"))), "\"2_1\""),
+    "other separator" => (_nwc_edit(x -> (x["1-2"] = pop!(x, "1_2"))), "\"1-2\""),
+    "reversed key beside the pair" => (_nwc_edit(x -> (x["2_1"] = x["1_2"])), "\"2_1\""),
+    "pair of an absent winding" => (_nwc_edit(x -> (x["1_4"] = 1.0)), "\"1_4\""),
+    "empty x_sc" => (_nwc_edit(empty!), "\"1_2\", \"1_3\", \"2_3\""),
+    "absent x_sc" => ((net = _nwc_net(); delete!(_nwc_unit(net), "x_sc"); net), "x_sc"),
+    "null x_sc" => (_nwc_set_xsc!(_nwc_net(), nothing), "x_sc"),
+    "null reactance" => (_nwc_edit(x -> (x["2_3"] = nothing)), "\"2_3\""),
+    "non-finite reactance" => (_nwc_edit(x -> (x["2_3"] = NaN)), "\"2_3\""),
+    ("delta_roll $(repr(r))" => (_nwc_delta_net(r), "delta_roll") for r in (0, 2, -2, true, 1.5, "1"))...,
+    # Normalization places the no-load shunt on the delta coils, so it reads the
+    # rotation too; the check must come first.
+    "delta_roll 1.5 with a no-load shunt" => ((net = _nwc_delta_net(1.5);
+        _nwc_unit(net)["no_load_shunt"] = Dict{String,Any}("winding" => 1, "g" => 1e-6, "b" => 0.0);
+        net), "delta_roll"),
+]
+_nwc_accepted() = [
+    "complete" => _nwc_net(),
+    "explicit zero pair" => _nwc_edit(x -> (x["2_3"] = 0.0)),
+    "all pairs explicitly zero" => _nwc_edit(x -> map!(zero, values(x))),
+    ("delta_roll $r" => _nwc_delta_net(r) for r in (missing, 1, -1))...,
+    # A two-terminal winding is one coil, so its rotation is not read.
+    "unused delta_roll" => (net = _nwc_net(); _nwc_unit(net)["windings"][2]["delta_roll"] = 0; net),
+]
+# The message of the ArgumentError `f` throws; `nothing` if it returns.
+function _nwc_refusal(f)
+    try f(); nothing catch e; e isa ArgumentError ? e.msg : rethrow() end
+end
+
+@testset "n_winding — unstated couplings are refused by the Ybus builders" begin
+    for (label, (net, text)) in _nwc_refused()
+        @testset "$label" begin
+            # Also after a JSON round trip; NaN has no JSON form.
+            nets = label == "non-finite reactance" ? (net,) :
+                (net, B.JSON3.read(B.JSON3.write(net), Dict{String,Any}))
+            for n in nets, build in (ybus_augmented, ybus_passive)
+                msg = _nwc_refusal(() -> build(n))
+                @test msg !== nothing && occursin("'t1'", msg) && occursin(text, msg)
+            end
+            @test_throws ArgumentError B.nwinding_yprim(_nwc_unit(net); shunt_only=true)
+        end
+    end
+    for (label, net) in _nwc_accepted()
+        @testset "$label" begin
+            @test ybus_augmented(net) isa Any
+        end
+    end
+end
+
+@testset "n_winding — an incomplete x_sc is a finding in analyze, not an error" begin
+    for (label, (net, _)) in _nwc_refused()
+        label in ("missing pair", "reversed key", "other separator", "empty x_sc", "absent x_sc") || continue
+        @testset "$label" begin
+            found = analyze(net).findings
+            @test any(f -> f.code == "E.COMP.MISSING_REQUIRED" && f.component_id == "t1", found)
+        end
+    end
+end
+
+if _HAS_JUMP_IPOPT
+    @testset "n_winding — unstated couplings are refused by the solves" begin
+        for (label, (net, text)) in _nwc_refused()
+            @testset "$label" begin
+                before = deepcopy(net)
+                for per_unit in (false, true), solve in (solve_opf, solve_pf)
+                    msg = _nwc_refusal(() -> solve(net; per_unit))
+                    @test msg !== nothing && occursin("'t1'", msg) && occursin(text, msg)
+                end
+                @test isequal(net, before)
+            end
+        end
+        for (label, net) in _nwc_accepted()
+            @testset "$label" begin
+                @test build_opf_model(net) isa Any
+            end
+        end
+    end
+
+    @testset "n_winding — complete couplings against the star circuit and the Ybus" begin
+        # Oracle: the textbook three-winding star, solved here by fixed-point
+        # iteration. X1 = (X12+X13−X23)/2 = 4 %, X2 = X3 = 2 %; volts and ohms
+        # on winding 1. With X23 = 0 the arms are 6 %, 0, 0, so the two
+        # secondaries share one voltage, which is what an explicit zero states.
+        N = 240.0 / 11000.0
+        star(x1, x2, x3) = let v2 = 11000.0 + 0im, v3 = 11000.0 + 0im
+            for _ in 1:200
+                i2, i3 = conj(_NWC_LOADS[1] / v2), conj(_NWC_LOADS[2] / v3)
+                node = 11000.0 - im * x1 * _NWC_ZBASE * (i2 + i3)
+                v2, v3 = node - im * x2 * _NWC_ZBASE * i2, node - im * x3 * _NWC_ZBASE * i3
+            end
+            (v2 * N, v3 * N)
+        end
+        for (x23, arms) in ((0.04, (0.04, 0.02, 0.02)), (0.0, (0.06, 0.0, 0.0)))
+            net = _nwc_edit(x -> (x["2_3"] = x23 * _NWC_ZBASE))
+            v2, v3 = star(arms...)
+            for per_unit in (false, true), solve in (solve_opf, solve_pf)
+                res = solve(net; per_unit)
+                @test res["termination_status"] in SOLVED_STATUSES
+                volt(b) = res["bus"][b]["a"]["vr"] + im * res["bus"][b]["a"]["vi"]
+                @test volt("b2") ≈ v2 rtol=_NWC_SOLVE_RTOL
+                @test volt("b3") ≈ v3 rtol=_NWC_SOLVE_RTOL
+                iszero(x23) && continue
+                # The solved voltages satisfy I = Y V of the passive Ybus.
+                r = ybus_passive(net)
+                V = zeros(ComplexF64, length(r.nodes))
+                for b in ("b1", "b2", "b3"); V[r.index[(b, "a")]] = volt(b); end
+                inj = r.Y * V
+                for (b, s) in zip(("b2", "b3"), _NWC_LOADS)
+                    i = r.index[(b, "a")]
+                    @test V[i] * conj(inj[i]) ≈ -s rtol=_NWC_POWER_RTOL
+                end
+            end
+        end
+    end
+end
