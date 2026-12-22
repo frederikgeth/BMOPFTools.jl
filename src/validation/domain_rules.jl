@@ -653,7 +653,8 @@ Warn when a voltage source's fixed `v_magnitude` sits within
 source bus or on a same-voltage-base neighbor (reachable via lines/switches;
 transformers change the base and are not crossed). A fixed source voltage hard
 against a phase bound leaves the OPF no headroom and is a common cause of
-infeasibility.
+infeasibility. Setpoints and bounds are matched by terminal label, through the
+branch's terminal maps for a neighbor; neutral terminals are not compared.
 """
 function _check_source_voltage_margin(net, findings, thresh, n_checks)
     margin_frac = Float64(get(thresh, "source_v_margin_frac", 0.05))
@@ -661,49 +662,60 @@ function _check_source_voltage_margin(net, findings, thresh, n_checks)
     sources = get(net, "voltage_source", Dict())
     isempty(sources) && return
 
-    # Same-base adjacency: lines and switches preserve the voltage base.
-    adj = Dict{String,Vector{String}}()
+    # The bands are per phase terminal; without usable roles (a malformed
+    # declaration, reported by the conventions check) they cannot be matched.
+    roles = _terminal_roles_or_nothing(net)
+    roles === nothing && return
+
+    # Same-base adjacency: lines and switches preserve the voltage base. Each
+    # entry keeps the branch's conductor pairs (near terminal, far terminal),
+    # because the two ends may name or order their terminals differently.
+    adj = Dict{String,Vector{Tuple{String,Vector{Tuple{String,String}}}}}()
     for key in ("line", "switch")
         for (_, br) in get(net, key, Dict())
             br isa Dict || continue
             bf = get(br, "bus_from", ""); bt = get(br, "bus_to", "")
             (isempty(bf) || isempty(bt)) && continue
-            push!(get!(adj, bf, String[]), bt)
-            push!(get!(adj, bt, String[]), bf)
+            pairs = collect(zip(_terminal_list(get(br, "terminal_map_from", nothing)),
+                                _terminal_list(get(br, "terminal_map_to", nothing))))
+            push!(get!(adj, bf, []), (bt, pairs))
+            push!(get!(adj, bt, []), (bf, [(t, f) for (f, t) in pairs]))
         end
     end
 
-    _as_vec(x) = x === nothing ? Float64[] :
-                 (x isa AbstractVector ? Float64.(x) : [Float64(x)])
-
     for (sid, vs) in sources
         vs isa Dict || continue
-        vmag = _as_vec(get(vs, "v_magnitude", nothing))
-        isempty(vmag) && continue
         src_bus = get(vs, "bus", "")
         isempty(src_bus) && continue
+        source_bus = get(buses, src_bus, nothing)
+        source_bus isa Dict || continue
+        setpoints, _ = _source_phase_setpoints(vs, source_bus, roles)
+        isempty(setpoints) && continue
         n_checks[] += 1
 
         # Source bus plus its same-base neighbors (one hop is enough to cover
         # "the next bus"; lines/switches share the base so bounds are comparable).
-        check_buses = String[src_bus]
-        append!(check_buses, get(adj, src_bus, String[]))
+        checks = [(src_bus, [(r.terminal, r.vm) for r in setpoints])]
+        for (nb, pairs) in get(adj, src_bus, [])
+            push!(checks, (nb, [(far, r.vm) for r in setpoints
+                                for (near, far) in pairs if near == r.terminal]))
+        end
 
         flagged = false
-        for bid in unique(check_buses)
+        for (bid, reached) in checks
             flagged && break
             bus = get(buses, bid, nothing)
             bus isa Dict || continue
-            vmin = _as_vec(get(bus, "v_min", nothing))
-            vmax = _as_vec(get(bus, "v_max", nothing))
-            (isempty(vmin) || isempty(vmax)) && continue
-            np = min(length(vmag), length(vmin), length(vmax))
-            for k in 1:np
-                lo = vmin[k]; hi = vmax[k]
+            vmin, _ = _bus_phase_limit(bus, roles, "v_min")
+            vmax, _ = _bus_phase_limit(bus, roles, "v_max")
+            phases = _sequence_phase_terminals(roles, bus)
+            for (terminal, v) in reached
+                haskey(vmin, terminal) && haskey(vmax, terminal) || continue
+                k = findfirst(==(terminal), phases)
+                lo = vmin[terminal]; hi = vmax[terminal]
                 band = hi - lo
                 band > 0 || continue
                 margin = margin_frac * band
-                v = vmag[k]
                 near_lo = v <= lo + margin
                 near_hi = v >= hi - margin
                 if near_lo || near_hi
@@ -714,12 +726,13 @@ function _check_source_voltage_margin(net, findings, thresh, n_checks)
                     push!(findings, Finding(WARNING, "W.DOM.SOURCE_V_NEAR_BOUND",
                         :domain_rules, :voltage_source, sid,
                         "Voltage source '$sid' magnitude $(round(v, digits=1)) V " *
-                        "(phase $k) is within $(round(margin_frac*100, digits=1)) % " *
+                        "(terminal '$terminal') is within $(round(margin_frac*100, digits=1)) % " *
                         "of the $side voltage bound " *
                         "$(round(bound, digits=1)) V on $where — little OPF " *
                         "headroom; risk of infeasibility.",
                         Dict{String,Any}("v_magnitude" => v, "bus" => bid,
-                            "phase" => k, "side" => side, "bound" => bound,
+                            "terminal" => terminal, "phase" => k,
+                            "side" => side, "bound" => bound,
                             "band" => band)))
                     flagged = true   # one warning per source
                     break

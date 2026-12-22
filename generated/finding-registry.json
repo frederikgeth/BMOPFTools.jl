@@ -595,7 +595,7 @@
       "namespace": "PRE",
       "catalogue_section": "PRE",
       "section_title": "infeasibility pre-flight",
-      "meaning": "A voltage source setpoint (`v_magnitude`) falls outside the bus's declared `v_min`/`v_max`. The source pins that voltage as a hard equality in the OPF, so the bound is trivially violated before the solver starts — a guaranteed infeasibility. Common cause: `v_magnitude` set in kV while bounds are in V, or an augmented bound tighter than the actual supply voltage.",
+      "meaning": "A voltage source fixes a phase terminal at a magnitude (`v_magnitude`) outside that terminal's `v_min`/`v_max` on its bus. Both are magnitudes to earth and are matched by terminal label, whatever the order of the source's `terminal_map`; neutral and protective-earth terminals have no `v_min`/`v_max` entry and are not compared. The OPF does not apply the bus bound at a terminal the source fixes, so this does not make the OPF infeasible by itself, but every solution is outside the declared band there. `detail` holds `source`, `bus`, `terminal`, `phase` (the position of the terminal's entry in `v_min`/`v_max`), `vm`, `v_min` and `v_max`. A setpoint or bound that cannot be assigned to a terminal, such as a bound of the wrong length (`W.INT.DIM_MISMATCH`), is listed under `unassessed` in `results[:preflight][\"source_setpoints\"]`. Common cause: `v_magnitude` set in kV while bounds are in V, or an augmented bound tighter than the actual supply voltage.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -915,7 +915,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "A voltage source's fixed `v_magnitude` sits within `domain_rules.source_v_margin_frac` (default 5 %) of the `v_max − v_min` band from either bound, on its own bus or a same-voltage-base neighbor (reachable via lines/switches; transformers are not crossed). The source pins that voltage as a hard equality, so little headroom remains and the OPF risks infeasibility. The stricter sibling `W.PRE.SOURCE_VOLTAGE_OOB` fires when the setpoint is already *outside* the bounds; this one warns before it crosses.",
+      "meaning": "A voltage source's fixed `v_magnitude` sits within `domain_rules.source_v_margin_frac` (default 5 %) of the `v_max − v_min` band from either bound, on its own bus or a same-voltage-base neighbor (reachable via lines/switches; transformers are not crossed). Setpoints and bounds are matched by terminal label, through the branch's terminal maps for a neighbor, and neutral terminals are not compared. `detail` names the `terminal` on the reported `bus` and its `phase`, the position of its entry in `v_min`/`v_max`. The source pins that voltage as a hard equality, so little headroom remains and the OPF risks infeasibility. The stricter sibling `W.PRE.SOURCE_VOLTAGE_OOB` fires when the setpoint is already *outside* the bounds; this one warns before it crosses.",
       "contract_id": null,
       "knowledge_ids": []
     },

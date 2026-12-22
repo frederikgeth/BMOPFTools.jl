@@ -197,6 +197,68 @@ function _check_device_dimensions!(net, findings)
     count_issues
 end
 
+# `v_min`/`v_max` bound the magnitude to earth of each PHASE terminal of a bus.
+# Entry k belongs to the k-th phase terminal in `terminal_names` order; neutral
+# and protective-earth terminals have no entry. A source's `v_magnitude` is also
+# a magnitude to earth, but follows the source's own `terminal_map`. The two
+# helpers below bring both onto bus terminal labels, so they are never compared
+# by array position.
+
+"""
+    _bus_phase_limit(bus, roles, field) -> (values, reason)
+
+The `field` (`"v_min"` or `"v_max"`) entry of each phase terminal of `bus`, as a
+`Dict` from terminal label to value. `values` is empty when the field is absent.
+A scalar applies to every phase terminal. A vector whose length is not the
+phase count, which the OPF build refuses and `W.INT.DIM_MISMATCH` reports,
+cannot be assigned to terminals: `values` is then empty and `reason` says why.
+"""
+function _bus_phase_limit(bus, roles, field)
+    v = get(bus, field, nothing)
+    none = Dict{String,Float64}()
+    v === nothing && return none, nothing
+    phases = _sequence_phase_terminals(roles, bus)
+    _index_number(v) && return Dict(t => Float64(v) for t in phases), nothing
+    _index_numbers(v) || return none, "$(field)_not_numeric"
+    length(v) == length(phases) || return none, "$(field)_length_mismatch"
+    return Dict(t => Float64(x) for (t, x) in zip(phases, v)), nothing
+end
+
+"""
+    _source_phase_setpoints(vs, bus, roles) -> (rows, reasons)
+
+The phase-terminal setpoints of voltage source `vs` on its `bus`: `(phase,
+terminal, vm)` rows, where `phase` is the terminal's position among the phase
+terminals of the bus (the index of its `v_min`/`v_max` entry). Rows follow the
+bus order, so they do not depend on the order of the source's map. Neutral and
+earth entries are left out. `reasons` names what kept a setpoint from being
+assigned to a bus terminal.
+"""
+function _source_phase_setpoints(vs, bus, roles)
+    rows = @NamedTuple{phase::Int, terminal::String, vm::Float64}[]
+    vm = get(vs, "v_magnitude", nothing)
+    vm === nothing && return rows, String[]
+    vms = _index_number(vm) ? [vm] : vm
+    _index_numbers(vms) || return rows, ["v_magnitude_not_numeric"]
+    isempty(vms) && return rows, String[]
+    tm = get(vs, "terminal_map", nothing)
+    _index_strings(tm) && !isempty(tm) || return rows, ["terminal_map_missing_or_malformed"]
+    names = get(bus, "terminal_names", nothing)
+    _index_strings(names) || return rows, ["bus_terminal_names_missing_or_malformed"]
+    reasons = String[]
+    length(vms) > length(tm) && push!(reasons, "v_magnitude_longer_than_terminal_map")
+    all(in(names), tm) || push!(reasons, "terminal_not_on_bus")
+    phases = _sequence_phase_terminals(roles, bus)
+    for (t, x) in zip(tm, vms)
+        k = findfirst(==(t), phases)
+        # A second neutral-role terminal counts in the phase order, as in the
+        # OPF builder, but is not a phase.
+        (k === nothing || t in roles.neutral) && continue
+        push!(rows, (phase=k, terminal=String(t), vm=Float64(x)))
+    end
+    return sort!(rows; by=r -> r.phase), reasons
+end
+
 # Existing load-model Finding classes retain ownership of coefficient shapes.
 function _check_load_index_fields!(net,id,load,findings; ctx=_device_index_context(net,"load",id,load))
     ctx.n===nothing && return false

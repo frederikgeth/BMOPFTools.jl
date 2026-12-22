@@ -164,13 +164,22 @@ end
 
 function _check_source_setpoints(net::Dict{String,Any},
                                   findings::Vector{Finding})::Dict{String,Any}
-    # Voltage source v_magnitude values are pinned as hard equality constraints
-    # in the OPF. If they fall outside a bus's declared v_min/v_max the bound
-    # is trivially violated before the solver starts — a guaranteed infeasibility.
-    # Also flag sources whose setpoints disagree with each other (multi-terminal
-    # sources with inconsistent magnitudes per phase are unusual but not forbidden).
-    n_oob = 0
+    # The source fixes the voltage to earth of every terminal it maps. The OPF
+    # leaves `v_min`/`v_max` out at source-fixed terminals, so a setpoint outside
+    # the band does not make the model infeasible: it makes the declared band one
+    # that the solution cannot meet at that bus. The band is phase-to-earth and has
+    # one entry per phase terminal, so setpoints are matched to it by terminal
+    # label and the neutral's setpoint is not compared (`_source_phase_setpoints`).
     violations = Dict{String,Any}[]
+    unassessed = Dict{String,Any}[]
+    result(status) = Dict{String,Any}("status" => status,
+        "n_source_oob" => length(violations), "violations" => violations,
+        "n_unassessed" => length(unassessed), "unassessed" => unassessed)
+    # A malformed `terminal_conventions` block is reported by the conventions
+    # check; without usable roles the phase entries cannot be identified.
+    roles = _terminal_roles_or_nothing(net)
+    roles === nothing &&
+        return merge(result("not_assessed"), Dict{String,Any}("reason" => "terminal_roles_unresolved"))
 
     for (sid, vs) in get(net, "voltage_source", Dict())
         vs isa Dict || continue
@@ -178,44 +187,40 @@ function _check_source_setpoints(net::Dict{String,Any},
         bid isa AbstractString || continue
         bus = get(get(net, "bus", Dict()), bid, nothing)
         bus isa Dict || continue
+        get(bus, "v_min", nothing) === nothing && get(bus, "v_max", nothing) === nothing && continue
 
-        vm_arr = get(vs, "v_magnitude", nothing)
-        vm_arr === nothing && continue
-        vms = vm_arr isa AbstractVector ? Float64.(vm_arr) : [Float64(vm_arr)]
-        isempty(vms) && continue
+        rows, reasons = _source_phase_setpoints(vs, bus, roles)
+        lower, lower_reason = _bus_phase_limit(bus, roles, "v_min")
+        upper, upper_reason = _bus_phase_limit(bus, roles, "v_max")
+        for reason in (reasons..., lower_reason, upper_reason)
+            reason === nothing || push!(unassessed, Dict{String,Any}(
+                "source" => sid, "bus" => bid, "reason" => reason))
+        end
 
-        v_min = get(bus, "v_min", nothing)
-        v_max = get(bus, "v_max", nothing)
-        v_min === nothing && v_max === nothing && continue
-
-        # v_min/v_max are per-phase arrays (phase-to-ground); the source phase
-        # index k aligns with the bus phase order. Look up the k-th entry.
-        for (k, vm) in enumerate(vms)
+        for (phase, terminal, vm) in rows
             isfinite(vm) || continue
-            lb = v_min isa AbstractVector ? get(v_min, k, nothing) : v_min
-            ub = v_max isa AbstractVector ? get(v_max, k, nothing) : v_max
-            lo_viol = lb !== nothing && vm < Float64(lb)
-            hi_viol = ub !== nothing && vm > Float64(ub)
-            if lo_viol || hi_viol
-                n_oob += 1
-                bound = lo_viol ? "below v_min=$(Float64(lb)) V" :
-                                  "above v_max=$(Float64(ub)) V"
-                push!(violations, Dict{String,Any}(
-                    "source" => sid, "bus" => bid, "phase" => k,
-                    "vm" => vm, "v_min" => lb, "v_max" => ub))
-                push!(findings, Finding(WARNING, "W.PRE.SOURCE_VOLTAGE_OOB",
-                    :preflight, :voltage_source, sid,
-                    "Voltage source '$sid' phase $k: setpoint vm=$(round(vm; digits=2)) V " *
-                    "is $bound on bus '$bid'. The source pins this voltage as a hard " *
-                    "equality — the bus voltage bound is trivially violated before " *
-                    "the OPF starts.",
-                    Dict{String,Any}("source"=>sid,"bus"=>bid,"phase"=>k,
-                                     "vm"=>vm,"v_min"=>lb,"v_max"=>ub)))
-            end
+            lb = get(lower, terminal, nothing)
+            ub = get(upper, terminal, nothing)
+            lo_viol = lb !== nothing && vm < lb
+            hi_viol = ub !== nothing && vm > ub
+            lo_viol || hi_viol || continue
+            bound = lo_viol ? "below v_min=$lb V" : "above v_max=$ub V"
+            evidence = Dict{String,Any}(
+                "source" => sid, "bus" => bid, "terminal" => terminal,
+                "phase" => phase, "vm" => vm, "v_min" => lb, "v_max" => ub)
+            push!(violations, evidence)
+            push!(findings, Finding(WARNING, "W.PRE.SOURCE_VOLTAGE_OOB",
+                :preflight, :voltage_source, sid,
+                "Voltage source '$sid' fixes terminal '$terminal' of bus '$bid' at " *
+                "$(round(vm; digits=2)) V to earth, which is $bound. The OPF does not " *
+                "apply the bus bound at a terminal the source fixes, so every " *
+                "solution is outside the declared band there. Correct the setpoint " *
+                "or the bound.",
+                copy(evidence)))
         end
     end
 
-    Dict{String,Any}("n_source_oob" => n_oob, "violations" => violations)
+    result("assessed")
 end
 
 function _check_source_bus_generators(net::Dict{String,Any},
