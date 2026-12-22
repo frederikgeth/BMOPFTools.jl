@@ -95,7 +95,8 @@ const _MADNLP_X86_STALL = Sys.islinux() && Sys.ARCH === :x86_64
         ctx = build_opf_model(net)
         print(refused, " ", JuMP.solver_name(ctx.model))
         """
-        output = read(`$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) -e $code`, String)
+        @isdefined(julia_launch) || include("subprocess_helpers.jl")
+        output = read(`$(julia_launch()) -e $code`, String)
         @test strip(output) == "true MadNLP"
     end
 

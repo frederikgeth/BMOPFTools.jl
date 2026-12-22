@@ -32,7 +32,7 @@
 "earth_profile_tests.jl" = 1.1
 "earthing_zone_supply_tests.jl" = 1.6
 "executable_knowledge_tests.jl" = 3.9
-"execution_interface_tests.jl" = 40.8
+"execution_interface_tests.jl" = 45.0
 "finding_coverage_contract_solution_tests.jl" = 2.2
 "finding_coverage_domain_tests.jl" = 2.3
 "finding_coverage_structure_tests.jl" = 1.7
@@ -71,7 +71,7 @@
 "marginal_price_mechanism_tests.jl" = 2.0
 "marginal_price_oracle_tests.jl" = 4.2
 "marginal_price_tests.jl" = 15.4
-"mcp_execution_tests.jl" = 10.5
+"mcp_execution_tests.jl" = 40.0
 "multiperiod_opf_tests.jl" = 31.0
 "neutral_earth_return_tests.jl" = 2.4
 "neutral_kron_tests.jl" = 4.7
