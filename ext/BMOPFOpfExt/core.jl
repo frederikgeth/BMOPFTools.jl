@@ -2901,6 +2901,8 @@ function _prepare_working_net(net::Dict{String,Any}, t_index::Int,
     BMOPFTools._normalize_bmopf!(working)
     # Validate before allocating variables or mutating a supplied JuMP model.
     BMOPFTools._validate_delta_loads(working)
+    # Before scaling: the voltage bases are computed from these values.
+    _validate_transformer_nominal_voltages(working)
 
     policy = _resolve_scaling_policy(per_unit, s_base, scaling_policy)
     # The optional study voltage floor (#562) is fixed in volts on the SI network,
