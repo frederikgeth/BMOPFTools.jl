@@ -131,30 +131,39 @@ function setup_only(ex)
 end
 
 """
-    prune(ex, patterns; exact=false) -> (pruned, selected)
+    prune(ex, patterns; exact=false, units=false, wrap=nothing) -> (pruned, selected)
 
 Remove from `ex` every test set and `include` that matches none of `patterns`.
 `selected` counts the selectable units that were kept. A statement that is
 neither a test set nor an `include` is setup: it is returned unchanged with a
 count of zero, and its container decides whether it survives. An unselected
 test file is replaced by an include of its setup (see [`setup_only`](@ref)).
+
+With `units`, names refer to the units of [`unit_names`](@ref): a test set
+inside an unselected unit is not matched, even if its name is.
+
+With `wrap`, each selected test set or `include` is replaced by
+`wrap(name, statement)`, for example to time it.
 """
-function prune(ex, patterns; exact::Bool=false)
+function prune(ex, patterns; exact::Bool=false, units::Bool=false, wrap=nothing)
+    wrapped(name, unit) = wrap === nothing ? unit : wrap(name, unit)
     file = _include_file(ex)
     if file !== nothing
-        return _matches(file, patterns; exact) ? (ex, 1) : (_setup_include(file), 0)
+        return _matches(file, patterns; exact) ? (wrapped(file, ex), 1) : (_setup_include(file), 0)
     end
     ex isa Expr || return (ex, 0)
     if _is_macro(ex, Symbol("@testset"))
-        _matches(_testset_name(ex), patterns; exact) && return (ex, 1)
-        body, selected = prune(ex.args[end], patterns; exact)
+        name = _testset_name(ex)
+        _matches(name, patterns; exact) && return (wrapped(name, ex), 1)
+        units && !_contains_include(ex) && return (nothing, 0)
+        body, selected = prune(ex.args[end], patterns; exact, units, wrap)
         selected == 0 && return (_include_skeleton(ex.args[end]), 0)
         return (Expr(:macrocall, ex.args[1:end-1]..., body), selected)
     elseif ex.head === :block || ex.head === :toplevel
         kept = Any[]
         total = 0
         for arg in ex.args
-            pruned, selected = prune(arg, patterns; exact)
+            pruned, selected = prune(arg, patterns; exact, units, wrap)
             total += selected
             # Setup statements stay; an unselected test set or include goes.
             pruned === nothing || push!(kept, pruned)
@@ -163,7 +172,7 @@ function prune(ex, patterns; exact::Bool=false)
     elseif ex.head === :&& || ex.head === :||
         # `condition && include("file.jl")`
         _is_selectable(ex.args[end]) || return (ex, 0)
-        pruned, selected = prune(ex.args[end], patterns; exact)
+        pruned, selected = prune(ex.args[end], patterns; exact, units, wrap)
         pruned === nothing && return (nothing, 0)
         return (Expr(ex.head, ex.args[1:end-1]..., pruned), selected)
     elseif ex.head === :if || ex.head === :elseif
@@ -171,7 +180,7 @@ function prune(ex, patterns; exact::Bool=false)
         args = Any[ex.args[1]]
         total = 0
         for branch in ex.args[2:end]
-            pruned, selected = prune(branch, patterns; exact)
+            pruned, selected = prune(branch, patterns; exact, units, wrap)
             total += selected
             push!(args, pruned === nothing ? Expr(:block) : pruned)
         end
@@ -213,6 +222,39 @@ end
 parse_runtests(path::AbstractString=RUNTESTS) =
     Meta.parseall(read(path, String); filename=path)
 
+_contains_include(ex) = _include_file(ex) !== nothing ||
+    (ex isa Expr && any(_contains_include, ex.args))
+
+"""
+    unit_names(ex) -> Vector{String}
+
+The units a suite can be divided into: every included test file, and every
+test set that includes no test file and is not inside another such test set.
+Matching on these names must select each unit once, so a name that
+occurs twice, or is also the name of a test set around other units, is an
+error.
+"""
+function unit_names(ex)
+    units = String[]
+    containers = String[]
+    function visit(ex)
+        file = _include_file(ex)
+        if file !== nothing
+            push!(units, file)
+        elseif _is_macro(ex, Symbol("@testset")) && !_contains_include(ex)
+            push!(units, _testset_name(ex))
+        elseif ex isa Expr
+            _is_macro(ex, Symbol("@testset")) && push!(containers, _testset_name(ex))
+            foreach(visit, ex.args)
+        end
+    end
+    visit(ex)
+    names = lowercase.(vcat(units, unique(containers)))
+    repeated = unique(filter(n -> count(==(n), names) > 1, names))
+    isempty(repeated) || error("test units need distinct names; repeated: ", join(repeated, ", "))
+    return units
+end
+
 """
     unmatched(names; path) -> Vector{String}
 
@@ -225,11 +267,11 @@ function unmatched(names; path::AbstractString=RUNTESTS)
 end
 
 """
-    select(patterns; path, exact=false) -> (statements, selected)
+    select(patterns; path, exact=false, units=false, wrap=nothing) -> (statements, selected)
 
 The top-level statements of `runtests.jl` that a selected run evaluates.
 """
-function select(patterns; path::AbstractString=RUNTESTS, exact::Bool=false)
+function select(patterns; path::AbstractString=RUNTESTS, exact::Bool=false, units::Bool=false, wrap=nothing)
     statements = Any[]
     total = 0
     location = LineNumberNode(1, Symbol(path))
@@ -238,7 +280,7 @@ function select(patterns; path::AbstractString=RUNTESTS, exact::Bool=false)
             location = ex
             continue
         end
-        pruned, selected = prune(ex, patterns; exact)
+        pruned, selected = prune(ex, patterns; exact, units, wrap)
         total += selected
         # Keep the source location so a failure points into runtests.jl.
         pruned === nothing || push!(statements, Expr(:toplevel, location, pruned))

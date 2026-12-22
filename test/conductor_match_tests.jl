@@ -30,7 +30,7 @@ end
 
 _cm_scale(lc, f) = Dict{String,Any}(k => (startswith(k, "R_series_") ? f * v : v) for (k, v) in lc)
 
-function _cm_net()
+function _cmatch_net()
     moon = _cm_linecode("AU-AAC1350-MOON"; temperature = 50.0)
     oak = _cm_linecode("GB-AAAC-AL3-OAK"; temperature = 50.0)
     Dict{String,Any}(
@@ -48,7 +48,7 @@ function _cm_net()
 end
 
 @testset "Standard conductor matching" begin
-    net = _cm_net()
+    net = _cmatch_net()
     m(kind, id; kw...) = match_conductor_type(net, kind, id; region = "AU-QLD", kw...)
 
     @testset "names and resistances" begin

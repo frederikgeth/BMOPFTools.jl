@@ -7,7 +7,7 @@ using Test
 using BMOPFTools
 
 const _HEUR_NET = joinpath(@__DIR__, "data", "profiler_systems", "eu_tn_four_wire.json")
-_codes(fs) = Set(f.code for f in fs)
+_heur_codes(fs) = Set(f.code for f in fs)
 
 @testset "Finding heuristics follow the configuration" begin
     @testset "I.DIV.LOAD_IMBALANCE" begin
@@ -15,7 +15,7 @@ _codes(fs) = Set(f.code for f in fs)
         # magnitude of 5000 W = 0.08, below the default 0.20.
         net = parse_bmopf(_HEUR_NET)
         f = Finding[]; diversity_analysis(net, f)
-        @test !("I.DIV.LOAD_IMBALANCE" in _codes(f))
+        @test !("I.DIV.LOAD_IMBALANCE" in _heur_codes(f))
         cfg = load_config(); cfg["diversity"]["load_imbalance_frac"] = 0.05
         f = Finding[]; diversity_analysis(net, f; config=cfg)
         @test any(x -> x.code == "I.DIV.LOAD_IMBALANCE" && x.component_id == "shop", f)
@@ -29,13 +29,13 @@ _codes(fs) = Set(f.code for f in fs)
             l["q_nom"] = [p * tan(acos(0.9)) for p in l["p_nom"]]
         end
         f = Finding[]; diversity_analysis(net, f)
-        @test !("I.DIV.LOAD_PF_DSS_DEFAULT" in _codes(f))
+        @test !("I.DIV.LOAD_PF_DSS_DEFAULT" in _heur_codes(f))
         cfg = load_config(); cfg["provenance"]["dss_defaults"]["pf"] = 0.9
         f = Finding[]; diversity_analysis(net, f; config=cfg)
-        @test "I.DIV.LOAD_PF_DSS_DEFAULT" in _codes(f)
+        @test "I.DIV.LOAD_PF_DSS_DEFAULT" in _heur_codes(f)
         cfg = load_config(); cfg["diversity"]["load_pf_default_window"] = 0.03
         f = Finding[]; diversity_analysis(net, f; config=cfg)
-        @test "I.DIV.LOAD_PF_DSS_DEFAULT" in _codes(f)
+        @test "I.DIV.LOAD_PF_DSS_DEFAULT" in _heur_codes(f)
     end
 
     @testset "W.INT.LOW_IMPEDANCE_LINE" begin
@@ -44,7 +44,7 @@ _codes(fs) = Set(f.code for f in fs)
         # 120 m line (impedance ∝ length) is below 0.9 × median(120, 150) = 121.5.
         net = parse_bmopf(_HEUR_NET)
         f = Finding[]; integrity_check(net, f)
-        @test !("W.INT.LOW_IMPEDANCE_LINE" in _codes(f))
+        @test !("W.INT.LOW_IMPEDANCE_LINE" in _heur_codes(f))
         cfg = load_config()
         cfg["integrity"]["low_impedance_min_lines"] = 2
         cfg["integrity"]["low_impedance_rel_median"] = 0.9
@@ -71,7 +71,7 @@ _codes(fs) = Set(f.code for f in fs)
         net = parse_bmopf(_HEUR_NET)
         cfg = load_config(); cfg["diversity"]["load_imbalance_frac"] = 0.05
         report = analyze(net; config=cfg)
-        @test "I.DIV.LOAD_IMBALANCE" in _codes(report.findings)
+        @test "I.DIV.LOAD_IMBALANCE" in _heur_codes(report.findings)
         @test report.results[:config]["overrides"] == Dict{String,Any}("diversity.load_imbalance_frac" => 0.05)
     end
 
@@ -104,7 +104,7 @@ _codes(fs) = Set(f.code for f in fs)
         r_bad = provenance_analysis(net, f_bad; config=c)
         r_def = provenance_analysis(net, f_def)
         @test r_bad["opendss_defaults"] == r_def["opendss_defaults"]
-        @test _codes(f_bad) == _codes(f_def)
+        @test _heur_codes(f_bad) == _heur_codes(f_def)
     end
 
     @testset "partial sections fall back to the packaged defaults" begin
