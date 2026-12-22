@@ -46,15 +46,16 @@ jobs:
           python3 scripts/diagrams/figstyle.py --check
       - run: python3 scripts/check_release_metadata.py
 
+  # One job runs both JuMP versions, so they share the build of the package that
+  # they have in common, and one cache. Each still gets its own new environment.
   installation:
-    name: Fresh installation - ${{ matrix.julia }} - JuMP ${{ matrix.jump }}
+    name: Fresh installation - ${{ matrix.julia }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         julia: ['1.10', '1']
-        jump: ['1.29.4', 'latest']
     env:
       JULIA_LOAD_PATH: '@:@stdlib'
       JULIA_PKG_PRECOMPILE_AUTO: '0'
@@ -66,7 +67,13 @@ jobs:
       - uses: julia-actions/cache@v3
         with:
           save-always: 'false'
-      - run: julia --startup-file=no test/fresh_install.jl '${{ matrix.jump }}'
+      # Latest first: JuMP 1.29.4 downgrades other dependencies, and its build
+      # would replace the one that both versions start from.
+      - name: JuMP latest
+        run: julia --startup-file=no test/fresh_install.jl latest
+      - name: JuMP 1.29.4
+        if: ${{ !cancelled() }}   # report both versions when the first fails
+        run: julia --startup-file=no test/fresh_install.jl 1.29.4
 
   test:
     env:
@@ -117,11 +124,14 @@ jobs:
           julia --color=yes --project=test -e 'using Pkg; Pkg.develop(path="."); Pkg.instantiate()'
           julia --color=yes --project=test --startup-file=no test/run_selected.jl opf_review_opendss
 
-  diffopt-integration:
+  # Suites that need their own environment. They run one after another in one
+  # job, which takes one runner and one cache instead of three. A failing suite
+  # does not stop the next.
+  integration:
     if: "!contains(github.event.head_commit.message, 'skip ci')"
-    name: DiffOpt integration - Julia latest
+    name: Integration environments - Julia latest
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
@@ -130,52 +140,22 @@ jobs:
       - uses: julia-actions/cache@v3
         with:
           save-always: 'false'
-      - name: Instantiate isolated DiffOpt test environment
-        run: >-
-          julia --project=test/diffopt -e
-          'using Pkg; Pkg.develop(PackageSpec(path=pwd())); Pkg.instantiate()'
-      - name: Run DiffOpt integration tests
-        run: julia --color=yes --project=test/diffopt test/diffopt/runtests.jl
-
-  examodels-engine:
-    if: "!contains(github.event.head_commit.message, 'skip ci')"
-    name: ExaModels engine - Julia latest
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: julia-actions/setup-julia@v3
-        with:
-          version: '1'
-      - uses: julia-actions/cache@v3
-        with:
-          save-always: 'false'
-      - name: Instantiate isolated ExaModels test environment
-        run: >-
-          julia --project=test/examodels -e
-          'using Pkg; Pkg.develop(PackageSpec(path=pwd())); Pkg.instantiate()'
-      - name: Run ExaModels engine tests
-        run: julia --color=yes --project=test/examodels test/examodels/runtests.jl
-
-  downstream-extension:
-    if: "!contains(github.event.head_commit.message, 'skip ci')"
-    name: Downstream extension package - Julia latest
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: julia-actions/setup-julia@v3
-        with:
-          version: '1'
-      - uses: julia-actions/cache@v3
-        with:
-          save-always: 'false'
-      - name: Instantiate downstream-package test environment
-        run: >-
-          julia --project=test/downstream -e
-          'using Pkg; Pkg.develop([
-          PackageSpec(path=pwd()),
-          PackageSpec(path=joinpath(pwd(), "test", "fixtures", "MockOpfExtension"))]);
-          Pkg.instantiate()'
-      - name: Run downstream-package integration tests
-        run: julia --color=yes --project=test/downstream test/downstream/runtests.jl
+      - name: Downstream extension package
+        run: |
+          julia --project=test/downstream -e '
+            using Pkg
+            Pkg.develop([
+                PackageSpec(path=pwd()),
+                PackageSpec(path=joinpath(pwd(), "test", "fixtures", "MockOpfExtension"))])
+            Pkg.instantiate()'
+          julia --color=yes --project=test/downstream test/downstream/runtests.jl
+      - name: DiffOpt integration
+        if: ${{ !cancelled() }}
+        run: |
+          julia --project=test/diffopt -e 'using Pkg; Pkg.develop(PackageSpec(path=pwd())); Pkg.instantiate()'
+          julia --color=yes --project=test/diffopt test/diffopt/runtests.jl
+      - name: ExaModels engine
+        if: ${{ !cancelled() }}
+        run: |
+          julia --project=test/examodels -e 'using Pkg; Pkg.develop(PackageSpec(path=pwd())); Pkg.instantiate()'
+          julia --color=yes --project=test/examodels test/examodels/runtests.jl
