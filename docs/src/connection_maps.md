@@ -75,7 +75,8 @@ comparison possible.
   reduced-phase or implicit-reference winding. For example, an `n_winding`
   wye without an explicit neutral raises `W.SPEC.XFMR_TMAP_ARITY`.
 - The native `n_winding` solver accepts only the phase labels `a`, `b`, `c` and
-  one neutral, `n` or the grounded return `n_ref`, whatever roles are declared. Static role checks treat renamed maps
+  one neutral, `n` or the grounded return `n_ref`, whatever roles are declared.
+  A two-terminal map is one coil and may use any labels. Static role checks treat renamed maps
   equivalently; solver and primitive-admittance support is narrower.
 - Vector-group policy, mesh compatibility and a general earth or
   protective-earth wire model are outside these checks.
