@@ -2913,6 +2913,8 @@ function _prepare_working_net(net::Dict{String,Any}, t_index::Int,
     BMOPFTools._validate_delta_loads(working)
     # Before scaling: the voltage bases are computed from these values.
     _validate_transformer_nominal_voltages(working)
+    # Before scaling: it reduces `x_sc` to the per-unit leakage matrix.
+    _validate_nwinding_couplings(working)
 
     policy = _resolve_scaling_policy(per_unit, s_base, scaling_policy)
     # The optional study voltage floor (#562) is fixed in volts on the SI network,

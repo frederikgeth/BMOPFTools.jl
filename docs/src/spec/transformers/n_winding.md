@@ -21,7 +21,7 @@ An entry under `transformer.n_winding`.
 | Field | Type | Unit | Req. | Description |
 |---|---|:--:|:--:|---|
 | `windings` | object[] | – | ✔ | ordered windings, $n\ge2$; winding 1 is the reference |
-| `x_sc` | object | Ω | ✔ | pairwise short-circuit reactances keyed `"i_j"` ($i<j$), referred to winding 1 |
+| `x_sc` | object | Ω | ✔ | pairwise short-circuit reactances keyed `"i_j"` ($i<j$), referred to winding 1; exactly one entry per pair, with 0 for an ideal coupling |
 | `s_rating` | number | VA | ✔ | transformer nameplate rating; neither an impedance base (impedances are in ohms) nor a limit |
 | `g_no_load`, `b_no_load` | number | S | | no-load admittance **per coil of winding 2**, at its coil voltage |
 | `no_load_shunt` | object | – | | alternative: `{winding, g, b}`, per coil of any winding; see [Foundations §4](index.md#4.-Loss-elements) |
@@ -34,13 +34,19 @@ Each winding:
 | `v_nom` | number | V | ✔ | nominal **coil** voltage: phase-to-neutral for `WYE`, phase-to-phase for `DELTA` |
 | `configuration` | string | – | ✔ | `WYE` or `DELTA` |
 | `r_winding` | number | Ω | | coil resistance on the winding's own coil base |
-| `delta_roll` | number | – | | `DELTA` only: $+1$, coil $k$ spans $(k,k^+)$; $-1$, it spans $(k,k^-)$ |
+| `delta_roll` | integer | – | | `DELTA` only, $+1$ (default) or $-1$: $+1$, coil $k$ spans $(k,k^+)$; $-1$, it spans $(k,k^-)$ |
 | `i_max` | number | A | | limit on each coil current of this winding |
 | `s_max` | number | VA | | apparent-power rating of this winding (all its coils together) |
 
 This subtype has no tap: a tap field on the transformer or on a winding is
 invalid. It has no internal neutral-impedance field either; a winding neutral
 is earthed through the bus or an explicit shunt.
+
+The leakage has no default. An absent or malformed `x_sc`, a missing pair, a
+key that names no pair (such as `"2_1"`) or a `delta_roll` other than $\pm1$ on
+a three-phase `DELTA` winding is refused with an `ArgumentError` by the OPF, the
+power flow and the admittance builders. `analyze` still runs on such a case and
+reports a missing pair as `E.COMP.MISSING_REQUIRED`.
 
 The no-load field is **per coil** here, unlike the two-winding subtypes, where
 it is the sum over the coils (see
