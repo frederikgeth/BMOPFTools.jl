@@ -46,9 +46,8 @@
 #
 # What stays unassessed is counted by reason, never assumed to pass:
 # evidence missing from the result (a voltage, a device, switch or earth
-# current), and rows outside what the checker models (the balance at a
-# transformer whose tap was a decision, a transformer whose windings need an
-# ideal-coupling row, a
+# current), and rows outside what the checker models (a transformer
+# whose windings need an ideal-coupling row, a
 # device geometry it does not know, the whole nodal balance when a custom
 # formulation recorded devices whose currents the result does not carry).
 
@@ -362,9 +361,12 @@ function _nodal_balance_residuals(net, result, findings, tol)
         sub isa AbstractDict || continue
         for (xid, x) in sub
             x isa AbstractDict || continue
+            # A tap that was a decision enters at its reported value, so the
+            # balance tests that value along with the currents.
             rec = _record(xfmr_res, string(xid))
-            free_tap = haskey(rec, "tap") || haskey(rec, "tap_ratio")
+            tap_reason = nothing
             prim = try
+                x, tap_reason = _xfmr_at_solved_tap(x isa Dict{String,Any} ? x : Dict{String,Any}(x), subtype, rec)
                 subtype == "n_winding" ? nwinding_yprim(x; cutoffs) :
                     transformer_yprim(x, subtype; cutoffs, neutral_labels=xlabels)
             catch err
@@ -383,8 +385,8 @@ function _nodal_balance_residuals(net, result, findings, tol)
             end
             xnodes, Y = prim
             isempty(xnodes) && continue
-            if free_tap
-                foreach(node -> block!(node, "transformer_tap_is_a_decision"), xnodes)
+            if tap_reason !== nothing
+                foreach(node -> block!(node, tap_reason), xnodes)
                 continue
             end
             _scatter!(I, J, S, xnodes, Y, idx)

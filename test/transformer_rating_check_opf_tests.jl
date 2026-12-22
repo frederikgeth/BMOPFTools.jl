@@ -150,12 +150,17 @@ _trc_outcome(rep, id) = only(c for c in rep.results[:solution]["checks"] if c["i
         r = _trc_solve(net)
         relabel(r) = (q = deepcopy(r); q["transformer"]["tx"] = q["transformer"]["t1"]; q)
         loose(f) = (q = f(relabel(r)); q["transformer"]["t1"] = pop!(q["transformer"], "tx"); q)
-        baseline = [f.detail["winding"] for f in _trc_findings(profile_solution(net, r), "E.SOL.THERMAL_VIOLATION")]
-        @test !isempty(baseline)
-        for point in (loose(_trc_strip), loose(_trc_tamper))
+        # Each wye coil feeds one phase-to-neutral load and one phase-to-neutral
+        # branch of the core shunt the import places on the same bus.
+        core = only(sh for sh in values(net["shunt"]) if length(sh["terminal_map"]) == 4)
+        y = complex(core["G_1_1"], core["B_1_1"])
+        supplied(k) = abs(complex(net["load"]["ld$k"]["p_nom"][1], net["load"]["ld$k"]["q_nom"][1]) +
+                          conj(y) * _trc_volt(r, "lv", core["terminal_map"][parse(Int, k)], "n")^2)
+        for point in (r, loose(_trc_strip), loose(_trc_tamper))
             rep = profile_solution(net, point)
             found = _trc_findings(rep, "E.SOL.THERMAL_VIOLATION")
-            @test [f.detail["winding"] for f in found] == baseline
+            @test sort([f.detail["winding"] for f in found]) == ["1", "2", "3"]
+            @test all(f -> isapprox(f.detail["s"], supplied(f.detail["winding"]); rtol = TRC_ORACLE_RTOL), found)
             @test all(f -> f.detail["s_max"] ≈ 12_000.0, found)
             @test rep.results[:verdict]["status"] == "failed"
         end
@@ -236,6 +241,53 @@ _trc_outcome(rep, id) = only(c for c in rep.results[:solution]["checks"] if c["i
         # A range of one value fixes the tap.
         x["tap_min"] = x["tap_max"] = solved
         @test _trc_outcome(profile_solution(net, r), "transformer_winding_currents") == "passed"
+    end
+
+    @testset "free taps as solved: $kind" for (kind, key) in (("single_phase", "tap"),
+            ("center_tap", "tap"), ("wye_delta", "tap"), ("delta_wye", "tap"),
+            ("single_phase_autotransformer", "tap_ratio"), ("open_delta_regulator", "tap_ratio"))
+        net = _trc_case(kind); x = net["transformer"][kind]["tx"]
+        wide(v) = kind == "open_delta_regulator" ? [v, v] : v
+        x[key * "_min"] = wide(0.9); x[key * "_max"] = wide(1.1)
+        r = solve_opf(net; optimizer=optimizer_with_attributes(Ipopt.Optimizer, SOLVER_TIGHT...))
+        @test r["termination_status"] in SOLVED_STATUSES
+        rep = profile_solution(net, r)
+        for id in ("transformer_winding_currents", "terminal_kcl")
+            @test _trc_outcome(rep, id) == "passed"
+        end
+        side, k, apply!, value, _ = first(_trc_ratings(kind, net, r))
+        apply!(x, value / (1 + 1.5tol))
+        found = _trc_findings(profile_solution(net, _trc_strip(r)), "E.SOL.THERMAL_VIOLATION")
+        f = only(f for f in found if f.detail["side"] == side && f.detail["winding"] == string(k))
+        @test f.detail["s"] ≈ value rtol = TRC_ORACLE_RTOL
+        # Another tap contradicts the currents the devices draw.
+        q = deepcopy(r); tap = q["transformer"]["tx"][key]
+        q["transformer"]["tx"][key] = tap .* 1.001
+        @test _trc_outcome(profile_solution(net, q), "terminal_kcl") == "failed"
+    end
+
+    @testset "a declared rating is never dropped" begin
+        net = _trc_case("single_phase"); x = net["transformer"]["single_phase"]["tx"]
+        r = _trc_solve(net)
+        x["i_max_from"] = _trc_source(r, "p") / 2
+        @test only(_trc_findings(profile_solution(net, r), "E.SOL.THERMAL_VIOLATION")).detail["winding"] == 1
+        for bad in ("5000", -5.0)
+            net = _trc_case("single_phase"); net["transformer"]["single_phase"]["tx"]["s_rating"] = bad
+            rep = profile_solution(net, r)
+            f = only(_trc_findings(rep, "W.SOL.LIMIT_UNASSESSED"))
+            @test f.detail["reason"] == "invalid_rating" && f.detail["invalid_fields"] == ["s_rating"]
+            @test rep.results[:verdict]["status"] == "indeterminate"
+        end
+    end
+
+    @testset "an unassessed rating leaves the voltage contract alone" begin
+        net = _trc_case("delta_wye"); x = net["transformer"]["delta_wye"]["tx"]
+        foreach(k -> (x[k] = 0.0), ("r_series_from", "r_series_to", "x_series_from", "x_series_to"))
+        r = _trc_solve(net)
+        without = check_claimed_solution_validity(net, r).status
+        x["s_rating"] = 1e5
+        @test check_claimed_solution_validity(net, r).status == without
+        @test without != :indeterminate
     end
 
     @testset "a loading the voltages cannot separate from its rating" begin

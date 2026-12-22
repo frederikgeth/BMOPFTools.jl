@@ -2735,7 +2735,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="SOL",
         catalogue_section="SOL",
         section_title="solution profiling",
-        meaning="A declared limit cannot be assessed: a sequence or unbalance-rate limit outside the complete three-phase domain, an `lvur_max`/`pvur_max` limit at a mean voltage magnitude of at most 1 μV, a line limit with incomplete terminal maps, unsupported angle bounds, or undefined endpoint angle, or a transformer rating whose winding loading cannot be recomputed (no leakage impedance, a missing terminal voltage or solved tap, an unreadable record, or a loading closer to the rating than the voltages resolve). For a transformer, `limits` lists the ratings left open. Structured detail identifies the reason; profiling reports indeterminate coverage.",
+        meaning="A declared limit cannot be assessed: a sequence or unbalance-rate limit outside the complete three-phase domain, an `lvur_max`/`pvur_max` limit at a mean voltage magnitude of at most 1 μV, a line limit with incomplete terminal maps, unsupported angle bounds, or undefined endpoint angle, or a transformer rating whose winding loading cannot be recomputed (no leakage impedance, a missing terminal voltage or solved tap, an unreadable record, a rating that is not a nonnegative number, or a loading closer to the rating than the voltages resolve). For a transformer, `limits` lists the ratings left open and `invalid_fields` the unusable rating fields. Structured detail identifies the reason; profiling reports indeterminate coverage.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

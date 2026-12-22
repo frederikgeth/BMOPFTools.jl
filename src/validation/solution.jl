@@ -1483,12 +1483,13 @@ function solution_check(net::Dict{String,Any},
         limits = [Dict{String,Any}("side"=>c.cap.winding.side, "winding"=>string(c.cap.winding.k),
                       "field"=>c.cap.field, "limit"=>c.cap.limit, "reason"=>c.reason)
                   for c in checks if c.cap !== nothing]
-        n = isempty(limits) ? "its" : string(length(limits))
+        invalid = _xfmr_invalid_ratings(first(checks).unit.x, first(checks).unit.subtype)
         push!(findings, Finding(WARNING, "W.SOL.LIMIT_UNASSESSED", :solution, :transformer, tid,
-            "Transformer '$tid': $n winding rating(s) cannot be checked because " *
+            "Transformer '$tid': $(isempty(limits) ? "a" : length(limits)) winding rating(s) cannot be checked because " *
             join((_XFMR_UNASSESSED_TEXT[r] for r in reasons), "; and ") *
             ". The result is not shown to respect them.",
-            Dict{String,Any}("transformer"=>tid, "reason"=>first(reasons), "limits"=>limits)))
+            Dict{String,Any}("transformer"=>tid, "reason"=>first(reasons), "reasons"=>reasons,
+                             "limits"=>limits, "invalid_fields"=>invalid)))
     end
 
     out["n_thermal_violations"] = n_therm_viol

@@ -642,9 +642,8 @@ result is read, so a missing device coil counts as an unassessed row.
 An enabled check whose input is missing from the result is `indeterminate`,
 and makes primal feasibility indeterminate unless another check failed: a
 result without line currents does not pass the line check. Rows outside what
-the checker models (the nodal balance at a transformer whose tap was a decision
-variable, the winding currents of a transformer without leakage impedance, a
-custom formulation's devices) are counted as not assessed and reduce the coverage,
+the checker models (the winding currents of a transformer without leakage
+impedance, a custom formulation's devices) are counted as not assessed and reduce the coverage,
 not the status. A disabled check is reported as disabled.
 
 The [severity](@ref finding-severity) of a solution Finding tells you how it
@@ -705,7 +704,9 @@ the case and the reported voltages, currents and powers, and no solver data:
   reported voltages, the current it draws from each terminal is compared with
   the reported device, switch and earth currents injected there
   (`E.SOL.KCL_RESIDUAL`). Switches are not merged: each side keeps its
-  own row and the reported switch current enters both. Perfectly grounded
+  own row and the reported switch current enters both. A transformer whose tap
+  was a decision enters at the reported tap, so the balance tests that tap too.
+  Perfectly grounded
   terminals, and the earthed neutral of a voltage-source bus, keep a row
   closed by the reported earth current; a terminal bonded to them through a
   connection whose current is not reported (a regulator's shared neutral)
@@ -821,7 +822,8 @@ except in two cases:
   the rating is then a violation (`basis` is `reported`), but one below it is
   not evidence of compliance.
 
-A rating that neither route settles raises `W.SOL.LIMIT_UNASSESSED`, which
+A rating that neither route settles, or whose value is negative or not a
+number, raises `W.SOL.LIMIT_UNASSESSED`, which
 leaves `declared_bounds_and_ratings`, and so the verdict, `indeterminate`. An
 ideal transformer with a rating always ends there unless it is overloaded: give
 the unit its leakage impedance to have the rating checked.

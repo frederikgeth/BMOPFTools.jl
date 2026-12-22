@@ -96,6 +96,16 @@ const _TRC_KINDS = ("single_phase", "wye_delta", "delta_wye", "center_tap",
         caps = caps_of(x, "n_winding")
         @test Dict((c.winding.side, c.winding.k, c.quantity) => c.limit for c in caps) ==
             merge(Dict(("w2", k, :power) => 2000.0 for k in 1:3), Dict(("w3", k, :current) => 7.0 for k in 1:3))
+        # A scalar current rating is winding 1's, as the OPF reads it.
+        x = _trc_record("single_phase"); x["i_max_from"] = 5.0
+        c = only(caps_of(x, "single_phase"))
+        @test (c.winding.side, c.winding.k, c.limit) == ("fr", 1, 5.0)
+        # A value that cannot be a rating is listed, an absent one is not.
+        for (value, invalid) in ((-1.0, true), (NaN, true), ("5000", true), (true, true),
+                                 (0.0, false), (Inf, false), (nothing, false))
+            x = _trc_record("single_phase"); x["s_rating"] = value
+            @test BMOPFTools._xfmr_invalid_ratings(x, "single_phase") == (invalid ? ["s_rating"] : String[])
+        end
         # Current ratings are positional and an infinite one is no limit.
         x = _trc_record("center_tap")
         x["i_max_from"] = [10.0, Inf]; x["i_max_to"] = [20.0, 0.0, 30.0]
@@ -116,6 +126,25 @@ const _TRC_KINDS = ("single_phase", "wye_delta", "delta_wye", "center_tap",
             end
             @test all(w -> w.current === nothing, BMOPFTools._xfmr_windings(x, kind))
         end
+    end
+
+    @testset "a center tap with one zero star arm" begin
+        # The arms zh, z1, z2 couple the LV ports as [zh+z1 -zh; -zh zh+z2]
+        # up to sign, invertible with any one arm zero: with zh = 0 each leg
+        # is its own circuit, i = (u_hv/n - u_leg)/z_leg.
+        x = _trc_record("center_tap")
+        x["r_series_from"] = 0.0; x["x_series_from"] = 0.0
+        x["g_no_load"] = 0.0; x["b_no_load"] = 0.0
+        V = Dict(("f", "a") => 402.0 + 3im, ("f", "n") => 0.0im,
+                 ("t", "x1") => 114.0 - 2im, ("t", "n") => 1.0 + 0im, ("t", "x2") => -113.0 + 1im)
+        at(row) = sum((c * V[node] for (node, c) in row); init=0.0im)
+        w = Dict((w.side, w.k) => w for w in BMOPFTools._xfmr_windings(x, "center_tap"))
+        u = V[("f", "a")] / (400.0 / 120.0 * 1.04)
+        z = complex(0.023, 0.019)
+        leg1 = (u - (V[("t", "x1")] - V[("t", "n")])) / z
+        leg2 = (u - (V[("t", "n")] - V[("t", "x2")])) / z
+        @test at(w[("to", 1)].current) ≈ -leg1 rtol = 100 * RTOL_IDENTITY
+        @test at(w[("to", 3)].current) ≈ leg2 rtol = 100 * RTOL_IDENTITY
     end
 
     @testset "an unreadable record is unassessed, not an error" begin

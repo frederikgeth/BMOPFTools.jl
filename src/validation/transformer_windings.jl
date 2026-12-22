@@ -65,9 +65,11 @@ The windings of one transformer, one entry per result slot
 which is not a coil), the winding `current` and the `excitation` its `i_max`
 adds, as rows of coefficients on the terminal voltages.
 
-`current` is `nothing` when the leakage is at or below the cutoff at which
-[`transformer_yprim`](@ref) refuses the unit: the voltages then do not
-determine the current. Throws for a record it cannot read.
+`current` is `nothing` when the leakage is at or below the cutoff of
+[`transformer_yprim`](@ref): the voltages then do not determine the current. A
+center-tap unit with one zero star arm still has invertible leakage between its
+ports, so its currents are determined although the primitive refuses it. Throws
+for a record it cannot read.
 """
 function _xfmr_windings(x::Dict{String,Any}, subtype::AbstractString; neutral_labels=nothing)
     subtype in TRANSFORMER_SUBTYPES ||
@@ -80,7 +82,9 @@ function _xfmr_windings(x::Dict{String,Any}, subtype::AbstractString; neutral_la
         _check_yd_three_phase(_ybus_xfmr_name(x), wye, delta; nlabels=neutral_labels)
     end
     blocks = _xfmr_port_blocks(x, subtype; neutral_labels)
-    solvable = !_xfmr_leakage_policy(x, subtype, YbusCutoffs().xfmr_z_ohm).needs_border
+    cutoff = YbusCutoffs().xfmr_z_ohm
+    solvable = subtype == "center_tap" ? minimum(svdvals(only(blocks)[2])) > cutoff :
+        !_xfmr_leakage_policy(x, subtype, cutoff).needs_border
     y0 = complex(Float64(get(x, "g_no_load", 0.0)), Float64(get(x, "b_no_load", 0.0)))
     none = _VoltageRow()
     out = NamedTuple[]
@@ -158,6 +162,8 @@ function _xfmr_windings(x::Dict{String,Any}, subtype::AbstractString; neutral_la
 end
 
 _xfmr_cap(v) = v isa Real && !(v isa Bool) && isfinite(v) && v >= 0 ? Float64(v) : nothing
+# The OPF reads a scalar `i_max_from`/`i_max_to` as the rating of winding 1.
+_xfmr_entries(v) = v isa AbstractVector ? v : v === nothing ? () : (v,)
 _xfmr_nameplate(x) = (s = _xfmr_cap(get(x, "s_rating", nothing)); s === nothing || iszero(s) ? nothing : s)
 
 """
@@ -176,7 +182,8 @@ The ratings the case puts on each winding, by the rule the OPF enforces:
 - `n_winding`: no cap from `s_rating`; winding `j` is rated by its own `i_max`
   per leg and `s_max / n_legs`.
 
-An absent, infinite or invalid value is not a rating, nor is `s_rating = 0`.
+An absent or infinite value is not a rating, nor is `s_rating = 0`. An invalid
+one is listed by `_xfmr_invalid_ratings`.
 """
 function _xfmr_winding_caps(x, subtype::AbstractString, windings)
     caps = NamedTuple[]
@@ -194,8 +201,8 @@ function _xfmr_winding_caps(x, subtype::AbstractString, windings)
     end
     for w in windings
         field = w.side == "fr" ? "i_max_from" : "i_max_to"
-        v = get(x, field, nothing)
-        limit = v isa AbstractVector && w.k <= length(v) ? _xfmr_cap(v[w.k]) : nothing
+        v = _xfmr_entries(get(x, field, nothing))
+        limit = w.k <= length(v) ? _xfmr_cap(v[w.k]) : nothing
         limit === nothing || add!(w, :current, limit, field)
     end
     s = _xfmr_nameplate(x)
@@ -210,14 +217,20 @@ function _xfmr_winding_caps(x, subtype::AbstractString, windings)
     caps
 end
 
+# Every rating field the case fills in, as (field, value).
+function _xfmr_rating_entries(x, subtype)
+    subtype == "n_winding" || return Tuple{String,Any}[(f, v)
+        for f in ("s_rating", "i_max_from", "i_max_to") for v in _xfmr_entries(get(x, f, nothing))]
+    ws = get(x, "windings", ())
+    Tuple{String,Any}[(f, w[f]) for w in (ws isa AbstractVector ? ws : ()) if w isa AbstractDict
+        for f in ("i_max", "s_max") if get(w, f, nothing) !== nothing]
+end
 # Whether a record the winding reader cannot read still declares a rating.
-_xfmr_declares_rating(x, subtype) = subtype == "n_winding" ?
-    any(w -> w isa AbstractDict && any(f -> _xfmr_cap(get(w, f, nothing)) !== nothing, ("i_max", "s_max")),
-        (ws = get(x, "windings", ()); ws isa AbstractVector ? ws : ())) :
-    _xfmr_nameplate(x) !== nothing || any(("i_max_from", "i_max_to")) do f
-        v = get(x, f, nothing)
-        v isa AbstractVector && any(e -> _xfmr_cap(e) !== nothing, v)
-    end
+_xfmr_declares_rating(x, subtype) = any(((f, v),) -> _xfmr_cap(v) !== nothing && !(f == "s_rating" && iszero(v)),
+                                        _xfmr_rating_entries(x, subtype))
+# Fields holding something that is not a rating: not a number, NaN, or negative.
+_xfmr_invalid_ratings(x, subtype) = sort!(unique!(String[f for (f, v) in _xfmr_rating_entries(x, subtype)
+    if !(v isa Real) || v isa Bool || isnan(v) || v < 0]))
 
 # The record at the tap of the operating point. A tap is a decision when the
 # case gives it a range; its solved value is then part of the result. Returns
@@ -252,6 +265,7 @@ const _XFMR_UNASSESSED_TEXT = Dict(
     "current_not_resolved" =>
         "the loading is closer to the rating than the reported voltages can resolve, and no " *
         "reported winding current settles it",
+    "invalid_rating" => "the case gives it a value that is not a number or is negative",
     "transformer_record_unreadable" => "its winding equations cannot be read from the case")
 
 """
@@ -396,6 +410,9 @@ function _transformer_rating_checks(units, tol, bound_status)
     status(value, limit) = ((viol, act) = bound_status(value, nothing, limit);
                             viol ? :violated : act ? :active : :within)
     for unit in units
+        if !isempty(_xfmr_invalid_ratings(unit.x, unit.subtype))
+            push!(out, (; unit, cap=nothing, value=NaN, basis="none", status=:unassessed, reason="invalid_rating"))
+        end
         if unit.states === nothing
             _xfmr_declares_rating(unit.x, unit.subtype) && push!(out, (; unit, cap=nothing,
                 value=NaN, basis="none", status=:unassessed, reason=unit.reason))
