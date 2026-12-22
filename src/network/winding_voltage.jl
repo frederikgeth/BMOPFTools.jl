@@ -10,7 +10,8 @@
 #   k = 1    the coil lies between a phase and a neutral or earth terminal; a
 #            wye winding (its `v_nom` is per coil in an `n_winding` unit); each
 #            half of a center-tap secondary (`v_nom_to` is per leg)
-#   k = √3   the coil lies between two phases of a three-phase system; a
+#   k = √3   the coil lies between two phases of a three-phase system, or between
+#            the high conductor of a high-leg delta and its neutral; a
 #            three-terminal delta winding. This does not depend on a neutral
 #            being present: in a zone without one, the balanced voltage to
 #            earth is still v_nom/√3. `wye_delta` and `delta_wye` units rate
@@ -383,8 +384,10 @@ nominal of its bus (coil = `k` × nominal; see the header of this file).
 `assumed` is `true` when the case does not determine `k`. The value is then a
 stated convention, and `basis` says what is missing:
 
-- `:phase_pair_unknown_angle`: two phases with no evidence of the angle between
-  them, read as a three-phase pair (√3);
+- `:phase_pair_unknown_angle`: two phases whose angle the evidence does not reach,
+  read as a three-phase pair (√3). The trace does not compute phasors, so this
+  includes the secondary of an open-wye/open-delta bank, and pairs of conductors
+  that three phase-to-phase primaries feed;
 - `:series_midpoint`: one end is the midpoint of two coils in series, as in a
   zig-zag leg, whose resultant depends on both coils (1);
 - `:unresolved_roles`: a terminal without a single resolved role (1).
@@ -401,7 +404,11 @@ function _coil_factor(ctx::_WindingContext, bus, tm)::_WindingFactor
     # A midpoint carries a phase role but is no supply conductor: check it first.
     any(((t, role),) -> role === :phase && (String(bus), String(t)) in evidence.midpoints,
         zip(tm, roles)) && return _assumed_factor(1, :series_midpoint)
-    :return in roles && return _known_factor(1, :phase_to_reference)
+    if :return in roles
+        t = roles[1] === :phase ? tm[1] : tm[2]
+        return _on_high_conductor(ctx, evidence, bus, t) ?
+            _known_factor(sqrt(3.0), :high_conductor_to_reference) : _known_factor(1, :phase_to_reference)
+    end
     geometry = _pair_geometry(evidence, bus, tm[1], tm[2])
     geometry === :three_phase && return _known_factor(sqrt(3.0), :three_phase_pair)
     geometry === :split_phase && return _known_factor(2, :split_phase_pair)
@@ -412,6 +419,18 @@ function _coil_factor(ctx::_WindingContext, bus, tm)::_WindingFactor
     grounded isa AbstractVector && count(in(grounded), tm) == 1 &&
         return _known_factor(1, :phase_to_grounded_terminal)
     return _assumed_factor(sqrt(3.0), :phase_pair_unknown_angle)
+end
+
+# Whether terminal `t` is the high conductor of a high-leg delta: the corner of
+# the triangle opposite the center tap, at √3 times the leg voltage.
+function _on_high_conductor(ctx::_WindingContext, evidence::_PairEvidence, bus, t)
+    isempty(evidence.high_leg) && return false
+    on_leg(x) = _ds_find!(evidence.copper, (String(bus), String(x))) in evidence.high_leg
+    record = get(get(ctx.net, "bus", Dict()), bus, nothing)
+    names = record isa AbstractDict ? get(record, "terminal_names", nothing) : nothing
+    _wv_strings(names) && !on_leg(t) || return false
+    return any(x -> on_leg(x) &&
+        :three_phase in _witnessed_geometries(evidence, (String(bus), String(t)), (String(bus), String(x))), names)
 end
 
 # A three-terminal delta winding: 2 on a high-leg delta, √3 otherwise.
