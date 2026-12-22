@@ -93,6 +93,9 @@ function provenance_analysis(net::Dict{String,Any},
     result["transformer_reference"]       = _check_transformer_reference(net, findings;
                                                 cfg=_section("transformer_reference",
                                                              _transformer_reference_cfg()))
+    result["conductor_reference"]         = _check_conductor_reference(net, findings;
+                                                cfg=_section("conductor_reference",
+                                                             _conductor_reference_cfg()))
     result["convention"]          = _convention_statement(result)
     result
 end
@@ -188,3 +191,4 @@ include("provenance/wires_grounding.jl")
 include("provenance/earth_points.jl")
 include("provenance/data_quality.jl")
 include("provenance/transformer_reference.jl")
+include("provenance/conductor_reference.jl")

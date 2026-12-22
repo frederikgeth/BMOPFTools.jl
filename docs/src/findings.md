@@ -521,6 +521,22 @@ shows the check after a snap. The impedance is graded in three zones:
 | `I.PROV.XFMR_RATING_OFF_SERIES` | I | Transformers whose `s_rating` no compatible unit has; they are judged against the nearest ratings below and above. `detail["transformers"]` lists them. |
 | `I.PROV.XFMR_REFERENCE_UNMATCHED` | I | Transformers that no unit of the region can be compared with, by type, frequency (`meta.frequency`) or rated voltage (`provenance.transformer_reference.voltage_rtol`), or because a voltage or the rating is missing; they are not checked. `detail["reasons"]` gives the reason for each. |
 
+### [Standard conductors](@id findings-standard-conductors)
+
+Raised only when `provenance.conductor_reference.region` names a region.
+Each linecode and `wire_data` entry whose id or `name` carries the code of a
+[standard conductor](@ref conductor-type-reference) of that region is compared
+with the conductor's resistance band ([`match_conductor_type`](@ref)): from
+its DC resistance at `temperature_min_C` to its derived AC resistance at
+`temperature_max_C`, widened by `resistance_rtol`. The name identifies the
+conductor; the resistance only confirms or contradicts it. An element whose
+name carries no code is not reported, nor is a `wire_data` entry of a cable.
+
+| Code | Sev | Trigger & rationale |
+|---|---|---|
+| `W.PROV.CONDUCTOR_NAME_MISMATCH` | W | The name identifies one or more standard conductors, but no band holds any of the element's conductor resistances (a linecode's self less median mutual resistance, which cancels the earth return; a wire's `r_ac`, or its `r_dc` when it has no `r_ac`, at its `temperature_ref`). A resistance in Ω/km stored as Ω/m is off by a factor of 1000. `detail` gives `named`, `resistance_rtol` and `temperature_range_C`. |
+| `I.PROV.CONDUCTOR_NAME_AMBIGUOUS` | I | Elements whose name identifies several standard conductors that the resistance does not separate, such as AL3 and AL5 "Oak". A one-conductor linecode, whose resistance includes the earth return, is matched by its name alone and is not counted here. `detail["elements"]` lists them and `detail["named"]` the conductors for each. Restrict `provenance.conductor_reference.series` to decide. |
+
 ### Control devices
 
 | Code | Sev | Trigger & rationale |

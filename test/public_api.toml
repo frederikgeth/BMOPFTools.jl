@@ -160,6 +160,7 @@ exported = [
     "conductor_type",
     "conductor_types",
     "conductor_wire_data",
+    "match_conductor_type",
     "stranded_conductor_parameters",
     "materialize_scenario",
     "merge_series_lines",
