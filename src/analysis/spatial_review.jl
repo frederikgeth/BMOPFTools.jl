@@ -450,27 +450,4 @@ function _spatial_review_item_fingerprint(item)
     _spatial_review_hash(payload)
 end
 
-function _spatial_review_case_hash(net)
-    # parse_bmopf stamps wall-clock ingestion time on each fresh load. This is
-    # bookkeeping, not model evidence. All other provenance remains binding.
-    payload = copy(net)
-    if get(net, "_meta", nothing) isa AbstractDict
-        metadata = copy(net["_meta"]); delete!(metadata, "parsed_at")
-        if isempty(metadata)
-            delete!(payload, "_meta")
-        else
-            payload["_meta"] = metadata
-        end
-    end
-    if get(net, "meta", nothing) isa AbstractDict && get(net["meta"], "provenance", nothing) isa AbstractDict
-        metadata = copy(net["meta"])
-        provenance = copy(metadata["provenance"]); delete!(provenance, "parsed_at")
-        if isempty(provenance)
-            delete!(metadata, "provenance")
-        else
-            metadata["provenance"] = provenance
-        end
-        payload["meta"] = metadata
-    end
-    _spatial_review_hash(payload)
-end
+_spatial_review_case_hash(net) = _spatial_review_hash(_without_parse_time(net))

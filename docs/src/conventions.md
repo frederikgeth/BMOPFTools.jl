@@ -886,7 +886,7 @@ downstream code should treat them as advisory.
 
 | Key | Set by | Contents |
 |---|---|---|
-| `parsed_at` | [`parse_bmopf`](@ref) | Timestamp when the JSON was parsed. Stamped only when the parsed dict has no `_meta` yet, so it is absent on `from_dss` output; never persisted. |
+| `parsed_at` | [`parse_bmopf`](@ref) | Timestamp when the JSON was parsed. Stamped only when the parsed dict has no `_meta` yet, so it is absent on `from_dss` output; never persisted, and left out of the hashes that identify a case (`prepared_working_network_sha256`, `case_fingerprint`). |
 | `terminal_coercions` | [`parse_bmopf`](@ref) | `{"n": <count>, "mode": "aliases" or "verbatim-string"}` — populated when non-string terminal IDs were normalized. See `W.SPEC.TERMINAL_TYPES`. |
 | `powerio_source` | `from_dss` | Absolute path of the `.dss` file that was converted. |
 | `powerio_warnings` | `from_dss` | Array of `CODE: message` lines, one per diagnostic the DSS→JSON converter emitted, verbatim and ungrouped. |

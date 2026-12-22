@@ -1632,6 +1632,32 @@ end
             "regularization_declarations_sha256",
             "differentiability_annotations_sha256"))
         @test opf_research_hashes(ctx) == first_hashes
+        # The time of parsing is not part of the network's identity; the rest
+        # of the tool metadata is. `ctx.net` keeps its stamp.
+        network_hash() = opf_research_hashes(ctx)["prepared_working_network_sha256"]
+        saved_meta = pop!(ctx.net, "_meta", nothing)
+        unstamped = network_hash()
+        ctx.net["_meta"] = Dict{String,Any}("parsed_at" => "2026-01-01T00:00:00")
+        @test network_hash() == unstamped
+        @test ctx.net["_meta"]["parsed_at"] == "2026-01-01T00:00:00"
+        ctx.net["_meta"]["source_revision"] = "A"
+        with_revision = network_hash()
+        @test with_revision != unstamped
+        ctx.net["_meta"]["parsed_at"] = "2026-01-02T00:00:00"
+        @test network_hash() == with_revision
+        saved_meta === nothing ? delete!(ctx.net, "_meta") : (ctx.net["_meta"] = saved_meta)
+        @test network_hash() == first_hashes["prepared_working_network_sha256"]
+        # End to end: two parses of one file, with different stamps.
+        mktempdir() do dir
+            path = joinpath(dir, "case.json")
+            write_bmopf(net, path)
+            parses = [parse_bmopf(path) for _ in 1:2]
+            for (parsed, stamp) in zip(parses, ("2026-01-01T00:00:00", "2026-01-02T00:00:00"))
+                parsed["_meta"]["parsed_at"] = stamp
+            end
+            hashes = [opf_research_hashes(build_opf_model(parsed)) for parsed in parses]
+            @test hashes[1] == hashes[2]
+        end
         returned_regularizations = opf_regularizations(ctx)
         empty!(returned_regularizations[:battery_tie_break].targets)
         returned_regularizations[:battery_tie_break].metadata["reported"] = false

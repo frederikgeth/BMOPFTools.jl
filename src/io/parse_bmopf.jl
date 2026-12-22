@@ -541,3 +541,26 @@ function _core_shunt_owners(net::Dict{String,Any})
          for record in values(records) if record isa AbstractDict &&
          haskey(record, "shunt_id") && haskey(record, "transformer_id"))
 end
+
+# A shallow copy of `net` without the time it was parsed, for hashes that
+# identify a case. The stamp is bookkeeping, not model evidence: with it, two
+# parses of one file would hash differently. Everything else in `_meta` and
+# `meta.provenance` stays. A block that held only the stamp is dropped, so the
+# result equals that of a network that was never stamped.
+function _without_parse_time(net)
+    out = copy(net)
+    if get(net, "_meta", nothing) isa AbstractDict
+        tool = copy(net["_meta"])
+        delete!(tool, "parsed_at")
+        isempty(tool) ? delete!(out, "_meta") : (out["_meta"] = tool)
+    end
+    if get(net, "meta", nothing) isa AbstractDict &&
+       get(net["meta"], "provenance", nothing) isa AbstractDict
+        meta = copy(net["meta"])
+        provenance = copy(meta["provenance"])
+        delete!(provenance, "parsed_at")
+        isempty(provenance) ? delete!(meta, "provenance") : (meta["provenance"] = provenance)
+        out["meta"] = meta
+    end
+    return out
+end
