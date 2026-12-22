@@ -286,6 +286,13 @@ function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
             # Both sides scale as voltage squared, so `vuf_max` is dimensionless
             # and -- alone among the bus voltage bounds -- needs no per-unit
             # conversion.
+            #
+            # The row is stamped divided by u². The solver relaxes a row by an
+            # absolute amount δ (1e-8 by default); on the undivided row that
+            # admits a ratio of sqrt(u² + δ/|V1|²), a floor of 1e-4 in per unit
+            # however small u is. Divided, it admits u·sqrt(1 + δ/|V1|²). At
+            # u = 0 the squared row has no gradient, so V2 = 0 is stamped as
+            # component equalities, as for a zero `vneg_max`.
             vuf_max = _magnitude_limit(get(bus, "vuf_max", nothing); name="Bus '$bid'.vuf_max")
             if vuf_max !== nothing
                 u = Float64(vuf_max)
@@ -294,8 +301,9 @@ function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
                 (V2_r, V2_i) = seq.negative
                 (V1_r, V1_i) = seq.positive
                 register(:bus_voltage_unbalance_factor, bid,
-                    @constraint(model,
-                        V2_r^2 + V2_i^2 <= u^2 * (V1_r^2 + V1_i^2)))
+                    iszero(u) ? _zero_components!(model, V2_r, V2_i) :
+                    _record_row_scale!(model, @constraint(model,
+                        (V2_r / u)^2 + (V2_i / u)^2 <= V1_r^2 + V1_i^2), u^2))
             end
         end
 

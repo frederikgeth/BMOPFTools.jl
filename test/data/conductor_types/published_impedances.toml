@@ -1,0 +1,1665 @@
+# Published conductor impedances: test oracles for the calculation layer
+# (src/lineconstants/stranded.jl), never catalog values. Moved here from
+# data/conductor_types.toml schema 1, as each source prints them, in the
+# source's units: r_ac at r_ac_temperature_C and the series frequency, gmr,
+# and xa (inductive reactance to 0.3048 m). Each publisher's AC resistance and
+# GMR include its own model of skin effect and, for ACSR, core magnetization.
+
+schema = "bmopf-conductor-impedance-oracles/1"
+
+[sources.kersting_ieee_feeders_2000]
+citation = "W. H. Kersting, 'Radial Distribution Test Feeders', IEEE PES Distribution System Analysis Subcommittee, 2000 PES Summer Meeting: Table 3 'Conductor Data' (citing Glover and Sarma, 1994, and the Southwire Overhead Conductor Manual, 1994)"
+url = "https://ewh.ieee.org/soc/pes/dsacom/testfeeders/testfeeders.pdf"
+note = "The conductor data of the IEEE 4-, 13-, 34-, 37- and 123-node test feeders and of Kersting's Distribution System Modeling and Analysis, Appendix A; OpenDSS's IEEE feeder files carry the same values. The resistance is the 60 Hz value at 50 C, not a DC resistance. For single-layer 6/1 ACSR it is 7 to 14 % above the AC resistance prysmian_us_acsr_2020 gives at 50 C, and its GMRs differ from the catalog's; the #4 ACSR diameter (0.257 in) is that of the 7/1 construction Swanate. The conductors are kept as printed, under their size and type, for parity with the published feeders."
+
+[sources.prysmian_au_bohc_2022]
+citation = "Prysmian Australia, Bare Overhead Conductors, catalog 2022, version 3: data tables for AAC 1350, AAAC 1120, ACSR/GZ, ACSR/AC and HDCU (pp. 4-14) and 'Technical information - Electrical' (p. 17)"
+url = "https://australia.prysmian.com/sites/australia.prysmian.com/files/media/documents/PrysmianAU_BOHC2022_V3_lowres_0.pdf"
+note = "Constructions to AS/NZS 1531, AS/NZS 3607 and AS 1746. AC resistance at 75 C corrected for skin effect and core magnetization; Xa to 0.3048 m; current ratings by ESAA D(b)5-1988 under the conditions on p. 17. The text on p. 17 gives a 65 C rise for winter night while its conditions table gives 40 C above 10 C; the table is used. Product codes are printed 'MECURY' and 'SIRUS' for Mercury and Sirius."
+
+[sources.prysmian_us_acsr_2020]
+citation = "General Cable (Prysmian Group), TransPowr ACSR Bare Overhead Conductor (US), catalog section, 2020: table 'ACSR, aluminum conductor, steel-reinforced, concentric-lay-stranded (electrical properties)' and its notes 3 to 5"
+url = "https://na.prysmian.com/sites/na.prysmian.com/files/media/documents/TransPowr%C2%AE%20ACSR%20Bare%20Overhead%20Conductor%20%28US%29.pdf"
+note = "ASTM B232 constructions. Resistance in ohm/kft at 61.2 % IACS (aluminum) and 8 % IACS (steel); the AC resistance of single-layer and three-layer designs approximates core magnetization. GMR in ft; inductive reactance at 60 Hz to a 1 ft radius. The ampacity conditions are in note 4."
+
+[sources.prysmian_us_aac_2018]
+citation = "General Cable (Prysmian Group), TransPowr AAC Bare Overhead Conductor (US), catalog section, 6/2018: table 'AAC, aluminum 1350 conductors - concentric-lay-stranded (electrical properties)' and its notes 1 to 3"
+url = "https://na.prysmian.com/sites/na.prysmian.com/files/media/documents/TransPowr%C2%AE%20AAC%20Bare%20Overhead%20Conductor%20%28US%29.pdf"
+note = "ASTM B231 constructions, stranding classes A and AA. Sizes up to 1000 kcmil are transcribed; the catalog continues to 3000 kcmil."
+
+[[impedance]]
+conductor = "AU-AAC1350-LEO"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 1.02
+r_ac_temperature_C = 75
+gmr_mm = 2.72
+xa_ohm_per_km = 0.296
+
+[[impedance]]
+conductor = "AU-AAC1350-LEONIDS"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.842
+r_ac_temperature_C = 75
+gmr_mm = 2.99
+xa_ohm_per_km = 0.29
+
+[[impedance]]
+conductor = "AU-AAC1350-LIBRA"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.706
+r_ac_temperature_C = 75
+gmr_mm = 3.27
+xa_ohm_per_km = 0.285
+
+[[impedance]]
+conductor = "AU-AAC1350-MARS"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.452
+r_ac_temperature_C = 75
+gmr_mm = 4.08
+xa_ohm_per_km = 0.272
+
+[[impedance]]
+conductor = "AU-AAC1350-MERCURY"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.314
+r_ac_temperature_C = 75
+gmr_mm = 4.9
+xa_ohm_per_km = 0.26
+
+[[impedance]]
+conductor = "AU-AAC1350-MOON"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.282
+r_ac_temperature_C = 75
+gmr_mm = 5.17
+xa_ohm_per_km = 0.256
+
+[[impedance]]
+conductor = "AU-AAC1350-NEPTUNE"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.223
+r_ac_temperature_C = 75
+gmr_mm = 6.16
+xa_ohm_per_km = 0.245
+
+[[impedance]]
+conductor = "AU-AAC1350-ORION"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.193
+r_ac_temperature_C = 75
+gmr_mm = 6.63
+xa_ohm_per_km = 0.241
+
+[[impedance]]
+conductor = "AU-AAC1350-PLUTO"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.168
+r_ac_temperature_C = 75
+gmr_mm = 7.1
+xa_ohm_per_km = 0.236
+
+[[impedance]]
+conductor = "AU-AAC1350-SATURN"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.135
+r_ac_temperature_C = 75
+gmr_mm = 8.06
+xa_ohm_per_km = 0.228
+
+[[impedance]]
+conductor = "AU-AAC1350-SIRIUS"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.115
+r_ac_temperature_C = 75
+gmr_mm = 8.73
+xa_ohm_per_km = 0.223
+
+[[impedance]]
+conductor = "AU-AAC1350-TAURUS"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.105
+r_ac_temperature_C = 75
+gmr_mm = 9
+xa_ohm_per_km = 0.221
+
+[[impedance]]
+conductor = "AU-AAC1350-TRITON"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.087
+r_ac_temperature_C = 75
+gmr_mm = 10.08
+xa_ohm_per_km = 0.214
+
+[[impedance]]
+conductor = "AU-AAC1350-TROJANS"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.082
+r_ac_temperature_C = 75
+gmr_mm = 10.42
+xa_ohm_per_km = 0.212
+
+[[impedance]]
+conductor = "AU-AAC1350-URANUS"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.071
+r_ac_temperature_C = 75
+gmr_mm = 11.29
+xa_ohm_per_km = 0.207
+
+[[impedance]]
+conductor = "AU-AAC1350-URSULA"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.061
+r_ac_temperature_C = 75
+gmr_mm = 12.16
+xa_ohm_per_km = 0.202
+
+[[impedance]]
+conductor = "AU-AAC1350-VENUS"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.054
+r_ac_temperature_C = 75
+gmr_mm = 13.03
+xa_ohm_per_km = 0.198
+
+[[impedance]]
+conductor = "AU-AAC1350-VIRGO"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.027
+r_ac_temperature_C = 75
+gmr_mm = 19.16
+xa_ohm_per_km = 0.174
+
+[[impedance]]
+conductor = "AU-AAAC1120-CHLORINE"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 1.05
+r_ac_temperature_C = 75
+gmr_mm = 2.72
+xa_ohm_per_km = 0.296
+
+[[impedance]]
+conductor = "AU-AAAC1120-CHROMIUM"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.866
+r_ac_temperature_C = 75
+gmr_mm = 2.99
+xa_ohm_per_km = 0.29
+
+[[impedance]]
+conductor = "AU-AAAC1120-FLUORINE"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.731
+r_ac_temperature_C = 75
+gmr_mm = 3.27
+xa_ohm_per_km = 0.285
+
+[[impedance]]
+conductor = "AU-AAAC1120-HELIUM"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.468
+r_ac_temperature_C = 75
+gmr_mm = 4.08
+xa_ohm_per_km = 0.272
+
+[[impedance]]
+conductor = "AU-AAAC1120-HYDROGEN"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.325
+r_ac_temperature_C = 75
+gmr_mm = 4.9
+xa_ohm_per_km = 0.26
+
+[[impedance]]
+conductor = "AU-AAAC1120-IODINE"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.292
+r_ac_temperature_C = 75
+gmr_mm = 5.17
+xa_ohm_per_km = 0.256
+
+[[impedance]]
+conductor = "AU-AAAC1120-KRYPTON"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.231
+r_ac_temperature_C = 75
+gmr_mm = 6.16
+xa_ohm_per_km = 0.245
+
+[[impedance]]
+conductor = "AU-AAAC1120-LUTETIUM"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.198
+r_ac_temperature_C = 75
+gmr_mm = 6.63
+xa_ohm_per_km = 0.241
+
+[[impedance]]
+conductor = "AU-AAAC1120-NEON"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.174
+r_ac_temperature_C = 75
+gmr_mm = 7.1
+xa_ohm_per_km = 0.236
+
+[[impedance]]
+conductor = "AU-AAAC1120-NITROGEN"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.14
+r_ac_temperature_C = 75
+gmr_mm = 8.06
+xa_ohm_per_km = 0.228
+
+[[impedance]]
+conductor = "AU-AAAC1120-NOBELUM"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.119
+r_ac_temperature_C = 75
+gmr_mm = 8.73
+xa_ohm_per_km = 0.223
+
+[[impedance]]
+conductor = "AU-AAAC1120-OXYGEN"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.109
+r_ac_temperature_C = 75
+gmr_mm = 9
+xa_ohm_per_km = 0.221
+
+[[impedance]]
+conductor = "AU-AAAC1120-PHOSPHORUS"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.09
+r_ac_temperature_C = 75
+gmr_mm = 10.08
+xa_ohm_per_km = 0.214
+
+[[impedance]]
+conductor = "AU-AAAC1120-RHODIUM"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.085
+r_ac_temperature_C = 75
+gmr_mm = 10.42
+xa_ohm_per_km = 0.212
+
+[[impedance]]
+conductor = "AU-AAAC1120-SELENIUM"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.073
+r_ac_temperature_C = 75
+gmr_mm = 11.29
+xa_ohm_per_km = 0.207
+
+[[impedance]]
+conductor = "AU-AAAC1120-SILICON"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.063
+r_ac_temperature_C = 75
+gmr_mm = 12.16
+xa_ohm_per_km = 0.202
+
+[[impedance]]
+conductor = "AU-AAAC1120-SULPHUR"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.056
+r_ac_temperature_C = 75
+gmr_mm = 13.03
+xa_ohm_per_km = 0.198
+
+[[impedance]]
+conductor = "AU-AAAC1120-XENON"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.028
+r_ac_temperature_C = 75
+gmr_mm = 19.16
+xa_ohm_per_km = 0.174
+
+[[impedance]]
+conductor = "AU-ACSR-GZ-QUINCE"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 4.05
+r_ac_temperature_C = 75
+gmr_mm = 0.7
+xa_ohm_per_km = 0.382
+
+[[impedance]]
+conductor = "AU-ACSR-GZ-RAISIN"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 2.02
+r_ac_temperature_C = 75
+gmr_mm = 1
+xa_ohm_per_km = 0.36
+
+[[impedance]]
+conductor = "AU-ACSR-GZ-SUPERSULTANA"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 1.43
+r_ac_temperature_C = 75
+gmr_mm = 1.2
+xa_ohm_per_km = 0.348
+
+[[impedance]]
+conductor = "AU-ACSR-GZ-SULTANA"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 1.17
+r_ac_temperature_C = 75
+gmr_mm = 1.5
+xa_ohm_per_km = 0.334
+
+[[impedance]]
+conductor = "AU-ACSR-GZ-WALNUT"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.773
+r_ac_temperature_C = 75
+gmr_mm = 1.87
+xa_ohm_per_km = 0.32
+
+[[impedance]]
+conductor = "AU-ACSR-GZ-ALMOND"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 1.27
+r_ac_temperature_C = 75
+gmr_mm = 2.43
+xa_ohm_per_km = 0.303
+
+[[impedance]]
+conductor = "AU-ACSR-GZ-APRICOT"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 1.06
+r_ac_temperature_C = 75
+gmr_mm = 2.68
+xa_ohm_per_km = 0.297
+
+[[impedance]]
+conductor = "AU-ACSR-GZ-APPLE"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.9
+r_ac_temperature_C = 75
+gmr_mm = 2.92
+xa_ohm_per_km = 0.292
+
+[[impedance]]
+conductor = "AU-ACSR-GZ-BANANA"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.601
+r_ac_temperature_C = 75
+gmr_mm = 3.65
+xa_ohm_per_km = 0.278
+
+[[impedance]]
+conductor = "AU-ACSR-GZ-CHERRY"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.403
+r_ac_temperature_C = 75
+gmr_mm = 4.61
+xa_ohm_per_km = 0.263
+
+[[impedance]]
+conductor = "AU-ACSR-GZ-GRAPE"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.24
+r_ac_temperature_C = 75
+gmr_mm = 7.22
+xa_ohm_per_km = 0.235
+
+[[impedance]]
+conductor = "AU-ACSR-GZ-LEMON"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.167
+r_ac_temperature_C = 75
+gmr_mm = 8.66
+xa_ohm_per_km = 0.224
+
+[[impedance]]
+conductor = "AU-ACSR-GZ-LYCHEE"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.142
+r_ac_temperature_C = 75
+gmr_mm = 9.38
+xa_ohm_per_km = 0.219
+
+[[impedance]]
+conductor = "AU-ACSR-GZ-LIME"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.123
+r_ac_temperature_C = 75
+gmr_mm = 10.11
+xa_ohm_per_km = 0.214
+
+[[impedance]]
+conductor = "AU-ACSR-GZ-MANGO"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.0967
+r_ac_temperature_C = 75
+gmr_mm = 10.93
+xa_ohm_per_km = 0.209
+
+[[impedance]]
+conductor = "AU-ACSR-GZ-ORANGE"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.0827
+r_ac_temperature_C = 75
+gmr_mm = 11.84
+xa_ohm_per_km = 0.204
+
+[[impedance]]
+conductor = "AU-ACSR-GZ-OLIVE"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.0716
+r_ac_temperature_C = 75
+gmr_mm = 12.76
+xa_ohm_per_km = 0.199
+
+[[impedance]]
+conductor = "AU-ACSR-GZ-PAWPAW"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.0628
+r_ac_temperature_C = 75
+gmr_mm = 13.67
+xa_ohm_per_km = 0.195
+
+[[impedance]]
+conductor = "AU-ACSR-GZ-PEACH"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.0408
+r_ac_temperature_C = 75
+gmr_mm = 17.31
+xa_ohm_per_km = 0.18
+
+[[impedance]]
+conductor = "AU-ACSR-AC-SKATING"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 3.35
+r_ac_temperature_C = 75
+gmr_mm = 0.7
+xa_ohm_per_km = 0.382
+
+[[impedance]]
+conductor = "AU-ACSR-AC-SOCCER"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 1.63
+r_ac_temperature_C = 75
+gmr_mm = 1
+xa_ohm_per_km = 0.36
+
+[[impedance]]
+conductor = "AU-ACSR-AC-SWIMMING"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 1.05
+r_ac_temperature_C = 75
+gmr_mm = 1.5
+xa_ohm_per_km = 0.334
+
+[[impedance]]
+conductor = "AU-ACSR-AC-TENNIS"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.689
+r_ac_temperature_C = 75
+gmr_mm = 1.87
+xa_ohm_per_km = 0.32
+
+[[impedance]]
+conductor = "AU-ACSR-AC-ANGLING"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 1.12
+r_ac_temperature_C = 75
+gmr_mm = 2.43
+xa_ohm_per_km = 0.303
+
+[[impedance]]
+conductor = "AU-ACSR-AC-ARCHERY"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.844
+r_ac_temperature_C = 75
+gmr_mm = 2.92
+xa_ohm_per_km = 0.292
+
+[[impedance]]
+conductor = "AU-ACSR-AC-BASEBALL"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.555
+r_ac_temperature_C = 75
+gmr_mm = 3.65
+xa_ohm_per_km = 0.278
+
+[[impedance]]
+conductor = "AU-ACSR-AC-BOWLS"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.356
+r_ac_temperature_C = 75
+gmr_mm = 4.61
+xa_ohm_per_km = 0.263
+
+[[impedance]]
+conductor = "AU-ACSR-AC-CRICKET"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.223
+r_ac_temperature_C = 75
+gmr_mm = 7.22
+xa_ohm_per_km = 0.235
+
+[[impedance]]
+conductor = "AU-ACSR-AC-DARTS"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.155
+r_ac_temperature_C = 75
+gmr_mm = 8.66
+xa_ohm_per_km = 0.224
+
+[[impedance]]
+conductor = "AU-ACSR-AC-DICE"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.133
+r_ac_temperature_C = 75
+gmr_mm = 9.38
+xa_ohm_per_km = 0.219
+
+[[impedance]]
+conductor = "AU-ACSR-AC-DIVING"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.114
+r_ac_temperature_C = 75
+gmr_mm = 10.11
+xa_ohm_per_km = 0.214
+
+[[impedance]]
+conductor = "AU-ACSR-AC-GOLF"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.0908
+r_ac_temperature_C = 75
+gmr_mm = 10.93
+xa_ohm_per_km = 0.209
+
+[[impedance]]
+conductor = "AU-ACSR-AC-GYMNASTICS"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.078
+r_ac_temperature_C = 75
+gmr_mm = 11.84
+xa_ohm_per_km = 0.204
+
+[[impedance]]
+conductor = "AU-ACSR-AC-HURDLES"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.0678
+r_ac_temperature_C = 75
+gmr_mm = 12.76
+xa_ohm_per_km = 0.199
+
+[[impedance]]
+conductor = "AU-ACSR-AC-LACROSSE"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.0598
+r_ac_temperature_C = 75
+gmr_mm = 13.67
+xa_ohm_per_km = 0.195
+
+[[impedance]]
+conductor = "AU-ACSR-AC-RUGBY"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.04
+r_ac_temperature_C = 75
+gmr_mm = 17.31
+xa_ohm_per_km = 0.18
+
+[[impedance]]
+conductor = "AU-HDCU-7x1.00"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 3.93
+r_ac_temperature_C = 75
+gmr_mm = 1.09
+xa_ohm_per_km = 0.354
+
+[[impedance]]
+conductor = "AU-HDCU-7x1.25"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 2.53
+r_ac_temperature_C = 75
+gmr_mm = 1.36
+xa_ohm_per_km = 0.34
+
+[[impedance]]
+conductor = "AU-HDCU-7x1.75"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 1.28
+r_ac_temperature_C = 75
+gmr_mm = 1.9
+xa_ohm_per_km = 0.319
+
+[[impedance]]
+conductor = "AU-HDCU-7x2.00"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.986
+r_ac_temperature_C = 75
+gmr_mm = 2.18
+xa_ohm_per_km = 0.311
+
+[[impedance]]
+conductor = "AU-HDCU-7x2.75"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.524
+r_ac_temperature_C = 75
+gmr_mm = 2.99
+xa_ohm_per_km = 0.291
+
+[[impedance]]
+conductor = "AU-HDCU-7x3.50"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.325
+r_ac_temperature_C = 75
+gmr_mm = 3.81
+xa_ohm_per_km = 0.275
+
+[[impedance]]
+conductor = "AU-HDCU-7x3.75"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.283
+r_ac_temperature_C = 75
+gmr_mm = 4.08
+xa_ohm_per_km = 0.271
+
+[[impedance]]
+conductor = "AU-HDCU-19x1.75"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.479
+r_ac_temperature_C = 75
+gmr_mm = 3.31
+xa_ohm_per_km = 0.284
+
+[[impedance]]
+conductor = "AU-HDCU-19x2.00"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.367
+r_ac_temperature_C = 75
+gmr_mm = 3.79
+xa_ohm_per_km = 0.276
+
+[[impedance]]
+conductor = "AU-HDCU-19x2.75"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.194
+r_ac_temperature_C = 75
+gmr_mm = 5.21
+xa_ohm_per_km = 0.256
+
+[[impedance]]
+conductor = "AU-HDCU-19x3.00"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.163
+r_ac_temperature_C = 75
+gmr_mm = 5.68
+xa_ohm_per_km = 0.25
+
+[[impedance]]
+conductor = "AU-HDCU-37x1.75"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.247
+r_ac_temperature_C = 75
+gmr_mm = 4.7
+xa_ohm_per_km = 0.262
+
+[[impedance]]
+conductor = "AU-HDCU-37x2.25"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.15
+r_ac_temperature_C = 75
+gmr_mm = 6.05
+xa_ohm_per_km = 0.246
+
+[[impedance]]
+conductor = "AU-HDCU-37x2.50"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.122
+r_ac_temperature_C = 75
+gmr_mm = 6.72
+xa_ohm_per_km = 0.24
+
+[[impedance]]
+conductor = "AU-HDCU-37x2.75"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.101
+r_ac_temperature_C = 75
+gmr_mm = 7.39
+xa_ohm_per_km = 0.234
+
+[[impedance]]
+conductor = "AU-HDCU-37x3.00"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.0857
+r_ac_temperature_C = 75
+gmr_mm = 8.06
+xa_ohm_per_km = 0.228
+
+[[impedance]]
+conductor = "AU-HDCU-61x2.75"
+source = "prysmian_au_bohc_2022"
+r_ac_ohm_per_km = 0.0632
+r_ac_temperature_C = 75
+gmr_mm = 9.56
+xa_ohm_per_km = 0.218
+
+[[impedance]]
+conductor = "AU-SC-GZ-3x2.75"
+source = "ergon_stnw3361"
+r_ac_ohm_per_km = 12.05
+r_ac_temperature_C = 75
+
+[[impedance]]
+conductor = "AU-SC-AC-3x2.75"
+source = "ergon_stnw3361"
+r_ac_ohm_per_km = 5.75
+r_ac_temperature_C = 75
+
+[[impedance]]
+conductor = "US-ACSR-TURKEY"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.819
+r_ac_temperature_C = 75
+gmr_ft = 0.0017
+xa_ohm_per_kft = 0.1465
+
+[[impedance]]
+conductor = "US-ACSR-SWAN"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.524
+r_ac_temperature_C = 75
+gmr_ft = 0.0026
+xa_ohm_per_kft = 0.1372
+
+[[impedance]]
+conductor = "US-ACSR-SWANATE"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.529
+r_ac_temperature_C = 75
+gmr_ft = 0.0022
+xa_ohm_per_kft = 0.141
+
+[[impedance]]
+conductor = "US-ACSR-SPARROW"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.337
+r_ac_temperature_C = 75
+gmr_ft = 0.0039
+xa_ohm_per_kft = 0.1273
+
+[[impedance]]
+conductor = "US-ACSR-SPARATE"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.341
+r_ac_temperature_C = 75
+gmr_ft = 0.0037
+xa_ohm_per_kft = 0.1289
+
+[[impedance]]
+conductor = "US-ACSR-ROBIN"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.271
+r_ac_temperature_C = 75
+gmr_ft = 0.0048
+xa_ohm_per_kft = 0.1226
+
+[[impedance]]
+conductor = "US-ACSR-RAVEN"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.218
+r_ac_temperature_C = 75
+gmr_ft = 0.0059
+xa_ohm_per_kft = 0.1178
+
+[[impedance]]
+conductor = "US-ACSR-QUAIL"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.177
+r_ac_temperature_C = 75
+gmr_ft = 0.0072
+xa_ohm_per_kft = 0.1133
+
+[[impedance]]
+conductor = "US-ACSR-PIGEON"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.143
+r_ac_temperature_C = 75
+gmr_ft = 0.0086
+xa_ohm_per_kft = 0.1093
+
+[[impedance]]
+conductor = "US-ACSR-PENGUIN"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.116
+r_ac_temperature_C = 75
+gmr_ft = 0.0101
+xa_ohm_per_kft = 0.1055
+
+[[impedance]]
+conductor = "US-ACSR-WAXWING"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0785
+r_ac_temperature_C = 75
+gmr_ft = 0.0196
+xa_ohm_per_kft = 0.0904
+
+[[impedance]]
+conductor = "US-ACSR-SPOONBILL"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0781
+r_ac_temperature_C = 75
+gmr_ft = 0.0206
+xa_ohm_per_kft = 0.0892
+
+[[impedance]]
+conductor = "US-ACSR-SCAUP"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0778
+r_ac_temperature_C = 75
+gmr_ft = 0.021
+xa_ohm_per_kft = 0.0888
+
+[[impedance]]
+conductor = "US-ACSR-PARTRIDGE"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0774
+r_ac_temperature_C = 75
+gmr_ft = 0.0215
+xa_ohm_per_kft = 0.0882
+
+[[impedance]]
+conductor = "US-ACSR-JUNCO"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0767
+r_ac_temperature_C = 75
+gmr_ft = 0.0225
+xa_ohm_per_kft = 0.0872
+
+[[impedance]]
+conductor = "US-ACSR-OSTRICH"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0689
+r_ac_temperature_C = 75
+gmr_ft = 0.0228
+xa_ohm_per_kft = 0.0869
+
+[[impedance]]
+conductor = "US-ACSR-MERLIN"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0623
+r_ac_temperature_C = 75
+gmr_ft = 0.022
+xa_ohm_per_kft = 0.0877
+
+[[impedance]]
+conductor = "US-ACSR-TROGON"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0623
+r_ac_temperature_C = 75
+gmr_ft = 0.0226
+xa_ohm_per_kft = 0.0871
+
+[[impedance]]
+conductor = "US-ACSR-WOODCOCK"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0619
+r_ac_temperature_C = 75
+gmr_ft = 0.0231
+xa_ohm_per_kft = 0.0866
+
+[[impedance]]
+conductor = "US-ACSR-WIDGEON"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0617
+r_ac_temperature_C = 75
+gmr_ft = 0.0236
+xa_ohm_per_kft = 0.0861
+
+[[impedance]]
+conductor = "US-ACSR-LINNET"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0615
+r_ac_temperature_C = 75
+gmr_ft = 0.0242
+xa_ohm_per_kft = 0.0855
+
+[[impedance]]
+conductor = "US-ACSR-ORIOLE"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0609
+r_ac_temperature_C = 75
+gmr_ft = 0.0253
+xa_ohm_per_kft = 0.0845
+
+[[impedance]]
+conductor = "US-ACSR-CHICKADEE"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0528
+r_ac_temperature_C = 75
+gmr_ft = 0.024
+xa_ohm_per_kft = 0.0857
+
+[[impedance]]
+conductor = "US-ACSR-PTARMIGAN"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0527
+r_ac_temperature_C = 75
+gmr_ft = 0.0245
+xa_ohm_per_kft = 0.0852
+
+[[impedance]]
+conductor = "US-ACSR-STORK"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0525
+r_ac_temperature_C = 75
+gmr_ft = 0.0251
+xa_ohm_per_kft = 0.0847
+
+[[impedance]]
+conductor = "US-ACSR-BRANT"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0523
+r_ac_temperature_C = 75
+gmr_ft = 0.0257
+xa_ohm_per_kft = 0.0841
+
+[[impedance]]
+conductor = "US-ACSR-IBIS"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0521
+r_ac_temperature_C = 75
+gmr_ft = 0.0263
+xa_ohm_per_kft = 0.0836
+
+[[impedance]]
+conductor = "US-ACSR-LARK"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0515
+r_ac_temperature_C = 75
+gmr_ft = 0.0275
+xa_ohm_per_kft = 0.0826
+
+[[impedance]]
+conductor = "US-ACSR-PELICAN"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.044
+r_ac_temperature_C = 75
+gmr_ft = 0.0262
+xa_ohm_per_kft = 0.0837
+
+[[impedance]]
+conductor = "US-ACSR-TAILORBIRD"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.044
+r_ac_temperature_C = 75
+gmr_ft = 0.0269
+xa_ohm_per_kft = 0.0831
+
+[[impedance]]
+conductor = "US-ACSR-TOUCAN"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0438
+r_ac_temperature_C = 75
+gmr_ft = 0.0275
+xa_ohm_per_kft = 0.0826
+
+[[impedance]]
+conductor = "US-ACSR-FLICKER"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0436
+r_ac_temperature_C = 75
+gmr_ft = 0.0281
+xa_ohm_per_kft = 0.0821
+
+[[impedance]]
+conductor = "US-ACSR-HAWK"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0434
+r_ac_temperature_C = 75
+gmr_ft = 0.0288
+xa_ohm_per_kft = 0.0815
+
+[[impedance]]
+conductor = "US-ACSR-HEN"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.043
+r_ac_temperature_C = 75
+gmr_ft = 0.0301
+xa_ohm_per_kft = 0.0805
+
+[[impedance]]
+conductor = "US-ACSR-HERON"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.041
+r_ac_temperature_C = 75
+gmr_ft = 0.0308
+xa_ohm_per_kft = 0.08
+
+[[impedance]]
+conductor = "US-ACSR-OSPREY"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0378
+r_ac_temperature_C = 75
+gmr_ft = 0.0283
+xa_ohm_per_kft = 0.0819
+
+[[impedance]]
+conductor = "US-ACSR-TODY"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0378
+r_ac_temperature_C = 75
+gmr_ft = 0.029
+xa_ohm_per_kft = 0.0814
+
+[[impedance]]
+conductor = "US-ACSR-SAPSUCKER"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0376
+r_ac_temperature_C = 75
+gmr_ft = 0.0297
+xa_ohm_per_kft = 0.0808
+
+[[impedance]]
+conductor = "US-ACSR-PARAKEET"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0374
+r_ac_temperature_C = 75
+gmr_ft = 0.0304
+xa_ohm_per_kft = 0.0803
+
+[[impedance]]
+conductor = "US-ACSR-DOVE"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0372
+r_ac_temperature_C = 75
+gmr_ft = 0.0311
+xa_ohm_per_kft = 0.0798
+
+[[impedance]]
+conductor = "US-ACSR-EAGLE"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0369
+r_ac_temperature_C = 75
+gmr_ft = 0.0325
+xa_ohm_per_kft = 0.0787
+
+[[impedance]]
+conductor = "US-ACSR-PEACOCK"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0344
+r_ac_temperature_C = 75
+gmr_ft = 0.0317
+xa_ohm_per_kft = 0.0793
+
+[[impedance]]
+conductor = "US-ACSR-SQUAB"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0343
+r_ac_temperature_C = 75
+gmr_ft = 0.0324
+xa_ohm_per_kft = 0.0788
+
+[[impedance]]
+conductor = "US-ACSR-WOOD-DUCK"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0339
+r_ac_temperature_C = 75
+gmr_ft = 0.0339
+xa_ohm_per_kft = 0.0778
+
+[[impedance]]
+conductor = "US-ACSR-TEAL"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.034
+r_ac_temperature_C = 75
+gmr_ft = 0.0339
+xa_ohm_per_kft = 0.0778
+
+[[impedance]]
+conductor = "US-ACSR-SWIFT"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0349
+r_ac_temperature_C = 75
+gmr_ft = 0.0301
+xa_ohm_per_kft = 0.0805
+
+[[impedance]]
+conductor = "US-ACSR-KINGBIRD"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0331
+r_ac_temperature_C = 75
+gmr_ft = 0.0303
+xa_ohm_per_kft = 0.0804
+
+[[impedance]]
+conductor = "US-ACSR-TURACOS"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0331
+r_ac_temperature_C = 75
+gmr_ft = 0.031
+xa_ohm_per_kft = 0.0798
+
+[[impedance]]
+conductor = "US-ACSR-GOLDFINCH"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.033
+r_ac_temperature_C = 75
+gmr_ft = 0.0317
+xa_ohm_per_kft = 0.0793
+
+[[impedance]]
+conductor = "US-ACSR-ROOK"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0328
+r_ac_temperature_C = 75
+gmr_ft = 0.0325
+xa_ohm_per_kft = 0.0787
+
+[[impedance]]
+conductor = "US-ACSR-GROSBEAK"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0326
+r_ac_temperature_C = 75
+gmr_ft = 0.0333
+xa_ohm_per_kft = 0.0782
+
+[[impedance]]
+conductor = "US-ACSR-SCOTER"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0323
+r_ac_temperature_C = 75
+gmr_ft = 0.0348
+xa_ohm_per_kft = 0.0772
+
+[[impedance]]
+conductor = "US-ACSR-EGRET"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0323
+r_ac_temperature_C = 75
+gmr_ft = 0.0348
+xa_ohm_per_kft = 0.0772
+
+[[impedance]]
+conductor = "US-ACSR-FLAMINGO"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0313
+r_ac_temperature_C = 75
+gmr_ft = 0.0333
+xa_ohm_per_kft = 0.0782
+
+[[impedance]]
+conductor = "US-ACSR-GANNET"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0312
+r_ac_temperature_C = 75
+gmr_ft = 0.034
+xa_ohm_per_kft = 0.0777
+
+[[impedance]]
+conductor = "US-ACSR-STILT"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0292
+r_ac_temperature_C = 75
+gmr_ft = 0.0345
+xa_ohm_per_kft = 0.0774
+
+[[impedance]]
+conductor = "US-ACSR-STARLING"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.029
+r_ac_temperature_C = 75
+gmr_ft = 0.0353
+xa_ohm_per_kft = 0.0768
+
+[[impedance]]
+conductor = "US-ACSR-REDWING"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0288
+r_ac_temperature_C = 75
+gmr_ft = 0.0369
+xa_ohm_per_kft = 0.0758
+
+[[impedance]]
+conductor = "US-ACSR-COOT"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.028
+r_ac_temperature_C = 75
+gmr_ft = 0.0337
+xa_ohm_per_kft = 0.0779
+
+[[impedance]]
+conductor = "US-ACSR-MACAW"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0279
+r_ac_temperature_C = 75
+gmr_ft = 0.0345
+xa_ohm_per_kft = 0.0774
+
+[[impedance]]
+conductor = "US-ACSR-TURBIT"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0266
+r_ac_temperature_C = 75
+gmr_ft = 0.0347
+xa_ohm_per_kft = 0.0772
+
+[[impedance]]
+conductor = "US-ACSR-TERN"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0278
+r_ac_temperature_C = 75
+gmr_ft = 0.035
+xa_ohm_per_kft = 0.077
+
+[[impedance]]
+conductor = "US-ACSR-PUFFIN"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0265
+r_ac_temperature_C = 75
+gmr_ft = 0.0355
+xa_ohm_per_kft = 0.0767
+
+[[impedance]]
+conductor = "US-ACSR-CUCKOO"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0263
+r_ac_temperature_C = 75
+gmr_ft = 0.0363
+xa_ohm_per_kft = 0.0762
+
+[[impedance]]
+conductor = "US-ACSR-CONDOR"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0276
+r_ac_temperature_C = 75
+gmr_ft = 0.0366
+xa_ohm_per_kft = 0.076
+
+[[impedance]]
+conductor = "US-ACSR-DRAKE"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0262
+r_ac_temperature_C = 75
+gmr_ft = 0.0372
+xa_ohm_per_kft = 0.0756
+
+[[impedance]]
+conductor = "US-ACSR-MALLARD"
+source = "prysmian_us_acsr_2020"
+r_ac_ohm_per_kft = 0.0259
+r_ac_temperature_C = 75
+gmr_ft = 0.0389
+xa_ohm_per_kft = 0.0746
+
+[[impedance]]
+conductor = "US-AAC-PEACHBELL"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.8
+r_ac_temperature_C = 75
+gmr_ft = 0.0056
+xa_ohm_per_kft = 0.119
+
+[[impedance]]
+conductor = "US-AAC-ROSE"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.503
+r_ac_temperature_C = 75
+gmr_ft = 0.007
+xa_ohm_per_kft = 0.114
+
+[[impedance]]
+conductor = "US-AAC-IRIS"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.316
+r_ac_temperature_C = 75
+gmr_ft = 0.0088
+xa_ohm_per_kft = 0.109
+
+[[impedance]]
+conductor = "US-AAC-PANSY"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.251
+r_ac_temperature_C = 75
+gmr_ft = 0.0099
+xa_ohm_per_kft = 0.106
+
+[[impedance]]
+conductor = "US-AAC-POPPY"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.199
+r_ac_temperature_C = 75
+gmr_ft = 0.0111
+xa_ohm_per_kft = 0.103
+
+[[impedance]]
+conductor = "US-AAC-ASTER"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.158
+r_ac_temperature_C = 75
+gmr_ft = 0.0125
+xa_ohm_per_kft = 0.101
+
+[[impedance]]
+conductor = "US-AAC-PHLOX"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.125
+r_ac_temperature_C = 75
+gmr_ft = 0.014
+xa_ohm_per_kft = 0.0981
+
+[[impedance]]
+conductor = "US-AAC-OXLIP"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.0992
+r_ac_temperature_C = 75
+gmr_ft = 0.0158
+xa_ohm_per_kft = 0.0953
+
+[[impedance]]
+conductor = "US-AAC-DAISY"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.0787
+r_ac_temperature_C = 75
+gmr_ft = 0.0177
+xa_ohm_per_kft = 0.0927
+
+[[impedance]]
+conductor = "US-AAC-LAUREL"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.0791
+r_ac_temperature_C = 75
+gmr_ft = 0.0187
+xa_ohm_per_kft = 0.0914
+
+[[impedance]]
+conductor = "US-AAC-TULIP"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.0628
+r_ac_temperature_C = 75
+gmr_ft = 0.021
+xa_ohm_per_kft = 0.0888
+
+[[impedance]]
+conductor = "US-AAC-DAFFODIL"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.0603
+r_ac_temperature_C = 75
+gmr_ft = 0.0214
+xa_ohm_per_kft = 0.0883
+
+[[impedance]]
+conductor = "US-AAC-CANNA"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.0532
+r_ac_temperature_C = 75
+gmr_ft = 0.0228
+xa_ohm_per_kft = 0.0869
+
+[[impedance]]
+conductor = "US-AAC-COSMOS"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.0444
+r_ac_temperature_C = 75
+gmr_ft = 0.025
+xa_ohm_per_kft = 0.0848
+
+[[impedance]]
+conductor = "US-AAC-SYRINGA"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.0445
+r_ac_temperature_C = 75
+gmr_ft = 0.0254
+xa_ohm_per_kft = 0.0844
+
+[[impedance]]
+conductor = "US-AAC-ZINNIA"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.0423
+r_ac_temperature_C = 75
+gmr_ft = 0.0256
+xa_ohm_per_kft = 0.0842
+
+[[impedance]]
+conductor = "US-AAC-HYACINTH"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.0425
+r_ac_temperature_C = 75
+gmr_ft = 0.026
+xa_ohm_per_kft = 0.0839
+
+[[impedance]]
+conductor = "US-AAC-DAHLIA"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.0381
+r_ac_temperature_C = 75
+gmr_ft = 0.027
+xa_ohm_per_kft = 0.083
+
+[[impedance]]
+conductor = "US-AAC-MISTLETOE"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.0382
+r_ac_temperature_C = 75
+gmr_ft = 0.0275
+xa_ohm_per_kft = 0.0826
+
+[[impedance]]
+conductor = "US-AAC-MEADOWSWEET"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.0355
+r_ac_temperature_C = 75
+gmr_ft = 0.0285
+xa_ohm_per_kft = 0.0818
+
+[[impedance]]
+conductor = "US-AAC-ORCHID"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.0335
+r_ac_temperature_C = 75
+gmr_ft = 0.0294
+xa_ohm_per_kft = 0.081
+
+[[impedance]]
+conductor = "US-AAC-VIOLET"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.0299
+r_ac_temperature_C = 75
+gmr_ft = 0.0311
+xa_ohm_per_kft = 0.0798
+
+[[impedance]]
+conductor = "US-AAC-NASTURTIUM"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.03
+r_ac_temperature_C = 75
+gmr_ft = 0.0314
+xa_ohm_per_kft = 0.0795
+
+[[impedance]]
+conductor = "US-AAC-PETUNIA"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.0285
+r_ac_temperature_C = 75
+gmr_ft = 0.0319
+xa_ohm_per_kft = 0.0792
+
+[[impedance]]
+conductor = "US-AAC-ARBUTUS"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.027
+r_ac_temperature_C = 75
+gmr_ft = 0.0328
+xa_ohm_per_kft = 0.0785
+
+[[impedance]]
+conductor = "US-AAC-LILAC"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.0271
+r_ac_temperature_C = 75
+gmr_ft = 0.0331
+xa_ohm_per_kft = 0.0783
+
+[[impedance]]
+conductor = "US-AAC-FUCHSIA"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.0268
+r_ac_temperature_C = 75
+gmr_ft = 0.0329
+xa_ohm_per_kft = 0.0785
+
+[[impedance]]
+conductor = "US-AAC-HELIOTROPE"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.0269
+r_ac_temperature_C = 75
+gmr_ft = 0.0332
+xa_ohm_per_kft = 0.0783
+
+[[impedance]]
+conductor = "US-AAC-ANEMONE"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.0246
+r_ac_temperature_C = 75
+gmr_ft = 0.0344
+xa_ohm_per_kft = 0.0774
+
+[[impedance]]
+conductor = "US-AAC-CROCUS"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.0247
+r_ac_temperature_C = 75
+gmr_ft = 0.0347
+xa_ohm_per_kft = 0.0772
+
+[[impedance]]
+conductor = "US-AAC-MAGNOLIA"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.0226
+r_ac_temperature_C = 75
+gmr_ft = 0.036
+xa_ohm_per_kft = 0.0764
+
+[[impedance]]
+conductor = "US-AAC-GOLDENROD"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.0227
+r_ac_temperature_C = 75
+gmr_ft = 0.0362
+xa_ohm_per_kft = 0.0763
+
+[[impedance]]
+conductor = "US-AAC-CAMELLIA"
+source = "prysmian_us_aac_2018"
+r_ac_ohm_per_kft = 0.0217
+r_ac_temperature_C = 75
+gmr_ft = 0.0371
+xa_ohm_per_kft = 0.0757
+
+# Kersting's IEEE test-feeder conductor table (Table 3), by size and type: the
+# resistance is the 60 Hz value at 50 C. `catalog_id` names the US catalog
+# construction of the same size and stranding, where one matches.
+
+[[kersting]]
+code = "1000 AA"
+diameter_in = 1.15
+r_ac_ohm_per_mile = 0.105
+r_ac_temperature_C = 50
+gmr_ft = 0.0368
+
+[[kersting]]
+code = "556.5 ACSR"
+catalog_id = "US-ACSR-DOVE"
+diameter_in = 0.927
+r_ac_ohm_per_mile = 0.1859
+r_ac_temperature_C = 50
+gmr_ft = 0.0313
+
+[[kersting]]
+code = "500 AA"
+diameter_in = 0.813
+r_ac_ohm_per_mile = 0.206
+r_ac_temperature_C = 50
+gmr_ft = 0.026
+
+[[kersting]]
+code = "336.4 ACSR"
+catalog_id = "US-ACSR-LINNET"
+diameter_in = 0.721
+r_ac_ohm_per_mile = 0.306
+r_ac_temperature_C = 50
+gmr_ft = 0.0244
+
+[[kersting]]
+code = "250 AA"
+diameter_in = 0.567
+r_ac_ohm_per_mile = 0.41
+r_ac_temperature_C = 50
+gmr_ft = 0.0171
+
+[[kersting]]
+code = "4/0 ACSR"
+diameter_in = 0.563
+r_ac_ohm_per_mile = 0.592
+r_ac_temperature_C = 50
+gmr_ft = 0.00814
+
+[[kersting]]
+code = "2/0 AA"
+catalog_id = "US-AAC-ASTER"
+diameter_in = 0.414
+r_ac_ohm_per_mile = 0.769
+r_ac_temperature_C = 50
+gmr_ft = 0.0125
+
+[[kersting]]
+code = "1/0 ACSR"
+diameter_in = 0.398
+r_ac_ohm_per_mile = 1.12
+r_ac_temperature_C = 50
+gmr_ft = 0.00446
+
+[[kersting]]
+code = "1/0 AA"
+catalog_id = "US-AAC-POPPY"
+diameter_in = 0.368
+r_ac_ohm_per_mile = 0.97
+r_ac_temperature_C = 50
+gmr_ft = 0.0111
+
+[[kersting]]
+code = "#2 AA"
+diameter_in = 0.292
+r_ac_ohm_per_mile = 1.54
+r_ac_temperature_C = 50
+gmr_ft = 0.00883
+
+[[kersting]]
+code = "#2 ACSR"
+diameter_in = 0.316
+r_ac_ohm_per_mile = 1.69
+r_ac_temperature_C = 50
+gmr_ft = 0.00418
+
+[[kersting]]
+code = "#4 ACSR"
+diameter_in = 0.257
+r_ac_ohm_per_mile = 2.55
+r_ac_temperature_C = 50
+gmr_ft = 0.00452
+
+[[kersting]]
+code = "#10 CU"
+diameter_in = 0.102
+r_ac_ohm_per_mile = 5.903
+r_ac_temperature_C = 50
+gmr_ft = 0.00331
+
+[[kersting]]
+code = "#12 CU"
+diameter_in = 0.081
+r_ac_ohm_per_mile = 9.375
+r_ac_temperature_C = 50
+gmr_ft = 0.00262
+
+[[kersting]]
+code = "#14 CU"
+diameter_in = 0.064
+r_ac_ohm_per_mile = 14.872
+r_ac_temperature_C = 50
+gmr_ft = 0.00208

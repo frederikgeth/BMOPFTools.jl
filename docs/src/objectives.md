@@ -79,7 +79,7 @@ voltage unbalance factor at 2%, and IEC 61000-2-2:2002+A1:2017+A2:2018 gives the
 compatibility level; both define it as the **ratio** `|V₂|/|V₁|`.
 
 Declare that with the bus field **`vuf_max`** (dimensionless: `0.02` = 2%),
-which is enforced exactly as `|V₂|² ≤ u²|V₁|²`. `vneg_max` bounds `|V₂|`
+which is enforced as the exact ratio, `|V₂| ≤ u·|V₁|`. `vneg_max` bounds `|V₂|`
 **absolutely** and is only equivalent to a ratio limit if `|V₁|` is treated as
 fixed at nominal — a reasonable approximation, but an approximation.
 
@@ -406,28 +406,27 @@ the objective value.
 `|V₂|/|V₁|`. They coincide only if `|V₁|` is fixed at nominal. Use `vuf_max` for
 the exact ratio bound.
 
-### A dimensionless bound is enforced to different precision in the two unit modes
+### How closely a ratio bound is held
 
 `vuf_max` is a ratio, so per-unit conversion deliberately leaves it unscaled:
 the same number means the same limit in per-unit and in SI. The same holds
 for `lvur_max` and `pvur_max`, whose rows have a residual in volts.
-The *semantics* are unit-mode independent. The *numerical enforcement* is not.
 
-The constraint residual `|V₂|² − u²|V₁|²` is dimensionful (volts²) while `u` is
-not, so its absolute magnitude differs between modes by `v_base²` — about
-`5×10⁴` on a 230 V feeder. Ipopt's `constr_viol_tol` is an **absolute**
-tolerance, so at the default setting the same bound is satisfied to roughly
-`2×10⁻³` relative in per-unit and `1×10⁻⁷` relative in SI.
+How closely the solver holds the limit is a separate question, because Ipopt's
+bound relaxation and `constr_viol_tol` are **absolute** amounts on the row as it
+is stamped. The `vuf_max` row is therefore divided by `u²`:
 
-The gap comes from the solver tolerance, and tightening `constr_viol_tol`
-closes it: `test/objective_tests.jl` records the per-unit overshoot falling
-from about `2×10⁻³` at the default to `2×10⁻⁵` at `1e-10` and `2×10⁻⁷` at
-`1e-12`, and asserts that it is below `1e-4` relative at `1e-10`. If you need a
-dimensionless bound honored to tight relative precision in per-unit, tighten
-`constr_viol_tol` rather than padding the bound. The figures above are for a
-staged model from [`build_opf_model`](@ref), which keeps Ipopt's default;
-[`solve_opf`](@ref) sets `constr_viol_tol = 1e-8` in per unit (see
-[Zero-degree-of-freedom solves](@ref solver-square-termination)).
+```math
+\left|V_2/u\right|^2 \le |V_1|^2 .
+```
+
+With a relaxation δ this admits a ratio of `u·√(1 + δ/|V₁|²)`, so the error is
+relative to the limit, however small `u` is. The undivided row
+`|V₂|² ≤ u²|V₁|²` would admit `√(u² + δ/|V₁|²)`: near nominal voltage in per
+unit, about `1e-4` or more for `δ = 1e-8`. `test/objective_tests.jl` solves binding limits of `1e-3`
+and `1e-4` in both unit modes at the default solver settings and asserts that
+the ratio equals the limit to `1e-4` relative. A limit of zero is stamped as
+`V₂ = 0`.
 
 ### A feasibility solve cannot tell you whether a bound works
 

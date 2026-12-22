@@ -301,16 +301,29 @@ function _check_dc_network(net, findings, n_checks)
         end
     end
 
-    # --- dc_branch: resistance ≥ 0, ratings > 0 ---
+    # --- dc_branch: unusual resistances, ratings ≥ 0 ---
     for (id, br) in get(net, "dc_branch", Dict())
         br isa Dict || continue
         n_checks[] += 1
+        # Zero and negative resistances have a mathematical meaning and the OPF
+        # solves them as given, so both are warnings.
         r = get(br, "r", nothing)
-        if r isa AbstractVector && any(<(0), Float64.(r))
-            push!(findings, Finding(ERROR, "E.DOM.DC_R_NEGATIVE", :domain_rules,
+        entries = r isa Union{Real,AbstractVector} ? collect(Any, r) : Any[]
+        negative = findall(x -> x isa Real && x < 0, entries)
+        zero_r = findall(x -> x isa Real && iszero(x), entries)
+        if !isempty(negative)
+            push!(findings, Finding(WARNING, "W.DOM.DC_R_NEGATIVE", :domain_rules,
                 :dc_branch, id,
-                "dc_branch '$id': r = $(r) Ω has a negative per-conductor entry.",
-                Dict{String,Any}("r" => r)))
+                "dc_branch '$id': r = $(r) Ω has a negative per-conductor entry. The OPF " *
+                "applies Ohm's law with that value, so the conductor generates power.",
+                Dict{String,Any}("r" => r, "conductors" => negative)))
+        end
+        if !isempty(zero_r)
+            push!(findings, Finding(WARNING, "W.DOM.DC_R_ZERO", :domain_rules,
+                :dc_branch, id,
+                "dc_branch '$id': r = $(r) Ω has a zero per-conductor entry. The OPF " *
+                "models that conductor as ideal: no voltage drop and no loss.",
+                Dict{String,Any}("r" => r, "conductors" => zero_r)))
         end
         imax = get(br, "i_max", nothing)
         # Zero is a valid "off" rating (the OPF pins the current, as for AC
@@ -330,16 +343,17 @@ function _check_dc_network(net, findings, n_checks)
         end
     end
 
-    # --- dc_grounding: r ≥ 0 ---
+    # --- dc_grounding: negative r (zero is a perfect ground) ---
     groundings = get(net, "dc_grounding", Dict())
     for (id, g) in groundings
         g isa Dict || continue
         n_checks[] += 1
         r = get(g, "r", nothing)
         if r !== nothing && Float64(r) < 0
-            push!(findings, Finding(ERROR, "E.DOM.DC_GROUNDING_R_NEGATIVE",
+            push!(findings, Finding(WARNING, "W.DOM.DC_GROUNDING_R_NEGATIVE",
                 :domain_rules, :dc_grounding, id,
-                "dc_grounding '$id': r = $(r) Ω is negative.",
+                "dc_grounding '$id': r = $(r) Ω is negative. The OPF applies Ohm's law " *
+                "with that value, so the grounding generates power.",
                 Dict{String,Any}("r" => r)))
         end
     end

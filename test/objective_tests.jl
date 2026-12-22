@@ -12,6 +12,13 @@ const _OBJEXT = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
 # failure, so the status set accepts it — and `acceptable_tol` is pinned two
 # orders below the rtol these tests assert, so accepting it cannot let a
 # materially worse solution through.
+# A binding `vuf_max` against the limit: the default solver tolerance (1e-8 on
+# the row, 1e-6 on the unscaled constraints) with margin. The row before issue
+# #862 misses by 4e-1 at u = 1e-4 and 5e-3 at u = 1e-3.
+const _VUF_LIMIT_RTOL = 1e-4
+# `vuf_max = 0` is a linear equality in volts, held to the solver's 1e-8 or
+# better on about 230 V.
+const _VUF_ZERO_ATOL = 1e-7
 const _OBJ_SOLVED = (JuMP.LOCALLY_SOLVED, JuMP.OPTIMAL, JuMP.ALMOST_LOCALLY_SOLVED)
 _obj_tight!(m) = (JuMP.set_attribute(m, "tol", 1e-10);
                   JuMP.set_attribute(m, "acceptable_tol", 1e-8))
@@ -1002,18 +1009,13 @@ end
     # DIMENSIONLESS: alone among the bus voltage bounds it must NOT be rescaled
     # between unit modes — the same number means the same limit in both.
     #
-    # The agreement tolerance is 5e-3, not 1e-6, and that is a property of the
-    # SOLVER, not of the constraint. The residual `|V2|^2 - u^2 |V1|^2` is
-    # dimensionful (volts^2) while `u` is not, so its absolute magnitude differs
-    # between modes by v_base^2 ~ 5e4. Ipopt's `constr_viol_tol` is ABSOLUTE, so
-    # at default tolerance the same bound is enforced to ~2e-3 relative in
-    # per-unit and ~1e-7 relative in SI.
+    # The row is stamped divided by u² (issue #862), so the solver's absolute
+    # tolerance is relative to the limit in both modes; the next test set holds
+    # tight limits to `_VUF_LIMIT_RTOL`.
     @test v_pu ≈ v_si rtol=5e-3
 
-    # Proof that the gap above is tolerance and not a scaling defect: tightening
-    # `constr_viol_tol` drives the per-unit overshoot to zero (2.2e-3 at
-    # default, 2.0e-5 at 1e-10, 2.2e-7 at 1e-12). A mis-scaled bound would not
-    # improve with tolerance.
+    # A tighter solver tolerance does not move the point off the limit; a
+    # mis-scaled bound would keep its error.
     (st_tight, v_tight) = solve_with(limit, true; tol=1e-10)
     @test st_tight in _OBJ_SOLVED
     @test (v_tight - limit) / limit < 1e-4
@@ -1026,6 +1028,29 @@ end
     (st2, slack) = solve_with(10.0 * free, true)
     @test st2 in _OBJ_SOLVED
     @test slack ≈ free rtol=1e-4
+end
+
+@testset "vuf_max — tight limits are held at solver defaults" begin
+    # The oracle is the limit itself, on a binding row (issue #862). The solver
+    # relaxes a row by an absolute 1e-8, so a row not divided by u² would stop at
+    # sqrt(u² + 1e-8): 41 % over a limit of 1e-4 in per unit.
+    function solved_vuf(u, pu)
+        net = _obj_net(4000.0)
+        net["bus"]["b1"]["vuf_max"] = u
+        ctx = BMOPFTools.build_opf_model(net; per_unit=pu)
+        m = BMOPFTools.opf_model(ctx)
+        BMOPFTools.enforce_kcl!(ctx)
+        JuMP.set_silent(m)
+        JuMP.optimize!(m)
+        @test JuMP.termination_status(m) == JuMP.LOCALLY_SOLVED
+        return BMOPFTools.opf_report_vuf(ctx, "b1") / 100   # reported in percent
+    end
+    for pu in (true, false)
+        for u in (1e-4, 1e-3)
+            @test solved_vuf(u, pu) ≈ u rtol=_VUF_LIMIT_RTOL
+        end
+        @test solved_vuf(0.0, pu) < _VUF_ZERO_ATOL
+    end
 end
 
 @testset "post-solve reporting helpers agree with hand computation" begin

@@ -1249,6 +1249,7 @@ include("io/droop_law.jl")
 include("io/frozen_dispatch.jl")
 
 include("lineconstants/wire.jl")
+include("lineconstants/stranded.jl")
 include("lineconstants/earth.jl")
 include("lineconstants/series.jl")
 include("lineconstants/shunt.jl")
@@ -3535,7 +3536,8 @@ one model unit of the row (the current, voltage or power base of the bus that
 owns it), and the sign is ``+1`` for a minimization and ``-1`` for a
 maximization. A generator, IBR or voltage-source P/Q bound row is stamped
 divided by the device's largest power rating ``\\sigma`` in model units, and
-``\\lambda = \\lambda_{stamped}/\\sigma`` undoes it. It assumes the
+``\\lambda = \\lambda_{stamped}/\\sigma`` undoes it, as it does for the voltage
+unbalance factor row, where ``\\sigma`` is `vuf_max` squared. It assumes the
 objective has the same physical units in every scaling mode, which holds for
 the native objectives and for terms built with the `opf_*_term` constructors,
 but not for a hand-written objective in model units.
@@ -3543,7 +3545,8 @@ but not for a hand-written objective in model units.
 Returns a NamedTuple with fields
 
 - `value` — the sensitivity described above; a vector, one entry per
-  component, for a zero-radius cap stamped as a vector equality;
+  component, for a zero-radius cap or a zero `vuf_max`, stamped as a vector
+  equality;
 - `unit` — e.g. `"objective_per_A"`; `row_unit` — `:A`, `:V`, `:V2`, `:W`,
   `:var`, `:VA` or `:dimensionless`;
 - `family`, `domain` (`:ac`, `:dc` or `:none`) and `bus` — the bus whose base
@@ -3584,7 +3587,8 @@ Supported families:
   a Yd voltage row labelled by the wye side is in delta-bus volts, and a Yd
   current-coupling row labelled by the delta side is in wye amperes;
 - the bus voltage-magnitude bounds (in V²) and the voltage unbalance factor
-  row;
+  row ``|V_2|^2 \\le u^2 |V_1|^2`` (in V², whatever scale it is stamped with;
+  for ``u = 0`` the two component rows ``V_2 = 0``, in V);
 - normalized magnitude cones (current, apparent-power and neutral-voltage
   limits; dimensionless, so their `value` needs no conversion) and their
   zero-radius caps;
@@ -4926,6 +4930,10 @@ export load_law_preset, load_law_presets
 export transformer_unit, transformer_units, match_transformer_unit, transformer_unit_parameters,
        TransformerSnapEdit
 export SourceImpedanceEdit, UpstreamSupplyEdit
+export conductor_type, conductor_types, conductor_ratings, conductor_wire_data,
+       conductor_parameters, stranded_conductor_parameters, match_conductor_type,
+       ConductorSnapEdit
+export grid_code_presets, grid_code_preset, voltage_limit_recipe
 export render_scenario, clear_scenario_provenance
 export diagnose_infeasibility
 export merge_series_lines, remove_dangling_lines
