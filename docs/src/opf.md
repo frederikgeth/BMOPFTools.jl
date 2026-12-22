@@ -43,7 +43,7 @@ A full mathematical derivation is in `docs/math-model.tex` in the repository.
 
 ## Formulation principles
 
-The formulation follows thirteen design choices:
+The formulation follows seventeen design choices:
 
 1. **Explicit current and voltage variables, as needed.** Both terminal
    voltages and branch currents are variables. This lets the model represent
@@ -56,7 +56,8 @@ The formulation follows thirteen design choices:
    exception is a fixed-tap center-tap transformer with nonzero leakage arms:
    its coupled primitive-admittance stamp preserves winding coupling; free taps
    or zero arms use its quadratic T-model branch. Shunts and line π-halves
-   use `I = Y·V`. A lossless line (`R = 0`, nonzero `X`) has finite
+   use `I = Y·V`. A DC conductor has a scalar resistance, so it uses `i = ΔV/r`
+   for nonzero `r` and `V_fr = V_to` for `r = 0`. A lossless line (`R = 0`, nonzero `X`) has finite
    impedance and admittance; losslessness alone does not make admittance singular.
 3. **Prefer expressions for derived quantities; lift deliberately.** Powers,
    voltage differences, and averages normally remain expressions. An auxiliary
@@ -84,15 +85,22 @@ The formulation follows thirteen design choices:
    data model, and different problem formulations activate different subsets of
    the feasible region. A constraint is stamped only from data that is actually
    present; the engine never derives a current bound from a power bound (or vice
-   versa), because a case may carry one, both, or neither by design.
+   versa), because a case may carry one, both, or neither by design. It does
+   combine declared limits into a redundant box on a line's series current,
+   computed from `i_max` and the voltage caps, which removes no feasible point
+   (principle 11). These limits are OPF constraints. By default a power flow does
+   not enforce them, and the solution check reports a violation instead.
 8. **Respect evaluation domains and distinguish smoothing from lifting.** The
    exact magnitude `√(x²+y²)` has no unique gradient at the origin. An *implicit
    square root*, `u ≥ 0` with `u² = x²+y²`, has polynomial rows, but its defining
    row has zero gradient when all three variables are zero. Lifting alone does
    not cure that degeneracy; voltage-dependent loads need the domain treatment
-   below. Droop and saturation curves
-   are encoded with a smooth ReLU/softplus rather than a hard `max`/`min` (see
-   [Droop curve encodings](relu_softplus_encoding.md)).
+   below. A droop or saturation curve is never stamped as a hard `max`/`min`. By
+   default its kinks are smoothed with a softplus; the other smooth encodings
+   are the logistic (`:swish`) and the quadratic and cubic splines. Two encodings
+   do not smooth: `:complementarity` states the exact law, and `:convex_hull`
+   relaxes it to a convex set that contains the curve, so its solution can lie
+   off the curve (see [Droop curve encodings](relu_softplus_encoding.md)).
 9. **Use low-degree lifts where they help the formulation.** An auxiliary
    variable and its defining equation can replace quartic or rational
    expressions with quadratic rows. This changes sparsity and model size; it
@@ -102,13 +110,26 @@ The formulation follows thirteen design choices:
    is an aux variable pinned by `n · n⁻¹ = 1` (not a rational term); the
    voltage-dependent load uses W/s lifts when positive voltage is certified,
    with a logarithmic-domain fallback otherwise.
-10. **Reject known unsupported domains and structural degeneracies.** Exact
-    special cases are retained (principle 4), and the implemented applicability
-    checks reject known invalid inputs. They are not a complete well-posedness
-    or rank test. A zero nominal voltage (undefined `1/v_nom`), a zero winding turns-ratio, or structural
-    ideal-conductor cycles (including parallel edges and self-loops) are rejected.
-    The cycle check follows coefficient resolution and native builder ownership;
-    it is not a general Jacobian-rank certificate.
+10. **Solve what has a meaning; reject what has none.** If the equations are
+    well defined for a value, the engine applies it as given, even when no
+    physical component has that value, and validation reports it as a warning. A
+    negative resistance is Ohm's law with that value (`W.DOM.DC_R_NEGATIVE`,
+    `W.PROV.NONPASSIVE`), and a zero resistance is an ideal conductor
+    (principle 4). A value from which no model follows raises an error when the
+    model is built: a missing or non-finite resistance, a zero nominal voltage
+    (undefined `1/v_nom`), or a negative line length. Structural ideal-conductor
+    cycles, including parallel edges and self-loops, are rejected as well,
+    because they leave a circulating current undetermined. These checks are not a
+    complete well-posedness or rank test. The cycle check follows coefficient
+    resolution and native builder ownership; it is not a general Jacobian-rank
+    certificate. Three cases do not follow this principle:
+    - A two-winding transformer whose `v_nom_from` or `v_nom_to` is missing is
+      built with 1 V in its place. Only validation reports it
+      (`E.COMP.MISSING_REQUIRED`), so validate a case before solving it.
+    - An IBR control setting that the engine does not support is skipped or
+      replaced with a logged warning.
+    - A negative shunt conductance is solved as given but reported as an error
+      (`E.PROV.NEGATIVE_G`).
 11. **Prefer a hard variable bound; scale the constraint that is left.**
     Interior-point solvers enforce variable bounds more tightly than general
     nonlinear constraints: Ipopt relaxes a bound only by its
@@ -119,24 +140,39 @@ The formulation follows thirteen design choices:
     current gets it only when hard voltage bounds make a valid box available
     (see [Lines](#Lines)); IBR currents get none. Ipopt's relaxation and
     tolerances are absolute amounts in model coordinates, and a rating can be
-    far below one per unit at a large power base, so each limited row is
-    scaled by its own limit. Every magnitude cap is written in normalized form
-    `(a/lim)² + (b/lim)² ≤ 1` rather than `a² + b² ≤ lim²`. A generator, IBR or
-    voltage-source P/Q bound row is divided by the device's largest power
-    rating, so the relaxation past an active bound is `1e-8` of that rating
-    rather than `1e-8` of the power base (0.01 W past a zero bound at 1 MVA).
-    `test/opf_bound_relaxation_tests.jl` checks both overshoots at large
-    bases. A zero cap becomes component equalities instead of a cone. This is the
-    constraint-scaling companion to the variable scaling in
-    [Units and scaling](#Units-and-scaling).
+    far below one per unit at a large power base, so limits are scaled as
+    follows:
+    - A cap on a current, an apparent power, or the neutral, negative-sequence or
+      zero-sequence voltage is written as `(a/lim)² + (b/lim)² ≤ 1` rather than
+      `a² + b² ≤ lim²`.
+    - The unbalance limit `|V₂| ≤ u·|V₁|` is squared and divided by `u²`. An
+      absolute relaxation δ of the undivided row would admit a ratio of about
+      `√(u² + δ)` in per unit, which is at least `1e-4` for `δ = 1e-8`, however
+      small `u` is.
+    - A generator P/Q bound row is divided by the device's largest power rating,
+      an IBR row by the largest rating of its coil, and a voltage-source row by
+      the largest P/Q bound of its phase. The relaxation past an active bound is
+      then `1e-8` of that rating rather than `1e-8` of the power base (0.01 W
+      past a zero bound at 1 MVA).
+
+    `test/opf_bound_relaxation_tests.jl` checks the overshoot of the caps and the
+    power bounds at large bases. A zero cap in the first two groups becomes
+    component equalities, because a squared row at zero has no gradient at any
+    feasible point. The phase-to-ground, phase-to-neutral, phase-to-phase and
+    positive-sequence voltage bounds are not divided by their limit: they are
+    stamped as `|V|² ≤ lim²`, which is of order one in per unit but `lim²` in
+    volts squared in an SI model. This is the constraint-scaling companion to the
+    variable scaling in [Units and scaling](#Units-and-scaling).
 12. **The formulation is nonconvex; the start is deterministic.**
     AC power-flow equations can have multiple roots, and AC OPF can have multiple
     stationary points and locally optimal solutions. A local interior-point method
     follows a start-dependent trajectory; it is not a nearest-solution algorithm.
-    Every variable is therefore initialized from a physically motivated,
-    deterministic guess — canonical 120° phase angles, anti-phase split-phase
-    legs, delta-loop voltage propagation, and `I = conj(S)/conj(V)` current
-    seeding. The same case and software therefore start from the same point,
+    Voltages, the currents of loads, generators, IBRs and Yd/Dy windings, and the
+    auxiliary power variables are therefore initialized from a physically
+    motivated, deterministic guess: canonical 120° phase angles, anti-phase
+    split-phase legs, delta-loop voltage propagation, and `I = conj(S)/conj(V)`
+    current seeding. Line, switch, source and ground currents get no start value.
+    The same case and software therefore start from the same point,
     and the start avoids phase-mapping and voltage-level mistakes. It does not
     certify which basin was selected, that
     the point is locally or globally optimal, or that it lies on the operational
@@ -151,6 +187,36 @@ The formulation follows thirteen design choices:
     re-derivation that could drift out of sync with the model. A quantity reported
     with the opposite sign to its own constraint would be an error that a feasible
     solve never reveals.
+14. **Write each row in the physical quantities of the component.** A row uses
+    the voltage across a coil and the current through it, in the form it has in
+    volts and amperes. Per-unit and custom scalings then change only the
+    coefficients, and where two sides use different power bases, their ratio
+    enters as an explicit factor. No `√3` comes from the choice of units. One can
+    follow from the connection data: an `n_winding` DELTA winding declares its
+    coil voltage as `v_nom`, so its rows need no `√3`, whereas a Yd/Dy
+    transformer declares phase-to-phase voltages on both sides, and its turns
+    ratio therefore contains a `√3` in every scaling mode. The `√3/2` in the
+    symmetrical-component rows is part of that transform.
+15. **Take structure from static data only.** A constraint is omitted as
+    redundant only when rows already in the model imply it algebraically from
+    static data (see [Dependent equality rows](@ref opf-dependent-rows)). A value
+    supplied as a live parameter may change on a re-solve, so its current value
+    does not decide which rows exist or how a row is scaled. Equal static lower
+    and upper bounds on a generator or IBR power become one equality rather than
+    two inequalities with no interior; voltage-source P/Q bounds keep both rows.
+16. **Name the rows and report duals in physical units.** Rows are registered
+    under a stable key, and a row stamped divided by a power rating or by `u²`
+    records that scale, so that [`opf_physical_dual`](@ref) returns the dual of
+    the undivided row in SI units whatever scaling the solve used. Some rows have
+    no key, including the generator current and apparent-power caps, `vneg_max`
+    and `vzero_max`.
+17. **The neutral and earth are part of the circuit.** A neutral conductor has its
+    own voltage, KCL equation and, where the data gives one, current limit. It is
+    at zero volts only where it is grounded. Earth is an explicit return path: a
+    grounded terminal keeps its KCL equation, and its current into earth is a
+    reported variable. The one implicit path is the ideal earth connection of a
+    wye device without a neutral in its `terminal_map` (see
+    [Earth, grounded terminals, and return paths](@ref opf-earth-reference)).
 
 For the implementation choices, supported inputs, and return shapes of the
 shared building blocks, see the [formulation helper guide](@ref opf-formulation-helpers).

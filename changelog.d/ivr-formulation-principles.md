@@ -1,0 +1,1 @@
+- Docs: the IVR formulation principles in the OPF reference match the engine again. Corrected: which limits are scaled and by what, the droop encodings, which variables get a start value, and what is solved with a warning or refused. New: physical quantities in every row, structure from static data only, named rows with physical duals, and an explicit neutral and earth.
