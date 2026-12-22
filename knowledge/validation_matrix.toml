@@ -1785,6 +1785,13 @@ unit = "A, VA"
 threshold = "0.1 A absolute on a 10 A limit; 5e-3 relative on apparent power"
 
 [[row.evidence.check]]
+test = "test/objective_tests.jl"
+testsets = ["vuf_max — tight limits are held at solver defaults"]
+observable = "voltage unbalance factor at a binding vuf_max of 0.01 % and 0.1 %, and at zero"
+unit = "dimensionless"
+threshold = "1e-4 relative; 1e-7 absolute at zero"
+
+[[row.evidence.check]]
 test = "test/opf_tests.jl"
 testsets = [
   "T10: sequence voltage bounds — positive/negative/zero sequence",
