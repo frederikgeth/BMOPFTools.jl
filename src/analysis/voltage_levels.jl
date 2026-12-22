@@ -16,6 +16,14 @@ no phase voltage level; it is listed in `neutral_only_buses` instead of
 
 Returns identified voltage levels, bus assignments, and any consistency
 violations.
+
+A level is the nominal voltage of one conductor to the reference, so a
+transformer edge takes the ratio of the per-conductor voltages its windings
+imply: a coil between two phases of a three-phase system counts with `v_nom/√3`,
+one between two split-phase legs with `v_nom/2` (`_winding_factors`). Where the
+case does not determine a winding's factor, the edge assigns a level only to
+buses that nothing else reaches, takes no part in the consistency checks, and is
+reported as `W.VOLT.WINDING_BASIS`.
 """
 function voltage_level_analysis(net::Dict{String,Any},
                                  findings::Vector{Finding}; phase_order=Dict())::Dict{String,Any}
@@ -41,39 +49,26 @@ function voltage_level_analysis(net::Dict{String,Any},
     end
 
     # --- BFS propagation ---
-    # Build adjacency: bus => Vector of (neighbor_bus, edge_type, edge_id, ratio)
-    # ratio = 1.0 for same-level edges; v_nom_to/v_nom_from for transformers
+    # Build adjacency: bus => Vector of (neighbor_bus, edge_type, edge_id, ratio, assumed)
+    # ratio = 1.0 for same-level edges; per-conductor nominal ratio for transformers
     # High-leg banks are resolved once and shared by every step below.
     high_leg_banks = _high_leg_banks(net)
     high_leg = _high_leg_power_units(high_leg_banks)
-    adjacency = _build_voltage_adjacency(net; high_leg=high_leg)
+    units = _level_transformer_edges(net; high_leg=high_leg)
+    adjacency = _build_voltage_adjacency(net, units)
 
-    queue = collect(keys(assigned_level))
-    while !isempty(queue)
-        bus = popfirst!(queue)
-        current_v = assigned_level[bus]
-        for (neighbor, edge_type, edge_id, ratio) in get(adjacency, bus, [])
-            expected_v = current_v * ratio
-            if haskey(assigned_level, neighbor)
-                existing_v = assigned_level[neighbor]
-                # Check consistency: allow 5% tolerance for floating point
-                if abs(existing_v - expected_v) / max(expected_v, 1.0) > 0.05
-                    push!(findings, Finding(ERROR, "E.VOLT.LEVEL_MISMATCH",
-                        :voltage_levels, :bus, neighbor,
-                        "Bus '$neighbor' assigned conflicting voltage levels " *
-                        "$(round(existing_v/1000, digits=2)) kV and " *
-                        "$(round(expected_v/1000, digits=2)) kV.",
-                        Dict{String,Any}("bus" => neighbor,
-                                         "existing_v" => existing_v,
-                                         "expected_v" => expected_v,
-                                         "via_edge"   => edge_id)))
-                end
-            else
-                assigned_level[neighbor] = expected_v
-                push!(queue, neighbor)
-            end
-        end
+    resting = _propagate_levels!(assigned_level, adjacency) do neighbor, existing_v, expected_v, edge_id
+        push!(findings, Finding(ERROR, "E.VOLT.LEVEL_MISMATCH",
+            :voltage_levels, :bus, neighbor,
+            "Bus '$neighbor' assigned conflicting voltage levels " *
+            "$(round(existing_v/1000, digits=2)) kV and " *
+            "$(round(expected_v/1000, digits=2)) kV.",
+            Dict{String,Any}("bus" => neighbor,
+                             "existing_v" => existing_v,
+                             "expected_v" => expected_v,
+                             "via_edge"   => edge_id)))
     end
+    assumed_windings = _winding_basis_findings!(findings, units, resting, assigned_level)
 
     # Return-only buses reached through neutral-only branches carry no phase
     # level; they are not islanded from a source.
@@ -130,6 +125,7 @@ function voltage_level_analysis(net::Dict{String,Any},
     result["bus_voltage_map"]     = Dict(k => v for (k, v) in assigned_level)
     result["unassigned_buses"]    = unassigned
     result["neutral_only_buses"]  = sort!(collect(neutral_only))
+    result["assumed_windings"]    = assumed_windings
 
     # Transformer transition summary
     transitions = _transformer_transitions(net, assigned_level; phase_order)
@@ -147,7 +143,7 @@ function voltage_level_analysis(net::Dict{String,Any},
 
     # Check: non-transformer edges crossing voltage levels
     _check_level_crossing_lines(net, assigned_level, findings)
-    _check_transformer_ratio_consistency(net, assigned_level, findings; banks=high_leg_banks)
+    _check_transformer_ratio_consistency(net, assigned_level, findings; banks=high_leg_banks, units=units)
 
     result
 end
@@ -156,35 +152,24 @@ end
 # Helpers
 # ---------------------------------------------------------------------------
 
-# A 1-phase winding is connected phase-to-phase when its terminal map spans two
-# phase conductors with no neutral — so its v_nom is a line-to-line voltage.
-function _winding_phase_to_phase(net, t::AbstractDict, key::String)::Bool
-    tm = get(t, key, nothing)
-    tm isa AbstractVector || return false
-    bid=get(t,key=="terminal_map_from" ? "bus_from" : "bus_to",nothing)
-    c=Dict{String,Any}("bus"=>bid,"terminal_map"=>tm)
-    ctx=_device_index_context(net,"transformer","",c)
-    ctx.evidence["reason"]===nothing && ctx.evidence["resolved_roles"]==["phase","phase"]
-end
+# One record per winding pair of an isolating or regulating unit:
+#   ratio    per-conductor nominal of `to` over that of `from`
+#   rated    both nameplate voltages are given (otherwise `ratio` is 1)
+#   assumed  windings whose factor the case does not determine, as the records
+#            `W.VOLT.WINDING_BASIS` reports
+# High-leg power units are left out: the center-tapped unit of the bank fixes the
+# scalar nominal of their bus, and `_check_high_leg_ratio` checks their ratio.
+const _LevelUnit = @NamedTuple{subtype::String, id::String, winding::Int, from::String,
+                               to::String, ratio::Float64, rated::Bool, assumed::Vector{Dict{String,Any}}}
 
-function _build_voltage_adjacency(net::Dict{String,Any};
-                                  high_leg=_high_leg_power_units(net))
-    # adjacency: bus => [(neighbor, edge_type, edge_id, ratio)]
-    adj = Dict{String,Vector{Tuple{String,Symbol,String,Float64}}}()
-    roles = _index_roles(net)
-
-    function add_adj!(a, b, etype, eid, ratio)
-        # A unit whose windings share one bus (a zig-zag leg) relates no two
-        # buses' levels; its coils span internal terminals, not bus voltages.
-        a == b && return
-        push!(get!(adj, a, []), (b, etype, eid, ratio))
-        push!(get!(adj, b, []), (a, etype, eid, 1.0/ratio))
-    end
-
-    # Transformers first so transformer-defined level boundaries take BFS priority
-    # over line edges. When both a transformer and a line connect the same two
-    # buses, the transformer must win to detect line-crossing violations correctly.
+function _level_transformer_edges(net::Dict{String,Any}; high_leg=_high_leg_power_units(net))
+    units = _LevelUnit[]
     xfmr = get(net, "transformer", Dict())
+    ctx = _WindingContext(net)
+    assumed(windings...) = Dict{String,Any}[
+        Dict{String,Any}("winding" => k, "bus" => bus, "v_nom" => v, "reason" => String(f.basis),
+                         "assumed_factor" => f.k)
+        for (k, bus, v, f) in windings if f.assumed]
     for subtype in TRANSFORMER_SUBTYPES
         subtype in WINDING_LIST_SUBTYPES && continue   # n_winding below
         sub = get(xfmr, subtype, nothing)
@@ -195,41 +180,50 @@ function _build_voltage_adjacency(net::Dict{String,Any};
             (f isa AbstractString && b isa AbstractString) || continue
             vf = get(t, "v_nom_from", nothing)
             vt = get(t, "v_nom_to",   nothing)
-            ratio = (vf !== nothing && vt !== nothing && Float64(vf) > 0) ?
-                    Float64(vt) / Float64(vf) : 1.0
-            # Bus nominals are phase-to-ground, but a 1-phase winding connected
-            # PHASE-TO-PHASE (terminal_map = two phases, no neutral, e.g. a SWER
-            # isolating transformer tapped across two MV phases) has its v_nom on a
-            # line-to-line basis (√3 × phase-to-ground). Correct the ratio per side
-            # so the phase-to-ground nominal propagates consistently. Scoped to
-            # single_phase/center_tap — wye/delta subtypes carry their own √3.
-            if subtype in ("single_phase", "center_tap")
-                bf = _winding_phase_to_phase(net, t, "terminal_map_from") ? sqrt(3.0) : 1.0
-                bt = _winding_phase_to_phase(net, t, "terminal_map_to")   ? sqrt(3.0) : 1.0
-                ratio *= bf / bt
-            end
-            add_adj!(f, b, :transformer, id, ratio)
+            rated = vf !== nothing && vt !== nothing && Float64(vf) > 0
+            f_from, f_to = _winding_factors(ctx, subtype, t)
+            # The raw ratio first: equal factors leave it exactly as it is.
+            ratio = rated ? Float64(vt) / Float64(vf) * (f_from.k / f_to.k) : 1.0
+            push!(units, (subtype=subtype, id=string(id), winding=2, from=String(f), to=String(b),
+                          ratio=ratio, rated=rated, assumed=assumed((1, f, vf, f_from), (2, b, vt, f_to))))
         end
     end
-
-    # n-winding: edge from winding 1 to every other winding (ratio v_nom_j/v_nom_1).
+    # n-winding: winding 1 to every other winding.
     for (id, t) in get(xfmr, "n_winding", Dict())
         ws = _nw_windings(t)
         isempty(ws) && continue
-        # Bus nominals are per conductor (phase-to-reference). A WYE winding's
-        # v_nom is already its line-to-neutral coil voltage, but a three-phase
-        # DELTA winding's v_nom is the line-to-line coil voltage: √3 above the
-        # per-conductor nominal of the bus it lands on.
-        _per_conductor(w) = w.connection == "DELTA" && length(w.terminal_map) == 3 ?
-            w.v_nom / sqrt(3.0) : w.v_nom
-        b1, v1 = ws[1].bus, _per_conductor(ws[1])
-        isempty(b1) && continue
+        fs = _winding_factors(ctx, "n_winding", t)
+        w1, v1 = ws[1], ws[1].v_nom / fs[1].k
+        isempty(w1.bus) && continue
         for j in 2:length(ws)
-            bj, vj = ws[j].bus, _per_conductor(ws[j])
-            (isempty(bj) || bj == b1) && continue
-            ratio = v1 > 0 ? vj / v1 : 1.0
-            add_adj!(b1, bj, :transformer, id, ratio)
+            w, v = ws[j], ws[j].v_nom / fs[j].k
+            (isempty(w.bus) || w.bus == w1.bus) && continue
+            push!(units, (subtype="n_winding", id=string(id), winding=j, from=w1.bus, to=w.bus,
+                          ratio=v1 > 0 ? v / v1 : 1.0, rated=v1 > 0,
+                          assumed=assumed((1, w1.bus, w1.v_nom, fs[1]), (j, w.bus, w.v_nom, fs[j]))))
         end
+    end
+    units
+end
+
+function _build_voltage_adjacency(net::Dict{String,Any}, units=_level_transformer_edges(net))
+    # adjacency: bus => [(neighbor, edge_type, edge_id, ratio, assumed)]
+    adj = Dict{String,Vector{Tuple{String,Symbol,String,Float64,Bool}}}()
+    roles = _index_roles(net)
+
+    function add_adj!(a, b, etype, eid, ratio, assumed=false)
+        # A unit whose windings share one bus (a zig-zag leg) relates no two
+        # buses' levels; its coils span internal terminals, not bus voltages.
+        a == b && return
+        push!(get!(adj, a, []), (b, etype, eid, ratio, assumed))
+        push!(get!(adj, b, []), (a, etype, eid, 1.0/ratio, assumed))
+    end
+
+    # Transformers first so transformer-defined level boundaries take BFS priority
+    # over line edges. When both a transformer and a line connect the same two
+    # buses, the transformer must win to detect line-crossing violations correctly.
+    for u in units
+        add_adj!(u.from, u.to, :transformer, u.id, u.ratio, !isempty(u.assumed))
     end
 
     # A neutral-only branch carries no phase conductor and therefore no
@@ -250,6 +244,88 @@ function _build_voltage_adjacency(net::Dict{String,Any};
     end
 
     adj
+end
+
+# Breadth-first propagation from the buses already in `assigned`. Calls
+# `on_conflict(bus, existing_v, expected_v, edge_id)` when a determined edge
+# disagrees with a level by more than 5 %. An assumed edge is held back until no
+# determined edge reaches a new bus, and is never compared: an assumption neither
+# overrides nor contradicts what the case establishes. Returns, per transformer
+# edge used on an assumption, the bus that received its level from it.
+function _propagate_levels!(on_conflict, assigned::Dict{String,Float64}, adjacency)
+    queue = collect(keys(assigned))
+    held = Tuple{String,String,String,Float64}[]        # from, to, unit, ratio
+    resting = Dict{Tuple{String,String},Vector{String}}()   # unit, from-to pair => bus
+    while !isempty(queue) || !isempty(held)
+        if isempty(queue)
+            bus, neighbor, id, ratio = popfirst!(held)
+            haskey(assigned, neighbor) && continue
+            assigned[neighbor] = assigned[bus] * ratio
+            push!(get!(resting, (id, bus), String[]), neighbor)
+            push!(queue, neighbor)
+            continue
+        end
+        bus = popfirst!(queue)
+        current_v = assigned[bus]
+        for (neighbor, _, edge_id, ratio, assumed) in get(adjacency, bus, [])
+            if assumed
+                haskey(assigned, neighbor) || push!(held, (bus, neighbor, edge_id, ratio))
+                continue
+            end
+            expected_v = current_v * ratio
+            if haskey(assigned, neighbor)
+                existing_v = assigned[neighbor]
+                # Check consistency: allow 5% tolerance for floating point
+                abs(existing_v - expected_v) / max(expected_v, 1.0) > 0.05 &&
+                    on_conflict(neighbor, existing_v, expected_v, edge_id)
+            else
+                assigned[neighbor] = expected_v
+                push!(queue, neighbor)
+            end
+        end
+    end
+    resting
+end
+
+const _WINDING_BASIS_REASONS = Dict(
+    "phase_pair_unknown_angle" =>
+        "between two phases, and nothing in the case establishes the angle between them " *
+        "(read as a three-phase pair: v_nom/√3; a split-phase pair would be v_nom/2)",
+    "series_midpoint" =>
+        "in series with another coil through an internal terminal, as in a zig-zag leg, so its " *
+        "rating alone does not give the phase voltage (read as v_nom)",
+    "unresolved_roles" =>
+        "at a terminal without a single phase, neutral or earth role (read as v_nom)")
+
+# One `W.VOLT.WINDING_BASIS` per unit with an undetermined winding between buses
+# that have levels, saying which levels rest on the assumption. Returns the
+# records for the result.
+function _winding_basis_findings!(findings, units, resting, assigned)
+    grouped = Dict{Tuple{String,String},Vector{_LevelUnit}}()
+    for u in units
+        isempty(u.assumed) || u.from == u.to || !haskey(assigned, u.from) || !haskey(assigned, u.to) ||
+            push!(get!(grouped, (u.subtype, u.id), _LevelUnit[]), u)
+    end
+    records = Dict{String,Any}[]
+    for key in sort!(collect(keys(grouped)))
+        subtype, id = key
+        windings = sort!(unique(w for u in grouped[key] for w in u.assumed); by=w -> w["winding"])
+        buses = sort!(unique(String[b for u in grouped[key] for (from, to) in ((u.from, u.to), (u.to, u.from))
+                                    for b in get(resting, (id, from), String[]) if b == to]))
+        record = Dict{String,Any}("id" => id, "subtype" => subtype, "windings" => windings,
+                                  "levels_resting_on_assumption" => buses)
+        push!(records, record)
+        described = join(("winding $(w["winding"]) at bus '$(w["bus"])' is connected " *
+                          _WINDING_BASIS_REASONS[w["reason"]] for w in windings), "; ")
+        consequence = isempty(buses) ?
+            "The levels of its buses come from other paths, and its ratio was not checked against them." :
+            "The nominal voltage of bus $(join(("'$b'" for b in buses), ", ")), and of everything " *
+            "supplied from there, rests on this reading. Declare `v_declared` on those buses if you " *
+            "know the nominal voltage."
+        push!(findings, Finding(WARNING, "W.VOLT.WINDING_BASIS", :voltage_levels, :transformer, id,
+            "Transformer '$id': $described. $consequence", deepcopy(record)))
+    end
+    records
 end
 
 # Buses without a phase level whose terminals are all neutral/earth-role and
@@ -469,48 +545,33 @@ end
 function _check_transformer_ratio_consistency(net::Dict{String,Any},
                                                assigned::Dict{String,Float64},
                                                findings::Vector{Finding};
-                                               banks=_high_leg_banks(net))
-    xfmr = get(net, "transformer", Dict())
+                                               banks=_high_leg_banks(net),
+                                               units=_level_transformer_edges(net; high_leg=_high_leg_power_units(banks)))
     roles = _index_roles(net)
-    high_leg = _high_leg_power_units(banks)
-    bank_of = Dict(b.id => b for b in banks)
-    for subtype in TRANSFORMER_SUBTYPES
-        sub = get(xfmr, subtype, nothing)
-        sub isa Dict || continue
-        for (id, t) in sub
-            if (subtype, string(id)) in high_leg
-                _check_high_leg_ratio(roles, string(id), t, assigned, findings, bank_of[string(id)])
-                continue
-            end
-            f = get(t, "bus_from", nothing); b = get(t, "bus_to", nothing)
-            vf_bus = get(assigned, f, nothing)
-            vt_bus = get(assigned, b, nothing)
-            vf_ref = get(t, "v_nom_from", nothing)
-            vt_ref = get(t, "v_nom_to",   nothing)
-            (vf_bus === nothing || vt_bus === nothing) && continue
-            (vf_ref === nothing || vt_ref === nothing) && continue
-            expected_ratio = Float64(vt_ref) / Float64(vf_ref)
-            # Apply the same phase-to-phase √3 correction the nominal-voltage
-            # propagation uses, so a SWER (phase-to-phase-tapped 1-phase)
-            # transformer's raw line-to-line v_nom is not compared against the
-            # phase-to-ground bus ratio — that mismatch was a false XFMR_RATIO.
-            if subtype in ("single_phase", "center_tap")
-                bf = _winding_phase_to_phase(net, t, "terminal_map_from") ? sqrt(3.0) : 1.0
-                bt = _winding_phase_to_phase(net, t, "terminal_map_to")   ? sqrt(3.0) : 1.0
-                expected_ratio *= bf / bt
-            end
-            actual_ratio   = vt_bus / vf_bus
-            if abs(expected_ratio - actual_ratio) / max(expected_ratio, 1e-6) > 0.1
-                push!(findings, Finding(WARNING, "W.VOLT.XFMR_RATIO",
-                    :voltage_levels, :transformer, id,
-                    "Transformer '$id' turns ratio $(round(expected_ratio, digits=3)) " *
-                    "inconsistent with adjacent bus voltage ratio " *
-                    "$(round(actual_ratio, digits=3)).",
-                    Dict{String,Any}("id" => id,
-                                     "turns_ratio"    => expected_ratio,
-                                     "bus_ratio"      => actual_ratio)))
-            end
+    power_units = get(get(net, "transformer", Dict()), "single_phase", Dict())
+    for bank in banks
+        _check_high_leg_ratio(roles, bank.id, power_units[bank.id], assigned, findings, bank)
+    end
+    for u in units
+        # An undetermined winding gives no ratio to compare; `W.VOLT.WINDING_BASIS`
+        # reports it.
+        u.rated && isempty(u.assumed) || continue
+        vf_bus = get(assigned, u.from, nothing)
+        vt_bus = get(assigned, u.to, nothing)
+        (vf_bus === nothing || vt_bus === nothing) && continue
+        actual_ratio = vt_bus / vf_bus
+        abs(u.ratio - actual_ratio) / max(u.ratio, 1e-6) > 0.1 || continue
+        detail = Dict{String,Any}("id" => u.id, "turns_ratio" => u.ratio, "bus_ratio" => actual_ratio)
+        label = "Transformer '$(u.id)'"
+        if u.subtype == "n_winding"
+            detail["winding"] = u.winding
+            label *= " winding 1 to winding $(u.winding)"
         end
+        push!(findings, Finding(WARNING, "W.VOLT.XFMR_RATIO",
+            :voltage_levels, :transformer, u.id,
+            "$label turns ratio $(round(u.ratio, digits=3)) " *
+            "inconsistent with adjacent bus voltage ratio " *
+            "$(round(actual_ratio, digits=3)).", detail))
     end
 end
 
@@ -518,7 +579,7 @@ end
     _assign_nominal_voltages(net) -> Dict{String,Float64}
 
 BFS from every voltage source to assign a phase-to-neutral nominal voltage (V)
-to every reachable bus. Transformer edges apply the v_nom_to/v_nom_from ratio.
+to every reachable bus, by the propagation `voltage_level_analysis` reports.
 Used by `diagnose_infeasibility` to derive per-unit voltage thresholds for buses
 that have no explicit v_min/v_max.
 """
@@ -535,17 +596,6 @@ function _assign_nominal_voltages(net::Dict{String,Any})::Dict{String,Float64}
         assigned[bus] = maximum(vals)
     end
 
-    adjacency = _build_voltage_adjacency(net)
-    queue = collect(keys(assigned))
-    while !isempty(queue)
-        bus = popfirst!(queue)
-        v = assigned[bus]
-        for (neighbor, _, _, ratio) in get(adjacency, bus, [])
-            haskey(assigned, neighbor) && continue
-            assigned[neighbor] = v * ratio
-            push!(queue, neighbor)
-        end
-    end
-
+    _propagate_levels!((_...) -> nothing, assigned, _build_voltage_adjacency(net))
     assigned
 end
