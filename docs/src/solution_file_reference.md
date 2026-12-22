@@ -224,14 +224,29 @@ stores as another case, such as a bus whose `neutral_terminal` is not the
 neutral its terminal names and roles give.
 
 `hash_method` names the rule that made the fingerprint, and its number changes
-whenever the same case can hash differently. Only fingerprints made with the
-same method are compared. For a file with another method,
-`read_solution(path; case = net)` throws an `ArgumentError` that names both
-methods, and `profile_solution` reports `case_binding` as `unbound` with the
-same reason and raises no `W.SOL.CASE_MISMATCH`. A global bound in such a file
-is not used (`W.SOL.GLOBAL_BOUND_REJECTED`), because the case it was computed on
-cannot be checked. The file still reads without `case`; solve the case again
-to bind a solution to it.
+whenever the same case can hash differently. New files use
+`BMOPFTools.case_sha256/3`. A file made with another method is treated as follows:
+
+| Method in the file | Supplied case | `profile_solution` | `read_solution(path; case)` and `solution_document(result; case)` |
+|---|---|---|---|
+| `/3` | same fingerprint | `matched` | accepted |
+| `/3` | other fingerprint | `mismatch`, `W.SOL.CASE_MISMATCH` | `ArgumentError` |
+| `/2` | same fingerprint under `/2` | `matched`; `reason` names the older method | accepted; `solution_document` records the `/3` fingerprint |
+| `/2` | other fingerprint under `/2` | `unbound`, `W.SOL.CASE_UNCONFIRMED` | `ArgumentError` that names both methods |
+| any other, or none | not compared | `unbound`, `W.SOL.CASE_UNCONFIRMED` | `ArgumentError` |
+
+A different `/2` fingerprint does not show that the case is another one.
+Method `/2` hashed the sign of zero, which [`parse_bmopf`](@ref) drops, so a case
+with a negative zero got another fingerprint after it was written and read.
+[`from_dss`](@ref) produces such zeros in the core shunts of transformers.
+
+A `/2` match has one gap: the method did not hash a bus's `neutral_terminal`.
+Two cases that differ only in a `neutral_terminal` that overrides the derived
+neutral match the same `/2` file, although they are different circuits.
+
+A global bound in the file is used only when the result is bound to the case.
+A file reads without `case` whatever its method. To bind a solution that cannot
+be confirmed, solve the case again.
 
 ## What a checked file establishes
 

@@ -169,7 +169,10 @@ producer states) are recorded under `producer`.
 
 Throws an `ArgumentError` when the result claims a feasible point and a
 primal value is missing or not finite, and when the result already names
-another case than `case`, or names one without this version's fingerprint method.
+another case than `case` or a case that cannot be confirmed to be `case`. A
+result bound with the older fingerprint method `BMOPFTools.case_sha256/2` is
+accepted when it matches `case` under that method, and is written with the
+current one; without `case`, the recorded fingerprint and method are kept.
 """
 function solution_document(result::AbstractDict; case::Union{AbstractDict,Nothing}=nothing,
                            t_index::Integer=1, problem::AbstractString="opf",
@@ -177,16 +180,24 @@ function solution_document(result::AbstractDict; case::Union{AbstractDict,Nothin
                            tolerances::Union{AbstractDict,Nothing}=nothing)::Dict{String,Any}
     prov = get(result, "provenance", nothing)
     prov = prov isa AbstractDict ? _plain_dict(prov) : Dict{String,Any}()
+    bound = get(result, "global_bound", nothing)
     if case !== nothing
         snap = is_timeseries(case) ? get_snapshot(case, t_index) : case
         fingerprint = case_sha256(snap)
         recorded = get(prov, "case_sha256", nothing)
-        mismatch = recorded === nothing ? nothing :
-            _fingerprint_method_problem(get(prov, "case_hash_method", nothing))
-        mismatch === nothing || throw(ArgumentError(
-            "in the result's provenance, $mismatch; solve the case again to bind a result to it"))
-        recorded === nothing || recorded == fingerprint || throw(ArgumentError(
-            "the result's provenance names case $recorded, not the case supplied ($fingerprint)"))
+        if recorded !== nothing
+            outcome, reason = _compare_fingerprint(snap, recorded,
+                get(prov, "case_hash_method", nothing), fingerprint)
+            outcome === :unconfirmed && throw(ArgumentError(
+                "in the result's provenance, $reason; solve the case again to bind a result to it"))
+            outcome === :differs && throw(ArgumentError(
+                "the result's provenance names case $recorded, not the case supplied ($fingerprint)"))
+            # The bound of the same solve names the case by the same fingerprint.
+            if bound isa AbstractDict && get(bound, "case_sha256", nothing) == recorded
+                bound = _plain_dict(bound)
+                bound["case_sha256"] = fingerprint
+            end
+        end
         prov["case_sha256"] = fingerprint
         prov["case_hash_method"] = _CASE_FINGERPRINT_METHOD
         prov["t_index"] = Int(t_index)
@@ -252,7 +263,7 @@ function solution_document(result::AbstractDict; case::Union{AbstractDict,Nothin
     isempty(derived) || (doc["derived"] = derived)
     haskey(result, "duals") && (doc["duals"] = result["duals"])
     haskey(result, "global_bound") &&
-        (doc["evidence"] = Dict{String,Any}("global_bound" => result["global_bound"]))
+        (doc["evidence"] = Dict{String,Any}("global_bound" => bound))
 
     # Checked before the non-finite values become null, so that a NaN in a
     # claimed-feasible point is refused rather than written as unavailable.
@@ -381,8 +392,8 @@ needs from the primal point and reports the checks of supplied derived
 values as not assessed.
 
 With `case`, the case fingerprint in the file must equal that of `case`
-(at the file's `t_index`) and must have been made with the same method, or an
-`ArgumentError` is thrown.
+(at the file's `t_index`), or an `ArgumentError` is thrown. A fingerprint made
+with the older method `BMOPFTools.case_sha256/2` is compared under that method.
 """
 function read_solution(io::IO; case::Union{AbstractDict,Nothing}=nothing)::Dict{String,Any}
     _result_from_solution(_parse_solution_text(read(io, String)); case)
@@ -424,9 +435,9 @@ function _result_from_solution(doc::AbstractDict; case=nothing)
         t = Int(c["t_index"])
         snap = is_timeseries(case) ? get_snapshot(case, t) : case
         fingerprint = case_sha256(snap)
-        mismatch = _fingerprint_method_problem(c["hash_method"])
-        mismatch === nothing || throw(ArgumentError("in the solution file, $mismatch"))
-        c["sha256"] == fingerprint || throw(ArgumentError(
+        outcome, reason = _compare_fingerprint(snap, c["sha256"], c["hash_method"], fingerprint)
+        outcome === :unconfirmed && throw(ArgumentError("in the solution file, $reason"))
+        outcome === :differs && throw(ArgumentError(
             "the solution belongs to case $(c["sha256"]), not to the case supplied " *
             "($fingerprint, snapshot $t)"))
     end

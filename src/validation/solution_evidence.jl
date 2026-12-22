@@ -19,15 +19,17 @@
 
 Compare the case fingerprint recorded in `result["provenance"]` with the case
 `profile_solution` was given. `status` is `matched`, `mismatch` (raises
-`W.SOL.CASE_MISMATCH`) or `unbound` (the result carries no fingerprint, or one
-made with another method, which `reason` names).
+`W.SOL.CASE_MISMATCH`) or `unbound`: the result carries no fingerprint, or one
+that cannot be confirmed against this case because of the method that made it
+(raises `W.SOL.CASE_UNCONFIRMED`). `reason` says why.
 """
 function _check_result_binding(net::Dict{String,Any}, result::AbstractDict,
                                t_index::Int, findings::Vector{Finding})
     prov = get(result, "provenance", nothing)
     recorded = prov isa AbstractDict ? get(prov, "case_sha256", nothing) : nothing
     series = is_timeseries(net)
-    computed = case_sha256(series ? get_snapshot(net, t_index) : net)
+    snapshot = series ? get_snapshot(net, t_index) : net
+    computed = case_sha256(snapshot)
     out = Dict{String,Any}("status" => "unbound", "recorded_case_sha256" => nothing,
         "case_sha256" => computed, "hash_method" => _CASE_FINGERPRINT_METHOD)
     if !(recorded isa AbstractString)
@@ -35,32 +37,47 @@ function _check_result_binding(net::Dict{String,Any}, result::AbstractDict,
         return out
     end
     out["recorded_case_sha256"] = String(recorded)
-    problem = _fingerprint_method_problem(get(prov, "case_hash_method", nothing))
-    if problem !== nothing
-        out["reason"] = problem
+    method = get(prov, "case_hash_method", nothing)
+    method === nothing || (out["recorded_hash_method"] = string(method))
+    outcome, note = _compare_fingerprint(snapshot, recorded, method, computed)
+    if outcome === :matched
+        out["status"] = "matched"
+        note === nothing || (out["reason"] = note)
         return out
     end
-    reason = nothing
-    if recorded != computed
-        solved_t = get(prov, "t_index", nothing)
-        reason = series && solved_t isa Integer && solved_t != t_index ?
-            "the result was solved for snapshot $solved_t and is profiled against snapshot $t_index" :
-            "the case differs from the case the result was solved on"
-    end
-    if reason === nothing
-        out["status"] = "matched"
-    else
-        out["status"] = "mismatch"
-        out["reason"] = reason
-        push!(findings, Finding(WARNING, "W.SOL.CASE_MISMATCH", :solution, :network, nothing,
-            "This result is not bound to this case: $reason. Bounds, ratings and " *
-            "equations are checked against the case supplied here.",
+    solved_t = get(prov, "t_index", nothing)
+    other_snapshot = series && solved_t isa Integer && solved_t != t_index ?
+        "the result was solved for snapshot $solved_t and is profiled against snapshot $t_index" :
+        nothing
+    if outcome === :unconfirmed
+        out["reason"] = other_snapshot === nothing ? note : "$other_snapshot; $note"
+        push!(findings, Finding(WARNING, "W.SOL.CASE_UNCONFIRMED", :solution, :network, nothing,
+            "This result could not be confirmed to belong to this case: $(out["reason"]). " *
+            "Check that the case is the one that was solved, or solve it again.",
             Dict{String,Any}("recorded_case_sha256" => String(recorded),
-                "case_sha256" => computed, "reason" => reason,
+                "recorded_hash_method" => method, "case_sha256" => computed,
+                "hash_method" => _CASE_FINGERPRINT_METHOD, "reason" => out["reason"],
                 "t_index" => t_index)))
+        return out
     end
+    reason = something(other_snapshot, "the case differs from the case the result was solved on")
+    out["status"] = "mismatch"
+    out["reason"] = reason
+    push!(findings, Finding(WARNING, "W.SOL.CASE_MISMATCH", :solution, :network, nothing,
+        "This result is not bound to this case: $reason. Bounds, ratings and " *
+        "equations are checked against the case supplied here.",
+        Dict{String,Any}("recorded_case_sha256" => String(recorded),
+            "case_sha256" => computed, "reason" => reason,
+            "t_index" => t_index)))
     return out
 end
+
+# The fingerprint of the profiled case that other hashes of the same result can
+# be compared with: made with the method the result records. A matching record
+# is that fingerprint. An unbound result has none.
+_bound_case_fingerprint(binding::AbstractDict) =
+    binding["status"] == "matched" ? binding["recorded_case_sha256"] :
+    binding["status"] == "mismatch" ? binding["case_sha256"] : nothing
 
 # ── reported objective ───────────────────────────────────────────────────────
 
@@ -455,14 +472,10 @@ function _optimality_evidence(result::AbstractDict, optimization::AbstractDict,
     checks = Dict{String,Any}()
     # The bound must be for the case being profiled, not merely for the case
     # the result says it was solved on: both hashes in the result could
-    # describe another case. The block's hash was made with the method the
-    # result's provenance names; one of another method cannot be compared.
+    # describe another case. `profiled_case` is that case's fingerprint under
+    # the method of the result, or `nothing` where the result is unbound.
     block_case = get(gb, "case_sha256", nothing)
-    prov = get(result, "provenance", nothing)
-    method = prov isa AbstractDict ? get(prov, "case_hash_method", nothing) : nothing
-    comparable = method === nothing || _fingerprint_method_problem(method) === nothing
-    checks["case_identity"] = !(block_case isa AbstractString) || profiled_case === nothing ||
-        !comparable ? "missing" :
+    checks["case_identity"] = !(block_case isa AbstractString) || profiled_case === nothing ? "missing" :
         block_case == profiled_case ? "passed" : "failed"
     checks["objective_identity"] = solver_objective === nothing || candidate === nothing ||
             !isfinite(reported) ? "missing" :

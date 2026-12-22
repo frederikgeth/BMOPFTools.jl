@@ -1,12 +1,14 @@
 # The case fingerprint `BMOPFTools.case_sha256`: it is the same before and after
 # `write_bmopf` → `parse_bmopf`, it separates cases that differ, and results
-# made with another fingerprint method are refused by name.
+# made with an older fingerprint method are checked under that method.
 #
 # Expected equalities come from the JSON text a value is stored as (RFC 8259
 # has one number type and no NaN, Infinity or sign-of-zero semantics) and from
 # IEEE 754 (-0.0 == 0.0; a Float32 prints as the shortest decimal that
 # identifies it among Float32 values). They are stated as hand-written JSON.
 
+using JSON3
+using JSONSchema
 using SHA
 
 function cf_reload(net)
@@ -101,6 +103,8 @@ end
             @test_throws Exception write_bmopf(cf_memory(value), IOBuffer())
         end
         @test allunique([fp(cf_memory(v)) for v in (NaN, Inf, -Inf, nothing, 0.0)])
+        # Two keys that are one JSON key: which value is stored is undefined.
+        @test_throws "written as \"a\"" fp(cf_memory(Dict{Any,Any}(:a => 1, "a" => 2)))
     end
 
     @testset "legacy fields and terminal names" begin
@@ -166,6 +170,86 @@ end
         @test BMOPFTools._CASE_FINGERPRINT_METHOD == "BMOPFTools.case_sha256/3"
         @test fp(Dict{String,Any}("name" => "x", "base" => -0.0,
             "meta" => Dict{String,Any}("title" => "t"))) == bytes2hex(sha256(text))
+        # The hash is taken after the parser's normalizations, so an edit to one
+        # of them changes the fingerprints of stored results without an edit to
+        # `case_fingerprint.jl`. If one of these fails, do not only update the
+        # text: raise the number in `_CASE_FINGERPRINT_METHOD` (see "Case
+        # fingerprint method" in docs/src/dev/versioning.md).
+        roles = "s20:terminal_conventions{s5:earth[]s7:neutral[]s5:phase[]}"
+        shunt = "{s5:B_1_1n-0.5;s5:B_1_2n0.5;s5:B_2_1n0.5;s5:B_2_2n-0.5;" *
+                "s5:G_1_1n0.25;s5:G_1_2n-0.25;s5:G_2_1n-0.25;s5:G_2_2n0.25;" *
+                "s3:buss1:ps12:terminal_map[s1:1s1:n]}"
+        for (token, text) in [
+                # Capacitor `v_rated` is renamed to `v_nom`.
+                "{\"capacitor\":{\"c\":{\"v_rated\":230}}}" =>
+                    "{s9:capacitor{s1:c{s5:v_nomn230.0;}}$roles}",
+                # Lumped leakage goes to the wye winding: `to` for Dy, `from` for Yd.
+                "{\"transformer\":{\"delta_wye\":{\"t\":{\"r_series\":0.5}}}}" =>
+                    "{$(roles)s11:transformer{s9:delta_wye{s1:t{" *
+                    "s13:r_series_fromn0.0;s11:r_series_ton0.5;}}}}",
+                "{\"transformer\":{\"wye_delta\":{\"t\":{\"r_series\":0.5}}}}" =>
+                    "{$(roles)s11:transformer{s9:wye_delta{s1:t{" *
+                    "s13:r_series_fromn0.5;s11:r_series_ton0.0;}}}}",
+                # g + jb across the coil from terminal 1 to n becomes a shunt.
+                "{\"transformer\":{\"single_phase\":{\"t\":{\"bus_from\":\"p\"," *
+                "\"terminal_map_from\":[\"1\",\"n\"]," *
+                "\"no_load_shunt\":{\"winding\":1,\"g\":0.25,\"b\":-0.5}}}}}" =>
+                    "{s5:shunt{s27:powerio_core_single_phase_t$shunt}$(roles)" *
+                    "s11:transformer{s12:single_phase{s1:t{" *
+                    "s8:bus_froms1:ps17:terminal_map_from[s1:1s1:n]}}}}",
+            ]
+            raw = JSON3.read(token, Dict{String,Any})
+            @test fp(raw) == fp(parse_bmopf(token; from_string=true)) == bytes2hex(sha256(text))
+        end
+    end
+
+    @testset "every single-field change of a case changes the fingerprint" begin
+        path = joinpath(@__DIR__, "data", "case_development", "feeder.json")
+        net = parse_bmopf(path)
+        # Blocks and fields that are derived or not case content.
+        skip = ("meta", "_meta", "terminal_conventions", "neutral_terminal")
+        hashes = [fp(net)]
+        probe!(container, key, value) = (saved = container[key]; container[key] = value;
+                                         push!(hashes, fp(net)); container[key] = saved)
+        changed(x::Bool) = !x
+        changed(x::Integer) = x + 1
+        changed(x::AbstractFloat) = nextfloat(x)
+        changed(x::AbstractString) = x * "_"
+        walk(x) = nothing
+        function walk(x::Union{AbstractDict,AbstractVector})
+            for key in (x isa AbstractDict ? sort!(collect(keys(x))) : collect(eachindex(x)))
+                key in skip && continue
+                value = x[key]
+                value isa Union{Bool,Real,AbstractString} && probe!(x, key, changed(value))
+                probe!(x, key, nothing)
+                if x isa AbstractDict
+                    delete!(x, key); push!(hashes, fp(net)); x[key] = value
+                end
+                walk(value)
+            end
+        end
+        walk(net)
+        @test fp(net) == first(hashes)          # every change was undone
+        @test length(hashes) > 300
+        @test allunique(hashes)
+    end
+
+    @testset "time-series snapshots" begin
+        net = cf_parsed(nothing)
+        net["time_series"] = Dict{String,Any}("profile" =>
+            Dict{String,Any}("values" => [1.0, 0.7, -0.0]))
+        net["load"]["ld"]["time_series"] = Dict{String,Any}("p_nom" => "profile")
+        net["load"]["ld"]["p_nom"] = [1000.1]
+        @test is_timeseries(net)
+        stored = cf_reload(net)
+        snapshots = [fp(get_snapshot(net, t)) for t in 1:3]
+        @test snapshots == [fp(get_snapshot(stored, t)) for t in 1:3]
+        @test allunique(snapshots)
+        # A snapshot is a case of its own, with the series applied: at t = 1
+        # the factor is 1, at t = 3 the load is zero.
+        plain(p) = (n = cf_parsed(nothing); n["load"]["ld"]["p_nom"] = [p]; fp(n))
+        @test snapshots[[1, 3]] == [plain(1000.1), plain(0)]
+        @test fp(net) == fp(stored)
     end
 
     @testset "every pf_comparison deck" begin
@@ -187,41 +271,102 @@ end
         @test n_negative_zero > 0
     end
 
-    @testset "a result of another fingerprint method is refused by name" begin
-        old, new = "BMOPFTools.case_sha256/2", BMOPFTools._CASE_FINGERPRINT_METHOD
-        names_both(f) = try
-            f(); false
-        catch err
-            err isa ArgumentError && occursin(old, err.msg) && occursin(new, err.msg)
-        end
-        net = sx_net()
-        # The hash is right, and still not compared.
-        text = replace(sx_minimal_text(net), new => old)
-        @test occursin(old, text)
-        @test names_both(() -> read_solution(text; from_string=true, case=net))
-        result = read_solution(text; from_string=true)      # reads without a case
-        @test names_both(() -> solution_document(result; case=net))
-        # The method is checked before the hash, so a hash that differs is not
-        # reported as another case.
-        result["provenance"]["case_sha256"] = "0"^64
-        @test names_both(() -> solution_document(result; case=net))
-        # No recorded method is said to be that, not to be another case.
-        unnamed = deepcopy(result)
-        delete!(unnamed["provenance"], "case_hash_method")
-        @test_throws "no method is recorded" solution_document(unnamed; case=net)
-        report = profile_solution(net, result)
-        binding = report.results[:verdict]["case_binding"]
-        @test binding["status"] == "unbound"
-        @test occursin(old, binding["reason"]) && occursin(new, binding["reason"])
+    # `claimed-solved-method-2.sol.json` was written by the package version
+    # that used method /2 (see the README beside it), not by the code here.
+    old, new = BMOPFTools._CASE_FINGERPRINT_METHOD_2, BMOPFTools._CASE_FINGERPRINT_METHOD
+    names_both(f) = try
+        f(); false
+    catch err
+        err isa ArgumentError && occursin(old, err.msg) && occursin(new, err.msg)
+    end
+    binding(report) = report.results[:verdict]["case_binding"]
+
+    @testset "a file of method /2 is checked under that method" begin
+        path = joinpath(@__DIR__, "data", "solution_exchange", "claimed-solved-method-2.sol.json")
+        case = parse_bmopf(joinpath(@__DIR__, "fixtures", "negative",
+            "claimed-feasible-invalid-solution", "network.json"))
+        result = read_solution(path; case)
+        @test result["provenance"]["case_hash_method"] == old
+        report = profile_solution(case, result)
+        @test binding(report)["status"] == "matched"
+        @test occursin(old, binding(report)["reason"])
+        @test binding(report)["recorded_hash_method"] == old
+        @test isdisjoint(("W.SOL.CASE_UNCONFIRMED", "W.SOL.CASE_MISMATCH"), sx_codes(report))
+        # Rebinding writes the current method, for the bound of the solve too.
+        recorded = result["provenance"]["case_sha256"]
+        result["global_bound"] = Dict{String,Any}("status" => "bounded", "rigor" => "estimate",
+            "lower_bound" => 0.0, "case_sha256" => recorded)
+        gb_check(r) = profile_solution(case, r).results[:verdict]["optimality"][
+            "global_bound"]["reader_checks"]["case_identity"]
+        @test gb_check(result) == "passed"
+        doc = solution_document(result; case)
+        @test doc["case"]["hash_method"] == new
+        @test doc["case"]["sha256"] == doc["evidence"]["global_bound"]["case_sha256"] == fp(case)
+        @test result["global_bound"]["case_sha256"] == recorded     # input not changed
+        # Without the case the record is kept as it is.
+        @test solution_document(result)["case"]["hash_method"] == old
+
+        # Another case: not confirmed, said by a Finding, and refused by the readers.
+        other = deepcopy(case)
+        other["bus"]["study_bus"]["v_max"] = other["bus"]["study_bus"]["v_max"] .* 1.0000001
+        report = profile_solution(other, result)
+        @test binding(report)["status"] == "unbound"
+        @test occursin(old, binding(report)["reason"]) && occursin(new, binding(report)["reason"])
+        @test "W.SOL.CASE_UNCONFIRMED" in sx_codes(report)
         @test !("W.SOL.CASE_MISMATCH" in sx_codes(report))
-        # A global bound carries a hash of the same method: not comparable, so
-        # its case identity is missing evidence, not a failed check.
-        result["global_bound"] = Dict{String,Any}("status" => "bounded", "lower_bound" => 0.0,
-            "case_sha256" => "0"^64)
-        report = profile_solution(net, result)
-        gb = report.results[:verdict]["optimality"]["global_bound"]
-        @test gb["reader_checks"]["case_identity"] == "missing"
-        @test gb["outcome"] == "rejected"
+        @test report.results[:verdict]["optimality"]["global_bound"]["reader_checks"][
+            "case_identity"] == "missing"
+        @test names_both(() -> read_solution(path; case=other))
+        @test names_both(() -> solution_document(result; case=other))
+        # The JSON response carries the Finding and conforms to its schema.
+        response = execute_solution_verification(other, path)
+        @test "W.SOL.CASE_UNCONFIRMED" in [f["code"] for f in response["result"]["findings"]]
+        schema = JSONSchema.Schema(JSON3.read(read(joinpath(pkgdir(BMOPFTools),
+            "schemas", "execution-response.schema.json"), String)))
+        @test JSONSchema.validate(schema, JSON3.read(JSON3.write(response))) === nothing
+    end
+
+    @testset "method /2 and negative zero" begin
+        # The /2 text of this case by hand: the sign of zero is hashed.
+        text = "{s4:basen-0.0;s20:terminal_conventions{s5:earth[]s7:neutral[]s5:phase[]}}"
+        @test BMOPFTools._case_sha256_2(Dict{String,Any}("base" => -0.0)) ==
+              bytes2hex(sha256(text))
+        net = sx_net()
+        net["linecode"]["lc"]["B_from_1_1"] = -0.0
+        file = replace(sx_minimal_text(net), new => old, fp(net) => BMOPFTools._case_sha256_2(net))
+        result = read_solution(file; from_string=true, case=net)
+        @test binding(profile_solution(net, result))["status"] == "matched"
+        # The same case after a round trip is the same case; /2 cannot tell.
+        stored = cf_reload(net)
+        report = profile_solution(stored, result)
+        @test binding(report)["status"] == "unbound"
+        @test "W.SOL.CASE_UNCONFIRMED" in sx_codes(report)
+        @test !("W.SOL.CASE_MISMATCH" in sx_codes(report))
+        # The documented gap: /2 does not see an overriding neutral.
+        gap = deepcopy(net); gap["bus"]["load"]["neutral_terminal"] = "1"
+        @test read_solution(file; from_string=true, case=gap) isa Dict
+        @test fp(gap) != fp(net)
+    end
+
+    @testset "an unknown or missing method cannot be confirmed" begin
+        net = sx_net()
+        for method in ("BMOPFTools.case_sha256/99", nothing)
+            result = read_solution(sx_minimal_text(net); from_string=true)
+            # The hash is right, and still not compared.
+            method === nothing ? delete!(result["provenance"], "case_hash_method") :
+                (result["provenance"]["case_hash_method"] = method)
+            result["global_bound"] = Dict{String,Any}("status" => "bounded",
+                "lower_bound" => 0.0, "case_sha256" => fp(net))
+            report = profile_solution(net, result)
+            @test binding(report)["status"] == "unbound"
+            @test "W.SOL.CASE_UNCONFIRMED" in sx_codes(report)
+            # The binding and the bound's case identity agree.
+            gb = report.results[:verdict]["optimality"]["global_bound"]
+            @test gb["reader_checks"]["case_identity"] == "missing"
+            @test gb["outcome"] == "rejected"
+            @test_throws(method === nothing ? "no method is recorded" : method,
+                         solution_document(result; case=net))
+        end
     end
 
     if _HAS_JUMP_IPOPT

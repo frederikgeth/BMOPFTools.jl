@@ -164,6 +164,26 @@ violations, and they are the place for converter passthrough and provisional
 fields that the Task Force has not adopted. Anything that should be portable
 across compliant tools belongs in the spec, not in an extension field.
 
+## Case fingerprint method
+
+A result records the case it was solved on as a SHA-256 fingerprint and the
+method that made it, `BMOPFTools.case_sha256/N`. The rules are at the top of
+`src/io/case_fingerprint.jl`, and [Case binding](../solution_file_reference.md#Case-binding)
+says how readers treat each method.
+
+The fingerprint is taken after the migrations that `parse_bmopf` applies
+(`migrate` and `_materialize_transformer_core_shunts!`). An edit there that
+changes what an existing case parses to therefore changes its fingerprint, even
+when `case_fingerprint.jl` is untouched. When the hash of any existing case
+changes:
+
+1. Raise the number in `_CASE_FINGERPRINT_METHOD`.
+2. Decide what readers do with files of the previous method, in
+   `_compare_fingerprint`, and update the table in Case binding.
+3. Write the new expected text by hand in the test set "the hashed text belongs
+   to the method string" of `test/case_fingerprint_tests.jl`. It has one case per
+   kind of normalization and fails when a migration edit changes the hash.
+
 ## Other guard-rails tied to releases
 
 - **Julia versions.** The `[compat]` floor in `Project.toml` is Julia 1.10.

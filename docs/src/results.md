@@ -486,8 +486,8 @@ objective only when `objective` is `"generation_cost"`. The fingerprint covers
 the case content without its `meta` block. It does not change when a case from
 [`parse_bmopf`](@ref) or [`from_dss`](@ref) is written with
 [`write_bmopf`](@ref) and read again, with the exceptions that
-[`BMOPFTools.case_sha256`](@ref) lists. Fingerprints made with different
-`case_hash_method` values are not compared; see [Case binding](solution_file_reference.md#Case-binding).
+[`BMOPFTools.case_sha256`](@ref) lists. [Case binding](solution_file_reference.md#Case-binding)
+says how a fingerprint made with an older `case_hash_method` is treated.
 
 ## `initialisation` — Ipopt start values
 
@@ -618,7 +618,7 @@ report and the JSON response say the same thing:
 | `feasibility` | `status` of primal feasibility alone (`checks_passed`, `failed`, `indeterminate`), `failing_codes` and `n_failing_findings` |
 | `objective` | `status` (`passed`, `failed`, `not_assessed`) of the reported objective, with the `reported` and `recomputed` values |
 | `optimality` | `tier` (`none`, `local_screens`, `estimated_bound`, `producer_verified_bound`), the multiplier screens, and the supplied global lower bound with its reader checks and `outcome` |
-| `case_binding` | `status` (`matched`, `mismatch`, or `unbound` when the result has no fingerprint or one made with another method), the two fingerprints, and the `reason` when not matched |
+| `case_binding` | `status` (`matched`, `mismatch`, or `unbound` when the result has no fingerprint or one that cannot be confirmed), the two fingerprints with their methods, and a `reason` unless the match is under the current method |
 | `coverage` | Check ids by kind: `assessed`, `partial`, `unassessed`, `disabled`, `not_applicable`; `unassessed` also lists dimensions no check covers, such as `stationarity` |
 | `tolerances` | Every tolerance in force ([`[solution]`](@ref config-reference)) |
 

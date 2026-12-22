@@ -31,17 +31,44 @@
 # content, whatever characters they start with. A key whose value is `null`
 # is content too, so it differs from an absent key.
 #
-# The number after the slash changes whenever the same case can hash
-# differently. Fingerprints made with different methods are never compared.
+# The number after the slash must change whenever the same case can hash
+# differently. The hash is taken after `migrate` and
+# `_materialize_transformer_core_shunts!`, so an edit there that changes what an
+# existing case parses to needs a new number too; "the hashed text belongs to
+# the method string" in `test/case_fingerprint_tests.jl` fails on such an edit.
+# Fingerprints made with different methods are never compared: a recorded one
+# is compared with the case hashed by its own method, where that is still known
+# (`_compare_fingerprint`). New fingerprints use only this method.
 const _CASE_FINGERPRINT_METHOD = "BMOPFTools.case_sha256/3"
+const _CASE_FINGERPRINT_METHOD_2 = "BMOPFTools.case_sha256/2"
 
-# Why a fingerprint recorded with `method` cannot be compared with one made
-# here, or `nothing` when it can. `method` is `nothing` when none is recorded.
-function _fingerprint_method_problem(method)
-    method == _CASE_FINGERPRINT_METHOD && return nothing
-    method === nothing && return "no method is recorded for the case fingerprint"
-    return "the case fingerprint was made with $(repr(method)), not " *
-           "$(repr(_CASE_FINGERPRINT_METHOD)), so it cannot be compared with this case"
+"""
+    _compare_fingerprint(net, recorded, method, computed) -> (outcome, reason)
+
+Compare the case fingerprint `recorded` with `method` in a result with the case
+`net`, whose current fingerprint is `computed`. `outcome` is `:matched`,
+`:differs` (another case), or `:unconfirmed` when the comparison cannot tell.
+`reason` is `nothing` or the text to report.
+
+Method `/2` gave a case with a negative zero another hash after a write and
+parse round trip, so a `/2` fingerprint that does not match is not evidence of
+another case.
+"""
+function _compare_fingerprint(net::AbstractDict, recorded, method, computed::AbstractString)
+    method == _CASE_FINGERPRINT_METHOD &&
+        return recorded == computed ? (:matched, nothing) : (:differs, nothing)
+    method === nothing &&
+        return :unconfirmed, "no method is recorded for the case fingerprint"
+    made_with = "the case fingerprint was made with $(repr(method)), not " *
+                "$(repr(_CASE_FINGERPRINT_METHOD))"
+    method == _CASE_FINGERPRINT_METHOD_2 ||
+        return :unconfirmed, "$made_with, and cannot be compared with this case"
+    _case_sha256_2(net) == recorded && return :matched,
+        "$made_with, and matches this case under that older method, which did not " *
+        "cover a neutral_terminal field that overrides the derived neutral"
+    return :unconfirmed, "$made_with, and does not match this case under that older " *
+        "method. The case may differ, or the older method may have hashed a negative " *
+        "zero that writing the case removed"
 end
 
 # Layout version of the result dictionary (`result["provenance"]["format"]`).
@@ -82,9 +109,22 @@ function _json_value(value)
     value isa Bool ? value :
     value isa Real ? _json_real(value) :
     value isa Union{AbstractString,Symbol,AbstractChar} ? String(string(value)) :
-    value isa AbstractDict ? Dict{String,Any}(string(k) => _json_value(v) for (k, v) in value) :
+    value isa AbstractDict ? _json_object(value) :
     value isa Union{AbstractVector,Tuple} ? Any[_json_value(v) for v in value] :
     _json_value_of_other(value)
+end
+
+# Keys that are one JSON key (`:a` and `"a"`) leave the content open: which
+# value is read back depends on the iteration order.
+function _json_object(value::AbstractDict)
+    out = Dict{String,Any}()
+    for (k, v) in value
+        key = string(k)
+        haskey(out, key) && throw(ArgumentError(
+            "the case has two keys that are both written as $(repr(key))"))
+        out[key] = _json_value(v)
+    end
+    return out
 end
 
 # The writer prints a narrow float as the shortest decimal of its own type, so
@@ -120,7 +160,12 @@ container and number types; negative zero counts as zero. A solve records the
 fingerprint of the snapshot it solved in
 `result["provenance"]["case_sha256"]`, with the method that made it in
 `case_hash_method`, and [`profile_solution`](@ref) compares it with the case it
-is given. Fingerprints made with different methods cannot be compared.
+is given.
+
+An array of more than one dimension is hashed as the flat column-major list
+that `write_bmopf` stores, so its shape is not part of the fingerprint. Two
+keys of one dict that are written as the same JSON key raise an
+`ArgumentError`.
 
 `write_bmopf` changes some cases, and then the stored case is another case with
 another fingerprint. It loses the neutral of a dict without
@@ -178,4 +223,63 @@ function _drop_derived_neutral!(bus::Dict, roles)
         _neutral_terminal(names, roles.neutral)
     bus["neutral_terminal"] == derived && delete!(bus, "neutral_terminal")
     return bus
+end
+
+# ── method BMOPFTools.case_sha256/2 ──────────────────────────────────────────
+#
+# The previous method, kept unchanged to check fingerprints that older files
+# record. It hashes the sign of zero, does not normalize legacy fields, and
+# leaves every `neutral_terminal` out. Do not use it for a new fingerprint.
+
+function _case_sha256_2(net::AbstractDict)::String
+    io = IOBuffer()
+    _fingerprint_write_2(io, _fingerprint_case_2(net))
+    bytes2hex(SHA.sha256(take!(io)))
+end
+
+function _fingerprint_write_2(io::IO, value)
+    if value === nothing || value === missing
+        write(io, "null")
+    elseif value isa Bool
+        write(io, value ? "true" : "false")
+    elseif value isa Real
+        write(io, 'n', repr(Float64(value)), ';')
+    elseif value isa Union{AbstractString,Symbol,AbstractChar}
+        text = string(value)
+        write(io, 's', string(ncodeunits(text)), ':', text)
+    elseif value isa AbstractDict
+        entries = sort!([(string(k), v) for (k, v) in value];
+                        by=entry -> codeunits(entry[1]))
+        write(io, '{')
+        for (key, item) in entries
+            _fingerprint_write_2(io, key)
+            _fingerprint_write_2(io, item)
+        end
+        write(io, '}')
+    elseif value isa Union{AbstractVector,Tuple}
+        write(io, '[')
+        foreach(item -> _fingerprint_write_2(io, item), value)
+        write(io, ']')
+    else
+        _fingerprint_write_2(io, string(value))
+    end
+    return io
+end
+
+function _fingerprint_case_2(net::AbstractDict)
+    out = Dict{String,Any}(string(k) => v for (k, v) in net if !(string(k) in ("meta", "_meta")))
+    buses = get(net, "bus", nothing)
+    # The method could not hash bus tables whose keys are not strings.
+    buses isa Dict && all(id -> id isa AbstractString, keys(buses)) &&
+        (out["bus"] = _strip_derived_bus_fields(buses; include_coordinates=true))
+    if net isa Dict{String,Any}
+        roles = try
+            _terminal_conventions_dict(net)
+        catch err
+            err isa InterruptException && rethrow()
+            nothing
+        end
+        roles === nothing || (out["terminal_conventions"] = roles)
+    end
+    return out
 end

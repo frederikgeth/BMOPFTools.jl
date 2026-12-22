@@ -3171,6 +3171,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
+    "W.SOL.CASE_UNCONFIRMED" => (
+        severity="WARNING",
+        namespace="SOL",
+        catalogue_section="SOL",
+        section_title="solution profiling",
+        meaning="The result records a case fingerprint that cannot be confirmed against the case passed to `profile_solution`: it was made with the older method `BMOPFTools.case_sha256/2` and does not match the case under that method, or its method is unknown or not recorded. This does not show that the case is another one, because `/2` gave a case with a negative zero another fingerprint after it was written and read. `results[:verdict][\"case_binding\"]` is `unbound` with the `reason`, and a supplied global bound is not used. Solve the case again to bind a result to it. See [Case binding](solution_file_reference.md#Case-binding).",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
     "W.SOL.MULTIPLIER_SIGN" => (
         severity="WARNING",
         namespace="SOL",
