@@ -35,7 +35,7 @@ function _ods_res_pin_pv!(net, Vo)
         OpenDSSDirect.Circuit.SetActiveElement("PVSystem.$id")
         I = OpenDSSDirect.CktElement.Currents()
         bus = String(dev["bus"]); tm = String.(dev["terminal_map"])
-        v(t) = t == "0" ? 0.0im : Vo[lowercase("$bus.$(get(_ODS_RES_LABEL, t, t))")]
+        v(t) = t == "n_ref" ? 0.0im : Vo[lowercase("$bus.$(get(_ODS_RES_LABEL, t, t))")]
         phases = dev["topology"] == "SINGLE_PHASE" ? [1] : collect(1:length(tm) - 1)
         S = [-(v(tm[k]) - v(tm[end])) * conj(I[k]) for k in phases]
         dev["p_min"] = real.(S); dev["p_max"] = real.(S)

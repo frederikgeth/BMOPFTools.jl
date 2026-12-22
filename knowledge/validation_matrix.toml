@@ -1562,6 +1562,18 @@ fixtures = [
 shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row.evidence.check]]
+test = "test/pvsystem_import_tests.jl"
+testsets = [
+  "PVSystem import — terminal power and voltages against OpenDSS",
+]
+observable = "terminal power and complex node voltages at the PV bus"
+unit = "VA, V"
+threshold = "1 VA absolute on power; 0.01 V absolute or 2e-4 relative, whichever is larger, on voltage"
+atol = 0.01
+rtol = 2e-4
+shared = "The BMOPF network is converted from the deck by from_dss, and only p_min is set by the test, so an error in converting the line or the source would also show. Both sides read the deck text through their own parsers."
+
+[[row.evidence.check]]
 test = "test/opf_review_opendss_tests.jl"
 testsets = ["OpenDSS oracle — two-terminal THREE_LEG IBR is one coil (#526)"]
 observable = "complex node voltages"

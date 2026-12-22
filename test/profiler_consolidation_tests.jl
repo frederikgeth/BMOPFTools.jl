@@ -101,16 +101,13 @@ isdefined(@__MODULE__, :_PG_PF) || include("profiler_test_helpers.jl")
         own(f) = first(f.code, 2) in ("E.", "W.", "I.")
         decks = sort!([f for f in readdir(_PG_PF) if endswith(f, ".dss")])
         @test length(decks) >= 30
-        # The one known exception: the deck leaves a PV terminal on OpenDSS
-        # node 0, which the import does not materialize at that bus.
-        known_errors = Dict("pf_pv_1ph.dss" => ["E.INT.UNKNOWN_TERMINAL"])
         total_warnings = 0; worst = 0
         cases = vcat([(d, () -> _pg_dss(d)) for d in decks],
                      [("SWER", () -> _pg_dss("../SWER/Master.dss"))])
         for (name, load) in cases
             report = _pg_analyze(load())
             errs = sort!([f.code for f in errors(report) if own(f)])
-            @test errs == get(known_errors, name, String[])
+            @test errs == String[]
             n = count(own, warnings(report))
             total_warnings += n; worst = max(worst, n)
         end

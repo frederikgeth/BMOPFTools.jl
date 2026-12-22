@@ -78,8 +78,16 @@ function to_dss(net::Dict{String,Any};
     end
     src = _materialize_inline_lines_for_export(src)
 
+    # PowerIO copies a draft constant power factor to OpenDSS unchanged, but the
+    # two have opposite signs (see `_reverse_power_factor_sign`).
+    emitted = src
+    if get(src, "control_profile", nothing) isa AbstractDict
+        emitted = copy(src)
+        emitted["control_profile"], _ = _reverse_power_factor_sign(src["control_profile"])
+    end
+
     io = IOBuffer()
-    write_bmopf(src, io)
+    write_bmopf(emitted, io)
     json = String(take!(io))
 
     # PowerIO reads the BMOPF JSON and writes OpenDSS text, reporting every
