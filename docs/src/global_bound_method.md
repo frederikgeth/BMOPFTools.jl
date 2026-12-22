@@ -687,8 +687,21 @@ P \;=\; \sum_{b:\ \lambda_b < -\varepsilon_b} \tfrac12\, |\lambda_b|\, R_b^2 .
 The finding `I.GLOBAL.NEGATIVE_CURVATURE` is reported when the gap to
 ``\mathrm{LB}`` is open and ``P`` alone would keep it open, that is, when ``P`` exceeds ``10^{-4}`` (the keyword
 `gap_rtol`) of the larger of ``|f(\hat x)|`` and the gap
-``|f(\hat x) - \mathrm{LB}|``. The second quantity matters when the objective is
-near zero. If the coordinates are scaled by ``s``, ``\lambda_b`` is divided by
+``|f(\hat x) - \mathrm{LB}|``. The second quantity drops a ``P`` that
+is negligible in the gap.
+
+An objective of zero gives no scale. At an optimum of value zero,
+``f(\hat x)`` is itself solver residue: to first order it is the
+complementarity of the active rows. The multipliers of the inactive rows,
+their curvature and the gap are residue too, and all shrink with the solver
+tolerance. So where the complementarity term is not zero and ``|f(\hat x)|`` is
+at most ten times that term, the rule replaces ``|f(\hat x)|`` by the distance from ``f(\hat x)`` to
+the farther end of the objective's range over the box. A gap below ``10^{-4}`` of the
+objective's range then counts as closed for this finding, whatever the
+reported relative gap says. Where the box bounds the objective on neither side,
+``|f(\hat x)|`` stays the scale, and the finding can report residue.
+
+If the coordinates are scaled by ``s``, ``\lambda_b`` is divided by
 ``s^2`` and ``R_b^2`` multiplied by it; if the prices are scaled, all three
 amounts scale alike. The decision does not change in either case. (The
 verified path adds a margin to its shift: 10⁻¹² times the larger of 1 and the
@@ -704,8 +717,25 @@ small coordinates can hide the curvature of one behind the entries of the
 other, so an eigenvalue that fails this test is tested again with each
 coordinate divided by its box radius.
 
+The bound pays for rounding as well: its charge is
+``\tfrac12(\varepsilon'_b - \lambda_b) R_b^2`` for every block with
+``\lambda_b < \varepsilon'_b``, where ``\varepsilon'_b`` is the allowance
+itself, also where ``\lambda_b`` is only rounding. On stiff blocks with a large
+radius that can be the whole gap. An example is ``10^6(x-y)^2 -
+\tfrac12 10^{-8}(x^2+y^2) + 10^{-3}`` on ``[-100,100]^2``: the curvature
+costs 10 % of the objective, and the estimate has a gap of about 35 %, because an
+eigenvalue of ``-10^{-8}`` cannot be told from zero next to entries of
+``2\cdot10^6``. The part of the charge that is not billed as curvature is
+reported as `curvature_rounding_payment` in the diagnostics and
+`rounding_payment` in the finding's detail. When it exceeds the same threshold
+by itself, the finding is reported with `cause = "rounding"` and a message that
+blames the allowance and not the problem. The verified path is exact and makes
+no such allowance.
+
 ``P`` need not be the largest part of the gap, and the finding's detail gives
-its `share`. (A share above 1 means that the candidate is outside its limits:
+its `share`. ``P`` is what this route charges over a ball around the box, not
+the lowest value the Lagrangian takes in the box, so it can be far larger than
+the curvature could cost there. (A share above 1 means that the candidate is outside its limits:
 a negative complementarity term then hides part of the gap.) Multipliers that are wrong, and not only loose, leave a gradient
 ``g_b`` whose charge grows with the first power of their error. That charge can
 exceed ``P`` while ``P`` still rules out closing the gap. The penalty route

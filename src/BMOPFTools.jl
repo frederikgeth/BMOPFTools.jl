@@ -3956,14 +3956,17 @@ solve.
   - `"none"`: no coordinate is left in the matrix, and the value is exactly
     `0.0` by convention, not a computed eigenvalue.
 
+  On a verified result the value is `nothing` where the matrix has no `Float64`
+  copy (overflow); the matrix is named all the same.
+
   The basis elimination leaves inert coordinates (in no kept row and no term
   of the Lagrangian) out of the matrix; the other two count each as an
   eigenvalue 0.
 
   The value has units of objective per squared model coordinate, so its size
   means nothing by itself: `I.GLOBAL.NEGATIVE_CURVATURE` says when negative
-  curvature alone keeps the gap open, and its detail gives the cost in objective
-  units.
+  curvature, or the method's allowance for its rounding, alone keeps the gap
+  open, and its detail gives both amounts in objective units.
 - `terms` — the margins that separate the bound from the candidate's
   objective, in objective units. `"complementarity"` is `f(x) − L(x)` at the
   solver's candidate (the multipliers times the row residuals there);
@@ -3975,7 +3978,10 @@ solve.
   variables that dominate the most negative direction
   (`"negative_curvature_direction"`) and, for `method = :estimate`, the share
   of that curvature each kind of row carries
-  (`"negative_curvature_sources"`).
+  (`"negative_curvature_sources"`). `"curvature_rounding_payment"`
+  (`:estimate`) is the part of the curvature charge that is rounding, in
+  objective units; it is present when the gap to the Lagrangian bound is open
+  and the whole charge exceeds the threshold of `gap_rtol`.
 - `findings` — stable `GLOBAL` Finding codes.
 - `provenance` — solver statuses, a hash of every stored coefficient, the
   coordinate system and the multipliers used.
@@ -4113,10 +4119,12 @@ which, with both values in `terms["lagrangian_bound"]` and
   gives a verified 0. `W.GLOBAL.CURVATURE_UNVERIFIED` is reported only when
   neither proof succeeds on some block.
 - `gap_rtol` — relative gap above which `I.GLOBAL.GAP_FROM_COMPLEMENTARITY`
-  can be reported, and relative cost of negative curvature above which
-  `I.GLOBAL.NEGATIVE_CURVATURE` is (relative to the larger of the magnitude of
-  the candidate's objective and the gap to the Lagrangian bound). The default is that of `solution.global_gap_rtol`, at
-  which [`profile_solution`](@ref) counts a gap as closed; pass your value
+  can be reported, and relative cost of negative curvature, or of the allowance
+  for its rounding, above which `I.GLOBAL.NEGATIVE_CURVATURE` is. That cost is
+  relative to the larger of the gap to the Lagrangian bound and the magnitude of
+  the candidate's objective; an objective that is zero to within the candidate's
+  complementarity is replaced by the objective's range over the box. The
+  default is that of `solution.global_gap_rtol`, at which [`profile_solution`](@ref) counts a gap as closed; pass your value
   if you configured another. `solve_opf(...; global_bound=true)` uses the
   default.
 

@@ -381,7 +381,8 @@ function _gb_full_space_bound(snap::_QcqpSnapshot, box::_QcqpBox;
         diag["max_candidate_violation"] = _gb_max_violation(snap)
         return (; status=:bounded, reason="", lower_bound=lb, candidate_objective=fstar,
                 min_reduced_eigenvalue=out.λmin, terms, diagnostics=diag,
-                dual_fallback=fallback, seconds=time() - t0, curvature=out.curvature)
+                dual_fallback=fallback, seconds=time() - t0, curvature=out.curvature,
+                objective_upper=() -> _objective_box_upper(fobj, box))
     end
     fs["penalty_weight"] = last.σ
     haskey(last, :k) && (fs["kept_coordinates"] = last.k)
@@ -726,7 +727,7 @@ function _gb_fs_group(M, Merr, gb, ρC, xd, Wn, Rn, nU)
                 (abs.(asym[c, c]) + LinearAlgebra.Diagonal(abs.(xd[c])))
             let Mb = M[c, c], Er = Er, ρb = ρC[c]
                 push!(curvature, _GbNegativeBlock(λb, εb + LinearAlgebra.norm(Er), Rb,
-                    -0.5 * λlo * Rb^2, () -> _gb_scaled_block(Mb, Er, ρb)))
+                    -0.5 * λlo * Rb^2, true, () -> _gb_scaled_block(Mb, Er, ρb)))
             end
         end
     end

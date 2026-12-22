@@ -289,7 +289,7 @@ function _gb_verified_curvature(M::Matrix{_QQ}, ρ2::Vector{_QQ}, λ::Union{Floa
     cost = Inf
     λu - εu < 0 && (cost = min(cost, -0.5 * (λu - εu) * R2))
     λs - εs < 0 && (cost = min(cost, -0.5 * (λs - εs) * Rs2))
-    return _GbNegativeBlock(λu, εu, sqrt(R2), cost, () -> (λs, εs, sqrt(Rs2)))
+    return _GbNegativeBlock(λu, εu, sqrt(R2), cost, false, () -> (λs, εs, sqrt(Rs2)))
 end
 
 # Exact reduced row echelon form of [A | b] in place. With `track`, also the
@@ -669,8 +669,7 @@ function _qcqp_verified_lagrangian_bound(snap::_QcqpSnapshot;
             candidate_objective=fstar, diagnostics=diag)
     end
     diag["curvature_blocks"] = length(blocks)
-    λmin === nothing ||
-        (diag["min_reduced_eigenvalue_matrix"] = k > 0 ? "reduced_hessian" : "none")
+    diag["min_reduced_eigenvalue_matrix"] = k > 0 ? "reduced_hessian" : "none"
     diag["max_shift"] = σmax
     diag["radius"] = sqrt(_float_up(sum(r2; init=zero(_QQ))))
     terms = Dict{String,Float64}(
@@ -688,5 +687,6 @@ function _qcqp_verified_lagrangian_bound(snap::_QcqpSnapshot;
     diag["bound_source"] = ebox !== nothing && ebox > lag ? "objective_box" : "lagrangian"
     return (; status=:bounded, reason="", lower_bound=lb, candidate_objective=fstar,
             min_reduced_eigenvalue=λmin, terms, diagnostics=diag,
-            dual_fallback=fallback, seconds=time() - t0, curvature)
+            dual_fallback=fallback, seconds=time() - t0, curvature,
+            objective_upper=() -> _objective_box_upper(snap.objective, box))
 end

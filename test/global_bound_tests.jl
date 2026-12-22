@@ -1798,7 +1798,11 @@ end
                 r.status == :bounded || continue
                 r.min_reduced_eigenvalue === nothing && continue
                 negative += r.min_reduced_eigenvalue < 0
-                @test _gb_curvature(r; gap_rtol=0.0) === nothing
+                # With a threshold of zero the allowance for rounding is reported,
+                # but as rounding, and nothing is billed as curvature.
+                f = _gb_curvature(r; gap_rtol=0.0)
+                @test f === nothing ||
+                      (f.detail["cause"] == "rounding" && f.detail["curvature_payment"] == 0)
             end
         end
     end
@@ -1836,16 +1840,32 @@ end
         end
     end
 
-    # An objective of about zero, where only amounts near the solver tolerance
-    # are left: nothing of them is curvature.
-    for scale in (1e-5, 1.0), per_unit in (true, false)
-        net = parse_bmopf(joinpath(@__DIR__, "data", "pmd_bounds", "D1_va_diff.json"))
-        for (kind, sign) in (("generator", -1), ("voltage_source", 1)), c in values(get(net, kind, Dict()))
-            haskey(c, "cost") && (c["cost"] = sign * scale .* c["cost"])
+    # Zero-objective optima. The fixtures sell generation (cost < 0); with the
+    # sign flipped the only cost is that of generation, p ≥ 0 and p = 0 is
+    # feasible, so the optimum is 0 by hand and the objective, the gap and any
+    # curvature are solver residue. The generators alone span an objective
+    # range of at least 3 phases · 100 kW · 1 per kWh = 300 (`A_vmax`; the
+    # others add 6 kW units), so the rule counts a gap below 300·gap_rtol as
+    # closed. The solver tolerance scales the residue and must not matter.
+    for file in ("A_vmax.json", "S1_vpos_max.json", "D1_va_diff.json"),
+        (tol, scale) in ((1e-8, 1.0), (1e-10, 1.0), (1e-11, 1.0), (1e-11, 1e-3)),
+        per_unit in (true, false)
+
+        net = parse_bmopf(joinpath(@__DIR__, "data", "pmd_bounds", file))
+        @test all(all(<(0), g["cost"]) && all(iszero, g["p_min"]) for g in values(net["generator"]))
+        for g in values(net["generator"])
+            g["cost"] = -scale .* g["cost"]
         end
-        ctx = _gb_engine(net; per_unit, objective_scale=:off)
+        ctx = build_opf_model(net; optimizer=Ipopt.Optimizer, per_unit, objective_scale=:off)
+        for (k, v) in SOLVER_TIGHT
+            set_attribute(opf_model(ctx), k, k in ("tol", "constr_viol_tol") ? tol : v)
+        end
+        optimize_opf!(ctx)
         for kw in ((full_space=:never,), (full_space=:always,), (method=:verified,))
             b = BMOPFTools.bound_opf_global_optimum(ctx; kw...)
+            @test b.status == :bounded
+            gap = b.candidate_objective - b.terms["lagrangian_bound"]
+            @test gap <= _GBL._GB_OPEN_GAP_RTOL * 300 * scale
             @test !("I.GLOBAL.NEGATIVE_CURVATURE" in [f.code for f in b.findings])
         end
     end
@@ -1858,6 +1878,123 @@ end
         @test b.diagnostics["min_reduced_eigenvalue_matrix"] == "kept_block"
         @test [f.code for f in b.findings] == ["I.GLOBAL.NEGATIVE_CURVATURE"]
     end
+end
+
+@testset "Global bound: curvature of solver residue at a zero optimum (#892)" begin
+    # min c·x with the rows x ≥ 0 and y² ≥ −1 on 0 ≤ x ≤ 1, |y| ≤ 1: the optimum
+    # is 0 at x = 0. A barrier method stops at x = μ/c with the multipliers c on
+    # the active row and μ on the other. By hand L = cx − cx − μ(y² + 1), so
+    # f = μ, the complementarity is 2μ, the Lagrangian bound −2μ, the gap 3μ and
+    # the curvature costs ½·2μ·1² = μ: a third of the gap for every μ. The
+    # objective spans [0, c], so the cost counts when μ > 10⁻⁴·(c − μ). Its box
+    # bound 0 is the optimum itself: a scale taken from that side would be μ.
+    for μ in (2.0^-40, 2.0^-20, 2.0^-14, 2.0^-13, 2.0^-10), c in (2.0^-17, 1.0, 2.0^17), s in (2.0^-10, 1.0)
+        m = Model()
+        @variable(m, 0 <= x <= 1)
+        @variable(m, -1 / s <= v <= 1 / s)
+        active = @constraint(m, 1.0 * x >= 0)
+        inactive = @constraint(m, s^2 * v^2 >= -1)
+        @objective(m, Min, c * x)
+        snap = _gb_snap_at(m, [μ, 0.0])
+        ys = [r.ref == active ? c : r.ref == inactive ? c * μ : 0.0 for r in snap.rows]
+        for r in (_GBL._qcqp_lower_bound(snap; multipliers=ys, full_space=:never),
+                  _GBL._qcqp_verified_lower_bound(snap; box=_GBL._qcqp_box(snap; exact=true),
+                                                  multipliers=ys))
+            @test r.candidate_objective == c * μ
+            @test r.terms["complementarity"] ≈ 2c * μ rtol=GB_ROUNDING_MARGIN_RTOL
+            f = _gb_curvature(r)
+            @test (f !== nothing) == (μ > 1e-4 * (1 - μ))
+            f === nothing && continue
+            @test f.detail["cause"] == "curvature"
+            @test f.detail["objective_scale"] ≈ c * (1 - μ) rtol=GB_ROUNDING_MARGIN_RTOL
+            @test f.detail["curvature_payment"] ≈ c * μ rtol=GB_ROUNDING_MARGIN_RTOL
+        end
+    end
+end
+
+@testset "Global bound: a gap that is the allowance for rounding (#892)" begin
+    # min a(x − y)² − ½δ(x² + y²) + K on [−R, R]² from the origin, a = 10⁶,
+    # δ = 10⁻⁸, R = 100. By hand the smallest eigenvalue is −δ, along x = y, and
+    # the minimum over the box K − δR² = K − 10⁻⁴. Next to entries of 2a the
+    # eigensolver cannot tell −δ from zero (2a·eps ≈ 4·10⁻¹⁰, times the factors of
+    # the allowance), so the charge is an allowance, not curvature found. There
+    # is no gradient and no multiplier: the charge is the whole gap.
+    a, δ, R = 1e6, 1e-8, 100.0
+    function bound(K, s, c)
+        m = Model()
+        @variable(m, -R / s <= u[1:2] <= R / s)
+        @objective(m, Min, c * (a * s^2 * (u[1] - u[2])^2 - 0.5 * δ * s^2 * (u[1]^2 + u[2]^2) + K))
+        _GBL._qcqp_lower_bound(_gb_snap_at(m, [0.0, 0.0]); multipliers=:zero, full_space=:never)
+    end
+    for s in (2.0^-10, 1.0, 2.0^10), c in (2.0^-17, 1.0, 2.0^17)
+        r = bound(1e-3, s, c)
+        lag = r.terms["lagrangian_bound"]
+        @test lag <= c * (1e-3 - δ * R^2)
+        f = _gb_curvature(r)
+        @test f !== nothing && f.code == "I.GLOBAL.NEGATIVE_CURVATURE"
+        f === nothing && continue
+        @test f.detail["cause"] == "rounding"
+        @test f.detail["curvature_payment"] == 0
+        @test f.detail["negative_blocks"] == 0
+        @test f.detail["rounding_blocks"] == 1
+        @test f.detail["rounding_payment"] ≈ c * 1e-3 - lag rtol=GB_ROUNDING_MARGIN_RTOL
+        @test f.detail["largest_block"]["payment"] == f.detail["rounding_payment"]
+        @test occursin("not evidence of negative curvature", f.message)
+        # The same loss next to an objective of 10³ is far below the threshold.
+        @test _gb_curvature(bound(1e3, s, c)) === nothing
+    end
+
+    # A curvature block and a flat block in one model: both amounts, kept apart.
+    # z adds −z² on [−1, 1], whose cost is 1.
+    m = Model()
+    @variable(m, -R <= u[1:2] <= R)
+    @variable(m, -1 <= z <= 1)
+    @objective(m, Min, a * (u[1] - u[2])^2 - 0.5 * δ * (u[1]^2 + u[2]^2) - z^2)
+    f = _gb_curvature(_GBL._qcqp_lower_bound(_gb_snap_at(m, zeros(3)); multipliers=:zero, full_space=:never))
+    @test f.detail["cause"] == "curvature"
+    @test f.detail["curvature_payment"] ≈ 1 rtol=GB_ROUNDING_MARGIN_RTOL
+    @test f.detail["rounding_payment"] ≈ f.detail["lagrangian_gap"] - 1 rtol=1e3 * GB_ROUNDING_MARGIN_RTOL
+    @test f.detail["negative_blocks"] == f.detail["rounding_blocks"] == 1
+
+    # The engine case: no cost at all, so the optimum is 0 and so is the box
+    # bound, which is returned; the penalty route's Lagrangian bound falls short
+    # by its allowance on one kept block.
+    net = parse_bmopf(joinpath(@__DIR__, "data", "profiler_systems", "au_men_four_wire.json"))
+    b = BMOPFTools.bound_opf_global_optimum(_gb_engine(net; per_unit=false); full_space=:always)
+    @test b.lower_bound == b.candidate_objective == 0
+    @test b.diagnostics["elimination"] == "full_space"
+    f = only(filter(f -> f.code == "I.GLOBAL.NEGATIVE_CURVATURE", b.findings))
+    @test f.detail["cause"] == "rounding"
+    @test f.detail["curvature_payment"] == 0
+    @test f.detail["rounding_payment"] == b.diagnostics["curvature_rounding_payment"]
+    @test f.detail["rounding_payment"] > f.detail["lagrangian_gap"] / 2
+    @test occursin("over the box", f.message)
+
+    # The keyword that set the old threshold is refused by name.
+    ctx = _gb_engine(_gb_case("radial3_vmax.json"); per_unit=true)
+    err = try
+        BMOPFTools.bound_opf_global_optimum(ctx; negative_curvature_tolerance=1e-9)
+    catch e
+        e
+    end
+    @test err isa ArgumentError
+    @test occursin("removed", err.msg) && occursin("gap_rtol", err.msg)
+end
+
+@testset "Global bound: the eigenvalue's matrix is named without a Float64 copy (#892)" begin
+    # Four equal variables with the coefficient −4·10³⁰⁷ each: whichever one
+    # is free, its Hessian entry −2·4·4·10³⁰⁷ lies below the Float64 range, so
+    # the verified path has no eigenvalue to report. The bound is still proved.
+    m = Model()
+    @variable(m, -1e-10 <= x[1:4] <= 1e-10)
+    @constraint(m, [i in 1:3], x[i] == x[i+1])
+    @objective(m, Min, sum(-4e307 * x[i]^2 for i in 1:4))
+    snap = _gb_snap_at(m, zeros(4))
+    r = _GBL._qcqp_verified_lower_bound(snap; box=_GBL._qcqp_box(snap; exact=true),
+                                        multipliers=:zero)
+    @test r.status == :bounded
+    @test r.min_reduced_eigenvalue === nothing
+    @test r.diagnostics["min_reduced_eigenvalue_matrix"] == "reduced_hessian"
 end
 
 @testset "Global bound: non-finite multipliers, duals and terms" begin
