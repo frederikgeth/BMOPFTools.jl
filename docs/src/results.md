@@ -706,6 +706,9 @@ the case and the reported voltages, currents and powers, and no solver data:
   (`E.SOL.KCL_RESIDUAL`). Switches are not merged: each side keeps its
   own row and the reported switch current enters both. A transformer whose tap
   was a decision enters at the reported tap, so the balance tests that tap too.
+  A result that reports no tap is read at the case's (the value of a range with
+  equal ends, else the stored `tap` or `tap_ratio`): a power flow at that tap
+  balances, and a point solved at another tap fails.
   Perfectly grounded
   terminals, and the earthed neutral of a voltage-source bus, keep a row
   closed by the reported earth current; a terminal bonded to them through a
@@ -730,7 +733,10 @@ the case and the reported voltages, currents and powers, and no solver data:
   winding's own equation, from the leakage impedance and turns ratio of the case,
   the solved tap and the reported voltages (`E.SOL.BRANCH_CURRENT_RESIDUAL`). A
   transformer whose leakage impedance is zero or too small for a primitive
-  admittance has no such equation and is not assessed.
+  admittance has no such equation and is not assessed
+  (`transformer_needs_ideal_coupling`). A winding whose current the result
+  leaves out counts as missing evidence (`missing_winding_current`), and so does
+  a reported tap that is not a positive number (`invalid_transformer_tap`).
 - `device_power`: each reported load, generator, IBR and voltage-source coil
   power against `V · conj(I)`, and each transformer's reported coil power `s` and
   cap `s_max` against its reported current and the rating of the case
@@ -818,12 +824,13 @@ except in two cases:
   winding current decides, provided it satisfies the winding equation
   (`basis` is `reported`).
 - The voltages do not determine the current at all: the unit has no leakage
-  impedance, or a voltage or a solved tap is missing. A reported loading above
+  impedance, a voltage is missing, or the reported tap is not a positive
+  number. A reported loading above
   the rating is then a violation (`basis` is `reported`), but one below it is
   not evidence of compliance.
 
-A rating that neither route settles, or whose value is negative or not a
-number, raises `W.SOL.LIMIT_UNASSESSED`, which
+A rating that neither route settles, or whose value is not a valid rating (see
+the Finding's `invalid_rating`), raises `W.SOL.LIMIT_UNASSESSED`, which
 leaves `declared_bounds_and_ratings`, and so the verdict, `indeterminate`. An
 ideal transformer with a rating always ends there unless it is overloaded: give
 the unit its leakage impedance to have the rating checked.

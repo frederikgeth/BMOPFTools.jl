@@ -182,8 +182,8 @@ The ratings the case puts on each winding, by the rule the OPF enforces:
 - `n_winding`: no cap from `s_rating`; winding `j` is rated by its own `i_max`
   per leg and `s_max / n_legs`.
 
-An absent or infinite value is not a rating, nor is `s_rating = 0`. An invalid
-one is listed by `_xfmr_invalid_ratings`.
+An absent or infinite value is not a rating. An invalid one, which includes
+`s_rating = 0`, is listed by `_xfmr_invalid_ratings`.
 """
 function _xfmr_winding_caps(x, subtype::AbstractString, windings)
     caps = NamedTuple[]
@@ -228,44 +228,58 @@ end
 # Whether a record the winding reader cannot read still declares a rating.
 _xfmr_declares_rating(x, subtype) = any(((f, v),) -> _xfmr_cap(v) !== nothing && !(f == "s_rating" && iszero(v)),
                                         _xfmr_rating_entries(x, subtype))
-# Fields holding something that is not a rating: not a number, NaN, or negative.
+# Fields holding something that is not a rating: not a number, NaN, negative, or
+# a zero `s_rating`, which the OPF refuses. A `null` in place of a whole field is
+# an absent rating; a `null` entry of an `i_max` list is not a rating.
 _xfmr_invalid_ratings(x, subtype) = sort!(unique!(String[f for (f, v) in _xfmr_rating_entries(x, subtype)
-    if !(v isa Real) || v isa Bool || isnan(v) || v < 0]))
+    if !(v isa Real) || v isa Bool || isnan(v) || v < 0 || (f == "s_rating" && iszero(v))]))
 
 # The record at the tap of the operating point. A tap is a decision when the
-# case gives it a range; its solved value is then part of the result. Returns
-# the record and, when that value is needed and missing, the reason.
+# case gives it a range; its solved value is then part of the result. A result
+# that reports none (a power flow at the stored tap, or another tool's) is read
+# at the tap the case fixes: the single value of its range, else the stored tap.
+# The nodal balance tests that assumption, since a point solved at another tap
+# does not balance. Returns the record and, when the reported tap is unusable,
+# the reason.
 function _xfmr_at_solved_tap(x::Dict{String,Any}, subtype, rec)
     value(v) = (t = _evidence(v); t > 0 ? t : nothing)
-    pinned(lo, hi) = lo == hi ? value(lo) : nothing
     if subtype == "open_delta_regulator"
-        any(k -> _odr_ratio_coeff_bounds(x, k) !== nothing, 1:2) || return x, nothing
+        free = [_odr_ratio_coeff_bounds(x, k) !== nothing for k in 1:2]
+        any(free) || return x, nothing
         reported = get(rec, "tap_ratio", nothing)
         taps = map(1:2) do k
-            _odr_ratio_coeff_bounds(x, k) === nothing && return _odr_entry(get(x, "tap_ratio", nothing), k, 1.0)
-            t = reported isa AbstractVector && k <= length(reported) ? value(reported[k]) : nothing
-            t !== nothing ? t : pinned((_odr_entry(x[f], k, nothing) for f in ("tap_ratio_min", "tap_ratio_max"))...)
+            stored = _odr_entry(get(x, "tap_ratio", nothing), k, 1.0)
+            free[k] || return stored
+            if reported === nothing
+                lo, hi = (_odr_entry(x[f], k, nothing) for f in ("tap_ratio_min", "tap_ratio_max"))
+                return lo == hi ? lo : stored
+            end
+            reported isa AbstractVector && k <= length(reported) ? value(reported[k]) : nothing
         end
-        any(isnothing, taps) && return x, "missing_transformer_tap"
+        any(isnothing, taps) && return x, "invalid_transformer_tap"
         return merge(x, Dict{String,Any}("tap_ratio" => collect(Float64, taps))), nothing
     end
     (subtype == "n_winding" || _xfmr_ratio_coeff_bounds(subtype, x) === nothing) && return x, nothing
     key = subtype == "single_phase_autotransformer" ? "tap_ratio" : "tap"
-    t = value(get(rec, key, nothing))
-    t === nothing && (t = pinned(x[key * "_min"], x[key * "_max"]))
-    t === nothing && return x, "missing_transformer_tap"
+    reported = get(rec, key, nothing)
+    if reported === nothing
+        lo, hi = x[key * "_min"], x[key * "_max"]
+        return (lo == hi ? merge(x, Dict{String,Any}(key => lo)) : x), nothing
+    end
+    t = value(reported)
+    t === nothing && return x, "invalid_transformer_tap"
     merge(x, Dict{String,Any}(key => t)), nothing
 end
 
 const _XFMR_UNASSESSED_TEXT = Dict(
     "transformer_needs_ideal_coupling" =>
         "its leakage impedance is zero or too small for the voltages to determine a winding current",
-    "missing_transformer_tap" => "its tap is a decision of the OPF and the result does not report it",
+    "invalid_transformer_tap" => "the result reports a tap for it that is not a positive number",
     "missing_voltage" => "the result has no voltage for one of its terminals",
     "current_not_resolved" =>
         "the loading is closer to the rating than the reported voltages can resolve, and no " *
         "reported winding current settles it",
-    "invalid_rating" => "the case gives it a value that is not a number or is negative",
+    "invalid_rating" => "the case gives it a value that is not a positive number",
     "transformer_record_unreadable" => "its winding equations cannot be read from the case")
 
 """

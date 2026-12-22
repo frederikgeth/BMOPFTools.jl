@@ -176,7 +176,7 @@ end
 const _RESID_MISSING_REASONS = ("missing_voltage", "missing_device_current",
     "missing_line_current", "missing_device_current_or_power",
     "missing_switch_current", "missing_earth_current",
-    "missing_winding_current", "missing_transformer_tap")
+    "missing_winding_current", "invalid_transformer_tap")
 
 # The tolerance of one row: `abs + rtol · scale`, capped by `cap` when positive.
 _resid_tolerance(abs_, rtol, scale, cap) = (t = abs_ + rtol * scale; cap > 0 ? min(t, cap) : t)
@@ -361,8 +361,9 @@ function _nodal_balance_residuals(net, result, findings, tol)
         sub isa AbstractDict || continue
         for (xid, x) in sub
             x isa AbstractDict || continue
-            # A tap that was a decision enters at its reported value, so the
-            # balance tests that value along with the currents.
+            # A tap that was a decision enters at its reported value, or at the
+            # case's when none is reported, so the balance tests that value
+            # along with the currents.
             rec = _record(xfmr_res, string(xid))
             tap_reason = nothing
             prim = try
