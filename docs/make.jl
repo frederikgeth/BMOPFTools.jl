@@ -173,6 +173,8 @@ makedocs(
                 "Case augmentation guide" => "augmentation.md",
                 "Fill transformer data from reference units" => "howto_transformer_units.md",
                 "Why distribution transformers differ" => "transformer_types_explained.md",
+                "Rate lines from standard conductors" => "howto_conductor_types.md",
+                "Why conductor data and impedances are kept apart" => "conductor_types_explained.md",
                 "Scenario edits" => "scenario_edits.md",
                 "Augmentation reference" => "augmentation_reference.md",
                 "Reference transformer units" => "transformer_unit_reference.md",
