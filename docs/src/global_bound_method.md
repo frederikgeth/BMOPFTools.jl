@@ -690,7 +690,9 @@ The finding `I.GLOBAL.NEGATIVE_CURVATURE` is reported when the gap to
 ``|f(\hat x) - \mathrm{LB}|``. The second quantity matters when the objective is
 near zero. If the coordinates are scaled by ``s``, ``\lambda_b`` is divided by
 ``s^2`` and ``R_b^2`` multiplied by it; if the prices are scaled, all three
-amounts scale alike. The decision does not change in either case. Where
+amounts scale alike. The decision does not change in either case. (The
+verified path has one absolute margin, of 10⁻¹² in its shift. It widens the gap
+visibly only where the objective itself is that small.) Where
 voltages and currents have different scale factors, the ball of radius
 ``R_b`` encloses the box differently and the bound itself can change; the
 finding then describes the bound that was computed. ``\varepsilon_b`` is ten
@@ -701,12 +703,14 @@ other, so an eigenvalue that fails this test is tested again with each
 coordinate divided by its box radius.
 
 ``P`` need not be the largest part of the gap, and the finding's detail gives
-its `share`. Multipliers that are wrong, and not only loose, leave a gradient
+its `share`. (A share above 1 means that the candidate is outside its limits:
+a negative complementarity term then hides part of the gap.) Multipliers that are wrong, and not only loose, leave a gradient
 ``g_b`` whose charge grows with the first power of their error. That charge can
 exceed ``P`` while ``P`` still rules out closing the gap. The penalty route
 applies the same rule to its kept blocks (Section 6), and the verified path
 uses the smaller cost of the two scalings it tries: the uniform one above, and
-the one in coordinates divided by their radius. The cost of its proved shift
+the one in coordinates divided by their radius; one of the two eigenvalues
+must be negative beyond its rounding. The cost of its proved shift
 is not used, because that shift also balances the gradient. At the low-voltage point of the
 worked example ``P = \tfrac12 \cdot 1 \cdot 3^2 = 4.5``, which is the whole
 gap to the Lagrangian bound, ``3 - (-1.5)``.

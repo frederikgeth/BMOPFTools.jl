@@ -66,13 +66,15 @@ end
 # one, so a block that mixes large and small coordinates does not hide the
 # curvature of one behind the entries of the other. `E` bounds the rounding of
 # the entries of `M`. A coordinate without a finite radius gives no answer.
+# One copy of the block is allocated, no more than the first decomposition.
 function _gb_scaled_block(M::AbstractMatrix, E::AbstractMatrix, ρ::AbstractVector)
     all(isfinite, ρ) || return (0.0, 0.0, 0.0)
     S = ρ .* M .* ρ'
     all(isfinite, S) || return (0.0, 0.0, 0.0)
     k = length(ρ)
-    λ = LinearAlgebra.eigen(LinearAlgebra.Symmetric(S), 1:1).values[1]
-    ε = LinearAlgebra.norm(ρ .* E .* ρ') + 10 * k * eps() * LinearAlgebra.opnorm(S, 1)
+    ε = sqrt(sum(abs2(ρ[i] * E[i, j] * ρ[j]) for i in 1:k, j in 1:k)) +
+        10 * k * eps() * LinearAlgebra.opnorm(S, 1)
+    λ = LinearAlgebra.eigvals!(LinearAlgebra.Symmetric(S), 1:1)[1]
     return (λ, ε, sqrt(k))
 end
 
@@ -663,7 +665,7 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
         if λlo < 0
             let M = M, Merr = Merr, c = c
                 push!(curvature, _GbNegativeBlock(λb, εb, Rb, -0.5 * λlo * Rb^2,
-                    () -> _gb_scaled_block(M[c, c], Merr[c, c], ρw[c])))
+                    () -> _gb_scaled_block(view(M, c, c), view(Merr, c, c), ρw[c])))
             end
         end
     end
@@ -849,12 +851,14 @@ const _GB_CURVATURE_ROUNDING_FACTOR = 10.0
 # explains the eigenvalue. The scaled test decides where the plain one does
 # not: the plain eigenvalue can be lost in the rounding of a block that mixes
 # coordinate scales. The charge ½|λ_b|R_b² is then partly rounding, so it
-# counts only up to the cost of the curvature found.
+# counts only up to the cost of the curvature found. Returned with the
+# eigenvalue and radius of the test that decided, and its coordinates.
 function _gb_curvature_payment(b::_GbNegativeBlock)
-    -b.eigenvalue > _GB_CURVATURE_ROUNDING_FACTOR * b.rounding && return b.payment
+    -b.eigenvalue > _GB_CURVATURE_ROUNDING_FACTOR * b.rounding &&
+        return (; b.payment, b.eigenvalue, b.radius, coordinates="model")
     λ, ε, R = b.scaled()
-    -λ > _GB_CURVATURE_ROUNDING_FACTOR * ε && return min(b.payment, -0.5 * λ * R^2)
-    return 0.0
+    payment = -λ > _GB_CURVATURE_ROUNDING_FACTOR * ε ? min(b.payment, -0.5 * λ * R^2) : 0.0
+    return (; payment, eigenvalue=λ, radius=R, coordinates="divided_by_box_radius")
 end
 
 # `I.GLOBAL.NEGATIVE_CURVATURE`, or `nothing`: the Lagrangian gap is open and
@@ -891,28 +895,32 @@ function _gb_negative_curvature_finding(res; gap_rtol::Float64=_GB_OPEN_GAP_RTOL
     # The recorded payments bound the cost from above: below the threshold no
     # second eigendecomposition is needed.
     sum(b -> b.payment, res.curvature; init=0.0) > threshold || return nothing
-    paid = [(b, p) for (b, p) in ((b, _gb_curvature_payment(b)) for b in res.curvature) if p > 0]
-    payment = sum(last, paid; init=0.0)
+    paid = filter(p -> p.payment > 0, [_gb_curvature_payment(b) for b in res.curvature])
+    payment = sum(p -> p.payment, paid; init=0.0)
     (isfinite(payment) && payment > threshold) || return nothing
-    big, bigpay = argmax(last, paid)
+    big = argmax(p -> p.payment, paid)
     matrix = get(res.diagnostics, "min_reduced_eigenvalue_matrix", nothing)
     what = matrix == "kept_block" ?
         "The Lagrangian of the multipliers, with the penalty weight used, has negative " *
         "curvature on the coordinates the penalty route keeps," :
         "The Lagrangian of the multipliers has negative curvature on the affine feasible directions,"
+    limit = matrix == "kept_block" ?
+        "the penalty route cannot close its gap with these multipliers at this weight" :
+        "this method cannot close its gap with these multipliers"
     returned = get(res.diagnostics, "bound_source", nothing) == "objective_box" ?
         " The bound returned is the objective's bound over the box, which is larger." : ""
     return _gb_finding(BMOPFTools.INFO, "I.GLOBAL.NEGATIVE_CURVATURE",
         "$what which lowers the Lagrangian bound by $(payment); the gap from the " *
         "candidate's objective down to that bound is $(gap). The bound is still a lower " *
-        "bound, but this method cannot close its gap with these multipliers. This is " *
+        "bound, but $limit. This is " *
         "expected where the problem is genuinely nonconvex, and does not mean that the " *
         "candidate is poor.$returned";
         detail=Dict{String,Any}("min_reduced_eigenvalue" => res.min_reduced_eigenvalue,
             "matrix" => matrix, "curvature_payment" => payment, "lagrangian_gap" => gap,
             "share" => payment / gap, "gap_rtol" => gap_rtol, "negative_blocks" => length(paid),
             "largest_block" => Dict{String,Any}("eigenvalue" => big.eigenvalue,
-                "radius" => big.radius, "payment" => bigpay)))
+                "radius" => big.radius, "payment" => big.payment,
+                "coordinates" => big.coordinates)))
 end
 
 # The bound on a snapshot the caller has taken; `t_snap` is the time the

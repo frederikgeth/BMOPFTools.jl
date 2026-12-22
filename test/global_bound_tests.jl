@@ -1644,6 +1644,7 @@ _gb_routes(snap, ys) = (
             @test f.detail["largest_block"]["eigenvalue"] ≈ -c * s^2 rtol=rtol
             @test f.detail["largest_block"]["radius"] ≈ 2 / s rtol=rtol
             @test f.detail["largest_block"]["payment"] ≈ 2c rtol=rtol
+            @test f.detail["largest_block"]["coordinates"] == "model"
             # The value names its matrix.
             @test r.diagnostics["min_reduced_eigenvalue_matrix"] ==
                   f.detail["matrix"] == (route == :always ? "kept_block" : "reduced_hessian")
@@ -1731,17 +1732,44 @@ end
     end
     # Coordinates of different scale in one block: −p² + ½pq + q² with p = u and
     # q = bv, both in [−1, 1]. The negative curvature is the same for every b,
-    # but in u and v it is lost in the rounding of b² beyond b = 2²².
-    for e in (0, 10, 20, 22, 24, 26, 30)
+    # but in u and v it is lost in the rounding of b² beyond b = 2²². In p and q
+    # the Hessian [−2 ½; ½ 2] has the eigenvalue −√4.25 and the radius √2: cost
+    # √4.25. In u and v the cost falls with b towards ½(2 + ¼/2)·1² = 17/16. The
+    # constant puts the threshold at 1, so that a cost understated for some b
+    # changes the finding.
+    for e in (0, 10, 20, 22, 24, 26, 27, 28, 29, 30)
         b = 2.0^e
         m = Model()
         @variable(m, -1 <= u <= 1)
         @variable(m, -1 / b <= v <= 1 / b)
-        @objective(m, Min, -u^2 + 0.5 * b * u * v + b^2 * v^2)
+        @objective(m, Min, -u^2 + 0.5 * b * u * v + b^2 * v^2 + 1e4)
         for r in at(m, [0.0, 0.0])
             f = _gb_curvature(r)
             @test f !== nothing
+            f === nothing && continue
+            @test 17 / 16 * (1 - GB_ROUNDING_MARGIN_RTOL) <= f.detail["curvature_payment"]
+            @test f.detail["curvature_payment"] <= sqrt(4.25) * (1 + GB_ROUNDING_MARGIN_RTOL)
+            # The reported eigenvalue is the one that shows the curvature.
+            big = f.detail["largest_block"]
+            @test big["eigenvalue"] < 0
+            big["coordinates"] == "model" ||
+                @test big["eigenvalue"] ≈ -sqrt(4.25) rtol=GB_ROUNDING_MARGIN_RTOL
         end
+    end
+    # The reverse: −p² + ½pv + Cv² with p = au, a² = C = 2⁵⁰. In u and v the
+    # eigenvalue −2C is plain, in p and v it is lost in the rounding of C. The
+    # verified path pays for the second scaling, so it must bill that one.
+    a = 2.0^25
+    m = Model()
+    @variable(m, -1 / a <= u <= 1 / a)
+    @variable(m, -1 <= v <= 1)
+    @objective(m, Min, -(a * u)^2 + 0.5 * a * u * v + a^2 * v^2)
+    for r in at(m, [0.0, 0.0])
+        f = _gb_curvature(r)
+        @test f !== nothing
+        f === nothing && continue
+        @test 1 <= f.detail["curvature_payment"] <= f.detail["lagrangian_gap"]
+        @test f.detail["largest_block"]["coordinates"] == "model"
     end
 end
 

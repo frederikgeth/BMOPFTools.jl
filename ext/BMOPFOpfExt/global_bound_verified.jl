@@ -268,20 +268,26 @@ end
 # curvature in the two scalings the path tries: uniform, ½|λ|R², and in
 # coordinates divided by (a power of two near) their radius. The entries are
 # exact, so the scaling is exact and the only rounding is that of the
-# eigensolver on the Float64 copy.
+# eigensolver on the Float64 copy. One of the two eigenvalues must be negative
+# beyond it. Both costs include their rounding, so that an eigenvalue lost in
+# rounding does not pass for a small cost.
 function _gb_verified_curvature(M::Matrix{_QQ}, ρ2::Vector{_QQ}, λ::Union{Float64,Nothing})
     kb = size(M, 1)
     d = [r > 0 ? _QQ(2)^fld(_exp2_floor(r), 2) : zero(_QQ) for r in ρ2]
     Ms = [d[i] * M[i, j] * d[j] for i in 1:kb, j in 1:kb]
-    λs = _float_eigmin(Ms)
-    (λs === nothing || λs >= 0) && return nothing
-    ε = 10 * kb * eps() * LinearAlgebra.opnorm(_float_down.(Ms), 1)
-    -λs > _GB_CURVATURE_ROUNDING_FACTOR * ε || return nothing
+    rounding(A) = 10 * kb * eps() * LinearAlgebra.opnorm(_float_down.(A), 1)
     R2 = _float_up(sum(ρ2))
     Rs2 = _float_up(sum((ρ2[i] / d[i]^2 for i in 1:kb if d[i] > 0); init=zero(_QQ)))
-    cost = -0.5 * λs * Rs2
-    λ !== nothing && λ < 0 && (cost = min(cost, -0.5 * λ * R2))
-    return _GbNegativeBlock(something(λ, NaN), 0.0, sqrt(R2), cost, () -> (λs, ε, sqrt(Rs2)))
+    # A matrix without a Float64 copy has no eigenvalue here and does not count.
+    λu, εu = λ === nothing ? (NaN, 0.0) : (λ, rounding(M))
+    λt = _float_eigmin(Ms)
+    λs, εs = λt === nothing ? (NaN, 0.0) : (λt, rounding(Ms))
+    (-λu > _GB_CURVATURE_ROUNDING_FACTOR * εu || -λs > _GB_CURVATURE_ROUNDING_FACTOR * εs) ||
+        return nothing
+    cost = Inf
+    λu - εu < 0 && (cost = min(cost, -0.5 * (λu - εu) * R2))
+    λs - εs < 0 && (cost = min(cost, -0.5 * (λs - εs) * Rs2))
+    return _GbNegativeBlock(λu, εu, sqrt(R2), cost, () -> (λs, εs, sqrt(Rs2)))
 end
 
 # Exact reduced row echelon form of [A | b] in place. With `track`, also the
