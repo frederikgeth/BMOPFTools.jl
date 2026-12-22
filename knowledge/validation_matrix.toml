@@ -683,6 +683,26 @@ threshold = "2e-6 relative on voltage; 2e-5 relative on losses"
 # ---------------------------------------------------------------------------
 
 [[row]]
+id = "high_leg_delta_bank"
+component = "High-leg (four-wire) delta bank composed of a center_tap lighting unit and single_phase power units"
+
+[[row.evidence]]
+kind = "opendss"
+note = "Open and closed banks with wye primaries, and a closed bank with line-to-line primaries, loaded on both lighting legs, three-phase and across the high leg, against OpenDSS solving the same bank in its own form (a three-winding center-tapped unit and two-winding power units between secondary phases); the same decks read with from_dss; analyze's high-leg verification on each bank."
+
+[[row.evidence.check]]
+test = "test/high_leg_bank_opendss_tests.jl"
+testsets = ["High-leg delta banks match OpenDSS"]
+observable = "complex voltages to the solidly grounded neutral of the three service-bus phases, the high leg included"
+unit = "V"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger (ORACLE_PF_ATOL_V, ORACLE_PF_RTOL)"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: Circuit.AllBusVolts() after a snapshot solution at tolerance 1e-10"
+shared = "Both sides are written from the same per-winding percent impedances; the OpenDSS deck uses its own winding conventions, not the BMOPF records, so a polarity or composition error in the records shows (the test's negative controls: an open bank against the closed bank's reference, and a reversed power-unit secondary). Magnetic coupling between the phases of a shared core is absent on both sides."
+
+[[row]]
 id = "transformer_reference_units"
 component = "Transformer parameters from reference units (transformer_unit_parameters, augment_case pass 7)"
 
