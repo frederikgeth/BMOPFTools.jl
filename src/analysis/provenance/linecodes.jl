@@ -37,16 +37,17 @@ function _classify_linecodes(net::Dict{String,Any},
                 Dict{String,Any}("asymmetry" => asym)))
         end
 
-        # Passivity: R block must be positive semidefinite
-        Rsym = Symmetric((R + transpose(R)) / 2)
-        ev   = eigvals(Rsym)
+        # Passivity: a physical line has a positive semidefinite R block. The
+        # equations hold for any finite R and the OPF solves it as given, so
+        # this is a warning.
+        ev = _resistance_eigenvalues(R)
         entry["r_eig_min"] = minimum(ev)
-        if minimum(ev) < -1e-9 * max(maximum(abs.(ev)), 1e-12)
-            push!(findings, Finding(ERROR, "E.PROV.NONPASSIVE", :provenance,
+        if _is_nonpassive(ev)
+            push!(findings, Finding(WARNING, "W.PROV.NONPASSIVE", :provenance,
                 :linecode, id,
                 "Linecode '$id' resistance matrix has a negative eigenvalue " *
-                "($(round(minimum(ev), sigdigits=3))) — non-passive; the line " *
-                "would generate power.",
+                "($(round(minimum(ev), sigdigits=3))) — non-passive; the OPF " *
+                "uses it as given, and the line can generate power.",
                 Dict{String,Any}("r_eigenvalues" => collect(ev))))
         end
 
@@ -768,6 +769,23 @@ end
 # (reciprocity, passivity, inductive reactance), reported on the line.
 # ---------------------------------------------------------------------------
 
+# Eigenvalues of the symmetric part of a resistance matrix, and whether one is
+# negative beyond rounding.
+_resistance_eigenvalues(R) = eigvals(Symmetric((R + transpose(R)) / 2))
+_is_nonpassive(ev) = minimum(ev) < -1e-9 * max(maximum(abs.(ev)), 1e-12)
+
+# Whether the series resistance a line is solved with, inline or from its
+# linecode, is non-passive (`W.PROV.NONPASSIVE`).
+function _line_is_nonpassive(net, line)
+    line isa AbstractDict || return false
+    owner = _line_has_inline_z(line) ? line :
+        get(get(net, "linecode", Dict()), get(line, "linecode", nothing), nothing)
+    owner isa AbstractDict || return false
+    R = _pattern_keys_to_matrix(owner, "R_series_")
+    return R isa AbstractMatrix && all(isfinite, R) &&
+           _is_nonpassive(_resistance_eigenvalues(R))
+end
+
 function _check_inline_line_matrices(net::Dict{String,Any},
                                      findings::Vector{Finding})::Dict{String,Any}
     checked = String[]
@@ -792,12 +810,13 @@ function _check_inline_line_matrices(net::Dict{String,Any},
                 Dict{String,Any}("asymmetry" => asym)))
         end
 
-        ev = eigvals(Symmetric((R + transpose(R)) / 2))
-        if minimum(ev) < -1e-9 * max(maximum(abs.(ev)), 1e-12)
-            push!(findings, Finding(ERROR, "E.PROV.NONPASSIVE", :provenance,
+        ev = _resistance_eigenvalues(R)
+        if _is_nonpassive(ev)
+            push!(findings, Finding(WARNING, "W.PROV.NONPASSIVE", :provenance,
                 :line, id,
                 "Line '$id' inline resistance matrix has a negative " *
-                "eigenvalue ($(round(minimum(ev), sigdigits=3))) — non-passive.",
+                "eigenvalue ($(round(minimum(ev), sigdigits=3))) — non-passive; " *
+                "the OPF uses it as given, and the line can generate power.",
                 Dict{String,Any}("r_eigenvalues" => collect(ev))))
         end
 

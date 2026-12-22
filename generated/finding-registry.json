@@ -665,7 +665,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "Negative value in an inherently nonnegative field (length, diagonal resistance).",
+      "meaning": "Negative `line.length`. A length has no meaning below zero, and the OPF build refuses it. A negative series resistance or reactance is a warning instead (`W.PROV.NONPASSIVE`, `W.PROV.X_NONINDUCTIVE`).",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1520,12 +1520,12 @@
       "knowledge_ids": []
     },
     {
-      "code": "E.PROV.NONPASSIVE",
-      "severity": "ERROR",
+      "code": "W.PROV.NONPASSIVE",
+      "severity": "WARNING",
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "The R block has a negative eigenvalue — the line would generate power. PSD of R is invariant under Kron reduction (Schur complements of accretive matrices stay accretive), so this is always an error. Applies to linecodes and inline line matrices alike.",
+      "meaning": "The series R block has a negative eigenvalue, so the line can generate active power. The line equations hold for any finite R and the OPF solves the case with the matrix as given, so this is a warning. No physical line has such a matrix, and Kron reduction cannot produce one from passive data (Schur complements of accretive matrices stay accretive): check the sign and the mutual entries. Applies to linecodes and inline line matrices alike. Replaces the error `E.PROV.NONPASSIVE`.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3298,7 +3298,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "A line or transformer dissipates **negative active power** (`p_loss < 0`) beyond numerical noise — non-physical for a passive branch, which cannot generate active power. Tolerance is throughput-relative (`p_loss < −max(1 W, 1e-4·\\|S_through\\|)`). Signals a non-converged / ill-conditioned solution, a sign error, or a negative-resistance input. Reactive loss is excluded, as line charging / capacitive shunts make `q_loss` legitimately negative.",
+      "meaning": "A line or transformer dissipates **negative active power** (`p_loss < 0`) beyond numerical noise — non-physical for a passive branch, which cannot generate active power. Tolerance is throughput-relative (`p_loss < −max(1 W, 1e-4·\\|S_through\\|)`). Signals a non-converged / ill-conditioned solution or a sign error. A line whose own series resistance matrix is not positive semidefinite (`W.PROV.NONPASSIVE`) is skipped, since it can generate power in a correct solution. Reactive loss is excluded, as line charging / capacitive shunts make `q_loss` legitimately negative.",
       "contract_id": null,
       "knowledge_ids": []
     },

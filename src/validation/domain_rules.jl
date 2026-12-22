@@ -1814,12 +1814,10 @@ end
 
 function _check_nonnegative_fields(net, findings, n_checks)
     # Schema already enforces nonnegative_number via minimum:0, but JSON Schema
-    # validation may not have run. Spot-check key fields.
-    nonneg_checks = [
-        ("line",    "length",        :line),
-        ("linecode","R_series_1_1",  :linecode),
-        ("linecode","X_series_1_1",  :linecode),
-    ]
+    # validation may not have run. A negative length has no meaning and the OPF
+    # build refuses it. Negative resistance and reactance do have one; they are
+    # the warnings W.PROV.NONPASSIVE and W.PROV.X_NONINDUCTIVE.
+    nonneg_checks = [("line", "length", :line)]
     for (comp_type, field, csym) in nonneg_checks
         for (id, comp) in get(net, comp_type, Dict())
             haskey(comp, field) || continue
