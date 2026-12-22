@@ -381,7 +381,8 @@ end
 # 11 kV / 240 V / 240 V, 100 kVA single-phase unit, X12 = X13 = 6 % and
 # X23 = 4 % on winding 1's base, no resistance, both secondaries loaded.
 const _NWC_ZBASE = 11000.0^2 / 100e3
-# Solver default 1e-8 on per-unit equations of order one, with a margin of 100.
+# Ipopt's default tolerance is 1e-8; the largest error measured, in SI and per
+# unit, is 1.1e-9 relative. The margin allows for other platforms.
 const _NWC_SOLVE_RTOL = 1e-6
 # A voltage error is divided by the 2 % leakage before it reaches a power.
 const _NWC_POWER_RTOL = 1e-4
@@ -444,6 +445,11 @@ _nwc_refused() = [
     "null reactance" => (_nwc_edit(x -> (x["2_3"] = nothing)), "\"2_3\""),
     "non-finite reactance" => (_nwc_edit(x -> (x["2_3"] = NaN)), "\"2_3\""),
     ("delta_roll $(repr(r))" => (_nwc_delta_net(r), "delta_roll") for r in (0, 2, -2, true, 1.5, "1"))...,
+    # Normalization places the no-load shunt on the delta coils, so it reads the
+    # rotation too; the check must come first.
+    "delta_roll 1.5 with a no-load shunt" => ((net = _nwc_delta_net(1.5);
+        _nwc_unit(net)["no_load_shunt"] = Dict{String,Any}("winding" => 1, "g" => 1e-6, "b" => 0.0);
+        net), "delta_roll"),
 ]
 _nwc_accepted() = [
     "complete" => _nwc_net(),

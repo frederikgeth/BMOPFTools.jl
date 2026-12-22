@@ -171,7 +171,7 @@ the table summarizes what the engine does.
 | `v_nom_from` or `v_nom_to` not positive | The ratio is undefined; the OPF cannot be built | `E.DOM.XFMR_VREF_INVALID` |
 | `v_nom_from` or `v_nom_to` absent (except on a regulator, whose ratio is its `tap_ratio`), or `v_nom` absent on an `n_winding` winding | Refused by the OPF build and the passive Ybus: the ratio has no default | `E.COMP.MISSING_REQUIRED` |
 | `x_sc` absent, or without exactly one finite entry per winding pair, on an `n_winding` unit | Refused by the OPF build and the passive Ybus: an ideal coupling is an explicit 0 | `E.COMP.MISSING_REQUIRED` for a missing pair |
-| `delta_roll` other than +1 or -1 on a three-phase `DELTA` winding | Refused by the OPF build and the passive Ybus | – |
+| `delta_roll` other than the integer +1 or -1 on a three-phase `DELTA` winding | Refused by the OPF build and the passive Ybus | – |
 
 ## Findings
 

@@ -42,11 +42,9 @@ This subtype has no tap: a tap field on the transformer or on a winding is
 invalid. It has no internal neutral-impedance field either; a winding neutral
 is earthed through the bus or an explicit shunt.
 
-The leakage has no default. An absent or malformed `x_sc`, a missing pair, a
+The leakage has no default. A record with an absent `x_sc`, a missing pair, a
 key that names no pair (such as `"2_1"`) or a `delta_roll` other than $\pm1$ on
-a three-phase `DELTA` winding is refused with an `ArgumentError` by the OPF, the
-power flow and the admittance builders. `analyze` still runs on such a case and
-reports a missing pair as `E.COMP.MISSING_REQUIRED`.
+a three-phase `DELTA` winding is invalid.
 
 The no-load field is **per coil** here, unlike the two-winding subtypes, where
 it is the sum over the coils (see
@@ -228,3 +226,8 @@ grounded by a shunt or a perfectly grounded terminal at its bus, and
 `r/x_neutral` on the unit raises `E.DOM.XFMR_NEUTRAL_UNSUPPORTED` and is refused
 by the OPF build and the passive Ybus. `from_dss` writes an imported winding
 `rneut` in that form.
+
+The OPF, the power flow and the admittance builders refuse a record with an
+invalid `x_sc` or `delta_roll` (`_check_nw_couplings`, an `ArgumentError`).
+`analyze` reports an absent `x_sc` or a missing pair as
+`E.COMP.MISSING_REQUIRED`.
