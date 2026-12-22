@@ -33,6 +33,9 @@ const PDUAL_RTOL_DIFFERENCE = 1e-3
 # plus two solves at tol = 1e-10. Tight enough to reject the cone's
 # contribution alone, which differs from the total by ~2e-4 relative here.
 const PDUAL_RTOL_RATING = 1e-5
+# A limit part of a price that is present at all (objective per kWh): about 0.016
+# for the sequence-voltage caps here, against exactly zero in the wrong group.
+const PDUAL_PRICE_PART_MIN = 1e-3
 # Exact identities that only rounding separates.
 const PDUAL_RTOL_IDENTITY = 1e-9
 
@@ -60,14 +63,15 @@ function _pdual_central_difference(net, mutate!, delta)
 end
 
 # An unbalanced load and a costed generator that can balance it, so that a tight
-# `vuf_max` at the load bus binds and has a price.
-function _pdual_vuf_net(vuf_max)
+# limit on a sequence voltage at the load bus binds and has a price.
+_pdual_vuf_net(vuf_max) = _pdual_sequence_net("vuf_max", vuf_max)
+function _pdual_sequence_net(field, limit)
     return Dict{String,Any}(
         "bus" => Dict{String,Any}(
             "src" => Dict{String,Any}("terminal_names" => ["1", "2", "3", "n"],
                 "perfectly_grounded_terminals" => ["n"]),
             "b1" => Dict{String,Any}("terminal_names" => ["1", "2", "3", "n"],
-                "perfectly_grounded_terminals" => ["n"], "vuf_max" => vuf_max)),
+                "perfectly_grounded_terminals" => ["n"], field => limit)),
         "voltage_source" => Dict{String,Any}("vs" => Dict{String,Any}(
             "bus" => "src", "terminal_map" => ["1", "2", "3"],
             "v_magnitude" => fill(230.0, 3), "v_angle" => [0.0, -2pi/3, 2pi/3],
@@ -431,6 +435,47 @@ end
         zpu = opf_physical_dual(_pdual_solve(zero_net), key)
         zsi = opf_physical_dual(_pdual_solve(zero_net; per_unit = false), key)
         @test zpu.row_unit == :V && length(zpu.value) == 2
+        @test isapprox(zpu.value, zsi.value; rtol = PDUAL_RTOL_MODE)
+    end
+
+    @testset "$field: the dual of its cone and the sensitivity to the cap" for
+            (field, family, component) in (
+                ("vneg_max", :bus_negative_sequence_upper, :negative),
+                ("vzero_max", :bus_zero_sequence_upper, :zero))
+        # The cap enters one row, so the row's limit sensitivity is ∂f*/∂cap,
+        # checked against re-solves at cap ± δ.
+        cap = 0.5
+        net = _pdual_sequence_net(field, cap)
+        fd = _pdual_central_difference(net, (n, d) -> n["bus"]["b1"][field] += d, 5e-3)
+        for per_unit in (true, false)
+            ctx = _pdual_solve(net; per_unit)
+            @test isapprox(abs(BMOPFTools.opf_report_sequence_voltage(ctx, "b1"; component)),
+                           cap; rtol = PDUAL_RTOL_MODE)     # the cap binds
+            dual = opf_physical_dual(ctx, _pdual_key(ctx, family, "b1"))
+            @test dual.row_unit == :dimensionless && dual.bus == "b1"
+            @test dual.row_limit_unit == "objective_per_V"
+            @test dual.row_limit_sensitivity < 0             # a looser cap costs less
+            @test isapprox(dual.row_limit_sensitivity, fd; rtol = PDUAL_RTOL_DIFFERENCE)
+            table = opf_physical_duals(ctx)
+            @test haskey(table["families"], String(family))
+            @test !haskey(table["unsupported_families"], String(family))
+            # The price decomposition reads the row's name: a binding cap on a
+            # sequence voltage is a voltage limit, not an unclassified one.
+            prices = opf_marginal_prices(ctx; decompose=true)
+            @test prices.decomposition["status"] == "assessed"
+            for port in prices.port_prices
+                port.component_type == :generator || continue
+                @test abs(port.components[:voltage]) > PDUAL_PRICE_PART_MIN
+                @test iszero(port.components[:other])
+            end
+        end
+
+        # A zero cap is two component rows, with duals per volt.
+        zero_net = _pdual_sequence_net(field, 0.0)
+        zpu, zsi = (opf_physical_dual(ctx, _pdual_key(ctx, family, "b1")) for
+                    ctx in (_pdual_solve(zero_net), _pdual_solve(zero_net; per_unit = false)))
+        @test zpu.row_unit == :V && zpu.bus == "b1" && length(zpu.value) == 2
+        @test zpu.row_limit_sensitivity === nothing
         @test isapprox(zpu.value, zsi.value; rtol = PDUAL_RTOL_MODE)
     end
 

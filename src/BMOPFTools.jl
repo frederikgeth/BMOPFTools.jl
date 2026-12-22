@@ -3608,9 +3608,9 @@ Supported families:
 - the bus voltage-magnitude bounds (in V²) and the voltage unbalance factor
   row ``|V_2|^2 \\le u^2 |V_1|^2`` (in V², whatever scale it is stamped with;
   for ``u = 0`` the two component rows ``V_2 = 0``, in V);
-- normalized magnitude cones (current, apparent-power and neutral-voltage
-  limits; dimensionless, so their `value` needs no conversion) and their
-  zero-radius caps;
+- normalized magnitude cones (current, apparent-power, and neutral,
+  negative-sequence and zero-sequence voltage limits; dimensionless, so their
+  `value` needs no conversion) and their zero-radius caps;
 - bounds on `vr`/`vi`;
 - the auxiliary rows of voltage-dependent loads: impedance currents (A),
   squared-voltage and magnitude definitions and floors (V², V), and the

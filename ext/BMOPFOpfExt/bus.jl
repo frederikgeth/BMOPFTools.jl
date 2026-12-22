@@ -267,12 +267,14 @@ function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
 
             if vneg_max !== nothing
                 (V2_r, V2_i) = seq.negative
-                _soc_norm!(model, V2_r, V2_i, Float64(vneg_max))
+                register(:bus_negative_sequence_upper, bid,
+                    _soc_norm!(model, V2_r, V2_i, Float64(vneg_max)))
             end
 
             if vzero_max !== nothing
                 (V0_r, V0_i) = seq.zero
-                _soc_norm!(model, V0_r, V0_i, Float64(vzero_max))
+                register(:bus_zero_sequence_upper, bid,
+                    _soc_norm!(model, V0_r, V0_i, Float64(vzero_max)))
             end
 
             # ── VUF: a true ratio limit, |V2|/|V1| <= u ────────────────────────

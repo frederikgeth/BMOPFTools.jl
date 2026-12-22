@@ -45,6 +45,7 @@ const _PHYSICAL_DUAL_NORMALIZED = (
     :transformer_apparent_power_circle, :nwind_apparent_power_circle,
     :line_apparent_power_circle, :switch_apparent_power_circle,
     :ibr_power_circle, :bus_neutral_voltage_upper,
+    :bus_negative_sequence_upper, :bus_zero_sequence_upper,
     :dc_branch_current_thermal, :dc_branch_power_thermal,
 )
 
@@ -176,6 +177,8 @@ function _cone_limit_owner(ctx::OpfContext, family::Symbol, index)
         return ac(:VA, _dual_winding_bus(_dual_transformer(ctx, index[1])[2], index[2]))
     elseif family == :bus_neutral_voltage_upper
         return ac(:V, index[1])
+    elseif family in (:bus_negative_sequence_upper, :bus_zero_sequence_upper)
+        return ac(:V, index)                       # indexed by the bus alone
     elseif family == :dc_branch_current_thermal
         return dc(:A, _dual_owner_bus(ctx, "dc_branch", index[1], "dc_bus_from"))
     elseif family == :dc_branch_power_thermal
