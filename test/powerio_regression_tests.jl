@@ -171,6 +171,104 @@ end
     @test net==before
 end
 
+# The OpenDSS laws themselves are compared in dss_load_models_opendss_tests.jl.
+@testset "DSS load model import and ledger per model number" begin
+    deck = read(joinpath(@__DIR__, "data", "opendss_load_models", "load_models.dss"), String)
+    scopes = sort(["load:wye", "load:delta", "load:ln", "load:ll"])
+    function import_model(spelling)
+        mktempdir() do dir
+            path = joinpath(dir, "case.dss")
+            write(path, replace(deck, "model=7 " => spelling * " "))
+            from_dss(path)
+        end
+    end
+    record(net, field) = get(net["_meta"]["powerio_source_mapping"]["by_field"], field, nothing)
+    zipv = "ZIPV=(0.2, 0.3, 0.5, 0.6, 0.1, 0.3, 0)"
+    for (spelling, model) in ("model=2" => "constant_impedance",
+            "model=3" => "exponential", "model=4" => "exponential",
+            "model=5" => "constant_current", "model=6" => "constant_power",
+            "model=7" => "zip", "model=8 $zipv" => "zip")
+        net = import_model(spelling)
+        @test all(l -> l["model"] == model, values(net["load"]))
+        entry = record(net, "model")
+        @test entry["status"] == "mapped"
+        @test entry["mapped_scopes"] == scopes && isempty(entry["unmapped_scopes"])
+        @test !entry["physical_readiness_blocking"]
+    end
+    # PowerIO reports no `model` field for model 1, the OpenDSS default.
+    net = import_model("model=1")
+    @test all(l -> l["model"] == "constant_power", values(net["load"]))
+    @test record(net, "model") === nothing
+
+    @testset "model 7 is a ZIP load on the kV-derived coil voltage" begin
+        net = import_model("model=7")
+        nominal = Dict("wye" => fill(400 / sqrt(3), 3), "delta" => fill(400.0, 3),
+                       "ln" => [230.0], "ll" => [400.0])
+        for (id, load) in net["load"]
+            n = length(nominal[id])
+            @test load["v_nom"] ≈ nominal[id]
+            @test (load["alpha_z"], load["alpha_i"], load["alpha_p"]) == (zeros(n), zeros(n), ones(n))
+            @test (load["beta_z"], load["beta_i"], load["beta_p"]) == (ones(n), zeros(n), zeros(n))
+        end
+        # kw=4 pf=0.8 lagging is 3 kvar.
+        @test net["load"]["ln"]["p_nom"] ≈ [4000.0]
+        @test net["load"]["ln"]["q_nom"] ≈ [3000.0]
+        repairs = net["_meta"]["powerio_intake_repairs"]
+        @test sort([r["component"] for r in repairs]) == sort(["load." * id for id in keys(nominal)])
+        @test all(r -> r["rule"] == "dss_load_model_7_constant_impedance_reactive_power", repairs)
+        findings = Finding[]
+        domain_rules_check(net, findings)
+        @test !any(f -> occursin(".LOAD.", f.code) && f.severity == ERROR, findings)
+        io = IOBuffer(); write_bmopf(net, io)
+        @test parse_bmopf(String(take!(io)); from_string=true)["load"] == net["load"]
+    end
+
+    @testset "a ZIPV cutoff is not reproduced" begin
+        net = import_model("model=8 ZIPV=(0.2 0.3 0.5 0.6 0.1 0.3 0.8)")
+        for field in ("model", "zipv")
+            @test record(net, field)["status"] == "unmapped"
+            @test record(net, field)["unmapped_scopes"] == scopes
+            @test field in net["_meta"]["powerio_source_mapping"]["blocking_unmapped_fields"]
+        end
+    end
+
+    # Law comparison on hand-written records: (OpenDSS model, BMOPF load, same law?)
+    nominal = Dict{String,Any}("p_nom" => [1.0], "q_nom" => [1.0], "v_nom" => [230.0])
+    zip(a, b) = Dict("model" => "zip", "alpha_z" => [a[1]], "alpha_i" => [a[2]], "alpha_p" => [a[3]],
+                     "beta_z" => [b[1]], "beta_i" => [b[2]], "beta_p" => [b[3]])
+    expo(p, q) = Dict("model" => "exponential", "gamma_p" => [p], "gamma_q" => [q])
+    item(model; extras...) = (name = "ld", extras = merge(Dict{String,Any}("model" => model),
+        Dict{String,Any}(string(k) => v for (k, v) in extras)))
+    P, Z, I = (0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)
+    for (source, load, same) in (
+            (item(7), zip(P, Z), true), (item(7), expo(0.0, 2.0), true),
+            (item(7), Dict("model" => "constant_power"), false), (item(7), zip(Z, P), false),
+            (item(3), zip(P, Z), true), (item(3), Dict("model" => "constant_power"), false),
+            (item(1), zip(P, P), true), (item(2), zip(Z, Z), true), (item(5), zip(I, I), true),
+            (item(6), Dict("model" => "constant_power"), true), (item(6), zip(P, Z), false),
+            (item(8; zipv = "1 0 0 0 1 0 0"), zip(Z, I), true),
+            (item(8; zipv = "1 0 0 0 1 0 0"), zip(I, Z), false),
+            (item(8; zipv = "1 0 0 0 1 0 0.8"), zip(Z, I), false),
+            (item(8; zipv = "1 0 0"), zip(Z, I), false), (item(8), zip(Z, I), false),
+            (item(9), Dict("model" => "constant_power"), false),
+            (item(4), expo(1.0, 2.0), false))   # no typed exponents to compare with
+        @test BMOPFTools._reproduces_dss_load_model(source, merge(nominal, load)) == same
+    end
+
+    # The repair leaves a load alone once PowerIO emits the law itself, and
+    # refuses one whose law has no reference voltage.
+    dn = (data = (loads = [item(7)], transformers = []),)
+    for load in (zip(P, Z), expo(0.0, 2.0))
+        net = Dict{String,Any}("load" => Dict{String,Any}("ld" => merge(nominal, load)))
+        before = deepcopy(net)
+        BMOPFTools._restore_dss_intake_fidelity!(net, dn)
+        @test net == before
+    end
+    net = Dict{String,Any}("load" => Dict{String,Any}("ld" =>
+        Dict{String,Any}("model" => "constant_power", "p_nom" => [1.0], "q_nom" => [1.0])))
+    @test_throws ArgumentError BMOPFTools._restore_dss_intake_fidelity!(net, dn)
+end
+
 @testset "DSS export preserves repaired laws without mutating input" begin
     net=from_dss(joinpath(@__DIR__,"data","pf_comparison","pf_exp_1ph.dss"))
     before=deepcopy(net)
