@@ -113,8 +113,8 @@ The formulation follows seventeen design choices:
 10. **Solve what has a meaning; reject what has none.** If the equations are
     well defined for a value, the engine applies it as given, even when no
     physical component has that value, and validation reports it as a warning. A
-    negative resistance is Ohm's law with that value (`W.DOM.DC_R_NEGATIVE`,
-    `W.PROV.NONPASSIVE`), and a zero resistance is an ideal conductor
+    negative resistance or shunt conductance is Ohm's law with that value
+    (`W.DOM.DC_R_NEGATIVE`, `W.PROV.NONPASSIVE`, `W.PROV.NEGATIVE_G`), and a zero resistance is an ideal conductor
     (principle 4). A value from which no model follows raises an error when the
     model is built: a missing or non-finite resistance, a missing or zero nominal
     voltage of a transformer winding, or a negative line length. Structural ideal-conductor
@@ -122,11 +122,9 @@ The formulation follows seventeen design choices:
     because they leave a circulating current undetermined. These checks are not a
     complete well-posedness or rank test. The cycle check follows coefficient
     resolution and native builder ownership; it is not a general Jacobian-rank
-    certificate. Two cases do not follow this principle:
-    - An IBR control setting that the engine does not support is skipped or
-      replaced with a logged warning.
-    - A negative shunt conductance is solved as given but reported as an error
-      (`E.PROV.NEGATIVE_G`).
+    certificate. One case does not follow this principle: an IBR control setting
+    that the engine does not support is skipped or replaced with a logged
+    warning.
 11. **Prefer a hard variable bound; scale the constraint that is left.**
     Interior-point solvers enforce variable bounds more tightly than general
     nonlinear constraints: Ipopt relaxes a bound only by its
