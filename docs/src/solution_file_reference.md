@@ -219,8 +219,9 @@ written with [`write_bmopf`](@ref) and read again: key order, number types (`1`
 and `1.0`) and the sign of zero do not count, and terminal roles that the case
 leaves out are filled in first, as `write_bmopf` does. Writing with
 `include_coordinates = false` removes content and changes the fingerprint.
-[`BMOPFTools.case_sha256`](@ref) lists the dictionaries built by hand that
-`write_bmopf` stores as another case.
+[`BMOPFTools.case_sha256`](@ref) lists the exceptions: cases that `write_bmopf`
+stores as another case, such as a bus whose `neutral_terminal` is not the
+neutral its terminal names and roles give.
 
 `hash_method` names the rule that made the fingerprint, and its number changes
 whenever the same case can hash differently. Only fingerprints made with the

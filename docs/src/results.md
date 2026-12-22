@@ -485,9 +485,9 @@ and raises `W.SOL.CASE_MISMATCH` when they differ, and it recomputes the
 objective only when `objective` is `"generation_cost"`. The fingerprint covers
 the case content without its `meta` block. It does not change when a case from
 [`parse_bmopf`](@ref) or [`from_dss`](@ref) is written with
-[`write_bmopf`](@ref) and read again. Fingerprints made with
-different `case_hash_method` values are not compared; see
-[Case binding](solution_file_reference.md#Case-binding).
+[`write_bmopf`](@ref) and read again, with the exceptions that
+[`BMOPFTools.case_sha256`](@ref) lists. Fingerprints made with different
+`case_hash_method` values are not compared; see [Case binding](solution_file_reference.md#Case-binding).
 
 ## `initialisation` — Ipopt start values
 

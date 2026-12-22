@@ -118,6 +118,17 @@ end
         lumped(x) = (net = cf_parsed(nothing); net["transformer"] = Dict{String,Any}(
             "wye_delta" => Dict{String,Any}("t" => Dict{String,Any}("r_series" => x))); net)
         @test fp(lumped(0.1f0)) == fp(lumped(0.1)) == fp(cf_reload(lumped(0.1f0)))
+        # The parser turns `no_load_shunt` into a shunt matrix, b times a
+        # coil incidence with zero entries; b < 0 gives them a negative sign.
+        core = parse_bmopf("""{"bus":{"p":{"terminal_names":["1","2","3","n"]},
+            "s":{"terminal_names":["1","2","3"]}},"transformer":{"wye_delta":{"t":{
+            "bus_from":"p","bus_to":"s","terminal_map_from":["1","2","3","n"],
+            "terminal_map_to":["1","2","3"]}}}}"""; from_string=true)
+        core["transformer"]["wye_delta"]["t"]["no_load_shunt"] =
+            Dict{String,Any}("winding" => 1, "g" => 1e-5, "b" => -1e-5)
+        stored = cf_reload(core)
+        @test haskey(stored, "shunt")
+        @test fp(core) == fp(stored) == fp(cf_reload(stored))
         # Numeric terminals in a file mean 1, 2, 3 and neutral.
         numeric(names) = """{"bus":{"b":{"terminal_names":$names}}}"""
         parsed = parse_bmopf(numeric("[1,2,3,4]"); from_string=true)

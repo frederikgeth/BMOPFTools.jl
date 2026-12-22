@@ -54,7 +54,9 @@ function _fingerprint_write(io::IO, value)
     elseif value isa Bool
         write(io, value ? "true" : "false")
     elseif value isa Real
-        write(io, 'n', repr(Float64(value)), ';')
+        # Normalization can compute a negative zero (a core shunt with negative
+        # `b`), so the sign is dropped here and not only in `_json_real`.
+        write(io, 'n', repr(iszero(value) ? 0.0 : Float64(value)), ';')
     elseif value isa AbstractDict
         write(io, '{')
         for key in sort!(collect(keys(value)); by=codeunits)
@@ -87,8 +89,8 @@ end
 
 # The writer prints a narrow float as the shortest decimal of its own type, so
 # `0.1f0` is stored as 0.1, which is not `Float64(0.1f0)`. The reader returns
-# a number with an integral value as an integer, which also drops the sign of
-# zero; past 2^53 the two types hash alike and the float is kept.
+# a number with an integral value as an integer; past 2^53 the two types hash
+# alike and the float is kept.
 function _json_real(value::Real)
     value isa Integer && return value
     x = value isa Union{Float16,Float32} ? parse(Float64, string(value)) : Float64(value)
@@ -120,13 +122,15 @@ fingerprint of the snapshot it solved in
 `case_hash_method`, and [`profile_solution`](@ref) compares it with the case it
 is given. Fingerprints made with different methods cannot be compared.
 
-`write_bmopf` changes some dicts built by hand, and then the stored case is
-another case with another fingerprint. It loses the neutral of a dict without
+`write_bmopf` changes some cases, and then the stored case is another case with
+another fingerprint. It loses the neutral of a dict without
 `terminal_conventions` whose terminal names are numbers or whose bus records
 have `Symbol` keys, and a `neutral_terminal` that differs from the neutral the
-terminal names and roles give. A time-series case with `Float32` data can also
-change, because a snapshot scales the values before they are hashed. Pass such
-a dict through `write_bmopf` and `parse_bmopf` before you solve it.
+terminal names and roles give (also when a JSON file sets that field). To keep
+such a case and its results together, use string keys and terminal names and
+declare the neutral in `terminal_conventions`. A time-series case with
+`Float32` data can also change, because a snapshot scales the values before
+they are hashed: convert the data to `Float64`.
 
 Equal fingerprints mean equal case content, as `parse_bmopf` reads it.
 Different fingerprints mean that some field differs, including a field that no
