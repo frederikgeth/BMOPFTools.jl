@@ -2030,6 +2030,16 @@ end
             "key"]["family"] == "generation_cost"
         @test provenance["semantic_references"]["objective_terms"][1][
             "value"] ≈ opf_objective_value(ctx) atol=1e-8
+        # One record per registered object, by kind, family and printed index,
+        # each with the type of its own object.
+        records = provenance["semantic_references"]["objects"]
+        place(r) = (r["key"]["kind"], r["key"]["family"], r["key"]["index"])
+        @test issorted(records; by=place)
+        @test Dict(place(r) => r["object_type"] for r in records) ==
+              Dict((string(k.kind), string(k.family), repr(k.index)) =>
+                       string(typeof(opf_object(ctx, k))) for k in opf_object_keys(ctx))
+        @test length(records) == length(opf_object_keys(ctx))
+        @test length(unique(r["object_type"] for r in records)) > 1
         @test isempty(provenance["regularizations"])
         @test provenance["hashes"] == second_hashes
         @test JSON3.write(provenance) isa String

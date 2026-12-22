@@ -655,6 +655,10 @@ end
         n_constraints = count(k -> opf_object(ctx, k) isa JuMP.ConstraintRef,
                               opf_object_keys(ctx; kind = :constraint))
         @test n_rows + n_out == n_constraints
+        # Rows within a family are in the order of their printed index.
+        for (family, entry) in table["families"]
+            @test issorted(entry["rows"]; by = r -> repr(Tuple(r["index"])))
+        end
         first_row = first(table["families"]["load_power_real"]["rows"])
         key = _pdual_key(ctx, :load_power_real, Tuple(first_row["index"]))
         @test first_row["value"] == opf_dual(ctx, key)

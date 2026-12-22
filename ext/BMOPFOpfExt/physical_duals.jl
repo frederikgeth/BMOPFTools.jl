@@ -516,8 +516,8 @@ function BMOPFTools.opf_physical_duals(ctx::OpfContext; result=1)
 
     families = Dict{String,Any}()
     unsupported = Dict{String,Any}()
-    keys_sorted = sort!(BMOPFTools.opf_object_keys(ctx; kind=:constraint);
-                        by=k -> (String(k.family), repr(k.index)))
+    keys_sorted = _sort_by_key(BMOPFTools.opf_object_keys(ctx; kind=:constraint),
+                               k -> (String(k.family), repr(k.index)))
     for key in keys_sorted
         ctx.objects[key] isa JuMP.ConstraintRef || continue
         dual = try
