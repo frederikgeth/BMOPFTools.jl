@@ -156,8 +156,10 @@ The formulation follows seventeen design choices:
     feasible point. The phase-to-ground, phase-to-neutral, phase-to-phase and
     positive-sequence voltage bounds are not divided by their limit: they are
     stamped as `|V|² ≤ lim²`, which is of order one in per unit but `lim²` in
-    volts squared in an SI model. This is the constraint-scaling companion to the
-    variable scaling in [Units and scaling](#Units-and-scaling).
+    volts squared in an SI model. For a limit near nominal voltage, Ipopt's
+    relaxation is then already about `1e-8` of the limit or less in both modes.
+    This is the constraint-scaling companion to the variable scaling in
+    [Units and scaling](#Units-and-scaling).
 12. **The formulation is nonconvex; the start is deterministic.**
     AC power-flow equations can have multiple roots, and AC OPF can have multiple
     stationary points and locally optimal solutions. A local interior-point method
@@ -186,12 +188,14 @@ The formulation follows seventeen design choices:
     the voltage across a coil and the current through it, in the form it has in
     volts and amperes. Per-unit and custom scalings then change only the
     coefficients, and where two sides use different power bases, their ratio
-    enters as an explicit factor. No `√3` comes from the choice of units. One can
-    follow from the connection data: an `n_winding` DELTA winding declares its
-    coil voltage as `v_nom`, so its rows need no `√3`, whereas a Yd/Dy
-    transformer declares phase-to-phase voltages on both sides, and its turns
-    ratio therefore contains a `√3` in every scaling mode. The `√3/2` in the
-    symmetrical-component rows is part of that transform.
+    enters as an explicit factor. No row contains a `√3` that comes from the
+    choice of units or scaling. A `√3` belongs to reading the data: an
+    `n_winding` record declares each winding's coil voltage as `v_nom`, whereas a
+    Yd/Dy transformer declares phase-to-phase voltages on both sides, so its
+    wye-coil voltage is `v_nom/√3`. That conversion happens once, when the ratio
+    of the two coil voltages is formed; the rows, the start values and the nodal
+    admittance all use that ratio. The `√3/2` in the symmetrical-component rows
+    is part of that transform.
 15. **Take structure from static data only.** A constraint is omitted as
     redundant only when rows already in the model imply it algebraically from
     static data (see [Dependent equality rows](@ref opf-dependent-rows)). A value
@@ -203,8 +207,7 @@ The formulation follows seventeen design choices:
     under a stable key, and a row stamped divided by a power rating or by `u²`
     records that scale, so that [`opf_physical_dual`](@ref) returns the dual of
     the undivided row in SI units whatever scaling the solve used. Some rows have
-    no key, including the generator current and apparent-power caps, `vneg_max`
-    and `vzero_max`.
+    no key, including the generator current and apparent-power caps.
 17. **The neutral and earth are part of the circuit.** A neutral conductor has its
     own voltage, KCL equation and, where the data gives one, current limit. It is
     at zero volts only where it is grounded. Earth is an explicit return path: a
