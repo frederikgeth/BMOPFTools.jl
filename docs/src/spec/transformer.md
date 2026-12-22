@@ -169,6 +169,7 @@ the table summarizes what the engine does.
 | No finite `i_max` or `s_max` on an `n_winding` winding | That winding is not limited | `W.OPS.XFMR_UNCONSTRAINED` |
 | Leakage reactance matrix with a negative eigenvalue (`center_tap`, `n_winding`) | Built as given | `W.DOM.XFMR_X_NOT_PSD` |
 | `v_nom_from` or `v_nom_to` not positive | The ratio is undefined; the OPF cannot be built | `E.DOM.XFMR_VREF_INVALID` |
+| `v_nom_from` or `v_nom_to` absent (except on a regulator, whose ratio is its `tap_ratio`), or `v_nom` absent on an `n_winding` winding | Refused by the OPF build and the passive Ybus: the ratio has no default | `E.COMP.MISSING_REQUIRED` |
 
 ## Findings
 
