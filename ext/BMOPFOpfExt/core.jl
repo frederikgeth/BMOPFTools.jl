@@ -1410,7 +1410,8 @@ function BMOPFTools.opf_research_hashes(ctx::OpfContext)
         "schema" => "BMOPFTools.opf_research_hashes/v1",
         "algorithm" => "SHA-256",
         "canonicalization" => "BMOPFTools.canonical_value/v1",
-        "prepared_working_network_sha256" => _canonical_sha256(ctx.net),
+        "prepared_working_network_sha256" =>
+            _canonical_sha256(BMOPFTools._without_parse_time(ctx.net)),
         "model_structure_sha256" =>
             _canonical_sha256(_model_structure_record(ctx)),
         "parameter_state_sha256" =>
