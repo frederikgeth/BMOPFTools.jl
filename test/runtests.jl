@@ -4363,6 +4363,7 @@ include("mcp_execution_tests.jl")
             include("powerio_numerical_tests.jl")
             include("transformer_opendss_tests.jl")
             include("transformer_snap_opendss_tests.jl")
+            include("high_leg_bank_opendss_tests.jl")
             include("independence_tests.jl")
             include("operability_opendss_tests.jl")
         end
