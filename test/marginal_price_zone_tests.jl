@@ -88,7 +88,7 @@ end
             port = _zone_probe(report, id)
             @test port.status == :indeterminate
             @test port.active_price === nothing && port.reactive_price === nothing
-            @test occursin("voltage to earth", port.reason)
+            @test occursin("relative to earth", port.reason)
             @test occursin("it0.a", port.reason)          # names the zone
         end
 
@@ -205,15 +205,18 @@ end
     report = opf_marginal_prices(_zone_solve(net);
         ports=[("it1", "a", "n"), ("it1", "n", "a"), ("it1", "a", "x"),
                ("it1", "x", nothing), ("it1", "a", "b")])
-    for id in ("it1:a-n", "it1:n-a", "it1:a-x", "it1:x-earth")
+    for id in ("it1:a-n", "it1:n-a", "it1:a-x")
         port = _zone_probe(report, id)
-        @test port.status == :indeterminate && occursin("voltage to earth", port.reason)
+        @test port.status == :indeterminate && occursin("relative to earth", port.reason)
     end
+    # The terminal that nothing touches says so.
+    untouched = _zone_probe(report, "it1:x-earth")
+    @test untouched.status == :indeterminate && occursin("no element", untouched.reason)
+    @test occursin("no element", report.indeterminate_node_duals[("it1", "x")])
     @test _zone_probe(report, "it1:a-b").status == :assessed
     @test haskey(report.indeterminate_node_duals, ("it1", "x"))
     @test !haskey(report.indeterminate_node_duals, ("it1", "n"))
     @test sort([f.detail["n_terminals"] for f in _zone_findings(report)]) == [1, 6]
-
 end
 
 @testset "zone without a voltage reference: generators to earth" begin
@@ -236,49 +239,155 @@ end
         report = opf_marginal_prices(
             _zone_solve(with_generator(map, "SINGLE_PHASE", 0.5)); ports=_ZONE_PORTS)
         unit = only(filter(p -> p.component_type == :generator, report.port_prices))
-        @test unit.status == :indeterminate && occursin("voltage to earth", unit.reason)
+        @test unit.status == :indeterminate && occursin("relative to earth", unit.reason)
         @test _zone_probe(report, "it1:b-earth").status == :indeterminate
         @test _zone_probe(report, "it1:a-b").active_price ≈
               _zone_closed_form().active rtol=ZONE_PRICE_RTOL
         @test report.settlement["status"] == "complete"      # it carries no power
     end
-    # Three units that supply the island inside their limits: each is priced at
-    # its own marginal cost, whatever the voltage of the island. The price at a
-    # port that carries no device there stays open.
-    for map in (["a", "b", "c"], ["a", "b", "c", "n"]), shift in (0.0, 30.0)
-        report = opf_marginal_prices(_zone_solve(
-            with_generator(map, "WYE", 0.301; limit=5000.0); shift); ports=_ZONE_PORTS)
-        units = filter(p -> p.component_type == :generator, report.port_prices)
-        @test length(units) == 3
-        for unit in units
-            @test unit.status == :assessed && unit.active_power < -4000
-            @test unit.active_price ≈ 0.301 rtol=ZONE_PRICE_RTOL
-        end
-        @test _zone_probe(report, "it1:a-earth").status == :indeterminate
-        @test report.settlement["status"] == "complete"
+    # Three units that supply the island. A probe on the terminals of a unit
+    # gets the answer the unit gets.
+    report = opf_marginal_prices(
+        _zone_solve(with_generator(["a", "b", "c", "n"], "WYE", 0.301; limit=5000.0));
+        ports=[_ZONE_PORTS; ("it1", "a", "n")])
+    units = filter(p -> p.component_type == :generator, report.port_prices)
+    @test length(units) == 3
+    for port in [units; _zone_probe(report, "it1:a-n")]
+        @test port.status == :indeterminate && occursin("relative to earth", port.reason)
     end
-    # A small inverter in the island of a system with a load 40000 times its
-    # size elsewhere: that load does not decide whether the inverter is priced.
-    net = with_generator(["a"], "SINGLE_PHASE", 0.0)
-    delete!(net, "generator")
+    @test all(unit -> unit.active_power < -4000, units)
+    @test report.settlement["status"] == "incomplete"
+    @test length(report.settlement["omitted_ports"]) == 3
+end
+
+# ── Independence of the start point ──────────────────────────────────────────
+# A price is established only if it does not depend on where the solver starts.
+# Every port that a report marks `:assessed` is compared over four starts, three
+# in per unit and one in SI.
+
+# Largest relative change of an assessed price over the starts, solved at
+# tol = 1e-10. The measured change is below 1e-7; a dual constant that is not
+# fixed moves the prices to earth by more than 1e-3.
+const ZONE_START_RTOL = 1e-5
+
+# Unequal constant powers can balance at two voltages to earth, each a local
+# solution with its own objective and its own prices. `solution_port` then names
+# a probe whose voltage tells them apart, and starts are compared if they agree
+# there to 1 V. Two solutions leave at least one pair among four starts.
+function _zone_invariant(net, ports; solution_port=nothing)
+    reports = [opf_marginal_prices(_zone_solve(net; per_unit, shift); ports)
+               for (per_unit, shift) in ((true, 0.0), (true, 30.0), (true, -50.0), (false, 30.0))]
+    key(p) = (p.component_type, p.component_id, p.coil)
+    same_solution(r, q) = solution_port === nothing ||
+        abs(_zone_probe(r, solution_port).voltage - _zone_probe(q, solution_port).voltage) < 1
+    pairs = [(r, q) for (i, r) in enumerate(reports) for q in reports[i+1:end]
+             if same_solution(r, q)]
+    @test !isempty(pairs)
+    for (r, q) in pairs, port in r.port_prices
+        twin = only(filter(p -> key(p) == key(port), q.port_prices))
+        @test twin.status == port.status
+        port.status == :assessed == twin.status || continue
+        atol = ZONE_START_RTOL * abs(port.active_price)
+        @test twin.active_price ≈ port.active_price atol=atol
+        @test twin.reactive_price ≈ port.reactive_price atol=atol
+    end
+    return first(reports)
+end
+
+# An island with a fourth conductor at both buses, earthed at `it0`.
+function _zone_net_with_pe()
+    net = _zone_net("it_delta_island_unreferenced")
+    foreach(b -> push!(net["bus"][b]["terminal_names"], "n"), ("it0", "it1"))
+    net["bus"]["it0"]["perfectly_grounded_terminals"] = ["n"]
+    net["linecode"]["pe"] = Dict{String,Any}("R_series_1_1" => 5e-4, "X_series_1_1" => 3e-4)
+    net["line"]["pe"] = Dict{String,Any}("bus_from" => "it0", "bus_to" => "it1",
+        "terminal_map_from" => ["n"], "terminal_map_to" => ["n"],
+        "linecode" => "pe", "length" => 80.0)
+    return net
+end
+
+_zone_load(map, configuration, p; model="constant_power") = Dict{String,Any}(
+    "bus" => "it1", "terminal_map" => map, "configuration" => configuration,
+    "model" => model, "p_nom" => p, "q_nom" => zeros(length(p)),
+    "v_nom" => fill(230.94, length(p)))
+
+@testset "zone without a voltage reference: assessed prices do not depend on the start" begin
+    # The earthed conductor at it1 is the only terminal outside the zone. Its
+    # voltage is a rounding error, and the voltages between phases show that.
+    net = _zone_net_with_pe()
     net["ibr"] = Dict{String,Any}("pv" => Dict{String,Any}(
         "bus" => "it1", "terminal_map" => ["a", "b", "c", "n"],
         "topology" => "FOUR_LEG", "s_max" => fill(1000.0, 3),
         "p_min" => zeros(3), "p_max" => fill(300.0, 3),
         "q_min" => zeros(3), "q_max" => zeros(3), "cost" => zeros(3)))
-    net["load"]["mv"] = Dict{String,Any}(
-        "bus" => "mv", "terminal_map" => ["a", "b", "c", "n"],
-        "configuration" => "WYE", "p_nom" => fill(12e6, 3), "q_nom" => zeros(3))
-    report = opf_marginal_prices(_zone_solve(net); ports=_ZONE_PORTS)
+    report = _zone_invariant(net, [("it1", "n", nothing), ("it1", "a", "n"), ("it1", "a", "b")])
+    neutral = _zone_probe(report, "it1:n-earth")
+    @test neutral.status == :indeterminate && occursin("too small", neutral.reason)
+    @test count(f -> f.code == "W.PRICE.PORT_VOLTAGE_TOO_SMALL", report.findings) == 1
     coils = filter(p -> p.component_type == :ibr, report.port_prices)
-    @test length(coils) == 3
-    for coil in coils
-        @test coil.status == :assessed
-        # The power it delivers displaces power from the source.
-        @test coil.active_power < -299 && coil.active_price > _ZONE_COST
+    for port in [coils; _zone_probe(report, "it1:a-n")]
+        @test port.status == :indeterminate
     end
-    @test _zone_probe(report, "it1:a-earth").status == :indeterminate
-    @test report.settlement["status"] == "complete"
+    @test _zone_probe(report, "it1:a-b").status == :assessed
+    # A load of any size elsewhere does not change that.
+    net["load"]["mv"] = merge(_zone_load(["a", "b", "c", "n"], "WYE", fill(12e6, 3)),
+        Dict{String,Any}("bus" => "mv"))
+    loaded = opf_marginal_prices(_zone_solve(net); ports=_ZONE_PORTS)
+    @test all(p -> p.status == :indeterminate,
+        filter(p -> p.component_type == :ibr, loaded.port_prices))
+
+    # Loads to earth. `fixed` says whether they fix the island: equal powers on
+    # three balanced phases do not respond to a small common shift. Unequal
+    # powers do, and so does a balanced load whose current follows the voltage.
+    star = ["a", "b", "c"]
+    for (load, fixed) in (
+            (_zone_load(["a"], "SINGLE_PHASE", [1000.0]; model="constant_impedance"), true),
+            (_zone_load(["a", "b"], "WYE", fill(1000.0, 2)), true),
+            (_zone_load(star, "WYE", fill(1000.0, 3)), false),
+            (_zone_load(star, "WYE", [1000.0, 700.0, 400.0]), true),
+            (_zone_load(star, "WYE", [1000.0, 1000.0, 990.0]), true),
+            (_zone_load(star, "WYE", fill(1000.0, 3); model="constant_current"), true),
+            (_zone_load(star, "WYE", fill(1000.0, 3); model="constant_impedance"), true))
+        net = _zone_net("it_delta_island_unreferenced")
+        net["load"]["earth"] = load
+        report = _zone_invariant(net, _ZONE_PORTS;
+            solution_port=allequal(load["p_nom"]) ? nothing : "it1:a-earth")
+        @test isempty(report.indeterminate_node_duals) == fixed
+        @test (_zone_probe(report, "it1:b-earth").status == :assessed) == fixed
+        @test _zone_probe(report, "it1:a-b").status == :assessed
+    end
+
+    # A constant power whose current has no way back has no solution. The solver
+    # still reports one, with a voltage to earth far off and a current within its
+    # tolerance. Two such loads on one phase are no better.
+    for at in (["it1"], ["it0", "it1"]), shift in (30.0, 500.0, -3000.0)
+        net = _zone_net("it_delta_island_unreferenced")
+        for bus in at
+            net["load"]["earth_$bus"] = merge(_zone_load(["a"], "SINGLE_PHASE", [1000.0]),
+                Dict{String,Any}("bus" => bus))
+        end
+        report = opf_marginal_prices(_zone_solve(net; shift); ports=_ZONE_PORTS)
+        @test length(report.indeterminate_node_duals) == 6
+        for port in report.port_prices
+            port.terminal_to === nothing && @test port.status == :indeterminate
+        end
+    end
+
+    # The same rule fixes a neutral that is not earthed to the phases, or not.
+    for (p, fixed) in ((fill(1000.0, 3), false), ([1000.0, 700.0, 400.0], true))
+        net = _zone_net("it_delta_island_unreferenced")
+        push!(net["bus"]["it1"]["terminal_names"], "n")
+        net["load"]["star"] = _zone_load(["a", "b", "c", "n"], "WYE", p)
+        report = _zone_invariant(net, [("it1", "a", "n"); _ZONE_PORTS];
+            solution_port=allequal(p) ? nothing : "it1:a-n")
+        coils = filter(p -> p.component_id == "star", report.port_prices)
+        for port in [coils; _zone_probe(report, "it1:a-n")]
+            @test (port.status == :assessed) == fixed
+        end
+        @test sort([f.detail["n_terminals"] for f in _zone_findings(report)]) ==
+              (fixed ? [7] : [1, 6])
+        @test _zone_probe(report, "it1:a-earth").status == :indeterminate
+    end
 end
 
 @testset "zone without a voltage reference: currents added by the caller" begin
@@ -368,13 +477,13 @@ end
     for result in [single; several["periods"]]
         prices = JSON3.read(JSON3.write(result["marginal_prices"]))
         @test prices.node_dual.it1.a.status == "indeterminate"
-        @test occursin("voltage to earth", prices.node_dual.it1.a.reason)
+        @test occursin("relative to earth", prices.node_dual.it1.a.reason)
         @test prices.node_dual.mv.a.status == "assessed"
         @test isempty(prices.node_dual.mv.a.reason)
         port(kind) = first(p for p in prices.port if p.component_type == kind)
         @test port("generator").status == "indeterminate"
         @test port("generator").active_price === nothing
-        @test occursin("voltage to earth", port("generator").reason)
+        @test occursin("relative to earth", port("generator").reason)
         @test port("load").status == "assessed" && isempty(port("load").reason)
         @test port("load").active_price ≈ _zone_closed_form().active rtol=ZONE_PRICE_RTOL
         @test count(f -> f.code == _ZONE_CODE, prices.findings) == 1

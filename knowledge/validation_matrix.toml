@@ -2530,6 +2530,13 @@ unit = "currency/kWh, currency/kvarh"
 threshold = "1e-6 relative (ZONE_PRICE_RTOL); 1e-5 relative on the price to earth with line capacitance in SI (ZONE_WEAK_EARTH_RTOL)"
 
 [[row.evidence.check]]
+test = "test/marginal_price_zone_tests.jl"
+testsets = ["zone without a voltage reference: assessed prices do not depend on the start"]
+observable = "every port marked assessed in the island, with an earthed conductor and an inverter, with constant-power, constant-current and constant-impedance loads to earth, and with a neutral that is not earthed, compared over three start points in per unit and one in SI"
+unit = "currency/kWh, currency/kvarh"
+threshold = "1e-5 relative to the active price (ZONE_START_RTOL)"
+
+[[row.evidence.check]]
 test = "test/marginal_price_tests.jl"
 testsets = ["a kink in the marginal cost: the price is a supporting multiplier"]
 observable = "one-sided slopes of the optimal cost at a kink between a 0.10 and a 0.30 per kWh supplier, from dispatch arithmetic, against 1 W re-solves; the reported price lies between them"

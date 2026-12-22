@@ -1,22 +1,32 @@
 # ext/BMOPFOpfExt/floating_zones.jl
 #
-# Zones of AC conductors whose voltage to earth no equation of the model fixes.
+# Zones of AC conductors whose KCL duals the model does not fix relative to the
+# rest of the network.
 #
 # With no path to earth at all, every current that enters such a zone also
 # leaves within it, so its KCL rows sum to an identity. Adding one constant to
 # every KCL dual of the zone changes nothing, and neither does shifting all its
 # voltages together: only differences inside the zone are defined. A price
 # between a zone terminal and earth, or a terminal of another zone, reads both
-# undetermined constants. When the only paths out of the zone are generators
-# whose power is free, the KCL duals follow the voltage instead, and a common
-# shift of the voltages is again absorbed; costs or active limits may still fix
-# it, which is not established here.
+# undetermined constants. Three kinds of coil leave the constant open although
+# they connect the zone to something:
+#
+# - a generator or IBR coil whose power is free, because its output absorbs a
+#   common shift. Costs or active limits may still fix the constant, which is
+#   not established here.
+# - a coil with a given power that is the only path out of the zone. KCL then
+#   forces its current to zero.
+# - coils with given powers whose responses to a common shift cancel. A constant
+#   power S across U draws conj(S/U), which changes by −conj(S)·conj(δ)/conj(U)²
+#   under a shift δ. For equal powers on three balanced phases the sum is zero.
 
 struct _FloatingZones
     # Terminals of each zone, sorted.
     zones::Vector{Vector{Tuple{String,String}}}
-    # Zone number of every terminal in one. A terminal that is absent has a
-    # voltage to earth that the equations fix.
+    # Why each zone is undetermined.
+    reasons::Vector{String}
+    # Zone number of every terminal in one. A terminal that is absent has a KCL
+    # dual that the equations fix relative to earth.
     index::Dict{Tuple{String,String},Int}
 end
 
@@ -68,20 +78,155 @@ function _responds_to_shift(terms, nodes)
     return size > 0 && abs(LinearAlgebra.det(response)) > (_ZONE_SUM_RTOL * size)^2
 end
 
-"""
-    _floating_zones(ctx) -> _FloatingZones
+# Smallest response to a shift, relative to the coils' own responses, that counts
+# as fixing the KCL duals. Where the responses cancel, the voltage is a double
+# root of the current balance, so a relative current error e leaves a response of
+# about 2√e. The value allows for e up to 6e-4, which a load of 20 W has at a
+# solver tolerance of 1e-8 on a 1 MVA base. Three equal loads made unequal by one
+# percent respond with about 0.1.
+const _SHIFT_RESPONSE_RTOL = 0.05
 
-Zones of `ctx` whose voltage to earth no equation fixes: the conductor groups
-that `BMOPFTools._reference_evidence(net; for_multipliers=true)` leaves without
-a reference, and each terminal that no element touches as a zone of its own. A
-current that a caller added and wrote in the voltages can reference a zone or
-join two. One written in a variable of its own cannot be judged and changes
-nothing.
+# Share of the summed current magnitudes that the net current of the coils at a
+# zone may reach. Above it the coils act as one, and one coil cannot carry
+# current out of a zone unless something else returns it.
+const _ALIGNED_CURRENT_SHARE = 0.99
 
-The search is a union-find over the network elements. The KCL rows are read
-only for a zone the data leaves unreferenced.
+# Change of the current drawn by a coil per volt across it, as a real 2×2 matrix
+# acting on (real, imaginary). `u` and `s` are the solved voltage and power, and
+# `slope` is |U|·dS/d|U|, zero for a constant power.
+function _coil_shift_response(u, s, slope)
+    direct = conj(slope) / (2 * abs2(u))
+    conjugate = (conj(slope) / 2 - conj(s)) / conj(u)^2
+    along, across = direct + conjugate, im * (direct - conjugate)
+    return [real(along) real(across); imag(along) imag(across)]
+end
+
+# |U|·dS/d|U| of a solved load coil. The laws are power laws in |U|, so each part
+# of the solved power is scaled by the mean exponent of its terms.
+function _load_power_slope(ctx::OpfContext, port, u, s)
+    get(ctx.net["load"][port.id], "model", "constant_power") == "constant_power" &&
+        return zero(ComplexF64)
+    coil = BMOPFTools.load_components(ctx.net, port.id)[port.coil]
+    v = abs(u) / BMOPFTools.opf_physical_scale(ctx, :V; bus=port.bus)
+    function mean_exponent(law)
+        parts = [(t.coefficient * v^t.exponent, t.exponent)
+                 for t in BMOPFTools.load_law_terms(law)]
+        total = sum(first, parts; init=0.0)
+        return iszero(total) ? 0.0 : sum(prod, parts) / total
+    end
+    return complex(real(s) * mean_exponent(coil.p), imag(s) * mean_exponent(coil.q))
+end
+
+# Whether the coils of one block of zones fix the duals of all its zones relative
+# to one another. `links` holds `(zone, zone, response, current)`, with the current
+# drawn from the first zone. The responses form a
+# Laplacian over the zones; its rows and columns are scaled by the size of the
+# responses at each zone, so the test does not depend on the units or on coils
+# elsewhere.
+function _block_is_fixed(links)
+    members = unique(Iterators.flatten((a, b) for (a, b, _, _) in links))
+    position = Dict(zone => k for (k, zone) in enumerate(members))
+    n = length(members)
+    size = zeros(n)
+    laplacian = zeros(2n, 2n)
+    span(k) = 2k-1:2k
+    net = zeros(ComplexF64, n)
+    drawn = zeros(n)
+    for (a, b, response, current) in links
+        i, j = position[a], position[b]
+        magnitude = LinearAlgebra.opnorm(response)
+        size[i] += magnitude
+        size[j] += magnitude
+        net[i] += current
+        net[j] -= current
+        drawn[i] += abs(current)
+        drawn[j] += abs(current)
+        laplacian[span(i), span(i)] .+= response
+        laplacian[span(j), span(j)] .+= response
+        laplacian[span(i), span(j)] .-= response
+        laplacian[span(j), span(i)] .-= response
+    end
+    all(x -> isfinite(x) && x > 0, size) || return false
+    all(abs(net[k]) <= _ALIGNED_CURRENT_SHARE * drawn[k] for k in 1:n) || return false
+    weight = repeat(1 ./ sqrt.(size); inner=2)
+    # One zone is the reference of the block.
+    reduced = (weight .* laplacian .* weight')[3:end, 3:end]
+    return minimum(LinearAlgebra.svdvals(reduced)) > _SHIFT_RESPONSE_RTOL
+end
+
+# Tie or earth the zones that coils with given powers fix. The zones and earth are
+# the vertices of a graph with one edge per pair of joined zones. A coil can carry
+# current only along a cycle, so each biconnected block is judged by itself.
+function _tie_power_coils!(evidence, ctx::OpfContext, voltage)
+    ledger = get(ctx.extension_state, _PORT_LEDGER_KEY, nothing)
+    (isempty(evidence.power_coils) || ledger === nothing) && return
+    referenced = Set(BMOPFTools._ds_find!(evidence.conductors, n)
+                     for n in evidence.earthed)
+    # `nothing` is earth.
+    function vertex(node)
+        node === nothing && return nothing
+        root = BMOPFTools._ds_find!(evidence.conductors, node)
+        return root in referenced ? nothing : root
+    end
+    joining = [coil for coil in evidence.power_coils
+               if vertex(coil.from) != vertex(coil.to)]
+    isempty(joining) && return
+    ports = Dict(((port.kind, port.id, (port.bus, port.terminal_from),
+                   port.terminal_to === nothing ? nothing :
+                       (port.bus, port.terminal_to)) => port)
+                 for port in values(ledger) if port.domain == :ac)
+    number = Dict{Union{Nothing,Tuple{String,String}},Int}()
+    roots = Union{Nothing,Tuple{String,String}}[]
+    label(root) = get!(number, root) do
+        push!(roots, root)
+        length(roots)
+    end
+    links = Dict{Tuple{Int,Int},Vector{Any}}()
+    for coil in joining
+        port = get(ports, (coil.kind, coil.id, coil.from, coil.to), nothing)
+        port === nothing && continue             # not built into this model
+        u = voltage(coil.from...) - (coil.to === nothing ? 0.0 : voltage(coil.to...))
+        iszero(u) && continue
+        current = complex(JuMP.value(port.cr), JuMP.value(port.ci)) *
+                  BMOPFTools.opf_physical_scale(ctx, :A; bus=port.bus)
+        s = port.withdrawal_sign * u * conj(current)
+        slope = port.kind == :load ? _load_power_slope(ctx, port, u, s) :
+                zero(ComplexF64)
+        drawn = port.withdrawal_sign * current
+        a, b = label(vertex(coil.from)), label(vertex(coil.to))
+        push!(get!(() -> Any[], links, minmax(a, b)),
+              (a, b, _coil_shift_response(u, s, slope), drawn))
+    end
+    graph = BMOPFTools.SimpleGraph(length(roots))
+    foreach(pair -> BMOPFTools.add_edge!(graph, pair...), keys(links))
+    for block in BMOPFTools.Graphs.biconnected_components(graph)
+        pairs = [(BMOPFTools.src(e), BMOPFTools.dst(e)) for e in block]
+        _block_is_fixed(reduce(vcat, (links[pair] for pair in pairs))) || continue
+        for (a, b) in pairs
+            x, y = roots[a], roots[b]
+            x === nothing ? BMOPFTools._ref_earth!(evidence, y...) :
+            y === nothing ? BMOPFTools._ref_earth!(evidence, x...) :
+                BMOPFTools._ref_tie!(evidence, x, y)
+        end
+    end
+    return
+end
+
 """
-function _floating_zones(ctx::OpfContext)
+    _floating_zones(ctx, voltage) -> _FloatingZones
+
+Zones of `ctx` whose KCL duals no equation fixes relative to earth: the
+conductor groups that `BMOPFTools._reference_evidence(net; for_multipliers=true)`
+leaves without a reference once the coils with given powers are judged at the
+solved point (`voltage(bus, terminal)`, in volts), and each terminal that no
+element touches as a zone of its own. A current that a caller added and wrote in
+the voltages can reference a zone or join two. One written in a variable of its
+own cannot be judged and changes nothing.
+
+The search is a union-find over the network elements. Coils and KCL rows are
+read only for a zone that the other elements leave unreferenced.
+"""
+function _floating_zones(ctx::OpfContext, voltage)
     evidence = BMOPFTools._reference_evidence(ctx.net; for_multipliers=true)
     for (bus, terminal) in ctx.grounded
         BMOPFTools._ref_earth!(evidence, bus, terminal)
@@ -89,6 +234,7 @@ function _floating_zones(ctx::OpfContext)
     for (bus, terminals) in ctx.bus_terminals, terminal in terminals
         BMOPFTools._ds_find!(evidence.conductors, (bus, terminal))
     end
+    _tie_power_coils!(evidence, ctx, voltage)
     zones = BMOPFTools._unreferenced_groups(evidence)
     if !isempty(zones)
         voltage_of = Dict{JuMP.VariableRef,Tuple{Tuple{String,String},Int}}()
@@ -114,10 +260,10 @@ function _floating_zones(ctx::OpfContext)
         end
     end
     index = Dict(node => k for (k, zone) in enumerate(zones) for node in zone)
-    return _FloatingZones(zones, index)
+    return _FloatingZones(zones, [_floating_zone_reason(ctx, z) for z in zones], index)
 end
 
-# `nothing` for a terminal with a fixed voltage to earth, and for earth.
+# `nothing` for a terminal outside every zone, and for earth.
 _zone_of(zones::_FloatingZones, bus, terminal) =
     terminal === nothing ? nothing : get(zones.index, (bus, terminal), nothing)
 
@@ -127,45 +273,16 @@ function _zone_label(zone)
     return length(zone) > 3 ? "$shown, … ($(length(zone)) terminals)" : shown
 end
 
-_floating_zone_reason(zone) =
-    "no equation of the model fixes the voltage to earth of the zone holding " *
-    "$(_zone_label(zone)), so only differences between its terminals are " *
-    "established"
+# Whether nothing at all draws a current at `node`.
+_untouched(ctx::OpfContext, node) = all((ctx.kcl_r, ctx.kcl_i)) do rows
+    !haskey(rows, node) || isempty(JuMP.linear_terms(rows[node]))
+end
 
-# A generator or IBR coil that leaves a floating zone counts as delivering power
-# above this share of the largest device power in the zone. It is far above the
-# power error of a solve. The zone's own devices set the scale, so a load
-# elsewhere in the network does not decide it.
-const _LIVE_COIL_RTOL = 1e-4
-# The same against the largest device power in the network, for a zone whose
-# devices all sit at the solver's noise. It equals the default
-# `settlement_tolerance`, below which a port without a price is not missed.
-const _LIVE_COIL_NETWORK_RTOL = 1e-6
-
-# Generator and IBR coils that leave a floating zone and deliver power, as
-# ledger keys. Stationarity of the coil's own current fixes the price at its
-# port: its marginal cost, moved by its active limits. A coil forced to zero
-# current by the KCL rows is left out, because a limit active at zero power
-# leaves that price open.
-function _live_dispatch_coils(floating::_FloatingZones, ledger, power_of)
-    live = Set{Tuple{Symbol,String,Int}}()
-    (isempty(floating.zones) || ledger === nothing) && return live
-    ends(port) = (_zone_of(floating, port.bus, port.terminal_from),
-                  _zone_of(floating, port.bus, port.terminal_to))
-    powers = Dict(key => abs(power_of(port)) for (key, port) in ledger
-                  if port.domain == :ac)
-    network = maximum(values(powers); init=0.0)
-    largest = zeros(length(floating.zones))
-    for (key, power) in powers, k in ends(ledger[key])
-        k === nothing || (largest[k] = max(largest[k], power))
-    end
-    for (key, power) in powers
-        key[1] in (:generator, :ibr) || continue
-        from, to = ends(ledger[key])
-        from === to && continue
-        scale = maximum(largest[k] for k in (from, to) if k !== nothing)
-        power > max(_LIVE_COIL_RTOL * scale, _LIVE_COIL_NETWORK_RTOL * network) &&
-            push!(live, key)
-    end
-    return live
+function _floating_zone_reason(ctx::OpfContext, zone)
+    length(zone) == 1 && _untouched(ctx, only(zone)) &&
+        return "no element of the model touches terminal $(_zone_label(zone)), so " *
+               "its voltage and its KCL dual have no meaning"
+    return "no equation of the model fixes the KCL duals of the zone holding " *
+           "$(_zone_label(zone)) relative to earth, so only prices between its " *
+           "terminals are established"
 end

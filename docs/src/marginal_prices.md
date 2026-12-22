@@ -83,26 +83,48 @@ terminals of the zone, and hence every delta coil, has a price and is
 `I.PRICE.UNREFERENCED_ZONE` reports each such zone, and
 `indeterminate_node_duals` lists the duals concerned.
 
-The voltage of a zone to earth is fixed by an earthed terminal, a voltage
-source, a shunt or a line shunt admittance to earth, a transformer neutral
-impedance, a load of nonzero power, or a generator of given nonzero power,
-between a terminal and earth. A star winding with no neutral in its map is built
-from phase to earth and fixes it too. If every winding of the unit is built so,
-the unit joins its zones into one, which another element must fix. A generator or IBR between the zone and
-earth whose power is free does not, whether it returns through earth or an
-earthed neutral conductor: a common shift of the voltages is absorbed by its
-output. Costs or active limits may still determine the voltage at the solution.
-The report does not establish that, and leaves the zone's prices to earth
-`indeterminate`. An IBR whose reactive power follows its voltage counts as free.
-The one exception is the port of a generator or IBR coil that delivers power,
-more than 10⁻⁴ of the largest device power in the zone and 10⁻⁶ of the largest in
-the network. The coil's own marginal cost and active limits set its price, so it
-is `assessed`.
+A zone is fixed to earth by an earthed terminal, a voltage source, a shunt or a
+line shunt admittance to earth, a transformer neutral impedance, or a
+constant-impedance load between a terminal and earth. A star winding with no
+neutral in its map is built from phase to earth and fixes it too. If every
+winding of the unit is built so, the unit joins its zones into one, which
+another element must fix.
 
-The zones are found from the network data, and no rank is computed. Constant
-powers to earth that are equal on three balanced phases fix the voltage only
-weakly, because their currents still sum to zero after a small common shift; the
-zone counts as fixed. A current
+Coils with a given power, that is, all other loads and generators or IBRs with
+fixed output, fix a zone only under two conditions:
+
+- They can carry current. A coil that is the only path out of the zone cannot,
+  because Kirchhoff's current law leaves its current no way back. The same holds for
+  several coils whose currents all point the same way, such as two loads on one
+  phase.
+- Their responses to a common shift of the zone's voltages do not cancel. A coil
+  that draws constant power ``S`` at voltage ``U`` changes its current by
+  ``-\bar S\,\bar\delta/\bar U^2`` under a small shift ``\delta``. For equal powers on three
+  balanced phases these changes sum to zero, so the common constant in ``\mu``
+  stays open. The responses are computed at the solution, and a sum below 5 % of
+  its terms counts as zero. Three equal loads made unequal by one percent already
+  give about 10 %. Unequal constant powers can balance at two different voltages
+  to earth. Each is a solution with prices of its own, and the report gives those
+  of the solution the solver returned.
+
+The same test applies between any two zones. It decides, for example, whether
+the loads on a neutral that is not earthed fix its dual. If they are equal
+constant powers on balanced phases they do not, and the price at each of those
+phase-to-neutral ports is `indeterminate`.
+
+A generator or IBR whose power is free fixes nothing, whether it returns through
+earth or an earthed neutral conductor: a common shift of the voltages is absorbed
+by its output. An IBR whose reactive power follows its voltage counts as free.
+Costs or active limits may still determine the constant at the solution. The
+report does not establish that. The ports of such a coil are therefore
+`indeterminate`, and the settlement is `incomplete` when the coil delivers
+power.
+
+A terminal that no element touches is listed with a reason of its own: its
+voltage and its dual have no meaning.
+
+The zones are found from the network data, and no rank of the whole model is
+computed. A current
 added with [`add_terminal_injection!`](@ref) is not in the data. If it is
 written in the terminal voltages, such as a resistance to earth, the KCL rows
 show whether it fixes the zone. If it is a variable of its own, or if a
@@ -383,7 +405,7 @@ completeness. Completeness is separate from the status of the prices.
 | `inapplicable` | The model is not solved to a locally optimal point, the solver returned no duals, the model has no objective, or it has discrete variables. No prices are returned. |
 | `indeterminate` | The solver stopped at an almost-optimal point, an active inequality has a vanishing multiplier, a blocking differentiability annotation is declared, or a self-check failed. Prices are returned with the Finding that explains the doubt. |
 | port `indeterminate` | The port voltage is below `min_port_voltage` times the largest terminal voltage at the bus. |
-| port `indeterminate` | The port joins a [zone without a voltage reference](@ref price-floating-zones) to earth or to another zone, and is not a generator or IBR coil that delivers power. Inside such a zone, `min_port_voltage` is taken against the largest voltage between two of its terminals at the bus. |
+| port `indeterminate` | The port joins a [zone without a voltage reference](@ref price-floating-zones) to earth or to another zone. |
 
 A vanishing multiplier on an active limit is a warning about sensitivity. The
 solution may sit where the limit starts or stops binding, where a price can
@@ -447,6 +469,9 @@ is the package's own:
   price between two terminals equals a closed form for four combinations of
   start point and unit mode, while the ports to earth are `indeterminate`. With
   line capacitance to earth in the same island, all ports are `assessed`.
+  With loads of several kinds between the island and earth, or on a neutral that
+  is not earthed, every `assessed` price is the same from three start points in
+  per unit and one in SI, to 10⁻⁵ relative.
 
 The [validation matrix](@ref validation-matrix) lists the test sets and
 thresholds.

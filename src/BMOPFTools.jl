@@ -3836,9 +3836,9 @@ delta, and phase-to-earth connections. A DC port uses the real form
   the largest terminal voltage at its bus is `:indeterminate`. The threshold
   applies to every port. A price divides by the port voltage, so a
   neutral-to-earth port usually falls below it; one with a large enough
-  neutral voltage is assessed. In a zone without a voltage reference the
-  threshold is a fraction of the largest voltage between two of its terminals
-  at the bus. A device port below the threshold is not counted in `settlement`.
+  neutral voltage is assessed. For terminals in a zone without a voltage
+  reference, the largest voltage between two of them counts instead of their
+  voltages to earth. A device port below the threshold is not counted in `settlement`.
 - `active_tolerance`, `dual_tolerance` — active-set scan tolerances, as in
   [`opf_differentiability_report`](@ref).
 - `self_check_tolerance` — relative tolerance on the device-row cross-check.
@@ -3903,13 +3903,14 @@ of a nonconvex problem.
 
 A single port is `:indeterminate`, with the report unaffected, when its voltage
 is too small, or when it ends at earth or in another zone and no equation fixes
-the voltage of its zone to earth, as in an unearthed delta island. The KCL duals
-and the voltages of such a zone can carry a common constant that the solution
-does not determine. `I.PRICE.UNREFERENCED_ZONE` names each zone, and
+the KCL duals of its zone relative to earth, as in an unearthed delta island.
+The duals of such a zone can carry a common constant that the solution does not
+determine. `I.PRICE.UNREFERENCED_ZONE` names each zone, and
 `indeterminate_node_duals` lists its duals. Ports between two terminals of the
-zone are assessed, as is the port of a generator or IBR coil that delivers
-power between the zone and earth. The zones are found from the network data
-and the KCL rows, without a factorization.
+zone are assessed. A generator or IBR coil with free power between the zone and
+earth is not, and leaves the settlement incomplete when it delivers power. The
+zones are found from the network data, the KCL rows, and the solved powers of
+the coils that join them, without a factorization of the model.
 
 `:assessed` means these checks passed; it does not
 prove that a price is a two-sided derivative. Where a limit starts or stops

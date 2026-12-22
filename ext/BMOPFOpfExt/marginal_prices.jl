@@ -231,22 +231,24 @@ function _opf_marginal_prices(ctx::OpfContext;
     voltage(bus, terminal) = haskey(vr, (bus, terminal)) ?
         complex(JuMP.value(vr[(bus, terminal)]), JuMP.value(vi[(bus, terminal)])) *
             voltage_scale(bus) : zero(ComplexF64)
-    # Zones whose voltages and KCL duals carry an undetermined common constant.
-    floating = _floating_zones(ctx)
-    zone_reasons = _floating_zone_reason.(floating.zones)
+    # Zones whose KCL duals carry an undetermined common constant.
+    floating = _floating_zones(ctx, voltage)
     indeterminate_node_duals = Dict{Tuple{String,String},String}(
-        node => zone_reasons[k] for (node, k) in floating.index
+        node => floating.reasons[k] for (node, k) in floating.index
         if haskey(node_duals, node))
-    # The voltage a port at `bus` is judged against. Inside a floating zone only
-    # voltages between its terminals are defined, so the largest of those.
-    bus_reference = Dict{Tuple{String,Union{Int,Nothing}},Float64}()
+    # The voltage every port at a bus is judged against: the largest that is
+    # defined there. That is a voltage to earth for a terminal outside every
+    # floating zone, and a voltage between two terminals of one zone.
+    bus_reference = Dict{String,Float64}()
     for (bus, terminals) in ctx.bus_terminals
+        largest = 0.0
         for zone in unique(_zone_of(floating, bus, t) for t in terminals)
             u = [voltage(bus, t) for t in terminals
                  if _zone_of(floating, bus, t) === zone]
-            bus_reference[(bus, zone)] = zone === nothing ? maximum(abs, u) :
-                maximum(abs(a - b) for a in u, b in u)
+            largest = max(largest, zone === nothing ? maximum(abs, u) :
+                maximum(abs(a - b) for a in u, b in u))
         end
+        bus_reference[bus] = largest
     end
 
     # DC network: one real KCL dual and one signed voltage per (dc_bus, terminal).
@@ -332,12 +334,6 @@ function _opf_marginal_prices(ctx::OpfContext;
     omitted = Dict{String,Any}[]
     unpriced_in_zone = zeros(Int, length(floating.zones))
     ledger = get(ctx.extension_state, _PORT_LEDGER_KEY, nothing)
-    live_coils = _live_dispatch_coils(floating, ledger,
-        port -> (voltage(port.bus, port.terminal_from) -
-                 (port.terminal_to === nothing ? 0.0 :
-                  voltage(port.bus, port.terminal_to))) *
-                complex(JuMP.value(port.cr), -JuMP.value(port.ci)) *
-                current_scale(port.bus))
 
     function unpriced_port!(kind, id, coil, bus, t_from, t_to, u, p, q, device,
                             reason)
@@ -401,15 +397,12 @@ function _opf_marginal_prices(ctx::OpfContext;
         end
         zone = _zone_of(floating, bus, t_from)
         zone_to = _zone_of(floating, bus, t_to)
-        reference = get(bus_reference, (bus, zone), 0.0)
-        if zone !== zone_to && (kind, id, coil) in live_coils
-            # A dispatched coil prices its own port, so its voltage counts too.
-            reference = max(reference, get(bus_reference, (bus, zone_to), 0.0), abs(u))
-        elseif zone !== zone_to
+        reference = get(bus_reference, bus, 0.0)
+        if zone !== zone_to
             # The two ends do not share the undetermined constant.
             foreach(k -> k === nothing || (unpriced_in_zone[k] += 1), (zone, zone_to))
             return unpriced_port!(kind, id, coil, bus, t_from, t_to, u, p, q,
-                device, zone_reasons[something(zone, zone_to)])
+                device, floating.reasons[something(zone, zone_to)])
         end
         (abs(u) > min_port_voltage * reference && reference > 0.0) ||
             return small_port!(kind, id, coil, bus, t_from, t_to, u, reference,
@@ -500,11 +493,8 @@ function _opf_marginal_prices(ctx::OpfContext;
         length(zone) > 1 || unpriced_in_zone[k] > 0 || continue
         push!(findings, _price_finding(BMOPFTools.INFO,
             "I.PRICE.UNREFERENCED_ZONE",
-            "Prices to earth are not established in the zone holding " *
-            "$(_zone_label(zone)): no equation of the model fixes its voltage " *
-            "to earth. Prices between two of its terminals are reported. For " *
-            "prices to earth, model the zone's earthing or its capacitance to " *
-            "earth.";
+            "Some prices are not established: $(floating.reasons[k]). For prices " *
+            "to earth, model the zone's earthing or its capacitance to earth.";
             component_type=:bus, component_id=first(zone)[1],
             detail=Dict{String,Any}(
                 "terminals" => ["$bus.$t" for (bus, t) in first(zone, 20)],
