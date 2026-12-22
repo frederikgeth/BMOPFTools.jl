@@ -691,8 +691,10 @@ The finding `I.GLOBAL.NEGATIVE_CURVATURE` is reported when the gap to
 near zero. If the coordinates are scaled by ``s``, ``\lambda_b`` is divided by
 ``s^2`` and ``R_b^2`` multiplied by it; if the prices are scaled, all three
 amounts scale alike. The decision does not change in either case. (The
-verified path has one absolute margin, of 10⁻¹² in its shift. It widens the gap
-visibly only where the objective itself is that small.) Where
+verified path adds a margin to its shift: 10⁻¹² times the larger of 1 and the
+block's largest entry, in coordinates divided by their radius. The part from
+the 1 is absolute, so it can change the decision where the block's entries, and
+usually the objective with them, are far below 1.) Where
 voltages and currents have different scale factors, the ball of radius
 ``R_b`` encloses the box differently and the bound itself can change; the
 finding then describes the bound that was computed. ``\varepsilon_b`` is ten
@@ -710,7 +712,9 @@ exceed ``P`` while ``P`` still rules out closing the gap. The penalty route
 applies the same rule to its kept blocks (Section 6), and the verified path
 uses the smaller cost of the two scalings it tries: the uniform one above, and
 the one in coordinates divided by their radius; one of the two eigenvalues
-must be negative beyond its rounding. The cost of its proved shift
+must be negative beyond its rounding. Each cost includes its rounding, so on a
+block whose scaled entries differ by about 10¹⁵ the reported cost can be mostly
+rounding; it is an upper estimate there. The cost of its proved shift
 is not used, because that shift also balances the gradient. At the low-voltage point of the
 worked example ``P = \tfrac12 \cdot 1 \cdot 3^2 = 4.5``, which is the whole
 gap to the Lagrangian bound, ``3 - (-1.5)``.

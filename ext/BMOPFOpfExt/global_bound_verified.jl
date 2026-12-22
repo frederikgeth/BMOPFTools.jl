@@ -270,7 +270,9 @@ end
 # exact, so the scaling is exact and the only rounding is that of the
 # eigensolver on the Float64 copy. One of the two eigenvalues must be negative
 # beyond it. Both costs include their rounding, so that an eigenvalue lost in
-# rounding does not pass for a small cost.
+# rounding does not pass for a small cost. The result is an upper estimate: where
+# only the uniform eigenvalue is decisive (scaled entries about 10¹⁵ apart), it
+# can be mostly the rounding of the scaled one.
 function _gb_verified_curvature(M::Matrix{_QQ}, ρ2::Vector{_QQ}, λ::Union{Float64,Nothing})
     kb = size(M, 1)
     d = [r > 0 ? _QQ(2)^fld(_exp2_floor(r), 2) : zero(_QQ) for r in ρ2]
