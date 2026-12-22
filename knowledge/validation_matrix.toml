@@ -404,7 +404,7 @@ rtol = 2e-4
 origin = "recomputed_live"
 claim = "distinguishes"
 execution = "ci"
-reference = "OpenDSS, through OpenDSSDirect.jl: Circuit.AllBusVolts() and CktElement.Powers() of each load after a snapshot power flow"
+reference = "OpenDSS, through OpenDSSDirect.jl: Circuit.AllBusVolts() and CktElement.Powers() of each load after a snapshot power flow, and CktElement.Powers() after each of two mode=daily steps"
 alternative = "Load model 7 (constant P, constant-impedance Q) read as constant power, which draws the same power at nominal voltage"
 rejects_alternative = true
 controls = ["constant power is rejected for load model 7"]

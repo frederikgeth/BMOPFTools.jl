@@ -232,6 +232,26 @@ end
         end
     end
 
+    @testset "a load shape leaves the reactive power of models 6 and 7 alone" begin
+        shape = "New LoadShape.s npts=2 interval=1 mult=(0.5 0.7)\nNew Line.l "
+        for property in ("daily", "yearly", "duty"), model in (3, 6, 7)
+            net = mktempdir() do dir
+                path = joinpath(dir, "case.dss")
+                write(path, replace(deck, "model=7 " => "model=$model $property=s ",
+                                    "New Line.l " => shape))
+                from_dss(path)
+            end
+            fixed = model != 3
+            expected = fixed ? Dict("p_nom" => "s") : Dict("p_nom" => "s", "q_nom" => "s")
+            @test all(l -> l["time_series"] == expected, values(net["load"]))
+            repairs = filter(r -> r["rule"] == "dss_load_shape_leaves_fixed_reactive_power",
+                get(net["_meta"], "powerio_intake_repairs", []))
+            @test sort([r["component"] for r in repairs]) ==
+                (fixed ? sort(["load.wye", "load.delta", "load.ln", "load.ll"]) : String[])
+            @test all(r -> r["removed_q_nom_series"] == "s", repairs)
+        end
+    end
+
     @testset "ZIPV on a load that is not model 8 has no effect" begin
         for spelling in ("$zipv", "model=2 $zipv", "model=7 $zipv")
             net = import_model(spelling)

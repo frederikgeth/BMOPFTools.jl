@@ -20,8 +20,9 @@ const LOAD_MODEL_POWER_RTOL = 3 * ORACLE_PF_RTOL
 
 """
 A ZIPV load at 0.6 pu with a cutoff of 0.8 pu. OpenDSS switches such a load off
-through a smooth step at the cutoff, so it draws a residue and not exactly zero:
-at most this fraction of its nominal power counts as disconnected. The imported
+through a smooth step at the cutoff, so its power is small below the cutoff
+rather than zero by construction: at most this fraction of its nominal power
+counts as disconnected. The imported
 load has no cutoff and draws at least the constant-power fraction of its ZIPV
 array, which is 0.5.
 """
@@ -131,6 +132,16 @@ end
                 end
             end
             source, returned = daily_powers(path), daily_powers(exported)
+            if spelling in ("model=6", "model=7")
+                # Control: the same comparison rejects a shape on Q.
+                scaled = deepcopy(net)
+                for load in values(scaled["load"])
+                    load["time_series"]["q_nom"] = load["time_series"]["p_nom"]
+                end
+                scaled = get_snapshot(scaled, 1)
+                res = solve_pf(scaled; optimizer=Ipopt.Optimizer)
+                @test _oracle_rejects(() -> _compare_load_powers(scaled, res, source[1]))
+            end
             for step in 1:2
                 snapshot = get_snapshot(net, step)
                 res = solve_pf(snapshot; optimizer=Ipopt.Optimizer)

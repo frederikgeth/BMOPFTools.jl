@@ -624,8 +624,8 @@ const _DSS_LOAD_MODEL_EXPONENTS = Dict(
     7 => (0, 2),   # constant P, fixed-impedance Q
 )
 
-# In OpenDSS, models 6 and 7 differ from 1 and 3 only in that a load shape or
-# LoadMult scales their P and leaves their Q alone.
+# Inside the vminpu/vmaxpu band, OpenDSS models 6 and 7 differ from 1 and 3 only
+# in that a load shape or LoadMult scales their P and leaves their Q alone.
 _dss_load_has_fixed_q(item) = _powerio_float(_powerio_extra(item, "model")) in (6, 7)
 
 function _load_shape_scales_q(load)
@@ -687,8 +687,8 @@ end
 Whether the converted `load` has the law of the OpenDSS load `item`, as that law
 is inside the `vminpu`/`vmaxpu` band. The change of law outside the band is not
 part of the comparison. A `ZIPV` cutoff voltage is: a load that has one is never
-reproduced, even if the cutoff lies below `vminpu`. So is a load shape on the
-reactive power of a load whose model keeps it fixed.
+reproduced, even if the cutoff lies below `vminpu`. A load whose model keeps Q
+fixed is not reproduced either if a load shape scales its Q.
 """
 function _reproduces_dss_load_model(item, load)
     _load_has_aligned_nominals(load) || return false

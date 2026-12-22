@@ -835,10 +835,13 @@ The table holds within these limits:
 - **ZIPV cutoff.** OpenDSS disconnects a model-8 load when its voltage is between
   `vlowpu` (0.5 by default) and the cutoff. The imported load stays connected.
   The ledger reports every positive cutoff, whether or not the load reaches it.
-- **Load shapes.** A `daily`, `yearly` or `duty` shape becomes a `time_series` on
-  `p_nom` and `q_nom`. OpenDSS keeps the reactive power of models 6 and 7 fixed
+- **Load shapes.** One `daily`, `yearly` or `duty` shape becomes a `time_series` on
+  `p_nom` and `q_nom`. If these properties name different shapes, none is
+  imported. The series is attached even to a load with `status=fixed`, for which
+  OpenDSS ignores the shape. The ledger blocks in both cases. OpenDSS keeps the reactive power of models 6 and 7 fixed
   under a shape, so for those loads `from_dss` keeps the series on `p_nom` only
-  and records the repair. Shapes with `useactual=yes` are not imported.
+  and records the repair. A shape with `useactual=yes` is not imported as a
+  series: its peak becomes `p_nom` and `q_nom`, as in an OpenDSS snapshot.
 - **LoadMult.** The import ignores `Set LoadMult`.
 
 Each model is compared with OpenDSS at source voltages of 0.97 and 1.07 per unit,
