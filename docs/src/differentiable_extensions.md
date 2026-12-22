@@ -285,8 +285,18 @@ and the `opf_*_term` constructors. For a squared voltage-magnitude bound
 row's contribution to the change per volt of ``v_{max}``. A normalized
 magnitude cone ``(a/\text{lim})^2 + (b/\text{lim})^2 \le 1`` is
 dimensionless, so its dual is already the same in every mode; its
-`row_limit_sensitivity` is its contribution per ampere or volt-ampere of the
-limit. A device rating usually also sets other rows and bounds — the other end
+`row_limit_sensitivity` is its contribution per ampere, volt-ampere or volt of
+the limit. The neutral, negative-sequence and zero-sequence voltage caps
+(`vn_max`, `vneg_max`, `vzero_max`) have this form and set one row each, so for
+them it is the sensitivity to the cap itself:
+
+```julia
+cap = OpfModelKey(:constraint, :bus_negative_sequence_upper, "load_bus")
+opf_physical_dual(ctx, cap).row_limit_sensitivity   # objective change per volt of vneg_max
+```
+
+A cap of zero is stamped as component equalities; its dual is then a vector, in
+objective units per ampere, volt-ampere or volt. A device rating usually also sets other rows and bounds — the other end
 of a line, the box bounds ``\pm i_{max}`` on the rectangular current
 components — and when several are active together the solver may split the
 multiplier among them arbitrarily. Sum the contributions of every row and
