@@ -1,4 +1,4 @@
-using Test
+using Random, Test
 using BMOPFTools
 
 # ---------------------------------------------------------------------------
@@ -246,4 +246,107 @@ end
     feeder = parse_bmopf(joinpath(pkgdir(BMOPFTools), "test", "data", "placement_feeder", "feeder.json"))
     gens = add_generators(feeder; recipe = GeneratorRecipe(strategy = :hosting_capacity))[1]["generator"]
     @test isapprox(sum(sum(g["p_max"]) for g in values(gens)), 0.8 * 250_000.0; rtol = RTOL_IDENTITY)
+end
+
+# ---------------------------------------------------------------------------
+# Placement indices: built once per call, checked against direct evaluation
+# ---------------------------------------------------------------------------
+
+@testset "Same-cost generator pairs match an exhaustive comparison" begin
+    rng = Random.MersenneTwister(20261222)
+    exercised = 0
+    for _ in 1:200
+        n = rand(rng, 2:8)
+        bus() = "b$(rand(rng, 1:n))"
+        branch() = Dict{String,Any}("bus_from" => bus(), "bus_to" => bus(),
+            "terminal_map_from" => ["a", "n"], "terminal_map_to" => ["a", "n"])
+        net = Dict{String,Any}(
+            "bus" => Dict{String,Any}("b$i" => Dict{String,Any}("terminal_names" => ["a", "n"])
+                                      for i in 1:n),
+            "line" => Dict{String,Any}("l$i" => merge(branch(), Dict{String,Any}("length" => 1.0))
+                                       for i in 1:n),
+            "switch" => Dict{String,Any}("s$i" => merge(branch(),
+                Dict{String,Any}("open_switch" => rand(rng, Bool))) for i in 1:2),
+            "generator" => Dict{String,Any}("g$i" => Dict{String,Any}("bus" => bus(),
+                "terminal_map" => ["a", "n"], "configuration" => "SINGLE_PHASE",
+                "p_min" => [0.0], "p_max" => [1000.0],
+                "cost" => rand(rng, [[1.0], [2.0], Float64[]])) for i in 1:rand(rng, 2:9)))
+        joined = Set{Set{String}}(Set([b["bus_from"], b["bus_to"]])
+            for b in Iterators.flatten((values(net["line"]),
+                Iterators.filter(s -> !s["open_switch"], values(net["switch"])))))
+        gens = net["generator"]
+        expected = Set(Set([a, b]) for a in keys(gens) for b in keys(gens)
+            if a < b && !isempty(gens[a]["cost"]) && gens[a]["cost"] == gens[b]["cost"] &&
+               (gens[a]["bus"] == gens[b]["bus"] ||
+                Set([gens[a]["bus"], gens[b]["bus"]]) in joined))
+        findings = Finding[]
+        result = benchmark_readiness_check(net, findings)
+        @test result["n_same_cost_gen_pairs"] == length(expected)
+        hits = filter(f -> f.code == "W.BENCH.GEN_DEGENERATE_COST", findings)
+        @test isempty(expected) ? isempty(hits) :
+              Set(Set(p) for p in only(hits).detail["pairs"]) == expected
+        exercised += length(expected)
+    end
+    @test exercised > 100
+end
+
+@testset "One adjacency gives every transformer's downstream buses" begin
+    unit(f, t) = Dict{String,Any}("bus_from" => f, "bus_to" => t,
+        "terminal_map_from" => ["a", "n"], "terminal_map_to" => ["a", "n"], "s_rating" => 1.0e4)
+    line(f, t) = Dict{String,Any}("bus_from" => f, "bus_to" => t,
+        "terminal_map_from" => ["a", "n"], "terminal_map_to" => ["a", "n"], "length" => 1.0)
+    net = Dict{String,Any}(
+        "bus" => Dict{String,Any}(b => Dict{String,Any}("terminal_names" => ["a", "n"])
+            for b in ("src", "mv", "lv1", "lv2", "lv2b", "cust")),
+        "line" => Dict{String,Any}("l1" => line("src", "mv"), "l2" => line("lv2", "lv2b")),
+        "switch" => Dict{String,Any}("open" => merge(line("lv1", "lv2"),
+            Dict{String,Any}("open_switch" => true))),
+        "transformer" => Dict{String,Any}("single_phase" => Dict{String,Any}(
+            "t1" => unit("mv", "lv1"),
+            "t2" => unit("mv", "lv2"), "t2_parallel" => unit("mv", "lv2"),
+            "t3" => unit("lv2b", "cust"))))
+    adj = BMOPFTools._placement_adjacency(net)
+    # Reference: delete the transformer, then take what its to-side still reaches.
+    function reached(id, start)
+        cut = deepcopy(net)
+        delete!(cut["transformer"]["single_phase"], id)
+        edges = [(b["bus_from"], b["bus_to"]) for b in Iterators.flatten(
+            (values(cut["line"]), values(cut["transformer"]["single_phase"])))]
+        seen = Set([start])
+        while true
+            grown = union(seen, (t for (f, t) in edges if f in seen),
+                          (f for (f, t) in edges if t in seen))
+            grown == seen && return seen
+            seen = grown
+        end
+    end
+    for (id, t) in net["transformer"]["single_phase"]
+        @test BMOPFTools._downstream_buses(net, id, [t["bus_to"]]; adj) == reached(id, t["bus_to"])
+    end
+    @test BMOPFTools._downstream_buses(net, "t1", ["lv1"]; adj) == Set(["lv1"])
+    # A parallel unit is a path back to the medium-voltage side.
+    @test "src" in BMOPFTools._downstream_buses(net, "t2", ["lv2"]; adj)
+    @test BMOPFTools._downstream_buses(net, "t3", ["cust"]; adj) == Set(["cust"])
+end
+
+@testset "Buses that carry a device are skipped unless overwriting" begin
+    for (add, recipe, key) in (
+            (add_generators, GeneratorRecipe, "generator"), (add_ibrs, IBRRecipe, "ibr"))
+        place(net; kw...) = add(net; recipe=recipe(; strategy=:load_following, kw...))[1]
+        first_pass = place(_der_radial_net())
+        buses = Set(d["bus"] for d in values(first_pass[key]))
+        @test length(buses) > 1
+        # Every candidate is occupied: nothing is added.
+        @test place(first_pass; id_prefix="again_")[key] == first_pass[key]
+        # One bus is free again: only that one is filled.
+        kept = deepcopy(first_pass)
+        id = first(sort!(collect(keys(kept[key]))))
+        freed = kept[key][id]["bus"]
+        delete!(kept[key], id)
+        added = filter(p -> startswith(first(p), "again_"), place(kept; id_prefix="again_")[key])
+        @test only(values(added))["bus"] == freed
+        # With overwriting, the occupied buses are candidates again.
+        @test length(place(first_pass; id_prefix="again_", overwrite_existing=true)[key]) ==
+              2 * length(buses)
+    end
 end
