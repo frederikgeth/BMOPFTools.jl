@@ -361,7 +361,8 @@ of voltage references) are shared with validation in
 - **Sources.** A `dc_source` has no cost field. Augmentation fills a missing
   `p_min` with zero and a missing `p_max` with `p`, which makes a source with
   only `p` curtailable. `solve_pf` requires a fixed source power.
-- **Power flow.** `solve_pf` omits `i_max` and `p_max` of the branches.
+- **Power flow.** `solve_pf` omits `i_max` and `p_max` of the branches and
+  keeps the voltage bounds of the buses.
   `solution_check` assesses both on any result (`E.SOL.DC_THERMAL_VIOLATION`),
   with `p_max` as defined in §5.
 - **Start values.** Voltages start at `v_dc_nom`, else at the middle of their

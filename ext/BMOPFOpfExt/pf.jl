@@ -4,10 +4,15 @@
 # deliberate omissions that make it a *determined* problem rather than an
 # optimization:
 #
-#   1. NO operational bounds (voltage limits, bus limits, device current/thermal
-#      limits). The power flow solves the network as-is and reports whatever
-#      currents and voltages result; rating violations are a separate validation
-#      concern. This mirrors PowerModels `build_pf_iv` (variable_*(bounded=false)).
+#   1. NO operational bounds on AC buses, lines, switches, transformers,
+#      generators or the voltage source: voltage and bus limits, current and
+#      thermal limits, line angle windows, and the source's P/Q box. The power
+#      flow solves the network as-is and reports whatever currents and voltages
+#      result; limit violations are a separate validation concern. This mirrors
+#      PowerModels `build_pf_iv` (variable_*(bounded=false)).
+#      Three inequality families ARE kept: an IBR's P/Q box, a Volt-watt cap and
+#      minimum power factor (its capability and control laws), and the voltage
+#      bands of a DC bus (see `_strip_operational_limits!`).
 #      Transformer nameplates (`s_rating`, n_winding `s_max`) are built for
 #      reporting only: the coil power is computed and returned against its
 #      rating, but not capped, so an overloaded case solves and reports the
@@ -36,8 +41,10 @@ network dict.
 Same device models as [`solve_opf`](@ref) with **no objective** and operational
 bounds removed — the network's physics (fixed source voltages + constant-power
 injections + exact KCL) fully determine the solution. Device current/thermal
-limits, transformer nameplates and voltage bounds are not imposed; use
-`solve_opf` when limits must be enforced.
+limits, transformer nameplates, AC voltage bounds, line angle-difference windows
+and the P/Q bounds of a voltage source are not imposed; use `solve_opf` when
+limits must be enforced. An IBR's P/Q bounds and control laws, and the voltage
+bounds of a `dc_bus`, are kept.
 
 **Transformer loading is reported.** A transformer's nameplate (`s_rating`, or
 an `n_winding` winding's `s_max`) is not a cap here, since loading beyond
@@ -183,7 +190,8 @@ function build_pf!(ctx::OpfContext; v_floor_pu::Union{Float64,Nothing}=nothing)
         required=(:device_physics,))
 end
 
-# Limit fields removed for a pure power flow. IBR s_max also parameterizes
+# Limit fields removed for a pure power flow. Line angle windows and source P/Q
+# boxes are removed separately, by collection. IBR s_max also parameterizes
 # controller curves, so it is retained and its constraint is skipped by the
 # IBR builder for the power-flow recipe.
 const _PF_LIMIT_FIELDS = ("i_max", "i_max_from", "i_max_to", "s_max")
@@ -193,11 +201,14 @@ const _PF_LIMIT_FIELDS = ("i_max", "i_max_from", "i_max_to", "s_max")
 
 Delete current/thermal/apparent-power limit fields from components and
 linecode in the (private working) network — including inline `line` limits
-(which override the linecode's) and `dc_branch` `i_max`/`p_max` — so the power
+(which override the linecode's), line angle windows (`va_diff_min`/`va_diff_max`),
+`voltage_source` P/Q boxes and `dc_branch` `i_max`/`p_max` — so the power
 flow omits those operational limits. IBR `s_max` is retained as a controller
 normalization parameter; the IBR builder skips its apparent-power constraint.
-Voltage bounds are never added by
-`build_pf!`, so they need no stripping. Transformer `s_rating` and `n_winding`
+AC voltage and bus bounds (including a bus's own angle window) are never added
+by `build_pf!`, so they need no stripping. DC bus voltage bounds are kept: equal
+bounds are a voltage reference, and a finite band can supply the reference of an
+otherwise floating DC group. Transformer `s_rating` and `n_winding`
 winding `s_max` are kept: `build_pf!` builds them report-only, so the result
 carries each coil's loading against its nameplate.
 """
@@ -230,8 +241,26 @@ function _strip_operational_limits!(net::Dict{String,Any})
         end
     end
 
-    # DC branches carry their own limit fields (i_max, p_max). p_max is removed
-    # only here — on generators/sources it is a dispatch setpoint, not a limit.
+    # A line's angle window is an operating limit declared on the line only; a
+    # linecode has no such field.
+    for (_, line) in get(net, "line", Dict())
+        line isa Dict || continue
+        for f in ("va_diff_min", "va_diff_max")
+            delete!(line, f)
+        end
+    end
+
+    # The voltage source is the swing: its voltages are fixed and its P and Q
+    # are outputs, so its P/Q box is a connection limit. On generators, IBRs and
+    # DC sources the same fields are the dispatch setpoint and are kept.
+    for (_, vs) in get(net, "voltage_source", Dict())
+        vs isa Dict || continue
+        for f in ("p_min", "p_max", "q_min", "q_max")
+            delete!(vs, f)
+        end
+    end
+
+    # DC branches carry their own limit fields (i_max, p_max).
     for (_, br) in get(net, "dc_branch", Dict())
         br isa Dict || continue
         for f in ("i_max", "p_max")

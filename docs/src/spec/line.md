@@ -47,6 +47,9 @@ protective-earth conductors are exempt, for the reasons below. With $\textcolor{
 Both bounds must be supplied and lie strictly within $(-\pi/2, \pi/2)$; the rows are
 scaled by $\cos$ of each bound, and an equal-endpoint window adds $c\ge 0$. Zero
 voltage has no defined angle, so these rows do not imply a voltage lower bound.
+The OPF and the feasibility OPF impose the window. [`solve_pf`](@ref) does not;
+[`solution_check`](@ref) reports a phase conductor outside it as
+`E.SOL.ANGLE_VIOLATION`.
 
 A neutral voltage is a small residual set by the return current, and on an
 unbalanced feeder its angle can change far more along a section than the phase

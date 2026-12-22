@@ -3006,6 +3006,35 @@ testsets = [
 ]
 note = "lower bound"
 
+[[limit.evidence]]
+status = "rejects"
+test = "test/pf_operational_bounds_tests.jl"
+testsets = [
+  "solve_opf rejects a violated line angle window or source P/Q bound",
+]
+
+[[limit.evidence]]
+status = "post_solve"
+test = "test/pf_operational_bounds_tests.jl"
+testsets = [
+  "solution_check reports the angle window a power flow leaves violated",
+]
+note = "solve_pf leaves the window out and solution_check raises E.SOL.ANGLE_VIOLATION"
+
+[[limit]]
+name = "Voltage-source active and reactive power (`p_min`/`p_max`, `q_min`/`q_max`)"
+class = "D"
+encoding = "`P/σ ∈ [p_min/σ, p_max/σ]`, `Q/σ ∈ [q_min/σ, q_max/σ]` per phase, linear in the slack current"
+source = ["ext/BMOPFOpfExt/source.jl"]
+
+[[limit.evidence]]
+status = "rejects"
+test = "test/pf_operational_bounds_tests.jl"
+testsets = [
+  "solve_opf rejects a violated line angle window or source P/Q bound",
+]
+note = "imposed by the OPF, left out by solve_pf; solution_check does not assess it"
+
 [[limit]]
 name = "Switch current"
 class = "A"

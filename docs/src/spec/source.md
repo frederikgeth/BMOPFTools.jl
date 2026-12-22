@@ -133,6 +133,11 @@ box-bounded:
 where $\Delta\textcolor{blue}{U_{s,k}}$ is the phase-to-neutral voltage of phase
 $k$ at the source bus.
 
+The OPF and the feasibility OPF impose these bounds. [`solve_pf`](@ref) does
+not: the source is the swing there, and its P and Q are results.
+[`solution_check`](@ref) does not assess them, so compare `ps` and `qs` in the
+result with the bounds.
+
 ### Source map
 
 | Constraint | Code location |
@@ -143,11 +148,13 @@ $k$ at the source bus.
 ## Evidence
 
 Every test network is fed by a voltage source, so the reference and slack
-are exercised throughout. The evidence matrix has no row for the source.
+are exercised throughout. The evidence matrix has no component row for the source.
 Source and generator share the cost convention, which test set "T4b: uniform
 cost convention (source ≡ generator)" of `opf_tests.jl` checks; the
 [evidence matrix](@ref validation-matrix) does not record that test set. The
-grid-connection bounds have no check of their own.
+grid-connection bounds are in its limit inventory: `pf_operational_bounds_tests.jl`
+checks that the OPF rejects a case that cannot meet them, and that a power flow
+gives the same state with and without them.
 
 ## Reconciliation notes
 
