@@ -273,9 +273,9 @@ the losses do rise. The numbers are pinned by a closed-form test.
   objective.
 - **A held limit does not show up.** A generator at its active-power limit has
   its power held, so the limit contributes nothing to `:device`. What it does
-  to the price appears in the other parts. An inverter's current limit does
-  show up under `:device`: its power is held, but its current still moves with
-  the voltage.
+  to the price appears in the other parts. The current limit of a
+  generator or inverter does show up under `:device`: its power is held, but its
+  current still moves with the voltage.
 - **A split of an uncertain price is uncertain.** The parts can close
   algebraically while the report itself is `indeterminate`;
   `report.decomposition["price_status"]` repeats the status of the prices.

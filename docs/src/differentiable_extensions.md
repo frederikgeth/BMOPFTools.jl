@@ -309,6 +309,19 @@ in. Rows a hook registers under its own family have no declared unit:
 :model`; the docstring lists the supported families. The [marginal
 prices](marginal_prices.md) build on the same conversion of the KCL duals.
 
+For a generator, `s_max` sets one row per coil, and the neutral entry of `i_max`
+sets one row, so their `row_limit_sensitivity` is the sensitivity to that entry.
+A phase entry of `i_max` also sets the box on the current's components, whose
+bounds count with a plus sign at the upper bound and a minus sign at the lower:
+
+```julia
+row(family) = opf_physical_dual(ctx, OpfModelKey(:constraint, family, ("der1", 1)))
+row(:generator_power_circle).row_limit_sensitivity      # per VA of s_max[1]
+row(:generator_current_thermal).row_limit_sensitivity +
+    row(:crg_upper_bound).value - row(:crg_lower_bound).value +
+    row(:cig_upper_bound).value - row(:cig_lower_bound).value   # per A of i_max[1]
+```
+
 Objective contributions can be registered without changing the model objective:
 
 ```julia
