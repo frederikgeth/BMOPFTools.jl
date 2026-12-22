@@ -196,6 +196,9 @@ sx_codes(report) = Set(f.code for f in report.findings)
         doc = solution_document(bare; case=net, tolerances=Dict("tol" => 1e-8))
         @test doc["case"]["sha256"] == BMOPFTools.case_sha256(net)
         @test doc["producer"]["tolerances"]["tol"] == 1e-8
+        # `problem` names the problem of a result that does not say it.
+        @test doc["problem"] == "opf"
+        @test solution_document(bare; case=net, problem="power_flow")["problem"] == "power_flow"
         @test_throws ArgumentError solution_document(result; case=sx_net(p=50e3))
     end
 

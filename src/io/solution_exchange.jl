@@ -181,10 +181,10 @@ function solution_document(result::AbstractDict; case::Union{AbstractDict,Nothin
         snap = is_timeseries(case) ? get_snapshot(case, t_index) : case
         fingerprint = case_sha256(snap)
         recorded = get(prov, "case_sha256", nothing)
-        problem = recorded === nothing ? nothing :
+        mismatch = recorded === nothing ? nothing :
             _fingerprint_method_problem(get(prov, "case_hash_method", nothing))
-        problem === nothing || throw(ArgumentError(
-            "in the result's provenance, $problem; solve the case again to bind a result to it"))
+        mismatch === nothing || throw(ArgumentError(
+            "in the result's provenance, $mismatch; solve the case again to bind a result to it"))
         recorded === nothing || recorded == fingerprint || throw(ArgumentError(
             "the result's provenance names case $recorded, not the case supplied ($fingerprint)"))
         prov["case_sha256"] = fingerprint
@@ -424,8 +424,8 @@ function _result_from_solution(doc::AbstractDict; case=nothing)
         t = Int(c["t_index"])
         snap = is_timeseries(case) ? get_snapshot(case, t) : case
         fingerprint = case_sha256(snap)
-        problem = _fingerprint_method_problem(c["hash_method"])
-        problem === nothing || throw(ArgumentError("in the solution file, $problem"))
+        mismatch = _fingerprint_method_problem(c["hash_method"])
+        mismatch === nothing || throw(ArgumentError("in the solution file, $mismatch"))
         c["sha256"] == fingerprint || throw(ArgumentError(
             "the solution belongs to case $(c["sha256"]), not to the case supplied " *
             "($fingerprint, snapshot $t)"))
