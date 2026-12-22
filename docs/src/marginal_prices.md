@@ -93,10 +93,10 @@ another element must fix.
 Coils with a given power, that is, all other loads and generators or IBRs with
 fixed output, fix a zone only under two conditions:
 
-- They can carry current. A coil that is the only path out of the zone cannot,
-  because Kirchhoff's current law leaves its current no way back. The same holds for
-  several coils whose currents all point the same way, such as two loads on one
-  phase.
+- Their currents can balance among themselves. The current of a lone coil has no
+  way back, and neither has that of several coils whose currents all point the
+  same way, such as two loads on one phase. If a generator or IBR of free power
+  returns the current, the zone still counts as open, for the reason given below.
 - Their responses to a common shift of the zone's voltages do not cancel. A coil
   that draws constant power ``S`` at voltage ``U`` changes its current by
   ``-\bar S\,\bar\delta/\bar U^2`` under a small shift ``\delta``. For equal powers on three
@@ -123,10 +123,15 @@ power.
 A terminal that no element touches is listed with a reason of its own: its
 voltage and its dual have no meaning.
 
+The test does not look through a transformer. The terminals of one winding side
+count as fixed to one another, although an unearthed star point of a star-star
+unit is held only by what is connected to its other side. With balanced
+constant-power loads there, prices from a phase to that star point are `assessed`
+but ill-conditioned.
+
 The zones are found from the network data, and no rank of the whole model is
-computed. A current
-added with [`add_terminal_injection!`](@ref) is not in the data. If it is
-written in the terminal voltages, such as a resistance to earth, the KCL rows
+computed. A current added with [`add_terminal_injection!`](@ref) is not in the
+data. If it is written in the terminal voltages, such as a resistance to earth, the KCL rows
 show whether it fixes the zone. If it is a variable of its own, or if a
 constraint added by a hook fixes a voltage, the zone stays `indeterminate`.
 

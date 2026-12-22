@@ -91,6 +91,10 @@ const _SHIFT_RESPONSE_RTOL = 0.05
 # current out of a zone unless something else returns it.
 const _ALIGNED_CURRENT_SHARE = 0.99
 
+# Zones in one block above which it is not judged and counts as not fixed: the
+# test is dense. A bus with an unearthed neutral gives a block of two.
+const _MAX_BLOCK_ZONES = 100
+
 # Change of the current drawn by a coil per volt across it, as a real 2×2 matrix
 # acting on (real, imaginary). `u` and `s` are the solved voltage and power, and
 # `slope` is |U|·dS/d|U|, zero for a constant power.
@@ -127,6 +131,7 @@ function _block_is_fixed(links)
     members = unique(Iterators.flatten((a, b) for (a, b, _, _) in links))
     position = Dict(zone => k for (k, zone) in enumerate(members))
     n = length(members)
+    n <= _MAX_BLOCK_ZONES || return false
     size = zeros(n)
     laplacian = zeros(2n, 2n)
     span(k) = 2k-1:2k
@@ -282,7 +287,7 @@ function _floating_zone_reason(ctx::OpfContext, zone)
     length(zone) == 1 && _untouched(ctx, only(zone)) &&
         return "no element of the model touches terminal $(_zone_label(zone)), so " *
                "its voltage and its KCL dual have no meaning"
-    return "no equation of the model fixes the KCL duals of the zone holding " *
+    return "the model is not shown to fix the KCL duals of the zone holding " *
            "$(_zone_label(zone)) relative to earth, so only prices between its " *
            "terminals are established"
 end

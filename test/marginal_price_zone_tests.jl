@@ -260,6 +260,36 @@ end
     @test length(report.settlement["omitted_ports"]) == 3
 end
 
+# The response of a coil's current to a shift of its voltage, against a central
+# difference of the current that the load law gives.
+@testset "zone without a voltage reference: response of a coil to a shift" begin
+    ext = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
+    laws = (Dict("model" => "constant_power"), Dict("model" => "constant_current"),
+        Dict("model" => "constant_impedance"),
+        Dict("model" => "zip", "alpha_z" => [0.2], "alpha_i" => [0.5], "alpha_p" => [0.3],
+             "beta_z" => [0.6], "beta_i" => [0.3], "beta_p" => [0.1]),
+        Dict("model" => "exponential", "gamma_p" => [1.3], "gamma_q" => [2.6]))
+    u = 215.0 * cis(0.7)
+    step = 1e-3                      # volts; the error falls as its square
+    for law in laws, per_unit in (true, false)
+        net = _zone_net("it_delta_island_unreferenced")
+        load = merge(Dict{String,Any}("bus" => "it1", "terminal_map" => ["a", "b"],
+            "configuration" => "SINGLE_PHASE", "p_nom" => [3000.0], "q_nom" => [1200.0],
+            "v_nom" => [230.0]), law)
+        net["load"]["probe"] = load
+        coil = only(BMOPFTools.load_components(net, "probe"))
+        power(v) = BMOPFTools.load_power(coil, abs(v))
+        current(v) = conj(power(v) / v)
+        ctx = build_opf_model(deepcopy(net); per_unit)
+        slope = ext._load_power_slope(ctx, (id="probe", bus="it1", coil=1), u, power(u))
+        response = ext._coil_shift_response(u, power(u), slope)
+        for (column, direction) in enumerate((1.0, im))
+            change = (current(u + step * direction) - current(u - step * direction)) / 2step
+            @test complex(response[1, column], response[2, column]) ≈ change rtol=ZONE_PRICE_RTOL
+        end
+    end
+end
+
 # ── Independence of the start point ──────────────────────────────────────────
 # A price is established only if it does not depend on where the solver starts.
 # Every port that a report marks `:assessed` is compared over four starts, three
