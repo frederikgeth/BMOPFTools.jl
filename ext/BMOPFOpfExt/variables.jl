@@ -448,7 +448,10 @@ It is solved in voltage-normalized coordinates, so SI, classic per-unit, and
 custom consistent bases select the same physical point.
 
 Source and grounding rows are strongest, ideal network equations are next, and
-a weak canonical prior resolves genuinely free common-mode coordinates. The
+a weak canonical prior resolves genuinely free common-mode coordinates. A line
+between two terminals of one bus ranks between the network equations and the
+prior: it may be a jumper, which carries the voltage to a terminal nothing else
+supplies, or a shunt written as a line, whose ends are not at one voltage. The
 prior is not a claim that every bus is balanced; it only selects a deterministic
 representative where topology and source data leave a gauge free.
 """
@@ -527,11 +530,21 @@ function _set_topology_aware_voltage_start_values!(
             bus_to = String(get(branch, "bus_to", ""))
             map_from = string.(get(branch, "terminal_map_from", String[]))
             map_to = string.(get(branch, "terminal_map_to", String[]))
+            # A line within one bus is often a shunt: PowerIO's DSS writer turns
+            # a core shunt into a kilo-ohm line from each phase to earth. At
+            # full weight its equal-voltage row contradicts the supply of the
+            # phase and pulls the start toward zero, from where the solver can
+            # reach the low-voltage solution. At 1e2 the network equations (1e6)
+            # decide wherever they reach, and the row still outranks the prior
+            # (1) for a terminal supplied only through a jumper. A closed switch
+            # is an exact equality and keeps full weight.
+            within_bus = family == "line" && bus_from == bus_to
+            kind, weight = within_bus ? (:within_bus_line, 1.0e2) : (:galvanic, 1.0e6)
             for k in 1:min(length(map_from), length(map_to))
                 add_equation!([
                     (bus_from, map_from[k]) => 1.0,
                     (bus_to, map_to[k]) => -1.0,
-                ], 0.0, :galvanic)
+                ], 0.0, kind; weight)
             end
         end
     end
@@ -788,7 +801,10 @@ function _set_topology_aware_voltage_start_values!(
             sqrt(sum(abs2, values(terms))) * solution_scale,
             eps(Float64))
         residual = abs(lhs - rhs) / denominator
-        maximum_residual = max(maximum_residual, residual)
+        # The ends of a shunt written as a line are at different voltages, so
+        # that residual says nothing about the transport. It is reported by kind.
+        kind == :within_bus_line ||
+            (maximum_residual = max(maximum_residual, residual))
         label = string(kind)
         maximum_residual_by_kind[label] = max(
             get(maximum_residual_by_kind, label, 0.0), residual,
