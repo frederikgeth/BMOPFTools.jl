@@ -167,6 +167,14 @@ these.
 const GLOBAL_OPTIMALITY_LIMIT_TOL_V = 1e-6
 const GLOBAL_OPTIMALITY_LIMIT_TOL_W = 1e-3
 
+"""
+Relative agreement of a solution between SI and per-unit coordinates: node
+voltages over the bus's nominal voltage, and the objective. Both solves use
+SOLVER_TIGHT. Measured December 2026 on the four cases of
+`winding_voltage_base_opf_tests.jl`; see that file.
+"""
+const RTOL_BASE_INVARIANCE = 1e-6
+
 # --- Ratchet ----------------------------------------------------------------
 
 """

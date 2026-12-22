@@ -565,6 +565,20 @@ execution = "ci"
 reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of one leg unit, and Circuit.AllBusVolts() after a snapshot power flow"
 shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss and PowerIO. Agreement shows that the zig-zag composition and its import agree with OpenDSS's reading of the same deck."
 
+[[row.evidence.check]]
+test = "test/winding_voltage_base_opendss_tests.jl"
+testsets = ["Voltage bases against the OpenDSS open-circuit ratio"]
+observable = "phase voltage magnitude OpenDSS solves with the loads disabled, over the per-unit voltage base of the bus, on both sides of units whose primary is a delta winding or a coil between two phases"
+unit = "1"
+threshold = "within 5e-3 of 1 (NO_LOAD_NOMINAL_RTOL)"
+origin = "recomputed_live"
+claim = "distinguishes"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: Circuit.AllBusVolts() after a snapshot power flow"
+alternative = "the raw ratio of the winding voltages, which misses the per-conductor base by √3"
+rejects_alternative = true
+shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss."
+
 [[row.evidence]]
 kind = "invariance"
 note = "SI against classic and zone-local per-unit solves across an isolating unit, and across Yd and Dy."
@@ -578,6 +592,19 @@ testsets = [
 observable = "bus voltages, source power, losses"
 unit = "V, W"
 threshold = "2e-7 relative on voltage for the single-phase unit; 2e-5 relative for Yd and Dy; 2e-4 relative on losses"
+
+[[row.evidence.check]]
+test = "test/winding_voltage_base_opf_tests.jl"
+testsets = ["Bases through phase-to-phase windings leave the solution alone"]
+observable = "complex node voltages over the bus nominal, and the objective of a priced source, in SI, classic and zonal-ampacity coordinates, on units whose primary is a delta winding or a coil between two phases"
+unit = "1"
+threshold = "1e-6 relative (RTOL_BASE_INVARIANCE)"
+fixtures = [
+  "test/data/pf_comparison/pf_4wdg_dyyn.dss",
+  "test/data/pf_comparison/pf_3wdg_unequal_kva.dss",
+  "test/data/transformer_neutral_grounding/single_phase_nwinding_rneut.dss",
+  "test/data/SWER/Master.dss",
+]
 
 # ---------------------------------------------------------------------------
 

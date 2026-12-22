@@ -1343,6 +1343,7 @@ include("network/simplify.jl")
 include("network/opti_kron.jl")
 include("network/kron_reduce.jl")
 include("network/neutral_kron.jl")
+include("network/winding_voltage.jl")
 include("network/per_unit_bases.jl")
 
 include("report/formatting.jl")

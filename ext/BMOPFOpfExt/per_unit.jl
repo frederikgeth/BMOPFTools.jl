@@ -9,8 +9,10 @@
 # V_base at the source bus comes from the first voltage source's v_magnitude[1].
 # Buses joined by copper (lines, switches, regulators, autotransformers) form a
 # galvanic zone and share one V_base. V_base changes only across an isolating
-# transformer, by its turns ratio N = v_nom_from/v_nom_to:
-#   V_base[to] = V_base[from] / N
+# transformer, by the ratio of the per-conductor nominal voltages its windings
+# imply. That is the turns ratio N = v_nom_from/v_nom_to, corrected when only one
+# side is a coil between two phases (factors k in src/network/winding_voltage.jl):
+#   V_base[to] = V_base[from] / N * k_from / k_to
 # Zones not reachable from the source receive the source V_base as a fallback.
 #
 # Derived bases per bus:
@@ -43,18 +45,26 @@ function _check_same_voltage_base(v_base, from_bus, to_bus, component)
                    "have voltage bases $vf V and $vt V")
 end
 
+# Custom bases must stand in the ratio of the per-conductor nominal voltages the
+# two windings imply, the rule classic propagation uses. When the case does not
+# determine a winding's factor, every ratio its wiring could give is accepted.
 function _check_transformer_voltage_bases(
-        v_base, from_bus, to_bus, v_nom_from, v_nom_to, component)
+        v_base, from_bus, to_bus, v_nom_from, v_nom_to, f_from, f_to, component)
     vf = v_base[from_bus]
     vt = v_base[to_bus]
-    nominal_ratio = Float64(v_nom_to) / Float64(v_nom_from)
+    turns_ratio = Float64(v_nom_to) / Float64(v_nom_from)
     actual_ratio = vt / vf
-    isfinite(nominal_ratio) && nominal_ratio > 0 || _scaling_policy_error(
+    isfinite(turns_ratio) && turns_ratio > 0 || _scaling_policy_error(
         component, "transformer nominal voltages must be positive")
-    isapprox(actual_ratio, nominal_ratio; rtol=1e-10, atol=0.0) ||
-        _scaling_policy_error(component,
-            "voltage-base ratio $actual_ratio does not match nominal turns " *
-            "ratio $nominal_ratio between $(repr(from_bus)) and $(repr(to_bus))")
+    any(isapprox(actual_ratio, turns_ratio * (kf / kt); rtol=1e-10, atol=0.0)
+        for kf in BMOPFTools._possible_factors(f_from),
+            kt in BMOPFTools._possible_factors(f_to)) && return
+    nominal_ratio = turns_ratio * (f_from.k / f_to.k)
+    _scaling_policy_error(component,
+        "voltage-base ratio $actual_ratio does not match nominal turns " *
+        "ratio $nominal_ratio between $(repr(from_bus)) and $(repr(to_bus)), " *
+        "taken between per-conductor voltages (a coil between two phases of a " *
+        "three-phase system is rated √3 above its bus base)")
 end
 
 # `transformer_ratios=false` skips only the turns-ratio check across isolating
@@ -88,6 +98,7 @@ function _validate_custom_voltage_bases!(net, v_base; transformer_ratios::Bool=t
     end
 
     transformers = get(net, "transformer", Dict())
+    winding_context = BMOPFTools._WindingContext(net)
     for subtype in BMOPFTools.TRANSFORMER_SUBTYPES
         subtype in BMOPFTools.WINDING_LIST_SUBTYPES && continue
         for (id, transformer) in get(transformers, subtype, Dict())
@@ -110,6 +121,7 @@ function _validate_custom_voltage_bases!(net, v_base; transformer_ratios::Bool=t
                     v_base, from_bus, to_bus,
                     get(transformer, "v_nom_from", 1.0),
                     get(transformer, "v_nom_to", 1.0),
+                    BMOPFTools._winding_factors(winding_context, subtype, transformer)...,
                     "transformer/$subtype $(repr(id))")
             end
         end
@@ -118,11 +130,12 @@ function _validate_custom_voltage_bases!(net, v_base; transformer_ratios::Bool=t
     for (id, transformer) in get(transformers, "n_winding", Dict())
         windings = BMOPFTools._nw_windings(transformer)
         length(windings) < 2 && continue
+        factors = BMOPFTools._winding_factors(winding_context, "n_winding", transformer)
         reference = first(windings)
-        for winding in Iterators.drop(windings, 1)
+        for j in 2:length(windings)
             _check_transformer_voltage_bases(
-                v_base, reference.bus, winding.bus,
-                reference.v_nom, winding.v_nom,
+                v_base, reference.bus, windings[j].bus,
+                reference.v_nom, windings[j].v_nom, factors[1], factors[j],
                 "transformer/n_winding $(repr(id))")
         end
     end
@@ -159,7 +172,8 @@ function _compute_bases(
     return (s_base=sb, s_base_bus=s_base_bus, v_base=v_base,
             z_base=z_base, i_base=i_base,
             y_base=y_base, v_dc_base=v_dc_base, z_dc_base=z_dc_base,
-            i_dc_base=i_dc_base, s_dc_base=sb, scaling_policy=policy)
+            i_dc_base=i_dc_base, s_dc_base=sb, scaling_policy=policy,
+            v_base_assumptions=Dict{String,Any}[])   # declared, not propagated
 end
 
 _ac_power_base(bases, bus) = Float64(get(bases.s_base_bus, String(bus), bases.s_base))
@@ -240,7 +254,10 @@ function _compute_bases(
             z_base=z_base, i_base=i_base, y_base=y_base,
             v_dc_base=v_dc_base, z_dc_base=z_dc_base,
             i_dc_base=i_dc_base, s_dc_base=dc_power,
-            scaling_policy=policy)
+            scaling_policy=policy,
+            # `transformer_ratios=false` marks bases taken from classic propagation.
+            v_base_assumptions=transformer_ratios ? Dict{String,Any}[] :
+                classic.v_base_assumptions)
 end
 
 # Network-derived zone bases: resolve to the concrete zone-local policy, which

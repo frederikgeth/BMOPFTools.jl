@@ -1,0 +1,61 @@
+# The per-unit voltage bases against OpenDSS (issue #900). At no load a unit's
+# two sides stand in the open-circuit ratio of its windings, so correct bases
+# read 1.0 on every phase conductor on both sides, and their ratio is the ratio
+# of the phase voltages OpenDSS solves for the same deck with its loads
+# disabled. Before the fix, the far side read √3 or 1/√3. Requires
+# opendss_oracle_helpers.jl.
+
+# At no load only the excitation current and the grounding impedances move a
+# phase from nominal, and the SWER units' declared 22/12.7 kV and 12.7 kV round
+# √3. Half a percent admits both and is 80 times below the error of 0.42 to 0.73.
+const NO_LOAD_NOMINAL_RTOL = 5e-3
+
+@testset "Voltage bases against the OpenDSS open-circuit ratio" begin
+    data(parts...) = joinpath(@__DIR__, "data", parts...)
+    mktempdir() do dir
+        # An 11 kV rural service: a single_phase unit across two phases.
+        rural = joinpath(dir, "rural.dss")
+        write(rural, """
+            Clear
+            Set DefaultBaseFreq=50
+            New Circuit.c phases=3 bus1=hv.1.2.3 basekv=11 pu=1 model=ideal
+            New Transformer.t phases=1 windings=2 buses=(hv.1.2, lv.1.4) conns=(delta,wye) kvs=(11,0.24) kvas=(25,25) %Rs=(0.5,0.5) xhl=4
+            New Reactor.g phases=1 bus1=lv.4 bus2=lv.0 r=0.001 x=0
+            New Load.l phases=1 bus1=lv.1.4 kv=0.24 kw=5 kvar=1 model=1 vminpu=0 vmaxpu=2
+            Set VoltageBases=[11, 0.4]
+            CalcVoltageBases
+            Solve
+            """)
+        for path in (rural, data("pf_comparison", "pf_3wdg_dyn.dss"), data("pf_comparison", "pf_4wdg_dyyn.dss"),
+                     data("pf_comparison", "pf_3wdg_unequal_kva.dss"), data("SWER", "Master.dss"),
+                     data("transformer_neutral_grounding", "single_phase_nwinding_rneut.dss"),
+                     data("transformer_neutral_grounding", "three_winding_rneut.dss"))
+            net = from_dss(path)
+            delete!(net, "load")
+            v_base = BMOPFTools._compute_classic_bases(net, 1e6).v_base
+            result = solve_pf(net; optimizer=Ipopt.Optimizer)
+            @test result["termination_status"] in SOLVED_STATUSES
+
+            OpenDSSDirect.dss("Clear")
+            OpenDSSDirect.dss("Redirect \"$path\"")
+            OpenDSSDirect.dss("BatchEdit Load..* enabled=no")
+            OpenDSSDirect.dss("Solve")
+            _ods_require_converged("$(basename(path)) at no load")
+            open_circuit = _ods_node_voltages()
+
+            phases = Dict("a" => "1", "b" => "2", "c" => "3")
+            vm(b, t) = abs(open_circuit["$b.$(phases[t])"])
+            source = only(bus for (_, vs) in net["voltage_source"] for bus in (vs["bus"],))
+            checked = 0
+            for (bus, terminals) in result["bus"], (t, v) in terminals
+                haskey(phases, t) && haskey(open_circuit, "$bus.$(phases[t])") || continue
+                @test v["vm"] / v_base[bus] ≈ 1 rtol=NO_LOAD_NOMINAL_RTOL
+                @test vm(bus, t) / v_base[bus] ≈ 1 rtol=NO_LOAD_NOMINAL_RTOL
+                checked += 1
+            end
+            # Both sides of the unit were compared, not only the source.
+            @test checked >= 4
+            @test haskey(v_base, source)
+        end
+    end
+end

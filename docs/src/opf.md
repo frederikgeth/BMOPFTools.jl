@@ -353,14 +353,43 @@ compares the modes.
    phase voltage magnitude as its base. "First" is the first in dictionary
    iteration order, so with several sources the choice is unspecified; pass a
    custom [`OpfScaling`](@ref) policy to fix the bases explicitly.
-3. The base changes only across an **isolating** transformer, by its nominal
-   ratio: $V_\text{base,to} = V_\text{base,fr}\cdot
-   V^\text{nom}_\text{to}/V^\text{nom}_\text{fr}$. Zones the source cannot
-   reach inherit the source base.
+3. The base changes only across an **isolating** transformer, by the ratio of
+   the per-conductor nominal voltages its two windings imply:
+   $V_\text{base,to} = V_\text{base,fr}\cdot
+   \dfrac{V^\text{nom}_\text{to}/k_\text{to}}{V^\text{nom}_\text{fr}/k_\text{fr}}$.
+   Zones the source cannot reach inherit the source base.
+
+A base belongs to a conductor, while a winding's nominal voltage belongs to its
+coil, so the factor $k$ states where the coil is connected:
+
+| Coil | $k$ |
+|:--|:--|
+| Between a phase and a neutral or earth terminal; a wye winding of an `n_winding` unit; one leg of a center-tap secondary | 1 |
+| Between two phases of a three-phase system: a delta winding of an `n_winding` unit, or a two-terminal coil such as the 11 kV side of a rural single-phase service or of a SWER isolating unit | √3 |
+| Between the two legs of a split-phase (180°) system | 2 |
+
+`wye_delta` and `delta_wye` units give both nominal voltages phase to phase, so
+the factor cancels. In a zone without a neutral the base is the balanced voltage
+to earth, and the factor of a phase-to-phase coil is still √3.
+
+Terminal roles tell phases from returns; they do not tell a three-phase pair
+from a split-phase pair. For a coil between two phases the engine follows both
+conductors through lines, closed switches, regulators and transformer banks to
+a source, a three-phase winding or a center tap that fixes the angle between
+them. If nothing does, as for a zone that one phase-to-phase coil supplies on two
+isolated conductors, the engine assumes √3 and uses the winding only for zones it
+can reach in no other way. Two more cases are assumed, with $k=1$: a coil that
+ends at the midpoint of a zig-zag leg, and a coil on a terminal without a role.
+Each assumption a base rests on is recorded in
+`opf_bases(ctx).v_base_assumptions`. An assumption about a base does not enter
+the physics: it rescales the coordinates and the
+optional [study floor](#Feasibility-relaxation), which is set in per unit of
+the base.
 
 Each transformer's nominal voltages are then divided by the base of *its own*
-side, so its per-unit ratio is one exactly when the two zone bases stand in the
-nameplate ratio. That is not always possible. When two transformers of unequal
+side. When the two zone bases stand in the ratio of step 3, the per-unit nominal
+voltage of each winding is a multiple of its own $k$, by the same multiple on
+both sides. That is not always possible. When two transformers of unequal
 ratio feed the same low-voltage zone (a mesh closed across, say, an 11/0.240 kV
 and an 11/0.252 kV unit), the zone keeps the base it received first and the
 second transformer carries a per-unit ratio different from one. The

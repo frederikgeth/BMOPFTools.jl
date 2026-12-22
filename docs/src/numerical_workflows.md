@@ -223,8 +223,12 @@ opf_coordinate_bases(ctx, "mv").current == 200e3 / custom_bases["mv"]
 ```
 
 The voltage bases must be consistent: equal across every line, closed switch
-and galvanically continuous regulator, and in the nominal ratio across every
-isolating transformer. A map that breaks either rule raises an
+and galvanically continuous regulator, and in the ratio of the per-conductor
+nominal voltages across every isolating transformer. For an 11 kV coil between
+two phases of a three-phase system that voltage is 11 kV/√3, as
+[Units and scaling](opf.md#Units-and-scaling) explains; where the case does not
+establish how a coil is connected, each ratio its wiring could give is accepted.
+A map that breaks either rule raises an
 `ArgumentError` when the model is built. The current, impedance and admittance
 bases are derived from the voltage and power bases. When comparing two
 policies, first establish that the physical solution and derivatives agree,

@@ -156,14 +156,18 @@ t\,\sigma\,i_1 + i_2 = 0 ,
 Imposing all four conditions leaves two free choices: one power base ``S_B``
 for the whole network, and one voltage base at the source. Everything else is
 determined. The voltage base is constant within each galvanic zone and changes
-across an isolating transformer by its nominal ratio; the current, impedance
-and admittance bases follow from ``S_B`` and ``V_B``. This is the classic
-per-unit system of the textbooks, which choose a single power base on both
-sides of every transformer so that per-unit values do not change when they are
-referred from one side to the other [ref. 75](references.md#refs). In these
-coordinates the ideal transformer reduces to ``v_1 = t\,v_2`` and
+across an isolating transformer by the ratio of the per-conductor nominal
+voltages of its windings; the current, impedance and admittance bases follow
+from ``S_B`` and ``V_B``. This is the classic per-unit system of the textbooks,
+which choose a single power base on both sides of every transformer so that
+per-unit values do not change when they are referred from one side to the other
+[ref. 75](references.md#refs). In these coordinates the ideal transformer
+between two phase-to-neutral coils reduces to ``v_1 = t\,v_2`` and
 ``t\,i_1 + i_2 = 0``, and the per-unit model has the same equations as the SI
-model with the turns ratios removed. The rules by which the engine assigns the
+model with the turns ratios removed. A coil connected between two phases has a
+nominal voltage of ``\sqrt{3}`` per unit, so where only one side is connected
+that way the factor ``\sqrt{3}`` of the connection stays in the equations; it
+says how the coil is wired, not which units were chosen. The rules by which the engine assigns the
 voltage bases, including what happens when two transformers of different ratio
 feed one zone, are in [Units and scaling](opf.md#Units-and-scaling).
 

@@ -5,19 +5,24 @@
 # Convention: V_base at the source bus is the first voltage source's largest
 # v_magnitude (phase-to-neutral). Buses joined by copper (lines, closed
 # switches, regulators, autotransformers) share one V_base; it changes only
-# across an isolating transformer, by its turns ratio. Zones not reachable
-# from the source receive the source V_base as a fallback.
+# across an isolating transformer, by the ratio of the per-conductor nominal
+# voltages its two windings imply (`winding_voltage.jl`): a coil between two
+# phases is rated √3 above the base of its three-phase zone. Zones not
+# reachable from the source receive the source V_base as a fallback.
 
 """
     _compute_classic_bases(net, s_base) -> NamedTuple
 
 Compute per-bus voltage bases via BFS from the voltage source, propagating
-through transformers by turns ratio. Returns a NamedTuple with:
+through transformers by the ratio of the per-conductor nominal voltages their
+windings imply (see `_winding_factors`). Returns a NamedTuple with:
   - `s_base`     :: Float64          system VA base
   - `v_base`     :: Dict{String,Float64}  per-bus voltage base (V, line-to-neutral)
   - `z_base`     :: Dict{String,Float64}  per-bus impedance base (Ω)
   - `i_base`     :: Dict{String,Float64}  per-bus current base (A)
   - `y_base`     :: Dict{String,Float64}  per-bus admittance base (S)
+  - `v_base_assumptions` :: Vector{Dict{String,Any}}  windings whose relation to
+    the per-conductor base the case does not determine, and that a base rests on
 """
 function _compute_classic_bases(net::Dict{String,Any}, s_base::Float64)
     buses = keys(get(net, "bus", Dict()))
@@ -82,34 +87,47 @@ function _compute_classic_bases(net::Dict{String,Any}, s_base::Float64)
         end
     end
 
-    # Isolating transformers: zone -> [(neighbor_zone, v_nom_this, v_nom_neighbor)].
-    Edge = Tuple{String,Float64,Float64}
+    # Isolating transformers: zone -> [(neighbor_zone, base ratio, assumptions)].
+    # The ratio is the raw `v_nom` ratio times the ratio of the windings'
+    # factors, so that it is exactly the raw one when the factors are equal.
+    # `assumptions` is empty when the case determines both factors.
+    Edge = @NamedTuple{to::String, ratio::Float64, assumptions::Vector{Dict{String,Any}}}
     xfmr_adj = Dict{String,Vector{Edge}}()
-    function couple!(ba, va, bb, vb)
+    windings = _WindingContext(net)
+    function couple!(subtype, id, (ka, ba, va, fa), (kb, bb, vb, fb))
         (isempty(ba) || isempty(bb)) && return
         za, zb = zone(ba), zone(bb)
         za == zb && return          # both windings in one galvanic zone
-        push!(get!(xfmr_adj, za, Edge[]), (zb, va, vb))
-        push!(get!(xfmr_adj, zb, Edge[]), (za, vb, va))
+        assumptions = Dict{String,Any}[
+            Dict{String,Any}("subtype" => subtype, "id" => String(id), "winding" => k,
+                             "bus" => b, "assumed_factor" => f.k, "reason" => String(f.basis))
+            for (k, b, f) in ((ka, ba, fa), (kb, bb, fb)) if f.assumed]
+        rated = va > 0.0 && vb > 0.0
+        push!(get!(xfmr_adj, za, Edge[]),
+              (to=zb, ratio=rated ? vb / va * (fa.k / fb.k) : 1.0, assumptions=assumptions))
+        push!(get!(xfmr_adj, zb, Edge[]),
+              (to=za, ratio=rated ? va / vb * (fb.k / fa.k) : 1.0, assumptions=assumptions))
         return
     end
     for subtype in TRANSFORMER_SUBTYPES
         subtype in WINDING_LIST_SUBTYPES && continue
         subtype in GALVANIC_CONTINUOUS_SUBTYPES && continue
-        for (_, xfmr) in get(xfmr_dict, subtype, Dict())
+        for (id, xfmr) in get(xfmr_dict, subtype, Dict())
             xfmr isa AbstractDict || continue
-            couple!(String(get(xfmr, "bus_from", "")),
-                    Float64(get(xfmr, "v_nom_from", 1.0)),
-                    String(get(xfmr, "bus_to", "")),
-                    Float64(get(xfmr, "v_nom_to", 1.0)))
+            f_from, f_to = _winding_factors(windings, subtype, xfmr)
+            couple!(subtype, id,
+                    (1, String(get(xfmr, "bus_from", "")), Float64(get(xfmr, "v_nom_from", 1.0)), f_from),
+                    (2, String(get(xfmr, "bus_to", "")), Float64(get(xfmr, "v_nom_to", 1.0)), f_to))
         end
     end
     # n-winding: every other winding is referred to winding 1.
-    for (_, xfmr) in get(xfmr_dict, "n_winding", Dict())
+    for (id, xfmr) in get(xfmr_dict, "n_winding", Dict())
         ws = _nw_windings(xfmr)
         isempty(ws) && continue
+        fs = _winding_factors(windings, "n_winding", xfmr)
         for j in 2:length(ws)
-            couple!(ws[1].bus, ws[1].v_nom, ws[j].bus, ws[j].v_nom)
+            couple!("n_winding", id, (1, ws[1].bus, ws[1].v_nom, fs[1]),
+                    (j, ws[j].bus, ws[j].v_nom, fs[j]))
         end
     end
 
@@ -117,19 +135,35 @@ function _compute_classic_bases(net::Dict{String,Any}, s_base::Float64)
     # unequal ratio keeps its first base: each transformer's `v_nom_*` is
     # scaled by its own side's bus base, so its per-unit ratio simply differs
     # from one and the loop's circulating current is retained.
+    #
+    # An edge that rests on an assumption is held back until no determined edge
+    # reaches a new zone, so it never decides a base that the case establishes.
     zone_base = Dict{String,Float64}()
+    v_base_assumptions = Dict{String,Any}[]
     queue = String[]
+    held = Tuple{String,Edge}[]
     if !isempty(src_bus)
         zone_base[zone(src_bus)] = src_vbase
         push!(queue, zone(src_bus))
     end
-    while !isempty(queue)
+    while !isempty(queue) || !isempty(held)
+        if isempty(queue)
+            z, edge = popfirst!(held)
+            haskey(zone_base, edge.to) && continue
+            zone_base[edge.to] = zone_base[z] * edge.ratio
+            append!(v_base_assumptions, edge.assumptions)
+            push!(queue, edge.to)
+            continue
+        end
         z = popfirst!(queue)
-        for (nz, vref_this, vref_nz) in get(xfmr_adj, z, Edge[])
-            haskey(zone_base, nz) && continue
-            ratio = (vref_this > 0.0 && vref_nz > 0.0) ? vref_nz / vref_this : 1.0
-            zone_base[nz] = zone_base[z] * ratio
-            push!(queue, nz)
+        for edge in get(xfmr_adj, z, Edge[])
+            haskey(zone_base, edge.to) && continue
+            if isempty(edge.assumptions)
+                zone_base[edge.to] = zone_base[z] * edge.ratio
+                push!(queue, edge.to)
+            else
+                push!(held, (z, edge))
+            end
         end
     end
 
@@ -174,5 +208,6 @@ function _compute_classic_bases(net::Dict{String,Any}, s_base::Float64)
     i_dc_base = Dict(b => s_base / dc_base   for b in dc_ids)
 
     (s_base=s_base, v_base=v_base, z_base=z_base, i_base=i_base, y_base=y_base,
-     v_dc_base=v_dc_base, z_dc_base=z_dc_base, i_dc_base=i_dc_base)
+     v_dc_base=v_dc_base, z_dc_base=z_dc_base, i_dc_base=i_dc_base,
+     v_base_assumptions=v_base_assumptions)
 end
