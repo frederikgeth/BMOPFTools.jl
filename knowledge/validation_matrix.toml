@@ -1574,7 +1574,7 @@ testsets = [
 ]
 observable = "net active power over the coils, stored energy, objective"
 unit = "W, Wh, currency"
-threshold = "1e-6 relative; 1e-2 W or Wh absolute where the closed form is zero"
+threshold = "1e-6 relative or, for net power in one period and stored energy, 1e-2 W or Wh absolute, whichever is larger"
 
 [[row.evidence]]
 kind = "opendss"

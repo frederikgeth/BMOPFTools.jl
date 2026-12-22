@@ -75,13 +75,22 @@ isdefined(@__MODULE__, :_dcl_augment) || include("ibr_dc_link_fixture.jl")
     # On three coils a scalar is malformed and supports no range.
     x, _ = _dcl_augment(prime_mover="BATTERY", p_max=6000.0)
     @test (x["p_dc_min"], x["p_dc_max"]) == (0.0, 0.0)
-    # Entries beyond the coils are not limits of this device.
-    x, _ = _dcl_augment(prime_mover="BATTERY", p_min=fill(-1000.0, 4), p_max=fill(2000.0, 4))
-    @test (x["p_dc_min"], x["p_dc_max"]) == (-3000.0, 6000.0)
-    # A p_min that is not a number is no declared limit.
-    x, entry = _dcl_augment(prime_mover="BATTERY", p_min=[NaN, -1.0, -1.0])
-    @test x["p_dc_min"] == 0.0
-    @test entry("p_dc_min").confidence === :heuristic
+    # Three legs and no neutral in the map (earth return) are still three coils.
+    for (pm, lo) in (("BATTERY", -6000.0), ("GENERIC", 0.0))
+        x, _ = _dcl_augment(prime_mover=pm, terminal_map=["a", "b", "c"],
+            p_min=fill(-2000.0, 3), p_max=fill(2000.0, 3))
+        @test (x["p_dc_min"], x["p_dc_max"]) == (lo, 6000.0)
+    end
+    # A p_min that is not a number, or a scalar on three coils, is no limit.
+    for p_min in ([NaN, -1.0, -1.0], -1000.0)
+        x, entry = _dcl_augment(prime_mover="BATTERY", p_min=p_min)
+        @test x["p_dc_min"] == 0.0
+        @test entry("p_dc_min").confidence === :heuristic
+    end
+    # The OPF reads an empty p_min as none, so the charge limit is assumed.
+    x, entry = _dcl_augment(prime_mover="BATTERY", p_min=Float64[])
+    @test x["p_dc_min"] == -15000.0
+    @test entry("p_dc_min").rule == "BATTERY_symmetric_charge"
     # A rating vector that is too short supports no range in either direction.
     x, _ = _dcl_augment(prime_mover="BATTERY", s_max=[5000.0])
     @test (x["p_dc_min"], x["p_dc_max"]) == (0.0, 0.0)
@@ -127,11 +136,11 @@ end
     # The OPF reads an absent floor as zero.
     f = only(hits(prime_mover="BATTERY", p_min=charge))
     @test f.severity == BMOPFTools.WARNING && f.component_id == "x"
-    @test f.detail["p_min"] == charge && f.detail["p_min_declared"] === true
+    @test f.detail["p_min"] == charge
     @test collect(JSON3.read(JSON3.write(f.detail))["p_min"]) == charge
-    # An absent p_min leaves the coils free to absorb.
-    f = only(hits(prime_mover="BATTERY"))
-    @test isempty(f.detail["p_min"]) && f.detail["p_min_declared"] === false
+    # An absent or empty p_min leaves the coils free to absorb.
+    @test isempty(only(hits(prime_mover="BATTERY")).detail["p_min"])
+    @test length(hits(prime_mover="BATTERY", p_min=Float64[])) == 1
     # Boundary: the coils' limits must allow net absorption.
     @test isempty(hits(prime_mover="BATTERY", p_min=zeros(3)))
     @test isempty(hits(prime_mover="BATTERY", p_min=[-1000.0, 1000.0, 0.0]))

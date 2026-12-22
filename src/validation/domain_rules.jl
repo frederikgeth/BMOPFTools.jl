@@ -1333,25 +1333,24 @@ function _check_ibr_capability(net, findings, n_checks)
                 Dict{String,Any}("p_min" => pmin_v)))
         end
 
-        # A battery whose coils may absorb (an absent p_min sets no floor) but
+        # A battery whose coils may absorb (without p_min they have no floor) but
         # whose case leaves out p_dc_min, which the OPF reads as zero: it cannot
         # take net power. A declared p_dc_min is not reported, whatever its
         # value: zero is how a case asks for phase balancing only.
         if get(inv, "prime_mover", nothing) == "BATTERY" &&
            get(inv, "dc_link_coupled", false) === true && !haskey(inv, "dc_bus") &&
            !haskey(inv, "p_dc_min") &&
-           (!haskey(inv, "p_min") || sum(pmin_v; init=0.0) < 0)
+           (isempty(pmin_v) || sum(pmin_v) < 0)
             push!(findings, Finding(WARNING, "W.DOM.IBR_DC_LINK_NO_CHARGE", :domain_rules,
                 :ibr, id,
                 "IBR '$id' is prime_mover=BATTERY with dc_link_coupled=true and its " *
                 "coils may absorb active power " *
-                (haskey(inv, "p_min") ? "(p_min sums to $(sum(pmin_v)) W)" : "(no p_min)") *
+                (isempty(pmin_v) ? "(no p_min)" : "(p_min sums to $(sum(pmin_v)) W)") *
                 ", but p_dc_min is absent, which the OPF reads as 0 W; the battery " *
                 "can move power between phases but cannot charge from the network. " *
                 "Set p_dc_min to the charge limit (a negative number), or run " *
                 "`augment_case`; set it to 0 if no net charging is intended.",
-                Dict{String,Any}("p_min" => pmin_v,
-                                 "p_min_declared" => haskey(inv, "p_min"))))
+                Dict{String,Any}("p_min" => pmin_v)))
         end
     end
 end

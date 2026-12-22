@@ -249,7 +249,8 @@ function _apply_dc_link_bounds!(inv::Dict, inv_id, entries::Vector{TransformEntr
         p_avail = get(inv, "p_avail", nothing)
         from_avail = !is_statcom && p_avail isa Number
         hi = is_statcom ? 0.0 :
-             from_avail ? Float64(p_avail) : _dc_link_net_limit(inv, "p_max", n_phase)
+             from_avail ? Float64(p_avail) :
+             something(_dc_link_net_limit(inv, "p_max", n_phase), 0.0)
         inv["p_dc_max"] = hi
         # The data model defines p_avail for PV; on a battery its meaning is a guess.
         push!(entries, TransformEntry(
@@ -259,12 +260,16 @@ function _apply_dc_link_bounds!(inv::Dict, inv_id, entries::Vector{TransformEntr
     end
 end
 
-# Sum of a per-coil limit over the device's coils. Entries beyond the coils do
-# not count, and a scalar is a per-coil value only on a one-coil device.
+# Sum of a per-coil limit, or `nothing` when the field states none: absent,
+# empty (the OPF reads both as no limit), not a number, or a scalar on a device
+# with more than one coil. The OPF refuses a vector of the wrong length, so the
+# whole vector counts here.
 function _dc_link_net_limit(inv::Dict, field::String, n_phase::Int)
     v = get(inv, field, nothing)
-    v isa Number && n_phase != 1 && return 0.0
-    return sum(first(_ibr_boundvec(v), n_phase); init = 0.0)
+    v isa Number && n_phase != 1 && return nothing
+    limits = _ibr_boundvec(v)
+    net = sum(limits; init = 0.0)
+    return isempty(limits) || isnan(net) ? nothing : net
 end
 
 # The default `p_dc_min` of a coupled battery, as (value, rule, confidence,
@@ -272,16 +277,18 @@ end
 # scalar still has no p_min here; its charge limit is then assumed equal to its
 # discharge limit, as the p_min default does for a vector.
 function _battery_dc_link_lower(inv::Dict, n_phase::Int, p_min_declared::Bool)
-    if haskey(inv, "p_min")
-        net = _dc_link_net_limit(inv, "p_min", n_phase)
-        isnan(net) &&
-            return (0.0, "ibr_dc_link_balance", :heuristic, "p_min is not a number")
+    net = _dc_link_net_limit(inv, "p_min", n_phase)
+    if net !== nothing
         confidence = p_min_declared ? :standard : :heuristic
         return net < 0 ?
             (net, "ibr_dc_link_sum_p_min", confidence, "sum of p_min") :
             (0.0, "ibr_dc_link_balance", confidence, "p_min allows no net absorption")
     end
-    p_max = _dc_link_net_limit(inv, "p_max", n_phase)
+    # An unusable p_min is not replaced by an assumption about the charge limit.
+    p_min = get(inv, "p_min", nothing)
+    p_min === nothing || p_min == [] ||
+        return (0.0, "ibr_dc_link_balance", :heuristic, "p_min is not usable")
+    p_max = something(_dc_link_net_limit(inv, "p_max", n_phase), 0.0)
     return p_max > 0 ?
         (-p_max, "BATTERY_symmetric_charge", :heuristic,
          "battery charge limit assumed equal to discharge limit") :

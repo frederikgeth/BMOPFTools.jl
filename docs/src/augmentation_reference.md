@@ -672,7 +672,7 @@ the data model defines for `PV`. An absent `p_dc_min` depends on `prime_mover`:
 | `PV`, `GENERIC` and any other value except `BATTERY` | 0 | `ibr_dc_link_balance`, `:standard` |
 | `BATTERY`, `p_min` with a negative sum | the sum of `p_min` | `ibr_dc_link_sum_p_min`, `:standard` when `p_min` was in the case and `:heuristic` when this call filled it |
 | `BATTERY`, `p_min` with a sum of zero or more | 0 | `ibr_dc_link_balance`, confidence as in the row above |
-| `BATTERY` with one coil, a positive scalar `p_max` and no `p_min` | `-p_max` | `BATTERY_symmetric_charge`, `:heuristic` |
+| `BATTERY` whose `p_min` is still absent or empty, `p_max` with a positive sum (a scalar `p_max` counts on one coil only) | minus the sum of `p_max` | `BATTERY_symmetric_charge`, `:heuristic` |
 | `BATTERY`, otherwise | 0 | `ibr_dc_link_balance`, `:heuristic` |
 
 A battery can then charge as well as move power between phases: three 5 kVA

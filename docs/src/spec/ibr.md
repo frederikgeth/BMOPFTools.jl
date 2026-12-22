@@ -410,8 +410,8 @@ voltage-source converter with no active-power source. It is an IBR with
 it is the same converter as any other grid-tied inverter. The OPF builder does
 not read the prime mover. Validation checks that it is one of the allowed
 values (`W.SPEC.INV_PRIME_MOVER`) and warns when a `PV` unit has a negative
-`p_min` (`W.DOM.INV_PV_ABSORBS`) or a coupled `BATTERY` has no
-`p_dc_min` (`W.DOM.IBR_DC_LINK_NO_CHARGE`). Augmentation fills missing bounds from it:
+`p_min` (`W.DOM.INV_PV_ABSORBS`) or a coupled `BATTERY`
+whose coils may absorb has no `p_dc_min` (`W.DOM.IBR_DC_LINK_NO_CHARGE`). Augmentation fills missing bounds from it:
 an absent `p_min` becomes zero for `PV`, and $-$`p_max` for `BATTERY` when
 `p_max` is given. For a STATCOM:
 
