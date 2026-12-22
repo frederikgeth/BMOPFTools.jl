@@ -17,7 +17,7 @@ const _BARE_NODE = Dict("a" => "1", "b" => "2", "c" => "3", "n" => "4", "n_ref" 
 const BARE_CURRENT_RTOL = 1e-9
 
 _bare_deck(name; buses="hv mv lv", neutral="") = replace(
-    read(joinpath(_BARE_DIR, "$name.dss"), String),
+    read(joinpath(_BARE_DIR, name), String),
     "buses=[hv mv lv]" => "buses=[$buses]",
     "ppm_antifloat=0\n" => "ppm_antifloat=0\n$neutral")
 
@@ -60,8 +60,8 @@ end
 @testset "n_winding with bare bus names against OpenDSS" begin
     star = ["a", "b", "c", "n_ref"]; delta = ["a", "b", "c"]
     for (name, tertiary, explicit) in (
-            ("wye_wye_delta", delta, "hv.1.2.3.0 mv.1.2.3.0 lv"),
-            ("wye_wye_wye", star, "hv.1.2.3.0 mv.1.2.3.0 lv.1.2.3.0"))
+            ("wye_wye_delta.dss", delta, "hv.1.2.3.0 mv.1.2.3.0 lv"),
+            ("wye_wye_wye.dss", star, "hv.1.2.3.0 mv.1.2.3.0 lv.1.2.3.0"))
         @testset "$name" begin
             bare = _bare_case(_bare_deck(name))
             variants = (
@@ -147,7 +147,7 @@ end
             ("MV neutral earthed through rneut", "hv mv.1.2.3.4 lv", "~ wdg=2 rneut=1 xneut=0.5\n",
              "mv.4", [star, wired, delta]))
         @testset "$label" begin
-            case = _bare_case(_bare_deck("wye_wye_delta"; buses, neutral))
+            case = _bare_case(_bare_deck("wye_wye_delta.dss"; buses, neutral))
             @test _bare_maps(case.net) == maps
             bus = first(split(node, '.'))
             @test !("n" in get(case.net["bus"][bus], "perfectly_grounded_terminals", String[]))
@@ -164,7 +164,7 @@ end
 
     # Four windings, bare bus names, with all six pairwise reactances given.
     @testset "four windings" begin
-        deck = replace(_bare_deck("wye_wye_wye"; buses="hv mv lv tv"),
+        deck = replace(_bare_deck("wye_wye_wye.dss"; buses="hv mv lv tv"),
             "windings=3" => "windings=4", "conns=[wye wye wye]" => "conns=[wye wye wye wye]",
             "kvs=[12.47 4.16 0.48]" => "kvs=[12.47 4.16 0.48 2.4]",
             "kvas=[1000 1000 1000]" => "kvas=[1000 1000 1000 1000]",
