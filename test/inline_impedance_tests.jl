@@ -212,5 +212,15 @@ end
     @test read_matrix("G_1_1" => 1.0, "G_0_2" => 5.0) == [1.0 0.0; 0.0 0.0]
     @test read_matrix("G_0_0" => 5.0) === nothing
     # An index beyond the integer range is an error, not a wrapped-around size.
-    @test_throws OverflowError read_matrix("G_1_99999999999999999999" => 1.0)
+    huge = "99999999999999999999"
+    @test_throws OverflowError read_matrix("G_1_$huge" => 1.0)
+    @test_throws OverflowError read_matrix("G_$(huge)_1" => 1.0)
+    # A key that is not a matrix key is ignored, however long its digits are.
+    for key in ("G_$huge", "G_$(huge)_", "G_$(huge)_x", "G_1_$(huge)x", "G_$(huge)_1_1")
+        @test read_matrix("G_1_1" => 1.0, key => 5.0) == [1.0;;]
+    end
+    # The limit itself: the largest Int parses, one more does not.
+    limit = string(typemax(Int))
+    @test BMOPFTools._matrix_key_indices("G_1_$limit", "G_") == (1, typemax(Int), true)
+    @test_throws OverflowError BMOPFTools._matrix_key_indices("G_1_$(big(typemax(Int)) + 1)", "G_")
 end

@@ -535,16 +535,21 @@ function _matrix_key_indices(k::String, prefix::String)
     (p == 0 || p > ncodeunits(k) || codeunit(k, p) != UInt8('_')) && return none
     j, p, canonical_j = _read_index(k, p + 1)
     p == ncodeunits(k) + 1 || return none
+    # Only now is `k` known to be a matrix key: a long digit run in any other
+    # key is not an error.
+    (i < 0 || j < 0) && throw(OverflowError("matrix index out of range in key $(repr(k))"))
     (i, j, canonical_i && canonical_j)
 end
 
-# The decimal integer that starts at byte `start` of `k`, the position after
-# it (0 if there is no digit), and whether it has no leading zero.
+# The decimal integer that starts at byte `start` of `k` (-1 if it does not fit
+# an `Int`), the position after it (0 if there is no digit), and whether it has
+# no leading zero.
 function _read_index(k::String, start::Int)
     value = 0
     p = start
     while p <= ncodeunits(k) && UInt8('0') <= codeunit(k, p) <= UInt8('9')
-        value = Base.checked_add(Base.checked_mul(value, 10), Int(codeunit(k, p) - UInt8('0')))
+        digit = Int(codeunit(k, p) - UInt8('0'))
+        value = value < 0 || value > (typemax(Int) - digit) ÷ 10 ? -1 : 10 * value + digit
         p += 1
     end
     p == start && return (0, 0, false)
