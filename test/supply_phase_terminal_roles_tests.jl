@@ -31,7 +31,7 @@ function _declared_neutral_witness(; phases=["1", "2", "3"], neutral="4", conven
     net
 end
 
-_codes(net) = [f.code for f in analyze(net).findings]
+_supply_codes(net) = [f.code for f in analyze(net).findings]
 const _EXCEEDS = "W.PROV.PHASE_COUNT_EXCEEDS_SUPPLY"
 
 @testset "Supply phase counts use resolved terminal roles" begin
@@ -59,7 +59,7 @@ const _EXCEEDS = "W.PROV.PHASE_COUNT_EXCEEDS_SUPPLY"
         vs = net["voltage_source"]["grid"]
         vs["terminal_map"] = ["1", "4"]
         vs["v_magnitude"] = [7621.0, 0.0]; vs["v_angle"] = [0.0, 0.0]
-        codes = _codes(parse(net))
+        codes = _supply_codes(parse(net))
         @test !(_EXCEEDS in codes)
         # The neutral angle is not a second phase of a zero-sequence profile.
         @test !("W.PROV.SOURCE_ZERO_SEQUENCE" in codes)
@@ -79,25 +79,25 @@ const _EXCEEDS = "W.PROV.PHASE_COUNT_EXCEEDS_SUPPLY"
         # A real zero-sequence source profile is still flagged.
         net = _declared_neutral_witness()
         net["voltage_source"]["grid"]["v_angle"] = [0.0, 0.0, 0.0]
-        @test "W.PROV.SOURCE_ZERO_SEQUENCE" in _codes(parse(net))
+        @test "W.PROV.SOURCE_ZERO_SEQUENCE" in _supply_codes(parse(net))
     end
 
     @testset "Role resolution boundaries" begin
         # Naming-convention fallback is unchanged.
-        @test !(_EXCEEDS in _codes(parse(_declared_neutral_witness(
+        @test !(_EXCEEDS in _supply_codes(parse(_declared_neutral_witness(
             phases=["a", "b", "c"], neutral="n", conventions=false))))
         # Earth-role labels are returns too.
         net = _declared_neutral_witness()
         net["terminal_conventions"]["neutral"] = String[]
         net["terminal_conventions"]["earth"] = ["4"]
-        @test !(_EXCEEDS in _codes(parse(net)))
+        @test !(_EXCEEDS in _supply_codes(parse(net)))
         # A label declared both phase and neutral, or unclassified, is counted.
         net = _declared_neutral_witness()
         push!(net["terminal_conventions"]["phase"], "4")
-        @test _EXCEEDS in _codes(parse(net))
+        @test _EXCEEDS in _supply_codes(parse(net))
         net = _declared_neutral_witness()
         net["terminal_conventions"]["neutral"] = String[]
-        @test _EXCEEDS in _codes(parse(net))
+        @test _EXCEEDS in _supply_codes(parse(net))
         # A malformed declaration uses the previous naming fallback without throwing.
         net = parse(_declared_neutral_witness())
         net["terminal_conventions"] = Dict{String,Any}("neutral" => "4")
@@ -112,7 +112,7 @@ const _EXCEEDS = "W.PROV.PHASE_COUNT_EXCEEDS_SUPPLY"
         write_bmopf(net, path)
         roundtrip = BMOPFTools.parse_bmopf(path)
         @test roundtrip["terminal_conventions"]["neutral"] == ["4"]
-        @test !(_EXCEEDS in _codes(roundtrip))
+        @test !(_EXCEEDS in _supply_codes(roundtrip))
         net = _declared_neutral_witness(phases=["1"])
         for b in values(net["bus"])
             b["terminal_names"] = ["1", "2", "3", "4"]
