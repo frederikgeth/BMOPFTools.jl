@@ -18,6 +18,16 @@ steepest law in the deck, by three times as much.
 """
 const LOAD_MODEL_POWER_RTOL = 3 * ORACLE_PF_RTOL
 
+"""
+A ZIPV load at 0.6 pu with a cutoff of 0.8 pu. OpenDSS switches such a load off
+through a smooth step at the cutoff, so it draws a residue and not exactly zero:
+at most this fraction of its nominal power counts as disconnected. The imported
+load has no cutoff and draws at least the constant-power fraction of its ZIPV
+array, which is 0.5.
+"""
+const ZIPV_DISCONNECTED_FRACTION = 0.01
+const ZIPV_CONSTANT_POWER_FRACTION = 0.5
+
 function _write_load_model_deck(dir, deck, spelling, source_pu)
     path = joinpath(dir, "case.dss")
     write(path, replace(read(deck, String),
@@ -97,6 +107,42 @@ end
         end
     end
 
+    # OpenDSS scales P with a load shape, and Q too except for models 6 and 7.
+    # The shape's Q multipliers differ from its P multipliers in the second case.
+    @testset "$spelling under a daily shape $shape" for
+            spelling in ("model=1", "model=3", "model=6", "model=7"),
+            shape in ("mult=(0.5 0.7)", "mult=(0.5 0.7) qmult=(0.25 0.3)")
+        mktempdir() do dir
+            path = _write_load_model_deck(dir, deck, spelling * " daily=s", 0.97)
+            write(path, replace(read(path, String),
+                "New Line.l " => "New LoadShape.s npts=2 interval=1 $shape\nNew Line.l "))
+            net = from_dss(path)
+            @test !("model" in net["_meta"]["powerio_source_mapping"]["unmapped_fields"])
+            text, _ = to_dss(net; allow_unverified_ratings=true)
+            exported = joinpath(dir, "exported.dss")
+            write(exported, text)
+            daily_powers(file) = begin
+                _ods_volts(file)
+                OpenDSSDirect.dss("Set mode=daily stepsize=1h number=1")
+                map(1:2) do _
+                    OpenDSSDirect.dss("Solve")
+                    _ods_require_converged("a daily step of $(basename(file))")
+                    Dict(id => _ods_load_power_W(id) for id in keys(net["load"]))
+                end
+            end
+            source, returned = daily_powers(path), daily_powers(exported)
+            for step in 1:2
+                snapshot = get_snapshot(net, step)
+                res = solve_pf(snapshot; optimizer=Ipopt.Optimizer)
+                _compare_load_powers(snapshot, res, source[step])
+                for (id, power) in source[step]
+                    @test real(returned[step][id]) ≈ real(power) rtol=LOAD_MODEL_POWER_RTOL
+                    @test imag(returned[step][id]) ≈ imag(power) rtol=LOAD_MODEL_POWER_RTOL
+                end
+            end
+        end
+    end
+
     @testset "constant power is rejected for load model 7" begin
         mktempdir() do dir
             path = _write_load_model_deck(dir, deck, "model=7", 0.97)
@@ -121,8 +167,8 @@ end
             res = solve_pf(net; optimizer=Ipopt.Optimizer)
             for (id, load) in net["load"]
                 nominal = sum(load["p_nom"])
-                @test abs(_ods_load_power_W(id)) < 0.01 * nominal
-                @test real(_bmopf_load_power_W(res, id)) > 0.5 * nominal
+                @test abs(_ods_load_power_W(id)) < ZIPV_DISCONNECTED_FRACTION * nominal
+                @test real(_bmopf_load_power_W(res, id)) > ZIPV_CONSTANT_POWER_FRACTION * nominal
             end
             mapping = net["_meta"]["powerio_source_mapping"]
             @test issubset(["model", "zipv"], mapping["blocking_unmapped_fields"])

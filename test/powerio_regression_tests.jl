@@ -232,6 +232,14 @@ end
         end
     end
 
+    @testset "ZIPV on a load that is not model 8 has no effect" begin
+        for spelling in ("$zipv", "model=2 $zipv", "model=7 $zipv")
+            net = import_model(spelling)
+            @test record(net, "zipv")["mapped_scopes"] == scopes
+            @test !("zipv" in net["_meta"]["powerio_source_mapping"]["unmapped_fields"])
+        end
+    end
+
     # Law comparison on hand-written records: (OpenDSS model, BMOPF load, same law?)
     nominal = Dict{String,Any}("p_nom" => [1.0], "q_nom" => [1.0], "v_nom" => [230.0])
     zip(a, b) = Dict("model" => "zip", "alpha_z" => [a[1]], "alpha_i" => [a[2]], "alpha_p" => [a[3]],
@@ -254,6 +262,15 @@ end
             (item(9), Dict("model" => "constant_power"), false),
             (item(4), expo(1.0, 2.0), false))   # no typed exponents to compare with
         @test BMOPFTools._reproduces_dss_load_model(source, merge(nominal, load)) == same
+    end
+
+    # A load shape on the Q of a model-6 or model-7 load is not the source load.
+    for (model, same) in (1 => true, 3 => true, 6 => false, 7 => false)
+        law = model in (1, 6) ? zip(P, P) : zip(P, Z)
+        shaped(params...) = merge(nominal, law,
+            Dict("time_series" => Dict{String,Any}(p => "s" for p in params)))
+        @test BMOPFTools._reproduces_dss_load_model(item(model), shaped("p_nom", "q_nom")) == same
+        @test BMOPFTools._reproduces_dss_load_model(item(model), shaped("p_nom"))
     end
 
     # The repair leaves a load alone once PowerIO emits the law itself, and

@@ -613,9 +613,7 @@ end
 
 # OpenDSS load models whose law the model number fixes, as exponents of the coil
 # voltage in per unit of the load's kV: P ∝ |v|^γ_p and Q ∝ |v|^γ_q, inside the
-# vminpu/vmaxpu band. In OpenDSS, models 6 and 7 differ from 1 and 3 only in
-# that a load shape or LoadMult does not scale their Q; an imported snapshot
-# applies neither. Checked against OpenDSS off nominal voltage in
+# vminpu/vmaxpu band. Checked against OpenDSS off nominal voltage in
 # test/dss_load_models_opendss_tests.jl.
 const _DSS_LOAD_MODEL_EXPONENTS = Dict(
     1 => (0, 0),   # constant P and Q
@@ -625,6 +623,15 @@ const _DSS_LOAD_MODEL_EXPONENTS = Dict(
     6 => (0, 0),   # constant P, fixed Q
     7 => (0, 2),   # constant P, fixed-impedance Q
 )
+
+# In OpenDSS, models 6 and 7 differ from 1 and 3 only in that a load shape or
+# LoadMult scales their P and leaves their Q alone.
+_dss_load_has_fixed_q(item) = _powerio_float(_powerio_extra(item, "model")) in (6, 7)
+
+function _load_shape_scales_q(load)
+    series = get(load, "time_series", nothing)
+    series isa AbstractDict && haskey(series, "q_nom")
+end
 
 """
 The seven numbers of an OpenDSS `ZIPV` array, or `nothing` if it cannot be read:
@@ -680,15 +687,34 @@ end
 Whether the converted `load` has the law of the OpenDSS load `item`, as that law
 is inside the `vminpu`/`vmaxpu` band. The change of law outside the band is not
 part of the comparison. A `ZIPV` cutoff voltage is: a load that has one is never
-reproduced, even if the cutoff lies below `vminpu`.
+reproduced, even if the cutoff lies below `vminpu`. So is a load shape on the
+reactive power of a load whose model keeps it fixed.
 """
 function _reproduces_dss_load_model(item, load)
     _load_has_aligned_nominals(load) || return false
+    _dss_load_has_fixed_q(item) && _load_shape_scales_q(load) && return false
     all(eachindex(load["p_nom"])) do k
         laws = _dss_load_laws(item, k)
         laws !== nothing && laws[1] == _bmopf_component_law(load, :p, k) &&
             laws[2] == _bmopf_component_law(load, :q, k)
     end
+end
+
+# PowerIO (checked with 0.12.7) applies a load shape to P and Q of every load.
+# OpenDSS does not apply it to Q for models 6 and 7, with or without a `qmult`.
+function _restore_dss_fixed_reactive_power!(net, dn, repairs)
+    for item in dn.data.loads
+        _dss_load_has_fixed_q(item) || continue
+        name = lowercase(string(item.name))
+        load = get(get(net, "load", Dict()), name, nothing)
+        load isa AbstractDict && _load_shape_scales_q(load) || continue
+        removed = pop!(load["time_series"], "q_nom")
+        isempty(load["time_series"]) && delete!(load, "time_series")
+        push!(repairs, Dict{String,Any}("component" => "load.$name",
+            "rule" => "dss_load_shape_leaves_fixed_reactive_power",
+            "removed_q_nom_series" => removed))
+    end
+    net
 end
 
 # PowerIO (checked with 0.12.7) emits OpenDSS load model 7 as constant power.
@@ -722,6 +748,7 @@ end
 # resistance (#356) from PowerIO's public IR. Neither changes BMOPF JSON intake.
 function _restore_dss_intake_fidelity!(net, dn)
     repairs = Dict{String,Any}[]
+    _restore_dss_fixed_reactive_power!(net, dn, repairs)
     _restore_dss_load_model_7!(net, dn, repairs)
     for item in dn.data.loads
         _powerio_float(_powerio_extra(item, "model")) == 4.0 || continue
@@ -894,8 +921,9 @@ function _powerio_bmopf_field_mapping(dn, net; diagnostics=nothing,
                 key = field == "cvrwatts" ? "gamma_p" : "gamma_q"
                 all(==(_powerio_float(_powerio_extra(item, field))), get(converted, key, [])) || continue
             else
-                # Only model 8 reads ZIPV.
-                _powerio_float(_powerio_extra(item, "model")) == 8 &&
+                # Only model 8 reads ZIPV; on any other load it has no effect,
+                # so nothing is lost.
+                _powerio_float(_powerio_extra(item, "model")) != 8 ||
                     _reproduces_dss_load_model(item, converted) || continue
             end
             push!(scopes, _powerio_scope("load", name))
