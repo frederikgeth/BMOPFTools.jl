@@ -147,11 +147,16 @@ end
         @test only(values(red["line"]))["length"] == total
         entry = only(e for e in red["_simplification_log"] if e["code"] == "LINES_MERGED")
         @test entry["detail"]["new_length"] == total
+        @test entry["detail"]["segment_lengths"] == Dict("l1" => len1, "l2" => len2)
         y = ybus_passive(red)
         @test length(y.nodes) == 2
         idx = [y.index[("e", t)] for t in ("1", "n")]
         @test isapprox(Matrix(y.Y)[idx, idx], inv(total * z); rtol=RTOL_IDENTITY)
     end
+    # A chain of three: 1 m + 1 m + 10 m.
+    net = case(nothing, nothing)
+    net["bus"]["f"] = _bus(); net["line"]["l3"] = seg("e", "f", 10.0); net["load"]["ld"]["bus"] = "f"
+    @test only(values(merge_series_lines(net)["line"]))["length"] == 12.0
 end
 
 # An inline line's matrices are section totals and its `length` is descriptive,
@@ -168,7 +173,11 @@ end
         net
     end
     for (len1, len2, total) in ((nothing, nothing, nothing), (nothing, 10.0, nothing), (10.0, nothing, nothing), (4.0, 6.0, 10.0))
-        l = only(values(merge_series_lines(case(len1, len2))["line"]))
+        red = merge_series_lines(case(len1, len2))
+        l = only(values(red["line"]))
+        detail = only(e for e in red["_simplification_log"] if e["code"] == "LINES_MERGED")["detail"]
+        @test detail["new_length"] == total
+        @test detail["segment_lengths"] == Dict("l1" => len1, "l2" => len2)
         @test get(l, "length", nothing) == total
         @test (l["R_series_1_1"], l["X_series_1_1"]) == (1.0, 0.5)
     end

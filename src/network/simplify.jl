@@ -654,6 +654,8 @@ function _merge_series_pair!(net, bus_id, d, s, series_merge_policy)
     # stays unknown. With a linecode it scales the impedance: read it as the
     # model does.
     undeclared = d.inline_sum !== nothing && !(haskey(l1, "length") && haskey(l2, "length"))
+    segment_lengths = Dict{String,Any}(id => get(l, "length", nothing)
+                                       for (id, l) in ((d.l1_id, l1), (d.l2_id, l2)))
     len2 = undeclared ? nothing : _line_length_m(l2)
     new_length = undeclared ? nothing : _line_length_m(l1) + len2
 
@@ -719,6 +721,7 @@ function _merge_series_pair!(net, bus_id, d, s, series_merge_policy)
         "Merged line $(d.l2_id) ($(len2) m) into $(d.l1_id) at pass-through bus $bus_id; " *
         "new length $(new_length) m.",
         detail=Dict("absorbed_line" => d.l2_id, "removed_bus" => bus_id,
+                    "segment_lengths" => segment_lengths,   # as declared; nothing if absent
                     "new_length" => new_length))
     # l1 changed (endpoints, maps, length, limits), so both its ends re-decide.
     Tuple(b for b in (d.A, d.C) if b isa AbstractString)
@@ -1155,9 +1158,10 @@ merges; `:off` disables series merging. Set `allow_drop_bus_constraints=true`
 in approximate mode to permit removal of intermediate bus bounds separately.
 Segment apparent-power and angle limits remain blockers in every enabled mode.
 
-Lengths add, and a linecode line without a `length` counts as 1 m, as in the
-rest of the package. Inline-impedance lines add their matrices; the merged line
-has a `length` only when both segments declare one.
+Lengths add, and a linecode line without a `length` counts as 1 m, as
+in `ybus_passive` and the OPF. Inline-impedance lines add their matrices; the merged line
+has a `length` only when both segments declare one. The log entry keeps both
+declared lengths (`segment_lengths`).
 
 Successful merges record `_merged_from` on the surviving line and emit
 `LINES_MERGED` (info). The merged series-only corridor's `i_max` is the

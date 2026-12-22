@@ -75,7 +75,7 @@ violating, or as unassessable, on a conductor the engine never bounded.
 | Very low impedance | Built as given | `W.DOM.LINE_LOW_IMPEDANCE`, `W.INT.LOW_IMPEDANCE_LINE` | `runtests.jl` |
 | Shunt entries absent | No Π shunt, and no to-end current limit | – | – |
 | Shunt entries zero | No shunt current; the to-end current limit is still stamped, and is redundant | – | – |
-| `length` absent | Read as 1 m | – | – |
+| `length` absent | Read as 1 m | – | `simplify_tests.jl` |
 | `length` negative | The OPF build refuses the line | `E.DOM.NEGATIVE_VALUE` | `finding_coverage_domain_tests.jl` |
 | Both a linecode and inline matrices, or neither | Inline matrices win; ratings still fall back to the linecode | `E.INT.LINE_IMPEDANCE_SOURCE` | `inline_impedance_tests.jl` |
 | Matrix dimension differs from the terminal maps | The OPF build refuses the line | `E.INT.LINE_DIM_MISMATCH` | `connection_map_tests.jl` |
