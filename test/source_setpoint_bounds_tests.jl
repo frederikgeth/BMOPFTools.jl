@@ -47,9 +47,12 @@ _ssb_orders(v) = length(v) <= 1 ? [collect(v)] :
         # A scalar still applies to every phase terminal.
         net = _ssb_net(_ssb_bus(abcn; v_min=231.0), source)
         @test _ssb_terminals(_ssb_oob(net)) == ["a", "b", "c"]
-        # 230 V is mid-band in [200, 260]; the neutral's 0 V is not "near v_min".
-        net = _ssb_net(_ssb_bus(abcn; v_min=fill(200.0, 3), v_max=fill(260.0, 3)), source)
-        @test isempty(_ssb_near(net))
+        # 230 V is mid-band in [200, 260]; the neutral's 0 V is not "near v_min",
+        # also when the source lists its neutral first.
+        for s in (source, _ssb_source(("n", "a", "b", "c"), (0, 230, 230, 230)))
+            net = _ssb_net(_ssb_bus(abcn; v_min=fill(200.0, 3), v_max=fill(260.0, 3)), s)
+            @test isempty(_ssb_near(net))
+        end
     end
 
     @testset "neutral found from its role, not its name or position" begin
@@ -65,6 +68,16 @@ _ssb_orders(v) = length(v) <= 1 ? [collect(v)] :
         net["terminal_conventions"] = Dict{String,Any}(
             "phase" => ["a", "b"], "neutral" => ["n"], "earth" => ["pe"])
         @test _ssb_terminals(_ssb_oob(net)) == ["b"]
+        # The `neutral_terminal` field of a bus names its neutral as well.
+        net = _ssb_net(_ssb_bus(("1", "2", "4"); neutral_terminal="4", v_min=[216.0, 231.0]),
+                       _ssb_source(("4", "2", "1"), (0, 230, 230)))
+        @test _ssb_terminals(_ssb_oob(net)) == ["2"]
+        # A second neutral-role terminal has its own entry in a bound vector, as
+        # in the OPF build; a scalar phase limit does not reach it.
+        two = ("a", "b", "n", "N")
+        source = _ssb_source(two, (230, 230, 0, 0))
+        @test _ssb_terminals(_ssb_oob(_ssb_net(_ssb_bus(two; v_min=[216.0, 216.0, 1.0]), source))) == ["N"]
+        @test isempty(_ssb_oob(_ssb_net(_ssb_bus(two; v_min=216.0), source)))
     end
 
     @testset "source map order does not matter" begin
@@ -127,6 +140,15 @@ _ssb_orders(v) = length(v) <= 1 ? [collect(v)] :
         @test reasons(_ssb_net(bus, _ssb_source(("a", "z"), (230, 230)))) == ["terminal_not_on_bus"]
         @test reasons(_ssb_net(bus, _ssb_source(("a",), (230, 230)))) ==
               ["v_magnitude_longer_than_terminal_map"]
+        @test reasons(_ssb_net(bus, _ssb_source(abcn, (230,)))) ==
+              ["v_magnitude_shorter_than_terminal_map"]
+        @test reasons(_ssb_net(bus, _ssb_source(("a", "n"), (NaN, 0)))) == ["v_magnitude_not_finite"]
+        @test reasons(_ssb_net(bus, _ssb_source(("a",), (230,); bus="gone"))) == ["unknown_bus"]
+        @test reasons(_ssb_net(_ssb_bus(abcn; v_max=["x", "y", "z"]), good)) == ["v_max_not_numeric"]
+        # An omitted trailing neutral needs no setpoint.
+        @test isempty(reasons(_ssb_net(bus, _ssb_source(abcn, (240, 240, 240)))))
+        source = _ssb_source(("a",), (230,)); delete!(source, "v_magnitude")
+        @test reasons(_ssb_net(bus, source)) == ["v_magnitude_missing"]
         source = _ssb_source(("a",), (230,)); delete!(source, "terminal_map")
         @test reasons(_ssb_net(bus, source)) == ["terminal_map_missing_or_malformed"]
 

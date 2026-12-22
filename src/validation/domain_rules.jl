@@ -652,8 +652,9 @@ Warn when a voltage source's fixed `v_magnitude` sits within
 `source_v_margin_frac` of the (v_max − v_min) band from either bound, on the
 source bus or on a same-voltage-base neighbor (reachable via lines/switches;
 transformers change the base and are not crossed). A fixed source voltage hard
-against a phase bound leaves the OPF no headroom and is a common cause of
-infeasibility. Setpoints and bounds are matched by terminal label, through the
+against a neighbor's phase bound leaves the OPF little headroom there. On the
+source bus itself the OPF does not enforce the bound at the terminals the source
+fixes. Setpoints and bounds are matched by terminal label, through the
 branch's terminal maps for a neighbor; neutral terminals are not compared.
 """
 function _check_source_voltage_margin(net, findings, thresh, n_checks)
@@ -669,13 +670,16 @@ function _check_source_voltage_margin(net, findings, thresh, n_checks)
 
     # Same-base adjacency: lines and switches preserve the voltage base. Each
     # entry keeps the branch's conductor pairs (near terminal, far terminal),
-    # because the two ends may name or order their terminals differently.
+    # because the two ends may name or order their terminals differently. Only
+    # branches at a source bus are needed.
+    source_buses = Set(get(vs, "bus", "") for (_, vs) in sources if vs isa Dict)
     adj = Dict{String,Vector{Tuple{String,Vector{Tuple{String,String}}}}}()
     for key in ("line", "switch")
         for (_, br) in get(net, key, Dict())
             br isa Dict || continue
             bf = get(br, "bus_from", ""); bt = get(br, "bus_to", "")
             (isempty(bf) || isempty(bt)) && continue
+            (bf in source_buses || bt in source_buses) || continue
             pairs = collect(zip(_terminal_list(get(br, "terminal_map_from", nothing)),
                                 _terminal_list(get(br, "terminal_map_to", nothing))))
             push!(get!(adj, bf, []), (bt, pairs))
@@ -721,6 +725,9 @@ function _check_source_voltage_margin(net, findings, thresh, n_checks)
                 if near_lo || near_hi
                     side = near_lo ? "lower" : "upper"
                     bound = near_lo ? lo : hi
+                    consequence = bid == src_bus ?
+                        "the source fixes this terminal at the edge of its declared band" :
+                        "little OPF headroom; risk of infeasibility"
                     where = bid == src_bus ? "its bus '$bid'" :
                             "neighbor bus '$bid'"
                     push!(findings, Finding(WARNING, "W.DOM.SOURCE_V_NEAR_BOUND",
@@ -728,8 +735,7 @@ function _check_source_voltage_margin(net, findings, thresh, n_checks)
                         "Voltage source '$sid' magnitude $(round(v, digits=1)) V " *
                         "(terminal '$terminal') is within $(round(margin_frac*100, digits=1)) % " *
                         "of the $side voltage bound " *
-                        "$(round(bound, digits=1)) V on $where — little OPF " *
-                        "headroom; risk of infeasibility.",
+                        "$(round(bound, digits=1)) V on $where — $consequence.",
                         Dict{String,Any}("v_magnitude" => v, "bus" => bid,
                             "terminal" => terminal, "phase" => k,
                             "side" => side, "bound" => bound,

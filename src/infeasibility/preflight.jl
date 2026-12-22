@@ -186,7 +186,11 @@ function _check_source_setpoints(net::Dict{String,Any},
         bid = get(vs, "bus", nothing)
         bid isa AbstractString || continue
         bus = get(get(net, "bus", Dict()), bid, nothing)
-        bus isa Dict || continue
+        if !(bus isa Dict)
+            push!(unassessed, Dict{String,Any}("source" => sid, "bus" => bid,
+                                               "reason" => "unknown_bus"))
+            continue
+        end
         get(bus, "v_min", nothing) === nothing && get(bus, "v_max", nothing) === nothing && continue
 
         rows, reasons = _source_phase_setpoints(vs, bus, roles)
@@ -198,7 +202,6 @@ function _check_source_setpoints(net::Dict{String,Any},
         end
 
         for (phase, terminal, vm) in rows
-            isfinite(vm) || continue
             lb = get(lower, terminal, nothing)
             ub = get(upper, terminal, nothing)
             lo_viol = lb !== nothing && vm < lb
@@ -213,8 +216,8 @@ function _check_source_setpoints(net::Dict{String,Any},
                 :preflight, :voltage_source, sid,
                 "Voltage source '$sid' fixes terminal '$terminal' of bus '$bid' at " *
                 "$(round(vm; digits=2)) V to earth, which is $bound. The OPF does not " *
-                "apply the bus bound at a terminal the source fixes, so every " *
-                "solution is outside the declared band there. Correct the setpoint " *
+                "enforce a bus bound at a terminal the source fixes, so no " *
+                "solution can meet the declared band there. Correct the setpoint " *
                 "or the bound.",
                 copy(evidence)))
         end

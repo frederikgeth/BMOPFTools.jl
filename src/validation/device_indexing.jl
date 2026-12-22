@@ -209,19 +209,22 @@ end
 
 The `field` (`"v_min"` or `"v_max"`) entry of each phase terminal of `bus`, as a
 `Dict` from terminal label to value. `values` is empty when the field is absent.
-A scalar applies to every phase terminal. A vector whose length is not the
-phase count, which the OPF build refuses and `W.INT.DIM_MISMATCH` reports,
-cannot be assigned to terminals: `values` is then empty and `reason` says why.
+A scalar, which the OPF build refuses, is read as applying to every phase
+terminal. A vector whose length is not the phase count cannot be assigned to
+terminals: `values` is then empty and `reason` says why.
 """
 function _bus_phase_limit(bus, roles, field)
     v = get(bus, field, nothing)
     none = Dict{String,Float64}()
     v === nothing && return none, nothing
     phases = _sequence_phase_terminals(roles, bus)
-    _index_number(v) && return Dict(t => Float64(v) for t in phases), nothing
-    _index_numbers(v) || return none, "$(field)_not_numeric"
+    # A second neutral-role terminal has a vector entry, as in the OPF builder,
+    # but a scalar phase limit says nothing about it.
+    _index_number(v) && !isnan(v) &&
+        return Dict{String,Float64}(t => Float64(v) for t in phases if !(t in roles.neutral)), nothing
+    _index_numbers(v) && !any(isnan, v) || return none, "$(field)_not_numeric"
     length(v) == length(phases) || return none, "$(field)_length_mismatch"
-    return Dict(t => Float64(x) for (t, x) in zip(phases, v)), nothing
+    return Dict{String,Float64}(t => Float64(x) for (t, x) in zip(phases, v)), nothing
 end
 
 """
@@ -232,15 +235,14 @@ terminal, vm)` rows, where `phase` is the terminal's position among the phase
 terminals of the bus (the index of its `v_min`/`v_max` entry). Rows follow the
 bus order, so they do not depend on the order of the source's map. Neutral and
 earth entries are left out. `reasons` names what kept a setpoint from being
-assigned to a bus terminal.
+read or assigned to a bus terminal.
 """
 function _source_phase_setpoints(vs, bus, roles)
     rows = @NamedTuple{phase::Int, terminal::String, vm::Float64}[]
     vm = get(vs, "v_magnitude", nothing)
-    vm === nothing && return rows, String[]
+    vm === nothing && return rows, ["v_magnitude_missing"]
     vms = _index_number(vm) ? [vm] : vm
     _index_numbers(vms) || return rows, ["v_magnitude_not_numeric"]
-    isempty(vms) && return rows, String[]
     tm = get(vs, "terminal_map", nothing)
     _index_strings(tm) && !isempty(tm) || return rows, ["terminal_map_missing_or_malformed"]
     names = get(bus, "terminal_names", nothing)
@@ -249,11 +251,14 @@ function _source_phase_setpoints(vs, bus, roles)
     length(vms) > length(tm) && push!(reasons, "v_magnitude_longer_than_terminal_map")
     all(in(names), tm) || push!(reasons, "terminal_not_on_bus")
     phases = _sequence_phase_terminals(roles, bus)
+    # Only a trailing grounded terminal may go without a setpoint.
+    grounded = _terminal_list(get(bus, "perfectly_grounded_terminals", nothing))
+    any(t -> t in phases && !(t in grounded), tm[length(vms)+1:end]) &&
+        push!(reasons, "v_magnitude_shorter_than_terminal_map")
     for (t, x) in zip(tm, vms)
         k = findfirst(==(t), phases)
-        # A second neutral-role terminal counts in the phase order, as in the
-        # OPF builder, but is not a phase.
-        (k === nothing || t in roles.neutral) && continue
+        k === nothing && continue
+        isfinite(x) || (push!(reasons, "v_magnitude_not_finite"); continue)
         push!(rows, (phase=k, terminal=String(t), vm=Float64(x)))
     end
     return sort!(rows; by=r -> r.phase), reasons
