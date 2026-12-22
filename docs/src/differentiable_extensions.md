@@ -296,17 +296,18 @@ opf_physical_dual(ctx, cap).row_limit_sensitivity   # objective change per volt 
 ```
 
 A cap of zero is stamped as component equalities; its dual is then a vector, in
-objective units per ampere, volt-ampere or volt. A device rating usually also sets other rows and bounds — the other end
-of a line, the box bounds ``\pm i_{max}`` on the rectangular current
-components — and when several are active together the solver may split the
-multiplier among them arbitrarily. Sum the contributions of every row and
-bound the rating sets for the sensitivity to the rating itself; the docstring
-says how. Transformer and n-winding rows are
-converted by the base of the side each row is written in. Rows a hook
-registers under its own family have no declared unit: `opf_dual` raises an
-`ArgumentError` for them unless you ask for `units = :model`; the docstring
-lists the supported families. The [marginal prices](marginal_prices.md) build on the same
-conversion of the KCL duals.
+objective units per ampere, volt-ampere or volt.
+
+A device rating usually also sets other rows and bounds — the other end of a
+line, the box bounds ``\pm i_{max}`` on the rectangular current components —
+and when several are active together the solver may split the multiplier among
+them arbitrarily. Sum the contributions of every row and bound the rating sets
+for the sensitivity to the rating itself; the docstring says how. Transformer
+and n-winding rows are converted by the base of the side each row is written
+in. Rows a hook registers under its own family have no declared unit:
+`opf_dual` raises an `ArgumentError` for them unless you ask for `units =
+:model`; the docstring lists the supported families. The [marginal
+prices](marginal_prices.md) build on the same conversion of the KCL duals.
 
 Objective contributions can be registered without changing the model objective:
 
