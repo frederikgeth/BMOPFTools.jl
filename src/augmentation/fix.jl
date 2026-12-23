@@ -112,6 +112,7 @@ function fix_case(net::Dict{String,Any};
                                                           TransformationManifest}
     _check_current_inference_mode(recipe.adjacent_current_bound_mode,
                                   "adjacent_current_bound_mode")
+    net    = _s_max_null_to_inf(net)
     net′   = deepcopy(net)
     _materialize_roles_if_valid!(net′)
     entries = TransformEntry[]

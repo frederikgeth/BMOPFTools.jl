@@ -58,11 +58,14 @@ _smu_sizes(net) = (m = build_opf_model(net).model;
         end
     end
 
-    @testset "zero P limits stay zero" begin
+    @testset "one-sided zero P limit" begin
         # The rating is the only scale here; its cap allows 1e-8 · 1 MVA = 0.01 W.
         atol_w = 0.011
         for pu in (true, false)
-            res = solve_opf(_smu_net("generator"; s_max=[1e12], p_max=[0.0]); per_unit=pu)
+            # Costly to generate and free to absorb down to nothing: P sits at p_min.
+            net = _smu_net("generator"; s_max=[1e12])
+            d = net["generator"]["d"]; delete!(d, "p_max"); d["cost"] = [1.0]
+            res = solve_opf(net; per_unit=pu)
             @test res["termination_status"] in SOLVED_STATUSES
             @test abs(_smu_pg(res, "generator")) <= atol_w
         end
@@ -116,6 +119,82 @@ _smu_sizes(net) = (m = build_opf_model(net).model;
             @test isapprox(r["objective"], 0.1 * (load_kw + 3 / 0.9) + 0.3 * (load_kw - 2.7);
                            rtol=_SMU_MP_RTOL)
         end
+    end
+
+    @testset "storage with limits that vary over time, s_max=$s" for s in
+            ([5000.0], [Inf], [1e12])
+        # 25 W are available first and 5 kW then. A full 6 kWh store can deliver
+        # 0.9 · 6000 = 5400 Wh, more than the 5025 Wh the P limits let through, so
+        # both hours run at their limit.
+        net = _smu_net("ibr"; s_max=s, p_max=[5000.0])
+        net["time_series"] = Dict{String,Any}(
+            "avail" => Dict{String,Any}("values" => [0.005, 1.0]),
+            "price" => Dict{String,Any}("values" => [0.1, 0.3]))
+        grid = net["voltage_source"]["grid"]
+        grid["cost"] = fill(1.0, 3); grid["time_series"] = Dict{String,Any}("cost" => "price")
+        d = net["ibr"]["d"]; d["cost"] = [0.0]; d["prime_mover"] = "BATTERY"; d["p_min"] = [-5000.0]
+        d["time_series"] = Dict{String,Any}("p_max" => "avail", "p_min" => "avail")
+        r = solve_multiperiod_opf(net; duration_hours=1.0, storage=[MultiperiodStorage(
+            ibr="d", energy_capacity_wh=6000, initial_energy_wh=6000, final_energy_wh=0.0,
+            charge_efficiency=0.9, discharge_efficiency=0.9)])
+        @test r["termination_status"] in SOLVED_STATUSES
+        @test isapprox(r["storage"]["d"]["power_w"], [25.0, 5000.0]; rtol=_SMU_MP_RTOL)
+    end
+
+    @testset "a profile on s_max keeps an unlimited entry" begin
+        for x in (Inf, nothing)
+            net = _smu_net("generator"; tm=["a", "b", "c", "n"], p_max=fill(_SMU_PMAX_W, 3),
+                           s_max=Any[3000.0, 3000.0, x])
+            net["time_series"] = Dict{String,Any}("f" => Dict{String,Any}("values" => [0.0, 0.5]))
+            net["generator"]["d"]["time_series"] = Dict{String,Any}("s_max" => "f")
+            @test get_snapshot(net, 1)["generator"]["d"]["s_max"] == [0.0, 0.0, Inf]
+            @test get_snapshot(net, 2)["generator"]["d"]["s_max"] == [1500.0, 1500.0, Inf]
+            res = solve_opf(net; t_index=2)
+            @test isapprox(_smu_pg(res, "generator", "c"), _SMU_PMAX_W; rtol=_SMU_BOX_RTOL)
+        end
+    end
+
+    @testset "augment_case derives nothing from an unlimited entry: $mover, coupled=$link" for
+            mover in ("PV", "BATTERY", "STATCOM"), link in (false, true)
+        net = _smu_net("ibr"; tm=["a", "b", "c", "n"], p_max=fill(_SMU_PMAX_W, 3),
+                       s_max=[3000.0, 3000.0, Inf])
+        # Dearer than the grid, so the unlimited coil has a finite optimum.
+        d = net["ibr"]["d"]; d["prime_mover"] = mover; d["cost"] = fill(1.0, 3)
+        foreach(k -> delete!(d, k), ("p_min", "p_max", "q_min", "q_max"))
+        link && (d["dc_link_coupled"] = true)
+        out = first(augment_case(net))
+        @test all(isfinite, Iterators.flatten(get(out["ibr"]["d"], k, Float64[])
+                  for k in ("p_min", "p_max", "q_min", "q_max")))
+        @test parse_bmopf(_smu_text(out); from_string=true)["ibr"]["d"]["s_max"] == [3000.0, 3000.0, Inf]
+        link || mover == "BATTERY" ||
+            @test solve_opf(out)["termination_status"] in SOLVED_STATUSES
+    end
+
+    @testset "null entries in a case built in memory" begin
+        net = _smu_net("generator"; tm=["a", "b", "c", "n"], p_max=fill(_SMU_PMAX_W, 3),
+                       s_max=Any[3000.0, 3000.0, nothing])
+        res = solve_opf(net)
+        f = Finding[]; solution_check(net, res, f)
+        @test !any(x -> x.code == "E.SOL.GEN_VIOLATION", f)
+        @test profile_solution(net, res) isa BMOPFTools.SolutionReport
+        kept = first(fix_case(net; recipe=FixRecipe(apply_generator_s_max=true)))
+        @test kept["generator"]["d"]["s_max"] == [3000.0, 3000.0, Inf]
+        @test first(augment_case(net))["generator"]["d"]["s_max"] == [3000.0, 3000.0, Inf]
+    end
+
+    @testset "DC droop without a finite limit is reported" begin
+        net = _smu_net("ibr"; s_max=[Inf])
+        d = net["ibr"]["d"]; delete!(d, "p_min"); delete!(d, "p_max")
+        net["dc_bus"] = Dict{String,Any}("dc" => Dict{String,Any}("terminal_names" => ["p", "m"],
+            "v_dc_nom" => [700.0, 0.0], "perfectly_grounded_terminals" => ["m"]))
+        merge!(d, Dict{String,Any}("dc_bus" => "dc", "dc_terminal_map" => ["p", "m"],
+            "dc_control" => "droop", "dc_droop" => 10.0, "dc_v_set" => 700.0))
+        hits(n) = (f = Finding[]; domain_rules_check(n, f);
+            count(x -> x.code == "W.DOM.DC_DROOP_BOUNDS", f))
+        @test hits(net) == 1
+        @test_throws "must be finite" build_opf_model(net)
+        d["s_max"] = [5000.0]
+        @test hits(net) == 0
     end
 
     @testset "an unlimited $kind is the model without s_max" for kind in ("generator", "ibr")

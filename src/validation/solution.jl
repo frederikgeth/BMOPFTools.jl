@@ -879,7 +879,7 @@ function solution_check(net::Dict{String,Any},
                         findings::Vector{Finding};
                         config::AbstractDict=_DEFAULT_CONFIG)::Dict{String,Any}
     tolerances = _solution_tolerances(config)
-    net = _with_materialized_roles(net)
+    net = _s_max_null_to_inf(_with_materialized_roles(net))
     sol_cfg = _config_check_numbers(_config_section(config, "solution"), "solution";
         nonnegative=("loss_fraction_max", "init_rel_error_max", "earth_voltage_rise_max_v", "earth_voltage_rise_max_fraction"), at_least_one=("init_ratio_max",))
     out = Dict{String,Any}("controller_compliance"=>Dict{String,Any}[],

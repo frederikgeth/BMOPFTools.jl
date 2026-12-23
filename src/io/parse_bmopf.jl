@@ -400,7 +400,11 @@ function _resolve_component_ts!(comp::Dict{String,Any},
         scale = values[t_index]
         static_val = get(comp, param, nothing)
 
-        if static_val isa AbstractVector
+        if param == "s_max" && static_val isa AbstractVector
+            # No limit stays no limit, whatever the factor (also zero).
+            comp[param] = [x === nothing || _is_unlimited_entry(x) ? Inf : x * scale
+                           for x in static_val]
+        elseif static_val isa AbstractVector
             comp[param] = static_val .* scale
         elseif static_val isa Number
             comp[param] = static_val * scale

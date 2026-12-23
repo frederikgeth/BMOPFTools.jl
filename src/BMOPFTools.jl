@@ -1542,7 +1542,8 @@ Returns a [`SolutionReport`](@ref) which can be rendered to Markdown with
 function profile_solution(net::Dict{String,Any}, result::Dict{String,Any};
                            t_index::Int=1, config::Dict=_DEFAULT_CONFIG)
     _check_config(config)
-    working  = _with_materialized_roles(is_timeseries(net) ? get_snapshot(net, t_index) : net)
+    working  = _s_max_null_to_inf(_with_materialized_roles(
+        is_timeseries(net) ? get_snapshot(net, t_index) : net))
     tolerances = _solution_tolerances(config)
     findings = Finding[]
     results  = Dict{Symbol,Dict{String,Any}}()

@@ -430,6 +430,15 @@ function _check_dc_network(net, findings, n_checks)
         P_hi = !isempty(pmax) ? sum(pmax) : (isempty(smax) ? 0.0 :  sum(smax))
         P_lo = !isempty(pmin) ? sum(pmin) : (isempty(smax) ? 0.0 : -sum(smax))
         p_ref = Float64(get(inv, "dc_p_ref", 0.0))
+        if !(isfinite(P_lo) && isfinite(P_hi))
+            push!(findings, Finding(WARNING, "W.DOM.DC_DROOP_BOUNDS",
+                :domain_rules, :ibr, id,
+                "IBR '$id': the droop saturates at the active-power limits, but these " *
+                "are unlimited. The OPF refuses the case: give finite p_min and p_max, " *
+                "or a finite s_max.",
+                Dict{String,Any}("dc_p_ref" => p_ref, "p_lo" => P_lo, "p_hi" => P_hi)))
+            continue
+        end
         if p_ref > P_hi + 1e-6 || p_ref < P_lo - 1e-6
             push!(findings, Finding(WARNING, "W.DOM.DC_DROOP_BOUNDS",
                 :domain_rules, :ibr, id,

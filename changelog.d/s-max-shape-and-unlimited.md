@@ -5,3 +5,5 @@
 - The suggested `s_max` of `W.PRE.GENERATOR_Q_BOUND_MISSING` and pass 11 of `fix_case` always have one entry per coil.
 - `analyze` no longer fails on an IBR with an empty `s_max`.
 - `W.DOM.POWER_LIMIT_NEUTRAL` no longer fires on an infinite `s_max` entry.
+- `MultiperiodStorage` takes its power bound from the limits of all periods. Without a finite `s_max` it used the P limits of the first period only.
+- `augment_case` derives no P, Q or current limit from an unlimited `s_max` entry.

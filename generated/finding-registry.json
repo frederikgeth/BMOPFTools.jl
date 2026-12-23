@@ -4175,7 +4175,7 @@
       "namespace": "DOM",
       "catalogue_section": "DC",
       "section_title": "MVDC/LVDC network",
-      "meaning": "A `dc_control=\"droop\"` converter's droop conflicts with its own capability: either `dc_p_ref` lies outside the net active-power box `[Σp_min, Σp_max]` (else ±Σ`s_max`), or the converter also runs a `power_factor` profile whose forced reactive power shrinks the `s_max`-circle active headroom below the droop's saturation. The droop equality then fights the P/Q/S limits and the OPF can turn infeasible.",
+      "meaning": "A `dc_control=\"droop\"` converter's droop conflicts with its own capability: either `dc_p_ref` lies outside the net active-power box `[Σp_min, Σp_max]` (else ±Σ`s_max`), or the converter also runs a `power_factor` profile whose forced reactive power shrinks the `s_max`-circle active headroom below the droop's saturation. The droop equality then fights the P/Q/S limits and the OPF can turn infeasible. Also reported when the net limits the droop saturates at are unlimited (for example an unlimited `s_max` entry and no P limits); the OPF refuses that case.",
       "contract_id": null,
       "knowledge_ids": []
     },
