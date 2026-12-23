@@ -10,12 +10,12 @@
 #   fix_case → add_ibrs → augment_case → solve_opf
 #
 # MVP scope: PV prime movers, box reactive bounds (no control_profile, no
-# batteries, no grid-forming). Topology is inferred from the host load's
-# terminal_map (a neutral terminal ⇒ FOUR_LEG, otherwise SINGLE_PHASE).
+# batteries, no grid-forming). Topology is inferred from the
+# phases that carry load at the bus (placement_phases.jl).
 #
 # Filtering and topology context reuse the element-agnostic helpers in
-# der_placement.jl (`_xfmr_downstream`, `_collect_load_aggregates`,
-# `_voltage_family`, `_source_buses`, `_total_load_w`, `_resolve_connectivity`,
+# der_placement.jl and placement_phases.jl (`_xfmr_downstream`,
+# `_collect_load_aggregates`, `_placement_connections`, `_voltage_family`, `_source_buses`, `_total_load_w`, `_resolve_connectivity`,
 # `_resolve_voltage_levels`). The recipe-typed helpers (candidate buses, sizing
 # basis, cost) are specialized here because `GeneratorRecipe`/`IBRRecipe`
 # are standalone structs — see `_ibr_strategy_buses` / `_ibr_basis_total` /
@@ -76,8 +76,9 @@ IBR model
 - `prime_mover` — `:PV` by default; one of `:PV`, `:BATTERY`, `:GENERIC`,
   `:STATCOM`, `:DSTATCOM` (other values are an `ArgumentError` in `add_ibrs`).
   In the augment pass `PV` gets `p_min = 0` and `BATTERY` `p_min = -p_max`.
-- `inverter_topology` — `:infer` (`FOUR_LEG` when the host load has a neutral
-  terminal, else `SINGLE_PHASE`), or a forced `:FOUR_LEG` / `:THREE_LEG` /
+- `inverter_topology` — `:infer`, which connects the unit to the phases that
+  carry load at the bus (three phases give one balanced `FOUR_LEG` or
+  `THREE_LEG` unit, otherwise one `SINGLE_PHASE` unit is placed), or a forced `:FOUR_LEG` / `:THREE_LEG` /
   `:SINGLE_PHASE`.
 
 Cost (declares the dispatch incentive)
@@ -340,7 +341,7 @@ function _apply_ibr_placement!(net′::Dict{String,Any},
         agg = loads[bus]
         # min_local_load_va is a VA threshold — compare against apparent power
         # |S| = √(ΣP² + ΣQ²), not active power alone.
-        hypot(sum(agg.p_nom), sum(agg.q_nom)) < recipe.min_local_load_va && continue
+        hypot(agg.p_total, agg.q_total) < recipe.min_local_load_va && continue
         if !recipe.overwrite_existing && bus in occupied
             continue
         end
@@ -352,11 +353,10 @@ function _apply_ibr_placement!(net′::Dict{String,Any},
     end
     all(b -> b in selected, keys(recipe.phase_by_bus)) ||
         throw(ArgumentError("phase_by_bus contains an unselected bus"))
-    for bus in selected
-        loads[bus] = _placement_phasing(net′, bus, loads[bus], recipe)
-    end
+    connections = _placement_connections(net′, selected, loads, recipe, inv_findings, "IBR")
+    filter!(b -> haskey(connections, b), selected)
 
-    sizes = Dict(bus => _size_ibr(recipe, loads[bus].p_nom,
+    sizes = Dict(bus => _size_ibr(recipe, connections[bus].n,
         first(_ibr_basis_total(recipe, bus, loads[bus], xfmr)),
         something(_voltage_family(get(bus_v, bus, NaN)), :LV)) for bus in selected)
     _apply_capacity_budget!(sizes, recipe.capacity_budget)
@@ -373,28 +373,26 @@ function _apply_ibr_placement!(net′::Dict{String,Any},
         all(iszero, s_max) && continue
         p_avail = recipe.s_to_p_ratio * sum(s_max)
         cost  = _cost_ibr(recipe, length(s_max), lvl)
-        topo  = haskey(recipe.phase_by_bus, bus) ? "SINGLE_PHASE" :
-            _resolve_topology(recipe, agg.terminal_map)
+        terminal_map, topo = connections[bus].terminal_map, connections[bus].configuration
+        connection_note = _placement_connection_note(agg, connections[bus])
 
         iid  = string(recipe.id_prefix, bus)
         rule = string("IBR_PLACEMENT/", recipe.strategy)
         haskey(invs, iid) && !recipe.overwrite_existing &&
             throw(ArgumentError("IBR ID '$iid' already exists"))
         invs[iid] = Dict{String,Any}(
-            "bus" => bus, "terminal_map" => copy(agg.terminal_map),
+            "bus" => bus, "terminal_map" => copy(terminal_map),
             "topology" => topo, "prime_mover" => string(recipe.prime_mover),
             "s_max" => s_max, "p_avail" => p_avail, "cost" => cost)
 
         note = "IBR at bus '$bus' (level $lvl); $note_basis; topology $topo; " *
-               "phasing from load or explicit phase_by_bus; capacity_budget=$(recipe.capacity_budget)"
+               "capacity_budget=$(recipe.capacity_budget)"
         push!(entries, TransformEntry(:ibr, iid, "bus", nothing, bus, rule, :synthetic, note))
         push!(entries, TransformEntry(:ibr, iid, "terminal_map", nothing,
-            agg.terminal_map, rule, :synthetic, "load terminals or explicit phase_by_bus at '$bus'"))
+            terminal_map, rule, :synthetic, connection_note))
         push!(entries, TransformEntry(:ibr, iid, "topology", nothing,
             topo, rule, :synthetic,
-            recipe.inverter_topology === :infer ?
-                "inferred from load terminal_map ($(length(agg.terminal_map)) terminals)" :
-                "forced by recipe"))
+            recipe.inverter_topology === :infer ? connections[bus].why : "forced by recipe"))
         push!(entries, TransformEntry(:ibr, iid, "prime_mover", nothing,
             string(recipe.prime_mover), rule, :synthetic, "recipe prime_mover"))
         push!(entries, TransformEntry(:ibr, iid, "s_max", nothing, s_max, rule, :synthetic, note))
@@ -436,7 +434,7 @@ end
 # Mirrors _basis_total (der_placement.jl) but phrases the note in terms of s_max.
 # The s_fraction is applied later in _size_ibr, not here.
 function _ibr_basis_total(recipe::IBRRecipe, bus::String, agg, xfmr)
-    local_total = sum(agg.p_nom)
+    local_total = agg.p_total
     if _size_basis(recipe) == :fraction_of_local_load
         return local_total, "s_max = $(recipe.s_fraction) × local load $(round(local_total)) VA"
     elseif _size_basis(recipe) == :fixed_tiers
@@ -459,21 +457,14 @@ function _ibr_basis_total(recipe::IBRRecipe, bus::String, agg, xfmr)
     end
 end
 
-# Distribute the sized s_max across phases, mirroring the local load shape.
-function _size_ibr(recipe::IBRRecipe, p_nom::Vector{Float64},
+# Divide the sized s_max equally over the `n` coils of the unit.
+function _size_ibr(recipe::IBRRecipe, n::Int,
                         basis_total::Float64, level::Symbol)::Vector{Float64}
-    n = length(p_nom)
-    n == 0 && return Float64[]
     total = _size_basis(recipe) == :fixed_tiers ?
         get(recipe.fixed_tier_va, level, 0.0) :
         recipe.s_fraction * basis_total
-    # Distribute by per-phase load MAGNITUDE and keep the result non-negative:
-    # a phase with negative p_nom (embedded generation) or a negative basis must
-    # not produce a negative s_max (a schema-invalid, inverted rating).
-    w  = abs.(p_nom)
-    sw = sum(w)
-    weights = sw > 0 ? w ./ sw : fill(1.0 / n, n)
-    abs(total) .* weights
+    # A net export at the bus gives a negative basis; a bound must not be negative.
+    fill(abs(total) / n, n)
 end
 
 # Per-phase linear dispatch cost, mirroring _cost_der (der_placement.jl). Kept
@@ -491,17 +482,6 @@ function _cost_ibr(recipe::IBRRecipe, n_phases::Int, level::Symbol)::Vector{Floa
         error("unknown IBRRecipe.cost_basis = $(recipe.cost_basis)")
     end
     fill(Float64(c), n_phases)
-end
-
-# ── Topology inference ────────────────────────────────────────────────────────
-# A load terminal_map of [phase…, neutral] (≥ 2 terminals with a neutral) maps to
-# FOUR_LEG; a two-terminal [phase, ref] map to SINGLE_PHASE. Forced values are
-# normalized to the schema's uppercase enum strings.
-function _resolve_topology(recipe::IBRRecipe, terminal_map::Vector{String})::String
-    if recipe.inverter_topology !== :infer
-        return uppercase(string(recipe.inverter_topology))
-    end
-    _infer_ibr_topology(terminal_map)
 end
 
 # ── Findings ──────────────────────────────────────────────────────────────────
