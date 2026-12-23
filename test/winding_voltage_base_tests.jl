@@ -178,6 +178,20 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
             @test records(net) == (earthed ? [("n_winding", "t", 2, "l", "earthed_phase")] : [])
             @test _wv_bases(net).v_base["l"] ≈ (earthed ? 480 : 480 / sqrt(3)) rtol=RTOL_IDENTITY
         end
+        # A neutral bonded between two services shares no phase voltage: the coil
+        # with one end earthed stays so, and the other side is not earthed by it.
+        neutral_bond = _WV_D("x" => _WV_D("bus_from" => "s", "bus_to" => "l",
+            "terminal_map_from" => ["n"], "terminal_map_to" => ["n"]))
+        for earthed in (true, false)
+            net = secondary(shunt("l", ("b",), ((1e3,),)))
+            earthed || delete!(net, "shunt")
+            net["line"] = neutral_bond
+            net["bus"]["l"] = _wv_bus("a", "b", "n")
+            context = BMOPFTools._WindingContext(net)
+            unit = net["transformer"]["single_phase"]["t"]
+            @test [f.reason for f in BMOPFTools._winding_factors(context, "single_phase", unit)] ==
+                [nothing, earthed ? "earthed_phase" : nothing]
+        end
         # An earth-return service on the zone does not hide the corner, and
         # grounding conductors that nothing uses earths no phase.
         net = _wv_nw(_wv_winding("s", abcn, ln), _wv_winding("l", abc, 480, "DELTA");
@@ -265,6 +279,14 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
         net["line"] = _WV_D("x" => _WV_D("bus_from" => "l", "bus_to" => "k",
             "terminal_map_from" => ["n"], "terminal_map_to" => ["n"]))
         @test isempty(kept(control!(net, ("a", "b"); v=400)))
+        # Nor where the bond is a neutral that only `neutral_terminal` names.
+        legacy = _wv_net(_WV_D("single_phase" => _WV_D("$bus$p" => _wv_unit("s", (p, "4"), ln, bus, (p, "4"), lv)
+                for bus in ("l", "k") for p in abc)); extra=_WV_D(b => _wv_bus(abc..., "4") for b in ("s", "l", "k")))
+        foreach(b -> b["neutral_terminal"] = "4", (legacy["bus"][k] for k in ("s", "l", "k")))
+        delete!(legacy, "terminal_conventions")
+        legacy["line"] = _WV_D("x" => _WV_D("bus_from" => "l", "bus_to" => "k",
+            "terminal_map_from" => ["4"], "terminal_map_to" => ["4"]))
+        @test isempty(kept(control!(legacy, ("a", "b"); v=400)))
         @test _wv_bases(net).v_base["m"] ≈ 24 rtol=RTOL_IDENTITY
         net = control!(_wv_two("delta_wye", abc, ll, abcn, 400; extra=_WV_D("d" => _wv_bus("a", "n"))), ("a", "b"); v=400)
         net["transformer"]["single_phase"]["down"] = _wv_unit("l", ("a", "n"), lv, "d", ("a", "n"), 24)
