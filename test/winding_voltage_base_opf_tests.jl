@@ -29,6 +29,15 @@
             interface = only(opf_diagnostic_schema(ctx).transformer_scaling["interfaces"])
             @test interface["required_voltage_base_ratio_to_from"] ≈ lv / ln rtol=RTOL_IDENTITY
             @test interface["nameplate_voltage_ratio_to_from"] ≈ lv / 11000 rtol=RTOL_IDENTITY
+            # A proposal is admissible exactly when a build accepts it.
+            propose(l) = opf_diagnostic_schema(ctx; voltage_bases=Dict("s" => ln, "l" => l)).transformer_scaling
+            for l in (lv, lv / sqrt(3), lv * sqrt(3), 2lv)
+                accepted = try ext._compute_bases(net, policy(l)); true catch e; e isa ArgumentError || rethrow(); false end
+                @test accepted == (l == lv)
+                @test propose(l)["proposal_admissible"] == propose(l)["voltage_base_check_passed"] == accepted
+                @test only(propose(l)["interfaces"])["voltage_base_ratio_compatible"] == accepted
+            end
+            @test opf_diagnostic_schema(ctx).transformer_scaling["proposal_admissible"]
             @test interface["voltage_coordinate_ratio_to_from"] ≈ (per_unit ? lv / ln : 1) rtol=RTOL_IDENTITY
         end
     end
@@ -66,6 +75,42 @@ end
                 @test abs(complex(v["vr"], v["vi"]) -
                     complex(result["bus"][bus][t]["vr"], result["bus"][bus][t]["vi"])) <=
                     RTOL_BASE_INVARIANCE * BMOPFTools._compute_classic_bases(net, 1e6).v_base[bus]
+            end
+        end
+    end
+end
+
+@testset "Bases and a binding voltage limit" begin
+    # Cheap generation at lv2 is held back by the voltage limit there. Ipopt relaxes
+    # the limit in the units of its row, so the optimum depends on the base; with
+    # the relaxation off, it does not.
+    net = from_dss(joinpath(@__DIR__, "data", "transformer_neutral_grounding", "single_phase_nwinding_rneut.dss"))
+    for (_, vs) in net["voltage_source"]
+        vs["cost"] = fill(0.3, length(vs["terminal_map"]))
+    end
+    net["generator"] = _WV_D("g" => _WV_D("bus" => "lv2", "terminal_map" => ["a", "n"], "configuration" => "SINGLE_PHASE",
+        "p_min" => [0.0], "p_max" => [80e3], "q_min" => [-1e3], "q_max" => [1e3], "cost" => [0.05]))
+    net["bus"]["lv2"]["v_max"] = [229.0, 1e4]
+    for (relaxation, rtol) in ((1e-8, RTOL_BASE_INVARIANCE_AT_LIMIT), (0.0, RTOL_BASE_INVARIANCE))
+        optimizer = JuMP.optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0, "tol" => 1e-10,
+            "bound_relax_factor" => relaxation)
+        run(; kw...) = solve_opf(deepcopy(net); optimizer, marginal_prices=true, kw...)
+        prices(result) = Dict((p["component_type"], p["component_id"], p["coil"]) => (p["active_price"], p["reactive_price"])
+            for p in result["marginal_prices"]["port"])
+        reference = run(per_unit=false)
+        @test reference["termination_status"] in SOLVED_STATUSES
+        @test reference["bus"]["lv2"]["a"]["vm"] ≈ 229 rtol=RTOL_BASE_INVARIANCE
+        @test 0 < reference["generator"]["g"]["a"]["pg"] < 80e3     # the limit, not the capacity
+        for policy in (OpfScaling(:classic), OpfScaling(:zonal_ampacity))
+            result = run(scaling_policy=policy)
+            @test result["termination_status"] in SOLVED_STATUSES
+            @test result["objective"] ≈ reference["objective"] rtol=rtol
+            @test result["generator"]["g"]["a"]["pg"] ≈ reference["generator"]["g"]["a"]["pg"] rtol=rtol
+            expected = prices(reference)
+            @test keys(prices(result)) == keys(expected)
+            for (port, found) in prices(result)
+                # Relative to 0.3 per kWh, the price at the source.
+                @test maximum(abs.(found .- expected[port])) <= rtol * 0.3
             end
         end
     end

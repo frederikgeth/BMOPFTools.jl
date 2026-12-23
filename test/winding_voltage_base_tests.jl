@@ -106,8 +106,8 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
             extra=_WV_D("l" => _wv_bus("a", "b"; perfectly_grounded_terminals=["b"])))
         @test _wv_bases(net).v_base["l"] == ln * (480 / ln)
         @test records(net) == [("single_phase", "t", 2, "l", "earthed_phase")]
-        # Through an impedance: the secondary has no other reference, so any path
-        # from b to earth holds b there.
+        # Through an impedance: the two-wire secondary has no other reference, so a
+        # path to earth from b alone, or far stronger than that from a, holds b there.
         secondary(shunts...; bus=_wv_bus("a", "b")) = begin
             net = _wv_two("single_phase", ("a", "n"), ln, ("a", "b"), 480; extra=_WV_D("l" => bus))
             net["shunt"] = _WV_D("x$i" => x for (i, x) in enumerate(shunts))
@@ -122,37 +122,43 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
                 (secondary(shunt("l", ("b", "n"), ((1e3, -1e3), (-1e3, 1e3))); bus=with_neutral), true),
                 (secondary(shunt("l", ("a", "b"), ((1.0, -1.0), (-1.0, 1.0)))), false),   # no path to earth
                 (secondary(shunt("l", ("a", "b"), ((1.0, 0.0), (0.0, 1.0)))), false),     # both alike
-                (secondary(capacitor), false),
+                (secondary(capacitor), true),
                 # A leakage on the other phase, however weak, does not hide the corner.
                 (secondary(shunt("l", ("b",), ((1e3,),)), shunt("l", ("a",), ((1e-7,),))), true),
                 (secondary(shunt("l", ("a",), ((1e-7,),)); bus=_wv_bus("a", "b"; perfectly_grounded_terminals=["b"])), true))
             @test records(net) == (earthed ? [("single_phase", "t", 2, "l", "earthed_phase")] : [])
             @test _wv_bases(net).v_base["l"] ≈ (earthed ? 480 : 480 / sqrt(3)) rtol=RTOL_IDENTITY
         end
-        # An earth-return load on the zone does not hide the electrode either.
+        # A second single-phase service on the zone does not hide the electrode.
         net = secondary(shunt("l", ("b",), ((1.0,),)); bus=_wv_bus("a", "b", "g"))
         net["bus"]["d"] = _wv_bus("a", "g")
         net["transformer"]["single_phase"]["down"] = _wv_unit("l", ("a", "g"), 480, "d", ("a", "g"), 120)
         @test _wv_bases(net).v_base["d"] ≈ 120 rtol=RTOL_IDENTITY
         @test records(net) == [("single_phase", "t", 2, "l", "earthed_phase")]
-        # In the zone of the source, a return conductor labeled as a phase: the
-        # coil a-b on the spur sees the phase voltage, not √3 of it. The return is
-        # the grounded neutral of the line, or an electrode at the spur.
-        spur_line(tf, tt) = _WV_D("x" => _WV_D("bus_from" => "s", "bus_to" => "w",
-            "terminal_map_from" => tf, "terminal_map_to" => tt))
-        for (line, shunts) in ((spur_line(["a", "n"], ["a", "b"]), _WV_D()),
-                               (spur_line(["a"], ["a"]), _WV_D("x" => shunt("w", ("b",), ((1.0,),)))))
-            net = _wv_net(_WV_D("single_phase" => _WV_D("t" => _wv_unit("w", ("a", "b"), ln, "l", ("a", "n"), 120)));
-                extra=_WV_D("w" => _wv_bus("a", "b")))
-            net["line"] = line; net["shunt"] = shunts
-            @test _wv_bases(net).v_base["l"] ≈ 120 rtol=RTOL_IDENTITY
-            @test records(net) == [("single_phase", "t", 1, "w", "earthed_phase")]
+        # A return conductor labeled as a phase, joined to the grounded neutral of
+        # the line: the coil a-b on the spur sees the phase voltage, not √3 of it.
+        net = _wv_net(_WV_D("single_phase" => _WV_D("t" => _wv_unit("w", ("a", "b"), ln, "l", ("a", "n"), 120)));
+            extra=_WV_D("w" => _wv_bus("a", "b")))
+        net["line"] = _WV_D("x" => _WV_D("bus_from" => "s", "bus_to" => "w",
+            "terminal_map_from" => ["a", "n"], "terminal_map_to" => ["a", "b"]))
+        @test _wv_bases(net).v_base["l"] ≈ 120 rtol=RTOL_IDENTITY
+        @test records(net) == [("single_phase", "t", 1, "w", "earthed_phase")]
+        # Beside phases that something else holds, a shunt is a load, whatever its
+        # balance: on the zone of the source, and behind a Dyn unit.
+        for terminals in (("a",), ("b",)), g in (1e-9, 1.0)
+            net = _wv_two("single_phase", ("a", "b"), ll, ("a", "n"), 230)
+            net["shunt"] = _WV_D("leak" => shunt("s", terminals, ((g,),)))
+            @test isempty(records(net))
+            @test _wv_bases(net).v_base["l"] ≈ 230 rtol=RTOL_IDENTITY
         end
-        # On a conductor that a source feeds, an impedance to earth is a load.
-        net = _wv_two("single_phase", ("a", "b"), ll, ("a", "n"), 230)
-        net["shunt"] = _WV_D("leak" => shunt("s", ("a",), ((1e-9,),)))
-        @test isempty(records(net))
-        @test _wv_bases(net).v_base["l"] ≈ 230 rtol=RTOL_IDENTITY
+        for (ga, gb, gc) in ((1.0, 1.0, 1.0), (1.0, 1.0, 1.01), (1.0, 0.0, 0.0))
+            net = _wv_two("delta_wye", abc, ll, abcn, 400; extra=_WV_D("m" => _wv_bus("a", "n")))
+            net["transformer"]["single_phase"] = _WV_D("control" => _wv_unit("l", ("a", "b"), 400, "m", ("a", "n"), 24))
+            net["shunt"] = _WV_D("x" => shunt("l", abcn, ((ga, 0.0, 0.0, -ga), (0.0, gb, 0.0, -gb),
+                (0.0, 0.0, gc, -gc), (-ga, -gb, -gc, ga + gb + gc))))
+            @test isempty(records(net))
+            @test _wv_bases(net).v_base["m"] ≈ 24 rtol=RTOL_IDENTITY
+        end
 
         # A Dzn leg: the coils a-5 and n-6 each carry a third of the phase-to-phase
         # voltage, whatever the roles of the midpoints say.
@@ -162,23 +168,130 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
         net = _wv_net(_WV_D("n_winding" => _WV_D(legs)); extra=_WV_D("l" => _wv_bus(abcn..., "5", "6", "7")))
         push!(net["terminal_conventions"]["phase"], "7")
         @test _wv_bases(net).v_base["l"] == ln * (400 / 3 / ll)
-        @test only(records(net))[5] == "series_midpoint"
-        # A magnetizing branch across the coil changes nothing.
-        net["shunt"] = _WV_D("m" => shunt("l", ("a", "5"), ((1.0, -1.0), (-1.0, 1.0))))
-        @test only(records(net))[5] == "series_midpoint"
-        # A load on a node makes it a conductor of the bus.
-        net["load"] = _WV_D("d$t" => _WV_D("bus" => "l", "terminal_map" => [t, "n"]) for t in ("5", "6", "7"))
-        @test isempty(records(net))
+        @test only(records(net))[5] == "series_winding"
+        # A phase-to-phase unit beside it is decided: 400/√3 V per conductor would
+        # give 24 V, and it follows the zone at a third of the winding voltage.
+        net["bus"]["m"] = _wv_bus("a", "n")
+        net["transformer"]["single_phase"] = _WV_D("control" => _wv_unit("l", ("a", "b"), 400, "m", ("a", "n"), 24))
+        @test _wv_bases(net).v_base["m"] ≈ (400 / 3 / sqrt(3)) * sqrt(3) * 24 / 400 rtol=RTOL_IDENTITY
+        @test only(records(net))[5] == "series_winding"
+    end
 
-        # A high-leg bank: the power unit is undecided, the lighting unit is not.
-        bank = _wv_net(_WV_D(
-            "center_tap" => _WV_D("light" => _wv_unit("s", ("a", "n"), 7200, "l", ("a", "n", "b"), 120)),
-            "single_phase" => _WV_D("power" => _wv_unit("s", ("b", "n"), 7200, "l", ("b", "c"), 240))); v_source=7200)
-        @test _wv_bases(bank).v_base["l"] == 7200 * (240 / 7200)
-        @test records(bank) == [("single_phase", "power", 2, "l", "high_leg")]
-        delete!(bank["transformer"], "single_phase")
-        @test _wv_bases(bank).v_base["l"] ≈ 120 rtol=RTOL_IDENTITY
-        @test isempty(records(bank))
+    # `control` is a 240/24 V unit between two conductors of bus `l`.
+    control!(net, terminals; subtype="single_phase", v=240) = begin
+        net["bus"]["m"] = _wv_bus("a", "n")
+        table = get!(net["transformer"], subtype, _WV_D())
+        table["control"] = subtype == "n_winding" ?
+            _WV_D("windings" => Any[_wv_winding("l", terminals, v), _wv_winding("m", ("a", "n"), 24)]) :
+            _wv_unit("l", terminals, v, "m", ("a", "n"), 24)
+        net
+    end
+    kept(net) = sort!([(r["id"], r["winding"], r["bus"], r["reason"]) for r in _wv_bases(net).v_base_assumptions])
+    leg_to_leg = ("control", 1, "l", "split_phase")
+
+    @testset "a coil at a split-phase leg keeps the raw ratio, recorded" begin
+        # 24 V is right, for legs 180° apart; the raw ratio gives 120·24/240 = 12.
+        center_tap() = _wv_two("center_tap", ("a", "n"), ln, ("a", "n", "b"), 120)
+        two_units() = _wv_net(_WV_D("single_phase" => _WV_D(
+            "leg1" => _wv_unit("s", ("a", "n"), ln, "l", ("a", "n"), 120),
+            "leg2" => _wv_unit("s", ("a", "n"), ln, "l", ("n", "b"), 120))))
+        one_unit() = _wv_nw(_wv_winding("s", ("a", "b"), ll), _wv_winding("l", ("a", "n"), 120), _wv_winding("l", ("n", "b"), 120))
+        for service in (center_tap, two_units, one_unit), subtype in ("single_phase", "n_winding"), terminals in (("a", "b"), ("b", "a"))
+            net = control!(service(), terminals; subtype)
+            @test _wv_bases(net).v_base["l"] ≈ 120 rtol=RTOL_IDENTITY
+            @test _wv_bases(net).v_base["m"] ≈ 12 rtol=RTOL_IDENTITY
+            @test kept(net) == [leg_to_leg]
+        end
+        # From one leg to the center tap the unit is decided.
+        @test isempty(kept(control!(center_tap(), ("a", "n"); v=120)))
+        # So is one across two phases fed from different primary coils.
+        net = control!(_wv_net(_WV_D("single_phase" => _WV_D(
+            "leg1" => _wv_unit("s", ("a", "n"), ln, "l", ("a", "n"), 120),
+            "leg2" => _wv_unit("s", ("b", "n"), ln, "l", ("b", "n"), 120)))), ("a", "b"); v=120sqrt(3))
+        @test isempty(kept(net))
+        @test _wv_bases(net).v_base["m"] ≈ 24 rtol=RTOL_IDENTITY
+    end
+
+    @testset "coils on a high-leg bus keep the raw ratio, recorded" begin
+        light = _wv_unit("s", ("a", "n"), 7200, "l", ("a", "n", "b"), 120)
+        light_pp = _wv_unit("s", ("a", "b"), 7200sqrt(3), "l", ("a", "n", "b"), 120)
+        light_windings = _WV_D("windings" => Any[_wv_winding("s", ("a", "b"), 7200sqrt(3)),
+            _wv_winding("l", ("a", "n"), 120), _wv_winding("l", ("n", "b"), 120)])
+        power(p, q, vp) = _wv_unit("s", (p, q), vp, "l", q == "n" ? ("b", "c") : (p, q), 240)
+        banks = (
+            ("center_tap", light, _WV_D("power" => power("b", "n", 7200)), 240.0),                 # open wye
+            ("center_tap", light_pp, _WV_D("power" => power("b", "c", 7200sqrt(3))), 240 / sqrt(3)),   # open delta
+            ("n_winding", light_windings, _WV_D("power" => power("b", "c", 7200sqrt(3))), 240 / sqrt(3)),  # as from_dss writes it
+            ("center_tap", light_pp, _WV_D("power" => power("b", "c", 7200sqrt(3)),
+                "third" => power("c", "a", 7200sqrt(3))), 240 / sqrt(3)))                           # closed
+        for (subtype, lighting, powers, base) in banks
+            bank() = _wv_net(_WV_D(subtype => _WV_D("light" => deepcopy(lighting)), "single_phase" => deepcopy(powers)); v_source=7200)
+            # The power unit keeps main's value, not the 120 V of the legs, and only
+            # its winding on the high-leg bus is recorded.
+            @test _wv_bases(bank()).v_base["l"] ≈ base rtol=RTOL_IDENTITY
+            @test kept(bank()) == [("power", 2, "l", "split_phase")]
+            for terminals in (("a", "b"), ("b", "c"), ("c", "a"))
+                net = control!(bank(), terminals)
+                @test _wv_bases(net).v_base["m"] ≈ base * 24 / 240 rtol=RTOL_IDENTITY
+                @test kept(net) == [leg_to_leg, ("power", 2, "l", "split_phase")]
+            end
+        end
+        # Without a power unit the lighting unit sets the base.
+        @test _wv_bases(_wv_net(_WV_D("center_tap" => _WV_D("light" => light)); v_source=7200)).v_base["l"] ≈ 120 rtol=RTOL_IDENTITY
+    end
+
+    @testset "the base does not depend on loads or lines" begin
+        x_y() = control!(_wv_net(_WV_D("single_phase" => _WV_D(
+            "leg1" => _wv_unit("s", ("a", "n"), ln, "l", ("5", "n"), 120),
+            "leg2" => _wv_unit("s", ("a", "n"), ln, "l", ("n", "6"), 120)));
+            extra=_WV_D("l" => _wv_bus("5", "6", "n"))), ("5", "6"))
+        # Three units of a Dyn bank whose phases have unconventional names.
+        dyn() = begin
+            net = control!(_wv_net(_WV_D("single_phase" => _WV_D(
+                "u$own" => _wv_unit("s", pair, ll, "l", (own, "n"), lv)
+                for (pair, own) in ((("a", "b"), "5"), (("b", "c"), "6"), (("c", "a"), "7"))));
+                extra=_WV_D("l" => _wv_bus("5", "6", "7", "n"))), ("5", "6"); v=400)
+            push!(net["terminal_conventions"]["phase"], "7")
+            net
+        end
+        loads(terminals...) = _WV_D("d$t" => _WV_D("bus" => "l", "terminal_map" => [t, "n"]) for t in terminals)
+        for (case, base, recorded) in ((x_y, 12.0, [leg_to_leg]), (dyn, 24.0, []))
+            for load in (loads(), loads("5"), loads("5", "6")), with_line in (false, true)
+                net = case(); net["load"] = load
+                if with_line
+                    net["bus"]["far"] = _wv_bus("5", "6", "n")
+                    net["line"] = _WV_D("x" => _WV_D("bus_from" => "l", "bus_to" => "far",
+                        "terminal_map_from" => ["5", "6", "n"], "terminal_map_to" => ["5", "6", "n"]))
+                end
+                @test _wv_bases(net).v_base["m"] ≈ base rtol=RTOL_IDENTITY
+                @test kept(net) == recorded
+            end
+        end
+    end
+
+    @testset "two-phase supplies" begin
+        # Recognized from the angles the source declares, 180° or 90° apart: the
+        # raw ratio is kept, though 24 V is right in both.
+        two_phase(degrees, v) = _wv_two("single_phase", ("a", "b"), v, ("a", "n"), 24;
+            v_source=120, degrees, source_terminals=("a", "b"))
+        for (degrees, v) in (((0, 180), 240), ((0, 90), 120sqrt(2)))
+            net = two_phase(degrees, v)
+            @test _wv_bases(net).v_base["l"] ≈ 120 * 24 / v rtol=RTOL_IDENTITY
+            @test kept(net) == [("t", 1, "s", "split_phase")]
+        end
+        # Two phases of a three-phase system, 10° from symmetry.
+        net = two_phase((0, -110), 120sqrt(3))
+        @test _wv_bases(net).v_base["l"] ≈ 24 rtol=RTOL_IDENTITY
+        @test isempty(kept(net))
+        # A known limit: behind a transformer the angle is not traced. Two units
+        # make a two-phase supply with 90° between the phases, and the coil
+        # between them is taken for one of a three-phase system: √3·120 V, where
+        # it sees √2·120 V. The base is 24·√(3/2) V, not 24 V, and unrecorded.
+        scott = control!(_wv_net(_WV_D("single_phase" => _WV_D(
+            "main" => _wv_unit("s", ("a", "b"), ll, "l", ("a", "n"), 120),
+            "teaser" => _wv_unit("s", ("c", "n"), ln, "l", ("b", "n"), 120)))), ("a", "b"); v=120sqrt(2))
+        @test _wv_bases(scott).v_base["m"] ≈ 24sqrt(3 / 2) rtol=RTOL_IDENTITY
+        @test isempty(kept(scott))
     end
 
     @testset "unresolved roles leave every phase-to-phase winding undecided" begin
@@ -218,8 +331,9 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
         foreach(bus -> delete!(bus, "neutral_terminal"), values(net["bus"]))
         @test _wv_bases(net).v_base["l"] == ln * (230 / ll)
         @test only(_wv_bases(net).v_base_assumptions)["reason"] == "inferred_roles"
-        # Tables that are null are read as empty.
+        # Tables that are null are read as empty, and records without fields skipped.
         net["load"] = net["shunt"] = nothing
+        net["transformer"]["center_tap"] = _WV_D("empty" => _WV_D(), "null" => nothing)
         @test haskey(_wv_bases(net).v_base, "l")
     end
 
@@ -247,6 +361,6 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
         # 7200 V to neutral on the 7200/240 V power unit. The legs are at 120 V.
         @test bases.v_base["svc"] == 7200 * (240 / 7200)
         record = only(bases.v_base_assumptions)
-        @test (record["id"], record["bus"], record["reason"]) == ("power", "svc", "high_leg")
+        @test (record["id"], record["bus"], record["reason"]) == ("power", "svc", "split_phase")
     end
 end

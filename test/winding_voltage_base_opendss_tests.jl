@@ -79,5 +79,55 @@ const NO_LOAD_NOMINAL_RTOL = 5e-3
             @test checked >= 4
             @test haskey(v_base, source)
         end
+
+        # Coils between two phases that are not 120° apart, and one that is beside
+        # an earthing transformer. `per_nominal` is the ratio of the open-circuit
+        # voltage OpenDSS solves to the base of the 24 V side: 1 where the
+        # factor is decided, 2 where the raw ratio is kept on split-phase legs
+        # (a coil across them has twice their voltage to the center tap).
+        high_leg = """
+            Clear
+            Set DefaultBaseFreq=60
+            New Circuit.c phases=3 bus1=hv.1.2.3 basekv=12.47 pu=1 model=ideal
+            New Transformer.light phases=1 windings=3 buses=(hv.1.0, lv.1.0, lv.0.2) conns=(wye,wye,wye) kvs=(7.2,0.12,0.12) kvas=(50,50,50) %Rs=(0.5,1,1) xhl=2 xht=2 xlt=1.3
+            """
+        control = """
+            New Transformer.ctl phases=1 windings=2 buses=(lv.1.2, ctl.1.0) conns=(delta,wye) kvs=(0.24,0.024) kvas=(5,5) %Rs=(0.5,0.5) xhl=4
+            Set VoltageBases=[12.47, 0.208, 0.0416]
+            CalcVoltageBases
+            Solve
+            """
+        power = "New Transformer.power phases=1 windings=2 buses=(hv.2.0, lv.2.3) conns=(wye,delta) kvs=(7.2,0.24) kvas=(25,25) %Rs=(0.5,0.5) xhl=2\n"
+        # A wye-delta unit whose secondary is earthed through a ZN transformer of
+        # three single-phase units, with magnetizing branches.
+        zn_legs = join("New Transformer.z$k phases=1 windings=2 buses=(lv.$k.$(k + 4), lv.4.$(mod1(k - 1, 3) + 4)) " *
+            "conns=(wye,wye) kvs=(0.133333,0.133333) kvas=(50,50) %Rs=(0.4,0.4) xhl=3 ppm_antifloat=0 %imag=0.5 %noloadloss=0.2\n" for k in 1:3)
+        zn = """
+            Clear
+            Set DefaultBaseFreq=50
+            New Circuit.c phases=3 bus1=hv.1.2.3 basekv=11 pu=1 model=ideal
+            New Transformer.t phases=3 windings=2 buses=(hv.1.2.3, lv.1.2.3) conns=(wye,delta) kvs=(11,0.4) kvas=(500,500) %Rs=(0.5,0.5) xhl=4 ppm_antifloat=0 %imag=0.5 %noloadloss=0.2
+            $(zn_legs)New Reactor.g phases=1 bus1=lv.4 bus2=lv.0 r=0.5 x=0.2
+            New Transformer.ctl phases=1 windings=2 buses=(lv.1.2, ctl.1.0) conns=(delta,wye) kvs=(0.4,0.024) kvas=(1,1) %Rs=(0.5,0.5) xhl=3
+            Set VoltageBases=[11, 0.4, 0.0416]
+            CalcVoltageBases
+            Solve
+            """
+        for (name, deck, per_nominal, reasons) in (
+                ("zn", zn, 1, []),
+                ("split", high_leg * control, 2, [("ctl", "split_phase")]),
+                # The base of `lv` is 240 V here, twice the voltage of a leg.
+                ("high_leg", high_leg * power * control, 1, [("ctl", "split_phase"), ("power", "split_phase")]))
+            path = joinpath(dir, "$name.dss")
+            write(path, deck)
+            bases = BMOPFTools._compute_classic_bases(from_dss(path), 1e6)
+            @test sort!([(r["id"], r["reason"]) for r in bases.v_base_assumptions]) == reasons
+            OpenDSSDirect.dss("Clear")
+            OpenDSSDirect.dss("Redirect \"$path\"")
+            _ods_require_converged(name)
+            volts = _ods_node_voltages()
+            @test abs(volts["ctl.1"]) / bases.v_base["ctl"] ≈ per_nominal rtol=NO_LOAD_NOMINAL_RTOL
+            @test abs(volts["lv.1"]) / bases.v_base["lv"] ≈ (name == "high_leg" ? 0.5 : 1) rtol=NO_LOAD_NOMINAL_RTOL
+        end
     end
 end

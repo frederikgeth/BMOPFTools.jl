@@ -172,9 +172,22 @@ Relative agreement of a solution between SI and per-unit coordinates: node
 voltages over the bus's nominal voltage, and the objective, with Ipopt's `tol`
 at 1e-10. Measured December 2026 on the four cases of
 `winding_voltage_base_opf_tests.jl`: at most 6.3e-10
-(`single_phase_nwinding_rneut.dss`), so the margin is 15.
+(`single_phase_nwinding_rneut.dss`), so the margin is 15. It holds where no
+voltage limit binds, or with Ipopt's `bound_relax_factor` at 0.
 """
 const RTOL_BASE_INVARIANCE = 1e-8
+
+"""
+The same agreement, for the objective, the dispatch and the prices, where a
+voltage limit binds and Ipopt relaxes limits by default. The relaxation is
+`min(constr_viol_tol, 1e-8 * max(1, |limit|))` in the units of the row, here the
+squared voltage, so it depends on the base: a 229 V limit moves by 1e-4 V²
+(2.2e-7 V) in SI and by 1e-8 per unit (1.2e-6 V) on a 230 V base. The dispatch
+that the limit sets moves with it. Measured December 2026: 8.9e-6 on the power of
+the generator held back by the limit, 1.2e-6 on the objective, 6e-8 on prices; at
+most 4e-11 with `bound_relax_factor` at 0.
+"""
+const RTOL_BASE_INVARIANCE_AT_LIMIT = 5e-5
 
 # --- Ratchet ----------------------------------------------------------------
 

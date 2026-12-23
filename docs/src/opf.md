@@ -371,23 +371,26 @@ coil, so the factor $k$ states where the coil is connected:
 the factor cancels.
 
 The engine reads $k$ from the winding's connection and the
-[roles of its terminals](conventions.md#Terminal-role-conventions). It does not
-trace the angle between two phase conductors, but takes them to be two phases of a
-three-phase system. A coil across the two legs of a split-phase service is read
-the same way, although its reference is the center tap and $k=2$ would apply: for
-a 240/24 V unit on 120/240 V legs the far base is 20.8 V, not 24 V.
-
-Some cases show that the rule does not apply, or do not settle it. The engine
-then uses the plain ratio $V^\text{nom}_\text{to}/V^\text{nom}_\text{fr}$ and
+[roles of its terminals](conventions.md#Terminal-role-conventions), taking two
+phase conductors to be 120° apart. Some cases show that this does not hold, or do
+not settle it. The engine then uses the plain ratio
+$V^\text{nom}_\text{to}/V^\text{nom}_\text{fr}$ and
 records the winding in `opf_bases(ctx).v_base_assumptions`, with a `reason`:
 
 | `reason` | The case |
 |:--|:--|
-| `earthed_phase` | A phase conductor in the winding's galvanic zone is held at earth while another is not: a corner-grounded delta, or a coil with one end earthed. On conductors that no source feeds directly, any resistive or inductive path to earth or to a neutral that is not equal on all phases counts, even a weak one |
-| `series_midpoint` | The coil ends at a node that only joins two coils in series, as inside a zig-zag winding, so it carries part of a phase voltage |
-| `high_leg` | The unit is the power unit of a high-leg delta bank, whose bus is referred to the center tap of the lighting unit |
+| `split_phase` | The coil ends at a leg of a split-phase service: an outer terminal of a center-tap secondary, or one of two phases whose coils to the neutral share a primary coil. This includes every coil between two phases that ends at a leg of a high-leg delta bank. A phase of a source that declares an angle more than 15° away from 120° to another of its phases counts too |
+| `earthed_phase` | A phase conductor in the winding's galvanic zone is held at earth: by a perfectly grounded terminal, a source at zero volts, a line to a grounded terminal, or, in a zone with two phase conductors and no source, a shunt at one of them (at least ten times the admittance at the other). Examples are a corner-grounded delta and a coil with one end earthed |
+| `series_winding` | The unit has another two-terminal winding on the same bus, as in a zig-zag leg, so the coil carries part of a phase voltage |
 | `unresolved_roles` | A terminal has no single phase, neutral or earth role |
 | `inferred_roles` | The case declares no `terminal_conventions`, and a terminal label other than `a`, `b`, `c`, `1`, `2`, `3` would count as a phase, although it may be a return conductor |
+
+A recorded base is usable but may be off. On 120/240 V legs, a 240/24 V unit
+gets a far base of 12 V, half its nominal voltage. Angles are not traced through
+transformers, so a two-phase supply that two units make from a three-phase system
+is not recognized: with 90° between its phases, a coil between them gives a base
+that is $\sqrt{3/2}$ times the nominal voltage (29.4 V for 24 V), without a
+record.
 
 A base chooses coordinates, so an unsuitable one does not enter the physics. It
 does rescale whatever is given per unit of the base, such as the optional
