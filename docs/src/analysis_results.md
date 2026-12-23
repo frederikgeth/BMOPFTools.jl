@@ -368,14 +368,18 @@ resources with negligible capacity; a passive feeder imports by construction.
 Each `transformer_utilisation` entry compares the nominal demand downstream of
 a transformer with its nameplate. Which side is downstream comes from the
 network, because `bus_from` and winding 1 are only the first side listed: with
-the transformer removed, a side that no longer reaches a voltage source is
-downstream.
+the transformer removed, a side that no longer reaches a source is downstream.
+A source is a voltage source. A connected part of the network without one, such
+as an islanded microgrid, uses instead its grid-forming units and the
+generators and IBRs whose power is not fixed by their data; `source_kinds` says
+which applied.
 
 | Key | Type | Meaning |
 |---|---|---|
 | `id`, `subtype`, `s_rating_va` | | The transformer and its nameplate |
 | `estimate_status` | String | `radial_component`: exactly one side reaches a source, and the figures below apply. `indeterminate`: they are `nothing` |
 | `indeterminate_reason` | String or `nothing` | `parallel_path`: another path joins the source side to a further side, such as a parallel unit or a mesh. `multiple_sources`: without the transformer, separate parts each hold a source. `no_source`: no side reaches one. `same_bus`: every side is on one bus |
+| `source_kinds` | Vector | What oriented the estimate: `voltage_source`, or `generator` and `ibr` where there is no voltage source; empty when nothing supplies the transformer |
 | `downstream_sides` | Vector | `from` or `to`; `winding_k` for an `n_winding` unit, which can have several |
 | `downstream_buses` | Vector | The transformer's own buses on those sides |
 | `s_load_va` | Float or `nothing` | Sum of the nominal apparent powers of the loads downstream |
@@ -384,12 +388,15 @@ downstream.
 | `comparison_basis` | String | Always `nominal_demand_to_nameplate` |
 | `modeled_limit_compliance` | String | Always `unassessed` |
 
-Generators and IBRs do not count as sources, so the network side of a PV
+Generators and IBRs beside a voltage source do not count as sources, so the network side of a PV
 step-up unit is its source side. Such a unit usually shows 0 % utilization: its
 nominal demand is zero, and its generation capacity is reported but not
 compared with the nameplate. Overload by export is therefore not assessed. The
 demand of all downstream windings of an `n_winding` unit is added and compared
 with its single `s_rating`.
+
+`results[:assessment]` counts the estimated and indeterminate transformers, with
+the reasons, under the check `nominal_transformer_demand`.
 
 This is an aggregate nameplate screen; the per-coil estimate is the
 [coil headroom](#Qualified-nominal-transformer-coil-headroom) in pre-flight.

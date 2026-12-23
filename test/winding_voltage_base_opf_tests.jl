@@ -24,11 +24,13 @@
         classic = ext._compute_bases(net, OpfScaling(:classic)).v_base
         @test ext._compute_bases(net, OpfScaling(; power_base=1e6, voltage_bases=classic)).v_base == classic
         # The scaling report states the ratio the check enforces beside the nameplate one.
-        ctx = build_opf_model(net; optimizer=Ipopt.Optimizer)
-        interface = only(opf_diagnostic_schema(ctx).transformer_scaling["interfaces"])
-        @test interface["required_voltage_base_ratio_to_from"] ≈ lv / ln rtol=RTOL_IDENTITY
-        @test interface["nameplate_voltage_ratio_to_from"] ≈ lv / 11000 rtol=RTOL_IDENTITY
-        @test interface["voltage_coordinate_ratio_to_from"] ≈ lv / ln rtol=RTOL_IDENTITY
+        for per_unit in (false, true)
+            ctx = build_opf_model(net; per_unit, optimizer=Ipopt.Optimizer)
+            interface = only(opf_diagnostic_schema(ctx).transformer_scaling["interfaces"])
+            @test interface["required_voltage_base_ratio_to_from"] ≈ lv / ln rtol=RTOL_IDENTITY
+            @test interface["nameplate_voltage_ratio_to_from"] ≈ lv / 11000 rtol=RTOL_IDENTITY
+            @test interface["voltage_coordinate_ratio_to_from"] ≈ (per_unit ? lv / ln : 1) rtol=RTOL_IDENTITY
+        end
     end
     # Undecided (one secondary end earthed): only the raw ratio is admissible.
     earthed = _wv_two("single_phase", ("a", "n"), ln, ("a", "b"), 480;
