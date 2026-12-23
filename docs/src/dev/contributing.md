@@ -154,7 +154,7 @@ Top-level helpers of a test file are global to the suite: give them a
 file-specific prefix, so that no other file redefines them.
 
 The DiffOpt, ExaModels and downstream-extension suites each have their own
-environment and their own CI job. Instantiate each one once, as in
+environment; one CI job runs all three. Instantiate each one once, as in
 `.github/workflows/ci.yml`; the downstream suite also develops the mock
 extension package under `test/fixtures/MockOpfExtension`:
 

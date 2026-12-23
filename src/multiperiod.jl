@@ -14,7 +14,9 @@ recursion that links one period to the next.
 
 The IBR's total active-power injection `P_t` (sum over its coils, positive into
 the network) is the battery's net discharge. Charging is a negative injection,
-so the IBR must allow `p_min < 0` to charge.
+so the IBR must allow `p_min < 0` to charge. With `dc_link_coupled = true` it
+also needs `p_dc_min < 0`: an absent `p_dc_min` is read as zero, and
+[`augment_case`](@ref) fills it for a `BATTERY`.
 
 Fields, in SI units:
 

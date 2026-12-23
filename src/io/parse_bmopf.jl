@@ -452,12 +452,14 @@ function _materialize_transformer_core_shunts!(net::Dict{String,Any})
             # A bus can explicitly name a neutral or declare none. Otherwise
             # classify the winding terminals even if the bus record is absent.
             bus_data = get(buses, bus, nothing)
-            # The n-winding equations accept only the labels a/b/c and n and
-            # identify coils by them alone; on such a map the shunt must sit
-            # across those same coils. Any other map (labels not yet canonical
-            # at parse time) is classified by the declared roles below.
+            # The n-winding equations accept only the labels a/b/c and one
+            # neutral (`_nw_native_map`) and identify coils by them alone; on
+            # such a map the shunt must sit across those same coils. Any other
+            # map (labels not yet canonical at parse time) is classified by the
+            # declared roles below.
             nw_native = subtype == "n_winding" &&
-                all(t -> lowercase(t) in ("a", "b", "c", "n"), terminals)
+                all(t -> lowercase(t) in ("a", "b", "c") || _is_convention_neutral(t), terminals) &&
+                _nw_native_map(terminals)
             nw_phases, nw_neutral = nw_native ? _nw_phase_terminals(terminals) : (String[], nothing)
             nw_pos = [findfirst(==(p), terminals) for p in nw_phases]
             neutral = if nw_native

@@ -213,23 +213,45 @@ function spec_conformance_check(net::Dict{String,Any},
         c isa Dict || continue
         cfg = get(c, "configuration", nothing)
         tm  = Vector{String}(string.(get(c, "terminal_map", String[])))
-        if !(cfg isa AbstractString) || !(cfg in keys(_CONFIG_ARITY))
+        if !(cfg isa AbstractString && haskey(_CONFIG_ARITY, cfg))
             n_issues += 1
             push!(findings, Finding(WARNING, "W.SPEC.BAD_CONFIG", :spec,
                 :capacitor, id,
                 "capacitor '$id' has configuration '$(cfg)' — spec allows " *
                 "SINGLE_PHASE, WYE, DELTA.", nothing))
-            continue
         end
-        if length(tm) != _CONFIG_ARITY[cfg]
+        # The builders read an absent configuration as WYE and refuse an unknown
+        # one, so the checks below apply to the former only.
+        cfg = haskey(c, "configuration") ? cfg : "WYE"
+        cfg isa AbstractString && haskey(_CONFIG_ARITY, cfg) || continue
+        # A WYE map without a neutral is a star grounded at earth, as for WYE loads
+        # and generators (`_cap_bmatrix`): every terminal is a phase. It is a
+        # modeled shape with a Finding of its own, so its terminal count is not an
+        # arity defect.
+        cap_nlabels = _cap_neutral_labels(net)
+        cap_np = cap_nlabels === nothing ? _neutral_pos(tm) : _neutral_pos(tm, cap_nlabels)
+        no_neutral = cfg == "WYE" && cap_np === nothing && !isempty(tm)
+        if no_neutral
+            n_issues += 1
+            push!(findings, Finding(WARNING, "W.SPEC.CAP_WYE_NO_NEUTRAL", :spec,
+                :capacitor, id,
+                "WYE capacitor '$id' has no neutral in terminal_map $(tm). The " *
+                "solver places each element between its terminal and earth (a " *
+                "solidly grounded star). Confirm that this is intended; for a star " *
+                "point that is a conductor or floats, add that terminal to the map " *
+                "and declare it as a neutral.",
+                Dict{String,Any}("terminal_map" => tm,
+                    "modeled_reference" => "phase_to_reference")))
+        elseif length(tm) != _CONFIG_ARITY[cfg]
             n_issues += 1
             push!(findings, Finding(WARNING, "W.SPEC.CONFIG_ARITY", :spec,
                 :capacitor, id,
                 "capacitor '$id': configuration $cfg requires $(_CONFIG_ARITY[cfg]) " *
                 "terminal(s), terminal_map has $(length(tm)).",
                 Dict{String,Any}("configuration" => cfg, "arity" => length(tm))))
-            continue
         end
+        # The checks below hold for any terminal count, because the builders also
+        # model reduced maps (a phase pair in DELTA, one or two phases in WYE).
         if length(unique(tm)) < length(tm)
             dups = [t for t in unique(tm) if count(==(t), tm) > 1]
             n_issues += 1
@@ -238,17 +260,21 @@ function spec_conformance_check(net::Dict{String,Any},
                 "capacitor '$id' has duplicate terminal(s): " * join(dups, ", ") * ".",
                 Dict{String,Any}("terminal_map" => tm, "duplicates" => dups)))
         end
-        # q_rated length: WYE → #phases, SINGLE_PHASE → 1, DELTA → #pairs (=#phases)
+        # q_rated length: one entry per element that `_cap_bmatrix` stamps.
         nq_expected = cfg == "SINGLE_PHASE" ? 1 :
-                      cfg == "DELTA"        ? length(tm) : length(tm) - 1
+                      cfg == "DELTA"        ? (length(tm) == 2 ? 1 : length(tm)) :
+                      no_neutral            ? length(tm) : length(tm) - 1
         q = get(c, "q_rated", nothing)
-        if q isa AbstractVector && length(q) != nq_expected
+        if !isempty(tm) && q isa AbstractVector && length(q) != nq_expected
             n_issues += 1
             push!(findings, Finding(WARNING, "W.SPEC.CAP_QRATED_LENGTH", :spec,
                 :capacitor, id,
+                no_neutral ? "capacitor '$id': " * _cap_no_neutral_length_message(tm, length(q)) *
+                    " The OPF, power flow and Ybus refuse the bank." :
                 "capacitor '$id' ($cfg): q_rated has $(length(q)) entries, " *
                 "expected $nq_expected.",
-                Dict{String,Any}("configuration" => cfg, "n" => length(q))))
+                Dict{String,Any}("configuration" => cfg, "n" => length(q),
+                    "expected" => nq_expected)))
         end
         vr = get(c, "v_nom", nothing)
         if vr isa Real && !(vr > 0)
@@ -268,23 +294,6 @@ function spec_conformance_check(net::Dict{String,Any},
                 "bank has non-negative susceptance (Q = B·V², B ≥ 0). A reactor " *
                 "should be modeled as a `shunt` with negative B, not a capacitor.",
                 Dict{String,Any}("q_rated" => q)))
-        end
-        # WYE requires a resolvable neutral terminal to stamp each phase against;
-        # without one the bank assembles an all-zero susceptance and silently
-        # injects nothing in the OPF. Resolved with the case's neutral labels,
-        # as `_cap_bmatrix` resolves it.
-        cap_nlabels = _cap_neutral_labels(net)
-        cap_np = cap_nlabels === nothing ? _neutral_pos(tm) : _neutral_pos(tm, cap_nlabels)
-        if cfg == "WYE" && cap_np === nothing
-            n_issues += 1
-            push!(findings, Finding(WARNING, "W.SPEC.CAP_WYE_NO_NEUTRAL", :spec,
-                :capacitor, id,
-                "WYE capacitor '$id' has no resolvable neutral terminal in " *
-                "terminal_map $(tm) — each phase is stamped against the neutral, so " *
-                "without one the bank produces zero susceptance and is silently " *
-                "ignored by the OPF. Declare the return terminal as a neutral " *
-                "(terminal_conventions, or the name 'n'), or use SINGLE_PHASE / DELTA.",
-                Dict{String,Any}("terminal_map" => tm)))
         end
     end
 

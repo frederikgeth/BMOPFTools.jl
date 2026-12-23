@@ -52,9 +52,11 @@ construction (as below) rather than carrying unit fields around.
   This is deliberate: the four-wire OPF retains the neutral, and eliminating
   it presumes the `V_n = 0` the model is there to question.
   The one exception is sub-terminal structure: concentric-neutral strands
-  and tape shields sit at earth potential by construction and are reduced
-  into the cable's equivalent conductors internally (Kersting's treatment),
-  recorded under `derivation.shields_reduced`.
+  and tape shields are assumed to be bonded at both ends of the section to an
+  earth of negligible resistance, and are reduced into the cable's equivalent
+  conductors internally (Kersting's treatment), recorded under
+  `derivation.shields_reduced`
+  ([boundary condition](spec/geometry/series_impedance.md)).
 - **Earth model is data, not a constant.** `modified_carson` (default),
   `full_carson`, or `deri`, with `earth_resistivity` (default 100 Ω·m) and
   `frequency` (required, with no ambient default, so every case is
@@ -66,7 +68,11 @@ construction (as below) rather than carrying unit fields around.
   `gmr = 0.7788·radius` (solid round), and `radius` from `gmr` when only the
   latter is given. For cables, `eps_r`, `gmr_strand` and `tape_lap` also have
   defaults. Each of these lands in `derivation.defaults_applied`, so a dataset
-  audit can see which numbers were assumed rather than supplied. `cap_radius`
+  audit can see which numbers were assumed rather than supplied. So does what
+  could not be computed: `c_insulation` for a cable without insulation
+  dimensions, whose capacitance is set to zero, `alpha_20` for a wire that
+  could not be corrected to the geometry's temperature, and
+  `screen_temperature` for a cable screen that is not at it. `cap_radius`
   silently defaults to `radius` and is not listed there; the earth model and
   resistivity used are recorded as values in `derivation`.
 - **GMR and radii.** `gmr` enters the series (magnetic) terms. Using it there
@@ -174,12 +180,13 @@ above and below ground; `modified_carson` ignores height entirely.
 
 A wire's `r_ac` is stated at `temperature_ref` (default 20 °C). Give the wire
 a temperature coefficient `alpha_20` (1/K) and the geometry a `temperature`
-(°C), and the compile uses the resistance at that operating temperature and
-records it in `derivation`. Without `alpha_20`, or without a geometry
-`temperature`, the reference resistance is used unchanged.
+(°C), and the compile uses the resistance at that operating temperature.
+Without a geometry `temperature`, the reference resistance is used unchanged.
+Both wire types are taken as aluminum here, so both get the coefficient.
 
 ```@example geom
 net["wire_data"]["phase"]["alpha_20"] = 0.00403          # aluminum
+net["wire_data"]["neutral"]["alpha_20"] = 0.00403
 hot = deepcopy(net["line_geometry"]["synthetic_overhead"])
 hot["temperature"] = 75.0
 net["line_geometry"]["synthetic_overhead_75c"] = hot
@@ -192,6 +199,30 @@ round(r75 / r20, digits=3)
 
 The ratio is below the conductor's own `1 + α·ΔT` because the self resistance
 also contains the temperature-independent earth-return term.
+
+A wire without `alpha_20` cannot be corrected. Its resistance stays at
+`temperature_ref`, the compile warns, and [`analyze`](@ref) reports
+`W.DOM.GEOM_TEMPERATURE_NOT_APPLIED`. The `derivation` then has
+`temperature_requested` in place of `temperature`, and
+`resistance_temperatures` says which wire is at which temperature:
+
+```@example geom
+delete!(net["wire_data"]["neutral"], "alpha_20")
+compile_linecode(net, "synthetic_overhead_75c"; force=true)
+derivation = net["linecode"]["synthetic_overhead_75c"]["derivation"]
+@assert !haskey(derivation, "temperature") # hide
+@assert derivation["temperature_requested"] == 75.0 # hide
+@assert "alpha_20:neutral" in derivation["defaults_applied"] # hide
+Dict(w => r["temperature"] for (w, r) in derivation["resistance_temperatures"])
+```
+
+The phase conductors are at 75 °C and the neutral is at 20 °C. Supply the
+missing coefficient, or state `r_ac` at the operating temperature and set
+`temperature_ref` to it.
+
+For a cable, only the core is corrected. Its concentric neutral or tape shield
+keeps its own temperature, so a cable geometry with a `temperature` normally
+gives the same warning.
 
 ## Compiling in bulk, and without a network
 

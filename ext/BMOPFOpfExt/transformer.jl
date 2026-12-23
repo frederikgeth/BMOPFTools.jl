@@ -114,6 +114,11 @@ function _validate_native_transformers(net)
             tap_issues = BMOPFTools._xfmr_tap_bound_issues(subtype, xf)
             isempty(tap_issues) || throw(ArgumentError(
                 BMOPFTools._xfmr_tap_bound_message(tid, subtype, first(tap_issues))))
+            # Likewise a stored tap that defines no turns ratio
+            # (E.DOM.XFMR_TAP_INVALID); a zero regulator tap used to be read as 1.
+            tap_issues = BMOPFTools._xfmr_tap_value_issues(subtype, xf)
+            isempty(tap_issues) || throw(ArgumentError(
+                BMOPFTools._xfmr_tap_value_message(tid, subtype, first(tap_issues))))
             if subtype == "n_winding"
                 windings = get(xf, "windings", nothing)
                 windings isa AbstractVector && length(windings) >= 2 || throw(ArgumentError(
@@ -137,8 +142,8 @@ function _validate_native_transformers(net)
                     # A two-terminal map is one coil, first terminal to second,
                     # with any labels; longer maps are read by label.
                     single_coil = length(tm) == 2
-                    single_coil || all(t -> lowercase(string(t)) in ("a","b","c","n"), tm) ||
-                        throw(ArgumentError("Transformer '$tid' winding $k: native n_winding supports a/b/c phase labels and n neutral only, except in a two-terminal (single-coil) map."))
+                    BMOPFTools._nw_native_map(string.(tm)) || throw(ArgumentError(
+                        "Transformer '$tid' winding $k: $(BMOPFTools._NW_MAP_DOMAIN); got $(repr(string.(tm)))."))
                     phases, neutral = BMOPFTools._nw_phase_terminals(string.(tm))
                     count = length(phases)
                     count > 0 && (phase_count === nothing || phase_count == count) ||

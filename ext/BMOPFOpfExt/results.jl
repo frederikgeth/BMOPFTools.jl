@@ -840,7 +840,7 @@ function _extract_results(model, net, bus_terminals, grounded, vars,
     for (cid, cap) in get(net, "capacitor", Dict())
         cap isa Dict || continue
         bus    = get(cap, "bus", "")
-        tm, Bm = BMOPFTools._cap_bmatrix(cap; neutral_labels=cap_nlabels)
+        tm, Bm = BMOPFTools._cap_bmatrix(cap; neutral_labels=cap_nlabels, name=cid)
         isempty(tm) && continue
         cr, ci = _shunt_current_value(vr_v, vi_v, val, nothing, Bm, bus, tm)
         term_d = Dict{String,Any}()

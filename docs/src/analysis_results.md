@@ -363,15 +363,40 @@ resources with negligible capacity; a passive feeder imports by construction.
 
 ### Transformer utilization
 
-Each `transformer_utilisation` entry has `id`, `subtype`, `s_rating_va`,
-`s_load_va`, `utilisation_pct`, `estimate_status`, and the fixed labels
-`comparison_basis = "nominal_demand_to_nameplate"` and
-`modeled_limit_compliance = "unassessed"`. The downstream-load estimate excludes
-the transformer under analysis. If its from side remains reachable from its to
-side, `estimate_status` is `upper_bound` and the entry does not raise
-`W.OPS.XFMR_OVERLOADED`; parallel siblings and other alternate paths defeat the
-radial attribution. Otherwise `estimate_status` is `radial_component`. This is
-an aggregate nameplate screen; the per-coil estimate is the
+Each `transformer_utilisation` entry compares the nominal demand downstream of
+a transformer with its nameplate. Which side is downstream comes from the
+network, because `bus_from` and winding 1 are only the first side listed: with
+the transformer removed, a side that no longer reaches a source is downstream.
+A source is a voltage source. A connected part of the network without one, such
+as an islanded microgrid, uses instead its grid-forming units and the
+generators and IBRs whose power is not fixed by their data; `source_kinds` says
+which applied.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `id`, `subtype`, `s_rating_va` | | The transformer and its nameplate |
+| `estimate_status` | String | `radial_component`: exactly one side reaches a source, and the figures below apply. `indeterminate`: they are `nothing` |
+| `indeterminate_reason` | String or `nothing` | `parallel_path`: another path joins the source side to a further side, such as a parallel unit or a mesh. `multiple_sources`: without the transformer, separate parts each hold a source. `no_source`: no side reaches one. `same_bus`: every side is on one bus |
+| `source_kinds` | Vector | What oriented the estimate: `voltage_source`, or `generator` and `ibr` where there is no voltage source; empty when nothing supplies the transformer |
+| `downstream_sides` | Vector | `from` or `to`; `winding_k` for an `n_winding` unit, which can have several |
+| `downstream_buses` | Vector | The transformer's own buses on those sides |
+| `s_load_va` | Float or `nothing` | Sum of the nominal apparent powers of the loads downstream |
+| `utilisation_pct` | Float or `nothing` | `s_load_va` as a percentage of the nameplate; above 90 raises `W.OPS.XFMR_OVERLOADED` |
+| `downstream_generation_capacity_w` | Float or `nothing` | Declared active capacity of the generators and IBRs downstream |
+| `comparison_basis` | String | Always `nominal_demand_to_nameplate` |
+| `modeled_limit_compliance` | String | Always `unassessed` |
+
+Generators and IBRs beside a voltage source do not count as sources, so the network side of a PV
+step-up unit is its source side. Such a unit usually shows 0 % utilization: its
+nominal demand is zero, and its generation capacity is reported but not
+compared with the nameplate. Overload by export is therefore not assessed. The
+demand of all downstream windings of an `n_winding` unit is added and compared
+with its single `s_rating`.
+
+`results[:assessment]` counts the estimated and indeterminate transformers, with
+the reasons, under the check `nominal_transformer_demand`.
+
+This is an aggregate nameplate screen; the per-coil estimate is the
 [coil headroom](#Qualified-nominal-transformer-coil-headroom) in pre-flight.
 
 ### Transformer winding caps
@@ -506,7 +531,7 @@ flagged; the report counts them. The interpretation fields are described in
 | `generation_adequacy` | Dict | `total_load_w`, `total_gen_cap_w`, `total_ibr_cap_w`, `adequacy_ratio` (local active capacity over load, as a fraction; `nothing` without load) and `import_dependent` (ratio below 0.5, or no load). This threshold differs from the 5 % of `results[:operational]["import_dependent"]` |
 | `voltage_bound_tightness` | Dict | Bound coverage: `n_buses`, `n_with_lower_bound`, `n_with_upper_bound`, `n_with_bounds_by_kind`, `n_without_bounds`, `buses_without_bounds` |
 | `constraint_conflicts` | Dict | `n_conflicts` and `conflicts`: lower bounds above upper bounds (v/vpn/vpp/vpos, p, q) |
-| `source_setpoints` | Dict | `n_source_oob` and `violations`: source magnitudes outside their bus bounds |
+| `source_setpoints` | Dict | `n_source_oob` and `violations`: source magnitudes outside the `v_min`/`v_max` of the terminal they fix. `n_unassessed` and `unassessed`: setpoints and bounds that could not be read or assigned to a bus terminal, as `source`, `bus` and `reason`; the terminal and Markdown reports list them. `sources` has one row per source (`status`, first `reason`) for the assessment coverage. `status` is `"assessed"` when every setpoint with a bound was compared, `"indeterminate"` when `unassessed` has an entry, and `"not_assessed"` when terminal roles cannot be resolved |
 | `source_bus_generators` | Dict | Generators on a source bus, counted as bounded and unbounded, with `generators` |
 | `generator_reactive_bounds` | Dict | `status`, `n_generators_without_q_bound` and `generators`: generators with a phase that has no `s_max` entry and lacks `q_min`, `q_max` or both (`W.PRE.GENERATOR_Q_BOUND_MISSING`); `status = "not_assessed"` when terminal roles cannot be resolved |
 | `topological_risk` | Dict | `n_voltage_sources`, `single_point_of_failure` and switch counts. The reports show the source count. `single_point_of_failure` is a legacy count predicate, true when at most one source is modeled (including none); it is the normal case, raises no Finding, and says nothing about physical redundancy, since one modeled source often stands for an upstream equivalent |

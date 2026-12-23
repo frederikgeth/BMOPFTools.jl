@@ -363,7 +363,7 @@ execution = "ci"
 
 [[row.evidence]]
 kind = "opendss"
-note = "ZIP with distinct active and reactive fractions, exponential, and delta-connected loads."
+note = "ZIP with distinct active and reactive fractions, exponential, and delta-connected loads, on hand-built networks; and every OpenDSS load model number read with from_dss, off nominal voltage, on closed and open deltas among other connections."
 
 [[row.evidence.check]]
 test = "test/powerflow_comparison_tests.jl"
@@ -391,6 +391,60 @@ fixtures = [
 # ---------------------------------------------------------------------------
 shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
+[[row.evidence.check]]
+id = "load-model-import-voltage-dependence"
+test = "test/dss_load_models_opendss_tests.jl"
+testsets = ["OpenDSS load models off nominal voltage through from_dss"]
+question = "Does a load imported from OpenDSS follow the voltage dependence of its OpenDSS model number?"
+observable = "complex node voltages, for load models 1 to 8 on one feeder with a wye, a delta, a phase-to-neutral and a phase-to-phase load, at source voltages 0.97 and 1.07 pu; the same test set also compares the active and reactive power of each load, within 6e-4 relative, and repeats both comparisons on the deck written by to_dss; for models 1, 3, 6 and 7 it compares the load powers over two steps of a daily load shape"
+unit = "V"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
+rtol = 2e-4
+origin = "recomputed_live"
+claim = "distinguishes"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: Circuit.AllBusVolts() and CktElement.Powers() of each load after a snapshot power flow, and CktElement.Powers() after each of two mode=daily steps"
+alternative = "Load model 7 (constant P, constant-impedance Q) read as constant power, which draws the same power at nominal voltage"
+rejects_alternative = true
+controls = ["constant power is rejected for load model 7"]
+alternative_detail = "The imported loads are set to constant power and compared with the same OpenDSS powers; the comparison fails. Every coil is below 0.97 pu, so the reactive power of the alternative is at least 6 % too high, against a tolerance of 0.06 %."
+data_path = "One deck. OpenDSS reads it directly; BMOPFTools reads it with from_dss and solves it with solve_pf."
+shared = "The deck. Each tool reads it and evaluates the load law on its own."
+open_question = "OpenDSS's change of law outside vminpu/vmaxpu, and its disconnection of a ZIPV load between vlowpu and the cutoff voltage, are not modeled by the package; the deck keeps the band wide."
+fixtures = ["test/data/opendss_load_models/load_models.dss"]
+
+[[row.evidence.check]]
+id = "open-delta-load-import-export"
+test = "test/open_delta_load_opendss_tests.jl"
+testsets = [
+  "Open-delta loads against OpenDSS through from_dss and to_dss",
+  "Open-delta coils with unequal powers through to_dss",
+  "a third coil is rejected for an open-delta load",
+  "Coils outside the voltage band are reported",
+]
+question = "Do the two single-phase loads that from_dss writes for a two-phase delta OpenDSS load draw what OpenDSS draws, before and after to_dss?"
+observable = "complex node voltages, for load models 1 to 8 on one feeder with three two-phase delta loads (two node orders, and one with its third conductor on node 0), at source voltages 0.97 and 1.07 pu, from solve_pf on the imported case and from OpenDSS on the deck written by to_dss; the first test set also compares the total active and reactive power of each source load, within 6e-4 relative, and the second repeats the voltage comparison with unequal coil powers. The last test set compares the voltages of one load for nine connections and voltage bands, and requires agreement where the import reports no coil outside its band and disagreement where it reports one"
+unit = "V"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
+rtol = 2e-4
+origin = "recomputed_live"
+claim = "distinguishes"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: Circuit.AllBusVolts() and CktElement.Powers() of each load after a snapshot power flow. For unequal coil powers, which one OpenDSS load cannot state, a deck with one single-phase load per coil"
+alternative = "A closed three-coil delta with the same total power; and the two coils with their powers exchanged or averaged"
+rejects_alternative = true
+controls = [
+  "a third coil is rejected for an open-delta load",
+  "exchanged and merged coils are rejected",
+]
+alternative_detail = "Each alternative is solved with solve_pf and compared with the same OpenDSS voltages; the comparison fails. The exchanged and averaged powers also fail after to_dss."
+data_path = "One deck. OpenDSS reads it directly; BMOPFTools reads it with from_dss, solves it with solve_pf and writes it with to_dss."
+shared = "The deck. Each tool reads it and places the coils on its own."
+open_question = "A coil connected outside its voltage band, such as one to ground with the default band, does not draw what OpenDSS draws; the import reports it. Two-phase delta generators and PVSystems are not covered: they still import with two entries on three terminals."
+fixtures = ["test/data/opendss_load_models/open_delta.dss"]
+
 [[row]]
 id = "capacitor"
 component = "Fixed capacitor bank, wye and delta"
@@ -413,6 +467,19 @@ rtol = 2e-4
 fixtures = [
   "test/data/pf_comparison/pf_cap_wye.dss",
   "test/data/pf_comparison/pf_cap_delta.dss",
+]
+
+[[row.evidence.check]]
+test = "test/powerflow_comparison_tests.jl"
+testsets = ["PF comparison — WYE capacitor star point: earth and floating"]
+observable = "complex node voltages, with the star point at earth (a map without a neutral) and floating"
+unit = "V"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
+rtol = 2e-4
+fixtures = [
+  "test/data/capacitor_star/grounded_star.dss",
+  "test/data/capacitor_star/floating_star.dss",
 ]
 
 # ---------------------------------------------------------------------------
@@ -951,6 +1018,18 @@ fixtures = [
 shared = "Both sides read the same deck: OpenDSS directly, this package through from_dss, which writes each winding's rneut as an explicit network grounding (a shunt, a perfectly grounded terminal). The earth-return loads put about 12 V on the impedance-grounded neutral, so a dropped or misplaced grounding shows; an error in reading the deck that both engines share would not."
 
 [[row.evidence.check]]
+test = "test/nwinding_bare_bus_opendss_tests.jl"
+testsets = ["n_winding with bare bus names against OpenDSS"]
+observable = "complex node voltages of the imported grounded-wye/grounded-wye/delta and wye/wye/wye decks under unbalanced phase-to-earth load, written with bare bus names, with explicit node 0, and with rneut = 5 + j1 ohm and 0; of the wye-wye-delta deck with an open HV neutral node and with an MV neutral earthed through rneut = 1 + j0.5 ohm; and of a four-winding wye deck; in SI and per unit"
+unit = "V"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger (ORACLE_PF_ATOL_V, ORACLE_PF_RTOL); for the first two decks also terminal currents of the unit, neutral returns included, to 1e-9 relative (infinity norm); primitive admittance to 1e-11 relative. The variants with rneut on a bare bus leave the node-0 entries of both out, because OpenDSS stamps rneut there between node 0 and itself"
+fixtures = [
+  "test/data/nwinding_bare_bus/wye_wye_delta.dss",
+  "test/data/nwinding_bare_bus/wye_wye_wye.dss",
+]
+shared = "Both sides read the same deck: OpenDSS directly, this package through from_dss, which returns an unnumbered wye neutral to a perfectly grounded terminal n_ref. The MV neutral carries more than 50 A, so a dropped or floating neutral return shows. The coil currents of the solve are also compared with the primitive admittance applied to the solved voltages, which ties the solve and Ybus paths together but is not independent evidence."
+
+[[row.evidence.check]]
 id = "unequal-kva-winding-base"
 test = "test/powerio_numerical_tests.jl"
 testsets = ["Unequal winding rating discrepancy against OpenDSS (#356)"]
@@ -1232,6 +1311,24 @@ testsets = ["Global bound: gap from complementarity"]
 observable = "lower bound, Lagrangian gap, complementarity and its share against the closed-form values 2 − 5t − t²/2, 5t + t²/2, 5t and 1/(1 + t/10) of a two-variable convex QP with multiplier −t on an inactive row; presence of I.GLOBAL.GAP_FROM_COMPLEMENTARITY above the open-gap threshold (t = 1e-4, 0.1) and absence below it (t = 0, 1e-5), when the objective's box bound is returned (t = 20) and for a curvature-only gap (min x s.t. x² = 1); presence with gap_rtol = 1e-5 at t = 1e-5; gap δ + δ², complementarity δ + δ²/2 and share (1 + δ/2)/(1 + δ) for min (x − 1/2)² s.t. x² = 1 at a candidate 1 + δ off the equality (a residual, no inactive limit); on radial3_vmax and fourwire2_vmax per unit, presence after a solve with Ipopt mu_target = 1e-3 (estimate, verified path, and with the penalty route tried first) and absence after a tight solve or with gap_rtol above the gap"
 unit = "objective units; dimensionless (share)"
 threshold = "bound at most 1e-10 relative (floor 1) below the closed-form value and never above it; gap, complementarity and share within 1e-10/t relative of the closed-form values"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence.check]]
+id = "global-bound-negative-curvature-finding"
+test = "test/global_bound_tests.jl"
+testsets = [
+  "Global bound: the negative-curvature finding has no units (#892)",
+  "Global bound: what the negative-curvature finding does not bill (#892)",
+  "Global bound: no negative-curvature finding on convex models (#892)",
+  "Global bound: findings do not depend on units or prices (#892)",
+  "Global bound: curvature of solver residue at a zero optimum (#892)",
+  "Global bound: a gap that is the method's own allowance (#892)",
+]
+observable = "I.GLOBAL.NEGATIVE_CURVATURE and its detail for min cx + cy² s.t. x² = 1 with x = su against the closed-form eigenvalue −cs², radius 2/s, cost 2c and gap 2c, for s in {2^-10, 1, 2^10} and c in {2^-17, 1, 2^17}, by the basis elimination, the penalty route and the verified path; presence and absence on either side of the threshold gap_rtol·max(|f|, gap), set by hand through a multiplier on an inactive row and a constant in the objective; cost ε of min x − εx² against a gradient charge of 1; absence for a candidate below the Lagrangian bound; presence for one indefinite form at coordinate ratios 1 to 2^30; absence on random convex quadratic models with a singular Hessian under power-of-two scaling; the same codes on radial3_vmax and fourwire2_vmax, with published and negated generator costs, in per unit and SI at costs times 1e-5, 1 and 1e5; absence on A_vmax, S1_vpos_max and D1_va_diff with the generation cost made positive (optimum 0 by hand), in per unit and SI at solver tolerances 1e-8 to 1e-11; cost μ and threshold for min cx with x ≥ 0 at the barrier point x = μ/c; the rounding allowance of 1e6(x − y)² − ½1e-8(x² + y²) + 1e-3 on [−100, 100]² as the whole gap, reported as the method's allowance, and the same cause on au_men_four_wire in SI"
+unit = "objective units; objective units per squared coordinate; coordinate units"
+threshold = "1e-10 relative; 1e-7 relative on the allowance next to a curved block; on the verified path also 2e-12·max(1, 4c) absolute on the gap"
 origin = "derived"
 claim = "agrees"
 execution = "ci"
@@ -1531,7 +1628,7 @@ threshold = "2e-7 scaled absolute with 2e-8 relative on currents; 1e-10 on the s
 
 [[row.evidence]]
 kind = "closed_form"
-note = "The intersection of the power-factor line with a reactive bound, on a single bus."
+note = "The intersection of the power-factor line with a reactive bound, on a single bus. The net DC-link power of a coupled battery at its charge and discharge limits, on a single bus at a fixed voltage, for one period and for two periods joined by an energy balance."
 
 [[row.evidence.check]]
 test = "test/ibr_reactive_limits_tests.jl"
@@ -1542,6 +1639,16 @@ testsets = [
 observable = "coil power and current"
 unit = "VA, A"
 threshold = "1e-3 VA and 1e-5 A absolute"
+
+[[row.evidence.check]]
+test = "test/ibr_dc_link_storage_opf_tests.jl"
+testsets = [
+  "DC-link default — a battery charges at a negative price",
+  "DC-link default — charge and discharge over two periods",
+]
+observable = "net active power over the coils, stored energy, objective"
+unit = "W, Wh, currency"
+threshold = "1e-6 relative or, for net power in one period and stored energy, 1e-2 W or Wh absolute, whichever is larger"
 
 [[row.evidence]]
 kind = "opendss"
@@ -2490,6 +2597,42 @@ opendss = "Per-unit and SI solves share any error in the model itself, so agreem
 [row.not_applicable]
 empirical = "Per-unit scaling is a change of variables, with no measured counterpart."
 
+[[row]]
+id = "loss_objective"
+component = "Loss objective (opf_loss_term), standalone shunts included"
+
+[[row.evidence]]
+kind = "closed_form"
+note = "A source, one resistive line and a conductance to earth, whose whole loss is V²/(R + 1/G); and a load supplied either through that line or by a generator that returns through an earth electrode, whose optimal split is a one-dimensional minimization of R·I² + Rₑ·Iₑ² written from the circuit equations."
+
+[[row.evidence.check]]
+test = "test/loss_objective_tests.jl"
+testsets = ["loss objective — source, line and earth conductance in closed form"]
+observable = "objective, line loss and shunt dissipation, in SI and per unit, with and without objective scaling"
+unit = "W"
+threshold = "1e-6 relative"
+
+[[row.evidence.check]]
+test = "test/loss_objective_tests.jl"
+testsets = ["loss objective — earth-electrode current is no longer free"]
+observable = "optimal objective and electrode current, for one period and for the energy lost over two"
+unit = "W, A, Wh"
+threshold = "1e-6 relative on the objective; 1e-4 relative on the current"
+
+[[row.evidence]]
+kind = "equation"
+note = "Conservation: the objective against injected power less the power drawn by loads. Re(Vᴴ Y V) on the solved voltages for a coupled shunt with a non-symmetric susceptance."
+
+[[row.evidence.check]]
+test = "test/loss_objective_tests.jl"
+testsets = [
+  "loss objective — the whole admittance matrix, and what adds nothing",
+  "loss objective — equals injected minus drawn power on repository cases",
+]
+observable = "total loss, and the shunt part of it"
+unit = "W"
+threshold = "1e-6 relative; on the repository cases 0.01 W absolute or 1e-6 relative, whichever is larger"
+
 # ---------------------------------------------------------------------------
 
 [[row]]
@@ -3116,8 +3259,8 @@ note = "rejected 1 % below the operating point"
 [[limit]]
 name = "Transformer winding and terminal currents"
 class = "A"
-encoding = "`Is²,It²,In² ≤ i_max²` (native); post-solve per-winding `cm ≤ i_max_from/to`"
-source = ["ext/BMOPFOpfExt/transformer.jl", "ext/BMOPFOpfExt/results.jl"]
+encoding = "`Is²,It²,In² ≤ i_max²` (native); post-solve on the winding current recomputed from the voltages"
+source = ["ext/BMOPFOpfExt/transformer.jl", "ext/BMOPFOpfExt/results.jl", "src/validation/transformer_windings.jl"]
 
 [[limit.evidence]]
 status = "rejects"
@@ -3134,10 +3277,18 @@ testsets = [
   "center-tap cap boxes and all five thermal rows",
 ]
 
+[[limit.evidence]]
+status = "post_solve"
+test = "test/transformer_rating_check_opf_tests.jl"
+testsets = [
+  "Transformer ratings are checked against the case",
+]
+note = "all seven subtypes, with and without a no-load branch, 0.3 % above the rating and 0.1 % above it (inside the 0.2 % acceptance tolerance), with the result's `s`, `s_max` and `cm` intact, removed and falsified; the expected loading is the source current or the prescribed load"
+
 [[limit]]
 name = "Transformer nameplate power (`s_rating`, enforced by the OPF, reported by the power flow)"
 class = "D"
-encoding = "per-winding coil `P²+Q² ≤ (s_rating/n_ph)²` (native in the OPF); center-tap half windings `≤ (s_rating/2)²`; post-solve coil `|S| ≤ s_max`"
+encoding = "per-winding coil `P²+Q² ≤ (s_rating/n_ph)²` (native in the OPF); center-tap half windings `≤ (s_rating/2)²`; post-solve on the coil power recomputed from the voltages, against the share of the case's `s_rating`"
 source = ["ext/BMOPFOpfExt/transformer.jl", "ext/BMOPFOpfExt/results.jl"]
 
 [[limit.evidence]]
@@ -3172,11 +3323,19 @@ testsets = [
 ]
 note = "solve_pf reports the coil power against its share and solution_check raises E.SOL.THERMAL_VIOLATION"
 
+[[limit.evidence]]
+status = "post_solve"
+test = "test/transformer_rating_check_opf_tests.jl"
+testsets = [
+  "Transformer ratings are checked against the case",
+]
+note = "each subtype with an `s_rating` share, with and without a no-load branch, 0.3 % and 0.1 % above it, with the result's `s`, `s_max` and `cm` intact, removed and falsified; the expected coil power is the source's or the prescribed load's"
+
 [[limit]]
 name = "n-winding per-winding power (`s_max`)"
 class = "D"
 encoding = "per-winding coil `P²+Q² ≤ (s_max/n_ph)²` (native and post-solve)"
-source = ["ext/BMOPFOpfExt/nwinding.jl", "ext/BMOPFOpfExt/results.jl"]
+source = ["ext/BMOPFOpfExt/nwinding.jl", "ext/BMOPFOpfExt/results.jl", "src/validation/transformer_windings.jl"]
 
 [[limit.evidence]]
 status = "binding"
@@ -3193,6 +3352,14 @@ testsets = [
   "n-winding s_max: inside, on, outside",
 ]
 note = "rejected 1 % below the operating point, per coil: the load is unbalanced and the winding's total VA is below the rejected limit"
+
+[[limit.evidence]]
+status = "post_solve"
+test = "test/transformer_rating_check_opf_tests.jl"
+testsets = [
+  "Transformer ratings are checked against the case",
+]
+note = "both windings of a wye-wye unit, 0.3 % and 0.1 % above the per-leg share"
 
 [[limit]]
 name = "Generator P, Q limits"

@@ -109,7 +109,8 @@ them to be resolved, not a rule that either wins.
    whatever the `temperature` of the geometry, and a lap correction taken from
    OpenDSS. A shield resistivity field would remove both.
 6. **Only the core resistance is corrected for temperature.** The strand
-   resistance of a concentric neutral is not.
+   resistance of a concentric neutral is not. The compile warns, but the
+   impedance is that of a cable with a cold screen.
 7. **The 2 % rule** for a missing AC resistance, and 0.7788 for a missing
    radius, are defaults taken from OpenDSS. They are wrong for large and for
    stranded conductors. A specification could require the values.
@@ -134,7 +135,8 @@ them to be resolved, not a rule that either wins.
 16. **Cable dimension fields are diameters, conductor fields are radii**
     (`d_insulation`, `d_shield`, `d_cable` against `radius`, `cap_radius`).
 17. **Insulation dimensions are optional for a cable**, in which case it has
-    no capacitance and nothing says so.
+    no capacitance. BMOPFTools warns and records it; a specification could
+    require the dimensions.
 18. **Distance from a concentric neutral to another cable's core.** The draft
     takes the center distance, as BMOPFTools does. The geometric mean distance
     from a ring of $k$ strands is $(D^k-R^k)^{1/k}$, which OpenDSS applies to

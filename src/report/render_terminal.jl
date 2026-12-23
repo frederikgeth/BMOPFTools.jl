@@ -280,6 +280,9 @@ function _render_preflight(r::SummaryReport, io::IO; color::Bool=false)
     nc = get(cc, "n_conflicts", 0)
     println(io, "  Constraint conflicts:    $nc $(nc == 0 ? "✓" : "⚠")")
 
+    ss = get(d, "source_setpoints", Dict())
+    isempty(ss) || println(io, "  Source setpoints:        $(_source_setpoint_summary(ss))")
+
     tr = get(d, "topological_risk", Dict())
     if !isempty(tr)
         println(io, "  Topological risk:")
@@ -287,6 +290,7 @@ function _render_preflight(r::SummaryReport, io::IO; color::Bool=false)
     end
 
     println(io, "\n  TPIA module: $(get(d,"tpia_status","not_run"))")
+    _render_unassessed_setpoints(d, io)
     _render_section_findings(r, io, :preflight; color)
 end
 

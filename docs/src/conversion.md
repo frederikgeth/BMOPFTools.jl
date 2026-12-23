@@ -232,7 +232,8 @@ BMOPF conventions:
 - **No slack price** — the imported `voltage_source` is left without a `cost`;
   the [augmentation pass](augmentation.md) supplies one (below).
 
-What is **faithful**: connectivity, phasing, linecode matrices, load models,
+What is **faithful**: connectivity, phasing, linecode matrices,
+[load models](@ref dss-load-models) inside their voltage band,
 transformer neutral grounding, native 3-winding transformer data, and SI
 impedances pass through unchanged. What is **lossy or not yet supported** —
 dynamic regulator control, unsupported auto-transformer representations, and
@@ -284,18 +285,27 @@ stays, even when nothing supplies it any more.
 |---|---|
 | `Load`, `Generator`, `PVSystem`, `Capacitor`, shunt `Reactor`, `Transformer` | yes, from the `enabled` property and the `Enable`/`Disable` commands |
 | `Line`, `Vsource`, `Storage` | yes, by PowerIO |
-| `RegControl`, `InvControl` and other controls | no: their state is not read |
+| `RegControl`, `InvControl`, `SwtControl` | from PowerIO 0.12.8, by PowerIO; before that their state is not read |
+| other controls | no: their state is not read |
 
 The import warns with `W.PROV.DSS_DISABLED_EXCLUDED`, which names the elements.
-`net["_meta"]["opendss_equipment_state"]` lists them with the removed records,
-buses and terminals, and is absent when nothing was disabled. The network
+`net["_meta"]["opendss_equipment_state"]` lists them with the records, buses and
+terminals left out, and is absent when nothing was disabled. The warning and the
+list cover the classes in the first row of the table. The network
 itself has no in-service flag, so [`to_dss`](@ref) writes the enabled equipment
 only.
 
-PowerIO 0.12.7 does not report the order of a property edit and a command, or
-whether a property was copied by `like=`
+PowerIO 0.12.8 and later resolve the state in deck order and write no record for
+a disabled element. The list then names a transformer without its subtype
+(`transformer.x`). It also covers a disabled capacitor or reactor that is no
+shunt, because it connects two buses or two phases, and gives no record name for it.
+Earlier releases leave such a unit out without a warning.
+
+Earlier PowerIO releases do not report the order of a property edit and a
+command, or whether a property was copied by `like=`
 ([eigenergy/powerio#1066](https://github.com/eigenergy/powerio/issues/1066)).
-The state is then an assumption:
+With those, the state is sometimes an assumption, and updating PowerIO removes
+the doubt:
 
 | Deck | Assumed | Warning |
 |---|---|---|
@@ -303,7 +313,7 @@ The state is then an assumption:
 | `Disable load.*` or `Enable load.*` decides the state | every element of the class was already defined | `W.PROV.DSS_STATE_UNCERTAIN` |
 | an element is defined `like=` a disabled one | it is disabled too, whereas OpenDSS enables it | none of its own: it appears in the list of `W.PROV.DSS_DISABLED_EXCLUDED` |
 
-`W.PROV.DSS_STATE_UNCERTAIN` also covers two elements that PowerIO gives the
+`W.PROV.DSS_STATE_UNCERTAIN` also covers two elements that these releases give the
 same record name, of which it keeps one: a capacitor and a reactor both called
 `x`, or a wye–wye bank `x`, which becomes `x_1`, `x_2` and `x_3`, next to a
 transformer called `x_1`. To avoid all of these, write `enabled=` once in the
@@ -464,7 +474,11 @@ For example, a transformer with `bus=lv conn=wye` and a feeder carrying node 4
 imports with winding map `[a,b,c,n_ref]`, feeder map `[a,b,c,n]`, and
 `perfectly_grounded_terminals=[n_ref]`. A 0.3 Ω shunt on `n` remains finite and
 does not become the transformer star's connection to ground. The explicitly
-wired `bus=lv.1.2.3.4` instead imports with winding map `[a,b,c,n]`.
+wired `bus=lv.1.2.3.4` instead imports with winding map `[a,b,c,n]`. Units of
+three or more windings import, solve and assemble the same way
+(`test/nwinding_bare_bus_opendss_tests.jl` compares them with OpenDSS). On a
+bus named without node numbers, `rneut` has no effect: the winding neutral is
+already at node 0.
 
 The `neutral` role includes these device return terminals for existing winding
 consumers; the reserved name `n_ref` and
@@ -793,12 +807,97 @@ The last row is a known limitation that matters in practice:
 (see [the earth terminal](@ref earth-terminal)), so an imported deck with an
 earthed winding or source cannot be passed to `to_pmd` as is.
 
-### Load configuration
+### [Load configuration](@id dss-load-configuration)
 
 The spec distinguishes `SINGLE_PHASE` (any two nodes) from `WYE` (4-terminal
 midpoint return). 2-terminal loads are `SINGLE_PHASE`; PMD has no such
 configuration, so `to_pmd` writes a `SINGLE_PHASE` load as a PMD 2-terminal
 "wye" load.
+
+A two-phase delta load (`phases=2 conn=delta`) is an open delta: it has three
+conductors, with one coil between the first and second and one between the second
+and third. BMOPF has no such configuration. A `DELTA` load on three terminals has
+a third coil, from the last terminal back to the first. `from_dss` therefore
+writes two `SINGLE_PHASE` loads, each with half of the kW and kvar:
+
+| OpenDSS | BMOPF load | Terminals |
+|---|---|---|
+| `New Load.x bus1=b.1.2.3 phases=2 conn=delta` | `x` | `a`, `b` |
+| | `x__coil2` | `b`, `c` |
+
+If the deck has another enabled load `x__coil2`, the second coil becomes `x__coil2_2`.
+A deck that names only two nodes leaves the third conductor on node 0, so the
+second coil goes to the grounded terminal `n_ref`. A load that repeats a node is
+refused. The [ledger](@ref source-field-ledger) keeps the name of the OpenDSS
+load and lists a field as mapped only if both coils carry it. The voltage-threshold
+records under `_meta.powerio_source_semantics` name the two BMOPF loads instead.
+[`to_dss`](@ref) writes the two loads as two single-phase loads, not as one
+two-phase load. `I.PROV.DSS_OPEN_DELTA_SPLIT` lists the loads that were split.
+
+OpenDSS solves the exported deck to the same voltages and powers if every coil
+voltage lies within the load's [voltage band](@ref dss-load-models). A coil to
+ground or neutral does not with the default band. It sees the phase-to-neutral
+voltage, 0.577 of a phase-to-phase `kV`, and OpenDSS leaves the law of the model
+below `vminpu=0.95`. A model-1 coil then draws 0.34 of its rated power in
+OpenDSS and all of it in BMOPF. `from_dss` keeps the law of the model and
+reports such a coil with `W.PROV.DSS_COIL_OUTSIDE_VOLTAGE_BAND`. A model-2 load
+is a constant impedance at every voltage and is not affected.
+
+Two-phase delta generators and PVSystems are not split. They import with two
+entries on three terminals, which [`solve_pf`](@ref) refuses, and raise
+`E.PROV.DSS_OPEN_DELTA_UNSUPPORTED`.
+
+### [Load models](@id dss-load-models)
+
+`from_dss` maps each OpenDSS load model number to a BMOPF load law. ``v`` is
+the voltage across the load coil in per unit of the load's `kV`: the
+phase-to-neutral value for a two- or three-phase wye load, and `kV` itself for a
+delta or a single-phase load.
+
+| OpenDSS `model` | Law | BMOPF `load.model` | Ledger |
+|---|---|---|---|
+| 1 | constant P and Q | `constant_power` | not listed: PowerIO reports no `model` field for the default |
+| 2 | P and Q follow ``v^2`` | `constant_impedance` | mapped |
+| 3 | constant P, Q follows ``v^2`` | `exponential`, exponents 0 and 2 | mapped |
+| 4 | P follows ``v`` to the power `CVRwatts`, Q to the power `CVRvars` | `exponential` | mapped; a `CVRcurve` is refused |
+| 5 | P and Q follow ``v`` | `constant_current` | mapped |
+| 6 | constant P, fixed Q | `constant_power` | mapped |
+| 7 | constant P, Q of a fixed impedance, so it follows ``v^2`` | `zip`, P = (0, 0, 1) and Q = (1, 0, 0) as (Z, I, P) fractions | mapped |
+| 8 | ZIP with the `ZIPV` fractions | `zip` | mapped when the cutoff voltage in `ZIPV` is 0, otherwise unmapped and blocking |
+
+The [ledger](@ref source-field-ledger) lists a load under `model` only if the
+imported record has the law of its model number. PowerIO 0.12.7 emits model 7 as
+constant power; `from_dss` replaces that with the ZIP law and records the repair
+in `_meta.powerio_intake_repairs`.
+
+The table holds within these limits:
+
+- **Voltage band.** OpenDSS leaves most of these laws outside `vminpu` to
+  `vmaxpu`. Between `vlowpu` and `vminpu` it interpolates the current, from that
+  of a constant impedance to that of the law. The imported load keeps the law. The thresholds are
+  kept as a [behavior contract](@ref source-field-ledger), except for a load of
+  model 2, 6 or 7 whose deck does not state them. OpenDSS then uses 0.95 and
+  1.05, and the import has no record of it. Below `vlowpu` (0.5 by default)
+  every model is a constant impedance, even if the deck sets `vminpu` lower.
+- **ZIPV cutoff.** OpenDSS disconnects a model-8 load when its voltage is between
+  `vlowpu` (0.5 by default) and the cutoff. The imported load stays connected.
+  The ledger reports every positive cutoff, whether or not the load reaches it.
+- **Load shapes.** One `daily`, `yearly` or `duty` shape becomes a `time_series` on
+  `p_nom` and `q_nom`. If these properties name different shapes, none is
+  imported. The series is attached even to a load with `status=fixed`, for which
+  OpenDSS ignores the shape. The ledger blocks in both cases. OpenDSS keeps the reactive power of models 6 and 7 fixed
+  under a shape, so for those loads `from_dss` keeps the series on `p_nom` only
+  and records the repair. A shape with `useactual=yes` is not imported as a
+  series: its peak becomes `p_nom` and `q_nom`, as in an OpenDSS snapshot.
+- **LoadMult.** The import ignores `Set LoadMult`.
+
+Each model is compared with OpenDSS at source voltages of 0.97 and 1.07 per unit,
+on wye, delta, phase-to-neutral and phase-to-phase loads. The coil voltages are
+then below 0.97 and above 1.03 per unit. Node voltages agree within 0.01 V or
+2e-4 relative, and the P and Q of each load within 6e-4 relative.
+For models 1, 3, 6 and 7 the P and Q under a daily shape are compared as well,
+within the same tolerance. [`to_dss`](@ref) writes the imported model-7 load as `model=8` with a zero
+cutoff, and OpenDSS solves that deck to the same voltages and powers.
 
 ### Transformer impedance bases
 

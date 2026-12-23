@@ -128,7 +128,7 @@ The file is strict JSON ([RFC 8259](https://www.rfc-editor.org/rfc/rfc8259)):
 A file with only the primal block is checked as follows:
 
 - The recomputed circuit equations (Kirchhoff's current law per terminal,
-  line end currents, ideal connections, open switches) read only primal
+  line end and transformer winding currents, ideal connections, open switches) read only primal
   values and are assessed in full.
 - Device powers are computed from the reported voltages and currents,
   ``P + jQ = \Delta V \cdot \overline{I}``, so the setpoint, limit and

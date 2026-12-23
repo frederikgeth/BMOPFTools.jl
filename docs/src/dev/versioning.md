@@ -168,7 +168,7 @@ across compliant tools belongs in the spec, not in an extension field.
 
 - **Julia versions.** The `[compat]` floor in `Project.toml` is Julia 1.10.
   The CI test job runs a literal `1.10` and the latest stable release (`1`).
-  A fresh-installation job runs both Julia versions against JuMP 1.29.4 and
+  Fresh-installation jobs run both Julia versions against JuMP 1.29.4 and
   the latest JuMP (`.github/workflows/ci.yml`).
 - **Coverage.** Codecov reports on every pull request; explain a drop in the
   pull request.

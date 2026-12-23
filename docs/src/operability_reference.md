@@ -118,8 +118,8 @@ entry `i_max[n + 1]` for the neutral return of a wye device with ``n \ge 2``
 coils. Sequence-voltage, switch, line `s_max` and transformer nameplate
 (`s_rating`) limits are not included, nor the currents of autotransformers,
 open-delta regulators and n-winding units, which the OPF reports per winding.
-The Yd and Dy magnetizing shunt is in the monitored terminal current but not
-in the current the OPF limits, an offset of the order of the no-load current.
+For Yd and Dy units the monitored current leaves out the no-load branch, as the
+current the OPF limits does.
 
 | Field | Meaning |
 |---|---|

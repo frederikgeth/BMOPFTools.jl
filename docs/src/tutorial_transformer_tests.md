@@ -12,7 +12,7 @@ load loss), and an **open-circuit test** (no-load loss and magnetizing
 current). Every number is a percentage on the machine's own base, and the
 BMOPF data model wants SI ohms and siemens on specific windings. This
 tutorial does that conversion twice, for a single-phase unit and then a
-Dyn11, with three checks: the primitive admittance derived by hand from the
+Dyn1, with three checks: the primitive admittance derived by hand from the
 datasheet and compared entry-wise with the engine; the factory tests
 re-simulated on the constructed model to recover the datasheet numbers; and
 a cross-check of the mapping through OpenDSS text and [`from_dss`](@ref). A
@@ -211,18 +211,24 @@ println("core voltage = ", round(v_core; digits = 2), " V,  core loss = ",
 @assert v_core < Vlv && p_core < p_oc < P0      # hide
 ```
 
-## 5. Three-phase: the Dyn11 and its vector group
+## [5. Three-phase: the Dyn1 and its vector group](@id 5.-Three-phase:-the-Dyn11-and-its-vector-group)
 
-Now the realistic case: a 400 kVA, 11 000/416 V **Dyn11** distribution
+Now the realistic case: a 400 kVA, 11 000/416 V **Dyn1** distribution
 transformer — ``\%Z = 4.5``, ``P_{cu} = 4600`` W, ``P_0 = 610`` W,
 ``I_0 = 0.25\,\%``. The vector group decodes into model structure:
 
 - **D** → winding 1 is delta → subtype `delta_wye`, `terminal_map_from` has
   three phase terminals (no HV neutral);
 - **yn** → winding 2 is wye with the neutral brought out (four terminals);
-- **11** → the LV leads by 30°; this is the *backward-delta* coil convention,
+- **1** → the LV lags by 30°; this is the *backward-delta* coil convention,
   which the engine applies for Dy — and `delta_roll = -1` in `n_winding`
   language ([conventions](transformer_models.md#Conventions)).
+
+The clock number is not a field: it follows from the terminal maps
+([connections and phase relations](transformer_phase.md)). For a **Dyn11** unit,
+whose LV leads by 30°, exchange the same two phases in both maps
+(`["b", "a", "c"]` and `["b", "a", "c", "n"]`); the impedance and core fields
+stay the same.
 
 Two conventions to internalize for the 2-bus three-phase subtypes:
 `v_nom_from`/`v_nom_to` are the **line-to-line** ratings straight off the
@@ -240,7 +246,7 @@ pctX3  = sqrt(pctZ3^2 - pctR3^2)
 pct_b3 = sqrt(I03^2 - (100P03/S3)^2)
 Vcoil2 = Vlv3 / sqrt(3)                       # wye winding-2 coil voltage
 
-dyn11 = Dict{String,Any}(
+dyn1 = Dict{String,Any}(
     "bus_from" => "hv", "bus_to" => "lv",
     "terminal_map_from" => ["a", "b", "c"],           # delta: no neutral
     "terminal_map_to"   => ["a", "b", "c", "n"],      # wye + neutral
@@ -254,9 +260,9 @@ dyn11 = Dict{String,Any}(
         "b" => -(pct_b3/100) * S3 / (3Vcoil2^2)))
 
 for k in ("r_series_from", "x_series_from", "r_series_to", "x_series_to")
-    println(rpad(k, 16), " = ", round(dyn11[k]; sigdigits = 5))
+    println(rpad(k, 16), " = ", round(dyn1[k]; sigdigits = 5))
 end
-println("winding-2 core shunt (S per coil): ", dyn11["no_load_shunt"])
+println("winding-2 core shunt (S per coil): ", dyn1["no_load_shunt"])
 ```
 
 The explicit `no_load_shunt` field records its physical winding. Its
@@ -273,7 +279,7 @@ the subsequent numerical tests check the resulting electrical behavior:
 deck = joinpath(mktempdir(), "Master.dss")
 write(deck, """
 Clear
-New Circuit.dyn11 basekv=11 pu=1.0 phases=3 bus1=hvbus
+New Circuit.dyn1 basekv=11 pu=1.0 phases=3 bus1=hvbus
 New Transformer.tx1 phases=3 windings=2 buses=(hvbus, lvbus) conns=(delta, wye)
 ~ kvs=(11, 0.416) kvas=(400, 400) xhl=$(pctX3) %Rs=($(pctR3/2), $(pctR3/2))
 ~ %noloadloss=$(100P03/S3) %imag=$(pct_b3)
@@ -290,15 +296,15 @@ series(t) = (t["r_series_from"] + im*t["x_series_from"]) +
             N3^2 * (t["r_series_to"] + im*t["x_series_to"])
 println(rpad("field", 16), rpad("hand", 14), "from_dss")
 for k in ("r_series_from", "r_series_to")
-    println(rpad(k, 16), rpad(round(dyn11[k]; sigdigits = 5), 14),
+    println(rpad(k, 16), rpad(round(dyn1[k]; sigdigits = 5), 14),
             round(Float64(imported[k]); sigdigits = 5))
 end
-println(rpad("series sum (Ω)", 16), rpad(round(series(dyn11); sigdigits = 5), 14),
+println(rpad("series sum (Ω)", 16), rpad(round(series(dyn1); sigdigits = 5), 14),
         round(series(imported); sigdigits = 5))
-@assert isapprox(series(dyn11), series(imported); rtol = 1e-6)
+@assert isapprox(series(dyn1), series(imported); rtol = 1e-6)
 @assert imported_core["winding"] == 2
 for k in ("g", "b")
-    @assert isapprox(dyn11["no_load_shunt"][k], Float64(imported_core[k]); rtol = 1e-6)
+    @assert isapprox(dyn1["no_load_shunt"][k], Float64(imported_core[k]); rtol = 1e-6)
 end
 ```
 
@@ -330,7 +336,7 @@ net3(; short = false, vscale = 1.0) = parse_bmopf(JSON3.write(Dict{String,Any}(
         "v_magnitude" => [vph*vscale, vph*vscale, vph*vscale, 0.0],
         "v_angle" => [0.0, -2π/3, 2π/3, 0.0])),
     "transformer" => Dict{String,Any}("delta_wye" => Dict{String,Any}(
-        "t1" => deepcopy(dyn11))))); from_string = true)
+        "t1" => deepcopy(dyn1))))); from_string = true)
 
 oc3 = solve_pf(net3(); optimizer = OPT)
 v_lv = abs(oc3["bus"]["lv"]["a"]["vr"] + im*oc3["bus"]["lv"]["a"]["vi"])
@@ -338,6 +344,9 @@ p_oc3 = sum(ph["ps"] for ph in values(oc3["voltage_source"]["source"]))
 println("open-circuit :  P = ", round(p_oc3; digits = 1), " W (P0 = ", P03,
         "),  LV no-load = ", round(v_lv; digits = 1), " V (",
         round(Vlv3/sqrt(3); digits = 1), " expected)")
+
+va_lv = rad2deg(angle(complex(oc3["bus"]["lv"]["a"]["vr"], oc3["bus"]["lv"]["a"]["vi"])))
+println("               LV phase a = ", round(va_lv; digits = 1), "° against HV phase a at 0°")
 
 sc3 = solve_pf(net3(short = true, vscale = pctZ3/100); optimizer = OPT)
 i_sc3 = [ph["cm"] for ph in values(sc3["voltage_source"]["source"])]
@@ -348,9 +357,18 @@ println("short-circuit:  I = ", round.(i_sc3; digits = 2), " A (rated = ",
 @assert isapprox(p_oc3, P03; rtol = 5e-3)
 @assert all(isapprox.(i_sc3, S3/(sqrt(3)*Vhv3); rtol = 1e-3))
 @assert isapprox(p_sc3, Pcu3; rtol = 1e-3)
+@assert isapprox(va_lv, -30; atol = 0.1)         # clock 1; the core current adds a few millidegrees
+function clock_of(map_fr, map_to)                                              # hide
+    net = net3()                                                               # hide
+    t = net["transformer"]["delta_wye"]["t1"]                                  # hide
+    t["terminal_map_from"] = map_fr; t["terminal_map_to"] = map_to             # hide
+    transformer_phase_relation(net, "delta_wye", t)["clock"]                   # hide
+end                                                                            # hide
+@assert clock_of(["a", "b", "c"], ["a", "b", "c", "n"]) == 1                   # hide
+@assert clock_of(["b", "a", "c"], ["b", "a", "c", "n"]) == 11                  # hide
 ```
 
-The constructed model returns the Dyn11's datasheet: rated line current at
+The constructed model returns the Dyn1's datasheet: rated line current at
 4.5 % voltage, 4600 W of load loss, 610 W of core loss, and 240.2 V on the
 open secondary.
 
@@ -457,8 +475,8 @@ fail it, and a negative eigenvalue here warns you before a solver produces a
 confusing answer. A negative arm of the equivalent star, by contrast, is
 physical for three-winding units; do not "fix" it. Two `n_winding` details:
 `delta_roll = -1` is the orientation OpenDSS builds for this delta-primary
-unit under its default lag (the same 30° the
-"11" encoded in §5), and tap *optimization* is not available on `n_winding`
+unit under its default lag (the same 30° lag, clock 1,
+as in §5), and tap *optimization* is not available on `n_winding`
 — regulated windings need a 2-bus subtype
 ([approximations table](transformer_models.md#Approximations)).
 

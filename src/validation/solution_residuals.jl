@@ -2,7 +2,7 @@
 #
 # Circuit-equation residuals of a supplied result, recomputed from the case.
 #
-# Four checks, all independent of the optimization model that produced the
+# Checks, all independent of the optimization model that produced the
 # result (no JuMP, no solver data):
 #
 #   nodal balance       Kirchhoff's current law at every reported bus terminal.
@@ -26,8 +26,13 @@
 #                       internal bond and zero-impedance line are equal.
 #   line currents       The reported end currents of every line against
 #                       `Y_line·[V_from; V_to]` at the reported voltages.
+#   transformer currents  The reported winding currents of every transformer
+#                       against its winding equations at the reported voltages
+#                       and taps (`transformer_windings.jl`).
 #   device power        The reported power of every device coil against
-#                       V · conj(I) of its reported voltage and current.
+#                       V · conj(I) of its reported voltage and current, and a
+#                       transformer's reported coil powers and power caps
+#                       against its reported currents and the case ratings.
 #
 # Tolerances. A row's residual is compared with `abs + rtol · scale`. For the
 # current checks, `scale` is the sum of the magnitudes of the terms that the
@@ -41,8 +46,8 @@
 #
 # What stays unassessed is counted by reason, never assumed to pass:
 # evidence missing from the result (a voltage, a device, switch or earth
-# current), and rows outside what the checker models (a transformer whose tap
-# was a decision variable or whose windings need an ideal-coupling row, a
+# current), and rows outside what the checker models (a transformer
+# whose windings need an ideal-coupling row, a
 # device geometry it does not know, the whole nodal balance when a custom
 # formulation recorded devices whose currents the result does not carry).
 
@@ -119,20 +124,21 @@ const _RESID_DEVICE_FIELDS = (
     _solution_equation_residuals(net, result, findings; tolerances) -> Dict
 
 Recompute Kirchhoff's current law at every reported bus terminal, the voltage
-equality of every ideal connection, the end currents of every line, and the
-power of every device coil from the case and the reported voltages and
+equality of every ideal connection, the end currents of every line, the
+winding currents of every transformer, and the power of every device coil from the case and the reported voltages and
 currents. Raises `E.SOL.KCL_RESIDUAL`, `E.SOL.CONNECTION_VOLTAGE_RESIDUAL`,
 `E.SOL.BRANCH_CURRENT_RESIDUAL` and `E.SOL.DEVICE_POWER_RESIDUAL`, one
 Finding each, listing the worst rows. Returns the summaries under
-`"nodal_balance"`, `"ideal_connections"`, `"line_currents"` and
-`"device_power"`. Each has a `status` (`passed`, `failed`, `not_assessed`,
+`"nodal_balance"`, `"ideal_connections"`, `"open_switches"`,
+`"line_currents"`, `"transformer_currents"` and `"device_power"`. Each has a `status` (`passed`, `failed`, `not_assessed`,
 `not_applicable`), counts its rows, counts the unassessed rows by reason
 (`n_missing_evidence` of them for evidence missing from the result), and lists
 its worst rows, each with location, residual, unit, scale and tolerance.
 """
 function _solution_equation_residuals(net::Dict{String,Any}, result::AbstractDict,
                                       findings::Vector{Finding};
-                                      tolerances=_solution_tolerances())
+                                      tolerances=_solution_tolerances(),
+                                      xfmr_units=_transformer_winding_states(net, result))
     out = Dict{String,Any}()
     # A case can be loosely typed or malformed in ways other checks report.
     # A check that cannot run on it is not assessed; it never stops the profile.
@@ -147,8 +153,11 @@ function _solution_equation_residuals(net::Dict{String,Any}, result::AbstractDic
     out["line_currents"] = guarded("the line end currents") do
         _line_current_residuals(net, result, findings, tolerances)
     end
+    out["transformer_currents"] = guarded("the transformer winding currents") do
+        _transformer_current_residuals(xfmr_units, findings, tolerances)
+    end
     out["device_power"] = guarded("the device powers") do
-        _device_power_residuals(net, result, findings, tolerances)
+        _device_power_residuals(net, result, findings, tolerances, xfmr_units)
     end
     out["nodal_balance"] = guarded("the nodal admittance matrix") do
         _nodal_balance_residuals(net, result, findings, tolerances)
@@ -166,7 +175,8 @@ end
 # result, as opposed to a row outside what the checker models.
 const _RESID_MISSING_REASONS = ("missing_voltage", "missing_device_current",
     "missing_line_current", "missing_device_current_or_power",
-    "missing_switch_current", "missing_earth_current")
+    "missing_switch_current", "missing_earth_current",
+    "missing_winding_current", "missing_transformer_tap", "invalid_transformer_tap")
 
 # The tolerance of one row: `abs + rtol · scale`, capped by `cap` when positive.
 _resid_tolerance(abs_, rtol, scale, cap) = (t = abs_ + rtol * scale; cap > 0 ? min(t, cap) : t)
@@ -351,9 +361,13 @@ function _nodal_balance_residuals(net, result, findings, tol)
         sub isa AbstractDict || continue
         for (xid, x) in sub
             x isa AbstractDict || continue
+            # A tap that was a decision enters at its reported value, or at the
+            # case's when none is reported, so the balance tests that value
+            # along with the currents.
             rec = _record(xfmr_res, string(xid))
-            free_tap = haskey(rec, "tap") || haskey(rec, "tap_ratio")
+            tap_reason, assumed = nothing, false
             prim = try
+                x, tap_reason, assumed = _xfmr_at_solved_tap(x isa Dict{String,Any} ? x : Dict{String,Any}(x), subtype, rec)
                 subtype == "n_winding" ? nwinding_yprim(x; cutoffs) :
                     transformer_yprim(x, subtype; cutoffs, neutral_labels=xlabels)
             catch err
@@ -366,14 +380,14 @@ function _nodal_balance_residuals(net, result, findings, tol)
                     w isa AbstractDict && push!(buses, string(get(w, "bus", "")))
                 end
                 for b in buses, t in get(get(get(net, "bus", Dict()), b, Dict()), "terminal_names", String[])
-                    block!((b, string(t)), "transformer_needs_ideal_coupling")
+                    block!((b, string(t)), assumed ? "missing_transformer_tap" : "transformer_needs_ideal_coupling")
                 end
                 continue
             end
             xnodes, Y = prim
             isempty(xnodes) && continue
-            if free_tap
-                foreach(node -> block!(node, "transformer_tap_is_a_decision"), xnodes)
+            if tap_reason !== nothing
+                foreach(node -> block!(node, tap_reason), xnodes)
                 continue
             end
             _scatter!(I, J, S, xnodes, Y, idx)
@@ -579,7 +593,7 @@ const _RESID_POWER_FIELDS = Dict("load" => ("pd", "qd"), "generator" => ("pg", "
 # Q = Δvi·cr − Δvr·ci, with ΔV the voltage across the coil (to earth when the
 # coil has no second terminal). The same expression for every device family;
 # the reported current and power share one sign convention per family.
-function _device_power_residuals(net, result, findings, tol)
+function _device_power_residuals(net, result, findings, tol, xfmr_units)
     rtol = tol["device_power_rtol"]; atol = tol["load_residual_abs"]
     bus_res = _record(result, "bus")
     labels = _neutral_labels(net); roles = _terminal_roles(net)
@@ -622,9 +636,21 @@ function _device_power_residuals(net, result, findings, tol)
             end
         end
     end
+    for unit in xfmr_units
+        _transformer_annotation_rows!(unit) do where, w, reported, computed
+            n_total += 1
+            isfinite(computed) || return _count!(unassessed, "missing_device_current_or_power")
+            push!(rows, _resid_row(where,
+                Dict{String,Any}("component" => "transformer", "id" => unit.id,
+                                 "side" => w.side, "winding" => w.k),
+                abs(reported - computed), "VA", computed, atol + rtol * computed))
+        end
+    end
     summary = _residual_summary(rows, n_total, unassessed, "VA", rtol, atol,
-        "tolerance = abs + rtol * scale, with scale = |V| |I| of the coil")
+        "tolerance = abs + rtol * scale, with scale = |V| |I| of the coil, or the " *
+        "rating of the case for a reported transformer power cap")
     _residual_finding!(findings, "E.SOL.DEVICE_POWER_RESIDUAL", summary, "device coil powers",
-        "the reported power differs from V·conj(I) of the reported voltage and current.")
+        "the reported power differs from V·conj(I) of the reported voltage and current, or a " *
+        "reported transformer power cap differs from the rating of the case.")
     return summary
 end

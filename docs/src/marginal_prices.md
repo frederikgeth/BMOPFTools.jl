@@ -260,7 +260,7 @@ delta connections, on a linear approximation of the power flow.
 | Part | Source |
 |---|---|
 | `:energy` | The tariff shared by the voltage sources: the withdrawal itself. |
-| `:loss` | The tariff times the change in the package's loss total ([`opf_total_loss`](@ref): lines, transformers, DC branches). |
+| `:loss` | The tariff times the change in the branch losses ([`opf_total_loss`](@ref) over lines, transformers and DC branches). Dissipation in the shunt conductances is in `:demand`. |
 | `:demand` | The tariff times the change in what the loads and the standalone shunts draw as the voltage moves. Zero when every load is constant power and there is no shunt conductance. |
 | `:voltage` | Active bus voltage limits. |
 | `:congestion` | Active line, switch, transformer and DC-branch limits. |
@@ -281,7 +281,8 @@ converter with a cost on its active power that controls its DC voltage is the
 example: its cost enters the price of a DC withdrawal, and no loss exists to
 call that difference. It also fails if something draws power that the
 inventory does not list, such as a current added with
-`add_terminal_injection!`. `report.decomposition["energy_split"]` says whether
+`add_terminal_injection!` or the antisymmetric part of a shunt's susceptance
+matrix. `report.decomposition["energy_split"]` says whether
 the split was made, and `"inventory_mismatch"` by how much the inventory
 missed.
 

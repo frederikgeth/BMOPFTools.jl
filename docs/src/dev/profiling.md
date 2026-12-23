@@ -20,7 +20,7 @@ answer.
 | 2 | `:voltage_levels` | `analysis/voltage_levels.jl` | level propagation, ratio consistency; high-leg units come from `analysis/transformer_banks.jl` |
 | 3 | `:connectivity` | `analysis/connectivity.jl` | graph, banks (`analysis/transformer_banks.jl`), DC links, zone classification, supply-phase consistency, switch scenarios, and the whole spatial pass (`analysis/spatial*.jl`) |
 | 4 | `:diversity` | `analysis/diversity.jl` | load and line parameter spread |
-| 5 | `:operational` | `analysis/operational.jl` | loading, limit coverage, feeder reach (`analysis/feeder_reach.jl`) |
+| 5 | `:operational` | `analysis/operational.jl` | loading (downstream sides from `analysis/transformer_downstream.jl`), limit coverage, feeder reach (`analysis/feeder_reach.jl`) |
 | 6 | `:load_models` | `analysis/load_models.jl` | load-law inventory |
 | 7 | `:provenance` | `analysis/provenance/*.jl` | linecodes, wires, grounding, earthing zones, tool-default fingerprints |
 | 8 | `:preflight` | `infeasibility/preflight.jl` | adequacy, bound conflicts, coil headroom |
