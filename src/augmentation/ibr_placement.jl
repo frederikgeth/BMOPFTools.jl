@@ -64,7 +64,8 @@ Sizing (targets apparent power `s_max`)
   side, which is read from the network and not from `bus_from`/`bus_to`. A
   transformer with a parallel path, or without exactly one side that reaches a
   voltage source, is not used; with no usable transformer the basis is the
-  local load. The manifest note says which applied.
+  local load. Generators and IBRs never count as sources here, so units already
+  placed do not change the basis. The manifest note says which applied.
 - `s_fraction` — fraction applied for the `:fraction_of_*` bases (sets `s_max`).
 - `fixed_tier_va` — voltage-level-family → fixed `s_max` (VA) for `:fixed_tiers`.
 - `s_to_p_ratio` — `p_avail = s_to_p_ratio × s_max` per phase (1.0 = unity-rated

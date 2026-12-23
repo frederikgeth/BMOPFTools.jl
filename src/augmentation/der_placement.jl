@@ -50,7 +50,8 @@ Sizing
   side, which is read from the network and not from `bus_from`/`bus_to`. A
   transformer with a parallel path, or without exactly one side that reaches a
   voltage source, is not used; with no usable transformer the basis is the
-  local load. The manifest note says which applied.
+  local load. Generators and IBRs never count as sources here, so units already
+  placed do not change the basis. The manifest note says which applied.
 - `der_p_fraction` — fraction applied for the `:fraction_of_*` bases.
 - `fixed_tier_w` — voltage-level-family → fixed DER size (W) for `:fixed_tiers`.
 - `p_min_fraction` — `p_min = p_min_fraction × p_max` (0 = curtailable).
@@ -489,11 +490,15 @@ end
 # have the same feeding transformer as the bus, or that are in the same
 # connected component when there is no feeding transformer.
 #
+# Only voltage sources orient a transformer here. The overload screen lets
+# generators and IBRs stand in for a missing one; placement adds such units, so
+# with that rule each call would change the basis of the next.
+#
 # One depth-first index serves every transformer. Downstream parts are subtrees
 # of it, either nested or disjoint, so the nearest transformer is the last one
 # met on the way down and one sweep in visiting order assigns every bus.
 function _xfmr_downstream(net, loads)
-    ix = _transformer_downstream_index(net)
+    ix = _transformer_downstream_index(net; stand_in_sources=false)
     n = length(ix.pre)
     units = @NamedTuple{id::String, s_rating::Float64, parts::Vector{Int}}[]
     unit_at = zeros(Int, n)                       # top node of a part => unit
@@ -502,12 +507,15 @@ function _xfmr_downstream(net, loads)
     for (subtype, id) in sort!(collect(keys(ix.units)))
         s_rating = Float64(get(xfmr[subtype][id], "s_rating", 0.0))
         s_rating > 0 || continue
+        node, sides = ix.units[(subtype, id)]
         down = _transformer_downstream(ix, subtype, id)
-        if down.reason === nothing
+        if length(sides) < 2
+            push!(indeterminate, (node, id, "missing_bus"))
+        elseif down.reason === nothing
             push!(units, (; id, s_rating, down.parts))
             unit_at[down.parts] .= length(units)
         else
-            push!(indeterminate, (first(ix.units[(subtype, id)]), id, down.reason))
+            push!(indeterminate, (node, id, down.reason))
         end
     end
 

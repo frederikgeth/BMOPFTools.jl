@@ -587,15 +587,22 @@ voltage source, and the other sides are downstream. Lines, closed switches and
 other transformers connect buses; open switches and neutral-only branches do
 not. Load on the source side is never counted.
 
+Generators and IBRs do not count as sources, even in a part of the network that
+has no voltage source. Units that an earlier placement call added therefore do
+not change the basis that a later call uses. The transformer overload estimate
+is different: it lets generators and IBRs that can supply such a part stand in
+for the missing source.
+
 A transformer has no downstream side in these cases, and is then never a sizing
 basis:
 
 | Reason in the manifest note | Case |
 |---|---|
-| `parallel_path` | Another path, such as a second transformer or a closed tie, joins the source side to another side |
+| `parallel_path` | Another path joins the source side to another side: a closed tie, a mesh, or a second transformer between the same two buses. The units of an open-delta bank or of a bank of single-phase units are such transformers |
 | `multiple_sources` | More than one side reaches a voltage source |
-| `no_source` | No side reaches a voltage source, including any case without one |
+| `no_source` | No side reaches a voltage source, whether or not generators or IBRs are connected |
 | `same_bus` | All sides are at one bus |
+| `missing_bus` | Fewer than two sides name a bus, for example when `bus_to` is absent |
 
 A bus below such a transformer uses the next rated transformer upstream that
 does have a downstream side. When there is none, it uses its local load. The
@@ -604,10 +611,15 @@ lists up to three of the transformers passed over, with the reason. They are
 those with the same feeding transformer as the bus, or in the same connected
 part of the network when the bus has none.
 
-!!! warning "Parallel transformers"
-    Where a transformer further upstream does have a downstream side, a bus
-    below two transformers in parallel is sized from it, and its rating can be
-    much larger than that of the pair.
+!!! warning "Parallel transformers and banks"
+    Each transformer record is examined by itself, so the units of a bank
+    between the same two buses are parallel paths of each other and none of them
+    is a basis. Their ratings are not added together. In
+    `test/data/profiler_systems/na_high_leg_open_delta.json`, for example, the
+    8 kW service bus is sized from its local load and not from a transformer.
+    A bus below a bank falls back to its local load or, where a transformer further upstream does
+    have a downstream side, to that transformer, whose rating can be much larger
+    than that of the bank.
     Check the manifest note, or set `size_basis = :fraction_of_local_load` or
     a `capacity_budget`.
 

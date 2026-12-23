@@ -17,7 +17,7 @@
 # once.
 
 """
-    _transformer_downstream_index(net) -> NamedTuple
+    _transformer_downstream_index(net; stand_in_sources=true) -> NamedTuple
 
 Depth-first search tree over buses and transformers, built once per analysis
 run and queried by [`_transformer_downstream`](@ref). Buses are joined by lines
@@ -26,7 +26,8 @@ as a neutral bond beside a transformer, delivers no load and does not join.
 
 Sources are the voltage sources. A connected component without one, such as an
 islanded microgrid, takes its supplying units instead (see
-`_supplies_island`); beside a voltage source those units are not sources.
+`_supplies_island`); beside a voltage source those units are not sources. With
+`stand_in_sources=false` only voltage sources count, in every component.
 
 Per node, `pre` is the visiting order, `last` the largest `pre` in its subtree
 and `low` the smallest `pre` adjacent to its subtree. `load_va`, `gen_w` and
@@ -35,7 +36,7 @@ lists the nodes as visited. `source_kinds` maps the root of each component to
 the kinds of its sources. Time and memory are linear in the number of
 buses, branches, windings and connected devices.
 """
-function _transformer_downstream_index(net::Dict{String,Any})
+function _transformer_downstream_index(net::Dict{String,Any}; stand_in_sources::Bool=true)
     node_of = Dict{String,Int}()
     adj = Vector{Int}[]
     new_node!() = (push!(adj, Int[]); length(adj))
@@ -77,7 +78,7 @@ function _transformer_downstream_index(net::Dict{String,Any})
         push!(source_nodes, b)
     end
     profiles = get(net, "control_profile", Dict())
-    for family in ("generator", "ibr"), (b, d) in placed(family)
+    for family in (stand_in_sources ? ("generator", "ibr") : ()), (b, d) in placed(family)
         _supplies_island(d, profiles) && push!(supplying, (b, family))
     end
     loads = [(b, _or_nan(() -> _load_apparent_power(d))) for (b, d) in placed("load")]

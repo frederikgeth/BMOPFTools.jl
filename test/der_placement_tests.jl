@@ -407,6 +407,73 @@ end
     end
 end
 
+@testset "Units placed earlier do not orient transformers: $family" for (family, place, field) in _FX_RECIPES
+    bases = (:fraction_of_transformer_rating, :fraction_of_downstream_load)
+    dispatchable(bus) = Dict{String,Any}("bus" => bus, "terminal_map" => ["a", "n"],
+        "configuration" => "SINGLE_PHASE", "p_min" => [0.0], "p_max" => [5e4], "cost" => [1.0])
+    inverter(bus) = Dict{String,Any}("bus" => bus, "terminal_map" => ["a", "n"], "topology" => "SINGLE_PHASE",
+        "prime_mover" => "BATTERY", "s_max" => [5e4], "cost" => [1.0], "grid_forming" => true)
+    # `placed` holds only what this call added: ids start with the recipe prefix.
+    added(net, before) = Dict(d["bus"] => sum(d[field]) for (id, d) in net[family]
+                              if !haskey(get(before, family, Dict()), id))
+    function local_only(net)
+        for n in (net, _fx_reversed(net)), basis in bases
+            placed, mf = place(n, basis)
+            sizes = added(placed, n)
+            @test !isempty(sizes)
+            @test _fx_same(sizes, filter(p -> haskey(sizes, first(p)), _FX_LOCAL))
+            @test all(occursin("'t1' (no_source)", _fx_note(mf, bus, field)) for bus in keys(sizes))
+        end
+    end
+    dead = _fx_net(); empty!(dead["voltage_source"])
+    # A unit that the overload estimate accepts as a source, on either side of t1.
+    for (kind, unit) in (("generator", dispatchable), ("ibr", inverter)), bus in ("src", "end")
+        net = deepcopy(dead); net[kind] = Dict{String,Any}("own" => unit(bus))
+        @test BMOPFTools._transformer_downstream(net, "single_phase", "t1").reason === nothing
+        local_only(net)
+    end
+    # Either recipe first, at one bus: the second call sizes as it does alone.
+    for first_call in (n -> add_generators(n; recipe = GeneratorRecipe(bus_ids = ["end"], voltage_levels = nothing)),
+                       n -> add_ibrs(n; recipe = IBRRecipe(bus_ids = ["end"], voltage_levels = nothing)))
+        seeded, _ = first_call(dead)
+        local_only(seeded)
+    end
+
+    # An island without a voltage source beside the sourced feeder.
+    for supplied in (false, true)
+        net = _fx_net()
+        merge!(net["bus"], Dict{String,Any}(b => _fx_bus() for b in ("i1", "i2")))
+        net["load"]["i"] = _fx_load("i2", 2000.0)
+        net["transformer"]["single_phase"]["ti"] = _fx_unit("i1", "i2")
+        supplied && (net["generator"] = Dict{String,Any}("own" => dispatchable("i1")))
+        for n in (net, _fx_reversed(net))
+            placed, mf = place(n, :fraction_of_transformer_rating)
+            @test _fx_same(added(placed, n), Dict("mv" => 9000.0, "lv" => 100_000 / 3,
+                                                  "end" => 200_000 / 3, "i2" => 2000.0))
+            @test occursin("'ti' (no_source)", _fx_note(mf, "i2", field))
+            @test !occursin("'ti'", _fx_note(mf, "mv", field))
+        end
+    end
+end
+
+@testset "Manifest note names what was passed over: $family" for (family, place, field) in _FX_RECIPES
+    note(net) = _fx_note(place(net, :fraction_of_transformer_rating)[2], "mv", field)
+    # Beside the feeder, so the feeder's own basis is unaffected.
+    extra(units) = (n = _fx_net(); merge!(n["transformer"]["single_phase"], Dict{String,Any}(units)); n)
+    looped = extra(["loop" => _fx_unit("mv", "mv")])
+    @test occursin("'loop' (same_bus)", note(looped))
+    @test _fx_same(_fx_sizes(place(looped, :fraction_of_transformer_rating)[1], family, field),
+                   Dict("mv" => 9000.0, "lv" => 100_000 / 3, "end" => 200_000 / 3))
+    for key in ("bus_from", "bus_to")
+        half = _fx_unit("mv", "mv"); delete!(half, key)
+        @test occursin("'half' (missing_bus)", note(extra(["half" => half])))
+    end
+    loops(k) = extra(["loop$i" => _fx_unit("mv", "mv") for i in 1:k])
+    @test occursin("basis: 'loop1' (same_bus), 'loop2' (same_bus), 'loop3' (same_bus);", note(loops(3)))
+    @test occursin("'loop3' (same_bus) and 2 more", note(loops(5)))
+    @test !occursin("'loop4'", note(loops(5)))
+end
+
 @testset "Placement below an n_winding unit fed at any winding" begin
     for order in (("mv", "lv", "x"), ("lv", "mv", "x"), ("x", "lv", "mv"))
         net = _fx_net()
