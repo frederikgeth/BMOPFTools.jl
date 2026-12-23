@@ -24,6 +24,10 @@ const ZONE_PRICE_RTOL = 1e-6
 # and the measured difference is up to 4e-6.
 const ZONE_WEAK_EARTH_RTOL = 1e-5
 
+# Volts. The pinned mean voltage is a linear row; at 5000 V, a relative 1e-8 of
+# solver tolerance is 5e-5 V.
+const ZONE_PIN_ATOL = 1e-3
+
 function _zone_net(name)
     net = parse_bmopf(joinpath(_ZONE_FIXTURES, "$name.json"))
     for source in values(net["voltage_source"])
@@ -32,11 +36,28 @@ function _zone_net(name)
     return net
 end
 
+# Hold the mean voltage to earth of the phases at `bus` at `volts`. In an island
+# where no device carries current to earth, that voltage is free: the optimum is
+# a line of points, and how far Ipopt drifts along it, or whether it stops
+# there, depends on the platform. The row picks one of these points. It adds no
+# current to any KCL row and its multiplier is zero, so the prices to earth stay
+# undefined and all other results keep their values.
+function _zone_pin!(ctx, bus, volts)
+    base = BMOPFTools.opf_coordinate_bases(ctx, bus).voltage
+    model = BMOPFTools.opf_model(ctx)
+    for (family, value) in ((:vr, volts / base), (:vi, 0.0))
+        v = ctx.vars[family]
+        JuMP.@constraint(model, sum(v[(bus, t)] for t in ("a", "b", "c")) == 3 * value)
+    end
+end
+
 # `shift` moves the start of the island's voltages by a common offset in volts,
-# which changes nothing that the island's equations can see.
-function _zone_solve(net; per_unit=true, shift=0.0, hook=nothing)
+# which changes nothing that the island's equations can see. The voltages of the
+# buses in `pin` are held there, one bus for each island with a free voltage.
+function _zone_solve(net; per_unit=true, shift=0.0, hook=nothing, pin=())
     ctx = build_opf_model(net; per_unit)
     hook === nothing || hook(ctx)
+    foreach(bus -> _zone_pin!(ctx, bus, shift), pin)
     model = BMOPFTools.opf_model(ctx)
     JuMP.set_silent(model)
     # In SI the power rows are in watts, and 1e-10 is below their rounding error:
@@ -79,10 +100,11 @@ end
 
 @testset "zone without a voltage reference: pair prices only" begin
     expected = _zone_closed_form()
-    # A start 5000 V off leaves the pair voltage below a tenth of the largest
+    # An island 5000 V off leaves the pair voltage below a tenth of the largest
     # voltage to earth, which says nothing about the pair.
     for (per_unit, shift) in ((true, 0.0), (true, 30.0), (true, 5000.0), (false, 30.0))
-        ctx = _zone_solve(_zone_net("it_delta_island_unreferenced"); per_unit, shift)
+        ctx = _zone_solve(_zone_net("it_delta_island_unreferenced");
+            per_unit, shift, pin=("it1",))
         report = opf_marginal_prices(ctx; ports=_ZONE_PORTS)
         @test report.status == :assessed
 
@@ -112,6 +134,8 @@ end
                BMOPFTools.opf_coordinate_bases(ctx, "it1").voltage
         pair = 1000 * conj((mu[("it1", "a")] - mu[("it1", "b")]) / (u("a") - u("b")))
         @test real(pair) ≈ expected.active rtol=ZONE_PRICE_RTOL
+        # The solution is the one asked for.
+        @test abs(sum(u, ("a", "b", "c")) / 3 - shift) < ZONE_PIN_ATOL
 
         finding = only(_zone_findings(report))
         @test finding.severity == BMOPFTools.INFO
@@ -204,7 +228,7 @@ end
     net = _zone_net("it_delta_island_unreferenced")
     append!(net["bus"]["it1"]["terminal_names"], ["n", "x"])
     net["bus"]["it1"]["perfectly_grounded_terminals"] = ["n"]
-    report = opf_marginal_prices(_zone_solve(net);
+    report = opf_marginal_prices(_zone_solve(net; pin=("it1",));
         ports=[("it1", "a", "n"), ("it1", "n", "a"), ("it1", "a", "x"),
                ("it1", "x", nothing), ("it1", "a", "b")])
     for id in ("it1:a-n", "it1:n-a", "it1:a-x")
@@ -239,7 +263,8 @@ end
     # Its return through an earthed neutral conductor is electrically the same.
     for map in (["a"], ["a", "n"])
         report = opf_marginal_prices(
-            _zone_solve(with_generator(map, "SINGLE_PHASE", 0.5)); ports=_ZONE_PORTS)
+            _zone_solve(with_generator(map, "SINGLE_PHASE", 0.5);
+                pin=("it1",)); ports=_ZONE_PORTS)
         unit = only(filter(p -> p.component_type == :generator, report.port_prices))
         @test unit.status == :indeterminate && occursin("relative to earth", unit.reason)
         @test _zone_probe(report, "it1:b-earth").status == :indeterminate
@@ -297,8 +322,9 @@ end
 # Every port that a report marks `:assessed` is compared over four starts, three
 # in per unit and one in SI.
 
-# Largest relative change of an assessed price over the starts. The measured change is below 1e-7; a dual constant that is not
-# fixed moves the prices to earth by more than 1e-3.
+# Largest relative change of an assessed price over the starts. The measured
+# change is below 1e-6; a dual constant that is not fixed moves the prices to
+# earth by more than 1e-3.
 const ZONE_START_RTOL = 1e-5
 
 # Unequal constant powers can balance at two voltages to earth, each a local
@@ -522,7 +548,8 @@ end
           _zone_closed_form().active rtol=ZONE_PRICE_RTOL
 
     inside = opf_marginal_prices(
-        _zone_solve(net; hook=ctx -> resistor!(ctx, "a", "b")); ports=_ZONE_PORTS)
+        _zone_solve(net; hook=ctx -> resistor!(ctx, "a", "b"), pin=("it1",));
+        ports=_ZONE_PORTS)
     @test _zone_probe(inside, "it1:a-earth").status == :indeterminate
     @test length(inside.indeterminate_node_duals) == 6
 
@@ -541,7 +568,8 @@ end
         BMOPFTools.add_terminal_injection!(ctx, "it1", "a", -i[1], -i[2])
         BMOPFTools.add_terminal_injection!(ctx, "it1", "b", -i[3], -i[4])
     end
-    report = opf_marginal_prices(_zone_solve(net; hook=paired!); ports=_ZONE_PORTS)
+    report = opf_marginal_prices(_zone_solve(net; hook=paired!, pin=("it1",));
+        ports=_ZONE_PORTS)
     @test _zone_probe(report, "it1:a-earth").status == :indeterminate
 
     # A resistance between two islands joins them into one zone, still floating.
@@ -566,8 +594,8 @@ end
         BMOPFTools.add_terminal_injection!(ctx, "it1", "a", -i[1], -i[2])
         BMOPFTools.add_terminal_injection!(ctx, "zit1", "a", i[1], i[2])
     end
-    for (hook, sizes) in ((nothing, [6, 6]), (link!, [12]))
-        report = opf_marginal_prices(_zone_solve(twin; hook); ports=_ZONE_PORTS)
+    for (hook, sizes, pin) in ((nothing, [6, 6], ("it1", "zit1")), (link!, [12], ("it1",)))
+        report = opf_marginal_prices(_zone_solve(twin; hook, pin); ports=_ZONE_PORTS)
         @test [f.detail["n_terminals"] for f in _zone_findings(report)] == sizes
         @test _zone_probe(report, "it1:a-earth").status == :indeterminate
     end
@@ -581,8 +609,11 @@ end
         "q_min" => [-1000.0], "q_max" => [1000.0], "cost" => [0.5]))
     optimizer = optimizer_with_attributes(Ipopt.Optimizer,
         "print_level" => 0, "tol" => 1e-10)
-    single = solve_opf(net; optimizer, marginal_prices=true)
+    # The unit is dearer than the source and, alone, has no return path.
+    single = solve_opf(net; optimizer, marginal_prices=true,
+        model_hook! = ctx -> _zone_pin!(ctx, "it1", 0.0))
     several = BMOPFTools.solve_multiperiod_opf([net, net]; optimizer,
+        model_hook! = (ctx, k) -> _zone_pin!(ctx, "it1", 0.0),
         duration_hours=[1.0, 2.0], marginal_prices=true)
     @test length(several["periods"]) == 2
     for result in [single; several["periods"]]
