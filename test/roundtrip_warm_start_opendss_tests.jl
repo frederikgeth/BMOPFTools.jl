@@ -315,10 +315,12 @@ end
         "line" => "New Line.l1 bus1=src bus2=b1 length=1 units=km r1=0.3 x1=0.35 r0=0.3 x0=0.35 c1=0 c0=0",
         "transformer" => "New Transformer.t phases=3 windings=2 buses=[src.1.2.3.0 b1.1.2.3.0] " *
             "conns=[wye wye] kvs=[11 11] kvas=[20000 20000] xhl=6 %rs=[0.3 0.3] ppm_antifloat=0",
-        # Terminal c is the return end of one coil only.
-        "open delta" => join(("New Transformer.t$k phases=1 windings=2 buses=[src.$w b1.$w] " *
+        # Two single-phase units in open delta, in each order of their terminals:
+        # two return ends on a bus, or one return end shared like a neutral.
+        ("open delta $u $w" => join(("New Transformer.t$k phases=1 windings=2 buses=[src.$x b1.$x] " *
             "conns=[delta delta] kvs=[11 11] kvas=[20000 20000] xhl=6 %rs=[0.3 0.3] ppm_antifloat=0"
-            for (k, w) in enumerate(("1.2", "2.3"))), "\n        "),
+            for (k, x) in enumerate((u, w))), "\n        ")
+            for (u, w) in (("1.2", "2.3"), ("1.2", "1.3"), ("2.1", "2.3"), ("1.2", "3.2")))...,
         # Windings named neutral first.
         "reversed" => join(("New Transformer.t$k phases=1 windings=2 buses=[src.4.$k b1.4.$k] " *
             "conns=[wye wye] kvs=[6.35085 6.35085] kvas=[7000 7000] xhl=6 %rs=[0.3 0.3] ppm_antifloat=0"
@@ -342,6 +344,33 @@ end
             end
         end
     end
+
+    # A large shunt on terminal b alone, the second terminal of a coil from a to b.
+    # It earths a neutral that has lost its label, unless the bus shows otherwise.
+    function anchors(windings, terminals)
+        unit(map) = Dict{String,Any}("bus_from" => "x", "terminal_map_from" => map,
+            "bus_to" => "y", "terminal_map_to" => map, "v_nom_from" => 240.0, "v_nom_to" => 240.0)
+        names = Dict("x" => ["a", "b", "c", "n"], "y" => terminals)
+        net = Dict{String,Any}(
+            "bus" => Dict{String,Any}(b => Dict{String,Any}("terminal_names" => ts) for (b, ts) in names),
+            "voltage_source" => Dict{String,Any}("s" => Dict{String,Any}("bus" => "x",
+                "terminal_map" => names["x"], "v_magnitude" => [240.0, 240.0, 240.0, 0.0],
+                "v_angle" => [0.0, -2pi / 3, 2pi / 3, 0.0])),
+            "transformer" => Dict{String,Any}("single_phase" =>
+                Dict{String,Any}("t$k" => unit(m) for (k, m) in enumerate(windings))),
+            "shunt" => Dict{String,Any}("z" => merge(shunt(["b"]; g=one(1e3)), Dict("bus" => "y"))))
+        model = JuMP.Model()
+        vars = Dict(part => Dict((b, t) => JuMP.@variable(model) for (b, ts) in names for t in ts)
+                    for part in (:vr, :vi))
+        info = ext._set_topology_aware_voltage_start_values!(
+            vars, net, names, Set{Tuple{String,String}}())
+        return get(info.equation_count_by_kind, "earthed_shunt", 0)
+    end
+    @test anchors([["a", "b"]], ["a", "b"]) == 1
+    # A labeled neutral, or a second return end, on the bus makes b a phase.
+    @test anchors([["a", "b"], ["c", "n"]], ["a", "b", "c", "n"]) == 0
+    @test anchors([["a", "b"], ["a", "c"]], ["a", "b", "c"]) == 0
+    @test anchors([["a", "b"], ["b", "c"]], ["a", "b", "c"]) == 0
 
     # The same feeders behind single-phase units that DSS does not carry into the
     # model in this form: the terminals behind them are phases as well.

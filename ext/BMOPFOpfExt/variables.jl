@@ -485,11 +485,11 @@ function _earthed_shunt_terminals(shunt, v_nom::Float64, s_base::Float64)
 end
 
 """
-    _phase_terminals(net, nlabels) -> (phases, coils)
+    _phase_terminals(net, nlabels) -> (phases, returns)
 
 Terminals, as `(bus, terminal)`, that a source, a transformer, a generator or an
-inverter can hold at a phase voltage, and the two-terminal coils as pairs
-`(phase end, return end)`. Every terminal of such a device counts as a phase
+inverter can hold at a phase voltage, and the return ends of two-terminal coils,
+each of which is a neutral or another phase. Every terminal of such a device counts as a phase
 except a labeled neutral, the center of a center tap, and the return end of a
 two-terminal coil. The return is the second terminal, or the first one where it
 is the labeled neutral. A connection this function does not know therefore counts
@@ -498,7 +498,7 @@ as a phase.
 function _phase_terminals(net, nlabels)
     Terminal = Tuple{String,String}
     phases = Set{Terminal}()
-    coils = Tuple{Terminal,Terminal}[]
+    returns = Set{Terminal}()
     all_phases!(bus, map) = for t in map
         t in nlabels || push!(phases, (bus, t))
     end
@@ -506,7 +506,7 @@ function _phase_terminals(net, nlabels)
         length(map) == 2 || return all_phases!(bus, map)
         p, q = map[1] in nlabels ? (map[2], map[1]) : (map[1], map[2])
         push!(phases, (bus, p))
-        push!(coils, ((bus, p), (bus, q)))
+        push!(returns, (bus, q))
         return nothing
     end
     side(device, suffix="") = (String(get(device, "bus$suffix", "")),
@@ -544,7 +544,7 @@ function _phase_terminals(net, nlabels)
             end
         end
     end
-    return phases, coils
+    return phases, returns
 end
 
 """
@@ -863,29 +863,37 @@ function _set_topology_aware_voltage_start_values!(
         i, j = keys(terms)
         conductor[root(i)] = root(j)
     end
-    phase_ends, coils = _phase_terminals(net, nlabels)
-    energized = Set(root(position[key]) for key in phase_ends if haskey(position, key))
-    # A return end that is also a phase shows a phase-to-phase connection, such as
-    # an open delta. The other ends of the coils joined to it are then phases too.
-    coil_roots = [(root(position[p]), root(position[q])) for (p, q) in coils
-                  if haskey(position, p) && haskey(position, q)]
-    line_to_line = Set(q for (_, q) in coil_roots if q in energized)
-    while true
-        reached = Set(Iterators.flatten(c for c in coil_roots if !isdisjoint(c, line_to_line)))
-        issubset(reached, line_to_line) && break
-        union!(line_to_line, reached)
+    roots(ends) = Set(root(position[key]) for key in ends if haskey(position, key))
+    phase_ends, return_ends = _phase_terminals(net, nlabels)
+    energized = roots(phase_ends)
+    # A bus has one neutral at most. Two return ends on a bus, or a return end
+    # beside a labeled neutral, are phases, as in an open delta.
+    labeled = roots(key for key in keys_all if key[2] in nlabels)
+    returns = setdiff(roots(return_ends), energized)
+    neutrals_at = Dict{String,Set{Int}}()
+    for key in keys_all
+        k = root(position[key])
+        (k in returns || k in labeled) && push!(get!(Set{Int}, neutrals_at, key[1]), k)
     end
-    union!(energized, line_to_line)
+    for candidates in values(neutrals_at)
+        length(candidates) > 1 && union!(energized, setdiff(candidates, labeled))
+    end
+    # A load draws from the phases of its bus as well; an earthing does not.
+    earthed = Tuple{String,String}[]
     for (_, shunt) in sort!(collect(get(net, "shunt", Dict())); by=first)
         shunt isa AbstractDict || continue
         bus = String(get(shunt, "bus", ""))
-        off_phase(t) = haskey(position, (bus, t)) &&
-            !(root(position[(bus, t)]) in energized)
-        any(off_phase, string.(get(shunt, "terminal_map", String[]))) || continue
         s_base = bases === nothing ? 1.0 : _ac_power_base(bases, bus)
         for t in _earthed_shunt_terminals(shunt, scale((bus, "")), s_base)
-            off_phase(t) && add_equation!([(bus, t) => 1.0], 0.0, :earthed_shunt)
+            haskey(position, (bus, t)) && push!(earthed, (bus, t))
         end
+    end
+    on_phase(key) = root(position[key]) in energized
+    loaded_buses = Set(key[1] for key in earthed if on_phase(key))
+    for key in earthed
+        on_phase(key) && continue
+        root(position[key]) in labeled || !(key[1] in loaded_buses) || continue
+        add_equation!([key => 1.0], 0.0, :earthed_shunt)
     end
 
     # Weak deterministic prior for degrees of freedom not fixed by the ideal
