@@ -2838,7 +2838,7 @@
       "namespace": "SPEC",
       "catalogue_section": "SPEC",
       "section_title": "TF-spec conformance",
-      "meaning": "Terminal-map arity inconsistent with the configuration (SINGLE_PHASE = 2, WYE = 4, DELTA = 3). A `WYE` capacitor without a neutral in its map is a grounded star with one terminal per phase and is reported as `W.SPEC.CAP_WYE_NO_NEUTRAL` only.",
+      "meaning": "Terminal-map arity inconsistent with the configuration (`SINGLE_PHASE` = 2, WYE = 4, DELTA = 3). A `WYE` capacitor without a neutral in its map is a grounded star with one terminal per phase and is reported as `W.SPEC.CAP_WYE_NO_NEUTRAL` only.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2908,7 +2908,7 @@
       "namespace": "SPEC",
       "catalogue_section": "SPEC",
       "section_title": "TF-spec conformance",
-      "meaning": "A capacitor's `q_rated` length is inconsistent with its configuration (SINGLE_PHASE → 1, WYE → #phases, DELTA → #pairs, one pair for two terminals). `detail` holds the `expected` length. Missing entries are read as zero and extra ones are ignored, except on a `WYE` map without a neutral, where every terminal is a phase: the OPF, the power flow and the Ybus refuse such a bank.",
+      "meaning": "A capacitor's `q_rated` length is inconsistent with its configuration (`SINGLE_PHASE` → 1, WYE → #phases, DELTA → #pairs, one pair for two terminals). `detail` holds the `expected` length. Missing entries are read as zero and extra ones are ignored, except on a `WYE` map without a neutral, where every terminal is a phase: the OPF, the power flow and the Ybus refuse such a bank.",
       "contract_id": null,
       "knowledge_ids": []
     },
