@@ -224,13 +224,13 @@ the explicit 4-wire model essential [6, 7]. The checks formalize this:
   the neutral. Floating sections leave the zero-sequence path undefined.
 - **earthing zones**: per *galvanic island* (transformer windings are
   galvanic separations) the star-point earthing and the count of downstream
-  neutral electrodes classify the likely earthing system. Downstream
-  neutral electrodes can only exist in multi-earthed systems
-  (TN-C-S/PME/MEN); a source-earthed-only 4-wire zone is genuinely
-  ambiguous between TN-S and TT, because the protective-earth side of
-  installations is not representable in a power-flow data model. The tag
-  states the ambiguity rather than guessing. MV zones use MV vocabulary
-  (solidly/impedance-earthed/isolated).
+  neutral electrodes describe how the neutral is earthed: a multi-earthed
+  neutral, or an infeed that is grounded, impedance-earthed or not earthed
+  (or an earth return, for a SWER section).
+  They do not identify the protective-earthing system (TN-S, TN-C-S, TT, IT).
+  That is defined by how the exposed conductive parts of installations are
+  earthed, which is not representable in a power-flow data model, so the tag
+  reports it as indeterminate (PSK-000002).
 
 ## Voltage reference per galvanic island
 

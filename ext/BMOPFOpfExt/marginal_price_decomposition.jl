@@ -184,10 +184,12 @@ function _price_decomposition(ctx::OpfContext; tolerance::Float64,
         end
         MOI.Nonlinear.set_objective(nlp,
             JuMP.moi_function(JuMP.objective_function(model)))
-        # The package's own loss total, as one more row to differentiate.
+        # The branch losses, as one more row to differentiate. Shunt
+        # conductances go to the demand share below, not here.
         if energy_price !== nothing
             MOI.Nonlinear.add_constraint(nlp, JuMP.moi_function(
-                1.0 * BMOPFTools.opf_total_loss(ctx)), MOI.EqualTo(0.0))
+                1.0 * BMOPFTools.opf_total_loss(ctx; blocks=_BRANCH_LOSS_BLOCKS)),
+                MOI.EqualTo(0.0))
         end
     catch err
         _rethrow_fatal(err)
@@ -278,7 +280,7 @@ function _price_decomposition(ctx::OpfContext; tolerance::Float64,
         push!(hold_labels, "tap/$(key isa Tuple ? join(key, "/") : key)")
     end
     # An inventory of where the power the sources supply can go, each priced
-    # at the energy tariff: the package's loss total, and what the loads and the
+    # at the energy tariff: the branch loss total, and what the loads and the
     # standalone shunts draw. Whether it is complete is checked below.
     if energy_price !== nothing
         per_watt = energy_price / 1000.0

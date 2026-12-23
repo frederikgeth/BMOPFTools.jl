@@ -23,7 +23,7 @@
 #   E.SOL.POWER_BALANCE      — network-wide active OR reactive power doesn't balance
 #                              (uses exact element losses, result["losses"])
 #   I.SOL.BINDING_SUMMARY    — aggregate count of active / violated bounds
-#   I.SOL.LOSS_FRACTION      — line losses as fraction of total load
+#   I.SOL.LOSS_FRACTION      — total losses (lines, transformers, DC branches) as fraction of total load
 #   E.SOL.NEG_LOSS           — a line/transformer dissipates negative active power
 #                              (non-physical for a passive branch; throughput-scaled)
 #   I.SOL.NEUTRAL_SHIFT      — maximum neutral terminal voltage across non-source buses
@@ -2272,7 +2272,7 @@ function solution_check(net::Dict{String,Any},
         out["loss_fraction"] = loss_frac
         if loss_frac > sol_cfg["loss_fraction_max"]
             push!(findings, Finding(INFO, "I.SOL.LOSS_FRACTION", :solution, :network, nothing,
-                "Line losses are $(round(loss_frac*100; digits=1)) % of total load — " *
+                "Total losses are $(round(loss_frac*100; digits=1)) % of total load — " *
                 "unusually high; verify impedance scaling and operating point.",
                 Dict{String,Any}("loss_fraction"=>loss_frac,"p_loss"=>p_loss,"p_load"=>p_load)))
         end

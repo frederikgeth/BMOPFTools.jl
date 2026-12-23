@@ -423,8 +423,8 @@ whole-network ``\mathbf{Y}`` built by [`ybus_passive`](@ref) /
   `YMatrix.getYsparse()` term-by-term — to machine precision for the line-Π and
   capacitor case, and ``\sim 10^{-6}`` for the imported Yd transformer (the
   residual is `%r`/`%noloadloss` import rounding, not a model difference).
-  Load-free is deliberate: OpenDSS folds a load's linearized admittance
-  (``\approx \overline{S}/|V|^2``) into its `getYsparse` diagonal, so a case with
+  Load-free is deliberate: OpenDSS folds a load's nominal-voltage
+  admittance (``\overline{S}_\text{nom}/V_\text{nom}^2``) into its `getYsparse` diagonal, so a case with
   loads would not isolate the passive network.
 - **Linearized `Ybus` power-flow residual** (`test/ybus_linearized_tests.jl`):
   at OpenDSS's converged voltage ``\mathbf{v}_0``, the fixed-point relation

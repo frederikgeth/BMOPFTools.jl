@@ -277,7 +277,8 @@ determined by KCL. A neutral conductor grounded only at the substation therefore
 shows a neutral-to-earth voltage along the feeder, as it does in the field.
 
 **3. A wye-connected device without a neutral in its `terminal_map` is
-referenced to earth.** This applies alike to WYE loads and generators and to
+referenced to earth.** This applies alike to WYE loads, generators and
+capacitors, and to
 the wye windings of `single_phase`, `wye_delta`, and `delta_wye` transformers.
 Its coil voltage is the phase-to-earth voltage and its return current leaves
 through an *implicit ideal earth connection* that appears in no KCL equation.
