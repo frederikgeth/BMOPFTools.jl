@@ -1992,6 +1992,22 @@ end
         @test (_gb_curvature(v) !== nothing) == fires
     end
 
+    # A squared gradient beyond the Float64 range leaves the margin's cost
+    # unknown; the curvature is reported all the same. min c(x − x² − 10⁶y²) on
+    # [−1, 1]² from 0 has the eigenvalues −2c and −2·10⁶c, each with the radius
+    # 1, so the curvature costs c + 10⁶c.
+    for c in (1.0, 1e160)
+        m = Model()
+        @variable(m, -1 <= x <= 1)
+        @variable(m, -1 <= y <= 1)
+        @objective(m, Min, c * x - c * x^2 - 1e6 * c * y^2)
+        snap = _gb_snap_at(m, [0.0, 0.0])
+        v = _GBL._qcqp_verified_lower_bound(snap; box=_GBL._qcqp_box(snap; exact=true), multipliers=:zero)
+        f = _gb_curvature(v)
+        @test f !== nothing && f.detail["cause"] == "curvature"
+        f === nothing || @test f.detail["curvature_payment"] ≈ c + 1e6 * c rtol=GB_ROUNDING_MARGIN_RTOL
+    end
+
     # A curvature block and a flat block in one model: both amounts, kept apart.
     # z adds −z² on [−1, 1], whose cost is 1.
     m = Model()

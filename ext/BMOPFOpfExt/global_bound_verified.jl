@@ -152,7 +152,13 @@ function _propose_shift(M::Matrix{Float64}, g::Vector{Float64}, R2::Float64)
     # φ(σ*) − φ(σ) in a form without cancellation; a direction without gradient
     # does not contribute, also where λ + σ* = 0.
     over(f) = sum(gv2[i] == 0 ? 0.0 : gv2[i] / f(λ[i]) for i in eachindex(λ))
-    beyond(σopt) = σ -> max(0.5 * (σ - σopt) * (R2 - over(l -> (l + σopt) * (l + σ))), 0.0)
+    # Not computable (squared gradient beyond the Float64 range): nothing billed.
+    function beyond(σopt)
+        return function (σ)
+            cost = 0.5 * (σ - σopt) * (R2 - over(l -> (l + σopt) * (l + σ)))
+            return isfinite(cost) ? max(cost, 0.0) : 0.0
+        end
+    end
     # Positive definite already and no gain from shifting: propose σ = 0 (the
     # exact check decides; a failure doubles the shift from a small seed).
     λ[1] > 0 && dφ(0.0) <= 0 && return 0.0, beyond(0.0)
