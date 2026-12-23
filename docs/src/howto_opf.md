@@ -266,7 +266,8 @@ What to know before you use it:
   `profile_solution(get_snapshot(net, t), r["periods"][k])` checks it like any
   snapshot.
 - **A battery is an AC-side IBR.** Its total active-power injection is the net
-  discharge; it must allow `p_min < 0` to charge. An IBR with a DC side
+  discharge; it must allow `p_min < 0` to charge, and with
+  `dc_link_coupled = true` also `p_dc_min < 0`. An IBR with a DC side
   (`dc_bus`) is refused.
 - **Efficiencies below 1 use a relaxation.** The injection is split into
   charge and discharge powers, which the model allows to be positive at the

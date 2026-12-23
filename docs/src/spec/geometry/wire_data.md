@@ -84,8 +84,10 @@ the resistance used in the impedance is
      {1+\textcolor{red}{\alpha_{w}}\,(\textcolor{red}{T^{\text{ref}}_{w}}-20)} .
 ```
 
-Without a temperature, or without a coefficient, it is
-$\textcolor{red}{R^{\text{ac}}_{w}}$ unchanged.
+Without a temperature it is $\textcolor{red}{R^{\text{ac}}_{w}}$ unchanged. A
+wire without a coefficient cannot be corrected: its resistance also stays
+$\textcolor{red}{R^{\text{ac}}_{w}}$, at $\textcolor{red}{T^{\text{ref}}_{w}}$ and
+not at $\textcolor{red}{T}$, and the compiled linecode has to say so.
 
 ### Radii
 
@@ -192,9 +194,13 @@ cylinder:
   $\textcolor{red}{g^{\text{cn}}_{w}}\to\textcolor{red}{R^{\text{cn}}_{w}}$,
   the value for a thin tube, which is the tape-shield case.
 - **Only the core resistance follows the temperature.** The strand resistance
-  is used as given, and the tape resistivity is fixed at its 50 °C value.
+  is used as given, which is at `temperature_ref`, and the tape resistivity is
+  fixed at its 50 °C value. A cable compiled at another temperature is hot in
+  its core only, and the compiled linecode has to say so.
 - **Without insulation dimensions there is no capacitance.** `d_insulation`
-  and `t_insulation` are optional; a cable without them contributes none.
+  and `t_insulation` are optional; a cable that lacks either contributes none,
+  and the compiled linecode has to say so. A cable's charging current is then
+  missing from the model.
 
 ## Implementation in BMOPFTools
 
@@ -202,8 +208,24 @@ cylinder:
 parameters.
 
 - Every default applied (`r_ac`, `gmr`, `radius`, `eps_r`, `gmr_strand`,
-  `tape_lap`) is recorded in the compiled linecode under
-  `derivation.defaults_applied`.
+  `tape_lap`, and `temperature_ref` when the geometry gives a temperature) is
+  recorded in the compiled linecode under `derivation.defaults_applied`. The
+  default `cap_radius = radius` is not.
+- A wire without `alpha_20` in a geometry whose `temperature` differs from its
+  `temperature_ref` keeps its stated resistance. This is recorded as
+  `alpha_20:<wire>`, warns when the linecode is compiled, and is reported by
+  validation (`W.DOM.GEOM_TEMPERATURE_NOT_APPLIED`).
+  `derivation.resistance_temperatures` gives, per wire, the temperature its
+  resistance is at. A zero `alpha_20` counts as none.
+- A cable screen that is not at the geometry's `temperature` gives the same
+  warning and finding, and is recorded as `screen_temperature:<wire>`. In
+  `resistance_temperatures`, the `temperature` of a cable is that of its core,
+  and `screen_temperature` that of its screen.
+- A cable without `d_insulation` or `t_insulation` gets zero capacitance. This
+  is recorded as `c_insulation:<wire>`, warns when the linecode is compiled,
+  and is reported by validation (`W.DOM.WIRE_INSULATION_MISSING`). An `eps_r`
+  of zero is recorded and warned about in the same way
+  (`W.DOM.WIRE_EPS_R_RANGE` in validation).
 - A wire with neither resistance, with neither radius, with a geometric mean
   radius above its radius, with layers that do not nest, or with an insulation
   thickness that is not positive is rejected

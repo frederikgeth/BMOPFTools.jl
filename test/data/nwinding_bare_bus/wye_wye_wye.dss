@@ -1,0 +1,21 @@
+! Three-winding grounded-wye substation unit with a wye tertiary, written the
+! ordinary way: the transformer names its buses without node numbers
+! (bus=hv, not hv.1.2.3.0). OpenDSS then returns each wye neutral to node 0.
+! The unbalanced phase-to-earth loads drive current through the MV neutral
+! and, with the winding impedances and the line's zero-sequence impedance,
+! through the HV neutral. ppm_antifloat=0 removes the artificial shunts that
+! OpenDSS adds and from_dss does not import. The loads are constant power at
+! every voltage (vminpu=0 vmaxpu=2), so both tools solve the same load law.
+! test/nwinding_bare_bus_opendss_tests.jl rewrites the "buses=" list for its variants.
+Clear
+Set DefaultBaseFreq=60
+New Circuit.c basekv=12.47 pu=1.0 phases=3 bus1=src model=ideal
+New Line.l1 bus1=src bus2=hv length=1 units=km r1=0.3 x1=0.4 r0=0.6 x0=1.2 c1=0 c0=0
+New Transformer.t phases=3 windings=3 buses=[hv mv lv] conns=[wye wye wye] kvs=[12.47 4.16 0.48] kvas=[1000 1000 1000] xhl=6 xht=8 xlt=3 %rs=[0.3 0.4 0.5] %imag=0.5 %noloadloss=0.2 ppm_antifloat=0
+New Load.a bus1=mv.1 phases=1 kv=2.4 kw=200 kvar=50 vminpu=0 vmaxpu=2
+New Load.b bus1=mv.2 phases=1 kv=2.4 kw=60 kvar=20 vminpu=0 vmaxpu=2
+New Load.t bus1=lv.1 phases=1 kv=0.277 kw=50 kvar=10 vminpu=0 vmaxpu=2
+Set voltagebases=[12.47 4.16 0.48]
+Calcvoltagebases
+Set tolerance=1e-10
+Solve
