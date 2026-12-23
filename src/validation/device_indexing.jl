@@ -38,6 +38,29 @@ function _index_bus_neutral(net, bid, roles=_index_roles(net))
     length(ns)==1 ? only(ns) : nothing
 end
 
+# The role of each terminal of `tm` on bus `bid`, and the reason why they cannot be
+# used for indexing, or `nothing`: `(reason, roles)`.
+function _index_terminal_roles(net, bid, tm, roles)
+    _index_strings(tm) || return ("terminal_map_shape", String[])
+    b = get(get(net,"bus",Dict()),bid,nothing)
+    b isa Dict || return ("unknown_bus", String[])
+    roles===nothing && return ("role_declaration_shape", String[])
+    nn = _index_bus_neutral(net,bid,roles)
+    role(t) = begin
+        roles.inferred && t==nn && return "neutral"
+        n = (t in roles.phase) + (t in roles.neutral) + (t in roles.earth)
+        n==0 ? "unclassified" : n>1 ? "ambiguous" :
+            t in roles.phase ? "phase" : t in roles.neutral ? "neutral" : "earth"
+    end
+    rs = String[role(t) for t in tm]
+    names = get(b,"terminal_names",String[])
+    reason = any(t -> !(t in names),tm) ? "unknown_terminal" :
+        any(r -> r in ("ambiguous","unclassified"),rs) ? "unresolved_roles" :
+        length(_conductor_neutrals(b, roles.neutral)) > 1 ? "multiple_bus_neutrals" :
+        "earth" in rs ? "unsupported_earth_conductor" : nothing
+    (reason, rs)
+end
+
 function _device_index_context(net, kind, id, c; roles=_index_roles(net))
     bid = kind=="bus" ? id : get(c,"bus",nothing)
     tm = get(c,kind=="bus" ? "terminal_names" : "terminal_map",nothing)
@@ -49,33 +72,7 @@ function _device_index_context(net, kind, id, c; roles=_index_roles(net))
         "terminal_map"=>tm,"map_positions"=>_index_strings(tm) ? collect(eachindex(tm)) : Int[],
         "resolved_roles"=>String[], "role_source"=>roles===nothing ? "invalid" :
             roles.inferred ? "inferred" : "declared", "knowledge_ids"=>["PSK-000002"])
-    b = get(get(net,"bus",Dict()),bid,nothing)
-    reason = if !_index_strings(tm)
-        "terminal_map_shape"
-    elseif !(b isa Dict)
-        "unknown_bus"
-    elseif roles===nothing
-        "role_declaration_shape"
-    else
-        nn = _index_bus_neutral(net,bid,roles)
-        rs = map(tm) do t
-            matches = [r for (r,s) in (("phase",roles.phase),("neutral",roles.neutral),("earth",roles.earth)) if t in s]
-            roles.inferred && t==nn && return "neutral"
-            length(matches)==1 ? only(matches) : isempty(matches) ? "unclassified" : "ambiguous"
-        end
-        evidence["resolved_roles"] = rs
-        if any(t -> !(t in get(b,"terminal_names",String[])),tm)
-            "unknown_terminal"
-        elseif any(r -> r in ("ambiguous","unclassified"),rs)
-            "unresolved_roles"
-        elseif length(_conductor_neutrals(b, roles.neutral)) > 1
-            "multiple_bus_neutrals"
-        elseif "earth" in rs
-            "unsupported_earth_conductor"
-        else
-            nothing
-        end
-    end
+    reason, evidence["resolved_roles"] = _index_terminal_roles(net,bid,tm,roles)
     evidence["status"] = reason===nothing ? "assessed" : "indeterminate"
     evidence["reason"] = reason
     reason===nothing || return (n=nothing, neutral=false, domain="unassessed", evidence=evidence)
