@@ -434,36 +434,49 @@ function _set_level_aware_start_values!(vars, net, bus_terminals, grounded)
 end
 
 """
-Power (VA) that separates a jumper from a shunt among the lines whose two ends
-are on one bus. Connected across the nominal voltage `V` of the bus, a conductor
-of series impedance `Z` draws `V²/|Z|`: the load of a shunt, the short circuit
-of a jumper. The value lies between the two groups. A core shunt draws its no-load
-power, 83 kVA per phase for a 50 MVA unit at 0.5 %, twelve times less; it reaches
-the threshold only at 600 MVA. One meter
-of small service conductor (about 1 mΩ) on a 230 V bus draws 53 MVA. At this
-threshold `|Z|` is 53 mΩ on a 230 V bus and 5.8 Ω on a 2.4 kV bus.
+Weight of a network relation in the least-squares voltage start: winding
+relations, and conductors between two buses. Sources and earth weigh 100 times
+more, the prior `1e-6` times as much.
+"""
+const START_NETWORK_WEIGHT = 1.0e6
+
+"""
+Power (VA) that separates a jumper from a shunt among the within-bus lines that go
+to earth or across a winding (see [`_within_bus_draw`](@ref)). A core shunt draws
+its no-load power, 83 kVA per phase for a 50 MVA unit at 0.5 %, and reaches the
+value only at 600 MVA. One meter of small service conductor (about 1 mΩ) that earths
+the neutral of a 230 V bus draws 53 MVA. The value is 53 mΩ on a 230 V bus and
+5.8 Ω on a 2.4 kV bus.
 """
 const WITHIN_BUS_JUMPER_MIN_VA = 1.0e6
 
 """
-    _within_bus_jumper(line, linecodes, v_nom, s_base, n) -> Vector{Bool}
-
-For the first `n` conductors of a line within one bus, whether each is a jumper,
-whose ends are at one voltage, rather than a shunt written as a line. PowerIO's
-DSS writer produces the latter: it turns a transformer core shunt into a line
-from each phase to the neutral or to earth. The test compares `v_nom²/|Z|` with
-[`WITHIN_BUS_JUMPER_MIN_VA`](@ref). `v_nom` and the line impedance are in the
-units of the model and `s_base` is the power base in VA (1 in SI), so the answer
-does not depend on the scaling. The nominal voltage of a single-phase bus whose
-neutral has lost its label can be taken as phase to phase, √3 below the winding
-voltage, which makes the test up to three times stricter there. A conductor without
-impedance is a jumper.
+Power (VA) at which a within-bus line weighs as much as a winding relation in the
+voltage start; the weight goes with the square root of the power. It is far above
+any shunt, so that a shunt between two terminals whose voltages are known hardly
+moves them: 1 MVA has 1/100 of the network weight, which moves the start by about
+1e-4 of the voltage.
 """
-function _within_bus_jumper(line, linecodes, v_nom::Float64, s_base::Float64, n::Int)
+const WITHIN_BUS_FULL_WEIGHT_VA = 1.0e10
+
+"""
+    _within_bus_draw(line, linecodes, v_nom, s_base, n) -> Vector{Float64}
+
+Power in VA that each of the first `n` conductors of a line within one bus would
+draw if connected across the nominal voltage, `v_nom²/|Z|`; `Inf` for a conductor
+without impedance. `v_nom` and the line impedance are in the units of the model and
+`s_base` is the power base in VA (1 in SI), so the result does not depend on the
+scaling, provided the bus has a nominal voltage. Without one, `v_nom` is 1 in the
+units of the model.
+
+The nominal voltage of a bus with fewer than three phases whose neutral has lost its
+label can be off by √3 in either direction, and the power by 3: too low on a
+single-phase bus, where it is taken as phase to phase, and too high on a center-tap
+bus (207.8 V for 120 V legs).
+"""
+function _within_bus_draw(line, linecodes, v_nom::Float64, s_base::Float64, n::Int)
     R, X, nz = _line_z_matrix(line, linecodes)
-    return [k > nz ||
-            v_nom^2 * s_base >= WITHIN_BUS_JUMPER_MIN_VA * hypot(R[k, k], X[k, k])
-            for k in 1:n]
+    return [v_nom^2 * s_base / (k > nz ? 0.0 : hypot(R[k, k], X[k, k])) for k in 1:n]
 end
 
 """
@@ -482,12 +495,20 @@ It is solved in voltage-normalized coordinates, so SI, classic per-unit, and
 custom consistent bases select the same physical point.
 
 Source and grounding rows are strongest, ideal network equations are next, and
-a weak canonical prior resolves genuinely free common-mode coordinates. A line
-between two terminals of one bus counts as a conductor only if its impedance is
-that of a jumper (see [`_within_bus_jumper`](@ref)); otherwise it is a shunt
-written as a line and adds no equation. The
+a weak canonical prior resolves genuinely free common-mode coordinates. The
 prior is not a claim that every bus is balanced; it only selects a deterministic
 representative where topology and source data leave a gauge free.
+
+A line between two terminals of one bus can be a jumper, the only supply of a
+terminal, or a shunt written as a line: PowerIO's DSS writer turns a transformer
+core shunt into a line from each phase to the neutral or to earth. Its impedance
+does not tell the last two apart, but its place does. A line to earth, or between
+the two ends of a winding (reached through conductors), supplies nothing, and adds
+an equation only if its impedance is that of a jumper
+([`WITHIN_BUS_JUMPER_MIN_VA`](@ref)). Any other within-bus line adds one whatever its
+impedance. These equations are weighted by the admittance of the line and yield to
+the network equations ([`WITHIN_BUS_FULL_WEIGHT_VA`](@ref)); where several meet, the
+terminal starts where a resistive divider would put it.
 """
 function _set_topology_aware_voltage_start_values!(
         vars, net, bus_terminals, grounded; bases=nothing)
@@ -511,7 +532,7 @@ function _set_topology_aware_voltage_start_values!(
 
     rows = Vector{Tuple{Dict{Int,Float64},ComplexF64,Symbol,Float64}}()
     function add_equation!(raw_terms, rhs::Number, kind::Symbol;
-                           weight::Float64=1.0e6)
+                           weight::Float64=START_NETWORK_WEIGHT)
         terms = Dict{Int,Float64}()
         for (key, coefficient) in raw_terms
             haskey(position, key) || continue
@@ -524,6 +545,29 @@ function _set_topology_aware_voltage_start_values!(
         row_norm > 0 || return false
         push!(rows, (terms, ComplexF64(rhs), kind, weight / row_norm))
         return true
+    end
+    # Terminals joined by conductors, with all earthed terminals as one, and the
+    # winding ends: what tells a shunt written as a line from a supply.
+    earth = ("", "")
+    parent = Dict{Tuple{String,String},Tuple{String,String}}()
+    function joined(key)
+        while (up = get(parent, key, key)) != key
+            key = up
+        end
+        return key
+    end
+    join!(p, q) = (p = joined(p); q = joined(q); p == q || (parent[p] = q))
+    coils = Tuple{Tuple{String,String},Tuple{String,String}}[]
+    function add_conductor!(p, q)
+        add_equation!([p => 1.0, q => -1.0], 0.0, :galvanic)
+        join!(p, q)
+    end
+    # A winding relation: the terms of opposite sign on one bus are a coil's ends.
+    function add_winding!(terms, kind::Symbol)
+        for (i, (p, cp)) in enumerate(terms), (q, cq) in terms[i+1:end]
+            p[1] == q[1] && cp * cq < 0 && push!(coils, (p, q))
+        end
+        add_equation!(terms, 0.0, kind)
     end
     function add_coil!(terms, bus, terminal_map, pair, coefficient)
         p, q = pair
@@ -540,6 +584,7 @@ function _set_topology_aware_voltage_start_values!(
     # Exact physical anchors.
     for key in grounded
         add_equation!([key => 1.0], 0.0, :ground; weight=1.0e8)
+        join!(key, earth)
     end
     for (_, source) in sort!(collect(get(net, "voltage_source", Dict())); by=first)
         bus = String(get(source, "bus", ""))
@@ -552,12 +597,14 @@ function _set_topology_aware_voltage_start_values!(
                 _canonical_start_angle(terminals[k])
             add_equation!([(bus, terminals[k]) => 1.0],
                 magnitudes[k] * cis(angle_value), :source; weight=1.0e8)
+            iszero(magnitudes[k]) && join!((bus, terminals[k]), earth)
         end
     end
 
     # Galvanic conductor transport. Terminal order, not label spelling, owns the
     # phase mapping, which covers a/b/c ↔ 1/2/3 and single-phase laterals.
     linecodes = get(net, "linecode", Dict{String,Any}())
+    within_bus = Tuple{Tuple{String,String},Tuple{String,String},Float64}[]
     for family in ("line", "switch")
         for (_, branch) in sort!(collect(get(net, family, Dict())); by=first)
             family == "switch" && Bool(get(branch, "open_switch", false)) && continue
@@ -565,17 +612,18 @@ function _set_topology_aware_voltage_start_values!(
             bus_to = String(get(branch, "bus_to", ""))
             map_from = string.(get(branch, "terminal_map_from", String[]))
             map_to = string.(get(branch, "terminal_map_to", String[]))
-            jumper = trues(min(length(map_from), length(map_to)))
+            n = min(length(map_from), length(map_to))
             if family == "line" && bus_from == bus_to
                 s_base = bases === nothing ? 1.0 : _ac_power_base(bases, bus_from)
-                jumper .= _within_bus_jumper(
-                    branch, linecodes, scale((bus_from, "")), s_base, length(jumper))
+                draw = _within_bus_draw(
+                    branch, linecodes, scale((bus_from, "")), s_base, n)
+                for k in 1:n
+                    push!(within_bus, ((bus_from, map_from[k]), (bus_to, map_to[k]), draw[k]))
+                end
+                continue
             end
-            for k in findall(jumper)
-                add_equation!([
-                    (bus_from, map_from[k]) => 1.0,
-                    (bus_to, map_to[k]) => -1.0,
-                ], 0.0, :galvanic)
+            for k in 1:n
+                add_conductor!((bus_from, map_from[k]), (bus_to, map_to[k]))
             end
         end
     end
@@ -610,7 +658,7 @@ function _set_topology_aware_voltage_start_values!(
             terms = Pair{Tuple{String,String},Float64}[]
             add_coil!(terms, bus_from, map_from, pairs_from[k], 1.0)
             add_coil!(terms, bus_to, map_to, pairs_to[k], -ratio)
-            add_equation!(terms, 0.0, :single_phase_transformer)
+            add_winding!(terms, :single_phase_transformer)
         end
     end
 
@@ -628,8 +676,10 @@ function _set_topology_aware_voltage_start_values!(
             terms = Pair{Tuple{String,String},Float64}[]
             add_coil!(terms, bus_from, map_from, (1, 2), 1.0)
             add_coil!(terms, bus_to, map_to, lv_pair, sign)
-            add_equation!(terms, 0.0, :center_tap_transformer)
+            add_winding!(terms, :center_tap_transformer)
         end
+        # The two half windings in series.
+        push!(coils, ((bus_to, map_to[1]), (bus_to, map_to[3])))
     end
 
     # Yd/Dy ideal voltage transformations. Solving all rows simultaneously
@@ -661,7 +711,7 @@ function _set_topology_aware_voltage_start_values!(
                 ]
                 neutral === nothing || push!(terms,
                     (bus_wye, map_wye[neutral]) => effective)
-                add_equation!(terms, 0.0, Symbol(subtype))
+                add_winding!(terms, Symbol(subtype))
             end
         end
     end
@@ -681,13 +731,10 @@ function _set_topology_aware_voltage_start_values!(
         terms = Pair{Tuple{String,String},Float64}[]
         add_coil!(terms, bus_from, map_from, pairs_from[1], 1.0)
         add_coil!(terms, bus_to, map_to, pairs_to[1], -ratio)
-        add_equation!(terms, 0.0, :single_phase_autotransformer)
+        add_winding!(terms, :single_phase_autotransformer)
         q_from = pairs_from[1][2]; q_to = pairs_to[1][2]
         if q_from !== nothing && q_to !== nothing
-            add_equation!([
-                (bus_from, map_from[q_from]) => 1.0,
-                (bus_to, map_to[q_to]) => -1.0,
-            ], 0.0, :galvanic)
+            add_conductor!((bus_from, map_from[q_from]), (bus_to, map_to[q_to]))
         end
     end
     open_delta_pairs = Dict(
@@ -718,15 +765,13 @@ function _set_topology_aware_voltage_start_values!(
                 (bus_to, map_to[phases_to[p]]) => -ratio,
                 (bus_to, map_to[phases_to[q]]) => ratio,
             ]
-            add_equation!(terms, 0.0, :open_delta_regulator)
+            add_winding!(terms, :open_delta_regulator)
         end
         shared = intersect(collect(first(pairs)), collect(last(pairs)))
         if length(shared) == 1
             p = only(shared)
-            add_equation!([
-                (bus_from, map_from[phases_from[p]]) => 1.0,
-                (bus_to, map_to[phases_to[p]]) => -1.0,
-            ], 0.0, :galvanic)
+            add_conductor!((bus_from, map_from[phases_from[p]]),
+                (bus_to, map_to[phases_to[p]]))
         end
     end
 
@@ -755,9 +800,28 @@ function _set_topology_aware_voltage_start_values!(
                 terms = Pair{Tuple{String,String},Float64}[]
                 winding_coil_terms!(terms, windings[1], phase, 1.0)
                 winding_coil_terms!(terms, windings[k], phase, -1.0 / ratios[k])
-                add_equation!(terms, 0.0, :n_winding_transformer)
+                add_winding!(terms, :n_winding_transformer)
             end
         end
+    end
+
+    # Lines within one bus, once all conductors and windings are known. A jumper
+    # joins its ends too, except to earth: a large reactor can pass for a jumper,
+    # and its phase is not earthed.
+    for (p, q, draw) in within_bus
+        draw >= WITHIN_BUS_JUMPER_MIN_VA && joined(earth) != joined(p) &&
+            joined(earth) != joined(q) && join!(p, q)
+    end
+    ground = joined(earth)
+    across_winding = Set(minmax(joined(p), joined(q)) for (p, q) in coils)
+    is_shunt = map(within_bus) do (p, q, draw)
+        ends = minmax(joined(p), joined(q))
+        draw < WITHIN_BUS_JUMPER_MIN_VA && (ground in ends || ends in across_winding)
+    end
+    for ((p, q, draw), shunt) in zip(within_bus, is_shunt)
+        shunt && continue
+        weight = START_NETWORK_WEIGHT * min(1.0, sqrt(draw / WITHIN_BUS_FULL_WEIGHT_VA))
+        add_equation!([p => 1.0, q => -1.0], 0.0, :within_bus_line; weight)
     end
 
     # Weak deterministic prior for degrees of freedom not fixed by the ideal
@@ -832,7 +896,10 @@ function _set_topology_aware_voltage_start_values!(
             sqrt(sum(abs2, values(terms))) * solution_scale,
             eps(Float64))
         residual = abs(lhs - rhs) / denominator
-        maximum_residual = max(maximum_residual, residual)
+        # A within-bus line yields to the network relations, so its residual is
+        # reported by kind only.
+        kind == :within_bus_line ||
+            (maximum_residual = max(maximum_residual, residual))
         label = string(kind)
         maximum_residual_by_kind[label] = max(
             get(maximum_residual_by_kind, label, 0.0), residual,

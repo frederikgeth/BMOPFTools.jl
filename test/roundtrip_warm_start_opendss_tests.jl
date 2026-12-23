@@ -191,6 +191,34 @@ function _rws_check(label, original)
     end
 end
 
+# Start and solution of a deck as imported, without a round trip, against OpenDSS.
+# `start_rtol=nothing` where the start cannot know the voltage of the neutral.
+function _rws_check_original(path; start_rtol=RWS_START_RTOL)
+    net = from_dss(path)
+    @test _rws_within_bus(net) > 0
+    reference = _ods_volts(path)
+    unloaded = _ods_volts_loadmult(path, 0)
+    for per_unit in (false, true)
+        starts = _rws_starts(net, per_unit)
+        for (node, v) in unloaded
+            (start_rtol === nothing || !haskey(starts, node)) && continue
+            @test abs(starts[node] - v) <= start_rtol * abs(v)
+        end
+        for solve in (solve_pf, solve_opf)
+            res = solve(net; per_unit)
+            @test res["termination_status"] in SOLVED_STATUSES
+            volts = Dict("$(lowercase(b)).$(_rws_node(t))" => complex(v["vr"], v["vi"])
+                         for (b, ts) in res["bus"] for (t, v) in ts)
+            comparison = compare_node_voltages(reference, volts;
+                atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL)
+            voltage_comparison_ok(comparison) ||
+                @warn "$path, $solve, pu=$per_unit: $(describe(comparison))"
+            @test voltage_comparison_ok(comparison)
+            @test comparison.compared > 0
+        end
+    end
+end
+
 @testset "Round trip through to_dss and from_dss against OpenDSS" begin
     for file in _RWS_FILES
         label = relpath(file, joinpath(@__DIR__, "data"))
@@ -206,31 +234,179 @@ end
     end
 end
 
-@testset "Which within-bus lines set the start" begin
+# Node 2 of `far` is supplied only through a within-bus line of resistance `r`
+# from node 1, so it takes the angle of phase a. `rest` hangs on far.2.
+_rws_only_supply(r, rest) = _rws_deck(_RWS_TWO_WINDING, """
+    New Line.lateral bus1=mv.1 bus2=far.1 phases=1 length=1 units=km r1=0.3 x1=0.4 r0=0.3 x0=0.4 c1=0 c0=0
+    New Line.link bus1=far.1 bus2=far.2 phases=1 length=1 units=m r1=$r x1=0 r0=$r x0=0 c1=0 c0=0
+    $rest""")
+const _RWS_SUPPLIED = [
+    "a load" => _rws_load("b", "far.2", 2.4, 60, 20),
+    # Terminals that have a further relation of their own without being supplied.
+    "a line to another bus" => """
+        New Line.on bus1=far.2 bus2=end.2 phases=1 length=1 units=km r1=0.3 x1=0.4 r0=0.3 x0=0.4 c1=0 c0=0
+        $(_rws_load("b", "end.2", 2.4, 60, 20))""",
+    "a transformer" => """
+        New Transformer.s phases=1 windings=2 buses=[far.2.0 lv.2.0] conns=[wye wye] kvs=[2.4 0.277] kvas=[100 100] xhl=2 ppm_antifloat=0
+        $(_rws_load("b", "lv.2", 0.277, 60, 20))""",
+    # The core shunt of a unit at the end: it must not halve the voltage of far.2.
+    "a load and a shunt line to earth" => """
+        New Line.shunt bus1=far.2 bus2=far.0 phases=1 length=1 units=m r1=0.1 x1=3000 r0=0.1 x0=3000 c1=0 c0=0
+        $(_rws_load("b", "far.2", 2.4, 60, 20))""",
+]
+
+# Impedances between those of a jumper and of a load. A within-bus line of 5.77 ohm
+# draws 1 MVA here.
+@testset "Within-bus line as the only supply, against OpenDSS" begin
+    for (what, rest) in _RWS_SUPPLIED, r in (1e-4, 0.1, 5.7, 5.9, 6.5, 8.0)
+        @testset "$what, $r ohm" begin
+            mktempdir() do dir
+                path = joinpath(dir, "case.dss"); write(path, _rws_only_supply(r, rest))
+                _rws_check_original(path)
+            end
+        end
+    end
+end
+
+# The start neglects the drop of the reactor current in the line that feeds it:
+# 278 A through 0.5 ohm at 2 MVA per phase, 1.9 % of 7.2 kV.
+const RWS_REACTOR_START_RTOL = 3e-2
+# 500 A at 2.4 kV through a 10 MVA unit and the 12.47 kV line behind it: 0.16 ohm, 3.3 %.
+const RWS_LARGE_REACTOR_START_RTOL = 5e-2
+
+# The opposite case: the winding fixes the voltage across the line, from a core
+# shunt of 1 kVA up to a reactor of 2 MVA per phase (7.2 kV, 25.9 ohm).
+@testset "Within-bus line across a winding, against OpenDSS" begin
+    for kva in (1, 80, 900, 1100, 2000)
+        x = 7.2^2 * 1000 / kva
+        shunts = join(("New Line.shunt$k bus1=hv.$k bus2=hv.0 phases=1 length=1 units=m " *
+                       "r1=0.1 x1=$x r0=0.1 x0=$x c1=0 c0=0" for k in 1:3), "\n")
+        @testset "$kva kVA" begin
+            mktempdir() do dir
+                path = joinpath(dir, "case.dss")
+                write(path, _rws_deck(_RWS_TWO_WINDING,
+                    shunts * "\n" * _rws_load("b", "mv.2", 2.4, 60, 20)))
+                _rws_check_original(path; start_rtol=RWS_REACTOR_START_RTOL)
+            end
+        end
+    end
+end
+
+# A two-wire MV winding whose neutral, node 2, has no neutral label and is earthed
+# through 1 ohm. Nothing in the start fixes its common mode, so a phase-to-earth
+# line taken for a jumper would put the phase at 0 V and the neutral at 2400 V.
+# The import gives the bus a nominal voltage of 2400/√3 V, which puts the threshold
+# of 1 MVA at 1.92 ohm.
+_rws_two_wire(extra) = _rws_deck(_RWS_TWO_WINDING, """
+    New Transformer.s phases=1 windings=2 buses=[hv.1.0 two.1.2] conns=[wye wye] kvs=[7.2 2.4] kvas=[2000 2000] xhl=2 ppm_antifloat=0
+    New Load.s bus1=two.1.2 phases=1 kv=2.4 kw=100 kvar=20 vminpu=0 vmaxpu=2
+    $extra""")
+
+@testset "Threshold for a within-bus line to earth, against OpenDSS" begin
+    bond(z) = "New Line.bond bus1=two.2 bus2=two.0 phases=1 length=1 units=m r1=$z x1=0 r0=$z x0=0 c1=0 c0=0"
+    earthing = "New Reactor.g bus1=two.2 bus2=two.0 phases=1 r=1 x=0"
+    shunt(z) = "New Line.shunt bus1=two.1 bus2=two.0 phases=1 length=1 units=m r1=0 x1=$z r0=0 x0=$z c1=0 c0=0"
+    function start_and_solution(deck)
+        mktempdir() do dir
+            path = joinpath(dir, "case.dss"); write(path, deck)
+            net = from_dss(path)
+            @test !("n" in net["bus"]["two"]["terminal_names"])
+            reference = _ods_volts(path)
+            for per_unit in (false, true)
+                res = solve_pf(net; per_unit)
+                @test res["termination_status"] in SOLVED_STATUSES
+                volts = Dict("$(lowercase(b)).$(_rws_node(t))" => complex(v["vr"], v["vi"])
+                             for (b, ts) in res["bus"] for (t, v) in ts)
+                @test voltage_comparison_ok(compare_node_voltages(reference, volts;
+                    atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL))
+            end
+            # Earth is a terminal of a bus only where an element connects to it.
+            [filter(node -> !endswith(first(node), ".0"), _rws_starts(net, per_unit))
+             for per_unit in (false, true)]
+        end
+    end
+    v_two = 7200 / 3
+    # Far below the threshold and just below it: the line earths the neutral.
+    for z in (0.01, 1.7)
+        for start in start_and_solution(_rws_two_wire(bond(z)))
+            @test abs(start["two.2"]) <= RWS_START_RTOL * v_two
+            @test abs(abs(start["two.1"]) - v_two) <= RWS_START_RTOL * v_two
+        end
+    end
+    # Just above it and far above it: the line is a shunt and leaves no trace.
+    without = start_and_solution(_rws_two_wire(earthing))
+    for z in (2.2, 3000.0)
+        @test start_and_solution(_rws_two_wire(earthing * "\n" * shunt(z))) == without
+    end
+end
+
+# A single-phase unit whose neutrals have no neutral label and are earthed through
+# 0.1 ohm on both sides, as after a round trip. The start does not know the voltage
+# across its windings, so a shunt line across one must not count.
+_rws_unlabeled_unit(windings, rest) = _rws_deck(_RWS_TWO_WINDING, """
+    New Line.tee bus1=hv.1 bus2=h2.1 phases=1 length=1 units=km r1=0.3 x1=0.4 r0=0.3 x0=0.4 c1=0 c0=0
+    New Reactor.gh bus1=h2.2 bus2=h2.0 phases=1 r=0.1 x=0
+    New Transformer.s phases=1 $windings ppm_antifloat=0
+    $rest""")
+const _RWS_ACROSS = [
+    "beyond a jumper" => _rws_unlabeled_unit(
+        "windings=2 buses=[h2.1.2 lv.1.2] conns=[wye wye] kvs=[7.2 0.277] kvas=[50 50] xhl=2", """
+        New Reactor.gl bus1=lv.2 bus2=lv.0 phases=1 r=0.1 x=0
+        New Line.jumper bus1=lv.2 bus2=lv.3 phases=1 length=1 units=m r1=1e-5 x1=1e-5 r0=1e-5 x0=1e-5 c1=0 c0=0
+        New Line.shunt bus1=lv.1 bus2=lv.3 phases=1 length=1 units=m r1=100 x1=0 r0=100 x0=0 c1=0 c0=0
+        New Load.s bus1=lv.1.2 phases=1 kv=0.277 kw=10 kvar=2 vminpu=0 vmaxpu=2"""),
+    "outer legs of a center-tap unit" => _rws_unlabeled_unit(
+        "windings=3 buses=[h2.1.2 lv.1.3 lv.3.2] conns=[wye wye wye] kvs=[7.2 0.12 0.12] kvas=[50 50 50] xhl=2 xht=2 xlt=1.3", """
+        New Reactor.gl bus1=lv.3 bus2=lv.0 phases=1 r=0.1 x=0
+        New Line.shunt bus1=lv.1 bus2=lv.2 phases=1 length=1 units=m r1=100 x1=0 r0=100 x0=0 c1=0 c0=0
+        New Load.s bus1=lv.1.3 phases=1 kv=0.12 kw=5 kvar=1 vminpu=0 vmaxpu=2"""),
+]
+@testset "Shunt line across an unlabeled winding, against OpenDSS" begin
+    for (what, deck) in _RWS_ACROSS
+        @testset "$what" begin
+            mktempdir() do dir
+                path = joinpath(dir, "case.dss"); write(path, deck)
+                _rws_check_original(path; start_rtol=nothing)
+                net = from_dss(path)
+                without = deepcopy(net); delete!(without["line"], "shunt")
+                for per_unit in (false, true)
+                    @test _rws_starts(net, per_unit) == _rws_starts(without, per_unit)
+                end
+            end
+        end
+    end
+end
+
+# A 1.2 Mvar reactor written as a line passes for a jumper. The phase it hangs on
+# is not earthed by it, so a line from that phase can still be a supply.
+@testset "Only supply next to a large reactor, against OpenDSS" begin
+    deck = _rws_only_supply(5.9, """
+        New Line.reactor bus1=mv.1 bus2=mv.0 phases=1 length=1 units=m r1=0 x1=4.8 r0=0 x0=4.8 c1=0 c0=0
+        $(_rws_load("b", "far.2", 2.4, 60, 20))""")
+    mktempdir() do dir
+        path = joinpath(dir, "case.dss")
+        write(path, replace(deck, "kvas=[1000 1000]" => "kvas=[10000 10000]"))
+        _rws_check_original(path; start_rtol=RWS_LARGE_REACTOR_START_RTOL)
+    end
+end
+
+@testset "Power drawn by a within-bus line" begin
     ext = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
     line(z...) = Dict{String,Any}("R_series_$(i)_$(j)" => i == j ? z[i] : 0.0
                                   for i in eachindex(z), j in eachindex(z))
-    codes = Dict{String,Any}()
-    # At 2000 V the threshold of 1 MVA is at 4 ohm.
-    limit = 2000.0^2 / ext.WITHIN_BUS_JUMPER_MIN_VA
-    @test ext._within_bus_jumper(line(limit), codes, 2000.0, 1.0, 1) == [true]
-    @test ext._within_bus_jumper(line(limit * 1.01), codes, 2000.0, 1.0, 1) == [false]
-    # Far from the threshold: a micro-ohm jumper and a core shunt.
-    @test ext._within_bus_jumper(line(1e-6), codes, 2000.0, 1.0, 1) == [true]
-    @test ext._within_bus_jumper(line(3000.0), codes, 2000.0, 1.0, 1) == [false]
-    @test ext._within_bus_jumper(line(0.0), codes, 2000.0, 1.0, 1) == [true]
-    # Conductor by conductor.
-    @test ext._within_bus_jumper(line(1e-6, 3000.0), codes, 2000.0, 1.0, 2) == [true, false]
+    draw(l, v=2000.0, s=1.0, n=1; codes=Dict{String,Any}()) =
+        ext._within_bus_draw(l, codes, v, s, n)
+    # 2000 V across 4 ohm is 1 MVA; conductor by conductor.
+    @test draw(line(4.0, 4000.0), 2000.0, 1.0, 2) ≈ [1e6, 1e3]
+    @test draw(line(0.0)) == [Inf]
     # The same line in per unit, on any power base.
-    for s_base in (1e3, 1e8), (z, answer) in ((limit * 0.99, true), (limit * 1.01, false))
-        z_pu = z * s_base / 2000.0^2
-        @test ext._within_bus_jumper(line(z_pu), codes, 1.0, s_base, 1) == [answer]
+    for s_base in (1e3, 1e8), z in (0.01, 4.0, 3000.0)
+        @test draw(line(z * s_base / 2000.0^2), 1.0, s_base) ≈ draw(line(z))
     end
     # A linecode counts with the line's length.
     coded = Dict{String,Any}("linecode" => "lc", "length" => 1000.0)
-    lc = Dict{String,Any}("lc" => Dict{String,Any}("X_series_1_1" => limit / 999))
-    @test ext._within_bus_jumper(coded, lc, 2000.0, 1.0, 1) == [false]
-    @test ext._within_bus_jumper(merge(coded, Dict("length" => 1.0)), lc, 2000.0, 1.0, 1) == [true]
+    lc = Dict{String,Any}("lc" => Dict{String,Any}("X_series_1_1" => 0.004))
+    @test draw(coded; codes=lc) ≈ [1e6]
 
     mktempdir() do dir
         path = joinpath(dir, "case.dss"); write(path, last(_RWS_INLINE[2]))
@@ -243,7 +419,7 @@ end
             long = deepcopy(net)
             long["line"]["l1"]["length"] = 1e6 * get(long["line"]["l1"], "length", 1.0)
             @test _rws_starts(long, per_unit) == base
-            # A shunt written as a line adds nothing to the start, bit for bit.
+            # A shunt written as a line to earth adds nothing to the start, bit for bit.
             shunted = deepcopy(net)
             shunted["line"]["core"] = merge(line(3000.0), Dict{String,Any}(
                 "bus_from" => "mv", "bus_to" => "mv",
