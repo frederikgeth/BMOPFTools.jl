@@ -381,7 +381,7 @@ records the winding in `opf_bases(ctx).v_base_assumptions`, with a `reason`:
 |:--|:--|
 | `split_phase` | The coil ends at a leg of a split-phase service: an outer terminal of a center-tap secondary, or one of two phases whose coils to the neutral share a primary coil. This includes every coil between two phases that ends at a leg of a high-leg delta bank. A phase of a source that declares an angle more than 15° away from 120° to another of its phases counts too |
 | `earthed_phase` | A phase conductor in the winding's galvanic zone is held at earth: by a perfectly grounded terminal, a source at zero volts, a line to a grounded terminal, or, in a zone with two phase conductors and no source, a shunt at one of them (at least ten times the admittance at the other). Examples are a corner-grounded delta and a coil with one end earthed |
-| `series_winding` | The unit has another two-terminal winding on the same bus, as in a zig-zag leg, so the coil carries part of a phase voltage |
+| `series_winding` | The unit has two two-terminal windings on the bus, not both to a neutral or earth, as in a zig-zag leg, so each carries part of a phase voltage |
 | `unresolved_roles` | A terminal has no single phase, neutral or earth role |
 | `inferred_roles` | The case declares no `terminal_conventions`, and a terminal label other than `a`, `b`, `c`, `1`, `2`, `3` would count as a phase, although it may be a return conductor |
 
