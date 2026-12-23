@@ -27,7 +27,7 @@ The economy comes at a price: **voltage regulation**. A SWER line is long, light
 built and high-impedance, so it sits on a knife-edge between two opposite failure
 modes:
 
-- **Peak demand → undervoltage.** Rural load has grown far beyond the original
+- **Peak demand → undervoltage.** Rural load has grown beyond the original
   design — air-conditioning, variable-speed-drive motors — and
   the voltage drop along a high-impedance single conductor with an earth return is
   severe (N. Hosseinzadeh, J. E. Mayer, P. J. Wolfs, [*Rural Single Wire Earth
