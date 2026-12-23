@@ -74,8 +74,10 @@ comparison possible.
 - The data-model arity warnings remain even where the native models accept a
   reduced-phase or implicit-reference winding. For example, an `n_winding`
   wye without an explicit neutral raises `W.SPEC.XFMR_TMAP_ARITY`.
-- The native `n_winding` solver accepts only the labels `a`, `b`, `c`, `n`,
-  whatever roles are declared. Static role checks treat renamed maps
+- The native `n_winding` solver accepts only the phase labels `a`, `b`, `c` and
+  one neutral, `n` or `n_ref`, whatever roles are declared. The label does not
+  ground the terminal.
+  A two-terminal map is one coil and may use any labels. Static role checks treat renamed maps
   equivalently; solver and primitive-admittance support is narrower.
 - Vector-group policy, mesh compatibility and a general earth or
   protective-earth wire model are outside these checks.

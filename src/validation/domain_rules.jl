@@ -1371,6 +1371,26 @@ function _check_ibr_capability(net, findings, n_checks)
                 "prime_mover=BATTERY for bidirectional devices.",
                 Dict{String,Any}("p_min" => pmin_v)))
         end
+
+        # A battery whose coils may absorb (without p_min they have no floor) but
+        # whose case leaves out p_dc_min, which the OPF reads as zero: it cannot
+        # take net power. A declared p_dc_min is not reported, whatever its
+        # value: zero is how a case asks for phase balancing only.
+        if get(inv, "prime_mover", nothing) == "BATTERY" &&
+           get(inv, "dc_link_coupled", false) === true && !haskey(inv, "dc_bus") &&
+           !haskey(inv, "p_dc_min") &&
+           (isempty(pmin_v) || sum(pmin_v) < 0)
+            push!(findings, Finding(WARNING, "W.DOM.IBR_DC_LINK_NO_CHARGE", :domain_rules,
+                :ibr, id,
+                "IBR '$id' is prime_mover=BATTERY with dc_link_coupled=true and its " *
+                "coils may absorb active power " *
+                (isempty(pmin_v) ? "(no p_min)" : "(p_min sums to $(sum(pmin_v)) W)") *
+                ", but p_dc_min is absent, which the OPF reads as 0 W; the battery " *
+                "can move power between phases but cannot charge from the network. " *
+                "Set p_dc_min to the charge limit (a negative number), or run " *
+                "`augment_case`; set it to 0 if no net charging is intended.",
+                Dict{String,Any}("p_min" => pmin_v)))
+        end
     end
 end
 
