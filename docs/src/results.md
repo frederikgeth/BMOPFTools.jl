@@ -401,6 +401,7 @@ The top-level `losses` dict holds the network totals over all lines,
 transformers, and **DC branches**. It does not include the power a case's
 `shunt` elements dissipate, such as earth electrodes: `profile_solution`
 reports that as `p_shunt` ([Other fields of `:solution`](@ref solution-other-fields)).
+The loss objective [`opf_loss_term`](@ref) counts both.
 
 | Field | Unit | Description |
 |---|---|---|

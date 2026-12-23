@@ -55,7 +55,7 @@ result = extract_result(ctx)
 | Term | Physical unit | Smooth? | Convex? | What it does |
 |---|---|---|---|---|
 | [`opf_generation_cost_term`](@ref) | currency/hour | exact | linear in P; bilinear in (v, c), non-convex | The `solve_opf` default. Cheapest dispatch. |
-| [`opf_loss_term`](@ref) | W | exact | bilinear, non-convex | Least-loss dispatch over AC lines, transformers, and DC branches. |
+| [`opf_loss_term`](@ref) | W | exact | bilinear, non-convex | Least-loss dispatch over AC lines, transformers, DC branches, and standalone shunts such as earth electrodes. |
 | [`opf_sequence_term`](@ref) `norm=:squared` | V² | exact | quadratic | Reduces unbalance everywhere a little. |
 | [`opf_sequence_term`](@ref) `norm=:magnitude` | V | to ε | group-lasso | Drives a few buses to balanced. |
 | [`opf_sequence_term`](@ref) `norm=:max` | V² | exact | convex quadratic epigraph | Protects the worst bus. **Minimization only.** |
@@ -244,6 +244,32 @@ than transport cheap distant power; least-cost dispatch will push power across
 the network to reach a cheap generator and pay for it in `I²R`. Combining them
 is a deliberate act with a weight that states your exchange rate — not a
 formality.
+
+### [What the loss term counts](@id What-the-loss-term-counts)
+
+On an AC network [`opf_loss_term`](@ref) equals the power injected by sources,
+generators and IBRs less the power the loads draw. It adds up:
+
+| Element | Counted as |
+|---|---|
+| Line | Series loss and line-shunt loss |
+| Transformer | Copper and core loss, neutral-grounding impedance included |
+| DC branch | Ohmic loss of its conductors |
+| `shunt` element | ``\operatorname{Re}(V^{\mathsf H} Y V)`` with the whole admittance matrix: earth electrodes, neutral-grounding resistors, filters |
+| Capacitor, reactor, switch | Zero: the model has no loss there |
+
+`result["losses"]["p_loss"]` holds the first three. The solution summary of
+[`profile_solution`](@ref) reports the shunt part as `p_shunt`, so the term is
+their sum. The loss in a resistive `dc_grounding` is in none of these.
+
+Leaving electrodes out makes the current through them free, and a device that
+can choose between a metallic return and the earth then uses the earth. Pass
+`blocks=("line","transformer","dc_branch")` only to study the branch losses by
+themselves.
+
+A shunt whose conductance matrix has a negative eigenvalue can supply active
+power, and a loss objective would reward it for that. The term throws an
+`ArgumentError` that names the shunt.
 
 ## [Terms that need a square root](@id What-needs-a-square-root,-and-what-does-not)
 
