@@ -30,9 +30,10 @@ const NO_LOAD_NOMINAL_RTOL = 5e-3
             """)
         # A 480 V secondary with one end earthed through a reactor: undecided by
         # the terminal roles, and the raw ratio is the right one.
-        # The impedance may be a resistor, a reactor or a line.
+        # The impedance may be a resistor, a reactor or a line, beside a leakage.
         earthings = ("New Reactor.g phases=1 bus1=w.2 bus2=w.0 r=0.001 x=0",
                      "New Reactor.g phases=1 bus1=w.2 bus2=w.0 r=0 x=0.001",
+                     "New Reactor.g phases=1 bus1=w.2 bus2=w.0 r=0.001 x=0\nNew Reactor.leak phases=1 bus1=w.1 bus2=w.0 r=1e6 x=0",
                      "New Line.g phases=1 bus1=w.2 bus2=w.0 r1=0.001 x1=0 r0=0.001 x0=0 c1=0 c0=0 length=1")
         earthed = [joinpath(dir, "earthed$i.dss") for i in eachindex(earthings)]
         foreach((path, earthing) -> write(path, """

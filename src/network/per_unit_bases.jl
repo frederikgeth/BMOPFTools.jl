@@ -81,11 +81,13 @@ not depend on dictionary order. Returns a NamedTuple with:
 function _compute_classic_bases(net::Dict{String,Any}, s_base::Float64)
     buses = keys(get(net, "bus", Dict()))
 
-    # Find source bus and its V_base from the first voltage source.
+    # Find source bus and its V_base from the first voltage source in id order; a
+    # source at zero volts only earths a terminal, so it comes last.
     src_bus = ""
     src_vbase = 0.0
     sources = get(net, "voltage_source", Dict())
-    for id in sort!(collect(keys(sources)))
+    at_zero(id) = all(v -> v isa Real && iszero(v), something(get(sources[id], "v_magnitude", nothing), ()))
+    for id in sort!(collect(keys(sources)); by=id -> (at_zero(id), id))
         vs = sources[id]
         vmag = Float64.(get(vs, "v_magnitude", Float64[]))
         isempty(vmag) && continue

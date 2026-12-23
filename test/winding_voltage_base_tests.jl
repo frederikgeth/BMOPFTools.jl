@@ -94,6 +94,11 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
         end
         net = pair(); net["voltage_source"]["vs"]["v_magnitude"] = [480.0, 0.0, 480.0]
         @test records(net) == [("single_phase", "t", 1, "s", "earthed_phase")]
+        # A second source that only earths the corner does not seed the bases.
+        net = pair()
+        net["voltage_source"]["earth"] = _WV_D("bus" => "s", "terminal_map" => ["b"],
+            "v_magnitude" => [0.0], "v_angle" => [0.0])
+        @test _wv_bases(net).v_base["l"] ≈ 120 rtol=RTOL_IDENTITY
         # A grounded neutral is not an earthed phase.
         @test isempty(records(pair(extra=_WV_D("s" => _wv_bus(abcn...; perfectly_grounded_terminals=["n"])))))
         # One end of the secondary earthed: the other is at the coil voltage.
@@ -117,12 +122,21 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
                 (secondary(shunt("l", ("b", "n"), ((1e3, -1e3), (-1e3, 1e3))); bus=with_neutral), true),
                 (secondary(shunt("l", ("a", "b"), ((1.0, -1.0), (-1.0, 1.0)))), false),   # no path to earth
                 (secondary(shunt("l", ("a", "b"), ((1.0, 0.0), (0.0, 1.0)))), false),     # both alike
-                (secondary(capacitor), false))
+                (secondary(capacitor), false),
+                # A leakage on the other phase, however weak, does not hide the corner.
+                (secondary(shunt("l", ("b",), ((1e3,),)), shunt("l", ("a",), ((1e-7,),))), true),
+                (secondary(shunt("l", ("a",), ((1e-7,),)); bus=_wv_bus("a", "b"; perfectly_grounded_terminals=["b"])), true))
             @test records(net) == (earthed ? [("single_phase", "t", 2, "l", "earthed_phase")] : [])
             @test _wv_bases(net).v_base["l"] ≈ (earthed ? 480 : 480 / sqrt(3)) rtol=RTOL_IDENTITY
         end
-        # Where a source or a neutral refers the zone to earth, an impedance from
-        # one phase to earth is a load.
+        # An earth-return load on the zone does not hide the electrode either.
+        net = secondary(shunt("l", ("b",), ((1.0,),)); bus=_wv_bus("a", "b", "g"))
+        net["bus"]["d"] = _wv_bus("a", "g")
+        net["transformer"]["single_phase"]["down"] = _wv_unit("l", ("a", "g"), 480, "d", ("a", "g"), 120)
+        @test _wv_bases(net).v_base["d"] ≈ 120 rtol=RTOL_IDENTITY
+        @test records(net) == [("single_phase", "t", 2, "l", "earthed_phase")]
+        # A source fixes the phase voltages, so there an impedance from one phase
+        # to earth is a load.
         net = _wv_two("single_phase", ("a", "b"), ll, ("a", "n"), 230)
         net["shunt"] = _WV_D("leak" => shunt("s", ("a",), ((1e-9,),)))
         @test isempty(records(net))
