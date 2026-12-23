@@ -8,6 +8,8 @@
   `LOCALLY_INFEASIBLE`.
 - The voltage start now holds a terminal at zero volts when a shunt earths it
   through a small resistance (mainly resistive, at least 1 MVA at the bus's
-  nominal voltage). A neutral without a neutral label, as after that round trip,
-  used to start at a phase voltage. The start of other networks with an explicit
-  earthing shunt changes too.
+  nominal voltage) and no conductor joins it to a phase. A neutral
+  without a neutral label, as after that round trip, used to start at a phase
+  voltage. The start of other networks with such an earthing shunt changes too;
+  `solve_pf` in SI units now reaches the OpenDSS solution for two parallel
+  transformers of unequal ratio, where it converged to a low-voltage one.

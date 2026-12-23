@@ -16,8 +16,9 @@ _rws_node(terminal) = get(_RWS_NODE, terminal, terminal)
 # starts were off by 0.8 and more.
 const RWS_START_RTOL = 5e-3
 
-# The same against the loaded solution of the meshed deck: the
-# start splits the 5 % ratio mismatch and leaves out the drop under load. A collapsed start is off by 1.
+# The same against the loaded solution of the meshed deck: the start splits the
+# 5 % ratio mismatch and leaves out the drop under load. A collapsed start is off
+# by 1.
 const RWS_MESH_START_RTOL = 0.05
 
 # The loads are constant power at every voltage (vminpu=0 vmaxpu=2), so both
@@ -289,5 +290,46 @@ end
         @test res["termination_status"] in SOLVED_STATUSES
         _cmp_volts(reference, Dict("$b.$(_rws_node(t))" => complex(v["vr"], v["vi"])
             for (b, ts) in res["bus"] for (t, v) in ts); label="unequal ratios, pu=$per_unit: ")
+    end
+
+    # A 1.2 MW resistive-inductive load per phase, written as a shunt between the
+    # source and a constant-power load. It passes the admittance test, but its
+    # terminals are phases. Taken for an earth, it lowered the start to a fifth
+    # and the power flow converged to 382 V. The second deck puts the same feeder
+    # behind a transformer, so no conductor joins it to the source.
+    feeder(head) = """
+        Clear
+        Set DefaultBaseFreq=60
+        New Circuit.c basekv=11 pu=1.0 phases=3 bus1=src model=ideal
+        $head
+        New Line.l2 bus1=b1 bus2=b2 length=1 units=km r1=0.3 x1=0.35 r0=0.3 x0=0.35 c1=0 c0=0
+        New Line.l3 bus1=b2 bus2=b3 length=1 units=km r1=0.3 x1=0.35 r0=0.3 x0=0.35 c1=0 c0=0
+        New Reactor.z bus1=b2.1.2.3 bus2=b2.0.0.0 phases=3 r=30.3 x=10
+        New Load.d bus1=b3 phases=3 conn=wye kv=11 kw=4800 kvar=1200 vminpu=0 vmaxpu=2
+        Set voltagebases=[11]
+        Calcvoltagebases
+        Set tolerance=1e-10
+        Solve
+        """
+    heads = (
+        "line" => "New Line.l1 bus1=src bus2=b1 length=1 units=km r1=0.3 x1=0.35 r0=0.3 x0=0.35 c1=0 c0=0",
+        "transformer" => "New Transformer.t phases=3 windings=2 buses=[src.1.2.3.0 b1.1.2.3.0] " *
+            "conns=[wye wye] kvs=[11 11] kvas=[20000 20000] xhl=6 %rs=[0.3 0.3] ppm_antifloat=0")
+    for (label, head) in heads
+        mktempdir() do dir
+            path = joinpath(dir, "feeder.dss"); write(path, feeder(head))
+            net = from_dss(path)
+            reference = _ods_volts(path)
+            @test ext._earthed_shunt_terminals(
+                only(values(net["shunt"])), 11e3 / sqrt(3), 1.0) == ["a", "b", "c"]
+            without = deepcopy(net); delete!(without, "shunt")
+            for per_unit in (false, true)
+                @test _rws_starts(net, per_unit) == _rws_starts(without, per_unit)
+                res = solve_pf(net; per_unit)
+                @test res["termination_status"] in SOLVED_STATUSES
+                _cmp_volts(reference, Dict("$b.$(_rws_node(t))" => complex(v["vr"], v["vi"])
+                    for (b, ts) in res["bus"] for (t, v) in ts); label="$label, pu=$per_unit: ")
+            end
+        end
     end
 end

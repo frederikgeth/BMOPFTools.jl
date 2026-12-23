@@ -453,7 +453,10 @@ DSS writer produces the latter: it turns a transformer core shunt into a line
 from each phase to the neutral or to earth. The test compares `v_nom²/|Z|` with
 [`CONNECTION_MIN_VA`](@ref). `v_nom` and the line impedance are in the
 units of the model and `s_base` is the power base in VA (1 in SI), so the answer
-does not depend on the scaling. A conductor without impedance is a jumper.
+does not depend on the scaling. The nominal voltage of a single-phase bus whose
+neutral has lost its label is taken as phase to phase, √3 below the winding
+voltage, which makes the test three times stricter there.
+A conductor without impedance is a jumper.
 """
 function _within_bus_jumper(line, linecodes, v_nom::Float64, s_base::Float64, n::Int)
     R, X, nz = _line_z_matrix(line, linecodes)
@@ -469,8 +472,8 @@ The terminals a shunt connects to earth through an impedance small enough to
 hold them near zero volts: the admittance to earth, the row sum of the shunt
 matrix, draws at least [`CONNECTION_MIN_VA`](@ref) at `v_nom`. The units are
 those of [`_within_bus_jumper`](@ref). Only a mainly resistive admittance
-counts: a capacitor bank or a shunt reactor on an energized phase can draw as
-much, while a resistance that does is an earthing connection or a fault.
+counts. The test does not tell an earthing resistor from a large load on a phase,
+so the caller asks it only about terminals that no conductor joins to a phase.
 """
 function _earthed_shunt_terminals(shunt, v_nom::Float64, s_base::Float64)
     terminals = string.(get(shunt, "terminal_map", String[]))
@@ -500,9 +503,11 @@ Source and grounding rows are strongest, ideal network equations are next, and
 a weak canonical prior resolves genuinely free common-mode coordinates. A line
 between two terminals of one bus counts as a conductor only if its impedance is
 that of a jumper (see [`_within_bus_jumper`](@ref)); otherwise it is a shunt
-written as a line and adds no equation. A terminal that a shunt earths through a
-small resistance (see [`_earthed_shunt_terminals`](@ref)) starts at zero volts;
-that equation ranks with the network equations. The
+written as a line and adds no equation. A terminal that a
+shunt earths through a small resistance (see [`_earthed_shunt_terminals`](@ref))
+starts at zero volts, unless a conductor joins it to a phase of a source, a
+winding, a generator or an inverter; that equation ranks with the network
+equations. The
 prior is not a claim that every bus is balanced; it only selects a deterministic
 representative where topology and source data leave a gauge free.
 """
@@ -542,6 +547,25 @@ function _set_topology_aware_voltage_start_values!(
         push!(rows, (terms, ComplexF64(rhs), kind, weight / row_norm))
         return true
     end
+    # Terminals that a source, a winding, a generator or an inverter holds at a
+    # phase voltage. Of a two-terminal device that is the first terminal, unless
+    # the first is a labeled neutral.
+    phase_ends = Set{Tuple{String,String}}()
+    function mark_phase!(bus, phase, return_terminal=nothing)
+        reversed = return_terminal !== nothing && phase in nlabels
+        push!(phase_ends, (String(bus), String(reversed ? return_terminal : phase)))
+        return nothing
+    end
+    for family in ("generator", "ibr"), (_, device) in get(net, family, Dict())
+        device isa AbstractDict || continue
+        terminals = string.(get(device, "terminal_map", String[]))
+        bus = String(get(device, "bus", ""))
+        if length(terminals) == 2
+            mark_phase!(bus, terminals...)
+        else
+            foreach(t -> t in nlabels || mark_phase!(bus, t), terminals)
+        end
+    end
     function add_coil!(terms, bus, terminal_map, pair, coefficient)
         p, q = pair
         p <= length(terminal_map) || return terms
@@ -567,6 +591,7 @@ function _set_topology_aware_voltage_start_values!(
             k <= length(magnitudes) || continue
             angle_value = k <= length(angles) ? angles[k] :
                 _canonical_start_angle(terminals[k])
+            iszero(magnitudes[k]) || mark_phase!(bus, terminals[k])
             add_equation!([(bus, terminals[k]) => 1.0],
                 magnitudes[k] * cis(angle_value), :source; weight=1.0e8)
         end
@@ -597,20 +622,6 @@ function _set_topology_aware_voltage_start_values!(
         end
     end
 
-    # Terminals earthed through a small resistance, typically a neutral that has
-    # lost its label. The weight is that of the network equations. Parallel units
-    # of unequal ratio satisfy their winding equations only at zero winding
-    # voltage; a weaker earth would yield to that and lift the neutral to the
-    # phase voltage.
-    for (_, shunt) in sort!(collect(get(net, "shunt", Dict())); by=first)
-        shunt isa AbstractDict || continue
-        bus = String(get(shunt, "bus", ""))
-        s_base = bases === nothing ? 1.0 : _ac_power_base(bases, bus)
-        for t in _earthed_shunt_terminals(shunt, scale((bus, "")), s_base)
-            add_equation!([(bus, t) => 1.0], 0.0, :earthed_shunt)
-        end
-    end
-
     transformers = get(net, "transformer", Dict())
     supported_transformer_subtypes = Set([
         "single_phase", "center_tap", "wye_delta", "delta_wye",
@@ -637,6 +648,10 @@ function _set_topology_aware_voltage_start_values!(
         pairs_to = BMOPFTools._xfmr_winding_pairs(map_to, nlabels)
         ratio = BMOPFTools._xfmr_turns_ratio(transformer) *
             BMOPFTools._xfmr_tap_mult(transformer)
+        for (bus, map, pairs) in ((bus_from, map_from, pairs_from), (bus_to, map_to, pairs_to)),
+            (p, q) in pairs
+            mark_phase!(bus, map[p], q === nothing ? nothing : map[q])
+        end
         for k in 1:min(length(pairs_from), length(pairs_to))
             terms = Pair{Tuple{String,String},Float64}[]
             add_coil!(terms, bus_from, map_from, pairs_from[k], 1.0)
@@ -653,6 +668,9 @@ function _set_topology_aware_voltage_start_values!(
         map_from = string.(get(transformer, "terminal_map_from", String[]))
         map_to = string.(get(transformer, "terminal_map_to", String[]))
         length(map_from) == 2 && length(map_to) == 3 || continue
+        mark_phase!(bus_from, map_from...)
+        mark_phase!(bus_to, map_to[1])
+        mark_phase!(bus_to, map_to[3])
         ratio = BMOPFTools._xfmr_turns_ratio(transformer) *
             BMOPFTools._xfmr_tap_mult(transformer)
         for (lv_pair, sign) in (((1, 2), -ratio), ((3, 2), ratio))
@@ -685,6 +703,8 @@ function _set_topology_aware_voltage_start_values!(
             effective = BMOPFTools._yd_coil_ratio(subtype, nominal_ratio)
             for k in 1:nphase
                 other = wye_from ? mod1(k + 1, nphase) : mod1(k - 1, nphase)
+                mark_phase!(bus_delta, map_delta[k])
+                mark_phase!(bus_wye, map_wye[phases[k]])
                 terms = Pair{Tuple{String,String},Float64}[
                     (bus_delta, map_delta[k]) => 1.0,
                     (bus_delta, map_delta[other]) => -1.0,
@@ -743,6 +763,10 @@ function _set_topology_aware_voltage_start_values!(
             # A one-entry tap_ratio applies to both regulators, as in the builder.
             tap = Float64(BMOPFTools._odr_entry(get(transformer, "tap_ratio", nothing), j, 1.0))
             ratio = BMOPFTools._autotransformer_neff(tap, regulator_type)
+            for end_ in (p, q)
+                mark_phase!(bus_from, map_from[phases_from[end_]])
+                mark_phase!(bus_to, map_to[phases_to[end_]])
+            end
             terms = Pair{Tuple{String,String},Float64}[
                 (bus_from, map_from[phases_from[p]]) => 1.0,
                 (bus_from, map_from[phases_from[q]]) => -1.0,
@@ -774,6 +798,7 @@ function _set_topology_aware_voltage_start_values!(
                     winding.terminal_map)
                 phase_index <= length(phases) || return
                 push!(terms, (winding.bus, phases[phase_index]) => coefficient)
+                mark_phase!(winding.bus, phases[phase_index])
                 if winding.connection == "DELTA"
                     other = BMOPFTools._nw_delta_other(
                         phase_index, length(phases), winding.delta_roll)
@@ -788,6 +813,37 @@ function _set_topology_aware_voltage_start_values!(
                 winding_coil_terms!(terms, windings[k], phase, -1.0 / ratios[k])
                 add_equation!(terms, 0.0, :n_winding_transformer)
             end
+        end
+    end
+
+    # Terminals earthed through a small resistance, typically a neutral that has
+    # lost its label. Where a conductor joins the terminal to a phase, a large
+    # resistive load is not an earth. The weight is that of the network
+    # equations: parallel units of unequal ratio satisfy their winding equations
+    # only at zero winding voltage, and a weaker earth would yield to that and
+    # lift the neutral to the phase voltage.
+    conductor = collect(eachindex(keys_all))
+    function root(k)
+        while conductor[k] != k
+            k = conductor[k] = conductor[conductor[k]]
+        end
+        return k
+    end
+    for (terms, _, kind, _) in rows
+        kind == :galvanic && length(terms) == 2 || continue
+        i, j = keys(terms)
+        conductor[root(i)] = root(j)
+    end
+    energized = Set(root(position[key]) for key in phase_ends if haskey(position, key))
+    for (_, shunt) in sort!(collect(get(net, "shunt", Dict())); by=first)
+        shunt isa AbstractDict || continue
+        bus = String(get(shunt, "bus", ""))
+        off_phase(t) = haskey(position, (bus, t)) &&
+            !(root(position[(bus, t)]) in energized)
+        any(off_phase, string.(get(shunt, "terminal_map", String[]))) || continue
+        s_base = bases === nothing ? 1.0 : _ac_power_base(bases, bus)
+        for t in _earthed_shunt_terminals(shunt, scale((bus, "")), s_base)
+            off_phase(t) && add_equation!([(bus, t) => 1.0], 0.0, :earthed_shunt)
         end
     end
 
