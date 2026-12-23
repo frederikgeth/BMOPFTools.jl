@@ -551,10 +551,16 @@ Placement is controlled by a [`GeneratorRecipe`](@ref):
   in W from `fixed_tier_w`. The default, `size_basis = nothing`, resolves per
   strategy: `:fraction_of_transformer_rating` for `:hosting_capacity` and
   `:fraction_of_local_load` for the others. Each unit's transformer-rating
-  basis is the `s_rating` of the nearest transformer upstream times the bus's
-  share of the load below that transformer, so the units below one
-  transformer share `der_p_fraction × s_rating`. A bus with no transformer
-  upstream falls back to its local load.
+  basis is the `s_rating` of the nearest rated transformer upstream times the
+  bus's share of the active load below that transformer. When that load is
+  positive, and every load bus below the transformer has it as nearest and
+  receives a unit, the units share `der_p_fraction × s_rating`. When it is zero,
+  each unit takes the full amount. `:fraction_of_downstream_load` gives each unit
+  that transformer's whole downstream load, not a share of it. The load of a bus
+  is the sum over its loads with as many phases as its first load, by ID; the
+  others are left out. A bus with no
+  such transformer falls back to its local load; see
+  [Feeding transformer of a bus](@ref).
 - **Cost**: `cost_basis` (`:cheaper_than_slack`, `:tiered_by_level`,
   `:uniform`). Pricing DERs below the slack makes the dispatch non-trivial:
   the solver uses local generation until a voltage or thermal constraint
@@ -572,6 +578,54 @@ add_generators
 GeneratorRecipe
 default_generator_recipe
 ```
+
+### Feeding transformer of a bus
+
+`add_generators` and `add_ibrs` find the transformer behind the
+`:fraction_of_transformer_rating` and `:fraction_of_downstream_load` sizes in
+the same way. The order of `bus_from` and `bus_to`, or of the windings of an
+`n_winding` unit, does not matter. The downstream side is read from the
+network: with the transformer removed, only the sides at one bus still reach a
+voltage source, and the other sides are downstream. Lines, closed switches and
+other transformers connect buses; open switches and neutral-only branches do
+not. Load on the source side is never counted.
+
+Generators and IBRs do not count as sources, even in a part of the network that
+has no voltage source. Units that an earlier placement call added therefore do
+not change the basis that a later call uses. The transformer overload estimate
+is different: it lets generators and IBRs that can supply such a part stand in
+for the missing source.
+
+A transformer has no downstream side in these cases, and is then never a sizing
+basis. The manifest gives the first reason that applies, in the order
+`missing_bus`, `no_source`, `same_bus`, `multiple_sources`, `parallel_path`:
+
+| Reason in the manifest note | Case |
+|---|---|
+| `parallel_path` | Another path joins the source side to another side: a closed tie, a mesh, or a second transformer between the same two buses. The units of an open-delta bank or of a bank of single-phase units are such transformers |
+| `multiple_sources` | Without the transformer, separate parts of the network each hold a voltage source |
+| `no_source` | No side reaches a voltage source, whether or not generators or IBRs are connected |
+| `same_bus` | All sides are at one bus |
+| `missing_bus` | Fewer than two sides name a bus, for example when `bus_to` is absent |
+
+A bus below such a transformer uses the next rated transformer upstream that
+does have a downstream side. When there is none, it uses its local load. The
+`note` of the unit's `p_max` or `s_max` manifest entry names the basis used and
+lists up to three of the transformers passed over, with the reason. They are
+those with the same feeding transformer as the bus, or in the same connected
+part of the network when the bus has none.
+
+!!! warning "Parallel transformers and banks"
+    Each transformer record is examined by itself, so the units of a bank
+    between the same two buses are parallel paths of each other and none of them
+    is a basis. Their ratings are not added together. In
+    `test/data/profiler_systems/na_high_leg_open_delta.json`, for example,
+    `lighting` and `power` are both passed over. A bus below a bank falls back
+    to its local load or, where a transformer further upstream does have a
+    downstream side, to that transformer, whose rating can be much larger than
+    that of the bank.
+    Check the manifest note, or set `size_basis = :fraction_of_local_load` or
+    a `capacity_budget`.
 
 ## [Adding IBRs (DER placement)](@id adding-IBRs-der-placement)
 

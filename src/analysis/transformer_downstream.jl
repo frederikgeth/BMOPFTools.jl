@@ -6,7 +6,8 @@
 # winding 1, is only the first side listed. The supply side is therefore read
 # from the network: with the transformer removed, a side whose connected
 # component holds no source is downstream. A source is a voltage source; in a
-# component without one, the generators and IBRs that can supply it stand in.
+# component without one, the generators and IBRs that can supply it stand in,
+# unless the caller asks for voltage sources only.
 #
 # Asking that of every transformer by traversal costs transformers × network.
 # Here one depth-first search per connected component answers it for all of
@@ -17,7 +18,7 @@
 # once.
 
 """
-    _transformer_downstream_index(net) -> NamedTuple
+    _transformer_downstream_index(net; stand_in_sources=true) -> NamedTuple
 
 Depth-first search tree over buses and transformers, built once per analysis
 run and queried by [`_transformer_downstream`](@ref). Buses are joined by lines
@@ -26,15 +27,17 @@ as a neutral bond beside a transformer, delivers no load and does not join.
 
 Sources are the voltage sources. A connected component without one, such as an
 islanded microgrid, takes its supplying units instead (see
-`_supplies_island`); beside a voltage source those units are not sources.
+`_supplies_island`); beside a voltage source those units are not sources. With
+`stand_in_sources=false` only voltage sources count, in every component.
 
 Per node, `pre` is the visiting order, `last` the largest `pre` in its subtree
 and `low` the smallest `pre` adjacent to its subtree. `load_va`, `gen_w` and
-`n_sources` are subtree totals. `source_kinds` maps the root of each component to
+`n_sources` are subtree totals. `node_of` maps a bus to its node and `order`
+lists the nodes as visited. `source_kinds` maps the root of each component to
 the kinds of its sources. Time and memory are linear in the number of
 buses, branches, windings and connected devices.
 """
-function _transformer_downstream_index(net::Dict{String,Any})
+function _transformer_downstream_index(net::Dict{String,Any}; stand_in_sources::Bool=true)
     node_of = Dict{String,Int}()
     adj = Vector{Int}[]
     new_node!() = (push!(adj, Int[]); length(adj))
@@ -76,7 +79,7 @@ function _transformer_downstream_index(net::Dict{String,Any})
         push!(source_nodes, b)
     end
     profiles = get(net, "control_profile", Dict())
-    for family in ("generator", "ibr"), (b, d) in placed(family)
+    for family in (stand_in_sources ? ("generator", "ibr") : ()), (b, d) in placed(family)
         _supplies_island(d, profiles) && push!(supplying, (b, family))
     end
     loads = [(b, _or_nan(() -> _load_apparent_power(d))) for (b, d) in placed("load")]
@@ -131,7 +134,7 @@ function _transformer_downstream_index(net::Dict{String,Any})
         last[p] = max(last[p], last[v]); low[p] = min(low[p], low[v])
         load_va[p] += load_va[v]; gen_w[p] += gen_w[v]; n_sources[p] += n_sources[v]
     end
-    (; units, pre, last, low, parent, root, load_va, gen_w, n_sources, source_kinds, work)
+    (; units, node_of, order, pre, last, low, parent, root, load_va, gen_w, n_sources, source_kinds, work)
 end
 
 """
@@ -159,12 +162,21 @@ from the bus graph:
 - `load_va`, `gen_w` — the sum of the nominal apparent powers of the loads, and
   the declared active capacity of the generators and IBRs, in the downstream
   parts. Sides that share a part count it once.
+- `parts` — the index node at the top of each downstream part.
+
+A caller passes an index instead of `net` to ask about many transformers without
+an active analysis memo, to read `parts`, or to count voltage sources only
+(`stand_in_sources=false`); generators and IBRs then never stand in, and
+`source_kinds` never names them.
 
 Beside a voltage source, generators and IBRs are not sources: a part that holds
 only those is downstream.
 """
-function _transformer_downstream(net::Dict{String,Any}, subtype::AbstractString, id::AbstractString)
-    ix = _memoized(() -> _transformer_downstream_index(net), :transformer_downstream, net)
+_transformer_downstream(net::Dict{String,Any}, subtype::AbstractString, id::AbstractString) =
+    _transformer_downstream(_memoized(() -> _transformer_downstream_index(net),
+                                      :transformer_downstream, net), subtype, id)
+
+function _transformer_downstream(ix::NamedTuple, subtype::AbstractString, id::AbstractString)
     node, sides = ix.units[(subtype, id)]
     ix.work[] += length(sides)
 
@@ -191,7 +203,8 @@ function _transformer_downstream(net::Dict{String,Any}, subtype::AbstractString,
      buses = sort!(unique!(String[sides[k][2] for k in down])),
      source_kinds = entry == 0 ? String[] : get(ix.source_kinds, ix.root[node], String[]),
      load_va = reason === nothing ? sum(ix.load_va[c] for c in cut) : nothing,
-     gen_w = reason === nothing ? sum(ix.gen_w[c] for c in cut) : nothing)
+     gen_w = reason === nothing ? sum(ix.gen_w[c] for c in cut) : nothing,
+     parts = reason === nothing ? cut : Int[])
 end
 
 # Named sides of a transformer with a bus reference, in winding order.
