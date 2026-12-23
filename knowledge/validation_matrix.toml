@@ -999,6 +999,18 @@ fixtures = [
 shared = "Both sides read the same deck: OpenDSS directly, this package through from_dss, which writes each winding's rneut as an explicit network grounding (a shunt, a perfectly grounded terminal). The earth-return loads put about 12 V on the impedance-grounded neutral, so a dropped or misplaced grounding shows; an error in reading the deck that both engines share would not."
 
 [[row.evidence.check]]
+test = "test/nwinding_bare_bus_opendss_tests.jl"
+testsets = ["n_winding with bare bus names against OpenDSS"]
+observable = "complex node voltages of the imported grounded-wye/grounded-wye/delta and wye/wye/wye decks under unbalanced phase-to-earth load, written with bare bus names, with explicit node 0, and with rneut = 5 + j1 ohm and 0; of the wye-wye-delta deck with an open HV neutral node and with an MV neutral earthed through rneut = 1 + j0.5 ohm; and of a four-winding wye deck; in SI and per unit"
+unit = "V"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger (ORACLE_PF_ATOL_V, ORACLE_PF_RTOL); for the first two decks also terminal currents of the unit, neutral returns included, to 1e-9 relative (infinity norm); primitive admittance to 1e-11 relative. The variants with rneut on a bare bus leave the node-0 entries of both out, because OpenDSS stamps rneut there between node 0 and itself"
+fixtures = [
+  "test/data/nwinding_bare_bus/wye_wye_delta.dss",
+  "test/data/nwinding_bare_bus/wye_wye_wye.dss",
+]
+shared = "Both sides read the same deck: OpenDSS directly, this package through from_dss, which returns an unnumbered wye neutral to a perfectly grounded terminal n_ref. The MV neutral carries more than 50 A, so a dropped or floating neutral return shows. The coil currents of the solve are also compared with the primitive admittance applied to the solved voltages, which ties the solve and Ybus paths together but is not independent evidence."
+
+[[row.evidence.check]]
 id = "unequal-kva-winding-base"
 test = "test/powerio_numerical_tests.jl"
 testsets = ["Unequal winding rating discrepancy against OpenDSS (#356)"]
