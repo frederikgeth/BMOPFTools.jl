@@ -70,6 +70,23 @@ const _WV_LEVEL_CODES = ("E.VOLT.LEVEL_MISMATCH", "W.VOLT.XFMR_RATIO")
         @test levels["bus_voltage_map"]["l"] ≈ 480 rtol=RTOL_IDENTITY
     end
 
+    @testset "partial records do not stop the pass" begin
+        # A branch or regulator without usable bus names joins nothing, as in the
+        # rest of the pass; the levels of the other buses stand.
+        for (family, record) in (("line", _WV_D("bus_from" => nothing, "bus_to" => "l")),
+                                 ("line", _WV_D("bus_from" => 3, "bus_to" => "l")),
+                                 ("switch", _WV_D("bus_from" => "l", "bus_to" => nothing)))
+            net = _wv_nw(_wv_winding("s", ("a", "b"), ll), _wv_winding("l", ("a", "n"), 230))
+            net[family] = _WV_D("x" => record)
+            @test first(_wv_levels(net))["bus_voltage_map"]["l"] ≈ 230 rtol=RTOL_IDENTITY
+        end
+        for table in (nothing, _WV_D("r" => _WV_D("bus_from" => "l", "bus_to" => nothing)))
+            net = _wv_nw(_wv_winding("s", ("a", "b"), ll), _wv_winding("l", ("a", "n"), 230))
+            net["transformer"]["open_delta_regulator"] = table
+            @test BMOPFTools._assign_nominal_voltages(net)["l"] ≈ 230 rtol=RTOL_IDENTITY
+        end
+    end
+
     @testset "a level does not depend on the names of the units" begin
         # Two unequal parallel units: the higher rating sets the level, and the
         # disagreement is reported under either naming.

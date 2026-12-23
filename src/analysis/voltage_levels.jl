@@ -188,7 +188,8 @@ function _build_voltage_adjacency(net::Dict{String,Any};
 
     # A bus's transformer edges are ordered by subtype, winding and ratio, as the
     # per-unit bases order theirs (`_compute_classic_bases`), so renaming a unit
-    # does not change which of two unequal parallel units sets a level.
+    # does not change which of two unequal units between the same two buses sets
+    # a level. The id breaks exact ties.
     ranked = Dict{String,Vector{Tuple{Tuple{Int,Int,Float64,String},Tuple{String,Symbol,String,Float64}}}}()
     function add_xfmr!(a, b, order, winding, eid, ratio)
         a == b && return      # as in add_adj!
@@ -563,7 +564,8 @@ function _assign_nominal_voltages(net::Dict{String,Any})::Dict{String,Float64}
         vm === nothing && continue
         vals = Float64.(vm)
         isempty(vals) && continue
-        assigned[bus] = max(maximum(vals), get(assigned, bus, 0.0))
+        vnom = maximum(vals)
+        assigned[bus] = max(vnom, get(assigned, bus, vnom))
     end
 
     adjacency = _build_voltage_adjacency(net)
