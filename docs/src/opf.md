@@ -393,6 +393,18 @@ that is $\sqrt{3/2}$ times the nominal voltage (29.4 V for 24 V), without a
 record. Neither are split-phase legs that each pass through a further isolating
 unit (20.8 V for 24 V).
 
+In two situations the plain ratio would have been right and the $\sqrt3$ is not,
+again without a record:
+
+- Two line-to-neutral units on two phases of a three-phase system, one of them
+  with reversed polarity, make an open-wye supply whose phases are 60° apart. A
+  120/24 V unit between those phases gets a base of 41.6 V instead of 24 V. To the
+  engine its primary looks like any coil between two phases of a three-phase
+  system.
+- A shunt alone earths one phase, but the condition in the table for
+  `earthed_phase` is not met, because a source feeds the buses or windings to a
+  neutral or earth use two or more phases.
+
 A base chooses coordinates, so an unsuitable one does not enter the physics. It
 does rescale whatever is given per unit of the base, such as the optional
 [study floor](#Feasibility-relaxation).

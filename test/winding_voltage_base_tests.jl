@@ -409,15 +409,21 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
         net = two_phase((0, -110), 120sqrt(3))
         @test _wv_bases(net).v_base["l"] ≈ 24 rtol=RTOL_IDENTITY
         @test isempty(kept(net))
-        # A known limit: behind a transformer the angle is not traced. Two units
-        # make a two-phase supply with 90° between the phases, and the coil
-        # between them is taken for one of a three-phase system: √3·120 V, where
-        # it sees √2·120 V. The base is 24·√(3/2) V, not 24 V, and unrecorded.
+        # Known limits: behind a transformer the angle is not traced, so a coil
+        # between two phases is taken for one of a three-phase system. The far
+        # nominal voltage is 24 V in both cases, and nothing is recorded.
+        # Two units that make 90° between the phases (Scott): √2·120 V.
         scott = control!(_wv_net(_WV_D("single_phase" => _WV_D(
             "main" => _wv_unit("s", ("a", "b"), ll, "l", ("a", "n"), 120),
             "teaser" => _wv_unit("s", ("c", "n"), ln, "l", ("b", "n"), 120)))), ("a", "b"); v=120sqrt(2))
-        @test _wv_bases(scott).v_base["m"] ≈ 24sqrt(3 / 2) rtol=RTOL_IDENTITY
-        @test isempty(kept(scott))
+        # An open wye with one unit reversed: 0° and -120° + 180° = 60°, 120 V.
+        open_wye = control!(_wv_net(_WV_D("single_phase" => _WV_D(
+            "p" => _wv_unit("s", ("a", "n"), ln, "l", ("a", "n"), 120),
+            "q" => _wv_unit("s", ("b", "n"), ln, "l", ("n", "b"), 120)))), ("a", "b"); v=120)
+        for net in (scott, open_wye)
+            @test_broken isapprox(_wv_bases(net).v_base["m"], 24; rtol=RTOL_IDENTITY)
+            @test_broken !isempty(kept(net))
+        end
     end
 
     @testset "unresolved roles leave every phase-to-phase winding undecided" begin
