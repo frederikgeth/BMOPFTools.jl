@@ -4471,8 +4471,10 @@ The loss in a resistive `dc_grounding` is in neither the total nor the result.
 Capacitor banks and switches are lossless in the model; `"switch"` is rejected
 rather than answered with a zero.
 
-`opf_total_loss` throws an `ArgumentError` for a shunt whose conductance matrix
-has a negative eigenvalue: such a shunt can supply active power, and minimizing
+`opf_total_loss` throws an `ArgumentError` for a shunt whose admittance matrix has
+a Hermitian part (the symmetric part of G and the antisymmetric part of B) with a
+negative eigenvalue beyond the rounding of its entries (1e-4 relative): such a
+shunt can supply active power, and minimizing
 the total would reward it. `opf_element_loss` still gives its value, and
 `blocks=("line","transformer","dc_branch")` leaves shunts out.
 

@@ -185,7 +185,7 @@ function _price_decomposition(ctx::OpfContext; tolerance::Float64,
         MOI.Nonlinear.set_objective(nlp,
             JuMP.moi_function(JuMP.objective_function(model)))
         # The branch losses, as one more row to differentiate. Shunt
-        # dissipation goes to the demand share below, not here.
+        # conductances go to the demand share below, not here.
         if energy_price !== nothing
             MOI.Nonlinear.add_constraint(nlp, JuMP.moi_function(
                 1.0 * BMOPFTools.opf_total_loss(ctx; blocks=_BRANCH_LOSS_BLOCKS)),

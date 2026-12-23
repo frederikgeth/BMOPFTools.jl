@@ -367,8 +367,9 @@ end
 
 # ── Network losses ────────────────────────────────────────────────────────────
 # Active loss in a two-port element, from the same per-device terminal-injection
-# ledger `results.jl` uses post-solve, so the objective the solver minimizes and
-# the loss the result reports are the same quantity by construction:
+# ledger `results.jl` uses post-solve, so the element loss in the objective and
+# the loss the result reports are the same quantity by construction (shunts are
+# not in that ledger; see `_shunt_loss_expr`):
 #
 #     S_loss = Σ_terminals V · conj(I_into_element),   I_into_element = −I_into_bus
 #     P_loss = Σ_terminals −(vr·cr + vi·ci)
@@ -419,10 +420,11 @@ function _standalone_shunts(net)
 end
 
 """
-    _shunt_dissipation_matrix(ctx, shunt) -> (terminals, H, y_max)
+    _shunt_dissipation_matrix(ctx, shunt) -> (terminals, H, scale)
 
 Matrix `H` of the active power `Re(Vᴴ Y V) = Vᴴ H V` of a shunt with admittance
-`Y = G + jB`, in the working units of its bus, with the largest `|Y|` entry.
+`Y = G + jB`, in the working units of its bus, and the size of the entries that
+form it: the largest `|G|` plus the largest off-diagonal `|B|`.
 
 `H = (Y + Yᴴ)/2`: the symmetric part of `G` plus `j` times the antisymmetric part
 of `B`, so a shunt with `G = 0` and a symmetric `B` gives exactly zero. Terminals
@@ -442,7 +444,10 @@ function _shunt_dissipation_matrix(ctx::OpfContext, shunt)
         haskey(position, tk) && haskey(position, tj) || continue
         Y[position[tk], position[tj]] += complex(at(G, k, j), at(B, k, j))
     end
-    return live, (Y + Y') / 2, maximum(abs, Y; init=0.0)
+    scale = maximum(abs ∘ real, Y; init=0.0) +
+        maximum(k == j ? 0.0 : abs(imag(Y[k, j]))
+                for k in axes(Y, 1), j in axes(Y, 2); init=0.0)
+    return live, (Y + Y') / 2, scale
 end
 
 """
@@ -479,20 +484,23 @@ end
 
 # A shunt whose dissipation can be negative supplies power, and a loss objective
 # would be paid for raising the voltage across it. It has no loss to minimize, so
-# the total refuses it. The eigenvalue is compared with the size of the whole
-# admittance, so rounding in the entries of a mainly reactive shunt is not read
-# as a power source; `_is_nonpassive` uses the same relative tolerance.
-const _SHUNT_PASSIVITY_RTOL = 1e-9
+# the total refuses it. A resistor between two terminals has a singular
+# conductance matrix, and entries written with a few digits move its zero
+# eigenvalue to either side; the tolerance is the rounding of four significant
+# digits. The diagonal of B does not enter H, so it does not widen the tolerance:
+# a negative conductance beside a large susceptance is still refused.
+const _SHUNT_PASSIVITY_RTOL = 1e-4
 
 function _refuse_nonpassive_shunt(ctx::OpfContext, id, shunt)
-    terminals, H, y_max = _shunt_dissipation_matrix(ctx, shunt)
+    terminals, H, scale = _shunt_dissipation_matrix(ctx, shunt)
     isempty(terminals) && return
     lowest = minimum(LinearAlgebra.eigvals(LinearAlgebra.Hermitian(H)))
-    lowest < -_SHUNT_PASSIVITY_RTOL * y_max || return
+    lowest < -_SHUNT_PASSIVITY_RTOL * scale || return
     throw(ArgumentError(
-        "shunt '$id' is not passive: its conductance matrix has a negative " *
-        "eigenvalue ($(round(lowest / y_max; sigdigits=3)) of its largest " *
-        "admittance entry), so it can supply active power and a loss objective " *
+        "shunt '$id' is not passive: the Hermitian part of its admittance " *
+        "matrix (symmetric part of G, antisymmetric part of B) has a negative " *
+        "eigenvalue ($(round(lowest / scale; sigdigits=3)) relative to its " *
+        "entries), so it can supply active power and a loss objective " *
         "would reward that. Correct the shunt, model it as a generator, or leave " *
         "shunts out with blocks=$(_BRANCH_LOSS_BLOCKS)."))
 end

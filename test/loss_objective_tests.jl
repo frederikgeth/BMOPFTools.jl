@@ -202,6 +202,16 @@ end
     # Rounding between B_1_2 and B_2_1 of a reactive shunt is not a source.
     @test opf_loss_term(build(; B_1_1=0.03, B_2_2=0.03, B_1_2=-0.01,
                               B_2_1=-0.01 * (1 + 4eps()))) isa BMOPFTools.OpfObjectiveTerm
+    # A delta bank of 60 Ω resistors and a reactor between two terminals, with
+    # entries as a file with a few digits writes them.
+    abc = ["a", "x", "y"]
+    delta = (; (Symbol("G_", k, "_", j) => (k == j ? 0.033333 : -0.016667)
+                for k in 1:3 for j in 1:3)...)
+    @test opf_loss_term(build(; terminals=abc, delta...)) isa BMOPFTools.OpfObjectiveTerm
+    @test opf_loss_term(build(; B_1_1=0.0333333, B_2_2=0.0333333, B_1_2=-0.0333333,
+                              B_2_1=-0.0333334)) isa BMOPFTools.OpfObjectiveTerm
+    # A small negative conductance is not excused by a large susceptance.
+    @test_throws ArgumentError opf_loss_term(build(; terminals=["a"], G_1_1=-1e-6, B_1_1=1.0))
     @test_throws ArgumentError opf_element_loss(negative, "shunt", "missing")
 end
 

@@ -256,7 +256,7 @@ generators and IBRs less the power the loads draw. It adds up:
 | Transformer | Copper and core loss, neutral-grounding impedance included |
 | DC branch | Ohmic loss of its conductors |
 | `shunt` element | ``\operatorname{Re}(V^{\mathsf H} Y V)`` with the whole admittance matrix: earth electrodes, neutral-grounding resistors, filters |
-| Capacitor, reactor, switch | Zero: the model has no loss there |
+| Capacitor bank, switch | Zero: the model has no loss there |
 
 `result["losses"]["p_loss"]` holds the first three. The solution summary of
 [`profile_solution`](@ref) reports the shunt part as `p_shunt`, so the term is
@@ -267,9 +267,11 @@ can choose between a metallic return and the earth then uses the earth. Pass
 `blocks=("line","transformer","dc_branch")` only to study the branch losses by
 themselves.
 
-A shunt whose conductance matrix has a negative eigenvalue can supply active
-power, and a loss objective would reward it for that. The term throws an
-`ArgumentError` that names the shunt.
+A shunt with a negative conductance can supply active power. So can one whose
+admittance matrix has a Hermitian part with a negative eigenvalue. In both cases a loss
+objective would reward it for that, so the term throws an `ArgumentError` that
+names the shunt. Negative eigenvalues within the rounding of
+the entries (1e-4 relative) are accepted.
 
 ## [Terms that need a square root](@id What-needs-a-square-root,-and-what-does-not)
 
