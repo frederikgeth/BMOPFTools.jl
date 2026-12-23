@@ -434,7 +434,123 @@ function _set_level_aware_start_values!(vars, net, bus_terminals, grounded)
 end
 
 """
-    _set_topology_aware_voltage_start_values!(vars, net, bus_terminals, grounded)
+Power (VA) that separates a connection from a load-like shunt in the voltage
+start. An impedance `Z` across the nominal voltage `V` of its bus draws
+`V²/|Z|`: the load of a shunt, the short circuit of a connection. The value
+lies between the two groups. A core shunt draws its no-load power, 83 kVA per
+phase for a 50 MVA unit at 0.5 %, twelve times less. One meter of small service
+conductor (about 1 mΩ) on a 230 V bus draws 53 MVA. At this threshold `|Z|` is
+53 mΩ on a 230 V bus and 5.8 Ω on a 2.4 kV bus.
+"""
+const CONNECTION_MIN_VA = 1.0e6
+
+"""
+    _within_bus_jumper(line, linecodes, v_nom, s_base, n) -> Vector{Bool}
+
+For the first `n` conductors of a line within one bus, whether each is a jumper,
+whose ends are at one voltage, rather than a shunt written as a line. PowerIO's
+DSS writer produces the latter: it turns a transformer core shunt into a line
+from each phase to the neutral or to earth. The test compares `v_nom²/|Z|` with
+[`CONNECTION_MIN_VA`](@ref). `v_nom` and the line impedance are in the
+units of the model and `s_base` is the power base in VA (1 in SI), so the answer
+does not depend on the scaling. The nominal voltage of a single-phase bus whose
+neutral has lost its label is taken as phase to phase, √3 below the winding
+voltage, which makes the test three times stricter there.
+A conductor without impedance is a jumper.
+"""
+function _within_bus_jumper(line, linecodes, v_nom::Float64, s_base::Float64, n::Int)
+    R, X, nz = _line_z_matrix(line, linecodes)
+    return [k > nz ||
+            v_nom^2 * s_base >= CONNECTION_MIN_VA * hypot(R[k, k], X[k, k])
+            for k in 1:n]
+end
+
+"""
+    _earthed_shunt_terminals(shunt, v_nom, s_base) -> Vector{String}
+
+The terminals a shunt connects to earth through an impedance small enough to
+hold them near zero volts: the admittance to earth, the row sum of the shunt
+matrix, draws at least [`CONNECTION_MIN_VA`](@ref) at `v_nom`. The units are
+those of [`_within_bus_jumper`](@ref). Only a mainly resistive admittance
+counts. The test does not tell an earthing resistor from a large load on a phase,
+so the caller asks it only about terminals that no conductor joins to a phase.
+"""
+function _earthed_shunt_terminals(shunt, v_nom::Float64, s_base::Float64)
+    terminals = string.(get(shunt, "terminal_map", String[]))
+    G = _pkm(shunt, "G_"); B = _pkm(shunt, "B_")
+    row(M, k) = M === nothing || k > size(M, 1) ? 0.0 : sum(@view M[k, :])
+    return [t for (k, t) in enumerate(terminals)
+            if abs(row(B, k)) <= row(G, k) &&
+               v_nom^2 * hypot(row(G, k), row(B, k)) * s_base >= CONNECTION_MIN_VA]
+end
+
+"""
+    _phase_terminals(net, nlabels) -> (phases, returns)
+
+Terminals, as `(bus, terminal)`, that a source, a transformer, a generator or an
+inverter can hold at a phase voltage, and the return ends of two-terminal coils
+and center taps, each of which is a neutral or another phase. Every terminal of such a device counts as a phase
+except a labeled neutral, the center of a center tap, and the return end of a
+two-terminal coil. The return is the second terminal, or the first one where it
+is the labeled neutral. A connection this function does not know therefore counts
+as a phase.
+"""
+function _phase_terminals(net, nlabels)
+    Terminal = Tuple{String,String}
+    phases = Set{Terminal}()
+    returns = Set{Terminal}()
+    all_phases!(bus, map) = for t in map
+        t in nlabels || push!(phases, (bus, t))
+    end
+    function coil!(bus, map)
+        length(map) == 2 || return all_phases!(bus, map)
+        p, q = map[1] in nlabels ? (map[2], map[1]) : (map[1], map[2])
+        push!(phases, (bus, p))
+        push!(returns, (bus, q))
+        return nothing
+    end
+    side(device, suffix="") = (String(get(device, "bus$suffix", "")),
+                               string.(get(device, "terminal_map$suffix", String[])))
+    for (_, source) in get(net, "voltage_source", Dict())
+        bus, map = side(source)
+        magnitudes = get(source, "v_magnitude", Float64[])
+        for (k, t) in enumerate(map)
+            k <= length(magnitudes) && !iszero(magnitudes[k]) && push!(phases, (bus, t))
+        end
+    end
+    for family in ("generator", "ibr"), (_, device) in get(net, family, Dict())
+        device isa AbstractDict && coil!(side(device)...)
+    end
+    for (subtype, units) in get(net, "transformer", Dict())
+        units isa AbstractDict || continue
+        for (_, unit) in units
+            unit isa AbstractDict || continue
+            for winding in get(unit, "windings", ())
+                winding isa AbstractDict || continue
+                # The configuration as given: `_nw_windings` reads a two-terminal
+                # delta winding as a wye coil.
+                delta = uppercase(string(get(winding, "configuration", "WYE"))) == "DELTA"
+                (delta ? all_phases! : coil!)(side(winding)...)
+            end
+            for suffix in ("_from", "_to")
+                bus, map = side(unit, suffix)
+                if subtype == "center_tap" && suffix == "_to" && length(map) == 3
+                    all_phases!(bus, map[[1, 3]])
+                    push!(returns, (bus, map[2]))
+                elseif subtype in ("single_phase", "center_tap", "single_phase_autotransformer")
+                    coil!(bus, map)
+                else
+                    all_phases!(bus, map)
+                end
+            end
+        end
+    end
+    return phases, returns
+end
+
+"""
+    _set_topology_aware_voltage_start_values!(vars, net, bus_terminals, grounded;
+                                              bases=nothing)
 
 Transport source phasors through the complete idealized network topology and
 overwrite the voltage warm start with the resulting bus-terminal phasors.
@@ -448,12 +564,19 @@ It is solved in voltage-normalized coordinates, so SI, classic per-unit, and
 custom consistent bases select the same physical point.
 
 Source and grounding rows are strongest, ideal network equations are next, and
-a weak canonical prior resolves genuinely free common-mode coordinates. The
+a weak canonical prior resolves genuinely free common-mode coordinates. A line
+between two terminals of one bus counts as a conductor only if its impedance is
+that of a jumper (see [`_within_bus_jumper`](@ref)); otherwise it is a shunt
+written as a line and adds no equation. A terminal that a
+shunt earths through a small resistance (see [`_earthed_shunt_terminals`](@ref))
+starts at zero volts, unless a conductor joins it to a phase (see
+[`_phase_terminals`](@ref)); that equation ranks with the network
+equations. The
 prior is not a claim that every bus is balanced; it only selects a deterministic
 representative where topology and source data leave a gauge free.
 """
 function _set_topology_aware_voltage_start_values!(
-        vars, net, bus_terminals, grounded)
+        vars, net, bus_terminals, grounded; bases=nothing)
     vr = vars[:vr]; vi = vars[:vi]
     keys_all = sort!(collect(keys(vr)))
     isempty(keys_all) && return (
@@ -520,6 +643,7 @@ function _set_topology_aware_voltage_start_values!(
 
     # Galvanic conductor transport. Terminal order, not label spelling, owns the
     # phase mapping, which covers a/b/c ↔ 1/2/3 and single-phase laterals.
+    linecodes = get(net, "linecode", Dict{String,Any}())
     for family in ("line", "switch")
         for (_, branch) in sort!(collect(get(net, family, Dict())); by=first)
             family == "switch" && Bool(get(branch, "open_switch", false)) && continue
@@ -527,7 +651,13 @@ function _set_topology_aware_voltage_start_values!(
             bus_to = String(get(branch, "bus_to", ""))
             map_from = string.(get(branch, "terminal_map_from", String[]))
             map_to = string.(get(branch, "terminal_map_to", String[]))
-            for k in 1:min(length(map_from), length(map_to))
+            jumper = trues(min(length(map_from), length(map_to)))
+            if family == "line" && bus_from == bus_to
+                s_base = bases === nothing ? 1.0 : _ac_power_base(bases, bus_from)
+                jumper .= _within_bus_jumper(
+                    branch, linecodes, scale((bus_from, "")), s_base, length(jumper))
+            end
+            for k in findall(jumper)
                 add_equation!([
                     (bus_from, map_from[k]) => 1.0,
                     (bus_to, map_to[k]) => -1.0,
@@ -714,6 +844,59 @@ function _set_topology_aware_voltage_start_values!(
                 add_equation!(terms, 0.0, :n_winding_transformer)
             end
         end
+    end
+
+    # Terminals earthed through a small resistance, typically a neutral that has
+    # lost its label. Where a conductor joins the terminal to a phase, a large
+    # resistive load is not an earth. The weight is that of the network
+    # equations: parallel units of unequal ratio satisfy their winding equations
+    # only at zero winding voltage, and a weaker earth would yield to that and
+    # lift the neutral to the phase voltage.
+    conductor = collect(eachindex(keys_all))
+    function root(k)
+        while conductor[k] != k
+            k = conductor[k] = conductor[conductor[k]]
+        end
+        return k
+    end
+    for (terms, _, kind, _) in rows
+        kind == :galvanic && length(terms) == 2 || continue
+        i, j = keys(terms)
+        conductor[root(i)] = root(j)
+    end
+    roots(ends) = Set(root(position[key]) for key in ends if haskey(position, key))
+    phase_ends, return_ends = _phase_terminals(net, nlabels)
+    energized = roots(phase_ends)
+    # A bus has one neutral at most. Two return ends on a bus, or a return end
+    # beside a labeled neutral, are phases, as in an open delta. An earth terminal
+    # counts as a labeled neutral here: a load to earth on the bus shows that the
+    # return end need not be the neutral.
+    labeled = roots(key for key in keys_all if key[2] in nlabels)
+    returns = setdiff(roots(return_ends), energized)
+    neutrals_at = Dict{String,Set{Int}}()
+    for key in keys_all
+        k = root(position[key])
+        (k in returns || k in labeled) && push!(get!(Set{Int}, neutrals_at, key[1]), k)
+    end
+    for candidates in values(neutrals_at)
+        length(candidates) > 1 && union!(energized, setdiff(candidates, labeled))
+    end
+    # A load usually draws from the phases of its bus as well; an earthing does not.
+    earthed = Tuple{String,String}[]
+    for (_, shunt) in sort!(collect(get(net, "shunt", Dict())); by=first)
+        shunt isa AbstractDict || continue
+        bus = String(get(shunt, "bus", ""))
+        s_base = bases === nothing ? 1.0 : _ac_power_base(bases, bus)
+        for t in _earthed_shunt_terminals(shunt, scale((bus, "")), s_base)
+            haskey(position, (bus, t)) && push!(earthed, (bus, t))
+        end
+    end
+    on_phase(key) = root(position[key]) in energized
+    loaded_buses = Set(key[1] for key in earthed if on_phase(key))
+    for key in earthed
+        on_phase(key) && continue
+        root(position[key]) in labeled || !(key[1] in loaded_buses) || continue
+        add_equation!([key => 1.0], 0.0, :earthed_shunt)
     end
 
     # Weak deterministic prior for degrees of freedom not fixed by the ideal

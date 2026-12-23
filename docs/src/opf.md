@@ -774,10 +774,33 @@ even if the secondary labels it `1`. A center-tap transformer produces equal
 magnitude, anti-series legs (θ and θ+180°). Yd/Dy and general WYE/DELTA
 `n_winding` units propagate their connection phase shift, including
 `delta_roll`, through arbitrary transformer chains. Single-phase and open-delta
-regulators contribute their winding and shared-bushing relations. A weak
+regulators contribute their winding and shared-bushing relations. A line
+between two terminals of one bus counts as a conductor only if its impedance is
+that of a jumper: at the bus's nominal voltage `V`, `V²/|Z|` is at least 1 MVA.
+Otherwise it is a shunt written as a line, such as the transformer core shunt of
+a network exported by [`to_dss`](@ref) and read back, and it adds no relation. A weak
 canonical three-phase prior only chooses coordinates left free by source and
 topology equations, such as a floating delta common mode; it does not impose a
 balanced-bus claim.
+
+A terminal with a neutral label starts at zero volts unless the network relations
+say otherwise. So does, with the exceptions below, a terminal that a shunt earths
+through a small resistance, whether it has a neutral label or not: at the bus's nominal voltage, the shunt draws at least 1 MVA
+and is mainly resistive. The shunt rule covers a neutral that has lost its label,
+as after `to_dss` and `from_dss` on a bus with fewer than three phases, where it
+comes back as terminal `b` or `c`. An unlabeled neutral earthed through a larger
+impedance, or through a reactor, still starts at a phase voltage.
+
+A shunt that large on a phase can be a load. The rule therefore leaves out every
+terminal that a line, a closed switch or a common bushing joins to a phase, which
+includes the earthed corner of a delta. The second terminal of a two-terminal
+winding without a neutral label is either the neutral or another phase. The rule
+takes it for a phase if the bus has another such terminal, a labeled neutral or
+an earth terminal, or if a phase of the same bus carries a shunt that large. An
+actual neutral on such a bus then starts at a phase voltage. Otherwise the shunt
+is taken for an earth. If it is in fact a load, for example the largest of three
+unequal ones, the start is wrong there, and a wrong start can lead the solver to
+a low-voltage solution. A neutral label on the bus avoids both errors.
 
 Device currents are seeded so that the bilinear power rows start close to
 satisfied rather than at zero current. Constant-power load currents use their
