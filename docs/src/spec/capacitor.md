@@ -37,10 +37,13 @@ $Q^{\text{rated}}_{\kappa,k}=Q^{\text{rated}}_\kappa/3$, with
 $V^{\text{nom}}_{\text{LL}}/\sqrt3$ as `v_nom` for `WYE`; both give the same
 susceptance matrix.
 
-A `WYE` bank is stamped phase-to-neutral, so its terminal map needs a resolvable
-neutral, found from the case's terminal roles (a declared `terminal_conventions`
-neutral label, or the name `n` when the roles are inferred); without one the bank
-contributes nothing, and validation reports `W.SPEC.CAP_WYE_NO_NEUTRAL`. A
+A `WYE` bank is stamped phase-to-neutral. The neutral is found from the case's
+terminal roles (a declared `terminal_conventions` neutral label, or the name `n`
+when the roles are inferred). A map without one is a solidly grounded star: each
+element lies between its terminal and earth, as for `WYE` loads and generators
+([grounding rule 3](../opf.md)), and validation reports
+`W.SPEC.CAP_WYE_NO_NEUTRAL`. For a floating star, give the bus an ungrounded
+neutral terminal and include it in the map. A
 two-terminal `DELTA` bank is one capacitor across the pair, as for `DELTA` loads
 and generators. An unrecognized `configuration` is refused rather than read as
 `WYE`. A missing or non-positive `v_nom` is refused, and a
@@ -57,8 +60,9 @@ a [shunt](shunt.md) instead).
 | `v_nom` zero or negative | Refused | `E.SPEC.CAP_VRATED` | `capacitor_tests.jl` |
 | `q_rated` zero on every element the configuration uses | No current: the bank is inert | `I.RED.ZERO_CAPACITORS` | `component_data_findings_tests.jl` |
 | `q_rated` entry negative | Stamped as given, as an inductive element | `E.SPEC.CAP_NEGATIVE_Q` | `capacitor_tests.jl` |
-| `q_rated` shorter or longer than the elements | Missing entries are zero; extra entries are ignored | `W.SPEC.CAP_QRATED_LENGTH` | `capacitor_tests.jl` |
-| `WYE` map without a resolvable neutral | No current: the bank is inert | `W.SPEC.CAP_WYE_NO_NEUTRAL` | `capacitor_tests.jl` |
+| `q_rated` shorter or longer than the elements, `WYE` with a neutral or `DELTA` | Missing entries are zero; extra entries are ignored | `W.SPEC.CAP_QRATED_LENGTH` | `capacitor_tests.jl` |
+| `WYE` map without a resolvable neutral | Star point at earth: one element from each terminal to earth | `W.SPEC.CAP_WYE_NO_NEUTRAL` | `capacitor_tests.jl`, `powerflow_comparison_tests.jl` |
+| The same, with a `q_rated` length other than the number of terminals | Refused: one terminal was probably meant as the star point | `W.SPEC.CAP_QRATED_LENGTH` | `capacitor_tests.jl` |
 | `DELTA` map with other than three terminals | Two terminals: one element across the pair | `W.SPEC.CONFIG_ARITY` | `capacitor_tests.jl` |
 
 A capacitor has no current or power rating; `i_max` and `s_max` are not
@@ -110,7 +114,8 @@ bounded decision variable, is not supported.
 Row `capacitor` of the [evidence matrix](@ref validation-matrix) records the
 check: `WYE` and `DELTA` banks against the OpenDSS Capacitor element, in SI
 and per unit, with complex node voltages within 0.01 V or 2e-4 relative,
-whichever is larger (`powerflow_comparison_tests.jl`). The susceptance
+whichever is larger (`powerflow_comparison_tests.jl`). The same comparison
+covers a bank on a three-wire bus with its star point at earth and floating. The susceptance
 matrix from nameplate data is checked against hand-written stamps in
 `capacitor_tests.jl`.
 
