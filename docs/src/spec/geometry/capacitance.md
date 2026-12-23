@@ -82,7 +82,7 @@ The two models agree when the radii are small against the distances.
 
 A cable with a grounded screen has no electric field outside its insulation.
 It contributes its own insulation capacitance on the diagonal and nothing
-else:
+else (zero when its insulation dimensions are not given):
 
 ```math
 \textcolor{red}{C_{ii}}=\textcolor{red}{C_{w(i)}},\qquad\textcolor{red}{C_{ij}}=0 .
@@ -179,7 +179,17 @@ nonzero.
   by validation (`W.DOM.GEOM_THIN_WIRE`).
 - **Bare conductors at or below the surface** contribute zero and warn.
 - **OpenDSS.** The thin-wire model and the diagonal cable capacitance are
-  those of OpenDSS; the tests compare both with it.
+  those of OpenDSS; the tests compare both with it. For a concentric-neutral
+  cable the coaxial formula takes the ring of strands as a closed cylinder. It
+  has no term for the gaps between the strands, which Kersting's formula has,
+  and so gives a larger capacitance: about 4 % for a 250 kcmil core with 13
+  strands of 14 AWG (see Kersting in [References](../references.md)).
 - **Permittivity.** A missing `eps_r` on a cable is taken as 2.3 and recorded
   as an applied default; values outside 1.5 to 10 warn
   (`W.DOM.WIRE_EPS_R_RANGE`).
+- **Missing insulation dimensions.** A cable without `d_insulation` or
+  `t_insulation` contributes zero, warns, and is recorded as an applied
+  default (`W.DOM.WIRE_INSULATION_MISSING`). A cable with `eps_r = 0` does too
+  (`W.DOM.WIRE_EPS_R_RANGE`).
+- **Zero matrices.** The linecode has no `B_from_*` and `B_to_*` entries when
+  the whole matrix is zero, which the line model reads as zero.

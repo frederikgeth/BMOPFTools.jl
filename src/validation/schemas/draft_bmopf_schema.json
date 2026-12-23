@@ -798,7 +798,44 @@
                             },
                             "temperature": {
                                 "type": "number",
-                                "description": "Conductor temperature the resistances were corrected to [degC]"
+                                "description": "Conductor temperature every resistance is at [degC], cable screens included. Absent when some resistance is at another temperature; see temperature_requested"
+                            },
+                            "temperature_requested": {
+                                "type": "number",
+                                "description": "The geometry's temperature [degC], written instead of temperature when some conductor or cable screen resistance could not be brought to it"
+                            },
+                            "resistance_temperatures": {
+                                "type": "object",
+                                "description": "What each resistance is at, keyed by wire_data id. Written when the geometry has a temperature",
+                                "additionalProperties": {
+                                    "type": "object",
+                                    "properties": {
+                                        "temperature": {
+                                            "type": "number",
+                                            "description": "Temperature the conductor (for a cable, the core) resistance is at [degC]"
+                                        },
+                                        "temperature_ref": {
+                                            "type": "number",
+                                            "description": "Temperature the wire_data resistance was stated at [degC]"
+                                        },
+                                        "corrected": {
+                                            "type": "boolean",
+                                            "description": "Whether the resistance was corrected from temperature_ref"
+                                        },
+                                        "alpha_20": {
+                                            "type": "number",
+                                            "description": "Temperature coefficient at 20 degC used for the correction [1/K]; present only when corrected"
+                                        },
+                                        "screen_temperature": {
+                                            "type": "number",
+                                            "description": "Temperature the cable screen resistance is at [degC]; cables only"
+                                        },
+                                        "screen_corrected": {
+                                            "type": "boolean",
+                                            "description": "Whether the cable screen resistance was corrected to the geometry's temperature; cables only"
+                                        }
+                                    }
+                                }
                             },
                             "shields_reduced": {
                                 "type": "array",
@@ -807,7 +844,7 @@
                             },
                             "defaults_applied": {
                                 "type": "array",
-                                "description": "Cross-defaults applied during compilation, e.g. [\"gmr:acsr_40\"] when GMR was derived from radius",
+                                "description": "Values assumed or left out during compilation, as \"field:wire_data id\". A cross-default, e.g. \"gmr:acsr_40\" when GMR was derived from radius; or missing data: \"alpha_20:<id>\" when the resistance could not be corrected to the requested temperature, \"screen_temperature:<id>\" when a cable screen is not at it, \"c_insulation:<id>\" when a cable has zero capacitance because its insulation dimensions are missing or eps_r is 0",
                                 "items": {"type": "string"}
                             },
                             "tool": {
