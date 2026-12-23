@@ -1260,6 +1260,58 @@ end
     end
 end
 
+# The star point of a WYE bank on a three-wire bus: earth when the map holds no
+# neutral (OpenDSS's default bus2 for conn=wye), or a floating node when the map
+# names one. One load on phase 1 gives the bus a zero-sequence voltage, without
+# which the two stars would draw the same currents. The unloaded bank changes
+# each deck's voltages by far more than the tolerance, which the last test checks
+# with the bank removed: that is what a neutral-less map used to solve (#897).
+@testset "PF comparison — WYE capacitor star point: earth and floating" begin
+    dir = joinpath(@__DIR__, "data", "capacitor_star")
+    kv = 12.47e3; vpn = kv / sqrt(3)
+    function star_net(; floating)
+        src = Dict{String,Any}("terminal_names" => ["a", "b", "c"])
+        b1 = Dict{String,Any}("terminal_names" => floating ? ["a", "b", "c", "n"] : ["a", "b", "c"])
+        lc = Dict{String,Any}()
+        for k in 1:3
+            lc["R_series_$(k)_$(k)"] = 0.5; lc["X_series_$(k)_$(k)"] = 1.0
+        end
+        Dict{String,Any}("bus" => Dict{String,Any}("src" => src, "b1" => b1),
+            "voltage_source" => Dict{String,Any}("s" => Dict{String,Any}("bus" => "src",
+                "terminal_map" => ["a", "b", "c"], "v_magnitude" => fill(vpn, 3),
+                "v_angle" => [0.0, -2pi / 3, 2pi / 3])),
+            "linecode" => Dict{String,Any}("lc" => lc),
+            "line" => Dict{String,Any}("l" => Dict{String,Any}("bus_from" => "src",
+                "bus_to" => "b1", "linecode" => "lc", "length" => 5.0,
+                "terminal_map_from" => ["a", "b", "c"], "terminal_map_to" => ["a", "b", "c"])),
+            "load" => Dict{String,Any}("ld" => Dict{String,Any}("bus" => "b1",
+                "terminal_map" => ["a"], "configuration" => "WYE",
+                "p_nom" => [1.5e6], "q_nom" => [0.5e6])),
+            "capacitor" => Dict{String,Any}("c1" => Dict{String,Any}("bus" => "b1",
+                "terminal_map" => b1["terminal_names"], "configuration" => "WYE",
+                "q_rated" => fill(1.0e6, 3), "v_nom" => vpn)))
+    end
+    node = Dict("a" => "1", "b" => "2", "c" => "3", "n" => "4")
+    volts(res) = Dict(bid * "." * node[t] => tv["vr"] + im * tv["vi"]
+                      for (bid, td) in res["bus"] for (t, tv) in td)
+    # Q ∝ V², so twice the relative voltage tolerance.
+    q_rtol = 2 * ORACLE_PF_RTOL
+    for floating in (false, true)
+        V_ods = _ods_volts(joinpath(dir, floating ? "floating_star.dss" : "grounded_star.dss"))
+        OpenDSSDirect.Circuit.SetActiveElement("Capacitor.c1")
+        q_ods = -1e3 * sum(imag, OpenDSSDirect.CktElement.Powers())   # delivered, var
+        for pu in (false, true)
+            res = solve_pf(star_net(; floating); optimizer=Ipopt.Optimizer, per_unit=pu)
+            _cmp_volts(V_ods, volts(res); label="cap-star floating=$floating pu=$pu: ")
+            @test isapprox(res["capacitor"]["c1"]["q"], q_ods; rtol=q_rtol)
+        end
+        inert = star_net(; floating); delete!(inert, "capacitor")
+        floating && (inert["bus"]["b1"]["terminal_names"] = ["a", "b", "c"])
+        V0 = volts(solve_pf(inert; optimizer=Ipopt.Optimizer))
+        @test all(abs(V0["b1.$k"] - V_ods["b1.$k"]) > 5 * ORACLE_PF_RTOL * vpn for k in 1:3)
+    end
+end
+
 @testset "PF (solve_pf) comparison — fixed DELTA capacitor (SI & p.u.)" begin
     path  = joinpath(_PF_CMP_DIR, "pf_cap_delta.dss")
     V_ods = _ods_volts(path)

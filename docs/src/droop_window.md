@@ -383,7 +383,7 @@ The grid codes that define the rule mostly choose reactive priority:
 | CEI 0-21 | reactive priority, stated in the definitions | a limitation near 110 % voltage |
 | EN 50549-1:2019 | not defined (clause 4.7.2.2, note 6) | an optional reduction |
 | SunSpec model 705, IEC TR 61850-90-7 | a setting: active, reactive or vendor-defined | a cap |
-| OpenDSS `InvControl` | reactive priority by default (`WattPriority=No`) | a cap |
+| OpenDSS `PVSystem` and `Storage` under `InvControl` | reactive priority by default (the element's `WattPriority=No`) | a cap |
 
 After a solve, `profile_solution` reports for each such unit which limit bound
 its active power, how much it gave up for reactive power, and whether the
