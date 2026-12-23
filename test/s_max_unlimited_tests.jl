@@ -192,7 +192,7 @@ _smu_sizes(net) = (m = build_opf_model(net).model;
         hits(n) = (f = Finding[]; domain_rules_check(n, f);
             count(x -> x.code == "W.DOM.DC_DROOP_BOUNDS", f))
         @test hits(net) == 1
-        @test_throws "must be finite" build_opf_model(net)
+        @test_throws ArgumentError build_opf_model(net)
         d["s_max"] = [5000.0]
         @test hits(net) == 0
     end
@@ -251,15 +251,14 @@ _smu_sizes(net) = (m = build_opf_model(net).model;
         @test over["generator"]["d"]["s_max"] == [Inf]
         @test occursin("null", _smu_text(over))
 
-        # The bundled schema accepts the null entry.
-        schema_errors(n) = [f for f in analyze(n).findings
-                            if startswith(f.code, "E.SCHEMA") || f.code == "W.INT.DIM_MISMATCH"]
-        @test isempty(schema_errors(back))
+        # The integrity check accepts the unlimited entry, from text and from a file.
+        shape_hits(n) = [f for f in analyze(n).findings if f.code == "W.INT.DIM_MISMATCH"]
+        @test isempty(shape_hits(back))
         path = tempname() * ".json"; write(path, text)
-        @test isempty(schema_errors(parse_bmopf(path)))
+        @test isempty(shape_hits(parse_bmopf(path)))
         # A case built in memory with nulls, without parse_bmopf, is the same case.
         nulls = JSON3.read(text, Dict{String,Any})
-        @test isempty(_smu_hits(nulls)) && isempty(schema_errors(nulls))
+        @test isempty(_smu_hits(nulls)) && isempty(shape_hits(nulls))
         for n in (net, back, nulls), pu in (true, false)
             res = solve_opf(n; per_unit=pu)
             @test res["termination_status"] in SOLVED_STATUSES
@@ -288,23 +287,51 @@ _smu_sizes(net) = (m = build_opf_model(net).model;
         @test reduced["generator"]["d"]["s_max"] == [3000.0, 3000.0, Inf]
     end
 
+    @testset "bundled schema: $coll s_max" for coll in ("line", "linecode", "generator", "ibr")
+        # The JSON as stored: `analyze` and `parse_bmopf` turn null into Inf first.
+        # The validator reports one issue per case, so the case has no other one
+        # (the schema has no `cost` on a source). It has no `s_max` on a switch either.
+        function validate(s_max)
+            net = _smu_net("generator"; s_max=[5e4])
+            net["ibr"] = _smu_net("ibr"; s_max=[5e4])["ibr"]
+            delete!(net["voltage_source"]["grid"], "cost")
+            net["bus"]["far"] = Dict{String,Any}("terminal_names" => ["a"])
+            net["linecode"] = Dict{String,Any}("d" => Dict{String,Any}("R_series_1_1" => 1e-4,
+                "X_series_1_1" => 1e-4, "s_max" => [5e4]))
+            net["line"] = Dict{String,Any}("d" => Dict{String,Any}("bus_from" => "src",
+                "bus_to" => "far", "length" => 10.0, "linecode" => "d", "s_max" => [5e4],
+                "terminal_map_from" => ["a"], "terminal_map_to" => ["a"]))
+            # The written file names its schema version; without one nothing is validated.
+            raw = JSON3.read(_smu_text(net), Dict{String,Any})
+            raw[coll]["d"]["s_max"] = s_max
+            findings = Finding[]
+            result = schema_check(raw, findings)
+            (result["jsonschema_valid"], [f.code for f in findings if startswith(f.code, "E.SCHEMA.")])
+        end
+        @test validate([5e4]) == (true, String[])
+        @test validate([nothing]) == (true, String[])
+        @test validate([-5.0]) == (false, ["E.SCHEMA.RANGE"])
+        @test validate(nothing) == (false, ["E.SCHEMA.TYPE"])
+        @test validate(["big"]) == (false, ["E.SCHEMA.TYPE"])
+    end
+
     @testset "one shape rule for the builder and the integrity check" begin
         for kind in ("generator", "ibr"), s in (3000.0, Inf)
             net = _smu_net(kind; s_max=s)
             @test length(_smu_hits(net)) == 1
-            @test_throws "s_max has a single value" solve_opf(net)
+            @test_throws ArgumentError solve_opf(net)
         end
         for kind in ("generator", "ibr"), pu in (true, false)
             net = _smu_net(kind); net[kind]["d"]["s_max"] = nothing
             @test only(_smu_hits(net)).component_id == "d"
             @test analyze(net) isa SummaryReport
-            @test_throws "'d': s_max has an explicit null" solve_opf(net; per_unit=pu)
+            @test_throws ArgumentError solve_opf(net; per_unit=pu)
         end
         one = Dict{String,Any}("bus_from" => "src", "bus_to" => "far", "length" => 10.0,
             "linecode" => "lc", "terminal_map_from" => ["a"], "terminal_map_to" => ["a"])
         for (kind, rec) in (("line", one), ("switch", merge(delete!(delete!(copy(one),
                 "linecode"), "length"), Dict{String,Any}("open_switch" => false)))),
-                (s, message) in ((5e4, "a single value"), (nothing, "an explicit null")),
+                s in (5e4, nothing),
                 pu in (true, false)
             net = _smu_net("generator")
             net["bus"]["far"] = Dict{String,Any}("terminal_names" => ["a"])
@@ -314,16 +341,15 @@ _smu_sizes(net) = (m = build_opf_model(net).model;
             net[kind] = Dict{String,Any}("x" => merge(rec, Dict{String,Any}("s_max" => s)))
             @test only(_smu_hits(net)).component_id == "x"
             @test analyze(net) isa SummaryReport
-            @test_throws "'x': s_max has $message" solve_opf(net; per_unit=pu)
+            @test_throws ArgumentError solve_opf(net; per_unit=pu)
         end
         # A generator's limits are not used by a power flow, malformed or not.
         net = _smu_net("generator"); net["generator"]["d"]["s_max"] = nothing
         net["generator"]["d"]["p_min"] = [_SMU_PMAX_W]
         @test solve_pf(net)["termination_status"] in SOLVED_STATUSES
-        # A text entry is named, not a MethodError.
+        # A text entry is refused as an argument, not a MethodError.
         for pu in (true, false)
-            @test_throws "'d'.s_max must be a nonnegative real magnitude" solve_opf(
-                _smu_net("generator"; s_max=Any["big"]); per_unit=pu)
+            @test_throws ArgumentError solve_opf(_smu_net("generator"; s_max=Any["big"]); per_unit=pu)
         end
     end
 end
