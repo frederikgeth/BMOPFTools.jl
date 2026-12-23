@@ -55,7 +55,7 @@ result = extract_result(ctx)
 | Term | Physical unit | Smooth? | Convex? | What it does |
 |---|---|---|---|---|
 | [`opf_generation_cost_term`](@ref) | currency/hour | exact | linear in P; bilinear in (v, c), non-convex | The `solve_opf` default. Cheapest dispatch. |
-| [`opf_loss_term`](@ref) | W | exact | bilinear, non-convex | Least-loss dispatch over AC lines, transformers, and DC branches. |
+| [`opf_loss_term`](@ref) | W | exact | bilinear, non-convex | Least-loss dispatch over AC lines, transformers, DC branches, and standalone shunts such as earth electrodes. |
 | [`opf_sequence_term`](@ref) `norm=:squared` | V² | exact | quadratic | Reduces unbalance everywhere a little. |
 | [`opf_sequence_term`](@ref) `norm=:magnitude` | V | to ε | group-lasso | Drives a few buses to balanced. |
 | [`opf_sequence_term`](@ref) `norm=:max` | V² | exact | convex quadratic epigraph | Protects the worst bus. **Minimization only.** |
@@ -246,6 +246,43 @@ than transport cheap distant power; least-cost dispatch will push power across
 the network to reach a cheap generator and pay for it in `I²R`. Combining them
 is a deliberate act with a weight that states your exchange rate — not a
 formality.
+
+### [What the loss term counts](@id What-the-loss-term-counts)
+
+On an AC network without storage, [`opf_loss_term`](@ref) equals the power
+injected by sources, generators and IBRs less the power the loads draw. It adds
+up:
+
+| Element | Counted as |
+|---|---|
+| Line | Series loss and line-shunt loss |
+| Transformer | Copper and core loss, neutral-grounding impedance included |
+| DC branch | Ohmic loss of its conductors |
+| `shunt` element | ``\operatorname{Re}(V^{\mathsf H} Y V)`` with the whole admittance matrix: earth electrodes, neutral-grounding resistors, filters |
+| Capacitor bank, switch | Zero: the model has no loss there |
+
+`result["losses"]["p_loss"]` holds the first three. The solution summary of
+[`profile_solution`](@ref) reports the shunt part as `p_shunt`, so the term is
+their sum. The exception is a shunt that names a terminal its bus does not
+declare, which [`analyze`](@ref) reports as `E.INT.UNKNOWN_TERMINAL`: the term
+drops that terminal, and `p_shunt` omits the whole shunt. The conversion loss of
+storage and the loss in a resistive `dc_grounding` are in none of these.
+
+Leaving electrodes out makes the current through them free, and a device that
+can choose between a metallic return and the earth then uses the earth. Pass
+`blocks=("line","transformer","dc_branch")` only to study the branch losses by
+themselves.
+
+A shunt with a negative conductance at a terminal can supply active power. So can
+one whose admittance matrix has a Hermitian part with a negative eigenvalue. In
+both cases a loss objective would reward it for that, so the term throws an
+`ArgumentError` that names the shunt.
+
+Rounding alone can make an eigenvalue slightly negative: a delta of 60 Ω
+resistors written as 0.03333 S and −0.01667 S has row sums of −1e-5 S. The check
+bounds this effect entry by entry, for each terminal separately, and accepts any
+passive matrix written with three or more significant digits. A large entry at
+one terminal does not widen what is accepted at another.
 
 ## [Terms that need a square root](@id What-needs-a-square-root,-and-what-does-not)
 

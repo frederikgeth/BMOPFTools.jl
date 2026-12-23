@@ -367,8 +367,9 @@ end
 
 # ── Network losses ────────────────────────────────────────────────────────────
 # Active loss in a two-port element, from the same per-device terminal-injection
-# ledger `results.jl` uses post-solve, so the objective the solver minimizes and
-# the loss the result reports are the same quantity by construction:
+# ledger `results.jl` uses post-solve, so the element loss in the objective and
+# the loss the result reports are the same quantity by construction (shunts are
+# not in that ledger; see `_shunt_loss_expr`):
 #
 #     S_loss = Σ_terminals V · conj(I_into_element),   I_into_element = −I_into_bus
 #     P_loss = Σ_terminals −(vr·cr + vi·ci)
@@ -382,15 +383,10 @@ end
 # In per-unit each term carries the per-bus power base over the system base, so
 # a network with heterogeneous bus bases totals correctly.
 
-# Blocks that carry terminal-injection records AND that `results.jl` totals into
-# `result["losses"]`. Both halves matter, and switches satisfy neither:
-#
-#   * `branch.jl` calls `_kcl_add!` for a switch WITHOUT a ledger `entry`, so
-#     `ctx.branch_inj["switch"]` is always empty -- offering "switch" here would
-#     be a silent no-op that always contributes exactly zero;
-#   * `results.jl` totals exactly the blocks listed here, so a block that is
-#     offered but not totalled would break the equality `opf_total_loss`
-#     promises with the reported number.
+# Two-port blocks: exactly those `results.jl` totals into `result["losses"]`.
+# Switches are not among them: `branch.jl` calls `_kcl_add!` for a switch WITHOUT
+# a ledger `entry`, so `ctx.branch_inj["switch"]` is always empty and offering
+# "switch" here would be a silent no-op that always contributes exactly zero.
 #
 # DC branches ARE a loss block. Their I²R is real network loss, and leaving it
 # out made a "minimum loss" objective blind to DC conductors: it would push
@@ -402,7 +398,176 @@ end
 # impedance -- so its loss is identically zero by construction and there is
 # nothing to report. Asking for it is rejected rather than answered with a zero
 # that looks like a measurement.
-const _LOSS_BLOCKS = ("line", "transformer", "dc_branch")
+const _BRANCH_LOSS_BLOCKS = ("line", "transformer", "dc_branch")
+
+# Standalone shunts dissipate real power as well: an earth electrode or a
+# neutral-grounding resistor is a `shunt`. Leaving them out made the current
+# through an electrode free, so a loss objective moved return current from the
+# neutral into the earth (#895). `result["losses"]` covers the branches only; the
+# shunt part is `p_shunt` in the solution summary, which leaves out the same
+# transformer-core shunts as `_standalone_shunts`.
+const _LOSS_BLOCKS = (_BRANCH_LOSS_BLOCKS..., "shunt")
+
+const _SWITCH_LOSS_NOTE = "BMOPF models a switch as an ideal closure with no " *
+    "series impedance, so it has no loss to report."
+
+# Shunts whose dissipation is their own. A shunt that stands for a transformer
+# core is recorded in that transformer's ledger entry and counted there.
+function _standalone_shunts(net)
+    core = BMOPFTools._core_shunt_owners(net)
+    return [string(id) => sh for (id, sh) in get(net, "shunt", Dict())
+            if sh isa AbstractDict && !haskey(core, string(id))]
+end
+
+"""
+    _shunt_admittance(ctx, shunt) -> (terminals, Y, entry_size, n_entries)
+
+Admittance matrix `Y = G + jB` of a shunt between the terminals that can
+dissipate, in the working units of its bus. Terminals that the bus does not
+declare, and perfectly grounded ones (V = 0), are left out.
+
+A terminal listed twice in `terminal_map` adds its entries. `entry_size` holds,
+for G and B separately, the sum of the magnitudes added (as a complex matrix),
+and `n_entries` how many were added, so that the rounding of a sum can be
+bounded.
+"""
+function _shunt_admittance(ctx::OpfContext, shunt)
+    bus = String(get(shunt, "bus", ""))
+    tm = string.(get(shunt, "terminal_map", String[]))
+    G = _pkm(shunt, "G_"); B = _pkm(shunt, "B_")
+    at(M, k, j) = M !== nothing && k <= size(M, 1) && j <= size(M, 2) ? M[k, j] : 0.0
+    live = unique(t for t in tm
+                  if haskey(ctx.vars[:vr], (bus, t)) && !((bus, t) in ctx.grounded))
+    position = Dict(t => i for (i, t) in enumerate(live))
+    Y = zeros(ComplexF64, length(live), length(live))
+    entry_size = zero(Y)
+    n_entries = zeros(Int, size(Y))
+    for (k, tk) in enumerate(tm), (j, tj) in enumerate(tm)
+        haskey(position, tk) && haskey(position, tj) || continue
+        row, col = position[tk], position[tj]
+        g, b = at(G, k, j), at(B, k, j)
+        Y[row, col] += complex(g, b)
+        entry_size[row, col] += complex(abs(g), abs(b))
+        n_entries[row, col] += 1
+    end
+    return live, Y, entry_size, n_entries
+end
+
+# Matrix H of the active power Re(Vᴴ Y V) = Vᴴ H V: the symmetric part of G plus
+# j times the antisymmetric part of B, so a shunt with G = 0 and a symmetric B
+# gives exactly zero.
+_dissipation_matrix(Y) = (Y + Y') / 2
+
+"""
+    _shunt_loss_expr(ctx, shunt) -> JuMP.QuadExpr
+
+Active power dissipated in one shunt, `Re(Vᴴ Y V)` over its whole admittance
+matrix, in the model's working units on the SYSTEM power base. Quadratic in the
+existing voltage variables; no variable is added.
+"""
+function _shunt_loss_expr(ctx::OpfContext, shunt)
+    bus = String(get(shunt, "bus", ""))
+    vr = ctx.vars[:vr]; vi = ctx.vars[:vi]
+    terminals, Y, _, _ = _shunt_admittance(ctx, shunt)
+    H = _dissipation_matrix(Y)
+    w = ctx.bases === nothing ? 1.0 :
+        _ac_power_base(ctx.bases, bus) / ctx.bases.s_base
+    expr = JuMP.QuadExpr()
+    for j in eachindex(terminals), k in 1:j
+        vrk = vr[(bus, terminals[k])]; vik = vi[(bus, terminals[k])]
+        vrj = vr[(bus, terminals[j])]; vij = vi[(bus, terminals[j])]
+        g = w * real(H[k, j]) * (k == j ? 1 : 2)
+        if !iszero(g)
+            JuMP.add_to_expression!(expr, g, vrk, vrj)
+            JuMP.add_to_expression!(expr, g, vik, vij)
+        end
+        # 2 Re(conj(V_k)·(j·b)·V_j) with b = Im(H_kj)
+        b = k == j ? 0.0 : 2 * w * imag(H[k, j])
+        if !iszero(b)
+            JuMP.add_to_expression!(expr, b, vik, vrj)
+            JuMP.add_to_expression!(expr, -b, vrk, vij)
+        end
+    end
+    return expr
+end
+
+# A shunt whose dissipation can be negative supplies power, and a loss objective
+# would be paid for raising the voltage across it. It has no loss to minimize, so
+# the total refuses it.
+#
+# A resistor between two terminals has a singular conductance matrix, and entries
+# written with d significant digits move its zero eigenvalue to either side. Each
+# entry is then off by at most 5·10^-d of itself. The value here is d = 3.
+const _SHUNT_ENTRY_ROUNDING = 5e-3
+# Entries computed in floating point, by a matrix inversion for example, are off
+# by a multiple of the machine precision of the LARGEST entry.
+const _SHUNT_ARITHMETIC_ROUNDING = 1e-12
+
+"""
+    _shunt_passivity_defect(Y, entry_size, n_entries) -> Union{Nothing,String}
+
+Why a shunt with the admittance `Y` of [`_shunt_admittance`](@ref) can supply
+active power, or `nothing` when some passive matrix rounds to it.
+
+Two tests, each local to a terminal so that a large entry elsewhere in the matrix
+cannot hide a small active one:
+
+1. A negative diagonal entry of `H = (Y + Yᴴ)/2` supplies power with a voltage at
+   that terminal alone. Rounding cannot change the sign of one entry, only that of
+   a sum of several.
+2. `H` is scaled to a unit diagonal, and the sum of the possible rounding errors
+   along each row is added to that row's diagonal. If `|E_kj| ≤ R_kj`, then
+   `E + diag(Σ_j R_kj)` is diagonally dominant and so positive semidefinite. A
+   passive matrix plus its rounding `E` therefore passes, and a negative
+   eigenvalue that remains is not rounding.
+
+An antisymmetric part of `B` that is entirely within the rounding of `B` is taken
+as zero, and the size of `B` then allows nothing.
+"""
+function _shunt_passivity_defect(Y, entry_size, n_entries)
+    isempty(Y) && return nothing
+    n = size(Y, 1)
+    H = _dissipation_matrix(Y)
+    g_error = _SHUNT_ENTRY_ROUNDING * (real(entry_size) + real(entry_size)') / 2
+    b_error = _SHUNT_ENTRY_ROUNDING * (imag(entry_size) + imag(entry_size)') / 2
+    arithmetic = _SHUNT_ARITHMETIC_ROUNDING * maximum(abs, entry_size)
+    iszero(arithmetic) && return nothing
+    if all(k == j || abs(imag(H[k, j])) <= b_error[k, j] + arithmetic
+           for k in 1:n, j in 1:n)
+        H = complex(real(H))
+        R = g_error
+    else
+        R = [k == j ? g_error[k, j] : g_error[k, j] + b_error[k, j]
+             for k in 1:n, j in 1:n]
+    end
+    for k in 1:n
+        allowed = arithmetic + (n_entries[k, k] > 1 ? g_error[k, k] : 0.0)
+        real(H[k, k]) < -allowed &&
+            return "the conductance at one of its terminals is negative"
+    end
+    # Positive: the first test bounds the diagonal of H from below.
+    d = [real(H[k, k]) + g_error[k, k] + 2 * arithmetic for k in 1:n]
+    scaled = [H[k, j] / sqrt(d[k] * d[j]) for k in 1:n, j in 1:n]
+    for k in 1:n
+        scaled[k, k] += sum(R[k, j] / sqrt(d[k] * d[j]) for j in 1:n) +
+            n * arithmetic / d[k]
+    end
+    lowest = minimum(LinearAlgebra.eigvals(LinearAlgebra.Hermitian(scaled)))
+    lowest < -_SHUNT_ARITHMETIC_ROUNDING || return nothing
+    return "the Hermitian part of its admittance matrix (symmetric part of G, " *
+        "antisymmetric part of B) has a negative eigenvalue"
+end
+
+function _refuse_nonpassive_shunt(ctx::OpfContext, id, shunt)
+    _, Y, entry_size, n_entries = _shunt_admittance(ctx, shunt)
+    defect = _shunt_passivity_defect(Y, entry_size, n_entries)
+    defect === nothing && return
+    throw(ArgumentError(
+        "shunt '$id' is not passive: $defect beyond the rounding of entries " *
+        "written with three significant digits, so it can supply active power " *
+        "and a loss objective would reward that. Correct the shunt, model it as " *
+        "a generator, or leave shunts out with blocks=$(_BRANCH_LOSS_BLOCKS)."))
+end
 
 """
     _dc_branch_loss_expr(ctx, id) -> JuMP expression or `nothing`
@@ -452,32 +617,26 @@ function _element_loss_expr(ctx::OpfContext, records)
     return JuMP.@expression(ctx.model, sum(terms))
 end
 
-"""
-    BMOPFTools.opf_element_loss(ctx, block, id) -> JuMP expression
-
-Active-power loss of one two-port element (`block` is `"line"`, `"transformer"`,
-or `"dc_branch"`) as a JuMP expression in the model's working units.
-
-Built from the same per-device terminal-injection ledger that the post-solve
-result uses, so `result[block][id]["loss"]["p_loss"]` and this expression are
-the same quantity — an objective built on it cannot silently disagree with the
-loss that gets reported.
-
-The expression is bilinear in voltage and current, hence an exact smooth
-quadratic: a loss objective needs no smoothing.
-"""
+# Docstrings of `opf_element_loss` and `opf_total_loss` are in src/BMOPFTools.jl.
 function BMOPFTools.opf_element_loss(ctx::OpfContext, block::AbstractString,
                                      id::AbstractString)
     block in _LOSS_BLOCKS || throw(ArgumentError(
         "unknown loss block '$block'; expected one of " *
-        join(_LOSS_BLOCKS, ", ") * ". BMOPF models a switch as an ideal " *
-        "closure with no series impedance, so it has no loss to report and is " *
-        "not carried in the injection ledger."))
+        join(_LOSS_BLOCKS, ", ") * ". " * _SWITCH_LOSS_NOTE))
     if block == "dc_branch"
         loss = _dc_branch_loss_expr(ctx, id)
         loss === nothing && throw(ArgumentError(
             "no DC branch '$id' in the model."))
         return loss
+    elseif block == "shunt"
+        owner = get(BMOPFTools._core_shunt_owners(ctx.net), id, nothing)
+        owner === nothing || throw(ArgumentError(
+            "shunt '$id' is the core of transformer '$owner'; its loss is part of " *
+            "opf_element_loss(ctx, \"transformer\", \"$owner\")."))
+        shunt = get(get(ctx.net, "shunt", Dict()), id, nothing)
+        shunt isa AbstractDict || throw(ArgumentError(
+            "no shunt '$id' in the model."))
+        return _shunt_loss_expr(ctx, shunt)
     end
     recs = get(get(ctx.branch_inj, block, Dict{String,Any}()), id, nothing)
     recs === nothing && throw(ArgumentError(
@@ -487,38 +646,11 @@ function BMOPFTools.opf_element_loss(ctx::OpfContext, block::AbstractString,
     return _element_loss_expr(ctx, recs)
 end
 
-"""
-    BMOPFTools.opf_total_loss(ctx; blocks=("line","transformer","dc_branch")) -> expr
-
-Total active-power loss over every two-port element in `blocks`, as a JuMP
-expression in the model's working units. The quantity `result["losses"]["p_loss"]`
-reports.
-
-Sums [`opf_element_loss`](@ref) over AC lines, transformers, and DC branches, so
-it is an exact smooth quadratic and matches the reported total by construction.
-DC-branch I²R is included by default: omitting it would let a loss objective
-route current through a resistive DC conductor at no apparent cost.
-
-!!! note "Switches have no loss to report"
-    BMOPF models a switch as an ideal closure — a voltage equality with no
-    series impedance — so its loss is identically zero by construction. It is
-    not carried in the injection ledger and `results.jl` does not total it, so
-    `"switch"` is rejected rather than answered with a zero that looks like a
-    measurement.
-
-!!! note "Losses are not generation cost"
-    Minimizing losses is NOT the same as minimizing `generation_cost`, and on a
-    network with heterogeneous generation prices the two can disagree sharply:
-    least-loss dispatch happily sources from an expensive nearby unit to avoid
-    transporting cheap distant power. Combine them deliberately with explicit
-    weights rather than assuming one proxies for the other.
-"""
 function BMOPFTools.opf_total_loss(ctx::OpfContext; blocks = _LOSS_BLOCKS)
     for b in blocks
         b in _LOSS_BLOCKS || throw(ArgumentError(
             "unknown loss block '$b'; expected a subset of " *
-            join(_LOSS_BLOCKS, ", ") * ". BMOPF models a switch as an ideal " *
-            "closure with no series impedance, so it has no loss to report."))
+            join(_LOSS_BLOCKS, ", ") * ". " * _SWITCH_LOSS_NOTE))
     end
     terms = Any[]
     for b in blocks
@@ -526,6 +658,13 @@ function BMOPFTools.opf_total_loss(ctx::OpfContext; blocks = _LOSS_BLOCKS)
             for id in keys(get(ctx.net, "dc_branch", Dict()))
                 loss = _dc_branch_loss_expr(ctx, id)
                 loss === nothing || push!(terms, loss)
+            end
+            continue
+        elseif b == "shunt"
+            for (id, shunt) in _standalone_shunts(ctx.net)
+                _refuse_nonpassive_shunt(ctx, id, shunt)
+                loss = _shunt_loss_expr(ctx, shunt)
+                iszero(loss) || push!(terms, loss)
             end
             continue
         end
@@ -823,12 +962,13 @@ function BMOPFTools.opf_sequence_term(ctx::OpfContext, buses;
 end
 
 """
-    BMOPFTools.opf_loss_term(ctx; blocks=("line","transformer","dc_branch"),
+    BMOPFTools.opf_loss_term(ctx; blocks=("line","transformer","dc_branch","shunt"),
                              weight=1.0, name=:losses)
 
 An [`OpfObjectiveTerm`](@ref) for total active-power loss, in **watts**, so the
 term and its weight mean the same thing in both unit modes. `weight` is in
-objective-units per W.
+objective-units per W. `blocks` and the elements they cover are those of
+[`opf_total_loss`](@ref).
 """
 function BMOPFTools.opf_loss_term(ctx::OpfContext;
                                   blocks = _LOSS_BLOCKS,

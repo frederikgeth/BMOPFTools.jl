@@ -3847,7 +3847,7 @@ limits), `:congestion` (line, switch, transformer and DC-branch limits),
 included) and `:other`. The parts sum to the price.
 
 The objective part is given as `:energy` (the tariff), `:loss` (the tariff
-times the change in [`opf_total_loss`](@ref)) and `:demand` (the tariff times
+times the change in the line, transformer and DC-branch loss) and `:demand` (the tariff times
 the change in what the loads and the standalone shunts draw) only when that
 split can be justified: the solved objective is the generation cost itself,
 every voltage-source coil has the same tariff in physical units, and the
@@ -4450,15 +4450,37 @@ export opf_vuf_term
 
 """
     opf_element_loss(ctx, block, id) -> JuMP expression
-    opf_total_loss(ctx; blocks=("line","transformer","dc_branch")) -> JuMP expression
+    opf_total_loss(ctx; blocks=("line","transformer","dc_branch","shunt")) -> JuMP expression
 
-Active-power loss of one two-port element, or of every element in `blocks`, as
-a JuMP expression in the model's WORKING units (per-unit when `per_unit=true`).
-Power dissipated in `shunt` elements, such as earth electrodes, is not included.
+Active-power loss of one element, or of every element in `blocks`, as a JuMP
+expression in the model's WORKING units (per-unit when `per_unit=true`).
 
-Built from the same per-device terminal-injection ledger the post-solve result
-uses, so these expressions and `result["losses"]["p_loss"]` are the same
-quantity: an objective built on one cannot silently disagree with the other.
+- `"line"`, `"transformer"`: series and shunt losses of the element, built from
+  the terminal-injection ledger the post-solve result uses.
+- `"dc_branch"`: the ohmic loss of the conductors.
+- `"shunt"`: the power `Re(Vᴴ Y V)` dissipated in the standalone `shunt`
+  elements, such as earth electrodes and neutral-grounding resistors, with the
+  whole admittance matrix. A shunt with no conductance and a symmetric
+  susceptance matrix adds nothing. A shunt that represents a transformer core is
+  counted with its transformer.
+
+The first three blocks sum to `result["losses"]["p_loss"]`. The shunt block is
+the `p_shunt` of [`profile_solution`](@ref), except for a shunt that names a
+terminal its bus does not declare (`E.INT.UNKNOWN_TERMINAL`): this function drops
+that terminal, and the report omits the whole shunt. On an AC network without
+storage the total is the power injected by sources, generators and IBRs less the
+power the loads draw. The conversion loss of storage and the loss in a resistive
+`dc_grounding` are not in the total.
+Capacitor banks and switches are lossless in the model; `"switch"` is rejected
+rather than answered with a zero.
+
+`opf_total_loss` throws an `ArgumentError` for a shunt that can supply active
+power, because minimizing the total would reward it. Such a shunt has a negative
+conductance at a terminal, or an admittance matrix whose Hermitian part (the
+symmetric part of G and the antisymmetric part of B) has a negative eigenvalue. A
+passive matrix written with three or more significant digits is always accepted,
+although rounding can make an eigenvalue slightly negative. `opf_element_loss` still gives its value, and
+`blocks=("line","transformer","dc_branch")` leaves shunts out.
 
 `S_loss = Σ V · conj(I_into_element)` is BILINEAR in voltage and current, hence
 an exact smooth quadratic. A loss objective needs no smoothing and no magnitude
