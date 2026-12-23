@@ -102,9 +102,12 @@ question the status cannot: where, and by how much?
 ## 3. Pre-flight: catch what static analysis can catch
 
 Before any solve, [`infeasibility_preflight`](@ref) inspects the data for
-infeasibility that is visible without a power flow: crossed bound pairs
-(`v_min > v_max`, `p_min > p_max`), source setpoints outside their own bus's
-voltage window, generation adequacy and topology. It appends structured
+problems that are visible without a power flow: crossed bound pairs
+(`v_min > v_max`, `p_min > p_max`), which make the OPF infeasible, generation
+adequacy and topology. It also reports source setpoints outside their own bus's
+voltage window. Those do not make the OPF infeasible: the OPF does not enforce a
+bus bound at a terminal the source fixes, so the solver can return a solution
+that violates the declared window there. Preflight appends structured
 [`Finding`](@ref)s to a vector you supply. Here it flags a common editing slip,
 a bus whose `v_min` and `v_max` were swapped:
 
@@ -310,8 +313,10 @@ feasible point that satisfies the represented KCL, KVL and device equations
   the current a hypothetical device would have to inject at that node to make
   the bounds hold. Its location says where; its magnitude times the upstream
   impedance says roughly how far from feasible the case is.
-- **Run the preflight first.** It costs no solve, and crossed bounds or
-  out-of-window source setpoints are found faster there than by any solver.
+- **Run the preflight first.** It costs no solve, and it finds crossed bounds
+  faster than any solver. It also reports out-of-window source setpoints, which
+  an OPF termination status does not show, because the OPF does not enforce a bus
+  bound at a terminal the source fixes.
   It cannot see impedance, so reachability questions need the feasibility OPF
   of Section 4.
 - **A converged feasibility OPF with independently checked near-zero slack

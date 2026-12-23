@@ -45,6 +45,7 @@ that check source data are:
 | `W.SPEC.N_SOURCES` | W | Not exactly one source |
 | `W.SPEC.BAD_CONFIG` | W | Configuration other than `WYE` or `SINGLE_PHASE` |
 | `W.PRE.SOURCE_VOLTAGE_OOB`, `W.DOM.SOURCE_V_NEAR_BOUND` | W | Source magnitude outside, or near the edge of, the bus band |
+| `W.PRE.SOURCE_SETPOINT_UNASSESSED` | W | Source magnitude or bus band that could not be compared |
 | `W.DOM.ANGLE_UNITS` | W | An angle above 2π, likely given in degrees |
 | `W.PROV.SOURCE_ZERO_SEQUENCE`, `W.PROV.SOURCE_NEGATIVE_SEQUENCE`, `W.PROV.SOURCE_INCOHERENT_ROTATION` | W | Source angles that are not a positive-sequence set |
 | `W.PROV.DSS_DEFAULT_SOURCE_Z` | W | OpenDSS default source impedance on import |
