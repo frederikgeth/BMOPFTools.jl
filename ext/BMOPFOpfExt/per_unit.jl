@@ -9,10 +9,9 @@
 # V_base at the source bus comes from the first voltage source's v_magnitude[1].
 # Buses joined by copper (lines, switches, regulators, autotransformers) form a
 # galvanic zone and share one V_base. V_base changes only across an isolating
-# transformer, by the ratio of the per-conductor nominal voltages its windings
-# imply. That is the turns ratio N = v_nom_from/v_nom_to, corrected when only one
-# side is a coil between two phases (factors k in src/network/winding_voltage.jl):
-#   V_base[to] = V_base[from] / N * k_from / k_to
+# transformer, by the ratio of the per-conductor nominal voltages v_nom/k of its
+# windings (k = √3 between two phases, else 1; src/network/winding_voltage.jl):
+#   V_base[to] = V_base[from] * (v_nom_to/k_to) / (v_nom_from/k_from)
 # Zones not reachable from the source receive the source V_base as a fallback.
 #
 # Derived bases per bus:
@@ -45,26 +44,27 @@ function _check_same_voltage_base(v_base, from_bus, to_bus, component)
                    "have voltage bases $vf V and $vt V")
 end
 
-# Custom bases must stand in the ratio of the per-conductor nominal voltages the
-# two windings imply, the rule classic propagation uses. When the case does not
-# determine a winding's factor, every ratio its wiring could give is accepted.
+# Custom bases must stand in the ratio classic propagation uses: that of the
+# per-conductor nominal voltages, or the raw `v_nom` ratio where the case does
+# not decide a winding's factor (src/network/winding_voltage.jl).
 function _check_transformer_voltage_bases(
         v_base, from_bus, to_bus, v_nom_from, v_nom_to, f_from, f_to, component)
     vf = v_base[from_bus]
     vt = v_base[to_bus]
     turns_ratio = Float64(v_nom_to) / Float64(v_nom_from)
-    actual_ratio = vt / vf
     isfinite(turns_ratio) && turns_ratio > 0 || _scaling_policy_error(
         component, "transformer nominal voltages must be positive")
-    any(isapprox(actual_ratio, turns_ratio * (kf / kt); rtol=1e-10, atol=0.0)
-        for kf in BMOPFTools._possible_factors(f_from),
-            kt in BMOPFTools._possible_factors(f_to)) && return
-    nominal_ratio = turns_ratio * (f_from.k / f_to.k)
+    base_ratio = BMOPFTools._per_conductor_ratio(
+        Float64(v_nom_from), f_from, Float64(v_nom_to), f_to)
+    actual_ratio = vt / vf
+    isapprox(actual_ratio, base_ratio; rtol=1e-10, atol=0.0) && return
+    rule = base_ratio == turns_ratio ? "the ratio of its nominal voltages" :
+        "the ratio of its per-conductor nominal voltages (a winding between two " *
+        "phases counts with v_nom/√3)"
     _scaling_policy_error(component,
-        "voltage-base ratio $actual_ratio does not match nominal turns " *
-        "ratio $nominal_ratio between $(repr(from_bus)) and $(repr(to_bus)), " *
-        "taken between per-conductor voltages (a coil between two phases of a " *
-        "three-phase system is rated √3 above its bus base)")
+        "voltage-base ratio $actual_ratio between $(repr(from_bus)) and " *
+        "$(repr(to_bus)) does not match $base_ratio, $rule; with $vf V at " *
+        "$(repr(from_bus)), the base at $(repr(to_bus)) must be $(vf * base_ratio) V")
 end
 
 # `transformer_ratios=false` skips only the turns-ratio check across isolating
@@ -131,13 +131,10 @@ function _validate_custom_voltage_bases!(net, v_base; transformer_ratios::Bool=t
         windings = BMOPFTools._nw_windings(transformer)
         length(windings) < 2 && continue
         factors = BMOPFTools._winding_factors(winding_context, "n_winding", transformer)
-        r = BMOPFTools._reference_winding(factors)
-        reference = windings[r]
-        for j in eachindex(windings)
-            j == r && continue
+        for j in 2:length(windings)
             _check_transformer_voltage_bases(
-                v_base, reference.bus, windings[j].bus,
-                reference.v_nom, windings[j].v_nom, factors[r], factors[j],
+                v_base, windings[1].bus, windings[j].bus,
+                windings[1].v_nom, windings[j].v_nom, factors[1], factors[j],
                 "transformer/n_winding $(repr(id))")
         end
     end
