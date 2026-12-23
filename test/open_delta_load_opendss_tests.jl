@@ -1,7 +1,7 @@
 # Two-phase delta (open-delta) loads through from_dss, solve_pf and to_dss, with
-# OpenDSS as the oracle (issue #896). Requires opendss_oracle_helpers.jl,
-# dss_load_models_opendss_tests.jl (spellings, power tolerance, node names) and
-# open_delta_load_tests.jl (deck path), included by runtests.jl before this file.
+# OpenDSS as the oracle (issue #896). Requires opendss_oracle_helpers.jl
+# and dss_load_models_opendss_tests.jl (spellings, power tolerance, node names),
+# included by runtests.jl before this file.
 include(joinpath(@__DIR__, "roundtrip_helpers.jl"))   # semantic_diff
 
 _open_delta_power_W(res, id) = sum(_bmopf_load_power_W(res, k) for k in (id, id * "__coil2"))
@@ -22,11 +22,12 @@ function _cmp_open_delta_powers(actual, expected)
 end
 
 @testset "Open-delta loads against OpenDSS through from_dss and to_dss" begin
+    deck = joinpath(@__DIR__, "data", "opendss_load_models", "open_delta.dss")
     for (number, spelling) in _LOAD_MODEL_SPELLINGS, source_pu in (0.97, 1.07)
         @testset "load $spelling, source at $source_pu pu" begin
             mktempdir() do dir
                 path = joinpath(dir, "case.dss")
-                write(path, replace(read(_OPEN_DELTA_DECK, String),
+                write(path, replace(read(deck, String),
                     "model=1 " => spelling * " ", "pu=0.97" => "pu=$source_pu"))
                 volts = _ods_volts(path)
                 powers = Dict(id => _ods_load_power_W(id) for id in ("abc", "cab", "ab0"))
@@ -50,14 +51,15 @@ end
 # the imported case, exchanged or merged coils change the solution. The
 # reference deck states the two coils as separate single-phase loads.
 @testset "Open-delta coils with unequal powers through to_dss" begin
+    deck = joinpath(@__DIR__, "data", "opendss_load_models", "open_delta.dss")
     mktempdir() do dir
         reference = joinpath(dir, "reference.dss")
-        write(reference, replace(read(_OPEN_DELTA_DECK, String),
+        write(reference, replace(read(deck, String),
             r"New Load\.abc .*" => """
             New Load.first bus1=lb.1.2 phases=1 kv=0.4 kw=11 kvar=2 model=1 Vminpu=0.1 Vmaxpu=2
             New Load.second bus1=lb.2.3 phases=1 kv=0.4 kw=3 kvar=5 model=1 Vminpu=0.1 Vmaxpu=2"""))
         volts = _ods_volts(reference)
-        net = from_dss(_OPEN_DELTA_DECK)
+        net = from_dss(deck)
         function unequal(first_coil, second_coil)
             out = deepcopy(net)
             for (id, (p, q)) in ("abc" => first_coil, "abc__coil2" => second_coil)
@@ -90,8 +92,9 @@ end
 # The reading that a three-terminal DELTA record invites: a third coil from the
 # last terminal back to the first.
 @testset "a third coil is rejected for an open-delta load" begin
-    volts = _ods_volts(_OPEN_DELTA_DECK)
-    closed = from_dss(_OPEN_DELTA_DECK)
+    deck = joinpath(@__DIR__, "data", "opendss_load_models", "open_delta.dss")
+    volts = _ods_volts(deck)
+    closed = from_dss(deck)
     load = closed["load"]["abc"]
     delete!(closed["load"], "abc__coil2")
     load["configuration"] = "DELTA"; load["terminal_map"] = ["a", "b", "c"]
