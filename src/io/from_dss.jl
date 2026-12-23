@@ -412,7 +412,8 @@ function _dss_leadlag_records(dn, net)
 end
 
 """Retain normalized source semantics that have no active BMOPF field."""
-function _powerio_source_semantics(dn; leadlag_records=Dict{String,Any}[])
+function _powerio_source_semantics(dn; leadlag_records=Dict{String,Any}[],
+                                   second_coils=Dict{String,String}())
     transformer_phase = deepcopy(leadlag_records)
     load_thresholds = Dict{String,Any}[]
     for item in dn.data.loads
@@ -428,15 +429,20 @@ function _powerio_source_semantics(dn; leadlag_records=Dict{String,Any}[])
         else
             "observed_inverted"
         end
-        push!(load_thresholds, Dict{String,Any}(
-            "scope" => _powerio_scope("load", getproperty(item, :name)),
-            "vminpu" => vmin,
-            "vmaxpu" => vmax,
-            "origin" => typed ? "powerio_typed_voltage_model" : "source_extras",
-            "typed_voltage_model" => typed ? JSON3.read(JSON3.write(law), Dict{String,Any}) : nothing,
-            "status" => status,
-            "interpretation" => "load_voltage_behavior_threshold_not_bus_bound",
-        ))
+        # One record per imported load: an open-delta load has two.
+        name = lowercase(string(getproperty(item, :name)))
+        ids = haskey(second_coils, name) ? (name, second_coils[name]) : (name,)
+        for id in ids
+            push!(load_thresholds, Dict{String,Any}(
+                "scope" => _powerio_scope("load", id),
+                "vminpu" => vmin,
+                "vmaxpu" => vmax,
+                "origin" => typed ? "powerio_typed_voltage_model" : "source_extras",
+                "typed_voltage_model" => typed ? JSON3.read(JSON3.write(law), Dict{String,Any}) : nothing,
+                "status" => status,
+                "interpretation" => "load_voltage_behavior_threshold_not_bus_bound",
+            ))
+        end
     end
     source_models = Dict{String,Any}[]
     for item in dn.data.sources
@@ -688,13 +694,14 @@ Whether the converted `load` has the law of the OpenDSS load `item`, as that law
 is inside the `vminpu`/`vmaxpu` band. The change of law outside the band is not
 part of the comparison. A `ZIPV` cutoff voltage is: a load that has one is never
 reproduced, even if the cutoff lies below `vminpu`. A load whose model keeps Q
-fixed is not reproduced either if a load shape scales its Q.
+fixed is not reproduced either if a load shape scales its Q. Coil 1 of `load`
+is coil `first_coil` of `item`.
 """
-function _reproduces_dss_load_model(item, load)
+function _reproduces_dss_load_model(item, load, first_coil::Int=1)
     _load_has_aligned_nominals(load) || return false
     _dss_load_has_fixed_q(item) && _load_shape_scales_q(load) && return false
     all(eachindex(load["p_nom"])) do k
-        laws = _dss_load_laws(item, k)
+        laws = _dss_load_laws(item, first_coil + k - 1)
         laws !== nothing && laws[1] == _bmopf_component_law(load, :p, k) &&
             laws[2] == _bmopf_component_law(load, :q, k)
     end
@@ -702,12 +709,9 @@ end
 
 # PowerIO (checked with 0.12.7) applies a load shape to P and Q of every load.
 # OpenDSS does not apply it to Q for models 6 and 7, with or without a `qmult`.
-function _restore_dss_fixed_reactive_power!(net, dn, repairs)
-    for item in dn.data.loads
-        _dss_load_has_fixed_q(item) || continue
-        name = lowercase(string(item.name))
-        load = get(get(net, "load", Dict()), name, nothing)
-        load isa AbstractDict && _load_shape_scales_q(load) || continue
+function _restore_dss_fixed_reactive_power!(net, dn, repairs, second_coils)
+    for item in dn.data.loads, (name, load, _) in _dss_load_records(net, item, second_coils)
+        _dss_load_has_fixed_q(item) && _load_shape_scales_q(load) || continue
         removed = pop!(load["time_series"], "q_nom")
         isempty(load["time_series"]) && delete!(load, "time_series")
         push!(repairs, Dict{String,Any}("component" => "load.$name",
@@ -720,13 +724,10 @@ end
 # PowerIO (checked with 0.12.7) emits OpenDSS load model 7 as constant power.
 # The law is constant P with constant-impedance Q, which a ZIP load represents.
 # A load already emitted with that law, in any spelling, is left alone.
-function _restore_dss_load_model_7!(net, dn, repairs)
-    for item in dn.data.loads
+function _restore_dss_load_model_7!(net, dn, repairs, second_coils)
+    for item in dn.data.loads, (name, load, k) in _dss_load_records(net, item, second_coils)
         _powerio_float(_powerio_extra(item, "model")) == 7 || continue
-        name = lowercase(string(item.name))
-        load = get(get(net, "load", Dict()), name, nothing)
-        load isa AbstractDict || continue
-        _reproduces_dss_load_model(item, load) && continue
+        _reproduces_dss_load_model(item, load, k) && continue
         _load_has_aligned_nominals(load) || throw(ArgumentError(
             "DSS model-7 load $name lacks aligned powers and positive nominal coil voltages"))
         emitted = get(load, "model", "constant_power")
@@ -746,15 +747,15 @@ end
 
 # Validate static CVR emission (#333) and reconstruct source-declared winding
 # resistance (#356) from PowerIO's public IR. Neither changes BMOPF JSON intake.
-function _restore_dss_intake_fidelity!(net, dn)
+function _restore_dss_intake_fidelity!(net, dn, second_coils=Dict{String,String}())
     repairs = Dict{String,Any}[]
-    _restore_dss_fixed_reactive_power!(net, dn, repairs)
-    _restore_dss_load_model_7!(net, dn, repairs)
+    _restore_dss_fixed_reactive_power!(net, dn, repairs, second_coils)
+    _restore_dss_load_model_7!(net, dn, repairs, second_coils)
     for item in dn.data.loads
         _powerio_float(_powerio_extra(item, "model")) == 4.0 || continue
         name = lowercase(string(item.name))
-        load = get(get(net, "load", Dict()), name, nothing)
-        load isa AbstractDict || throw(ArgumentError("DSS CVR load $name has no explicit target"))
+        records = _dss_load_records(net, item, second_coils)
+        isempty(records) && throw(ArgumentError("DSS CVR load $name has no explicit target"))
         curve = _powerio_extra(item, "cvrcurve")
         (curve === nothing || lowercase(strip(string(curve))) in ("", "none")) ||
             throw(ArgumentError("DSS CVR load $name has a time-varying CVRcurve; a static exponential import is inapplicable"))
@@ -764,20 +765,23 @@ function _restore_dss_intake_fidelity!(net, dn)
         law = hasproperty(item, :voltage_model) ? item.voltage_model : nothing
         law isa AbstractDict && get(law, "model", "") in ("exponential", "bounded_exponential") ||
             throw(ArgumentError("DSS CVR load $name lacks a typed static exponential law"))
-        count = length(get(load, "p_nom", []))
-        vnom = get(load, "v_nom", [])
-        count > 0 && length(get(load, "q_nom", [])) == count &&
-            vnom isa AbstractVector && length(vnom) == count &&
-            all(v -> v isa Real && isfinite(v) && v > 0, vnom) ||
-            throw(ArgumentError("DSS CVR load $name lacks aligned powers and positive nominal coil voltages"))
-        get(load, "model", "") == "exponential" ||
-            throw(ArgumentError("DSS CVR load $name was not emitted as exponential"))
+        for (_, load, _) in records
+            count = length(get(load, "p_nom", []))
+            vnom = get(load, "v_nom", [])
+            count > 0 && length(get(load, "q_nom", [])) == count &&
+                vnom isa AbstractVector && length(vnom) == count &&
+                all(v -> v isa Real && isfinite(v) && v > 0, vnom) ||
+                throw(ArgumentError("DSS CVR load $name lacks aligned powers and positive nominal coil voltages"))
+            get(load, "model", "") == "exponential" ||
+                throw(ArgumentError("DSS CVR load $name was not emitted as exponential"))
+        end
+        count = sum(length(load["p_nom"]) for (_, load, _) in records)
         for field in ("gamma_p", "gamma_q")
             values = get(law, field, nothing)
             values isa AbstractVector && length(values) == count &&
                 all(v -> v isa Real && isfinite(v), values) ||
                 throw(ArgumentError("DSS CVR load $name has invalid typed $field"))
-            get(load, field, nothing) == values ||
+            reduce(vcat, [get(load, field, []) for (_, load, _) in records]) == values ||
                 throw(ArgumentError("DSS CVR load $name lost its typed $field on emission"))
         end
     end
@@ -823,7 +827,8 @@ end
 """Record source fields that are demonstrably represented by BMOPF fields."""
 function _powerio_bmopf_field_mapping(dn, net; diagnostics=nothing,
                                       leadlag_records=Dict{String,Any}[],
-                                      enabled_scopes=String[])
+                                      enabled_scopes=String[],
+                                      second_coils=Dict{String,String}())
     by_field = Dict{String,Any}()
     # `enabled` decides whether an element is in the network at all.
     isempty(enabled_scopes) || (by_field["enabled"] = Dict{String,Any}(
@@ -841,7 +846,8 @@ function _powerio_bmopf_field_mapping(dn, net; diagnostics=nothing,
         "transform" => "opendss_leadlag_checked_against_converted_clock",
         "mapped_scopes" => sort!(unique(leadlag_scopes)),
         "knowledge_ids" => ["PSK-000006"]))
-    load_net = get(net, "load", Dict{String,Any}())
+    # A field of an open-delta load is mapped if both of its records carry it.
+    load_records(item) = _dss_load_records(net, item, second_coils)
     for (field, target, transform) in (
         ("kv", "load.v_nom", "kV_to_volts"),
         ("phases", "load.terminal_map/configuration", "source_phase_count_to_terminal_structure"),
@@ -855,20 +861,20 @@ function _powerio_bmopf_field_mapping(dn, net; diagnostics=nothing,
         for item in dn.data.loads
             raw = _powerio_extra(item, field)
             raw === nothing && continue
-            name = lowercase(string(getproperty(item, :name)))
-            converted = get(load_net, name, nothing)
-            converted isa AbstractDict || continue
-            if field == "kv"
-                haskey(converted, "v_nom") || continue
-                vals = converted["v_nom"]
-                vals isa AbstractVector && !isempty(vals) || continue
-                all(value -> value isa Real && isfinite(Float64(value)), vals) || continue
-            elseif field == "phases"
-                haskey(converted, "terminal_map") && haskey(converted, "configuration") || continue
-            else
-                _powerio_pf_is_demonstrated(raw, converted) || continue
-            end
-            push!(scopes, _powerio_scope("load", name))
+            records = load_records(item)
+            isempty(records) && continue
+            all(records) do (_, converted, _)
+                if field == "kv"
+                    vals = get(converted, "v_nom", nothing)
+                    vals isa AbstractVector && !isempty(vals) &&
+                        all(value -> value isa Real && isfinite(Float64(value)), vals)
+                elseif field == "phases"
+                    haskey(converted, "terminal_map") && haskey(converted, "configuration")
+                else
+                    _powerio_pf_is_demonstrated(raw, converted)
+                end
+            end || continue
+            push!(scopes, _powerio_scope("load", item.name))
         end
         isempty(scopes) || (by_field[field] = Dict{String,Any}(
             "status" => "mapped",
@@ -885,10 +891,8 @@ function _powerio_bmopf_field_mapping(dn, net; diagnostics=nothing,
         scopes = String[]
         for item in dn.data.loads
             _powerio_float(_powerio_extra(item, field)) === nothing && continue
-            name = lowercase(string(getproperty(item, :name)))
-            converted = get(load_net, name, nothing)
-            converted isa AbstractDict || continue
-            push!(scopes, _powerio_scope("load", name))
+            isempty(load_records(item)) && continue
+            push!(scopes, _powerio_scope("load", item.name))
         end
         isempty(scopes) || (by_field[field] = Dict{String,Any}(
             "status" => "mapped_with_contract",
@@ -911,22 +915,23 @@ function _powerio_bmopf_field_mapping(dn, net; diagnostics=nothing,
         scopes = String[]
         for item in dn.data.loads
             _powerio_extra(item, field) === nothing && continue
-            name = lowercase(string(getproperty(item, :name)))
-            converted = get(load_net, name, nothing)
-            converted isa AbstractDict || continue
-            if field == "model"
-                _reproduces_dss_load_model(item, converted) || continue
-            elseif field in ("cvrwatts", "cvrvars")
-                get(converted, "model", "") == "exponential" || continue
-                key = field == "cvrwatts" ? "gamma_p" : "gamma_q"
-                all(==(_powerio_float(_powerio_extra(item, field))), get(converted, key, [])) || continue
-            else
-                # Only model 8 reads ZIPV; on any other load it has no effect,
-                # so nothing is lost.
-                _powerio_float(_powerio_extra(item, "model")) != 8 ||
-                    _reproduces_dss_load_model(item, converted) || continue
-            end
-            push!(scopes, _powerio_scope("load", name))
+            records = load_records(item)
+            isempty(records) && continue
+            all(records) do (_, converted, k)
+                if field == "model"
+                    _reproduces_dss_load_model(item, converted, k)
+                elseif field in ("cvrwatts", "cvrvars")
+                    key = field == "cvrwatts" ? "gamma_p" : "gamma_q"
+                    get(converted, "model", "") == "exponential" &&
+                        all(==(_powerio_float(_powerio_extra(item, field))), get(converted, key, []))
+                else
+                    # Only model 8 reads ZIPV; on any other load it has no
+                    # effect, so nothing is lost.
+                    _powerio_float(_powerio_extra(item, "model")) != 8 ||
+                        _reproduces_dss_load_model(item, converted, k)
+                end
+            end || continue
+            push!(scopes, _powerio_scope("load", item.name))
         end
         isempty(scopes) || (by_field[field] = Dict{String,Any}(
             "status" => "mapped",
@@ -1042,6 +1047,12 @@ function _powerio_bmopf_field_mapping(dn, net; diagnostics=nothing,
         end
         field = String(match_result.captures[1])
         push!(get!(warning_scopes, field, String[]), _powerio_warning_scope(text))
+    end
+    # PowerIO names the record it wrote; the ledger names the source element.
+    source_scope = Dict(_powerio_scope("load", coil) => _powerio_scope("load", name)
+                        for (name, coil) in second_coils)
+    for scopes in values(warning_scopes)
+        replace!(scope -> get(source_scope, scope, scope), scopes)
     end
     # A field dropped from an element that is not in the network is no gap in
     # it. A scope an enabled element shares (a capacitor and a reactor of one
@@ -1178,6 +1189,11 @@ returns remain distinct as perfectly grounded `"n_ref"` terminals; per-bus
   ungrouped upstream evidence; missing component targets are not inferred from
   message text. No entries are fabricated when PowerIO supplies no diagnostics.
 
+# Two-phase delta loads
+A load with `phases=2 conn=delta` has two coils on three conductors, which no
+BMOPF load configuration represents. It becomes two `SINGLE_PHASE` loads, `x` and
+`x__coil2`.
+
 # Disabled equipment
 An element the deck disables is left out, as OpenDSS leaves it out of its
 solution. The import warns, records the elements in
@@ -1247,8 +1263,9 @@ function from_dss(path::AbstractString;
     _powerio_bmopf_to_draft!(raw)
     source_metadata = _powerio_source_metadata(dn)
     enabled_scopes = _dss_enabled_scopes(dn)
+    second_coils = _split_dss_open_delta_loads!(raw, dn)
     # From here on `dn` holds the enabled elements only.
-    dn = _exclude_disabled_dss_equipment!(raw, dn)
+    dn = _exclude_disabled_dss_equipment!(raw, dn, second_coils)
     net = _postprocess(raw, _DEFAULT_TERMINAL_ALIASES)
     _canonicalize_identifiers!(net)
     grounded_references = Dict(
@@ -1259,7 +1276,7 @@ function from_dss(path::AbstractString;
     _recover_center_tap_legs!(net, dn)
     _normalize_transformer_no_load_shunts!(net, dn)
     _normalize_transformer_secondary_taps!(net, dn)
-    _restore_dss_intake_fidelity!(net, dn)
+    _restore_dss_intake_fidelity!(net, dn, second_coils)
 
     # n_ref is a perfectly grounded winding/source return, not a physical
     # earth wire. It remains separate from the conductor neutral n.
@@ -1291,10 +1308,12 @@ function from_dss(path::AbstractString;
     leadlag_records = _dss_leadlag_records(dn, net)
     source_mapping = _powerio_bmopf_field_mapping(dn, net; diagnostics=diagnostics,
                                                   leadlag_records=leadlag_records,
-                                                  enabled_scopes=enabled_scopes)
+                                                  enabled_scopes=enabled_scopes,
+                                                  second_coils=second_coils)
     net["_meta"]["powerio_source_mapped_fields"] = source_mapping["fields"]
     net["_meta"]["powerio_source_mapping"] = source_mapping
-    net["_meta"]["powerio_source_semantics"] = _powerio_source_semantics(dn; leadlag_records=leadlag_records)
+    net["_meta"]["powerio_source_semantics"] = _powerio_source_semantics(
+        dn; leadlag_records=leadlag_records, second_coils=second_coils)
     findings === nothing || append!(findings, powerio_findings(net))
     state_findings = _dss_equipment_state_findings(net)
     findings === nothing || append!(findings, state_findings)

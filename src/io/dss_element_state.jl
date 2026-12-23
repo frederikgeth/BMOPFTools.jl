@@ -148,10 +148,14 @@ end
 
 # The records that carry the name of a source element, as `path => (parent,
 # key)`. PowerIO splits a three-phase wye–wye transformer `x` into `x_1`,
-# `x_2` and `x_3`.
-function _dss_named_records(index, e)
+# `x_2` and `x_3`. An open-delta load has a second record, named in
+# `second_coils`.
+function _dss_named_records(index, e, second_coils)
     family = _DSS_STATE_COLLECTIONS[e.collection]
     found = get(index, (family, e.name), [])
+    if family == "load" && haskey(second_coils, e.name)
+        found = vcat(found, get(index, (family, second_coils[e.name]), []))
+    end
     if isempty(found) && family == "transformer"
         found = reduce(vcat, [get(index, (family, "$(e.name)_$k"), []) for k in 1:3])
     end
@@ -169,13 +173,13 @@ function _dss_describes(item, record)
 end
 
 """
-    _exclude_disabled_dss_equipment!(net, dn) -> dn
+    _exclude_disabled_dss_equipment!(net, dn, second_coils) -> dn
 
 Remove the records of disabled OpenDSS elements from the network PowerIO
 emitted, with the buses, terminals and control profiles nothing else uses. Returns the
 source document without those elements, so that later passes do not look for
 them. Runs before any derived record, such as a transformer's core shunt, is
-made.
+made. `second_coils` is the result of [`_split_dss_open_delta_loads!`](@ref).
 
 `net["_meta"]["opendss_equipment_state"]` then holds:
 
@@ -188,7 +192,8 @@ made.
 
 The entry is absent when every element is enabled beyond doubt.
 """
-function _exclude_disabled_dss_equipment!(net::Dict{String,Any}, dn)
+function _exclude_disabled_dss_equipment!(net::Dict{String,Any}, dn,
+                                          second_coils=Dict{String,String}())
     commands = _dss_state_commands(dn)
     elements = _dss_stateful_elements(dn)
     excluded = Dict{String,Any}[]; uncertain = Dict{String,Any}[]
@@ -208,7 +213,7 @@ function _exclude_disabled_dss_equipment!(net::Dict{String,Any}, dn)
 
     claims = Dict{String,Vector{Int}}()
     index = _dss_record_index(net)
-    named = [_dss_named_records(index, e) for e in elements]
+    named = [_dss_named_records(index, e, second_coils) for e in elements]
     for (i, records) in enumerate(named), path in keys(records)
         push!(get!(claims, path, Int[]), i)
     end
