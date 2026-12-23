@@ -330,7 +330,7 @@ of a two-zone network of your own, and it does not run on the tutorial feeder.
 ```julia
 proposal = opf_diagnostic_schema(
     ctx;
-    voltage_bases = Dict("hv" => 6350.0, "delta" => 415 / sqrt(3)),
+    voltage_bases = Dict("hv" => 11e3 / sqrt(3), "delta" => 415 / sqrt(3)),
     power_bases = Dict("hv" => 10e6, "delta" => 1e6),
 ).transformer_scaling
 proposal["proposal_admissible"]
@@ -345,7 +345,9 @@ the ratio of voltage bases that a custom policy must have
 checks the identity ``V_B I_B = S_B`` and records whether explicit current and
 power conversion is required. For directly galvanic regulator interfaces it
 also reports `galvanic_voltage_base_compatible`; a different voltage base makes
-the proposal inadmissible even if the power base is unchanged. For a proposal
+the proposal inadmissible even if the power base is unchanged. Proposed voltage
+bases must also pass the check that a model build applies to them
+(`voltage_base_check_passed`). For a proposal
 that differs from the context, `applied_to_model` stays `false`: this call
 audits a design and never mutates an existing model.
 

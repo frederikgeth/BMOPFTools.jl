@@ -1167,7 +1167,7 @@ end
         local_power_contract = BMOPFTools.opf_transformer_scaling_contract_data(
             context;
             voltage_bases=Dict(
-                "hv" => 6350.0,
+                "hv" => 11000.0 / sqrt(3.0),   # the nameplate ratio, not the source set point
                 "delta" => 415.0 / sqrt(3.0),
                 "lv" => 230.0 / sqrt(3.0),
             ),

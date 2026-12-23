@@ -332,6 +332,8 @@ function BMOPFTools.opf_transformer_scaling_contract_data(
             "power_product_identity_relative_error" => identity_error,
             "nameplate_voltage_ratio_to_from" => nominal_ratio,
             "required_voltage_base_ratio_to_from" => required_ratio,
+            "voltage_base_ratio_compatible" => required_ratio !== nothing &&
+                isapprox(voltage_ratio, required_ratio; rtol=1.0e-10, atol=0.0),
             "requires_explicit_current_conversion" =>
                 !isapprox(current_ratio, 1.0; rtol=1.0e-12, atol=0.0),
             "requires_explicit_power_conversion" =>
@@ -357,14 +359,14 @@ function BMOPFTools.opf_transformer_scaling_contract_data(
                 get(transformer, "bus_to", ""),
                 get(transformer, "v_nom_from", 1.0),
                 get(transformer, "v_nom_to", 1.0),
-                BMOPFTools._winding_factors(winding_context, subtype, id, transformer)...,
+                BMOPFTools._winding_factors(winding_context, subtype, transformer)...,
             )
         end
     end
     for (id, transformer) in get(transformers, "n_winding", Dict())
         windings = BMOPFTools._nw_windings(transformer)
         isempty(windings) && continue
-        factors = BMOPFTools._winding_factors(winding_context, "n_winding", id, transformer)
+        factors = BMOPFTools._winding_factors(winding_context, "n_winding", transformer)
         for winding in 2:length(windings)
             add_interface!(
                 id, "n_winding", windings[1].bus, windings[winding].bus,
@@ -393,8 +395,21 @@ function BMOPFTools.opf_transformer_scaling_contract_data(
     sort!(inconsistent_galvanic_voltage_interfaces)
     galvanic_voltage_compatibility_passed =
         isempty(inconsistent_galvanic_voltage_interfaces)
+    # Proposed voltage bases must pass the check that a build with them applies;
+    # the bases of the model itself have passed it, or come from classic
+    # propagation, which may keep contradictory ratios in a mesh. `ctx.net` is in
+    # units of the current bases, so the check takes the proposal in them too.
+    voltage_base_check_passed = voltage_bases === nothing || complete && try
+        _validate_custom_voltage_bases!(ctx.net, Dict(
+            bus => vbase[bus] / current_voltage_bases[bus] for bus in buses))
+        true
+    catch err
+        err isa ArgumentError || rethrow()
+        false
+    end
     proposal_admissible = complete && isempty(inconsistent_zones) &&
-        identity_passed && galvanic_voltage_compatibility_passed
+        identity_passed && galvanic_voltage_compatibility_passed &&
+        voltage_base_check_passed
     local_power_change = any(record ->
         record["requires_explicit_power_conversion"], interfaces)
     coordinate_change_from_current = complete && any(bus ->
@@ -423,6 +438,7 @@ function BMOPFTools.opf_transformer_scaling_contract_data(
             coordinate_change_from_current && (local_power_change ||
                 !galvanic_voltage_compatibility_passed),
         "power_product_identity_passed" => identity_passed,
+        "voltage_base_check_passed" => voltage_base_check_passed,
         "galvanic_voltage_compatibility_passed" =>
             galvanic_voltage_compatibility_passed,
         "inconsistent_galvanic_voltage_interfaces" =>

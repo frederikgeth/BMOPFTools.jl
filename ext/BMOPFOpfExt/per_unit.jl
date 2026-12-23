@@ -121,7 +121,7 @@ function _validate_custom_voltage_bases!(net, v_base; transformer_ratios::Bool=t
                     v_base, from_bus, to_bus,
                     get(transformer, "v_nom_from", 1.0),
                     get(transformer, "v_nom_to", 1.0),
-                    BMOPFTools._winding_factors(winding_context, subtype, id, transformer)...,
+                    BMOPFTools._winding_factors(winding_context, subtype, transformer)...,
                     "transformer/$subtype $(repr(id))")
             end
         end
@@ -130,7 +130,7 @@ function _validate_custom_voltage_bases!(net, v_base; transformer_ratios::Bool=t
     for (id, transformer) in get(transformers, "n_winding", Dict())
         windings = BMOPFTools._nw_windings(transformer)
         length(windings) < 2 && continue
-        factors = BMOPFTools._winding_factors(winding_context, "n_winding", id, transformer)
+        factors = BMOPFTools._winding_factors(winding_context, "n_winding", transformer)
         for j in 2:length(windings)
             _check_transformer_voltage_bases(
                 v_base, windings[1].bus, windings[j].bus,

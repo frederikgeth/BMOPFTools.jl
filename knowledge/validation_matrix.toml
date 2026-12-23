@@ -593,7 +593,7 @@ test = "test/winding_voltage_base_opendss_tests.jl"
 testsets = ["Voltage bases against the OpenDSS open-circuit ratio"]
 observable = "phase voltage magnitude OpenDSS solves with the loads disabled, over the per-unit voltage base of the bus, on both sides of units with a delta winding, a coil between two phases, or a secondary with one end earthed"
 unit = "1"
-threshold = "within 5e-3 of 1 (NO_LOAD_NOMINAL_RTOL)"
+threshold = "within 5e-3 of 1 (NO_LOAD_NOMINAL_RTOL); of 2 across split-phase legs, whose factor is recorded as undecided"
 origin = "recomputed_live"
 claim = "agrees"
 execution = "ci"
@@ -626,6 +626,14 @@ fixtures = [
   "test/data/transformer_neutral_grounding/single_phase_nwinding_rneut.dss",
   "test/data/SWER/Master.dss",
 ]
+
+[[row.evidence.check]]
+test = "test/winding_voltage_base_opf_tests.jl"
+testsets = ["Bases and a binding voltage limit"]
+observable = "objective, generator power and port prices with a binding voltage limit, in SI, classic and zonal-ampacity coordinates"
+unit = "1"
+threshold = "5e-5 relative (RTOL_BASE_INVARIANCE_AT_LIMIT); 1e-8 (RTOL_BASE_INVARIANCE) with Ipopt's bound_relax_factor at 0"
+fixtures = ["test/data/transformer_neutral_grounding/single_phase_nwinding_rneut.dss"]
 
 # ---------------------------------------------------------------------------
 
