@@ -25,9 +25,9 @@
 #                     others are not at v_nom/√3 to the reference: a
 #                     corner-grounded delta, or a coil with one end earthed
 #                     (`_earthed_phase_zones`)
-#   series_winding    the unit has another two-terminal winding on the same bus,
-#                     as in a zig-zag leg, so the coil carries part of a phase
-#                     voltage
+#   series_winding    the unit has two two-terminal windings on the bus, not both
+#                     to a return, as in a zig-zag leg: each carries part of a
+#                     phase voltage (`_series_buses`)
 #   unresolved_roles  a terminal has no single role, or the bus is malformed
 #   inferred_roles    the case declares no `terminal_conventions`, and a label
 #                     that is not a, b, c or 1, 2, 3 would count as a phase: it
@@ -210,16 +210,24 @@ function _phase_to_phase_factor(ctx::_WindingContext, bus, terminals; rated=fals
     z in ctx.earthed_zones ? (k=1.0, reason="earthed_phase") : (k=sqrt(3.0), reason=nothing)
 end
 
-# Factor of one two-terminal coil. `in_series` marks a unit that has another
-# two-terminal winding on the same bus.
+# Buses on which windings of one `n_winding` unit are in series: it has more than
+# one two-terminal winding there, and one of them does not end at a return. Two
+# windings that do are the halves of a split-phase secondary.
+function _series_buses(ctx::_WindingContext, windings)
+    coils = [w for w in windings if length(w.terminal_map) == 2]
+    is_return(t) = ctx.roles !== nothing && (string(t) in ctx.roles.neutral || string(t) in ctx.roles.earth)
+    Set(w.bus for w in coils if !any(is_return, w.terminal_map) && count(v -> v.bus == w.bus, coils) > 1)
+end
+
+# Factor of one two-terminal coil.
 function _coil_factor(ctx::_WindingContext, bus, terminals; in_series=false)::_WindingFactor
     evidence = _device_index_context(ctx.net, "transformer", "",
         Dict{String,Any}("bus" => bus, "terminal_map" => terminals); roles=ctx.roles).evidence
     # An earth terminal is a return here, not an unsupported conductor.
     evidence["reason"] in (nothing, "unsupported_earth_conductor") ||
         return (k=1.0, reason="unresolved_roles")
-    evidence["resolved_roles"] == ["phase", "phase"] || return (k=1.0, reason=nothing)
     in_series && return (k=1.0, reason="series_winding")
+    evidence["resolved_roles"] == ["phase", "phase"] || return (k=1.0, reason=nothing)
     _phase_to_phase_factor(ctx, bus, _labels(terminals))
 end
 
@@ -228,9 +236,9 @@ function _winding_factors(ctx::_WindingContext, subtype, xfmr)::Vector{_WindingF
     line_to_neutral = (k=1.0, reason=nothing)
     if subtype == "n_winding"
         ws = _nw_windings(xfmr)
+        series = _series_buses(ctx, ws)
         return _WindingFactor[length(w.terminal_map) == 2 ?
-            _coil_factor(ctx, w.bus, w.terminal_map;
-                         in_series=count(v -> v.bus == w.bus && length(v.terminal_map) == 2, ws) > 1) :
+            _coil_factor(ctx, w.bus, w.terminal_map; in_series=w.bus in series) :
             w.connection == "DELTA" ? _phase_to_phase_factor(ctx, w.bus, _labels(w.terminal_map)) : line_to_neutral
             for w in ws]
     end
