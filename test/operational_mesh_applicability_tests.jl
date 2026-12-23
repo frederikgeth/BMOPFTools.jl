@@ -106,6 +106,7 @@ end
             @test row["utilisation_pct"] ≈ 110.0 rtol=RTOL_IDENTITY
             @test row["downstream_sides"] == [side]
             @test row["downstream_buses"] == ["lv"]
+            @test row["source_kinds"] == ["voltage_source"]
             detail = only(warnings).detail
             @test detail["utilisation_pct"] ≈ 110.0 rtol=RTOL_IDENTITY
             @test detail["downstream_sides"] == [side]
@@ -143,6 +144,68 @@ end
         row, warnings = _ds_run(net)
         @test row["utilisation_pct"] ≈ 110.0 rtol=RTOL_IDENTITY
         @test only(warnings).detail["downstream_generation_capacity_w"] ≈ 90.0 rtol=RTOL_IDENTITY
+    end
+
+    @testset "supplying units orient a part without a voltage source" begin
+        # The OPF accepts an island fed by a unit whose power can move. `pinned`
+        # has equal lower and upper limits, so it supplies only if grid-forming.
+        free = Dict{String,Any}("bus" => "src", "p_max" => [500.0])
+        pinned = Dict{String,Any}("bus" => "src", "p_min" => [500.0], "p_max" => [500.0],
+            "q_min" => [0.0], "q_max" => [0.0])
+        forming = merge(pinned, Dict{String,Any}("grid_forming" => true))
+        function island(family, unit)
+            net = _ds_feeder(); empty!(net["voltage_source"])
+            net[family] = Dict{String,Any}("u" => deepcopy(unit))
+            net
+        end
+        for (family, unit) in (("generator", free), ("ibr", free), ("ibr", forming)),
+                orient! in (identity, _ds_reverse!)
+            row, warnings = _ds_run(orient!(island(family, unit)))
+            @test row["utilisation_pct"] ≈ 110.0 rtol=RTOL_IDENTITY
+            @test row["source_kinds"] == [family]
+            @test row["downstream_buses"] == ["lv"]
+            @test only(warnings).detail["source_kinds"] == [family]
+        end
+        for unit in (pinned, merge(free, Dict{String,Any}("p_min" => ["x"])))
+            _ds_indeterminate(island("generator", unit), "no_source")
+        end
+        # Supplying units on both sides: no side is known to be downstream.
+        both = island("generator", free)
+        both["ibr"] = Dict{String,Any}("pv" => Dict{String,Any}("bus" => "end", "p_max" => [50.0]))
+        _ds_indeterminate(both, "multiple_sources")
+        # A voltage source elsewhere in the same part takes precedence over them.
+        both["voltage_source"]["s"] = _ds_source("mv")
+        row, _ = _ds_run(both)
+        @test row["source_kinds"] == ["voltage_source"]
+        @test row["utilisation_pct"] ≈ 110.0 rtol=RTOL_IDENTITY
+        # A voltage source in another, disconnected part does not.
+        apart = island("generator", free)
+        apart["bus"]["far"] = _ds_bus(); apart["voltage_source"]["s"] = _ds_source("far")
+        @test first(_ds_run(apart))["source_kinds"] == ["generator"]
+    end
+
+    @testset "assessment ledger counts estimates and reasons" begin
+        function entry(net)
+            ledger = BMOPFTools._assessment_coverage(
+                Dict{Symbol,Any}(:operational => operational_analysis(net, Finding[])))
+            only(filter(c -> c["check"] == "nominal_transformer_demand", ledger["checks"]))
+        end
+        # t1 is radial; t2 and t3 are parallel units to a further bus.
+        net = _ds_feeder()
+        net["bus"]["x"] = _ds_bus()
+        units = net["transformer"]["single_phase"]
+        for id in ("t2", "t3")
+            units[id] = merge(units["t1"], Dict{String,Any}("bus_to" => "x"))
+        end
+        e = entry(net)
+        @test e["n_entities"] == 3
+        @test e["status_counts"]["assessed"] == 1
+        @test e["status_counts"]["indeterminate"] == 2
+        @test e["reason_counts"] == Dict("parallel_path" => 2)
+        @test e["status"] == "indeterminate"
+        @test entry(_ds_feeder())["status"] == "assessed"
+        empty!(net["transformer"])
+        @test entry(net)["status"] == "inapplicable"
     end
 
     @testset "indeterminate cases" begin
