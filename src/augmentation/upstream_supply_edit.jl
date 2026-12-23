@@ -47,7 +47,8 @@ old bus's line-to-line voltage (√3 times the source's mean phase magnitude);
 otherwise the source is skipped (`no_matching_unit`, `voltage_base_mismatch`).
 The unit's clock number is recorded but not reproduced: with the terminal
 maps this edit writes, the secondary of the BMOPF `delta_wye` model lags by 30°
-(see the delta–wye specification). The
+for a source whose angles are positive sequence in `terminal_map` order, and
+leads by 30° for a negative-sequence one (see the delta–wye specification). The
 transformer's star point is the old bus's neutral.
 
 Voltage, angle and tap
@@ -55,8 +56,8 @@ Voltage, angle and tap
 The source moves to the new bus with phase magnitude
 `v_setpoint_pu·v_upstream/√3`; its bounds and cost move with it (reported by
 `W.SCENARIO.SOURCE_BOUNDS_REFERRED`). With `preserve_angles = true` its angles
-are the old angles plus 30°, so the secondary phase angles match the old
-source's at no load.
+are the old angles plus 30°, so the secondary phase angles of a
+positive-sequence source match the old source's at no load.
 
 - `tap = :calibrate` (default) chooses the tap on the delta winding so that
   the ideal no-load ratio returns the old setpoint. The edited case then
