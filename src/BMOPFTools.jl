@@ -998,9 +998,67 @@ need `n_eff = 1/a`; **Type A** (series winding on the regulated side) is the
 reciprocal connection, `n_eff = a`. See `_add_autotransformer!`.
 """
 function _autotransformer_neff(a::Real, regulator_type::AbstractString)::Float64
+    _tap_value_is_valid(a) || throw(ArgumentError(
+        "regulator tap_ratio must be a positive finite number with a finite " *
+        "reciprocal, got $(repr(a))."))
     af = Float64(a)
-    iszero(af) && return 1.0
     uppercase(strip(regulator_type)) == "A" ? af : 1.0 / af
+end
+
+# A tap divides one side's voltage relation and multiplies the other, so both it
+# and its reciprocal must be finite. Zero, a negative value, NaN and Inf define
+# no transformer; none of them is replaced by a nominal tap.
+_tap_value_is_valid(v) = v isa Real && !(v isa Bool) && isfinite(v) && v > 0 &&
+    isfinite(Float64(v)) && isfinite(inv(Float64(v)))
+
+"""
+    _xfmr_tap_value_issues(subtype, xfmr) -> Vector{NamedTuple}
+
+The stored tap values (`tap`, or `tap_ratio` on a regulator) of `xfmr` that
+define no turns ratio, each as `(field, regulator, value, reason)`. `reason` is
+`:invalid_value` for an entry that is not a positive finite number with a finite
+reciprocal, and `:malformed` for an open-delta vector with other than one or two
+entries or a vector on any other subtype. An absent field is valid and means 1;
+on an open-delta unit a number applies to both regulators (`_odr_entry`).
+
+The rule holds whether or not the tap is free, since a power flow, which drops
+the tap bounds, builds the same record at its stored tap. Validation
+(`E.DOM.XFMR_TAP_INVALID`), the OPF build and the regulator admittance
+(`_ybus_regulator_ratios`) all read this.
+"""
+function _xfmr_tap_value_issues(subtype::AbstractString, xfmr)
+    out = NamedTuple{(:field, :regulator, :value, :reason),
+                     Tuple{String,Union{Int,Nothing},Any,Symbol}}[]
+    xfmr isa AbstractDict || return out
+    field = subtype in ("single_phase", "center_tap", "wye_delta", "delta_wye") ? "tap" :
+        subtype in ("single_phase_autotransformer", "open_delta_regulator") ? "tap_ratio" :
+        return out
+    haskey(xfmr, field) || return out
+    v = xfmr[field]
+    if subtype == "open_delta_regulator" && v isa AbstractVector
+        length(v) in (1, 2) ||
+            return push!(out, (field=field, regulator=nothing, value=v, reason=:malformed))
+        for (k, a) in enumerate(v)
+            _tap_value_is_valid(a) ||
+                push!(out, (field=field, regulator=k, value=a, reason=:invalid_value))
+        end
+    elseif v isa AbstractVector
+        push!(out, (field=field, regulator=nothing, value=v, reason=:malformed))
+    elseif !_tap_value_is_valid(v)
+        push!(out, (field=field, regulator=nothing, value=v, reason=:invalid_value))
+    end
+    out
+end
+
+function _xfmr_tap_value_message(tid, subtype, issue)
+    which = issue.regulator === nothing ? "" : " (regulator $(issue.regulator))"
+    what = issue.reason === :malformed ?
+        "has the wrong shape: an open_delta_regulator takes one or two entries, " *
+        "every other subtype a single number" :
+        "does not define a turns ratio: a tap must be positive and finite, with a " *
+        "finite reciprocal"
+    "Transformer '$tid' ($subtype)$which: $(issue.field) = $(repr(issue.value)) " *
+    "$what. Give the tap, or omit the field for the nominal tap 1."
 end
 
 """
@@ -1030,8 +1088,17 @@ end
 # EFFECTIVE from→to ratio coefficient the winding constraints multiply (N for the
 # single_phase form, n_eff otherwise), so the constraints stay degree-2.
 
-"Fixed dimensionless tap multiplier for an ordinary transformer (`tap`, default 1.0)."
-_xfmr_tap_mult(xfmr::Dict{String,Any})::Float64 = Float64(get(xfmr, "tap", 1.0))
+"""
+Fixed dimensionless tap multiplier for an ordinary transformer (`tap`, default
+1.0). A `tap` that defines no turns ratio is refused (`_tap_value_is_valid`).
+"""
+function _xfmr_tap_mult(xfmr::Dict{String,Any})::Float64
+    t = get(xfmr, "tap", 1.0)
+    _tap_value_is_valid(t) || throw(ArgumentError(
+        "transformer $(_ybus_xfmr_name(xfmr)): tap must be a positive finite " *
+        "number with a finite reciprocal, got $(repr(t))."))
+    Float64(t)
+end
 
 """
     _yd_coil_ratio(subtype, N) -> Float64
@@ -1064,6 +1131,16 @@ function _xfmr_ratio_coeff_fn(subtype::AbstractString, N0::Float64)
     return t -> N0 * t                                          # single_phase: N
 end
 
+# The build refuses any other range (`_xfmr_tap_bound_issues`) and names the unit.
+_tap_range_is_valid(lo, hi) = _tap_value_is_valid(lo) && _tap_value_is_valid(hi) && lo <= hi
+
+# Start value of a free tap inside its bounds. Validation reads the bounds of
+# records it has not accepted yet, so an invalid stored tap (reported by
+# `_xfmr_tap_value_issues`, refused by the build) starts from the nominal 1 here
+# instead of throwing.
+_tap_start(stored, lo, hi) =
+    clamp(_tap_value_is_valid(stored) ? Float64(stored) : 1.0, lo, hi)
+
 """
     _xfmr_ratio_coeff_bounds(subtype, xfmr) -> Union{Nothing,NTuple{3,Float64}}
 
@@ -1077,17 +1154,17 @@ function _xfmr_ratio_coeff_bounds(subtype::AbstractString, xfmr::Dict{String,Any
     if subtype in ("single_phase", "center_tap", "wye_delta", "delta_wye")
         (haskey(xfmr, "tap_min") && haskey(xfmr, "tap_max")) || return nothing
         tlo = Float64(xfmr["tap_min"]); thi = Float64(xfmr["tap_max"])
-        0 < tlo <= thi || return nothing
-        tstart = clamp(_xfmr_tap_mult(xfmr), tlo, thi)
+        _tap_range_is_valid(tlo, thi) || return nothing
+        tstart = _tap_start(get(xfmr, "tap", 1.0), tlo, thi)
         coeff  = _xfmr_ratio_coeff_fn(subtype, _xfmr_turns_ratio(xfmr))
         c1 = coeff(tlo); c2 = coeff(thi)
         return (min(c1, c2), max(c1, c2), coeff(tstart))
     elseif subtype == "single_phase_autotransformer"
         (haskey(xfmr, "tap_ratio_min") && haskey(xfmr, "tap_ratio_max")) || return nothing
         alo = Float64(xfmr["tap_ratio_min"]); ahi = Float64(xfmr["tap_ratio_max"])
-        0 < alo <= ahi || return nothing
+        _tap_range_is_valid(alo, ahi) || return nothing
         rt = string(get(xfmr, "regulator_type", "B"))
-        astart = clamp(Float64(get(xfmr, "tap_ratio", 1.0)), alo, ahi)
+        astart = _tap_start(get(xfmr, "tap_ratio", 1.0), alo, ahi)
         c1 = _autotransformer_neff(alo, rt); c2 = _autotransformer_neff(ahi, rt)
         return (min(c1, c2), max(c1, c2), _autotransformer_neff(astart, rt))
     end
@@ -1105,10 +1182,10 @@ function _odr_ratio_coeff_bounds(xfmr::Dict{String,Any}, k::Int)
     mn = _odr_entry(get(xfmr, "tap_ratio_min", nothing), k, nothing)
     mx = _odr_entry(get(xfmr, "tap_ratio_max", nothing), k, nothing)
     mn isa Real && mx isa Real || return nothing
-    alo = Float64(mn); ahi = Float64(mx); 0 < alo <= ahi || return nothing
-    a0 = Float64(_odr_entry(get(xfmr, "tap_ratio", nothing), k, 1.0))
+    alo = Float64(mn); ahi = Float64(mx); _tap_range_is_valid(alo, ahi) || return nothing
+    a0 = _odr_entry(get(xfmr, "tap_ratio", nothing), k, 1.0)
     rt = string(get(xfmr, "regulator_type", "B"))
-    astart = clamp(a0, alo, ahi)
+    astart = _tap_start(a0, alo, ahi)
     c1 = _autotransformer_neff(alo, rt); c2 = _autotransformer_neff(ahi, rt)
     return (min(c1, c2), max(c1, c2), _autotransformer_neff(astart, rt))
 end
@@ -1139,8 +1216,9 @@ open-delta regulator and `nothing` otherwise. Reasons:
 - `:inverted`: the lower bound exceeds the upper;
 - `:nonpositive`: a bound is zero or negative (a free tap could reach zero,
   where a wye–delta ratio `1/tap` is undefined, or change sign);
-- `:malformed`: a bound that is not a finite real number, or an open-delta
-  bound vector with other than one or two entries.
+- `:malformed`: a bound that is not a finite real number or has no finite
+  reciprocal (`_tap_value_is_valid`, the rule of the stored tap), or an
+  open-delta bound vector with other than one or two entries.
 
 Equal positive bounds are valid and fix the tap at that value. Validation
 (`E.DOM.XFMR_TAP_BOUNDS_INVALID`) and the OPF build both read this.
@@ -1164,6 +1242,8 @@ function _xfmr_tap_bound_issues(subtype::AbstractString, xfmr)
             :malformed
         elseif l <= 0 || h <= 0
             :nonpositive
+        elseif !(_tap_value_is_valid(l) && _tap_value_is_valid(h))
+            :malformed      # positive, but its reciprocal or its Float64 overflows
         elseif l > h
             :inverted
         else
@@ -1193,7 +1273,7 @@ function _xfmr_tap_bound_message(tid, subtype, issue)
     what = Dict(:one_sided => "only one bound is given",
                 :inverted => "the lower bound exceeds the upper",
                 :nonpositive => "a bound is not positive",
-                :malformed => "a bound is not a finite number, or an open-delta bound vector has other than one or two entries")[issue.reason]
+                :malformed => "a bound is not a finite number with a finite reciprocal, or an open-delta bound vector has other than one or two entries")[issue.reason]
     "Transformer '$tid' ($subtype)$which: tap bounds min=$(issue.tap_min), " *
     "max=$(issue.tap_max) do not form a valid range: $what. Give both bounds, " *
     "positive and ordered (equal bounds fix the tap at that value), or neither " *
