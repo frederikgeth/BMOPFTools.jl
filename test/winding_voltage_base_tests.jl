@@ -189,8 +189,10 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
             net["bus"]["l"] = _wv_bus("a", "b", "n")
             context = BMOPFTools._WindingContext(net)
             unit = net["transformer"]["single_phase"]["t"]
-            @test [f.reason for f in BMOPFTools._winding_factors(context, "single_phase", unit)] ==
-                [nothing, earthed ? "earthed_phase" : nothing]
+            unit["terminal_map_from"] = ["a", "b"]
+            primary, secondary_coil = BMOPFTools._winding_factors(context, "single_phase", unit)
+            @test primary == (k=sqrt(3.0), reason=nothing)
+            @test secondary_coil.reason == (earthed ? "earthed_phase" : nothing)
         end
         # An earth-return service on the zone does not hide the corner, and
         # grounding conductors that nothing uses earths no phase.
