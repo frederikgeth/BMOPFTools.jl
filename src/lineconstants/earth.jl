@@ -9,7 +9,7 @@
 #                     at power frequency). The 50/60 Hz industry default.
 #   full_carson     — Carson's series truncated after second order in k = a·S,
 #                     despite the name. Against numerical integration of
-#                     Carson's integral the earth correction is within 0.03 % at
+#                     Carson's integral the earth correction is within 0.03 % in magnitude at
 #                     k = 0.25, where W.DOM.GEOM_CARSON_VALIDITY starts, and
 #                     within 0.4 % at k = 0.5.
 #   deri            — complex-depth image plane at p = √(ρ/(jωμ₀))

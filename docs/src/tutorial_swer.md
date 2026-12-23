@@ -269,8 +269,8 @@ println("LIGHT load + 55 kW PV  lv_1 = ", round(v_pv_nc, digits=1),
 A fixed shunt reactor sized to cure the light-load PV overvoltage *absorbs reactive
 power all the time*, so at peak demand it **deepens** the undervoltage and pushes
 the isolating transformer past its 150 kVA rating. The North Jericho study
-proposes controllable reactors in place of fixed ones for the same reason:
-voltage regulation sets the capacity of a SWER line.
+identifies voltage regulation as what sets the capacity of a SWER line, and
+proposes controllable reactors in place of fixed ones.
 
 ```@example swer
 v_peak_fr, r_peak_fr = Vpf(add_reactor!(scale(16.0), 120.0))

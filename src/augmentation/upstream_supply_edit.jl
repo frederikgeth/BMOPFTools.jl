@@ -45,8 +45,9 @@ Give exactly one of:
 The unit must offer the ratio `v_upstream` to a secondary within 15 % of the
 old bus's line-to-line voltage (√3 times the source's mean phase magnitude);
 otherwise the source is skipped (`no_matching_unit`, `voltage_base_mismatch`).
-The unit's clock number is recorded but not reproduced: the BMOPF `delta_wye`
-model makes the secondary lag by 30° (see the delta–wye specification). The
+The unit's clock number is recorded but not reproduced: with the terminal
+maps this edit writes, the secondary of the BMOPF `delta_wye` model lags by 30°
+(see the delta–wye specification). The
 transformer's star point is the old bus's neutral.
 
 Voltage, angle and tap

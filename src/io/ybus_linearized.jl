@@ -24,7 +24,8 @@
 # point `v0` (the load-as-admittance seed for state estimation); then
 # `i_comp ≡ 0`.
 #
-# Neither mode reproduces the system Y of OpenDSS. OpenDSS puts the admittance of
+# Neither mode reproduces the system Y of OpenDSS in general; they coincide when
+# every load is constant-impedance. OpenDSS puts the admittance of
 # every load at its nominal voltage, `conj(S_nom)/Vnom²`, into Y whatever the load
 # model, does not refresh it with the solved voltage, and corrects the
 # difference with compensation currents.
@@ -226,8 +227,9 @@ Assemble the passive Ybus with the load elements folded in.
   operating point `v0` (required); `i_comp ≡ 0`. This is the
   load-as-admittance seed for state estimation.
 
-Neither mode reproduces OpenDSS's system Y, which holds every load at its
-nominal-voltage admittance `conj(S_nom)/Vnom²` whatever the load model.
+In general neither mode reproduces OpenDSS's system Y, which holds every load at
+its nominal-voltage admittance `conj(S_nom)/Vnom²` whatever the load model. They
+coincide when every load is constant-impedance.
 
 `v0`, if given, is a `Dict{Tuple{String,String},<:Number}` of node-to-earth
 complex voltages (e.g. from `solve_pf`, a solved OPF, or OpenDSS); it sets the

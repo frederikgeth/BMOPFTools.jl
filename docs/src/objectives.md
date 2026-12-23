@@ -75,8 +75,8 @@ Anything not on this list you can build yourself from
 They are different objectives and they do not have the same optimum.
 
 Voltage unbalance is what a *standard* limits. EN 50160:2010 requires 95 % of
-the week's 10-minute mean voltage unbalance factors to be within 2%, and IEC 61000-2-2:2002+A1:2017+A2:2018 gives the
-compatibility level; both define it as the **ratio** `|V₂|/|V₁|`.
+the week's 10-minute mean voltage unbalance factors to be within 2%, and
+IEC 61000-2-2:2002+A1:2017+A2:2018 gives the compatibility level; both define it as the **ratio** `|V₂|/|V₁|`.
 
 Declare that with the bus field **`vuf_max`** (dimensionless: `0.02` = 2%),
 which is enforced as the exact ratio, `|V₂| ≤ u·|V₁|`. `vneg_max` bounds `|V₂|`
@@ -86,8 +86,8 @@ fixed at nominal — a reasonable approximation, but an approximation.
 A standard's limit is also a *temporal* compliance criterion, as the EN 50160
 wording shows. A snapshot OPF constrains one instant, so satisfying `vuf_max` is
 neither necessary for compliance, since 5 % of the means may exceed the limit,
-nor sufficient to demonstrate it. Use `vuf_max` as a design proxy; holding it in
-every period of a study is stricter than the standard's percentile.
+nor sufficient to demonstrate it. Use `vuf_max` as a design proxy: a limit on every
+instant studied, where the standard limits a percentile of averages.
 
 Two other definitions use voltage magnitudes only, with no phase angles. The
 line voltage unbalance rate (LVUR, from NEMA MG 1) is the largest deviation of

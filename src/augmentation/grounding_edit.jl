@@ -18,10 +18,12 @@ Where
 - `template` — a placement template:
   `:load_buses` (every bus that hosts a load: a multiple-earthed-neutral
   study template), `:leaf_buses` (feeder ends: buses with one
-  incident branch, so two parallel feeds are not a leaf), or `:transformer_secondaries` (the non-source side of every
-  two-bus transformer: the neutral earthed at the supply
-  only). A template places neutral earths; it does not set the protective-earthing
-  system (TN, TT, IT), which the data model does not represent.
+  incident branch, so two parallel feeds are not a leaf), or
+  `:transformer_secondaries` (the non-source side of every two-bus
+  transformer: a neutral earth at the supply; earths that exist elsewhere
+  stay). A template places neutral earths; it does not set the
+  protective-earthing system (TN, TT, IT), which the data model does not
+  represent.
 - `every = n` keeps every n-th **eligible** template candidate, in
   breadth-first order from the voltage sources (ties broken by bus id); the
   others are reported as `thinned`. A bus this edit already grounded still

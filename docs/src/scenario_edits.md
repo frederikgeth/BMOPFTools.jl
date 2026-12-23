@@ -294,8 +294,8 @@ The edit adds assumptions as well as physics. A reference unit is a plausible
 unit of its region, not the installed one, and the upstream voltage is an
 assumption too. When the busbar voltage is known from measurement, a pinned
 source at that voltage can be the better boundary condition. The edit
-records the clock number of a reference unit but does not reproduce it: the
-`delta_wye` model always makes the secondary lag by 30°, which matters only
+records the clock number of a reference unit but does not reproduce it: with
+the terminal maps it writes, the secondary lags by 30°, which matters only
 when the upstream bus has other sources.
 
 The [upstream-supply tutorial](@ref tutorial-upstream-supply) compares the

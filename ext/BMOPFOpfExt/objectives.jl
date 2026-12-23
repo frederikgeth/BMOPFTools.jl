@@ -1319,7 +1319,7 @@ The voltage base cancels in the ratio, so this term is identical in
     fixed at nominal.
 
     Note also that a standard's limit is a TEMPORAL compliance criterion
-    (EN 50160:2010 assesses 95 % of the 10-minute means over a week); a snapshot OPF
+    (EN 50160:2010 requires 95 % of a week's 10-minute means to comply); a snapshot OPF
     constrains one instant and does not by itself demonstrate compliance.
 """
 function BMOPFTools.opf_vuf_term(ctx::OpfContext, buses;
