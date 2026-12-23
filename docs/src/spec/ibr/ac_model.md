@@ -232,8 +232,8 @@ active powers are tied by its net balance:
 
 The individual $P_{r,k}$ then need not have one sign: the converter can take
 active power from one phase and return it on another. With both bounds zero,
-which is the default and the case of a STATCOM, the sum is an equality and the
-device exchanges no net active power with the network. That is a **lossless**
+as the OPF reads absent bounds and as augmentation sets them for a STATCOM,
+the sum is an equality and the device exchanges no net active power with the network. That is a **lossless**
 model of steady-state transfer between phases: a physical converter draws a
 small net active power to cover its losses, which a negative
 $\textcolor{red}{P^{\text{dc},\min}_{r}}$ admits.

@@ -1566,7 +1566,7 @@ threshold = "2e-7 scaled absolute with 2e-8 relative on currents; 1e-10 on the s
 
 [[row.evidence]]
 kind = "closed_form"
-note = "The intersection of the power-factor line with a reactive bound, on a single bus."
+note = "The intersection of the power-factor line with a reactive bound, on a single bus. The net DC-link power of a coupled battery at its charge and discharge limits, on a single bus at a fixed voltage, for one period and for two periods joined by an energy balance."
 
 [[row.evidence.check]]
 test = "test/ibr_reactive_limits_tests.jl"
@@ -1577,6 +1577,16 @@ testsets = [
 observable = "coil power and current"
 unit = "VA, A"
 threshold = "1e-3 VA and 1e-5 A absolute"
+
+[[row.evidence.check]]
+test = "test/ibr_dc_link_storage_opf_tests.jl"
+testsets = [
+  "DC-link default — a battery charges at a negative price",
+  "DC-link default — charge and discharge over two periods",
+]
+observable = "net active power over the coils, stored energy, objective"
+unit = "W, Wh, currency"
+threshold = "1e-6 relative or, for net power in one period and stored energy, 1e-2 W or Wh absolute, whichever is larger"
 
 [[row.evidence]]
 kind = "opendss"
