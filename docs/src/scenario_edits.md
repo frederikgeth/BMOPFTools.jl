@@ -27,7 +27,7 @@ that is the point of the study.
 | How much demand does a lower substation voltage save (CVR)? How much PV fits before voltages rise too far? | [`SourceVoltageEdit`](@ref), with [`LoadLawEdit`](@ref) for the load response |
 | How sensitive is my result to the load model? | [`LoadLawEdit`](@ref) |
 | How much depends on loads being phase-to-neutral rather than phase-to-phase? | [`DeltaLoadEdit`](@ref) |
-| How do TT and multiple-earthed-neutral earthing compare? | [`GroundingEdit`](@ref) |
+| How do a neutral earthed only at the supply and a multiple-earthed neutral compare? | [`GroundingEdit`](@ref) |
 | What spread of unbalance and neutral current do unknown customer phases cause? | [`ServicePhaseEdit`](@ref), swept over seeds |
 | Does my conclusion depend on which plausible transformer unit is installed? | [`TransformerSnapEdit`](@ref), with the lowest- and highest-impedance units |
 | How much does the grid behind the source (its fault level) change voltages and unbalance? | [`SourceImpedanceEdit`](@ref) |
@@ -254,7 +254,8 @@ used to hold at 0 V.
 
 By default the edit keeps the original case as its no-load limit, up to
 the magnetizing current's drop across the leakage impedance. The source's
-angles are advanced by 30° to compensate the delta–wye phase shift, and the
+angles are advanced by 30° to compensate the delta–wye phase shift of a
+positive-sequence source, and the
 tap is calibrated so that the ideal no-load ratio returns the old setpoint
 (its balanced mean, if the setpoint was unbalanced). Under load, the busbar voltage is then a result of the
 transformer drop. `tap = :free` makes the tap an OPF decision in the unit's
@@ -294,9 +295,11 @@ The edit adds assumptions as well as physics. A reference unit is a plausible
 unit of its region, not the installed one, and the upstream voltage is an
 assumption too. When the busbar voltage is known from measurement, a pinned
 source at that voltage can be the better boundary condition. The edit
-records the clock number of a reference unit but does not reproduce it: the
-`delta_wye` model always makes the secondary lag by 30°, which matters only
-when the upstream bus has other sources.
+records the clock number of a reference unit but does not reproduce it: with
+the terminal maps it writes, the secondary lags by 30° for a source whose
+angles are positive sequence in `terminal_map` order, and leads by 30° for a
+negative-sequence one. This matters only when the upstream bus has other
+sources.
 
 The [upstream-supply tutorial](@ref tutorial-upstream-supply) compares the
 pinned busbar with the supplied feeder on PV hosting capacity, unbalance,
@@ -508,16 +511,21 @@ Two consequences to expect:
 In four-wire networks the earthing arrangement shapes neutral voltages,
 neutral and earth currents, losses and therefore OPF results
 ([refs. 6–7](@ref scenario-refs)). Many feeders' earthing is only partly known, so
-comparing arrangements is a common study. Three arrangements recur (IEC
-60364-1 defines the system types):
+comparing arrangements is a common study. Three arrangements of the neutral
+recur:
 
-- **TT.** Only the supply transformer's neutral is earthed. Customers have
-  their own earth electrodes, which are not connected to the neutral.
-- **TN-C-S / PME.** The neutral is also earthed at customer installations.
-  Australia and New Zealand call this the *multiple earthed neutral* (MEN)
-  system (AS/NZS 3000). The many earth paths hold the neutral close to earth
-  potential.
+- **Earthed at the supply only.** The supply transformer's neutral is the
+  only earthed point of the neutral. TT and TN-S systems have this in common.
+- **Multiple earthed.** The neutral is also earthed downstream, for example
+  at customer installations, as in the *multiple earthed neutral* (MEN)
+  system of Australia and New Zealand (AS/NZS 3000). The many earth paths
+  hold the neutral close to earth potential.
 - **Isolated.** No earth path at all. This is outside what an edit can add.
+
+These describe where the neutral is earthed, not the protective-earthing
+system (TN-S, TN-C-S, TT or IT, defined in IEC 60364-1). That depends on how
+the exposed conductive parts of installations are earthed, which the data
+model does not represent, so it cannot tell TT from TN-S (PSK-000002).
 
 [`GroundingEdit`](@ref) adds earth connections to bus neutrals so that such
 arrangements can be compared on the same feeder:
@@ -527,6 +535,10 @@ tt,  _ = apply_scenario(net, GroundingEdit(template = :transformer_secondaries, 
 men, _ = apply_scenario(net, GroundingEdit(template = :load_buses, impedance = 10.0,
     assumptions = ["MEN earthing at every customer point, 10 Ω electrode"]))
 ```
+
+The result named `tt` has a neutral earth added at the supply transformer, and
+would represent a TN-S system equally well; `men` has one added at every
+customer point. Earths already in the case stay in both.
 
 - **Where.** Explicit `bus_ids`, or a `template`: `:load_buses` (every
   customer point), `:leaf_buses` (feeder ends: one incident branch, never a

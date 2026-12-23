@@ -2566,6 +2566,42 @@ opendss = "Per-unit and SI solves share any error in the model itself, so agreem
 [row.not_applicable]
 empirical = "Per-unit scaling is a change of variables, with no measured counterpart."
 
+[[row]]
+id = "loss_objective"
+component = "Loss objective (opf_loss_term), standalone shunts included"
+
+[[row.evidence]]
+kind = "closed_form"
+note = "A source, one resistive line and a conductance to earth, whose whole loss is V²/(R + 1/G); and a load supplied either through that line or by a generator that returns through an earth electrode, whose optimal split is a one-dimensional minimization of R·I² + Rₑ·Iₑ² written from the circuit equations."
+
+[[row.evidence.check]]
+test = "test/loss_objective_tests.jl"
+testsets = ["loss objective — source, line and earth conductance in closed form"]
+observable = "objective, line loss and shunt dissipation, in SI and per unit, with and without objective scaling"
+unit = "W"
+threshold = "1e-6 relative"
+
+[[row.evidence.check]]
+test = "test/loss_objective_tests.jl"
+testsets = ["loss objective — earth-electrode current is no longer free"]
+observable = "optimal objective and electrode current, for one period and for the energy lost over two"
+unit = "W, A, Wh"
+threshold = "1e-6 relative on the objective; 1e-4 relative on the current"
+
+[[row.evidence]]
+kind = "equation"
+note = "Conservation: the objective against injected power less the power drawn by loads. Re(Vᴴ Y V) on the solved voltages for a coupled shunt with a non-symmetric susceptance."
+
+[[row.evidence.check]]
+test = "test/loss_objective_tests.jl"
+testsets = [
+  "loss objective — the whole admittance matrix, and what adds nothing",
+  "loss objective — equals injected minus drawn power on repository cases",
+]
+observable = "total loss, and the shunt part of it"
+unit = "W"
+threshold = "1e-6 relative; on the repository cases 0.01 W absolute or 1e-6 relative, whichever is larger"
+
 # ---------------------------------------------------------------------------
 
 [[row]]
