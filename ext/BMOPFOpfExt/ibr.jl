@@ -443,6 +443,8 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
                     "IBR '$inv_id': $field has $(length(values)) entries but the " *
                     "device has $ncoils coil(s); supply one entry per coil."))
             end
+            _check_s_max_shape("IBR '$inv_id'", get(inv, "s_max", nothing), ncoils, "coil";
+                               empty_is_absent=true)
         end
         p_min_model = coefficient === nothing ? p_min : Any[
             coefficient(:limit, :ibr, inv_id, :p_min, i, value)

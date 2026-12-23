@@ -47,6 +47,10 @@ With `terminal_map = ["n","c","a"]` it has two, for `c` and `a`.
 | IBR `THREE_LEG` | same | cyclic coil; a neutral is forbidden |
 | IBR, any | `p_avail` | the device (a scalar total, not a per-phase array) |
 
+The OPF refuses a nonempty power array of any other length, and a scalar where
+more than one coil exists. Neither is padded or broadcast. An empty array means
+that no limits are given.
+
 Current limits `i_max` follow the conductors, not the power arrays:
 
 | Device and topology | `i_max` shape |

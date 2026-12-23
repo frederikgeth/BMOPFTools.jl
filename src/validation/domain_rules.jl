@@ -983,7 +983,8 @@ function _check_power_limit_neutral(net, findings, n_checks)
             tm isa AbstractVector || continue
             np = _case_neutral_pos(neutral_labels, tm)
             n_checks[] += 1
-            if np !== nothing && np <= length(s) && Float64(s[np]) > 0.0
+            if np !== nothing && np <= length(s) && Float64(s[np]) > 0.0 &&
+                    isfinite(s[np])   # an explicit Inf states "no limit" here
                 push!(findings, Finding(WARNING, "W.DOM.POWER_LIMIT_NEUTRAL",
                     :domain_rules, csym, id,
                     "$comp_type '$id' sets a positive s_max on its neutral " *
@@ -1414,6 +1415,13 @@ function _check_transformer_tap_bounds(net, findings, n_checks)
         for (id, t) in sub
             t isa AbstractDict || continue
             n_checks[] += 1
+            for issue in _xfmr_tap_value_issues(subtype, t)
+                push!(findings, Finding(ERROR, "E.DOM.XFMR_TAP_INVALID", :domain_rules,
+                    :transformer, id, _xfmr_tap_value_message(id, subtype, issue),
+                    Dict{String,Any}("subtype" => subtype, "field" => issue.field,
+                        "reason" => string(issue.reason), "regulator" => issue.regulator,
+                        "value" => issue.value)))
+            end
             issues = _xfmr_tap_bound_issues(subtype, t)
             for issue in issues
                 push!(findings, Finding(ERROR, "E.DOM.XFMR_TAP_BOUNDS_INVALID", :domain_rules,

@@ -41,7 +41,7 @@ function inventory_analysis(net::Dict{String,Any},
         pm = string(get(inv, "prime_mover", "—"))
         by_prime_mover[pm] = get(by_prime_mover, pm, 0) + 1
         s = get(inv, "s_max", nothing)
-        s isa AbstractVector && (total_s_max += sum(Float64(x) for x in s if x isa Number))
+        s isa AbstractVector && (total_s_max += sum((Float64(x) for x in s if x isa Number); init=0.0))
     end
     result["ibr"] = Dict{String,Any}(
         "total"           => length(ibrs),

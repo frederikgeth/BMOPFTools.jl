@@ -1,0 +1,6 @@
+- **Breaking:** the OPF refuses an `s_max` with the wrong number of entries on a generator, IBR, line, linecode or switch. A short vector used to leave the trailing coils or conductors unlimited, and a scalar limited the first one only. `W.INT.DIM_MISMATCH` now also covers `s_max` on lines and switches, and its message gives the expected and the actual length. Write an explicit `Inf` for an unlimited entry.
+- **Breaking:** a `WYE` capacitor without a neutral in its `terminal_map` is modeled as a solidly grounded star in the OPF, the power flow and the passive Ybus, as `WYE` loads and generators are. It used to inject nothing. If the map has no neutral and `q_rated` does not have one entry per terminal, the bank is refused. `W.SPEC.CAP_WYE_NO_NEUTRAL` now also fires for three-terminal maps, where `W.SPEC.CONFIG_ARITY` hid it.
+- **Breaking:** a transformer `tap` or regulator `tap_ratio` that is zero, negative or not finite is refused by the OPF, the power flow and the passive Ybus, and reported as the new `E.DOM.XFMR_TAP_INVALID`. The OPF used to read a zero or negative `tap_ratio` as the nominal ratio.
+- The suggested `s_max` of `W.PRE.GENERATOR_Q_BOUND_MISSING` and pass 11 of `fix_case` always have one entry per coil.
+- `analyze` no longer fails on an IBR with an empty `s_max`.
+- `W.DOM.POWER_LIMIT_NEUTRAL` no longer fires on an infinite `s_max` entry.

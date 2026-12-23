@@ -163,6 +163,7 @@ the table summarizes what the engine does.
 | `r/x_neutral_*` nonzero on the delta side of `wye_delta`/`delta_wye`, or on a `single_phase`, `wye_delta` or `delta_wye` side whose terminal map has no shared neutral | Refused by validation, the OPF build and the passive Ybus | `E.DOM.XFMR_NEUTRAL_UNSUPPORTED` |
 | `r/x_neutral_*` explicitly zero on such a side | Accepted: its coils already return to ground | – |
 | `g/b_no_load` and `no_load_shunt` both present | Invalid | – |
+| Stored `tap` zero, negative or not finite | Refused by the OPF, the power flow and the passive Ybus, also when tap bounds make the tap free | `E.DOM.XFMR_TAP_INVALID` |
 | Tap bounds absent, equal or invalid | See [Continuous tap optimization](@ref transformer-tap-optimization) | `I.DOM.XFMR_TAP_FIXED_AT_BOUND`, `E.DOM.XFMR_TAP_BOUNDS_INVALID` |
 | A tap field on an `n_winding` unit | Refused at build | – |
 | `s_rating` absent on a two-bus subtype | No nameplate cap | – |

@@ -160,7 +160,7 @@ _gq_gen3(fields...) = Dict{String,Any}("bus" => "b1",
         gaps = BMOPFTools._generator_q_gaps(g, nl)
         @test gaps.coils == [2, 3]
         # Declared s_max[1] kept; entries 2 and 3 from |p_max|.
-        @test BMOPFTools._generator_s_max_proposal(g, gaps.coils) == [3500.0, 4000.0, 5000.0]
+        @test BMOPFTools._generator_s_max_proposal(g, gaps.coils, gaps.n_coils) == [3500.0, 4000.0, 5000.0]
 
         # Three-terminal DELTA: three coils; two-terminal DELTA: one coil.
         gd = Dict{String,Any}("bus" => "b1", "terminal_map" => ["1", "2", "3"],
@@ -169,7 +169,7 @@ _gq_gen3(fields...) = Dict{String,Any}("bus" => "b1",
         gd["terminal_map"] = ["1", "2"]
         @test BMOPFTools._generator_q_gaps(gd, nl).coils == [1]
         # No power bound at all: nothing to derive the rating from.
-        @test BMOPFTools._generator_s_max_proposal(gd, [1]) === nothing
+        @test BMOPFTools._generator_s_max_proposal(gd, [1], 1) === nothing
 
         # Negative p_min (a unit that can absorb P) counts by magnitude.
         gn = _gq_gen3("p_min" => [-6000.0, 0.0, 0.0], "p_max" => [2000.0, 2000.0, 2000.0],
@@ -179,21 +179,21 @@ _gq_gen3(fields...) = Dict{String,Any}("bus" => "b1",
         gaps = BMOPFTools._generator_q_gaps(gn, nl)
         @test gaps.coils == [1, 2, 3]
         @test gaps.missing_q_min == [1, 2, 3] && isempty(gaps.missing_q_max)
-        @test isapprox(BMOPFTools._generator_s_max_proposal(gn, gaps.coils),
+        @test isapprox(BMOPFTools._generator_s_max_proposal(gn, gaps.coils, gaps.n_coils),
                        [hypot(6000.0, 100.0), hypot(2000.0, 100.0), hypot(2000.0, 100.0)];
                        rtol = RTOL_IDENTITY)
     end
 
     @testset "per-coil rule: earlier bounded coils get a non-binding filler" begin
         nl = Set(["n"])
-        # Coil 1 has both Q bounds; coils 2 and 3 lack q_max. s_max is
-        # positional, so coil 1 needs an entry: hypot(3000, 1000) circumscribes
+        # Coil 1 has both Q bounds; coils 2 and 3 lack q_max. s_max has
+        # one entry per coil, so coil 1 needs an entry: hypot(3000, 1000) circumscribes
         # its box [0, 3000] × [-1000, 1000] and cannot bind on it.
         g = _gq_gen3("p_min" => [0.0, 0.0, 0.0], "p_max" => [3000.0, 4000.0, 5000.0],
                      "q_min" => [-1000.0, -200.0, -300.0], "q_max" => [1000.0])
         gaps = BMOPFTools._generator_q_gaps(g, nl)
         @test gaps.coils == [2, 3]
-        s = BMOPFTools._generator_s_max_proposal(g, gaps.coils)
+        s = BMOPFTools._generator_s_max_proposal(g, gaps.coils, gaps.n_coils)
         @test isapprox(s, [hypot(3000.0, 1000.0), hypot(4000.0, 200.0), hypot(5000.0, 300.0)];
                        rtol = RTOL_IDENTITY)
         # Every corner of coil 1's declared box is inside its filler circle.
@@ -202,16 +202,17 @@ _gq_gen3(fields...) = Dict{String,Any}("bus" => "b1",
 
         # Without a finite P box on coil 1 no finite filler is safe: decline.
         delete!(g, "p_min")
-        @test BMOPFTools._generator_s_max_proposal(g, gaps.coils) === nothing
+        @test BMOPFTools._generator_s_max_proposal(g, gaps.coils, gaps.n_coils) === nothing
 
-        # A gap only on coil 1: nothing is added for the bounded later coils.
+        # A gap only on coil 1: the bounded later coils get fillers too, because
+        # the OPF refuses an s_max with fewer entries than coils.
         g1 = _gq_gen3("p_min" => [0.0, 0.0, 0.0], "p_max" => [3000.0, 4000.0, 5000.0],
                       "q_min" => [-1.0, -1.0, -1.0], "q_max" => [1.0, 1.0, 1.0])
         g1["q_max"] = [NaN, 1.0, 1.0]                 # non-finite = absent
         gaps = BMOPFTools._generator_q_gaps(g1, nl)
         @test gaps.coils == [1]
-        @test isapprox(BMOPFTools._generator_s_max_proposal(g1, gaps.coils),
-                       [hypot(3000.0, 1.0)]; rtol = RTOL_IDENTITY)
+        @test isapprox(BMOPFTools._generator_s_max_proposal(g1, gaps.coils, gaps.n_coils),
+                       [hypot(3000.0, 1.0), hypot(4000.0, 1.0), hypot(5000.0, 1.0)]; rtol = RTOL_IDENTITY)
     end
 
     @testset "fixer: bound_generator_reactive_power and fix_case pass 11" begin

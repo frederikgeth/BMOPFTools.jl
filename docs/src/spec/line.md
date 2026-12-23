@@ -67,7 +67,8 @@ violating, or as unassessable, on a conductor the engine never bounded.
 | Case | Engine behavior | Finding | Test |
 |---|---|---|---|
 | `i_max` and `s_max` absent on the line and its linecode | No current or power limit | `W.OPS.LINE_UNCONSTRAINED`, `W.PROV.I_MAX_ABSENT` | `runtests.jl` |
-| `i_max` or `s_max` with fewer entries than conductors | Only the leading conductors are limited; the trailing ones, typically the neutral, are not | `W.PROV.I_MAX_INCOMPLETE` for `i_max`; a short `s_max` is not reported | `finding_coverage_analysis_tests.jl` |
+| `i_max` with fewer entries than conductors | Only the leading conductors are limited; the trailing ones, typically the neutral, are not | `W.PROV.I_MAX_INCOMPLETE` | `finding_coverage_analysis_tests.jl` |
+| `s_max` (own, or taken from the linecode) with any other length than the number of conductors, including empty or a scalar | The OPF build refuses the line. To leave one conductor unlimited, write `Inf` for it, or a large number in a JSON file, which has no infinity | `W.INT.DIM_MISMATCH` | `s_max_length_tests.jl` |
 | `i_max` or `s_max` entry zero | That conductor's current or power is pinned to zero | `W.DOM.ZERO_LIMIT` | `runtests.jl` (the Finding, on a linecode); `opf_engine_review_tests.jl` (the zero-radius rows) |
 | `i_max` or `s_max` entry negative | The OPF build refuses the line | `E.SCHEMA.RANGE` | – |
 | `s_max` on the neutral | Stamped, but degenerate since the neutral voltage is near zero | `W.DOM.POWER_LIMIT_NEUTRAL` | – |

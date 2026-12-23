@@ -211,7 +211,8 @@ end
 # A capacitor ties exactly the terminal pairs its susceptance matrix stamps
 # (`_cap_bmatrix`, the builder the solver uses): each phase to the neutral
 # for WYE, the phase pairs for DELTA, the two terminals for SINGLE_PHASE.
-# A WYE bank without a resolvable neutral stamps nothing and ties nothing.
+# A WYE bank without a neutral in its map is a star grounded at earth: it earths
+# each phase it stamps.
 function _reference_capacitors!(ev, net)
     nlabels = _cap_neutral_labels(net)
     for (_, c) in _ref_table(net, "capacitor")
@@ -220,10 +221,7 @@ function _reference_capacitors!(ev, net)
         b isa AbstractString && _ref_strings(tm) || continue
         B = try _cap_bmatrix(c; neutral_labels=nlabels)[2] catch; nothing end
         B === nothing && continue
-        all(isfinite, B) || continue
-        for i in 1:length(tm), j in i+1:length(tm)
-            i <= size(B, 1) && j <= size(B, 2) && B[i, j] != 0 && _ref_tie!(ev, b, tm[i], tm[j])
-        end
+        _ref_admittance!(ev, b, tm, B, length(tm); symmetric=true)
     end
 end
 

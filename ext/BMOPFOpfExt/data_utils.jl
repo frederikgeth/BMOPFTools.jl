@@ -165,7 +165,18 @@ function _validate_generator_geometry(gid, gen, net, nlabels)
             "$field has $(length(values)) entries but the device has $ncoils " *
             "coil(s); supply one entry per coil.")
     end
+    _check_s_max_shape("Generator '$gid'", get(gen, "s_max", nothing), ncoils, "coil";
+                       empty_is_absent=true)
     return nothing
+end
+
+# Refuse an `s_max` whose length is not the element's coil or conductor count. A
+# short vector used to leave the trailing entries unlimited, and a scalar limited
+# the first one only. Validation reports the same cases (W.INT.DIM_MISMATCH).
+function _check_s_max_shape(owner, value, n, unit; empty_is_absent::Bool)
+    issue = BMOPFTools._s_max_shape_issue(value, n; empty_is_absent)
+    issue === nothing && return nothing
+    throw(ArgumentError(BMOPFTools._s_max_shape_message(owner, issue, n, unit)))
 end
 
 """

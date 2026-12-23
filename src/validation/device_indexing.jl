@@ -113,10 +113,51 @@ function _index_field!(findings, kind, id, c, ctx, field, lengths;
     valid && return 0
     d=merge(ctx.evidence,Dict{String,Any}("field"=>field,"indexing_domain"=>domain,
         "expected_lengths"=>allowed,"scalar_allowed"=>scalar,"observed_shape"=>_index_shape(v)))
+    observed = v isa AbstractVector ? "$(length(v)) entries" :
+        v === nothing ? "no value" : v isa Number ? "a scalar" : "a value that is not a vector"
     push!(findings,Finding(severity,code,section,Symbol(kind),id,
-        "$kind '$id': $field does not match the $domain indexing contract.",d))
+        "$kind '$id': $field has $observed" *
+        (v isa AbstractVector && length(v) in allowed ? ", not all numeric" : "") *
+        "; the $domain indexing contract allows $(join(allowed, " or ")).",d))
     1
 end
+
+"""
+    _s_max_shape_issue(value, n; empty_is_absent) -> Union{Nothing,String}
+
+What is wrong with the shape of an `s_max` field on an element with `n` coils
+(generator, IBR) or `n` conductors (line, linecode, switch), or `nothing` when it
+is absent or has `n` entries. `s_max` is never padded, truncated or broadcast: an
+entry without a limit is written as `Inf`. A plain number is accepted only for
+`n == 1`, where it can mean one thing. `empty_is_absent` is true for generators
+and IBRs, whose empty limit arrays mean "no authored limits"
+(docs/src/device_indexing.md); on a line an empty array would cancel the
+linecode's rating.
+
+The OPF builders refuse a record with an issue, and the integrity check reports
+it as `W.INT.DIM_MISMATCH`.
+"""
+function _s_max_shape_issue(value, n::Integer; empty_is_absent::Bool)
+    value === nothing && return nothing
+    if value isa AbstractVector
+        length(value) == n && return nothing
+        empty_is_absent && isempty(value) && return nothing
+        return "$(length(value)) $(length(value) == 1 ? "entry" : "entries")"
+    end
+    n == 1 && value isa Real ? nothing : "a single value, not a vector,"
+end
+
+# Shared by the OPF builders and the integrity check. `owner` starts the sentence
+# ("Line 'l1'") and `unit` says what one entry belongs to.
+_s_max_shape_message(owner, issue, n, unit) =
+    "$owner: s_max has $issue but the element has $n $unit$(n == 1 ? "" : "s"). " *
+    "Supply one entry per $unit; write Inf for one without a limit."
+
+_branch_s_max_finding(kind, id, owner, value, issue, n, refused) =
+    Finding(WARNING, "W.INT.DIM_MISMATCH", :integrity, kind, id,
+        _s_max_shape_message(owner, issue, n, "conductor") * " The OPF refuses $refused.",
+        Dict{String,Any}("field" => "s_max", "expected_lengths" => [n],
+            "observed_shape" => _index_shape(value), "indexing_domain" => "conductor"))
 
 function _check_device_dimensions!(net, findings)
     roles=_index_roles(net); count_issues=0

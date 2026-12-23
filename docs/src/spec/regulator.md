@@ -117,6 +117,7 @@ branch.
 | Case | Engine behavior | Finding |
 |---|---|---|
 | `tap_ratio` absent | $\textcolor{red}{a}=1$ | – |
+| `tap_ratio` zero, negative or not finite | Refused by the OPF, the power flow and the passive Ybus, also when tap bounds make the tap free | `E.DOM.XFMR_TAP_INVALID` |
 | Tap bounds absent, equal or invalid | See [Continuous tap optimization](@ref transformer-tap-optimization) | `I.DOM.XFMR_TAP_FIXED_AT_BOUND`, `E.DOM.XFMR_TAP_BOUNDS_INVALID` |
 | `regulator_type` absent | Type B | – |
 | Zero leakage and no shunt | The ideal ratio; in parallel with another ideal path the OPF build refuses the case at a fixed tap | `E.INT.IDEAL_LOOP` |

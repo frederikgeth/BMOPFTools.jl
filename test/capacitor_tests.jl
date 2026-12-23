@@ -75,11 +75,15 @@ end
     f5 = Finding[]; spec_conformance_check(n5, f5)
     @test any(x -> x.code == "E.SPEC.CAP_NEGATIVE_Q", f5)
 
-    # WYE with arity 4 but no resolvable neutral → silently inert ⇒ warning
+    # WYE with four terminals and no resolvable neutral: three ratings leave one
+    # terminal without a rating, so the builder refuses it, and both codes fire.
     b6 = deepcopy(good); b6["terminal_map"] = ["a","b","c","g"]   # 'g' is not a neutral
     n6 = Dict{String,Any}("capacitor"=>Dict{String,Any}("c1"=>b6))
     f6 = Finding[]; spec_conformance_check(n6, f6)
     @test any(x -> x.code == "W.SPEC.CAP_WYE_NO_NEUTRAL", f6)
+    lens = only([x for x in f6 if x.code == "W.SPEC.CAP_QRATED_LENGTH"])
+    @test lens.detail["n"] == 3 && lens.detail["expected"] == 4
+    @test_throws ArgumentError BC._cap_bmatrix(b6)
     # a proper WYE (…,"n") does NOT warn
     f6b = Finding[]; spec_conformance_check(net, f6b)
     @test !any(x -> x.code == "W.SPEC.CAP_WYE_NO_NEUTRAL", f6b)
@@ -130,6 +134,55 @@ end
     bad = Dict{String,Any}("bus" => "b", "terminal_map" => ["a", "n"],
         "configuration" => "STAR", "q_rated" => [q], "v_nom" => v)
     @test_throws ArgumentError BC._cap_bmatrix(bad)
+end
+
+# A WYE map without a neutral is a star grounded at earth, as for WYE loads and
+# generators (docs/src/opf.md, "Grounding", rule 3). It used to stamp nothing
+# (#897). The OpenDSS comparison is in powerflow_comparison_tests.jl.
+@testset "capacitor — WYE without a neutral is a grounded star (#897)" begin
+    q = [5.0e3, 6.0e3, 7.0e3]; v = 230.0
+    cap(tm, q; cfg="WYE") = Dict{String,Any}("bus" => "b", "terminal_map" => tm,
+        "configuration" => cfg, "q_rated" => q, "v_nom" => v)
+    net(c; extra...) = Dict{String,Any}(
+        "bus" => Dict{String,Any}("b" => Dict{String,Any}("terminal_names" => ["a", "b", "c", "n"])),
+        "capacitor" => Dict{String,Any}("c" => c))
+    spec(n) = (f = Finding[]; spec_conformance_check(n, f); f)
+    codes(f) = Set(x.code for x in f)
+
+    # b_k = q_k/v² on the diagonal, no coupling, full return to earth.
+    star = cap(["a", "b", "c"], q)
+    tm, B = BC._cap_bmatrix(star)
+    @test tm == ["a", "b", "c"]
+    @test B ≈ [q[1] 0 0; 0 q[2] 0; 0 0 q[3]] ./ v^2
+    # With the neutral held at 0 V, the four-terminal bank reduces to the same
+    # matrix on the phases.
+    @test BC._cap_bmatrix(cap(["a", "b", "c", "n"], q))[2][1:3, 1:3] ≈ B
+    # The Ybus reads the same matrix.
+    yb = ybus_passive(net(star))
+    idx = [yb.index[("b", t)] for t in ("a", "b", "c")]
+    @test Matrix(yb.Y)[idx, idx] ≈ im .* B
+
+    # The usual three-terminal map is reported; before, the arity check hid it.
+    f = spec(net(star))
+    hit = only([x for x in f if x.code == "W.SPEC.CAP_WYE_NO_NEUTRAL"])
+    @test hit.component_id == "c" && hit.detail["modeled_reference"] == "phase_to_reference"
+    @test JSON3.read(JSON3.write(hit.detail), Dict{String,Any}) == hit.detail
+    @test !("W.SPEC.CAP_QRATED_LENGTH" in codes(f))
+    # Boundary: one phase.
+    @test BC._cap_bmatrix(cap(["b"], [q[1]]))[2] ≈ fill(q[1] / v^2, 1, 1)
+    # Negative: a map with its neutral, a DELTA bank and a phase pair are silent.
+    for c in (cap(["a", "b", "c", "n"], q), cap(["a", "b", "c"], q; cfg="DELTA"),
+              cap(["a", "b"], [q[1]]; cfg="SINGLE_PHASE"))
+        @test !("W.SPEC.CAP_WYE_NO_NEUTRAL" in codes(spec(net(c))))
+    end
+
+    # One rating too few or too many is refused by the builder and the Ybus alike.
+    for bad in (q[1:2], vcat(q, 1.0), Float64[])
+        c = cap(["a", "b", "c"], bad)
+        @test_throws ArgumentError BC._cap_bmatrix(c)
+        @test_throws ArgumentError ybus_passive(net(c))
+        @test "W.SPEC.CAP_QRATED_LENGTH" in codes(spec(net(c)))
+    end
 end
 
 if _HAS_JUMP_IPOPT

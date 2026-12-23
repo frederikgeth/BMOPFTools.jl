@@ -416,7 +416,13 @@ function integrity_check(net::Dict{String,Any},
         haskey(lc_dims, id) || continue
         for field in ("i_max", "s_max")
             v = get(lc, field, nothing)
-            if v isa AbstractVector && length(v) != lc_dims[id]
+            if field == "s_max"
+                issue = _s_max_shape_issue(v, lc_dims[id]; empty_is_absent=false)
+                issue === nothing && continue
+                n_dim_issues += 1
+                push!(findings, _branch_s_max_finding(:linecode, id, "Linecode '$id'",
+                    v, issue, lc_dims[id], "a line that takes its s_max from this linecode"))
+            elseif v isa AbstractVector && length(v) != lc_dims[id]
                 n_dim_issues += 1
                 push!(findings, Finding(WARNING, "W.INT.DIM_MISMATCH", :integrity,
                     :linecode, id,
@@ -425,6 +431,21 @@ function integrity_check(net::Dict{String,Any},
                     Dict{String,Any}("field" => field)))
             end
         end
+    end
+
+    # A line's own s_max, and a switch's: one entry per conductor. Unequal
+    # terminal maps have their own Findings and give no expected length.
+    for (kind, label) in (("line", "Line"), ("switch", "Switch")),
+            (id, c) in get(net, kind, Dict())
+        c isa Dict || continue
+        tmf = get(c, "terminal_map_from", nothing); tmt = get(c, "terminal_map_to", nothing)
+        _index_strings(tmf) && _index_strings(tmt) && length(tmf) == length(tmt) || continue
+        v = get(c, "s_max", nothing)
+        issue = _s_max_shape_issue(v, length(tmf); empty_is_absent=false)
+        issue === nothing && continue
+        n_dim_issues += 1
+        push!(findings, _branch_s_max_finding(Symbol(kind), id, "$label '$id'",
+            v, issue, length(tmf), "the $kind"))
     end
 
     # padded matrices: all-zero row+column pairs in R and X
