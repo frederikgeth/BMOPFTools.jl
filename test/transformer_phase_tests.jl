@@ -204,10 +204,9 @@ end
         @test ev["status"]=="unknown" && ev["reason"]=="invalid_phase_correspondence"
         net,x=_pr_net("single_phase";neutral="return")
         x["terminal_map_from"]=["a","return"];x["terminal_map_to"]=["b","return"]
-        factor()=first(BMOPFTools._winding_factors(BMOPFTools._WindingContext(net),"single_phase",x))
-        @test factor().basis===:phase_to_reference
+        @test !BMOPFTools._winding_phase_to_phase(net,x,"terminal_map_from")
         x["terminal_map_from"]=["a","b"]
-        @test factor().k==sqrt(3.)
+        @test BMOPFTools._winding_phase_to_phase(net,x,"terminal_map_from")
     end
     @testset "consumers, source angle and serialization remain read-only" begin
         net,x=_pr_net()

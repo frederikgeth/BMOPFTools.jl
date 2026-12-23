@@ -279,8 +279,9 @@ function BMOPFTools.opf_transformer_scaling_contract_data(
     end
 
     interfaces = Dict{String,Any}[]
+    winding_context = BMOPFTools._WindingContext(ctx.net)
     function add_interface!(id, subtype, from_bus, to_bus,
-                            nominal_from, nominal_to; winding_to=nothing)
+                            nominal_from, nominal_to, factor_from, factor_to; winding_to=nothing)
         from_bus = String(from_bus); to_bus = String(to_bus)
         haskey(vbase, from_bus) && haskey(vbase, to_bus) &&
             haskey(pbase, from_bus) && haskey(pbase, to_bus) || return
@@ -303,6 +304,12 @@ function BMOPFTools.opf_transformer_scaling_contract_data(
         catch
             nothing
         end
+        # The ratio the custom-base check enforces: one voltage coordinate across
+        # a galvanically continuous unit, else that of the per-conductor nominals.
+        required_ratio = galvanically_continuous ? 1.0 :
+            nominal_ratio === nothing ? nothing :
+            BMOPFTools._per_conductor_ratio(
+                Float64(nominal_from), factor_from, Float64(nominal_to), factor_to)
         record = Dict{String,Any}(
             "transformer" => String(id),
             "subtype" => String(subtype),
@@ -321,6 +328,7 @@ function BMOPFTools.opf_transformer_scaling_contract_data(
             "power_coordinate_ratio_to_from" => power_ratio,
             "power_product_identity_relative_error" => identity_error,
             "nameplate_voltage_ratio_to_from" => nominal_ratio,
+            "required_voltage_base_ratio_to_from" => required_ratio,
             "requires_explicit_current_conversion" =>
                 !isapprox(current_ratio, 1.0; rtol=1.0e-12, atol=0.0),
             "requires_explicit_power_conversion" =>
@@ -346,16 +354,19 @@ function BMOPFTools.opf_transformer_scaling_contract_data(
                 get(transformer, "bus_to", ""),
                 get(transformer, "v_nom_from", 1.0),
                 get(transformer, "v_nom_to", 1.0),
+                BMOPFTools._winding_factors(winding_context, subtype, id, transformer)...,
             )
         end
     end
     for (id, transformer) in get(transformers, "n_winding", Dict())
         windings = BMOPFTools._nw_windings(transformer)
         isempty(windings) && continue
+        factors = BMOPFTools._winding_factors(winding_context, "n_winding", id, transformer)
         for winding in 2:length(windings)
             add_interface!(
                 id, "n_winding", windings[1].bus, windings[winding].bus,
-                windings[1].v_nom, windings[winding].v_nom;
+                windings[1].v_nom, windings[winding].v_nom,
+                factors[1], factors[winding];
                 winding_to=winding,
             )
         end

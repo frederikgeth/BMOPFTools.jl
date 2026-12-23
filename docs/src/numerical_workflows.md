@@ -226,10 +226,10 @@ The voltage bases must be consistent: equal across every line, closed switch
 and galvanically continuous regulator, and in the ratio of the per-conductor
 nominal voltages across every isolating transformer. For an 11 kV coil between
 two phases of a three-phase system that voltage is 11 kV/√3, as
-[Units and scaling](opf.md#Units-and-scaling) explains; where the case does not
-establish how a coil is connected, each ratio its wiring could give is accepted.
-A map that breaks either rule raises an
-`ArgumentError` when the model is built. The current, impedance and admittance
+[Units and scaling](opf.md#Units-and-scaling) explains; for a winding that page
+lists as undecided, the ratio is that of the plain nominal voltages. A map that breaks either rule raises an
+`ArgumentError` when the model is built, and the message states the base it
+would accept. The current, impedance and admittance
 bases are derived from the voltage and power bases. When comparing two
 policies, first establish that the physical solution and derivatives agree,
 and only then compare solver trajectories; iteration counts alone are not
@@ -339,7 +339,9 @@ proposal["requires_new_transformer_stamping"]
 ```
 
 The report partitions buses into galvanically continuous zones and gives every
-transformer interface's voltage-, current-, and power-coordinate ratios. It
+transformer interface's voltage-, current-, and power-coordinate ratios, with
+the ratio of voltage bases that a custom policy must have
+(`required_voltage_base_ratio_to_from`) beside the nameplate ratio. It
 checks the identity ``V_B I_B = S_B`` and records whether explicit current and
 power conversion is required. For directly galvanic regulator interfaces it
 also reports `galvanic_voltage_base_compatible`; a different voltage base makes

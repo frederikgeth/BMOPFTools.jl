@@ -350,9 +350,8 @@ compares the modes.
    bonded through a shared bushing, and its model uses the dimensionless
    `tap_ratio`, never a nameplate voltage pair.
 2. The zone containing the first voltage source takes that source's largest
-   phase voltage magnitude as its base. "First" is the first in dictionary
-   iteration order, so with several sources the choice is unspecified; pass a
-   custom [`OpfScaling`](@ref) policy to fix the bases explicitly.
+   phase voltage magnitude as its base. "First" is the first in the order
+   of the source ids; to choose another, pass a custom [`OpfScaling`](@ref) policy to fix the bases explicitly.
 3. The base changes only across an **isolating** transformer, by the ratio of
    the per-conductor nominal voltages its two windings imply:
    $V_\text{base,to} = V_\text{base,fr}\cdot
@@ -365,37 +364,41 @@ coil, so the factor $k$ states where the coil is connected:
 | Coil | $k$ |
 |:--|:--|
 | Between a phase and a neutral or earth terminal; a wye winding of an `n_winding` unit; one leg of a center-tap secondary | 1 |
-| Between two phases of a three-phase system: a delta winding of an `n_winding` unit, or a two-terminal coil such as the 11 kV side of a rural single-phase service or of a SWER isolating unit | √3 |
-| Between the two legs of a split-phase (180°) system, or on any side of a high-leg delta, whose reference is the center tap of one side | 2 |
+| Between two phase terminals, such as the 11 kV side of a rural single-phase service or of a SWER isolating unit; a three-terminal delta winding of an `n_winding` unit | √3 |
 
 `wye_delta` and `delta_wye` units give both nominal voltages phase to phase, so
-the factor cancels. In a zone without a neutral the base is the balanced voltage
-to earth, and the factor of a phase-to-phase coil is still √3.
+the factor cancels.
 
-Terminal roles tell phases from returns; they do not tell a three-phase pair
-from a split-phase pair. For a coil between two phases the engine follows both
-conductors through lines, closed switches, regulators and transformer banks to
-a source, a three-phase winding or a center tap that fixes the angle between
-them. The trace follows conductors, it does not compute phasors. If it finds
-nothing, as for a zone that one phase-to-phase coil supplies on two isolated
-conductors, or behind an open-wye/open-delta bank, the engine assumes √3 and uses the winding only for zones it
-can reach in no other way. Two more cases are assumed, with $k=1$: a coil that
-ends at the midpoint of a zig-zag leg, and a coil on a terminal without a role.
-Roles inferred from names count a return conductor called, say, `4` as a phase:
-declare `terminal_conventions`.
-Each assumption a base rests on is recorded in
-`opf_bases(ctx).v_base_assumptions`. An assumption about a base does not enter
-the physics: it rescales the coordinates and the
-optional [study floor](#Feasibility-relaxation), which is set in per unit of
-the base.
+The engine reads $k$ from the winding's connection and the
+[roles of its terminals](conventions.md#Terminal-role-conventions), and traces nothing through the
+network. It therefore takes two phase terminals to be two phases of a
+three-phase system. A coil across the two legs of a split-phase service is read
+the same way, although its reference is the center tap and $k=2$ would apply: for
+a 240/24 V unit on 120/240 V legs the far base is 20.8 V, not 24 V.
+
+Some cases show that the rule does not apply, or do not settle it. The engine
+then uses the plain ratio $V^	ext{nom}_	ext{to}/V^	ext{nom}_	ext{fr}$ and
+records the winding in `opf_bases(ctx).v_base_assumptions`, with a `reason`:
+
+| `reason` | The case |
+|:--|:--|
+| `earthed_phase` | A phase conductor in the winding's galvanic zone is held at earth while another is not: a corner-grounded delta, or a coil with one end earthed, directly or through a conductance |
+| `high_leg` | The unit is the power unit of a high-leg delta bank, whose bus is referred to the center tap of the lighting unit |
+| `unresolved_roles` | A terminal has no single phase, neutral or earth role |
+| `inferred_roles` | The case declares no `terminal_conventions`, and a terminal label other than `a`, `b`, `c`, `1`, `2`, `3` would count as a phase, although it may be a return conductor |
+
+A base chooses coordinates, so an unsuitable one does not enter the physics. It
+does rescale whatever is given per unit of the base, such as the optional
+[study floor](#Feasibility-relaxation).
 
 Each transformer's nominal voltages are then divided by the base of *its own*
 side. When the two zone bases stand in the ratio of step 3, the per-unit nominal
 voltage of each winding is a multiple of its own $k$, by the same multiple on
 both sides. That is not always possible. When two transformers of unequal
 ratio feed the same low-voltage zone (a mesh closed across, say, an 11/0.240 kV
-and an 11/0.252 kV unit), the zone keeps the base it received first and the
-second transformer carries a per-unit ratio different from one. The
+and an 11/0.252 kV unit), the zone keeps the base it received first (among
+parallel units of one subtype, from the one with the higher per-conductor ratio)
+and the second transformer carries a per-unit ratio different from one. The
 circulating current that the ratio mismatch drives around the loop is retained,
 and the per-unit and SI models describe the same physics.
 

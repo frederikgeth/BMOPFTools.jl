@@ -8,6 +8,7 @@
     ln = 11000 / sqrt(3); lv = 400 / sqrt(3)
     policy(l) = OpfScaling(; power_base=1e6, voltage_bases=Dict("s" => ln, "l" => l))
     dyn = _wv_nw(_wv_winding("s", ("a", "b", "c"), 11000, "DELTA"), _wv_winding("l", ("a", "b", "c", "n"), lv))
+    dyn["transformer"]["n_winding"]["t"]["x_sc"] = _WV_D("1_2" => 0.0)   # an ideal coupling
     pair = _wv_two("single_phase", ("a", "b"), 11000, ("a", "n"), lv)
     for net in (dyn, pair)
         @test ext._compute_bases(net, policy(lv)).v_base["l"] == lv
@@ -15,27 +16,27 @@
             err = try ext._compute_bases(net, policy(wrong)); nothing catch e; e end
             @test err isa ArgumentError
             @test occursin("inconsistent ConsistentPerUnitScaling at transformer/", sprint(showerror, err))
-            @test occursin("does not match nominal turns ratio", sprint(showerror, err))
+            # The message states the base it would accept.
+            accepted = parse(Float64, match(r"the base at \"l\" must be ([0-9.]+) V", sprint(showerror, err))[1])
+            @test accepted ≈ lv rtol=RTOL_IDENTITY
         end
         # What classic propagation derives is always an admissible custom set.
         classic = ext._compute_bases(net, OpfScaling(:classic)).v_base
         @test ext._compute_bases(net, OpfScaling(; power_base=1e6, voltage_bases=classic)).v_base == classic
+        # The scaling report states the ratio the check enforces beside the nameplate one.
+        ctx = build_opf_model(net; optimizer=Ipopt.Optimizer)
+        interface = only(opf_diagnostic_schema(ctx).transformer_scaling["interfaces"])
+        @test interface["required_voltage_base_ratio_to_from"] ≈ lv / ln rtol=RTOL_IDENTITY
+        @test interface["nameplate_voltage_ratio_to_from"] ≈ lv / 11000 rtol=RTOL_IDENTITY
+        @test interface["voltage_coordinate_ratio_to_from"] ≈ lv / ln rtol=RTOL_IDENTITY
     end
-    # Two isolated conductors: grounded at one end, balanced to earth in a
-    # three-phase bank, or center-grounded. The case says none of these, so each
-    # is admissible, and anything else is not.
-    lone = _wv_two("single_phase", ("a", "b"), 11000, ("a", "b"), 400)
-    for k in (1, sqrt(3), 2)
-        @test ext._compute_bases(lone, policy(400 / k)).v_base["l"] == 400 / k
-    end
-    @test_throws ArgumentError ext._compute_bases(lone, policy(400 / 3))
-    # A closed high-leg delta: its service bus is referred to the 120 V legs.
-    bank = _wv_net(_WV_D(
-        "center_tap" => _WV_D("t" => _wv_unit("s", ("a", "b"), 11000, "l", ("a", "n", "b"), 120)),
-        "single_phase" => _WV_D("p1" => _wv_unit("s", ("b", "c"), 11000, "l", ("b", "c"), 240),
-                                "p2" => _wv_unit("s", ("c", "a"), 11000, "l", ("c", "a"), 240))))
-    @test ext._compute_bases(bank, policy(120)).v_base["l"] == 120
-    @test_throws ArgumentError ext._compute_bases(bank, policy(240 / sqrt(3)))
+    # Undecided (one secondary end earthed): only the raw ratio is admissible.
+    earthed = _wv_two("single_phase", ("a", "n"), ln, ("a", "b"), 480;
+        extra=_WV_D("l" => _wv_bus("a", "b"; perfectly_grounded_terminals=["b"])))
+    @test ext._compute_bases(earthed, policy(480)).v_base["l"] == 480
+    @test_throws ArgumentError ext._compute_bases(earthed, policy(480 / sqrt(3)))
+    @test isempty(ext._compute_bases(earthed, policy(480)).v_base_assumptions)
+    @test only(ext._compute_bases(earthed, OpfScaling(:classic)).v_base_assumptions)["reason"] == "earthed_phase"
 end
 
 @testset "Bases through phase-to-phase windings leave the solution alone" begin

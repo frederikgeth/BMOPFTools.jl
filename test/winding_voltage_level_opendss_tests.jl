@@ -25,6 +25,5 @@ const VOLTAGE_LEVEL_KVBASE_RTOL = 5e-3
             compared += 1
         end
         @test compared >= 2
-        @test isempty(levels["assumed_windings"])
     end
 end

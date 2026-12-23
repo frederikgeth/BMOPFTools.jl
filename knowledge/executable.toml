@@ -269,11 +269,8 @@
 # adapter. The classic voltage-base propagation moved unchanged from
 # ext/BMOPFOpfExt/per_unit.jl to src/network/per_unit_bases.jl.
 # The bases are per conductor: src/network/winding_voltage.jl gives the factor
-# between a winding's coil voltage and the nominal of its bus, for classic
-# propagation and the custom-base check. Coordinates only, no PSK claim.
-# The voltage-level pass takes the same factors and raises
-# W.VOLT.WINDING_BASIS (defined in docs/src/findings.md) where the case does not
-# determine one. A profiler Finding, no PSK claim, contract or JSON adapter.
+# between a winding's coil voltage and the nominal of its bus from its terminal
+# roles, for classic propagation, the custom-base check and the scaling report. Coordinates only, no PSK claim.
 # analyze raises W.SCALE.ZONE_CURRENT_BASE_FALLBACK (defined in
 # docs/src/findings.md) for multi-bus LV zones whose zonal_ampacity base comes
 # from a transformer rating or the default; a scaling diagnostic, no PSK claim.
