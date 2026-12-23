@@ -2764,6 +2764,10 @@ function _build_and_solve(net::Dict{String,Any};
 
     _enforce_kcl!(ctx)
 
+    # Before the solve: a case that cannot be hashed must not cost a solution.
+    solved_case = BMOPFTools.case_sha256(
+        BMOPFTools.is_timeseries(net) ? BMOPFTools.get_snapshot(net, t_index) : net)
+
     JuMP.optimize!(model)
 
     result = _extract_results(model, working, ctx.bus_terminals, ctx.grounded,
@@ -2790,8 +2794,6 @@ function _build_and_solve(net::Dict{String,Any};
     # Optional optimality evidence, in objective units (the same in SI and
     # per-unit builds): a lower bound on the global optimum from this solve's
     # multipliers. Supplied evidence for `profile_solution`, not a certificate.
-    solved_case = BMOPFTools.case_sha256(
-        BMOPFTools.is_timeseries(net) ? BMOPFTools.get_snapshot(net, t_index) : net)
     if global_bound !== false
         block = BMOPFTools.global_bound_to_dict(
             BMOPFTools.bound_opf_global_optimum(ctx;

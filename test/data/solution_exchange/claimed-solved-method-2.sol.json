@@ -1,0 +1,65 @@
+{
+  "case": {
+    "hash_method": "BMOPFTools.case_sha256/2",
+    "sha256": "07d02cce77085e154a5162b909d6a8e3f5729aeb2791ac19ea1493f002766468",
+    "t_index": 1
+  },
+  "claim": {
+    "feasible": false,
+    "primal_status": null,
+    "result_count": null,
+    "termination_status": "LOCALLY_SOLVED"
+  },
+  "derived": {
+    "bus": {
+      "study_bus": {
+        "a": {
+          "va": 0,
+          "vm": 180.5
+        },
+        "n": {
+          "va": 0,
+          "vm": 0
+        }
+      }
+    }
+  },
+  "format": "BMOPFTools.opf_solution/1",
+  "objective": {
+    "kind": null,
+    "value": 0
+  },
+  "primal": {
+    "bus": {
+      "study_bus": {
+        "a": {
+          "vi": 0,
+          "vr": 180.5
+        },
+        "n": {
+          "vi": 0,
+          "vr": 0
+        }
+      }
+    }
+  },
+  "problem": "opf",
+  "producer": {
+    "package": {
+      "name": null,
+      "version": null
+    },
+    "settings": {},
+    "solve_time_s": 0.01,
+    "solver": {
+      "name": null,
+      "options": {},
+      "version": null
+    },
+    "tolerances": {}
+  },
+  "writer": {
+    "name": "BMOPFTools",
+    "version": "0.1.0"
+  }
+}
