@@ -22,6 +22,9 @@
 #   earthed_phase     a phase conductor of the zone is held at earth, so the
 #                     others are not at v_nom/√3 to the reference (corner-
 #                     grounded delta, or a coil with one end earthed)
+#   high_leg          a power unit of a high-leg delta bank
+#                     (`_high_leg_power_units`): its bus is referred to the
+#                     center tap of the lighting unit
 #   unresolved_roles  a terminal has no single role, or the bus is malformed
 #   inferred_roles    the case declares no `terminal_conventions`, and a label
 #                     that is not a, b, c or 1, 2, 3 would count as a phase: it
@@ -35,18 +38,20 @@ const _WindingFactor = @NamedTuple{k::Float64, reason::Union{Nothing,String}}
 const _CONVENTION_PHASES = ("a", "b", "c", "1", "2", "3")
 
 # What the factors need to know about the case, resolved once: the terminal
-# roles, and the buses of zones in which a phase conductor is earthed. `zone`
-# maps a bus to its copper zone (`_copper_zones`).
+# roles, the zones in which a phase conductor is earthed, and the high-leg power
+# units as `(subtype, id)`. `zone` maps a bus to its copper zone (`_copper_zones`).
 struct _WindingContext{Z}
     net::Dict{String,Any}
     roles::Union{Nothing,TerminalRoles}
     zone::Z
     earthed_zones::Set{String}
+    high_leg::Set{Tuple{String,String}}
 end
 
 function _WindingContext(net::Dict{String,Any}, zone=_copper_zones(net))
     roles = _index_roles(net)
-    _WindingContext(net, roles, zone, _earthed_phase_zones(net, roles, zone))
+    _WindingContext(net, roles, zone, _earthed_phase_zones(net, roles, zone),
+                    _high_leg_power_units(net))
 end
 
 _table(net, key) = (t = get(net, key, nothing); t isa AbstractDict ? t : Dict{String,Any}())
@@ -98,7 +103,7 @@ _phase_to_phase_factor(ctx::_WindingContext, bus)::_WindingFactor =
     ctx.zone(bus) in ctx.earthed_zones ? (k=1.0, reason="earthed_phase") : (k=sqrt(3.0), reason=nothing)
 
 # Factor of one two-terminal coil.
-function _coil_factor(ctx::_WindingContext, bus, terminals)::_WindingFactor
+function _coil_factor(ctx::_WindingContext, bus, terminals; high_leg=false)::_WindingFactor
     evidence = _device_index_context(ctx.net, "transformer", "",
         Dict{String,Any}("bus" => bus, "terminal_map" => terminals); roles=ctx.roles).evidence
     # An earth terminal is a return here, not an unsupported conductor.
@@ -107,11 +112,12 @@ function _coil_factor(ctx::_WindingContext, bus, terminals)::_WindingFactor
     evidence["resolved_roles"] == ["phase", "phase"] || return (k=1.0, reason=nothing)
     ctx.roles.inferred && !all(t -> lowercase(t) in _CONVENTION_PHASES, terminals) &&
         return (k=1.0, reason="inferred_roles")
+    high_leg && return (k=1.0, reason="high_leg")
     _phase_to_phase_factor(ctx, bus)
 end
 
 # The factors of the windings of one isolating unit, in winding order.
-function _winding_factors(ctx::_WindingContext, subtype, xfmr)::Vector{_WindingFactor}
+function _winding_factors(ctx::_WindingContext, subtype, id, xfmr)::Vector{_WindingFactor}
     line_to_neutral = (k=1.0, reason=nothing)
     if subtype == "n_winding"
         return _WindingFactor[length(w.terminal_map) == 2 ? _coil_factor(ctx, w.bus, w.terminal_map) :
@@ -121,10 +127,11 @@ function _winding_factors(ctx::_WindingContext, subtype, xfmr)::Vector{_WindingF
     sides = (("bus_from", "terminal_map_from"), ("bus_to", "terminal_map_to"))
     subtype in ("wye_delta", "delta_wye") &&
         return _WindingFactor[_phase_to_phase_factor(ctx, string(get(xfmr, b, ""))) for (b, _) in sides]
+    high_leg = (subtype, string(id)) in ctx.high_leg
     return _WindingFactor[
         (terminals = get(xfmr, m, nothing);
          terminals isa AbstractVector && length(terminals) == 2 ?
-             _coil_factor(ctx, string(get(xfmr, b, "")), terminals) : line_to_neutral)
+             _coil_factor(ctx, string(get(xfmr, b, "")), terminals; high_leg) : line_to_neutral)
         for (b, m) in sides]
 end
 

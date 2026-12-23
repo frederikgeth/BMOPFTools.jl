@@ -26,7 +26,21 @@ const NO_LOAD_NOMINAL_RTOL = 5e-3
             CalcVoltageBases
             Solve
             """)
-        for path in (rural, data("pf_comparison", "pf_3wdg_dyn.dss"), data("pf_comparison", "pf_4wdg_dyyn.dss"),
+        # A 480 V secondary with one end earthed through a reactor: undecided by
+        # the terminal roles, and the raw ratio is the right one.
+        earthed = joinpath(dir, "earthed.dss")
+        write(earthed, """
+            Clear
+            Set DefaultBaseFreq=50
+            New Circuit.c phases=3 bus1=hv.1.2.3 basekv=0.4 pu=1 model=ideal
+            New Transformer.up phases=1 windings=2 buses=(hv.1.0, w.1.2) conns=(wye,delta) kvs=(0.23094,0.48) kvas=(5,5) %Rs=(0.5,0.5) xhl=4
+            New Reactor.g phases=1 bus1=w.2 bus2=w.0 r=0.001 x=0
+            New Load.l phases=1 bus1=w.1.2 kv=0.48 kw=1 kvar=0.2 model=1 vminpu=0 vmaxpu=2
+            Set VoltageBases=[0.4, 0.8314]
+            CalcVoltageBases
+            Solve
+            """)
+        for path in (rural, earthed, data("pf_comparison", "pf_3wdg_dyn.dss"), data("pf_comparison", "pf_4wdg_dyyn.dss"),
                      data("pf_comparison", "pf_3wdg_unequal_kva.dss"), data("SWER", "Master.dss"),
                      data("transformer_neutral_grounding", "single_phase_nwinding_rneut.dss"),
                      data("transformer_neutral_grounding", "three_winding_rneut.dss"))
@@ -49,6 +63,7 @@ const NO_LOAD_NOMINAL_RTOL = 5e-3
             checked = 0
             for (bus, terminals) in result["bus"], (t, v) in terminals
                 haskey(phases, t) && haskey(open_circuit, "$bus.$(phases[t])") || continue
+                path == earthed && bus == "w" && t == "b" && continue   # the earthed end
                 @test v["vm"] / v_base[bus] ≈ 1 rtol=NO_LOAD_NOMINAL_RTOL
                 @test vm(bus, t) / v_base[bus] ≈ 1 rtol=NO_LOAD_NOMINAL_RTOL
                 checked += 1

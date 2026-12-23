@@ -354,14 +354,14 @@ function BMOPFTools.opf_transformer_scaling_contract_data(
                 get(transformer, "bus_to", ""),
                 get(transformer, "v_nom_from", 1.0),
                 get(transformer, "v_nom_to", 1.0),
-                BMOPFTools._winding_factors(winding_context, subtype, transformer)...,
+                BMOPFTools._winding_factors(winding_context, subtype, id, transformer)...,
             )
         end
     end
     for (id, transformer) in get(transformers, "n_winding", Dict())
         windings = BMOPFTools._nw_windings(transformer)
         isempty(windings) && continue
-        factors = BMOPFTools._winding_factors(winding_context, "n_winding", transformer)
+        factors = BMOPFTools._winding_factors(winding_context, "n_winding", id, transformer)
         for winding in 2:length(windings)
             add_interface!(
                 id, "n_winding", windings[1].bus, windings[winding].bus,

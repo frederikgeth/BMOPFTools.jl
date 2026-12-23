@@ -124,7 +124,7 @@ function _compute_classic_bases(net::Dict{String,Any}, s_base::Float64)
         subtype in GALVANIC_CONTINUOUS_SUBTYPES && continue
         for (id, xfmr) in get(xfmr_dict, subtype, Dict())
             xfmr isa AbstractDict || continue
-            factors = _winding_factors(windings, subtype, xfmr)
+            factors = _winding_factors(windings, subtype, id, xfmr)
             if subtype in WINDING_LIST_SUBTYPES
                 # n-winding: every other winding is referred to winding 1.
                 ws = _nw_windings(xfmr)
