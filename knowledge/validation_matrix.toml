@@ -591,7 +591,7 @@ shared = "Both paths share the deck's data: OpenDSS reads it directly, this pack
 [[row.evidence.check]]
 test = "test/winding_voltage_base_opendss_tests.jl"
 testsets = ["Voltage bases against the OpenDSS open-circuit ratio"]
-observable = "phase voltage magnitude OpenDSS solves with the loads disabled, over the per-unit voltage base of the bus, on both sides of units whose primary is a delta winding or a coil between two phases"
+observable = "phase voltage magnitude OpenDSS solves with the loads disabled, over the per-unit voltage base of the bus, on both sides of units with a delta winding, a coil between two phases, or a secondary with one end earthed"
 unit = "1"
 threshold = "within 5e-3 of 1 (NO_LOAD_NOMINAL_RTOL)"
 origin = "recomputed_live"
