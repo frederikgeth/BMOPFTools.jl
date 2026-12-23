@@ -246,6 +246,20 @@ _ssb_orders(v) = length(v) <= 1 ? [collect(v)] :
             f = only(first(_ssb_run(infeasibility_preflight, net, _SSB_UNASSESSED)))
             @test f.detail["reason"] == reason
         end
+        # A NaN is named even where integrity reports the length of the same field.
+        net = _ssb_net(_ssb_bus(("1", "2", "3", "4"); neutral_terminal="4", v_min=[200.0, NaN, 200.0, 0.0]),
+                       _ssb_source(("1", "2", "3"), (230, 230, 230)))
+        @test !isempty(first(_ssb_run(integrity_check, net, "W.INT.DIM_MISMATCH")))
+        @test only(first(_ssb_run(infeasibility_preflight, net, _SSB_UNASSESSED))).detail["reason"] == "v_min_has_nan"
+        # Unreadable terminal names are the only cause given, and integrity has it.
+        for names in (nothing, Any["1", 2])
+            bus = Dict{String,Any}("v_min" => fill(200.0, 3))
+            names === nothing || (bus["terminal_names"] = names)
+            net = _ssb_net(bus, _ssb_source(("1", "2"), (230, 230)))
+            @test only(_ssb_section(net)["unassessed"])["reason"] == "bus_terminal_names_missing_or_malformed"
+            @test !isempty(first(_ssb_run(integrity_check, net, "W.INT.DEVICE_INDEXING_UNASSESSED")))
+            @test isempty(first(_ssb_run(infeasibility_preflight, net, _SSB_UNASSESSED)))
+        end
     end
 
     @testset "near-bound message says which side of the bound" begin

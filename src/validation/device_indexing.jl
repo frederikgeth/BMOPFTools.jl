@@ -235,6 +235,9 @@ function _bus_phase_limit(bus, roles, field)
     v = get(bus, field, nothing)
     none = Dict{String,Float64}()
     v === nothing && return none, nothing
+    # Without readable terminal names there is nothing to match, whatever the
+    # vector; `_source_phase_setpoints` gives that reason.
+    _index_strings(get(bus, "terminal_names", nothing)) || return none, nothing
     terminals = _bound_vector_terminals(bus, roles)
     has_nan = any(x -> x isa Real && isnan(x), v isa AbstractVector ? v : (v,)) ?
         "$(field)_has_nan" : nothing
@@ -302,6 +305,8 @@ end
 # Finding on that field: an unassessed device index, for example for an earth
 # conductor, does not say that a bound is NaN or has the wrong length.
 function _integrity_reports_setpoint_reason(net, sid, vs, bid, bus, reason)
+    # That pass checks type and length only.
+    (endswith(reason, "_has_nan") || endswith(reason, "_not_finite")) && return false
     pair = Dict{String,Any}("bus" => Dict{String,Any}(bid => bus),
                             "voltage_source" => Dict{String,Any}(sid => vs))
     haskey(net, "terminal_conventions") && (pair["terminal_conventions"] = net["terminal_conventions"])
