@@ -145,7 +145,7 @@ function _phase_totals(agg::_BusLoad)
     (; p, q, s)
 end
 
-# Bus phases by falling load; `terminal_names` order breaks a tie. Values that
+# The most heavily loaded phase; `terminal_names` order breaks a tie. Values that
 # differ only by rounding are a tie, or the order of summation would decide.
 function _heaviest_phase(phases, s)
     top = maximum(t -> s[t], phases)
