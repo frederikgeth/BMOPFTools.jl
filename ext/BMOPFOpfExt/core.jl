@@ -299,8 +299,11 @@ function BMOPFTools.opf_transformer_scaling_contract_data(
             isapprox(vf, vt; rtol=1.0e-12, atol=0.0)
         identity_error = abs(voltage_ratio * current_ratio - power_ratio) /
             max(abs(power_ratio), eps(Float64))
+        # `ctx.net` states each winding's `v_nom` per unit of its own bus base.
+        volts(v, bus) = ctx.bases === nothing ? Float64(v) :
+            Float64(v) * ctx.bases.v_base[bus]
         nominal_ratio = try
-            Float64(nominal_to) / Float64(nominal_from)
+            volts(nominal_to, to_bus) / volts(nominal_from, from_bus)
         catch
             nothing
         end
@@ -309,7 +312,7 @@ function BMOPFTools.opf_transformer_scaling_contract_data(
         required_ratio = galvanically_continuous ? 1.0 :
             nominal_ratio === nothing ? nothing :
             BMOPFTools._per_conductor_ratio(
-                Float64(nominal_from), factor_from, Float64(nominal_to), factor_to)
+                volts(nominal_from, from_bus), factor_from, volts(nominal_to, to_bus), factor_to)
         record = Dict{String,Any}(
             "transformer" => String(id),
             "subtype" => String(subtype),
