@@ -247,8 +247,9 @@ formality.
 
 ### [What the loss term counts](@id What-the-loss-term-counts)
 
-On an AC network [`opf_loss_term`](@ref) equals the power injected by sources,
-generators and IBRs less the power the loads draw. It adds up:
+On an AC network without storage, [`opf_loss_term`](@ref) equals the power
+injected by sources, generators and IBRs less the power the loads draw. It adds
+up:
 
 | Element | Counted as |
 |---|---|
@@ -260,18 +261,26 @@ generators and IBRs less the power the loads draw. It adds up:
 
 `result["losses"]["p_loss"]` holds the first three. The solution summary of
 [`profile_solution`](@ref) reports the shunt part as `p_shunt`, so the term is
-their sum. The loss in a resistive `dc_grounding` is in none of these.
+their sum. The exception is a shunt that names a terminal its bus does not
+declare, which [`analyze`](@ref) reports as `E.INT.UNKNOWN_TERMINAL`: the term
+drops that terminal, and `p_shunt` omits the whole shunt. The conversion loss of
+storage and the loss in a resistive `dc_grounding` are in none of these.
 
 Leaving electrodes out makes the current through them free, and a device that
 can choose between a metallic return and the earth then uses the earth. Pass
 `blocks=("line","transformer","dc_branch")` only to study the branch losses by
 themselves.
 
-A shunt with a negative conductance can supply active power. So can one whose
-admittance matrix has a Hermitian part with a negative eigenvalue. In both cases a loss
-objective would reward it for that, so the term throws an `ArgumentError` that
-names the shunt. Negative eigenvalues within the rounding of
-the entries (1e-4 relative) are accepted.
+A shunt with a negative conductance at a terminal can supply active power. So can
+one whose admittance matrix has a Hermitian part with a negative eigenvalue. In
+both cases a loss objective would reward it for that, so the term throws an
+`ArgumentError` that names the shunt.
+
+Rounding alone can make an eigenvalue slightly negative: a delta of 60 Ω
+resistors written as 0.03333 S and −0.01667 S has row sums of −1e-5 S. The check
+bounds this effect entry by entry, for each terminal separately, and accepts any
+passive matrix written with three or more significant digits. A large entry at
+one terminal does not widen what is accepted at another.
 
 ## [Terms that need a square root](@id What-needs-a-square-root,-and-what-does-not)
 

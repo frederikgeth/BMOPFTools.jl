@@ -4465,17 +4465,21 @@ expression in the model's WORKING units (per-unit when `per_unit=true`).
   counted with its transformer.
 
 The first three blocks sum to `result["losses"]["p_loss"]`. The shunt block is
-the `p_shunt` of [`profile_solution`](@ref). On an AC network the total is the
-power injected by sources, generators and IBRs less the power the loads draw.
-The loss in a resistive `dc_grounding` is in neither the total nor the result.
+the `p_shunt` of [`profile_solution`](@ref), except for a shunt that names a
+terminal its bus does not declare (`E.INT.UNKNOWN_TERMINAL`): this function drops
+that terminal, and the report omits the whole shunt. On an AC network without
+storage the total is the power injected by sources, generators and IBRs less the
+power the loads draw. The conversion loss of storage and the loss in a resistive
+`dc_grounding` are not in the total.
 Capacitor banks and switches are lossless in the model; `"switch"` is rejected
 rather than answered with a zero.
 
-`opf_total_loss` throws an `ArgumentError` for a shunt whose admittance matrix has
-a Hermitian part (the symmetric part of G and the antisymmetric part of B) with a
-negative eigenvalue beyond the rounding of its entries (1e-4 relative): such a
-shunt can supply active power, and minimizing
-the total would reward it. `opf_element_loss` still gives its value, and
+`opf_total_loss` throws an `ArgumentError` for a shunt that can supply active
+power, because minimizing the total would reward it. Such a shunt has a negative
+conductance at a terminal, or an admittance matrix whose Hermitian part (the
+symmetric part of G and the antisymmetric part of B) has a negative eigenvalue. A
+passive matrix written with three or more significant digits is always accepted,
+although rounding can make an eigenvalue slightly negative. `opf_element_loss` still gives its value, and
 `blocks=("line","transformer","dc_branch")` leaves shunts out.
 
 `S_loss = Σ V · conj(I_into_element)` is BILINEAR in voltage and current, hence

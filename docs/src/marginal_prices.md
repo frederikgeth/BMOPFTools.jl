@@ -207,7 +207,8 @@ converter with a cost on its active power that controls its DC voltage is the
 example: its cost enters the price of a DC withdrawal, and no loss exists to
 call that difference. It also fails if something draws power that the
 inventory does not list, such as a current added with
-`add_terminal_injection!`. `report.decomposition["energy_split"]` says whether
+`add_terminal_injection!` or the antisymmetric part of a shunt's susceptance
+matrix. `report.decomposition["energy_split"]` says whether
 the split was made, and `"inventory_mismatch"` by how much the inventory
 missed.
 

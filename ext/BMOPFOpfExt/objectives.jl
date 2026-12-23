@@ -420,18 +420,18 @@ function _standalone_shunts(net)
 end
 
 """
-    _shunt_dissipation_matrix(ctx, shunt) -> (terminals, H, scale)
+    _shunt_admittance(ctx, shunt) -> (terminals, Y, entry_size, n_entries)
 
-Matrix `H` of the active power `Re(Vᴴ Y V) = Vᴴ H V` of a shunt with admittance
-`Y = G + jB`, in the working units of its bus, and the size of the entries that
-form it: the largest `|G|` plus the largest off-diagonal `|B|`.
+Admittance matrix `Y = G + jB` of a shunt between the terminals that can
+dissipate, in the working units of its bus. Terminals that the bus does not
+declare, and perfectly grounded ones (V = 0), are left out.
 
-`H = (Y + Yᴴ)/2`: the symmetric part of `G` plus `j` times the antisymmetric part
-of `B`, so a shunt with `G = 0` and a symmetric `B` gives exactly zero. Terminals
-that the bus does not declare, and perfectly grounded ones (V = 0), are left out:
-neither can dissipate.
+A terminal listed twice in `terminal_map` adds its entries. `entry_size` holds,
+for G and B separately, the sum of the magnitudes added (as a complex matrix),
+and `n_entries` how many were added, so that the rounding of a sum can be
+bounded.
 """
-function _shunt_dissipation_matrix(ctx::OpfContext, shunt)
+function _shunt_admittance(ctx::OpfContext, shunt)
     bus = String(get(shunt, "bus", ""))
     tm = string.(get(shunt, "terminal_map", String[]))
     G = _pkm(shunt, "G_"); B = _pkm(shunt, "B_")
@@ -440,15 +440,23 @@ function _shunt_dissipation_matrix(ctx::OpfContext, shunt)
                   if haskey(ctx.vars[:vr], (bus, t)) && !((bus, t) in ctx.grounded))
     position = Dict(t => i for (i, t) in enumerate(live))
     Y = zeros(ComplexF64, length(live), length(live))
+    entry_size = zero(Y)
+    n_entries = zeros(Int, size(Y))
     for (k, tk) in enumerate(tm), (j, tj) in enumerate(tm)
         haskey(position, tk) && haskey(position, tj) || continue
-        Y[position[tk], position[tj]] += complex(at(G, k, j), at(B, k, j))
+        row, col = position[tk], position[tj]
+        g, b = at(G, k, j), at(B, k, j)
+        Y[row, col] += complex(g, b)
+        entry_size[row, col] += complex(abs(g), abs(b))
+        n_entries[row, col] += 1
     end
-    scale = maximum(abs ∘ real, Y; init=0.0) +
-        maximum(k == j ? 0.0 : abs(imag(Y[k, j]))
-                for k in axes(Y, 1), j in axes(Y, 2); init=0.0)
-    return live, (Y + Y') / 2, scale
+    return live, Y, entry_size, n_entries
 end
+
+# Matrix H of the active power Re(Vᴴ Y V) = Vᴴ H V: the symmetric part of G plus
+# j times the antisymmetric part of B, so a shunt with G = 0 and a symmetric B
+# gives exactly zero.
+_dissipation_matrix(Y) = (Y + Y') / 2
 
 """
     _shunt_loss_expr(ctx, shunt) -> JuMP.QuadExpr
@@ -460,7 +468,8 @@ existing voltage variables; no variable is added.
 function _shunt_loss_expr(ctx::OpfContext, shunt)
     bus = String(get(shunt, "bus", ""))
     vr = ctx.vars[:vr]; vi = ctx.vars[:vi]
-    terminals, H, _ = _shunt_dissipation_matrix(ctx, shunt)
+    terminals, Y, _, _ = _shunt_admittance(ctx, shunt)
+    H = _dissipation_matrix(Y)
     w = ctx.bases === nothing ? 1.0 :
         _ac_power_base(ctx.bases, bus) / ctx.bases.s_base
     expr = JuMP.QuadExpr()
@@ -484,25 +493,80 @@ end
 
 # A shunt whose dissipation can be negative supplies power, and a loss objective
 # would be paid for raising the voltage across it. It has no loss to minimize, so
-# the total refuses it. A resistor between two terminals has a singular
-# conductance matrix, and entries written with a few digits move its zero
-# eigenvalue to either side; the tolerance is the rounding of four significant
-# digits. The diagonal of B does not enter H, so it does not widen the tolerance:
-# a negative conductance beside a large susceptance is still refused.
-const _SHUNT_PASSIVITY_RTOL = 1e-4
+# the total refuses it.
+#
+# A resistor between two terminals has a singular conductance matrix, and entries
+# written with d significant digits move its zero eigenvalue to either side. Each
+# entry is then off by at most 5·10^-d of itself. The value here is d = 3.
+const _SHUNT_ENTRY_ROUNDING = 5e-3
+# Entries computed in floating point, by a matrix inversion for example, are off
+# by a multiple of the machine precision of the LARGEST entry.
+const _SHUNT_ARITHMETIC_ROUNDING = 1e-12
+
+"""
+    _shunt_passivity_defect(Y, entry_size, n_entries) -> Union{Nothing,String}
+
+Why a shunt with the admittance `Y` of [`_shunt_admittance`](@ref) can supply
+active power, or `nothing` when some passive matrix rounds to it.
+
+Two tests, each local to a terminal so that a large entry elsewhere in the matrix
+cannot hide a small active one:
+
+1. A negative diagonal entry of `H = (Y + Yᴴ)/2` supplies power with a voltage at
+   that terminal alone. Rounding cannot change the sign of one entry, only that of
+   a sum of several.
+2. `H` is scaled to a unit diagonal, and the sum of the possible rounding errors
+   along each row is added to that row's diagonal. If `|E_kj| ≤ R_kj`, then
+   `E + diag(Σ_j R_kj)` is diagonally dominant and so positive semidefinite. A
+   passive matrix plus its rounding `E` therefore passes, and a negative
+   eigenvalue that remains is not rounding.
+
+An antisymmetric part of `B` that is entirely within the rounding of `B` is taken
+as zero, and the size of `B` then allows nothing.
+"""
+function _shunt_passivity_defect(Y, entry_size, n_entries)
+    isempty(Y) && return nothing
+    n = size(Y, 1)
+    H = _dissipation_matrix(Y)
+    g_error = _SHUNT_ENTRY_ROUNDING * (real(entry_size) + real(entry_size)') / 2
+    b_error = _SHUNT_ENTRY_ROUNDING * (imag(entry_size) + imag(entry_size)') / 2
+    arithmetic = _SHUNT_ARITHMETIC_ROUNDING * maximum(abs, entry_size)
+    iszero(arithmetic) && return nothing
+    if all(k == j || abs(imag(H[k, j])) <= b_error[k, j] + arithmetic
+           for k in 1:n, j in 1:n)
+        H = complex(real(H))
+        R = g_error
+    else
+        R = [k == j ? g_error[k, j] : g_error[k, j] + b_error[k, j]
+             for k in 1:n, j in 1:n]
+    end
+    for k in 1:n
+        allowed = arithmetic + (n_entries[k, k] > 1 ? g_error[k, k] : 0.0)
+        real(H[k, k]) < -allowed &&
+            return "the conductance at one of its terminals is negative"
+    end
+    # Positive: the first test bounds the diagonal of H from below.
+    d = [real(H[k, k]) + g_error[k, k] + 2 * arithmetic for k in 1:n]
+    scaled = [H[k, j] / sqrt(d[k] * d[j]) for k in 1:n, j in 1:n]
+    for k in 1:n
+        scaled[k, k] += sum(R[k, j] / sqrt(d[k] * d[j]) for j in 1:n) +
+            n * arithmetic / d[k]
+    end
+    lowest = minimum(LinearAlgebra.eigvals(LinearAlgebra.Hermitian(scaled)))
+    lowest < -_SHUNT_ARITHMETIC_ROUNDING || return nothing
+    return "the Hermitian part of its admittance matrix (symmetric part of G, " *
+        "antisymmetric part of B) has a negative eigenvalue"
+end
 
 function _refuse_nonpassive_shunt(ctx::OpfContext, id, shunt)
-    terminals, H, scale = _shunt_dissipation_matrix(ctx, shunt)
-    isempty(terminals) && return
-    lowest = minimum(LinearAlgebra.eigvals(LinearAlgebra.Hermitian(H)))
-    lowest < -_SHUNT_PASSIVITY_RTOL * scale || return
+    _, Y, entry_size, n_entries = _shunt_admittance(ctx, shunt)
+    defect = _shunt_passivity_defect(Y, entry_size, n_entries)
+    defect === nothing && return
     throw(ArgumentError(
-        "shunt '$id' is not passive: the Hermitian part of its admittance " *
-        "matrix (symmetric part of G, antisymmetric part of B) has a negative " *
-        "eigenvalue ($(round(lowest / scale; sigdigits=3)) relative to its " *
-        "entries), so it can supply active power and a loss objective " *
-        "would reward that. Correct the shunt, model it as a generator, or leave " *
-        "shunts out with blocks=$(_BRANCH_LOSS_BLOCKS)."))
+        "shunt '$id' is not passive: $defect beyond the rounding of entries " *
+        "written with three significant digits, so it can supply active power " *
+        "and a loss objective would reward that. Correct the shunt, model it as " *
+        "a generator, or leave shunts out with blocks=$(_BRANCH_LOSS_BLOCKS)."))
 end
 
 """

@@ -6,6 +6,7 @@
 # conservation: total loss = injected power − power drawn by loads.
 
 isdefined(@__MODULE__, :SOLVER_TIGHT) || include("tolerances.jl")
+import Random
 
 const _LOSS_SI = Dict{String,Any}
 # Ipopt's scaled `tol` of 1e-11 leaves powers of these kW-sized circuits good to
@@ -82,14 +83,17 @@ end
 @testset "loss objective — earth-electrode current is no longer free" begin
     # A generator at bus b returns through the electrode terminal `e`. Supplying
     # the load from the source costs R·I² in the line; supplying it from the
-    # generator costs Rₑ·I² in the electrode.
+    # generator costs Rₑ·I² in the electrode. The current limit does not bind at
+    # the optimum. Without one the model has a second stationary point, with zero
+    # voltage across the generator and hundreds of amperes in the electrode, that
+    # a poor start can reach.
     vs, r, r_e, p = 1000.0, 0.5, 2.0, 50e3
     net = _loss_radial(vs, r; terminals=["a", "e"],
         shunt=_loss_shunt(["e"]; G_1_1=1 / r_e),
         load=_LOSS_SI("ld" => _LOSS_SI("bus" => "b", "terminal_map" => ["a"],
             "configuration" => "WYE", "p_nom" => [p], "q_nom" => [0.0])),
         ibr=_LOSS_SI("dg" => _LOSS_SI("bus" => "b", "terminal_map" => ["a", "e"],
-            "topology" => "SINGLE_PHASE", "s_max" => [4p], "p_min" => [0.0],
+            "topology" => "SINGLE_PHASE", "s_max" => [4p], "i_max" => [2p / vs], "p_min" => [0.0],
             "p_max" => [4p], "q_min" => [0.0], "q_max" => [0.0])))
     # Circuit equations with line current i: V_b = V_s − R·i, and the generator
     # supplies the rest of the load current through the electrode.
@@ -213,6 +217,74 @@ end
     # A small negative conductance is not excused by a large susceptance.
     @test_throws ArgumentError opf_loss_term(build(; terminals=["a"], G_1_1=-1e-6, B_1_1=1.0))
     @test_throws ArgumentError opf_element_loss(negative, "shunt", "missing")
+end
+
+@testset "loss objective — rounded passive shunts pass, active ones do not hide" begin
+    all_terminals = ["a", "x", "y", "z"]
+    function accepted(G, B=zero(G); tm=all_terminals[1:size(G, 1)])
+        entries = (; (Symbol(name, "_", k, "_", j) => M[k, j] for (name, M) in (("G", G), ("B", B))
+                      for k in axes(G, 1) for j in axes(G, 2))...)
+        ctx = build_opf_model(_loss_radial(1000.0, 0.5; terminals=unique(tm),
+            shunt=_loss_shunt(tm; entries...)); add_objective=false)
+        try
+            opf_loss_term(ctx)
+            return true
+        catch err
+            err isa ArgumentError || rethrow()
+            return false
+        end
+    end
+    written(M, digits) = round.(M; sigdigits=digits)
+    # Conductance matrix of resistors between terminals: passive by construction,
+    # and singular because nothing connects it to earth.
+    function mesh(n, conductance)
+        G = zeros(n, n)
+        for k in 1:n, j in k+1:n
+            g = conductance(k, j)
+            G[k, k] += g; G[j, j] += g; G[k, j] -= g; G[j, k] -= g
+        end
+        return G
+    end
+    delta60 = mesh(3, (_, _) -> 1 / 60)
+    unequal = mesh(3, (k, j) -> 1 / Dict((1, 2) => 47, (2, 3) => 68, (1, 3) => 100)[(k, j)])
+    # Four digits give a delta that is not positive semidefinite as written.
+    @test written(delta60, 4)[1, 1] + 2 * written(delta60, 4)[1, 2] < 0
+    for digits in 3:6
+        @test accepted(written(delta60, digits))
+        @test accepted(written(unequal, digits))
+    end
+    # Resistances spread over four decades.
+    rng = Random.MersenneTwister(895)
+    for n in 2:4, digits in (3, 4)
+        @test all(_ -> accepted(written(mesh(n, (_, _) -> 10.0^(4rand(rng) - 2)), digits)), 1:50)
+    end
+    # A resistor with both ends mapped to one terminal: its entries cancel up to
+    # rounding.
+    @test accepted([0.0333 -0.0334; -0.0333 0.0333]; tm=["a", "a"])
+
+    # A large entry elsewhere in the matrix does not hide an active terminal,
+    # in either order, and neither does a symmetric susceptance.
+    for small in (-0.05, -0.002, -1e-5)
+        @test !accepted([1000.0 0.0; 0.0 small])
+        @test !accepted([small 0.0; 0.0 1000.0])
+        @test !accepted([small 0.0; 0.0 0.0])
+        @test !accepted([small 0.0; 0.0 0.0], [0.0 1.0; 1.0 0.0])
+    end
+    # Indefinite although every diagonal entry is positive: G₁₂² > G₁₁·G₂₂ by a
+    # factor of 1.2², also with a large symmetric susceptance beside it.
+    for (g1, g2) in ((1000.0, 1e-3), (1.0, 1.0), (1e-5, 1e-5))
+        off = 1.2 * sqrt(g1 * g2)
+        @test !accepted([g1 off; off g2])
+        @test !accepted([g1 off; off g2], [0.0 1.0; 1.0 0.0])
+        # Below the limit it is passive.
+        @test accepted([g1 off/1.5; off/1.5 g2])
+    end
+    # The antisymmetric part of B: ±(B₁₂ − B₂₁)/2 against the same limit.
+    @test !accepted([0.01 0.0; 0.0 0.01], [0.0 0.02; -0.02 0.0])
+    @test accepted([0.01 0.0; 0.0 0.01], [0.0 0.008; -0.008 0.0])
+    @test !accepted(zeros(2, 2), [0.0 0.02; -0.02 0.0])
+    # An active leg to earth of 5 % of the mesh, beyond three-digit rounding.
+    @test !accepted(written(delta60 - 0.05 * delta60[1, 1] * [1 0 0; 0 1 0; 0 0 1], 3))
 end
 
 @testset "loss objective — equals injected minus drawn power on repository cases" begin
