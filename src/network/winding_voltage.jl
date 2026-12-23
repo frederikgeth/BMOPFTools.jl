@@ -59,13 +59,14 @@ _table(net, key) = (t = get(net, key, nothing); t isa AbstractDict ? t : Dict{St
 _records(table) = (r for r in values(table) if r isa AbstractDict)
 _labels(x) = x isa AbstractVector ? String[string(t) for t in x] : String[]
 
-# Zones in which some but not all phase conductors are held at earth, or may be.
+# Zones in which a phase conductor is held at earth, or may be.
 #
-# A perfectly grounded phase, or one a source fixes at zero volts, always counts.
-# An impedance to earth or to a neutral (a shunt or a line) is a load in a zone
-# with a source, which fixes the phase voltages. In any other zone it may be what
-# holds the phase, so paths that differ between the phases leave the zone
-# undecided; they are not weighed against the rest of the network.
+# A perfectly grounded phase, one a source fixes at zero volts, and one that a
+# line, closed switch or regulator joins to a neutral or earth always count. An
+# impedance to earth or to a neutral (a shunt) is a load on a conductor that a
+# source feeds. On any other conductor it may be what holds the phase, so paths
+# that differ between the phases leave the zone undecided; they are not weighed
+# against the rest of the network.
 function _earthed_phase_zones(net, roles, zone)
     out = Set{String}()
     roles === nothing && return out
@@ -80,15 +81,14 @@ function _earthed_phase_zones(net, roles, zone)
         (!roles.inferred || lowercase(t) in _CONVENTION_PHASES)
     is_return(bus, t) = t in get(grounded, bus, nowhere) || !is_phase(bus, t)
 
-    # Per zone and phase label: the strength of its impedances to earth (S; Inf
-    # for a line), zero where there is none, and whether it is solidly held.
+    # Per zone and phase label, the strength (S) of its impedances to earth, zero
+    # where there is none.
     impedant = Dict{String,Dict{String,Float64}}()
-    solid = Dict{String,Set{String}}()
     phase!(bus, t, strength=0.0) = if is_phase(bus, t)
         strengths = get!(() -> Dict{String,Float64}(), impedant, zone(bus))
         strengths[t] = get(strengths, t, 0.0) + strength
     end
-    hold!(bus, t) = is_phase(bus, t) && push!(get!(() -> Set{String}(), solid, zone(bus)), t)
+    hold!(bus, t) = is_phase(bus, t) && push!(out, zone(bus))
     for id in keys(buses)
         foreach(t -> phase!(string(id), t), _labels(get(record(id), "terminal_names", nothing)))
         foreach(t -> hold!(string(id), t), grounded[string(id)])
@@ -105,20 +105,46 @@ function _earthed_phase_zones(net, roles, zone)
                     _labels(get(unit, "terminal_map_$side", nothing)))
         end
     end
-    sourced = Set{String}()
+    # Conductors joined by lines, closed switches and regulators.
+    joined = Dict{Tuple{String,String},Vector{Tuple{String,String}}}()
+    for table in (_table(net, "line"), _table(net, "switch"),
+                  (_table(transformers, subtype) for subtype in GALVANIC_CONTINUOUS_SUBTYPES)...),
+        branch in _records(table)
+
+        get(branch, "open_switch", false) === true && continue
+        from, to = string(get(branch, "bus_from", "")), string(get(branch, "bus_to", ""))
+        for (t, u) in zip(_labels(get(branch, "terminal_map_from", nothing)),
+                          _labels(get(branch, "terminal_map_to", nothing)))
+            is_return(to, u) && hold!(from, t)
+            is_return(from, t) && hold!(to, u)
+            push!(get!(() -> Tuple{String,String}[], joined, (from, t)), (to, u))
+            push!(get!(() -> Tuple{String,String}[], joined, (to, u)), (from, t))
+        end
+    end
+    # Phase conductors on which a source fixes a nonzero voltage.
+    fed = Set{Tuple{String,String}}()
     for source in _records(_table(net, "voltage_source"))
         bus = string(get(source, "bus", ""))
         magnitudes = get(source, "v_magnitude", nothing)
         magnitudes isa AbstractVector || continue
         for (t, v) in zip(_labels(get(source, "terminal_map", nothing)), magnitudes)
             v isa Real && is_phase(bus, t) || continue
-            iszero(v) ? hold!(bus, t) : push!(sourced, zone(bus))
+            iszero(v) ? hold!(bus, t) : push!(fed, (bus, t))
+        end
+    end
+    queue = collect(fed)
+    while !isempty(queue)
+        for conductor in get(joined, pop!(queue), ())
+            is_phase(conductor...) && !(conductor in fed) || continue
+            push!(fed, conductor)
+            push!(queue, conductor)
         end
     end
     for shunt in _records(_table(net, "shunt"))
         bus = string(get(shunt, "bus", ""))
         terminals = _labels(get(shunt, "terminal_map", nothing))
         for (i, t) in enumerate(terminals)
+            (bus, t) in fed && continue
             # What does not flow to another phase conductor flows to earth or a
             # neutral. Capacitive susceptance is line charging or a capacitor.
             to_return(part) = sum((x = get(shunt, "$(part)_$(i)_$j", 0.0); x isa Real ? Float64(x) : 0.0)
@@ -129,31 +155,20 @@ function _earthed_phase_zones(net, roles, zone)
             max(g, b) > sqrt(eps()) * max(own("G"), own("B")) && phase!(bus, t, hypot(g, b))
         end
     end
-    for family in ("line", "switch"), branch in _records(_table(net, family))
-        get(branch, "open_switch", false) === true && continue
-        from, to = string(get(branch, "bus_from", "")), string(get(branch, "bus_to", ""))
-        for (t, u) in zip(_labels(get(branch, "terminal_map_from", nothing)),
-                          _labels(get(branch, "terminal_map_to", nothing)))
-            is_return(to, u) && phase!(from, t, Inf)
-            is_return(from, t) && phase!(to, u, Inf)
-        end
-    end
     for (z, strengths) in impedant
-        held = get(solid, z, nowhere)
         weakest, strongest = extrema(values(strengths))
-        if any(in(held), keys(strengths))
-            all(in(held), keys(strengths)) || push!(out, z)
-        elseif !(z in sourced) && weakest < strongest * (1 - sqrt(eps()))
-            push!(out, z)
-        end
+        weakest < strongest * (1 - sqrt(eps())) && push!(out, z)
     end
     out
 end
 
 # Factor of a winding rated phase to phase whatever its labels.
-_phase_to_phase_factor(ctx::_WindingContext, bus)::_WindingFactor =
-    ctx.roles === nothing ? (k=1.0, reason="unresolved_roles") :
+function _phase_to_phase_factor(ctx::_WindingContext, bus, terminals)::_WindingFactor
+    ctx.roles === nothing && return (k=1.0, reason="unresolved_roles")
+    ctx.roles.inferred && !all(t -> lowercase(t) in _CONVENTION_PHASES, terminals) &&
+        return (k=1.0, reason="inferred_roles")
     ctx.zone(bus) in ctx.earthed_zones ? (k=1.0, reason="earthed_phase") : (k=sqrt(3.0), reason=nothing)
+end
 
 # Factor of one two-terminal coil.
 function _coil_factor(ctx::_WindingContext, bus, terminals; high_leg=false)::_WindingFactor
@@ -163,10 +178,8 @@ function _coil_factor(ctx::_WindingContext, bus, terminals; high_leg=false)::_Wi
     evidence["reason"] in (nothing, "unsupported_earth_conductor") ||
         return (k=1.0, reason="unresolved_roles")
     evidence["resolved_roles"] == ["phase", "phase"] || return (k=1.0, reason=nothing)
-    ctx.roles.inferred && !all(t -> lowercase(t) in _CONVENTION_PHASES, terminals) &&
-        return (k=1.0, reason="inferred_roles")
     high_leg && return (k=1.0, reason="high_leg")
-    _phase_to_phase_factor(ctx, bus)
+    _phase_to_phase_factor(ctx, bus, terminals)
 end
 
 # The factors of the windings of one isolating unit, in winding order.
@@ -174,12 +187,13 @@ function _winding_factors(ctx::_WindingContext, subtype, id, xfmr)::Vector{_Wind
     line_to_neutral = (k=1.0, reason=nothing)
     if subtype == "n_winding"
         return _WindingFactor[length(w.terminal_map) == 2 ? _coil_factor(ctx, w.bus, w.terminal_map) :
-            w.connection == "DELTA" ? _phase_to_phase_factor(ctx, w.bus) : line_to_neutral
+            w.connection == "DELTA" ? _phase_to_phase_factor(ctx, w.bus, w.terminal_map) : line_to_neutral
             for w in _nw_windings(xfmr)]
     end
     sides = (("bus_from", "terminal_map_from"), ("bus_to", "terminal_map_to"))
+    # Both sides are rated phase to phase, so the labels cannot matter.
     subtype in ("wye_delta", "delta_wye") &&
-        return _WindingFactor[_phase_to_phase_factor(ctx, string(get(xfmr, b, ""))) for (b, _) in sides]
+        return _WindingFactor[_phase_to_phase_factor(ctx, string(get(xfmr, b, "")), ()) for (b, _) in sides]
     high_leg = (subtype, string(id)) in ctx.high_leg
     return _WindingFactor[
         (terminals = get(xfmr, m, nothing);

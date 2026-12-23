@@ -383,7 +383,7 @@ records the winding in `opf_bases(ctx).v_base_assumptions`, with a `reason`:
 
 | `reason` | The case |
 |:--|:--|
-| `earthed_phase` | A phase conductor in the winding's galvanic zone is held at earth while another is not: a corner-grounded delta, or a coil with one end earthed. In a zone without a source, any resistive or inductive path from a phase to earth or to a neutral that is not equal on all phases counts, even a weak one |
+| `earthed_phase` | A phase conductor in the winding's galvanic zone is held at earth while another is not: a corner-grounded delta, or a coil with one end earthed. On conductors that no source feeds directly, any resistive or inductive path to earth or to a neutral that is not equal on all phases counts, even a weak one |
 | `high_leg` | The unit is the power unit of a high-leg delta bank, whose bus is referred to the center tap of the lighting unit |
 | `unresolved_roles` | A terminal has no single phase, neutral or earth role |
 | `inferred_roles` | The case declares no `terminal_conventions`, and a terminal label other than `a`, `b`, `c`, `1`, `2`, `3` would count as a phase, although it may be a return conductor |
