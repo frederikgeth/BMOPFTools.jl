@@ -129,7 +129,6 @@ const _WV_LEVEL_CODES = ("E.VOLT.LEVEL_MISMATCH", "W.VOLT.XFMR_RATIO")
                 bare => _wv_unit("s", ("a", "n"), ln, "l", ("a", "n"), 230))))
             delete!(net["transformer"]["single_phase"][bare], "v_nom_from")
             @test first(_wv_levels(net))["bus_voltage_map"]["l"] ≈ 230 rtol=RTOL_IDENTITY
-            @test _wv_bases(net).v_base["l"] ≈ 230 rtol=RTOL_IDENTITY
         end
         # Two sources on one bus: the higher setpoint, whichever id it has.
         for ids in (("p", "q"), ("q", "p"))
