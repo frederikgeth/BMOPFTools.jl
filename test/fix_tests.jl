@@ -666,29 +666,6 @@ end
         @test !haskey(get(net′, "capacitor", Dict()), "cap_cap1")
     end
 
-    @testset "T9b2: a hub named n but declared earth is declined (#897)" begin
-        T = ["a", "b", "c", "n"]
-        sh = Dict{String,Any}("bus" => "b1", "terminal_map" => T)
-        for i in 1:4, j in 1:4
-            sh["B_$(i)_$(j)"] = i == j ? (i == 4 ? 3e-4 : 1e-4) : (i == 4 || j == 4 ? -1e-4 : 0.0)
-        end
-        case(conv) = Dict{String,Any}("terminal_conventions" => conv,
-            "bus" => Dict{String,Any}("b1" => Dict{String,Any}("terminal_names" => T,
-                "perfectly_grounded_terminals" => ["n"])),
-            "voltage_source" => Dict{String,Any}("vs" => Dict{String,Any}("bus" => "b1",
-                "terminal_map" => ["a", "b", "c"], "v_magnitude" => fill(230.0, 3),
-                "v_angle" => [0.0, -2.0944, 2.0944])),
-            "shunt" => Dict{String,Any}("sh" => deepcopy(sh)))
-        recipe = FixRecipe(apply_largest_component=false, apply_simplify_network=false,
-            apply_remove_zero_loads=false, apply_low_impedance_to_switch=false,
-            apply_source_bus_bounds=false, apply_shunt_to_capacitor=true)
-        phases = ["a", "b", "c"]
-        fixed, _ = fix_case(case(Dict{String,Any}("phase" => phases, "neutral" => ["n"])); recipe)
-        @test haskey(fixed["capacitor"], "cap_sh")
-        fixed, _ = fix_case(case(Dict{String,Any}("phase" => phases, "earth" => ["n"])); recipe)
-        @test haskey(fixed["shunt"], "sh") && !haskey(fixed, "capacitor")
-    end
-
     @testset "T9c: Non-capacitor / unsupported shunts are declined" begin
         # A connected base feeder so the bus has a resolvable nominal (vmap),
         # ensuring declines are structural, not nominal-missing.

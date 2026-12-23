@@ -1,7 +1,6 @@
 {
   "name": "synthetic_spatial_capacitor_attachment",
   "meta": {"crs": {"type": "cartesian", "name": "synthetic_site", "units": "m"}},
-  "terminal_conventions": {"phase": ["1"], "neutral": ["4"]},
   "bus": {
     "a": {"x": 0.0, "y": 0.0, "terminal_names": ["1", "4"]},
     "j": {"x": 10.0, "y": 0.0, "terminal_names": ["1", "4"]},

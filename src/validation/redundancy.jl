@@ -391,9 +391,9 @@ end
 
 # A capacitor whose stamped susceptances are all zero is inert. "Stamped" is
 # what `_cap_bmatrix` uses: q_rated[1] for SINGLE_PHASE, one entry per element
-# otherwise, with missing entries zero. Banks the model cannot stamp at all (too
-# few terminals, a bad v_nom or q_rated) are left to the checks that report those
-# defects.
+# otherwise, with missing entries zero. Banks the model cannot stamp at all (no
+# neutral for WYE, too few terminals, a bad v_nom or q_rated) are left to the
+# checks that report those defects.
 function _check_zero_capacitors(net, findings)
     zero_caps = String[]
     nlabels = _cap_neutral_labels(net)
@@ -406,9 +406,8 @@ function _check_zero_capacitors(net, findings)
             continue
         end
         cfg = uppercase(string(get(c, "configuration", "WYE")))
-        has_phase = !isempty(nlabels === nothing ? _phase_positions(tm) :
-                                                   _phase_positions(tm, nlabels))
-        stampable = cfg == "WYE" ? has_phase : length(tm) >= 2
+        stampable = length(tm) >= 2 && (cfg != "WYE" ||
+            (nlabels === nothing ? _neutral_pos(tm) : _neutral_pos(tm, nlabels)) !== nothing)
         stampable && all(iszero, B) && push!(zero_caps, String(id))
     end
     sort!(zero_caps)

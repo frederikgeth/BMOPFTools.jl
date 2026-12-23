@@ -1415,13 +1415,6 @@ function _check_transformer_tap_bounds(net, findings, n_checks)
         for (id, t) in sub
             t isa AbstractDict || continue
             n_checks[] += 1
-            for issue in _xfmr_tap_value_issues(subtype, t)
-                push!(findings, Finding(ERROR, "E.DOM.XFMR_TAP_INVALID", :domain_rules,
-                    :transformer, id, _xfmr_tap_value_message(id, subtype, issue),
-                    Dict{String,Any}("subtype" => subtype, "field" => issue.field,
-                        "reason" => string(issue.reason), "regulator" => issue.regulator,
-                        "value" => issue.value)))
-            end
             issues = _xfmr_tap_bound_issues(subtype, t)
             for issue in issues
                 push!(findings, Finding(ERROR, "E.DOM.XFMR_TAP_BOUNDS_INVALID", :domain_rules,

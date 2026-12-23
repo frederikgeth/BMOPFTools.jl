@@ -114,11 +114,6 @@ function _validate_native_transformers(net)
             tap_issues = BMOPFTools._xfmr_tap_bound_issues(subtype, xf)
             isempty(tap_issues) || throw(ArgumentError(
                 BMOPFTools._xfmr_tap_bound_message(tid, subtype, first(tap_issues))))
-            # Likewise a stored tap that defines no turns ratio
-            # (E.DOM.XFMR_TAP_INVALID); a zero regulator tap used to be read as 1.
-            tap_issues = BMOPFTools._xfmr_tap_value_issues(subtype, xf)
-            isempty(tap_issues) || throw(ArgumentError(
-                BMOPFTools._xfmr_tap_value_message(tid, subtype, first(tap_issues))))
             if subtype == "n_winding"
                 windings = get(xf, "windings", nothing)
                 windings isa AbstractVector && length(windings) >= 2 || throw(ArgumentError(

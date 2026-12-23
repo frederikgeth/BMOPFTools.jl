@@ -213,36 +213,6 @@ function spec_conformance_check(net::Dict{String,Any},
         c isa Dict || continue
         cfg = get(c, "configuration", nothing)
         tm  = Vector{String}(string.(get(c, "terminal_map", String[])))
-        # A WYE map without a neutral is a star grounded at earth, as for WYE loads
-        # and generators (`_cap_bmatrix`). Checked before the arity, because the
-        # usual such map has three terminals. Every terminal is then a phase, and
-        # the builder refuses a q_rated of any other length. The builders read an
-        # absent configuration as WYE, so it is included.
-        cap_nlabels = _cap_neutral_labels(net)
-        cap_np = cap_nlabels === nothing ? _neutral_pos(tm) : _neutral_pos(tm, cap_nlabels)
-        no_neutral = (cfg === nothing || cfg == "WYE") && cap_np === nothing && !isempty(tm)
-        q = get(c, "q_rated", nothing)
-        if no_neutral
-            n_issues += 1
-            push!(findings, Finding(WARNING, "W.SPEC.CAP_WYE_NO_NEUTRAL", :spec,
-                :capacitor, id,
-                "WYE capacitor '$id' has no neutral in terminal_map $(tm). The " *
-                "solver places each element between its terminal and earth (a " *
-                "solidly grounded star). Confirm that this is intended; for a star " *
-                "point that is a conductor or floats, add that terminal to the map " *
-                "and declare it as a neutral.",
-                Dict{String,Any}("terminal_map" => tm,
-                    "modeled_reference" => "phase_to_reference")))
-            if q isa AbstractVector && length(q) != length(tm)
-                n_issues += 1
-                push!(findings, Finding(WARNING, "W.SPEC.CAP_QRATED_LENGTH", :spec,
-                    :capacitor, id, "capacitor '$id': " *
-                    _cap_no_neutral_length_message(tm, length(q)) *
-                    " The OPF, power flow and Ybus refuse the bank.",
-                    Dict{String,Any}("configuration" => "WYE", "n" => length(q),
-                        "expected" => length(tm))))
-            end
-        end
         if !(cfg isa AbstractString) || !(cfg in keys(_CONFIG_ARITY))
             n_issues += 1
             push!(findings, Finding(WARNING, "W.SPEC.BAD_CONFIG", :spec,
@@ -271,7 +241,8 @@ function spec_conformance_check(net::Dict{String,Any},
         # q_rated length: WYE → #phases, SINGLE_PHASE → 1, DELTA → #pairs (=#phases)
         nq_expected = cfg == "SINGLE_PHASE" ? 1 :
                       cfg == "DELTA"        ? length(tm) : length(tm) - 1
-        if !no_neutral && q isa AbstractVector && length(q) != nq_expected
+        q = get(c, "q_rated", nothing)
+        if q isa AbstractVector && length(q) != nq_expected
             n_issues += 1
             push!(findings, Finding(WARNING, "W.SPEC.CAP_QRATED_LENGTH", :spec,
                 :capacitor, id,
@@ -297,6 +268,23 @@ function spec_conformance_check(net::Dict{String,Any},
                 "bank has non-negative susceptance (Q = B·V², B ≥ 0). A reactor " *
                 "should be modeled as a `shunt` with negative B, not a capacitor.",
                 Dict{String,Any}("q_rated" => q)))
+        end
+        # WYE requires a resolvable neutral terminal to stamp each phase against;
+        # without one the bank assembles an all-zero susceptance and silently
+        # injects nothing in the OPF. Resolved with the case's neutral labels,
+        # as `_cap_bmatrix` resolves it.
+        cap_nlabels = _cap_neutral_labels(net)
+        cap_np = cap_nlabels === nothing ? _neutral_pos(tm) : _neutral_pos(tm, cap_nlabels)
+        if cfg == "WYE" && cap_np === nothing
+            n_issues += 1
+            push!(findings, Finding(WARNING, "W.SPEC.CAP_WYE_NO_NEUTRAL", :spec,
+                :capacitor, id,
+                "WYE capacitor '$id' has no resolvable neutral terminal in " *
+                "terminal_map $(tm) — each phase is stamped against the neutral, so " *
+                "without one the bank produces zero susceptance and is silently " *
+                "ignored by the OPF. Declare the return terminal as a neutral " *
+                "(terminal_conventions, or the name 'n'), or use SINGLE_PHASE / DELTA.",
+                Dict{String,Any}("terminal_map" => tm)))
         end
     end
 

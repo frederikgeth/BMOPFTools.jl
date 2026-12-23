@@ -28,8 +28,7 @@ admittance entry between them,
 the terminals of one transformer winding side (both sides for the galvanically
 continuous subtypes). A group is referenced when one of its nodes is tied to
 earth: a perfectly grounded terminal, a voltage-source terminal or the neutral
-of a source bus, a shunt or stamped line-shunt row with a nonzero sum, a WYE
-capacitor with no neutral in its map, a
+of a source bus, a shunt or stamped line-shunt row with a nonzero sum, a
 transformer neutral impedance, or a coil written against earth (WYE or
 one-terminal SINGLE_PHASE with no neutral in its map) whose power is given: a
 load coil with nonzero demand, a generator coil with fixed, nonzero output. Declared terminals that no element
@@ -212,8 +211,7 @@ end
 # A capacitor ties exactly the terminal pairs its susceptance matrix stamps
 # (`_cap_bmatrix`, the builder the solver uses): each phase to the neutral
 # for WYE, the phase pairs for DELTA, the two terminals for SINGLE_PHASE.
-# A WYE bank without a neutral in its map is a star grounded at earth: it earths
-# each phase it stamps.
+# A WYE bank without a resolvable neutral stamps nothing and ties nothing.
 function _reference_capacitors!(ev, net)
     nlabels = _cap_neutral_labels(net)
     for (_, c) in _ref_table(net, "capacitor")
@@ -222,7 +220,10 @@ function _reference_capacitors!(ev, net)
         b isa AbstractString && _ref_strings(tm) || continue
         B = try _cap_bmatrix(c; neutral_labels=nlabels)[2] catch; nothing end
         B === nothing && continue
-        _ref_admittance!(ev, b, tm, B, length(tm); symmetric=true)
+        all(isfinite, B) || continue
+        for i in 1:length(tm), j in i+1:length(tm)
+            i <= size(B, 1) && j <= size(B, 2) && B[i, j] != 0 && _ref_tie!(ev, b, tm[i], tm[j])
+        end
     end
 end
 

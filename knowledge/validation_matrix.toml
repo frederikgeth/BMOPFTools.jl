@@ -438,19 +438,6 @@ fixtures = [
   "test/data/pf_comparison/pf_cap_delta.dss",
 ]
 
-[[row.evidence.check]]
-test = "test/powerflow_comparison_tests.jl"
-testsets = ["PF comparison — WYE capacitor star point: earth and floating"]
-observable = "complex node voltages, with the star point at earth (a map without a neutral) and floating"
-unit = "V"
-threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
-atol = 0.01
-rtol = 2e-4
-fixtures = [
-  "test/data/capacitor_star/grounded_star.dss",
-  "test/data/capacitor_star/floating_star.dss",
-]
-
 # ---------------------------------------------------------------------------
 shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 

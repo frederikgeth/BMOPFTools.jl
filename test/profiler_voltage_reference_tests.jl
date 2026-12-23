@@ -572,9 +572,8 @@ isdefined(@__MODULE__, :_PG_PF) || include("profiler_test_helpers.jl")
             "terminal_map" => ["a","b","c"], "configuration" => "DELTA",
             "q_rated" => fill(1000.0, 3), "v_nom" => 400.0))
         @test floats(capd, phases) && length(groups(capd)) == 1
-        # ...and a WYE bank with three ratings on four terminals, none of them a
-        # neutral, is refused by the solver, so listing the terminals connects
-        # nothing.
+        # ...and a WYE bank whose map holds no resolvable neutral stamps nothing,
+        # so merely listing the terminals connects nothing.
         capx = deepcopy(net)
         for b in ("it0", "it1"); capx["bus"][b]["terminal_names"] = ["a","b","c","m"]; end
         capx["line"]["run"]["terminal_map_from"] = ["a","b","c","m"]
@@ -582,13 +581,9 @@ isdefined(@__MODULE__, :_PG_PF) || include("profiler_test_helpers.jl")
         capx["capacitor"] = Dict{String,Any}("bank" => Dict{String,Any}("bus" => "it1",
             "terminal_map" => ["a","b","c","m"], "configuration" => "WYE",
             "q_rated" => fill(1000.0, 3), "v_nom" => 230.0))
-        @test_throws ArgumentError BMOPFTools._cap_bmatrix(capx["capacitor"]["bank"])
-        @test_throws ArgumentError ybus_passive(capx)
-        @test length(groups(capx)) == 1
-        # The same bank on the three phases alone is a star grounded at earth,
-        # so it references every phase it is connected to.
-        capx["capacitor"]["bank"]["terminal_map"] = ["a","b","c"]
-        @test isempty(groups(capx))
+        @test all(iszero, BMOPFTools._cap_bmatrix(capx["capacitor"]["bank"])[2])
+        phases_x = [(b, t) for b in ("it0", "it1") for t in ("a", "b", "c")]
+        @test floats(capx, phases_x) && length(groups(capx)) == 1
         # An IBR ties its terminals as the solver stamps them: THREE_LEG is
         # line-to-line (no reference), FOUR_LEG reaches the earthed neutral.
         three = deepcopy(net)
