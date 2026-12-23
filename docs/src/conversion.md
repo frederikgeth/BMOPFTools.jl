@@ -465,7 +465,11 @@ For example, a transformer with `bus=lv conn=wye` and a feeder carrying node 4
 imports with winding map `[a,b,c,n_ref]`, feeder map `[a,b,c,n]`, and
 `perfectly_grounded_terminals=[n_ref]`. A 0.3 Ω shunt on `n` remains finite and
 does not become the transformer star's connection to ground. The explicitly
-wired `bus=lv.1.2.3.4` instead imports with winding map `[a,b,c,n]`.
+wired `bus=lv.1.2.3.4` instead imports with winding map `[a,b,c,n]`. Units of
+three or more windings import, solve and assemble the same way
+(`test/nwinding_bare_bus_opendss_tests.jl` compares them with OpenDSS). On a
+bus named without node numbers, `rneut` has no effect: the winding neutral is
+already at node 0.
 
 The `neutral` role includes these device return terminals for existing winding
 consumers; the reserved name `n_ref` and

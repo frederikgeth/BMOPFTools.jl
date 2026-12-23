@@ -1052,9 +1052,10 @@ function _validate_nw_ybus_domain(x, owner=_nw_ybus_owner(x))
         tm isa AbstractVector && all(t->t isa AbstractString,tm) || throw(ArgumentError("invalid n_winding terminal map"))
         labels=lowercase.(tm)
         single_coil=length(labels)==2   # one coil, first terminal to second
-        allunique(labels) && (single_coil || all(t->t in ("a","b","c","n"),labels)) ||
-            throw(ArgumentError("n_winding terminal labels must be distinct a/b/c/n"))
-        ph=single_coil ? 1 : count(!=("n"),labels)
+        allunique(labels) || throw(ArgumentError("n_winding terminal labels must be distinct"))
+        _nw_native_map(String.(tm)) || throw(ArgumentError("$owner: $_NW_MAP_DOMAIN; got $(repr(String.(tm)))"))
+        phases,neutral=_nw_phase_terminals(String.(tm))
+        ph=length(phases)
         1<=ph<=3 || throw(ArgumentError("n_winding requires one to three phases"))
         if phase_count===nothing
             phase_count=ph
@@ -1064,7 +1065,7 @@ function _validate_nw_ybus_domain(x, owner=_nw_ybus_owner(x))
         connection=uppercase(string(get(w,"configuration","WYE")))
         connection in ("WYE","DELTA") || throw(ArgumentError("n_winding supports WYE and DELTA only"))
         if connection=="DELTA" && !single_coil
-            ph==3 && !("n" in labels) || throw(ArgumentError("n_winding DELTA requires three phases and no neutral"))
+            ph==3 && neutral===nothing || throw(ArgumentError("n_winding DELTA requires three phases and no neutral"))
         end
     end
     # A neutral impedance on an n_winding unit is refused here and in the OPF
