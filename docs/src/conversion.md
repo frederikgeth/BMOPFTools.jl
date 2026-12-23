@@ -297,8 +297,9 @@ only.
 
 PowerIO 0.12.8 and later resolve the state in deck order and write no record for
 a disabled element. The list then names a transformer without its subtype
-(`transformer.x`), and gives no record name for a capacitor or reactor between
-two buses.
+(`transformer.x`). It also covers a disabled capacitor or reactor that is no
+shunt, because it connects two buses or two phases, and gives no record name for it.
+Earlier releases leave such a unit out without a warning.
 
 Earlier PowerIO releases do not report the order of a property edit and a
 command, or whether a property was copied by `like=`

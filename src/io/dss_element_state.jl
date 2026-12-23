@@ -201,7 +201,8 @@ end
 
 The `(bus, nodes)` of every end an element's `bus`, `bus1`, `bus2` and `buses`
 properties state, lower case and without node 0. The last assignment to an end
-counts. OpenDSS connects phase `k` to node `k` where no node is written.
+counts, and an empty one states no bus. OpenDSS connects phase `k` to node `k`
+where no node is written.
 """
 function _dss_stated_ports(props)
     ends = Dict{Int,String}(); winding = 1; phases = 3
@@ -220,9 +221,10 @@ function _dss_stated_ports(props)
             end
         end
     end
-    return map(sort!(collect(keys(ends)))) do k
+    return map(sort!([k for (k, bus) in ends if !isempty(strip(bus))])) do k
         bus, stated... = split(lowercase(strip(ends[k])), ".")
-        nodes = String[stated; string.(length(stated)+1:phases)]
+        nodes = String[string(something(tryparse(Int, node), node)) for node in stated]
+        append!(nodes, string.(length(nodes)+1:phases))
         (String(bus), unique!(filter!(!=("0"), nodes)))
     end
 end
@@ -230,8 +232,8 @@ end
 # Record the elements PowerIO left out in the form
 # `_exclude_disabled_dss_equipment!` documents. The network has none of their
 # records, so `records` names where an enabled element would be: the family and
-# the name, without the subtype of a transformer. A capacitor or reactor between
-# two buses is no shunt and has none.
+# the name, without the subtype of a transformer. A capacitor or reactor whose
+# second end is not node 0 of its own bus is no shunt and has none.
 function _record_retained_disabled!(net, dn)
     elements = _dss_retained_disabled(dn)
     isempty(elements) && return nothing
@@ -248,7 +250,8 @@ function _record_retained_disabled!(net, dn)
             end
         end
         family = _DSS_CLASS_FAMILY[e.class]
-        series = family == "shunt" && length(unique(first.(ports))) > 1
+        series = family == "shunt" && length(ports) > 1 &&
+            (ports[1][1] != ports[2][1] || !isempty(ports[2][2]))
         Dict{String,Any}("class" => e.class, "name" => e.name,
             "evidence" => "state resolved by PowerIO",
             "records" => series ? String[] : ["$family.$(e.name)"])
@@ -267,8 +270,7 @@ Remove the records of disabled OpenDSS elements from the network PowerIO
 emitted, with the buses, terminals and control profiles nothing else uses. Returns the
 source document without those elements, so that later passes do not look for
 them. Runs before any derived record, such as a transformer's core shunt, is
-made. From PowerIO 0.12.8 the network and the document never had them, and only
-the record below is made.
+made.
 
 `net["_meta"]["opendss_equipment_state"]` then holds:
 
@@ -280,14 +282,17 @@ the record below is made.
 - `removed_buses` and `removed_terminals` (`bus.node`).
 
 The entry is absent when every element is enabled beyond doubt.
+
+From PowerIO 0.12.8 neither input holds a disabled element, and only this entry is
+made.
 """
 function _exclude_disabled_dss_equipment!(net::Dict{String,Any}, dn)
+    commands = _dss_state_commands(dn)
+    elements = _dss_stateful_elements(dn)
     if _dss_state_resolved(dn)
         _record_retained_disabled!(net, dn)
         return dn
     end
-    commands = _dss_state_commands(dn)
-    elements = _dss_stateful_elements(dn)
     excluded = Dict{String,Any}[]; uncertain = Dict{String,Any}[]
     label(e) = Dict{String,Any}("class" => e.class, "name" => e.name)
     doubt!(e, enabled, reason) = push!(uncertain, merge(label(e),

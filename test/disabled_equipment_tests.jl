@@ -209,14 +209,33 @@ const _DE_ELEMENTS = [
     end
 
     @testset "a unit between two buses, and a restated bus" begin
-        # Only PowerIO from 0.12.8 reports a disabled series unit of these classes as
-        # one of the elements it left out. It is no shunt, so it has no record name.
+        # The import reports a disabled series unit of these classes from PowerIO
+        # 0.12.8 on. It is no shunt, so it has no record name.
         if _DE_RESOLVED
-            net = _de_import("New Reactor.x phases=3 bus1=lb bus2=far r=0.1 x=0.1 enabled=no")
-            @test _de_model(net) == _de_model(without)
-            @test _de_names(net, "excluded") == Set(["reactor.x"])
-            @test isempty(only(_de_state(net)["excluded"])["records"])
-            @test _de_state(net)["removed_buses"] == ["far"]
+            for (class, props, buses) in (("reactor", "phases=3 bus1=lb bus2=far r=0.1 x=0.1", ["far"]),
+                                          ("reactor", "phases=1 bus1=lb.1 bus2=lb.2 r=1 x=1", String[]),
+                                          ("capacitor", "phases=1 bus1=lb.1 bus2=lb.2 kv=0.4 kvar=1", String[]))
+                net = _de_import("New $class.x $props enabled=no")
+                @test _de_model(net) == _de_model(without)
+                @test _de_names(net, "excluded") == Set(["$class.x"])
+                @test isempty(only(_de_state(net)["excluded"])["records"])
+                @test _de_state(net)["removed_buses"] == buses
+            end
+            # The nodes OpenDSS has only while the unit is enabled are the ones the
+            # import lists as removed, for each way to write a bus.
+            far = "New Load.far phases=1 bus1=far.1.4 kv=0.23 kw=2\n"
+            for unit in ("Transformer.x phases=3 windings=2 wdg=1 bus=lb.1.2.3 conn=delta kv=0.4 kva=50 wdg=2 bus=far.1.2.3.4 conn=wye kv=0.4 kva=50 xhl=4",
+                         "Load.x phases=3 bus1=far kv=0.4 kw=6", "Load.x bus1=far.02 phases=1 kv=0.23 kw=6",
+                         "Load.x phases=1 bus1=q.2.0 kv=0.23 kw=6")
+                net = _de_import(far * "New $unit enabled=no")
+                state = _de_state(net)
+                gone = setdiff(keys(_de_opendss(far * "New $unit")), keys(_de_opendss(far * "New $unit enabled=no")))
+                @test Set(state["removed_terminals"]) == Set(filter(startswith("far."), gone))
+                @test Set(state["removed_buses"]) == Set(first(split(n, ".")) for n in gone if !startswith(n, "far."))
+            end
+            # `like=` does not copy the bus, so the copy states none.
+            net = _de_import("New Load.s phases=1 bus1=lb.2.4 kv=0.23 kw=6\nNew Load.x like=s\nDisable Load.x")
+            @test isempty(_de_state(net)["removed_buses"])
         end
         # The bus stated last is the one the unit had; unwritten nodes are 1 to `phases`.
         body = "New Load.x phases=3 bus1=near kv=0.4 kw=6 enabled=no\nEdit Load.x bus1=far\n" *
