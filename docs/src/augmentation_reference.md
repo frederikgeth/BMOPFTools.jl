@@ -208,9 +208,9 @@ unless the recipe comes from [`voltage_limit_recipe`](@ref).
 
 | Bound | Level | Default (pu of `v_declared`) | Standard |
 |---|---|---|---|
-| `vpn_min`/`vpn_max` | LV (< 1 kV) | 0.90 / 1.10 | EN 50160:2010 §3.5/§3.6, 95 %-of-week ±10 % |
+| `vpn_min`/`vpn_max` | LV (< 1 kV) | 0.90 / 1.10 | EN 50160:2010, 95 %-of-week ±10 % |
 | `vpn_min`/`vpn_max` | MV (1–35 kV) | 0.94 / 1.06 | DSO planning practice ±6 %, budgets for LV voltage drop |
-| `vpp_min`/`vpp_max` | LV | 0.90 / 1.10 | EN 50160:2010 §3.5, same ±10 % band |
+| `vpp_min`/`vpp_max` | LV | 0.90 / 1.10 | EN 50160:2010, same ±10 % band |
 | `vpp_min`/`vpp_max` | MV | 0.94 / 1.06 | Same ±6 % band as `vpn` |
 | `vpp_min`/`vpp_max` | HV (≥ 35 kV) | 0.95 / 1.05 | Transmission planning ±5 % |
 | `vuf_max` | Three-phase | 0.02 (dimensionless) | Instantaneous study limit on negative/positive sequence magnitude, not time-aggregated standards compliance |
@@ -551,10 +551,16 @@ Placement is controlled by a [`GeneratorRecipe`](@ref):
   in W from `fixed_tier_w`. The default, `size_basis = nothing`, resolves per
   strategy: `:fraction_of_transformer_rating` for `:hosting_capacity` and
   `:fraction_of_local_load` for the others. Each unit's transformer-rating
-  basis is the `s_rating` of the nearest transformer upstream times the bus's
-  share of the load below that transformer, so the units below one
-  transformer share `der_p_fraction × s_rating`. A bus with no transformer
-  upstream falls back to its local load.
+  basis is the `s_rating` of the nearest rated transformer upstream times the
+  bus's share of the active load below that transformer. When that load is
+  positive, and every load bus below the transformer has it as nearest and
+  receives a unit, the units share `der_p_fraction × s_rating`. When it is zero,
+  each unit takes the full amount. `:fraction_of_downstream_load` gives each unit
+  that transformer's whole downstream load, not a share of it. The load of a bus
+  is the sum over its loads with as many phases as its first load, by ID; the
+  others are left out. A bus with no
+  such transformer falls back to its local load; see
+  [Feeding transformer of a bus](@ref).
 - **Cost**: `cost_basis` (`:cheaper_than_slack`, `:tiered_by_level`,
   `:uniform`). Pricing DERs below the slack makes the dispatch non-trivial:
   the solver uses local generation until a voltage or thermal constraint
@@ -572,6 +578,54 @@ add_generators
 GeneratorRecipe
 default_generator_recipe
 ```
+
+### Feeding transformer of a bus
+
+`add_generators` and `add_ibrs` find the transformer behind the
+`:fraction_of_transformer_rating` and `:fraction_of_downstream_load` sizes in
+the same way. The order of `bus_from` and `bus_to`, or of the windings of an
+`n_winding` unit, does not matter. The downstream side is read from the
+network: with the transformer removed, only the sides at one bus still reach a
+voltage source, and the other sides are downstream. Lines, closed switches and
+other transformers connect buses; open switches and neutral-only branches do
+not. Load on the source side is never counted.
+
+Generators and IBRs do not count as sources, even in a part of the network that
+has no voltage source. Units that an earlier placement call added therefore do
+not change the basis that a later call uses. The transformer overload estimate
+is different: it lets generators and IBRs that can supply such a part stand in
+for the missing source.
+
+A transformer has no downstream side in these cases, and is then never a sizing
+basis. The manifest gives the first reason that applies, in the order
+`missing_bus`, `no_source`, `same_bus`, `multiple_sources`, `parallel_path`:
+
+| Reason in the manifest note | Case |
+|---|---|
+| `parallel_path` | Another path joins the source side to another side: a closed tie, a mesh, or a second transformer between the same two buses. The units of an open-delta bank or of a bank of single-phase units are such transformers |
+| `multiple_sources` | Without the transformer, separate parts of the network each hold a voltage source |
+| `no_source` | No side reaches a voltage source, whether or not generators or IBRs are connected |
+| `same_bus` | All sides are at one bus |
+| `missing_bus` | Fewer than two sides name a bus, for example when `bus_to` is absent |
+
+A bus below such a transformer uses the next rated transformer upstream that
+does have a downstream side. When there is none, it uses its local load. The
+`note` of the unit's `p_max` or `s_max` manifest entry names the basis used and
+lists up to three of the transformers passed over, with the reason. They are
+those with the same feeding transformer as the bus, or in the same connected
+part of the network when the bus has none.
+
+!!! warning "Parallel transformers and banks"
+    Each transformer record is examined by itself, so the units of a bank
+    between the same two buses are parallel paths of each other and none of them
+    is a basis. Their ratings are not added together. In
+    `test/data/profiler_systems/na_high_leg_open_delta.json`, for example,
+    `lighting` and `power` are both passed over. A bus below a bank falls back
+    to its local load or, where a transformer further upstream does have a
+    downstream side, to that transformer, whose rating can be much larger than
+    that of the bank.
+    Check the manifest note, or set `size_basis = :fraction_of_local_load` or
+    a `capacity_budget`.
 
 ## [Adding IBRs (DER placement)](@id adding-IBRs-der-placement)
 
@@ -660,10 +714,34 @@ to `augment_case`, which fills it according to the `dc_link_coupled` flag:
   phases (see [Shared DC link](@ref ibr-dc-link) and the
   [D-STATCOM unbalance study](@ref statcom-unbalance)).
 
-The same `dc_link_coupled` augmentation applies to any IBR: for a non-STATCOM
-source it defaults the band to `0 … p_avail`, so a curtailable PV inverter can
-redistribute its available power across phases. Every derived bound is recorded
-as a `:standard` `TransformEntry`.
+The same `dc_link_coupled` augmentation applies to any IBR without a `dc_bus`.
+For a device other than a STATCOM, an absent `p_dc_max` becomes `p_avail`, else
+the sum of `p_max`, else zero (rule `ibr_dc_link_balance`). Its confidence is
+`:standard`, except `:heuristic` for a `BATTERY` with `p_avail`, a field that
+the data model defines for `PV`. An absent `p_dc_min` depends on `prime_mover`:
+
+| `prime_mover` | `p_dc_min` written | Rule, confidence |
+|---|---|---|
+| `STATCOM`, `DSTATCOM` | 0 | `STATCOM_dc_link_balance`, `:standard` |
+| `PV`, `GENERIC` and any other value except `BATTERY` | 0 | `ibr_dc_link_balance`, `:standard` |
+| `BATTERY`, `p_min` with a negative sum | the sum of `p_min` | `ibr_dc_link_sum_p_min`, `:standard` when `p_min` was in the case and `:heuristic` when this call filled it |
+| `BATTERY`, `p_min` with a sum of zero or more | 0 | `ibr_dc_link_balance`, confidence as in the row above |
+| `BATTERY` whose `p_min` is still absent or empty, `p_max` with a positive sum (a scalar `p_max` counts on one coil only) | minus the sum of `p_max` | `BATTERY_symmetric_charge`, `:heuristic` |
+| `BATTERY`, otherwise | 0 | `ibr_dc_link_balance`, `:heuristic` |
+
+A battery can then charge as well as move power between phases: three 5 kVA
+legs give `-15000 … 15000` W. A PV inverter can redistribute its available
+power across phases. A `GENERIC` device keeps a zero floor even when it declares
+a negative `p_min`, because a coil must absorb just to pass power to another
+phase; declare `p_dc_min` if the device can take net power. A bound that the
+case declares is kept, so `p_dc_min = 0` makes a battery balance phases without
+charging. The STATCOM bounds in the list above are recorded with confidence
+`:standard`.
+
+The default DC range uses the base values of a time-series case. If a
+`time_series` profile scales `p_min`, `p_max` or `p_avail`, the range does not
+follow it; declare `p_dc_min` and `p_dc_max` wide enough for every step, or
+attach the same profile to them.
 
 ```@docs
 add_statcom!

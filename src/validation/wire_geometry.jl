@@ -168,6 +168,18 @@ function _check_wire_data(net, findings, n_checks, wg=_wire_geometry_thresholds(
             end
         end
 
+        missing_ins = _missing_insulation_fields(w)
+        if !isempty(missing_ins)
+            push!(findings, Finding(WARNING, "W.DOM.WIRE_INSULATION_MISSING",
+                :domain_rules, :wire_data, id,
+                "wire_data '$id': cable without $(join(missing_ins, " and ")), " *
+                "so a linecode compiled from it has zero shunt capacitance " *
+                "and no charging current for this cable. Add both insulation " *
+                "dimensions and eps_r.",
+                Dict{String,Any}("missing_fields" => missing_ins,
+                                 "kind" => w["kind"])))
+        end
+
         _check_cable_layers(id, w, findings)
     end
 end
@@ -321,6 +333,27 @@ function _check_line_geometry(net, findings, n_checks, wg=_wire_geometry_thresho
                     Dict{String,Any}("ratio" => ratio,
                                      "conductors" => [oh[a], oh[b]],
                                      "threshold" => _THIN_WIRE_RATIO_MAX)))
+            end
+        end
+
+        # a requested temperature that some conductor or cable screen is not at.
+        # A malformed number is E.SCHEMA.TYPE's to report.
+        t = get(geo, "temperature", nothing)
+        if _is_number(t)
+            used = Dict(wid => wire_lib[wid] for wid in unique(wids)
+                        if get(wire_lib, wid, nothing) isa Dict &&
+                           _is_number(get(wire_lib[wid], "temperature_ref", 20.0)))
+            kept = Dict{String,Any}(wid => _wire_temperature_ref(w) for (wid, w) in used
+                                    if _temperature_uncorrected(w, t))
+            screens = Dict{String,Any}(wid => _screen_temperature(w) for (wid, w) in used
+                                       if !(_screen_temperature(w) in (nothing, Float64(t))))
+            if !isempty(kept) || !isempty(screens)
+                push!(findings, Finding(WARNING, "W.DOM.GEOM_TEMPERATURE_NOT_APPLIED",
+                    :domain_rules, :line_geometry, id,
+                    _temperature_not_applied_message(id, Float64(t), kept, screens),
+                    Dict{String,Any}("temperature" => Float64(t),
+                                     "resistance_temperatures" => kept,
+                                     "screen_temperatures" => screens)))
             end
         end
 

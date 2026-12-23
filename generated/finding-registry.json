@@ -465,7 +465,7 @@
       "namespace": "OPS",
       "catalogue_section": "OPS",
       "section_title": "operational loading",
-      "meaning": "The nominal apparent load downstream of a transformer exceeds 90 % of its rating. Downstream is read from the network, not from `bus_from`: it is every side that has no voltage source once the transformer is removed. The warning needs exactly one side with a source. When another path joins the sides, when several sides reach a source, or when none does, there is no estimate and no warning; a neutral-only branch, such as a neutral bond beside the transformer, is not a path. Generation downstream is recorded in the evidence but neither subtracted from the demand nor compared with the nameplate, so overload by export is not assessed. This is a nominal-demand/nameplate review screen; it does not establish that a winding cap exists or that a solved limit is violated. Inspect load/rating bases and subtype-specific limits (see [methodology](methodology.md)).",
+      "meaning": "The nominal apparent load downstream of a transformer exceeds 90 % of its rating. Downstream is read from the network, not from `bus_from`: it is every side that has no source once the transformer is removed. A source is a voltage source; a part of the network without one, such as an islanded microgrid, uses its grid-forming units and the generators and IBRs whose power is not fixed. The warning needs exactly one side with a source. When another path joins the sides, when several sides reach a source, or when none does, there is no estimate and no warning; a neutral-only branch, such as a neutral bond beside the transformer, is not a path. Generation downstream is recorded in the evidence but neither subtracted from the demand nor compared with the nameplate, so overload by export is not assessed. This is a nominal-demand/nameplate review screen; it does not establish that a winding cap exists or that a solved limit is violated. Inspect load/rating bases and subtype-specific limits (see [methodology](methodology.md)).",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -595,7 +595,17 @@
       "namespace": "PRE",
       "catalogue_section": "PRE",
       "section_title": "infeasibility pre-flight",
-      "meaning": "A voltage source setpoint (`v_magnitude`) falls outside the bus's declared `v_min`/`v_max`. The source pins that voltage as a hard equality in the OPF, so the bound is trivially violated before the solver starts — a guaranteed infeasibility. Common cause: `v_magnitude` set in kV while bounds are in V, or an augmented bound tighter than the actual supply voltage.",
+      "meaning": "A voltage source fixes a terminal at a magnitude (`v_magnitude`) outside that terminal's `v_min`/`v_max` on its bus. Both are magnitudes to earth and are matched by terminal label, whatever the order of the source's `terminal_map`; the bus neutral, protective-earth terminals and a 0 V setpoint on a perfectly grounded terminal are not compared. The OPF does not enforce a bus bound at a terminal the source fixes, so this does not make the OPF infeasible by itself, but no solution can meet the declared band there. `detail` holds `source`, `bus`, `terminal`, `phase` (the position of the terminal's entry in `v_min`/`v_max`), `vm`, `v_min` and `v_max`. A setpoint or bound that cannot be read or assigned to a terminal, such as a bound of the wrong length, is not compared: it is listed with its reason under `unassessed` in `results[:preflight][\"source_setpoints\"]` and in the reports, and raises `W.PRE.SOURCE_SETPOINT_UNASSESSED` when no integrity Finding reports it. Common cause: `v_magnitude` set in kV while bounds are in V, or an augmented bound tighter than the actual supply voltage.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.PRE.SOURCE_SETPOINT_UNASSESSED",
+      "severity": "WARNING",
+      "namespace": "PRE",
+      "catalogue_section": "PRE",
+      "section_title": "infeasibility pre-flight",
+      "meaning": "A voltage-source setpoint could not be compared with the `v_min`/`v_max` of its bus, and the integrity checks do not report the cause (`W.INT.DIM_MISMATCH`, `W.INT.DEVICE_INDEXING_UNASSESSED`). `detail` holds `source`, `bus` and `reason`, for example `v_magnitude_not_finite`, `v_min_has_nan` or `v_max_has_nan` for an unusable number, and `v_min_length_mismatch` or `v_max_length_mismatch` when the vector does not have the length the OPF reads; the last two add `field`, `observed_length` and `expected_terminals`, the terminals that need an entry, in order. The OPF refuses such a vector. It counts one neutral by its label, so a bus with both `n` and `n_ref`, or a neutral named only by the bus's `neutral_terminal` field in a case without `terminal_conventions`, needs an entry for that further terminal. Correct the value, or declare the roles in `terminal_conventions`. No conclusion is drawn about the setpoint.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -765,7 +775,17 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "A transformer's tap bounds (`tap_min`/`tap_max`, or `tap_ratio_min`/`tap_ratio_max` on a regulator) do not form a valid range. Either only one bound is given, the lower exceeds the upper, a bound is zero or negative, a bound is not a finite number, or an open-delta bound vector has other than one or two entries. The OPF build refuses the case with the same rule; such bounds used to fix the tap silently. `detail` holds the `reason` (`one_sided`, `inverted`, `nonpositive`, `malformed`), the bounds and, for an open-delta unit, the `regulator`. **Fix:** give both bounds, positive and ordered, for a free tap, or neither for a fixed tap.",
+      "meaning": "A transformer's tap bounds (`tap_min`/`tap_max`, or `tap_ratio_min`/`tap_ratio_max` on a regulator) do not form a valid range. Either only one bound is given, the lower exceeds the upper, a bound is zero or negative, a bound is not a finite number with a finite reciprocal, or an open-delta bound vector has other than one or two entries. The OPF build refuses the case with the same rule; such bounds used to fix the tap silently. `detail` holds the `reason` (`one_sided`, `inverted`, `nonpositive`, `malformed`), the bounds and, for an open-delta unit, the `regulator`. **Fix:** give both bounds, positive and ordered, for a free tap, or neither for a fixed tap.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "E.DOM.XFMR_TAP_INVALID",
+      "severity": "ERROR",
+      "namespace": "DOM",
+      "catalogue_section": "DOM",
+      "section_title": "domain plausibility",
+      "meaning": "A transformer's stored `tap`, or a regulator's `tap_ratio`, defines no turns ratio: it is zero, negative, not a finite number or so small that its reciprocal overflows, or an open-delta `tap_ratio` vector has other than one or two entries (one entry, or a plain number, applies to both regulators). Zero or infinity leaves no ratio, and a negative value would reverse the winding, which the order of the terminal map expresses. The OPF, the power flow and the passive Ybus refuse the case. `detail` holds `subtype`, `field`, `reason` (`invalid_value`, `malformed`), `value` and, for an open-delta unit, `regulator`. The stored value is checked even when tap bounds make the tap free, because a power flow uses it. **Fix:** give the tap as a positive multiplier of the nominal ratio (1 is nominal), or omit it.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -915,7 +935,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "A voltage source's fixed `v_magnitude` sits within `domain_rules.source_v_margin_frac` (default 5 %) of the `v_max − v_min` band from either bound, on its own bus or a same-voltage-base neighbor (reachable via lines/switches; transformers are not crossed). The source pins that voltage as a hard equality, so little headroom remains and the OPF risks infeasibility. The stricter sibling `W.PRE.SOURCE_VOLTAGE_OOB` fires when the setpoint is already *outside* the bounds; this one warns before it crosses.",
+      "meaning": "A voltage source's fixed `v_magnitude` sits within `domain_rules.source_v_margin_frac` (default 5 %) of the `v_max − v_min` band from either bound, on its own bus or a same-voltage-base neighbor (reachable via lines/switches; transformers are not crossed). Setpoints and bounds are matched by terminal label, through the branch's terminal maps for a neighbor, and neutral terminals and 0 V on a perfectly grounded terminal are not compared. A bound vector of a length the OPF does not accept is not compared either, and this check does not list it. `detail` names the `terminal` on the reported `bus` and its `phase`, the position of its entry in `v_min`/`v_max`. On a neighbor, little headroom remains and the OPF risks infeasibility. On the source's own bus the OPF does not enforce the bound at the terminals the source fixes; there the voltage stays at the setpoint, near the bound or beyond it. A setpoint outside the band also raises this Finding, and on the source's own bus `W.PRE.SOURCE_VOLTAGE_OOB` as well.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1070,6 +1090,16 @@
       "knowledge_ids": []
     },
     {
+      "code": "W.DOM.IBR_DC_LINK_NO_CHARGE",
+      "severity": "WARNING",
+      "namespace": "DOM",
+      "catalogue_section": "DOM",
+      "section_title": "domain plausibility",
+      "meaning": "A `prime_mover=BATTERY` IBR with `dc_link_coupled = true` and no `dc_bus` leaves out `p_dc_min`, which the OPF reads as zero, while its coils may absorb: its per-coil `p_min` values sum below zero, or it has no `p_min` entries. The battery can move active power between phases but cannot charge from the network. A declared `p_dc_min` is not reported, whatever its value, because zero is how a case asks for phase balancing only. `detail` holds `p_min`, empty when the case gives none. **Fix:** set `p_dc_min` to the charge limit (a negative number), or run `augment_case`, which fills it; set it to 0 if no net charging is intended.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
       "code": "W.DOM.DROOP_BREAKPOINT_OUTSIDE_BAND",
       "severity": "WARNING",
       "namespace": "DOM",
@@ -1145,7 +1175,17 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "Insulation `eps_r` outside [1.5, 10] — XLPE 2.3, EPR ~3, PVC 3–8; IEC 60287-1-1.",
+      "meaning": "Insulation `eps_r` outside [1.5, 10] — XLPE 2.3, EPR ~3, PVC 3–8; IEC 60287-1-1. With `eps_r = 0` the cable has no capacitance: `compile_linecode` warns and records `c_insulation:<wire>` under `derivation.defaults_applied`.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.DOM.WIRE_INSULATION_MISSING",
+      "severity": "WARNING",
+      "namespace": "DOM",
+      "catalogue_section": "DOM",
+      "section_title": "domain plausibility",
+      "meaning": "A `cn_cable` or `ts_cable` lacks `d_insulation`, `t_insulation` or both (`detail[\"missing_fields\"]`), so its capacitance cannot be computed. `compile_linecode` sets it to zero, records `c_insulation:<wire>` under `derivation.defaults_applied`, and warns: the linecode then carries no charging current for that cable. Not raised for `overhead` wires, whose capacitance comes from the geometry, nor for a missing `eps_r` with both dimensions present, which has a recorded default of 2.3.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1176,6 +1216,16 @@
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
       "meaning": "An overhead conductor sits below 4 m (under distribution statutory clearances) or above 100 m — usually a feet-as-meters slip.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.DOM.GEOM_TEMPERATURE_NOT_APPLIED",
+      "severity": "WARNING",
+      "namespace": "DOM",
+      "catalogue_section": "DOM",
+      "section_title": "domain plausibility",
+      "meaning": "A `line_geometry` asks for a conductor `temperature`, and at least one resistance is not brought to it. Either a wire has no `alpha_20` (or a zero one) and states its resistance at another `temperature_ref` (default 20 °C), or a cable has a screen, whose resistance is never corrected: concentric-neutral strands stay at `temperature_ref`, a tape shield at 50 °C. `compile_linecode` keeps that resistance as it is, records `alpha_20:<wire>` or `screen_temperature:<wire>` under `derivation.defaults_applied`, and warns. `detail[\"resistance_temperatures\"]` and `detail[\"screen_temperatures\"]` give the temperatures of the conductors and the screens concerned. For aluminum, 20 °C instead of 75 °C understates the resistance by about 18 %.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1515,7 +1565,7 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "The OpenDSS deck disables one or more elements, and `from_dss` left them out of the network with the buses and terminals only they reached. OpenDSS solves without them too, so the network is the one it solves. Check the list for an element defined `like=` a disabled one: OpenDSS enables the copy, but the import cannot tell it from a disabled element. `detail[\"excluded\"]` has the class, name, evidence and removed records. See [Disabled equipment](@ref disabled-equipment).",
+      "meaning": "The OpenDSS deck disables one or more elements, and `from_dss` left them out of the network with the buses and terminals only they reached. OpenDSS solves without them too, so the network is the one it solves. Before PowerIO 0.12.8, check the list for an element defined `like=` a disabled one: OpenDSS enables the copy, but the import cannot tell it from a disabled element. `detail[\"excluded\"]` has the class, name, evidence and records left out. See [Disabled equipment](@ref disabled-equipment).",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1525,7 +1575,37 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "The import could not read with certainty whether an OpenDSS element is enabled, and assumed a state: an `enabled` property and an `Enable`/`Disable` command disagree and their order is not known, a `class.*` command decides the state, or two elements share one record name. `detail[\"uncertain\"]` gives the state taken and the reason. Compare the element with the deck. See [Disabled equipment](@ref disabled-equipment).",
+      "meaning": "The import could not read with certainty whether an OpenDSS element is enabled, and assumed a state: an `enabled` property and an `Enable`/`Disable` command disagree and their order is not known, a `class.*` command decides the state, or two elements share one record name. PowerIO 0.12.8 and later resolve the state, and the finding does not occur. `detail[\"uncertain\"]` gives the state taken and the reason. Compare the element with the deck. See [Disabled equipment](@ref disabled-equipment).",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "I.PROV.DSS_OPEN_DELTA_SPLIT",
+      "severity": "INFO",
+      "namespace": "PROV",
+      "catalogue_section": "PROV",
+      "section_title": "provenance & conventions",
+      "meaning": "`from_dss` imported one or more two-phase delta loads (`phases=2 conn=delta`) as two single-phase loads each, one per coil, because BMOPF has no such connection. `detail[\"split_loads\"]` gives each OpenDSS load and the BMOPF loads that replace it. See [Load configuration](@ref dss-load-configuration).",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.PROV.DSS_COIL_OUTSIDE_VOLTAGE_BAND",
+      "severity": "WARNING",
+      "namespace": "PROV",
+      "catalogue_section": "PROV",
+      "section_title": "provenance & conventions",
+      "meaning": "A coil of a two-phase delta load is connected to a nominal voltage outside the band in which OpenDSS keeps the load on the law of its model: `vminpu` to `vmaxpu`, by default 0.95 to 1.05, and not below `vlowpu`. A coil to ground or neutral is at 0.577 of a phase-to-phase `kV`. The imported load keeps the law, so its power differs from OpenDSS. `detail[\"outside_voltage_band\"]` gives the ratio and band of each coil, and `detail[\"unassessed_voltage_band\"]` lists coils without a known nominal voltage. Check that the deck means this connection; if so, set the law you want on the imported load.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "E.PROV.DSS_OPEN_DELTA_UNSUPPORTED",
+      "severity": "ERROR",
+      "namespace": "PROV",
+      "catalogue_section": "PROV",
+      "section_title": "provenance & conventions",
+      "meaning": "An OpenDSS generator or PVSystem has `phases=2 conn=delta`. It has two coils on three conductors, which no BMOPF record holds, and `from_dss` does not split it: the record has two entries on three terminals, and `solve_pf` refuses it. Write the element as two single-phase elements in the deck.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2534,7 +2614,7 @@
       "namespace": "INT",
       "catalogue_section": "INT",
       "section_title": "structural integrity",
-      "meaning": "A galvanic island (transformer windings are separations) with no source, perfect grounding, grounding shunt, line shunt admittance to earth as the admittance builders stamp it (modeled line capacitance: an unearthed delta or IT island is referenced through it; one impedance source per line — inline totals, else the linecode scaled by length — and only the block over the mapped conductors, with omitted entries of a sparsely declared matrix read as zero, so a shunt entry the engine never stamps is not a reference), or transformer neutral impedance (`r/x_neutral_from`/`to` on a side that has a neutral terminal — impedance and resonant earthing), or a coil written against earth (`WYE` or one-terminal `SINGLE_PHASE` with no neutral in its map) whose power is given: a load coil with nonzero demand, or a generator coil with fixed, nonzero output — voltages there are defined only up to a shift (the IEEE-123 \"bus 610\" rank deficiency ([ref. 2](references.md#refs))). A shunt counts only if its admittance has nonzero row sums, so a pure delta capacitor bank correctly does not anchor an island. A second form (`detail[\"scope\"] = \"conductor_group\"`; the first has `\"island\"`) is raised when the island has a reference that does not reach every conductor: a group of terminals joined to each other by lines, windings and devices, but to no earthed conductor, can shift together. An earth shunt on a separately carried neutral does not reference delta-connected phases that nothing connects to that neutral.",
+      "meaning": "A galvanic island (transformer windings are separations) with no source, perfect grounding, grounding shunt, `WYE` capacitor without a neutral in its map (its star point is at earth), line shunt admittance to earth as the admittance builders stamp it (modeled line capacitance: an unearthed delta or IT island is referenced through it; one impedance source per line — inline totals, else the linecode scaled by length — and only the block over the mapped conductors, with omitted entries of a sparsely declared matrix read as zero, so a shunt entry the engine never stamps is not a reference), or transformer neutral impedance (`r/x_neutral_from`/`to` on a side that has a neutral terminal — impedance and resonant earthing), or a coil written against earth (`WYE` or one-terminal `SINGLE_PHASE` with no neutral in its map) whose power is given: a load coil with nonzero demand, or a generator coil with fixed, nonzero output — voltages there are defined only up to a shift (the IEEE-123 \"bus 610\" rank deficiency ([ref. 2](references.md#refs))). A shunt counts only if its admittance has nonzero row sums, so a pure delta capacitor bank correctly does not anchor an island. A second form (`detail[\"scope\"] = \"conductor_group\"`; the first has `\"island\"`) is raised when the island has a reference that does not reach every conductor: a group of terminals joined to each other by lines, windings and devices, but to no earthed conductor, can shift together. An earth shunt on a separately carried neutral does not reference delta-connected phases that nothing connects to that neutral.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2798,7 +2878,7 @@
       "namespace": "SPEC",
       "catalogue_section": "SPEC",
       "section_title": "TF-spec conformance",
-      "meaning": "Terminal-map arity inconsistent with the configuration (SINGLE_PHASE = 2, WYE = 4, DELTA = 3).",
+      "meaning": "Terminal-map arity inconsistent with the configuration (`SINGLE_PHASE` = 2, WYE = 4, DELTA = 3). A `WYE` capacitor without a neutral in its map is a grounded star with one terminal per phase and is reported as `W.SPEC.CAP_WYE_NO_NEUTRAL` only.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2868,7 +2948,7 @@
       "namespace": "SPEC",
       "catalogue_section": "SPEC",
       "section_title": "TF-spec conformance",
-      "meaning": "A capacitor's `q_rated` length is inconsistent with its configuration (SINGLE_PHASE → 1, WYE → #phases, DELTA → #pairs).",
+      "meaning": "A capacitor's `q_rated` length is inconsistent with its configuration (`SINGLE_PHASE` → 1, WYE → #phases, DELTA → #pairs, one pair for two terminals). `detail` holds the `expected` length. Missing entries are read as zero and extra ones are ignored, except on a `WYE` map without a neutral, where every terminal is a phase: the OPF, the power flow and the Ybus refuse such a bank.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2908,7 +2988,7 @@
       "namespace": "SPEC",
       "catalogue_section": "SPEC",
       "section_title": "TF-spec conformance",
-      "meaning": "A `WYE` capacitor has no resolvable neutral terminal in its `terminal_map`. Each phase is stamped against the neutral, so without one the bank assembles an all-zero susceptance and is **silently ignored** by the OPF. The neutral is resolved from the case's terminal roles (a `terminal_conventions` neutral label, or the name `n` when roles are inferred), as the solver resolves it. Declare the return terminal as a neutral, or use `SINGLE_PHASE`/`DELTA`.",
+      "meaning": "A `WYE` capacitor has no neutral in its `terminal_map`. The OPF, the power flow and the Ybus place each element between its terminal and earth, a **solidly grounded star**, as for a `WYE` load or generator; `detail` records this as `modeled_reference = phase_to_reference`. The neutral is resolved from the case's terminal roles (a `terminal_conventions` neutral label, or the name `n` when roles are inferred), as the solver resolves it. **Fix:** nothing if the star point is earthed. For a star point that floats or is a neutral conductor, add that terminal to the bus and the map and declare it as a neutral.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3068,7 +3148,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "A declared limit cannot be assessed: a sequence or unbalance-rate limit outside the complete three-phase domain, an `lvur_max`/`pvur_max` limit at a mean voltage magnitude of at most 1 μV, a line limit with incomplete terminal maps, unsupported angle bounds, or undefined endpoint angle, or a transformer rating whose winding loading cannot be recomputed (no leakage impedance, a missing terminal voltage or solved tap, an unreadable record, a rating that is not a nonnegative number, or a loading closer to the rating than the voltages resolve). For a transformer, `limits` lists the ratings left open and `invalid_fields` the unusable rating fields. Structured detail identifies the reason; profiling reports indeterminate coverage.",
+      "meaning": "A declared limit cannot be assessed: a sequence or unbalance-rate limit outside the complete three-phase domain, an `lvur_max`/`pvur_max` limit at a mean voltage magnitude of at most 1 μV, a line limit with incomplete terminal maps, unsupported angle bounds, or undefined endpoint angle, or a transformer rating whose winding loading cannot be recomputed. For a transformer, `reason` is `transformer_needs_ideal_coupling` (no leakage impedance, or one too small to fix the current), `missing_voltage`, `missing_transformer_tap` (the result reports no tap, and the stored one is outside its range or untestable without a leakage impedance), `invalid_transformer_tap` (the result reports a tap that is not a positive number), `transformer_record_unreadable`, `invalid_rating` (a value that is not a number or is negative, a zero `s_rating`, or a `null` entry of an `i_max` list; `null` in place of the whole field is an absent rating) or `current_not_resolved` (the loading is closer to the rating than the voltages resolve, and no consistent winding current is reported); `reasons` lists all that apply, `limits` lists the ratings left open and `invalid_fields` the unusable rating fields. Structured detail identifies the reason; profiling reports indeterminate coverage.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3108,7 +3188,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "A voltage magnitude is within 1 % of its bound — the constraint is near-active (binding at the tolerance level).",
+      "meaning": "A voltage magnitude is within `solution.active_fraction` (default 1 %) of its bound — the constraint is near-active (binding at the tolerance level).",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3148,7 +3228,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "The same current or apparent-power quantity is within 1 % of its limit — the thermal limit is near-active.",
+      "meaning": "The same current or apparent-power quantity is within `solution.active_fraction` (default 1 %) of its limit — the thermal limit is near-active.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3168,7 +3248,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "Generator dispatch is within 1 % of a bound — the bound is near-active.",
+      "meaning": "Generator dispatch is within `solution.active_fraction` (default 1 %) of a bound — the bound is near-active.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3188,7 +3268,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "An IBR dispatch is within 1 % of a P bound — the bound is near-active.",
+      "meaning": "An IBR dispatch is within `solution.active_fraction` (default 1 %) of a P bound — the bound is near-active.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3208,7 +3288,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "An IBR's supplied `qg` is within 1 % of a declared reactive-power bound without violating it at the power-bound tolerance. Evidence records output identity, value and bounds in var.",
+      "meaning": "An IBR's supplied `qg` is within `solution.active_fraction` (default 1 %) of a declared reactive-power bound without violating it at the power-bound tolerance. Evidence records output identity, value and bounds in var.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3258,7 +3338,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "For a `constant_power` load, solved `pd`/`qd` differs from `p_nom`/`q_nom` by more than 1 W / 1 var — the bilinear constant-power constraint has a non-trivial residual; the solver may not have converged tightly. Not emitted for voltage-dependent models (where `pd ≠ p_nom` is expected).",
+      "meaning": "For a `constant_power` load, solved `pd`/`qd` differs from `p_nom`/`q_nom` by more than `solution.load_residual_abs` (default 1 W / 1 var) — the bilinear constant-power constraint has a non-trivial residual; the solver may not have converged tightly. Not emitted for voltage-dependent models (where `pd ≠ p_nom` is expected).",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3268,7 +3348,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "For a voltage-dependent load, the realized `pd`/`qd` is inconsistent with what the load model predicts at the solved terminal voltage by more than 1 W / 1 var. Indicates the load model constraint was not satisfied — a solver convergence or result extraction issue.",
+      "meaning": "For a voltage-dependent load, the realized `pd`/`qd` is inconsistent with what the load model predicts at the solved terminal voltage by more than `solution.load_residual_abs` (default 1 W / 1 var). Indicates the load model constraint was not satisfied — a solver convergence or result extraction issue.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3288,7 +3368,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "Network-wide active power balance error (generation minus load minus losses) exceeds the tolerance the larger of `power_balance_rtol` times the total load and `power_balance_abs` (by default 1 % of total load or 1 W) — a significant mismatch that may indicate a lossy model, a missing component, or a result extraction issue.",
+      "meaning": "Network-wide power balance error exceeds the tolerance, for active power (generation minus load, shunt absorption and losses) or reactive power (the same, plus capacitor output). The tolerance is the larger of `power_balance_rtol` times the total load and `power_balance_abs` (by default 1 % or 1 W / 1 var); for reactive power the total generation replaces the load where it is larger. A significant mismatch that may indicate a lossy model, a missing component, or a result extraction issue.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3328,7 +3408,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "Line losses exceed `solution.loss_fraction_max` (default 20 %) of total load — unusually high; may indicate a high-impedance feeder, a model issue, or an extreme operating point.",
+      "meaning": "Total losses (lines, transformers and DC branches) exceed `solution.loss_fraction_max` (default 20 %) of total load — unusually high; may indicate a high-impedance feeder, a model issue, or an extreme operating point.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -4575,7 +4655,7 @@
       "namespace": "GLOBAL",
       "catalogue_section": "GLOBAL",
       "section_title": "global lower bounds",
-      "meaning": "The Lagrangian of the multipliers has negative curvature on the affine feasible directions beyond rounding. The method still applies and the result loses tightness; this is expected where the problem is genuinely nonconvex.",
+      "meaning": "The gap between the candidate's objective and the Lagrangian bound is open, and one amount by itself keeps it open: the cost of negative curvature of the Lagrangian on the affine feasible directions (`cause` is `\"curvature\"`), or else the method's own allowance (`\"allowance\"`): for rounding of curvature that cannot be told from zero, or on the verified path for the margin of the proof. The threshold is `gap_rtol` (10⁻⁴ by default) of the larger of the objective's magnitude and the gap; an objective that is zero to within the candidate's convergence is replaced by the objective's range over the box, so solver residue is not reported. The curvature cost is ``\\tfrac12 \\lvert\\lambda_b\\rvert R_b^2`` summed over the curvature blocks whose smallest eigenvalue ``\\lambda_b`` is negative beyond the block's own rounding, with ``R_b`` the box radius ([tech note, Section 4](@ref global-bound-method)). All amounts are in objective units, so rescaling the coordinates or the currency does not change the decision. The bound is still a lower bound, but the route that computed it cannot close its gap with these multipliers; with `\"curvature\"` this is expected where the problem is genuinely nonconvex. When the objective's box bound is the one returned, the message says so. After the penalty route the curvature is that of its kept block, at the weight used, and can come from that weight although the affine directions are convex. The detail gives both amounts (`curvature_payment`, `allowance_payment`), the Lagrangian gap, the curvature cost's share of it (above 1 only where the candidate is outside its limits, which hides part of the gap), the `objective_scale` and threshold used, `min_reduced_eigenvalue` and its `matrix`, and for the block that costs most (`largest_block`, null where the amount is not per block) its cost, with the eigenvalue and radius of the test that decided and the `coordinates` they are in (`\"model\"` or `\"divided_by_box_radius\"`). In the second case `min_reduced_eigenvalue` can be positive: rounding hides the curvature in model coordinates.",
       "contract_id": null,
       "knowledge_ids": []
     },

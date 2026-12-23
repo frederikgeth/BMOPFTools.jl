@@ -652,8 +652,10 @@ Warn when a voltage source's fixed `v_magnitude` sits within
 `source_v_margin_frac` of the (v_max − v_min) band from either bound, on the
 source bus or on a same-voltage-base neighbor (reachable via lines/switches;
 transformers change the base and are not crossed). A fixed source voltage hard
-against a phase bound leaves the OPF no headroom and is a common cause of
-infeasibility.
+against a neighbor's phase bound leaves the OPF little headroom there. On the
+source bus itself the OPF does not enforce the bound at the terminals the source
+fixes. Setpoints and bounds are matched by terminal label, through the
+branch's terminal maps for a neighbor; neutral terminals are not compared.
 """
 function _check_source_voltage_margin(net, findings, thresh, n_checks)
     margin_frac = Float64(get(thresh, "source_v_margin_frac", 0.05))
@@ -661,71 +663,108 @@ function _check_source_voltage_margin(net, findings, thresh, n_checks)
     sources = get(net, "voltage_source", Dict())
     isempty(sources) && return
 
-    # Same-base adjacency: lines and switches preserve the voltage base.
-    adj = Dict{String,Vector{String}}()
+    # The bands are per phase terminal; without usable roles (a malformed
+    # declaration, reported by the conventions check) they cannot be matched.
+    roles = _terminal_roles_or_nothing(net)
+    roles === nothing && return
+
+    # Same-base adjacency: lines and switches preserve the voltage base. Each
+    # entry keeps the branch's conductor pairs (near terminal, far terminal),
+    # because the two ends may name or order their terminals differently. Only
+    # branches at a source bus are needed.
+    source_buses = Set(get(vs, "bus", "") for (_, vs) in sources if vs isa Dict)
+    adj = Dict{String,Vector{Tuple{String,Vector{Tuple{String,String}}}}}()
     for key in ("line", "switch")
         for (_, br) in get(net, key, Dict())
             br isa Dict || continue
             bf = get(br, "bus_from", ""); bt = get(br, "bus_to", "")
             (isempty(bf) || isempty(bt)) && continue
-            push!(get!(adj, bf, String[]), bt)
-            push!(get!(adj, bt, String[]), bf)
+            (bf in source_buses || bt in source_buses) || continue
+            pairs = collect(zip(_terminal_list(get(br, "terminal_map_from", nothing)),
+                                _terminal_list(get(br, "terminal_map_to", nothing))))
+            push!(get!(adj, bf, []), (bt, pairs))
+            push!(get!(adj, bt, []), (bf, [(t, f) for (f, t) in pairs]))
         end
     end
 
-    _as_vec(x) = x === nothing ? Float64[] :
-                 (x isa AbstractVector ? Float64.(x) : [Float64(x)])
+    # What the check needs of a bus, read once however many sources and branches
+    # reach it: the band (entry position, lower, upper) of each terminal that has
+    # both bounds, and its grounded terminals. Neutral-role terminals are left out:
+    # a second one can have a bound entry, but its normal voltage is 0 V, so being
+    # near a lower bound of 0 V says nothing.
+    Band = @NamedTuple{phase::Int, lo::Float64, hi::Float64}
+    limits = Dict{String,Tuple{Dict{String,Band},Vector{String}}}()
+    function bus_limits(bid)
+        get!(limits, bid) do
+            bands = Dict{String,Band}()
+            bus = get(buses, bid, nothing)
+            bus isa Dict || return bands, String[]
+            vmin, _ = _bus_phase_limit(bus, roles, "v_min")
+            vmax, _ = _bus_phase_limit(bus, roles, "v_max")
+            neutral = _declared_bus_neutral(roles, bus)
+            for (k, t) in enumerate(_bound_vector_terminals(bus, roles))
+                (t == neutral || t in roles.neutral) && continue
+                haskey(vmin, t) && haskey(vmax, t) || continue
+                vmax[t] > vmin[t] && (bands[t] = (phase=k, lo=vmin[t], hi=vmax[t]))
+            end
+            bands, String.(_terminal_list(get(bus, "perfectly_grounded_terminals", nothing)))
+        end
+    end
 
     for (sid, vs) in sources
         vs isa Dict || continue
-        vmag = _as_vec(get(vs, "v_magnitude", nothing))
-        isempty(vmag) && continue
         src_bus = get(vs, "bus", "")
         isempty(src_bus) && continue
+        source_bus = get(buses, src_bus, nothing)
+        source_bus isa Dict || continue
+        setpoints, _ = _source_phase_setpoints(vs, source_bus, roles)
+        filter!(r -> !(r.terminal in roles.neutral), setpoints)
+        isempty(setpoints) && continue
         n_checks[] += 1
 
-        # Source bus plus its same-base neighbors (one hop is enough to cover
-        # "the next bus"; lines/switches share the base so bounds are comparable).
-        check_buses = String[src_bus]
-        append!(check_buses, get(adj, src_bus, String[]))
-
-        flagged = false
-        for bid in unique(check_buses)
-            flagged && break
-            bus = get(buses, bid, nothing)
-            bus isa Dict || continue
-            vmin = _as_vec(get(bus, "v_min", nothing))
-            vmax = _as_vec(get(bus, "v_max", nothing))
-            (isempty(vmin) || isempty(vmax)) && continue
-            np = min(length(vmag), length(vmin), length(vmax))
-            for k in 1:np
-                lo = vmin[k]; hi = vmax[k]
-                band = hi - lo
-                band > 0 || continue
-                margin = margin_frac * band
-                v = vmag[k]
-                near_lo = v <= lo + margin
-                near_hi = v >= hi - margin
-                if near_lo || near_hi
-                    side = near_lo ? "lower" : "upper"
-                    bound = near_lo ? lo : hi
-                    where = bid == src_bus ? "its bus '$bid'" :
-                            "neighbor bus '$bid'"
-                    push!(findings, Finding(WARNING, "W.DOM.SOURCE_V_NEAR_BOUND",
-                        :domain_rules, :voltage_source, sid,
-                        "Voltage source '$sid' magnitude $(round(v, digits=1)) V " *
-                        "(phase $k) is within $(round(margin_frac*100, digits=1)) % " *
-                        "of the $side voltage bound " *
-                        "$(round(bound, digits=1)) V on $where — little OPF " *
-                        "headroom; risk of infeasibility.",
-                        Dict{String,Any}("v_magnitude" => v, "bus" => bid,
-                            "phase" => k, "side" => side, "bound" => bound,
-                            "band" => band)))
-                    flagged = true   # one warning per source
-                    break
-                end
-            end
+        # The Finding for setpoint `v` arriving at `terminal` of bus `bid`, or
+        # `nothing` when it is clear of both bounds there.
+        function near_bound(bid, terminal, v)
+            bands, grounded = bus_limits(bid)
+            at = get(bands, terminal, nothing)
+            (at === nothing || _grounded_zero(grounded, terminal, v)) && return nothing
+            band = at.hi - at.lo
+            margin = margin_frac * band
+            near_lo = v <= at.lo + margin
+            near_lo || v >= at.hi - margin || return nothing
+            side = near_lo ? "lower" : "upper"
+            bound = near_lo ? at.lo : at.hi
+            outside = near_lo ? v < bound : v > bound
+            position = outside ? "is $(near_lo ? "below" : "above") the $side voltage bound" :
+                "is within $(round(margin_frac*100, digits=1)) % of the band width from the $side voltage bound"
+            where, consequence = bid != src_bus ?
+                ("neighbor bus '$bid'", "little OPF headroom; risk of infeasibility") :
+                ("its bus '$bid'", outside ?
+                    "the source fixes this terminal outside its declared band, which the OPF does not enforce there" :
+                    "the source fixes this terminal, so its voltage cannot move away from the bound")
+            Finding(WARNING, "W.DOM.SOURCE_V_NEAR_BOUND", :domain_rules, :voltage_source, sid,
+                "Voltage source '$sid' magnitude $(round(v, digits=1)) V (terminal '$terminal') " *
+                "$position $(round(bound, digits=1)) V on $where — $consequence.",
+                Dict{String,Any}("v_magnitude" => v, "bus" => bid, "terminal" => terminal,
+                    "phase" => at.phase, "side" => side, "bound" => bound, "band" => band))
         end
+        # Source bus, then its same-base neighbors (one hop is enough to cover
+        # "the next bus"; lines/switches share the base so bounds are comparable).
+        # One warning per source.
+        function first_near_bound()
+            for r in setpoints
+                f = near_bound(src_bus, r.terminal, r.vm)
+                f === nothing || return f
+            end
+            for (nb, pairs) in get(adj, src_bus, ()), r in setpoints, (near, far) in pairs
+                near == r.terminal || continue
+                f = near_bound(nb, far, r.vm)
+                f === nothing || return f
+            end
+            return nothing
+        end
+        f = first_near_bound()
+        f === nothing || push!(findings, f)
     end
 end
 
@@ -1332,6 +1371,26 @@ function _check_ibr_capability(net, findings, n_checks)
                 "prime_mover=BATTERY for bidirectional devices.",
                 Dict{String,Any}("p_min" => pmin_v)))
         end
+
+        # A battery whose coils may absorb (without p_min they have no floor) but
+        # whose case leaves out p_dc_min, which the OPF reads as zero: it cannot
+        # take net power. A declared p_dc_min is not reported, whatever its
+        # value: zero is how a case asks for phase balancing only.
+        if get(inv, "prime_mover", nothing) == "BATTERY" &&
+           get(inv, "dc_link_coupled", false) === true && !haskey(inv, "dc_bus") &&
+           !haskey(inv, "p_dc_min") &&
+           (isempty(pmin_v) || sum(pmin_v) < 0)
+            push!(findings, Finding(WARNING, "W.DOM.IBR_DC_LINK_NO_CHARGE", :domain_rules,
+                :ibr, id,
+                "IBR '$id' is prime_mover=BATTERY with dc_link_coupled=true and its " *
+                "coils may absorb active power " *
+                (isempty(pmin_v) ? "(no p_min)" : "(p_min sums to $(sum(pmin_v)) W)") *
+                ", but p_dc_min is absent, which the OPF reads as 0 W; the battery " *
+                "can move power between phases but cannot charge from the network. " *
+                "Set p_dc_min to the charge limit (a negative number), or run " *
+                "`augment_case`; set it to 0 if no net charging is intended.",
+                Dict{String,Any}("p_min" => pmin_v)))
+        end
     end
 end
 
@@ -1355,6 +1414,13 @@ function _check_transformer_tap_bounds(net, findings, n_checks)
         for (id, t) in sub
             t isa AbstractDict || continue
             n_checks[] += 1
+            for issue in _xfmr_tap_value_issues(subtype, t)
+                push!(findings, Finding(ERROR, "E.DOM.XFMR_TAP_INVALID", :domain_rules,
+                    :transformer, id, _xfmr_tap_value_message(id, subtype, issue),
+                    Dict{String,Any}("subtype" => subtype, "field" => issue.field,
+                        "reason" => string(issue.reason), "regulator" => issue.regulator,
+                        "value" => issue.value)))
+            end
             issues = _xfmr_tap_bound_issues(subtype, t)
             for issue in issues
                 push!(findings, Finding(ERROR, "E.DOM.XFMR_TAP_BOUNDS_INVALID", :domain_rules,

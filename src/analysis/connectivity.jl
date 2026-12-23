@@ -582,7 +582,7 @@ end
 
 Flag galvanic zones whose buses contradict their supply. Phase count and
 separation are fixed inside a galvanic zone — only a transformer (Scott-T,
-center-tap, delta-wye) can change them — so a bus cannot carry more phases than
+center-tap, open-wye/open-delta bank) can change them — so a bus cannot carry more phases than
 its feed provides, and a balanced 3-phase bus cannot sit downstream of a source
 that is not a 120° rotation.
 
@@ -684,7 +684,7 @@ function _check_supply_phase_consistency(net::Dict{String,Any},
                 "Galvanic zone anchored at '$(z.label)' is supplied with $supplied " *
                 "phase(s) but contains bus(es) declaring more ($(join(offenders, ", "))). " *
                 "Phase count cannot increase without a transformer (Scott-T, " *
-                "center-tap, delta-wye).",
+                "center-tap, open-wye/open-delta bank).",
                 Dict{String,Any}("zone_anchor" => z.label, "supplied_phases" => supplied,
                                  "offending_buses" => offenders)))
             continue

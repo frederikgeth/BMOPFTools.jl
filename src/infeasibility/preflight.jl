@@ -164,59 +164,102 @@ end
 
 function _check_source_setpoints(net::Dict{String,Any},
                                   findings::Vector{Finding})::Dict{String,Any}
-    # Voltage source v_magnitude values are pinned as hard equality constraints
-    # in the OPF. If they fall outside a bus's declared v_min/v_max the bound
-    # is trivially violated before the solver starts — a guaranteed infeasibility.
-    # Also flag sources whose setpoints disagree with each other (multi-terminal
-    # sources with inconsistent magnitudes per phase are unusual but not forbidden).
-    n_oob = 0
+    # The source fixes the voltage to earth of every terminal it maps. The OPF
+    # leaves `v_min`/`v_max` out at source-fixed terminals, so a setpoint outside
+    # the band does not make the model infeasible: it makes the declared band one
+    # that the solution cannot meet at that bus. The band is terminal-to-earth and has
+    # no entry for the bus neutral or a protective earth, so setpoints are matched
+    # to it by terminal label and those are not compared (`_source_phase_setpoints`).
     violations = Dict{String,Any}[]
+    unassessed = Dict{String,Any}[]
+    # One row per source for the assessment-coverage ledger.
+    sources = Dict{String,Any}[]
+    row!(sid, bid, status, reason) = push!(sources, Dict{String,Any}(
+        "source" => sid, "bus" => bid, "status" => status, "reason" => reason))
+    result(status) = Dict{String,Any}("status" => status, "sources" => sources,
+        "n_source_oob" => length(violations), "violations" => violations,
+        "n_unassessed" => length(unassessed), "unassessed" => unassessed)
+    # A malformed `terminal_conventions` block is reported by the conventions
+    # check; without usable roles the phase entries cannot be identified.
+    roles = _terminal_roles_or_nothing(net)
+    if roles === nothing
+        for (sid, vs) in get(net, "voltage_source", Dict())
+            vs isa Dict && row!(sid, get(vs, "bus", nothing), "indeterminate", "terminal_roles_unresolved")
+        end
+        return merge(result("not_assessed"), Dict{String,Any}("reason" => "terminal_roles_unresolved"))
+    end
 
     for (sid, vs) in get(net, "voltage_source", Dict())
         vs isa Dict || continue
         bid = get(vs, "bus", nothing)
-        bid isa AbstractString || continue
-        bus = get(get(net, "bus", Dict()), bid, nothing)
-        bus isa Dict || continue
+        bus = bid isa AbstractString ? get(get(net, "bus", Dict()), bid, nothing) : nothing
+        if !(bus isa Dict)
+            push!(unassessed, Dict{String,Any}("source" => sid, "bus" => bid,
+                                               "reason" => "unknown_bus"))
+            row!(sid, bid, "indeterminate", "unknown_bus")
+            continue
+        end
+        if get(bus, "v_min", nothing) === nothing && get(bus, "v_max", nothing) === nothing
+            row!(sid, bid, "inapplicable", "no_terminal_to_earth_bounds")
+            continue
+        end
 
-        vm_arr = get(vs, "v_magnitude", nothing)
-        vm_arr === nothing && continue
-        vms = vm_arr isa AbstractVector ? Float64.(vm_arr) : [Float64(vm_arr)]
-        isempty(vms) && continue
-
-        v_min = get(bus, "v_min", nothing)
-        v_max = get(bus, "v_max", nothing)
-        v_min === nothing && v_max === nothing && continue
-
-        # v_min/v_max are per-phase arrays (phase-to-ground); the source phase
-        # index k aligns with the bus phase order. Look up the k-th entry.
-        for (k, vm) in enumerate(vms)
-            isfinite(vm) || continue
-            lb = v_min isa AbstractVector ? get(v_min, k, nothing) : v_min
-            ub = v_max isa AbstractVector ? get(v_max, k, nothing) : v_max
-            lo_viol = lb !== nothing && vm < Float64(lb)
-            hi_viol = ub !== nothing && vm > Float64(ub)
-            if lo_viol || hi_viol
-                n_oob += 1
-                bound = lo_viol ? "below v_min=$(Float64(lb)) V" :
-                                  "above v_max=$(Float64(ub)) V"
-                push!(violations, Dict{String,Any}(
-                    "source" => sid, "bus" => bid, "phase" => k,
-                    "vm" => vm, "v_min" => lb, "v_max" => ub))
-                push!(findings, Finding(WARNING, "W.PRE.SOURCE_VOLTAGE_OOB",
-                    :preflight, :voltage_source, sid,
-                    "Voltage source '$sid' phase $k: setpoint vm=$(round(vm; digits=2)) V " *
-                    "is $bound on bus '$bid'. The source pins this voltage as a hard " *
-                    "equality — the bus voltage bound is trivially violated before " *
-                    "the OPF starts.",
-                    Dict{String,Any}("source"=>sid,"bus"=>bid,"phase"=>k,
-                                     "vm"=>vm,"v_min"=>lb,"v_max"=>ub)))
+        rows, reasons = _source_phase_setpoints(vs, bus, roles)
+        lower, lower_reason = _bus_phase_limit(bus, roles, "v_min")
+        upper, upper_reason = _bus_phase_limit(bus, roles, "v_max")
+        missed = String[r for r in (reasons..., lower_reason, upper_reason) if r !== nothing]
+        row!(sid, bid, isempty(missed) ? "assessed" : "indeterminate",
+             isempty(missed) ? nothing : first(missed))
+        for reason in missed
+            entry = Dict{String,Any}("source" => sid, "bus" => bid, "reason" => reason)
+            push!(unassessed, entry)
+            _integrity_reports_setpoint_reason(net, sid, vs, bid, bus, reason) && continue
+            detail = copy(entry)
+            explanation = _setpoint_reason_text(reason)
+            if endswith(reason, "_length_mismatch")
+                field = first(split(reason, "_length"))
+                detail["field"] = field
+                detail["observed_length"] = length(bus[field])
+                detail["expected_terminals"] = _bound_vector_terminals(bus, roles)
+                explanation = "$field has $(length(bus[field])) entries, but the OPF reads one for " *
+                    "each of the terminals $(join(detail["expected_terminals"], ", ")) and refuses " *
+                    "any other length"
             end
+            push!(findings, Finding(WARNING, "W.PRE.SOURCE_SETPOINT_UNASSESSED",
+                :preflight, :voltage_source, sid,
+                "Voltage source '$sid' was not fully compared with the voltage bounds of " *
+                "bus '$bid': $explanation.", detail))
+        end
+
+        for (phase, terminal, vm) in rows
+            lb = get(lower, terminal, nothing)
+            ub = get(upper, terminal, nothing)
+            lo_viol = lb !== nothing && vm < lb
+            hi_viol = ub !== nothing && vm > ub
+            lo_viol || hi_viol || continue
+            bound = lo_viol ? "below v_min=$lb V" : "above v_max=$ub V"
+            evidence = Dict{String,Any}(
+                "source" => sid, "bus" => bid, "terminal" => terminal,
+                "phase" => phase, "vm" => vm, "v_min" => lb, "v_max" => ub)
+            push!(violations, evidence)
+            push!(findings, Finding(WARNING, "W.PRE.SOURCE_VOLTAGE_OOB",
+                :preflight, :voltage_source, sid,
+                "Voltage source '$sid' fixes terminal '$terminal' of bus '$bid' at " *
+                "$(round(vm; digits=2)) V to earth, which is $bound. The OPF does not " *
+                "enforce a bus bound at a terminal the source fixes, so no " *
+                "solution can meet the declared band there. Correct the setpoint " *
+                "or the bound.",
+                copy(evidence)))
         end
     end
 
-    Dict{String,Any}("n_source_oob" => n_oob, "violations" => violations)
+    result(isempty(unassessed) ? "assessed" : "indeterminate")
 end
+
+_setpoint_reason_text(reason) =
+    reason == "v_magnitude_not_finite" ? "a v_magnitude entry is not finite" :
+    endswith(reason, "_has_nan") ? "$(first(split(reason, "_has_nan"))) has a NaN entry" :
+    _humanize(reason)
 
 function _check_source_bus_generators(net::Dict{String,Any},
                                        findings::Vector{Finding})::Dict{String,Any}

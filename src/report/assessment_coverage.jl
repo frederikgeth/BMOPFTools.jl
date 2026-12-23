@@ -33,11 +33,15 @@ function _assessment_coverage(results)
     add("structural_schema", [row], "document"); checks[end]["outcome"] = row["outcome"]
     ops = get(results, :operational, Dict())
     add("winding_limits", get(get(ops, "winding_limit_coverage", Dict()), "transformers", []), "transformer")
+    add("nominal_transformer_demand", [Dict(
+        "status" => u["estimate_status"] == "radial_component" ? "estimated" : u["estimate_status"],
+        "reason" => u["indeterminate_reason"]) for u in get(ops, "transformer_utilisation", [])], "transformer")
     reach = get(ops, "feeder_length", [])
     add("boundary_distance", reach, "galvanic_zone")
     add("feeder_threshold", [Dict("status" => get(r, "threshold_status", "unknown"),
         "reason" => get(r, "threshold_reason", nothing)) for r in reach], "galvanic_zone")
     add("nominal_coil_headroom", get(get(get(results, :preflight, Dict()), "transformer_coil_headroom", Dict()), "transformers", []), "transformer")
+    add("source_setpoint_bounds", get(get(get(results, :preflight, Dict()), "source_setpoints", Dict()), "sources", []), "voltage_source")
     spatial = get(get(results, :connectivity, Dict()), "spatial", nothing)
     spatial_status, reason = spatial === nothing ? ("inapplicable", "no_coordinate_evidence") :
         get(spatial, "analysis_performed", true) === false ?
@@ -82,6 +86,21 @@ function _render_assessment_coverage(report, io; markdown=false)
             "$(sum(counts[s] for s in pending)) of $(c["n_entities"]) $(_humanize(c["entity_unit"]))(s)" *
             (isempty(reasons) ? "" : " — $reasons") *
             (n_na == 0 ? "" : "; not applicable for $n_na" * (isempty(na_reasons) ? "" : " — $na_reasons")))
+    end
+    println(io)
+end
+
+_source_setpoint_summary(ss) = "$(_humanize(get(ss, "status", "unknown"))), " *
+    "$(get(ss, "n_source_oob", 0)) outside the bus bounds, $(get(ss, "n_unassessed", 0)) not compared"
+
+# One line per source setpoint or bound that preflight could not compare.
+function _render_unassessed_setpoints(preflight, io; markdown=false)
+    entries = get(get(preflight, "source_setpoints", Dict()), "unassessed", [])
+    isempty(entries) && return
+    pre = _pre(markdown)
+    println(io, "$(markdown ? "" : "\n")$(pre)Source setpoints not fully compared with the bus voltage bounds:$(markdown ? "\n" : "")")
+    for e in sort(entries; by=e -> (string(e["source"]), e["reason"]))
+        println(io, "$pre- source $(e["source"]) at bus $(e["bus"]): $(_humanize(e["reason"]))")
     end
     println(io)
 end
@@ -172,11 +191,6 @@ function _render_operational_evidence(r, io; markdown=false)
             end
         end
     end
-    util = get(d, "transformer_utilisation", [])
-    n_indeterminate = count(u -> u["estimate_status"] == "indeterminate", util)
-    n_indeterminate > 0 && println(io, "\n$pre$n_indeterminate transformer(s) have no downstream load estimate, because " *
-        "removing them does not leave one side with a voltage source and the rest without; " *
-        "they do not trigger overload warnings.")
     println(io)
 end
 

@@ -998,9 +998,67 @@ need `n_eff = 1/a`; **Type A** (series winding on the regulated side) is the
 reciprocal connection, `n_eff = a`. See `_add_autotransformer!`.
 """
 function _autotransformer_neff(a::Real, regulator_type::AbstractString)::Float64
+    _tap_value_is_valid(a) || throw(ArgumentError(
+        "regulator tap_ratio must be a positive finite number with a finite " *
+        "reciprocal, got $(repr(a))."))
     af = Float64(a)
-    iszero(af) && return 1.0
     uppercase(strip(regulator_type)) == "A" ? af : 1.0 / af
+end
+
+# A tap divides one side's voltage relation and multiplies the other, so both it
+# and its reciprocal must be finite. Zero, a negative value, NaN and Inf define
+# no transformer; none of them is replaced by a nominal tap.
+_tap_value_is_valid(v) = v isa Real && !(v isa Bool) && isfinite(v) && v > 0 &&
+    isfinite(Float64(v)) && isfinite(inv(Float64(v)))
+
+"""
+    _xfmr_tap_value_issues(subtype, xfmr) -> Vector{NamedTuple}
+
+The stored tap values (`tap`, or `tap_ratio` on a regulator) of `xfmr` that
+define no turns ratio, each as `(field, regulator, value, reason)`. `reason` is
+`:invalid_value` for an entry that is not a positive finite number with a finite
+reciprocal, and `:malformed` for an open-delta vector with other than one or two
+entries or a vector on any other subtype. An absent field is valid and means 1;
+on an open-delta unit a number applies to both regulators (`_odr_entry`).
+
+The rule holds whether or not the tap is free, since a power flow, which drops
+the tap bounds, builds the same record at its stored tap. Validation
+(`E.DOM.XFMR_TAP_INVALID`), the OPF build and the regulator admittance
+(`_ybus_regulator_ratios`) all read this.
+"""
+function _xfmr_tap_value_issues(subtype::AbstractString, xfmr)
+    out = NamedTuple{(:field, :regulator, :value, :reason),
+                     Tuple{String,Union{Int,Nothing},Any,Symbol}}[]
+    xfmr isa AbstractDict || return out
+    field = subtype in ("single_phase", "center_tap", "wye_delta", "delta_wye") ? "tap" :
+        subtype in ("single_phase_autotransformer", "open_delta_regulator") ? "tap_ratio" :
+        return out
+    haskey(xfmr, field) || return out
+    v = xfmr[field]
+    if subtype == "open_delta_regulator" && v isa AbstractVector
+        length(v) in (1, 2) ||
+            return push!(out, (field=field, regulator=nothing, value=v, reason=:malformed))
+        for (k, a) in enumerate(v)
+            _tap_value_is_valid(a) ||
+                push!(out, (field=field, regulator=k, value=a, reason=:invalid_value))
+        end
+    elseif v isa AbstractVector
+        push!(out, (field=field, regulator=nothing, value=v, reason=:malformed))
+    elseif !_tap_value_is_valid(v)
+        push!(out, (field=field, regulator=nothing, value=v, reason=:invalid_value))
+    end
+    out
+end
+
+function _xfmr_tap_value_message(tid, subtype, issue)
+    which = issue.regulator === nothing ? "" : " (regulator $(issue.regulator))"
+    what = issue.reason === :malformed ?
+        "has the wrong shape: an open_delta_regulator takes one or two entries, " *
+        "every other subtype a single number" :
+        "does not define a turns ratio: a tap must be positive and finite, with a " *
+        "finite reciprocal"
+    "Transformer '$tid' ($subtype)$which: $(issue.field) = $(repr(issue.value)) " *
+    "$what. Give the tap, or omit the field for the nominal tap 1."
 end
 
 """
@@ -1030,8 +1088,17 @@ end
 # EFFECTIVE from→to ratio coefficient the winding constraints multiply (N for the
 # single_phase form, n_eff otherwise), so the constraints stay degree-2.
 
-"Fixed dimensionless tap multiplier for an ordinary transformer (`tap`, default 1.0)."
-_xfmr_tap_mult(xfmr::Dict{String,Any})::Float64 = Float64(get(xfmr, "tap", 1.0))
+"""
+Fixed dimensionless tap multiplier for an ordinary transformer (`tap`, default
+1.0). A `tap` that defines no turns ratio is refused (`_tap_value_is_valid`).
+"""
+function _xfmr_tap_mult(xfmr::Dict{String,Any})::Float64
+    t = get(xfmr, "tap", 1.0)
+    _tap_value_is_valid(t) || throw(ArgumentError(
+        "transformer $(_ybus_xfmr_name(xfmr)): tap must be a positive finite " *
+        "number with a finite reciprocal, got $(repr(t))."))
+    Float64(t)
+end
 
 """
     _yd_coil_ratio(subtype, N) -> Float64
@@ -1064,6 +1131,16 @@ function _xfmr_ratio_coeff_fn(subtype::AbstractString, N0::Float64)
     return t -> N0 * t                                          # single_phase: N
 end
 
+# The build refuses any other range (`_xfmr_tap_bound_issues`) and names the unit.
+_tap_range_is_valid(lo, hi) = _tap_value_is_valid(lo) && _tap_value_is_valid(hi) && lo <= hi
+
+# Start value of a free tap inside its bounds. Validation reads the bounds of
+# records it has not accepted yet, so an invalid stored tap (reported by
+# `_xfmr_tap_value_issues`, refused by the build) starts from the nominal 1 here
+# instead of throwing.
+_tap_start(stored, lo, hi) =
+    clamp(_tap_value_is_valid(stored) ? Float64(stored) : 1.0, lo, hi)
+
 """
     _xfmr_ratio_coeff_bounds(subtype, xfmr) -> Union{Nothing,NTuple{3,Float64}}
 
@@ -1077,17 +1154,17 @@ function _xfmr_ratio_coeff_bounds(subtype::AbstractString, xfmr::Dict{String,Any
     if subtype in ("single_phase", "center_tap", "wye_delta", "delta_wye")
         (haskey(xfmr, "tap_min") && haskey(xfmr, "tap_max")) || return nothing
         tlo = Float64(xfmr["tap_min"]); thi = Float64(xfmr["tap_max"])
-        0 < tlo <= thi || return nothing
-        tstart = clamp(_xfmr_tap_mult(xfmr), tlo, thi)
+        _tap_range_is_valid(tlo, thi) || return nothing
+        tstart = _tap_start(get(xfmr, "tap", 1.0), tlo, thi)
         coeff  = _xfmr_ratio_coeff_fn(subtype, _xfmr_turns_ratio(xfmr))
         c1 = coeff(tlo); c2 = coeff(thi)
         return (min(c1, c2), max(c1, c2), coeff(tstart))
     elseif subtype == "single_phase_autotransformer"
         (haskey(xfmr, "tap_ratio_min") && haskey(xfmr, "tap_ratio_max")) || return nothing
         alo = Float64(xfmr["tap_ratio_min"]); ahi = Float64(xfmr["tap_ratio_max"])
-        0 < alo <= ahi || return nothing
+        _tap_range_is_valid(alo, ahi) || return nothing
         rt = string(get(xfmr, "regulator_type", "B"))
-        astart = clamp(Float64(get(xfmr, "tap_ratio", 1.0)), alo, ahi)
+        astart = _tap_start(get(xfmr, "tap_ratio", 1.0), alo, ahi)
         c1 = _autotransformer_neff(alo, rt); c2 = _autotransformer_neff(ahi, rt)
         return (min(c1, c2), max(c1, c2), _autotransformer_neff(astart, rt))
     end
@@ -1105,10 +1182,10 @@ function _odr_ratio_coeff_bounds(xfmr::Dict{String,Any}, k::Int)
     mn = _odr_entry(get(xfmr, "tap_ratio_min", nothing), k, nothing)
     mx = _odr_entry(get(xfmr, "tap_ratio_max", nothing), k, nothing)
     mn isa Real && mx isa Real || return nothing
-    alo = Float64(mn); ahi = Float64(mx); 0 < alo <= ahi || return nothing
-    a0 = Float64(_odr_entry(get(xfmr, "tap_ratio", nothing), k, 1.0))
+    alo = Float64(mn); ahi = Float64(mx); _tap_range_is_valid(alo, ahi) || return nothing
+    a0 = _odr_entry(get(xfmr, "tap_ratio", nothing), k, 1.0)
     rt = string(get(xfmr, "regulator_type", "B"))
-    astart = clamp(a0, alo, ahi)
+    astart = _tap_start(a0, alo, ahi)
     c1 = _autotransformer_neff(alo, rt); c2 = _autotransformer_neff(ahi, rt)
     return (min(c1, c2), max(c1, c2), _autotransformer_neff(astart, rt))
 end
@@ -1139,8 +1216,9 @@ open-delta regulator and `nothing` otherwise. Reasons:
 - `:inverted`: the lower bound exceeds the upper;
 - `:nonpositive`: a bound is zero or negative (a free tap could reach zero,
   where a wye–delta ratio `1/tap` is undefined, or change sign);
-- `:malformed`: a bound that is not a finite real number, or an open-delta
-  bound vector with other than one or two entries.
+- `:malformed`: a bound that is not a finite real number or has no finite
+  reciprocal (`_tap_value_is_valid`, the rule of the stored tap), or an
+  open-delta bound vector with other than one or two entries.
 
 Equal positive bounds are valid and fix the tap at that value. Validation
 (`E.DOM.XFMR_TAP_BOUNDS_INVALID`) and the OPF build both read this.
@@ -1164,6 +1242,8 @@ function _xfmr_tap_bound_issues(subtype::AbstractString, xfmr)
             :malformed
         elseif l <= 0 || h <= 0
             :nonpositive
+        elseif !(_tap_value_is_valid(l) && _tap_value_is_valid(h))
+            :malformed      # positive, but its reciprocal or its Float64 overflows
         elseif l > h
             :inverted
         else
@@ -1193,7 +1273,7 @@ function _xfmr_tap_bound_message(tid, subtype, issue)
     what = Dict(:one_sided => "only one bound is given",
                 :inverted => "the lower bound exceeds the upper",
                 :nonpositive => "a bound is not positive",
-                :malformed => "a bound is not a finite number, or an open-delta bound vector has other than one or two entries")[issue.reason]
+                :malformed => "a bound is not a finite number with a finite reciprocal, or an open-delta bound vector has other than one or two entries")[issue.reason]
     "Transformer '$tid' ($subtype)$which: tap bounds min=$(issue.tap_min), " *
     "max=$(issue.tap_max) do not form a valid range: $what. Give both bounds, " *
     "positive and ordered (equal bounds fix the tap at that value), or neither " *
@@ -1256,6 +1336,7 @@ include("io/result_io.jl")
 include("io/to_pmd.jl")
 include("io/powerio_findings.jl")
 include("io/dss_conversion_error.jl")
+include("io/dss_open_delta.jl")
 include("io/dss_element_state.jl")
 include("io/from_dss.jl")
 include("io/to_dss.jl")
@@ -1666,7 +1747,7 @@ to the kinked curve, flats and saturation included, where softplus keeps an
 exponentially small tail. The bands of neighboring hinges must not overlap:
 ``2\\Delta`` at most the shortest distance between two hinge breakpoints. The
 spline is the quadratic Bézier corner of Mhanna et al., and equals the Moreau
-envelope of the hinge.
+envelope of the shifted hinge ``\\max(0, z + \\Delta)``.
 
 `:cubic_spline` keeps the same peak error ``\\varepsilon \\ln 2`` at the knot,
 with a wider band of half-width ``\\Delta = 6\\varepsilon\\ln 2 \\approx
@@ -3847,7 +3928,7 @@ limits), `:congestion` (line, switch, transformer and DC-branch limits),
 included) and `:other`. The parts sum to the price.
 
 The objective part is given as `:energy` (the tariff), `:loss` (the tariff
-times the change in [`opf_total_loss`](@ref)) and `:demand` (the tariff times
+times the change in the line, transformer and DC-branch loss) and `:demand` (the tariff times
 the change in what the loads and the standalone shunts draw) only when that
 split can be justified: the solved objective is the generation cost itself,
 every voltage-source coil has the same tariff in physical units, and the
@@ -3943,9 +4024,30 @@ solve.
   is not verified feasible, so this is **not** a verified optimality gap: a
   small gap means no feasible point is much better than the candidate's
   objective, not that the candidate is feasible.
-- `min_reduced_eigenvalue` — smallest eigenvalue of the Lagrangian Hessian on
-  the affine feasible directions. Clearly negative values explain a loose
-  bound.
+- `min_reduced_eigenvalue` — smallest eigenvalue of the matrix whose curvature
+  the bound pays for. `diagnostics["min_reduced_eigenvalue_matrix"]` names it:
+  - `"reduced_hessian"` (basis elimination and `method = :verified`): the
+    Lagrangian Hessian on the affine feasible directions, in the free
+    coordinates of the basis the route chose.
+  - `"kept_block"` (full-space stage, `diagnostics["elimination"]` is
+    `"full_space"`): the block of the penalized Lagrangian Hessian left on the
+    kept coordinates after the others are minimized out. It covers only those
+    coordinates and depends on the penalty weight, so it is not comparable
+    with the reduced Hessian's value.
+  - `"none"`: no coordinate is left in the matrix, and the value is exactly
+    `0.0` by convention, not a computed eigenvalue.
+
+  On a verified result the value is `nothing` where the matrix has no `Float64`
+  copy (overflow); the matrix is named all the same.
+
+  The basis elimination leaves inert coordinates (in no kept row and no term
+  of the Lagrangian) out of the matrix; the other two count each as an
+  eigenvalue 0.
+
+  The value has units of objective per squared model coordinate, so its size
+  means nothing by itself: `I.GLOBAL.NEGATIVE_CURVATURE` says when negative
+  curvature, or the method's own allowance, alone keeps the gap
+  open, and its detail gives both amounts in objective units.
 - `terms` — the margins that separate the bound from the candidate's
   objective, in objective units. `"complementarity"` is `f(x) − L(x)` at the
   solver's candidate (the multipliers times the row residuals there);
@@ -3957,7 +4059,11 @@ solve.
   variables that dominate the most negative direction
   (`"negative_curvature_direction"`) and, for `method = :estimate`, the share
   of that curvature each kind of row carries
-  (`"negative_curvature_sources"`).
+  (`"negative_curvature_sources"`). `"curvature_allowance"` is
+  what the method's own allowance takes off the Lagrangian bound in the
+  curvature step, in objective units: rounding for `:estimate`, and the
+  cost of the proof's margin for `:verified`. It is present when the gap to
+  that bound is open and the whole charge exceeds the threshold of `gap_rtol`.
 - `findings` — stable `GLOBAL` Finding codes.
 - `provenance` — solver statuses, a hash of every stored coefficient, the
   coordinate system and the multipliers used.
@@ -4004,8 +4110,7 @@ const GLOBAL_BOUND_IPOPT_OPTIONS = ("tol" => 1e-10, "constr_viol_tol" => 1e-10,
     BMOPFTools.bound_opf_global_optimum(ctx; method=:estimate, multipliers=:solver,
         dense_limit=4000, max_basic_size=typemax(Int), max_workspace_bytes=8 * 2.0^30,
         max_variables=200, shift_attempts=20,
-        negative_curvature_tolerance=1e-9, full_space=:auto,
-        gap_rtol=1e-4) -> OpfGlobalBound
+        full_space=:auto, gap_rtol=1e-4) -> OpfGlobalBound
 
 Return a lower bound on the **global** optimum of a solved OPF, computed
 from the local solution and its multipliers, in the objective's units. No
@@ -4095,11 +4200,13 @@ which, with both values in `terms["lagrangian_bound"]` and
   gradient in its range) is still tried, so a boxed `min (x − y)²` still
   gives a verified 0. `W.GLOBAL.CURVATURE_UNVERIFIED` is reported only when
   neither proof succeeds on some block.
-- `negative_curvature_tolerance` — relative threshold for the
-  `I.GLOBAL.NEGATIVE_CURVATURE` finding.
 - `gap_rtol` — relative gap above which `I.GLOBAL.GAP_FROM_COMPLEMENTARITY`
-  can be reported. The default is that of `solution.global_gap_rtol`, at
-  which [`profile_solution`](@ref) counts a gap as closed; pass your value
+  can be reported, and relative cost of negative curvature, or of the method's
+  own allowance, above which `I.GLOBAL.NEGATIVE_CURVATURE` is. That cost is
+  relative to the larger of the gap to the Lagrangian bound and the magnitude of
+  the candidate's objective; an objective that is zero to within the candidate's
+  convergence is replaced by the objective's range over the box. The
+  default is that of `solution.global_gap_rtol`, at which [`profile_solution`](@ref) counts a gap as closed; pass your value
   if you configured another. `solve_opf(...; global_bound=true)` uses the
   default.
 
@@ -4393,7 +4500,7 @@ export opf_control_effort_term
     opf_vuf_term(ctx, buses; weight=1.0, percent=true)
 
 An [`OpfObjectiveTerm`](@ref) penalizing the SQUARED voltage unbalance factor,
-`Σ (|V2|/|V1|)^2`, in percent-squared by default (EN 50160 §3.5 and
+`Σ (|V2|/|V1|)^2`, in percent-squared by default (EN 50160 and
 IEC 61000-2-2 state their limit as 2%, i.e. 4.0 here).
 
 Squared deliberately. VUF looks like the one objective that must contain a
@@ -4424,15 +4531,37 @@ export opf_vuf_term
 
 """
     opf_element_loss(ctx, block, id) -> JuMP expression
-    opf_total_loss(ctx; blocks=("line","transformer","dc_branch")) -> JuMP expression
+    opf_total_loss(ctx; blocks=("line","transformer","dc_branch","shunt")) -> JuMP expression
 
-Active-power loss of one two-port element, or of every element in `blocks`, as
-a JuMP expression in the model's WORKING units (per-unit when `per_unit=true`).
-Power dissipated in `shunt` elements, such as earth electrodes, is not included.
+Active-power loss of one element, or of every element in `blocks`, as a JuMP
+expression in the model's WORKING units (per-unit when `per_unit=true`).
 
-Built from the same per-device terminal-injection ledger the post-solve result
-uses, so these expressions and `result["losses"]["p_loss"]` are the same
-quantity: an objective built on one cannot silently disagree with the other.
+- `"line"`, `"transformer"`: series and shunt losses of the element, built from
+  the terminal-injection ledger the post-solve result uses.
+- `"dc_branch"`: the ohmic loss of the conductors.
+- `"shunt"`: the power `Re(Vᴴ Y V)` dissipated in the standalone `shunt`
+  elements, such as earth electrodes and neutral-grounding resistors, with the
+  whole admittance matrix. A shunt with no conductance and a symmetric
+  susceptance matrix adds nothing. A shunt that represents a transformer core is
+  counted with its transformer.
+
+The first three blocks sum to `result["losses"]["p_loss"]`. The shunt block is
+the `p_shunt` of [`profile_solution`](@ref), except for a shunt that names a
+terminal its bus does not declare (`E.INT.UNKNOWN_TERMINAL`): this function drops
+that terminal, and the report omits the whole shunt. On an AC network without
+storage the total is the power injected by sources, generators and IBRs less the
+power the loads draw. The conversion loss of storage and the loss in a resistive
+`dc_grounding` are not in the total.
+Capacitor banks and switches are lossless in the model; `"switch"` is rejected
+rather than answered with a zero.
+
+`opf_total_loss` throws an `ArgumentError` for a shunt that can supply active
+power, because minimizing the total would reward it. Such a shunt has a negative
+conductance at a terminal, or an admittance matrix whose Hermitian part (the
+symmetric part of G and the antisymmetric part of B) has a negative eigenvalue. A
+passive matrix written with three or more significant digits is always accepted,
+although rounding can make an eigenvalue slightly negative. `opf_element_loss` still gives its value, and
+`blocks=("line","transformer","dc_branch")` leaves shunts out.
 
 `S_loss = Σ V · conj(I_into_element)` is BILINEAR in voltage and current, hence
 an exact smooth quadratic. A loss objective needs no smoothing and no magnitude

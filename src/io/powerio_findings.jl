@@ -109,6 +109,9 @@ function _powerio_message_element(message::AbstractString,
         prefix = label * " "
         startswith(head, prefix) || continue
         name = strip(chopprefix(head, prefix))
+        # A sentence (`load x has two adjacent coils. …`) has no colon after the name.
+        sentence = head == message ? match(r"^(\S+) has ", name) : nothing
+        sentence === nothing || (name = sentence[1])
         isempty(name) && return (:network, nothing)
         return (Symbol(class), fold_ids ? lowercase(name) : name)
     end
