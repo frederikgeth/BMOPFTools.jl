@@ -178,6 +178,19 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
             @test records(net) == (earthed ? [("n_winding", "t", 2, "l", "earthed_phase")] : [])
             @test _wv_bases(net).v_base["l"] ≈ (earthed ? 480 : 480 / sqrt(3)) rtol=RTOL_IDENTITY
         end
+        # An earth-return service on the zone does not hide the corner, and
+        # grounding conductors that nothing uses earths no phase.
+        net = _wv_nw(_wv_winding("s", abcn, ln), _wv_winding("l", abc, 480, "DELTA");
+            extra=_WV_D("l" => _wv_bus(abc..., "g"), "d" => _wv_bus("a", "g")))
+        net["shunt"] = _WV_D("x" => shunt("l", ("b",), ((1e3,),)))
+        net["transformer"]["single_phase"] = _WV_D("down" => _wv_unit("l", ("a", "g"), 480, "d", ("a", "g"), 120))
+        @test _wv_bases(net).v_base["l"] ≈ 480 rtol=RTOL_IDENTITY
+        @test _wv_bases(net).v_base["d"] ≈ 120 rtol=RTOL_IDENTITY
+        net = _wv_two("single_phase", ("a", "b"), ll, ("a", "n"), 230;
+            extra=_WV_D("lateral" => _wv_bus(abc...; perfectly_grounded_terminals=["b", "c"])))
+        net["line"] = _WV_D("x" => _WV_D("bus_from" => "s", "bus_to" => "lateral",
+            "terminal_map_from" => ["a"], "terminal_map_to" => ["a"]))
+        @test isempty(records(net))
         # Conductors are followed through a line that renames them.
         net = secondary(shunt("l", ("b",), ((1e3,),)))
         net["bus"]["far"] = _wv_bus("5", "6")
@@ -233,6 +246,30 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
             @test _wv_bases(net).v_base["m"] ≈ 12 rtol=RTOL_IDENTITY
             @test kept(net) == [leg_to_leg]
         end
+        # The two units may stand on different buses, and be written either way.
+        for reversed in (false, true)
+            net = control!(two_units(), ("a", "b"))
+            net["bus"]["l1"] = _wv_bus("a", "n")
+            legs = net["transformer"]["single_phase"]
+            legs["leg1"]["bus_to"] = "l1"
+            reversed && (legs["leg2"] = _wv_unit("l", ("n", "b"), 120, "s", ("a", "n"), ln))
+            net["line"] = _WV_D("x" => _WV_D("bus_from" => "l1", "bus_to" => "l",
+                "terminal_map_from" => ["a", "n"], "terminal_map_to" => ["a", "n"]))
+            @test _wv_bases(net).v_base["m"] ≈ 12 rtol=RTOL_IDENTITY
+            @test kept(net) == [leg_to_leg]
+        end
+        # Two services on one primary phase, joined by their neutrals only, are not
+        # one split-phase service; nor are phases of a three-phase wye winding.
+        net = _wv_net(_WV_D("single_phase" => _WV_D("$bus$p" => _wv_unit("s", (p, "n"), ln, bus, (p, "n"), lv)
+                for bus in ("l", "k") for p in abc)); extra=_WV_D("k" => _wv_bus(abcn...)))
+        net["line"] = _WV_D("x" => _WV_D("bus_from" => "l", "bus_to" => "k",
+            "terminal_map_from" => ["n"], "terminal_map_to" => ["n"]))
+        @test isempty(kept(control!(net, ("a", "b"); v=400)))
+        @test _wv_bases(net).v_base["m"] ≈ 24 rtol=RTOL_IDENTITY
+        net = control!(_wv_two("delta_wye", abc, ll, abcn, 400; extra=_WV_D("d" => _wv_bus("a", "n"))), ("a", "b"); v=400)
+        net["transformer"]["single_phase"]["down"] = _wv_unit("l", ("a", "n"), lv, "d", ("a", "n"), 24)
+        net["transformer"]["single_phase"]["up"] = _wv_unit("d", ("a", "n"), 24, "l", ("b", "n"), lv)
+        @test isempty(kept(net))
         # The legs keep their identity where a line renames them.
         net = control!(center_tap(), ("5", "6"))
         net["bus"]["far"] = _wv_bus("5", "6", "n")
@@ -333,6 +370,17 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
             foreach((key, x) -> push!(source[key], x), ("terminal_map", "v_magnitude", "v_angle"), ("n", 0.0, 0.0))
             @test kept(net) == [("t", 1, "s", "split_phase")]
         end
+        # As two sources, and with an undeclared neutral "4" at zero volts.
+        net = two_phase((0, 180), 240)
+        source = net["voltage_source"]["vs"]
+        net["voltage_source"] = _WV_D(t => _WV_D("bus" => "s", "terminal_map" => [t], "v_magnitude" => [120.0],
+            "v_angle" => [source["v_angle"][k]]) for (k, t) in enumerate(("a", "b")))
+        @test kept(net) == [("t", 1, "s", "split_phase")]
+        net = two_phase((0, 180, 0), 240)
+        merge!(net["voltage_source"]["vs"], _WV_D("terminal_map" => ["a", "b", "4"], "v_magnitude" => [120.0, 120.0, 0.0]))
+        net["bus"]["s"] = _wv_bus("a", "b", "4")
+        delete!(net, "terminal_conventions")
+        @test ("t", 1, "s", "split_phase") in kept(net)
         # Two phases of a three-phase system, 10° from symmetry.
         net = two_phase((0, -110), 120sqrt(3))
         @test _wv_bases(net).v_base["l"] ≈ 24 rtol=RTOL_IDENTITY

@@ -6,7 +6,8 @@
 # Convention
 # ──────────
 # A single system MVA base (s_base, VA) is chosen by the caller.
-# V_base at the source bus comes from the first voltage source's v_magnitude[1].
+# V_base at the source bus is the largest v_magnitude of the first voltage source
+# in id order (sources at zero volts last).
 # Buses joined by copper (lines, switches, regulators, autotransformers) form a
 # galvanic zone and share one V_base. V_base changes only across an isolating
 # transformer, by the ratio of the per-conductor nominal voltages v_nom/k of its

@@ -103,8 +103,8 @@ function _compute_classic_bases(net::Dict{String,Any}, s_base::Float64)
     xfmr_dict = get(net, "transformer", Dict())
 
     # Isolating transformers: zone -> edges to the neighbor zones. `rank` orders
-    # the edges of a zone by subtype and winding, decided before undecided, and by
-    # ratio, so renaming a unit does not change which of two unequal units between
+    # the edges of a zone by subtype and winding, decided and rated before the others,
+    # and by ratio, so renaming a unit does not change which of two unequal units between
     # the same two zones sets the base.
     Edge = @NamedTuple{rank::Tuple{Int,Int,Bool,Float64,String}, to::String, ratio::Float64,
                        undecided::Vector{Dict{String,Any}}}
@@ -119,10 +119,11 @@ function _compute_classic_bases(net::Dict{String,Any}, s_base::Float64)
                              "winding" => k, "bus" => b, "reason" => f.reason)
             for (k, b, f) in ((ka, ba, fa), (kb, bb, fb)) if f.reason !== nothing]
         rated = va > 0.0 && vb > 0.0
+        uncertain = !rated || !isempty(undecided)
         forward = rated ? _per_conductor_ratio(va, fa, vb, fb) : 1.0
         backward = rated ? _per_conductor_ratio(vb, fb, va, fa) : 1.0
-        push!(get!(xfmr_adj, za, Edge[]), (rank=(order, kb, !isempty(undecided), -forward, String(id)), to=zb, ratio=forward, undecided=undecided))
-        push!(get!(xfmr_adj, zb, Edge[]), (rank=(order, kb, !isempty(undecided), -backward, String(id)), to=za, ratio=backward, undecided=undecided))
+        push!(get!(xfmr_adj, za, Edge[]), (rank=(order, kb, uncertain, -forward, String(id)), to=zb, ratio=forward, undecided=undecided))
+        push!(get!(xfmr_adj, zb, Edge[]), (rank=(order, kb, uncertain, -backward, String(id)), to=za, ratio=backward, undecided=undecided))
         return
     end
     for (order, subtype) in enumerate(TRANSFORMER_SUBTYPES)
