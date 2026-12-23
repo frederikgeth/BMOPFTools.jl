@@ -223,16 +223,18 @@ end
 # A bound on the IBR's power magnitude in watts, for the split charge and
 # discharge powers: the sum of its apparent-power ratings, else of its largest
 # active-power limits; `nothing` when the case declares neither. A set with an
-# infinite entry (a coil without a limit) bounds nothing and is passed over.
+# infinite entry (a coil without a limit) bounds nothing and is passed over, and
+# ratings far above the active-power limits give way to those (`_power_row_scale`).
 function _ibr_power_bound_w(ibr::Dict)
     smax = get(ibr, "s_max", nothing)
-    smax isa AbstractVector && !isempty(smax) && all(isfinite, smax) &&
-        return sum(Float64, smax)
-    smax isa Real && isfinite(smax) && return Float64(smax)
+    rating = smax isa AbstractVector && !isempty(smax) && all(isfinite, smax) ?
+        sum(Float64, smax) : nothing
     pmin = get(ibr, "p_min", nothing); pmax = get(ibr, "p_max", nothing)
-    (pmin isa AbstractVector && pmax isa AbstractVector) || return nothing
-    bound = sum(max(abs(Float64(a)), abs(Float64(b))) for (a, b) in zip(pmin, pmax); init=0.0)
-    return isfinite(bound) ? bound : nothing
+    box = pmin isa AbstractVector && pmax isa AbstractVector ?
+        sum(max(abs(Float64(a)), abs(Float64(b))) for (a, b) in zip(pmin, pmax); init=0.0) :
+        Inf
+    rating === nothing && return isfinite(box) ? box : nothing
+    return 0 < box && rating > _RATING_SCALE_RATIO * box ? box : rating
 end
 
 function _add_multiperiod_storage!(model, ctxs, nets, dur, s::BMOPFTools.MultiperiodStorage)
@@ -250,7 +252,9 @@ function _add_multiperiod_storage!(model, ctxs, nets, dur, s::BMOPFTools.Multipe
     # feasibility tolerance are a visible fraction of the capacity.
     eu = s.energy_capacity_wh
     bound_w = _ibr_power_bound_w(nets[1]["ibr"][id])
-    pw = something(bound_w, pb[1])
+    # A bound can be a very large number that stands for "no limit": it stays
+    # the bound, but does not scale the rows (`_UNBOXED_RATING_CAP_VA`).
+    pw = bound_w === nothing ? pb[1] : min(bound_w, _UNBOXED_RATING_CAP_VA)
 
     e = JuMP.@variable(model, [1:T+1], base_name = "mp_energy_$(id)",
                        lower_bound = s.min_energy_wh / eu, upper_bound = 1.0)
@@ -266,7 +270,7 @@ function _add_multiperiod_storage!(model, ctxs, nets, dur, s::BMOPFTools.Multipe
                 e[k+1] == e[k] - dur[k] * (pb[k] / eu) * P[k])
         end
     else
-        ub = bound_w === nothing ? nothing : 1.0
+        ub = bound_w === nothing ? nothing : pw == bound_w ? 1.0 : bound_w / pw
         pch = JuMP.@variable(model, [1:T], base_name = "mp_charge_$(id)", lower_bound = 0)
         pdis = JuMP.@variable(model, [1:T], base_name = "mp_discharge_$(id)", lower_bound = 0)
         ηc, ηd = s.charge_efficiency, s.discharge_efficiency
@@ -426,13 +430,13 @@ function _check_multiperiod_ramps(ramps, nets)
 end
 
 # A power scale for a device's ramp rows (W): its apparent-power rating or its
-# largest active-power limit, else 1 kW. Only the conditioning of the rows
-# depends on it, so it must be finite: an infinite entry (no limit) would turn
-# the rows into 0 == p and 0 <= 0.
+# largest active-power limit, else 1 kW. The rows are exact to about 1e-8 of it,
+# so it must be finite (an infinite entry would turn them into 0 == p and
+# 0 <= 0), and a rating far above the active-power limits is left out, as in
+# `_power_row_scale`.
 function _device_power_scale_w(dev::Dict)
     smax = get(dev, "s_max", nothing)
-    smax isa AbstractVector && !isempty(smax) && all(isfinite, smax) &&
-        return sum(abs, Float64.(smax))
+    rating = smax isa AbstractVector && all(isfinite, smax) ? sum(abs, Float64.(smax); init=0.0) : 0.0
     lims = Float64[]
     for key in ("p_max", "p_min")
         v = get(dev, key, nothing)
@@ -441,7 +445,8 @@ function _device_power_scale_w(dev::Dict)
     end
     filter!(isfinite, lims)
     s = isempty(lims) ? 0.0 : sum(lims) / (length(lims) > 1 ? 2 : 1)
-    return s > 0 ? s : 1e3
+    s > 0 && return 0 < rating <= _RATING_SCALE_RATIO * s ? rating : s
+    return rating > 0 ? min(rating, _UNBOXED_RATING_CAP_VA) : 1e3
 end
 
 function _add_multiperiod_ramp!(model, ctxs, nets, dur, r::BMOPFTools.MultiperiodRamp)

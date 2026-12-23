@@ -18,6 +18,7 @@
 #     top-level tool-private `_meta` block are left out;
 #   - the bus field `neutral_terminal`, which the parser derives and
 #     `write_bmopf` strips, is left out;
+#   - an `s_max` entry of `Inf` is hashed as the `null` that `write_bmopf` stores;
 #   - `terminal_conventions` is the explicit block `write_bmopf` writes,
 #     including the roles it infers for a case that declared none.
 #
@@ -79,7 +80,7 @@ function case_sha256(net::AbstractDict)::String
 end
 
 function _fingerprint_case(net::AbstractDict)
-    out = Dict{String,Any}(string(k) => v for (k, v) in net if !(string(k) in ("meta", "_meta")))
+    out = Dict{String,Any}(string(k) => v for (k, v) in _s_max_inf_to_null(net) if !(string(k) in ("meta", "_meta")))
     buses = get(net, "bus", nothing)
     buses isa Dict && (out["bus"] = _strip_derived_bus_fields(buses; include_coordinates=true))
     if net isa Dict{String,Any}

@@ -32,7 +32,8 @@ the schema.
 | Closed switches forming a loop | The OPF build refuses the case, since the loop's voltage equalities are dependent | `E.INT.IDEAL_LOOP` | `opf_review_regression_tests.jl` |
 | `i_max` absent | No current limit | `W.PROV.I_MAX_ABSENT_SWITCH` (closed switches) | – |
 | `i_max` with fewer entries than conductors | Only the leading conductors are limited; the trailing ones, typically the neutral, are not | `W.PROV.I_MAX_INCOMPLETE_SWITCH` | – |
-| `s_max` with any other length than the number of conductors, including empty or a scalar | The OPF build refuses the switch, open or closed. To leave one conductor unlimited, write `Inf` for it, or a large number in a JSON file, which has no infinity | `W.INT.DIM_MISMATCH` | `s_max_length_tests.jl` |
+| `s_max` with any other length than the number of conductors, including empty or a scalar, or a `null` for the whole field | The OPF build refuses the switch, open or closed | `W.INT.DIM_MISMATCH` | `s_max_length_tests.jl` |
+| `s_max` entry `null` in a file (`Inf` in memory) | No apparent-power limit on that conductor | – | `s_max_unlimited_tests.jl` |
 | `i_max` or `s_max` entry zero | That conductor's current or power is pinned to zero; the voltages stay tied | `W.DOM.ZERO_LIMIT` | – |
 | `i_max` or `s_max` entry negative | The OPF build refuses the switch, open or closed | `E.SCHEMA.RANGE` (`i_max` only; the switch schema has no `s_max`) | `opf_final_hardening_tests.jl` (`i_max`) |
 | Terminal maps of unequal length | Refused | `E.INT.SWITCH_DIM_MISMATCH` | `connection_map_tests.jl` |

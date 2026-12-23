@@ -98,6 +98,7 @@ end
 function _normalize_bmopf!(d::Dict{String,Any},
                            terminal_aliases::Dict=_DEFAULT_TERMINAL_ALIASES)::Dict{String,Any}
     d = migrate(d)
+    _s_max_null_to_inf!(d)
     # When the case declares its terminal roles explicitly, honor the labels it
     # uses verbatim: suppress the default numeric `4→"n"` rename so a declared
     # neutral label like "4" survives (the whole point of the explicit block).

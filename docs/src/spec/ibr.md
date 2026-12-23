@@ -112,7 +112,8 @@ fields and behaviors are BMOPFTools only:
 | Lower bound above upper bound | Infeasible | `E.DOM.INV_P_BOUNDS`, `E.DOM.INV_Q_BOUNDS` | `runtests.jl` |
 | A P or Q bound larger than `s_max` | The bound can never bind | `W.DOM.INV_BOUND_EXCEEDS_SMAX` | – |
 | `s_max` absent | No apparent-power circle; the schema requires the field, and an `S_MAX` or `VAR_MAX` curve base is zero | `E.SCHEMA.REQUIRED` | – |
-| `s_max` with any other length than the number of coils | Refused: a missing entry is not read as no limit. An `Inf` entry leaves its coil unlimited (in a JSON file, which has no infinity, write a large number); an empty vector is the same as an absent one | `W.INT.DIM_MISMATCH` | `s_max_length_tests.jl` |
+| `s_max` with any other length than the number of coils | Refused: a missing entry is not read as no limit. A scalar is refused too, also on a one-coil device, and so is a `null` for the whole field. An empty vector is the same as an absent one | `W.INT.DIM_MISMATCH` | `s_max_length_tests.jl` |
+| `s_max` entry `null` in a file (`Inf` in memory) | No apparent-power limit on that coil | – | `s_max_unlimited_tests.jl` |
 | `s_max` entry infinite while a Volt-var or Volt-watt curve is a fraction of `s_max` | Refused by the OPF and the power flow: the curve has no base | `E.INT.DROOP_UNSUPPORTED` | `s_max_length_tests.jl` |
 | `s_max` or `i_max` entry zero | That coil's power or current is pinned to zero | `W.DOM.ZERO_LIMIT` | `zero_rating_tests.jl` |
 | `s_max` or `i_max` entry negative | No operating point | `E.DOM.INV_SMAX_NONPOSITIVE`, `E.DOM.IBR_IMAX_NONPOSITIVE` | `zero_rating_tests.jl` |

@@ -1250,6 +1250,7 @@ _line_length_m(line::AbstractDict)::Float64 = Float64(get(line, "length", 1.0))
 include("config.jl")
 
 include("io/migrate.jl")
+include("io/unlimited_ratings.jl")
 include("io/parse_bmopf.jl")
 include("io/write_bmopf.jl")
 include("io/result_io.jl")
@@ -1405,7 +1406,8 @@ function analyze(net::Dict{String,Any}; t_index::Int=1, config::Dict=_DEFAULT_CO
 end
 
 function _analyze(net::Dict{String,Any}, t_index::Int, config::Dict)
-    working = _with_materialized_roles(is_timeseries(net) ? get_snapshot(net, t_index) : net)
+    working = _s_max_null_to_inf(_with_materialized_roles(
+        is_timeseries(net) ? get_snapshot(net, t_index) : net))
     findings = Finding[]
     results  = Dict{Symbol,Dict{String,Any}}()
 

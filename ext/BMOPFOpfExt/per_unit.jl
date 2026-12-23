@@ -293,6 +293,12 @@ _to_per_unit(net::Dict{String,Any}, s_base::Float64) =
 # needs scaling — by the from-bus current base, like a line's i_max. Without
 # this the current variables are p.u. but i_max stays in A, leaving the thermal
 # cap ~I_base too loose.
+# A malformed `s_max` (a scalar, a null or a text entry) passes through unscaled:
+# the element's builder refuses it by name (`_check_s_max_shape`), and a power
+# flow drops the field on elements whose limits it does not use.
+_pu_s_max(value, sb) = value isa AbstractVector && all(x -> x isa Real, value) ?
+    Float64.(value) ./ sb : value
+
 function _pu_scale_switches!(net, bases)
     for (_, sw) in get(net, "switch", Dict())
         sw isa Dict || continue
@@ -303,7 +309,7 @@ function _pu_scale_switches!(net, bases)
         end
         # s_max is an apparent power → divide by the system VA base.
         if haskey(sw, "s_max")
-            sw["s_max"] = Float64.(sw["s_max"]) ./ sb
+            sw["s_max"] = _pu_s_max(sw["s_max"], sb)
         end
     end
 end
@@ -415,8 +421,7 @@ function _pu_scale_linecodes!(net, bases)
         if haskey(lc, "s_max")
             # A line remains inside one galvanic zone, so either terminal's
             # local power base is the same.
-            lc["s_max"] = Float64.(lc["s_max"]) ./
-                get(lc_sbase, lcid, bases.s_base)
+            lc["s_max"] = _pu_s_max(lc["s_max"], get(lc_sbase, lcid, bases.s_base))
         end
     end
 
@@ -444,8 +449,7 @@ function _pu_scale_linecodes!(net, bases)
         end
         # s_max is an apparent power → divide by the system VA base (not i_base).
         if haskey(line, "s_max")
-            line["s_max"] = Float64.(line["s_max"]) ./
-                _ac_power_base(bases, bus)
+            line["s_max"] = _pu_s_max(line["s_max"], _ac_power_base(bases, bus))
         end
     end
 end
@@ -473,9 +477,10 @@ function _pu_scale_generators!(net, bases)
         bus = get(gen, "bus", "")
         sb  = _ac_power_base(bases, bus)
         ib  = get(bases.i_base, bus, 1.0)
-        for f in ("p_min", "p_max", "q_min", "q_max", "s_max")
+        for f in ("p_min", "p_max", "q_min", "q_max")
             haskey(gen, f) && (gen[f] = Float64.(gen[f]) ./ sb)
         end
+        haskey(gen, "s_max") && (gen["s_max"] = _pu_s_max(gen["s_max"], sb))
         if haskey(gen, "i_max")
             gen["i_max"] = Float64.(gen["i_max"]) ./ ib
         end
@@ -500,13 +505,14 @@ function _pu_scale_ibrs!(net, bases)
         if haskey(inv, "dc_bus") && String(get(inv, "dc_control", "P")) == "droop"
             si = Dict{String,Any}("p_base" => Float64(sb))
             for f in ("p_min", "p_max", "s_max")
-                haskey(inv, f) && (si[f] = Float64.(inv[f]))
+                haskey(inv, f) && (si[f] = f == "s_max" ? _pu_s_max(inv[f], 1.0) : Float64.(inv[f]))
             end
             inv["_dc_droop_si"] = si
         end
-        for f in ("p_min", "p_max", "q_min", "q_max", "s_max")
+        for f in ("p_min", "p_max", "q_min", "q_max")
             haskey(inv, f) && (inv[f] = Float64.(inv[f]) ./ sb)
         end
+        haskey(inv, "s_max") && (inv["s_max"] = _pu_s_max(inv["s_max"], sb))
         if haskey(inv, "dc_bus")
             # The AC and DC ports may use distinct power coordinates.  The
             # physical lossless balance Sdc*Udc*Idc = Sac*Pac therefore becomes

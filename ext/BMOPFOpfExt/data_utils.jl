@@ -165,7 +165,7 @@ function _validate_generator_geometry(gid, gen, net, nlabels)
             "$field has $(length(values)) entries but the device has $ncoils " *
             "coil(s); supply one entry per coil.")
     end
-    _check_s_max_shape("Generator '$gid'", get(gen, "s_max", nothing), ncoils, "coil";
+    _check_s_max_shape("Generator '$gid'", get(gen, "s_max", missing), ncoils, "coil";
                        empty_is_absent=true)
     return nothing
 end
@@ -173,6 +173,7 @@ end
 # Refuse an `s_max` whose length is not the element's coil or conductor count. A
 # short vector used to leave the trailing entries unlimited, and a scalar limited
 # the first one only. Validation reports the same cases (W.INT.DIM_MISMATCH).
+# `value` is `missing` for an absent field; `nothing` is an explicit null.
 function _check_s_max_shape(owner, value, n, unit; empty_is_absent::Bool)
     issue = BMOPFTools._s_max_shape_issue(value, n; empty_is_absent)
     issue === nothing && return nothing
@@ -649,23 +650,38 @@ function _bound_row_scale(bounds...)
 end
 
 """
-    _device_power_scale(device, fields...) -> Union{Float64,Nothing}
+    _power_row_scale(limits, ratings, cap) -> Float64
 
-The largest finite magnitude among a device's per-unit power fields (`p_min`,
-`s_max`, ...), or `nothing` when none is set: the row scale σ shared by the
-device's P and Q bound rows (see `_box_constraints!`).
+The row scale σ shared by the P and Q bound rows of a device or coil (see
+`_box_constraints!`). `limits` are its static P and Q limits, `ratings` its
+`s_max` entries and `cap` is `_UNBOXED_RATING_CAP_VA` in the units of both.
+
+A bound row is only as exact as `1e-8·σ`, and a case can use a very large
+`s_max` for "no limit". A rating therefore sets σ only while it is comparable
+to the P and Q limits: one above `_RATING_SCALE_RATIO` times the largest of
+them is left out, as if it were absent. When every limit is zero or absent
+there is nothing to compare with, and the rating counts up to `cap`.
 """
-function _device_power_scale(device, fields...)
-    σ = 0.0
-    for f in fields
-        values = get(device, f, nothing)
-        values === nothing && continue
-        for v in (values isa AbstractVector ? values : (values,))
-            v isa Real && isfinite(v) && (σ = max(σ, abs(Float64(v))))
-        end
+function _power_row_scale(limits, ratings, cap)
+    largest(values) = maximum((abs(Float64(v)) for v in values if v isa Real && isfinite(v));
+                              init=0.0)
+    σ = largest(limits)
+    if σ > 0
+        return max(σ, largest(r for r in ratings if r isa Real && r <= _RATING_SCALE_RATIO * σ))
     end
-    return σ > 0 ? σ : nothing
+    r = min(largest(ratings), cap)
+    return r > 0 ? r : 1.0
 end
+
+# With Ipopt's default bound relaxation of 1e-8 the error of a bound row stays
+# below 1e-8 · 100 = 1e-6 of the device's largest P or Q limit.
+const _RATING_SCALE_RATIO = 100.0
+# 1 MVA: the same relaxation is then at most 0.01 W.
+const _UNBOXED_RATING_CAP_VA = 1e6
+
+"`_UNBOXED_RATING_CAP_VA` in the working power units of `bus` (VA without a context)."
+_unboxed_rating_cap(ctx, bus) = ctx === nothing ? _UNBOXED_RATING_CAP_VA :
+    _UNBOXED_RATING_CAP_VA / _working_power_to_physical(ctx, 1.0, bus)
 
 const _ROW_SCALES_KEY = :BMOPFToolsRowScales
 

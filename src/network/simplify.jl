@@ -51,7 +51,8 @@ function _simlog!(net, operation, code, severity, element_type, element_id, mess
         "element_id"   => element_id,
         "message"      => message,
     )
-    detail !== nothing && (entry["detail"] = detail)
+    # The log is saved with the case, so an unlimited rating is recorded as null.
+    detail !== nothing && (entry["detail"] = _jsonable(detail))
     push!(get!(net, "_simplification_log", Any[]), entry)
 end
 
@@ -933,6 +934,9 @@ function _parallel_conflict(net, sid, sw, b_fr, b_to, cs::_CollapseState)
     out
 end
 
+# An entry that limits something: an infinite one limits nothing.
+_is_finite_nonzero(x) = x isa Number && isfinite(x) && !iszero(x)
+
 # Nonzero thermal limits the model applies to a line or switch: its own field,
 # else its linecode's.
 function _thermal_limits(net, branch)
@@ -940,7 +944,7 @@ function _thermal_limits(net, branch)
     out = Dict{String,Any}()
     for key in ("i_max", "s_max")
         lim = get(branch, key, lc isa AbstractDict ? get(lc, key, nothing) : nothing)
-        lim isa AbstractVector && any(x -> x isa Number && !iszero(x), lim) &&
+        lim isa AbstractVector && any(_is_finite_nonzero, lim) &&
             (out[key] = deepcopy(lim))
     end
     out
@@ -1283,7 +1287,7 @@ function _collapse_switch!(net, sid, _, cs::_CollapseState)
     # branch.
     for lim_key in ("i_max", "s_max")
         lim = get(sw, lim_key, nothing)
-        (lim isa AbstractVector && any(x -> x isa Number && !iszero(x), lim)) || continue
+        (lim isa AbstractVector && any(_is_finite_nonzero, lim)) || continue
         _simlog!(net, "collapse_closed_switches", "SWITCH_LIMIT_DROPPED", "warning",
             "switch", sid,
             "Collapsing switch $sid drops its $lim_key $(lim): merging " *

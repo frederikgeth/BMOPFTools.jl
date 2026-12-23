@@ -77,7 +77,8 @@ optimistic.
 | Equal lower and upper bound | One equality row: a fixed dispatch | – | `opf_tests.jl` |
 | Lower bound above upper bound | Infeasible | `E.PRE.PBOUND_CONFLICT`, `E.PRE.QBOUND_CONFLICT` | `finding_coverage_analysis_tests.jl` |
 | `s_max` or `i_max` absent | No apparent-power or current circle | – | – |
-| `s_max` with any other length than the number of coils | Refused: a missing entry is not read as no limit. An `Inf` entry leaves its coil unlimited (in a JSON file, which has no infinity, write a large number); an empty vector is the same as an absent one | `W.INT.DIM_MISMATCH` | `s_max_length_tests.jl` |
+| `s_max` with any other length than the number of coils | Refused: a missing entry is not read as no limit. A scalar is refused too, also on a one-coil device, and so is a `null` for the whole field. An empty vector is the same as an absent one | `W.INT.DIM_MISMATCH` | `s_max_length_tests.jl` |
+| `s_max` entry `null` in a file (`Inf` in memory) | No apparent-power limit on that coil | – | `s_max_unlimited_tests.jl` |
 | `s_max` or `i_max` entry zero | That coil's power or current is pinned to zero | `W.DOM.ZERO_LIMIT` | `zero_rating_tests.jl` |
 | `s_max` or `i_max` entry zero while that phase's P or Q bounds exclude zero | Infeasible: the pinned output cannot meet the bounds | `E.DOM.ZERO_RATING_BOUNDS` | `zero_rating_tests.jl` |
 | `s_max` or `i_max` entry negative | The OPF build refuses the generator | `E.DOM.GEN_SMAX_NONPOSITIVE`, `E.DOM.GEN_IMAX_NONPOSITIVE` | `zero_rating_tests.jl` |

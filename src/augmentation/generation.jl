@@ -135,8 +135,8 @@ function _generator_coil_count(g::AbstractDict, nlabels)::Int
 end
 
 # Finite numeric bound vector of a generator field, or an empty vector when the
-# field is absent or not numeric (JSON has no infinity, so a declared entry is
-# finite in practice; a non-finite entry is treated as absent).
+# field is absent or not numeric. `_has_bound_entry` reads an infinite entry as no
+# bound.
 function _generator_bound_vector(g::AbstractDict, field::AbstractString)::Vector{Float64}
     v = get(g, field, nothing)
     v isa AbstractVector || return Float64[]
@@ -185,7 +185,7 @@ Returns `nothing` (no change) when no safe proposal exists: a coil in `coils`
 falls inside the declared `s_max` vector; a coil in `coils` declares no power
 bound, or only zeros (an `s_max` of zero would also pin P); or a coil that
 needs a non-binding fill entry has no finite P box (`p_min` and `p_max` both
-declared), so no finite value is guaranteed not to bind. JSON has no infinity.
+declared), so no finite value is guaranteed not to bind.
 """
 function _generator_s_max_proposal(g::AbstractDict, coils::Vector{Int}, n_coils::Int)
     isempty(coils) && return nothing

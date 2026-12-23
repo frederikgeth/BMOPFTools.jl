@@ -416,7 +416,7 @@ function integrity_check(net::Dict{String,Any},
         lc isa Dict || continue
         haskey(lc_dims, id) || continue
         for field in ("i_max", "s_max")
-            v = get(lc, field, nothing)
+            v = get(lc, field, field == "s_max" ? missing : nothing)
             if field == "s_max"
                 issue = _s_max_shape_issue(v, lc_dims[id]; empty_is_absent=false)
                 issue === nothing && continue
@@ -437,18 +437,19 @@ function integrity_check(net::Dict{String,Any},
 
     # A line's own s_max, or the one it takes from its linecode, and a switch's:
     # one entry per conductor. The linecode is reported above when its own matrix
-    # gives the dimension; a ratings-only linecode has none. Unequal terminal maps have their own Findings and give no expected length.
+    # gives the dimension; a ratings-only linecode has none. Unequal terminal maps
+    # have their own Findings and give no expected length.
     for (kind, label) in (("line", "Line"), ("switch", "Switch")),
             (id, c) in get(net, kind, Dict())
         c isa Dict || continue
         tmf = get(c, "terminal_map_from", nothing); tmt = get(c, "terminal_map_to", nothing)
         _index_strings(tmf) && _index_strings(tmt) && length(tmf) == length(tmt) || continue
-        v = get(c, "s_max", nothing)
+        v = get(c, "s_max", missing)
         owner = "$label '$id'"
         lcid = kind == "line" ? get(c, "linecode", nothing) : nothing
-        if v === nothing && lcid isa AbstractString && !(lcid in lc_s_max_reported) &&
+        if v === missing && lcid isa AbstractString && !(lcid in lc_s_max_reported) &&
                 get(linecodes, lcid, nothing) isa Dict
-            v = get(linecodes[lcid], "s_max", nothing)
+            v = get(linecodes[lcid], "s_max", missing)
             owner *= ", linecode '$lcid'"
         end
         issue = _s_max_shape_issue(v, length(tmf); empty_is_absent=false)
