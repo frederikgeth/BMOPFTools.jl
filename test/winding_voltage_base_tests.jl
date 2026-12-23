@@ -187,9 +187,9 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
             earthed || delete!(net, "shunt")
             net["line"] = neutral_bond
             net["bus"]["l"] = _wv_bus("a", "b", "n")
-            context = BMOPFTools._WindingContext(net)
             unit = net["transformer"]["single_phase"]["t"]
             unit["terminal_map_from"] = ["a", "b"]
+            context = BMOPFTools._WindingContext(net)
             primary, secondary_coil = BMOPFTools._winding_factors(context, "single_phase", unit)
             @test primary == (k=sqrt(3.0), reason=nothing)
             @test secondary_coil.reason == (earthed ? "earthed_phase" : nothing)
