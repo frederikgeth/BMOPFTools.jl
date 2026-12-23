@@ -154,6 +154,22 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
         @test isempty(records(net))
         @test _wv_bases(net).v_base["l"] ≈ 230 rtol=RTOL_IDENTITY
 
+        # A Dzn leg: the coils a-5 and n-6 each carry a third of the phase-to-phase
+        # voltage, whatever the roles of the midpoints say.
+        legs = Dict("t$k" => _WV_D("windings" => Any[_wv_winding("s", (p, q), ll),
+                _wv_winding("l", (p, own), 400 / 3), _wv_winding("l", ("n", other), 400 / 3)])
+            for (k, (p, q, own, other)) in enumerate((("a", "b", "5", "6"), ("b", "c", "6", "7"), ("c", "a", "7", "5"))))
+        net = _wv_net(_WV_D("n_winding" => _WV_D(legs)); extra=_WV_D("l" => _wv_bus(abcn..., "5", "6", "7")))
+        push!(net["terminal_conventions"]["phase"], "7")
+        @test _wv_bases(net).v_base["l"] == ln * (400 / 3 / ll)
+        @test only(records(net))[5] == "series_midpoint"
+        # A magnetizing branch across the coil changes nothing.
+        net["shunt"] = _WV_D("m" => shunt("l", ("a", "5"), ((1.0, -1.0), (-1.0, 1.0))))
+        @test only(records(net))[5] == "series_midpoint"
+        # A load on a node makes it a conductor of the bus.
+        net["load"] = _WV_D("d$t" => _WV_D("bus" => "l", "terminal_map" => [t, "n"]) for t in ("5", "6", "7"))
+        @test isempty(records(net))
+
         # A high-leg bank: the power unit is undecided, the lighting unit is not.
         bank = _wv_net(_WV_D(
             "center_tap" => _WV_D("light" => _wv_unit("s", ("a", "n"), 7200, "l", ("a", "n", "b"), 120)),

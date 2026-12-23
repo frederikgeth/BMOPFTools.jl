@@ -23,6 +23,8 @@
 #                     through an impedance, so the others are not at v_nom/√3 to
 #                     the reference (corner-grounded delta, or a coil with one
 #                     end earthed)
+#   series_midpoint   the coil ends where two coils join in series, as inside a
+#                     zig-zag winding, so it carries part of a phase voltage
 #   high_leg          a power unit of a high-leg delta bank
 #                     (`_high_leg_power_units`): its bus is referred to the
 #                     center tap of the lighting unit
@@ -46,13 +48,15 @@ struct _WindingContext{Z}
     roles::Union{Nothing,TerminalRoles}
     zone::Z
     earthed_zones::Set{String}
+    midpoints::Set{Tuple{String,String}}
     high_leg::Set{Tuple{String,String}}
 end
 
 function _WindingContext(net::Dict{String,Any}, zone=_copper_zones(net);
                          high_leg=_high_leg_power_units(net))
     roles = _index_roles(net)
-    _WindingContext(net, roles, zone, _earthed_phase_zones(net, roles, zone), high_leg)
+    _WindingContext(net, roles, zone, _earthed_phase_zones(net, roles, zone),
+                    _series_midpoints(net, roles), high_leg)
 end
 
 _table(net, key) = (t = get(net, key, nothing); t isa AbstractDict ? t : Dict{String,Any}())
@@ -162,6 +166,45 @@ function _earthed_phase_zones(net, roles, zone)
     out
 end
 
+# Phase terminals that join a coil from a phase conductor to a coil from a
+# neutral or earth, and to which nothing but transformer coils connects. A shunt
+# does not count as a connection, because it may be the magnetizing branch of the
+# coil; the labels a, b, c and 1, 2, 3 name the conductors of the bus.
+function _series_midpoints(net, roles)
+    from_phase, from_return, used = (Set{Tuple{String,String}}() for _ in 1:3)
+    roles === nothing && return used
+    is_return(t) = t in roles.neutral || t in roles.earth
+    function visit!(bus, terminals, coil)
+        bus, labels = string(bus), _labels(terminals)
+        if coil && length(labels) == 2
+            for (t, other) in (labels, reverse(labels))
+                push!(is_return(other) ? from_return : from_phase, (bus, t))
+            end
+        else
+            foreach(t -> push!(used, (bus, t)), labels)
+        end
+    end
+    function visit_sides!(record, coil)
+        for (bus, terminals) in (("bus", "terminal_map"), ("bus_from", "terminal_map_from"),
+                                 ("bus_to", "terminal_map_to"))
+            haskey(record, bus) && visit!(record[bus], get(record, terminals, nothing), coil)
+        end
+    end
+    for (family, table) in net
+        family in ("bus", "transformer", "shunt") && continue
+        foreach(record -> visit_sides!(record, false), _records(_table(net, family)))
+    end
+    transformers = _table(net, "transformer")
+    for subtype in keys(transformers), unit in _records(_table(transformers, subtype))
+        coil = !(subtype in GALVANIC_CONTINUOUS_SUBTYPES)
+        visit_sides!(unit, coil)
+        windings = get(unit, "windings", nothing)
+        foreach(w -> w isa AbstractDict && visit_sides!(w, coil), windings isa AbstractVector ? windings : ())
+    end
+    filter!(((_, t),) -> !is_return(t) && !(lowercase(t) in _CONVENTION_PHASES),
+            setdiff!(intersect!(from_phase, from_return), used))
+end
+
 # Factor of a winding rated phase to phase whatever its labels.
 function _phase_to_phase_factor(ctx::_WindingContext, bus, terminals)::_WindingFactor
     ctx.roles === nothing && return (k=1.0, reason="unresolved_roles")
@@ -177,6 +220,8 @@ function _coil_factor(ctx::_WindingContext, bus, terminals; high_leg=false)::_Wi
     # An earth terminal is a return here, not an unsupported conductor.
     evidence["reason"] in (nothing, "unsupported_earth_conductor") ||
         return (k=1.0, reason="unresolved_roles")
+    any(t -> (string(bus), string(t)) in ctx.midpoints, terminals) &&
+        return (k=1.0, reason="series_midpoint")
     evidence["resolved_roles"] == ["phase", "phase"] || return (k=1.0, reason=nothing)
     high_leg && return (k=1.0, reason="high_leg")
     _phase_to_phase_factor(ctx, bus, terminals)
