@@ -347,7 +347,7 @@ end
 
     # A large shunt on terminal b alone, the second terminal of a coil from a to b.
     # It earths a neutral that has lost its label, unless the bus shows otherwise.
-    function anchors(windings, terminals)
+    function anchors(windings, terminals; loaded=["b"])
         unit(map) = Dict{String,Any}("bus_from" => "x", "terminal_map_from" => map,
             "bus_to" => "y", "terminal_map_to" => map, "v_nom_from" => 240.0, "v_nom_to" => 240.0)
         names = Dict("x" => ["a", "b", "c", "n"], "y" => terminals)
@@ -358,7 +358,8 @@ end
                 "v_angle" => [0.0, -2pi / 3, 2pi / 3, 0.0])),
             "transformer" => Dict{String,Any}("single_phase" =>
                 Dict{String,Any}("t$k" => unit(m) for (k, m) in enumerate(windings))),
-            "shunt" => Dict{String,Any}("z" => merge(shunt(["b"]; g=one(1e3)), Dict("bus" => "y"))))
+            "shunt" => Dict{String,Any}("z" => merge(
+                shunt(loaded; g=[i == j ? 1e3 : 0.0 for i in loaded, j in loaded]), Dict("bus" => "y"))))
         model = JuMP.Model()
         vars = Dict(part => Dict((b, t) => JuMP.@variable(model) for (b, ts) in names for t in ts)
                     for part in (:vr, :vi))
@@ -371,6 +372,11 @@ end
     @test anchors([["a", "b"], ["c", "n"]], ["a", "b", "c", "n"]) == 0
     @test anchors([["a", "b"], ["a", "c"]], ["a", "b", "c"]) == 0
     @test anchors([["a", "b"], ["b", "c"]], ["a", "b", "c"]) == 0
+    # So does an equal shunt on the phase end: together they are a load. Here the
+    # return end b is shared, as a neutral would be.
+    shared = [["a", "b"], ["c", "b"]]
+    @test anchors(shared, ["a", "b", "c"]) == 1
+    @test anchors(shared, ["a", "b", "c"]; loaded=["a", "b", "c"]) == 0
 
     # The same feeders behind single-phase units that DSS does not carry into the
     # model in this form: the terminals behind them are phases as well.

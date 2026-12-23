@@ -488,8 +488,8 @@ end
     _phase_terminals(net, nlabels) -> (phases, returns)
 
 Terminals, as `(bus, terminal)`, that a source, a transformer, a generator or an
-inverter can hold at a phase voltage, and the return ends of two-terminal coils,
-each of which is a neutral or another phase. Every terminal of such a device counts as a phase
+inverter can hold at a phase voltage, and the return ends of two-terminal coils
+and center taps, each of which is a neutral or another phase. Every terminal of such a device counts as a phase
 except a labeled neutral, the center of a center tap, and the return end of a
 two-terminal coil. The return is the second terminal, or the first one where it
 is the labeled neutral. A connection this function does not know therefore counts
@@ -536,6 +536,7 @@ function _phase_terminals(net, nlabels)
                 bus, map = side(unit, suffix)
                 if subtype == "center_tap" && suffix == "_to" && length(map) == 3
                     all_phases!(bus, map[[1, 3]])
+                    push!(returns, (bus, map[2]))
                 elseif subtype in ("single_phase", "center_tap", "single_phase_autotransformer")
                     coil!(bus, map)
                 else
@@ -867,7 +868,9 @@ function _set_topology_aware_voltage_start_values!(
     phase_ends, return_ends = _phase_terminals(net, nlabels)
     energized = roots(phase_ends)
     # A bus has one neutral at most. Two return ends on a bus, or a return end
-    # beside a labeled neutral, are phases, as in an open delta.
+    # beside a labeled neutral, are phases, as in an open delta. An earth terminal
+    # counts as a labeled neutral here: a load to earth on the bus shows that the
+    # return end need not be the neutral.
     labeled = roots(key for key in keys_all if key[2] in nlabels)
     returns = setdiff(roots(return_ends), energized)
     neutrals_at = Dict{String,Set{Int}}()
@@ -878,7 +881,7 @@ function _set_topology_aware_voltage_start_values!(
     for candidates in values(neutrals_at)
         length(candidates) > 1 && union!(energized, setdiff(candidates, labeled))
     end
-    # A load draws from the phases of its bus as well; an earthing does not.
+    # A load usually draws from the phases of its bus as well; an earthing does not.
     earthed = Tuple{String,String}[]
     for (_, shunt) in sort!(collect(get(net, "shunt", Dict())); by=first)
         shunt isa AbstractDict || continue
