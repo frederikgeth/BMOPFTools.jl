@@ -39,8 +39,7 @@ _dss_load_names(dn) = Set(lowercase(string(item.name)) for item in dn.data.loads
 
 The open-delta loads of the OpenDSS source `dn` that PowerIO itself wrote as two
 single-phase loads: the name of the load that holds the second coil, by the name
-of the source load, both in lower case. `net` and `dn` are as PowerIO returned
-them, since its choice of name depends on every load in `dn`.
+of the source load, both in lower case.
 """
 function _dss_second_coils(net, dn)
     second = Dict{String,String}()
@@ -59,15 +58,16 @@ function _dss_second_coils(net, dn)
 end
 
 """
-    _split_dss_open_delta_loads!(net, dn, second) -> second
+    _split_dss_open_delta_loads!(net, dn) -> Dict(load => second coil)
 
 Make sure that every open-delta load of the OpenDSS source `dn` is a pair of
-single-phase loads in `net`. Both hold enabled elements only. `second` is the
-result of [`_dss_second_coils`](@ref) and gains the pairs made here. A load that
+single-phase loads in `net`. Both hold enabled elements only. Returns the pairs as
+[`_dss_second_coils`](@ref) does, with those made here. A load that
 repeats a terminal or lacks a value for a coil fails with the error code with
 which PowerIO 0.12.8 refuses it.
 """
-function _split_dss_open_delta_loads!(net, dn, second)
+function _split_dss_open_delta_loads!(net, dn)
+    second = _dss_second_coils(net, dn)
     loads = get(net, "load", Dict{String,Any}())
     keys_by_name = Dict(lowercase(k) => k for k in keys(loads))
     source_names = _dss_load_names(dn)

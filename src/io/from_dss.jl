@@ -19,7 +19,9 @@ function _powerio_audit_input(module_::PowerIO.PioModule{PowerIO.MulticonductorN
         throw(ArgumentError("source metadata audit requires a PowerIO 0.12 IR document"))
     document.value.type == "powerio.MulticonductorNetwork" ||
         throw(ArgumentError("source metadata audit requires a multiconductor network"))
-    return (module_ = module_, network = module_.value, data = document.value.data)
+    # The IR version is the release of the library that wrote it.
+    return (module_ = module_, network = module_.value, data = document.value.data,
+            release = VersionNumber(document.version))
 end
 
 # PowerIO 0.12 writes only the dsopt-schema BMOPF 0.2.0 proposal; this package
@@ -1048,9 +1050,11 @@ function _powerio_bmopf_field_mapping(dn, net; diagnostics=nothing,
         field = String(match_result.captures[1])
         push!(get!(warning_scopes, field, String[]), _powerio_warning_scope(text))
     end
-    # PowerIO names the record it wrote; the ledger names the source element.
+    # From 0.12.8 PowerIO splits open-delta loads and names the record it wrote;
+    # the ledger names the source element. Before that a warning cannot name a
+    # second coil, only a disabled load whose name the coil took over.
     source_scope = Dict(_powerio_scope("load", coil) => _powerio_scope("load", name)
-                        for (name, coil) in second_coils)
+                        for (name, coil) in second_coils if _dss_state_resolved(dn))
     for scopes in values(warning_scopes)
         replace!(scope -> get(source_scope, scope, scope), scopes)
     end
@@ -1200,8 +1204,8 @@ delta generators and PVSystems raise `E.PROV.DSS_OPEN_DELTA_UNSUPPORTED`.
 An element the deck disables is left out, as OpenDSS leaves it out of its
 solution. The import warns, records the elements in
 `_meta["opendss_equipment_state"]`, and reports `W.PROV.DSS_DISABLED_EXCLUDED`.
-When the deck does not settle an element's state, the import assumes one and
-reports `W.PROV.DSS_STATE_UNCERTAIN`. See
+When the output of a PowerIO release before 0.12.8 does not settle an element's
+state, the import assumes one and reports `W.PROV.DSS_STATE_UNCERTAIN`. See
 [Disabled equipment](@ref disabled-equipment).
 
 # Conversion findings
@@ -1267,13 +1271,12 @@ function from_dss(path::AbstractString;
     _powerio_bmopf_to_draft!(raw)
     source_metadata = _powerio_source_metadata(dn)
     enabled_scopes = _dss_enabled_scopes(dn)
-    second_coils = _dss_second_coils(raw, dn)
     # From here on `dn` holds the enabled elements only.
-    dn = _exclude_disabled_dss_equipment!(raw, dn, second_coils)
+    dn = _exclude_disabled_dss_equipment!(raw, dn)
     # After the exclusion: a disabled load need not be a valid open delta, and
     # does not take the name of a second coil.
-    _with_dss_conversion_evidence(
-        () -> _split_dss_open_delta_loads!(raw, dn, second_coils), abspath_dss, :emit,
+    second_coils = _with_dss_conversion_evidence(
+        () -> _split_dss_open_delta_loads!(raw, dn), abspath_dss, :emit,
         module_.diagnostics; findings)
     net = _postprocess(raw, _DEFAULT_TERMINAL_ALIASES)
     _canonicalize_identifiers!(net)

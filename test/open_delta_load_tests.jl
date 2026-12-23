@@ -106,6 +106,14 @@ end
     for (edits, append) in ((("kw=14" => "enabled=no kw=14",), ""), ((), "Disable Load.abc"))
         net = _import_open_delta(edits...; append)
         @test Set(keys(net["load"])) == Set(["cab", "cab__coil2", "ab0", "ab0__coil2"])
+        # Recorded once, under the name in the deck; the other loads keep its nodes.
+        state = net["_meta"]["opendss_equipment_state"]
+        entry = only(state["excluded"])
+        @test (entry["class"], entry["name"]) == ("load", "abc")
+        @test entry["records"] == ["load.abc"]
+        @test isempty(state["uncertain"]) && isempty(state["removed_buses"])
+        @test isempty(state["removed_terminals"])
+        @test [s["load"] for s in net["_meta"]["opendss_open_delta"]["split_loads"]] == ["cab", "ab0"]
     end
 
     # A disabled load is left out before its shape matters: one that repeats a
@@ -119,13 +127,16 @@ end
     net = _import_open_delta(; append="New Load.abc__coil2 bus1=lb.3.4 phases=1 kv=0.23 kw=1 enabled=no")
     @test net["load"]["abc__coil2"]["terminal_map"] == ["b", "c"]
     @test length(net["load"]) == 6
+    # The ledger does not blame the enabled load for the property of the other.
+    enabled = net["_meta"]["powerio_source_mapping"]["by_field"]["enabled"]
+    @test enabled["scopes"] == ["load:abc__coil2"] && enabled["status"] == "mapped"
 
-    # OpenDSS solves this deck with the load enabled. The import takes the
-    # command to come after the edit and leaves it out, a known deviation of the
-    # disabled-equipment pass. The two coils must share one fate either way.
+    # OpenDSS solves this deck with the load enabled. Before PowerIO 0.12.8 the
+    # import cannot read the order, takes the command to come after the edit and
+    # leaves the load out. The two coils must share one fate either way.
     net = _import_open_delta(; append="Disable Load.abc\nEdit Load.abc enabled=yes")
     @test haskey(net["load"], "abc") == haskey(net["load"], "abc__coil2")
-    @test_broken haskey(net["load"], "abc")
+    @test haskey(net["load"], "abc") broken = pkgversion(PowerIO) < v"0.12.8"
 
     # A repeated node, and model 8 without coefficients, are refused in one way,
     # by PowerIO or by this package.
@@ -200,7 +211,7 @@ end
         "time_series" => Dict{String,Any}("p_nom" => "s"))
     function split!(net, items...)
         dn = (data=(loads=collect(items),),)
-        BMOPFTools._split_dss_open_delta_loads!(net, dn, BMOPFTools._dss_second_coils(net, dn))
+        BMOPFTools._split_dss_open_delta_loads!(net, dn)
     end
 
     net = Dict{String,Any}("load" => Dict{String,Any}("X" => record()))

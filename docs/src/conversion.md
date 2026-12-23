@@ -285,18 +285,27 @@ stays, even when nothing supplies it any more.
 |---|---|
 | `Load`, `Generator`, `PVSystem`, `Capacitor`, shunt `Reactor`, `Transformer` | yes, from the `enabled` property and the `Enable`/`Disable` commands |
 | `Line`, `Vsource`, `Storage` | yes, by PowerIO |
-| `RegControl`, `InvControl` and other controls | no: their state is not read |
+| `RegControl`, `InvControl`, `SwtControl` | from PowerIO 0.12.8, by PowerIO; before that their state is not read |
+| other controls | no: their state is not read |
 
 The import warns with `W.PROV.DSS_DISABLED_EXCLUDED`, which names the elements.
-`net["_meta"]["opendss_equipment_state"]` lists them with the removed records,
-buses and terminals, and is absent when nothing was disabled. The network
+`net["_meta"]["opendss_equipment_state"]` lists them with the records, buses and
+terminals left out, and is absent when nothing was disabled. The warning and the
+list cover the classes in the first row of the table. The network
 itself has no in-service flag, so [`to_dss`](@ref) writes the enabled equipment
 only.
 
-PowerIO 0.12.7 does not report the order of a property edit and a command, or
-whether a property was copied by `like=`
+PowerIO 0.12.8 and later resolve the state in deck order and write no record for
+a disabled element. The list then names a transformer without its subtype
+(`transformer.x`). It also covers a disabled capacitor or reactor that is no
+shunt, because it connects two buses or two phases, and gives no record name for it.
+Earlier releases leave such a unit out without a warning.
+
+Earlier PowerIO releases do not report the order of a property edit and a
+command, or whether a property was copied by `like=`
 ([eigenergy/powerio#1066](https://github.com/eigenergy/powerio/issues/1066)).
-The state is then an assumption:
+With those, the state is sometimes an assumption, and updating PowerIO removes
+the doubt:
 
 | Deck | Assumed | Warning |
 |---|---|---|
@@ -304,7 +313,7 @@ The state is then an assumption:
 | `Disable load.*` or `Enable load.*` decides the state | every element of the class was already defined | `W.PROV.DSS_STATE_UNCERTAIN` |
 | an element is defined `like=` a disabled one | it is disabled too, whereas OpenDSS enables it | none of its own: it appears in the list of `W.PROV.DSS_DISABLED_EXCLUDED` |
 
-`W.PROV.DSS_STATE_UNCERTAIN` also covers two elements that PowerIO gives the
+`W.PROV.DSS_STATE_UNCERTAIN` also covers two elements that these releases give the
 same record name, of which it keeps one: a capacitor and a reactor both called
 `x`, or a wye–wye bank `x`, which becomes `x_1`, `x_2` and `x_3`, next to a
 transformer called `x_1`. To avoid all of these, write `enabled=` once in the
