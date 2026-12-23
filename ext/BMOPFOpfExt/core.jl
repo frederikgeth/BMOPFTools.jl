@@ -3003,7 +3003,7 @@ function BMOPFTools.set_opf_start_values!(ctx::OpfContext)
         # terminal maps, including off-three-phase laterals, split phase,
         # regulators, and WYE/DELTA n-winding vector groups.
         transport = _set_topology_aware_voltage_start_values!(
-            ctx.vars, ctx.net, ctx.bus_terminals, ctx.grounded)
+            ctx.vars, ctx.net, ctx.bus_terminals, ctx.grounded; bases=ctx.bases)
         # Seed Yd/Dy currents from the final transported voltage phasors. The
         # voltage write is disabled here so this current pass cannot undo the
         # compositional network solution with a last-local-transformer update.
