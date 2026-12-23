@@ -59,6 +59,9 @@ The map holds one per-conductor value per bus. Three cases need care:
   [Units and scaling](opf.md#Units-and-scaling). The same unit can
   therefore get two levels: fed from a phase and the neutral, with one end of its
   480 V secondary earthed, 277 V as `single_phase` and 480 V as `n_winding`.
+  Neither record recognizes a two-phase supply made by transformers. Between the
+  phases of an open-wye supply with one unit of reversed polarity, which are 60°
+  apart, a 120/24 V unit gives a level of 41.6 V instead of 24 V.
 - An `n_winding` DELTA winding's `v_nom` is its line-to-line coil voltage; the map
   again holds the per-conductor value of the bus it lands on.
 - On a high-leg (four-wire) delta bus no single value describes every conductor.

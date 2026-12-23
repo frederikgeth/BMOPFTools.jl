@@ -72,13 +72,21 @@ const _WV_LEVEL_CODES = ("E.VOLT.LEVEL_MISMATCH", "W.VOLT.XFMR_RATIO")
         net = _wv_two("single_phase", ("a", "n"), ln, ("a", "b"), 480;
             extra=_WV_D("l" => _wv_bus("a", "b"; perfectly_grounded_terminals=["b"])))
         @test first(_wv_levels(net))["bus_voltage_map"]["l"] ≈ 480 / sqrt(3) rtol=RTOL_IDENTITY
-        # A 240/24 V unit across the legs of a 120/240 V service.
-        for (subtype, level) in (("n_winding", 12.0), ("single_phase", 12sqrt(3)))
-            net = _wv_two("center_tap", ("a", "n"), ln, ("a", "n", "b"), 120; extra=_WV_D("m" => _wv_bus("a", "n")))
-            net["transformer"][subtype] = _WV_D("control" => subtype == "n_winding" ?
-                _WV_D("windings" => Any[_wv_winding("l", ("a", "b"), 240), _wv_winding("m", ("a", "n"), 24)]) :
-                _wv_unit("l", ("a", "b"), 240, "m", ("a", "n"), 24))
-            @test first(_wv_levels(net))["bus_voltage_map"]["m"] ≈ level rtol=RTOL_IDENTITY
+        # Known limits: the far nominal voltage is 24 V in both cases below. A
+        # 240/24 V unit across the legs of a 120/240 V service, whose level is
+        # per leg, and a 120/24 V unit between the phases of an open-wye supply
+        # with one unit reversed: 0° and -120° + 180° = 60°, 120 V between them.
+        split = _wv_two("center_tap", ("a", "n"), ln, ("a", "n", "b"), 120)
+        open_wye = _wv_net(_WV_D("single_phase" => _WV_D(
+            "p" => _wv_unit("s", ("a", "n"), ln, "l", ("a", "n"), 120),
+            "q" => _wv_unit("s", ("b", "n"), ln, "l", ("n", "b"), 120))))
+        for (service, v) in ((split, 240), (open_wye, 120)), subtype in ("n_winding", "single_phase")
+            net = deepcopy(service)
+            net["bus"]["m"] = _wv_bus("a", "n")
+            get!(net["transformer"], subtype, _WV_D())["control"] = subtype == "n_winding" ?
+                _WV_D("windings" => Any[_wv_winding("l", ("a", "b"), v), _wv_winding("m", ("a", "n"), 24)]) :
+                _wv_unit("l", ("a", "b"), v, "m", ("a", "n"), 24)
+            @test_broken isapprox(first(_wv_levels(net))["bus_voltage_map"]["m"], 24; rtol=RTOL_IDENTITY)
         end
     end
 
