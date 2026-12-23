@@ -103,13 +103,13 @@ function _compute_classic_bases(net::Dict{String,Any}, s_base::Float64)
     xfmr_dict = get(net, "transformer", Dict())
 
     # Isolating transformers: zone -> edges to the neighbor zones. `rank` orders
-    # the edges of a zone by subtype and winding, decided and rated before the others,
-    # and by ratio, so renaming a unit does not change which of two unequal units between
-    # the same two zones sets the base.
+    # the edges of a zone by subtype and winding, decided before the others, and by
+    # ratio, so renaming a unit does not change which of two unequal units between
+    # the same two zones sets the base. An absent `v_nom_*` counts as 1 V.
     Edge = @NamedTuple{rank::Tuple{Int,Int,Bool,Float64,String}, to::String, ratio::Float64,
                        undecided::Vector{Dict{String,Any}}}
     xfmr_adj = Dict{String,Vector{Edge}}()
-    windings = _WindingContext(net, zone)
+    windings = _WindingContext(net)
     function couple!(order, id, (ka, ba, va, fa), (kb, bb, vb, fb))
         (isempty(ba) || isempty(bb)) && return
         za, zb = zone(ba), zone(bb)
