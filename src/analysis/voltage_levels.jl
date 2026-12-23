@@ -186,9 +186,8 @@ function _build_voltage_adjacency(net::Dict{String,Any};
         push!(get!(adj, b, []), (a, etype, eid, 1.0/ratio))
     end
 
-    # A bus's transformer edges are ordered by subtype, winding, whether the case
-    # decides the factors of the pair, and ratio, as the
-    # per-unit bases order theirs (`_compute_classic_bases`), so renaming a unit
+    # A bus's transformer edges are ordered by subtype and winding, rated and
+    # decided before the others, and by ratio, as the per-unit bases order theirs (`_compute_classic_bases`), so renaming a unit
     # does not change which of two unequal units between the same two buses sets
     # a level. The id breaks exact ties.
     ranked = Dict{String,Vector{Tuple{Tuple{Int,Int,Bool,Float64,String},Tuple{String,Symbol,String,Float64}}}}()
@@ -214,8 +213,8 @@ function _build_voltage_adjacency(net::Dict{String,Any};
             (f isa AbstractString && b isa AbstractString) || continue
             vf = get(t, "v_nom_from", nothing)
             vt = get(t, "v_nom_to",   nothing)
-            ratio = (vf !== nothing && vt !== nothing && Float64(vf) > 0) ?
-                    Float64(vt) / Float64(vf) : 1.0
+            rated = vf !== nothing && vt !== nothing && Float64(vf) > 0
+            ratio = rated ? Float64(vt) / Float64(vf) : 1.0
             # Bus nominals are phase-to-ground, but a 1-phase winding connected
             # PHASE-TO-PHASE (terminal_map = two phases, no neutral, e.g. a SWER
             # isolating transformer tapped across two MV phases) has its v_nom on a
@@ -227,7 +226,7 @@ function _build_voltage_adjacency(net::Dict{String,Any};
                 bt = _winding_phase_to_phase(net, t, "terminal_map_to"; roles) ? sqrt(3.0) : 1.0
                 ratio *= bf / bt
             end
-            add_xfmr!(f, b, order, 2, id, ratio)
+            add_xfmr!(f, b, order, 2, id, ratio; decided=rated)
         end
     end
 
@@ -254,7 +253,7 @@ function _build_voltage_adjacency(net::Dict{String,Any};
                 ws[k].connection == "DELTA" && length(ws[k].terminal_map) == 3 ?
                 ws[k].v_nom / sqrt(3.0) : ws[k].v_nom
             v1, vj = per_conductor(1), per_conductor(j)
-            add_xfmr!(ws[1].bus, ws[j].bus, order, j, id, v1 > 0 ? vj / v1 : 1.0; decided)
+            add_xfmr!(ws[1].bus, ws[j].bus, order, j, id, v1 > 0 ? vj / v1 : 1.0; decided=decided && v1 > 0)
         end
     end
     for (bus, edges) in ranked

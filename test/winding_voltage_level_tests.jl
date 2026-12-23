@@ -123,6 +123,14 @@ const _WV_LEVEL_CODES = ("E.VOLT.LEVEL_MISMATCH", "W.VOLT.XFMR_RATIO")
             net = _wv_net(_WV_D("n_winding" => _WV_D("u1" => unit(("a", "n"), 120), "u2" => unit(("n", "b"), 120), id => unit(("a", "b"), 240))))
             @test first(_wv_levels(net))["bus_voltage_map"]["l"] ≈ 120 rtol=RTOL_IDENTITY
         end
+        # Nor does a unit without nominal voltages beside one that has them.
+        for (rated, bare) in (("u1", "u2"), ("u2", "u1"))
+            net = _wv_net(_WV_D("single_phase" => _WV_D(rated => _wv_unit("s", ("a", "n"), ln, "l", ("a", "n"), 230),
+                bare => _wv_unit("s", ("a", "n"), ln, "l", ("a", "n"), 230))))
+            delete!(net["transformer"]["single_phase"][bare], "v_nom_from")
+            @test first(_wv_levels(net))["bus_voltage_map"]["l"] ≈ 230 rtol=RTOL_IDENTITY
+            @test _wv_bases(net).v_base["l"] ≈ 230 rtol=RTOL_IDENTITY
+        end
         # Two sources on one bus: the higher setpoint, whichever id it has.
         for ids in (("p", "q"), ("q", "p"))
             net = _wv_two("single_phase", ("a", "n"), ln, ("a", "n"), 230)
