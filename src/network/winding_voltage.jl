@@ -48,58 +48,101 @@ struct _WindingContext{Z}
     high_leg::Set{Tuple{String,String}}
 end
 
-function _WindingContext(net::Dict{String,Any}, zone=_copper_zones(net))
+function _WindingContext(net::Dict{String,Any}, zone=_copper_zones(net);
+                         high_leg=_high_leg_power_units(net))
     roles = _index_roles(net)
-    _WindingContext(net, roles, zone, _earthed_phase_zones(net, roles, zone),
-                    _high_leg_power_units(net))
+    _WindingContext(net, roles, zone, _earthed_phase_zones(net, roles, zone), high_leg)
 end
 
 _table(net, key) = (t = get(net, key, nothing); t isa AbstractDict ? t : Dict{String,Any}())
+_records(table) = (r for r in values(table) if r isa AbstractDict)
 _labels(x) = x isa AbstractVector ? String[string(t) for t in x] : String[]
 
-# Zones in which some but not all phase conductors of a bus are held at earth:
-# perfectly grounded, fixed at zero volts by a source, or connected to earth
-# through a conductance (a shunt whose row does not sum to zero). A bank that
-# earths every phase alike leaves the zone balanced and does not count.
+# Zones in which some but not all phase conductors are held at earth.
+#
+# A perfectly grounded phase, or one a source fixes at zero volts, always counts.
+# An impedance to earth (a shunt, or a line to a grounded terminal) counts only
+# where nothing else refers the zone to earth: a corner-grounded delta. Beside a
+# source or a winding with a neutral, a phase-to-earth impedance is a load.
 function _earthed_phase_zones(net, roles, zone)
     out = Set{String}()
     roles === nothing && return out
-    earthed = Dict{String,Set{String}}()
-    mark!(bus, t) = push!(get!(() -> Set{String}(), earthed, string(bus)), t)
-    for (id, bus) in _table(net, "bus")
-        bus isa AbstractDict || continue
-        foreach(t -> mark!(id, t), _labels(get(bus, "perfectly_grounded_terminals", nothing)))
+    buses = _table(net, "bus")
+    record(id) = (bus = get(buses, id, nothing); bus isa AbstractDict ? bus : Dict{String,Any}())
+    grounded = Dict{String,Set{String}}(string(id) =>
+        Set(_labels(get(record(id), "perfectly_grounded_terminals", nothing))) for id in keys(buses))
+    nowhere = Set{String}()
+    is_grounded(bus, t) = t in get(grounded, bus, nowhere)
+    # Without declared roles, only the conventional labels are surely phases.
+    is_phase(bus, t) = !(t in roles.neutral || t in roles.earth) &&
+        t != get(record(bus), "neutral_terminal", nothing) &&
+        (!roles.inferred || lowercase(t) in _CONVENTION_PHASES)
+
+    phases = Dict{String,Set{String}}()     # phase labels present in each zone
+    solid = Dict{String,Set{String}}()      # those grounded or fixed at zero volts
+    impedant = Dict{String,Set{String}}()   # those with an impedance to earth
+    mark!(sets, bus, t) = is_phase(bus, t) && push!(get!(() -> Set{String}(), sets, zone(bus)), t)
+    for id in keys(buses)
+        foreach(t -> mark!(phases, string(id), t), _labels(get(record(id), "terminal_names", nothing)))
+        foreach(t -> mark!(solid, string(id), t), grounded[string(id)])
     end
-    for (_, source) in _table(net, "voltage_source")
-        source isa AbstractDict || continue
+    referred = Set{String}()                # zones a source or a neutral refers to earth
+    for source in _records(_table(net, "voltage_source"))
+        bus = string(get(source, "bus", ""))
+        push!(referred, zone(bus))
         magnitudes = get(source, "v_magnitude", nothing)
         magnitudes isa AbstractVector || continue
         for (t, v) in zip(_labels(get(source, "terminal_map", nothing)), magnitudes)
-            v isa Real && iszero(v) && mark!(get(source, "bus", ""), t)
+            v isa Real && iszero(v) && mark!(solid, bus, t)
         end
     end
-    for (_, shunt) in _table(net, "shunt")
-        shunt isa AbstractDict || continue
+    refer!(bus, terminals) = any(t -> !is_phase(bus, t), terminals) && push!(referred, zone(bus))
+    transformers = _table(net, "transformer")
+    for subtype in keys(transformers), unit in _records(_table(transformers, subtype))
+        if subtype in WINDING_LIST_SUBTYPES
+            windings = get(unit, "windings", nothing)
+            for w in (windings isa AbstractVector ? windings : ())
+                w isa AbstractDict && refer!(string(get(w, "bus", "")), _labels(get(w, "terminal_map", nothing)))
+            end
+        else
+            for side in ("from", "to")
+                refer!(string(get(unit, "bus_$side", "")), _labels(get(unit, "terminal_map_$side", nothing)))
+            end
+        end
+    end
+    for shunt in _records(_table(net, "shunt"))
+        bus = string(get(shunt, "bus", ""))
         terminals = _labels(get(shunt, "terminal_map", nothing))
         for (i, t) in enumerate(terminals)
-            row = [get(shunt, "G_$(i)_$j", 0.0) for j in eachindex(terminals)]
-            all(g -> g isa Real, row) || continue
-            abs(sum(row)) > sqrt(eps()) * maximum(abs, row) && mark!(get(shunt, "bus", ""), t)
+            # Admittance to earth: the row sum over the conductors not at earth.
+            # Capacitive susceptance is line charging or a capacitor.
+            net_part(part) = sum((x = get(shunt, "$(part)_$(i)_$j", 0.0); x isa Real ? Float64(x) : 0.0)
+                                 for (j, u) in enumerate(terminals) if !is_grounded(bus, u); init=0.0)
+            own(part) = (x = get(shunt, "$(part)_$(i)_$i", 0.0); x isa Real ? abs(Float64(x)) : 0.0)
+            floor = sqrt(eps()) * max(own("G"), own("B"))
+            (net_part("G") > floor || net_part("B") < -floor) && mark!(impedant, bus, t)
         end
     end
-    buses = _table(net, "bus")
-    for (id, terminals) in earthed
-        bus = get(buses, id, nothing)
-        bus isa AbstractDict || continue
-        phases = [t for t in _labels(get(bus, "terminal_names", nothing))
-                  if t in roles.phase && t != get(bus, "neutral_terminal", nothing)]
-        any(in(terminals), phases) && !all(in(terminals), phases) && push!(out, zone(id))
+    for family in ("line", "switch"), branch in _records(_table(net, family))
+        get(branch, "open_switch", false) === true && continue
+        from, to = string(get(branch, "bus_from", "")), string(get(branch, "bus_to", ""))
+        for (t, u) in zip(_labels(get(branch, "terminal_map_from", nothing)),
+                          _labels(get(branch, "terminal_map_to", nothing)))
+            is_grounded(to, u) && mark!(impedant, from, t)
+            is_grounded(from, t) && mark!(impedant, to, u)
+        end
+    end
+    for (z, labels) in phases
+        earthed = z in referred ? get(solid, z, nowhere) :
+            union(get(solid, z, nowhere), get(impedant, z, nowhere))
+        isempty(earthed) || issubset(labels, earthed) || push!(out, z)
     end
     out
 end
 
 # Factor of a winding rated phase to phase whatever its labels.
 _phase_to_phase_factor(ctx::_WindingContext, bus)::_WindingFactor =
+    ctx.roles === nothing ? (k=1.0, reason="unresolved_roles") :
     ctx.zone(bus) in ctx.earthed_zones ? (k=1.0, reason="earthed_phase") : (k=sqrt(3.0), reason=nothing)
 
 # Factor of one two-terminal coil.

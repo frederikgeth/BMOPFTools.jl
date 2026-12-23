@@ -82,7 +82,7 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
             @test only(_wv_bases(net).v_base_assumptions)["reason"] == "earthed_phase"
         end
         # The corner may be earthed at another bus of the same copper zone, by the
-        # source itself, or through a conductance; an open switch separates.
+        # source itself; an open switch separates.
         spur(open) = _WV_D("sw" => _WV_D("bus_from" => "s", "bus_to" => "far", "open_switch" => open,
             "terminal_map_from" => ["a", "b", "c"], "terminal_map_to" => ["a", "b", "c"]))
         pair(; kw...) = _wv_two("single_phase", ("a", "b"), 480, ("a", "n"), 120; v_source=480, kw...)
@@ -94,13 +94,6 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
         end
         net = pair(); net["voltage_source"]["vs"]["v_magnitude"] = [480.0, 0.0, 480.0]
         @test records(net) == [("single_phase", "t", 1, "s", "earthed_phase")]
-        for (terminals, g, earthed) in (
-                (("b",), ((1e3,),), true),                              # a grounding resistor
-                (("b", "n"), ((1.0, -1.0), (-1.0, 1.0)), false),        # a coupling, no path to earth
-                (abc, ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)), false))  # every phase alike
-            net = pair(); net["shunt"] = _WV_D("x" => shunt("s", terminals, g))
-            @test isempty(records(net)) == !earthed
-        end
         # A grounded neutral is not an earthed phase.
         @test isempty(records(pair(extra=_WV_D("s" => _wv_bus(abcn...; perfectly_grounded_terminals=["n"])))))
         # One end of the secondary earthed: the other is at the coil voltage.
@@ -108,6 +101,32 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
             extra=_WV_D("l" => _wv_bus("a", "b"; perfectly_grounded_terminals=["b"])))
         @test _wv_bases(net).v_base["l"] == ln * (480 / ln)
         @test records(net) == [("single_phase", "t", 2, "l", "earthed_phase")]
+        # Through an impedance: the secondary has no other reference, so any path
+        # from b to earth holds b there.
+        secondary(shunts...; bus=_wv_bus("a", "b")) = begin
+            net = _wv_two("single_phase", ("a", "n"), ln, ("a", "b"), 480; extra=_WV_D("l" => bus))
+            net["shunt"] = _WV_D("x$i" => x for (i, x) in enumerate(shunts))
+            net
+        end
+        reactor = _WV_D("bus" => "l", "terminal_map" => ["b"], "G_1_1" => 0.0, "B_1_1" => -1e3)
+        capacitor = _WV_D("bus" => "l", "terminal_map" => ["b"], "G_1_1" => 0.0, "B_1_1" => 1e-4)
+        with_neutral = _wv_bus("a", "b", "n"; perfectly_grounded_terminals=["n"])
+        for (net, earthed) in (
+                (secondary(shunt("l", ("b",), ((1e3,),))), true),
+                (secondary(reactor), true),
+                (secondary(shunt("l", ("b", "n"), ((1e3, -1e3), (-1e3, 1e3))); bus=with_neutral), true),
+                (secondary(shunt("l", ("a", "b"), ((1.0, -1.0), (-1.0, 1.0)))), false),   # no path to earth
+                (secondary(shunt("l", ("a", "b"), ((1.0, 0.0), (0.0, 1.0)))), false),     # both alike
+                (secondary(capacitor), false))
+            @test records(net) == (earthed ? [("single_phase", "t", 2, "l", "earthed_phase")] : [])
+            @test _wv_bases(net).v_base["l"] ≈ (earthed ? 480 : 480 / sqrt(3)) rtol=RTOL_IDENTITY
+        end
+        # Where a source or a neutral refers the zone to earth, an impedance from
+        # one phase to earth is a load.
+        net = _wv_two("single_phase", ("a", "b"), ll, ("a", "n"), 230)
+        net["shunt"] = _WV_D("leak" => shunt("s", ("a",), ((1e-9,),)))
+        @test isempty(records(net))
+        @test _wv_bases(net).v_base["l"] ≈ 230 rtol=RTOL_IDENTITY
 
         # A high-leg bank: the power unit is undecided, the lighting unit is not.
         bank = _wv_net(_WV_D(
@@ -118,6 +137,15 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
         delete!(bank["transformer"], "single_phase")
         @test _wv_bases(bank).v_base["l"] ≈ 120 rtol=RTOL_IDENTITY
         @test isempty(records(bank))
+    end
+
+    @testset "unresolved roles leave every phase-to-phase winding undecided" begin
+        # One bus with labels that are not strings leaves the case without roles.
+        net = _wv_nw(_wv_winding("s", abc, ll, "DELTA"), _wv_winding("l", abcn, lv);
+            extra=_WV_D("x" => _WV_D("terminal_names" => [1, 2])))
+        bases = _wv_bases(net)
+        @test bases.v_base["l"] == ln * (lv / ll)
+        @test only(bases.v_base_assumptions)["reason"] == "unresolved_roles"
     end
 
     @testset "roles come from terminal_conventions" begin

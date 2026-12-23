@@ -13,7 +13,8 @@ const NO_LOAD_NOMINAL_RTOL = 5e-3
 @testset "Voltage bases against the OpenDSS open-circuit ratio" begin
     data(parts...) = joinpath(@__DIR__, "data", parts...)
     mktempdir() do dir
-        # An 11 kV rural service: a single_phase unit across two phases.
+        # An 11 kV rural service: a single_phase unit across two phases, with a
+        # 10 MΩ leakage to earth, which does not hold a phase at earth.
         rural = joinpath(dir, "rural.dss")
         write(rural, """
             Clear
@@ -21,6 +22,7 @@ const NO_LOAD_NOMINAL_RTOL = 5e-3
             New Circuit.c phases=3 bus1=hv.1.2.3 basekv=11 pu=1 model=ideal
             New Transformer.t phases=1 windings=2 buses=(hv.1.2, lv.1.4) conns=(delta,wye) kvs=(11,0.24) kvas=(25,25) %Rs=(0.5,0.5) xhl=4
             New Reactor.g phases=1 bus1=lv.4 bus2=lv.0 r=0.001 x=0
+            New Reactor.leak phases=1 bus1=hv.1 bus2=hv.0 r=1e7 x=0
             New Load.l phases=1 bus1=lv.1.4 kv=0.24 kw=5 kvar=1 model=1 vminpu=0 vmaxpu=2
             Set VoltageBases=[11, 0.4]
             CalcVoltageBases
@@ -28,19 +30,23 @@ const NO_LOAD_NOMINAL_RTOL = 5e-3
             """)
         # A 480 V secondary with one end earthed through a reactor: undecided by
         # the terminal roles, and the raw ratio is the right one.
-        earthed = joinpath(dir, "earthed.dss")
-        write(earthed, """
+        # The impedance may be a resistor, a reactor or a line.
+        earthings = ("New Reactor.g phases=1 bus1=w.2 bus2=w.0 r=0.001 x=0",
+                     "New Reactor.g phases=1 bus1=w.2 bus2=w.0 r=0 x=0.001",
+                     "New Line.g phases=1 bus1=w.2 bus2=w.0 r1=0.001 x1=0 r0=0.001 x0=0 c1=0 c0=0 length=1")
+        earthed = [joinpath(dir, "earthed$i.dss") for i in eachindex(earthings)]
+        foreach((path, earthing) -> write(path, """
             Clear
             Set DefaultBaseFreq=50
             New Circuit.c phases=3 bus1=hv.1.2.3 basekv=0.4 pu=1 model=ideal
             New Transformer.up phases=1 windings=2 buses=(hv.1.0, w.1.2) conns=(wye,delta) kvs=(0.23094,0.48) kvas=(5,5) %Rs=(0.5,0.5) xhl=4
-            New Reactor.g phases=1 bus1=w.2 bus2=w.0 r=0.001 x=0
+            $earthing
             New Load.l phases=1 bus1=w.1.2 kv=0.48 kw=1 kvar=0.2 model=1 vminpu=0 vmaxpu=2
             Set VoltageBases=[0.4, 0.8314]
             CalcVoltageBases
             Solve
-            """)
-        for path in (rural, earthed, data("pf_comparison", "pf_3wdg_dyn.dss"), data("pf_comparison", "pf_4wdg_dyyn.dss"),
+            """), earthed, earthings)
+        for path in (rural, earthed..., data("pf_comparison", "pf_3wdg_dyn.dss"), data("pf_comparison", "pf_4wdg_dyyn.dss"),
                      data("pf_comparison", "pf_3wdg_unequal_kva.dss"), data("SWER", "Master.dss"),
                      data("transformer_neutral_grounding", "single_phase_nwinding_rneut.dss"),
                      data("transformer_neutral_grounding", "three_winding_rneut.dss"))
@@ -63,7 +69,7 @@ const NO_LOAD_NOMINAL_RTOL = 5e-3
             checked = 0
             for (bus, terminals) in result["bus"], (t, v) in terminals
                 haskey(phases, t) && haskey(open_circuit, "$bus.$(phases[t])") || continue
-                path == earthed && bus == "w" && t == "b" && continue   # the earthed end
+                path in earthed && bus == "w" && t == "b" && continue   # the earthed end
                 @test v["vm"] / v_base[bus] ≈ 1 rtol=NO_LOAD_NOMINAL_RTOL
                 @test vm(bus, t) / v_base[bus] ≈ 1 rtol=NO_LOAD_NOMINAL_RTOL
                 checked += 1

@@ -228,8 +228,8 @@ nominal voltages across every isolating transformer. For an 11 kV coil between
 two phases of a three-phase system that voltage is 11 kV/√3, as
 [Units and scaling](opf.md#Units-and-scaling) explains; for a winding that page
 lists as undecided, the ratio is that of the plain nominal voltages. A map that
-breaks either rule raises an `ArgumentError` when the model is built, and the message states the base it
-would accept. The current, impedance and admittance
+breaks either rule raises an `ArgumentError` when the model is built, and the message states the base
+that the unit accepts. The current, impedance and admittance
 bases are derived from the voltage and power bases. When comparing two
 policies, first establish that the physical solution and derivatives agree,
 and only then compare solver trajectories; iteration counts alone are not
