@@ -143,6 +143,28 @@ function _ibr_active_laws(inv, profiles)
     (constant_pf=pf, volt_var=vv, volt_watt=vw, dropped=dropped)
 end
 
+"""
+    _can_supply(device, profiles) -> Bool
+
+Whether a generator or IBR can follow a demand. It cannot when both ends of its
+active and reactive power ranges are given and equal, or when a constant power
+factor fixes the reactive power instead. A Volt-var law and a DC-side
+connection both let the power move. `grid_forming` is not read, because the
+model does not use it.
+"""
+function _can_supply(d, profiles)
+    haskey(d, "dc_bus") && return true
+    laws = _ibr_active_laws(d, profiles)
+    laws.volt_var === nothing || return true
+    function fixed(q)
+        lo = get(d, "$(q)_min", Float64[]); hi = get(d, "$(q)_max", Float64[])
+        # Equal as solve_pf's setpoint check reads it.
+        return !isempty(lo) && length(lo) == length(hi) &&
+            all(isapprox(a, b; rtol=1e-9) for (a, b) in zip(lo, hi))
+    end
+    return !(fixed("p") && (fixed("q") || laws.constant_pf !== nothing))
+end
+
 const _VOLTAGE_REFERENCE_VALUES = ("PN_PER_PHASE", "PG_PER_PHASE", "PP_PER_PHASE",
                                    "PN_AVERAGED", "PG_AVERAGED", "PP_AVERAGED")
 

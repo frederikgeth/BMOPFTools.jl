@@ -396,7 +396,7 @@ id = "load-model-import-voltage-dependence"
 test = "test/dss_load_models_opendss_tests.jl"
 testsets = ["OpenDSS load models off nominal voltage through from_dss"]
 question = "Does a load imported from OpenDSS follow the voltage dependence of its OpenDSS model number?"
-observable = "complex node voltages, for load models 1 to 8 on one feeder with a wye, a delta, a phase-to-neutral and a phase-to-phase load, at source voltages 0.97 and 1.07 pu; the same test set also compares the active and reactive power of each load, within 6e-4 relative, and repeats both comparisons on the deck written by to_dss"
+observable = "complex node voltages, for load models 1 to 8 on one feeder with a wye, a delta, a phase-to-neutral and a phase-to-phase load, at source voltages 0.97 and 1.07 pu; the same test set also compares the active and reactive power of each load, within 6e-4 relative, and repeats both comparisons on the deck written by to_dss; for models 1, 3, 6 and 7 it compares the load powers over two steps of a daily load shape"
 unit = "V"
 threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
 atol = 0.01
@@ -404,7 +404,7 @@ rtol = 2e-4
 origin = "recomputed_live"
 claim = "distinguishes"
 execution = "ci"
-reference = "OpenDSS, through OpenDSSDirect.jl: Circuit.AllBusVolts() and CktElement.Powers() of each load after a snapshot power flow"
+reference = "OpenDSS, through OpenDSSDirect.jl: Circuit.AllBusVolts() and CktElement.Powers() of each load after a snapshot power flow, and CktElement.Powers() after each of two mode=daily steps"
 alternative = "Load model 7 (constant P, constant-impedance Q) read as constant power, which draws the same power at nominal voltage"
 rejects_alternative = true
 controls = ["constant power is rejected for load model 7"]
@@ -3164,7 +3164,7 @@ test = "test/transformer_rating_check_opf_tests.jl"
 testsets = [
   "Transformer ratings are checked against the case",
 ]
-note = "all seven subtypes, 0.3 % above the rating and 0.1 % above it (inside the 0.2 % acceptance tolerance), with the result's `s`, `s_max` and `cm` intact, removed and falsified; the expected loading is the source current or the prescribed load"
+note = "all seven subtypes, with and without a no-load branch, 0.3 % above the rating and 0.1 % above it (inside the 0.2 % acceptance tolerance), with the result's `s`, `s_max` and `cm` intact, removed and falsified; the expected loading is the source current or the prescribed load"
 
 [[limit]]
 name = "Transformer nameplate power (`s_rating`, enforced by the OPF, reported by the power flow)"
@@ -3210,7 +3210,7 @@ test = "test/transformer_rating_check_opf_tests.jl"
 testsets = [
   "Transformer ratings are checked against the case",
 ]
-note = "each subtype with an `s_rating` share, 0.3 % and 0.1 % above it, with the result's `s`, `s_max` and `cm` intact, removed and falsified; the expected coil power is the source's or the prescribed load's"
+note = "each subtype with an `s_rating` share, with and without a no-load branch, 0.3 % and 0.1 % above it, with the result's `s`, `s_max` and `cm` intact, removed and falsified; the expected coil power is the source's or the prescribed load's"
 
 [[limit]]
 name = "n-winding per-winding power (`s_max`)"

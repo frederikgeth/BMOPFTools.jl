@@ -2,7 +2,8 @@
 ! No external case data. See README.md.
 !
 ! test/dss_load_models_opendss_tests.jl replaces `model=7` with each load model
-! in turn, and `pu=0.97` with a source voltage above nominal.
+! in turn, and `pu=0.97` with a source voltage above nominal. For the load-shape
+! cases it adds a LoadShape and a `daily` property.
 ! Vminpu/Vmaxpu are set wide so that OpenDSS stays on the load's own law: outside
 ! that band it changes to constant impedance, which BMOPF does not model.
 Clear
