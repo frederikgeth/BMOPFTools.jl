@@ -920,8 +920,8 @@ end
 # identically zero nothing sets s, and every gap is open except one below the
 # normal Float64 range, which is the bound's allowance for underflow. The
 # allowance is the rounding charged per block plus `res.curvature_allowance`: the
-# rounding of the entries of the kept block (penalty route), or at most what the
-# proof's margin costs (verified path).
+# rounding of the entries of the kept block (penalty route), or what the proof's
+# margin costs (verified path).
 function _gb_curvature_account(res; gap_rtol::Float64=_GB_OPEN_GAP_RTOL)
     fstar = res.candidate_objective
     lag = get(res.terms, "lagrangian_bound", nothing)
@@ -988,10 +988,10 @@ function _gb_negative_curvature_finding(res; gap_rtol::Float64=_GB_OPEN_GAP_RTOL
                 "this method cannot close its gap with these multipliers") *
         ". This is expected where the problem is genuinely nonconvex, and does not mean " *
         "that the candidate is poor." *
-        (loose ? " The method's own allowance lowers the bound by up to a further $(allowance)." : "")
+        (loose ? " The method's own allowance lowers the bound by a further $(allowance)." : "")
     else
         "The method's own allowance (for rounding, or on the verified path for the margin of " *
-        "its proof) lowers the Lagrangian bound by up to $(allowance); the gap from the " *
+        "its proof) lowers the Lagrangian bound by $(allowance); the gap from the " *
         "candidate's objective down to that bound is $(gap). This amount alone keeps the gap " *
         "open, so the gap is not evidence of negative curvature. The bound is still a lower " *
         "bound. Another setting of `full_space` or `method` may give a tighter one."

@@ -1969,6 +1969,29 @@ end
         @test gap - 2e-9 * R - 1e-9 * gap <= f.detail["allowance_payment"] <= gap * (1 + 1e-9)
     end
 
+    # The verified path's allowance is what the margin really costs. With the
+    # gradient p(1, 1) the bound for a shift σ along x = y is
+    # φ(σ) = −p²/σ − σR² (radius √2·R), largest at σ* = p/R. The margin is
+    # m = 10⁻¹² times the largest eigenvalue 4a, and with p = r·mR the proposal is
+    # σ = m for r ≤ 1. By hand it costs φ(σ*) − φ(m) = mR²(1 − r)², nothing
+    # for the finding once that is below 10⁻⁴ of the objective 1, although the
+    # gap 2pR of the candidate stays open. The eigensolver's error on the zero
+    # eigenvalue, about 4a·eps, is up to 10⁻³ of m: hence the tolerance.
+    margin_rtol = 1e-2
+    mgn = 1e-12 * 4a
+    for (r, fires) in ((0.5, true), (0.8, true), (0.97, false), (0.99, false))
+        p = r * mgn * R
+        m = Model()
+        @variable(m, -R <= x <= R)
+        @variable(m, -R <= y <= R)
+        @objective(m, Min, a * (x - y)^2 + p * (x + y) + 1)
+        snap = _gb_snap_at(m, [0.0, 0.0])
+        v = _GBL._qcqp_verified_lower_bound(snap; box=_GBL._qcqp_box(snap; exact=true), multipliers=:zero)
+        @test v.candidate_objective - v.terms["lagrangian_bound"] >= 2p * R
+        @test v.curvature_allowance ≈ mgn * R^2 * (1 - r)^2 rtol=margin_rtol atol=margin_rtol * 1e-4
+        @test (_gb_curvature(v) !== nothing) == fires
+    end
+
     # A curvature block and a flat block in one model: both amounts, kept apart.
     # z adds −z² on [−1, 1], whose cost is 1.
     m = Model()

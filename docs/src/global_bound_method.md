@@ -697,8 +697,8 @@ their curvature and the gap are residue too, and all shrink with the solver
 tolerance. The rule measures the candidate's residue as the sum of
 ``|y_i(g_i(\hat x) - b_i)|`` over the dualized rows, plus the size of the
 anchor correction. Magnitudes are summed because the complementarity term can
-cancel when the solver relaxes the limits. Where ``|f(\hat x)|`` is at most
-twice that residue, the rule replaces ``|f(\hat x)|`` by the distance from ``f(\hat x)`` to
+cancel when the solver relaxes the limits. Where the residue is not zero and ``|f(\hat x)|`` is
+at most twice the residue, the rule replaces ``|f(\hat x)|`` by the distance from ``f(\hat x)`` to
 the farther end of the objective's range over the box. A gap below ``10^{-4}`` of the
 objective's range then counts as closed for this finding, whatever the
 reported relative gap says. That holds for every candidate this loosely
@@ -708,13 +708,14 @@ the side of the optimum, or on neither,
 the scale stays about ``|f(\hat x)|``, and the finding can report residue. A model
 without any cost has no scale at all: its box bound 0 is returned and closes
 the gap, but the finding reports any charge on the Lagrangian bound, however
-small (gaps below the normal `Float64` range excepted).
+small, and the decision can differ between per unit and SI (gaps below the
+normal `Float64` range excepted).
 
 If the coordinates are scaled by ``s``, ``\lambda_b`` is divided by
 ``s^2`` and ``R_b^2`` multiplied by it; if the prices are scaled, all three
 amounts scale alike. The decision does not change in either case. (The
 verified path adds a margin to its shift: 10⁻¹² times the larger of 1 and the
-block's largest entry, in coordinates divided by their radius. The part from
+block's largest eigenvalue in magnitude (a rejected shift is enlarged further). The part from
 the 1 is absolute, so it can change the decision where the block's entries, and
 usually the objective with them, are far below 1.) Where
 voltages and currents have different scale factors, the ball of radius
@@ -742,8 +743,8 @@ it exceeds the same threshold by itself, the finding is reported with
 `cause = "allowance"` and a message that blames the method and not the problem.
 
 The verified path has no rounding to pay for, but its proof needs a shift
-slightly larger than the best one. The allowance is then at most the cost of
-that margin (or of a whole Gershgorin shift, less the curvature it covers). In
+slightly larger than the best one. The allowance is then the cost of
+that margin, computed from the block's eigenvalues (or of a whole Gershgorin shift, less the curvature it covers). In
 the example the margin costs about 0.04, forty times the objective, so there
 the verified bound is much looser than the estimate.
 

@@ -139,8 +139,9 @@ end
 
 # Shift that maximizes φ(σ) = −½ gᵀ(M + σI)⁻¹g − ½σR² for the Float64 copy of
 # a block (a proposal; the exact check decides). σ > max(0, −λ_min). Returned with
-# its margin: how far σ exceeds the maximizer for the sake of the proof (zero
-# where the maximum is interior).
+# a function that gives what a shift σ ≥ σ* costs beyond the maximizer σ*,
+# φ(σ*) − φ(σ): the proposal carries a margin for the proof, and a rejected one
+# is enlarged.
 function _propose_shift(M::Matrix{Float64}, g::Vector{Float64}, R2::Float64)
     ev = LinearAlgebra.eigen(LinearAlgebra.Symmetric(M))
     λ = ev.values
@@ -148,11 +149,26 @@ function _propose_shift(M::Matrix{Float64}, g::Vector{Float64}, R2::Float64)
     scale = max(1.0, maximum(abs, λ; init=0.0))
     lower = max(0.0, -λ[1])
     dφ(σ) = 0.5 * sum(gv2 ./ (λ .+ σ) .^ 2) - 0.5 * R2
+    # φ(σ*) − φ(σ) in a form without cancellation; a direction without gradient
+    # does not contribute, also where λ + σ* = 0.
+    over(f) = sum(gv2[i] == 0 ? 0.0 : gv2[i] / f(λ[i]) for i in eachindex(λ))
+    beyond(σopt) = σ -> max(0.5 * (σ - σopt) * (R2 - over(l -> (l + σopt) * (l + σ))), 0.0)
     # Positive definite already and no gain from shifting: propose σ = 0 (the
     # exact check decides; a failure doubles the shift from a small seed).
-    λ[1] > 0 && dφ(0.0) <= 0 && return 0.0, 0.0
+    λ[1] > 0 && dφ(0.0) <= 0 && return 0.0, beyond(0.0)
     a = lower + 1e-12 * scale
-    dφ(a) <= 0 && return a, a - lower
+    if dφ(a) <= 0                       # the maximizer lies in [lower, a]
+        lo, hi = lower, a
+        if over(l -> (l + lower)^2) <= R2
+            hi = lower
+        else
+            for _ in 1:60
+                m = (lo + hi) / 2
+                dφ(m) > 0 ? (lo = m) : (hi = m)
+            end
+        end
+        return a, beyond(hi)
+    end
     b = a + scale
     while dφ(b) > 0 && b < 1e300
         b = 2b
@@ -161,7 +177,7 @@ function _propose_shift(M::Matrix{Float64}, g::Vector{Float64}, R2::Float64)
         m = (a + b) / 2
         dφ(m) > 0 ? (a = m) : (b = m)
     end
-    return b, 0.0
+    return b, beyond(b)
 end
 
 # Smallest eigenvalue of the Float64 copy, or `nothing` when that copy does not
@@ -204,9 +220,9 @@ Sᵢ = max(0, Σ_{j≠i}|Mᵢⱼ| − Mᵢᵢ) + εᵢ, which makes M + diag(S) 
 diagonally dominant with a positive diagonal, hence positive definite, with no
 floating point at all.
 
-`allowance` is at most what the shift costs beyond the best one: ½(σ − σ*)Σ(ρᵢ/dᵢ)²
-for the margin that makes the proposal provable, and the whole ½Σ Sᵢρᵢ² for the
-Gershgorin shift.
+`allowance` is what the shift costs beyond the best one of its scaling
+(`_propose_shift`), for the margin that makes it provable; for the Gershgorin
+shift it is the whole ½Σ Sᵢρᵢ².
 """
 function _prove_diagonal_shift(M::Matrix{_QQ}, g::Vector{_QQ}, ρ2::Vector{_QQ},
                                attempts::Int; propose::Bool=true)
@@ -233,10 +249,10 @@ function _prove_diagonal_shift(M::Matrix{_QQ}, g::Vector{_QQ}, ρ2::Vector{_QQ},
             gf = _float_down.(d .* g)
             R2f = _float_up(sum((ρ2[i] / d[i]^2 for i in 1:kb); init=zero(_QQ)))
             (all(isfinite, Mf) && all(isfinite, gf) && isfinite(R2f)) || continue
-            σ, margin = try
+            σ, beyond = try
                 _propose_shift(Mf, gf, R2f)
             catch
-                nothing, 0.0
+                nothing, nothing
             end
             (σ === nothing || !isfinite(σ)) && continue
             for _ in 1:attempts
@@ -244,12 +260,10 @@ function _prove_diagonal_shift(M::Matrix{_QQ}, g::Vector{_QQ}, ρ2::Vector{_QQ},
                 F = tryshift(S)
                 if F !== nothing
                     v = value(F, S)
-                    (best === nothing || v > best[4]) && (best = (F, S, false, v, 0.5 * margin * R2f))
+                    (best === nothing || v > best[4]) && (best = (F, S, false, v, beyond(σ)))
                     break
                 end
-                rejected = σ
                 σ = 2σ + 1e-12 * max(1.0, maximum(abs, Mf; init=0.0))
-                margin += σ - rejected
                 isfinite(σ) || break
             end
         end
@@ -599,7 +613,7 @@ function _qcqp_verified_lagrangian_bound(snap::_QcqpSnapshot;
     psd_blocks = 0
     treatment = String[]            # per boxed block, in block order
     curvature = _GbNegativeBlock[]
-    allowance = 0.0                 # what the proved shifts cost beyond need, at most
+    allowance = 0.0                 # what the proved shifts cost beyond need
     for blk in blocks
         Mb = M[blk, blk]
         gb = gq[blk]

@@ -3980,7 +3980,7 @@ solve.
   of that curvature each kind of row carries
   (`"negative_curvature_sources"`). `"curvature_allowance"` is
   what the method's own allowance takes off the Lagrangian bound in the
-  curvature step, in objective units: rounding for `:estimate`, and at most the
+  curvature step, in objective units: rounding for `:estimate`, and the
   cost of the proof's margin for `:verified`. It is present when the gap to
   that bound is open and the whole charge exceeds the threshold of `gap_rtol`.
 - `findings` — stable `GLOBAL` Finding codes.
