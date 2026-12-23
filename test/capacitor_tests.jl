@@ -168,6 +168,10 @@ end
     @test hit.component_id == "c" && hit.detail["modeled_reference"] == "phase_to_reference"
     @test JSON3.read(JSON3.write(hit.detail), Dict{String,Any}) == hit.detail
     @test !("W.SPEC.CAP_QRATED_LENGTH" in codes(f))
+    # The builders read an absent configuration as WYE, so it is reported alike.
+    bare = cap(["a", "b", "c"], q[1:2]); delete!(bare, "configuration")
+    @test_throws ArgumentError BC._cap_bmatrix(bare)
+    @test issubset(("W.SPEC.CAP_WYE_NO_NEUTRAL", "W.SPEC.CAP_QRATED_LENGTH"), codes(spec(net(bare))))
     # Boundary: one phase.
     @test BC._cap_bmatrix(cap(["b"], [q[1]]))[2] ≈ fill(q[1] / v^2, 1, 1)
     # Negative: a map with its neutral, a DELTA bank and a phase pair are silent.

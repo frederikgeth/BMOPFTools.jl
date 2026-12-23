@@ -54,8 +54,8 @@ function _cap_neutral_labels(net)
 end
 
 _cap_no_neutral_length_message(tm, n) =
-    "WYE capacitor: no terminal of terminal_map $(tm) is a neutral, so every one " *
-    "is a phase and q_rated needs $(length(tm)) entries, got $n. Declare the star " *
+    "WYE capacitor: no terminal of terminal_map $(tm) is a neutral, so each " *
+    "gets its own element to earth and q_rated needs $(length(tm)) entries, got $n. Declare the star " *
     "point as a neutral in terminal_conventions, or give one rating per phase."
 
 """

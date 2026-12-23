@@ -151,7 +151,8 @@ end
 # ("Line 'l1'") and `unit` says what one entry belongs to.
 _s_max_shape_message(owner, issue, n, unit) =
     "$owner: s_max has $issue but the element has $n $unit$(n == 1 ? "" : "s"). " *
-    "Supply one entry per $unit; write Inf for one without a limit."
+    "Supply one entry per $unit; write Inf for one without a limit (a JSON file " *
+    "has no infinity: write a large number there)."
 
 _branch_s_max_finding(kind, id, owner, value, issue, n, refused) =
     Finding(WARNING, "W.INT.DIM_MISMATCH", :integrity, kind, id,

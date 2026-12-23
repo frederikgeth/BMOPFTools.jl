@@ -222,14 +222,17 @@ end
 
 # A bound on the IBR's power magnitude in watts, for the split charge and
 # discharge powers: the sum of its apparent-power ratings, else of its largest
-# active-power limits; `nothing` when the case declares neither.
+# active-power limits; `nothing` when the case declares neither. A set with an
+# infinite entry (a coil without a limit) bounds nothing and is passed over.
 function _ibr_power_bound_w(ibr::Dict)
     smax = get(ibr, "s_max", nothing)
-    smax isa AbstractVector && !isempty(smax) && return sum(Float64, smax)
-    smax isa Real && return Float64(smax)
+    smax isa AbstractVector && !isempty(smax) && all(isfinite, smax) &&
+        return sum(Float64, smax)
+    smax isa Real && isfinite(smax) && return Float64(smax)
     pmin = get(ibr, "p_min", nothing); pmax = get(ibr, "p_max", nothing)
     (pmin isa AbstractVector && pmax isa AbstractVector) || return nothing
-    return sum(max(abs(Float64(a)), abs(Float64(b))) for (a, b) in zip(pmin, pmax))
+    bound = sum(max(abs(Float64(a)), abs(Float64(b))) for (a, b) in zip(pmin, pmax); init=0.0)
+    return isfinite(bound) ? bound : nothing
 end
 
 function _add_multiperiod_storage!(model, ctxs, nets, dur, s::BMOPFTools.MultiperiodStorage)
@@ -424,16 +427,19 @@ end
 
 # A power scale for a device's ramp rows (W): its apparent-power rating or its
 # largest active-power limit, else 1 kW. Only the conditioning of the rows
-# depends on it.
+# depends on it, so it must be finite: an infinite entry (no limit) would turn
+# the rows into 0 == p and 0 <= 0.
 function _device_power_scale_w(dev::Dict)
     smax = get(dev, "s_max", nothing)
-    smax isa AbstractVector && !isempty(smax) && return sum(abs, Float64.(smax))
+    smax isa AbstractVector && !isempty(smax) && all(isfinite, smax) &&
+        return sum(abs, Float64.(smax))
     lims = Float64[]
     for key in ("p_max", "p_min")
         v = get(dev, key, nothing)
         v isa AbstractVector && append!(lims, abs.(Float64.(v)))
         v isa Real && push!(lims, abs(Float64(v)))
     end
+    filter!(isfinite, lims)
     s = isempty(lims) ? 0.0 : sum(lims) / (length(lims) > 1 ? 2 : 1)
     return s > 0 ? s : 1e3
 end

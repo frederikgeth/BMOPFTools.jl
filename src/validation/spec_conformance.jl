@@ -213,21 +213,14 @@ function spec_conformance_check(net::Dict{String,Any},
         c isa Dict || continue
         cfg = get(c, "configuration", nothing)
         tm  = Vector{String}(string.(get(c, "terminal_map", String[])))
-        if !(cfg isa AbstractString) || !(cfg in keys(_CONFIG_ARITY))
-            n_issues += 1
-            push!(findings, Finding(WARNING, "W.SPEC.BAD_CONFIG", :spec,
-                :capacitor, id,
-                "capacitor '$id' has configuration '$(cfg)' — spec allows " *
-                "SINGLE_PHASE, WYE, DELTA.", nothing))
-            continue
-        end
         # A WYE map without a neutral is a star grounded at earth, as for WYE loads
         # and generators (`_cap_bmatrix`). Checked before the arity, because the
         # usual such map has three terminals. Every terminal is then a phase, and
-        # the builder refuses a q_rated of any other length.
+        # the builder refuses a q_rated of any other length. The builders read an
+        # absent configuration as WYE, so it is included.
         cap_nlabels = _cap_neutral_labels(net)
         cap_np = cap_nlabels === nothing ? _neutral_pos(tm) : _neutral_pos(tm, cap_nlabels)
-        no_neutral = cfg == "WYE" && cap_np === nothing && !isempty(tm)
+        no_neutral = (cfg === nothing || cfg == "WYE") && cap_np === nothing && !isempty(tm)
         q = get(c, "q_rated", nothing)
         if no_neutral
             n_issues += 1
@@ -246,9 +239,17 @@ function spec_conformance_check(net::Dict{String,Any},
                     :capacitor, id, "capacitor '$id': " *
                     _cap_no_neutral_length_message(tm, length(q)) *
                     " The OPF, power flow and Ybus refuse the bank.",
-                    Dict{String,Any}("configuration" => cfg, "n" => length(q),
+                    Dict{String,Any}("configuration" => "WYE", "n" => length(q),
                         "expected" => length(tm))))
             end
+        end
+        if !(cfg isa AbstractString) || !(cfg in keys(_CONFIG_ARITY))
+            n_issues += 1
+            push!(findings, Finding(WARNING, "W.SPEC.BAD_CONFIG", :spec,
+                :capacitor, id,
+                "capacitor '$id' has configuration '$(cfg)' — spec allows " *
+                "SINGLE_PHASE, WYE, DELTA.", nothing))
+            continue
         end
         if length(tm) != _CONFIG_ARITY[cfg]
             n_issues += 1

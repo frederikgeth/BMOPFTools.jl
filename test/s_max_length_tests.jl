@@ -115,6 +115,28 @@ _sml_shape(v) = v isa AbstractVector ? length(v) : nothing
     net["linecode"]["lc"]["s_max"] = fill(5e4, 3); net["line"]["l"]["s_max"] = fill(5e4, 4)
     @test only(_sml_hits(net)).component_type == :linecode
     @test build_opf_model(net) !== nothing
+    # The same for a rating taken from a linecode without a series matrix of its
+    # own: the line is named, since the linecode has no dimension.
+    net = _sml_net()
+    for i in 1:4, q in ("R", "X")
+        net["line"]["l"]["$(q)_series_$(i)_$(i)"] = 1e-2
+    end
+    delete!(net["line"]["l"], "length")
+    net["linecode"]["lc"] = Dict{String,Any}("s_max" => fill(5e4, 3))
+    _sml_refused(net, :line, "l", 4; shape=3)
+
+    # A droop curve is a fraction of s_max, so an unlimited coil has no curve.
+    droop(s) = (n = _sml_device("ibr", "FOUR_LEG", s); n["ibr"]["d"]["control_profile"] = "v";
+        n["control_profile"] = Dict{String,Any}("v" => Dict{String,Any}("volt_var" =>
+            Dict{String,Any}("breakpoints" => [207.0, 220.0, 240.0, 253.0], "q_limits" => [0.44, -0.6])));
+        foreach(k -> delete!(n["ibr"]["d"], k), ("q_min", "q_max")); n)
+    unsupported(n) = any(x -> x.code == "E.INT.DROOP_UNSUPPORTED", analyze(n).findings)
+    @test !unsupported(droop(fill(_SML_CAP_VA, 3))) && build_opf_model(droop(fill(_SML_CAP_VA, 3))) !== nothing
+    unlimited = droop([_SML_CAP_VA, _SML_CAP_VA, Inf])
+    @test unsupported(unlimited)
+    @test_throws ArgumentError build_opf_model(unlimited)
+    @test_throws ArgumentError solve_pf(unlimited)
+
     # An explicit "no limit" on the neutral is not a power limit on the neutral.
     neutral_hits(net) = (f = Finding[]; domain_rules_check(net, f);
         [x for x in f if x.code == "W.DOM.POWER_LIMIT_NEUTRAL"])

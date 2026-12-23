@@ -28,7 +28,8 @@ admittance entry between them,
 the terminals of one transformer winding side (both sides for the galvanically
 continuous subtypes). A group is referenced when one of its nodes is tied to
 earth: a perfectly grounded terminal, a voltage-source terminal or the neutral
-of a source bus, a shunt or stamped line-shunt row with a nonzero sum, a
+of a source bus, a shunt or stamped line-shunt row with a nonzero sum, a WYE
+capacitor with no neutral in its map, a
 transformer neutral impedance, or a coil written against earth (WYE or
 one-terminal SINGLE_PHASE with no neutral in its map) whose power is given: a
 load coil with nonzero demand, a generator coil with fixed, nonzero output. Declared terminals that no element
