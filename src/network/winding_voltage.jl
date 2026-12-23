@@ -41,80 +41,127 @@ const _WindingFactor = @NamedTuple{k::Float64, reason::Union{Nothing,String}}
 const _CONVENTION_PHASES = ("a", "b", "c", "1", "2", "3")
 
 # What the factors need to know about the case, resolved once: the terminal
-# roles, the zones in which a phase conductor is earthed, and the split-phase leg
-# labels of each zone. `zone` maps a bus to its copper zone (`_copper_zones`).
-struct _WindingContext{Z}
+# roles, the zones in which a phase conductor is earthed, and the conductors that
+# are split-phase legs. `zone` maps a bus to its copper zone (`_copper_zones`);
+# `conductor` maps a `(bus, terminal)` to a representative of the conductor that
+# lines, closed switches and regulators make of it. Labels are not compared
+# between buses: a line may join `a` to `5`.
+struct _WindingContext{Z,C,R}
     net::Dict{String,Any}
     roles::Union{Nothing,TerminalRoles}
     zone::Z
+    conductor::C
+    is_return::R      # whether a terminal has the role of a neutral or earth
     earthed_zones::Set{String}
-    legs::Dict{String,Set{String}}
+    legs::Set{Tuple{String,String}}
 end
 
 function _WindingContext(net::Dict{String,Any}, zone=_copper_zones(net))
     roles = _index_roles(net)
-    _WindingContext(net, roles, zone, _earthed_phase_zones(net, roles, zone),
-                    _split_phase_legs(net, roles, zone))
+    conductor = _copper_conductors(net)
+    buses = _table(net, "bus")
+    is_return(bus, t) = roles !== nothing && (t in roles.neutral || t in roles.earth ||
+        roles.inferred && (b = get(buses, bus, nothing); b isa AbstractDict && t == get(b, "neutral_terminal", nothing)))
+    _WindingContext(net, roles, zone, conductor, is_return,
+                    _earthed_phase_zones(net, roles, zone, conductor, is_return),
+                    _split_phase_legs(net, roles, conductor, is_return))
 end
 
 _table(net, key) = (t = get(net, key, nothing); t isa AbstractDict ? t : Dict{String,Any}())
 _records(table) = (r for r in values(table) if r isa AbstractDict)
 _labels(x) = x isa AbstractVector ? String[string(t) for t in x] : String[]
 
-# In a two-wire zone, an end is held at earth when its admittance to earth is this
-# many times that of the other end: the ends then divide the coil voltage at
-# least 10 to 1, and v_nom is within 10 % of the voltage of the other end.
-const _EARTHED_END_RATIO = 10.0
+# Without declared roles, only the conventional labels are surely phases.
+_surely_phase(roles, is_return, bus, t) = !is_return(bus, t) &&
+    (!roles.inferred || lowercase(t) in _CONVENTION_PHASES)
 
-# Zones in which a phase conductor is held at earth: by a perfectly grounded
-# terminal, by a source at zero volts, by a line, closed switch or regulator that
-# joins it to a neutral, earth or grounded terminal, or by a shunt at one end of a
-# zone that has only two phase conductors and no source of its own. In any other
-# zone a shunt is a load, a magnetizing branch or an earthing transformer beside
-# phases that something else holds, and does not count.
-function _earthed_phase_zones(net, roles, zone)
-    out = Set{String}()
-    roles === nothing && return out
-    buses = _table(net, "bus")
-    record(id) = (bus = get(buses, id, nothing); bus isa AbstractDict ? bus : Dict{String,Any}())
-    grounded(id) = _labels(get(record(id), "perfectly_grounded_terminals", nothing))
-    has_return_role(bus, t) = t in roles.neutral || t in roles.earth ||
-        t == get(record(bus), "neutral_terminal", nothing)
-    # Without declared roles, only the conventional labels are surely phases.
-    is_phase(bus, t) = !has_return_role(bus, t) &&
-        (!roles.inferred || lowercase(t) in _CONVENTION_PHASES)
-    is_return(bus, t) = has_return_role(bus, t) || t in grounded(bus)
-    hold!(bus, t) = is_phase(bus, t) && push!(out, zone(bus))
-
-    for id in keys(buses)
-        foreach(t -> hold!(string(id), t), grounded(id))
-    end
+function _copper_conductors(net)
+    sets = _DisjointSets{Tuple{String,String}}()
     transformers = _table(net, "transformer")
     for table in (_table(net, "line"), _table(net, "switch"),
                   (_table(transformers, subtype) for subtype in GALVANIC_CONTINUOUS_SUBTYPES)...),
         branch in _records(table)
 
         get(branch, "open_switch", false) === true && continue
-        from, to = string(get(branch, "bus_from", "")), string(get(branch, "bus_to", ""))
+        from, to = get(branch, "bus_from", nothing), get(branch, "bus_to", nothing)
+        from isa AbstractString && to isa AbstractString || continue
         for (t, u) in zip(_labels(get(branch, "terminal_map_from", nothing)),
                           _labels(get(branch, "terminal_map_to", nothing)))
-            is_return(to, u) && hold!(from, t)
-            is_return(from, t) && hold!(to, u)
+            _ds_union!(sets, (String(from), t), (String(to), u))
         end
     end
-    fed = Set{String}()      # zones in which a source fixes a nonzero phase voltage
+    (bus, t) -> _ds_find!(sets, (String(bus), String(t)))
+end
+
+# The windings of the isolating units of the case, one `(subtype, windings)` per
+# unit, each winding as `(bus, labels)`.
+function _isolating_units(net)
+    units = Tuple{String,Vector{Tuple{String,Vector{String}}}}[]
+    transformers = _table(net, "transformer")
+    for subtype in keys(transformers)
+        subtype in GALVANIC_CONTINUOUS_SUBTYPES && continue
+        for unit in _records(_table(transformers, subtype))
+            push!(units, (subtype, subtype in WINDING_LIST_SUBTYPES ?
+                [(w.bus, _labels(w.terminal_map)) for w in _nw_windings(unit)] :
+                [(string(get(unit, "bus_$side", "")), _labels(get(unit, "terminal_map_$side", nothing)))
+                 for side in ("from", "to")]))
+        end
+    end
+    units
+end
+
+# A shunt holds a phase conductor at earth when it is this many times as strong as
+# the weakest one on the other phases of a zone that floats otherwise. The weaker
+# end of a two-wire winding is then within 10 % of its v_nom from earth.
+const _EARTHED_END_RATIO = 10.0
+
+# Zones in which a phase conductor is held at earth:
+#
+# - it is joined to a perfectly grounded terminal, to a neutral or earth, or to a
+#   source terminal at zero volts; or
+# - a shunt earths it, unequally to the other phases, and nothing else refers the
+#   phases to earth: no source, and no winding between a phase and a return. With
+#   two phase conductors, a winding at one of them (an earth-return service) does
+#   not rule it out.
+#
+# In any other zone a shunt is a load, a magnetizing branch or an earthing
+# transformer beside phases that something else holds, and does not count.
+function _earthed_phase_zones(net, roles, zone, conductor, is_return)
+    out = Set{String}()
+    roles === nothing && return out
+    Conductor = Tuple{String,String}
+    buses = _table(net, "bus")
+    is_phase(bus, t) = _surely_phase(roles, is_return, bus, t)
+    held, fed = Set{Conductor}(), Set{String}()
+    grounded = Dict{String,Vector{String}}(string(id) =>
+        (bus isa AbstractDict ? _labels(get(bus, "perfectly_grounded_terminals", nothing)) : String[])
+        for (id, bus) in buses)
+    for (id, bus) in buses
+        id = string(id)
+        foreach(t -> push!(held, conductor(id, t)), grounded[id])
+        bus isa AbstractDict || continue
+        foreach(t -> is_return(id, t) && push!(held, conductor(id, t)), _labels(get(bus, "terminal_names", nothing)))
+    end
     for source in _records(_table(net, "voltage_source"))
         bus = string(get(source, "bus", ""))
         magnitudes = get(source, "v_magnitude", nothing)
         magnitudes isa AbstractVector || continue
         for (t, v) in zip(_labels(get(source, "terminal_map", nothing)), magnitudes)
             v isa Real && is_phase(bus, t) || continue
-            iszero(v) ? hold!(bus, t) : push!(fed, zone(bus))
+            iszero(v) ? push!(held, conductor(bus, t)) : push!(fed, zone(bus))
         end
     end
+    for (id, bus) in buses
+        bus isa AbstractDict || continue
+        id = string(id)
+        any(t -> is_phase(id, t) && conductor(id, t) in held, _labels(get(bus, "terminal_names", nothing))) &&
+            push!(out, zone(id))
+    end
 
-    # Per zone and phase label, the admittance (S) of the shunts to a return.
-    admittance = Dict{String,Dict{String,ComplexF64}}()
+    # Per phase conductor of a zone without a source, the admittance (S) of its
+    # shunts to a return.
+    admittance = Dict{Conductor,ComplexF64}()
+    shunted = Set{String}()
     for shunt in _records(_table(net, "shunt"))
         bus = string(get(shunt, "bus", ""))
         zone(bus) in fed && continue
@@ -125,75 +172,77 @@ function _earthed_phase_zones(net, roles, zone)
             is_phase(bus, t) || continue
             # What does not flow to another phase conductor flows to a return.
             y = sum(entry(i, j) for (j, u) in enumerate(terminals)
-                    if is_phase(bus, u) && !(u in grounded(bus)); init=0.0im)
+                    if is_phase(bus, u) && !(conductor(bus, u) in held); init=0.0im)
             abs(y) > sqrt(eps()) * abs(entry(i, i)) || continue   # rounding of a zero row sum
-            strengths = get!(() -> Dict{String,ComplexF64}(), admittance, zone(bus))
-            strengths[t] = get(strengths, t, 0.0im) + y
+            admittance[conductor(bus, t)] = get(admittance, conductor(bus, t), 0.0im) + y
+            push!(shunted, zone(bus))
         end
     end
-    isempty(admittance) && return out
-    phases = Dict{String,Set{String}}()
-    for id in keys(buses)
-        haskey(admittance, zone(id)) || continue
-        labels = get!(() -> Set{String}(), phases, zone(id))
-        foreach(t -> is_phase(string(id), t) && push!(labels, t), _labels(get(record(id), "terminal_names", nothing)))
+    isempty(shunted) && return out
+    phases, referred = Dict{String,Set{Conductor}}(), Dict{String,Set{Conductor}}()
+    for (_, windings) in _isolating_units(net), (bus, labels) in windings
+        z = zone(bus)
+        z in shunted || continue
+        own = [conductor(bus, t) for t in labels if is_phase(bus, t)]
+        union!(get!(() -> Set{Conductor}(), phases, z), own)
+        length(own) < length(labels) && union!(get!(() -> Set{Conductor}(), referred, z), own)
     end
-    for (z, strengths) in admittance
-        length(phases[z]) == 2 || continue
-        weak, strong = extrema(abs(get(strengths, t, 0.0im)) for t in phases[z])
+    for (z, conductors) in phases
+        n_referred = length(get(referred, z, ()))
+        length(conductors) > 1 && (n_referred == 0 || (length(conductors) == 2 && n_referred == 1)) || continue
+        weak, strong = extrema(abs(get(admittance, c, 0.0im)) for c in conductors)
         strong > _EARTHED_END_RATIO * weak && push!(out, z)
     end
     out
 end
 
-# Per zone, the labels of phase conductors that are not 120° apart, as far as the
-# units and sources on the zone state it themselves:
+# The phase conductors that are not 120° from another phase of their service, as
+# far as the units and sources state it themselves:
 #
 # - the two outer terminals of a center-tap secondary;
-# - phases whose coils to a return share one primary coil, so that they are in
-#   phase or 180° apart: a split-phase service made of two units, or of one
+# - phases of one bus whose coils to a return share one primary coil, so that they
+#   are in phase or 180° apart: a split-phase service made of two units, or of one
 #   `n_winding` unit;
 # - two phases of a voltage source whose declared angles are not 120° apart.
-function _split_phase_legs(net, roles, zone)
-    legs = Dict{String,Set{String}}()
+function _split_phase_legs(net, roles, conductor, is_return)
+    Conductor = Tuple{String,String}
+    legs = Set{Conductor}()
     roles === nothing && return legs
-    legs!(z, labels) = union!(get!(() -> Set{String}(), legs, z), labels)
-    is_return(t) = t in roles.neutral || t in roles.earth
-    transformers = _table(net, "transformer")
-    # (zone and terminals of a coil, zone of the other winding) -> its phases
-    shared = Dict{Tuple{String,Vector{String},String},Set{String}}()
-    for subtype in keys(transformers), unit in _records(_table(transformers, subtype))
-        subtype in GALVANIC_CONTINUOUS_SUBTYPES && continue
-        windings = subtype in WINDING_LIST_SUBTYPES ?
-            [(w.bus, _labels(w.terminal_map)) for w in _nw_windings(unit)] :
-            [(string(get(unit, "bus_$side", "")), _labels(get(unit, "terminal_map_$side", nothing)))
-             for side in ("from", "to")]
+    # An undeclared label that may name a return counts as one here.
+    maybe_return(bus, t) = !_surely_phase(roles, is_return, bus, t)
+    # (position of the coil in its unit, its conductors, bus of the other winding)
+    # -> the phase conductors there
+    shared = Dict{Tuple{Int,Vector{Conductor},String},Set{Conductor}}()
+    for (subtype, windings) in _isolating_units(net)
         if subtype == "center_tap" && length(windings[2][2]) == 3
-            legs!(zone(windings[2][1]), windings[2][2][[1, 3]])
+            bus, labels = windings[2]
+            push!(legs, conductor(bus, labels[1]), conductor(bus, labels[3]))
         end
-        for (i, (bus, terminals)) in enumerate(windings), (j, (other, map)) in enumerate(windings)
-            i != j && length(terminals) == length(map) == 2 || continue
-            zone(bus) == zone(other) && continue
-            count(is_return, map) == 1 || continue
-            push!(get!(() -> Set{String}(), shared, (zone(bus), sort(terminals), zone(other))),
-                  map[findfirst(!is_return, map)])
+        for (i, (bus, labels)) in enumerate(windings), (j, (other, map)) in enumerate(windings)
+            i != j && bus != other && length(labels) == length(map) == 2 || continue
+            count(t -> maybe_return(other, t), map) == 1 || continue
+            # Returns count as one conductor, wherever they are earthed.
+            coil = sort!([maybe_return(bus, t) ? ("", "") : conductor(bus, t) for t in labels])
+            push!(get!(() -> Set{Conductor}(), shared, (i, coil, other)),
+                  conductor(other, map[findfirst(t -> !maybe_return(other, t), map)]))
         end
     end
-    for ((_, _, z), labels) in shared
-        length(labels) > 1 && legs!(z, labels)
+    for phases in values(shared)
+        length(phases) > 1 && union!(legs, phases)
     end
     for source in _records(_table(net, "voltage_source"))
+        bus = string(get(source, "bus", ""))
         magnitudes, angles = get(source, "v_magnitude", nothing), get(source, "v_angle", nothing)
         magnitudes isa AbstractVector && angles isa AbstractVector || continue
-        phases = [(t, Float64(angle)) for (t, v, angle) in
+        phases = [(t, v, Float64(angle)) for (t, v, angle) in
                   zip(_labels(get(source, "terminal_map", nothing)), magnitudes, angles)
-                  if !is_return(t) && v isa Real && angle isa Real && isfinite(angle)]
-        # Zero volts earths a phase (`_earthed_phase_zones`).
-        any(iszero, magnitudes) && continue
-        for (i, (t, α)) in enumerate(phases), (u, β) in phases[i+1:end]
+                  if !is_return(bus, t) && v isa Real && angle isa Real && isfinite(angle)]
+        # A phase at zero volts is earthed (`_earthed_phase_zones`).
+        any(iszero(v) for (_, v, _) in phases) && continue
+        for (i, (t, _, α)) in enumerate(phases), (u, _, β) in phases[i+1:end]
             apart = abs(rem2pi(α - β, RoundNearest))
             # Halfway to the 90° of a two-phase supply; an unbalanced source is nearer.
-            abs(apart - 2π / 3) > π / 12 && legs!(zone(string(get(source, "bus", ""))), (t, u))
+            abs(apart - 2π / 3) > π / 12 && push!(legs, conductor(bus, t), conductor(bus, u))
         end
     end
     legs
@@ -205,9 +254,8 @@ function _phase_to_phase_factor(ctx::_WindingContext, bus, terminals; rated=fals
     ctx.roles === nothing && return (k=1.0, reason="unresolved_roles")
     !rated && ctx.roles.inferred && !all(t -> lowercase(t) in _CONVENTION_PHASES, terminals) &&
         return (k=1.0, reason="inferred_roles")
-    z = ctx.zone(bus)
-    haskey(ctx.legs, z) && any(in(ctx.legs[z]), terminals) && return (k=1.0, reason="split_phase")
-    z in ctx.earthed_zones ? (k=1.0, reason="earthed_phase") : (k=sqrt(3.0), reason=nothing)
+    any(t -> ctx.conductor(bus, t) in ctx.legs, terminals) && return (k=1.0, reason="split_phase")
+    ctx.zone(bus) in ctx.earthed_zones ? (k=1.0, reason="earthed_phase") : (k=sqrt(3.0), reason=nothing)
 end
 
 # Buses on which windings of one `n_winding` unit are in series: it has more than
@@ -215,27 +263,26 @@ end
 # windings that do are the halves of a split-phase secondary.
 function _series_buses(ctx::_WindingContext, windings)
     coils = [w for w in windings if length(w.terminal_map) == 2]
-    is_return(t) = ctx.roles !== nothing && (string(t) in ctx.roles.neutral || string(t) in ctx.roles.earth)
-    Set(w.bus for w in coils if !any(is_return, w.terminal_map) && count(v -> v.bus == w.bus, coils) > 1)
+    Set(w.bus for w in coils if !any(t -> ctx.is_return(w.bus, t), _labels(w.terminal_map)) && count(v -> v.bus == w.bus, coils) > 1)
 end
 
 # Factor of one two-terminal coil.
 function _coil_factor(ctx::_WindingContext, bus, terminals; in_series=false)::_WindingFactor
-    evidence = _device_index_context(ctx.net, "transformer", "",
-        Dict{String,Any}("bus" => bus, "terminal_map" => terminals); roles=ctx.roles).evidence
+    unresolved, roles = _index_terminal_roles(ctx.net, bus, terminals, ctx.roles)
     # An earth terminal is a return here, not an unsupported conductor.
-    evidence["reason"] in (nothing, "unsupported_earth_conductor") ||
+    unresolved in (nothing, "unsupported_earth_conductor") ||
         return (k=1.0, reason="unresolved_roles")
     in_series && return (k=1.0, reason="series_winding")
-    evidence["resolved_roles"] == ["phase", "phase"] || return (k=1.0, reason=nothing)
+    roles == ["phase", "phase"] || return (k=1.0, reason=nothing)
     _phase_to_phase_factor(ctx, bus, _labels(terminals))
 end
 
-# The factors of the windings of one isolating unit, in winding order.
-function _winding_factors(ctx::_WindingContext, subtype, xfmr)::Vector{_WindingFactor}
+# The factors of the windings of one isolating unit, in winding order. `ws` are the
+# parsed windings of an `n_winding` unit, when the caller has them.
+function _winding_factors(ctx::_WindingContext, subtype, xfmr; ws=nothing)::Vector{_WindingFactor}
     line_to_neutral = (k=1.0, reason=nothing)
     if subtype == "n_winding"
-        ws = _nw_windings(xfmr)
+        ws === nothing && (ws = _nw_windings(xfmr))
         series = _series_buses(ctx, ws)
         return _WindingFactor[length(w.terminal_map) == 2 ?
             _coil_factor(ctx, w.bus, w.terminal_map; in_series=w.bus in series) :

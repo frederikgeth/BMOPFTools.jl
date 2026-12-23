@@ -296,7 +296,7 @@ function BMOPFTools.opf_transformer_scaling_contract_data(
         galvanically_continuous =
             String(subtype) in BMOPFTools.GALVANIC_CONTINUOUS_SUBTYPES
         galvanic_voltage_compatible = !galvanically_continuous ||
-            isapprox(vf, vt; rtol=1.0e-12, atol=0.0)
+            isapprox(vf, vt; rtol=1.0e-10, atol=0.0)   # as the build check
         identity_error = abs(voltage_ratio * current_ratio - power_ratio) /
             max(abs(power_ratio), eps(Float64))
         # `ctx.net` states each winding's `v_nom` per unit of its own bus base.

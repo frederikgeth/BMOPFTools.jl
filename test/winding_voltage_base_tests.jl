@@ -160,6 +160,37 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
             @test _wv_bases(net).v_base["m"] ≈ 24 rtol=RTOL_IDENTITY
         end
 
+        # Two phases fed by a unit each: a magnetizing branch on one is no earth.
+        net = _wv_net(_WV_D("single_phase" => _WV_D(
+            "ua" => _wv_unit("s", ("a", "n"), ln, "l", ("a", "n"), 230),
+            "ub" => _wv_unit("s", ("b", "n"), ln, "l", ("b", "n"), 230),
+            "control" => _wv_unit("l", ("a", "b"), 230sqrt(3), "m", ("a", "n"), 24)));
+            extra=_WV_D("l" => _wv_bus("a", "b", "n"), "m" => _wv_bus("a", "n")))
+        net["shunt"] = _WV_D("x" => shunt("l", ("a", "n"), ((1e-5, -1e-5), (-1e-5, 1e-5))))
+        @test isempty(records(net))
+        @test _wv_bases(net).v_base["m"] ≈ 24 rtol=RTOL_IDENTITY
+        # Three phases that nothing else refers to earth: a shunt on one corner of
+        # the delta holds it there, and one alike on each phase does not.
+        for (g, earthed) in (((0.0, 100.0, 0.0), true), ((1.0, 1.0, 1.01), false))
+            net = _wv_nw(_wv_winding("s", abcn, ln), _wv_winding("l", abc, 480, "DELTA");
+                extra=_WV_D("l" => _wv_bus(abc...)))
+            net["shunt"] = _WV_D("x" => shunt("l", abc, ((g[1], 0.0, 0.0), (0.0, g[2], 0.0), (0.0, 0.0, g[3]))))
+            @test records(net) == (earthed ? [("n_winding", "t", 2, "l", "earthed_phase")] : [])
+            @test _wv_bases(net).v_base["l"] ≈ (earthed ? 480 : 480 / sqrt(3)) rtol=RTOL_IDENTITY
+        end
+        # Conductors are followed through a line that renames them.
+        net = secondary(shunt("l", ("b",), ((1e3,),)))
+        net["bus"]["far"] = _wv_bus("5", "6")
+        net["line"] = _WV_D("x" => _WV_D("bus_from" => "l", "bus_to" => "far",
+            "terminal_map_from" => ["a", "b"], "terminal_map_to" => ["5", "6"]))
+        @test _wv_bases(net).v_base["l"] ≈ 480 rtol=RTOL_IDENTITY
+        # A shunt on a bus the case does not have, or on none, counts for nothing.
+        for bus in ("typo", nothing)
+            net = _wv_two("single_phase", ("a", "b"), ll, ("a", "n"), 230)
+            net["shunt"] = _WV_D("x" => shunt(bus, ("a",), ((1.0,),)))
+            @test isempty(records(net))
+        end
+
         # A Dzn leg: the coils a-5 and n-6 each carry a third of the phase-to-phase
         # voltage, whatever the roles of the midpoints say.
         legs = Dict("t$k" => _WV_D("windings" => Any[_wv_winding("s", (p, q), ll),
@@ -201,6 +232,25 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
             @test _wv_bases(net).v_base["l"] ≈ 120 rtol=RTOL_IDENTITY
             @test _wv_bases(net).v_base["m"] ≈ 12 rtol=RTOL_IDENTITY
             @test kept(net) == [leg_to_leg]
+        end
+        # The legs keep their identity where a line renames them.
+        net = control!(center_tap(), ("5", "6"))
+        net["bus"]["far"] = _wv_bus("5", "6", "n")
+        net["transformer"]["single_phase"]["control"]["bus_from"] = "far"
+        net["line"] = _WV_D("x" => _WV_D("bus_from" => "l", "bus_to" => "far",
+            "terminal_map_from" => ["a", "n", "b"], "terminal_map_to" => ["5", "n", "6"]))
+        @test _wv_bases(net).v_base["m"] ≈ 12 rtol=RTOL_IDENTITY
+        @test kept(net) == [("control", 1, "far", "split_phase")]
+        # Without declared roles, the neutral called "4" by its bus, or by nothing.
+        for named in (true, false)
+            net = control!(_wv_net(_WV_D("single_phase" => _WV_D(
+                "leg1" => _wv_unit("s", ("a", "4"), ln, "l", ("1", "4"), 120),
+                "leg2" => _wv_unit("s", ("a", "4"), ln, "l", ("4", "2"), 120)));
+                extra=_WV_D("s" => _wv_bus("a", "b", "c", "4"), "l" => _wv_bus("1", "2", "4"))), ("1", "2"))
+            delete!(net, "terminal_conventions")
+            named && foreach(bus -> net["bus"][bus]["neutral_terminal"] = "4", ("s", "l"))
+            @test _wv_bases(net).v_base["m"] ≈ 12 rtol=RTOL_IDENTITY
+            @test leg_to_leg in kept(net)
         end
         # From one leg to the center tap the unit is decided.
         @test isempty(kept(control!(center_tap(), ("a", "n"); v=120)))
@@ -278,6 +328,10 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
             net = two_phase(degrees, v)
             @test _wv_bases(net).v_base["l"] ≈ 120 * 24 / v rtol=RTOL_IDENTITY
             @test kept(net) == [("t", 1, "s", "split_phase")]
+            # The same with the neutral of the source listed at zero volts.
+            source = net["voltage_source"]["vs"]
+            foreach((key, x) -> push!(source[key], x), ("terminal_map", "v_magnitude", "v_angle"), ("n", 0.0, 0.0))
+            @test kept(net) == [("t", 1, "s", "split_phase")]
         end
         # Two phases of a three-phase system, 10° from symmetry.
         net = two_phase((0, -110), 120sqrt(3))
@@ -344,6 +398,16 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
                 first_id => _wv_unit("s", ("a", "b"), ll, "l", ("a", "n"), 240),
                 second_id => _wv_unit("s", ("b", "c"), ll, "l", ("a", "n"), 230))))
             @test _wv_bases(net).v_base["l"] ≈ 240 rtol=RTOL_IDENTITY
+        end
+        # Two unequal units of one subtype onto the legs of a service: the one
+        # whose factor is decided sets the base.
+        for (first_id, second_id) in (("u1", "u2"), ("u2", "u1"))
+            net = _wv_net(_WV_D("n_winding" => _WV_D(
+                "leg1" => _WV_D("windings" => Any[_wv_winding("s", ("a", "n"), ln), _wv_winding("l", ("a", "n"), 120)]),
+                first_id => _WV_D("windings" => Any[_wv_winding("s", ("a", "n"), ln), _wv_winding("l", ("n", "b"), 120)]),
+                second_id => _WV_D("windings" => Any[_wv_winding("s", ("a", "n"), ln), _wv_winding("l", ("a", "b"), 240)]))))
+            @test _wv_bases(net).v_base["l"] ≈ 120 rtol=RTOL_IDENTITY
+            @test isempty(_wv_bases(net).v_base_assumptions)
         end
         # The first source in id order seeds the bases.
         net = _wv_two("single_phase", ("a", "n"), ln, ("a", "n"), 230)

@@ -86,7 +86,8 @@ function _compute_classic_bases(net::Dict{String,Any}, s_base::Float64)
     src_bus = ""
     src_vbase = 0.0
     sources = get(net, "voltage_source", Dict())
-    at_zero(id) = all(v -> v isa Real && iszero(v), something(get(sources[id], "v_magnitude", nothing), ()))
+    at_zero(id) = sources[id] isa AbstractDict &&
+        all(v -> v isa Real && iszero(v), something(get(sources[id], "v_magnitude", nothing), ()))
     for id in sort!(collect(keys(sources)); by=id -> (at_zero(id), id))
         vs = sources[id]
         vmag = Float64.(get(vs, "v_magnitude", Float64[]))
@@ -102,9 +103,10 @@ function _compute_classic_bases(net::Dict{String,Any}, s_base::Float64)
     xfmr_dict = get(net, "transformer", Dict())
 
     # Isolating transformers: zone -> edges to the neighbor zones. `rank` orders
-    # the edges of a zone by subtype, winding and ratio, so renaming a unit does
-    # not change which of two unequal parallel units sets the base.
-    Edge = @NamedTuple{rank::Tuple{Int,Int,Float64,String}, to::String, ratio::Float64,
+    # the edges of a zone by subtype and winding, decided before undecided, and by
+    # ratio, so renaming a unit does not change which of two unequal units between
+    # the same two zones sets the base.
+    Edge = @NamedTuple{rank::Tuple{Int,Int,Bool,Float64,String}, to::String, ratio::Float64,
                        undecided::Vector{Dict{String,Any}}}
     xfmr_adj = Dict{String,Vector{Edge}}()
     windings = _WindingContext(net, zone)
@@ -119,18 +121,18 @@ function _compute_classic_bases(net::Dict{String,Any}, s_base::Float64)
         rated = va > 0.0 && vb > 0.0
         forward = rated ? _per_conductor_ratio(va, fa, vb, fb) : 1.0
         backward = rated ? _per_conductor_ratio(vb, fb, va, fa) : 1.0
-        push!(get!(xfmr_adj, za, Edge[]), (rank=(order, kb, -forward, String(id)), to=zb, ratio=forward, undecided=undecided))
-        push!(get!(xfmr_adj, zb, Edge[]), (rank=(order, kb, -backward, String(id)), to=za, ratio=backward, undecided=undecided))
+        push!(get!(xfmr_adj, za, Edge[]), (rank=(order, kb, !isempty(undecided), -forward, String(id)), to=zb, ratio=forward, undecided=undecided))
+        push!(get!(xfmr_adj, zb, Edge[]), (rank=(order, kb, !isempty(undecided), -backward, String(id)), to=za, ratio=backward, undecided=undecided))
         return
     end
     for (order, subtype) in enumerate(TRANSFORMER_SUBTYPES)
         subtype in GALVANIC_CONTINUOUS_SUBTYPES && continue
         for (id, xfmr) in get(xfmr_dict, subtype, Dict())
             xfmr isa AbstractDict || continue
-            factors = _winding_factors(windings, subtype, xfmr)
-            if subtype in WINDING_LIST_SUBTYPES
+            ws = subtype in WINDING_LIST_SUBTYPES ? _nw_windings(xfmr) : nothing
+            factors = _winding_factors(windings, subtype, xfmr; ws)
+            if ws !== nothing
                 # n-winding: every other winding is referred to winding 1.
-                ws = _nw_windings(xfmr)
                 for j in 2:length(ws)
                     couple!(order, id, (1, ws[1].bus, ws[1].v_nom, factors[1]),
                             (j, ws[j].bus, ws[j].v_nom, factors[j]))

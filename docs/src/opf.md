@@ -380,7 +380,7 @@ records the winding in `opf_bases(ctx).v_base_assumptions`, with a `reason`:
 | `reason` | The case |
 |:--|:--|
 | `split_phase` | The coil ends at a leg of a split-phase service: an outer terminal of a center-tap secondary, or one of two phases whose coils to the neutral share a primary coil. This includes every coil between two phases that ends at a leg of a high-leg delta bank. A phase of a source that declares an angle more than 15° away from 120° to another of its phases counts too |
-| `earthed_phase` | A phase conductor in the winding's galvanic zone is held at earth: by a perfectly grounded terminal, a source at zero volts, a line to a grounded terminal, or, in a zone with two phase conductors and no source, a shunt at one of them (at least ten times the admittance at the other). Examples are a corner-grounded delta and a coil with one end earthed |
+| `earthed_phase` | A phase conductor in the winding's galvanic zone is held at earth: by a perfectly grounded terminal, a source at zero volts, a line to a grounded terminal, or a shunt more than ten times as strong as the weakest on the other phases, where no source and no winding between a phase and a return refers the zone to earth. (One such winding is allowed where the zone has only two phase conductors.) Examples are a corner-grounded delta and a coil with one end earthed |
 | `series_winding` | The unit has two two-terminal windings on the bus, not both to a neutral or earth, as in a zig-zag leg, so each carries part of a phase voltage |
 | `unresolved_roles` | A terminal has no single phase, neutral or earth role |
 | `inferred_roles` | The case declares no `terminal_conventions`, and a terminal label other than `a`, `b`, `c`, `1`, `2`, `3` would count as a phase, although it may be a return conductor |
@@ -390,7 +390,8 @@ gets a far base of 12 V, half its nominal voltage. Angles are not traced through
 transformers, so a two-phase supply that two units make from a three-phase system
 is not recognized: with 90° between its phases, a coil between them gives a base
 that is $\sqrt{3/2}$ times the nominal voltage (29.4 V for 24 V), without a
-record.
+record. Neither are split-phase legs that each pass through a further isolating
+unit (20.8 V for 24 V).
 
 A base chooses coordinates, so an unsuitable one does not enter the physics. It
 does rescale whatever is given per unit of the base, such as the optional
@@ -402,7 +403,8 @@ voltage of each winding is a multiple of its own $k$, by the same multiple on
 both sides. That is not always possible. When two transformers of unequal
 ratio feed the same low-voltage zone (a mesh closed across, say, an 11/0.240 kV
 and an 11/0.252 kV unit), the zone keeps the base it received first (among
-parallel units of one subtype, from the one with the higher per-conductor ratio)
+parallel units of one subtype, from one whose factors are decided, and then from
+the one with the higher per-conductor ratio)
 and the second transformer carries a per-unit ratio different from one. The
 circulating current that the ratio mismatch drives around the loop is retained,
 and the per-unit and SI models describe the same physics.
