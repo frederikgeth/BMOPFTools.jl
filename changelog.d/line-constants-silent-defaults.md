@@ -17,3 +17,5 @@
   These warnings also appear when `analyze` re-derives a linecode from its geometry.
 - `compile_linecode` refuses a `temperature`, `temperature_ref` or `alpha_20` that is not a finite number,
   naming the field; `true` was read as 1 °C. A null `alpha_20` is read as absent instead of throwing.
+- The bundled schema describes and type-checks `temperature_requested` and `resistance_temperatures` in a
+  linecode's `derivation`. Other fields are still allowed there.
