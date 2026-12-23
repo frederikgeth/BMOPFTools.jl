@@ -60,6 +60,12 @@ Sizing (targets apparent power `s_max`)
   `:fraction_of_transformer_rating`, or `:fixed_tiers`. The default `nothing`
   resolves per strategy: `:fraction_of_transformer_rating` for
   `:hosting_capacity`, `:fraction_of_local_load` otherwise.
+  The transformer is the nearest rated one that has the bus on its downstream
+  side, which is read from the network and not from `bus_from`/`bus_to`. A
+  transformer with a parallel path, or whose sides reach a voltage source at no
+  bus or at more than one bus, is not used; with no usable transformer the basis is the
+  local load. Generators and IBRs never count as sources here, so units already
+  placed do not change the basis. The manifest note says which applied.
 - `s_fraction` — fraction applied for the `:fraction_of_*` bases (sets `s_max`).
 - `fixed_tier_va` — voltage-level-family → fixed `s_max` (VA) for `:fixed_tiers`.
 - `s_to_p_ratio` — `p_avail = s_to_p_ratio × s_max` per phase (1.0 = unity-rated
@@ -437,17 +443,17 @@ function _ibr_basis_total(recipe::IBRRecipe, bus::String, agg, xfmr)
         return local_total, "s_max from fixed voltage-level tier"
     elseif _size_basis(recipe) == :fraction_of_transformer_rating
         info = get(xfmr.bus_info, bus, nothing)
-        info === nothing && return local_total, "s_max = $(recipe.s_fraction) × local load (no feeding transformer found)"
+        info === nothing && return local_total, "s_max = $(recipe.s_fraction) × local load (no feeding transformer found)$(_passed_over_note(xfmr, bus))"
         share = info.down_total > 0 ? local_total / info.down_total : 1.0
         basis = info.s_rating * share
-        return basis, "s_max = $(recipe.s_fraction) × transformer '$(info.xfmr_id)' rating $(round(info.s_rating)) VA × load share $(round(share, digits=3))"
+        return basis, "s_max = $(recipe.s_fraction) × transformer '$(info.xfmr_id)' rating $(round(info.s_rating)) VA × load share $(round(share, digits=3))$(_passed_over_note(xfmr, bus))"
     elseif _size_basis(recipe) == :fraction_of_downstream_load
         info = get(xfmr.bus_info, bus, nothing)
-        info === nothing && return local_total, "s_max = $(recipe.s_fraction) × local load (no downstream context)"
+        info === nothing && return local_total, "s_max = $(recipe.s_fraction) × local load (no downstream context)$(_passed_over_note(xfmr, bus))"
         # Size from the load DOWNSTREAM of the feeding transformer, not the local
         # bus load (which was returned before, making this identical to
         # :fraction_of_local_load).
-        return info.down_total, "s_max = $(recipe.s_fraction) × downstream load $(round(info.down_total)) VA"
+        return info.down_total, "s_max = $(recipe.s_fraction) × downstream load $(round(info.down_total)) VA$(_passed_over_note(xfmr, bus))"
     else
         error("unknown IBRRecipe.size_basis = $(_size_basis(recipe))")
     end

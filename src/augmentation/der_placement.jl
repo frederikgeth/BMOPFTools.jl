@@ -46,6 +46,12 @@ Sizing
   `:fraction_of_transformer_rating`, or `:fixed_tiers`. The default `nothing`
   resolves per strategy: `:fraction_of_transformer_rating` for
   `:hosting_capacity`, `:fraction_of_local_load` otherwise.
+  The transformer is the nearest rated one that has the bus on its downstream
+  side, which is read from the network and not from `bus_from`/`bus_to`. A
+  transformer with a parallel path, or whose sides reach a voltage source at no
+  bus or at more than one bus, is not used; with no usable transformer the basis is the
+  local load. Generators and IBRs never count as sources here, so units already
+  placed do not change the basis. The manifest note says which applied.
 - `der_p_fraction` — fraction applied for the `:fraction_of_*` bases.
 - `fixed_tier_w` — voltage-level-family → fixed DER size (W) for `:fixed_tiers`.
 - `p_min_fraction` — `p_min = p_min_fraction × p_max` (0 = curtailable).
@@ -321,17 +327,17 @@ function _basis_total(recipe::GeneratorRecipe, bus::String, agg, xfmr)
         return local_total, "p_max from fixed voltage-level tier"
     elseif _size_basis(recipe) == :fraction_of_transformer_rating
         info = get(xfmr.bus_info, bus, nothing)
-        info === nothing && return local_total, "p_max = $(recipe.der_p_fraction) × local load (no feeding transformer found)"
+        info === nothing && return local_total, "p_max = $(recipe.der_p_fraction) × local load (no feeding transformer found)$(_passed_over_note(xfmr, bus))"
         share = info.down_total > 0 ? local_total / info.down_total : 1.0
         basis = info.s_rating * share
-        return basis, "p_max = $(recipe.der_p_fraction) × transformer '$(info.xfmr_id)' rating $(round(info.s_rating)) VA × load share $(round(share, digits=3))"
+        return basis, "p_max = $(recipe.der_p_fraction) × transformer '$(info.xfmr_id)' rating $(round(info.s_rating)) VA × load share $(round(share, digits=3))$(_passed_over_note(xfmr, bus))"
     elseif _size_basis(recipe) == :fraction_of_downstream_load
         info = get(xfmr.bus_info, bus, nothing)
-        info === nothing && return local_total, "p_max = $(recipe.der_p_fraction) × local load (no downstream context)"
+        info === nothing && return local_total, "p_max = $(recipe.der_p_fraction) × local load (no downstream context)$(_passed_over_note(xfmr, bus))"
         # Size from the load DOWNSTREAM of the feeding transformer, not the local
         # bus load (which was returned before, making this identical to
         # :fraction_of_local_load).
-        return info.down_total, "p_max = $(recipe.der_p_fraction) × downstream load $(round(info.down_total)) VA"
+        return info.down_total, "p_max = $(recipe.der_p_fraction) × downstream load $(round(info.down_total)) VA$(_passed_over_note(xfmr, bus))"
     else
         error("unknown GeneratorRecipe.size_basis = $(_size_basis(recipe))")
     end
@@ -474,97 +480,88 @@ function _collect_load_aggregates(net)::Dict{String,NamedTuple}
     out
 end
 
-# Map each downstream load bus to its feeding transformer's rating and the
-# transformer's total downstream load, for transformer-rating-based sizing.
+# Map each load bus to its feeding transformer: the nearest rated transformer
+# that has the bus on its downstream side. That side is read from the network
+# (`_transformer_downstream`), not from `bus_from`/`bus_to` or winding order.
+#
+# `bus_info[bus]` gives the transformer's ID, its rating and the active load of
+# its whole downstream side, summed over the bus aggregates in `loads`. A rated transformer without a downstream side is
+# never a basis. `passed_over[bus]` names, with the reason for each, those that
+# have the same feeding transformer as the bus, or that are in the same
+# connected component when there is no feeding transformer.
+#
+# Only voltage sources orient a transformer here. The overload screen lets
+# generators and IBRs stand in for a missing one; placement adds such units, so
+# with that rule each call would change the basis of the next.
+#
+# One depth-first index serves every transformer. Downstream parts are subtrees
+# of it, either nested or disjoint, so the nearest transformer is the last one
+# met on the way down and one sweep in visiting order assigns every bus.
 function _xfmr_downstream(net, loads)
-    # Collect each rated transformer's downstream set once.
+    ix = _transformer_downstream_index(net; stand_in_sources=false)
+    n = length(ix.pre)
+    units = @NamedTuple{id::String, s_rating::Float64, parts::Vector{Int}}[]
+    unit_at = zeros(Int, n)                       # top node of a part => unit
+    indeterminate = Tuple{Int,String,String}[]    # (node, id, reason)
     xfmr = get(net, "transformer", Dict())
-    entries = Tuple{String,Float64,Set{String},Float64}[]
-    adj = _placement_adjacency(net)
-    for subtype in TRANSFORMER_SUBTYPES
-        sub = get(xfmr, subtype, nothing)
-        sub isa Dict || continue
-        for (id, t) in sub
-            t isa Dict || continue
-            s_rating = Float64(get(t, "s_rating", 0.0))
-            s_rating > 0 || continue
-            _, to_buses = _xfmr_from_to_buses(subtype, t)   # covers n_winding
-            isempty(to_buses) && continue
-            down = _downstream_buses(net, string(id), to_buses; adj)
-            down_total = sum(Float64[sum(loads[b].p_nom) for b in down if haskey(loads, b)]; init = 0.0)
-            push!(entries, (string(id), s_rating, down, down_total))
+    for (subtype, id) in sort!(collect(keys(ix.units)))
+        s_rating = Float64(get(xfmr[subtype][id], "s_rating", 0.0))
+        s_rating > 0 || continue
+        node, sides = ix.units[(subtype, id)]
+        down = _transformer_downstream(ix, subtype, id)
+        if length(sides) < 2
+            push!(indeterminate, (node, id, "missing_bus"))
+        elseif down.reason === nothing
+            push!(units, (; id, s_rating, down.parts))
+            unit_at[down.parts] .= length(units)
+        else
+            push!(indeterminate, (node, id, down.reason))
         end
     end
-    # "Nearest transformer wins": the one whose downstream set is SMALLEST among
-    # those containing the bus (a more-downstream unit's set is a subset). Sort by
-    # (set size, id) so the assignment is deterministic — the previous first-claim
-    # over Dict iteration order was not.
-    sort!(entries, by = e -> (length(e[3]), e[1]))
-    bus_info = Dict{String,NamedTuple}()
-    for (id, s_rating, down, down_total) in entries
-        for b in down
-            haskey(loads, b) || continue
-            haskey(bus_info, b) && continue
-            bus_info[b] = (xfmr_id = id, s_rating = s_rating, down_total = down_total)
-        end
+
+    feeding = zeros(Int, n)
+    for v in ix.order
+        feeding[v] = unit_at[v] != 0 ? unit_at[v] :
+                     ix.parent[v] == 0 ? 0 : feeding[ix.parent[v]]
     end
-    (bus_info = bus_info,)
+    load_w = zeros(n)
+    for (b, agg) in loads
+        haskey(ix.node_of, b) && (load_w[ix.node_of[b]] = sum(agg.p_nom))
+    end
+    for v in Iterators.reverse(ix.order)
+        ix.parent[v] == 0 || (load_w[ix.parent[v]] += load_w[v])
+    end
+
+    # What feeds a node; without a feeding transformer, its component.
+    region(v) = (feeding[v], feeding[v] == 0 ? ix.root[v] : 0)
+    skipped = Dict{Tuple{Int,Int},Vector{Tuple{String,String}}}()
+    for (v, id, reason) in indeterminate
+        push!(get!(() -> Tuple{String,String}[], skipped, region(v)), (id, reason))
+    end
+    text = Dict(r => _passed_over_text(list) for (r, list) in skipped)
+
+    bus_info = Dict{String,@NamedTuple{xfmr_id::String, s_rating::Float64, down_total::Float64}}()
+    passed_over = Dict{String,String}()
+    for b in keys(loads)
+        v = get(ix.node_of, b, 0)
+        v == 0 && continue
+        haskey(text, region(v)) && (passed_over[b] = text[region(v)])
+        feeding[v] == 0 && continue
+        u = units[feeding[v]]
+        bus_info[b] = (xfmr_id = u.id, s_rating = u.s_rating,
+                       down_total = sum(load_w[c] for c in u.parts))
+    end
+    (; bus_info, passed_over)
 end
 
-# Bus adjacency over lines, closed switches and transformers, without
-# neutral-only branches. Each edge carries the ID of the transformer it belongs
-# to (`nothing` for a line or switch), so one index serves the traversal below
-# for every transformer.
-function _placement_adjacency(net)
-    Edge = Tuple{String,Union{Nothing,String}}
-    adj = Dict{String,Vector{Edge}}()
-    function add!(a, b, owner=nothing)
-        push!(get!(adj, a, Edge[]), (b, owner))
-        push!(get!(adj, b, Edge[]), (a, owner))
-    end
-    roles = _index_roles(net)
-    for (_, l) in get(net, "line", Dict())
-        _neutral_only_branch(l, roles) && continue
-        f = get(l, "bus_from", nothing); t = get(l, "bus_to", nothing)
-        (f isa AbstractString && t isa AbstractString) && add!(string(f), string(t))
-    end
-    for (_, sw) in get(net, "switch", Dict())
-        get(sw, "open_switch", false) && continue
-        _neutral_only_branch(sw, roles) && continue
-        f = get(sw, "bus_from", nothing); t = get(sw, "bus_to", nothing)
-        (f isa AbstractString && t isa AbstractString) && add!(string(f), string(t))
-    end
-    xfmr = get(net, "transformer", Dict())
-    for subtype in TRANSFORMER_SUBTYPES
-        sub = get(xfmr, subtype, nothing)
-        sub isa Dict || continue
-        for (oid, ot) in sub
-            # Include n_winding windings so BFS can traverse OTHER transformers.
-            fb, tb = _xfmr_from_to_buses(subtype, ot)
-            for f in fb, t in tb
-                add!(f, t, string(oid))
-            end
-        end
-    end
-    adj
+# Manifest text for rated transformers that could not be a sizing basis.
+function _passed_over_text(list; shown=3)
+    named = join(("'$id' ($reason)" for (id, reason) in first(list, shown)), ", ")
+    more = length(list) > shown ? " and $(length(list) - shown) more" : ""
+    "; no downstream side, so not used as basis: $named$more"
 end
 
-# Buses that a transformer's to side reaches without passing through the
-# transformer itself; neutral-only branches are excluded. This takes the to side
-# as downstream, unlike `_transformer_downstream`, which reads the downstream
-# side from the network.
-function _downstream_buses(net, xfmr_id::String, to_buses::Vector{String};
-                           adj=_placement_adjacency(net))::Set{String}
-    seen = Set{String}(to_buses); q = copy(to_buses)
-    while !isempty(q)
-        b = popfirst!(q)
-        for (nb, owner) in get(adj, b, ())
-            (owner == xfmr_id || nb in seen) && continue
-            push!(seen, nb); push!(q, nb)
-        end
-    end
-    seen
-end
+_passed_over_note(xfmr, bus) = get(xfmr.passed_over, bus, "")
 
 # Shared by generator and IBR recipes. Explicit requests fail rather than
 # silently substituting another location or an unsupported connection.
