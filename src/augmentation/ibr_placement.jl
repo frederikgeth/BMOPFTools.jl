@@ -62,8 +62,8 @@ Sizing (targets apparent power `s_max`)
   `:hosting_capacity`, `:fraction_of_local_load` otherwise.
   The transformer is the nearest rated one that has the bus on its downstream
   side, which is read from the network and not from `bus_from`/`bus_to`. A
-  transformer with a parallel path, or without exactly one side that reaches a
-  voltage source, is not used; with no usable transformer the basis is the
+  transformer with a parallel path, or whose sides reach a voltage source at no
+  bus or at more than one bus, is not used; with no usable transformer the basis is the
   local load. Generators and IBRs never count as sources here, so units already
   placed do not change the basis. The manifest note says which applied.
 - `s_fraction` — fraction applied for the `:fraction_of_*` bases (sets `s_max`).

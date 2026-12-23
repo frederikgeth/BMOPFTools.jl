@@ -552,10 +552,13 @@ Placement is controlled by a [`GeneratorRecipe`](@ref):
   strategy: `:fraction_of_transformer_rating` for `:hosting_capacity` and
   `:fraction_of_local_load` for the others. Each unit's transformer-rating
   basis is the `s_rating` of the nearest rated transformer upstream times the
-  bus's share of the active load below that transformer. When every load bus
-  below a transformer has it as nearest and receives a unit, the units share
-  `der_p_fraction × s_rating`. `:fraction_of_downstream_load` gives each unit
-  that transformer's whole downstream load, not a share of it. A bus with no
+  bus's share of the active load below that transformer. When that load is
+  positive, and every load bus below the transformer has it as nearest and
+  receives a unit, the units share `der_p_fraction × s_rating`. When it is zero,
+  each unit takes the full amount. `:fraction_of_downstream_load` gives each unit
+  that transformer's whole downstream load, not a share of it. The load of a bus
+  is the sum over its loads with as many phases as its first load, by ID; the
+  others are left out. A bus with no
   such transformer falls back to its local load; see
   [Feeding transformer of a bus](@ref).
 - **Cost**: `cost_basis` (`:cheaper_than_slack`, `:tiered_by_level`,
@@ -582,7 +585,7 @@ default_generator_recipe
 `:fraction_of_transformer_rating` and `:fraction_of_downstream_load` sizes in
 the same way. The order of `bus_from` and `bus_to`, or of the windings of an
 `n_winding` unit, does not matter. The downstream side is read from the
-network: with the transformer removed, exactly one of its sides still reaches a
+network: with the transformer removed, only the sides at one bus still reach a
 voltage source, and the other sides are downstream. Lines, closed switches and
 other transformers connect buses; open switches and neutral-only branches do
 not. Load on the source side is never counted.
@@ -594,12 +597,13 @@ is different: it lets generators and IBRs that can supply such a part stand in
 for the missing source.
 
 A transformer has no downstream side in these cases, and is then never a sizing
-basis:
+basis. The manifest gives the first reason that applies, in the order
+`missing_bus`, `no_source`, `same_bus`, `multiple_sources`, `parallel_path`:
 
 | Reason in the manifest note | Case |
 |---|---|
 | `parallel_path` | Another path joins the source side to another side: a closed tie, a mesh, or a second transformer between the same two buses. The units of an open-delta bank or of a bank of single-phase units are such transformers |
-| `multiple_sources` | More than one side reaches a voltage source |
+| `multiple_sources` | Without the transformer, separate parts of the network each hold a voltage source |
 | `no_source` | No side reaches a voltage source, whether or not generators or IBRs are connected |
 | `same_bus` | All sides are at one bus |
 | `missing_bus` | Fewer than two sides name a bus, for example when `bus_to` is absent |
@@ -615,11 +619,11 @@ part of the network when the bus has none.
     Each transformer record is examined by itself, so the units of a bank
     between the same two buses are parallel paths of each other and none of them
     is a basis. Their ratings are not added together. In
-    `test/data/profiler_systems/na_high_leg_open_delta.json`, for example, the
-    8 kW service bus is sized from its local load and not from a transformer.
-    A bus below a bank falls back to its local load or, where a transformer further upstream does
-    have a downstream side, to that transformer, whose rating can be much larger
-    than that of the bank.
+    `test/data/profiler_systems/na_high_leg_open_delta.json`, for example,
+    `lighting` and `power` are both passed over. A bus below a bank falls back
+    to its local load or, where a transformer further upstream does have a
+    downstream side, to that transformer, whose rating can be much larger than
+    that of the bank.
     Check the manifest note, or set `size_basis = :fraction_of_local_load` or
     a `capacity_budget`.
 

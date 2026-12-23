@@ -48,8 +48,8 @@ Sizing
   `:hosting_capacity`, `:fraction_of_local_load` otherwise.
   The transformer is the nearest rated one that has the bus on its downstream
   side, which is read from the network and not from `bus_from`/`bus_to`. A
-  transformer with a parallel path, or without exactly one side that reaches a
-  voltage source, is not used; with no usable transformer the basis is the
+  transformer with a parallel path, or whose sides reach a voltage source at no
+  bus or at more than one bus, is not used; with no usable transformer the basis is the
   local load. Generators and IBRs never count as sources here, so units already
   placed do not change the basis. The manifest note says which applied.
 - `der_p_fraction` — fraction applied for the `:fraction_of_*` bases.
@@ -485,7 +485,7 @@ end
 # (`_transformer_downstream`), not from `bus_from`/`bus_to` or winding order.
 #
 # `bus_info[bus]` gives the transformer's ID, its rating and the active load of
-# its whole downstream side. A rated transformer without a downstream side is
+# its whole downstream side, summed over the bus aggregates in `loads`. A rated transformer without a downstream side is
 # never a basis. `passed_over[bus]` names, with the reason for each, those that
 # have the same feeding transformer as the bus, or that are in the same
 # connected component when there is no feeding transformer.

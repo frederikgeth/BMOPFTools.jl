@@ -6,7 +6,8 @@
 # winding 1, is only the first side listed. The supply side is therefore read
 # from the network: with the transformer removed, a side whose connected
 # component holds no source is downstream. A source is a voltage source; in a
-# component without one, the generators and IBRs that can supply it stand in.
+# component without one, the generators and IBRs that can supply it stand in,
+# unless the caller asks for voltage sources only.
 #
 # Asking that of every transformer by traversal costs transformers × network.
 # Here one depth-first search per connected component answers it for all of
@@ -163,8 +164,10 @@ from the bus graph:
   parts. Sides that share a part count it once.
 - `parts` — the index node at the top of each downstream part.
 
-A caller without an active analysis memo that asks about many transformers
-builds the index once and passes it instead of `net`.
+A caller passes an index instead of `net` to ask about many transformers without
+an active analysis memo, to read `parts`, or to count voltage sources only
+(`stand_in_sources=false`); generators and IBRs then never stand in, and
+`source_kinds` never names them.
 
 Beside a voltage source, generators and IBRs are not sources: a part that holds
 only those is downstream.

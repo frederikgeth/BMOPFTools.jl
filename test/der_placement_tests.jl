@@ -413,7 +413,7 @@ end
         "configuration" => "SINGLE_PHASE", "p_min" => [0.0], "p_max" => [5e4], "cost" => [1.0])
     inverter(bus) = Dict{String,Any}("bus" => bus, "terminal_map" => ["a", "n"], "topology" => "SINGLE_PHASE",
         "prime_mover" => "BATTERY", "s_max" => [5e4], "cost" => [1.0], "grid_forming" => true)
-    # `placed` holds only what this call added: ids start with the recipe prefix.
+    # Only what the call added, not the units that were there before.
     added(net, before) = Dict(d["bus"] => sum(d[field]) for (id, d) in net[family]
                               if !haskey(get(before, family, Dict()), id))
     function local_only(net)
