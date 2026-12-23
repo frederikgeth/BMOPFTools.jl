@@ -363,7 +363,7 @@ execution = "ci"
 
 [[row.evidence]]
 kind = "opendss"
-note = "ZIP with distinct active and reactive fractions, exponential, and delta-connected loads, on hand-built networks; and every OpenDSS load model number read with from_dss, off nominal voltage."
+note = "ZIP with distinct active and reactive fractions, exponential, and delta-connected loads, on hand-built networks; and every OpenDSS load model number read with from_dss, off nominal voltage, on closed and open deltas among other connections."
 
 [[row.evidence.check]]
 test = "test/powerflow_comparison_tests.jl"
@@ -413,6 +413,37 @@ data_path = "One deck. OpenDSS reads it directly; BMOPFTools reads it with from_
 shared = "The deck. Each tool reads it and evaluates the load law on its own."
 open_question = "OpenDSS's change of law outside vminpu/vmaxpu, and its disconnection of a ZIPV load between vlowpu and the cutoff voltage, are not modeled by the package; the deck keeps the band wide."
 fixtures = ["test/data/opendss_load_models/load_models.dss"]
+
+[[row.evidence.check]]
+id = "open-delta-load-import-export"
+test = "test/open_delta_load_opendss_tests.jl"
+testsets = [
+  "Open-delta loads against OpenDSS through from_dss and to_dss",
+  "Open-delta coils with unequal powers through to_dss",
+  "a third coil is rejected for an open-delta load",
+  "Coils outside the voltage band are reported",
+]
+question = "Do the two single-phase loads that from_dss writes for a two-phase delta OpenDSS load draw what OpenDSS draws, before and after to_dss?"
+observable = "complex node voltages, for load models 1 to 8 on one feeder with three two-phase delta loads (two node orders, and one with its third conductor on node 0), at source voltages 0.97 and 1.07 pu, from solve_pf on the imported case and from OpenDSS on the deck written by to_dss; the first test set also compares the total active and reactive power of each source load, within 6e-4 relative, and the second repeats the voltage comparison with unequal coil powers. The last test set compares the voltages of one load for nine connections and voltage bands, and requires agreement where the import reports no coil outside its band and disagreement where it reports one"
+unit = "V"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
+rtol = 2e-4
+origin = "recomputed_live"
+claim = "distinguishes"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: Circuit.AllBusVolts() and CktElement.Powers() of each load after a snapshot power flow. For unequal coil powers, which one OpenDSS load cannot state, a deck with one single-phase load per coil"
+alternative = "A closed three-coil delta with the same total power; and the two coils with their powers exchanged or averaged"
+rejects_alternative = true
+controls = [
+  "a third coil is rejected for an open-delta load",
+  "exchanged and merged coils are rejected",
+]
+alternative_detail = "Each alternative is solved with solve_pf and compared with the same OpenDSS voltages; the comparison fails. The exchanged and averaged powers also fail after to_dss."
+data_path = "One deck. OpenDSS reads it directly; BMOPFTools reads it with from_dss, solves it with solve_pf and writes it with to_dss."
+shared = "The deck. Each tool reads it and places the coils on its own."
+open_question = "A coil connected outside its voltage band, such as one to ground with the default band, does not draw what OpenDSS draws; the import reports it. Two-phase delta generators and PVSystems are not covered: they still import with two entries on three terminals."
+fixtures = ["test/data/opendss_load_models/open_delta.dss"]
 
 [[row]]
 id = "capacitor"

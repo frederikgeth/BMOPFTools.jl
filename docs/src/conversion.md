@@ -807,12 +807,45 @@ The last row is a known limitation that matters in practice:
 (see [the earth terminal](@ref earth-terminal)), so an imported deck with an
 earthed winding or source cannot be passed to `to_pmd` as is.
 
-### Load configuration
+### [Load configuration](@id dss-load-configuration)
 
 The spec distinguishes `SINGLE_PHASE` (any two nodes) from `WYE` (4-terminal
 midpoint return). 2-terminal loads are `SINGLE_PHASE`; PMD has no such
 configuration, so `to_pmd` writes a `SINGLE_PHASE` load as a PMD 2-terminal
 "wye" load.
+
+A two-phase delta load (`phases=2 conn=delta`) is an open delta: it has three
+conductors, with one coil between the first and second and one between the second
+and third. BMOPF has no such configuration. A `DELTA` load on three terminals has
+a third coil, from the last terminal back to the first. `from_dss` therefore
+writes two `SINGLE_PHASE` loads, each with half of the kW and kvar:
+
+| OpenDSS | BMOPF load | Terminals |
+|---|---|---|
+| `New Load.x bus1=b.1.2.3 phases=2 conn=delta` | `x` | `a`, `b` |
+| | `x__coil2` | `b`, `c` |
+
+If the deck has another enabled load `x__coil2`, the second coil becomes `x__coil2_2`.
+A deck that names only two nodes leaves the third conductor on node 0, so the
+second coil goes to the grounded terminal `n_ref`. A load that repeats a node is
+refused. The [ledger](@ref source-field-ledger) keeps the name of the OpenDSS
+load and lists a field as mapped only if both coils carry it. The voltage-threshold
+records under `_meta.powerio_source_semantics` name the two BMOPF loads instead.
+[`to_dss`](@ref) writes the two loads as two single-phase loads, not as one
+two-phase load. `I.PROV.DSS_OPEN_DELTA_SPLIT` lists the loads that were split.
+
+OpenDSS solves the exported deck to the same voltages and powers if every coil
+voltage lies within the load's [voltage band](@ref dss-load-models). A coil to
+ground or neutral does not with the default band. It sees the phase-to-neutral
+voltage, 0.577 of a phase-to-phase `kV`, and OpenDSS leaves the law of the model
+below `vminpu=0.95`. A model-1 coil then draws 0.34 of its rated power in
+OpenDSS and all of it in BMOPF. `from_dss` keeps the law of the model and
+reports such a coil with `W.PROV.DSS_COIL_OUTSIDE_VOLTAGE_BAND`. A model-2 load
+is a constant impedance at every voltage and is not affected.
+
+Two-phase delta generators and PVSystems are not split. They import with two
+entries on three terminals, which [`solve_pf`](@ref) refuses, and raise
+`E.PROV.DSS_OPEN_DELTA_UNSUPPORTED`.
 
 ### [Load models](@id dss-load-models)
 
@@ -839,8 +872,9 @@ in `_meta.powerio_intake_repairs`.
 
 The table holds within these limits:
 
-- **Voltage band.** Outside `vminpu` to `vmaxpu`, OpenDSS changes most of these
-  laws to constant impedance. The imported load does not. The thresholds are
+- **Voltage band.** OpenDSS leaves most of these laws outside `vminpu` to
+  `vmaxpu`. Between `vlowpu` and `vminpu` it interpolates the current, from that
+  of a constant impedance to that of the law. The imported load keeps the law. The thresholds are
   kept as a [behavior contract](@ref source-field-ledger), except for a load of
   model 2, 6 or 7 whose deck does not state them. OpenDSS then uses 0.95 and
   1.05, and the import has no record of it. Below `vlowpu` (0.5 by default)
