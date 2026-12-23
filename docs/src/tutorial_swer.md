@@ -25,19 +25,22 @@ Queensland, Ergon Energy runs SWER at 12.7 kV (off 22 kV feeders) and 19.1 kV
 
 The economy comes at a price: **voltage regulation**. A SWER line is long, lightly
 built and high-impedance, so it sits on a knife-edge between two opposite failure
-modes that the literature documents well:
+modes:
 
 - **Peak demand → undervoltage.** Rural load has grown far beyond the original
-  design — air-conditioning, variable-speed-drive motors, irrigation pumps — and
+  design — air-conditioning, variable-speed-drive motors — and
   the voltage drop along a high-impedance single conductor with an earth return is
-  severe (Sultan & Hawkins, *Rural SWER networks — associated problems and
-  cost-effective solutions*, IJEPES 2011).
+  severe (N. Hosseinzadeh, J. E. Mayer, P. J. Wolfs, [*Rural Single Wire Earth
+  Return distribution networks – Associated problems and cost-effective
+  solutions*](https://doi.org/10.1016/j.ijepes.2010.08.009), IJEPES 33(2), 2011).
 - **Light load + rooftop PV → overvoltage.** Modern rural customers export solar.
   Reverse power flow on the same high-impedance line pushes the far end *above*
-  its limit (the North Jericho SWER study, *Capacity improvements for rural SWER
-  systems*, IEEE). On real, very long SWER lines the light-load line-charging
-  (Ferranti) rise adds to this; the fixture used below models no shunt
-  capacitance, so the overvoltage demonstrated here is purely PV reverse flow.
+  its limit. On real, very long SWER lines the light-load line-charging
+  (Ferranti) rise adds to this, and shunt reactors are used to compensate it (the
+  North Jericho case study: P. J. Wolfs, [*Capacity improvements for rural single
+  wire earth return systems*](https://doi.org/10.1109/ipec.2005.206925), IPEC
+  2005). The fixture used below models no shunt capacitance, so the overvoltage
+  demonstrated here is purely PV reverse flow.
 
 Because **voltage regulation is the capacity-limiting factor**, the cheapest way to
 carry more load or host more PV is not a bigger conductor — it is *better voltage
@@ -265,9 +268,9 @@ println("LIGHT load + 55 kW PV  lv_1 = ", round(v_pv_nc, digits=1),
 
 A fixed shunt reactor sized to cure the light-load PV overvoltage *absorbs reactive
 power all the time*, so at peak demand it **deepens** the undervoltage and pushes
-the isolating transformer past its 150 kVA rating. This is the
-exact mechanism the North Jericho study gives for why fixed reactors cap SWER
-capacity.
+the isolating transformer past its 150 kVA rating. The North Jericho study
+proposes controllable reactors in place of fixed ones for the same reason:
+voltage regulation sets the capacity of a SWER line.
 
 ```@example swer
 v_peak_fr, r_peak_fr = Vpf(add_reactor!(scale(16.0), 120.0))

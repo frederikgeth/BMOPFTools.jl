@@ -1270,7 +1270,7 @@ end
 
 An [`OpfObjectiveTerm`](@ref) penalizing the **squared** voltage unbalance
 factor, `Σ (|V₂|/|V₁|)²`, over `buses` — in percent-squared when `percent=true`
-(EN 50160 §3.5 and IEC 61000-2-2 state their 2% limit as a percentage, so `2.0`
+(EN 50160 and IEC 61000-2-2 state their 2% limit as a percentage, so `2.0`
 there corresponds to `4.0` here).
 
 Squared deliberately, and this is the interesting part. `VUF` is a ratio of
@@ -1319,7 +1319,7 @@ The voltage base cancels in the ratio, so this term is identical in
     fixed at nominal.
 
     Note also that a standard's limit is a TEMPORAL compliance criterion
-    (EN 50160:2010 §5.3 assesses 10-minute means over a week); a snapshot OPF
+    (EN 50160:2010 assesses 95 % of the 10-minute means over a week); a snapshot OPF
     constrains one instant and does not by itself demonstrate compliance.
 """
 function BMOPFTools.opf_vuf_term(ctx::OpfContext, buses;

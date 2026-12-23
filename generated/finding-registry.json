@@ -3328,7 +3328,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "Network-wide active power balance error (generation minus load minus losses) exceeds the tolerance the larger of `power_balance_rtol` times the total load and `power_balance_abs` (by default 1 % of total load or 1 W) — a significant mismatch that may indicate a lossy model, a missing component, or a result extraction issue.",
+      "meaning": "Network-wide power balance error exceeds the tolerance, for active power (generation minus load, shunt absorption and losses) or reactive power (the same, plus capacitor output). The tolerance is the larger of `power_balance_rtol` times the total load and `power_balance_abs` (by default 1 % or 1 W / 1 var); for reactive power the total generation replaces the load where it is larger. A significant mismatch that may indicate a lossy model, a missing component, or a result extraction issue.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3368,7 +3368,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "Line losses exceed `solution.loss_fraction_max` (default 20 %) of total load — unusually high; may indicate a high-impedance feeder, a model issue, or an extreme operating point.",
+      "meaning": "Total losses (lines, transformers and DC branches) exceed `solution.loss_fraction_max` (default 20 %) of total load — unusually high; may indicate a high-impedance feeder, a model issue, or an extreme operating point.",
       "contract_id": null,
       "knowledge_ids": []
     },
