@@ -1798,11 +1798,11 @@ end
                 r.status == :bounded || continue
                 r.min_reduced_eigenvalue === nothing && continue
                 negative += r.min_reduced_eigenvalue < 0
-                # With a threshold of zero the allowance for rounding is reported,
-                # but as rounding, and nothing is billed as curvature.
+                # With a threshold of zero the method's allowance is reported,
+                # but as an allowance, and nothing is billed as curvature.
                 f = _gb_curvature(r; gap_rtol=0.0)
                 @test f === nothing ||
-                      (f.detail["cause"] == "rounding" && f.detail["curvature_payment"] == 0)
+                      (f.detail["cause"] == "allowance" && f.detail["curvature_payment"] == 0)
             end
         end
     end
@@ -1848,7 +1848,10 @@ end
     # others add 6 kW units), so the rule counts a gap below 300·gap_rtol as
     # closed. The solver tolerance scales the residue and must not matter.
     for file in ("A_vmax.json", "S1_vpos_max.json", "D1_va_diff.json"),
-        (tol, scale) in ((1e-8, 1.0), (1e-10, 1.0), (1e-11, 1.0), (1e-11, 1e-3)),
+        # `relax`: the solver may leave a limit by that much, which gives the
+        # active rows a negative and the others a positive complementarity.
+        (tol, scale, relax) in ((1e-8, 1.0, 0.0), (1e-10, 1.0, 0.0), (1e-11, 1.0, 0.0), (1e-11, 1e-3, 0.0),
+                                (1e-8, 1.0, 1e-8), (1e-8, 1.0, 1e-9), (1e-8, 1.0, 1e-10), (1e-10, 1.0, 2e-11)),
         per_unit in (true, false)
 
         net = parse_bmopf(joinpath(@__DIR__, "data", "pmd_bounds", file))
@@ -1860,6 +1863,7 @@ end
         for (k, v) in SOLVER_TIGHT
             set_attribute(opf_model(ctx), k, k in ("tol", "constr_viol_tol") ? tol : v)
         end
+        set_attribute(opf_model(ctx), "bound_relax_factor", relax)
         optimize_opf!(ctx)
         for kw in ((full_space=:never,), (full_space=:always,), (method=:verified,))
             b = BMOPFTools.bound_opf_global_optimum(ctx; kw...)
@@ -1912,7 +1916,7 @@ end
     end
 end
 
-@testset "Global bound: a gap that is the allowance for rounding (#892)" begin
+@testset "Global bound: a gap that is the method's own allowance (#892)" begin
     # min a(x − y)² − ½δ(x² + y²) + K on [−R, R]² from the origin, a = 10⁶,
     # δ = 10⁻⁸, R = 100. By hand the smallest eigenvalue is −δ, along x = y, and
     # the minimum over the box K − δR² = K − 10⁻⁴. Next to entries of 2a the
@@ -1933,15 +1937,36 @@ end
         f = _gb_curvature(r)
         @test f !== nothing && f.code == "I.GLOBAL.NEGATIVE_CURVATURE"
         f === nothing && continue
-        @test f.detail["cause"] == "rounding"
+        @test f.detail["cause"] == "allowance"
         @test f.detail["curvature_payment"] == 0
         @test f.detail["negative_blocks"] == 0
-        @test f.detail["rounding_blocks"] == 1
-        @test f.detail["rounding_payment"] ≈ c * 1e-3 - lag rtol=GB_ROUNDING_MARGIN_RTOL
-        @test f.detail["largest_block"]["payment"] == f.detail["rounding_payment"]
+        @test f.detail["allowance_payment"] ≈ c * 1e-3 - lag rtol=GB_ROUNDING_MARGIN_RTOL
+        @test f.detail["largest_block"]["payment"] == f.detail["allowance_payment"]
         @test occursin("not evidence of negative curvature", f.message)
         # The same loss next to an objective of 10³ is far below the threshold.
         @test _gb_curvature(bound(1e3, s, c)) === nothing
+    end
+
+    # The other two routes have allowances of their own. Without δ the model is
+    # convex with the minimum K, so by hand the whole gap is allowance. The
+    # term 10⁻⁹x moves the minimum by at most 10⁻⁷ and keeps the verified path
+    # from its exact semidefinite minimum: the gradient is not in the range.
+    m = Model()
+    @variable(m, -R <= x <= R)
+    @variable(m, -R <= y <= R)
+    @objective(m, Min, a * (x - y)^2 + 1e-9 * x + 1e-3)
+    snap = _gb_snap_at(m, [0.0, 0.0])
+    for r in (_GBL._gb_full_space_bound(snap, _GBL._qcqp_box(snap); multipliers=:zero),
+              _GBL._qcqp_verified_lower_bound(snap; box=_GBL._qcqp_box(snap; exact=true), multipliers=:zero))
+        @test r.status == :bounded
+        gap = r.candidate_objective - r.terms["lagrangian_bound"]
+        f = _gb_curvature(r)
+        @test f !== nothing
+        f === nothing && continue
+        @test f.detail["cause"] == "allowance"
+        @test f.detail["curvature_payment"] == 0
+        # All of the gap but the gradient's share, at most 2·10⁻⁹R.
+        @test gap - 2e-9 * R - 1e-9 * gap <= f.detail["allowance_payment"] <= gap * (1 + 1e-9)
     end
 
     # A curvature block and a flat block in one model: both amounts, kept apart.
@@ -1953,8 +1978,8 @@ end
     f = _gb_curvature(_GBL._qcqp_lower_bound(_gb_snap_at(m, zeros(3)); multipliers=:zero, full_space=:never))
     @test f.detail["cause"] == "curvature"
     @test f.detail["curvature_payment"] ≈ 1 rtol=GB_ROUNDING_MARGIN_RTOL
-    @test f.detail["rounding_payment"] ≈ f.detail["lagrangian_gap"] - 1 rtol=1e3 * GB_ROUNDING_MARGIN_RTOL
-    @test f.detail["negative_blocks"] == f.detail["rounding_blocks"] == 1
+    @test f.detail["allowance_payment"] ≈ f.detail["lagrangian_gap"] - 1 rtol=1e3 * GB_ROUNDING_MARGIN_RTOL
+    @test f.detail["negative_blocks"] == 1
 
     # The engine case: no cost at all, so the optimum is 0 and so is the box
     # bound, which is returned; the penalty route's Lagrangian bound falls short
@@ -1967,10 +1992,10 @@ end
         @test b.lower_bound == b.candidate_objective == 0
         @test b.diagnostics["elimination"] == "full_space"
         f = only(filter(f -> f.code == "I.GLOBAL.NEGATIVE_CURVATURE", b.findings))
-        @test f.detail["cause"] == "rounding"
+        @test f.detail["cause"] == "allowance"
         @test f.detail["curvature_payment"] == 0
-        @test f.detail["rounding_payment"] == b.diagnostics["curvature_rounding_payment"]
-        per_unit || @test f.detail["rounding_payment"] > f.detail["lagrangian_gap"] / 2
+        @test f.detail["allowance_payment"] == b.diagnostics["curvature_allowance"]
+        per_unit || @test f.detail["allowance_payment"] > f.detail["lagrangian_gap"] / 2
         @test occursin("over the box", f.message)
         b = BMOPFTools.bound_opf_global_optimum(ctx; full_space=:never)
         @test -floatmin(Float64) < b.terms["lagrangian_bound"] <= 0

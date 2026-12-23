@@ -138,7 +138,9 @@ function _exact_psd_min(A::Matrix{_QQ}, g::Vector{_QQ})
 end
 
 # Shift that maximizes φ(σ) = −½ gᵀ(M + σI)⁻¹g − ½σR² for the Float64 copy of
-# a block (a proposal; the exact check decides). σ > max(0, −λ_min).
+# a block (a proposal; the exact check decides). σ > max(0, −λ_min). Returned with
+# its margin: how far σ exceeds the maximizer for the sake of the proof (zero
+# where the maximum is interior).
 function _propose_shift(M::Matrix{Float64}, g::Vector{Float64}, R2::Float64)
     ev = LinearAlgebra.eigen(LinearAlgebra.Symmetric(M))
     λ = ev.values
@@ -148,9 +150,9 @@ function _propose_shift(M::Matrix{Float64}, g::Vector{Float64}, R2::Float64)
     dφ(σ) = 0.5 * sum(gv2 ./ (λ .+ σ) .^ 2) - 0.5 * R2
     # Positive definite already and no gain from shifting: propose σ = 0 (the
     # exact check decides; a failure doubles the shift from a small seed).
-    λ[1] > 0 && dφ(0.0) <= 0 && return 0.0
+    λ[1] > 0 && dφ(0.0) <= 0 && return 0.0, 0.0
     a = lower + 1e-12 * scale
-    dφ(a) <= 0 && return a
+    dφ(a) <= 0 && return a, a - lower
     b = a + scale
     while dφ(b) > 0 && b < 1e300
         b = 2b
@@ -159,7 +161,7 @@ function _propose_shift(M::Matrix{Float64}, g::Vector{Float64}, R2::Float64)
         m = (a + b) / 2
         dφ(m) > 0 ? (a = m) : (b = m)
     end
-    return b
+    return b, 0.0
 end
 
 # Smallest eigenvalue of the Float64 copy, or `nothing` when that copy does not
@@ -188,7 +190,7 @@ function _exp2_floor(q::_QQ)
 end
 
 """
-    _prove_diagonal_shift(M, g, ρ2, attempts) -> ((L, D), S, used_fallback) or nothing
+    _prove_diagonal_shift(M, g, ρ2, attempts) -> ((L, D), S, used_fallback, allowance) or nothing
 
 A diagonal S ⪰ 0 with M + diag(S) proved positive definite by an exact LDLᵀ.
 Any such S gives gᵀw + ½wᵀMw ≥ −½gᵀ(M+S)⁻¹g − ½Σ Sᵢρᵢ² on the box |wᵢ| ≤ ρᵢ.
@@ -201,6 +203,10 @@ overflows or the eigensolver fails, or no proposal is proved within
 Sᵢ = max(0, Σ_{j≠i}|Mᵢⱼ| − Mᵢᵢ) + εᵢ, which makes M + diag(S) strictly
 diagonally dominant with a positive diagonal, hence positive definite, with no
 floating point at all.
+
+`allowance` is at most what the shift costs beyond the best one: ½(σ − σ*)Σ(ρᵢ/dᵢ)²
+for the margin that makes the proposal provable, and the whole ½Σ Sᵢρᵢ² for the
+Gershgorin shift.
 """
 function _prove_diagonal_shift(M::Matrix{_QQ}, g::Vector{_QQ}, ρ2::Vector{_QQ},
                                attempts::Int; propose::Bool=true)
@@ -227,10 +233,10 @@ function _prove_diagonal_shift(M::Matrix{_QQ}, g::Vector{_QQ}, ρ2::Vector{_QQ},
             gf = _float_down.(d .* g)
             R2f = _float_up(sum((ρ2[i] / d[i]^2 for i in 1:kb); init=zero(_QQ)))
             (all(isfinite, Mf) && all(isfinite, gf) && isfinite(R2f)) || continue
-            σ = try
+            σ, margin = try
                 _propose_shift(Mf, gf, R2f)
             catch
-                nothing
+                nothing, 0.0
             end
             (σ === nothing || !isfinite(σ)) && continue
             for _ in 1:attempts
@@ -238,15 +244,17 @@ function _prove_diagonal_shift(M::Matrix{_QQ}, g::Vector{_QQ}, ρ2::Vector{_QQ},
                 F = tryshift(S)
                 if F !== nothing
                     v = value(F, S)
-                    (best === nothing || v > best[4]) && (best = (F, S, false, v))
+                    (best === nothing || v > best[4]) && (best = (F, S, false, v, 0.5 * margin * R2f))
                     break
                 end
+                rejected = σ
                 σ = 2σ + 1e-12 * max(1.0, maximum(abs, Mf; init=0.0))
+                margin += σ - rejected
                 isfinite(σ) || break
             end
         end
     end
-    best === nothing || return best[1], best[2], best[3]
+    best === nothing || return best[1], best[2], best[3], best[5]
     attempts > 0 || return nothing
     # Exact Gershgorin fallback.
     S = Vector{_QQ}(undef, kb)
@@ -257,7 +265,7 @@ function _prove_diagonal_shift(M::Matrix{_QQ}, g::Vector{_QQ}, ρ2::Vector{_QQ},
     end
     F = tryshift(S)
     F === nothing && return nothing
-    return F, S, true
+    return F, S, true, _float_up(sum((S[t] * ρ2[t] for t in 1:kb); init=zero(_QQ)) / 2)
 end
 
 # What negative curvature costs on a boxed block of the verified path, or
@@ -421,6 +429,7 @@ function _qcqp_verified_lagrangian_bound(snap::_QcqpSnapshot;
     end
     addpoly!(snap.objective, one(_QQ), zero(_QQ))
     eqrows = _QcqpRow[]
+    dualized = Tuple{_QcqpRow,Float64,Float64}[]
     nd = 0
     for (k, r) in enumerate(snap.rows)
         r.id in eliminated_rows && continue
@@ -432,8 +441,12 @@ function _qcqp_verified_lagrangian_bound(snap::_QcqpSnapshot;
         y == 0 && continue
         nd += 1
         addpoly!(r.poly, -_QQ(y), _QQ(side))
+        push!(dualized, (r, y, side))
     end
     diag["dualized_rows"] = nd
+    # Magnitudes of the parts of f(x̂) − L(x̂) (`_gb_objective_scale`).
+    residue = sum((abs(_QQ(y) * (_exact_poly_value(r.poly, x) - _QQ(side))) for (r, y, side) in dualized);
+                  init=zero(_QQ))
 
     # ── Exact elimination: RREF of the affine equalities ───────────────────
     boxed = _boxed(box)
@@ -586,6 +599,7 @@ function _qcqp_verified_lagrangian_bound(snap::_QcqpSnapshot;
     psd_blocks = 0
     treatment = String[]            # per boxed block, in block order
     curvature = _GbNegativeBlock[]
+    allowance = 0.0                 # what the proved shifts cost beyond need, at most
     for blk in blocks
         Mb = M[blk, blk]
         gb = gq[blk]
@@ -618,7 +632,7 @@ function _qcqp_verified_lagrangian_bound(snap::_QcqpSnapshot;
         res = _prove_diagonal_shift(Mb, gb, ρ2, shift_attempts)
         vshift = nothing
         if res !== nothing
-            (L, D), S, used_fallback = res
+            (L, D), S, used_fallback, beyond = res
             vshift = -(_exact_ldlt_quadform(L, D, gb) / 2 +
                        sum((S[t] * ρ2[t] for t in eachindex(S)); init=zero(_QQ)) / 2)
         end
@@ -646,6 +660,9 @@ function _qcqp_verified_lagrangian_bound(snap::_QcqpSnapshot;
         if last(treatment) == "diagonal_shift"
             nb = _gb_verified_curvature(Mb, ρ2, λb)
             nb === nothing || push!(curvature, nb)
+            # The Gershgorin shift is billed whole; the curvature it covers is not
+            # an allowance.
+            allowance += used_fallback && nb !== nothing ? max(beyond - nb.payment, 0.0) : beyond
         end
         λmin = λmin === nothing || λb === nothing ? nothing : min(λmin, λb)
     end
@@ -687,6 +704,7 @@ function _qcqp_verified_lagrangian_bound(snap::_QcqpSnapshot;
     diag["bound_source"] = ebox !== nothing && ebox > lag ? "objective_box" : "lagrangian"
     return (; status=:bounded, reason="", lower_bound=lb, candidate_objective=fstar,
             min_reduced_eigenvalue=λmin, terms, diagnostics=diag,
-            dual_fallback=fallback, seconds=time() - t0, curvature,
+            dual_fallback=fallback, seconds=time() - t0, curvature, curvature_allowance=allowance,
+            residue=_float_up(residue + abs(cx - c0)),
             objective_upper=() -> _objective_box_upper(snap.objective, box))
 end

@@ -694,12 +694,18 @@ An objective of zero gives no scale. At an optimum of value zero,
 ``f(\hat x)`` is itself solver residue: to first order it is the
 complementarity of the active rows. The multipliers of the inactive rows,
 their curvature and the gap are residue too, and all shrink with the solver
-tolerance. So where the complementarity term is not zero and ``|f(\hat x)|`` is
-at most ten times that term, the rule replaces ``|f(\hat x)|`` by the distance from ``f(\hat x)`` to
+tolerance. The rule measures the candidate's residue as the sum of
+``|y_i(g_i(\hat x) - b_i)|`` over the dualized rows, plus the size of the
+anchor correction. Magnitudes are summed because the complementarity term can
+cancel when the solver relaxes the limits. Where ``|f(\hat x)|`` is at most
+twice that residue, the rule replaces ``|f(\hat x)|`` by the distance from ``f(\hat x)`` to
 the farther end of the objective's range over the box. A gap below ``10^{-4}`` of the
 objective's range then counts as closed for this finding, whatever the
-reported relative gap says. Where the box bounds the objective on neither side,
-``|f(\hat x)|`` stays the scale, and the finding can report residue. A model
+reported relative gap says. That holds for every candidate this loosely
+converged, also when the optimum is not zero; solve with tighter tolerances
+first. The range needs both sides: where the box bounds the objective only on
+the side of the optimum, or on neither,
+the scale stays about ``|f(\hat x)|``, and the finding can report residue. A model
 without any cost has no scale at all: its box bound 0 is returned and closes
 the gap, but the finding reports any charge on the Lagrangian bound, however
 small (gaps below the normal `Float64` range excepted).
@@ -729,11 +735,17 @@ radius that can be the whole gap. An example is ``10^6(x-y)^2 -
 costs 10 % of the objective, and the estimate has a gap of about 35 %, because an
 eigenvalue of ``-10^{-8}`` cannot be told from zero next to entries of
 ``2\cdot10^6``. The part of the charge that is not billed as curvature is
-reported as `curvature_rounding_payment` in the diagnostics and
-`rounding_payment` in the finding's detail. When it exceeds the same threshold
-by itself, the finding is reported with `cause = "rounding"` and a message that
-blames the allowance and not the problem. The verified path is exact and makes
-no such allowance.
+the method's own allowance, reported as `curvature_allowance` in the
+diagnostics and `allowance_payment` in the finding's detail. On the penalty
+route it includes the rounding of the kept block's entries (Section 6). When
+it exceeds the same threshold by itself, the finding is reported with
+`cause = "allowance"` and a message that blames the method and not the problem.
+
+The verified path has no rounding to pay for, but its proof needs a shift
+slightly larger than the best one. The allowance is then at most the cost of
+that margin (or of a whole Gershgorin shift, less the curvature it covers). In
+the example the margin costs about 0.04, forty times the objective, so there
+the verified bound is much looser than the estimate.
 
 ``P`` need not be the largest part of the gap, and the finding's detail gives
 its `share`. ``P`` is what this route charges over a ball around the box, not

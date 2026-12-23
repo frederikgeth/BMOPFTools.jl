@@ -225,7 +225,7 @@ function _gb_full_space_bound(snap::_QcqpSnapshot, box::_QcqpBox;
         cL += c; cA += abs(w) * (abs(p.constant) + abs(shift)); cC += 2
     end
     add_poly!(fobj, 1.0, 0.0)
-    nd = 0; nneg = 0; comp = 0.0
+    nd = 0; nneg = 0; comp = 0.0; residue = 0.0
     AI, AJ, AV = Int[], Int[], Float64[]
     Ac = Float64[]; Ab = Float64[]          # scaled constant and right-hand side
     for (q, r) in enumerate(snap.rows)
@@ -247,7 +247,8 @@ function _gb_full_space_bound(snap::_QcqpSnapshot, box::_QcqpBox;
         y == 0 && continue
         nd += 1
         add_poly!(r.poly, -y, side)
-        comp += y * ((r.value === nothing ? _poly_value(r.poly, x) : r.value) - side)
+        cr = y * ((r.value === nothing ? _poly_value(r.poly, x) : r.value) - side)
+        comp += cr; residue += abs(cr)
     end
     H = SparseArrays.sparse(HI, HJ, HV, n, n)
     Habs = SparseArrays.sparse(HI, HJ, HA, n, n)
@@ -382,6 +383,7 @@ function _gb_full_space_bound(snap::_QcqpSnapshot, box::_QcqpBox;
         return (; status=:bounded, reason="", lower_bound=lb, candidate_objective=fstar,
                 min_reduced_eigenvalue=out.λmin, terms, diagnostics=diag,
                 dual_fallback=fallback, seconds=time() - t0, curvature=out.curvature,
+                curvature_allowance=out.errpen, residue,
                 objective_upper=() -> _objective_box_upper(fobj, box))
     end
     fs["penalty_weight"] = last.σ
@@ -597,7 +599,7 @@ function _gb_fs_attempt(σ, H, absH, Herr, AtA, absAtA, Ah, absAh, res, reserr, 
     errpen *= (1 + _gamma(2k + 4)) * (1 + _gamma(length(groups) + 1))
     pen -= errpen
     pen = pen * (1 + _gamma(nblocks + 1)) - (nblocks + 1) * _ETA
-    return (; ok=true, why="", σ, θ, k, kc, c0, c0err, eloss, kept_penalty=pen, λmin, εmax, curvature,
+    return (; ok=true, why="", σ, θ, k, kc, c0, c0err, eloss, kept_penalty=pen, λmin, εmax, curvature, errpen,
             entry_charge, residual_estimate, residual_bound,
             blocks=nblocks, radius=LinearAlgebra.norm(ρC),
             gnorm=LinearAlgebra.norm(gb), rounds=ks.rounds, factorizations=ks.factorizations,
