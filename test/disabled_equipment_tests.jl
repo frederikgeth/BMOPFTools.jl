@@ -7,6 +7,10 @@
 # for the disabled deck. The states expected for command and property
 # combinations are OpenDSS's own `CktElement.Enabled()`.
 #
+# From 0.12.8 PowerIO resolves the state in deck order, and the import has to agree
+# with OpenDSS on every deck here. Earlier releases leave some decks ambiguous;
+# the sets below that depend on this say so with `_DE_RESOLVED`.
+#
 # Two things crash or stop OpenDSS and are avoided here: reading the currents of
 # a disabled Vsource, and `Disable` on a class PowerIO cannot parse.
 
@@ -35,6 +39,8 @@ _de_import(body, tail=""; findings=nothing) = _de_file(body, tail) do path
         from_dss(path; name="deck", findings)
     end
 end
+const _DE_RESOLVED = pkgversion(PowerIO) >= v"0.12.8"
+
 # The network without the import's own record of what it did.
 _de_model(net) = Dict(k => v for (k, v) in net if k != "_meta" && k != "meta")
 _de_state(net) = get(net["_meta"], "opendss_equipment_state", nothing)
@@ -146,15 +152,20 @@ const _DE_ELEMENTS = [
 
     @testset "the import warns" begin
         _de_file("New Load.x phases=1 bus1=lb.2.4 kv=0.23 kw=6 enabled=yes", "disable load.x") do path
-            @test_logs (:warn, r"DSS_DISABLED_EXCLUDED.*load\.x") (:warn,
-                r"DSS_STATE_UNCERTAIN.*load\.x \(taken as disabled") match_mode = :any from_dss(path)
+            excluded = (:warn, r"DSS_DISABLED_EXCLUDED.*load\.x")
+            uncertain = (:warn, r"DSS_STATE_UNCERTAIN.*load\.x \(taken as disabled")
+            if _DE_RESOLVED
+                @test_logs excluded match_mode = :any from_dss(path)
+            else
+                @test_logs excluded uncertain match_mode = :any from_dss(path)
+            end
         end
     end
 
-    @testset "a state the evidence does not settle is assumed, with a warning" begin
+    @testset "deck order: OpenDSS's state, or an assumed one with a warning" begin
         load = "New Load.x phases=1 bus1=lb.2.4 kv=0.23 kw=6"
-        # Pairs of decks PowerIO describes identically. The assumption matches
-        # OpenDSS for the first of each pair and not for the second.
+        # Pairs of decks PowerIO before 0.12.8 describes identically. The assumption
+        # matches OpenDSS for the first of each pair and not for the second.
         for (body, tail, matches) in (
                 ("$load enabled=yes", "disable load.x", true),
                 (load, "disable load.x\nedit load.x enabled=yes", false),
@@ -165,24 +176,55 @@ const _DE_ELEMENTS = [
             findings = Finding[]
             net = _de_import(body, tail; findings)
             _de_opendss(body, tail)
-            @test (haskey(get(net, "load", Dict()), "x") == _de_enabled("Load.x")) == matches
+            agrees = haskey(get(net, "load", Dict()), "x") == _de_enabled("Load.x")
+            if _DE_RESOLVED
+                @test agrees
+                # A wildcard reaches the feeder's own load as well.
+                off = Set(filter(!_de_enabled, ["load.x", "load.l1"]))
+                @test (_de_state(net) === nothing ? Set{String}() : _de_names(net, "excluded")) == off
+                @test count(f -> f.code == "W.PROV.DSS_DISABLED_EXCLUDED", findings) == !isempty(off)
+                @test !any(f -> f.code == "W.PROV.DSS_STATE_UNCERTAIN", findings)
+                continue
+            end
+            @test agrees == matches
             @test "load.x" in _de_names(net, "uncertain")
             f = only(filter(f -> f.code == "W.PROV.DSS_STATE_UNCERTAIN", findings))
             @test any(e -> e["name"] == "x", f.detail["uncertain"])
         end
     end
 
-    @testset "known limitation: `like=` copies a disabled state" begin
-        # OpenDSS does not copy the state; PowerIO's output does not say that
-        # the property came from the other element.
+    @testset "`like=` a disabled element" begin
+        # OpenDSS does not copy the state. The output of PowerIO before 0.12.8 does
+        # not say that the property came from the other element, so there the copy
+        # is left out too.
         load = "New Load.x phases=1 bus1=lb.2.4 kv=0.23 kw=6 enabled=no"
         net = _de_import("$load\nNew Load.y like=x")
         _de_opendss("$load\nNew Load.y like=x")
         @test _de_enabled("Load.y")
-        @test _de_names(net, "excluded") == Set(["load.x", "load.y"])
+        @test _de_names(net, "excluded") == Set(_DE_RESOLVED ? ["load.x"] : ["load.x", "load.y"])
+        @test haskey(net["load"], "y") == _DE_RESOLVED
         stated = _de_import("$load\nNew Load.y like=x enabled=yes")
         @test _de_names(stated, "excluded") == Set(["load.x"])
         @test haskey(stated["load"], "y")
+    end
+
+    @testset "a unit between two buses, and a restated bus" begin
+        # Only PowerIO from 0.12.8 reports a disabled series unit of these classes as
+        # one of the elements it left out. It is no shunt, so it has no record name.
+        if _DE_RESOLVED
+            net = _de_import("New Reactor.x phases=3 bus1=lb bus2=far r=0.1 x=0.1 enabled=no")
+            @test _de_model(net) == _de_model(without)
+            @test _de_names(net, "excluded") == Set(["reactor.x"])
+            @test isempty(only(_de_state(net)["excluded"])["records"])
+            @test _de_state(net)["removed_buses"] == ["far"]
+        end
+        # The bus stated last is the one the unit had; unwritten nodes are 1 to `phases`.
+        body = "New Load.x phases=3 bus1=near kv=0.4 kw=6 enabled=no\nEdit Load.x bus1=far\n" *
+            "New Load.far phases=1 bus1=far.1.4 kv=0.23 kw=2"
+        net = _de_import(body)
+        @test isempty(_de_state(net)["removed_buses"])
+        @test issubset(["far.2", "far.3"], _de_state(net)["removed_terminals"])
+        @test net["bus"]["far"]["terminal_names"] == ["a", "n"]
     end
 
     @testset "elements that share a record name" begin
@@ -207,7 +249,9 @@ const _DE_ELEMENTS = [
         @test haskey(records(net), "x_1") || "transformer.x_1" in _de_names(net, "uncertain")
         same_bus = _de_import(split_unit("enabled=no") * "\n" * unit("far"))
         @test collect(keys(records(same_bus))) == ["x_1"]
-        @test "transformer.x" in _de_names(same_bus, "uncertain")
+        @test _de_names(same_bus, "excluded") == Set(["transformer.x"])
+        # Both units reach one bus, so before 0.12.8 the record `x_1` can be either's.
+        @test _de_names(same_bus, "uncertain") == Set(_DE_RESOLVED ? [] : ["transformer.x"])
     end
 
     @testset "the record of the exclusion survives" begin
