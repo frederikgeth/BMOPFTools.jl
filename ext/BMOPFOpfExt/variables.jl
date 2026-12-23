@@ -438,7 +438,8 @@ Power (VA) that separates a jumper from a shunt among the lines whose two ends
 are on one bus. Connected across the nominal voltage `V` of the bus, a conductor
 of series impedance `Z` draws `V²/|Z|`: the load of a shunt, the short circuit
 of a jumper. The value lies between the two groups. A core shunt draws its no-load
-power, 83 kVA per phase for a 50 MVA unit at 0.5 %, twelve times less. One meter
+power, 83 kVA per phase for a 50 MVA unit at 0.5 %, twelve times less; it reaches
+the threshold only at 600 MVA. One meter
 of small service conductor (about 1 mΩ) on a 230 V bus draws 53 MVA. At this
 threshold `|Z|` is 53 mΩ on a 230 V bus and 5.8 Ω on a 2.4 kV bus.
 """
@@ -454,8 +455,8 @@ from each phase to the neutral or to earth. The test compares `v_nom²/|Z|` with
 [`WITHIN_BUS_JUMPER_MIN_VA`](@ref). `v_nom` and the line impedance are in the
 units of the model and `s_base` is the power base in VA (1 in SI), so the answer
 does not depend on the scaling. The nominal voltage of a single-phase bus whose
-neutral has lost its label is taken as phase to phase, √3 below the winding
-voltage, which makes the test three times stricter there. A conductor without
+neutral has lost its label can be taken as phase to phase, √3 below the winding
+voltage, which makes the test up to three times stricter there. A conductor without
 impedance is a jumper.
 """
 function _within_bus_jumper(line, linecodes, v_nom::Float64, s_base::Float64, n::Int)

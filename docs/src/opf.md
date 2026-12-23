@@ -786,9 +786,9 @@ The start recognizes a neutral by its label, by a solid earth connection, or by
 a jumper to either. A neutral with another label that is earthed through a shunt,
 or through a line within the bus that is not a jumper, starts at a phase voltage.
 This happens after `to_dss` and `from_dss` on a bus with fewer than three
-phases, where the neutral comes back as terminal `b` or `c`: the windings of a
-single-phase unit then start at √3 times nominal, and the 120 V legs of a
-center-tap unit at 197 V. The test suite compares the solved voltages of such
+phases, where the neutral comes back as terminal `b` or `c`. The windings of a
+single-phase unit can then start at up to √3 times nominal; in the test decks the
+120 V legs of a center-tap unit start at 106 V to 197 V. The test suite compares the solved voltages of such
 round trips with OpenDSS; it does not establish that every network reaches the
 right solution from this start.
 

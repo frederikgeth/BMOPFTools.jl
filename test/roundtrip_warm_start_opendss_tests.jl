@@ -1,5 +1,5 @@
 # solve_pf on a network that went through to_dss and from_dss again. PowerIO
-# writes a transformer's core shunt as a line of a few kilo-ohm from each phase
+# writes a transformer's core shunt as a line of high impedance from each phase
 # to the neutral or to earth on the same bus. The voltage start must not read
 # such a line as "phase at neutral voltage": the solve then reached a
 # low-voltage solution, about 2300 V from OpenDSS's on a 2400 V node.
@@ -13,7 +13,7 @@ _rws_node(terminal) = get(_RWS_NODE, terminal, terminal)
 # The start's winding and phase-to-phase voltages against OpenDSS's solution of
 # the original deck without load, relative. The start neglects the drop of the
 # no-load current: at most 1.5 % of rating through 6 % impedance. The faulty
-# starts were off by 0.2 and more.
+# starts were off by 0.2 to 0.9.
 const RWS_START_RTOL = 5e-3
 
 # The loads are constant power at every voltage (vminpu=0 vmaxpu=2), so both
@@ -115,8 +115,8 @@ _rws_within_bus(net) =
 
 # Whether every neutral conductor is still labeled as one. The round trip renames
 # the neutral of a bus with fewer than three phases, and the start then takes it
-# for a phase: the windings of such a unit start off nominal (120 V legs at
-# 197 V). The starts of those decks are therefore not checked; their solved
+# for a phase: the windings of such a unit can start off nominal (120 V legs
+# at 106 V to 197 V). The starts of those decks are therefore not checked; their solved
 # voltages are.
 _rws_neutrals_kept(source, net) = all(source["bus"]) do (bus, record)
     !("n" in record["terminal_names"]) || "n" in net["bus"][bus]["terminal_names"]
@@ -249,6 +249,23 @@ end
                 "bus_from" => "mv", "bus_to" => "mv",
                 "terminal_map_from" => ["a"], "terminal_map_to" => ["n_ref"]))
             @test _rws_starts(shunted, per_unit) == base
+        end
+    end
+
+    # The neutral of a two-wire bus has no neutral label. A jumper to earth sets
+    # its start to zero volts.
+    deck = replace(_rws_deck(_RWS_TWO_WINDING, """
+        New Transformer.s phases=1 windings=2 buses=[mv.1.0 lv.1.2] conns=[wye wye] kvs=[2.4 0.24] kvas=[50 50] xhl=2 ppm_antifloat=0
+        New Line.bond bus1=lv.2 bus2=lv.0 phases=1 length=1 units=m r1=1e-6 x1=1e-6 r0=1e-6 x0=1e-6 c1=0 c0=0
+        New Load.s bus1=lv.1.2 phases=1 kv=0.24 kw=10 kvar=2 vminpu=0 vmaxpu=2"""), "0.48]" => "0.416]")
+    mktempdir() do dir
+        path = joinpath(dir, "case.dss"); write(path, deck)
+        net = from_dss(path)
+        @test !("n" in net["bus"]["lv"]["terminal_names"])
+        for per_unit in (false, true)
+            start = _rws_starts(net, per_unit)
+            @test abs(start["lv.2"]) <= RWS_START_RTOL * 240
+            @test abs(abs(start["lv.1"]) - 240) <= RWS_START_RTOL * 240
         end
     end
 end

@@ -6,4 +6,4 @@
   `to_dss` and `from_dss` started with collapsed winding voltages, and `solve_pf`
   could return `LOCALLY_SOLVED` at a low-voltage solution or
   `LOCALLY_INFEASIBLE`. A neutral without a neutral label that such a line earths
-  through a larger impedance now starts at a phase voltage instead of zero.
+  through a larger impedance no longer starts at zero volts.
