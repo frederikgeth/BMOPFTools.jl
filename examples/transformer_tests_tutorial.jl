@@ -4,7 +4,7 @@
 #
 # Companion to docs/src/tutorial_transformer_tests.md. Both share the same arc:
 #   test-report percentages → SI fields on the right windings (single-phase,
-#   then Dyn11) → validate the primitive admittance entry-wise against a hand
+#   then Dyn1) → validate the primitive admittance entry-wise against a hand
 #   rank-one derivation → re-simulate the OC and SC factory tests on the
 #   constructed model and recover the datasheet numbers → cross-check the whole
 #   mapping through OpenDSS text + from_dss → n-winding x_sc/ZB with the PSD
@@ -76,14 +76,14 @@ println("SC: I = ", round(i_sc; digits=3), " A at ", pctZ, "% V (rated ",
 @assert isapprox(p_oc, P0; rtol=5e-3) && isapprox(i_sc, S/Vhv; rtol=1e-3) &&
         isapprox(p_sc, Pcu; rtol=1e-3)
 
-# ── 4. Dyn11 400 kVA + from_dss cross-check + tests ──────────────────────────
-sep("4. Dyn11 400 kVA 11/0.416 kV: hand fields, from_dss cross-check, OC/SC")
+# ── 4. Dyn1 400 kVA + from_dss cross-check + tests ──────────────────────────
+sep("4. Dyn1 400 kVA 11/0.416 kV: hand fields, from_dss cross-check, OC/SC")
 S3 = 400_000.0; Vhv3 = 11_000.0; Vlv3 = 416.0
 pctZ3 = 4.5; Pcu3 = 4_600.0; P03 = 610.0; I03 = 0.25
 pctR3 = 100Pcu3/S3; pctX3 = sqrt(pctZ3^2 - pctR3^2)
 pct_b3 = sqrt(I03^2 - (100P03/S3)^2); Vcoil2 = Vlv3/sqrt(3)
 
-dyn11 = Dict{String,Any}(
+dyn1 = Dict{String,Any}(
     "bus_from" => "hv", "bus_to" => "lv",
     "terminal_map_from" => ["a","b","c"], "terminal_map_to" => ["a","b","c","n"],
     "v_nom_from" => Vhv3, "v_nom_to" => Vlv3, "s_rating" => S3,
@@ -97,7 +97,7 @@ dyn11 = Dict{String,Any}(
 deck = joinpath(mktempdir(), "Master.dss")
 write(deck, """
 Clear
-New Circuit.dyn11 basekv=11 pu=1.0 phases=3 bus1=hvbus
+New Circuit.dyn1 basekv=11 pu=1.0 phases=3 bus1=hvbus
 New Transformer.tx1 phases=3 windings=2 buses=(hvbus, lvbus) conns=(delta, wye)
 ~ kvs=(11, 0.416) kvas=(400, 400) xhl=$(pctX3) %Rs=($(pctR3/2), $(pctR3/2))
 ~ %noloadloss=$(100P03/S3) %imag=$(pct_b3)
@@ -109,11 +109,11 @@ imported = first(values(from_dss(deck)["transformer"]["delta_wye"]))
 N3 = Vhv3/Vlv3
 series(tx) = (tx["r_series_from"] + im*tx["x_series_from"]) +
              N3^2*(tx["r_series_to"] + im*tx["x_series_to"])
-println("series sum hand / from_dss: ", round(series(dyn11); sigdigits=6), " / ",
+println("series sum hand / from_dss: ", round(series(dyn1); sigdigits=6), " / ",
         round(series(imported); sigdigits=6), " Ω  (split differs, sum must not)")
-@assert isapprox(series(dyn11), series(imported); rtol=1e-6)
-@assert isapprox(dyn11["g_no_load"], Float64(imported["g_no_load"]); rtol=1e-6)
-@assert isapprox(dyn11["b_no_load"], Float64(imported["b_no_load"]); rtol=1e-6)
+@assert isapprox(series(dyn1), series(imported); rtol=1e-6)
+@assert isapprox(dyn1["g_no_load"], Float64(imported["g_no_load"]); rtol=1e-6)
+@assert isapprox(dyn1["b_no_load"], Float64(imported["b_no_load"]); rtol=1e-6)
 
 vph = Vhv3/sqrt(3)
 net3(; short=false, vscale=1.0) = Dict{String,Any}(
@@ -127,7 +127,7 @@ net3(; short=false, vscale=1.0) = Dict{String,Any}(
         "v_magnitude" => [vph*vscale, vph*vscale, vph*vscale, 0.0],
         "v_angle" => [0.0, -2π/3, 2π/3, 0.0])),
     "transformer" => Dict{String,Any}("delta_wye" => Dict{String,Any}(
-        "t1" => deepcopy(dyn11))))
+        "t1" => deepcopy(dyn1))))
 
 oc3 = solve_pf(net3(); optimizer = OPT)
 p_oc3 = sum(ph["ps"] for ph in values(oc3["voltage_source"]["source"]))

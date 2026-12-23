@@ -192,8 +192,11 @@ meet the same four conditions and rejects them otherwise.
 
 ### Current bases under one power base
 
-Classic per-unit takes each zone's voltage base from the zone's nominal
-voltage, so voltages are of order one in every zone. The current base differs
+Classic per-unit takes the voltage base at the source from the source's voltage
+magnitude and carries it into each zone through the transformers' nominal
+ratios. A per-unit voltage is therefore relative to that propagated base, which
+need not equal the zone's nominal voltage. Where the two are close, voltages are
+of order one. The current base differs
 between zones as well, ``I_B(\text{zone}) = S_B / V_B(\text{zone})``, but it is
 not chosen for the zone: it follows from the voltage base and the one system
 power base. A branch current at its rating ``i^{\max}`` is, in per unit,

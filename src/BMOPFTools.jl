@@ -1666,7 +1666,7 @@ to the kinked curve, flats and saturation included, where softplus keeps an
 exponentially small tail. The bands of neighboring hinges must not overlap:
 ``2\\Delta`` at most the shortest distance between two hinge breakpoints. The
 spline is the quadratic Bézier corner of Mhanna et al., and equals the Moreau
-envelope of the hinge.
+envelope of the shifted hinge ``\\max(0, z + \\Delta)``.
 
 `:cubic_spline` keeps the same peak error ``\\varepsilon \\ln 2`` at the knot,
 with a wider band of half-width ``\\Delta = 6\\varepsilon\\ln 2 \\approx
@@ -4419,7 +4419,7 @@ export opf_control_effort_term
     opf_vuf_term(ctx, buses; weight=1.0, percent=true)
 
 An [`OpfObjectiveTerm`](@ref) penalizing the SQUARED voltage unbalance factor,
-`Σ (|V2|/|V1|)^2`, in percent-squared by default (EN 50160 §3.5 and
+`Σ (|V2|/|V1|)^2`, in percent-squared by default (EN 50160 and
 IEC 61000-2-2 state their limit as 2%, i.e. 4.0 here).
 
 Squared deliberately. VUF looks like the one objective that must contain a
