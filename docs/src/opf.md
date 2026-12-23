@@ -774,10 +774,10 @@ magnitude, anti-series legs (θ and θ+180°). Yd/Dy and general WYE/DELTA
 `n_winding` units propagate their connection phase shift, including
 `delta_roll`, through arbitrary transformer chains. Single-phase and open-delta
 regulators contribute their winding and shared-bushing relations. A line
-between two terminals of one bus gets a low weight, because it is often a shunt
-written as a line, as in a network exported by [`to_dss`](@ref) and read back:
-the start uses its equal-voltage relation only where the other relations leave
-the terminal free. A weak
+between two terminals of one bus counts as a conductor only if its impedance is
+that of a jumper: at the bus's nominal voltage `V`, `V²/|Z|` is at least 1 MVA.
+Otherwise it is a shunt written as a line, such as the transformer core shunt of
+a network exported by [`to_dss`](@ref) and read back, and it adds no relation. A weak
 canonical three-phase prior only chooses coordinates left free by source and
 topology equations, such as a floating delta common mode; it does not impose a
 balanced-bus claim.

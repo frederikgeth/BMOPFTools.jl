@@ -434,7 +434,37 @@ function _set_level_aware_start_values!(vars, net, bus_terminals, grounded)
 end
 
 """
-    _set_topology_aware_voltage_start_values!(vars, net, bus_terminals, grounded)
+Power (VA) that separates a jumper from a shunt among the lines whose two ends
+are on one bus. Connected across the nominal voltage `V` of the bus, a conductor
+of series impedance `Z` draws `V²/|Z|`: the load of a shunt, the short circuit
+of a jumper. The value lies between the two groups. A core shunt draws its no-load
+power, 83 kVA per phase for a 50 MVA unit at 0.5 %, twelve times less. One meter
+of small service conductor (about 1 mΩ) on a 230 V bus draws 53 MVA. At this
+threshold `|Z|` is 53 mΩ on a 230 V bus and 5.8 Ω on a 2.4 kV bus.
+"""
+const WITHIN_BUS_JUMPER_MIN_VA = 1.0e6
+
+"""
+    _within_bus_jumper(line, linecodes, v_nom, s_base, n) -> Vector{Bool}
+
+For the first `n` conductors of a line within one bus, whether each is a jumper,
+whose ends are at one voltage, rather than a shunt written as a line. PowerIO's
+DSS writer produces the latter: it turns a transformer core shunt into a line
+from each phase to the neutral or to earth. The test compares `v_nom²/|Z|` with
+[`WITHIN_BUS_JUMPER_MIN_VA`](@ref). `v_nom` and the line impedance are in the
+units of the model and `s_base` is the power base in VA (1 in SI), so the answer
+does not depend on the scaling. A conductor without impedance is a jumper.
+"""
+function _within_bus_jumper(line, linecodes, v_nom::Float64, s_base::Float64, n::Int)
+    R, X, nz = _line_z_matrix(line, linecodes)
+    return [k > nz ||
+            v_nom^2 * s_base >= WITHIN_BUS_JUMPER_MIN_VA * hypot(R[k, k], X[k, k])
+            for k in 1:n]
+end
+
+"""
+    _set_topology_aware_voltage_start_values!(vars, net, bus_terminals, grounded;
+                                              bases=nothing)
 
 Transport source phasors through the complete idealized network topology and
 overwrite the voltage warm start with the resulting bus-terminal phasors.
@@ -449,14 +479,14 @@ custom consistent bases select the same physical point.
 
 Source and grounding rows are strongest, ideal network equations are next, and
 a weak canonical prior resolves genuinely free common-mode coordinates. A line
-between two terminals of one bus ranks between the network equations and the
-prior: it may be a jumper, which carries the voltage to a terminal nothing else
-supplies, or a shunt written as a line, whose ends are not at one voltage. The
+between two terminals of one bus counts as a conductor only if its impedance is
+that of a jumper (see [`_within_bus_jumper`](@ref)); otherwise it is a shunt
+written as a line and adds no equation. The
 prior is not a claim that every bus is balanced; it only selects a deterministic
 representative where topology and source data leave a gauge free.
 """
 function _set_topology_aware_voltage_start_values!(
-        vars, net, bus_terminals, grounded)
+        vars, net, bus_terminals, grounded; bases=nothing)
     vr = vars[:vr]; vi = vars[:vi]
     keys_all = sort!(collect(keys(vr)))
     isempty(keys_all) && return (
@@ -523,6 +553,7 @@ function _set_topology_aware_voltage_start_values!(
 
     # Galvanic conductor transport. Terminal order, not label spelling, owns the
     # phase mapping, which covers a/b/c ↔ 1/2/3 and single-phase laterals.
+    linecodes = get(net, "linecode", Dict{String,Any}())
     for family in ("line", "switch")
         for (_, branch) in sort!(collect(get(net, family, Dict())); by=first)
             family == "switch" && Bool(get(branch, "open_switch", false)) && continue
@@ -530,21 +561,17 @@ function _set_topology_aware_voltage_start_values!(
             bus_to = String(get(branch, "bus_to", ""))
             map_from = string.(get(branch, "terminal_map_from", String[]))
             map_to = string.(get(branch, "terminal_map_to", String[]))
-            # A line within one bus is often a shunt: PowerIO's DSS writer turns
-            # a core shunt into a kilo-ohm line from each phase to earth. At
-            # full weight its equal-voltage row contradicts the supply of the
-            # phase and pulls the start toward zero, from where the solver can
-            # reach the low-voltage solution. At 1e2 the network equations (1e6)
-            # decide wherever they reach, and the row still outranks the prior
-            # (1) for a terminal supplied only through a jumper. A closed switch
-            # is an exact equality and keeps full weight.
-            within_bus = family == "line" && bus_from == bus_to
-            kind, weight = within_bus ? (:within_bus_line, 1.0e2) : (:galvanic, 1.0e6)
-            for k in 1:min(length(map_from), length(map_to))
+            jumper = trues(min(length(map_from), length(map_to)))
+            if family == "line" && bus_from == bus_to
+                s_base = bases === nothing ? 1.0 : _ac_power_base(bases, bus_from)
+                jumper .= _within_bus_jumper(
+                    branch, linecodes, scale((bus_from, "")), s_base, length(jumper))
+            end
+            for k in findall(jumper)
                 add_equation!([
                     (bus_from, map_from[k]) => 1.0,
                     (bus_to, map_to[k]) => -1.0,
-                ], 0.0, kind; weight)
+                ], 0.0, :galvanic)
             end
         end
     end
@@ -801,10 +828,7 @@ function _set_topology_aware_voltage_start_values!(
             sqrt(sum(abs2, values(terms))) * solution_scale,
             eps(Float64))
         residual = abs(lhs - rhs) / denominator
-        # The ends of a shunt written as a line are at different voltages, so
-        # that residual says nothing about the transport. It is reported by kind.
-        kind == :within_bus_line ||
-            (maximum_residual = max(maximum_residual, residual))
+        maximum_residual = max(maximum_residual, residual)
         label = string(kind)
         maximum_residual_by_kind[label] = max(
             get(maximum_residual_by_kind, label, 0.0), residual,

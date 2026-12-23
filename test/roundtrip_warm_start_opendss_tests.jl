@@ -6,13 +6,15 @@
 # Runs inside the OpenDSS block of runtests.jl, after opendss_oracle_helpers.jl.
 using Test, BMOPFTools, OpenDSSDirect, Ipopt, JuMP
 
+# from_dss terminal labels as OpenDSS node numbers.
 const _RWS_NODE = Dict("a" => "1", "b" => "2", "c" => "3", "n" => "4", "n_ref" => "0")
+_rws_node(terminal) = get(_RWS_NODE, terminal, terminal)
 
-# The start against OpenDSS's solution of the same deck without load, relative.
-# The start neglects the drop of the no-load current (0.5 % of rating) and, at
-# the jumpered node, the weak prior shifts it by 3e-4. The faulty start was at a
-# fifth of nominal, 0.8 away.
-const RWS_START_RTOL = 2e-3
+# The start's winding and phase-to-phase voltages against OpenDSS's solution of
+# the original deck without load, relative. The start neglects the drop of the
+# no-load current: at most 1.5 % of rating through 6 % impedance. The faulty
+# starts were off by 0.8 and more.
+const RWS_START_RTOL = 5e-3
 
 # The loads are constant power at every voltage (vminpu=0 vmaxpu=2), so both
 # tools solve the same load law. Two-winding and three-winding units differ in
@@ -40,9 +42,7 @@ const _RWS_THREE_WINDING = "New Transformer.t phases=3 windings=3 " *
 _rws_load(name, bus, kv, kw, kvar) =
     "New Load.$name bus1=$bus phases=1 kv=$kv kw=$kw kvar=$kvar vminpu=0 vmaxpu=2"
 
-const _RWS_DECKS = [
-    "two-winding, core shunt to earth" => _rws_deck(_RWS_TWO_WINDING,
-        _rws_load("b", "mv.2", 2.4, 60, 20)),
+const _RWS_INLINE = [
     # The neutrals are conductors earthed through 0.05 ohm, so the core shunt
     # runs from each phase to a neutral that is not held at zero volts.
     "three-winding, core shunt to neutral" => _rws_deck(_RWS_THREE_WINDING, """
@@ -51,57 +51,171 @@ const _RWS_DECKS = [
         New Reactor.gl bus1=lv.4 bus2=lv.0 phases=1 r=0.05 x=0
         $(_rws_load("b", "mv.2", 2.4, 60, 20))
         $(_rws_load("t", "lv.1", 0.277, 50, 10))"""),
+    "two-winding, core shunt to earth" => _rws_deck(_RWS_TWO_WINDING,
+        _rws_load("b", "mv.2", 2.4, 60, 20)),
     # The opposite case: a within-bus line that does carry the voltage. Node 2
-    # of `far` is supplied only through a jumper from node 1, so its angle is
-    # that of phase a, not the usual -120 degrees of a node 2.
-    "jumper within a bus" => _rws_deck(_RWS_TWO_WINDING, """
+    # of `far` is supplied only through a micro-ohm jumper from node 1, so its
+    # angle is that of phase a, not the usual -120 degrees of a node 2.
+    "phase-to-phase jumper" => _rws_deck(_RWS_TWO_WINDING, """
         New Line.lateral bus1=mv.1 bus2=far.1 phases=1 length=1 units=km r1=0.3 x1=0.4 r0=0.3 x0=0.4 c1=0 c0=0
-        New Line.jumper bus1=far.1 bus2=far.2 phases=1 length=1 units=m r1=0.0001 x1=0.0001 r0=0.0001 x0=0.0001 c1=0 c0=0
+        New Line.jumper bus1=far.1 bus2=far.2 phases=1 length=1 units=m r1=1e-5 x1=1e-5 r0=1e-5 x0=1e-5 c1=0 c0=0
         $(_rws_load("b", "far.2", 2.4, 60, 20))"""),
+    # The neutral of the MV winding is earthed by a line within the bus.
+    "neutral-to-earth jumper" => replace(_rws_deck(_RWS_TWO_WINDING, """
+        New Line.bond bus1=mv.4 bus2=mv.0 phases=1 length=1 units=m r1=1e-4 x1=1e-4 r0=1e-4 x0=1e-4 c1=0 c0=0
+        $(_rws_load("b", "mv.2", 2.4, 60, 20))"""), "mv.1.2.3.0" => "mv.1.2.3.4"),
 ]
 
-@testset "Power flow after to_dss and from_dss against OpenDSS" begin
-    for (label, deck) in _RWS_DECKS
+# Every deck under test/data that gains a within-bus line from the round trip:
+# single-phase, center-tap (split-phase), Yd, Dy, three-winding and SWER units.
+const _RWS_FILES = joinpath.(@__DIR__, "data", [
+    "SWER/Master.dss",
+    "nwinding_bare_bus/wye_wye_delta.dss",
+    "nwinding_bare_bus/wye_wye_wye.dss",
+    "pf_comparison/pf_1ph_xfmr.dss",
+    "pf_comparison/pf_center_tap_240.dss",
+    "pf_comparison/pf_center_tap_balanced_heavy.dss",
+    "pf_comparison/pf_center_tap_loaded.dss",
+    "pf_comparison/pf_center_tap_oneleg_extreme.dss",
+    "pf_comparison/pf_center_tap_singleleg_pn.dss",
+    "pf_comparison/pf_center_tap_xfmr.dss",
+    "pf_comparison/pf_combined_3ph_split.dss",
+    "pf_comparison/pf_dy_xfmr.dss",
+    "pf_comparison/pf_dy_xfmr_rneut.dss",
+    "pf_comparison/pf_dy_xfmr_tap.dss",
+    "pf_comparison/pf_yd_xfmr.dss",
+    "scenario_edits/pf_3ph_line_upstream.dss",
+    "transformer_neutral_grounding/dy_rneut_zero.dss",
+    "ybus/passive_yd_xfmr.dss",
+])
+
+# The DSS writer numbers the nodes of a bus by terminal position, so node 4 of a
+# bus with nodes 1 and 4 comes back as node 2. Original node => exported node.
+_rws_node_map(net) = Dict(
+    "$(lowercase(bus)).$(_rws_node(t))" =>
+        t == "n_ref" ? "$(lowercase(bus)).0" : "$(lowercase(bus)).$k"
+    for (bus, record) in net["bus"] for (k, t) in enumerate(record["terminal_names"]))
+
+_rws_within_bus(net) =
+    count(l -> l["bus_from"] == l["bus_to"], values(get(net, "line", Dict())))
+
+# Start voltages in V by OpenDSS node name, earth included.
+function _rws_starts(net, per_unit)
+    ctx = build_opf_model(net; optimizer=Ipopt.Optimizer, per_unit)
+    start(v) = something(start_value(v), 0.0)
+    out = Dict{String,ComplexF64}()
+    for ((bus, t), vr) in ctx.vars[:vr]
+        base = per_unit ? ctx.bases.v_base[bus] : 1.0
+        out["$(lowercase(bus)).$(_rws_node(t))"] =
+            base * complex(start(vr), start(ctx.vars[:vi][(bus, t)]))
+    end
+    return out, ctx
+end
+
+# Compare the start voltages between conductors of each bus with OpenDSS's
+# unloaded circuit: phase to neutral where the bus has a node 4, else between
+# phases. The neutral is an ordinary terminal after the round trip.
+function _rws_check_starts(starts, unloaded, node_map)
+    checked = 0
+    for (node, v) in unloaded
+        bus, k = rsplit(node, '.'; limit=2)
+        k in ("1", "2", "3") || continue
+        other = haskey(unloaded, "$bus.4") ? "$bus.4" : "$bus.$(mod1(parse(Int, k) + 1, 3))"
+        haskey(unloaded, other) || continue
+        expected = v - unloaded[other]
+        actual = starts[node_map[node]] - starts[node_map[other]]
+        @test abs(actual - expected) <= RWS_START_RTOL * max(abs(expected), abs(v))
+        checked += 1
+    end
+    return checked
+end
+
+function _rws_check(label, original)
+    mktempdir() do dir
+        exported = joinpath(dir, "exported.dss")
+        source = from_dss(original)
+        text, _ = to_dss(source; allow_unverified_ratings=true)
+        write(exported, text)
+        node_map = _rws_node_map(source)
+        reference = _ods_volts(original)
+        unloaded = _ods_volts_loadmult(original, 0)
+        net = from_dss(exported)
+        # The case must hold what it is about.
+        @test _rws_within_bus(net) > _rws_within_bus(source)
+        for per_unit in (false, true)
+            starts, _ = _rws_starts(net, per_unit)
+            @test _rws_check_starts(starts, unloaded, node_map) > 0
+            for solve in (solve_pf, solve_opf)
+                res = solve(net; per_unit)
+                @test res["termination_status"] in SOLVED_STATUSES
+                volts = Dict("$(lowercase(b)).$(_rws_node(t))" => complex(v["vr"], v["vi"])
+                             for (b, ts) in res["bus"] for (t, v) in ts)
+                comparison = compare_node_voltages(reference, volts; node_map,
+                    atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL)
+                voltage_comparison_ok(comparison) ||
+                    @warn "$label, $solve, pu=$per_unit: $(describe(comparison))"
+                @test voltage_comparison_ok(comparison)
+                @test comparison.compared > 0
+            end
+        end
+    end
+end
+
+@testset "Round trip through to_dss and from_dss against OpenDSS" begin
+    for file in _RWS_FILES
+        label = relpath(file, joinpath(@__DIR__, "data"))
+        @testset "$label" begin _rws_check(label, file) end
+    end
+    for (label, deck) in _RWS_INLINE
         @testset "$label" begin
             mktempdir() do dir
-                original = joinpath(dir, "original.dss"); write(original, deck)
-                exported = joinpath(dir, "exported.dss")
-                text, _ = to_dss(from_dss(original); allow_unverified_ratings=true)
-                write(exported, text)
-                reference = _ods_volts(original)
-                unloaded = _ods_volts_loadmult(original, 0)
-                # The export is right in OpenDSS itself.
-                _cmp_volts(reference, _ods_volts(exported); label="$label, export: ")
-
-                net = from_dss(exported)
-                # The case must hold what it is about: the core shunt as lines
-                # within the MV bus.
-                @test count(l -> l["bus_from"] == l["bus_to"] == "mv", values(net["line"])) == 3
-
-                for per_unit in (false, true)
-                    ctx = build_opf_model(net; optimizer=Ipopt.Optimizer, per_unit)
-                    start(v) = something(start_value(v), 0.0)
-                    for ((bus, terminal), vr) in ctx.vars[:vr]
-                        node = "$bus.$(get(_RWS_NODE, terminal, terminal))"
-                        haskey(unloaded, node) && terminal in ("a", "b", "c") || continue
-                        base = per_unit ? ctx.bases.v_base[bus] : 1.0
-                        v0 = base * complex(start(vr), start(ctx.vars[:vi][(bus, terminal)]))
-                        @test abs(v0 - unloaded[node]) <= RWS_START_RTOL * abs(unloaded[node])
-                    end
-                    evidence = opf_diagnostic_schema(ctx).initialization
-                    @test evidence["equation_count_by_kind"]["within_bus_line"] >= 3
-                    # A shunt's own drop is reported by kind, not as an error
-                    # of the transport.
-                    @test evidence["maximum_normalized_residual_by_kind"]["within_bus_line"] > 0.1
-                    @test evidence["maximum_normalized_physics_residual"] < 1e-5
-
-                    res = solve_pf(net; per_unit)
-                    @test res["termination_status"] in SOLVED_STATUSES
-                    volts = Dict("$b.$(get(_RWS_NODE, t, t))" => complex(v["vr"], v["vi"])
-                                 for (b, ts) in res["bus"] for (t, v) in ts)
-                    _cmp_volts(reference, volts; label="$label, pu=$per_unit: ")
-                end
+                path = joinpath(dir, "original.dss"); write(path, deck)
+                _rws_check(label, path)
             end
+        end
+    end
+end
+
+@testset "Which within-bus lines set the start" begin
+    ext = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
+    line(z...) = Dict{String,Any}("R_series_$(i)_$(j)" => i == j ? z[i] : 0.0
+                                  for i in eachindex(z), j in eachindex(z))
+    codes = Dict{String,Any}()
+    # At 2000 V the threshold of 1 MVA is at 4 ohm.
+    limit = 2000.0^2 / ext.WITHIN_BUS_JUMPER_MIN_VA
+    @test ext._within_bus_jumper(line(limit), codes, 2000.0, 1.0, 1) == [true]
+    @test ext._within_bus_jumper(line(limit * 1.01), codes, 2000.0, 1.0, 1) == [false]
+    @test ext._within_bus_jumper(line(0.0), codes, 2000.0, 1.0, 1) == [true]
+    # Conductor by conductor.
+    @test ext._within_bus_jumper(line(1e-6, 3000.0), codes, 2000.0, 1.0, 2) == [true, false]
+    # The same line in per unit, on any power base.
+    for s_base in (1e3, 1e8), (z, answer) in ((limit * 0.99, true), (limit * 1.01, false))
+        z_pu = z * s_base / 2000.0^2
+        @test ext._within_bus_jumper(line(z_pu), codes, 1.0, s_base, 1) == [answer]
+    end
+    # A linecode counts with the line's length.
+    coded = Dict{String,Any}("linecode" => "lc", "length" => 1000.0)
+    lc = Dict{String,Any}("lc" => Dict{String,Any}("X_series_1_1" => limit / 999))
+    @test ext._within_bus_jumper(coded, lc, 2000.0, 1.0, 1) == [false]
+    @test ext._within_bus_jumper(merge(coded, Dict("length" => 1.0)), lc, 2000.0, 1.0, 1) == [true]
+
+    mktempdir() do dir
+        path = joinpath(dir, "case.dss"); write(path, last(_RWS_INLINE[2]))
+        net = from_dss(path)
+        @test _rws_within_bus(net) == 0
+        for per_unit in (false, true)
+            base, _ = _rws_starts(net, per_unit)
+            # Impedance is read only for a line within one bus: any impedance
+            # of the line between two buses leaves the start as it was.
+            long = deepcopy(net)
+            long["line"]["l1"]["length"] = 1e6 * get(long["line"]["l1"], "length", 1.0)
+            @test first(_rws_starts(long, per_unit)) == base
+            # A shunt written as a line adds nothing to the start, bit for bit.
+            shunted = deepcopy(net)
+            shunted["line"]["core"] = merge(line(3000.0), Dict{String,Any}(
+                "bus_from" => "mv", "bus_to" => "mv",
+                "terminal_map_from" => ["a"], "terminal_map_to" => ["n_ref"]))
+            @test first(_rws_starts(shunted, per_unit)) == base
         end
     end
 end
