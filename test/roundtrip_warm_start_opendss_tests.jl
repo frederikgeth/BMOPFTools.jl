@@ -116,8 +116,8 @@ _rws_within_bus(net) =
 # Whether every neutral conductor is still labeled as one. The round trip renames
 # the neutral of a bus with fewer than three phases, and the start then takes it
 # for a phase: the windings of such a unit start off nominal (120 V legs at
-# 197 V). That limit remains, so the starts of
-# those decks are not checked; their solved voltages are.
+# 197 V). The starts of those decks are therefore not checked; their solved
+# voltages are.
 _rws_neutrals_kept(source, net) = all(source["bus"]) do (bus, record)
     !("n" in record["terminal_names"]) || "n" in net["bus"][bus]["terminal_names"]
 end

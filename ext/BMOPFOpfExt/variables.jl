@@ -453,7 +453,10 @@ DSS writer produces the latter: it turns a transformer core shunt into a line
 from each phase to the neutral or to earth. The test compares `v_nom²/|Z|` with
 [`WITHIN_BUS_JUMPER_MIN_VA`](@ref). `v_nom` and the line impedance are in the
 units of the model and `s_base` is the power base in VA (1 in SI), so the answer
-does not depend on the scaling. A conductor without impedance is a jumper.
+does not depend on the scaling. The nominal voltage of a single-phase bus whose
+neutral has lost its label is taken as phase to phase, √3 below the winding
+voltage, which makes the test three times stricter there. A conductor without
+impedance is a jumper.
 """
 function _within_bus_jumper(line, linecodes, v_nom::Float64, s_base::Float64, n::Int)
     R, X, nz = _line_z_matrix(line, linecodes)

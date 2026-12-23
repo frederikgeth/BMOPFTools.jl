@@ -782,8 +782,9 @@ canonical three-phase prior only chooses coordinates left free by source and
 topology equations, such as a floating delta common mode; it does not impose a
 balanced-bus claim.
 
-The start recognizes a neutral by its label or by a solid earth connection. A
-neutral with another label, earthed through a shunt, starts at a phase voltage.
+The start recognizes a neutral by its label, by a solid earth connection, or by
+a jumper to either. A neutral with another label that is earthed through a shunt,
+or through a line within the bus that is not a jumper, starts at a phase voltage.
 This happens after `to_dss` and `from_dss` on a bus with fewer than three
 phases, where the neutral comes back as terminal `b` or `c`: the windings of a
 single-phase unit then start at √3 times nominal, and the 120 V legs of a
