@@ -39,7 +39,14 @@ _profiler_lv(rows) = only(filter(r -> r["n_buses"] == 5, rows))
     @test c["n_windings_without_caps"] == 4
     ws[1]["i_max"] = 2.0; ws[1]["terminal_map"] = ["custom", "n"]
     net["bus"]["up"]["terminal_names"] = ["custom", "n"]
-    @test BMOPFTools._winding_limit_coverage(net, Finding[])["transformer_counts"]["unsupported"] >= 1
+    # Two terminals are one coil with any labels, as the builders read them.
+    c = BMOPFTools._winding_limit_coverage(net, Finding[])
+    @test c["transformer_counts"]["unsupported"] == 0
+    @test c["windings"][1]["limits"]["i_max"]["supported"]
+    # A longer map is read by label, so an unknown one is unsupported.
+    ws[1]["terminal_map"] = ["a", "b", "custom", "n"]
+    net["bus"]["up"]["terminal_names"] = ["a", "b", "custom", "n"]
+    @test BMOPFTools._winding_limit_coverage(net, Finding[])["transformer_counts"]["unsupported"] == 1
     ws[1] = nothing
     c = BMOPFTools._winding_limit_coverage(net, Finding[])
     @test c["windings"][2]["winding"] == 2 # malformed entries never renumber ports

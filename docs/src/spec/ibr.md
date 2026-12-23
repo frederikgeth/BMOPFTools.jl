@@ -30,7 +30,7 @@ fields, and a test checks the table against it.
 | `bus` | string | – | ✔ | Host bus ID $i$ |
 | `terminal_map` | string[] | – | ✔ | Terminals of the host bus; their meaning depends on `topology` (see [Topology and coils](@ref ibr-topology-coils)) |
 | `topology` | string | – | ✔ | `SINGLE_PHASE`, `THREE_LEG` or `FOUR_LEG` |
-| `prime_mover` | string | – | ✔ | `PV`, `BATTERY`, `GENERIC`, `STATCOM` or `DSTATCOM`; the OPF builder does not read it; validation checks it (`W.SPEC.INV_PRIME_MOVER`, `W.DOM.INV_PV_ABSORBS`) and augmentation fills missing bounds from it (see [STATCOMs](@ref ibr-statcom)) |
+| `prime_mover` | string | – | ✔ | `PV`, `BATTERY`, `GENERIC`, `STATCOM` or `DSTATCOM`; the OPF builder does not read it; validation checks it (`W.SPEC.INV_PRIME_MOVER`, `W.DOM.INV_PV_ABSORBS`, `W.DOM.IBR_DC_LINK_NO_CHARGE`) and augmentation fills missing bounds from it (see [STATCOMs](@ref ibr-statcom)) |
 | `s_max` | number[] | VA | ✔ | Apparent-power rating, one nonnegative entry per coil |
 | `p_min`, `p_max` | number[] | W | | Active-power bounds, one entry per coil; a negative value is absorption (a charging battery) |
 | `q_min`, `q_max` | number[] | var | | Reactive-power bounds, one entry per coil |
@@ -117,7 +117,7 @@ fields and behaviors are BMOPFTools only:
 | `i_max` absent | No current circle | – | – |
 | `FOUR_LEG` `i_max` without a neutral entry | The neutral conductor is not rated | `W.INT.IMAX_NO_NEUTRAL` | `finding_coverage_domain_tests.jl` |
 | `p_avail` absent under a `P_AVAILABLE` Volt-Watt law | The base is zero, so $P\le0$ | `E.INT.VOLT_WATT_BASE_MISSING` | `ibr_volt_watt_inputs_tests.jl` |
-| `p_dc_min` or `p_dc_max` absent with `dc_link_coupled` | The OPF reads it as zero; augmentation fills it first | – | – |
+| `p_dc_min` or `p_dc_max` absent with `dc_link_coupled` | The OPF reads it as zero; augmentation fills it first | `W.DOM.IBR_DC_LINK_NO_CHARGE` (a `BATTERY` without `p_dc_min` whose coils may absorb) | `ibr_dc_link_default_tests.jl` |
 | `control_profile` names no profile | No control law | `E.INT.UNKNOWN_CONTROL_PROFILE` | `runtests.jl` |
 | `cost` absent | No objective term | – | – |
 | `prime_mover = "PV"` with a negative `p_min` | Built as given | `W.DOM.INV_PV_ABSORBS` | `runtests.jl` |
@@ -137,6 +137,7 @@ profile are on [Control profiles](control-profile.md#Findings).
 | `W.DOM.ZERO_LIMIT` | W | Zero `s_max` or `i_max` entry |
 | `W.DOM.INV_BOUND_EXCEEDS_SMAX` | W | A P or Q bound larger than `s_max` |
 | `W.DOM.INV_PV_ABSORBS` | W | `PV` unit allowed to absorb active power |
+| `W.DOM.IBR_DC_LINK_NO_CHARGE` | W | Coupled `BATTERY` whose coils may absorb, with no `p_dc_min` |
 | `W.INT.IMAX_NO_NEUTRAL` | W | `FOUR_LEG` unit with no neutral current rating |
 | `W.RED.DUAL_THERMAL_LIMIT` | W | Both `i_max` and `s_max` declared |
 | `W.SPEC.INV_TOPOLOGY`, `W.SPEC.INV_PRIME_MOVER` | W | Value outside the allowed set |
@@ -409,7 +410,8 @@ voltage-source converter with no active-power source. It is an IBR with
 it is the same converter as any other grid-tied inverter. The OPF builder does
 not read the prime mover. Validation checks that it is one of the allowed
 values (`W.SPEC.INV_PRIME_MOVER`) and warns when a `PV` unit has a negative
-`p_min` (`W.DOM.INV_PV_ABSORBS`). Augmentation fills missing bounds from it:
+`p_min` (`W.DOM.INV_PV_ABSORBS`) or a coupled `BATTERY`
+whose coils may absorb has no `p_dc_min` (`W.DOM.IBR_DC_LINK_NO_CHARGE`). Augmentation fills missing bounds from it:
 an absent `p_min` becomes zero for `PV`, and $-$`p_max` for `BATTERY` when
 `p_max` is given. For a STATCOM:
 
@@ -439,9 +441,14 @@ still apply, so circulation needs boxes wide enough to allow it; augmentation
 opens them to $\mp\textcolor{red}{S^{\max}_{r,k}}$ for a coupled STATCOM.
 
 Augmentation fills absent bounds with $0/0$ for a STATCOM. For any other
-device the lower bound is zero and the upper bound is `p_avail`, else the sum
-of `p_max` when that is declared, else zero; the same coupling then lets a
-curtailable inverter redistribute its available power across the phases. With
+device the upper bound is `p_avail`, else the sum of `p_max` when that is
+declared, else zero, and the lower bound is zero except for a `BATTERY`. The
+coupling then lets a curtailable inverter redistribute its available power
+across the phases. For a `BATTERY`, whose absent `p_min` is filled first, the
+lower bound is the sum of `p_min` when that is negative, so it can charge; the
+[augmentation reference](@ref "STATCOMs and active power circulation")
+tabulates the cases. Without augmentation, a battery that leaves out `p_dc_min`
+can circulate power and cannot charge (`W.DOM.IBR_DC_LINK_NO_CHARGE`). With
 a `dc_bus`, the net power is balanced through DC KCL instead, and augmentation
 fills no DC-link bounds; see [DC networks](dc.md).
 

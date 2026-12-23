@@ -59,6 +59,7 @@ function _apply_ibr_augmentation!(net′::Dict{String,Any},
         prime_mover = get(inv, "prime_mover", nothing)
         is_statcom  = prime_mover in ("STATCOM", "DSTATCOM")
         dc_coupled  = get(inv, "dc_link_coupled", false) === true
+        p_min_declared = haskey(inv, "p_min")
 
         # ── STATCOM: shunt converter with no active source ───────────────────
         # Reactive-only (default): each phase's active power is clamped to zero.
@@ -117,7 +118,7 @@ function _apply_ibr_augmentation!(net′::Dict{String,Any},
                     "Q_min = -s_max per phase"))
             end
 
-            _apply_dc_link_bounds!(inv, inv_id, entries, is_statcom)
+            _apply_dc_link_bounds!(inv, inv_id, entries, is_statcom, n_phase, p_min_declared)
             continue
         end
 
@@ -174,7 +175,7 @@ function _apply_ibr_augmentation!(net′::Dict{String,Any},
         end
 
         # ── DC-link net active-power bounds (shared-DC-link converters) ──────
-        _apply_dc_link_bounds!(inv, inv_id, entries, is_statcom)
+        _apply_dc_link_bounds!(inv, inv_id, entries, is_statcom, n_phase, p_min_declared)
 
         # ── Q bounds (only when no PF control profile) ───────────────────────
         has_pf_profile = let cp_id = get(inv, "control_profile", nothing)
@@ -216,44 +217,82 @@ end
 # expressing the single DC link's power balance. The converter can then move
 # active power between phases (to balance an unbalanced feeder) while the net
 # stays inside [p_dc_min, p_dc_max]. Defaults (only filled when absent):
-#   • STATCOM  → 0/0      (no active source; pure circulation)
-#   • else     → 0/p_avail (curtailable PV-style source), else 0/Σ p_max.
+#   • STATCOM  → 0/0 (no active source; pure circulation)
+#   • lower    → for a BATTERY, its net charge limit (`_battery_dc_link_lower`).
+#                For every other device 0, even when p_min is negative: a coil
+#                has to absorb just to pass power to another phase, so p_min < 0
+#                does not say that the device can take net power.
+#   • upper    → p_avail (curtailable source), else Σ p_max, else 0
+# `p_min_declared` says whether the case stated `p_min` itself, as opposed to
+# this pass having filled it.
 function _apply_dc_link_bounds!(inv::Dict, inv_id, entries::Vector{TransformEntry},
-                                is_statcom::Bool)
+                                is_statcom::Bool, n_phase::Int,
+                                p_min_declared::Bool)
     get(inv, "dc_link_coupled", false) === true || return
     # When the converter attaches to a shared dc_bus, the active-power balance is
     # enforced on the DC node (DC KCL), not as a private per-IBR bound.
     haskey(inv, "dc_bus") && return
 
-    p_dc_min = haskey(inv, "p_dc_min")
-    p_dc_max = haskey(inv, "p_dc_max")
-    (p_dc_min && p_dc_max) && return     # respect explicit values
+    is_battery = get(inv, "prime_mover", nothing) == "BATTERY"
+    balance_rule = is_statcom ? "STATCOM_dc_link_balance" : "ibr_dc_link_balance"
 
-    lo, hi, rule = if is_statcom
-        0.0, 0.0, "STATCOM_dc_link_balance"
-    else
-        p_avail = get(inv, "p_avail", nothing)
-        hi = if p_avail isa Number
-            Float64(p_avail)
-        else
-            pm = get(inv, "p_max", nothing)
-            pm isa AbstractVector ? sum(Float64.(pm)) : 0.0
-        end
-        0.0, hi, "ibr_dc_link_balance"
-    end
-
-    if !p_dc_min
+    if !haskey(inv, "p_dc_min")            # respect explicit values
+        lo, rule, confidence, basis = is_battery ?
+            _battery_dc_link_lower(inv, n_phase, p_min_declared) :
+            (0.0, balance_rule, :standard, "no net absorption")
         inv["p_dc_min"] = lo
         push!(entries, TransformEntry(
-            :ibr, inv_id, "p_dc_min", nothing, lo, rule, :standard,
-            "DC-link net active-power lower bound Σ P_k ≥ $(lo) W"))
+            :ibr, inv_id, "p_dc_min", nothing, lo, rule, confidence,
+            "DC-link net active-power lower bound Σ P_k ≥ $(lo) W ($basis)"))
     end
-    if !p_dc_max
+    if !haskey(inv, "p_dc_max")
+        p_avail = get(inv, "p_avail", nothing)
+        from_avail = !is_statcom && p_avail isa Number
+        hi = is_statcom ? 0.0 :
+             from_avail ? Float64(p_avail) :
+             something(_dc_link_net_limit(inv, "p_max", n_phase), 0.0)
         inv["p_dc_max"] = hi
+        # The data model defines p_avail for PV; on a battery its meaning is a guess.
         push!(entries, TransformEntry(
-            :ibr, inv_id, "p_dc_max", nothing, hi, rule, :standard,
+            :ibr, inv_id, "p_dc_max", nothing, hi, balance_rule,
+            is_battery && from_avail ? :heuristic : :standard,
             "DC-link net active-power upper bound Σ P_k ≤ $(hi) W"))
     end
+end
+
+# Sum of a per-coil limit, or `nothing` when the field states none: absent,
+# empty (the OPF reads both as no limit), not a number, or a scalar on a device
+# with more than one coil. The OPF refuses a vector of the wrong length, so the
+# whole vector counts here.
+function _dc_link_net_limit(inv::Dict, field::String, n_phase::Int)
+    v = get(inv, field, nothing)
+    v isa Number && n_phase != 1 && return nothing
+    limits = _ibr_boundvec(v)
+    net = sum(limits; init = 0.0)
+    return isempty(limits) || isnan(net) ? nothing : net
+end
+
+# The default `p_dc_min` of a coupled battery, as (value, rule, confidence,
+# basis): the sum of its per-coil charge limits. A battery whose p_max is a
+# scalar still has no p_min here; its charge limit is then assumed equal to its
+# discharge limit, as the p_min default does for a vector.
+function _battery_dc_link_lower(inv::Dict, n_phase::Int, p_min_declared::Bool)
+    net = _dc_link_net_limit(inv, "p_min", n_phase)
+    if net !== nothing
+        confidence = p_min_declared ? :standard : :heuristic
+        return net < 0 ?
+            (net, "ibr_dc_link_sum_p_min", confidence, "sum of p_min") :
+            (0.0, "ibr_dc_link_balance", confidence, "p_min allows no net absorption")
+    end
+    # An unusable p_min is not replaced by an assumption about the charge limit.
+    p_min = get(inv, "p_min", nothing)
+    p_min === nothing || p_min == [] ||
+        return (0.0, "ibr_dc_link_balance", :heuristic, "p_min is not usable")
+    p_max = something(_dc_link_net_limit(inv, "p_max", n_phase), 0.0)
+    return p_max > 0 ?
+        (-p_max, "BATTERY_symmetric_charge", :heuristic,
+         "battery charge limit assumed equal to discharge limit") :
+        (0.0, "ibr_dc_link_balance", :heuristic, "the case states no charge limit")
 end
 
 # DC-network augmentation.
