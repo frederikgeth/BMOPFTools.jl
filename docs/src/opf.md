@@ -782,6 +782,15 @@ canonical three-phase prior only chooses coordinates left free by source and
 topology equations, such as a floating delta common mode; it does not impose a
 balanced-bus claim.
 
+The start recognizes a neutral by its label or by a solid earth connection. A
+neutral with another label, earthed through a shunt, starts at a phase voltage.
+This happens after `to_dss` and `from_dss` on a bus with fewer than three
+phases, where the neutral comes back as terminal `b` or `c`: the windings of a
+single-phase unit then start at √3 times nominal, and the 120 V legs of a
+center-tap unit at 197 V. The test suite compares the solved voltages of such
+round trips with OpenDSS; it does not establish that every network reaches the
+right solution from this start.
+
 Device currents are seeded so that the bilinear power rows start close to
 satisfied rather than at zero current. Constant-power load currents use their
 nominal power; generator currents use the midpoint of each finite P/Q box;
