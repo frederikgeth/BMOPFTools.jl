@@ -60,13 +60,22 @@ const _RWS_INLINE = [
         New Line.lateral bus1=mv.1 bus2=far.1 phases=1 length=1 units=km r1=0.3 x1=0.4 r0=0.3 x0=0.4 c1=0 c0=0
         New Line.jumper bus1=far.1 bus2=far.2 phases=1 length=1 units=m r1=1e-5 x1=1e-5 r0=1e-5 x0=1e-5 c1=0 c0=0
         $(_rws_load("b", "far.2", 2.4, 60, 20))"""),
+    # After the round trip the phase, b, is terminal a and the neutral is terminal
+    # b, where the start expects the angle that the phase has.
+    "single-phase unit on phase b" => _rws_deck(_RWS_TWO_WINDING, """
+        New Line.tee bus1=hv.2 bus2=h2.2 phases=1 length=1 units=km r1=0.3 x1=0.4 r0=0.3 x0=0.4 c1=0 c0=0
+        New Reactor.gh bus1=h2.4 bus2=h2.0 phases=1 r=0.05 x=0
+        New Reactor.gl bus1=lv.4 bus2=lv.0 phases=1 r=0.05 x=0
+        New Transformer.s phases=1 windings=2 buses=[h2.2.4 lv.2.4] conns=[wye wye] kvs=[7.2 0.277] kvas=[50 50] xhl=2 %imag=0.5 %noloadloss=0.2 ppm_antifloat=0
+        $(_rws_load("s", "lv.2.4", 0.277, 30, 7.5))"""),
     # The neutral of the MV winding is earthed by a line within the bus.
     "neutral-to-earth jumper" => replace(_rws_deck(_RWS_TWO_WINDING, """
         New Line.bond bus1=mv.4 bus2=mv.0 phases=1 length=1 units=m r1=1e-4 x1=1e-4 r0=1e-4 x0=1e-4 c1=0 c0=0
         $(_rws_load("b", "mv.2", 2.4, 60, 20))"""), "mv.1.2.3.0" => "mv.1.2.3.4"),
 ]
 
-# Every deck under test/data that gains a within-bus line from the round trip:
+# Every deck under test/data that gains a within-bus line from the round trip,
+# except SWER/Transformers.dss, an include file without a source:
 # single-phase, center-tap (split-phase), Yd, Dy, three-winding and SWER units.
 const _RWS_FILES = joinpath.(@__DIR__, "data", [
     "SWER/Master.dss",

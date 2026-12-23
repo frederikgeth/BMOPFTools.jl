@@ -792,9 +792,11 @@ a jumper to either. A neutral with another label that is earthed through a shunt
 or through a line within the bus that is not a jumper, starts at a phase voltage.
 This happens after `to_dss` and `from_dss` on a bus with fewer than three
 phases, where the neutral comes back as terminal `b` or `c`. The windings of a
-single-phase unit can then start at up to √3 times nominal; in the test decks the
-120 V legs of a center-tap unit start at 106 V to 197 V. The nominal voltage of
-such a bus can also be off by √3, and the 1 MVA limit then by a factor of three. The
+single-phase unit can then start between about half and √3 times nominal; in the
+test decks the 120 V legs of a center-tap unit start at 106 V to 197 V. On a unit
+connected to phase b, whose neutral is earthed through 1 Ω or 25 Ω, `solve_opf` can
+then return `LOCALLY_INFEASIBLE` for a feasible case. The nominal voltage of such a
+bus can also be off by √3, and the 1 MVA limit then by a factor of three. The
 test suite compares the solved voltages of such round trips with OpenDSS; it does
 not establish that every network reaches the right solution from this start.
 
