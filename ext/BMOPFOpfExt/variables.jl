@@ -434,15 +434,15 @@ function _set_level_aware_start_values!(vars, net, bus_terminals, grounded)
 end
 
 """
-Power (VA) that separates a jumper from a shunt among the lines whose two ends
-are on one bus. Connected across the nominal voltage `V` of the bus, a conductor
-of series impedance `Z` draws `V²/|Z|`: the load of a shunt, the short circuit
-of a jumper. The value lies between the two groups. A core shunt draws its no-load
-power, 83 kVA per phase for a 50 MVA unit at 0.5 %, twelve times less. One meter
-of small service conductor (about 1 mΩ) on a 230 V bus draws 53 MVA. At this
-threshold `|Z|` is 53 mΩ on a 230 V bus and 5.8 Ω on a 2.4 kV bus.
+Power (VA) that separates a connection from a load-like shunt in the voltage
+start. An impedance `Z` across the nominal voltage `V` of its bus draws
+`V²/|Z|`: the load of a shunt, the short circuit of a connection. The value
+lies between the two groups. A core shunt draws its no-load power, 83 kVA per
+phase for a 50 MVA unit at 0.5 %, twelve times less. One meter of small service
+conductor (about 1 mΩ) on a 230 V bus draws 53 MVA. At this threshold `|Z|` is
+53 mΩ on a 230 V bus and 5.8 Ω on a 2.4 kV bus.
 """
-const WITHIN_BUS_JUMPER_MIN_VA = 1.0e6
+const CONNECTION_MIN_VA = 1.0e6
 
 """
     _within_bus_jumper(line, linecodes, v_nom, s_base, n) -> Vector{Bool}
@@ -451,15 +451,34 @@ For the first `n` conductors of a line within one bus, whether each is a jumper,
 whose ends are at one voltage, rather than a shunt written as a line. PowerIO's
 DSS writer produces the latter: it turns a transformer core shunt into a line
 from each phase to the neutral or to earth. The test compares `v_nom²/|Z|` with
-[`WITHIN_BUS_JUMPER_MIN_VA`](@ref). `v_nom` and the line impedance are in the
+[`CONNECTION_MIN_VA`](@ref). `v_nom` and the line impedance are in the
 units of the model and `s_base` is the power base in VA (1 in SI), so the answer
 does not depend on the scaling. A conductor without impedance is a jumper.
 """
 function _within_bus_jumper(line, linecodes, v_nom::Float64, s_base::Float64, n::Int)
     R, X, nz = _line_z_matrix(line, linecodes)
     return [k > nz ||
-            v_nom^2 * s_base >= WITHIN_BUS_JUMPER_MIN_VA * hypot(R[k, k], X[k, k])
+            v_nom^2 * s_base >= CONNECTION_MIN_VA * hypot(R[k, k], X[k, k])
             for k in 1:n]
+end
+
+"""
+    _earthed_shunt_terminals(shunt, v_nom, s_base) -> Vector{String}
+
+The terminals a shunt connects to earth through an impedance small enough to
+hold them near zero volts: the admittance to earth, the row sum of the shunt
+matrix, draws at least [`CONNECTION_MIN_VA`](@ref) at `v_nom`. The units are
+those of [`_within_bus_jumper`](@ref). Only a mainly resistive admittance
+counts: a capacitor bank or a shunt reactor on an energized phase can draw as
+much, while a resistance that does is an earthing connection or a fault.
+"""
+function _earthed_shunt_terminals(shunt, v_nom::Float64, s_base::Float64)
+    terminals = string.(get(shunt, "terminal_map", String[]))
+    G = _pkm(shunt, "G_"); B = _pkm(shunt, "B_")
+    row(M, k) = M === nothing || k > size(M, 1) ? 0.0 : sum(@view M[k, :])
+    return [t for (k, t) in enumerate(terminals)
+            if abs(row(B, k)) <= row(G, k) &&
+               v_nom^2 * hypot(row(G, k), row(B, k)) * s_base >= CONNECTION_MIN_VA]
 end
 
 """
@@ -481,7 +500,9 @@ Source and grounding rows are strongest, ideal network equations are next, and
 a weak canonical prior resolves genuinely free common-mode coordinates. A line
 between two terminals of one bus counts as a conductor only if its impedance is
 that of a jumper (see [`_within_bus_jumper`](@ref)); otherwise it is a shunt
-written as a line and adds no equation. The
+written as a line and adds no equation. A terminal that a shunt earths through a
+small resistance (see [`_earthed_shunt_terminals`](@ref)) starts at zero volts;
+that equation ranks with the network equations. The
 prior is not a claim that every bus is balanced; it only selects a deterministic
 representative where topology and source data leave a gauge free.
 """
@@ -573,6 +594,20 @@ function _set_topology_aware_voltage_start_values!(
                     (bus_to, map_to[k]) => -1.0,
                 ], 0.0, :galvanic)
             end
+        end
+    end
+
+    # Terminals earthed through a small resistance, typically a neutral that has
+    # lost its label. The weight is that of the network equations. Parallel units
+    # of unequal ratio satisfy their winding equations only at zero winding
+    # voltage; a weaker earth would yield to that and lift the neutral to the
+    # phase voltage.
+    for (_, shunt) in sort!(collect(get(net, "shunt", Dict())); by=first)
+        shunt isa AbstractDict || continue
+        bus = String(get(shunt, "bus", ""))
+        s_base = bases === nothing ? 1.0 : _ac_power_base(bases, bus)
+        for t in _earthed_shunt_terminals(shunt, scale((bus, "")), s_base)
+            add_equation!([(bus, t) => 1.0], 0.0, :earthed_shunt)
         end
     end
 

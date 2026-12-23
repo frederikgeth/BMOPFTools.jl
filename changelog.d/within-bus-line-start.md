@@ -6,3 +6,8 @@
   `to_dss` and `from_dss` started with collapsed winding voltages, and `solve_pf`
   could return `LOCALLY_SOLVED` at a low-voltage solution or
   `LOCALLY_INFEASIBLE`.
+- The voltage start now holds a terminal at zero volts when a shunt earths it
+  through a small resistance (mainly resistive, at least 1 MVA at the bus's
+  nominal voltage). A neutral without a neutral label, as after that round trip,
+  used to start at a phase voltage. The start of other networks with an explicit
+  earthing shunt changes too.

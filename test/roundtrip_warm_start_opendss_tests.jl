@@ -16,6 +16,10 @@ _rws_node(terminal) = get(_RWS_NODE, terminal, terminal)
 # starts were off by 0.8 and more.
 const RWS_START_RTOL = 5e-3
 
+# The same against the loaded solution of the meshed deck: the
+# start splits the 5 % ratio mismatch and leaves out the drop under load. A collapsed start is off by 1.
+const RWS_MESH_START_RTOL = 0.05
+
 # The loads are constant power at every voltage (vminpu=0 vmaxpu=2), so both
 # tools solve the same load law. Two-winding and three-winding units differ in
 # how from_dss represents them: three single_phase units against one n_winding.
@@ -113,15 +117,6 @@ _rws_node_map(net) = Dict(
 _rws_within_bus(net) =
     count(l -> l["bus_from"] == l["bus_to"], values(get(net, "line", Dict())))
 
-# Whether every neutral conductor is still labeled as one. The round trip renames
-# the neutral of a bus with fewer than three phases, and the start then takes it
-# for a phase: the windings of such a unit start off nominal (120 V legs at
-# 197 V). That limit remains, so the starts of
-# those decks are not checked; their solved voltages are.
-_rws_neutrals_kept(source, net) = all(source["bus"]) do (bus, record)
-    !("n" in record["terminal_names"]) || "n" in net["bus"][bus]["terminal_names"]
-end
-
 # Start voltages in V by OpenDSS node name, earth included.
 function _rws_starts(net, per_unit)
     ctx = build_opf_model(net; optimizer=Ipopt.Optimizer, per_unit)
@@ -137,7 +132,8 @@ end
 
 # Compare the start voltages between conductors of each bus with OpenDSS's
 # unloaded circuit: phase to neutral where the bus has a node 4, else between
-# phases. The neutral is an ordinary terminal after the round trip.
+# phases. The round trip renames the neutral of a bus with fewer than three
+# phases, so after it the neutral is an ordinary terminal there.
 function _rws_check_starts(starts, unloaded, node_map)
     checked = 0
     for (node, v) in unloaded
@@ -172,9 +168,7 @@ function _rws_check(label, original)
         # The case must hold what it is about.
         @test _rws_within_bus(net) > _rws_within_bus(source)
         for per_unit in (false, true)
-            if _rws_neutrals_kept(source, net)
-                @test _rws_check_starts(_rws_starts(net, per_unit), unloaded, node_map) > 0
-            end
+            @test _rws_check_starts(_rws_starts(net, per_unit), unloaded, node_map) > 0
             for solve in (solve_pf, solve_opf)
                 res = solve(net; per_unit)
                 @test res["termination_status"] in SOLVED_STATUSES
@@ -212,7 +206,7 @@ end
                                   for i in eachindex(z), j in eachindex(z))
     codes = Dict{String,Any}()
     # At 2000 V the threshold of 1 MVA is at 4 ohm.
-    limit = 2000.0^2 / ext.WITHIN_BUS_JUMPER_MIN_VA
+    limit = 2000.0^2 / ext.CONNECTION_MIN_VA
     @test ext._within_bus_jumper(line(limit), codes, 2000.0, 1.0, 1) == [true]
     @test ext._within_bus_jumper(line(limit * 1.01), codes, 2000.0, 1.0, 1) == [false]
     # Far from the threshold: a micro-ohm jumper and a core shunt.
@@ -250,5 +244,50 @@ end
                 "terminal_map_from" => ["a"], "terminal_map_to" => ["n_ref"]))
             @test _rws_starts(shunted, per_unit) == base
         end
+    end
+end
+
+@testset "Which shunts hold a terminal at earth in the start" begin
+    ext = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
+    shunt(terminals; g=nothing, b=nothing) = Dict{String,Any}("terminal_map" => terminals,
+        ("G_$(i)_$(j)" => g[i, j] for i in axes(something(g, zeros(0, 0)), 1),
+                                      j in axes(something(g, zeros(0, 0)), 2))...,
+        ("B_$(i)_$(j)" => b[i, j] for i in axes(something(b, zeros(0, 0)), 1),
+                                      j in axes(something(b, zeros(0, 0)), 2))...)
+    earthed(sh; v=2000.0, s=1.0) = ext._earthed_shunt_terminals(sh, v, s)
+    one(y) = fill(y, 1, 1)
+    # At 2000 V the threshold of 1 MVA is at 0.25 S.
+    limit = ext.CONNECTION_MIN_VA / 2000.0^2
+    @test earthed(shunt(["b"]; g=one(limit * 1.01))) == ["b"]
+    @test isempty(earthed(shunt(["b"]; g=one(limit * 0.99))))
+    # A shunt reactor or a capacitor of that size can be on an energized phase.
+    @test isempty(earthed(shunt(["b"]; b=one(-2 * limit))))
+    @test isempty(earthed(shunt(["b"]; b=one(2 * limit))))
+    # A bond between two terminals has no admittance to earth.
+    bond = 1e3 * [1.0 -1.0; -1.0 1.0]
+    @test isempty(earthed(shunt(["a", "b"]; g=bond)))
+    @test earthed(shunt(["a", "b"]; g=bond + [0.0 0.0; 0.0 1.0])) == ["b"]
+    # The same shunt in per unit, on any power base.
+    for s_base in (1e3, 1e8), (y, answer) in ((limit * 1.01, ["b"]), (limit * 0.99, String[]))
+        @test earthed(shunt(["b"]; g=one(y * 2000.0^2 / s_base)); v=1.0, s=s_base) == answer
+    end
+
+    # Two parallel transformers whose ratios differ by 5 %: their ideal winding
+    # equations agree only at zero winding voltage. The earthed HV neutral must
+    # hold against them, or the start collapses and the power flow can reach a
+    # wrong solution.
+    path = joinpath(@__DIR__, "data", "opf_review_oracles", "pf_mesh_unequal_ratio.dss")
+    net = from_dss(path)
+    reference = _ods_volts(path)
+    for per_unit in (false, true)
+        start = _rws_starts(net, per_unit)
+        for bus in ("hv", "lv1", "lv2")
+            coil(v) = v["$bus.1"] - v["$bus.4"]
+            @test abs(coil(start) - coil(reference)) <= RWS_MESH_START_RTOL * abs(coil(reference))
+        end
+        res = solve_pf(net; per_unit)
+        @test res["termination_status"] in SOLVED_STATUSES
+        _cmp_volts(reference, Dict("$b.$(_rws_node(t))" => complex(v["vr"], v["vi"])
+            for (b, ts) in res["bus"] for (t, v) in ts); label="unequal ratios, pu=$per_unit: ")
     end
 end
