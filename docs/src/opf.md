@@ -774,10 +774,32 @@ even if the secondary labels it `1`. A center-tap transformer produces equal
 magnitude, anti-series legs (θ and θ+180°). Yd/Dy and general WYE/DELTA
 `n_winding` units propagate their connection phase shift, including
 `delta_roll`, through arbitrary transformer chains. Single-phase and open-delta
-regulators contribute their winding and shared-bushing relations. A weak
+regulators contribute their winding and shared-bushing relations.
+
+A line between two terminals of one bus can be a jumper, the only supply of a
+terminal, or a shunt written as a line, such as the transformer core shunt of a
+network exported by [`to_dss`](@ref) and read back. The start tells them apart by
+place and impedance. A line to earth, or between the two ends of a winding, cannot
+supply a terminal: it adds a relation only if it is a jumper, that is if `V²/|Z|`
+is at least 1 MVA at the bus's nominal voltage `V`. Every other line within a bus
+adds one, whatever its impedance. These relations are weighted by the admittance of
+the line and yield to the conductors and windings of the network. A weak
 canonical three-phase prior only chooses coordinates left free by source and
 topology equations, such as a floating delta common mode; it does not impose a
 balanced-bus claim.
+
+The start recognizes a neutral by its label, by a solid earth connection, or by
+a jumper to either. A neutral with another label that is earthed through a shunt,
+or through a line within the bus that is not a jumper, starts at a phase voltage.
+This happens after `to_dss` and `from_dss` on a bus with fewer than three
+phases, where the neutral comes back as terminal `b` or `c`. The windings of a
+single-phase unit can then start between about half and √3 times nominal; in the
+test decks the 120 V legs of a center-tap unit start at 106 V to 197 V. On a unit
+connected to phase b, whose neutral is earthed through 1 Ω or 25 Ω, `solve_opf` can
+then return `LOCALLY_INFEASIBLE` for a feasible case. The nominal voltage of such a
+bus can also be off by √3, and the 1 MVA limit then by a factor of three. The
+test suite compares the solved voltages of such round trips with OpenDSS; it does
+not establish that every network reaches the right solution from this start.
 
 Device currents are seeded so that the bilinear power rows start close to
 satisfied rather than at zero current. Constant-power load currents use their
