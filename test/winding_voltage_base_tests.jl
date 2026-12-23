@@ -135,8 +135,20 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
         net["transformer"]["single_phase"]["down"] = _wv_unit("l", ("a", "g"), 480, "d", ("a", "g"), 120)
         @test _wv_bases(net).v_base["d"] ≈ 120 rtol=RTOL_IDENTITY
         @test records(net) == [("single_phase", "t", 2, "l", "earthed_phase")]
-        # A source fixes the phase voltages, so there an impedance from one phase
-        # to earth is a load.
+        # In the zone of the source, a return conductor labeled as a phase: the
+        # coil a-b on the spur sees the phase voltage, not √3 of it. The return is
+        # the grounded neutral of the line, or an electrode at the spur.
+        spur_line(tf, tt) = _WV_D("x" => _WV_D("bus_from" => "s", "bus_to" => "w",
+            "terminal_map_from" => tf, "terminal_map_to" => tt))
+        for (line, shunts) in ((spur_line(["a", "n"], ["a", "b"]), _WV_D()),
+                               (spur_line(["a"], ["a"]), _WV_D("x" => shunt("w", ("b",), ((1.0,),)))))
+            net = _wv_net(_WV_D("single_phase" => _WV_D("t" => _wv_unit("w", ("a", "b"), ln, "l", ("a", "n"), 120)));
+                extra=_WV_D("w" => _wv_bus("a", "b")))
+            net["line"] = line; net["shunt"] = shunts
+            @test _wv_bases(net).v_base["l"] ≈ 120 rtol=RTOL_IDENTITY
+            @test records(net) == [("single_phase", "t", 1, "w", "earthed_phase")]
+        end
+        # On a conductor that a source feeds, an impedance to earth is a load.
         net = _wv_two("single_phase", ("a", "b"), ll, ("a", "n"), 230)
         net["shunt"] = _WV_D("leak" => shunt("s", ("a",), ((1e-9,),)))
         @test isempty(records(net))
@@ -160,6 +172,12 @@ _wv_bases(net) = BMOPFTools._compute_classic_bases(net, 1e6)
         bases = _wv_bases(net)
         @test bases.v_base["l"] == ln * (lv / ll)
         @test only(bases.v_base_assumptions)["reason"] == "unresolved_roles"
+        # Nor are r, s, t surely phases in a case that does not say so.
+        net = _wv_nw(_wv_winding("s", ("r", "s", "t"), ll, "DELTA"), _wv_winding("l", abcn, lv);
+            extra=_WV_D("s" => _wv_bus("r", "s", "t")), source_terminals=("r", "s", "t"))
+        delete!(net, "terminal_conventions")
+        @test _wv_bases(net).v_base["l"] == ln * (lv / ll)
+        @test only(_wv_bases(net).v_base_assumptions)["reason"] == "inferred_roles"
     end
 
     @testset "roles come from terminal_conventions" begin
