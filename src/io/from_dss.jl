@@ -1192,7 +1192,9 @@ returns remain distinct as perfectly grounded `"n_ref"` terminals; per-bus
 # Two-phase delta loads
 A load with `phases=2 conn=delta` has two coils on three conductors, which no
 BMOPF load configuration represents. It becomes two `SINGLE_PHASE` loads, `x` and
-`x__coil2`.
+`x__coil2`, reported by `I.PROV.DSS_OPEN_DELTA_SPLIT`. A coil connected outside
+the load's voltage band raises `W.PROV.DSS_COIL_OUTSIDE_VOLTAGE_BAND`. Two-phase
+delta generators and PVSystems raise `E.PROV.DSS_OPEN_DELTA_UNSUPPORTED`.
 
 # Disabled equipment
 An element the deck disables is left out, as OpenDSS leaves it out of its
@@ -1220,7 +1222,9 @@ Two views of the same list are recorded on the returned dict:
   message and failure diagnostics are unchanged. Reader diagnostics captured
   before emission are retained separately. For unresolved geometry,
   `err.cause.code == "BUILD.DIST.ELECTRICAL_INCOMPLETE"`. No partial or
-  substituted-impedance network is returned.
+  substituted-impedance network is returned. A two-phase delta load that repeats
+  a node fails with `err.cause.code == "EMIT.BMOPF.OPEN_DELTA_INVALID"`; with
+  PowerIO 0.12.7 and earlier this package raises that error itself.
 - `ArgumentError` if the DSS file does not exist.
 - `ErrorException` if PowerIO produces no output (parse failure or schema error).
 Other exceptions, including package audit/normalization errors, propagate
@@ -1268,7 +1272,9 @@ function from_dss(path::AbstractString;
     dn = _exclude_disabled_dss_equipment!(raw, dn, second_coils)
     # After the exclusion: a disabled load need not be a valid open delta, and
     # does not take the name of a second coil.
-    _split_dss_open_delta_loads!(raw, dn, second_coils)
+    _with_dss_conversion_evidence(
+        () -> _split_dss_open_delta_loads!(raw, dn, second_coils), abspath_dss, :emit,
+        module_.diagnostics; findings)
     net = _postprocess(raw, _DEFAULT_TERMINAL_ALIASES)
     _canonicalize_identifiers!(net)
     grounded_references = Dict(
@@ -1317,11 +1323,14 @@ function from_dss(path::AbstractString;
     net["_meta"]["powerio_source_mapping"] = source_mapping
     net["_meta"]["powerio_source_semantics"] = _powerio_source_semantics(
         dn; leadlag_records=leadlag_records, second_coils=second_coils)
+    _record_dss_open_deltas!(net, dn, second_coils)
     findings === nothing || append!(findings, powerio_findings(net))
     state_findings = _dss_equipment_state_findings(net)
     findings === nothing || append!(findings, state_findings)
-    for f in state_findings
-        @warn "from_dss: $(f.code): $(f.message)"
+    open_delta_findings = _dss_open_delta_findings(net)
+    findings === nothing || append!(findings, open_delta_findings)
+    for f in vcat(state_findings, open_delta_findings)
+        f.severity == INFO || @warn "from_dss: $(f.code): $(f.message)"
     end
 
     # Capture the system frequency PowerIO parsed from the DSS circuit

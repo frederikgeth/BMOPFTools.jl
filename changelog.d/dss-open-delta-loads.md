@@ -10,4 +10,13 @@
   stopped the import. The corrections and the source field ledger now cover both
   coils. Node voltages and load powers agree with OpenDSS for all eight load
   models, for the import and for the deck that `to_dss` writes, also with unequal
-  coil powers. Import a deck with such a load again to get the new form (#896).
+  coil powers, while the coils stay within the voltage band of the load. Import a
+  deck with such a load again to get the new form (#896).
+- `from_dss` and `analyze` report two-phase delta elements with three new Findings,
+  the same with every PowerIO release. `I.PROV.DSS_OPEN_DELTA_SPLIT` lists the
+  loads that were split. `W.PROV.DSS_COIL_OUTSIDE_VOLTAGE_BAND` names a coil that
+  OpenDSS solves with another law because its connection voltage is outside
+  `vminpu` to `vmaxpu`, as for a coil to ground with the default band.
+  `E.PROV.DSS_OPEN_DELTA_UNSUPPORTED` names a two-phase delta generator or
+  PVSystem, which imports in a form that `solve_pf` refuses. A two-phase delta load
+  that repeats a node is a `DSSConversionError` with every PowerIO release (#896).

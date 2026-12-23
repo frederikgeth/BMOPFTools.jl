@@ -7,12 +7,12 @@ using Test, BMOPFTools, Logging
 const _OPEN_DELTA_DECK =
     joinpath(@__DIR__, "data", "opendss_load_models", "open_delta.dss")
 
-function _import_open_delta(edits::Pair...; append="")
+function _import_open_delta(edits::Pair...; append="", findings=nothing)
     mktempdir() do dir
         path = joinpath(dir, "case.dss")
         write(path, replace(read(_OPEN_DELTA_DECK, String), edits...,
             "Set Tolerance" => append * "\nSet Tolerance"))
-        with_logger(() -> from_dss(path), NullLogger())
+        with_logger(() -> from_dss(path; findings), NullLogger())
     end
 end
 
@@ -118,13 +118,73 @@ end
     @test net["load"]["abc__coil2"]["terminal_map"] == ["b", "c"]
     @test length(net["load"]) == 6
 
-    # The package takes a command to follow an edit, and leaves this load out
-    # although PowerIO 0.12.8 keeps it: both coils go, not only the first.
+    # OpenDSS solves this deck with the load enabled. The import takes the
+    # command to come after the edit and leaves it out, a known deviation of the
+    # disabled-equipment pass. The two coils must share one fate either way.
     net = _import_open_delta(; append="Disable Load.abc\nEdit Load.abc enabled=yes")
-    @test Set(keys(net["load"])) == Set(["cab", "cab__coil2", "ab0", "ab0__coil2"])
+    @test haskey(net["load"], "abc") == haskey(net["load"], "abc__coil2")
+    @test_broken haskey(net["load"], "abc")
 
-    # A repeated node is refused, by PowerIO or by this package.
-    @test_throws Union{ArgumentError,BMOPFTools.DSSConversionError} _import_open_delta("lb.3.1.2 phases=2" => "lb.3.1.3 phases=2")
+    # A repeated node, and model 8 without coefficients, are refused in one way,
+    # by PowerIO or by this package.
+    for edit in ("lb.3.1.2 phases=2" => "lb.3.1.3 phases=2",
+                 "lb.3.1.2 phases=2" => "lb.3.1.2 model=8 phases=2")
+        findings = Finding[]
+        err = try
+            _import_open_delta(edit, "pf=0.8 model=1" => "pf=0.8"; findings); nothing
+        catch e
+            e
+        end
+        @test err isa DSSConversionError && err.stage === :emit
+        @test err.cause.code == "EMIT.BMOPF.OPEN_DELTA_INVALID"
+        @test occursin("load cab", err.cause.message)
+        @test count(f -> f.code == "EMIT.BMOPF.OPEN_DELTA_INVALID", findings) == 1
+    end
+end
+
+@testset "Findings about two-phase delta elements" begin
+    ours(findings) = [f for f in findings if startswith(f.code, r"[EWI]\.") &&
+                                              occursin(r"OPEN_DELTA|VOLTAGE_BAND", f.code)]
+    # The wide band of the fixture holds every coil.
+    findings = Finding[]
+    net = _import_open_delta(; findings)
+    f = only(ours(findings))
+    @test f.code == "I.PROV.DSS_OPEN_DELTA_SPLIT"
+    @test f.detail["split_loads"] == [Dict("load" => id, "coils" => [id, id * "__coil2"])
+                                      for id in ("abc", "cab", "ab0")]
+    # It survives a saved case and reaches `analyze`.
+    mktempdir() do dir
+        path = joinpath(dir, "case.json")
+        write_bmopf(net, path)
+        @test [f.code for f in ours(analyze(parse_bmopf(path)).findings)] == [f.code]
+    end
+    # PowerIO 0.12.8 reports the split in a sentence that names the load.
+    for f in filter(f -> f.code == "EMIT.BMOPF.OPEN_DELTA_LOAD", findings)
+        @test f.detail["elements"] == ["load ab0", "load abc", "load cab"]
+    end
+    @test BMOPFTools._powerio_message_element(
+        "load X has two adjacent coils. BMOPF single-phase loads X and X__coil2 preserve their order",
+        true) == (:load, "x")
+
+    # Generators and PVSystems are not split. Their single-phase and wye forms
+    # are valid and raise nothing.
+    append = """
+        New Generator.G bus1=lb.1.2.3 phases=2 conn=delta kv=0.4 kw=5
+        New PVSystem.pv bus1=lb.1.2 phases=2 conn=delta kv=0.4 kva=6 pmpp=5
+        New Generator.g1 bus1=lb.1.2 phases=1 conn=delta kv=0.4 kw=5
+        New Generator.g2 bus1=lb.1.2.4 phases=2 conn=wye kv=0.4 kw=5
+        New PVSystem.pv2 bus1=lb.1.2.4 phases=2 conn=wye kv=0.4 kva=6 pmpp=5"""
+    findings = Finding[]
+    net = _import_open_delta(; append, findings)
+    bad = filter(f -> f.code == "E.PROV.DSS_OPEN_DELTA_UNSUPPORTED", findings)
+    @test [(f.component_type, f.component_id) for f in bad] == [(:generator, "g"), (:ibr, "pv")]
+    @test all(f -> f.severity == ERROR, bad)
+
+    # A deck without two-phase delta elements has no record.
+    net = _import_open_delta((" phases=2 conn=delta" => " phases=1 conn=delta"),
+        ("lb.1.2.3" => "lb.1.2"), ("lb.3.1.2" => "lb.3.1"))
+    @test !haskey(net["_meta"], "opendss_open_delta")
+    @test isempty(ours(analyze(net).findings))
 end
 
 # The form PowerIO up to 0.12.7 writes, whichever PowerIO is installed.
@@ -174,7 +234,7 @@ end
         record(; terminals=["1", "2"], n=1, configuration="SINGLE_PHASE")))
     @test_throws ArgumentError split!(net, source("x"))
     net = Dict{String,Any}("load" => Dict{String,Any}("x" => merge(record(), Dict("gamma_p" => Any[]))))
-    @test_throws ArgumentError split!(net, source("x"))
+    @test_throws PowerIO.PowerIOError split!(net, source("x"))
     net = Dict{String,Any}("load" => Dict{String,Any}("x" => record(; terminals=["1", "2", "1"])))
-    @test_throws ArgumentError split!(net, source("x"; terminals=["1", "2", "1"]))
+    @test_throws PowerIO.PowerIOError split!(net, source("x"; terminals=["1", "2", "1"]))
 end

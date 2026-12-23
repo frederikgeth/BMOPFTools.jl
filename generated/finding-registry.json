@@ -1570,6 +1570,36 @@
       "knowledge_ids": []
     },
     {
+      "code": "I.PROV.DSS_OPEN_DELTA_SPLIT",
+      "severity": "INFO",
+      "namespace": "PROV",
+      "catalogue_section": "PROV",
+      "section_title": "provenance & conventions",
+      "meaning": "`from_dss` imported one or more two-phase delta loads (`phases=2 conn=delta`) as two single-phase loads each, one per coil, because BMOPF has no such connection. `detail[\"split_loads\"]` gives each OpenDSS load and the BMOPF loads that replace it. See [Load configuration](@ref dss-load-configuration).",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.PROV.DSS_COIL_OUTSIDE_VOLTAGE_BAND",
+      "severity": "WARNING",
+      "namespace": "PROV",
+      "catalogue_section": "PROV",
+      "section_title": "provenance & conventions",
+      "meaning": "A coil of a two-phase delta load is connected to a nominal voltage outside the band in which OpenDSS keeps the load on the law of its model: `vminpu` to `vmaxpu`, by default 0.95 to 1.05, and not below `vlowpu`. A coil to ground or neutral is at 0.577 of a phase-to-phase `kV`. The imported load keeps the law, so its power differs from OpenDSS. `detail[\"outside_voltage_band\"]` gives the ratio and band of each coil, and `detail[\"unassessed_voltage_band\"]` lists coils without a known nominal voltage. Check that the deck means this connection; if so, set the law you want on the imported load.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "E.PROV.DSS_OPEN_DELTA_UNSUPPORTED",
+      "severity": "ERROR",
+      "namespace": "PROV",
+      "catalogue_section": "PROV",
+      "section_title": "provenance & conventions",
+      "meaning": "An OpenDSS generator or PVSystem has `phases=2 conn=delta`. It has two coils on three conductors, which no BMOPF record holds, and `from_dss` does not split it: the record has two entries on three terminals, and `solve_pf` refuses it. Write the element as two single-phase elements in the deck.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
       "code": "E.PROV.NONRECIPROCAL",
       "severity": "ERROR",
       "namespace": "PROV",

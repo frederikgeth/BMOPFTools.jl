@@ -798,7 +798,7 @@ The last row is a known limitation that matters in practice:
 (see [the earth terminal](@ref earth-terminal)), so an imported deck with an
 earthed winding or source cannot be passed to `to_pmd` as is.
 
-### Load configuration
+### [Load configuration](@id dss-load-configuration)
 
 The spec distinguishes `SINGLE_PHASE` (any two nodes) from `WYE` (4-terminal
 midpoint return). 2-terminal loads are `SINGLE_PHASE`; PMD has no such
@@ -823,11 +823,20 @@ refused. The [ledger](@ref source-field-ledger) keeps the name of the OpenDSS
 load and lists a field as mapped only if both coils carry it. The voltage-threshold
 records under `_meta.powerio_source_semantics` name the two BMOPF loads instead.
 [`to_dss`](@ref) writes the two loads as two single-phase loads, not as one
-two-phase load. OpenDSS solves that deck to the same voltages and powers while
-the coil voltages stay between `vminpu` and `vmaxpu`.
+two-phase load. `I.PROV.DSS_OPEN_DELTA_SPLIT` lists the loads that were split.
+
+OpenDSS solves the exported deck to the same voltages and powers if every coil
+voltage lies within the load's [voltage band](@ref dss-load-models). A coil to
+ground or neutral does not with the default band. It sees the phase-to-neutral
+voltage, 0.577 of a phase-to-phase `kV`, and OpenDSS leaves the law of the model
+below `vminpu=0.95`. A model-1 coil then draws 0.34 of its rated power in
+OpenDSS and all of it in BMOPF. `from_dss` keeps the law of the model and
+reports such a coil with `W.PROV.DSS_COIL_OUTSIDE_VOLTAGE_BAND`. A model-2 load
+is a constant impedance at every voltage and is not affected.
 
 Two-phase delta generators and PVSystems are not split. They import with two
-entries on three terminals, which [`solve_pf`](@ref) refuses.
+entries on three terminals, which [`solve_pf`](@ref) refuses, and raise
+`E.PROV.DSS_OPEN_DELTA_UNSUPPORTED`.
 
 ### [Load models](@id dss-load-models)
 
@@ -854,8 +863,9 @@ in `_meta.powerio_intake_repairs`.
 
 The table holds within these limits:
 
-- **Voltage band.** Outside `vminpu` to `vmaxpu`, OpenDSS changes most of these
-  laws to constant impedance. The imported load does not. The thresholds are
+- **Voltage band.** OpenDSS leaves most of these laws outside `vminpu` to
+  `vmaxpu`. Between `vlowpu` and `vminpu` it interpolates the current, from that
+  of a constant impedance to that of the law. The imported load keeps the law. The thresholds are
   kept as a [behavior contract](@ref source-field-ledger), except for a load of
   model 2, 6 or 7 whose deck does not state them. OpenDSS then uses 0.95 and
   1.05, and the import has no record of it. Below `vlowpu` (0.5 by default)

@@ -421,9 +421,10 @@ testsets = [
   "Open-delta loads against OpenDSS through from_dss and to_dss",
   "Open-delta coils with unequal powers through to_dss",
   "a third coil is rejected for an open-delta load",
+  "Coils outside the voltage band are reported",
 ]
 question = "Do the two single-phase loads that from_dss writes for a two-phase delta OpenDSS load draw what OpenDSS draws, before and after to_dss?"
-observable = "complex node voltages, for load models 1 to 8 on one feeder with three two-phase delta loads (two node orders, and one with its third conductor on node 0), at source voltages 0.97 and 1.07 pu, from solve_pf on the imported case and from OpenDSS on the deck written by to_dss; the first test set also compares the total active and reactive power of each source load, within 6e-4 relative, and the second repeats the voltage comparison with unequal coil powers"
+observable = "complex node voltages, for load models 1 to 8 on one feeder with three two-phase delta loads (two node orders, and one with its third conductor on node 0), at source voltages 0.97 and 1.07 pu, from solve_pf on the imported case and from OpenDSS on the deck written by to_dss; the first test set also compares the total active and reactive power of each source load, within 6e-4 relative, and the second repeats the voltage comparison with unequal coil powers. The last test set compares the voltages of one load for nine connections and voltage bands, and requires agreement where the import reports no coil outside its band and disagreement where it reports one"
 unit = "V"
 threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
 atol = 0.01
@@ -441,7 +442,7 @@ controls = [
 alternative_detail = "Each alternative is solved with solve_pf and compared with the same OpenDSS voltages; the comparison fails. The exchanged and averaged powers also fail after to_dss."
 data_path = "One deck. OpenDSS reads it directly; BMOPFTools reads it with from_dss, solves it with solve_pf and writes it with to_dss."
 shared = "The deck. Each tool reads it and places the coils on its own."
-open_question = "Two-phase delta generators and PVSystems are not covered: they still import with two entries on three terminals."
+open_question = "A coil connected outside its voltage band, such as one to ground with the default band, does not draw what OpenDSS draws; the import reports it. Two-phase delta generators and PVSystems are not covered: they still import with two entries on three terminals."
 fixtures = ["test/data/opendss_load_models/open_delta.dss"]
 
 [[row]]

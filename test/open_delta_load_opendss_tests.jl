@@ -105,3 +105,51 @@ end
     res = solve_pf(closed; optimizer=Ipopt.Optimizer)
     @test _oracle_rejects(() -> _cmp_volts(volts, _imported_node_volts(res)))
 end
+
+# OpenDSS keeps a load on the law of its model only between Vminpu and Vmaxpu
+# (0.95 and 1.05 by default). A coil to ground or neutral sees 1/√3 of the
+# phase-to-phase kV and is outside that band; the import reports it. Where it
+# reports nothing, the case agrees with OpenDSS; where it reports a coil, the
+# case does not.
+@testset "Coils outside the voltage band are reported" begin
+    deck = joinpath(@__DIR__, "data", "opendss_load_models", "open_delta.dss")
+    outside(ids...) = collect(ids)
+    default = "Vminpu=0.1 Vmaxpu=2" => ""
+    for (bus, spelling, band, reported) in (
+            ("lb.1.2.3", "model=1", default, outside()),
+            ("lb.1.2", "model=1", default, outside("abc__coil2")),
+            ("lb.1.2.4", "model=1", default, outside("abc__coil2")),
+            ("lb.2.0.3", "model=1", default, outside("abc", "abc__coil2")),
+            ("lb.1.2", "model=5", default, outside("abc__coil2")),
+            ("lb.1.2", "model=2", default, outside()),
+            ("lb.1.2", "model=1", "Vminpu=0.1" => "Vminpu=0.6", outside("abc__coil2")),
+            ("lb.1.2", "model=1", "Vminpu=0.1" => "Vminpu=0.5", outside()),
+            ("lb.1.2", "model=1", "Vminpu=0.1" => "Vminpu=0.1 Vlowpu=0.6", outside("abc__coil2")))
+        @testset "$bus $spelling, $(band.second)" begin
+            mktempdir() do dir
+                path = joinpath(dir, "case.dss")
+                text = replace(read(deck, String), "pu=0.97" => "pu=1.0",
+                    r"New Load\.(cab|ab0) .*" => "")
+                @assert occursin(band.first, text)
+                write(path, replace(text, "lb.1.2.3 phases=2" => "$bus phases=2",
+                    "model=1 " => "$spelling ", band))
+                volts = _ods_volts(path)
+                findings = BMOPFTools.Finding[]
+                net = from_dss(path; findings)
+                res = solve_pf(net; optimizer=Ipopt.Optimizer)
+                found = filter(f -> f.code == "W.PROV.DSS_COIL_OUTSIDE_VOLTAGE_BAND", findings)
+                if isempty(reported)
+                    @test isempty(found)
+                    _cmp_volts(volts, _imported_node_volts(res); label="inside the band: ")
+                else
+                    detail = only(found).detail
+                    @test [c["load"] for c in detail["outside_voltage_band"]] == reported
+                    @test all(c -> isapprox(c["ratio"], 1 / sqrt(3); rtol=RTOL_IDENTITY),
+                              detail["outside_voltage_band"])
+                    @test isempty(detail["unassessed_voltage_band"])
+                    @test _oracle_rejects(() -> _cmp_volts(volts, _imported_node_volts(res)))
+                end
+            end
+        end
+    end
+end
