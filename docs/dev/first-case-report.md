@@ -1,13 +1,13 @@
 # BMOPF Network Summary: case_development_example
 
-**Generated:** 2026-12-22 23:48:00  
+**Generated:** 2026-12-23 00:09:14  
 **Findings:** 0 errors · 1 warnings · 12 info  
 **Convention:** LV_230V: 4-wire; 1 grounding point(s); series-only line model
 
 ---
 
 
-**Assessment coverage:** 2 assessed, 0 indeterminate, 1 skipped, 3 not applicable (of 6 tracked checks; not a validation score).
+**Assessment coverage:** 2 assessed, 0 indeterminate, 1 skipped, 4 not applicable (of 7 tracked checks; not a validation score).
 - structural schema: skipped for 1 of 1 document(s) — unsupported schema structural validation skipped (1)
 
 ## 1. Component Inventory
