@@ -19,7 +19,9 @@ function _powerio_audit_input(module_::PowerIO.PioModule{PowerIO.MulticonductorN
         throw(ArgumentError("source metadata audit requires a PowerIO 0.12 IR document"))
     document.value.type == "powerio.MulticonductorNetwork" ||
         throw(ArgumentError("source metadata audit requires a multiconductor network"))
-    return (module_ = module_, network = module_.value, data = document.value.data)
+    # The IR version is the release of the library that wrote it.
+    return (module_ = module_, network = module_.value, data = document.value.data,
+            release = VersionNumber(document.version))
 end
 
 # PowerIO 0.12 writes only the dsopt-schema BMOPF 0.2.0 proposal; this package
@@ -1182,8 +1184,8 @@ returns remain distinct as perfectly grounded `"n_ref"` terminals; per-bus
 An element the deck disables is left out, as OpenDSS leaves it out of its
 solution. The import warns, records the elements in
 `_meta["opendss_equipment_state"]`, and reports `W.PROV.DSS_DISABLED_EXCLUDED`.
-When the deck does not settle an element's state, the import assumes one and
-reports `W.PROV.DSS_STATE_UNCERTAIN`. See
+When the output of a PowerIO release before 0.12.8 does not settle an element's
+state, the import assumes one and reports `W.PROV.DSS_STATE_UNCERTAIN`. See
 [Disabled equipment](@ref disabled-equipment).
 
 # Conversion findings
