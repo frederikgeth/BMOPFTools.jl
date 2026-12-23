@@ -92,6 +92,11 @@ const _WV_LEVEL_CODES = ("E.VOLT.LEVEL_MISMATCH", "W.VOLT.XFMR_RATIO")
             net[family] = _WV_D("x" => record)
             @test first(_wv_levels(net))["bus_voltage_map"]["l"] ≈ 230 rtol=RTOL_IDENTITY
         end
+        for bus in ("typo", nothing)
+            net = _wv_nw(_wv_winding("s", ("a", "b"), ll), _wv_winding("l", ("a", "n"), 230))
+            net["shunt"] = _WV_D("x" => _WV_D("bus" => bus, "terminal_map" => ["a"], "G_1_1" => 1.0))
+            @test BMOPFTools._assign_nominal_voltages(net)["l"] ≈ 230 rtol=RTOL_IDENTITY
+        end
         for table in (nothing, _WV_D("r" => _WV_D("bus_from" => "l", "bus_to" => nothing)))
             net = _wv_nw(_wv_winding("s", ("a", "b"), ll), _wv_winding("l", ("a", "n"), 230))
             net["transformer"]["open_delta_regulator"] = table
@@ -110,6 +115,13 @@ const _WV_LEVEL_CODES = ("E.VOLT.LEVEL_MISMATCH", "W.VOLT.XFMR_RATIO")
             @test levels["bus_voltage_map"]["l"] ≈ 400 rtol=RTOL_IDENTITY
             @test _wv_bases(net).v_base["l"] ≈ 400 rtol=RTOL_IDENTITY
             @test "E.VOLT.LEVEL_MISMATCH" in _wv_codes(findings)
+        end
+        # Beside the two legs of a service, the unit across them is undecided and
+        # does not set the level, whatever its name.
+        for id in ("u0", "u9")
+            unit(pair, v) = _WV_D("windings" => Any[_wv_winding("s", ("a", "n"), ln), _wv_winding("l", pair, v)])
+            net = _wv_net(_WV_D("n_winding" => _WV_D("u1" => unit(("a", "n"), 120), "u2" => unit(("n", "b"), 120), id => unit(("a", "b"), 240))))
+            @test first(_wv_levels(net))["bus_voltage_map"]["l"] ≈ 120 rtol=RTOL_IDENTITY
         end
         # Two sources on one bus: the higher setpoint, whichever id it has.
         for ids in (("p", "q"), ("q", "p"))

@@ -186,16 +186,17 @@ function _build_voltage_adjacency(net::Dict{String,Any};
         push!(get!(adj, b, []), (a, etype, eid, 1.0/ratio))
     end
 
-    # A bus's transformer edges are ordered by subtype, winding and ratio, as the
+    # A bus's transformer edges are ordered by subtype, winding, whether the case
+    # decides the factors of the pair, and ratio, as the
     # per-unit bases order theirs (`_compute_classic_bases`), so renaming a unit
     # does not change which of two unequal units between the same two buses sets
     # a level. The id breaks exact ties.
-    ranked = Dict{String,Vector{Tuple{Tuple{Int,Int,Float64,String},Tuple{String,Symbol,String,Float64}}}}()
-    function add_xfmr!(a, b, order, winding, eid, ratio)
+    ranked = Dict{String,Vector{Tuple{Tuple{Int,Int,Bool,Float64,String},Tuple{String,Symbol,String,Float64}}}}()
+    function add_xfmr!(a, b, order, winding, eid, ratio; decided=true)
         a == b && return      # as in add_adj!
         for (from, to, r) in ((a, b, ratio), (b, a, 1.0 / ratio))
             push!(get!(() -> valtype(ranked)(), ranked, from),
-                  ((order, winding, -r, string(eid)), (to, :transformer, eid, r)))
+                  ((order, winding, !decided, -r, string(eid)), (to, :transformer, eid, r)))
         end
     end
 
@@ -243,7 +244,7 @@ function _build_voltage_adjacency(net::Dict{String,Any};
     for (id, t) in n_winding
         ws = _nw_windings(t)
         isempty(ws) && continue
-        factors = _winding_factors(context, "n_winding", t)
+        factors = _winding_factors(context, "n_winding", t; ws)
         isempty(ws[1].bus) && continue
         for j in 2:length(ws)
             (isempty(ws[j].bus) || ws[j].bus == ws[1].bus) && continue
@@ -253,7 +254,7 @@ function _build_voltage_adjacency(net::Dict{String,Any};
                 ws[k].connection == "DELTA" && length(ws[k].terminal_map) == 3 ?
                 ws[k].v_nom / sqrt(3.0) : ws[k].v_nom
             v1, vj = per_conductor(1), per_conductor(j)
-            add_xfmr!(ws[1].bus, ws[j].bus, order, j, id, v1 > 0 ? vj / v1 : 1.0)
+            add_xfmr!(ws[1].bus, ws[j].bus, order, j, id, v1 > 0 ? vj / v1 : 1.0; decided)
         end
     end
     for (bus, edges) in ranked
