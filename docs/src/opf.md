@@ -792,10 +792,11 @@ impedance, or through a reactor, still starts at a phase voltage.
 
 A shunt that large on a phase can be a load. The rule therefore leaves out every
 terminal that a line, a closed switch or a common bushing joins to a phase, which
-includes the earthed corner of a delta. The connection data do not separate one
-case: a two-terminal winding between phases `a` and `b` that nothing else joins
-looks like a phase and a neutral without a label. A resistive load of 1 MVA or
-more from `b` to earth is then taken for an earth.
+includes the earthed corner of a delta. The connection data do not settle one
+case, a two-terminal winding without a neutral label: its second terminal is
+either the neutral or another phase. Unless a conductor or another winding shows
+that it is a phase, a resistive load of 1 MVA or more from that terminal to earth
+is taken for an earth.
 
 Device currents are seeded so that the bilinear power rows start close to
 satisfied rather than at zero current. Constant-power load currents use their
