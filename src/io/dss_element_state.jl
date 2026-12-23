@@ -3,14 +3,18 @@
 # Leave disabled OpenDSS equipment out of an import.
 #
 # OpenDSS solves a circuit as if a disabled element were not in the deck.
-# PowerIO 0.12 resolves the state of lines, voltage sources and storage itself. For the
-# classes below it emits a disabled element like an active one and only keeps the
-# evidence: the `enabled` property among the element's source-only fields, and
-# `enable`/`disable` commands in the command list. This file works out the state
-# from that evidence and removes the records of disabled elements.
+# PowerIO resolves the state of lines, voltage sources and storage itself. What it
+# does for the classes below depends on its release:
 #
-# The evidence does not hold the order of a property edit and a command, so the
-# state is sometimes an assumption; those cases are recorded and warned about.
+# - From 0.12.8 it resolves their state too, in deck order. It writes no record
+#   for a disabled element and keeps its source text among the untyped objects.
+#   This file reads the excluded elements from there.
+# - Before 0.12.8 it emits a disabled element like an active one and only keeps
+#   the evidence: the `enabled` property among the element's source-only fields,
+#   and `enable`/`disable` commands in the command list. This file works out the
+#   state from that evidence and removes the records of disabled elements. The
+#   evidence does not hold the order of a property edit and a command, so the
+#   state is sometimes an assumption; those cases are recorded and warned about.
 
 # OpenDSS reads a yes/no value by its first letter: `y` and `t` mean yes, and
 # anything else, `1` and `on` included, means no.
@@ -168,6 +172,97 @@ function _dss_describes(item, record)
                                item.g[1][1] == get(record, "G_1_1", 0.0)))
 end
 
+# First PowerIO release that leaves out disabled elements of every class in
+# `_DSS_CLASS_FAMILY` itself (eigenergy/powerio#1066).
+const _DSS_STATE_RESOLVED_RELEASE = v"0.12.8"
+_dss_state_resolved(dn) = dn.release >= _DSS_STATE_RESOLVED_RELEASE
+
+const _DSS_CLASS_FAMILY = Dict("load" => "load", "generator" => "generator", "pvsystem" => "ibr",
+    "capacitor" => "shunt", "reactor" => "shunt", "transformer" => "transformer")
+
+# The disabled elements PowerIO left out, as `(class, name, props)`. PowerIO ends
+# the properties of each with an `enabled=no` of its own, whatever the deck states.
+function _dss_retained_disabled(dn)
+    out = NamedTuple[]
+    for object in get(dn.data, :untyped, [])
+        class = lowercase(string(object.class))
+        haskey(_DSS_CLASS_FAMILY, class) && !isempty(object.props) || continue
+        # A positional value PowerIO could not name has the name `nothing`.
+        props = [(name === nothing ? "" : lowercase(string(name)), string(value))
+                 for (name, value) in object.props]
+        last(props) == ("enabled", "no") || continue
+        push!(out, (class=class, name=lowercase(string(object.name)), props=props))
+    end
+    return out
+end
+
+"""
+    _dss_stated_ports(props) -> Vector{Tuple{String,Vector{String}}}
+
+The `(bus, nodes)` of every end an element's `bus`, `bus1`, `bus2` and `buses`
+properties state, lower case and without node 0. The last assignment to an end
+counts, and an empty one states no bus. OpenDSS connects phase `k` to node `k`
+where no node is written.
+"""
+function _dss_stated_ports(props)
+    ends = Dict{Int,String}(); winding = 1; phases = 3
+    for (name, value) in props
+        if name == "phases"
+            phases = something(tryparse(Int, strip(value)), phases)
+        elseif name == "wdg"
+            winding = something(tryparse(Int, strip(value)), winding)
+        elseif name == "bus"
+            ends[winding] = value
+        elseif name in ("bus1", "bus2")
+            ends[name == "bus1" ? 1 : 2] = value
+        elseif name == "buses"
+            for (k, bus) in enumerate(split(value, r"[\s,\[\](){}\"']+"; keepempty=false))
+                ends[k] = bus
+            end
+        end
+    end
+    return map(sort!([k for (k, bus) in ends if !isempty(strip(bus))])) do k
+        bus, stated... = split(lowercase(strip(ends[k])), ".")
+        nodes = String[string(something(tryparse(Int, node), node)) for node in stated]
+        append!(nodes, string.(length(nodes)+1:phases))
+        (String(bus), unique!(filter!(!=("0"), nodes)))
+    end
+end
+
+# Record the elements PowerIO left out in the form
+# `_exclude_disabled_dss_equipment!` documents. The network has none of their
+# records, so `records` names where an enabled element would be: the family and
+# the name, without the subtype of a transformer. A capacitor or reactor whose
+# second end is not node 0 of its own bus is no shunt and has none.
+function _record_retained_disabled!(net, dn)
+    elements = _dss_retained_disabled(dn)
+    isempty(elements) && return nothing
+    buses = Dict(lowercase(k) => bus for (k, bus) in get(net, "bus", Dict{String,Any}()))
+    removed_buses = Set{String}(); removed_terminals = Set{String}()
+    excluded = map(elements) do e
+        ports = _dss_stated_ports(e.props)
+        for (name, nodes) in ports
+            if haskey(buses, name)
+                union!(removed_terminals, ("$name.$t" for t in nodes
+                    if !(t in string.(get(buses[name], "terminal_names", [])))))
+            else
+                push!(removed_buses, name)
+            end
+        end
+        family = _DSS_CLASS_FAMILY[e.class]
+        series = family == "shunt" && length(ports) > 1 &&
+            (ports[1][1] != ports[2][1] || !isempty(ports[2][2]))
+        Dict{String,Any}("class" => e.class, "name" => e.name,
+            "evidence" => "state resolved by PowerIO",
+            "records" => series ? String[] : ["$family.$(e.name)"])
+    end
+    get!(net, "_meta", Dict{String,Any}())["opendss_equipment_state"] = Dict{String,Any}(
+        "excluded" => excluded, "uncertain" => Dict{String,Any}[],
+        "removed_buses" => sort!(collect(removed_buses)),
+        "removed_terminals" => sort!(collect(removed_terminals)))
+    return nothing
+end
+
 """
     _exclude_disabled_dss_equipment!(net, dn) -> dn
 
@@ -180,17 +275,24 @@ made.
 `net["_meta"]["opendss_equipment_state"]` then holds:
 
 - `excluded`: class, name, evidence, and the removed `records` of each
-  disabled element;
+  disabled element (from PowerIO 0.12.8, the family and name it would have had);
 - `uncertain`: elements whose state had to be assumed (see
   [`_dss_element_state`](@ref)), or whose record PowerIO overwrote with that of
   another element of the same name;
 - `removed_buses` and `removed_terminals` (`bus.node`).
 
 The entry is absent when every element is enabled beyond doubt.
+
+From PowerIO 0.12.8 neither input holds a disabled element, and only this entry is
+made.
 """
 function _exclude_disabled_dss_equipment!(net::Dict{String,Any}, dn)
     commands = _dss_state_commands(dn)
     elements = _dss_stateful_elements(dn)
+    if _dss_state_resolved(dn)
+        _record_retained_disabled!(net, dn)
+        return dn
+    end
     excluded = Dict{String,Any}[]; uncertain = Dict{String,Any}[]
     label(e) = Dict{String,Any}("class" => e.class, "name" => e.name)
     doubt!(e, enabled, reason) = push!(uncertain, merge(label(e),
@@ -310,17 +412,18 @@ end
 
 _dss_scope(e) = _powerio_scope(_DSS_STATE_COLLECTIONS[e.collection], e.name)
 
-# Ledger scopes of the elements whose `enabled` property this package reads.
-_dss_enabled_scopes(dn) = String[_dss_scope(e) for e in _dss_stateful_elements(dn)
-                                 if _powerio_extra(e.item, "enabled") !== nothing]
+# Ledger scopes of the elements whose `enabled` property decided their presence.
+# From PowerIO 0.12.8 only the elements left out still show the property.
+_dss_enabled_scopes(dn) = _dss_state_resolved(dn) ?
+    String[_powerio_scope(_DSS_CLASS_FAMILY[e.class], e.name) for e in _dss_retained_disabled(dn)] :
+    String[_dss_scope(e) for e in _dss_stateful_elements(dn)
+           if _powerio_extra(e.item, "enabled") !== nothing]
 
 # Ledger scopes that belong to excluded elements only; `dn` holds the enabled ones.
 function _dss_excluded_scopes(net, dn)
     state = get(get(net, "_meta", Dict()), "opendss_equipment_state", nothing)
     state === nothing && return Set{String}()
-    kind = Dict("load" => "load", "generator" => "generator", "pvsystem" => "ibr",
-                "capacitor" => "shunt", "reactor" => "shunt", "transformer" => "transformer")
-    return setdiff(Set(_powerio_scope(kind[e["class"]], e["name"]) for e in state["excluded"]),
+    return setdiff(Set(_powerio_scope(_DSS_CLASS_FAMILY[e["class"]], e["name"]) for e in state["excluded"]),
                    Set(_dss_scope(e) for e in _dss_stateful_elements(dn)))
 end
 
@@ -344,9 +447,9 @@ function _dss_equipment_state_findings(net::Dict{String,Any})
     isempty(excluded) || push!(out, Finding(WARNING, "W.PROV.DSS_DISABLED_EXCLUDED",
         :provenance, :network, nothing,
         "$(length(excluded)) OpenDSS element(s) are disabled in the deck and were left out of " *
-        "the network, as OpenDSS leaves them out of its solution: $(listed(named.(excluded))). An element " *
-        "defined with `like=` a disabled one can be left out by mistake; if one " *
-        "is listed here, state `enabled=yes` on it.",
+        "the network, as OpenDSS leaves them out of its solution: $(listed(named.(excluded))). Before " *
+        "PowerIO 0.12.8, an element defined with `like=` a disabled one can be left out by " *
+        "mistake; if one is listed here, state `enabled=yes` on it.",
         Dict{String,Any}("excluded" => excluded, "removed_buses" => record["removed_buses"],
                          "removed_terminals" => record["removed_terminals"])))
     uncertain = record["uncertain"]
