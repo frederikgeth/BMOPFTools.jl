@@ -13,7 +13,7 @@ _rws_node(terminal) = get(_RWS_NODE, terminal, terminal)
 # The start's winding and phase-to-phase voltages against OpenDSS's solution of
 # the original deck without load, relative. The start neglects the drop of the
 # no-load current: at most 1.5 % of rating through 6 % impedance. The faulty
-# starts were off by 0.8 and more.
+# starts were off by 0.2 and more.
 const RWS_START_RTOL = 5e-3
 
 # The loads are constant power at every voltage (vminpu=0 vmaxpu=2), so both
