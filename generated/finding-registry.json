@@ -3148,7 +3148,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "A voltage magnitude is within 1 % of its bound — the constraint is near-active (binding at the tolerance level).",
+      "meaning": "A voltage magnitude is within `solution.active_fraction` (default 1 %) of its bound — the constraint is near-active (binding at the tolerance level).",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3188,7 +3188,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "The same current or apparent-power quantity is within 1 % of its limit — the thermal limit is near-active.",
+      "meaning": "The same current or apparent-power quantity is within `solution.active_fraction` (default 1 %) of its limit — the thermal limit is near-active.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3208,7 +3208,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "Generator dispatch is within 1 % of a bound — the bound is near-active.",
+      "meaning": "Generator dispatch is within `solution.active_fraction` (default 1 %) of a bound — the bound is near-active.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3228,7 +3228,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "An IBR dispatch is within 1 % of a P bound — the bound is near-active.",
+      "meaning": "An IBR dispatch is within `solution.active_fraction` (default 1 %) of a P bound — the bound is near-active.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3248,7 +3248,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "An IBR's supplied `qg` is within 1 % of a declared reactive-power bound without violating it at the power-bound tolerance. Evidence records output identity, value and bounds in var.",
+      "meaning": "An IBR's supplied `qg` is within `solution.active_fraction` (default 1 %) of a declared reactive-power bound without violating it at the power-bound tolerance. Evidence records output identity, value and bounds in var.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3298,7 +3298,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "For a `constant_power` load, solved `pd`/`qd` differs from `p_nom`/`q_nom` by more than 1 W / 1 var — the bilinear constant-power constraint has a non-trivial residual; the solver may not have converged tightly. Not emitted for voltage-dependent models (where `pd ≠ p_nom` is expected).",
+      "meaning": "For a `constant_power` load, solved `pd`/`qd` differs from `p_nom`/`q_nom` by more than `solution.load_residual_abs` (default 1 W / 1 var) — the bilinear constant-power constraint has a non-trivial residual; the solver may not have converged tightly. Not emitted for voltage-dependent models (where `pd ≠ p_nom` is expected).",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3308,7 +3308,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "For a voltage-dependent load, the realized `pd`/`qd` is inconsistent with what the load model predicts at the solved terminal voltage by more than 1 W / 1 var. Indicates the load model constraint was not satisfied — a solver convergence or result extraction issue.",
+      "meaning": "For a voltage-dependent load, the realized `pd`/`qd` is inconsistent with what the load model predicts at the solved terminal voltage by more than `solution.load_residual_abs` (default 1 W / 1 var). Indicates the load model constraint was not satisfied — a solver convergence or result extraction issue.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3328,7 +3328,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "Network-wide active power balance error (generation minus load minus losses) exceeds the tolerance the larger of `power_balance_rtol` times the total load and `power_balance_abs` (by default 1 % of total load or 1 W) — a significant mismatch that may indicate a lossy model, a missing component, or a result extraction issue.",
+      "meaning": "Network-wide power balance error exceeds the tolerance, for active power (generation minus load, shunt absorption and losses) or reactive power (the same, plus capacitor output). The tolerance is the larger of `power_balance_rtol` times the total load and `power_balance_abs` (by default 1 % or 1 W / 1 var); for reactive power the total generation replaces the load where it is larger. A significant mismatch that may indicate a lossy model, a missing component, or a result extraction issue.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3368,7 +3368,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "Line losses exceed `solution.loss_fraction_max` (default 20 %) of total load — unusually high; may indicate a high-impedance feeder, a model issue, or an extreme operating point.",
+      "meaning": "Total losses (lines, transformers and DC branches) exceed `solution.loss_fraction_max` (default 20 %) of total load — unusually high; may indicate a high-impedance feeder, a model issue, or an extreme operating point.",
       "contract_id": null,
       "knowledge_ids": []
     },

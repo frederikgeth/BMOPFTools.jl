@@ -94,8 +94,8 @@ limits; the next section covers it.
 The two feeders start at 50 kW and 10 kW. The OPF moves 20 kW across the SOP
 (`vA.pg = +20 kW`, `vB.pg = −20 kW`), so both feeders carry 30 kW. That matches,
 to solver tolerance, the analytic loss-optimal split `(P_a − P_b)/2` for two
-feeders of equal resistance: equalizing the currents minimizes `Σ I²R`. Removing
-the SOP shows what it was worth:
+feeders of equal resistance and a lossless station: equalizing the currents
+minimizes `Σ I²R`. Removing the SOP shows what it was worth:
 
 ```@example mvdc
 radial = sop_case()
@@ -107,7 +107,15 @@ println("radial p_loss : ", round(res_radial["losses"]["p_loss"], digits=0), " W
 reduction = 1 - res["losses"]["p_loss"] / res_radial["losses"]["p_loss"]
 println("loss reduction: ", round(100 * reduction, digits=1), " %")
 @assert solved(res_radial) && reduction > 0  # hide
+@assert 950 < res_radial["losses"]["p_loss"] - res["losses"]["p_loss"] < 990  # W, "about 0.97 kW" below  # hide
 ```
+
+The converters here have no losses: the DC bus balances their powers exactly. In
+a real station the converter loss grows with the transfer, while the feeder loss
+saved per extra kilowatt falls to zero at the equal-current point, so the
+loss-optimal transfer is below `(P_a − P_b)/2`. For scale, a loss of 2 % of the
+20 kW transfer in each converter would be 0.8 kW, against the 0.97 kW
+or so of feeder loss saved here.
 
 The losses fall by the printed fraction with no change to the loads served. The
 20 kW transfer is the decision the OPF makes, not an output of a load-flow run on

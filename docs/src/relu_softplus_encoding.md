@@ -216,9 +216,9 @@ z & z \ge \Delta.
 
 This is the quadratic Bézier corner of Mhanna et al. [1, §II-C.2], with control
 points at ``\bar x \pm \Delta``, and the box-kernel member of §2.2. It is also
-the Moreau envelope of the hinge,
-``\min_s \bigl(\max(0,s) + (z+\Delta-s)^2/(4\Delta)\bigr)``, which is why it is
-convex and lies above the hinge. Its derivatives are
+the Moreau envelope of the shifted hinge ``\max(0, z+\Delta)``,
+``\min_s \bigl(\max(0,s) + (z+\Delta-s)^2/(4\Delta)\bigr)``. It is convex, lies
+below that shifted hinge, and lies above the hinge itself (§2.2). Its derivatives are
 ``\operatorname{clamp}\bigl((z+\Delta)/(2\Delta), 0, 1\bigr)`` and
 ``1/(2\Delta)`` inside the band, zero outside: the curve is ``C^1``, and its
 second derivative is a step of height ``1/(2\Delta)`` instead of a smooth bump.
@@ -433,7 +433,7 @@ the solver status is kept.
 Custom [`opf_piecewise_linear_expression`](@ref) curves have no hull encoding
 and are refused under it rather than silently smoothed.
 
-## [2.4. The exact law: complementarity pairs](@id droop-complementarity)
+## [2.6. The exact law: complementarity pairs](@id droop-complementarity)
 
 `droop_encoding = :complementarity` keeps every kink. Each distinct knot
 ``\bar x`` of a curve becomes a hinge variable ``t \ge 0`` tied to its scaled
