@@ -64,7 +64,7 @@ function _check_transformer_voltage_bases(
     _scaling_policy_error(component,
         "voltage-base ratio $actual_ratio between $(repr(from_bus)) and " *
         "$(repr(to_bus)) does not match $base_ratio, $rule; with $vf V at " *
-        "$(repr(from_bus)), the base at $(repr(to_bus)) must be $(vf * base_ratio) V")
+        "$(repr(from_bus)), this unit accepts $(vf * base_ratio) V at $(repr(to_bus))")
 end
 
 # `transformer_ratios=false` skips only the turns-ratio check across isolating

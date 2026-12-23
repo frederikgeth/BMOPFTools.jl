@@ -351,7 +351,8 @@ compares the modes.
    `tap_ratio`, never a nameplate voltage pair.
 2. The zone containing the first voltage source takes that source's largest
    phase voltage magnitude as its base. "First" is the first in the order
-   of the source ids; to choose another, pass a custom [`OpfScaling`](@ref) policy to fix the bases explicitly.
+   of the source ids; a custom [`OpfScaling`](@ref) policy fixes the bases
+   explicitly.
 3. The base changes only across an **isolating** transformer, by the ratio of
    the per-conductor nominal voltages its two windings imply:
    $V_\text{base,to} = V_\text{base,fr}\cdot
@@ -370,19 +371,19 @@ coil, so the factor $k$ states where the coil is connected:
 the factor cancels.
 
 The engine reads $k$ from the winding's connection and the
-[roles of its terminals](conventions.md#Terminal-role-conventions), and traces nothing through the
-network. It therefore takes two phase terminals to be two phases of a
+[roles of its terminals](conventions.md#Terminal-role-conventions). It does not
+trace the angle between two phase conductors, but takes them to be two phases of a
 three-phase system. A coil across the two legs of a split-phase service is read
 the same way, although its reference is the center tap and $k=2$ would apply: for
 a 240/24 V unit on 120/240 V legs the far base is 20.8 V, not 24 V.
 
 Some cases show that the rule does not apply, or do not settle it. The engine
-then uses the plain ratio $V^	ext{nom}_	ext{to}/V^	ext{nom}_	ext{fr}$ and
+then uses the plain ratio $V^\text{nom}_\text{to}/V^\text{nom}_\text{fr}$ and
 records the winding in `opf_bases(ctx).v_base_assumptions`, with a `reason`:
 
 | `reason` | The case |
 |:--|:--|
-| `earthed_phase` | A phase conductor in the winding's galvanic zone is held at earth while another is not: a corner-grounded delta, or a coil with one end earthed, directly or through a conductance |
+| `earthed_phase` | A phase conductor in the winding's galvanic zone is held at earth while another is not: a corner-grounded delta, or a coil with one end earthed. An impedance to earth counts only where neither a source nor a winding with a neutral refers the zone to earth; elsewhere it is a load |
 | `high_leg` | The unit is the power unit of a high-leg delta bank, whose bus is referred to the center tap of the lighting unit |
 | `unresolved_roles` | A terminal has no single phase, neutral or earth role |
 | `inferred_roles` | The case declares no `terminal_conventions`, and a terminal label other than `a`, `b`, `c`, `1`, `2`, `3` would count as a phase, although it may be a return conductor |

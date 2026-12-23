@@ -16,8 +16,8 @@
             err = try ext._compute_bases(net, policy(wrong)); nothing catch e; e end
             @test err isa ArgumentError
             @test occursin("inconsistent ConsistentPerUnitScaling at transformer/", sprint(showerror, err))
-            # The message states the base it would accept.
-            accepted = parse(Float64, match(r"the base at \"l\" must be ([0-9.]+) V", sprint(showerror, err))[1])
+            # The message states the base the unit accepts.
+            accepted = parse(Float64, match(r"this unit accepts ([0-9.]+) V at \"l\"", sprint(showerror, err))[1])
             @test accepted ≈ lv rtol=RTOL_IDENTITY
         end
         # What classic propagation derives is always an admissible custom set.

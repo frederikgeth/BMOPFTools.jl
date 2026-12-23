@@ -270,7 +270,8 @@
 # ext/BMOPFOpfExt/per_unit.jl to src/network/per_unit_bases.jl.
 # The bases are per conductor: src/network/winding_voltage.jl gives the factor
 # between a winding's coil voltage and the nominal of its bus from its terminal
-# roles, for classic propagation, the custom-base check and the scaling report. Coordinates only, no PSK claim.
+# roles, for classic propagation, the custom-base check and the scaling report.
+# Coordinates only, no PSK claim.
 # analyze raises W.SCALE.ZONE_CURRENT_BASE_FALLBACK (defined in
 # docs/src/findings.md) for multi-bus LV zones whose zonal_ampacity base comes
 # from a transformer rating or the default; a scaling diagnostic, no PSK claim.

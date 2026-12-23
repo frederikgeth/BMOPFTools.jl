@@ -22,7 +22,8 @@
 # loop between two transformers of unequal ratio would join buses with
 # different bases, silently dropping the circulating current.
 #
-# Returns the function from a bus name to the name of its zone.
+# Returns the function from a bus name to the name of its zone. A record without
+# usable bus names joins nothing; other passes report it.
 function _copper_zones(net)
     parent = Dict{String,String}(String(b) => String(b) for b in keys(get(net, "bus", Dict())))
     function zone(b)
@@ -35,27 +36,27 @@ function _copper_zones(net)
         return b
     end
     function bond!(a, b)
+        (a isa AbstractString && b isa AbstractString) || return
         (isempty(a) || isempty(b)) && return
         ra, rb = zone(a), zone(b)
         ra == rb || (parent[ra] = rb)
         return
     end
     for family in ("line", "switch")
-        for (_, branch) in get(net, family, Dict())
+        for branch in _records(_table(net, family))
             # An OPEN switch joins nothing: its current is fixed to zero and no
             # voltage row couples its two sides. Counting it as copper would,
             # for example, pull the low-voltage side of an isolating
             # transformer onto the high-voltage base when a normally-open
             # bypass switch spans the unit.
             family == "switch" && get(branch, "open_switch", false) === true && continue
-            bond!(String(get(branch, "bus_from", "")), String(get(branch, "bus_to", "")))
+            bond!(get(branch, "bus_from", ""), get(branch, "bus_to", ""))
         end
     end
-    xfmr_dict = get(net, "transformer", Dict())
+    xfmr_dict = _table(net, "transformer")
     for subtype in GALVANIC_CONTINUOUS_SUBTYPES
-        for (_, xfmr) in get(xfmr_dict, subtype, Dict())
-            xfmr isa AbstractDict || continue
-            bond!(String(get(xfmr, "bus_from", "")), String(get(xfmr, "bus_to", "")))
+        for xfmr in _records(_table(xfmr_dict, subtype))
+            bond!(get(xfmr, "bus_from", ""), get(xfmr, "bus_to", ""))
         end
     end
     return zone
