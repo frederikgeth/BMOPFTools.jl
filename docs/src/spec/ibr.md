@@ -293,7 +293,9 @@ review bounds that augmentation added as well as authored ones.
   numeric range; remove the `power_factor` sub-object to request freely
   dispatchable Q.
 - **Volt-VAr:** $q_{r,k}$ equals the rating times the smoothed curve of the
-  monitored voltage (`ibr_q_volt_var`).
+  monitored voltage (`ibr_q_volt_var`). The law is static: it has no hysteresis,
+  filtering or response time, so a time series does not follow an OpenDSS
+  `InvControl` that uses those settings.
 - **Volt-Watt:** a cap $p_{r,k}\le\textcolor{red}{P^{\text{base}}_{r,k}}\,f^{\text{VW}}$
   on top of the `p_max` bound, so the tighter of the two applies
   (`ibr_p_volt_watt`). `P_AVAILABLE` splits `p_avail` over the coils by

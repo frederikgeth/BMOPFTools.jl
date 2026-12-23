@@ -1,7 +1,7 @@
 # io/ybus_linearized.jl
 #
 # Linearized system nodal admittance matrix — the passive Ybus with the
-# nonlinear load elements folded in, following the OpenDSS solution model.
+# nonlinear load elements folded in and the rest left as compensation currents.
 #
 # A ZIP/exponential load draws, on each sub-load connection (t_pos, t_neg),
 # a current `I = conj(S(|Δv|)) / conj(Δv)` with `Δv = V_pos − V_neg` and the
@@ -21,8 +21,14 @@
 # The linear system is then `Y_lin · V = i_comp(V)`, the fixed-point / Z-bus
 # power-flow map (Wang/Bernstein/Bolognani). `fold = :all` instead folds the
 # WHOLE load as its equivalent admittance `conj(S(v0))/|Δv0|²` at an operating
-# point `v0` (OpenDSS's converged-solution Y, and the load-as-admittance seed
-# for state estimation); then `i_comp ≡ 0`.
+# point `v0` (the load-as-admittance seed for state estimation); then
+# `i_comp ≡ 0`.
+#
+# Neither mode reproduces the system Y of OpenDSS in general; they coincide when
+# every load is constant-impedance. OpenDSS puts the admittance of
+# every load at its nominal voltage, `conj(S_nom)/Vnom²`, into Y whatever the load
+# model, does not refresh it with the solved voltage, and corrects the
+# difference with compensation currents.
 #
 # Generators and IBRs are NOT folded here (their injections are OPF variables /
 # come from measurements, not a fixed model); adding them as `i_comp` injections
@@ -216,10 +222,14 @@ Assemble the passive Ybus with the load elements folded in.
 
 - `fold = :constant_z` (default) — fold only the voltage-invariant constant-Z
   part of each load into `Y`; the constant-I / constant-P parts are returned as
-  the `i_comp(V)` closure (the OpenDSS SolutionMode split).
+  the `i_comp(V)` closure.
 - `fold = :all` — fold the WHOLE load as its equivalent admittance at the
-  operating point `v0` (required); `i_comp ≡ 0`. This is OpenDSS's converged
-  system Y and the load-as-admittance seed for state estimation.
+  operating point `v0` (required); `i_comp ≡ 0`. This is the
+  load-as-admittance seed for state estimation.
+
+In general neither mode reproduces OpenDSS's system Y, which holds every load at
+its nominal-voltage admittance `conj(S_nom)/Vnom²` whatever the load model. They
+coincide when every load is constant-impedance.
 
 `v0`, if given, is a `Dict{Tuple{String,String},<:Number}` of node-to-earth
 complex voltages (e.g. from `solve_pf`, a solved OPF, or OpenDSS); it sets the

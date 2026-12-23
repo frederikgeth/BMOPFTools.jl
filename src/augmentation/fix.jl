@@ -881,6 +881,11 @@ function _fix_shunt_to_capacitor!(net′, entries)
         fp === nothing && continue
         cfg, cap_tm, q, v_nom = fp
 
+        # The pattern finds the star point by name; the builders use the declared
+        # roles. Where these differ, the bank would be earthed or refused.
+        cfg == "WYE" && (nlabels === nothing ? _neutral_pos(cap_tm) :
+                         _neutral_pos(cap_tm, nlabels)) === nothing && continue
+
         # Round-trip guard: the candidate must reproduce B on the shunt's terminals.
         cand = Dict{String,Any}("bus" => bus_id, "terminal_map" => cap_tm,
                                 "configuration" => cfg, "v_nom" => v_nom,

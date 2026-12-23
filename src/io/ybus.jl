@@ -432,8 +432,8 @@ end
 
 # Capacitor: pure susceptance block jB from _cap_bmatrix. Pass the case's
 # `_cap_neutral_labels(net)` so a WYE bank finds a declared neutral.
-function _capacitor_yprim(cap::Dict{String,Any}; neutral_labels=nothing)
-    tm, B = _cap_bmatrix(cap; neutral_labels)
+function _capacitor_yprim(cap::Dict{String,Any}; neutral_labels=nothing, name=nothing)
+    tm, B = _cap_bmatrix(cap; neutral_labels, name)
     isempty(tm) && return (_Node[], zeros(ComplexF64, 0, 0))
     bus = get(cap, "bus", "")
     ([(bus, string(t)) for t in tm], ComplexF64.(0.0, B))
@@ -546,8 +546,8 @@ function _stamp_passive!(I, J, V, net::Dict{String,Any}, idx::_YbusIndex, cutoff
 
     # capacitors
     nlabels = _cap_neutral_labels(net)
-    for (_, cp) in get(net, "capacitor", Dict())
-        nodes, Y = _capacitor_yprim(cp; neutral_labels=nlabels)
+    for (cid, cp) in get(net, "capacitor", Dict())
+        nodes, Y = _capacitor_yprim(cp; neutral_labels=nlabels, name=cid)
         isempty(nodes) || _scatter!(I, J, V, nodes, Y, idx)
     end
 
