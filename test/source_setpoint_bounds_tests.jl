@@ -224,6 +224,28 @@ _ssb_orders(v) = length(v) <= 1 ? [collect(v)] :
             @test length(first(_ssb_run(infeasibility_preflight, net, _SSB_UNASSESSED))) == uncovered
             @test _ssb_section(net)["status"] == "indeterminate"
         end
+
+        # An integrity Finding about something else on the bus does not count.
+        earth = Dict{String,Any}("phase" => ["a", "b"], "neutral" => ["n"], "earth" => ["pe"])
+        pe = ("a", "b", "n", "pe")
+        abc = ("a", "b", "c")
+        two = ("a", "b", "n", "N")
+        for (bus, source, conventions, reason) in (
+                (_ssb_bus(abc; v_max=[260.0, NaN, 260.0], vpn_min=fill(200.0, 3)),
+                    _ssb_source(abc, (230, 230, 230)), nothing, "v_max_has_nan"),
+                (_ssb_bus(pe; v_max=[260.0, NaN]), _ssb_source(("a", "b", "n"), (230, 230, 0)),
+                    earth, "v_max_has_nan"),
+                (_ssb_bus(pe; v_max=fill(260.0, 3)), _ssb_source(("a", "b", "n"), (230, 230, 0)),
+                    earth, "v_max_length_mismatch"),
+                (_ssb_bus(two; v_min=[200.0, 200.0]), _ssb_source(two, (230, 230, 0, 0)),
+                    nothing, "v_min_length_mismatch"))
+            net = _ssb_net(bus, source)
+            conventions === nothing || (net["terminal_conventions"] = conventions)
+            integrity = first(_ssb_run(integrity_check, net, "W.INT.DEVICE_INDEXING_UNASSESSED"))
+            @test any(f -> f.component_type == :bus, integrity)
+            f = only(first(_ssb_run(infeasibility_preflight, net, _SSB_UNASSESSED)))
+            @test f.detail["reason"] == reason
+        end
     end
 
     @testset "near-bound message says which side of the bound" begin

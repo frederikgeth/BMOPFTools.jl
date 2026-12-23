@@ -11,9 +11,9 @@
   In both Findings, `detail["phase"]` is now the position of the terminal's
   entry in `v_min`/`v_max` (before: the position in the source map), and
   `detail["terminal"]` is new. A bound vector whose length is not the one the
-  OPF reads no longer raises either Finding. Preflight lists it, and any other
-  setpoint or bound it cannot read, with a reason in the new
-  `source_setpoints["unassessed"]`, sets that section's `status` to
+  OPF reads no longer raises either Finding. On the source's own bus, preflight
+  lists it, and any other setpoint or bound it cannot read, with a reason in
+  the new `source_setpoints["unassessed"]`, sets that section's `status` to
   `"indeterminate"`, and shows it in the terminal and Markdown reports and in
   the assessment coverage (`source_setpoint_bounds`). The new
   `W.PRE.SOURCE_SETPOINT_UNASSESSED` reports the causes that no integrity

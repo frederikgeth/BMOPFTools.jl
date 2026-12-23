@@ -296,19 +296,23 @@ function _source_phase_setpoints(vs, bus, roles)
     return sort!(rows; by=r -> r.phase), unique!(reasons)
 end
 
-# Whether the integrity pass reports the field behind `reason` (a reason from the
-# two helpers above) for this source and bus. It runs that pass's own shape check
-# on the pair, so the two cannot drift apart.
+# Whether the integrity pass reports the cause named by `reason` (from the two
+# helpers above) for this source and bus, found by running that pass's own shape
+# check on the pair. A reason about a field's value or length (`v_...`) needs a
+# Finding on that field: an unassessed device index, for example for an earth
+# conductor, does not say that a bound is NaN or has the wrong length.
 function _integrity_reports_setpoint_reason(net, sid, vs, bid, bus, reason)
     pair = Dict{String,Any}("bus" => Dict{String,Any}(bid => bus),
                             "voltage_source" => Dict{String,Any}(sid => vs))
     haskey(net, "terminal_conventions") && (pair["terminal_conventions"] = net["terminal_conventions"])
     reported = Finding[]
     _check_device_dimensions!(pair, reported)
+    on(kind, id) = f -> f.component_type == kind && f.component_id == id
+    startswith(reason, "v_") || return any(f -> on(:voltage_source, sid)(f) &&
+        f.code == "W.INT.DEVICE_INDEXING_UNASSESSED", reported)
     field = startswith(reason, "v_min") ? "v_min" : startswith(reason, "v_max") ? "v_max" : "v_magnitude"
-    component = field == "v_magnitude" ? (:voltage_source, sid) : (:bus, bid)
-    return any(f -> (f.component_type, f.component_id) == component &&
-                    (f.code == "W.INT.DEVICE_INDEXING_UNASSESSED" || f.detail["field"] == field), reported)
+    owner = field == "v_magnitude" ? on(:voltage_source, sid) : on(:bus, bid)
+    return any(f -> owner(f) && f.code == "W.INT.DIM_MISMATCH" && f.detail["field"] == field, reported)
 end
 
 # Existing load-model Finding classes retain ownership of coefficient shapes.
