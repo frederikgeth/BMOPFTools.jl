@@ -1297,6 +1297,24 @@ claim = "agrees"
 execution = "ci"
 
 [[row.evidence.check]]
+id = "global-bound-negative-curvature-finding"
+test = "test/global_bound_tests.jl"
+testsets = [
+  "Global bound: the negative-curvature finding has no units (#892)",
+  "Global bound: what the negative-curvature finding does not bill (#892)",
+  "Global bound: no negative-curvature finding on convex models (#892)",
+  "Global bound: findings do not depend on units or prices (#892)",
+  "Global bound: curvature of solver residue at a zero optimum (#892)",
+  "Global bound: a gap that is the method's own allowance (#892)",
+]
+observable = "I.GLOBAL.NEGATIVE_CURVATURE and its detail for min cx + cy² s.t. x² = 1 with x = su against the closed-form eigenvalue −cs², radius 2/s, cost 2c and gap 2c, for s in {2^-10, 1, 2^10} and c in {2^-17, 1, 2^17}, by the basis elimination, the penalty route and the verified path; presence and absence on either side of the threshold gap_rtol·max(|f|, gap), set by hand through a multiplier on an inactive row and a constant in the objective; cost ε of min x − εx² against a gradient charge of 1; absence for a candidate below the Lagrangian bound; presence for one indefinite form at coordinate ratios 1 to 2^30; absence on random convex quadratic models with a singular Hessian under power-of-two scaling; the same codes on radial3_vmax and fourwire2_vmax, with published and negated generator costs, in per unit and SI at costs times 1e-5, 1 and 1e5; absence on A_vmax, S1_vpos_max and D1_va_diff with the generation cost made positive (optimum 0 by hand), in per unit and SI at solver tolerances 1e-8 to 1e-11; cost μ and threshold for min cx with x ≥ 0 at the barrier point x = μ/c; the rounding allowance of 1e6(x − y)² − ½1e-8(x² + y²) + 1e-3 on [−100, 100]² as the whole gap, reported as the method's allowance, and the same cause on au_men_four_wire in SI"
+unit = "objective units; objective units per squared coordinate; coordinate units"
+threshold = "1e-10 relative; 1e-7 relative on the allowance next to a curved block; on the verified path also 2e-12·max(1, 4c) absolute on the gap"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence.check]]
 id = "global-bound-ipopt-options"
 test = "test/global_bound_tests.jl"
 testsets = ["Global bound: the Ipopt options preset"]
@@ -1591,7 +1609,7 @@ threshold = "2e-7 scaled absolute with 2e-8 relative on currents; 1e-10 on the s
 
 [[row.evidence]]
 kind = "closed_form"
-note = "The intersection of the power-factor line with a reactive bound, on a single bus."
+note = "The intersection of the power-factor line with a reactive bound, on a single bus. The net DC-link power of a coupled battery at its charge and discharge limits, on a single bus at a fixed voltage, for one period and for two periods joined by an energy balance."
 
 [[row.evidence.check]]
 test = "test/ibr_reactive_limits_tests.jl"
@@ -1602,6 +1620,16 @@ testsets = [
 observable = "coil power and current"
 unit = "VA, A"
 threshold = "1e-3 VA and 1e-5 A absolute"
+
+[[row.evidence.check]]
+test = "test/ibr_dc_link_storage_opf_tests.jl"
+testsets = [
+  "DC-link default — a battery charges at a negative price",
+  "DC-link default — charge and discharge over two periods",
+]
+observable = "net active power over the coils, stored energy, objective"
+unit = "W, Wh, currency"
+threshold = "1e-6 relative or, for net power in one period and stored energy, 1e-2 W or Wh absolute, whichever is larger"
 
 [[row.evidence]]
 kind = "opendss"

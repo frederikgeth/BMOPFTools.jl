@@ -197,6 +197,129 @@ function _check_device_dimensions!(net, findings)
     count_issues
 end
 
+# `v_min`/`v_max` bound the magnitude to earth of each PHASE terminal of a bus.
+# Entry k belongs to the k-th phase terminal in `terminal_names` order; neutral
+# and protective-earth terminals have no entry. A source's `v_magnitude` is also
+# a magnitude to earth, but follows the source's own `terminal_map`. The helpers
+# below bring both onto bus terminal labels, so they are never compared by array
+# position.
+
+"""
+    _bound_vector_terminals(bus, roles) -> Vector{String}
+
+The terminals of `bus` that have an entry in `v_min`/`v_max`, in entry order, as
+the OPF builder (`_add_voltage_bounds!`) reads those vectors: every terminal but
+the first one with a neutral-role label and those with an earth-role label. This
+is not `_sequence_phase_terminals`: the builder goes by labels only, so without
+`terminal_conventions` a neutral named only by the bus's `neutral_terminal`
+field still has an entry. A vector of any other length is refused by the OPF.
+"""
+function _bound_vector_terminals(bus, roles)
+    names = get(bus, "terminal_names", nothing)
+    _index_strings(names) || return String[]
+    neutral = _neutral_terminal(names, roles.neutral)
+    return String[t for t in names if t != neutral && !(t in roles.earth)]
+end
+
+"""
+    _bus_phase_limit(bus, roles, field) -> (values, reason)
+
+The `field` (`"v_min"` or `"v_max"`) entry of each terminal in
+[`_bound_vector_terminals`](@ref), as a `Dict` from terminal label to value.
+`values` is empty when the field is absent. A scalar, which the OPF build
+refuses, is read as applying to every phase terminal. A vector of a length the
+OPF refuses cannot be assigned to terminals: `values` is then empty and `reason`
+says why. `reason` also names a NaN entry, which no comparison can use.
+"""
+function _bus_phase_limit(bus, roles, field)
+    v = get(bus, field, nothing)
+    none = Dict{String,Float64}()
+    v === nothing && return none, nothing
+    # Without readable terminal names there is nothing to match, whatever the
+    # vector; `_source_phase_setpoints` gives that reason.
+    _index_strings(get(bus, "terminal_names", nothing)) || return none, nothing
+    terminals = _bound_vector_terminals(bus, roles)
+    has_nan = any(x -> x isa Real && isnan(x), v isa AbstractVector ? v : (v,)) ?
+        "$(field)_has_nan" : nothing
+    if _index_number(v)
+        # A further neutral has a vector entry, but a scalar phase limit says
+        # nothing about it.
+        neutral = _declared_bus_neutral(roles, bus)
+        return Dict{String,Float64}(t => Float64(v) for t in terminals
+                                    if t != neutral && !(t in roles.neutral)), has_nan
+    end
+    _index_numbers(v) || return none, "$(field)_not_numeric"
+    length(v) == length(terminals) || return none, "$(field)_length_mismatch"
+    return Dict{String,Float64}(t => Float64(x) for (t, x) in zip(terminals, v)), has_nan
+end
+
+# A perfectly grounded terminal is held at 0 V and the OPF applies no bus bound
+# there, so its 0 V setpoint is not compared with one. A nonzero setpoint on a
+# grounded terminal contradicts the grounding and is still compared.
+_grounded_zero(grounded, terminal, vm) = iszero(vm) && terminal in grounded
+
+"""
+    _source_phase_setpoints(vs, bus, roles) -> (rows, reasons)
+
+The setpoints of voltage source `vs` that a `v_min`/`v_max` entry of its `bus`
+applies to: `(phase, terminal, vm)` rows, where `phase` is the index of the
+terminal's entry in those vectors. Rows follow the bus order, so they do not
+depend on the order of the source's map. The bus neutral, earth terminals and a
+0 V setpoint on a perfectly grounded terminal are left out; a further ungrounded
+neutral-role terminal is kept, because the bound vectors have an entry for it.
+`reasons` names what kept a setpoint from being read or assigned to a bus
+terminal.
+"""
+function _source_phase_setpoints(vs, bus, roles)
+    rows = @NamedTuple{phase::Int, terminal::String, vm::Float64}[]
+    vm = get(vs, "v_magnitude", nothing)
+    vm === nothing && return rows, ["v_magnitude_missing"]
+    vms = _index_number(vm) ? [vm] : vm
+    _index_numbers(vms) || return rows, ["v_magnitude_not_numeric"]
+    tm = get(vs, "terminal_map", nothing)
+    _index_strings(tm) && !isempty(tm) || return rows, ["terminal_map_missing_or_malformed"]
+    names = get(bus, "terminal_names", nothing)
+    _index_strings(names) || return rows, ["bus_terminal_names_missing_or_malformed"]
+    reasons = String[]
+    length(vms) > length(tm) && push!(reasons, "v_magnitude_longer_than_terminal_map")
+    all(in(names), tm) || push!(reasons, "terminal_not_on_bus")
+    terminals = _bound_vector_terminals(bus, roles)
+    neutral = _declared_bus_neutral(roles, bus)
+    grounded = _terminal_list(get(bus, "perfectly_grounded_terminals", nothing))
+    # Only a trailing neutral or grounded terminal may go without a setpoint.
+    any(t -> t in terminals && t != neutral && !(t in grounded), tm[length(vms)+1:end]) &&
+        push!(reasons, "v_magnitude_shorter_than_terminal_map")
+    for (t, x) in zip(tm, vms)
+        k = t == neutral ? nothing : findfirst(==(t), terminals)
+        k === nothing && continue
+        isfinite(x) || (push!(reasons, "v_magnitude_not_finite"); continue)
+        _grounded_zero(grounded, t, x) && continue
+        push!(rows, (phase=k, terminal=String(t), vm=Float64(x)))
+    end
+    return sort!(rows; by=r -> r.phase), unique!(reasons)
+end
+
+# Whether the integrity pass reports the cause named by `reason` (from the two
+# helpers above) for this source and bus, found by running that pass's own shape
+# check on the pair. A reason about a field's value or length (`v_...`) needs a
+# Finding on that field: an unassessed device index, for example for an earth
+# conductor, does not say that a bound is NaN or has the wrong length.
+function _integrity_reports_setpoint_reason(net, sid, vs, bid, bus, reason)
+    # That pass checks type and length only.
+    (endswith(reason, "_has_nan") || endswith(reason, "_not_finite")) && return false
+    pair = Dict{String,Any}("bus" => Dict{String,Any}(bid => bus),
+                            "voltage_source" => Dict{String,Any}(sid => vs))
+    haskey(net, "terminal_conventions") && (pair["terminal_conventions"] = net["terminal_conventions"])
+    reported = Finding[]
+    _check_device_dimensions!(pair, reported)
+    on(kind, id) = f -> f.component_type == kind && f.component_id == id
+    startswith(reason, "v_") || return any(f -> on(:voltage_source, sid)(f) &&
+        f.code == "W.INT.DEVICE_INDEXING_UNASSESSED", reported)
+    field = startswith(reason, "v_min") ? "v_min" : startswith(reason, "v_max") ? "v_max" : "v_magnitude"
+    owner = field == "v_magnitude" ? on(:voltage_source, sid) : on(:bus, bid)
+    return any(f -> owner(f) && f.code == "W.INT.DIM_MISMATCH" && f.detail["field"] == field, reported)
+end
+
 # Existing load-model Finding classes retain ownership of coefficient shapes.
 function _check_load_index_fields!(net,id,load,findings; ctx=_device_index_context(net,"load",id,load))
     ctx.n===nothing && return false

@@ -46,7 +46,7 @@ terminal.
 | `earth_model` | string | – | | `modified_carson` (default), `full_carson`, or `deri` |
 | `earth_resistivity` | number | Ω·m | | Homogeneous earth resistivity (default 100) |
 | `capacitance_model` | string | – | | `thin_wire` (default; a line charge at each conductor center) or `charge_simulation` (resolves each conductor's surface charge; accurate for tightly bundled conductors) |
-| `temperature` | number | °C | | Conductor operating temperature (resistances corrected from `temperature_ref` via `alpha_20` when present) |
+| `temperature` | number | °C | | Conductor operating temperature (resistances corrected from `temperature_ref` via `alpha_20`; a wire without it, and a cable screen, keep their resistance, with a warning) |
 
 The `conductors` **order defines the matrix row order** of the compiled linecode, and
 each conductor maps to exactly one circuit terminal.
@@ -79,7 +79,8 @@ shields are built as subconductors held at earth potential and reduced into the
 cable's equivalent conductor (recorded under `derivation.shields_reduced`). The
 compilation records its provenance in the linecode: `source = "geometry"`, a
 `line_geometry` back-reference, and a `derivation` block (earth model, capacitance
-model, earth resistivity, frequency, temperature, applied defaults, tool version).
+model, earth resistivity, frequency, the temperature each resistance is at when one
+is requested, applied defaults, tool version).
 
 ## Implementation in BMOPFTools
 

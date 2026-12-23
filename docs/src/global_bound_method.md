@@ -672,6 +672,99 @@ these multipliers cannot certify the point, and a relaxation or a global
 solver is the next tool. The result reports these parts under `terms`
 (Section 6).
 
+The size of an eigenvalue does not say whether this last case applies. An
+eigenvalue has units of objective per squared coordinate, so it changes with
+the unit of the coordinates and with the currency, while the bound does not.
+The estimate therefore compares amounts of money. Each decoupled block ``b``
+of ``M`` with ``\lambda_b < 0`` is charged ``\|g_b\| R_b + \tfrac12
+|\lambda_b| R_b^2``; a flat block with the same gradient would be charged only
+the first part, so the curvature costs
+
+```math
+P \;=\; \sum_{b:\ \lambda_b < -\varepsilon_b} \tfrac12\, |\lambda_b|\, R_b^2 .
+```
+
+The finding `I.GLOBAL.NEGATIVE_CURVATURE` is reported when the gap to
+``\mathrm{LB}`` is open and ``P`` alone would keep it open, that is, when ``P`` exceeds ``10^{-4}`` (the keyword
+`gap_rtol`) of the larger of ``|f(\hat x)|`` and the gap
+``|f(\hat x) - \mathrm{LB}|``. The second quantity drops a ``P`` that
+is negligible in the gap.
+
+An objective of zero gives no scale. At an optimum of value zero,
+``f(\hat x)`` is itself solver residue: to first order it is the
+complementarity of the active rows. The multipliers of the inactive rows,
+their curvature and the gap are residue too, and all shrink with the solver
+tolerance. The rule measures the candidate's residue as the sum of
+``|y_i(g_i(\hat x) - b_i)|`` over the dualized rows, plus the size of the
+anchor correction. Magnitudes are summed because the complementarity term can
+cancel when the solver relaxes the limits. Where the residue is not zero and ``|f(\hat x)|`` is
+at most twice the residue, the rule replaces ``|f(\hat x)|`` by the distance from ``f(\hat x)`` to
+the farther end of the objective's range over the box. A gap below ``10^{-4}`` of the
+objective's range then counts as closed for this finding, whatever the
+reported relative gap says. That holds for every candidate this loosely
+converged, also when the optimum is not zero; solve with tighter tolerances
+first. The range needs both sides: where the box bounds the objective only on
+the side of the optimum, or on neither,
+the scale stays about ``|f(\hat x)|``, and the finding can report residue. A model
+without any cost has no scale at all: its box bound 0 is returned and closes
+the gap, but the finding reports any charge on the Lagrangian bound, however
+small, and the decision can differ between per unit and SI (gaps below the
+normal `Float64` range excepted).
+
+If the coordinates are scaled by ``s``, ``\lambda_b`` is divided by
+``s^2`` and ``R_b^2`` multiplied by it; if the prices are scaled, all three
+amounts scale alike. The decision does not change in either case. (The
+verified path adds a margin to its shift: 10⁻¹² times the larger of 1 and the
+block's largest eigenvalue in magnitude (a rejected shift is enlarged further). The part from
+the 1 is absolute, so it can change the decision where the block's entries, and
+usually the objective with them, are far below 1.) Where
+voltages and currents have different scale factors, the ball of radius
+``R_b`` encloses the box differently and the bound itself can change; the
+finding then describes the bound that was computed. ``\varepsilon_b`` is ten
+times what rounding can do to ``\lambda_b``, estimated from the entries of the
+block itself, so it scales with ``\lambda_b``. A block that mixes large and
+small coordinates can hide the curvature of one behind the entries of the
+other, so an eigenvalue that fails this test is tested again with each
+coordinate divided by its box radius.
+
+The bound pays for rounding as well: its charge is
+``\tfrac12(\varepsilon'_b - \lambda_b) R_b^2`` for every block with
+``\lambda_b < \varepsilon'_b``, where ``\varepsilon'_b`` is the allowance
+itself, also where ``\lambda_b`` is only rounding. On stiff blocks with a large
+radius that can be the whole gap. An example is ``10^6(x-y)^2 -
+\tfrac12 10^{-8}(x^2+y^2) + 10^{-3}`` on ``[-100,100]^2``: the curvature
+costs 10 % of the objective, and the estimate has a gap of about 35 %, because an
+eigenvalue of ``-10^{-8}`` cannot be told from zero next to entries of
+``2\cdot10^6``. The part of the charge that is not billed as curvature is
+the method's own allowance, reported as `curvature_allowance` in the
+diagnostics and `allowance_payment` in the finding's detail. On the penalty
+route it includes the rounding of the kept block's entries (Section 6). When
+it exceeds the same threshold by itself, the finding is reported with
+`cause = "allowance"` and a message that blames the method and not the problem.
+
+The verified path has no rounding to pay for, but its proof needs a shift
+slightly larger than the best one. The allowance is then the cost of
+that margin, computed from the block's eigenvalues (or of a whole Gershgorin shift, less the curvature it covers). In
+the example the margin costs about 0.04, forty times the objective, so there
+the verified bound is much looser than the estimate.
+
+``P`` need not be the largest part of the gap, and the finding's detail gives
+its `share`. ``P`` is what this route charges over a ball around the box, not
+the lowest value the Lagrangian takes in the box, so it can be far larger than
+the curvature could cost there. (A share above 1 means that the candidate is outside its limits:
+a negative complementarity term then hides part of the gap.) Multipliers that are wrong, and not only loose, leave a gradient
+``g_b`` whose charge grows with the first power of their error. That charge can
+exceed ``P`` while ``P`` still rules out closing the gap. The penalty route
+applies the same rule to its kept blocks (Section 6), and the verified path
+uses the smaller cost of the two scalings it tries: the uniform one above, and
+the one in coordinates divided by their radius; one of the two eigenvalues
+must be negative beyond its rounding. Each cost includes its rounding, so on a
+block whose scaled entries differ by about 10¹⁵ the reported cost can be mostly
+rounding; it is an upper estimate there. The cost of its proved shift
+is not used, because that shift also balances the gradient. At the low-voltage point of the
+worked example ``P = \tfrac12 \cdot 1 \cdot 3^2 = 4.5``, which is the whole
+gap to the Lagrangian bound, ``3 - (-1.5)``.
+
 The reported `candidate_gap` is measured against the returned bound, the
 larger of ``\mathrm{LB}`` and the objective's box bound. When the box bound
 wins, subtract its improvement over ``\mathrm{LB}`` from the sum above to
@@ -1142,7 +1235,16 @@ computed quantities carry allowances, and not every allowance is a bound:
 | the term ``W^\top R_W`` of ``M_C`` | estimated, not bounded |
 | eigenvalue of each kept block | eigensolver with a heuristic allowance, as in the basis elimination |
 
-The fifth row needs a word. ``M_C`` is formed without storing ``W``, as
+The kept block is a difference of terms of the size of ``\sigma``, so the
+eigenvalue of a flat kept coordinate is often negative by rounding alone. For
+the finding of Section 4, ``\varepsilon_b`` therefore includes the rounding of
+the block's entries (rows four and five of the table), which the bound itself
+charges separately. Curvature of the kept block that is negative beyond
+rounding is a property of the multipliers and of the finite weight together:
+as the example shows, a larger weight can remove it. The finding's detail
+names the matrix (`matrix`, `"kept_block"` here).
+
+The fifth row of the table needs a word. ``M_C`` is formed without storing ``W``, as
 ``K_{CC} + K_{CU} W + W^\top R_W``, which is the same matrix. The last term
 multiplies ``W`` by the residual of its own solves, which is itself at
 rounding level, so a bound on it is a bound on rounding with ``W`` as the
