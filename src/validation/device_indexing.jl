@@ -42,7 +42,8 @@ end
 # used for indexing, or `nothing`: `(reason, roles)`.
 function _index_terminal_roles(net, bid, tm, roles)
     _index_strings(tm) || return ("terminal_map_shape", String[])
-    b = get(get(net,"bus",Dict()),bid,nothing)
+    buses = get(net,"bus",nothing)
+    b = buses isa AbstractDict ? get(buses,bid,nothing) : nothing
     b isa Dict || return ("unknown_bus", String[])
     roles===nothing && return ("role_declaration_shape", String[])
     nn = _index_bus_neutral(net,bid,roles)
