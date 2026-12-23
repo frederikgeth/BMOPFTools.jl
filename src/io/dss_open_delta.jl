@@ -17,7 +17,7 @@ _is_dss_open_delta(item) =
     length(get(item, :terminal_map, ())) == 3 && length(get(item, :p_nom, ())) == 2
 
 # PowerIO's choice of name: `x__coil2`, or the first free one of `x__coil2_2`,
-# `x__coil2_3`, … if the deck uses that name for another load.
+# `x__coil2_3`, … if the deck uses that name for another enabled load.
 function _second_coil_name(name, accept)
     base = "$(name)__coil2"
     accept(base) && return base
@@ -26,38 +26,64 @@ function _second_coil_name(name, accept)
     end
 end
 
+_dss_load_names(dn) = Set(lowercase(string(item.name)) for item in dn.data.loads)
+
 """
-    _split_dss_open_delta_loads!(net, dn) -> Dict(load => second coil)
+    _dss_second_coils(net, dn) -> Dict(load => second coil)
+
+The open-delta loads of the OpenDSS source `dn` that PowerIO itself wrote as two
+single-phase loads: the name of the load that holds the second coil, by the name
+of the source load, both in lower case. `net` and `dn` are as PowerIO returned
+them, since its choice of name depends on every load in `dn`.
+"""
+function _dss_second_coils(net, dn)
+    second = Dict{String,String}()
+    source_names = _dss_load_names(dn)
+    records = Dict(lowercase(k) => v for (k, v) in get(net, "load", Dict{String,Any}()))
+    for item in dn.data.loads
+        _is_dss_open_delta(item) || continue
+        name = lowercase(string(item.name))
+        haskey(records, name) && length(records[name]["terminal_map"]) == 2 || continue
+        # The source names are taken, so the first candidate that is not one of
+        # them is the record PowerIO made for this load.
+        coil = _second_coil_name(name, !in(source_names))
+        haskey(records, coil) && (second[name] = coil)
+    end
+    return second
+end
+
+"""
+    _split_dss_open_delta_loads!(net, dn, second) -> second
 
 Make sure that every open-delta load of the OpenDSS source `dn` is a pair of
-single-phase loads in `net`, the network PowerIO emitted. Returns the name of
-the load that holds the second coil, by the name of the source load, both in
-lower case. Throws an `ArgumentError` if a load repeats a terminal, as PowerIO
-0.12.8 does.
+single-phase loads in `net`. Both hold enabled elements only. `second` is the
+result of [`_dss_second_coils`](@ref) and gains the pairs made here. Throws an
+`ArgumentError` if a load repeats a terminal or lacks a value for a coil; PowerIO
+0.12.8 refuses both.
 """
-function _split_dss_open_delta_loads!(net, dn)
-    second = Dict{String,String}()
+function _split_dss_open_delta_loads!(net, dn, second)
     loads = get(net, "load", Dict{String,Any}())
     keys_by_name = Dict(lowercase(k) => k for k in keys(loads))
-    source_names = Set(lowercase(string(item.name)) for item in dn.data.loads)
+    source_names = _dss_load_names(dn)
     for item in dn.data.loads
         _is_dss_open_delta(item) || continue
         name = lowercase(string(item.name))
         key = get(keys_by_name, name, nothing)
-        key === nothing && continue     # disabled, and left out by PowerIO
+        key === nothing && continue
         load = loads[key]
         if length(load["terminal_map"]) == 2
-            # The source names are taken, so the first candidate that is not
-            # one of them is the record PowerIO made for this load.
-            coil = _second_coil_name(name, !in(source_names))
-            haskey(keys_by_name, coil) || throw(ArgumentError(
+            haskey(second, name) || throw(ArgumentError(
                 "DSS open-delta load $name has no record for its second coil"))
-            second[name] = coil
             continue
         end
         terminals = load["terminal_map"]
         allunique(terminals) || throw(ArgumentError(
             "DSS open-delta load $name repeats a terminal in $(join(terminals, "."))"))
+        for field in _LOAD_COIL_FIELDS
+            values = get(load, field, nothing)
+            values isa AbstractVector && length(values) != 2 && throw(ArgumentError(
+                "DSS open-delta load $name has $(length(values)) values of $field for its two coils"))
+        end
         records = map(1:2) do k
             record = deepcopy(load)
             record["configuration"] = "SINGLE_PHASE"

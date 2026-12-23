@@ -179,7 +179,7 @@ Remove the records of disabled OpenDSS elements from the network PowerIO
 emitted, with the buses, terminals and control profiles nothing else uses. Returns the
 source document without those elements, so that later passes do not look for
 them. Runs before any derived record, such as a transformer's core shunt, is
-made. `second_coils` is the result of [`_split_dss_open_delta_loads!`](@ref).
+made. `second_coils` is the result of [`_dss_second_coils`](@ref).
 
 `net["_meta"]["opendss_equipment_state"]` then holds:
 

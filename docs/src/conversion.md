@@ -816,13 +816,15 @@ writes two `SINGLE_PHASE` loads, each with half of the kW and kvar:
 | `New Load.x bus1=b.1.2.3 phases=2 conn=delta` | `x` | `a`, `b` |
 | | `x__coil2` | `b`, `c` |
 
-If the deck already has a load `x__coil2`, the second coil becomes `x__coil2_2`.
+If the deck has another enabled load `x__coil2`, the second coil becomes `x__coil2_2`.
 A deck that names only two nodes leaves the third conductor on node 0, so the
 second coil goes to the grounded terminal `n_ref`. A load that repeats a node is
 refused. The [ledger](@ref source-field-ledger) keeps the name of the OpenDSS
-load and lists a field as mapped only if both coils carry it.
+load and lists a field as mapped only if both coils carry it. The voltage-threshold
+records under `_meta.powerio_source_semantics` name the two BMOPF loads instead.
 [`to_dss`](@ref) writes the two loads as two single-phase loads, not as one
-two-phase load. OpenDSS solves that deck to the same voltages and powers.
+two-phase load. OpenDSS solves that deck to the same voltages and powers while
+the coil voltages stay between `vminpu` and `vmaxpu`.
 
 Two-phase delta generators and PVSystems are not split. They import with two
 entries on three terminals, which [`solve_pf`](@ref) refuses.

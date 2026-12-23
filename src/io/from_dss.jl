@@ -1263,9 +1263,12 @@ function from_dss(path::AbstractString;
     _powerio_bmopf_to_draft!(raw)
     source_metadata = _powerio_source_metadata(dn)
     enabled_scopes = _dss_enabled_scopes(dn)
-    second_coils = _split_dss_open_delta_loads!(raw, dn)
+    second_coils = _dss_second_coils(raw, dn)
     # From here on `dn` holds the enabled elements only.
     dn = _exclude_disabled_dss_equipment!(raw, dn, second_coils)
+    # After the exclusion: a disabled load need not be a valid open delta, and
+    # does not take the name of a second coil.
+    _split_dss_open_delta_loads!(raw, dn, second_coils)
     net = _postprocess(raw, _DEFAULT_TERMINAL_ALIASES)
     _canonicalize_identifiers!(net)
     grounded_references = Dict(

@@ -106,6 +106,23 @@ end
         @test Set(keys(net["load"])) == Set(["cab", "cab__coil2", "ab0", "ab0__coil2"])
     end
 
+    # A disabled load is left out before its shape matters: one that repeats a
+    # node, and a model 8 load without coefficients. Its name is free again.
+    for (edit, disable) in ((("lb.3.1.2 phases=2" => "lb.3.1.3 enabled=no phases=2"), ""),
+            (("lb.3.1.2 phases=2" => "lb.3.1.3 phases=2"), "Disable Load.cab"),
+            (("lb.3.1.2 phases=2" => "lb.3.1.2 enabled=no model=8 phases=2"), ""))
+        net = _import_open_delta(edit; append=disable)
+        @test Set(keys(net["load"])) == Set(["abc", "abc__coil2", "ab0", "ab0__coil2"])
+    end
+    net = _import_open_delta(; append="New Load.abc__coil2 bus1=lb.3.4 phases=1 kv=0.23 kw=1 enabled=no")
+    @test net["load"]["abc__coil2"]["terminal_map"] == ["b", "c"]
+    @test length(net["load"]) == 6
+
+    # The package takes a command to follow an edit, and leaves this load out
+    # although PowerIO 0.12.8 keeps it: both coils go, not only the first.
+    net = _import_open_delta(; append="Disable Load.abc\nEdit Load.abc enabled=yes")
+    @test Set(keys(net["load"])) == Set(["cab", "cab__coil2", "ab0", "ab0__coil2"])
+
     # A repeated node is refused, by PowerIO or by this package.
     @test_throws Union{ArgumentError,BMOPFTools.DSSConversionError} _import_open_delta("lb.3.1.2 phases=2" => "lb.3.1.3 phases=2")
 end
@@ -119,7 +136,10 @@ end
         "model" => "EXPONENTIAL", "p_nom" => collect(1.0:n), "q_nom" => collect(11.0:10+n),
         "v_nom" => fill(400.0, n), "gamma_p" => collect(21.0:20+n), "gamma_q" => zeros(n),
         "time_series" => Dict{String,Any}("p_nom" => "s"))
-    split!(net, items...) = BMOPFTools._split_dss_open_delta_loads!(net, (data=(loads=collect(items),),))
+    function split!(net, items...)
+        dn = (data=(loads=collect(items),),)
+        BMOPFTools._split_dss_open_delta_loads!(net, dn, BMOPFTools._dss_second_coils(net, dn))
+    end
 
     net = Dict{String,Any}("load" => Dict{String,Any}("X" => record()))
     @test split!(net, source("X")) == Dict("x" => "x__coil2")
@@ -152,6 +172,8 @@ end
     @test isempty(split!(Dict{String,Any}(), source("x")))
     net = Dict{String,Any}("load" => Dict{String,Any}("x" =>
         record(; terminals=["1", "2"], n=1, configuration="SINGLE_PHASE")))
+    @test_throws ArgumentError split!(net, source("x"))
+    net = Dict{String,Any}("load" => Dict{String,Any}("x" => merge(record(), Dict("gamma_p" => Any[]))))
     @test_throws ArgumentError split!(net, source("x"))
     net = Dict{String,Any}("load" => Dict{String,Any}("x" => record(; terminals=["1", "2", "1"])))
     @test_throws ArgumentError split!(net, source("x"; terminals=["1", "2", "1"]))
