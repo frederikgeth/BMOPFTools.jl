@@ -56,8 +56,12 @@ under unbalance).
 \textcolor{brown}{Z_j} = \texttt{impedance1}\cdot\frac{3}{1000}\cdot\frac{\texttt{secondary\_voltage}^2}{\texttt{power\_rating}},
 ```
 
-where the factor 3 accounts for the total rating being three times the primary-winding
-power, and 1000 converts the kVA rating to VA.
+where 1000 converts the kVA rating to VA. The factor 3 applies when `power_rating` is the
+only rating given: Gridlab-D then assigns a third of it to each phase and uses that phase
+rating as the base. When the rating of the connected phase is given (`powerA_rating`,
+`powerB_rating` or `powerC_rating`), use that rating without the factor 3. The formulas need
+a nonzero `impedance1`; without one, Gridlab-D derives the winding impedances from
+`impedance` by fixed fractions.
 
 !!! note "Which conversions are automatic"
     `from_dss` delivers the OpenDSS star values directly (PowerIO's BMOPF export

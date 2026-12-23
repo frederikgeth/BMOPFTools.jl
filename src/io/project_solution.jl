@@ -170,7 +170,9 @@ function project_solution(net::Dict{String,Any}, result::Dict{String,Any};
                 # Element-wise: only overwrite regulators that were free
                 # (the extractor stores `missing` for a fixed arm).
                 ratios = rec["tap_ratio"]
-                base = collect(Any, get(xfmr, "tap_ratio", Any[missing, missing]))
+                # A scalar, one-entry or absent tap_ratio is expanded to one
+                # entry per arm, as the bounds are below.
+                base = Any[_odr_entry(get(xfmr, "tap_ratio", nothing), j, 1.0) for j in 1:2]
                 applied = false
                 for k in eachindex(ratios)
                     r = ratios[k]
