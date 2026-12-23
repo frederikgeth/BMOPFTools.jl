@@ -243,7 +243,7 @@ function _build_voltage_adjacency(net::Dict{String,Any};
     for (id, t) in n_winding
         ws = _nw_windings(t)
         isempty(ws) && continue
-        factors = _winding_factors(context, "n_winding", id, t)
+        factors = _winding_factors(context, "n_winding", t)
         isempty(ws[1].bus) && continue
         for j in 2:length(ws)
             (isempty(ws[j].bus) || ws[j].bus == ws[1].bus) && continue

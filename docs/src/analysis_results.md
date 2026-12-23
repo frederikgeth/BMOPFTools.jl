@@ -51,12 +51,13 @@ The map holds one per-conductor value per bus. Three cases need care:
 
 - A coil between two phase terminals, in a `single_phase`, `center_tap` or
   two-terminal `n_winding` winding, carries the voltage between them as `v_nom`.
-  The map holds the per-conductor value of a three-phase system, `v_nom/√3`, also
-  where the two terminals are the legs of a split-phase service. A two-terminal
-  `n_winding` coil counts with `v_nom` instead when the case does not settle its
-  connection, for the reasons listed in
-  [Units and scaling](opf.md#Units-and-scaling); the other two subtypes do not
-  make that exception.
+  The map holds the per-conductor value of a three-phase system, `v_nom/√3`. For
+  `single_phase` and `center_tap` it does so unconditionally, also across the
+  legs of a split-phase service or beside an earthed phase. A two-terminal
+  `n_winding` coil counts with `v_nom` instead in those and the other cases
+  listed in [Units and scaling](opf.md#Units-and-scaling). The same unit can
+  therefore get two levels: with one end of its 480 V secondary earthed, 277 V
+  as `single_phase` and 480 V as `n_winding`.
 - An `n_winding` DELTA winding's `v_nom` is its line-to-line coil voltage; the map
   again holds the per-conductor value of the bus it lands on.
 - On a high-leg (four-wire) delta bus no single value describes every conductor.

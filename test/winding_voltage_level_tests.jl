@@ -68,6 +68,18 @@ const _WV_LEVEL_CODES = ("E.VOLT.LEVEL_MISMATCH", "W.VOLT.XFMR_RATIO")
             extra=_WV_D("l" => _wv_bus("a", "b"; perfectly_grounded_terminals=["b"])))
         levels, _ = _wv_levels(net)
         @test levels["bus_voltage_map"]["l"] ≈ 480 rtol=RTOL_IDENTITY
+        # `single_phase` makes no exception: 480/√3 for the same unit.
+        net = _wv_two("single_phase", ("a", "n"), ln, ("a", "b"), 480;
+            extra=_WV_D("l" => _wv_bus("a", "b"; perfectly_grounded_terminals=["b"])))
+        @test first(_wv_levels(net))["bus_voltage_map"]["l"] ≈ 480 / sqrt(3) rtol=RTOL_IDENTITY
+        # A 240/24 V unit across the legs of a 120/240 V service.
+        for (subtype, level) in (("n_winding", 12.0), ("single_phase", 12sqrt(3)))
+            net = _wv_two("center_tap", ("a", "n"), ln, ("a", "n", "b"), 120; extra=_WV_D("m" => _wv_bus("a", "n")))
+            net["transformer"][subtype] = _WV_D("control" => subtype == "n_winding" ?
+                _WV_D("windings" => Any[_wv_winding("l", ("a", "b"), 240), _wv_winding("m", ("a", "n"), 24)]) :
+                _wv_unit("l", ("a", "b"), 240, "m", ("a", "n"), 24))
+            @test first(_wv_levels(net))["bus_voltage_map"]["m"] ≈ level rtol=RTOL_IDENTITY
+        end
     end
 
     @testset "partial records do not stop the pass" begin
