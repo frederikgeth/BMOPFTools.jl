@@ -130,6 +130,15 @@ const _WV_LEVEL_CODES = ("E.VOLT.LEVEL_MISMATCH", "W.VOLT.XFMR_RATIO")
             delete!(net["transformer"]["single_phase"][bare], "v_nom_from")
             @test first(_wv_levels(net))["bus_voltage_map"]["l"] ≈ 230 rtol=RTOL_IDENTITY
         end
+        # A neutral bond to the primary does not hide the earthed end of a coil.
+        for bonded in (false, true)
+            net = _wv_nw(_wv_winding("s", ("a", "n"), ln), _wv_winding("l", ("a", "b"), 480);
+                extra=_WV_D("l" => _wv_bus("a", "b", "n")))
+            net["shunt"] = _WV_D("x" => _WV_D("bus" => "l", "terminal_map" => ["b"], "G_1_1" => 1e3))
+            bonded && (net["line"] = _WV_D("x" => _WV_D("bus_from" => "s", "bus_to" => "l",
+                "terminal_map_from" => ["n"], "terminal_map_to" => ["n"])))
+            @test BMOPFTools._assign_nominal_voltages(net)["l"] ≈ 480 rtol=RTOL_IDENTITY
+        end
         # Two sources on one bus: the higher setpoint, whichever id it has.
         for ids in (("p", "q"), ("q", "p"))
             net = _wv_two("single_phase", ("a", "n"), ln, ("a", "n"), 230)
