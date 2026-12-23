@@ -22,6 +22,7 @@ interface_paths = [
   "test/supply_phase_terminal_roles_tests.jl",
   "src/analysis/switch_scenarios.jl",
   "src/analysis/operational.jl",
+  "src/analysis/transformer_downstream.jl",
   "src/analysis/winding_limit_coverage.jl",
   "src/analysis/feeder_reach.jl",
   "src/analysis/diversity.jl",
