@@ -121,6 +121,9 @@ function _solve_multiperiod(nets::Vector, t_index;
     default_objective && foreach(c -> c.extension_state[_OBJECTIVE_KIND_KEY] =
                                  :generation_cost, ctxs)
 
+    # Before the solve: a case that cannot be hashed must not cost a solution.
+    period_case_sha256 = [BMOPFTools.case_sha256(n) for n in nets]
+
     BMOPFTools.optimize_opf!(ctxs...)
 
     # One profile and one read of the primal values of the joint model, shared
@@ -154,7 +157,7 @@ function _solve_multiperiod(nets::Vector, t_index;
         problem=:multiperiod_opf, per_unit=_is_per_unit_solve(per_unit, scaling_policy),
         solver_options, droop_encoding,
         objective=default_objective ? "duration_weighted_generation_cost" : "custom")
-    provenance["period_case_sha256"] = [BMOPFTools.case_sha256(n) for n in nets]
+    provenance["period_case_sha256"] = period_case_sha256
 
     # The bound reads every variable, row and the objective of the model, so
     # through any one period's context it bounds the joint problem: the total

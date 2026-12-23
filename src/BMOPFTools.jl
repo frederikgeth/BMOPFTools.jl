@@ -1632,7 +1632,7 @@ function profile_solution(net::Dict{String,Any}, result::Dict{String,Any};
     results[:optimization] = _optimization_summary(result)
     binding = _check_result_binding(net, result, t_index, findings)
     optimality = _optimality_evidence(result, results[:optimization], findings; tolerances,
-                                      profiled_case=binding["case_sha256"])
+                                      profiled_case=_bound_case_fingerprint(binding))
     operability = _operability_enabled(config) || haskey(result, "operability") ?
         _operability_evidence(net, result, findings; t_index, config) : nothing
     results[:verdict] = _solution_verdict(results[:solution], optimality, binding, findings;

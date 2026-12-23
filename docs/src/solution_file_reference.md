@@ -51,7 +51,7 @@ The top-level object has these fields:
 | Field | Required | Content |
 |---|---|---|
 | `format` | yes | `"BMOPFTools.opf_solution/1"`: the format and its major version |
-| `case` | yes | `sha256`, `hash_method` and `t_index`: the fingerprint of the solved snapshot ([`BMOPFTools.case_sha256`](@ref)), its method (`"BMOPFTools.case_sha256/2"`) and the snapshot of a time-series case |
+| `case` | yes | `sha256`, `hash_method` and `t_index`: the fingerprint of the solved snapshot ([`BMOPFTools.case_sha256`](@ref)), its method (`"BMOPFTools.case_sha256/3"`) and the snapshot of a time-series case |
 | `problem` | yes | `"opf"`, `"power_flow"`, `"feasibility_opf"`, or a producer-defined name |
 | `objective` | yes | `kind` and `value`: the claimed objective value and which objective it is. `"generation_cost"` is the default cost rate, ``\sum_k c_k P_k / 1000`` over the priced coils, which the profiler recomputes; any other kind is reported and not recomputed |
 | `producer` | yes | `package` (`name`, `version`), `solver` (`name`, `version`, `options`), and optionally `tolerances`, `solve_time_s` and `settings` (such as the scaling mode) |
@@ -168,7 +168,7 @@ I = 100e3 / V                                     # load current (A)
 minimal(v_load) = """
 {"format": "BMOPFTools.opf_solution/1",
  "case": {"sha256": "$(BMOPFTools.case_sha256(two_bus))",
-          "hash_method": "BMOPFTools.case_sha256/2", "t_index": 1},
+          "hash_method": "BMOPFTools.case_sha256/3", "t_index": 1},
  "problem": "opf",
  "objective": {"kind": "generation_cost", "value": $(0.2 * 1000 * I / 1000)},
  "producer": {"package": {"name": "my_solver", "version": "1.0"},
@@ -211,11 +211,46 @@ The file names its case by fingerprint. [`profile_solution`](@ref) compares
 it with the case it is given and reports `case_binding` as `matched` or
 `mismatch`, with `W.SOL.CASE_MISMATCH` for a mismatch.
 `read_solution(path; case = net)` refuses a file whose fingerprint differs
-from that of `net`, with an `ArgumentError`. The fingerprint covers the case
-content without its `meta` block, and a case written with
-[`write_bmopf`](@ref) states its terminal roles explicitly, so a case built in
-memory and its exported file have different fingerprints: bind the solution
-to the case as it is stored.
+from that of `net`, with an `ArgumentError`.
+
+The fingerprint covers the case content without its `meta` block. A case from
+[`parse_bmopf`](@ref) or [`from_dss`](@ref) keeps its fingerprint when it is
+written with [`write_bmopf`](@ref) and read again: key order, number types (`1`
+and `1.0`) and the sign of zero do not count, and terminal roles that the case
+leaves out are filled in first, as `write_bmopf` does. Writing with
+`include_coordinates = false` removes content and changes the fingerprint.
+[`BMOPFTools.case_sha256`](@ref) lists the exceptions: cases that `write_bmopf`
+stores as another case, such as a bus whose `neutral_terminal` is not the
+neutral its terminal names and roles give.
+
+`hash_method` names the rule that made the fingerprint, and its number changes
+whenever the same case can hash differently. New files use
+`BMOPFTools.case_sha256/3`. A file made with another method is treated as follows:
+
+| Method in the file | Supplied case | `profile_solution` | `read_solution(path; case)` and `solution_document(result; case)` |
+|---|---|---|---|
+| `/3` | same fingerprint | `matched` | accepted |
+| `/3` | other fingerprint | `mismatch`, `W.SOL.CASE_MISMATCH` | `ArgumentError` |
+| `/2` | same fingerprint under `/2` | `matched`; `reason` names the older method | accepted; `solution_document` records the `/3` fingerprint |
+| `/2` | other fingerprint under `/2` | `unbound`, `W.SOL.CASE_UNCONFIRMED` | `ArgumentError` that names both methods |
+| any other, or none | not compared | `unbound`, `W.SOL.CASE_UNCONFIRMED` | `ArgumentError` |
+
+A different `/2` fingerprint does not show that the case is another one.
+Method `/2` hashed the sign of zero, which [`parse_bmopf`](@ref) drops, so a case
+with a negative zero got another fingerprint after it was written and read.
+[`from_dss`](@ref) produces such zeros in the core shunts of transformers.
+
+A `/2` match has one gap: the method did not hash a bus's `neutral_terminal`.
+Two cases that differ only in a `neutral_terminal` that overrides the derived
+neutral match the same `/2` file, although they are different circuits.
+`solution_document(result; case)` then records the `/3` fingerprint of the case
+it is given, so the new file shows a plain match. Before you rebind an older
+solution of a case that uses `neutral_terminal` this way, check that the case is
+the one that was solved, or solve it again.
+
+A global bound in the file is used only when the result is bound to the case.
+A file reads without `case` whatever its method. To bind a solution that cannot
+be confirmed, solve the case again.
 
 ## What a checked file establishes
 
