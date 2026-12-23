@@ -1,13 +1,13 @@
 # BMOPF Network Summary: eu_tn_four_wire
 
-**Generated:** 2026-12-23 01:34:59  
+**Generated:** 2026-12-23 01:57:40  
 **Findings:** 0 errors · 1 warnings · 7 info  
 **Convention:** MV_5.8kV: no branch conductors represented; LV_231V: 4-wire; 1 grounding point(s); series-only line model
 
 ---
 
 
-**Assessment coverage:** 1 assessed, 2 indeterminate, 1 skipped, 3 not applicable (of 7 tracked checks; not a validation score).
+**Assessment coverage:** 1 assessed, 2 indeterminate, 1 skipped, 4 not applicable (of 8 tracked checks; not a validation score).
 - structural schema: skipped for 1 of 1 document(s) — unsupported schema structural validation skipped (1)
 - boundary distance: indeterminate for 1 of 2 galvanic zone(s) — unresolved boundary (1); not applicable for 1 — single bus zone (1)
 - feeder threshold: indeterminate for 1 of 2 galvanic zone(s) — unresolved boundary (1); not applicable for 1 — single bus zone (1)
@@ -131,6 +131,7 @@ Supply-boundary distance indeterminate for 1 of 2 galvanic zone(s) (1 single-bus
 | Constraint conflicts | 0 |
 | Buses without voltage bounds | 5 |
 | Modeled voltage sources | 1 |
+| Source setpoints | assessed, 0 outside the bus bounds, 0 not compared |
 | TPIA status | not_run |
 
 **Nominal transformer coil headroom (estimate):**

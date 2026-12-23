@@ -1,13 +1,13 @@
 # BMOPF Network Summary: case_development_example
 
-**Generated:** 2026-12-23 01:34:34  
+**Generated:** 2026-12-23 01:57:14  
 **Findings:** 0 errors · 1 warnings · 12 info  
 **Convention:** LV_230V: 4-wire; 1 grounding point(s); series-only line model
 
 ---
 
 
-**Assessment coverage:** 2 assessed, 0 indeterminate, 1 skipped, 4 not applicable (of 7 tracked checks; not a validation score).
+**Assessment coverage:** 2 assessed, 0 indeterminate, 1 skipped, 5 not applicable (of 8 tracked checks; not a validation score).
 - structural schema: skipped for 1 of 1 document(s) — unsupported schema structural validation skipped (1)
 
 ## 1. Component Inventory
@@ -117,6 +117,7 @@ Farthest bus from the nearest supply boundary (declared line lengths; up to 10 z
 | Constraint conflicts | 0 |
 | Buses without voltage bounds | 1 |
 | Modeled voltage sources | 1 |
+| Source setpoints | assessed, 0 outside the bus bounds, 0 not compared |
 | TPIA status | not_run |
 
 > 🔵 **[I.PRE.NO_VOLT_BOUNDS]** 1 bus(es) have no voltage magnitude bounds — voltage will be unconstrained at these buses.
