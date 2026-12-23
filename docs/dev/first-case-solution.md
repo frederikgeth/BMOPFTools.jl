@@ -1,6 +1,6 @@
 # BMOPF Solution Profile: case_development_example
 
-**Generated:** 2026-12-23 14:01:23  
+**Generated:** 2026-12-23 14:20:28  
 **Status:** `LOCALLY_SOLVED`  
 **Objective:** 1.9568  
 **Solve time:** 0.003 s  
@@ -99,7 +99,7 @@ Per-unit magnitudes are relative to each zone's own voltage base; volts are not 
 | Strict complementarity screen | true |
 | Weakly active inequalities | 0 |
 | Barrier iterations | 1 |
-| Solve time (s) | 0.0026428699493408203 |
+| Solve time (s) | 0.0028519630432128906 |
 
 ## 4. All Findings
 
