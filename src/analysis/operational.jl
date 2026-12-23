@@ -97,7 +97,7 @@ function operational_analysis(net::Dict{String,Any},
             s_rating <= 0 && continue
 
             # Nominal demand on the side(s) the transformer separates from the
-            # voltage source; no number when the network defines no such side.
+            # source; no number when the network defines no such side.
             length(_transformer_sides(subtype, t)) >= 2 || continue
             down = _transformer_downstream(net, subtype, string(id))
             determinate = down.reason === nothing
@@ -111,6 +111,7 @@ function operational_analysis(net::Dict{String,Any},
                 "utilisation_pct" => util_pct,
                 "estimate_status" => determinate ? "radial_component" : "indeterminate",
                 "indeterminate_reason" => down.reason,
+                "source_kinds" => down.source_kinds,
                 "downstream_sides" => down.sides,
                 "downstream_buses" => down.buses,
                 "downstream_generation_capacity_w" => down.gen_w,
@@ -125,6 +126,7 @@ function operational_analysis(net::Dict{String,Any},
                     "Transformer '$id' has estimated nominal downstream demand at $(util_pct)% of its nameplate. " *
                     "Inspect load/rating bases and modeled winding limits; this is not solved thermal loading.",
                     Dict{String,Any}("id" => id, "utilisation_pct" => util_pct,
+                        "source_kinds" => down.source_kinds,
                         "downstream_sides" => down.sides,
                         "downstream_buses" => down.buses,
                         "downstream_generation_capacity_w" => down.gen_w,

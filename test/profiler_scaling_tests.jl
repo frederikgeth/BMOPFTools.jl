@@ -112,9 +112,14 @@ end
     @test !haskey(task_local_storage(), BMOPFTools._ANALYSIS_MEMO_KEY)
 end
 
-@testset "Nested transformers do not multiply downstream-load work" begin
-    # A chain of n transformers: each has every later one downstream, so a
-    # traversal per transformer examines about n^2/2 edges.
+# Wall time of the downstream query over a chain of n transformers, where each
+# has every later one downstream. Eight times the chain is about 8 times the
+# time for one shared search and about 64 times for a traversal per transformer.
+# The bound sits between them, three times above linear, so that timer noise and
+# cache effects on a shared CI machine do not trip it.
+const NESTED_OCTUPLING_BOUND = 24.0
+
+@testset "Nested transformers do not multiply downstream-load time" begin
     function chain(n)
         t(k) = Dict{String,Any}("bus_from" => "b$k", "bus_to" => "b$(k + 1)", "s_rating" => 1e3)
         Dict{String,Any}(
@@ -123,16 +128,17 @@ end
             "transformer" => Dict{String,Any}("single_phase" =>
                 Dict{String,Any}("t$k" => t(k) for k in 1:n)))
     end
-    function chain_work(n)
-        net = chain(n)
-        BMOPFTools._with_analysis_memo() do
-            for k in 1:n
-                BMOPFTools._transformer_downstream(net, "single_phase", "t$k")
-            end
-            BMOPFTools._memoized(() -> error("not built"), :transformer_downstream, net).work[]
+    query(net) = BMOPFTools._with_analysis_memo() do
+        for id in keys(net["transformer"]["single_phase"])
+            BMOPFTools._transformer_downstream(net, "single_phase", id)
         end
     end
-    @test chain_work(400) / chain_work(200) <= LINEAR_DOUBLING_BOUND
+    function best_seconds(n)
+        net = chain(n)
+        query(net)
+        minimum((GC.gc(false); @elapsed query(net)) for _ in 1:7)
+    end
+    @test best_seconds(8000) / best_seconds(1000) <= NESTED_OCTUPLING_BOUND
 end
 
 @testset "A malformed load reaches only the transformers that feed it" begin

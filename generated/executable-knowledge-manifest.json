@@ -178,6 +178,7 @@
     "src/analysis/spatial_routes.jl",
     "src/analysis/spatial_topology.jl",
     "src/analysis/switch_scenarios.jl",
+    "src/analysis/transformer_downstream.jl",
     "src/analysis/transformer_loading.jl",
     "src/analysis/transformer_phase.jl",
     "src/analysis/voltage_levels.jl",
