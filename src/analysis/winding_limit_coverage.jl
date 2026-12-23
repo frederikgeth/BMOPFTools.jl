@@ -23,12 +23,14 @@ function _profile_nw_domain(net, raw)
     nph = Int[]
     for w in raw
         _profile_port_map(net, w) || return "invalid_winding_map"
-        tm = lowercase.(w["terminal_map"])
-        all(t -> t in ("a", "b", "c", "n"), tm) || return "unsupported_native_terminal_labels"
-        n = count(t -> t in ("a", "b", "c"), tm)
+        # The builders' own reading, so that coverage accepts the maps they do.
+        tm = String.(w["terminal_map"])
+        _nw_native_map(tm) || return "unsupported_native_terminal_labels"
+        phases, neutral = _nw_phase_terminals(tm)
+        n = length(phases)
         cfg = uppercase(string(get(w, "configuration", "WYE")))
         cfg in ("WYE", "DELTA") || return "unsupported_configuration"
-        n > 0 && (cfg != "DELTA" || (n >= 2 && !("n" in tm))) || return "invalid_phase_count"
+        n > 0 && (cfg != "DELTA" || length(tm) == 2 || (n >= 2 && neutral === nothing)) || return "invalid_phase_count"
         any(haskey(w, k) for k in _PROFILE_NW_TAP_KEYS) && return "unsupported_tap_declaration"
         v = get(w, "v_nom", 1.0)
         _profile_square_scale(v) || return "invalid_nominal_voltage"

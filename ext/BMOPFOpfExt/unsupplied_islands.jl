@@ -15,7 +15,7 @@ switches and transformers; a branch that carries only a neutral does not
 supply a bus and does not join.
 
 - A supply is a voltage source, or a generator or IBR whose power is not fixed
-  by its data (see [`_can_supply`](@ref)).
+  by its data (see `BMOPFTools._can_supply`).
 - A demand is a load that is not a constant impedance, or a fixed generator or
   IBR, with a nonzero power. A constant impedance is excluded because it has a
   solution without a supply, namely 0 V.
@@ -55,7 +55,7 @@ function _unsupplied_islands(net::Dict{String,Any})
             bus isa AbstractString && haskey(buses, bus) || continue
             root = BMOPFTools._ds_find!(islands, bus)
             if family == "voltage_source" ||
-                    (family in ("generator", "ibr") && _can_supply(d, profiles))
+                    (family in ("generator", "ibr") && BMOPFTools._can_supply(d, profiles))
                 push!(supplied, root)
             elseif family == "load" ? _needs_supply(d) :
                     _any_nonzero(d, ("p_min", "q_min"))
@@ -72,28 +72,6 @@ end
 _any_nonzero(d, fields) = any(fields) do field
     v = get(d, field, nothing)
     v isa Real ? !iszero(v) : v isa AbstractVector && any(x -> x isa Real && !iszero(x), v)
-end
-
-"""
-    _can_supply(device, profiles) -> Bool
-
-Whether a generator or IBR can follow a demand. It cannot when both ends of its
-active and reactive power ranges are given and equal, or when a constant power
-factor fixes the reactive power instead. A Volt-var law and a DC-side
-connection both let the power move. `grid_forming` is not read, because the
-model does not use it.
-"""
-function _can_supply(d, profiles)
-    haskey(d, "dc_bus") && return true
-    laws = BMOPFTools._ibr_active_laws(d, profiles)
-    laws.volt_var === nothing || return true
-    function fixed(q)
-        lo = get(d, "$(q)_min", Float64[]); hi = get(d, "$(q)_max", Float64[])
-        # Equal as solve_pf's setpoint check reads it.
-        return !isempty(lo) && length(lo) == length(hi) &&
-            all(isapprox(a, b; rtol=1e-9) for (a, b) in zip(lo, hi))
-    end
-    return !(fixed("p") && (fixed("q") || laws.constant_pf !== nothing))
 end
 
 function _needs_supply(load)

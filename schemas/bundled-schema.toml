@@ -29,8 +29,13 @@
 # engine reads it), and the three tap-bound descriptions state the bound rule:
 # both or neither, min < max free, equal bounds fix the tap at the bound, any
 # other pair refused. This widens one validation rule.
+# Issue #897 adds the optional package extensions temperature_requested and
+# resistance_temperatures to linecode.<id>.derivation, as compile_linecode
+# writes them, and restates the temperature and defaults_applied descriptions.
+# The block still allows other fields, but these two names, unchecked before,
+# now have types; no existing rule changes.
 path = "src/validation/schemas/draft_bmopf_schema.json"
-sha256 = "cceefe1a4ac817cb1515ec82362b46577972cdbbbd2431924a7655f4c7f6f543"
+sha256 = "aab3dee950b1b271eda407dc21c96a640bd1a3e685d8461902f2e16bdb6cda54"
 schema_version = "0.1.0"
 package_source_commit = "6406bf0bb47c3b94ead24c8093e6b43bf7808d8c"
 upstream_url = "https://github.com/frederikgeth/bmopf-report/blob/main/draft_schema_and_networks/draft_bmopf_schema.json"
