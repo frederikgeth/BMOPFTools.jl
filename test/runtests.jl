@@ -4115,6 +4115,7 @@ include("mcp_execution_tests.jl")
     include("solve_guidance_tests.jl")
     include("result_tables_tests.jl")
     include("voltage_bound_coverage_tests.jl")
+    include("source_setpoint_bounds_tests.jl")
     include("finding_check_defect_tests.jl")
 
     # -----------------------------------------------------------------------
@@ -4187,6 +4188,7 @@ include("mcp_execution_tests.jl")
             include("kcl_guard_tests.jl")
             include("opf_optimize_tests.jl")
             include("multiperiod_opf_tests.jl")
+            include("ibr_dc_link_storage_opf_tests.jl")
             include("network_limit_tests.jl")
             include("limit_boundary_tests.jl")
             include("two_bus_feasibility_tests.jl")
@@ -4260,6 +4262,7 @@ include("mcp_execution_tests.jl")
     # -----------------------------------------------------------------------
     @testset "Augmentation" begin
         include("augmentation_tests.jl")
+        include("ibr_dc_link_default_tests.jl")
         include("current_scale_hint_tests.jl")
     end
 
@@ -4381,6 +4384,7 @@ include("mcp_execution_tests.jl")
             include("opf_review_opendss_tests.jl")
             include("powerio_numerical_tests.jl")
             include("transformer_opendss_tests.jl")
+            include("nwinding_bare_bus_opendss_tests.jl")
             include("transformer_snap_opendss_tests.jl")
             include("high_leg_bank_opendss_tests.jl")
             include("independence_tests.jl")

@@ -551,3 +551,118 @@ if _HAS_JUMP_IPOPT
         end
     end
 end
+
+# The solve and the Ybus builders read the terminal labels of a winding map
+# longer than two alike (issue #899).
+# Rounding: both sides assemble the same matrix entries.
+const _NWL_YBUS_RTOL = 1e-12
+function _nwl_net()
+    bus() = Dict{String,Any}("terminal_names" => ["a", "b", "c", "n"],
+                             "perfectly_grounded_terminals" => ["n"])
+    Dict{String,Any}("bus" => Dict{String,Any}("b$k" => bus() for k in 1:3),
+        "voltage_source" => Dict{String,Any}("s" => Dict{String,Any}("bus" => "b1",
+            "terminal_map" => ["a", "b", "c"], "v_magnitude" => fill(115e3 / sqrt(3), 3),
+            "v_angle" => [0.0, -2pi / 3, 2pi / 3], "cost" => ones(3))),
+        "transformer" => Dict{String,Any}("n_winding" => Dict{String,Any}("t" => _nw_xfmr(
+            [("b1", 115.0, 0.3), ("b2", 24.9, 0.4), ("b3", 4.16, 0.4)],
+            Dict("1_2" => 8.0, "1_3" => 8.0, "2_3" => 6.0)))))
+end
+
+@testset "n_winding — winding terminal labels" begin
+    relabel(maps...) = let net = _nwl_net()
+        for (k, tm) in enumerate(maps)
+            w = net["transformer"]["n_winding"]["t"]["windings"][k]
+            w["terminal_map"] = tm
+            net["bus"]["b$k"]["terminal_names"] = tm
+            net["bus"]["b$k"]["perfectly_grounded_terminals"] = tm[4:end]
+        end
+        net
+    end
+    named(neutral) = ["a", "b", "c", neutral]
+    accepted = ("n" => fill(named("n"), 3), "n_ref" => fill(named("n_ref"), 3),
+                "mixed" => [named("n_ref"), named("n"), named("N")])
+    refused = ("no role" => named("x"), "earth wire" => named("pe"), "numbered node" => named("5"),
+               "two neutrals" => ["a", "b", "c", "n", "n_ref"])
+
+    ref_nodes, reference = B.nwinding_yprim(relabel(fill(named("n"), 3)...)["transformer"]["n_winding"]["t"])
+    phase_rows = findall(node -> node[2] in ("a", "b", "c"), ref_nodes)
+    for (label, maps) in accepted
+        net = relabel(maps...)
+        # The neutral's name does not enter the admittance.
+        @test B.nwinding_yprim(net["transformer"]["n_winding"]["t"])[2] == reference
+        # The unit is the only branch and its neutrals are at 0 V, so the system
+        # matrix is the phase block of the primitive.
+        r = ybus_passive(net)
+        @test sort(r.nodes) == sort(ref_nodes[phase_rows])
+        order = [r.index[node] for node in ref_nodes[phase_rows]]
+        @test Matrix(r.Y)[order, order] ≈ reference[phase_rows, phase_rows] rtol=_NWL_YBUS_RTOL
+        coverage = B._winding_limit_coverage(net, Finding[])
+        @test only(coverage["transformers"])["reason"] === nothing
+    end
+    for (label, tm) in refused
+        net = relabel(named("n_ref"), tm, named("n_ref"))
+        @test_throws "phase labels a/b/c and one neutral" B.nwinding_yprim(net["transformer"]["n_winding"]["t"])
+        @test_throws "phase labels a/b/c and one neutral" ybus_passive(net)
+        @test only(B._winding_limit_coverage(net, Finding[])["transformers"])["reason"] ==
+            "unsupported_native_terminal_labels"
+    end
+    on_delta = relabel(named("n_ref"), named("n_ref"), named("n_ref"))
+    on_delta["transformer"]["n_winding"]["t"]["windings"][3]["configuration"] = "DELTA"
+    @test_throws ArgumentError ybus_passive(on_delta)
+
+    # Two terminals are one coil with any labels, also on a DELTA winding, and
+    # the cap coverage reads them as the builders do.
+    for tm in (["a", "n_ref"], ["n_ref", "a"], ["a", "b"], ["a", "5"]), cfg in ("WYE", "DELTA")
+        net = relabel(["a", "n"], tm, ["a", "n"])
+        for b in ("b1", "b2", "b3"); net["bus"][b]["perfectly_grounded_terminals"] = net["bus"][b]["terminal_names"][2:2]; end
+        net["transformer"]["n_winding"]["t"]["windings"][2]["configuration"] = cfg
+        @test size(B.nwinding_yprim(net["transformer"]["n_winding"]["t"])[2]) == (6, 6)
+        coverage = only(B._winding_limit_coverage(net, Finding[])["transformers"])
+        @test coverage["reason"] === nothing && coverage["coverage"] == "absent"
+    end
+
+    # The label grounds nothing: `analyze` reports an `n_ref` its bus leaves floating.
+    for grounded in (true, false)
+        net = relabel(fill(named("n_ref"), 3)...)
+        grounded || delete!(net["bus"]["b2"], "perfectly_grounded_terminals")
+        net["load"] = Dict{String,Any}("l" => Dict{String,Any}("bus" => "b2",
+            "terminal_map" => ["a", "n_ref"], "configuration" => "SINGLE_PHASE",
+            "p_nom" => [1e5], "q_nom" => [0.0]))
+        codes = Set(f.code for f in analyze(net).findings)
+        for code in ("E.INT.NO_VOLTAGE_REFERENCE", "W.PROV.IMPLICIT_GROUNDING")
+            @test (code in codes) == !grounded
+        end
+    end
+
+    # A core shunt sits across the coils whose neutral the map names, also on a
+    # bus that carries both neutrals.
+    for neutral in ("n", "n_ref")
+        net = relabel(named("n"), named(neutral), named("n"))
+        net["bus"]["b2"]["terminal_names"] = ["a", "b", "c", "n", "n_ref"]
+        net["bus"]["b2"]["neutral_terminal"] = "n"
+        net["transformer"]["n_winding"]["t"]["no_load_shunt"] =
+            Dict{String,Any}("winding" => 2, "g" => 0.001, "b" => 0.0)
+        B._materialize_transformer_core_shunts!(net)
+        shunt = only(values(net["shunt"]))
+        @test shunt["terminal_map"] == named(neutral)
+        @test B._shunt_yprim(shunt)[2] ≈ 0.001 .* [1 0 0 -1; 0 1 0 -1; 0 0 1 -1; -1 -1 -1 3]
+    end
+
+    if _HAS_JUMP_IPOPT
+        for (label, maps) in accepted
+            # Closed form: with no load and no core shunt no current flows, so
+            # each winding sits at the source voltage times its turns ratio.
+            res = solve_pf(relabel(maps...))
+            @test res["termination_status"] in SOLVED_STATUSES
+            for (b, kv) in (("b2", 24.9), ("b3", 4.16)), (t, angle) in (("a", 0.0), ("b", -2pi / 3), ("c", 2pi / 3))
+                v = res["bus"][b][t]
+                @test v["vr"] + im * v["vi"] ≈ cis(angle) * kv * 1e3 / sqrt(3) rtol=_NWC_SOLVE_RTOL
+            end
+        end
+        for (label, tm) in refused
+            @test_throws "phase labels a/b/c and one neutral" build_opf_model(
+                relabel(named("n_ref"), tm, named("n_ref")))
+        end
+        @test_throws ArgumentError build_opf_model(on_delta)
+    end
+end

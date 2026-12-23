@@ -465,7 +465,11 @@ For example, a transformer with `bus=lv conn=wye` and a feeder carrying node 4
 imports with winding map `[a,b,c,n_ref]`, feeder map `[a,b,c,n]`, and
 `perfectly_grounded_terminals=[n_ref]`. A 0.3 Ω shunt on `n` remains finite and
 does not become the transformer star's connection to ground. The explicitly
-wired `bus=lv.1.2.3.4` instead imports with winding map `[a,b,c,n]`.
+wired `bus=lv.1.2.3.4` instead imports with winding map `[a,b,c,n]`. Units of
+three or more windings import, solve and assemble the same way
+(`test/nwinding_bare_bus_opendss_tests.jl` compares them with OpenDSS). On a
+bus named without node numbers, `rneut` has no effect: the winding neutral is
+already at node 0.
 
 The `neutral` role includes these device return terminals for existing winding
 consumers; the reserved name `n_ref` and
@@ -830,19 +834,26 @@ The table holds within these limits:
   laws to constant impedance. The imported load does not. The thresholds are
   kept as a [behavior contract](@ref source-field-ledger), except for a load of
   model 2, 6 or 7 whose deck does not state them. OpenDSS then uses 0.95 and
-  1.05, and the import has no record of it.
+  1.05, and the import has no record of it. Below `vlowpu` (0.5 by default)
+  every model is a constant impedance, even if the deck sets `vminpu` lower.
 - **ZIPV cutoff.** OpenDSS disconnects a model-8 load when its voltage is between
   `vlowpu` (0.5 by default) and the cutoff. The imported load stays connected.
   The ledger reports every positive cutoff, whether or not the load reaches it.
-- **Snapshot.** Models 6 and 7 differ from models 1 and 3 when a load shape or
-  `LoadMult` scales the load: OpenDSS then scales P and leaves Q alone. The
-  import carries the nominal powers and applies no multiplier.
+- **Load shapes.** One `daily`, `yearly` or `duty` shape becomes a `time_series` on
+  `p_nom` and `q_nom`. If these properties name different shapes, none is
+  imported. The series is attached even to a load with `status=fixed`, for which
+  OpenDSS ignores the shape. The ledger blocks in both cases. OpenDSS keeps the reactive power of models 6 and 7 fixed
+  under a shape, so for those loads `from_dss` keeps the series on `p_nom` only
+  and records the repair. A shape with `useactual=yes` is not imported as a
+  series: its peak becomes `p_nom` and `q_nom`, as in an OpenDSS snapshot.
+- **LoadMult.** The import ignores `Set LoadMult`.
 
 Each model is compared with OpenDSS at source voltages of 0.97 and 1.07 per unit,
 on wye, delta, phase-to-neutral and phase-to-phase loads. The coil voltages are
 then below 0.97 and above 1.03 per unit. Node voltages agree within 0.01 V or
 2e-4 relative, and the P and Q of each load within 6e-4 relative.
-[`to_dss`](@ref) writes the imported model-7 load as `model=8` with a zero
+For models 1, 3, 6 and 7 the P and Q under a daily shape are compared as well,
+within the same tolerance. [`to_dss`](@ref) writes the imported model-7 load as `model=8` with a zero
 cutoff, and OpenDSS solves that deck to the same voltages and powers.
 
 ### Transformer impedance bases

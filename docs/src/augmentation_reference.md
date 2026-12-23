@@ -698,10 +698,34 @@ to `augment_case`, which fills it according to the `dc_link_coupled` flag:
   phases (see [Shared DC link](@ref ibr-dc-link) and the
   [D-STATCOM unbalance study](@ref statcom-unbalance)).
 
-The same `dc_link_coupled` augmentation applies to any IBR: for a non-STATCOM
-source it defaults the band to `0 … p_avail`, so a curtailable PV inverter can
-redistribute its available power across phases. Every derived bound is recorded
-as a `:standard` `TransformEntry`.
+The same `dc_link_coupled` augmentation applies to any IBR without a `dc_bus`.
+For a device other than a STATCOM, an absent `p_dc_max` becomes `p_avail`, else
+the sum of `p_max`, else zero (rule `ibr_dc_link_balance`). Its confidence is
+`:standard`, except `:heuristic` for a `BATTERY` with `p_avail`, a field that
+the data model defines for `PV`. An absent `p_dc_min` depends on `prime_mover`:
+
+| `prime_mover` | `p_dc_min` written | Rule, confidence |
+|---|---|---|
+| `STATCOM`, `DSTATCOM` | 0 | `STATCOM_dc_link_balance`, `:standard` |
+| `PV`, `GENERIC` and any other value except `BATTERY` | 0 | `ibr_dc_link_balance`, `:standard` |
+| `BATTERY`, `p_min` with a negative sum | the sum of `p_min` | `ibr_dc_link_sum_p_min`, `:standard` when `p_min` was in the case and `:heuristic` when this call filled it |
+| `BATTERY`, `p_min` with a sum of zero or more | 0 | `ibr_dc_link_balance`, confidence as in the row above |
+| `BATTERY` whose `p_min` is still absent or empty, `p_max` with a positive sum (a scalar `p_max` counts on one coil only) | minus the sum of `p_max` | `BATTERY_symmetric_charge`, `:heuristic` |
+| `BATTERY`, otherwise | 0 | `ibr_dc_link_balance`, `:heuristic` |
+
+A battery can then charge as well as move power between phases: three 5 kVA
+legs give `-15000 … 15000` W. A PV inverter can redistribute its available
+power across phases. A `GENERIC` device keeps a zero floor even when it declares
+a negative `p_min`, because a coil must absorb just to pass power to another
+phase; declare `p_dc_min` if the device can take net power. A bound that the
+case declares is kept, so `p_dc_min = 0` makes a battery balance phases without
+charging. The STATCOM bounds in the list above are recorded with confidence
+`:standard`.
+
+The default DC range uses the base values of a time-series case. If a
+`time_series` profile scales `p_min`, `p_max` or `p_avail`, the range does not
+follow it; declare `p_dc_min` and `p_dc_max` wide enough for every step, or
+attach the same profile to them.
 
 ```@docs
 add_statcom!

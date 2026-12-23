@@ -39,6 +39,50 @@ const _GB_DETAIL_LIMIT = 50
 _gb_finding(severity, code, message; detail=nothing) =
     BMOPFTools.Finding(severity, code, _GB_SECTION, :network, nothing, message, detail)
 
+"""
+One decoupled block of the matrix whose curvature the bound pays for, kept
+when it may be negative.
+
+- `eigenvalue`, `radius`: the computed smallest eigenvalue λ_b and the box
+  radius R_b.
+- `rounding`: the part of `eigenvalue` that rounding can explain, from the
+  block's own entries.
+- `payment`: what the block's curvature takes off the Lagrangian bound, in
+  objective units, its rounding included.
+- `charged`: whether the bound was lowered by that amount, so that a part which
+  is rounding is a loss to report. False on the verified path, which is exact
+  and charges a proved shift instead; the margin in that shift is reported
+  separately (`_prove_diagonal_shift`).
+- `scaled`: returns the same `(eigenvalue, rounding, radius)` in coordinates
+  divided by their box radius (`_gb_scaled_block`). Called only where the
+  first test does not decide, because it costs a second eigendecomposition.
+"""
+struct _GbNegativeBlock
+    eigenvalue::Float64
+    rounding::Float64
+    radius::Float64
+    payment::Float64
+    charged::Bool
+    scaled::Function
+end
+
+# Smallest eigenvalue of D M D with D = diag(ρ), its rounding and the radius
+# √k of the scaled box. In these coordinates every variable moves by at most
+# one, so a block that mixes large and small coordinates does not hide the
+# curvature of one behind the entries of the other. `E` bounds the rounding of
+# the entries of `M`. A coordinate without a finite radius gives no answer.
+# One copy of the block is allocated, no more than the first decomposition.
+function _gb_scaled_block(M::AbstractMatrix, E::AbstractMatrix, ρ::AbstractVector)
+    all(isfinite, ρ) || return (0.0, 0.0, 0.0)
+    S = ρ .* M .* ρ'
+    all(isfinite, S) || return (0.0, 0.0, 0.0)
+    k = length(ρ)
+    ε = sqrt(sum(abs2(ρ[i] * E[i, j] * ρ[j]) for i in 1:k, j in 1:k)) +
+        10 * k * eps() * LinearAlgebra.opnorm(S, 1)
+    λ = LinearAlgebra.eigvals!(LinearAlgebra.Symmetric(S), 1:1)[1]
+    return (λ, ε, sqrt(k))
+end
+
 _gamma(k) = k * eps() / (1 - k * eps())
 
 # Rows classified at intake as having impossible bounds (lower side +Inf, upper
@@ -122,6 +166,14 @@ function _objective_box_bound(p::_QcqpPoly, lo::AbstractVector{Float64},
         end
     end
     return total
+end
+
+# An upper bound on `p` over the box, rounded up; Inf where the box gives none.
+function _objective_box_upper(p::_QcqpPoly, box)
+    Q = p.Q
+    low = _objective_box_bound(_QcqpPoly(-p.constant, -p.a, _QTriplets(Q.I, Q.J, -Q.V, Q.n)),
+                               box.lo, box.hi)
+    return low === nothing ? Inf : _float_up(-low)
 end
 
 # The larger of the Lagrangian bound `lag` and the objective's box bound `ebox`
@@ -339,7 +391,8 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
     nd = 0; nneg = 0
     # Σ yᵢ(gᵢ(x) − bᵢ) at the candidate, accumulated directly: it equals
     # f(x) − L(x), without the rounding of a large objective value.
-    comp = 0.0
+    # `residue` sums the magnitudes (`_gb_objective_scale`).
+    comp = 0.0; residue = 0.0
     for (k, r) in enumerate(snap.rows)
         (r.id in kept) && continue           # affine equality kept in A x = b
         r.id in eliminated && continue
@@ -348,7 +401,8 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
         y == 0 && continue
         nd += 1
         add_poly!(r.poly, -y, side)
-        comp += y * ((r.value === nothing ? _poly_value(r.poly, x) : r.value) - side)
+        cr = y * ((r.value === nothing ? _poly_value(r.poly, x) : r.value) - side)
+        comp += cr; residue += abs(cr)
     end
     H = SparseArrays.sparse(HI, HJ, HV, n, n)
     Habs = SparseArrays.sparse(HI, HJ, HA, n, n)
@@ -589,8 +643,8 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
     blocks = _gb_blocks(M, Merr)
     λc = 0.0
     reduced = 0.0
-    εmax = 0.0
     worst = (Inf, Int[], Float64[])
+    curvature = _GbNegativeBlock[]
     nblocks = 0
     for c in blocks
         all(q -> inert[q], c) && continue          # exactly zero form, see `inert`
@@ -622,8 +676,13 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
         end
         # min over 0 ≤ t ≤ R_b of (−G t + ½ λ t²).
         reduced += λlo > 0 && Gb / λlo <= Rb ? -Gb^2 / (2λlo) : -Gb * Rb + 0.5 * λlo * Rb^2
-        εmax = max(εmax, εb)
         λb < worst[1] && (worst = (λb, c, ev.vectors[:, 1]))
+        if λlo < 0
+            let M = M, Merr = Merr, c = c
+                push!(curvature, _GbNegativeBlock(λb, εb, Rb, -0.5 * λlo * Rb^2, true,
+                    () -> _gb_scaled_block(view(M, c, c), view(Merr, c, c), ρw[c])))
+            end
+        end
     end
     reduced = reduced * (1 + _gamma(nblocks + 1)) - (nblocks + 1) * _ETA
     nblocks > 0 && (λc = worst[1])
@@ -659,7 +718,7 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
         diag["negative_curvature_sources"] = src
     end
     diag["curvature_blocks"] = length(blocks)
-    εM = εmax
+    diag["min_reduced_eigenvalue_matrix"] = nblocks > 0 ? "reduced_hessian" : "none"
     nHZ = sqrt(nHZ2) * (1 + _gamma(n * k + 1))
     nH = LinearAlgebra.norm(absH + Herr) * (1 + _gamma(SparseArrays.nnz(H) + 1))
 
@@ -715,7 +774,8 @@ function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(sn
     diag["max_candidate_violation"] = _gb_max_violation(snap)
     return (; status=:bounded, reason="", lower_bound=lb, candidate_objective=fstar,
             min_reduced_eigenvalue=λc, terms, diagnostics=diag,
-            dual_fallback=fallback, seconds=time() - t0, curvature_margin=εM)
+            dual_fallback=fallback, seconds=time() - t0, curvature, curvature_allowance=0.0,
+            residue=residue + abs(Lx - L0), objective_upper=() -> _objective_box_upper(fobj, box))
 end
 
 # Largest violation of any stored row at the candidate, normalized by the
@@ -741,6 +801,10 @@ end
 
 function BMOPFTools.bound_opf_global_optimum(ctx::OpfContext; kwargs...)
     _gb_require_finalized(ctx, "bound_opf_global_optimum")
+    haskey(kwargs, :negative_curvature_tolerance) && throw(ArgumentError(
+        "the keyword `negative_curvature_tolerance` was removed: the finding " *
+        "`I.GLOBAL.NEGATIVE_CURVATURE` now compares what the curvature costs the bound with " *
+        "`gap_rtol`, the relative gap that counts as closed; pass that instead"))
     t0 = time()
     snap = _qcqp_snapshot(ctx)
     return _gb_bound(ctx, snap, time() - t0; kwargs...)
@@ -757,7 +821,8 @@ end
 # value is the default of `solution.global_gap_rtol`, the threshold at which
 # `profile_solution` counts a supplied bound as closing the gap, and the
 # default of the keyword `gap_rtol` of `bound_opf_global_optimum`, through
-# which a caller who configured another threshold passes it.
+# which a caller who configured another threshold passes it. It decides both
+# findings that explain an open gap.
 const _GB_OPEN_GAP_RTOL = 1e-4
 
 # Complementarity must make up at least this share of an open Lagrangian gap
@@ -795,6 +860,153 @@ function _gb_complementarity_finding(terms, fstar, diagnostics;
                                 "share" => comp / gap, "gap_rtol" => gap_rtol))
 end
 
+# An eigenvalue counts as negative when it exceeds the rounding allowance of its
+# own block this many times. The allowance has estimated parts (the eigensolver
+# error, and the residual term of the penalty route) and was exceeded by up to
+# a third on flat directions of the test cases; an order of magnitude leaves
+# room for that.
+const _GB_CURVATURE_ROUNDING_FACTOR = 10.0
+
+# The candidate's objective is not resolved when it is at most this many times
+# its residue, Σ|yᵢ(gᵢ(x̂) − bᵢ)| over the dualized rows plus the anchor's move onto
+# the affine equalities. Near a KKT point of value f*, f(x̂) − f* is to first order
+# a signed sum of those products, so with f* = 0 the ratio is at most one; the
+# factor leaves room for the second-order terms.
+const _GB_UNRESOLVED_OBJECTIVE_FACTOR = 2.0
+
+# What a relative gap is relative to, in objective units: |f(x̂)|, or, where the
+# candidate's convergence does not tell f(x̂) from zero, the largest distance from
+# f(x̂) to a finite bound of the objective over the box, on either side: the lower
+# one alone can equal the optimum. With f(x̂) = 0 up to the solver
+# tolerance, every amount in the gap is solver residue as well, and compared
+# with |f(x̂)| any residue would look like an open gap. The residue sums
+# magnitudes: the complementarity term itself can cancel when the solver relaxes
+# the limits. A residue of exactly zero leaves nothing to explain, and |f(x̂)|
+# stays the scale.
+function _gb_objective_scale(res)
+    f = res.candidate_objective
+    (res.residue > 0 && abs(f) <= _GB_UNRESOLVED_OBJECTIVE_FACTOR * res.residue) || return abs(f)
+    ends = (get(res.terms, "objective_box_bound", -Inf), res.objective_upper())
+    return maximum(abs(f - e) for e in ends if isfinite(e); init=abs(f))
+end
+
+# What the charge of block `b` pays for: negative curvature (`payment`) and
+# rounding (`allowance`, what is left of the charge). The eigenvalue shows
+# curvature when it is negative beyond rounding. The scaled test decides where
+# the plain one does not: the plain eigenvalue can be lost in the rounding of a
+# block that mixes coordinate scales. The charge is then partly rounding, so it
+# counts as curvature only up to the cost of the curvature found. Returned with
+# the eigenvalue and radius of the test that decided, and its coordinates.
+function _gb_curvature_payment(b::_GbNegativeBlock)
+    -b.eigenvalue > _GB_CURVATURE_ROUNDING_FACTOR * b.rounding &&
+        return (; b.payment, allowance=0.0, b.eigenvalue, b.radius, coordinates="model")
+    λ, ε, R = b.scaled()
+    if -λ > _GB_CURVATURE_ROUNDING_FACTOR * ε
+        payment = min(b.payment, -0.5 * λ * R^2)
+        return (; payment, allowance=b.charged ? b.payment - payment : 0.0,
+                eigenvalue=λ, radius=R, coordinates="divided_by_box_radius")
+    end
+    return (; payment=0.0, allowance=b.charged ? b.payment : 0.0,
+            b.eigenvalue, b.radius, coordinates="model")
+end
+
+# What the curvature charge of an open Lagrangian gap consists of: negative
+# curvature (`payment`) and the method's own allowance (`allowance`), or `nothing`
+# where the gap is closed or the whole charge is below the threshold (no second
+# eigendecomposition is then needed). The threshold is gap_rtol·max(s, gap),
+# with s of `_gb_objective_scale` and gap = f(x̂) − LB for the Lagrangian bound
+# LB: gap > gap_rtol·s is the definition of an open gap, and the second argument
+# drops an amount that is negligible in the gap. With an objective that is
+# identically zero nothing sets s, and every gap is open except one below the
+# normal Float64 range, which is the bound's allowance for underflow. The
+# allowance is the rounding charged per block plus `res.curvature_allowance`: the
+# rounding of the entries of the kept block (penalty route), or what the proof's
+# margin costs (verified path).
+function _gb_curvature_account(res; gap_rtol::Float64=_GB_OPEN_GAP_RTOL)
+    fstar = res.candidate_objective
+    lag = get(res.terms, "lagrangian_bound", nothing)
+    (lag === nothing || fstar === nothing || !haskey(res, :curvature)) && return nothing
+    gap = fstar - lag
+    scale = _gb_objective_scale(res)
+    (isfinite(gap) && gap > max(gap_rtol * scale, floatmin(Float64))) || return nothing
+    threshold = gap_rtol * max(scale, gap)
+    sum(b -> b.payment, res.curvature; init=res.curvature_allowance) > threshold || return nothing
+    blocks = [_gb_curvature_payment(b) for b in res.curvature]
+    payment = sum(b -> b.payment, blocks; init=0.0)
+    allowance = sum(b -> b.allowance, blocks; init=res.curvature_allowance)
+    (isfinite(payment) && isfinite(allowance)) || return nothing
+    return (; gap, scale, threshold, blocks, payment, allowance)
+end
+
+# `I.GLOBAL.NEGATIVE_CURVATURE`, or `nothing`: the Lagrangian gap is open and
+# the charge for negative curvature by itself keeps it open. The minimum of the
+# Lagrangian over a block of its Hessian is charged −G_b R_b − ½(ε_b − λ_b)R_b²
+# where λ_b − ε_b < 0. The second part is what the curvature costs: a flat block
+# (λ_b = 0) without rounding would be charged only the first. The charge is
+# split into curvature (P) and allowance (`_gb_curvature_account`), and either one
+# alone above the threshold is reported, with its own message: a gap that is the
+# method's allowance says nothing about the problem. P is not required
+# to be the largest part of the gap: wrong multipliers add a gradient charge of
+# first order in their error, which can exceed P while P alone still rules out
+# closing the gap.
+#
+# Every term is in objective units. Scaling the coordinates by s divides λ_b by
+# s² and multiplies R_b² by it, and scaling the objective scales all terms
+# alike, so the decision depends on neither. (Where voltages and currents are
+# scaled by different factors the bound itself can change, and the decision
+# describes the bound that was computed.) The rounding allowance is formed from
+# the entries of the block, so it scales with λ_b.
+#
+# The gap is that of the Lagrangian bound also when the objective's box bound
+# is larger and is returned: the curvature is then a reason why the Lagrangian
+# bound was not, and the message says which bound was returned. A gap that is
+# closed or negative although P is large means a candidate outside its limits
+# (a negative complementarity term); it is not what curvature explains.
+function _gb_negative_curvature_finding(res; gap_rtol::Float64=_GB_OPEN_GAP_RTOL,
+                                        account=_gb_curvature_account(res; gap_rtol))
+    account === nothing && return nothing
+    (; gap, scale, threshold, blocks, payment, allowance) = account
+    curved = payment > threshold
+    loose = allowance > threshold
+    (curved || loose) || return nothing
+    amount = curved ? (b -> b.payment) : (b -> b.allowance)
+    costly = filter(b -> amount(b) > 0, blocks)     # none if the allowance is not per block
+    big = isempty(costly) ? nothing : argmax(amount, costly)
+    matrix = get(res.diagnostics, "min_reduced_eigenvalue_matrix", nothing)
+    kept = matrix == "kept_block"
+    returned = get(res.diagnostics, "bound_source", nothing) == "objective_box" ?
+        " The bound returned is the objective's bound over the box, which is larger." : ""
+    message = if curved
+        (kept ? "The Lagrangian of the multipliers, with the penalty weight used, has negative " *
+                "curvature on the coordinates the penalty route keeps," :
+                "The Lagrangian of the multipliers has negative curvature on the affine " *
+                "feasible directions,") *
+        " which lowers the Lagrangian bound by $(payment); the gap from the " *
+        "candidate's objective down to that bound is $(gap). The bound is still a lower " *
+        "bound, but " *
+        (kept ? "the penalty route cannot close its gap with these multipliers at this weight" :
+                "this method cannot close its gap with these multipliers") *
+        ". This is expected where the problem is genuinely nonconvex, and does not mean " *
+        "that the candidate is poor." *
+        (loose ? " The method's own allowance lowers the bound by a further $(allowance)." : "")
+    else
+        "The method's own allowance (for rounding, or on the verified path for the margin of " *
+        "its proof) lowers the Lagrangian bound by $(allowance); the gap from the " *
+        "candidate's objective down to that bound is $(gap). This amount alone keeps the gap " *
+        "open, so the gap is not evidence of negative curvature. The bound is still a lower " *
+        "bound. Another setting of `full_space` or `method` may give a tighter one."
+    end
+    return _gb_finding(BMOPFTools.INFO, "I.GLOBAL.NEGATIVE_CURVATURE", message * returned;
+        detail=Dict{String,Any}("cause" => curved ? "curvature" : "allowance",
+            "min_reduced_eigenvalue" => res.min_reduced_eigenvalue,
+            "matrix" => matrix, "curvature_payment" => payment, "allowance_payment" => allowance,
+            "lagrangian_gap" => gap, "share" => payment / gap, "objective_scale" => scale,
+            "gap_rtol" => gap_rtol, "negative_blocks" => count(b -> b.payment > 0, blocks),
+            "largest_block" => big === nothing ? nothing : Dict{String,Any}("eigenvalue" => big.eigenvalue,
+                "radius" => big.radius, "payment" => amount(big),
+                "coordinates" => big.coordinates)))
+end
+
 # The bound on a snapshot the caller has taken; `t_snap` is the time the
 # snapshot took, reported in the result's runtime.
 function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
@@ -802,7 +1014,7 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
         multipliers=:solver, dense_limit::Int=4000,
         max_basic_size::Int=typemax(Int), max_workspace_bytes::Real=8 * 2.0^30,
         max_variables::Int=200, shift_attempts::Int=20,
-        negative_curvature_tolerance::Float64=1e-9, full_space::Symbol=:auto,
+        full_space::Symbol=:auto,
         gap_rtol::Float64=_GB_OPEN_GAP_RTOL)
     method in (:estimate, :verified) || throw(ArgumentError(
         "method must be :estimate or :verified, got $(repr(method))"))
@@ -882,20 +1094,13 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
             "which the method allows but which may loosen the result.";
             detail=Dict{String,Any}("nonfinite_duals" => nf)))
     end
-    if res.status == :bounded && res.min_reduced_eigenvalue !== nothing
-        λ = res.min_reduced_eigenvalue
-        scale = max(1.0, abs(λ))
-        if λ < -negative_curvature_tolerance * scale - res.curvature_margin
-            push!(findings, _gb_finding(BMOPFTools.INFO, "I.GLOBAL.NEGATIVE_CURVATURE",
-                "The Lagrangian of the solver's multipliers has negative curvature on the " *
-                "affine feasible directions (λ_min = $(λ)). The method still applies but the " *
-                "result loses tightness; this is expected where the problem is genuinely nonconvex.";
-                detail=Dict{String,Any}("min_reduced_eigenvalue" => λ)))
-        end
-    end
     lb = res.lower_bound
     fstar = res.candidate_objective
     if res.status == :bounded
+        account = _gb_curvature_account(res; gap_rtol)
+        account === nothing || (res.diagnostics["curvature_allowance"] = account.allowance)
+        nc = _gb_negative_curvature_finding(res; gap_rtol, account)
+        nc === nothing || push!(findings, nc)
         cf = _gb_complementarity_finding(res.terms, fstar, res.diagnostics; gap_rtol)
         cf === nothing || push!(findings, cf)
     end
