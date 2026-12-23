@@ -783,15 +783,19 @@ topology equations, such as a floating delta common mode; it does not impose a
 balanced-bus claim.
 
 A terminal with a neutral label starts at zero volts unless the network relations
-say otherwise. So does a terminal without such a label, when a shunt earths it
-through a small resistance: at the bus's nominal voltage, the shunt draws at
-least 1 MVA and is mainly resistive. The rule leaves out a terminal that a line,
-a closed switch or a common bushing joins to a phase of a source, a winding, a
-generator or an inverter, since a shunt there can be a large load.
-This covers a neutral that has lost its label, as after `to_dss` and `from_dss`
-on a bus with fewer than three phases, where it comes back as terminal `b` or
-`c`. An unlabeled neutral earthed through a larger impedance, or through a
-reactor, still starts at a phase voltage.
+say otherwise. So does a terminal, labeled or not, that a shunt earths through a
+small resistance: at the bus's nominal voltage, the shunt draws at least 1 MVA
+and is mainly resistive. The shunt rule covers a neutral that has lost its label,
+as after `to_dss` and `from_dss` on a bus with fewer than three phases, where it
+comes back as terminal `b` or `c`. An unlabeled neutral earthed through a larger
+impedance, or through a reactor, still starts at a phase voltage.
+
+A shunt that large on a phase can be a load. The rule therefore leaves out every
+terminal that a line, a closed switch or a common bushing joins to a phase, which
+includes the earthed corner of a delta. The connection data do not separate one
+case: a two-terminal winding between phases `a` and `b` that nothing else joins
+looks like a phase and a neutral without a label. A resistive load of 1 MVA or
+more from `b` to earth is then taken for an earth.
 
 Device currents are seeded so that the bilinear power rows start close to
 satisfied rather than at zero current. Constant-power load currents use their

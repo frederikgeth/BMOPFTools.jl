@@ -485,6 +485,69 @@ function _earthed_shunt_terminals(shunt, v_nom::Float64, s_base::Float64)
 end
 
 """
+    _phase_terminals(net, nlabels) -> (phases, coils)
+
+Terminals, as `(bus, terminal)`, that a source, a transformer, a generator or an
+inverter can hold at a phase voltage, and the two-terminal coils as pairs
+`(phase end, return end)`. Every terminal of such a device counts as a phase
+except a labeled neutral, the center of a center tap, and the return end of a
+two-terminal coil. The return is the second terminal, or the first one where it
+is the labeled neutral. A connection this function does not know therefore counts
+as a phase.
+"""
+function _phase_terminals(net, nlabels)
+    Terminal = Tuple{String,String}
+    phases = Set{Terminal}()
+    coils = Tuple{Terminal,Terminal}[]
+    all_phases!(bus, map) = for t in map
+        t in nlabels || push!(phases, (bus, t))
+    end
+    function coil!(bus, map)
+        length(map) == 2 || return all_phases!(bus, map)
+        p, q = map[1] in nlabels ? (map[2], map[1]) : (map[1], map[2])
+        push!(phases, (bus, p))
+        push!(coils, ((bus, p), (bus, q)))
+        return nothing
+    end
+    side(device, suffix="") = (String(get(device, "bus$suffix", "")),
+                               string.(get(device, "terminal_map$suffix", String[])))
+    for (_, source) in get(net, "voltage_source", Dict())
+        bus, map = side(source)
+        magnitudes = get(source, "v_magnitude", Float64[])
+        for (k, t) in enumerate(map)
+            k <= length(magnitudes) && !iszero(magnitudes[k]) && push!(phases, (bus, t))
+        end
+    end
+    for family in ("generator", "ibr"), (_, device) in get(net, family, Dict())
+        device isa AbstractDict && coil!(side(device)...)
+    end
+    for (subtype, units) in get(net, "transformer", Dict())
+        units isa AbstractDict || continue
+        for (_, unit) in units
+            unit isa AbstractDict || continue
+            for winding in get(unit, "windings", ())
+                winding isa AbstractDict || continue
+                # The configuration as given: `_nw_windings` reads a two-terminal
+                # delta winding as a wye coil.
+                delta = uppercase(string(get(winding, "configuration", "WYE"))) == "DELTA"
+                (delta ? all_phases! : coil!)(side(winding)...)
+            end
+            for suffix in ("_from", "_to")
+                bus, map = side(unit, suffix)
+                if subtype == "center_tap" && suffix == "_to" && length(map) == 3
+                    all_phases!(bus, map[[1, 3]])
+                elseif subtype in ("single_phase", "center_tap", "single_phase_autotransformer")
+                    coil!(bus, map)
+                else
+                    all_phases!(bus, map)
+                end
+            end
+        end
+    end
+    return phases, coils
+end
+
+"""
     _set_topology_aware_voltage_start_values!(vars, net, bus_terminals, grounded;
                                               bases=nothing)
 
@@ -505,8 +568,8 @@ between two terminals of one bus counts as a conductor only if its impedance is
 that of a jumper (see [`_within_bus_jumper`](@ref)); otherwise it is a shunt
 written as a line and adds no equation. A terminal that a
 shunt earths through a small resistance (see [`_earthed_shunt_terminals`](@ref))
-starts at zero volts, unless a conductor joins it to a phase of a source, a
-winding, a generator or an inverter; that equation ranks with the network
+starts at zero volts, unless a conductor joins it to a phase (see
+[`_phase_terminals`](@ref)); that equation ranks with the network
 equations. The
 prior is not a claim that every bus is balanced; it only selects a deterministic
 representative where topology and source data leave a gauge free.
@@ -547,25 +610,6 @@ function _set_topology_aware_voltage_start_values!(
         push!(rows, (terms, ComplexF64(rhs), kind, weight / row_norm))
         return true
     end
-    # Terminals that a source, a winding, a generator or an inverter holds at a
-    # phase voltage. Of a two-terminal device that is the first terminal, unless
-    # the first is a labeled neutral.
-    phase_ends = Set{Tuple{String,String}}()
-    function mark_phase!(bus, phase, return_terminal=nothing)
-        reversed = return_terminal !== nothing && phase in nlabels
-        push!(phase_ends, (String(bus), String(reversed ? return_terminal : phase)))
-        return nothing
-    end
-    for family in ("generator", "ibr"), (_, device) in get(net, family, Dict())
-        device isa AbstractDict || continue
-        terminals = string.(get(device, "terminal_map", String[]))
-        bus = String(get(device, "bus", ""))
-        if length(terminals) == 2
-            mark_phase!(bus, terminals...)
-        else
-            foreach(t -> t in nlabels || mark_phase!(bus, t), terminals)
-        end
-    end
     function add_coil!(terms, bus, terminal_map, pair, coefficient)
         p, q = pair
         p <= length(terminal_map) || return terms
@@ -591,7 +635,6 @@ function _set_topology_aware_voltage_start_values!(
             k <= length(magnitudes) || continue
             angle_value = k <= length(angles) ? angles[k] :
                 _canonical_start_angle(terminals[k])
-            iszero(magnitudes[k]) || mark_phase!(bus, terminals[k])
             add_equation!([(bus, terminals[k]) => 1.0],
                 magnitudes[k] * cis(angle_value), :source; weight=1.0e8)
         end
@@ -648,10 +691,6 @@ function _set_topology_aware_voltage_start_values!(
         pairs_to = BMOPFTools._xfmr_winding_pairs(map_to, nlabels)
         ratio = BMOPFTools._xfmr_turns_ratio(transformer) *
             BMOPFTools._xfmr_tap_mult(transformer)
-        for (bus, map, pairs) in ((bus_from, map_from, pairs_from), (bus_to, map_to, pairs_to)),
-            (p, q) in pairs
-            mark_phase!(bus, map[p], q === nothing ? nothing : map[q])
-        end
         for k in 1:min(length(pairs_from), length(pairs_to))
             terms = Pair{Tuple{String,String},Float64}[]
             add_coil!(terms, bus_from, map_from, pairs_from[k], 1.0)
@@ -668,9 +707,6 @@ function _set_topology_aware_voltage_start_values!(
         map_from = string.(get(transformer, "terminal_map_from", String[]))
         map_to = string.(get(transformer, "terminal_map_to", String[]))
         length(map_from) == 2 && length(map_to) == 3 || continue
-        mark_phase!(bus_from, map_from...)
-        mark_phase!(bus_to, map_to[1])
-        mark_phase!(bus_to, map_to[3])
         ratio = BMOPFTools._xfmr_turns_ratio(transformer) *
             BMOPFTools._xfmr_tap_mult(transformer)
         for (lv_pair, sign) in (((1, 2), -ratio), ((3, 2), ratio))
@@ -703,8 +739,6 @@ function _set_topology_aware_voltage_start_values!(
             effective = BMOPFTools._yd_coil_ratio(subtype, nominal_ratio)
             for k in 1:nphase
                 other = wye_from ? mod1(k + 1, nphase) : mod1(k - 1, nphase)
-                mark_phase!(bus_delta, map_delta[k])
-                mark_phase!(bus_wye, map_wye[phases[k]])
                 terms = Pair{Tuple{String,String},Float64}[
                     (bus_delta, map_delta[k]) => 1.0,
                     (bus_delta, map_delta[other]) => -1.0,
@@ -763,10 +797,6 @@ function _set_topology_aware_voltage_start_values!(
             # A one-entry tap_ratio applies to both regulators, as in the builder.
             tap = Float64(BMOPFTools._odr_entry(get(transformer, "tap_ratio", nothing), j, 1.0))
             ratio = BMOPFTools._autotransformer_neff(tap, regulator_type)
-            for end_ in (p, q)
-                mark_phase!(bus_from, map_from[phases_from[end_]])
-                mark_phase!(bus_to, map_to[phases_to[end_]])
-            end
             terms = Pair{Tuple{String,String},Float64}[
                 (bus_from, map_from[phases_from[p]]) => 1.0,
                 (bus_from, map_from[phases_from[q]]) => -1.0,
@@ -798,7 +828,6 @@ function _set_topology_aware_voltage_start_values!(
                     winding.terminal_map)
                 phase_index <= length(phases) || return
                 push!(terms, (winding.bus, phases[phase_index]) => coefficient)
-                mark_phase!(winding.bus, phases[phase_index])
                 if winding.connection == "DELTA"
                     other = BMOPFTools._nw_delta_other(
                         phase_index, length(phases), winding.delta_roll)
@@ -834,7 +863,19 @@ function _set_topology_aware_voltage_start_values!(
         i, j = keys(terms)
         conductor[root(i)] = root(j)
     end
+    phase_ends, coils = _phase_terminals(net, nlabels)
     energized = Set(root(position[key]) for key in phase_ends if haskey(position, key))
+    # A return end that is also a phase shows a phase-to-phase connection, such as
+    # an open delta. The other ends of the coils joined to it are then phases too.
+    coil_roots = [(root(position[p]), root(position[q])) for (p, q) in coils
+                  if haskey(position, p) && haskey(position, q)]
+    line_to_line = Set(q for (_, q) in coil_roots if q in energized)
+    while true
+        reached = Set(Iterators.flatten(c for c in coil_roots if !isdisjoint(c, line_to_line)))
+        issubset(reached, line_to_line) && break
+        union!(line_to_line, reached)
+    end
+    union!(energized, line_to_line)
     for (_, shunt) in sort!(collect(get(net, "shunt", Dict())); by=first)
         shunt isa AbstractDict || continue
         bus = String(get(shunt, "bus", ""))

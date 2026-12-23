@@ -295,8 +295,8 @@ end
     # A 1.2 MW resistive-inductive load per phase, written as a shunt between the
     # source and a constant-power load. It passes the admittance test, but its
     # terminals are phases. Taken for an earth, it lowered the start to a fifth
-    # and the power flow converged to 382 V. The second deck puts the same feeder
-    # behind a transformer, so no conductor joins it to the source.
+    # and the power flow converged to 382 V. In the other feeders a transformer
+    # connection feeds the terminals, so no conductor joins them to the source.
     feeder(head) = """
         Clear
         Set DefaultBaseFreq=60
@@ -308,21 +308,31 @@ end
         New Load.d bus1=b3 phases=3 conn=wye kv=11 kw=4800 kvar=1200 vminpu=0 vmaxpu=2
         Set voltagebases=[11]
         Calcvoltagebases
-        Set tolerance=1e-10
+        Set tolerance=1e-10 maxiterations=200
         Solve
         """
     heads = (
         "line" => "New Line.l1 bus1=src bus2=b1 length=1 units=km r1=0.3 x1=0.35 r0=0.3 x0=0.35 c1=0 c0=0",
         "transformer" => "New Transformer.t phases=3 windings=2 buses=[src.1.2.3.0 b1.1.2.3.0] " *
-            "conns=[wye wye] kvs=[11 11] kvas=[20000 20000] xhl=6 %rs=[0.3 0.3] ppm_antifloat=0")
+            "conns=[wye wye] kvs=[11 11] kvas=[20000 20000] xhl=6 %rs=[0.3 0.3] ppm_antifloat=0",
+        # Terminal c is the return end of one coil only.
+        "open delta" => join(("New Transformer.t$k phases=1 windings=2 buses=[src.$w b1.$w] " *
+            "conns=[delta delta] kvs=[11 11] kvas=[20000 20000] xhl=6 %rs=[0.3 0.3] ppm_antifloat=0"
+            for (k, w) in enumerate(("1.2", "2.3"))), "\n        "),
+        # Windings named neutral first.
+        "reversed" => join(("New Transformer.t$k phases=1 windings=2 buses=[src.4.$k b1.4.$k] " *
+            "conns=[wye wye] kvs=[6.35085 6.35085] kvas=[7000 7000] xhl=6 %rs=[0.3 0.3] ppm_antifloat=0"
+            for k in 1:3), "\n        ") *
+            "\n        New Reactor.gs bus1=src.4 bus2=src.0 phases=1 r=1e-3 x=0" *
+            "\n        New Reactor.gb bus1=b1.4 bus2=b1.0 phases=1 r=1e-3 x=0")
     for (label, head) in heads
         mktempdir() do dir
             path = joinpath(dir, "feeder.dss"); write(path, feeder(head))
             net = from_dss(path)
             reference = _ods_volts(path)
-            @test ext._earthed_shunt_terminals(
-                only(values(net["shunt"])), 11e3 / sqrt(3), 1.0) == ["a", "b", "c"]
-            without = deepcopy(net); delete!(without, "shunt")
+            load = net["shunt"]["z"]
+            @test ext._earthed_shunt_terminals(load, 11e3 / sqrt(3), 1.0) == ["a", "b", "c"]
+            without = deepcopy(net); delete!(without["shunt"], "z")
             for per_unit in (false, true)
                 @test _rws_starts(net, per_unit) == _rws_starts(without, per_unit)
                 res = solve_pf(net; per_unit)
@@ -332,4 +342,23 @@ end
             end
         end
     end
+
+    # The same feeders behind single-phase units that DSS does not carry into the
+    # model in this form: the terminals behind them are phases as well.
+    phases(net) = first(ext._phase_terminals(net, Set(["n"])))
+    unit(from, to) = Dict{String,Any}("bus_from" => "x", "terminal_map_from" => from,
+        "bus_to" => "y", "terminal_map_to" => to)
+    network(subtype, u) = Dict{String,Any}("transformer" =>
+        Dict{String,Any}(subtype => Dict{String,Any}("t" => u)))
+    @test phases(network("single_phase_autotransformer", unit(["a", "n"], ["a", "n"]))) ==
+        Set([("x", "a"), ("y", "a")])
+    @test phases(network("center_tap", unit(["a", "b"], ["a", "c", "b"]))) ==
+        Set([("x", "a"), ("y", "a"), ("y", "b")])
+    @test phases(network("future_subtype", unit(["a", "b"], ["n", "a"]))) ==
+        Set([("x", "a"), ("x", "b"), ("y", "a")])
+    winding(bus, map, connection) = Dict{String,Any}("bus" => bus, "terminal_map" => map,
+        "configuration" => connection)
+    @test phases(network("n_winding", Dict{String,Any}("windings" =>
+        [winding("x", ["n", "a"], "WYE"), winding("y", ["a", "b"], "DELTA")]))) ==
+        Set([("x", "a"), ("y", "a"), ("y", "b")])
 end
