@@ -2,7 +2,7 @@
 # single-phase loads, `x` and `x__coil2` (issue #896). Structure and ledger
 # only; open_delta_load_opendss_tests.jl compares the physics with OpenDSS.
 
-using Test, BMOPFTools, Logging
+using Test, BMOPFTools, PowerIO
 
 const _OPEN_DELTA_DECK =
     joinpath(@__DIR__, "data", "opendss_load_models", "open_delta.dss")
@@ -12,7 +12,9 @@ function _import_open_delta(edits::Pair...; append="", findings=nothing)
         path = joinpath(dir, "case.dss")
         write(path, replace(read(_OPEN_DELTA_DECK, String), edits...,
             "Set Tolerance" => append * "\nSet Tolerance"))
-        with_logger(() -> from_dss(path; findings), NullLogger())
+        Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
+            from_dss(path; findings)
+        end
     end
 end
 
