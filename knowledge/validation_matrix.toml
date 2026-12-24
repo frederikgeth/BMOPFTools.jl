@@ -2737,8 +2737,22 @@ threshold = "1e-3 relative on assessed prices (ZONE_EARTH_PRICE_RTOL); 5e-2 rela
 
 [[row.evidence.check]]
 test = "test/marginal_price_zone_tests.jl"
-testsets = ["weakly earthed zone: earthed through a line of high impedance"]
-observable = "price between a terminal and earth in the delta island with one phase earthed through a resistance of 1 ohm and 1 kiloohm, which carries no current, against the closed-form price between that terminal and the earthed phase, in per unit and SI"
+testsets = ["weakly earthed zone: earthed through lines in series"]
+observable = "price between a terminal and earth in the delta island with one phase earthed through 1 to 1000 resistive lines in series, which carry no current, under up to five settings of the linear solver at Ipopt's default tolerance: every price marked assessed against the closed-form price between that terminal and the earthed phase, in per unit and SI"
+unit = "currency/kWh"
+threshold = "1e-3 relative (ZONE_EARTH_PRICE_RTOL)"
+
+[[row.evidence.check]]
+test = "test/marginal_price_zone_tests.jl"
+testsets = ["weakly earthed zone: path impedance in ohms"]
+observable = "impedance of a path of 18 lines of 9 ohms against their sum, in SI and with power bases of 1e4, 1e6 and 1e8 VA"
+unit = "ohm"
+threshold = "1e-6 relative (ZONE_PRICE_RTOL)"
+
+[[row.evidence.check]]
+test = "test/marginal_price_zone_tests.jl"
+testsets = ["weakly earthed zone: tied through the leakage of a winding"]
+observable = "prices to earth and between phases of an unloaded island that a winding leakage of 1 ohm holds, against the tariff of the source, in per unit and SI"
 unit = "currency/kWh"
 threshold = "1e-3 relative (ZONE_EARTH_PRICE_RTOL)"
 

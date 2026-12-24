@@ -171,34 +171,48 @@ defined but ill-conditioned. The solver stops with a residual ``r`` in the
 stationarity equations. Summed over the zone, it moves the common constant of the
 duals ``\mu`` by about ``r/Y``, with ``Y`` the admittance to earth. The voltage to
 earth takes up the residual of the KCL rows in the same way. A price to earth
-contains both errors. A price between two terminals of the zone contains neither.
+contains both errors. A price between two firmly joined terminals of the zone
+contains neither.
 
 The report estimates this error from the optimality conditions, linearized at the
 solution, and takes the larger of two values:
 
 - **The error at the solution.** The residual of the solution goes on the
   right-hand side, and the result is the error of ``\mu`` and ``U`` to first order.
-- **The error at the solver's tolerance.** A residual of size `tol` is put on the
-  stationarity equations of the voltages at the zone's ``N`` terminals, taken to add
-  up as ``\sqrt N`` residuals of random sign. How much residual a solve leaves
-  depends on rounding, hence on the platform. This value does not depend on it.
+- **The error at the solver's tolerance.** A residual of size `tol` and random sign is
+  put on every stationarity equation. Where a small admittance holds a zone of ``N``
+  terminals, the residuals of those terminals add up to ``\sqrt N`` times `tol`. How
+  much residual a solve leaves depends on rounding, hence on the platform. This value
+  does not depend on it.
 
 Both are estimates, not bounds. The verdict rests on the larger one, the
 `price_error_estimate` in the detail of the Finding. If it exceeds
 `earth_price_tolerance` (10⁻³ by default, relative to the magnitude of the complex
-price), the ports from the zone to earth or to another zone and the report are
-`indeterminate`. `W.PRICE.WEAK_EARTH_REFERENCE` names the zone and gives both
-values, and `indeterminate_node_duals` lists its duals. The Finding is also raised
-when no requested port leaves the zone. Its `n_unpriced_ports` is then 0, and the
-status of the report does not change. If the model cannot be differentiated twice,
-for example because of an exact complementarity condition, a zone that is not shown
-to be firmly earthed is treated in the same way, and `not_computed` in the detail of
-the Finding says why.
+price) for a port, the port and the report are `indeterminate`. The zone itself is
+judged by the price to earth at its terminal of largest voltage.
+`W.PRICE.WEAK_EARTH_REFERENCE` names the zone, once, and gives both values.
+`indeterminate_node_duals` lists the duals of the zone, except those whose own price
+to earth is asked for and found accurate. The Finding is also raised when no
+requested port is affected. Its `n_unpriced_ports` is then 0, and the status of the
+report does not change.
 
-A zone that is tied to an earthed terminal or a source through switches, windings
-and line conductors of at most 100 Ω series self-impedance is not examined. Nor is
-one whose shunt admittance to earth is large enough that the error is at most 1 % of
-the tolerance. The equations are factorized only for the other zones, and once.
+The estimates need second derivatives and an accurate linear solve. If the model
+cannot be differentiated twice, for example because of an exact complementarity
+condition, or if the linearized equations are too close to singular, the zone is
+treated as if the error were too large, and `not_computed` in the detail of the
+Finding says why.
+
+Not every terminal is examined. The impedances of lines, switches and transformer
+windings are added up along the path from each terminal to an earthed terminal or a
+source, in ohms, whatever the per-unit bases. A winding counts with its leakage
+impedance and with the paths of the opposite winding, referred by the square of the
+voltage ratio. A terminal within 10 Ω is taken as firmly tied. So are two terminals
+of one zone with at most 10 Ω between them: a price between them is not in doubt. In
+384 solves of an island tied through 10 Ω, in one line or in ten, with 96 settings
+of Ipopt's linear solver, the error was at most 6·10⁻⁹. A zone is not examined
+either if its shunt admittance to earth is large enough that the error is at most 1
+% of the tolerance. The equations are factorized only if some terminal remains, and
+once.
 
 The table is for a test island with a cable capacitance of 24 µS to earth. Each row
 covers 576 runs: 192 settings of Ipopt's linear solver with three start points,
@@ -229,9 +243,23 @@ the solution decides, and the status of this island can differ between runs and
 platforms.
 
 Use `per_unit = true`, which is the default, and set `tol` to 10⁻¹⁰ to obtain prices
-to earth there, or model a firmer earthing. Do not use Ipopt's
-`perturb_always_cd` where a small capacitance fixes the zone: the prices to earth
-are then less accurate.
+to earth there, or model a firmer earthing. Do not use Ipopt's `perturb_always_cd`
+where a small capacitance fixes the zone: the prices to earth are then less
+accurate.
+
+For an island that a series resistance ties to earth, the outcome at the default
+tolerance was, over 96 settings of the linear solver (48 for the 110 lines):
+
+| Tie | | largest error | reported |
+|---|---|---|---|
+| 1 kΩ | per unit | 7·10⁻⁷ | `assessed` |
+| 1 kΩ | SI | 4·10⁻⁵ | `assessed` |
+| 20 lines of 90 Ω | per unit | 8·10⁻⁶ | `assessed` |
+| 20 lines of 90 Ω | SI | 2·10⁻³ | `assessed` in 72 runs, with errors up to 2·10⁻⁶; `indeterminate` in 24 |
+| 110 lines of 99 Ω | per unit | 4·10⁻⁴ | `assessed` |
+| 110 lines of 99 Ω | SI | 4·10⁻² | `indeterminate` |
+| 1 MΩ | per unit | 0.3 | `assessed` in 68 runs, with errors up to 6·10⁻¹⁰; `indeterminate` in 28 |
+| 1 MΩ | SI | above 1 | `indeterminate` |
 
 As the admittance to earth goes to zero, the estimate grows without bound. Once no
 tie is left, the zone is one [without a voltage reference](@ref price-floating-zones)

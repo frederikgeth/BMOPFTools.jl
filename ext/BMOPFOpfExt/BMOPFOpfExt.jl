@@ -164,6 +164,7 @@ include("core.jl")
 include("objectives.jl")   # needs OpfContext from core.jl
 include("multiperiod.jl")  # staged API + IBR power auxiliaries
 include("floating_zones.jl")
+include("tie_impedances.jl")
 include("weak_zones.jl")
 include("marginal_prices.jl")
 include("physical_duals.jl")

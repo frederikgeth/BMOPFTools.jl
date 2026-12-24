@@ -289,9 +289,11 @@ function _opf_marginal_prices(ctx::OpfContext;
     earth_errors = _judge_weak_zones(weak_zones, floating, node_duals, voltage,
         bus_reference, _ac_port_ends(ledger, probes); price_tolerance=earth_price_tolerance,
         min_port_voltage)
-    for (node, k) in weak_zones.index
-        earth_errors.weak[k] && !haskey(indeterminate_node_duals, node) &&
-            (indeterminate_node_duals[node] = _weak_zone_reason(weak_zones, k))
+    for (node, k) in weak_zones.ties.index
+        earth_errors.weak[k] && haskey(node_duals, node) &&
+            !(node in earth_errors.established) &&
+            !haskey(indeterminate_node_duals, node) &&
+            (indeterminate_node_duals[node] = _weak_zone_reason(weak_zones, earth_errors, k))
     end
 
     # DC network: one real KCL dual and one signed voltage per (dc_bus, terminal).
@@ -376,7 +378,7 @@ function _opf_marginal_prices(ctx::OpfContext;
     # Whether their power matters is decided once every port is read.
     omitted = Dict{String,Any}[]
     unpriced_in_zone = zeros(Int, length(floating.zones))
-    unpriced_in_weak_zone = zeros(Int, length(weak_zones.zones))
+    unpriced_in_weak_zone = zeros(Int, length(weak_zones.ties.zones))
 
     function unpriced_port!(kind, id, coil, bus, t_from, t_to, u, p, q, device,
                             reason)
@@ -450,11 +452,12 @@ function _opf_marginal_prices(ctx::OpfContext;
         (abs(u) > min_port_voltage * reference && reference > 0.0) ||
             return small_port!(kind, id, coil, bus, t_from, t_to, u, reference,
                                p, q, device)
-        doubtful = _weak_ends(weak_zones, earth_errors, bus, t_from, t_to)
-        if !isempty(doubtful)
-            foreach(k -> unpriced_in_weak_zone[k] += 1, doubtful)
+        doubtful = get(earth_errors.ports,
+            ((bus, t_from), t_to === nothing ? nothing : (bus, t_to)), nothing)
+        if doubtful !== nothing
+            unpriced_in_weak_zone[doubtful] += 1
             return unpriced_port!(kind, id, coil, bus, t_from, t_to, u, p, q,
-                device, _weak_zone_reason(weak_zones, first(doubtful)))
+                device, _weak_zone_reason(weak_zones, earth_errors, doubtful))
         end
         # Objective units per hour per W, then per kWh.
         price = 1000.0 * conj(mu / u)

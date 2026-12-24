@@ -3945,10 +3945,11 @@ delta, and phase-to-earth connections. A DC port uses the real form
 - `settlement_tolerance` — a device port without a price makes the settlement
   `"incomplete"` when its apparent power exceeds this fraction of the largest
   device power in the report.
-- `earth_price_tolerance` — largest estimated relative error of a price to earth
-  in a zone that only an admittance, a load, a coil of fixed power or a line of
-  more than 100 Ω ties to earth. Above it the port is `:indeterminate`. The error is that of the complex
-  price `π_P + j π_Q` relative to its magnitude.
+- `earth_price_tolerance` — largest estimated relative error of a price between two
+  terminals, or a terminal and earth, that no series path of at most 10 Ω ties:
+  only an admittance, a load, a coil of fixed power or a higher impedance does.
+  Above it the port is `:indeterminate`. The error is that of the complex price
+  `π_P + j π_Q` relative to its magnitude.
 
 # Decomposition
 With `decompose=true` each port price is split into the part owed to the
@@ -4020,7 +4021,7 @@ leaves can move the price by more than `earth_price_tolerance`.
 the zone's duals are listed in `indeterminate_node_duals`. The error is computed
 from the linearized optimality conditions, which are factorized once, and only in
 a network with a zone whose tie to earth is not shown to be firm from its
-admittance. The verdict depends on the solver's `tol`: a smaller one leaves a
+shunt admittance or its series impedance. The verdict depends on the solver's `tol`: a smaller one leaves a
 smaller error.
 
 `:assessed` means these checks passed; it does not

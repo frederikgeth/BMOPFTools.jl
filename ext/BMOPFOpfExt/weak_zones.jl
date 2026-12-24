@@ -7,8 +7,9 @@
 # constant is defined, but what holds it is Y. The solver leaves a residual r in
 # the stationarity equations, and summed over the zone that residual moves the
 # constant by about r / Y. The voltage to earth takes up the residual of the KCL
-# rows in the same way. A price to earth reads both; a price between two
-# terminals of the zone reads neither.
+# rows in the same way. A price to earth reads both; a price between two firmly
+# joined terminals of the zone reads neither. A path of high series impedance does
+# the same as a small admittance (`tie_impedances.jl`).
 #
 # The error is computed from the optimality conditions linearized at the solution,
 #
@@ -20,32 +21,16 @@
 #
 # - the residual at the solution. The step is then the error of the solution to
 #   first order.
-# - in the stationarity rows of the zone's voltages, the residual that the
-#   solver's tolerance permits. Residuals of size r and random sign in N rows add up
-#   to about √N r, so each row gets r / √N with one sign. N r would be a bound, but
-#   it refuses prices in a long feeder with an ordinary earth electrode, whose error
-#   is 1e-9. The error at the solution depends on rounding: it
-#   can be small in one run and large in the next. The permitted residual gives the
-#   same answer in both, and it grows steadily as the path to earth gets weaker.
+# - in every stationarity row, the residual that the solver's tolerance permits, with
+#   random sign. The sensitivity of a price to all rows comes from one solve with the
+#   transposed matrix, and the error is its norm times the residual. For a zone of N
+#   terminals that is about √N r / Y. The sum N r / Y would be a bound, but it refuses
+#   prices in a long feeder with an ordinary earth electrode, whose error is 1e-9.
+#   The error at the solution depends on rounding: it can be small in one run and large
+#   in the next. The permitted residual gives the same answer in both, and it grows
+#   steadily as the path to earth gets weaker.
 #   It is an estimate as well: a solver stops on a scaled residual, which can be
 #   above `tol`, and the residuals of a zone can share a sign.
-
-struct _WeakZones
-    # Terminals of each zone whose path to earth is doubtful, sorted.
-    zones::Vector{Vector{Tuple{String,String}}}
-    index::Dict{Tuple{String,String},Int}
-    # Changes (δμ, δU) in physical units per terminal: the first is the step from
-    # the solution, the others are the responses to the permitted residual. Empty
-    # when they could not be computed.
-    responses::Vector{Dict{Tuple{String,String},Tuple{ComplexF64,ComplexF64}}}
-    # Why they could not be computed; empty otherwise.
-    unavailable::String
-    solver_tolerance::Float64
-end
-
-_no_weak_zones() = _WeakZones(Vector{Tuple{String,String}}[],
-    Dict{Tuple{String,String},Int}(),
-    Dict{Tuple{String,String},Tuple{ComplexF64,ComplexF64}}[], "", 0.0)
 
 # Convergence tolerance assumed for a solver that does not report a `tol`: the
 # default of Ipopt, MadNLP and Pounce.
@@ -67,7 +52,14 @@ const _PRICE_FLOOR_SHARE = 1e-3
 # the square root of the machine precision, which keeps the step along such a
 # direction small and lets the refinement steps remove the effect on the others.
 const _FREE_DIRECTION_SHARE = 1e-8
-const _REFINEMENT_STEPS = 3
+const _REFINEMENT_STEPS = 10
+
+# Accuracy asked of the linear solves behind an error estimate, or it counts as not
+# computed. The first is the relative residual of the sensitivities, which was below
+# 1e-6 for a path of 1 MΩ and below 1e-4 for 100 MΩ. The second is what the residual
+# of the step can contribute, as a share of the estimate or of the tolerance on a price.
+const _SOLVE_RTOL = 1e-4
+const _REMAINDER_SHARE = 0.1
 
 # The residual per stationarity row that the solver's tolerance permits, in the
 # units of the model's objective.
@@ -92,14 +84,22 @@ struct _OptimalitySystem
     variable::Dict{JuMP.VariableRef,Int}
     row::Dict{JuMP.ConstraintRef,Int}
     step::Vector{Float64}
+    # The residual that refinement leaves in the equations of the step.
+    remainder::Vector{Float64}
 end
 
+# Solves with the regularized factorization and refines until the residual of `matrix`
+# no longer falls.
 function _refined_solution(factorization, matrix, load)
     solution = factorization \ load
+    residual = load - matrix * solution
     for _ in 1:_REFINEMENT_STEPS
-        solution += factorization \ (load - matrix * solution)
+        next = solution + factorization \ residual
+        remaining = load - matrix * next
+        LinearAlgebra.norm(remaining) < LinearAlgebra.norm(residual) || break
+        solution, residual = next, remaining
     end
-    return solution
+    return solution, residual
 end
 
 # `pins` holds the voltages and KCL rows of one terminal in each floating zone.
@@ -187,8 +187,9 @@ function _optimality_system(model, pins)
     end
     try
         factorization = LinearAlgebra.lu(K + LinearAlgebra.Diagonal(regularization))
-        step = _refined_solution(factorization, K, [-residual[free]; -row_residual])
-        return _OptimalitySystem(K, factorization, variable, row, step)
+        load = [-residual[free]; -row_residual]
+        step, remainder = _refined_solution(factorization, K, load)
+        return _OptimalitySystem(K, factorization, variable, row, step, remainder)
     catch err
         _rethrow_fatal(err)
         return "the linearized optimality conditions could not be factorized: " *
@@ -220,30 +221,12 @@ function _optimality_system!(shared::_SharedOptimalitySystem)
     return shared.system = _optimality_system(first(shared.contexts).model, pins)
 end
 
-# The conductor groups joined by series elements and windings that no source and no
-# earthed terminal holds to earth. Something else must fix them: a shunt, a load,
-# or a line of high impedance.
-function _loosely_earthed_groups(ctx::OpfContext, floating::_FloatingZones)
-    evidence = BMOPFTools._rigid_reference_evidence(ctx.net)
-    for (bus, terminal) in ctx.grounded
-        BMOPFTools._ref_earth!(evidence, bus, terminal)
-    end
-    for (bus, terminals) in ctx.bus_terminals, terminal in terminals
-        BMOPFTools._ds_find!(evidence.conductors, (bus, terminal))
-    end
-    return filter!(BMOPFTools._unreferenced_groups(evidence)) do group
-        all(node -> haskey(ctx.kcl_r, node), group) || return false
-        # A group that is a floating zone by itself is already reported as one.
-        zone = get(floating.index, first(group), nothing)
-        return zone === nothing || length(floating.zones[zone]) > length(group)
-    end
-end
-
 # Bounds, from the admittance that the KCL rows of `group` leave to earth, of the
 # relative error of its duals and voltages at a residual of `permitted` in every
-# row. `loose` holds the terminals of all loosely earthed groups, which may shift
+# row. `share` is the number of terminals in the zone per terminal of `group`, whose
+# residuals count as well. `loose` holds the terminals of all loosely earthed groups, which may shift
 # together. `Inf` if the rows show no such admittance.
-function _earth_tie_error(ctx::OpfContext, group, loose, voltage_of, node_duals,
+function _earth_tie_error(ctx::OpfContext, group, share, loose, voltage_of, node_duals,
                           voltage, permitted, tolerance)
     response = zeros(2, 2)
     for ((node, row, column), value) in _zone_voltage_terms(ctx, group, voltage_of)
@@ -257,159 +240,182 @@ function _earth_tie_error(ctx::OpfContext, group, loose, voltage_of, node_duals,
         permitted / BMOPFTools.opf_physical_scale(ctx, :V; bus=node[1]), group)
     summed_current = sum(node ->
         tolerance * BMOPFTools.opf_physical_scale(ctx, :A; bus=node[1]), group)
-    return max(summed_dual / (admittance * dual), summed_current / (admittance * volts))
+    return share * max(summed_dual / (admittance * dual), summed_current / (admittance * volts))
 end
 
-# The zones of `ctx` whose path to earth is doubtful, and how far the residuals move
-# their duals and voltages. `factor(family, node)` converts a KCL dual to physical
-# units.
+struct _WeakZones
+    ctx::OpfContext
+    ties::_TieStructure
+    # Whether a zone is a floating zone by itself, and whether its shunts hold it firmly.
+    open::Vector{Bool}
+    firm::Vector{Bool}
+    # `factor(family, node)` converts a KCL dual to physical units.
+    factor::Any
+    shared::_SharedOptimalitySystem
+    solver_tolerance::Float64
+    # Residual per stationarity row, in the units of the objective.
+    permitted::Float64
+end
+
+# The zones of `ctx` that no low impedance ties to earth, and which of them their shunts
+# hold firmly.
 function _weak_zones(ctx::OpfContext, floating::_FloatingZones, node_duals, voltage,
                      factor, price_tolerance, shared::_SharedOptimalitySystem)
-    groups = _loosely_earthed_groups(ctx, floating)
-    isempty(groups) && return _no_weak_zones()
+    ties = _tie_structure(ctx, voltage)
     tolerance, permitted = _permitted_residual(ctx.model)
-    voltage_of = Dict{JuMP.VariableRef,Tuple{Tuple{String,String},Int}}()
-    for (column, family) in enumerate((:vr, :vi)), (node, v) in ctx.vars[family]
-        v isa JuMP.VariableRef && (voltage_of[v] = (node, column))
+    n = length(ties.zones)
+    # A zone that is a floating zone by itself is already reported as one.
+    open = map(ties.zones) do zone
+        k = get(floating.index, first(zone), nothing)
+        return k !== nothing && length(floating.zones[k]) <= length(zone)
     end
-    loose = Set(node for group in groups for node in group)
-    zones = filter(groups) do group
-        !(_earth_tie_error(ctx, group, loose, voltage_of, node_duals, voltage,
-            permitted, tolerance) <= _FIRM_EARTH_SHARE * price_tolerance)
-    end
-    isempty(zones) && return _no_weak_zones()
-    index = Dict(node => k for (k, zone) in enumerate(zones) for node in zone)
-    system = _optimality_system!(shared)
-    Response = Dict{Tuple{String,String},Tuple{ComplexF64,ComplexF64}}
-    system isa String && return _WeakZones(zones, index, Response[], system, tolerance)
-
-    entry(solution, positions, key) =
-        haskey(positions, key) ? solution[positions[key]] : 0.0
-    function response(solution)
-        changes = Response()
-        for node in keys(index)
-            row_r, row_i = _kcl_rows(ctx, node)
-            volts = BMOPFTools.opf_physical_scale(ctx, :V; bus=node[1])
-            changes[node] = (
-                complex(factor(:kcl_r, node) * entry(solution, system.row, row_r),
-                        factor(:kcl_i, node) * entry(solution, system.row, row_i)),
-                volts * complex(entry(solution, system.variable, ctx.vars[:vr][node]),
-                                entry(solution, system.variable, ctx.vars[:vi][node])))
+    firm = falses(n)
+    if !all(open)
+        voltage_of = Dict{JuMP.VariableRef,Tuple{Tuple{String,String},Int}}()
+        for (column, family) in enumerate((:vr, :vi)), (node, v) in ctx.vars[family]
+            v isa JuMP.VariableRef && (voltage_of[v] = (node, column))
         end
-        return changes
-    end
-    responses = [response(system.step)]
-    # The permitted residual acts on the real or the imaginary parts, with one sign
-    # in every zone, and then with the signs of each binary digit of the zone's
-    # number. Any two zones differ in a digit, so some pattern drives them apart.
-    for digit in 0:ndigits(length(zones); base=2), family in (:vr, :vi)
-        length(zones) == 1 && digit > 0 && continue
-        load = zeros(length(system.step))
-        rows = [permitted / sqrt(length(zone)) for zone in zones]
-        for (node, k) in index
-            v = ctx.vars[family][node]
-            haskey(system.variable, v) || continue
-            opposite = digit > 0 && isodd(k >> (digit - 1))
-            load[system.variable[v]] = opposite ? -rows[k] : rows[k]
+        for (k, zone) in enumerate(ties.zones)
+            open[k] && continue
+            priced = filter(node -> haskey(ctx.kcl_r, node), zone)
+            isempty(priced) && continue
+            # Only shunts close to the root hold it. A shunt behind a high impedance
+            # does not.
+            near = filter(node -> _rigidly_tied(ties, first(zone), node), priced)
+            firm[k] = _earth_tie_error(ctx, near, length(priced) / length(near),
+                Set(keys(ties.index)), voltage_of, node_duals, voltage, permitted,
+                tolerance) <= _FIRM_EARTH_SHARE * price_tolerance
         end
-        push!(responses, response(_refined_solution(system.factorization, system.matrix, load)))
     end
-    return _WeakZones(zones, index, responses, "", tolerance)
+    return _WeakZones(ctx, ties, open, firm, factor, shared, tolerance, permitted)
 end
 
-# Relative error of the price `μ/u` between two terminals (`nothing` for earth):
-# at the solution, and at the permitted residual. `floor` is the smallest price
-# that the error is compared with.
-function _weak_price_error(weak::_WeakZones, from, to, mu, u, floor)
-    at(changes, node) = node === nothing ? (0.0im, 0.0im) :
-        get(changes, node, (0.0im, 0.0im))
-    errors = map(weak.responses) do changes
-        (mu_a, u_a), (mu_b, u_b) = at(changes, from), at(changes, to)
-        error = abs((mu_a - mu_b - mu / u * (u_a - u_b)) / u) / max(abs(mu / u), floor)
-        return isnan(error) ? Inf : error
+# The error of the price `μ/u` between two terminals (`nothing` for earth), relative to
+# its size or to `floor`, as a linear function of the step (δμ, δU): the real and the
+# imaginary part, as the two columns of a matrix.
+function _price_functional(weak::_WeakZones, system, a, b, mu, u, floor)
+    ctx = weak.ctx
+    functional = zeros(size(system.matrix, 1), 2)
+    price = mu / u
+    scale = 1 / (abs(u) * max(abs(price), floor))
+    function add!(positions, key, value)
+        k = get(positions, key, 0)
+        k == 0 || (functional[k, :] .+= (real(value), imag(value)))
     end
-    return (first(errors), maximum(@view errors[2:end]))
+    for (node, sign) in ((a, scale), (b, -scale))
+        (node === nothing || !haskey(ctx.kcl_r, node)) && continue
+        rows = _kcl_rows(ctx, node)
+        volts = BMOPFTools.opf_physical_scale(ctx, :V; bus=node[1])
+        for (family, dual, row, unit) in ((:vr, :kcl_r, rows[1], 1), (:vi, :kcl_i, rows[2], im))
+            add!(system.row, row, sign * unit * weak.factor(dual, node))
+            add!(system.variable, ctx.vars[family][node], -sign * unit * volts * price)
+        end
+    end
+    return functional
+end
+
+# Relative error of the price between two terminals: at the solution, and at the
+# permitted residual. The latter is the size of the error for residuals of random sign
+# in all stationarity rows, which is the largest singular value of the sensitivities.
+# `Inf` if the linear solves are not accurate enough to tell.
+function _weak_price_error(weak::_WeakZones, a, b, mu, u, floor, price_tolerance)
+    system = _optimality_system!(weak.shared)
+    system isa String && return (Inf, Inf)
+    functional = _price_functional(weak, system, a, b, mu, u, floor)
+    sensitivity, unsolved =
+        _refined_solution(system.factorization', system.matrix', functional)
+    solved = LinearAlgebra.norm(functional' * system.step)
+    # What the remaining residual of the step can add to the error.
+    remaining = LinearAlgebra.norm(abs.(sensitivity)' * abs.(system.remainder))
+    stationarity = @view sensitivity[1:length(system.variable), :]
+    permitted = weak.permitted * LinearAlgebra.opnorm(stationarity' * stationarity)^0.5
+    # Both solves have to be accurate, or the estimates say nothing.
+    LinearAlgebra.norm(unsolved) <= _SOLVE_RTOL * LinearAlgebra.norm(functional) &&
+        remaining <= _REMAINDER_SHARE * max(price_tolerance, solved) &&
+        isfinite(solved) && isfinite(permitted) || return (Inf, Inf)
+    return (solved, permitted)
 end
 
 _finite_or_nothing(x) = isfinite(x) ? x : nothing
 
-# The verdict on each doubtful zone, and on the ports that leave one. The error of
+# The verdict on each zone, and on the ports that no low impedance ties.
+# `established` holds the terminals whose own price to earth is accurate. The error of
 # a zone is that of the price to earth at its terminal of largest voltage, so the
 # zone is judged also when the report has no port to earth there. A zone inside a
-# floating zone has no such price, and only its ports to the other parts of the
-# floating zone are judged.
+# floating zone has no such price, and only its ports are judged.
 function _judge_weak_zones(weak::_WeakZones, floating::_FloatingZones, node_duals,
                            voltage, bus_reference, port_ends; price_tolerance,
                            min_port_voltage)
-    n = length(weak.zones)
-    marked = falses(n)
-    at_solution = zeros(n)
-    at_permitted = zeros(n)
-    verdict = (; weak=marked, at_solution, at_permitted)
+    zones, index = weak.ties.zones, weak.ties.index
+    n = length(zones)
+    verdict = (; weak=falses(n), at_solution=zeros(n), at_permitted=zeros(n),
+               ports=Dict{Any,Int}(), established=Set{_TieNode}())
     n == 0 && return verdict
-    if !isempty(weak.unavailable)
-        # The path to earth is not shown to be firm, and nothing more is known.
-        fill!(marked, true); fill!(at_solution, Inf); fill!(at_permitted, Inf)
-        return verdict
-    end
     dual(node) = node === nothing ? 0.0im : get(node_duals, node, 0.0im)
     volts(node) = node === nothing ? 0.0im : voltage(node...)
     open_zone(node) = node === nothing ? nothing : get(floating.index, node, nothing)
-    # The ports that can carry a price, with the doubtful zone at each end.
-    zone_of(node) = node === nothing ? nothing : get(weak.index, node, nothing)
+    zone_of(node) = node === nothing ? 0 : get(index, node, 0)
+    # Whether shunts hold the terminal to earth as well as a series element would.
+    held(node) = node === nothing || (zone_of(node) == 0 ?
+        _rigidly_tied(weak.ties, node, nothing) :
+        weak.firm[zone_of(node)] && _rigidly_tied(weak.ties, node, first(zones[zone_of(node)])))
+    # The ports that can carry a price, and those of them to be judged.
     priced = filter(unique(port_ends)) do (a, b)
         open_zone(a) === open_zone(b) &&
             abs(volts(a) - volts(b)) > min_port_voltage * get(bus_reference, a[1], 0.0) > 0
     end
-    price(a, b) = abs((dual(a) - dual(b)) / (volts(a) - volts(b)))
-    representative = map(weak.zones) do zone
-        open_zone(first(zone)) === nothing ? argmax(node -> abs(volts(node)), zone) : nothing
+    doubtful = filter(priced) do (a, b)
+        (zone_of(a) != 0 || zone_of(b) != 0) &&
+            !_rigidly_tied(weak.ties, a, b) && !(held(a) && held(b))
     end
-    judged = [node for node in representative if node !== nothing && !iszero(volts(node))]
-    largest_price = max(maximum(((a, b),) -> price(a, b), priced; init=0.0),
-                        maximum(node -> price(node, nothing), judged; init=0.0))
+    judged = [(first(zone), nothing) for (k, zone) in enumerate(zones)
+              if !weak.open[k] && !weak.firm[k] && open_zone(first(zone)) === nothing &&
+                 haskey(node_duals, first(zone)) && !iszero(volts(first(zone)))]
+    isempty(judged) && isempty(doubtful) && return verdict
+    price(a, b) = abs((dual(a) - dual(b)) / (volts(a) - volts(b)))
+    largest_price = maximum(((a, b),) -> price(a, b), [priced; judged]; init=0.0)
     # Nothing is priced, and an error has no size to be compared with.
     iszero(largest_price) && return verdict
     floor = _PRICE_FLOOR_SHARE * largest_price
-    errors(a, b) = _weak_price_error(weak, a, b, dual(a) - dual(b),
-                                     volts(a) - volts(b), floor)
-    function record!(k, (solved, permitted))
-        at_solution[k] = max(at_solution[k], solved)
-        at_permitted[k] = max(at_permitted[k], permitted)
-        return max(solved, permitted) > price_tolerance
+    function refused(k, a, b)
+        solved, permitted = _weak_price_error(weak, a, b, dual(a) - dual(b),
+            volts(a) - volts(b), floor, price_tolerance)
+        max(solved, permitted) > price_tolerance || return false
+        verdict.at_solution[k] = max(verdict.at_solution[k], solved)
+        verdict.at_permitted[k] = max(verdict.at_permitted[k], permitted)
+        return true
     end
-    for node in judged
-        k = weak.index[node]
-        record!(k, errors(node, nothing)) && (marked[k] = true)
+    for (a, b) in judged
+        k = zone_of(a)
+        verdict.weak[k] = refused(k, a, b)
     end
-    for (a, b) in priced
+    for (a, b) in doubtful
+        # The zone whose tie to earth is the weaker one gets the Finding.
         i, j = zone_of(a), zone_of(b)
-        i === j && continue
-        # The end whose dual moves more is the one that is weakly held.
-        shift(node) = node === nothing ? 0.0 :
-            maximum(changes -> abs(first(get(changes, node, (0.0im, 0.0im)))), weak.responses)
-        k = i === nothing ? j : j === nothing ? i : shift(a) >= shift(b) ? i : j
-        record!(k, errors(a, b)) && (marked[k] = true)
+        k = i == 0 || (j != 0 && verdict.weak[j] && !verdict.weak[i]) ? j : i
+        # A port is judged by its own error, which can be far below that of the zone.
+        if refused(k, a, b)
+            verdict.ports[(a, b)] = k
+        elseif b === nothing
+            push!(verdict.established, a)
+        end
     end
     return verdict
 end
 
-# The marked zones that keep a port from being priced, at most one per end.
-function _weak_ends(weak::_WeakZones, verdict, bus, t_from, t_to)
-    isempty(weak.zones) && return Int[]
-    zone(t) = t === nothing ? nothing : get(weak.index, (bus, t), nothing)
-    i, j = zone(t_from), zone(t_to)
-    i === j && return Int[]
-    return Int[k for k in (i, j) if k !== nothing && verdict.weak[k]]
-end
+# Why the errors could not be computed, or `nothing`.
+_not_computed(weak::_WeakZones, verdict, k) =
+    weak.shared.system isa String ? weak.shared.system :
+    isfinite(verdict.at_solution[k]) ? nothing :
+    "the linearized optimality conditions are too close to singular"
 
-_weak_zone_reason(weak::_WeakZones, k) =
-    "the zone holding $(_zone_label(weak.zones[k])) is only weakly tied to earth or " *
-    "to the other zones, and " * (isempty(weak.unavailable) ?
+_weak_zone_reason(weak::_WeakZones, verdict, k) =
+    "the zone holding $(_zone_label(sort(weak.ties.zones[k]))) is only weakly tied to " *
+    "earth, inside itself or to the other zones, and " * (_not_computed(weak, verdict, k) === nothing ?
         "the solver's residual can move its KCL duals by more than the tolerance on " *
         "a price to earth" :
         "the effect of the solver's residual on its KCL duals could not be computed " *
-        "($(weak.unavailable))")
+        "($(_not_computed(weak, verdict, k)))")
 
 function _weak_zone_findings(weak::_WeakZones, verdict, n_unpriced, price_tolerance)
     # The duals of the zone are marked also when no requested port reads them.
@@ -417,7 +423,7 @@ function _weak_zone_findings(weak::_WeakZones, verdict, n_unpriced, price_tolera
         "Some requested prices are not established" :
         "No requested price is affected, but a price to earth would not be established"
     return [_price_finding(BMOPFTools.WARNING, "W.PRICE.WEAK_EARTH_REFERENCE",
-            "$(effect(k)): $(_weak_zone_reason(weak, k)). For prices to earth, solve " *
+            "$(effect(k)): $(_weak_zone_reason(weak, verdict, k)). For prices to earth, solve " *
             "with a smaller `tol`, in per unit, or model a firmer earthing.";
             component_type=:bus, component_id=first(zone)[1],
             detail=Dict{String,Any}(
@@ -430,6 +436,6 @@ function _weak_zone_findings(weak::_WeakZones, verdict, n_unpriced, price_tolera
                 "error_at_solver_tolerance" => _finite_or_nothing(verdict.at_permitted[k]),
                 "solver_tolerance" => weak.solver_tolerance,
                 "earth_price_tolerance" => price_tolerance,
-                "not_computed" => isempty(weak.unavailable) ? nothing : weak.unavailable))
-        for (k, zone) in enumerate(weak.zones) if verdict.weak[k]]
+                "not_computed" => _not_computed(weak, verdict, k)))
+        for (k, zone) in enumerate(sort.(weak.ties.zones)) if verdict.weak[k] || n_unpriced[k] > 0]
 end
