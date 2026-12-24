@@ -236,7 +236,7 @@ _trc_outcome(rep, id) = only(c for c in rep.results[:solution]["checks"] if c["i
         @test length(unassessed(rep)["limits"]) == 3
         @test _trc_outcome(rep, "declared_bounds_and_ratings") == "indeterminate"
         @test rep.results[:verdict]["status"] == "indeterminate"
-        @test _trc_outcome(rep, "transformer_winding_currents") == "not_assessed"
+        @test _trc_outcome(rep, "transformer_winding_currents") == "indeterminate"
         # The result's own current still convicts it against the case rating.
         x["s_rating"] = 3 * _trc_power(net, "l3") / 1.1
         for point in (r, _trc_tamper(r))

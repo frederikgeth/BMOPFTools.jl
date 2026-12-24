@@ -349,14 +349,14 @@ sr_residuals(report, key) = report.results[:solution]["equation_residuals"][key]
         # An AC-only case has nothing for the DC check.
         @test sr_check(report, "dc_network")["applicability"] == "not_applicable"
 
-        # A custom formulation's devices are outside the checker: the nodal
-        # balance is not assessed, which is coverage, not missing evidence.
+        # A custom formulation's devices carry currents the result does not
+        # report: no terminal balance can be assessed, so none has passed.
         result = sr_result(net)
         result["custom_injection"] = Dict{String,Any}("dev" => Dict{String,Any}("p" => 1.0, "q" => 0.0))
         report = profile_solution(net, result)
-        @test sr_check(report, "terminal_kcl")["outcome"] == "not_assessed"
-        @test "terminal_kcl" in report.results[:verdict]["coverage"]["unassessed"]
-        @test report.results[:verdict]["status"] == "checks_passed"
+        @test sr_check(report, "terminal_kcl")["outcome"] == "indeterminate"
+        @test "terminal_kcl" in report.results[:verdict]["coverage"]["partial"]
+        @test report.results[:verdict]["status"] == "indeterminate"
     end
 
     @testset "reported objective is decided apart from feasibility" begin
