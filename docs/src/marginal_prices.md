@@ -165,8 +165,8 @@ constraint added by a hook fixes a voltage, the zone stays `indeterminate`.
 
 ### [Zones with a weak voltage reference](@id price-weak-zones)
 
-A zone whose only path to earth is a small capacitance, or a small or nearly
-balanced load, has prices to earth that are defined but ill-conditioned. The
+A zone whose only path to earth is a small capacitance, a small or nearly
+balanced load, or a line conductor of high series impedance has prices to earth that are defined but ill-conditioned. The
 solver stops with a residual ``r`` in the stationarity equations. Summed over the
 zone, it moves the common constant of the duals ``\mu`` by about ``r/Y``, with
 ``Y`` the admittance to earth. The voltage to earth takes up the residual of the KCL
@@ -178,35 +178,52 @@ solution, and takes the larger of two values:
 
 - **The error at the solution.** The residual of the solution goes on the
   right-hand side, and the result is the error of ``\mu`` and ``U`` to first order.
-- **The error at the solver's tolerance.** The residual that `tol` permits is put
-  on the voltages of the zone's ``N`` terminals, taken to add up as ``\sqrt N``
-  residuals of random sign. How much of it a solve uses up depends on rounding,
-  hence on the platform. This value does not depend on it.
+- **The error at the solver's tolerance.** A residual of size `tol` is put on the
+  stationarity equations of the voltages at the zone's ``N`` terminals, taken to add
+  up as ``\sqrt N`` residuals of random sign. How much residual a solve leaves
+  depends on rounding, hence on the platform. This value does not depend on it.
 
-If the larger value exceeds `earth_price_tolerance` (10⁻³ by default, relative to the
+Both are estimates, not bounds. The verdict rests on the larger one, the
+`price_error_estimate` in the detail of the Finding. If it exceeds `earth_price_tolerance` (10⁻³ by default, relative to the
 magnitude of the complex price), the ports from the zone to earth or to another
 zone and the report are `indeterminate`. `W.PRICE.WEAK_EARTH_REFERENCE` names the
-zone and gives both values, and `indeterminate_node_duals` lists its duals. If the
+zone and gives both values, and `indeterminate_node_duals` lists its duals. The Finding
+is also raised when no requested port leaves the zone. Its `n_unpriced_ports` is
+then 0, and the status of the report does not change. If the
 model cannot be differentiated twice, for example because of an exact
 complementarity condition, a zone that is not shown to be firmly earthed is
 treated in the same way, and `not_computed` in the detail of the Finding says why.
 
-A zone held by an earthed terminal, a source, or a winding is not examined. Nor is
+A zone that is tied to an earthed terminal or a source through switches, windings
+and line conductors of at most 100 Ω series self-impedance is not examined. Nor is
 one whose shunt admittance to earth is large enough that the error is at most 1 % of
 the tolerance. The equations are factorized only for the other zones, and once.
-In a test island with a cable capacitance of 24 µS to earth, the estimates and the
-largest errors against a closed form, over 192 settings of Ipopt's linear solver
-and three start points (recorded in December 2026 on an Apple arm64 processor), were:
+The table is for a test island with a cable capacitance of 24 µS to earth. Each row
+covers 576 runs: 192 settings of Ipopt's linear solver with three start points,
+recorded in December 2026 on an Apple arm64 processor. The error is that of the
+complex price to earth, relative to the price between two phases, which is accurate
+to 10⁻⁸ in all runs. Another platform or other settings give other largest errors.
 
 | Ipopt `tol` | | estimate at `tol` | largest error | reported |
 |---|---|---|---|---|
-| 10⁻⁸ (default) | per unit | 6·10⁻⁵ | 3·10⁻³ | `assessed` in 573 of 576 runs, with errors up to 6·10⁻⁴; `indeterminate` in the 3 with an error above 10⁻³ |
-| 10⁻⁸ (default) | SI | 1.5·10⁻² | 2·10⁻² | `indeterminate` |
+| 10⁻⁸ (default) | per unit | 6·10⁻⁵ | 7·10⁻³ | `assessed` in 573 runs, with errors up to 6·10⁻⁴; `indeterminate` in the 3 with an error above 10⁻³ |
+| 10⁻⁸ (default) | SI | 1.5·10⁻² | 3·10⁻² | `indeterminate` |
 | 10⁻¹⁰ | per unit | 6·10⁻⁷ | 8·10⁻⁶ | `assessed` |
-| 10⁻¹⁰ | SI | 1.5·10⁻⁴ | 3·10⁻⁴ | `assessed` |
+| 10⁻¹⁰ | SI | 1.5·10⁻⁴ | 4·10⁻⁴ | `assessed` |
 
-Ipopt can leave a residual somewhat above `tol`, which is why the largest error can
-exceed the second estimate; the first one then finds it.
+The estimate at `tol` can be too small. In SI the error was up to 2.2 times as
+large, and in per unit up to 109 times. There are three reasons. A row can keep a
+residual above `tol`, by a factor of up to 2.9 in these runs. The residuals of the zone
+can share a sign, and their sum then reached seven times ``\sqrt N`` times `tol`. The
+residual of the KCL rows, which moves the voltage to earth, is not in this estimate;
+it caused the largest error in per unit. The error at the solution contains all
+three. It was between 0.990 and 1.018 times the true error, so it finds the prices
+that the other estimate misses.
+
+The status is therefore the same in every run only where the estimate at `tol`
+decides it, as in SI at the default tolerance. In per unit at the default
+tolerance the error at the solution decides, and the status of this island can
+differ between runs and platforms.
 
 Use `per_unit = true`, which is the default, and set `tol` to 10⁻¹⁰ to obtain prices
 to earth there, or model a firmer earthing. Do not use Ipopt's

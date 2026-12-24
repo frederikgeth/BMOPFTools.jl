@@ -3946,8 +3946,8 @@ delta, and phase-to-earth connections. A DC port uses the real form
   `"incomplete"` when its apparent power exceeds this fraction of the largest
   device power in the report.
 - `earth_price_tolerance` — largest estimated relative error of a price to earth
-  in a zone that only an admittance, a load or a coil of fixed power ties to
-  earth. Above it the port is `:indeterminate`. The error is that of the complex
+  in a zone that only an admittance, a load, a coil of fixed power or a line of
+  more than 100 Ω ties to earth. Above it the port is `:indeterminate`. The error is that of the complex
   price `π_P + j π_Q` relative to its magnitude.
 
 # Decomposition

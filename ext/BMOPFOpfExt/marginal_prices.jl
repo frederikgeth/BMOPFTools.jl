@@ -450,11 +450,11 @@ function _opf_marginal_prices(ctx::OpfContext;
         (abs(u) > min_port_voltage * reference && reference > 0.0) ||
             return small_port!(kind, id, coil, bus, t_from, t_to, u, reference,
                                p, q, device)
-        doubtful = _weak_end(weak_zones, earth_errors, bus, t_from, t_to)
-        if doubtful !== nothing
-            unpriced_in_weak_zone[doubtful] += 1
+        doubtful = _weak_ends(weak_zones, earth_errors, bus, t_from, t_to)
+        if !isempty(doubtful)
+            foreach(k -> unpriced_in_weak_zone[k] += 1, doubtful)
             return unpriced_port!(kind, id, coil, bus, t_from, t_to, u, p, q,
-                device, _weak_zone_reason(weak_zones, doubtful))
+                device, _weak_zone_reason(weak_zones, first(doubtful)))
         end
         # Objective units per hour per W, then per kWh.
         price = 1000.0 * conj(mu / u)

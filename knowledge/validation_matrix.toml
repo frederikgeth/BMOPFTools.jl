@@ -2733,6 +2733,20 @@ threshold = "1e-3 relative on assessed prices (ZONE_EARTH_PRICE_RTOL); 5e-2 rela
 
 [[row.evidence.check]]
 test = "test/marginal_price_zone_tests.jl"
+testsets = ["weakly earthed zone: earthed through a line of high impedance"]
+observable = "price between a terminal and earth in the delta island with one phase earthed through a resistance of 1 ohm and 1 kiloohm, which carries no current, against the closed-form price between that terminal and the earthed phase, in per unit and SI"
+unit = "currency/kWh"
+threshold = "1e-3 relative (ZONE_EARTH_PRICE_RTOL)"
+
+[[row.evidence.check]]
+test = "test/marginal_price_zone_tests.jl"
+testsets = ["weakly earthed zone: a current that the model leaves free"]
+observable = "price to earth at a delta-connected generator that is marginal behind a binding cable limit, against the cost of that generator, and the reported error of the price against its error from that cost, in per unit and SI"
+unit = "currency/kWh, 1"
+threshold = "1e-3 relative on the price (ZONE_EARTH_PRICE_RTOL); 1e-6 absolute on the error (ZONE_ESTIMATE_ATOL)"
+
+[[row.evidence.check]]
+test = "test/marginal_price_zone_tests.jl"
 testsets = ["weakly earthed zone: status against the admittance to earth"]
 observable = "error of the price to earth at the residual that the solver's tolerance permits, against the summed residual divided by the capacitance to earth and the KCL dual, with the capacitance varied over two decades"
 unit = "1"

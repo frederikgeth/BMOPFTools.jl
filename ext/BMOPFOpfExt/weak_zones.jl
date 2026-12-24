@@ -27,6 +27,8 @@
 #   is 1e-9. The error at the solution depends on rounding: it
 #   can be small in one run and large in the next. The permitted residual gives the
 #   same answer in both, and it grows steadily as the path to earth gets weaker.
+#   It is an estimate as well: a solver stops on a scaled residual, which can be
+#   above `tol`, and the residuals of a zone can share a sign.
 
 struct _WeakZones
     # Terminals of each zone whose path to earth is doubtful, sorted.
@@ -58,9 +60,14 @@ const _FIRM_EARTH_SHARE = 0.01
 # error is then judged against this share of the largest price.
 const _PRICE_FLOOR_SHARE = 1e-3
 
-# A multiplier this many times smaller than the slack of its constraint belongs to
-# an inactive constraint, which is left out of the linearized equations.
-const _INACTIVE_DUAL_SHARE = 1e-3
+# A direction that changes neither a constraint nor the Lagrangian, such as a
+# current that circulates in a delta-connected generator, makes the optimality
+# conditions singular. Each variable therefore gets this share of the largest
+# coefficient in its column on the diagonal of the factorized matrix. The share is
+# the square root of the machine precision, which keeps the step along such a
+# direction small and lets the refinement steps remove the effect on the others.
+const _FREE_DIRECTION_SHARE = 1e-8
+const _REFINEMENT_STEPS = 3
 
 # The residual per stationarity row that the solver's tolerance permits, in the
 # units of the model's objective.
@@ -79,10 +86,20 @@ end
 # The factorized optimality conditions of a solved model, the position of its
 # variables and constraints in them, and the step from the solution.
 struct _OptimalitySystem
+    matrix::SparseArrays.SparseMatrixCSC{Float64,Int}
+    # Of `matrix` with the regularization of `_FREE_DIRECTION_SHARE`.
     factorization::Any
     variable::Dict{JuMP.VariableRef,Int}
     row::Dict{JuMP.ConstraintRef,Int}
     step::Vector{Float64}
+end
+
+function _refined_solution(factorization, matrix, load)
+    solution = factorization \ load
+    for _ in 1:_REFINEMENT_STEPS
+        solution += factorization \ (load - matrix * solution)
+    end
+    return solution
 end
 
 # `pins` holds the voltages and KCL rows of one terminal in each floating zone.
@@ -134,12 +151,16 @@ function _optimality_system(model, pins)
         limit = λ > 0 ? (set isa MOI.LessThan ? -Inf : set.lower) :
                         (set isa MOI.GreaterThan ? Inf : set.upper)
         slack = values[k] - limit
-        if isfinite(slack) && abs(λ) > _INACTIVE_DUAL_SHARE * abs(slack)
+        if isfinite(slack) && !iszero(λ)
+            # J δx + (s/λ) δλ = −s. If the slack is large and the multiplier small,
+            # this sets the multiplier to zero, so no threshold has to separate
+            # active rows from inactive ones. The solver may leave a slack of the
+            # wrong sign, of the size of its tolerance.
             push!(kept, k)
             push!(row_residual, slack)
-            push!(compliance, max(slack / λ, 0.0))
+            push!(compliance, abs(slack / λ))
         else
-            # Inactive: its multiplier goes to zero.
+            # The multiplier is zero, or has the sign of a limit that is not there.
             for e in SparseArrays.nzrange(by_row, k)
                 residual[entries[e]] += λ * coefficients[e]
             end
@@ -159,10 +180,15 @@ function _optimality_system(model, pins)
         LinearAlgebra.Diagonal(diagonal)
     # Derivatives that vanish at the solution are stored, and would cause fill.
     SparseArrays.dropzeros!(K)
+    regularization = zeros(size(K, 1))
+    for i in eachindex(free)
+        coefficients_i = @view SparseArrays.nonzeros(K)[SparseArrays.nzrange(K, i)]
+        regularization[i] = _FREE_DIRECTION_SHARE * maximum(abs, coefficients_i; init=0.0)
+    end
     try
-        factorization = LinearAlgebra.lu(K)
-        step = factorization \ [-residual[free]; -row_residual]
-        return _OptimalitySystem(factorization, variable, row, step)
+        factorization = LinearAlgebra.lu(K + LinearAlgebra.Diagonal(regularization))
+        step = _refined_solution(factorization, K, [-residual[free]; -row_residual])
+        return _OptimalitySystem(K, factorization, variable, row, step)
     catch err
         _rethrow_fatal(err)
         return "the linearized optimality conditions could not be factorized: " *
@@ -194,8 +220,9 @@ function _optimality_system!(shared::_SharedOptimalitySystem)
     return shared.system = _optimality_system(first(shared.contexts).model, pins)
 end
 
-# The conductor groups joined by series elements and windings that none of them,
-# a source or an earthed terminal, holds to earth. Something else must fix them.
+# The conductor groups joined by series elements and windings that no source and no
+# earthed terminal holds to earth. Something else must fix them: a shunt, a load,
+# or a line of high impedance.
 function _loosely_earthed_groups(ctx::OpfContext, floating::_FloatingZones)
     evidence = BMOPFTools._rigid_reference_evidence(ctx.net)
     for (bus, terminal) in ctx.grounded
@@ -285,7 +312,7 @@ function _weak_zones(ctx::OpfContext, floating::_FloatingZones, node_duals, volt
             opposite = digit > 0 && isodd(k >> (digit - 1))
             load[system.variable[v]] = opposite ? -rows[k] : rows[k]
         end
-        push!(responses, response(system.factorization \ load))
+        push!(responses, response(_refined_solution(system.factorization, system.matrix, load)))
     end
     return _WeakZones(zones, index, responses, "", tolerance)
 end
@@ -367,16 +394,13 @@ function _judge_weak_zones(weak::_WeakZones, floating::_FloatingZones, node_dual
     return verdict
 end
 
-# The marked zone that keeps a port from being priced, or `nothing`.
-function _weak_end(weak::_WeakZones, verdict, bus, t_from, t_to)
-    isempty(weak.zones) && return nothing
+# The marked zones that keep a port from being priced, at most one per end.
+function _weak_ends(weak::_WeakZones, verdict, bus, t_from, t_to)
+    isempty(weak.zones) && return Int[]
     zone(t) = t === nothing ? nothing : get(weak.index, (bus, t), nothing)
     i, j = zone(t_from), zone(t_to)
-    i === j && return nothing
-    for k in (i, j)
-        k !== nothing && verdict.weak[k] && return k
-    end
-    return nothing
+    i === j && return Int[]
+    return Int[k for k in (i, j) if k !== nothing && verdict.weak[k]]
 end
 
 _weak_zone_reason(weak::_WeakZones, k) =
@@ -388,15 +412,19 @@ _weak_zone_reason(weak::_WeakZones, k) =
         "($(weak.unavailable))")
 
 function _weak_zone_findings(weak::_WeakZones, verdict, n_unpriced, price_tolerance)
+    # The duals of the zone are marked also when no requested port reads them.
+    effect(k) = n_unpriced[k] > 0 ?
+        "Some requested prices are not established" :
+        "No requested price is affected, but a price to earth would not be established"
     return [_price_finding(BMOPFTools.WARNING, "W.PRICE.WEAK_EARTH_REFERENCE",
-            "Some prices are not established: $(_weak_zone_reason(weak, k)). Solve " *
+            "$(effect(k)): $(_weak_zone_reason(weak, k)). For prices to earth, solve " *
             "with a smaller `tol`, in per unit, or model a firmer earthing.";
             component_type=:bus, component_id=first(zone)[1],
             detail=Dict{String,Any}(
                 "terminals" => ["$bus.$t" for (bus, t) in first(zone, 20)],
                 "n_terminals" => length(zone),
                 "n_unpriced_ports" => n_unpriced[k],
-                "price_error_bound" => _finite_or_nothing(
+                "price_error_estimate" => _finite_or_nothing(
                     max(verdict.at_solution[k], verdict.at_permitted[k])),
                 "error_at_solution" => _finite_or_nothing(verdict.at_solution[k]),
                 "error_at_solver_tolerance" => _finite_or_nothing(verdict.at_permitted[k]),

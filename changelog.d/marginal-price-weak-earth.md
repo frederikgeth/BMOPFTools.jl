@@ -2,7 +2,8 @@
   the report with it, in a zone that is tied to earth so weakly that the residual
   left by the solver can move the price by more than the new keyword
   `earth_price_tolerance` (default `1e-3`, relative). An island whose only path to
-  earth is a small cable capacitance is the main case: at Ipopt's default tolerance
+  earth is a small cable capacitance is the main case, and one earthed through a
+  line of very high series impedance is another: at Ipopt's default tolerance
   such a price could be wrong by up to 3 % and still be `:assessed`. It was
   `:assessed` before, also in runs where it happened to be accurate. The new
   Finding `W.PRICE.WEAK_EARTH_REFERENCE` names the zone and gives the estimated

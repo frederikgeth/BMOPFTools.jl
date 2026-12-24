@@ -803,7 +803,7 @@ end
             detail = only(_weak_findings(report)).detail
             # The first-order estimate of the error is the error.
             @test detail["error_at_solution"] ≈ error rtol=ZONE_ESTIMATE_RTOL atol=ZONE_ESTIMATE_ATOL
-            @test detail["price_error_bound"] > ZONE_EARTH_PRICE_RTOL
+            @test detail["price_error_estimate"] > ZONE_EARTH_PRICE_RTOL
             @test length(report.indeterminate_node_duals) == 6
         end
         # Prices inside the zone are not touched.
@@ -834,8 +834,68 @@ end
     # Without a port to earth the duals are still marked, and the report stands.
     report = opf_marginal_prices(ctx)
     @test report.status == :assessed && report.settlement["status"] == "complete"
-    @test only(_weak_findings(report)).detail["n_unpriced_ports"] == 0
+    unaffected = only(_weak_findings(report))
+    affected = only(_weak_findings(opf_marginal_prices(ctx; ports=_ZONE_PORTS)))
+    @test unaffected.detail["n_unpriced_ports"] == 0
+    @test affected.detail["n_unpriced_ports"] == count(p -> p[3] === nothing, _ZONE_PORTS)
+    @test unaffected.detail["price_error_estimate"] == affected.detail["price_error_estimate"]
+    # The two cases are not described in the same words.
+    @test unaffected.message != affected.message
     @test length(report.indeterminate_node_duals) == 6
+end
+
+@testset "weakly earthed zone: earthed through a line of high impedance" begin
+    # Phase a of the island is held at earth potential through a resistance that
+    # carries no current, so the price from b to earth is that of the pair b-a.
+    expected = _zone_closed_form().active
+    function resistive_tie(ohms)
+        net = _zone_net("it_delta_island_unreferenced")
+        net["bus"]["electrode"] = Dict{String,Any}("terminal_names" => ["n"],
+            "perfectly_grounded_terminals" => ["n"])
+        net["linecode"]["resistor"] =
+            Dict{String,Any}("R_series_1_1" => ohms, "X_series_1_1" => 0.0)
+        net["line"]["tie"] = Dict{String,Any}("bus_from" => "it1", "bus_to" => "electrode",
+            "terminal_map_from" => ["a"], "terminal_map_to" => ["n"],
+            "linecode" => "resistor", "length" => 1.0)
+        return net
+    end
+    for (ohms, outcome) in ((1.0, :assessed), (1e3, :assessed), (1e8, :indeterminate)),
+            per_unit in (true, false)
+        ctx = _zone_solve(resistive_tie(ohms); per_unit, options=_default_tol())
+        report = opf_marginal_prices(ctx; ports=_ZONE_PORTS)
+        port = _zone_probe(report, "it1:b-earth")
+        @test port.status == outcome
+        @test length(_weak_findings(report)) == (outcome == :indeterminate)
+        outcome == :assessed &&
+            @test port.active_price ≈ expected rtol=ZONE_EARTH_PRICE_RTOL
+        @test _zone_probe(report, "it1:a-b").status == :assessed
+        @test isempty(_zone_findings(report))
+    end
+end
+
+@testset "weakly earthed zone: a current that the model leaves free" begin
+    # A generator between the phases supplies what the current limit of the cable does
+    # not let through. A current that circulates in its three coils changes no
+    # equation and no cost, so the optimality conditions are singular in it. The
+    # marginal unit is the generator at the bus of the port: the price is its cost.
+    cost = 0.6
+    net = _zone_net("it_delta_island_capacitive")
+    net["linecode"]["cable"]["i_max"] = fill(32.0, 3)
+    net["generator"] = Dict{String,Any}("local" => Dict{String,Any}(
+        "bus" => "it1", "terminal_map" => ["a", "b", "c"], "configuration" => "DELTA",
+        "p_min" => zeros(3), "p_max" => fill(8000.0, 3),
+        "q_min" => fill(-3000.0, 3), "q_max" => fill(3000.0, 3), "cost" => fill(cost, 3)))
+    for per_unit in (true, false), tol in (ZONE_SOLVER_TOL, 1e-11)
+        ctx = _zone_solve(deepcopy(net); per_unit, options=("tol" => tol,))
+        report = opf_marginal_prices(ctx; ports=_ZONE_PORTS)
+        port = _zone_probe(report, "it1:a-earth")
+        @test port.status == :assessed && isempty(_weak_findings(report))
+        @test port.active_price ≈ cost rtol=ZONE_EARTH_PRICE_RTOL
+        # Any tolerance on the price shows the estimate, which is the error.
+        strict = opf_marginal_prices(ctx; ports=_ZONE_PORTS, earth_price_tolerance=1e-12)
+        error = abs(_zone_raw_price(ctx, report, "it1", "a") / cost - 1)
+        @test only(_weak_findings(strict)).detail["error_at_solution"] ≈ error atol=ZONE_ESTIMATE_ATOL
+    end
 end
 
 @testset "weakly earthed zone: status against the admittance to earth" begin
@@ -950,7 +1010,7 @@ end
         firm && continue
         detail = only(_weak_findings(report)).detail
         @test occursin("second derivatives", detail["not_computed"])
-        @test detail["price_error_bound"] === nothing
+        @test detail["price_error_estimate"] === nothing
         @test !isempty(JSON3.write(detail))
     end
 end
@@ -970,9 +1030,9 @@ end
         finding = only(f for f in prices.findings if f.code == _WEAK_ZONE_CODE)
         @test finding.severity == "WARNING"
         @test finding.detail.n_unpriced_ports == 1 && finding.detail.n_terminals == 6
-        @test finding.detail.price_error_bound ==
+        @test finding.detail.price_error_estimate ==
               max(finding.detail.error_at_solution, finding.detail.error_at_solver_tolerance)
-        @test finding.detail.price_error_bound > finding.detail.earth_price_tolerance
+        @test finding.detail.price_error_estimate > finding.detail.earth_price_tolerance
         @test finding.detail.solver_tolerance == ZONE_DEFAULT_TOL
         @test finding.detail.not_computed === nothing
         @test prices.node_dual.it1.a.status == "indeterminate"

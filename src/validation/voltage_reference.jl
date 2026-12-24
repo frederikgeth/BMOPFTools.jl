@@ -185,8 +185,9 @@ end
 
 # Conductor k of `terminal_map_from` is conductor k of `terminal_map_to`.
 # The Π-shunt blocks are read as `_line_yprim_block` builds them, and left out with
-# `shunts=false`.
-function _reference_lines!(ev, net; shunts::Bool=true)
+# `shunts=false`. A conductor with a series self-impedance above `max_impedance` (Ω)
+# ties nothing.
+function _reference_lines!(ev, net; shunts::Bool=true, max_impedance::Real=Inf)
     linecodes = _ref_table(net, "linecode")
     for (_, l) in _ref_table(net, "line")
         l isa Dict{String,Any} || continue
@@ -194,9 +195,13 @@ function _reference_lines!(ev, net; shunts::Bool=true)
         tmf = get(l, "terminal_map_from", nothing); tmt = get(l, "terminal_map_to", nothing)
         f isa AbstractString && t isa AbstractString && _ref_strings(tmf) && _ref_strings(tmt) || continue
         n = min(length(tmf), length(tmt))
+        firm = trues(n)
         blocks = try
             Z, nz = _line_z_complex(l, linecodes)
-            Z === nothing || (n = min(n, nz))
+            if Z !== nothing
+                n = min(n, nz)
+                firm = [!(abs(Z[k, k]) > max_impedance) for k in 1:n]
+            end
             yfr, yto = _line_shunt_complex(l, linecodes)
             (yfr === nothing ? nothing : _zero_padded_block(yfr, n),
              yto === nothing ? nothing : _zero_padded_block(yto, n))
@@ -204,7 +209,7 @@ function _reference_lines!(ev, net; shunts::Bool=true)
             (nothing, nothing)                      # malformed data ties nothing to earth
         end
         for k in 1:n
-            _ref_tie!(ev, _ref_node(f, tmf[k]), _ref_node(t, tmt[k]))
+            firm[k] && _ref_tie!(ev, _ref_node(f, tmf[k]), _ref_node(t, tmt[k]))
         end
         for (bus, tm, Y) in ((f, tmf, blocks[1]), (t, tmt, blocks[2]))
             shunts && Y !== nothing || continue
@@ -471,9 +476,16 @@ function _reference_evidence(net; for_multipliers::Bool=false)
     ev
 end
 
+# Series self-impedance of a line conductor (Ω) above which it is not taken as a rigid
+# tie. Behind 100 Ω the error of a price to earth is about 1e-6 at Ipopt's default
+# tolerance, in SI, and it grows with the impedance. The value only decides which
+# zones are examined, so it does not have to be sharp.
+const _RIGID_LINE_IMPEDANCE = 100.0
+
 # The ties and earths that do not depend on the size of an admittance: earthed
 # terminals, sources, series elements and windings. Shunts, capacitors, neutral
-# impedances, loads and dispatched coils are left out. A group that is referenced
+# impedances, loads, dispatched coils and line conductors above
+# `_RIGID_LINE_IMPEDANCE` are left out. A group that is referenced
 # in `_reference_evidence(net; for_multipliers=true)` but not here is fixed by such
 # an element, which can be too weak for its voltage to earth and its KCL dual to be
 # computed accurately. The caller judges that.
@@ -482,7 +494,7 @@ function _rigid_reference_evidence(net)
     engine_neutrals = try _neutral_labels(net) catch; nothing end
     _reference_buses!(ev, net)
     _reference_voltage_sources!(ev, net)
-    _reference_lines!(ev, net; shunts=false)
+    _reference_lines!(ev, net; shunts=false, max_impedance=_RIGID_LINE_IMPEDANCE)
     _reference_switches!(ev, net)
     _reference_transformers!(ev, net; neutral_impedances=false)
     _reference_earth_return_windings!(ev, net, engine_neutrals)
