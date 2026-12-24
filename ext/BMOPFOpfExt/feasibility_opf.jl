@@ -185,7 +185,7 @@ function build_feasibility!(ctx::OpfContext, slack::Dict{Symbol,Any};
     _run_opf_stage!(ctx, :start_values, () -> begin
         _set_level_aware_start_values!(vars, working, bus_terminals, grounded)
         transport = _set_topology_aware_voltage_start_values!(
-            vars, working, bus_terminals, grounded)
+            vars, working, bus_terminals, grounded; bases=ctx.bases)
         _set_yd_dy_start_values!(
             vars, working, grounded; set_voltage_starts=false)
         state = BMOPFTools.extension_state!(ctx, :BMOPFToolsInitialization)

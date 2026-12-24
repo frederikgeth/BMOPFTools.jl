@@ -268,6 +268,10 @@
 # problem nor the enforced limits, so there is no PSK claim, contract or JSON
 # adapter. The classic voltage-base propagation moved unchanged from
 # ext/BMOPFOpfExt/per_unit.jl to src/network/per_unit_bases.jl.
+# The bases are per conductor: src/network/winding_voltage.jl gives the factor
+# between a winding's coil voltage and the nominal of its bus from its terminal
+# roles, for classic propagation, the custom-base check and the scaling report.
+# Coordinates only, no PSK claim.
 # analyze raises W.SCALE.ZONE_CURRENT_BASE_FALLBACK (defined in
 # docs/src/findings.md) for multi-bus LV zones whose zonal_ampacity base comes
 # from a transformer rating or the default; a scaling diagnostic, no PSK claim.
@@ -1132,6 +1136,7 @@ source_paths = [
   "ext/BMOPFOpfExt/BMOPFOpfExt.jl",
   "ext/BMOPFOpfExt/per_unit.jl",
   "src/network/per_unit_bases.jl",
+  "src/network/winding_voltage.jl",
   "src/io/project_solution.jl",
   "src/validation/schemas/draft_bmopf_schema.json",
   "test/projection_tests.jl",

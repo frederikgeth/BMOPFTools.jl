@@ -7,8 +7,9 @@
 #
 # The array keeps one entry per coil or conductor, so an unlimited entry stays
 # distinct from a forgotten one. `parse_bmopf` and the private copy a solve is
-# built from read the null as `Inf`; `write_bmopf` writes `Inf` as null, and
-# `case_sha256` hashes it as null, so a case and its file have one fingerprint.
+# built from read the null as `Inf`; `write_bmopf` writes `Inf` as null.
+# `case_sha256` hashes the case as parsed, so a case and its file have one
+# fingerprint.
 # A null for the whole field is not a spelling of "unlimited": it is refused
 # (`_s_max_shape_issue`).
 const _S_MAX_VECTOR_COLLECTIONS = ("line", "linecode", "switch", "generator", "ibr")
