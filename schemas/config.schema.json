@@ -75,12 +75,12 @@
         "load_vnom_ratio_min": {
           "type": "number",
           "default": 0.8,
-          "description": "Reports a load whose `v_nom`, relative to its bus's inferred nominal voltage (phase-to-neutral, or line-to-line for DELTA), is below this."
+          "description": "Reports a load whose `v_nom`, relative to the nominal voltage across the load's terminals (phase-to-neutral, or between the two phases), is below this."
         },
         "load_vnom_ratio_max": {
           "type": "number",
           "default": 1.25,
-          "description": "Reports a load whose `v_nom` ratio to the bus nominal voltage is above this."
+          "description": "Reports a load whose `v_nom` ratio to the nominal voltage across its terminals is above this."
         },
         "terminal_usage_witness_limit": {
           "type": "integer",

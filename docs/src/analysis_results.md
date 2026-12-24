@@ -639,8 +639,29 @@ detail.
 | Key | Type | Meaning |
 |---|---|---|
 | `n_checks_run` | Int | Individual plausibility checks evaluated |
+| `load_voltage_base` | Dict | How many voltage-dependent loads had their `v_nom` compared with the nominal voltage across their terminals (`n_compared`), how many had not because the case does not determine that voltage (`n_indeterminate`), and `indeterminate`: reason → `count` and up to 20 example `loads`. See [below](#Load-voltage-base) |
 | `max_adjacent_impedance_ratio` | Float | Largest series-impedance ratio between lines sharing a bus (buses with a source, transformer or switch excluded) |
 | `terminal_conventions` | Dict | Resolution of the case's terminal-role labels: `status`, `role_source`, `resolved_roles`, `declarations`, `invalid_declarations`, `unclassified_labels`, `unused_labels`, `unassessed_paths`, and the bounded usage view `usage_summary` (`n_references`, counts `by_reference_status` and `by_component_type`), `usage_witnesses` (up to `usage_witness_limit` rows, problem statuses first), `usage_witnesses_truncated`, `usage_ledger_included`; the full `usage` ledger only when `[domain_rules] terminal_usage_ledger = true` |
+
+### Load voltage base
+
+`W.LOAD.VNOM_MISMATCH` compares `v_nom` with the nominal voltage of each coil. A
+load is not compared for one of these reasons:
+
+| Reason | The case does not determine the coil voltage because |
+|---|---|
+| `no_bus_level` | no voltage source reaches the bus |
+| `unresolved_roles` | a terminal has no single role in `terminal_conventions` |
+| `inferred_roles` | the case declares no `terminal_conventions`, and a label of the pair may name a return conductor |
+| `unsupported_connection` | the `configuration` and `terminal_map` do not describe coils |
+| `floating_two_wire` | the coil goes to a neutral or earth, and only a winding between two phases feeds the service, so nothing sets the voltage to earth |
+| `earthed_phase` | a phase conductor of the service is held at earth, and no winding is across the two terminals |
+| `split_phase` | a terminal is on a split-phase service, and neither a winding, a verified high-leg bank nor the source angles give the voltage |
+| `pair_in_phase` | the case declares no voltage between the two terminals |
+
+Two phases of any other service count as 120° apart. Where they are not, for
+example behind an open-wye bank with one unit of reversed polarity, declare the
+angles in the bus's `va_nom`.
 
 ## Redundancy
 
