@@ -22,6 +22,10 @@ accepted by the writer and written as OpenDSS numeric nodes (`.1`, `.2`, `.3`,
 `.4`); the neutral is a numbered node, not ground (`.0`). Merged polyphase
 sources are re-expanded as needed by the writer.
 
+`i_max` is written as the OpenDSS normal rating `normamps`. An emergency rating
+recorded by [`from_dss`](@ref) is written back as `emergamps` if the line still
+has the normal rating it was imported with; otherwise OpenDSS uses its default.
+
 This is the inverse of [`from_dss`](@ref). It produces valid OpenDSS but does
 not (yet) guarantee that a `from_dss → to_dss` round trip reproduces the
 original file byte-for-byte or that the regenerated network solves identically
@@ -94,7 +98,8 @@ function to_dss(net::Dict{String,Any};
     # fidelity loss its writer had to make.
     module_ = PowerIO.parse(IOBuffer(json); format="bmopf", name="network.bmopf.json")
     emission = PowerIO.emit(module_, "dss")
-    dss_text = _restore_dss_export_fidelity(emission.text, src)
+    dss_text = _restore_dss_export_fidelity(
+        _write_dss_normal_ratings(emission.text), src)
     # `write_bmopf` writes this package's draft dialect, which PowerIO 0.12 reads
     # through its legacy-draft path and flags once with READ.BMOPF.SCHEMA_LEGACY.
     # Every export carries it by construction and it names no fidelity loss, so
@@ -240,6 +245,9 @@ function _restore_dss_export_fidelity(text, net)
         p1, p2, p3 = pct(z1,vf), pct(z2,vt), pct(z3,vt)
         push!(commands,"Edit $(object_name("Transformer",id)) wdg=3 %r=$(real(p3)) " *
               "xht=$(imag(p1)+imag(p3)) xlt=$(imag(p2)+imag(p3))")
+    end
+    for (id, emergamps) in _dss_emergency_rating_edits(net)
+        push!(commands, "Edit $(object_name("Line", id)) emergamps=$emergamps")
     end
     isempty(commands) && return text
     # PowerIO's emitted deck ends in Solve. Insert before it so no stale-law

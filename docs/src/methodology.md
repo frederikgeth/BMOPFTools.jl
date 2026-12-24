@@ -245,7 +245,9 @@ capacitor bank does not.
 
 When a `.dss` file omits a property, OpenDSS substitutes a documented
 default [9]; after conversion these are indistinguishable from deliberate
-data except by value. The fingerprint table:
+data except by value. The exception is `normamps`:
+[`from_dss`](@ref) imports a line rating only if the deck states it, so there
+the 400 A fingerprint matches a value written in the deck. The fingerprint table:
 
 | field | default | consequence if accidental |
 |---|---|---|

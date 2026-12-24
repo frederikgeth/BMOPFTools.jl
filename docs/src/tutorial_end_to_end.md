@@ -235,7 +235,8 @@ before augmentation.
 
 !!! warning "Absent ratings stay absent"
     The tutorial's source DSS files declare neither `normamps` nor `emergamps`,
-    so its lines carry no `i_max` after `from_dss`, and the default augmentation
+    so its lines carry no `i_max` after `from_dss` (see
+    [Line ratings](@ref dss-line-ratings)), and the default augmentation
     above adds none, so the OPF has no line `i_max` to enforce. Saved networks
     from older imports can still hold `i_max` arrays that materialize the
     OpenDSS 600 A default; re-import from the source DSS to remove them. Do

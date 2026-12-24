@@ -223,6 +223,27 @@ rtol = 2e-4
 fixtures = ["test/data/opf_review_oracles/pf_cable_charging.dss"]
 shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
+[[row.evidence.check]]
+id = "line-rating-import-export"
+test = "test/dss_line_ratings_opendss_tests.jl"
+testsets = ["Line ratings against OpenDSS through from_dss and to_dss"]
+question = "Is the current limit of an imported line the normal rating that OpenDSS uses for it, and does to_dss write it back?"
+observable = "i_max of 21 lines rated on the line, the linecode, the geometry, several of these or nowhere, against the normamps OpenDSS reports; the recorded emergency ratings against its emergamps; and both ratings OpenDSS reports for the deck written by to_dss"
+unit = "A"
+threshold = "exact equality: a rating is copied, not computed"
+origin = "recomputed_live"
+claim = "distinguishes"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: Lines.NormAmps() and Lines.EmergAmps() of each line"
+alternative = "The emergency rating emergamps imported as the limit"
+rejects_alternative = true
+controls = ["the emergency rating is rejected"]
+alternative_detail = "Three lines state both ratings; on each the imported limit differs from the emergency rating OpenDSS reports."
+data_path = "One deck. OpenDSS reads it directly; BMOPFTools reads it with from_dss and writes it with to_dss."
+shared = "The deck. Each tool applies the precedence of line, linecode and geometry ratings on its own."
+open_question = "OpenDSS assumes 400 A where the deck states no normal rating; the import gives no limit there, on purpose. Seasonal ratings (Seasons, Ratings) are not covered."
+fixtures = ["test/data/opendss_line_ratings/line_ratings.dss"]
+
 [[row.evidence]]
 kind = "invariance"
 note = "The same single-line network solved in SI and in per unit."
