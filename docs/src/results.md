@@ -804,11 +804,11 @@ detail of one `W.SOL.CHECK_UNASSESSED`. Any entry keeps the verdict from being
 | `unsupported_device_geometry` | `terminal_kcl`, `device_power` | The checker does not know the device's connection |
 | `missing_voltage`, `missing_device_current`, `missing_device_current_or_power`, `missing_line_current`, `missing_switch_current`, `missing_earth_current`, `missing_winding_current`, `missing_transformer_tap`, `invalid_transformer_tap`, `missing_dc_port_current` | the check that reads it | The result lacks the value, or reports one that cannot be read |
 | `unmatched_load_setpoint` | `load_setpoints_and_models` | The load has more setpoint entries than coils |
-| `missing_load_nominal_voltage`, `load_model_not_evaluated` | `load_setpoints_and_models` | The voltage-dependent load has no `v_nom`, or its model is unknown or undefined at the reported voltage |
+| `missing_load_nominal_voltage`, `load_model_not_evaluated` | `load_setpoints_and_models` | The voltage-dependent load has no `v_nom`; or the load model is unknown, its setpoint is not a number, or it is undefined at the reported voltage |
 | `invalid_power_factor`, `unresolved_control_profile` | `load_setpoints_and_models` | The IBR's constant power factor is invalid, or its control profile does not exist |
 | `volt_watt_cap_unavailable`, `invalid_minimum_power_factor` | `declared_bounds_and_ratings` | The declared limit cannot be evaluated |
 | `incomplete_source_setpoint`, `unsupported_source_configuration` | `source_and_ground_references` | The source's reference has no magnitude or angle for a phase, or an unknown connection |
-| `missing_dc_setpoint` | `dc_network` | A DC voltage master has no setpoint |
+| `missing_dc_setpoint` | `dc_network` | A DC voltage master has no setpoint, or one that is not a number |
 | `undefined_power_balance` | `aggregate_power_balance` | A term of the balance is not a number |
 | `unmatched_cost`, `unreadable_objective` | `objective_value` | The generation cost cannot be recomputed, or the reported value is not a number. The verdict is then indeterminate and `feasibility.status` is not affected |
 

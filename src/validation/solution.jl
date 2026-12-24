@@ -1952,6 +1952,9 @@ function solution_check(net::Dict{String,Any},
             if model == "constant_power"
                 # Residual from nominal: should be near-zero for a tight solve.
                 p_err = abs(pd - p_ref); q_err = abs(qd - q_ref)
+                if isnan(p_err) || isnan(q_err)        # the setpoint is not a number
+                    unassessed_load("load_model_not_evaluated", t_ph); continue
+                end
                 if p_err > resid_tol || q_err > resid_tol
                     n_load_resid += 1
                     push!(findings, Finding(ERROR, "E.SOL.LOAD_RESIDUAL",
@@ -2460,7 +2463,7 @@ function _check_dc_solution(net, result, findings; skip=Returns(nothing))
         v_set = let x = get(inv, "dc_v_set", nothing)
             x isa Real ? Float64(x) : _dc_v_nom_port(net, b, tm)
         end
-        v_set === nothing && (skip("dc_network", "missing_dc_setpoint", "ibr '$id' DC port"); continue)
+        (v_set === nothing || isnan(v_set)) && (skip("dc_network", "missing_dc_setpoint", "ibr '$id' DC port"); continue)
         v_port = solved((b, tm[1])) - (length(tm) >= 2 ? solved((b, tm[2])) : 0.0)
         isnan(v_port) && (skip("dc_network", "missing_voltage", "ibr '$id' DC setpoint"); continue)
         abs(v_port - v_set) > pair_tol(v_set) || continue

@@ -85,6 +85,9 @@ function _uar_witnesses()
     witness!("unknown load model", "load_model_not_evaluated", ["load_setpoints_and_models"]) do net, result
         merge!(net["load"]["ld"], Dict{String,Any}("model" => "tabulated", "v_nom" => [V]))
     end
+    witness!("load setpoint that is not a number", "load_model_not_evaluated", ["load_setpoints_and_models"]) do net, result
+        net["load"]["ld"]["p_nom"] = [NaN]
+    end
     witness!("voltage-dependent load without v_nom", "missing_load_nominal_voltage",
              ["load_setpoints_and_models"]) do net, result
         net["load"]["ld"]["model"] = "constant_impedance"
@@ -206,6 +209,15 @@ _uar_findings(report) = filter(f -> f.code == "W.SOL.CHECK_UNASSESSED", report.f
         delete!(result["ibr"]["c"], "dc_port")
         BMOPFTools._check_dc_solution(net, result, findings; skip)
         @test only(skipped)[1:2] == ("dc_network", "missing_dc_port_current")
+        # A voltage master whose setpoint is not a number.
+        empty!(skipped)
+        result["ibr"]["c"]["dc_port"] = Dict{String,Any}("i_dc" => 10.0)
+        merge!(net["ibr"]["c"], Dict{String,Any}("dc_control" => "V", "dc_v_set" => 800.0))
+        BMOPFTools._check_dc_solution(net, result, findings; skip)
+        @test isempty(skipped) && isempty(findings)
+        net["ibr"]["c"]["dc_v_set"] = NaN
+        BMOPFTools._check_dc_solution(net, result, findings; skip)
+        @test only(skipped)[1:2] == ("dc_network", "missing_dc_setpoint")
     end
 end
 
