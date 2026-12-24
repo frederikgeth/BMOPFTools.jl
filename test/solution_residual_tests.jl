@@ -627,6 +627,22 @@ sr_residuals(report, key) = report.results[:solution]["equation_residuals"][key]
         @test_throws ArgumentError profile_solution(net, sr_result(net); config=cfg)
         cfg = load_config(); cfg["solution"]["no_such_tolerance"] = 1.0
         @test_throws ArgumentError profile_solution(net, sr_result(net); config=cfg)
+        # A file with a negative or non-finite tolerance is refused when it is
+        # read, as the keywords of `bound_opf_global_optimum` are; zero is valid.
+        for key in ("global_gap_abs", "global_gap_rtol", "objective_abs"), value in ("-1.0", "nan", "inf", "0.0")
+            mktempdir() do dir
+                path = joinpath(dir, "config.toml")
+                write(path, "[solution]\n$key = $value\n")
+                if value == "0.0"
+                    @test load_config(path)["solution"][key] == 0.0
+                else
+                    err = try load_config(path) catch e; e end
+                    @test err isa ArgumentError && occursin("solution.$key", err.msg)
+                end
+            end
+            cfg = load_config(); cfg["solution"][key] = -1.0
+            @test_throws ArgumentError profile_solution(net, sr_result(net); config=cfg)
+        end
         # A partial table is completed from the defaults.
         partial = Dict{String,Any}("solution" => Dict{String,Any}("power_balance_abs" => 5.0))
         merged = BMOPFTools._solution_tolerances(partial)

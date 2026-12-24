@@ -2243,7 +2243,17 @@ end
             @test seen["outcome"] == "closed"
             @test gb["candidate_gap_relative"] === nothing
             @test isempty(gb["findings"])
+            @test 0 <= gb["diagnostics"]["gap_box_fraction"] <= 1
         end
+    end
+
+    # S1 as published returns the objective's box bound, so the whole box range
+    # stays open: the fraction is 1 by definition, and rounding must not pass it.
+    net = parse_bmopf(joinpath(@__DIR__, "data", "pmd_bounds", "S1_vpos_max.json"))
+    for per_unit in (true, false)
+        diagnostics = evidence(net, per_unit, :auto)[1]["diagnostics"]
+        @test diagnostics["bound_source"] == "objective_box"
+        @test diagnostics["gap_box_fraction"] == 1
     end
 
     # An open gap at a negative objective. A constant K in the objective moves the

@@ -71,8 +71,9 @@ function engine_model_bound(feeder, scenario, time_limit)
     @printf("  Gurobi status             %s after %.0f s\n", termination_status(model), solve_time(model))
     has_values(model) && @printf("  Gurobi best objective     %.12g\n", objective_value(model))
     @printf("  Gurobi global bound       %.12g\n", bound)
-    @printf("  (Ipopt objective − Gurobi bound) / |objective| = %.3g\n",
-            (local_objective - bound) / abs(local_objective))
+    @printf("  (Ipopt objective − Gurobi bound) / max(|objective|, |bound|) = %.3g\n",
+            something(BMOPFTools._global_gap_relative(local_objective - bound, local_objective, bound;
+                                                      atol=BMOPFTools.GLOBAL_GAP_ATOL), NaN))
 end
 
 if abspath(PROGRAM_FILE) == @__FILE__()

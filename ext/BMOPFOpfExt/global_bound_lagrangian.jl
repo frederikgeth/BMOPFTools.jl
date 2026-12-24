@@ -1134,10 +1134,12 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
           BMOPFTools._global_gap_relative(gap, fstar, lb; atol=gap_atol)
     # The gap as a fraction of what the box alone leaves open. Unlike the
     # relative gap it does not depend on a constant in the objective, so it
-    # compares cases; it decides nothing, because a wider box lowers it.
+    # compares cases; it decides nothing, because a wider box lowers it. The
+    # bound is at least the box bound, so only rounding (the gap is rounded up)
+    # can take it past 1; a candidate below the bound leaves nothing open.
     if gap !== nothing
         range = fstar - get(res.terms, "objective_box_bound", -Inf)
-        isfinite(range) && range > gap_atol && (res.diagnostics["gap_box_fraction"] = gap / range)
+        isfinite(range) && range > gap_atol && (res.diagnostics["gap_box_fraction"] = clamp(gap / range, 0.0, 1.0))
     end
     provenance = merge(copy(snap.provenance), Dict{String,Any}(
         "per_unit" => ctx.bases !== nothing,
