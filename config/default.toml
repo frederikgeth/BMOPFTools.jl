@@ -347,7 +347,8 @@ reserve_rtol = 1e-3
 # Thermal-rating inference  (augmentation/thermal.jl)
 # ---------------------------------------------------------------------------
 [thermal]
-# Relative tolerance for matching R₁₁ against the IEC ampacity lookup table
+# Relative tolerance for matching a conductor's resistance (R₁₁ less the common
+# return) against the heuristic size and ampacity table
 tolerance = 0.15
 
 # ---------------------------------------------------------------------------

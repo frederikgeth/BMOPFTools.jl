@@ -170,7 +170,7 @@ Used by `augment_case` when it infers current ratings from linecodes.
 
 | Key | Default | Kind | Unit | Effect | Findings | Used by |
 |---|---|---|---|---|---|---|
-| `thermal.tolerance` | `0.15` | float | — | Relative tolerance for matching a linecode's R₁₁ against the IEC ampacity table. | — | `augment_case` |
+| `thermal.tolerance` | `0.15` | float | — | Relative tolerance for matching a linecode's conductor resistance (R₁₁ less the common return) against the heuristic size and ampacity table. | — | `augment_case` |
 
 ## `[provenance]`: Provenance fingerprints
 
@@ -757,7 +757,8 @@ reserve_rtol = 1e-3
 # Thermal-rating inference  (augmentation/thermal.jl)
 # ---------------------------------------------------------------------------
 [thermal]
-# Relative tolerance for matching R₁₁ against the IEC ampacity lookup table
+# Relative tolerance for matching a conductor's resistance (R₁₁ less the common
+# return) against the heuristic size and ampacity table
 tolerance = 0.15
 
 # ---------------------------------------------------------------------------

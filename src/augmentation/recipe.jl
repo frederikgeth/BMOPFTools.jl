@@ -108,7 +108,7 @@ Base.@kwdef struct AugmentationRecipe
     # ── Thermal limits ───────────────────────────────────────────────────────
     conductor_type :: Symbol = :underground   # :underground | :overhead
 
-    # Minimum provenance confidence required before inferring i_max from R₁₁.
+    # Minimum provenance confidence required before inferring i_max from a resistance.
     # :high   — only distinct matrices (an impedance-structure gate, not ampacity confidence)
     # :medium — distinct OR near-balanced (default)
     # :low    — any linecode including sequence-derived

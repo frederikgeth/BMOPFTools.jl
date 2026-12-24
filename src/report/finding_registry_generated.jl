@@ -2073,6 +2073,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
+    "I.PROV.CONDUCTOR_RESISTANCE_UNRESOLVED" => (
+        severity="INFO",
+        namespace="PROV",
+        catalogue_section="PROV",
+        section_title="provenance & conventions",
+        meaning="Raised by [`augment_case`](@ref) with `apply_thermal = true` and stored in the manifest's `edit_findings`: linecodes that got no estimated rating because the conductor's own resistance could not be separated from the earth return or another common return. `detail[\"by_linecode\"]` gives a `reason` for each: `one_conductor`, `mutual_sign`, `unequal_conductors`, `nonpositive_difference`, `nonfinite_resistance`, or `unidentified_common_return` (recovered, but only with confidence `:low`, below `thermal_min_confidence`). Give `i_max`, or keep the `derivation` record of the matrix.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
     "W.PROV.REGULATOR_PATTERN" => (
         severity="WARNING",
         namespace="PROV",
