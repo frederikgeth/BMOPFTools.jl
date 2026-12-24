@@ -659,9 +659,14 @@ load is not compared for one of these reasons:
 | `split_phase` | a terminal is on a split-phase service, and neither a winding, a verified high-leg bank nor the source angles give the voltage |
 | `pair_in_phase` | the case declares no voltage between the two terminals |
 
-Two phases of any other service count as 120° apart. Where they are not, for
-example behind an open-wye bank with one unit of reversed polarity, declare the
-angles in the bus's `va_nom`.
+Two phases of any other service count as 120° apart. This is wrong behind an
+open-wye bank with one unit of reversed polarity, whose two phases are 60° apart
+with the phase-to-neutral voltage between them. On such a 230 V bank a
+`SINGLE_PHASE` load between the phases with the correct `v_nom` of 230 V gets
+the warning, with 398.4 V expected, and one with a wrong 400 V gets none. This is
+a regression for that topology: the check gave the right answer there when it
+compared every `SINGLE_PHASE` load with the phase-to-neutral voltage. Declare the
+angles in the bus's `va_nom` to have such loads compared correctly.
 
 ## Redundancy
 

@@ -11,11 +11,15 @@
 #
 # A coil between two phases stands at, in this order,
 #
-#   √3 L   where a winding is across the same two conductors and L was derived from
-#          it with √3 (`_phase_to_phase_factor`): this gives back the voltage of a
-#          two-wire winding that floats;
-#   v_nom  of the winding across the two conductors where L was not: both legs of a
-#          split-phase secondary, a corner-grounded delta;
+#   v_nom  of the winding across the two conductors where nothing holds them to a
+#          return, or where `_phase_to_phase_factor` is undecided: a two-wire
+#          secondary that floats, both legs of a split-phase secondary, a
+#          corner-grounded delta. L need not be v_nom/√3 there: the propagation
+#          does not use the voltage between split-phase legs, so the level beyond
+#          a unit across them is not that of its secondary winding;
+#   √3 L   where a winding is across them and a source or a winding to a return
+#          holds one of them, or where the ratings of such windings disagree: a
+#          load-side unit may be rated for another voltage than the bus has;
 #   |e^jα - e^jβ| L   where the bus declares the angles in `va_nom`;
 #   √3 L   on any other two phases of a service that nothing shows not to be
 #          three-phase;
@@ -190,9 +194,10 @@ function _phase_to_phase_voltage(cv, bus, t, u, level; rated)
     factor = _phase_to_phase_factor(ctx, bus, [t, u]; rated)
     windings = get(cv.spanning, _conductor_pair(c, d), nothing)
     if windings !== nothing
-        factor.reason === nothing && return (factor.k * level, nothing)
+        held = c in cv.referred || d in cv.referred
         lo, hi = extrema(windings)
-        hi - lo <= _SPANNING_RATING_TOL * hi && return (hi, nothing)
+        !(held && factor.reason === nothing) && hi - lo <= _SPANNING_RATING_TOL * hi && return (hi, nothing)
+        factor.reason === nothing && return (factor.k * level, nothing)
     end
     if factor.reason != "earthed_phase"
         declared = _declared_pair_factor(ctx, bus, t, u)

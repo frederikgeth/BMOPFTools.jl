@@ -75,6 +75,41 @@ end
         @test _lnv_ok(far, "far", ("b", "c"), 480.0)
     end
 
+    @testset "two-wire secondary fed from split-phase legs" begin
+        # A 240/24 V unit across the legs of a 120/240 V service, by either subtype.
+        # The level of its secondary is propagated as 120·24/240 = 12 V, although
+        # the 240 V are 2 and not √3 times the 120 V, so √3 times that level
+        # (20.8 V) is not the voltage of the 24 V winding.
+        for subtype in ("single_phase", "n_winding")
+            net = _lnv_two("center_tap", ("a", "n"), ln, ("a", "n", "b"), 120; low=_lnv_bus("a", "n", "b"))
+            net["bus"]["x"] = _lnv_bus("a", "b")
+            net["transformer"][subtype] = _LNV_D("control" => subtype == "single_phase" ?
+                _lnv_unit("lv", ("a", "b"), 240, "x", ("a", "b"), 24) :
+                _LNV_D("windings" => Any[_lnv_winding("lv", ("a", "b"), 240), _lnv_winding("x", ("a", "b"), 24)]))
+            for configuration in ("SINGLE_PHASE", "DELTA")
+                # The band 0.8 to 1.25 of 24 V is 19.2 V to 30 V.
+                for v in (19.3, 24.0, 29.5, 29.9)
+                    @test _lnv_ok(net, "x", ("a", "b"), v, configuration)
+                end
+                for v in (16.6, 19.1, 30.1)
+                    @test same(_lnv_expected(net, "x", ("a", "b"), v, configuration), 24)
+                end
+            end
+            # The service itself keeps the 240 V between its legs.
+            @test _lnv_ok(net, "lv", ("a", "b"), 240.0)
+        end
+    end
+
+    @testset "a load-side unit rated for another voltage" begin
+        # A unit rated 480 V across a and b of a 208/120 V four-wire bus does not
+        # change the 208 V between them.
+        net = _lnv_two("delta_wye", abc, ll, abcn, 208)
+        net["bus"]["x"] = _lnv_bus("a", "b")
+        net["transformer"]["single_phase"] = _LNV_D("u" => _lnv_unit("lv", ("a", "b"), 480, "x", ("a", "b"), 24))
+        @test _lnv_ok(net, "lv", ("a", "b"), 208.0)
+        @test same(_lnv_expected(net, "lv", ("a", "b"), 480.0), 208)
+    end
+
     @testset "three-phase four-wire 400/230 V bus" begin
         net = _lnv_two("delta_wye", abc, ll, abcn, 400)
         pn = 400 / sqrt(3)
