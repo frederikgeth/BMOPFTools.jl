@@ -106,7 +106,11 @@ small.
 ![Ports at one bus](assets/prices/ports.svg)
 
 The same formula covers every port: phase to neutral, phase to earth (where
-``\mu = 0`` and ``U = 0``) and phase to phase. Port prices do not add up,
+``\mu = 0`` and ``U = 0``) and phase to phase. A price to earth exists only
+where the model gives the withdrawal a way back through earth. In an unearthed
+delta island there is none: only prices between two of its terminals are
+defined, and the report marks a port to earth
+[`indeterminate`](@ref price-floating-zones). Port prices do not add up,
 because each port divides by its own voltage, so the a-b price is not the a-n
 price minus the b-n price. A port with a small voltage divides a small
 difference of duals by a small number, and the report marks it

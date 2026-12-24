@@ -2708,6 +2708,30 @@ unit = "currency/h, W"
 threshold = "1e-6 relative (PRICE_RTOL_SOLVE); surplus within 1e-6 of the payments when complete"
 
 [[row.evidence.check]]
+test = "test/marginal_price_zone_tests.jl"
+testsets = [
+  "zone without a voltage reference: pair prices only",
+  "zone without a voltage reference: referenced zones stay assessed",
+]
+observable = "active and reactive price between two terminals of an unearthed delta island behind a wye-delta transformer, at three voltages to earth in per unit and one in SI, against the closed form of a balanced load behind the per-phase impedance; ports to earth indeterminate there, and assessed at the closed-form pair price with line capacitance to earth, with one corner earthed, or behind a star winding built from phase to earth"
+unit = "currency/kWh, currency/kvarh"
+threshold = "1e-6 relative (ZONE_PRICE_RTOL); on the price to earth with line capacitance, 1e-5 relative in per unit (ZONE_START_RTOL) and 1e-3 in SI (ZONE_WEAK_SI_RTOL)"
+
+[[row.evidence.check]]
+test = "test/marginal_price_zone_tests.jl"
+testsets = ["zone without a voltage reference: convergence"]
+observable = "active price between two terminals of the unearthed delta island under twelve settings of the linear solver, against the same closed form: with the voltage of the island held, and as solved by a user, where every report marked assessed must be right"
+unit = "currency/kWh"
+threshold = "1e-6 relative with the voltage held (ZONE_PRICE_RTOL); 1e-5 relative otherwise (ZONE_START_RTOL)"
+
+[[row.evidence.check]]
+test = "test/marginal_price_zone_tests.jl"
+testsets = ["zone without a voltage reference: assessed prices do not depend on the start"]
+observable = "every port marked assessed in the island, with an earthed conductor and an inverter, with constant-power, constant-current and constant-impedance loads to earth, and with a neutral that is not earthed, compared over up to five start points in per unit and two in SI"
+unit = "currency/kWh, currency/kvarh"
+threshold = "relative to the active price, 1e-5 between solves in per unit (ZONE_START_RTOL) and 1e-3 between SI and per unit (ZONE_WEAK_SI_RTOL)"
+
+[[row.evidence.check]]
 test = "test/marginal_price_tests.jl"
 testsets = ["a kink in the marginal cost: the price is a supporting multiplier"]
 observable = "one-sided slopes of the optimal cost at a kink between a 0.10 and a 0.30 per kWh supplier, from dispatch arithmetic, against 1 W re-solves; the reported price lies between them"

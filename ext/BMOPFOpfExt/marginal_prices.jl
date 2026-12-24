@@ -132,7 +132,7 @@ function _inapplicable_price_report(status, objective_kind, reason)
         Dict{Tuple{String,String},ComplexF64}(),
         Dict{Tuple{String,String},Float64}(), BMOPFTools.OpfPortPrice[],
         Dict{String,Any}(), Dict{String,Any}(), copy(_NO_DECOMPOSITION),
-        [finding])
+        [finding], Dict{Tuple{String,String},String}())
 end
 
 function _probe_ports(ports)
@@ -231,10 +231,24 @@ function _opf_marginal_prices(ctx::OpfContext;
     voltage(bus, terminal) = haskey(vr, (bus, terminal)) ?
         complex(JuMP.value(vr[(bus, terminal)]), JuMP.value(vi[(bus, terminal)])) *
             voltage_scale(bus) : zero(ComplexF64)
+    # Zones whose KCL duals carry an undetermined common constant.
+    floating = _floating_zones(ctx, voltage)
+    indeterminate_node_duals = Dict{Tuple{String,String},String}(
+        node => floating.reasons[k] for (node, k) in floating.index
+        if haskey(node_duals, node))
+    # The voltage every port at a bus is judged against: the largest that is
+    # defined there. That is a voltage to earth for a terminal outside every
+    # floating zone, and a voltage between two terminals of one zone.
     bus_reference = Dict{String,Float64}()
     for (bus, terminals) in ctx.bus_terminals
-        bus_reference[bus] = maximum(
-            (abs(voltage(bus, t)) for t in terminals); init=0.0)
+        largest = 0.0
+        for zone in unique(_zone_of(floating, bus, t) for t in terminals)
+            u = [voltage(bus, t) for t in terminals
+                 if _zone_of(floating, bus, t) === zone]
+            largest = max(largest, zone === nothing ? maximum(abs, u) :
+                maximum(abs(a - b) for a in u, b in u))
+        end
+        bus_reference[bus] = largest
     end
 
     # DC network: one real KCL dual and one signed voltage per (dc_bus, terminal).
@@ -318,6 +332,20 @@ function _opf_marginal_prices(ctx::OpfContext;
     # Device ports left out of the settlement because they carry no price.
     # Whether their power matters is decided once every port is read.
     omitted = Dict{String,Any}[]
+    unpriced_in_zone = zeros(Int, length(floating.zones))
+    ledger = get(ctx.extension_state, _PORT_LEDGER_KEY, nothing)
+
+    function unpriced_port!(kind, id, coil, bus, t_from, t_to, u, p, q, device,
+                            reason)
+        push!(port_prices, BMOPFTools.OpfPortPrice(kind, id, coil, bus,
+            t_from, t_to, :indeterminate, nothing, nothing, nothing, nothing,
+            abs(u), p, q, nothing, Dict{Symbol,ComplexF64}(), reason))
+        device === nothing || push!(omitted, Dict{String,Any}(
+            "component_type" => string(kind), "component_id" => id,
+            "coil" => coil, "bus" => bus, "terminal_from" => t_from,
+            "terminal_to" => t_to, "active_power" => p, "reactive_power" => q))
+        return
+    end
 
     function small_port!(kind, id, coil, bus, t_from, t_to, u, reference, p, q,
                          device)
@@ -330,14 +358,8 @@ function _opf_marginal_prices(ctx::OpfContext;
                 "terminal_to" => t_to, "coil" => coil,
                 "port_voltage" => abs(u), "bus_reference_voltage" => reference,
                 "min_port_voltage" => Float64(min_port_voltage))))
-        push!(port_prices, BMOPFTools.OpfPortPrice(kind, id, coil, bus,
-            t_from, t_to, :indeterminate, nothing, nothing, nothing, nothing,
-            abs(u), p, q, nothing, Dict{Symbol,ComplexF64}()))
-        device === nothing || push!(omitted, Dict{String,Any}(
-            "component_type" => string(kind), "component_id" => id,
-            "coil" => coil, "bus" => bus, "terminal_from" => t_from,
-            "terminal_to" => t_to, "active_power" => p, "reactive_power" => q))
-        return
+        return unpriced_port!(kind, id, coil, bus, t_from, t_to, u, p, q, device,
+            "the port voltage is too small to carry a price")
     end
 
     function settle!(device, value)
@@ -373,7 +395,15 @@ function _opf_marginal_prices(ctx::OpfContext;
             s = device.withdrawal_sign * u * conj(current)
             p = real(s); q = imag(s)
         end
+        zone = _zone_of(floating, bus, t_from)
+        zone_to = _zone_of(floating, bus, t_to)
         reference = get(bus_reference, bus, 0.0)
+        if zone !== zone_to
+            # The two ends do not share the undetermined constant.
+            foreach(k -> k === nothing || (unpriced_in_zone[k] += 1), (zone, zone_to))
+            return unpriced_port!(kind, id, coil, bus, t_from, t_to, u, p, q,
+                device, floating.reasons[something(zone, zone_to)])
+        end
         (abs(u) > min_port_voltage * reference && reference > 0.0) ||
             return small_port!(kind, id, coil, bus, t_from, t_to, u, reference,
                                p, q, device)
@@ -404,7 +434,7 @@ function _opf_marginal_prices(ctx::OpfContext;
             abs(u), p, q, mismatch,
             components(decomposed ? parts.ac : nothing, zero(ComplexF64),
                 mu_part -> 1000.0 * conj(mu_part / current_scale(bus) / u),
-                bus, t_from, t_to)))
+                bus, t_from, t_to), ""))
         return
     end
 
@@ -432,11 +462,10 @@ function _opf_marginal_prices(ctx::OpfContext;
             nothing, abs(u), p, 0.0, mismatch,
             components(decomposed ? parts.dc : nothing, 0.0,
                 mu_part -> 1000.0 * mu_part / dc_bases(bus).current / u,
-                bus, t_from, t_to)))
+                bus, t_from, t_to), ""))
         return
     end
 
-    ledger = get(ctx.extension_state, _PORT_LEDGER_KEY, nothing)
     if ledger !== nothing
         union!(converters, (port.id for port in values(ledger)
                             if port.kind == :dc_converter))
@@ -458,6 +487,21 @@ function _opf_marginal_prices(ctx::OpfContext;
                    t_from, t_to, nothing)
     end
 
+    for (k, zone) in enumerate(floating.zones)
+        # A lone terminal that nothing touches is worth a Finding only when a
+        # price was asked for there.
+        length(zone) > 1 || unpriced_in_zone[k] > 0 || continue
+        push!(findings, _price_finding(BMOPFTools.INFO,
+            "I.PRICE.UNREFERENCED_ZONE",
+            "Some prices are not established: $(floating.reasons[k]). For prices " *
+            "to earth, model the zone's earthing or its capacitance to earth.";
+            component_type=:bus, component_id=first(zone)[1],
+            detail=Dict{String,Any}(
+                "terminals" => ["$bus.$t" for (bus, t) in first(zone, 20)],
+                "n_terminals" => length(zone),
+                "n_unpriced_ports" => unpriced_in_zone[k])))
+    end
+
     # A mismatch is judged against the largest price in the report: a port
     # whose own price is near zero would otherwise fail on roundoff.
     price_scale = maximum((hypot(p.active_price, something(p.reactive_price, 0.0))
@@ -467,12 +511,25 @@ function _opf_marginal_prices(ctx::OpfContext;
 
     # ── Reliability gates ───────────────────────────────────────────────────
     reasons = String[]
-    if status in (MOI.ALMOST_OPTIMAL, MOI.ALMOST_LOCALLY_SOLVED)
-        push!(reasons, "the solver stopped at an almost-optimal point")
+    almost = status in (MOI.ALMOST_OPTIMAL, MOI.ALMOST_LOCALLY_SOLVED)
+    almost && push!(reasons, "the solver stopped at an almost-optimal point")
+    # The KCL duals of a floating zone share an open constant, so its KCL rows are
+    # redundant and the solver's own convergence test is not reliable there.
+    stationarity = isempty(floating.zones) ? nothing : _relative_stationarity(model)
+    nonstationary = stationarity !== nothing && !(stationarity <= self_check_tolerance)
+    nonstationary && push!(reasons, "the duals do not satisfy the optimality conditions")
+    if almost || nonstationary
+        detail = Dict{String,Any}("termination_status" => string(status))
+        message = "The solver reported $(status); the duals are not converged multipliers."
+        if nonstationary
+            detail["stationarity_residual"] = stationarity
+            detail["self_check_tolerance"] = Float64(self_check_tolerance)
+            message *= " They do not satisfy the optimality conditions. The network " *
+                "has a zone without a voltage reference, which makes the solver's " *
+                "equations singular."
+        end
         push!(findings, _price_finding(BMOPFTools.WARNING,
-            "W.PRICE.SOLUTION_NOT_CONVERGED",
-            "The solver reported $(status); the duals are not converged multipliers.";
-            detail=Dict{String,Any}("termination_status" => string(status))))
+            "W.PRICE.SOLUTION_NOT_CONVERGED", message; detail))
     end
     weak = weak_activity !== nothing ? weak_activity :
         _price_weak_activity(model; active_tolerance, dual_tolerance)
@@ -522,6 +579,7 @@ function _opf_marginal_prices(ctx::OpfContext;
         "n_row_checks" => row_checks,
         "max_row_mismatch" => max_row_mismatch,
         "max_grounded_terminal_dual" => max_grounded_dual,
+        "stationarity_residual" => stationarity,
         "n_weakly_active" => length(weak),
         "n_indeterminate_ports" => count(p -> p.status != :assessed, port_prices),
     )
@@ -557,7 +615,8 @@ function _opf_marginal_prices(ctx::OpfContext;
     return BMOPFTools.OpfMarginalPriceReport(
         isempty(reasons) ? :assessed : :indeterminate, join(reasons, "; "),
         string(status), objective_kind, node_duals, dc_node_duals, port_prices,
-        settlement, self_checks, decomposition, findings)
+        settlement, self_checks, decomposition, findings,
+        indeterminate_node_duals)
 end
 
 # Result-dict form used by `solve_opf(...; marginal_prices=true)`. Everything is
@@ -565,8 +624,11 @@ end
 function _marginal_prices_dict(report::BMOPFTools.OpfMarginalPriceReport)
     node = Dict{String,Any}()
     for ((bus, terminal), mu) in report.node_duals
+        reason = get(report.indeterminate_node_duals, (bus, terminal), "")
         get!(() -> Dict{String,Any}(), node, bus)[terminal] =
-            Dict{String,Any}("re" => real(mu), "im" => imag(mu))
+            Dict{String,Any}("re" => real(mu), "im" => imag(mu),
+                "status" => isempty(reason) ? "assessed" : "indeterminate",
+                "reason" => reason)
     end
     dc_node = Dict{String,Any}()
     for ((bus, terminal), mu) in report.dc_node_duals
@@ -577,7 +639,8 @@ function _marginal_prices_dict(report::BMOPFTools.OpfMarginalPriceReport)
             "component_type" => string(p.component_type),
             "component_id" => p.component_id, "coil" => p.coil, "bus" => p.bus,
             "terminal_from" => p.terminal_from, "terminal_to" => p.terminal_to,
-            "status" => string(p.status), "active_price" => p.active_price,
+            "status" => string(p.status), "reason" => p.reason,
+            "active_price" => p.active_price,
             "reactive_price" => p.reactive_price,
             "nominal_active_price" => p.nominal_active_price,
             "nominal_reactive_price" => p.nominal_reactive_price,

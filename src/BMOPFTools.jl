@@ -3768,7 +3768,10 @@ Fields:
 - `unsupported_families` — family name ⇒ number of registered rows that have
   no declared physical conversion and are left out.
 
-The values are the same in every scaling mode.
+The values are the same in every scaling mode, except where a multiplier is not
+unique. In a zone with no voltage reference the `kcl_r` and `kcl_i` values are
+defined only up to a common constant. This table does not mark them;
+`indeterminate_node_duals` of [`opf_marginal_prices`](@ref) does.
 """
 function opf_physical_duals end
 
@@ -3785,7 +3788,9 @@ Marginal price of power across one terminal pair (a port) of a solved OPF.
   are ports of the DC network, and `bus` is then a `dc_bus`.
 - `bus`, `terminal_from`, `terminal_to` — the port; `terminal_to === nothing`
   is earth.
-- `status` — `:assessed` or `:indeterminate` (port voltage too small).
+- `status` — `:assessed` or `:indeterminate`; `reason` says why when it is not
+  `:assessed`: the port voltage is too small, or the port ends at earth or in
+  another zone and its zone has no voltage reference.
 - `active_price`, `reactive_price` — marginal objective change per kWh and per
   kvarh of power delivered across the port; `nothing` when indeterminate. A DC
   port has no `reactive_price`.
@@ -3794,7 +3799,8 @@ Marginal price of power across one terminal pair (a port) of a solved OPF.
   (`p_nom`, `q_nom`). It equals the delivered-power price for a constant-power
   load, and that price times the share of the nominal power drawn at the solved
   voltage for a voltage-dependent load. `nothing` for any other port.
-- `voltage` — port voltage magnitude in volts.
+- `voltage` — port voltage magnitude in volts. It is the solver's value and not
+  a determined quantity when `reason` names a zone without a voltage reference.
 - `active_power`, `reactive_power` — solved power withdrawn across the port in
   W and var (negative for an injecting device; zero for a probe).
 - `row_mismatch` — absolute difference between the price and the dual of the
@@ -3806,6 +3812,7 @@ Marginal price of power across one terminal pair (a port) of a solved OPF.
   is not made), `:voltage`, `:congestion`, `:device`, and `:other`. Every key
   is present, zero-valued where nothing contributes, and the entries sum to
   the price.
+- `reason` — why the port is `:indeterminate`; empty when it is `:assessed`.
 """
 struct OpfPortPrice
     component_type::Symbol
@@ -3824,6 +3831,7 @@ struct OpfPortPrice
     reactive_power::Float64
     row_mismatch::Union{Float64,Nothing}
     components::Dict{Symbol,ComplexF64}
+    reason::String
 end
 
 """
@@ -3848,9 +3856,8 @@ Result of [`opf_marginal_prices`](@ref).
 - `port_prices` — one [`OpfPortPrice`](@ref) per device coil, DC port and
   probe port.
 - `settlement` — in objective units per hour over assessed device ports (a
-  device port that is `:indeterminate` for its small voltage is left out, so
-  check its `W.PRICE.PORT_VOLTAGE_TOO_SMALL` Finding before reading the
-  surplus):
+  device port that is `:indeterminate` is left out, so check `"status"` before
+  reading the surplus):
   `"payments"` by loads, `"revenues"` of sources, generators and IBRs, and
   their difference `"surplus"`. A converter on the DC network has a port on
   each side, both inside the network; their net is `"converter_net"` and is in
@@ -3861,11 +3868,18 @@ Result of [`opf_marginal_prices`](@ref).
   times the largest device power. Read a negative surplus as economic only
   when the settlement is complete. Empty for an `:inapplicable` report.
 - `self_checks` — numerical evidence: largest device-row mismatch, largest
-  dual on a grounded terminal, and counts.
+  dual on a grounded terminal, and counts. In a network with a zone without a
+  voltage reference, `"stationarity_residual"` is the largest entry of the
+  gradient of the Lagrangian over the largest entry of the objective gradient;
+  it is `nothing` in any other network and in a model that cannot be
+  differentiated.
 - `decomposition` — `"status"` (`"not_requested"`, `"assessed"`, or
   `"indeterminate"` with a `"reason"`), what was held, the reference energy
   price, and the residuals of the decomposition.
 - `findings` — stable `PRICE` Finding codes.
+- `indeterminate_node_duals` — `(bus, terminal) => reason` for every entry of
+  `node_duals` whose value is not established on its own, because the terminal's
+  zone has no voltage reference. Differences between such duals of one zone are.
 
 A report that is `:inapplicable` carries no prices. A report that is
 `:indeterminate` carries the prices that were read together with the Finding
@@ -3883,6 +3897,7 @@ struct OpfMarginalPriceReport
     self_checks::Dict{String,Any}
     decomposition::Dict{String,Any}
     findings::Vector{Finding}
+    indeterminate_node_duals::Dict{Tuple{String,String},String}
 end
 
 """
@@ -3915,11 +3930,13 @@ delta, and phase-to-earth connections. A DC port uses the real form
   the largest terminal voltage at its bus is `:indeterminate`. The threshold
   applies to every port. A price divides by the port voltage, so a
   neutral-to-earth port usually falls below it; one with a large enough
-  neutral voltage is assessed. A device port below the threshold is not
-  counted in `settlement`.
+  neutral voltage is assessed. For terminals in a zone without a voltage
+  reference, the largest voltage between two of them counts instead of their
+  voltages to earth. A device port below the threshold is not counted in `settlement`.
 - `active_tolerance`, `dual_tolerance` — active-set scan tolerances, as in
   [`opf_differentiability_report`](@ref).
-- `self_check_tolerance` — relative tolerance on the device-row cross-check.
+- `self_check_tolerance` — relative tolerance on the device-row cross-check and
+  on `self_checks["stationarity_residual"]`.
 - `decompose` — also split every price into parts (see below).
 - `decomposition_tolerance` — relative tolerance on the residuals of the
   decomposition.
@@ -3977,7 +3994,20 @@ point, has no duals, has no objective, or has discrete variables. It is
 `:indeterminate` when the status is only almost-optimal, an active inequality
 has a vanishing multiplier, a blocking differentiability annotation is
 declared, or a self-check fails. Prices describe the selected local solution
-of a nonconvex problem. `:assessed` means these checks passed; it does not
+of a nonconvex problem.
+
+A single port is `:indeterminate`, with the report unaffected, when its voltage
+is too small, or when it ends at earth or in another zone and no equation fixes
+the KCL duals of its zone relative to earth, as in an unearthed delta island.
+The duals of such a zone can carry a common constant that the solution does not
+determine. `I.PRICE.UNREFERENCED_ZONE` names each zone, and
+`indeterminate_node_duals` lists its duals. Ports between two terminals of the
+zone are assessed. A generator or IBR coil with free power between the zone and
+earth is not, and leaves the settlement incomplete when it delivers power. The
+zones are found from the network data, the KCL rows, and the solved powers of
+the coils that join them, without a factorization of the model.
+
+`:assessed` means these checks passed; it does not
 prove that a price is a two-sided derivative. Where a limit starts or stops
 binding, the returned multiplier can lie strictly between the left and right
 slopes of the optimal cost.

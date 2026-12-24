@@ -134,30 +134,24 @@ function _leading_independent_columns(factorization)
     return sort!(unique!(isempty(permutation) ? kept : permutation[kept]))
 end
 
-# `energy_price` is the tariff shared by the voltage sources, in currency per
-# kWh, or `nothing`. With it the objective part can be split further, because
-# the sources then supply the withdrawal, the change in losses and the change in
-# what the voltage-dependent loads draw, all at one price.
-function _price_decomposition(ctx::OpfContext; tolerance::Float64,
-                              energy_price::Union{Float64,Nothing}=nothing)
-    model = ctx.model
-    JuMP.objective_sense(model) == MOI.MIN_SENSE ||
-        return _failed_decomposition("the objective is not a minimization")
+# First derivatives of the solved model at the solution, by automatic
+# differentiation: the constraints other than bounds, their Jacobian, and the
+# objective gradient, over all variables in the model's order. `extra` is one
+# more function to differentiate, as the last row of the Jacobian. Returns the
+# reason as a string if the model has something that is not differentiated.
+function _model_derivatives(model, extra=nothing)
     legacy_rows = try
         JuMP.num_nonlinear_constraints(model)
     catch err
         _rethrow_fatal(err)
         0
     end
-    legacy_rows == 0 || return _failed_decomposition(
-        "the model has $legacy_rows legacy nonlinear constraint(s), which the " *
-        "decomposition does not enumerate")
+    legacy_rows == 0 ||
+        return "the model has $legacy_rows legacy nonlinear constraint(s), " *
+               "which are not enumerated"
     variables = JuMP.all_variables(model)
     n = length(variables)
     column_of = Dict(JuMP.index(v) => i for (i, v) in enumerate(variables))
-    column(v) = column_of[JuMP.index(v)]
-
-    # ── Rows of the model, with the solver's multipliers ────────────────────
     nlp = MOI.Nonlinear.Model()
     constraints = JuMP.ConstraintRef[]
     is_equality = Bool[]
@@ -171,9 +165,8 @@ function _price_decomposition(ctx::OpfContext; tolerance::Float64,
         for (F, S) in JuMP.list_of_constraint_types(model)
             F <: JuMP.VariableRef && continue
             (F <: JuMP.AbstractJuMPScalar && _scalar_row_set(S)) ||
-                return _failed_decomposition(
-                    "the model has a constraint of type $F in $S, which the " *
-                    "decomposition does not differentiate")
+                return "the model has a constraint of type $F in $S, which is " *
+                       "not differentiated"
             for constraint in JuMP.all_constraints(model, F, S)
                 MOI.Nonlinear.add_constraint(nlp,
                     JuMP.moi_function(JuMP.constraint_object(constraint).func),
@@ -184,35 +177,69 @@ function _price_decomposition(ctx::OpfContext; tolerance::Float64,
         end
         MOI.Nonlinear.set_objective(nlp,
             JuMP.moi_function(JuMP.objective_function(model)))
-        # The branch losses, as one more row to differentiate. Shunt
-        # conductances go to the demand share below, not here.
-        if energy_price !== nothing
-            MOI.Nonlinear.add_constraint(nlp, JuMP.moi_function(
-                1.0 * BMOPFTools.opf_total_loss(ctx; blocks=_BRANCH_LOSS_BLOCKS)),
-                MOI.EqualTo(0.0))
-        end
-    catch err
-        _rethrow_fatal(err)
-        return _failed_decomposition(
-            "the model could not be differentiated: " * sprint(showerror, err))
-    end
-    x = JuMP.value.(variables)
-    jacobian, gradient = try
+        extra === nothing ||
+            MOI.Nonlinear.add_constraint(nlp, extra, MOI.EqualTo(0.0))
         evaluator = MOI.Nonlinear.Evaluator(nlp,
             MOI.Nonlinear.SparseReverseMode(), JuMP.index.(variables))
         MOI.initialize(evaluator, [:Grad, :Jac])
+        x = JuMP.value.(variables)
         structure = MOI.jacobian_structure(evaluator)
         values = zeros(length(structure))
         MOI.eval_constraint_jacobian(evaluator, values, x)
         gradient = zeros(n)
         MOI.eval_objective_gradient(evaluator, gradient, x)
-        sparse(first.(structure), last.(structure), values,
-               length(constraints) + (energy_price !== nothing), n), gradient
+        jacobian = sparse(first.(structure), last.(structure), values,
+                          length(constraints) + (extra !== nothing), n)
+        return (; variables, column_of, constraints, is_equality, jacobian, gradient)
     catch err
         _rethrow_fatal(err)
-        return _failed_decomposition(
-            "the model could not be differentiated: " * sprint(showerror, err))
+        return "the model could not be differentiated: " * sprint(showerror, err)
     end
+end
+
+# Largest entry of the gradient of the Lagrangian over the variables that can
+# move, divided by the largest entry of the objective gradient. A solver's own
+# test divides by the size of the multipliers instead, which means nothing in a
+# model with a floating zone: the constant that its KCL duals share is open, and
+# can grow during the solve until any point passes. `nothing` if the model
+# cannot be differentiated or its objective has no gradient to compare with.
+function _relative_stationarity(model)
+    derivatives = _model_derivatives(model)
+    derivatives isa String && return nothing
+    (; variables, constraints, jacobian, gradient) = derivatives
+    # The dual of a maximization has the sign of the minimization it stands for.
+    sign = JuMP.objective_sense(model) == MOI.MAX_SENSE ? -1.0 : 1.0
+    residual = sign .* gradient .- jacobian' * JuMP.dual.(constraints)
+    largest = reference = 0.0
+    for (i, v) in enumerate(variables)
+        (JuMP.is_fixed(v) || JuMP.is_parameter(v)) && continue
+        r = residual[i]
+        JuMP.has_lower_bound(v) && (r -= JuMP.dual(JuMP.LowerBoundRef(v)))
+        JuMP.has_upper_bound(v) && (r -= JuMP.dual(JuMP.UpperBoundRef(v)))
+        largest = max(largest, isnan(r) ? Inf : abs(r))
+        reference = max(reference, abs(gradient[i]))
+    end
+    return iszero(reference) ? nothing : largest / reference
+end
+
+# `energy_price` is the tariff shared by the voltage sources, in currency per
+# kWh, or `nothing`. With it the objective part can be split further, because
+# the sources then supply the withdrawal, the change in losses and the change in
+# what the voltage-dependent loads draw, all at one price.
+function _price_decomposition(ctx::OpfContext; tolerance::Float64,
+                              energy_price::Union{Float64,Nothing}=nothing)
+    model = ctx.model
+    JuMP.objective_sense(model) == MOI.MIN_SENSE ||
+        return _failed_decomposition("the objective is not a minimization")
+    # The branch losses, as one more row to differentiate. Shunt conductances go
+    # to the demand share below, not here.
+    extra = energy_price === nothing ? nothing : JuMP.moi_function(
+        1.0 * BMOPFTools.opf_total_loss(ctx; blocks=_BRANCH_LOSS_BLOCKS))
+    derivatives = _model_derivatives(model, extra)
+    derivatives isa String && return _failed_decomposition(derivatives)
+    (; variables, column_of, constraints, is_equality, jacobian, gradient) = derivatives
+    n = length(variables)
+    column(v) = column_of[JuMP.index(v)]
     multipliers = JuMP.dual.(constraints)
 
     # ── Variable bounds; fixed variables and parameters do not move ─────────
