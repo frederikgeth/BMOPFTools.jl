@@ -91,8 +91,9 @@ dyn1 = Dict{String,Any}(
     "r_series_to"   => (pctR3/2)/100 * Vlv3^2/S3,
     "x_series_from" => (pctX3/2)/100 * Vhv3^2/S3,
     "x_series_to"   => (pctX3/2)/100 * Vlv3^2/S3,
-    "g_no_load"     =>  (P03/S3)     * S3/Vcoil2^2,
-    "b_no_load"     => -(pct_b3/100) * S3/Vcoil2^2)
+    # Core branch across winding 2, in siemens per coil (three equal coils).
+    "no_load_shunt" => Dict{String,Any}("winding" => 2,
+        "g" => P03/(3Vcoil2^2), "b" => -(pct_b3/100) * S3/(3Vcoil2^2)))
 
 deck = joinpath(mktempdir(), "Master.dss")
 write(deck, """
@@ -105,15 +106,21 @@ Set VoltageBases=[11, 0.416]
 CalcVoltageBases
 Solve
 """)
-imported = first(values(from_dss(deck)["transformer"]["delta_wye"]))
+imported_net = from_dss(deck)
+imported = first(values(imported_net["transformer"]["delta_wye"]))
+# The import writes the core branch as a shunt; its winding and per-coil values
+# stay in the metadata.
+imported_core = only(values(imported_net["_meta"]["explicit_transformer_core_shunts"]))["source"]
 N3 = Vhv3/Vlv3
 series(tx) = (tx["r_series_from"] + im*tx["x_series_from"]) +
              N3^2*(tx["r_series_to"] + im*tx["x_series_to"])
 println("series sum hand / from_dss: ", round(series(dyn1); sigdigits=6), " / ",
         round(series(imported); sigdigits=6), " Ω  (split differs, sum must not)")
 @assert isapprox(series(dyn1), series(imported); rtol=1e-6)
-@assert isapprox(dyn1["g_no_load"], Float64(imported["g_no_load"]); rtol=1e-6)
-@assert isapprox(dyn1["b_no_load"], Float64(imported["b_no_load"]); rtol=1e-6)
+@assert imported_core["winding"] == 2
+for k in ("g", "b")
+    @assert isapprox(dyn1["no_load_shunt"][k], Float64(imported_core[k]); rtol=1e-6)
+end
 
 vph = Vhv3/sqrt(3)
 net3(; short=false, vscale=1.0) = Dict{String,Any}(
