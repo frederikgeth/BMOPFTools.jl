@@ -247,6 +247,7 @@
             "recorded_case_sha256": {"type": ["string", "null"]},
             "case_sha256": {"type": ["string", "null"]},
             "hash_method": {"type": "string", "minLength": 1},
+            "recorded_hash_method": {"type": "string"},
             "reason": {"type": "string"}
           }
         },
