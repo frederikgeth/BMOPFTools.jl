@@ -102,14 +102,15 @@ Reading those tiers back as engineering judgment:
   planning/operational purpose, and any local connection agreement before using
   the value in a published study.
 - **Heuristic** (`:heuristic`): three kinds of value share this tag. The thermal
-  ratings (`heuristic_ampacity_estimate`): the pass reads each conductor's diagonal
-  resistance R₁₁ as a size fingerprint and looks up a representative ampacity.
-  This is not a standards-conformant rating: R₁₁ is the series resistance
-  (conductor AC resistance plus the Carson earth-return term), so it does not
-  identify the conductor's material, class, or installation (see the
+  ratings (`heuristic_ampacity_estimate`): the pass takes the earth-return
+  resistance out of the diagonal resistance R₁₁, uses the rest as a size
+  fingerprint and looks up a working ampacity. This is not a
+  standards-conformant rating: a resistance does not identify the conductor's
+  material, class, temperature or installation (see the
   [thermal pass](@ref "Pass 2 — Thermal limits")). On this feeder the
-  effect is visible in the notes: a 185 mm² copper linecode matches the 95 mm²
-  row. Only linecodes whose impedance classification meets
+  effect is visible in the notes: the resistances are above their 20 °C values,
+  and a 185 mm² copper linecode matches the 120 mm² row. Only linecodes whose
+  impedance classification and resistance recovery meet
   `thermal_min_confidence` (default `:medium`) are rated; the `:high` /
   `:medium` / `:low` tags appear only on the skip entries, where they report that
   classification, not ampacity confidence. Check every estimate against your
@@ -135,8 +136,8 @@ net_der, _      = augment_case(raw_der; recipe)
 The passes fill what can be defaulted with a stated rule and leave the rest.
 The confidence tag tells you what to revisit:
 
-- A conductor's material and installation cannot be recovered from R₁₁ alone,
-  so the ampacity is a heuristic estimate, tagged `:heuristic` rather than
+- A conductor's material and installation cannot be recovered from a resistance
+  alone, so the ampacity is a heuristic estimate, tagged `:heuristic` rather than
   presented as a standard, and written only when the thermal pass is requested.
 - Values a datasheet omits, such as a transformer's core-loss branch or a
   load's ZIP split, are not invented. By default `augment_case` adds no such

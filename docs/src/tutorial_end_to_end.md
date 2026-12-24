@@ -246,7 +246,7 @@ before augmentation.
 If your study explicitly calls for synthetic ampacity estimates, select
 `AugmentationRecipe(apply_thermal = true)`; it fills only eligible linecodes
 that lack `i_max` and tags each estimate `:heuristic`. Read the
-[thermal pass](@ref "Pass 2 — Thermal limits") reference for its R₁₁ lookup and
+[thermal pass](@ref "Pass 2 — Thermal limits") reference for its resistance lookup and
 applicability limits before relying on the numbers.
 
 A transformer's thermal limit is a different mechanism: its nameplate

@@ -4282,6 +4282,7 @@ include("mcp_execution_tests.jl")
     # -----------------------------------------------------------------------
     @testset "Augmentation" begin
         include("augmentation_tests.jl")
+        include("thermal_resistance_tests.jl")
         include("ibr_dc_link_default_tests.jl")
         include("ibr_volt_var_box_tests.jl")
         include("current_scale_hint_tests.jl")

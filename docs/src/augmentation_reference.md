@@ -266,53 +266,98 @@ are skipped; the offset is never guessed.
 ### Pass 2 — Thermal limits
 
 Off by default (`apply_thermal = false`). When enabled, the pass infers a
-heuristic `i_max` for linecodes that lack it by matching the diagonal series
-resistance R₁₁ against a lookup table of representative conductor
-cross-sections and their ampacities. This is a heuristic estimate, not a
-standards lookup: R₁₁ is the *series* resistance (the conductor's AC resistance
-plus the Carson earth-return coupling), so on its own it does not uniquely
-identify a conductor's material, construction class, cross-section, or
-installation method. Treat the result as a plausible default; a high-confidence
-rating requires the conductor material/class and installation method to be known
-independently.
+heuristic `i_max` for linecodes that lack it. It recovers the resistance of the
+first conductor from the series-resistance matrix, matches it to a conductor
+size, and reads an ampacity from the table below. A resistance does not identify
+a conductor's material, construction or installation method, so the result is an
+estimate, not a rating from a standard.
 
-| Cross-section (mm²) | R₁₁ (mΩ/m at 20 °C) | Underground XLPE (A) | Overhead (illustrative, A) |
+**Recovering the conductor resistance.** The self resistance R₁₁ is not the
+conductor's resistance. An earth return adds the same resistance to every entry
+of the matrix (Carson's leading term, ``\omega\mu_0/8``: 0.0493 mΩ/m at 50 Hz
+and 0.0592 mΩ/m at 60 Hz), about 40 % of the resistance of a 240 mm² aluminum
+conductor. The pass therefore subtracts the common part, which the mutual
+resistances show. What it can recover depends on where the matrix came from:
+
+| `resistance_basis` | Recognized by | Matched resistance | Highest confidence |
 |---|---|---|---|
-| 4   | 4.950 | 34  | —   |
-| 6   | 3.300 | 41  | —   |
-| 10  | 1.980 | 57  | 70  |
-| 16  | 1.240 | 76  | 95  |
-| 25  | 0.787 | 104 | 130 |
-| 35  | 0.559 | 134 | 160 |
-| 50  | 0.396 | 170 | 200 |
-| 70  | 0.283 | 220 | 260 |
-| 95  | 0.209 | 277 | 320 |
-| 120 | 0.164 | 326 | 375 |
-| 150 | 0.132 | 386 | 430 |
-| 185 | 0.107 | 451 | 490 |
-| 240 | 0.082 | 541 | 600 |
+| `recorded_earth_return` | `derivation` names an earth model and frequency of [`compile_linecode`](@ref), and no reduction | R₁₁ less the mean mutual resistance to conductor 1; for one conductor, less ``\omega\mu_0/8`` | `:high` |
+| `earth_return` | every mutual resistance is within 10 % of ``\omega\mu_0/8`` at the frequency of the linecode or the case, or at 50 or 60 Hz if neither is stated | R₁₁ less the mean mutual resistance to conductor 1 | `:high` |
+| `no_mutual_resistance` | all mutual resistances are zero | R₁₁ as given | `:high` |
+| `recorded_neutral_reduction` | [`kron_reduce_neutrals`](@ref) recorded the reduction | mean self less mean mutual resistance (upper bound) | `:high` |
+| `uniform_mutual` | one mutual resistance (within 1 % of the self resistance) that is not the earth term, as in a sequence-derived matrix | mean self less mean mutual resistance (upper bound), which is the positive-sequence resistance; R₁₁ less the mutual resistance if the self resistances differ by more than 10 % | `:low` |
+| `nonuniform_mutual`, `recorded_screen_reduction` | anything else with positive mutual resistances, typically an unrecorded reduction of a neutral or of cable screens | mean self less mean mutual resistance (upper bound) | `:low` |
 
-**The columns.** The R₁₁ values are representative maximum DC resistances at
-20 °C for standard conductor sizes, the quantity IEC 60228:2004 actually
-specifies (its procedure measures DC resistance), used here only as a size
-fingerprint, not an AC or earth-return-inclusive value. The underground column
-is loosely calibrated to IEC 60364-5-52:2009 Table B.52 installation ampacity
-(70 °C conductor, single circuit, in-ground or in-air); the overhead column is
-an illustrative overhead rating, not an IEC 60364-5-52 value (that standard
-covers LV installation ampacity, not an overhead-AAC catalog). The table as a
-whole is a heuristic default and is deliberately *not* tagged as an
-IEC-conformant result.
+The confidence used against `thermal_min_confidence` is the lower of this column
+and the impedance classification described below. The upper bound holds because
+eliminating passive conductors from an earth-return matrix, whose mutual
+impedances differ only in reactance, can only add to the mean self less mean
+mutual resistance. A resistance that is too high gives a size that is too small
+and a rating that is too low. The addition is small for a neutral at overhead
+spacing and can be large for cable screens, whose losses it includes; the matrix
+alone does not tell the two apart. A matrix whose mutual resistances were
+dropped but whose self resistances still include the earth return looks like
+`no_mutual_resistance`; its resistance is then too high as well.
 
-**Matching.** The match uses a 15 % relative tolerance on R₁₁. If no table row
-falls within tolerance the linecode is skipped and the manifest records
-`"R₁₁ outside lookup range"`. Two caveats follow from the table. The R₁₁ column
-holds copper values (close to the IEC 60228 class 5 flexible-copper maxima), so
-an aluminum conductor, whose resistance is about 1.6 times that of copper of the
-same section, matches a row one or two standard sizes smaller and receives that
-copper size's rating. And when a linecode's R₁₁ includes Carson's earth-return
-term (about 0.05 mΩ/m at 50 Hz), large sections shift by more than the
-tolerance: a 240 mm² conductor then reads about 60 % above its table value and
-is skipped or matched to a smaller row.
+The pass declines, and writes no rating, for a one-conductor linecode with no
+recorded derivation (its resistance may or may not include the earth), for
+mutual resistances of which some are zero or negative, for a reduced matrix
+whose self resistances differ by more than 10 %, and where the mutual resistance
+is not below the self resistance. These linecodes, and those whose confidence the
+table lowers below the threshold, are listed by
+`I.PROV.CONDUCTOR_RESISTANCE_UNRESOLVED` in the manifest's `edit_findings`.
+
+| Copper (mm²) | Copper R (mΩ/m at 20 °C) | Aluminum R, same section (mΩ/m at 20 °C) | `:underground` (A) | `:overhead` (A) |
+|---|---|---|---|---|
+| 4   | 4.61   | —     | 34  | —   |
+| 6   | 3.08   | —     | 41  | —   |
+| 10  | 1.83   | 3.08  | 57  | 70  |
+| 16  | 1.15   | 1.91  | 76  | 95  |
+| 25  | 0.727  | 1.20  | 104 | 130 |
+| 35  | 0.524  | 0.868 | 134 | 160 |
+| 50  | 0.387  | 0.641 | 170 | 200 |
+| 70  | 0.268  | 0.443 | 220 | 260 |
+| 95  | 0.193  | 0.320 | 277 | 320 |
+| 120 | 0.153  | 0.253 | 326 | 375 |
+| 150 | 0.124  | 0.206 | 386 | 430 |
+| 185 | 0.0991 | 0.164 | 451 | 490 |
+| 240 | 0.0754 | 0.125 | 541 | 600 |
+
+**The resistance columns.** These are the maximum DC resistances at 20 °C of
+class 2 (stranded) conductors, plain copper and aluminum, of IEC 60228:2004. They
+were read from two manufacturers' catalogs that reproduce the standard, not from
+the standard: ref. 99(a) gives both materials and ref. 99(b) gives the same
+copper values. IEC 60228 covers the conductors of insulated cables. It does not cover
+bare overhead conductors, for which the column is only a size scale; use
+[standard conductors](howto_conductor_types.md) for those.
+
+**The ampacity columns.** These are working values without a traceable source,
+and the conditions they hold under (conductor and ambient temperature, soil,
+depth, grouping, wind and sun) are not known. They are not values of
+IEC 60364-5-52. As a rough comparison, the `:underground` values at 185 and
+240 mm² are 1 % and 5 % above the highest rating with three loaded conductors in a
+[manufacturer's table](https://bayka.de/?p=8164) for copper XLPE cables in earth
+at 20 °C (which it attributes to HD 603 S1 part 5G; soil resistivity and depth
+are not stated), and those at 150 mm² and below are under it. Do not rely on them where the limit binds.
+
+**Matching.** The match uses a 15 % relative tolerance (`thermal.tolerance`) on
+the copper column, and the row gives the ampacity. An aluminum conductor has the
+resistance of a copper one one or two sizes smaller, so a 240 mm² aluminum
+conductor matches the 150 mm² copper row; the manifest note and the provenance
+record name both sections (`copper_section_mm2`, `aluminum_section_mm2`). If no
+row falls within tolerance the linecode is skipped and the manifest records
+`"outside lookup range"`. That happens to aluminum conductors of 35 and 95 mm²
+at their maximum resistance, which lies between two copper rows.
+
+**Temperature and skin effect.** The table is at 20 °C. When the linecode's
+`derivation.temperature` records the temperature of every resistance, the pass
+corrects the resistance to 20 °C with the copper coefficient 0.00393 per °C
+(aluminum's 0.00403 would differ by 0.5 % at 90 °C). Otherwise it applies no
+correction, and a resistance stated at 90 °C is 28 % high, which can select the
+next smaller size. The AC/DC resistance ratio is never corrected. By
+[`stranded_conductor_parameters`](@ref) it is 1.014 at 50 Hz and 1.020 at 60 Hz
+for a 240 mm² copper conductor at 20 °C, and closer to 1 for smaller ones. Both
+omissions lower the rating.
 
 **Eligibility and tagging.** Existing ratings are never overwritten. The
 `thermal_min_confidence` keyword (default `:medium`) gates linecodes by their
@@ -323,13 +368,14 @@ written rating is tagged `:heuristic` (rule `heuristic_ampacity_estimate`); the
 `:high`/`:medium`/`:low` tags appear only on manifest entries that record a
 skipped linecode, where they report its impedance classification.
 `meta.provenance.thermal_estimates[linecode_id]` records the impedance
-classification, assumed construction category, equal-conductor-rating
+classification, the resistance basis and the resistance matched, the table
+sources, assumed construction category, equal-conductor-rating
 assumption, lack of material/installation verification, and whether the value
 was enforced; it survives `write_bmopf`/`parse_bmopf`.
 
 #### Current-scale hints
 
-A rating read off R₁₁ is good enough to set the current scale of a zone, and
+A rating read off a resistance is good enough to set the current scale of a zone, and
 too uncertain to bind as a thermal limit. With
 `AugmentationRecipe(apply_thermal = true, thermal_mode = :scale_only)` the pass
 writes no `i_max`: it records the estimate as a current-scale hint, and the
