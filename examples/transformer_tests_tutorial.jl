@@ -13,7 +13,8 @@
 # The point. %Z, Pcu, P0, I0 are per-unit on the machine's own bases; BMOPF
 # wants ohms/siemens on specific windings (core branch on winding 2's coil).
 # The SC test fixes only the SERIES SUM — the winding split is a convention,
-# visible in the wild (from_dss splits X evenly; the sum is what must match).
+# visible in the wild (this script halves it between the windings, from_dss puts
+# all of it on winding 2; the sum is what must match).
 
 using BMOPFTools, JuMP, Ipopt, LinearAlgebra
 
@@ -70,10 +71,13 @@ p_oc = sum(ph["ps"] for ph in values(oc["voltage_source"]["source"]))
 sc = solve_pf(testnet(short=true, vscale=pctZ/100); optimizer = OPT)
 p_sc = sum(ph["ps"] for ph in values(sc["voltage_source"]["source"]))
 i_sc = only(ph["cm"] for ph in values(sc["voltage_source"]["source"]))
-println("OC: P = ", round(p_oc; digits=2), " W (P0 = ", P0, ")")
+i_oc = only(ph["cm"] for ph in values(oc["voltage_source"]["source"]))
+i0_oc = 100i_oc / (S/Vhv)
+println("OC: P = ", round(p_oc; digits=2), " W (P0 = ", P0, "), I = ",
+        round(i0_oc; digits=3), " % of rated (I0 = ", I0, ")")
 println("SC: I = ", round(i_sc; digits=3), " A at ", pctZ, "% V (rated ",
         round(S/Vhv; digits=3), "), P = ", round(p_sc; digits=1), " W (Pcu = ", Pcu, ")")
-@assert isapprox(p_oc, P0; rtol=5e-3) && isapprox(i_sc, S/Vhv; rtol=1e-3) &&
+@assert isapprox(p_oc, P0; rtol=5e-3) && isapprox(i0_oc, I0; rtol=5e-3) && isapprox(i_sc, S/Vhv; rtol=1e-3) &&
         isapprox(p_sc, Pcu; rtol=1e-3)
 
 # ── 4. Dyn1 400 kVA + from_dss cross-check + tests ──────────────────────────
@@ -141,11 +145,15 @@ p_oc3 = sum(ph["ps"] for ph in values(oc3["voltage_source"]["source"]))
 sc3 = solve_pf(net3(short=true, vscale=pctZ3/100); optimizer = OPT)
 i_sc3 = [ph["cm"] for ph in values(sc3["voltage_source"]["source"])]
 p_sc3 = sum(ph["ps"] for ph in values(sc3["voltage_source"]["source"]))
-println("OC: P = ", round(p_oc3; digits=1), " W (P0 = ", P03, ")")
+i_rated3 = S3/(sqrt(3)*Vhv3)
+i0_oc3 = [100ph["cm"]/i_rated3 for ph in values(oc3["voltage_source"]["source"])]
+println("OC: P = ", round(p_oc3; digits=1), " W (P0 = ", P03, "), I = ",
+        round.(i0_oc3; digits=3), " % of rated (I0 = ", I03, ")")
 println("SC: I = ", round.(i_sc3; digits=2), " A (rated ",
-        round(S3/(sqrt(3)*Vhv3); digits=2), "), P = ", round(p_sc3; digits=0),
+        round(i_rated3; digits=2), "), P = ", round(p_sc3; digits=0),
         " W (Pcu = ", Pcu3, ")")
 @assert isapprox(p_oc3, P03; rtol=5e-3) && isapprox(p_sc3, Pcu3; rtol=1e-3)
+@assert all(isapprox.(i0_oc3, I03; rtol=5e-3)) && all(isapprox.(i_sc3, i_rated3; rtol=1e-3))
 
 # ── 5. n-winding: x_sc → ZB + realizability ──────────────────────────────────
 sep("5. 20 MVA 33/11/6.6 kV 3-winding: x_sc matrix, ZB, PSD realizability")
