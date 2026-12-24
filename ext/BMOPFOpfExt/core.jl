@@ -279,8 +279,9 @@ function BMOPFTools.opf_transformer_scaling_contract_data(
     end
 
     interfaces = Dict{String,Any}[]
+    winding_context = BMOPFTools._WindingContext(ctx.net)
     function add_interface!(id, subtype, from_bus, to_bus,
-                            nominal_from, nominal_to; winding_to=nothing)
+                            nominal_from, nominal_to, factor_from, factor_to; winding_to=nothing)
         from_bus = String(from_bus); to_bus = String(to_bus)
         haskey(vbase, from_bus) && haskey(vbase, to_bus) &&
             haskey(pbase, from_bus) && haskey(pbase, to_bus) || return
@@ -295,14 +296,23 @@ function BMOPFTools.opf_transformer_scaling_contract_data(
         galvanically_continuous =
             String(subtype) in BMOPFTools.GALVANIC_CONTINUOUS_SUBTYPES
         galvanic_voltage_compatible = !galvanically_continuous ||
-            isapprox(vf, vt; rtol=1.0e-12, atol=0.0)
+            isapprox(vf, vt; rtol=1.0e-10, atol=0.0)   # as the build check
         identity_error = abs(voltage_ratio * current_ratio - power_ratio) /
             max(abs(power_ratio), eps(Float64))
+        # `ctx.net` states each winding's `v_nom` per unit of its own bus base.
+        volts(v, bus) = ctx.bases === nothing ? Float64(v) :
+            Float64(v) * ctx.bases.v_base[bus]
         nominal_ratio = try
-            Float64(nominal_to) / Float64(nominal_from)
+            volts(nominal_to, to_bus) / volts(nominal_from, from_bus)
         catch
             nothing
         end
+        # The ratio the custom-base check enforces: one voltage coordinate across
+        # a galvanically continuous unit, else that of the per-conductor nominals.
+        required_ratio = galvanically_continuous ? 1.0 :
+            nominal_ratio === nothing ? nothing :
+            BMOPFTools._per_conductor_ratio(
+                volts(nominal_from, from_bus), factor_from, volts(nominal_to, to_bus), factor_to)
         record = Dict{String,Any}(
             "transformer" => String(id),
             "subtype" => String(subtype),
@@ -321,6 +331,9 @@ function BMOPFTools.opf_transformer_scaling_contract_data(
             "power_coordinate_ratio_to_from" => power_ratio,
             "power_product_identity_relative_error" => identity_error,
             "nameplate_voltage_ratio_to_from" => nominal_ratio,
+            "required_voltage_base_ratio_to_from" => required_ratio,
+            "voltage_base_ratio_compatible" => required_ratio !== nothing &&
+                isapprox(voltage_ratio, required_ratio; rtol=1.0e-10, atol=0.0),
             "requires_explicit_current_conversion" =>
                 !isapprox(current_ratio, 1.0; rtol=1.0e-12, atol=0.0),
             "requires_explicit_power_conversion" =>
@@ -346,16 +359,19 @@ function BMOPFTools.opf_transformer_scaling_contract_data(
                 get(transformer, "bus_to", ""),
                 get(transformer, "v_nom_from", 1.0),
                 get(transformer, "v_nom_to", 1.0),
+                BMOPFTools._winding_factors(winding_context, subtype, transformer)...,
             )
         end
     end
     for (id, transformer) in get(transformers, "n_winding", Dict())
         windings = BMOPFTools._nw_windings(transformer)
         isempty(windings) && continue
+        factors = BMOPFTools._winding_factors(winding_context, "n_winding", transformer)
         for winding in 2:length(windings)
             add_interface!(
                 id, "n_winding", windings[1].bus, windings[winding].bus,
-                windings[1].v_nom, windings[winding].v_nom;
+                windings[1].v_nom, windings[winding].v_nom,
+                factors[1], factors[winding];
                 winding_to=winding,
             )
         end
@@ -379,8 +395,21 @@ function BMOPFTools.opf_transformer_scaling_contract_data(
     sort!(inconsistent_galvanic_voltage_interfaces)
     galvanic_voltage_compatibility_passed =
         isempty(inconsistent_galvanic_voltage_interfaces)
+    # Proposed voltage bases must pass the check that a build with them applies;
+    # the bases of the model itself have passed it, or come from classic
+    # propagation, which may keep contradictory ratios in a mesh. `ctx.net` is in
+    # units of the current bases, so the check takes the proposal in them too.
+    voltage_base_check_passed = voltage_bases === nothing || complete && try
+        _validate_custom_voltage_bases!(ctx.net, Dict(
+            bus => vbase[bus] / current_voltage_bases[bus] for bus in buses))
+        true
+    catch err
+        err isa ArgumentError || rethrow()
+        false
+    end
     proposal_admissible = complete && isempty(inconsistent_zones) &&
-        identity_passed && galvanic_voltage_compatibility_passed
+        identity_passed && galvanic_voltage_compatibility_passed &&
+        voltage_base_check_passed
     local_power_change = any(record ->
         record["requires_explicit_power_conversion"], interfaces)
     coordinate_change_from_current = complete && any(bus ->
@@ -409,6 +438,7 @@ function BMOPFTools.opf_transformer_scaling_contract_data(
             coordinate_change_from_current && (local_power_change ||
                 !galvanic_voltage_compatibility_passed),
         "power_product_identity_passed" => identity_passed,
+        "voltage_base_check_passed" => voltage_base_check_passed,
         "galvanic_voltage_compatibility_passed" =>
             galvanic_voltage_compatibility_passed,
         "inconsistent_galvanic_voltage_interfaces" =>
@@ -2764,6 +2794,10 @@ function _build_and_solve(net::Dict{String,Any};
 
     _enforce_kcl!(ctx)
 
+    # Before the solve: a case that cannot be hashed must not cost a solution.
+    solved_case = BMOPFTools.case_sha256(
+        BMOPFTools.is_timeseries(net) ? BMOPFTools.get_snapshot(net, t_index) : net)
+
     JuMP.optimize!(model)
 
     result = _extract_results(model, working, ctx.bus_terminals, ctx.grounded,
@@ -2790,8 +2824,6 @@ function _build_and_solve(net::Dict{String,Any};
     # Optional optimality evidence, in objective units (the same in SI and
     # per-unit builds): a lower bound on the global optimum from this solve's
     # multipliers. Supplied evidence for `profile_solution`, not a certificate.
-    solved_case = BMOPFTools.case_sha256(
-        BMOPFTools.is_timeseries(net) ? BMOPFTools.get_snapshot(net, t_index) : net)
     if global_bound !== false
         block = BMOPFTools.global_bound_to_dict(
             BMOPFTools.bound_opf_global_optimum(ctx;

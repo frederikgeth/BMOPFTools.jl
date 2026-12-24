@@ -220,6 +220,7 @@
     "src/mcp/server.jl",
     "src/network/per_unit_bases.jl",
     "src/network/simplify.jl",
+    "src/network/winding_voltage.jl",
     "src/report/assessment_coverage.jl",
     "src/report/finding_registry.jl",
     "src/report/finding_registry_generated.jl",

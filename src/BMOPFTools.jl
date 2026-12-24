@@ -1426,6 +1426,7 @@ include("network/simplify.jl")
 include("network/opti_kron.jl")
 include("network/kron_reduce.jl")
 include("network/neutral_kron.jl")
+include("network/winding_voltage.jl")
 include("network/per_unit_bases.jl")
 
 include("report/formatting.jl")
@@ -1631,7 +1632,7 @@ function profile_solution(net::Dict{String,Any}, result::Dict{String,Any};
     results[:optimization] = _optimization_summary(result)
     binding = _check_result_binding(net, result, t_index, findings)
     optimality = _optimality_evidence(result, results[:optimization], findings; tolerances,
-                                      profiled_case=binding["case_sha256"])
+                                      profiled_case=_bound_case_fingerprint(binding))
     operability = _operability_enabled(config) || haskey(result, "operability") ?
         _operability_evidence(net, result, findings; t_index, config) : nothing
     results[:verdict] = _solution_verdict(results[:solution], optimality, binding, findings;
@@ -3413,7 +3414,10 @@ function opf_network end
 
 For zone-local policies, `s_base` is a compatibility/reference value rather
 than a universal local power base. Use [`opf_coordinate_bases`](@ref) for
-bus-local hook literals and residual interpretation.
+bus-local hook literals and residual interpretation. `v_base_assumptions`
+lists the transformer windings on the path to a base for which the case does not
+decide the relation between nominal voltage and per-conductor base; the plain
+nominal-voltage ratio was used there.
 """
 function opf_bases end
 

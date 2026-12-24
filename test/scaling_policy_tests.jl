@@ -1167,7 +1167,7 @@ end
         local_power_contract = BMOPFTools.opf_transformer_scaling_contract_data(
             context;
             voltage_bases=Dict(
-                "hv" => 6350.0,
+                "hv" => 11000.0 / sqrt(3.0),   # the nameplate ratio, not the source set point
                 "delta" => 415.0 / sqrt(3.0),
                 "lv" => 230.0 / sqrt(3.0),
             ),
@@ -1240,8 +1240,9 @@ end
             net;
             scaling_policy=OpfScaling(
                 name=:n_winding_vector_group_local_power,
+                # Per conductor: the 415 V delta coil lies between two phases.
                 voltage_bases=Dict(
-                    "w1" => 6350.0, "w2" => 415.0, "w3" => 230.0,
+                    "w1" => 6350.0, "w2" => 415.0 / sqrt(3), "w3" => 230.0,
                 ),
                 power_bases=Dict(
                     "w1" => 1.0e6, "w2" => 100.0e3, "w3" => 20.0e3,
