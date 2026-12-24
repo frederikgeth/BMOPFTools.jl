@@ -655,7 +655,7 @@ bears on the verdict:
 |---|---|---|
 | `ERROR` | Fails it | A violated bound (`E.SOL.VOLT_VIOLATION`), a recomputed equation that does not close (`E.SOL.KCL_RESIDUAL`), a residual check (`E.SOL.POWER_BALANCE`, `E.SOL.LOAD_RESIDUAL`) |
 | `WARNING` | Does not fail it; a check that could not conclude leaves it `indeterminate` | Result data missing (`W.SOL.INCOMPLETE_RESULT`), a declared limit that cannot be assessed (`W.SOL.LIMIT_UNASSESSED`) |
-| `INFO` | None | A bound within 1 % of binding (`I.SOL.VOLT_ACTIVE` and the other `_ACTIVE` codes), which is expected at an optimum |
+| `INFO` | None | A bound within `solution.active_fraction` (default 1 %) of binding (`I.SOL.VOLT_ACTIVE` and the other `_ACTIVE` codes), which is expected at an optimum |
 
 Every Finding that fails the verdict is an error, but an empty
 `errors(report)` is not a passing verdict: a check that could not conclude
