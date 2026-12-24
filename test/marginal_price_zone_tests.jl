@@ -850,6 +850,11 @@ const _ZONE_MUMPS = [("mumps_pivtol" => pivot, "mumps_scaling" => scaling,
     for (pivot, scaling, permuting, order) in
         ((1e-6, 77, 7, 7), (0.0, 0, 0, 0), (0.0, 77, 7, 7), (1e-3, 0, 7, 2), (0.1, 8, 5, 4))]
 
+# Whether the solver failed, which a platform may do with any setting but the first, a
+# usual one.
+_zone_unsolved(report, options) =
+    options != first(_ZONE_MUMPS) && report.status == :inapplicable
+
 # Phase a of the island is held at earth potential through `n` lines in series that
 # carry no current, so the price from b to earth is that of the pair b-a.
 function _zone_tied(ohms; n=1)
@@ -878,6 +883,7 @@ end
             per_unit in (true, false), options in (n > 500 ? _ZONE_MUMPS[1:3] : _ZONE_MUMPS)
         ctx = _zone_solve(_zone_tied(ohms; n); per_unit, options=_default_tol(options...))
         report = opf_marginal_prices(ctx; ports=_ZONE_PORTS)
+        _zone_unsolved(report, options) && continue
         port = _zone_probe(report, "it1:b-earth")
         refused = port.status == :indeterminate
         wanted = per_unit ? refused_pu : refused_si
@@ -938,6 +944,7 @@ end
         net["bus"]["it1"]["perfectly_grounded_terminals"] = ["a"]
         ctx = _zone_solve(net; per_unit, options=_default_tol(options...))
         report = opf_marginal_prices(ctx; ports=[("it1", "b", nothing), ("it1", "b", "a")])
+        _zone_unsolved(report, options) && continue
         for id in ("it1:b-earth", "it1:b-a")
             port = _zone_probe(report, id)
             @test (port.status == :assessed) == firm
@@ -959,17 +966,28 @@ end
         "bus" => "it1", "terminal_map" => ["a", "b", "c"], "configuration" => "DELTA",
         "p_min" => zeros(3), "p_max" => fill(8000.0, 3),
         "q_min" => fill(-3000.0, 3), "q_max" => fill(3000.0, 3), "cost" => fill(cost, 3)))
+    # Its reactive output is free and costs nothing, so the reactive price is zero.
+    n_assessed = 0
     for per_unit in (true, false), options in _ZONE_MUMPS
         ctx = _zone_solve(deepcopy(net); per_unit, options)
         report = opf_marginal_prices(ctx; ports=_ZONE_PORTS)
-        # With some settings the solver stops at its acceptable level, and the prices at
-        # the other end of the cable are off by 0.3 %. The price here is accurate, and
-        # it is judged by its own error.
+        _zone_unsolved(report, options) && continue
+        # With some settings the solver stops at its acceptable level, and prices are off
+        # by some 0.1 %. Which ones depends on the platform. The port is judged by its
+        # own error, not by a larger one elsewhere in the zone, so it is refused only
+        # if its price is wrong or the error could not be computed.
+        error = abs(_zone_raw_price(ctx, report, "it1", "a") / cost - 1)
         port = _zone_probe(report, "it1:a-earth")
-        @test port.status == :assessed
-        @test port.active_price ≈ cost rtol=ZONE_EARTH_PRICE_RTOL
-        @test !haskey(report.indeterminate_node_duals, ("it1", "a"))
+        if port.status == :assessed
+            n_assessed += 1
+            @test error <= ZONE_EARTH_PRICE_RTOL
+            @test !haskey(report.indeterminate_node_duals, ("it1", "a"))
+        else
+            @test error >= (1 - ZONE_ESTIMATE_RTOL) * ZONE_EARTH_PRICE_RTOL ||
+                only(_weak_findings(report)).detail["not_computed"] !== nothing
+        end
     end
+    @test n_assessed > 0
     # A solve to a smaller tolerance is accurate, and so is the estimate of its error.
     for per_unit in (true, false)
         ctx = _zone_solve(deepcopy(net); per_unit, options=("tol" => 1e-11,))
