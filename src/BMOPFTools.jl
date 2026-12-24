@@ -1428,6 +1428,7 @@ include("network/opti_kron.jl")
 include("network/kron_reduce.jl")
 include("network/neutral_kron.jl")
 include("network/winding_voltage.jl")
+include("validation/connection_voltage.jl")
 include("network/per_unit_bases.jl")
 
 include("report/formatting.jl")
@@ -4024,6 +4025,34 @@ writes the same content to `result["marginal_prices"]`.
 """
 function opf_marginal_prices end
 
+# ── Gap between a candidate's objective and a lower bound ────────────────────
+#
+# One definition for every decision on such a gap: the Findings and the
+# penalty-route acceptance of `bound_opf_global_optimum`, and the outcome
+# `profile_solution` reports. With f the candidate's objective and LB the bound,
+#
+#     closed  ⇔  f − LB ≤ atol + rtol·max(|f|, |LB|).
+#
+# An objective may be zero or change sign (net import, a cost with export), so
+# no multiple of |f| alone can decide: at f = 0 it would call any solver residue
+# an open gap. `atol`, in objective units, is what decides there. The larger of
+# the two magnitudes cannot close a gap by itself: with atol = 0 and
+# rtol < 1 the inequality implies that f and LB have the same sign and that
+# their magnitudes agree to within a factor 1/(1 − rtol).
+const GLOBAL_GAP_RTOL = 1e-4        # default of `solution.global_gap_rtol`
+const GLOBAL_GAP_ATOL = 1e-6        # default of `solution.global_gap_abs`
+
+_global_gap_scale(f, lb) = max(abs(f), abs(lb))
+_global_gap_tolerance(f, lb; atol, rtol) = atol + rtol * _global_gap_scale(f, lb)
+
+# The gap as a fraction of max(|f|, |LB|), at most 2 in magnitude. `nothing` where
+# both magnitudes are within `atol` of zero: the ratio would compare residue
+# with residue, and neither 0 nor Inf would describe it.
+function _global_gap_relative(gap, f, lb; atol)
+    scale = _global_gap_scale(f, lb)
+    return scale > atol ? gap / scale : nothing
+end
+
 """
     OpfGlobalBound
 
@@ -4056,8 +4085,11 @@ solve.
   `:bounded`.
 - `candidate_objective` — the objective of the solver's point, recomputed from
   the stored coefficients. `solver_objective` is the solver's own value.
-- `candidate_gap` — `candidate_objective − lower_bound`, with
-  `candidate_gap_relative` dividing by `|candidate_objective|`. The candidate
+- `candidate_gap` — `candidate_objective − lower_bound`, in objective units.
+  `candidate_gap_relative` divides it by the larger of
+  `|candidate_objective|` and `|lower_bound|`, so its magnitude is at most 2;
+  it is `nothing` where both are at most `gap_atol`, because an objective that
+  cannot be told from zero has no relative gap. The candidate
   is not verified feasible, so this is **not** a verified optimality gap: a
   small gap means no feasible point is much better than the candidate's
   objective, not that the candidate is feasible.
@@ -4100,7 +4132,13 @@ solve.
   what the method's own allowance takes off the Lagrangian bound in the
   curvature step, in objective units: rounding for `:estimate`, and the
   cost of the proof's margin for `:verified`. It is present when the gap to
-  that bound is open and the whole charge exceeds the threshold of `gap_rtol`.
+  that bound is open and the whole charge exceeds the threshold.
+  `"gap_box_fraction"` is the gap divided by the distance from the
+  candidate's objective down to the objective's bound over the box: the
+  part of the range known beforehand that the bound leaves open. Adding a
+  constant to the objective or rescaling it does not change this ratio, but
+  a wider box lowers it, so it decides nothing. It is absent where the box
+  does not bound the objective, or where that distance is at most `gap_atol`.
 - `findings` — stable `GLOBAL` Finding codes.
 - `provenance` — solver statuses, a hash of every stored coefficient, the
   coordinate system and the multipliers used.
@@ -4147,7 +4185,7 @@ const GLOBAL_BOUND_IPOPT_OPTIONS = ("tol" => 1e-10, "constr_viol_tol" => 1e-10,
     BMOPFTools.bound_opf_global_optimum(ctx; method=:estimate, multipliers=:solver,
         dense_limit=4000, max_basic_size=typemax(Int), max_workspace_bytes=8 * 2.0^30,
         max_variables=200, shift_attempts=20,
-        full_space=:auto, gap_rtol=1e-4) -> OpfGlobalBound
+        full_space=:auto, gap_rtol=1e-4, gap_atol=1e-6) -> OpfGlobalBound
 
 Return a lower bound on the **global** optimum of a solved OPF, computed
 from the local solution and its multipliers, in the objective's units. No
@@ -4220,9 +4258,9 @@ which, with both values in `terms["lagrangian_bound"]` and
   of boxed ones; it needs no basis. It gives a bound where the Lagrangian is
   convex on the affine set apart from flat boxed coordinates, and refuses
   where the penalized Hessian has negative eigenvalues; the basis elimination
-  then runs as before. It also runs when the stage's bound is more than 10⁻⁴
-  (relative) below the candidate, and the larger of the two bounds is
-  returned. `diagnostics["elimination"]` is `"full_space"` when the stage
+  then runs as before. It also runs when the stage's bound is below the
+  candidate by more than `gap_atol` plus 10⁻⁴ of the larger magnitude, and
+  the larger of the two bounds is returned. `diagnostics["elimination"]` is `"full_space"` when the stage
   gave the result, and `diagnostics["full_space"]` describes the attempt.
   Ignored with `method = :verified`.
 - `max_basic_size` — refuse (`:indeterminate`) models whose basic block is
@@ -4237,15 +4275,19 @@ which, with both values in `terms["lagrangian_bound"]` and
   gradient in its range) is still tried, so a boxed `min (x − y)²` still
   gives a verified 0. `W.GLOBAL.CURVATURE_UNVERIFIED` is reported only when
   neither proof succeeds on some block.
-- `gap_rtol` — relative gap above which `I.GLOBAL.GAP_FROM_COMPLEMENTARITY`
-  can be reported, and relative cost of negative curvature, or of the method's
-  own allowance, above which `I.GLOBAL.NEGATIVE_CURVATURE` is. That cost is
-  relative to the larger of the gap to the Lagrangian bound and the magnitude of
-  the candidate's objective; an objective that is zero to within the candidate's
-  convergence is replaced by the objective's range over the box. The
-  default is that of `solution.global_gap_rtol`, at which [`profile_solution`](@ref) counts a gap as closed; pass your value
-  if you configured another. `solve_opf(...; global_bound=true)` uses the
-  default.
+- `gap_rtol`, `gap_atol` — a gap is closed when
+  `gap ≤ gap_atol + gap_rtol · max(|candidate_objective|, |lower_bound|)`.
+  `gap_atol` is in objective units and decides where the objective is near
+  zero. `I.GLOBAL.GAP_FROM_COMPLEMENTARITY` and
+  `I.GLOBAL.NEGATIVE_CURVATURE` are reported only for an open gap to the
+  Lagrangian bound, the second only when the cost of negative curvature, or of
+  the method's own allowance, exceeds that tolerance and `gap_rtol` of the gap;
+  an objective that is zero to within the candidate's convergence is there
+  replaced by the objective's range over the box. The defaults are those of
+  `solution.global_gap_rtol` and `solution.global_gap_abs`, with which
+  [`profile_solution`](@ref) counts a gap as closed; pass your values if you
+  configured others. For an objective in small units, lower `gap_atol` with
+  it, or set it to zero. `solve_opf(...; global_bound=true)` uses the defaults.
 
 # Applicability
 Supported: a continuous minimization with an affine or quadratic objective,

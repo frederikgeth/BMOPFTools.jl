@@ -75,12 +75,12 @@
         "load_vnom_ratio_min": {
           "type": "number",
           "default": 0.8,
-          "description": "Reports a load whose `v_nom`, relative to its bus's inferred nominal voltage (phase-to-neutral, or line-to-line for DELTA), is below this."
+          "description": "Reports a load whose `v_nom`, relative to the nominal voltage across the load's terminals (phase-to-neutral, or between the two phases), is below this."
         },
         "load_vnom_ratio_max": {
           "type": "number",
           "default": 1.25,
-          "description": "Reports a load whose `v_nom` ratio to the bus nominal voltage is above this."
+          "description": "Reports a load whose `v_nom` ratio to the nominal voltage across its terminals is above this."
         },
         "terminal_usage_witness_limit": {
           "type": "integer",
@@ -527,7 +527,12 @@
         "global_gap_rtol": {
           "type": "number",
           "default": 0.0001,
-          "description": "A supplied global lower bound within this fraction of the objective is reported as closing the gap."
+          "description": "A supplied global lower bound is reported as closing the gap when the gap is at most `global_gap_abs` plus this fraction of the larger magnitude of the objective and the bound."
+        },
+        "global_gap_abs": {
+          "type": "number",
+          "default": 1e-06,
+          "description": "Absolute part of the tolerance on the gap to a supplied global lower bound, in objective units. It decides where the objective is near zero."
         },
         "operability": {
           "type": "object",

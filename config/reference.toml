@@ -228,13 +228,13 @@ findings = ["I.OPS.FEEDER_LONG"]
 used_by = ["analyze", "operational_analysis"]
 
 ["domain_rules.load_vnom_ratio_min"]
-effect = "Reports a load whose `v_nom`, relative to its bus's inferred nominal voltage (phase-to-neutral, or line-to-line for DELTA), is below this."
+effect = "Reports a load whose `v_nom`, relative to the nominal voltage across the load's terminals (phase-to-neutral, or between the two phases), is below this."
 unit = ""
 findings = ["W.LOAD.VNOM_MISMATCH"]
 used_by = ["analyze", "domain_rules_check"]
 
 ["domain_rules.load_vnom_ratio_max"]
-effect = "Reports a load whose `v_nom` ratio to the bus nominal voltage is above this."
+effect = "Reports a load whose `v_nom` ratio to the nominal voltage across its terminals is above this."
 unit = ""
 findings = ["W.LOAD.VNOM_MISMATCH"]
 used_by = ["analyze", "domain_rules_check"]
@@ -501,9 +501,15 @@ findings = ["I.SOL.MULTIPLIER_COMPLEMENTARITY"]
 used_by = ["profile_solution", "solution_check"]
 
 ["solution.global_gap_rtol"]
-effect = "A supplied global lower bound within this fraction of the objective is reported as closing the gap."
+effect = "A supplied global lower bound is reported as closing the gap when the gap is at most `global_gap_abs` plus this fraction of the larger magnitude of the objective and the bound."
 unit = ""
-findings = ["I.SOL.GLOBAL_BOUND"]
+findings = ["I.SOL.GLOBAL_BOUND", "W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.global_gap_abs"]
+effect = "Absolute part of the tolerance on the gap to a supplied global lower bound, in objective units. It decides where the objective is near zero."
+unit = ""
+findings = ["I.SOL.GLOBAL_BOUND", "W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE"]
 used_by = ["profile_solution", "solution_check"]
 
 ["solution.operability.enabled"]

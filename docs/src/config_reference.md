@@ -52,8 +52,8 @@ Plausibility thresholds of `domain_rules_check`, run by `analyze`.
 | `domain_rules.z_spread_info` | `1000` | float | — | Reports adjacent lines whose impedance ratio exceeds this (information level). | `I.DOM.LINE_IMPEDANCE_SPREAD` | `analyze`, `domain_rules_check` |
 | `domain_rules.z_spread_warn` | `100000` | float | — | Reports adjacent lines whose impedance ratio exceeds this (warning level). | `W.DOM.LINE_IMPEDANCE_SPREAD` | `analyze`, `domain_rules_check` |
 | `domain_rules.source_v_margin_frac` | `0.05` | float | — | Reports a voltage source whose fixed magnitude is within this fraction of the voltage band of a bound, on its bus or a same-base neighbor. | `W.DOM.SOURCE_V_NEAR_BOUND` | `analyze`, `domain_rules_check` |
-| `domain_rules.load_vnom_ratio_min` | `0.8` | float | — | Reports a load whose `v_nom`, relative to its bus's inferred nominal voltage (phase-to-neutral, or line-to-line for DELTA), is below this. | `W.LOAD.VNOM_MISMATCH` | `analyze`, `domain_rules_check` |
-| `domain_rules.load_vnom_ratio_max` | `1.25` | float | — | Reports a load whose `v_nom` ratio to the bus nominal voltage is above this. | `W.LOAD.VNOM_MISMATCH` | `analyze`, `domain_rules_check` |
+| `domain_rules.load_vnom_ratio_min` | `0.8` | float | — | Reports a load whose `v_nom`, relative to the nominal voltage across the load's terminals (phase-to-neutral, or between the two phases), is below this. | `W.LOAD.VNOM_MISMATCH` | `analyze`, `domain_rules_check` |
+| `domain_rules.load_vnom_ratio_max` | `1.25` | float | — | Reports a load whose `v_nom` ratio to the nominal voltage across its terminals is above this. | `W.LOAD.VNOM_MISMATCH` | `analyze`, `domain_rules_check` |
 | `domain_rules.terminal_usage_witness_limit` | `20` | integer | — | Example rows kept in `terminal_conventions.usage_witnesses` of the results. | — | `analyze`, `domain_rules_check` |
 | `domain_rules.terminal_usage_ledger` | `false` | bool | — | `true` includes the full per-reference `terminal_conventions.usage` ledger in the results: one row per authored terminal reference, which can be hundreds of MB on a large feeder. | — | `analyze`, `domain_rules_check` |
 | `domain_rules.wire_geometry.gmr_ratio_min` | `0.2` | float | — | A wire whose `gmr`/`radius` ratio is below this (and GMR not above the radius) is reported. | `W.DOM.WIRE_GMR_RATIO` | `analyze`, `domain_rules_check` |
@@ -138,7 +138,8 @@ Acceptance tolerances and informational checks of `profile_solution` on a suppli
 | `solution.objective_rtol` | `1e-6` | float | — | The reported objective fails when it differs from the recomputed generation cost by more than `objective_abs` plus this fraction of the larger of the objective and the sum of the magnitudes of its terms. | `E.SOL.OBJECTIVE_MISMATCH` | `profile_solution`, `solution_check` |
 | `solution.objective_abs` | `1e-9` | float | — | Absolute floor of the objective tolerance, in objective units. | `E.SOL.OBJECTIVE_MISMATCH` | `profile_solution`, `solution_check` |
 | `solution.complementarity_rtol` | `0.0001` | float | — | Reports multipliers as loosely converged when the sum of the products of multiplier and slack over the inequality rows exceeds this fraction of the objective. | `I.SOL.MULTIPLIER_COMPLEMENTARITY` | `profile_solution`, `solution_check` |
-| `solution.global_gap_rtol` | `0.0001` | float | — | A supplied global lower bound within this fraction of the objective is reported as closing the gap. | `I.SOL.GLOBAL_BOUND` | `profile_solution`, `solution_check` |
+| `solution.global_gap_rtol` | `0.0001` | float | — | A supplied global lower bound is reported as closing the gap when the gap is at most `global_gap_abs` plus this fraction of the larger magnitude of the objective and the bound. | `I.SOL.GLOBAL_BOUND`, `W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE` | `profile_solution`, `solution_check` |
+| `solution.global_gap_abs` | `1e-6` | float | — | Absolute part of the tolerance on the gap to a supplied global lower bound, in objective units. It decides where the objective is near zero. | `I.SOL.GLOBAL_BOUND`, `W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE` | `profile_solution`, `solution_check` |
 | `solution.operability.enabled` | `false` | bool | — | `true` runs `check_operability` in `profile_solution` and reports it as `verdict["operability"]`. It also runs when the result carries an `operability` block. Never changes the feasibility status. | `I.SOL.OPERABILITY_LOCAL_REGULARITY`, `W.SOL.JACOBIAN_SINGULAR`, `W.SOL.JACOBIAN_NEAR_SINGULAR`, `W.SOL.OPERABILITY_INDETERMINATE`, `I.SOL.OPERABILITY_NOT_APPLICABLE` | `profile_solution`, `check_operability` |
 | `solution.operability.s_base_VA` | `1000000` | float | VA | Power base of the per-unit coordinates in which the singular values of the Jacobian are reported; the voltage bases are the classic bases of the case. The singular values scale with it; the singular test and the ratio to the linear part do not. | — | `check_operability` |
 | `solution.operability.singular_rtol` | `1e-12` | float | — | The Jacobian is reported singular when its smallest singular value is at most this fraction of its largest, or its sparse LU factorization fails. | `W.SOL.JACOBIAN_SINGULAR` | `check_operability` |
@@ -334,7 +335,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `I.PROV.XFMR_Z_OFF_REFERENCE` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.z_band_factor` |
 | `I.SOL.ANGLE_ACTIVE` | `solution.active_fraction` |
 | `I.SOL.GEN_ACTIVE` | `solution.active_fraction` |
-| `I.SOL.GLOBAL_BOUND` | `solution.global_gap_rtol` |
+| `I.SOL.GLOBAL_BOUND` | `solution.global_gap_rtol`, `solution.global_gap_abs` |
 | `I.SOL.IBR_ACTIVE` | `solution.active_fraction` |
 | `I.SOL.IBR_Q_ACTIVE` | `solution.active_fraction` |
 | `I.SOL.LOSS_FRACTION` | `solution.loss_fraction_max` |
@@ -383,6 +384,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `W.PROV.XFMR_XR_ATYPICAL` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.xr_band_factor` |
 | `W.PROV.XFMR_Z_ATYPICAL` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.z_band_factor` |
 | `W.SOL.EARTH_VOLTAGE_RISE` | `solution.earth_voltage_rise_max_v`, `solution.earth_voltage_rise_max_fraction` |
+| `W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE` | `solution.global_gap_rtol`, `solution.global_gap_abs` |
 | `W.SOL.INIT_LARGE_ERROR` | `solution.init_rel_error_max` |
 | `W.SOL.INIT_LEVEL_MISMATCH` | `solution.init_ratio_max` |
 | `W.SOL.JACOBIAN_NEAR_SINGULAR` | `solution.operability.enabled`, `solution.operability.near_singular_ratio` |
@@ -475,8 +477,8 @@ z_spread_warn = 1e5
 # within this fraction of the (v_max - v_min) band from either bound, on the
 # source bus or a same-base neighbor (risk of OPF infeasibility)
 source_v_margin_frac = 0.05
-# Load v_nom relative to the bus's inferred nominal voltage (phase-to-neutral,
-# or line-to-line for a DELTA load). Outside [min, max] suggests a unit or base
+# Load v_nom relative to the nominal voltage across the load's terminals
+# (phase-to-neutral, or between the two phases). Outside [min, max] suggests a unit or base
 # slip rather than an off-nominal rating (W.LOAD.VNOM_MISMATCH).
 load_vnom_ratio_min = 0.8
 load_vnom_ratio_max = 1.25
@@ -671,9 +673,11 @@ objective_abs = 1e-9
 # The sum of |multiplier x slack| over the inequality rows, as a fraction of
 # the objective, above which the multipliers are reported as loosely converged
 complementarity_rtol = 1e-4
-# A supplied global lower bound within this fraction of the objective (or
-# within objective_abs of it) is reported as closing the gap
+# A supplied global lower bound LB closes the gap to the objective f when
+# f - LB <= global_gap_abs + global_gap_rtol * max(|f|, |LB|). The absolute part
+# is in objective units and decides where the objective is near zero
 global_gap_rtol = 1e-4
+global_gap_abs = 1e-6
 
 # Post-OPF operability (check_operability): local regularity of the circuit
 # equations with the dispatch held at its solved values. Never changes the

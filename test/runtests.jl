@@ -117,6 +117,7 @@ include("earth_magnitude_finding_tests.jl")
 include("earth_profile_tests.jl")
 _HAS_JUMP_IPOPT && include("grounding_edit_opf_tests.jl")
 _HAS_JUMP_IPOPT && include("upstream_supply_edit_opf_tests.jl")
+_HAS_JUMP_IPOPT && include("example_scripts_tests.jl")
 include("service_phase_edit_tests.jl")
 _HAS_JUMP_IPOPT && include("service_phase_edit_opf_tests.jl")
 _HAS_JUMP_IPOPT && include("ipopt_barrier_benchmark_tests.jl")
@@ -4129,6 +4130,7 @@ include("mcp_execution_tests.jl")
     include("zone_current_base_finding_tests.jl")
     include("winding_voltage_base_tests.jl")
     include("winding_voltage_level_tests.jl")
+    include("load_nominal_voltage_tests.jl")
 
     # -----------------------------------------------------------------------
     # OPF extension — requires JuMP and Ipopt
