@@ -4475,7 +4475,7 @@
       "namespace": "PRICE",
       "catalogue_section": "PRICE",
       "section_title": "marginal prices",
-      "meaning": "The solver stopped at an almost-optimal point. Prices are reported, and the report is `indeterminate`, because the duals are not converged multipliers.",
+      "meaning": "The solver stopped at an almost-optimal point, or it reported convergence but the duals do not satisfy the optimality conditions to `self_check_tolerance`. The second case is checked only in a network with a zone of `I.PRICE.UNREFERENCED_ZONE`: the zone's KCL rows are redundant there, and a solver that measures its error against the size of the duals can accept a point far from optimal. Prices are reported, and the report is `indeterminate`, because the duals are not converged multipliers.",
       "contract_id": null,
       "knowledge_ids": []
     },

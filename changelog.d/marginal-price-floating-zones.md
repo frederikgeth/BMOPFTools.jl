@@ -15,3 +15,9 @@
   counts a voltage to earth that the zone leaves open: a large common offset used
   to refuse them. Checked against a closed form for the pair price.
   `opf_physical_duals` does not mark these duals.
+- In a network with such a zone, `opf_marginal_prices` checks that the duals
+  satisfy the optimality conditions. The zone makes the solver's equations
+  singular, and Ipopt could report a converged solution whose prices were wrong
+  by up to 100 % and `:assessed`. The report is now `:indeterminate` with
+  `W.PRICE.SOLUTION_NOT_CONVERGED`, and `self_checks` has a new entry
+  `"stationarity_residual"`.

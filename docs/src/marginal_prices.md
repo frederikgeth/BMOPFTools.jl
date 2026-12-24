@@ -110,10 +110,7 @@ fixed output, fix a zone only under two conditions:
 The same test applies between any two zones. It decides, for example, whether
 the loads on a neutral that is not earthed fix its dual. If they are equal
 constant powers on balanced phases they do not, and the price at each of those
-phase-to-neutral ports is `indeterminate`. The other prices are then defined, but
-the model is singular and the solver reaches them less accurately. In a test
-island they agreed to 3·10⁻⁷ over start points in per unit, and only to 6·10⁻⁴
-when solved in SI (`per_unit=false`) with voltage limits.
+phase-to-neutral ports is `indeterminate`.
 
 A generator or IBR whose power is free fixes nothing, whether it returns through
 earth or an earthed neutral conductor: a common shift of the voltages is absorbed
@@ -126,7 +123,38 @@ power.
 A terminal that no element touches is listed with a reason of its own: its
 voltage and its dual have no meaning.
 
-The test does not look through a transformer. The terminals of one winding side
+### Convergence with an open zone
+
+Every zone whose constant is open makes the solver's equations singular. In an
+island with no path to earth, its KCL rows sum to zero, so one of them is
+redundant. The multipliers that this leaves open are the common constant of the
+island's KCL duals and matching values of the current-coupling duals of the
+transformer that feeds it. The price between two terminals of the island does
+not depend on them.
+
+The solver can still fail there, or stop early. Ipopt divides its dual error by
+the size of the duals, and the open constant can grow until a point far from
+optimal passes. The report therefore computes the gradient of the Lagrangian
+itself and compares it with the gradient of the objective. If the ratio exceeds
+`self_check_tolerance`, `W.PRICE.SOLUTION_NOT_CONVERGED` is raised and the report
+is `indeterminate`. The check needs no extra solve. It is skipped, and
+`self_checks["stationarity_residual"]` is `nothing`, if the model has a constraint
+that cannot be differentiated, such as an exact complementarity condition.
+
+A zone that is fixed only weakly, by a small capacitance or by loads of nearly
+equal power, is ill-conditioned instead. Its prices are defined, but those solved
+in SI (`per_unit = false`) take up the rounding of the solver: in the test island
+they change by up to 3·10⁻⁴ of their value. Use the default `per_unit = true`
+there.
+
+If the solver fails or the report is `indeterminate` for this reason, model the
+capacitance to earth or the earthing. That removes both the open constant and the
+singularity. The Ipopt option `perturb_always_cd = "yes"`, which regularizes the
+equations at every step, helps only if the voltage of the island to earth is held
+as well, and it does not make a price to earth defined. Do not use it where a
+small capacitance fixes the zone: the prices to earth are then less accurate.
+
+The test for zones does not look through a transformer. The terminals of one winding side
 count as fixed to one another, although an unearthed star point of a star-star
 unit is held only by what is connected to its other side. With balanced
 constant-power loads there, prices from a phase to that star point are `assessed`
@@ -412,7 +440,7 @@ completeness. Completeness is separate from the status of the prices.
 | Status | Condition |
 |---|---|
 | `inapplicable` | The model is not solved to a locally optimal point, the solver returned no duals, the model has no objective, or it has discrete variables. No prices are returned. |
-| `indeterminate` | The solver stopped at an almost-optimal point, an active inequality has a vanishing multiplier, a blocking differentiability annotation is declared, or a self-check failed. Prices are returned with the Finding that explains the doubt. |
+| `indeterminate` | The solver stopped at an almost-optimal point, the duals of a network with an [open zone](@ref price-floating-zones) do not satisfy the optimality conditions, an active inequality has a vanishing multiplier, a blocking differentiability annotation is declared, or a self-check failed. Prices are returned with the Finding that explains the doubt. |
 | port `indeterminate` | The port voltage is below `min_port_voltage` times the largest terminal voltage at the bus. |
 | port `indeterminate` | The port joins a [zone without a voltage reference](@ref price-floating-zones) to earth or to another zone. |
 

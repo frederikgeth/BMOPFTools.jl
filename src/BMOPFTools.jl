@@ -3861,7 +3861,11 @@ Result of [`opf_marginal_prices`](@ref).
   times the largest device power. Read a negative surplus as economic only
   when the settlement is complete. Empty for an `:inapplicable` report.
 - `self_checks` — numerical evidence: largest device-row mismatch, largest
-  dual on a grounded terminal, and counts.
+  dual on a grounded terminal, and counts. In a network with a zone without a
+  voltage reference, `"stationarity_residual"` is the largest entry of the
+  gradient of the Lagrangian over the largest entry of the objective gradient;
+  it is `nothing` in any other network and in a model that cannot be
+  differentiated.
 - `decomposition` — `"status"` (`"not_requested"`, `"assessed"`, or
   `"indeterminate"` with a `"reason"`), what was held, the reference energy
   price, and the residuals of the decomposition.
@@ -3924,7 +3928,8 @@ delta, and phase-to-earth connections. A DC port uses the real form
   voltages to earth. A device port below the threshold is not counted in `settlement`.
 - `active_tolerance`, `dual_tolerance` — active-set scan tolerances, as in
   [`opf_differentiability_report`](@ref).
-- `self_check_tolerance` — relative tolerance on the device-row cross-check.
+- `self_check_tolerance` — relative tolerance on the device-row cross-check and
+  on `self_checks["stationarity_residual"]`.
 - `decompose` — also split every price into parts (see below).
 - `decomposition_tolerance` — relative tolerance on the residuals of the
   decomposition.

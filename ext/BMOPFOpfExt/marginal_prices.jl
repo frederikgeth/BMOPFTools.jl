@@ -518,6 +518,20 @@ function _opf_marginal_prices(ctx::OpfContext;
             "The solver reported $(status); the duals are not converged multipliers.";
             detail=Dict{String,Any}("termination_status" => string(status))))
     end
+    # The KCL duals of a floating zone share an open constant, so its KCL rows are
+    # redundant and the solver's own convergence test is not reliable there.
+    stationarity = isempty(floating.zones) ? nothing : _relative_stationarity(model)
+    if stationarity !== nothing && !(stationarity <= self_check_tolerance)
+        push!(reasons, "the duals do not satisfy the optimality conditions")
+        push!(findings, _price_finding(BMOPFTools.WARNING,
+            "W.PRICE.SOLUTION_NOT_CONVERGED",
+            "The solver reported $(status), but the duals do not satisfy the " *
+            "optimality conditions. The network has a zone without a voltage " *
+            "reference, which makes the solver's equations singular.";
+            detail=Dict{String,Any}("termination_status" => string(status),
+                "stationarity_residual" => stationarity,
+                "self_check_tolerance" => Float64(self_check_tolerance))))
+    end
     weak = weak_activity !== nothing ? weak_activity :
         _price_weak_activity(model; active_tolerance, dual_tolerance)
     blocking = [name for (name, record) in ctx.differentiability_annotations
@@ -566,6 +580,7 @@ function _opf_marginal_prices(ctx::OpfContext;
         "n_row_checks" => row_checks,
         "max_row_mismatch" => max_row_mismatch,
         "max_grounded_terminal_dual" => max_grounded_dual,
+        "stationarity_residual" => stationarity,
         "n_weakly_active" => length(weak),
         "n_indeterminate_ports" => count(p -> p.status != :assessed, port_prices),
     )

@@ -17,16 +17,29 @@ const _ZONE_FIXTURES = joinpath(@__DIR__, "data", "profiler_systems")
 const _ZONE_CODE = "I.PRICE.UNREFERENCED_ZONE"
 
 # The engine against the closed form, solved as `_zone_solve` does. The
-# measured difference is 1e-11 in per unit and 3e-9 in SI.
+# measured difference is below 2e-8 in per unit and in SI.
 const ZONE_PRICE_RTOL = 1e-6
-# A price to earth where only a small capacitance fixes the zone, solved in SI:
-# its KCL rows then have coefficients near 1e-7 S beside others of order one,
-# and the measured difference is up to 4e-6.
-const ZONE_WEAK_EARTH_RTOL = 1e-5
+# Prices solved in SI in a zone that is fixed only weakly, by a small capacitance
+# or by loads of nearly equal power. The KCL rows then have coefficients near
+# 1e-7 S beside others of order one, and the prices take up the rounding of the
+# linear solver: over the settings of MUMPS they change by up to 2.8e-4. In per
+# unit they do not, and are held to the tolerances above and below.
+const ZONE_WEAK_SI_RTOL = 1e-3
 
+# Largest relative change of an assessed price over the starts. The measured
+# change is below 1e-6; a dual constant that is not fixed moves the prices to
+# earth by more than 1e-3. It also holds a price to earth that only a small
+# capacitance fixes, solved in per unit, where the measured error is 5e-6.
+const ZONE_START_RTOL = 1e-5
+# The default `self_check_tolerance`; the measured residual is below 1e-12.
+const ZONE_STATIONARITY = 1e-6
 # Volts. The pinned mean voltage is a linear row; at 5000 V, a relative 1e-8 of
 # solver tolerance is 5e-5 V.
 const ZONE_PIN_ATOL = 1e-3
+
+# Ipopt tolerance. Its default of 1e-8 leaves errors of up to 2e-4 in prices
+# solved in SI, where the power rows are in watts.
+const ZONE_SOLVER_TOL = 1e-10
 
 function _zone_net(name)
     net = parse_bmopf(joinpath(_ZONE_FIXTURES, "$name.json"))
@@ -42,6 +55,18 @@ end
 # there, depends on the platform. The row picks one of these points. It adds no
 # current to any KCL row and its multiplier is zero, so the prices to earth stay
 # undefined and all other results keep their values.
+#
+# One complex redundancy remains: the KCL rows of the island sum to zero with the
+# current-coupling rows of its transformer. It leaves the common constant of the
+# duals open, which is what is tested here, and it makes Ipopt's linear system
+# singular. Ipopt regularizes that system only if its factorization reports the
+# singularity, which depends on rounding. Otherwise the constant can grow to 1e9
+# and more, and the differences lose their digits. `perturb_always_cd` applies the
+# regularization at every step. It changes the steps, not the conditions that a
+# solution meets. It chooses one constant among many, so it can hide neither a
+# missing reference nor a price that depends on it: the tests below require those
+# prices to be marked and compare the others with a closed form. It is used for
+# these islands only: where something fixes a zone weakly, it costs accuracy.
 function _zone_pin!(ctx, bus, volts)
     base = BMOPFTools.opf_coordinate_bases(ctx, bus).voltage
     model = BMOPFTools.opf_model(ctx)
@@ -54,15 +79,15 @@ end
 # `shift` moves the start of the island's voltages by a common offset in volts,
 # which changes nothing that the island's equations can see. The voltages of the
 # buses in `pin` are held there, one bus for each island with a free voltage.
-function _zone_solve(net; per_unit=true, shift=0.0, hook=nothing, pin=())
+function _zone_solve(net; per_unit=true, shift=0.0, hook=nothing, pin=(),
+                     options=isempty(pin) ? () : ("perturb_always_cd" => "yes",))
     ctx = build_opf_model(net; per_unit)
     hook === nothing || hook(ctx)
     foreach(bus -> _zone_pin!(ctx, bus, shift), pin)
     model = BMOPFTools.opf_model(ctx)
     JuMP.set_silent(model)
-    # In SI the power rows are in watts, and 1e-10 is below their rounding error:
-    # Ipopt can then stop at an "almost solved" point, which is not assessed.
-    JuMP.set_attribute(model, "tol", per_unit ? 1e-10 : 1e-8)
+    JuMP.set_attribute(model, "tol", ZONE_SOLVER_TOL)
+    foreach(((name, value),) -> JuMP.set_attribute(model, name, value), options)
     for ((bus, _), v) in ctx.vars[:vr]
         bus in ("it0", "it1") || continue
         base = BMOPFTools.opf_coordinate_bases(ctx, bus).voltage
@@ -146,6 +171,58 @@ end
     end
 end
 
+@testset "zone without a voltage reference: convergence" begin
+    ext = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
+    expected = _zone_closed_form()
+    solve(; kwargs...) = _zone_solve(_zone_net("it_delta_island_unreferenced"); kwargs...)
+    unconverged(report) = any(f -> f.code == "W.PRICE.SOLUTION_NOT_CONVERGED", report.findings)
+
+    # The options of the linear solver change its rounding, as another platform
+    # does. With the voltage held and the regularization the result is the same.
+    # With neither, Ipopt can fail, but a price that is assessed is right.
+    settings = [("mumps_pivtol" => pivot, "mumps_scaling" => scaling,
+                 "mumps_permuting_scaling" => 0, "mumps_pivot_order" => order)
+                for pivot in (1e-6, 1e-3, 0.1) for scaling in (0, 77) for order in (4, 7)]
+    regularize = "perturb_always_cd" => "yes"
+    for options in settings, (per_unit, shift) in ((true, 30.0), (false, 30.0))
+        report = opf_marginal_prices(
+            solve(; per_unit, shift, pin=("it1",), options=(regularize, options...));
+            ports=_ZONE_PORTS)
+        @test report.status == :assessed
+        @test report.self_checks["stationarity_residual"] < ZONE_STATIONARITY
+        @test _zone_probe(report, "it1:a-b").active_price ≈
+              expected.active rtol=ZONE_PRICE_RTOL
+    end
+    for options in settings, extra in ((), (regularize,))
+        report = opf_marginal_prices(solve(; options=(extra..., options...)); ports=_ZONE_PORTS)
+        report.status == :assessed || continue
+        @test _zone_probe(report, "it1:a-b").active_price ≈
+              expected.active rtol=ZONE_START_RTOL
+    end
+
+    # The duals of an unfinished solve do not pass. The tolerance is the caller's.
+    stopped = solve(; pin=("it1",), options=("max_iter" => 2,))
+    @test JuMP.termination_status(BMOPFTools.opf_model(stopped)) == JuMP.MOI.ITERATION_LIMIT
+    @test ext._relative_stationarity(BMOPFTools.opf_model(stopped)) > ZONE_STATIONARITY
+    solved = solve(; pin=("it1",))
+    report = opf_marginal_prices(solved; self_check_tolerance=1e-30)
+    @test report.status == :indeterminate && unconverged(report)
+    @test occursin("optimality conditions", report.reason)
+    @test !unconverged(opf_marginal_prices(solved))
+
+    # A maximization has the opposite sign of duals.
+    function maximize!(ctx)
+        model = BMOPFTools.opf_model(ctx)
+        JuMP.@objective(model, Max, -JuMP.objective_function(model))
+    end
+    @test ext._relative_stationarity(BMOPFTools.opf_model(
+        solve(; pin=("it1",), hook=maximize!))) < ZONE_STATIONARITY
+
+    # A network without such a zone is not checked.
+    report = opf_marginal_prices(_zone_solve(_zone_net("it_delta_island_capacitive")))
+    @test report.self_checks["stationarity_residual"] === nothing
+end
+
 @testset "zone without a voltage reference: referenced zones stay assessed" begin
     expected = _zone_closed_form()
     # Line capacitance to earth. The network and the load are symmetric under a
@@ -162,7 +239,7 @@ end
         @test _zone_probe(report, "it1:a-b").active_price ≈
               expected.active rtol=ZONE_PRICE_RTOL
         @test _zone_probe(report, "it1:a-earth").active_price ≈
-              expected.active rtol=(per_unit ? ZONE_PRICE_RTOL : ZONE_WEAK_EARTH_RTOL)
+              expected.active rtol=(per_unit ? ZONE_START_RTOL : ZONE_WEAK_SI_RTOL)
     end
 
     # One corner earthed: the b-earth port is then the b-a pair.
@@ -322,29 +399,33 @@ end
 # Every port that a report marks `:assessed` is compared over four starts, three
 # in per unit and one in SI.
 
-# Largest relative change of an assessed price over the starts. The measured
-# change is below 1e-6; a dual constant that is not fixed moves the prices to
-# earth by more than 1e-3.
-const ZONE_START_RTOL = 1e-5
-
 # Unequal constant powers can balance at two voltages to earth, each a local
 # solution with its own objective and its own prices. `solution_port` then names
 # a probe whose voltage tells them apart, and starts are compared if they agree
-# there to 1 V. Two solutions leave at least one pair among four starts.
-function _zone_invariant(net, ports; solution_port=nothing)
-    reports = [opf_marginal_prices(_zone_solve(net; per_unit, shift); ports)
-               for (per_unit, shift) in ((true, 0.0), (true, 30.0), (true, -50.0), (false, 30.0))]
+# there to 1 V. Two solutions leave at least one pair among three starts.
+#
+# Ipopt can fail from one of the starts, because a zone that stays open makes the
+# model singular. Its report then says so, and is not compared. Starts in per unit
+# are compared with each other, and each start in SI with those in per unit.
+function _zone_invariant(net, ports; solution_port=nothing, pin=())
+    solved(per_unit, shifts) = filter!(report -> report.status == :assessed,
+        [opf_marginal_prices(_zone_solve(net; per_unit, shift, pin); ports) for shift in shifts])
+    reports = solved(true, (0.0, 30.0, -50.0, 60.0, -20.0))
+    @test length(reports) >= 3
+    in_si = solved(false, (30.0, -50.0))
     key(p) = (p.component_type, p.component_id, p.coil)
     same_solution(r, q) = solution_port === nothing ||
         abs(_zone_probe(r, solution_port).voltage - _zone_probe(q, solution_port).voltage) < 1
-    pairs = [(r, q) for (i, r) in enumerate(reports) for q in reports[i+1:end]
-             if same_solution(r, q)]
+    pairs = [(r, q, ZONE_START_RTOL) for (i, r) in enumerate(reports)
+             for q in reports[i+1:end] if same_solution(r, q)]
     @test !isempty(pairs)
-    for (r, q) in pairs, port in r.port_prices
+    append!(pairs, [(r, q, ZONE_WEAK_SI_RTOL) for r in reports for q in in_si
+                    if same_solution(r, q)])
+    for (r, q, rtol) in pairs, port in r.port_prices
         twin = only(filter(p -> key(p) == key(port), q.port_prices))
         @test twin.status == port.status
         port.status == :assessed == twin.status || continue
-        atol = ZONE_START_RTOL * abs(port.active_price)
+        atol = rtol * abs(port.active_price)
         @test twin.active_price ≈ port.active_price atol=atol
         @test twin.reactive_price ≈ port.reactive_price atol=atol
     end
@@ -369,7 +450,7 @@ end
 # inject. A solver can also run to a point where a coil has a huge voltage and
 # almost no current. The limits do not bind at the solutions used here. Loads
 # that leave a zone open are solved without them: the model is then singular, and
-# the barrier terms of the limits disturb prices solved in SI by up to 6e-4.
+# the barrier terms of the limits disturb the prices.
 function _zone_bounded!(net, limit; to="v_max")
     for id in ("it0", "it1")
         to == "v_max" || "n" in net["bus"][id]["terminal_names"] || continue
@@ -451,12 +532,17 @@ _zone_load(map, configuration, p; model="constant_power") = Dict{String,Any}(
         end
         # Without the generator the model has no solution. Whether Ipopt still
         # reports one, with a voltage to earth far off, depends on the platform.
-        # If it does, the ports to earth must not be priced.
+        # If it does, the ports to earth must not be priced; if not, there is no
+        # report to judge.
         delete!(net, "generator")
         foreach(bus -> delete!(bus, "v_max"), (net["bus"]["it0"], net["bus"]["it1"]))
         report = opf_marginal_prices(_zone_solve(net; shift=30.0); ports=_ZONE_PORTS)
-        @test all(p -> p.terminal_to !== nothing || p.status == :indeterminate,
-            report.port_prices)
+        if isempty(report.port_prices)
+            @test report.status == :inapplicable
+        else
+            @test all(p -> p.terminal_to !== nothing || p.status == :indeterminate,
+                report.port_prices)
+        end
     end
 
     # The same rule fixes a neutral that is not earthed to the phases, or not.
@@ -466,7 +552,7 @@ _zone_load(map, configuration, p; model="constant_power") = Dict{String,Any}(
         net["load"]["star"] = _zone_load(["a", "b", "c", "n"], "WYE", p)
         fixed && _zone_bounded!(net, 400.0; to="vpn_max")
         report = _zone_invariant(net, [("it1", "a", "n"); _ZONE_PORTS];
-            solution_port=allequal(p) ? nothing : "it1:a-n")
+            solution_port=allequal(p) ? nothing : "it1:a-n", pin=("it1",))
         coils = filter(p -> p.component_id == "star", report.port_prices)
         for port in [coils; _zone_probe(report, "it1:a-n")]
             @test (port.status == :assessed) == fixed
@@ -514,7 +600,7 @@ end
         return copied
     end
     function marks(net)
-        report = opf_marginal_prices(_zone_solve(net); ports=[("it1", "a", "n"); _ZONE_PORTS])
+        report = opf_marginal_prices(_zone_solve(net; pin=("it1",)); ports=[("it1", "a", "n"); _ZONE_PORTS])
         return (sort!(collect(keys(report.indeterminate_node_duals))),
             [f.detail["terminals"] for f in _zone_findings(report)],
             sort!([(p.component_type, p.coil, p.terminal_from, something(p.terminal_to, ""),
@@ -608,7 +694,7 @@ end
         "p_min" => [-1000.0], "p_max" => [1000.0],
         "q_min" => [-1000.0], "q_max" => [1000.0], "cost" => [0.5]))
     optimizer = optimizer_with_attributes(Ipopt.Optimizer,
-        "print_level" => 0, "tol" => 1e-10)
+        "print_level" => 0, "tol" => ZONE_SOLVER_TOL, "perturb_always_cd" => "yes")
     # The unit is dearer than the source and, alone, has no return path.
     single = solve_opf(net; optimizer, marginal_prices=true,
         model_hook! = ctx -> _zone_pin!(ctx, "it1", 0.0))
