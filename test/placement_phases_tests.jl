@@ -44,10 +44,13 @@ _pp_ibr(net; kw...) = add_ibrs(net; recipe = IBRRecipe(; s_fraction = 1.0,
 
 # Both recipes at `svc`: one unit, same terminals, `total` split equally over
 # the coils.
-function _pp_expect(net, tm, configuration, topology, total; kw...)
+# `options(kind)` gives recipe keywords per kind of unit.
+_pp_expect(net, tm, configuration, topology, total; kw...) =
+    _pp_expect(_ -> kw, net, tm, configuration, topology, total)
+function _pp_expect(options::Function, net, tm, configuration, topology, total)
     n = configuration == "SINGLE_PHASE" ? 1 : 3
-    generators = _pp_gen(net; kw...)[1]["generator"]
-    ibrs = _pp_ibr(net; kw...)[1]["ibr"]
+    generators = _pp_gen(net; options(:generator)...)[1]["generator"]
+    ibrs = _pp_ibr(net; options(:ibr)...)[1]["ibr"]
     @test collect(keys(generators)) == ["der_svc"]
     @test collect(keys(ibrs)) == ["pv_svc"]
     g, i = generators["der_svc"], ibrs["pv_svc"]
@@ -225,6 +228,62 @@ end
     four = _pp_net((_pp_load([p, "n"], [1e3]) for p in ("a", "b", "c", "d"))...; terminals = ["a", "b", "c", "d", "n"])
     @test only(f for f in _pp_gen(four)[2].findings_after if f.code == "W.DER.LOAD_CONNECTION").detail["buses"] ==
           Dict("svc" => "more_than_three_phases")
+end
+
+@testset "An undeclared neutral is not a phase" begin
+    # No `terminal_conventions` and no conventional name: "4" is the neutral.
+    function net4(loads...; terminals = ["1", "2", "3", "4"], grounded = "svc")
+        net = _pp_net(loads...; terminals)
+        net["bus"]["src"]["terminal_names"] = ["1", "2", "3", "4"]
+        net["voltage_source"]["s"]["terminal_map"] = ["1", "2", "3"]
+        delete!(net["bus"]["src"], "perfectly_grounded_terminals")
+        grounded === nothing || (net["bus"][grounded]["perfectly_grounded_terminals"] = ["4"])
+        net
+    end
+    function skipped(net; kw...)
+        for (place, family) in ((_pp_gen, "generator"), (_pp_ibr, "ibr"))
+            @test isempty(place(net; kw...)[1][family])
+        end
+        only(only(f for f in _pp_ibr(net; kw...)[2].findings_after if f.code == "W.IBR.LOAD_CONNECTION").detail["buses"]).second
+    end
+    uneven = (_pp_load(["1", "4"], [3e3]), _pp_load(["2", "4"], [5e3]))
+    # Earthed at the bus, earthed at the source only, or where all loads return.
+    for grounded in ("svc", "src", nothing), terminals in (["1", "2", "3", "4"], ["4", "3", "2", "1"], ["2", "4", "1", "3"])
+        _pp_expect(net4(uneven...; terminals, grounded), ["2", "4"], "SINGLE_PHASE", "SINGLE_PHASE", 8e3)
+    end
+    # A coil listed neutral first, and a bus with two phases.
+    _pp_expect(net4(_pp_load(["4", "1"], [3e3]), uneven[2]), ["2", "4"], "SINGLE_PHASE", "SINGLE_PHASE", 8e3)
+    _pp_expect(net4(uneven...; terminals = ["1", "2", "4"]), ["2", "4"], "SINGLE_PHASE", "SINGLE_PHASE", 8e3)
+    # Phase-to-phase and phase-to-neutral: 3 kW on 1, 3 + 1 kW on 2.
+    _pp_expect(net4(_pp_load(["1", "2"], [6e3]), _pp_load(["2", "4"], [1e3])), ["2", "4"], "SINGLE_PHASE", "SINGLE_PHASE", 7e3)
+    # A delta load leaves the neutral out.
+    for grounded in ("svc", nothing)
+        _pp_expect(net4(_pp_load(["1", "2", "3"], fill(1e3, 3); cfg = "DELTA"); grounded), ["1", "2", "3"], "DELTA", "THREE_LEG", 3e3)
+    end
+
+    # The solver takes "4" for a phase of a four-wire unit, so none is placed;
+    # with the roles declared it is.
+    three = net4(uneven..., _pp_load(["3", "4"], [1e3]))
+    @test skipped(three) == "undeclared_neutral '4'"
+    _pp_expect(three, ["1", "2", "3"], "DELTA", "THREE_LEG", 9e3) do kind
+        kind === :generator ? (; configuration = "DELTA") : (; inverter_topology = :THREE_LEG)
+    end
+    declared = deepcopy(three)
+    declared["terminal_conventions"] = Dict{String,Any}("phase" => ["1", "2", "3"], "neutral" => ["4"], "earth" => String[])
+    _pp_expect(declared, ["1", "2", "3", "4"], "WYE", "FOUR_LEG", 9e3)
+
+    # On three terminals an earthed one may be the corner of a delta. Declared
+    # as a phase it is one.
+    corner = net4(_pp_load(["1", "2"], [1e3]), _pp_load(["2", "4"], [1e3]), _pp_load(["4", "1"], [1e3]); terminals = ["1", "2", "4"])
+    @test skipped(corner) == "undeclared_earthed_terminal '4'"
+    corner["terminal_conventions"] = Dict{String,Any}("phase" => ["1", "2", "3", "4"], "neutral" => String[], "earth" => String[])
+    _pp_expect(corner, ["1", "2", "4"], "DELTA", "THREE_LEG", 3e3)
+    # Nothing tells which of four terminals is the return.
+    @test skipped(net4(_pp_load(["1", "2"], [1e3]), _pp_load(["3", "4"], [1e3]); grounded = nothing)) == "undeclared_terminal_roles"
+    # An earthed terminal beside a named neutral is not a phase either.
+    both = _pp_net(_pp_load(["a", "n"], [5e3]), _pp_load(["b", "g"], [3e3]); terminals = ["a", "b", "c", "g", "n"])
+    both["bus"]["svc"]["perfectly_grounded_terminals"] = ["g"]
+    _pp_expect(both, ["a", "n"], "SINGLE_PHASE", "SINGLE_PHASE", 8e3)
 end
 
 @testset "Recipe configuration is fitted to the loaded phases" begin

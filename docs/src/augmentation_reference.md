@@ -591,8 +591,9 @@ bus. The unit follows the service and not one of the loads, so load IDs and the
 way demand is divided among load records do not matter.
 
 Each load entry is first placed on the phase terminals of the bus. The
-terminal roles are those of [`terminal_conventions`](conventions.md): without a
-declaration, only `n` and `n_ref` are read as neutral. An entry between a phase
+terminal roles are those of [`terminal_conventions`](conventions.md). Without a
+declaration, `n` and `n_ref` are read as neutral, and
+[other labels](#Undeclared-neutral-labels) by their earthing. An entry between a phase
 and the neutral or earth goes to that phase. An entry between two phases, such
 as one side of a delta load, is split equally between them. The bus total is the
 sum of all entries. It sets the local load, the share of the transformer rating,
@@ -614,9 +615,9 @@ load connects to counts.
 
 A single-phase unit from a phase returns where the loads do: on the neutral, or
 on an earth terminal in a single-wire earth-return (SWER) network. Where loads
-return to earth without naming a terminal, a solidly earthed neutral of the bus is used if there
-is one. Otherwise a generator also returns to earth without a terminal, as a
-`WYE` unit when it is three-phase. An IBR has no such connection: a three-phase
+return to earth without naming a terminal, a solidly earthed neutral of the bus
+is used if there is one. Otherwise a generator also returns to earth without a
+terminal, as a `WYE` unit when it is three-phase. An IBR has no such connection: a three-phase
 IBR is then `THREE_LEG`, and a single-phase IBR is not placed.
 
 A `configuration` or `inverter_topology` set in the recipe is kept, and the
@@ -630,6 +631,26 @@ have, when more than three phases carry load, or when the recipe's configuration
 does not fit. `W.DER.LOAD_CONNECTION` and `W.IBR.LOAD_CONNECTION` give the
 reason, and an explicit `bus_ids` request for such a bus is an `ArgumentError`.
 The load of that bus still counts in the downstream load of its transformer.
+
+#### Undeclared neutral labels
+
+A label such as `4` has no role unless the case declares it. Placement does not
+count such a terminal as a loaded phase when it is solidly earthed, at this bus
+or under the same label at another one:
+
+- It is the return if the bus has more than three terminals besides a named
+  neutral or earth, or if every load connects to it.
+- Otherwise the bus gets no unit. On three terminals, an earthed one can be the
+  neutral of two phases or the earthed corner of a delta.
+
+At a bus with more than three such terminals, none of them earthed, the return is
+the terminal that every load names last. If there is none, and the loads are
+neither on one pair of terminals nor a three-phase delta, the bus gets no unit.
+
+No `WYE` or `FOUR_LEG` unit connects to an undeclared neutral, because the solver
+reads the label as a fourth phase. A bus that needs one is left out. Each of these
+cases is listed in the `LOAD_CONNECTION` Findings and is resolved by adding
+`terminal_conventions`.
 
 ### Feeding transformer of a bus
 

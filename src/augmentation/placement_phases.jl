@@ -10,6 +10,10 @@
 # of the bus total. It leaves out a phase that holds only a trace of demand.
 const _PLACEMENT_PHASE_SHARE = 1e-3
 
+# Loads on two phases that differ by less than this share are equal. It only has
+# to exceed the rounding of a sum over the loads of one bus (about 1e-16 each).
+const _PLACEMENT_TIE_RTOL = 1e-9
+
 const _PlacementCoil = @NamedTuple{load::String, phases::Vector{String},
                                    ret::Union{String,Nothing}, p::Float64, q::Float64}
 
@@ -21,8 +25,10 @@ Every load at one bus, as DER and IBR placement reads it.
 `p_total` and `q_total` sum all entries of `p_nom` and `q_nom`. `coils` places
 them on the bus: one phase and its return `ret` (`nothing` for earth), or two
 phases and no return. `phases`, `neutrals` and `earths` are the bus terminals by
-role, in `terminal_names` order. `issues` says, per load, why it could not be
-placed on the terminals; such a load still counts in the totals. `mixed` is
+role, in `terminal_names` order. `undeclared` is a return terminal that the case
+does not declare and `_undeclared_return` found, or `nothing`. `issues` says, per load (or `""` for the bus),
+why it could not be placed on the terminals; such a load still counts in the
+totals. `mixed` is
 true when the loads differ in configuration or terminals.
 """
 struct _BusLoad
@@ -33,6 +39,7 @@ struct _BusLoad
     phases::Vector{String}
     neutrals::Vector{String}
     earths::Vector{String}
+    undeclared::Union{String,Nothing}
     issues::Vector{Tuple{String,String}}
     mixed::Bool
 end
@@ -80,6 +87,50 @@ function _placement_coils(id, l, terminals, returns, solid)
     isempty(coils) ? "no_phase_terminal" : coils
 end
 
+# Terminals that the case earths solidly at bus `b`.
+function _placement_grounded(b)
+    grounded = b isa AbstractDict ? get(b, "perfectly_grounded_terminals", nothing) : nothing
+    grounded isa AbstractVector ? String[string(t) for t in grounded] : String[]
+end
+
+# The return conductor among `phases`, the terminals of a bus that no role or
+# name identifies as a return: `(terminal, issue)`, each possibly `nothing`.
+# `unknown` are those without a declared role. A label like "4" would otherwise
+# count as a loaded phase.
+#
+# An earthed terminal (here, or under the same label at another bus) is the
+# return if the bus has more terminals than three phases need, or if every load
+# connects to it. Otherwise it may also be the earthed corner of a delta, which
+# only a declaration settles. Without an earthed terminal, more than three
+# terminals mean that one is a return: the one where every load returns.
+function _undeclared_return(members, loads, phases, unknown, returns, here, elsewhere)
+    maps = Tuple{String,Vector{String}}[]
+    for id in members
+        tm = get(loads[id], "terminal_map", nothing)
+        _index_strings(tm) && push!(maps, (uppercase(string(get(loads[id], "configuration", "WYE"))), String.(tm)))
+    end
+    used = Set(t for (_, tm) in maps for t in tm)
+    pairs(extra) = [c for (cfg, tm) in maps for c in something(_placement_pairs(cfg, tm, [returns; extra]), ())]
+    earthed = [t for t in unknown if t in here]
+    isempty(earthed) && (earthed = [t for t in unknown if t in elsewhere])
+    if !isempty(earthed)
+        if length(earthed) == 1
+            t = only(earthed)
+            (length(phases) > 3 || all(c -> t in c, pairs([t]))) && return (t, nothing)
+        end
+        k = findfirst(in(used), earthed)
+        return (nothing, k === nothing ? nothing : "undeclared_earthed_terminal '$(earthed[k])'")
+    end
+    # Loads that share one pair need no roles: the unit goes across that pair.
+    coils = pairs(String[])
+    if length(phases) <= 3 || !isempty(returns) || length(unique(Set.(coils))) < 2 ||
+       (length(used) <= 3 && any(((cfg, tm),) -> cfg == "DELTA" && length(tm) == 3, maps))
+        return (nothing, nothing)
+    end
+    t = last(first(coils))
+    t in unknown && all(c -> last(c) == t, coils) ? (t, nothing) : (nothing, "undeclared_terminal_roles")
+end
+
 # Every load bus with its `_BusLoad`.
 function _collect_load_aggregates(net)::Dict{String,_BusLoad}
     ids = Dict{String,Vector{String}}()
@@ -93,6 +144,7 @@ function _collect_load_aggregates(net)::Dict{String,_BusLoad}
     roles = _index_roles(net)
     neutral_labels = roles === nothing ? Set{String}() : roles.neutral
     earth_labels = roles === nothing ? Set{String}() : roles.earth
+    earthed_labels = Set(t for b in values(get(net, "bus", Dict())) for t in _placement_grounded(b))
     out = Dict{String,_BusLoad}()
     for (bus, members) in ids
         b = get(get(net, "bus", Dict()), bus, nothing)
@@ -101,12 +153,24 @@ function _collect_load_aggregates(net)::Dict{String,_BusLoad}
         own = b isa Dict{String,Any} && !isempty(terminals) ? _neutral_terminal(b) : nothing
         neutrals = [t for t in terminals if t == own || t in neutral_labels]
         earths = [t for t in terminals if t in earth_labels && !(t in neutrals)]
-        grounded = b isa AbstractDict ? get(b, "perfectly_grounded_terminals", String[]) : String[]
-        k = grounded isa AbstractVector ? findfirst(in(grounded), neutrals) : nothing
+        grounded = _placement_grounded(b)
+        phases = [t for t in terminals if !(t in neutrals) && !(t in earths)]
+        issues = Tuple{String,String}[]
+        undeclared = nothing
+        unknown = roles === nothing || roles.inferred ? phases : filter(!in(roles.phase), phases)
+        if !isempty(unknown)
+            undeclared, issue = _undeclared_return(members, loads, phases, unknown,
+                                                   vcat(neutrals, earths), grounded, earthed_labels)
+            issue === nothing || push!(issues, ("", issue))
+            if undeclared !== nothing
+                filter!(!=(undeclared), phases)
+                push!(isempty(neutrals) ? neutrals : earths, undeclared)
+            end
+        end
+        k = findfirst(in(grounded), neutrals)
         solid = k === nothing ? nothing : neutrals[k]
 
         coils = _PlacementCoil[]
-        issues = Tuple{String,String}[]
         connections = Set{Tuple{String,Vector{String}}}()
         ps = Float64[]; qs = Float64[]
         for id in members
@@ -123,8 +187,7 @@ function _collect_load_aggregates(net)::Dict{String,_BusLoad}
         end
         # Added in order of value, so that the load IDs do not affect rounding.
         out[bus] = _BusLoad(members, sum(sort!(ps)), sum(sort!(qs)), coils,
-                            [t for t in terminals if !(t in neutrals) && !(t in earths)],
-                            neutrals, earths, issues, length(connections) > 1)
+                            phases, neutrals, earths, undeclared, issues, length(connections) > 1)
     end
     out
 end
@@ -149,11 +212,11 @@ end
 # differ only by rounding are a tie, or the order of summation would decide.
 function _heaviest_phase(phases, s)
     top = maximum(t -> s[t], phases)
-    phases[findfirst(t -> isapprox(s[t], top; rtol = 1e-9), phases)]
+    phases[findfirst(t -> isapprox(s[t], top; rtol = _PLACEMENT_TIE_RTOL), phases)]
 end
 
 """
-    _placement_connection(agg, bus, kind; forced, split_phase) -> NamedTuple or String
+    _placement_connection(agg, kind; forced, split_phase) -> NamedTuple or String
 
 Terminals, configuration (or topology) and number of equal power entries of the
 unit at a bus, with the reason `why`; or a String saying why no unit fits.
@@ -168,9 +231,12 @@ unit at a bus, with the reason `why`; or a String saying why no unit fits.
 A single-phase unit returns where the loads return. `kind` is `:generator` or
 `:ibr`, `forced` a configuration or topology that the recipe sets, or `nothing`,
 and `split_phase()` says whether a center-tapped transformer feeds the bus.
+The solver reads a neutral that the case does not declare as a phase, so no
+`WYE` or `FOUR_LEG` unit connects to one.
 """
 function _placement_connection(agg::_BusLoad, kind::Symbol; forced = nothing, split_phase = () -> false)
-    isempty(agg.issues) || return join(("$reason (load '$id')" for (id, reason) in agg.issues), ", ")
+    isempty(agg.issues) || return join(
+        (isempty(id) ? reason : "$reason (load '$id')" for (id, reason) in agg.issues), ", ")
     s = _phase_totals(agg).s
     total = sum(values(s))
     loaded = [t for t in agg.phases if s[t] > _PLACEMENT_PHASE_SHARE * total]
@@ -192,6 +258,7 @@ function _placement_connection(agg::_BusLoad, kind::Symbol; forced = nothing, sp
             return (; terminal_map = loaded, configuration = delta, n = 3,
                     why = "three phases carry load, high-leg delta service")
         elseif forced != delta && n !== nothing
+            n == agg.undeclared && return "undeclared_neutral '$n'"
             return (; terminal_map = [loaded; n], configuration = star, n = 3,
                     why = "three phases carry load, neutral '$n'")
         elseif forced == star && kind === :ibr
@@ -231,6 +298,8 @@ function _placement_connection(agg::_BusLoad, kind::Symbol; forced = nothing, sp
     ranked = [agg.neutrals; agg.earths]
     k = findfirst(t -> haskey(returns, t), ranked)
     k === nothing && kind === :ibr && return "no_return_terminal"
+    forced == star && k !== nothing && ranked[k] == agg.undeclared &&
+        return "undeclared_neutral '$(ranked[k])'"
     tm = k === nothing ? [phase] : [phase, ranked[k]]
     why = length(loaded) == 1 ? "one phase carries load" :
           "'$phase' is the most heavily loaded of $(length(loaded)) phases"
@@ -278,7 +347,8 @@ function _placement_connections(net, selected, loads, recipe, findings, family)
         recipe.bus_ids === nothing ||
             throw(ArgumentError("no unit fits the loads at explicit bus_ids: $list"))
         push!(findings, Finding(WARNING, "W.$family.LOAD_CONNECTION", :augmentation, :bus, nothing,
-            "No unit placed at $(length(skipped)) bus(es) whose loads do not give it a connection: $list.",
+            "No unit placed at $(length(skipped)) bus(es) whose loads do not give it a connection: $list. " *
+            "Where terminal roles are undeclared, add terminal_conventions.",
             Dict{String,Any}("buses" => skipped)))
     end
     mixed = sort!([b for b in keys(connections) if loads[b].mixed])

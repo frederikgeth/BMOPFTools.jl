@@ -3925,7 +3925,7 @@
       "namespace": "DER",
       "catalogue_section": "DER",
       "section_title": "distributed-energy-resource augmentation",
-      "meaning": "One or more candidate buses got no generator because their loads do not give it a connection: a load names a terminal the bus does not have or has the wrong number of powers, more than three phases carry load, or the recipe's configuration does not fit the loaded phases. `buses` gives the reason per bus.",
+      "meaning": "One or more candidate buses got no generator because their loads do not give it a connection: a load names a terminal the bus does not have or has the wrong number of powers, more than three phases carry load, the neutral is not declared and cannot be used, or the recipe's configuration does not fit the loaded phases. `buses` gives the reason per bus.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3975,7 +3975,7 @@
       "namespace": "IBR",
       "catalogue_section": "IBR",
       "section_title": "inverter-based-resource augmentation",
-      "meaning": "One or more candidate buses got no IBR because their loads do not give it a connection: a load names a terminal the bus does not have or has the wrong number of powers, more than three phases carry load, or the recipe's configuration does not fit the loaded phases. `buses` gives the reason per bus.",
+      "meaning": "One or more candidate buses got no IBR because their loads do not give it a connection: a load names a terminal the bus does not have or has the wrong number of powers, more than three phases carry load, the neutral is not declared and cannot be used, or the recipe's configuration does not fit the loaded phases. `buses` gives the reason per bus.",
       "contract_id": null,
       "knowledge_ids": []
     },
