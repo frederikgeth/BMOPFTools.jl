@@ -206,6 +206,8 @@ const _UNASSESSED_ROW_TEXT = Dict(
         "the result records devices of a custom formulation (custom_injection) without the " *
         "terminals they connect to or their currents",
     "undeclared_terminal" => "an element connects to a terminal its bus does not declare",
+    "unpaired_switch_conductor" => "the switch names a conductor on one side only",
+    "unmatched_load_setpoint" => "the load has more setpoint entries than coils",
     "line_primitive_unavailable" =>
         "the case gives the line no admittance (no usable impedance, or an ideal conductor), so " *
         "the voltages do not determine its current",

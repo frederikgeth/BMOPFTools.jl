@@ -488,7 +488,12 @@ function _nodal_balance_residuals(net, result, findings, tol, xfmr_units)
         bfr = string(get(sw, "bus_from", "")); bto = string(get(sw, "bus_to", ""))
         tmf = string.(get(sw, "terminal_map_from", String[])); tmt = string.(get(sw, "terminal_map_to", String[]))
         rec = _record(switch_res, string(sid))
-        for k in 1:min(length(tmf), length(tmt))
+        # A conductor named on one side only has no equation here or in the
+        # other switch checks.
+        paired = min(length(tmf), length(tmt))
+        foreach(t -> block!((bfr, t), "unpaired_switch_conductor"), tmf[paired+1:end])
+        foreach(t -> block!((bto, t), "unpaired_switch_conductor"), tmt[paired+1:end])
+        for k in 1:paired
             current = _resid_complex(_record(rec, tmf[k]), "cr", "ci")
             if isfinite(current)
                 add!((bfr, tmf[k]), -current); add!((bto, tmt[k]), current)

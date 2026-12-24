@@ -1916,7 +1916,6 @@ function solution_check(net::Dict{String,Any},
         ph_res = get(get(result, "load", Dict()), lid, nothing)
         unassessed_load(reason, coil="") = skip("load_setpoints_and_models", reason,
             "load '$lid'" * (isempty(coil) ? "" : " coil '$coil'"))
-        ph_res isa Dict || (unassessed_load("missing_device_current_or_power"); continue)
         bus = get(load, "bus", "")
         tm  = Vector{String}(get(load, "terminal_map", String[]))
         cfg = get(load, "configuration", "WYE")
@@ -1930,6 +1929,9 @@ function solution_check(net::Dict{String,Any},
         n_pos_idx = two_terminal ? (cfg == "SINGLE_PHASE" ? 2 : nothing) :
                     cfg == "DELTA" ? nothing : _neutral_pos(tm, device_labels)
         t_n       = n_pos_idx !== nothing ? tm[n_pos_idx] : nothing
+        # Setpoint entries no coil of the load reads.
+        max(length(p_nom), length(q_nom)) > length(ph_pos) && unassessed_load("unmatched_load_setpoint")
+        ph_res isa Dict || (unassessed_load("missing_device_current_or_power"); continue)
 
         for (idx, ph) in enumerate(ph_pos)
             t_ph = tm[ph]

@@ -797,11 +797,13 @@ detail of one `W.SOL.CHECK_UNASSESSED`. Any entry keeps the verdict from being
 | `evaluation_error` | any equation check | Evaluating the check raised an exception; `error` holds its text. The number of rows is unknown, so the check counts as one |
 | `custom_injection_current_not_reported` | `terminal_kcl` | `custom_injection` gives the total power of a custom formulation's devices, not their terminals or currents, so no terminal balance is complete |
 | `undeclared_terminal` | `terminal_kcl` | A device, switch, shunt, capacitor or source connects to a terminal its bus does not declare |
+| `unpaired_switch_conductor` | `terminal_kcl` | A switch names a conductor on one side only |
 | `line_primitive_unavailable` | `line_end_currents` | The line has no usable impedance, or a conductor of exactly zero impedance, so the voltages do not determine its current |
 | `transformer_needs_ideal_coupling` | `terminal_kcl`, `transformer_winding_currents` | The leakage impedance is zero or too small to determine a winding current |
 | `transformer_record_unreadable` | `terminal_kcl`, `transformer_winding_currents`, `ideal_connections` | The winding equations cannot be read from the case |
 | `unsupported_device_geometry` | `terminal_kcl`, `device_power` | The checker does not know the device's connection |
 | `missing_voltage`, `missing_device_current`, `missing_device_current_or_power`, `missing_line_current`, `missing_switch_current`, `missing_earth_current`, `missing_winding_current`, `missing_transformer_tap`, `invalid_transformer_tap`, `missing_dc_port_current` | the check that reads it | The result lacks the value, or reports one that cannot be read |
+| `unmatched_load_setpoint` | `load_setpoints_and_models` | The load has more setpoint entries than coils |
 | `missing_load_nominal_voltage`, `load_model_not_evaluated` | `load_setpoints_and_models` | The voltage-dependent load has no `v_nom`, or its model is unknown or undefined at the reported voltage |
 | `invalid_power_factor`, `unresolved_control_profile` | `load_setpoints_and_models` | The IBR's constant power factor is invalid, or its control profile does not exist |
 | `volt_watt_cap_unavailable`, `invalid_minimum_power_factor` | `declared_bounds_and_ratings` | The declared limit cannot be evaluated |

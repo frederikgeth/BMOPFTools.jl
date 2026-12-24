@@ -75,6 +75,13 @@ function _uar_witnesses()
             "terminal_map_from" => ["1"], "terminal_map_to" => ["x"], "open_switch" => true))
         result["switch"] = Dict{String,Any}("s" => Dict{String,Any}("1" => Dict{String,Any}("cr" => 0.0, "ci" => 0.0)))
     end
+    witness!("switch conductor named on one side", "unpaired_switch_conductor", ["terminal_kcl"];
+             switch=true) do net, result
+        push!(net["switch"]["s1"]["terminal_map_to"], "n")
+    end
+    witness!("setpoint entry without a coil", "unmatched_load_setpoint", ["load_setpoints_and_models"]) do net, result
+        push!(net["load"]["ld"]["p_nom"], 5e3)
+    end
     witness!("unknown load model", "load_model_not_evaluated", ["load_setpoints_and_models"]) do net, result
         merge!(net["load"]["ld"], Dict{String,Any}("model" => "tabulated", "v_nom" => [V]))
     end
