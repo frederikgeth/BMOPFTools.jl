@@ -195,6 +195,25 @@ _uar_findings(report) = filter(f -> f.code == "W.SOL.CHECK_UNASSESSED", report.f
         @test sr_check(report, "objective_value")["outcome"] == "indeterminate"
     end
 
+    @testset "a reported objective that is not a number" begin
+        net = sr_net(); result = sr_result(net)
+        result["objective"] = "unknown"
+        report = profile_solution(net, result)
+        @test _uar_status(report) == "indeterminate"
+        @test only(_uar_findings(report)).detail["reason"] == "unreadable_objective"
+        @test sr_check(report, "objective_value")["outcome"] == "indeterminate"
+    end
+
+    @testset "a power balance with a term that is not a number" begin
+        # The value itself fails the result; the balance is named as unassessed.
+        net = sr_net(); result = sr_result(net)
+        result["losses"]["p_loss"] = NaN
+        report = profile_solution(net, result)
+        @test _uar_status(report) == "failed"
+        @test only(_uar_findings(report)).detail["reason"] == "undefined_power_balance"
+        @test sr_check(report, "aggregate_power_balance")["outcome"] == "indeterminate"
+    end
+
     @testset "a converter without a reported DC port current" begin
         findings = Finding[]; skipped = Tuple{String,String,String}[]
         net = Dict{String,Any}("dc_bus" => Dict{String,Any}("d" => Dict{String,Any}("terminal_names" => ["p", "m"])),
