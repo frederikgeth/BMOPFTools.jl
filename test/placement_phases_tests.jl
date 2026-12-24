@@ -42,11 +42,15 @@ _pp_gen(net; kw...) = add_generators(net; recipe = GeneratorRecipe(; der_p_fract
 _pp_ibr(net; kw...) = add_ibrs(net; recipe = IBRRecipe(; s_fraction = 1.0,
     size_basis = :fraction_of_local_load, voltage_levels = nothing, kw...))
 
-# Both recipes at `svc`: same terminals, `total` split equally over the coils.
+# Both recipes at `svc`: one unit, same terminals, `total` split equally over
+# the coils.
 function _pp_expect(net, tm, configuration, topology, total; kw...)
     n = configuration == "SINGLE_PHASE" ? 1 : 3
-    g = _pp_gen(net; kw...)[1]["generator"]["der_svc"]
-    i = _pp_ibr(net; kw...)[1]["ibr"]["pv_svc"]
+    generators = _pp_gen(net; kw...)[1]["generator"]
+    ibrs = _pp_ibr(net; kw...)[1]["ibr"]
+    @test collect(keys(generators)) == ["der_svc"]
+    @test collect(keys(ibrs)) == ["pv_svc"]
+    g, i = generators["der_svc"], ibrs["pv_svc"]
     @test g["terminal_map"] == i["terminal_map"] == tm
     @test g["configuration"] == configuration
     @test i["topology"] == topology
@@ -80,6 +84,7 @@ _pp_codes(mf) = Set(f.code for f in mf.findings_after)
         _pp_expect(_pp_net(_pp_load(["n", "b"], [1e3])), ["b", "n"], "SINGLE_PHASE", "SINGLE_PHASE", 1e3)
     end
     @testset "two phases" begin
+        # One unit on the heavier phase, sized on both: not one unit per phase.
         _pp_expect(_pp_net(_pp_load(["a", "n"], [3e3]), _pp_load(["b", "n"], [5e3])), ["b", "n"], "SINGLE_PHASE", "SINGLE_PHASE", 8e3)
         # A tie goes to the first phase in `terminal_names`.
         tie = (_pp_load(["a", "n"], [4e3]), _pp_load(["b", "n"], [4e3]))
