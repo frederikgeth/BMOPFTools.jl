@@ -1026,6 +1026,18 @@ fixtures = [
 shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row.evidence.check]]
+test = "test/winding_voltage_level_opendss_tests.jl"
+testsets = ["Voltage levels against OpenDSS kVBase"]
+observable = "nominal voltage level of each bus against the kVBase OpenDSS assigns; of the eight decks, only the unit with a coil between two phases distinguishes the per-conductor rule for two-terminal windings from the raw nominal voltage"
+unit = "V"
+threshold = "5e-3 relative (VOLTAGE_LEVEL_KVBASE_RTOL)"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: Bus.kVBase() after CalcVoltageBases"
+shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss."
+
+[[row.evidence.check]]
 test = "test/powerflow_comparison_tests.jl"
 testsets = ["PF comparison — from_dss n_winding (native PowerIO export)"]
 observable = "complex node voltages of the imported deck"
