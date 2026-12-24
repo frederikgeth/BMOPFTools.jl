@@ -3590,7 +3590,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="SCENARIO",
         catalogue_section="SCENARIO",
         section_title="scenario edits",
-        meaning="An [`UpstreamSupplyEdit`](@ref) with `tap = :calibrate` set the new transformer's delta-winding tap so that the ideal no-load ratio returns the moved source's old phase magnitude (the magnetizing current's drop across the leakage impedance is not compensated). With `snap_tap = true` the tap is rounded to the unit's nearest position within its range and the no-load voltage differs from the target by the residual. Evidence: `tap`, `tap_calibrated`, `snapped`, `residual` (`tap_calibrated / tap − 1`), `v_target` [V].",
+        meaning="An [`UpstreamSupplyEdit`](@ref) with `tap = :calibrate` set the new transformer's delta-winding tap so that the ideal no-load ratio returns the moved source's old phase magnitude (the magnetizing current's drop across the leakage impedance is not compensated). With `snap_tap = true` the tap is rounded to the unit's nearest position within its range and the no-load voltage differs from the target by the residual. When the source's angles are slightly unbalanced (`angle_unbalance` up to 0.05), the phases differ and the message gives their range. Evidence: `tap`, `tap_calibrated`, `snapped`, `residual` (`tap_calibrated / tap − 1`), `v_target` [V], `v_no_load` (ideal no-load phase-to-neutral voltage of each phase, V), `angle_unbalance`.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

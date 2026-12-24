@@ -128,9 +128,10 @@ end
 
 # One ineligible component: an exclusion under a rule, or (for an explicit
 # selection) a rejection collected so that every bad id is reported at once.
-function _scenario_reject!(plan, edit, explicit::Bool, family, id, reason)
+# `detail` adds evidence to the exclusion Finding.
+function _scenario_reject!(plan, edit, explicit::Bool, family, id, reason, detail=Dict{String,Any}())
     explicit ? push!(plan.rejected, (String(family), String(id), String(reason))) :
-               _scenario_exclude!(plan, edit, family, id, reason)
+               _scenario_exclude!(plan, edit, family, id, reason, detail)
     nothing
 end
 

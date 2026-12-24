@@ -257,10 +257,13 @@ the magnetizing current's drop across the leakage impedance. The source's
 angles are advanced by 30° for a positive-sequence source, and set back by 30°
 for a negative-sequence one, to compensate the delta–wye phase shift, and the
 tap is calibrated so that the ideal no-load ratio returns the old setpoint
-(its balanced mean, if the setpoint was unbalanced). Under load, the busbar voltage is then a result of the
-transformer drop. `tap = :free` makes the tap an OPF decision in the unit's
-range, and `s_sc` adds the [`SourceImpedanceEdit`](@ref) impedance of the
-upstream grid.
+(its balanced mean, if the setpoint was unbalanced). A delta winding cannot
+return angles that are not balanced, so the edit skips a source whose angles
+are far from either sequence (`source_angles_unbalanced`);
+`I.SCENARIO.SUPPLY_TAP_CALIBRATED` gives the no-load voltage of each phase.
+Under load, the busbar voltage is then a result of the transformer drop.
+`tap = :free` makes the tap an OPF decision in the unit's range, and `s_sc`
+adds the [`SourceImpedanceEdit`](@ref) impedance of the upstream grid.
 
 ```@example scenario_strength
 function supply_point(net)

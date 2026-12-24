@@ -49,6 +49,29 @@ _ups_v(res, bus, t) = complex(res["bus"][bus][t]["vr"], res["bus"][bus][t]["vi"]
             @test abs(_ups_v(res, "lv0", t) - _ups_v(res, "lv0", "n") - target) < ATOL_UPS_SAME_CIRCUIT_V
         end
     end
+    @testset "no load: reported voltages of an unbalanced source" for sequence in (1, -1)
+        lv = _srcz_lv_only()
+        delete!(lv, "load")
+        lv["voltage_source"]["grid"]["v_angle"] = [0.0, sequence * deg2rad(-118), sequence * deg2rad(121), 0.0]
+        net, mf = apply_scenario(lv, [UpstreamSupplyEdit(v_upstream=10_000.0, parameters=_UPS_FIXTURE_PARAMS)])
+        f = only(f for f in mf.edit_findings if f.code == "I.SCENARIO.SUPPLY_TAP_CALIBRATED")
+        res = solve_pf(net; optimizer=opt)
+        @test res["termination_status"] in SOLVED_STATUSES
+        solved = [abs(_ups_v(res, "lv0", t) - _ups_v(res, "lv0", "n")) for t in ("a", "b", "c")]
+        @test maximum(abs, solved - f.detail["v_no_load"]) < ATOL_UPS_SAME_CIRCUIT_V
+        # The phases differ by volts, so one voltage would not describe the bus.
+        @test maximum(solved) - minimum(solved) > ATOL_UPS_DROP_V
+    end
+    @testset "no load: equal source angles give 0 V behind the delta" begin
+        # Why the edit refuses them: turn the moved source's phases to one angle.
+        lv = _srcz_lv_only()
+        delete!(lv, "load")
+        net, _ = apply_scenario(lv, [UpstreamSupplyEdit(v_upstream=10_000.0, parameters=_UPS_FIXTURE_PARAMS)])
+        net["voltage_source"]["grid"]["v_angle"] = fill(0.0, 3)
+        res = solve_pf(net; optimizer=opt)
+        @test res["termination_status"] in SOLVED_STATUSES
+        @test all(t -> abs(_ups_v(res, "lv0", t) - _ups_v(res, "lv0", "n")) < ATOL_UPS_SAME_CIRCUIT_V, ("a", "b", "c"))
+    end
     @testset "free tap solves inside the unit's range" begin
         net, _ = apply_scenario(_srcz_lv_only(), [UpstreamSupplyEdit(v_upstream=11_000.0,
             unit="AU-QLD-3P-Dyn11-433V-100kVA", tap=:free)])
