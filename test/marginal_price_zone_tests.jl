@@ -20,7 +20,7 @@ const _ZONE_CODE = "I.PRICE.UNREFERENCED_ZONE"
 # measured difference is below 2e-8 in per unit and in SI.
 const ZONE_PRICE_RTOL = 1e-6
 # Prices solved in SI in a zone that is fixed only weakly, by a small capacitance
-# or by loads within 1 % of equal power. The KCL rows then have coefficients near
+# by one small load, or by loads within 1 % of equal power. The KCL rows then have coefficients near
 # 1e-7 S beside others of order one, and the prices take up the rounding of the
 # linear solver: over the settings of MUMPS they change by up to 3.5e-4. In per
 # unit they do not, and are held to the tolerances above and below.
@@ -509,10 +509,12 @@ _zone_load(map, configuration, p; model="constant_power") = Dict{String,Any}(
     # three balanced phases do not respond to a small common shift. Unequal
     # powers do, and so does a balanced load whose current follows the voltage.
     star = ["a", "b", "c"]
-    # A one percent difference fixes the island only weakly.
+    # These two fix the island only weakly: solved in SI, the prices are off by up
+    # to 1e-5 and 6e-5. With the other loads it is less than 4e-6.
+    lone = _zone_load(["a"], "SINGLE_PHASE", [1000.0]; model="constant_impedance")
     nearly_equal = _zone_load(star, "WYE", [1000.0, 1000.0, 990.0])
     for (load, fixed) in (
-            (_zone_load(["a"], "SINGLE_PHASE", [1000.0]; model="constant_impedance"), true),
+            (lone, true),
             (_zone_load(["a", "b"], "WYE", fill(1000.0, 2)), true),
             (_zone_load(star, "WYE", fill(1000.0, 3)), false),
             (_zone_load(star, "WYE", [1000.0, 700.0, 400.0]), true),
@@ -524,7 +526,7 @@ _zone_load(map, configuration, p; model="constant_power") = Dict{String,Any}(
         fixed && _zone_bounded!(net, 400.0)
         report = _zone_invariant(net, _ZONE_PORTS;
             solution_port=allequal(load["p_nom"]) ? nothing : "it1:a-earth",
-            si_rtol=load === nearly_equal ? ZONE_WEAK_SI_RTOL : ZONE_START_RTOL)
+            si_rtol=load in (lone, nearly_equal) ? ZONE_WEAK_SI_RTOL : ZONE_START_RTOL)
         @test isempty(report.indeterminate_node_duals) == fixed
         @test (_zone_probe(report, "it1:b-earth").status == :assessed) == fixed
         @test _zone_probe(report, "it1:a-b").status == :assessed
