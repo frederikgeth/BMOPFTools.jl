@@ -37,7 +37,7 @@ function voltage_level_analysis(net::Dict{String,Any},
         vals = Float64.(vm)
         isempty(vals) && continue
         vnom = maximum(vals)   # take peak phase voltage as nominal
-        assigned_level[bus] = vnom
+        assigned_level[bus] = max(vnom, get(assigned_level, bus, vnom))
     end
 
     # --- BFS propagation ---
@@ -48,7 +48,7 @@ function voltage_level_analysis(net::Dict{String,Any},
     high_leg = _high_leg_power_units(high_leg_banks)
     adjacency = _build_voltage_adjacency(net; high_leg=high_leg)
 
-    queue = collect(keys(assigned_level))
+    queue = _level_seeds(assigned_level)
     while !isempty(queue)
         bus = popfirst!(queue)
         current_v = assigned_level[bus]
@@ -158,14 +158,19 @@ end
 
 # A 1-phase winding is connected phase-to-phase when its terminal map spans two
 # phase conductors with no neutral — so its v_nom is a line-to-line voltage.
-function _winding_phase_to_phase(net, t::AbstractDict, key::String)::Bool
+function _winding_phase_to_phase(net, t::AbstractDict, key::String;
+                                 roles=_index_roles(net))::Bool
     tm = get(t, key, nothing)
     tm isa AbstractVector || return false
     bid=get(t,key=="terminal_map_from" ? "bus_from" : "bus_to",nothing)
     c=Dict{String,Any}("bus"=>bid,"terminal_map"=>tm)
-    ctx=_device_index_context(net,"transformer","",c)
+    ctx=_device_index_context(net,"transformer","",c; roles)
     ctx.evidence["reason"]===nothing && ctx.evidence["resolved_roles"]==["phase","phase"]
 end
+
+# Buses propagation starts from, highest voltage first, so that the result does
+# not depend on dictionary order.
+_level_seeds(assigned) = sort!(collect(keys(assigned)); by=bus -> (-assigned[bus], bus))
 
 function _build_voltage_adjacency(net::Dict{String,Any};
                                   high_leg=_high_leg_power_units(net))
@@ -181,11 +186,25 @@ function _build_voltage_adjacency(net::Dict{String,Any};
         push!(get!(adj, b, []), (a, etype, eid, 1.0/ratio))
     end
 
+    # A bus's transformer edges are ordered by subtype and winding, rated and
+    # decided before the others, and by ratio, as the per-unit bases order theirs
+    # (`_compute_classic_bases`), so renaming a unit does not change which of two
+    # unequal units between the same two buses sets a level. The id breaks exact
+    # ties.
+    ranked = Dict{String,Vector{Tuple{Tuple{Int,Int,Bool,Float64,String},Tuple{String,Symbol,String,Float64}}}}()
+    function add_xfmr!(a, b, order, winding, eid, ratio; decided=true)
+        a == b && return      # as in add_adj!
+        for (from, to, r) in ((a, b, ratio), (b, a, 1.0 / ratio))
+            push!(get!(() -> valtype(ranked)(), ranked, from),
+                  ((order, winding, !decided, -r, string(eid)), (to, :transformer, eid, r)))
+        end
+    end
+
     # Transformers first so transformer-defined level boundaries take BFS priority
     # over line edges. When both a transformer and a line connect the same two
     # buses, the transformer must win to detect line-crossing violations correctly.
     xfmr = get(net, "transformer", Dict())
-    for subtype in TRANSFORMER_SUBTYPES
+    for (order, subtype) in enumerate(TRANSFORMER_SUBTYPES)
         subtype in WINDING_LIST_SUBTYPES && continue   # n_winding below
         sub = get(xfmr, subtype, nothing)
         sub isa Dict || continue
@@ -195,8 +214,8 @@ function _build_voltage_adjacency(net::Dict{String,Any};
             (f isa AbstractString && b isa AbstractString) || continue
             vf = get(t, "v_nom_from", nothing)
             vt = get(t, "v_nom_to",   nothing)
-            ratio = (vf !== nothing && vt !== nothing && Float64(vf) > 0) ?
-                    Float64(vt) / Float64(vf) : 1.0
+            rated = vf !== nothing && vt !== nothing && Float64(vf) > 0
+            ratio = rated ? Float64(vt) / Float64(vf) : 1.0
             # Bus nominals are phase-to-ground, but a 1-phase winding connected
             # PHASE-TO-PHASE (terminal_map = two phases, no neutral, e.g. a SWER
             # isolating transformer tapped across two MV phases) has its v_nom on a
@@ -204,44 +223,58 @@ function _build_voltage_adjacency(net::Dict{String,Any};
             # so the phase-to-ground nominal propagates consistently. Scoped to
             # single_phase/center_tap — wye/delta subtypes carry their own √3.
             if subtype in ("single_phase", "center_tap")
-                bf = _winding_phase_to_phase(net, t, "terminal_map_from") ? sqrt(3.0) : 1.0
-                bt = _winding_phase_to_phase(net, t, "terminal_map_to")   ? sqrt(3.0) : 1.0
+                bf = _winding_phase_to_phase(net, t, "terminal_map_from"; roles) ? sqrt(3.0) : 1.0
+                bt = _winding_phase_to_phase(net, t, "terminal_map_to"; roles) ? sqrt(3.0) : 1.0
                 ratio *= bf / bt
             end
-            add_adj!(f, b, :transformer, id, ratio)
+            add_xfmr!(f, b, order, 2, id, ratio; decided=rated)
         end
     end
 
     # n-winding: edge from winding 1 to every other winding (ratio v_nom_j/v_nom_1).
-    for (id, t) in get(xfmr, "n_winding", Dict())
+    # Bus nominals are per conductor (phase-to-reference). A WYE winding's v_nom
+    # is already its line-to-neutral coil voltage, but a three-phase DELTA
+    # winding's v_nom is the line-to-line coil voltage, √3 above it, and so is
+    # that of a two-terminal coil between two phases. When the case does not
+    # decide where the coils of a pair stand (`winding_voltage.jl`), a
+    # two-terminal coil counts with its v_nom.
+    n_winding = get(xfmr, "n_winding", Dict())
+    context = isempty(n_winding) ? nothing : _WindingContext(net)
+    order = findfirst(==("n_winding"), TRANSFORMER_SUBTYPES)
+    for (id, t) in n_winding
         ws = _nw_windings(t)
         isempty(ws) && continue
-        # Bus nominals are per conductor (phase-to-reference). A WYE winding's
-        # v_nom is already its line-to-neutral coil voltage, but a three-phase
-        # DELTA winding's v_nom is the line-to-line coil voltage: √3 above the
-        # per-conductor nominal of the bus it lands on.
-        _per_conductor(w) = w.connection == "DELTA" && length(w.terminal_map) == 3 ?
-            w.v_nom / sqrt(3.0) : w.v_nom
-        b1, v1 = ws[1].bus, _per_conductor(ws[1])
-        isempty(b1) && continue
+        factors = _winding_factors(context, "n_winding", t; ws)
+        isempty(ws[1].bus) && continue
         for j in 2:length(ws)
-            bj, vj = ws[j].bus, _per_conductor(ws[j])
-            (isempty(bj) || bj == b1) && continue
-            ratio = v1 > 0 ? vj / v1 : 1.0
-            add_adj!(b1, bj, :transformer, id, ratio)
+            (isempty(ws[j].bus) || ws[j].bus == ws[1].bus) && continue
+            decided = factors[1].reason === nothing && factors[j].reason === nothing
+            per_conductor(k) = length(ws[k].terminal_map) == 2 ?
+                (decided ? ws[k].v_nom / factors[k].k : ws[k].v_nom) :
+                ws[k].connection == "DELTA" && length(ws[k].terminal_map) == 3 ?
+                ws[k].v_nom / sqrt(3.0) : ws[k].v_nom
+            v1, vj = per_conductor(1), per_conductor(j)
+            add_xfmr!(ws[1].bus, ws[j].bus, order, j, id, v1 > 0 ? vj / v1 : 1.0; decided=decided && v1 > 0)
         end
+    end
+    for (bus, edges) in ranked
+        adj[bus] = last.(sort!(edges; by=first))
     end
 
     # A neutral-only branch carries no phase conductor and therefore no
     # nominal phase voltage between its buses.
-    for (id, l) in get(net, "line", Dict())
+    lines = get(net, "line", Dict())
+    for id in sort!(collect(keys(lines)))
+        l = lines[id]
         _neutral_only_branch(l, roles) && continue
         f = get(l, "bus_from", nothing); t = get(l, "bus_to", nothing)
         (f isa AbstractString && t isa AbstractString) || continue
         add_adj!(f, t, :line, id, 1.0)
     end
 
-    for (id, sw) in get(net, "switch", Dict())
+    switches = get(net, "switch", Dict())
+    for id in sort!(collect(keys(switches)))
+        sw = switches[id]
         get(sw, "open_switch", false) && continue
         _neutral_only_branch(sw, roles) && continue
         f = get(sw, "bus_from", nothing); t = get(sw, "bus_to", nothing)
@@ -495,8 +528,8 @@ function _check_transformer_ratio_consistency(net::Dict{String,Any},
             # transformer's raw line-to-line v_nom is not compared against the
             # phase-to-ground bus ratio — that mismatch was a false XFMR_RATIO.
             if subtype in ("single_phase", "center_tap")
-                bf = _winding_phase_to_phase(net, t, "terminal_map_from") ? sqrt(3.0) : 1.0
-                bt = _winding_phase_to_phase(net, t, "terminal_map_to")   ? sqrt(3.0) : 1.0
+                bf = _winding_phase_to_phase(net, t, "terminal_map_from"; roles) ? sqrt(3.0) : 1.0
+                bt = _winding_phase_to_phase(net, t, "terminal_map_to"; roles) ? sqrt(3.0) : 1.0
                 expected_ratio *= bf / bt
             end
             actual_ratio   = vt_bus / vf_bus
@@ -532,11 +565,12 @@ function _assign_nominal_voltages(net::Dict{String,Any})::Dict{String,Float64}
         vm === nothing && continue
         vals = Float64.(vm)
         isempty(vals) && continue
-        assigned[bus] = maximum(vals)
+        vnom = maximum(vals)
+        assigned[bus] = max(vnom, get(assigned, bus, vnom))
     end
 
     adjacency = _build_voltage_adjacency(net)
-    queue = collect(keys(assigned))
+    queue = _level_seeds(assigned)
     while !isempty(queue)
         bus = popfirst!(queue)
         v = assigned[bus]
