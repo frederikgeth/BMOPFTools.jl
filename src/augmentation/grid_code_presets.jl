@@ -155,7 +155,9 @@ it becomes `v_nominal_V` for buses whose own nominal is within 10 % of it: a
 bus fed by a 250 V transformer gets 207 V to 253 V from `"EN50160"`. Other
 low-voltage buses take the per-unit limits on their own nominal, and a bus's
 explicit `v_declared` always wins. The manifest names the preset as the rule of
-the bounds it sets (`"grid_code:EN50160"`). Other fields are unchanged.
+the bounds it sets (`"grid_code:EN50160"`). Other fields are unchanged: bounds
+the preset does not state, such as the high-voltage band `vpp_hv_pu`, keep the
+rule `recipe` gives them.
 
 # Example
 ```julia

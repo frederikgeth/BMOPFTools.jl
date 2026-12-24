@@ -141,8 +141,15 @@ function _level_name(v_nom::Float64)::String
     band == "EHV" ? "HV" : band
 end
 
-_limit_rule(v_nom::Float64, r::AugmentationRecipe) =
-    _level_name(v_nom) == "LV" ? r.lv_limit_rule : r.mv_limit_rule
+# Manifest rule and confidence of the vpn and vpp bounds. Each names the source of
+# the value `_vpn_pu` or `_vpp_pu` returns, so an HV vpn bound, which takes the MV
+# band, takes the MV rule.
+function _limit_rule(field::AbstractString, v_nom::Float64, r::AugmentationRecipe)::Tuple{String,Symbol}
+    level = _level_name(v_nom)
+    rule = level == "LV" ? r.lv_limit_rule :
+           level == "HV" && startswith(field, "vpp") ? r.hv_limit_rule : r.mv_limit_rule
+    rule, rule == _PLANNING_PRACTICE_RULE ? :heuristic : :standard
+end
 
 function _vpn_pu(v_nom::Float64, r::AugmentationRecipe)::Tuple{Float64,Float64}
     _level_name(v_nom) == "LV" ? r.vpn_lv_pu : r.vpn_mv_pu
@@ -220,7 +227,7 @@ function _apply_voltage_bounds!(net′::Dict{String,Any},
                     bus[field] = val
                     push!(entries, TransformEntry(
                         :bus, bid, field, nothing, val,
-                        _limit_rule(v_nom, r), :standard,
+                        _limit_rule(field, v_nom, r)...,
                         "vpn_declared=$(round(v_pn_dec, digits=1)) V × $pu ($(n_phase) phase(s))"))
                 end
             end
@@ -263,7 +270,7 @@ function _apply_voltage_bounds!(net′::Dict{String,Any},
                     bus[field] = val
                     push!(entries, TransformEntry(
                         :bus, bid, field, nothing, val,
-                        _limit_rule(v_nom, r), :standard,
+                        _limit_rule(field, v_nom, r)...,
                         "pair nominal voltages=$(pair_nominals) V × $pu ($(n_pairs) pair(s))"))
                 end
             end
