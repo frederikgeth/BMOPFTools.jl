@@ -682,8 +682,10 @@ function _check_opendss_defaults(net::Dict{String,Any},
             v = get(c, "i_max", nothing)
             v === nothing && continue
             vals = v isa AbstractVector ? Float64.(v) : [Float64(v)]
-            # i_max maps from normamps; emergamps (600) does not reach i_max,
-            # and 600 A is a common genuine rating — fingerprint 400 only
+            # i_max is normamps. `from_dss` imports it only where the deck states
+            # it, so from there a 400 was written out, by hand or by an exporter;
+            # other converters fill in the default. emergamps (600) does not
+            # reach i_max, and 600 A is a common genuine rating: match 400 only.
             any(==(dss_normamps), vals) && push!(amp_hits, "$ct/$id")
         end
     end

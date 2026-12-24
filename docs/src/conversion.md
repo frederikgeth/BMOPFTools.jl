@@ -224,6 +224,8 @@ BMOPF conventions:
   `net["_meta"]["frequency_source"]`. A PowerIO regression that dropped or
   hard-coded the base frequency would be caught by the ingest tests, which
   assert distinct 50 Hz and 60 Hz decks map to distinct `meta.frequency`.
+- **Line ratings** — `i_max` is the normal rating `normamps`, not `emergamps`,
+  and only where the deck states it. See [Line ratings](@ref dss-line-ratings).
 - **PV systems become IBRs** — an OpenDSS `PVSystem` imports as an `ibr`
   (`prime_mover = "PV"`) together
   with a `control_profile` for its control law, for example a `power_factor`
@@ -272,6 +274,51 @@ Some settings are not carried over:
   produces. Each dropped field is reported as `EMIT.BMOPF.FIELD_DROPPED`.
 - An `InvControl` volt-var curve arrives with `q_unit = "PU"`, which the solvers
   refuse with `E.INT.DROOP_UNSUPPORTED`.
+
+### [Line ratings](@id dss-line-ratings)
+
+OpenDSS gives a line a normal rating, `normamps`, and an emergency rating,
+`emergamps`. BMOPF has one current limit, `i_max`, which an OPF enforces at
+every solution, so `from_dss` imports the normal rating. PowerIO writes
+`emergamps` to `i_max` and does not emit `normamps`; `from_dss` corrects this.
+
+| The deck states | `i_max` | Recorded in `_meta["opendss_line_ratings"]` |
+|---|---|---|
+| `normamps` | `normamps` | — |
+| `normamps` and `emergamps` | `normamps` | `emergency` |
+| `emergamps` only | absent | `default_normamps`, `emergency` |
+| neither | absent | `default_normamps` |
+| `normamps=0` | absent: OpenDSS reads 0 as no limit | `unlimited` |
+
+**A rating that the deck leaves out does not become a limit.** OpenDSS then
+reports `normamps=400` and `emergamps=600`, whatever the conductor. For a series
+`Reactor`, which imports as a line, it derives a rating from the reactor's kvar.
+These defaults do not affect its power flow, but as an `i_max` they could bind and change the dispatch.
+A line rated only for emergencies raises `W.PROV.DSS_EMERGENCY_RATING_ONLY`.
+
+The rules of OpenDSS decide between a line and its linecode: the last assignment
+counts, so `linecode=lc normamps=99` rates the line at 99 A and
+`normamps=99 linecode=lc` at the rating of the linecode. A rating taken from the
+linecode goes on the BMOPF linecode, and one that the line sets itself, or takes
+from a `geometry`, goes on the line and overrides the linecode. If a line with
+`normamps=0` shares a rated linecode, the rating goes on the other lines instead,
+because that line would inherit it.
+
+`i_max` has one entry per conductor, and an OpenDSS rating is one number per
+line, so every conductor gets the same limit, the neutral included. For a line
+with a `geometry` that number is the rating of its first conductor. If the neutral
+is smaller, lower its entry, or build the linecode with
+[`compile_linecode`](@ref), which rates each conductor from its own wire data.
+Ratings are in amperes and do not depend on the length unit.
+
+[`to_dss`](@ref) writes `i_max` as `normamps`. It writes back a recorded
+`emergamps` if the line still has the normal rating it was imported with. All
+other lines get the OpenDSS defaults, so OpenDSS reports 400 A for a line without
+a limit, and an emergency rating of 600 A even for a line with a higher
+`normamps`.
+
+`test/dss_line_ratings_opendss_tests.jl` compares the import and the export with
+the ratings that OpenDSS reports, for each case above.
 
 ### [Disabled equipment](@id disabled-equipment)
 
