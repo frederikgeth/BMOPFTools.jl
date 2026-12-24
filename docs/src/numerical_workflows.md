@@ -223,9 +223,13 @@ opf_coordinate_bases(ctx, "mv").current == 200e3 / custom_bases["mv"]
 ```
 
 The voltage bases must be consistent: equal across every line, closed switch
-and galvanically continuous regulator, and in the nominal ratio across every
-isolating transformer. A map that breaks either rule raises an
-`ArgumentError` when the model is built. The current, impedance and admittance
+and galvanically continuous regulator, and in the ratio of the per-conductor
+nominal voltages across every isolating transformer. For an 11 kV coil between
+two phases of a three-phase system that voltage is 11 kV/√3, as
+[Units and scaling](opf.md#Units-and-scaling) explains; for a winding that page
+lists as undecided, the ratio is that of the plain nominal voltages. A map that
+breaks either rule raises an `ArgumentError` when the model is built, and the message states the base
+that the unit accepts. The current, impedance and admittance
 bases are derived from the voltage and power bases. When comparing two
 policies, first establish that the physical solution and derivatives agree,
 and only then compare solver trajectories; iteration counts alone are not
@@ -326,7 +330,7 @@ of a two-zone network of your own, and it does not run on the tutorial feeder.
 ```julia
 proposal = opf_diagnostic_schema(
     ctx;
-    voltage_bases = Dict("hv" => 6350.0, "delta" => 415 / sqrt(3)),
+    voltage_bases = Dict("hv" => 11e3 / sqrt(3), "delta" => 415 / sqrt(3)),
     power_bases = Dict("hv" => 10e6, "delta" => 1e6),
 ).transformer_scaling
 proposal["proposal_admissible"]
@@ -335,11 +339,15 @@ proposal["requires_new_transformer_stamping"]
 ```
 
 The report partitions buses into galvanically continuous zones and gives every
-transformer interface's voltage-, current-, and power-coordinate ratios. It
+transformer interface's voltage-, current-, and power-coordinate ratios, with
+the ratio of voltage bases that a custom policy must have
+(`required_voltage_base_ratio_to_from`) beside the nameplate ratio. It
 checks the identity ``V_B I_B = S_B`` and records whether explicit current and
 power conversion is required. For directly galvanic regulator interfaces it
 also reports `galvanic_voltage_base_compatible`; a different voltage base makes
-the proposal inadmissible even if the power base is unchanged. For a proposal
+the proposal inadmissible even if the power base is unchanged. Proposed voltage
+bases must also pass the check that a model build applies to them
+(`voltage_base_check_passed`). For a proposal
 that differs from the context, `applied_to_model` stays `false`: this call
 audits a design and never mutates an existing model.
 

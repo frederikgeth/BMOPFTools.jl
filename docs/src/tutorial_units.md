@@ -86,7 +86,10 @@ default is ``10^6`` VA) and a voltage base per bus. The engine derives the
 voltage bases the classical way:
 
 1. seed the source bus with the source's phase-to-neutral magnitude,
-2. propagate through every *isolating* transformer by its `v_nom` ratio,
+2. propagate through every *isolating* transformer by its `v_nom` ratio, taken
+   per conductor: a coil between two phases counts with `v_nom/√3`
+   ([Units and scaling](opf.md#Units-and-scaling)). A `delta_wye` record gives
+   both voltages phase to phase, so its ratio is used as it stands,
 3. lines, closed switches, and galvanically continuous regulators
    (`single_phase_autotransformer`, `open_delta_regulator`) preserve the base:
    a cable does not change the voltage level, and a regulator's tap is a
@@ -383,10 +386,10 @@ Unit errors are silent, so check them off explicitly:
   check the physical residual, not only the status
   ([risks of per-unit coordinates](@ref scaling-risks)).
 - **Voltage bases change at isolating transformers and nowhere else**:
-  seeded phase-to-neutral at the source, propagated by `v_nom` ratios; lines,
-  closed switches, and regulators/autotransformers keep one base; ``Z_B, I_B,
-  Y_B`` follow per bus. In a `model_hook!`, divide physical literals by the
-  local base from `opf_coordinate_bases(ctx, bus)`.
+  seeded phase-to-neutral at the source, propagated by the per-conductor
+  `v_nom` ratios; lines, closed switches, and regulators/autotransformers keep
+  one base; ``Z_B, I_B, Y_B`` follow per bus. In a `model_hook!`, divide
+  physical literals by the local base from `opf_coordinate_bases(ctx, bus)`.
 - **`s_rating` on a transformer is also its impedance base**: the nameplate
   sets both the loading cap and the per-unit referral
   ([transformer models](transformer_models.md)).
