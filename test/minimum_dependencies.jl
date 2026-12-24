@@ -5,9 +5,8 @@
 #     julia +1.10 --startup-file=no test/minimum_dependencies.jl --list
 #
 # Every other run resolves the newest versions, so a bound that is too low goes
-# unnoticed there. This script loads the package and runs one analysis
-# (test/installation_smoke.jl), not the test suite: a bound can pass here and
-# still be too low. Two other scripts cover more of one dependency:
+# unnoticed there. This script loads the package and parses one case. It does not
+# run the test suite, so a bound can pass here and still be too low. Two other scripts cover more of one dependency:
 # test/minimum_powerio.jl (import tests) and test/fresh_install.jl (JuMP).
 #
 # Run it with the oldest supported Julia: old versions of a dependency need not
@@ -43,8 +42,8 @@ end
 
 mktempdir() do env
     ENV["JULIA_PKG_PRECOMPILE_AUTO"] = "0"
-    # Skip the workload of src/precompile.jl: compiling it takes about as long
-    # as the rest of this script, and its failures are not reported.
+    # Skip the workload of src/precompile.jl: compiling it takes longer than the
+    # rest of this script, and its failures are not reported.
     write(joinpath(env, "LocalPreferences.toml"), "[BMOPFTools]\nprecompile_workload = false\n")
     Pkg.activate(env)
     Pkg.develop(PackageSpec(path=ROOT))
@@ -52,8 +51,9 @@ mktempdir() do env
     Pkg.pin([PackageSpec(name=p.name) for p in OLDEST])
     Pkg.status()
     Pkg.precompile(; strict=true)
-    command = `$(Base.julia_cmd()) --startup-file=no --project=$env $(joinpath(@__DIR__, "installation_smoke.jl")) core`
-    process = run(ignorestatus(addenv(command, "JULIA_LOAD_PATH" => "@:@stdlib")))
+    code = """using BMOPFTools; parse_bmopf(joinpath(pkgdir(BMOPFTools), "recipes", "analyze_case", "input.json"))"""
+    command = `$(Base.julia_cmd()) --startup-file=no --project=$env -e $code`
+    process = run(ignorestatus(addenv(command, "JULIA_LOAD_PATH" => "@")))
     success(process) || error("The package fails with the oldest versions of its dependencies: " *
                               "raise the bound at fault in Project.toml.")
 end
