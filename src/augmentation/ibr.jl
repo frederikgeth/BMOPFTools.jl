@@ -16,6 +16,11 @@
 # missing q_min/q_max are left absent — the OPF engine enforces the exact PF coupling
 # as a bilinear equality constraint (Q = f(P)).
 #
+# An IBR under a Volt-var law gets no box either: the law sets Q as a fraction of
+# s_max, and the OPF bounds P and Q together by the s_max circle. A box from a
+# power factor scales with p_max instead, so it would cut the curve whenever the
+# available active power is low. The manifest records the choice.
+#
 # For all other ibrs that lack explicit q_min/q_max, symmetric bounds are
 # derived from p_max using the recipe's ibr_default_pf (EN 50549-1 default
 # cos φ = 0.90 for LV-connected DERs).
@@ -180,7 +185,7 @@ function _apply_ibr_augmentation!(net′::Dict{String,Any},
         # ── DC-link net active-power bounds (shared-DC-link converters) ──────
         _apply_dc_link_bounds!(inv, inv_id, entries, is_statcom, n_phase, p_min_declared)
 
-        # ── Q bounds (only when no PF control profile) ───────────────────────
+        # ── Q bounds (only when no control law sets Q) ───────────────────────
         has_pf_profile = let cp_id = get(inv, "control_profile", nothing)
             if cp_id isa String
                 cp = get(profiles, cp_id, nothing)
@@ -188,6 +193,20 @@ function _apply_ibr_augmentation!(net′::Dict{String,Any},
             else
                 false
             end
+        end
+
+        if _ibr_active_laws(inv, profiles).volt_var !== nothing
+            # A declared box is kept; where it cuts the curve, validation reports
+            # W.DOM.VOLT_VAR_EXCEEDS_CAPABILITY.
+            (haskey(inv, "q_min") || haskey(inv, "q_max")) && continue
+            for field in ("q_min", "q_max")
+                push!(entries, TransformEntry(
+                    :ibr, inv_id, field, nothing, nothing,
+                    "ibr_volt_var_curve_on_s_max_no_q_box", :standard,
+                    "no box added: the Volt-var curve sets Q as a fraction of s_max, " *
+                    "and s_max limits P and Q together"))
+            end
+            continue
         end
 
         if !has_pf_profile && !haskey(inv, "q_min") && !haskey(inv, "q_max")

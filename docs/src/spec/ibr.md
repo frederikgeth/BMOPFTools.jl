@@ -281,8 +281,9 @@ review bounds that augmentation added as well as authored ones.
 
 - **Dispatchable Q** (no profile, or no reactive law): no equality; reactive
   power is free within its bounds and the other ratings. Augmentation can fill
-  missing bounds. Power-factor augmentation does not synthesize missing Q
-  boxes and keeps explicit ones.
+  missing bounds. For a device with a constant power factor or a Volt-VAr
+  curve it adds no Q box (a STATCOM still gets its `s_max` box), and it keeps
+  a declared one.
 - **Constant power factor:** the row
   $\textcolor{red}{\mathrm{pf}_r}\,Q_{r,k}+\sqrt{(1-|\textcolor{red}{\mathrm{pf}_r}|)(1+|\textcolor{red}{\mathrm{pf}_r}|)}\;P_{r,k}=0$
   on the bilinear power (`ibr_power_factor`). It is the law of the

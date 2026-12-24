@@ -134,7 +134,7 @@ Base.@kwdef struct AugmentationRecipe
 
     # ── IBR dispatch defaults ────────────────────────────────────────────
     # Default reactive-capability power factor for IBRs that have no
-    # power_factor control profile.  EN 50549-1:2019: cos φ ≥ 0.90 for LV DERs.
+    # power_factor or volt_var control profile.  EN 50549-1:2019: cos φ ≥ 0.90 for LV DERs.
     ibr_default_pf :: Float64 = 0.90
 
     # ── DC network defaults ──────────────────────────────────────────────────
