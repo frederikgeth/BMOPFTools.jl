@@ -1,9 +1,9 @@
 # BMOPF Solution Profile: case_development_example
 
-**Generated:** 2026-12-24 01:11:45  
+**Generated:** 2026-12-24 01:58:54  
 **Status:** `LOCALLY_SOLVED`  
 **Objective:** 1.9568  
-**Solve time:** 0.003 s  
+**Solve time:** 0.002 s  
 **Findings:** 0 errors · 0 warnings · 2 info  
 
 ---
@@ -22,13 +22,13 @@ Solver's claim: `LOCALLY_SOLVED`, primal status `FEASIBLE_POINT`.
 | load setpoints and models | passed |  |  |  |  |
 | aggregate power balance | passed |  |  |  |  |
 | dc network | not applicable |  |  |  |  |
-| terminal kcl | passed | 16 of 16 | bus 'far' terminal '2' | 1.94e-11 A | 0.0147 A |
+| terminal kcl | passed | 16 of 16 | bus 'source' terminal '1' | 1.03e-11 A | 0.011 A |
 | ideal connections | not applicable |  |  |  |  |
 | open switches | not applicable |  |  |  |  |
-| line end currents | passed | 24 of 24 | line 'l3' conductor '2' (fr end) | 1.83e-11 A | 0.0147 A |
+| line end currents | passed | 24 of 24 | line 'l1' conductor '1' (fr end) | 1.01e-11 A | 0.011 A |
 | transformer winding currents | not applicable |  |  |  |  |
-| device power | passed | 9 of 9 | voltage_source 'grid' coil '3' | 4.58e-13 VA | 1.0 VA |
-| objective value | passed |  | objective | 0.0 objective units | 1.96e-6 objective units |
+| device power | passed | 9 of 9 | voltage_source 'grid' coil '2' | 5.68e-13 VA | 1.0 VA |
+| objective value | passed |  | objective | 2.22e-16 objective units | 1.96e-6 objective units |
 
 - *dc network*: the case has nothing for this check
 - *ideal connections*: the case has no ideal connections
@@ -99,7 +99,7 @@ Per-unit magnitudes are relative to each zone's own voltage base; volts are not 
 | Strict complementarity screen | true |
 | Weakly active inequalities | 0 |
 | Barrier iterations | 1 |
-| Solve time (s) | 0.0025370121002197266 |
+| Solve time (s) | 0.0024878978729248047 |
 
 ## 4. All Findings
 
