@@ -98,6 +98,7 @@ end
 function _normalize_bmopf!(d::Dict{String,Any},
                            terminal_aliases::Dict=_DEFAULT_TERMINAL_ALIASES)::Dict{String,Any}
     d = migrate(d)
+    _s_max_null_to_inf!(d)
     # When the case declares its terminal roles explicitly, honor the labels it
     # uses verbatim: suppress the default numeric `4→"n"` rename so a declared
     # neutral label like "4" survives (the whole point of the explicit block).
@@ -399,7 +400,11 @@ function _resolve_component_ts!(comp::Dict{String,Any},
         scale = values[t_index]
         static_val = get(comp, param, nothing)
 
-        if static_val isa AbstractVector
+        if param == "s_max" && static_val isa AbstractVector
+            # No limit stays no limit, whatever the factor (also zero).
+            comp[param] = [x === nothing || _is_unlimited_entry(x) ? Inf : x * scale
+                           for x in static_val]
+        elseif static_val isa AbstractVector
             comp[param] = static_val .* scale
         elseif static_val isa Number
             comp[param] = static_val * scale

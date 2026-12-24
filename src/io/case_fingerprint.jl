@@ -10,7 +10,8 @@
 #   number   the shortest text that reads back to the same Float64 (so 1 and
 #            1.0 agree), with negative zero written as zero, because
 #            `parse_bmopf` reads the JSON number `-0.0` as the integer 0;
-#            NaN and ±Inf by name (`write_bmopf` refuses them)
+#            NaN and ±Inf by name (`write_bmopf` refuses them, except an
+#            `s_max` entry of `Inf`)
 #   string   length-prefixed, so no escaping is needed
 #   literal  `true`, `false`, `null`
 #
@@ -21,6 +22,8 @@
 #   - every value is first replaced by the JSON value it is stored as, on a
 #     copy, and then legacy fields and numeric terminal names are normalized
 #     as `parse_bmopf` does;
+#   - an unlimited `s_max` entry is hashed as the `Inf` that `parse_bmopf` reads
+#     from its stored `null`;
 #   - the bus field `neutral_terminal`, which `write_bmopf` strips, is left out
 #     where it is the neutral the terminal names and roles already give. A
 #     field that says otherwise changes what a solve does, so it is hashed;

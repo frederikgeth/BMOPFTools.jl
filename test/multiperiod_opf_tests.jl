@@ -194,6 +194,12 @@ end
     @test isapprox(b["energy_wh"], [0.0, 3000.0, 0.0];
                    rtol=_MP_CLOSED_FORM_RTOL, atol=_MP_ZERO_ATOL)
 
+    # The same with an unlimited rating: the P limits bound the split powers (#897).
+    net = _mp_bus([0.1, 0.3]); net["ibr"]["bess"]["s_max"] = [Inf]
+    r = _mp_solve(net; duration_hours=1.0, storage=st)
+    @test isapprox(r["objective"], 0.1 * (2 + 10 / 3) + 0.3 * (2 - 2.7);
+                   rtol=_MP_CLOSED_FORM_RTOL)
+
     # Unprofitable (0.11·0.81 < 0.1): the battery stays idle,
     # cost = 0.1·2 + 0.11·2 = 0.42.
     r = _mp_solve(_mp_bus([0.1, 0.11]); duration_hours=1.0, storage=st)
@@ -414,6 +420,13 @@ end
     @test isapprox(rr["power_w"], _mp_gen_p(r); rtol=_MP_CLOSED_FORM_RTOL)
     @test isapprox(rr["change_w"], [1500.0]; rtol=_MP_CLOSED_FORM_RTOL)
     @test rr["interval_hours"] == [1.0]
+
+    # A rating written as unlimited must not weaken the ramp (#897).
+    net = _mp_gen_bus([0.25, 1.0]); net["generator"]["g"]["s_max"] = [Inf]
+    r = _mp_solve(net; duration_hours=1.0, ramps=[up])
+    @test _mp_solved(r)
+    @test isapprox(_mp_gen_p(r), [1000.0, 2500.0]; rtol=_MP_CLOSED_FORM_RTOL)
+    @test isapprox(only(r["ramps"])["change_w"], [1500.0]; rtol=_MP_CLOSED_FORM_RTOL)
 
     # Down-ramp: the ceiling falls to 1 kW, so the first period may run at
     # most 2.5 kW: cost = (0.1·2.5 + 0.2·1.5) + (0.1·1 + 0.2·3) = 1.25.

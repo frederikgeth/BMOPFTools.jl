@@ -55,6 +55,9 @@ function _apply_ibr_augmentation!(net′::Dict{String,Any},
         smax_arr = let s = get(inv, "s_max", nothing)
             s isa AbstractVector ? Float64.(s) : Float64[]
         end
+        # A coil without a limit gives no value to derive a P or Q limit from.
+        unlimited = any(isinf, smax_arr)
+        unlimited && (smax_arr = Float64[])
 
         prime_mover = get(inv, "prime_mover", nothing)
         is_statcom  = prime_mover in ("STATCOM", "DSTATCOM")
@@ -84,7 +87,7 @@ function _apply_ibr_augmentation!(net′::Dict{String,Any},
                         "STATCOM_dc_link_circulation", :standard,
                         "DC-link-coupled STATCOM: per-phase p_min = -s_max (circulation)"))
                 end
-            else
+            elseif !(dc_coupled && unlimited)   # unlimited: the circulation stays free
                 zeros_p = fill(0.0, n_phase)
                 if !haskey(inv, "p_max")
                     inv["p_max"] = copy(zeros_p)
@@ -250,7 +253,12 @@ function _apply_dc_link_bounds!(inv::Dict, inv_id, entries::Vector{TransformEntr
         from_avail = !is_statcom && p_avail isa Number
         hi = is_statcom ? 0.0 :
              from_avail ? Float64(p_avail) :
-             something(_dc_link_net_limit(inv, "p_max", n_phase), 0.0)
+             _dc_link_net_limit(inv, "p_max", n_phase)
+        # An unlimited rating gives no net limit either; zero would switch the unit off.
+        ratings = get(inv, "s_max", nothing)
+        hi === nothing && ratings isa AbstractVector &&
+            any(x -> x isa Real && isinf(x), ratings) && return
+        hi = something(hi, 0.0)
         inv["p_dc_max"] = hi
         # The data model defines p_avail for PV; on a battery its meaning is a guess.
         push!(entries, TransformEntry(

@@ -358,7 +358,7 @@ function _check_generator_reactive_bounds(net::Dict{String,Any},
         gaps = _generator_q_gaps(g, nlabels)
         isempty(gaps.coils) && continue
         bus = get(g, "bus", nothing)
-        proposal = _generator_s_max_proposal(g, gaps.coils)
+        proposal = _generator_s_max_proposal(g, gaps.coils, gaps.n_coils)
         detail = Dict{String,Any}(
             "generator"      => gid,
             "bus"            => bus,

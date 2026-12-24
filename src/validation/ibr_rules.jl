@@ -177,7 +177,8 @@ _known_voltage_reference(raw) =
 Why this device cannot carry the droop objects `curves` (`law => object` pairs)
 although the engine supports the objects themselves: a `THREE_LEG` unit carries
 no droop, and a phase-to-phase reference needs two phases unless the unit is
-`SINGLE_PHASE`, whose reference is its own terminal pair.
+`SINGLE_PHASE`, whose reference is its own terminal pair. A curve that is a
+fraction of `s_max` needs a finite rating on every coil.
 """
 function _ibr_droop_device_issue(inv, curves, nlabels)
     topology = get(inv, "topology", "FOUR_LEG")
@@ -188,6 +189,15 @@ function _ibr_droop_device_issue(inv, curves, nlabels)
             ref = obj isa AbstractDict ? get(obj, "voltage_reference", nothing) : nothing
             ref isa AbstractString && startswith(uppercase(ref), "PP") &&
                 return "$law voltage_reference '$ref' needs at least two phases"
+        end
+    end
+    # The curve is a fraction of the coil's rating, so "no limit" is no base.
+    ratings = get(inv, "s_max", nothing)
+    if ratings isa AbstractVector && any(x -> x isa Real && !isfinite(x), ratings)
+        for (law, obj) in curves
+            law == "volt_var" || (obj isa AbstractDict &&
+                _volt_watt_base_field(get(obj, "p_ref", "S_MAX")) == "s_max") || continue
+            return "$law is a fraction of s_max, which must then be finite on every coil"
         end
     end
     return nothing

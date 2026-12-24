@@ -11,6 +11,10 @@ A `meta` block is always written. Fields are assembled in this priority order
 defaults (`\$schema`, `case_study_generator`, `created`). Caller-supplied values
 are never overwritten by auto-generation.
 
+An `s_max` entry of `Inf` (a coil or conductor without an apparent-power limit) is
+written as `null`, which [`parse_bmopf`](@ref) reads back as `Inf`. Any other
+nonfinite number is refused by the JSON writer.
+
 The input `net` is never mutated. Tool-private state is not serialized verbatim:
 the `"_meta"` key is persisted under `meta.provenance`, and the derived bus
 `neutral_terminal` is stripped (it is recomputed on read). Bus `longitude` and
@@ -69,8 +73,9 @@ function write_bmopf(net::Dict{String,Any}, io::IO;
         isempty(prov) || (out_meta["provenance"] = prov)
     end
 
-    # Build output without mutating net; drop _meta (tool-private, not spec)
-    out = Dict{String,Any}(k => v for (k, v) in net
+    # Build output without mutating net; drop _meta (tool-private, not spec).
+    # An unlimited s_max entry (Inf) is stored as null.
+    out = Dict{String,Any}(k => v for (k, v) in _s_max_inf_to_null(net)
                            if k != "meta" && k != "_meta")
     buses = get(net, "bus", nothing)
     buses isa Dict && (out["bus"] = _strip_derived_bus_fields(buses; include_coordinates))

@@ -895,7 +895,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "A line/switch sets a **positive `s_max` on its neutral conductor**. A ground-referenced apparent-power limit is degenerate there: the neutral-to-ground voltage is ≈ 0, so `S = V∘I* ≈ 0` and the cap never binds even as the neutral current overheats the conductor. Rate the neutral with `i_max` (a current limit) instead. See [current vs. apparent-power limits](opf.md#Current-vs-apparent-power-limits).",
+      "meaning": "A line/switch sets a **positive, finite `s_max` on its neutral conductor**. A ground-referenced apparent-power limit is degenerate there: the neutral-to-ground voltage is ≈ 0, so `S = V∘I* ≈ 0` and the cap never binds even as the neutral current overheats the conductor. Rate the neutral with `i_max` (a current limit) instead. `s_max` still needs an entry for every conductor; an unlimited entry (`null` in a file, `Inf` in memory) states that the neutral has no power limit and is not reported. See [current vs. apparent-power limits](opf.md#Current-vs-apparent-power-limits).",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2552,7 +2552,7 @@
       "namespace": "INT",
       "catalogue_section": "INT",
       "section_title": "structural integrity",
-      "meaning": "A Volt-var/Volt-watt droop uses an option the engine does not implement: a `voltage_reference` outside the six `voltage_reference_type` values, a `q_unit`/`p_unit`/`q_ref`/`p_ref` outside the supported set, or the Volt-var active-power gates `p_min_for_q`/`p_min_for_q_max` (OpenDSS `%PminNoVars`/`%PminkvarMax`), which make reactive output depend on active power discontinuously. Also reported on an IBR that cannot carry its curve: a `THREE_LEG` device, or a phase-to-phase reference on a `FOUR_LEG` device with one phase. The OPF and power flow refuse the case. Evidence names the unsupported `fields` where applicable.",
+      "meaning": "A Volt-var/Volt-watt droop uses an option the engine does not implement: a `voltage_reference` outside the six `voltage_reference_type` values, a `q_unit`/`p_unit`/`q_ref`/`p_ref` outside the supported set, or the Volt-var active-power gates `p_min_for_q`/`p_min_for_q_max` (OpenDSS `%PminNoVars`/`%PminkvarMax`), which make reactive output depend on active power discontinuously. Also reported on an IBR that cannot carry its curve: a `THREE_LEG` device, or a phase-to-phase reference on a `FOUR_LEG` device with one phase, or a curve that is a fraction of `s_max` while an `s_max` entry is unlimited (`null` in a file, `Inf` in memory). The OPF and power flow refuse the case. Evidence names the unsupported `fields` where applicable.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2572,7 +2572,7 @@
       "namespace": "INT",
       "catalogue_section": "INT",
       "section_title": "structural integrity",
-      "meaning": "An indexed field has an incompatible shape for its device topology: powers/capabilities/costs, current limits, load setpoints, source reference prefixes, or bus phase/pair bounds. Device evidence identifies roles, map positions, indexing domain, allowed lengths and observed shape; see [device parameter indexing](device_indexing.md). No universal conductor-count rule applies. The line-matrix case remains the stricter `E.INT.LINE_DIM_MISMATCH`.",
+      "meaning": "An indexed field has an incompatible shape for its device topology: powers/capabilities/costs, current limits, load setpoints, source reference prefixes, or bus phase/pair bounds, or an `s_max` on a line, switch or linecode whose length differs from the number of conductors. Device evidence identifies roles, map positions, indexing domain, allowed lengths and observed shape; see [device parameter indexing](device_indexing.md). The message and `detail` (`expected_lengths`, `observed_shape`) give both lengths. The OPF refuses a power bound or `s_max` of the wrong length: a missing entry is never read as no limit, and a scalar `s_max` or a `null` for the whole `s_max` field is refused for any number of coils or conductors. A `null` entry inside `s_max` is valid: it leaves that coil or conductor unlimited. No universal conductor-count rule applies. The line-matrix case remains the stricter `E.INT.LINE_DIM_MISMATCH`.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -4225,7 +4225,7 @@
       "namespace": "DOM",
       "catalogue_section": "DC",
       "section_title": "MVDC/LVDC network",
-      "meaning": "A `dc_control=\"droop\"` converter's droop conflicts with its own capability: either `dc_p_ref` lies outside the net active-power box `[Σp_min, Σp_max]` (else ±Σ`s_max`), or the converter also runs a `power_factor` profile whose forced reactive power shrinks the `s_max`-circle active headroom below the droop's saturation. The droop equality then fights the P/Q/S limits and the OPF can turn infeasible.",
+      "meaning": "A `dc_control=\"droop\"` converter's droop conflicts with its own capability: either `dc_p_ref` lies outside the net active-power box `[Σp_min, Σp_max]` (else ±Σ`s_max`), or the converter also runs a `power_factor` profile whose forced reactive power shrinks the `s_max`-circle active headroom below the droop's saturation. The droop equality then fights the P/Q/S limits and the OPF can turn infeasible. Also reported when the net limits the droop saturates at are unlimited (for example an unlimited `s_max` entry and no P limits); the OPF refuses that case.",
       "contract_id": null,
       "knowledge_ids": []
     },
