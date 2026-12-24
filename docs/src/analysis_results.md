@@ -49,8 +49,19 @@ transformer ratios and clusters buses into levels.
 
 The map holds one per-conductor value per bus. Three cases need care:
 
-- A phase-to-phase single-phase winding carries a line-to-line `v_nom`; the map
-  holds the corresponding per-conductor value.
+- A coil between two phase terminals, in a `single_phase`, `center_tap` or
+  two-terminal `n_winding` winding, carries the voltage between them as `v_nom`.
+  The map holds the per-conductor value of a three-phase system, `v_nom/√3`. For
+  `single_phase` and `center_tap` it does so unconditionally, also across the
+  legs of a split-phase service or beside an earthed phase. A two-terminal
+  `n_winding` coil counts with `v_nom` instead when it or the other coil of the
+  pair is one of the undecided cases listed in
+  [Units and scaling](opf.md#Units-and-scaling). The same unit can
+  therefore get two levels: fed from a phase and the neutral, with one end of its
+  480 V secondary earthed, 277 V as `single_phase` and 480 V as `n_winding`.
+  Neither record recognizes a two-phase supply made by transformers. Between the
+  phases of an open-wye supply with one unit of reversed polarity, which are 60°
+  apart, a 120/24 V unit gives a level of 41.6 V instead of 24 V.
 - An `n_winding` DELTA winding's `v_nom` is its line-to-line coil voltage; the map
   again holds the per-conductor value of the bus it lands on.
 - On a high-leg (four-wire) delta bus no single value describes every conductor.
