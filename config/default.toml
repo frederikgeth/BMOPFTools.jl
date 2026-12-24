@@ -263,9 +263,11 @@ objective_abs = 1e-9
 # The sum of |multiplier x slack| over the inequality rows, as a fraction of
 # the objective, above which the multipliers are reported as loosely converged
 complementarity_rtol = 1e-4
-# A supplied global lower bound within this fraction of the objective (or
-# within objective_abs of it) is reported as closing the gap
+# A supplied global lower bound LB closes the gap to the objective f when
+# f - LB <= global_gap_abs + global_gap_rtol * max(|f|, |LB|). The absolute part
+# is in objective units and decides where the objective is near zero
 global_gap_rtol = 1e-4
+global_gap_abs = 1e-6
 
 # Post-OPF operability (check_operability): local regularity of the circuit
 # equations with the dispatch held at its solved values. Never changes the

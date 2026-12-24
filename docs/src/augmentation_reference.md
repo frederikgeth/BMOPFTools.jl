@@ -203,17 +203,23 @@ regardless of voltage level.
 
 #### Power-quality bounds
 
-Applied to all non-source buses. Percentage windows follow EN 50160:2010
-unless the recipe comes from [`voltage_limit_recipe`](@ref).
+Applied to all non-source buses. The low-voltage windows follow EN 50160:2010;
+the medium- and high-voltage ones are planning practice, not limits of that
+standard, which allows ±10 % at medium voltage. The manifest records the
+difference in the rule and confidence of each bound. A recipe from
+[`voltage_limit_recipe`](@ref) replaces the windows that its preset states and
+names the preset as their rule, tagged `:standard`.
 
-| Bound | Level | Default (pu of `v_declared`) | Standard |
-|---|---|---|---|
-| `vpn_min`/`vpn_max` | LV (< 1 kV) | 0.90 / 1.10 | EN 50160:2010, 95 %-of-week ±10 % |
-| `vpn_min`/`vpn_max` | MV (1–35 kV) | 0.94 / 1.06 | DSO planning practice ±6 %, budgets for LV voltage drop |
-| `vpp_min`/`vpp_max` | LV | 0.90 / 1.10 | EN 50160:2010, same ±10 % band |
-| `vpp_min`/`vpp_max` | MV | 0.94 / 1.06 | Same ±6 % band as `vpn` |
-| `vpp_min`/`vpp_max` | HV (≥ 35 kV) | 0.95 / 1.05 | Transmission planning ±5 % |
-| `vuf_max` | Three-phase | 0.02 (dimensionless) | Instantaneous study limit on negative/positive sequence magnitude, not time-aggregated standards compliance |
+| Bound | Level | Default (pu of `v_declared`) | Source | Manifest rule, confidence |
+|---|---|---|---|---|
+| `vpn_min`/`vpn_max` | LV (< 1 kV) | 0.90 / 1.10 | EN 50160:2010, 95 %-of-week ±10 % | `EN50160:2010§4.2.2`, `:standard` |
+| `vpn_min`/`vpn_max` | MV (1–35 kV) | 0.94 / 1.06 | DSO planning practice ±6 %, budgets for LV voltage drop | `planning_practice`, `:heuristic` |
+| `vpp_min`/`vpp_max` | LV | 0.90 / 1.10 | EN 50160:2010, same ±10 % band | `EN50160:2010§4.2.2`, `:standard` |
+| `vpp_min`/`vpp_max` | MV | 0.94 / 1.06 | Same ±6 % band as `vpn` | `planning_practice`, `:heuristic` |
+| `vpp_min`/`vpp_max` | HV (≥ 35 kV) | 0.95 / 1.05 | Transmission planning practice ±5 % | `planning_practice`, `:heuristic` |
+| `vuf_max` | Three-phase | 0.02 (dimensionless) | Instantaneous study limit on negative/positive sequence magnitude, not time-aggregated standards compliance | `instantaneous_voltage_unbalance_ratio`, `:heuristic` |
+
+A high-voltage bus with a neutral takes the medium-voltage `vpn` window and rule.
 
 Which bounds a bus receives depends on its terminals. A phase terminal is one
 that is neither the neutral nor earth by the case's terminal conventions.

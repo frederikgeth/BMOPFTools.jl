@@ -199,6 +199,15 @@ What is *not* handled, and cannot be: **commensurability**. Summing
 currency/hour with V² is only meaningful once your weight states the exchange
 rate you intend. No check can infer that.
 
+The scale of the objective also matters to a
+[global lower bound](@ref global-bounds). Its gap counts as closed within
+``10^{-6}`` in the units of the objective plus ``10^{-4}`` of its magnitude. The absolute
+part suits a cost in \$/h. For an optimum near ``10^{-3}`` it amounts to
+0.1 %, ten times the relative part, so a gap of that size is reported as
+closed. For an objective this small, lower `solution.global_gap_abs`
+([configuration reference](config_reference.md)), and pass the same value as
+`gap_atol` to [`BMOPFTools.bound_opf_global_optimum`](@ref).
+
 !!! warning "Switching `norm` changes what your weight means"
     `:squared` and `:max` are in the **square** of the quantity's unit;
     `:magnitude` is in the unit itself. A weight of 50 means "50 per V²" in one

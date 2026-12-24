@@ -482,15 +482,23 @@ function _optimality_evidence(result::AbstractDict, optimization::AbstractDict,
             !isfinite(reported) ? "missing" :
         abs(solver_objective - reported) <= objective_tol(reported, solver_objective) &&
         abs(candidate - reported) <= objective_tol(reported, candidate) ? "passed" : "failed"
+    # The ratio may be missing (an objective near zero has none). One written
+    # before the scale became max(|f|, |LB|) is relative to |f|, and as good.
+    ratio_ok(scale) = !iszero(scale) &&
+        abs(gap_relative - gap / scale) <= tolerances["objective_rtol"] * (1 + abs(gap_relative))
     checks["gap_arithmetic"] = status != "bounded" ? "not_applicable" :
         lower === nothing || gap === nothing || candidate === nothing ? "missing" :
         abs(gap - (candidate - lower)) <= objective_tol(candidate, lower) &&
-        (gap_relative === nothing || iszero(candidate) ||
-         abs(gap_relative - gap / abs(candidate)) <= tolerances["objective_rtol"] * (1 + abs(gap_relative))) ?
+        (gap_relative === nothing || iszero(_global_gap_scale(candidate, lower)) ||
+         ratio_ok(_global_gap_scale(candidate, lower)) || ratio_ok(abs(candidate))) ?
             "passed" : "failed"
 
-    gap_tol = candidate === nothing ? nothing :
-        tolerances["objective_abs"] + tolerances["global_gap_rtol"] * abs(candidate)
+    gap_atol = tolerances["global_gap_abs"]
+    gap_tol = candidate === nothing || lower === nothing ? nothing :
+        _global_gap_tolerance(candidate, lower; atol=gap_atol, rtol=tolerances["global_gap_rtol"])
+    # Reported with this configuration's absolute tolerance, not the producer's.
+    gap_relative = gap === nothing || gap_tol === nothing ? nothing :
+        _global_gap_relative(gap, candidate, lower; atol=gap_atol)
     outcome = status != "bounded" || lower === nothing ? "not_bounded" :
         any(v -> v in ("failed", "missing"), values(checks)) ? "rejected" :
         gap < -gap_tol ? "above_candidate" : gap <= gap_tol ? "closed" : "open"
@@ -504,7 +512,8 @@ function _optimality_evidence(result::AbstractDict, optimization::AbstractDict,
         "max_candidate_violation" => _json_number(get(diagnostics, "max_candidate_violation", nothing)),
         "reader_checks" => checks, "outcome" => outcome,
         "gap_closed" => outcome in ("closed", "open") ? outcome == "closed" : nothing,
-        "gap_rtol" => tolerances["global_gap_rtol"], "gap_tolerance" => gap_tol)
+        "gap_box_fraction" => _json_number(get(diagnostics, "gap_box_fraction", nothing)),
+        "gap_rtol" => tolerances["global_gap_rtol"], "gap_atol" => gap_atol, "gap_tolerance" => gap_tol)
     out["global_bound"] = summary
 
     if outcome == "rejected"
@@ -526,7 +535,8 @@ function _optimality_evidence(result::AbstractDict, optimization::AbstractDict,
     elseif outcome in ("closed", "open")
         out["tier"] = rigor == "verified" ? "producer_verified_bound" : "estimated_bound"
         relative_text = gap_relative === nothing ? "" :
-            " ($(round(100 * gap_relative; sigdigits=3)) % of the objective)"
+            " ($(round(100 * gap_relative; sigdigits=3)) % of the larger of the two " *
+            "in magnitude)"
         push!(findings, Finding(INFO, "I.SOL.GLOBAL_BOUND", :solution, :network, nothing,
             "Global lower bound $lower, rigor '$(rigor)' as reported by its producer: no " *
             "feasible point is cheaper than the candidate's objective by more than " *
@@ -536,7 +546,8 @@ function _optimality_evidence(result::AbstractDict, optimization::AbstractDict,
             "The candidate is not proved feasible, so this is not a certificate of optimality.",
             Dict{String,Any}("tier" => out["tier"], "producer_rigor" => rigor,
                 "lower_bound" => lower, "outcome" => outcome, "reader_checks" => checks,
-                "candidate_gap" => gap, "candidate_gap_relative" => gap_relative)))
+                "candidate_gap" => gap, "candidate_gap_relative" => gap_relative,
+                "gap_tolerance" => gap_tol)))
     end
     return out
 end
