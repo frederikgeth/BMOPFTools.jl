@@ -159,10 +159,13 @@ end
 
 # Both ends of every AC port of the report, as nodes; `nothing` is earth.
 function _ac_port_ends(ledger, probes)
-    ends = [(bus, a, b) for (bus, a, b) in probes]
+    # Typed: probes that all end at earth would otherwise give a vector that cannot
+    # hold a port between two terminals.
+    ends = Tuple{String,String,Union{String,Nothing}}[port for port in probes]
     ledger === nothing || append!(ends, ((port.bus, port.terminal_from, port.terminal_to)
         for port in values(ledger) if port.domain == :ac))
-    return [((bus, a), b === nothing ? nothing : (bus, b)) for (bus, a, b) in ends]
+    return Tuple{Tuple{String,String},Union{Tuple{String,String},Nothing}}[
+        ((bus, a), b === nothing ? nothing : (bus, b)) for (bus, a, b) in ends]
 end
 
 function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
