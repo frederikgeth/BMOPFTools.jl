@@ -56,8 +56,11 @@ Voltage, angle and tap
 The source moves to the new bus with phase magnitude
 `v_setpoint_pu·v_upstream/√3`; its bounds and cost move with it (reported by
 `W.SCENARIO.SOURCE_BOUNDS_REFERRED`). With `preserve_angles = true` its angles
-are the old angles plus 30°, so the secondary phase angles of a
-positive-sequence source match the old source's at no load.
+are the old angles plus 30° for a positive-sequence source and minus 30° for a
+negative-sequence one, so the secondary phase angles match the old source's at
+no load. The sequence is that of the larger symmetrical component of the
+source's angles in `terminal_map` order; angles that are not balanced are all
+moved by the same 30°, which returns only that component's angle exactly.
 
 - `tap = :calibrate` (default) chooses the tap on the delta winding so that
   the ideal no-load ratio returns the old setpoint. The edited case then
@@ -249,6 +252,18 @@ function _upstream_secondary(u, v_up)
     nothing
 end
 
+# Angle to add to the source phase angles `θ` (in the order of the transformer's
+# terminal maps) so that the secondary returns them at no load. The delta_wye
+# model has U_from,k − U_from,k−1 across the coil of wye phase k: the secondary
+# lags by 30° in positive sequence and leads by 30° in negative sequence.
+function _upstream_angle_shift(θ)
+    a = cis(2π / 3)
+    v1 = abs(cis(θ[1]) + a * cis(θ[2]) + a^2 * cis(θ[3]))
+    v2 = abs(cis(θ[1]) + a^2 * cis(θ[2]) + a * cis(θ[3]))
+    # With no dominant component, up to rounding, keep the positive-sequence shift.
+    v2 > v1 + sqrt(eps()) ? -π / 6 : π / 6
+end
+
 # Summed nominal apparent power of the loads in the AC island of bus `bid`.
 function _upstream_island_load(net, bid)
     ds = _svedit_ac_islands(net)
@@ -383,7 +398,7 @@ function _plan_edit(net, e::UpstreamSupplyEdit, plan::_ScenarioPlan)
             src_bus = nb
             thev = Dict{String,Any}("bus" => nb, "line" => lid, "linecode" => lcid)
         end
-        shift = e.preserve_angles ? π / 6 : 0.0
+        shift = e.preserve_angles ? _upstream_angle_shift(Float64.(vs["v_angle"])[phases]) : 0.0
         old = _srcmove_plan!(writes, plan, net, sid, vs, phases, neutrals, src_bus, shift, rule,
                              note, editname; ground_neutrals=false, added="transformer",
                              magnitudes=fill(v_mv_ph, 3))

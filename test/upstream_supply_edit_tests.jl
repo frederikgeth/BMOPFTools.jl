@@ -75,6 +75,34 @@ _ups_xfmr(out) = only(values(out["transformer"]["delta_wye"]))
         @test !("I.SCENARIO.SUPPLY_TAP_CALIBRATED" in [f.code for f in mf.edit_findings])
     end
 
+    @testset "angle shift follows the phase sequence" begin
+        # Hand calculation. In the delta_wye model the coil of wye phase k sees
+        # U_k − U_(k−1), so with unit phasors phase a sees 1 − U_c:
+        #   positive sequence (U_c = 1∠+120°): 1 − 1∠120°  = √3∠−30°, a 30° lag;
+        #   negative sequence (U_c = 1∠−120°): 1 − 1∠−120° = √3∠+30°, a 30° lead.
+        # The source is moved by the opposite angle, +30° or −30°.
+        function moved_deg(angles_deg; tm=["a", "b", "c", "n"], kw...)
+            net = _ups_lv_only()
+            vs = net["voltage_source"]["grid"]
+            vs["terminal_map"] = tm
+            vs["v_angle"] = [deg2rad.(angles_deg); 0.0]
+            out, _ = apply_scenario(net, [UpstreamSupplyEdit(; v_upstream=10_000.0,
+                parameters=_UPS_FIXTURE_PARAMS, kw...)])
+            rad2deg.(out["voltage_source"]["grid"]["v_angle"])
+        end
+        @test moved_deg([0, -120, 120]) ≈ [30, -90, 150] rtol=RTOL_IDENTITY
+        @test moved_deg([0, 120, -120]) ≈ [-30, 90, -150] rtol=RTOL_IDENTITY
+        # The reference angle does not matter, and neither does writing −120° as 240°.
+        @test moved_deg([170, 290, 50]) ≈ [140, 260, 20] rtol=RTOL_IDENTITY
+        # The transformer copies the map order, so the order decides, not the labels.
+        @test moved_deg([0, 120, -120]; tm=["a", "c", "b", "n"]) ≈ [-30, 90, -150] rtol=RTOL_IDENTITY
+        # Unbalanced angles follow the larger component.
+        @test moved_deg([0, 110, -125]) ≈ [-30, 80, -155] rtol=RTOL_IDENTITY
+        # Equal angles have neither component: the documented default is +30°.
+        @test moved_deg([10, 10, 10]) ≈ [40, 40, 40] rtol=RTOL_IDENTITY
+        @test moved_deg([0, 120, -120]; preserve_angles=false) ≈ [0, 120, -120] rtol=RTOL_IDENTITY
+    end
+
     @testset "reference units: by id, by region, snapping, ranges" begin
         net = _ups_lv_only()
         # AU 433 V unit: calibrated tap 433/400 = 1.0825, inside 0.95–1.10.
