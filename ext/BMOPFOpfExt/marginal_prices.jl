@@ -147,14 +147,33 @@ function _probe_ports(ports)
     end
 end
 
+function _check_probe(ctx::OpfContext, bus, t_from, t_to)
+    haskey(ctx.bus_terminals, bus) || throw(ArgumentError(
+        "probe port names unknown bus '$bus'"))
+    for t in (t_from, t_to)
+        t === nothing || t in ctx.bus_terminals[bus] || throw(ArgumentError(
+            "probe port names unknown terminal '$t' at bus '$bus'"))
+    end
+    return
+end
+
+# Both ends of every AC port of the report, as nodes; `nothing` is earth.
+function _ac_port_ends(ledger, probes)
+    ends = [(bus, a, b) for (bus, a, b) in probes]
+    ledger === nothing || append!(ends, ((port.bus, port.terminal_from, port.terminal_to)
+        for port in values(ledger) if port.domain == :ac))
+    return [((bus, a), b === nothing ? nothing : (bus, b)) for (bus, a, b) in ends]
+end
+
 function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
         ports=:devices, min_port_voltage::Real=0.1,
         active_tolerance::Real=1e-7, dual_tolerance::Real=1e-7,
         self_check_tolerance::Real=1e-6, decompose::Bool=false,
-        decomposition_tolerance::Real=1e-7, settlement_tolerance::Real=1e-6)
+        decomposition_tolerance::Real=1e-7, settlement_tolerance::Real=1e-6,
+        earth_price_tolerance::Real=1e-3)
     return _opf_marginal_prices(ctx; ports, min_port_voltage, active_tolerance,
         dual_tolerance, self_check_tolerance, decompose, decomposition_tolerance,
-        settlement_tolerance)
+        settlement_tolerance, earth_price_tolerance)
 end
 
 # The active inequality rows of `model` whose multiplier vanishes, as the
@@ -170,18 +189,30 @@ function _price_weak_activity(model; active_tolerance::Real=1e-7,
     return weak
 end
 
+# The solved voltage to earth of a terminal, in volts; zero where there is none.
+function _terminal_voltage(ctx::OpfContext)
+    vr = ctx.vars[:vr]; vi = ctx.vars[:vi]
+    return (bus, terminal) -> haskey(vr, (bus, terminal)) ?
+        complex(JuMP.value(vr[(bus, terminal)]), JuMP.value(vi[(bus, terminal)])) *
+            BMOPFTools.opf_physical_scale(ctx, :V; bus=bus) : zero(ComplexF64)
+end
+
 function _opf_marginal_prices(ctx::OpfContext;
         ports=:devices, min_port_voltage::Real=0.1,
         active_tolerance::Real=1e-7, dual_tolerance::Real=1e-7,
         self_check_tolerance::Real=1e-6, decompose::Bool=false,
         decomposition_tolerance::Real=1e-7, settlement_tolerance::Real=1e-6,
-        weak_activity::Union{Vector{String},Nothing}=nothing)
+        earth_price_tolerance::Real=1e-3,
+        weak_activity::Union{Vector{String},Nothing}=nothing,
+        optimality=nothing)
     ctx.lifecycle[] == :kcl_finalized || throw(ArgumentError(
         "opf_marginal_prices needs the KCL rows; call enforce_kcl! and solve first"))
     0.0 < min_port_voltage < 1.0 || throw(ArgumentError(
         "min_port_voltage must lie strictly between 0 and 1"))
     0.0 <= settlement_tolerance < 1.0 || throw(ArgumentError(
         "settlement_tolerance must lie in [0, 1)"))
+    0.0 < earth_price_tolerance < 1.0 || throw(ArgumentError(
+        "earth_price_tolerance must lie strictly between 0 and 1"))
     probes = _probe_ports(ports)
     model = ctx.model
     status = JuMP.termination_status(model)
@@ -215,7 +246,6 @@ function _opf_marginal_prices(ctx::OpfContext;
     # (`_physical_dual_factor`, see `opf_physical_dual`): ∂objective/∂rhs in SI.
     factor(family, index) = _physical_dual_factor(ctx,
         BMOPFTools.OpfModelKey(:constraint, family, index))
-    vr = ctx.vars[:vr]; vi = ctx.vars[:vi]
     voltage_scale(bus) = BMOPFTools.opf_physical_scale(ctx, :V; bus=bus)
     current_scale(bus) = BMOPFTools.opf_physical_scale(ctx, :A; bus=bus)
 
@@ -228,9 +258,7 @@ function _opf_marginal_prices(ctx::OpfContext;
             factor(:kcl_r, key) * JuMP.dual(row_r),
             factor(:kcl_i, key) * JuMP.dual(row_i))
     end
-    voltage(bus, terminal) = haskey(vr, (bus, terminal)) ?
-        complex(JuMP.value(vr[(bus, terminal)]), JuMP.value(vi[(bus, terminal)])) *
-            voltage_scale(bus) : zero(ComplexF64)
+    voltage = _terminal_voltage(ctx)
     # Zones whose KCL duals carry an undetermined common constant.
     floating = _floating_zones(ctx, voltage)
     indeterminate_node_duals = Dict{Tuple{String,String},String}(
@@ -249,6 +277,18 @@ function _opf_marginal_prices(ctx::OpfContext;
                 maximum(abs(a - b) for a in u, b in u))
         end
         bus_reference[bus] = largest
+    end
+    ledger = get(ctx.extension_state, _PORT_LEDGER_KEY, nothing)
+    foreach(port -> _check_probe(ctx, port...), probes)
+    weak_zones = _weak_zones(ctx, floating, node_duals, voltage, factor,
+        Float64(earth_price_tolerance),
+        something(optimality, _SharedOptimalitySystem([ctx])))
+    earth_errors = _judge_weak_zones(weak_zones, floating, node_duals, voltage,
+        bus_reference, _ac_port_ends(ledger, probes); price_tolerance=earth_price_tolerance,
+        min_port_voltage)
+    for (node, k) in weak_zones.index
+        earth_errors.weak[k] && !haskey(indeterminate_node_duals, node) &&
+            (indeterminate_node_duals[node] = _weak_zone_reason(weak_zones, k))
     end
 
     # DC network: one real KCL dual and one signed voltage per (dc_bus, terminal).
@@ -333,7 +373,7 @@ function _opf_marginal_prices(ctx::OpfContext;
     # Whether their power matters is decided once every port is read.
     omitted = Dict{String,Any}[]
     unpriced_in_zone = zeros(Int, length(floating.zones))
-    ledger = get(ctx.extension_state, _PORT_LEDGER_KEY, nothing)
+    unpriced_in_weak_zone = zeros(Int, length(weak_zones.zones))
 
     function unpriced_port!(kind, id, coil, bus, t_from, t_to, u, p, q, device,
                             reason)
@@ -407,6 +447,12 @@ function _opf_marginal_prices(ctx::OpfContext;
         (abs(u) > min_port_voltage * reference && reference > 0.0) ||
             return small_port!(kind, id, coil, bus, t_from, t_to, u, reference,
                                p, q, device)
+        doubtful = _weak_end(weak_zones, earth_errors, bus, t_from, t_to)
+        if doubtful !== nothing
+            unpriced_in_weak_zone[doubtful] += 1
+            return unpriced_port!(kind, id, coil, bus, t_from, t_to, u, p, q,
+                device, _weak_zone_reason(weak_zones, doubtful))
+        end
         # Objective units per hour per W, then per kWh.
         price = 1000.0 * conj(mu / u)
         mismatch = nothing
@@ -477,12 +523,6 @@ function _opf_marginal_prices(ctx::OpfContext;
         end
     end
     for (bus, t_from, t_to) in probes
-        haskey(ctx.bus_terminals, bus) || throw(ArgumentError(
-            "probe port names unknown bus '$bus'"))
-        for t in (t_from, t_to)
-            t === nothing || t in ctx.bus_terminals[bus] || throw(ArgumentError(
-                "probe port names unknown terminal '$t' at bus '$bus'"))
-        end
         price_port(:probe, "$bus:$t_from-$(something(t_to, "earth"))", 1, bus,
                    t_from, t_to, nothing)
     end
@@ -501,6 +541,9 @@ function _opf_marginal_prices(ctx::OpfContext;
                 "n_terminals" => length(zone),
                 "n_unpriced_ports" => unpriced_in_zone[k])))
     end
+
+    append!(findings, _weak_zone_findings(weak_zones, earth_errors,
+        unpriced_in_weak_zone, Float64(earth_price_tolerance)))
 
     # A mismatch is judged against the largest price in the report: a port
     # whose own price is near zero would otherwise fail on roundoff.
@@ -531,6 +574,8 @@ function _opf_marginal_prices(ctx::OpfContext;
         push!(findings, _price_finding(BMOPFTools.WARNING,
             "W.PRICE.SOLUTION_NOT_CONVERGED", message; detail))
     end
+    any(>(0), unpriced_in_weak_zone) && push!(reasons,
+        "a price to earth is not established in a zone that is only weakly earthed")
     weak = weak_activity !== nothing ? weak_activity :
         _price_weak_activity(model; active_tolerance, dual_tolerance)
     blocking = [name for (name, record) in ctx.differentiability_annotations

@@ -2726,6 +2726,20 @@ threshold = "1e-6 relative with the voltage held (ZONE_PRICE_RTOL); 1e-5 relativ
 
 [[row.evidence.check]]
 test = "test/marginal_price_zone_tests.jl"
+testsets = ["weakly earthed zone: no wrong price to earth is assessed"]
+observable = "price between a terminal and earth in the delta island that only its line capacitance ties to earth, under twelve settings of the linear solver at Ipopt's default tolerance and two start points, in per unit and SI: every price marked assessed against the closed form of a balanced load behind the per-phase impedance, and the reported error of every price that is refused against its error from that closed form"
+unit = "currency/kWh, 1"
+threshold = "1e-3 relative on assessed prices (ZONE_EARTH_PRICE_RTOL); 5e-2 relative on the error, 1e-6 absolute (ZONE_ESTIMATE_RTOL, ZONE_ESTIMATE_ATOL); 1e-6 relative on the pair price (ZONE_PRICE_RTOL)"
+
+[[row.evidence.check]]
+test = "test/marginal_price_zone_tests.jl"
+testsets = ["weakly earthed zone: status against the admittance to earth"]
+observable = "error of the price to earth at the residual that the solver's tolerance permits, against the summed residual divided by the capacitance to earth and the KCL dual, with the capacitance varied over ten decades"
+unit = "1"
+threshold = "1e-2 relative (ZONE_AMPLIFICATION_RTOL)"
+
+[[row.evidence.check]]
+test = "test/marginal_price_zone_tests.jl"
 testsets = ["zone without a voltage reference: assessed prices do not depend on the start"]
 observable = "every port marked assessed in the island, with an earthed conductor and an inverter, with constant-power, constant-current and constant-impedance loads to earth, and with a neutral that is not earthed, compared over up to five start points in per unit and two in SI"
 unit = "currency/kWh, currency/kvarh"

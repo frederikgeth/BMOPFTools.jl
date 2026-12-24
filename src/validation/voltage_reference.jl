@@ -184,8 +184,9 @@ function _reference_voltage_sources!(ev, net)
 end
 
 # Conductor k of `terminal_map_from` is conductor k of `terminal_map_to`.
-# The Π-shunt blocks are read as `_line_yprim_block` builds them.
-function _reference_lines!(ev, net)
+# The Π-shunt blocks are read as `_line_yprim_block` builds them, and left out with
+# `shunts=false`.
+function _reference_lines!(ev, net; shunts::Bool=true)
     linecodes = _ref_table(net, "linecode")
     for (_, l) in _ref_table(net, "line")
         l isa Dict{String,Any} || continue
@@ -206,7 +207,7 @@ function _reference_lines!(ev, net)
             _ref_tie!(ev, _ref_node(f, tmf[k]), _ref_node(t, tmt[k]))
         end
         for (bus, tm, Y) in ((f, tmf, blocks[1]), (t, tmt, blocks[2]))
-            Y === nothing && continue
+            shunts && Y !== nothing || continue
             _ref_admittance!(ev, bus, tm, Y, n; symmetric=false)
         end
     end
@@ -384,8 +385,9 @@ function _reference_shunts!(ev, net)
 end
 
 # The terminals of one winding side are tied; the galvanically continuous
-# subtypes also tie their two sides. A neutral impedance earths its terminal.
-function _reference_transformers!(ev, net)
+# subtypes also tie their two sides. A neutral impedance earths its terminal,
+# unless `neutral_impedances=false`.
+function _reference_transformers!(ev, net; neutral_impedances::Bool=true)
     for record in _connection_records(net)
         record.kind == "transformer" || continue
         ends = _connection_endpoints(record)
@@ -397,6 +399,7 @@ function _reference_transformers!(ev, net)
             _ref_tie!(ev, _ref_node(ends[1].bus, ends[1].map[1]), _ref_node(ends[2].bus, ends[2].map[1]))
         end
     end
+    neutral_impedances || return
     for ((b, t), _) in _transformer_neutral_earthing(net)
         _ref_earth!(ev, b, t)
     end
@@ -465,6 +468,24 @@ function _reference_evidence(net; for_multipliers::Bool=false)
     _reference_shunts!(ev, net)
     _reference_transformers!(ev, net)
     for_multipliers && _reference_earth_return_windings!(ev, net, engine_neutrals)
+    ev
+end
+
+# The ties and earths that do not depend on the size of an admittance: earthed
+# terminals, sources, series elements and windings. Shunts, capacitors, neutral
+# impedances, loads and dispatched coils are left out. A group that is referenced
+# in `_reference_evidence(net; for_multipliers=true)` but not here is fixed by such
+# an element, which can be too weak for its voltage to earth and its KCL dual to be
+# computed accurately. The caller judges that.
+function _rigid_reference_evidence(net)
+    ev = _ReferenceEvidence()
+    engine_neutrals = try _neutral_labels(net) catch; nothing end
+    _reference_buses!(ev, net)
+    _reference_voltage_sources!(ev, net)
+    _reference_lines!(ev, net; shunts=false)
+    _reference_switches!(ev, net)
+    _reference_transformers!(ev, net; neutral_impedances=false)
+    _reference_earth_return_windings!(ev, net, engine_neutrals)
     ev
 end
 

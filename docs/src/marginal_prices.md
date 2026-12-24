@@ -145,29 +145,11 @@ is `indeterminate`. The check needs no extra solve. It is skipped, and
 `self_checks["stationarity_residual"]` is `nothing`, if the model has a constraint
 that cannot be differentiated, such as an exact complementarity condition.
 
-A zone that is fixed only weakly, by a small capacitance or by loads of nearly
-equal power, is ill-conditioned instead. Its prices to earth are defined, but they
-take up the error of the solver, and **at the default tolerance they can be wrong
-by percent while the report is `assessed`**. The check above does not run in such a
-network and would not find the error, because the residual is small. The largest
-errors in a test island with a small capacitance to earth, over the settings of
-Ipopt's linear solver, were:
-
-| Ipopt `tol` | per unit | SI |
-|---|---|---|
-| 10⁻⁸ (default) | 7·10⁻³ | 3·10⁻² |
-| 10⁻¹⁰ | 6·10⁻⁶ | 4·10⁻⁴ |
-
-Use `per_unit = true`, which is the default, and set `tol` to 10⁻¹⁰ if you need
-prices to earth there. The prices between two terminals of the zone were within
-10⁻⁸ in every case.
-
 If the solver fails or the report is `indeterminate` for this reason, model the
 capacitance to earth or the earthing. That removes both the open constant and the
 singularity. The Ipopt option `perturb_always_cd = "yes"`, which regularizes the
 equations at every step, helps only if the voltage of the island to earth is held
-as well, and it does not make a price to earth defined. Do not use it where a
-small capacitance fixes the zone: the prices to earth are then less accurate.
+as well, and it does not make a price to earth defined.
 
 The test for zones does not look through a transformer. The terminals of one winding side
 count as fixed to one another, although an unearthed star point of a star-star
@@ -180,6 +162,62 @@ computed. A current added with [`add_terminal_injection!`](@ref) is not in the
 data. If it is written in the terminal voltages, such as a resistance to earth, the KCL rows
 show whether it fixes the zone. If it is a variable of its own, or if a
 constraint added by a hook fixes a voltage, the zone stays `indeterminate`.
+
+### [Zones with a weak voltage reference](@id price-weak-zones)
+
+A zone whose only path to earth is a small capacitance, or a small or nearly
+balanced load, has prices to earth that are defined but ill-conditioned. The
+solver stops with a residual ``r`` in the stationarity equations. Summed over the
+zone, it moves the common constant of the duals ``\mu`` by about ``r/Y``, with
+``Y`` the admittance to earth. The voltage to earth takes up the residual of the KCL
+rows in the same way. A price to earth contains both errors. A price between two
+terminals of the zone contains neither.
+
+The report estimates this error from the optimality conditions, linearized at the
+solution, and takes the larger of two values:
+
+- **The error at the solution.** The residual of the solution goes on the
+  right-hand side, and the result is the error of ``\mu`` and ``U`` to first order.
+- **The error at the solver's tolerance.** The residual that `tol` permits is put
+  on the voltages of the zone's ``N`` terminals, taken to add up as ``\sqrt N``
+  residuals of random sign. How much of it a solve uses up depends on rounding,
+  hence on the platform. This value does not depend on it.
+
+If the larger value exceeds `earth_price_tolerance` (10⁻³ by default, relative to the
+magnitude of the complex price), the ports from the zone to earth or to another
+zone and the report are `indeterminate`. `W.PRICE.WEAK_EARTH_REFERENCE` names the
+zone and gives both values, and `indeterminate_node_duals` lists its duals. If the
+model cannot be differentiated twice, for example because of an exact
+complementarity condition, a zone that is not shown to be firmly earthed is
+treated in the same way, and `not_computed` in the detail of the Finding says why.
+
+A zone held by an earthed terminal, a source, or a winding is not examined. Nor is
+one whose shunt admittance to earth is large enough that the error is at most 1 % of
+the tolerance. The equations are factorized only for the other zones, and once.
+In a test island with a cable capacitance of 24 µS to earth, the estimates and the
+largest errors against a closed form, over 192 settings of Ipopt's linear solver
+and three start points (recorded in December 2026 on an Apple arm64 processor), were:
+
+| Ipopt `tol` | | estimate at `tol` | largest error | reported |
+|---|---|---|---|---|
+| 10⁻⁸ (default) | per unit | 6·10⁻⁵ | 3·10⁻³ | `assessed` in 573 of 576 runs, with errors up to 6·10⁻⁴; `indeterminate` in the 3 with an error above 10⁻³ |
+| 10⁻⁸ (default) | SI | 1.5·10⁻² | 2·10⁻² | `indeterminate` |
+| 10⁻¹⁰ | per unit | 6·10⁻⁷ | 8·10⁻⁶ | `assessed` |
+| 10⁻¹⁰ | SI | 1.5·10⁻⁴ | 3·10⁻⁴ | `assessed` |
+
+Ipopt can leave a residual somewhat above `tol`, which is why the largest error can
+exceed the second estimate; the first one then finds it.
+
+Use `per_unit = true`, which is the default, and set `tol` to 10⁻¹⁰ to obtain prices
+to earth there, or model a firmer earthing. Do not use Ipopt's
+`perturb_always_cd` where a small capacitance fixes the zone: the prices to earth
+are then less accurate.
+
+As the admittance to earth goes to zero, the estimate grows without bound. Once no
+tie is left, the zone is one [without a voltage reference](@ref price-floating-zones)
+and is reported as `I.PRICE.UNREFERENCED_ZONE` instead. The status of the report then
+no longer depends on its ports to earth, because their price does not exist and
+nothing about the solution is in doubt.
 
 ### What to expect
 

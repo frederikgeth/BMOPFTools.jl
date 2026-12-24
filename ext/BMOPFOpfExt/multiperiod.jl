@@ -135,9 +135,10 @@ function _solve_multiperiod(nets::Vector, t_index;
     # once. A weakly active limit in any period flags every period's prices:
     # the periods are coupled, so any period's sensitivity can depend on it.
     weak = want_prices && _has_duals(model) ? _price_weak_activity(model) : nothing
+    optimality = _SharedOptimalitySystem(ctxs)
     periods = [_extract_result(c; opt_profile=profile, reader,
                                marginal_prices=want_prices, weak_activity=weak,
-                               duals)
+                               optimality, duals)
                for c in ctxs]
     solved = JuMP.has_values(model)
     # Energy values are multipliers of a local optimum, as prices are: read

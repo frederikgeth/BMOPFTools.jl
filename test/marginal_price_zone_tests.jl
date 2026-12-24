@@ -15,6 +15,7 @@ using JSON3
 const _ZONE_COST = 0.30           # source tariff, per kWh
 const _ZONE_FIXTURES = joinpath(@__DIR__, "data", "profiler_systems")
 const _ZONE_CODE = "I.PRICE.UNREFERENCED_ZONE"
+const _WEAK_ZONE_CODE = "W.PRICE.WEAK_EARTH_REFERENCE"
 
 # The engine against the closed form, solved as `_zone_solve` does. The
 # measured difference is below 2e-8 in per unit and in SI.
@@ -36,6 +37,21 @@ const ZONE_STATIONARITY = 1e-6
 # Volts. The pinned mean voltage is a linear row; at 5000 V, a relative 1e-8 of
 # solver tolerance is 5e-5 V.
 const ZONE_PIN_ATOL = 1e-3
+
+# The default `earth_price_tolerance`: no price to earth may be further off and
+# `:assessed`.
+const ZONE_EARTH_PRICE_RTOL = 1e-3
+# The estimated error of a price against its error from the closed form. The
+# estimate is of first order: at an error e it is off by a share of about e, and
+# the errors here are below 3 %. The absolute part covers errors too small to
+# matter, where the rounding of the closed form and of the solve show.
+const ZONE_ESTIMATE_RTOL = 0.05
+const ZONE_ESTIMATE_ATOL = 1e-6
+# The error at the solver's tolerance against √N r / (Y |μ|), which leaves out the
+# impedances inside the zone.
+const ZONE_AMPLIFICATION_RTOL = 1e-2
+# Ipopt's default.
+const ZONE_DEFAULT_TOL = 1e-8
 
 # Ipopt tolerance. Its default of 1e-8 leaves errors of percent in the prices to
 # earth of a weakly fixed zone.
@@ -735,5 +751,235 @@ end
         @test port("load").status == "assessed" && isempty(port("load").reason)
         @test port("load").active_price ≈ _zone_closed_form().active rtol=ZONE_PRICE_RTOL
         @test count(f -> f.code == _ZONE_CODE, prices.findings) == 1
+    end
+end
+
+# ── Zones that are only weakly tied to earth ─────────────────────────────────
+# The island with line capacitance is symmetric under a rotation of the phases, so
+# its price to earth is the pair price, for any size of the capacitance.
+
+function _zone_capacitive(scale)
+    net = _zone_net("it_delta_island_capacitive")
+    code = net["linecode"]["cable"]
+    for key in collect(keys(code))
+        startswith(key, "B_") && (code[key] *= scale)
+    end
+    return net
+end
+_weak_findings(report) = filter(f -> f.code == _WEAK_ZONE_CODE, report.findings)
+_default_tol(options...) = ("tol" => ZONE_DEFAULT_TOL, options...)
+
+# The complex price to earth at (`bus`, `t`) from the duals, whatever its status.
+function _zone_raw_price(ctx, report, bus, t)
+    u = complex(JuMP.value(ctx.vars[:vr][(bus, t)]), JuMP.value(ctx.vars[:vi][(bus, t)])) *
+        BMOPFTools.opf_coordinate_bases(ctx, bus).voltage
+    return 1000 * conj(report.node_duals[(bus, t)] / u)
+end
+
+@testset "weakly earthed zone: no wrong price to earth is assessed" begin
+    closed = _zone_closed_form()
+    expected = complex(closed.active, closed.reactive)
+    settings = [("mumps_pivtol" => pivot, "mumps_scaling" => scaling,
+                 "mumps_permuting_scaling" => 0, "mumps_pivot_order" => order)
+                for pivot in (1e-6, 1e-3, 0.1) for scaling in (0, 77) for order in (4, 7)]
+    n_assessed = Dict(true => 0, false => 0)
+    worst = 0.0
+    for options in settings, per_unit in (true, false), shift in (0.0, 30.0)
+        ctx = _zone_solve(_zone_net("it_delta_island_capacitive"); per_unit, shift,
+                          options=_default_tol(options...))
+        report = opf_marginal_prices(ctx; ports=_ZONE_PORTS)
+        raw = _zone_raw_price(ctx, report, "it1", "a")
+        error = abs(raw / expected - 1)
+        worst = max(worst, error)
+        port = _zone_probe(report, "it1:a-earth")
+        @test report.status == port.status
+        if port.status == :assessed
+            n_assessed[per_unit] += 1
+            @test error <= ZONE_EARTH_PRICE_RTOL
+            @test isempty(_weak_findings(report)) && isempty(report.indeterminate_node_duals)
+        else
+            @test port.active_price === nothing && port.reactive_price === nothing
+            @test occursin("weakly tied", port.reason) && occursin("it0.a", port.reason)
+            detail = only(_weak_findings(report)).detail
+            # The first-order estimate of the error is the error.
+            @test detail["error_at_solution"] ≈ error rtol=ZONE_ESTIMATE_RTOL atol=ZONE_ESTIMATE_ATOL
+            @test detail["price_error_bound"] > ZONE_EARTH_PRICE_RTOL
+            @test length(report.indeterminate_node_duals) == 6
+        end
+        # Prices inside the zone are not touched.
+        pair = _zone_probe(report, "it1:a-b")
+        @test pair.status == :assessed
+        @test pair.active_price ≈ closed.active rtol=ZONE_PRICE_RTOL
+        @test isempty(_zone_findings(report))
+    end
+    # In SI the tolerance permits an error of 1.5 %, whatever the run left of it.
+    @test n_assessed[false] == 0 && n_assessed[true] > 0
+    # How wrong the worst price is depends on the platform (up to 1.6 % in 576 runs in
+    # SI), but some error is above the absolute part of the comparison.
+    @test worst > 10 * ZONE_ESTIMATE_ATOL
+
+    # At a smaller solver tolerance the price is established, in both.
+    for per_unit in (true, false)
+        report = opf_marginal_prices(
+            _zone_solve(_zone_net("it_delta_island_capacitive"); per_unit); ports=_ZONE_PORTS)
+        @test report.status == :assessed && isempty(_weak_findings(report))
+    end
+    # The tolerance on the price is the caller's.
+    ctx = _zone_solve(_zone_net("it_delta_island_capacitive"); per_unit=false,
+                      options=_default_tol())
+    @test opf_marginal_prices(ctx; ports=_ZONE_PORTS).status == :indeterminate
+    loose = opf_marginal_prices(ctx; ports=_ZONE_PORTS, earth_price_tolerance=0.1)
+    @test loose.status == :assessed && isempty(_weak_findings(loose))
+    @test_throws ArgumentError opf_marginal_prices(ctx; earth_price_tolerance=0.0)
+    # Without a port to earth the duals are still marked, and the report stands.
+    report = opf_marginal_prices(ctx)
+    @test report.status == :assessed && report.settlement["status"] == "complete"
+    @test only(_weak_findings(report)).detail["n_unpriced_ports"] == 0
+    @test length(report.indeterminate_node_duals) == 6
+end
+
+@testset "weakly earthed zone: status against the admittance to earth" begin
+    scales = exp10.(4:-1:-5)
+    for per_unit in (true, false)
+        reports = map(scales) do scale
+            ctx = _zone_solve(_zone_capacitive(scale); per_unit, options=_default_tol())
+            report = opf_marginal_prices(ctx; ports=_ZONE_PORTS)
+            (scale, report, BMOPFTools.opf_coordinate_bases(ctx, "it1").voltage)
+        end
+        # With almost no tie the model is almost singular, and a solve may fail.
+        @test all(((scale, report, _),) -> scale < 1e-3 || !isempty(report.port_prices), reports)
+        filter!(((_, report, _),) -> !isempty(report.port_prices), reports)
+        assessed = [_zone_probe(r, "it1:a-earth").status == :assessed for (_, r, _) in reports]
+        # Assessed where the tie is firm, not where it is weak, with one change.
+        @test first(assessed) && !last(assessed)
+        @test issorted(assessed; rev=true)
+        # A firm tie raises nothing at all.
+        @test isempty(first(reports)[2].findings)
+        for ((scale, report, base), ok) in zip(reports, assessed)
+            port = _zone_probe(report, "it1:a-earth")
+            @test report.status == port.status
+            @test length(_weak_findings(report)) == !ok
+            pair = _zone_probe(report, "it1:a-b")
+            if ok
+                @test abs(port.active_price - pair.active_price) <=
+                      ZONE_EARTH_PRICE_RTOL * pair.active_price
+                continue
+            end
+            # The permitted residuals r on the voltages of N = 6 terminals add up to
+            # √N r, and the capacitance Y of both line ends (3 × 2 × 50 nS/m × 80 m)
+            # balances it. The error is relative to the solver's dual, not to the
+            # right one.
+            scale >= 1e-3 || continue       # the voltage of the island drifts below that
+            residual = sqrt(6) * ZONE_DEFAULT_TOL / base
+            admittance = 6 * 50e-9 * 80 * scale
+            dual = abs(report.node_duals[("it1", "a")])
+            detail = only(_weak_findings(report)).detail
+            @test detail["error_at_solver_tolerance"] ≈
+                  residual / (admittance * dual) rtol=ZONE_AMPLIFICATION_RTOL
+        end
+        # With no tie the zone is open. It is then reported as that and nothing else.
+        open = opf_marginal_prices(
+            _zone_solve(_zone_capacitive(0.0); per_unit, pin=("it1",)); ports=_ZONE_PORTS)
+        @test isempty(_weak_findings(open)) && length(_zone_findings(open)) == 1
+        @test _zone_probe(open, "it1:a-earth").status == :indeterminate
+        @test length(open.indeterminate_node_duals) == 6
+    end
+    # Systems earthed through electrodes and neutral conductors stay as they were.
+    for name in ("au_men_four_wire", "eu_tn_four_wire", "na_mgn_split_phase",
+                 "na_high_leg_open_delta", "jp_three_wire_v_connection"),
+            per_unit in (true, false)
+        report = opf_marginal_prices(
+            _zone_solve(_zone_net(name); per_unit, options=_default_tol()))
+        @test isempty(_weak_findings(report))
+    end
+end
+
+@testset "weakly earthed zone: ties through loads" begin
+    # A resistance from one phase to earth holds that phase at earth potential, so the
+    # price from b to earth is that of the pair b-a. At 1 W it conducts about as much
+    # as the cable capacitance above, and per unit can settle the price.
+    expected = _zone_closed_form().active
+    for (watts, per_unit) in ((1.0, true), (1.0, false), (1e-2, true), (1e-2, false))
+        net = _zone_net("it_delta_island_unreferenced")
+        net["load"]["earth"] = _zone_load(["a"], "SINGLE_PHASE", [watts];
+                                          model="constant_impedance")
+        ctx = _zone_solve(net; per_unit, options=_default_tol())
+        report = opf_marginal_prices(ctx; ports=_ZONE_PORTS)
+        port = _zone_probe(report, "it1:b-earth")
+        refused = port.status == :indeterminate
+        @test refused || (per_unit && watts == 1.0)
+        refused || @test port.active_price ≈ expected rtol=ZONE_EARTH_PRICE_RTOL
+        @test _zone_probe(report, "it1:a-b").status == :assessed
+        @test length(_weak_findings(report)) == refused && isempty(_zone_findings(report))
+    end
+
+    # A star point held by three resistances, in an island that is open. The
+    # star point is weakly tied to the phases, and neither is tied to earth. Each
+    # port is refused for its own reason.
+    net = _zone_net("it_delta_island_unreferenced")
+    push!(net["bus"]["it1"]["terminal_names"], "n")
+    ports = [("it1", "a", "n"); _ZONE_PORTS]
+    for (watts, weak) in ((1e-3, true), (1000.0, false))
+        net["load"]["star"] = _zone_load(["a", "b", "c", "n"], "WYE", fill(watts, 3);
+                                         model="constant_impedance")
+        ctx = _zone_solve(net; pin=("it1",),
+            options=_default_tol("perturb_always_cd" => "yes"))
+        report = opf_marginal_prices(ctx; ports)
+        to_star = _zone_probe(report, "it1:a-n")
+        @test to_star.status == (weak ? :indeterminate : :assessed)
+        weak && @test occursin("weakly tied", to_star.reason)
+        @test occursin("relative to earth", _zone_probe(report, "it1:a-earth").reason)
+        @test _zone_probe(report, "it1:a-b").status == :assessed
+        @test length(_zone_findings(report)) == 1 && length(_weak_findings(report)) == weak
+    end
+end
+
+@testset "weakly earthed zone: model that cannot be differentiated twice" begin
+    # An operator without second derivatives, in a row that never binds.
+    function opaque!(ctx)
+        model = BMOPFTools.opf_model(ctx)
+        square_sum(x, y) = x^2 + y^2
+        JuMP.@operator(model, zone_square_sum, 2, square_sum)
+        v = (ctx.vars[:vr][("it1", "a")], ctx.vars[:vi][("it1", "a")])
+        JuMP.@constraint(model, zone_square_sum(v...) <= 1e6)
+    end
+    for (scale, firm) in ((1.0, false), (1e4, true))
+        report = opf_marginal_prices(_zone_solve(_zone_capacitive(scale); hook=opaque!,
+            options=_default_tol()); ports=_ZONE_PORTS)
+        @test (_zone_probe(report, "it1:a-earth").status == :assessed) == firm
+        @test length(_weak_findings(report)) == !firm
+        firm && continue
+        detail = only(_weak_findings(report)).detail
+        @test occursin("second derivatives", detail["not_computed"])
+        @test detail["price_error_bound"] === nothing
+        @test !isempty(JSON3.write(detail))
+    end
+end
+
+@testset "weakly earthed zone: result dictionaries" begin
+    # A small load from one phase to earth makes a device port that is refused.
+    net = _zone_net("it_delta_island_capacitive")
+    net["load"]["sensor"] = _zone_load(["a"], "SINGLE_PHASE", [0.5]; model="constant_impedance")
+    optimizer = optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0,
+                                          "tol" => ZONE_DEFAULT_TOL)
+    single = solve_opf(net; optimizer, per_unit=false, marginal_prices=true)
+    several = BMOPFTools.solve_multiperiod_opf([net, net]; optimizer, per_unit=false,
+        duration_hours=[1.0, 2.0], marginal_prices=true)
+    for result in [single; several["periods"]]
+        prices = JSON3.read(JSON3.write(result["marginal_prices"]))
+        @test prices.status == "indeterminate" && occursin("weakly earthed", prices.reason)
+        finding = only(f for f in prices.findings if f.code == _WEAK_ZONE_CODE)
+        @test finding.severity == "WARNING"
+        @test finding.detail.n_unpriced_ports == 1 && finding.detail.n_terminals == 6
+        @test finding.detail.price_error_bound ==
+              max(finding.detail.error_at_solution, finding.detail.error_at_solver_tolerance)
+        @test finding.detail.price_error_bound > finding.detail.earth_price_tolerance
+        @test finding.detail.solver_tolerance == ZONE_DEFAULT_TOL
+        @test finding.detail.not_computed === nothing
+        @test prices.node_dual.it1.a.status == "indeterminate"
+        @test occursin("weakly tied", prices.node_dual.it1.a.reason)
+        @test prices.node_dual.mv.a.status == "assessed"
+        sensor = only(p for p in prices.port if p.component_id == "sensor")
+        @test sensor.status == "indeterminate" && sensor.active_price === nothing
     end
 end
