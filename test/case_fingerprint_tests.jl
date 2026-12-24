@@ -216,6 +216,9 @@ end
                 # Load models are written in lower case.
                 "{\"load\":{\"l\":{\"model\":\"ZIP\"}}}" =>
                     "{s4:load{s1:l{s5:models3:zip}}$roles}",
+                # An unlimited `s_max` entry is `null` in the file and `Inf` as read.
+                "{\"generator\":{\"g\":{\"s_max\":[5,null]}}}" =>
+                    "{s9:generator{s1:g{s5:s_max[n5.0;nInf;]}}$roles}",
                 # IBR `voltage_ref`, transformer `v_ref_*`, and a winding's
                 # `v_ref` and `connection` are renamed. A unit `tap_ratio` of
                 # a winding is removed, another one is kept.

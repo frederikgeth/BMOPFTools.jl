@@ -430,6 +430,15 @@ function _check_dc_network(net, findings, n_checks)
         P_hi = !isempty(pmax) ? sum(pmax) : (isempty(smax) ? 0.0 :  sum(smax))
         P_lo = !isempty(pmin) ? sum(pmin) : (isempty(smax) ? 0.0 : -sum(smax))
         p_ref = Float64(get(inv, "dc_p_ref", 0.0))
+        if !(isfinite(P_lo) && isfinite(P_hi))
+            push!(findings, Finding(WARNING, "W.DOM.DC_DROOP_BOUNDS",
+                :domain_rules, :ibr, id,
+                "IBR '$id': the droop saturates at the active-power limits, but these " *
+                "are unlimited. The OPF refuses the case: give finite p_min and p_max, " *
+                "or a finite s_max.",
+                Dict{String,Any}("dc_p_ref" => p_ref, "p_lo" => P_lo, "p_hi" => P_hi)))
+            continue
+        end
         if p_ref > P_hi + 1e-6 || p_ref < P_lo - 1e-6
             push!(findings, Finding(WARNING, "W.DOM.DC_DROOP_BOUNDS",
                 :domain_rules, :ibr, id,
@@ -983,7 +992,8 @@ function _check_power_limit_neutral(net, findings, n_checks)
             tm isa AbstractVector || continue
             np = _case_neutral_pos(neutral_labels, tm)
             n_checks[] += 1
-            if np !== nothing && np <= length(s) && Float64(s[np]) > 0.0
+            if np !== nothing && np <= length(s) && Float64(s[np]) > 0.0 &&
+                    isfinite(s[np])   # an explicit Inf states "no limit" here
                 push!(findings, Finding(WARNING, "W.DOM.POWER_LIMIT_NEUTRAL",
                     :domain_rules, csym, id,
                     "$comp_type '$id' sets a positive s_max on its neutral " *

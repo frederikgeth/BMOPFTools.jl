@@ -204,8 +204,8 @@
                     },
                     "s_max": {
                         "type": "array",
-                        "items": { "$ref": "#/$defs/nonnegative_number" },
-                        "description": "Per-phase apparent-power limit [VA]; overrides the linecode's s_max for this line"
+                        "items": { "$ref": "#/$defs/apparent_power_limit_entry" },
+                        "description": "Per-conductor apparent-power limit [VA], one entry per conductor in terminal-map order; overrides the linecode's s_max for this line"
                     },
                     "time_series": {
                         "type": "object",
@@ -477,9 +477,9 @@
                     },
                     "s_max": {
                         "type": "array",
-                        "description": "Optional per-phase apparent-power rating [VA]; one entry per phase conductor (length = terminal_map - 1). Stamps the apparent-power circle pg^2 + qg^2 <= s_max^2",
+                        "description": "Optional per-coil apparent-power rating [VA]; one entry per coil (WYE: one per phase; DELTA: one per cyclic terminal pair, so a two-terminal map has 1; SINGLE_PHASE: 1). Stamps the apparent-power circle pg^2 + qg^2 <= s_max^2",
                         "items": {
-                            "$ref": "#/$defs/nonnegative_number"
+                            "$ref": "#/$defs/apparent_power_limit_entry"
                         }
                     },
                     "i_max": {
@@ -541,7 +541,7 @@
                         "type": "array",
                         "description": "Per-coil apparent-power nameplate ratings [VA]; one entry per coil (SINGLE_PHASE: 1; THREE_LEG: one per cyclic terminal pair, so a two-terminal map has 1; FOUR_LEG: one per phase)",
                         "items": {
-                            "$ref": "#/$defs/nonnegative_number"
+                            "$ref": "#/$defs/apparent_power_limit_entry"
                         }
                     },
                     "i_max": {
@@ -769,7 +769,7 @@
                         "type": "array",
                         "description": "Array of the maximum apparent power that can pass into each conductor at either end of a line [VA]",
                         "items": {
-                            "$ref": "#/$defs/nonnegative_number"
+                            "$ref": "#/$defs/apparent_power_limit_entry"
                         }
                     },
                     "source": {
@@ -1388,6 +1388,11 @@
             "type": "number",
             "minimum": 0,
             "description": "Non-negative number"
+        },
+        "apparent_power_limit_entry":{
+            "type": ["number", "null"],
+            "minimum": 0,
+            "description": "Apparent-power limit [VA] of one coil or conductor. null: no limit on this coil or conductor (JSON has no infinity)"
         },
         "transformer_winding":{
             "type": "object",

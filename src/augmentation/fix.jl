@@ -112,6 +112,7 @@ function fix_case(net::Dict{String,Any};
                                                           TransformationManifest}
     _check_current_inference_mode(recipe.adjacent_current_bound_mode,
                                   "adjacent_current_bound_mode")
+    net    = _s_max_null_to_inf(net)
     net′   = deepcopy(net)
     _materialize_roles_if_valid!(net′)
     entries = TransformEntry[]
@@ -208,7 +209,7 @@ solved before infeasible (for example, a generator fixed at its `p_max` that
 must supply reactive power the network cannot otherwise deliver). Review the
 result before relying on it.
 
-`s_max` is positional. A coil before the last affected one that already has
+`s_max` has one entry per coil. A coil of an affected generator that already has
 both Q bounds gets a filler entry `hypot(p̂, q̂)`, which does not bind on its
 finite box. Declared `q_min`/`q_max`/`s_max` entries are never overwritten.
 A generator is left unchanged, and keeps its warning, when no safe value

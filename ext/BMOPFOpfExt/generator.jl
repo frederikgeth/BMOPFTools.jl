@@ -53,14 +53,15 @@ function _add_generator_constraints!(model, net, vars, kcl_r, kcl_i;
         q_min     = Float64.(get(gen, "q_min", Float64[]))
         q_max     = Float64.(get(gen, "q_max", Float64[]))
         i_max_g   = Float64.(get(gen, "i_max", Float64[]))
-        s_max_g   = Float64.(get(gen, "s_max", Float64[]))
         _validate_generator_geometry(gid, gen, net, nlabels)
+        s_max_g   = Float64.(get(gen, "s_max", Float64[]))
 
         # P/Q box rows per phase: :generator_{p,q}_{lower,upper}, or one
         # :generator_{p,q}_equality row when a static minimum equals its maximum.
         # One row scale for every P/Q bound row of the device (see
         # `_box_constraints!`).
-        power_scale = _device_power_scale(gen, "p_min", "p_max", "q_min", "q_max", "s_max")
+        power_scale = _power_row_scale(Iterators.flatten((p_min, p_max, q_min, q_max)),
+                                       s_max_g, _unboxed_rating_cap(constraint_context, bus))
         bound(values, category, field, k) = length(values) >= k ?
             (coefficient === nothing ? values[k] :
              coefficient(category, :generator, gid, field, k, values[k])) : nothing
@@ -124,8 +125,9 @@ function _add_generator_constraints!(model, net, vars, kcl_r, kcl_i;
                     _limit_current_box!(crg[(gid,idx)], cig[(gid,idx)], phase_ilim[idx])
                 end
 
-                # Apparent power limit (via auxiliary variables to keep quadratic)
-                if length(s_max_g) >= idx
+                # Apparent power limit (via auxiliary variables to keep quadratic).
+                # An unlimited coil gets neither, as when s_max is absent.
+                if length(s_max_g) >= idx && isfinite(s_max_g[idx])
                     pg_v = @variable(model, base_name = "pg_$(gid)_$(idx)")
                     qg_v = @variable(model, base_name = "qg_$(gid)_$(idx)")
                     JuMP.set_start_value(pg_v, p_seed)
@@ -181,8 +183,8 @@ function _add_generator_constraints!(model, net, vars, kcl_r, kcl_i;
                     _limit_current_box!(crg[(gid,k)], cig[(gid,k)], coil_ilim)
                 end
 
-                # Apparent power limit (via auxiliary variables to keep quadratic)
-                if length(s_max_g) >= k
+                # Apparent power limit (as for a star above)
+                if length(s_max_g) >= k && isfinite(s_max_g[k])
                     pg_v = @variable(model, base_name = "pg_$(gid)_$(k)")
                     qg_v = @variable(model, base_name = "qg_$(gid)_$(k)")
                     JuMP.set_start_value(pg_v, p_seed)

@@ -428,7 +428,11 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
         bus   = get(inv, "bus", "")
         tm    = Vector{String}(get(inv, "terminal_map", String[]))
         topo  = get(inv, "topology", "FOUR_LEG")
+        _check_s_max_shape("IBR '$inv_id'", get(inv, "s_max", missing),
+                           _ibr_coil_count(inv, nlabels), "coil"; empty_is_absent=true)
         smax  = Float64.(get(inv, "s_max",  Float64[]))
+        # A very large rating that stands for "no limit" is no guide to a start.
+        smax_seed = [isfinite(s) ? min(s, _unboxed_rating_cap(ctx, bus)) : s for s in smax]
         imax  = Float64.(get(inv, "i_max",  Float64[]))
         p_min = Float64.(get(inv, "p_min",  Float64[]))
         p_max = Float64.(get(inv, "p_max",  Float64[]))
@@ -559,7 +563,7 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
             q_expr = @expression(model, dvi*cri[(inv_id,1)] - dvr*cii[(inv_id,1)])
             collect_p && push!(p_exprs, p_expr)
 
-            let (pt, qt) = _ibr_phase_target(1, p_min, p_max, q_min, q_max, smax, pf_coeffs, pf_sign)
+            let (pt, qt) = _ibr_phase_target(1, p_min, p_max, q_min, q_max, smax_seed, pf_coeffs, pf_sign)
                 _warmstart_ibr_current!(cri[(inv_id,1)], cii[(inv_id,1)], dvr, dvi, pt, qt)
             end
 
@@ -625,7 +629,7 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
                 p_expr = @expression(model, dvr*cri[(inv_id,idx)] + dvi*cii[(inv_id,idx)])
                 q_expr = @expression(model, dvi*cri[(inv_id,idx)] - dvr*cii[(inv_id,idx)])
 
-                pt, qt = _ibr_phase_target(idx, p_min, p_max, q_min, q_max, smax, pf_coeffs, pf_sign)
+                pt, qt = _ibr_phase_target(idx, p_min, p_max, q_min, q_max, smax_seed, pf_coeffs, pf_sign)
                 _warmstart_ibr_current!(cri[(inv_id,idx)], cii[(inv_id,idx)], dvr, dvi, pt, qt)
 
                 push!(phase, (idx=idx, p_expr=p_expr, q_expr=q_expr))
@@ -702,7 +706,7 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
                 q_expr = @expression(model, dvi*cri[(inv_id,k)] - dvr*cii[(inv_id,k)])
                 collect_p && push!(p_exprs, p_expr)
 
-                let (pt, qt) = _ibr_phase_target(k, p_min, p_max, q_min, q_max, smax, pf_coeffs, pf_sign)
+                let (pt, qt) = _ibr_phase_target(k, p_min, p_max, q_min, q_max, smax_seed, pf_coeffs, pf_sign)
                     _warmstart_ibr_current!(cri[(inv_id,k)], cii[(inv_id,k)], dvr, dvi, pt, qt)
                 end
 
@@ -775,7 +779,9 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
             if !implied
                 for (side, cref) in pairs(_box_constraints!(
                         model, p_net, Float64(p_dc_min), Float64(p_dc_max);
-                        scale=_bound_row_scale(smax..., p_min..., p_max...)))
+                        scale=_power_row_scale(
+                            (p_min..., p_max..., q_min..., q_max..., p_dc_min, p_dc_max),
+                            smax, _unboxed_rating_cap(ctx, bus))))
                     _register_semantic_constraint!(ctx,
                         Symbol(:ibr_dc_power_, side), String(inv_id), cref)
                 end
@@ -1156,11 +1162,11 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
     # (P ≤ min(p_max, p_base·f^VW)). (When p_ref=P_MAX the cap is already ≤ p_max
     # and binds first; when p_ref=S_MAX the cap is a fraction of rated and p_max
     # is what enforces availability.)
-    # One row scale for the coil's P and Q bound rows: its largest static
-    # power rating (see `_box_constraints!`).
-    power_scale = _bound_row_scale(
-        (length(v) >= idx ? v[idx] : nothing for v in (p_min, p_max, q_min, q_max, smax))...,
-        (p_avail_per !== nothing && length(p_avail_per) >= idx ? p_avail_per[idx] : nothing))
+    # One row scale for the coil's P and Q bound rows (see `_power_row_scale`).
+    entry(v) = v !== nothing && length(v) >= idx ? v[idx] : nothing
+    power_scale = _power_row_scale(
+        (entry(v) for v in (p_min, p_max, q_min, q_max, p_avail_per)), (entry(smax),),
+        _unboxed_rating_cap(ctx, get(get(ctx.net["ibr"], inv_id, Dict()), "bus", nothing)))
     for (side, cref) in pairs(_box_constraints!(model, p_expr,
             length(p_min) >= idx ? p_min[idx] : nothing,
             length(p_max) >= idx ? p_max[idx] : nothing; scale=power_scale))
