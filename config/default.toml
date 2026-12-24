@@ -67,8 +67,8 @@ z_spread_warn = 1e5
 # within this fraction of the (v_max - v_min) band from either bound, on the
 # source bus or a same-base neighbor (risk of OPF infeasibility)
 source_v_margin_frac = 0.05
-# Load v_nom relative to the bus's inferred nominal voltage (phase-to-neutral,
-# or line-to-line for a DELTA load). Outside [min, max] suggests a unit or base
+# Load v_nom relative to the nominal voltage across the load's terminals
+# (phase-to-neutral, or between the two phases). Outside [min, max] suggests a unit or base
 # slip rather than an off-nominal rating (W.LOAD.VNOM_MISMATCH).
 load_vnom_ratio_min = 0.8
 load_vnom_ratio_max = 1.25
@@ -263,9 +263,11 @@ objective_abs = 1e-9
 # The sum of |multiplier x slack| over the inequality rows, as a fraction of
 # the objective, above which the multipliers are reported as loosely converged
 complementarity_rtol = 1e-4
-# A supplied global lower bound within this fraction of the objective (or
-# within objective_abs of it) is reported as closing the gap
+# A supplied global lower bound LB closes the gap to the objective f when
+# f - LB <= global_gap_abs + global_gap_rtol * max(|f|, |LB|). The absolute part
+# is in objective units and decides where the objective is near zero
 global_gap_rtol = 1e-4
+global_gap_abs = 1e-6
 
 # Post-OPF operability (check_operability): local regularity of the circuit
 # equations with the dispatch held at its solved values. Never changes the

@@ -19,14 +19,17 @@
 
 Compare the case fingerprint recorded in `result["provenance"]` with the case
 `profile_solution` was given. `status` is `matched`, `mismatch` (raises
-`W.SOL.CASE_MISMATCH`) or `unbound` (the result carries no fingerprint).
+`W.SOL.CASE_MISMATCH`) or `unbound`: the result carries no fingerprint, or one
+that cannot be confirmed against this case because of the method that made it
+(raises `W.SOL.CASE_UNCONFIRMED`). `reason` says why.
 """
 function _check_result_binding(net::Dict{String,Any}, result::AbstractDict,
                                t_index::Int, findings::Vector{Finding})
     prov = get(result, "provenance", nothing)
     recorded = prov isa AbstractDict ? get(prov, "case_sha256", nothing) : nothing
     series = is_timeseries(net)
-    computed = case_sha256(series ? get_snapshot(net, t_index) : net)
+    snapshot = series ? get_snapshot(net, t_index) : net
+    computed = case_sha256(snapshot)
     out = Dict{String,Any}("status" => "unbound", "recorded_case_sha256" => nothing,
         "case_sha256" => computed, "hash_method" => _CASE_FINGERPRINT_METHOD)
     if !(recorded isa AbstractString)
@@ -35,31 +38,46 @@ function _check_result_binding(net::Dict{String,Any}, result::AbstractDict,
     end
     out["recorded_case_sha256"] = String(recorded)
     method = get(prov, "case_hash_method", nothing)
-    if method != _CASE_FINGERPRINT_METHOD
-        out["reason"] = "the fingerprint was made with an unknown method ($(repr(method)))"
+    method === nothing || (out["recorded_hash_method"] = string(method))
+    outcome, note = _compare_fingerprint(snapshot, recorded, method, computed)
+    if outcome === :matched
+        out["status"] = "matched"
+        note === nothing || (out["reason"] = note)
         return out
     end
-    reason = nothing
-    if recorded != computed
-        solved_t = get(prov, "t_index", nothing)
-        reason = series && solved_t isa Integer && solved_t != t_index ?
-            "the result was solved for snapshot $solved_t and is profiled against snapshot $t_index" :
-            "the case differs from the case the result was solved on"
-    end
-    if reason === nothing
-        out["status"] = "matched"
-    else
-        out["status"] = "mismatch"
-        out["reason"] = reason
-        push!(findings, Finding(WARNING, "W.SOL.CASE_MISMATCH", :solution, :network, nothing,
-            "This result is not bound to this case: $reason. Bounds, ratings and " *
-            "equations are checked against the case supplied here.",
+    solved_t = get(prov, "t_index", nothing)
+    other_snapshot = series && solved_t isa Integer && solved_t != t_index ?
+        "the result was solved for snapshot $solved_t and is profiled against snapshot $t_index" :
+        nothing
+    if outcome === :unconfirmed
+        out["reason"] = other_snapshot === nothing ? note : "$other_snapshot; $note"
+        push!(findings, Finding(WARNING, "W.SOL.CASE_UNCONFIRMED", :solution, :network, nothing,
+            "This result could not be confirmed to belong to this case: $(out["reason"]). " *
+            "Check that the case is the one that was solved, or solve it again.",
             Dict{String,Any}("recorded_case_sha256" => String(recorded),
-                "case_sha256" => computed, "reason" => reason,
+                "recorded_hash_method" => method, "case_sha256" => computed,
+                "hash_method" => _CASE_FINGERPRINT_METHOD, "reason" => out["reason"],
                 "t_index" => t_index)))
+        return out
     end
+    reason = something(other_snapshot, "the case differs from the case the result was solved on")
+    out["status"] = "mismatch"
+    out["reason"] = reason
+    push!(findings, Finding(WARNING, "W.SOL.CASE_MISMATCH", :solution, :network, nothing,
+        "This result is not bound to this case: $reason. Bounds, ratings and " *
+        "equations are checked against the case supplied here.",
+        Dict{String,Any}("recorded_case_sha256" => String(recorded),
+            "case_sha256" => computed, "reason" => reason,
+            "t_index" => t_index)))
     return out
 end
+
+# The fingerprint of the profiled case that other hashes of the same result can
+# be compared with: made with the method the result records. A matching record
+# is that fingerprint. An unbound result has none.
+_bound_case_fingerprint(binding::AbstractDict) =
+    binding["status"] == "matched" ? binding["recorded_case_sha256"] :
+    binding["status"] == "mismatch" ? binding["case_sha256"] : nothing
 
 # ── reported objective ───────────────────────────────────────────────────────
 
@@ -455,7 +473,8 @@ function _optimality_evidence(result::AbstractDict, optimization::AbstractDict,
     checks = Dict{String,Any}()
     # The bound must be for the case being profiled, not merely for the case
     # the result says it was solved on: both hashes in the result could
-    # describe another case.
+    # describe another case. `profiled_case` is that case's fingerprint under
+    # the method of the result, or `nothing` where the result is unbound.
     block_case = get(gb, "case_sha256", nothing)
     checks["case_identity"] = !(block_case isa AbstractString) || profiled_case === nothing ? "missing" :
         block_case == profiled_case ? "passed" : "failed"
@@ -463,15 +482,23 @@ function _optimality_evidence(result::AbstractDict, optimization::AbstractDict,
             !isfinite(reported) ? "missing" :
         abs(solver_objective - reported) <= objective_tol(reported, solver_objective) &&
         abs(candidate - reported) <= objective_tol(reported, candidate) ? "passed" : "failed"
+    # The ratio may be missing (an objective near zero has none). One written
+    # before the scale became max(|f|, |LB|) is relative to |f|, and as good.
+    ratio_ok(scale) = !iszero(scale) &&
+        abs(gap_relative - gap / scale) <= tolerances["objective_rtol"] * (1 + abs(gap_relative))
     checks["gap_arithmetic"] = status != "bounded" ? "not_applicable" :
         lower === nothing || gap === nothing || candidate === nothing ? "missing" :
         abs(gap - (candidate - lower)) <= objective_tol(candidate, lower) &&
-        (gap_relative === nothing || iszero(candidate) ||
-         abs(gap_relative - gap / abs(candidate)) <= tolerances["objective_rtol"] * (1 + abs(gap_relative))) ?
+        (gap_relative === nothing || iszero(_global_gap_scale(candidate, lower)) ||
+         ratio_ok(_global_gap_scale(candidate, lower)) || ratio_ok(abs(candidate))) ?
             "passed" : "failed"
 
-    gap_tol = candidate === nothing ? nothing :
-        tolerances["objective_abs"] + tolerances["global_gap_rtol"] * abs(candidate)
+    gap_atol = tolerances["global_gap_abs"]
+    gap_tol = candidate === nothing || lower === nothing ? nothing :
+        _global_gap_tolerance(candidate, lower; atol=gap_atol, rtol=tolerances["global_gap_rtol"])
+    # Reported with this configuration's absolute tolerance, not the producer's.
+    gap_relative = gap === nothing || gap_tol === nothing ? nothing :
+        _global_gap_relative(gap, candidate, lower; atol=gap_atol)
     outcome = status != "bounded" || lower === nothing ? "not_bounded" :
         any(v -> v in ("failed", "missing"), values(checks)) ? "rejected" :
         gap < -gap_tol ? "above_candidate" : gap <= gap_tol ? "closed" : "open"
@@ -485,7 +512,8 @@ function _optimality_evidence(result::AbstractDict, optimization::AbstractDict,
         "max_candidate_violation" => _json_number(get(diagnostics, "max_candidate_violation", nothing)),
         "reader_checks" => checks, "outcome" => outcome,
         "gap_closed" => outcome in ("closed", "open") ? outcome == "closed" : nothing,
-        "gap_rtol" => tolerances["global_gap_rtol"], "gap_tolerance" => gap_tol)
+        "gap_box_fraction" => _json_number(get(diagnostics, "gap_box_fraction", nothing)),
+        "gap_rtol" => tolerances["global_gap_rtol"], "gap_atol" => gap_atol, "gap_tolerance" => gap_tol)
     out["global_bound"] = summary
 
     if outcome == "rejected"
@@ -507,7 +535,8 @@ function _optimality_evidence(result::AbstractDict, optimization::AbstractDict,
     elseif outcome in ("closed", "open")
         out["tier"] = rigor == "verified" ? "producer_verified_bound" : "estimated_bound"
         relative_text = gap_relative === nothing ? "" :
-            " ($(round(100 * gap_relative; sigdigits=3)) % of the objective)"
+            " ($(round(100 * gap_relative; sigdigits=3)) % of the larger of the two " *
+            "in magnitude)"
         push!(findings, Finding(INFO, "I.SOL.GLOBAL_BOUND", :solution, :network, nothing,
             "Global lower bound $lower, rigor '$(rigor)' as reported by its producer: no " *
             "feasible point is cheaper than the candidate's objective by more than " *
@@ -517,7 +546,8 @@ function _optimality_evidence(result::AbstractDict, optimization::AbstractDict,
             "The candidate is not proved feasible, so this is not a certificate of optimality.",
             Dict{String,Any}("tier" => out["tier"], "producer_rigor" => rigor,
                 "lower_bound" => lower, "outcome" => outcome, "reader_checks" => checks,
-                "candidate_gap" => gap, "candidate_gap_relative" => gap_relative)))
+                "candidate_gap" => gap, "candidate_gap_relative" => gap_relative,
+                "gap_tolerance" => gap_tol)))
     end
     return out
 end

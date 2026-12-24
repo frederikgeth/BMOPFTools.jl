@@ -895,7 +895,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "A line/switch sets a **positive `s_max` on its neutral conductor**. A ground-referenced apparent-power limit is degenerate there: the neutral-to-ground voltage is ≈ 0, so `S = V∘I* ≈ 0` and the cap never binds even as the neutral current overheats the conductor. Rate the neutral with `i_max` (a current limit) instead. See [current vs. apparent-power limits](opf.md#Current-vs-apparent-power-limits).",
+      "meaning": "A line/switch sets a **positive, finite `s_max` on its neutral conductor**. A ground-referenced apparent-power limit is degenerate there: the neutral-to-ground voltage is ≈ 0, so `S = V∘I* ≈ 0` and the cap never binds even as the neutral current overheats the conductor. Rate the neutral with `i_max` (a current limit) instead. `s_max` still needs an entry for every conductor; an unlimited entry (`null` in a file, `Inf` in memory) states that the neutral has no power limit and is not reported. See [current vs. apparent-power limits](opf.md#Current-vs-apparent-power-limits).",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1395,7 +1395,7 @@
       "namespace": "LOAD",
       "catalogue_section": "LOAD",
       "section_title": "load model validation & analysis",
-      "meaning": "A load's `v_nom` lies outside [`domain_rules.load_vnom_ratio_min`, `load_vnom_ratio_max`] (default [0.8, 1.25]) × the BFS-inferred bus nominal voltage. For WYE loads `v_nom` is compared against the inferred phase-to-neutral voltage; for DELTA loads against phase-to-neutral × √3 (line-to-line). A large deviation means the power setpoint and voltage sensitivity are referenced to the wrong operating point — a common OpenDSS conversion error where the load `kV` field is left at a default or is set to the wrong voltage level.",
+      "meaning": "A load's `v_nom` lies outside [`domain_rules.load_vnom_ratio_min`, `load_vnom_ratio_max`] (default [0.8, 1.25]) × the nominal voltage across the terminals of one of its coils, for a voltage-dependent `model`. A coil from a phase to a neutral or earth is compared with the phase-to-neutral level of the bus, propagated from the sources. A coil between two phases, `DELTA` or `SINGLE_PHASE`, is compared with the voltage between them: √3 times that level on a three-phase bus, twice it across the legs of a split-phase service, the winding voltage on a two-wire secondary. A `WYE` load without a neutral in its map has its coils to earth. Loads whose coil voltage the case does not determine are not compared; `results[:domain_rules][\"load_voltage_base\"]` lists them with the reason. A large deviation means the power setpoint and voltage sensitivity are referenced to the wrong operating point — a common OpenDSS conversion error where the load `kV` field is left at a default or is set to the wrong voltage level.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2552,7 +2552,7 @@
       "namespace": "INT",
       "catalogue_section": "INT",
       "section_title": "structural integrity",
-      "meaning": "A Volt-var/Volt-watt droop uses an option the engine does not implement: a `voltage_reference` outside the six `voltage_reference_type` values, a `q_unit`/`p_unit`/`q_ref`/`p_ref` outside the supported set, or the Volt-var active-power gates `p_min_for_q`/`p_min_for_q_max` (OpenDSS `%PminNoVars`/`%PminkvarMax`), which make reactive output depend on active power discontinuously. Also reported on an IBR that cannot carry its curve: a `THREE_LEG` device, or a phase-to-phase reference on a `FOUR_LEG` device with one phase. The OPF and power flow refuse the case. Evidence names the unsupported `fields` where applicable.",
+      "meaning": "A Volt-var/Volt-watt droop uses an option the engine does not implement: a `voltage_reference` outside the six `voltage_reference_type` values, a `q_unit`/`p_unit`/`q_ref`/`p_ref` outside the supported set, or the Volt-var active-power gates `p_min_for_q`/`p_min_for_q_max` (OpenDSS `%PminNoVars`/`%PminkvarMax`), which make reactive output depend on active power discontinuously. Also reported on an IBR that cannot carry its curve: a `THREE_LEG` device, or a phase-to-phase reference on a `FOUR_LEG` device with one phase, or a curve that is a fraction of `s_max` while an `s_max` entry is unlimited (`null` in a file, `Inf` in memory). The OPF and power flow refuse the case. Evidence names the unsupported `fields` where applicable.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2572,7 +2572,7 @@
       "namespace": "INT",
       "catalogue_section": "INT",
       "section_title": "structural integrity",
-      "meaning": "An indexed field has an incompatible shape for its device topology: powers/capabilities/costs, current limits, load setpoints, source reference prefixes, or bus phase/pair bounds. Device evidence identifies roles, map positions, indexing domain, allowed lengths and observed shape; see [device parameter indexing](device_indexing.md). No universal conductor-count rule applies. The line-matrix case remains the stricter `E.INT.LINE_DIM_MISMATCH`.",
+      "meaning": "An indexed field has an incompatible shape for its device topology: powers/capabilities/costs, current limits, load setpoints, source reference prefixes, or bus phase/pair bounds, or an `s_max` on a line, switch or linecode whose length differs from the number of conductors. Device evidence identifies roles, map positions, indexing domain, allowed lengths and observed shape; see [device parameter indexing](device_indexing.md). The message and `detail` (`expected_lengths`, `observed_shape`) give both lengths. The OPF refuses a power bound or `s_max` of the wrong length: a missing entry is never read as no limit, and a scalar `s_max` or a `null` for the whole `s_max` field is refused for any number of coils or conductors. A `null` entry inside `s_max` is valid: it leaves that coil or conductor unlimited. No universal conductor-count rule applies. The line-matrix case remains the stricter `E.INT.LINE_DIM_MISMATCH`.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3608,7 +3608,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "A supplied global lower bound that passes the reader checks lies above the candidate's objective by more than `objective_abs + global_gap_rtol ×` its magnitude. If the bound is valid, no feasible point is as cheap as the candidate, so the candidate is not feasible for the stored model; the bound's rigor is as its producer reports it. The tier of optimality evidence is not raised.",
+      "meaning": "A supplied global lower bound that passes the reader checks lies above the candidate's objective by more than `global_gap_abs + global_gap_rtol ×` the larger magnitude of the two. If the bound is valid, no feasible point is as cheap as the candidate, so the candidate is not feasible for the stored model; the bound's rigor is as its producer reports it. The tier of optimality evidence is not raised.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3628,7 +3628,17 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "The case fingerprint recorded in `result[\"provenance\"][\"case_sha256\"]` differs from the fingerprint of the case passed to `profile_solution` ([`BMOPFTools.case_sha256`](@ref)), or the result was solved for another snapshot. The checks still run against the supplied case; the status of the assessed checks is unchanged. A case built in memory and its `write_bmopf` export have different fingerprints, because the export writes terminal roles out.",
+      "meaning": "The case fingerprint recorded in `result[\"provenance\"][\"case_sha256\"]` differs from the fingerprint of the case passed to `profile_solution` ([`BMOPFTools.case_sha256`](@ref)), or the result was solved for another snapshot. The checks still run against the supplied case; the status of the assessed checks is unchanged. A case read with `parse_bmopf` or `from_dss` and its default `write_bmopf` export have the same fingerprint, with the exceptions listed there.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.SOL.CASE_UNCONFIRMED",
+      "severity": "WARNING",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "The result records a case fingerprint that cannot be confirmed against the case passed to `profile_solution`: it was made with the older method `BMOPFTools.case_sha256/2` and does not match the case under that method, or its method is unknown or not recorded. This does not show that the case is another one, because `/2` gave a case with a negative zero another fingerprint after it was written and read. `results[:verdict][\"case_binding\"]` is `unbound` with the `reason`, and a supplied global bound is not used. Solve the case again to bind a result to it. See [Case binding](solution_file_reference.md#Case-binding).",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3658,7 +3668,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "The result carries a usable global lower bound (`solve_opf(...; global_bound=true)`, see [Global lower bounds](@ref global-bounds)) that passes the profiler's reader checks (same case, same objective, consistent gap arithmetic): its value, the rigor its producer reports (`estimate` or `verified`; the profiler does not re-derive the bound), the gap to the candidate's objective, and whether that gap is within `global_gap_rtol`. Not a certificate of optimality, because the candidate is not proved feasible. The bound's own `GLOBAL` Findings are copied into the report.",
+      "meaning": "The result carries a usable global lower bound (`solve_opf(...; global_bound=true)`, see [Global lower bounds](@ref global-bounds)) that passes the profiler's reader checks (same case, same objective, consistent gap arithmetic): its value, the rigor its producer reports (`estimate` or `verified`; the profiler does not re-derive the bound), the gap to the candidate's objective, and whether that gap is within `global_gap_abs + global_gap_rtol ×` the larger magnitude of the objective and the bound. The relative gap is a fraction of that magnitude, and null for an objective and a bound within `global_gap_abs` of zero. Not a certificate of optimality, because the candidate is not proved feasible. The bound's own `GLOBAL` Findings are copied into the report.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -4255,7 +4265,7 @@
       "namespace": "DOM",
       "catalogue_section": "DC",
       "section_title": "MVDC/LVDC network",
-      "meaning": "A `dc_control=\"droop\"` converter's droop conflicts with its own capability: either `dc_p_ref` lies outside the net active-power box `[Σp_min, Σp_max]` (else ±Σ`s_max`), or the converter also runs a `power_factor` profile whose forced reactive power shrinks the `s_max`-circle active headroom below the droop's saturation. The droop equality then fights the P/Q/S limits and the OPF can turn infeasible.",
+      "meaning": "A `dc_control=\"droop\"` converter's droop conflicts with its own capability: either `dc_p_ref` lies outside the net active-power box `[Σp_min, Σp_max]` (else ±Σ`s_max`), or the converter also runs a `power_factor` profile whose forced reactive power shrinks the `s_max`-circle active headroom below the droop's saturation. The droop equality then fights the P/Q/S limits and the OPF can turn infeasible. Also reported when the net limits the droop saturates at are unlimited (for example an unlimited `s_max` entry and no P limits); the OPF refuses that case.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -4515,7 +4525,7 @@
       "namespace": "PRICE",
       "catalogue_section": "PRICE",
       "section_title": "marginal prices",
-      "meaning": "The solver stopped at an almost-optimal point. Prices are reported, and the report is `indeterminate`, because the duals are not converged multipliers.",
+      "meaning": "The solver stopped at an almost-optimal point, or it reported convergence but the duals do not satisfy the optimality conditions to `self_check_tolerance`. The second case is checked only in a network with a zone of `I.PRICE.UNREFERENCED_ZONE`: the zone's KCL rows are redundant there, and a solver that measures its error against the size of the duals can accept a point far from optimal. Prices are reported, and the report is `indeterminate`, because the duals are not converged multipliers.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -4545,7 +4555,27 @@
       "namespace": "PRICE",
       "catalogue_section": "PRICE",
       "section_title": "marginal prices",
-      "meaning": "The voltage across a port is below `min_port_voltage` times the largest terminal voltage at its bus. A price divides by the port voltage, so a neutral-to-earth port has no usable price. Only that port is `indeterminate`.",
+      "meaning": "The voltage across a port is below `min_port_voltage` times the largest terminal voltage at its bus (for terminals in a zone of `I.PRICE.UNREFERENCED_ZONE`, the largest voltage between two of them counts instead). A price divides by the port voltage, so a neutral-to-earth port has no usable price. Only that port is `indeterminate`.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "I.PRICE.UNREFERENCED_ZONE",
+      "severity": "INFO",
+      "namespace": "PRICE",
+      "catalogue_section": "PRICE",
+      "section_title": "marginal prices",
+      "meaning": "The model is not shown to fix the KCL duals of a zone of AC conductors relative to earth. An unearthed delta island without modeled capacitance to earth is one example; a neutral that is not earthed and carries equal constant-power loads on balanced phases is another. The duals can carry a common constant that the solution does not determine, so a port from the zone to earth, or to another zone, is `indeterminate`, and the zone's entries of `node_duals` are listed in `indeterminate_node_duals`. A generator or IBR with free power does not fix the zone, nor does a load of given power that is its only connection to earth; the ports of these coils are `indeterminate` too. Prices between two terminals of the zone are unaffected, as is the status of the report. The detail gives the terminals (at most 20), their number, and the number of ports left without a price. A terminal that no element touches is reported only when a port at it was requested. To obtain prices to earth, model the earthing or the capacitance to earth.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.PRICE.WEAK_EARTH_REFERENCE",
+      "severity": "WARNING",
+      "namespace": "PRICE",
+      "catalogue_section": "PRICE",
+      "section_title": "marginal prices",
+      "meaning": "A zone of AC conductors is tied to earth, inside itself or to the other zones so weakly that the residual the solver leaves can move a price there by more than `earth_price_tolerance`. An island whose only path to earth is a small cable capacitance or a series path of very high impedance is an example. The price is defined, but its error is about the residual divided by the admittance to earth. The detail gives the larger of two estimates from the linearized optimality conditions (`price_error_estimate`): the error at the solution (`error_at_solution`), and the error at the residual that the solver's tolerance permits (`error_at_solver_tolerance`). Neither is a bound. A price is refused on the second even if this run was more accurate. A port whose own error is too large is `indeterminate`, and so is the report. `n_unpriced_ports` counts them; if it is 0, no requested price is affected and the Finding does not change the status. The zone's entries of `node_duals` are listed in `indeterminate_node_duals`. Prices between terminals that at most 10 Ω of series impedance joins are unaffected. If the estimate could not be computed, or not accurately, `not_computed` says why and the zone is treated in the same way. Solve in per unit with a smaller `tol`, or model a firmer earthing. A zone with no tie at all is `I.PRICE.UNREFERENCED_ZONE` instead. It gets this Finding as well only if a high series impedance lies between two terminals of a requested port.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -4555,7 +4585,7 @@
       "namespace": "PRICE",
       "catalogue_section": "PRICE",
       "section_title": "marginal prices",
-      "meaning": "A device port that has no price (its port voltage is below the cutoff of `W.PRICE.PORT_VOLTAGE_TOO_SMALL`) carries power above `settlement_tolerance` times the largest device power in the report. Its payment or revenue is missing from the settlement totals, so `settlement[\"status\"]` is `\"incomplete\"` and a negative `surplus` is not evidence about the prices. The detail and `settlement[\"omitted_ports\"]` list each such port with its power. A probe port carries no power and never makes the settlement incomplete. The prices themselves are unaffected.",
+      "meaning": "A device port that has no price (its port voltage is below the cutoff of `W.PRICE.PORT_VOLTAGE_TOO_SMALL`, or it joins a zone of `I.PRICE.UNREFERENCED_ZONE` or of `W.PRICE.WEAK_EARTH_REFERENCE` to earth or to another zone) carries power above `settlement_tolerance` times the largest device power in the report. Its payment or revenue is missing from the settlement totals, so `settlement[\"status\"]` is `\"incomplete\"` and a negative `surplus` is not evidence about the prices. The detail and `settlement[\"omitted_ports\"]` list each such port with its power. A probe port carries no power and never makes the settlement incomplete. The prices themselves are unaffected.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -4675,7 +4705,7 @@
       "namespace": "GLOBAL",
       "catalogue_section": "GLOBAL",
       "section_title": "global lower bounds",
-      "meaning": "The returned bound is the Lagrangian bound, its gap to the candidate's objective exceeds `gap_rtol` of the objective's magnitude (10⁻⁴ by default, the default of `solution.global_gap_rtol`), and at least half of that gap is the complementarity term ``f(\\hat x) - L(\\hat x)``: multipliers left on limits that are not active, which an interior-point solver leaves in proportion to its tolerance, and residuals of rows that carry a multiplier. Tightening the solver tolerances (for Ipopt, `BMOPFTools.GLOBAL_BOUND_IPOPT_OPTIONS`) removes that part. The detail gives the Lagrangian gap, the complementarity, its share and the threshold used.",
+      "meaning": "The returned bound is the Lagrangian bound, its gap to the candidate's objective exceeds `gap_atol + gap_rtol ×` the larger magnitude of the objective and the bound (10⁻⁶ in objective units and 10⁻⁴ by default, the defaults of `solution.global_gap_abs` and `solution.global_gap_rtol`), and at least half of that gap is the complementarity term ``f(\\hat x) - L(\\hat x)``: multipliers left on limits that are not active, which an interior-point solver leaves in proportion to its tolerance, and residuals of rows that carry a multiplier. Tightening the solver tolerances (for Ipopt, `BMOPFTools.GLOBAL_BOUND_IPOPT_OPTIONS`) removes that part. The detail gives the Lagrangian gap, the complementarity, its share and the tolerances used.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -4685,7 +4715,7 @@
       "namespace": "GLOBAL",
       "catalogue_section": "GLOBAL",
       "section_title": "global lower bounds",
-      "meaning": "The gap between the candidate's objective and the Lagrangian bound is open, and one amount by itself keeps it open: the cost of negative curvature of the Lagrangian on the affine feasible directions (`cause` is `\"curvature\"`), or else the method's own allowance (`\"allowance\"`): for rounding of curvature that cannot be told from zero, or on the verified path for the margin of the proof. The threshold is `gap_rtol` (10⁻⁴ by default) of the larger of the objective's magnitude and the gap; an objective that is zero to within the candidate's convergence is replaced by the objective's range over the box, so solver residue is not reported. The curvature cost is ``\\tfrac12 \\lvert\\lambda_b\\rvert R_b^2`` summed over the curvature blocks whose smallest eigenvalue ``\\lambda_b`` is negative beyond the block's own rounding, with ``R_b`` the box radius ([tech note, Section 4](@ref global-bound-method)). All amounts are in objective units, so rescaling the coordinates or the currency does not change the decision. The bound is still a lower bound, but the route that computed it cannot close its gap with these multipliers; with `\"curvature\"` this is expected where the problem is genuinely nonconvex. When the objective's box bound is the one returned, the message says so. After the penalty route the curvature is that of its kept block, at the weight used, and can come from that weight although the affine directions are convex. The detail gives both amounts (`curvature_payment`, `allowance_payment`), the Lagrangian gap, the curvature cost's share of it (above 1 only where the candidate is outside its limits, which hides part of the gap), the `objective_scale` and threshold used, `min_reduced_eigenvalue` and its `matrix`, and for the block that costs most (`largest_block`, null where the amount is not per block) its cost, with the eigenvalue and radius of the test that decided and the `coordinates` they are in (`\"model\"` or `\"divided_by_box_radius\"`). In the second case `min_reduced_eigenvalue` can be positive: rounding hides the curvature in model coordinates.",
+      "meaning": "The gap between the candidate's objective and the Lagrangian bound is open, and one amount by itself keeps it open: the cost of negative curvature of the Lagrangian on the affine feasible directions (`cause` is `\"curvature\"`), or else the method's own allowance (`\"allowance\"`): for rounding of curvature that cannot be told from zero, or on the verified path for the margin of the proof. The gap is open above `gap_atol + gap_rtol ×` the larger magnitude of the objective and the bound (10⁻⁶ in objective units and 10⁻⁴ by default); the amount must exceed that and `gap_rtol` of the larger of the objective's magnitude and the gap; an objective that is zero to within the candidate's convergence is replaced by the objective's range over the box, so solver residue is not reported. The curvature cost is ``\\tfrac12 \\lvert\\lambda_b\\rvert R_b^2`` summed over the curvature blocks whose smallest eigenvalue ``\\lambda_b`` is negative beyond the block's own rounding, with ``R_b`` the box radius ([tech note, Section 4](@ref global-bound-method)). All amounts are in objective units, so rescaling the coordinates does not change the decision, nor does rescaling the currency when `gap_atol` is rescaled with it. The bound is still a lower bound, but the route that computed it cannot close its gap with these multipliers; with `\"curvature\"` this is expected where the problem is genuinely nonconvex. When the objective's box bound is the one returned, the message says so. After the penalty route the curvature is that of its kept block, at the weight used, and can come from that weight although the affine directions are convex. The detail gives both amounts (`curvature_payment`, `allowance_payment`), the Lagrangian gap, the curvature cost's share of it (above 1 only where the candidate is outside its limits, which hides part of the gap), the `objective_scale` and threshold used, `min_reduced_eigenvalue` and its `matrix`, and for the block that costs most (`largest_block`, null where the amount is not per block) its cost, with the eigenvalue and radius of the test that decided and the `coordinates` they are in (`\"model\"` or `\"divided_by_box_radius\"`). In the second case `min_reduced_eigenvalue` can be positive: rounding hides the curvature in model coordinates.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -4873,7 +4903,7 @@
       "namespace": "CONTRACT",
       "catalogue_section": "CONTRACT",
       "section_title": "executable scientific contracts",
-      "meaning": "A selected load, numeric `v_nom`, or source-reachable bus voltage base is unavailable, so connection-coordinate consistency cannot be decided.",
+      "meaning": "A selected load, a numeric `v_nom` of the right length, a source-reachable bus voltage base, or the nominal voltage across the load's terminals is unavailable, so connection-coordinate consistency cannot be decided.",
       "contract_id": "load_voltage_base_consistency",
       "knowledge_ids": [
         "PSK-000004"

@@ -320,10 +320,12 @@ function _add_line_constraints!(model, net, vars, kcl_r, kcl_i;
         # limits may coexist; enforcing both is generally redundant (see
         # W.RED.DUAL_THERMAL_LIMIT) and the neutral entry is degenerate (V_n ≈ 0,
         # see W.DOM.POWER_LIMIT_NEUTRAL).
-        s_max = get(line, "s_max", nothing)
-        s_max === nothing && lc !== nothing && (s_max = get(lc, "s_max", nothing))
-        if s_max !== nothing
-            for k in 1:min(n_map, length(s_max))
+        inherited = !haskey(line, "s_max") && lc !== nothing
+        s_max = get(inherited ? lc : line, "s_max", missing)
+        _check_s_max_shape(inherited ? "Line '$lid', linecode '$(line["linecode"])'" :
+                           "Line '$lid'", s_max, n_map, "conductor"; empty_is_absent=false)
+        if s_max !== missing
+            for k in 1:n_map
                 slim = Float64(s_max[k])
                 cfr_r = @expression(model, cr_fr[(lid,k)] + ish_fr_r[k])
                 cfr_i = @expression(model, ci_fr[(lid,k)] + ish_fr_i[k])
@@ -440,10 +442,11 @@ function _add_switch_constraints!(model, net, vars, kcl_r, kcl_i;
         tmto  = Vector{String}(get(sw, "terminal_map_to",   String[]))
         is_open = get(sw, "open_switch", false)
         i_max   = get(sw, "i_max", nothing)
-        s_max   = get(sw, "s_max", nothing)
+        s_max   = get(sw, "s_max", missing)
         length(tmfr) == length(tmto) && !isempty(tmfr) || throw(ArgumentError(
             "Switch '$sid': terminal maps must have equal, nonzero length."))
         n_c = length(tmfr)
+        _check_s_max_shape("Switch '$sid'", s_max, n_c, "conductor"; empty_is_absent=false)
 
         for k in 1:n_c
             if !is_open
@@ -468,7 +471,7 @@ function _add_switch_constraints!(model, net, vars, kcl_r, kcl_i;
             end
             # Apparent-power limit (ground-referenced per conductor). A switch has
             # no shunt, so from and to magnitudes are equal — one cone suffices.
-            if s_max !== nothing && k <= length(s_max)
+            if s_max !== missing
                 _apparent_power_limit!(model,
                     vr[(b_fr, tmfr[k])], vi[(b_fr, tmfr[k])],
                     cr_sw[(sid,k)], ci_sw[(sid,k)], Float64(s_max[k]);

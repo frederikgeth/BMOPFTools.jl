@@ -243,7 +243,8 @@ function _apply_power_to_current!(net′::Dict{String,Any},
             el isa Dict || continue
             haskey(el, "i_max") && continue            # current already present
             s = get(el, "s_max", nothing)
-            (s isa AbstractVector && !isempty(s)) || continue
+            # An unlimited entry has no equivalent current: s_max stays as it is.
+            (s isa AbstractVector && !isempty(s) && all(isfinite, s)) || continue
             bus = get(el, "bus_from", nothing)
             bus isa AbstractString || continue
             v_nom = get(bus_voltage_map, bus, nothing)

@@ -12,6 +12,10 @@
 #      version tag symbol.
 #   3. Write a _migrate_<old>_to_<new>(net) -> net function below.
 #   4. Add the migration step to the chain in `migrate`.
+#
+# Case fingerprints are taken after these migrations. An edit that changes what
+# an existing case parses to needs a new fingerprint method; see the header of
+# case_fingerprint.jl.
 
 # Map canonical $schema URIs (as written into meta.$schema by write_bmopf) to
 # internal version tag symbols. Entries should be added in chronological order.

@@ -17,7 +17,7 @@ you would otherwise have to discover by diffing data.
 [Rust project](https://github.com/eigenergy/powerio) for grid-data parsing and
 conversion. BMOPFTools uses its
 [Julia wrapper, PowerIO.jl](https://github.com/eigenergy/PowerIO.jl), which calls
-the native Rust library in-process, and requires **0.12.5 or later within the
+the native Rust library in-process, and requires **0.12.6 or later within the
 0.12 series**.
 PowerIO reads several distribution formats into a typed
 `PioModule{MulticonductorNetwork}`. BMOPFTools' tested import wrapper is
@@ -27,7 +27,7 @@ BMOPFTools' DSS-specific normalization and provenance audit automatically.
 
 | Source data | PowerIO format token | Coverage and limits |
 |---|---|---|
-| OpenDSS circuit files | `dss` | Static circuit equipment and electrical data; load shapes, solve commands, and monitors remain source instructions with diagnostics. Use `from_dss` for the BMOPFTools intake path below. |
+| OpenDSS circuit files | `dss` | Static circuit equipment and electrical data, and the load shapes that loads refer to (see the limits under [Load models](@ref dss-load-models)). Solve commands and monitors remain source instructions with diagnostics. Use `from_dss` for the BMOPFTools intake path below. |
 | PowerModelsDistribution ENGINEERING JSON | `pmd` | A multiconductor reader in PowerIO. BMOPFTools' `to_pmd` is an export API; the former `from_pmd` import API has been removed. |
 | BMOPF JSON | `bmopf-json` | PowerIO 0.12 writes one profile, the dsopt-schema 0.2.0 proposal. `from_dss` translates the names that differ from this package's draft dialect; a PowerIO release does not ratify a schema proposal. |
 | Distribution CIM RDF/XML (GridAPPS-D / CIMHub profile) | `cim-dist` | Per-phase connectivity, impedances, loads, shunts, switches, transformers, and sources. Transformer tanks, DER, controls, geometry, and other unmapped classes produce diagnostics; unresolved line impedances block conversion. The writer has no independent CIMHub or profile-schema validation yet. |
@@ -36,7 +36,7 @@ BMOPFTools' DSS-specific normalization and provenance audit automatically.
 For the exact reader profiles and current limits, see PowerIO's
 [distribution guide](https://eigenergy.github.io/powerio/guide/distribution.html),
 [SINCAL guide](https://eigenergy.github.io/powerio/guide/sincal.html), and
-[0.12.5 Julia release notes](https://github.com/eigenergy/PowerIO.jl/releases/tag/v0.12.5).
+[0.12.6 Julia release notes](https://github.com/eigenergy/PowerIO.jl/releases/tag/v0.12.6).
 GridLAB-D, PowerFactory, CYME, and Synergi Electric are potential sources through
 an appropriate supported exchange format; this is not a claim of direct native
 readers for those tools.
@@ -1227,7 +1227,7 @@ Other known limitations of the OpenDSS round trip:
 
 ### DSS intake compatibility
 
-The minimum supported PowerIO version is 0.12.5. PowerIO carries static
+The minimum supported PowerIO version is 0.12.6. PowerIO carries static
 DSS model-4 CVR exponents in its typed voltage model and emits them directly.
 `from_dss` verifies aligned finite exponents instead of restoring defaults from
 missing legacy extras. Explicit zero and negative exponents are preserved;

@@ -164,12 +164,45 @@ violations, and they are the place for converter passthrough and provisional
 fields that the Task Force has not adopted. Anything that should be portable
 across compliant tools belongs in the spec, not in an extension field.
 
+## Case fingerprint method
+
+A result records the case it was solved on as a SHA-256 fingerprint and the
+method that made it, `BMOPFTools.case_sha256/N`. The rules are at the top of
+`src/io/case_fingerprint.jl`, and [Case binding](../solution_file_reference.md#Case-binding)
+says how readers treat each method.
+
+The fingerprint is taken after the migrations that `parse_bmopf` applies
+(`migrate` and `_materialize_transformer_core_shunts!`). An edit there that
+changes what an existing case parses to therefore changes its fingerprint, even
+when `case_fingerprint.jl` is untouched. When the hash of any existing case
+changes:
+
+1. Raise the number in `_CASE_FINGERPRINT_METHOD`.
+2. Decide what readers do with files of the previous method, in
+   `_compare_fingerprint`, and update the table in Case binding.
+3. Write the new expected text by hand in the test set "the hashed text belongs
+   to the method string" of `test/case_fingerprint_tests.jl`. It has a
+   case for each migration and terminal alias, and for the kinds of
+   transformer core shunt. Add one with each new migration: an edit that no
+   case covers goes unnoticed.
+
+The check of `/2` files also calls `_strip_derived_bus_fields` and
+`_terminal_conventions_dict`. If their output changes, keep the old behavior in
+the `/2` section of `case_fingerprint.jl`; otherwise older files become
+`unbound`.
+
 ## Other guard-rails tied to releases
 
 - **Julia versions.** The `[compat]` floor in `Project.toml` is Julia 1.10.
   The CI test job runs a literal `1.10` and the latest stable release (`1`).
   Fresh-installation jobs run both Julia versions against JuMP 1.29.4 and
   the latest JuMP (`.github/workflows/ci.yml`).
+- **PowerIO versions.** The `[compat]` bound is the oldest version on which the
+  OpenDSS import tests pass. The last step of the integration job runs those
+  tests with that version pinned (`test/minimum_powerio.jl`); every other step
+  resolves the newest one. When the step fails, raise the bound in `Project.toml` and
+  `test/Project.toml` and the version named in [PowerIO readers](@ref
+  powerio-readers), or repair the import for that version.
 - **Coverage.** Codecov reports on every pull request; explain a drop in the
   pull request.
 

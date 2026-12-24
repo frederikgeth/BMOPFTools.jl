@@ -351,20 +351,74 @@ compares the modes.
    bonded through a shared bushing, and its model uses the dimensionless
    `tap_ratio`, never a nameplate voltage pair.
 2. The zone containing the first voltage source takes that source's largest
-   phase voltage magnitude as its base. "First" is the first in dictionary
-   iteration order, so with several sources the choice is unspecified; pass a
-   custom [`OpfScaling`](@ref) policy to fix the bases explicitly.
-3. The base changes only across an **isolating** transformer, by its nominal
-   ratio: $V_\text{base,to} = V_\text{base,fr}\cdot
-   V^\text{nom}_\text{to}/V^\text{nom}_\text{fr}$. Zones the source cannot
-   reach inherit the source base.
+   phase voltage magnitude as its base. "First" is the first in the order
+   of the source ids, leaving out sources fixed at zero volts; a custom [`OpfScaling`](@ref) policy fixes the bases
+   explicitly.
+3. The base changes only across an **isolating** transformer, by the ratio of
+   the per-conductor nominal voltages its two windings imply:
+   $V_\text{base,to} = V_\text{base,fr}\cdot
+   \dfrac{V^\text{nom}_\text{to}/k_\text{to}}{V^\text{nom}_\text{fr}/k_\text{fr}}$.
+   Zones the source cannot reach inherit the source base.
+
+A base belongs to a conductor, while a winding's nominal voltage belongs to its
+coil, so the factor $k$ states where the coil is connected:
+
+| Coil | $k$ |
+|:--|:--|
+| Between a phase and a neutral or earth terminal; a wye winding of an `n_winding` unit; one leg of a center-tap secondary | 1 |
+| Between two phase terminals, such as the 11 kV side of a rural single-phase service or of a SWER isolating unit; a three-terminal delta winding of an `n_winding` unit | √3 |
+
+`wye_delta` and `delta_wye` units give both nominal voltages phase to phase, so
+the factor cancels.
+
+The engine reads $k$ from the winding's connection and the
+[roles of its terminals](conventions.md#Terminal-role-conventions), taking two
+phase conductors to be 120° apart. Some cases show that this does not hold, or do
+not settle it. The engine then uses the plain ratio
+$V^\text{nom}_\text{to}/V^\text{nom}_\text{fr}$ and
+records the winding in `opf_bases(ctx).v_base_assumptions`, with a `reason`:
+
+| `reason` | The case |
+|:--|:--|
+| `split_phase` | The coil ends at a leg of a split-phase service: an outer terminal of a center-tap secondary, or one of two phases of a service whose coils to the neutral share a primary coil. This includes every coil between two phases that ends at a leg of a high-leg delta bank. A phase that sources on its bus declare at an angle more than 15° away from 120° to another phase counts too |
+| `earthed_phase` | A phase conductor of the buses that lines, closed switches or regulators join to the winding by more than a neutral is held at earth: by a perfectly grounded terminal, a source at zero volts, a line to a grounded terminal, or a shunt more than ten times as strong as the weakest on the other phases, where no source feeds these buses and windings to a neutral or earth use at most one of its phases. Examples are a corner-grounded delta and a coil with one end earthed |
+| `series_winding` | The unit has two two-terminal windings on the bus, not both to a neutral or earth, as in a zig-zag leg, so each carries part of a phase voltage |
+| `unresolved_roles` | A terminal has no single phase, neutral or earth role |
+| `inferred_roles` | The case declares no `terminal_conventions`, and a terminal label other than `a`, `b`, `c`, `1`, `2`, `3` would count as a phase, although it may be a return conductor |
+
+A recorded base is usable but may be off. On 120/240 V legs, a 240/24 V unit
+gets a far base of 12 V, half its nominal voltage. Angles are not traced through
+transformers, so a two-phase supply that two units make from a three-phase system
+is not recognized: with 90° between its phases, a coil between them gives a base
+that is $\sqrt{3/2}$ times the nominal voltage (29.4 V for 24 V), without a
+record. Neither are split-phase legs that each pass through a further isolating
+unit (20.8 V for 24 V).
+
+In two situations the plain ratio would have been right and the $\sqrt3$ is not,
+again without a record:
+
+- Two line-to-neutral units on two phases of a three-phase system, one of them
+  with reversed polarity, make an open-wye supply whose phases are 60° apart. A
+  120/24 V unit between those phases gets a base of 41.6 V instead of 24 V. To the
+  engine its primary looks like any coil between two phases of a three-phase
+  system.
+- A shunt alone earths one phase, but the condition in the table for
+  `earthed_phase` is not met, because a source feeds the buses or windings to a
+  neutral or earth use two or more phases.
+
+A base chooses coordinates, so an unsuitable one does not enter the physics. It
+does rescale whatever is given per unit of the base, such as the optional
+[study floor](#Feasibility-relaxation).
 
 Each transformer's nominal voltages are then divided by the base of *its own*
-side, so its per-unit ratio is one exactly when the two zone bases stand in the
-nameplate ratio. That is not always possible. When two transformers of unequal
+side. When the two zone bases stand in the ratio of step 3, the per-unit nominal
+voltage of each winding is a multiple of its own $k$, by the same multiple on
+both sides. That is not always possible. When two transformers of unequal
 ratio feed the same low-voltage zone (a mesh closed across, say, an 11/0.240 kV
-and an 11/0.252 kV unit), the zone keeps the base it received first and the
-second transformer carries a per-unit ratio different from one. The
+and an 11/0.252 kV unit), the zone keeps the base it received first (among
+parallel two-winding units of one subtype, from one whose factors are decided, and
+then from the one with the higher per-conductor ratio)
+and the second transformer carries a per-unit ratio different from one. The
 circulating current that the ratio mismatch drives around the loop is retained,
 and the per-unit and SI models describe the same physics.
 

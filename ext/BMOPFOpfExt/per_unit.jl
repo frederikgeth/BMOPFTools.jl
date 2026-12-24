@@ -6,11 +6,13 @@
 # Convention
 # ──────────
 # A single system MVA base (s_base, VA) is chosen by the caller.
-# V_base at the source bus comes from the first voltage source's v_magnitude[1].
+# V_base at the source bus is the largest v_magnitude of the first voltage source
+# in id order (sources at zero volts last).
 # Buses joined by copper (lines, switches, regulators, autotransformers) form a
 # galvanic zone and share one V_base. V_base changes only across an isolating
-# transformer, by its turns ratio N = v_nom_from/v_nom_to:
-#   V_base[to] = V_base[from] / N
+# transformer, by the ratio of the per-conductor nominal voltages v_nom/k of its
+# windings (k = √3 between two phases, else 1; src/network/winding_voltage.jl):
+#   V_base[to] = V_base[from] * (v_nom_to/k_to) / (v_nom_from/k_from)
 # Zones not reachable from the source receive the source V_base as a fallback.
 #
 # Derived bases per bus:
@@ -43,18 +45,27 @@ function _check_same_voltage_base(v_base, from_bus, to_bus, component)
                    "have voltage bases $vf V and $vt V")
 end
 
+# Custom bases must stand in the ratio classic propagation uses: that of the
+# per-conductor nominal voltages, or the raw `v_nom` ratio where the case does
+# not decide a winding's factor (src/network/winding_voltage.jl).
 function _check_transformer_voltage_bases(
-        v_base, from_bus, to_bus, v_nom_from, v_nom_to, component)
+        v_base, from_bus, to_bus, v_nom_from, v_nom_to, f_from, f_to, component)
     vf = v_base[from_bus]
     vt = v_base[to_bus]
-    nominal_ratio = Float64(v_nom_to) / Float64(v_nom_from)
-    actual_ratio = vt / vf
-    isfinite(nominal_ratio) && nominal_ratio > 0 || _scaling_policy_error(
+    turns_ratio = Float64(v_nom_to) / Float64(v_nom_from)
+    isfinite(turns_ratio) && turns_ratio > 0 || _scaling_policy_error(
         component, "transformer nominal voltages must be positive")
-    isapprox(actual_ratio, nominal_ratio; rtol=1e-10, atol=0.0) ||
-        _scaling_policy_error(component,
-            "voltage-base ratio $actual_ratio does not match nominal turns " *
-            "ratio $nominal_ratio between $(repr(from_bus)) and $(repr(to_bus))")
+    base_ratio = BMOPFTools._per_conductor_ratio(
+        Float64(v_nom_from), f_from, Float64(v_nom_to), f_to)
+    actual_ratio = vt / vf
+    isapprox(actual_ratio, base_ratio; rtol=1e-10, atol=0.0) && return
+    rule = base_ratio == turns_ratio ? "the ratio of its nominal voltages" :
+        "the ratio of its per-conductor nominal voltages (a winding between two " *
+        "phases counts with v_nom/√3)"
+    _scaling_policy_error(component,
+        "voltage-base ratio $actual_ratio between $(repr(from_bus)) and " *
+        "$(repr(to_bus)) does not match $base_ratio, $rule; with $vf V at " *
+        "$(repr(from_bus)), this unit accepts $(vf * base_ratio) V at $(repr(to_bus))")
 end
 
 # `transformer_ratios=false` skips only the turns-ratio check across isolating
@@ -88,6 +99,7 @@ function _validate_custom_voltage_bases!(net, v_base; transformer_ratios::Bool=t
     end
 
     transformers = get(net, "transformer", Dict())
+    winding_context = BMOPFTools._WindingContext(net)
     for subtype in BMOPFTools.TRANSFORMER_SUBTYPES
         subtype in BMOPFTools.WINDING_LIST_SUBTYPES && continue
         for (id, transformer) in get(transformers, subtype, Dict())
@@ -110,6 +122,7 @@ function _validate_custom_voltage_bases!(net, v_base; transformer_ratios::Bool=t
                     v_base, from_bus, to_bus,
                     get(transformer, "v_nom_from", 1.0),
                     get(transformer, "v_nom_to", 1.0),
+                    BMOPFTools._winding_factors(winding_context, subtype, transformer)...,
                     "transformer/$subtype $(repr(id))")
             end
         end
@@ -118,11 +131,11 @@ function _validate_custom_voltage_bases!(net, v_base; transformer_ratios::Bool=t
     for (id, transformer) in get(transformers, "n_winding", Dict())
         windings = BMOPFTools._nw_windings(transformer)
         length(windings) < 2 && continue
-        reference = first(windings)
-        for winding in Iterators.drop(windings, 1)
+        factors = BMOPFTools._winding_factors(winding_context, "n_winding", transformer)
+        for j in 2:length(windings)
             _check_transformer_voltage_bases(
-                v_base, reference.bus, winding.bus,
-                reference.v_nom, winding.v_nom,
+                v_base, windings[1].bus, windings[j].bus,
+                windings[1].v_nom, windings[j].v_nom, factors[1], factors[j],
                 "transformer/n_winding $(repr(id))")
         end
     end
@@ -159,7 +172,8 @@ function _compute_bases(
     return (s_base=sb, s_base_bus=s_base_bus, v_base=v_base,
             z_base=z_base, i_base=i_base,
             y_base=y_base, v_dc_base=v_dc_base, z_dc_base=z_dc_base,
-            i_dc_base=i_dc_base, s_dc_base=sb, scaling_policy=policy)
+            i_dc_base=i_dc_base, s_dc_base=sb, scaling_policy=policy,
+            v_base_assumptions=Dict{String,Any}[])   # declared, not propagated
 end
 
 _ac_power_base(bases, bus) = Float64(get(bases.s_base_bus, String(bus), bases.s_base))
@@ -240,7 +254,10 @@ function _compute_bases(
             z_base=z_base, i_base=i_base, y_base=y_base,
             v_dc_base=v_dc_base, z_dc_base=z_dc_base,
             i_dc_base=i_dc_base, s_dc_base=dc_power,
-            scaling_policy=policy)
+            scaling_policy=policy,
+            # `transformer_ratios=false` marks bases taken from classic propagation.
+            v_base_assumptions=transformer_ratios ? Dict{String,Any}[] :
+                classic.v_base_assumptions)
 end
 
 # Network-derived zone bases: resolve to the concrete zone-local policy, which
@@ -293,6 +310,12 @@ _to_per_unit(net::Dict{String,Any}, s_base::Float64) =
 # needs scaling — by the from-bus current base, like a line's i_max. Without
 # this the current variables are p.u. but i_max stays in A, leaving the thermal
 # cap ~I_base too loose.
+# A malformed `s_max` (a scalar, a null or a text entry) passes through unscaled:
+# the element's builder refuses it by name (`_check_s_max_shape`), and a power
+# flow drops the field on elements whose limits it does not use.
+_pu_s_max(value, sb) = value isa AbstractVector && all(x -> x isa Real, value) ?
+    Float64.(value) ./ sb : value
+
 function _pu_scale_switches!(net, bases)
     for (_, sw) in get(net, "switch", Dict())
         sw isa Dict || continue
@@ -303,7 +326,7 @@ function _pu_scale_switches!(net, bases)
         end
         # s_max is an apparent power → divide by the system VA base.
         if haskey(sw, "s_max")
-            sw["s_max"] = Float64.(sw["s_max"]) ./ sb
+            sw["s_max"] = _pu_s_max(sw["s_max"], sb)
         end
     end
 end
@@ -415,8 +438,7 @@ function _pu_scale_linecodes!(net, bases)
         if haskey(lc, "s_max")
             # A line remains inside one galvanic zone, so either terminal's
             # local power base is the same.
-            lc["s_max"] = Float64.(lc["s_max"]) ./
-                get(lc_sbase, lcid, bases.s_base)
+            lc["s_max"] = _pu_s_max(lc["s_max"], get(lc_sbase, lcid, bases.s_base))
         end
     end
 
@@ -444,8 +466,7 @@ function _pu_scale_linecodes!(net, bases)
         end
         # s_max is an apparent power → divide by the system VA base (not i_base).
         if haskey(line, "s_max")
-            line["s_max"] = Float64.(line["s_max"]) ./
-                _ac_power_base(bases, bus)
+            line["s_max"] = _pu_s_max(line["s_max"], _ac_power_base(bases, bus))
         end
     end
 end
@@ -473,9 +494,10 @@ function _pu_scale_generators!(net, bases)
         bus = get(gen, "bus", "")
         sb  = _ac_power_base(bases, bus)
         ib  = get(bases.i_base, bus, 1.0)
-        for f in ("p_min", "p_max", "q_min", "q_max", "s_max")
+        for f in ("p_min", "p_max", "q_min", "q_max")
             haskey(gen, f) && (gen[f] = Float64.(gen[f]) ./ sb)
         end
+        haskey(gen, "s_max") && (gen["s_max"] = _pu_s_max(gen["s_max"], sb))
         if haskey(gen, "i_max")
             gen["i_max"] = Float64.(gen["i_max"]) ./ ib
         end
@@ -500,13 +522,14 @@ function _pu_scale_ibrs!(net, bases)
         if haskey(inv, "dc_bus") && String(get(inv, "dc_control", "P")) == "droop"
             si = Dict{String,Any}("p_base" => Float64(sb))
             for f in ("p_min", "p_max", "s_max")
-                haskey(inv, f) && (si[f] = Float64.(inv[f]))
+                haskey(inv, f) && (si[f] = f == "s_max" ? _pu_s_max(inv[f], 1.0) : Float64.(inv[f]))
             end
             inv["_dc_droop_si"] = si
         end
-        for f in ("p_min", "p_max", "q_min", "q_max", "s_max")
+        for f in ("p_min", "p_max", "q_min", "q_max")
             haskey(inv, f) && (inv[f] = Float64.(inv[f]) ./ sb)
         end
+        haskey(inv, "s_max") && (inv["s_max"] = _pu_s_max(inv["s_max"], sb))
         if haskey(inv, "dc_bus")
             # The AC and DC ports may use distinct power coordinates.  The
             # physical lossless balance Sdc*Udc*Idc = Sac*Pac therefore becomes

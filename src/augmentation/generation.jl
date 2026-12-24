@@ -135,8 +135,8 @@ function _generator_coil_count(g::AbstractDict, nlabels)::Int
 end
 
 # Finite numeric bound vector of a generator field, or an empty vector when the
-# field is absent or not numeric (JSON has no infinity, so a declared entry is
-# finite in practice; a non-finite entry is treated as absent).
+# field is absent or not numeric. `_has_bound_entry` reads an infinite entry as no
+# bound.
 function _generator_bound_vector(g::AbstractDict, field::AbstractString)::Vector{Float64}
     v = get(g, field, nothing)
     v isa AbstractVector || return Float64[]
@@ -168,7 +168,7 @@ function _generator_q_gaps(g::AbstractDict, nlabels)
 end
 
 """
-    _generator_s_max_proposal(g, coils) -> Union{Vector{Float64},Nothing}
+    _generator_s_max_proposal(g, coils, n_coils) -> Union{Vector{Float64},Nothing}
 
 The `s_max` vector that bounds every coil in `coils` (the coils of `g` without
 an explicit reactive-power bound) while keeping any declared `s_max` entries
@@ -177,17 +177,17 @@ and never cutting into the region the declared bounds allow.
 For coil `k`, let `p̂ = max(|p_min[k]|, |p_max[k]|)` and `q̂ = max(|q_min[k]|,
 |q_max[k]|)` over the entries `g` declares. An entry for a coil in `coils` is
 `hypot(p̂, q̂)` (just `p̂` when the coil declares no Q bound), so every corner of
-the declared P/Q box stays inside the circle. `s_max` is positional, so a
-coil before the last one in `coils` that already has both Q bounds also needs
+the declared P/Q box stays inside the circle. `s_max` has one entry per coil of
+the unit, `n_coils` in all, so a coil that already has both Q bounds also needs
 an entry; it gets `hypot(p̂, q̂)` too, which does not bind on its finite box.
 
 Returns `nothing` (no change) when no safe proposal exists: a coil in `coils`
 falls inside the declared `s_max` vector; a coil in `coils` declares no power
 bound, or only zeros (an `s_max` of zero would also pin P); or a coil that
 needs a non-binding fill entry has no finite P box (`p_min` and `p_max` both
-declared), so no finite value is guaranteed not to bind. JSON has no infinity.
+declared), so no finite value is guaranteed not to bind.
 """
-function _generator_s_max_proposal(g::AbstractDict, coils::Vector{Int})
+function _generator_s_max_proposal(g::AbstractDict, coils::Vector{Int}, n_coils::Int)
     isempty(coils) && return nothing
     s_old = _generator_bound_vector(g, "s_max")
     any(k -> k <= length(s_old), coils) && return nothing
@@ -196,7 +196,7 @@ function _generator_s_max_proposal(g::AbstractDict, coils::Vector{Int})
     peak(vs, k) = (c = [abs(v[k]) for v in vs if _has_bound_entry(v, k)];
                    isempty(c) ? nothing : maximum(c))
     s_new = copy(s_old)
-    for k in (length(s_old) + 1):maximum(coils)
+    for k in (length(s_old) + 1):n_coils
         p̂ = peak((p_min, p_max), k)
         q̂ = peak((q_min, q_max), k)
         if k in coils
@@ -235,7 +235,7 @@ function _fix_generator_apparent_power!(net′::Dict{String,Any},
         g = gens[gid]
         g isa AbstractDict || continue
         gaps = _generator_q_gaps(g, nlabels)
-        s_new = _generator_s_max_proposal(g, gaps.coils)
+        s_new = _generator_s_max_proposal(g, gaps.coils, gaps.n_coils)
         s_new === nothing && continue
         old = haskey(g, "s_max") ? deepcopy(g["s_max"]) : nothing
         g["s_max"] = s_new

@@ -632,6 +632,18 @@ execution = "ci"
 reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of one leg unit, and Circuit.AllBusVolts() after a snapshot power flow"
 shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss and PowerIO. Agreement shows that the zig-zag composition and its import agree with OpenDSS's reading of the same deck."
 
+[[row.evidence.check]]
+test = "test/winding_voltage_base_opendss_tests.jl"
+testsets = ["Voltage bases against the OpenDSS open-circuit ratio"]
+observable = "phase voltage magnitude OpenDSS solves with the loads disabled, over the per-unit voltage base of the bus, on both sides of units with a delta winding, a coil between two phases, or a secondary with one end earthed"
+unit = "1"
+threshold = "within 5e-3 of 1 (NO_LOAD_NOMINAL_RTOL); of 2 behind a unit across split-phase legs and of 0.5 on a high-leg bus, whose factors are recorded as undecided"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: Circuit.AllBusVolts() after a snapshot power flow"
+shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss."
+
 [[row.evidence]]
 kind = "invariance"
 note = "SI against classic and zone-local per-unit solves across an isolating unit, and across Yd and Dy."
@@ -645,6 +657,27 @@ testsets = [
 observable = "bus voltages, source power, losses"
 unit = "V, W"
 threshold = "2e-7 relative on voltage for the single-phase unit; 2e-5 relative for Yd and Dy; 2e-4 relative on losses"
+
+[[row.evidence.check]]
+test = "test/winding_voltage_base_opf_tests.jl"
+testsets = ["Bases through phase-to-phase windings leave the solution alone"]
+observable = "complex node voltages over the bus nominal, and the objective of a priced source, in SI, classic and zonal-ampacity coordinates, on units whose primary is a delta winding or a coil between two phases"
+unit = "1"
+threshold = "1e-8 relative (RTOL_BASE_INVARIANCE)"
+fixtures = [
+  "test/data/pf_comparison/pf_4wdg_dyyn.dss",
+  "test/data/pf_comparison/pf_3wdg_unequal_kva.dss",
+  "test/data/transformer_neutral_grounding/single_phase_nwinding_rneut.dss",
+  "test/data/SWER/Master.dss",
+]
+
+[[row.evidence.check]]
+test = "test/winding_voltage_base_opf_tests.jl"
+testsets = ["Bases and a binding voltage limit"]
+observable = "objective, generator power and port prices with a binding voltage limit, in SI, classic and zonal-ampacity coordinates"
+unit = "1"
+threshold = "5e-5 relative (RTOL_BASE_INVARIANCE_AT_LIMIT); 1e-8 (RTOL_BASE_INVARIANCE) with Ipopt's bound_relax_factor at 0"
+fixtures = ["test/data/transformer_neutral_grounding/single_phase_nwinding_rneut.dss"]
 
 # ---------------------------------------------------------------------------
 
@@ -888,9 +921,10 @@ test = "test/upstream_supply_edit_tests.jl"
 testsets = [
   "nameplate parameters rebuild the authored unit",
   "angles and calibrated tap",
+  "angle shift follows the phase sequence",
   "reference units: by id, by region, snapping, ranges",
 ]
-observable = "transformer leakage ohms, ratings and nominal voltages against the authored fixture; calibrated, snapped and free taps against the no-load ratio"
+observable = "transformer leakage ohms, ratings and nominal voltages against the authored fixture; calibrated, snapped and free taps against the no-load ratio; moved source angles for either phase sequence against the delta-coil phasor difference"
 unit = "Ω, V, VA, per unit"
 threshold = "1e-12 relative (RTOL_IDENTITY)"
 origin = "derived"
@@ -912,11 +946,14 @@ execution = "ci"
 
 [[row.evidence]]
 kind = "opendss"
-note = "The four-wire line case with its source moved to 11 kV behind a 500 kVA Dy unit (calibrated tap 1.02, no-load loss and magnetizing current included, source angles advanced 30°) against an OpenDSS deck with the same transformer and Vsource, the 11 kV bus included."
+note = "The four-wire line case with its source moved to 11 kV behind a 500 kVA Dy unit (calibrated tap 1.02, no-load loss and magnetizing current included, source angles advanced 30°) against an OpenDSS deck with the same transformer and Vsource, the 11 kV bus included, and the same circuit with the phase rotation reversed (source angles set back 30°)."
 
 [[row.evidence.check]]
 test = "test/upstream_supply_edit_opendss_tests.jl"
-testsets = ["UpstreamSupplyEdit against OpenDSS Dy supply"]
+testsets = [
+  "UpstreamSupplyEdit against OpenDSS Dy supply",
+  "UpstreamSupplyEdit against OpenDSS Dy supply, negative sequence",
+]
 observable = "complex node voltages, neutral and 11 kV bus included"
 unit = "V"
 threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
@@ -991,6 +1028,18 @@ fixtures = [
   "test/data/pf_comparison/pf_3wdg_dyn_zgnd.dss",
 ]
 shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
+
+[[row.evidence.check]]
+test = "test/winding_voltage_level_opendss_tests.jl"
+testsets = ["Voltage levels against OpenDSS kVBase"]
+observable = "nominal voltage level of each bus against the kVBase OpenDSS assigns; of the eight decks, only the unit with a coil between two phases distinguishes the per-conductor rule for two-terminal windings from the raw nominal voltage"
+unit = "V"
+threshold = "5e-3 relative (VOLTAGE_LEVEL_KVBASE_RTOL)"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: Bus.kVBase() after CalcVoltageBases"
+shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss."
 
 [[row.evidence.check]]
 test = "test/powerflow_comparison_tests.jl"
@@ -1326,9 +1375,23 @@ testsets = [
   "Global bound: curvature of solver residue at a zero optimum (#892)",
   "Global bound: a gap that is the method's own allowance (#892)",
 ]
-observable = "I.GLOBAL.NEGATIVE_CURVATURE and its detail for min cx + cy² s.t. x² = 1 with x = su against the closed-form eigenvalue −cs², radius 2/s, cost 2c and gap 2c, for s in {2^-10, 1, 2^10} and c in {2^-17, 1, 2^17}, by the basis elimination, the penalty route and the verified path; presence and absence on either side of the threshold gap_rtol·max(|f|, gap), set by hand through a multiplier on an inactive row and a constant in the objective; cost ε of min x − εx² against a gradient charge of 1; absence for a candidate below the Lagrangian bound; presence for one indefinite form at coordinate ratios 1 to 2^30; absence on random convex quadratic models with a singular Hessian under power-of-two scaling; the same codes on radial3_vmax and fourwire2_vmax, with published and negated generator costs, in per unit and SI at costs times 1e-5, 1 and 1e5; absence on A_vmax, S1_vpos_max and D1_va_diff with the generation cost made positive (optimum 0 by hand), in per unit and SI at solver tolerances 1e-8 to 1e-11; cost μ and threshold for min cx with x ≥ 0 at the barrier point x = μ/c; the rounding allowance of 1e6(x − y)² − ½1e-8(x² + y²) + 1e-3 on [−100, 100]² as the whole gap, reported as the method's allowance, and the same cause on au_men_four_wire in SI"
+observable = "I.GLOBAL.NEGATIVE_CURVATURE and its detail for min cx + cy² s.t. x² = 1 with x = su against the closed-form eigenvalue −cs², radius 2/s, cost 2c and gap 2c, for s in {2^-10, 1, 2^10} and c in {2^-17, 1, 2^17}, by the basis elimination, the penalty route and the verified path; presence and absence on either side of the threshold gap_rtol·max(|f|, gap), set by hand through a multiplier on an inactive row and a constant in the objective; cost ε of min x − εx² against a gradient charge of 1; absence for a candidate below the Lagrangian bound; presence for one indefinite form at coordinate ratios 1 to 2^30; absence on random convex quadratic models with a singular Hessian under power-of-two scaling; the same codes on radial3_vmax and fourwire2_vmax, with published and negated generator costs, in per unit and SI at costs times 1e-5, 1 and 1e5; absence on A_vmax, S1_vpos_max and D1_va_diff with the generation cost made positive (optimum 0 by hand), in per unit and SI at solver tolerances 1e-8 to 1e-11; cost μ and threshold for min cx with x ≥ 0 at the barrier point x = μ/c; the rounding allowance of 1e6(x − y)² − ½1e-8(x² + y²) + 1e-3 on [−100, 100]² as the whole gap, reported as the method's allowance, and the same cause on au_men_four_wire; the closed-form cases and au_men_four_wire with gap_atol = 0"
 unit = "objective units; objective units per squared coordinate; coordinate units"
 threshold = "1e-10 relative; 1e-7 relative on the allowance next to a curved block; on the verified path also 2e-12·max(1, 4c) absolute on the gap"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence.check]]
+id = "global-bound-gap-tolerance"
+test = "test/global_bound_tests.jl"
+testsets = [
+  "Global bound: gap decisions at any sign of the objective (#894)",
+  "Global bound: same decision in SI, per unit and with objective scaling (#894)",
+]
+observable = "I.GLOBAL.GAP_FROM_COMPLEMENTARITY present or absent on the side of the tolerance 1e-6 + 1e-4·max(|f|, |LB|) that the closed-form gap 5t + t²/2 gives, for the objectives 2, −2, 0 and 1e-5 (sign change between f and LB); on a two-bus feeder, the candidate's objective against the closed form c·V_s·P/V for a load, no load and an injection (positive, zero and negative), with the outcome closed and an undefined relative gap at zero, in per unit and SI and with objective_scale off, auto and 2^10; outcome closed on S1_vpos_max and D1_va_diff with the generation cost made positive (optimum 0 by hand); on A_vmax (an open gap at a negative objective), the gap and gap_box_fraction unchanged by a constant in the objective"
+unit = "objective units; dimensionless (relative gap, fraction)"
+threshold = "within 1e-6 absolute plus 1e-6 relative of the closed form; lower bound at most that much above it"
 origin = "derived"
 claim = "agrees"
 execution = "ci"
@@ -2661,6 +2724,72 @@ testsets = ["settlement completeness"]
 observable = "settlement payments, revenues and surplus of a lossless 120 W load across a 12 V port against the closed-form 0.30 × 0.120 per hour, with the port priced and with it omitted; the omitted port and its power"
 unit = "currency/h, W"
 threshold = "1e-6 relative (PRICE_RTOL_SOLVE); surplus within 1e-6 of the payments when complete"
+
+[[row.evidence.check]]
+test = "test/marginal_price_zone_tests.jl"
+testsets = [
+  "zone without a voltage reference: pair prices only",
+  "zone without a voltage reference: referenced zones stay assessed",
+]
+observable = "active and reactive price between two terminals of an unearthed delta island behind a wye-delta transformer, at three voltages to earth in per unit and one in SI, against the closed form of a balanced load behind the per-phase impedance; ports to earth indeterminate there, and assessed at the closed-form pair price with line capacitance to earth, with one corner earthed, or behind a star winding built from phase to earth"
+unit = "currency/kWh, currency/kvarh"
+threshold = "1e-6 relative (ZONE_PRICE_RTOL); on the price to earth with line capacitance, 1e-5 relative in per unit (ZONE_START_RTOL) and 1e-3 in SI (ZONE_WEAK_SI_RTOL)"
+
+[[row.evidence.check]]
+test = "test/marginal_price_zone_tests.jl"
+testsets = ["zone without a voltage reference: convergence"]
+observable = "active price between two terminals of the unearthed delta island under twelve settings of the linear solver, against the same closed form: with the voltage of the island held, and as solved by a user, where every report marked assessed must be right"
+unit = "currency/kWh"
+threshold = "1e-6 relative with the voltage held (ZONE_PRICE_RTOL); 1e-5 relative otherwise (ZONE_START_RTOL)"
+
+[[row.evidence.check]]
+test = "test/marginal_price_zone_tests.jl"
+testsets = ["weakly earthed zone: no wrong price to earth is assessed"]
+observable = "price between a terminal and earth in the delta island that only its line capacitance ties to earth, under twelve settings of the linear solver at Ipopt's default tolerance and two start points, in per unit and SI: every price marked assessed against the closed form of a balanced load behind the per-phase impedance, and the reported error of every price that is refused against its error from that closed form"
+unit = "currency/kWh, 1"
+threshold = "1e-3 relative on assessed prices (ZONE_EARTH_PRICE_RTOL); 5e-2 relative on the error, 1e-6 absolute (ZONE_ESTIMATE_RTOL, ZONE_ESTIMATE_ATOL); 1e-6 relative on the pair price (ZONE_PRICE_RTOL)"
+
+[[row.evidence.check]]
+test = "test/marginal_price_zone_tests.jl"
+testsets = ["weakly earthed zone: earthed through lines in series"]
+observable = "price between a terminal and earth in the delta island with one phase earthed through 1 to 1000 resistive lines in series, which carry no current, under up to five settings of the linear solver at Ipopt's default tolerance: every price marked assessed against the closed-form price between that terminal and the earthed phase, in per unit and SI"
+unit = "currency/kWh"
+threshold = "1e-3 relative (ZONE_EARTH_PRICE_RTOL)"
+
+[[row.evidence.check]]
+test = "test/marginal_price_zone_tests.jl"
+testsets = ["weakly earthed zone: path impedance in ohms"]
+observable = "impedance of a path of 18 lines of 9 ohms against their sum, in SI and with power bases of 1e4, 1e6 and 1e8 VA"
+unit = "ohm"
+threshold = "1e-6 relative (ZONE_PRICE_RTOL)"
+
+[[row.evidence.check]]
+test = "test/marginal_price_zone_tests.jl"
+testsets = ["weakly earthed zone: tied through the leakage of a winding"]
+observable = "prices to earth and between phases of an unloaded island that a winding leakage of 1 ohm holds, against the tariff of the source, in per unit and SI"
+unit = "currency/kWh"
+threshold = "1e-3 relative (ZONE_EARTH_PRICE_RTOL)"
+
+[[row.evidence.check]]
+test = "test/marginal_price_zone_tests.jl"
+testsets = ["weakly earthed zone: a current that the model leaves free"]
+observable = "price to earth at a delta-connected generator that is marginal behind a binding cable limit, against the cost of that generator under up to five settings of the linear solver, with every refused price shown to be wrong, and the reported error of the price against its error from that cost, in per unit and SI"
+unit = "currency/kWh, 1"
+threshold = "1e-3 relative on the price (ZONE_EARTH_PRICE_RTOL); 1e-6 absolute on the error (ZONE_ESTIMATE_ATOL)"
+
+[[row.evidence.check]]
+test = "test/marginal_price_zone_tests.jl"
+testsets = ["weakly earthed zone: status against the admittance to earth"]
+observable = "error of the price to earth at the residual that the solver's tolerance permits, against the summed residual divided by the capacitance to earth and the KCL dual, with the capacitance varied over two decades"
+unit = "1"
+threshold = "1e-2 relative (ZONE_AMPLIFICATION_RTOL)"
+
+[[row.evidence.check]]
+test = "test/marginal_price_zone_tests.jl"
+testsets = ["zone without a voltage reference: assessed prices do not depend on the start"]
+observable = "every port marked assessed in the island, with an earthed conductor and an inverter, with constant-power, constant-current and constant-impedance loads to earth, and with a neutral that is not earthed, compared over up to five start points in per unit and two in SI"
+unit = "currency/kWh, currency/kvarh"
+threshold = "relative to the active price, 1e-5 between solves in per unit (ZONE_START_RTOL) and 1e-3 between SI and per unit (ZONE_WEAK_SI_RTOL)"
 
 [[row.evidence.check]]
 test = "test/marginal_price_tests.jl"

@@ -58,7 +58,7 @@ that check load data and the load model are:
 | `E.LOAD.ZIP_ARITY`, `E.LOAD.EXP_ARITY` | E | ZIP fractions or exponents of the wrong length |
 | `W.LOAD.ZIP_SUM` | W | ZIP fractions do not sum to 1 |
 | `W.LOAD.GAMMA_NEGATIVE`, `I.LOAD.GAMMA_RANGE` | W, I | Exponent negative, or outside the usual range |
-| `W.LOAD.VNOM_MISMATCH` | W | `v_nom` far from the bus voltage base |
+| `W.LOAD.VNOM_MISMATCH` | W | `v_nom` far from the nominal voltage across the terminals of the coil |
 | `W.LOAD.NL_NO_VMIN` | W | Voltage-dependent load without a lower voltage bound |
 | `W.DOM.LOAD_PF_LOW` | W | Power factor below 0.70 |
 | `I.DOM.NEGATIVE_LOAD` | I | Negative `p_nom` |
@@ -122,7 +122,8 @@ $\gamma^Q = 0$, keep the auxiliary variables. The data-analysis pass
 
 $\textcolor{red}{V^{\text{nom}}_{k}}$ (`v_nom`) is the coil voltage magnitude at
 which `p_nom`/`q_nom` are specified: phase-to-neutral for `WYE`, line-to-line
-for `DELTA`. It must be finite and strictly positive for every model except
+for `DELTA`, and the voltage between the two listed terminals for a two-terminal
+`SINGLE_PHASE` load. It must be finite and strictly positive for every model except
 `constant_power`, and may be a scalar shared by all sub-loads or one entry per
 sub-load.
 

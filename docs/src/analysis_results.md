@@ -49,8 +49,19 @@ transformer ratios and clusters buses into levels.
 
 The map holds one per-conductor value per bus. Three cases need care:
 
-- A phase-to-phase single-phase winding carries a line-to-line `v_nom`; the map
-  holds the corresponding per-conductor value.
+- A coil between two phase terminals, in a `single_phase`, `center_tap` or
+  two-terminal `n_winding` winding, carries the voltage between them as `v_nom`.
+  The map holds the per-conductor value of a three-phase system, `v_nom/√3`. For
+  `single_phase` and `center_tap` it does so unconditionally, also across the
+  legs of a split-phase service or beside an earthed phase. A two-terminal
+  `n_winding` coil counts with `v_nom` instead when it or the other coil of the
+  pair is one of the undecided cases listed in
+  [Units and scaling](opf.md#Units-and-scaling). The same unit can
+  therefore get two levels: fed from a phase and the neutral, with one end of its
+  480 V secondary earthed, 277 V as `single_phase` and 480 V as `n_winding`.
+  Neither record recognizes a two-phase supply made by transformers. Between the
+  phases of an open-wye supply with one unit of reversed polarity, which are 60°
+  apart, a 120/24 V unit gives a level of 41.6 V instead of 24 V.
 - An `n_winding` DELTA winding's `v_nom` is its line-to-line coil voltage; the map
   again holds the per-conductor value of the bus it lands on.
 - On a high-leg (four-wire) delta bus no single value describes every conductor.
@@ -628,8 +639,34 @@ detail.
 | Key | Type | Meaning |
 |---|---|---|
 | `n_checks_run` | Int | Individual plausibility checks evaluated |
+| `load_voltage_base` | Dict | How many voltage-dependent loads had their `v_nom` compared with the nominal voltage across their terminals (`n_compared`), how many had not because the case does not determine that voltage (`n_indeterminate`), and `indeterminate`: reason → `count` and up to 20 example `loads`. See [below](#Load-voltage-base) |
 | `max_adjacent_impedance_ratio` | Float | Largest series-impedance ratio between lines sharing a bus (buses with a source, transformer or switch excluded) |
 | `terminal_conventions` | Dict | Resolution of the case's terminal-role labels: `status`, `role_source`, `resolved_roles`, `declarations`, `invalid_declarations`, `unclassified_labels`, `unused_labels`, `unassessed_paths`, and the bounded usage view `usage_summary` (`n_references`, counts `by_reference_status` and `by_component_type`), `usage_witnesses` (up to `usage_witness_limit` rows, problem statuses first), `usage_witnesses_truncated`, `usage_ledger_included`; the full `usage` ledger only when `[domain_rules] terminal_usage_ledger = true` |
+
+### Load voltage base
+
+`W.LOAD.VNOM_MISMATCH` compares `v_nom` with the nominal voltage of each coil. A
+load is not compared for one of these reasons:
+
+| Reason | The case does not determine the coil voltage because |
+|---|---|
+| `no_bus_level` | no voltage source reaches the bus |
+| `unresolved_roles` | a terminal has no single role in `terminal_conventions` |
+| `inferred_roles` | the case declares no `terminal_conventions`, and a label of the pair may name a return conductor |
+| `unsupported_connection` | the `configuration` and `terminal_map` do not describe coils |
+| `floating_two_wire` | the coil goes to a neutral or earth, and only a winding between two phases feeds the service, so nothing sets the voltage to earth |
+| `earthed_phase` | a phase conductor of the service is held at earth, and no winding is across the two terminals |
+| `split_phase` | a terminal is on a split-phase service, and neither a winding, a verified high-leg bank nor the source angles give the voltage |
+| `pair_in_phase` | the case declares no voltage between the two terminals |
+
+Two phases of any other service count as 120° apart. This is wrong behind an
+open-wye bank with one unit of reversed polarity, whose two phases are 60° apart
+with the phase-to-neutral voltage between them. On such a 230 V bank a
+`SINGLE_PHASE` load between the phases with the correct `v_nom` of 230 V gets
+the warning, with 398.4 V expected, and one with a wrong 400 V gets none. This is
+a regression for that topology: the check gave the right answer there when it
+compared every `SINGLE_PHASE` load with the phase-to-neutral voltage. Declare the
+angles in the bus's `va_nom` to have such loads compared correctly.
 
 ## Redundancy
 

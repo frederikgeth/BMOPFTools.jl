@@ -50,7 +50,7 @@ function domain_rules_check(net::Dict{String,Any},
     _check_negative_loads(net, findings, n_checks)
     _check_generator_semantics(net, findings, n_checks)
     _check_generator_capability(net, findings, n_checks)
-    _check_load_models(net, findings, n_checks, thresholds)
+    result["load_voltage_base"] = _check_load_models(net, findings, n_checks, thresholds)
     _check_low_impedance_lines(net, findings, thresholds, n_checks)
     _check_adjacent_line_impedance_spread(net, findings, thresholds, n_checks, result)
     _check_ibr_capability(net, findings, n_checks)
@@ -430,6 +430,15 @@ function _check_dc_network(net, findings, n_checks)
         P_hi = !isempty(pmax) ? sum(pmax) : (isempty(smax) ? 0.0 :  sum(smax))
         P_lo = !isempty(pmin) ? sum(pmin) : (isempty(smax) ? 0.0 : -sum(smax))
         p_ref = Float64(get(inv, "dc_p_ref", 0.0))
+        if !(isfinite(P_lo) && isfinite(P_hi))
+            push!(findings, Finding(WARNING, "W.DOM.DC_DROOP_BOUNDS",
+                :domain_rules, :ibr, id,
+                "IBR '$id': the droop saturates at the active-power limits, but these " *
+                "are unlimited. The OPF refuses the case: give finite p_min and p_max, " *
+                "or a finite s_max.",
+                Dict{String,Any}("dc_p_ref" => p_ref, "p_lo" => P_lo, "p_hi" => P_hi)))
+            continue
+        end
         if p_ref > P_hi + 1e-6 || p_ref < P_lo - 1e-6
             push!(findings, Finding(WARNING, "W.DOM.DC_DROOP_BOUNDS",
                 :domain_rules, :ibr, id,
@@ -983,7 +992,8 @@ function _check_power_limit_neutral(net, findings, n_checks)
             tm isa AbstractVector || continue
             np = _case_neutral_pos(neutral_labels, tm)
             n_checks[] += 1
-            if np !== nothing && np <= length(s) && Float64(s[np]) > 0.0
+            if np !== nothing && np <= length(s) && Float64(s[np]) > 0.0 &&
+                    isfinite(s[np])   # an explicit Inf states "no limit" here
                 push!(findings, Finding(WARNING, "W.DOM.POWER_LIMIT_NEUTRAL",
                     :domain_rules, csym, id,
                     "$comp_type '$id' sets a positive s_max on its neutral " *
@@ -1041,7 +1051,11 @@ function _check_load_models(net, findings, n_checks,
     vnom_lo, vnom_hi = th["load_vnom_ratio_min"], th["load_vnom_ratio_max"]
     vnom_lo <= vnom_hi || throw(ArgumentError(
         "invalid BMOPFTools configuration: `domain_rules.load_vnom_ratio_min` ($vnom_lo) exceeds `load_vnom_ratio_max` ($vnom_hi)"))
-    bus_vnom = _assign_nominal_voltages(net)   # phase-to-neutral V, BFS from sources
+    # Built for the first load that has a v_nom to compare.
+    connection = nothing
+    voltages() = connection === nothing ? (connection = _ConnectionVoltages(net)) : connection
+    n_compared = 0
+    indeterminate = Dict{String,Vector{String}}()     # reason -> loads
     case_roles = _index_roles(net)
 
     for (id, l) in get(net, "load", Dict())
@@ -1066,7 +1080,15 @@ function _check_load_models(net, findings, n_checks,
 
         n_checks[] += 1
         ctx = _device_index_context(net,"load",id,l; roles=case_roles)
-        _check_load_index_fields!(net,id,l,findings;ctx) || continue
+        # A connection outside the indexing domain (a coil to an earth terminal, or
+        # a SINGLE_PHASE map of one phase) can still have a known coil voltage.
+        indexed = _check_load_index_fields!(net,id,l,findings;ctx)
+        if indexed || ctx.n === nothing
+            reason = _check_load_nominal_voltage!(findings, voltages, id, l, vnom_lo, vnom_hi)
+            reason === nothing ? (n_compared += 1) :
+                reason == "" || push!(get!(() -> String[], indeterminate, reason), string(id))
+        end
+        indexed || continue
         n_sub = ctx.n
 
         # All voltage-dependent models require v_nom.
@@ -1105,45 +1127,51 @@ function _check_load_models(net, findings, n_checks,
                 "they are ignored.", nothing))
             _check_exp_coeffs(id, l, n_sub, findings)
         end
-
-        # v_nom plausibility: compare against BFS-inferred bus nominal voltage.
-        vnom === nothing && continue
-        vnom_vals = vnom isa AbstractVector ? Float64.(vnom) : [Float64(vnom)]
-        any(<=(0.0), vnom_vals) && continue   # already flagged above
-        bid = get(l, "bus", nothing)
-        bid isa AbstractString || continue
-        v_bus_pn = get(bus_vnom, bid, nothing)
-        v_bus_pn === nothing && continue      # bus unreachable from source — skip
-
-        cfg = get(l, "configuration", "WYE")
-        # v_bus_pn is phase-to-neutral; DELTA loads reference line-to-line.
-        # Keep this conversion in one helper so scientific-contract checks use
-        # the same connection-coordinate convention as ordinary validation.
-        v_expected = _load_nominal_voltage_base(v_bus_pn, cfg)
-
-        for (k, vk) in enumerate(vnom_vals)
-            ratio = vk / v_expected
-            if ratio < vnom_lo || ratio > vnom_hi
-                push!(findings, Finding(WARNING, "W.LOAD.VNOM_MISMATCH",
-                    :domain_rules, :load, id,
-                    "Load '$id' sub-load $k: v_nom=$(round(vk; digits=1)) V differs " *
-                    "from the bus inferred nominal " *
-                    "$(cfg == "DELTA" ? "line-to-line" : "phase-to-neutral") voltage " *
-                    "$(round(v_expected; digits=1)) V by " *
-                    "$(round(abs(ratio-1)*100; digits=0)) %. " *
-                    "Power setpoint and voltage sensitivity are referenced to the " *
-                    "wrong operating point.",
-                    Dict{String,Any}("load"=>id, "sub_load"=>k,
-                                     "v_nom"=>vk, "v_expected"=>v_expected,
-                                     "ratio"=>ratio, "bus"=>bid)))
-                break  # one warning per load is enough
-            end
-        end
     end
+    Dict{String,Any}("n_compared" => n_compared,
+        "n_indeterminate" => sum(length, values(indeterminate); init=0),
+        "indeterminate" => Dict{String,Any}(reason => Dict{String,Any}("count" => length(ids),
+            "loads" => first(sort!(ids), _LOAD_VOLTAGE_WITNESSES)) for (reason, ids) in indeterminate))
 end
 
-_load_nominal_voltage_base(v_bus_pn::Real, configuration::AbstractString) =
-    configuration == "DELTA" ? Float64(v_bus_pn) * sqrt(3.0) : Float64(v_bus_pn)
+# Example loads kept per reason a load's coil voltage is not known.
+const _LOAD_VOLTAGE_WITNESSES = 20
+
+# v_nom plausibility: compare with the nominal voltage across the coils of the load
+# (`connection_voltage.jl`). Returns `nothing` when compared, the reason when that
+# voltage is not known, and "" when there is no usable v_nom.
+function _check_load_nominal_voltage!(findings, voltages, id, l, vnom_lo, vnom_hi)
+    vnom = get(l, "v_nom", nothing)
+    values = vnom isa Real ? [vnom] : vnom
+    values isa AbstractVector && !isempty(values) && all(v -> v isa Real && v > 0, values) || return ""
+    expected, reason = _load_coil_voltages(voltages(), l)
+    expected === nothing && return reason
+    length(values) in (1, length(expected)) || return ""     # reported as an arity error
+    coils, _ = _load_coils(voltages(), l)
+    for (k, v_expected) in enumerate(expected)
+        vk = Float64(length(values) == 1 ? values[1] : values[k])
+        ratio = vk / v_expected
+        vnom_lo <= ratio <= vnom_hi && continue
+        t, u = coils[k]
+        bid = l["bus"]
+        push!(findings, Finding(WARNING, "W.LOAD.VNOM_MISMATCH",
+            :domain_rules, :load, id,
+            "Load '$id' sub-load $k: v_nom=$(round(vk; digits=1)) V differs " *
+            "from the nominal voltage $(round(v_expected; digits=1)) V " *
+            (u === nothing ? "between phase terminal '$t' and the return" :
+                             "between phase terminals '$t' and '$u'") *
+            " of bus '$bid' by $(round(abs(ratio-1)*100; digits=0)) %. " *
+            "Power setpoint and voltage sensitivity are referenced to the " *
+            "wrong operating point.",
+            Dict{String,Any}("load"=>id, "sub_load"=>k,
+                             "v_nom"=>vk, "v_expected"=>v_expected,
+                             "ratio"=>ratio, "bus"=>bid,
+                             "terminals"=>u === nothing ? [t] : [t, u],
+                             "voltage_coordinate"=>u === nothing ? "phase_to_neutral" : "line_to_line")))
+        break  # one warning per load is enough
+    end
+    nothing
+end
 
 # ZIP coefficient checks: per-family arity, and sum ≈ 1 (warning, not error,
 # because experimentally-fitted coefficients need not sum exactly to 1).

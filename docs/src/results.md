@@ -487,10 +487,11 @@ it; `extract_result` on a staged model does not.
 [`profile_solution`](@ref) compares `case_sha256` with the case it is given
 and raises `W.SOL.CASE_MISMATCH` when they differ, and it recomputes the
 objective only when `objective` is `"generation_cost"`. The fingerprint covers
-the case content without its `meta` block. `write_bmopf` writes terminal
-roles out explicitly, so a case built in memory and its exported file have
-different fingerprints: to keep a case and a result as a pair, solve the case
-as it is stored.
+the case content without its `meta` block. It does not change when a case from
+[`parse_bmopf`](@ref) or [`from_dss`](@ref) is written with
+[`write_bmopf`](@ref) and read again, with the exceptions that
+[`BMOPFTools.case_sha256`](@ref) lists. [Case binding](solution_file_reference.md#Case-binding)
+says how a fingerprint made with an older `case_hash_method` is treated.
 
 ## `initialisation` — Ipopt start values
 
@@ -621,7 +622,7 @@ report and the JSON response say the same thing:
 | `feasibility` | `status` of primal feasibility alone (`checks_passed`, `failed`, `indeterminate`), `failing_codes` and `n_failing_findings` |
 | `objective` | `status` (`passed`, `failed`, `not_assessed`) of the reported objective, with the `reported` and `recomputed` values |
 | `optimality` | `tier` (`none`, `local_screens`, `estimated_bound`, `producer_verified_bound`), the multiplier screens, and the supplied global lower bound with its reader checks and `outcome` |
-| `case_binding` | `status` (`matched`, `mismatch`, `unbound`) and the two fingerprints |
+| `case_binding` | `status` (`matched`, `mismatch`, or `unbound` when the result has no fingerprint or one that cannot be confirmed), the two fingerprints with their methods, and a `reason` unless the match is under the current method |
 | `coverage` | Check ids by kind: `assessed`, `partial`, `unassessed`, `disabled`, `not_applicable`; `unassessed` also lists dimensions no check covers, such as `stationarity` |
 | `tolerances` | Every tolerance in force ([`[solution]`](@ref config-reference)) |
 
@@ -654,7 +655,7 @@ bears on the verdict:
 |---|---|---|
 | `ERROR` | Fails it | A violated bound (`E.SOL.VOLT_VIOLATION`), a recomputed equation that does not close (`E.SOL.KCL_RESIDUAL`), a residual check (`E.SOL.POWER_BALANCE`, `E.SOL.LOAD_RESIDUAL`) |
 | `WARNING` | Does not fail it; a check that could not conclude leaves it `indeterminate` | Result data missing (`W.SOL.INCOMPLETE_RESULT`), a declared limit that cannot be assessed (`W.SOL.LIMIT_UNASSESSED`) |
-| `INFO` | None | A bound within 1 % of binding (`I.SOL.VOLT_ACTIVE` and the other `_ACTIVE` codes), which is expected at an optimum |
+| `INFO` | None | A bound within `solution.active_fraction` (default 1 %) of binding (`I.SOL.VOLT_ACTIVE` and the other `_ACTIVE` codes), which is expected at an optimum |
 
 Every Finding that fails the verdict is an error, but an empty
 `errors(report)` is not a passing verdict: a check that could not conclude
@@ -679,8 +680,8 @@ candidate objective minus its lower bound. The `outcome` is then:
 
 | `outcome` | Meaning |
 |---|---|
-| `closed`, `open` | Usable; the gap is within `global_gap_rtol` of the objective, or not. The tier becomes `estimated_bound` or `producer_verified_bound` after the rigor the producer reports; the profiler does not re-derive the bound (`I.SOL.GLOBAL_BOUND`) |
-| `above_candidate` | The bound passes the reader checks and lies above the candidate's objective. If the bound is valid, the candidate is not feasible for the stored model. The tier is not raised (`W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE`) |
+| `closed`, `open` | Usable; the gap is at most `global_gap_abs` plus `global_gap_rtol` times the larger magnitude of the objective and the bound (`gap_tolerance` gives the sum), or not. `candidate_gap_relative` is the ratio to that magnitude, and null where the magnitude is at most `global_gap_abs`. The tier becomes `estimated_bound` or `producer_verified_bound` after the rigor the producer reports; the profiler does not re-derive the bound (`I.SOL.GLOBAL_BOUND`) |
+| `above_candidate` | The bound passes the reader checks and lies above the candidate's objective by more than `gap_tolerance`. If the bound is valid, the candidate is not feasible for the stored model. The tier is not raised (`W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE`) |
 | `rejected` | A reader check failed or its data are missing; the bound is not used (`W.SOL.GLOBAL_BOUND_REJECTED`) |
 | `not_bounded` | The block carries no bound |
 
