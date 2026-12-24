@@ -55,6 +55,13 @@ reason = "default of docs/src/spec/impedance.md"
 "src/validation/wire_geometry.jl" = 1
 
 [[default]]
+field = 'cmag'
+value = '0.0'
+reason = "OpenDSS default of %imag, the source of this field in the converted record"
+[default.reads]
+"src/io/from_dss.jl" = 1
+
+[[default]]
 field = 'configuration'
 value = '"UNKNOWN"'
 reason = "label in a summary of load connections; no electrical use"
@@ -83,10 +90,10 @@ reason = "documented reading of an absent connection; required except on a sourc
 "src/analysis/transformer_phase.jl" = 1
 "src/analysis/winding_limit_coverage.jl" = 1
 "src/augmentation/delta_load_edit.jl" = 1
-"src/augmentation/der_placement.jl" = 1
 "src/augmentation/fix.jl" = 1
 "src/augmentation/generation.jl" = 2
 "src/augmentation/load_law_edit.jl" = 3
+"src/augmentation/placement_phases.jl" = 3
 "src/augmentation/service_phase_edit.jl" = 1
 "src/infeasibility/transformer_headroom.jl" = 1
 "src/io/capacitor.jl" = 1
@@ -286,6 +293,13 @@ reason = "default of docs/src/spec/load.md"
 "src/validation/voltage_reference.jl" = 1
 
 [[default]]
+field = 'noloadloss'
+value = '0.0'
+reason = "OpenDSS default of %noloadloss, the source of this field in the converted record"
+[default.reads]
+"src/io/from_dss.jl" = 1
+
+[[default]]
 field = 'open_switch'
 value = 'false'
 reason = "documented reading of an absent state (docs/src/spec/switch.md); E.SCHEMA.REQUIRED reports it"
@@ -391,6 +405,13 @@ reason = "default of docs/src/spec/control-profile.md"
 "src/validation/solution.jl" = 1
 
 [[default]]
+field = 'phases'
+value = '0'
+reason = "a record without a phase count is not taken for a single-phase unit and is left alone"
+[default.reads]
+"src/io/from_dss.jl" = 1
+
+[[default]]
 field = 'priority'
 value = '"REACTIVE"'
 reason = "default of docs/src/spec/control-profile.md"
@@ -431,6 +452,13 @@ value = 'get(w, "r_ac", nothing)'
 reason = "plausibility check of the resistivity a wire implies; r_ac is close enough for its range"
 [default.reads]
 "src/validation/wire_geometry.jl" = 1
+
+[[default]]
+field = 'r_neutral'
+value = '0.0'
+reason = "read only when r_neutral or x_neutral is present; the absent part of that impedance is 0 ohm"
+[default.reads]
+"src/io/from_dss.jl" = 1
 
 [[default]]
 field = 'r_neutral_*'
@@ -505,7 +533,7 @@ reason = "weight for ranking devices at an earth point; no electrical use"
 [[default]]
 field = 's_rating'
 value = '0.0'
-reason = "0 is read as no nameplate cap, the documented meaning of an absent rating"
+reason = "an absent rating is no cap (docs/src/spec/transformer.md); REVIEW: 0 is a sentinel, so an explicit rating of 0 VA is uncapped too"
 [default.reads]
 "ext/BMOPFOpfExt/transformer.jl" = 6
 "ext/BMOPFOpfExt/variables.jl" = 2
@@ -734,6 +762,13 @@ reason = "limit shown in a rendered report, under the name the Finding uses"
 field = 'winding'
 value = '0'
 reason = "import record; any value but 2 is refused on the same line"
+[default.reads]
+"src/io/from_dss.jl" = 1
+
+[[default]]
+field = 'x_neutral'
+value = '0.0'
+reason = "read only when r_neutral or x_neutral is present; the absent part of that impedance is 0 ohm"
 [default.reads]
 "src/io/from_dss.jl" = 1
 

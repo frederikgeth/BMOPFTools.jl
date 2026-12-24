@@ -8,18 +8,21 @@
 # not listed fails the test; a listed read that is gone only warns, so that
 # removing a default never blocks a pull request.
 #
-# What is counted: a call `get(x, key, default)` or `get!(x, key, default)`
+# What is counted: a call of `get`, `get!` or `pop!` with a key and a default,
+# with or without a module name in front,
 #
-#   * whose key is a string or a quoted symbol that names an electrical field.
-#     The fields are the property names of the bundled schema without the
-#     non-electrical ones below, plus a few fields the package accepts beyond
-#     the schema. A field added to the schema is therefore covered until
-#     someone lists it as non-electrical. An interpolated part of a key matches
-#     any text: "r_series_$side" is listed as `r_series_*`.
+#   * whose key is a string, a quoted symbol or `Symbol("...")` that names an
+#     electrical field. The fields are the property names of the bundled schema
+#     without the non-electrical ones below, plus the fields the package reads
+#     beyond the schema (EXTENSION_FIELDS). A field added to the schema is
+#     therefore covered until someone lists it as non-electrical; a field from
+#     elsewhere must be added by hand. An interpolated part of a key matches any
+#     text: "r_series_$side" is listed as `r_series_*`.
 #   * whose default stands for a value. `nothing`, `missing`, `NaN`, empty
 #     collections and the display markers "", "?" and "—" say that the field is
 #     absent, and are left to the code that receives them. Another field as the
-#     default, as in `get(w, "r_dc", get(w, "r_ac", nothing))`, is a value.
+#     default, as in `get(w, "r_dc", get(w, "r_ac", nothing))`, is a value, and
+#     so is any function call other than an empty `Dict()`, `Set()` or `Vector()`.
 #
 # The code is parsed, so comments and strings do not count. It is a tripwire,
 # not a proof. It does not see
@@ -28,7 +31,11 @@
 #   * a default applied by other means: `something(get(x, "length", nothing),
 #     1.0)`, `haskey(x, "length") ? x["length"] : 1.0`, `get(x, "length") do`,
 #     `get.(xs, "length", 1.0)`, or a helper function that takes the field name;
-#   * an empty vector that later code pads with zeros or reads as "no limit";
+#   * an empty vector that later code pads with zeros or reads as "no limit",
+#     or an empty string that a later comparison reads as one of the choices:
+#     `get(x, "configuration", "") == "DELTA"` treats an absent field as WYE;
+#   * a field outside the schema that is not in EXTENSION_FIELDS, and the fields
+#     of a solution, such as `vr` or `p_loss`;
 #   * whether a listed default is right: that is the reviewer's judgment, and
 #     the `reason` records it.
 
@@ -54,7 +61,17 @@ const NON_ELECTRICAL_FIELDS = Set([
     "provenance", "source", "title", "tool", "tool_version", "url", "version"])
 
 # Electrical fields the package reads that the bundled schema does not define.
-const EXTENSION_FIELDS = ["lvur_max", "pvur_max", "va_diff_max", "va_diff_min", "va_nom"]
+const EXTENSION_FIELDS = [
+    # Accepted in a case.
+    "lvur_max", "pvur_max", "va_diff_max", "va_diff_min", "va_nom",
+    # The neutral grounding of a transformer winding as PowerIO writes it.
+    "r_neutral", "x_neutral",
+    # Device records of the OpenDSS and PowerModelsDistribution conversions.
+    "clock", "cmag", "conn", "leadlag", "noloadloss", "phases", "r_pct", "rs",
+    "rw", "sm_nom", "sm_ub", "vm_nom", "xsc",
+    # The transformer type library and the edits of the upstream supply.
+    "c_factor", "i0", "i0_percent", "lv_configuration", "p0", "p0_W", "pk", "pk_W",
+    "s_rating_kVA", "s_sc_VA", "uk", "uk_half_percent", "uk_percent"]
 
 # The property names of a JSON schema, and its property patterns.
 function _schema_fields!(names, patterns, node)
@@ -77,8 +94,11 @@ end
 _key_text(key) = nothing
 _key_text(key::String) = key
 _key_text(key::QuoteNode) = key.value isa Symbol ? String(key.value) : nothing
-_key_text(key::Expr) = key.head === :string ?
-    join(part isa String ? part : "*" for part in key.args) : nothing
+function _key_text(key::Expr)
+    key.head === :string && return join(part isa String ? part : "*" for part in key.args)
+    key.head === :call && length(key.args) == 2 && key.args[1] === :Symbol && return _key_text(key.args[2])
+    return nothing
+end
 
 # `fields` are names and `patterns` regular expressions such as
 # `^R_series_\d+_\d+$`. A key with `*` is matched against the names and one
@@ -98,11 +118,17 @@ _says_absent(default) = default isa AbstractString && default in ("", "?", "—"
 _says_absent(default::Expr) =
     default.head in (:vect, :tuple) && isempty(default.args) ||    # [], ()
     default.head === :ref && length(default.args) == 1 ||          # Float64[]
-    default.head === :call && length(default.args) == 1            # Dict()
+    default.head === :call && length(default.args) == 1 &&         # Dict()
+        _is_container(default.args[1])
+# `Dict` or `Dict{String,Any}`. Any other call may return a value.
+_is_container(f) = f in (:Dict, :Set, :Vector)
+_is_container(f::Expr) = f.head === :curly && _is_container(f.args[1])
 
 _default_text(default) = default isa Union{Expr,Symbol} ? string(default) : repr(default)
 
-_is_get(f) = f in (:get, :get!) || f == :(Base.get) || f == :(Base.get!)
+# `get`, `get!` or `pop!`, also qualified by a module.
+_is_get(f) = f in (:get, :get!, :pop!)
+_is_get(f::Expr) = f.head === :. && length(f.args) == 2 && f.args[2] isa QuoteNode && _is_get(f.args[2].value)
 
 # Append `(field, default, line)` for every counted read in a parsed file.
 function _electrical_defaults!(found, ex, fields, patterns, line=Ref(0))
@@ -123,6 +149,15 @@ end
 # The reads that exceed their listed number, as `read => (found, listed)`.
 _exceeding(found, listed) =
     Dict(read => (n, get(listed, read, 0)) for (read, n) in found if n > get(listed, read, 0))
+
+# The text to add to the list for `n` reads: an entry that still needs its
+# reason, or the line for an entry that exists.
+function _listing(field, value, file, n, listed)
+    any(((f, v, _),) -> f == field && v == value, keys(listed)) &&
+        return "under the entry for this field and value: \"$file\" = $n"
+    entry = Dict("field" => field, "value" => value, "reason" => "", "reads" => Dict(file => n))
+    return sprint(io -> TOML.print(io, Dict("default" => [entry]); sorted=true))
+end
 
 @testset "Electrical defaults" begin
     root = pkgdir(BMOPFTools)
@@ -162,7 +197,8 @@ _exceeding(found, listed) =
         field, value, file = key
         @error "A silent electrical default was added. Refuse the absent field, or raise a " *
                "Finding. If the specification defines the default, list the read in " *
-               "test/electrical_defaults.toml with the reason." field value file lines=join(lines[key], ", ") found=n reviewed
+               "test/electrical_defaults.toml with the reason:\n" *
+               _listing(field, value, file, n, listed) field value file lines=join(lines[key], ", ") found=n reviewed
     end
     @test isempty(_exceeding(found, listed))
     removed = _exceeding(listed, found)
@@ -182,9 +218,13 @@ _exceeding(found, listed) =
     @test scan("get(w, \"r_dc\", get(w, \"r_ac\", nothing))") == [("r_dc", "get(w, \"r_ac\", nothing)")]
     @test scan("get(w, \"r_dc\", get(w, \"r_ac\", 0.0))") ==
           [("r_dc", "get(w, \"r_ac\", 0.0)"), ("r_ac", "0.0")]
+    @test scan("pop!(x, \"length\", 1.0); BMOPFTools.get(x, Symbol(\"length\"), 1.0)") ==
+          [("length", "1.0"), ("length", "1.0")]
+    @test scan("get(x, \"length\", default_length())") == [("length", "default_length()")]
+    @test scan("get(w, \"r_neutral\", 0.0)") == [("r_neutral", "0.0")]
     # Absence markers, non-electrical fields, comments and strings.
     @test isempty(scan("get(x, \"length\", nothing); get(x, \"tap\", NaN); get(x, \"p_nom\", Float64[])"))
-    @test isempty(scan("get(x, \"topology\", \"—\"); get(x, \"x_sc\", Dict()); get(x, \"s_max\", [])"))
+    @test isempty(scan("get(x, \"topology\", \"—\"); get(x, \"x_sc\", Dict{String,Any}()); get(x, \"s_max\", [])"))
     @test isempty(scan("get(x, \"name\", \"unnamed\"); get(counts, key, 0)"))
     @test isempty(scan("# get(x, \"length\", 1.0)\ny = \"get(x, :length, 1.0)\""))
     # A new default value, a new file and one more read of a listed default fail.
@@ -193,4 +233,9 @@ _exceeding(found, listed) =
     @test length(_exceeding(Dict(("length", "0.0", "src/a.jl") => 1), reviewed)) == 1
     @test length(_exceeding(Dict(("length", "1.0", "src/b.jl") => 1), reviewed)) == 1
     @test length(_exceeding(Dict(("length", "1.0", "src/a.jl") => 2), reviewed)) == 1
+    # The suggested entry can be pasted, and fails until it has a reason.
+    entry = only(TOML.parse(_listing("configuration", "\"WYE\"", "src/a.jl", 2, reviewed))["default"])
+    @test entry == Dict("field" => "configuration", "value" => "\"WYE\"", "reason" => "",
+                        "reads" => Dict("src/a.jl" => 2))
+    @test occursin("\"src/b.jl\" = 1", _listing("length", "1.0", "src/b.jl", 1, reviewed))
 end

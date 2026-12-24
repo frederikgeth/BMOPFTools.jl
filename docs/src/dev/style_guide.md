@@ -103,8 +103,9 @@ the absent field. `test/electrical_default_tests.jl` lists these reads in the
 parsed code of `src/` and `ext/` and fails on one that
 `test/electrical_defaults.toml` does not list with a reason. It does not see a
 key held in a variable, a default applied by `something`, `haskey` or a helper
-function, or an empty vector that later code pads; its header gives the full
-list.
+function, or an empty vector or string that later code gives a meaning; its
+header gives the full list. A field that is not in the bundled schema is seen
+only once it is in the test's `EXTENSION_FIELDS`.
 
 ### Test tolerances
 
