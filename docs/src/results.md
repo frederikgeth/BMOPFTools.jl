@@ -680,8 +680,8 @@ candidate objective minus its lower bound. The `outcome` is then:
 
 | `outcome` | Meaning |
 |---|---|
-| `closed`, `open` | Usable; the gap is within `global_gap_rtol` of the objective, or not. The tier becomes `estimated_bound` or `producer_verified_bound` after the rigor the producer reports; the profiler does not re-derive the bound (`I.SOL.GLOBAL_BOUND`) |
-| `above_candidate` | The bound passes the reader checks and lies above the candidate's objective. If the bound is valid, the candidate is not feasible for the stored model. The tier is not raised (`W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE`) |
+| `closed`, `open` | Usable; the gap is at most `global_gap_abs` plus `global_gap_rtol` times the larger magnitude of the objective and the bound (`gap_tolerance` gives the sum), or not. `candidate_gap_relative` is the ratio to that magnitude, and null where the magnitude is at most `global_gap_abs`. The tier becomes `estimated_bound` or `producer_verified_bound` after the rigor the producer reports; the profiler does not re-derive the bound (`I.SOL.GLOBAL_BOUND`) |
+| `above_candidate` | The bound passes the reader checks and lies above the candidate's objective by more than `gap_tolerance`. If the bound is valid, the candidate is not feasible for the stored model. The tier is not raised (`W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE`) |
 | `rejected` | A reader check failed or its data are missing; the bound is not used (`W.SOL.GLOBAL_BOUND_REJECTED`) |
 | `not_bounded` | The block carries no bound |
 
