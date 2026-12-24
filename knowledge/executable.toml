@@ -1127,6 +1127,7 @@ source_paths = [
   "docs/src/solvers.md",
   "docs/src/tutorial_units.md",
   "src/augmentation/scenarios.jl",
+  "src/augmentation/placement_phases.jl",
   "src/augmentation/der_placement.jl",
   "src/augmentation/ibr_placement.jl",
   "test/case_development_tests.jl",

@@ -565,7 +565,7 @@ end
             else
                 nearest = argmin(id -> length(down[id]), above)
                 @test info[b].xfmr_id == nearest
-                @test isapprox(info[b].down_total, sum(sum(loads[x].p_nom) for x in down[nearest]);
+                @test isapprox(info[b].down_total, sum(loads[x].p_total for x in down[nearest]);
                                rtol = RTOL_IDENTITY)
                 n_mapped += 1
             end
