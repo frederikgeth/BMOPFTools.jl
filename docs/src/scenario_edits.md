@@ -254,8 +254,8 @@ used to hold at 0 V.
 
 By default the edit keeps the original case as its no-load limit, up to
 the magnetizing current's drop across the leakage impedance. The source's
-angles are advanced by 30° to compensate the delta–wye phase shift of a
-positive-sequence source, and the
+angles are advanced by 30° for a positive-sequence source, and set back by 30°
+for a negative-sequence one, to compensate the delta–wye phase shift, and the
 tap is calibrated so that the ideal no-load ratio returns the old setpoint
 (its balanced mean, if the setpoint was unbalanced). Under load, the busbar voltage is then a result of the
 transformer drop. `tap = :free` makes the tap an OPF decision in the unit's
