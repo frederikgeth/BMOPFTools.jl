@@ -511,26 +511,25 @@ function _opf_marginal_prices(ctx::OpfContext;
 
     # ── Reliability gates ───────────────────────────────────────────────────
     reasons = String[]
-    if status in (MOI.ALMOST_OPTIMAL, MOI.ALMOST_LOCALLY_SOLVED)
-        push!(reasons, "the solver stopped at an almost-optimal point")
-        push!(findings, _price_finding(BMOPFTools.WARNING,
-            "W.PRICE.SOLUTION_NOT_CONVERGED",
-            "The solver reported $(status); the duals are not converged multipliers.";
-            detail=Dict{String,Any}("termination_status" => string(status))))
-    end
+    almost = status in (MOI.ALMOST_OPTIMAL, MOI.ALMOST_LOCALLY_SOLVED)
+    almost && push!(reasons, "the solver stopped at an almost-optimal point")
     # The KCL duals of a floating zone share an open constant, so its KCL rows are
     # redundant and the solver's own convergence test is not reliable there.
     stationarity = isempty(floating.zones) ? nothing : _relative_stationarity(model)
-    if stationarity !== nothing && !(stationarity <= self_check_tolerance)
-        push!(reasons, "the duals do not satisfy the optimality conditions")
+    nonstationary = stationarity !== nothing && !(stationarity <= self_check_tolerance)
+    nonstationary && push!(reasons, "the duals do not satisfy the optimality conditions")
+    if almost || nonstationary
+        detail = Dict{String,Any}("termination_status" => string(status))
+        message = "The solver reported $(status); the duals are not converged multipliers."
+        if nonstationary
+            detail["stationarity_residual"] = stationarity
+            detail["self_check_tolerance"] = Float64(self_check_tolerance)
+            message *= " They do not satisfy the optimality conditions. The network " *
+                "has a zone without a voltage reference, which makes the solver's " *
+                "equations singular."
+        end
         push!(findings, _price_finding(BMOPFTools.WARNING,
-            "W.PRICE.SOLUTION_NOT_CONVERGED",
-            "The solver reported $(status), but the duals do not satisfy the " *
-            "optimality conditions. The network has a zone without a voltage " *
-            "reference, which makes the solver's equations singular.";
-            detail=Dict{String,Any}("termination_status" => string(status),
-                "stationarity_residual" => stationarity,
-                "self_check_tolerance" => Float64(self_check_tolerance))))
+            "W.PRICE.SOLUTION_NOT_CONVERGED", message; detail))
     end
     weak = weak_activity !== nothing ? weak_activity :
         _price_weak_activity(model; active_tolerance, dual_tolerance)

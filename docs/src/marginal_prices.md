@@ -128,9 +128,13 @@ voltage and its dual have no meaning.
 Every zone whose constant is open makes the solver's equations singular. In an
 island with no path to earth, its KCL rows sum to zero, so one of them is
 redundant. The multipliers that this leaves open are the common constant of the
-island's KCL duals and matching values of the current-coupling duals of the
-transformer that feeds it. The price between two terminals of the island does
-not depend on them.
+island's KCL duals, the neutral of a four-wire island included, and matching
+values in the duals of the transformer that feeds it: those of its
+current-coupling rows, or of its neutral-balance row where a star winding with a
+neutral that is not earthed feeds the island. The price between two terminals of
+the island does not depend on them. Solved in SI (`per_unit = false`) at Ipopt's
+default tolerance of 10⁻⁸, that price was within about 10⁻⁵ of the closed form in
+a test island, and in per unit within 10⁻⁷.
 
 The solver can still fail there, or stop early. Ipopt divides its dual error by
 the size of the duals, and the open constant can grow until a point far from
@@ -142,10 +146,21 @@ is `indeterminate`. The check needs no extra solve. It is skipped, and
 that cannot be differentiated, such as an exact complementarity condition.
 
 A zone that is fixed only weakly, by a small capacitance or by loads of nearly
-equal power, is ill-conditioned instead. Its prices are defined, but those solved
-in SI (`per_unit = false`) take up the rounding of the solver: in the test island
-they change by up to 3·10⁻⁴ of their value. Use the default `per_unit = true`
-there.
+equal power, is ill-conditioned instead. Its prices to earth are defined, but they
+take up the error of the solver, and **at the default tolerance they can be wrong
+by percent while the report is `assessed`**. The check above does not run in such a
+network and would not find the error, because the residual is small. The largest
+errors in a test island with a small capacitance to earth, over the settings of
+Ipopt's linear solver, were:
+
+| Ipopt `tol` | per unit | SI |
+|---|---|---|
+| 10⁻⁸ (default) | 7·10⁻³ | 3·10⁻² |
+| 10⁻¹⁰ | 6·10⁻⁶ | 4·10⁻⁴ |
+
+Use `per_unit = true`, which is the default, and set `tol` to 10⁻¹⁰ if you need
+prices to earth there. The prices between two terminals of the zone were within
+10⁻⁸ in every case.
 
 If the solver fails or the report is `indeterminate` for this reason, model the
 capacitance to earth or the earthing. That removes both the open constant and the

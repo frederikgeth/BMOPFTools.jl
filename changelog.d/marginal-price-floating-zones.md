@@ -21,3 +21,8 @@
   by up to 100 % and `:assessed`. The report is now `:indeterminate` with
   `W.PRICE.SOLUTION_NOT_CONVERGED`, and `self_checks` has a new entry
   `"stationarity_residual"`.
+- The documentation states how accurate prices are in a zone that is fixed only
+  weakly, such as by a small capacitance to earth. At Ipopt's default tolerance a
+  price to earth there can be off by percent and still be `:assessed`. The tests
+  of that case solve at a tolerance of 1e-10 and accept 1e-5 in per unit
+  (measured 4.8e-6) and 1e-3 in SI (measured 3.5e-4).

@@ -20,9 +20,9 @@ const _ZONE_CODE = "I.PRICE.UNREFERENCED_ZONE"
 # measured difference is below 2e-8 in per unit and in SI.
 const ZONE_PRICE_RTOL = 1e-6
 # Prices solved in SI in a zone that is fixed only weakly, by a small capacitance
-# or by loads of nearly equal power. The KCL rows then have coefficients near
+# or by loads within 1 % of equal power. The KCL rows then have coefficients near
 # 1e-7 S beside others of order one, and the prices take up the rounding of the
-# linear solver: over the settings of MUMPS they change by up to 2.8e-4. In per
+# linear solver: over the settings of MUMPS they change by up to 3.5e-4. In per
 # unit they do not, and are held to the tolerances above and below.
 const ZONE_WEAK_SI_RTOL = 1e-3
 
@@ -37,8 +37,8 @@ const ZONE_STATIONARITY = 1e-6
 # solver tolerance is 5e-5 V.
 const ZONE_PIN_ATOL = 1e-3
 
-# Ipopt tolerance. Its default of 1e-8 leaves errors of up to 2e-4 in prices
-# solved in SI, where the power rows are in watts.
+# Ipopt tolerance. Its default of 1e-8 leaves errors of percent in the prices to
+# earth of a weakly fixed zone.
 const ZONE_SOLVER_TOL = 1e-10
 
 function _zone_net(name)
@@ -193,12 +193,15 @@ end
         @test _zone_probe(report, "it1:a-b").active_price ≈
               expected.active rtol=ZONE_PRICE_RTOL
     end
+    n_assessed = 0
     for options in settings, extra in ((), (regularize,))
         report = opf_marginal_prices(solve(; options=(extra..., options...)); ports=_ZONE_PORTS)
         report.status == :assessed || continue
+        n_assessed += 1
         @test _zone_probe(report, "it1:a-b").active_price ≈
               expected.active rtol=ZONE_START_RTOL
     end
+    @test n_assessed > 0
 
     # The duals of an unfinished solve do not pass. The tolerance is the caller's.
     stopped = solve(; pin=("it1",), options=("max_iter" => 2,))
@@ -209,6 +212,15 @@ end
     @test report.status == :indeterminate && unconverged(report)
     @test occursin("optimality conditions", report.reason)
     @test !unconverged(opf_marginal_prices(solved))
+    # A solve that stops almost solved and fails the check raises one Finding.
+    almost = solve(; pin=("it1",), options=("tol" => 1e-30, "acceptable_tol" => 1e-2,
+                                            "acceptable_iter" => 1))
+    @test JuMP.termination_status(BMOPFTools.opf_model(almost)) ==
+          JuMP.MOI.ALMOST_LOCALLY_SOLVED
+    report = opf_marginal_prices(almost; self_check_tolerance=1e-30)
+    @test count(f -> f.code == "W.PRICE.SOLUTION_NOT_CONVERGED", report.findings) == 1
+    @test occursin("almost-optimal", report.reason) &&
+          occursin("optimality conditions", report.reason)
 
     # A maximization has the opposite sign of duals.
     function maximize!(ctx)
@@ -396,8 +408,8 @@ end
 
 # ── Independence of the start point ──────────────────────────────────────────
 # A price is established only if it does not depend on where the solver starts.
-# Every port that a report marks `:assessed` is compared over four starts, three
-# in per unit and one in SI.
+# Every port that a report marks `:assessed` is compared over five starts in per
+# unit and two in SI.
 
 # Unequal constant powers can balance at two voltages to earth, each a local
 # solution with its own objective and its own prices. `solution_port` then names
@@ -406,20 +418,23 @@ end
 #
 # Ipopt can fail from one of the starts, because a zone that stays open makes the
 # model singular. Its report then says so, and is not compared. Starts in per unit
-# are compared with each other, and each start in SI with those in per unit.
-function _zone_invariant(net, ports; solution_port=nothing, pin=())
+# are compared with each other, and each start in SI with those in per unit, to
+# `si_rtol`.
+function _zone_invariant(net, ports; solution_port=nothing, pin=(),
+                         si_rtol=ZONE_START_RTOL)
     solved(per_unit, shifts) = filter!(report -> report.status == :assessed,
         [opf_marginal_prices(_zone_solve(net; per_unit, shift, pin); ports) for shift in shifts])
     reports = solved(true, (0.0, 30.0, -50.0, 60.0, -20.0))
     @test length(reports) >= 3
     in_si = solved(false, (30.0, -50.0))
+    @test !isempty(in_si)
     key(p) = (p.component_type, p.component_id, p.coil)
     same_solution(r, q) = solution_port === nothing ||
         abs(_zone_probe(r, solution_port).voltage - _zone_probe(q, solution_port).voltage) < 1
     pairs = [(r, q, ZONE_START_RTOL) for (i, r) in enumerate(reports)
              for q in reports[i+1:end] if same_solution(r, q)]
     @test !isempty(pairs)
-    append!(pairs, [(r, q, ZONE_WEAK_SI_RTOL) for r in reports for q in in_si
+    append!(pairs, [(r, q, si_rtol) for r in reports for q in in_si
                     if same_solution(r, q)])
     for (r, q, rtol) in pairs, port in r.port_prices
         twin = only(filter(p -> key(p) == key(port), q.port_prices))
@@ -494,19 +509,22 @@ _zone_load(map, configuration, p; model="constant_power") = Dict{String,Any}(
     # three balanced phases do not respond to a small common shift. Unequal
     # powers do, and so does a balanced load whose current follows the voltage.
     star = ["a", "b", "c"]
+    # A one percent difference fixes the island only weakly.
+    nearly_equal = _zone_load(star, "WYE", [1000.0, 1000.0, 990.0])
     for (load, fixed) in (
             (_zone_load(["a"], "SINGLE_PHASE", [1000.0]; model="constant_impedance"), true),
             (_zone_load(["a", "b"], "WYE", fill(1000.0, 2)), true),
             (_zone_load(star, "WYE", fill(1000.0, 3)), false),
             (_zone_load(star, "WYE", [1000.0, 700.0, 400.0]), true),
-            (_zone_load(star, "WYE", [1000.0, 1000.0, 990.0]), true),
+            (nearly_equal, true),
             (_zone_load(star, "WYE", fill(1000.0, 3); model="constant_current"), true),
             (_zone_load(star, "WYE", fill(1000.0, 3); model="constant_impedance"), true))
         net = _zone_net("it_delta_island_unreferenced")
         net["load"]["earth"] = load
         fixed && _zone_bounded!(net, 400.0)
         report = _zone_invariant(net, _ZONE_PORTS;
-            solution_port=allequal(load["p_nom"]) ? nothing : "it1:a-earth")
+            solution_port=allequal(load["p_nom"]) ? nothing : "it1:a-earth",
+            si_rtol=load === nearly_equal ? ZONE_WEAK_SI_RTOL : ZONE_START_RTOL)
         @test isempty(report.indeterminate_node_duals) == fixed
         @test (_zone_probe(report, "it1:b-earth").status == :assessed) == fixed
         @test _zone_probe(report, "it1:a-b").status == :assessed
