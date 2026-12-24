@@ -369,7 +369,8 @@ A checklist for hook code:
   power base (§4). If your hook injects current with `add_terminal_injection!`,
   also write its terminal power to `result["custom_injection"]` so the
   power-balance check of [`profile_solution`](@ref) accounts for it
-  ([OPF reference](opf.md)).
+  ([OPF reference](opf.md)). The verdict of such a result is `indeterminate`
+  at best, because the currents of your device are not reported per terminal.
 - **Verify like you would any solve.** A hooked model is still a nonconvex
   NLP, and the [trust-but-verify tutorial](tutorial_trust_but_verify.md)
   applies unchanged, more so because part of the formulation is now yours.

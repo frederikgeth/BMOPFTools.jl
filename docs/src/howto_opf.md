@@ -166,7 +166,9 @@ to `result`, scaled to SI with `opf_bases(ctx)`. If a hook device writes its
 net terminal power to `result["custom_injection"] = Dict("p"=>…, "q"=>…)` (SI,
 generator sign), [`profile_solution`](@ref) counts it in the power-balance
 check; without it, a correct solve fails the verdict with a spurious
-`E.SOL.POWER_BALANCE`.
+`E.SOL.POWER_BALANCE`. The record holds a total and no terminal currents, so
+Kirchhoff's law cannot be checked per terminal and the verdict is
+`indeterminate` (`W.SOL.CHECK_UNASSESSED`), not `checks_passed`.
 
 The [custom formulations tutorial](tutorial_custom_formulations.md) works
 through hooks of increasing reach on executed examples.

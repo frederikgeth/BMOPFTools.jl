@@ -491,12 +491,14 @@ function _check_voltage_floor(result, findings)
     return (length(active), length(violated))
 end
 
-function _check_solution_references(net, result, findings; cfg=_solution_tolerances())
+function _check_solution_references(net, result, findings; cfg=_solution_tolerances(),
+                                    skip=Returns(nothing))
     buses = get(net, "bus", Dict())
     function check_reference(bid, t, target, owner)
         vals = get(get(get(result, "bus", Dict()), bid, Dict()), t, Dict())
         vr = get(vals, "vr", NaN); vi = get(vals, "vi", NaN)
-        (vr isa Real && vi isa Real && isfinite(vr) && isfinite(vi)) || return
+        (vr isa Real && vi isa Real && isfinite(vr) && isfinite(vi)) || return skip(
+            "source_and_ground_references", "missing_voltage", "bus '$bid' terminal '$t'")
         residual = abs(complex(vr, vi) - target)
         tol = max(cfg["bound_violation_rtol"] * abs(target), cfg["bound_violation_abs"])
         residual <= tol && return
@@ -511,11 +513,20 @@ function _check_solution_references(net, result, findings; cfg=_solution_toleran
         end
     end
     for (sid, source) in get(net, "voltage_source", Dict())
-        get(source, "configuration", "WYE") in ("WYE", "SINGLE_PHASE") || continue
-        bid = get(source, "bus", "")
-        tm = string.(get(source, "terminal_map", String[]))
         magnitudes = get(source, "v_magnitude", [])
         angles = get(source, "v_angle", [])
+        # A source that declares no magnitude states no setpoint.
+        isempty(magnitudes) && continue
+        if !(get(source, "configuration", "WYE") in ("WYE", "SINGLE_PHASE"))
+            skip("source_and_ground_references", "unsupported_source_configuration", "voltage_source '$sid'")
+            continue
+        end
+        bid = get(source, "bus", "")
+        tm = string.(get(source, "terminal_map", String[]))
+        for p in _phase_positions(tm, _neutral_labels(net))
+            p > min(length(magnitudes), length(angles)) && skip("source_and_ground_references",
+                "incomplete_source_setpoint", "voltage_source '$sid' terminal '$(tm[p])'")
+        end
         for k in 1:min(length(tm), length(magnitudes), length(angles))
             check_reference(bid, tm[k], magnitudes[k] * cis(angles[k]), "voltage_source.$sid")
         end
@@ -937,7 +948,15 @@ function solution_check(net::Dict{String,Any},
     out["n_nan_fields"] = length(nan_locs)
     result, missing = _canonical_solution_voltages(net, result, findings; tol=tolerances)
     out["missing_result_fields"] = missing
-    _check_solution_references(net, result, findings; cfg=tolerances)
+    # Applicable rows of the checks below that could not be assessed, as
+    # (check id, reason, location). Each one keeps the verdict from passing.
+    skipped = Tuple{String,String,String}[]
+    skip(check, reason, location) = (push!(skipped, (check, reason, location)); nothing)
+    for err in out["minimum_power_factor"]["configuration_errors"]
+        skip("declared_bounds_and_ratings", "invalid_minimum_power_factor",
+             err["ibr"] === nothing ? "minimum power-factor policy" : "ibr '$(err["ibr"])'")
+    end
+    _check_solution_references(net, result, findings; cfg=tolerances, skip)
     out["n_voltage_floor_active"], out["n_voltage_floor_violations"] =
         _check_voltage_floor(result, findings)
 
@@ -1665,8 +1684,12 @@ function solution_check(net::Dict{String,Any},
                     _constant_pf_value(cp)
                 catch e
                     e isa ArgumentError || rethrow()
-                    nothing # configuration Finding was already emitted
+                    # The configuration Finding was already emitted; the
+                    # setpoint it describes was not checked.
+                    skip("load_setpoints_and_models", "invalid_power_factor", "ibr '$inv_id'")
                 end
+            else
+                skip("load_setpoints_and_models", "unresolved_control_profile", "ibr '$inv_id'")
             end
         end
         pf_sine = pf_val === nothing ? nothing : sqrt((1-abs(pf_val))*(1+abs(pf_val)))
@@ -1712,6 +1735,10 @@ function solution_check(net::Dict{String,Any},
             vw = _volt_watt_cap(inv, cp, pf_val !== nothing, topo,
                                     idx, t_ph, t_res, smax_arr, p_max_arr, n_phase;
                                     evidence=true, neutral_labels=device_labels)
+            # A declared Volt-watt law whose cap cannot be evaluated: its limit
+            # on the output was not checked. A constant power factor replaces it.
+            vw === nothing && pf_val === nothing && cp isa Dict && get(cp, "volt_watt", nothing) !== nothing &&
+                skip("declared_bounds_and_ratings", "volt_watt_cap_unavailable", "ibr '$inv_id' coil '$t_ph'")
             if vw !== nothing
                 hi = hi === nothing ? vw.cap : min(hi, vw.cap)
                 row = get(get(get(result,"modeled_volt_watt",Dict()),inv_id,Dict()),string(idx),nothing)
@@ -1887,7 +1914,9 @@ function solution_check(net::Dict{String,Any},
         p_nom = Float64.(get(load, "p_nom", Float64[]))
         q_nom = Float64.(get(load, "q_nom", Float64[]))
         ph_res = get(get(result, "load", Dict()), lid, nothing)
-        ph_res isa Dict || continue
+        unassessed_load(reason, coil="") = skip("load_setpoints_and_models", reason,
+            "load '$lid'" * (isempty(coil) ? "" : " coil '$coil'"))
+        ph_res isa Dict || (unassessed_load("missing_device_current_or_power"); continue)
         bus = get(load, "bus", "")
         tm  = Vector{String}(get(load, "terminal_map", String[]))
         cfg = get(load, "configuration", "WYE")
@@ -1908,9 +1937,13 @@ function solution_check(net::Dict{String,Any},
             # for DELTA, the neutral (or ground when absent) otherwise.
             t_ref = cfg == "DELTA" ? tm[mod1(ph + 1, length(tm))] : t_n
             lvals = get(ph_res, t_ph, nothing)
-            lvals isa Dict || continue
-            pd = _evidence(get(lvals, "pd", nothing)); qd = _evidence(get(lvals, "qd", nothing))
-            isfinite(pd) && isfinite(qd) || continue
+            # The engine builds no coil beyond the setpoint entries, so a coil
+            # without either is not a row.
+            lvals === nothing && idx > max(length(p_nom), length(q_nom)) && continue
+            pd = _evidence(get(_record(ph_res, t_ph), "pd", nothing))
+            qd = _evidence(get(_record(ph_res, t_ph), "qd", nothing))
+            isfinite(pd) && isfinite(qd) ||
+                (unassessed_load("missing_device_current_or_power", t_ph); continue)
             p_ref = idx <= length(p_nom) ? p_nom[idx] : 0.0
             q_ref = idx <= length(q_nom) ? q_nom[idx] : 0.0
 
@@ -1933,8 +1966,7 @@ function solution_check(net::Dict{String,Any},
                 # Voltage-dependent load: pd ≠ p_nom is expected.
                 # Check model self-consistency: pd should equal p_nom·f(W/Vnom²).
                 # Reconstruct W from solved bus voltages.
-                b_res = get(bus_res, bus, nothing)
-                b_res isa Dict || continue
+                b_res = _record(bus_res, bus)
                 # Read both coil endpoints as evidence: a missing, null or
                 # non-numeric value makes this coil indeterminate (skipped; the
                 # incomplete-result check reports it), never an error. A
@@ -1947,7 +1979,8 @@ function solution_check(net::Dict{String,Any},
                 ref_default = cfg == "DELTA" ? nothing : 0.0
                 vr_n  = t_ref !== nothing ? _evidence(get(rec_n, "vr", ref_default)) : 0.0
                 vi_n  = t_ref !== nothing ? _evidence(get(rec_n, "vi", ref_default)) : 0.0
-                isfinite(vr_ph) && isfinite(vi_ph) && isfinite(vr_n) && isfinite(vi_n) || continue
+                isfinite(vr_ph) && isfinite(vi_ph) && isfinite(vr_n) && isfinite(vi_n) ||
+                    (unassessed_load("missing_voltage", t_ph); continue)
                 dvr = vr_ph - vr_n; dvi = vi_ph - vi_n
                 # JSON may restore exact phasors as integers. Work in physical
                 # floating-point coordinates before squaring (also avoids
@@ -1960,11 +1993,13 @@ function solution_check(net::Dict{String,Any},
                         Float64(length(vv) == 1 ? vv[1] : (idx <= length(vv) ? vv[idx] : vv[end])) :
                         Float64(vv))
                 end
-                Vnom === nothing && continue
+                Vnom === nothing && (unassessed_load("missing_load_nominal_voltage", t_ph); continue)
 
                 pd_model = _load_model_power(load, "p", idx, p_ref, W, Vnom)
                 qd_model = _load_model_power(load, "q", idx, q_ref, W, Vnom)
-                (pd_model === nothing || qd_model === nothing) && continue
+                if pd_model === nothing || qd_model === nothing || isnan(pd_model) || isnan(qd_model)
+                    unassessed_load("load_model_not_evaluated", t_ph); continue
+                end
 
                 p_err = abs(pd - pd_model); q_err = abs(qd - qd_model)
                 if p_err > resid_tol || q_err > resid_tol
@@ -2156,6 +2191,9 @@ function solution_check(net::Dict{String,Any},
     out["power_balance_assessed"] = balance_assessed
     out["derived_not_supplied"] = collect(String, not_supplied)
     out["derived_from_primal"] = collect(String, get(result, "_derived_from_primal", String[]))
+    if (balance_assessed && isnan(balance_err)) || (terms_complete && isnan(q_balance_err))
+        skip("aggregate_power_balance", "undefined_power_balance", "network")
+    end
     if balance_assessed && balance_err > balance_tol
         push!(findings, Finding(ERROR, "E.SOL.POWER_BALANCE", :solution, :network, nothing,
             "Network active-power balance error: |pg − pd − p_shunt − p_loss| = " *
@@ -2321,7 +2359,7 @@ function solution_check(net::Dict{String,Any},
                                                    rise_max_fraction=sol_cfg["earth_voltage_rise_max_fraction"])
 
     # ── DC network post-solve checks ──────────────────────────────────────────
-    _check_dc_solution(net, result, findings)
+    _check_dc_solution(net, result, findings; skip)
 
     # ── Exact droop encoding: the solver's complementarity certificate ───────
     _check_complementarity(result, findings, out)
@@ -2330,8 +2368,9 @@ function solution_check(net::Dict{String,Any},
     _check_objective_scaling(result, findings, out)
 
     # ── Reported objective against the reported dispatch ─────────────────────
-    out["objective_check"] = _check_reported_objective(net, result, findings; tolerances)
+    out["objective_check"] = _check_reported_objective(net, result, findings; tolerances, skip)
 
+    _unassessed_rows!(out, skipped, findings)
     _finalize_solution_checks!(out, findings, feasible; net)
 
     out
@@ -2341,7 +2380,7 @@ end
 # voltage-pair bounds and voltage-master setpoints met, the lossless converter
 # coupling, and DC branch conductor currents and branch power within their
 # limits.
-function _check_dc_solution(net, result, findings)
+function _check_dc_solution(net, result, findings; skip=Returns(nothing))
     dc_bus_res = _record(result, "dc_bus")
     for (b, dcbus) in get(net, "dc_bus", Dict())
         dcbus isa Dict || continue
@@ -2419,9 +2458,9 @@ function _check_dc_solution(net, result, findings)
         v_set = let x = get(inv, "dc_v_set", nothing)
             x isa Real ? Float64(x) : _dc_v_nom_port(net, b, tm)
         end
-        v_set === nothing && continue
+        v_set === nothing && (skip("dc_network", "missing_dc_setpoint", "ibr '$id' DC port"); continue)
         v_port = solved((b, tm[1])) - (length(tm) >= 2 ? solved((b, tm[2])) : 0.0)
-        isnan(v_port) && continue
+        isnan(v_port) && (skip("dc_network", "missing_voltage", "ibr '$id' DC setpoint"); continue)
         abs(v_port - v_set) > pair_tol(v_set) || continue
         push!(findings, Finding(ERROR, "E.SOL.DC_VSET_RESIDUAL", :solution, :ibr, String(id),
             "ibr '$id' is a DC voltage master (dc_control = \"V\") with setpoint " *
@@ -2446,7 +2485,9 @@ function _check_dc_solution(net, result, findings)
         v_port = solved((b, tm[1])) - (length(tm) >= 2 ? solved((b, tm[2])) : 0.0)
         coils = [_evidence(get(v, "pg", nothing)) for (k, v) in res
                  if k != "dc_port" && v isa AbstractDict && haskey(v, "pg")]
-        (isnan(i_dc) || isnan(v_port) || isempty(coils) || any(isnan, coils)) && continue
+        gap = isnan(v_port) ? "missing_voltage" : isnan(i_dc) ? "missing_dc_port_current" :
+              isempty(coils) || any(isnan, coils) ? "missing_device_current_or_power" : nothing
+        gap === nothing || (skip("dc_network", gap, "ibr '$id' converter balance"); continue)
         p_dc = v_port * i_dc; p_ac = sum(coils)
         residual = p_dc - p_ac
         abs(residual) > max(1.0, 1e-3 * max(abs(p_dc), abs(p_ac))) || continue

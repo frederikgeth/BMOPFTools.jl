@@ -370,24 +370,26 @@ function _transformer_current_residuals(units, findings, tol)
     rtol = tol["branch_current_rtol"]; atol = tol["branch_current_abs"]
     cap = tol["current_residual_max_A"]
     rows = Dict{String,Any}[]
-    unassessed = Dict{String,Int}()
+    unassessed = _SkippedRows()
     n_total = 0
     for unit in units
         if unit.states === nothing
-            n_total += 1; _count!(unassessed, unit.reason); continue
+            n_total += 1; _skip!(unassessed, unit.reason, "transformer '$(unit.id)'"); continue
         end
         for s in unit.states
             n_total += 1
+            w = s.winding
+            where = "transformer '$(unit.id)' winding $(w.side)/$(w.k)"
             reported = _xfmr_reported_current(s.reported)
             magnitude = _xfmr_reported_magnitude(s.reported)
             if !isfinite(s.current)
-                _count!(unassessed, something(unit.reason, "missing_voltage")); continue
+                _skip!(unassessed, something(unit.reason, "missing_voltage"), where); continue
             elseif !isfinite(magnitude)
-                _count!(unassessed, "missing_winding_current"); continue
+                _skip!(unassessed, "missing_winding_current", where); continue
             end
             residual = isfinite(reported) ? abs(reported - s.current) : abs(magnitude - abs(s.current))
-            w = s.winding; scale = s.scale + magnitude
-            push!(rows, _resid_row("transformer '$(unit.id)' winding $(w.side)/$(w.k)",
+            scale = s.scale + magnitude
+            push!(rows, _resid_row(where,
                 Dict{String,Any}("transformer" => unit.id, "side" => w.side, "winding" => w.k),
                 residual, "A", scale, _resid_tolerance(atol, rtol, scale, cap)))
         end

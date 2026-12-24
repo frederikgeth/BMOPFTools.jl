@@ -4066,6 +4066,7 @@ include("mcp_execution_tests.jl")
     # -----------------------------------------------------------------------
     include("solution_profiling_tests.jl")
     include("solution_residual_tests.jl")
+    include("solution_unassessed_rows_tests.jl")
     include("solution_exchange_tests.jl")
     include("case_fingerprint_tests.jl")
     include("transformer_loading_tests.jl")
