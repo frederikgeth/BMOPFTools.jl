@@ -293,8 +293,9 @@ every solution, so `from_dss` imports the normal rating. PowerIO writes
 **A rating that the deck leaves out does not become a limit.** OpenDSS then
 reports `normamps=400` and `emergamps=600`, whatever the conductor. For a series
 `Reactor`, which imports as a line, it derives a rating from the reactor's kvar.
-These defaults do not affect its power flow, but as an `i_max` they could bind and change the dispatch.
-A line rated only for emergencies raises `W.PROV.DSS_EMERGENCY_RATING_ONLY`.
+These defaults do not affect its power flow, but as an `i_max` they could bind
+and change the dispatch. A line rated only for emergencies raises
+`W.PROV.DSS_EMERGENCY_RATING_ONLY`.
 
 The rules of OpenDSS decide between a line and its linecode: the last assignment
 counts, so `linecode=lc normamps=99` rates the line at 99 A and

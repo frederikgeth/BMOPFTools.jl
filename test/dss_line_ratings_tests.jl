@@ -102,7 +102,9 @@ end
 
     @testset "a series reactor is limited only by a stated rating" begin
         # OpenDSS derives normamps from a reactor's default kvar: 4.6 A here.
-        reactors = _import_line_ratings("Set VoltageBases" => """
+        # PowerIO leaves a series reactor out of a deck that sets a frequency.
+        reactors = _import_line_ratings("Set DefaultBaseFrequency=50" => "",
+                                        "Set VoltageBases" => """
             New Reactor.jumper bus1=src.1 bus2=b22.1 phases=1 r=0.00001 x=0
             New Reactor.rated bus1=src.1 bus2=b23.1 phases=1 r=0.1 x=0.1 normamps=50
             Set VoltageBases""")
