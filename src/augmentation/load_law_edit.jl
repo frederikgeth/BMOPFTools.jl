@@ -624,10 +624,10 @@ const _LLE_BASE_RATIO = (0.8, 1.25)
 
 # Post-edit voltage-base check (PSK-000004), one load at a time, with the
 # same connection geometry the reference resolution uses (a declared `va_nom`,
-# split phase, or balanced three-phase). The package contract
-# `check_load_voltage_base_consistency` assumes the balanced arrangement for
-# DELTA loads; this check follows the declared one instead, so a reference that
-# `:connection_nominal` derived is never rejected by a different geometry.
+# split phase, or balanced three-phase), so a reference that `:connection_nominal`
+# derived is never rejected by a different geometry. The package contract
+# `check_load_voltage_base_consistency` also takes the voltage from the windings
+# (`connection_voltage.jl`) and decides more cases.
 function _lle_base_check!(net, e, plan, ids, planned_ref, cache)
     roles = _index_roles(net)
     mismatched = Tuple{String,Vector{Float64},Vector{Float64}}[]
