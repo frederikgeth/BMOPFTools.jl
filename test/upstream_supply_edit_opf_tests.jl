@@ -34,9 +34,10 @@ _ups_v(res, bus, t) = complex(res["bus"][bus][t]["vr"], res["bus"][bus][t]["vi"]
         # The transformer drop is real: lv0 is not at the old 230.94 V setpoint.
         @test abs(abs(_ups_v(r1, "lv0", "a")) - 400 / sqrt(3)) > ATOL_UPS_DROP_V
     end
-    @testset "no load: calibrated tap returns the old setpoint" begin
+    @testset "no load: calibrated tap returns the old setpoint" for sequence in (1, -1)
         lv = _srcz_lv_only()
         delete!(lv, "load")
+        lv["voltage_source"]["grid"]["v_angle"] = [0.0, -sequence * 2π / 3, sequence * 2π / 3, 0.0]
         p433 = merge(_UPS_FIXTURE_PARAMS, Dict("v_secondary" => 433.0))
         net, _ = apply_scenario(lv, [UpstreamSupplyEdit(v_upstream=11_000.0, v_setpoint_pu=1.03,
                                                         parameters=p433)])
