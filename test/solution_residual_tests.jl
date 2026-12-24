@@ -537,9 +537,9 @@ sr_residuals(report, key) = report.results[:solution]["equation_residuals"][key]
         h = BMOPFTools.case_sha256(net)
         schema = JSONSchema.Schema(JSON3.read(read(joinpath(@__DIR__, "..", "schemas",
             "execution-response.schema.json"), String), Dict{String,Any}))
-        function outcome(f, lower; rtol=2.0^-4, relative=nothing, abs_tol=A)
+        function outcome(f, lower; fraction=2.0^-4, relative=nothing, abs_tol=A)
             cfg = load_config()
-            cfg["solution"]["global_gap_rtol"] = rtol
+            cfg["solution"]["global_gap_rtol"] = fraction
             cfg["solution"]["global_gap_abs"] = abs_tol
             result = sr_result(net; objective=f)
             result["global_bound"] = Dict{String,Any}(
@@ -573,8 +573,8 @@ sr_residuals(report, key) = report.results[:solution]["equation_residuals"][key]
             @test gb["gap_box_fraction"] == 0.5
         end
         # At f = 0 with ρ = 1/2 the tolerance is A + |LB|/2, met exactly at 2A.
-        @test outcome(0.0, -2A; rtol=0.5)[1]["outcome"] == "closed"
-        @test outcome(0.0, prevfloat(-2A); rtol=0.5)[1]["outcome"] == "open"
+        @test outcome(0.0, -2A; fraction=0.5)[1]["outcome"] == "closed"
+        @test outcome(0.0, prevfloat(-2A); fraction=0.5)[1]["outcome"] == "open"
 
         # The relative gap is (f − LB)/max(|f|, |LB|), and undefined where both
         # magnitudes are within A of zero.
