@@ -528,6 +528,7 @@ applicability = [
   "At least one selected load uses a voltage-dependent model and declares WYE or DELTA configuration.",
   "Every selected load has a finite positive scalar or per-subload v_nom.",
   "Every selected load bus has a nominal phase-to-neutral voltage reachable from a declared source through BMOPFTools voltage-level propagation.",
+  "The terminal roles, windings and declared angles determine the nominal voltage across every coil of each selected load.",
 ]
 checked_dimensions = [
   "source_propagated_bus_voltage_base",
@@ -552,9 +553,11 @@ finding_codes = [
 fixture_ids = ["load-voltage-base-mismatch-001"]
 source_paths = [
   "src/knowledge/contracts.jl",
+  "src/validation/connection_voltage.jl",
   "src/validation/domain_rules.jl",
   "docs/src/findings.md",
   "test/scientific_contract_tests.jl",
+  "test/load_nominal_voltage_tests.jl",
 ]
 
 [[finding]]
@@ -570,7 +573,7 @@ meaning = "No unique voltage-dependent WYE or DELTA load is selected, so the ini
 [[finding]]
 code = "W.CONTRACT.LOAD_VOLTAGE_BASE_INDETERMINATE"
 severity = "WARNING"
-meaning = "A selected load, numeric nominal anchor, or source-reachable bus voltage base is unavailable, so consistency cannot be decided."
+meaning = "A selected load, a numeric nominal anchor, a source-reachable bus voltage base, or the nominal voltage across the terminals of a load is unavailable, so consistency cannot be decided."
 
 [[contract]]
 id = "transformer_tap_domain_preservation"

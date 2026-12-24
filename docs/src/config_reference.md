@@ -52,8 +52,8 @@ Plausibility thresholds of `domain_rules_check`, run by `analyze`.
 | `domain_rules.z_spread_info` | `1000` | float | — | Reports adjacent lines whose impedance ratio exceeds this (information level). | `I.DOM.LINE_IMPEDANCE_SPREAD` | `analyze`, `domain_rules_check` |
 | `domain_rules.z_spread_warn` | `100000` | float | — | Reports adjacent lines whose impedance ratio exceeds this (warning level). | `W.DOM.LINE_IMPEDANCE_SPREAD` | `analyze`, `domain_rules_check` |
 | `domain_rules.source_v_margin_frac` | `0.05` | float | — | Reports a voltage source whose fixed magnitude is within this fraction of the voltage band of a bound, on its bus or a same-base neighbor. | `W.DOM.SOURCE_V_NEAR_BOUND` | `analyze`, `domain_rules_check` |
-| `domain_rules.load_vnom_ratio_min` | `0.8` | float | — | Reports a load whose `v_nom`, relative to its bus's inferred nominal voltage (phase-to-neutral, or line-to-line for DELTA), is below this. | `W.LOAD.VNOM_MISMATCH` | `analyze`, `domain_rules_check` |
-| `domain_rules.load_vnom_ratio_max` | `1.25` | float | — | Reports a load whose `v_nom` ratio to the bus nominal voltage is above this. | `W.LOAD.VNOM_MISMATCH` | `analyze`, `domain_rules_check` |
+| `domain_rules.load_vnom_ratio_min` | `0.8` | float | — | Reports a load whose `v_nom`, relative to the nominal voltage across the load's terminals (phase-to-neutral, or between the two phases), is below this. | `W.LOAD.VNOM_MISMATCH` | `analyze`, `domain_rules_check` |
+| `domain_rules.load_vnom_ratio_max` | `1.25` | float | — | Reports a load whose `v_nom` ratio to the nominal voltage across its terminals is above this. | `W.LOAD.VNOM_MISMATCH` | `analyze`, `domain_rules_check` |
 | `domain_rules.terminal_usage_witness_limit` | `20` | integer | — | Example rows kept in `terminal_conventions.usage_witnesses` of the results. | — | `analyze`, `domain_rules_check` |
 | `domain_rules.terminal_usage_ledger` | `false` | bool | — | `true` includes the full per-reference `terminal_conventions.usage` ledger in the results: one row per authored terminal reference, which can be hundreds of MB on a large feeder. | — | `analyze`, `domain_rules_check` |
 | `domain_rules.wire_geometry.gmr_ratio_min` | `0.2` | float | — | A wire whose `gmr`/`radius` ratio is below this (and GMR not above the radius) is reported. | `W.DOM.WIRE_GMR_RATIO` | `analyze`, `domain_rules_check` |
@@ -477,8 +477,8 @@ z_spread_warn = 1e5
 # within this fraction of the (v_max - v_min) band from either bound, on the
 # source bus or a same-base neighbor (risk of OPF infeasibility)
 source_v_margin_frac = 0.05
-# Load v_nom relative to the bus's inferred nominal voltage (phase-to-neutral,
-# or line-to-line for a DELTA load). Outside [min, max] suggests a unit or base
+# Load v_nom relative to the nominal voltage across the load's terminals
+# (phase-to-neutral, or between the two phases). Outside [min, max] suggests a unit or base
 # slip rather than an off-nominal rating (W.LOAD.VNOM_MISMATCH).
 load_vnom_ratio_min = 0.8
 load_vnom_ratio_max = 1.25

@@ -228,13 +228,13 @@ findings = ["I.OPS.FEEDER_LONG"]
 used_by = ["analyze", "operational_analysis"]
 
 ["domain_rules.load_vnom_ratio_min"]
-effect = "Reports a load whose `v_nom`, relative to its bus's inferred nominal voltage (phase-to-neutral, or line-to-line for DELTA), is below this."
+effect = "Reports a load whose `v_nom`, relative to the nominal voltage across the load's terminals (phase-to-neutral, or between the two phases), is below this."
 unit = ""
 findings = ["W.LOAD.VNOM_MISMATCH"]
 used_by = ["analyze", "domain_rules_check"]
 
 ["domain_rules.load_vnom_ratio_max"]
-effect = "Reports a load whose `v_nom` ratio to the bus nominal voltage is above this."
+effect = "Reports a load whose `v_nom` ratio to the nominal voltage across its terminals is above this."
 unit = ""
 findings = ["W.LOAD.VNOM_MISMATCH"]
 used_by = ["analyze", "domain_rules_check"]

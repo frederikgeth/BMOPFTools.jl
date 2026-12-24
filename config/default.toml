@@ -67,8 +67,8 @@ z_spread_warn = 1e5
 # within this fraction of the (v_max - v_min) band from either bound, on the
 # source bus or a same-base neighbor (risk of OPF infeasibility)
 source_v_margin_frac = 0.05
-# Load v_nom relative to the bus's inferred nominal voltage (phase-to-neutral,
-# or line-to-line for a DELTA load). Outside [min, max] suggests a unit or base
+# Load v_nom relative to the nominal voltage across the load's terminals
+# (phase-to-neutral, or between the two phases). Outside [min, max] suggests a unit or base
 # slip rather than an off-nominal rating (W.LOAD.VNOM_MISMATCH).
 load_vnom_ratio_min = 0.8
 load_vnom_ratio_max = 1.25

@@ -1395,7 +1395,7 @@
       "namespace": "LOAD",
       "catalogue_section": "LOAD",
       "section_title": "load model validation & analysis",
-      "meaning": "A load's `v_nom` lies outside [`domain_rules.load_vnom_ratio_min`, `load_vnom_ratio_max`] (default [0.8, 1.25]) × the BFS-inferred bus nominal voltage. For WYE loads `v_nom` is compared against the inferred phase-to-neutral voltage; for DELTA loads against phase-to-neutral × √3 (line-to-line). A large deviation means the power setpoint and voltage sensitivity are referenced to the wrong operating point — a common OpenDSS conversion error where the load `kV` field is left at a default or is set to the wrong voltage level.",
+      "meaning": "A load's `v_nom` lies outside [`domain_rules.load_vnom_ratio_min`, `load_vnom_ratio_max`] (default [0.8, 1.25]) × the nominal voltage across the terminals of one of its coils, for a voltage-dependent `model`. A coil from a phase to a neutral or earth is compared with the phase-to-neutral level of the bus, propagated from the sources. A coil between two phases, `DELTA` or `SINGLE_PHASE`, is compared with the voltage between them: √3 times that level on a three-phase bus, twice it across the legs of a split-phase service, the winding voltage on a two-wire secondary. A `WYE` load without a neutral in its map has its coils to earth. Loads whose coil voltage the case does not determine are not compared; `results[:domain_rules][\"load_voltage_base\"]` lists them with the reason. A large deviation means the power setpoint and voltage sensitivity are referenced to the wrong operating point — a common OpenDSS conversion error where the load `kV` field is left at a default or is set to the wrong voltage level.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -4863,7 +4863,7 @@
       "namespace": "CONTRACT",
       "catalogue_section": "CONTRACT",
       "section_title": "executable scientific contracts",
-      "meaning": "A selected load, numeric `v_nom`, or source-reachable bus voltage base is unavailable, so connection-coordinate consistency cannot be decided.",
+      "meaning": "A selected load, a numeric `v_nom` of the right length, a source-reachable bus voltage base, or the nominal voltage across the load's terminals is unavailable, so connection-coordinate consistency cannot be decided.",
       "contract_id": "load_voltage_base_consistency",
       "knowledge_ids": [
         "PSK-000004"
