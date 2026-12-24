@@ -188,6 +188,7 @@
     "src/augmentation/fix.jl",
     "src/augmentation/ibr_placement.jl",
     "src/augmentation/manifest.jl",
+    "src/augmentation/placement_phases.jl",
     "src/augmentation/recipe.jl",
     "src/augmentation/scenarios.jl",
     "src/augmentation/thermal.jl",
