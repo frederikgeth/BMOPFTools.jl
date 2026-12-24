@@ -247,7 +247,8 @@ end
 @testset "T2: Thermal — 50 mm² distinct linecode (R₁₁ = 0.396 mΩ/m)" begin
     # Use a "distinct" linecode (non-uniform off-diagonals from a geometry-derived
     # matrix) so provenance_analysis gives verdict = "distinct" → confidence :high.
-    # R₁₁ = 0.000396 Ω/m = 0.396 mΩ/m matches 50 mm² underground → 170 A.
+    # R₁₁ = 0.396 mΩ/m less the earth return (mutuals 0.047 to 0.052 mΩ/m, 50 Hz
+    # term 0.049) is 0.346 mΩ/m, which matches 50 mm² copper → 170 A.
     net = parse_bmopf("""
     {"bus":{
         "src":{"terminal_names":["1","2","3","n"],"perfectly_grounded_terminals":["n"]},
@@ -383,11 +384,12 @@ end
 
     # Regression: a per-call config override of [thermal].tolerance must be
     # honored (the tolerance used to be baked into a module-load constant).
-    # R₁₁ = 0.45 mΩ/m sits ~14 % from the nearest table row (0.396): it
-    # matches under the default 15 % tolerance but not under a 1 % override.
+    # R₁₁ = 0.43 mΩ/m less the mutual 0.132 mΩ/m is 0.298 mΩ/m, 11 % from the
+    # nearest table row (0.268): it matches under the default 15 % tolerance
+    # but not under a 1 % override.
     net_off = deepcopy(net)
     for k in ("R_series_1_1", "R_series_2_2", "R_series_3_3")
-        net_off["linecode"]["lc_seq"][k] = 0.00045
+        net_off["linecode"]["lc_seq"][k] = 0.00043
     end
     recipe_low = AugmentationRecipe(apply_thermal=true, thermal_min_confidence=:low)
     netd′, _ = augment_case(net_off; recipe=recipe_low)

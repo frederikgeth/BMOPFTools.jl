@@ -74,6 +74,11 @@ jobs:
       - name: JuMP 1.29.4
         if: ${{ !cancelled() }}   # report both versions when the first fails
         run: julia --startup-file=no test/fresh_install.jl 1.29.4
+      # Every other step resolves the newest versions of the other dependencies.
+      # Julia 1.10 only: old versions need not support a newer Julia.
+      - name: Oldest versions of the direct dependencies
+        if: ${{ !cancelled() && matrix.julia == '1.10' }}
+        run: julia --startup-file=no test/minimum_dependencies.jl
 
   test:
     env:

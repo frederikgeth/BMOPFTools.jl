@@ -134,10 +134,10 @@ small nonzero value into a deadband. The standard softplus remains the default.
 
 !!! note "Overshoot interacts with the apparent-power circle"
     Under a `volt_var` profile the engine pins reactive power with the droop
-    equality ``Q_k = q_{\text{base}} \cdot f^{VV}(|U_k|)`` and drops the
-    ``q_{\min}/q_{\max}`` box bounds — but the apparent-power constraint
-    ``\lVert (P_k, Q_k) \rVert \le s_{\max}`` still applies. A curve overshoot
-    large enough to push the pinned ``Q_k`` past that circle renders the case
+    equality ``Q_k = q_{\text{base}} \cdot f^{VV}(|U_k|)``. The apparent-power
+    constraint ``\lVert (P_k, Q_k) \rVert \le s_{\max}`` and any declared
+    ``q_{\min}/q_{\max}`` bounds still apply. A curve overshoot large enough to
+    push the pinned ``Q_k`` past the circle or a bound renders the case
     infeasible where the softplus encoding solved. The overshoot scales with
     ``\varepsilon``, so if a Swish solve reports infeasibility on a case that
     solves under softplus, reduce `volt_var_watt_eps` before looking elsewhere.

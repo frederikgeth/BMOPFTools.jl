@@ -65,7 +65,9 @@ Cost (declares the dispatch incentive)
 
 Identity / safety
 -----------------
-- `configuration` — generator configuration; `nothing` inherits from the load.
+- `configuration` — generator configuration; `nothing` connects the unit to the
+  phases that carry load at the bus: three phases give one balanced three-phase
+  unit, otherwise one single-phase unit is placed.
 - `id_prefix` — new generator ids are `\$(id_prefix)\$(bus)`.
 - `overwrite_existing` — if `false`, buses that already host a generator are
   skipped (no duplicate / replacement).
@@ -221,7 +223,7 @@ function _apply_der_placement!(net′::Dict{String,Any},
         agg = loads[bus]
         # min_local_load_va is a VA threshold — compare against apparent power
         # |S| = √(ΣP² + ΣQ²), not active power alone.
-        hypot(sum(agg.p_nom), sum(agg.q_nom)) < recipe.min_local_load_va && continue
+        hypot(agg.p_total, agg.q_total) < recipe.min_local_load_va && continue
         # overwrite guard
         if !recipe.overwrite_existing && bus in occupied
             continue
@@ -234,11 +236,10 @@ function _apply_der_placement!(net′::Dict{String,Any},
     end
     all(b -> b in selected, keys(recipe.phase_by_bus)) ||
         throw(ArgumentError("phase_by_bus contains an unselected bus"))
-    for bus in selected
-        loads[bus] = _placement_phasing(net′, bus, loads[bus], recipe)
-    end
+    connections = _placement_connections(net′, selected, loads, recipe, der_findings, "DER")
+    filter!(b -> haskey(connections, b), selected)
 
-    sizes = Dict(bus => _size_der(recipe, loads[bus].p_nom,
+    sizes = Dict(bus => _size_der(recipe, connections[bus].n,
         first(_basis_total(recipe, bus, loads[bus], xfmr)),
         something(_voltage_family(get(bus_v, bus, NaN)), :LV)) for bus in selected)
     _apply_capacity_budget!(sizes, recipe.capacity_budget)
@@ -255,24 +256,24 @@ function _apply_der_placement!(net′::Dict{String,Any},
         all(iszero, p_max) && continue
         p_min = recipe.p_min_fraction .* p_max
         cost  = _cost_der(recipe, length(p_max), lvl)
-        config = haskey(recipe.phase_by_bus, bus) ? "SINGLE_PHASE" :
-            recipe.configuration === nothing ? agg.configuration : recipe.configuration
+        (; terminal_map, configuration) = connections[bus]
+        connection_note = _placement_connection_note(agg, connections[bus])
 
         gid = string(recipe.id_prefix, bus)
         rule = string("DER_PLACEMENT/", recipe.strategy)
         haskey(gens, gid) && !recipe.overwrite_existing &&
             throw(ArgumentError("generator ID '$gid' already exists"))
         gens[gid] = Dict{String,Any}(
-            "bus" => bus, "terminal_map" => copy(agg.terminal_map),
-            "configuration" => config,
+            "bus" => bus, "terminal_map" => copy(terminal_map),
+            "configuration" => configuration,
             "p_min" => p_min, "p_max" => p_max, "cost" => cost)
 
-        note = "DER at bus '$bus' (level $lvl); $note_basis; phasing from load or explicit phase_by_bus; capacity_budget=$(recipe.capacity_budget)"
+        note = "DER at bus '$bus' (level $lvl); $note_basis; capacity_budget=$(recipe.capacity_budget)"
         push!(entries, TransformEntry(:generator, gid, "bus", nothing, bus, rule, :synthetic, note))
         push!(entries, TransformEntry(:generator, gid, "terminal_map", nothing,
-            agg.terminal_map, rule, :synthetic, "load terminals or explicit phase_by_bus at '$bus'"))
+            terminal_map, rule, :synthetic, connection_note))
         push!(entries, TransformEntry(:generator, gid, "configuration", nothing,
-            config, rule, :synthetic, "load terminals or explicit phase_by_bus at '$bus'"))
+            configuration, rule, :synthetic, connections[bus].why))
         push!(entries, TransformEntry(:generator, gid, "p_min", nothing, p_min, rule, :synthetic,
             "p_min = $(recipe.p_min_fraction) × p_max (curtailable)"))
         push!(entries, TransformEntry(:generator, gid, "p_max", nothing, p_max, rule, :synthetic, note))
@@ -320,7 +321,7 @@ _size_basis(recipe) = something(recipe.size_basis, _default_size_basis(recipe.st
 
 # Resolve the raw quantity for the chosen size_basis at a bus, plus a note.
 function _basis_total(recipe::GeneratorRecipe, bus::String, agg, xfmr)
-    local_total = sum(agg.p_nom)
+    local_total = agg.p_total
     if _size_basis(recipe) == :fraction_of_local_load
         return local_total, "p_max = $(recipe.der_p_fraction) × local load $(round(local_total)) VA"
     elseif _size_basis(recipe) == :fixed_tiers
@@ -343,21 +344,14 @@ function _basis_total(recipe::GeneratorRecipe, bus::String, agg, xfmr)
     end
 end
 
-# Distribute the sized active power across phases, mirroring the local load shape.
-function _size_der(recipe::GeneratorRecipe, p_nom::Vector{Float64},
+# Divide the sized active power equally over the `n` coils of the unit.
+function _size_der(recipe::GeneratorRecipe, n::Int,
                    basis_total::Float64, level::Symbol)::Vector{Float64}
-    n = length(p_nom)
-    n == 0 && return Float64[]
     total = _size_basis(recipe) == :fixed_tiers ?
         get(recipe.fixed_tier_w, level, 0.0) :
         recipe.der_p_fraction * basis_total
-    # Distribute by per-phase load MAGNITUDE and keep the result non-negative:
-    # a phase with negative p_nom (embedded generation) or a negative basis must
-    # not produce a negative p_max (an inverted/unphysical bound).
-    w  = abs.(p_nom)
-    sw = sum(w)
-    weights = sw > 0 ? w ./ sw : fill(1.0 / n, n)
-    abs(total) .* weights
+    # A net export at the bus gives a negative basis; a bound must not be negative.
+    fill(abs(total) / n, n)
 end
 
 # ── Cost ─────────────────────────────────────────────────────────────────────
@@ -446,49 +440,16 @@ function _total_load_w(net)::Float64
     s
 end
 
-# Aggregate loads per bus: terminal_map/configuration from the first load,
-# p_nom summed elementwise over loads with matching phase count.
-function _collect_load_aggregates(net)::Dict{String,NamedTuple}
-    out = Dict{String,NamedTuple}()
-    # Iterate loads in a deterministic (sorted-id) order so the phasing and
-    # configuration a multi-load bus inherits from its "first" load is stable
-    # rather than dependent on Dict iteration order.
-    loaddict = get(net, "load", Dict())
-    for lid in sort!(collect(keys(loaddict)))
-        l = loaddict[lid]
-        l isa Dict || continue
-        bus = string(get(l, "bus", ""))
-        isempty(bus) && continue
-        tm  = string.(get(l, "terminal_map", String[]))
-        cfg = string(get(l, "configuration", "WYE"))
-        pn  = Float64.(get(l, "p_nom", Float64[]))
-        isempty(pn) && continue
-        qn  = Float64.(get(l, "q_nom", Float64[]))
-        length(qn) == length(pn) || (qn = zeros(length(pn)))
-        if haskey(out, bus)
-            prev = out[bus]
-            if length(prev.p_nom) == length(pn)
-                out[bus] = (terminal_map = prev.terminal_map,
-                            configuration = prev.configuration,
-                            p_nom = prev.p_nom .+ pn,
-                            q_nom = prev.q_nom .+ qn)
-            end
-        else
-            out[bus] = (terminal_map = tm, configuration = cfg, p_nom = pn, q_nom = qn)
-        end
-    end
-    out
-end
-
 # Map each load bus to its feeding transformer: the nearest rated transformer
 # that has the bus on its downstream side. That side is read from the network
 # (`_transformer_downstream`), not from `bus_from`/`bus_to` or winding order.
 #
 # `bus_info[bus]` gives the transformer's ID, its rating and the active load of
-# its whole downstream side, summed over the bus aggregates in `loads`. A rated transformer without a downstream side is
-# never a basis. `passed_over[bus]` names, with the reason for each, those that
-# have the same feeding transformer as the bus, or that are in the same
-# connected component when there is no feeding transformer.
+# its whole downstream side, summed over the bus totals in `loads`. A rated
+# transformer without a downstream side is never a basis. `passed_over[bus]`
+# names, with the reason for each, those that have the same feeding transformer
+# as the bus, or that are in the same connected component when there is no
+# feeding transformer.
 #
 # Only voltage sources orient a transformer here. The overload screen lets
 # generators and IBRs stand in for a missing one; placement adds such units, so
@@ -526,7 +487,7 @@ function _xfmr_downstream(net, loads)
     end
     load_w = zeros(n)
     for (b, agg) in loads
-        haskey(ix.node_of, b) && (load_w[ix.node_of[b]] = sum(agg.p_nom))
+        haskey(ix.node_of, b) && (load_w[ix.node_of[b]] = agg.p_total)
     end
     for v in Iterators.reverse(ix.order)
         ix.parent[v] == 0 || (load_w[ix.parent[v]] += load_w[v])
@@ -575,24 +536,6 @@ function _validate_placement_selection(net, loads, recipe)
     budget = recipe.capacity_budget
     budget === nothing || (isfinite(budget) && budget >= 0) ||
         throw(ArgumentError("capacity_budget must be finite and nonnegative"))
-end
-
-function _placement_phasing(net, bus, agg, recipe)
-    haskey(recipe.phase_by_bus, bus) || return agg
-    phase = recipe.phase_by_bus[bus]
-    b = net["bus"][bus]
-    nt = _neutral_terminal(b)
-    nt !== nothing && phase != nt && phase in get(b, "terminal_names", []) ||
-        throw(ArgumentError("phase override at '$bus' requires a declared phase and explicit neutral"))
-    if recipe isa GeneratorRecipe
-        recipe.configuration in (nothing, "SINGLE_PHASE") ||
-            throw(ArgumentError("phase override requires SINGLE_PHASE generator configuration"))
-    else
-        recipe.inverter_topology in (:infer, :SINGLE_PHASE, :single_phase) ||
-            throw(ArgumentError("phase override requires SINGLE_PHASE inverter topology"))
-    end
-    (terminal_map=[phase, nt], configuration="SINGLE_PHASE",
-     p_nom=[sum(abs, agg.p_nom)], q_nom=[sum(agg.q_nom)])
 end
 
 function _apply_capacity_budget!(sizes, budget)

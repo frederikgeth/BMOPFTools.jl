@@ -108,7 +108,7 @@ Base.@kwdef struct AugmentationRecipe
     # ── Thermal limits ───────────────────────────────────────────────────────
     conductor_type :: Symbol = :underground   # :underground | :overhead
 
-    # Minimum provenance confidence required before inferring i_max from R₁₁.
+    # Minimum provenance confidence required before inferring i_max from a resistance.
     # :high   — only distinct matrices (an impedance-structure gate, not ampacity confidence)
     # :medium — distinct OR near-balanced (default)
     # :low    — any linecode including sequence-derived
@@ -134,7 +134,7 @@ Base.@kwdef struct AugmentationRecipe
 
     # ── IBR dispatch defaults ────────────────────────────────────────────
     # Default reactive-capability power factor for IBRs that have no
-    # power_factor control profile.  EN 50549-1:2019: cos φ ≥ 0.90 for LV DERs.
+    # power_factor or volt_var control profile.  EN 50549-1:2019: cos φ ≥ 0.90 for LV DERs.
     ibr_default_pf :: Float64 = 0.90
 
     # ── DC network defaults ──────────────────────────────────────────────────

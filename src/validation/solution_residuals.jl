@@ -44,12 +44,15 @@
 # with an engineering threshold. Every row reports its residual, scale and
 # tolerance, so a reader can reproduce the comparison.
 #
-# What stays unassessed is counted by reason, never assumed to pass:
-# evidence missing from the result (a voltage, a device, switch or earth
-# current), and rows outside what the checker models (a transformer
-# whose windings need an ideal-coupling row, a
-# device geometry it does not know, the whole nodal balance when a custom
-# formulation recorded devices whose currents the result does not carry).
+# What stays unassessed is counted by reason and located, never assumed to
+# pass. A row that applies and was not assessed makes the verdict
+# indeterminate, whatever the reason: evidence missing from the result (a
+# voltage, a device, switch or earth current), a row the checker cannot
+# evaluate (a transformer whose windings need an ideal-coupling row, a line
+# without an admittance form, a device geometry it does not know, the nodal
+# balance when a custom formulation recorded devices whose currents the result
+# does not carry), or a check that raised an exception. The one exception is
+# `_RESID_INAPPLICABLE_REASONS`: rows with nothing to compare by construction.
 
 const _RESIDUAL_WORST_ROWS = 10
 
@@ -131,9 +134,11 @@ currents. Raises `E.SOL.KCL_RESIDUAL`, `E.SOL.CONNECTION_VOLTAGE_RESIDUAL`,
 Finding each, listing the worst rows. Returns the summaries under
 `"nodal_balance"`, `"ideal_connections"`, `"open_switches"`,
 `"line_currents"`, `"transformer_currents"` and `"device_power"`. Each has a `status` (`passed`, `failed`, `not_assessed`,
-`not_applicable`), counts its rows, counts the unassessed rows by reason
-(`n_missing_evidence` of them for evidence missing from the result), and lists
-its worst rows, each with location, residual, unit, scale and tolerance.
+`not_applicable`) of the rows it assessed, counts its rows, counts the
+unassessed rows by reason (`n_unassessed` of them applicable,
+`n_missing_evidence` for evidence missing from the result) and locates them in
+`unassessed_rows`, and lists its worst rows, each with location, residual, unit,
+scale and tolerance.
 """
 function _solution_equation_residuals(net::Dict{String,Any}, result::AbstractDict,
                                       findings::Vector{Finding};
@@ -141,14 +146,19 @@ function _solution_equation_residuals(net::Dict{String,Any}, result::AbstractDic
                                       xfmr_units=_transformer_winding_states(net, result))
     out = Dict{String,Any}()
     # A case can be loosely typed or malformed in ways other checks report.
-    # A check that cannot run on it is not assessed; it never stops the profile.
+    # A check that cannot run on it is not assessed; it never stops the profile,
+    # and it never reads as a pass: how many rows it has is unknown, so the
+    # whole check counts as one unassessed row.
     guarded(check, what) = try
         check()
     catch err
         err isa InterruptException && rethrow()
+        message = first(sprint(showerror, err), 200)
         Dict{String,Any}("status" => "not_assessed",
-            "reason" => "$what could not be evaluated on this case: " *
-                        first(sprint(showerror, err), 200))
+            "unassessed_by_reason" => Dict("evaluation_error" => 1),
+            "unassessed_rows" => Dict("evaluation_error" => ["every row of this check"]),
+            "n_unassessed" => 1, "n_missing_evidence" => 0, "error" => message,
+            "reason" => "$what could not be evaluated on this case: $message")
     end
     out["line_currents"] = guarded("the line end currents") do
         _line_current_residuals(net, result, findings, tolerances)
@@ -160,7 +170,7 @@ function _solution_equation_residuals(net::Dict{String,Any}, result::AbstractDic
         _device_power_residuals(net, result, findings, tolerances, xfmr_units)
     end
     out["nodal_balance"] = guarded("the nodal admittance matrix") do
-        _nodal_balance_residuals(net, result, findings, tolerances)
+        _nodal_balance_residuals(net, result, findings, tolerances, xfmr_units)
     end
     out["ideal_connections"] = guarded("the ideal connections") do
         _connection_voltage_residuals(net, result, findings, tolerances)
@@ -178,13 +188,25 @@ const _RESID_MISSING_REASONS = ("missing_voltage", "missing_device_current",
     "missing_switch_current", "missing_earth_current",
     "missing_winding_current", "missing_transformer_tap", "invalid_transformer_tap")
 
+# Rows with nothing to compare by construction. A coil power the result does
+# not supply is computed from its voltage and current (`_derive_device_powers!`),
+# so comparing it with V · conj(I) would compare a number with itself. These
+# rows reduce the coverage and leave the verdict alone.
+const _RESID_INAPPLICABLE_REASONS = ("power_not_supplied",)
+
+# Unassessed rows of one check: reason => locations.
+const _SkippedRows = Dict{String,Vector{String}}
+_skip!(skipped, reason, location) = (push!(get!(Vector{String}, skipped, reason), location); nothing)
+_capped_rows(locations) = sort(locations)[1:min(end, _RESIDUAL_WORST_ROWS)]
+
 # The tolerance of one row: `abs + rtol · scale`, capped by `cap` when positive.
 _resid_tolerance(abs_, rtol, scale, cap) = (t = abs_ + rtol * scale; cap > 0 ? min(t, cap) : t)
 
 function _resid_row(location, ids, residual, unit, scale, tolerance)
     row = Dict{String,Any}("location" => location, "residual" => residual, "unit" => unit,
         "scale" => scale, "tolerance" => tolerance,
-        "tolerance_ratio" => residual / tolerance, "failed" => residual > tolerance)
+        # Negated, so that a row whose comparison is undefined (NaN) fails.
+        "tolerance_ratio" => residual / tolerance, "failed" => !(residual <= tolerance))
     merge!(row, ids)
     return row
 end
@@ -200,8 +222,10 @@ function _residual_summary(rows, n_total, unassessed, unit, rtol, atol, definiti
         "n_rows" => n_total,
         "n_assessed" => n_assessed,
         "n_failed" => n_failed,
-        "unassessed_by_reason" => unassessed,
-        "n_missing_evidence" => sum((v for (k, v) in unassessed if k in _RESID_MISSING_REASONS); init=0),
+        "unassessed_by_reason" => Dict{String,Int}(k => length(v) for (k, v) in unassessed),
+        "unassessed_rows" => Dict{String,Vector{String}}(k => _capped_rows(v) for (k, v) in unassessed),
+        "n_unassessed" => sum((length(v) for (k, v) in unassessed if !(k in _RESID_INAPPLICABLE_REASONS)); init=0),
+        "n_missing_evidence" => sum((length(v) for (k, v) in unassessed if k in _RESID_MISSING_REASONS); init=0),
         "unit" => unit,
         "max_residual" => isempty(rows) ? nothing : maximum(r["residual"] for r in rows),
         "max_tolerance_ratio" => isempty(rows) ? nothing : rows[1]["tolerance_ratio"],
@@ -210,8 +234,6 @@ function _residual_summary(rows, n_total, unassessed, unit, rtol, atol, definiti
         "tolerance_definition" => definition,
     )
 end
-
-_count!(d, reason) = (d[reason] = get(d, reason, 0) + 1)
 
 function _residual_finding!(findings, code, summary, noun, explanation)
     summary["n_failed"] > 0 || return
@@ -240,7 +262,7 @@ function _line_current_residuals(net, result, findings, tol)
     bus_res = _record(result, "bus")
     line_res = _record(result, "line")
     rows = Dict{String,Any}[]
-    unassessed = Dict{String,Int}()
+    unassessed = _SkippedRows()
     n_total = 0
     for (lid, line) in get(net, "line", Dict())
         line isa AbstractDict || continue
@@ -248,24 +270,27 @@ function _line_current_residuals(net, result, findings, tol)
             _line_yprim(line isa Dict{String,Any} ? line : Dict{String,Any}(line), linecodes)
         catch err
             err isa InterruptException && rethrow()
-            n_total += 1; _count!(unassessed, "line_primitive_unavailable"); continue
+            n_total += 1; _skip!(unassessed, "line_primitive_unavailable", "line '$lid'"); continue
         end
         n = length(nodes) ÷ 2
-        n == 0 && continue
+        if n == 0        # no usable impedance in the case
+            n_total += 1; _skip!(unassessed, "line_primitive_unavailable", "line '$lid'"); continue
+        end
         V = [_resid_voltage(bus_res, node) for node in nodes]
         rec = _record(line_res, string(lid))
         for k in 1:n, (side, off) in (("fr", 0), ("to", n))
             n_total += 1
+            where = "line '$lid' conductor '$(nodes[k][2])' ($side end)"
             reported = _resid_complex(_record(rec, nodes[k][2]), "cr_" * side, "ci_" * side)
             a = k + off
             computed = sum(Y[a, b] * V[b] for b in 1:2n)
             if !isfinite(computed)
-                _count!(unassessed, "missing_voltage"); continue
+                _skip!(unassessed, "missing_voltage", where); continue
             elseif !isfinite(reported)
-                _count!(unassessed, "missing_line_current"); continue
+                _skip!(unassessed, "missing_line_current", where); continue
             end
             scale = sum(abs(Y[a, b] * V[b]) for b in 1:2n) + abs(reported)
-            push!(rows, _resid_row("line '$lid' conductor '$(nodes[k][2])' ($side end)",
+            push!(rows, _resid_row(where,
                 Dict{String,Any}("line" => string(lid), "terminal" => nodes[k][2], "side" => side),
                 abs(reported - computed), "A", scale, _resid_tolerance(atol, rtol, scale, cap)))
         end
@@ -279,8 +304,9 @@ function _line_current_residuals(net, result, findings, tol)
 end
 
 # Terminals merged into one row: connections whose current the result does
-# not report. Returns the pairs, for the voltage check, with their kind.
-function _resid_ideal_bonds(net, labels)
+# not report. Returns the pairs, for the voltage check, with their kind. A bond
+# that cannot be read from its record is passed to `unreadable`.
+function _resid_ideal_bonds(net, labels; unreadable=Returns(nothing))
     pairs = Tuple{_Node,_Node,String}[]
     linecodes = get(net, "linecode", Dict())
     for (lid, ln) in get(net, "line", Dict())
@@ -293,25 +319,33 @@ function _resid_ideal_bonds(net, labels)
         end
     end
     xfmrs = get(net, "transformer", Dict())
+    read_bond(bond, what) = try
+        bond()
+    catch err
+        err isa InterruptException && rethrow()
+        unreadable(what); nothing
+    end
     for (xid, x) in get(xfmrs isa AbstractDict ? xfmrs : Dict(), "single_phase_autotransformer", Dict())
-        bond = try _autotransformer_bond(x; neutral_labels=labels) catch err; err isa InterruptException && rethrow(); nothing end
+        bond = read_bond(() -> _autotransformer_bond(x; neutral_labels=labels), "autotransformer '$xid' reference bond")
         bond === nothing || push!(pairs, (bond[1], bond[2], "autotransformer '$xid' reference bond"))
     end
     for (xid, x) in get(xfmrs isa AbstractDict ? xfmrs : Dict(), "open_delta_regulator", Dict())
-        bond = try _open_delta_bond(x; neutral_labels=labels) catch err; err isa InterruptException && rethrow(); nothing end
+        bond = read_bond(() -> _open_delta_bond(x; neutral_labels=labels), "open-delta '$xid' common phase")
         bond === nothing || push!(pairs, (bond[1], bond[2], "open-delta '$xid' common phase"))
     end
     return pairs
 end
 
-function _nodal_balance_residuals(net, result, findings, tol)
-    rtol = tol["kcl_rtol"]; atol = tol["kcl_abs"]; cap = tol["current_residual_max_A"]
+# Whether the result records devices of a custom formulation. `custom_injection`
+# gives their total power and not where they connect or what current each
+# terminal carries, so any terminal balance could be missing a term.
+function _has_custom_injection(result)
     custom = get(result, "custom_injection", nothing)
-    if custom isa AbstractDict && !isempty(custom)
-        return Dict{String,Any}("status" => "not_assessed",
-            "reason" => "the result records devices of a custom formulation " *
-                        "(custom_injection); their terminal currents are not reported")
-    end
+    custom !== nothing && !(custom isa Union{AbstractDict,AbstractArray} && isempty(custom))
+end
+
+function _nodal_balance_residuals(net, result, findings, tol, xfmr_units)
+    rtol = tol["kcl_rtol"]; atol = tol["kcl_abs"]; cap = tol["current_residual_max_A"]
 
     # Switches stay unmerged and lines are stamped with their own impedance;
     # only a line of exactly zero impedance and the internal bonds merge.
@@ -347,7 +381,11 @@ function _nodal_balance_residuals(net, result, findings, tol)
     for i in values(of); members[i] += 1; end
 
     blocked = Dict{Int,String}()      # row => why it cannot be assessed
-    block!(node, reason) = (i = get(of, node, 0); i == 0 || get!(blocked, i, reason); nothing)
+    # A device or switch terminal its bus does not declare has no row to put
+    # its current in; the balance there is unassessed rather than dropped.
+    undeclared = Set{_Node}()
+    row_of(node) = (i = get(of, node, 0); i == 0 && push!(undeclared, node); i)
+    block!(node, reason) = (i = row_of(node); i == 0 || get!(blocked, i, reason); nothing)
 
     # Passive network without transformers, then each transformer on its own
     # so that one unsupported unit blocks its own rows only.
@@ -357,6 +395,7 @@ function _nodal_balance_residuals(net, result, findings, tol)
     xfmr_res = _record(result, "transformer")
     xfmrs = get(net, "transformer", Dict())
     xlabels = _xfmr_neutral_labels(net)
+    unreadable = Set((u.subtype, u.id) for u in xfmr_units if u.states === nothing)
     for (subtype, sub) in (xfmrs isa AbstractDict ? xfmrs : Dict())
         sub isa AbstractDict || continue
         for (xid, x) in sub
@@ -380,7 +419,8 @@ function _nodal_balance_residuals(net, result, findings, tol)
                     w isa AbstractDict && push!(buses, string(get(w, "bus", "")))
                 end
                 for b in buses, t in get(get(get(net, "bus", Dict()), b, Dict()), "terminal_names", String[])
-                    block!((b, string(t)), assumed ? "missing_transformer_tap" : "transformer_needs_ideal_coupling")
+                    block!((b, string(t)), (subtype, string(xid)) in unreadable ? "transformer_record_unreadable" :
+                        assumed ? "missing_transformer_tap" : "transformer_needs_ideal_coupling")
                 end
                 continue
             end
@@ -402,7 +442,7 @@ function _nodal_balance_residuals(net, result, findings, tol)
 
     inj = zeros(ComplexF64, n)
     function add!(node, current)
-        i = get(of, node, 0)
+        i = row_of(node)
         i == 0 && return
         inj[i] += current
         scale[i] += abs(current)
@@ -435,6 +475,12 @@ function _nodal_balance_residuals(net, result, findings, tol)
         end
     end
 
+    # The assembly leaves out a terminal without a row, and its current with it.
+    for key in ("shunt", "capacitor"), dev in values(get(net, key, Dict()))
+        dev isa AbstractDict || continue
+        foreach(t -> row_of((string(get(dev, "bus", "")), string(t))), get(dev, "terminal_map", String[]))
+    end
+
     # Switch currents, positive leaving the from-bus into the switch.
     switch_res = _record(result, "switch")
     for (sid, sw) in get(net, "switch", Dict())
@@ -442,7 +488,12 @@ function _nodal_balance_residuals(net, result, findings, tol)
         bfr = string(get(sw, "bus_from", "")); bto = string(get(sw, "bus_to", ""))
         tmf = string.(get(sw, "terminal_map_from", String[])); tmt = string.(get(sw, "terminal_map_to", String[]))
         rec = _record(switch_res, string(sid))
-        for k in 1:min(length(tmf), length(tmt))
+        # A conductor named on one side only has no equation here or in the
+        # other switch checks.
+        paired = min(length(tmf), length(tmt))
+        foreach(t -> block!((bfr, t), "unpaired_switch_conductor"), tmf[paired+1:end])
+        foreach(t -> block!((bto, t), "unpaired_switch_conductor"), tmt[paired+1:end])
+        for k in 1:paired
             current = _resid_complex(_record(rec, tmf[k]), "cr", "ci")
             if isfinite(current)
                 add!((bfr, tmf[k]), -current); add!((bto, tmt[k]), current)
@@ -484,25 +535,28 @@ function _nodal_balance_residuals(net, result, findings, tol)
     end
 
     rows = Dict{String,Any}[]
-    unassessed = Dict{String,Int}()
+    unassessed = _SkippedRows()
+    terminal(node) = "bus '$(node[1])' terminal '$(node[2])'"
+    foreach(node -> _skip!(unassessed, "undeclared_terminal", terminal(node)), undeclared)
+    custom = _has_custom_injection(result)
     for i in 1:n
+        reduced = members[i] > 1
+        where = terminal(nodes[i]) * (reduced ? " (reduced node of $(members[i]) terminals)" : "")
         reason = get(blocked, i, nothing)
         reason === nothing && !isfinite(drawn[i]) && (reason = "missing_voltage")
+        reason === nothing && custom && (reason = "custom_injection_current_not_reported")
         if reason !== nothing
-            _count!(unassessed, reason); continue
+            _skip!(unassessed, reason, where); continue
         end
-        reduced = members[i] > 1
-        where = "bus '$(nodes[i][1])' terminal '$(nodes[i][2])'" *
-                (reduced ? " (reduced node of $(members[i]) terminals)" : "")
         push!(rows, _resid_row(where,
             Dict{String,Any}("bus" => nodes[i][1], "terminal" => nodes[i][2], "reduced" => reduced),
             abs(drawn[i] - inj[i]), "A", scale[i], _resid_tolerance(atol, rtol, scale[i], cap)))
     end
-    summary = _residual_summary(rows, n, unassessed, "A", rtol, atol,
+    summary = _residual_summary(rows, n + length(undeclared), unassessed, "A", rtol, atol,
                                 _CURRENT_TOLERANCE_DEFINITION; cap)
     summary["n_reduced_nodes"] = count(>(1), members)
     if n_slack > 0
-        assessed = [i for i in 1:n if !haskey(blocked, i) && isfinite(drawn[i])]
+        assessed = custom ? Int[] : [i for i in 1:n if !haskey(blocked, i) && isfinite(drawn[i])]
         relaxed = isempty(assessed) ? nothing :
             maximum(abs(drawn[i] - inj[i] - slack[i]) / _resid_tolerance(atol, rtol, scale[i] + abs(slack[i]), cap)
                     for i in assessed)
@@ -525,7 +579,9 @@ end
 function _connection_voltage_residuals(net, result, findings, tol)
     rtol = tol["connection_voltage_rtol"]; atol = tol["connection_voltage_abs"]
     bus_res = _record(result, "bus")
-    pairs = _resid_ideal_bonds(net, _neutral_labels(net))
+    unassessed = _SkippedRows()
+    pairs = _resid_ideal_bonds(net, _neutral_labels(net);
+        unreadable=what -> _skip!(unassessed, "transformer_record_unreadable", what))
     for (sid, sw) in get(net, "switch", Dict())
         sw isa AbstractDict || continue
         _ybus_switch_is_open(sid, sw) && continue
@@ -534,19 +590,20 @@ function _connection_voltage_residuals(net, result, findings, tol)
             push!(pairs, ((string(sw["bus_from"]), tmf[k]), (string(sw["bus_to"]), tmt[k]), "closed switch '$sid'"))
         end
     end
+    n_total = length(pairs) + sum(length, values(unassessed); init=0)
     rows = Dict{String,Any}[]
-    unassessed = Dict{String,Int}()
     for (a, b, what) in pairs
+        where = "$what: bus '$(a[1])' terminal '$(a[2])' and bus '$(b[1])' terminal '$(b[2])'"
         va = _resid_voltage(bus_res, a); vb = _resid_voltage(bus_res, b)
         if !(isfinite(va) && isfinite(vb))
-            _count!(unassessed, "missing_voltage"); continue
+            _skip!(unassessed, "missing_voltage", where); continue
         end
         scale = max(abs(va), abs(vb))
-        push!(rows, _resid_row("$what: bus '$(a[1])' terminal '$(a[2])' and bus '$(b[1])' terminal '$(b[2])'",
+        push!(rows, _resid_row(where,
             Dict{String,Any}("connection" => what, "from" => collect(a), "to" => collect(b)),
             abs(va - vb), "V", scale, atol + rtol * scale))
     end
-    summary = _residual_summary(rows, length(pairs), unassessed, "V", rtol, atol,
+    summary = _residual_summary(rows, n_total, unassessed, "V", rtol, atol,
         "tolerance = abs + rtol * scale, with scale the larger voltage magnitude of the two terminals")
     _residual_finding!(findings, "E.SOL.CONNECTION_VOLTAGE_RESIDUAL", summary, "ideal connections",
         "a closed switch, internal bond or zero-impedance line carries different voltages " *
@@ -561,7 +618,7 @@ function _open_switch_current_residuals(net, result, findings, tol)
     atol = tol["branch_current_abs"]
     switch_res = _record(result, "switch")
     rows = Dict{String,Any}[]
-    unassessed = Dict{String,Int}()
+    unassessed = _SkippedRows()
     n_total = 0
     for (sid, sw) in get(net, "switch", Dict())
         sw isa AbstractDict || continue
@@ -570,11 +627,12 @@ function _open_switch_current_residuals(net, result, findings, tol)
         rec = _record(switch_res, string(sid))
         for k in 1:min(length(tmf), length(tmt))
             n_total += 1
+            where = "open switch '$sid' conductor '$(tmf[k])'"
             current = _resid_complex(_record(rec, tmf[k]), "cr", "ci")
             if !isfinite(current)
-                _count!(unassessed, "missing_switch_current"); continue
+                _skip!(unassessed, "missing_switch_current", where); continue
             end
-            push!(rows, _resid_row("open switch '$sid' conductor '$(tmf[k])'",
+            push!(rows, _resid_row(where,
                 Dict{String,Any}("switch" => string(sid), "terminal" => tmf[k]),
                 abs(current), "A", 0.0, atol))
         end
@@ -598,7 +656,7 @@ function _device_power_residuals(net, result, findings, tol, xfmr_units)
     bus_res = _record(result, "bus")
     labels = _neutral_labels(net); roles = _terminal_roles(net)
     rows = Dict{String,Any}[]
-    unassessed = Dict{String,Int}()
+    unassessed = _SkippedRows()
     n_total = 0
     # Powers the profiler derived from the primal point (the result did not
     # supply them) equal V·conj(I) by construction; such a row checks nothing.
@@ -611,26 +669,27 @@ function _device_power_residuals(net, result, findings, tol, xfmr_units)
             bus = string(get(dev, "bus", ""))
             coils = _resid_expected_coils(family, dev, _resid_coils(family, dev, net, labels, roles))
             if coils === nothing
-                n_total += 1; _count!(unassessed, "unsupported_device_geometry"); continue
+                n_total += 1; _skip!(unassessed, "unsupported_device_geometry", "$key '$id'"); continue
             end
             rec = _record(res, string(id))
             for (coil_key, t_pos, t_neg) in coils
                 coil = _record(rec, coil_key)
                 n_total += 1
+                where = "$key '$id' coil '$coil_key'"
                 if "$key.$id.$coil_key.$pkey" in derived
-                    _count!(unassessed, "power_not_supplied"); continue
+                    _skip!(unassessed, "power_not_supplied", where); continue
                 end
                 current = _resid_complex(coil, rkey, ikey)
                 reported = _resid_complex(coil, pkey, qkey)
                 dv = _resid_voltage(bus_res, (bus, t_pos)) -
                      (t_neg === nothing ? 0.0 : _resid_voltage(bus_res, (bus, t_neg)))
                 if !isfinite(dv)
-                    _count!(unassessed, "missing_voltage"); continue
+                    _skip!(unassessed, "missing_voltage", where); continue
                 elseif !isfinite(current) || !isfinite(reported)
-                    _count!(unassessed, "missing_device_current_or_power"); continue
+                    _skip!(unassessed, "missing_device_current_or_power", where); continue
                 end
                 scale = abs(dv) * abs(current)
-                push!(rows, _resid_row("$key '$id' coil '$coil_key'",
+                push!(rows, _resid_row(where,
                     Dict{String,Any}("component" => key, "id" => string(id), "terminal" => coil_key),
                     abs(reported - dv * conj(current)), "VA", scale, atol + rtol * scale))
             end
@@ -639,7 +698,7 @@ function _device_power_residuals(net, result, findings, tol, xfmr_units)
     for unit in xfmr_units
         _transformer_annotation_rows!(unit) do where, w, reported, computed
             n_total += 1
-            isfinite(computed) || return _count!(unassessed, "missing_device_current_or_power")
+            isfinite(computed) || return _skip!(unassessed, "missing_device_current_or_power", where)
             push!(rows, _resid_row(where,
                 Dict{String,Any}("component" => "transformer", "id" => unit.id,
                                  "side" => w.side, "winding" => w.k),
