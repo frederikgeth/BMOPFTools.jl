@@ -1600,6 +1600,16 @@
       "knowledge_ids": []
     },
     {
+      "code": "W.PROV.DSS_EMERGENCY_RATING_ONLY",
+      "severity": "WARNING",
+      "namespace": "PROV",
+      "catalogue_section": "PROV",
+      "section_title": "provenance & conventions",
+      "meaning": "One or more OpenDSS lines have an emergency rating (`emergamps`), on the line or its linecode, but no normal rating (`normamps`), and `from_dss` imported them without a current limit. `i_max` is the continuous rating, and the 400 A that OpenDSS assumes for `normamps` is not in the deck. `detail[\"emergamps\"]` gives the emergency rating of each line. Write `normamps` in the deck, or set `i_max`, to limit these lines. See [Line ratings](@ref dss-line-ratings).",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
       "code": "E.PROV.DSS_OPEN_DELTA_UNSUPPORTED",
       "severity": "ERROR",
       "namespace": "PROV",
@@ -2202,7 +2212,7 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "`i_max` exactly `provenance.dss_defaults.normamps` (default 400 A, the OpenDSS `normamps` default; 600 A is excluded as a common genuine rating).",
+      "meaning": "`i_max` exactly `provenance.dss_defaults.normamps` (default 400 A, the OpenDSS `normamps` default; 600 A is excluded as a common genuine rating). `from_dss` does not import a default the deck leaves out, so on its output the deck states 400 A, by hand or because the tool that wrote it did.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3930,6 +3940,26 @@
       "knowledge_ids": []
     },
     {
+      "code": "W.DER.LOAD_CONNECTION",
+      "severity": "WARNING",
+      "namespace": "DER",
+      "catalogue_section": "DER",
+      "section_title": "distributed-energy-resource augmentation",
+      "meaning": "One or more candidate buses got no generator because their loads do not give it a connection: a load names a terminal the bus does not have or has the wrong number of powers, more than three phases carry load, the neutral is not declared and cannot be used, or the recipe's configuration does not fit the loaded phases. `buses` gives the reason per bus.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "I.DER.MIXED_LOADS",
+      "severity": "INFO",
+      "namespace": "DER",
+      "catalogue_section": "DER",
+      "section_title": "distributed-energy-resource augmentation",
+      "meaning": "One or more generators were connected at buses whose loads differ in configuration or terminals. The generator is sized from all the loads and connected to the phases that carry load. `buses` gives the loads, the terminals and the reason per bus.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
       "code": "W.DER.OVERSUPPLY",
       "severity": "WARNING",
       "namespace": "DER",
@@ -3956,6 +3986,26 @@
       "catalogue_section": "IBR",
       "section_title": "inverter-based-resource augmentation",
       "meaning": "IBR augmentation placed one or more devices; the Finding records the strategy, count, total apparent-power rating, and rating/load ratio.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.IBR.LOAD_CONNECTION",
+      "severity": "WARNING",
+      "namespace": "IBR",
+      "catalogue_section": "IBR",
+      "section_title": "inverter-based-resource augmentation",
+      "meaning": "One or more candidate buses got no IBR because their loads do not give it a connection: a load names a terminal the bus does not have or has the wrong number of powers, more than three phases carry load, the neutral is not declared and cannot be used, or the recipe's configuration does not fit the loaded phases. `buses` gives the reason per bus.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "I.IBR.MIXED_LOADS",
+      "severity": "INFO",
+      "namespace": "IBR",
+      "catalogue_section": "IBR",
+      "section_title": "inverter-based-resource augmentation",
+      "meaning": "One or more IBRs were connected at buses whose loads differ in configuration or terminals. The IBR is sized from all the loads and connected to the phases that carry load. `buses` gives the loads, the terminals and the reason per bus.",
       "contract_id": null,
       "knowledge_ids": []
     },
