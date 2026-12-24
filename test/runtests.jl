@@ -4294,6 +4294,10 @@ include("mcp_execution_tests.jl")
         include("ibr_placement_tests.jl")
     end
 
+    @testset "Placement at buses with several loads" begin
+        include("placement_phases_tests.jl")
+    end
+
     @testset "Load models — validation and analysis" begin
         mk(extra) = parse_bmopf("""
         {"bus":{"src":{"terminal_names":["1","2","3","n"],"perfectly_grounded_terminals":["n"]},
