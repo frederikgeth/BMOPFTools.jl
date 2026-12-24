@@ -954,7 +954,6 @@ function solution_check(net::Dict{String,Any},
     # ── Helpers ───────────────────────────────────────────────────────────────
     # Threshold for "active" (near-binding): within this fraction of the bound value.
     active_frac = tolerances["active_fraction"]
-    active_pct = _fmt_fraction(active_frac)
 
     # Tolerance below which an excursion past a bound is treated as the optimizer
     # sitting *at* the bound (active), not violating it. A solved interior-point
@@ -983,7 +982,8 @@ function solution_check(net::Dict{String,Any},
                               tolerances["apparent_power_abs"])
 
     # Returns (violated, active) given value v, lower lb, upper ub (either may be nothing).
-    # Uses an absolute fallback of 0.01 × |bound| for bounds near zero. `abs_floor`
+    # A value is active within `active_frac` × |bound| of a bound, and never less than
+    # `_ACTIVE_ABS_FLOOR`, which governs for bounds near zero. `abs_floor`
     # sets the absolute violation slack for quantities whose bound can be exactly
     # zero (powers), where a relative tolerance vanishes.
     function _bound_status(v::Real, lb, ub; abs_floor::Float64=bound_abs)
@@ -991,18 +991,19 @@ function solution_check(net::Dict{String,Any},
         active   = false
         if lb !== nothing
             lb_f = Float64(lb)
-            tol  = max(active_frac * abs(lb_f), 1e-6)
+            tol  = max(active_frac * abs(lb_f), _ACTIVE_ABS_FLOOR)
             v < lb_f - viol_tol(lb_f; abs_floor) && (violated = true)
             !violated && v < lb_f + tol && (active = true)
         end
         if ub !== nothing
             ub_f = Float64(ub)
-            tol  = max(active_frac * abs(ub_f), 1e-6)
+            tol  = max(active_frac * abs(ub_f), _ACTIVE_ABS_FLOOR)
             v > ub_f + viol_tol(ub_f; abs_floor) && (violated = true)
             !violated && v > ub_f - tol && (active = true)
         end
         violated, active
     end
+    margin(v, lb, ub, unit) = _fmt_active_margin(v, lb, ub, active_frac, unit)
 
     buses   = get(net, "bus", Dict())
     bus_res = get(result, "bus", Dict())
@@ -1044,7 +1045,7 @@ function solution_check(net::Dict{String,Any},
             msg = viol ? "Bus '$bid' terminal '$(e.a)': vm=$(_fmt_v(value)) violates " *
                     "[$(lb === nothing ? "−∞" : _fmt_v(Float64(lb))), " *
                     "$(ub === nothing ? "+∞" : _fmt_v(Float64(ub)))]." :
-                  "Bus '$bid' terminal '$(e.a)': vm=$(_fmt_v(value)) is within $active_pct of a " *
+                  "Bus '$bid' terminal '$(e.a)': vm=$(_fmt_v(value)) is within $(margin(value, lb, ub, "V")) of a " *
                     "voltage bound (active constraint)."
             detail = Dict{String,Any}("bus"=>bid,"terminal"=>e.a,"vm"=>value,
                                       "v_min"=>lb,"v_max"=>ub,"flavour"=>"vm")
@@ -1357,7 +1358,7 @@ function solution_check(net::Dict{String,Any},
                     push!(findings, Finding(INFO, "I.SOL.THERMAL_ACTIVE",
                         :solution, :line, lid,
                         "Line '$lid' conductor '$t': cm_$side=$(_fmt_a(cm)) is within " *
-                        "$active_pct of i_max=$(_fmt_a(i_lim)).",
+                        "$(margin(cm, nothing, i_lim, "A")) of i_max=$(_fmt_a(i_lim)).",
                         Dict{String,Any}("active_fraction"=>active_frac,"line"=>lid,"terminal"=>t,
                                          "endpoint"=>side,"conductor"=>k,"bus"=>bid,"cm_$side"=>cm,"i_max"=>i_lim)))
                 end
@@ -1385,7 +1386,7 @@ function solution_check(net::Dict{String,Any},
                         push!(findings, Finding(INFO, "I.SOL.THERMAL_ACTIVE",
                             :solution, :line, lid,
                             "Line '$lid' conductor '$t': |S|=$(_fmt_va(smag)) is within " *
-                            "$active_pct of s_max=$(_fmt_va(s_lim)).",
+                            "$(margin(smag, nothing, s_lim, "VA")) of s_max=$(_fmt_va(s_lim)).",
                             Dict{String,Any}("active_fraction"=>active_frac,"line"=>lid,"terminal"=>t,
                                              "endpoint"=>side,"conductor"=>k,"bus"=>bid,"s"=>smag,"s_max"=>s_lim)))
                     end
@@ -1425,7 +1426,7 @@ function solution_check(net::Dict{String,Any},
                     n_therm_active += 1
                     push!(findings, Finding(INFO, "I.SOL.THERMAL_ACTIVE",
                         :solution, :switch, sid,
-                        "Switch '$sid' conductor '$t': cm=$(_fmt_a(cm)) is within $active_pct of " *
+                        "Switch '$sid' conductor '$t': cm=$(_fmt_a(cm)) is within $(margin(cm, nothing, i_lim, "A")) of " *
                         "i_max=$(_fmt_a(i_lim)).",
                         Dict{String,Any}("active_fraction"=>active_frac,"switch"=>sid,"terminal"=>t,"cm"=>cm,"i_max"=>i_lim)))
                 end
@@ -1449,7 +1450,7 @@ function solution_check(net::Dict{String,Any},
                         push!(findings, Finding(INFO, "I.SOL.THERMAL_ACTIVE",
                             :solution, :switch, sid,
                             "Switch '$sid' conductor '$t': |S|=$(_fmt_va(smag)) is within " *
-                            "$active_pct of s_max=$(_fmt_va(s_lim)).",
+                            "$(margin(smag, nothing, s_lim, "VA")) of s_max=$(_fmt_va(s_lim)).",
                             Dict{String,Any}("active_fraction"=>active_frac,"switch"=>sid,"terminal"=>t,"s"=>smag,"s_max"=>s_lim)))
                     end
                 end
@@ -1471,7 +1472,7 @@ function solution_check(net::Dict{String,Any},
         w = check.cap.winding; limit = check.cap.limit; field = check.cap.field
         viol = check.status === :violated
         viol ? (n_therm_viol += 1) : (n_therm_active += 1)
-        relation = viol ? "exceeds" : "is within $active_pct of"
+        relation = viol ? "exceeds" : "is within $(margin(check.value, nothing, limit, check.cap.quantity === :current ? "A" : "VA")) of"
         source = check.basis == "reported" ? " (from the reported winding current)" : ""
         detail = Dict{String,Any}("transformer"=>tid, "side"=>w.side, "basis"=>check.basis, "field"=>field)
         viol || (detail["active_fraction"] = active_frac)
@@ -1568,7 +1569,7 @@ function solution_check(net::Dict{String,Any},
                     push!(findings, Finding(INFO, "I.SOL.GEN_ACTIVE",
                         :solution, :generator, gid,
                         "Generator '$gid' phase '$t_ph': $field=$(fmt(v)) is within " *
-                        "$active_pct of its bound (active).",
+                        "$(margin(v, lo, hi, field == "qg" ? "var" : "W")) of its bound (active).",
                         Dict{String,Any}("active_fraction"=>active_frac,"generator"=>gid,"terminal"=>t_ph,
                                          "field"=>field,"value"=>v,"lo"=>lo,"hi"=>hi)))
                 end
@@ -1762,7 +1763,7 @@ function solution_check(net::Dict{String,Any},
                 elseif act
                     n_inv_active += 1
                     push!(findings, Finding(INFO, "I.SOL.IBR_ACTIVE", :solution, :ibr, inv_id,
-                        "IBR '$inv_id' phase '$t_ph': pg=$(_fmt_mw(pg)) is within $active_pct of its P bound.",
+                        "IBR '$inv_id' phase '$t_ph': pg=$(_fmt_mw(pg)) is within $(margin(pg, lo, hi, "W")) of its P bound.",
                         Dict{String,Any}("active_fraction"=>active_frac,"ibr"=>inv_id,"terminal"=>t_ph,"pg"=>pg,"lo"=>lo,"hi"=>hi)))
                 end
             end
@@ -2760,13 +2761,13 @@ function voltage_zone_summary(net::Dict{String,Any}, result::Dict{String,Any};
                 if lb !== nothing && vm < Float64(lb) - 1e-9
                     bus_viol = true
                 elseif lb !== nothing &&
-                       vm < Float64(lb) + max(active_frac*abs(Float64(lb)), 1e-6)
+                       vm < Float64(lb) + max(active_frac*abs(Float64(lb)), _ACTIVE_ABS_FLOOR)
                     bus_active = true
                 end
                 if ub !== nothing && vm > Float64(ub) + 1e-9
                     bus_viol = true
                 elseif ub !== nothing &&
-                       vm > Float64(ub) - max(active_frac*abs(Float64(ub)), 1e-6)
+                       vm > Float64(ub) - max(active_frac*abs(Float64(ub)), _ACTIVE_ABS_FLOOR)
                     bus_active = true
                 end
             end
@@ -2862,8 +2863,22 @@ end
 
 # ── Formatting helpers (local to this file) ───────────────────────────────────
 # A configured threshold as it is written in a message: 10.0 as "10", 0.01 as "1 %".
-_fmt_num(x::Real) = replace(string(round(Float64(x); sigdigits=4)), r"\.0$" => "")
+# Ten digits keep the setting as written and drop the round-off of 100 * 0.07.
+function _fmt_num(x::Real)
+    r = round(Float64(x); sigdigits=10)
+    isinteger(r) && abs(r) < 1e15 ? string(Int(r)) : replace(string(r), ".0e" => "e")
+end
 _fmt_fraction(x::Real) = "$(_fmt_num(100x)) %"
+# Smallest distance from a bound that counts as active, in the bound's own unit.
+const _ACTIVE_ABS_FLOOR = 1e-6
+# Distance within which `v` counts as active at the bound it is near: the
+# configured fraction, or the floor where the fraction of the bound is smaller.
+function _fmt_active_margin(v::Real, lb, ub, frac::Real, unit::AbstractString)
+    tol(b) = max(frac * abs(Float64(b)), _ACTIVE_ABS_FLOOR)
+    bound = lb !== nothing && (ub === nothing || v < Float64(lb) + tol(lb)) ? lb : ub
+    frac * abs(Float64(bound)) < _ACTIVE_ABS_FLOOR ? "$(_fmt_num(_ACTIVE_ABS_FLOOR)) $unit" :
+                                                    _fmt_fraction(frac)
+end
 _fmt_v(v::Float64)  = "$(round(v; digits=2)) V"
 _fmt_a(v::Float64)  = "$(round(v; digits=2)) A"
 _fmt_mw(v::Float64) = abs(v) >= 1e6 ? "$(round(v/1e6; digits=3)) MW" :

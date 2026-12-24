@@ -101,7 +101,7 @@ Reading those tiers back as engineering judgment:
   Traceability does not make the value applicable everywhere: confirm the jurisdiction, voltage class, revision,
   planning/operational purpose, and any local connection agreement before using
   the value in a published study.
-- **Heuristic** (`:heuristic`): two kinds of value share this tag. The thermal
+- **Heuristic** (`:heuristic`): three kinds of value share this tag. The thermal
   ratings (`heuristic_ampacity_estimate`): the pass reads each conductor's diagonal
   resistance R₁₁ as a size fingerprint and looks up a representative ampacity.
   This is not a standards-conformant rating: R₁₁ is the series resistance
@@ -116,6 +116,8 @@ Reading those tiers back as engineering judgment:
   real conductor schedule before publishing. The second kind is the loose
   guard bounds (`solver_regularisation` on `v_min`/`v_max`) and the
   instantaneous unbalance limit `vuf_max`: study policies, not physical claims.
+  The third is the voltage window of medium- and high-voltage buses
+  (`planning_practice`), which no standard states.
 - **Synthetic** (`:synthetic`): design choices. These appear when you place
   dispatchable generation, which is a scenario choice rather than a fact. Placement
   goes before `augment_case`, so the generation pass gives the new generators

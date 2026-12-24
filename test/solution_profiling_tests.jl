@@ -1184,6 +1184,17 @@ end
     @test large["init_rel_error_max"] == 0.05 && length(large["terminals"]) == 1
 end
 
+@testset "SOL — thresholds as written in messages" begin
+    num, margin = BMOPFTools._fmt_num, BMOPFTools._fmt_active_margin
+    @test num.([10.0, 1e7, 2.5, 12345.0, 1e-6]) == ["10", "10000000", "2.5", "12345", "1e-6"]
+    @test BMOPFTools._fmt_fraction(0.07) == "7 %"
+    # 1 % of 200 A governs; 1 % of a zero bound is below the 1e-6 W floor.
+    @test margin(199.0, nothing, 200.0, 0.01, "A") == "1 %"
+    @test margin(0.0, 0.0, 2000.0, 0.01, "W") == "1e-6 W"
+    @test margin(1999.0, 0.0, 2000.0, 0.01, "W") == "1 %"
+    @test margin(0.0, nothing, 0.0, 0.01, "W") == "1e-6 W"
+end
+
 # ── voltage_zone_summary: declared-base median + active/violation per phase ────
 @testset "SOL — zone summary declared base and per-phase status" begin
     net = _base_net()

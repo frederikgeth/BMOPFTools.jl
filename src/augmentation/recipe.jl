@@ -1,3 +1,6 @@
+# Manifest rule of voltage bounds that no standard states.
+const _PLANNING_PRACTICE_RULE = "planning_practice"
+
 """
     AugmentationRecipe
 
@@ -52,17 +55,19 @@ Base.@kwdef struct AugmentationRecipe
 
     # ── Phase-to-neutral bounds (four-wire buses with neutral) ────────────────
     # Applied as fractions of the declared phase-to-neutral voltage.
-    # EN 50160:2010, 4.2.2 (LV) and 5.2 (MV): 95-%-of-week criterion for LV, ±10 %
-    # for LV and MV.
-    # MV operational planning practice often uses ±6 % to budget for downstream
-    # voltage drop to LV customers.
+    # LV: EN 50160:2010, 4.2.2 (±10 %, 95-%-of-week criterion).
+    # MV: planning practice, not a standard's limit. Planners often hold ±6 % to
+    # budget for the voltage drop to LV customers; EN 50160 itself allows ±10 %
+    # at MV (`voltage_limit_recipe("EN50160")` applies that). HV buses with a
+    # neutral take the MV band.
     vpn_lv_pu :: Tuple{Float64,Float64} = (0.90, 1.10)   # EN 50160 LV
     vpn_mv_pu :: Tuple{Float64,Float64} = (0.94, 1.06)   # DSO planning MV ±6 %
 
     # ── Phase-to-phase bounds ─────────────────────────────────────────────────
     # Pair nominals depend on the supported phasor arrangement (√3 or 2).
     # For three-wire buses this is the only phase-voltage constraint available.
-    # HV (three-wire only in practice): ±5 % transmission planning band.
+    # HV (three-wire only in practice): ±5 % transmission planning band, likewise
+    # planning practice and not an EN 50160 value.
     vpp_lv_pu :: Tuple{Float64,Float64} = (0.90, 1.10)   # EN 50160 LV ±10 %
     vpp_mv_pu :: Tuple{Float64,Float64} = (0.94, 1.06)   # DSO planning MV ±6 %
     vpp_hv_pu :: Tuple{Float64,Float64} = (0.95, 1.05)   # transmission ±5 %
@@ -75,10 +80,13 @@ Base.@kwdef struct AugmentationRecipe
 
     # ── Rule named in the manifest for the vpn/vpp bounds, per level ─────────
     # `voltage_limit_recipe` sets it to the preset the bounds come from.
-    # The clause numbers are those that EN 50160:2010/A1:2015, Annex ZA, refers to.
-    # It does not name the MV clause on supply voltage variations, so MV cites 5.2.
+    # The LV clause number is the one EN 50160:2010/A1:2015, Annex ZA, refers to.
+    # `mv_limit_rule` names the source of `vpn_mv_pu` and `vpp_mv_pu`, and
+    # `hv_limit_rule` that of `vpp_hv_pu`. Bounds whose rule is "planning_practice"
+    # are recorded with confidence `:heuristic`, all others with `:standard`.
     lv_limit_rule :: String = "EN50160:2010§4.2.2"
-    mv_limit_rule :: String = "EN50160:2010§5.2"
+    mv_limit_rule :: String = _PLANNING_PRACTICE_RULE
+    hv_limit_rule :: String = _PLANNING_PRACTICE_RULE
 
     # ── Intra-bus angle-difference window ─────────────────────────────────────
     # Symmetric window (radians) injected as va_diff_min = −window, va_diff_max =
