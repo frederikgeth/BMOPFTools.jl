@@ -844,38 +844,37 @@ end
         reports = map(scales) do scale
             ctx = _zone_solve(_zone_capacitive(scale); per_unit, options=_default_tol())
             report = opf_marginal_prices(ctx; ports=_ZONE_PORTS)
-            (scale, report, BMOPFTools.opf_coordinate_bases(ctx, "it1").voltage)
+            (scale, report)
         end
         # With almost no tie the model is almost singular, and a solve may fail.
-        @test all(((scale, report, _),) -> scale < 1e-3 || !isempty(report.port_prices), reports)
-        filter!(((_, report, _),) -> !isempty(report.port_prices), reports)
-        assessed = [_zone_probe(r, "it1:a-earth").status == :assessed for (_, r, _) in reports]
+        @test all(((scale, report),) -> scale < 1e-3 || !isempty(report.port_prices), reports)
+        filter!(((_, report),) -> !isempty(report.port_prices), reports)
+        assessed = [_zone_probe(r, "it1:a-earth").status == :assessed for (_, r) in reports]
         # Assessed where the tie is firm, not where it is weak, with one change.
         @test first(assessed) && !last(assessed)
         @test issorted(assessed; rev=true)
         # A firm tie raises nothing at all.
         @test isempty(first(reports)[2].findings)
-        for ((scale, report, base), ok) in zip(reports, assessed)
+        for ((_, report), ok) in zip(reports, assessed)
             port = _zone_probe(report, "it1:a-earth")
             @test report.status == port.status
             @test length(_weak_findings(report)) == !ok
             pair = _zone_probe(report, "it1:a-b")
-            if ok
-                @test abs(port.active_price - pair.active_price) <=
-                      ZONE_EARTH_PRICE_RTOL * pair.active_price
-                continue
-            end
-            # The permitted residuals r on the voltages of N = 6 terminals add up to
-            # √N r, and the capacitance Y of both line ends (3 × 2 × 50 nS/m × 80 m)
-            # balances it. The error is relative to the solver's dual, not to the
-            # right one.
-            scale >= 1e-3 || continue       # the voltage of the island drifts below that
-            residual = sqrt(6) * ZONE_DEFAULT_TOL / base
+            ok && @test abs(port.active_price - pair.active_price) <=
+                        ZONE_EARTH_PRICE_RTOL * pair.active_price
+        end
+        # The permitted residuals r on the voltages of N = 6 terminals add up to √N r,
+        # and the capacitance Y of both line ends (3 × 2 × 50 nS/m × 80 m) balances it.
+        # The solves are accurate, so that the duals of the three phases have one size,
+        # and the tolerance on the price is one that none of them meets.
+        for scale in (100.0, 10.0, 1.0)
+            ctx = _zone_solve(_zone_capacitive(scale); per_unit)
+            report = opf_marginal_prices(ctx; ports=_ZONE_PORTS, earth_price_tolerance=1e-10)
+            base = BMOPFTools.opf_coordinate_bases(ctx, "it1").voltage
+            residual = sqrt(6) * ZONE_SOLVER_TOL / base
             admittance = 6 * 50e-9 * 80 * scale
-            dual = abs(report.node_duals[("it1", "a")])
-            detail = only(_weak_findings(report)).detail
-            @test detail["error_at_solver_tolerance"] ≈
-                  residual / (admittance * dual) rtol=ZONE_AMPLIFICATION_RTOL
+            @test only(_weak_findings(report)).detail["error_at_solver_tolerance"] ≈
+                residual / (admittance * abs(report.node_duals[("it1", "a")])) rtol=ZONE_AMPLIFICATION_RTOL
         end
         # With no tie the zone is open. It is then reported as that and nothing else.
         open = opf_marginal_prices(

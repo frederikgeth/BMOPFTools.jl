@@ -2734,7 +2734,7 @@ threshold = "1e-3 relative on assessed prices (ZONE_EARTH_PRICE_RTOL); 5e-2 rela
 [[row.evidence.check]]
 test = "test/marginal_price_zone_tests.jl"
 testsets = ["weakly earthed zone: status against the admittance to earth"]
-observable = "error of the price to earth at the residual that the solver's tolerance permits, against the summed residual divided by the capacitance to earth and the KCL dual, with the capacitance varied over ten decades"
+observable = "error of the price to earth at the residual that the solver's tolerance permits, against the summed residual divided by the capacitance to earth and the KCL dual, with the capacitance varied over two decades"
 unit = "1"
 threshold = "1e-2 relative (ZONE_AMPLIFICATION_RTOL)"
 
