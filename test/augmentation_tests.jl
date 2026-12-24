@@ -113,6 +113,48 @@ end
     @test "vpn_min"  in fields_written
     @test "vpp_min"  in fields_written
     @test "vuf_max" in fields_written
+    # EN 50160:2010 states the LV supply voltage variations in clause 4.2.2
+    # (4.2.2.1 and 4.2.2.2 in the references of EN 50160:2010/A1:2015, Annex ZA).
+    @test all(e -> e.rule == "EN50160:2010§4.2.2",
+              [e for e in mf.entries if e.component_id == "b1" &&
+                                        e.field in ("vpn_min", "vpn_max", "vpp_min", "vpp_max")])
+end
+
+# Only the LV default is taken from EN 50160, which allows ±10 % at MV. The ±6 % (MV)
+# and ±5 % (HV) defaults are planning practice and must not cite the standard.
+@testset "T1: Voltage bounds — rule and confidence per level" begin
+    # Source and load bus at one level; `v` is the phase-to-neutral voltage.
+    function bound_sources(v; recipe = BMOPFTools.default_recipe())
+        terminals = ["a", "b", "c", "n"]
+        bus() = Dict{String,Any}("terminal_names" => terminals,
+                                 "perfectly_grounded_terminals" => ["n"])
+        net = Dict{String,Any}("bus" => Dict{String,Any}("src" => bus(), "b" => bus()),
+            "voltage_source" => Dict{String,Any}("s" => Dict{String,Any}("bus" => "src",
+                "terminal_map" => terminals, "v_magnitude" => [v, v, v, 0.0],
+                "v_angle" => [0.0, -2π / 3, 2π / 3, 0.0])),
+            "line" => Dict{String,Any}("l" => Dict{String,Any}("bus_from" => "src", "bus_to" => "b",
+                "terminal_map_from" => terminals, "terminal_map_to" => terminals,
+                "linecode" => "lc", "length" => 1.0)),
+            "linecode" => Dict{String,Any}("lc" => Dict{String,Any}(
+                "R_series_$(i)_$(j)" => i == j ? 1e-4 : 0.0 for i in 1:4, j in 1:4)))
+        _, mf = augment_case(net; recipe)
+        Dict(e.field => (e.rule, e.confidence) for e in mf.entries if e.component_id == "b")
+    end
+    limits = ("vpn_min", "vpn_max", "vpp_min", "vpp_max")
+    standard = ("EN50160:2010§4.2.2", :standard)
+    planning = ("planning_practice", :heuristic)
+    for (v, expected) in ((230.0, standard), (6350.0, planning), (38_105.0, planning))
+        found = bound_sources(v)
+        @test all(field -> found[field] == expected, limits)
+    end
+
+    # A preset is the source of the bounds it states, and of no others: the
+    # EN 50160 preset has no HV band, so the ±5 % on an HV bus stays planning practice.
+    preset = voltage_limit_recipe("EN50160")
+    mv = bound_sources(6350.0; recipe = preset)
+    @test all(field -> mv[field] == ("grid_code:EN50160", :standard), limits)
+    hv = bound_sources(38_105.0; recipe = preset)
+    @test hv["vpp_min"] == hv["vpp_max"] == planning
 end
 
 @testset "T1: Voltage bounds — physically bracket actual voltages" begin

@@ -1,0 +1,1 @@
+- `examples/transformer_tests_tutorial.jl` runs again. It read `g_no_load` from an imported transformer, but `from_dss` writes the core branch as a shunt and keeps its per-coil values in the metadata, as the tutorial page already does. The test suite now runs the script.
