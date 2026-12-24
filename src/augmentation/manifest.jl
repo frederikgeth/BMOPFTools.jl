@@ -11,7 +11,7 @@ Fields
 - `field`          — the field name written (e.g. `"vpn_min"`, `"i_max"`)
 - `old_value`      — previous value (`nothing` if the field was absent)
 - `new_value`      — value written
-- `rule`           — transformation rule or standards citation (e.g. `"EN50160:2010§3.5"`)
+- `rule`           — transformation rule or standards citation (e.g. `"EN50160:2010§4.2.2"`)
 - `confidence`     — `:standard`, `:heuristic`, `:high`, `:medium`, `:low`, or `:synthetic`
 - `note`           — human-readable explanation
 """

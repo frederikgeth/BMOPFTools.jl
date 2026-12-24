@@ -28,8 +28,8 @@
 #                              (non-physical for a passive branch; throughput-scaled)
 #   I.SOL.NEUTRAL_SHIFT      — maximum neutral terminal voltage across non-source buses
 #   W.SOL.EARTH_VOLTAGE_RISE — voltage across a finite earth tie above a fraction of nominal
-#   W.SOL.INIT_LEVEL_MISMATCH — init voltage differs from solved by > 10× (wrong voltage level)
-#   W.SOL.INIT_LARGE_ERROR   — init voltage error > 20 % of solved value on a phase terminal
+#   W.SOL.INIT_LEVEL_MISMATCH — init/solved voltage ratio beyond init_ratio_max (wrong voltage level)
+#   W.SOL.INIT_LARGE_ERROR   — init voltage error above init_rel_error_max of the solved value on a phase terminal
 #   I.SOL.INIT_NEUTRAL_NONZERO — neutral terminal initialized non-zero
 #   W.SOL.VOLTAGE_FLOOR_ACTIVE — a floored magnitude sits on the optional study
 #                              voltage floor (result["voltage_floor"])
@@ -954,6 +954,7 @@ function solution_check(net::Dict{String,Any},
     # ── Helpers ───────────────────────────────────────────────────────────────
     # Threshold for "active" (near-binding): within this fraction of the bound value.
     active_frac = tolerances["active_fraction"]
+    active_pct = _fmt_fraction(active_frac)
 
     # Tolerance below which an excursion past a bound is treated as the optimizer
     # sitting *at* the bound (active), not violating it. A solved interior-point
@@ -1043,7 +1044,7 @@ function solution_check(net::Dict{String,Any},
             msg = viol ? "Bus '$bid' terminal '$(e.a)': vm=$(_fmt_v(value)) violates " *
                     "[$(lb === nothing ? "−∞" : _fmt_v(Float64(lb))), " *
                     "$(ub === nothing ? "+∞" : _fmt_v(Float64(ub)))]." :
-                  "Bus '$bid' terminal '$(e.a)': vm=$(_fmt_v(value)) is within 1 % of a " *
+                  "Bus '$bid' terminal '$(e.a)': vm=$(_fmt_v(value)) is within $active_pct of a " *
                     "voltage bound (active constraint)."
             detail = Dict{String,Any}("bus"=>bid,"terminal"=>e.a,"vm"=>value,
                                       "v_min"=>lb,"v_max"=>ub,"flavour"=>"vm")
@@ -1058,6 +1059,7 @@ function solution_check(net::Dict{String,Any},
             detail = Dict{String,Any}("bus"=>bid,"pair"=>e.label,"vpp"=>value,
                                       "vpp_min"=>lb,"vpp_max"=>ub,"flavour"=>"vpp")
         end
+        viol || (detail["active_fraction"] = active_frac)
         push!(findings, Finding(sev, code, :solution, :bus, bid, msg, detail))
     end
 
@@ -1129,11 +1131,13 @@ function solution_check(net::Dict{String,Any},
                 ratio = V2 / V1
                 viol, act = _bound_status(ratio, nothing, vuf_max)
                 if viol || act
+                    detail = Dict{String,Any}("flavour"=>"vuf", "value"=>ratio,
+                        "bound_max"=>vuf_max, "vpos_V"=>V1, "vneg_V"=>V2)
+                    viol || (detail["active_fraction"] = active_frac)
                     push!(findings, Finding(viol ? ERROR : INFO,
                         viol ? "E.SOL.VOLT_VIOLATION" : "I.SOL.VOLT_ACTIVE",
                         :solution, :bus, bid, "Bus '$bid': voltage-unbalance ratio checked against vuf_max.",
-                        Dict{String,Any}("flavour"=>"vuf", "value"=>ratio,
-                            "bound_max"=>vuf_max, "vpos_V"=>V1, "vneg_V"=>V2)))
+                        detail))
                     viol ? (n_volt_viol += 1) : (n_volt_active += 1)
                 end
             end
@@ -1160,11 +1164,13 @@ function solution_check(net::Dict{String,Any},
             ratio = maximum(abs(m - avg) for m in ms) / avg
             viol, act = _bound_status(ratio, nothing, lim)
             if viol || act
+                detail = Dict{String,Any}("flavour"=>label, "value"=>ratio, "bound_max"=>lim,
+                                          "magnitudes_V"=>ms, "mean_magnitude_V"=>avg)
+                viol || (detail["active_fraction"] = active_frac)
                 push!(findings, Finding(viol ? ERROR : INFO,
                     viol ? "E.SOL.VOLT_VIOLATION" : "I.SOL.VOLT_ACTIVE",
                     :solution, :bus, bid, "Bus '$bid': $(uppercase(label)) checked against $field.",
-                    Dict{String,Any}("flavour"=>label, "value"=>ratio, "bound_max"=>lim,
-                                     "magnitudes_V"=>ms, "mean_magnitude_V"=>avg)))
+                    detail))
                 viol ? (n_volt_viol += 1) : (n_volt_active += 1)
             end
         end
@@ -1185,7 +1191,7 @@ function solution_check(net::Dict{String,Any},
                 n_volt_active += 1
                 push!(findings, Finding(INFO, "I.SOL.VOLT_ACTIVE", :solution, :bus, bid,
                     "Bus '$bid': $label=$(_fmt_v(val)) is near its bound (active).",
-                    Dict{String,Any}("bus"=>bid,"sequence"=>label,"value"=>val,
+                    Dict{String,Any}("active_fraction"=>active_frac,"bus"=>bid,"sequence"=>label,"value"=>val,
                                      "bound_min"=>lb,"bound_max"=>ub,"flavour"=>label)))
             end
         end
@@ -1236,7 +1242,7 @@ function solution_check(net::Dict{String,Any},
                 push!(findings, Finding(INFO, "I.SOL.ANGLE_ACTIVE", :solution, :bus, bid,
                     "Bus '$bid' phase pair $pair: centered angle diff " *
                     "$(round(dθ, digits=4)) rad is near a va_diff bound.",
-                    Dict{String,Any}("bus"=>bid,"pair"=>pair,"va_diff"=>dθ,
+                    Dict{String,Any}("active_fraction"=>active_frac,"bus"=>bid,"pair"=>pair,"va_diff"=>dθ,
                                      "va_diff_min"=>va_diff_min,"va_diff_max"=>va_diff_max,
                                      "flavour"=>"va_diff")))
             end
@@ -1284,6 +1290,7 @@ function solution_check(net::Dict{String,Any},
             viol, act = _bound_status(Float64(delta), lo, hi)
             if viol || act
                 n_volt_viol += viol; n_volt_active += !viol
+                viol || (detail["active_fraction"] = active_frac)
                 push!(findings, Finding(viol ? ERROR : INFO,
                     viol ? "E.SOL.ANGLE_VIOLATION" : "I.SOL.ANGLE_ACTIVE", :solution, :line, lid,
                     "Line '$lid' conductor $k: signed angle difference is $(viol ? "outside" : "near") its bounds.", detail))
@@ -1350,8 +1357,8 @@ function solution_check(net::Dict{String,Any},
                     push!(findings, Finding(INFO, "I.SOL.THERMAL_ACTIVE",
                         :solution, :line, lid,
                         "Line '$lid' conductor '$t': cm_$side=$(_fmt_a(cm)) is within " *
-                        "1 % of i_max=$(_fmt_a(i_lim)).",
-                        Dict{String,Any}("line"=>lid,"terminal"=>t,
+                        "$active_pct of i_max=$(_fmt_a(i_lim)).",
+                        Dict{String,Any}("active_fraction"=>active_frac,"line"=>lid,"terminal"=>t,
                                          "endpoint"=>side,"conductor"=>k,"bus"=>bid,"cm_$side"=>cm,"i_max"=>i_lim)))
                 end
             end
@@ -1378,8 +1385,8 @@ function solution_check(net::Dict{String,Any},
                         push!(findings, Finding(INFO, "I.SOL.THERMAL_ACTIVE",
                             :solution, :line, lid,
                             "Line '$lid' conductor '$t': |S|=$(_fmt_va(smag)) is within " *
-                            "1 % of s_max=$(_fmt_va(s_lim)).",
-                            Dict{String,Any}("line"=>lid,"terminal"=>t,
+                            "$active_pct of s_max=$(_fmt_va(s_lim)).",
+                            Dict{String,Any}("active_fraction"=>active_frac,"line"=>lid,"terminal"=>t,
                                              "endpoint"=>side,"conductor"=>k,"bus"=>bid,"s"=>smag,"s_max"=>s_lim)))
                     end
                 end
@@ -1418,9 +1425,9 @@ function solution_check(net::Dict{String,Any},
                     n_therm_active += 1
                     push!(findings, Finding(INFO, "I.SOL.THERMAL_ACTIVE",
                         :solution, :switch, sid,
-                        "Switch '$sid' conductor '$t': cm=$(_fmt_a(cm)) is within 1 % of " *
+                        "Switch '$sid' conductor '$t': cm=$(_fmt_a(cm)) is within $active_pct of " *
                         "i_max=$(_fmt_a(i_lim)).",
-                        Dict{String,Any}("switch"=>sid,"terminal"=>t,"cm"=>cm,"i_max"=>i_lim)))
+                        Dict{String,Any}("active_fraction"=>active_frac,"switch"=>sid,"terminal"=>t,"cm"=>cm,"i_max"=>i_lim)))
                 end
             end
             # s_max: ground-referenced |S| = vm·cm.
@@ -1442,8 +1449,8 @@ function solution_check(net::Dict{String,Any},
                         push!(findings, Finding(INFO, "I.SOL.THERMAL_ACTIVE",
                             :solution, :switch, sid,
                             "Switch '$sid' conductor '$t': |S|=$(_fmt_va(smag)) is within " *
-                            "1 % of s_max=$(_fmt_va(s_lim)).",
-                            Dict{String,Any}("switch"=>sid,"terminal"=>t,"s"=>smag,"s_max"=>s_lim)))
+                            "$active_pct of s_max=$(_fmt_va(s_lim)).",
+                            Dict{String,Any}("active_fraction"=>active_frac,"switch"=>sid,"terminal"=>t,"s"=>smag,"s_max"=>s_lim)))
                     end
                 end
             end
@@ -1464,9 +1471,10 @@ function solution_check(net::Dict{String,Any},
         w = check.cap.winding; limit = check.cap.limit; field = check.cap.field
         viol = check.status === :violated
         viol ? (n_therm_viol += 1) : (n_therm_active += 1)
-        relation = viol ? "exceeds" : "is within 1 % of"
+        relation = viol ? "exceeds" : "is within $active_pct of"
         source = check.basis == "reported" ? " (from the reported winding current)" : ""
         detail = Dict{String,Any}("transformer"=>tid, "side"=>w.side, "basis"=>check.basis, "field"=>field)
+        viol || (detail["active_fraction"] = active_frac)
         if check.cap.quantity === :current
             merge!(detail, Dict{String,Any}("winding"=>w.k, "cm"=>check.value, "i_max"=>limit))
             text = "|I|=$(_fmt_a(check.value)) $relation $field=$(_fmt_a(limit))$source."
@@ -1560,8 +1568,8 @@ function solution_check(net::Dict{String,Any},
                     push!(findings, Finding(INFO, "I.SOL.GEN_ACTIVE",
                         :solution, :generator, gid,
                         "Generator '$gid' phase '$t_ph': $field=$(fmt(v)) is within " *
-                        "1 % of its bound (active).",
-                        Dict{String,Any}("generator"=>gid,"terminal"=>t_ph,
+                        "$active_pct of its bound (active).",
+                        Dict{String,Any}("active_fraction"=>active_frac,"generator"=>gid,"terminal"=>t_ph,
                                          "field"=>field,"value"=>v,"lo"=>lo,"hi"=>hi)))
                 end
             end
@@ -1754,8 +1762,8 @@ function solution_check(net::Dict{String,Any},
                 elseif act
                     n_inv_active += 1
                     push!(findings, Finding(INFO, "I.SOL.IBR_ACTIVE", :solution, :ibr, inv_id,
-                        "IBR '$inv_id' phase '$t_ph': pg=$(_fmt_mw(pg)) is within 1 % of its P bound.",
-                        Dict{String,Any}("ibr"=>inv_id,"terminal"=>t_ph,"pg"=>pg,"lo"=>lo,"hi"=>hi)))
+                        "IBR '$inv_id' phase '$t_ph': pg=$(_fmt_mw(pg)) is within $active_pct of its P bound.",
+                        Dict{String,Any}("active_fraction"=>active_frac,"ibr"=>inv_id,"terminal"=>t_ph,"pg"=>pg,"lo"=>lo,"hi"=>hi)))
                 end
             end
 
@@ -1776,6 +1784,7 @@ function solution_check(net::Dict{String,Any},
                         detail))
                 elseif act
                     n_inv_active += 1
+                    detail["active_fraction"] = active_frac
                     push!(findings, Finding(INFO, "I.SOL.IBR_Q_ACTIVE",
                         :solution, :ibr, inv_id,
                         "IBR '$inv_id' output '$t_ph' is near a declared reactive-power bound.",
@@ -2227,19 +2236,21 @@ function solution_check(net::Dict{String,Any},
             push!(findings, Finding(WARNING, "W.SOL.INIT_LEVEL_MISMATCH", :solution,
                 :network, nothing,
                 "$n_level_mismatch terminal(s) were initialized at a voltage more than " *
-                "10× away from the solved value — the initialization used the wrong " *
+                "$(_fmt_num(sol_cfg["init_ratio_max"]))× away from the solved value — the initialization used the wrong " *
                 "voltage level (source voltage applied to LV buses). Convergence to the " *
                 "physical solution is not guaranteed; consider using per-unit mode or " *
                 "level-aware initialization.",
-                Dict{String,Any}("terminals" => level_mismatch_locs)))
+                Dict{String,Any}("terminals" => level_mismatch_locs,
+                                 "init_ratio_max" => sol_cfg["init_ratio_max"])))
         end
         if n_large_error > 0
             push!(findings, Finding(WARNING, "W.SOL.INIT_LARGE_ERROR", :solution,
                 :network, nothing,
-                "$n_large_error phase terminal(s) have an initialization error > 20 % " *
+                "$n_large_error phase terminal(s) have an initialization error > $(_fmt_fraction(sol_cfg["init_rel_error_max"])) " *
                 "of the solved voltage magnitude — the starting point was a poor " *
                 "approximation, which may slow convergence or indicate a local minimum.",
-                Dict{String,Any}("terminals" => large_error_locs)))
+                Dict{String,Any}("terminals" => large_error_locs,
+                                 "init_rel_error_max" => sol_cfg["init_rel_error_max"])))
         end
         if n_neutral_nonzero > 0
             push!(findings, Finding(INFO, "I.SOL.INIT_NEUTRAL_NONZERO", :solution,
@@ -2613,7 +2624,7 @@ magnitude band but tracked separately as a neutral shift):
 - `max_imbalance_bus` — bus carrying that worst imbalance.
 - `max_neutral_shift_v` / `max_neutral_shift_bus` — worst neutral terminal
   voltage in the zone.
-- `status` — `"ok"`, `"active"` (within 1 % of a bound), or `"violation"`,
+- `status` — `"ok"`, `"active"` (within `solution.active_fraction` of a bound, 1 % by default), or `"violation"`,
   derived from the buses' own `v_min`/`v_max` using the same threshold as the
   bound checks.
 - `bus_rows` — per-bus drill-down records (`bus`, `vm_min_v`/`vm_max_v`,
@@ -2850,6 +2861,9 @@ function _optimization_summary(result::Dict{String,Any})::Dict{String,Any}
 end
 
 # ── Formatting helpers (local to this file) ───────────────────────────────────
+# A configured threshold as it is written in a message: 10.0 as "10", 0.01 as "1 %".
+_fmt_num(x::Real) = replace(string(round(Float64(x); sigdigits=4)), r"\.0$" => "")
+_fmt_fraction(x::Real) = "$(_fmt_num(100x)) %"
 _fmt_v(v::Float64)  = "$(round(v; digits=2)) V"
 _fmt_a(v::Float64)  = "$(round(v; digits=2)) A"
 _fmt_mw(v::Float64) = abs(v) >= 1e6 ? "$(round(v/1e6; digits=3)) MW" :

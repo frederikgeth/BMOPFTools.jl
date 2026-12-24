@@ -94,7 +94,7 @@ end
 Reading those tiers back as engineering judgment:
 
 - **Standards-derived** (`:standard`): the rule is traceable to a published
-  standard. The voltage envelopes use EN 50160 (`EN50160:2010§3.5`), and the
+  standard. The low-voltage envelopes use EN 50160 (`EN50160:2010§4.2.2`), and the
   slack cost follows the form the Task Force spec fixes
   (`TFspec_Eq135_slack_generation`); the spec fixes the form of the cost term,
   not its value, so the 1.0 \$/kWh default (`slack_cost`) is yours to choose.

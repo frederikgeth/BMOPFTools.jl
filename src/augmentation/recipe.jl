@@ -52,7 +52,8 @@ Base.@kwdef struct AugmentationRecipe
 
     # ── Phase-to-neutral bounds (four-wire buses with neutral) ────────────────
     # Applied as fractions of the declared phase-to-neutral voltage.
-    # EN 50160:2010 §3.5/§3.6: 95-%-of-week criterion, ±10 % for LV and MV.
+    # EN 50160:2010, 4.2.2 (LV) and 5.2 (MV): 95-%-of-week criterion for LV, ±10 %
+    # for LV and MV.
     # MV operational planning practice often uses ±6 % to budget for downstream
     # voltage drop to LV customers.
     vpn_lv_pu :: Tuple{Float64,Float64} = (0.90, 1.10)   # EN 50160 LV
@@ -74,8 +75,10 @@ Base.@kwdef struct AugmentationRecipe
 
     # ── Rule named in the manifest for the vpn/vpp bounds, per level ─────────
     # `voltage_limit_recipe` sets it to the preset the bounds come from.
-    lv_limit_rule :: String = "EN50160:2010§3.5"
-    mv_limit_rule :: String = "EN50160:2010§3.5"
+    # The clause numbers are those that EN 50160:2010/A1:2015, Annex ZA, refers to.
+    # It does not name the MV clause on supply voltage variations, so MV cites 5.2.
+    lv_limit_rule :: String = "EN50160:2010§4.2.2"
+    mv_limit_rule :: String = "EN50160:2010§5.2"
 
     # ── Intra-bus angle-difference window ─────────────────────────────────────
     # Symmetric window (radians) injected as va_diff_min = −window, va_diff_max =

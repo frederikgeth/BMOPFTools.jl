@@ -113,6 +113,11 @@ end
     @test "vpn_min"  in fields_written
     @test "vpp_min"  in fields_written
     @test "vuf_max" in fields_written
+    # EN 50160:2010 states the LV supply voltage variations in clause 4.2.2
+    # (4.2.2.1 and 4.2.2.2 in the references of EN 50160:2010/A1:2015, Annex ZA).
+    @test all(e -> e.rule == "EN50160:2010§4.2.2",
+              [e for e in mf.entries if e.component_id == "b1" &&
+                                        e.field in ("vpn_min", "vpn_max", "vpp_min", "vpp_max")])
 end
 
 @testset "T1: Voltage bounds — physically bracket actual voltages" begin
