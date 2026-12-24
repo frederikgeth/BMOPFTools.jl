@@ -94,6 +94,18 @@ guidelines.
   Renaming or removing a code, which includes changing its severity, is a
   **breaking change** — see [Versioning](versioning.md).
 
+### Defaults of electrical fields
+
+An absent electrical field is refused, or raises a Finding. A read such as
+`get(line, "length", 1.0)` instead turns it into a specific device, which is
+right only when the specification defines the default or another check reports
+the absent field. `test/electrical_default_tests.jl` lists these reads in the
+parsed code of `src/` and `ext/` and fails on one that
+`test/electrical_defaults.toml` does not list with a reason. It does not see a
+key held in a variable, a default applied by `something`, `haskey` or a helper
+function, or an empty vector that later code pads; its header gives the full
+list.
+
 ### Test tolerances
 
 A tolerance states what kind of evidence a test is. Named tolerances live in
