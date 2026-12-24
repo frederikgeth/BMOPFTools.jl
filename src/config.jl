@@ -292,7 +292,9 @@ function load_config(path::Union{AbstractString,Nothing}=nothing)::Dict{String,A
     problems, retired = _config_problems(user, defaults)
     _config_throw(problems, " in $path")
     _config_warn_retired(retired, " in $path")
-    _deep_merge(defaults, _config_normalize(_config_strip_retired(user), defaults))
+    merged = _deep_merge(defaults, _config_normalize(_config_strip_retired(user), defaults))
+    _solution_tolerances(merged)    # throws on a negative or non-finite tolerance
+    merged
 end
 
 # Loaded once at package load. Treated as read-only; callers that need
