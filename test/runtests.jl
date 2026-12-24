@@ -4200,6 +4200,7 @@ include("mcp_execution_tests.jl")
             include("opf_optimize_tests.jl")
             include("multiperiod_opf_tests.jl")
             include("ibr_dc_link_storage_opf_tests.jl")
+            include("ibr_volt_var_box_opf_tests.jl")
             include("network_limit_tests.jl")
             include("limit_boundary_tests.jl")
             include("two_bus_feasibility_tests.jl")
@@ -4274,6 +4275,7 @@ include("mcp_execution_tests.jl")
     @testset "Augmentation" begin
         include("augmentation_tests.jl")
         include("ibr_dc_link_default_tests.jl")
+        include("ibr_volt_var_box_tests.jl")
         include("current_scale_hint_tests.jl")
     end
 

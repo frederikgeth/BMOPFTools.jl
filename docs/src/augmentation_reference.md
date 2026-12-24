@@ -425,10 +425,26 @@ window.
 
 **Reactive power.** If the IBR references a `control_profile` carrying a
 `power_factor` sub-object, `q_min`/`q_max` are *left absent* — the OPF enforces
-the exact PF coupling `Q = f(P)` as an equality constraint instead. Otherwise,
-for IBRs lacking explicit `q_min`/`q_max`, symmetric bounds are derived from
-`p_max` with the [Pass 3](@ref "Pass 3 — Generation") rule, using the
-recipe's `ibr_default_pf` (default 0.90). A value other than 0.90 is recorded
+the exact PF coupling `Q = f(P)` as an equality constraint instead.
+
+They are also left absent under a `volt_var` law, whether the case declares the
+curve or [Pass 5](@ref "Pass 5 — Smart-IBR Volt-var/Volt-watt defaults (optional)")
+fills it. The curve sets `Q` as a fraction of `s_max`, up to its saturation
+levels `q_limits`, and the OPF enforces `P² + Q² ≤ s_max²` for every IBR. A box
+from a power factor scales with `p_max`, so it would cut the curve when little
+active power is available. For example, at `p_max = 0.4 s_max` the default box
+is ±19 % of `s_max`, while the Australia A curve injects up to 44 % and absorbs
+up to 60 %. The manifest records the choice for `q_min` and `q_max` with rule
+`ibr_volt_var_curve_on_s_max_no_q_box` and no new value. A box the case
+declares is kept, and the OPF enforces it together with the curve; where it is narrower
+than the curve within the bus's voltage window, validation reports
+`W.DOM.VOLT_VAR_EXCEEDS_CAPABILITY`. A case saved after augmentation can still
+hold a box from a power factor: it reads as declared, so remove `q_min` and
+`q_max` if they are not device limits.
+
+Otherwise, for IBRs lacking explicit `q_min`/`q_max`, symmetric bounds are
+derived from `p_max` with the [Pass 3](@ref "Pass 3 — Generation") rule, using
+the recipe's `ibr_default_pf` (default 0.90). A value other than 0.90 is recorded
 as `cos_phi_<pf>_P_based_ibr_default` with confidence `:heuristic`.
 
 STATCOMs and `dc_link_coupled` IBRs are bounded differently; see
