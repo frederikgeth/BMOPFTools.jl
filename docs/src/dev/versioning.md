@@ -198,9 +198,9 @@ the `/2` section of `case_fingerprint.jl`; otherwise older files become
   Fresh-installation jobs run both Julia versions against JuMP 1.29.4 and
   the latest JuMP (`.github/workflows/ci.yml`).
 - **PowerIO versions.** The `[compat]` bound is the oldest version on which the
-  OpenDSS import tests pass. The Julia 1.10 test job runs those tests with that
-  version pinned (`test/minimum_powerio.jl`); every other job resolves the
-  newest one. When the step fails, raise the bound in `Project.toml` and
+  OpenDSS import tests pass. The last step of the integration job runs those
+  tests with that version pinned (`test/minimum_powerio.jl`); every other step
+  resolves the newest one. When the step fails, raise the bound in `Project.toml` and
   `test/Project.toml` and the version named in [PowerIO readers](@ref
   powerio-readers), or repair the import for that version.
 - **Coverage.** Codecov reports on every pull request; explain a drop in the

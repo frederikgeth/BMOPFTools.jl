@@ -27,7 +27,7 @@ BMOPFTools' DSS-specific normalization and provenance audit automatically.
 
 | Source data | PowerIO format token | Coverage and limits |
 |---|---|---|
-| OpenDSS circuit files | `dss` | Static circuit equipment and electrical data; load shapes, solve commands, and monitors remain source instructions with diagnostics. Use `from_dss` for the BMOPFTools intake path below. |
+| OpenDSS circuit files | `dss` | Static circuit equipment and electrical data, and the load shapes that loads refer to (see the limits under [Load models](@ref dss-load-models)). Solve commands and monitors remain source instructions with diagnostics. Use `from_dss` for the BMOPFTools intake path below. |
 | PowerModelsDistribution ENGINEERING JSON | `pmd` | A multiconductor reader in PowerIO. BMOPFTools' `to_pmd` is an export API; the former `from_pmd` import API has been removed. |
 | BMOPF JSON | `bmopf-json` | PowerIO 0.12 writes one profile, the dsopt-schema 0.2.0 proposal. `from_dss` translates the names that differ from this package's draft dialect; a PowerIO release does not ratify a schema proposal. |
 | Distribution CIM RDF/XML (GridAPPS-D / CIMHub profile) | `cim-dist` | Per-phase connectivity, impedances, loads, shunts, switches, transformers, and sources. Transformer tanks, DER, controls, geometry, and other unmapped classes produce diagnostics; unresolved line impedances block conversion. The writer has no independent CIMHub or profile-schema validation yet. |

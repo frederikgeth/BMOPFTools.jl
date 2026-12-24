@@ -125,15 +125,9 @@ jobs:
         run: |
           julia --color=yes --check-bounds=yes --project=test -e 'using Pkg; Pkg.develop(path="."); Pkg.instantiate()'
           julia --color=yes --check-bounds=yes --project=test --startup-file=no test/run_selected.jl opf_review_opendss
-      # Every other step resolves the newest PowerIO. This one keeps the bound
-      # in [compat] honest. It runs in the shorter of the two test jobs, with
-      # the flag of Pkg.test so that the dependencies are not compiled again.
-      - name: DSS import with the oldest supported PowerIO
-        if: ${{ !cancelled() && matrix.version == '1.10' }}
-        run: julia --color=yes --check-bounds=yes --startup-file=no test/minimum_powerio.jl
 
   # Suites that need their own environment. They run one after another in one
-  # job, which takes one runner and one cache instead of three. A failing suite
+  # job, which takes one runner and one cache instead of four. A failing suite
   # does not stop the next.
   integration:
     if: "!contains(github.event.head_commit.message, 'skip ci')"
@@ -167,3 +161,10 @@ jobs:
         run: |
           julia --project=test/examodels -e 'using Pkg; Pkg.develop(PackageSpec(path=pwd())); Pkg.instantiate()'
           julia --color=yes --project=test/examodels test/examodels/runtests.jl
+      # Every other step resolves the newest PowerIO; this one tests the bound in
+      # [compat]. Compiling for the older version takes most of its time, so it
+      # is not in a test job, which would then set the length of the CI run.
+      # Keep it last.
+      - name: OpenDSS import with the oldest supported PowerIO
+        if: ${{ !cancelled() }}
+        run: julia --color=yes --startup-file=no test/minimum_powerio.jl
