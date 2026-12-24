@@ -822,7 +822,7 @@ end
     @test b.status == :bounded
     @test b.diagnostics["bound_source"] == "objective_box"
     @test b.lower_bound <= b.candidate_objective
-    @test b.candidate_gap_relative > 1                # loose, as stated
+    @test b.candidate_gap > abs(b.candidate_objective)    # loose, as stated
 end
 
 @testset "Global bound: inert coordinates need no radius" begin
@@ -1590,8 +1590,11 @@ end
 end
 
 # Codes and result of each route on one snapshot: the finding is judged on the
-# internal result, so that multipliers and candidate are the test's own.
-_gb_curvature(r; kw...) = _GBL._gb_negative_curvature_finding(r; kw...)
+# internal result, so that multipliers and candidate are the test's own. The
+# absolute part of the gap tolerance is zero here: these cases scale the prices
+# down to 2⁻¹⁷ and check that the relative rule does not notice. The absolute
+# part is tested at the end of this file.
+_gb_curvature(r; kw...) = _GBL._gb_negative_curvature_finding(r; gap_atol=0.0, kw...)
 _gb_routes(snap, ys) = (
     never = _GBL._qcqp_lower_bound(snap; multipliers=ys, full_space=:never),
     always = _GBL._qcqp_lower_bound(snap; multipliers=ys, full_space=:always),
@@ -2024,10 +2027,16 @@ end
     # bound, which is returned; the penalty route's Lagrangian bound falls short
     # by its allowance on one kept block, by much more in SI than in per unit.
     # The basis route has no curvature at all, only an allowance for underflow.
+    # With no absolute tolerance the finding reports that allowance however small
+    # it is; the default one reports it only above 10⁻⁶.
     for per_unit in (true, false)
         net = parse_bmopf(joinpath(@__DIR__, "data", "profiler_systems", "au_men_four_wire.json"))
         ctx = _gb_engine(net; per_unit)
         b = BMOPFTools.bound_opf_global_optimum(ctx; full_space=:always)
+        @test b.candidate_gap_relative === nothing
+        @test ("I.GLOBAL.NEGATIVE_CURVATURE" in [f.code for f in b.findings]) ==
+              (-b.terms["lagrangian_bound"] > _GBL._GB_OPEN_GAP_ATOL)
+        b = BMOPFTools.bound_opf_global_optimum(ctx; full_space=:always, gap_atol=0)
         @test b.lower_bound == b.candidate_objective == 0
         @test b.diagnostics["elimination"] == "full_space"
         f = only(filter(f -> f.code == "I.GLOBAL.NEGATIVE_CURVATURE", b.findings))
@@ -2135,4 +2144,134 @@ end
     @test r.status == :indeterminate
     @test r.diagnostics["workspace_bytes"] >= 2 * 8 * 300^2
     @test _GBL._qcqp_lower_bound(snap).status == :bounded
+end
+
+@testset "Global bound: gap decisions at any sign of the objective (#894)" begin
+    # The default of `profile_solution` and that of the Findings are one rule.
+    cfg = load_config()["solution"]
+    @test _GBL._GB_OPEN_GAP_RTOL == cfg["global_gap_rtol"]
+    @test _GBL._GB_OPEN_GAP_ATOL == cfg["global_gap_abs"]
+
+    # min (x−2)² + (y−2)² + K s.t. x + y ≤ 2, x − y ≤ 5 on [−10, 10]², as in "gap
+    # from complementarity": f = 2 + K, and with the multiplier −t on the
+    # inactive row LB = f − 5t − t²/2, a gap that is complementarity alone. The
+    # default rule reports it when 5t + t²/2 > 10⁻⁶ + 10⁻⁴·max(|f|, |LB|), by hand:
+    #   f = ±2:   2.01·10⁻⁴, between t = 10⁻⁵ (5·10⁻⁵) and t = 10⁻⁴ (5·10⁻⁴);
+    #   f = 0:    10⁻⁶, between t = 10⁻⁷ (5·10⁻⁷) and t = 10⁻⁶ (5·10⁻⁶);
+    #   f = 10⁻⁵: 10⁻⁶ again, where LB < 0 < f for both t of the last line but
+    #             t = 10⁻⁷ (LB = 9.5·10⁻⁶).
+    function at(K, t; kw...)
+        m = Model()
+        @variable(m, -10 <= x <= 10)
+        @variable(m, -10 <= y <= 10)
+        @constraint(m, x + y <= 2)
+        c2 = @constraint(m, x - y <= 5)
+        @objective(m, Min, (x - 2)^2 + (y - 2)^2 + K)
+        _gb_solve!(m)
+        snap = _GBL._qcqp_snapshot(m)
+        r = _GBL._qcqp_lower_bound(snap;
+            multipliers=[q.ref == c2 ? -t : something(q.dual, 0.0) for q in snap.rows])
+        return r, _GBL._gb_complementarity_finding(r.terms, r.candidate_objective, r.diagnostics; kw...)
+    end
+    for (K, t, open) in ((0.0, 1e-5, false), (0.0, 1e-4, true), (-4.0, 1e-5, false), (-4.0, 1e-4, true),
+                         (-2.0, 1e-7, false), (-2.0, 1e-6, true),
+                         (-2.0 + 1e-5, 1e-7, false), (-2.0 + 1e-5, 1e-5, true))
+        r, f = at(K, t)
+        @test _gb_tight(r.lower_bound, 2 + K - 5t - t^2 / 2)
+        @test (f !== nothing) == open
+        # Without the absolute part any gap at a zero objective is open.
+        K == -2.0 && @test at(K, t; gap_atol=0.0)[2] !== nothing
+    end
+end
+
+@testset "Global bound: same decision in SI, per unit and with objective scaling (#894)" begin
+    # A 1 kV source feeds one load P through R = 1/2 Ω, V² − V_s·V + RP = 0. The
+    # source earns or costs c per kWh, so the objective is c·V_s·I/1000 with
+    # I = P/V on the root V = (V_s + √(V_s² − 4RP))/2, which the voltage band
+    # [500, 1500] V selects for each of the three P: positive for a load, zero for
+    # none, and negative for an injection.
+    Vs, R, c = 1000.0, 0.5, 0.2
+    network(P) = parse_bmopf("""
+        {"bus":{"src":{"terminal_names":["1","n"],"perfectly_grounded_terminals":["n"]},
+                "load":{"terminal_names":["1","n"],"perfectly_grounded_terminals":["n"],
+                        "v_min":[500.0],"v_max":[1500.0]}},
+         "voltage_source":{"vs":{"bus":"src","terminal_map":["1"],"v_magnitude":[$Vs],
+             "v_angle":[0.0],"cost":[$c]}},
+         "linecode":{"lc":{"R_series_1_1":$R,"X_series_1_1":0.0,"i_max":[400.0]}},
+         "line":{"l1":{"bus_from":"src","bus_to":"load","terminal_map_from":["1"],
+             "terminal_map_to":["1"],"linecode":"lc","length":1.0}},
+         "load":{"ld":{"bus":"load","terminal_map":["1","n"],"configuration":"SINGLE_PHASE",
+             "p_nom":[$P],"q_nom":[0.0]}}}
+        """; from_string=true)
+    modes = [(per_unit, scale) for per_unit in (true, false) for scale in (:off, :auto, 2.0^10)]
+    options = ("tol" => 1e-10, "constr_viol_tol" => 1e-10, "bound_relax_factor" => 0.0)
+    function evidence(net, per_unit, objective_scale)
+        r = solve_opf(net; optimizer=Ipopt.Optimizer, per_unit, objective_scale,
+                      solver_options=options, global_bound=true)
+        # Through JSON, as another tool reads it.
+        r = JSON3.read(JSON3.write(r), Dict{String,Any})
+        return r["global_bound"], profile_solution(net, r).results[:verdict]["optimality"]["global_bound"]
+    end
+    for P in (100e3, 0.0, -100e3)
+        net = network(P)
+        optimum = c * Vs * (P / ((Vs + sqrt(Vs^2 - 4 * R * P)) / 2)) / 1000
+        @test sign(optimum) == sign(P)
+        for (per_unit, scale) in modes
+            gb, seen = evidence(net, per_unit, scale)
+            @test isapprox(gb["candidate_objective"], optimum;
+                           rtol=GLOBAL_OPTIMALITY_GAP_RTOL, atol=GLOBAL_OPTIMALITY_GAP_ATOL)
+            @test gb["lower_bound"] <= optimum + GLOBAL_OPTIMALITY_GAP_ATOL +
+                                       GLOBAL_OPTIMALITY_GAP_RTOL * abs(optimum)
+            @test seen["outcome"] == "closed" && seen["gap_closed"] === true
+            @test (gb["candidate_gap_relative"] === nothing) == iszero(P)
+            @test (seen["candidate_gap_relative"] === nothing) == iszero(P)
+        end
+    end
+
+    # Fixtures whose optimum is 0 by hand (generation costs, p = 0 is feasible;
+    # see the zero-objective optima above). What is left of the gap is solver
+    # residue, below 10⁻⁶ in every mode but of a different size in each: the
+    # ratio to |f(x̂)| was between 5 and 130, and the outcome depended on the mode.
+    for file in ("S1_vpos_max.json", "D1_va_diff.json")
+        net = parse_bmopf(joinpath(@__DIR__, "data", "pmd_bounds", file))
+        for g in values(net["generator"])
+            g["cost"] = -1 .* g["cost"]
+        end
+        for (per_unit, scale) in modes[[1, 2, 4, 5]]
+            gb, seen = evidence(net, per_unit, scale)
+            @test abs(gb["candidate_objective"]) <= GLOBAL_OPTIMALITY_GAP_ATOL
+            @test seen["outcome"] == "closed"
+            @test gb["candidate_gap_relative"] === nothing
+            @test isempty(gb["findings"])
+        end
+    end
+
+    # An open gap at a negative objective. A constant K in the objective moves the
+    # objective and the bound alike: the gap and its fraction of the box range
+    # stay, and no K below the gap's own size hides it. Moving the objective to
+    # zero makes the relative gap 1 by its definition, not infinite.
+    net = parse_bmopf(joinpath(@__DIR__, "data", "pmd_bounds", "A_vmax.json"))
+    reference = BMOPFTools.bound_opf_global_optimum(_gb_engine(net; per_unit=true))
+    f0, gap0 = reference.candidate_objective, reference.candidate_gap
+    @test f0 < 0 < gap0
+    for per_unit in (true, false), K in (0.0, -f0, -f0 + gap0 / 2)
+        ctx = build_opf_model(net; optimizer=Ipopt.Optimizer, per_unit)
+        for (k, v) in SOLVER_TIGHT
+            set_attribute(opf_model(ctx), k, v)
+        end
+        @objective(opf_model(ctx), Min, objective_function(opf_model(ctx)) + K)
+        optimize_opf!(ctx)
+        b = BMOPFTools.bound_opf_global_optimum(ctx)
+        shifted(x, y) = isapprox(x, y; rtol=GLOBAL_OPTIMALITY_GAP_RTOL, atol=GLOBAL_OPTIMALITY_GAP_ATOL)
+        @test shifted(b.candidate_objective, f0 + K)
+        @test shifted(b.candidate_gap, gap0)
+        @test shifted(b.candidate_gap_relative, gap0 / max(abs(f0 + K), abs(f0 + K - gap0)))
+        @test shifted(b.diagnostics["gap_box_fraction"], reference.diagnostics["gap_box_fraction"])
+        @test 0 < b.diagnostics["gap_box_fraction"] <= 1
+        @test "I.GLOBAL.NEGATIVE_CURVATURE" in [f.code for f in b.findings]
+    end
+
+    ctx = _gb_engine(network(100e3); per_unit=true)
+    @test_throws ArgumentError BMOPFTools.bound_opf_global_optimum(ctx; gap_atol=-1.0)
+    @test_throws ArgumentError BMOPFTools.bound_opf_global_optimum(ctx; gap_atol=Inf)
 end

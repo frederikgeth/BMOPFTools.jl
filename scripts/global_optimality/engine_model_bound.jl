@@ -39,8 +39,9 @@ function engine_model_bound(feeder, scenario, time_limit)
     b = BMOPFTools.bound_opf_global_optimum(ctx)
     @printf("%s %s: %d variables\n", feeder, scenario, num_variables(model))
     @printf("  Ipopt objective           %.12g (%s)\n", local_objective, termination_status(model))
-    @printf("  lower-bound estimate      %.12g (relative gap %.3g, λ_min %.3g)\n",
-            b.lower_bound, b.candidate_gap_relative, b.min_reduced_eigenvalue)
+    @printf("  lower-bound estimate      %.12g (gap %.3g, relative gap %.3g, λ_min %.3g)\n",
+            b.lower_bound, b.candidate_gap, something(b.candidate_gap_relative, NaN),
+            b.min_reduced_eigenvalue)
 
     snap = ext._qcqp_snapshot(ctx)
     box = ext._qcqp_box(snap)

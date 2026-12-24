@@ -529,6 +529,78 @@ sr_residuals(report, key) = report.results[:solution]["equation_residuals"][key]
         @test profile_solution(net, result).results[:verdict]["feasibility"]["status"] == "failed"
     end
 
+    @testset "global lower bound: gap tolerance at any sign (#894)" begin
+        # closed ⇔ |f − LB| ≤ A + ρ·max(|f|, |LB|). All numbers are dyadic, so the
+        # boundary cases below meet the tolerance exactly, by hand:
+        # ρ = 1/16 and a larger magnitude of 16 give the tolerance 1 + A.
+        A = 2.0^-10
+        h = BMOPFTools.case_sha256(net)
+        schema = JSONSchema.Schema(JSON3.read(read(joinpath(@__DIR__, "..", "schemas",
+            "execution-response.schema.json"), String), Dict{String,Any}))
+        function outcome(f, lower; rtol=2.0^-4, relative=nothing, abs_tol=A)
+            cfg = load_config()
+            cfg["solution"]["global_gap_rtol"] = rtol
+            cfg["solution"]["global_gap_abs"] = abs_tol
+            result = sr_result(net; objective=f)
+            result["global_bound"] = Dict{String,Any}(
+                "status" => "bounded", "rigor" => "estimate", "reason" => "",
+                "lower_bound" => lower, "candidate_objective" => f, "solver_objective" => f,
+                "candidate_gap" => f - lower, "candidate_gap_relative" => relative,
+                "diagnostics" => Dict{String,Any}("gap_box_fraction" => 0.5),
+                "case_sha256" => h, "findings" => Any[])
+            # Null and numeric ratios both survive the JSON interface.
+            response = JSON3.read(JSON3.write(execute_solution_verification(net, result)), Dict{String,Any})
+            @test JSONSchema.validate(schema, response) === nothing
+            report = profile_solution(net, result; config=cfg)
+            return report.results[:verdict]["optimality"]["global_bound"], report
+        end
+        for (f, lower, expected) in (
+                # positive, |f| the larger
+                (16.0, 15.0 - A, "closed"), (16.0, prevfloat(15.0 - A), "open"),
+                # negative, |LB| the larger
+                (-15.0 + A, -16.0, "closed"), (nextfloat(-15.0 + A), -16.0, "open"),
+                # a bound above the candidate, same tolerance on the other side
+                (15.0 - A, 16.0, "closed"), (prevfloat(15.0 - A), 16.0, "above_candidate"),
+                (-16.0, -15.0 + A, "closed"), (-16.0, nextfloat(-15.0 + A), "above_candidate"),
+                # zero and sign-changing: only the absolute part can close these
+                (0.0, 0.0, "closed"), (0.0, -A, "closed"), (0.0, -2A, "open"),
+                (A / 2, -A / 2, "closed"), (A, -A, "open"), (1.0, -1.0, "open"),
+                (A, 0.0, "closed"), (2A, 0.0, "open"))
+            gb, _ = outcome(f, lower)
+            @test gb["outcome"] == expected
+            @test gb["gap_tolerance"] == A + 2.0^-4 * max(abs(f), abs(lower))
+            @test gb["gap_atol"] == A && gb["gap_rtol"] == 2.0^-4
+            @test gb["gap_box_fraction"] == 0.5
+        end
+        # At f = 0 with ρ = 1/2 the tolerance is A + |LB|/2, met exactly at 2A.
+        @test outcome(0.0, -2A; rtol=0.5)[1]["outcome"] == "closed"
+        @test outcome(0.0, prevfloat(-2A); rtol=0.5)[1]["outcome"] == "open"
+
+        # The relative gap is (f − LB)/max(|f|, |LB|), and undefined where both
+        # magnitudes are within A of zero.
+        for (f, lower, relative) in ((16.0, 15.0, 1 / 16), (-15.0, -16.0, 1 / 16), (1.0, -1.0, 2.0),
+                                     (0.0, -1.0, 1.0), (1.0, 0.0, 1.0), (15.0, 16.0, -1 / 16),
+                                     (A, -A, nothing), (0.0, 0.0, nothing), (2A, 0.0, 1.0))
+            gb, report = outcome(f, lower)
+            @test gb["candidate_gap_relative"] === relative
+            finding = filter(x -> x.code == "I.SOL.GLOBAL_BOUND", report.findings)
+            gb["outcome"] == "above_candidate" ||
+                @test occursin("%", only(finding).message) == (relative !== nothing)
+        end
+        # With no absolute part, only an exact zero leaves the ratio undefined.
+        @test outcome(0.0, 0.0; abs_tol=0.0)[1]["candidate_gap_relative"] === nothing
+        @test outcome(0.0, 0.0; abs_tol=0.0)[1]["outcome"] == "closed"
+        @test outcome(A, -A; abs_tol=0.0)[1]["candidate_gap_relative"] === 2.0
+
+        # The reader check takes the ratio to max(|f|, |LB|), the ratio to |f| of
+        # results written before that, and none; any other ratio is rejected.
+        for (relative, status) in ((1 / 16, "passed"), (1 / 15, "passed"), (nothing, "passed"),
+                                   (1 / 14, "failed"), (0.0, "failed"))
+            gb, _ = outcome(-15.0, -16.0; relative)
+            @test gb["reader_checks"]["gap_arithmetic"] == status
+        end
+    end
+
     @testset "multiplier screens" begin
         result = sr_result(net)
         result["opt_profile"] = Dict{String,Any}("has_duals" => true, "n_active" => 0,

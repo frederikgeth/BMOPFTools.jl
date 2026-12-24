@@ -246,8 +246,9 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap), k
 end
 
 """
-Relative gap to the candidate below which a bound of the full-space stage is
-returned without running the basis elimination. Both bounds are valid, so
+Relative part of the gap tolerance (`BMOPFTools._global_gap_tolerance`) within
+which a bound of the full-space stage is returned without running the basis
+elimination; the absolute part is the caller's `gap_atol`. Both bounds are valid, so
 above it the basis elimination also runs and the larger bound is returned.
 The value is a cost trade-off, not an accuracy claim: on the ENWL reduced
 feeders with stressed DER the stage is accepted with a gap far above it while
@@ -265,16 +266,19 @@ function _qcqp_lagrangian_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_b
                            multipliers=:solver, dense_limit::Int=4000,
                            max_basic_size::Int=typemax(Int),
                            max_workspace_bytes::Real=8 * 2.0^30,
-                           full_space::Symbol=:auto)
+                           full_space::Symbol=:auto,
+                           gap_atol::Float64=_GB_OPEN_GAP_ATOL)
     full_space in (:auto, :always, :never) || throw(ArgumentError(
         "full_space must be :auto, :always or :never, got $(repr(full_space))"))
     fs = _gb_fs_wanted(snap, full_space, dense_limit) ?
         _gb_full_space_bound(snap, box; multipliers=multipliers,
-                             max_workspace_bytes=max_workspace_bytes) : nothing
+                             max_workspace_bytes=max_workspace_bytes,
+                             gap_atol=gap_atol) : nothing
     fs_ok = fs !== nothing && fs.status == :bounded
     if fs_ok
         gap = fs.candidate_objective - fs.lower_bound
-        gap <= _GB_FS_ACCEPT_GAP_RTOL * abs(fs.candidate_objective) && return fs
+        gap <= BMOPFTools._global_gap_tolerance(fs.candidate_objective, fs.lower_bound;
+            atol=gap_atol, rtol=_GB_FS_ACCEPT_GAP_RTOL) && return fs
     end
     res = _qcqp_basis_lower_bound(snap; box=box, multipliers=multipliers,
                                   dense_limit=dense_limit, max_basic_size=max_basic_size,
@@ -817,13 +821,14 @@ function _gb_require_finalized(ctx::OpfContext, caller::AbstractString)
     return nothing
 end
 
-# A gap larger than this fraction of the candidate's objective is open. The
-# value is the default of `solution.global_gap_rtol`, the threshold at which
-# `profile_solution` counts a supplied bound as closing the gap, and the
-# default of the keyword `gap_rtol` of `bound_opf_global_optimum`, through
-# which a caller who configured another threshold passes it. It decides both
-# findings that explain an open gap.
-const _GB_OPEN_GAP_RTOL = 1e-4
+# Tolerances of an open gap (`BMOPFTools._global_gap_tolerance`). The values are
+# the defaults of `solution.global_gap_rtol` and `solution.global_gap_abs`, with
+# which `profile_solution` counts a supplied bound as closing the gap, and of
+# the keywords `gap_rtol` and `gap_atol` of `bound_opf_global_optimum`, through
+# which a caller who configured others passes them. They decide both findings
+# that explain an open gap.
+const _GB_OPEN_GAP_RTOL = BMOPFTools.GLOBAL_GAP_RTOL
+const _GB_OPEN_GAP_ATOL = BMOPFTools.GLOBAL_GAP_ATOL
 
 # Complementarity must make up at least this share of an open Lagrangian gap
 # for `I.GLOBAL.GAP_FROM_COMPLEMENTARITY`: then tightening the solver alone
@@ -840,24 +845,29 @@ const _GB_COMPLEMENTARITY_SHARE = 0.5
 # that carry a multiplier (the quadratic equalities among them), so the
 # message names both and both tolerances.
 function _gb_complementarity_finding(terms, fstar, diagnostics;
-                                     gap_rtol::Float64=_GB_OPEN_GAP_RTOL)
+                                     gap_rtol::Float64=_GB_OPEN_GAP_RTOL,
+                                     gap_atol::Float64=_GB_OPEN_GAP_ATOL)
     get(diagnostics, "bound_source", nothing) == "lagrangian" || return nothing
     comp = get(terms, "complementarity", nothing)
     lag = get(terms, "lagrangian_bound", nothing)
     (comp === nothing || lag === nothing || fstar === nothing) && return nothing
-    (isfinite(comp) && isfinite(lag) && isfinite(fstar) && fstar != 0) || return nothing
+    (isfinite(comp) && isfinite(lag) && isfinite(fstar)) || return nothing
     gap = fstar - lag
-    gap > gap_rtol * abs(fstar) || return nothing
+    tolerance = BMOPFTools._global_gap_tolerance(fstar, lag; atol=gap_atol, rtol=gap_rtol)
+    gap > tolerance || return nothing
     comp >= _GB_COMPLEMENTARITY_SHARE * gap || return nothing
+    rel = BMOPFTools._global_gap_relative(gap, fstar, lag; atol=gap_atol)
+    amount = rel === nothing ? "$(gap)" : "$(gap), relative $(rel)"
     return _gb_finding(BMOPFTools.INFO, "I.GLOBAL.GAP_FROM_COMPLEMENTARITY",
-        "The gap to the candidate ($(gap), relative $(gap / abs(fstar))) is mostly " *
+        "The gap to the candidate ($amount) is mostly " *
         "complementarity ($(comp)): the solver left multipliers on limits that are " *
         "not active, or residuals on rows that carry a multiplier, so the gap reflects " *
         "the solver tolerances rather than the candidate. Solve again with tighter " *
         "tolerances (for Ipopt, `BMOPFTools.GLOBAL_BOUND_IPOPT_OPTIONS`: `tol = 1e-10`, " *
         "`constr_viol_tol = 1e-10`, `bound_relax_factor = 0`) before reading the gap.";
         detail=Dict{String,Any}("lagrangian_gap" => gap, "complementarity" => comp,
-                                "share" => comp / gap, "gap_rtol" => gap_rtol))
+                                "share" => comp / gap, "gap_rtol" => gap_rtol,
+                                "gap_atol" => gap_atol, "gap_tolerance" => tolerance))
 end
 
 # An eigenvalue counts as negative when it exceeds the rounding allowance of its
@@ -874,7 +884,7 @@ const _GB_CURVATURE_ROUNDING_FACTOR = 10.0
 # factor leaves room for the second-order terms.
 const _GB_UNRESOLVED_OBJECTIVE_FACTOR = 2.0
 
-# What a relative gap is relative to, in objective units: |f(x̂)|, or, where the
+# What the cost of curvature is relative to, in objective units: |f(x̂)|, or, where the
 # candidate's convergence does not tell f(x̂) from zero, the largest distance from
 # f(x̂) to a finite bound of the objective over the box, on either side: the lower
 # one alone can equal the optimum. With f(x̂) = 0 up to the solver
@@ -913,23 +923,28 @@ end
 # What the curvature charge of an open Lagrangian gap consists of: negative
 # curvature (`payment`) and the method's own allowance (`allowance`), or `nothing`
 # where the gap is closed or the whole charge is below the threshold (no second
-# eigendecomposition is then needed). The threshold is gap_rtol·max(s, gap),
-# with s of `_gb_objective_scale` and gap = f(x̂) − LB for the Lagrangian bound
-# LB: gap > gap_rtol·s is the definition of an open gap, and the second argument
-# drops an amount that is negligible in the gap. With an objective that is
-# identically zero nothing sets s, and every gap is open except one below the
-# normal Float64 range, which is the bound's allowance for underflow. The
+# eigendecomposition is then needed). The gap = f(x̂) − LB to
+# the Lagrangian bound LB is open when it exceeds the tolerance τ shared with
+# every other decision (`BMOPFTools._global_gap_tolerance`) and gap_rtol·s, with s
+# of `_gb_objective_scale`: a gap that is residue of the solve is not explained by
+# curvature. The threshold is max(τ, gap_rtol·max(s, gap)): an amount below τ
+# does not keep the gap open, and one below gap_rtol·gap is negligible in it.
+# With gap_atol = 0 and an objective that is identically zero nothing sets a
+# scale, and every gap is open except one below the normal Float64 range, which
+# is the bound's allowance for underflow. The
 # allowance is the rounding charged per block plus `res.curvature_allowance`: the
 # rounding of the entries of the kept block (penalty route), or what the proof's
 # margin costs (verified path).
-function _gb_curvature_account(res; gap_rtol::Float64=_GB_OPEN_GAP_RTOL)
+function _gb_curvature_account(res; gap_rtol::Float64=_GB_OPEN_GAP_RTOL,
+                               gap_atol::Float64=_GB_OPEN_GAP_ATOL)
     fstar = res.candidate_objective
     lag = get(res.terms, "lagrangian_bound", nothing)
     (lag === nothing || fstar === nothing || !haskey(res, :curvature)) && return nothing
     gap = fstar - lag
     scale = _gb_objective_scale(res)
-    (isfinite(gap) && gap > max(gap_rtol * scale, floatmin(Float64))) || return nothing
-    threshold = gap_rtol * max(scale, gap)
+    tolerance = BMOPFTools._global_gap_tolerance(fstar, lag; atol=gap_atol, rtol=gap_rtol)
+    (isfinite(gap) && gap > max(tolerance, gap_rtol * scale, floatmin(Float64))) || return nothing
+    threshold = max(tolerance, gap_rtol * max(scale, gap))
     sum(b -> b.payment, res.curvature; init=res.curvature_allowance) > threshold || return nothing
     blocks = [_gb_curvature_payment(b) for b in res.curvature]
     payment = sum(b -> b.payment, blocks; init=0.0)
@@ -963,7 +978,8 @@ end
 # closed or negative although P is large means a candidate outside its limits
 # (a negative complementarity term); it is not what curvature explains.
 function _gb_negative_curvature_finding(res; gap_rtol::Float64=_GB_OPEN_GAP_RTOL,
-                                        account=_gb_curvature_account(res; gap_rtol))
+                                        gap_atol::Float64=_GB_OPEN_GAP_ATOL,
+                                        account=_gb_curvature_account(res; gap_rtol, gap_atol))
     account === nothing && return nothing
     (; gap, scale, threshold, blocks, payment, allowance) = account
     curved = payment > threshold
@@ -1001,7 +1017,8 @@ function _gb_negative_curvature_finding(res; gap_rtol::Float64=_GB_OPEN_GAP_RTOL
             "min_reduced_eigenvalue" => res.min_reduced_eigenvalue,
             "matrix" => matrix, "curvature_payment" => payment, "allowance_payment" => allowance,
             "lagrangian_gap" => gap, "share" => payment / gap, "objective_scale" => scale,
-            "gap_rtol" => gap_rtol, "negative_blocks" => count(b -> b.payment > 0, blocks),
+            "gap_rtol" => gap_rtol, "gap_atol" => gap_atol, "threshold" => threshold,
+            "negative_blocks" => count(b -> b.payment > 0, blocks),
             "largest_block" => big === nothing ? nothing : Dict{String,Any}("eigenvalue" => big.eigenvalue,
                 "radius" => big.radius, "payment" => amount(big),
                 "coordinates" => big.coordinates)))
@@ -1015,11 +1032,14 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
         max_basic_size::Int=typemax(Int), max_workspace_bytes::Real=8 * 2.0^30,
         max_variables::Int=200, shift_attempts::Int=20,
         full_space::Symbol=:auto,
-        gap_rtol::Float64=_GB_OPEN_GAP_RTOL)
+        gap_rtol::Real=_GB_OPEN_GAP_RTOL, gap_atol::Real=_GB_OPEN_GAP_ATOL)
     method in (:estimate, :verified) || throw(ArgumentError(
         "method must be :estimate or :verified, got $(repr(method))"))
     (isfinite(gap_rtol) && gap_rtol >= 0) || throw(ArgumentError(
         "gap_rtol must be finite and nonnegative, got $(gap_rtol)"))
+    (isfinite(gap_atol) && gap_atol >= 0) || throw(ArgumentError(
+        "gap_atol must be finite and nonnegative, got $(gap_atol)"))
+    gap_rtol, gap_atol = Float64(gap_rtol), Float64(gap_atol)
     t0 = time() - t_snap
     t1 = time()
     # The verified path refuses oversized models before the exact box is built.
@@ -1036,7 +1056,8 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
                                    shift_attempts=shift_attempts) :
         _qcqp_lower_bound(snap; box=box, multipliers=multipliers,
                           dense_limit=dense_limit, max_basic_size=max_basic_size,
-                          max_workspace_bytes=max_workspace_bytes, full_space=full_space)
+                          max_workspace_bytes=max_workspace_bytes, full_space=full_space,
+                          gap_atol=gap_atol)
     # Timed here and not taken from `res.seconds`, which covers only the stage
     # that produced `res`: the basis stage and the full-space stage may both run.
     t_bound = time() - t2
@@ -1097,11 +1118,11 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
     lb = res.lower_bound
     fstar = res.candidate_objective
     if res.status == :bounded
-        account = _gb_curvature_account(res; gap_rtol)
+        account = _gb_curvature_account(res; gap_rtol, gap_atol)
         account === nothing || (res.diagnostics["curvature_allowance"] = account.allowance)
-        nc = _gb_negative_curvature_finding(res; gap_rtol, account)
+        nc = _gb_negative_curvature_finding(res; gap_rtol, gap_atol, account)
         nc === nothing || push!(findings, nc)
-        cf = _gb_complementarity_finding(res.terms, fstar, res.diagnostics; gap_rtol)
+        cf = _gb_complementarity_finding(res.terms, fstar, res.diagnostics; gap_rtol, gap_atol)
         cf === nothing || push!(findings, cf)
     end
     # Exact difference, rounded up: with a verified lower bound and the
@@ -1109,7 +1130,15 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
     # candidate infeasible.
     gap = (lb === nothing || fstar === nothing || !isfinite(lb) || !isfinite(fstar)) ? nothing :
           _float_up(Rational{BigInt}(fstar) - Rational{BigInt}(lb))
-    rel = gap === nothing || fstar == 0 ? nothing : gap / abs(fstar)
+    rel = gap === nothing ? nothing :
+          BMOPFTools._global_gap_relative(gap, fstar, lb; atol=gap_atol)
+    # The gap as a fraction of what the box alone leaves open. Unlike the
+    # relative gap it does not depend on a constant in the objective, so it
+    # compares cases; it decides nothing, because a wider box lowers it.
+    if gap !== nothing
+        range = fstar - get(res.terms, "objective_box_bound", -Inf)
+        isfinite(range) && range > gap_atol && (res.diagnostics["gap_box_fraction"] = gap / range)
+    end
     provenance = merge(copy(snap.provenance), Dict{String,Any}(
         "per_unit" => ctx.bases !== nothing,
         "objective_units" => "objective units as stamped (currency/h for the default generation cost)",

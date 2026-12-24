@@ -400,6 +400,9 @@
         "solver_objective": {"type": ["number", "null"]},
         "candidate_gap": {"type": ["number", "null"]},
         "candidate_gap_relative": {"type": ["number", "null"]},
+        "gap_box_fraction": {"type": ["number", "null"]},
+        "gap_rtol": {"type": "number", "minimum": 0},
+        "gap_atol": {"type": "number", "minimum": 0},
         "reader_checks": {
           "type": "object",
           "additionalProperties": false,

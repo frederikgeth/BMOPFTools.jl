@@ -1371,9 +1371,23 @@ testsets = [
   "Global bound: curvature of solver residue at a zero optimum (#892)",
   "Global bound: a gap that is the method's own allowance (#892)",
 ]
-observable = "I.GLOBAL.NEGATIVE_CURVATURE and its detail for min cx + cy² s.t. x² = 1 with x = su against the closed-form eigenvalue −cs², radius 2/s, cost 2c and gap 2c, for s in {2^-10, 1, 2^10} and c in {2^-17, 1, 2^17}, by the basis elimination, the penalty route and the verified path; presence and absence on either side of the threshold gap_rtol·max(|f|, gap), set by hand through a multiplier on an inactive row and a constant in the objective; cost ε of min x − εx² against a gradient charge of 1; absence for a candidate below the Lagrangian bound; presence for one indefinite form at coordinate ratios 1 to 2^30; absence on random convex quadratic models with a singular Hessian under power-of-two scaling; the same codes on radial3_vmax and fourwire2_vmax, with published and negated generator costs, in per unit and SI at costs times 1e-5, 1 and 1e5; absence on A_vmax, S1_vpos_max and D1_va_diff with the generation cost made positive (optimum 0 by hand), in per unit and SI at solver tolerances 1e-8 to 1e-11; cost μ and threshold for min cx with x ≥ 0 at the barrier point x = μ/c; the rounding allowance of 1e6(x − y)² − ½1e-8(x² + y²) + 1e-3 on [−100, 100]² as the whole gap, reported as the method's allowance, and the same cause on au_men_four_wire in SI"
+observable = "I.GLOBAL.NEGATIVE_CURVATURE and its detail for min cx + cy² s.t. x² = 1 with x = su against the closed-form eigenvalue −cs², radius 2/s, cost 2c and gap 2c, for s in {2^-10, 1, 2^10} and c in {2^-17, 1, 2^17}, by the basis elimination, the penalty route and the verified path; presence and absence on either side of the threshold gap_rtol·max(|f|, gap), set by hand through a multiplier on an inactive row and a constant in the objective; cost ε of min x − εx² against a gradient charge of 1; absence for a candidate below the Lagrangian bound; presence for one indefinite form at coordinate ratios 1 to 2^30; absence on random convex quadratic models with a singular Hessian under power-of-two scaling; the same codes on radial3_vmax and fourwire2_vmax, with published and negated generator costs, in per unit and SI at costs times 1e-5, 1 and 1e5; absence on A_vmax, S1_vpos_max and D1_va_diff with the generation cost made positive (optimum 0 by hand), in per unit and SI at solver tolerances 1e-8 to 1e-11; cost μ and threshold for min cx with x ≥ 0 at the barrier point x = μ/c; the rounding allowance of 1e6(x − y)² − ½1e-8(x² + y²) + 1e-3 on [−100, 100]² as the whole gap, reported as the method's allowance, and the same cause on au_men_four_wire; the closed-form cases and au_men_four_wire with gap_atol = 0"
 unit = "objective units; objective units per squared coordinate; coordinate units"
 threshold = "1e-10 relative; 1e-7 relative on the allowance next to a curved block; on the verified path also 2e-12·max(1, 4c) absolute on the gap"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence.check]]
+id = "global-bound-gap-tolerance"
+test = "test/global_bound_tests.jl"
+testsets = [
+  "Global bound: gap decisions at any sign of the objective (#894)",
+  "Global bound: same decision in SI, per unit and with objective scaling (#894)",
+]
+observable = "I.GLOBAL.GAP_FROM_COMPLEMENTARITY present or absent on the side of the tolerance 1e-6 + 1e-4·max(|f|, |LB|) that the closed-form gap 5t + t²/2 gives, for the objectives 2, −2, 0 and 1e-5 (sign change between f and LB); on a two-bus feeder, the candidate's objective against the closed form c·V_s·P/V for a load, no load and an injection (positive, zero and negative), with the outcome closed and an undefined relative gap at zero, in per unit and SI and with objective_scale off, auto and 2^10; outcome closed on S1_vpos_max and D1_va_diff with the generation cost made positive (optimum 0 by hand); on A_vmax (an open gap at a negative objective), the gap and gap_box_fraction unchanged by a constant in the objective"
+unit = "objective units; dimensionless (relative gap, fraction)"
+threshold = "within 1e-6 absolute plus 1e-6 relative of the closed form; lower bound at most that much above it"
 origin = "derived"
 claim = "agrees"
 execution = "ci"
