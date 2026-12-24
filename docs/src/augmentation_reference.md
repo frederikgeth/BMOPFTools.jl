@@ -425,10 +425,26 @@ window.
 
 **Reactive power.** If the IBR references a `control_profile` carrying a
 `power_factor` sub-object, `q_min`/`q_max` are *left absent* — the OPF enforces
-the exact PF coupling `Q = f(P)` as an equality constraint instead. Otherwise,
-for IBRs lacking explicit `q_min`/`q_max`, symmetric bounds are derived from
-`p_max` with the [Pass 3](@ref "Pass 3 — Generation") rule, using the
-recipe's `ibr_default_pf` (default 0.90). A value other than 0.90 is recorded
+the exact PF coupling `Q = f(P)` as an equality constraint instead.
+
+They are also left absent under a `volt_var` law, whether the case declares the
+curve or [Pass 5](@ref "Pass 5 — Smart-IBR Volt-var/Volt-watt defaults (optional)")
+fills it. The curve sets `Q` as a fraction of `s_max`, up to its saturation
+levels `q_limits`, and the OPF enforces `P² + Q² ≤ s_max²` for every IBR. A box
+from a power factor scales with `p_max`, so it would cut the curve when little
+active power is available. For example, at `p_max = 0.4 s_max` the default box
+is ±19 % of `s_max`, while the Australia A curve injects up to 44 % and absorbs
+up to 60 %. The manifest records the choice for `q_min` and `q_max` with rule
+`ibr_volt_var_curve_on_s_max_no_q_box` and no new value. A box the case
+declares is kept, and the OPF enforces it together with the curve; where it is narrower
+than the curve within the bus's voltage window, validation reports
+`W.DOM.VOLT_VAR_EXCEEDS_CAPABILITY`. A case saved after augmentation can still
+hold a box from a power factor: it reads as declared, so remove `q_min` and
+`q_max` if they are not device limits.
+
+Otherwise, for IBRs lacking explicit `q_min`/`q_max`, symmetric bounds are
+derived from `p_max` with the [Pass 3](@ref "Pass 3 — Generation") rule, using
+the recipe's `ibr_default_pf` (default 0.90). A value other than 0.90 is recorded
 as `cos_phi_<pf>_P_based_ibr_default` with confidence `:heuristic`.
 
 STATCOMs and `dc_link_coupled` IBRs are bounded differently; see
@@ -542,8 +558,7 @@ writes only `bus`, `terminal_map`, `configuration`, `p_min`, `p_max` and
 
 Placement is controlled by a [`GeneratorRecipe`](@ref):
 
-- **`strategy`**: `:load_following` (one DER per load bus, phasing inherited
-  from the load), `:hosting_capacity` (one DER per load bus, sized by default
+- **`strategy`**: `:load_following` (one DER per load bus), `:hosting_capacity` (one DER per load bus, sized by default
   to a fraction of the feeding transformer's `s_rating`), or `:topology_targeted` (`topology_mode = :leaves`
   for embedded generation at feeder ends, or `:near_source` for bulk
   injection). The guide's
@@ -563,10 +578,10 @@ Placement is controlled by a [`GeneratorRecipe`](@ref):
   receives a unit, the units share `der_p_fraction × s_rating`. When it is zero,
   each unit takes the full amount. `:fraction_of_downstream_load` gives each unit
   that transformer's whole downstream load, not a share of it. The load of a bus
-  is the sum over its loads with as many phases as its first load, by ID; the
-  others are left out. A bus with no
-  such transformer falls back to its local load; see
-  [Feeding transformer of a bus](@ref).
+  is the sum over all its loads. A bus with no such transformer falls back to
+  its local load; see [Feeding transformer of a bus](@ref).
+- **Connection**: `configuration = nothing` connects the unit to the phases that
+  carry load; see [Phases of the placed unit](@ref).
 - **Cost**: `cost_basis` (`:cheaper_than_slack`, `:tiered_by_level`,
   `:uniform`). Pricing DERs below the slack makes the dispatch non-trivial:
   the solver uses local generation until a voltage or thermal constraint
@@ -574,8 +589,8 @@ Placement is controlled by a [`GeneratorRecipe`](@ref):
 
 Every generator field written is recorded as a `TransformEntry` with rule
 `DER_PLACEMENT/<strategy>` and confidence `:synthetic` (a design choice, not a
-standard), and the run emits `I.DER.PLACED` / `W.DER.NO_CANDIDATES` /
-`W.DER.OVERSUPPLY` findings into the manifest's `findings_after`. The
+standard), and the run emits `I.DER.PLACED` / `I.DER.MIXED_LOADS` /
+`W.DER.NO_CANDIDATES` / `W.DER.LOAD_CONNECTION` / `W.DER.OVERSUPPLY` findings into the manifest's `findings_after`. The
 oversupply warning threshold is `augment.placement.oversupply_ratio` in the
 `config` keyword (see the [configuration reference](@ref config-reference)).
 
@@ -584,6 +599,74 @@ add_generators
 GeneratorRecipe
 default_generator_recipe
 ```
+
+### Phases of the placed unit
+
+`add_generators` and `add_ibrs` size and connect a unit from every load at the
+bus. The unit follows the service and not one of the loads, so load IDs and the
+way demand is divided among load records do not matter.
+
+Each load entry is first placed on the phase terminals of the bus. The
+terminal roles are those of [`terminal_conventions`](conventions.md). Without a
+declaration, `n` and `n_ref` are read as neutral, and
+[other labels](#Undeclared-neutral-labels) by their earthing. An entry between a phase
+and the neutral or earth goes to that phase. An entry between two phases, such
+as one side of a delta load, is split equally between them. The bus total is the
+sum of all entries. It sets the local load, the share of the transformer rating,
+the downstream load and the value compared with `min_local_load_va`.
+
+A phase carries load when its apparent power exceeds 0.1 % of that of the bus.
+The apparent power of each entry counts, so demand and a negative load on one
+phase do not cancel here. At a bus where every load is zero, each phase that a
+load connects to counts.
+
+| Phases that carry load | Unit |
+|---|---|
+| Three | One three-phase unit with equal phases. It includes the neutral if a load uses it (`WYE`, `FOUR_LEG`), and is otherwise three-wire (`DELTA`, `THREE_LEG`) |
+| Three, behind a center-tapped transformer | Three-wire. In a high-leg delta service the voltages to neutral are neither equal nor 120° apart |
+| Two, all loads phase-to-phase | One single-phase unit across the two phases |
+| Two, the legs of a center-tapped (split-phase) service | One single-phase unit across the two legs |
+| Two, otherwise | One single-phase unit on the phase with more load; the first in `terminal_names` if they are equal |
+| One | One single-phase unit on that phase |
+
+A single-phase unit from a phase returns where the loads do: on the neutral, or
+on an earth terminal in a single-wire earth-return (SWER) network. Where loads
+return to earth without naming a terminal, a solidly earthed neutral of the bus
+is used if there is one. Otherwise a generator also returns to earth without a
+terminal, as a `WYE` unit when it is three-phase. An IBR has no such connection: a three-phase
+IBR is then `THREE_LEG`, and a single-phase IBR is not placed.
+
+A `configuration` or `inverter_topology` set in the recipe is kept, and the
+terminals are chosen to fit it. `phase_by_bus` overrides the phase.
+
+The manifest entry of `terminal_map` lists the loads, the load per phase and the
+reason for the choice. `I.DER.MIXED_LOADS` and `I.IBR.MIXED_LOADS` list the buses
+whose loads differ in configuration or terminals. A bus gets no unit when a load
+cannot be read, for example because it names a terminal that the bus does not
+have, when more than three phases carry load, or when the recipe's configuration
+does not fit. `W.DER.LOAD_CONNECTION` and `W.IBR.LOAD_CONNECTION` give the
+reason, and an explicit `bus_ids` request for such a bus is an `ArgumentError`.
+The load of that bus still counts in the downstream load of its transformer.
+
+#### Undeclared neutral labels
+
+A label such as `4` has no role unless the case declares it. Placement does not
+count such a terminal as a loaded phase when it is solidly earthed, at this bus
+or under the same label at another one:
+
+- It is the return if the bus has more than three terminals besides a named
+  neutral or earth, or if every load connects to it.
+- Otherwise the bus gets no unit. On three terminals, an earthed one can be the
+  neutral of two phases or the earthed corner of a delta.
+
+At a bus with more than three such terminals, none of them earthed, the return is
+the terminal that every load names last. If there is none, and the loads are
+neither on one pair of terminals nor a three-phase delta, the bus gets no unit.
+
+No `WYE` or `FOUR_LEG` unit connects to an undeclared neutral, because the solver
+reads the label as a fourth phase. A bus that needs one is left out. Each of these
+cases is listed in the `LOAD_CONNECTION` Findings and is resolved by adding
+`terminal_conventions`.
 
 ### Feeding transformer of a bus
 
@@ -657,9 +740,9 @@ IBR-specific additions:
   `:BATTERY`, `:GENERIC`, `:STATCOM`, `:DSTATCOM`. Other values are an
   `ArgumentError`. Sizing does not depend on it; the dispatch box that
   [Pass 4](@ref pass-4-IBR-dispatch-bounds) derives does.
-- **`inverter_topology`**: `:infer` (`FOUR_LEG` when the host load has a
-  neutral terminal, else `SINGLE_PHASE`), or a forced `:FOUR_LEG`,
-  `:THREE_LEG` or `:SINGLE_PHASE`.
+- **`inverter_topology`**: `:infer`, from the phases that carry load (see
+  [Phases of the placed unit](@ref)), or a forced `:FOUR_LEG`, `:THREE_LEG` or
+  `:SINGLE_PHASE`.
 - **Sizing targets `s_max`**, not `p_max`. The `:fraction_of_*` bases multiply
   a network quantity by `s_fraction`; `:fixed_tiers` reads an absolute
   nameplate in VA from `fixed_tier_va`, per voltage-level family (default
@@ -669,7 +752,8 @@ IBR-specific additions:
 
 Every field written is recorded as a `:synthetic` `TransformEntry` with rule
 `IBR_PLACEMENT/<strategy>`, and the run emits
-`I.IBR.PLACED` / `W.IBR.NO_CANDIDATES` / `W.IBR.OVERSUPPLY` findings into the
+`I.IBR.PLACED` / `I.IBR.MIXED_LOADS` / `W.IBR.NO_CANDIDATES` /
+`W.IBR.LOAD_CONNECTION` / `W.IBR.OVERSUPPLY` findings into the
 manifest's `findings_after`; the oversupply threshold is
 `augment.placement.oversupply_ratio`, as for DERs.
 

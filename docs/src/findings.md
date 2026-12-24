@@ -771,6 +771,8 @@ of the limit.
 |---|---|---|
 | `W.DER.NO_CANDIDATES` | W | The selected DER placement strategy produced no placements because no candidate load buses passed its filters. |
 | `I.DER.PLACED` | I | DER augmentation placed one or more generators; the Finding records the strategy, count, total active-power capacity, and generation/load ratio. |
+| `W.DER.LOAD_CONNECTION` | W | One or more candidate buses got no generator because their loads do not give it a connection: a load names a terminal the bus does not have or has the wrong number of powers, more than three phases carry load, the neutral is not declared and cannot be used, or the recipe's configuration does not fit the loaded phases. `buses` gives the reason per bus. |
+| `I.DER.MIXED_LOADS` | I | One or more generators were connected at buses whose loads differ in configuration or terminals. The generator is sized from all the loads and connected to the phases that carry load. `buses` gives the loads, the terminals and the reason per bus. |
 | `W.DER.OVERSUPPLY` | W | Added DER active-power capacity exceeds `augment.placement.oversupply_ratio` (default 1.5, i.e. 150%) times the total load active power, so the resulting OPF may be trivially over-supplied. |
 
 ## IBR — inverter-based-resource augmentation
@@ -779,6 +781,8 @@ of the limit.
 |---|---|---|
 | `W.IBR.NO_CANDIDATES` | W | The selected IBR placement strategy produced no placements because no candidate load buses passed its filters. |
 | `I.IBR.PLACED` | I | IBR augmentation placed one or more devices; the Finding records the strategy, count, total apparent-power rating, and rating/load ratio. |
+| `W.IBR.LOAD_CONNECTION` | W | One or more candidate buses got no IBR because their loads do not give it a connection: a load names a terminal the bus does not have or has the wrong number of powers, more than three phases carry load, the neutral is not declared and cannot be used, or the recipe's configuration does not fit the loaded phases. `buses` gives the reason per bus. |
+| `I.IBR.MIXED_LOADS` | I | One or more IBRs were connected at buses whose loads differ in configuration or terminals. The IBR is sized from all the loads and connected to the phases that carry load. `buses` gives the loads, the terminals and the reason per bus. |
 | `W.IBR.OVERSUPPLY` | W | Added IBR apparent-power rating exceeds `augment.placement.oversupply_ratio` (default 1.5, i.e. 150%) times the total load active power, so the resulting OPF may be trivially over-supplied. |
 
 ## SCENARIO — scenario edits
