@@ -3880,7 +3880,8 @@ Result of [`opf_marginal_prices`](@ref).
 - `findings` — stable `PRICE` Finding codes.
 - `indeterminate_node_duals` — `(bus, terminal) => reason` for every entry of
   `node_duals` whose value is not established on its own, because the terminal's
-  zone has no voltage reference. Differences between such duals of one zone are.
+  zone has no voltage reference or only a weak one. Differences between such duals
+  of one zone are.
 
 A report that is `:inapplicable` carries no prices. A report that is
 `:indeterminate` carries the prices that were read together with the Finding
@@ -3906,7 +3907,8 @@ end
         active_tolerance=1e-7, dual_tolerance=1e-7,
         self_check_tolerance=1e-6, decompose=false,
         decomposition_tolerance=1e-7,
-        settlement_tolerance=1e-6) -> OpfMarginalPriceReport
+        settlement_tolerance=1e-6,
+        earth_price_tolerance=1e-3) -> OpfMarginalPriceReport
 
 Marginal prices of active and reactive power for a solved multiconductor OPF,
 read from the duals of the Kirchhoff current law rows. No extra solve is made.
@@ -3944,6 +3946,11 @@ delta, and phase-to-earth connections. A DC port uses the real form
 - `settlement_tolerance` — a device port without a price makes the settlement
   `"incomplete"` when its apparent power exceeds this fraction of the largest
   device power in the report.
+- `earth_price_tolerance` — largest estimated relative error of a price between two
+  terminals, or a terminal and earth, that no series path of at most 10 Ω ties:
+  only an admittance, a load, a coil of fixed power or a higher impedance does.
+  Above it the port is `:indeterminate`. The error is that of the complex price
+  `π_P + j π_Q` relative to its magnitude.
 
 # Decomposition
 With `decompose=true` each port price is split into the part owed to the
@@ -4007,6 +4014,16 @@ zone are assessed. A generator or IBR coil with free power between the zone and
 earth is not, and leaves the settlement incomplete when it delivers power. The
 zones are found from the network data, the KCL rows, and the solved powers of
 the coils that join them, without a factorization of the model.
+
+A port that ends at earth or in another zone is also `:indeterminate`, and so is
+the report, when the zone is tied to earth so weakly that the residual the solver
+leaves can move the price by more than `earth_price_tolerance`.
+`W.PRICE.WEAK_EARTH_REFERENCE` names the zone and gives the estimated error, and
+the zone's duals are listed in `indeterminate_node_duals`. The error is computed
+from the linearized optimality conditions, which are factorized once, and only in
+a network with a zone whose tie to earth is not shown to be firm from its
+shunt admittance or its series impedance. The verdict depends on the solver's `tol`: a smaller one leaves a
+smaller error.
 
 `:assessed` means these checks passed; it does not
 prove that a price is a two-sided derivative. Where a limit starts or stops

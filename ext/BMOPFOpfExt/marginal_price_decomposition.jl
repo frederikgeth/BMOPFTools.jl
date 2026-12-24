@@ -137,9 +137,11 @@ end
 # First derivatives of the solved model at the solution, by automatic
 # differentiation: the constraints other than bounds, their Jacobian, and the
 # objective gradient, over all variables in the model's order. `extra` is one
-# more function to differentiate, as the last row of the Jacobian. Returns the
-# reason as a string if the model has something that is not differentiated.
-function _model_derivatives(model, extra=nothing)
+# more function to differentiate, as the last row of the Jacobian. With
+# `second_order` the values of the constraints and two Hessians are added: of the
+# objective, and of the constraints summed with their duals. Returns the reason as
+# a string if the model has something that is not differentiated.
+function _model_derivatives(model, extra=nothing; second_order::Bool=false)
     legacy_rows = try
         JuMP.num_nonlinear_constraints(model)
     catch err
@@ -181,7 +183,9 @@ function _model_derivatives(model, extra=nothing)
             MOI.Nonlinear.add_constraint(nlp, extra, MOI.EqualTo(0.0))
         evaluator = MOI.Nonlinear.Evaluator(nlp,
             MOI.Nonlinear.SparseReverseMode(), JuMP.index.(variables))
-        MOI.initialize(evaluator, [:Grad, :Jac])
+        second_order && !(:Hess in MOI.features_available(evaluator)) &&
+            return "the model has an operator without second derivatives"
+        MOI.initialize(evaluator, second_order ? [:Grad, :Jac, :Hess] : [:Grad, :Jac])
         x = JuMP.value.(variables)
         structure = MOI.jacobian_structure(evaluator)
         values = zeros(length(structure))
@@ -190,7 +194,27 @@ function _model_derivatives(model, extra=nothing)
         MOI.eval_objective_gradient(evaluator, gradient, x)
         jacobian = sparse(first.(structure), last.(structure), values,
                           length(constraints) + (extra !== nothing), n)
-        return (; variables, column_of, constraints, is_equality, jacobian, gradient)
+        first_order = (; variables, column_of, constraints, is_equality, jacobian,
+                       gradient)
+        second_order || return first_order
+        constraint_values = zeros(length(constraints) + (extra !== nothing))
+        MOI.eval_constraint(evaluator, constraint_values, x)
+        weights = JuMP.dual.(constraints)
+        extra === nothing || push!(weights, 0.0)
+        structure = MOI.hessian_lagrangian_structure(evaluator)
+        entries = zeros(length(structure))
+        function hessian_matrix(objective_weight, row_weights)
+            MOI.eval_hessian_lagrangian(evaluator, entries, x, objective_weight,
+                                        row_weights)
+            # One triangle is returned, with the entries of each pair to be added.
+            rows = [max(i, j) for (i, j) in structure]
+            columns = [min(i, j) for (i, j) in structure]
+            lower = sparse(rows, columns, entries, n, n)
+            return lower + lower' - LinearAlgebra.Diagonal(lower)
+        end
+        hessian = (objective=hessian_matrix(1.0, zero(weights)),
+                   constraints=hessian_matrix(0.0, weights))
+        return (; first_order..., values=constraint_values, hessian)
     catch err
         _rethrow_fatal(err)
         return "the model could not be differentiated: " * sprint(showerror, err)
