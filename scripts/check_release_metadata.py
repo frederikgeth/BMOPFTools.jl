@@ -16,6 +16,13 @@ assert json.loads(schema.read_text())["version"] == snapshot["schema_version"]
 for name in project.get("deps", {}) | project.get("weakdeps", {}):
     assert name in project["compat"], f"Missing compatibility declaration for {name}"
 assert "julia" in project["compat"]
+powerio = project["compat"]["PowerIO"]
+assert tomllib.loads((root / "test/Project.toml").read_text())["compat"]["PowerIO"] == powerio, (
+    "Project.toml and test/Project.toml declare different PowerIO bounds"
+)
+conversion = (root / "docs/src/conversion.md").read_text()
+for statement in (f"requires **{powerio} or later", f"minimum supported PowerIO version is {powerio}."):
+    assert statement in conversion, f"docs/src/conversion.md does not state the PowerIO bound: {statement}"
 for path in ("test/data/LV", "test/data/MV", "test/data/MVLVmeshed", "test/data/ENWL",
              "test/data/Master.dss", "examples/lv1_14bus.json"):
     assert not (root / path).exists(), f"External dataset was reintroduced: {path}"

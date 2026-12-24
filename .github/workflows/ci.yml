@@ -125,6 +125,12 @@ jobs:
         run: |
           julia --color=yes --check-bounds=yes --project=test -e 'using Pkg; Pkg.develop(path="."); Pkg.instantiate()'
           julia --color=yes --check-bounds=yes --project=test --startup-file=no test/run_selected.jl opf_review_opendss
+      # Every other step resolves the newest PowerIO. This one keeps the bound
+      # in [compat] honest. It runs in the shorter of the two test jobs, with
+      # the flag of Pkg.test so that the dependencies are not compiled again.
+      - name: DSS import with the oldest supported PowerIO
+        if: ${{ !cancelled() && matrix.version == '1.10' }}
+        run: julia --color=yes --check-bounds=yes --startup-file=no test/minimum_powerio.jl
 
   # Suites that need their own environment. They run one after another in one
   # job, which takes one runner and one cache instead of three. A failing suite
