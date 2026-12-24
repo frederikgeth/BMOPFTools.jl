@@ -1,56 +1,65 @@
 # Thermal limit inference pass.
 #
-# Infers a heuristic i_max for linecodes that lack it by matching the diagonal
-# series resistance R₁₁ against a lookup table of representative conductor
-# cross-sections → ampacity. This is a SYNTHETIC ESTIMATE, not a standards
-# lookup: R₁₁ is the series resistance (conductor AC resistance PLUS the Carson
-# earth-return coupling), so it does not by itself identify a conductor's
-# material, construction class, cross-section, or installation method. The R₁₁
-# column is keyed on maximum DC resistance at 20 °C (the quantity IEC 60228:2004
-# specifies, measured by a DC procedure) purely as a size fingerprint; a
-# high-confidence rating needs material/class and installation method known
-# independently.
+# Infers a heuristic i_max for linecodes that lack it: recover the resistance of
+# the first conductor from the series-resistance matrix, match it to a conductor
+# size, and look up an ampacity. This is a SYNTHETIC ESTIMATE, not a standards
+# lookup: a resistance does not identify a conductor's material, construction or
+# installation method.
+#
+# The diagonal of the matrix is not the conductor's resistance. Carson's earth
+# return adds ωμ₀/8 to every entry (0.0493 mΩ/m at 50 Hz, 0.0592 mΩ/m at 60 Hz),
+# and a reduced neutral or cable screen changes the entries again.
+# `_thermal_conductor_resistance` takes the common part out, or declines.
 #
 # The neutral conductor carries the same rating as the phase conductors in
-# this implementation (no derating applied).  IEC 60364-5-52:2009 Table B.52
-# permits a reduced neutral cross-section above 16 mm² when the load is
-# sufficiently balanced, but the appropriate derating is installation- and
-# load-specific.  See the augmentation documentation for guidance.
+# this implementation (no derating applied).  IEC 60364-5-52:2009 permits a
+# reduced neutral cross-section above 16 mm² when the load is sufficiently
+# balanced, but the appropriate derating is installation- and load-specific.
+# See the augmentation documentation for guidance.
 #
 # Only linecodes whose provenance confidence is at or above
 # recipe.thermal_min_confidence are processed.  This prevents assigning
 # ratings derived from a fictitious sequence-impedance matrix.
 
 # ── Heuristic conductor size → ampacity lookup table ────────────────────────
-# Columns: (R₁₁ mΩ/m — max DC resistance at 20 °C, cross_section mm²,
-#           underground ampacity A, overhead illustrative ampacity A)
-# The underground column is loosely calibrated to IEC 60364-5-52:2009 Table B.52
-# (LV installation ampacity); the overhead column is illustrative, NOT an
-# IEC 60364/AAC catalog value. `nothing` marks sizes not commonly overhead.
-const _IEC_CONDUCTOR_TABLE = [
-    (4.950, 4,    34,  nothing),
-    (3.300, 6,    41,  nothing),
-    (1.980, 10,   57,  70),
-    (1.240, 16,   76,  95),
-    (0.787, 25,  104, 130),
-    (0.559, 35,  134, 160),
-    (0.396, 50,  170, 200),
-    (0.283, 70,  220, 260),
-    (0.209, 95,  277, 320),
-    (0.164, 120, 326, 375),
-    (0.132, 150, 386, 430),
-    (0.107, 185, 451, 490),
-    (0.082, 240, 541, 600),
-]  # Heuristic table: R₁₁ ~ IEC 60228:2004 max DC resistance (size fingerprint);
-   # underground ampacity ~ IEC 60364-5-52:2009 Table B.52; overhead illustrative.
+# Resistance columns: maximum DC resistance at 20 °C of a class 2 (stranded)
+# conductor of an insulated cable, IEC 60228:2004, plain annealed copper and
+# aluminum. IEC 60228 covers cable conductors, not bare overhead ones. The
+# standard's own tables were not read. The values are those of two catalogs
+# that reproduce them: Cembre, General Catalogue 16, p. 205 (copper and
+# aluminum), and LAPP, Technical table T11 (copper, citing DIN EN 60228 table 2);
+# the copper columns agree at every size below.
+#
+# Ampacity columns: working values with NO traceable source and no stated
+# conditions (temperatures, soil, depth, grouping, wind, sun). They are not
+# values of IEC 60364-5-52 or of a conductor catalog. `nothing` marks sizes not
+# commonly overhead.
+const _THERMAL_SIZE_TABLE = [
+    # r20 Cu, r20 Al [mΩ/m], section [mm²], "underground" [A], "overhead" [A]
+    (4.61,   nothing, 4,    34,  nothing),
+    (3.08,   nothing, 6,    41,  nothing),
+    (1.83,   3.08,    10,   57,  70),
+    (1.15,   1.91,    16,   76,  95),
+    (0.727,  1.20,    25,  104, 130),
+    (0.524,  0.868,   35,  134, 160),
+    (0.387,  0.641,   50,  170, 200),
+    (0.268,  0.443,   70,  220, 260),
+    (0.193,  0.320,   95,  277, 320),
+    (0.153,  0.253,   120, 326, 375),
+    (0.124,  0.206,   150, 386, 430),
+    (0.0991, 0.164,   185, 451, 490),
+    (0.0754, 0.125,   240, 541, 600),
+]
+const _THERMAL_RESISTANCE_SOURCE =
+    "class 2 maximum DC resistance at 20 C, IEC 60228:2004 as reproduced in " *
+    "manufacturers' catalogs (standard not read)"
+const _THERMAL_AMPACITY_SOURCE = "untraced working value; rating conditions not stated"
 
-# 15 % relative tolerance (default) for R₁₁ matching against the IEC table.
+# 15 % relative tolerance (default) for matching a conductor resistance.
 # Sourced from config/default.toml [thermal].tolerance.
 const _THERMAL_TOLERANCE = Float64(_thermal_cfg()["tolerance"])
 
-# Provenance rule tag for thermal fills. Deliberately labeled a heuristic
-# estimate rather than "IEC60228+IEC60364": R₁₁ alone does not identify the
-# conductor material/class or installation, so the result is not a
+# Provenance rule tag for thermal fills: a heuristic estimate, not a
 # standards-conformant ampacity (see the header comment).
 const _THERMAL_RULE = "heuristic_ampacity_estimate"
 
@@ -73,42 +82,162 @@ function _linecode_confidence(classification::String)::Symbol
     return :low   # exactly_balanced, decoupled, or unknown
 end
 
-"""
-    _lookup_ampacity(r11_ohm_per_m, conductor_type) -> (mm2, ampacity, note)
+# ── Conductor resistance from a series-resistance matrix ────────────────────
 
-Find the nearest heuristic table entry for the given R₁₁ (Ω/m).
-Returns (cross_section_mm2, ampacity_A, note_string) or nothing if no match
-within tolerance.
-"""
-function _lookup_ampacity(r11_ohm_per_m::Float64, conductor_type::Symbol;
-                          tolerance::Float64=_THERMAL_TOLERANCE)
-    r11_mohm = r11_ohm_per_m * 1000.0   # convert to mΩ/m
+# Mutual resistances this close to ωμ₀/8 identify Carson's earth return. The
+# term varies with height, spacing and soil in the `deri` and `full_carson`
+# models: for conductors 6 to 12 m high it falls at most 3 % below ωμ₀/8 over
+# 100 Ω·m and at most 9 % over 10 Ω·m. The 50 Hz and 60 Hz terms are 20 % apart.
+const _EARTH_TERM_RTOL = 0.10
+# Mutual resistances below this fraction of the largest self resistance are zero
+# (the decoupled test of `_classify_balance`), and spreads below the second one
+# are uniform (its near_balanced test).
+const _ZERO_MUTUAL_RTOL = 1e-6
+const _UNIFORM_MUTUAL_RTOL = 1e-2
+# Self resistances of a reduced matrix within this spread are read as equal
+# phase conductors, which averaging over the phases assumes.
+const _EQUAL_CONDUCTOR_RTOL = 0.10
+# Temperature coefficient at 20 °C of annealed copper (IEC 60028) [1/K].
+# Aluminum's 0.00403 gives a resistance 0.5 % lower at 90 °C.
+const _THERMAL_ALPHA_20 = 0.00393
 
-    best_row  = nothing
-    best_reld = Inf
-    for row in _IEC_CONDUCTOR_TABLE
-        rel = abs(r11_mohm - row[1]) / row[1]
-        if rel < best_reld
-            best_reld = rel
-            best_row  = row
+# Carson's earth-return resistance [Ω/m], common to every matrix entry.
+_earth_return_resistance(f) = 2pi * f * _MU0 / 8
+
+"""
+    _thermal_conductor_resistance(net, lc) -> NamedTuple
+
+Resistance [Ω/m] of the first conductor of linecode `lc`, with the resistance
+of the common return taken out of its self resistance.
+
+`r` is `nothing` when it cannot be recovered; `reason` is then a stable code and
+`note` its text. `cap` is the highest confidence the recovery supports: `:low`
+when the origin of the mutual resistances is not known. `basis` says what was
+recognized:
+
+- `"recorded_earth_return"`: `derivation` names an earth-return model and
+  frequency of `compile_linecode`, with nothing reduced.
+- `"earth_return"`: every mutual resistance is within 10 % of `ωμ₀/8`, at the
+  linecode's or the case's frequency, or at 50 or 60 Hz when neither is stated.
+- `"no_mutual_resistance"`: all mutual resistances are zero, so the self
+  resistance is used as given.
+- `"recorded_neutral_reduction"`: `kron_reduce_neutrals` recorded the reduction.
+- `"uniform_mutual"`: one mutual resistance (within 1 % of the self resistance),
+  not explained by the earth. Self minus mutual is the positive-sequence
+  resistance of a sequence-derived matrix.
+- `"nonuniform_mutual"`: probably a reduced neutral or screen; unrecorded.
+- `"recorded_screen_reduction"`: `compile_linecode` recorded reduced cable screens.
+
+With `upper_bound`, `r` is the mean self minus the mean mutual resistance, an
+upper bound on the resistance of equal conductors: eliminating passive
+conductors from an earth-return matrix whose mutual impedances differ only in
+reactance adds `δᵀ Re(Z_ee⁻¹) δ ≥ 0`, with `δ` the spread of the mutual
+reactances to the eliminated conductors. The spread is small for a neutral. It
+is large for a cable's own screen, whose losses then count as the conductor's.
+"""
+function _thermal_conductor_resistance(net::AbstractDict, lc::AbstractDict)
+    declined(reason, note) = (; r = nothing, common = nothing, basis = nothing, cap = :low,
+                                frequency = nothing, upper_bound = false, reason, note)
+    R = _pattern_keys_to_matrix(lc, "R_series_")
+    n = size(R, 1)
+    all(isfinite, R) || return declined("nonfinite_resistance", "the resistance matrix is not finite")
+
+    d = get(lc, "derivation", nothing)
+    d isa AbstractDict || (d = Dict{String,Any}())
+    f_rec = get(d, "frequency", nothing)
+    f_rec = _positive_number(f_rec) ? Float64(f_rec) : nothing
+    screens = !isempty(something(get(d, "shields_reduced", nothing), ()))
+    neutral = haskey(d, "kron_reduction") || get(lc, "source", nothing) == "kron_reduction"
+    recorded = get(d, "method", nothing) in _EARTH_MODELS && f_rec !== nothing &&
+               !screens && !neutral
+
+    recovered(r, common, basis, cap; f = nothing, upper_bound = false) =
+        r > 0 ? (; r, common, basis, cap, frequency = f, upper_bound, reason = nothing, note = "") :
+        declined("nonpositive_difference",
+                 "the self resistance does not exceed the resistance of the common return")
+
+    if n == 1
+        recorded && return recovered(R[1, 1] - _earth_return_resistance(f_rec),
+            _earth_return_resistance(f_rec), "recorded_earth_return", :high; f = f_rec)
+        return declined("one_conductor", "a one-conductor matrix does not show whether its " *
+                        "resistance includes an earth return")
+    end
+
+    mutual = [(R[i, j] + R[j, i]) / 2 for i in 1:n for j in i+1:n]
+    selfs  = [R[i, i] for i in 1:n]
+    scale  = maximum(selfs)
+    common = sum((R[1, j] + R[j, 1]) / 2 for j in 2:n) / (n - 1)
+    maximum(abs, mutual) <= _ZERO_MUTUAL_RTOL * scale &&
+        return recovered(R[1, 1], 0.0, "no_mutual_resistance", :high)
+    minimum(mutual) > 0 ||
+        return declined("mutual_sign", "some mutual resistances are zero or negative and others " *
+                        "are not, so there is no common return to take out")
+    recorded && return recovered(R[1, 1] - common, common, "recorded_earth_return", :high; f = f_rec)
+
+    if !screens && !neutral
+        f_case = f_rec === nothing ? _case_frequency(net) : f_rec
+        for f in (f_case === nothing ? (50.0, 60.0) : (f_case,))
+            e = _earth_return_resistance(f)
+            all(m -> abs(m - e) <= _EARTH_TERM_RTOL * e, mutual) &&
+                return recovered(R[1, 1] - common, common, "earth_return", :high; f)
         end
     end
 
-    best_row === nothing && return nothing
-    best_reld > tolerance && return nothing
-
-    r_tab, mm2, amp_ug, amp_oh = best_row
-    amp = if conductor_type == :overhead
-        amp_oh === nothing && return nothing
-        Float64(amp_oh)
-    else
-        Float64(amp_ug)
+    # Reduced, sequence-derived or not recognized: average over the phases.
+    uniform = maximum(mutual) - minimum(mutual) <= _UNIFORM_MUTUAL_RTOL * scale
+    if scale - minimum(selfs) > _EQUAL_CONDUCTOR_RTOL * scale
+        uniform && !screens && !neutral &&
+            return recovered(R[1, 1] - common, common, "uniform_mutual", :low)
+        return declined("unequal_conductors", "the mutual resistances are not uniform and the self " *
+                        "resistances differ by more than $(round(Int, 100_EQUAL_CONDUCTOR_RTOL)) %, " *
+                        "so the conductors cannot be averaged")
     end
+    m = sum(mutual) / length(mutual)
+    basis, cap = neutral && !screens ? ("recorded_neutral_reduction", :high) :
+                 screens ? ("recorded_screen_reduction", :low) :
+                 uniform ? ("uniform_mutual", :low) : ("nonuniform_mutual", :low)
+    recovered(sum(selfs) / n - m, m, basis, cap; upper_bound = true)
+end
 
-    note = "R₁₁=$(round(r11_mohm, digits=3)) mΩ/m matched to $(mm2) mm² " *
-           "(table: $(r_tab) mΩ/m, Δ=$(round(best_reld*100, digits=1))%); " *
-           "$(conductor_type == :overhead ? "overhead AAC" : "underground XLPE")"
-    (mm2, amp, note)
+# The recorded temperature [°C] of every resistance of a compiled linecode, or
+# nothing. compile_linecode writes it only when it holds for all of them.
+function _linecode_temperature(lc::AbstractDict)
+    d = get(lc, "derivation", nothing)
+    t = d isa AbstractDict ? get(d, "temperature", nothing) : nothing
+    t isa Real && !(t isa Bool) && isfinite(t) && 1 + _THERMAL_ALPHA_20 * (t - 20) > 0 ?
+        Float64(t) : nothing
+end
+
+"""
+    _lookup_ampacity(r_ohm_per_m, conductor_type; tolerance) -> NamedTuple or nothing
+
+Heuristic table entry nearest to a conductor resistance at 20 °C [Ω/m]:
+`(mm2, aluminum_mm2, ampacity, note)`, or `nothing` if no copper size lies
+within `tolerance`. `mm2` is the copper section, whose row gives the ampacity;
+`aluminum_mm2` is the aluminum section of about the same resistance, or
+`nothing`. The resistance does not say which of the two the conductor is.
+"""
+function _lookup_ampacity(r_ohm_per_m::Float64, conductor_type::Symbol;
+                          tolerance::Float64=_THERMAL_TOLERANCE)
+    r = r_ohm_per_m * 1000.0   # mΩ/m
+    function nearest(col)
+        rows = [row for row in _THERMAL_SIZE_TABLE if row[col] !== nothing]
+        rel, k = findmin(row -> abs(r - row[col]) / row[col], rows)
+        rel <= tolerance ? (rows[k], rel) : nothing
+    end
+    cu = nearest(1)
+    cu === nothing && return nothing
+    (r_tab, _, mm2, amp_ug, amp_oh), δ = cu
+    amp = conductor_type == :overhead ? amp_oh : amp_ug
+    amp === nothing && return nothing
+    al = nearest(2)
+    al_mm2 = al === nothing ? nothing : al[1][3]
+
+    note = "$(round(r, digits=4)) mΩ/m matched to $(mm2) mm² copper " *
+           "(table: $(r_tab) mΩ/m, Δ=$(round(δ*100, digits=1))%)" *
+           (al_mm2 === nothing ? "" : " or $(al_mm2) mm² aluminum") *
+           "; heuristic $(conductor_type) ampacity, conditions not stated"
+    (; mm2, aluminum_mm2 = al_mm2, ampacity = Float64(amp), note)
 end
 
 # ── Current-scale hints ─────────────────────────────────────────────────────
@@ -143,7 +272,8 @@ function _apply_thermal!(net′::Dict{String,Any},
                           entries::Vector{TransformEntry},
                           r::AugmentationRecipe,
                           linecode_classifications::Dict{String,String};
-                          config::Dict=_DEFAULT_CONFIG)
+                          config::Dict=_DEFAULT_CONFIG,
+                          findings::Vector{Finding}=Finding[])
     r.apply_thermal || return
     scale_only = _check_current_inference_mode(r.thermal_mode, "thermal_mode") ==
                  :scale_only
@@ -153,6 +283,7 @@ function _apply_thermal!(net′::Dict{String,Any},
     tolerance = Float64(_thermal_cfg(config)["tolerance"])
 
     linecodes = get(net′, "linecode", Dict())
+    unresolved = Dict{String,Any}()
 
     for (lcid, lc) in linecodes
         lc isa Dict || continue
@@ -180,17 +311,40 @@ function _apply_thermal!(net′::Dict{String,Any},
             continue
         end
 
-        result = _lookup_ampacity(Float64(r11), r.conductor_type; tolerance)
+        # Take the common return (earth, neutral) out of the self resistance.
+        rec = _thermal_conductor_resistance(net′, lc)
+        if rec.r === nothing || !_confidence_ok(rec.cap, r.thermal_min_confidence)
+            reason, why = rec.r === nothing ? (rec.reason, rec.note) :
+                ("unidentified_common_return", "the origin of the mutual resistances is not " *
+                 "recorded and they are not Carson's earth return, so the recovered " *
+                 "$(round(rec.r*1000, digits=4)) mΩ/m has confidence low, below threshold " *
+                 "$(r.thermal_min_confidence)")
+            unresolved[lcid] = Dict{String,Any}("reason" => reason, "note" => why)
+            push!(entries, TransformEntry(
+                :linecode, lcid, field, nothing, nothing, _THERMAL_RULE, :low,
+                "skipped: conductor resistance not resolved ($reason): $why"))
+            continue
+        end
+        # The table is at 20 °C; correct only a temperature the linecode records.
+        t = _linecode_temperature(lc)
+        r_20 = t === nothing ? rec.r : rec.r / (1 + _THERMAL_ALPHA_20 * (t - 20))
+
+        result = _lookup_ampacity(r_20, r.conductor_type; tolerance)
         if result === nothing
             push!(entries, TransformEntry(
                 :linecode, lcid, field, nothing, nothing,
                 _THERMAL_RULE, confidence,
-                "skipped: R₁₁=$(round(Float64(r11)*1000, digits=3)) mΩ/m " *
-                "outside lookup range (no match within $(round(tolerance*100))%)"))
+                "skipped: conductor resistance $(round(r_20*1000, digits=4)) mΩ/m " *
+                "($(rec.basis)) outside lookup range (no match within " *
+                "$(round(tolerance*100))%)"))
             continue
         end
 
-        _, ampacity, note = result
+        ampacity = result.ampacity
+        note = "R₁₁=$(round(Float64(r11)*1000, digits=4)) mΩ/m less common " *
+               "$(round(rec.common*1000, digits=4)) mΩ/m ($(rec.basis))" *
+               (rec.upper_bound ? ", phase average, upper bound" : "") *
+               (t === nothing ? "" : ", corrected from $t °C to 20 °C") * ": " * result.note
 
         # Count conductors from R_series matrix keys
         n_cond = _count_conductors(lc)
@@ -205,11 +359,25 @@ function _apply_thermal!(net′::Dict{String,Any},
         estimates[lcid] = Dict{String,Any}(
             "rule" => _THERMAL_RULE, "confidence" => "heuristic",
             "impedance_classification" => cls, "r11_ohm_per_m" => Float64(r11),
+            "resistance_basis" => rec.basis,
+            "common_return_ohm_per_m" => rec.common,
+            "conductor_resistance_ohm_per_m" => rec.r,
+            "conductor_resistance_is_upper_bound" => rec.upper_bound,
+            "matched_resistance_20C_ohm_per_m" => r_20,
+            "temperature_corrected" => t !== nothing,
+            "ac_dc_ratio_corrected" => false,
+            "copper_section_mm2" => result.mm2,
+            "resistance_table" => _THERMAL_RESISTANCE_SOURCE,
+            "ampacity_table" => _THERMAL_AMPACITY_SOURCE,
             "conductor_type_assumption" => string(r.conductor_type),
             "equal_conductor_ratings_assumed" => true,
             "material_and_installation_verified" => false,
             "enforced" => !scale_only,
             (scale_only ? "i_scale_A" : "i_max_A") => i_max_vec)
+        rec.frequency === nothing || (estimates[lcid]["frequency_Hz"] = rec.frequency)
+        t === nothing || (estimates[lcid]["temperature_C"] = t)
+        result.aluminum_mm2 === nothing ||
+            (estimates[lcid]["aluminum_section_mm2"] = result.aluminum_mm2)
         scale_only && _write_current_scale_hint!(net′, "linecode", lcid,
             i_max_vec, _THERMAL_RULE, note)
         push!(entries, TransformEntry(
@@ -217,6 +385,18 @@ function _apply_thermal!(net′::Dict{String,Any},
             _THERMAL_RULE, :heuristic,
             scale_only ? note * "; recorded as a scale hint, not enforced" : note))
     end
+
+    if !isempty(unresolved)
+        ids = sort!(collect(keys(unresolved)))
+        push!(findings, Finding(INFO, "I.PROV.CONDUCTOR_RESISTANCE_UNRESOLVED",
+            :provenance, :linecode, nothing,
+            "No current rating was estimated for $(length(ids)) linecode(s) " *
+            "($(join(first(ids, 5), ", "))$(length(ids) > 5 ? ", …" : "")): the conductor's " *
+            "own resistance could not be separated from a common return at the requested " *
+            "confidence. Give i_max, or record the derivation of the matrix.",
+            Dict{String,Any}("linecodes" => ids, "by_linecode" => unresolved)))
+    end
+    return
 end
 
 """

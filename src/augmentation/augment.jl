@@ -44,7 +44,9 @@ A 2-tuple `(net′, manifest)` where:
    conductor is filled with that conductor's published rating, and (if asked)
    a wire's resistance and geometry ([`match_conductor_type`](@ref);
    `[augment.conductor_snap]` in `config`; off by default). Then opt-in
-   synthetic `i_max` estimates from R₁₁ for the linecodes still without one;
+   synthetic `i_max` estimates from the conductor resistance for the linecodes
+   still without one; linecodes whose conductor resistance cannot be separated
+   from a common return are listed in the manifest's `edit_findings`;
    no verified ampacity claim
 3. **Generation** — slack cost on voltage sources; `q_min`/`q_max` on
    existing generators with `p_max` (cos φ capability, EN 50549-1 default)
@@ -116,7 +118,8 @@ function augment_case(net::Dict{String,Any};
     _apply_conductor_snap!(net′, entries, _conductor_snap_cfg(config))
 
     # ── Pass 2: thermal limits ────────────────────────────────────────────────
-    _apply_thermal!(net′, entries, recipe, lc_classifications; config)
+    pass_findings = Finding[]
+    _apply_thermal!(net′, entries, recipe, lc_classifications; config, findings = pass_findings)
     # Opt-in: convert per-conductor s_max on lines/switches into i_max (I = S/v_ref).
     _apply_power_to_current!(net′, entries, recipe, bus_voltage_map)
 
@@ -146,6 +149,7 @@ function augment_case(net::Dict{String,Any};
         entries,
         fb,
         fa,
+        pass_findings,
     )
 
     (net′, manifest)

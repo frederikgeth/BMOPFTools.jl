@@ -665,7 +665,7 @@
         "tolerance": {
           "type": "number",
           "default": 0.15,
-          "description": "Relative tolerance for matching a linecode's R₁₁ against the IEC ampacity table."
+          "description": "Relative tolerance for matching a linecode's conductor resistance (R₁₁ less the common return) against the heuristic size and ampacity table."
         }
       },
       "title": "Thermal-rating inference"

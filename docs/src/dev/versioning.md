@@ -203,6 +203,11 @@ the `/2` section of `case_fingerprint.jl`; otherwise older files become
   resolves the newest one. When the step fails, raise the bound in `Project.toml` and
   `test/Project.toml` and the version named in [PowerIO readers](@ref
   powerio-readers), or repair the import for that version.
+- **Other dependency versions.** The Julia 1.10 fresh-installation job loads the
+  package and parses one case with every direct dependency at the oldest
+  version that `[compat]` allows (`test/minimum_dependencies.jl`). When the step
+  fails, raise the bound of the dependency named in the error. Passing it does
+  not show that the test suite passes with those versions.
 - **Coverage.** Codecov reports on every pull request; explain a drop in the
   pull request.
 
