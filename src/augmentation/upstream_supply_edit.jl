@@ -58,9 +58,22 @@ The source moves to the new bus with phase magnitude
 `W.SCENARIO.SOURCE_BOUNDS_REFERRED`). With `preserve_angles = true` its angles
 are the old angles plus 30° for a positive-sequence source and minus 30° for a
 negative-sequence one, so the secondary phase angles match the old source's at
-no load. The sequence is that of the larger symmetrical component of the
-source's angles in `terminal_map` order; angles that are not balanced are all
-moved by the same 30°, which returns only that component's angle exactly.
+no load.
+
+The delta winding shifts the positive and the negative sequence by opposite
+angles and blocks the zero sequence, so it returns the old angles exactly only
+when they are balanced. With ``V_0, V_1, V_2`` the symmetrical components of
+the unit phasors at the source's angles, in `terminal_map` order, the dominant
+sequence is the larger of ``|V_1|`` and ``|V_2|``, and the angle unbalance is
+``|V_0|`` plus the smaller of the two, divided by the larger. A source with an
+angle unbalance above 0.05 is skipped (`source_angles_unbalanced`), whatever
+the values of `tap` and `preserve_angles`. An example is a source with three
+equal angles: behind a delta it would leave the old bus at 0 V. Up to 0.05,
+with the calibrated tap and `preserve_angles = true`, each no-load
+phase-to-neutral phasor is within 5 % of the one with the old angle and the
+mean magnitude. For angles 0°, −120° + ``δ`` and 120° the limit is reached at
+``δ`` ≈ 4.3°. The test covers the angles only, because the edit replaces the
+magnitudes by their mean.
 
 - `tap = :calibrate` (default) chooses the tap on the delta winding so that
   the ideal no-load ratio returns the old setpoint. The edited case then
@@ -69,7 +82,8 @@ moved by the same 30°, which returns only that component's angle exactly.
   source magnitudes are the balanced mean of the old setpoint, so an
   unbalanced setpoint becomes balanced. `snap_tap = true` rounds the tap to
   the unit's nearest position (ignored, and said so, when the unit states no
-  step), and `I.SCENARIO.SUPPLY_TAP_CALIBRATED` records the residual.
+  step), and `I.SCENARIO.SUPPLY_TAP_CALIBRATED` records the residual and the
+  ideal no-load voltage of each phase.
 - `tap = :nominal` uses 1.0; a number fixes the tap.
 - `tap = :free` makes the tap an OPF decision within the unit's range
   (`tap_min`, `tap_max`), starting from the calibrated value clamped to it.
@@ -109,7 +123,7 @@ is unknown or ineligible raises an `ArgumentError`; under `:all` an ineligible
 source is reported as `I.SCENARIO.EXCLUDED`. Reasons: those of
 [`SourceImpedanceEdit`](@ref), and `no_matching_unit`, `ambiguous_unit`,
 `voltage_base_mismatch`, `tap_out_of_range`, `no_tap_range`,
-`neutral_ideally_grounded`, `multiple_neutrals`.
+`neutral_ideally_grounded`, `multiple_neutrals`, `source_angles_unbalanced`.
 
 # Example
 ```julia
@@ -165,6 +179,7 @@ _reason_hint(::UpstreamSupplyEdit, r::AbstractString) =
     r == "no_tap_range" ? "tap = :free needs a tap range: a unit with taps, or \"tap_range\" in parameters" :
     r == "neutral_ideally_grounded" ? "the neutral is in perfectly_grounded_terminals; use lv_neutral_grounding = :solid or :none" :
     r == "multiple_neutrals" ? "the bus has more than one neutral-role terminal; the transformer star point needs exactly one" :
+    r == "source_angles_unbalanced" ? "a delta winding blocks zero sequence and shifts positive and negative sequence by opposite angles, so it cannot return these angles; correct v_angle to a balanced set in terminal_map order" :
     _reason_hint(SourceImpedanceEdit(s_sc=1.0), r)
 
 _UPSTREAM_TAPS = (:calibrate, :nominal, :free)
@@ -252,16 +267,34 @@ function _upstream_secondary(u, v_up)
     nothing
 end
 
-# Angle to add to the source phase angles `θ` (in the order of the transformer's
-# terminal maps) so that the secondary returns them at no load. The delta_wye
-# model has U_from,k − U_from,k−1 across the coil of wye phase k: the secondary
-# lags by 30° in positive sequence and leads by 30° in negative sequence.
-function _upstream_angle_shift(θ)
+# Largest angle unbalance (`_upstream_angle_sequence`) the edit accepts. It
+# bounds the no-load error of each phase phasor, relative to the old angle and
+# the mean magnitude. The value is a judgment: it admits a measured busbar with
+# 2 % negative sequence (the usual EN 50160 limit) and as much zero sequence,
+# and keeps the error to half of a ±10 % voltage band.
+const _UPSTREAM_ANGLE_UNBALANCE_MAX = 0.05
+
+# What the delta winding does to a source with phase angles `θ`, in the order of
+# the transformer's terminal maps:
+# - `shift`, the angle to add to `θ` so that the secondary returns its dominant
+#   sequence at no load. The delta_wye model has U_from,k − U_from,k−1 across the
+#   coil of wye phase k: the secondary lags by 30° in positive sequence and leads
+#   by 30° in negative sequence;
+# - `unbalance`, (|V0| + |minor|) / |dominant| of the unit phasors. The delta drops
+#   V0, and after `shift` the minor sequence is 60° out of place, an error of its
+#   own magnitude, so this bounds the error of each phase phasor;
+# - `sequence_pu`, [|V0|, |V1|, |V2|] of the unit phasors;
+# - `magnitude`, the no-load magnitude of each phase relative to a balanced
+#   source of the same phase magnitude.
+function _upstream_angle_sequence(θ)
     a = cis(2π / 3)
-    v1 = abs(cis(θ[1]) + a * cis(θ[2]) + a^2 * cis(θ[3]))
-    v2 = abs(cis(θ[1]) + a^2 * cis(θ[2]) + a * cis(θ[3]))
-    # With no dominant component, up to rounding, keep the positive-sequence shift.
-    v2 > v1 + sqrt(eps()) ? -π / 6 : π / 6
+    u = cis.(θ)
+    v0 = abs(sum(u)) / 3
+    v1 = abs(u[1] + a * u[2] + a^2 * u[3]) / 3
+    v2 = abs(u[1] + a^2 * u[2] + a * u[3]) / 3
+    (shift = v2 > v1 ? -π / 6 : π / 6, unbalance = (v0 + min(v1, v2)) / max(v1, v2),
+     sequence_pu = [v0, v1, v2],
+     magnitude = [abs(u[k] - u[mod1(k - 1, 3)]) / sqrt(3) for k in 1:3])
 end
 
 # Summed nominal apparent power of the loads in the AC island of bus `bid`.
@@ -332,6 +365,13 @@ function _plan_edit(net, e::UpstreamSupplyEdit, plan::_ScenarioPlan)
         length(neutrals) <= 1 || (reject(sid, "multiple_neutrals"); continue)
         bid = vs["bus"]
         bus = net["bus"][bid]
+        seq = _upstream_angle_sequence(Float64.(vs["v_angle"])[phases])
+        if !(seq.unbalance <= _UPSTREAM_ANGLE_UNBALANCE_MAX)
+            _scenario_reject!(plan, e, explicit, "voltage_source", sid, "source_angles_unbalanced",
+                Dict{String,Any}("sequence_pu" => seq.sequence_pu,
+                                 "tolerance" => _UPSTREAM_ANGLE_UNBALANCE_MAX))
+            continue
+        end
         v_old = sum(Float64.(vs["v_magnitude"])[phases]) / 3       # phase magnitude
         v_lv = sqrt(3) * v_old
         island_load = _upstream_island_load(net, bid)
@@ -398,7 +438,7 @@ function _plan_edit(net, e::UpstreamSupplyEdit, plan::_ScenarioPlan)
             src_bus = nb
             thev = Dict{String,Any}("bus" => nb, "line" => lid, "linecode" => lcid)
         end
-        shift = e.preserve_angles ? _upstream_angle_shift(Float64.(vs["v_angle"])[phases]) : 0.0
+        shift = e.preserve_angles ? seq.shift : 0.0
         old = _srcmove_plan!(writes, plan, net, sid, vs, phases, neutrals, src_bus, shift, rule,
                              note, editname; ground_neutrals=false, added="transformer",
                              magnitudes=fill(v_mv_ph, 3))
@@ -411,16 +451,25 @@ function _plan_edit(net, e::UpstreamSupplyEdit, plan::_ScenarioPlan)
             "baseline" => old, "edit" => editname, "scenario" => plan.name,
             "bus" => mv, "transformer" => "delta_wye/$tid", "thevenin" => thev)))
         if e.tap === :calibrate
+            # Ideal no-load phase-to-neutral voltage of each phase, in phase order.
+            v_no_load = (v_old * tap_cal / tap) .* seq.magnitude
+            balanced = seq.unbalance <= sqrt(eps())   # otherwise the phases differ
+            volts(v) = round(v; sigdigits=6)
             push!(plan.findings, Finding(INFO, "I.SCENARIO.SUPPLY_TAP_CALIBRATED", :scenario,
                 :transformer, tid,
                 "UpstreamSupplyEdit set the tap of '$tid' to $(round(tap; sigdigits=6))" *
                 (snapped ? " (calibrated $(round(tap_cal; sigdigits=6)), snapped to the unit's step)" : "") *
-                " so that '$bid' is at $(round(v_old; sigdigits=6)) V phase-to-neutral at no load" *
-                (snapped ? " within $(round(100 * abs(tap_cal / tap - 1); sigdigits=3)) %." :
+                (balanced ? " so that '$bid' is at $(volts(v_old)) V phase-to-neutral at no load" :
+                 " for a target of $(volts(v_old)) V phase-to-neutral at '$bid'. The source's angles are " *
+                 "not balanced, so its phases are at $(volts(minimum(v_no_load))) to " *
+                 "$(volts(maximum(v_no_load))) V at no load") *
+                (!balanced ? (e.snap_tap && !snapped ? "; the tap is not snapped, because the unit states no tap step." : ".") :
+                 snapped ? " within $(round(100 * abs(tap_cal / tap - 1); sigdigits=3)) %." :
                  e.snap_tap ? "; not snapped, because the unit states no tap step." : "."),
                 Dict{String,Any}("edit" => editname, "edit_index" => plan.edit_index,
                     "tap" => tap, "tap_calibrated" => tap_cal, "snapped" => snapped,
-                    "residual" => tap_cal / tap - 1, "v_target" => v_old)))
+                    "residual" => tap_cal / tap - 1, "v_target" => v_old,
+                    "v_no_load" => v_no_load, "angle_unbalance" => seq.unbalance)))
         end
         if island_load > u.s_rating_VA
             push!(plan.findings, Finding(WARNING, "W.SCENARIO.SUPPLY_UNIT_UNDERSIZED", :scenario,
