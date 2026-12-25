@@ -2,7 +2,7 @@
 # (the 10 kV / 400 V unit of eu_tn_four_wire.json, rebuilt from its nameplate)
 # and from hand-computed per-unit relations; expected taps follow from the
 # no-load ratio tap = v_setpoint_pu · v_secondary / (√3 · V_phase).
-using Test, BMOPFTools
+using Test, BMOPFTools, JSON3
 
 # The authored unit of eu_tn_four_wire.json: r = 1.25/250 + 0.002/0.4 = 0.01 pu,
 # x = 5/250 + 0.008/0.4 = 0.04 pu on 400 kVA, split equally between windings.
@@ -96,11 +96,85 @@ _ups_xfmr(out) = only(values(out["transformer"]["delta_wye"]))
         @test moved_deg([170, 290, 50]) ≈ [140, 260, 20] rtol=RTOL_IDENTITY
         # The transformer copies the map order, so the order decides, not the labels.
         @test moved_deg([0, 120, -120]; tm=["a", "c", "b", "n"]) ≈ [-30, 90, -150] rtol=RTOL_IDENTITY
-        # Unbalanced angles follow the larger component.
-        @test moved_deg([0, 110, -125]) ≈ [-30, 80, -155] rtol=RTOL_IDENTITY
-        # Equal angles have neither component: the documented default is +30°.
-        @test moved_deg([10, 10, 10]) ≈ [40, 40, 40] rtol=RTOL_IDENTITY
+        # Slightly unbalanced angles follow the larger component.
+        @test moved_deg([0, 118, -121]) ≈ [-30, 88, -151] rtol=RTOL_IDENTITY
         @test moved_deg([0, 120, -120]; preserve_angles=false) ≈ [0, 120, -120] rtol=RTOL_IDENTITY
+    end
+
+    @testset "sources a delta winding cannot return" begin
+        V = 400 / sqrt(3)
+        function moved(angles_deg; source_ids=:all, kw...)
+            net = _ups_lv_only()
+            net["voltage_source"]["grid"]["v_angle"] = [deg2rad.(angles_deg); 0.0]
+            apply_scenario(net, [UpstreamSupplyEdit(; source_ids, v_upstream=10_000.0,
+                                                    parameters=_UPS_FIXTURE_PARAMS, kw...)])
+        end
+        calibrated(mf) = [f for f in mf.edit_findings if f.code == "I.SCENARIO.SUPPLY_TAP_CALIBRATED"]
+        refusal(mf) = only(f for f in mf.edit_findings if f.code == "I.SCENARIO.EXCLUDED")
+
+        # Balanced sources of either sequence: every phase at the target.
+        for angles in ([0, -120, 120], [0, 120, -120], [170, 290, 50])
+            f = only(calibrated(last(moved(angles))))
+            @test f.detail["v_target"] ≈ V rtol=RTOL_IDENTITY
+            @test f.detail["v_no_load"] ≈ fill(V, 3) rtol=RTOL_IDENTITY
+        end
+
+        # Equal angles are pure zero sequence: the delta would leave the bus at 0 V.
+        out, mf = moved([10, 10, 10])
+        @test !haskey(out, "transformer") && out["voltage_source"]["grid"]["bus"] == "lv0"
+        @test isempty(calibrated(mf))
+        @test refusal(mf).detail["reason"] == "source_angles_unbalanced"
+        # Unit phasors: |V0| = 1 and no other component, up to rounding (1e-12).
+        @test refusal(mf).detail["sequence_pu"] ≈ [1, 0, 0] rtol=RTOL_IDENTITY
+
+        # Turning phase b of a balanced set by δ adds the phasor d = e^{jδ} − 1
+        # to it, so |V0| = |minor| = |d|/3 = 2 sin(δ/2)/3 and the dominant
+        # component is |1 + d/3|. The accepted unbalance ends at 0.05, which
+        # these give for δ between 4.29° and 4.30°.
+        unbalance(δ) = 2 * (2 * sind(δ / 2) / 3) / abs(1 + (cis(deg2rad(δ)) - 1) / 3)
+        @test unbalance(4.29) < 0.05 < unbalance(4.30)
+        for s in (1, -1)     # positive and negative sequence
+            _, mf = moved([0, s * (-120 + 4.29), s * 120])
+            f = only(calibrated(mf))
+            @test f.detail["angle_unbalance"] ≈ unbalance(4.29) rtol=RTOL_IDENTITY
+            # The coil of wye phase k sees the chord between phases k−1 and k:
+            # 2 sin(Δ/2) for unit phasors Δ apart, and √3 when balanced.
+            chord(Δ) = V * 2 * sind(Δ / 2) / sqrt(3)
+            @test f.detail["v_no_load"] ≈ chord.([120, 120 - 4.29, 120 + 4.29]) rtol=RTOL_IDENTITY
+            # The message states the range, not only the target.
+            @test all(v -> occursin(string(round(v; sigdigits=6)), f.message), extrema(f.detail["v_no_load"]))
+            _, mf = moved([0, s * (-120 + 4.30), s * 120])
+            @test isempty(calibrated(mf))
+            @test _ups_excluded(mf) == ["source_angles_unbalanced"]
+        end
+
+        # The rule does not depend on the tap or on preserve_angles.
+        for kw in ((tap=:nominal,), (tap=1.0,), (preserve_angles=false,))
+            @test _ups_excluded(last(moved([0, 0, 0]; kw...))) == ["source_angles_unbalanced"]
+        end
+        # An explicitly named source raises instead.
+        err = try moved([0, 0, 0]; source_ids="grid"); "" catch e
+            e isa ArgumentError ? sprint(showerror, e) : rethrow() end
+        @test occursin("source_angles_unbalanced", err)
+
+        # A source with one or two phases has no delta connection to consider.
+        for n in 1:2
+            net = _ups_lv_only()
+            merge!(net["voltage_source"]["grid"], Dict("terminal_map" => [["a", "b"][1:n]; "n"],
+                "v_magnitude" => [fill(V, n); 0.0], "v_angle" => [[0.0, -2π/3][1:n]; 0.0]))
+            _, mf = apply_scenario(net, [UpstreamSupplyEdit(v_upstream=10_000.0, parameters=_UPS_FIXTURE_PARAMS)])
+            @test _ups_excluded(mf) == ["not_three_phase"] && isempty(calibrated(mf))
+        end
+
+        # The evidence survives JSON.
+        json(mf) = only(JSON3.read(JSON3.write(manifest_to_dict(mf)))["edit_findings"][1:1])
+        d = json(last(moved([0, 0, 0])))
+        @test (d.code, d.severity, d.detail.reason) == ("I.SCENARIO.EXCLUDED", "INFO", "source_angles_unbalanced")
+        @test d.detail.tolerance == 0.05 && length(d.detail.sequence_pu) == 3
+        _, mf = moved([0, -118, 121])
+        d = json(mf)
+        @test d.code == "I.SCENARIO.SUPPLY_TAP_CALIBRATED"
+        @test collect(d.detail.v_no_load) == only(calibrated(mf)).detail["v_no_load"]
     end
 
     @testset "reference units: by id, by region, snapping, ranges" begin
@@ -119,6 +193,8 @@ _ups_xfmr(out) = only(values(out["transformer"]["delta_wye"]))
         @test _ups_xfmr(out)["tap"] ≈ 1.075 rtol=RTOL_IDENTITY
         f = only(f for f in mf.edit_findings if f.code == "I.SCENARIO.SUPPLY_TAP_CALIBRATED")
         @test f.detail["residual"] ≈ (433 / 400) / 1.075 - 1 rtol=RTOL_IDENTITY
+        # The snapped tap puts the bus at 11 kV/√3 · 433/(11 kV · 1.075).
+        @test f.detail["v_no_load"] ≈ fill(433 / 1.075 / sqrt(3), 3) rtol=RTOL_IDENTITY
         # Free tap: the unit's range, starting from the calibrated value.
         out, _ = apply_scenario(net, [UpstreamSupplyEdit(v_upstream=11_000.0, unit=id, tap=:free)])
         t = _ups_xfmr(out)

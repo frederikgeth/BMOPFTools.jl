@@ -145,7 +145,9 @@ A file with only the primal block is checked as follows:
   with capped transformers.
 
 A not-assessed check reduces the coverage that the verdict reports; it is
-never counted as passed. The two-bus feeder below has a 1,000 V source, a
+never counted as passed. These two have nothing to compare, so they leave the
+verdict alone; a row that applies and cannot be assessed makes it
+[`indeterminate`](@ref results-unassessed-rows). The two-bus feeder below has a 1,000 V source, a
 0.5 Ω line and a 100 kW load. Its operating point has a closed form: the load
 voltage is the high root of ``(V_s - V)/R = P/V``. A file with only the
 primal block passes every assessed check:

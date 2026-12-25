@@ -66,8 +66,10 @@ include(joinpath(@__DIR__, "roundtrip_helpers.jl"))
         power = "E.SOL.DEVICE_POWER_RESIDUAL"
         # A missing load is missing evidence: the nodal balance leaves its
         # terminals unassessed and the aggregate balance is not assessed,
-        # rather than read with the load as zero.
-        @test inject(r -> delete!(r["load"], "ld")) == Set(["W.SOL.INCOMPLETE_RESULT"])
+        # rather than read with the load as zero. The second code names the
+        # nodal-balance rows left unassessed.
+        @test inject(r -> delete!(r["load"], "ld")) ==
+              Set(["W.SOL.INCOMPLETE_RESULT", "W.SOL.CHECK_UNASSESSED"])
         @test inject(r -> (r["load"]["ld"]["1"]["pd"] += 1000; r["load"]["ld"]["2"]["pd"] -= 1000)) ==
               Set(["E.SOL.LOAD_RESIDUAL", power])
         @test inject(r -> (r["bus"]["b"]["1"]["vr"] *= 1.02)) ==

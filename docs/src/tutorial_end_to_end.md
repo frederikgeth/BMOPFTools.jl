@@ -235,7 +235,8 @@ before augmentation.
 
 !!! warning "Absent ratings stay absent"
     The tutorial's source DSS files declare neither `normamps` nor `emergamps`,
-    so its lines carry no `i_max` after `from_dss`, and the default augmentation
+    so its lines carry no `i_max` after `from_dss` (see
+    [Line ratings](@ref dss-line-ratings)), and the default augmentation
     above adds none, so the OPF has no line `i_max` to enforce. Saved networks
     from older imports can still hold `i_max` arrays that materialize the
     OpenDSS 600 A default; re-import from the source DSS to remove them. Do
@@ -245,7 +246,7 @@ before augmentation.
 If your study explicitly calls for synthetic ampacity estimates, select
 `AugmentationRecipe(apply_thermal = true)`; it fills only eligible linecodes
 that lack `i_max` and tags each estimate `:heuristic`. Read the
-[thermal pass](@ref "Pass 2 — Thermal limits") reference for its R₁₁ lookup and
+[thermal pass](@ref "Pass 2 — Thermal limits") reference for its resistance lookup and
 applicability limits before relying on the numbers.
 
 A transformer's thermal limit is a different mechanism: its nameplate

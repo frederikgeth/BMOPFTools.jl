@@ -360,3 +360,9 @@ source on each of them. Those pages end with a References section; the
     Distribution Transformers*, May 2011, Table 1 (reproduces the
     AS 2374.1.2-2003 minimum efficiencies at 50 % load).
     <https://www.energyrating.gov.au/sites/default/files/2023-05/201107-draft-consult-ris-transformers_0.pdf>
+99. Two catalogs that reproduce the class 2 table of IEC 60228 (maximum conductor
+    resistance at 20 °C); the standard itself was not read. (a) Cembre, *General
+    Catalogue 16*, p. 205, "IEC 60228:2004 conductor tables" (copper and
+    aluminum). (b) LAPP, Technical table T11, "Conductor resistances and
+    conductor stranding (metric)" (copper, citing DIN EN 60228 (VDE 0295),
+    table 2).

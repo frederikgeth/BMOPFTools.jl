@@ -95,10 +95,12 @@ sum over generator, voltage-source and IBR coils) from the reported coil
 powers and compare it with `result["objective"]`. Assessed only when
 `result["provenance"]["objective"]` is `"generation_cost"`; any other
 objective is `not_assessed`, never guessed. Raises `E.SOL.OBJECTIVE_MISMATCH`.
+A generation-cost objective that is reported and cannot be recomputed is passed
+to `skip` as an unassessed row.
 """
 function _check_reported_objective(net::Dict{String,Any}, result::AbstractDict,
                                    findings::Vector{Finding};
-                                   tolerances=_solution_tolerances())
+                                   tolerances=_solution_tolerances(), skip=Returns(nothing))
     reported = _evidence(get(result, "objective", nothing))
     out = Dict{String,Any}("status" => "not_assessed",
         "reported" => isfinite(reported) ? reported : nothing, "recomputed" => nothing)
@@ -112,6 +114,9 @@ function _check_reported_objective(net::Dict{String,Any}, result::AbstractDict,
         return out
     elseif !isfinite(reported)
         out["reason"] = "the result reports no finite objective"
+        # A result that reports no value makes no claim to compare.
+        get(result, "objective", nothing) === nothing ||
+            skip("objective_value", "unreadable_objective", "objective")
         return out
     end
     labels = _neutral_labels(net); roles = _terminal_roles(net)
@@ -125,6 +130,7 @@ function _check_reported_objective(net::Dict{String,Any}, result::AbstractDict,
             coils = _resid_coils(family, dev, net, labels, roles)
             if !(cost isa AbstractVector) || coils === nothing || length(cost) < length(coils)
                 out["reason"] = "the cost of $key '$id' cannot be matched to its coils"
+                skip("objective_value", "unmatched_cost", "$key '$id'")
                 return out
             end
             for (idx, (rkey, _, _)) in enumerate(coils)
@@ -132,6 +138,8 @@ function _check_reported_objective(net::Dict{String,Any}, result::AbstractDict,
                 c = _evidence(cost[idx])
                 if !isfinite(p) || !isfinite(c)
                     out["reason"] = "$key '$id' coil '$rkey' reports no finite $pfield or cost"
+                    skip("objective_value", isfinite(c) ? "missing_device_current_or_power" : "unmatched_cost",
+                         "$key '$id' coil '$rkey'")
                     return out
                 end
                 total += c * p / 1000
@@ -167,7 +175,7 @@ const _SOL_FINDING_CHECKS = (
          "E.SOL.GEN_VIOLATION", "E.SOL.IBR_VIOLATION", "E.SOL.IBR_Q_VIOLATION",
          "E.SOL.IBR_MINIMUM_PF", "E.SOL.DC_VOLT_VIOLATION", "E.SOL.DC_THERMAL_VIOLATION",
          "E.SOL.VOLTAGE_FLOOR_VIOLATION"),
-        ("W.SOL.LIMIT_UNASSESSED", "W.SOL.VUF_UNDEFINED")),
+        ("W.SOL.LIMIT_UNASSESSED", "W.SOL.VUF_UNDEFINED", "W.SOL.IBR_MINIMUM_PF_UNASSESSED")),
     ("source_and_ground_references", ("E.SOL.REFERENCE_VIOLATION",), ()),
     ("result_consistency",
         ("E.SOL.PHASOR_INCONSISTENT", "E.SOL.CURRENT_MAGNITUDE_INCONSISTENT", "E.SOL.NAN_IN_RESULT"),
@@ -190,6 +198,90 @@ const _SOL_EQUATION_CHECKS = (
 )
 
 const _SOL_OBJECTIVE_CODES = ("E.SOL.OBJECTIVE_MISMATCH",)
+
+# What each reason for an unassessed row means, for the Finding's message.
+const _UNASSESSED_ROW_TEXT = Dict(
+    "evaluation_error" => "evaluating the check raised an error",
+    "custom_injection_current_not_reported" =>
+        "the result records devices of a custom formulation (custom_injection) without the " *
+        "terminals they connect to or their currents",
+    "undeclared_terminal" => "an element connects to a terminal its bus does not declare",
+    "unpaired_switch_conductor" => "the switch names a conductor on one side only",
+    "unmatched_load_setpoint" => "the load has more setpoint entries than coils",
+    "line_primitive_unavailable" =>
+        "the case gives the line no admittance (no usable impedance, or an ideal conductor), so " *
+        "the voltages do not determine its current",
+    "transformer_needs_ideal_coupling" =>
+        "the transformer's leakage impedance is zero or too small for the voltages to determine a " *
+        "winding current",
+    "transformer_record_unreadable" => "the transformer's equations cannot be read from the case",
+    "unsupported_device_geometry" => "the checker does not know the device's connection",
+    "unsupported_source_configuration" => "the checker does not know the source's connection",
+    "incomplete_source_setpoint" => "the source declares no magnitude or angle for the terminal",
+    "missing_voltage" => "the result has no voltage for a terminal",
+    "missing_device_current" => "the result has no current for a device coil",
+    "missing_device_current_or_power" => "the result has no current or power for a device coil",
+    "missing_line_current" => "the result has no current for a line end",
+    "missing_switch_current" => "the result has no current for a switch conductor",
+    "missing_earth_current" => "the result has no earth current for an earthed terminal",
+    "missing_winding_current" => "the result has no current for a transformer winding",
+    "missing_dc_port_current" => "the result has no DC port current for a converter",
+    "missing_dc_setpoint" => "the case gives the DC voltage master no usable setpoint",
+    "missing_transformer_tap" =>
+        "the result reports no tap, and the case's is outside its range or cannot be tested",
+    "invalid_transformer_tap" => "the result reports a tap that is not a positive number",
+    "missing_load_nominal_voltage" => "the voltage-dependent load has no v_nom",
+    "load_model_not_evaluated" => "the load model is unknown, its setpoint is not a number, or it is undefined at the reported voltage",
+    "invalid_power_factor" => "the control profile's constant power factor is invalid",
+    "invalid_minimum_power_factor" => "the minimum power-factor request is invalid",
+    "unresolved_control_profile" => "the IBR names a control profile the case does not have",
+    "volt_watt_cap_unavailable" => "the cap of the declared Volt-watt law cannot be evaluated",
+    "undefined_power_balance" => "a term of the power balance is not a number",
+    "unreadable_objective" => "the reported objective is not a finite number",
+    "unmatched_cost" => "a cost in the case cannot be matched to a coil")
+
+"""
+    _unassessed_rows!(out, skipped, findings)
+
+Collect every applicable row that no check assessed: those of the equation
+residuals and those in `skipped`, as `(check id, reason, location)`. Writes
+`out["unassessed_rows"]`, one entry per reason with its row count and, for each
+check, the count and the first locations in sorted order; and raises one
+`W.SOL.CHECK_UNASSESSED` per reason with the same entry as its detail.
+"""
+function _unassessed_rows!(out, skipped, findings)
+    by_reason = Dict{String,Dict{String,Any}}()      # reason => check id => its rows
+    add!(check, reason, n, rows, err=nothing) = get!(Dict{String,Any}, by_reason, reason)[check] =
+        (e = Dict{String,Any}("n_rows" => n, "rows" => _capped_rows(rows));
+         err === nothing || (e["error"] = err); e)
+    for (check, key, _) in _SOL_EQUATION_CHECKS
+        summary = get(get(out, "equation_residuals", Dict()), key, Dict{String,Any}())
+        for (reason, n) in get(summary, "unassessed_by_reason", Dict{String,Int}())
+            reason in _RESID_INAPPLICABLE_REASONS ||
+                add!(check, reason, n, summary["unassessed_rows"][reason], get(summary, "error", nothing))
+        end
+    end
+    for key in unique((check, reason) for (check, reason, _) in skipped)
+        rows = unique(loc for (check, reason, loc) in skipped if (check, reason) == key)
+        add!(key..., length(rows), rows)
+    end
+    entries = [Dict{String,Any}("reason" => reason, "checks" => checks,
+                                "n_rows" => sum(c["n_rows"] for c in values(checks)))
+               for (reason, checks) in sort!(collect(by_reason); by=first)]
+    out["unassessed_rows"] = entries
+    for entry in entries
+        checks = sort!(collect(entry["checks"]); by=first)
+        first_check = last(first(checks))
+        err = get(first_check, "error", nothing)
+        push!(findings, Finding(WARNING, "W.SOL.CHECK_UNASSESSED", :solution, :network, nothing,
+            "$(entry["n_rows"]) row(s) of $(join(first.(checks), ", ")) were not assessed: " *
+            get(_UNASSESSED_ROW_TEXT, entry["reason"], replace(entry["reason"], '_' => ' ')) *
+            (err === nothing ? "" : " ($err)") *
+            ". First: $(first(first_check["rows"])). The result is not shown to satisfy them.",
+            deepcopy(entry)))
+    end
+    return entries
+end
 
 # Dimensions no check of this report covers.
 const _SOL_NOT_COVERED = ["independent_loss_reconstruction", "complete_limit_coverage",
@@ -228,8 +320,9 @@ function _equation_record(id, summary, noun)
         applicability="not_applicable", outcome="not_assessed",
         reason=something(reason, "the case has no $noun"))
     codes = status == "failed" ? [_EQUATION_CODES[id]] : String[]
+    get(summary, "n_unassessed", 0) > 0 && push!(codes, "W.SOL.CHECK_UNASSESSED")
     outcome = status == "failed" ? "failed" :
-              get(summary, "n_missing_evidence", 0) > 0 ? "indeterminate" :
+              get(summary, "n_unassessed", 0) > 0 ? "indeterminate" :
               status == "passed" ? "passed" : "not_assessed"
     _check_record(id, "feasibility"; outcome, common..., finding_codes=codes)
 end
@@ -252,9 +345,11 @@ record has an `id`, a `category` (`feasibility` or `objective`), an
 assessed and expected, the worst row and the failing Finding codes.
 
 The feasibility status is `failed` when a feasibility check failed, else
-`indeterminate` when one is indeterminate (evidence missing from the result,
-or a limit that could not be assessed), else `checks_passed`. The objective
-check does not enter it.
+`indeterminate` when one is indeterminate (a row or limit that applies was not
+assessed, for whatever reason), else `checks_passed`. A row with nothing to
+compare by construction (`_RESID_INAPPLICABLE_REASONS`, a derived total the
+result does not supply) and a check disabled by configuration leave it alone.
+The objective check does not enter it.
 """
 # For each Finding-based check: whether the case gives it anything to check,
 # and the result fields it reads (a missing one leaves it indeterminate).
@@ -288,19 +383,26 @@ function _finalize_solution_checks!(out, findings, solver_feasible; candidate::B
     else
         named = Set{String}(_SOL_OBJECTIVE_CODES)
         missing = get(out, "missing_result_fields", String[])
+        unassessed(id) = [(e["reason"], e["checks"][id]["n_rows"])
+                          for e in get(out, "unassessed_rows", Any[]) if haskey(e["checks"], id)]
         for (id, fail_codes, open_codes) in _SOL_FINDING_CHECKS
             union!(named, fail_codes); union!(named, open_codes)
             applies, reads = _finding_check_scope(id, net)
             failing = [f.code for f in sol if f.code in fail_codes && _fails_verification(f)]
-            open = [f.code for f in sol if f.code in open_codes]
+            open = String[f.code for f in sol if f.code in open_codes]
             absent = [m for m in missing if any(p -> startswith(m, p), reads)]
-            if !applies && isempty(failing)
+            rows = unassessed(id)
+            if !applies && isempty(failing) && isempty(rows)
                 push!(records, _check_record(id, "feasibility"; applicability="not_applicable",
                     outcome="not_assessed", reason="the case has nothing for this check"))
                 continue
             end
             reasons = String[]
             isempty(open) || push!(reasons, "raised: " * join(sort!(unique!(open)), ", "))
+            for (reason, n) in rows
+                push!(reasons, "$n not assessed: $(replace(reason, '_' => ' '))")
+                push!(open, "W.SOL.CHECK_UNASSESSED")
+            end
             isempty(absent) || push!(reasons, "$(length(absent)) result field(s) it reads are missing")
             not_assessed = nothing
             if id == "aggregate_power_balance" && get(out, "power_balance_assessed", true) === false
@@ -335,14 +437,16 @@ function _finalize_solution_checks!(out, findings, solver_feasible; candidate::B
             outcome="failed", reason="failing Findings outside the named checks",
             finding_codes=other))
         objective = get(out, "objective_check", Dict{String,Any}("status" => "not_assessed"))
+        open_objective = !isempty(unassessed("objective_value"))
         push!(records, _check_record("objective_value", "objective";
-            outcome=get(objective, "status", "not_assessed"),
+            outcome=open_objective ? "indeterminate" : get(objective, "status", "not_assessed"),
             reason=get(objective, "reason", nothing),
             worst=haskey(objective, "difference") ? Dict{String,Any}(
                 "location" => "objective", "residual" => objective["difference"],
                 "unit" => "objective units", "tolerance" => objective["tolerance"],
                 "tolerance_ratio" => objective["difference"] / objective["tolerance"]) : nothing,
-            finding_codes=[f.code for f in sol if f.code in _SOL_OBJECTIVE_CODES]))
+            finding_codes=vcat([f.code for f in sol if f.code in _SOL_OBJECTIVE_CODES],
+                               open_objective ? ["W.SOL.CHECK_UNASSESSED"] : String[])))
     end
     out["checks"] = records
 
@@ -560,7 +664,7 @@ end
 The first thing to read in a solution report. `checks` holds one record per
 check (see `_finalize_solution_checks!`); `feasibility`, `objective` and the
 coverage are derived from them. `status` is `failed` when the feasibility or
-the objective check failed, `indeterminate` when feasibility is, and
+the objective check failed, `indeterminate` when either is, and
 `checks_passed` otherwise. `headline` gives the messages of the first failing
 Findings, the physical consequence first.
 """
@@ -585,7 +689,9 @@ function _solution_verdict(solution::AbstractDict, optimality::AbstractDict,
                                      Dict{String,Any}("status" => "not_assessed")))
     objective_status = get(objective, "status", "not_assessed")
     status = feasibility_status == "failed" || objective_status == "failed" ? "failed" :
-             feasibility_status == "indeterminate" ? "indeterminate" : "checks_passed"
+             feasibility_status == "indeterminate" ||
+             any(r -> r["id"] == "objective_value" && r["outcome"] == "indeterminate", records) ?
+             "indeterminate" : "checks_passed"
 
     failing = [f for f in findings if f.section == :solution && _fails_verification(f)]
     sort!(failing; by=f -> f.severity == ERROR ? 0 : 1)

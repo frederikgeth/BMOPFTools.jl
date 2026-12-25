@@ -201,6 +201,8 @@ const _POWERIO_KIND_FIELD_POLICY = Dict(
 )
 
 const _POWERIO_FIELD_POLICY = Dict(
+    "emergamps" => (impact = "operating_limit", blocking = false,
+        reason = "emergency_rating_has_no_BMOPF_field_and_is_recorded_in_opendss_line_ratings"),
     "leadlag" => (impact = "physical_or_operating_point", blocking = true,
         reason = "source_leadlag_clock_not_verified_or_differs_from_converted_clock"),
     "units" => (impact = "representational", blocking = false,
@@ -830,6 +832,7 @@ end
 function _powerio_bmopf_field_mapping(dn, net; diagnostics=nothing,
                                       leadlag_records=Dict{String,Any}[],
                                       enabled_scopes=String[],
+                                      line_rating_scopes=String[],
                                       second_coils=Dict{String,String}())
     by_field = Dict{String,Any}()
     # `enabled` decides whether an element is in the network at all.
@@ -838,6 +841,13 @@ function _powerio_bmopf_field_mapping(dn, net; diagnostics=nothing,
         "target" => "presence of the component",
         "transform" => "opendss_disabled_equipment_excluded",
         "mapped_scopes" => sort!(unique(enabled_scopes))))
+    # A stated `normamps` is `i_max`; an OpenDSS default is recorded, not imported.
+    isempty(line_rating_scopes) || (by_field["normamps"] = Dict{String,Any}(
+        "status" => "mapped_with_contract",
+        "target" => "line.i_max/linecode.i_max;_meta.opendss_line_ratings",
+        "transform" => "opendss_stated_normal_rating_to_per_conductor_limit",
+        "mapped_scopes" => sort!(unique(line_rating_scopes)),
+        "reason" => "opendss_default_rating_is_recorded_and_not_imported_as_a_limit"))
     # leadlag counts as represented only where the converted clock was checked
     # against the source clock (or leadlag cannot act on the connection pair).
     leadlag_scopes = String[r["scope"] for r in leadlag_records
@@ -1058,6 +1068,12 @@ function _powerio_bmopf_field_mapping(dn, net; diagnostics=nothing,
     for scopes in values(warning_scopes)
         replace!(scope -> get(source_scope, scope, scope), scopes)
     end
+    # PowerIO does not report `emergamps`, which it writes to the limit that
+    # `normamps` takes here.
+    ratings = get(meta, "opendss_line_ratings", nothing)
+    ratings isa AbstractDict && !isempty(ratings["emergency"]) &&
+        (warning_scopes["emergamps"] =
+            [_powerio_scope("line", id) for id in keys(ratings["emergency"])])
     # A field dropped from an element that is not in the network is no gap in
     # it. A scope an enabled element shares (a capacitor and a reactor of one
     # name) stays.
@@ -1200,6 +1216,13 @@ BMOPF load configuration represents. It becomes two `SINGLE_PHASE` loads, `x` an
 the load's voltage band raises `W.PROV.DSS_COIL_OUTSIDE_VOLTAGE_BAND`. Two-phase
 delta generators and PVSystems raise `E.PROV.DSS_OPEN_DELTA_UNSUPPORTED`.
 
+# Line ratings
+`i_max` is the continuous rating `normamps`, per conductor. A line without a
+stated `normamps` gets no `i_max`: the OpenDSS default (400 A) is not imported.
+The emergency rating `emergamps` is recorded in `_meta["opendss_line_ratings"]`
+and not enforced. A line that states only `emergamps` raises
+`W.PROV.DSS_EMERGENCY_RATING_ONLY`.
+
 # Disabled equipment
 An element the deck disables is left out, as OpenDSS leaves it out of its
 solution. The import warns, records the elements in
@@ -1318,9 +1341,11 @@ function from_dss(path::AbstractString;
     net["_meta"]["powerio_source_metadata"] = source_metadata
     _apply_dss_leadlag_clock!(net, dn)
     leadlag_records = _dss_leadlag_records(dn, net)
+    line_rating_scopes = _import_dss_line_ratings!(net, dn)
     source_mapping = _powerio_bmopf_field_mapping(dn, net; diagnostics=diagnostics,
                                                   leadlag_records=leadlag_records,
                                                   enabled_scopes=enabled_scopes,
+                                                  line_rating_scopes=line_rating_scopes,
                                                   second_coils=second_coils)
     net["_meta"]["powerio_source_mapped_fields"] = source_mapping["fields"]
     net["_meta"]["powerio_source_mapping"] = source_mapping
@@ -1332,7 +1357,9 @@ function from_dss(path::AbstractString;
     findings === nothing || append!(findings, state_findings)
     open_delta_findings = _dss_open_delta_findings(net)
     findings === nothing || append!(findings, open_delta_findings)
-    for f in vcat(state_findings, open_delta_findings)
+    line_rating_findings = _dss_line_rating_findings(net)
+    findings === nothing || append!(findings, line_rating_findings)
+    for f in vcat(state_findings, open_delta_findings, line_rating_findings)
         f.severity == INFO || @warn "from_dss: $(f.code): $(f.message)"
     end
 
