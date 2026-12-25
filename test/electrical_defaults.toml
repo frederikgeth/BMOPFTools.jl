@@ -1,0 +1,826 @@
+# Reviewed electrical defaults of the package code, checked by
+# test/electrical_default_tests.jl, which says what counts.
+#
+# An entry is one field and one default, as written in the code. An
+# interpolated part of a field name is `*`. `reads` gives the number of such
+# reads in each file. `reason` is one line: where the specification defines the
+# default, which check refuses or reports the absent field, or why the value
+# has no electrical effect. Do not list a read to silence the test when none of
+# these holds: refuse the absent field, or raise a Finding.
+#
+# REVIEW marks a default that a reviewer questioned. Listing it records the
+# question; it does not approve the value.
+
+[[default]]
+field = '*_*'
+value = '0.0'
+reason = "x_sc pair of an n_winding unit; _check_nw_couplings has already refused a missing pair"
+[default.reads]
+"src/io/nwinding.jl" = 1
+
+[[default]]
+field = '*_series_*'
+value = '0.0'
+reason = "absent winding impedance is 0 ohm (docs/src/spec/transformer.md); W.DOM.XFMR_LEAKAGE_ABSENT reports absent reactance"
+[default.reads]
+"src/io/transformer_leakage.jl" = 1
+
+[[default]]
+field = 'B_1_1'
+value = '0.0'
+reason = "an absent shunt entry is zero (docs/src/spec/shunt.md); E.COMP.MISSING_REQUIRED reports it"
+[default.reads]
+"src/analysis/provenance/earth_points.jl" = 1
+"src/analysis/provenance/wires_grounding.jl" = 1
+"src/augmentation/fix.jl" = 1
+"src/io/dss_element_state.jl" = 1
+
+[[default]]
+field = 'b_no_load'
+value = '0.0'
+reason = "no core branch when absent; the field is optional"
+[default.reads]
+"ext/BMOPFOpfExt/nwinding.jl" = 1
+"ext/BMOPFOpfExt/results.jl" = 1
+"ext/BMOPFOpfExt/transformer.jl" = 5
+"src/io/to_ybus.jl" = 6
+"src/validation/transformer_windings.jl" = 1
+
+[[default]]
+field = 'capacitance_model'
+value = '"thin_wire"'
+reason = "default of docs/src/spec/impedance.md"
+[default.reads]
+"src/lineconstants/compile.jl" = 1
+"src/validation/wire_geometry.jl" = 1
+
+[[default]]
+field = 'cmag'
+value = '0.0'
+reason = "OpenDSS default of %imag, the source of this field in the converted record"
+[default.reads]
+"src/io/from_dss.jl" = 1
+
+[[default]]
+field = 'configuration'
+value = '"UNKNOWN"'
+reason = "label in a summary of load connections; no electrical use"
+[default.reads]
+"src/analysis/diversity.jl" = 1
+"src/analysis/inventory.jl" = 1
+"src/analysis/operational.jl" = 1
+
+[[default]]
+field = 'configuration'
+value = '"WYE"'
+reason = "documented reading of an absent connection; required except on a source, so E.COMP.MISSING_REQUIRED reports it"
+[default.reads]
+"ext/BMOPFOpfExt/data_utils.jl" = 2
+"ext/BMOPFOpfExt/generator.jl" = 1
+"ext/BMOPFOpfExt/load.jl" = 1
+"ext/BMOPFOpfExt/multiperiod.jl" = 2
+"ext/BMOPFOpfExt/objective.jl" = 2
+"ext/BMOPFOpfExt/pf.jl" = 2
+"ext/BMOPFOpfExt/results.jl" = 3
+"ext/BMOPFOpfExt/source.jl" = 2
+"ext/BMOPFOpfExt/transformer.jl" = 2
+"ext/BMOPFOpfExt/variables.jl" = 3
+"src/analysis/feeder_reach.jl" = 1
+"src/analysis/load_models.jl" = 1
+"src/analysis/transformer_phase.jl" = 1
+"src/analysis/winding_limit_coverage.jl" = 1
+"src/augmentation/delta_load_edit.jl" = 1
+"src/augmentation/fix.jl" = 1
+"src/augmentation/generation.jl" = 2
+"src/augmentation/load_law_edit.jl" = 3
+"src/augmentation/placement_phases.jl" = 3
+"src/augmentation/service_phase_edit.jl" = 1
+"src/infeasibility/transformer_headroom.jl" = 1
+"src/io/capacitor.jl" = 1
+"src/io/from_dss.jl" = 1
+"src/io/frozen_dispatch.jl" = 1
+"src/io/load_components.jl" = 1
+"src/io/load_geometry.jl" = 1
+"src/io/nwinding.jl" = 2
+"src/io/parse_bmopf.jl" = 1
+"src/io/project_solution.jl" = 2
+"src/io/to_pmd.jl" = 2
+"src/io/to_ybus.jl" = 1
+"src/io/ybus_linearized.jl" = 1
+"src/knowledge/contracts.jl" = 2
+"src/report/render_ascii_tree.jl" = 1
+"src/validation/connection_maps.jl" = 2
+"src/validation/connection_voltage.jl" = 2
+"src/validation/device_indexing.jl" = 1
+"src/validation/operability_reserve.jl" = 1
+"src/validation/redundancy.jl" = 3
+"src/validation/solution.jl" = 3
+"src/validation/solution_residuals.jl" = 1
+"src/validation/spec_conformance.jl" = 1
+"src/validation/voltage_reference.jl" = 2
+
+[[default]]
+field = 'configuration'
+value = 'get(e, "connection", "WYE")'
+reason = "older name of the same field, then the documented WYE"
+[default.reads]
+"src/network/kron_reduce.jl" = 1
+"src/network/opti_kron.jl" = 1
+
+[[default]]
+field = 'connection'
+value = '"WYE"'
+reason = "inner default of the older name of `configuration`; WYE as documented"
+[default.reads]
+"src/network/kron_reduce.jl" = 1
+"src/network/opti_kron.jl" = 1
+
+[[default]]
+field = 'dc_control'
+value = '"P"'
+reason = "default of docs/src/spec/dc.md"
+[default.reads]
+"ext/BMOPFOpfExt/core.jl" = 1
+"ext/BMOPFOpfExt/dcnetwork.jl" = 1
+"ext/BMOPFOpfExt/per_unit.jl" = 1
+"ext/BMOPFOpfExt/pf.jl" = 1
+"ext/BMOPFOpfExt/results.jl" = 1
+"src/network/per_unit_bases.jl" = 1
+"src/validation/domain_rules.jl" = 1
+"src/validation/ideal_topology.jl" = 3
+"src/validation/integrity.jl" = 1
+"src/validation/solution.jl" = 1
+
+[[default]]
+field = 'dc_deadband'
+value = '0.0'
+reason = "optional dead band; absent is none (docs/src/spec/dc.md)"
+[default.reads]
+"ext/BMOPFOpfExt/dcnetwork.jl" = 2
+
+[[default]]
+field = 'dc_droop'
+value = '0.0'
+reason = "0 is refused on the next line, so an absent droop is an error"
+[default.reads]
+"ext/BMOPFOpfExt/dcnetwork.jl" = 1
+
+[[default]]
+field = 'dc_link_coupled'
+value = 'false'
+reason = "optional flag; an uncoupled converter is the documented default"
+[default.reads]
+"ext/BMOPFOpfExt/core.jl" = 2
+"ext/BMOPFOpfExt/pf.jl" = 1
+"src/augmentation/ibr.jl" = 2
+"src/validation/domain_rules.jl" = 1
+"src/validation/ibr_rules.jl" = 1
+"src/validation/power_factor.jl" = 1
+
+[[default]]
+field = 'dc_p_ref'
+value = '0.0'
+reason = "droop curve through zero power when no reference is given"
+[default.reads]
+"ext/BMOPFOpfExt/dcnetwork.jl" = 2
+"src/validation/domain_rules.jl" = 1
+
+[[default]]
+field = 'delta_roll'
+value = '1'
+reason = "default of docs/src/spec/transformers/n_winding.md"
+[default.reads]
+"src/analysis/transformer_phase.jl" = 1
+"src/io/nwinding.jl" = 2
+"src/io/parse_bmopf.jl" = 1
+
+[[default]]
+field = 'earth_model'
+value = '"modified_carson"'
+reason = "default of docs/src/spec/impedance.md"
+[default.reads]
+"src/lineconstants/compile.jl" = 1
+"src/validation/wire_geometry.jl" = 1
+
+[[default]]
+field = 'earth_resistivity'
+value = '100.0'
+reason = "default of docs/src/spec/impedance.md, in ohm m"
+[default.reads]
+"src/lineconstants/compile.jl" = 1
+"src/validation/wire_geometry.jl" = 1
+
+[[default]]
+field = 'eps_r'
+value = '2.3'
+reason = "polyethylene; the compiled linecode lists it under defaults_applied"
+[default.reads]
+"src/lineconstants/wire.jl" = 1
+
+[[default]]
+field = 'G_1_1'
+value = '0.0'
+reason = "an absent shunt entry is zero (docs/src/spec/shunt.md); E.COMP.MISSING_REQUIRED reports it"
+[default.reads]
+"src/analysis/provenance/earth_points.jl" = 1
+"src/analysis/provenance/wires_grounding.jl" = 1
+"src/io/dss_element_state.jl" = 1
+
+[[default]]
+field = 'g_no_load'
+value = '0.0'
+reason = "no core branch when absent; the field is optional"
+[default.reads]
+"ext/BMOPFOpfExt/nwinding.jl" = 1
+"ext/BMOPFOpfExt/results.jl" = 1
+"ext/BMOPFOpfExt/transformer.jl" = 5
+"src/io/to_ybus.jl" = 6
+"src/validation/transformer_windings.jl" = 1
+
+[[default]]
+field = 'grid_forming'
+value = 'false'
+reason = "optional flag; an unmarked converter is not taken as a voltage reference"
+[default.reads]
+"src/analysis/transformer_downstream.jl" = 1
+"src/validation/integrity.jl" = 1
+
+[[default]]
+field = 'kind'
+value = '"overhead"'
+reason = "the schema requires the field, and compile_linecode refuses a wire without it"
+[default.reads]
+"src/augmentation/conductor_match.jl" = 1
+"src/augmentation/conductor_snap.jl" = 1
+"src/lineconstants/wire.jl" = 3
+
+[[default]]
+field = 'length'
+value = '0.0'
+reason = "counts lines of similar length; REVIEW: an absent length is 1 m elsewhere"
+[default.reads]
+"src/analysis/diversity.jl" = 1
+
+[[default]]
+field = 'length'
+value = '1.0'
+reason = "absent length is 1 m (docs/src/spec/line.md)"
+[default.reads]
+"ext/BMOPFOpfExt/data_utils.jl" = 2
+"src/BMOPFTools.jl" = 1
+"src/io/to_pmd.jl" = 1
+
+[[default]]
+field = 'model'
+value = '"constant_power"'
+reason = "default of docs/src/spec/load.md"
+[default.reads]
+"ext/BMOPFOpfExt/floating_zones.jl" = 1
+"ext/BMOPFOpfExt/load.jl" = 4
+"ext/BMOPFOpfExt/marginal_prices.jl" = 1
+"src/analysis/diversity.jl" = 1
+"src/analysis/load_models.jl" = 3
+"src/augmentation/delta_load_edit.jl" = 1
+"src/augmentation/load_law_edit.jl" = 2
+"src/infeasibility/transformer_headroom.jl" = 1
+"src/io/from_dss.jl" = 2
+"src/io/load_components.jl" = 1
+"src/io/ybus_linearized.jl" = 2
+"src/knowledge/contracts.jl" = 2
+"src/validation/device_indexing.jl" = 1
+"src/validation/domain_rules.jl" = 1
+"src/validation/solution.jl" = 2
+"src/validation/voltage_reference.jl" = 1
+
+[[default]]
+field = 'noloadloss'
+value = '0.0'
+reason = "OpenDSS default of %noloadloss, the source of this field in the converted record"
+[default.reads]
+"src/io/from_dss.jl" = 1
+
+[[default]]
+field = 'open_switch'
+value = 'false'
+reason = "documented reading of an absent state (docs/src/spec/switch.md); E.SCHEMA.REQUIRED reports it"
+[default.reads]
+"ext/BMOPFOpfExt/branch.jl" = 1
+"ext/BMOPFOpfExt/per_unit.jl" = 1
+"ext/BMOPFOpfExt/tie_impedances.jl" = 1
+"ext/BMOPFOpfExt/variables.jl" = 2
+"src/analysis/connectivity.jl" = 4
+"src/analysis/feeder_reach.jl" = 1
+"src/analysis/provenance/data_quality.jl" = 2
+"src/analysis/provenance/earth_points.jl" = 1
+"src/analysis/provenance/wires_grounding.jl" = 4
+"src/analysis/switch_scenarios.jl" = 1
+"src/analysis/transformer_banks.jl" = 1
+"src/analysis/transformer_downstream.jl" = 1
+"src/analysis/voltage_levels.jl" = 2
+"src/augmentation/grounding_edit.jl" = 1
+"src/augmentation/scenario_edits.jl" = 1
+"src/infeasibility/preflight.jl" = 1
+"src/infeasibility/transformer_headroom.jl" = 1
+"src/io/to_pmd.jl" = 1
+"src/io/ybus.jl" = 1
+"src/knowledge/contracts.jl" = 1
+"src/network/opti_kron.jl" = 1
+"src/network/per_unit_bases.jl" = 1
+"src/network/simplify.jl" = 4
+"src/network/winding_voltage.jl" = 1
+"src/network/zonal_ampacity.jl" = 1
+"src/report/render_ascii_tree.jl" = 1
+"src/report/result_tables.jl" = 1
+"src/validation/domain_rules.jl" = 1
+"src/validation/ideal_topology.jl" = 2
+"src/validation/operability_margins.jl" = 1
+"src/validation/spec_conformance.jl" = 1
+"src/validation/voltage_reference.jl" = 1
+
+[[default]]
+field = 'p'
+value = '0.0'
+reason = "injection a model hook reports in a result; absent is none"
+[default.reads]
+"src/validation/solution.jl" = 1
+
+[[default]]
+field = 'p_avail'
+value = '0.0'
+reason = "sum of declared PV availability in a scenario metric; the model is not built from it"
+[default.reads]
+"src/augmentation/scenarios.jl" = 1
+
+[[default]]
+field = 'p_dc_max'
+value = '0.0'
+reason = "absent DC-link bound is zero (docs/src/spec/ibr.md)"
+[default.reads]
+"ext/BMOPFOpfExt/pf.jl" = 1
+"src/validation/ibr_rules.jl" = 1
+
+[[default]]
+field = 'p_dc_min'
+value = '0.0'
+reason = "absent DC-link bound is zero (docs/src/spec/ibr.md)"
+[default.reads]
+"ext/BMOPFOpfExt/pf.jl" = 1
+"src/validation/ibr_rules.jl" = 1
+
+[[default]]
+field = 'p_max'
+value = '0.0'
+reason = "weight for ranking devices at an earth point; no electrical use"
+[default.reads]
+"src/analysis/provenance/earth_points.jl" = 1
+
+[[default]]
+field = 'p_nom'
+value = '0.0'
+reason = "weight for ranking devices at an earth point; no electrical use"
+[default.reads]
+"src/analysis/provenance/earth_points.jl" = 1
+
+[[default]]
+field = 'p_nom'
+value = '[0.0]'
+reason = "demand of a service when balancing phases; E.COMP.MISSING_REQUIRED reports an absent field"
+[default.reads]
+"src/augmentation/service_phase_edit.jl" = 1
+
+[[default]]
+field = 'p_ref'
+value = '"S_MAX"'
+reason = "default of docs/src/spec/control-profile.md"
+[default.reads]
+"src/validation/ibr_rules.jl" = 2
+"src/validation/solution.jl" = 1
+
+[[default]]
+field = 'p_unit'
+value = '"VA_FRACTION"'
+reason = "default of docs/src/spec/control-profile.md"
+[default.reads]
+"src/validation/ibr_rules.jl" = 1
+"src/validation/solution.jl" = 1
+
+[[default]]
+field = 'phases'
+value = '0'
+reason = "a record without a phase count is not taken for a single-phase unit and is left alone"
+[default.reads]
+"src/io/from_dss.jl" = 1
+
+[[default]]
+field = 'priority'
+value = '"REACTIVE"'
+reason = "default of docs/src/spec/control-profile.md"
+[default.reads]
+"src/validation/ibr_rules.jl" = 1
+
+[[default]]
+field = 'q_nom'
+value = '0.0'
+reason = "weight for ranking devices at an earth point; no electrical use"
+[default.reads]
+"src/analysis/provenance/earth_points.jl" = 1
+
+[[default]]
+field = 'q_nom'
+value = '[0.0]'
+reason = "demand of a service when balancing phases; E.COMP.MISSING_REQUIRED reports an absent field"
+[default.reads]
+"src/augmentation/service_phase_edit.jl" = 1
+
+[[default]]
+field = 'q_ref'
+value = '"VAR_MAX"'
+reason = "default of docs/src/spec/control-profile.md"
+[default.reads]
+"src/validation/ibr_rules.jl" = 1
+
+[[default]]
+field = 'q_unit'
+value = '"VA_FRACTION"'
+reason = "default of docs/src/spec/control-profile.md"
+[default.reads]
+"src/validation/ibr_rules.jl" = 1
+
+[[default]]
+field = 'r_dc'
+value = 'get(w, "r_ac", nothing)'
+reason = "plausibility check of the resistivity a wire implies; r_ac is close enough for its range"
+[default.reads]
+"src/validation/wire_geometry.jl" = 1
+
+[[default]]
+field = 'r_neutral'
+value = '0.0'
+reason = "read only when r_neutral or x_neutral is present; the absent part of that impedance is 0 ohm"
+[default.reads]
+"src/io/from_dss.jl" = 1
+
+[[default]]
+field = 'r_neutral_*'
+value = '0.0'
+reason = "checks the type only; _xfmr_neutral_grounding then tells absent from an explicit zero"
+[default.reads]
+"src/analysis/provenance/wires_grounding.jl" = 1
+
+[[default]]
+field = 'R_series_*_*'
+value = '0.0'
+reason = "an absent R or X matrix is zero in the solve too; fix_case turns a line below its threshold into a switch"
+[default.reads]
+"src/augmentation/fix.jl" = 1
+
+[[default]]
+field = 'R_series_1_1'
+value = '0.0'
+reason = "fingerprint for duplicate linecodes, taken only when R or X is present; no electrical use"
+[default.reads]
+"src/validation/redundancy.jl" = 1
+
+[[default]]
+field = 'r_series_from'
+value = '0.0'
+reason = "absent winding resistance is 0 ohm; REVIEW: no Finding reports it when the reactance is present"
+[default.reads]
+"ext/BMOPFOpfExt/transformer.jl" = 5
+"src/io/to_ybus.jl" = 5
+
+[[default]]
+field = 'r_series_to'
+value = '0.0'
+reason = "absent winding resistance is 0 ohm; REVIEW: no Finding reports it when the reactance is present"
+[default.reads]
+"ext/BMOPFOpfExt/transformer.jl" = 4
+"src/io/to_ybus.jl" = 4
+
+[[default]]
+field = 'r_series_to_2'
+value = 'real(z1)'
+reason = "second leg equals the first when absent (docs/src/spec/transformers/center_tap.md)"
+[default.reads]
+"src/io/transformer_leakage.jl" = 1
+
+[[default]]
+field = 'r_winding'
+value = '0.0'
+reason = "absent winding resistance is 0 ohm; REVIEW: optional in the schema, and no Finding reports it"
+[default.reads]
+"src/io/nwinding.jl" = 1
+"src/io/to_ybus.jl" = 1
+"src/validation/domain_rules.jl" = 1
+
+[[default]]
+field = 'regulator_type'
+value = '"B"'
+reason = "default of docs/src/spec/regulator.md"
+[default.reads]
+"ext/BMOPFOpfExt/transformer.jl" = 1
+"ext/BMOPFOpfExt/variables.jl" = 1
+"src/BMOPFTools.jl" = 4
+"src/io/transformer_leakage.jl" = 1
+
+[[default]]
+field = 's_max'
+value = '0.0'
+reason = "weight for ranking devices at an earth point; no electrical use"
+[default.reads]
+"src/analysis/provenance/earth_points.jl" = 1
+
+[[default]]
+field = 's_rating'
+value = '0.0'
+reason = "an absent rating is no cap (docs/src/spec/transformer.md); REVIEW: 0 is a sentinel, so an explicit rating of 0 VA is uncapped too"
+[default.reads]
+"ext/BMOPFOpfExt/transformer.jl" = 6
+"ext/BMOPFOpfExt/variables.jl" = 2
+"src/analysis/operational.jl" = 1
+"src/augmentation/der_placement.jl" = 1
+
+[[default]]
+field = 's_rating'
+value = 'base'
+reason = "DSS export: a winding without its own rating has the rating of winding 1"
+[default.reads]
+"src/io/to_dss.jl" = 1
+
+[[default]]
+field = 's_rating'
+value = 'get(t, "s_rating", nothing)'
+reason = "DSS export: the unit rating when winding 1 has none; the unit is skipped when both are absent"
+[default.reads]
+"src/io/to_dss.jl" = 1
+
+[[default]]
+field = 'tap'
+value = '1.0'
+reason = "nominal tap; the field is optional"
+[default.reads]
+"src/BMOPFTools.jl" = 2
+"src/analysis/feeder_reach.jl" = 1
+"src/analysis/transformer_banks.jl" = 1
+"src/infeasibility/transformer_headroom.jl" = 1
+"src/io/from_dss.jl" = 1
+"src/knowledge/contracts.jl" = 1
+
+[[default]]
+field = 'tap_ratio'
+value = '1.0'
+reason = "default of docs/src/spec/regulator.md"
+[default.reads]
+"src/BMOPFTools.jl" = 2
+
+[[default]]
+field = 'tape_lap'
+value = '20.0'
+reason = "percent; the compiled linecode lists it under defaults_applied"
+[default.reads]
+"src/lineconstants/wire.jl" = 1
+
+[[default]]
+field = 'temperature_ref'
+value = '20.0'
+reason = "default of docs/src/spec/impedance.md, in degrees Celsius"
+[default.reads]
+"src/augmentation/conductor_match.jl" = 1
+"src/augmentation/conductor_snap.jl" = 1
+"src/lineconstants/wire.jl" = 1
+"src/validation/wire_geometry.jl" = 1
+
+[[default]]
+field = 'temperature_ref'
+value = 't'
+reason = "compares a wire's temperature with the matched one; an absent field counts as equal"
+[default.reads]
+"src/augmentation/conductor_snap.jl" = 1
+
+[[default]]
+field = 'terminal'
+value = 'get(f.detail, "pair", get(f.detail, "sequence", "?"))'
+reason = "label in a rendered report"
+[default.reads]
+"src/report/render_solution_markdown.jl" = 1
+
+[[default]]
+field = 'terminal'
+value = 'get(r, "pair", "")'
+reason = "label in a rendered report"
+[default.reads]
+"src/validation/operability.jl" = 1
+
+[[default]]
+field = 'terminal_map'
+value = 'get(load, :terminal_map, Any[])'
+reason = "the same field under a symbol key"
+[default.reads]
+"src/io/from_dss.jl" = 1
+
+[[default]]
+field = 'terminal_map_to'
+value = 'tm_fr'
+reason = "result labels only; the schema requires the field"
+[default.reads]
+"ext/BMOPFOpfExt/results.jl" = 1
+
+[[default]]
+field = 'topology'
+value = '"FOUR_LEG"'
+reason = "E.COMP.MISSING_REQUIRED reports an absent field; REVIEW: the FOUR_LEG reading is not documented"
+[default.reads]
+"ext/BMOPFOpfExt/ibr.jl" = 2
+"ext/BMOPFOpfExt/objective.jl" = 1
+"ext/BMOPFOpfExt/results.jl" = 1
+"src/augmentation/ibr.jl" = 1
+"src/augmentation/scenarios.jl" = 1
+"src/io/frozen_dispatch.jl" = 1
+"src/io/project_solution.jl" = 2
+"src/validation/device_indexing.jl" = 1
+"src/validation/ibr_rules.jl" = 6
+"src/validation/integrity.jl" = 1
+"src/validation/operability_reserve.jl" = 1
+"src/validation/power_factor.jl" = 1
+"src/validation/solution.jl" = 2
+"src/validation/solution_residuals.jl" = 1
+
+[[default]]
+field = 'v_max'
+value = 'Inf'
+reason = "band of an earthing profile in the configuration, not a bus limit"
+[default.reads]
+"src/analysis/provenance/earth_points.jl" = 1
+
+[[default]]
+field = 'v_max'
+value = 'get(f.detail, "vpn_max", get(f.detail, "vpp_max", get(f.detail, "bound_max", nothing)))'
+reason = "limit shown in a rendered report, under the name the Finding uses"
+[default.reads]
+"src/report/render_solution_markdown.jl" = 1
+
+[[default]]
+field = 'v_min'
+value = '0.0'
+reason = "band of an earthing profile in the configuration, not a bus limit"
+[default.reads]
+"src/analysis/provenance/earth_points.jl" = 1
+
+[[default]]
+field = 'v_min'
+value = 'get(f.detail, "vpn_min", get(f.detail, "vpp_min", get(f.detail, "bound_min", nothing)))'
+reason = "limit shown in a rendered report, under the name the Finding uses"
+[default.reads]
+"src/report/render_solution_markdown.jl" = 1
+
+[[default]]
+field = 'v_nom'
+value = '1.0'
+reason = "the builders refuse an absent winding voltage first; REVIEW: winding_limit_coverage reads it as 1 V"
+[default.reads]
+"src/analysis/winding_limit_coverage.jl" = 1
+"src/io/nwinding.jl" = 1
+
+[[default]]
+field = 'v_nom'
+value = 'get(load, :v_nom, Any[])'
+reason = "the same field under a symbol key"
+[default.reads]
+"src/io/from_dss.jl" = 1
+
+[[default]]
+field = 'v_nom_from'
+value = '1.0'
+reason = "the builders refuse an absent nominal voltage first; REVIEW: checks that run without a build use a ratio of 1"
+[default.reads]
+"ext/BMOPFOpfExt/core.jl" = 1
+"ext/BMOPFOpfExt/per_unit.jl" = 1
+"src/BMOPFTools.jl" = 1
+"src/io/transformer_leakage.jl" = 1
+"src/network/per_unit_bases.jl" = 1
+
+[[default]]
+field = 'v_nom_to'
+value = '1.0'
+reason = "the builders refuse an absent nominal voltage first; REVIEW: checks that run without a build use a ratio of 1"
+[default.reads]
+"ext/BMOPFOpfExt/core.jl" = 1
+"ext/BMOPFOpfExt/per_unit.jl" = 1
+"src/BMOPFTools.jl" = 1
+"src/io/transformer_leakage.jl" = 1
+"src/network/per_unit_bases.jl" = 1
+
+[[default]]
+field = 'voltage_aggregation'
+value = '"PER_PHASE"'
+reason = "legacy override; both reads are guarded by the presence of the field or only label the law"
+[default.reads]
+"ext/BMOPFOpfExt/ibr.jl" = 1
+"src/validation/power_factor.jl" = 1
+
+[[default]]
+field = 'voltage_reference'
+value = '"PN_PER_PHASE"'
+reason = "default of docs/src/spec/control-profile.md"
+[default.reads]
+"src/io/frozen_dispatch.jl" = 1
+"src/validation/ibr_rules.jl" = 2
+"src/validation/integrity.jl" = 1
+"src/validation/operability_reserve.jl" = 1
+"src/validation/power_factor.jl" = 1
+"src/validation/solution.jl" = 1
+
+[[default]]
+field = 'vpn_max'
+value = 'get(f.detail, "vpp_max", get(f.detail, "bound_max", nothing))'
+reason = "limit shown in a rendered report, under the name the Finding uses"
+[default.reads]
+"src/report/render_solution_markdown.jl" = 1
+
+[[default]]
+field = 'vpn_min'
+value = 'get(f.detail, "vpp_min", get(f.detail, "bound_min", nothing))'
+reason = "limit shown in a rendered report, under the name the Finding uses"
+[default.reads]
+"src/report/render_solution_markdown.jl" = 1
+
+[[default]]
+field = 'vpp_max'
+value = 'get(f.detail, "bound_max", nothing)'
+reason = "limit shown in a rendered report, under the name the Finding uses"
+[default.reads]
+"src/report/render_solution_markdown.jl" = 1
+
+[[default]]
+field = 'vpp_min'
+value = 'get(f.detail, "bound_min", nothing)'
+reason = "limit shown in a rendered report, under the name the Finding uses"
+[default.reads]
+"src/report/render_solution_markdown.jl" = 1
+
+[[default]]
+field = 'winding'
+value = '0'
+reason = "import record; any value but 2 is refused on the same line"
+[default.reads]
+"src/io/from_dss.jl" = 1
+
+[[default]]
+field = 'x_neutral'
+value = '0.0'
+reason = "read only when r_neutral or x_neutral is present; the absent part of that impedance is 0 ohm"
+[default.reads]
+"src/io/from_dss.jl" = 1
+
+[[default]]
+field = 'x_neutral_*'
+value = '0.0'
+reason = "checks the type only; _xfmr_neutral_grounding then tells absent from an explicit zero"
+[default.reads]
+"src/analysis/provenance/wires_grounding.jl" = 1
+
+[[default]]
+field = 'X_series_*_*'
+value = '0.0'
+reason = "an absent R or X matrix is zero in the solve too; fix_case turns a line below its threshold into a switch"
+[default.reads]
+"src/augmentation/fix.jl" = 1
+
+[[default]]
+field = 'X_series_1_1'
+value = '0.0'
+reason = "fingerprint for duplicate linecodes, taken only when R or X is present; no electrical use"
+[default.reads]
+"src/validation/redundancy.jl" = 1
+
+[[default]]
+field = 'x_series_from'
+value = '0.0'
+reason = "absent leakage is 0 ohm (docs/src/spec/transformer.md); W.DOM.XFMR_LEAKAGE_ABSENT reports it"
+[default.reads]
+"ext/BMOPFOpfExt/transformer.jl" = 5
+"src/io/to_ybus.jl" = 5
+"src/validation/domain_rules.jl" = 1
+
+[[default]]
+field = 'x_series_to'
+value = '0.0'
+reason = "absent leakage is 0 ohm (docs/src/spec/transformer.md); W.DOM.XFMR_LEAKAGE_ABSENT reports it"
+[default.reads]
+"ext/BMOPFOpfExt/transformer.jl" = 4
+"src/io/to_ybus.jl" = 4
+"src/validation/domain_rules.jl" = 1
+
+[[default]]
+field = 'x_series_to_2'
+value = 'imag(z1)'
+reason = "second leg equals the first when absent (docs/src/spec/transformers/center_tap.md)"
+[default.reads]
+"src/io/transformer_leakage.jl" = 1
+
+[[default]]
+field = 'x_series_to_2'
+value = 'x2'
+reason = "second leg equals the first when absent (docs/src/spec/transformers/center_tap.md)"
+[default.reads]
+"src/validation/domain_rules.jl" = 1
