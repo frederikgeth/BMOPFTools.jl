@@ -3733,13 +3733,20 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         @test source_meta["by_scope"]["load:d12"] == ["conn", "kv", "phases"]
         @test source_meta["by_scope"]["source:source"] == ["basemva", "nominal_phase_kv"]
         mapping = net["_meta"]["powerio_source_mapping"]
-        @test net["_meta"]["powerio_source_mapped_fields"] == ["kv", "phases"]
-        @test mapping["fields"] == ["kv", "phases"]
+        @test net["_meta"]["powerio_source_mapped_fields"] == ["kv", "normamps", "phases"]
+        @test mapping["fields"] == ["kv", "normamps", "phases"]
+        # The deck states no rating: the OpenDSS default is recorded, not a limit.
+        @test mapping["by_field"]["normamps"]["target"] ==
+              "line.i_max/linecode.i_max;_meta.opendss_line_ratings"
+        @test net["_meta"]["opendss_line_ratings"]["default_normamps"] == sort([
+            id for id in keys(net["line"]) if !startswith(id, "_pio_")])
+        @test !any(c -> haskey(c, "i_max"),
+                   vcat(collect(values(net["line"])), collect(values(net["linecode"]))))
         @test mapping["by_field"]["kv"]["target"] == "load.v_nom"
         @test mapping["by_field"]["kv"]["transform"] == "kV_to_volts"
         @test mapping["by_field"]["phases"]["target"] == "load.terminal_map/configuration"
         unclassified_fields = ["basemva", "dss_flattened_properties", "dss_source_length",
-            "dss_source_units", "dss_switch", "nominal_phase_kv", "normamps"]
+            "dss_source_units", "dss_switch", "nominal_phase_kv"]
         @test mapping["unmapped_fields"] == unclassified_fields
         @test mapping["blocking_unmapped_fields"] == unclassified_fields
         @test all(mapping["by_field"][f]["physical_readiness_blocking"] for f in unclassified_fields)
@@ -3999,6 +4006,7 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
     include("powerio_v09_tests.jl")
     include("powerio_regression_tests.jl")
     include("open_delta_load_tests.jl")
+    include("dss_line_ratings_tests.jl")
     include("opendss_semantics_tests.jl")
     include("transformer_neutral_grounding_tests.jl")
     include("transformer_interoperability_tests.jl")
@@ -4066,6 +4074,7 @@ include("mcp_execution_tests.jl")
     # -----------------------------------------------------------------------
     include("solution_profiling_tests.jl")
     include("solution_residual_tests.jl")
+    include("solution_unassessed_rows_tests.jl")
     include("solution_exchange_tests.jl")
     include("case_fingerprint_tests.jl")
     include("transformer_loading_tests.jl")
@@ -4200,6 +4209,7 @@ include("mcp_execution_tests.jl")
             include("opf_optimize_tests.jl")
             include("multiperiod_opf_tests.jl")
             include("ibr_dc_link_storage_opf_tests.jl")
+            include("ibr_volt_var_box_opf_tests.jl")
             include("network_limit_tests.jl")
             include("limit_boundary_tests.jl")
             include("two_bus_feasibility_tests.jl")
@@ -4273,7 +4283,9 @@ include("mcp_execution_tests.jl")
     # -----------------------------------------------------------------------
     @testset "Augmentation" begin
         include("augmentation_tests.jl")
+        include("thermal_resistance_tests.jl")
         include("ibr_dc_link_default_tests.jl")
+        include("ibr_volt_var_box_tests.jl")
         include("current_scale_hint_tests.jl")
     end
 
@@ -4291,6 +4303,10 @@ include("mcp_execution_tests.jl")
 
     @testset "IBR placement" begin
         include("ibr_placement_tests.jl")
+    end
+
+    @testset "Placement at buses with several loads" begin
+        include("placement_phases_tests.jl")
     end
 
     @testset "Load models — validation and analysis" begin
@@ -4390,6 +4406,7 @@ include("mcp_execution_tests.jl")
             include("load_law_edit_opendss_tests.jl")
             include("dss_load_models_opendss_tests.jl")
             include("open_delta_load_opendss_tests.jl")
+            include("dss_line_ratings_opendss_tests.jl")
             include("grounding_edit_opendss_tests.jl")
             include("source_impedance_edit_opendss_tests.jl")
             include("upstream_supply_edit_opendss_tests.jl")

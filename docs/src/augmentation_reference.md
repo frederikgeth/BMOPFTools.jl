@@ -266,53 +266,98 @@ are skipped; the offset is never guessed.
 ### Pass 2 — Thermal limits
 
 Off by default (`apply_thermal = false`). When enabled, the pass infers a
-heuristic `i_max` for linecodes that lack it by matching the diagonal series
-resistance R₁₁ against a lookup table of representative conductor
-cross-sections and their ampacities. This is a heuristic estimate, not a
-standards lookup: R₁₁ is the *series* resistance (the conductor's AC resistance
-plus the Carson earth-return coupling), so on its own it does not uniquely
-identify a conductor's material, construction class, cross-section, or
-installation method. Treat the result as a plausible default; a high-confidence
-rating requires the conductor material/class and installation method to be known
-independently.
+heuristic `i_max` for linecodes that lack it. It recovers the resistance of the
+first conductor from the series-resistance matrix, matches it to a conductor
+size, and reads an ampacity from the table below. A resistance does not identify
+a conductor's material, construction or installation method, so the result is an
+estimate, not a rating from a standard.
 
-| Cross-section (mm²) | R₁₁ (mΩ/m at 20 °C) | Underground XLPE (A) | Overhead (illustrative, A) |
+**Recovering the conductor resistance.** The self resistance R₁₁ is not the
+conductor's resistance. An earth return adds the same resistance to every entry
+of the matrix (Carson's leading term, ``\omega\mu_0/8``: 0.0493 mΩ/m at 50 Hz
+and 0.0592 mΩ/m at 60 Hz), about 40 % of the resistance of a 240 mm² aluminum
+conductor. The pass therefore subtracts the common part, which the mutual
+resistances show. What it can recover depends on where the matrix came from:
+
+| `resistance_basis` | Recognized by | Matched resistance | Highest confidence |
 |---|---|---|---|
-| 4   | 4.950 | 34  | —   |
-| 6   | 3.300 | 41  | —   |
-| 10  | 1.980 | 57  | 70  |
-| 16  | 1.240 | 76  | 95  |
-| 25  | 0.787 | 104 | 130 |
-| 35  | 0.559 | 134 | 160 |
-| 50  | 0.396 | 170 | 200 |
-| 70  | 0.283 | 220 | 260 |
-| 95  | 0.209 | 277 | 320 |
-| 120 | 0.164 | 326 | 375 |
-| 150 | 0.132 | 386 | 430 |
-| 185 | 0.107 | 451 | 490 |
-| 240 | 0.082 | 541 | 600 |
+| `recorded_earth_return` | `derivation` names an earth model and frequency of [`compile_linecode`](@ref), and no reduction | R₁₁ less the mean mutual resistance to conductor 1; for one conductor, less ``\omega\mu_0/8`` | `:high` |
+| `earth_return` | every mutual resistance is within 10 % of ``\omega\mu_0/8`` at the frequency of the linecode or the case, or at 50 or 60 Hz if neither is stated | R₁₁ less the mean mutual resistance to conductor 1 | `:high` |
+| `no_mutual_resistance` | all mutual resistances are zero | R₁₁ as given | `:high` |
+| `recorded_neutral_reduction` | [`kron_reduce_neutrals`](@ref) recorded the reduction | mean self less mean mutual resistance (upper bound) | `:high` |
+| `uniform_mutual` | one mutual resistance (within 1 % of the self resistance) that is not the earth term, as in a sequence-derived matrix | mean self less mean mutual resistance (upper bound), which is the positive-sequence resistance; R₁₁ less the mutual resistance if the self resistances differ by more than 10 % | `:low` |
+| `nonuniform_mutual`, `recorded_screen_reduction` | anything else with positive mutual resistances, typically an unrecorded reduction of a neutral or of cable screens | mean self less mean mutual resistance (upper bound) | `:low` |
 
-**The columns.** The R₁₁ values are representative maximum DC resistances at
-20 °C for standard conductor sizes, the quantity IEC 60228:2004 actually
-specifies (its procedure measures DC resistance), used here only as a size
-fingerprint, not an AC or earth-return-inclusive value. The underground column
-is loosely calibrated to IEC 60364-5-52:2009 Table B.52 installation ampacity
-(70 °C conductor, single circuit, in-ground or in-air); the overhead column is
-an illustrative overhead rating, not an IEC 60364-5-52 value (that standard
-covers LV installation ampacity, not an overhead-AAC catalog). The table as a
-whole is a heuristic default and is deliberately *not* tagged as an
-IEC-conformant result.
+The confidence used against `thermal_min_confidence` is the lower of this column
+and the impedance classification described below. The upper bound holds because
+eliminating passive conductors from an earth-return matrix, whose mutual
+impedances differ only in reactance, can only add to the mean self less mean
+mutual resistance. A resistance that is too high gives a size that is too small
+and a rating that is too low. The addition is small for a neutral at overhead
+spacing and can be large for cable screens, whose losses it includes; the matrix
+alone does not tell the two apart. A matrix whose mutual resistances were
+dropped but whose self resistances still include the earth return looks like
+`no_mutual_resistance`; its resistance is then too high as well.
 
-**Matching.** The match uses a 15 % relative tolerance on R₁₁. If no table row
-falls within tolerance the linecode is skipped and the manifest records
-`"R₁₁ outside lookup range"`. Two caveats follow from the table. The R₁₁ column
-holds copper values (close to the IEC 60228 class 5 flexible-copper maxima), so
-an aluminum conductor, whose resistance is about 1.6 times that of copper of the
-same section, matches a row one or two standard sizes smaller and receives that
-copper size's rating. And when a linecode's R₁₁ includes Carson's earth-return
-term (about 0.05 mΩ/m at 50 Hz), large sections shift by more than the
-tolerance: a 240 mm² conductor then reads about 60 % above its table value and
-is skipped or matched to a smaller row.
+The pass declines, and writes no rating, for a one-conductor linecode with no
+recorded derivation (its resistance may or may not include the earth), for
+mutual resistances of which some are zero or negative, for a reduced matrix
+whose self resistances differ by more than 10 %, and where the mutual resistance
+is not below the self resistance. These linecodes, and those whose confidence the
+table lowers below the threshold, are listed by
+`I.PROV.CONDUCTOR_RESISTANCE_UNRESOLVED` in the manifest's `edit_findings`.
+
+| Copper (mm²) | Copper R (mΩ/m at 20 °C) | Aluminum R, same section (mΩ/m at 20 °C) | `:underground` (A) | `:overhead` (A) |
+|---|---|---|---|---|
+| 4   | 4.61   | —     | 34  | —   |
+| 6   | 3.08   | —     | 41  | —   |
+| 10  | 1.83   | 3.08  | 57  | 70  |
+| 16  | 1.15   | 1.91  | 76  | 95  |
+| 25  | 0.727  | 1.20  | 104 | 130 |
+| 35  | 0.524  | 0.868 | 134 | 160 |
+| 50  | 0.387  | 0.641 | 170 | 200 |
+| 70  | 0.268  | 0.443 | 220 | 260 |
+| 95  | 0.193  | 0.320 | 277 | 320 |
+| 120 | 0.153  | 0.253 | 326 | 375 |
+| 150 | 0.124  | 0.206 | 386 | 430 |
+| 185 | 0.0991 | 0.164 | 451 | 490 |
+| 240 | 0.0754 | 0.125 | 541 | 600 |
+
+**The resistance columns.** These are the maximum DC resistances at 20 °C of
+class 2 (stranded) conductors, plain copper and aluminum, of IEC 60228:2004. They
+were read from two manufacturers' catalogs that reproduce the standard, not from
+the standard: ref. 99(a) gives both materials and ref. 99(b) gives the same
+copper values. IEC 60228 covers the conductors of insulated cables. It does not cover
+bare overhead conductors, for which the column is only a size scale; use
+[standard conductors](howto_conductor_types.md) for those.
+
+**The ampacity columns.** These are working values without a traceable source,
+and the conditions they hold under (conductor and ambient temperature, soil,
+depth, grouping, wind and sun) are not known. They are not values of
+IEC 60364-5-52. As a rough comparison, the `:underground` values at 185 and
+240 mm² are 1 % and 5 % above the highest rating with three loaded conductors in a
+[manufacturer's table](https://bayka.de/?p=8164) for copper XLPE cables in earth
+at 20 °C (which it attributes to HD 603 S1 part 5G; soil resistivity and depth
+are not stated), and those at 150 mm² and below are under it. Do not rely on them where the limit binds.
+
+**Matching.** The match uses a 15 % relative tolerance (`thermal.tolerance`) on
+the copper column, and the row gives the ampacity. An aluminum conductor has the
+resistance of a copper one one or two sizes smaller, so a 240 mm² aluminum
+conductor matches the 150 mm² copper row; the manifest note and the provenance
+record name both sections (`copper_section_mm2`, `aluminum_section_mm2`). If no
+row falls within tolerance the linecode is skipped and the manifest records
+`"outside lookup range"`. That happens to aluminum conductors of 35 and 95 mm²
+at their maximum resistance, which lies between two copper rows.
+
+**Temperature and skin effect.** The table is at 20 °C. When the linecode's
+`derivation.temperature` records the temperature of every resistance, the pass
+corrects the resistance to 20 °C with the copper coefficient 0.00393 per °C
+(aluminum's 0.00403 would differ by 0.5 % at 90 °C). Otherwise it applies no
+correction, and a resistance stated at 90 °C is 28 % high, which can select the
+next smaller size. The AC/DC resistance ratio is never corrected. By
+[`stranded_conductor_parameters`](@ref) it is 1.014 at 50 Hz and 1.020 at 60 Hz
+for a 240 mm² copper conductor at 20 °C, and closer to 1 for smaller ones. Both
+omissions lower the rating.
 
 **Eligibility and tagging.** Existing ratings are never overwritten. The
 `thermal_min_confidence` keyword (default `:medium`) gates linecodes by their
@@ -323,13 +368,14 @@ written rating is tagged `:heuristic` (rule `heuristic_ampacity_estimate`); the
 `:high`/`:medium`/`:low` tags appear only on manifest entries that record a
 skipped linecode, where they report its impedance classification.
 `meta.provenance.thermal_estimates[linecode_id]` records the impedance
-classification, assumed construction category, equal-conductor-rating
+classification, the resistance basis and the resistance matched, the table
+sources, assumed construction category, equal-conductor-rating
 assumption, lack of material/installation verification, and whether the value
 was enforced; it survives `write_bmopf`/`parse_bmopf`.
 
 #### Current-scale hints
 
-A rating read off R₁₁ is good enough to set the current scale of a zone, and
+A rating read off a resistance is good enough to set the current scale of a zone, and
 too uncertain to bind as a thermal limit. With
 `AugmentationRecipe(apply_thermal = true, thermal_mode = :scale_only)` the pass
 writes no `i_max`: it records the estimate as a current-scale hint, and the
@@ -425,10 +471,26 @@ window.
 
 **Reactive power.** If the IBR references a `control_profile` carrying a
 `power_factor` sub-object, `q_min`/`q_max` are *left absent* — the OPF enforces
-the exact PF coupling `Q = f(P)` as an equality constraint instead. Otherwise,
-for IBRs lacking explicit `q_min`/`q_max`, symmetric bounds are derived from
-`p_max` with the [Pass 3](@ref "Pass 3 — Generation") rule, using the
-recipe's `ibr_default_pf` (default 0.90). A value other than 0.90 is recorded
+the exact PF coupling `Q = f(P)` as an equality constraint instead.
+
+They are also left absent under a `volt_var` law, whether the case declares the
+curve or [Pass 5](@ref "Pass 5 — Smart-IBR Volt-var/Volt-watt defaults (optional)")
+fills it. The curve sets `Q` as a fraction of `s_max`, up to its saturation
+levels `q_limits`, and the OPF enforces `P² + Q² ≤ s_max²` for every IBR. A box
+from a power factor scales with `p_max`, so it would cut the curve when little
+active power is available. For example, at `p_max = 0.4 s_max` the default box
+is ±19 % of `s_max`, while the Australia A curve injects up to 44 % and absorbs
+up to 60 %. The manifest records the choice for `q_min` and `q_max` with rule
+`ibr_volt_var_curve_on_s_max_no_q_box` and no new value. A box the case
+declares is kept, and the OPF enforces it together with the curve; where it is narrower
+than the curve within the bus's voltage window, validation reports
+`W.DOM.VOLT_VAR_EXCEEDS_CAPABILITY`. A case saved after augmentation can still
+hold a box from a power factor: it reads as declared, so remove `q_min` and
+`q_max` if they are not device limits.
+
+Otherwise, for IBRs lacking explicit `q_min`/`q_max`, symmetric bounds are
+derived from `p_max` with the [Pass 3](@ref "Pass 3 — Generation") rule, using
+the recipe's `ibr_default_pf` (default 0.90). A value other than 0.90 is recorded
 as `cos_phi_<pf>_P_based_ibr_default` with confidence `:heuristic`.
 
 STATCOMs and `dc_link_coupled` IBRs are bounded differently; see
@@ -542,8 +604,7 @@ writes only `bus`, `terminal_map`, `configuration`, `p_min`, `p_max` and
 
 Placement is controlled by a [`GeneratorRecipe`](@ref):
 
-- **`strategy`**: `:load_following` (one DER per load bus, phasing inherited
-  from the load), `:hosting_capacity` (one DER per load bus, sized by default
+- **`strategy`**: `:load_following` (one DER per load bus), `:hosting_capacity` (one DER per load bus, sized by default
   to a fraction of the feeding transformer's `s_rating`), or `:topology_targeted` (`topology_mode = :leaves`
   for embedded generation at feeder ends, or `:near_source` for bulk
   injection). The guide's
@@ -563,10 +624,10 @@ Placement is controlled by a [`GeneratorRecipe`](@ref):
   receives a unit, the units share `der_p_fraction × s_rating`. When it is zero,
   each unit takes the full amount. `:fraction_of_downstream_load` gives each unit
   that transformer's whole downstream load, not a share of it. The load of a bus
-  is the sum over its loads with as many phases as its first load, by ID; the
-  others are left out. A bus with no
-  such transformer falls back to its local load; see
-  [Feeding transformer of a bus](@ref).
+  is the sum over all its loads. A bus with no such transformer falls back to
+  its local load; see [Feeding transformer of a bus](@ref).
+- **Connection**: `configuration = nothing` connects the unit to the phases that
+  carry load; see [Phases of the placed unit](@ref).
 - **Cost**: `cost_basis` (`:cheaper_than_slack`, `:tiered_by_level`,
   `:uniform`). Pricing DERs below the slack makes the dispatch non-trivial:
   the solver uses local generation until a voltage or thermal constraint
@@ -574,8 +635,8 @@ Placement is controlled by a [`GeneratorRecipe`](@ref):
 
 Every generator field written is recorded as a `TransformEntry` with rule
 `DER_PLACEMENT/<strategy>` and confidence `:synthetic` (a design choice, not a
-standard), and the run emits `I.DER.PLACED` / `W.DER.NO_CANDIDATES` /
-`W.DER.OVERSUPPLY` findings into the manifest's `findings_after`. The
+standard), and the run emits `I.DER.PLACED` / `I.DER.MIXED_LOADS` /
+`W.DER.NO_CANDIDATES` / `W.DER.LOAD_CONNECTION` / `W.DER.OVERSUPPLY` findings into the manifest's `findings_after`. The
 oversupply warning threshold is `augment.placement.oversupply_ratio` in the
 `config` keyword (see the [configuration reference](@ref config-reference)).
 
@@ -584,6 +645,74 @@ add_generators
 GeneratorRecipe
 default_generator_recipe
 ```
+
+### Phases of the placed unit
+
+`add_generators` and `add_ibrs` size and connect a unit from every load at the
+bus. The unit follows the service and not one of the loads, so load IDs and the
+way demand is divided among load records do not matter.
+
+Each load entry is first placed on the phase terminals of the bus. The
+terminal roles are those of [`terminal_conventions`](conventions.md). Without a
+declaration, `n` and `n_ref` are read as neutral, and
+[other labels](#Undeclared-neutral-labels) by their earthing. An entry between a phase
+and the neutral or earth goes to that phase. An entry between two phases, such
+as one side of a delta load, is split equally between them. The bus total is the
+sum of all entries. It sets the local load, the share of the transformer rating,
+the downstream load and the value compared with `min_local_load_va`.
+
+A phase carries load when its apparent power exceeds 0.1 % of that of the bus.
+The apparent power of each entry counts, so demand and a negative load on one
+phase do not cancel here. At a bus where every load is zero, each phase that a
+load connects to counts.
+
+| Phases that carry load | Unit |
+|---|---|
+| Three | One three-phase unit with equal phases. It includes the neutral if a load uses it (`WYE`, `FOUR_LEG`), and is otherwise three-wire (`DELTA`, `THREE_LEG`) |
+| Three, behind a center-tapped transformer | Three-wire. In a high-leg delta service the voltages to neutral are neither equal nor 120° apart |
+| Two, all loads phase-to-phase | One single-phase unit across the two phases |
+| Two, the legs of a center-tapped (split-phase) service | One single-phase unit across the two legs |
+| Two, otherwise | One single-phase unit on the phase with more load; the first in `terminal_names` if they are equal |
+| One | One single-phase unit on that phase |
+
+A single-phase unit from a phase returns where the loads do: on the neutral, or
+on an earth terminal in a single-wire earth-return (SWER) network. Where loads
+return to earth without naming a terminal, a solidly earthed neutral of the bus
+is used if there is one. Otherwise a generator also returns to earth without a
+terminal, as a `WYE` unit when it is three-phase. An IBR has no such connection: a three-phase
+IBR is then `THREE_LEG`, and a single-phase IBR is not placed.
+
+A `configuration` or `inverter_topology` set in the recipe is kept, and the
+terminals are chosen to fit it. `phase_by_bus` overrides the phase.
+
+The manifest entry of `terminal_map` lists the loads, the load per phase and the
+reason for the choice. `I.DER.MIXED_LOADS` and `I.IBR.MIXED_LOADS` list the buses
+whose loads differ in configuration or terminals. A bus gets no unit when a load
+cannot be read, for example because it names a terminal that the bus does not
+have, when more than three phases carry load, or when the recipe's configuration
+does not fit. `W.DER.LOAD_CONNECTION` and `W.IBR.LOAD_CONNECTION` give the
+reason, and an explicit `bus_ids` request for such a bus is an `ArgumentError`.
+The load of that bus still counts in the downstream load of its transformer.
+
+#### Undeclared neutral labels
+
+A label such as `4` has no role unless the case declares it. Placement does not
+count such a terminal as a loaded phase when it is solidly earthed, at this bus
+or under the same label at another one:
+
+- It is the return if the bus has more than three terminals besides a named
+  neutral or earth, or if every load connects to it.
+- Otherwise the bus gets no unit. On three terminals, an earthed one can be the
+  neutral of two phases or the earthed corner of a delta.
+
+At a bus with more than three such terminals, none of them earthed, the return is
+the terminal that every load names last. If there is none, and the loads are
+neither on one pair of terminals nor a three-phase delta, the bus gets no unit.
+
+No `WYE` or `FOUR_LEG` unit connects to an undeclared neutral, because the solver
+reads the label as a fourth phase. A bus that needs one is left out. Each of these
+cases is listed in the `LOAD_CONNECTION` Findings and is resolved by adding
+`terminal_conventions`.
 
 ### Feeding transformer of a bus
 
@@ -657,9 +786,9 @@ IBR-specific additions:
   `:BATTERY`, `:GENERIC`, `:STATCOM`, `:DSTATCOM`. Other values are an
   `ArgumentError`. Sizing does not depend on it; the dispatch box that
   [Pass 4](@ref pass-4-IBR-dispatch-bounds) derives does.
-- **`inverter_topology`**: `:infer` (`FOUR_LEG` when the host load has a
-  neutral terminal, else `SINGLE_PHASE`), or a forced `:FOUR_LEG`,
-  `:THREE_LEG` or `:SINGLE_PHASE`.
+- **`inverter_topology`**: `:infer`, from the phases that carry load (see
+  [Phases of the placed unit](@ref)), or a forced `:FOUR_LEG`, `:THREE_LEG` or
+  `:SINGLE_PHASE`.
 - **Sizing targets `s_max`**, not `p_max`. The `:fraction_of_*` bases multiply
   a network quantity by `s_fraction`; `:fixed_tiers` reads an absolute
   nameplate in VA from `fixed_tier_va`, per voltage-level family (default
@@ -669,7 +798,8 @@ IBR-specific additions:
 
 Every field written is recorded as a `:synthetic` `TransformEntry` with rule
 `IBR_PLACEMENT/<strategy>`, and the run emits
-`I.IBR.PLACED` / `W.IBR.NO_CANDIDATES` / `W.IBR.OVERSUPPLY` findings into the
+`I.IBR.PLACED` / `I.IBR.MIXED_LOADS` / `W.IBR.NO_CANDIDATES` /
+`W.IBR.LOAD_CONNECTION` / `W.IBR.OVERSUPPLY` findings into the
 manifest's `findings_after`; the oversupply threshold is
 `augment.placement.oversupply_ratio`, as for DERs.
 

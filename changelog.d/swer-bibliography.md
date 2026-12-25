@@ -1,1 +1,1 @@
-- The two papers cited in the SWER case study, Hosseinzadeh, Mayer and Wolfs (2011) and Wolfs (2005), are now in the bibliography as refs. 99 and 100, and the tutorial cites them there.
+- The two papers cited in the SWER case study, Hosseinzadeh, Mayer and Wolfs (2011) and Wolfs (2005), are now in the bibliography as refs. 100 and 101, and the tutorial cites them there.

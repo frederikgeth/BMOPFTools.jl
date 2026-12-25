@@ -1338,6 +1338,7 @@ include("io/to_pmd.jl")
 include("io/powerio_findings.jl")
 include("io/dss_conversion_error.jl")
 include("io/dss_open_delta.jl")
+include("io/dss_line_ratings.jl")
 include("io/dss_element_state.jl")
 include("io/from_dss.jl")
 include("io/to_dss.jl")
@@ -2249,7 +2250,9 @@ written; see [Objective scaling](@ref objective-scaling).
   positive = into the network) to `result["custom_injection"] =
   Dict("p"=>…, "q"=>…)`. Without this, a correct solve with a custom device
   trips a spurious `E.SOL.POWER_BALANCE` because the balance can't see the
-  device's injection.
+  device's injection. The device's terminal currents are not reported, so the
+  nodal balance is not assessed and the verdict is `indeterminate`
+  (`W.SOL.CHECK_UNASSESSED`), never `checks_passed`.
 
   Example — extract a battery's dispatch (declared in `model_hook!` and captured
   in `bat`) and register it for power balance:

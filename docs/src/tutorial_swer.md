@@ -30,12 +30,12 @@ modes:
 - **Peak demand → undervoltage.** Rural load has grown beyond the original
   design — air-conditioning, variable-speed-drive motors — and
   the voltage drop along a high-impedance single conductor with an earth return is
-  severe (Hosseinzadeh, Mayer and Wolfs 2011, [ref. 99](references.md#refs)).
+  severe (Hosseinzadeh, Mayer and Wolfs 2011, [ref. 100](references.md#refs)).
 - **Light load + rooftop PV → overvoltage.** Modern rural customers export solar.
   Reverse power flow on the same high-impedance line pushes the far end *above*
   its limit. On real, very long SWER lines the light-load line-charging
   (Ferranti) rise adds to this, and shunt reactors are used to compensate it (the
-  North Jericho case study: Wolfs 2005, [ref. 100](references.md#refs)). The
+  North Jericho case study: Wolfs 2005, [ref. 101](references.md#refs)). The
   fixture used below models no shunt capacitance, so the overvoltage
   demonstrated here is purely PV reverse flow.
 

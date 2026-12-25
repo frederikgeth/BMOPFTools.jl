@@ -360,10 +360,16 @@ source on each of them. Those pages end with a References section; the
     Distribution Transformers*, May 2011, Table 1 (reproduces the
     AS 2374.1.2-2003 minimum efficiencies at 50 % load).
     <https://www.energyrating.gov.au/sites/default/files/2023-05/201107-draft-consult-ris-transformers_0.pdf>
-99. N. Hosseinzadeh, J. E. Mayer, P. J. Wolfs, "Rural Single Wire Earth
-    Return distribution networks – Associated problems and cost-effective
-    solutions," *International Journal of Electrical Power & Energy Systems*
-    33 (2) (2011) 159–170, doi:10.1016/j.ijepes.2010.08.009.
-100. P. J. Wolfs, "Capacity improvements for rural single wire earth return
+99. Two catalogs that reproduce the class 2 table of IEC 60228 (maximum conductor
+    resistance at 20 °C); the standard itself was not read. (a) Cembre, *General
+    Catalogue 16*, p. 205, "IEC 60228:2004 conductor tables" (copper and
+    aluminum). (b) LAPP, Technical table T11, "Conductor resistances and
+    conductor stranding (metric)" (copper, citing DIN EN 60228 (VDE 0295),
+    table 2).
+100. N. Hosseinzadeh, J. E. Mayer, P. J. Wolfs, "Rural Single Wire Earth
+     Return distribution networks – Associated problems and cost-effective
+     solutions," *International Journal of Electrical Power & Energy Systems*
+     33 (2) (2011) 159–170, doi:10.1016/j.ijepes.2010.08.009.
+101. P. J. Wolfs, "Capacity improvements for rural single wire earth return
      systems," in *Proc. 2005 International Power Engineering Conference
      (IPEC)*, Singapore, 2005, doi:10.1109/IPEC.2005.206925.

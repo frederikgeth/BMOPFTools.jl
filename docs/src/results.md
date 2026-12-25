@@ -614,7 +614,7 @@ report and the JSON response say the same thing:
 
 | Field | Content |
 |---|---|
-| `status` | `failed` when the feasibility checks or the objective check failed; `indeterminate` when feasibility is indeterminate; `checks_passed` otherwise |
+| `status` | `failed` when the feasibility checks or the objective check failed; `indeterminate` when either could not be decided; `checks_passed` otherwise |
 | `summary` | One sentence: primal feasibility, objective, optimality evidence, case binding, and how many rows of each equation check were assessed ("18 of 20 terminal balances assessed") |
 | `headline` | The messages of the first failing Findings, errors first, which state the physical consequence and its location (`Line 'l1' conductor '1': cm_fr=105.57 A exceeds i_max=50.0 A`) |
 | `solver_claim` | `termination_status`, `primal_status` and `claimed_feasible`, as the solver reported them |
@@ -641,12 +641,13 @@ check in the case is `not_applicable`, one whose input is missing is
 `indeterminate`, and expected rows are counted from the case before the
 result is read, so a missing device coil counts as an unassessed row.
 
-An enabled check whose input is missing from the result is `indeterminate`,
-and makes primal feasibility indeterminate unless another check failed: a
-result without line currents does not pass the line check. Rows outside what
-the checker models (the winding currents of a transformer without leakage
-impedance, a custom formulation's devices) are counted as not assessed and reduce the coverage,
-not the status. A disabled check is reported as disabled.
+An enabled check with a row that applies and was not assessed is
+`indeterminate`, and makes primal feasibility indeterminate unless another
+check failed: a result without line currents does not pass the line check, and
+one with a device the checker cannot see does not pass Kirchhoff's current law.
+Each reason raises one `W.SOL.CHECK_UNASSESSED`; see
+[Rows that were not assessed](@ref results-unassessed-rows). A disabled check
+is reported as disabled and does not change the status.
 
 The [severity](@ref finding-severity) of a solution Finding tells you how it
 bears on the verdict:
@@ -654,7 +655,7 @@ bears on the verdict:
 | Severity | Effect on the verdict | Examples |
 |---|---|---|
 | `ERROR` | Fails it | A violated bound (`E.SOL.VOLT_VIOLATION`), a recomputed equation that does not close (`E.SOL.KCL_RESIDUAL`), a residual check (`E.SOL.POWER_BALANCE`, `E.SOL.LOAD_RESIDUAL`) |
-| `WARNING` | Does not fail it; a check that could not conclude leaves it `indeterminate` | Result data missing (`W.SOL.INCOMPLETE_RESULT`), a declared limit that cannot be assessed (`W.SOL.LIMIT_UNASSESSED`) |
+| `WARNING` | Does not fail it; a check that could not conclude leaves it `indeterminate` | Result data missing (`W.SOL.INCOMPLETE_RESULT`), a row of a check not assessed (`W.SOL.CHECK_UNASSESSED`), a declared limit that cannot be assessed (`W.SOL.LIMIT_UNASSESSED`) |
 | `INFO` | None | A bound within `solution.active_fraction` (default 1 %) of binding (`I.SOL.VOLT_ACTIVE` and the other `_ACTIVE` codes), which is expected at an optimum |
 
 Every Finding that fails the verdict is an error, but an empty
@@ -750,9 +751,13 @@ the case and the reported voltages, currents and powers, and no solver data:
   (`E.SOL.DEVICE_POWER_RESIDUAL`).
 
 Each summary has a `status` (`passed`, `failed`, `not_assessed`,
-`not_applicable`), the row counts, `unassessed_by_reason` with
-`n_missing_evidence`, the `unit`, and the ten `worst` rows, each with its
+`not_applicable`) of the rows it assessed, the row counts,
+`unassessed_by_reason` with `n_unassessed` and `n_missing_evidence`,
+`unassessed_rows` with up to ten locations per reason, the `unit`, and the ten `worst` rows, each with its
 `location`, `residual`, `scale`, `tolerance` and `tolerance_ratio`.
+
+A `passed` summary with a nonzero `n_unassessed` is a partial check; the check
+record is then `indeterminate`.
 
 The tolerance of a current row is `abs + rtol × scale`, where `scale` is the
 sum of the magnitudes of the terms the row adds up: ``|Y_{ij}|\,|V_j|`` over the row
@@ -778,6 +783,51 @@ to a reported coil current, is computed as `V · conj(I)` for the setpoint,
 limit and objective checks and listed under `derived_from_primal`; the
 `device_power` check counts that coil as not assessed
 (see [OPF solution exchange file](solution_file_reference.md#Checking-a-file)).
+
+### [Rows that were not assessed](@id results-unassessed-rows)
+
+`report.results[:solution]["unassessed_rows"]` lists every applicable row that
+no check assessed, one entry per `reason`, with `n_rows` and, under `checks`,
+the row count and up to ten locations per check id. Each entry is also the
+detail of one `W.SOL.CHECK_UNASSESSED`. Any entry keeps the verdict from being
+`checks_passed`.
+
+| `reason` | Check | Why the row was not assessed |
+|---|---|---|
+| `evaluation_error` | any equation check | Evaluating the check raised an exception; `error` holds its text. The number of rows is unknown, so the check counts as one |
+| `custom_injection_current_not_reported` | `terminal_kcl` | `custom_injection` gives the total power of a custom formulation's devices, not their terminals or currents, so no terminal balance is complete |
+| `undeclared_terminal` | `terminal_kcl` | A device, switch, shunt, capacitor or source connects to a terminal its bus does not declare |
+| `unpaired_switch_conductor` | `terminal_kcl` | A switch names a conductor on one side only |
+| `line_primitive_unavailable` | `line_end_currents` | The line has no usable impedance, or a conductor of exactly zero impedance, so the voltages do not determine its current |
+| `transformer_needs_ideal_coupling` | `terminal_kcl`, `transformer_winding_currents` | The leakage impedance is zero or too small to determine a winding current |
+| `transformer_record_unreadable` | `terminal_kcl`, `transformer_winding_currents`, `ideal_connections` | The winding equations cannot be read from the case |
+| `unsupported_device_geometry` | `terminal_kcl`, `device_power` | The checker does not know the device's connection |
+| `missing_voltage`, `missing_device_current`, `missing_device_current_or_power`, `missing_line_current`, `missing_switch_current`, `missing_earth_current`, `missing_winding_current`, `missing_transformer_tap`, `invalid_transformer_tap`, `missing_dc_port_current` | the check that reads it | The result lacks the value, or reports one that cannot be read |
+| `unmatched_load_setpoint` | `load_setpoints_and_models` | The load has more setpoint entries than coils |
+| `missing_load_nominal_voltage`, `load_model_not_evaluated` | `load_setpoints_and_models` | The voltage-dependent load has no `v_nom`; or the load model is unknown, its setpoint is not a number, or it is undefined at the reported voltage |
+| `invalid_power_factor`, `unresolved_control_profile` | `load_setpoints_and_models` | The IBR's constant power factor is invalid, or its control profile does not exist |
+| `volt_watt_cap_unavailable`, `invalid_minimum_power_factor` | `declared_bounds_and_ratings` | The declared limit cannot be evaluated |
+| `incomplete_source_setpoint`, `unsupported_source_configuration` | `source_and_ground_references` | The source's reference has no magnitude or angle for a phase, or an unknown connection |
+| `missing_dc_setpoint` | `dc_network` | A DC voltage master has no setpoint, or one that is not a number |
+| `undefined_power_balance` | `aggregate_power_balance` | A term of the balance is not a number |
+| `unmatched_cost`, `unreadable_objective` | `objective_value` | The generation cost cannot be recomputed, or the reported value is not a number. The verdict is then indeterminate and `feasibility.status` is not affected |
+
+A row that has nothing to compare is not listed and does not change the
+verdict:
+
+- the power of a coil for which the result reports only the current
+  (`power_not_supplied` in `unassessed_by_reason`), since the profiler would
+  compare its own product with itself;
+- the aggregate power balance when the result supplies no loss totals or
+  capacitor records (`derived_not_supplied`), since it compares those totals
+  and Kirchhoff's law is checked per terminal;
+- the objective of a result that reports none, or that names an objective
+  other than the default generation cost;
+- a check of an element the case does not have (`not_applicable`), and a check
+  switched off by `solution.equation_residuals` (`disabled`).
+
+A result with `custom_injection` therefore cannot get `checks_passed`. Its
+other checks still run and can fail it.
 
 ### [Other fields of `:solution`](@id solution-other-fields)
 

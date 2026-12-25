@@ -279,6 +279,10 @@
 # FixRecipe(adjacent_current_bound_mode=:scale_only) record inferred ratings as
 # meta.provenance.current_scale_hints for zonal_ampacity_bases instead of an
 # enforced i_max; enforcing stays the default. No PSK claim.
+# The thermal estimate matches a linecode's resistance less its common return
+# (src/augmentation/thermal.jl) and lists the linecodes where that is not
+# possible in I.PROV.CONDUCTOR_RESISTANCE_UNRESOLVED (docs/src/findings.md); a
+# heuristic, no PSK claim, contract or JSON adapter.
 schema_version = "0.7.0"
 
 [[contract]]
@@ -1127,6 +1131,7 @@ source_paths = [
   "docs/src/solvers.md",
   "docs/src/tutorial_units.md",
   "src/augmentation/scenarios.jl",
+  "src/augmentation/placement_phases.jl",
   "src/augmentation/der_placement.jl",
   "src/augmentation/ibr_placement.jl",
   "test/case_development_tests.jl",
