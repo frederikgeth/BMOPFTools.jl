@@ -39,6 +39,7 @@ function domain_rules_check(net::Dict{String,Any},
     _check_transformer_neutral_grounding(net, findings, n_checks)
     _check_transformer_tap_bounds(net, findings, n_checks)
     _check_transformer_ideal(net, findings, thresholds, n_checks)
+    _check_transformer_resistance_absent(net, findings, n_checks)
     _check_transformer_leakage_physical(net, findings, n_checks)
     _check_transformer_orientation(net, findings, n_checks)
     _check_nonnegative_fields(net, findings, n_checks)
@@ -1793,6 +1794,59 @@ function _check_transformer_ideal(net, findings, thresh, n_checks)
                                  "x_series_total" => X, "r_series_total" => R)))
         end
     end
+end
+
+# The series-resistance fields the engine reads on a two-bus isolating unit. The
+# legacy `r_series` is a wye-winding field, and only `center_tap` has a second leg.
+_xfmr_r_fields(subtype) =
+    subtype == "center_tap" ? ("r_series_from", "r_series_to", "r_series_to_2") :
+    subtype in ("wye_delta", "delta_wye") ? ("r_series_from", "r_series_to", "r_series") :
+    ("r_series_from", "r_series_to")
+
+# Report transformers whose series resistance is not stated. The OPF and the
+# admittance export read an absent resistance as 0 Ω, so the unit has no copper
+# loss and nothing in the data says that this was intended. An explicit zero is
+# a lossless model and is not reported.
+#
+# A two-bus unit is reported only when it has no resistance field at all: a
+# short-circuit test gives the sum of the two sides, and putting the whole of it
+# on one side is a complete statement (docs/src/spec/transformer.md). An
+# `n_winding` winding has its own `r_winding`, so each one is checked. The
+# regulator subtypes are near-ideal tap changers and are not checked, as for
+# W.DOM.XFMR_LEAKAGE_ABSENT.
+function _check_transformer_resistance_absent(net, findings, n_checks)
+    affected = Dict{String,Any}[]
+    xfmr = get(net, "transformer", Dict())
+    for subtype in _XFMR_LEAKAGE_SUBTYPES
+        sub = get(xfmr, subtype, nothing)
+        sub isa Dict || continue
+        for id in sort!(collect(keys(sub)))
+            t = sub[id]
+            t isa Dict || continue
+            n_checks[] += 1
+            if subtype == "n_winding"
+                ws = get(t, "windings", nothing)
+                ws isa AbstractVector || continue      # E.COMP.MISSING_REQUIRED
+                absent = Int[k for (k, w) in enumerate(ws)
+                             if w isa AbstractDict && !haskey(w, "r_winding")]
+                isempty(absent) && continue
+                push!(affected, Dict{String,Any}("id" => id, "subtype" => subtype,
+                                                 "windings" => absent))
+            elseif !any(k -> haskey(t, k), _xfmr_r_fields(subtype))
+                push!(affected, Dict{String,Any}("id" => id, "subtype" => subtype))
+            end
+        end
+    end
+    isempty(affected) && return
+    shown = join(("'$(a["id"])'" for a in affected[1:min(end, 5)]), ", ")
+    length(affected) > 5 && (shown *= " and $(length(affected) - 5) more")
+    push!(findings, Finding(WARNING, "W.DOM.XFMR_RESISTANCE_ABSENT", :domain_rules,
+        :transformer, nothing,
+        "$(length(affected)) transformer(s) state no series resistance, or omit it on a " *
+        "winding: $shown. The OPF and the admittance export read an absent " *
+        "resistance as 0 Ω, which understates losses and voltage drop. Set the measured or " *
+        "nameplate resistance, or set the field to exactly 0 if a lossless winding is intended.",
+        Dict{String,Any}("n_transformers" => length(affected), "transformers" => affected)))
 end
 
 # Physics-based reactance-sign / realizability check for transformer leakage.

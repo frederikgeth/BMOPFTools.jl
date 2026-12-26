@@ -236,4 +236,5 @@ by the OPF build and the passive Ybus. `from_dss` writes an imported winding
 The OPF, the power flow and the admittance builders refuse a record with an
 invalid `x_sc` or `delta_roll` (`_check_nw_couplings`, an `ArgumentError`).
 `analyze` reports an absent `x_sc` or a missing pair as
-`E.COMP.MISSING_REQUIRED`.
+`E.COMP.MISSING_REQUIRED`. An absent `r_winding` is read as 0 Ω and reported as
+`W.DOM.XFMR_RESISTANCE_ABSENT`.
