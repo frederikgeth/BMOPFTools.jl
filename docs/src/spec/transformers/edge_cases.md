@@ -183,7 +183,7 @@ The engine checks the following situations.
 | Situation | Where it is caught | Code |
 |---|---|---|
 | an isolating transformer with zero leakage reactance (informational: well posed on its own) | validation | `I.DOM.XFMR_IDEAL` |
-| an isolating transformer that states no series resistance, or an `n_winding` winding without `r_winding` (read as zero) | validation | `W.DOM.XFMR_RESISTANCE_ABSENT` |
+| a two-winding isolating transformer that states no series resistance, or a `center_tap` arm or `n_winding` winding without one (read as zero) | validation | `W.DOM.XFMR_RESISTANCE_ABSENT` |
 | ideal `single_phase` row implied by other ideal elements or fixed voltages | validation and model build | `E.INT.IDEAL_LOOP` |
 | the same for `wye_delta`, `delta_wye` and the regulator subtypes, at a fixed tap | model build | `E.INT.IDEAL_LOOP` |
 | `center_tap` at a fixed tap: both arms zero, the LV arm zero, or the singular star, in parallel with another ideal path | model build | `E.INT.IDEAL_LOOP` |

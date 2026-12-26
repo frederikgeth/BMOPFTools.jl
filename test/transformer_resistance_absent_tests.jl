@@ -29,8 +29,7 @@ _xra_nw(resistances...) = Dict{String,Any}("s_rating" => 50000.0,
         for (k, r) in enumerate(resistances)])
 
 @testset "Transformer series resistance absent" begin
-    @testset "two-bus: $subtype" for subtype in
-            ("single_phase", "center_tap", "wye_delta", "delta_wye")
+    @testset "two-winding: $subtype" for subtype in ("single_phase", "wye_delta", "delta_wye")
         hit = only(_xra_hits(_xra_net(subtype => ["t" => _xra_unit()])))
         @test hit.severity == WARNING
         @test hit.component_type == :transformer
@@ -50,8 +49,47 @@ _xra_nw(resistances...) = Dict{String,Any}("s_rating" => 50000.0,
         for subtype in ("single_phase", "center_tap", "wye_delta", "delta_wye")
             legacy = _xra_net(subtype => ["t" => _xra_unit(r_series=0.0)])
             @test isempty(_xra_hits(legacy)) == (subtype in ("wye_delta", "delta_wye"))
+        end
+        for subtype in ("single_phase", "wye_delta", "delta_wye")
             leg2 = _xra_net(subtype => ["t" => _xra_unit(r_series_to_2=0.0)])
-            @test isempty(_xra_hits(leg2)) == (subtype == "center_tap")
+            @test length(_xra_hits(leg2)) == 1
+        end
+    end
+
+    @testset "center_tap: every arm" begin
+        # Windings 1 (HV), 2 (leg 1) and 3 (leg 2, which defaults to leg 1).
+        absent(; r...) = (hits = _xra_hits(_xra_net("center_tap" => ["t" => _xra_unit(; r...)]));
+            isempty(hits) ? nothing : only(only(hits).detail["transformers"])["windings"])
+        for v in (0.0, 0.025)
+            @test absent() == [1, 2, 3]
+            @test absent(r_series_from=v) == [2, 3]
+            @test absent(r_series_to=v) == [1]
+            @test absent(r_series_to_2=v) == [1, 2]
+            @test absent(r_series_from=v, r_series_to_2=v) == [2]
+            @test absent(r_series_to=v, r_series_to_2=v) == [1]
+            @test absent(r_series_from=v, r_series_to=v) === nothing
+            @test absent(r_series_from=v, r_series_to=v, r_series_to_2=v) === nothing
+        end
+        # The fixture states the HV and leg-1 arms; with only leg 2 stated, the
+        # engine reads the other two as 0 Ω.
+        net = parse_bmopf(joinpath(@__DIR__, "data", "transformer_interoperability",
+                                   "center_tap.json"))
+        @test isempty(_xra_hits(net))
+        tx = net["transformer"]["center_tap"]["tx"]
+        delete!(tx, "r_series_from"); delete!(tx, "r_series_to")
+        tx["r_series_to_2"] = 0.025
+        @test only(_xra_hits(net)).detail["transformers"] ==
+            [Dict("id" => "tx", "subtype" => "center_tap", "windings" => [1, 2])]
+    end
+
+    @testset "any dictionary type" begin
+        # Units and windings are both read as AbstractDict.
+        wrap(d) = Base.ImmutableDict(collect(d)...)
+        for (subtype, unit) in ("single_phase" => _xra_unit(), "n_winding" => _xra_nw(0.0, nothing))
+            hits = Finding[]
+            BMOPFTools._check_transformer_resistance_absent(
+                _xra_net(subtype => ["t" => wrap(unit)]), hits, Ref(0))
+            @test only(only(hits).detail["transformers"])["id"] == "t"
         end
     end
 
@@ -128,6 +166,23 @@ _xra_nw(resistances...) = Dict{String,Any}("s_rating" => 50000.0,
                 @test haskey(net["transformer"], subtype)
                 @test isempty(_xra_hits(net))
             end
+            # A nonzero value, by hand: %loadloss=1.2 is 1.2 % of the unit's base,
+            # 415²/100e3 = 1.72225 Ω per phase on the wye side and
+            # 3·11000²/100e3 = 3630 Ω on the delta side, so 0.020667 Ω referred
+            # to the wye side. How an import splits it is not asserted.
+            path = joinpath(dir, "deck.dss")
+            write(path, """
+                Clear
+                New Circuit.c basekv=11 pu=1 phases=3 bus1=src
+                $(unit(3, "src b", "delta wye", "11 0.415", "100 100")) xhl=4 %loadloss=1.2
+                Set voltagebases=[11 0.415]
+                Calcvoltagebases
+                Solve
+                """)
+            net = from_dss(path)
+            t = only(values(net["transformer"]["delta_wye"]))
+            @test t["r_series_to"] + t["r_series_from"] * 1.72225 / 3630 ≈ 0.020667 rtol=RTOL_IDENTITY
+            @test isempty(_xra_hits(net))
         end
     end
 end

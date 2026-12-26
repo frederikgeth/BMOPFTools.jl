@@ -1796,45 +1796,54 @@ function _check_transformer_ideal(net, findings, thresh, n_checks)
     end
 end
 
-# The series-resistance fields the engine reads on a two-bus isolating unit. The
-# legacy `r_series` is a wye-winding field, and only `center_tap` has a second leg.
-_xfmr_r_fields(subtype) =
-    subtype == "center_tap" ? ("r_series_from", "r_series_to", "r_series_to_2") :
-    subtype in ("wye_delta", "delta_wye") ? ("r_series_from", "r_series_to", "r_series") :
-    ("r_series_from", "r_series_to")
+# 1-based windings of a unit whose series resistance the engine reads as 0 Ω
+# because the data does not state it; `nothing` when the unit is not listed.
+#
+#   • `n_winding`: each winding has its own `r_winding`.
+#   • `center_tap`: three star arms, HV (1), LV leg 1 (2) and LV leg 2 (3). A
+#     field states its own arm only, except that leg 2 defaults to leg 1.
+#   • the two-winding subtypes: listed as a whole (empty list), and only with no
+#     resistance field at all. A short-circuit test gives the sum of the two
+#     sides, so all of it on one side is a complete statement
+#     (docs/src/spec/transformer.md). The legacy `r_series` is a wye-winding
+#     field, which the engine reads on wye–delta units only.
+function _xfmr_r_absent(t, subtype)
+    if subtype == "n_winding"
+        ws = get(t, "windings", nothing)
+        ws isa AbstractVector || return nothing        # E.COMP.MISSING_REQUIRED
+        absent = Int[k for (k, w) in enumerate(ws)
+                     if w isa AbstractDict && !haskey(w, "r_winding")]
+        return isempty(absent) ? nothing : absent
+    elseif subtype == "center_tap"
+        leg1 = haskey(t, "r_series_to")
+        stated = (haskey(t, "r_series_from"), leg1, leg1 || haskey(t, "r_series_to_2"))
+        return all(stated) ? nothing : Int[k for k in 1:3 if !stated[k]]
+    end
+    fields = subtype in ("wye_delta", "delta_wye") ?
+             ("r_series_from", "r_series_to", "r_series") : ("r_series_from", "r_series_to")
+    return any(k -> haskey(t, k), fields) ? nothing : Int[]
+end
 
 # Report transformers whose series resistance is not stated. The OPF and the
-# admittance export read an absent resistance as 0 Ω, so the unit has no copper
-# loss and nothing in the data says that this was intended. An explicit zero is
-# a lossless model and is not reported.
-#
-# A two-bus unit is reported only when it has no resistance field at all: a
-# short-circuit test gives the sum of the two sides, and putting the whole of it
-# on one side is a complete statement (docs/src/spec/transformer.md). An
-# `n_winding` winding has its own `r_winding`, so each one is checked. The
-# regulator subtypes are near-ideal tap changers and are not checked, as for
-# W.DOM.XFMR_LEAKAGE_ABSENT.
+# admittance export read an absent resistance as 0 Ω, so the winding has no
+# copper loss and nothing in the data says that this was intended. An explicit
+# zero is a lossless model and is not reported. The regulator subtypes are
+# near-ideal tap changers and are not checked, as for W.DOM.XFMR_LEAKAGE_ABSENT.
 function _check_transformer_resistance_absent(net, findings, n_checks)
     affected = Dict{String,Any}[]
     xfmr = get(net, "transformer", Dict())
     for subtype in _XFMR_LEAKAGE_SUBTYPES
         sub = get(xfmr, subtype, nothing)
-        sub isa Dict || continue
+        sub isa AbstractDict || continue
         for id in sort!(collect(keys(sub)))
             t = sub[id]
-            t isa Dict || continue
+            t isa AbstractDict || continue
             n_checks[] += 1
-            if subtype == "n_winding"
-                ws = get(t, "windings", nothing)
-                ws isa AbstractVector || continue      # E.COMP.MISSING_REQUIRED
-                absent = Int[k for (k, w) in enumerate(ws)
-                             if w isa AbstractDict && !haskey(w, "r_winding")]
-                isempty(absent) && continue
-                push!(affected, Dict{String,Any}("id" => id, "subtype" => subtype,
-                                                 "windings" => absent))
-            elseif !any(k -> haskey(t, k), _xfmr_r_fields(subtype))
-                push!(affected, Dict{String,Any}("id" => id, "subtype" => subtype))
-            end
+            absent = _xfmr_r_absent(t, subtype)
+            absent === nothing && continue
+            entry = Dict{String,Any}("id" => id, "subtype" => subtype)
+            isempty(absent) || (entry["windings"] = absent)
+            push!(affected, entry)
         end
     end
     isempty(affected) && return

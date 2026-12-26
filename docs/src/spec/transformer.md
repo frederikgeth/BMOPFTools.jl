@@ -154,8 +154,9 @@ the table summarizes what the engine does.
 | Case | Engine behavior | Finding |
 |---|---|---|
 | No leakage reactance field on a two-bus isolating subtype | Read as zero: ideal coupling, as for explicit zero leakage | `W.DOM.XFMR_LEAKAGE_ABSENT` |
-| No series resistance field on a two-bus isolating subtype, or no `r_winding` on an `n_winding` winding | Read as zero: no copper loss, as for an explicit zero | `W.DOM.XFMR_RESISTANCE_ABSENT` |
-| Resistance (or reactance) on one side only of a two-bus subtype | The other side is zero: all of it sits on the stated side | – |
+| No series resistance field on a `single_phase`, `wye_delta` or `delta_wye` unit; an unstated arm resistance on a `center_tap` unit; no `r_winding` on an `n_winding` winding | Read as zero: no copper loss, as for an explicit zero | `W.DOM.XFMR_RESISTANCE_ABSENT` |
+| Resistance (or reactance) on one side only of a `single_phase`, `wye_delta` or `delta_wye` unit | The other side is zero: all of it sits on the stated side | – |
+| Resistance on some arms only of a `center_tap` unit | The other arms are zero, except that leg 2 takes the leg-1 value (see [Center-tap](transformers/center_tap.md)) | `W.DOM.XFMR_RESISTANCE_ABSENT` |
 | Series resistance explicitly zero | Lossless winding, built as given | – |
 | All leakage zero | Ideal coupling: the voltage rows become exact ratios; no admittance is inverted (see [Zero-impedance transformers](#Zero-impedance-(ideal)-transformers)) | `I.DOM.XFMR_IDEAL` |
 | An ideal row implied by other ideal elements or fixed voltages | The OPF build refuses the case | `E.INT.IDEAL_LOOP` |
