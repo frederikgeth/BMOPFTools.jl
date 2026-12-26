@@ -1177,6 +1177,7 @@ source_paths = [
   "src/augmentation/recipe.jl",
   "src/augmentation/thermal.jl",
   "src/augmentation/voltage_bounds.jl",
+  "src/augmentation/conductor_nominals.jl",
   "src/augmentation/manifest.jl",
   "src/network/simplify.jl",
   "docs/src/tutorial_simplify.md",

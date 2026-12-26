@@ -710,39 +710,14 @@ function integrity_check(net::Dict{String,Any},
     # conversion artifact or copy-paste error.
     # Voltage-source buses are excluded: the source pins every declared terminal
     # so unused declarations are harmless there.
-    all_used_terminals = Dict{String, Set{String}}()
-    for t_dict in (branch_terminals,)
-        for (b, ts) in t_dict
-            union!(get!(all_used_terminals, b, Set{String}()), ts)
-        end
-    end
-    for comp_type in ("load", "generator", "shunt", "voltage_source", "ibr", "capacitor")
-        for (_, c) in get(net, comp_type, Dict())
-            c isa Dict || continue
-            b  = get(c, "bus", nothing)
-            tm = get(c, "terminal_map", nothing)
-            b isa AbstractString && tm isa AbstractVector || continue
-            s = get!(all_used_terminals, b, Set{String}())
-            for t in tm; push!(s, string(t)); end
-        end
-    end
-    # A perfectly grounded terminal is pinned to zero volts: it is a declared
-    # reference, not a free voltage variable, whether or not a component uses it.
-    for (bus_id, bus) in buses
-        bus isa Dict || continue
-        pg = get(bus, "perfectly_grounded_terminals", nothing)
-        pg isa AbstractVector || continue
-        s = get!(all_used_terminals, bus_id, Set{String}())
-        for t in pg; push!(s, string(t)); end
-    end
+    connected = _connected_terminals(net)
 
     n_unused_bus_terminals = 0
     for (bus_id, bus) in buses
         bus isa Dict || continue
         bus_id in source_buses && continue
         declared = Set(string.(get(bus, "terminal_names", String[])))
-        used     = get(all_used_terminals, bus_id, Set{String}())
-        unused   = sort(collect(setdiff(declared, used)))
+        unused   = sort([t for t in declared if !((bus_id, t) in connected)])
         isempty(unused) && continue
         n_unused_bus_terminals += 1
         push!(findings, Finding(WARNING, "W.INT.UNUSED_BUS_TERMINAL",
@@ -1294,4 +1269,36 @@ function _check_ibr_priority!(findings::Vector{Finding}, id, inv::Dict, profiles
                          "priority_neutral_per_coil" => neutral,
                          "equivalent_under_reactive" => equivalent)))
     return nothing
+end
+
+# The `(bus, terminal)` pairs that a record of the case connects to, or that are
+# perfectly grounded: such a terminal is pinned to zero volts and is a declared
+# reference, whether or not a component uses it. Nothing fixes the voltage of any
+# other terminal.
+function _connected_terminals(net)
+    out = Set{Tuple{String,String}}()
+    function add!(bus, map)
+        bus isa AbstractString && map isa AbstractVector || return
+        foreach(t -> push!(out, (String(bus), string(t))), map)
+    end
+    ends!(c) = (add!(get(c, "bus_from", nothing), get(c, "terminal_map_from", nothing));
+                add!(get(c, "bus_to", nothing), get(c, "terminal_map_to", nothing)))
+    foreach(family -> foreach(ends!, _records(_table(net, family))), ("line", "switch"))
+    transformers = _table(net, "transformer")
+    for subtype in TRANSFORMER_SUBTYPES, unit in _records(_table(transformers, subtype))
+        if subtype in WINDING_LIST_SUBTYPES
+            windings = get(unit, "windings", nothing)
+            foreach(w -> w isa AbstractDict && add!(get(w, "bus", nothing), get(w, "terminal_map", nothing)),
+                    windings isa AbstractVector ? windings : ())
+        else
+            ends!(unit)
+        end
+    end
+    for family in ("load", "generator", "shunt", "voltage_source", "ibr", "capacitor"), c in _records(_table(net, family))
+        add!(get(c, "bus", nothing), get(c, "terminal_map", nothing))
+    end
+    for (id, bus) in _table(net, "bus")
+        bus isa AbstractDict && add!(string(id), get(bus, "perfectly_grounded_terminals", nothing))
+    end
+    out
 end

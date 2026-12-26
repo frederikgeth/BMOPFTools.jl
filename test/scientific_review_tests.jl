@@ -87,19 +87,30 @@ if Base.get_extension(BMOPFTools, :BMOPFOpfExt) !== nothing
 end
 
 @testset "Scientific review — voltage augmentation domain" begin
+    # Bus b, fed from a source on bus s, which declares `source_angles`.
+    function two_phase_net(terms; source_angles=nothing, kw...)
+        source = Dict{String,Any}("bus"=>"s", "terminal_map"=>["a","b"], "v_magnitude"=>[120.0,120.0])
+        source_angles === nothing || (source["v_angle"] = source_angles)
+        Dict{String,Any}("voltage_source"=>Dict{String,Any}("vs"=>source),
+            "bus"=>Dict{String,Any}("s"=>Dict{String,Any}("terminal_names"=>["a","b","n"]),
+                "b"=>Dict{String,Any}("terminal_names"=>terms, (string(k)=>v for (k,v) in kw)...)),
+            "line"=>Dict{String,Any}("l"=>Dict{String,Any}("bus_from"=>"s","bus_to"=>"b","length"=>1.0,
+                "terminal_map_from"=>["a","b","n"],"terminal_map_to"=>["a","b","n"])))
+    end
+    levels = Dict("s"=>120.0, "b"=>120.0)
     for (terms, angles, expected) in ((["a","b","n"], [0.0,π], 240.0),
-                                     (["a","b","n"], [0.0,-2π/3], 120sqrt(3)))
-        net = Dict{String,Any}("bus"=>Dict("b"=>Dict{String,Any}("terminal_names"=>terms,"va_nom"=>angles)))
+                                     (["a","b","n"], [0.0,-2π/3], 120sqrt(3))),
+        net in (two_phase_net(terms; va_nom=angles), two_phase_net(terms; source_angles=angles))
         entries = BMOPFTools.TransformEntry[]
-        BMOPFTools._apply_voltage_bounds!(net, entries, AugmentationRecipe(), Dict("b"=>120.0))
+        BMOPFTools._apply_voltage_bounds!(net, entries, AugmentationRecipe(), levels)
         @test only(net["bus"]["b"]["vpp_min"]) ≈ 0.9expected rtol=1e-10
         @test only(net["bus"]["b"]["vpp_max"]) ≈ 1.1expected rtol=1e-10
         @test !haskey(net["bus"]["b"], "vneg_max")
         @test !haskey(net["bus"]["b"], "vuf_max")
     end
-    unknown = Dict{String,Any}("bus"=>Dict("b"=>Dict{String,Any}("terminal_names"=>["a","b","n"])))
+    unknown = two_phase_net(["a","b","n"])
     entries = BMOPFTools.TransformEntry[]
-    BMOPFTools._apply_voltage_bounds!(unknown, entries, AugmentationRecipe(), Dict("b"=>120.0))
+    BMOPFTools._apply_voltage_bounds!(unknown, entries, AugmentationRecipe(), levels)
     @test !haskey(unknown["bus"]["b"], "vpp_max")
     @test any(e -> e.rule == "pair_voltage_reference_unknown", entries)
     # Reuse the OpenDSS center-tap fixture; the transformer topology supplies the reference.

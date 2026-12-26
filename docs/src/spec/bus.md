@@ -88,7 +88,7 @@ window adds the half-plane guard $c\ge 0$ to exclude the antipodal solution.
 | `v_min`/`v_max` of the wrong length, or a scalar | The OPF build refuses the bus | `W.INT.DIM_MISMATCH` | `device_indexing_tests.jl` |
 | Bound on a perfectly grounded phase | That entry is skipped; the other entries keep their positions | – | `opf_tests.jl` |
 | `perfectly_grounded_terminals` lists a terminal not in `terminal_names` | Refused by validation | `E.INT.UNKNOWN_TERMINAL` | `terminal_usage_tests.jl` |
-| Terminal that nothing connects to | Still has voltage variables; its KCL row is empty | `W.INT.UNUSED_BUS_TERMINAL` | `runtests.jl` |
+| Terminal that nothing connects to | Still has voltage variables; its KCL row is empty. Its entries in `v_*` and `vpn_*`, and in `vpp_*` for every pair with it, are skipped, because nothing fixes its voltage, unless the bus has a sequence, unbalance or angle limit | `W.INT.UNUSED_BUS_TERMINAL` | `runtests.jl`, `voltage_bound_feasibility_tests.jl` |
 | Sequence or `vuf_max` limit on a bus without three phases | Not stamped | `W.DOM.BUS_LIMIT_NOT_APPLICABLE` | `opf_review_regression_tests.jl` |
 | Phase-to-neutral limit on a bus without a neutral | Not stamped | `W.DOM.BUS_LIMIT_NOT_APPLICABLE` | `opf_review_regression_tests.jl` |
 | Only one of `va_diff_min`, `va_diff_max`, or a bound outside $(-\pi/2, \pi/2)$ | The OPF build refuses the bus | `W.PROV.INAPPLICABLE_VOLTAGE_BOUNDS` for a bound outside the range | `opf_engine_review_tests.jl` |

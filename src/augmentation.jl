@@ -1,5 +1,6 @@
 include("augmentation/recipe.jl")
 include("augmentation/manifest.jl")
+include("augmentation/conductor_nominals.jl")
 include("augmentation/voltage_bounds.jl")
 include("augmentation/type_library.jl")
 include("augmentation/thermal.jl")
