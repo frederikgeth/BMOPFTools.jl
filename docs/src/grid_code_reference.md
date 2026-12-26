@@ -74,7 +74,11 @@ the preset as the rule of each bound, for example `grid_code:AS_IEC_60038_2022`.
 The `[augment.smart_ibr.regions]` defaults in `config/default.toml` hold the
 same values as the `AS4777.2_*` presets (`config_region` names the entry); a
 test fails if the two copies differ. Pass 5 of [`augment_case`](@ref) reads
-the configuration, so a study can still change a region's curve there.
+the configuration, so a study can still change a region's curve there. The
+settings are volts on a 230 V phase-to-neutral supply (`v_nominal_V`); Pass 5 does
+not install them on [another voltage](@ref "Pass 5 — Smart-IBR Volt-var/Volt-watt defaults (optional)").
+Australia A is read from a utility's statement of the standard, and the other
+three regions are labeled assumptions.
 IEEE 1547 categories are not in the catalog.
 
 ```@docs

@@ -147,7 +147,7 @@ check a control profile and the controlled operating point are:
 | `E.INT.VOLT_WATT_BASE_MISSING`, `E.INT.VOLT_WATT_BASE_NEGATIVE` | E | The base `p_ref` selects is absent or negative on a device |
 | `W.INT.VOLT_VAR_QLIMITS`, `W.INT.VOLT_WATT_PLIMITS` | W | Curve limits out of order or range |
 | `W.DOM.VOLT_VAR_EXCEEDS_CAPABILITY` | W | The Volt-VAr law asks for more than the coil can give in the voltage window |
-| `W.DOM.DROOP_BREAKPOINT_OUTSIDE_BAND` | W | Every breakpoint lies on one side of the bus voltage band |
+| `W.DOM.DROOP_BREAKPOINT_OUTSIDE_BAND` | W | Every breakpoint lies on one side of the band of the voltage the curve reads, or of its nominal value where the bus declares no limits |
 | `E.SOL.IBR_PF_DEVIATION` | E | Solved point off the constant-power-factor line |
 | `I.SOL.CONTROLLER_COMPLIANCE` | I | Volt-Watt cap compliance of the solved point |
 | `W.SOL.VOLT_VAR_PRIORITY_NOT_APPLIED`, `I.SOL.VOLT_VAR_ACTIVE_CURTAILMENT`, `I.SOL.IBR_BELOW_AUTONOMOUS` | W, I | Active power of a Volt-VAr coil against reactive power priority |

@@ -6,7 +6,8 @@ const VVB_PF_RULE = "EN50549-1:2019_cos_phi_0.9_ibr_default"
 
 # A PV unit at a source bus that holds the coil voltage at `v` volts, with a
 # blank Volt-var object for the smart-IBR pass to fill. `fields` overrides the
-# IBR's fields; a `nothing` value removes the field.
+# IBR's fields; a `nothing` value removes the field. `v` is an operating voltage
+# anywhere on the curve, so the bus declares the 230 V nominal the presets are for.
 function _vvb_net(; v=230.0, profile=Dict{String,Any}("volt_var" => Dict{String,Any}()), fields...)
     ibr = Dict{String,Any}("bus" => "b", "terminal_map" => ["a", "n"],
         "topology" => "SINGLE_PHASE", "prime_mover" => "PV", "s_max" => [VVB_S],
@@ -16,7 +17,7 @@ function _vvb_net(; v=230.0, profile=Dict{String,Any}("volt_var" => Dict{String,
     end
     Dict{String,Any}(
         "bus" => Dict{String,Any}("b" => Dict{String,Any}("terminal_names" => ["a", "n"],
-            "perfectly_grounded_terminals" => ["n"])),
+            "perfectly_grounded_terminals" => ["n"], "v_declared" => 230.0)),
         "voltage_source" => Dict{String,Any}("s" => Dict{String,Any}("bus" => "b",
             "terminal_map" => ["a"], "v_magnitude" => [v], "v_angle" => [0.0], "cost" => [1.0])),
         "control_profile" => Dict{String,Any}("cp" => deepcopy(profile)),

@@ -3,7 +3,7 @@
 
 Writes ``docs/src/assets/droop_window/*.svg``:
 
-* ``pruned_knots.svg``: the AS/NZS 4777.2 volt-var curve and the statutory
+* ``pruned_knots.svg``: the AS/NZS 4777.2 volt-var curve and the 216-253 V
   phase-to-neutral window. The two knots inside the window remain; the two
   outside it are pruned, because on the window the curve equals the straight
   extension of its neighboring segment.
@@ -49,7 +49,7 @@ VV_U = [207.0, 220.0, 240.0, 258.0]
 VV_Q = [0.44, 0.0, 0.0, -0.60]
 VW_U = [253.0, 260.0]
 VW_P = [1.0, 0.2]
-# Statutory phase-to-neutral window, 230 V +10 % / -6 %.
+# AS 61000.3.100 percentile limits, phase to neutral: 230 V +10 % / -6 %.
 LO, HI = 216.2, 253.0
 RED = "#cf222e"
 SHADE = "#eef2f6"
@@ -102,7 +102,7 @@ def dot(s, ax, x, y, filled, color=INK):
 
 
 def pruned_knots() -> Svg:
-    s = Svg(800, 420, "Knots of the volt-var curve on the statutory window",
+    s = Svg(800, 420, "Knots of the volt-var curve on the 216 to 253 volt window",
             "The AS/NZS volt-var curve from 200 to 265 volts with the window "
             "216.2 to 253 volts shaded. The knots at 220 and 240 volts lie inside "
             "the window and are drawn as filled dots. The knots at 207 and 258 "
@@ -175,12 +175,12 @@ def volt_watt_hypograph() -> Svg:
             "ends at 265 volts and includes the 260 volt knot where the cap "
             "flattens again. A red chord joins two points of the region at 258 "
             "and 265 volts and passes above the cap near 260 volts, so the region "
-            "is not convex. A dotted green line marks the 253 volt statutory "
+            "is not convex. A dotted green line marks the 253 volt supply "
             "limit.")
     hypograph_panel(s, 80, 241.0, 258.0, "window to 258 V: convex", None)
     hypograph_panel(s, 430, 241.0, 265.0, "window to 265 V: not convex", (258.0, 265.0))
     s.text(80, 360, "filled dot: knot inside the window; hollow: outside. "
-           "Dotted green: 253 V statutory limit.", size=12)
+           "Dotted green: 253 V supply limit.", size=12)
     s.text(80, 380, "A cap y ≤ f(U) is convex where f is concave: the 253 V corner "
            "is harmless, the 260 V corner is not.", size=12)
     return s
@@ -196,7 +196,7 @@ def var_priority_capability() -> Svg:
             "capability under reactive priority. Three red points are the "
             "expected values of the AS/NZS 4777.2:2020 combined test: 90 percent "
             "at 207 volts, 84 percent at 254.4 volts and 43 percent at 258 volts; "
-            "all lie on the black curve. On the shaded statutory window the black "
+            "all lie on the black curve. On the shaded 216 to 253 volt window the black "
             "curve is concave.")
     ax = Axes(s, 92, 30, 470, 320, (200.0, 265.0), (0.0, 1.1))
     window_band(s, ax, LO, HI, "window")

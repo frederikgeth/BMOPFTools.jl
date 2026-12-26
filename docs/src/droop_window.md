@@ -31,17 +31,26 @@ using BMOPFTools
 # AS/NZS 4777.2:2020 Australia A, as fractions of the apparent-power rating.
 VV_U = [207.0, 220.0, 240.0, 258.0]; VV_Q = [0.44, 0.0, 0.0, -0.60]
 VW_U = [253.0, 260.0];               VW_P = [1.0, 0.2]
-# Statutory phase-to-neutral window in Australia: 230 V +10 % / -6 %.
+# Percentile limits of AS 61000.3.100, phase to neutral: 230 V +10 % / -6 %.
 LO, HI = 216.2, 253.0
 f(xs, ys, u) = piecewise_linear_value(u, xs, ys)   # the exact clamped curve
 ```
 
 ## What the window removes
 
-For the AS/NZS 4777.2 Australia A curves on the statutory window, the table
-counts the knots that still bend each law, and the complementarity pairs an
-exact encoding needs for them (one per knot that needs an encoding; a concave
-volt-watt knot is a linear row and needs none). The left column keeps every
+The examples use a window of 230 V +10 %/−6 %, phase to neutral. Its ends are the
+AS 61000.3.100 limits of the [grid-code presets](@ref grid-code-reference): 216 V
+for the 1st percentile of measured voltages and 253 V for the 99th. The standard
+therefore lets a small share of measurements lie outside; holding every voltage
+inside the window is a study choice and stricter. AS IEC 60038:2022 is reported to
+have a lower minimum, 207 V (±10 %). Both ranges are taken from
+[Elphick et al.](https://www.mdpi.com/1996-1073/17/22/5590), not checked against
+the standards themselves. The page calls the first the 216–253 V window.
+
+For the AS/NZS 4777.2 Australia A curves on it, the table counts the knots that
+still bend each law, and the complementarity pairs an exact encoding needs for
+them (one per knot that needs an encoding; a concave volt-watt knot is a linear
+row and needs none). The left column keeps every
 knot; the right column is [`droop_window_restriction`](@ref) on the exact
 window 216.2–253 V with margin zero.
 
@@ -110,9 +119,9 @@ U - \bar u, & \bar u \le U_\ell,
 
 So the curve on the window equals the straight extension of its neighboring
 segment, and that knot can be dropped without changing the law. The
-statutory window keeps two of the four volt-var knots:
+216–253 V window keeps two of the four volt-var knots:
 
-![The volt-var curve with the statutory window; two knots inside, two outside](assets/droop_window/pruned_knots.svg)
+![The volt-var curve with the 216–253 V window; two knots inside, two outside](assets/droop_window/pruned_knots.svg)
 
 [`droop_window_restriction`](@ref) makes the same classification from the
 data:
@@ -155,17 +164,17 @@ inside, a chord between two feasible points leaves the region:
 ```@example window
 two_rows = droop_window_restriction(VW_U, VW_P, LO, 258.0; law=:cap)
 dented = droop_window_restriction(VW_U, VW_P, LO, 265.0; law=:cap)
-statutory = droop_window_restriction(VW_U, VW_P, LO, HI; law=:cap)
+supply = droop_window_restriction(VW_U, VW_P, LO, HI; law=:cap)
 @assert two_rows.class === :convex && length(two_rows.pieces.upper) == 2
 @assert dented.class === :nonconvex
-@assert statutory.class === :affine && statutory.pieces.upper == [(0.0, 1.0)]
+@assert supply.class === :affine && supply.pieces.upper == [(0.0, 1.0)]
 (window_258 = (two_rows.class, two_rows.pieces.upper),
  window_265 = dented.class,
- statutory = (statutory.class, statutory.pieces.upper))
+ window_253 = (supply.class, supply.pieces.upper))
 ```
 
 Each piece `(a, b)` is the inequality ``P / \text{rating} \le a\,U + b``. On
-the statutory window both volt-watt knots sit at or above 253 V, so the cap is
+the 216–253 V window both volt-watt knots sit at or above 253 V, so the cap is
 the single row ``P \le`` rating: on this window the volt-watt law adds
 nothing to the rating. A feeder whose limit is set higher, or whose window is
 read from a different quantity, can still reach the 253 V knot; it then
@@ -175,7 +184,7 @@ needs smoothing.
 The same reasoning applies to a floor. AS/NZS 4777.2:2020 limits *charging*
 to 20 % of the charging rating at 207 V, rising to 100 % at 215 V. Written as
 ``P \ge -g(U)`` on the charging rating, both knots lie below 216.2 V, so on
-the statutory window the limit is the constant floor ``P \ge -1``:
+the 216–253 V window the limit is the constant floor ``P \ge -1``:
 
 ```@example window
 charging = droop_window_restriction([207.0, 215.0], [-0.2, -1.0], LO, HI; law=:floor)
@@ -212,7 +221,7 @@ is at the nearest point, ``\lvert z\rvert = d``. The swish error
 ``\lvert z\rvert = 1.2785\,\varepsilon``, so a window that reaches that
 distance sees the peak ([§2.1 of the encodings note](relu_softplus_encoding.md)).
 
-The 258 V knot lies 5 V above the statutory window. A cubic spline with
+The 258 V knot lies 5 V above the 216–253 V window. A cubic spline with
 ``\varepsilon = 1`` V has ``\Delta = 4.16`` V, so its band around 258 V ends
 at 253.84 V, above the window, and the knot can go. With
 ``\varepsilon = 1.5`` V, ``\Delta = 6.24`` V and the band reaches 251.76 V,
@@ -288,8 +297,8 @@ which enforces no voltage limits. A coefficient provider that returns
 numbers is honored: the knots it returns are the curve that is classified,
 written and reported.
 
-The feeder below has four PV units with the Australia A curves and statutory
-phase-to-neutral limits. Building it without an optimizer counts the
+The feeder below has four PV units with the Australia A curves and the
+216.2–253 V phase-to-neutral limits. Building it without an optimizer counts the
 complementarity pairs without solving:
 
 ```@example window
@@ -343,7 +352,7 @@ full, pruned = smoothing(false), smoothing(true)
 ```
 
 On the 150 ENWL low-voltage snapshots of the volt-var/volt-watt benchmark,
-given the statutory 216.2–253 V limits, pruning cuts the complementarity pairs
+given 216.2–253 V limits, pruning cuts the complementarity pairs
 from 5 to 2 per unit (1510 to 604 on the 538-bus feeder) and leaves Ipopt's
 smooth-encoding solves unchanged: per feeder and encoding, the geometric-mean
 solve-time ratio was 0.96–1.06 and the iteration ratio 0.97–1.04, with the
@@ -435,7 +444,7 @@ convex set in ``(U, P)``:
 - The corners where the slope of ``h`` increases are at 207 V (the lower
   volt-var knot) and at 260 V (the convex volt-watt knot). The square-root
   term has a third at 258 V, where the volt-watt cap is already lower. All lie
-  outside the statutory window.
+  outside the 216–253 V window.
 - A minimum of concave functions is concave.
 
 A current limit adds the term ``\sqrt{U^2 i_\text{max}^2 - b_Q^2 f_{VV}(U)^2}``.

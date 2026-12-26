@@ -16,6 +16,7 @@
 #     statistic           what the low-voltage limit applies to;
 #     mv_statistic        what the medium-voltage limit applies to, where stated.
 #   inverter_settings (phase-to-neutral volts; fractions of rated apparent power):
+#     v_nominal_V             the nominal voltage of the supply the settings are for;
 #     volt_var_breakpoints_V  [V1, V2, V3, V4];
 #     volt_var_q_limits       [at V4 (absorbing, ≤ 0), at V1 (supplying, ≥ 0)];
 #     volt_watt_breakpoints_V [V where output starts to fall, V where it reaches its minimum];
@@ -61,6 +62,10 @@ basis = "Carried from the package's earlier configuration. No source read prints
 [assumptions.as4777_regions_c_nz]
 statement = "The AS/NZS 4777.2:2020 Australia C and New Zealand default settings are those in config/default.toml [augment.smart_ibr.regions]."
 basis = "Carried from the package's earlier configuration, which marked them 'verify'. No source read for this catalog prints them; the standard itself is sold by Standards Australia and Standards New Zealand."
+
+[assumptions.as4777_nominal_voltage]
+statement = "The AS/NZS 4777.2:2020 default settings of Australia B, Australia C and New Zealand are for a supply of 230 V nominal, phase to neutral."
+basis = "The settings themselves are labeled assumptions. 230 V is the nominal voltage of low-voltage supply in Australia (source elphick_2024_supply_voltage); no source read for this catalog states it for New Zealand."
 
 [corroboration.powerlogic_lv_range]
 citation = "PowerLogic, 'LV Voltage Range and Implications' (article): the supply range in Australia was +10 %/−6 % about 230 V from 2000 to 2022 and is ±10 % since AS IEC 60038 was updated in 2022; AS 61000.3.100 has not been updated since"
@@ -170,41 +175,45 @@ id = "AS4777.2_AUS_A"
 series = "AS-NZS-4777.2-AU"
 kind = "inverter_settings"
 config_region = "Aus_A"
+v_nominal_V = 230.0
 volt_var_breakpoints_V = [207.0, 220.0, 240.0, 258.0]
 volt_var_q_limits = [-0.60, 0.44]
 volt_watt_breakpoints_V = [253.0, 260.0]
 volt_watt_p_limits = [0.20, 1.00]
-provenance = { volt_var_breakpoints_V = "source:jemena_ies_settings_2021", volt_var_q_limits = "source:jemena_ies_settings_2021", volt_watt_breakpoints_V = "source:jemena_ies_settings_2021", volt_watt_p_limits = "source:jemena_ies_settings_2021" }
+provenance = { v_nominal_V = "source:elphick_2024_supply_voltage", volt_var_breakpoints_V = "source:jemena_ies_settings_2021", volt_var_q_limits = "source:jemena_ies_settings_2021", volt_watt_breakpoints_V = "source:jemena_ies_settings_2021", volt_watt_p_limits = "source:jemena_ies_settings_2021" }
 
 [[preset]]
 id = "AS4777.2_AUS_B"
 series = "AS-NZS-4777.2-AU"
 kind = "inverter_settings"
 config_region = "Aus_B"
+v_nominal_V = 230.0
 volt_var_breakpoints_V = [205.0, 220.0, 235.0, 255.0]
 volt_var_q_limits = [-0.40, 0.30]
 volt_watt_breakpoints_V = [250.0, 260.0]
 volt_watt_p_limits = [0.20, 1.00]
-provenance = { volt_var_breakpoints_V = "assumption:as4777_region_b", volt_var_q_limits = "assumption:as4777_region_b", volt_watt_breakpoints_V = "assumption:as4777_region_b", volt_watt_p_limits = "assumption:as4777_region_b" }
+provenance = { v_nominal_V = "assumption:as4777_nominal_voltage", volt_var_breakpoints_V = "assumption:as4777_region_b", volt_var_q_limits = "assumption:as4777_region_b", volt_watt_breakpoints_V = "assumption:as4777_region_b", volt_watt_p_limits = "assumption:as4777_region_b" }
 
 [[preset]]
 id = "AS4777.2_AUS_C"
 series = "AS-NZS-4777.2-AU"
 kind = "inverter_settings"
 config_region = "Aus_C"
+v_nominal_V = 230.0
 volt_var_breakpoints_V = [215.0, 230.0, 240.0, 255.0]
 volt_var_q_limits = [-0.60, 0.44]
 volt_watt_breakpoints_V = [253.0, 260.0]
 volt_watt_p_limits = [0.20, 1.00]
-provenance = { volt_var_breakpoints_V = "assumption:as4777_regions_c_nz", volt_var_q_limits = "assumption:as4777_regions_c_nz", volt_watt_breakpoints_V = "assumption:as4777_regions_c_nz", volt_watt_p_limits = "assumption:as4777_regions_c_nz" }
+provenance = { v_nominal_V = "assumption:as4777_nominal_voltage", volt_var_breakpoints_V = "assumption:as4777_regions_c_nz", volt_var_q_limits = "assumption:as4777_regions_c_nz", volt_watt_breakpoints_V = "assumption:as4777_regions_c_nz", volt_watt_p_limits = "assumption:as4777_regions_c_nz" }
 
 [[preset]]
 id = "AS4777.2_NZ"
 series = "AS-NZS-4777.2-NZ"
 kind = "inverter_settings"
 config_region = "NZ"
+v_nominal_V = 230.0
 volt_var_breakpoints_V = [207.0, 220.0, 235.0, 244.0]
 volt_var_q_limits = [-0.60, 0.60]
 volt_watt_breakpoints_V = [242.0, 250.0]
 volt_watt_p_limits = [0.20, 1.00]
-provenance = { volt_var_breakpoints_V = "assumption:as4777_regions_c_nz", volt_var_q_limits = "assumption:as4777_regions_c_nz", volt_watt_breakpoints_V = "assumption:as4777_regions_c_nz", volt_watt_p_limits = "assumption:as4777_regions_c_nz" }
+provenance = { v_nominal_V = "assumption:as4777_nominal_voltage", volt_var_breakpoints_V = "assumption:as4777_regions_c_nz", volt_var_q_limits = "assumption:as4777_regions_c_nz", volt_watt_breakpoints_V = "assumption:as4777_regions_c_nz", volt_watt_p_limits = "assumption:as4777_regions_c_nz" }
