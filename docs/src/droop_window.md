@@ -31,17 +31,21 @@ using BMOPFTools
 # AS/NZS 4777.2:2020 Australia A, as fractions of the apparent-power rating.
 VV_U = [207.0, 220.0, 240.0, 258.0]; VV_Q = [0.44, 0.0, 0.0, -0.60]
 VW_U = [253.0, 260.0];               VW_P = [1.0, 0.2]
-# Supply range of AS 61000.3.100, phase to neutral: 230 V +10 % / -6 %.
+# Percentile limits of AS 61000.3.100, phase to neutral: 230 V +10 % / -6 %.
 LO, HI = 216.2, 253.0
 f(xs, ys, u) = piecewise_linear_value(u, xs, ys)   # the exact clamped curve
 ```
 
 ## What the window removes
 
-The examples use a supply range of 230 V +10 %/−6 %, phase to neutral: the
-AS 61000.3.100 limits of the [grid-code presets](@ref grid-code-reference). It is
-a study choice, and AS IEC 60038:2022 gives a lower minimum of 207 V. The page
-calls it the 216–253 V window. For the AS/NZS 4777.2 Australia A curves on it,
+The examples use a window of 230 V +10 %/−6 %, phase to neutral. Its ends are the
+AS 61000.3.100 limits of the [grid-code presets](@ref grid-code-reference): 216 V
+for the 1st percentile of measured voltages and 253 V for the 99th. The standard
+therefore lets a small share of measurements lie outside; holding every voltage
+inside the window is a study choice and stricter. AS IEC 60038:2022 is reported to
+have a lower minimum, 207 V (±10 %). Both ranges are taken from
+[Elphick et al.](https://www.mdpi.com/1996-1073/17/22/5590), not checked against
+the standards themselves. The page calls the first the 216–253 V window. For the AS/NZS 4777.2 Australia A curves on it,
 the table counts the knots that still bend each law, and the complementarity pairs an
 exact encoding needs for them (one per knot that needs an encoding; a concave
 volt-watt knot is a linear row and needs none). The left column keeps every

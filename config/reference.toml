@@ -991,7 +991,7 @@ used_by = ["augment_case"]
 ["augment.smart_ibr.other_voltage"]
 effect = "What to do with a profile whose units read another nominal voltage than the region's `v_nominal`: `\"refuse\"` leaves the law blank and raises the Finding; `\"scale\"` scales the breakpoints by the ratio of the two voltages, with confidence `:heuristic`. An unknown voltage is refused either way."
 unit = ""
-findings = ["W.IBR.PRESET_VOLTAGE_MISMATCH", "W.IBR.PRESET_VOLTAGE_UNKNOWN"]
+findings = ["I.IBR.PRESET_SCALED", "W.IBR.PRESET_VOLTAGE_MISMATCH", "W.IBR.PRESET_VOLTAGE_UNKNOWN"]
 used_by = ["augment_case"]
 
 ["augment.smart_ibr.regions"]

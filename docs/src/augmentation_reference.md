@@ -529,7 +529,8 @@ refused even at 240 V, because the preset's settings are for a phase-to-neutral
 voltage. The Findings are in the manifest's
 `edit_findings`. The OPF refuses a blank law, so a refused curve cannot be missed.
 IBRs that share a profile share the outcome: one unit on another voltage is enough
-to refuse it, so give such units their own profile.
+to refuse it. The Finding names the units that do not fit: give them their own
+profile.
 
 A law that states its own `breakpoints` is the case's data: it is kept, never
 compared, and its other fields are filled as before.
@@ -548,7 +549,8 @@ The breakpoints are then multiplied by the ratio of the voltage the units read t
 `v_nominal`: Australia A on a 120 V leg gets 108, 114.8, 125.2 and 134.6 V. This
 is a study assumption and not a setting of the standard. The manifest records
 rule `AS_NZS_4777.2:2020_<region>_<law>_default_scaled` with confidence
-`:heuristic`, and the factor is in the note. All units under the profile must read
+`:heuristic`, and `I.IBR.PRESET_SCALED` in `edit_findings` gives the voltage the
+curve was scaled to, the factor and the breakpoints. All units under the profile must read
 one voltage, and an undecided voltage is still refused.
 
 ### Pass 6 — DC network defaults

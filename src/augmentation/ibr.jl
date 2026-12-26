@@ -391,7 +391,8 @@ end
 # voltage, within `_PRESET_NOMINAL_RTOL`. Anywhere else the law is left as the
 # case has it and a Finding says why: on another voltage the curve would hold the
 # unit at one end. With `other_voltage = "scale"` a known voltage scales the
-# breakpoints instead, recorded as a study assumption. A law that states its own
+# breakpoints instead, recorded as a study assumption and reported with the voltage
+# used, which holds the source set-point where no nominal is declared. A law that states its own
 # breakpoints takes no voltage from the preset and is not checked.
 
 # How far the nominal voltage a unit reads may be from the preset's. A 230 V
@@ -399,6 +400,9 @@ end
 # phase, 8.7 % above). The high leg of a 120/240 V delta (207.8 V, 9.6 % below) and
 # 254 V (10.4 % above) are other systems.
 const _PRESET_NOMINAL_RTOL = 0.09
+# Rounding of a computed voltage (230 × 1.09 is 250.70000000000002) must not decide
+# at the edge of that window. Far below any difference between two ratings.
+const _PRESET_NOMINAL_SLACK = 1e-9
 # One profile holds one curve, so scaling needs one voltage. Levels reached through
 # different transformers of one rating differ by rounding of their ratios.
 const _PRESET_COMMON_VOLTAGE_RTOL = 1e-3
@@ -443,6 +447,7 @@ function _apply_smart_ibr_augmentation!(net′::Dict{String,Any},
                 factor = fit.factor
                 if fit.scaled
                     confidence, suffix = :heuristic, "_scaled"
+                    push!(findings, _preset_scaled(fit, cp_id, law, region, rlaw["breakpoints"]))
                     basis = "; breakpoints scaled by $(round(factor; sigdigits=6)) from the " *
                             "preset's $(fit.detail["v_preset"]) V to the $(fit.voltage) V the units read"
                 end
@@ -474,11 +479,12 @@ function _preset_voltage_fit(voltages, cp_id, law, sub, rlaw, v_preset, other_vo
     v_preset isa Real && !(v_preset isa Bool) && isfinite(v_preset) && v_preset > 0 ||
         return undecided("no_preset_nominal")
     preset_between = startswith(uppercase(string(preset_reference)), "PP")
+    detail["preset_between_phases"] = preset_between
     units = Dict(string(id) => inv for (id, inv) in _table(voltages.context.net, "ibr")
                  if inv isa AbstractDict && get(inv, "control_profile", nothing) == cp_id)
     isempty(units) && return undecided("no_unit")
 
-    fits, volts = true, Float64[]
+    volts = Float64[]
     for id in sort!(collect(keys(units)))
         read = _ibr_monitored_nominals(voltages, units[id], reference)
         detail["units"][id] = read.volts === nothing ?
@@ -486,12 +492,15 @@ function _preset_voltage_fit(voltages, cp_id, law, sub, rlaw, v_preset, other_vo
             Dict{String,Any}("v_nominal" => read.volts, "between_phases" => read.between_phases)
         read.volts === nothing && continue
         append!(volts, read.volts)
-        fits &= read.between_phases == preset_between &&
-                all(v -> abs(v / v_preset - 1) <= _PRESET_NOMINAL_RTOL, read.volts)
+        # Why a unit does not fit: the voltage, the connection, or both.
+        detail["units"][id]["mismatch"] = String[
+            (all(v -> abs(v / v_preset - 1) <= _PRESET_NOMINAL_RTOL + _PRESET_NOMINAL_SLACK,
+                 read.volts) ? () : ("voltage",))...,
+            (read.between_phases == preset_between ? () : ("connection",))...]
     end
     unknown = [r["reason"] for r in values(detail["units"]) if haskey(r, "reason")]
     isempty(unknown) || return undecided(join(sort!(unique(unknown)), ", "))
-    fits && return result(nothing)
+    all(r -> isempty(r["mismatch"]), values(detail["units"])) && return result(nothing)
     lo, hi = extrema(volts)
     one_voltage = hi - lo <= _PRESET_COMMON_VOLTAGE_RTOL * hi
     detail["one_voltage"] = one_voltage
@@ -500,24 +509,49 @@ function _preset_voltage_fit(voltages, cp_id, law, sub, rlaw, v_preset, other_vo
     result(nothing; scaled=true, factor=voltage / v_preset, voltage=round(voltage; digits=2))
 end
 
-function _preset_refusal(fit, cp_id, law, region)
-    d = fit.detail
-    shown = map(sort!(collect(d["units"]); by=first)) do (id, r)
+# "'pv' (400.0 V between phases)", at most five of them.
+function _preset_unit_list(units)
+    shown = map(sort!(collect(units); by=first)) do (id, r)
         haskey(r, "reason") ? "'$id' ($(r["reason"]))" :
             "'$id' ($(join(unique(round.(r["v_nominal"]; digits=1)), "/")) V " *
-            (r["between_phases"] ? "between phases)" : "phase to return)")
+            (r["between_phases"] ? "between phases" : "phase to return") *
+            (get(r, "mismatch", nothing) == ["connection"] ?
+                "; the voltage fits, the connection does not" : "") * ")"
     end
     length(shown) > 5 && (shown = [shown[1:5]; "$(length(shown) - 5) more"])
-    where_ = isempty(shown) ? "" : " Units: " * join(shown, ", ") * "."
+    join(shown, ", ")
+end
+
+function _preset_refusal(fit, cp_id, law, region)
+    d = fit.detail
+    head = "Control profile '$cp_id': the $law curve of region $region was not installed"
     message = if fit.code == "W.IBR.PRESET_VOLTAGE_UNKNOWN"
-        "Control profile '$cp_id': the $law curve of region $region was not installed, " *
-        "because " * (d["reason"] == "no_unit" ? "no IBR uses the profile" :
+        unread = filter(u -> haskey(u.second, "reason"), d["units"])
+        head * ", because " * (d["reason"] == "no_unit" ? "no IBR uses the profile" :
             d["reason"] == "no_preset_nominal" ? "the region states no v_nominal" :
-            "the nominal voltage the units read is not known") * ".$where_"
+            "the nominal voltage of a unit is not known") * "." *
+            (isempty(unread) ? "" : " Units: $(_preset_unit_list(unread)).")
     else
-        "Control profile '$cp_id': the $law curve of region $region was not installed. " *
-        "Its breakpoints are volts on a $(d["v_preset"]) V nominal " *
-        "($(d["voltage_reference"]) in the profile), and the units read another voltage.$where_"
+        # Only the units that keep the curve out are named; the rest are counted.
+        other = filter(u -> !isempty(u.second["mismatch"]), d["units"])
+        n_fit = length(d["units"]) - length(other)
+        head * ". Its breakpoints are volts on a $(d["v_preset"]) V nominal " *
+            (d["preset_between_phases"] ? "between phases" : "phase to return") *
+            ", and these units read another voltage: $(_preset_unit_list(other))." *
+            (n_fit == 0 ? "" : " The curve fits the other $n_fit: give the units " *
+                "named here a control profile of their own.")
     end
     Finding(WARNING, fit.code, :augmentation, :control_profile, cp_id, message, d)
+end
+
+# A scaled curve takes its volts from the case, so say which voltage that was.
+function _preset_scaled(fit, cp_id, law, region, published)
+    d = merge(fit.detail, Dict{String,Any}("v_scaled_to" => fit.voltage, "factor" => fit.factor,
+        "breakpoints" => fit.factor .* Float64.(published)))
+    Finding(INFO, "I.IBR.PRESET_SCALED", :augmentation, :control_profile, cp_id,
+        "Control profile '$cp_id': the $law curve of region $region was scaled from " *
+        "$(d["v_preset"]) V to $(fit.voltage) V, with breakpoints at " *
+        "$(join(round.(d["breakpoints"]; digits=1), ", ")) V. That voltage is the one " *
+        "the units read in this case; if it includes a source set-point above or below " *
+        "nominal, declare the nominal voltage in the bus's v_declared.", d)
 end

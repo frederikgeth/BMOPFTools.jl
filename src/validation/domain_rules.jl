@@ -469,6 +469,10 @@ end
 # before it reads as a curve of another voltage. 253 V on a 230 V supply is at the
 # common +10 % limit and within this of a limit of +0 %.
 const _VOLT_WATT_ABOVE_LIMIT = 0.10
+# The upper limit assumed for a bus that declares none, as a fraction above its
+# nominal voltage. Without it, 253 V would be flagged on the 220 V service on which
+# the smart-IBR pass installs it.
+const _VOLT_WATT_ASSUMED_LIMIT = 0.10
 
 # Warn when every breakpoint of a Volt-var/Volt-watt curve lies on one side of the
 # voltage band of the IBR's bus: the droop is then saturated over the whole band.
@@ -516,8 +520,9 @@ function _check_droop_breakpoint_band(net, findings, n_checks)
             side === nothing && continue
             # A Volt-watt law is meant to leave P alone up to the supply limit, so
             # a curve that starts at or just above it is not out of place.
+            upper = basis == "limits" ? hi : (1 + _VOLT_WATT_ASSUMED_LIMIT) * hi
             law == "volt_watt" && side == "above" &&
-                (basis == "nominal" || minimum(vals) <= (1 + _VOLT_WATT_ABOVE_LIMIT) * hi) && continue
+                minimum(vals) <= (1 + _VOLT_WATT_ABOVE_LIMIT) * upper && continue
             push!(findings, Finding(WARNING,
                 "W.DOM.DROOP_BREAKPOINT_OUTSIDE_BAND", :domain_rules, :ibr, inv_id,
                 "IBR '$inv_id': every $law breakpoint ($(vals) V) lies $side the " *

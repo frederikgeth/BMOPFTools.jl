@@ -252,7 +252,7 @@ The smart-IBR presets are the AS/NZS 4777.2:2020 default response modes; only
 | `augment.placement.oversupply_ratio` | `1.5` | float | — | Warns when the capacity a placement added exceeds this multiple of the total load active power: Σ generator `p_max` for `add_generators`, Σ IBR `s_max` for `add_ibrs`. Warning threshold only; the recipe sets the sizing. | `W.DER.OVERSUPPLY`, `W.IBR.OVERSUPPLY` | `add_generators`, `add_ibrs` |
 | `augment.smart_ibr.enabled` | `false` | bool | — | `true` fills blank `volt_var`/`volt_watt` sub-objects of IBR control profiles from the region preset. Explicit values are never overwritten. | — | `augment_case` |
 | `augment.smart_ibr.region` | `"Aus_A"` | string | — | Preset to use: a key of `augment.smart_ibr.regions`. | — | `augment_case` |
-| `augment.smart_ibr.other_voltage` | `"refuse"` | string | — | What to do with a profile whose units read another nominal voltage than the region's `v_nominal`: `"refuse"` leaves the law blank and raises the Finding; `"scale"` scales the breakpoints by the ratio of the two voltages, with confidence `:heuristic`. An unknown voltage is refused either way. | `W.IBR.PRESET_VOLTAGE_MISMATCH`, `W.IBR.PRESET_VOLTAGE_UNKNOWN` | `augment_case` |
+| `augment.smart_ibr.other_voltage` | `"refuse"` | string | — | What to do with a profile whose units read another nominal voltage than the region's `v_nominal`: `"refuse"` leaves the law blank and raises the Finding; `"scale"` scales the breakpoints by the ratio of the two voltages, with confidence `:heuristic`. An unknown voltage is refused either way. | `I.IBR.PRESET_SCALED`, `W.IBR.PRESET_VOLTAGE_MISMATCH`, `W.IBR.PRESET_VOLTAGE_UNKNOWN` | `augment_case` |
 | `augment.smart_ibr.regions` | `Aus_A`, `Aus_B`, `Aus_C`, `NZ` | table | — | Volt-var and volt-watt presets by region name, each with `v_nominal`, the nominal voltage in V its breakpoints are for. Add a table to define your own region; its contents are checked by `augment_case`, not by `load_config`. | — | `augment_case` |
 
 ## `[spatial]`: Spatial analysis
@@ -319,6 +319,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `I.DOM.LINE_IMPEDANCE_SPREAD` | `domain_rules.z_spread_info` |
 | `I.DOM.WIRE_CURRENT_DENSITY` | `domain_rules.wire_geometry.current_density_range_a_mm2` |
 | `I.DOM.XFMR_IDEAL` | `domain_rules.xfmr_z_min_ohm` |
+| `I.IBR.PRESET_SCALED` | `augment.smart_ibr.other_voltage` |
 | `I.OPS.FEEDER_LONG` | `operational.feeder_length.*.reach_long_m` |
 | `I.OPS.FEEDER_SHORT` | `operational.feeder_length.*.reach_short_m` |
 | `I.PROV.CONDUCTOR_NAME_AMBIGUOUS` | `provenance.conductor_reference.region`, `provenance.conductor_reference.series` |

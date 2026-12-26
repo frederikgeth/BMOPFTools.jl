@@ -9,6 +9,7 @@ using Test, BMOPFTools, JSON3
 isdefined(@__MODULE__, :_pvf_net) || include("ibr_preset_voltage_fixture.jl")
 
 const PVF_MISMATCH = "W.IBR.PRESET_VOLTAGE_MISMATCH"
+const PVF_SCALED = "I.IBR.PRESET_SCALED"
 const PVF_UNKNOWN = "W.IBR.PRESET_VOLTAGE_UNKNOWN"
 const PVF_RULE = "AS_NZS_4777.2:2020_Aus_A"
 
@@ -74,6 +75,53 @@ end
     @test Set(e.rule for e in _pvf_entries(m)) ==
         Set(PVF_RULE .* ["_volt_var_default_scaled", "_volt_watt_default_scaled"])
     @test all(e -> e.confidence === :heuristic, _pvf_entries(m))
+    # The voltage used is reported, once per law.
+    fs = [f for f in m.edit_findings if f.code == PVF_SCALED]
+    @test Set(f.detail["law"] for f in fs) == Set(["volt_var", "volt_watt"]) && length(fs) == 2
+    for f in fs
+        @test f.severity == BMOPFTools.INFO
+        @test f.detail["v_scaled_to"] == round(volts[1]; digits=2)
+        @test f.detail["breakpoints"] == _pvf_law(net, f.detail["law"])["breakpoints"]
+        @test occursin("$(round(volts[1]; digits=2)) V", f.message)
+    end
+end
+
+@testset "Preset voltage — edge of the 9 % window" begin
+    # 230 × 1.09 is 250.70000000000002 in floating point, and 230 × 0.91 = 209.3.
+    for v in (230 * 1.09, 250.7, 230 * 0.91, 209.3)
+        net, m = _pvf_augment(_pvf_net(v, PVF_THREE, ["a", "n"]))
+        @test _pvf_law(net)["breakpoints"] == PVF_VV && isempty(_pvf_findings(m))
+    end
+    for v in (250.701, 209.299)
+        @test length(_pvf_findings(last(_pvf_augment(_pvf_net(v, PVF_THREE, ["a", "n"]))))) == 2
+    end
+end
+
+@testset "Preset voltage — the Finding names the units that do not fit" begin
+    net = _pvf_net(230.0, PVF_THREE, ["a", "n"])
+    for k in 1:8
+        net["ibr"]["aa$k"] = deepcopy(net["ibr"]["pv"])
+    end
+    net["ibr"]["zz"] = merge(net["ibr"]["pv"], Dict{String,Any}("terminal_map" => ["a", "b"]))
+    f = first(_pvf_findings(last(_pvf_augment(net))))
+    @test occursin("'zz' (398.4 V between phases)", f.message)
+    @test !occursin("'aa1'", f.message) && !occursin("'pv'", f.message)
+    @test occursin("fits the other 9", f.message)
+    @test f.detail["units"]["zz"]["mismatch"] == ["voltage", "connection"]
+    @test isempty(f.detail["units"]["pv"]["mismatch"])
+    # 240 V between two legs is near 230 V: the connection is the reason, and said.
+    f = first(_pvf_findings(last(_pvf_augment(_pvf_net(120.0, PVF_SPLIT, ["a", "b"])))))
+    @test f.detail["units"]["pv"]["mismatch"] == ["connection"]
+    @test occursin("the voltage fits, the connection does not", f.message)
+    f = first(_pvf_findings(last(_pvf_augment(_pvf_net(277.0, PVF_THREE, ["a", "n"])))))
+    @test f.detail["units"]["pv"]["mismatch"] == ["voltage"] && !occursin("other", split(f.message, "voltage:")[2])
+    # An undecided unit is named, not the ones whose voltage is known.
+    net["ibr"]["zz"]["terminal_map"] = ["a", "n"]
+    net["ibr"]["zz"]["bus"] = "dark"
+    net["bus"]["dark"] = deepcopy(net["bus"]["b"])
+    f = first(_pvf_findings(last(_pvf_augment(net))))
+    @test f.code == PVF_UNKNOWN
+    @test occursin("'zz' (no_bus_level)", f.message) && !occursin("'aa1'", f.message)
 end
 
 @testset "Preset voltage — through a transformer" begin
@@ -159,6 +207,8 @@ end
     e = only(filter(e -> e["field"] == "volt_var.breakpoints", collect(d["entries"])))
     @test e["rule"] == PVF_RULE * "_volt_var_default_scaled" && e["confidence"] == "heuristic"
     @test collect(e["new_value"]) ≈ PVF_VV .* (120 / 230) rtol=RTOL_IDENTITY
+    f = only(f for f in d["edit_findings"] if f["code"] == PVF_SCALED && f["detail"]["law"] == "volt_var")
+    @test f["detail"]["v_scaled_to"] == 120.0
     @test occursin("scaled", e["note"]) && occursin("230", e["note"])
     d = read_back(last(leg()))
     fs = [f for f in d["edit_findings"] if f["code"] == PVF_MISMATCH]
@@ -182,7 +232,18 @@ end
     # No limits: the nominal voltage decides. A Volt-watt curve above it is normal.
     both_below = Set([("volt_var", "below", "nominal"), ("volt_watt", "below", "nominal")])
     @test isempty(flags(_pvf_net(230.0, PVF_THREE, ["a", "n"])))
-    @test flags(_pvf_net(120.0, PVF_SPLIT, ["a", "n"])) == Set([("volt_var", "above", "nominal")])
+    @test flags(_pvf_net(120.0, PVF_SPLIT, ["a", "n"])) ==
+        Set([("volt_var", "above", "nominal"), ("volt_watt", "above", "nominal")])
+    # On a 230 V unit without limits: flagged from 21 % above nominal (278.3 V), in
+    # both laws alike. 253 V stays normal on the lowest voltage pass 5 installs it on.
+    @test isempty(flags(_pvf_net(209.3, PVF_THREE, ["a", "n"])))
+    for (curve, flagged) in (([278.0, 285.0], false), ([279.0, 285.0], true),
+                             ([400.0, 410.0], true), ([6900.0, 7100.0], true))
+        net = _pvf_net(230.0, PVF_THREE, ["a", "n"])
+        merge!(_pvf_law(net, "volt_watt"), Dict{String,Any}("breakpoints" => curve, "p_limits" => [0.2, 1.0]))
+        f = Finding[]; BMOPFTools._check_droop_breakpoint_band(net, f, Ref(0))
+        @test [(g.detail["law"], g.detail["side"]) for g in f] == (flagged ? [("volt_watt", "above")] : [])
+    end
     @test flags(_pvf_net(230.0, PVF_THREE, ["a", "b"])) == both_below
     @test flags(_pvf_net(230.0, PVF_THREE, three; topology="FOUR_LEG", law=pp)) == both_below
     @test flags(_pvf_net(11e3 / sqrt(3), PVF_THREE, ["a", "n"])) == both_below

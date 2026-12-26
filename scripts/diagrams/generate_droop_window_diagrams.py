@@ -49,7 +49,7 @@ VV_U = [207.0, 220.0, 240.0, 258.0]
 VV_Q = [0.44, 0.0, 0.0, -0.60]
 VW_U = [253.0, 260.0]
 VW_P = [1.0, 0.2]
-# AS 61000.3.100 supply range, phase to neutral: 230 V +10 % / -6 %.
+# AS 61000.3.100 percentile limits, phase to neutral: 230 V +10 % / -6 %.
 LO, HI = 216.2, 253.0
 RED = "#cf222e"
 SHADE = "#eef2f6"
