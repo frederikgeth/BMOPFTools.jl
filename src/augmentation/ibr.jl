@@ -392,8 +392,8 @@ end
 # case has it and a Finding says why: on another voltage the curve would hold the
 # unit at one end. With `other_voltage = "scale"` a known voltage scales the
 # breakpoints instead, recorded as a study assumption and reported with the voltage
-# used, which holds the source set-point where no nominal is declared. A law that states its own
-# breakpoints takes no voltage from the preset and is not checked.
+# used, which holds the source set-point where no nominal is declared. A law that
+# states its own breakpoints takes no voltage from the preset and is not checked.
 
 # How far the nominal voltage a unit reads may be from the preset's. A 230 V
 # network has 220 V and 240 V services and transformers rated 250 V (433 V phase to
@@ -537,7 +537,7 @@ function _preset_refusal(fit, cp_id, law, region)
         n_fit = length(d["units"]) - length(other)
         head * ". Its breakpoints are volts on a $(d["v_preset"]) V nominal " *
             (d["preset_between_phases"] ? "between phases" : "phase to return") *
-            ", and these units read another voltage: $(_preset_unit_list(other))." *
+            ", which these units do not read: $(_preset_unit_list(other))." *
             (n_fit == 0 ? "" : " The curve fits the other $n_fit: give the units " *
                 "named here a control profile of their own.")
     end

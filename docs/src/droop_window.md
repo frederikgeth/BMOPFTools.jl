@@ -45,10 +45,12 @@ therefore lets a small share of measurements lie outside; holding every voltage
 inside the window is a study choice and stricter. AS IEC 60038:2022 is reported to
 have a lower minimum, 207 V (±10 %). Both ranges are taken from
 [Elphick et al.](https://www.mdpi.com/1996-1073/17/22/5590), not checked against
-the standards themselves. The page calls the first the 216–253 V window. For the AS/NZS 4777.2 Australia A curves on it,
-the table counts the knots that still bend each law, and the complementarity pairs an
-exact encoding needs for them (one per knot that needs an encoding; a concave
-volt-watt knot is a linear row and needs none). The left column keeps every
+the standards themselves. The page calls the first the 216–253 V window.
+
+For the AS/NZS 4777.2 Australia A curves on it, the table counts the knots that
+still bend each law, and the complementarity pairs an exact encoding needs for
+them (one per knot that needs an encoding; a concave volt-watt knot is a linear
+row and needs none). The left column keeps every
 knot; the right column is [`droop_window_restriction`](@ref) on the exact
 window 216.2–253 V with margin zero.
 

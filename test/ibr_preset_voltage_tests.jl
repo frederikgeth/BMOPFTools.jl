@@ -114,7 +114,7 @@ end
     @test f.detail["units"]["pv"]["mismatch"] == ["connection"]
     @test occursin("the voltage fits, the connection does not", f.message)
     f = first(_pvf_findings(last(_pvf_augment(_pvf_net(277.0, PVF_THREE, ["a", "n"])))))
-    @test f.detail["units"]["pv"]["mismatch"] == ["voltage"] && !occursin("other", split(f.message, "voltage:")[2])
+    @test f.detail["units"]["pv"]["mismatch"] == ["voltage"] && !occursin("other", f.message)
     # An undecided unit is named, not the ones whose voltage is known.
     net["ibr"]["zz"]["terminal_map"] = ["a", "n"]
     net["ibr"]["zz"]["bus"] = "dark"
