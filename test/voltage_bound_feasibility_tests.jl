@@ -11,9 +11,9 @@
 # setting is the Ipopt default.
 #
 # One success in nine would also hide a case that has become hard to solve. The
-# number of settings that solve is therefore checked as well. Every case that is not
-# in `_VBF_FRAGILE` solves with all nine on the platforms tried; the two of margin
-# are for the rounding of others.
+# number of settings that solve is therefore compared with that of the unmodified
+# fixture in the same process, so that what the platform's rounding does to a
+# fixture by itself does not count. Augmentation may lose two of the nine.
 const _VBF_MUMPS = [(pivtol, scaling) for scaling in (77, 0, 8) for pivtol in (1e-6, 1e-3, 1e-1)]
 
 # Cases that solve only outside the voltage quality the default recipe asks for:
@@ -36,7 +36,7 @@ const _VBF_OUTSIDE_LIMITS = Dict(
     "scenario_edits/pf_3ph_line_thevenin.dss" => "an unbalanced load pulls phase c to 198 V of 239.6 V, below -10 %",
     "scenario_edits/pf_3ph_line_upstream.dss" => "an unbalanced load pulls phase c to 202 V of 244.4 V, below -10 %")
 
-const _VBF_MIN_SOLVES = 7
+const _VBF_MARGIN = 2
 # Cases with a terminal that is connected but fed by nothing, or a winding with a free
 # end, which Ipopt does not solve reliably without bounds or with those written
 # before issue #960 either. One success is enough for them.
@@ -72,11 +72,12 @@ const _VBF_WITNESSES = (
         quiet(() -> attempt(() -> solves(net, first(optimizers)))) === true || continue
         push!(solved, name)
         prepared = quiet(() -> first(augment_case(net)))
-        solved_with = quiet(() -> count(optimizer -> solves(prepared, optimizer), optimizers))
+        solve_count(case) = quiet(() -> count(optimizer -> solves(case, optimizer), optimizers))
+        solved_with = solve_count(prepared)
         if haskey(_VBF_OUTSIDE_LIMITS, name)
             @test (name, solved_with) == (name, 0)
         else
-            needed = name in _VBF_FRAGILE ? 1 : _VBF_MIN_SOLVES
+            needed = name in _VBF_FRAGILE ? 1 : max(1, solve_count(net) - _VBF_MARGIN)
             @test (name, solved_with) == (name, max(solved_with, needed))
         end
     end
