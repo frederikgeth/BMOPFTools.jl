@@ -52,7 +52,9 @@ A 2-tuple `(net′, manifest)` where:
    existing generators with `p_max` (cos φ capability, EN 50549-1 default)
 4. **IBR bounds** — missing P and Q bounds on IBRs (`apply_ibr`)
 5. **Smart-IBR controls** — Volt-var / Volt-watt defaults (AS/NZS 4777.2;
-   `[augment.smart_ibr]` in `config`)
+   `[augment.smart_ibr]` in `config`). A preset is installed only where the units
+   read its nominal voltage; otherwise the law stays blank and `edit_findings`
+   holds `W.IBR.PRESET_VOLTAGE_MISMATCH` or `W.IBR.PRESET_VOLTAGE_UNKNOWN`
 6. **DC network** — `dc_bus` bounds and `dc_source` dispatch (`apply_dc`)
 7. **Reference transformer units** *(optional)* — fill a transformer's absent
    leakage and no-load fields (and, if asked, its tap range) from the matching
@@ -131,7 +133,8 @@ function augment_case(net::Dict{String,Any};
     recipe.apply_ibr && _apply_ibr_augmentation!(net′, entries, recipe)
 
     # ── Pass 5: smart-IBR Volt-var/Volt-watt defaults (config-driven) ───
-    _apply_smart_ibr_augmentation!(net′, entries, _smart_ibr_cfg(config))
+    _apply_smart_ibr_augmentation!(net′, entries, _smart_ibr_cfg(config),
+                                   pass_findings, bus_voltage_map)
 
     # ── Pass 6: DC network defaults (dc_bus bounds, dc_source dispatch) ──
     recipe.apply_dc && _apply_dc_network_augmentation!(net′, entries, recipe)

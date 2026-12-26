@@ -252,7 +252,8 @@ The smart-IBR presets are the AS/NZS 4777.2:2020 default response modes; only
 | `augment.placement.oversupply_ratio` | `1.5` | float | — | Warns when the capacity a placement added exceeds this multiple of the total load active power: Σ generator `p_max` for `add_generators`, Σ IBR `s_max` for `add_ibrs`. Warning threshold only; the recipe sets the sizing. | `W.DER.OVERSUPPLY`, `W.IBR.OVERSUPPLY` | `add_generators`, `add_ibrs` |
 | `augment.smart_ibr.enabled` | `false` | bool | — | `true` fills blank `volt_var`/`volt_watt` sub-objects of IBR control profiles from the region preset. Explicit values are never overwritten. | — | `augment_case` |
 | `augment.smart_ibr.region` | `"Aus_A"` | string | — | Preset to use: a key of `augment.smart_ibr.regions`. | — | `augment_case` |
-| `augment.smart_ibr.regions` | `Aus_A`, `Aus_B`, `Aus_C`, `NZ` | table | — | Volt-var and volt-watt presets by region name. Add a table to define your own region; its contents are checked by `augment_case`, not by `load_config`. | — | `augment_case` |
+| `augment.smart_ibr.other_voltage` | `"refuse"` | string | — | What to do with a profile whose units read another nominal voltage than the region's `v_nominal`: `"refuse"` leaves the law blank and raises the Finding; `"scale"` scales the breakpoints by the ratio of the two voltages, with confidence `:heuristic`. An unknown voltage is refused either way. | `W.IBR.PRESET_VOLTAGE_MISMATCH`, `W.IBR.PRESET_VOLTAGE_UNKNOWN` | `augment_case` |
+| `augment.smart_ibr.regions` | `Aus_A`, `Aus_B`, `Aus_C`, `NZ` | table | — | Volt-var and volt-watt presets by region name, each with `v_nominal`, the nominal voltage in V its breakpoints are for. Add a table to define your own region; its contents are checked by `augment_case`, not by `load_config`. | — | `augment_case` |
 
 ## `[spatial]`: Spatial analysis
 
@@ -372,6 +373,8 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `W.GEO.LINE_SHORTER_THAN_CHORD` | `spatial.length_tolerance_floor_m`, `spatial.length_tolerance_fraction` |
 | `W.GEO.ROUTE_ENDPOINT_GAP` | `spatial.route_gap_floor_m`, `spatial.route_gap_chord_fraction` |
 | `W.IBR.OVERSUPPLY` | `augment.placement.oversupply_ratio` |
+| `W.IBR.PRESET_VOLTAGE_MISMATCH` | `augment.smart_ibr.other_voltage` |
+| `W.IBR.PRESET_VOLTAGE_UNKNOWN` | `augment.smart_ibr.other_voltage` |
 | `W.INT.LOW_IMPEDANCE_LINE` | `integrity.low_impedance_rel_median`, `integrity.low_impedance_min_lines` |
 | `W.LOAD.VNOM_MISMATCH` | `domain_rules.load_vnom_ratio_min`, `domain_rules.load_vnom_ratio_max` |
 | `W.PROV.CONDUCTOR_NAME_MISMATCH` | `provenance.conductor_reference.region`, `provenance.conductor_reference.series`, `provenance.conductor_reference.resistance_rtol`, `provenance.conductor_reference.temperature_min_C`, `provenance.conductor_reference.temperature_max_C` |
@@ -974,8 +977,14 @@ oversupply_ratio = 1.5   # generation (or IBR rating) / load, dimensionless
 [augment.smart_ibr]
 enabled = false         # opt-in
 region  = "Aus_A"       # "Aus_A" | "Aus_B" | "Aus_C" | "NZ"
+# Units that read another nominal voltage than the region's v_nominal:
+# "refuse" leaves the law blank with a Finding; "scale" scales the breakpoints
+# by the ratio of the two voltages and records it as a study assumption.
+other_voltage = "refuse"
 
 # ── Australia A (Queensland default, AS/NZS 4777.2:2020; grid_code_preset("AS4777.2_AUS_A")) ───
+[augment.smart_ibr.regions.Aus_A]
+v_nominal = 230.0           # V, phase to neutral: the supply the breakpoints are for
 [augment.smart_ibr.regions.Aus_A.volt_var]
 voltage_reference = "PN_PER_PHASE"
 breakpoints = [207.0, 220.0, 240.0, 258.0]   # [V1,V2,V3,V4]
@@ -990,6 +999,8 @@ p_unit      = "VA_FRACTION"
 p_ref       = "S_MAX"
 
 # ── Australia B (AS/NZS 4777.2:2020; a labeled assumption: grid_code_preset("AS4777.2_AUS_B")) ───
+[augment.smart_ibr.regions.Aus_B]
+v_nominal = 230.0           # V, phase to neutral: the supply the breakpoints are for
 [augment.smart_ibr.regions.Aus_B.volt_var]
 voltage_reference = "PN_PER_PHASE"
 breakpoints = [205.0, 220.0, 235.0, 255.0]
@@ -1004,6 +1015,8 @@ p_unit      = "VA_FRACTION"
 p_ref       = "S_MAX"
 
 # ── Australia C (AS/NZS 4777.2:2020; a labeled assumption: grid_code_preset("AS4777.2_AUS_C")) ───
+[augment.smart_ibr.regions.Aus_C]
+v_nominal = 230.0           # V, phase to neutral: the supply the breakpoints are for
 [augment.smart_ibr.regions.Aus_C.volt_var]
 voltage_reference = "PN_PER_PHASE"
 breakpoints = [215.0, 230.0, 240.0, 255.0]
@@ -1018,6 +1031,8 @@ p_unit      = "VA_FRACTION"
 p_ref       = "S_MAX"
 
 # ── New Zealand (AS/NZS 4777.2:2020; a labeled assumption: grid_code_preset("AS4777.2_NZ")) ───
+[augment.smart_ibr.regions.NZ]
+v_nominal = 230.0           # V, phase to neutral: the supply the breakpoints are for
 [augment.smart_ibr.regions.NZ.volt_var]
 voltage_reference = "PN_PER_PHASE"
 breakpoints = [207.0, 220.0, 235.0, 244.0]

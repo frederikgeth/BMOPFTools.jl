@@ -465,13 +465,21 @@ function _check_dc_network(net, findings, n_checks)
     end
 end
 
-# Warn when a Volt-var/Volt-watt breakpoint (SI phase-to-neutral volts) lies
-# outside the operational voltage band of the IBR's bus — the droop would
-# then never engage (or always saturate) within the feasible voltage range.
+# How far above the upper voltage limit a Volt-watt curve may start, as a fraction,
+# before it reads as a curve of another voltage. 253 V on a 230 V supply is at the
+# common +10 % limit and within this of a limit of +0 %.
+const _VOLT_WATT_ABOVE_LIMIT = 0.10
+
+# Warn when every breakpoint of a Volt-var/Volt-watt curve lies on one side of the
+# voltage band of the IBR's bus: the droop is then saturated over the whole band.
+# The band is that of the voltage the curve reads, so a phase-to-phase curve is not
+# compared with phase-to-earth limits. A bus that declares no such limits is
+# represented by the nominal voltage the unit reads.
 function _check_droop_breakpoint_band(net, findings, n_checks)
     profiles = get(net, "control_profile", Dict())
     profiles isa Dict && !isempty(profiles) || return
     buses = get(net, "bus", Dict())
+    voltages = nothing      # built once, for the first curve without limits
 
     for (inv_id, inv) in get(net, "ibr", Dict())
         inv isa Dict || continue
@@ -479,14 +487,7 @@ function _check_droop_breakpoint_band(net, findings, n_checks)
         cp_id isa AbstractString || continue
         cp = get(profiles, cp_id, nothing)
         cp isa Dict || continue
-
-        bus = get(buses, get(inv, "bus", ""), nothing)
-        bus isa Dict || continue
-        vmin = get(bus, "v_min", nothing)
-        vmax = get(bus, "v_max", nothing)
-        (vmin isa AbstractVector && !isempty(vmin)) || continue
-        (vmax isa AbstractVector && !isempty(vmax)) || continue
-        lo = minimum(Float64.(vmin)); hi = maximum(Float64.(vmax))
+        get(buses, get(inv, "bus", ""), nothing) isa Dict || continue
 
         for law in ("volt_var", "volt_watt")
             sub = get(cp, law, nothing)
@@ -496,6 +497,16 @@ function _check_droop_breakpoint_band(net, findings, n_checks)
             n_checks[] += 1
             all(b -> b isa Real && isfinite(b), bps) && !isempty(bps) || continue
             vals = Float64.(bps)
+            reference = get(sub, "voltage_reference", "PN_PER_PHASE")
+            _known_voltage_reference(reference) || continue
+            band, basis = _droop_limit_band(net, inv, reference), "limits"
+            if band === nothing
+                voltages === nothing && (voltages = _ConnectionVoltages(net))
+                read = _ibr_monitored_nominals(voltages, inv, reference)
+                read.volts === nothing && continue
+                band, basis = extrema(read.volts), "nominal"
+            end
+            lo, hi = band
             # The band lies wholly in a saturated tail of the curve only when
             # every breakpoint is on one side of it. Breakpoints beyond the
             # band on both sides are how grid codes specify the curve (for
@@ -503,15 +514,49 @@ function _check_droop_breakpoint_band(net, findings, n_checks)
             # band): the sloped segments still cross the band.
             side = all(<=(lo), vals) ? "below" : all(>=(hi), vals) ? "above" : nothing
             side === nothing && continue
+            # A Volt-watt law is meant to leave P alone up to the supply limit, so
+            # a curve that starts at or just above it is not out of place.
+            law == "volt_watt" && side == "above" &&
+                (basis == "nominal" || minimum(vals) <= (1 + _VOLT_WATT_ABOVE_LIMIT) * hi) && continue
             push!(findings, Finding(WARNING,
                 "W.DOM.DROOP_BREAKPOINT_OUTSIDE_BAND", :domain_rules, :ibr, inv_id,
                 "IBR '$inv_id': every $law breakpoint ($(vals) V) lies $side the " *
-                "bus voltage band [$(round(lo,digits=1)), $(round(hi,digits=1))] V; " *
-                "the droop is saturated over the whole feasible range.",
-                Dict{String,Any}("breakpoints" => vals, "law" => law,
+                (basis == "limits" ?
+                    "bus voltage band [$(round(lo,digits=1)), $(round(hi,digits=1))] V; " *
+                    "the droop is saturated over the whole feasible range." :
+                    "nominal voltage the unit reads ($(round(lo,digits=1)) V); " *
+                    "the droop is saturated there."),
+                Dict{String,Any}("breakpoints" => vals, "law" => law, "basis" => basis,
+                    "voltage_reference" => reference,
                     "band_V" => [lo, hi], "side" => side)))
         end
     end
+end
+
+# The declared limits of the voltage a droop law reads, over all coils, as
+# `(lo, hi)`, or `nothing`. Without `vpn_*` limits a phase-to-neutral law is
+# compared with `v_min`/`v_max`, which bound the phase to earth: the neutral shift
+# between the two is small against the distance to a saturated curve.
+function _droop_limit_band(net, inv, reference)
+    tm = get(inv, "terminal_map", nothing)
+    tm isa AbstractVector && all(t -> t isa AbstractString, tm) && !isempty(tm) || return nothing
+    neutrals = _neutral_labels(net)
+    topology = string(get(inv, "topology", "FOUR_LEG"))
+    topology == "SINGLE_PHASE" && length(tm) < 2 && return nothing
+    windows = [first(_ibr_coil_droop_window(net, inv, k, (voltage_reference=reference,)))
+               for (k, _) in _ibr_coil_keys(inv, neutrals)]
+    isempty(windows) && return nothing
+    any(isnothing, windows) || return (minimum(first, windows), maximum(last, windows))
+    # A pair of phases has no other limits.
+    for (k, t) in _ibr_coil_keys(inv, neutrals)
+        spec = _ibr_droop_monitor_terminals(inv, reference, topology, k, t, neutrals)
+        spec === nothing && return nothing
+        all(p -> p[2] === nothing || p[1] in neutrals || p[2] in neutrals, spec.pairs) || return nothing
+    end
+    bus = net["bus"][inv["bus"]]
+    vmin, vmax = get(bus, "v_min", nothing), get(bus, "v_max", nothing)
+    vmin isa AbstractVector && !isempty(vmin) && vmax isa AbstractVector && !isempty(vmax) || return nothing
+    (minimum(Float64.(vmin)), maximum(Float64.(vmax)))
 end
 
 # Warn where reactive power priority cannot keep a coil on its Volt-var curve

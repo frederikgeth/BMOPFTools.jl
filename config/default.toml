@@ -564,8 +564,14 @@ oversupply_ratio = 1.5   # generation (or IBR rating) / load, dimensionless
 [augment.smart_ibr]
 enabled = false         # opt-in
 region  = "Aus_A"       # "Aus_A" | "Aus_B" | "Aus_C" | "NZ"
+# Units that read another nominal voltage than the region's v_nominal:
+# "refuse" leaves the law blank with a Finding; "scale" scales the breakpoints
+# by the ratio of the two voltages and records it as a study assumption.
+other_voltage = "refuse"
 
 # ── Australia A (Queensland default, AS/NZS 4777.2:2020; grid_code_preset("AS4777.2_AUS_A")) ───
+[augment.smart_ibr.regions.Aus_A]
+v_nominal = 230.0           # V, phase to neutral: the supply the breakpoints are for
 [augment.smart_ibr.regions.Aus_A.volt_var]
 voltage_reference = "PN_PER_PHASE"
 breakpoints = [207.0, 220.0, 240.0, 258.0]   # [V1,V2,V3,V4]
@@ -580,6 +586,8 @@ p_unit      = "VA_FRACTION"
 p_ref       = "S_MAX"
 
 # ── Australia B (AS/NZS 4777.2:2020; a labeled assumption: grid_code_preset("AS4777.2_AUS_B")) ───
+[augment.smart_ibr.regions.Aus_B]
+v_nominal = 230.0           # V, phase to neutral: the supply the breakpoints are for
 [augment.smart_ibr.regions.Aus_B.volt_var]
 voltage_reference = "PN_PER_PHASE"
 breakpoints = [205.0, 220.0, 235.0, 255.0]
@@ -594,6 +602,8 @@ p_unit      = "VA_FRACTION"
 p_ref       = "S_MAX"
 
 # ── Australia C (AS/NZS 4777.2:2020; a labeled assumption: grid_code_preset("AS4777.2_AUS_C")) ───
+[augment.smart_ibr.regions.Aus_C]
+v_nominal = 230.0           # V, phase to neutral: the supply the breakpoints are for
 [augment.smart_ibr.regions.Aus_C.volt_var]
 voltage_reference = "PN_PER_PHASE"
 breakpoints = [215.0, 230.0, 240.0, 255.0]
@@ -608,6 +618,8 @@ p_unit      = "VA_FRACTION"
 p_ref       = "S_MAX"
 
 # ── New Zealand (AS/NZS 4777.2:2020; a labeled assumption: grid_code_preset("AS4777.2_NZ")) ───
+[augment.smart_ibr.regions.NZ]
+v_nominal = 230.0           # V, phase to neutral: the supply the breakpoints are for
 [augment.smart_ibr.regions.NZ.volt_var]
 voltage_reference = "PN_PER_PHASE"
 breakpoints = [207.0, 220.0, 235.0, 244.0]

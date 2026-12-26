@@ -18,7 +18,7 @@ const _GRID_CODE_VOLTAGE_FIELDS = ("v_nominal_V", "lv_min_pu", "lv_max_pu", "mv_
 # the default tolerance of [augment.voltage_snap]. Buses of another nominal
 # (277 V beside ANSI's 120 V base) keep their own.
 const _GRID_CODE_NOMINAL_TOL = 0.10
-const _GRID_CODE_INVERTER_FIELDS = ("volt_var_breakpoints_V", "volt_var_q_limits",
+const _GRID_CODE_INVERTER_FIELDS = ("v_nominal_V", "volt_var_breakpoints_V", "volt_var_q_limits",
                                     "volt_watt_breakpoints_V", "volt_watt_p_limits")
 const _GRID_CODE_TABLES = Dict{String,Any}()
 
@@ -48,6 +48,8 @@ function _grid_code_problems(raw)
             for f in _GRID_CODE_INVERTER_FIELDS
                 haskey(e, f) || push!(p, "preset '$id' has no $f")
             end
+            vn = get(e, "v_nominal_V", 1)       # absence is reported above
+            vn isa Real && vn > 0 || push!(p, "preset '$id': v_nominal_V must be a positive voltage")
             vv = get(e, "volt_var_breakpoints_V", [])
             length(vv) == 4 && _gc_sorted(vv) ||
                 push!(p, "preset '$id': volt_var_breakpoints_V must be 4 increasing voltages")
@@ -129,7 +131,8 @@ optimization that holds every bus within them at every period is stricter
 than the standard. [`voltage_limit_recipe`](@ref) writes them into an
 [`AugmentationRecipe`](@ref).
 
-An `:inverter_settings` preset has the default volt-var curve
+An `:inverter_settings` preset has `v_nominal_V`, the nominal phase-to-neutral
+voltage of the supply its settings are for, the default volt-var curve
 (`volt_var_breakpoints_V`, phase-to-neutral volts, and `volt_var_q_limits`,
 `[absorbing ≤ 0, supplying ≥ 0]` as fractions of rated apparent power), the
 volt-watt curve (`volt_watt_breakpoints_V` and `volt_watt_p_limits`) and

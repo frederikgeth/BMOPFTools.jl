@@ -1104,9 +1104,14 @@
               "default": "Aus_A",
               "description": "Preset to use: a key of `augment.smart_ibr.regions`."
             },
+            "other_voltage": {
+              "type": "string",
+              "default": "refuse",
+              "description": "What to do with a profile whose units read another nominal voltage than the region's `v_nominal`: `\"refuse\"` leaves the law blank and raises the Finding; `\"scale\"` scales the breakpoints by the ratio of the two voltages, with confidence `:heuristic`. An unknown voltage is refused either way."
+            },
             "regions": {
               "type": "object",
-              "description": "Volt-var and volt-watt presets by region name. Add a table to define your own region; its contents are checked by `augment_case`, not by `load_config`."
+              "description": "Volt-var and volt-watt presets by region name, each with `v_nominal`, the nominal voltage in V its breakpoints are for. Add a table to define your own region; its contents are checked by `augment_case`, not by `load_config`."
             }
           }
         }

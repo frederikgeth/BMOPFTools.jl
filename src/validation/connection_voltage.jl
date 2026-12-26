@@ -223,3 +223,52 @@ function _declared_pair_factor(ctx::_WindingContext, bus, t, u)
     length(angles) == length(phases) && i !== nothing && j !== nothing || return nothing
     abs(cis(angles[i]) - cis(angles[j]))
 end
+
+# Nominal voltages that a droop law with `voltage_reference` `vref` reads on an
+# IBR, one per coil: `(volts, between_phases, reason)`. The terminal pairs are
+# those of the engine (`_ibr_droop_monitor_terminals`), and an averaged law reads
+# the mean over its pairs. `between_phases` says whether a pair spans two phases
+# rather than a phase and a return. When the voltage is not known, `volts` is
+# `nothing` and `reason` one of the reasons above, `unknown_voltage_reference`,
+# or `unsupported_connection`.
+#
+# A `v_declared` on the bus states its nominal phase-to-neutral voltage and takes
+# the place of the propagated level, as in the voltage-bounds pass; it scales
+# every pair alike.
+function _ibr_monitored_nominals(cv::_ConnectionVoltages, inv, vref)
+    undecided(reason) = (volts=nothing, between_phases=false, reason=reason)
+    _known_voltage_reference(vref) || return undecided("unknown_voltage_reference")
+    ctx, bus = cv.context, get(inv, "bus", nothing)
+    map = get(inv, "terminal_map", nothing)
+    level = bus isa AbstractString ? get(cv.levels, bus, nothing) : nothing
+    usable(v) = v isa Real && !(v isa Bool) && isfinite(v) && v > 0
+    record = bus isa AbstractString ? get(_table(ctx.net, "bus"), bus, nothing) : nothing
+    declared = record isa AbstractDict ? get(record, "v_declared", nothing) : nothing
+    usable(level) || (level = usable(declared) ? Float64(declared) : nothing)
+    level === nothing && return undecided("no_bus_level")
+    scale = usable(declared) ? declared / level : 1.0
+    unresolved, roles = _index_terminal_roles(ctx.net, bus, map, ctx.roles)
+    unresolved in (nothing, "unsupported_earth_conductor") || return undecided("unresolved_roles")
+    role = Dict(zip(_labels(map), roles))
+    neutrals = _neutral_labels(ctx.net)
+    topology = string(get(inv, "topology", "FOUR_LEG"))
+    volts, between = Float64[], false
+    for (k, t) in _ibr_coil_keys(inv, neutrals)
+        spec = _ibr_droop_monitor_terminals(inv, vref, topology, k, t, neutrals)
+        spec === nothing && return undecided("unsupported_connection")
+        total = 0.0
+        for (a, b) in spec.pairs
+            role[a] == "phase" || b === nothing || ((a, b) = (b, a))
+            role[a] == "phase" || return undecided("unsupported_connection")
+            pair = b !== nothing && role[b] == "phase"
+            v, reason = pair ?
+                _phase_to_phase_voltage(cv, bus, a, b, level; rated=startswith(uppercase(vref), "PP")) :
+                _phase_to_return_voltage(cv, bus, a, level)
+            v === nothing && return undecided(reason)
+            total += v
+            between |= pair
+        end
+        push!(volts, scale * total / length(spec.pairs))
+    end
+    isempty(volts) ? undecided("unsupported_connection") : (volts=volts, between_phases=between, reason=nothing)
+end

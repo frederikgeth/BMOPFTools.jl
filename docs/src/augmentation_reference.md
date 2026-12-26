@@ -509,6 +509,48 @@ AS/NZS 4777.2:2020 regional preset (the values and their basis are in
 and fields already present are kept, so a study can pin individual breakpoints.
 Each fill is recorded with rule `AS_NZS_4777.2:2020_<region>_<law>_default`.
 
+The breakpoints are volts, so a preset holds only on the supply it was written
+for. Each region states that supply's nominal voltage, `v_nominal`: 230 V phase
+to neutral for the four regions here. Before it installs a curve, the pass
+compares `v_nominal` with the nominal voltage that every IBR under the profile
+reads, given its terminals, topology and `voltage_reference`; an averaged law
+reads the mean over its phases. The voltage comes from the sources and
+transformer ratings, or from the bus's `v_declared` where there is one.
+
+| The units read | The pass |
+|---|---|
+| Within 9 % of `v_nominal`, phase to neutral or earth | Installs the curve in volts, as published |
+| Another voltage: an 11 kV bus, a 120 V or 277 V service, or any voltage between two phases | Leaves the law blank and reports `W.IBR.PRESET_VOLTAGE_MISMATCH` |
+| A voltage the case does not decide, such as a bus no source reaches | Leaves the law blank and reports `W.IBR.PRESET_VOLTAGE_UNKNOWN` |
+
+The 9 % admits the 220 V to 250 V transformer secondaries of a 230 V network and
+excludes the 208 V high leg of a 120/240 V delta. A unit across two phases is
+refused even at 240 V, because the preset's settings are for a phase-to-neutral
+voltage. The Findings are in the manifest's
+`edit_findings`. The OPF refuses a blank law, so a refused curve cannot be missed.
+IBRs that share a profile share the outcome: one unit on another voltage is enough
+to refuse it, so give such units their own profile.
+
+A law that states its own `breakpoints` is the case's data: it is kept, never
+compared, and its other fields are filled as before.
+
+If the source magnitude is an operating voltage rather than the nominal one,
+such as 1.1 per unit, set `v_declared` on the bus. To study a curve of the same
+shape on another voltage, ask for it:
+
+```toml
+[augment.smart_ibr]
+enabled = true
+other_voltage = "scale"          # default "refuse"
+```
+
+The breakpoints are then multiplied by the ratio of the voltage the units read to
+`v_nominal`: Australia A on a 120 V leg gets 108, 114.8, 125.2 and 134.6 V. This
+is a study assumption and not a setting of the standard. The manifest records
+rule `AS_NZS_4777.2:2020_<region>_<law>_default_scaled` with confidence
+`:heuristic`, and the factor is in the note. All units under the profile must read
+one voltage, and an undecided voltage is still refused.
+
 ### Pass 6 — DC network defaults
 
 Controlled by `apply_dc`. A `dc_bus` with `v_dc_nom` and neither `v_dc_min` nor

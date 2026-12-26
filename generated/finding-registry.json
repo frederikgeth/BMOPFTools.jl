@@ -1105,7 +1105,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "Every breakpoint voltage of an IBR's Volt-var/Volt-watt droop lies on one side of the bus's `[v_min, v_max]` band — the band sits wholly in a saturated tail of the curve, so the control is effectively inert over the feasible range. Breakpoints beyond the band on both sides are the normal grid-code shape (the sloped segments still cross the band) and are not flagged.",
+      "meaning": "Every breakpoint voltage of an IBR's Volt-var/Volt-watt droop lies on one side of the voltage band of its bus — the band sits wholly in a saturated tail of the curve, so the control is effectively inert over the feasible range. The band is the declared limits of the voltage the law reads (`vpn_*`, `v_*` or `vpp_*`), or `v_min`/`v_max` for a phase-to-neutral law without `vpn_*` limits. Where the bus declares none, the nominal voltage the unit reads stands in for the band (`basis = \"nominal\"`); a Volt-watt curve above it is the normal shape and is not flagged, nor is one that starts at most 10 % above the declared upper limit. Breakpoints beyond the band on both sides are the normal grid-code shape (the sloped segments still cross the band) and are not flagged. A curve in volts of another voltage level is a common cause.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -4016,6 +4016,26 @@
       "catalogue_section": "IBR",
       "section_title": "inverter-based-resource augmentation",
       "meaning": "One or more IBRs were connected at buses whose loads differ in configuration or terminals. The IBR is sized from all the loads and connected to the phases that carry load. `buses` gives the loads, the terminals and the reason per bus.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.IBR.PRESET_VOLTAGE_MISMATCH",
+      "severity": "WARNING",
+      "namespace": "IBR",
+      "catalogue_section": "IBR",
+      "section_title": "inverter-based-resource augmentation",
+      "meaning": "The Volt-var or Volt-watt curve of the `[augment.smart_ibr]` region was not installed in a control profile, because at least one IBR under it reads another nominal voltage than the region's `v_nominal`: more than 9 % away, or between two phases where the preset is phase to neutral. The law stays blank, and the OPF refuses it (`E.INT.VOLT_VAR_SHAPE`, `E.INT.VOLT_WATT_SHAPE`). `units` holds the voltage each unit reads. **Fix:** state the breakpoints in the profile, give units of different voltages their own profiles, set the bus's `v_declared` if the case gives an operating voltage instead of the nominal one, or set `augment.smart_ibr.other_voltage = \"scale\"`, which needs one voltage per profile (`one_voltage`).",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.IBR.PRESET_VOLTAGE_UNKNOWN",
+      "severity": "WARNING",
+      "namespace": "IBR",
+      "catalogue_section": "IBR",
+      "section_title": "inverter-based-resource augmentation",
+      "meaning": "The curve of the region was not installed because the nominal voltage the IBRs read cannot be compared with the preset's. `reason` says why: `no_bus_level` (no voltage source reaches the bus), `split_phase`, `earthed_phase`, `floating_two_wire`, `pair_in_phase`, `unresolved_roles`, `inferred_roles`, `unsupported_connection`, `unknown_voltage_reference`, `no_unit` (no IBR uses the profile) or `no_preset_nominal` (the region states no `v_nominal`). **Fix:** state the breakpoints in the profile, or supply what is missing, for example `v_declared` on the bus.",
       "contract_id": null,
       "knowledge_ids": []
     },

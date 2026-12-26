@@ -384,10 +384,35 @@ end
 # leaves blank is filled from the selected regional preset (e.g. AS/NZS 4777.2:2020
 # "Aus_A" for Queensland). Fields already present are never overwritten, so a
 # study can pin individual breakpoints and let the rest default.
+#
+# The breakpoints of a preset are volts on the nominal voltage of its region
+# (`v_nominal`) and across the terminals its `voltage_reference` names. They are
+# installed as they stand only where every unit under the profile reads that
+# voltage, within `_PRESET_NOMINAL_RTOL`. Anywhere else the law is left as the
+# case has it and a Finding says why: on another voltage the curve would hold the
+# unit at one end. With `other_voltage = "scale"` a known voltage scales the
+# breakpoints instead, recorded as a study assumption. A law that states its own
+# breakpoints takes no voltage from the preset and is not checked.
+
+# How far the nominal voltage a unit reads may be from the preset's. A 230 V
+# network has 220 V and 240 V services and transformers rated 250 V (433 V phase to
+# phase, 8.7 % above). The high leg of a 120/240 V delta (207.8 V, 9.6 % below) and
+# 254 V (10.4 % above) are other systems.
+const _PRESET_NOMINAL_RTOL = 0.09
+# One profile holds one curve, so scaling needs one voltage. Levels reached through
+# different transformers of one rating differ by rounding of their ratios.
+const _PRESET_COMMON_VOLTAGE_RTOL = 1e-3
+const _PRESET_OTHER_VOLTAGE = ("refuse", "scale")
+
 function _apply_smart_ibr_augmentation!(net′::Dict{String,Any},
                                               entries::Vector{TransformEntry},
-                                              cfg::Dict)
+                                              cfg::Dict, findings::Vector{Finding},
+                                              bus_voltage_map)
     get(cfg, "enabled", false) === true || return
+    other_voltage = get(cfg, "other_voltage", "refuse")
+    other_voltage in _PRESET_OTHER_VOLTAGE || throw(ArgumentError(
+        "augment.smart_ibr.other_voltage must be one of " *
+        "$(join(_PRESET_OTHER_VOLTAGE, ", ")); got $(repr(other_voltage))"))
     region  = String(get(cfg, "region", "Aus_A"))
     regions = get(cfg, "regions", Dict())
     rdef    = get(regions, region, nothing)
@@ -396,21 +421,103 @@ function _apply_smart_ibr_augmentation!(net′::Dict{String,Any},
     profiles = get(net′, "control_profile", Dict())
     profiles isa Dict || return
 
-    for (cp_id, cp) in profiles
+    voltages = nothing      # built once, for the first law that needs it
+    for cp_id in sort!(collect(keys(profiles)))
+        cp = profiles[cp_id]
         cp isa Dict || continue
         for law in ("volt_var", "volt_watt")
             sub = get(cp, law, nothing)
             sub isa Dict || continue            # only fill a declared sub-object
             rlaw = get(rdef, law, nothing)
             rlaw isa Dict || continue
+            factor, confidence, suffix, basis = 1.0, :standard, "", ""
+            if haskey(rlaw, "breakpoints") && !haskey(sub, "breakpoints")
+                voltages === nothing && (voltages = _ConnectionVoltages(net′,
+                    Dict{String,Float64}(bus_voltage_map)))
+                fit = _preset_voltage_fit(voltages, cp_id, law, sub, rlaw,
+                                          get(rdef, "v_nominal", nothing), other_voltage)
+                if fit.code !== nothing
+                    push!(findings, _preset_refusal(fit, cp_id, law, region))
+                    continue
+                end
+                factor = fit.factor
+                if fit.scaled
+                    confidence, suffix = :heuristic, "_scaled"
+                    basis = "; breakpoints scaled by $(round(factor; sigdigits=6)) from the " *
+                            "preset's $(fit.detail["v_preset"]) V to the $(fit.voltage) V the units read"
+                end
+            end
             for (field, val) in rlaw
                 haskey(sub, field) && continue  # respect explicit values
-                sub[field] = deepcopy(val)
+                new = field == "breakpoints" && !isone(factor) ? factor .* Float64.(val) : deepcopy(val)
+                sub[field] = new
                 push!(entries, TransformEntry(
-                    :control_profile, cp_id, "$(law).$(field)", nothing, val,
-                    "AS_NZS_4777.2:2020_$(region)_$(law)_default", :standard,
-                    "$(law) $(field) defaulted from region $(region)"))
+                    :control_profile, cp_id, "$(law).$(field)", nothing, deepcopy(new),
+                    "AS_NZS_4777.2:2020_$(region)_$(law)_default$(suffix)", confidence,
+                    "$(law) $(field) defaulted from region $(region)$(basis)"))
             end
         end
     end
+end
+
+# Whether the breakpoints of a preset law fit the units under profile `cp_id`:
+# `(code, scaled, factor, voltage, detail)`, `code` naming the Finding when they
+# are not installed.
+function _preset_voltage_fit(voltages, cp_id, law, sub, rlaw, v_preset, other_voltage)
+    detail = Dict{String,Any}("law" => law, "v_preset" => v_preset, "units" => Dict{String,Any}())
+    result(code; scaled=false, factor=1.0, voltage=nothing) =
+        (; code, scaled, factor, voltage, detail)
+    undecided(reason) = (detail["reason"] = reason; result("W.IBR.PRESET_VOLTAGE_UNKNOWN"))
+    preset_reference = get(rlaw, "voltage_reference", "PN_PER_PHASE")
+    reference = get(sub, "voltage_reference", preset_reference)
+    detail["voltage_reference"] = reference
+    v_preset isa Real && !(v_preset isa Bool) && isfinite(v_preset) && v_preset > 0 ||
+        return undecided("no_preset_nominal")
+    preset_between = startswith(uppercase(string(preset_reference)), "PP")
+    units = Dict(string(id) => inv for (id, inv) in _table(voltages.context.net, "ibr")
+                 if inv isa AbstractDict && get(inv, "control_profile", nothing) == cp_id)
+    isempty(units) && return undecided("no_unit")
+
+    fits, volts = true, Float64[]
+    for id in sort!(collect(keys(units)))
+        read = _ibr_monitored_nominals(voltages, units[id], reference)
+        detail["units"][id] = read.volts === nothing ?
+            Dict{String,Any}("reason" => read.reason) :
+            Dict{String,Any}("v_nominal" => read.volts, "between_phases" => read.between_phases)
+        read.volts === nothing && continue
+        append!(volts, read.volts)
+        fits &= read.between_phases == preset_between &&
+                all(v -> abs(v / v_preset - 1) <= _PRESET_NOMINAL_RTOL, read.volts)
+    end
+    unknown = [r["reason"] for r in values(detail["units"]) if haskey(r, "reason")]
+    isempty(unknown) || return undecided(join(sort!(unique(unknown)), ", "))
+    fits && return result(nothing)
+    lo, hi = extrema(volts)
+    one_voltage = hi - lo <= _PRESET_COMMON_VOLTAGE_RTOL * hi
+    detail["one_voltage"] = one_voltage
+    other_voltage == "scale" && one_voltage || return result("W.IBR.PRESET_VOLTAGE_MISMATCH")
+    voltage = (lo + hi) / 2
+    result(nothing; scaled=true, factor=voltage / v_preset, voltage=round(voltage; digits=2))
+end
+
+function _preset_refusal(fit, cp_id, law, region)
+    d = fit.detail
+    shown = map(sort!(collect(d["units"]); by=first)) do (id, r)
+        haskey(r, "reason") ? "'$id' ($(r["reason"]))" :
+            "'$id' ($(join(unique(round.(r["v_nominal"]; digits=1)), "/")) V " *
+            (r["between_phases"] ? "between phases)" : "phase to return)")
+    end
+    length(shown) > 5 && (shown = [shown[1:5]; "$(length(shown) - 5) more"])
+    where_ = isempty(shown) ? "" : " Units: " * join(shown, ", ") * "."
+    message = if fit.code == "W.IBR.PRESET_VOLTAGE_UNKNOWN"
+        "Control profile '$cp_id': the $law curve of region $region was not installed, " *
+        "because " * (d["reason"] == "no_unit" ? "no IBR uses the profile" :
+            d["reason"] == "no_preset_nominal" ? "the region states no v_nominal" :
+            "the nominal voltage the units read is not known") * ".$where_"
+    else
+        "Control profile '$cp_id': the $law curve of region $region was not installed. " *
+        "Its breakpoints are volts on a $(d["v_preset"]) V nominal " *
+        "($(d["voltage_reference"]) in the profile), and the units read another voltage.$where_"
+    end
+    Finding(WARNING, fit.code, :augmentation, :control_profile, cp_id, message, d)
 end
