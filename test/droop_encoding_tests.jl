@@ -78,7 +78,7 @@ const DROOP_SOLVER = ("tol" => 1e-10, "constr_viol_tol" => 1e-10,
 
     # The OPF applies this cap: at a stiff 260 V a 6 kVA unit that maximizes its
     # export reaches 0.24064 of its rating, not the curve's 0.2.
-    @test curve(260.0) + difference(260.0) ≈ 0.24064 atol=5e-6      # printed digits
+    @test round(curve(260.0) + difference(260.0); digits=5) == 0.24064
     for per_unit in (true, false)
         net = droop_net(; voltage=260.0, vv=false)
         merge!(net["ibr"]["pv"], Dict{String,Any}("p_min" => [0.0], "p_max" => [6000.0],
