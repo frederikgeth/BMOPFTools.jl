@@ -743,7 +743,7 @@
                                 "type": "number",
                                 "minimum": -1,
                                 "maximum": 1,
-                                "description": "Power factor; positive = lagging (Q absorption), negative = leading (Q injection)"
+                                "description": "Signed power factor. For an IBR that injects active power at its terminals, a positive value absorbs reactive power and a negative value injects it; when the IBR draws active power, both directions reverse"
                             }
                         },
                         "required": ["pf"]
@@ -1355,7 +1355,7 @@
         },
         "q_ref_type": {
             "type": "string",
-            "description": "Reactive-power limit reference: VAR_MAX (fixed Q limits) or VAR_AVAILABLE (limits scale with sqrt(s_max^2 - P^2))",
+            "description": "Reactive-power limit reference: VAR_MAX (Q limits are fixed fractions of s_max, not of q_max) or VAR_AVAILABLE (limits scale with sqrt(s_max^2 - P^2))",
             "enum": ["VAR_MAX", "VAR_AVAILABLE"]
         },
         "p_ref_type": {

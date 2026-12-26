@@ -397,6 +397,34 @@ end
     @test Q ≈ -12_000.0   atol=150.0
 end
 
+@testset "PV droop vs OpenDSS — VARMAX with unequal kvar limits" begin
+    # RefReactivePower=VARMAX scales the injecting side of the curve (0.44) by
+    # kvarMax and the absorbing side (−0.60) by kvarMaxAbs. q_ref = "VAR_MAX"
+    # scales both by s_max, so the curve is carried over by the two ratios
+    # (docs/src/spec/ibr/control_profile.md, "Base of VAR_MAX").
+    kVA, kvar_max, kvar_max_abs = 10.0, 4.4, 6.0
+    # InvControl stops within VarChangeTolerance = 0.0005 of its base; 5 var is
+    # that fraction of the 10 kVA rating.
+    atol_var = 0.0005 * kVA * 1e3
+    for (vsrc, Q_expected, Q_unscaled) in ((200.0, 0.44 * kvar_max * 1e3, 0.44 * kVA * 1e3),
+                                           (275.0, -0.60 * kvar_max_abs * 1e3, -0.60 * kVA * 1e3))
+        params = (; vsrc, kVA, Pmpp=5.0, load_kw=3.0, load_kvar=1.0, mode=:vv)
+        V_ods, P_ods, Q_ods = _ods_pv_droop(; params..., kvar_max, kvar_max_abs)
+        @test Q_ods ≈ Q_expected atol=atol_var
+        net = _net_pv_1ph_droop(; params...)
+        volt_var = net["control_profile"]["cp"]["volt_var"]
+        absorb, inject = volt_var["q_limits"]
+        _, res = _bmopf_volts_opf(net)
+        @test res["ibr"]["pv"]["1"]["qg"] ≈ Q_unscaled atol=atol_var
+        volt_var["q_limits"] = [absorb * kvar_max_abs / kVA, inject * kvar_max / kVA]
+        V_bm, res = _bmopf_volts_opf(net)
+        @test res["termination_status"] in SOLVED_STATUSES
+        @test res["ibr"]["pv"]["1"]["qg"] ≈ Q_ods atol=atol_var
+        @test res["ibr"]["pv"]["1"]["pg"] ≈ P_ods atol=atol_var
+        _cmp_volts(V_ods, V_bm; label="varmax-base: ", atol=ORACLE_PF_ATOL_V)
+    end
+end
+
 @testset "PV droop vs OpenDSS — Volt-watt only" begin
     # Below threshold (converged V < 253 V): uncurtailed, P ≈ Pmpp.
     res, P, _ = _check_pv_droop((vsrc=242.0, kVA=14.0, Pmpp=10.0, load_kw=3.0,
