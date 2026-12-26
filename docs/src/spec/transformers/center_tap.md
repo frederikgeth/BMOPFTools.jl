@@ -76,6 +76,14 @@ unit, so that its ratings, taps and the OPF center-tap equations still apply.
 Storing the full
 $X_{HL}$ on the HV side with no LV leakage drops the leg-to-leg leakage.
 
+The resistances are the arms' own values. An absent `r_series_to_2` takes the
+value of `r_series_to`. The convention of a two-winding pair, where the whole
+short-circuit resistance may sit on one side
+([Transformers](../transformer.md#Loss-components)), does not carry over: one
+value cannot give three arms. HV resistance alone says nothing about the legs,
+and `r_series_to_2` alone says nothing about leg 1 or the HV coil. State an
+explicit 0 for an arm that is meant to be lossless.
+
 ## 2. Input symbols
 
 | Field | Symbol | Notes |
@@ -296,6 +304,11 @@ reciprocal primitive on the HV power base, then transforms the three LV current
 rows to the LV base. The normalized matrix is therefore generally
 nonsymmetric; transforming it back to SI recovers the reciprocal physical
 primitive.
+
+An absent `r_series_from` or `r_series_to` is read as 0 Ω. `analyze` checks
+each arm and reports an unstated one as `W.DOM.XFMR_RESISTANCE_ABSENT`, with
+the arm's winding number (1 HV, 2 leg 1, 3 leg 2). Leg 2 is unstated only when
+`r_series_to` and `r_series_to_2` are both absent.
 
 [`from_dss`](@ref) writes the star arms from OpenDSS's `XHL`, `XHT` and `XLT`
 with the conversion of §1, each arm in ohms on its own side's base, and

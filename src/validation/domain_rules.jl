@@ -39,6 +39,7 @@ function domain_rules_check(net::Dict{String,Any},
     _check_transformer_neutral_grounding(net, findings, n_checks)
     _check_transformer_tap_bounds(net, findings, n_checks)
     _check_transformer_ideal(net, findings, thresholds, n_checks)
+    _check_transformer_resistance_absent(net, findings, n_checks)
     _check_transformer_leakage_physical(net, findings, n_checks)
     _check_transformer_orientation(net, findings, n_checks)
     _check_nonnegative_fields(net, findings, n_checks)
@@ -1793,6 +1794,68 @@ function _check_transformer_ideal(net, findings, thresh, n_checks)
                                  "x_series_total" => X, "r_series_total" => R)))
         end
     end
+end
+
+# 1-based windings of a unit whose series resistance the engine reads as 0 Ω
+# because the data does not state it; `nothing` when the unit is not listed.
+#
+#   • `n_winding`: each winding has its own `r_winding`.
+#   • `center_tap`: three star arms, HV (1), LV leg 1 (2) and LV leg 2 (3). A
+#     field states its own arm only, except that leg 2 defaults to leg 1.
+#   • the two-winding subtypes: listed as a whole (empty list), and only with no
+#     resistance field at all. A short-circuit test gives the sum of the two
+#     sides, so all of it on one side is a complete statement
+#     (docs/src/spec/transformer.md). The legacy `r_series` is a wye-winding
+#     field, which the engine reads on wye–delta units only.
+function _xfmr_r_absent(t, subtype)
+    if subtype == "n_winding"
+        ws = get(t, "windings", nothing)
+        ws isa AbstractVector || return nothing        # E.COMP.MISSING_REQUIRED
+        absent = Int[k for (k, w) in enumerate(ws)
+                     if w isa AbstractDict && !haskey(w, "r_winding")]
+        return isempty(absent) ? nothing : absent
+    elseif subtype == "center_tap"
+        leg1 = haskey(t, "r_series_to")
+        stated = (haskey(t, "r_series_from"), leg1, leg1 || haskey(t, "r_series_to_2"))
+        return all(stated) ? nothing : Int[k for k in 1:3 if !stated[k]]
+    end
+    fields = subtype in ("wye_delta", "delta_wye") ?
+             ("r_series_from", "r_series_to", "r_series") : ("r_series_from", "r_series_to")
+    return any(k -> haskey(t, k), fields) ? nothing : Int[]
+end
+
+# Report transformers whose series resistance is not stated. The OPF and the
+# admittance export read an absent resistance as 0 Ω, so the winding has no
+# copper loss and nothing in the data says that this was intended. An explicit
+# zero is a lossless model and is not reported. The regulator subtypes are
+# near-ideal tap changers and are not checked, as for W.DOM.XFMR_LEAKAGE_ABSENT.
+function _check_transformer_resistance_absent(net, findings, n_checks)
+    affected = Dict{String,Any}[]
+    xfmr = get(net, "transformer", Dict())
+    for subtype in _XFMR_LEAKAGE_SUBTYPES
+        sub = get(xfmr, subtype, nothing)
+        sub isa AbstractDict || continue
+        for id in sort!(collect(keys(sub)))
+            t = sub[id]
+            t isa AbstractDict || continue
+            n_checks[] += 1
+            absent = _xfmr_r_absent(t, subtype)
+            absent === nothing && continue
+            entry = Dict{String,Any}("id" => id, "subtype" => subtype)
+            isempty(absent) || (entry["windings"] = absent)
+            push!(affected, entry)
+        end
+    end
+    isempty(affected) && return
+    shown = join(("'$(a["id"])'" for a in affected[1:min(end, 5)]), ", ")
+    length(affected) > 5 && (shown *= " and $(length(affected) - 5) more")
+    push!(findings, Finding(WARNING, "W.DOM.XFMR_RESISTANCE_ABSENT", :domain_rules,
+        :transformer, nothing,
+        "$(length(affected)) transformer(s) state no series resistance, or omit it on a " *
+        "winding: $shown. The OPF and the admittance export read an absent " *
+        "resistance as 0 Ω, which understates losses and voltage drop. Set the measured or " *
+        "nameplate resistance, or set the field to exactly 0 if a lossless winding is intended.",
+        Dict{String,Any}("n_transformers" => length(affected), "transformers" => affected)))
 end
 
 # Physics-based reactance-sign / realizability check for transformer leakage.

@@ -154,6 +154,10 @@ the table summarizes what the engine does.
 | Case | Engine behavior | Finding |
 |---|---|---|
 | No leakage reactance field on a two-bus isolating subtype | Read as zero: ideal coupling, as for explicit zero leakage | `W.DOM.XFMR_LEAKAGE_ABSENT` |
+| No series resistance field on a `single_phase`, `wye_delta` or `delta_wye` unit; an unstated arm resistance on a `center_tap` unit; no `r_winding` on an `n_winding` winding | Read as zero: no copper loss, as for an explicit zero | `W.DOM.XFMR_RESISTANCE_ABSENT` |
+| Resistance (or reactance) on one side only of a `single_phase`, `wye_delta` or `delta_wye` unit | The other side is zero: all of it sits on the stated side | – |
+| Resistance on some arms only of a `center_tap` unit | The other arms are zero, except that leg 2 takes the leg-1 value (see [Center-tap](transformers/center_tap.md)) | `W.DOM.XFMR_RESISTANCE_ABSENT` |
+| Series resistance explicitly zero | Lossless winding, built as given | – |
 | All leakage zero | Ideal coupling: the voltage rows become exact ratios; no admittance is inverted (see [Zero-impedance transformers](#Zero-impedance-(ideal)-transformers)) | `I.DOM.XFMR_IDEAL` |
 | An ideal row implied by other ideal elements or fixed voltages | The OPF build refuses the case | `E.INT.IDEAL_LOOP` |
 | Very small nonzero leakage | Built as given | `W.DOM.XFMR_LOW_IMPEDANCE` |
@@ -166,7 +170,8 @@ the table summarizes what the engine does.
 | Stored `tap` zero, negative or not finite | Refused by the OPF, the power flow and the passive Ybus, also when tap bounds make the tap free | `E.DOM.XFMR_TAP_INVALID` |
 | Tap bounds absent, equal or invalid | See [Continuous tap optimization](@ref transformer-tap-optimization) | `I.DOM.XFMR_TAP_FIXED_AT_BOUND`, `E.DOM.XFMR_TAP_BOUNDS_INVALID` |
 | A tap field on an `n_winding` unit | Refused at build | – |
-| `s_rating` absent on a two-bus subtype | No nameplate cap | – |
+| `s_rating` absent on a two-bus subtype | No nameplate cap | `E.COMP.MISSING_REQUIRED` |
+| `s_rating` zero or negative | Refused by the OPF and power-flow build | – |
 | No finite `i_max` or `s_max` on an `n_winding` winding | That winding is not limited | `W.OPS.XFMR_UNCONSTRAINED` |
 | Leakage reactance matrix with a negative eigenvalue (`center_tap`, `n_winding`) | Built as given | `W.DOM.XFMR_X_NOT_PSD` |
 | `v_nom_from` or `v_nom_to` not positive | The ratio is undefined; the OPF cannot be built | `E.DOM.XFMR_VREF_INVALID` |
@@ -185,6 +190,7 @@ check transformer data and the transformer model are:
 | `E.DOM.XFMR_NEUTRAL_UNSUPPORTED` | E | Neutral grounding impedance where no neutral can be grounded |
 | `E.DOM.XFMR_TAP_BOUNDS_INVALID`, `I.DOM.XFMR_TAP_FIXED_AT_BOUND` | E, I | Tap bounds that are not a valid range, or equal bounds |
 | `I.DOM.XFMR_IDEAL`, `W.DOM.XFMR_LOW_IMPEDANCE`, `W.DOM.XFMR_LEAKAGE_ABSENT` | I, W, W | Zero, very small or absent leakage |
+| `W.DOM.XFMR_RESISTANCE_ABSENT` | W | Series or winding resistance not stated |
 | `W.DOM.XFMR_X_NONINDUCTIVE`, `W.DOM.XFMR_X_NOT_PSD` | W | Negative reactance, or a leakage reactance matrix that is not positive semidefinite |
 | `W.DOM.XFMR_RATIO_OOB`, `W.DOM.XFMR_REVERSED`, `W.DOM.XFMR_STEP_UP`, `W.VOLT.XFMR_RATIO` | W | Ratio or orientation inconsistent with the network |
 | `W.SPEC.XFMR_TMAP_ARITY` | W | Terminal-map length differs from the subtype's arity |

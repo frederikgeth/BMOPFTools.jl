@@ -21,7 +21,7 @@ reason = "x_sc pair of an n_winding unit; _check_nw_couplings has already refuse
 [[default]]
 field = '*_series_*'
 value = '0.0'
-reason = "absent winding impedance is 0 ohm (docs/src/spec/transformer.md); W.DOM.XFMR_LEAKAGE_ABSENT reports absent reactance"
+reason = "absent winding impedance is 0 ohm (docs/src/spec/transformer.md); W.DOM.XFMR_LEAKAGE_ABSENT and W.DOM.XFMR_RESISTANCE_ABSENT report it"
 [default.reads]
 "src/io/transformer_leakage.jl" = 1
 
@@ -484,7 +484,7 @@ reason = "fingerprint for duplicate linecodes, taken only when R or X is present
 [[default]]
 field = 'r_series_from'
 value = '0.0'
-reason = "absent winding resistance is 0 ohm; REVIEW: no Finding reports it when the reactance is present"
+reason = "absent winding resistance is 0 ohm (docs/src/spec/transformer.md); W.DOM.XFMR_RESISTANCE_ABSENT reports a unit that states none"
 [default.reads]
 "ext/BMOPFOpfExt/transformer.jl" = 5
 "src/io/to_ybus.jl" = 5
@@ -492,7 +492,7 @@ reason = "absent winding resistance is 0 ohm; REVIEW: no Finding reports it when
 [[default]]
 field = 'r_series_to'
 value = '0.0'
-reason = "absent winding resistance is 0 ohm; REVIEW: no Finding reports it when the reactance is present"
+reason = "absent winding resistance is 0 ohm (docs/src/spec/transformer.md); W.DOM.XFMR_RESISTANCE_ABSENT reports a unit that states none"
 [default.reads]
 "ext/BMOPFOpfExt/transformer.jl" = 4
 "src/io/to_ybus.jl" = 4
@@ -507,7 +507,7 @@ reason = "second leg equals the first when absent (docs/src/spec/transformers/ce
 [[default]]
 field = 'r_winding'
 value = '0.0'
-reason = "absent winding resistance is 0 ohm; REVIEW: optional in the schema, and no Finding reports it"
+reason = "absent winding resistance is 0 ohm (docs/src/spec/transformer.md); W.DOM.XFMR_RESISTANCE_ABSENT reports it"
 [default.reads]
 "src/io/nwinding.jl" = 1
 "src/io/to_ybus.jl" = 1
@@ -533,7 +533,7 @@ reason = "weight for ranking devices at an earth point; no electrical use"
 [[default]]
 field = 's_rating'
 value = '0.0'
-reason = "an absent rating is no cap (docs/src/spec/transformer.md); REVIEW: 0 is a sentinel, so an explicit rating of 0 VA is uncapped too"
+reason = "an absent rating is no cap (docs/src/spec/transformer.md) and E.COMP.MISSING_REQUIRED reports it; the OPF build refuses an explicit 0 VA (_validate_magnitude_fields)"
 [default.reads]
 "ext/BMOPFOpfExt/transformer.jl" = 6
 "ext/BMOPFOpfExt/variables.jl" = 2
@@ -628,7 +628,7 @@ reason = "result labels only; the schema requires the field"
 [[default]]
 field = 'topology'
 value = '"FOUR_LEG"'
-reason = "E.COMP.MISSING_REQUIRED reports an absent field; REVIEW: the FOUR_LEG reading is not documented"
+reason = "E.COMP.MISSING_REQUIRED and W.SPEC.INV_TOPOLOGY report an absent field; REVIEW: the OPF still builds it as FOUR_LEG, which is not documented"
 [default.reads]
 "ext/BMOPFOpfExt/ibr.jl" = 2
 "ext/BMOPFOpfExt/objective.jl" = 1
@@ -676,9 +676,8 @@ reason = "limit shown in a rendered report, under the name the Finding uses"
 [[default]]
 field = 'v_nom'
 value = '1.0'
-reason = "the builders refuse an absent winding voltage first; REVIEW: winding_limit_coverage reads it as 1 V"
+reason = "E.COMP.MISSING_REQUIRED reports an absent field and the builders refuse it"
 [default.reads]
-"src/analysis/winding_limit_coverage.jl" = 1
 "src/io/nwinding.jl" = 1
 
 [[default]]
@@ -691,7 +690,7 @@ reason = "the same field under a symbol key"
 [[default]]
 field = 'v_nom_from'
 value = '1.0'
-reason = "the builders refuse an absent nominal voltage first; REVIEW: checks that run without a build use a ratio of 1"
+reason = "E.COMP.MISSING_REQUIRED reports an absent field and the builders refuse it; REVIEW: analysis passes still propagate voltages at a ratio of 1"
 [default.reads]
 "ext/BMOPFOpfExt/core.jl" = 1
 "ext/BMOPFOpfExt/per_unit.jl" = 1
@@ -702,7 +701,7 @@ reason = "the builders refuse an absent nominal voltage first; REVIEW: checks th
 [[default]]
 field = 'v_nom_to'
 value = '1.0'
-reason = "the builders refuse an absent nominal voltage first; REVIEW: checks that run without a build use a ratio of 1"
+reason = "E.COMP.MISSING_REQUIRED reports an absent field and the builders refuse it; REVIEW: analysis passes still propagate voltages at a ratio of 1"
 [default.reads]
 "ext/BMOPFOpfExt/core.jl" = 1
 "ext/BMOPFOpfExt/per_unit.jl" = 1

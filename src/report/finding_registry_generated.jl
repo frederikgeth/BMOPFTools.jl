@@ -759,6 +759,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
+    "W.DOM.XFMR_RESISTANCE_ABSENT" => (
+        severity="WARNING",
+        namespace="DOM",
+        catalogue_section="DOM",
+        section_title="domain plausibility",
+        meaning="At least one transformer does not state its series resistance. The OPF and the admittance export read an absent resistance as 0 Ω, so the case understates losses and voltage drop without the data saying so. A `single_phase`, `wye_delta` or `delta_wye` unit is listed when it has no resistance field at all (`r_series_from`, `r_series_to`, for `wye_delta` and `delta_wye` also the legacy `r_series`). One field is enough there, because the whole short-circuit resistance may be placed on one side. The units with three or more windings are checked per winding: an `n_winding` unit is listed when any winding has no `r_winding`, and a `center_tap` unit when it lacks `r_series_from` (winding 1) or `r_series_to` (winding 2). `r_series_to_2` (winding 3) defaults to `r_series_to`, so it is absent only when both are. An explicit zero is a lossless model and is not reported. One Finding covers the case: `detail[\"transformers\"]` lists the `id` and `subtype` of every such unit, with the 1-based `windings` for `n_winding` and `center_tap`, and `n_transformers` counts them. **Fix:** set the measured or nameplate resistance, or set the field to exactly 0 if a lossless winding is intended. Regulators are not checked.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
     "W.DOM.XFMR_LOW_IMPEDANCE" => (
         severity="WARNING",
         namespace="DOM",
