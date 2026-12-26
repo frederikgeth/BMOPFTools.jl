@@ -475,7 +475,10 @@ bands = [
 #
 # Snap rule: nearest standard level within the relative `tolerance` band; a
 # value outside every band is left unchanged (so genuinely non-standard buses
-# are preserved). Off by default — no behavior change unless enabled.
+# are preserved). So is a value that two levels could explain, such as 10.5 kV
+# (10 or 11 kV) or 34.65 kV (33 kV at 1.05 pu, or 35 kV); it is reported
+# (I.PROV.VOLTAGE_SNAP_AMBIGUOUS). Off by default — no behavior change unless
+# enabled.
 #
 # Levels are PHASE-TO-NEUTRAL (per-conductor) volts, matching how v_nom is
 # reported. The familiar line-to-line name is given in a comment in the preset
