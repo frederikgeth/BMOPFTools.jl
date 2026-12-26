@@ -37,7 +37,7 @@ following that the case supplies:
 | 1 | `v_declared` | The declared value |
 | 2 | `transformer_winding` | The rating, per conductor, of the isolating transformer windings that lines, closed switches or regulators join to the source |
 | 3 | `load_v_nom` | The `v_nom`, per conductor, of the loads joined to the source in the same way |
-| 4 | `standard_level` | The common nominal voltage the set-point is at (within 0.1 %), or else the only one within 6 % of it. `meta.frequency` selects the 50 Hz or the 60 Hz list |
+| 4 | `standard_level` | The set-point, if it is at a common nominal voltage (within 0.1 %), or else the only such voltage within 6 % of it. `meta.frequency` selects the 50 Hz or the 60 Hz list |
 | 5 | `setpoint` | The set-point, with `W.VOLT.SOURCE_NOMINAL_UNDECIDED` |
 
 Ratings more than 10 % from the set-point are ignored, and where ratings differ,

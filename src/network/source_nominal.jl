@@ -105,11 +105,11 @@ end
 
 # The standard level `setpoint` operates at, or `nothing` when none or more than
 # one is near: 241.5 V is 230 V at 1.05 as well as 240 V at 1.006. Two spellings of
-# one level (230 V and 400/√3 V) count once, as the first listed.
+# one level (230 V and 400/√3 V) count once, as the first listed. A set-point at a
+# level is returned as it is: it may be another spelling, as 12.7 kV of 22/√3 kV.
 function _standard_level(setpoint, levels)
     distance(v) = abs(setpoint / v - 1)
-    closest = argmin(distance, levels)
-    distance(closest) <= _NOMINAL_AT_LEVEL_RTOL && return closest
+    minimum(distance, levels) <= _NOMINAL_AT_LEVEL_RTOL && return setpoint
     near = [v for v in levels if _operates_at(setpoint, v; tol=_NOMINAL_SNAP_TOL)]
     isempty(near) && return nothing
     maximum(near) <= minimum(near) * (1 + _NOMINAL_SAME_LEVEL_RTOL) ? first(near) : nothing

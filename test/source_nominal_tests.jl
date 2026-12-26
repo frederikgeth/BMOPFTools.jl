@@ -92,7 +92,7 @@ _sn_bounds(net) = (out = first(augment_case(net));
         run(v; kw...) = (r = _sn_result(_sn_line(fill(v, 3); kw...)); (only(r.records), _sn_codes(r)))
         # At a common nominal voltage the source stays there, silently.
         for v in (230.0, 400 / sqrt(3), 240.0, 415 / sqrt(3), 11000 / sqrt(3), 120.0, 7200.0,
-                  12470 / sqrt(3), 13800 / sqrt(3), 230000 / sqrt(3))
+                  12470 / sqrt(3), 13800 / sqrt(3), 230000 / sqrt(3), 12700.0, 6350.0)
             record, codes = run(v)
             @test record["nominal_v"] ≈ v rtol=RTOL_IDENTITY
             @test record["basis"] == "standard_level" && isempty(codes)
