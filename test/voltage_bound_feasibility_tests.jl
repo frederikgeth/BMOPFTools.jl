@@ -2,6 +2,14 @@
 # that does not (issue #960). Every fixture under test/data that the package reads
 # and `solve_opf` solves as it is must still solve after augmentation. The solver's
 # verdict on the unmodified fixture is the evidence, not a stored result.
+#
+# A solved run proves that a point within the bounds exists. "Locally infeasible"
+# proves nothing: some fixtures have a terminal that nothing feeds, no equation
+# fixes its voltage, and Ipopt's path then depends on rounding, so the same case
+# solves on one platform and stalls on another. A case therefore counts as
+# infeasible only when it fails with every linear-solver setting below. The first
+# setting is the Ipopt default.
+const _VBF_MUMPS = [(pivtol, scaling) for scaling in (77, 0, 8) for pivtol in (1e-6, 1e-3, 1e-1)]
 
 # Cases that solve only outside the voltage quality the default recipe asks for:
 # their bounds are the right multiples of the right nominal voltages, and the case
@@ -32,12 +40,13 @@ const _VBF_WITNESSES = (
 
 @testset "augment_case keeps solvable fixtures solvable" begin
     root = joinpath(@__DIR__, "data")
-    optimizer = JuMP.optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0, "max_iter" => 1000)
+    optimizers = [JuMP.optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0, "max_iter" => 1000,
+                      "mumps_pivtol" => pivtol, "mumps_scaling" => scaling) for (pivtol, scaling) in _VBF_MUMPS]
     # Partial records and tool-specific decks among the fixtures do not read, build
     # or augment; that is what other tests use them for. Augmentation errors on a case
     # that solves are not caught.
     attempt(f) = try f() catch err; err isa InterruptException && rethrow(); nothing end
-    solves(net) = solve_opf(net; optimizer)["termination_status"] in SOLVED_STATUSES
+    solves(net, optimizer) = solve_opf(net; optimizer)["termination_status"] in SOLVED_STATUSES
     quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
     solved = String[]
     for (dir, _, files) in walkdir(root), file in files
@@ -48,10 +57,11 @@ const _VBF_WITNESSES = (
         json && !occursin("\"bus\"", read(path, String)) && continue
         net = quiet(() -> attempt(() -> json ? parse_bmopf(path) : from_dss(path)))
         net === nothing && continue
-        quiet(() -> attempt(() -> solves(net))) === true || continue
+        quiet(() -> attempt(() -> solves(net, first(optimizers)))) === true || continue
         push!(solved, name)
-        augmented = quiet(() -> solves(first(augment_case(net))))
-        @test augmented == !haskey(_VBF_OUTSIDE_LIMITS, name) || (name, augmented)
+        prepared = quiet(() -> first(augment_case(net)))
+        feasible = quiet(() -> any(optimizer -> solves(prepared, optimizer), optimizers))
+        @test (name, feasible) == (name, !haskey(_VBF_OUTSIDE_LIMITS, name))
     end
     @test issubset(_VBF_WITNESSES, solved)
     @test issubset(keys(_VBF_OUTSIDE_LIMITS), solved)
