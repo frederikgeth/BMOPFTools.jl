@@ -34,7 +34,12 @@
 #   floating_service    nothing refers the service to earth
 #   split_phase         a further conductor on a split-phase service that is not a
 #                       verified high leg
-#   no_supply           no source or winding feeds any phase of the bus
+#   no_supply           no source or winding feeds the conductor
+#   inferred_roles      the winding that feeds the conductor also ends at a terminal
+#                       whose role the case neither declares nor shows
+#                       (`_shown_returns`)
+#   return_conductor    the conductor is a second neutral or earth (`vuf_max` only)
+#   unequal_pairs       the voltages between the three phases differ (`vuf_max` only)
 #   isolated_neutral    the neutral of the bus is a star point of loads or capacitors,
 #                       tied to no source, winding or earth
 #   pair_in_phase       the case declares no voltage between the two conductors
@@ -54,6 +59,7 @@ struct _ConductorNominals{C}
     referenced::Set{String}                                 # services referred to a return
     neutral::Set{_Conductor}                                # returns tied to the supply
     supplied::Set{_Conductor}                               # phases a source or winding feeds
+    unproven::Set{_Conductor}                               # fed if an undeclared label is a return
     rated::Dict{Tuple{_Conductor,_Conductor},Vector{Float64}} # supply-side windings across a pair
     to_return::Dict{_Conductor,Vector{_SupplyCoil}}         # supply-side coils to a return
     across::Dict{_Conductor,Vector{Tuple{_Conductor,_SupplyCoil}}}  # coils to another phase
@@ -63,17 +69,19 @@ struct _ConductorNominals{C}
 end
 
 function _ConductorNominals(net::Dict{String,Any}, levels::AbstractDict)
+    net = _with_shown_returns(net)
     cv = _ConnectionVoltages(net, Dict{String,Float64}(levels))
     ctx = cv.context
     conductor, service, is_return = ctx.conductor, ctx.service, ctx.is_return
     nominals = _ConductorNominals(cv, Set{String}(), Set{String}(service(first(c)) for c in cv.referred),
-        Set{_Conductor}(), Set{_Conductor}(), Dict{Tuple{_Conductor,_Conductor},Vector{Float64}}(),
+        Set{_Conductor}(), Set{_Conductor}(), Set{_Conductor}(), Dict{Tuple{_Conductor,_Conductor},Vector{Float64}}(),
         Dict{_Conductor,Vector{_SupplyCoil}}(), Dict{_Conductor,Vector{Tuple{_Conductor,_SupplyCoil}}}(),
         Dict{_Conductor,Set{Int}}(), Vector{_Conductor}[],
         Dict{Tuple{_Conductor,_Conductor},Union{Nothing,Float64}}())
 
     # Conductors a source, an earth connection or a winding holds.
     source_buses = Set{String}()
+    earthed = Set{_Conductor}()
     for source in _records(_table(net, "voltage_source"))
         bus = string(get(source, "bus", ""))
         push!(source_buses, bus)
@@ -86,6 +94,7 @@ function _ConductorNominals(net::Dict{String,Any}, levels::AbstractDict)
         id = string(id)
         for t in _labels(get(bus, "perfectly_grounded_terminals", nothing))
             push!(nominals.neutral, conductor(id, t))
+            push!(earthed, conductor(id, t))
         end
         id in source_buses || continue
         for t in _labels(get(bus, "terminal_names", nothing))
@@ -99,7 +108,7 @@ function _ConductorNominals(net::Dict{String,Any}, levels::AbstractDict)
 
     units = _supply_units(net)
     phases_of = [[[conductor(bus, t) for t in labels if !is_return(bus, t)] for (bus, labels, _, _) in unit.windings] for unit in units]
-    depth = _conductor_depths(phases_of, nominals.supplied)
+    depth = _conductor_depths(phases_of, nominals.supplied, earthed)
     for (unit, phases) in zip(units, phases_of), (j, (bus, labels, v, delta)) in enumerate(unit.windings)
         for t in labels
             is_return(bus, t) && push!(nominals.neutral, conductor(bus, t))
@@ -108,14 +117,83 @@ function _ConductorNominals(net::Dict{String,Any}, levels::AbstractDict)
         length(labels) == length(phases[j]) == 1 && push!(nominals.referenced, service(bus))
         for (i, (other, map, _, _)) in enumerate(unit.windings)
             (i == j || isempty(phases[i])) && continue
-            supply = _winding_depth(depth, phases[i])
+            supply = _winding_depth(depth, phases[i], earthed)
             new = Set{_Conductor}(c for c in phases[j] if supply < get(depth, c, -1))
             isempty(new) || _add_supply!(nominals, unit, bus, labels, new, v, delta, other, map)
         end
     end
+    if ctx.roles !== nothing && ctx.roles.inferred
+        sure = [[[conductor(bus, t) for t in labels if _surely_phase(ctx.roles, is_return, bus, t)]
+                 for (bus, labels, _, _) in unit.windings] for unit in units]
+        reachable = _conductor_depths(sure, nominals.supplied, earthed)
+        for windings in phases_of, w in windings
+            any(c -> haskey(reachable, c) && !haskey(depth, c), w) && union!(nominals.unproven, w)
+        end
+    end
     union!(nominals.supplied, keys(depth))
-    _level_unsettled!(nominals, net, units, phases_of, depth)
+    _level_unsettled!(nominals, net, units, phases_of, depth, earthed)
     nominals
+end
+
+# The network with the roles that it shows but does not declare. Without
+# `terminal_conventions` every label that is not a neutral by convention counts as a
+# phase, so in a case numbered 1 to 4 the neutral `4` does. Such a label is a return
+# where every terminal with it that something connects to is on a conductor that is
+#
+# - perfectly grounded;
+# - held at zero volts by a voltage source; or
+# - the fourth end of a winding, source or load whose other ends are a, b, c or 1, 2, 3.
+#
+# Otherwise the label keeps its role. Only the nominals of the voltage bounds use
+# this; the levels and the terminal order of the bound arrays do not.
+function _with_shown_returns(net)
+    returns = _shown_returns(net)
+    isempty(returns) && return net
+    roles = _index_roles(net)
+    merge(net, Dict{String,Any}("terminal_conventions" => Dict{String,Any}(
+        "phase" => sort!(collect(setdiff(roles.phase, returns))),
+        "neutral" => sort!(collect(union(roles.neutral, returns))),
+        "earth" => sort!(collect(roles.earth)))))
+end
+
+function _shown_returns(net)
+    out = Set{String}()
+    roles = _index_roles(net)
+    roles !== nothing && roles.inferred || return out
+    open_labels = filter(t -> !(lowercase(t) in _CONVENTION_PHASES), roles.phase)
+    isempty(open_labels) && return out
+    buses = _table(net, "bus")
+    # A neutral named bus by bus would be lost in a declaration for the whole case.
+    all(bus -> (n = get(bus, "neutral_terminal", nothing); n === nothing || n in roles.neutral), _records(buses)) || return out
+    conductor, _ = _copper_conductors(net, (_, _) -> false)
+    shown = Set{_Conductor}()
+    function fourth!(bus, map)
+        length(map) == 4 && bus isa AbstractString || return
+        rest = [t for t in map if !(lowercase(t) in _CONVENTION_PHASES)]
+        length(rest) == 1 && push!(shown, conductor(bus, only(rest)))
+    end
+    for (id, bus) in buses
+        bus isa AbstractDict || continue
+        foreach(t -> push!(shown, conductor(id, t)), _labels(get(bus, "perfectly_grounded_terminals", nothing)))
+    end
+    for (_, windings) in _isolating_units(net), (bus, labels) in windings
+        fourth!(bus, labels)
+    end
+    for load in _records(_table(net, "load"))
+        fourth!(get(load, "bus", nothing), _labels(get(load, "terminal_map", nothing)))
+    end
+    for source in _records(_table(net, "voltage_source"))
+        bus, map, volts = get(source, "bus", nothing), _labels(get(source, "terminal_map", nothing)), get(source, "v_magnitude", nothing)
+        fourth!(bus, map)
+        bus isa AbstractString && volts isa AbstractVector || continue
+        foreach(((t, v),) -> v isa Real && iszero(v) && push!(shown, conductor(bus, t)), zip(map, volts))
+    end
+    connected = _connected_terminals(net)
+    for t in open_labels
+        ends = [conductor(bus, u) for (bus, u) in connected if u == t]
+        !isempty(ends) && all(in(shown), ends) && push!(out, t)
+    end
+    out
 end
 
 # The isolating units as `(subtype, id, roll, windings)`, each winding as in
@@ -140,16 +218,17 @@ end
 
 # Number of isolating units between a phase conductor and the nearest source: a
 # winding whose phase conductors are all reached reaches those of the other windings.
+# An earthed conductor needs no source, so it does not keep a winding from counting.
 # By conductor rather than by bus, because the two sides of an open-delta regulator
 # bank share one conductor.
-function _conductor_depths(phases_of, sources)
+function _conductor_depths(phases_of, sources, earthed)
     depth = Dict{_Conductor,Int}(c => 0 for c in sources)
     round, grew = 0, true
     while grew
         round += 1
         reached = Set{_Conductor}()
         for windings in phases_of
-            any(w -> !isempty(w) && all(c -> haskey(depth, c), w), windings) || continue
+            any(w -> any(c -> haskey(depth, c), w) && all(c -> haskey(depth, c) || c in earthed, w), windings) || continue
             for w in windings, c in w
                 haskey(depth, c) || push!(reached, c)
             end
@@ -162,7 +241,12 @@ function _conductor_depths(phases_of, sources)
     depth
 end
 
-_winding_depth(depth, phases) = maximum(c -> get(depth, c, typemax(Int)), phases; init=-1)
+# Depth of a winding: that of its farthest conductor, where an earthed one that no
+# source reaches does not count unless they all are.
+function _winding_depth(depth, phases, earthed)
+    live = [depth[c] for c in phases if haskey(depth, c)]
+    isempty(live) || !all(c -> haskey(depth, c) || c in earthed, phases) ? typemax(Int) : maximum(live)
+end
 
 # Record what winding `labels` at `bus` supplies, from the winding `map` at `other`
 # of the same unit. `new` are its phase conductors that are farther from the source
@@ -266,7 +350,7 @@ end
 # Buses whose level is not reached, or is reached at another value, when the units
 # whose far level is not settled are left out. The high-leg power units, which
 # `_build_voltage_adjacency` leaves out, stay out.
-function _level_unsettled!(nominals, net, units, phases_of, depth)
+function _level_unsettled!(nominals, net, units, phases_of, depth, earthed)
     levels = nominals.cv.levels
     high_leg = _high_leg_power_units(net)
     kept = Dict{String,Any}()
@@ -275,7 +359,7 @@ function _level_unsettled!(nominals, net, units, phases_of, depth)
     end
     for (unit, phases) in zip(units, phases_of)
         (unit.subtype, unit.id) in high_leg && continue
-        _settled_unit(nominals, net, unit, phases, depth) &&
+        _settled_unit(nominals, net, unit, phases, depth, earthed) &&
             (kept[unit.subtype][unit.id] = net["transformer"][unit.subtype][unit.id])
     end
     settled = _assign_nominal_voltages(merge(net, Dict{String,Any}("transformer" => kept)))
@@ -289,7 +373,7 @@ end
 # Whether the level propagation gives the far side of a unit its per-conductor
 # voltage: the ratings are there, the roles of its terminals are decided, and each
 # winding on the supply side has the voltage across it that the propagation assumes.
-function _settled_unit(nominals, net, unit, conductors, depth)
+function _settled_unit(nominals, net, unit, conductors, depth, earthed)
     ctx = nominals.cv.context
     all(w -> isfinite(w[3]) && w[3] > 0, unit.windings) || return false
     for (factor, (_, labels, _, _)) in zip(_winding_factors(ctx, unit.subtype, net["transformer"][unit.subtype][unit.id]), unit.windings)
@@ -298,7 +382,7 @@ function _settled_unit(nominals, net, unit, conductors, depth)
         factor.reason === nothing ||
             factor.reason == "earthed_phase" && !(unit.subtype == "n_winding" && length(labels) == 2) || return false
     end
-    reached = [isempty(w) ? typemax(Int) : _winding_depth(depth, w) for w in conductors]
+    reached = [_winding_depth(depth, w, earthed) for w in conductors]
     supply = minimum(reached)
     supply == typemax(Int) && return false
     for (d, (bus, labels, _, _)) in zip(reached, unit.windings)

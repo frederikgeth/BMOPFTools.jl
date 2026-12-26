@@ -9,6 +9,11 @@
 # solves on one platform and stalls on another. A case therefore counts as
 # infeasible only when it fails with every linear-solver setting below. The first
 # setting is the Ipopt default.
+#
+# One success in nine would also hide a case that has become hard to solve. The
+# number of settings that solve is therefore checked as well. Every case that is not
+# in `_VBF_FRAGILE` solves with all nine on the platforms tried; the two of margin
+# are for the rounding of others.
 const _VBF_MUMPS = [(pivtol, scaling) for scaling in (77, 0, 8) for pivtol in (1e-6, 1e-3, 1e-1)]
 
 # Cases that solve only outside the voltage quality the default recipe asks for:
@@ -30,6 +35,13 @@ const _VBF_OUTSIDE_LIMITS = Dict(
     "scenario_edits/pf_3ph_line_mvasc.dss" => "an unbalanced load pulls phase c to 201 V of 239.6 V, below -10 %",
     "scenario_edits/pf_3ph_line_thevenin.dss" => "an unbalanced load pulls phase c to 198 V of 239.6 V, below -10 %",
     "scenario_edits/pf_3ph_line_upstream.dss" => "an unbalanced load pulls phase c to 202 V of 244.4 V, below -10 %")
+
+const _VBF_MIN_SOLVES = 7
+# Cases with a terminal that is connected but fed by nothing, or a winding with a free
+# end, which Ipopt does not solve reliably without bounds or with those written
+# before issue #960 either. One success is enough for them.
+const _VBF_FRAGILE = ("ideal_center_tap.json", "line_geometry/synthetic_ts.dss",
+    "transformer_interoperability/center_tap.dss", "transformer_interoperability/single_phase.dss")
 
 # The cases of issue #960, and those with the same cause: they must be among the
 # fixtures that solve, so that the gate cannot pass by skipping them.
@@ -60,9 +72,32 @@ const _VBF_WITNESSES = (
         quiet(() -> attempt(() -> solves(net, first(optimizers)))) === true || continue
         push!(solved, name)
         prepared = quiet(() -> first(augment_case(net)))
-        feasible = quiet(() -> any(optimizer -> solves(prepared, optimizer), optimizers))
-        @test (name, feasible) == (name, !haskey(_VBF_OUTSIDE_LIMITS, name))
+        solved_with = quiet(() -> count(optimizer -> solves(prepared, optimizer), optimizers))
+        if haskey(_VBF_OUTSIDE_LIMITS, name)
+            @test (name, solved_with) == (name, 0)
+        else
+            needed = name in _VBF_FRAGILE ? 1 : _VBF_MIN_SOLVES
+            @test (name, solved_with) == (name, max(solved_with, needed))
+        end
     end
     @test issubset(_VBF_WITNESSES, solved)
     @test issubset(keys(_VBF_OUTSIDE_LIMITS), solved)
+end
+
+@testset "no magnitude limit on a terminal that nothing connects to" begin
+    # Terminals 2 and 3 of bus b are declared, and no record connects to them.
+    net = first(augment_case(parse_bmopf(joinpath(@__DIR__, "data", "neutral_only_link.json"))))
+    limited(net) = Set((k.family, k.index) for k in opf_object_keys(build_opf_model(net; add_objective=false); kind=:constraint)
+        if k.family in (:bus_voltage_lower, :bus_voltage_upper, :bus_vpn_lower, :bus_vpn_upper, :bus_vpp_lower, :bus_vpp_upper) && k.index[1] == "b")
+    single = (:bus_voltage_lower, :bus_voltage_upper, :bus_vpn_lower, :bus_vpn_upper)
+    @test limited(net) == Set((f, ("b", 1)) for f in single)
+    # Pairs in order: 1-2, 1-3, 2-3. A load from 2 to the neutral connects 2.
+    merge!(net["bus"]["b"], Dict{String,Any}("vpp_min" => [1.0, 1.0, 1.0], "vpp_max" => fill(500.0, 3)))
+    @test limited(net) == Set((f, ("b", 1)) for f in single)
+    # An unbalance limit ties the phases together, so every magnitude limit counts.
+    tied = deepcopy(net); tied["bus"]["b"]["vuf_max"] = 0.02
+    @test length(limited(tied)) == 4 * 3 + 2 * 3
+    net["load"]["second"] = merge(net["load"]["customer"], Dict{String,Any}("terminal_map" => ["2", "4"]))
+    @test limited(net) == union(Set((f, ("b", k)) for f in single for k in 1:2),
+                                Set((f, ("b", 1)) for f in (:bus_vpp_lower, :bus_vpp_upper)))
 end

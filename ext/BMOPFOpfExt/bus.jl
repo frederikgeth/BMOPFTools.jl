@@ -37,12 +37,25 @@ function _init_kcl(bus_terminals, _grounded=nothing)
     kcl_r, kcl_i
 end
 
+# Limits that tie the phases of a bus to each other.
+const _PHASE_COUPLING_FIELDS = ("vpos_min", "vpos_max", "vneg_max", "vzero_max", "vuf_max",
+                                "va_diff_min", "va_diff_max")
+
+# Whether the magnitude limits on terminal `t` of bus `bid` are stamped: something
+# connects to it (`connected`), or another limit ties it to the phases beside it. No
+# equation fixes the voltage of any other terminal, so its magnitude limits restrict
+# nothing else, and Ipopt can stop at a false local infeasibility on their rows, which
+# hold free variables only.
+_is_limited(bid, bus, t, connected) = (bid, t) in connected ||
+    any(field -> get(bus, field, nothing) !== nothing, _PHASE_COUPLING_FIELDS)
+
 """
     _add_voltage_bounds!(model, net, bus_terminals, grounded, vars)
 
 Add |v|² ∈ [v_min², v_max²] at every ungrounded phase terminal that has bounds.
 Grounded terminals (fixed at 0) and source-fixed terminals are skipped, as are
 neutral terminals (their voltage is determined by physics, not operational limits).
+So are terminals that nothing connects to or limits otherwise (`_is_limited`).
 """
 function _add_voltage_bounds!(model, net, bus_terminals, grounded, vars;
                               constraint_context=nothing)
@@ -51,6 +64,7 @@ function _add_voltage_bounds!(model, net, bus_terminals, grounded, vars;
     register(family, index, cref) = _register_semantic_constraint!(
         constraint_context, family, index, cref)
     fixed = _source_fixed_terminals(net)
+    connected = BMOPFTools._connected_terminals(net)
     nlabels = BMOPFTools._neutral_labels(net)
 
     for (bid, bus) in get(net, "bus", Dict())
@@ -72,6 +86,7 @@ function _add_voltage_bounds!(model, net, bus_terminals, grounded, vars;
         for (k, t) in enumerate(phase_terms)
             (bid, t) in grounded && continue   # vr=vi=0 already fixed
             (bid, t) in fixed   && continue   # source-fixed, skip
+            _is_limited(bid, bus, t, connected) || continue
             vr_t = vr[(bid, t)]; vi_t = vi[(bid, t)]
             v2 = @expression(model, vr_t^2 + vi_t^2)
             lb = v_min isa AbstractVector ? get(v_min, k, nothing) : v_min
@@ -94,6 +109,7 @@ Enforce operational bus-level voltage limits (shared by OPF and feasibility OPF)
   ungrounded, non-source phase terminal when a neutral exists.
 - Phase-to-phase voltage magnitude bounds (`vpp_min`, `vpp_max`): applied to all
   unordered pairs of ungrounded phase terminals.
+  Both skip a terminal that nothing connects to or limits otherwise (`_is_limited`).
 - Intra-bus angle-difference bounds (`va_diff_min`, `va_diff_max`, radians): bilinear
   constraints enforcing the angle between every pair of phase terminals.
 """
@@ -101,6 +117,7 @@ function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
                                      constraint_context=nothing)
     vr    = vars[:vr]; vi = vars[:vi]
     fixed = _source_fixed_terminals(net)
+    connected = BMOPFTools._connected_terminals(net)
     sequence_roles = BMOPFTools._terminal_roles(net)
     earth = BMOPFTools._earth_labels(net)
     register(family, index, cref) = _register_semantic_constraint!(
@@ -120,6 +137,7 @@ function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
         phase_all  = [t for t in terminals if t != neutral && !(t in earth)]
         n_phase    = length(phase_all)
         applicable(t) = !((bid, t) in grounded) && !((bid, t) in fixed)
+        limited(t) = applicable(t) && _is_limited(bid, bus, t, connected)
 
         # ── a. Neutral voltage upper bound ──────────────────────────────────
         vn_max = get(bus, "vn_max", nothing)
@@ -139,7 +157,7 @@ function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
             _check_per_phase_bound(vpn_max, n_phase, bid, "vpn_max")
             neutral_grounded = (bid, neutral) in grounded
             for (k, t) in enumerate(phase_all)
-                applicable(t) || continue
+                limited(t) || continue
                 vr_t = vr[(bid, t)]; vi_t = vi[(bid, t)]
                 if neutral_grounded
                     v2 = @expression(model, vr_t^2 + vi_t^2)
@@ -170,7 +188,7 @@ function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
                 for kj in ki+1:n_phase
                     pair_idx += 1
                     tk = phase_all[ki]; tj = phase_all[kj]
-                    (applicable(tk) && applicable(tj)) || continue
+                    (limited(tk) && limited(tj)) || continue
                     dvr = @expression(model, vr[(bid,tk)] - vr[(bid,tj)])
                     dvi = @expression(model, vi[(bid,tk)] - vi[(bid,tj)])
                     v2  = @expression(model, dvr^2 + dvi^2)

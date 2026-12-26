@@ -164,9 +164,10 @@ end
 
 # One bound array: `nominals` × `pu`, one entry per conductor or pair. An entry
 # whose nominal is `nothing` belongs to a conductor that carries no supply voltage
-# (a second return conductor, or a terminal nothing feeds). Bounds are positional,
-# so it keeps its place with values that do not limit it: 0, or the largest upper
-# bound of the others.
+# (a second return conductor, or a terminal nothing feeds). Bounds are positional and
+# must be finite numbers, so it keeps its place with the widest range the bus has: 0,
+# and the largest upper bound of the others. The OPF skips the entry on a terminal
+# that nothing connects to and enforces it on any other.
 function _bound_values(field, nominals, pu)::Vector{Float64}
     upper = maximum(v for v in nominals if v !== nothing) * pu
     Float64[v === nothing ? (endswith(field, "_min") ? 0.0 : upper) : v * pu for v in nominals]
@@ -174,8 +175,9 @@ end
 
 # The nominals of the phase terminals of a bus to the return, `(volts, reasons)`:
 # `volts` has one entry per phase terminal as `_bound_values` takes them, and
-# `reasons` says, per terminal, why there is no value. Bounds are written only when
-# `reasons` is empty and some entry is a voltage.
+# `reasons` says, per fed terminal, why there is no value. Bounds are written only
+# when `reasons` is empty and some entry is a voltage. `_unfed` gives the terminals
+# that nothing feeds.
 function _bus_conductor_nominals(cn::_ConductorNominals, bid, phases, level)
     ctx = cn.cv.context
     volts, reasons = Union{Nothing,Float64}[], Dict{String,String}()
@@ -205,6 +207,27 @@ function _bus_pair_nominals(cn::_ConductorNominals, bid, phases, level)
     volts, reasons
 end
 
+# Why a phase terminal has no supply voltage, for each one that has none.
+function _unfed(cn::_ConductorNominals, bid, phases)
+    ctx = cn.cv.context
+    Dict{String,String}(t => ctx.conductor(bid, t) in cn.unproven ? "inferred_roles" : "no_supply"
+        for t in phases if !ctx.is_return(bid, t) && !_carries_supply(cn, bid, t))
+end
+
+# The same for the pairs of terminals with such a terminal in them.
+_unfed_pairs(unfed, phases) = Dict{String,String}("$(phases[i])-$(phases[j])" => get(unfed, phases[i], get(unfed, phases[j], ""))
+    for i in eachindex(phases) for j in i+1:length(phases) if haskey(unfed, phases[i]) || haskey(unfed, phases[j]))
+
+# Why `vuf_max` is not written on three phases: the pairs that are not determined,
+# or else all of them, whose voltages are not equal.
+function _unbalance_reasons(names, pairs, unknown, unfed)
+    reasons = merge(unfed, unknown)
+    for (name, v) in zip(names, pairs)
+        v === nothing && !haskey(reasons, name) && (reasons[name] = "return_conductor")
+    end
+    isempty(reasons) ? Dict{String,String}(name => "unequal_pairs" for name in names) : reasons
+end
+
 _carries_supply(cn::_ConductorNominals, bid, t) = !cn.cv.context.is_return(bid, t) &&
     cn.cv.context.conductor(bid, t) in cn.supplied
 
@@ -224,12 +247,15 @@ function _apply_voltage_bounds!(net′::Dict{String,Any},
     end
 
     declined = Dict{String,Any}()   # bus => bound family => conductor or pair => reason
-    function decline!(bid, family, reasons, rule, why)
+    function decline!(bid, family, reasons, rule, why; field="$(family)_min/$(family)_max", outcome="skipped")
         get!(() -> Dict{String,Any}(), declined, bid)[family] = reasons
         listed = join(("$k ($(reasons[k]))" for k in sort!(collect(keys(reasons)))), ", ")
-        push!(entries, TransformEntry(:bus, bid, "$(family)_min/$(family)_max", nothing, nothing,
-            rule, :heuristic, "skipped: $why: $listed"))
+        push!(entries, TransformEntry(:bus, bid, field, nothing, nothing,
+            rule, :heuristic, "$outcome: $why: $listed"))
     end
+    # Bounds are there, but not for the conductors or pairs that nothing feeds.
+    unlimited!(bid, family, reasons) = isempty(reasons) || decline!(bid, family, reasons,
+        "conductor_voltage_unknown", "nothing feeds"; outcome="no nominal limit")
     wanted(bus, family) = !haskey(bus, "$(family)_min") || !haskey(bus, "$(family)_max")
 
     for (bid, bus) in buses
@@ -251,14 +277,16 @@ function _apply_voltage_bounds!(net′::Dict{String,Any},
         # nothing where the propagated level is undecided and the bus declares none.
         level = !(bid in cn.unsettled) || get(bus, "v_declared", nothing) isa Number ? v_dec : nothing
         volts, unknown = _bus_conductor_nominals(cn, bid, phases, level)
+        unfed = _unfed(cn, bid, phases)
         # A bus of which no phase is fed has no nominal voltage at all.
         isempty(unknown) && n_phase >= 1 && all(isnothing, volts) &&
-            (unknown = Dict(t => "no_supply" for t in phases))
+            (unknown = isempty(unfed) ? Dict(t => "return_conductor" for t in phases) : unfed)
         decided = isempty(unknown) && n_phase >= 1
 
         # ── v_min / v_max (solver regularization) ────────────────────────────
         # Per-phase arrays, one entry per phase conductor (phase-to-ground).
         if r.apply_v_bounds && r.v_min_pu !== nothing && r.v_max_pu !== nothing && n_phase >= 1
+            decided && wanted(bus, "v") && unlimited!(bid, "v", unfed)
             for (field, pu) in (("v_min", r.v_min_pu), ("v_max", r.v_max_pu))
                 if decided && !haskey(bus, field)
                     val = _bound_values(field, volts, pu)
@@ -281,6 +309,7 @@ function _apply_voltage_bounds!(net′::Dict{String,Any},
             if !(cn.cv.context.conductor(bid, nt) in cn.neutral)
                 unknown = Dict(string(nt) => "isolated_neutral")
             end
+            isempty(unknown) && unlimited!(bid, "vpn", unfed)
             lo_pu, hi_pu = _vpn_pu(v_nom, r)
             for (field, pu) in (("vpn_min", lo_pu), ("vpn_max", hi_pu))
                 if isempty(unknown) && decided && !haskey(bus, field)
@@ -301,16 +330,23 @@ function _apply_voltage_bounds!(net′::Dict{String,Any},
         # nominal voltage between its own two conductors.
         pairs, unknown_pairs = n_phase >= 2 ? _bus_pair_nominals(cn, bid, phases, level) :
             (Union{Nothing,Float64}[], Dict{String,String}())
+        names = ["$(phases[i])-$(phases[j])" for i in 1:n_phase for j in i+1:n_phase]
+        unfed_pairs = _unfed_pairs(unfed, phases)
 
         # A true instantaneous ratio constraint, not a fixed nominal-voltage cap. Only
         # on phases whose voltages between them form a balanced set.
         # Legacy recipe field names are retained for keyword compatibility.
-        if r.apply_vneg_bounds && n_phase == 3 && !haskey(bus, "vuf_max") &&
-           isempty(unknown_pairs) && _balanced_pairs(pairs)
-            bus["vuf_max"] = r.vneg_max_pu
-            push!(entries, TransformEntry(:bus, bid, "vuf_max", nothing, r.vneg_max_pu,
-                "instantaneous_voltage_unbalance_ratio", :heuristic,
-                "Study constraint |V2|/|V1| ≤ $(r.vneg_max_pu); not a time-aggregated compliance claim"))
+        if r.apply_vneg_bounds && n_phase == 3 && !haskey(bus, "vuf_max")
+            if isempty(unknown_pairs) && _balanced_pairs(pairs)
+                bus["vuf_max"] = r.vneg_max_pu
+                push!(entries, TransformEntry(:bus, bid, "vuf_max", nothing, r.vneg_max_pu,
+                    "instantaneous_voltage_unbalance_ratio", :heuristic,
+                    "Study constraint |V2|/|V1| ≤ $(r.vneg_max_pu); not a time-aggregated compliance claim"))
+            else
+                decline!(bid, "vuf", _unbalance_reasons(names, pairs, unknown_pairs, unfed_pairs),
+                    "pair_voltage_reference_unknown", "the phases are not shown to be three equal voltages apart";
+                    field="vuf_max")
+            end
         end
 
         if r.apply_vpp_bounds && n_phase >= 2 && wanted(bus, "vpp")
@@ -319,12 +355,16 @@ function _apply_voltage_bounds!(net′::Dict{String,Any},
                     "the voltage between two phases is not determined; supply va_nom")
                 continue
             end
-            any(!isnothing, pairs) || continue
+            if !any(!isnothing, pairs)
+                isempty(unfed_pairs) || decline!(bid, "vpp", unfed_pairs, "pair_voltage_reference_unknown",
+                    "no two phases are fed")
+                continue
+            end
+            unlimited!(bid, "vpp", unfed_pairs)
             # The band of the voltage the bus actually has, if its level is undecided.
             v_band = level === nothing ? maximum(v for v in pairs if v !== nothing) / sqrt(3.0) : v_nom
             lo_pu, hi_pu = _vpp_pu(v_band, r)
 
-            names = ["$(phases[i])-$(phases[j])" for i in 1:n_phase for j in i+1:n_phase]
             for (field, pu) in (("vpp_min", lo_pu), ("vpp_max", hi_pu))
                 if !haskey(bus, field)
                     val = _bound_values(field, pairs, pu)
@@ -342,7 +382,7 @@ function _apply_voltage_bounds!(net′::Dict{String,Any},
     ids = sort!(collect(keys(declined)))
     causes = sort!(unique(reason for families in values(declined) for reasons in values(families) for reason in values(reasons)))
     push!(findings, Finding(WARNING, "W.PROV.VOLTAGE_BOUND_UNDETERMINED", :provenance, :bus, nothing,
-        "No voltage bound of at least one kind was written on $(length(ids)) bus(es) " *
+        "A voltage bound of at least one kind has no nominal limit on $(length(ids)) bus(es) " *
         "($(join(first(ids, 5), ", "))$(length(ids) > 5 ? ", …" : "")): the case does not determine " *
         "the nominal voltage of a conductor or pair ($(join(causes, ", "))). Supply the bounds, or " *
         "`v_declared` or `va_nom` where they settle it.",

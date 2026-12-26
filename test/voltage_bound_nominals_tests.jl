@@ -59,7 +59,8 @@ end
         @test !any(f -> haskey(r.nominal, f), ("v", "vpn", "vpp")) && !haskey(r.bus, "vuf_max")
         @test r.reasons["vpn"] == Dict("c" => "split_phase")
         @test r.finding.severity == BMOPFTools.WARNING && r.finding.detail["buses"] == ["pole", "svc"]
-        @test r.finding.detail["by_bus"]["pole"] == Dict("vpp" => Dict(p => "pair_undetermined" for p in ("a-b", "a-c", "b-c")))
+        @test r.finding.detail["by_bus"]["pole"] == Dict(
+            f => Dict(p => "pair_undetermined" for p in ("a-b", "a-c", "b-c")) for f in ("vpp", "vuf"))
     end
 
     @testset "split-phase service" begin
@@ -203,7 +204,17 @@ end
             @test _vbn_same(r.bus["vpp_min"][[1, 2, 4]], fill(360, 3))
             @test all(iszero, r.bus["vpp_min"][[3, 5, 6]])
             @test _vbn_same(r.bus["vpp_max"], fill(440, 6))
+            # The terminal nothing feeds is reported; the return is not.
+            @test r.reasons == (extra == "m" ? Dict{String,Any}() : Dict(
+                "v" => Dict("5" => "no_supply"), "vpn" => Dict("5" => "no_supply"),
+                "vpp" => Dict("$t-5" => "no_supply" for t in abc)))
         end
+        # Two of three phases are not fed: no pair and no unbalance limit, and the
+        # case says so.
+        r = _vbn(parse_bmopf(joinpath(@__DIR__, "data", "neutral_only_link.json")), "b")
+        @test r.reasons["v"] == r.reasons["vpn"] == Dict("2" => "no_supply", "3" => "no_supply")
+        @test r.reasons["vpp"] == r.reasons["vuf"] == Dict(p => "no_supply" for p in ("1-2", "1-3", "2-3"))
+        @test _vbn_same(r.bus["vpn_min"][1], 0.9 * 230) && _vbn_same(r.bus["v_min"][1], 0.85 * 230)
         # Fed through a terminal of the source bus that the source does not reach.
         net = _wv_two("single_phase", ("5", "n"), ln, ("a", "n"), 230;
             extra=_WV_D("s" => _wv_bus("a", "b", "c", "5", "n"), "l" => _wv_bus("a", "n")))
@@ -215,6 +226,48 @@ end
         r = _vbn(net, "far")
         @test r.reasons == Dict("vpn" => Dict("n" => "isolated_neutral"))
         @test _vbn_same(r.nominal["vpp"], fill(400, 3))
+    end
+
+    @testset "a return that the case shows but does not declare" begin
+        # Without `terminal_conventions`, `4` counts as a phase.
+        numbered(net) = (delete!(net, "terminal_conventions"); net)
+        # A 7200/240 V unit on a 7199.56 V source, from `1` to the earthed `4`.
+        r = _vbn(parse_bmopf(joinpath(@__DIR__, "data", "powerio_v08_bmopf.json")), "secbus")
+        @test _vbn_same(r.nominal["v"][1], 7199.557856794634 * 240 / 7200) && isempty(r.reasons)
+        # Four-wire 400 V service: 230.9 V to `4`, 400 V between 1, 2 and 3, and no
+        # nominal voltage from a phase to `4` in `vpp`.
+        nums = ("1", "2", "3", "4")
+        wye() = numbered(_wv_two("delta_wye", nums[1:3], ll, nums, 400;
+            extra=_WV_D("s" => _wv_bus(nums...), "l" => _wv_bus(nums...)), source_terminals=nums[1:3]))
+        r = _vbn(wye())
+        @test _vbn_same(r.bus["v_min"], [0.85 * 400 / sqrt(3) .* ones(3); 0])
+        @test _vbn_same(r.bus["vpp_min"][[1, 2, 4]], fill(360, 3))
+        @test all(iszero, r.bus["vpp_min"][[3, 5, 6]]) && isempty(r.reasons)
+        # Nothing shows what `4` is: a two-wire unit from `1` to `4`, not earthed.
+        net = numbered(_wv_two("single_phase", ("1", "4"), ln, ("1", "4"), 240;
+            extra=_WV_D("s" => _wv_bus("1", "2", "3", "4"), "l" => _wv_bus("1", "4")), source_terminals=nums[1:3]))
+        r = _vbn(net)
+        @test !haskey(r.bus, "v_min") && Set(values(r.reasons["v"])) == Set(["inferred_roles"])
+        # One wire and an earthed phase terminal feed the unit: it is energized. Its
+        # level is not settled by roles, which is the reason given, not `no_supply`.
+        net = _wv_two("single_phase", ("a", "b"), ln, ("a", "n"), 240;
+            extra=_WV_D("p" => _wv_bus("a", "b"; perfectly_grounded_terminals=["b"]), "l" => _wv_bus("a", "n")))
+        only(values(net["transformer"]["single_phase"]))["bus_from"] = "p"
+        net["line"] = _WV_D("x" => _WV_D("bus_from" => "s", "bus_to" => "p", "length" => 1.0,
+            "terminal_map_from" => ["a"], "terminal_map_to" => ["a"]))
+        @test _vbn(net).reasons["vpn"] == Dict("a" => "undecided_level")
+        net["bus"]["l"]["v_declared"] = 240.0
+        @test _vbn_same(_vbn(net).nominal["vpn"], [240])
+    end
+
+    @testset "phases that are not equally far apart" begin
+        # Declared angles of 0° and ±90°: every pair is determined, at √2 or 2 times
+        # the voltage to the neutral, and there is no unbalance limit.
+        net = _wv_two("delta_wye", abc, ll, abcn, 400; extra=low("a", "b", "c", "n"; va_nom=[0.0, -π / 2, π / 2]))
+        r = _vbn(net)
+        @test haskey(r.bus, "vpp_max") && !haskey(r.bus, "vuf_max")
+        @test r.reasons == Dict("vuf" => Dict(p => "unequal_pairs" for p in ("a-b", "a-c", "b-c")))
+        @test any(e -> e.component_id == "l" && e.field == "vuf_max", r.manifest.entries)
     end
 
     @testset "existing bounds and disabled passes raise nothing" begin

@@ -263,7 +263,7 @@ on the high leg, and 216–264 V between every two phases. A winding rating
 within 5 % of $\sqrt{3}\,L$ or $2L$ is taken as that multiple, so that it follows
 a declared voltage.
 
-No bound is written where the case does not determine the nominal voltage. The
+A bound has no nominal limit where the case does not determine the nominal voltage. The
 manifest has an entry for the bus, and the Finding
 [`W.PROV.VOLTAGE_BOUND_UNDETERMINED`](findings.md) in its `edit_findings` gives
 the reason:
@@ -273,18 +273,32 @@ the reason:
 | `earthed_phase` | One phase of the service is held at earth (corner-grounded delta), so the others are not at $L$ to earth |
 | `floating_service` | No source or winding refers the service to earth, so the voltage to earth is free |
 | `split_phase` | A further conductor on a split-phase service that is not a verified high leg |
-| `no_supply` | No source or winding feeds any phase terminal of the bus, although a branch joins it to the network |
+| `no_supply` | No source or winding feeds the terminal |
+| `inferred_roles` | The winding that feeds the terminal also ends at one whose role the case neither declares nor shows; `terminal_conventions` settles it |
 | `isolated_neutral` | The neutral of the bus reaches no source, winding or earth; it is the star point of loads or capacitors |
 | `undecided_level` | The bus is behind a winding whose far voltage the case does not settle, such as a control transformer across the legs of a split-phase service; `v_declared` settles it |
 | `pair_undetermined` | Nothing shows the angle between the two phases, for example behind an open-wye bank with one unit reversed or a Scott connection; `va_nom` settles it |
 | `pair_in_phase` | The case declares no voltage between the two phases |
 | `ratings_disagree` | Supply windings across the same two phases have ratings more than 5 % apart |
+| `unequal_pairs` | The voltages between the three phases are determined but differ, so there is no `vuf_max` |
+| `return_conductor` | The terminal is a second neutral or earth, so there is no `vuf_max` |
 
-If one conductor of a bus is undetermined, the whole array is left out. A
-terminal that no supply feeds, and a second neutral on the same bus, keep their
-place in the arrays with entries that do not limit them: 0 as the lower bound and
-the largest upper bound of the bus. `vuf_max` is written only where the three
-voltages between the phases are determined and equal.
+A case without `terminal_conventions` counts every label other than a neutral name
+as a phase, such as the neutral `4` of a case numbered 1 to 4. For the nominal
+voltages such a label is a return if each connected terminal with it is perfectly
+grounded, held at zero volts by a source, or the fourth end of a winding, source or
+load whose other ends are 1, 2, 3 or a, b, c.
+
+If a conductor that is fed has an undetermined voltage, the whole array is left
+out. A terminal that nothing feeds, and a second neutral on the same bus, keep their
+place in the arrays, because the arrays are positional and hold finite numbers only.
+Their entries are 0 as the lower bound and the largest upper bound of the bus. The
+upper entry is a limit like any other where a component connects to the terminal;
+the OPF skips both on a terminal that nothing connects to
+([bus limits](spec/bus.md)). The Finding lists the
+unfed terminals with the reason `no_supply`. `vuf_max` is written only where the
+three voltages between the phases are determined and equal, and its absence is
+reported under `vuf`.
 
 These bounds are limits on voltage quality, so a case that solves can still become
 infeasible with them if its voltages are outside the limits, for example at the
