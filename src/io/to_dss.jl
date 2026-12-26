@@ -91,10 +91,10 @@ function to_dss(net::Dict{String,Any};
     end
 
     # The nominal of a source bus goes into `basekv` and `pu` of its Vsource.
-    declared = _declared_source_nominals(src)
-    if !isempty(declared.buses)
+    nominals = _export_source_nominals(src)
+    if !isempty(nominals.buses)
         emitted === src && (emitted = copy(src))
-        emitted["bus"] = Dict{String,Any}(id => id in declared.buses ?
+        emitted["bus"] = Dict{String,Any}(id => id in nominals.buses ?
             filter(field -> first(field) != "v_declared", bus) : bus for (id, bus) in src["bus"])
     end
 
@@ -107,7 +107,7 @@ function to_dss(net::Dict{String,Any};
     module_ = PowerIO.parse(IOBuffer(json); format="bmopf", name="network.bmopf.json")
     emission = PowerIO.emit(module_, "dss")
     dss_text = _restore_dss_export_fidelity(
-        _write_dss_source_nominals(_write_dss_normal_ratings(emission.text), declared.pairs), src)
+        _write_dss_source_nominals(_write_dss_normal_ratings(emission.text), nominals.pairs), src)
     # `write_bmopf` writes this package's draft dialect, which PowerIO 0.12 reads
     # through its legacy-draft path and flags once with READ.BMOPF.SCHEMA_LEGACY.
     # Every export carries it by construction and it names no fidelity loss, so
@@ -201,16 +201,16 @@ function _materialize_inline_lines_for_export(net::Dict{String,Any})::Dict{Strin
 end
 
 # The buses with a voltage source that declare a nominal, and the pairs
-# `(set-point, nominal)` of all source terminals. A source without a declared
-# nominal keeps its set-point as `basekv`.
-function _declared_source_nominals(net)
+# `(set-point, nominal)` of all source terminals. The nominal is the resolved one
+# (`source_nominal.jl`), declared or not: `basekv` is read back as declared, so any
+# other value would change the levels and bounds of the case.
+function _export_source_nominals(net)
     buses, pairs = Set{String}(), Tuple{Float64,Float64}[]
-    for source in _records(_table(net, "voltage_source"))
-        bus = string(get(source, "bus", ""))
-        nominal = _declared_nominal(net, bus)
-        nominal === nothing || push!(buses, bus)
-        for v in Float64.(something(get(source, "v_magnitude", nothing), ()))
-            iszero(v) || push!(pairs, (v, something(nominal, v)))
+    for s in _source_nominals(net)
+        _declared_nominal(net, s.bus) === nothing || push!(buses, s.bus)
+        iszero(s.nominal) && continue
+        for v in abs.(Float64.(net["voltage_source"][s.source]["v_magnitude"]))
+            iszero(v) || push!(pairs, (v, s.nominal))
         end
     end
     (; buses, pairs)
@@ -221,16 +221,26 @@ end
 # set-point as the nominal. Write the nominal as `basekv` and the set-point as `pu`
 # of it. The writer may fold or rename the bus, so a `Vsource` is recognized by its
 # set-point; one that sources of different nominals share is left as it is.
+#
+# OpenDSS turns `mvasc3` and `mvasc1` into ohms with `basekv`^2, so they are scaled
+# with it. `z1` and `r1` are ohms. A `Vsource` that states its impedance in neither
+# way is left as it is: its ohms would change with `basekv`.
 function _write_dss_source_nominals(text, pairs)
     all(((v, nominal),) -> v == nominal, pairs) && return text
-    pattern = r"^(New (?:Circuit|Vsource)\.\S+ phases=([13]) .*?)basekv=(\S+) pu=1(?=\s)"mi
+    pattern = r"^(New (?:Circuit|Vsource)\.\S+ phases=([13]) .*?)basekv=(\S+) pu=1(?=\s)(.*)$"mi
     replace(text, pattern => function (line)
-        m = match(pattern, line * " ")
+        m = match(pattern, line)
         per_phase = 1000 / (m[2] == "3" ? sqrt(3) : 1.0)
         setpoint = parse(Float64, m[3]) * per_phase
         nominals = unique(nominal for (v, nominal) in pairs if isapprox(v, setpoint))
         length(nominals) == 1 && !isapprox(setpoint, only(nominals)) || return String(line)
-        "$(m[1])basekv=$(only(nominals) / per_phase) pu=$(setpoint / only(nominals))"
+        occursin(r"\s(mvasc3|z1|r1)="i, m[4]) || return String(line)
+        nominal = only(nominals)
+        rest = replace(m[4], r"(?<=\s)(mvasc[13])=(\S+)"i => function (field)
+            name, value = split(field, '=')
+            "$name=$(parse(Float64, value) * (nominal / setpoint)^2)"
+        end)
+        "$(m[1])basekv=$(nominal / per_phase) pu=$(setpoint / nominal)$rest"
     end)
 end
 

@@ -1140,10 +1140,11 @@ ordinary numbered node, not ground (`.0`); a grounded neutral reaches ground
 through its grounding element, for example `Reactor bus1=lv.4 bus2=lv.0`.
 Merged polyphase sources are re-expanded by the writer as needed.
 
-A `Vsource` gets the nominal voltage of its bus (`v_declared`) as `basekv` and the
-set-point as `pu` of it. A source without a `v_declared`, or one that shares its
-set-point with a source of another nominal, gets the set-point as `basekv` with
-`pu=1`: the voltage is the same, and the nominal is not in the deck.
+A `Vsource` gets its [nominal voltage](@ref source-nominal-voltage), declared or
+inferred, as `basekv` and the set-point as `pu` of it. `mvasc3` and `mvasc1` are
+given for that `basekv`, so the source impedance in ohms is the same. A source that
+shares its set-point with a source of another nominal gets the set-point as
+`basekv` with `pu=1`: the voltage is the same, and the nominal is not in the deck.
 
 ### Rating-preservation guard
 

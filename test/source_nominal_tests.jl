@@ -97,16 +97,20 @@ _sn_bounds(net) = (out = first(augment_case(net));
             @test record["nominal_v"] ≈ v rtol=RTOL_IDENTITY
             @test record["basis"] == "standard_level" && isempty(codes)
         end
-        # 11 kV is the only 50 Hz level within 6 % of these.
-        for pu in (0.98, 1.05)
+        # 11 kV is the only 50 Hz level within 10 % of these.
+        for pu in (1.02, 1.05)
             record, codes = run(pu * _SN_MV; frequency=50.0)
             @test record["nominal_v"] ≈ _SN_MV rtol=RTOL_IDENTITY
             @test codes == ["I.VOLT.SOURCE_NOMINAL_INFERRED"]
         end
         # 241.5 V is 230 V at 1.05 or 240 V at 1.006, 10.45 kV is 11 kV at 0.95 or
         # 10 kV at 1.045, 7560 V is 7200 V at 1.05 or 7620 V at 0.99, and nothing
-        # is near 1000 V.
-        for (v, f) in ((1.05 * 230, 50.0), (0.95 * _SN_MV, 50.0), (7560.0, 60.0), (1000.0, nothing))
+        # is near 1000 V. Further from its level a set-point can be nearer to another:
+        # 230 V at 1.07 to 1.10 is close to 240 V, 11 kV at 0.93 to 10 kV and 120 V
+        # at 1.07 to 127 V. 11000 V and 3300 V are line-to-line values.
+        for (v, f) in ((1.05 * 230, 50.0), (0.95 * _SN_MV, 50.0), (7560.0, 60.0), (1000.0, nothing),
+                       (246.1, 50.0), (250.0, 50.0), (253.0, 50.0), (0.93 * _SN_MV, 50.0),
+                       (1.07 * 120, 60.0), (11000.0, 50.0), (3300.0, 50.0))
             record, codes = run(v; frequency=f)
             @test record["nominal_v"] == v && record["basis"] == "setpoint"
             @test codes == ["W.VOLT.SOURCE_NOMINAL_UNDECIDED"]
@@ -217,5 +221,46 @@ _sn_bounds(net) = (out = first(augment_case(net));
                 @test setpoint(again) ≈ 1.05 * expected rtol=RTOL_IDENTITY
             end
         end
+    end
+
+    @testset "export keeps the inferred nominal and the bounds" begin
+        # No v_declared: 11 kV from the winding, 250 V undecided, 230 V from a load.
+        for (net, nominal) in ((_sn_feeder(1.05), _SN_MV), (_sn_feeder(0.95), _SN_MV),
+                               (_sn_line(fill(250.0, 3); frequency=50.0), 250.0),
+                               (_sn_line(fill(242.0, 3); load_v=230), 230.0))
+            setpoint = first(net["voltage_source"]["vs"]["v_magnitude"])
+            if haskey(net, "line")
+                net["linecode"] = _WV_D("lc" => _WV_D("R_series_$(i)_$i" => 0.1 for i in 1:4))
+                net["line"]["x"]["linecode"] = "lc"
+            end
+            mktempdir() do dir
+                path = joinpath(dir, "again.dss")
+                before = deepcopy(net)
+                to_dss(net, path; allow_unverified_ratings=true)
+                @test net == before
+                again = from_dss(path)
+                record = first(_sn_result(again).records)
+                @test only(_sn_result(net).records)["nominal_v"] ≈ nominal rtol=RTOL_IDENTITY
+                @test record["nominal_v"] ≈ nominal rtol=RTOL_IDENTITY
+                @test record["setpoint_v"] ≈ setpoint rtol=RTOL_IDENTITY
+                phase(bounds) = first(filter(!iszero, bounds["l"]["vpn_max"]))
+                @test phase(_sn_bounds(again)) ≈ phase(_sn_bounds(net)) rtol=RTOL_IDENTITY
+            end
+        end
+    end
+
+    @testset "the exported impedance does not move with basekv" begin
+        line(z) = "New Circuit.c phases=3 bus1=s.1.2.3 basekv=11.55 pu=1 angle=0$z"
+        write_(z) = BMOPFTools._write_dss_source_nominals(line(z), [(1.05 * _SN_MV, _SN_MV)])
+        field(text, name) = parse(Float64, match(Regex("\\s$name=(\\S+)"), text)[1])
+        # Ohms are kV^2/MVA: 11.55^2/55.125 = 11^2/50.
+        text = write_(" mvasc3=55.125 mvasc1=57.88125 x1r1=4 x0r0=3")
+        @test field(text, "mvasc3") ≈ 50 rtol=RTOL_IDENTITY
+        @test field(text, "mvasc1") ≈ 52.5 rtol=RTOL_IDENTITY
+        @test field(text, "basekv") ≈ 11 rtol=RTOL_IDENTITY
+        @test endswith(text, " x1r1=4 x0r0=3")
+        @test endswith(write_(" z0=[0.6 3] z1=[0.5 2]"), " z0=[0.6 3] z1=[0.5 2]")
+        # Unstated ohms would follow basekv: nothing is rewritten.
+        @test write_("") == line("") && write_(" isc3=3000") == line(" isc3=3000")
     end
 end

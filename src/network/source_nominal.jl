@@ -10,7 +10,7 @@
 #   transformer_winding   v_nom/k of the isolating windings on the service
 #                         (k as in `winding_voltage.jl`)
 #   load_v_nom            v_nom of the loads on the service, per conductor
-#   standard_level        the one standard level near the set-point
+#   standard_level        the only standard level the set-point can belong to
 #   setpoint              the set-point itself, with W.VOLT.SOURCE_NOMINAL_UNDECIDED
 #
 # The service is the set of buses that lines, closed switches and regulators join
@@ -26,7 +26,7 @@
 # the ±10 % supply band of EN 50160.
 const _NOMINAL_SETPOINT_WINDOW = 0.10
 # Reach of the standard-level snap: the usual ±5 % set-point range, and the rounding
-# of level names.
+# of level names. Every other level within `_NOMINAL_SETPOINT_WINDOW` competes.
 const _NOMINAL_SNAP_TOL = 0.06
 # A set-point this close to a standard level is at it, although another is within
 # `_NOMINAL_SNAP_TOL`.
@@ -103,16 +103,20 @@ function _standard_levels(net)
     f in (50, 60) ? _STANDARD_LEVELS[Int(f)] : vcat(_STANDARD_LEVELS[50], _STANDARD_LEVELS[60])
 end
 
-# The standard level `setpoint` operates at, or `nothing` when none or more than
-# one is near: 241.5 V is 230 V at 1.05 as well as 240 V at 1.006. Two spellings of
-# one level (230 V and 400/√3 V) count once, as the first listed. A set-point at a
-# level is returned as it is: it may be another spelling, as 12.7 kV of 22/√3 kV.
+# The standard level `setpoint` operates at, or `nothing` when none is near or it
+# may be an operating point of another: 250 V is 240 V at 1.04 as well as 230 V at
+# 1.087. Two spellings of one level (230 V and 400/√3 V) count once, as the first
+# listed. A set-point at a level is returned as it is: it may be another spelling,
+# as 12.7 kV of 22/√3 kV. One at √3 times a level (11000 V) is likely a
+# line-to-line value, which states no per-conductor nominal.
 function _standard_level(setpoint, levels)
-    distance(v) = abs(setpoint / v - 1)
-    minimum(distance, levels) <= _NOMINAL_AT_LEVEL_RTOL && return setpoint
-    near = [v for v in levels if _operates_at(setpoint, v; tol=_NOMINAL_SNAP_TOL)]
+    at_level(v) = any(level -> _operates_at(v, level; tol=_NOMINAL_AT_LEVEL_RTOL), levels)
+    at_level(setpoint) && return setpoint
+    at_level(setpoint / sqrt(3)) && return nothing
+    near = [v for v in levels if _operates_at(setpoint, v)]
     isempty(near) && return nothing
-    maximum(near) <= minimum(near) * (1 + _NOMINAL_SAME_LEVEL_RTOL) ? first(near) : nothing
+    maximum(near) <= minimum(near) * (1 + _NOMINAL_SAME_LEVEL_RTOL) || return nothing
+    _operates_at(setpoint, first(near); tol=_NOMINAL_SNAP_TOL) ? first(near) : nothing
 end
 
 # Per-conductor nominals that the isolating windings and the loads of each service

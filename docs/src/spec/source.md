@@ -37,7 +37,7 @@ following that the case supplies:
 | 1 | `v_declared` | The declared value |
 | 2 | `transformer_winding` | The rating, per conductor, of the isolating transformer windings that lines, closed switches or regulators join to the source |
 | 3 | `load_v_nom` | The `v_nom`, per conductor, of the loads joined to the source in the same way |
-| 4 | `standard_level` | The set-point, if it is at a common nominal voltage (within 0.1 %), or else the only such voltage within 6 % of it. `meta.frequency` selects the 50 Hz or the 60 Hz list |
+| 4 | `standard_level` | The set-point, if it is at a common nominal voltage (within 0.1 %), or else the one such voltage within 6 % of it if no other is within 10 %. `meta.frequency` selects the 50 Hz or the 60 Hz list |
 | 5 | `setpoint` | The set-point, with `W.VOLT.SOURCE_NOMINAL_UNDECIDED` |
 
 Ratings more than 10 % from the set-point are ignored, and where ratings differ,
@@ -48,7 +48,15 @@ In cases 2 and 3 the set-point only decides which ratings are near enough to cou
 A winding can be rated above the nominal of its network (433 V on a 400 V
 network), and it is then taken at its rating. In case 4 the set-point decides
 more: 240 V is taken as a 240 V system, although it is also 230 V at 1.043 pu.
-Declare `v_declared` where that matters.
+A two-phase source at 230 V and 250 V has the median 240 V and is taken as a
+240 V system too. The common voltages are the rounded ones where a system has
+one, so a 690 V system off its nominal gets 400 V, not 398.4 V. A set-point at √3
+times a common voltage (11000 V) is probably a line-to-line value and stays
+undecided. Declare `v_declared` where any of this matters.
+
+[`to_dss`](@ref) writes the nominal found this way as `basekv`. After a re-import
+it is therefore a declared value, and no Finding reports that it was inferred or
+undecided.
 
 ## Absent, zero and degenerate values
 

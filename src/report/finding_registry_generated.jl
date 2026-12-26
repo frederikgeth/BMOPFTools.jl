@@ -323,7 +323,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="VOLT",
         catalogue_section="VOLT",
         section_title="voltage levels",
-        meaning="Nothing in the case states the nominal voltage of a voltage source: its bus has no `v_declared`, no connected transformer winding or load is rated within 10 % of the set-point, and none or several of the common nominal voltages are near it. The set-point was used, so levels, per-unit bases and augmented voltage bounds move with it. Set `v_declared` on the bus ([order of evidence](@ref source-nominal-voltage)).",
+        meaning="Nothing in the case states the nominal voltage of a voltage source: its bus has no `v_declared`, no connected transformer winding or load is rated within 10 % of the set-point, and none or several of the common nominal voltages are near it, or it is √3 times one of them, as a line-to-line value would be. The set-point was used, so levels, per-unit bases and augmented voltage bounds move with it. Set `v_declared` on the bus ([order of evidence](@ref source-nominal-voltage)).",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
