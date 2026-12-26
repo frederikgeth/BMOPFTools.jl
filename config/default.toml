@@ -224,8 +224,13 @@ active_fraction = 0.01
 # generation), with an absolute floor [W, var]
 power_balance_rtol = 0.01
 power_balance_abs = 1.0
-# Load setpoint and load-model power residual [W, var]
+# Load setpoint and load-model power residual, per coil: an absolute part
+# [W, var], which alone decides at a zero setpoint, plus a fraction of the
+# coil's apparent power |P + jQ| (the setpoint, or the load model at the
+# reported voltage). The default fraction equals device_power_rtol, the
+# agreement the same reported power must have with V · conj(I)
 load_residual_abs = 1.0
+load_residual_rtol = 1e-6
 # Fixed-power-factor residual, relative to the device rating
 pf_residual_rtol = 1e-3
 # Recompute the circuit equations (nodal current balance, line end and

@@ -3368,7 +3368,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "For a `constant_power` load, solved `pd`/`qd` differs from `p_nom`/`q_nom` by more than `solution.load_residual_abs` (default 1 W / 1 var) — the bilinear constant-power constraint has a non-trivial residual; the solver may not have converged tightly. Not emitted for voltage-dependent models (where `pd ≠ p_nom` is expected).",
+      "meaning": "For a `constant_power` load, solved `pd`/`qd` differs from `p_nom`/`q_nom` by more than `solution.load_residual_abs` (default 1 W / 1 var) plus `solution.load_residual_rtol` (default 1e-6) times the apparent power of the coil's setpoint — the bilinear constant-power constraint has a non-trivial residual; the solver may not have converged tightly. Not emitted for voltage-dependent models (where `pd ≠ p_nom` is expected).",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3378,7 +3378,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "For a voltage-dependent load, the realized `pd`/`qd` is inconsistent with what the load model predicts at the solved terminal voltage by more than `solution.load_residual_abs` (default 1 W / 1 var). Indicates the load model constraint was not satisfied — a solver convergence or result extraction issue.",
+      "meaning": "For a voltage-dependent load, the realized `pd`/`qd` is inconsistent with what the load model predicts at the solved terminal voltage by more than `solution.load_residual_abs` (default 1 W / 1 var) plus `solution.load_residual_rtol` (default 1e-6) times the apparent power the model predicts. Indicates the load model constraint was not satisfied — a solver convergence or result extraction issue.",
       "contract_id": null,
       "knowledge_ids": []
     },
