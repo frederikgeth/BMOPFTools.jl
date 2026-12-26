@@ -162,10 +162,58 @@ function _vpp_pu(v_nom::Float64, r::AugmentationRecipe)::Tuple{Float64,Float64}
                     r.vpp_hv_pu
 end
 
+# One bound array: `nominals` × `pu`, one entry per conductor or pair. An entry
+# whose nominal is `nothing` belongs to a conductor that carries no supply voltage
+# (a second return conductor, or a terminal nothing feeds). Bounds are positional,
+# so it keeps its place with values that do not limit it: 0, or the largest upper
+# bound of the others.
+function _bound_values(field, nominals, pu)::Vector{Float64}
+    upper = maximum(v for v in nominals if v !== nothing) * pu
+    Float64[v === nothing ? (endswith(field, "_min") ? 0.0 : upper) : v * pu for v in nominals]
+end
+
+# The nominals of the phase terminals of a bus to the return, `(volts, reasons)`:
+# `volts` has one entry per phase terminal as `_bound_values` takes them, and
+# `reasons` says, per terminal, why there is no value. Bounds are written only when
+# `reasons` is empty and some entry is a voltage.
+function _bus_conductor_nominals(cn::_ConductorNominals, bid, phases, level)
+    ctx = cn.cv.context
+    volts, reasons = Union{Nothing,Float64}[], Dict{String,String}()
+    for t in phases
+        if !_carries_supply(cn, bid, t)
+            push!(volts, nothing); continue
+        end
+        v, reason = level === nothing ? (nothing, "undecided_level") : _conductor_nominal(cn, bid, t, level)
+        push!(volts, v)
+        reason === nothing || (reasons[t] = reason)
+    end
+    volts, reasons
+end
+
+# Likewise for the pairs, in the order of `vpp_*`; `reasons` by "t-u".
+function _bus_pair_nominals(cn::_ConductorNominals, bid, phases, level)
+    volts, reasons = Union{Nothing,Float64}[], Dict{String,String}()
+    for i in eachindex(phases), j in i+1:length(phases)
+        t, u = phases[i], phases[j]
+        if !(_carries_supply(cn, bid, t) && _carries_supply(cn, bid, u))
+            push!(volts, nothing); continue
+        end
+        v, reason = _pair_nominal(cn, bid, t, u, level)
+        push!(volts, v)
+        reason === nothing || (reasons["$t-$u"] = reason)
+    end
+    volts, reasons
+end
+
+_carries_supply(cn::_ConductorNominals, bid, t) = !cn.cv.context.is_return(bid, t) &&
+    cn.cv.context.conductor(bid, t) in cn.supplied
+
 function _apply_voltage_bounds!(net′::Dict{String,Any},
                                  entries::Vector{TransformEntry},
                                  r::AugmentationRecipe,
-                                 bus_voltage_map::Dict{String,Float64})
+                                 bus_voltage_map::Dict{String,Float64},
+                                 cn::_ConductorNominals=_ConductorNominals(net′, bus_voltage_map);
+                                 findings::Vector{Finding}=Finding[])
     earth = _earth_labels(net′)
     buses = get(net′, "bus", Dict())
 
@@ -175,108 +223,138 @@ function _apply_voltage_bounds!(net′::Dict{String,Any},
         b isa String && push!(source_buses, b)
     end
 
-    split_phase_buses = Set{String}()
-    for zone in _classify_zones(net′)
-        zone.topology == :split_phase && union!(split_phase_buses, zone.buses)
+    declined = Dict{String,Any}()   # bus => bound family => conductor or pair => reason
+    function decline!(bid, family, reasons, rule, why)
+        get!(() -> Dict{String,Any}(), declined, bid)[family] = reasons
+        listed = join(("$k ($(reasons[k]))" for k in sort!(collect(keys(reasons)))), ", ")
+        push!(entries, TransformEntry(:bus, bid, "$(family)_min/$(family)_max", nothing, nothing,
+            rule, :heuristic, "skipped: $why: $listed"))
     end
+    wanted(bus, family) = !haskey(bus, "$(family)_min") || !haskey(bus, "$(family)_max")
 
     for (bid, bus) in buses
         bus isa Dict || continue
         v_nom = get(bus_voltage_map, bid, nothing)
         v_nom === nothing && continue   # islanded bus — skip
 
-        lvl = _level_name(v_nom)
         v_dec = _v_declared(bus, v_nom, r)
         is_source = bid in source_buses
 
         nt       = _neutral_terminal(bus)
-        terms    = get(bus, "terminal_names", String[])
-        n_phase  = count(t -> string(t) != nt && !(string(t) in earth), terms)
-        has_neutral = nt !== nothing && any(t -> string(t) == nt, terms)
+        phases   = [string(t) for t in get(bus, "terminal_names", String[])
+                    if string(t) != nt && !(string(t) in earth)]
+        n_phase  = length(phases)
+        has_neutral = nt !== nothing && any(t -> string(t) == nt, get(bus, "terminal_names", String[]))
         is_four_wire = has_neutral && n_phase >= 1
+
+        # The level the nominals are multiples of: the declared supply voltage, or
+        # nothing where the propagated level is undecided and the bus declares none.
+        level = !(bid in cn.unsettled) || get(bus, "v_declared", nothing) isa Number ? v_dec : nothing
+        volts, unknown = _bus_conductor_nominals(cn, bid, phases, level)
+        # A bus of which no phase is fed has no nominal voltage at all.
+        isempty(unknown) && n_phase >= 1 && all(isnothing, volts) &&
+            (unknown = Dict(t => "no_supply" for t in phases))
+        decided = isempty(unknown) && n_phase >= 1
 
         # ── v_min / v_max (solver regularization) ────────────────────────────
         # Per-phase arrays, one entry per phase conductor (phase-to-ground).
         if r.apply_v_bounds && r.v_min_pu !== nothing && r.v_max_pu !== nothing && n_phase >= 1
             for (field, pu) in (("v_min", r.v_min_pu), ("v_max", r.v_max_pu))
-                if !haskey(bus, field)
-                    val = fill(v_dec * pu, n_phase)
+                if decided && !haskey(bus, field)
+                    val = _bound_values(field, volts, pu)
                     bus[field] = val
                     push!(entries, TransformEntry(
                         :bus, bid, field, nothing, val,
                         "solver_regularisation", :heuristic,
-                        "$lvl bus; v_declared=$(round(v_dec, digits=1)) V × $pu × $n_phase phases"))
+                        "$(_level_name(v_nom)) bus; $(_nominals_note(phases, volts)) × $pu"))
                 end
             end
+            isempty(unknown) || !wanted(bus, "v") || decline!(bid, "v", unknown,
+                "conductor_voltage_unknown", "the voltage to earth is not determined")
         end
 
         is_source && continue   # skip power-quality bounds on source buses
 
         # ── vpn_min / vpn_max (four-wire only) ───────────────────────────────
         # Per-phase arrays, one entry per phase conductor (length = n_phase).
-        if r.apply_vpn_bounds && is_four_wire
-            # v_dec is the declared per-conductor (phase-to-ground ≈ phase-to-
-            # neutral) voltage — exactly the basis the phase-to-neutral bounds
-            # need, so vpn_nom = v_dec directly. (EN 50160 LV: 230 V L-N.)
-            v_pn_dec = v_dec
+        if r.apply_vpn_bounds && is_four_wire && wanted(bus, "vpn")
+            if !(cn.cv.context.conductor(bid, nt) in cn.neutral)
+                unknown = Dict(string(nt) => "isolated_neutral")
+            end
             lo_pu, hi_pu = _vpn_pu(v_nom, r)
-
             for (field, pu) in (("vpn_min", lo_pu), ("vpn_max", hi_pu))
-                if !haskey(bus, field)
-                    val = fill(v_pn_dec * pu, n_phase)
+                if isempty(unknown) && decided && !haskey(bus, field)
+                    val = _bound_values(field, volts, pu)
                     bus[field] = val
                     push!(entries, TransformEntry(
                         :bus, bid, field, nothing, val,
                         _limit_rule(field, v_nom, r)...,
-                        "vpn_declared=$(round(v_pn_dec, digits=1)) V × $pu ($(n_phase) phase(s))"))
+                        "$(_nominals_note(phases, volts)) × $pu"))
                 end
             end
-
+            isempty(unknown) || decline!(bid, "vpn", unknown,
+                "conductor_voltage_unknown", "the voltage to the neutral is not determined")
         end
 
-        # A true instantaneous ratio constraint, not a fixed nominal-voltage cap.
+        # ── vpp_min / vpp_max ─────────────────────────────────────────────────
+        # Per phase-pair arrays, length = n_phase*(n_phase-1)/2, each entry from the
+        # nominal voltage between its own two conductors.
+        pairs, unknown_pairs = n_phase >= 2 ? _bus_pair_nominals(cn, bid, phases, level) :
+            (Union{Nothing,Float64}[], Dict{String,String}())
+
+        # A true instantaneous ratio constraint, not a fixed nominal-voltage cap. Only
+        # on phases whose voltages between them form a balanced set.
         # Legacy recipe field names are retained for keyword compatibility.
-        if r.apply_vneg_bounds && n_phase == 3 && !haskey(bus, "vuf_max")
+        if r.apply_vneg_bounds && n_phase == 3 && !haskey(bus, "vuf_max") &&
+           isempty(unknown_pairs) && _balanced_pairs(pairs)
             bus["vuf_max"] = r.vneg_max_pu
             push!(entries, TransformEntry(:bus, bid, "vuf_max", nothing, r.vneg_max_pu,
                 "instantaneous_voltage_unbalance_ratio", :heuristic,
                 "Study constraint |V2|/|V1| ≤ $(r.vneg_max_pu); not a time-aggregated compliance claim"))
         end
 
-        # ── vpp_min / vpp_max ─────────────────────────────────────────────────
-        # Per phase-pair arrays, length = n_phase*(n_phase-1)/2.
-        # v_dec is the per-conductor (phase-to-ground) declared voltage, so the
-        # pair nominal depends on the declared angle arrangement. Balanced three-
-        # phase uses √3; center-tapped split phase uses 2.
-        # Requires ≥ 2 phase terminals (spec: only meaningful if |Nᵢ| ≥ 3,
-        # but we also support the single phase-pair case, length 1).
-        if r.apply_vpp_bounds && n_phase >= 2
-            n_pairs = n_phase * (n_phase - 1) ÷ 2
-            factors = _pair_voltage_factors(bus, n_phase, bid in split_phase_buses)
-            pair_nominals = if factors !== nothing
-                v_dec .* factors
-            else
-                # Two unspecified terminals could be 120° or 180° apart.
-                push!(entries, TransformEntry(:bus, bid, "vpp_min/vpp_max", nothing, nothing,
-                    "pair_voltage_reference_unknown", :heuristic,
-                    "skipped: nominal phase arrangement is not declared; supply va_nom"))
+        if r.apply_vpp_bounds && n_phase >= 2 && wanted(bus, "vpp")
+            if !isempty(unknown_pairs)
+                decline!(bid, "vpp", unknown_pairs, "pair_voltage_reference_unknown",
+                    "the voltage between two phases is not determined; supply va_nom")
                 continue
             end
-            lo_pu, hi_pu = _vpp_pu(v_nom, r)
+            any(!isnothing, pairs) || continue
+            # The band of the voltage the bus actually has, if its level is undecided.
+            v_band = level === nothing ? maximum(v for v in pairs if v !== nothing) / sqrt(3.0) : v_nom
+            lo_pu, hi_pu = _vpp_pu(v_band, r)
 
+            names = ["$(phases[i])-$(phases[j])" for i in 1:n_phase for j in i+1:n_phase]
             for (field, pu) in (("vpp_min", lo_pu), ("vpp_max", hi_pu))
                 if !haskey(bus, field)
-                    val = pair_nominals .* pu
+                    val = _bound_values(field, pairs, pu)
                     bus[field] = val
                     push!(entries, TransformEntry(
                         :bus, bid, field, nothing, val,
-                        _limit_rule(field, v_nom, r)...,
-                        "pair nominal voltages=$(pair_nominals) V × $pu ($(n_pairs) pair(s))"))
+                        _limit_rule(field, v_band, r)...,
+                        "$(_nominals_note(names, pairs)) × $pu"))
                 end
             end
         end
     end
+
+    isempty(declined) && return
+    ids = sort!(collect(keys(declined)))
+    causes = sort!(unique(reason for families in values(declined) for reasons in values(families) for reason in values(reasons)))
+    push!(findings, Finding(WARNING, "W.PROV.VOLTAGE_BOUND_UNDETERMINED", :provenance, :bus, nothing,
+        "No voltage bound of at least one kind was written on $(length(ids)) bus(es) " *
+        "($(join(first(ids, 5), ", "))$(length(ids) > 5 ? ", …" : "")): the case does not determine " *
+        "the nominal voltage of a conductor or pair ($(join(causes, ", "))). Supply the bounds, or " *
+        "`v_declared` or `va_nom` where they settle it.",
+        Dict{String,Any}("buses" => ids, "reasons" => causes, "by_bus" => declined)))
+    return
 end
+
+_balanced_pairs(volts) = any(!isnothing, volts) && !any(isnothing, volts) &&
+    maximum(volts) - minimum(volts) <= _SPANNING_RATING_TOL * maximum(volts)
+
+_nominals_note(names, volts) = "nominal " * join(("$n: " * (v === nothing ? "none" : "$(round(v, digits=1)) V")
+    for (n, v) in zip(names, volts)), ", ")
 
 """
     _apply_angle_diff_bounds!(net′, entries, r)
@@ -288,17 +366,19 @@ unambiguous nominal phasor arrangement are touched:
 
 - **split-phase** (in a `center_tap`-fed zone, exactly 2 phase terminals) →
   `va_nom = [0, π]` (the two legs are anti-phase);
-- **three-phase** (exactly 3 phase terminals) → `va_nom = [0, −2π/3, 2π/3]`
-  (positive sequence, declaration order a,b,c).
+- **three-phase** (exactly 3 phase terminals, balanced about the return) →
+  `va_nom = [0, −2π/3, 2π/3]` (positive sequence, declaration order a,b,c).
 
-All other buses (single-phase, or ambiguous phase counts) are skipped — the
+All other buses (single-phase, high-leg or corner-grounded services, or ambiguous
+phase counts) are skipped — the
 nominal offset is never guessed. Existing `va_nom`/`va_diff_*` are never
 overwritten. `va_nom` is indexed in the full phase order (`terminal_names` minus
 neutral), matching the OPF and `vpn`/`vpp`.
 """
 function _apply_angle_diff_bounds!(net′::Dict{String,Any},
                                     entries::Vector{TransformEntry},
-                                    r::AugmentationRecipe)
+                                    r::AugmentationRecipe,
+                                    cn::Union{Nothing,_ConductorNominals}=nothing)
     buses = get(net′, "bus", Dict())
     earth = _earth_labels(net′)
 
@@ -324,7 +404,7 @@ function _apply_angle_diff_bounds!(net′::Dict{String,Any},
 
         va_nom =
             (bid in split_phase_buses && n_phase == 2) ? [0.0, π]             :
-            (n_phase == 3)                             ? [0.0, -2π/3, 2π/3]   :
+            (n_phase == 3 && _balanced_to_return(cn, bid, bus, terms, nt, earth)) ? [0.0, -2π/3, 2π/3] :
                                                           nothing
         va_nom === nothing && continue                  # never guess the offset
 
@@ -349,14 +429,29 @@ function _apply_angle_diff_bounds!(net′::Dict{String,Any},
     end
 end
 
+# Whether three phase terminals are a balanced star about the return: on a high-leg
+# or corner-grounded service their angles to it are not 120° apart, although the
+# voltages between them are balanced. True where no nominals are at hand, and for a
+# service that floats, whose star point is free.
+function _balanced_to_return(cn, bid, bus, terms, nt, earth)
+    cn === nothing && return true
+    haskey(cn.cv.levels, bid) || return true
+    phases = [string(t) for t in terms if string(t) != nt && !(string(t) in earth)]
+    pairs, unknown_pairs = _bus_pair_nominals(cn, bid, phases, 1.0)
+    volts, unknown = _bus_conductor_nominals(cn, bid, phases, 1.0)
+    isempty(unknown_pairs) && _balanced_pairs(pairs) &&
+        all(==("floating_service"), values(unknown)) && all(v -> v === nothing || v == 1.0, volts)
+end
+
 # Nominal phase-pair voltage factors for a bus: the pair voltage is the factor
 # times the per-conductor (phase-to-neutral) nominal voltage. Pairs are ordered
 # (1,2), (1,3), …, (n-1,n) over the bus's phase terminals (terminal_names minus
 # neutral and earth), as `vpp_*` and `va_nom` are. The arrangement comes from a
 # declared `va_nom`; otherwise a recognized split-phase bus (two legs, 180°) or
 # a three-phase bus (balanced, 120°). `nothing` when it is not known: two
-# undeclared terminals could be 120° or 180° apart. Shared by the voltage-bound
-# pass and `LoadLawEdit(reference = :connection_nominal)`.
+# undeclared terminals could be 120° or 180° apart. Used by
+# `LoadLawEdit(reference = :connection_nominal)`; the voltage-bound pass takes its
+# nominals from `conductor_nominals.jl`.
 function _pair_voltage_factors(bus, n_phase::Int, split_phase::Bool)
     angles = get(bus, "va_nom", nothing)
     if angles isa AbstractVector && length(angles) == n_phase &&

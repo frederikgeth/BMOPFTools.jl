@@ -4141,6 +4141,7 @@ include("mcp_execution_tests.jl")
     include("winding_voltage_base_tests.jl")
     include("winding_voltage_level_tests.jl")
     include("load_nominal_voltage_tests.jl")
+    include("voltage_bound_nominals_tests.jl")
 
     # -----------------------------------------------------------------------
     # OPF extension — requires JuMP and Ipopt
@@ -4153,6 +4154,7 @@ include("mcp_execution_tests.jl")
             include("scaling_policy_tests.jl")
             include("zonal_ampacity_scaling_tests.jl")
             include("winding_voltage_base_opf_tests.jl")
+            include("voltage_bound_feasibility_tests.jl")
             include("transformer_current_rating_tests.jl")
             include("profiler_limit_builder_tests.jl")
             include("device_indexing_opf_tests.jl")

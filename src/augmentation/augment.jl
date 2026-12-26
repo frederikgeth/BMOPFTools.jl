@@ -103,14 +103,18 @@ function augment_case(net::Dict{String,Any};
 
     # ── Pass 0: voltage-level snapping (optional, config-driven) ──────────────
     # Snap each bus's derived nominal to a standard IEC/ANSI level and write
-    # v_declared, so the bounds pass references the standardized voltage.
-    _apply_voltage_snap!(net′, entries, _voltage_snap_cfg(config), bus_voltage_map)
+    # v_declared, so the bounds pass references the standardized voltage. An
+    # undecided level is not snapped: it would turn into a declared voltage.
+    pass_findings = Finding[]
+    nominals = _ConductorNominals(net′, bus_voltage_map)
+    _apply_voltage_snap!(net′, entries, _voltage_snap_cfg(config),
+                         filter(p -> !(first(p) in nominals.unsettled), bus_voltage_map))
 
     # ── Pass 1: voltage bounds ────────────────────────────────────────────────
-    _apply_voltage_bounds!(net′, entries, recipe, bus_voltage_map)
+    _apply_voltage_bounds!(net′, entries, recipe, bus_voltage_map, nominals; findings = pass_findings)
 
     # ── Pass 1b: intra-bus angle-difference bounds (opt-in) ──────────────────
-    recipe.apply_va_diff_bounds && _apply_angle_diff_bounds!(net′, entries, recipe)
+    recipe.apply_va_diff_bounds && _apply_angle_diff_bounds!(net′, entries, recipe, nominals)
 
     # ── Pass 2, first: standard conductors (opt-in, config-driven) ───────────
     # Before the thermal pass, so that a linecode a standard conductor rates is
@@ -118,7 +122,6 @@ function augment_case(net::Dict{String,Any};
     _apply_conductor_snap!(net′, entries, _conductor_snap_cfg(config))
 
     # ── Pass 2: thermal limits ────────────────────────────────────────────────
-    pass_findings = Finding[]
     _apply_thermal!(net′, entries, recipe, lc_classifications; config, findings = pass_findings)
     # Opt-in: convert per-conductor s_max on lines/switches into i_max (I = S/v_ref).
     _apply_power_to_current!(net′, entries, recipe, bus_voltage_map)

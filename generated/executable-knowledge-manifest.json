@@ -184,6 +184,7 @@
     "src/analysis/voltage_levels.jl",
     "src/analysis/winding_limit_coverage.jl",
     "src/augmentation/augment.jl",
+    "src/augmentation/conductor_nominals.jl",
     "src/augmentation/der_placement.jl",
     "src/augmentation/fix.jl",
     "src/augmentation/ibr_placement.jl",

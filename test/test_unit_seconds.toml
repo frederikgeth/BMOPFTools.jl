@@ -170,6 +170,8 @@
 "upstream_supply_edit_tests.jl" = 2.6
 "validation_matrix_tests.jl" = 2.1
 "volt_var_watt_tests.jl" = 2.0
+"voltage_bound_feasibility_tests.jl" = 45.0
+"voltage_bound_nominals_tests.jl" = 6.0
 "vvwc_combination_matrix_tests.jl" = 11.6
 "vvwc_priority_evidence_tests.jl" = 1.1
 "vvwc_priority_guard_tests.jl" = 12.6

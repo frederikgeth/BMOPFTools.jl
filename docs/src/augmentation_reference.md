@@ -227,24 +227,68 @@ that is neither the neutral nor earth by the case's terminal conventions.
 | Bus | `v_min`/`v_max` | `vpn_*` | `vpp_*` | `vuf_max` | `va_nom`, `va_diff_*` (opt-in) |
 |---|---|---|---|---|---|
 | Source bus | yes | — | — | — | — |
-| Four-wire, three phases plus neutral | yes | yes | yes | yes | yes |
-| Four-wire, two phases plus neutral | yes | yes | if the pair nominal is known | — | split-phase only |
+| Three phases plus neutral | yes | yes | yes | yes | yes |
+| Two phases plus neutral | yes | yes | yes | — | split-phase only |
 | Single phase plus neutral | yes | yes | — | — | — |
-| Three-wire, three phases | yes | — | yes | yes | yes |
-| Three-wire, two phases | yes | — | if the pair nominal is known | — | split-phase only |
+| High-leg delta service | yes | yes | yes | yes | — |
+| Corner-grounded delta | — | — | yes | yes | — |
+| Three-wire, nothing refers it to earth | — | — | yes | yes | yes |
+| Three-wire, supply refers it to earth | yes | — | yes | yes | yes |
 | Not connected to a voltage source | — | — | — | — | by phase count, as above |
 
+Every "yes" is subject to the nominal voltage being determined, as described next.
 The voltage source pins the terminal voltages of a source bus, so
 power-quality bounds there would constrain nothing. Customers experience the
 phase-to-neutral voltage, so `vpn` needs a neutral; phase-to-ground limits on
 a three-wire bus remain a separate study policy. A bus that no voltage source
 reaches is skipped without a manifest entry.
 
-Pair nominal voltages use `va_nom` when supplied. A center-tapped split-phase
-zone uses twice the per-leg nominal (120 V → 240 V); a full three-phase bus uses
-√3. A two-phase bus that is neither declared nor recognized as split-phase
-gets no `vpp` bounds, and the manifest records why, until its nominal angles
-are supplied.
+#### Nominal voltage of each conductor
+
+Each entry of a bound array is a fraction of the nominal voltage of its own
+conductor or pair, which follows from how the windings that supply the bus are
+connected. With $L$ the declared supply voltage, per conductor:
+
+| Conductor or pair | Nominal voltage |
+|---|---|
+| Phase to neutral or earth, on a service that a source or winding refers to a return | $L$ |
+| High leg of a verified high-leg delta bank, to neutral or earth | $\sqrt{3}\,L$ |
+| Two phases with angles declared in `va_nom` | from those angles |
+| Two phases with a supply winding across them (delta, open delta, two-wire) | the winding's `v_nom` |
+| Two legs of a split-phase service; a leg and the high leg | $2L$ |
+| Two phases that the supply shows to be 120° apart | $\sqrt{3}\,L$ |
+
+A 120/240 V high-leg service therefore gets 108–132 V on its two legs, 187–229 V
+on the high leg, and 216–264 V between every two phases. A winding rating
+within 5 % of $\sqrt{3}\,L$ or $2L$ is taken as that multiple, so that it follows
+a declared voltage.
+
+No bound is written where the case does not determine the nominal voltage. The
+manifest has an entry for the bus, and the Finding
+[`W.PROV.VOLTAGE_BOUND_UNDETERMINED`](findings.md) in its `edit_findings` gives
+the reason:
+
+| Reason | Meaning |
+|---|---|
+| `earthed_phase` | One phase of the service is held at earth (corner-grounded delta), so the others are not at $L$ to earth |
+| `floating_service` | No source or winding refers the service to earth, so the voltage to earth is free |
+| `split_phase` | A further conductor on a split-phase service that is not a verified high leg |
+| `no_supply` | No source or winding feeds any phase terminal of the bus, although a branch joins it to the network |
+| `isolated_neutral` | The neutral of the bus reaches no source, winding or earth; it is the star point of loads or capacitors |
+| `undecided_level` | The bus is behind a winding whose far voltage the case does not settle, such as a control transformer across the legs of a split-phase service; `v_declared` settles it |
+| `pair_undetermined` | Nothing shows the angle between the two phases, for example behind an open-wye bank with one unit reversed or a Scott connection; `va_nom` settles it |
+| `pair_in_phase` | The case declares no voltage between the two phases |
+| `ratings_disagree` | Supply windings across the same two phases have ratings more than 5 % apart |
+
+If one conductor of a bus is undetermined, the whole array is left out. A
+terminal that no supply feeds, and a second neutral on the same bus, keep their
+place in the arrays with entries that do not limit them: 0 as the lower bound and
+the largest upper bound of the bus. `vuf_max` is written only where the three
+voltages between the phases are determined and equal.
+
+These bounds are limits on voltage quality, so a case that solves can still become
+infeasible with them if its voltages are outside the limits, for example at the
+end of an overloaded feeder.
 
 #### Intra-bus angle-difference bounds (opt-in)
 
@@ -255,7 +299,7 @@ non-source buses whose nominal phasor arrangement is unambiguous:
 
 | Bus | `va_nom` (rad) | Meaning |
 |---|---|---|
-| three-phase (3 phase terminals) | `[0, −2π/3, 2π/3]` | positive-sequence |
+| three-phase (3 phase terminals, balanced about the return) | `[0, −2π/3, 2π/3]` | positive-sequence |
 | split-phase (`center_tap`-fed, 2 legs) | `[0, π]` | anti-phase legs |
 
 The OPF bounds the *centered* difference `θⱼ − θₖ − (va_nom[j] − va_nom[k])`, so
