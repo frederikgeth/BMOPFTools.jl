@@ -99,18 +99,22 @@ Q_{r,k}=\textcolor{red}{S^{\max}_{r,k}}\;f^{\text{VV}}\bigl(\textcolor{blue}{U^{
 With `q_ref = "VAR_MAX"` the base is the coil's apparent-power rating
 $\textcolor{red}{S^{\max}_{r,k}}$, as the equation above shows, and not its
 reactive-power limit, although the name suggests one. `q_min` and `q_max` do not
-scale the curve; they stay separate bounds on $Q_{r,k}$, and a curve that asks for
-more than they allow makes the model infeasible.
+scale the curve; they stay separate bounds on $Q_{r,k}$. At a voltage where the
+curve asks for more than they allow, the model has no solution, so the OPF must
+keep the monitored voltage away from there and is infeasible only when it cannot.
+The profiler reports this as `W.DOM.VOLT_VAR_EXCEEDS_CAPABILITY`, looking inside
+the declared window of the monitored voltage, or at every voltage when none is
+declared.
 
 OpenDSS uses a different base under a similar name. In `InvControl`,
 `RefReactivePower=VARMAX` scales the injecting side of the curve by the `kvarMax`
 of the `PVSystem` and the absorbing side by its `kvarMaxAbs`. For a 10 kVA unit
-with `kvarMax=4.4` and `kvarMaxAbs=6`, OpenDSS (through OpenDSSDirect 0.9.9)
-gives 2.2 kvar at a curve value of 0.5 and −6 kvar at −1; the same curve values
+with `kvarMax=4.4` and `kvarMaxAbs=6`, OpenDSS gives 2.2 kvar at a curve value of 0.5 and −6 kvar at −1; the same curve values
 in `q_limits` give 5 kvar and −10 kvar here. The two bases agree when
 `kvarMax` and `kvarMaxAbs` equal the kVA rating. To carry an OpenDSS `VARMAX`
 curve over, multiply its injecting values by `kvarMax`/kVA and its absorbing
-values by `kvarMaxAbs`/kVA. `RefReactivePower=VARAVAL`, which scales with the
+values by `kvarMaxAbs`/kVA; the test suite checks this conversion against OpenDSS
+on both sides of the curve. `RefReactivePower=VARAVAL`, which scales with the
 remaining apparent power, corresponds to `q_ref = "VAR_AVAILABLE"`, which the
 OPF does not support.
 

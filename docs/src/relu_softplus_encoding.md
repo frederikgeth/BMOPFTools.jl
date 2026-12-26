@@ -661,8 +661,11 @@ For the AS/NZS 4777.2 ramp (``U_5 = 253`` V, ``U_6 = 260`` V, ``p_{\text{low}} =
 
 At 260 V the OPF thus allows 24.1 % of the base instead of 20 %, a fifth more
 power than the curve. Do not read a Volt-watt result at the high-voltage end of
-the ramp as compliance with the curve to better than this. The difference is
-proportional to ``\varepsilon``: `volt_var_watt_eps = 2e-4` reduces it to 0.004.
+the ramp as compliance with the curve to better than this. While
+``\varepsilon`` is small against the 7 V ramp the difference is proportional to it:
+`volt_var_watt_eps = 2e-4` reduces it to 0.004. This holds up to about `5e-3`;
+beyond that the errors of the two hinges overlap and the difference grows more
+slowly (0.273 at `2e-2`, where proportionality would give 0.406).
 The quadratic and cubic splines have the same error at the breakpoints and none
 beyond their bands (§2.3–2.4). `droop_encoding = :complementarity` applies the
 curve itself (§2.6).

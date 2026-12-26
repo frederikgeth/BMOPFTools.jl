@@ -75,6 +75,28 @@ const DROOP_SOLVER = ("tol" => 1e-10, "constr_viol_tol" => 1e-10,
     end
     # The cap is tighter than the curve at the start of the ramp and looser at the end.
     @test difference(253.0) < 0 < difference(260.0)
+
+    # The OPF applies this cap: at a stiff 260 V a 6 kVA unit that maximizes its
+    # export reaches 0.24064 of its rating, not the curve's 0.2.
+    @test curve(260.0) + difference(260.0) ≈ 0.24064 atol=5e-6      # printed digits
+    for per_unit in (true, false)
+        net = droop_net(; voltage=260.0, vv=false)
+        merge!(net["ibr"]["pv"], Dict{String,Any}("p_min" => [0.0], "p_max" => [6000.0],
+                                                  "q_min" => [0.0], "q_max" => [0.0]))
+        net["voltage_source"]["source"]["cost"] = [1.0]   # maximize export
+        result = solve_opf(net; per_unit, solver_options=DROOP_SOLVER)
+        @test result["termination_status"] in SOLVED_STATUSES
+        @test result["ibr"]["pv"]["a"]["pg"] ≈ 6000 * (curve(260.0) + difference(260.0)) atol=DROOP_ENCODING_ATOL_VA
+    end
+
+    # The error at 260 V is proportional to ε up to about volt_var_watt_eps = 5e-3
+    # and falls behind beyond it.
+    at_260(eps) = (ε′ = eps * 256.5; 0.8 / 7 * (ε′ * log(2) - ε′ * log(1 + exp(-7 / ε′))))
+    linear(eps) = at_260(2e-3) * eps / 2e-3
+    @test at_260(2e-3) ≈ difference(260.0) rtol=RTOL_IDENTITY
+    @test 0.99 * linear(5e-3) < at_260(5e-3) < linear(5e-3)
+    @test round(at_260(2e-4); digits=3) == 0.004
+    @test round(at_260(2e-2); digits=3) == 0.273 && round(linear(2e-2); digits=3) == 0.406
 end
 
 @testset "Droop encodings: quadratic spline (PSK-000013)" begin
