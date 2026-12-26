@@ -94,6 +94,26 @@ Each coil then satisfies
 Q_{r,k}=\textcolor{red}{S^{\max}_{r,k}}\;f^{\text{VV}}\bigl(\textcolor{blue}{U^{\text{mon}}_{r,k}}\bigr).
 ```
 
+#### [Base of `VAR_MAX`](@id ibr-var-max-base)
+
+With `q_ref = "VAR_MAX"` the base is the coil's apparent-power rating
+$\textcolor{red}{S^{\max}_{r,k}}$, as the equation above shows, and not its
+reactive-power limit, although the name suggests one. `q_min` and `q_max` do not
+scale the curve; they stay separate bounds on $Q_{r,k}$, and a curve that asks for
+more than they allow makes the model infeasible.
+
+OpenDSS uses a different base under a similar name. In `InvControl`,
+`RefReactivePower=VARMAX` scales the injecting side of the curve by the `kvarMax`
+of the `PVSystem` and the absorbing side by its `kvarMaxAbs`. For a 10 kVA unit
+with `kvarMax=4.4` and `kvarMaxAbs=6`, OpenDSS (through OpenDSSDirect 0.9.9)
+gives 2.2 kvar at a curve value of 0.5 and −6 kvar at −1; the same curve values
+in `q_limits` give 5 kvar and −10 kvar here. The two bases agree when
+`kvarMax` and `kvarMaxAbs` equal the kVA rating. To carry an OpenDSS `VARMAX`
+curve over, multiply its injecting values by `kvarMax`/kVA and its absorbing
+values by `kvarMaxAbs`/kVA. `RefReactivePower=VARAVAL`, which scales with the
+remaining apparent power, corresponds to `q_ref = "VAR_AVAILABLE"`, which the
+OPF does not support.
+
 ### Volt-Watt
 
 The function $f^{\text{VW}}$ lowers the active-power ceiling as the voltage

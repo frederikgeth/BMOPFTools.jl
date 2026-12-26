@@ -466,15 +466,18 @@ more optional sub-objects, and the *presence* of a sub-object activates that law
 - **`volt_var`** — reactive-power droop ``Q = f(U)``. Fields: `breakpoints`
   `[U1,U2,U3,U4]` (V, non-decreasing); `q_limits` `[q_absorb, q_inject]`
   (``q_\text{absorb} \le 0 \le q_\text{inject}``);
-  `q_unit` (`VA_FRACTION` of `s_max`, or `VAR`); `q_ref` (`VAR_MAX`, or
+  `q_unit` (`VA_FRACTION` of `s_max`, or `VAR`); `q_ref` (`VAR_MAX`, fractions of
+  `s_max` and not of `q_max`, see [the base of `VAR_MAX`](@ref ibr-var-max-base); or
   `VAR_AVAILABLE` scaling with ``\sqrt{(S^{\max})^2 - P^2}``); and `voltage_reference`.
   Optional `p_min_for_q` / `p_min_for_q_max` mirror OpenDSS's low-power cut-ins.
 - **`volt_watt`** — active-power curtailment cap ``P \le f(U)``. Fields: `breakpoints`
   `[U5,U6]`; `p_limits` `[p_low, p_high]`; `p_unit` (`VA_FRACTION` or `W`); `p_ref`
   (`S_MAX` / `P_MAX` / `P_AVAILABLE`); and `voltage_reference`.
-- **`power_factor`** — constant power factor: a signed `pf` (positive = lagging,
-  absorbing VAr; negative = leading, injecting VAr), coupling `Q` to `P` by an
-  exact equality. Mutually exclusive with `volt_var` on the same IBR.
+- **`power_factor`** — constant power factor: a signed `pf`, coupling `Q` to `P` by
+  an exact equality. For an IBR that injects active power at its terminals, a
+  positive `pf` absorbs reactive power and a negative `pf` injects it; when the IBR
+  draws active power, both directions reverse. Mutually exclusive with `volt_var`
+  on the same IBR.
 
 `voltage_reference` is one of the six `voltage_reference_type` values — the
 monitored-voltage **quantity** (phase-to-ground `PG`, phase-to-neutral `PN`, or

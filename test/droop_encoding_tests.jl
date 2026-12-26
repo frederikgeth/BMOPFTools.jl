@@ -59,6 +59,24 @@ const DROOP_ENCODING_ATOL_VA = 1e-3
 const DROOP_SOLVER = ("tol" => 1e-10, "constr_viol_tol" => 1e-10,
                       "bound_relax_factor" => 0.0, "print_level" => 0)
 
+@testset "Droop encodings: softplus error of a Volt-watt cap (PSK-000013)" begin
+    # The table of docs/src/relu_softplus_encoding.md, §6, by hand for the AS/NZS
+    # ramp (253 V, 1) to (260 V, 0.2): ε = 2e-3 · 256.5 = 0.513 V, slope 0.8/7 per
+    # volt, and hinge error ε·log(1 + exp(−|z|/ε)).
+    ε = 2e-3 * (253 + 260) / 2
+    e(z) = ε * log(1 + exp(-abs(z) / ε))
+    difference(U) = 0.8 / 7 * (e(U - 260) - e(U - 253))
+    curve(U) = clamp(1 - 0.8 / 7 * (U - 253), 0.2, 1.0)
+    # The printed table has three decimals.
+    for (U, cap) in ((253.0, 0.959), (256.5, 0.6), (260.0, 0.241), (261.0, 0.208), (262.0, 0.201))
+        @test round(curve(U) + difference(U); digits=3) == cap
+        @test piecewise_linear_value(U, [253.0, 260.0], [1.0, 0.2]; epsilon=ε) ≈
+              curve(U) + difference(U) rtol=RTOL_IDENTITY
+    end
+    # The cap is tighter than the curve at the start of the ramp and looser at the end.
+    @test difference(253.0) < 0 < difference(260.0)
+end
+
 @testset "Droop encodings: quadratic spline (PSK-000013)" begin
     @testset "Volt-var in the power flow, against the closed form" begin
         # 230 V: deadband, 250 V: on the absorbing slope beyond the bands (the
