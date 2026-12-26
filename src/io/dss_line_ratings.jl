@@ -136,8 +136,11 @@ The rating of each of the `n` conductors of a line whose rating comes from its
 conductors. `limits` is `nothing` where the single `normamps` applies to all of
 them: the geometry states it, or the wires cannot be resolved. A reduced line has
 its phase conductors, the first `n` of the geometry. A conductor without a rating
-of its own keeps `normamps`. `record` goes to `_meta`, or is `nothing` if the
-wires add nothing to `normamps`.
+of its own keeps `normamps`. If the first conductor has none, `normamps` is 0,
+which OpenDSS reads as no limit for the line; the conductors without a rating then
+get the largest rating among the others, because `i_max` has no entry for "no
+limit". Without any rating the line has no limit. `record` goes to `_meta`, or is
+`nothing` if the wires add nothing to `normamps`.
 """
 function _dss_conductor_limits(item, n, normamps, catalog)
     properties = _dss_property_pairs(
@@ -151,9 +154,12 @@ function _dss_conductor_limits(item, n, normamps, catalog)
     wires = _dss_assigned_wires(properties, catalog["linegeometry"])
     known = wires !== nothing &&
         all(k -> haskey(wires, k) && haskey(catalog[wires[k][1]], wires[k][2]), 1:n)
-    known || return nothing, Dict{String,Any}("normamps" => normamps, "resolved" => false)
+    known || return nothing, normamps <= 0 ? nothing :
+        Dict{String,Any}("normamps" => normamps, "resolved" => false)
     ratings = [_dss_wire_normamps(catalog[wires[k][1]][wires[k][2]]) for k in 1:n]
-    limits = Float64[something(r, normamps) for r in ratings]
+    all(isnothing, ratings) && return nothing, nothing
+    assumed = normamps > 0 ? normamps : maximum(something(r, 0.0) for r in ratings)
+    limits = Float64[something(r, assumed) for r in ratings]
     unrated = findall(isnothing, ratings)
     isempty(unrated) && all(==(normamps), limits) && return limits, nothing
     return limits, Dict{String,Any}("normamps" => normamps, "resolved" => true,
@@ -187,8 +193,10 @@ line or its geometry applies to every conductor, as in OpenDSS.
   default, with its `normamps` if stated. Nothing enforces these;
 - `conductors`: lines whose wire data say more than the one `normamps` OpenDSS
   reports, which is recorded beside the imported `i_max`. `unrated_conductors`
-  have no rating in their wire data and keep `normamps`. With `resolved = false`
+  have no rating in their wire data and got `normamps`, or the largest rating
+  among the other conductors where `normamps` is 0. With `resolved = false`
   the wires could not be told apart and every conductor has `normamps`.
+  `W.PROV.DSS_CONDUCTOR_RATING_ASSUMED` reports both.
 """
 function _import_dss_line_ratings!(net, dn)
     lines = get(net, "line", Dict{String,Any}())
@@ -213,14 +221,17 @@ function _import_dss_line_ratings!(net, dn)
         setter, source_code = _dss_rating_setter(item)
         stated = _dss_normamps_is_stated(normamps, setter, source_code, definitions)
         stated || push!(unstated, id)
-        stated && normamps <= 0 && push!(unlimited, id)
         limits[id] = stated && normamps > 0 ? normamps : nothing
-        if setter == :conductors && limits[id] !== nothing
+        if setter == :conductors
             own, record = _dss_conductor_limits(
                 item, length(line["terminal_map_from"]), normamps, catalog)
-            own === nothing || (conductor_limits[id] = own)
+            if own !== nothing
+                conductor_limits[id] = own
+                limits[id] = first(own)
+            end
             record === nothing || (conductors[id] = record)
         end
+        stated && limits[id] === nothing && push!(unlimited, id)
         old = pop!(line, "i_max", nothing)
         if old isa AbstractVector && !isempty(old)
             record = Dict{String,Any}("emergamps" => Float64(first(old)))
@@ -267,12 +278,58 @@ end
 """
     _dss_line_rating_findings(net) -> Vector{Finding}
 
-`W.PROV.DSS_EMERGENCY_RATING_ONLY`, read from `_meta["opendss_line_ratings"]`:
-lines rated only for emergencies, which therefore import without a limit.
+Read from `_meta["opendss_line_ratings"]`:
+
+- `W.PROV.DSS_EMERGENCY_RATING_ONLY`: lines rated only for emergencies, which
+  therefore import without a limit;
+- `W.PROV.DSS_CONDUCTOR_RATING_ASSUMED`: conductors with an assumed rating.
 """
 function _dss_line_rating_findings(net::Dict{String,Any})
     record = get(get(net, "_meta", Dict()), "opendss_line_ratings", nothing)
     record isa AbstractDict || return Finding[]
+    return vcat(_dss_emergency_only_findings(record), _dss_assumed_rating_findings(net, record))
+end
+
+# Conductors that still have the rating the import assumed for them. A rating
+# changed since, or a line reduced since, is no longer the import's assumption.
+function _dss_assumed_rating_findings(net, record)
+    by_line = Dict{String,Any}(); texts = String[]
+    conductors = something(get(record, "conductors", nothing), Dict())
+    for id in sort!(string.(collect(keys(conductors))))
+        r = conductors[id]
+        line = get(get(net, "line", Dict()), id, nothing)
+        limit = line isa AbstractDict ? get(line, "i_max", nothing) : nothing
+        limit isa AbstractVector || continue
+        n = length(limit)
+        if r["resolved"]
+            length(r["i_max"]) == n || continue
+            at = [Int(k) for k in r["unrated_conductors"] if limit[k] == r["i_max"][k]]
+            reason = "no_wire_rating"
+        else
+            # The first conductor's rating is the one OpenDSS reports.
+            at = [k for k in 2:n if limit[k] == r["normamps"]]
+            reason = "wires_not_identified"
+        end
+        isempty(at) && continue
+        map_from = something(get(line, "terminal_map_from", nothing), ())
+        terminals = [string(get(map_from, k, "?")) for k in at]
+        amps = Float64(limit[first(at)])
+        by_line[id] = Dict{String,Any}("conductors" => at, "terminals" => terminals,
+            "i_max" => amps, "normamps" => r["normamps"], "reason" => reason)
+        push!(texts, "$id, conductor(s) $(join(at, ", ")) (terminal(s) " *
+                     "$(join(terminals, ", "))) at $amps A")
+    end
+    isempty(by_line) && return Finding[]
+    return [Finding(WARNING, "W.PROV.DSS_CONDUCTOR_RATING_ASSUMED", :provenance, :line, nothing,
+        "$(length(by_line)) OpenDSS line(s) have conductors whose own rating the deck does not " *
+        "give, and they were imported with an assumed current limit: " * _dss_listed(texts) *
+        ". The limit comes from another conductor and is too high for a thinner one, such as a " *
+        "reduced neutral. Write normamps on the wire data of each conductor, or set its entry " *
+        "of i_max.",
+        Dict{String,Any}("lines" => sort!(collect(keys(by_line))), "by_line" => by_line))]
+end
+
+function _dss_emergency_only_findings(record)
     only_emergency = sort!([string(id) for (id, r) in record["emergency"] if !haskey(r, "normamps")])
     isempty(only_emergency) && return Finding[]
     amps = Dict{String,Any}(id => record["emergency"][id]["emergamps"] for id in only_emergency)

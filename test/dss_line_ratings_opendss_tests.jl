@@ -71,9 +71,7 @@ end
             limit = _effective_i_max(net, id)
             haskey(record["conductors"], id) &&
                 @test record["conductors"][id]["normamps"] == normamps
-            if id == "first_unrated"
-                @test limit === nothing && iszero(normamps)
-            elseif id in ("line_over_geometry", "line_over_spacing", "geometry_rating")
+            if id in ("line_over_geometry", "line_over_spacing", "geometry_rating")
                 @test limit == fill(normamps, 4)
             elseif startswith(id, "reduced") || id == "cable_geometry"
                 # A reduced neutral or screen hides the wires in the matrix.
@@ -83,7 +81,11 @@ end
                 OpenDSSDirect.Lines.Name(id)
                 R = OpenDSSDirect.Lines.RMatrix()
                 own = [amps[argmin(abs.(R[k, k] - earth .- rac))] for k in axes(R, 1)]
-                @test limit == [a > 0 ? a : normamps for a in own]
+                # OpenDSS reports no limit for a line whose first wire has no
+                # rating; the import then assumes the largest of the others.
+                id == "first_unrated" && @test iszero(normamps) && own[1] <= 0
+                assumed = normamps > 0 ? normamps : maximum(own)
+                @test limit == [a > 0 ? a : assumed for a in own]
             end
         end
     end

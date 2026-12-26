@@ -205,9 +205,9 @@ function _thermal_conductor_resistance(net::AbstractDict, lc::AbstractDict)
 end
 
 # Every conductor's self resistance less its mean mutual resistance [Ω/m]. The
-# return term differs between conductors with their height, which
-# `_EARTH_TERM_RTOL` bounds, so a difference from the first conductor below that
-# is not read as a different conductor.
+# return term differs between conductors with their height. A difference from the
+# first conductor below `_EARTH_TERM_RTOL` times that conductor's mean mutual
+# resistance is therefore not read as a different conductor.
 function _thermal_own_resistances(selfs, commons)
     r = selfs .- commons
     return [abs(x - r[1]) <= _EARTH_TERM_RTOL * commons[1] ? r[1] : x for x in r]
@@ -257,11 +257,12 @@ end
 """
     _thermal_conductor_rating(r_20, first, conductor_type; tolerance) -> NamedTuple
 
-Heuristic rating `(ampacity, mm2, note)` of a conductor of resistance `r_20`
+Heuristic rating `(ampacity, mm2, limited, note)` of a conductor of resistance `r_20`
 [Ω/m at 20 °C] beside a first conductor matched to `first`. A resistance between
 two table rows takes the smaller section, and one above the table the smallest
 section, so that a conductor known to be thinner does not keep the first one's
-rating. The result never exceeds the first conductor's.
+rating. The ampacity never exceeds the first conductor's; `limited` says that this
+cap applied, and `mm2` is the matched section in either case.
 """
 function _thermal_conductor_rating(r_20::Float64, first, conductor_type::Symbol;
                                    tolerance::Float64)
@@ -278,9 +279,9 @@ function _thermal_conductor_rating(r_20::Float64, first, conductor_type::Symbol;
                         "copper, the " * (k === nothing ? "smallest section rated" :
                                           "next smaller section"))
     end
-    match.ampacity <= first.ampacity && return (; match.ampacity, match.mm2, match.note)
-    return (; first.ampacity, first.mm2,
-            note = "$(round(r_20 * 1000, digits=4)) mΩ/m, limited to the rating of conductor 1")
+    limited = match.ampacity > first.ampacity
+    return (; ampacity = min(match.ampacity, first.ampacity), match.mm2, limited,
+            note = match.note * (limited ? "; limited to the rating of conductor 1" : ""))
 end
 
 # ── Current-scale hints ─────────────────────────────────────────────────────
@@ -396,11 +397,13 @@ function _apply_thermal!(net′::Dict{String,Any},
         own_20 = rec.own === nothing ? nothing : rec.own .* (r_20 / rec.r)
         separated = own_20 !== nothing && length(own_20) == n_cond && all(>(0), own_20)
         sections = fill(result.mm2, n_cond)
+        limited = Int[]     # conductors held at the first one's rating
         if separated
             for k in 2:n_cond
                 own_20[k] == own_20[1] && continue
                 q = _thermal_conductor_rating(own_20[k], result, r.conductor_type; tolerance)
                 i_max_vec[k], sections[k] = q.ampacity, q.mm2
+                q.limited && push!(limited, k)
                 note *= "; conductor $k: $(q.note)"
             end
         elseif n_cond > 1
@@ -432,6 +435,7 @@ function _apply_thermal!(net′::Dict{String,Any},
             "conductor_rating_confidence" =>
                 rec.cap !== :low && (separated || n_cond == 1) ? "heuristic" : "low",
             "copper_sections_mm2" => sections,
+            "conductors_limited_to_first_rating" => limited,
             "material_and_installation_verified" => false,
             "enforced" => !scale_only,
             (scale_only ? "i_scale_A" : "i_max_A") => i_max_vec)

@@ -1224,7 +1224,8 @@ conductor's own wire, where OpenDSS reports that of the first conductor;
 stated `normamps` gets no `i_max`: the OpenDSS default (400 A) is not imported.
 The emergency rating `emergamps` is recorded in `_meta["opendss_line_ratings"]`
 and not enforced. A line that states only `emergamps` raises
-`W.PROV.DSS_EMERGENCY_RATING_ONLY`.
+`W.PROV.DSS_EMERGENCY_RATING_ONLY`. A conductor whose wire has no rating gets
+one from another conductor and raises `W.PROV.DSS_CONDUCTOR_RATING_ASSUMED`.
 
 # Disabled equipment
 An element the deck disables is left out, as OpenDSS leaves it out of its

@@ -1434,6 +1434,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
+    "W.PROV.DSS_CONDUCTOR_RATING_ASSUMED" => (
+        severity="WARNING",
+        namespace="PROV",
+        catalogue_section="PROV",
+        section_title="provenance & conventions",
+        meaning="One or more OpenDSS lines built from wire data have a conductor whose own rating the deck does not give, and `from_dss` gave it a limit from another conductor. Either its wire has no `normamps`, or the deck does not show which wire it has. The limit is the rating OpenDSS reports for the line, or the largest rating among the other conductors where OpenDSS reports no limit. It is too high for a thinner conductor, such as a reduced neutral, whose overload an OPF then does not see. `detail[\"by_line\"]` gives the conductors, terminals, assumed `i_max` and `reason` (`no_wire_rating` or `wires_not_identified`) of each line. Write `normamps` on the wire data, or set the entries of `i_max`. The Finding leaves out an entry that has been changed since the import. See [Line ratings](@ref dss-line-ratings).",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
     "W.PROV.DSS_EMERGENCY_RATING_ONLY" => (
         severity="WARNING",
         namespace="PROV",

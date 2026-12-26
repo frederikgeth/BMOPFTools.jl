@@ -110,6 +110,7 @@ _tr_reason(m) = only(_tr_unresolved(m)).detail["by_linecode"]["lc"]["reason"]
             est = _tr_estimate(out)
             @test out["linecode"]["lc"]["i_max"] == [541.0, 541.0, 541.0, 170.0]
             @test est["copper_sections_mm2"] == [240, 240, 240, 50]
+            @test isempty(est["conductors_limited_to_first_rating"])
             @test !est["equal_conductor_ratings_assumed"]
             @test est["conductor_rating_confidence"] == "heuristic"
             entry = only(filter(x -> x.component_id == "lc" && x.field == "i_max", m.entries))
@@ -124,10 +125,30 @@ _tr_reason(m) = only(_tr_unresolved(m)).detail["by_linecode"]["lc"]["reason"]
 
     @testset "no conductor is rated above the first" begin
         # The small conductor listed first: its rating for all, as before #956.
+        # The record gives the section each conductor is built with.
         small, big = _tr_resistance.(_TR_RHO_CU, (50, 240))
-        out, m = augment_case(_tr_net([small 0; 0 big]); recipe=_tr_recipe(:low))
-        @test out["linecode"]["lc"]["i_max"] == [170.0, 170.0]
-        @test any(x -> occursin("limited to the rating of conductor 1", x.note), m.entries)
+        out, m = augment_case(_tr_net([small 0 0; 0 big 0; 0 0 small]); recipe=_tr_recipe(:low))
+        @test out["linecode"]["lc"]["i_max"] == fill(170.0, 3)
+        est = _tr_estimate(out)
+        @test est["copper_sections_mm2"] == [50, 240, 50]
+        @test est["conductors_limited_to_first_rating"] == [2]
+        note = only(filter(x -> x.component_id == "lc" && x.field == "i_max", m.entries)).note
+        @test occursin("240 mm² copper", note)
+        @test occursin("limited to the rating of conductor 1", note)
+    end
+
+    @testset "which conductors count as the same one" begin
+        # The limit is 10 % of the mutual resistance, here the 50 Hz earth term
+        # of 0.0493 mΩ/m. Without a mutual resistance any difference counts.
+        r, e = _tr_resistance(_TR_RHO_CU, 240), pi^2 * 50 * 1e-7
+        for (m, basis, difference, same) in (
+                (e, "earth_return", 0.09e, true), (e, "earth_return", 0.11e, false),
+                (0.0, "no_mutual_resistance", 0.09e, false))
+            out, _ = augment_case(_tr_net([r+m m; m r+difference+m]); recipe=_tr_recipe(:low))
+            est = _tr_estimate(out)
+            @test est["resistance_basis"] == basis
+            @test allequal(est["matched_resistances_20C_ohm_per_m"]) == same
+        end
     end
 
     @testset "a neutral between or below the rows takes the smaller section" begin

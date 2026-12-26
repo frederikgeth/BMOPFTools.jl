@@ -288,7 +288,7 @@ every solution, so `from_dss` imports the normal rating. PowerIO writes
 | `normamps` and `emergamps` | `normamps` | `emergency` |
 | `emergamps` only | absent | `default_normamps`, `emergency` |
 | neither | absent | `default_normamps` |
-| `normamps=0` | absent: OpenDSS reads 0 as no limit | `unlimited` |
+| `normamps=0` on the line, linecode or geometry | absent: OpenDSS reads 0 as no limit | `unlimited` |
 | ratings on the wires of the line | `normamps` of each conductor's wire | `conductors`, if they differ from the one rating OpenDSS reports |
 
 **A rating that the deck leaves out does not become a limit.** OpenDSS then
@@ -323,16 +323,22 @@ For a line with a `geometry`, or with a `spacing` and `wires`, `cncables` or
 - A reduced line (`reduce=yes`, or a `spacing` with fewer phases than conductors)
   has no neutral row. Its entries are the ratings of the phase wires.
 - A wire that states only `emergamps` is rated at two thirds of it, as in OpenDSS.
-- A conductor whose wire has no rating keeps the one OpenDSS reports for the
-  line, which can be too high. If the first conductor has none, OpenDSS reports
-  no limit and neither does the import.
+- A conductor whose wire has no rating, or `normamps=0`, keeps the one OpenDSS
+  reports for the line.
+- If that is the first conductor, OpenDSS reports no limit for the line. The
+  import still rates the others from their wires, and gives each unrated conductor
+  the largest of those ratings, because `i_max` cannot leave one conductor
+  without a limit. If no wire has a rating, the line has no limit.
 - If the deck does not show which wire a conductor has, as after `like=` with a
   `wire=` that names no `cond=`, every conductor keeps the OpenDSS rating.
 
+A limit that a conductor gets from another one can be too high for it.
+`W.PROV.DSS_CONDUCTOR_RATING_ASSUMED` names the lines and conductors.
+
 `_meta["opendss_line_ratings"]["conductors"]` lists the lines on which the wires
 say more than the OpenDSS rating. Each entry has that rating (`normamps`), the
-imported `i_max`, the `unrated_conductors`, and `resolved`, which is `false` in
-the last case.
+imported `i_max`, the `unrated_conductors`, and `resolved`, which is `false` if
+the wires could not be identified.
 
 [`to_dss`](@ref) writes `i_max` as `normamps`. It writes back a recorded
 `emergamps` if the line still has the normal rating it was imported with. All

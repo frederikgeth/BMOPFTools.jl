@@ -170,15 +170,16 @@ const _WIRE_RATINGS = Dict(
     "line_over_geometry" => fill(99.0, 4),
     "line_over_spacing" => fill(99.0, 4),
     "geometry_rating" => fill(175.0, 4),
-    # The rating OpenDSS reports stands in for the missing one.
+    # The rating OpenDSS reports stands in for the missing one. For
+    # `first_unrated` it reports none, so the largest rating of the others does.
     "neutral_unrated" => fill(210.0, 4),
-    "first_unrated" => nothing)
+    "first_unrated" => [210.0, 210.0, 210.0, 90.0])
 
-function _import_wire_ratings(edits::Pair...)
+function _import_wire_ratings(edits::Pair...; findings=nothing)
     mktempdir() do dir
         path = joinpath(dir, "case.dss")
         write(path, replace(read(_WIRE_RATING_DECK, String), edits...))
-        _quiet(() -> from_dss(path))
+        _quiet(() -> from_dss(path; findings))
     end
 end
 
@@ -200,11 +201,13 @@ end
     @test Set(keys(conductors)) == Set([
         "neutral_last", "neutral_first", "unordered", "spacing_last", "spacing_first",
         "cable_geometry", "neutral_emergency", "geometry_over_line", "reduced_spacing",
-        "neutral_unrated"])
+        "neutral_unrated", "first_unrated"])
     @test conductors["neutral_first"] == Dict("normamps" => 90.0, "resolved" => true,
         "i_max" => [90.0, 210.0, 210.0, 210.0], "unrated_conductors" => Int[])
     @test conductors["neutral_unrated"]["unrated_conductors"] == [4]
-    @test record["unlimited"] == ["first_unrated"]
+    @test conductors["first_unrated"] == Dict("normamps" => 0.0, "resolved" => true,
+        "i_max" => [210.0, 210.0, 210.0, 90.0], "unrated_conductors" => [1])
+    @test isempty(record["unlimited"])
     @testset "geometries copied with like=" begin
         # Not in the deck, because OpenDSS (DSS C-API 0.14.3) mixes up the wires
         # of a geometry and its edited copy. PowerIO keeps them apart.
@@ -229,6 +232,66 @@ end
         stored = parse_bmopf(path)
         @test stored["_meta"]["opendss_line_ratings"] == record
         @test all(id -> _effective_i_max(stored, id) == _WIRE_RATINGS[id], keys(_WIRE_RATINGS))
+    end
+end
+
+@testset "OpenDSS conductors without a rating of their own are reported" begin
+    code = "W.PROV.DSS_CONDUCTOR_RATING_ASSUMED"
+    assumed(findings) = filter(f -> f.code == code, findings)
+    imported = Finding[]
+    net = _import_wire_ratings(; findings=imported)
+    f = only(assumed(imported))
+    @test f.severity == WARNING
+    @test f.detail["lines"] == ["first_unrated", "neutral_unrated"]
+    @test f.detail["by_line"] == Dict(
+        "first_unrated" => Dict("conductors" => [1], "terminals" => ["a"], "i_max" => 210.0,
+                                "normamps" => 0.0, "reason" => "no_wire_rating"),
+        "neutral_unrated" => Dict("conductors" => [4], "terminals" => ["n"], "i_max" => 210.0,
+                                  "normamps" => 210.0, "reason" => "no_wire_rating"))
+    mktempdir() do dir
+        path = joinpath(dir, "case.json")
+        write_bmopf(net, path)
+        @test only(assumed(analyze(parse_bmopf(path)).findings)).detail == f.detail
+    end
+
+    @testset "a rating set after import is no longer assumed" begin
+        net["line"]["neutral_unrated"]["i_max"][4] = 70.0
+        @test only(assumed(analyze(net).findings)).detail["lines"] == ["first_unrated"]
+        net["line"]["first_unrated"]["i_max"][1] = 80.0
+        @test isempty(assumed(analyze(net).findings))
+    end
+    @testset "normamps=0 on a wire counts as no rating" begin
+        zero_rated = Finding[]
+        again = _import_wire_ratings(
+            "radius=4 runits=km gmrunits=mm radunits=mm\n" =>
+            "radius=4 runits=km gmrunits=mm radunits=mm normamps=0\n"; findings=zero_rated)
+        @test only(assumed(zero_rated)).detail == f.detail
+        @test again["line"]["first_unrated"]["i_max"] == [210.0, 210.0, 210.0, 90.0]
+    end
+    @testset "every wire rated" begin
+        rated = Finding[]
+        _import_wire_ratings(
+            "radius=4 runits=km gmrunits=mm radunits=mm\n" =>
+            "radius=4 runits=km gmrunits=mm radunits=mm normamps=70\n"; findings=rated)
+        @test isempty(assumed(rated))
+    end
+    @testset "no wire rated: no limit, nothing assumed" begin
+        bare = Finding[]
+        again = _import_wire_ratings(r"(normamps|emergamps)=\d+" => ""; findings=bare)
+        @test all(id -> _effective_i_max(again, id) === nothing, keys(_WIRE_RATINGS))
+        @test "first_unrated" in again["_meta"]["opendss_line_ratings"]["unlimited"]
+        @test isempty(assumed(bare))
+    end
+    @testset "wires not identified" begin
+        unclear = Finding[]
+        _import_wire_ratings("New Load.l1" => """
+            New LineGeometry.unclear like=last
+            ~ wire=big
+            New Line.unclear bus1=src.1.2.3.4 bus2=b21.1.2.3.4 geometry=unclear length=0.1 units=km
+            New Load.l1"""; findings=unclear)
+        @test only(assumed(unclear)).detail["by_line"]["unclear"] ==
+            Dict("conductors" => [2, 3, 4], "terminals" => ["b", "c", "n"], "i_max" => 210.0,
+                 "normamps" => 210.0, "reason" => "wires_not_identified")
     end
 end
 

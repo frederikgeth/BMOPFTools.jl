@@ -406,12 +406,19 @@ with 240 mm² copper phases and a 50 mm² copper neutral gets 541 A per phase an
 170 A on the neutral (`:underground`). Three rules apply:
 
 - No conductor is rated above the first one. If the neutral is listed first, all
-  conductors get its rating, which is too low for the phases.
+  conductors get its rating, which is too low for the phases. The record
+  `meta.provenance.thermal_estimates` then lists the phases in
+  `conductors_limited_to_first_rating`, and `copper_sections_mm2` still gives the
+  section matched to each conductor.
 - A resistance that matches no row takes the next smaller section, or the
   smallest one if it lies above the table. The rating of a conductor thinner than
   the smallest section is then too high, though never above the first one's.
-- A resistance that differs from the first by less than 10 % of the earth term is
-  read as the same conductor, because the earth term varies with height.
+- A recovered resistance that differs from the first by at most 10 % of the mean
+  mutual resistance to conductor 1 is read as the same conductor. With an earth
+  return that mean is the earth term, which varies with height. The same limit
+  applies to `uniform_mutual`, where the mean is not the earth term, but the self
+  resistances then differ by more than 10 %, which normally exceeds it. For
+  `no_mutual_resistance` any difference counts as a different conductor.
 
 In a reduced matrix, and in one with equal self resistances such as a
 sequence-derived matrix, the conductors cannot be told apart. All of them get
