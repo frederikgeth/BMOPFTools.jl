@@ -38,8 +38,11 @@
 # ibr be null: no limit on that coil or conductor. This widens one validation
 # rule. The line and generator s_max descriptions now say what an entry belongs
 # to (a conductor, a coil).
+# Issue #901 states the sign of power_factor.pf as reactive power absorbed or
+# injected, and in q_ref_type that VAR_MAX limits are fractions of s_max;
+# description text only, validation rules are unchanged.
 path = "src/validation/schemas/draft_bmopf_schema.json"
-sha256 = "55e6208fa291a2d319767b519c3727176d9b9c7494ad47721fae50106d8c2a41"
+sha256 = "d7268137324ed15cace1147162a25a207acb36e841116bc8c5fa2e3827d58e1b"
 schema_version = "0.1.0"
 package_source_commit = "6406bf0bb47c3b94ead24c8093e6b43bf7808d8c"
 upstream_url = "https://github.com/frederikgeth/bmopf-report/blob/main/draft_schema_and_networks/draft_bmopf_schema.json"
