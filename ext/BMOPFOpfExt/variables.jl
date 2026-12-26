@@ -387,8 +387,8 @@ end
 """
     _set_level_aware_start_values!(vars, net, bus_terminals, grounded)
 
-Like `_set_voltage_start_values!` but uses per-bus nominal voltages derived
-from the BFS voltage propagation (`_assign_nominal_voltages`). This correctly
+Like `_set_voltage_start_values!` but uses the voltage of each bus with the
+sources at their set-points (`_assign_setpoint_voltages`). This correctly
 initializes LV buses at ~250 V rather than at the source voltage (~6350 V),
 reducing attraction to a degenerate high-voltage local minimum when the case
 supplies no useful voltage bounds.
@@ -410,7 +410,7 @@ function _set_level_aware_start_values!(vars, net, bus_terminals, grounded)
         break
     end
 
-    v_nom_by_bus = BMOPFTools._assign_nominal_voltages(net)
+    v_nom_by_bus = BMOPFTools._assign_setpoint_voltages(net)
 
     sp = _split_phase_init_angles(net, t_angle)   # anti-phase legs for split-phase zones
 
@@ -523,7 +523,7 @@ function _set_topology_aware_voltage_start_values!(
         unsupported_transformer_subtypes=String[],
     )
     position = Dict(key => k for (k, key) in enumerate(keys_all))
-    nominal = BMOPFTools._assign_nominal_voltages(net)
+    nominal = BMOPFTools._assign_setpoint_voltages(net)
     nlabels = BMOPFTools._neutral_labels(net)
     scale(key) = begin
         value = Float64(get(nominal, key[1], 1.0))

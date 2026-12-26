@@ -112,6 +112,10 @@ function check_reviewed_roundtrip(a,b,stem)
         end
     end
     _rt_source_pairs(a,b,review["ideal_source_pairs"])
+    # The export may name the source bus anew; the declared nominal goes with it.
+    declared(net)=sort!([Float64(bus["v_declared"]) for bus in values(net["bus"]) if haskey(bus,"v_declared")])
+    @test !isempty(declared(a))
+    @test unique(round.(declared(a);sigdigits=9)) == unique(round.(declared(b);sigdigits=9))
     replacements=review["shunt_replacements"]
     @test Set(replacements["source_ids"]) == setdiff(keys(get(a,"shunt",Dict())),keys(get(b,"shunt",Dict())))
     sa=_rt_shunts(a;mapping)

@@ -170,7 +170,9 @@ range (for example ANSI C84.1 ranges A and B, or EN 50160's ±10 %); the edit
 does not check or move voltage bounds.
 
 The factor resembles the OpenDSS `Vsource` `pu` property, but it is relative to
-the case's own baseline setpoint, not to a separately declared `basekv`. Editing
+the case's own baseline setpoint, not to the
+[nominal voltage](@ref source-nominal-voltage). Voltage levels and per-unit bases
+stay at the nominal, unless nothing in the case states it. Editing
 one source in an AC island that has other sources raises
 `W.SCENARIO.SOURCE_REFERENCE_CHANGED`; the other sources are not adjusted. A
 source whose `time_series` scales `v_magnitude` is not supported yet.
@@ -190,7 +192,7 @@ Give the impedance as the three-phase short-circuit power at the bus, the
 figure a network operator publishes for a substation, and the edit applies
 the IEC 60909-0 network-feeder relation ``|Z_1| = c\,U^2/S''_k``
 ([ref. 10](@ref scenario-refs)). Here ``U`` is the line-to-line voltage, by
-default √3 times the source's phase setpoint, and ``c`` is the voltage factor,
+default √3 times the source's [nominal voltage](@ref source-nominal-voltage), and ``c`` is the voltage factor,
 1 by default. The magnitude is split by `x_over_r`, which defaults to 10, the
 standard's ``R = 0.1\,X`` for an unknown ratio. The zero-sequence impedance
 is `z0_over_z1` times ``|Z_1|``. You can give `z1` and `z0` in ohms instead,
@@ -333,9 +335,9 @@ the edit resolves it explicitly, per sub-load, and records the source:
 |---|---|
 | `:explicit` | `v_ref`, in the coil's own coordinate (phase-to-neutral for WYE coils, line-to-line for DELTA and phase-to-phase coils) |
 | `:existing` | the load's current `v_nom` |
-| `:connection_nominal` | the nominal bus voltage propagated from the sources' baseline setpoints; for a phase-to-phase coil, the pair voltage of the bus's nominal arrangement, computed as for voltage bounds: from a declared `va_nom`, else 2× on a recognized split-phase bus or ``\sqrt{3}``× on a three-phase bus (two undeclared terminals are ambiguous and the load is skipped) |
+| `:connection_nominal` | the nominal bus voltage propagated from the [nominal voltages of the sources](@ref source-nominal-voltage) of the baseline; for a phase-to-phase coil, the pair voltage of the bus's nominal arrangement, computed as for voltage bounds: from a declared `va_nom`, else 2× on a recognized split-phase bus or ``\sqrt{3}``× on a three-phase bus (two undeclared terminals are ambiguous and the load is skipped) |
 
-Because `:connection_nominal` uses the baseline setpoints, the law stays
+Because `:connection_nominal` uses the baseline, the law stays
 anchored at the nominal voltage after a [`SourceVoltageEdit`](@ref), in either
 order ([Combining edits](@ref "Combining edits")).
 

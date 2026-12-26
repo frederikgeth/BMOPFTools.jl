@@ -272,6 +272,10 @@
 # between a winding's coil voltage and the nominal of its bus from its terminal
 # roles, for classic propagation, the custom-base check and the scaling report.
 # Coordinates only, no PSK claim.
+# src/network/source_nominal.jl gives the nominal voltage of a source, from
+# bus.v_declared or other evidence in the case, for levels, bases and augmented
+# bounds. W/I.VOLT.SOURCE_NOMINAL_* are defined in docs/src/findings.md. A data
+# reading, no PSK claim, contract or JSON adapter.
 # analyze raises W.SCALE.ZONE_CURRENT_BASE_FALLBACK (defined in
 # docs/src/findings.md) for multi-bus LV zones whose zonal_ampacity base comes
 # from a transformer rating or the default; a scaling diagnostic, no PSK claim.
@@ -1145,6 +1149,7 @@ source_paths = [
   "ext/BMOPFOpfExt/per_unit.jl",
   "src/network/per_unit_bases.jl",
   "src/network/winding_voltage.jl",
+  "src/network/source_nominal.jl",
   "src/io/project_solution.jl",
   "src/validation/schemas/draft_bmopf_schema.json",
   "test/projection_tests.jl",

@@ -1014,8 +1014,10 @@ end
     # Coordinate magnitudes do change with V_base even though the represented
     # physical start and all phase relations above are invariant.
     @test abs(model_starts[1]["hv"][1]) ≈ 6350.0 atol=1e-10
-    @test abs(model_starts[2]["hv"][1]) ≈ 1.0 atol=1e-12
-    @test abs(model_starts[3]["hv"][1]) ≈ inv(0.65) atol=1e-12
+    # The base is the 11 kV rating of the winding, not the 6350 V set-point.
+    start_pu = 6350.0 / (11000.0 / sqrt(3))
+    @test abs(model_starts[2]["hv"][1]) ≈ start_pu atol=1e-12
+    @test abs(model_starts[3]["hv"][1]) ≈ start_pu / 0.65 atol=1e-12
 end
 
 @testset "Compositional transformer phasor warm starts" begin

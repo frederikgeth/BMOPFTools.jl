@@ -4140,6 +4140,7 @@ include("mcp_execution_tests.jl")
     include("zone_current_base_finding_tests.jl")
     include("winding_voltage_base_tests.jl")
     include("winding_voltage_level_tests.jl")
+    include("source_nominal_tests.jl")
     include("load_nominal_voltage_tests.jl")
 
     # -----------------------------------------------------------------------

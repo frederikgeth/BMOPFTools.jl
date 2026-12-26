@@ -21,12 +21,40 @@ With the bound fields absent the source is the pure slack of the specification. 
 them, it becomes a bounded grid connection; see
 [Optional grid-connection bounds](@ref source-grid-connection-bounds).
 
+### [Set-point and nominal voltage](@id source-nominal-voltage)
+
+`v_magnitude` is the set-point: the voltage the source holds. The nominal voltage
+is a property of the system, and a substation busbar is commonly held a few
+percent above it. Voltage levels, per-unit bases and augmented voltage bounds
+refer to the nominal.
+
+To state the nominal, set `v_declared` (V, per conductor) on the source's bus.
+`from_dss` does so from `basekv`. Without it, BMOPFTools takes the first of the
+following that the case supplies:
+
+| Order | `basis` | Nominal |
+|---|---|---|
+| 1 | `v_declared` | The declared value |
+| 2 | `transformer_winding` | The rating, per conductor, of the isolating transformer windings that lines, closed switches or regulators join to the source |
+| 3 | `load_v_nom` | The `v_nom`, per conductor, of the loads joined to the source in the same way |
+| 4 | `standard_level` | The common nominal voltage the set-point is at (within 0.1 %), or else the only one within 6 % of it. `meta.frequency` selects the 50 Hz or the 60 Hz list |
+| 5 | `setpoint` | The set-point, with `W.VOLT.SOURCE_NOMINAL_UNDECIDED` |
+
+Ratings more than 10 % from the set-point are ignored, and where ratings differ,
+the most common one counts. The set-point of a source with unequal phases is
+the median of its nonzero magnitudes.
+
+The set-point does not decide the nominal in cases 1 to 3. In case 4 it can: 240 V
+is taken as a 240 V system, although it is also 230 V at 1.043 pu. Declare
+`v_declared` where that matters.
+
 ## Absent, zero and degenerate values
 
 | Case | Engine behavior | Finding | Test |
 |---|---|---|---|
 | `v_magnitude` and `v_angle` of different lengths, or shorter than the map | Refused, unless every terminal beyond them is already grounded | `W.INT.DIM_MISMATCH` | `device_indexing_tests.jl` |
 | `v_magnitude` zero | The terminal is fixed to 0 V | – | – |
+| `v_declared` absent on the source's bus | The nominal is inferred ([Set-point and nominal voltage](@ref source-nominal-voltage)) | `I.VOLT.SOURCE_NOMINAL_INFERRED`, `W.VOLT.SOURCE_NOMINAL_UNDECIDED` | `source_nominal_tests.jl` |
 | Source impedance | Not a field: the source is ideal. An OpenDSS import keeps the Thévenin impedance as provenance only | `W.PROV.DSS_DEFAULT_SOURCE_Z` for the OpenDSS default | – |
 | `cost` absent | No objective term | – | `augmentation_tests.jl` |
 | `p_min`, `p_max`, `q_min`, `q_max` absent | A pure slack | – | – |
@@ -45,6 +73,9 @@ that check source data are:
 | `W.SPEC.N_SOURCES` | W | Not exactly one source |
 | `W.SPEC.BAD_CONFIG` | W | Configuration other than `WYE` or `SINGLE_PHASE` |
 | `W.PRE.SOURCE_VOLTAGE_OOB`, `W.DOM.SOURCE_V_NEAR_BOUND` | W | Source magnitude outside, or near the edge of, the bus band |
+| `I.VOLT.SOURCE_NOMINAL_INFERRED` | I | Inferred nominal more than 1 % from the set-point |
+| `W.VOLT.SOURCE_NOMINAL_UNDECIDED` | W | Nothing states the nominal; the set-point was used |
+| `W.VOLT.SOURCE_NOMINAL_CONFLICT` | W | Declared nominal more than 10 % from the set-point, or joined sources with different nominals |
 | `W.PRE.SOURCE_SETPOINT_UNASSESSED` | W | Source magnitude or bus band that could not be compared |
 | `W.DOM.ANGLE_UNITS` | W | An angle above 2π, likely given in degrees |
 | `W.PROV.SOURCE_ZERO_SEQUENCE`, `W.PROV.SOURCE_NEGATIVE_SEQUENCE`, `W.PROV.SOURCE_INCOHERENT_ROTATION` | W | Source angles that are not a positive-sequence set |

@@ -348,6 +348,36 @@
       "knowledge_ids": []
     },
     {
+      "code": "W.VOLT.SOURCE_NOMINAL_CONFLICT",
+      "severity": "WARNING",
+      "namespace": "VOLT",
+      "catalogue_section": "VOLT",
+      "section_title": "voltage levels",
+      "meaning": "The nominal voltages of the sources contradict the case. `detail[\"reason\"]` is `declared_far_from_setpoint` when `v_declared` on the source's bus is more than 10 % from the set-point, often a line-to-line value in a per-conductor field, or `sources_disagree` when sources joined by lines, closed switches or regulators have nominals more than 0.5 % apart. The declared values are used.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.VOLT.SOURCE_NOMINAL_UNDECIDED",
+      "severity": "WARNING",
+      "namespace": "VOLT",
+      "catalogue_section": "VOLT",
+      "section_title": "voltage levels",
+      "meaning": "Nothing in the case states the nominal voltage of a voltage source: its bus has no `v_declared`, no connected transformer winding or load is rated within 10 % of the set-point, and none or several of the common nominal voltages are near it. The set-point was used, so levels, per-unit bases and augmented voltage bounds move with it. Set `v_declared` on the bus ([order of evidence](@ref source-nominal-voltage)).",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "I.VOLT.SOURCE_NOMINAL_INFERRED",
+      "severity": "INFO",
+      "namespace": "VOLT",
+      "catalogue_section": "VOLT",
+      "section_title": "voltage levels",
+      "meaning": "The nominal voltage of a voltage source was inferred and is more than 1 % from its set-point. `detail` holds `nominal_v`, `setpoint_v`, the `basis` (`transformer_winding`, `load_v_nom` or `standard_level`) and `n_evidence`. Confirm it by setting `v_declared` on the bus.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
       "code": "W.DIV.LOAD_SYMMETRIC",
       "severity": "WARNING",
       "namespace": "DIV",
