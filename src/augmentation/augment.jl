@@ -35,7 +35,7 @@ A 2-tuple `(net′, manifest)` where:
 
 # Passes (in order)
 0. **Voltage snapping** *(optional)* — snap each bus's derived nominal to a
-   standard IEC 60038 / ANSI C84.1 level and write `v_declared`
+   level of the chosen preset (or of `levels`) and write `v_declared`
    (`[augment.voltage_snap]` in `config`; off by default)
 1. **Voltage bounds** — `v_min`/`v_max`, `vpn_min`/`vpn_max`,
    `vpp_min`/`vpp_max`, `vuf_max` on supported buses (instantaneous study policies)
@@ -102,7 +102,7 @@ function augment_case(net::Dict{String,Any};
     lc_classifications = _extract_lc_classifications(prov_result)
 
     # ── Pass 0: voltage-level snapping (optional, config-driven) ──────────────
-    # Snap each bus's derived nominal to a standard IEC/ANSI level and write
+    # Snap each bus's derived nominal to a level of the chosen preset and write
     # v_declared, so the bounds pass references the standardized voltage.
     pass_findings = Finding[]
     _apply_voltage_snap!(net′, entries, _voltage_snap_cfg(config), bus_voltage_map;

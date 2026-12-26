@@ -475,8 +475,8 @@ bands = [
 #
 # Snap rule: nearest standard level within the relative `tolerance` band; a
 # value outside every band is left unchanged (so genuinely non-standard buses
-# are preserved). So is a value between two levels, such as 10.5 kV between 10
-# and 11 kV, unless one is at least twice as close as the other; it is reported
+# are preserved). So is a value that two levels could explain, such as 10.5 kV
+# (10 or 11 kV) or 34.65 kV (33 kV at 1.05 pu, or 35 kV); it is reported
 # (I.PROV.VOLTAGE_SNAP_AMBIGUOUS). Off by default — no behavior change unless
 # enabled.
 #
