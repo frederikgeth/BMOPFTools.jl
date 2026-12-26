@@ -371,7 +371,7 @@ end
 
 # Network quantities a LoadLawEdit needs, computed once per edit (not per
 # load): bus phase-to-neutral nominal voltages propagated from the sources'
-# baseline setpoints, the error if that propagation failed, and the split-phase
+# baseline nominals, the error if that propagation failed, and the split-phase
 # buses for the pair geometry.
 mutable struct _LLECache
     bases :: Union{Dict{String,Float64},Nothing}

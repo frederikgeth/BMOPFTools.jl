@@ -44,9 +44,11 @@ Ratings more than 10 % from the set-point are ignored, and where ratings differ,
 the most common one counts. The set-point of a source with unequal phases is
 the median of its nonzero magnitudes.
 
-The set-point does not decide the nominal in cases 1 to 3. In case 4 it can: 240 V
-is taken as a 240 V system, although it is also 230 V at 1.043 pu. Declare
-`v_declared` where that matters.
+In cases 2 and 3 the set-point only decides which ratings are near enough to count.
+A winding can be rated above the nominal of its network (433 V on a 400 V
+network), and it is then taken at its rating. In case 4 the set-point decides
+more: 240 V is taken as a 240 V system, although it is also 230 V at 1.043 pu.
+Declare `v_declared` where that matters.
 
 ## Absent, zero and degenerate values
 
