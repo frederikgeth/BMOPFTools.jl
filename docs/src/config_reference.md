@@ -124,7 +124,8 @@ Acceptance tolerances and informational checks of `profile_solution` on a suppli
 | `solution.active_fraction` | `0.01` | float | — | Reports a value within this fraction of a bound as active. | `I.SOL.VOLT_ACTIVE`, `I.SOL.THERMAL_ACTIVE`, `I.SOL.GEN_ACTIVE`, `I.SOL.IBR_ACTIVE`, `I.SOL.IBR_Q_ACTIVE`, `I.SOL.ANGLE_ACTIVE` | `profile_solution`, `solution_check` |
 | `solution.power_balance_rtol` | `0.01` | float | — | Reports a network power-balance error above this fraction of total load (reactive: of load or generation). | `E.SOL.POWER_BALANCE` | `profile_solution`, `solution_check` |
 | `solution.power_balance_abs` | `1` | float | W, var | Absolute floor of the power-balance tolerance. | `E.SOL.POWER_BALANCE` | `profile_solution`, `solution_check` |
-| `solution.load_residual_abs` | `1` | float | W, var | Reports a load whose reported power differs from its setpoint or its load law by more than this. Also the absolute floor of the device-power check. | `E.SOL.LOAD_RESIDUAL`, `E.SOL.LOAD_MODEL_RESIDUAL`, `E.SOL.DEVICE_POWER_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.load_residual_abs` | `1` | float | W, var | Reports a load coil whose reported active or reactive power differs from its setpoint or its load law by more than this plus `load_residual_rtol` times the coil's apparent power. Also the absolute floor of the device-power check. | `E.SOL.LOAD_RESIDUAL`, `E.SOL.LOAD_MODEL_RESIDUAL`, `E.SOL.DEVICE_POWER_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.load_residual_rtol` | `1e-6` | float | — | Relative part of the load residual tolerance: a fraction of the apparent power of the coil's setpoint, or of its load law at the reported voltage. `0` leaves the absolute part alone. | `E.SOL.LOAD_RESIDUAL`, `E.SOL.LOAD_MODEL_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.pf_residual_rtol` | `0.001` | float | — | Reports a fixed-power-factor IBR whose residual, relative to its rating, exceeds this. | `E.SOL.IBR_PF_DEVIATION` | `profile_solution`, `solution_check` |
 | `solution.equation_residuals` | `true` | bool | — | `false` skips the recomputed circuit equations (nodal current balance, line end and transformer winding currents, device power) and reports them as not assessed. For a result that is not meant to be a circuit solution. | `E.SOL.KCL_RESIDUAL`, `E.SOL.BRANCH_CURRENT_RESIDUAL`, `E.SOL.DEVICE_POWER_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.kcl_rtol` | `1e-6` | float | — | Kirchhoff's current law fails at a bus terminal whose residual exceeds `kcl_abs` plus this fraction of the numerical scale of the row: the sum of the admittance-voltage products and of the injected current magnitudes. The scale measures cancellation, not a physical current; see `current_residual_max_A`. | `E.SOL.KCL_RESIDUAL` | `profile_solution`, `solution_check` |
@@ -300,8 +301,8 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `E.SOL.IBR_Q_VIOLATION` | `solution.power_bound_abs` |
 | `E.SOL.IBR_VIOLATION` | `solution.power_bound_abs`, `solution.apparent_power_rtol`, `solution.apparent_power_abs` |
 | `E.SOL.KCL_RESIDUAL` | `solution.equation_residuals`, `solution.kcl_rtol`, `solution.kcl_abs`, `solution.current_residual_max_A` |
-| `E.SOL.LOAD_MODEL_RESIDUAL` | `solution.load_residual_abs` |
-| `E.SOL.LOAD_RESIDUAL` | `solution.load_residual_abs` |
+| `E.SOL.LOAD_MODEL_RESIDUAL` | `solution.load_residual_abs`, `solution.load_residual_rtol` |
+| `E.SOL.LOAD_RESIDUAL` | `solution.load_residual_abs`, `solution.load_residual_rtol` |
 | `E.SOL.OBJECTIVE_MISMATCH` | `solution.objective_rtol`, `solution.objective_abs` |
 | `E.SOL.PHASOR_INCONSISTENT` | `solution.bound_violation_rtol` |
 | `E.SOL.POWER_BALANCE` | `solution.power_balance_rtol`, `solution.power_balance_abs` |
@@ -634,8 +635,13 @@ active_fraction = 0.01
 # generation), with an absolute floor [W, var]
 power_balance_rtol = 0.01
 power_balance_abs = 1.0
-# Load setpoint and load-model power residual [W, var]
+# Load setpoint and load-model power residual, per coil: an absolute part
+# [W, var], which alone decides at a zero setpoint, plus a fraction of the
+# coil's apparent power |P + jQ| (the setpoint, or the load model at the
+# reported voltage). The default fraction equals device_power_rtol, the
+# agreement the same reported power must have with V · conj(I)
 load_residual_abs = 1.0
+load_residual_rtol = 1e-6
 # Fixed-power-factor residual, relative to the device rating
 pf_residual_rtol = 1e-3
 # Recompute the circuit equations (nodal current balance, line end and

@@ -1901,7 +1901,12 @@ function solution_check(net::Dict{String,Any},
     out["n_inv_active"]     = n_inv_active
 
     # ── Load constraint residuals ─────────────────────────────────────────────
-    resid_tol = tolerances["load_residual_abs"]   # W / var, absolute
+    # Active and reactive residuals share one tolerance per coil, scaled by the
+    # apparent power the residual is measured from: a floor alone would be 2e-7 of
+    # a 5 MW load. An infinite reference would make the tolerance infinite too, so
+    # a residual that is not finite always exceeds it.
+    load_tol(p, q) = tolerances["load_residual_abs"] + tolerances["load_residual_rtol"] * hypot(p, q)
+    exceeds(err, tol) = !isfinite(err) || err > tol
     n_load_resid       = 0
     n_load_model_resid = 0
     vd_p_nom_total = 0.0;  vd_p_real_total = 0.0
@@ -1955,16 +1960,18 @@ function solution_check(net::Dict{String,Any},
                 if isnan(p_err) || isnan(q_err)        # the setpoint is not a number
                     unassessed_load("load_model_not_evaluated", t_ph); continue
                 end
-                if p_err > resid_tol || q_err > resid_tol
+                resid_tol = load_tol(p_ref, q_ref)
+                if exceeds(p_err, resid_tol) || exceeds(q_err, resid_tol)
                     n_load_resid += 1
                     push!(findings, Finding(ERROR, "E.SOL.LOAD_RESIDUAL",
                         :solution, :load, lid,
                         "Load '$lid' phase '$t_ph': constant-power residual " *
                         "|Δp|=$(round(p_err; digits=2)) W, " *
-                        "|Δq|=$(round(q_err; digits=2)) var — " *
+                        "|Δq|=$(round(q_err; digits=2)) var, above the tolerance of " *
+                        "$(round(resid_tol; sigdigits=3)) W / var — " *
                         "solver may not have converged tightly.",
                         Dict{String,Any}("load"=>lid,"terminal"=>t_ph,
-                                         "p_err"=>p_err,"q_err"=>q_err,
+                                         "p_err"=>p_err,"q_err"=>q_err,"tolerance"=>resid_tol,
                                          "p_nom"=>p_ref,"q_nom"=>q_ref)))
                 end
             else
@@ -2007,7 +2014,8 @@ function solution_check(net::Dict{String,Any},
                 end
 
                 p_err = abs(pd - pd_model); q_err = abs(qd - qd_model)
-                if p_err > resid_tol || q_err > resid_tol
+                resid_tol = load_tol(pd_model, qd_model)
+                if exceeds(p_err, resid_tol) || exceeds(q_err, resid_tol)
                     n_load_model_resid += 1
                     push!(findings, Finding(ERROR, "E.SOL.LOAD_MODEL_RESIDUAL",
                         :solution, :load, lid,
@@ -2019,6 +2027,7 @@ function solution_check(net::Dict{String,Any},
                         Dict{String,Any}("load"=>lid,"terminal"=>t_ph,
                                          "pd"=>pd,"qd"=>qd,
                                          "pd_model"=>pd_model,"qd_model"=>qd_model,
+                                         "tolerance"=>resid_tol,
                                          "p_nom"=>p_ref,"q_nom"=>q_ref,
                                          "W"=>W,"v_nom"=>Vnom)))
                 end
