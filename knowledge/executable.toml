@@ -283,6 +283,9 @@
 # (src/augmentation/thermal.jl) and lists the linecodes where that is not
 # possible in I.PROV.CONDUCTOR_RESISTANCE_UNRESOLVED (docs/src/findings.md); a
 # heuristic, no PSK claim, contract or JSON adapter.
+# The optional voltage snap (src/augmentation/voltage_bounds.jl) lists the buses it
+# leaves alone between two levels in I.PROV.VOLTAGE_SNAP_AMBIGUOUS
+# (docs/src/findings.md); a heuristic, no PSK claim, contract or JSON adapter.
 schema_version = "0.7.0"
 
 [[contract]]

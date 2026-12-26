@@ -14,28 +14,44 @@
 
 # ── Voltage-level snapping ───────────────────────────────────────────────────
 #
-# Standardized nominal voltages (IEC 60038 / ANSI C84.1), stored PHASE-TO-NEUTRAL
-# (per-conductor) to match how v_nom is reported by voltage_level_analysis. The
-# familiar line-to-line name is given alongside. Used by the optional snap pass
-# to pull imported 240/250 V transformers onto the standard 230 V (etc.).
+# Nominal system voltages in common use, stored PHASE-TO-NEUTRAL (per-conductor)
+# to match how v_nom is reported by voltage_level_analysis. The familiar
+# line-to-line name is given alongside. Used by the optional snap pass to pull
+# imported 240/250 V transformers onto the standard 230 V (etc.).
+#
+# The presets are named after IEC 60038 and ANSI C84.1, but the lists are common
+# practice: they have not been checked against the tables of either standard, and
+# neither list is complete. A level missing from a list matters when a listed one
+# lies within the snap tolerance of it, because a bus at the missing level is then
+# moved to the wrong one.
 
 const _VOLTAGE_PRESETS = Dict{String,Vector{Float64}}(
-    # IEC 60038, 50 Hz (Europe / Australia / UK). L-N values.
+    # 50 Hz systems (Europe / Australia / UK). L-N values. Up to 35 kV both the
+    # 3/6/10/20/30 kV and the 3.3/6.6/11/22/33 kV series are in use, 6 to 10 %
+    # apart, so a value between two of them is ambiguous (`_snap_voltage`).
     "IEC_50Hz" => [
         230.0,                 # 230 V L-N  (400 V L-L)  LV
         400.0,                 # 400 V L-N  (690 V L-L)  LV
-        3300.0   / sqrt(3),    # 3.3 kV L-L  MV
+        3000.0   / sqrt(3),    # 3 kV   L-L  MV
+        3300.0   / sqrt(3),    # 3.3 kV L-L
+        6000.0   / sqrt(3),    # 6 kV   L-L
         6600.0   / sqrt(3),    # 6.6 kV L-L
+        10000.0  / sqrt(3),    # 10 kV  L-L
         11000.0  / sqrt(3),    # 11 kV  L-L
+        20000.0  / sqrt(3),    # 20 kV  L-L
         22000.0  / sqrt(3),    # 22 kV  L-L
+        30000.0  / sqrt(3),    # 30 kV  L-L
         33000.0  / sqrt(3),    # 33 kV  L-L
+        35000.0  / sqrt(3),    # 35 kV  L-L
         66000.0  / sqrt(3),    # 66 kV  L-L  HV
         132000.0 / sqrt(3),    # 132 kV L-L
         220000.0 / sqrt(3),    # 220 kV L-L
         275000.0 / sqrt(3),    # 275 kV L-L
         400000.0 / sqrt(3),    # 400 kV L-L  EHV
     ],
-    # ANSI C84.1, 60 Hz (North America). L-N / per-leg values.
+    # 60 Hz systems (North America). L-N / per-leg values. Known gaps: 12 kV snaps
+    # to 12.47 kV, 13.8 kV to 13.2 kV and 22.9 kV to 24.9 kV. Add them through
+    # `levels` for a network that has them.
     "ANSI_60Hz" => [
         120.0,                 # 120 V  (split-phase leg / 208Y L-N)
         277.0,                 # 277 V L-N  (480 V L-L)
@@ -61,54 +77,72 @@ function _resolve_snap_levels(snap_cfg::Dict)::Vector{Float64}
     sort(unique(vcat(base, custom)))
 end
 
-"""
-    _snap_voltage(v, levels, tol) -> Float64
+# With two levels in the tolerance band, the nearest one is taken only when it is
+# at least this many times closer than the other. The value is a judgment: 10.5 kV,
+# the usual no-load voltage of a transformer feeding a 10 kV network, is 5 % from
+# 10 kV and 4.5 % from 11 kV, so the distances alone must not decide it.
+const _SNAP_CLEAR_RATIO = 2.0
 
-Snap `v` to the nearest standard level in `levels` whose relative distance
-`|v/std − 1|` is within `tol`; if no level qualifies (or `levels` is empty),
-return `v` unchanged.
 """
-function _snap_voltage(v::Float64, levels::AbstractVector{<:Real}, tol::Float64)::Float64
-    isempty(levels) && return v
-    best     = v
-    best_rel = tol
-    for std in levels
-        std <= 0 && continue
-        rel = abs(v / std - 1.0)
-        if rel <= best_rel
-            best_rel = rel
-            best     = Float64(std)
-        end
-    end
-    best
+    _snap_candidates(v, levels, tol) -> Vector{Float64}
+
+The levels `v` may stand for, nearest first: empty when no level has a relative
+distance `|v/std − 1|` within `tol`, one level when the nearest is the clear
+choice, and the two nearest when neither is `_SNAP_CLEAR_RATIO` times closer than
+the other.
+"""
+function _snap_candidates(v::Float64, levels::AbstractVector{<:Real}, tol::Float64)::Vector{Float64}
+    rel(std) = abs(v / std - 1.0)
+    near = sort!(unique!(Float64[std for std in levels if std > 0 && rel(std) <= tol]); by=rel)
+    length(near) < 2 && return near
+    _SNAP_CLEAR_RATIO * rel(near[1]) <= rel(near[2]) ? near[1:1] : near[1:2]
 end
 
 """
-    _apply_voltage_snap!(net′, entries, snap_cfg, bus_voltage_map)
+    _snap_voltage(v, levels, tol) -> Float64
+
+Snap `v` to the nearest standard level in `levels` within the relative tolerance
+`tol`. Return `v` unchanged when no level qualifies or when two are about equally
+near (`_snap_candidates`).
+"""
+function _snap_voltage(v::Float64, levels::AbstractVector{<:Real}, tol::Float64)::Float64
+    near = _snap_candidates(v, levels, tol)
+    length(near) == 1 ? only(near) : v
+end
+
+"""
+    _apply_voltage_snap!(net′, entries, snap_cfg, bus_voltage_map; findings)
 
 Optional augment pass: when `snap_cfg["enabled"]`, snap each bus's derived
 nominal (`v_nom`) to the nearest standard level (within tolerance) and write the
 result as `bus["v_declared"]`, so the downstream bounds passes reference the
 standardized voltage. Buses that already carry an explicit `v_declared`, or
 whose `v_nom` does not move under snapping, are left untouched. Each write is
-recorded as a `TransformEntry`.
+recorded as a `TransformEntry`. Buses left alone because two levels are about
+equally near are reported as `I.PROV.VOLTAGE_SNAP_AMBIGUOUS`, one Finding per
+pair of levels.
 """
 function _apply_voltage_snap!(net′::Dict{String,Any},
                                entries::Vector{TransformEntry},
                                snap_cfg::Dict,
-                               bus_voltage_map::Dict{String,Float64})
+                               bus_voltage_map::Dict{String,Float64};
+                               findings::Vector{Finding}=Finding[])
     get(snap_cfg, "enabled", false) === true || return
     levels = _resolve_snap_levels(snap_cfg)
     isempty(levels) && return
     tol = Float64(get(snap_cfg, "tolerance", 0.10))
 
+    ambiguous = Dict{Vector{Float64},Vector{Tuple{String,Float64}}}()   # levels => (bus, v_nom)
     for (bid, bus) in get(net′, "bus", Dict())
         bus isa Dict || continue
         haskey(bus, "v_declared") && continue        # respect explicit value
         v_nom = get(bus_voltage_map, bid, nothing)
         v_nom === nothing && continue                 # islanded bus
-        snapped = _snap_voltage(Float64(v_nom), levels, tol)
-        snapped == v_nom && continue                  # no standard within band
+        near = _snap_candidates(Float64(v_nom), levels, tol)
+        length(near) == 2 && push!(get!(ambiguous, sort(near), Tuple{String,Float64}[]), (bid, v_nom))
+        length(near) == 1 || continue                 # no level, or no clear one
+        snapped = only(near)
+        snapped == v_nom && continue                  # already standard
 
         bus["v_declared"] = snapped
         push!(entries, TransformEntry(
@@ -116,6 +150,17 @@ function _apply_voltage_snap!(net′::Dict{String,Any},
             "IEC60038_snap", :heuristic,
             "v_nom=$(round(v_nom, digits=1)) V snapped to standard " *
             "$(round(snapped, digits=1)) V (tol $(round(Int, tol*100))%)"))
+    end
+    for pair in sort!(collect(keys(ambiguous)))
+        buses = sort!(ambiguous[pair])
+        ids = first.(buses); lo, hi = extrema(last, buses)
+        volts(v) = "$(round(v; digits=1)) V"
+        push!(findings, Finding(INFO, "I.PROV.VOLTAGE_SNAP_AMBIGUOUS", :provenance, :bus, nothing,
+            "$(length(ids)) bus(es) ($(join(first(ids, 5), ", "))$(length(ids) > 5 ? ", …" : "")) " *
+            "with a nominal voltage of $(volts(lo))$(hi > lo ? " to $(volts(hi))" : "") phase-to-neutral " *
+            "are about equally near the standard levels $(volts(pair[1])) and $(volts(pair[2])), so the voltage " *
+            "was not snapped and the bounds use it as it is. Set v_declared on these buses.",
+            Dict{String,Any}("buses" => ids, "v_nom" => last.(buses), "levels" => pair)))
     end
 end
 

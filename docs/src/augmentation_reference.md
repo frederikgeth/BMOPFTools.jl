@@ -143,7 +143,7 @@ gets that value duplicated to the per-conductor `[phase, neutral]` form (rule
 Imported cases frequently carry LV transformers rated 240 or 250 V, so the
 derived `v_nom` is non-standard and the bounds would be referenced to it. When
 enabled, `augment_case` first snaps each bus's `v_nom` to the nearest
-standardized level (IEC 60038 / ANSI C84.1) and writes the result as
+standard level of the chosen preset and writes the result as
 `v_declared`, so the pass 1 bounds reference the standard voltage (e.g. 230 V).
 
 Configured in the TOML `config` (off by default, so behavior is unchanged unless
@@ -157,8 +157,23 @@ tolerance = 0.10        # snap only if |v_nom / std − 1| ≤ tolerance
 levels    = []          # extra phase-to-neutral volts, merged with the preset
 ```
 
+| Preset | Levels |
+|---|---|
+| `IEC_50Hz` | 230 and 400 V phase-to-neutral; 3, 3.3, 6, 6.6, 10, 11, 20, 22, 30, 33, 35, 66, 132, 220, 275 and 400 kV line-to-line |
+| `ANSI_60Hz` | 120 and 277 V phase-to-neutral; 12.47, 13.2, 24.9 and 34.5 kV line-to-line |
+
+The lists are common practice; they have not been checked against the tables of
+IEC 60038 or ANSI C84.1, and they are not complete. In particular, `ANSI_60Hz`
+lacks 12, 13.8 and 22.9 kV, which snap to 12.47, 13.2 and 24.9 kV: add the
+missing level through `levels`.
+
 A value outside every tolerance band is left unchanged, so genuinely
-non-standard buses (e.g. a real 277 V LV) are preserved. Levels are
+non-standard buses (e.g. a real 277 V LV) are preserved. A value within the
+tolerance of two levels is snapped to the nearest only when that level is at
+least twice as close as the other. A bus at 10.5 kV, 5 % above 10 kV and 4.5 %
+below 11 kV, therefore keeps 10.5 kV, while 10.2 kV snaps to 10 kV.
+`I.PROV.VOLTAGE_SNAP_AMBIGUOUS` in the manifest's `edit_findings` lists the
+buses left alone for this reason; set `v_declared` on them. Levels are
 phase-to-neutral (per-conductor) volts, the same basis as `v_nom`; custom
 `levels` follow the same convention (line-to-line ÷ √3). A bus that already
 carries an explicit `v_declared` is never re-snapped. Each snap is recorded in

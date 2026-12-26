@@ -685,6 +685,70 @@ end
     @test BMOPFTools._snap_voltage(240.0, Float64[], 0.10) == 240.0
 end
 
+@testset "T0: Voltage snap — neighboring medium-voltage levels" begin
+    lv = BMOPFTools._resolve_snap_levels(Dict("preset" => "IEC_50Hz", "levels" => Float64[]))
+    # Line-to-line kV in and out; a value that is not snapped comes back unchanged.
+    kv(x) = BMOPFTools._snap_voltage(x * 1e3 / sqrt(3), lv, 0.10) * sqrt(3) / 1e3
+    # Every level the 50 Hz preset is meant to hold stays where it is.
+    for level in (3, 3.3, 6, 6.6, 10, 11, 20, 22, 30, 33, 35, 66, 132, 220, 275, 400)
+        @test kv(level) ≈ level rtol=RTOL_IDENTITY
+    end
+    # Halfway between two neighbors nothing is clear; a fifth of the way it is.
+    for (lo, hi) in ((3, 3.3), (6, 6.6), (10, 11), (20, 22), (30, 33), (33, 35))
+        @test kv((lo + hi) / 2) ≈ (lo + hi) / 2 rtol=RTOL_IDENTITY
+        @test kv(lo + (hi - lo) / 5) ≈ lo rtol=RTOL_IDENTITY
+        @test kv(hi - (hi - lo) / 5) ≈ hi rtol=RTOL_IDENTITY
+    end
+    # The no-load secondary voltages of transformers, 5 % above 3 to 30 kV.
+    for v in (3.15, 6.3, 10.5, 21, 31.5)
+        @test kv(v) ≈ v rtol=RTOL_IDENTITY
+    end
+    # Only one level within 10 %: the distance to it does not matter.
+    @test kv(11.55) ≈ 11 rtol=RTOL_IDENTITY
+    @test kv(9.5) ≈ 10 rtol=RTOL_IDENTITY
+    # No level within 10 %.
+    @test kv(15) ≈ 15 rtol=RTOL_IDENTITY
+    @test kv(110) ≈ 110 rtol=RTOL_IDENTITY
+end
+
+@testset "T0: Voltage snap — a 10 kV and a 10.5 kV network" begin
+    function augmented(v_ll)
+        net = _lv240_net()
+        net["voltage_source"]["vs"]["v_magnitude"] = fill(v_ll / sqrt(3), 3)
+        cfg = BMOPFTools.load_config()
+        cfg["augment"]["voltage_snap"]["enabled"] = true
+        augment_case(net; config=cfg)
+    end
+    ambiguous(mf) = [f for f in mf.edit_findings if f.code == "I.PROV.VOLTAGE_SNAP_AMBIGUOUS"]
+    bounds(net′) = Dict(k => net′["bus"]["b1"][k] for k in ("v_min", "v_max", "vpn_min", "vpn_max", "vpp_min", "vpp_max")
+                        if haskey(net′["bus"]["b1"], k))
+
+    # 10 kV is a level, so snapping changes nothing: the bounds are those of the
+    # same case without it.
+    net′, mf = augmented(10_000.0)
+    plain = _lv240_net(); plain["voltage_source"]["vs"]["v_magnitude"] = fill(10_000 / sqrt(3), 3)
+    expected = bounds(first(augment_case(plain)))
+    @test !isempty(expected) && isempty(ambiguous(mf))
+    @test keys(bounds(net′)) == keys(expected)
+    @test all(isapprox(bounds(net′)[k], expected[k]; rtol=RTOL_IDENTITY) for k in keys(expected))
+    @test all(<(10_000 / sqrt(3)), net′["bus"]["b1"]["v_min"])
+
+    # 10.5 kV is not snapped, and the manifest says which buses and why.
+    net′, mf = augmented(10_500.0)
+    @test !any(haskey(b, "v_declared") for b in values(net′["bus"]))
+    f = only(ambiguous(mf))
+    @test f.severity == INFO && f.detail["buses"] == ["b1", "src"]
+    @test f.detail["v_nom"] ≈ fill(10_500 / sqrt(3), 2) rtol=RTOL_IDENTITY
+    @test f.detail["levels"] ≈ [10_000, 11_000] ./ sqrt(3) rtol=RTOL_IDENTITY
+    # It survives JSON.
+    d = only(filter(x -> x["code"] == "I.PROV.VOLTAGE_SNAP_AMBIGUOUS", manifest_to_dict(mf)["edit_findings"]))
+    d = BMOPFTools.JSON3.read(BMOPFTools.JSON3.write(d))
+    @test collect(d.detail.buses) == ["b1", "src"] && d.severity == "INFO"
+    # Off by default: no Finding.
+    plain["voltage_source"]["vs"]["v_magnitude"] = fill(10_500 / sqrt(3), 3)
+    @test isempty(ambiguous(last(augment_case(plain))))
+end
+
 @testset "T0: Voltage snap — writes v_declared and shifts bounds to 230" begin
     cfg = BMOPFTools.load_config()
     cfg["augment"]["voltage_snap"]["enabled"] = true

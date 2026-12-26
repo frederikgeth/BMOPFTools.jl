@@ -2337,6 +2337,16 @@
       "knowledge_ids": []
     },
     {
+      "code": "I.PROV.VOLTAGE_SNAP_AMBIGUOUS",
+      "severity": "INFO",
+      "namespace": "PROV",
+      "catalogue_section": "PROV",
+      "section_title": "provenance & conventions",
+      "meaning": "Raised by [`augment_case`](@ref) with `augment.voltage_snap.enabled = true` and stored in the manifest's `edit_findings`: buses whose nominal voltage is within `augment.voltage_snap.tolerance` of two standard levels, neither at least twice as close as the other (for example 10.5 kV between 10 and 11 kV). The voltage is not snapped and the bounds refer to it as it is. One Finding per pair of levels, with `buses`, `v_nom` and `levels` (phase-to-neutral volts). Set `v_declared` on these buses.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
       "code": "I.PROV.CONDUCTOR_RESISTANCE_UNRESOLVED",
       "severity": "INFO",
       "namespace": "PROV",
