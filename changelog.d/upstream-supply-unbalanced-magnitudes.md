@@ -13,3 +13,5 @@
   nominal, fixed or free. The `ArgumentError` for a refused source states the
   sequence values and the limit. Checked against the closed-form delta-coil
   voltages and no-load power flows (1e-6 V).
+- The unbalance is reported only above 1e-5, the resolution of the volts in the
+  message.

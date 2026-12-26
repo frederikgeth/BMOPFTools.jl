@@ -160,6 +160,8 @@ _ups_xfmr(out) = only(values(out["transformer"]["delta_wye"]))
 
         # The message carries the numbers: equal angles are pure zero sequence.
         @test occursin("|V0| = 1.0", err) && occursin("limit $limit", err)
+        # Their ratio is a division by rounding error, which is not printed.
+        @test occursin("unbalance above 1000", err)
 
         # A source with one or two phases has no delta connection to consider.
         for n in 1:2
@@ -229,6 +231,25 @@ _ups_xfmr(out) = only(values(out["transformer"]["delta_wye"]))
         err = try moved([1, 1, 0.8]; source_ids="grid"); "" catch e
             e isa ArgumentError ? sprint(showerror, e) : rethrow() end
         @test all(s -> occursin(s, err), ("source_magnitudes_unbalanced", "'grid'", "0.0714", "0.143", "limit $limit"))
+        # Without any voltage there is no unbalance to judge; no secondary fits.
+        for kw in ((;), (tap=:nominal,))
+            @test _ups_excluded(last(moved([0, 0, 0]; kw...))) == ["voltage_base_mismatch"]
+        end
+        @test _ups_excluded(last(moved([0, 0, 0], [0, 0, 0]))) == ["source_angles_unbalanced"]
+        # Angles within their own limit can be most of the excess. Turning phase b by
+        # 4° and raising it by 4 % adds d = 1.04 e^{j4°} − 1 to it, an unbalance of
+        # 2|d|/3 / |1 + d/3| = 0.0537; the angle alone gives 0.0466 and the magnitude
+        # alone 0.0263, so neither is refused by itself. The hint names both fields.
+        d = 1.04 * cis(deg2rad(4)) - 1
+        turned = [0, -116, 120]
+        @test _ups_excluded(last(moved([1, 1, 1], turned))) == String[]
+        @test _ups_excluded(last(moved([1, 1.04, 1]))) == String[]
+        @test _ups_excluded(last(moved([1, 1.04, 1], turned))) == ["source_magnitudes_unbalanced"]
+        detail = only(found(last(moved([1, 1.04, 1], turned)), "I.SCENARIO.EXCLUDED")).detail
+        @test detail["unbalance"] ≈ 2 * abs(d) / 3 / abs(1 + d / 3) rtol=RTOL_IDENTITY
+        err = try moved([1, 1.04, 1], turned; source_ids="grid"); "" catch e
+            e isa ArgumentError ? sprint(showerror, e) : rethrow() end
+        @test occursin("correct v_magnitude or v_angle", err)
         # Bad angles keep their own reason whatever the magnitudes are, and the
         # rule does not depend on the tap.
         @test _ups_excluded(last(moved([1, 1, 0.8], [0, 0, 0]))) == ["source_angles_unbalanced"]
@@ -251,6 +272,15 @@ _ups_xfmr(out) = only(values(out["transformer"]["delta_wye"]))
             @test f.detail["v_source"] ≈ V .* [1, 0.98, 1] rtol=RTOL_IDENTITY
             @test f.detail["v_no_load"] ≈ V / t .* chord.([121, 118, 121]) rtol=RTOL_IDENTITY
             @test all(v -> occursin(string(round(v; sigdigits=6)), f.message), extrema(f.detail["v_no_load"]))
+        end
+        # A difference the message cannot show is not reported; the unbalance is
+        # 2|1 − m|/(2 + m), so 1e-7 gives 7e-8 and 1e-4 gives 7e-5.
+        for (m, reported) in ((1 + 1e-7, false), (1 + 1e-4, true))
+            @test (unbalance(m) > BMOPFTools._UPSTREAM_BALANCED_TOL) == reported
+            _, mf = moved([1, 1, m]; tap=:nominal)
+            @test length(found(mf, unb)) == reported
+            _, mf = moved([1, 1, m])
+            @test occursin("not balanced", only(found(mf, cal)).message) == reported
         end
         # Nothing to report for a balanced source.
         for tap in (:nominal, 1.04, :free)
