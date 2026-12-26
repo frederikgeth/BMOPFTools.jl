@@ -1907,6 +1907,8 @@ function solution_check(net::Dict{String,Any},
     # a residual that is not finite always exceeds it.
     load_tol(p, q) = tolerances["load_residual_abs"] + tolerances["load_residual_rtol"] * hypot(p, q)
     exceeds(err, tol) = !isfinite(err) || err > tol
+    tol_text(tol) = isfinite(tol) ? "above the tolerance of $(round(tol; sigdigits=3)) W / var" :
+                                    "which no result can meet because the required power is not finite"
     n_load_resid       = 0
     n_load_model_resid = 0
     vd_p_nom_total = 0.0;  vd_p_real_total = 0.0
@@ -1967,8 +1969,7 @@ function solution_check(net::Dict{String,Any},
                         :solution, :load, lid,
                         "Load '$lid' phase '$t_ph': constant-power residual " *
                         "|Δp|=$(round(p_err; digits=2)) W, " *
-                        "|Δq|=$(round(q_err; digits=2)) var, above the tolerance of " *
-                        "$(round(resid_tol; sigdigits=3)) W / var — " *
+                        "|Δq|=$(round(q_err; digits=2)) var, $(tol_text(resid_tol)) — " *
                         "solver may not have converged tightly.",
                         Dict{String,Any}("load"=>lid,"terminal"=>t_ph,
                                          "p_err"=>p_err,"q_err"=>q_err,"tolerance"=>resid_tol,
@@ -2020,9 +2021,11 @@ function solution_check(net::Dict{String,Any},
                     push!(findings, Finding(ERROR, "E.SOL.LOAD_MODEL_RESIDUAL",
                         :solution, :load, lid,
                         "Load '$lid' phase '$t_ph' (model=$model): realized power " *
-                        "pd=$(round(pd; digits=2)) W deviates from model prediction " *
-                        "$(round(pd_model; digits=2)) W at the solved voltage " *
-                        "(|ΔV|=$(round(sqrt(W); digits=2)) V, Vnom=$(round(Vnom; digits=1)) V). " *
+                        "$(round(pd; digits=2)) W, $(round(qd; digits=2)) var deviates from the model's " *
+                        "$(round(pd_model; digits=2)) W, $(round(qd_model; digits=2)) var at the solved voltage " *
+                        "(|ΔV|=$(round(sqrt(W); digits=2)) V, Vnom=$(round(Vnom; digits=1)) V) by " *
+                        "|Δp|=$(round(p_err; digits=2)) W, |Δq|=$(round(q_err; digits=2)) var, " *
+                        "$(tol_text(resid_tol)). " *
                         "The load model constraint may not be satisfied.",
                         Dict{String,Any}("load"=>lid,"terminal"=>t_ph,
                                          "pd"=>pd,"qd"=>qd,
