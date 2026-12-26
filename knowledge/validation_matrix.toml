@@ -244,6 +244,27 @@ shared = "The deck. Each tool applies the precedence of line, linecode and geome
 open_question = "OpenDSS assumes 400 A where the deck states no normal rating; the import gives no limit there, on purpose. Seasonal ratings (Seasons, Ratings) are not covered."
 fixtures = ["test/data/opendss_line_ratings/line_ratings.dss"]
 
+[[row.evidence.check]]
+id = "wire-rating-import"
+test = "test/dss_line_ratings_opendss_tests.jl"
+testsets = ["Wire ratings against OpenDSS WireData"]
+question = "Does each conductor of a line built from wire data get the rating OpenDSS holds for that conductor's wire?"
+observable = "i_max of 16 lines built from a geometry or a spacing with wires, against the normamps OpenDSS holds for the wire of each conductor (8 unreduced lines) or reports for the line (the rest)"
+unit = "A"
+threshold = "exact equality: a rating is copied, not computed"
+origin = "recomputed_live"
+claim = "distinguishes"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: the normamps and rac properties of WireData and CNData, Lines.RMatrix() and Lines.NormAmps()"
+alternative = "The one rating OpenDSS reports for the line, given to every conductor"
+rejects_alternative = true
+controls = ["one rating per line is rejected"]
+alternative_detail = "On four lines with a smaller neutral the imported limits differ from the line rating OpenDSS reports."
+data_path = "One deck. OpenDSS reads it directly; BMOPFTools reads it with from_dss."
+shared = "The deck. The wire of each conductor is found from the self resistance OpenDSS computes, not from the deck text the import reads."
+open_question = "For reduced lines and cables only the first conductor is compared with OpenDSS, because the matrix does not show the wires; their other entries are checked against the deck text."
+fixtures = ["test/data/opendss_line_ratings/wire_ratings.dss"]
+
 [[row.evidence]]
 kind = "invariance"
 note = "The same single-line network solved in SI and in per unit."

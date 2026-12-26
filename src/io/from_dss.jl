@@ -1217,7 +1217,10 @@ the load's voltage band raises `W.PROV.DSS_COIL_OUTSIDE_VOLTAGE_BAND`. Two-phase
 delta generators and PVSystems raise `E.PROV.DSS_OPEN_DELTA_UNSUPPORTED`.
 
 # Line ratings
-`i_max` is the continuous rating `normamps`, per conductor. A line without a
+`i_max` is the continuous rating `normamps`, per conductor. A line built from
+wire data (`geometry`, or `spacing` with `wires`) gets the rating of each
+conductor's own wire, where OpenDSS reports that of the first conductor;
+`_meta["opendss_line_ratings"]["conductors"]` records both. A line without a
 stated `normamps` gets no `i_max`: the OpenDSS default (400 A) is not imported.
 The emergency rating `emergamps` is recorded in `_meta["opendss_line_ratings"]`
 and not enforced. A line that states only `emergamps` raises

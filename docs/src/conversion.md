@@ -289,6 +289,7 @@ every solution, so `from_dss` imports the normal rating. PowerIO writes
 | `emergamps` only | absent | `default_normamps`, `emergency` |
 | neither | absent | `default_normamps` |
 | `normamps=0` | absent: OpenDSS reads 0 as no limit | `unlimited` |
+| ratings on the wires of the line | `normamps` of each conductor's wire | `conductors`, if they differ from the one rating OpenDSS reports |
 
 **A rating that the deck leaves out does not become a limit.** OpenDSS then
 reports `normamps=400` and `emergamps=600`, whatever the conductor. For a series
@@ -306,11 +307,32 @@ from a `geometry`, goes on the line and overrides the linecode. If a line with
 because that line would inherit it.
 
 `i_max` has one entry per conductor, and an OpenDSS rating is one number per
-line, so every conductor gets the same limit, the neutral included. For a line
-with a `geometry` that number is the rating of its first conductor. If the neutral
-is smaller, lower its entry, or build the linecode with
-[`compile_linecode`](@ref), which rates each conductor from its own wire data.
+line. A rating that the line or its linecode states therefore applies to every
+conductor, the neutral included. If the neutral is smaller, lower its entry.
 Ratings are in amperes and do not depend on the length unit.
+
+**A line built from wire data has a rating for each conductor.** OpenDSS reports
+the rating of the first conductor for the whole line. A 90 A neutral beside 210 A
+phases is then rated 210 A, or the phases 90 A if the neutral is listed first.
+For a line with a `geometry`, or with a `spacing` and `wires`, `cncables` or
+`tscables`, `from_dss` instead gives each conductor the `normamps` of its own
+`WireData`, `CNData` or `TSData`:
+
+- A `normamps` on the line after its geometry or wires, or on the `LineGeometry`,
+  applies to every conductor, as in OpenDSS.
+- A reduced line (`reduce=yes`, or a `spacing` with fewer phases than conductors)
+  has no neutral row. Its entries are the ratings of the phase wires.
+- A wire that states only `emergamps` is rated at two thirds of it, as in OpenDSS.
+- A conductor whose wire has no rating keeps the one OpenDSS reports for the
+  line, which can be too high. If the first conductor has none, OpenDSS reports
+  no limit and neither does the import.
+- If the deck does not show which wire a conductor has, as after `like=` with a
+  `wire=` that names no `cond=`, every conductor keeps the OpenDSS rating.
+
+`_meta["opendss_line_ratings"]["conductors"]` lists the lines on which the wires
+say more than the OpenDSS rating. Each entry has that rating (`normamps`), the
+imported `i_max`, the `unrated_conductors`, and `resolved`, which is `false` in
+the last case.
 
 [`to_dss`](@ref) writes `i_max` as `normamps`. It writes back a recorded
 `emergamps` if the line still has the normal rating it was imported with. All
@@ -318,8 +340,15 @@ other lines get the OpenDSS defaults, so OpenDSS reports 400 A for a line withou
 a limit, and an emergency rating of 600 A even for a line with a higher
 `normamps`.
 
+A deck cannot hold an `i_max` that differs between conductors: `to_dss` writes
+its first entry, and importing that deck gives it to every conductor. `to_dss`
+refuses such a case with `W.EXPORT.DSS_RATING_UNVERIFIED`. With
+`allow_unverified_ratings=true` it writes the deck, returns that warning, and
+passes on PowerIO's `EMIT.DSS.VALUE_COLLAPSED`.
+
 `test/dss_line_ratings_opendss_tests.jl` compares the import and the export with
-the ratings that OpenDSS reports, for each case above.
+the ratings that OpenDSS reports, for each case above, and the rating of each
+conductor with those that OpenDSS holds for its wire data.
 
 ### [Disabled equipment](@id disabled-equipment)
 
