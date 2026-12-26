@@ -266,9 +266,9 @@ are skipped; the offset is never guessed.
 ### Pass 2 — Thermal limits
 
 Off by default (`apply_thermal = false`). When enabled, the pass infers a
-heuristic `i_max` for linecodes that lack it. It recovers the resistance of the
-first conductor from the series-resistance matrix, matches it to a conductor
-size, and reads an ampacity from the table below. A resistance does not identify
+heuristic `i_max` for linecodes that lack it. It recovers the resistance of each
+conductor from the series-resistance matrix, matches it to a conductor size, and
+reads an ampacity from the table below. A resistance does not identify
 a conductor's material, construction or installation method, so the result is an
 estimate, not a rating from a standard.
 
@@ -369,8 +369,8 @@ written rating is tagged `:heuristic` (rule `heuristic_ampacity_estimate`); the
 skipped linecode, where they report its impedance classification.
 `meta.provenance.thermal_estimates[linecode_id]` records the impedance
 classification, the resistance basis and the resistance matched, the table
-sources, assumed construction category, equal-conductor-rating
-assumption, lack of material/installation verification, and whether the value
+sources, assumed construction category, whether equal conductor ratings were
+assumed, the section matched for each conductor, lack of material/installation verification, and whether the value
 was enforced; it survives `write_bmopf`/`parse_bmopf`.
 
 #### Current-scale hints
@@ -396,13 +396,37 @@ per conductor), the `"rule"` that produced it, a `"note"`, and
 [ampacity-based zone bases](numerical_workflows.md#Ampacity-based-zone-bases)).
 The missing thermal limit is still reported by `W.PROV.I_MAX_ABSENT`.
 
-**Neutral conductor rating.** The neutral conductor is assigned the same
-`i_max` as the phase conductors. IEC 60364-5-52:2009 §523 permits a reduced
-neutral cross-section above 16 mm² under balanced loading conditions, but the
-appropriate reduction is installation- and load-specific and is not applied
-automatically. Set the neutral entry of `i_max` in the linecode manually, or
-pass a pre-computed `i_max` vector (which will not be overwritten) if a derated
-rating is required.
+**Neutral conductor rating.** A conductor of higher resistance than the first,
+usually a reduced neutral, is rated from its own resistance where the matrix
+shows it. That is the case for the bases `recorded_earth_return`, `earth_return`
+and `no_mutual_resistance`, and for `uniform_mutual` with self resistances more
+than 10 % apart: the pass subtracts from each self resistance the mean mutual
+resistance of that conductor and matches the result in the same table. A line
+with 240 mm² copper phases and a 50 mm² copper neutral gets 541 A per phase and
+170 A on the neutral (`:underground`). Three rules apply:
+
+- No conductor is rated above the first one. If the neutral is listed first, all
+  conductors get its rating, which is too low for the phases. The record
+  `meta.provenance.thermal_estimates` then lists the phases in
+  `conductors_limited_to_first_rating`, and `copper_sections_mm2` still gives the
+  section matched to each conductor.
+- A resistance that matches no row takes the next smaller section, or the
+  smallest one if it lies above the table. The rating of a conductor thinner than
+  the smallest section is then too high, though never above the first one's.
+- A recovered resistance that differs from the first by at most 10 % of the mean
+  mutual resistance to conductor 1 is read as the same conductor. With an earth
+  return that mean is the earth term, which varies with height. The same limit
+  applies to `uniform_mutual`, where the mean is not the earth term, but the self
+  resistances then differ by more than 10 %, which normally exceeds it. For
+  `no_mutual_resistance` any difference counts as a different conductor.
+
+In a reduced matrix, and in one with equal self resistances such as a
+sequence-derived matrix, the conductors cannot be told apart. All of them get
+the first one's rating. The manifest note then says so, and the record has
+`equal_conductor_ratings_assumed = true` and `conductor_rating_confidence = "low"`.
+A four-conductor matrix of this kind can still belong to a line with a smaller
+neutral: set the neutral entry of `i_max` in the linecode, which the pass does not
+overwrite.
 
 **Power → current conversion (opt-in).** With
 `AugmentationRecipe(apply_power_to_current = true)`, any line or switch that

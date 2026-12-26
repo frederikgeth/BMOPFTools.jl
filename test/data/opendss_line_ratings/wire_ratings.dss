@@ -1,0 +1,92 @@
+! Synthetic four-wire feeder whose lines are built from rated wire data, with a
+! neutral smaller than the phases. No external case data. See README.md.
+Clear
+Set DefaultBaseFrequency=50
+New Circuit.wire_ratings basekv=0.4 pu=1 phases=3 bus1=src model=ideal
+New Reactor.earth bus1=src.4 bus2=src.0 phases=1 r=0.001 x=0
+
+New WireData.phase rac=0.21 gmrac=6 radius=8 runits=km gmrunits=mm radunits=mm normamps=210
+New WireData.neutral rac=0.6 gmrac=3 radius=4 runits=km gmrunits=mm radunits=mm normamps=90
+New WireData.big rac=0.12 gmrac=8 radius=10 runits=km gmrunits=mm radunits=mm normamps=330
+New WireData.unrated rac=0.9 gmrac=3 radius=4 runits=km gmrunits=mm radunits=mm
+New WireData.emergency rac=1.2 gmrac=2 radius=3 runits=km gmrunits=mm radunits=mm emergamps=120
+New CNData.cable k=13 DiaStrand=1.6 GmrStrand=0.6 Rstrand=9 runits=km gmrunits=mm radunits=mm
+~ rac=0.25 gmrac=5 diam=14 InsLayer=5.5 DiaIns=26 DiaCable=30 normamps=260 emergamps=300
+
+New LineSpacing.full nconds=4 nphases=4 units=m x=[0 0.5 1 1.5] h=[8 8 8 8]
+New LineSpacing.reduced nconds=4 nphases=3 units=m x=[0 0.5 1 1.5] h=[8 8 8 8]
+New LineSpacing.buried nconds=4 nphases=3 units=m x=[0 0.2 0.4 0.6] h=[-1 -1 -1 -1]
+
+New LineGeometry.last nconds=4 nphases=4 reduce=no
+~ cond=1 wire=phase x=0 h=8 units=m
+~ cond=2 wire=phase x=0.5 h=8 units=m
+~ cond=3 wire=phase x=1 h=8 units=m
+~ cond=4 wire=neutral x=1.5 h=8 units=m
+New LineGeometry.first nconds=4 nphases=4 reduce=no
+~ cond=1 wire=neutral x=0 h=8 units=m
+~ cond=2 wire=phase x=0.5 h=8 units=m
+~ cond=3 wire=phase x=1 h=8 units=m
+~ cond=4 wire=phase x=1.5 h=8 units=m
+New LineGeometry.unordered nconds=4 nphases=4 reduce=no
+~ cond=4 wire=neutral x=1.5 h=8 units=m
+~ cond=2 wire=big x=0.5 h=8 units=m
+~ cond=3 wire=phase x=1 h=8 units=m
+~ cond=1 wire=phase x=0 h=8 units=m
+New LineGeometry.without_neutral nconds=4 nphases=3 reduce=yes
+~ cond=1 wire=phase x=0 h=8 units=m
+~ cond=2 wire=phase x=0.5 h=8 units=m
+~ cond=3 wire=phase x=1 h=8 units=m
+~ cond=4 wire=neutral x=1.5 h=8 units=m
+New LineGeometry.stated nconds=4 nphases=4 reduce=no normamps=175
+~ cond=1 wire=phase x=0 h=8 units=m
+~ cond=2 wire=phase x=0.5 h=8 units=m
+~ cond=3 wire=phase x=1 h=8 units=m
+~ cond=4 wire=neutral x=1.5 h=8 units=m
+New LineGeometry.emergency_neutral nconds=4 nphases=4 reduce=no
+~ cond=1 wire=phase x=0 h=8 units=m
+~ cond=2 wire=phase x=0.5 h=8 units=m
+~ cond=3 wire=phase x=1 h=8 units=m
+~ cond=4 wire=emergency x=1.5 h=8 units=m
+New LineGeometry.unrated_neutral nconds=4 nphases=4 reduce=no
+~ cond=1 wire=phase x=0 h=8 units=m
+~ cond=2 wire=phase x=0.5 h=8 units=m
+~ cond=3 wire=phase x=1 h=8 units=m
+~ cond=4 wire=unrated x=1.5 h=8 units=m
+New LineGeometry.unrated_first nconds=4 nphases=4 reduce=no
+~ cond=1 wire=unrated x=0 h=8 units=m
+~ cond=2 wire=phase x=0.5 h=8 units=m
+~ cond=3 wire=phase x=1 h=8 units=m
+~ cond=4 wire=neutral x=1.5 h=8 units=m
+New LineGeometry.cables nconds=4 nphases=3 reduce=no
+~ cond=1 cncable=cable x=0 h=-1 units=m
+~ cond=2 cncable=cable x=0.2 h=-1 units=m
+~ cond=3 cncable=cable x=0.4 h=-1 units=m
+~ cond=4 wire=neutral x=0.6 h=-1 units=m
+
+New Line.neutral_last bus1=src.1.2.3.4 bus2=b1.1.2.3.4 geometry=last length=0.1 units=km
+New Line.neutral_first bus1=src.4.1.2.3 bus2=b2.4.1.2.3 geometry=first length=0.1 units=km
+New Line.unordered bus1=src.1.2.3.4 bus2=b3.1.2.3.4 geometry=unordered length=0.1 units=km
+New Line.spacing_last bus1=src.1.2.3.4 bus2=b4.1.2.3.4 spacing=full wires=[phase phase phase neutral] length=0.1 units=km
+New Line.spacing_first bus1=src.4.1.2.3 bus2=b5.4.1.2.3 spacing=full wires=(neutral, phase, phase, phase) length=0.1 units=km
+New Line.cable_geometry bus1=src.1.2.3.4 bus2=b6.1.2.3.4 geometry=cables length=0.1 units=km
+New Line.neutral_emergency bus1=src.1.2.3.4 bus2=b7.1.2.3.4 geometry=emergency_neutral length=0.1 units=km
+
+! Without a neutral row.
+New Line.reduced_geometry bus1=src.1.2.3 bus2=b8.1.2.3 geometry=without_neutral length=0.1 units=km
+New Line.reduced_spacing bus1=src.1.2.3 bus2=b9.1.2.3 spacing=reduced wires=[phase big phase neutral] length=0.1 units=km
+New Line.reduced_cables bus1=src.1.2.3 bus2=b10.1.2.3 spacing=buried cncables=[cable cable cable] wires=[neutral] length=0.1 units=km
+
+! One rating stated for the line or its geometry.
+New Line.line_over_geometry bus1=src.1.2.3.4 bus2=b11.1.2.3.4 geometry=last length=0.1 units=km normamps=99
+New Line.line_over_spacing bus1=src.1.2.3.4 bus2=b12.1.2.3.4 spacing=full wires=[phase phase phase neutral] length=0.1 units=km normamps=99
+New Line.geometry_over_line bus1=src.1.2.3.4 bus2=b13.1.2.3.4 normamps=99 geometry=last length=0.1 units=km
+New Line.geometry_rating bus1=src.1.2.3.4 bus2=b14.1.2.3.4 geometry=stated length=0.1 units=km
+
+! Wires without a rating.
+New Line.neutral_unrated bus1=src.1.2.3.4 bus2=b15.1.2.3.4 geometry=unrated_neutral length=0.1 units=km
+New Line.first_unrated bus1=src.1.2.3.4 bus2=b16.1.2.3.4 geometry=unrated_first length=0.1 units=km
+
+New Load.l1 bus1=b1.1.2.3.4 phases=3 kv=0.4 kw=6 kvar=2
+Set VoltageBases=[0.4]
+CalcVoltageBases
+Solve

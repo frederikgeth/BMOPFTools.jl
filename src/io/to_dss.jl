@@ -25,6 +25,9 @@ sources are re-expanded as needed by the writer.
 `i_max` is written as the OpenDSS normal rating `normamps`. An emergency rating
 recorded by [`from_dss`](@ref) is written back as `emergamps` if the line still
 has the normal rating it was imported with; otherwise OpenDSS uses its default.
+OpenDSS has one rating per line, so of an `i_max` that differs between conductors
+only the first entry is written. A smaller neutral loses its limit in the deck,
+and the export is refused unless `allow_unverified_ratings=true`.
 
 This is the inverse of [`from_dss`](@ref). It produces valid OpenDSS but does
 not (yet) guarantee that a `from_dss → to_dss` round trip reproduces the
