@@ -4115,7 +4115,17 @@
       "namespace": "SCENARIO",
       "catalogue_section": "SCENARIO",
       "section_title": "scenario edits",
-      "meaning": "An [`UpstreamSupplyEdit`](@ref) with `tap = :calibrate` set the new transformer's delta-winding tap so that the ideal no-load ratio returns the moved source's old phase magnitude (the magnetizing current's drop across the leakage impedance is not compensated). With `snap_tap = true` the tap is rounded to the unit's nearest position within its range and the no-load voltage differs from the target by the residual. When the source's angles are slightly unbalanced (`angle_unbalance` up to 0.05), the phases differ and the message gives their range. Evidence: `tap`, `tap_calibrated`, `snapped`, `residual` (`tap_calibrated / tap − 1`), `v_target` [V], `v_no_load` (ideal no-load phase-to-neutral voltage of each phase, V), `angle_unbalance`.",
+      "meaning": "An [`UpstreamSupplyEdit`](@ref) with `tap = :calibrate` set the new transformer's delta-winding tap so that the ideal no-load ratio returns the moved source's old phase magnitude (the magnetizing current's drop across the leakage impedance is not compensated). With `snap_tap = true` the tap is rounded to the unit's nearest position within its range and the no-load voltage differs from the target by the residual. When the source is slightly unbalanced (`unbalance` up to 0.05), the message gives the range of the old phase magnitudes and of the no-load voltages. Evidence: `tap`, `tap_calibrated`, `snapped`, `residual` (`tap_calibrated / tap − 1`), `v_target` (the mean old phase magnitude, V), `v_source` (the old magnitude of each phase, V), `v_no_load` (ideal no-load phase-to-neutral voltage of each phase, V), `unbalance` and `angle_unbalance` (as defined for the reasons `source_magnitudes_unbalanced` and `source_angles_unbalanced` below).",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "I.SCENARIO.SUPPLY_SOURCE_UNBALANCED",
+      "severity": "INFO",
+      "namespace": "SCENARIO",
+      "catalogue_section": "SCENARIO",
+      "section_title": "scenario edits",
+      "meaning": "An [`UpstreamSupplyEdit`](@ref) with `tap = :nominal`, `:free` or a number moved a source whose phase voltages are slightly unbalanced (`unbalance` up to 0.05). The delta winding and the balanced upstream magnitudes do not return the old phase voltages, so the message gives the range of both at no load. With `tap = :free` the no-load voltages are those at the tap's start value. With `tap = :calibrate`, `I.SCENARIO.SUPPLY_TAP_CALIBRATED` carries the same evidence. Evidence: `tap`, `tap_calibrated`, `v_target`, `v_source`, `v_no_load`, `unbalance`, `angle_unbalance`.",
       "contract_id": null,
       "knowledge_ids": []
     },
