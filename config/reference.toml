@@ -447,7 +447,7 @@ findings = ["E.SOL.KCL_RESIDUAL"]
 used_by = ["profile_solution", "solution_check"]
 
 ["solution.branch_current_rtol"]
-effect = "A reported line end or transformer winding current fails when it differs from the recomputed one by more than `branch_current_abs` plus this fraction of the numerical scale of the row (the sum of the magnitudes of its terms). A transformer rating is decided on the recomputed current when its loading is outside this tolerance of the acceptance limit."
+effect = "A reported line end, transformer winding, capacitor or element earth current fails when it differs from the recomputed one by more than `branch_current_abs` plus this fraction of the numerical scale of the row (the sum of the magnitudes of its terms). A transformer rating is decided on the recomputed current when its loading is outside this tolerance of the acceptance limit."
 unit = ""
 findings = ["E.SOL.BRANCH_CURRENT_RESIDUAL"]
 used_by = ["profile_solution", "solution_check"]
@@ -477,7 +477,7 @@ findings = ["E.SOL.CONNECTION_VOLTAGE_RESIDUAL"]
 used_by = ["profile_solution", "solution_check"]
 
 ["solution.device_power_rtol"]
-effect = "A reported coil power fails when it differs from V·conj(I) by more than `load_residual_abs` plus this fraction of the product of the coil voltage and current magnitudes."
+effect = "A reported coil power fails when it differs from V·conj(I) by more than `load_residual_abs` plus this fraction of the product of the coil voltage and current magnitudes. For the loss of a line or transformer and the reactive power of a capacitor, it is the relative voltage error whose effect is tolerated."
 unit = ""
 findings = ["E.SOL.DEVICE_POWER_RESIDUAL"]
 used_by = ["profile_solution", "solution_check"]

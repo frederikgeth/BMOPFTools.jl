@@ -179,7 +179,7 @@ const _SOL_FINDING_CHECKS = (
     ("source_and_ground_references", ("E.SOL.REFERENCE_VIOLATION",), ()),
     ("result_consistency",
         ("E.SOL.PHASOR_INCONSISTENT", "E.SOL.CURRENT_MAGNITUDE_INCONSISTENT", "E.SOL.NAN_IN_RESULT"),
-        ("W.SOL.INCOMPLETE_RESULT",)),
+        ("W.SOL.INCOMPLETE_RESULT", "W.SOL.RECORD_NOT_IN_CASE")),
     ("load_setpoints_and_models",
         ("E.SOL.LOAD_RESIDUAL", "E.SOL.LOAD_MODEL_RESIDUAL", "E.SOL.IBR_PF_DEVIATION"), ()),
     ("aggregate_power_balance", ("E.SOL.POWER_BALANCE", "E.SOL.NEG_LOSS"), ()),
@@ -194,7 +194,8 @@ const _SOL_EQUATION_CHECKS = (
     ("open_switches", "open_switches", "open switch conductors"),
     ("line_end_currents", "line_currents", "line end currents"),
     ("transformer_winding_currents", "transformer_currents", "transformer winding currents"),
-    ("device_power", "device_power", "device coil powers"),
+    ("derived_currents", "derived_currents", "derived currents"),
+    ("device_power", "device_power", "reported powers"),
 )
 
 const _SOL_OBJECTIVE_CODES = ("E.SOL.OBJECTIVE_MISMATCH",)
@@ -238,7 +239,15 @@ const _UNASSESSED_ROW_TEXT = Dict(
     "volt_watt_cap_unavailable" => "the cap of the declared Volt-watt law cannot be evaluated",
     "undefined_power_balance" => "a term of the power balance is not a number",
     "unreadable_objective" => "the reported objective is not a finite number",
-    "unmatched_cost" => "a cost in the case cannot be matched to a coil")
+    "unmatched_cost" => "a cost in the case cannot be matched to a coil",
+    "unusable_limit" =>
+        "a declared limit is not a number, is NaN, or is infinite in the direction no value satisfies",
+    "unreadable_case_record" => "a record of the case is not a dictionary, or its bus or terminals are not names",
+    "malformed_result_value" => "the result has something other than a number or a record there",
+    "unreadable_derived_value" => "the reported value is not a finite number",
+    "voltage_floor_unreadable" => "the recorded study floor has no finite value or no voltage to compare",
+    "undefined_nominal_angle" => "the bus gives no finite nominal angle for the phase pair",
+    "unusable_dc_resistance" => "the resistance of a DC conductor is not a finite number")
 
 """
     _unassessed_rows!(out, skipped, findings)
@@ -332,6 +341,7 @@ const _EQUATION_CODES = Dict("terminal_kcl" => "E.SOL.KCL_RESIDUAL",
     "open_switches" => "E.SOL.OPEN_SWITCH_CURRENT",
     "line_end_currents" => "E.SOL.BRANCH_CURRENT_RESIDUAL",
     "transformer_winding_currents" => "E.SOL.BRANCH_CURRENT_RESIDUAL",
+    "derived_currents" => "E.SOL.BRANCH_CURRENT_RESIDUAL",
     "device_power" => "E.SOL.DEVICE_POWER_RESIDUAL")
 
 """
@@ -432,6 +442,12 @@ function _finalize_solution_checks!(out, findings, solver_feasible; candidate::B
             union!(named, (_EQUATION_CODES[id],))
             push!(records, _equation_record(id, get(residuals, key, Dict{String,Any}()), noun))
         end
+        # The solver's own status enters only when it disclaims the point.
+        disclaimer = [f for f in sol if f.code == "W.SOL.STATUS_NOT_A_SOLUTION"]
+        isempty(disclaimer) || push!(records, _check_record("solver_status", "feasibility";
+            outcome="indeterminate", finding_codes=[f.code for f in disclaimer],
+            reason="the result says that its point is not a solution: " *
+                   join((f.detail["statement"] for f in disclaimer), ", ")))
         other = [f.code for f in sol if !(f.code in named) && _fails_verification(f)]
         isempty(other) || push!(records, _check_record("other", "feasibility";
             outcome="failed", reason="failing Findings outside the named checks",
@@ -558,7 +574,7 @@ function _optimality_evidence(result::AbstractDict, optimization::AbstractDict,
         sev = severity == "ERROR" ? ERROR : severity == "WARNING" ? WARNING : INFO
         detail = get(f, "detail", nothing)
         push!(findings, Finding(sev, String(code), :global_bound, :network, nothing,
-            String(get(f, "message", "")),
+            string(get(f, "message", "")),
             detail isa AbstractDict ? Dict{String,Any}(string(k) => v for (k, v) in detail) : nothing))
     end
     status = get(gb, "status", nothing); rigor = get(gb, "rigor", nothing)
@@ -705,7 +721,9 @@ function _solution_verdict(solution::AbstractDict, optimality::AbstractDict,
                     for i in eachindex(_SOL_EQUATION_CHECKS))[r["id"]]
         push!(rows_text, "$assessed of $expected $noun assessed")
     end
-    feasibility_text = feasibility_status == "checks_passed" ? "Primal feasibility: all assessed checks pass" :
+    n_disabled = count(r -> r["category"] == "feasibility" && r["applicability"] == "disabled", records)
+    disabled_text = n_disabled == 0 ? "" : " ($n_disabled check$(n_disabled == 1 ? "" : "s") disabled)"
+    feasibility_text = feasibility_status == "checks_passed" ? "Primal feasibility: all assessed checks pass$disabled_text" :
         feasibility_status == "failed" ? "Primal feasibility: checks fail (" *
             join(get(solution, "failing_codes", String[]), ", ") * ")" :
         "Primal feasibility: indeterminate (" * join([r["id"] for r in records

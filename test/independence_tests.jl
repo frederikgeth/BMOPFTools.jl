@@ -77,8 +77,9 @@ include(joinpath(@__DIR__, "roundtrip_helpers.jl"))
         @test inject(r -> (r["losses"]["p_loss"] += 500)) == Set(["E.SOL.POWER_BALANCE"])
 
         # Faults in quantities the checker once took on trust. A line current
-        # is read only by the line check; a voltage by all three; a load
-        # current by the nodal balance and the device power.
+        # is read by the line check, and its magnitude by the throughput row of
+        # the device power, which a changed sign leaves alone; a voltage by all
+        # three; a load current by the nodal balance and the device power.
         @test inject(r -> scale!(r["line"]["l"]["1"], ("cr_fr", "ci_fr", "cr_to", "ci_to"), -1)) ==
               Set([branch])
         @test inject(r -> ((b = r["bus"]["b"]); (b["1"], b["2"]) = (b["2"], b["1"]))) ==
@@ -87,7 +88,7 @@ include(joinpath(@__DIR__, "roundtrip_helpers.jl"))
               Set([kcl, branch, power])
         @test inject(r -> scale!(r["load"]["ld"]["1"], ("crd", "cid"), 1.1)) == Set([kcl, power])
         @test inject(r -> scale!(r["line"]["l"]["1"], ("cr_fr", "ci_fr", "cm_fr"), 1.1)) ==
-              Set([branch])
+              Set([branch, power])
     end
 end
 

@@ -1,0 +1,11 @@
+- **Breaking:** `profile_solution` and `solution_check` no longer return `checks_passed` in these cases:
+  - the result's own status says that its point is not a solution (an infeasible, unbounded, diverged or error `termination_status`, in any case and with or without surrounding spaces; an iteration, time or other limit without a feasible primal point; `primal_status = "INFEASIBLE_POINT"`; `feasible = false`; `result_count = 0`): the verdict is `indeterminate` at best, with the new Finding `W.SOL.STATUS_NOT_A_SOLUTION` and a `solver_status` check record. An absent status does not change the verdict;
+  - a declared limit is NaN, not a number, or infinite in the direction that no value satisfies: `indeterminate` (`W.SOL.CHECK_UNASSESSED`, reason `unusable_limit`);
+  - the result has records that are not in the case: `indeterminate`, with the new Finding `W.SOL.RECORD_NOT_IN_CASE`;
+  - a reported value contradicts the one recomputed from the case and the voltages: `failed`. This covers the currents and reactive power of a capacitor, the current of a line or transformer into earth, the loss of a line, transformer or DC branch, the throughput of a line, the voltage and power of a converter's DC port, the angle `va` of a bus voltage, and a slack current at a terminal that balances without it. A line or transformer loss is compared to about 2e-6 of the throughput plus 1 mVA; the throughput of a transformer is not compared;
+  - the neutral voltage of a bus exceeds its `vn_max`: `failed`.
+- A `termination_status` or `primal_status` that is not a string, a `feasible` that is not a Boolean and a `result_count` that is not a number are malformed: the verdict is `indeterminate` at best.
+- `profile_solution` and `solution_check` do not throw on a string, `nothing` or other malformed value in the result, or on a case record that is not a dictionary: the affected checks are not assessed (`malformed_result_value`, `unreadable_case_record`).
+- New equation check `derived_currents`, under `equation_residuals` and in the verdict's `checks`.
+- The verdict's `summary` counts the disabled checks: "all assessed checks pass (7 checks disabled)".
+- A result without any solver status is checked instead of counting as having no candidate point.

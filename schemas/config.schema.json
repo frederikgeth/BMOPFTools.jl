@@ -482,7 +482,7 @@
         "branch_current_rtol": {
           "type": "number",
           "default": 1e-06,
-          "description": "A reported line end or transformer winding current fails when it differs from the recomputed one by more than `branch_current_abs` plus this fraction of the numerical scale of the row (the sum of the magnitudes of its terms). A transformer rating is decided on the recomputed current when its loading is outside this tolerance of the acceptance limit."
+          "description": "A reported line end, transformer winding, capacitor or element earth current fails when it differs from the recomputed one by more than `branch_current_abs` plus this fraction of the numerical scale of the row (the sum of the magnitudes of its terms). A transformer rating is decided on the recomputed current when its loading is outside this tolerance of the acceptance limit."
         },
         "branch_current_abs": {
           "type": "number",
@@ -507,7 +507,7 @@
         "device_power_rtol": {
           "type": "number",
           "default": 1e-06,
-          "description": "A reported coil power fails when it differs from V·conj(I) by more than `load_residual_abs` plus this fraction of the product of the coil voltage and current magnitudes."
+          "description": "A reported coil power fails when it differs from V·conj(I) by more than `load_residual_abs` plus this fraction of the product of the coil voltage and current magnitudes. For the loss of a line or transformer and the reactive power of a capacitor, it is the relative voltage error whose effect is tolerated."
         },
         "objective_rtol": {
           "type": "number",
