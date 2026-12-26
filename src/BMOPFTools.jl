@@ -1411,6 +1411,7 @@ include("validation/voltage_reference.jl")
 include("validation/integrity.jl")
 include("validation/spec_conformance.jl")
 include("validation/transformer_windings.jl")
+include("validation/solution_inputs.jl")
 include("validation/solution.jl")
 include("validation/solution_earth_ties.jl")
 include("validation/solution_residuals.jl")
@@ -1626,20 +1627,19 @@ Returns a [`SolutionReport`](@ref) which can be rendered to Markdown with
 function profile_solution(net::Dict{String,Any}, result::Dict{String,Any};
                            t_index::Int=1, config::Dict=_DEFAULT_CONFIG)
     _check_config(config)
-    working  = _s_max_null_to_inf(_with_materialized_roles(
-        is_timeseries(net) ? get_snapshot(net, t_index) : net))
+    inputs = _solution_inputs(is_timeseries(net) ? get_snapshot(net, t_index) : net, result)
     tolerances = _solution_tolerances(config)
     findings = Finding[]
     results  = Dict{Symbol,Dict{String,Any}}()
-    results[:solution] = solution_check(working, result, findings; config)
-    results[:transformer_loading] = _transformer_loading_summary(working, result, results[:solution], findings)
-    results[:voltage_zones] = voltage_zone_summary(working, result; config)
+    results[:solution] = _solution_check(inputs, findings; config)
+    results[:transformer_loading] = _transformer_loading_summary(inputs.net, inputs.result, results[:solution], findings)
+    results[:voltage_zones] = voltage_zone_summary(inputs.net, inputs.result; config)
     results[:optimization] = _optimization_summary(result)
     binding = _check_result_binding(net, result, t_index, findings)
     optimality = _optimality_evidence(result, results[:optimization], findings; tolerances,
                                       profiled_case=_bound_case_fingerprint(binding))
     operability = _operability_enabled(config) || haskey(result, "operability") ?
-        _operability_evidence(net, result, findings; t_index, config) : nothing
+        _guarded_operability(net, result, findings; t_index, config) : nothing
     results[:verdict] = _solution_verdict(results[:solution], optimality, binding, findings;
                                           operability)
     meta = Dict{String,Any}(

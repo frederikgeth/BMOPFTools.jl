@@ -615,7 +615,7 @@ report and the JSON response say the same thing:
 | Field | Content |
 |---|---|
 | `status` | `failed` when the feasibility checks or the objective check failed; `indeterminate` when either could not be decided; `checks_passed` otherwise |
-| `summary` | One sentence: primal feasibility, objective, optimality evidence, case binding, and how many rows of each equation check were assessed ("18 of 20 terminal balances assessed") |
+| `summary` | One sentence: primal feasibility with the number of disabled checks, objective, optimality evidence, case binding, and how many rows of each equation check were assessed ("18 of 20 terminal balances assessed") |
 | `headline` | The messages of the first failing Findings, errors first, which state the physical consequence and its location (`Line 'l1' conductor '1': cm_fr=105.57 A exceeds i_max=50.0 A`) |
 | `solver_claim` | `termination_status`, `primal_status` and `claimed_feasible`, as the solver reported them |
 | `checks` | One record per check (below) |
@@ -635,8 +635,10 @@ tolerance and their ratio, all for the same location, so the comparison can be
 reproduced) and the failing `finding_codes`. The checks are
 `declared_bounds_and_ratings`, `source_and_ground_references`,
 `result_consistency`, `load_setpoints_and_models`, `aggregate_power_balance`,
-`dc_network`, the six recomputed equation checks below, and
-`objective_value`. Each record is authoritative: a check that has nothing to
+`dc_network`, the seven recomputed equation checks below, and
+`objective_value`. A result whose own status says that its point is not a
+solution has one more record, `solver_status`
+([below](@ref results-solver-status)). Each record is authoritative: a check that has nothing to
 check in the case is `not_applicable`, one whose input is missing is
 `indeterminate`, and expected rows are counted from the case before the
 result is read, so a missing device coil counts as an unassessed row.
@@ -655,7 +657,7 @@ bears on the verdict:
 | Severity | Effect on the verdict | Examples |
 |---|---|---|
 | `ERROR` | Fails it | A violated bound (`E.SOL.VOLT_VIOLATION`), a recomputed equation that does not close (`E.SOL.KCL_RESIDUAL`), a residual check (`E.SOL.POWER_BALANCE`, `E.SOL.LOAD_RESIDUAL`) |
-| `WARNING` | Does not fail it; a check that could not conclude leaves it `indeterminate` | Result data missing (`W.SOL.INCOMPLETE_RESULT`), a row of a check not assessed (`W.SOL.CHECK_UNASSESSED`), a declared limit that cannot be assessed (`W.SOL.LIMIT_UNASSESSED`) |
+| `WARNING` | Does not fail it; a check that could not conclude leaves it `indeterminate` | Result data missing (`W.SOL.INCOMPLETE_RESULT`), a row of a check not assessed (`W.SOL.CHECK_UNASSESSED`), a declared limit that cannot be assessed (`W.SOL.LIMIT_UNASSESSED`), a record of an element the case does not have (`W.SOL.RECORD_NOT_IN_CASE`), a point the result itself calls no solution (`W.SOL.STATUS_NOT_A_SOLUTION`) |
 | `INFO` | None | A bound within `solution.active_fraction` (default 1 %) of binding (`I.SOL.VOLT_ACTIVE` and the other `_ACTIVE` codes), which is expected at an optimum |
 
 Every Finding that fails the verdict is an error, but an empty
@@ -670,6 +672,26 @@ is supplied by the solve: the multiplier screens of
 requested, a global lower bound. It does not change `status`, and no tier is
 a certificate, because the candidate is not proved feasible; see
 [What a lower bound does not prove](@ref global-bounds-limits).
+
+### [What the solver status changes](@id results-solver-status)
+
+The verdict states what the recomputed checks found, not what the solver
+claims: a status that claims a solution never makes a check pass. A result
+whose own status says that its point is not a solution cannot be
+`checks_passed` either. Its checks still run and can fail; when they all pass,
+the verdict is `indeterminate`, with a `solver_status` record and one
+`W.SOL.STATUS_NOT_A_SOLUTION` that names the statement.
+
+| `termination_status` | Best verdict |
+|---|---|
+| `OPTIMAL`, `LOCALLY_SOLVED`, `ALMOST_OPTIMAL`, `ALMOST_LOCALLY_SOLVED` | `checks_passed` |
+| `INFEASIBLE`, `LOCALLY_INFEASIBLE`, `ALMOST_INFEASIBLE`, `INFEASIBLE_OR_UNBOUNDED`, `DUAL_INFEASIBLE`, `ALMOST_DUAL_INFEASIBLE`, `OPTIMIZE_NOT_CALLED`, `NUMERICAL_ERROR`, `INVALID_MODEL`, `INVALID_OPTION`, `OTHER_ERROR` | `indeterminate` |
+| `ITERATION_LIMIT`, `TIME_LIMIT`, `NODE_LIMIT`, `SOLUTION_LIMIT`, `MEMORY_LIMIT`, `OBJECTIVE_LIMIT`, `NORM_LIMIT`, `OTHER_LIMIT`, `SLOW_PROGRESS`, `INTERRUPTED`, and any other string | `checks_passed` when `primal_status` is `FEASIBLE_POINT`, `NEARLY_FEASIBLE_POINT` or `ALMOST_FEASIBLE_POINT`; `indeterminate` otherwise |
+| absent, or the `UNKNOWN` an exchange file writes for an absent status | `checks_passed`; the status is recorded as `UNKNOWN` |
+
+Whatever the termination status, a `primal_status` of `INFEASIBLE_POINT`,
+`feasible = false` and `result_count = 0` also limit the verdict to
+`indeterminate`. Without a primal candidate no check runs.
 
 ### Supplied global lower bound
 
@@ -698,7 +720,7 @@ weakest IBR connections, the regulation reserve, and the block's
 
 ### Recomputed circuit equations
 
-`report.results[:solution]["equation_residuals"]` holds six checks that use
+`report.results[:solution]["equation_residuals"]` holds seven checks that use
 the case and the reported voltages, currents and powers, and no solver data:
 
 - `nodal_balance`: Kirchhoff's current law at every reported bus terminal.
@@ -723,7 +745,9 @@ the case and the reported voltages, currents and powers, and no solver data:
   currents of a feasibility OPF (`slack_injections`) are not part of the
   case, so they are left out of this balance; `relaxed_model` reports the
   balance with them added and the total slack, which says whether the
-  relaxed model balances while the status says whether the network does. Only connections whose current the
+  relaxed model balances while the status says whether the network does. A
+  terminal that balances without its reported slack current, and not with it,
+  fails: the slack contradicts the point. Only connections whose current the
   result does not report (an autotransformer's reference bond, an open-delta
   bank's common phase, a line of exactly zero impedance) merge terminals into
   one row; `n_reduced_nodes` counts those rows, and each such row is marked
@@ -745,10 +769,20 @@ the case and the reported voltages, currents and powers, and no solver data:
   a tap that is unreported and cannot be taken from the case
   (`missing_transformer_tap`) or reported as something other than a positive
   number (`invalid_transformer_tap`).
+- `derived_currents`: the reported terminal currents of a capacitor, and the
+  reported current of a line or transformer into earth (`ground`), against the
+  case and the reported voltages (`E.SOL.BRANCH_CURRENT_RESIDUAL`). The
+  voltages determine them, so no balance reads them. Only a value the result
+  supplies is a row.
 - `device_power`: each reported load, generator, IBR and voltage-source coil
   power against `V · conj(I)`, and each transformer's reported coil power `s` and
   cap `s_max` against its reported current and the rating of the case
-  (`E.SOL.DEVICE_POWER_RESIDUAL`).
+  (`E.SOL.DEVICE_POWER_RESIDUAL`). Where the result supplies them, the `loss` of
+  a line or transformer, the `s_through` of a line, the `q` of a capacitor, the
+  `loss` of a DC branch and the `p_dc` of a converter's DC port are rows too,
+  against the recomputed value. For a line, transformer or capacitor, the
+  tolerance adds the tolerance of each terminal current times its voltage,
+  because the voltages determine the power no better than that.
 
 Each summary has a `status` (`passed`, `failed`, `not_assessed`,
 `not_applicable`) of the rows it assessed, the row counts,
@@ -794,7 +828,7 @@ detail of one `W.SOL.CHECK_UNASSESSED`. Any entry keeps the verdict from being
 
 | `reason` | Check | Why the row was not assessed |
 |---|---|---|
-| `evaluation_error` | any equation check | Evaluating the check raised an exception; `error` holds its text. The number of rows is unknown, so the check counts as one |
+| `evaluation_error` | any check | Evaluating the check raised an exception; `error`, or the location for a check that is not an equation check, holds its text. The number of rows is unknown, so the check counts as one |
 | `custom_injection_current_not_reported` | `terminal_kcl` | `custom_injection` gives the total power of a custom formulation's devices, not their terminals or currents, so no terminal balance is complete |
 | `undeclared_terminal` | `terminal_kcl` | A device, switch, shunt, capacitor or source connects to a terminal its bus does not declare |
 | `unpaired_switch_conductor` | `terminal_kcl` | A switch names a conductor on one side only |
@@ -809,6 +843,12 @@ detail of one `W.SOL.CHECK_UNASSESSED`. Any entry keeps the verdict from being
 | `volt_watt_cap_unavailable`, `invalid_minimum_power_factor` | `declared_bounds_and_ratings` | The declared limit cannot be evaluated |
 | `incomplete_source_setpoint`, `unsupported_source_configuration` | `source_and_ground_references` | The source's reference has no magnitude or angle for a phase, or an unknown connection |
 | `missing_dc_setpoint` | `dc_network` | A DC voltage master has no setpoint, or one that is not a number |
+| `unusable_limit` | `declared_bounds_and_ratings` | A declared limit is not a number, is NaN, or is infinite in the direction that no value satisfies (`v_max = -Inf`). `Inf` for an upper limit and `-Inf` for a lower one mean "no limit" and are not listed |
+| `unreadable_case_record` | `declared_bounds_and_ratings` | A record of the case is not a dictionary, or its bus or terminals are not names. When it carries current, `terminal_kcl` is not assessed either |
+| `malformed_result_value` | `result_consistency` | The result has a string, a list or another object where a number or a record belongs. An absent value (`null`) is missing instead |
+| `unreadable_derived_value` | `derived_currents`, `device_power` | The reported value is not finite, or gives one of the two parts of a current |
+| `voltage_floor_unreadable`, `undefined_nominal_angle` | `declared_bounds_and_ratings` | An entry of the recorded study floor has no finite value or no reported voltage; or the bus has no finite nominal angle for a phase pair with an angle-difference limit |
+| `unusable_dc_resistance` | `dc_network` | The resistance of a DC conductor is not a finite number |
 | `undefined_power_balance` | `aggregate_power_balance` | A term of the balance is not a number |
 | `unmatched_cost`, `unreadable_objective` | `objective_value` | The generation cost cannot be recomputed, or the reported value is not a number. The verdict is then indeterminate and `feasibility.status` is not affected |
 
@@ -828,6 +868,13 @@ verdict:
 
 A result with `custom_injection` therefore cannot get `checks_passed`. Its
 other checks still run and can fail it.
+
+A record that the case has no counterpart for is unchecked too: an element,
+terminal, coil or winding the case does not declare, an earth current at a
+terminal it does not earth, or a block of element records under a name the
+profiler does not know, such as the devices of a custom formulation.
+`W.SOL.RECORD_NOT_IN_CASE` lists them, and `result_consistency` is then
+`indeterminate`. Data of your own belong under `extras`, which is not read.
 
 ### [Other fields of `:solution`](@id solution-other-fields)
 
