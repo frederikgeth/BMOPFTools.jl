@@ -94,7 +94,7 @@ function _readable_result(result::AbstractDict)
     # What the result says of itself. A statement in another type is not ignored:
     # it is malformed, so the verdict cannot pass on it.
     for (key, read) in (("termination_status", _status_name), ("primal_status", _status_name),
-                        ("feasible", x -> x isa Bool ? x : nothing), ("result_count", _finite_number))
+                        ("feasible", x -> x isa Bool ? x : nothing), ("result_count", x -> _finite_number(x) === nothing ? nothing : x))
         value = pop!(out, key, nothing)
         _is_absent(value) && continue
         statement = read(value)

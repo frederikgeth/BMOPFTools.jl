@@ -1144,7 +1144,7 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
         viol, act = _bound_status(value, nothing, vn_max)
         (viol || act) || continue
         viol ? (n_volt_viol += 1) : (n_volt_active += 1)
-        detail = Dict{String,Any}("bus"=>bid, "terminal"=>nt, "vm"=>value, "vn_max"=>vn_max, "flavour"=>"vn")
+        detail = Dict{String,Any}("bus"=>bid, "terminal"=>nt, "vm"=>value, "bound_max"=>vn_max, "flavour"=>"vn")
         viol || (detail["active_fraction"] = active_frac)
         push!(findings, Finding(viol ? ERROR : INFO, viol ? "E.SOL.VOLT_VIOLATION" : "I.SOL.VOLT_ACTIVE",
             :solution, :bus, bid, "Bus '$bid' neutral '$nt': vm=$(_fmt_v(value)) " *

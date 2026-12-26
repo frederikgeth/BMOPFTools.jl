@@ -209,7 +209,7 @@ end
             @test _sup_verdict(report) == verdict
             details = [f.detail for f in report.findings if f.code == code]
             @test length(details) == (code === nothing ? 0 : 1)
-            @test all(d -> d["flavour"] == "vn" && d["vn_max"] == limit && d["vm"] == SUP_NEUTRAL_V, details)
+            @test all(d -> d["flavour"] == "vn" && d["bound_max"] == limit && d["vm"] == SUP_NEUTRAL_V, details)
         end
         # A setpoint of the source is the reference of another check.
         for field in ("v_magnitude", "v_angle")
