@@ -47,6 +47,15 @@ function _sup_add_dc_bus!(net, result)
     result["dc_bus"] = Dict{String,Any}("d" => Dict{String,Any}("p" => Dict{String,Any}("v_dc" => 700.0)))
 end
 
+# A bus that nothing connects to, whose neutral floats at a stated voltage.
+const SUP_NEUTRAL_V = 5.0     # V
+function _sup_add_floating_bus!(net, result)
+    net["bus"]["iso"] = Dict{String,Any}("terminal_names" => ["1", "n"], "neutral_terminal" => "n",
+        "vn_max" => 2 * SUP_NEUTRAL_V)
+    phasor(v) = Dict{String,Any}("vr" => v, "vi" => 0.0, "vm" => v, "va" => 0.0)
+    result["bus"]["iso"] = Dict{String,Any}("1" => phasor(SR_VS), "n" => phasor(SUP_NEUTRAL_V))
+end
+
 function _sup_case(changes...)
     net = sr_net(); result = sr_result(net)
     delete!(result, "provenance")      # the case it names changes
@@ -82,9 +91,9 @@ end
         class = BMOPFTools._solver_status_class
         not_a_solution = ("INFEASIBLE", "LOCALLY_INFEASIBLE", "ALMOST_INFEASIBLE", "INFEASIBLE_OR_UNBOUNDED",
             "DUAL_INFEASIBLE", "ALMOST_DUAL_INFEASIBLE", "OPTIMIZE_NOT_CALLED", "NUMERICAL_ERROR",
-            "INVALID_MODEL", "INVALID_OPTION", "OTHER_ERROR")
+            "INVALID_MODEL", "INVALID_OPTION", "OTHER_ERROR", "NORM_LIMIT")
         stopped = ("ITERATION_LIMIT", "TIME_LIMIT", "NODE_LIMIT", "SOLUTION_LIMIT", "MEMORY_LIMIT",
-            "OBJECTIVE_LIMIT", "NORM_LIMIT", "OTHER_LIMIT", "SLOW_PROGRESS", "INTERRUPTED")
+            "OBJECTIVE_LIMIT", "OTHER_LIMIT", "SLOW_PROGRESS", "INTERRUPTED")
         solved = ("OPTIMAL", "LOCALLY_SOLVED", "ALMOST_OPTIMAL", "ALMOST_LOCALLY_SOLVED")
         @test all(s -> class(s) === :solution, solved)
         @test all(s -> class(s) === :not_a_solution, not_a_solution)
@@ -129,6 +138,25 @@ end
             @test open_(report)
             @test report.results[:solution]["termination_status"] == "UNKNOWN"
         end
+        # The status list of the solve guidance and this one agree.
+        @test all(s -> class(s) === :not_a_solution,
+                  (BMOPFTools._SOLVE_UNBOUNDED_STATUSES..., BMOPFTools._SOLVE_INFEASIBLE_STATUSES...))
+        # Spelling does not hide a status.
+        for status in ("locally_infeasible", " LOCALLY_INFEASIBLE ", :Locally_Infeasible)
+            @test capped(status_case(termination_status=status))
+        end
+        @test capped(status_case(primal_status="infeasible_point"))
+        @test open_(status_case(termination_status=" locally_solved", primal_status="feasible_point"))
+        # A statement of another type is malformed, not ignored.
+        for (key, value) in ((:termination_status, ["LOCALLY_INFEASIBLE"]), (:termination_status, 123),
+                (:termination_status, " "), (:primal_status, true), (:feasible, "false"), (:feasible, 0),
+                (:result_count, "0"), (:result_count, NaN), (:result_count, true))
+            report = status_case(; key => value)
+            @test _sup_verdict(report) == "indeterminate"
+            f = only(_sup_findings(report, "W.SOL.CHECK_UNASSESSED"))
+            @test f.detail["reason"] == "malformed_result_value"
+            @test f.detail["checks"]["result_consistency"]["rows"] == [string(key)]
+        end
         @test capped(status_case(feasible=false))
         @test capped(status_case(result_count=0))
         # A failed check stays failed.
@@ -143,6 +171,7 @@ end
         none(net, result) = nothing
         limits = ((none, "bus", "load", "v_max", Inf), (none, "bus", "load", "v_min", -Inf),
             (none, "bus", "load", "vpn_max", Inf),
+            (_sup_add_floating_bus!, "bus", "iso", "vn_max", Inf),
             (none, "line", "l1", "i_max", Inf), (none, "line", "l1", "s_max", Inf),
             (none, "linecode", "lc", "i_max", Inf), (none, "linecode", "lc", "s_max", Inf),
             (_sup_add_generator!, "generator", "g", "p_max", Inf),
@@ -173,6 +202,15 @@ end
                                             _sup_set(:net, [1.0], "line", "l1", "i_max"))...)
         @test _sup_verdict(report) == "failed"
         @test "E.SOL.THERMAL_VIOLATION" in sr_codes(report)
+        # The neutral voltage against its limit.
+        for (limit, verdict, code) in ((2SUP_NEUTRAL_V, "checks_passed", nothing), (0.5SUP_NEUTRAL_V, "failed", "E.SOL.VOLT_VIOLATION"),
+                                       (SUP_NEUTRAL_V, "checks_passed", "I.SOL.VOLT_ACTIVE"))
+            report = profile_solution(_sup_case(_sup_add_floating_bus!, _sup_set(:net, limit, "bus", "iso", "vn_max"))...)
+            @test _sup_verdict(report) == verdict
+            details = [f.detail for f in report.findings if f.code == code]
+            @test length(details) == (code === nothing ? 0 : 1)
+            @test all(d -> d["flavour"] == "vn" && d["vn_max"] == limit && d["vm"] == SUP_NEUTRAL_V, details)
+        end
         # A setpoint of the source is the reference of another check.
         for field in ("v_magnitude", "v_angle")
             report = profile_solution(_sup_case(_sup_set(:net, [NaN], "voltage_source", "vs", field))...)
@@ -203,6 +241,10 @@ end
                  Dict{String,Any}("cs_r" => 0.0, "cs_i" => 0.0)))),
              Dict{String,Any}("cs_r" => 1e6, "cs_i" => 0.0), ("slack_injections", "load", "1"),
              "terminal_kcl", "E.SOL.KCL_RESIDUAL"),
+            ((_, result) -> (result["slack_injections"] = Dict{String,Any}("load" => Dict{String,Any}("1" =>
+                 Dict{String,Any}("cs_r" => 0.0, "cs_i" => 0.0, "cs_mag" => 0.0)))),
+             1e6, ("slack_injections", "load", "1", "cs_mag"),
+             "result_consistency", "E.SOL.CURRENT_MAGNITUDE_INCONSISTENT"),
         )
         for (add!, value, path, check, code) in wrong
             @test _sup_verdict(profile_solution(_sup_case(add!)...)) == "checks_passed"
@@ -220,6 +262,25 @@ end
             @test _sup_verdict(profile_solution(_sup_case(_sup_add_capacitor!,
                 _sup_set(:result, stated, terminal("1")...))...)) == verdict
         end
+        # A loss is held to the voltage error it can hide, not to the tolerance
+        # of the large admittance-voltage products behind the currents. The bound
+        # for this resistive line, in closed form: each end contributes
+        # |V|(|I| + |I|) to first order times a relative voltage error of rtol.
+        V = sr_root(); I = SR_P / V
+        rtol = BMOPFTools._solution_tolerances()["device_power_rtol"]
+        limit = 1e-3 + rtol * 2 * (SR_VS + V) * I
+        loss = SR_R * I^2
+        @test limit < 0.01 * loss                       # a 1 % error is caught
+        for (stated, verdict) in ((loss + 0.5limit, "checks_passed"), (loss - 0.5limit, "checks_passed"),
+                                  (loss + 1.5limit, "failed"), (loss - 1.5limit, "failed"), (1.01loss, "failed"))
+            @test _sup_verdict(profile_solution(_sup_case(_sup_add_line_values!,
+                _sup_set(:result, stated, "line", "l1", "loss", "p_loss"))...)) == verdict
+        end
+        # Seven significant digits are enough for every row to pass.
+        rounded(x) = x isa AbstractDict ? Dict{String,Any}(k => rounded(v) for (k, v) in x) :
+            x isa AbstractFloat ? round(x; sigdigits=7) : x
+        net, result = _sup_case(_sup_add_line_values!)
+        @test _sup_verdict(profile_solution(net, rounded(result))) == "checks_passed"
         # Half a current is not a statement that can be compared.
         report = profile_solution(_sup_case(_sup_add_capacitor!,
             _sup_set(:result, Dict{String,Any}("ci" => current), terminal("1")...))...)

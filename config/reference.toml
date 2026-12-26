@@ -477,7 +477,7 @@ findings = ["E.SOL.CONNECTION_VOLTAGE_RESIDUAL"]
 used_by = ["profile_solution", "solution_check"]
 
 ["solution.device_power_rtol"]
-effect = "A reported coil power fails when it differs from V·conj(I) by more than `load_residual_abs` plus this fraction of the product of the coil voltage and current magnitudes."
+effect = "A reported coil power fails when it differs from V·conj(I) by more than `load_residual_abs` plus this fraction of the product of the coil voltage and current magnitudes. For the loss of a line or transformer and the reactive power of a capacitor, it is the relative voltage error whose effect is tolerated."
 unit = ""
 findings = ["E.SOL.DEVICE_POWER_RESIDUAL"]
 used_by = ["profile_solution", "solution_check"]

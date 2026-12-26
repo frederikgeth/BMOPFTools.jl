@@ -507,7 +507,7 @@
         "device_power_rtol": {
           "type": "number",
           "default": 1e-06,
-          "description": "A reported coil power fails when it differs from V·conj(I) by more than `load_residual_abs` plus this fraction of the product of the coil voltage and current magnitudes."
+          "description": "A reported coil power fails when it differs from V·conj(I) by more than `load_residual_abs` plus this fraction of the product of the coil voltage and current magnitudes. For the loss of a line or transformer and the reactive power of a capacitor, it is the relative voltage error whose effect is tolerated."
         },
         "objective_rtol": {
           "type": "number",

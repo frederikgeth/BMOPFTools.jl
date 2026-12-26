@@ -58,13 +58,21 @@ _string_keys(d::AbstractDict) = Dict{String,Any}(string(k) => v for (k, v) in d)
 # number stays: `E.SOL.NAN_IN_RESULT` reports it.
 _reported_number(x) = x isa Real && !(x isa Bool) ? try Float64(x) catch; nothing end : nothing
 
+_finite_number(x) = (n = _reported_number(x); n !== nothing && isfinite(n) ? n : nothing)
+# A solver status as `MOI` spells it, or `nothing` for a value that names none.
+function _status_name(x)
+    x isa Union{AbstractString,Symbol,Enum} || return nothing
+    name = uppercase(strip(string(x)))
+    return isempty(name) ? nothing : name
+end
+
 """
     _readable_result(result) -> (readable, malformed)
 
 A copy of `result` in which every record of the operating point is a
 `Dict{String,Any}` and every numeric field a `Float64`. An absent value
 (`nothing`, `missing`) is left out. A value of another kind is left out too, and
-its path is listed in `malformed`. The other blocks are shared, not copied.
+its path is listed in `malformed`. Statuses are trimmed and in upper case. The other blocks are shared, not copied.
 """
 function _readable_result(result::AbstractDict)
     out = _string_keys(result)
@@ -83,11 +91,15 @@ function _readable_result(result::AbstractDict)
         out[block] = Dict{String,Any}(string(id) => Dict{String,Any}(string(k) => read_row(row)
             for (k, row) in rec if row isa AbstractDict) for (id, rec) in rows if rec isa AbstractDict)
     end
-    for key in ("termination_status", "primal_status")
-        _is_absent(get(out, key, nothing)) ? delete!(out, key) : (out[key] = string(out[key]))
+    # What the result says of itself. A statement in another type is not ignored:
+    # it is malformed, so the verdict cannot pass on it.
+    for (key, read) in (("termination_status", _status_name), ("primal_status", _status_name),
+                        ("feasible", x -> x isa Bool ? x : nothing), ("result_count", _finite_number))
+        value = pop!(out, key, nothing)
+        _is_absent(value) && continue
+        statement = read(value)
+        statement === nothing ? push!(malformed, key) : (out[key] = statement)
     end
-    count = get(out, "result_count", nothing)
-    count isa Real && !(count isa Bool) && !isnan(count) || delete!(out, "result_count")
     return out, sort!(malformed)
 end
 
@@ -123,7 +135,7 @@ end
 const _STATUS_FAILED = ("ALMOST_DUAL_INFEASIBLE", "OPTIMIZE_NOT_CALLED", "NUMERICAL_ERROR",
     "INVALID_MODEL", "INVALID_OPTION", "OTHER_ERROR")
 const _STATUS_STOPPED_EARLY = ("ITERATION_LIMIT", "TIME_LIMIT", "NODE_LIMIT", "SOLUTION_LIMIT",
-    "MEMORY_LIMIT", "OBJECTIVE_LIMIT", "NORM_LIMIT", "OTHER_LIMIT", "SLOW_PROGRESS", "INTERRUPTED")
+    "MEMORY_LIMIT", "OBJECTIVE_LIMIT", "OTHER_LIMIT", "SLOW_PROGRESS", "INTERRUPTED")
 
 """
     _solver_status_class(termination_status) -> Symbol
@@ -132,7 +144,8 @@ What a reported termination status says about the point beside it. This is the
 only place where the solution checks interpret a status:
 
 - `:solution`: the solver reports a solution, possibly to reduced accuracy;
-- `:not_a_solution`: it reports an infeasible or unbounded problem, or an error;
+- `:not_a_solution`: it reports an infeasible or unbounded problem, iterates
+  that diverged (`NORM_LIMIT`), or an error;
 - `:stopped_early`: it stopped at a limit, so only its primal status says
   whether the point is acceptable;
 - `:not_reported`: no status, or the `"UNKNOWN"` an exchange file writes for one;
@@ -292,7 +305,7 @@ end
 # angle bounds of a line by their own rule.
 const _CASE_LIMITS = (
     ("bus", (("v_min", -Inf), ("v_max", Inf), ("vpn_min", -Inf), ("vpn_max", Inf), ("vpp_min", -Inf),
-        ("vpp_max", Inf), ("vpos_min", -Inf), ("vpos_max", Inf), ("vneg_max", Inf), ("vzero_max", Inf),
+        ("vpp_max", Inf), ("vn_max", Inf), ("vpos_min", -Inf), ("vpos_max", Inf), ("vneg_max", Inf), ("vzero_max", Inf),
         ("vuf_max", Inf), ("lvur_max", Inf), ("pvur_max", Inf), ("va_diff_min", -Inf), ("va_diff_max", Inf))),
     ("line", (("i_max", Inf), ("s_max", Inf))),
     ("linecode", (("i_max", Inf), ("s_max", Inf))),

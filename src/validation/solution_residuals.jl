@@ -293,6 +293,9 @@ function _line_current_residuals(net, result, findings, tol; derived=_DerivedRow
         V = [_resid_voltage(bus_res, node) for node in nodes]
         rec = _record(line_res, string(lid))
         _derived_element_rows!(derived, "line", string(lid), rec, _element_flow(Y, V, tol), nothing, tol)
+        _derived_throughput_row!(derived, string(lid), rec, V,
+            [_resid_complex(_record(rec, nodes[k][2]), "cr_" * side, "ci_" * side)
+             for side in ("fr", "to") for k in 1:n], tol)
         for k in 1:n, (side, off) in (("fr", 0), ("to", n))
             n_total += 1
             where = "line '$lid' conductor '$(nodes[k][2])' ($side end)"
@@ -718,8 +721,9 @@ function _device_power_residuals(net, result, findings, tol, xfmr_units; derived
     n_total += _add_derived_rows!(rows, unassessed, derived.powers)
     summary = _residual_summary(rows, n_total, unassessed, "VA", rtol, atol,
         "tolerance = abs + rtol * scale, with scale = |V| |I| of the coil, or the " *
-        "rating of the case for a reported transformer power cap; for a loss, a capacitor's " *
-        "reactive power or a DC power, the tolerance of the currents times the voltages is added")
+        "rating of the case for a reported transformer power cap; for the loss or throughput of an " *
+        "element and a capacitor's reactive power, abs is $(_DERIVED_POWER_ABS_VA) VA and scale bounds " *
+        "the effect of relative voltage errors")
     _residual_finding!(findings, "E.SOL.DEVICE_POWER_RESIDUAL", summary, "reported powers",
         "the reported power differs from V·conj(I) of the reported voltage and current, or a " *
         "reported transformer power cap differs from the rating of the case.")
@@ -783,35 +787,53 @@ end
 
 # The flows of an element whose terminals `nodes` have the voltages `V` and the
 # primitive admittance `Y`: the current into earth (what enters and does not
-# leave), the complex loss, and the sum of |V||I| over the terminals. Each has
-# its scale and tolerance; a power carries the tolerance of the currents times
-# the voltages, since the voltages fix the currents no better than that.
-# `extra_loss` is dissipated in a shunt that the result counts with the element.
+# leave) and the complex loss, each with its scale and tolerance. `extra_loss` is
+# dissipated in a shunt that the result counts with the element.
+#
+# A terminal current is a small difference of large admittance-voltage products,
+# so the voltages may fix it poorly. The loss and the earth current do not suffer
+# from that. With voltage errors dV, S = Vᵀ conj(Y V) changes by
+#     dVᵀ conj(I) + (conj(Y)ᵀ V)ᵀ conj(dV) + dVᵀ conj(Y dV),
+# in which conj(Y)ᵀ V is as small as I = Y V. The tolerance is this bound at
+# |dV| = rtol |V|, plus a floor. The earth current changes by the column sums of
+# `Y`, which contain only shunt admittance, times dV. The default rtol, 1e-6, is
+# twice the largest error of a value rounded to seven significant digits.
+const _DERIVED_POWER_ABS_VA = 1e-3   # floor for an element that carries no power
 function _element_flow(Y, V, tol; extra_loss=0.0im)
     current = Y * V
-    scale = abs.(Y) * abs.(V)
-    slack = [_resid_tolerance(tol["branch_current_abs"], tol["branch_current_rtol"], s,
-                              tol["current_residual_max_A"]) for s in scale]
-    through = sum(abs.(V) .* abs.(current)) + abs(extra_loss)
-    power_tol = tol["load_residual_abs"] + tol["device_power_rtol"] * through + sum(abs.(V) .* slack)
-    return (earth=sum(current), earth_scale=sum(scale), earth_tol=sum(slack),
-            loss=sum(V .* conj.(current)) + extra_loss, through=through, power_tol=power_tol)
+    rtol = tol["device_power_rtol"]
+    products = abs.(Y) * abs.(V)
+    scale = sum(abs.(V) .* (abs.(current) .+ abs.(transpose(conj.(Y)) * V))) + 2abs(extra_loss)
+    power_tol = _DERIVED_POWER_ABS_VA + rtol * scale + rtol^2 * sum(abs.(V) .* products)
+    earth_scale = sum(abs, current) + sum(abs.(vec(sum(Y; dims=1))) .* abs.(V))
+    earth_tol = _resid_tolerance(tol["branch_current_abs"] + 4eps() * sum(products), tol["branch_current_rtol"],
+                                 earth_scale, tol["current_residual_max_A"])
+    return (; earth=sum(current), earth_scale, earth_tol,
+            loss=sum(V .* conj.(current)) + extra_loss, loss_scale=scale, power_tol)
 end
 
 function _derived_element_rows!(derived, kind, id, rec, flow, reason, tol)
     ids = Dict{String,Any}("component" => kind, "id" => id)
     nan = complex(NaN, NaN)
-    earth, loss, through, earth_scale, earth_tol, power_tol = flow === nothing ? (nan, nan, NaN, NaN, NaN, NaN) :
-        (flow.earth, flow.loss, flow.through, flow.earth_scale, flow.earth_tol, flow.power_tol)
+    earth, loss, loss_scale, earth_scale, earth_tol, power_tol = flow === nothing ? (nan, nan, NaN, NaN, NaN, NaN) :
+        (flow.earth, flow.loss, flow.loss_scale, flow.earth_scale, flow.earth_tol, flow.power_tol)
     _push_derived!(derived.currents, "$kind '$id' current into earth", ids,
         _stated(_record(rec, "ground"), "cg_r", "cg_i", "cgm"), earth, "A", earth_scale, earth_tol; reason)
-    record = _record(rec, "loss")
-    _push_derived!(derived.powers, "$kind '$id' loss", ids, _stated(record, "p_loss", "q_loss"), loss, "VA",
-        through, power_tol; reason)
-    # The producer sums |V||I| per stamped current: one per conductor end of a
-    # line, but not one per terminal of a transformer.
-    kind == "line" && _push_derived!(derived.powers, "$kind '$id' throughput", ids,
-        _stated(record, "s_through", "_"), complex(through), "VA", through, power_tol; reason)
+    _push_derived!(derived.powers, "$kind '$id' loss", ids, _stated(_record(rec, "loss"), "p_loss", "q_loss"),
+        loss, "VA", loss_scale, power_tol; reason)
+    return
+end
+
+# The throughput of a line, |V||I| summed over its conductor ends, from the
+# reported end currents: the voltages alone may not resolve the current. That of
+# a transformer is not compared: the producer sums it per stamped current, which
+# the reported winding currents do not give.
+function _derived_throughput_row!(derived, id, rec, V, currents, tol)
+    through = sum(abs.(V) .* abs.(currents))
+    _push_derived!(derived.powers, "line '$id' throughput", Dict{String,Any}("component" => "line", "id" => id),
+        _stated(_record(rec, "loss"), "s_through", "_"), complex(through), "VA", through,
+        _DERIVED_POWER_ABS_VA + 2tol["device_power_rtol"] * through;     # |V| and |I| each to rtol
+        reason=isfinite(through) ? nothing : all(isfinite, V) ? "missing_line_current" : "missing_voltage")
     return
 end
 
@@ -886,7 +908,7 @@ function _derived_current_residuals(net, result, findings, tol, xfmr_units, deri
         end
         # `q` is what the bank delivers, the loss is what it absorbs.
         _push_derived!(derived.powers, "capacitor '$id' reactive power", ids, _stated(rec, "p", "q"),
-            -flow.loss, "VA", flow.through, flow.power_tol)
+            -flow.loss, "VA", flow.loss_scale, flow.power_tol)
     end
     _derived_dc_rows!(derived, net, result, tol)
 
@@ -895,7 +917,8 @@ function _derived_current_residuals(net, result, findings, tol, xfmr_units, deri
     unassessed = _SkippedRows()
     n_total = _add_derived_rows!(rows, unassessed, derived.currents)
     summary = _residual_summary(rows, n_total, unassessed, "A", rtol, atol,
-        _CURRENT_TOLERANCE_DEFINITION * "; a current into earth adds the tolerances of its terminals";
+        _CURRENT_TOLERANCE_DEFINITION * "; for a current into earth, scale is the sum " *
+        "of the terminal currents and of the earth admittances times the voltages";
         cap=tol["current_residual_max_A"])
     n_total == 0 && (summary["reason"] = "the result supplies no capacitor or element earth currents")
     _residual_finding!(findings, "E.SOL.BRANCH_CURRENT_RESIDUAL", summary, "derived currents",

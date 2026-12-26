@@ -459,7 +459,8 @@ function _sol_md_voltage(r::SolutionReport, io::IO, sec::Base.RefValue{Int})
         lo   = get(f.detail, "v_min",     get(f.detail, "vpn_min",
                get(f.detail, "vpp_min",   get(f.detail, "bound_min", nothing))))
         hi   = get(f.detail, "v_max",     get(f.detail, "vpn_max",
-               get(f.detail, "vpp_max",   get(f.detail, "bound_max", nothing))))
+               get(f.detail, "vpp_max",   get(f.detail, "vn_max",
+               get(f.detail, "bound_max", nothing)))))
         val_s = isfinite(val) ? "$(round(val; digits=2)) V" : "?"
         lo_s  = lo !== nothing ? "$(round(Float64(lo); digits=2))" : "−∞"
         hi_s  = hi !== nothing ? "$(round(Float64(hi); digits=2))" : "+∞"

@@ -323,9 +323,9 @@ end
 # magnitude that disagrees is an error (as for bus voltages). A magnitude
 # supplied without its rectangular parts is kept as it is.
 const _CURRENT_MAGNITUDE_TRIPLES = (("cr_fr", "ci_fr", "cm_fr"), ("cr_to", "ci_to", "cm_to"),
-    ("cr", "ci", "cm"), ("cg_r", "cg_i", "cgm"))
+    ("cr", "ci", "cm"), ("cg_r", "cg_i", "cgm"), ("cs_r", "cs_i", "cs_mag"))
 const _CURRENT_MAGNITUDE_FAMILIES = ("line", "switch", "transformer", "voltage_source", "ground",
-    "capacitor")
+    "capacitor", "slack_injections")
 
 function _canonical_current_magnitudes!(canonical, findings, tol)
     for family in _CURRENT_MAGNITUDE_FAMILIES
@@ -1132,6 +1132,23 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
         end
         viol || (detail["active_fraction"] = active_frac)
         push!(findings, Finding(sev, code, :solution, :bus, bid, msg, detail))
+    end
+
+    # ── Neutral-to-earth voltage bound ───────────────────────────────────────
+    for (bid, bus) in buses
+        limits = _case_limits(bus, "vn_max"); nt = _neutral_terminal(bus)
+        (isempty(limits) || nt === nothing) && continue
+        vn_max = limits[1]
+        value = _evidence(get(_record(_record(bus_res, bid), nt), "vm", nothing))
+        isfinite(value) || continue
+        viol, act = _bound_status(value, nothing, vn_max)
+        (viol || act) || continue
+        viol ? (n_volt_viol += 1) : (n_volt_active += 1)
+        detail = Dict{String,Any}("bus"=>bid, "terminal"=>nt, "vm"=>value, "vn_max"=>vn_max, "flavour"=>"vn")
+        viol || (detail["active_fraction"] = active_frac)
+        push!(findings, Finding(viol ? ERROR : INFO, viol ? "E.SOL.VOLT_VIOLATION" : "I.SOL.VOLT_ACTIVE",
+            :solution, :bus, bid, "Bus '$bid' neutral '$nt': vm=$(_fmt_v(value)) " *
+            (viol ? "exceeds" : "is near") * " vn_max=$(_fmt_v(vn_max)).", detail))
     end
 
     # ── Sequence voltage bounds (vpos / vneg / vzero) ────────────────────────

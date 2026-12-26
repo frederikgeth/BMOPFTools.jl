@@ -3228,7 +3228,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "A bus terminal voltage magnitude (vm, vpn, vpp, sequence component, or vuf, LVUR or PVUR ratio) lies outside its declared bound.",
+      "meaning": "A bus terminal voltage magnitude (vm, vpn, vpp, neutral to earth, sequence component, or vuf, LVUR or PVUR ratio) lies outside its declared bound.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3608,7 +3608,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "The reported active and reactive power of a load, generator, IBR or voltage-source coil (`pd`/`qd`, `pg`/`qg`, `ps`/`qs`) differs from `V · conj(I)` of the reported coil voltage and current by more than `load_residual_abs` plus `device_power_rtol` times the product of the voltage and current magnitudes. The same Finding covers a transformer coil whose reported `s` differs from the product of its reported voltage and current magnitudes, or whose reported `s_max` differs from its share of the case rating. It also covers, where the result supplies them, the loss of a line, transformer or DC branch, the throughput of a line, the reactive power of a capacitor and the power of a converter's DC port, against their recomputed values. One Finding lists the ten worst rows.",
+      "meaning": "The reported active and reactive power of a load, generator, IBR or voltage-source coil (`pd`/`qd`, `pg`/`qg`, `ps`/`qs`) differs from `V · conj(I)` of the reported coil voltage and current by more than `load_residual_abs` plus `device_power_rtol` times the product of the voltage and current magnitudes. The same Finding covers a transformer coil whose reported `s` differs from the product of its reported voltage and current magnitudes, or whose reported `s_max` differs from its share of the case rating. It also covers, where the result supplies them, the loss of a line, transformer or DC branch, the throughput of a line, the reactive power of a capacitor and the power of a converter's DC port, against their recomputed values. For a loss and a capacitor, the tolerance is 1 mVA plus the effect of relative voltage errors of `device_power_rtol`. One Finding lists the ten worst rows.",
       "contract_id": null,
       "knowledge_ids": []
     },

@@ -685,9 +685,14 @@ the verdict is `indeterminate`, with a `solver_status` record and one
 | `termination_status` | Best verdict |
 |---|---|
 | `OPTIMAL`, `LOCALLY_SOLVED`, `ALMOST_OPTIMAL`, `ALMOST_LOCALLY_SOLVED` | `checks_passed` |
-| `INFEASIBLE`, `LOCALLY_INFEASIBLE`, `ALMOST_INFEASIBLE`, `INFEASIBLE_OR_UNBOUNDED`, `DUAL_INFEASIBLE`, `ALMOST_DUAL_INFEASIBLE`, `OPTIMIZE_NOT_CALLED`, `NUMERICAL_ERROR`, `INVALID_MODEL`, `INVALID_OPTION`, `OTHER_ERROR` | `indeterminate` |
-| `ITERATION_LIMIT`, `TIME_LIMIT`, `NODE_LIMIT`, `SOLUTION_LIMIT`, `MEMORY_LIMIT`, `OBJECTIVE_LIMIT`, `NORM_LIMIT`, `OTHER_LIMIT`, `SLOW_PROGRESS`, `INTERRUPTED`, and any other string | `checks_passed` when `primal_status` is `FEASIBLE_POINT`, `NEARLY_FEASIBLE_POINT` or `ALMOST_FEASIBLE_POINT`; `indeterminate` otherwise |
+| `INFEASIBLE`, `LOCALLY_INFEASIBLE`, `ALMOST_INFEASIBLE`, `INFEASIBLE_OR_UNBOUNDED`, `DUAL_INFEASIBLE`, `ALMOST_DUAL_INFEASIBLE`, `OPTIMIZE_NOT_CALLED`, `NUMERICAL_ERROR`, `INVALID_MODEL`, `INVALID_OPTION`, `OTHER_ERROR`, `NORM_LIMIT` | `indeterminate` |
+| `ITERATION_LIMIT`, `TIME_LIMIT`, `NODE_LIMIT`, `SOLUTION_LIMIT`, `MEMORY_LIMIT`, `OBJECTIVE_LIMIT`, `OTHER_LIMIT`, `SLOW_PROGRESS`, `INTERRUPTED`, and any other string | `checks_passed` when `primal_status` is `FEASIBLE_POINT`, `NEARLY_FEASIBLE_POINT` or `ALMOST_FEASIBLE_POINT`; `indeterminate` otherwise |
 | absent, or the `UNKNOWN` an exchange file writes for an absent status | `checks_passed`; the status is recorded as `UNKNOWN` |
+
+A status is read without regard to case or surrounding spaces. A
+`termination_status` or `primal_status` that is not a string, a `feasible` that
+is not a Boolean and a `result_count` that is not a number are malformed
+(`malformed_result_value`), so the verdict is `indeterminate` at best.
 
 Whatever the termination status, a `primal_status` of `INFEASIBLE_POINT`,
 `feasible = false` and `result_count = 0` also limit the verdict to
@@ -780,9 +785,13 @@ the case and the reported voltages, currents and powers, and no solver data:
   (`E.SOL.DEVICE_POWER_RESIDUAL`). Where the result supplies them, the `loss` of
   a line or transformer, the `s_through` of a line, the `q` of a capacitor, the
   `loss` of a DC branch and the `p_dc` of a converter's DC port are rows too,
-  against the recomputed value. For a line, transformer or capacitor, the
-  tolerance adds the tolerance of each terminal current times its voltage,
-  because the voltages determine the power no better than that.
+  against the recomputed value. The throughput is recomputed from the reported
+  end currents. A loss or a capacitor's reactive power is recomputed from the
+  voltages, and its tolerance is 1 mVA plus the change that relative voltage
+  errors of `device_power_rtol` can cause, roughly 2e-6 of the throughput by
+  default. A loss error smaller than that passes: about 0.2 W on a line that
+  carries 50 kVA. The `s_through` of a transformer is not compared, because it
+  is summed per modeled current, which the result does not report.
 
 Each summary has a `status` (`passed`, `failed`, `not_assessed`,
 `not_applicable`) of the rows it assessed, the row counts,
