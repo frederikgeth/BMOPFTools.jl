@@ -26,6 +26,11 @@
       "review": "ideal_source_equivalent"
     },
     {
+      "path": "bus._pio_vsource_source_emf.v_declared",
+      "kind": "missing",
+      "review": "source_nominal_moves_with_emf_bus"
+    },
+    {
       "path": "bus._pio_vsource_source_emf_1",
       "kind": "extra",
       "review": "ideal_source_equivalent"
@@ -153,6 +158,11 @@
       "review": "ideal_source_equivalent"
     },
     {
+      "path": "bus._pio_vsource_source_emf.v_declared",
+      "kind": "missing",
+      "review": "source_nominal_moves_with_emf_bus"
+    },
+    {
       "path": "bus._pio_vsource_source_emf_1",
       "kind": "extra",
       "review": "ideal_source_equivalent"
@@ -263,6 +273,11 @@
       "path": "bus._pio_ideal_0",
       "kind": "extra",
       "review": "ideal_source_equivalent"
+    },
+    {
+      "path": "bus._pio_vsource_source_emf.v_declared",
+      "kind": "missing",
+      "review": "source_nominal_moves_with_emf_bus"
     },
     {
       "path": "bus._pio_vsource_source_emf_1",
@@ -377,6 +392,11 @@
       "review": "ideal_source_equivalent"
     },
     {
+      "path": "bus._pio_vsource_source_emf.v_declared",
+      "kind": "missing",
+      "review": "source_nominal_moves_with_emf_bus"
+    },
+    {
       "path": "bus._pio_vsource_source_emf_1",
       "kind": "extra",
       "review": "ideal_source_equivalent"
@@ -482,6 +502,11 @@
       "path": "bus._pio_ideal_0",
       "kind": "extra",
       "review": "ideal_source_equivalent"
+    },
+    {
+      "path": "bus._pio_vsource_source_emf.v_declared",
+      "kind": "missing",
+      "review": "source_nominal_moves_with_emf_bus"
     },
     {
       "path": "bus._pio_vsource_source_emf_1",
@@ -624,6 +649,11 @@
       "path": "bus._pio_vsource__pio_ideal_2_emf",
       "kind": "extra",
       "review": "ideal_source_equivalent"
+    },
+    {
+      "path": "bus._pio_vsource_source_emf.v_declared",
+      "kind": "missing",
+      "review": "source_nominal_moves_with_emf_bus"
     },
     {
       "path": "bus._pio_vsource_source_emf_1",
@@ -788,6 +818,11 @@
       "review": "ideal_source_equivalent"
     },
     {
+      "path": "bus._pio_vsource_source_emf.v_declared",
+      "kind": "missing",
+      "review": "source_nominal_moves_with_emf_bus"
+    },
+    {
       "path": "bus._pio_vsource_source_emf_1",
       "kind": "extra",
       "review": "ideal_source_equivalent"
@@ -919,6 +954,11 @@
       "review": "ideal_source_equivalent"
     },
     {
+      "path": "bus._pio_vsource_source_emf.v_declared",
+      "kind": "missing",
+      "review": "source_nominal_moves_with_emf_bus"
+    },
+    {
       "path": "bus._pio_vsource_source_emf_1",
       "kind": "extra",
       "review": "ideal_source_equivalent"
@@ -1028,6 +1068,11 @@
       "path": "bus._pio_ideal_0",
       "kind": "extra",
       "review": "ideal_source_equivalent"
+    },
+    {
+      "path": "bus._pio_vsource_source_emf.v_declared",
+      "kind": "missing",
+      "review": "source_nominal_moves_with_emf_bus"
     },
     {
       "path": "bus._pio_vsource_source_emf_1",
@@ -1160,6 +1205,11 @@
       "path": "bus._pio_ideal_0",
       "kind": "extra",
       "review": "ideal_source_equivalent"
+    },
+    {
+      "path": "bus._pio_vsource_source_emf.v_declared",
+      "kind": "missing",
+      "review": "source_nominal_moves_with_emf_bus"
     },
     {
       "path": "bus._pio_vsource_source_emf_1",
@@ -1304,6 +1354,11 @@
       "review": "ideal_source_equivalent"
     },
     {
+      "path": "bus._pio_vsource_source_emf.v_declared",
+      "kind": "missing",
+      "review": "source_nominal_moves_with_emf_bus"
+    },
+    {
       "path": "bus._pio_vsource_source_emf_1",
       "kind": "extra",
       "review": "ideal_source_equivalent"
@@ -1446,6 +1501,11 @@
       "review": "ideal_source_equivalent"
     },
     {
+      "path": "bus._pio_vsource_source_emf.v_declared",
+      "kind": "missing",
+      "review": "source_nominal_moves_with_emf_bus"
+    },
+    {
       "path": "bus._pio_vsource_source_emf_1",
       "kind": "extra",
       "review": "ideal_source_equivalent"
@@ -1583,6 +1643,11 @@
       "review": "ideal_source_equivalent"
     },
     {
+      "path": "bus._pio_vsource_source_emf.v_declared",
+      "kind": "missing",
+      "review": "source_nominal_moves_with_emf_bus"
+    },
+    {
       "path": "bus._pio_vsource_source_emf_1",
       "kind": "extra",
       "review": "ideal_source_equivalent"
@@ -1718,6 +1783,11 @@
       "path": "bus._pio_ideal_0",
       "kind": "extra",
       "review": "ideal_source_equivalent"
+    },
+    {
+      "path": "bus._pio_vsource_source_emf.v_declared",
+      "kind": "missing",
+      "review": "source_nominal_moves_with_emf_bus"
     },
     {
       "path": "bus._pio_vsource_source_emf_1",
@@ -1972,6 +2042,11 @@
       "path": "bus._pio_vsource__pio_ideal_2_emf",
       "kind": "extra",
       "review": "ideal_source_equivalent"
+    },
+    {
+      "path": "bus._pio_vsource_source_emf.v_declared",
+      "kind": "missing",
+      "review": "source_nominal_moves_with_emf_bus"
     },
     {
       "path": "bus._pio_vsource_source_emf_1",
@@ -2237,6 +2312,11 @@
       "review": "ideal_source_equivalent"
     },
     {
+      "path": "bus._pio_vsource_source_emf.v_declared",
+      "kind": "missing",
+      "review": "source_nominal_moves_with_emf_bus"
+    },
+    {
       "path": "bus._pio_vsource_source_emf_1",
       "kind": "extra",
       "review": "ideal_source_equivalent"
@@ -2347,6 +2427,11 @@
       "path": "bus._pio_vsource__pio_ideal_2_emf",
       "kind": "extra",
       "review": "ideal_source_equivalent"
+    },
+    {
+      "path": "bus._pio_vsource_source_emf.v_declared",
+      "kind": "missing",
+      "review": "source_nominal_moves_with_emf_bus"
     },
     {
       "path": "bus._pio_vsource_source_emf_1",
@@ -2466,6 +2551,11 @@
       "review": "ideal_source_equivalent"
     },
     {
+      "path": "bus._pio_vsource_source_emf.v_declared",
+      "kind": "missing",
+      "review": "source_nominal_moves_with_emf_bus"
+    },
+    {
       "path": "bus._pio_vsource_source_emf_1",
       "kind": "extra",
       "review": "ideal_source_equivalent"
@@ -2576,6 +2666,11 @@
       "path": "bus._pio_vsource__pio_ideal_2_emf",
       "kind": "extra",
       "review": "ideal_source_equivalent"
+    },
+    {
+      "path": "bus._pio_vsource_source_emf.v_declared",
+      "kind": "missing",
+      "review": "source_nominal_moves_with_emf_bus"
     },
     {
       "path": "bus._pio_vsource_source_emf_1",
@@ -2737,6 +2832,11 @@
       "review": "ideal_source_equivalent"
     },
     {
+      "path": "bus._pio_vsource_source_emf.v_declared",
+      "kind": "missing",
+      "review": "source_nominal_moves_with_emf_bus"
+    },
+    {
       "path": "bus._pio_vsource_source_emf_1",
       "kind": "extra",
       "review": "ideal_source_equivalent"
@@ -2847,6 +2947,11 @@
       "path": "bus._pio_vsource__pio_ideal_2_emf",
       "kind": "extra",
       "review": "ideal_source_equivalent"
+    },
+    {
+      "path": "bus._pio_vsource_source_emf.v_declared",
+      "kind": "missing",
+      "review": "source_nominal_moves_with_emf_bus"
     },
     {
       "path": "bus._pio_vsource_source_emf_1",
@@ -2974,6 +3079,11 @@
       "path": "bus._pio_vsource__pio_ideal_2_emf",
       "kind": "extra",
       "review": "ideal_source_equivalent"
+    },
+    {
+      "path": "bus._pio_vsource_source_emf.v_declared",
+      "kind": "missing",
+      "review": "source_nominal_moves_with_emf_bus"
     },
     {
       "path": "bus._pio_vsource_source_emf_1",

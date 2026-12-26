@@ -6,8 +6,8 @@
 # Convention
 # ──────────
 # A single system MVA base (s_base, VA) is chosen by the caller.
-# V_base at the source bus is the largest v_magnitude of the first voltage source
-# in id order (sources at zero volts last).
+# V_base at the source bus is the nominal voltage of the first voltage source in id
+# order (sources at zero volts last), not its set-point (src/network/source_nominal.jl).
 # Buses joined by copper (lines, switches, regulators, autotransformers) form a
 # galvanic zone and share one V_base. V_base changes only across an isolating
 # transformer, by the ratio of the per-conductor nominal voltages v_nom/k of its
@@ -173,7 +173,8 @@ function _compute_bases(
             z_base=z_base, i_base=i_base,
             y_base=y_base, v_dc_base=v_dc_base, z_dc_base=z_dc_base,
             i_dc_base=i_dc_base, s_dc_base=sb, scaling_policy=policy,
-            v_base_assumptions=Dict{String,Any}[])   # declared, not propagated
+            v_base_assumptions=Dict{String,Any}[],   # declared, not propagated
+            v_base_source=nothing)
 end
 
 _ac_power_base(bases, bus) = Float64(get(bases.s_base_bus, String(bus), bases.s_base))
@@ -257,7 +258,8 @@ function _compute_bases(
             scaling_policy=policy,
             # `transformer_ratios=false` marks bases taken from classic propagation.
             v_base_assumptions=transformer_ratios ? Dict{String,Any}[] :
-                classic.v_base_assumptions)
+                classic.v_base_assumptions,
+            v_base_source=transformer_ratios ? nothing : classic.v_base_source)
 end
 
 # Network-derived zone bases: resolve to the concrete zone-local policy, which
@@ -337,10 +339,10 @@ function _pu_scale_buses!(net, bases)
     v_base = bases.v_base
     voltage_fields = ("v_min", "v_max", "vpn_min", "vpn_max",
                       "vpp_min", "vpp_max", "vn_max",
-                      "vpos_min", "vpos_max", "vneg_max", "vzero_max")
+                      "vpos_min", "vpos_max", "vneg_max", "vzero_max", "v_declared")
     for (bid, bus) in get(net, "bus", Dict())
         vb = get(v_base, bid, 1.0)
-        # Scale each voltage bound by V_base. v_min/v_max (per-phase), vpn_*
+        # Scale each voltage bound and the declared nominal by V_base. v_min/v_max (per-phase), vpn_*
         # (per-phase) and vpp_* (per-pair) are vectors; vn_max and the sequence
         # bounds are scalars. The branch below handles both shapes generically.
         for f in voltage_fields

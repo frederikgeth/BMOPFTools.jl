@@ -350,10 +350,12 @@ compares the modes.
    **galvanic zones**. A regulator belongs here because its two bus records are
    bonded through a shared bushing, and its model uses the dimensionless
    `tap_ratio`, never a nameplate voltage pair.
-2. The zone containing the first voltage source takes that source's largest
-   phase voltage magnitude as its base. "First" is the first in the order
-   of the source ids, leaving out sources fixed at zero volts; a custom [`OpfScaling`](@ref) policy fixes the bases
-   explicitly.
+2. The zone containing the first voltage source takes that source's
+   [nominal voltage](@ref source-nominal-voltage) as its base, not its set-point
+   `v_magnitude`. "First" is the first in the order of the source ids, leaving
+   out sources fixed at zero volts. `opf_bases(ctx).v_base_source` records the
+   source, both voltages and where the nominal came from. A custom
+   [`OpfScaling`](@ref) policy fixes the bases explicitly.
 3. The base changes only across an **isolating** transformer, by the ratio of
    the per-conductor nominal voltages its two windings imply:
    $V_\text{base,to} = V_\text{base,fr}\cdot

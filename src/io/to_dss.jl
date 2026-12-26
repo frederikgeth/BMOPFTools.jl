@@ -90,6 +90,14 @@ function to_dss(net::Dict{String,Any};
         emitted["control_profile"], _ = _reverse_power_factor_sign(src["control_profile"])
     end
 
+    # The nominal of a source bus goes into `basekv` and `pu` of its Vsource.
+    nominals = _export_source_nominals(src)
+    if !isempty(nominals.buses)
+        emitted === src && (emitted = copy(src))
+        emitted["bus"] = Dict{String,Any}(id => id in nominals.buses ?
+            filter(field -> first(field) != "v_declared", bus) : bus for (id, bus) in src["bus"])
+    end
+
     io = IOBuffer()
     write_bmopf(emitted, io)
     json = String(take!(io))
@@ -99,7 +107,7 @@ function to_dss(net::Dict{String,Any};
     module_ = PowerIO.parse(IOBuffer(json); format="bmopf", name="network.bmopf.json")
     emission = PowerIO.emit(module_, "dss")
     dss_text = _restore_dss_export_fidelity(
-        _write_dss_normal_ratings(emission.text), src)
+        _write_dss_source_nominals(_write_dss_normal_ratings(emission.text), nominals.pairs), src)
     # `write_bmopf` writes this package's draft dialect, which PowerIO 0.12 reads
     # through its legacy-draft path and flags once with READ.BMOPF.SCHEMA_LEGACY.
     # Every export carries it by construction and it names no fidelity loss, so
@@ -190,6 +198,50 @@ function _materialize_inline_lines_for_export(net::Dict{String,Any})::Dict{Strin
         l["length"]   = 1.0
     end
     out
+end
+
+# The buses with a voltage source that declare a nominal, and the pairs
+# `(set-point, nominal)` of all source terminals. The nominal is the resolved one
+# (`source_nominal.jl`), declared or not: `basekv` is read back as declared, so any
+# other value would change the levels and bounds of the case.
+function _export_source_nominals(net)
+    buses, pairs = Set{String}(), Tuple{Float64,Float64}[]
+    for s in _source_nominals(net)
+        _declared_nominal(net, s.bus) === nothing || push!(buses, s.bus)
+        iszero(s.nominal) && continue
+        for v in abs.(Float64.(net["voltage_source"][s.source]["v_magnitude"]))
+            iszero(v) || push!(pairs, (v, s.nominal))
+        end
+    end
+    (; buses, pairs)
+end
+
+# PowerIO writes the set-point of a source as `basekv` with `pu=1`: one
+# three-phase `Vsource`, or one per terminal. Read back, that would declare the
+# set-point as the nominal. Write the nominal as `basekv` and the set-point as `pu`
+# of it. The writer may fold or rename the bus, so a `Vsource` is recognized by its
+# set-point; one that sources of different nominals share is left as it is.
+#
+# OpenDSS turns `mvasc3` and `mvasc1` into ohms with `basekv`^2, so they are scaled
+# with it. `z1` and `r1` are ohms. A `Vsource` that states its impedance in neither
+# way is left as it is: its ohms would change with `basekv`.
+function _write_dss_source_nominals(text, pairs)
+    all(((v, nominal),) -> v == nominal, pairs) && return text
+    pattern = r"^(New (?:Circuit|Vsource)\.\S+ phases=([13]) .*?)basekv=(\S+) pu=1(?=\s)(.*)$"mi
+    replace(text, pattern => function (line)
+        m = match(pattern, line)
+        per_phase = 1000 / (m[2] == "3" ? sqrt(3) : 1.0)
+        setpoint = parse(Float64, m[3]) * per_phase
+        nominals = unique(nominal for (v, nominal) in pairs if isapprox(v, setpoint))
+        length(nominals) == 1 && !isapprox(setpoint, only(nominals)) || return String(line)
+        occursin(r"\s(mvasc3|z1|r1)="i, m[4]) || return String(line)
+        nominal = only(nominals)
+        rest = replace(m[4], r"(?<=\s)(mvasc[13])=(\S+)"i => function (field)
+            name, value = split(field, '=')
+            "$name=$(parse(Float64, value) * (nominal / setpoint)^2)"
+        end)
+        "$(m[1])basekv=$(nominal / per_phase) pu=$(setpoint / nominal)$rest"
+    end)
 end
 
 # PowerIO 0.11.1 drops exponential parameters and writes multi-winding %R

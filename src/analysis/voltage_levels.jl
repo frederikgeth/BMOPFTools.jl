@@ -2,7 +2,9 @@
     voltage_level_analysis(net, findings) -> Dict{String,Any}
 
 Propagate nominal voltage through the network graph via BFS from each
-voltage source, assigning a voltage level to every bus. Transformers
+voltage source, assigning a voltage level to every bus. It starts from the
+nominal voltage of the source, not from the set-point `v_magnitude`; each entry
+of `source_nominals` states it and where it came from. Transformers
 are level-change edges; all other edges (lines, switches) must connect
 buses at the same level.
 
@@ -25,20 +27,12 @@ function voltage_level_analysis(net::Dict{String,Any},
     buses  = get(net, "bus", Dict())
     isempty(buses) && return result
 
-    # assigned_level: bus_id => nominal voltage in V (Float64)
-    assigned_level = Dict{String,Float64}()
-
     # --- Seed from voltage sources ---
-    for (id, vs) in get(net, "voltage_source", Dict())
-        bus = get(vs, "bus", nothing)
-        bus isa AbstractString || continue
-        vm  = get(vs, "v_magnitude", nothing)
-        vm === nothing && continue
-        vals = Float64.(vm)
-        isempty(vals) && continue
-        vnom = maximum(vals)   # take peak phase voltage as nominal
-        assigned_level[bus] = max(vnom, get(assigned_level, bus, vnom))
-    end
+    # From each source's nominal, not its set-point (`source_nominal.jl`).
+    # assigned_level: bus_id => nominal voltage in V (Float64)
+    source_nominals = _source_nominals(net)
+    assigned_level = _source_bus_nominals(source_nominals)
+    _check_source_nominals!(findings, net, source_nominals)
 
     # --- BFS propagation ---
     # Build adjacency: bus => Vector of (neighbor_bus, edge_type, edge_id, ratio)
@@ -124,6 +118,7 @@ function voltage_level_analysis(net::Dict{String,Any},
     end
 
     result["levels"]              = levels_out
+    result["source_nominals"]     = _source_nominal_record.(source_nominals)
     result["voltage_basis"]       = "phase_to_reference"
     result["voltage_basis_note"]  = "Nominal phase-to-reference magnitudes; balanced three-phase line-to-line values are √3 times these values."
     result["n_levels"]            = length(levels_out)
@@ -550,25 +545,30 @@ end
 """
     _assign_nominal_voltages(net) -> Dict{String,Float64}
 
-BFS from every voltage source to assign a phase-to-neutral nominal voltage (V)
-to every reachable bus. Transformer edges apply the v_nom_to/v_nom_from ratio.
+BFS from the nominal voltage of every source to assign a phase-to-neutral nominal
+voltage (V) to every reachable bus. Transformer edges apply the v_nom_to/v_nom_from ratio.
 Used by `diagnose_infeasibility` to derive per-unit voltage thresholds for buses
 that have no explicit v_min/v_max.
 """
-function _assign_nominal_voltages(net::Dict{String,Any})::Dict{String,Float64}
+_assign_nominal_voltages(net::Dict{String,Any})::Dict{String,Float64} =
+    _propagate_voltages(net, _source_bus_nominals(_source_nominals(net)))
+
+# As `_assign_nominal_voltages`, from the largest set-point magnitude of each
+# source. A solver start wants the operating point, and it must not depend on the
+# units of `net`, which the evidence for a nominal does.
+function _assign_setpoint_voltages(net::Dict{String,Any})::Dict{String,Float64}
     assigned = Dict{String,Float64}()
-
     for (_, vs) in get(net, "voltage_source", Dict())
-        bus = get(vs, "bus", nothing)
-        bus isa AbstractString || continue
-        vm = get(vs, "v_magnitude", nothing)
-        vm === nothing && continue
-        vals = Float64.(vm)
-        isempty(vals) && continue
-        vnom = maximum(vals)
-        assigned[bus] = max(vnom, get(assigned, bus, vnom))
+        bus, magnitudes = get(vs, "bus", nothing), get(vs, "v_magnitude", nothing)
+        bus isa AbstractString && magnitudes !== nothing && !isempty(magnitudes) || continue
+        v = maximum(Float64.(magnitudes))
+        assigned[bus] = max(v, get(assigned, bus, v))
     end
+    _propagate_voltages(net, assigned)
+end
 
+# Voltages of all buses reached from those in `assigned`, which is filled in.
+function _propagate_voltages(net, assigned)
     adjacency = _build_voltage_adjacency(net)
     queue = _level_seeds(assigned)
     while !isempty(queue)

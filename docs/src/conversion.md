@@ -231,6 +231,10 @@ BMOPF conventions:
   with a `control_profile` for its control law, for example a `power_factor`
   profile for a fixed-PF unit. [PV systems](@ref pvsystem-import) below states
   the sign, terminal and rating conventions, and what is not carried over.
+- **The source keeps its nominal voltage and its set-point** — `v_magnitude` is
+  `pu` times `basekv`, and `v_declared` on the bus of the source is `basekv`, per
+  conductor. Levels, bases and augmented bounds use the second
+  ([Set-point and nominal voltage](@ref source-nominal-voltage)).
 - **No slack price** — the imported `voltage_source` is left without a `cost`;
   the [augmentation pass](augmentation.md) supplies one (below).
 
@@ -1135,6 +1139,12 @@ written as OpenDSS numeric nodes `.1`, `.2`, `.3` and `.4`. The neutral `n` is a
 ordinary numbered node, not ground (`.0`); a grounded neutral reaches ground
 through its grounding element, for example `Reactor bus1=lv.4 bus2=lv.0`.
 Merged polyphase sources are re-expanded by the writer as needed.
+
+A `Vsource` gets its [nominal voltage](@ref source-nominal-voltage), declared or
+inferred, as `basekv` and the set-point as `pu` of it. `mvasc3` and `mvasc1` are
+given for that `basekv`, so the source impedance in ohms is the same. A source that
+shares its set-point with a source of another nominal gets the set-point as
+`basekv` with `pu=1`: the voltage is the same, and the nominal is not in the deck.
 
 ### Rating-preservation guard
 

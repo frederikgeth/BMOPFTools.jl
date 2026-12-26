@@ -11,6 +11,8 @@ function _srcz_lv_only()
     delete!(net, "transformer"); delete!(net["bus"], "mv")
     delete!(net["bus"]["lv0"], "perfectly_grounded_terminals")
     v = 400 / sqrt(3)
+    # The loads are rated 230 V, which would otherwise give U = √3 · 230 V.
+    net["bus"]["lv0"]["v_declared"] = v
     net["voltage_source"]["grid"] = Dict{String,Any}("bus" => "lv0",
         "terminal_map" => ["a", "b", "c", "n"], "v_magnitude" => [v, v, v, 0.0],
         "v_angle" => [0.0, -2π/3, 2π/3, 0.0])

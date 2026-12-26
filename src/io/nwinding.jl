@@ -40,7 +40,7 @@ Return the ordered winding list of an `n_winding` transformer as
 `(bus, terminal_map, v_nom, connection, r_winding)` named tuples. Reads only the
 `windings` field — never `bus_from`/`bus_to`.
 """
-function _nw_windings(xfmr::Dict{String,Any})
+function _nw_windings(xfmr::AbstractDict)
     raw = get(xfmr, "windings", nothing)
     raw isa AbstractVector || return NamedTuple[]
     out = NamedTuple[]
