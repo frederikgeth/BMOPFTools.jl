@@ -757,7 +757,7 @@ end
     # A second value of a level does not make it ambiguous; the nearest is used.
     snap(v, preset, custom) = BMOPFTools._snap_voltage(v,
         BMOPFTools._resolve_snap_levels(Dict("preset" => preset, "levels" => custom)), 0.10)
-    @test snap(11_200 / sqrt(3), "IEC_50Hz", [6350.85]) ≈ 11_000 / sqrt(3) rtol=1 / 6350   # 1 V
+    @test round(Int, snap(11_200 / sqrt(3), "IEC_50Hz", [6350.85])) == 6351   # 11 kV/√3
     @test snap(416 / sqrt(3), "IEC_50Hz", [230.94]) == 230.94
     @test snap(225.0, "IEC_50Hz", [230.94]) == 230.0
     # Custom levels alone, and a real neighbor among them.
