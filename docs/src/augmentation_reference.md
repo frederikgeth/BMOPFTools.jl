@@ -143,7 +143,7 @@ gets that value duplicated to the per-conductor `[phase, neutral]` form (rule
 Imported cases frequently carry LV transformers rated 240 or 250 V, so the
 derived `v_nom` is non-standard and the bounds would be referenced to it. When
 enabled, `augment_case` first snaps each bus's `v_nom` to the nearest
-standardized level (IEC 60038 / ANSI C84.1) and writes the result as
+standard level of the chosen preset and writes the result as
 `v_declared`, so the pass 1 bounds reference the standard voltage (e.g. 230 V).
 
 Configured in the TOML `config` (off by default, so behavior is unchanged unless
@@ -157,12 +157,54 @@ tolerance = 0.10        # snap only if |v_nom / std − 1| ≤ tolerance
 levels    = []          # extra phase-to-neutral volts, merged with the preset
 ```
 
+| Preset | Levels |
+|---|---|
+| `IEC_50Hz` | 230 and 400 V phase-to-neutral; 3, 3.3, 6, 6.6, 10, 11, 20, 22, 30, 33, 35, 66, 132, 220, 275 and 400 kV line-to-line |
+| `ANSI_60Hz` | 120 and 277 V phase-to-neutral; 12.47, 13.2, 24.9 and 34.5 kV line-to-line |
+
+The lists are common practice; they have not been checked against the tables of
+IEC 60038 or ANSI C84.1, and they are not complete. In particular, `ANSI_60Hz`
+lacks 12, 13.8 and 22.9 kV, which snap to 12.47, 13.2 and 24.9 kV, and 127 and
+254 V, which snap to 120 and 277 V: add the missing level through `levels`.
+
 A value outside every tolerance band is left unchanged, so genuinely
-non-standard buses (e.g. a real 277 V LV) are preserved. Levels are
+non-standard buses (e.g. a real 277 V LV with `IEC_50Hz`) are preserved. A value inside the
+band of a single level snaps to it, also when the network really is at an
+unlisted voltage: 19.05 kV line-to-line (an 11 kV phase-to-neutral source)
+becomes 20 kV. Check the `v_declared` entries of the manifest.
+
+A value that two levels could explain is not snapped. The derived nominal can
+come from a source setpoint a few percent off the nominal voltage, so a level is
+taken only when every other level is
+
+- more than 7 % away, and
+- at least twice as far as the nearest one, or outside the tolerance.
+
+A value at a level (within 0.02 %) is always that level. Levels less than 1 %
+apart, such as 230 V and a custom 230.94 V, count as one, and the nearest value
+is used. For example:
+
+| Line-to-line voltage | Result with `IEC_50Hz` |
+|---|---|
+| 10.2 kV | 10 kV |
+| 10.5 kV | not snapped: 10 or 11 kV |
+| 33 kV | 33 kV |
+| 34.65 kV (33 kV at 1.05 pu) | not snapped: 33 or 35 kV |
+
+!!! warning "33 and 35 kV"
+    The two levels are 5.7 % apart. Almost every value between 32.6 and 35.3 kV
+    is therefore left alone and reported. A larger setpoint offset still
+    misleads the snap without a Finding: a 33 kV source at 1.08 pu becomes
+    35 kV, and a 10 kV source at 1.08 pu becomes 11 kV. Declare the voltage in
+    such cases.
+
+`I.PROV.VOLTAGE_SNAP_AMBIGUOUS` in the manifest's `edit_findings` lists the
+buses left alone for this reason; set `v_declared` on them. Levels are
 phase-to-neutral (per-conductor) volts, the same basis as `v_nom`; custom
 `levels` follow the same convention (line-to-line ÷ √3). A bus that already
 carries an explicit `v_declared` is never re-snapped. Each snap is recorded in
-the manifest as a `v_declared` entry with rule `IEC60038_snap`.
+the manifest as a `v_declared` entry with rule `IEC60038_snap`; the
+rule has this name for every preset.
 
 ### Pass 1 — Voltage bounds
 
