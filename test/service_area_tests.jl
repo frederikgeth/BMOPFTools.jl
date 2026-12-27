@@ -1,7 +1,8 @@
 # Buses without equipment, dead-end branches, areas and transformer sides
 # (src/analysis/service_areas.jl). Every expected set is read off the drawing
 # of a hand-built network.
-using Test, BMOPFTools, Random
+using Test, BMOPFTools, JSON3, Random
+using BMOPFTools: render_markdown
 
 module ServiceAreaFixtures
 using BMOPFTools
@@ -383,6 +384,108 @@ const SAF = ServiceAreaFixtures
         delete!(net["line"]["line:j-x"], "length")
         dead = SAF.analysis(net)["dead_end_branches"]
         @test (dead["line_length_m"], dead["n_lines_without_length"]) == (160.0, 1)
+    end
+end
+
+@testset "Findings on customer-free branches" begin
+    raised(net) = Dict(f.code => f for f in analyze(net).findings
+        if f.code in ("W.CONN.DANGLING", "W.CONN.DANGLING_EARTHED", "I.CONN.DEAD_END_BRANCHES"))
+    # j feeds a load at h and one more branch.
+    function base(; kw...)
+        net = SAF.case(; kw...); SAF.source!(net, "mv"); SAF.transformer!(net, "T1", "mv", "bb")
+        SAF.line!(net, "bb", "j", 100); SAF.line!(net, "j", "h", 100); SAF.load!(net, "h")
+        net
+    end
+    @test isempty(raised(base()))
+
+    @testset "an earthed empty end" begin
+        net = base(); SAF.line!(net, "j", "x", 50); SAF.earth!(net, "x")
+        found = raised(net)
+        @test collect(keys(found)) == ["W.CONN.DANGLING_EARTHED"]
+        @test found["W.CONN.DANGLING_EARTHED"].severity == BMOPFTools.WARNING
+        @test found["W.CONN.DANGLING_EARTHED"].detail["buses"] == ["x"]
+        # Without the earth the bus belongs to the existing Finding.
+        delete!(net["shunt"], "shunt:x")
+        @test collect(keys(raised(net))) == ["W.CONN.DANGLING"]
+        # With a customer it belongs to neither.
+        SAF.earth!(net, "x"); SAF.load!(net, "x")
+        @test isempty(raised(net))
+    end
+
+    @testset "an empty two-line chain" begin
+        for earthed in (true, false)
+            net = base(); SAF.line!(net, "j", "c1", 30); SAF.line!(net, "c1", "c2", 40)
+            earthed && SAF.earth!(net, "c2")
+            found = raised(net)
+            @test Set(keys(found)) == Set([earthed ? "W.CONN.DANGLING_EARTHED" : "W.CONN.DANGLING",
+                                          "I.CONN.DEAD_END_BRANCHES"])
+            f = found["I.CONN.DEAD_END_BRANCHES"]
+            @test f.severity == BMOPFTools.INFO
+            @test (f.detail["n_branches"], f.detail["n_buses"], f.detail["line_length_m"]) == (1, 2, 70.0)
+            @test f.detail["share_of_buses"] == 2 / 6
+            @test f.detail["share_of_line_length"] == 70 / 270
+            @test f.detail["n_neutral_earths"] == earthed
+            branch = only(f.detail["largest_branches"])
+            @test (branch["buses"], branch["attached_to"], branch["buses_truncated"]) == (["c1", "c2"], ["j"], false)
+        end
+    end
+
+    @testset "a reactor or a capacitor-like shunt at the end" begin
+        for b in (-1e-3, 1e-3)
+            net = base(); SAF.line!(net, "j", "c1", 30); SAF.line!(net, "c1", "r", 40)
+            SAF.shunt!(net, "r", copy(SAF.PHASES); B_1_1=b, B_2_2=b, B_3_3=b)
+            @test isempty(raised(net))
+            # Also beside a neutral earth.
+            SAF.shunt!(net, "r", ["4"]; id="earth", G_1_1=0.1, B_1_1=0.0)
+            @test isempty(raised(net))
+        end
+        # A neutral reactor is equipment as well.
+        net = base(); SAF.line!(net, "j", "x", 50); SAF.shunt!(net, "x", ["4"]; G_1_1=0.0, B_1_1=-0.1)
+        @test isempty(raised(net))
+    end
+
+    @testset "three wires" begin
+        net = base(; n_wires=3); SAF.line!(net, "j", "c1", 30); SAF.line!(net, "c1", "c2", 40)
+        @test Set(keys(raised(net))) == Set(["W.CONN.DANGLING", "I.CONN.DEAD_END_BRANCHES"])
+        # A shunt to earth on a phase is not a neutral earth.
+        SAF.shunt!(net, "c2", ["1"]; G_1_1=0.1)
+        @test isempty(raised(net))
+    end
+
+    @testset "earths that belong where they are" begin
+        # The electrode at the end of a neutral conductor.
+        net = base(); SAF.bus!(net, "rod"; terminals=["4"]); SAF.earth!(net, "rod")
+        SAF.line!(net, "h", "rod", 3; map=["4"])
+        @test isempty(raised(net))
+        # The earthed star point of an unloaded transformer.
+        net = base(); SAF.transformer!(net, "T2", "mv", "l2"); SAF.earth!(net, "l2")
+        @test isempty(raised(net))
+    end
+
+    @testset "bounded evidence" begin
+        net = base()
+        for k in 1:12, j in 1:(k == 1 ? 12 : 2)
+            SAF.line!(net, j == 1 ? "j" : "e$k.$(j-1)", "e$k.$j", 1)
+        end
+        report = analyze(net)
+        f = only(f for f in report.findings if f.code == "I.CONN.DEAD_END_BRANCHES")
+        @test (f.detail["n_branches"], f.detail["n_buses"]) == (12, 34)
+        @test length(f.detail["largest_branches"]) == f.detail["largest_branches_limit"] == 10
+        first_branch = first(f.detail["largest_branches"])
+        @test (first_branch["n_buses"], length(first_branch["buses"]), first_branch["buses_truncated"]) == (12, 10, true)
+        # The result keeps the whole branch.
+        @test length(first(report.results[:service_areas]["dead_end_branches"]["branches"])["buses"]) == 12
+        # The summary line of both reports, and the JSON report.
+        # 38 buses. Once the ends are gone, j keeps two neighbors, bb and h.
+        expected = "35 (92.1 %): 34 dead ends, 1 pass-through buses, 0 junctions"
+        @test occursin("Buses without equipment: $expected", sprint(io -> render(report, io)))
+        @test occursin("| Buses without equipment | $expected |", sprint(io -> render_markdown(report, io)))
+        mktempdir() do dir
+            path = joinpath(dir, "report.json"); render(report, path)
+            json = JSON3.read(read(path, String))
+            @test json.results.service_areas.equipment_free_buses.n == 35
+            @test any(x -> x.code == "I.CONN.DEAD_END_BRANCHES" && x.detail.n_buses == 34, json.findings)
+        end
     end
 end
 

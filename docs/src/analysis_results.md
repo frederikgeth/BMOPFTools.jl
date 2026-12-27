@@ -140,6 +140,7 @@ clock zero. Use `transformer_phase_relation` for a directed winding pair or pass
 | `degree_min`, `degree_max`, `degree_mean`, `degree_median` | Number | Bus degree statistics |
 | `degree_1_buses`, `degree_2_buses`, `n_degree_1`, `n_degree_2` | Vector, Int | End buses and pass-through buses |
 | `dangling_buses` | Vector | Degree-1 buses with no load, generator, shunt, capacitor, IBR, source or transformer-bank leg (`W.CONN.DANGLING`) |
+| `dangling_earthed_buses` | Vector | Line ends that hold nothing but a neutral earth (`W.CONN.DANGLING_EARTHED`) |
 | `open_switch_isolated_buses` | Vector | Open-switch endpoints with no closed path to a source |
 | `source_buses` | Vector | Conditional on a voltage source: buses that hold one |
 | `tree_depth_max`, `longest_path_buses`, `longest_path_vertices` | Int, Vector | Conditional on a voltage source: hop depth from the sources, and the longest walk ([DC links](#Transformer-banks-and-DC-links)) |
@@ -340,7 +341,7 @@ are equipment.
 |---|---|---|
 | `n_buses` | Int | Number of AC buses |
 | `equipment_free_buses` | Dict | `n`, `share_of_buses` (a fraction), the split `n_dead_end`, `n_pass_through`, `n_junction`, and the bus ids `pass_through` and `junction` |
-| `dead_end_branches` | Dict | `n_branches`, `n_buses`, `share_of_buses`, `line_length_m`, `share_of_line_length` (of the lines with a declared length), `n_lines_without_length`, and `branches`, the largest first |
+| `dead_end_branches` | Dict | `n_branches`, `n_buses`, `share_of_buses`, `line_length_m`, `share_of_line_length` (of the lines with a declared length), `n_lines_without_length`, and `branches`, the largest first (`I.CONN.DEAD_END_BRANCHES`) |
 | `line_length_m`, `n_lines_without_length` | Number | Declared length of all lines, and the number of lines without one |
 | `areas` | Vector | One record per area ([below](#Areas-and-transformer-sides)) |
 | `transformers` | Vector | One record per transformer ([below](#Areas-and-transformer-sides)) |
