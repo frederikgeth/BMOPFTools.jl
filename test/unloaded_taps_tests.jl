@@ -4,7 +4,7 @@
 # Expected sets are read off the network. Voltages follow from the turns ratio of
 # an unloaded unit, V_to = V_from/(N0·tap), which is exact without a load.
 
-using Test, BMOPFTools, JuMP, Ipopt
+using Test, BMOPFTools, JuMP, Ipopt, JSON3
 
 # Well above SOLVER_TIGHT's 1e-11 and far below the effect of a 1 % tap step.
 const _UT_SOLVED_RTOL = 1e-6
@@ -345,6 +345,148 @@ end
         @test _ut_skipped(ring) == ["T2"]
         ring["line"]["b"]["i_max"] = [1.51 * amps, 1.51 * amps]
         @test isempty(_ut_skipped(ring))
+    end
+
+    @testset "each unit and each coil has its own rating" begin
+        # Nearly all of the power S = B·V² is on phase 1, so one unit of a bank, or one of the
+        # three coils of a delta-wye unit, carries it. With a range that reaches down to
+        # S·0.988², a rating of 0.985·S per coil is met by the free tap only.
+        S = 11.4e3; volts = 11000.0; wires = ["1", "2", "3", "n"]
+        function net3(kind, rating)
+            net = _ut_net()
+            for b in ("src", "b1", "b2"); net["bus"][b]["terminal_names"] = wires; end
+            merge!(net["voltage_source"]["vs"], Dict{String,Any}("terminal_map" => wires[1:3],
+                "v_magnitude" => fill(volts, 3), "v_angle" => [0.0, -2pi/3, 2pi/3], "cost" => fill(1.0, 3)))
+            # Behind the units: b1, the shunt on its phase 1, and nothing else.
+            delete!(net["line"], "b"); delete!(net["bus"], "b2")
+            # 20 W per phase give each free tap a best value, so that the solver does not
+            # stall; the margins of 1 % and 1.5 % of S are larger.
+            net["shunt"] = Dict{String,Any}("s$k" => Dict{String,Any}("bus" => "b1", "terminal_map" => ["$k"],
+                "G_1_1" => 20 / volts^2, "B_1_1" => (k == 1 ? S / volts^2 : 0.0)) for k in 1:3)
+            units = net["transformer"]["single_phase"]; t = pop!(units, "T2")
+            foreach(k -> delete!(units["T1"], k), ("tap_min", "tap_max"))
+            foreach(k -> delete!(t, k), ("tap", "tap_min", "tap_max"))
+            merge!(t, Dict{String,Any}("v_nom_to" => volts, "r_series_from" => 0.01, "x_series_from" => 0.04))
+            if kind == "delta_wye"            # raises the voltage by 1/tap
+                net["transformer"]["delta_wye"] = Dict{String,Any}("R1" => merge(t, Dict{String,Any}(
+                    "v_nom_from" => sqrt(3) * volts, "v_nom_to" => sqrt(3) * volts,
+                    "terminal_map_from" => wires[1:3], "terminal_map_to" => wires, "s_rating" => 3 * rating,
+                    "tap" => 1.0, "tap_min" => 1.0, "tap_max" => 1 / 0.988)))
+            else
+                net["transformer"][kind] = Dict{String,Any}("R$k" => merge(t, Dict{String,Any}(
+                    "terminal_map_from" => ["$k", "n"], "terminal_map_to" => ["$k", "n"], "s_rating" => rating,
+                    "tap_ratio" => 1.0, "tap_ratio_min" => 0.988, "tap_ratio_max" => 1.0, "regulator_type" => "B"))
+                    for k in 1:3)
+            end
+            net
+        end
+        solves(n) = solve_opf(n; optimizer=Ipopt.Optimizer)["termination_status"] in SOLVED_STATUSES
+        function held(net, kind)
+            out = deepcopy(net); keys_of = BMOPFTools._tap_keys(kind)
+            for t in values(out["transformer"][kind]), k in keys_of; t[k] = 1.0; end
+            out
+        end
+        for kind in ("single_phase_autotransformer", "delta_wye"), share in (0.985, 1.01)
+            @testset "$kind at $share" begin
+                net = net3(kind, share * S); ids = sort!(collect(keys(net["transformer"][kind])))
+                @test solves(net)
+                # The pass holds the tap exactly where the solve of the held case succeeds.
+                can_hold = solves(held(net, kind))
+                @test can_hold == (share > 1)
+                @test _ut_skipped(net) == (can_hold ? String[] : ids)
+                @test solves(first(_ut_fix(net)))
+                # The Finding names the units in both cases, and gives the limit.
+                found = [f for f in analyze(net).findings if f.code == _UT_CODE]
+                @test sort!([f.component_id for f in found]) == ids
+                @test all(f -> (f.detail["limit_at_held_tap"] === nothing) == can_hold, found)
+                @test all(f -> occursin("infeasible", f.message) == !can_hold, found)
+            end
+        end
+        # The two halves of a center-tapped winding share its rating, and a coil between
+        # two phases feeds a load to earth at √3 times the voltage of that load.
+        path(name) = joinpath(@__DIR__, "data", "profiler_systems", name)
+        for (file, sub, tm, share) in (("na_mgn_split_phase.json", "center_tap", ["b", "n"], 2.0),
+                                       ("na_high_leg_open_delta.json", "single_phase", ["c", "n"], sqrt(3)))
+            for (margin, skipped) in ((0.99, true), (1.01, false))
+                net = parse_bmopf(path(file)); empty!(net["load"])
+                for units in values(net["transformer"]), t in values(units); t["s_rating"] = 1e6; end
+                net["shunt"]["s"] = Dict{String,Any}("bus" => "svc", "terminal_map" => tm,
+                    "G_1_1" => 1.0, "G_1_2" => -1.0, "G_2_1" => -1.0, "G_2_2" => 1.0)
+                (id, t) = only(net["transformer"][sub])
+                merge!(t, Dict{String,Any}("tap" => 1.0, "tap_min" => 0.9999, "tap_max" => 1.0001))
+                va = 120.0^2 * (sub == "center_tap" ? 1 : 3)
+                t["s_rating"] = margin * share * va
+                @test (id in _ut_skipped(net)) == skipped
+            end
+        end
+    end
+
+    @testset "windings of an n-winding unit" begin
+        # T3 with three windings hangs behind T2: its second winding feeds the shunt.
+        # 28.8 kVA at 240 V is 120 A there.
+        function windings(; kw...)
+            net = _ut_shunted(["1"]; bus="c1", B_1_1=0.5)
+            net["bus"]["c1"] = deepcopy(net["bus"]["b1"]); net["bus"]["d1"] = deepcopy(net["bus"]["b1"])
+            merge!(_ut_unit(net), Dict{String,Any}("tap_min" => 0.999, "tap_max" => 1.001))
+            net["transformer"]["n_winding"] = Dict{String,Any}("T3" => Dict{String,Any}(
+                "windings" => [Dict{String,Any}("bus" => b, "terminal_map" => ["1", "n"], "v_nom" => 240.0,
+                    "configuration" => "WYE", "r_winding" => 0.001) for b in ("b2", "c1", "d1")],
+                "x_sc" => Dict{String,Any}("1_2" => 0.001, "1_3" => 0.001, "2_3" => 0.001), "s_rating" => 100e3))
+            for (k, fields) in kw
+                merge!(net["transformer"]["n_winding"]["T3"]["windings"][parse(Int, string(k)[2:end])], fields)
+            end
+            net
+        end
+        limit(key, x) = Dict{String,Any}(key => x)
+        @test isempty(_ut_skipped(windings()))
+        for (net, skipped) in ((windings(w1=limit("i_max", 119.0)), true), (windings(w1=limit("i_max", 121.0)), false),
+                               (windings(w2=limit("i_max", 119)), true), (windings(w2=limit("s_max", 28700)), true),
+                               (windings(w2=limit("s_max", 28900)), false),
+                               # The third winding carries nothing.
+                               (windings(w3=limit("i_max", 1.0)), false), (windings(w3=limit("s_max", 1.0)), false))
+            @test _ut_skipped(net) == (skipped ? ["T2"] : String[])
+        end
+    end
+
+    @testset "integers from a JSON file" begin
+        # JSON keeps 20000 an integer. Each value that the checks read is one here, and
+        # the answers are those for the same values as floating-point numbers.
+        integers(x) = x isa AbstractDict ? Dict{String,Any}(string(k) => integers(v) for (k, v) in x) :
+            x isa AbstractVector ? Any[integers(v) for v in x] : x isa Float64 && isinteger(x) ? Int(x) : x
+        function read_back(net)
+            mktempdir() do dir
+                path = joinpath(dir, "case.json"); write(path, JSON3.write(integers(net))); parse_bmopf(path)
+            end
+        end
+        amps(net) = (net["line"]["b"]["i_max"] = [1.0, 1.0]; net)
+        volt_amps(net) = (net["line"]["b"]["s_max"] = [11000.0, 11000.0]; net)
+        regulator(net) = net["transformer"]["single_phase_autotransformer"]["T2"]
+        cable() = _ut_cable(1; volts=11000.0, regulator=true)
+        # A tap range of whole numbers, and the other fields as they come.
+        small = _ut_shunted(["1"]; B_1_1=0.5)
+        merge!(_ut_unit(small), Dict{String,Any}("tap_min" => 0.999, "tap_max" => 1.001, "s_rating" => 20e3))
+        winding_from = cable(); regulator(winding_from)["i_max_from"] = [1.0]
+        winding_to = cable(); regulator(winding_to)["i_max_to"] = [1.0]
+        whole_range = _ut_net(); merge!(_ut_unit(whole_range), Dict{String,Any}("tap" => 1.0, "tap_min" => 1.0, "tap_max" => 2.0))
+        voltage = _ut_net(tap2=0.9); voltage["bus"]["b2"]["vpn_max"] = [250.0]
+        # A loaded unit with a fixed tap and an overload behind it is no reason to stop.
+        loaded = _ut_net(); foreach(k -> delete!(_ut_unit(loaded, "T1"), k), ("tap_min", "tap_max"))
+        loaded["shunt"] = Dict{String,Any}("s" => Dict{String,Any}("bus" => "a2", "terminal_map" => ["1"],
+            "G_1_1" => 0.0, "B_1_1" => 1.0))
+        cases = ((small, ["T2"]), (amps(cable()), ["T2"]), (volt_amps(cable()), ["T2"]), (winding_from, ["T2"]),
+                 (winding_to, ["T2"]), (whole_range, String[]), (voltage, ["T2"]), (loaded, String[]))
+        for (net, skipped) in cases
+            back = read_back(net)
+            @test _ut_skipped(net) == _ut_skipped(back) == skipped
+            @test [e.note for e in last(_ut_fix(back))] == [e.note for e in last(_ut_fix(net))]
+            @test _ut_named(back) == ["T2"] == [f.component_id for f in analyze(back).findings if f.code == _UT_CODE]
+        end
+        @test _ut_unit(read_back(small))["s_rating"] isa Integer
+        # The case of the review: an imported wye-delta unit whose rating is an integer.
+        net = from_dss(joinpath(@__DIR__, "data", "pf_comparison", "pf_yd_xfmr.dss")); empty!(net["load"])
+        t = net["transformer"]["wye_delta"]["t1"]
+        merge!(t, Dict{String,Any}("tap_min" => 0.9, "tap_max" => 1.1, "s_rating" => round(Int, t["s_rating"])))
+        @test _ut_named(net) == ["t1"] || _ut_skipped(net) == ["t1"]
     end
 
     @testset "a bank of single-phase units" begin

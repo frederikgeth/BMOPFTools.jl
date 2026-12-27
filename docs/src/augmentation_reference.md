@@ -145,7 +145,7 @@ order of subtype and id.
   | 50 kVA unit, 5 km of low-voltage cable | 1 | 0.001 W |
   | 50 kVA unit, 1 % magnetizing current | 1 | 0.02 W |
   | 50 kVA unit, 100 W core | 1 | 17 W |
-  | 50 kVA unit, 1.2 kW conductance, just below the threshold | 1 | 212 W |
+  | 50 kVA unit, 1.225 kW conductance, just below the threshold | 1 | 212 W |
   | the same | 0.9 | 499 W |
   | 5 MVA type B regulator, 120 kW conductance (0.96 % of the rating) | 1 | 22.7 kW |
   | the same | 1.1 | 47.8 kW |
@@ -158,13 +158,24 @@ order of subtype and id.
   pass treats at its held tap, and any other free tap at nominal, because the solve
   chooses it. The unit keeps its range where a magnitude limit downstream, up to
   the next free tap, does not hold at that voltage or cannot be compared. It also
-  keeps its range where the no-load power exceeds the rating of the unit or of a
-  transformer behind it, or may exceed the `i_max` or `s_max` of a line, a switch or a
-  transformer winding there. That comparison takes all power behind the branch as if
-  one conductor carried it, so it can skip a three-phase branch that would hold. This is a no-load estimate, not a power
-  flow: voltage drops and rises along lines are left out, so a limit close to the
-  estimate can still be violated. A 4 % drop on a loaded feeder upstream, for
-  example, can make a held case infeasible that solves with the tap free.
+  keeps its range where the no-load power may exceed the rating of the unit or of a
+  transformer behind it, or the `i_max` or `s_max` of a line, a switch or a
+  transformer winding there. The Finding gives the limit as `limit_at_held_tap`.
+- **One conductor carries it all.** The estimate does not know how the phases share
+  the power. The comparison with ratings and current limits therefore takes one
+  conductor, and one coil of each unit, to carry everything behind it. That is exact
+  when a single phase draws it. Otherwise the pass can skip a unit that would hold: a
+  balanced three-phase load is overstated by a factor of 3, a two-phase one by up to
+  2, and a delta-connected capacitor bank by √3. A coil between two phases adds a
+  factor of up to √3. With a range of 0.9 to 1.1 the size rule already limits the
+  no-load power to 2.5 % of the rating, so for ratings this matters only in a narrow
+  range.
+- **What the estimate cannot see.** It is a no-load estimate, not a power flow.
+  Voltage drops and rises along lines and in the leakage of transformers are left
+  out, so a limit close to the estimate can still be violated. Nothing upstream of
+  the unit is checked. A 4 % voltage drop on a loaded feeder upstream, or a current,
+  power or rating limit there that is nearly reached, can make a held case
+  infeasible that solves with the tap free.
 - **Order.** The pass sees only the limits that are in the case. `augment_case`
   adds voltage limits, and it normally runs after `fix_case`; a tap held before
   that can violate them, which makes the case infeasible. Where the limits come
@@ -172,8 +183,9 @@ order of subtype and id.
   `fix_case` with it again after `augment_case`. Nothing reports a held tap that
   later limits rule out.
 - **Banks.** The units of a bank of single-phase units or regulators are held together, and only
-  at equal taps: different taps can drive a current around a closed bank. The bank
-  is judged against the sum of its ratings.
+  at equal taps: different taps can drive a current around a closed bank. The size
+  rule uses the sum of their ratings, the check of limits the rating of each unit.
+  Each unit has a Finding and a manifest entry of its own.
 - **A missing tap** is held at 1, as the OPF reads it, or at the nearest value in
   the range; the manifest entry says that none was declared.
 - **Loads of zero power.** `analyze` counts them as loads. Pass 3 removes them

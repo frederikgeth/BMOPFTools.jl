@@ -160,9 +160,10 @@ of the tap. Voltage drops and rises along lines are left out.
 - `rating`: the rating of the unit, or the sum of its bank, in VA;
 - `limit`: a voltage limit downstream that may not hold at `held`, or a rating or
   current limit of the unit or of a branch downstream that the no-load power may
-  exceed, or `nothing`. Limits behind a further free tap belong to that unit. A
-  current is the power behind the branch over the voltage per phase, as if one
-  conductor carried all of it, so it errs on the high side.
+  exceed, or `nothing`. Limits behind a further free tap belong to that unit. The
+  estimate does not know the phases, so one conductor, and one coil of each unit of
+  a bank, is taken to carry all of the power behind it. That errs on the high side,
+  by up to the number of phases.
 
 Linear in the size of the network.
 """
@@ -310,7 +311,7 @@ function _unloaded_free_taps(net::Dict{String,Any})
     overloads = Dict{Int,String}()
     note!(v, text) = (overloads[v] = min(get(overloads, v, text), text))
     behind_node(v) = within(totals.va, (top[v],))
-    phase_volts(bus, v) = get(level_of, bus, NaN) * factor[v][1]
+    phase_volts(bus, v=ix.node_of[bus]) = get(level_of, bus, NaN) * factor[v][1]
     function check_current!(v, what, limits, s, volts)
         (iszero(s) || isempty(limits)) && return
         amps = s / volts
@@ -336,18 +337,50 @@ function _unloaded_free_taps(net::Dict{String,Any})
             note!(far, "$kind '$id' has an apparent-power limit that the no-load power behind it, " *
                        "$(_fmt_va(s)), may exceed")
     end
+    # Coils that share the rating of a unit, as in the OPF, and how much more than the
+    # power behind it one of them can carry. A coil between two phases can feed the
+    # current of one phase to earth, at √3 times the voltage of that phase.
+    between_phases(tm, bus) = length(tm) == 2 &&
+        !any(x -> _is_return(x, get(buses, bus, Dict{String,Any}())), tm) ? sqrt(3.0) : 1.0
+    function coil_use(key, t)
+        subtype = key[1]
+        subtype in ("wye_delta", "delta_wye") && return (3, 1.0)
+        subtype == "center_tap" && return (2, 1.0)       # each half winding has half the rating
+        subtype == "open_delta_regulator" && return (1, sqrt(3.0))
+        subtype in ("single_phase", "single_phase_autotransformer") || return (1, 1.0)
+        maps = [(_terminal_list(get(t, m, nothing)), get(t, b, "")) for (m, b) in
+                (("terminal_map_from", "bus_from"), ("terminal_map_to", "bus_to"))]
+        coils = subtype == "single_phase" ? minimum(length(_xfmr_winding_pairs(tm, neutrals)) for (tm, _) in maps) : 1
+        (max(coils, 1), maximum(between_phases(tm, b) for (tm, b) in maps))
+    end
     for (v, keys_here) in members
         s = behind_node(v)
         iszero(s) && continue
-        ratings = [get(record(key), "s_rating", nothing) for key in keys_here]
-        all(r -> r isa Real && isfinite(r) && r > 0, ratings) && _is_above(s, sum(ratings)) &&
-            note!(v, "the no-load power behind transformer '$(first(keys_here)[2])', $(_fmt_va(s)), exceeds its " *
-                     "rating of $(_fmt_va(sum(ratings)))")
-        for key in keys_here, (side, field) in (("from", "i_max_from"), ("to", "i_max_to"))
-            haskey(record(key), field) || continue
-            for (name, bus, _) in ix.units[key][2]
-                name == side && check_current!(v, "transformer '$(key[2])'", listed_limits(record(key)[field]), s,
-                                               phase_volts(bus, v))
+        for key in keys_here
+            t = record(key); what = "transformer '$(key[2])'"
+            rating = get(t, "s_rating", nothing)
+            if rating isa Real && isfinite(rating) && rating > 0
+                coils, factor_ll = coil_use(key, t)
+                _is_above(factor_ll * s, rating / coils) &&
+                    note!(v, "the no-load power behind $what, $(_fmt_va(s)), may exceed its rating of " *
+                             "$(_fmt_va(Float64(rating)))" * (coils == 1 ? "" : ", which its $coils coils share"))
+            end
+            for (side, field) in (("from", "i_max_from"), ("to", "i_max_to")), (name, bus, _) in ix.units[key][2]
+                name == side && haskey(t, field) &&
+                    check_current!(v, what, listed_limits(t[field]), s, phase_volts(bus))
+            end
+            key[1] in WINDING_LIST_SUBTYPES || continue
+            for (k, w) in enumerate(_nw_windings(t))
+                haskey(ix.node_of, w.bus) || continue
+                b = ix.node_of[w.bus]
+                # A winding away from the supply carries what is behind its own bus.
+                here = ix.parent[b] == v && top[b] == b ? within(totals.va, (b,)) : s
+                winding = "winding $k of $what"
+                w.i_max === nothing || check_current!(v, winding, Any[w.i_max], here, phase_volts(w.bus))
+                n_coils = max(1, length(first(_nw_phase_terminals(w.terminal_map))))
+                w.s_max !== nothing && !iszero(here) &&
+                    _is_above(between_phases(w.terminal_map, w.bus) * here, w.s_max / n_coils) &&
+                    note!(v, "the no-load power behind $winding, $(_fmt_va(here)), may exceed its rating of $(_fmt_va(w.s_max))")
             end
         end
     end

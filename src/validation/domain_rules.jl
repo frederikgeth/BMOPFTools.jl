@@ -1547,7 +1547,9 @@ function _check_unloaded_free_taps(net, findings, n_checks)
             "generator or IBR is downstream. The tap changes the no-load power there by an " *
             "estimated $(_fmt_va(u.tap_dependent_va)), so two solutions can differ in it and in " *
             "the voltages downstream without meaning. " *
-            "Fix the tap, or leave this part out of a comparison of solutions.",
+            (u.limit === nothing ? "Fix the tap, or leave this part out of a comparison of solutions." :
+             "Leave this part out of a comparison of solutions. Fixing the tap at " *
+             "$(join(u.held, ", ")) may make the case infeasible: $(u.limit)."),
             Dict{String,Any}("subtype" => u.subtype, "sides" => u.sides, "buses" => u.buses,
                 "taps" => [Dict{String,Any}("regulator" => x.regulator, "min" => x.lo,
                                             "max" => x.hi, "stored" => x.stored, "declared" => x.declared) for x in u.taps],
@@ -1557,7 +1559,7 @@ function _check_unloaded_free_taps(net, findings, n_checks)
                 "no_load_va" => u.no_load_va, "tap_dependent_va" => u.tap_dependent_va,
                 "tap_dependent_limit_share" => _UNLOADED_TAP_POWER_SHARE,
                 "tap_dependent_limit_va" => u.rating === nothing ? nothing : _UNLOADED_TAP_POWER_SHARE * u.rating,
-                "s_rating_va" => u.rating)))
+                "s_rating_va" => u.rating, "limit_at_held_tap" => u.limit)))
     end
     named
 end
