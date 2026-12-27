@@ -124,7 +124,8 @@ Acceptance tolerances and informational checks of `profile_solution` on a suppli
 | `solution.active_fraction` | `0.01` | float | — | Reports a value within this fraction of a bound as active. | `I.SOL.VOLT_ACTIVE`, `I.SOL.THERMAL_ACTIVE`, `I.SOL.GEN_ACTIVE`, `I.SOL.IBR_ACTIVE`, `I.SOL.IBR_Q_ACTIVE`, `I.SOL.ANGLE_ACTIVE` | `profile_solution`, `solution_check` |
 | `solution.power_balance_rtol` | `0.01` | float | — | Reports a network power-balance error above this fraction of total load (reactive: of load or generation). | `E.SOL.POWER_BALANCE` | `profile_solution`, `solution_check` |
 | `solution.power_balance_abs` | `1` | float | W, var | Absolute floor of the power-balance tolerance. | `E.SOL.POWER_BALANCE` | `profile_solution`, `solution_check` |
-| `solution.load_residual_abs` | `1` | float | W, var | Reports a load whose reported power differs from its setpoint or its load law by more than this. Also the absolute floor of the device-power check. | `E.SOL.LOAD_RESIDUAL`, `E.SOL.LOAD_MODEL_RESIDUAL`, `E.SOL.DEVICE_POWER_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.load_residual_abs` | `1` | float | W, var | Reports a load coil whose reported active or reactive power differs from its setpoint or its load law by more than this plus `load_residual_rtol` times the coil's apparent power. Also the absolute floor of the device-power check. | `E.SOL.LOAD_RESIDUAL`, `E.SOL.LOAD_MODEL_RESIDUAL`, `E.SOL.DEVICE_POWER_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.load_residual_rtol` | `1e-6` | float | — | Relative part of the load residual tolerance: a fraction of the apparent power of the coil's setpoint, or of its load law at the reported voltage. `0` leaves the absolute part alone. | `E.SOL.LOAD_RESIDUAL`, `E.SOL.LOAD_MODEL_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.pf_residual_rtol` | `0.001` | float | — | Reports a fixed-power-factor IBR whose residual, relative to its rating, exceeds this. | `E.SOL.IBR_PF_DEVIATION` | `profile_solution`, `solution_check` |
 | `solution.equation_residuals` | `true` | bool | — | `false` skips the recomputed circuit equations (nodal current balance, line end and transformer winding currents, device power) and reports them as not assessed. For a result that is not meant to be a circuit solution. | `E.SOL.KCL_RESIDUAL`, `E.SOL.BRANCH_CURRENT_RESIDUAL`, `E.SOL.DEVICE_POWER_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.kcl_rtol` | `1e-6` | float | — | Kirchhoff's current law fails at a bus terminal whose residual exceeds `kcl_abs` plus this fraction of the numerical scale of the row: the sum of the admittance-voltage products and of the injected current magnitudes. The scale measures cancellation, not a physical current; see `current_residual_max_A`. | `E.SOL.KCL_RESIDUAL` | `profile_solution`, `solution_check` |
@@ -226,7 +227,7 @@ The smart-IBR presets are the AS/NZS 4777.2:2020 default response modes; only
 |---|---|---|---|---|---|---|
 | `augment.voltage_snap.enabled` | `false` | bool | — | `true` snaps each bus's derived nominal voltage to the nearest standard level before voltage bounds are computed. A bus with an explicit `v_declared` is never re-snapped. | — | `augment_case` |
 | `augment.voltage_snap.preset` | `"IEC_50Hz"` | string | — | Standard levels to snap to: `"IEC_50Hz"`, `"ANSI_60Hz"` or `"none"` (only `levels`). | — | `augment_case` |
-| `augment.voltage_snap.tolerance` | `0.1` | float | — | Snaps only when the relative distance to the nearest standard level, abs(v / standard − 1), is at most this; other buses are left unchanged. | — | `augment_case` |
+| `augment.voltage_snap.tolerance` | `0.1` | float | — | Snaps only when the relative distance to the nearest standard level, abs(v / standard − 1), is at most this; other buses are left unchanged. A voltage that is not at a level is also left unchanged when a second level is within 7 %, or within this tolerance and less than twice as far as the nearest. | `I.PROV.VOLTAGE_SNAP_AMBIGUOUS` | `augment_case` |
 | `augment.voltage_snap.levels` | `[]` | array | V | Extra phase-to-neutral levels merged with the preset. | — | `augment_case` |
 | `augment.transformer_snap.enabled` | `false` | bool | — | Runs pass 7 of `augment_case`: snap transformers to the reference units of `region`. | — | `augment_case` |
 | `augment.transformer_snap.region` | `""` | string | — | Region of the reference units: a region of `transformer_units`. Required when the pass is enabled; an unknown or empty region is an error. | — | `augment_case` |
@@ -252,7 +253,8 @@ The smart-IBR presets are the AS/NZS 4777.2:2020 default response modes; only
 | `augment.placement.oversupply_ratio` | `1.5` | float | — | Warns when the capacity a placement added exceeds this multiple of the total load active power: Σ generator `p_max` for `add_generators`, Σ IBR `s_max` for `add_ibrs`. Warning threshold only; the recipe sets the sizing. | `W.DER.OVERSUPPLY`, `W.IBR.OVERSUPPLY` | `add_generators`, `add_ibrs` |
 | `augment.smart_ibr.enabled` | `false` | bool | — | `true` fills blank `volt_var`/`volt_watt` sub-objects of IBR control profiles from the region preset. Explicit values are never overwritten. | — | `augment_case` |
 | `augment.smart_ibr.region` | `"Aus_A"` | string | — | Preset to use: a key of `augment.smart_ibr.regions`. | — | `augment_case` |
-| `augment.smart_ibr.regions` | `Aus_A`, `Aus_B`, `Aus_C`, `NZ` | table | — | Volt-var and volt-watt presets by region name. Add a table to define your own region; its contents are checked by `augment_case`, not by `load_config`. | — | `augment_case` |
+| `augment.smart_ibr.other_voltage` | `"refuse"` | string | — | What to do with a profile whose units read another nominal voltage than the region's `v_nominal`: `"refuse"` leaves the law blank and raises the Finding; `"scale"` scales the breakpoints by the ratio of the two voltages, with confidence `:heuristic`. An unknown voltage is refused either way. | `I.IBR.PRESET_SCALED`, `W.IBR.PRESET_VOLTAGE_MISMATCH`, `W.IBR.PRESET_VOLTAGE_UNKNOWN` | `augment_case` |
+| `augment.smart_ibr.regions` | `Aus_A`, `Aus_B`, `Aus_C`, `NZ` | table | — | Volt-var and volt-watt presets by region name, each with `v_nominal`, the nominal voltage in V its breakpoints are for. Add a table to define your own region; its contents are checked by `augment_case`, not by `load_config`. | — | `augment_case` |
 
 ## `[spatial]`: Spatial analysis
 
@@ -300,8 +302,8 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `E.SOL.IBR_Q_VIOLATION` | `solution.power_bound_abs` |
 | `E.SOL.IBR_VIOLATION` | `solution.power_bound_abs`, `solution.apparent_power_rtol`, `solution.apparent_power_abs` |
 | `E.SOL.KCL_RESIDUAL` | `solution.equation_residuals`, `solution.kcl_rtol`, `solution.kcl_abs`, `solution.current_residual_max_A` |
-| `E.SOL.LOAD_MODEL_RESIDUAL` | `solution.load_residual_abs` |
-| `E.SOL.LOAD_RESIDUAL` | `solution.load_residual_abs` |
+| `E.SOL.LOAD_MODEL_RESIDUAL` | `solution.load_residual_abs`, `solution.load_residual_rtol` |
+| `E.SOL.LOAD_RESIDUAL` | `solution.load_residual_abs`, `solution.load_residual_rtol` |
 | `E.SOL.OBJECTIVE_MISMATCH` | `solution.objective_rtol`, `solution.objective_abs` |
 | `E.SOL.PHASOR_INCONSISTENT` | `solution.bound_violation_rtol` |
 | `E.SOL.POWER_BALANCE` | `solution.power_balance_rtol`, `solution.power_balance_abs` |
@@ -318,6 +320,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `I.DOM.LINE_IMPEDANCE_SPREAD` | `domain_rules.z_spread_info` |
 | `I.DOM.WIRE_CURRENT_DENSITY` | `domain_rules.wire_geometry.current_density_range_a_mm2` |
 | `I.DOM.XFMR_IDEAL` | `domain_rules.xfmr_z_min_ohm` |
+| `I.IBR.PRESET_SCALED` | `augment.smart_ibr.other_voltage` |
 | `I.OPS.FEEDER_LONG` | `operational.feeder_length.*.reach_long_m` |
 | `I.OPS.FEEDER_SHORT` | `operational.feeder_length.*.reach_short_m` |
 | `I.PROV.CONDUCTOR_NAME_AMBIGUOUS` | `provenance.conductor_reference.region`, `provenance.conductor_reference.series` |
@@ -330,6 +333,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `I.PROV.EARTH_OUTSIDE_PROFILE` | `provenance.earthing.profile`, `provenance.earthing.profiles` |
 | `I.PROV.EARTH_RETURN_DOMINANT` | `provenance.earthing.dominant_return_share` |
 | `I.PROV.LINE_SWITCH_LIKE` | `provenance.switch_like.z_per_m`, `provenance.switch_like.z_total` |
+| `I.PROV.VOLTAGE_SNAP_AMBIGUOUS` | `augment.voltage_snap.tolerance` |
 | `I.PROV.XFMR_RATING_OFF_SERIES` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series` |
 | `I.PROV.XFMR_REFERENCE_UNMATCHED` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.voltage_rtol` |
 | `I.PROV.XFMR_Z_OFF_REFERENCE` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.z_band_factor` |
@@ -372,6 +376,8 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `W.GEO.LINE_SHORTER_THAN_CHORD` | `spatial.length_tolerance_floor_m`, `spatial.length_tolerance_fraction` |
 | `W.GEO.ROUTE_ENDPOINT_GAP` | `spatial.route_gap_floor_m`, `spatial.route_gap_chord_fraction` |
 | `W.IBR.OVERSUPPLY` | `augment.placement.oversupply_ratio` |
+| `W.IBR.PRESET_VOLTAGE_MISMATCH` | `augment.smart_ibr.other_voltage` |
+| `W.IBR.PRESET_VOLTAGE_UNKNOWN` | `augment.smart_ibr.other_voltage` |
 | `W.INT.LOW_IMPEDANCE_LINE` | `integrity.low_impedance_rel_median`, `integrity.low_impedance_min_lines` |
 | `W.LOAD.VNOM_MISMATCH` | `domain_rules.load_vnom_ratio_min`, `domain_rules.load_vnom_ratio_max` |
 | `W.PROV.CONDUCTOR_NAME_MISMATCH` | `provenance.conductor_reference.region`, `provenance.conductor_reference.series`, `provenance.conductor_reference.resistance_rtol`, `provenance.conductor_reference.temperature_min_C`, `provenance.conductor_reference.temperature_max_C` |
@@ -634,8 +640,13 @@ active_fraction = 0.01
 # generation), with an absolute floor [W, var]
 power_balance_rtol = 0.01
 power_balance_abs = 1.0
-# Load setpoint and load-model power residual [W, var]
+# Load setpoint and load-model power residual, per coil: an absolute part
+# [W, var], which alone decides at a zero setpoint, plus a fraction of the
+# coil's apparent power |P + jQ| (the setpoint, or the load model at the
+# reported voltage). The default fraction equals device_power_rtol, the
+# agreement the same reported power must have with V · conj(I)
 load_residual_abs = 1.0
+load_residual_rtol = 1e-6
 # Fixed-power-factor residual, relative to the device rating
 pf_residual_rtol = 1e-3
 # Recompute the circuit equations (nodal current balance, line end and
@@ -885,7 +896,10 @@ bands = [
 #
 # Snap rule: nearest standard level within the relative `tolerance` band; a
 # value outside every band is left unchanged (so genuinely non-standard buses
-# are preserved). Off by default — no behavior change unless enabled.
+# are preserved). So is a value that two levels could explain, such as 10.5 kV
+# (10 or 11 kV) or 34.65 kV (33 kV at 1.05 pu, or 35 kV); it is reported
+# (I.PROV.VOLTAGE_SNAP_AMBIGUOUS). Off by default — no behavior change unless
+# enabled.
 #
 # Levels are PHASE-TO-NEUTRAL (per-conductor) volts, matching how v_nom is
 # reported. The familiar line-to-line name is given in a comment in the preset
@@ -974,8 +988,14 @@ oversupply_ratio = 1.5   # generation (or IBR rating) / load, dimensionless
 [augment.smart_ibr]
 enabled = false         # opt-in
 region  = "Aus_A"       # "Aus_A" | "Aus_B" | "Aus_C" | "NZ"
+# Units that read another nominal voltage than the region's v_nominal:
+# "refuse" leaves the law blank with a Finding; "scale" scales the breakpoints
+# by the ratio of the two voltages and records it as a study assumption.
+other_voltage = "refuse"
 
 # ── Australia A (Queensland default, AS/NZS 4777.2:2020; grid_code_preset("AS4777.2_AUS_A")) ───
+[augment.smart_ibr.regions.Aus_A]
+v_nominal = 230.0           # V, phase to neutral: the supply the breakpoints are for
 [augment.smart_ibr.regions.Aus_A.volt_var]
 voltage_reference = "PN_PER_PHASE"
 breakpoints = [207.0, 220.0, 240.0, 258.0]   # [V1,V2,V3,V4]
@@ -990,6 +1010,8 @@ p_unit      = "VA_FRACTION"
 p_ref       = "S_MAX"
 
 # ── Australia B (AS/NZS 4777.2:2020; a labeled assumption: grid_code_preset("AS4777.2_AUS_B")) ───
+[augment.smart_ibr.regions.Aus_B]
+v_nominal = 230.0           # V, phase to neutral: the supply the breakpoints are for
 [augment.smart_ibr.regions.Aus_B.volt_var]
 voltage_reference = "PN_PER_PHASE"
 breakpoints = [205.0, 220.0, 235.0, 255.0]
@@ -1004,6 +1026,8 @@ p_unit      = "VA_FRACTION"
 p_ref       = "S_MAX"
 
 # ── Australia C (AS/NZS 4777.2:2020; a labeled assumption: grid_code_preset("AS4777.2_AUS_C")) ───
+[augment.smart_ibr.regions.Aus_C]
+v_nominal = 230.0           # V, phase to neutral: the supply the breakpoints are for
 [augment.smart_ibr.regions.Aus_C.volt_var]
 voltage_reference = "PN_PER_PHASE"
 breakpoints = [215.0, 230.0, 240.0, 255.0]
@@ -1018,6 +1042,8 @@ p_unit      = "VA_FRACTION"
 p_ref       = "S_MAX"
 
 # ── New Zealand (AS/NZS 4777.2:2020; a labeled assumption: grid_code_preset("AS4777.2_NZ")) ───
+[augment.smart_ibr.regions.NZ]
+v_nominal = 230.0           # V, phase to neutral: the supply the breakpoints are for
 [augment.smart_ibr.regions.NZ.volt_var]
 voltage_reference = "PN_PER_PHASE"
 breakpoints = [207.0, 220.0, 235.0, 244.0]

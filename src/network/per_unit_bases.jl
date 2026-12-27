@@ -2,10 +2,10 @@
 # isolating transformers, one system power base. Pure data processing (no
 # JuMP), so the OPF extension and the zonal scaling helpers share one copy.
 #
-# Convention: V_base at the source bus is the first voltage source's largest
-# v_magnitude (phase-to-neutral). Buses joined by copper (lines, closed
-# switches, regulators, autotransformers) share one V_base; it changes only
-# across an isolating transformer, by the ratio of the per-conductor nominal
+# Convention: V_base at the source bus is the first voltage source's nominal
+# voltage (phase-to-neutral; `source_nominal.jl`), not its set-point. Buses joined
+# by copper (lines, closed switches, regulators, autotransformers) share one
+# V_base; it changes only across an isolating transformer, by the ratio of the per-conductor nominal
 # voltages of its windings (`winding_voltage.jl`). Zones not reachable from the
 # source receive the source V_base as a fallback.
 
@@ -77,26 +77,22 @@ not depend on dictionary order. Returns a NamedTuple with:
   - `v_base_assumptions` :: Vector{Dict{String,Any}}  windings on the path to a
     base for which the case does not decide the per-conductor factor; the raw
     `v_nom` ratio of the unit was used
+  - `v_base_source` :: the source the bases start from, with its `nominal_v`,
+    `setpoint_v` and the `basis` of the nominal; `nothing` without a source
 """
 function _compute_classic_bases(net::Dict{String,Any}, s_base::Float64)
     buses = keys(get(net, "bus", Dict()))
 
-    # Find source bus and its V_base from the first voltage source in id order; a
-    # source at zero volts only earths a terminal, so it comes last.
-    src_bus = ""
-    src_vbase = 0.0
-    sources = get(net, "voltage_source", Dict())
-    at_zero(id) = sources[id] isa AbstractDict &&
-        all(v -> v isa Real && iszero(v), something(get(sources[id], "v_magnitude", nothing), ()))
-    for id in sort!(collect(keys(sources)); by=id -> (at_zero(id), id))
-        vs = sources[id]
-        vmag = Float64.(get(vs, "v_magnitude", Float64[]))
-        isempty(vmag) && continue
-        src_bus   = get(vs, "bus", "")
-        src_vbase = maximum(abs, vmag)   # phase-to-neutral magnitude
-        break
-    end
-    src_vbase == 0.0 && (src_vbase = 1.0)   # degenerate fallback
+    # Source bus and its V_base: the nominal of the first voltage source in id
+    # order (`source_nominal.jl`). A source at zero volts only earths a terminal,
+    # so it comes last.
+    windings = _WindingContext(net)
+    nominals = _source_nominals(net; context=windings)
+    first_source = isempty(nominals) ? nothing :
+        nominals[something(findfirst(s -> !iszero(s.nominal), nominals), 1)]
+    src_bus = first_source === nothing ? "" : first_source.bus
+    src_vbase = first_source === nothing || iszero(first_source.nominal) ? 1.0 :   # degenerate fallback
+        first_source.nominal
 
     # Buses joined by copper share one base; only isolating transformers change it.
     zone = _copper_zones(net)
@@ -109,7 +105,6 @@ function _compute_classic_bases(net::Dict{String,Any}, s_base::Float64)
     Edge = @NamedTuple{rank::Tuple{Int,Int,Bool,Float64,String}, to::String, ratio::Float64,
                        undecided::Vector{Dict{String,Any}}}
     xfmr_adj = Dict{String,Vector{Edge}}()
-    windings = _WindingContext(net)
     function couple!(order, id, (ka, ba, va, fa), (kb, bb, vb, fb))
         (isempty(ba) || isempty(bb)) && return
         za, zb = zone(ba), zone(bb)
@@ -218,5 +213,6 @@ function _compute_classic_bases(net::Dict{String,Any}, s_base::Float64)
 
     (s_base=s_base, v_base=v_base, z_base=z_base, i_base=i_base, y_base=y_base,
      v_dc_base=v_dc_base, z_dc_base=z_dc_base, i_dc_base=i_dc_base,
-     v_base_assumptions=v_base_assumptions)
+     v_base_assumptions=v_base_assumptions,
+     v_base_source=first_source === nothing ? nothing : _source_nominal_record(first_source))
 end
