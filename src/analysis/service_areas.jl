@@ -104,10 +104,11 @@ end
 """
     _earth_rods(net, roles) -> (earthed, rods)
 
-Buses that only earth another one: a bus joined to one other bus, by branches that
-map neutral or earth terminals alone (`_bus_neutral_only_branch`), with a neutral
-earth or a perfectly grounded terminal and nothing else. `rods` is the set of them, and
-`earthed` counts them per bus that they earth.
+Buses that only earth another one: a bus without a phase terminal, joined to one
+other bus by branches that map neutral or earth terminals alone
+(`_bus_neutral_only_branch`), with nothing else than an earth on a terminal that such
+a branch lands on: a neutral earth (`_shunt_kind`) or a perfectly grounded terminal.
+`rods` is the set of them, and `earthed` counts them per bus that they earth.
 """
 function _earth_rods(net, roles)
     earthed = Dict{String,Int}(); rods = Set{String}()
@@ -115,6 +116,7 @@ function _earth_rods(net, roles)
     buses = get(net, "bus", Dict())
     neutral_ends = Set{Tuple{String,String}}(); phase_branch = Set{String}()
     joined = Dict{String,Set{String}}()       # distinct neighbors by neutral-only branches
+    landed = Dict{String,Set{String}}()       # terminals on which those branches end
     for kind in ("line", "switch"), (id, br) in something(get(net, kind, nothing), ())
         br isa AbstractDict || continue
         kind == "switch" && _ybus_switch_is_open(id, br) && continue
@@ -122,24 +124,37 @@ function _earth_rods(net, roles)
         a isa AbstractString && b isa AbstractString && a != b || continue
         if _bus_neutral_only_branch(br, roles, buses)
             push!(neutral_ends, minmax(a, b))
-            for (x, y) in ((a, b), (b, a)); push!(get!(() -> Set{String}(), joined, x), y); end
+            for (x, y, map_key) in ((a, b, "terminal_map_from"), (b, a, "terminal_map_to"))
+                push!(get!(() -> Set{String}(), joined, x), y)
+                union!(get!(() -> Set{String}(), landed, x), string.(br[map_key]))
+            end
         else
             push!(phase_branch, a, b)
         end
     end
     isempty(neutral_ends) && return (; earthed, rods)
-    occupied = Set{String}(); grounded = Set{String}()
+    occupied = Set{String}(); grounded = Dict{String,Set{String}}()       # earthed terminals per bus
     for kind in ("load", "generator", "ibr", "voltage_source", "capacitor", "shunt"), d in records(kind)
         b = d isa AbstractDict ? get(d, "bus", nothing) : nothing
         b isa AbstractString || continue
-        push!(kind == "shunt" && _shunt_kind(d, roles, get(buses, b, nothing)) === :neutral_earth ? grounded : occupied, b)
+        if kind == "shunt" && _shunt_kind(d, roles, get(buses, b, nothing)) === :neutral_earth
+            union!(get!(() -> Set{String}(), grounded, b), string.(d["terminal_map"]))
+        else
+            push!(occupied, b)
+        end
     end
     for subtype in TRANSFORMER_SUBTYPES, t in values(get(get(net, "transformer", Dict()), subtype, Dict()))
         t isa AbstractDict && foreach(((_, b),) -> push!(occupied, b), _transformer_sides(subtype, t))
     end
-    is_rod(b) = length(joined[b]) == 1 && !(b in phase_branch) && !(b in occupied) &&
-        (b in grounded || (r = get(buses, b, nothing); r isa AbstractDict &&
-                           !isempty(something(get(r, "perfectly_grounded_terminals", nothing), ()))))
+    function is_rod(b)
+        length(joined[b]) == 1 && !(b in phase_branch) && !(b in occupied) || return false
+        r = get(buses, b, nothing)
+        r isa AbstractDict || return false
+        terminals = _terminal_list(get(r, "terminal_names", nothing))
+        all(t -> _is_bus_return(t, roles, r), terminals) || return false
+        solid = _terminal_list(get(r, "perfectly_grounded_terminals", nothing))
+        any(t -> t in terminals && (t in solid || t in get(grounded, b, ())), landed[b])
+    end
     for (a, b) in neutral_ends, (near, far) in ((a, b), (b, a))
         is_rod(far) && !is_rod(near) || continue
         push!(rods, far); earthed[near] = get(earthed, near, 0) + 1

@@ -240,6 +240,17 @@ const SAF = ServiceAreaFixtures
             @test dead["line_length_m"] == 5.0
             @test only(dead["branches"])["n_neutral_earths"] == 1
         end
+        # Earthed without a shunt it is a rod only when the earth is on the terminal
+        # that the neutral reaches, and the bus has no phase terminal.
+        for (terminals, solid, is_rod) in ((["4"], ["4"], true), (["4", "g"], ["g"], false),
+                                           (["4"], ["zz"], false), ([SAF.PHASES; "4"], ["4"], false))
+            n = deepcopy(net); empty!(n["shunt"])
+            n["terminal_conventions"]["earth"] = ["g"]
+            n["bus"]["rod2"]["terminal_names"] = terminals
+            n["bus"]["rod2"]["perfectly_grounded_terminals"] = solid
+            @test ("rod2" in BMOPFTools._earth_rods(n, BMOPFTools._index_roles(n)).rods) == is_rod
+            @test ("e" in SAF.roles(n)[:dead_end]) == is_rod
+        end
         # A neutral that goes on to a second bus is no rod, and holds its ends.
         SAF.bus!(net, "rod3"; terminals=["4"]); SAF.line!(net, "rod2", "rod3", 3; map=["4"])
         @test isempty(SAF.roles(net)[:dead_end])
@@ -391,6 +402,19 @@ const SAF = ServiceAreaFixtures
         net = regulators(["1", "3"]); SAF.line!(net, "mv", "lv", 1; id="through", map=["2"])
         @test SAF.unit(SAF.analysis(net), "U1")["reason"] == "parallel_path"
         @test SAF.unit(SAF.analysis(regulators(["1", "2", "2"])), "U1")["bank"] == String[]
+        # A regulator bank and a transformer bank between the same two buses are two
+        # banks, so each is a second path beside the other. So are regulators on two
+        # phases and transformers on two, which never make one bank of four.
+        for (first_phases, second_phases) in ((SAF.PHASES, SAF.PHASES), (["1", "2"], ["3", "1"]))
+            units = bank(; phases=second_phases)["transformer"]["single_phase"]
+            both = regulators(first_phases)
+            both["transformer"]["single_phase"] = Dict{String,Any}("S$(id[2:end])" => t for (id, t) in units)
+            r = SAF.analysis(both)
+            for (letter, n) in (("U", length(first_phases)), ("S", length(second_phases))), k in 1:n
+                u = SAF.unit(r, "$letter$k")
+                @test (u["reason"], u["bank"]) == ("parallel_path", ["$letter$j" for j in 1:n])
+            end
+        end
         # Fed through a closed switch, unit U1 is still in the bank.
         net = bank(); SAF.switch!(net, "mv", "mv2"; map=SAF.PHASES)
         net["transformer"]["single_phase"]["U1"]["bus_from"] = "mv2"
@@ -563,13 +587,18 @@ const SAF = ServiceAreaFixtures
     end
 end
 
-# Memory for eight times the network: 8 times as much when the work is linear, 64
-# times when it is quadratic. The bound leaves room for tables that grow in steps.
+# Memory for eight times the network: 8 times as much when it is linear, 64 times
+# when it is quadratic. The bound leaves room for tables that grow in steps.
 const SERVICE_AREA_OCTUPLING_BOUND = 16.0
+# The far end of the long chain has one neighbor where its other buses have two. That
+# end occurs once in each network, so the visits exceed a factor of 8 by a few.
+const SERVICE_AREA_END_VISITS = 100
 
 @testset "Service areas scale with the network" begin
     # Feeders of one transformer, one load and an empty chain of 20 buses, so
-    # that ends are removed one after another; 3 300 and 26 400 buses.
+    # that ends are removed one after another, and one empty chain that grows with the
+    # network, which removal by repeated sweeps would visit quadratically often;
+    # 4 050 and 32 400 buses.
     function chains(m)
         net = SAF.case(); SAF.source!(net, "mv")
         for k in 1:m
@@ -578,17 +607,18 @@ const SERVICE_AREA_OCTUPLING_BOUND = 16.0
                 SAF.line!(net, j == 1 ? "l$k" : "e$k.$(j-1)", "e$k.$j", 5)
             end
         end
+        for j in 1:5m; SAF.line!(net, j == 1 ? "l1" : "long$(j-1)", "long$j", 5); end
         net
     end
     small = chains(150); large = chains(1200)
     # No clock: the neighbors that the traversals look at, and the memory of the
     # whole pass, do not depend on the load of the machine. The feeders touch only
     # at the bus "mv", which transformers join and lines do not, so eight times
-    # the feeders is exactly eight times the traversal.
+    # the feeders is eight times the traversal.
     visits(net) = BMOPFTools._service_area_index(net).work[]
-    @test 0 < visits(large) == 8 * visits(small)
+    @test 0 < visits(large) <= 8 * visits(small) + SERVICE_AREA_END_VISITS
     bytes(net) = @allocated service_area_analysis(net, Finding[])
-    @test service_area_analysis(large, Finding[])["dead_end_branches"]["n_buses"] == 24_000
+    @test service_area_analysis(large, Finding[])["dead_end_branches"]["n_buses"] == 24_000 + 6_000
     bytes(small)
     @test bytes(large) / bytes(small) <= SERVICE_AREA_OCTUPLING_BOUND
 end

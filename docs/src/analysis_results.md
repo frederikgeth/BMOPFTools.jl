@@ -334,14 +334,20 @@ entries must sum to no more than the conductance entries, in magnitude. A neutra
 reactor is therefore equipment, while a resistive neutral earth of any size is
 not: a neutral earthing resistor at a substation counts as an earth. A bus joined
 to one other bus by neutral conductors alone that holds nothing but an earth is an earth rod, and
-counts as a neutral earth of the bus it hangs from.
+counts as a neutral earth of the bus it hangs from. The earth, a shunt or an entry in
+`perfectly_grounded_terminals`, must be on the terminal that the neutral conductor
+reaches, and the bus must have no phase terminal.
 
 The roles are the declared `terminal_conventions`. Without them they are the
 naming convention (`n`) and the `neutral_terminal` of the bus. A case that has
 neither, such as one with terminals `1` to `4` and no declaration, does not say
 which conductor is the neutral. A conductance on a single terminal then counts as
 equipment, and the bus is listed in `undetermined_shunt_buses`: whether it is an
-empty end was not assessed. Declare `terminal_conventions` to settle it. A
+empty end was not assessed. Declare `terminal_conventions` to settle it. The loading
+and rating checks of transformers do not read `neutral_terminal`. Without
+`terminal_conventions`, a bond between two neutrals that only `neutral_terminal`
+names is therefore a connection to them, and they can find no downstream side where
+this section finds one. A
 three-wire or Kron-reduced case has no neutral terminal, so all its shunts are
 equipment.
 
