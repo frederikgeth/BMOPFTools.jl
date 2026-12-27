@@ -1,7 +1,9 @@
 - `analyze` reports customer-free parts of a network. `W.CONN.DANGLING_EARTHED`
   lists line ends that hold nothing but a neutral earth, which `W.CONN.DANGLING`
   passes over because it takes any shunt as equipment; `W.CONN.DANGLING` itself is
-  unchanged. `I.CONN.DEAD_END_BRANCHES` counts whole branches without equipment,
+  unchanged; it still lists an earth rod that has no shunt.
+  `I.CONN.EARTHED_END_UNDETERMINED` counts line ends that were not assessed because
+  the case does not say which terminal is the neutral. `I.CONN.DEAD_END_BRANCHES` counts whole branches without equipment,
   with their share of the buses and of the line length and the ten largest. The
   terminal and Markdown reports have a line "Buses without equipment", split into
   dead ends, pass-through buses and junctions. Neighbors are

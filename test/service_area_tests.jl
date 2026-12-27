@@ -202,10 +202,10 @@ const SAF = ServiceAreaFixtures
         SAF.line!(net, "z", "y", 5); SAF.line!(net, "z", "y", 6; id="twin")
         @test SAF.roles(net)[:dead_end] == Set(["e", "y"])
         @test SAF.analysis(net)["dead_end_branches"]["line_length_m"] == 11.0
-        # A switch state that is not Boolean is refused, as in the other passes,
-        # and not read as closed.
+        # A switch state that is not Boolean is refused by name, not read as closed.
         net["switch"]["switch:bb-a"]["open_switch"] = "false"
-        @test_throws TypeError BMOPFTools._service_area_index(net)
+        @test_throws "switch:bb-a" BMOPFTools._service_area_index(net)
+        @test_throws ArgumentError BMOPFTools._service_area_index(net)
         net["switch"]["switch:bb-a"]["open_switch"] = false
         # A ring without equipment is not removed, which the docstring states.
         SAF.line!(net, "z", "w1", 1); SAF.line!(net, "w1", "w2", 1); SAF.line!(net, "w2", "z", 1)
@@ -228,6 +228,19 @@ const SAF = ServiceAreaFixtures
         SAF.line!(net, "e", "rod2", 3; map=["4"])
         @test SAF.roles(net)[:dead_end] == Set(["e"])
         @test only(SAF.analysis(net)["dead_end_branches"]["branches"])["n_neutral_earths"] == 1
+        # Two parallel neutral lines join it as one does, and a neutral that only
+        # the buses name is followed the same way.
+        SAF.line!(net, "e", "rod2", 3; id="twin", map=["4"])
+        undeclared = deepcopy(net); delete!(undeclared, "terminal_conventions")
+        for (_, bus) in undeclared["bus"]
+            "4" in bus["terminal_names"] && (bus["neutral_terminal"] = "4")
+        end
+        for n in (net, undeclared)
+            @test SAF.roles(n)[:dead_end] == Set(["e"])
+            dead = SAF.analysis(n)["dead_end_branches"]
+            @test dead["line_length_m"] == 5.0
+            @test only(dead["branches"])["n_neutral_earths"] == 1
+        end
         # A neutral that goes on to a second bus is no rod, and holds its ends.
         SAF.bus!(net, "rod3"; terminals=["4"]); SAF.line!(net, "rod2", "rod3", 3; map=["4"])
         @test isempty(SAF.roles(net)[:dead_end])
@@ -323,6 +336,13 @@ const SAF = ServiceAreaFixtures
         # Two units on the same phase are parallel, and each stands alone.
         r = SAF.analysis(bank(phases=["1", "2", "2"]))
         @test (SAF.unit(r, "U1")["reason"], SAF.unit(r, "U1")["bank"]) == ("parallel_path", String[])
+        # Units that share the secondary bus are one bank, also when each feeds a
+        # circuit of its own: with a load on phase 1 alone, the idle units report it
+        # too. The docs state this limit.
+        net = bank(); empty!(net["line"])
+        for p in SAF.PHASES; SAF.line!(net, "lv", "own$p", 10; map=[p, "4"]); end
+        SAF.load!(net, "own1")
+        @test [SAF.unit(SAF.analysis(net), "U$k")["n_customers_downstream"] for k in 1:3] == [1, 1, 1]
         # A tie from the bank to another supply is found for every unit.
         net = bank(); SAF.source!(net, "h")
         @test SAF.unit(SAF.analysis(net), "U2")["reason"] == "multiple_sources"
@@ -562,9 +582,15 @@ end
 
     @testset "a neutral that is not declared for the case" begin
         net = base(; conventions=false); SAF.line!(net, "j", "x", 50); SAF.earth!(net, "x")
-        # Not assessed, and the reports say so.
+        # Not assessed, and a Finding and the reports say so.
         @test isempty(raised(net))
         report = analyze(net)
+        open_ends(r) = [(f.severity, f.detail["n_buses"], f.detail["buses"], f.detail["buses_truncated"])
+                        for f in r.findings if f.code == "I.CONN.EARTHED_END_UNDETERMINED"]
+        @test open_ends(report) == [(BMOPFTools.INFO, 1, ["x"], false)]
+        # A shunt at a bus with a customer is no open question about an end.
+        served = deepcopy(net); SAF.load!(served, "x")
+        @test isempty(open_ends(analyze(served)))
         @test report.results[:service_areas]["undetermined_shunt_buses"] == ["x"]
         @test occursin("1 more with a shunt that may be a neutral earth", sprint(io -> render(report, io)))
         # The neutral that the buses name is honored.
@@ -572,6 +598,11 @@ end
             "4" in bus["terminal_names"] && (bus["neutral_terminal"] = "4")
         end
         @test raised(net)["W.CONN.DANGLING_EARTHED"].detail["buses"] == ["x"]
+        @test isempty(open_ends(analyze(net)))
+        # A rod on a neutral that only the buses name earths its end.
+        SAF.line!(net, "j", "e", 5); SAF.bus!(net, "rod"; terminals=["4"]); SAF.earth!(net, "rod")
+        SAF.line!(net, "e", "rod", 3; map=["4"]); net["bus"]["rod"]["neutral_terminal"] = "4"
+        @test raised(net)["W.CONN.DANGLING_EARTHED"].detail["buses"] == ["e", "x"]
     end
 
     @testset "lines in parallel and lines without a length" begin
@@ -581,11 +612,16 @@ end
         @test raised(net)["W.CONN.DANGLING_EARTHED"].detail["buses"] == ["c2", "x"]
         f = raised(net)["I.CONN.DEAD_END_BRANCHES"]
         @test (f.detail["line_length_m"], f.detail["n_lines_without_length"]) == (110.0, 0)
-        @test !occursin("without a length", f.message)
+        @test f.detail["n_lines_without_length_in_network"] == 0
         delete!(net["line"]["line:c1-c2"], "length")
         f = raised(net)["I.CONN.DEAD_END_BRANCHES"]
         @test (f.detail["line_length_m"], f.detail["n_lines_without_length"]) == (70.0, 1)
-        @test occursin("not counting 1 line(s) of the network without a length", f.message)
+        @test f.detail["n_lines_without_length_in_network"] == 1
+        # Without any length there is no share, and the count remains.
+        foreach(l -> delete!(l, "length"), values(net["line"]))
+        f = raised(net)["I.CONN.DEAD_END_BRANCHES"]
+        @test f.detail["share_of_line_length"] === nothing
+        @test f.detail["n_lines_without_length_in_network"] == length(net["line"])
     end
 
     @testset "bounded evidence" begin
@@ -608,7 +644,7 @@ end
         @test length(first(report.results[:service_areas]["dead_end_branches"]["branches"])["buses"]) == 12
         # The summary line of both reports, and the JSON report.
         # 38 buses. Once the ends are gone, j keeps two neighbors, bb and h.
-        expected = "35 (92.1 %): 34 dead ends, 1 pass-through buses, 0 junctions"
+        expected = "35 (92.1 %): 34 dead ends, 1 pass-through bus, 0 junctions"
         @test any(l -> startswith(l, "    Buses without equipment ") && endswith(l, " $expected"),
                   split(sprint(io -> render(report, io)), "\n"))
         @test occursin("| Buses without equipment | $expected |", sprint(io -> render_markdown(report, io)))

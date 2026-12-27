@@ -81,39 +81,53 @@ function _shunt_kind(sh, roles, bus=nothing)::Symbol
     end
     alone = length(acts_on) == 1
     roles isa TerminalRoles || return alone ? :undetermined : :equipment
-    named = roles.inferred && bus isa AbstractDict ? get(bus, "neutral_terminal", nothing) : nothing
-    all(t -> t == named || _return_only_label(t, roles), acts_on) && return :neutral_earth
+    all(t -> _is_bus_return(t, roles, bus), acts_on) && return :neutral_earth
     # One terminal without a neutral role: a phase where the case says so.
     known_phase = roles.inferred ? bus isa Dict && _neutral_terminal(bus) !== nothing : any(in(roles.phase), acts_on)
     alone && !known_phase ? :undetermined : :equipment
 end
 
+# Whether terminal `t` of the bus record `bus` is a neutral or an earth: by its
+# role, or without declared conventions by the `neutral_terminal` of the bus.
+_is_bus_return(t, roles, bus) = _return_only_label(t, roles) ||
+    (roles.inferred && bus isa AbstractDict && t == get(bus, "neutral_terminal", nothing))
+
+# `_neutral_only_branch` with the neutral of each end bus (`_is_bus_return`).
+function _bus_neutral_only_branch(br, roles, buses)::Bool
+    roles isa TerminalRoles || return false
+    all((("terminal_map_from", "bus_from"), ("terminal_map_to", "bus_to"))) do (map_key, bus_key)
+        tm = get(br, map_key, nothing); bus = get(buses, get(br, bus_key, nothing), nothing)
+        tm isa AbstractVector && !isempty(tm) && all(t -> _is_bus_return(t, roles, bus), tm)
+    end
+end
+
 """
     _earth_rods(net, roles) -> (earthed, rods)
 
-Buses that only earth another one: a bus reached by a single branch that maps
-neutral or earth terminals alone (`_neutral_only_branch`), with a neutral earth
-or a perfectly grounded terminal and nothing else. `rods` is the set of them, and
+Buses that only earth another one: a bus joined to one other bus, by branches that
+map neutral or earth terminals alone (`_bus_neutral_only_branch`), with a neutral
+earth or a perfectly grounded terminal and nothing else. `rods` is the set of them, and
 `earthed` counts them per bus that they earth.
 """
 function _earth_rods(net, roles)
     earthed = Dict{String,Int}(); rods = Set{String}()
     records(kind) = (t = get(net, kind, nothing); t isa AbstractDict ? values(t) : ())
-    neutral_ends = Tuple{String,String}[]; phase_branch = Set{String}(); degree = Dict{String,Int}()
-    for kind in ("line", "switch"), br in records(kind)
+    buses = get(net, "bus", Dict())
+    neutral_ends = Set{Tuple{String,String}}(); phase_branch = Set{String}()
+    joined = Dict{String,Set{String}}()       # distinct neighbors by neutral-only branches
+    for kind in ("line", "switch"), (id, br) in something(get(net, kind, nothing), ())
         br isa AbstractDict || continue
-        kind == "switch" && get(br, "open_switch", false) && continue
+        kind == "switch" && _ybus_switch_is_open(id, br) && continue
         a = get(br, "bus_from", nothing); b = get(br, "bus_to", nothing)
         a isa AbstractString && b isa AbstractString && a != b || continue
-        if _neutral_only_branch(br, roles)
-            push!(neutral_ends, (a, b))
-            for x in (a, b); degree[x] = get(degree, x, 0) + 1; end
+        if _bus_neutral_only_branch(br, roles, buses)
+            push!(neutral_ends, minmax(a, b))
+            for (x, y) in ((a, b), (b, a)); push!(get!(() -> Set{String}(), joined, x), y); end
         else
             push!(phase_branch, a, b)
         end
     end
     isempty(neutral_ends) && return (; earthed, rods)
-    buses = get(net, "bus", Dict())
     occupied = Set{String}(); grounded = Set{String}()
     for kind in ("load", "generator", "ibr", "voltage_source", "capacitor", "shunt"), d in records(kind)
         b = d isa AbstractDict ? get(d, "bus", nothing) : nothing
@@ -123,7 +137,7 @@ function _earth_rods(net, roles)
     for subtype in TRANSFORMER_SUBTYPES, t in values(get(get(net, "transformer", Dict()), subtype, Dict()))
         t isa AbstractDict && foreach(((_, b),) -> push!(occupied, b), _transformer_sides(subtype, t))
     end
-    is_rod(b) = degree[b] == 1 && !(b in phase_branch) && !(b in occupied) &&
+    is_rod(b) = length(joined[b]) == 1 && !(b in phase_branch) && !(b in occupied) &&
         (b in grounded || (r = get(buses, b, nothing); r isa AbstractDict &&
                            !isempty(something(get(r, "perfectly_grounded_terminals", nothing), ()))))
     for (a, b) in neutral_ends, (near, far) in ((a, b), (b, a))
@@ -275,10 +289,10 @@ function _service_area_index(net::Dict{String,Any}; bus_voltage_map=nothing)
     linecodes = records("linecode"); code_is_zero = Dict{String,Bool}()
     for kind in ("line", "switch"), (id, br) in records(kind)
         br isa AbstractDict || continue
-        kind == "switch" && get(br, "open_switch", false) && continue
+        kind == "switch" && _ybus_switch_is_open(id, br) && continue
         a = at(get(br, "bus_from", nothing)); b = at(get(br, "bus_to", nothing))
         (a == 0 || b == 0 || a == b) && continue
-        if _neutral_only_branch(br, roles)
+        if _bus_neutral_only_branch(br, roles, bus_records)
             k = _service_kind("neutral_branch")
             # An earth rod of its own is an earth of the other end.
             buses[b] in rods || (equipment[k, a] += 1)
@@ -474,8 +488,8 @@ function _report_dead_end_branches!(findings, dead, n_buses, length_share, n_unm
     percent(x) = "$(round(100 * x; digits=1)) %"
     push!(findings, Finding(INFO, "I.CONN.DEAD_END_BRANCHES", :connectivity, :network, nothing,
         "$in_branches of $n_buses buses ($(percent(in_branches / n_buses))" *
-        (length_share === nothing ? "" : ", with $(percent(length_share)) of the line length" *
-         (n_unmeasured == 0 ? "" : ", not counting $n_unmeasured line(s) of the network without a length")) *
+        (length_share === nothing ? "" : ", with $(percent(length_share)) of the line length") *
+        (n_unmeasured == 0 ? "" : ", not counting $n_unmeasured line(s) of the network without a length") *
         ") lie on $(length(dead)) dead-end branch(es) without a load, generator, IBR or other " *
         "equipment. The largest has $largest buses. Check whether customers are missing there; " *
         "if not, a study can leave them out" *

@@ -312,20 +312,33 @@ function connectivity_analysis(net::Dict{String,Any},
     # transformer winding is equipment, so the earthed star point of an unloaded
     # transformer is not listed either.
     kind_of(s) = _shunt_kind(s, roles, get(buses, get(s, "bus", nothing), nothing))
-    earth_shunt_buses = Set{String}(); equipment_shunt_buses = Set{String}()
+    shunt_buses_of = Dict(k => Set{String}() for k in (:neutral_earth, :undetermined, :equipment))
     for (_, s) in get(net, "shunt", Dict())
-        push!(kind_of(s) === :neutral_earth ? earth_shunt_buses : equipment_shunt_buses, string(get(s, "bus", "")))
+        push!(shunt_buses_of[kind_of(s)], string(get(s, "bus", "")))
     end
     earthed_by_rod, rods = _earth_rods(net, roles)
     winding_buses = Set(b for subtype in TRANSFORMER_SUBTYPES
                         for (_, t) in get(xfmr, subtype, Dict()) if t isa AbstractDict
                         for (_, b) in _transformer_sides(subtype, t))
     occupied = union(load_buses, gen_buses, cap_buses, ibr_buses, vsrc_set,
-                     equipment_shunt_buses, winding_buses)
-    earthed = sort!([b for (b, i) in bus_index
-                     if (b in earth_shunt_buses || haskey(earthed_by_rod, b)) && !(b in occupied) &&
-                        degree(g_phase, i) == 1 &&
-                        count(j -> !(bus_names[j] in rods), neighbors(g, i)) == 1])
+                     shunt_buses_of[:equipment], winding_buses)
+    # One neighbor, rods aside, by a branch that carries a phase.
+    line_end(i) = (near = [j for j in neighbors(g, i) if !(bus_names[j] in rods)];
+                   length(near) == 1 && only(near) in neighbors(g_phase, i))
+    spare_ends(held) = sort!([b for (b, i) in bus_index
+                              if held(b) && !(b in occupied) && !(b in rods) && line_end(i)])
+    undetermined = spare_ends(in(shunt_buses_of[:undetermined]))
+    earthed = spare_ends(b -> (b in shunt_buses_of[:neutral_earth] || haskey(earthed_by_rod, b)) &&
+                              !(b in shunt_buses_of[:undetermined]))
+    if !isempty(undetermined)
+        push!(findings, Finding(INFO, "I.CONN.EARTHED_END_UNDETERMINED", :connectivity, :network, nothing,
+            "$(length(undetermined)) line end(s) have a shunt on one terminal and nothing else, and the " *
+            "case does not say whether that terminal is the neutral. Whether they are empty was not " *
+            "assessed. Declare `terminal_conventions`, or the `neutral_terminal` of each bus.",
+            Dict{String,Any}("n_buses" => length(undetermined),
+                "buses" => undetermined[1:min(end, _DEAD_END_WITNESSES)],
+                "buses_truncated" => length(undetermined) > _DEAD_END_WITNESSES)))
+    end
     result["dangling_earthed_buses"] = earthed
     if !isempty(earthed)
         push!(findings, Finding(WARNING, "W.CONN.DANGLING_EARTHED", :connectivity, :bus, nothing,

@@ -333,8 +333,8 @@ those with a nonzero entry in its conductance or susceptance matrix: all of them
 must have the neutral or earth role and none the phase role, and the susceptance
 entries must sum to no more than the conductance entries, in magnitude. A neutral
 reactor is therefore equipment, while a resistive neutral earth of any size is
-not: a neutral earthing resistor at a substation counts as an earth. A bus reached
-by one neutral-only branch that holds nothing but an earth is an earth rod, and
+not: a neutral earthing resistor at a substation counts as an earth. A bus joined
+to one other bus by neutral conductors alone that holds nothing but an earth is an earth rod, and
 counts as a neutral earth of the bus it hangs from.
 
 The roles are the declared `terminal_conventions`. Without them they are the
@@ -382,7 +382,7 @@ transformer. Each entry of `areas` has:
 |---|---|
 | `anchor` | Smallest bus id of the area; other records refer to the area by it |
 | `n_buses`, `n_nodes` | Buses, and points after closed switches and zero-impedance lines are collapsed |
-| `nominal_v`, `nominal_v_reason` | Nominal voltage per conductor from `results[:voltage_levels]`, or `nothing` with the reason `no_voltage_level` or `conflicting_voltage_levels` (values more than 5 % apart). Where the buses differ by less, it is the middle of their range, which does not depend on the number of buses |
+| `nominal_v`, `nominal_v_reason` | Nominal voltage per conductor from `results[:voltage_levels]`, or `nothing` with the reason `voltage_levels_not_supplied`, `no_voltage_level` or `conflicting_voltage_levels` (values more than 5 % apart). Where the buses differ by less, it is the middle of their range, which does not depend on the number of buses |
 | `equipment` | Count of each kind of equipment in the area |
 | `n_dead_end_buses` | Buses of the area that are dead ends |
 | `n_service_ends`, `n_service_ends_without_customer` | Line ends that look like service connections, and those without a load, generator or IBR |
@@ -397,7 +397,10 @@ Each entry of `transformers` has `subtype`, `id`, `bank`, `sides`, `status`,
 `reason` and `n_customers_downstream`. `bank` lists the units of the bank of
 single-phase units it belongs to, and is empty for a unit on its own. A bank is
 one transformer in all that follows, when each unit serves its own secondary
-conductors; with a parallel unit in it, every unit stands alone. Each side has `side`, `bus`, the `area` it is in,
+conductors; with a parallel unit in it, every unit stands alone. Units that share
+their supply and secondary buses are one bank even when each feeds a circuit of its
+own, so an idle unit then reports the customers of the others. A unit with a `bank`
+can still be `undetermined`, as when a line or a jumper around it is a second path. Each side has `side`, `bus`, the `area` it is in,
 `reaches` (which of `load`, `generator`, `ibr` and `voltage_source` are in that
 area, and `transformer` when another unit is connected to it),
 `shares_area_with_other_side`, and `downstream`.
