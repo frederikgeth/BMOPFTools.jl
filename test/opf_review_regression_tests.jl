@@ -613,18 +613,18 @@
 
     @testset "constant power factor is not restated when the boxes imply it" begin
         unity = D("power_factor" => D("pf" => 1.0))
-        lagging = D("power_factor" => D("pf" => 0.8))
+        absorbing = D("power_factor" => D("pf" => 0.8))
         pinned(p, q) = D("p_min" => [p], "p_max" => [p], "q_min" => [q], "q_max" => [q])
         rows(net) = family_rows(build_opf_model(net; per_unit=false), :ibr_power_factor)
         # Q pinned at zero under a unity power factor: implied.
         @test rows(one_coil_net(pinned(400.0, 0.0); profile=unity)) == 0
-        # P and Q pinned on the 0.8 lagging line (Q = −0.75 P): implied.
-        @test rows(one_coil_net(pinned(400.0, -300.0); profile=lagging)) == 0
+        # P and Q pinned on the pf = 0.8 absorbing line (Q = −0.75 P): implied.
+        @test rows(one_coil_net(pinned(400.0, -300.0); profile=absorbing)) == 0
         # Pinned off the line, or not pinned at all: the law stays and binds.
-        @test rows(one_coil_net(pinned(400.0, 300.0); profile=lagging)) == 1
+        @test rows(one_coil_net(pinned(400.0, 300.0); profile=absorbing)) == 1
         @test rows(one_coil_net(D("p_min" => [400.0], "p_max" => [400.0],
-            "q_min" => [-4000.0], "q_max" => [4000.0]); profile=lagging)) == 1
-        conflict = solve_opf(one_coil_net(pinned(400.0, 300.0); profile=lagging))
+            "q_min" => [-4000.0], "q_max" => [4000.0]); profile=absorbing)) == 1
+        conflict = solve_opf(one_coil_net(pinned(400.0, 300.0); profile=absorbing))
         @test !solved(conflict)
         # Many fully pinned units under an ordinary unity profile solve.
         for pu in (true, false)

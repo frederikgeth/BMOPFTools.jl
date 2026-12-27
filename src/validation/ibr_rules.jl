@@ -268,6 +268,10 @@ for `:VAR_MAX` and `:S_MAX`, its `p_max` entry for `:P_MAX`, its entry of the
 per-coil available power `p_avail_per` ([`_ibr_p_avail_per_coil`](@ref)) for
 `:P_AVAILABLE`. A missing entry is a zero base; the integrity check reports a
 selected base the device does not declare (`E.INT.VOLT_WATT_BASE_MISSING`).
+
+`:VAR_MAX` is the apparent-power rating, not the coil's `q_max`. OpenDSS's
+`RefReactivePower=VARMAX` uses `kvarMax` and `kvarMaxAbs` instead, so the two
+agree only when those equal the kVA rating.
 """
 function _ibr_droop_base(ref::Symbol, idx::Int, s_max, p_max, p_avail_per)
     (ref === :VAR_MAX || ref === :S_MAX) && return idx <= length(s_max) ? s_max[idx] : 0.0

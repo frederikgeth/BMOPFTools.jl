@@ -270,6 +270,24 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
     block
 end
 
+# The same block for a profile, where a case or result it cannot read leaves it
+# indeterminate instead of ending the profile.
+function _guarded_operability(net, result, findings; t_index, config)
+    n = length(findings)
+    try
+        return _operability_evidence(net, result, findings; t_index, config)
+    catch err
+        err isa InterruptException && rethrow()
+        resize!(findings, n)
+        push!(findings, Finding(WARNING, "W.SOL.OPERABILITY_INDETERMINATE", :operability, :network, nothing,
+            "The operability check raised an error, so it has no result: " *
+            "$(first(sprint(showerror, err), 200)).", Dict{String,Any}("reason" => "evaluation_error")))
+        block = _operability_block(; status="indeterminate", reason="evaluation_error")
+        block["summary"] = _operability_summary(block)
+        return block
+    end
+end
+
 const _TIER_TEXT = Dict("none" => "no tier", "local_regularity" => "locally regular",
     "local_uniqueness" => "locally unique (Kantorovich)",
     "no_load_connected" => "connected to the no-load solution (certificate)")
