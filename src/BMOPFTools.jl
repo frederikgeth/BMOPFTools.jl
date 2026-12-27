@@ -1430,6 +1430,7 @@ include("network/kron_reduce.jl")
 include("network/neutral_kron.jl")
 include("network/winding_voltage.jl")
 include("validation/connection_voltage.jl")
+include("network/source_nominal.jl")
 include("network/per_unit_bases.jl")
 
 include("report/formatting.jl")
@@ -3424,7 +3425,9 @@ than a universal local power base. Use [`opf_coordinate_bases`](@ref) for
 bus-local hook literals and residual interpretation. `v_base_assumptions`
 lists the transformer windings on the path to a base for which the case does not
 decide the relation between nominal voltage and per-conductor base; the plain
-nominal-voltage ratio was used there.
+nominal-voltage ratio was used there. `v_base_source` states the voltage source the
+bases start from, its `nominal_v` and `setpoint_v`, and in `basis` where the nominal
+came from; it is `nothing` when the policy declares the bases or the case has no source.
 """
 function opf_bases end
 

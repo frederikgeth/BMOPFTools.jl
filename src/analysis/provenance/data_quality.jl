@@ -750,13 +750,12 @@ function _check_opendss_defaults(net::Dict{String,Any},
     # --- default voltages (basekv 115, kv 12.47) ---
     kv_hits = String[]
     kv_matched = Float64[]          # the configured fingerprint each hit matched (V, line-to-line)
-    for (id, vs) in get(net, "voltage_source", Dict())
-        vm = get(vs, "v_magnitude", nothing)
-        vm isa AbstractVector && !isempty(vm) || continue
-        vmax = maximum(Float64.(vm))
+    # `basekv` is a nominal: the set-point is `pu` times it.
+    source_nominals = _source_nominals(net)
+    for s in source_nominals
         for kv in dss_kv_ll
-            isapprox(vmax, kv / sqrt(3); rtol=1e-4) || continue
-            push!(kv_hits, "voltage_source/$id"); push!(kv_matched, kv)
+            isapprox(s.nominal, kv / sqrt(3); rtol=1e-4) || continue
+            push!(kv_hits, "voltage_source/$(s.source)"); push!(kv_matched, kv)
             break
         end
     end
@@ -784,9 +783,9 @@ function _check_opendss_defaults(net::Dict{String,Any},
         Xs = _as_square(get(pmd, "xs", nothing))
         (Rs isa AbstractMatrix && Xs isa AbstractMatrix &&
          size(Rs) == size(Xs) && size(Rs, 1) >= 3) || continue
-        vm = get(vs, "v_magnitude", nothing)
-        vm isa AbstractVector && !isempty(vm) || continue
-        kV_LL = maximum(Float64.(vm)) * sqrt(3)
+        nominal = findfirst(s -> s.source == string(id), source_nominals)
+        nominal === nothing && continue
+        kV_LL = source_nominals[nominal].nominal * sqrt(3)
         Z = complex.(Rs, Xs)[1:3, 1:3]
         zs = (Z[1,1] + Z[2,2] + Z[3,3]) / 3
         zm = (Z[1,2] + Z[1,3] + Z[2,3]) / 3

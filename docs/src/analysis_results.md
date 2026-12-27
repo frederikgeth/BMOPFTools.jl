@@ -31,7 +31,8 @@ only when the stated condition holds.
 
 ## Voltage levels
 
-`results[:voltage_levels]` propagates nominal voltages from the sources through
+`results[:voltage_levels]` propagates the
+[nominal voltages of the sources](@ref source-nominal-voltage) through
 transformer ratios and clusters buses into levels.
 
 | Key | Type | Meaning |
@@ -39,6 +40,7 @@ transformer ratios and clusters buses into levels.
 | `bus_voltage_map` | Dict | Bus id → per-conductor (phase-to-reference) nominal voltage in V |
 | `levels` | Dict | Level label (e.g. `LV_231V`) → `nominal_v`, `nominal_kv`, and the `buses`, `lines`, `loads` and `generators` at that level with their counts |
 | `n_levels` | Int | Number of levels |
+| `source_nominals` | Vector | One record per voltage source: `source`, `bus`, `nominal_v`, `setpoint_v`, `basis` (where the nominal came from) and `n_evidence` (how many ratings agree on it, a load counting once per phase) |
 | `voltage_basis`, `voltage_basis_note` | String | Always `phase_to_reference`; the note states that balanced line-to-line values are √3 times these |
 | `unassigned_buses` | Vector | Buses no voltage source reaches |
 | `neutral_only_buses` | Vector | Buses that carry only a neutral or earth conductor |

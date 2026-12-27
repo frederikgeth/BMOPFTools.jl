@@ -24,7 +24,8 @@
 #   √3 L   on any other two phases of a service that nothing shows not to be
 #          three-phase;
 #   2 L    between a leg and the high leg of a verified high-leg bank;
-#   |U - V| of the phasors that voltage sources declare for the two conductors.
+#   |U - V| of the phasors that voltage sources declare for the two conductors,
+#          scaled from the set-point to the nominal of the source.
 #
 # Everything else has no answer (`reason` below) and is not compared:
 #
@@ -116,9 +117,16 @@ function _ConnectionVoltages(net::Dict{String,Any}, levels=_assign_nominal_volta
     high = Set{_Conductor}(conductor(b.bus_to, t) for b in _high_leg_banks(net)
                            if b.status == "verified" for t in b.high)
     phasors = Ref{Any}(nothing)
-    phasor(bus, t) = (phasors[] === nothing &&
-        (phasors[] = _conductor_phasors(net, x -> ctx.roles !== nothing && (x in ctx.roles.neutral || x in ctx.roles.earth)));
-        phasors[]((String(bus), String(t))))
+    # The phasors sources declare, at their nominal instead of their set-point.
+    function phasor(bus, t)
+        if phasors[] === nothing
+            declared = _conductor_phasors(net, x -> ctx.roles !== nothing && (x in ctx.roles.neutral || x in ctx.roles.earth))
+            to_nominal = Dict{String,Float64}(service(s.bus) => s.nominal / s.setpoint
+                for s in _source_nominals(net; context=ctx) if !iszero(s.setpoint))
+            phasors[] = (b, x) -> (u = declared((b, x)); u === nothing ? nothing : u * get(to_nominal, service(b), 1.0))
+        end
+        phasors[](String(bus), String(t))
+    end
     _ConnectionVoltages(levels, ctx, spanning, referred, floating, split, high, phasor)
 end
 
@@ -136,8 +144,7 @@ end
 
 # The coils of a load in sub-load order, each as `(phase, other)` with `other`
 # another phase or `nothing` for a neutral or earth: `(coils, reason)`.
-function _load_coils(cv::_ConnectionVoltages, load)
-    ctx = cv.context
+function _load_coils(ctx::_WindingContext, load)
     bus, map = get(load, "bus", nothing), get(load, "terminal_map", nothing)
     unresolved, roles = _index_terminal_roles(ctx.net, bus, map, ctx.roles)
     # An earth terminal is a return here, not an unsupported conductor.
@@ -164,7 +171,7 @@ function _load_coil_voltages(cv::_ConnectionVoltages, load)
     bus = get(load, "bus", nothing)
     level = bus isa AbstractString ? get(cv.levels, bus, nothing) : nothing
     level !== nothing && isfinite(level) && level > 0 || return (nothing, "no_bus_level")
-    coils, reason = _load_coils(cv, load)
+    coils, reason = _load_coils(cv.context, load)
     coils === nothing && return (nothing, reason)
     volts = Float64[]
     for (t, u) in coils
