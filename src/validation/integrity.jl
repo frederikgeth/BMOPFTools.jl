@@ -127,6 +127,7 @@ function integrity_check(net::Dict{String,Any},
         _check_volt_watt_base!(findings, id, inv, profiles)
         _check_ibr_priority!(findings, id, inv, profiles, net)
         _check_ibr_droop_device!(findings, id, inv, profiles, net)
+        _check_dc_droop_coefficient!(findings, id, inv)
     end
 
     # --- control_profile droop-law consistency ---
@@ -977,10 +978,7 @@ function _check_droop_profile!(findings::Vector{Finding}, cp_id, cp::Dict)
                 "E.INT.VOLT_VAR_BREAKPOINTS", :integrity, :control_profile, cp_id,
                 "volt_var breakpoints in '$cp_id' must be strictly increasing.",
                 Dict{String,Any}()))
-            (ql[1] <= 0 <= ql[2]) || push!(findings, Finding(WARNING,
-                "W.INT.VOLT_VAR_QLIMITS", :integrity, :control_profile, cp_id,
-                "volt_var q_limits in '$cp_id' expected [absorb≤0, inject≥0]; " *
-                "got $(ql).", Dict{String,Any}()))
+            (ql[1] <= 0 <= ql[2]) || _push_volt_var_qlimits!(findings, cp_id, ql)
         end
         _check_droop_options!(findings, cp_id, "volt_var", vv,
             "q_unit", "VA_FRACTION", "q_ref", ("VAR_MAX",))
@@ -1016,6 +1014,52 @@ function _check_droop_profile!(findings::Vector{Finding}, cp_id, cp::Dict)
         _check_droop_options!(findings, cp_id, "volt_watt", vw,
             "p_unit", "VA_FRACTION", "p_ref", ("S_MAX", "P_MAX", "P_AVAILABLE"))
     end
+end
+
+# The Volt-var curve runs [q_inject, 0, 0, q_absorb] over its four breakpoints,
+# so a wrong sign makes one sloped segment rise with the voltage: the low-voltage
+# one when q_inject < 0, the high-voltage one when q_absorb > 0. The curve is
+# still well defined and the builder accepts it.
+function _push_volt_var_qlimits!(findings::Vector{Finding}, cp_id, ql)
+    q_absorb, q_inject = ql
+    rising = String[]; effects = String[]
+    if q_inject < 0
+        push!(rising, "low_voltage")
+        push!(effects, "absorbs reactive power at low voltage")
+    end
+    if q_absorb > 0
+        push!(rising, "high_voltage")
+        push!(effects, "injects reactive power at high voltage")
+    end
+    consequence = isempty(rising) ? "" :
+        " The device $(join(effects, " and ")), so its reactive power rises with the " *
+        "voltage there and reinforces a voltage deviation instead of opposing it."
+    fix = length(rising) == 2 ? " Swap the two entries." :
+        " Check the signs and the order of the entries."
+    push!(findings, Finding(WARNING, "W.INT.VOLT_VAR_QLIMITS", :integrity,
+        :control_profile, cp_id,
+        "volt_var q_limits in '$cp_id' expected [q_absorb, q_inject] with " *
+        "q_absorb ≤ 0 ≤ q_inject; got $(ql)." * consequence * fix,
+        Dict{String,Any}("q_absorb" => q_absorb, "q_inject" => q_inject,
+                         "rising_segments" => rising)))
+    nothing
+end
+
+# A DC V-P droop P = dc_p_ref + (v − dc_v_set)/dc_droop needs a positive, finite
+# coefficient; the builder refuses any other. The schema accepts zero and does
+# not require the field. Without a dc_bus there is no DC port and no droop.
+function _check_dc_droop_coefficient!(findings::Vector{Finding}, id, inv::Dict)
+    get(inv, "dc_bus", nothing) === nothing && return nothing
+    get(inv, "dc_control", nothing) == "droop" || return nothing
+    k = get(inv, "dc_droop", nothing)
+    k isa Real && !(k isa Bool) && isfinite(k) && k > 0 && return nothing
+    push!(findings, Finding(ERROR, "E.INT.DC_DROOP_COEFFICIENT", :integrity, :ibr, id,
+        "IBR '$id' has dc_control = \"droop\" but " *
+        (k === nothing ? "declares no dc_droop" : "dc_droop = $(repr(k))") *
+        ", so its droop has no usable slope and the OPF refuses the case. Set " *
+        "dc_droop to a positive value in V/W, or choose another dc_control.",
+        Dict{String,Any}("ibr" => String(id), "dc_droop" => k)))
+    nothing
 end
 
 # A device whose active Volt-watt law selects a base the device does not
