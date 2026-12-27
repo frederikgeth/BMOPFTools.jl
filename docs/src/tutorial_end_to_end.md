@@ -102,7 +102,7 @@ reach [`analyze`](@ref) as findings (see
 
 ## 2. Analyze & diagnose
 
-[`analyze`](@ref) runs fifteen passes (inventory, connectivity, voltage levels,
+[`analyze`](@ref) runs sixteen passes (inventory, connectivity, voltage levels,
 provenance, schema, completeness, domain rules, redundancy, integrity, spec
 conformance, benchmark readiness, and more) and returns a
 [`SummaryReport`](@ref). Each diagnostic is a [`Finding`](@ref) with a stable

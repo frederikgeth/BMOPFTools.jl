@@ -18,36 +18,46 @@
 # once.
 
 """
-    _transformer_downstream_index(net; stand_in_sources=true) -> NamedTuple
+    _transformer_downstream_index(net; stand_in_sources=true, banks=Dict(), bus_neutrals=false) -> NamedTuple
 
 Depth-first search tree over buses and transformers, built once per analysis
 run and queried by [`_transformer_downstream`](@ref). Buses are joined by lines
 and closed switches; a neutral-only branch (see `_neutral_only_branch`), such
-as a neutral bond beside a transformer, delivers no load and does not join.
+as a neutral bond beside a transformer, delivers no load and does not join. With
+`bus_neutrals=true` the neutral that a bus names itself counts as well
+(`_bus_neutral_only_branch`), as in the service areas.
 
 Sources are the voltage sources. A connected component without one, such as an
 islanded microgrid, takes its supplying units instead (see
 `_supplies_island`); beside a voltage source those units are not sources. With
 `stand_in_sources=false` only voltage sources count, in every component.
 
+Units that `banks` (see `_transformer_bank_units`) places in one bank are one
+node, joined to the supply bus and the secondary bus of the bank. By default each
+unit is a node of its own, and the units of a bank are parallel paths.
+
 Per node, `pre` is the visiting order, `last` the largest `pre` in its subtree
 and `low` the smallest `pre` adjacent to its subtree. `load_va`, `gen_w` and
-`n_sources` are subtree totals. `node_of` maps a bus to its node and `order`
+`n_sources` are subtree totals, and `n_customers` counts the loads, generators
+and IBRs. `node_of` maps a bus to its node and `order`
 lists the nodes as visited. `source_kinds` maps the root of each component to
 the kinds of its sources. Time and memory are linear in the number of
 buses, branches, windings and connected devices.
 """
-function _transformer_downstream_index(net::Dict{String,Any}; stand_in_sources::Bool=true)
+function _transformer_downstream_index(net::Dict{String,Any}; stand_in_sources::Bool=true,
+                                        banks=Dict{Tuple{String,String},Tuple{String,String,String}}(),
+                                        bus_neutrals::Bool=false)
     node_of = Dict{String,Int}()
     adj = Vector{Int}[]
     new_node!() = (push!(adj, Int[]); length(adj))
     bus!(b) = get!(new_node!, node_of, String(b))
     join!(a, b) = (push!(adj[a], b); push!(adj[b], a))
 
-    roles = _index_roles(net)
+    roles = _index_roles(net); buses = get(net, "bus", Dict())
+    neutral_only(br) = bus_neutrals ? _bus_neutral_only_branch(br, roles, buses) : _neutral_only_branch(br, roles)
     for kind in ("line", "switch"), (_, br) in get(net, kind, Dict())
         kind == "switch" && get(br, "open_switch", false) && continue
-        _neutral_only_branch(br, roles) && continue
+        neutral_only(br) && continue
         f = get(br, "bus_from", nothing); t = get(br, "bus_to", nothing)
         (f isa AbstractString && t isa AbstractString) && join!(bus!(f), bus!(t))
     end
@@ -55,12 +65,23 @@ function _transformer_downstream_index(net::Dict{String,Any}; stand_in_sources::
     # (subtype, id) => (node, [(side name, bus name, bus node)])
     Side = Tuple{String,String,Int}
     units = Dict{Tuple{String,String},Tuple{Int,Vector{Side}}}()
+    bank_units = Dict{Tuple{String,String,String},Tuple{Int,Vector{Side}}}()
     xfmr = get(net, "transformer", Dict())
     for subtype in TRANSFORMER_SUBTYPES
         sub = get(xfmr, subtype, nothing)
         sub isa AbstractDict || continue
         for (id, t) in sub
             t isa AbstractDict || continue
+            bank = get(banks, (subtype, string(id)), nothing)
+            if bank !== nothing
+                units[(subtype, string(id))] = get!(bank_units, bank) do
+                    node = new_node!()
+                    sides = Side[(name, b, bus!(b)) for (name, b) in zip(("from", "to"), bank[1:2])]
+                    foreach(((_, _, b),) -> join!(node, b), sides)
+                    (node, sides)
+                end
+                continue
+            end
             node = new_node!()
             sides = Side[(name, bus, bus!(bus)) for (name, bus) in _transformer_sides(subtype, t)]
             for (_, _, b) in sides
@@ -89,6 +110,8 @@ function _transformer_downstream_index(net::Dict{String,Any}; stand_in_sources::
     load_va = zeros(n); gen_w = zeros(n); n_sources = zeros(Int, n)
     for (b, s) in loads; load_va[b] += s; end
     for (b, p) in gens; gen_w[b] += p; end
+    n_customers = zeros(Int, n)
+    for list in (loads, gens), (b, _) in list; n_customers[b] += 1; end
 
     pre = zeros(Int, n); parent = zeros(Int, n); root = zeros(Int, n)
     order = Int[]; next = ones(Int, n)
@@ -133,8 +156,9 @@ function _transformer_downstream_index(net::Dict{String,Any}; stand_in_sources::
         p == 0 && continue
         last[p] = max(last[p], last[v]); low[p] = min(low[p], low[v])
         load_va[p] += load_va[v]; gen_w[p] += gen_w[v]; n_sources[p] += n_sources[v]
+        n_customers[p] += n_customers[v]
     end
-    (; units, node_of, order, pre, last, low, parent, root, load_va, gen_w, n_sources, source_kinds, work)
+    (; units, node_of, order, pre, last, low, parent, root, load_va, gen_w, n_sources, n_customers, source_kinds, work)
 end
 
 """
@@ -162,6 +186,8 @@ from the bus graph:
 - `load_va`, `gen_w` — the sum of the nominal apparent powers of the loads, and
   the declared active capacity of the generators and IBRs, in the downstream
   parts. Sides that share a part count it once.
+- `n_customers` — the number of loads, generators and IBRs in those parts, also
+  beyond further transformers.
 - `parts` — the index node at the top of each downstream part.
 
 A caller passes an index instead of `net` to ask about many transformers without
@@ -175,6 +201,12 @@ only those is downstream.
 _transformer_downstream(net::Dict{String,Any}, subtype::AbstractString, id::AbstractString) =
     _transformer_downstream(_memoized(() -> _transformer_downstream_index(net),
                                       :transformer_downstream, net), subtype, id)
+
+# The index of the service areas: a bank of single-phase units is one transformer,
+# and the neutral that a bus names itself is honored.
+_transformer_bank_downstream_index(net::Dict{String,Any}) =
+    _memoized(() -> _transformer_downstream_index(net; banks=_transformer_bank_units(net), bus_neutrals=true),
+              :transformer_bank_downstream, net)
 
 function _transformer_downstream(ix::NamedTuple, subtype::AbstractString, id::AbstractString)
     node, sides = ix.units[(subtype, id)]
@@ -204,6 +236,7 @@ function _transformer_downstream(ix::NamedTuple, subtype::AbstractString, id::Ab
      source_kinds = entry == 0 ? String[] : get(ix.source_kinds, ix.root[node], String[]),
      load_va = reason === nothing ? sum(ix.load_va[c] for c in cut) : nothing,
      gen_w = reason === nothing ? sum(ix.gen_w[c] for c in cut) : nothing,
+     n_customers = reason === nothing ? sum(ix.n_customers[c] for c in cut) : nothing,
      parts = reason === nothing ? cut : Int[])
 end
 

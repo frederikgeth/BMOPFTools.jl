@@ -31,6 +31,7 @@ function _profiler_pass_allocations(net)
         "voltage_levels" => () -> BMOPFTools.voltage_level_analysis(working, findings),
         "connectivity" => () -> BMOPFTools.connectivity_analysis(working, findings;
             voltage_levels=levels, config=config),
+        "service_areas" => () -> BMOPFTools.service_area_analysis(working, findings; voltage_levels=levels),
         "diversity" => () -> BMOPFTools.diversity_analysis(working, findings),
         "operational" => () -> BMOPFTools.operational_analysis(working, findings; config=config),
         "load_models" => () -> BMOPFTools.load_model_analysis(working, findings),
