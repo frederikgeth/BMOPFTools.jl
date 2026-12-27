@@ -338,7 +338,8 @@ function connectivity_analysis(net::Dict{String,Any},
             ("conventions_malformed", "Correct the `terminal_conventions` block, which cannot be read.") :
             roles.inferred ?
             ("neutral_not_declared", "Declare `terminal_conventions`, with its phases and its neutral if there " *
-                "is one, or the `neutral_terminal` of each bus.") :
+                "is one. Where the terminal is a neutral, the `neutral_terminal` of each bus settles it as " *
+                "well; do not name a phase there.") :
             ("label_not_in_conventions", "Add the label of the terminal to the `terminal_conventions` block; " *
                 "it overrides the `neutral_terminal` of a bus.")
         push!(findings, Finding(WARNING, "W.CONN.EARTHED_END_UNDETERMINED", :connectivity, :network, nothing,

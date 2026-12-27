@@ -45,7 +45,7 @@ the kinds of its sources. Time and memory are linear in the number of
 buses, branches, windings and connected devices.
 """
 function _transformer_downstream_index(net::Dict{String,Any}; stand_in_sources::Bool=true,
-                                        banks=Dict{Tuple{String,String},Tuple{String,String}}(),
+                                        banks=Dict{Tuple{String,String},Tuple{String,String,String}}(),
                                         bus_neutrals::Bool=false)
     node_of = Dict{String,Int}()
     adj = Vector{Int}[]
@@ -65,7 +65,7 @@ function _transformer_downstream_index(net::Dict{String,Any}; stand_in_sources::
     # (subtype, id) => (node, [(side name, bus name, bus node)])
     Side = Tuple{String,String,Int}
     units = Dict{Tuple{String,String},Tuple{Int,Vector{Side}}}()
-    bank_units = Dict{Tuple{String,String},Tuple{Int,Vector{Side}}}()
+    bank_units = Dict{Tuple{String,String,String},Tuple{Int,Vector{Side}}}()
     xfmr = get(net, "transformer", Dict())
     for subtype in TRANSFORMER_SUBTYPES
         sub = get(xfmr, subtype, nothing)
@@ -76,7 +76,7 @@ function _transformer_downstream_index(net::Dict{String,Any}; stand_in_sources::
             if bank !== nothing
                 units[(subtype, string(id))] = get!(bank_units, bank) do
                     node = new_node!()
-                    sides = Side[(name, b, bus!(b)) for (name, b) in zip(("from", "to"), bank)]
+                    sides = Side[(name, b, bus!(b)) for (name, b) in zip(("from", "to"), bank[1:2])]
                     foreach(((_, _, b),) -> join!(node, b), sides)
                     (node, sides)
                 end
