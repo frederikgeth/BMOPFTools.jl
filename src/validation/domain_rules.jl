@@ -38,6 +38,7 @@ function domain_rules_check(net::Dict{String,Any},
     _check_transformer_ratings(net, findings, thresholds, n_checks)
     _check_transformer_neutral_grounding(net, findings, n_checks)
     _check_transformer_tap_bounds(net, findings, n_checks)
+    _check_unloaded_free_taps(net, findings, n_checks)
     _check_transformer_ideal(net, findings, thresholds, n_checks)
     _check_transformer_leakage_physical(net, findings, n_checks)
     _check_transformer_orientation(net, findings, n_checks)
@@ -1476,6 +1477,26 @@ function _check_transformer_tap_bounds(net, findings, n_checks)
                                      "bound" => lo, "stored_tap" => stored)))
             end
         end
+    end
+end
+
+# A free tap on a transformer that feeds nothing: a variable the solver must
+# place although no customer's voltage depends on it.
+function _check_unloaded_free_taps(net, findings, n_checks)
+    n_checks[] += 1
+    for u in _unloaded_free_taps(net)
+        range = join((string(x.regulator === nothing ? "" : "regulator $(x.regulator) ",
+                             "from $(x.lo) to $(x.hi)") for x in u.taps), ", ")
+        push!(findings, Finding(INFO, "I.DOM.XFMR_FREE_TAP_NO_CUSTOMERS", :domain_rules,
+            :transformer, u.id,
+            "Transformer '$(u.id)' ($(u.subtype)): the tap is free ($range), but no load, " *
+            "generator or IBR is downstream. The tap has little or no effect on the objective, " *
+            "so two solutions can differ in it and in the voltages downstream without meaning. " *
+            "Fix the tap, or leave this part out of a comparison of solutions.",
+            Dict{String,Any}("subtype" => u.subtype, "sides" => u.sides, "buses" => u.buses,
+                "taps" => [Dict{String,Any}("regulator" => x.regulator, "min" => x.lo,
+                                            "max" => x.hi, "stored" => x.stored) for x in u.taps],
+                "n_downstream_shunts" => u.n_shunts)))
     end
 end
 

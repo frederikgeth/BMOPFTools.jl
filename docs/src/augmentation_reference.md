@@ -36,7 +36,7 @@ Scenario edits also record their baselines in `extras.scenario_provenance`.
 
 ## [`fix_case` — structural repairs](@id fix)
 
-Eleven passes run in order. Each is independently controlled by the
+Twelve passes run in order. Each is independently controlled by the
 corresponding `apply_*` flag in [`FixRecipe`](@ref). Review the manifest against
 your study: removing disconnected assets changes its scope. Finite-impedance
 idealization and grounding changes are opt-in approximations.
@@ -54,6 +54,7 @@ idealization and grounding changes are opt-in approximations.
 | 9 | Capacitive shunts → capacitors | `apply_shunt_to_capacitor` | `false` | Re-represents a purely capacitive shunt as a first-class `capacitor`, only when the round trip is exact. |
 | 10 | Snap placeholder transformer leakage | `apply_snap_transformer_impedance` | `false` | Zeroes a two-winding transformer's tiny non-zero series impedance (`\|Z\| < snap_transformer_z_min_pu`, default `domain_rules.xfmr_z_min_pu` = 0.1 % on the rating base). |
 | 11 | Generator apparent-power rating | `apply_generator_s_max` | `false` | Writes `s_max` for generators with a phase that has no reactive-power bound; see below. Can remove dispatches that were feasible. Also available alone as [`bound_generator_reactive_power`](@ref). |
+| 12 | Taps that feed nothing | `apply_fix_unloaded_taps` | `false` | Fixes the free tap of a transformer with no load, generator, IBR or capacitor downstream at its declared value. Skips a unit whose downstream voltage limits may not hold there; see below. |
 
 **Pass 8 — earthed ideal conductors.** An ideal conductor is a closed switch
 pole, or a line conductor with zero self and mutual impedance. If both its ends
@@ -100,6 +101,23 @@ infeasible, which is why the pass is opt-in and tagged `:heuristic`. It never
 overwrites a declared bound. An earlier phase that already has both Q bounds
 gets a non-binding filler entry, and a generator with no safe value is
 skipped.
+
+**Pass 12 — taps that feed nothing.** The pass acts on the units that
+`I.DOM.XFMR_FREE_TAP_NO_CUSTOMERS` names. It sets `tap_min = tap_max`
+(`tap_ratio_*` on regulators) to the declared tap, or to the nearest value in the
+range when the declared tap is outside it, and logs the old and new bounds. The
+stored tap is not changed.
+
+- **Voltage limits.** The voltage behind the unit is taken as its nominal level
+  divided by the held tap, times the held taps of units above it that this pass
+  also treats. Where a magnitude limit does not hold at that voltage, or cannot be
+  compared, the unit keeps its range and the manifest has an entry that starts
+  with `skipped:`. This is a check at nominal supply voltage, not a power flow: a
+  supply far from nominal can still leave the solved voltage outside the limits.
+- **No-load losses.** The voltage behind the unit sets what core shunts, line
+  charging and neutral earths draw. The free tap would choose the voltage that
+  costs least, so holding it can raise the optimum. The change is at most the
+  no-load draw itself. MEASURED
 
 !!! note "Why exact zero, not a small ε (passes 4 and 10)"
     Both passes replace a near-zero impedance with an *exact* zero handled
