@@ -3189,7 +3189,7 @@ end
     # T-INV2: Constant power-factor equality constraint
     #
     # A FOUR_LEG PV IBR with a power_factor control profile (pf = 0.9,
-    # lagging). The OPF must satisfy Q_k = -tan(arccos(0.9)) * P_k exactly.
+    # absorbing reactive power). The OPF must satisfy Q_k = -tan(arccos(0.9)) * P_k exactly.
     # We verify the Q/P ratio at the solved dispatch point.
     # ─────────────────────────────────────────────────────────────────────────
     @testset "T-INV2: constant power-factor equality enforced" begin
@@ -3236,7 +3236,7 @@ end
         for t in ("1","2","3")
             pg = res["ibr"]["pv1"][t]["pg"]
             qg = res["ibr"]["pv1"][t]["qg"]
-            # PF equality: Q = -tan_phi * P  (pf > 0 → lagging → absorbing VAr)
+            # PF equality: Q = -tan_phi * P  (pf > 0 and P > 0 → absorbs VAr)
             @test qg ≈ -tan_phi * pg   atol=0.1
         end
 

@@ -10,10 +10,15 @@
 # Constant power-factor (PF) mode
 # ────────────────────────────────
 # When the IBR references a control_profile with a "power_factor" sub-object
-# the signed field "pf" determines the Q/P coupling:
+# the signed field "pf" determines the Q/P coupling. P_k and Q_k are the powers
+# the coil injects at its terminals, so for a coil that injects active power
+# (P_k > 0):
 #
-#   pf > 0  (lagging, absorbing VAr):  Q_k = -tan(arccos(pf))  · P_k
-#   pf < 0  (leading,  injecting VAr): Q_k = +tan(arccos(|pf|))· P_k
+#   pf > 0  absorbs reactive power (Q_k < 0):  Q_k = -tan(arccos(pf))  · P_k
+#   pf < 0  injects reactive power (Q_k > 0):  Q_k = +tan(arccos(|pf|))· P_k
+#
+# With P_k < 0 (a charging battery) the same equations reverse the direction of
+# Q_k.
 #
 # Implemented as the bilinear equality:
 #   pf · Q_k + sqrt((1-abs(pf))*(1+abs(pf))) · P_k = 0

@@ -45,8 +45,8 @@ function _fccs_net()
             "src" => Dict{String,Any}(
                 "bus" => "sourcebus",
                 "terminal_map" => ["a", "b", "c", "n"],
-                "vm" => [230.0, 230.0, 230.0, 0.0],
-                "va" => [0.0, -2π / 3, 2π / 3, 0.0],
+                "v_magnitude" => [230.0, 230.0, 230.0, 0.0],
+                "v_angle" => [0.0, -2π / 3, 2π / 3, 0.0],
             ),
         ),
         "linecode" => Dict{String,Any}(
