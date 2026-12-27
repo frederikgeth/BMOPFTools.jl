@@ -64,13 +64,13 @@ these two explain more than the warning does.
    20 % multi-dwelling sites, false alarms are 0 % against 8 to 11 %.
    We proposed 6 % after seeing the corpus, so treat Norwood
    as a calibration case, not as a test that the rule passed.
-2. **One finding or three?** *Recommendation: three*, as above. One combined
+2. **Findings: decided, three**, as above, on 27 December 2026. One combined
    finding would have to give a cause that differs between networks.
-3. **What to do when the jurisdiction is unknown?** *Recommendation: run with
-   the general limits and say so in the message.* A declared `region = "GB"`
+3. **Unknown jurisdiction: decided, run with the general limits** and say so in
+   the message, on 27 December 2026. A declared `region = "GB"`
    counts only stacks above two customers, because looped services are common
    there. Do not infer the region from the network.
-4. **Customer count on a load.** The schema has no field for it.
+4. **Customer count on a load (open).** The schema has no field for it.
    *Recommendation: propose an optional `n_customers` upstream*, and build the
    detector without it.
 
@@ -368,7 +368,8 @@ too cautious; the user can choose the general profile.
 **Choosing the profile.** Use a declared `region`, as the package already does
 in `provenance.transformer_reference` and `provenance.conductor_reference`. The voltage level can rule a
 region out but cannot separate Australia from Britain. When the region is
-empty, use the general limit of one customer and name it in `detail`.
+empty, use the general limit of one customer, say so in the message, and name the
+profile in `detail`.
 
 ## 7. Voltage levels
 
