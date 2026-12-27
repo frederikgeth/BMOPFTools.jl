@@ -373,7 +373,7 @@ function _plan_edit(net, e::UpstreamSupplyEdit, plan::_ScenarioPlan)
             continue
         end
         v_old = sum(Float64.(vs["v_magnitude"])[phases]) / 3       # phase magnitude
-        v_lv = sqrt(3) * v_old
+        v_lv = _srcmove_v_ll(net, sid)      # the nominal chooses the unit, the setpoint its tap
         island_load = _upstream_island_load(net, bid)
         u, v_sec, reason = _upstream_resolve_unit(e, v_lv, island_load)
         reason === nothing || (reject(sid, reason); continue)

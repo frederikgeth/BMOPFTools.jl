@@ -24,7 +24,8 @@
 #   √3 L   on any other two phases of a service that nothing shows not to be
 #          three-phase;
 #   2 L    between a leg and the high leg of a verified high-leg bank;
-#   |U - V| of the phasors that voltage sources declare for the two conductors.
+#   |U - V| of the phasors that voltage sources declare for the two conductors,
+#          scaled from the set-point to the nominal of the source.
 #
 # Everything else has no answer (`reason` below) and is not compared:
 #
@@ -116,9 +117,16 @@ function _ConnectionVoltages(net::Dict{String,Any}, levels=_assign_nominal_volta
     high = Set{_Conductor}(conductor(b.bus_to, t) for b in _high_leg_banks(net)
                            if b.status == "verified" for t in b.high)
     phasors = Ref{Any}(nothing)
-    phasor(bus, t) = (phasors[] === nothing &&
-        (phasors[] = _conductor_phasors(net, x -> ctx.roles !== nothing && (x in ctx.roles.neutral || x in ctx.roles.earth)));
-        phasors[]((String(bus), String(t))))
+    # The phasors sources declare, at their nominal instead of their set-point.
+    function phasor(bus, t)
+        if phasors[] === nothing
+            declared = _conductor_phasors(net, x -> ctx.roles !== nothing && (x in ctx.roles.neutral || x in ctx.roles.earth))
+            to_nominal = Dict{String,Float64}(service(s.bus) => s.nominal / s.setpoint
+                for s in _source_nominals(net; context=ctx) if !iszero(s.setpoint))
+            phasors[] = (b, x) -> (u = declared((b, x)); u === nothing ? nothing : u * get(to_nominal, service(b), 1.0))
+        end
+        phasors[](String(bus), String(t))
+    end
     _ConnectionVoltages(levels, ctx, spanning, referred, floating, split, high, phasor)
 end
 
@@ -136,8 +144,7 @@ end
 
 # The coils of a load in sub-load order, each as `(phase, other)` with `other`
 # another phase or `nothing` for a neutral or earth: `(coils, reason)`.
-function _load_coils(cv::_ConnectionVoltages, load)
-    ctx = cv.context
+function _load_coils(ctx::_WindingContext, load)
     bus, map = get(load, "bus", nothing), get(load, "terminal_map", nothing)
     unresolved, roles = _index_terminal_roles(ctx.net, bus, map, ctx.roles)
     # An earth terminal is a return here, not an unsupported conductor.
@@ -164,7 +171,7 @@ function _load_coil_voltages(cv::_ConnectionVoltages, load)
     bus = get(load, "bus", nothing)
     level = bus isa AbstractString ? get(cv.levels, bus, nothing) : nothing
     level !== nothing && isfinite(level) && level > 0 || return (nothing, "no_bus_level")
-    coils, reason = _load_coils(cv, load)
+    coils, reason = _load_coils(cv.context, load)
     coils === nothing && return (nothing, reason)
     volts = Float64[]
     for (t, u) in coils
@@ -222,4 +229,53 @@ function _declared_pair_factor(ctx::_WindingContext, bus, t, u)
     i, j = findfirst(==(t), phases), findfirst(==(u), phases)
     length(angles) == length(phases) && i !== nothing && j !== nothing || return nothing
     abs(cis(angles[i]) - cis(angles[j]))
+end
+
+# Nominal voltages that a droop law with `voltage_reference` `vref` reads on an
+# IBR, one per coil: `(volts, between_phases, reason)`. The terminal pairs are
+# those of the engine (`_ibr_droop_monitor_terminals`), and an averaged law reads
+# the mean over its pairs. `between_phases` says whether a pair spans two phases
+# rather than a phase and a return. When the voltage is not known, `volts` is
+# `nothing` and `reason` one of the reasons above, `unknown_voltage_reference`,
+# or `unsupported_connection`.
+#
+# A `v_declared` on the bus states its nominal phase-to-neutral voltage and takes
+# the place of the propagated level, as in the voltage-bounds pass; it scales
+# every pair alike.
+function _ibr_monitored_nominals(cv::_ConnectionVoltages, inv, vref)
+    undecided(reason) = (volts=nothing, between_phases=false, reason=reason)
+    _known_voltage_reference(vref) || return undecided("unknown_voltage_reference")
+    ctx, bus = cv.context, get(inv, "bus", nothing)
+    map = get(inv, "terminal_map", nothing)
+    level = bus isa AbstractString ? get(cv.levels, bus, nothing) : nothing
+    usable(v) = v isa Real && !(v isa Bool) && isfinite(v) && v > 0
+    record = bus isa AbstractString ? get(_table(ctx.net, "bus"), bus, nothing) : nothing
+    declared = record isa AbstractDict ? get(record, "v_declared", nothing) : nothing
+    usable(level) || (level = usable(declared) ? Float64(declared) : nothing)
+    level === nothing && return undecided("no_bus_level")
+    scale = usable(declared) ? declared / level : 1.0
+    unresolved, roles = _index_terminal_roles(ctx.net, bus, map, ctx.roles)
+    unresolved in (nothing, "unsupported_earth_conductor") || return undecided("unresolved_roles")
+    role = Dict(zip(_labels(map), roles))
+    neutrals = _neutral_labels(ctx.net)
+    topology = string(get(inv, "topology", "FOUR_LEG"))
+    volts, between = Float64[], false
+    for (k, t) in _ibr_coil_keys(inv, neutrals)
+        spec = _ibr_droop_monitor_terminals(inv, vref, topology, k, t, neutrals)
+        spec === nothing && return undecided("unsupported_connection")
+        total = 0.0
+        for (a, b) in spec.pairs
+            role[a] == "phase" || b === nothing || ((a, b) = (b, a))
+            role[a] == "phase" || return undecided("unsupported_connection")
+            pair = b !== nothing && role[b] == "phase"
+            v, reason = pair ?
+                _phase_to_phase_voltage(cv, bus, a, b, level; rated=startswith(uppercase(vref), "PP")) :
+                _phase_to_return_voltage(cv, bus, a, level)
+            v === nothing && return undecided(reason)
+            total += v
+            between |= pair
+        end
+        push!(volts, scale * total / length(spec.pairs))
+    end
+    isempty(volts) ? undecided("unsupported_connection") : (volts=volts, between_phases=between, reason=nothing)
 end
