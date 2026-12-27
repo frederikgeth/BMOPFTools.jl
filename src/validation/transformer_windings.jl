@@ -358,8 +358,10 @@ function _transformer_winding_states(net, result)
 end
 
 _xfmr_reported_current(leaf) = _resid_complex(leaf, "cr", "ci")
-# The magnitude alone, for a record without the rectangular current.
+# The magnitude alone, for a record without the rectangular current. A record
+# with one of its two parts states no current.
 function _xfmr_reported_magnitude(leaf)
+    haskey(leaf, "cr") == haskey(leaf, "ci") || return NaN
     i = _xfmr_reported_current(leaf)
     isfinite(i) ? abs(i) : _evidence(get(leaf, "cm", nothing))
 end
