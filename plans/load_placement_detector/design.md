@@ -70,9 +70,9 @@ these two explain more than the warning does.
    the message, on 27 December 2026. A declared `region = "GB"`
    counts only stacks above two customers, because looped services are common
    there. Do not infer the region from the network.
-4. **Customer count on a load (open).** The schema has no field for it.
-   *Recommendation: propose an optional `n_customers` upstream*, and build the
-   detector without it.
+4. **Customer count on a load: decided, no schema field is proposed**, on
+   27 December 2026. The detector reads one load record as one customer, so it
+   cannot tell a load that stands for many houses from a single house.
 
 ## 1. The corpus and what it can show
 
@@ -390,7 +390,7 @@ profile in `detail`.
 | Several transformers or sources in one area | One area with several feed buses, none of them an end (3 D-Suite areas) | Two transformers on one area |
 | Open points | Open switch separates areas; both its buses count as equipped | Empty leaf behind an open switch is not an empty end |
 | Three-wire or Kron-reduced | Same result (section 2) | Compare before and after `kron_reduce_neutrals` |
-| Aggregated load with a customer count | No schema field. Proposal: optional integer `n_customers` ≥ 1, default absent, meaning unknown. It would add to the area's customer count and keep one record from being read as one house | Serialization round trip once the field exists |
+| Aggregated load with a customer count | The schema has no field for a count, and none is proposed. One record counts as one customer; areas with few such loads are `aggregate` | Area with one large load at the transformer gives `aggregate` |
 | Generator or IBR on the bus | Load plus generator: one customer, still an end. Generator alone: neither empty nor loaded | Leaf with PV only |
 | Coordinates present or absent | Not used. Only the test's position error uses them | Same result with coordinates removed |
 | Missing line length | Prototype treats it as 0 m, which hides ends. The package should make the area indeterminate | Remove lengths from one area |
@@ -520,7 +520,6 @@ other equipment; counts of loads with undetermined voltage.
    (99 and 100 load buses; 4 and 5 matches; counts on either side of the limit),
    serialization, `region = "GB"` on looped pairs. Registry row, `executable.toml`, findings
    page.
-4. **Later, if wanted:** `n_customers` once the schema has it.
 
 Norwood, Golden Grove, Harrow and Hackham stay out of the test suite because the data
 repository is not a dependency. Run them once per pull request by hand and
