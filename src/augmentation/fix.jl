@@ -964,8 +964,9 @@ function _fix_snap_transformer_impedance!(net′, entries, z_min_pu)
 end
 
 # Pass 12. Voltages are judged at nominal: the level of `voltage_level_analysis`
-# times the held taps between the supply and the bus. A unit's own limits are
-# those of the areas on its downstream sides, up to the next transformer.
+# times the taps between the supply and the bus, from the first unit treated here.
+# A unit answers for the limits of every area behind it, through transformers with
+# a fixed tap and up to the next free one.
 function _fix_unloaded_taps!(net′, entries)
     units = _unloaded_free_taps(net′)
     isempty(units) && return
@@ -974,6 +975,14 @@ function _fix_unloaded_taps!(net′, entries)
     ix = _service_area_index(net′; bus_voltage_map=level_of)
     area(bus) = _bus_area(ix, get(ix.bus_index, bus, 0))
     factors = Dict{Int,Tuple{Float64,Float64}}()   # per area, when a tap scales it
+    # Transformers with a fixed tap, by the areas they join.
+    fixed = Dict{Int,Vector{Any}}()
+    for v in ix.units
+        rec = net′["transformer"][v.subtype][v.id]
+        isempty(_free_taps(v.subtype, rec)) || continue
+        sides = [(side, _bus_area(ix, i)) for (side, i) in v.sides if i != 0]
+        for a in unique(last.(sides)); push!(get!(fixed, a, []), (v.subtype, rec, sides)); end
+    end
     for u in units
         t = net′["transformer"][u.subtype][u.id]
         key, lo_key, hi_key = _tap_keys(u.subtype)
@@ -994,11 +1003,16 @@ function _fix_unloaded_taps!(net′, entries)
         above = isempty(supply) ? (1.0, 1.0) : get(factors, first(supply), (1.0, 1.0))
         own = _downstream_tap_factors(u.subtype, t, lows, first(u.sides))
         scale = above .* own
-        areas = unique!([area(b) for b in u.buses])
+        behind = [(area(b), scale) for b in u.buses]
         problem = nothing
-        for a in areas
-            a == 0 && continue
+        while !isempty(behind)
+            a, scale = pop!(behind)
+            (a == 0 || haskey(factors, a)) && continue
             factors[a] = scale
+            for (subtype, rec, sides) in get(fixed, a, ()), (side, other) in sides
+                other == a && continue
+                push!(behind, (other, scale .* _downstream_tap_factors(subtype, rec, _held_taps(subtype, rec), side)))
+            end
             problem === nothing || continue
             for k in ix.area_nodes[a], i in ix.node_buses[k]
                 b = ix.buses[i]

@@ -85,10 +85,25 @@ function _unloaded_free_taps(net::Dict{String,Any})
     sort!(out; by = u -> u.visited)
 end
 
-# Largest and smallest factor by which taps held at `values` scale the voltage
+# The taps at which a transformer without a free tap is held, one per regulator:
+# equal bounds win over the stored tap, as in the OPF. A stored tap that is not
+# valid counts as nominal; other checks report it.
+function _held_taps(subtype, t)
+    names = _tap_keys(subtype)
+    names === nothing && return [1.0]
+    key, lo_key, hi_key = names
+    bounded = haskey(t, lo_key) && haskey(t, hi_key) && isempty(_xfmr_tap_bound_issues(subtype, t))
+    map(1:(subtype == "open_delta_regulator" ? 2 : 1)) do k
+        v = _odr_entry(get(t, bounded ? lo_key : key, nothing), k, 1.0)
+        _tap_value_is_valid(v) ? Float64(v) : 1.0
+    end
+end
+
+# Smallest and largest factor by which taps held at `values` scale the voltage
 # of the downstream side, relative to the nominal ratio. `values` pairs with
 # `_tap_keys`: one entry, or one per open-delta regulator.
 function _downstream_tap_factors(subtype, t, values, side)
+    _tap_keys(subtype) === nothing && return (1.0, 1.0)
     regulator_type = string(get(t, "regulator_type", "B"))
     gains = [_tap_keys(subtype) === _TAP_KEYS ? 1 / v : 1 / _autotransformer_neff(v, regulator_type)
              for v in values]

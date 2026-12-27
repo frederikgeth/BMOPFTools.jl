@@ -109,8 +109,9 @@ range when the declared tap is outside it, and logs the old and new bounds. The
 stored tap is not changed.
 
 - **Voltage limits.** The voltage behind the unit is taken as its nominal level
-  divided by the held tap, times the held taps of units above it that this pass
-  also treats. Where a magnitude limit does not hold at that voltage, or cannot be
+  divided by the held tap. Limits further downstream count as well, through
+  transformers with a fixed tap, and a unit below another one that the pass treats
+  includes the tap of both. Where a magnitude limit does not hold at that voltage, or cannot be
   compared, the unit keeps its range and the manifest has an entry that starts
   with `skipped:`. This is a check at nominal supply voltage, not a power flow: a
   supply far from nominal can still leave the solved voltage outside the limits.

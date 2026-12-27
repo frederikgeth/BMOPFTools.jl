@@ -166,6 +166,18 @@ _ut_fix(net) = ((out, mf) = fix_case(net; recipe=FixRecipe(; _UT_ONLY...));
             "bus_from" => "b2", "bus_to" => "c1", "v_nom_from" => 240.0))
         out, entries = _ut_fix(chain)
         @test [(e.component_id, startswith(e.note, "skipped:")) for e in entries] == [("T2", false), ("T3", true)]
+        # With a fixed tap on T3, T2 answers for the limit behind it.
+        for (bounds, limit, held) in (((nothing, nothing), 260.0, false), ((nothing, nothing), 270.0, true),
+                                      ((1.0, 1.0), 255.0, true), ((1.0, 1.0), 250.0, false))
+            behind = deepcopy(chain); behind["bus"]["c1"]["vpn_max"] = [limit]
+            t3 = _ut_unit(behind, "T3")
+            for (key, v) in zip(("tap_min", "tap_max"), bounds)
+                v === nothing ? delete!(t3, key) : (t3[key] = v)
+            end
+            out, entries = _ut_fix(behind)
+            @test only(entries).component_id == "T2"
+            @test (_ut_unit(out)["tap_min"] == 0.95) == held
+        end
     end
 
     @testset "the optimum" begin
