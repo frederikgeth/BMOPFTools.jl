@@ -928,7 +928,7 @@
             "tolerance": {
               "type": "number",
               "default": 0.1,
-              "description": "Snaps only when the relative distance to the nearest standard level, abs(v / standard − 1), is at most this; other buses are left unchanged."
+              "description": "Snaps only when the relative distance to the nearest standard level, abs(v / standard − 1), is at most this; other buses are left unchanged. A voltage that is not at a level is also left unchanged when a second level is within 7 %, or within this tolerance and less than twice as far as the nearest."
             },
             "levels": {
               "type": "array",
