@@ -48,36 +48,81 @@ const _UNLOADED_TAP_POWER_SHARE = 0.01
 const _NO_LOAD_EQUAL_RTOL = 1e-9
 _is_above(x, limit) = !(x <= limit || isapprox(x, limit; rtol=_NO_LOAD_EQUAL_RTOL))
 
-# How many times the largest series impedance of a branch counts in the voltage change
-# along it: the current goes out through one conductor and returns through another. It
-# also covers a voltage between two phases, each with a drop of its own.
+# How many times an impedance counts in the voltage change along a branch: the current
+# goes out through one conductor and returns through another. It also covers a voltage
+# between two phases, each with a drop of its own.
 const _NO_LOAD_PATHS = 2
 
-# Bound on the series impedance of a line (ohm), over all conductors and couplings.
+# Bound on the voltage change along a line per ampere (ohm). The voltage between
+# conductors i and j changes by Σₖ (Zᵢₖ - Zⱼₖ)·Iₖ. At one ampere out and one back, through
+# any two conductors p and n, that is at most Σ |Zᵢₖ| + |Zⱼₖ| over k = p, n, whatever the
+# signs of the mutual impedances are. For i = p and j = n it is |Zᵢᵢ| + |Zⱼⱼ| + 2·|Zᵢⱼ|.
+# Conductors that are separate lines have no mutual, and count as `_NO_LOAD_PATHS`.
 function _line_z_bound(l, linecodes)
     Z, _ = _line_z_complex(l, linecodes)
-    Z === nothing ? NaN : maximum(abs, Z; init=0.0)
+    Z === nothing && return NaN
+    _loop_z_bound(abs.(Z))
+end
+function _loop_z_bound(A)
+    all(isfinite, A) || return Inf
+    bound = _NO_LOAD_PATHS * maximum(A; init=0.0)
+    n = size(A, 1)
+    for i in 1:n, j in i+1:n
+        first_k = second_k = 0.0          # the two largest over k
+        for k in 1:n
+            x = A[i, k] + A[j, k]
+            x > first_k ? ((first_k, second_k) = (x, first_k)) : (second_k = max(second_k, x))
+        end
+        bound = max(bound, first_k + second_k)
+    end
+    bound
 end
 
 # Bound on the relative voltage change in a transformer per VA behind it. A coil
 # carries at most that power over the voltage of one phase, and `volts(bus)` is the
-# voltage of one phase.
+# voltage of one phase. All impedances count by their magnitude, so negative entries of
+# the matrix of an n-winding unit cannot cancel others. An impedance from a neutral to
+# earth carries the current that returns through earth.
 function _transformer_z_bound(subtype, t, volts)
     if subtype in WINDING_LIST_SUBTYPES
-        return sum(abs, _nw_zb_matrix(t)) / volts(String(_nw_windings(t)[1].bus))^2
+        return _NO_LOAD_PATHS * sum(abs, _nw_zb_matrix(t)) / volts(String(_nw_windings(t)[1].bus))^2
     end
     z_to = subtype == "center_tap" ? maximum(abs, _center_tap_leg_ohms(t)) : abs(_xfmr_series_ohms(t, "to"))
-    abs(_xfmr_series_ohms(t, "from")) / volts(t["bus_from"])^2 + z_to / volts(t["bus_to"])^2
+    to_earth(side) = (y = _xfmr_neutral_grounding(t, side); y isa Complex ? abs(inv(y)) : 0.0)
+    _NO_LOAD_PATHS * ((abs(_xfmr_series_ohms(t, "from")) + to_earth("from")) / volts(t["bus_from"])^2 +
+                      (z_to + to_earth("to")) / volts(t["bus_to"])^2)
 end
 
-# Whether the buses that a transformer record connects can be read.
-function _names_its_buses(subtype, t)
-    t isa AbstractDict || return false
-    subtype in WINDING_LIST_SUBTYPES ||
-        return all(key -> get(t, key, nothing) isa AbstractString, ("bus_from", "bus_to"))
-    ws = get(t, "windings", nothing)
-    ws isa AbstractVector && length(ws) >= 2 &&
-        all(w -> w isa AbstractDict && get(w, "bus", nothing) isa AbstractString, ws)
+# Every (component, record, keys) whose buses decide what is behind a unit.
+function _bus_references(net)
+    out = Tuple{String,Any,Any}[]
+    records(tables, kind) = (d = get(tables, kind, nothing); d isa AbstractDict ? d : ())
+    for (kinds, names) in ((("line", "switch"), ("bus_from", "bus_to")),
+                           (("load", "generator", "ibr", "shunt", "capacitor", "voltage_source"), ("bus",)))
+        for kind in kinds, (id, r) in records(net, kind); push!(out, ("$kind '$id'", r, names)); end
+    end
+    for s in TRANSFORMER_SUBTYPES, (id, t) in records(net["transformer"], s)
+        what = "transformer '$id'"
+        if s in WINDING_LIST_SUBTYPES
+            ws = t isa AbstractDict ? get(t, "windings", nothing) : nothing
+            ws isa AbstractVector && length(ws) >= 2 ? foreach(w -> push!(out, (what, w, ("bus",))), ws) :
+                push!(out, (what, nothing, ()))
+        else
+            push!(out, (what, t, ("bus_from", "bus_to")))
+        end
+    end
+    out
+end
+
+# The first component whose bus is not declared or cannot be read, or `nothing`. What it
+# connects may belong behind any unit, so the customers behind none can be counted.
+function _dangling_component(net, buses)
+    bad = String[what for (what, r, names) in _bus_references(net)
+                 if !(r isa AbstractDict) || any(names) do key
+                     b = get(r, key, nothing)
+                     !(b isa AbstractString && get(buses, b, nothing) isa AbstractDict)
+                 end]
+    isempty(bad) ? nothing : minimum(bad)
 end
 
 # Power that the admittance matrix `Y` (S) on terminals `tm` draws when each
@@ -186,14 +231,14 @@ those voltages, and `tap_dependent_va` is the change of `no_load_va` over the ra
 of the tap. Voltage drops and rises in series impedances are left out of these.
 
 The comparison with limits includes them as a bound. With `ε` the sum, along the path
-from the source to a bus, of `_NO_LOAD_PATHS` times the impedance times the no-load
-power over V², voltages change by a factor of at most `m = 1/(1 - ε)`: the current
-through each impedance is itself at most `m` times its nominal value. Currents grow by
-`m`, powers by `m²`. Upstream of the unit only its own no-load power is counted, not
-that of others there.
+from the source to a bus, of the impedance of the loop out and back (`_line_z_bound`,
+`_transformer_z_bound`) times the no-load power over V², voltages change by a factor of
+at most `m = 1/(1 - ε)`: the current through each impedance is itself at most `m` times
+its nominal value. Currents grow by `m`, powers by `m²`. Upstream of the unit only its
+own no-load power is counted, not that of others there.
 
-A record that cannot be read, or a bus that is not declared, leaves the units it
-concerns unjudged, with a `reason`; the integrity checks report the record.
+In a case with a record that cannot be read, or that names a bus which is not declared,
+no unit is judged, and each has a `reason`; the integrity checks report the record.
 
 - `held`: the taps at which `fix_case` would hold the unit (`_target_taps`);
 - `buses` are those of the transformer, `downstream` all buses behind it, in
@@ -213,16 +258,23 @@ function _unloaded_free_taps(net::Dict{String,Any})
     try
         _judge_free_taps(net)
     catch err
-        err isa InterruptException && rethrow()
+        err isa _MALFORMED_RECORD_ERRORS || rethrow()
         # A case with a table or record of the wrong type. The checks of the schema say
-        # which; here no unit can be judged, and none is held or named.
+        # which; here no unit can be judged, and none is held or named. The reason goes to
+        # the results of `analyze` and to the manifest of `fix_case`.
         xfmr = net["transformer"]
         units = sort!([(String(s), string(id)) for s in TRANSFORMER_SUBTYPES if get(xfmr, s, nothing) isa AbstractDict
                        for (id, t) in xfmr[s] if t isa AbstractDict && !isempty(_free_taps(s, t))])
-        _FreeTapUnit[_unjudged(s, id, -k, xfmr[s][id], String[], "the case has a record that cannot be read")
+        _FreeTapUnit[_unjudged(s, id, -k, xfmr[s][id], String[], "the case has a record that cannot be read ($(nameof(typeof(err))))")
                      for (k, (s, id)) in enumerate(units)]
     end
 end
+
+# What a table, record or field of the wrong type raises. A missing field of a value is a
+# `FieldError` from Julia 1.12, and an `ErrorException` before.
+const _MALFORMED_RECORD_ERRORS = Union{MethodError,TypeError,ArgumentError,BoundsError,KeyError,
+    InexactError,DomainError,DimensionMismatch,ErrorException,
+    (isdefined(Core, :FieldError) ? (getfield(Core, :FieldError),) : ())...}
 
 const _FreeTapUnit = @NamedTuple{subtype::String, id::String, node::Int, taps::Vector, held::Vector{Float64},
     sides::Vector{String}, buses::Vector{String}, downstream::Vector{String},
@@ -256,15 +308,14 @@ function _judge_free_taps(net::Dict{String,Any})
     isempty(found) && return out
     sort!(found; by = u -> (u.subtype, u.id))
 
-    # A transformer whose buses cannot be read may be behind any unit, so none is judged.
-    unread = sort!(["$s '$id'" for s in TRANSFORMER_SUBTYPES if get(xfmr, s, nothing) isa AbstractDict
-                    for (id, t) in xfmr[s] if !_names_its_buses(s, t)])
-    if !isempty(unread)
-        why = "the buses of transformer $(first(unread)) cannot be read, so what is behind this unit cannot be told"
+    buses = get(net, "bus", nothing)
+    buses isa AbstractDict || (buses = Dict{String,Any}())
+    dangling = _dangling_component(net, buses)
+    if dangling !== nothing
+        why = "$dangling has a bus that is missing or not declared, so what is behind this unit cannot be told"
         return _FreeTapUnit[_unjudged(u.subtype, u.id, u.node, u.t, u.down.buses, why) for u in found]
     end
-    roles = _index_roles(net); buses = get(net, "bus", nothing)
-    buses isa AbstractDict || (buses = Dict{String,Any}())
+    roles = _index_roles(net)
     level_of = try              # without levels no power can be estimated
         voltage_level_analysis(net, Finding[])["bus_voltage_map"]
     catch err
@@ -376,10 +427,6 @@ function _judge_free_taps(net::Dict{String,Any})
         end
         own === nothing || draw!(own[1], _ -> (real(own[2]), abs(own[2])))
     end
-    # A bus that is named but not declared: nothing is known about it.
-    for (b, v) in ix.node_of
-        get(buses, b, nothing) isa AbstractDict || (unknown[ix.pre[v]] += 1)
-    end
     totals = map(x -> cumsum(x), (; watts, va, n_shunts, unknown))
     within(sums, parts) = sum(v -> sums[ix.last[v]] - get(sums, ix.pre[v] - 1, zero(eltype(sums))), parts)
     name_of = Dict(v => b for (b, v) in ix.node_of)
@@ -404,7 +451,7 @@ function _judge_free_taps(net::Dict{String,Any})
     z_step = zeros(n)          # relative voltage change per VA behind the node, from its parent
     function impedance!(v, step)
         z = try
-            _NO_LOAD_PATHS * step()
+            step()
         catch err
             err isa InterruptException && rethrow()
             Inf
@@ -563,9 +610,7 @@ function _judge_free_taps(net::Dict{String,Any})
             dependent = s * spread
             ratings = [get(t, "s_rating", nothing) for t in bank]
             rating = all(r -> r isa Real && isfinite(r) && r > 0, ratings) ? Float64(sum(ratings)) : nothing
-            reason = if any(b -> !(get(buses, b, nothing) isa AbstractDict), buses_in(parts))
-                "a bus behind it is not declared"
-            elseif within(totals.unknown, parts) > 0
+            reason = if within(totals.unknown, parts) > 0
                 "the power that shunts, capacitors or lines behind it draw cannot be estimated"
             elseif rating === nothing && dependent > 0
                 "the unit has no valid rating to compare the power behind it with"

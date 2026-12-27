@@ -166,7 +166,8 @@ order of subtype and id.
   conductor, and one coil of each unit, to carry everything behind it. That is exact
   when a single phase draws it. Otherwise the pass can skip a unit that would hold: a
   balanced three-phase load, star or delta, is overstated by a factor of 3, a
-  two-phase one by up to 2, and a single capacitor between two lines by √3. A coil between two phases adds a
+  two-phase one by up to 2, and a single capacitor between two lines by √3. A coil
+  between two phases adds a
   factor of up to √3. With a range of 0.9 to 1.1 the size rule already limits the
   no-load power to 2.5 % of the rating, so for ratings this matters only in a narrow
   range.
@@ -176,13 +177,20 @@ order of subtype and id.
   With
 
   ```math
-  \varepsilon = \sum 2\,\frac{|Z|\,S}{V^2}
+  \varepsilon = \sum \frac{Z_\text{loop}\,S}{V^2}
   ```
 
   over the lines and transformers from the source to a bus, where ``S`` is the no-load
   power behind each of them (upstream of the unit: that of the unit alone), voltages
-  change by a factor of at most ``m = 1/(1-\varepsilon)``. The factor 2 is for the way
-  out and the way back. Currents are compared at ``m`` times their estimate, powers at
+  change by a factor of at most ``m = 1/(1-\varepsilon)``. ``Z_\text{loop}`` is for the
+  way out and the way back. For a line it is the largest
+  ``|Z_{ii}| + |Z_{jj}| + 2|Z_{ij}|`` over its conductors, or more where other couplings
+  are larger, so it holds for mutual impedances of either sign: a line code with
+  ``X_0 < X_1`` has negative ones. For a transformer it is twice the sum of the magnitudes
+  of its leakage and of its impedances from neutral to earth. The bound assumes that the
+  phase conductors together, and the neutral, each carry no more than the current of
+  ``S``, and it leaves out the impedance of earth electrodes at buses. Currents are
+  compared at ``m`` times their estimate, powers at
   ``m^2`` times, and voltages at ``2-m`` and ``m`` times. A leakage that drops 1 % at the
   no-load current gives a margin of 4 % on a rating, and one of 5 % gives 23 %; the
   excess found in a solve was between 0.6 % and 1.2 %, and between 5 % and 9 %. With an
@@ -190,7 +198,11 @@ order of subtype and id.
   reported power are without this margin.
 - **What the estimate cannot see.** It is a no-load estimate, not a power flow, and
   the loads upstream are not in it. No limit upstream of
-  the unit is checked. A 4 % voltage drop on a loaded feeder upstream, or a current,
+  the unit is checked. The voltage change that other equipment causes in an impedance
+  upstream is not in the margin either. With a capacitor of 2·S beside a bank with S
+  behind it, both behind a line that drops 1 % at the current of S, a rating of 1.056·S
+  is accepted, but the held case is infeasible. A 4 % voltage drop on a loaded feeder
+  upstream, or a current,
   power or rating limit there that is nearly reached, can make a held case
   infeasible that solves with the tap free.
 - **Order.** The pass sees only the limits that are in the case. `augment_case`
@@ -208,9 +220,12 @@ order of subtype and id.
 - **Loads of zero power.** `analyze` counts them as loads. Pass 3 removes them
   first by default, so the pass can treat a unit that the Finding does not name on
   the original case.
-- **Records that cannot be read.** With an undeclared bus or an unreadable shunt behind
-  a unit, or a transformer anywhere whose buses cannot be read, the unit is skipped and
-  has no Finding from this rule. The integrity checks report the record.
+- **Records that cannot be read.** When a shunt behind a unit cannot be read, the unit is
+  skipped, without a Finding from this rule. When a component anywhere has a bus that
+  is missing or not declared, or the case has a record of the wrong type, no unit is judged: a
+  customer that has lost its connection could belong behind any of them. The integrity
+  and schema checks report the record, and `results[:domain_rules]["free_taps_not_named"]`
+  has the reason for each unit.
 - **Undeclared neutral.** A shunt whose terminal may be the neutral counts at the
   phase voltage when the case does not say which terminal the neutral is.
 

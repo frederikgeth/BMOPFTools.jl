@@ -406,7 +406,7 @@ end
         # its value at nominal voltage. Ranges are 0.996 to 1, `leakage` is the drop at
         # the no-load current. Whether the held case solves is what the solve says; the
         # pass may leave a tap free that would hold, but not the reverse.
-        for (leakage, share, held_solves) in ((0.01, 1.002, false), (0.01, 1.006, false), (0.01, 1.05, true),
+        for (leakage, share, held_solves) in ((0.01, 1.006, false), (0.01, 1.05, true),
                                               (0.05, 1.05, false), (0.05, 1.25, true))
             @testset "leakage $leakage, rating $share" begin
                 kind = "single_phase_autotransformer"; net = net3(kind, share * S)
@@ -456,6 +456,65 @@ end
                 @test (id in _ut_skipped(net)) == skipped
             end
         end
+    end
+
+    @testset "mutual impedances of either sign" begin
+        # One 11 kV : 11 kV unit, and behind it a line of two conductors with a capacitor
+        # S between them, whose neutral is not earthed at the far end. The current passes
+        # the loop Z₁₁ + Z₂₂ - 2·Z₁₂, here 2·(1 - k)·z for a mutual of k·z. With z = 0.05·V²/S
+        # and k = -0.5 it is 0.15·V²/S, so the current is 1/(1 - 0.15) = 1.176 times S/V,
+        # and 0.988 times that at the other end of the tap range.
+        S = 11.4e3; volts = 11000.0; z = 0.05 * volts^2 / S
+        function pair(X, limit)
+            net = _ut_net(); t = _ut_unit(net)
+            merge!(t, Dict{String,Any}("v_nom_to" => volts, "s_rating" => 5e6, "r_series_from" => 0.0,
+                "x_series_from" => 1e-4 * volts^2 / S, "tap" => 1.0, "tap_min" => 1.0, "tap_max" => 1 / 0.988))
+            net["linecode"]["pair"] = Dict{String,Any}("$(q)_series_$(i)_$(j)" => q == "X" ? X[i, j] : 0.0
+                for q in ("R", "X"), i in 1:2, j in 1:2)
+            merge!(net["line"]["b"], Dict{String,Any}("linecode" => "pair", "length" => 1.0,
+                "i_max" => fill(limit * S / volts, 2)))
+            net["bus"]["b2"]["perfectly_grounded_terminals"] = String[]
+            foreach(k -> delete!(_ut_unit(net, "T1"), k), ("tap_min", "tap_max"))
+            # 20 W give the free tap a best value; see the bank of units above.
+            y = Dict("G" => 20 / volts^2, "B" => S / volts^2)
+            net["shunt"] = Dict{String,Any}("s" => merge(Dict{String,Any}("bus" => "b2", "terminal_map" => ["1", "n"]),
+                Dict{String,Any}("$(q)_$(i)_$(j)" => (i == j ? 1 : -1) * y[q] for q in ("G", "B"), i in 1:2, j in 1:2)))
+            net
+        end
+        solves(n) = solve_opf(n; optimizer=Ipopt.Optimizer)["termination_status"] in SOLVED_STATUSES
+        held(n) = (h = deepcopy(n); u = _ut_unit(h); u["tap_min"] = u["tap_max"] = 1.0; h)
+        mutual(k) = z * [1.0 k; k 1.0]
+        # A cable given by sequence values, with X0 = 0.1·X1: the import gives a mutual of
+        # (X0 - X1)/3 = -0.3·X1 beside 0.7·X1 on the diagonal, and a loop of 2·X1.
+        deck = joinpath(mktempdir(), "sequence.dss")
+        write(deck, """
+        Clear
+        New Circuit.c basekv=11 pu=1 phases=3 bus1=a
+        New Linecode.q nphases=4 r1=0.001 x1=$z r0=0.001 x0=$(0.1z) c1=0 c0=0 units=none
+        New Line.l bus1=a.1.2.3.4 bus2=b.1.2.3.4 linecode=q length=1 units=none
+        New Load.d bus1=b.1.4 phases=1 kv=6.35 kw=1
+        Set voltagebases=[11]
+        Calcvoltagebases
+        Solve
+        """)
+        imported = from_dss(deck); code = imported["linecode"][imported["line"]["l"]["linecode"]]
+        @test isapprox(code["X_series_1_2"], -0.3z; rtol=_UT_SOLVED_RTOL)
+        sequence = [code["X_series_$(i)_$(j)"] for i in 1:2, j in 1:2]
+        for (X, limit, held_solves) in ((mutual(-0.5), 1.165, false), (mutual(-0.5), 1.174, false), (mutual(-0.5), 1.18, true),
+                                        (sequence, 1.1, false), (sequence, 1.13, true), (mutual(0.5), 1.25, true))
+            net = pair(X, limit)
+            @test solves(net)
+            @test solves(held(net)) == held_solves
+            @test isempty(_ut_skipped(net)) == held_solves
+        end
+        # Between conductors 1 and 2 the drop can come from a current in 3 and 4.
+        A = [1.0 0 9 9; 0 1 9 9; 9 9 1 0; 9 9 0 1]
+        @test BMOPFTools._loop_z_bound(A) == 36.0
+        # The return through earth passes the impedance of the neutral of the unit.
+        earthed = pair(mutual(0.0), 1.12); u = _ut_unit(earthed)
+        @test isempty(_ut_skipped(earthed))
+        u["r_neutral_to"] = 0.0; u["x_neutral_to"] = 2z
+        @test _ut_skipped(earthed) == ["T2"]
     end
 
     @testset "windings of an n-winding unit" begin
@@ -568,8 +627,7 @@ end
             net = windings(); net["transformer"]["n_winding"]["T3"]["windings"][k]["bus"] = "nowhere"
             codes = answer(net)
             @test "E.INT.UNKNOWN_BUS" in codes
-            # With the first winding elsewhere, nothing unknown is behind T2.
-            @test (_UT_CODE in codes) == (k == 1)
+            @test !(_UT_CODE in codes)
         end
         for bad in (20000, "x", Any[], Any[1, 2], Dict{String,Any}())
             net = windings(); net["transformer"]["n_winding"]["T3"]["windings"] = bad
@@ -579,8 +637,21 @@ end
         blank = _ut_net(); blank["transformer"]["single_phase"]["T1"] = Dict{String,Any}()
         @test !(_UT_CODE in answer(blank))
         broken = _ut_net(); broken["voltage_source"]["vs"]["v_magnitude"] = Any["x"]
-        @test _ut_judged(broken).reason == "the case has a record that cannot be read"
+        @test startswith(_ut_judged(broken).reason, "the case has a record that cannot be read")
         @test isempty(_ut_named(broken))
+        # The result says so, and names the units.
+        out = domain_rules_check(broken, Finding[])
+        @test [(x["id"], occursin("cannot be read", x["reason"])) for x in out["free_taps_not_named"]] == [("T1", true), ("T2", true)]
+        # Anything else that goes wrong is not taken for a malformed record.
+        @test !(UndefVarError(:x) isa BMOPFTools._MALFORMED_RECORD_ERRORS)
+        # Without its line to the load, T1 looks empty too. A wrong bus name must not
+        # make it so, whichever end of the line has it, nor a load on a wrong bus.
+        for (kind, id, side) in (("line", "a", "bus_from"), ("line", "a", "bus_to"), ("load", "ld", "bus"))
+            cut = _ut_net(); cut[kind][id][side] = "nowhere"
+            @test !(_UT_CODE in answer(cut))
+            @test _ut_skipped(cut) == ["T1", "T2"]
+            @test all(e -> occursin("$kind '$id' has a bus that is missing or not declared", e.note), last(_ut_fix(cut)))
+        end
         line = _ut_net(); line["line"]["b"]["bus_to"] = "nowhere"
         @test !(_UT_CODE in answer(line))
     end

@@ -758,6 +758,7 @@ detail.
 | `max_adjacent_impedance_ratio` | Float | Largest series-impedance ratio between lines sharing a bus (buses with a source, transformer or switch excluded) |
 | `terminal_conventions` | Dict | Resolution of the case's terminal-role labels: `status`, `role_source`, `resolved_roles`, `declarations`, `invalid_declarations`, `unclassified_labels`, `unused_labels`, `unassessed_paths`, and the bounded usage view `usage_summary` (`n_references`, counts `by_reference_status` and `by_component_type`), `usage_witnesses` (up to `usage_witness_limit` rows, problem statuses first), `usage_witnesses_truncated`, `usage_ledger_included`; the full `usage` ledger only when `[domain_rules] terminal_usage_ledger = true` |
 | `unloaded_free_taps` | Vector | For each unit that `I.DOM.XFMR_FREE_TAP_NO_CUSTOMERS` names: `subtype`, `id` and all `downstream_buses` |
+| `free_taps_not_named` | Vector | For each unit with a free tap that the check found no customers behind and did not name: `subtype`, `id` and `reason`, for example that the tap decides too much power. In a case with a record that cannot be read, every unit with a free tap |
 
 ### Load voltage base
 

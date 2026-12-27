@@ -38,7 +38,8 @@ function domain_rules_check(net::Dict{String,Any},
     _check_transformer_ratings(net, findings, thresholds, n_checks)
     _check_transformer_neutral_grounding(net, findings, n_checks)
     _check_transformer_tap_bounds(net, findings, n_checks)
-    result["unloaded_free_taps"] = _check_unloaded_free_taps(net, findings, n_checks)
+    result["unloaded_free_taps"], result["free_taps_not_named"] =
+        _check_unloaded_free_taps(net, findings, n_checks)
     _check_transformer_ideal(net, findings, thresholds, n_checks)
     _check_transformer_resistance_absent(net, findings, n_checks)
     _check_transformer_leakage_physical(net, findings, n_checks)
@@ -1535,9 +1536,12 @@ end
 # place although no customer's voltage depends on it.
 function _check_unloaded_free_taps(net, findings, n_checks)
     n_checks[] += 1
-    named = Dict{String,Any}[]
+    named = Dict{String,Any}[]; others = Dict{String,Any}[]
     for u in _unloaded_free_taps(net)
-        u.reason === nothing || continue
+        if u.reason !== nothing
+            push!(others, Dict{String,Any}("subtype" => u.subtype, "id" => u.id, "reason" => u.reason))
+            continue
+        end
         push!(named, Dict{String,Any}("subtype" => u.subtype, "id" => u.id, "downstream_buses" => u.downstream))
         range = join((string(x.regulator === nothing ? "" : "regulator $(x.regulator) ",
                              "from $(x.lo) to $(x.hi)") for x in u.taps), ", ")
@@ -1561,7 +1565,7 @@ function _check_unloaded_free_taps(net, findings, n_checks)
                 "tap_dependent_limit_va" => u.rating === nothing ? nothing : _UNLOADED_TAP_POWER_SHARE * u.rating,
                 "s_rating_va" => u.rating, "limit_at_held_tap" => u.limit)))
     end
-    named
+    (named, others)
 end
 
 # A neutral impedance (`r/x_neutral_*`) that the OPF and the admittance
