@@ -601,7 +601,7 @@ end
         @test isempty(open_ends(analyze(net)))
         # A rod on a neutral that only the buses name earths its end.
         SAF.line!(net, "j", "e", 5); SAF.bus!(net, "rod"; terminals=["4"]); SAF.earth!(net, "rod")
-        SAF.line!(net, "e", "rod", 3; map=["4"]); net["bus"]["rod"]["neutral_terminal"] = "4"
+        SAF.line!(net, "e", "rod", 3; map=["4"]); net["bus"]["rod"]["neutral_terminal"] = net["bus"]["e"]["neutral_terminal"] = "4"
         @test raised(net)["W.CONN.DANGLING_EARTHED"].detail["buses"] == ["e", "x"]
     end
 
