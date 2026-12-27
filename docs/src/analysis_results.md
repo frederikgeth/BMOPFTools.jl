@@ -330,11 +330,20 @@ winding, shunt, or the end of a neutral-only branch. A shunt that only earths a
 neutral is not equipment. That is decided from the terminals the shunt acts on,
 those with a nonzero entry in its conductance or susceptance matrix: all of them
 must have the neutral or earth role and none the phase role, and the susceptance
-entries must sum to no more than the conductance entries, in magnitude. The roles
-are the declared `terminal_conventions`, or else the naming convention (`n`). A
-neutral reactor is therefore equipment, and so is a shunt on a label without a
-role. A three-wire or Kron-reduced case has no neutral terminal, so all its shunts
-are equipment.
+entries must sum to no more than the conductance entries, in magnitude. A neutral
+reactor is therefore equipment, while a resistive neutral earth of any size is
+not: a neutral earthing resistor at a substation counts as an earth. A bus reached
+by one neutral-only branch that holds nothing but an earth is an earth rod, and
+counts as a neutral earth of the bus it hangs from.
+
+The roles are the declared `terminal_conventions`. Without them they are the
+naming convention (`n`) and the `neutral_terminal` of the bus. A case that has
+neither, such as one with terminals `1` to `4` and no declaration, does not say
+which conductor is the neutral. A conductance on a single terminal then counts as
+equipment, and the bus is listed in `undetermined_shunt_buses`: whether it is an
+empty end was not assessed. Declare `terminal_conventions` to settle it. A
+three-wire or Kron-reduced case has no neutral terminal, so all its shunts are
+equipment.
 
 | Key | Type | Meaning |
 |---|---|---|
@@ -342,6 +351,7 @@ are equipment.
 | `equipment_free_buses` | Dict | `n`, `share_of_buses` (a fraction), the split `n_dead_end`, `n_pass_through`, `n_junction`, and the bus ids `pass_through` and `junction` |
 | `dead_end_branches` | Dict | `n_branches`, `n_buses`, `share_of_buses`, `line_length_m`, `share_of_line_length` (of the lines with a declared length), `n_lines_without_length`, and `branches`, the largest first |
 | `line_length_m`, `n_lines_without_length` | Number | Declared length of all lines, and the number of lines without one |
+| `undetermined_shunt_buses` | Vector | Buses with a shunt that may be a neutral earth, but the case does not say which terminal is the neutral; it counts as equipment |
 | `areas` | Vector | One record per area ([below](#Areas-and-transformer-sides)) |
 | `transformers` | Vector | One record per transformer ([below](#Areas-and-transformer-sides)) |
 
@@ -350,7 +360,12 @@ one neighbor left is removed, until none remains. A chain or a small tree withou
 equipment is thus found whole. Neighbors are counted, not lines, so an end fed by
 two parallel lines is still an end. The remaining buses without equipment are
 pass-through points (two neighbors left) or junctions (three or more). A ring of
-lines between different buses that carries no equipment is not removed.
+lines between different buses that carries no equipment is not removed, and neither
+is a branch that ends at a transformer without customers, because a transformer is
+equipment; `n_customers_downstream` of that transformer is then 0.
+
+Lengths are sums over line records, so each of two parallel lines counts. They are
+neither a route length nor a conductor length.
 
 Each entry of `branches` has `buses`, `n_buses`, `n_ends` (buses with at most one
 neighbor in the whole network), `attached_to` (the remaining buses it hangs from;
@@ -366,26 +381,31 @@ transformer. Each entry of `areas` has:
 |---|---|
 | `anchor` | Smallest bus id of the area; other records refer to the area by it |
 | `n_buses`, `n_nodes` | Buses, and points after closed switches and zero-impedance lines are collapsed |
-| `nominal_v`, `nominal_v_reason` | Nominal voltage per conductor from `results[:voltage_levels]`, or `nothing` with the reason `no_voltage_level` or `conflicting_voltage_levels` (values more than 5 % apart) |
+| `nominal_v`, `nominal_v_reason` | Nominal voltage per conductor from `results[:voltage_levels]`, or `nothing` with the reason `no_voltage_level` or `conflicting_voltage_levels` (values more than 5 % apart). Where the buses differ by less, it is the middle of their range, which does not depend on the number of buses |
 | `equipment` | Count of each kind of equipment in the area |
 | `n_dead_end_buses` | Buses of the area that are dead ends |
 | `n_service_ends`, `n_service_ends_without_customer` | Line ends that look like service connections, and those without a load, generator or IBR |
 | `transformer_sides` | The transformer sides connected to the area: `subtype`, `id`, `side` |
 
 A service end is a point with one neighbor in an area below 1 kV per conductor
-that has a transformer, with nothing attached but loads, generators, IBRs and
+that a transformer or a voltage source is connected to, with nothing attached but loads, generators, IBRs and
 neutral earths. The rule reads only the graph: it does not look at line length or
 line code, and a mains cable that ends without a joint counts as well.
 
-Each entry of `transformers` has `subtype`, `id`, `sides`, `status`, `reason` and
-`n_customers_downstream`. Each side has `side`, `bus`, the `area` it is in,
+Each entry of `transformers` has `subtype`, `id`, `bank`, `sides`, `status`,
+`reason` and `n_customers_downstream`. `bank` lists the units of the bank of
+single-phase units it belongs to, and is empty for a unit on its own. A bank is
+one transformer in all that follows, when each unit serves its own secondary
+conductors; with a parallel unit in it, every unit stands alone. Each side has `side`, `bus`, the `area` it is in,
 `reaches` (which of `load`, `generator`, `ibr` and `voltage_source` are in that
 area, and `transformer` when another unit is connected to it),
 `shares_area_with_other_side`, and `downstream`.
 
 A side is downstream when removing the transformer cuts it off from every source.
 `n_customers_downstream` counts the loads, generators and IBRs there, also beyond
-further transformers. Where no side can be called downstream, `status` is
+further transformers. Use this count to ask whether a transformer serves
+anybody: `reaches` stops at the next transformer, so upstream of an in-line
+regulator it shows `transformer` and no `load`. Where no side can be called downstream, `status` is
 `undetermined`, `downstream` and `n_customers_downstream` are `nothing`, and
 `reason` says why:
 
@@ -394,7 +414,7 @@ further transformers. Where no side can be called downstream, `status` is
 | `no_source` | No side reaches a source |
 | `same_bus` | Every side is on one bus |
 | `multiple_sources` | Without the transformer, sources remain in more than one part |
-| `parallel_path` | Another path joins the two sides: a line, a closed tie between secondaries, or a second transformer. The units of a single-phase bank are parallel paths of each other |
+| `parallel_path` | Another path joins the two sides: a line, a closed tie between secondaries, or a second transformer |
 | `no_side_with_a_bus` | The record names no bus |
 
 ## Diversity

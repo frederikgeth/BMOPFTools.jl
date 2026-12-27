@@ -140,6 +140,23 @@ function _transformer_bank_groups(net)
     result()
 end
 
+"""
+    _transformer_bank_units(net) -> Dict{Tuple{String,String},Tuple{String,String}}
+
+The bank of each single-phase unit that shares its work with others: `(subtype,
+id)` to `(supply bus, secondary bus)`. A bank here has two or more units, each on
+its own secondary conductors. A group with a parallel unit, a unit that could not
+be read or an ambiguous reading is left out, so its units stand alone.
+"""
+function _transformer_bank_units(net)
+    banks = _transformer_bank_groups(net)
+    clear = Set((g["supply_buses"], g["bus_to"]) for g in banks.groups
+                if length(g["units"]) > 1 && isempty(g["parallel_units"]) &&
+                   isempty(g["unassessed_units"]) && !g["ambiguous"])
+    Dict{Tuple{String,String},Tuple{String,String}}(unit => (first(supply), bus_to)
+        for (unit, (supply, bus_to)) in banks.membership if (supply, bus_to) in clear)
+end
+
 # Conductors as a union-find over (bus, terminal) nodes: two nodes are one
 # conductor when a branch of one of the given `kinds` maps them onto each
 # other (position k of `terminal_map_from` onto position k of

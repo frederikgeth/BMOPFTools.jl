@@ -95,7 +95,7 @@ function connectivity_analysis(net::Dict{String,Any},
     for (id, sw) in get(net, "switch", Dict())
         bf = get(sw, "bus_from", nothing); bt = get(sw, "bus_to", nothing)
         check_self_loop!("switch", id, bf, bt)
-        get(sw, "open_switch", false) && continue
+        get(sw, "open_switch", false) === true && continue
         add_edge_safe!(bf, bt; neutral_only=_neutral_only_branch(sw, roles))
     end
 
@@ -266,7 +266,7 @@ function connectivity_analysis(net::Dict{String,Any},
     end
     open_sw_buses = String[]
     for (_, sw) in get(net, "switch", Dict())
-        !get(sw, "open_switch", false) && continue
+        get(sw, "open_switch", false) === true || continue
         for b in (get(sw, "bus_from", nothing), get(sw, "bus_to", nothing))
             b isa AbstractString && !(b in powered) && push!(open_sw_buses, b)
         end
@@ -782,7 +782,7 @@ function _galvanic_zones(net::Dict{String,Any};
     end
     for (_, sw) in get(net, "switch", Dict())
         sw isa AbstractDict || continue
-        get(sw, "open_switch", false) && continue
+        get(sw, "open_switch", false) === true && continue
         _neutral_only_branch(sw, roles) && continue
         f = get(sw, "bus_from", nothing); t = get(sw, "bus_to", nothing)
         (f isa AbstractString && t isa AbstractString && f != t) && add_edge!(f, t)
