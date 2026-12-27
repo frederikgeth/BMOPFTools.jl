@@ -1,6 +1,6 @@
 # BMOPF Network Summary: case_development_example
 
-**Generated:** 2026-12-27 22:21:25  
+**Generated:** 2026-12-27 22:50:54  
 **Findings:** 0 errors · 1 warnings · 11 info  
 **Convention:** LV_230V: 4-wire; 1 grounding point(s); series-only line model
 
@@ -46,6 +46,7 @@ Nominal phase-to-reference magnitudes; balanced three-phase line-to-line values 
 | Mean degree | 1.5 |
 | Max degree | 2 |
 | Degree-1 buses | 2 |
+| Buses without equipment | 1 (25.0 %): 0 dead ends, 1 pass-through bus, 0 junctions |
 | Tree depth (max hops) | 3 |
 
 ### Physical branch structure

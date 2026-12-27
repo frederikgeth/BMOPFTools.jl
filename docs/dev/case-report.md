@@ -1,6 +1,6 @@
 # BMOPF Network Summary: eu_tn_four_wire
 
-**Generated:** 2026-12-27 22:22:09  
+**Generated:** 2026-12-27 22:51:30  
 **Findings:** 0 errors · 1 warnings · 7 info  
 **Convention:** MV_5.8kV: no branch conductors represented; LV_231V: 4-wire; 1 grounding point(s); series-only line model
 
@@ -53,6 +53,7 @@ Nominal phase-to-reference magnitudes; balanced three-phase line-to-line values 
 | Mean degree | 1.6 |
 | Max degree | 3 |
 | Degree-1 buses | 3 |
+| Buses without equipment | 1 (20.0 %): 1 dead end, 0 pass-through buses, 0 junctions |
 | Tree depth (max hops) | 3 |
 
 ### Physical branch structure
