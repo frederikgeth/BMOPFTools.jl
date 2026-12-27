@@ -201,6 +201,16 @@ println("volt_watt : ", augB["control_profile"]["vvw"]["volt_watt"])
 B = solve_and_report(augB)
 ```
 
+The preset's breakpoints are volts on a 230 V phase-to-neutral supply, so
+`augment_case` installs them only where every unit under the profile reads a
+nominal voltage within 9 % of that, phase to neutral. Otherwise it leaves the
+curves blank, the OPF refuses the profile, and the manifest (discarded as `_`
+above) says why in `edit_findings`. The units here fit. The voltage follows the
+source magnitude, so a head held above nominal can push a 433 V secondary out of
+the 9 %: state `v_declared` on the inverter buses then.
+[Pass 5](@ref "Pass 5 — Smart-IBR Volt-var/Volt-watt defaults (optional)")
+gives the rule.
+
 Compared with A, the units absorb reactive power and export less active power,
 and the worst voltage falls. To see which segment of the curves each unit sits
 on, print its own monitored voltage and dispatch:

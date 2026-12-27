@@ -637,7 +637,9 @@ reason = "E.COMP.MISSING_REQUIRED reports an absent field; REVIEW: the FOUR_LEG 
 "src/augmentation/scenarios.jl" = 1
 "src/io/frozen_dispatch.jl" = 1
 "src/io/project_solution.jl" = 2
+"src/validation/connection_voltage.jl" = 1
 "src/validation/device_indexing.jl" = 1
+"src/validation/domain_rules.jl" = 1
 "src/validation/ibr_rules.jl" = 6
 "src/validation/integrity.jl" = 1
 "src/validation/operability_reserve.jl" = 1
@@ -723,12 +725,21 @@ field = 'voltage_reference'
 value = '"PN_PER_PHASE"'
 reason = "default of docs/src/spec/control-profile.md"
 [default.reads]
+"src/augmentation/ibr.jl" = 1
 "src/io/frozen_dispatch.jl" = 1
+"src/validation/domain_rules.jl" = 1
 "src/validation/ibr_rules.jl" = 2
 "src/validation/integrity.jl" = 1
 "src/validation/operability_reserve.jl" = 1
 "src/validation/power_factor.jl" = 1
 "src/validation/solution.jl" = 1
+
+[[default]]
+field = 'voltage_reference'
+value = 'preset_reference'
+reason = "the reference the preset itself fills in where the profile states none; the manifest records it"
+[default.reads]
+"src/augmentation/ibr.jl" = 1
 
 [[default]]
 field = 'vpn_max'

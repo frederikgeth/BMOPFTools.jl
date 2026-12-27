@@ -31,8 +31,9 @@ Give either a short-circuit power or explicit sequence impedances:
   `|Z1| = c_factor·U² / s_sc`, split by `x_over_r` (default 10, the
   standard's `R = 0.1·X` when the ratio is unknown; `Inf` gives a pure
   reactance). `U` is `v_base` [V, line-to-line] or, when it is `nothing`,
-  √3 times the mean phase-terminal magnitude of the source setpoint, the
-  value [`voltage_level_analysis`](@ref) also seeds from. `c_factor = 1.0`
+  √3 times the nominal voltage of the source, the value
+  [`voltage_level_analysis`](@ref) also starts from. It does not move with the
+  setpoint `v_magnitude`. `c_factor = 1.0`
   suits power-flow studies; IEC 60909 uses 1.05–1.1 for maximum
   short-circuit currents. The zero-sequence magnitude is `z0_over_z1·|Z1|`,
   split by `x0_over_r0` (default `x_over_r`).
@@ -48,7 +49,7 @@ earth potential (below).
 Effect on each selected source at bus `B`
 -----------------------------------------
 1. A new bus `<id_prefix><source id>` with the source's three phase
-   terminals, no neutral.
+   terminals, no neutral, and the `v_declared` of `B` if it has one.
 2. A linecode and a 1 m line of the same id from the new bus to `B`, phase
    terminals only. The linecode's `source` field names it a Thevenin
    equivalent, so provenance checks do not treat it as authored line data,
@@ -300,13 +301,15 @@ function _scenario_add_object!(writes, plan, path::Vector{String}, record, rule,
         "edit" => editname, "scenario" => plan.name), extra)))
 end
 
-# Line-to-line base of a three-phase source: √3 × mean phase magnitude.
-_srcmove_v_ll(vs, phases) = sqrt(3) * sum(Float64.(vs["v_magnitude"])[phases]) / 3
+# Line-to-line nominal voltage of a three-phase source (`source_nominal.jl`), not
+# its set-point.
+_srcmove_v_ll(net, sid) = sqrt(3) * _source_nominal(net, sid)
 
 # Add the Thevenin bus, linecode and line of `e` for source `sid` (phase
 # labels `ph`, line-to-line base `U`), the line ending at bus `to_bus`. Returns
 # the new ids and the manifest note.
-function _srcz_branch!(writes, plan, taken, e::SourceImpedanceEdit, sid, ph, U, to_bus, editname)
+function _srcz_branch!(writes, plan, taken, e::SourceImpedanceEdit, sid, ph, U, to_bus, editname;
+                       declared=nothing)
     z1, z0 = _srcz_sequence(e, U)
     base = "$(e.id_prefix)$sid"
     nb = _scenario_fresh_id!(taken["bus"], base)
@@ -325,7 +328,9 @@ function _srcz_branch!(writes, plan, taken, e::SourceImpedanceEdit, sid, ph, U, 
            "S″k = $(e.s_sc) VA at U = $(round(U; sigdigits=6)) V (Z1 = $(round(z1; sigdigits=6)) Ω)"
     note = "$(plan.name): Thevenin equivalent behind voltage_source '$sid', $desc"
     owner = Dict{String,Any}("source" => sid)
-    _scenario_add_object!(writes, plan, ["bus", nb], Dict{String,Any}("terminal_names" => copy(ph)),
+    bus = Dict{String,Any}("terminal_names" => copy(ph))
+    declared === nothing || (bus["v_declared"] = declared)
+    _scenario_add_object!(writes, plan, ["bus", nb], bus,
         "scenario_source_impedance", note, editname, owner)
     _scenario_add_object!(writes, plan, ["linecode", lcid], _srcz_linecode(z1, z0, derivation),
         "scenario_source_impedance", note, editname, owner)
@@ -353,10 +358,10 @@ function _plan_edit(net, e::SourceImpedanceEdit, plan::_ScenarioPlan)
         end
         push!(selected, sid)
         bid = vs["bus"]
-        U = something(e.v_base, _srcmove_v_ll(vs, phases))
+        U = something(e.v_base, _srcmove_v_ll(net, sid))
         ph = String.(vs["terminal_map"])[phases]
         nb, lid, lcid, note = _srcz_branch!(writes, plan, taken, e, sid, ph, U, bid,
-                                            "SourceImpedanceEdit")
+                                            "SourceImpedanceEdit"; declared=_declared_nominal(net, bid))
         old = _srcmove_plan!(writes, plan, net, sid, vs, phases, neutrals, nb, 0.0,
                              "scenario_source_impedance", note, "SourceImpedanceEdit")
         push!(plan.baselines, ("voltage_source/$sid/source_impedance", Dict{String,Any}(
