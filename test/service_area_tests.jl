@@ -202,10 +202,10 @@ const SAF = ServiceAreaFixtures
         SAF.line!(net, "z", "y", 5); SAF.line!(net, "z", "y", 6; id="twin")
         @test SAF.roles(net)[:dead_end] == Set(["e", "y"])
         @test SAF.analysis(net)["dead_end_branches"]["line_length_m"] == 11.0
-        # A switch state that is not Boolean is refused, as in the other passes,
-        # and not read as closed.
+        # A switch state that is not Boolean is refused by name, not read as closed.
         net["switch"]["switch:bb-a"]["open_switch"] = "false"
-        @test_throws TypeError BMOPFTools._service_area_index(net)
+        @test_throws "switch:bb-a" BMOPFTools._service_area_index(net)
+        @test_throws ArgumentError BMOPFTools._service_area_index(net)
         net["switch"]["switch:bb-a"]["open_switch"] = false
         # A ring without equipment is not removed, which the docstring states.
         SAF.line!(net, "z", "w1", 1); SAF.line!(net, "w1", "w2", 1); SAF.line!(net, "w2", "z", 1)
@@ -228,6 +228,19 @@ const SAF = ServiceAreaFixtures
         SAF.line!(net, "e", "rod2", 3; map=["4"])
         @test SAF.roles(net)[:dead_end] == Set(["e"])
         @test only(SAF.analysis(net)["dead_end_branches"]["branches"])["n_neutral_earths"] == 1
+        # Two parallel neutral lines join it as one does, and a neutral that only
+        # the buses name is followed the same way.
+        SAF.line!(net, "e", "rod2", 3; id="twin", map=["4"])
+        undeclared = deepcopy(net); delete!(undeclared, "terminal_conventions")
+        for (_, bus) in undeclared["bus"]
+            "4" in bus["terminal_names"] && (bus["neutral_terminal"] = "4")
+        end
+        for n in (net, undeclared)
+            @test SAF.roles(n)[:dead_end] == Set(["e"])
+            dead = SAF.analysis(n)["dead_end_branches"]
+            @test dead["line_length_m"] == 5.0
+            @test only(dead["branches"])["n_neutral_earths"] == 1
+        end
         # A neutral that goes on to a second bus is no rod, and holds its ends.
         SAF.bus!(net, "rod3"; terminals=["4"]); SAF.line!(net, "rod2", "rod3", 3; map=["4"])
         @test isempty(SAF.roles(net)[:dead_end])
@@ -323,6 +336,13 @@ const SAF = ServiceAreaFixtures
         # Two units on the same phase are parallel, and each stands alone.
         r = SAF.analysis(bank(phases=["1", "2", "2"]))
         @test (SAF.unit(r, "U1")["reason"], SAF.unit(r, "U1")["bank"]) == ("parallel_path", String[])
+        # Units that share the secondary bus are one bank, also when each feeds a
+        # circuit of its own: with a load on phase 1 alone, the idle units report it
+        # too. The docs state this limit.
+        net = bank(); empty!(net["line"])
+        for p in SAF.PHASES; SAF.line!(net, "lv", "own$p", 10; map=[p, "4"]); end
+        SAF.load!(net, "own1")
+        @test [SAF.unit(SAF.analysis(net), "U$k")["n_customers_downstream"] for k in 1:3] == [1, 1, 1]
         # A tie from the bank to another supply is found for every unit.
         net = bank(); SAF.source!(net, "h")
         @test SAF.unit(SAF.analysis(net), "U2")["reason"] == "multiple_sources"

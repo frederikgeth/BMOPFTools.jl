@@ -32,7 +32,7 @@ function _profile_nw_domain(net, raw)
         cfg in ("WYE", "DELTA") || return "unsupported_configuration"
         n > 0 && (cfg != "DELTA" || length(tm) == 2 || (n >= 2 && neutral === nothing)) || return "invalid_phase_count"
         any(haskey(w, k) for k in _PROFILE_NW_TAP_KEYS) && return "unsupported_tap_declaration"
-        v = get(w, "v_nom", 1.0)
+        v = get(w, "v_nom", nothing)      # absent: refused by the builders too
         _profile_square_scale(v) || return "invalid_nominal_voltage"
         push!(nph, n)
     end
