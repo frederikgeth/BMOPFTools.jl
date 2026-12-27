@@ -582,9 +582,15 @@ end
 
     @testset "a neutral that is not declared for the case" begin
         net = base(; conventions=false); SAF.line!(net, "j", "x", 50); SAF.earth!(net, "x")
-        # Not assessed, and the reports say so.
+        # Not assessed, and a Finding and the reports say so.
         @test isempty(raised(net))
         report = analyze(net)
+        open_ends(r) = [(f.severity, f.detail["n_buses"], f.detail["buses"], f.detail["buses_truncated"])
+                        for f in r.findings if f.code == "I.CONN.EARTHED_END_UNDETERMINED"]
+        @test open_ends(report) == [(BMOPFTools.INFO, 1, ["x"], false)]
+        # A shunt at a bus with a customer is no open question about an end.
+        served = deepcopy(net); SAF.load!(served, "x")
+        @test isempty(open_ends(analyze(served)))
         @test report.results[:service_areas]["undetermined_shunt_buses"] == ["x"]
         @test occursin("1 more with a shunt that may be a neutral earth", sprint(io -> render(report, io)))
         # The neutral that the buses name is honored.
@@ -592,6 +598,11 @@ end
             "4" in bus["terminal_names"] && (bus["neutral_terminal"] = "4")
         end
         @test raised(net)["W.CONN.DANGLING_EARTHED"].detail["buses"] == ["x"]
+        @test isempty(open_ends(analyze(net)))
+        # A rod on a neutral that only the buses name earths its end.
+        SAF.line!(net, "j", "e", 5); SAF.bus!(net, "rod"; terminals=["4"]); SAF.earth!(net, "rod")
+        SAF.line!(net, "e", "rod", 3; map=["4"]); net["bus"]["rod"]["neutral_terminal"] = "4"
+        @test raised(net)["W.CONN.DANGLING_EARTHED"].detail["buses"] == ["e", "x"]
     end
 
     @testset "lines in parallel and lines without a length" begin
@@ -601,11 +612,16 @@ end
         @test raised(net)["W.CONN.DANGLING_EARTHED"].detail["buses"] == ["c2", "x"]
         f = raised(net)["I.CONN.DEAD_END_BRANCHES"]
         @test (f.detail["line_length_m"], f.detail["n_lines_without_length"]) == (110.0, 0)
-        @test !occursin("without a length", f.message)
+        @test f.detail["n_lines_without_length_in_network"] == 0
         delete!(net["line"]["line:c1-c2"], "length")
         f = raised(net)["I.CONN.DEAD_END_BRANCHES"]
         @test (f.detail["line_length_m"], f.detail["n_lines_without_length"]) == (70.0, 1)
-        @test occursin("not counting 1 line(s) of the network without a length", f.message)
+        @test f.detail["n_lines_without_length_in_network"] == 1
+        # Without any length there is no share, and the count remains.
+        foreach(l -> delete!(l, "length"), values(net["line"]))
+        f = raised(net)["I.CONN.DEAD_END_BRANCHES"]
+        @test f.detail["share_of_line_length"] === nothing
+        @test f.detail["n_lines_without_length_in_network"] == length(net["line"])
     end
 
     @testset "bounded evidence" begin
@@ -628,7 +644,7 @@ end
         @test length(first(report.results[:service_areas]["dead_end_branches"]["branches"])["buses"]) == 12
         # The summary line of both reports, and the JSON report.
         # 38 buses. Once the ends are gone, j keeps two neighbors, bb and h.
-        expected = "35 (92.1 %): 34 dead ends, 1 pass-through buses, 0 junctions"
+        expected = "35 (92.1 %): 34 dead ends, 1 pass-through bus, 0 junctions"
         @test any(l -> startswith(l, "    Buses without equipment ") && endswith(l, " $expected"),
                   split(sprint(io -> render(report, io)), "\n"))
         @test occursin("| Buses without equipment | $expected |", sprint(io -> render_markdown(report, io)))

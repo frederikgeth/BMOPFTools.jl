@@ -488,8 +488,8 @@ function _report_dead_end_branches!(findings, dead, n_buses, length_share, n_unm
     percent(x) = "$(round(100 * x; digits=1)) %"
     push!(findings, Finding(INFO, "I.CONN.DEAD_END_BRANCHES", :connectivity, :network, nothing,
         "$in_branches of $n_buses buses ($(percent(in_branches / n_buses))" *
-        (length_share === nothing ? "" : ", with $(percent(length_share)) of the line length" *
-         (n_unmeasured == 0 ? "" : ", not counting $n_unmeasured line(s) of the network without a length")) *
+        (length_share === nothing ? "" : ", with $(percent(length_share)) of the line length") *
+        (n_unmeasured == 0 ? "" : ", not counting $n_unmeasured line(s) of the network without a length") *
         ") lie on $(length(dead)) dead-end branch(es) without a load, generator, IBR or other " *
         "equipment. The largest has $largest buses. Check whether customers are missing there; " *
         "if not, a study can leave them out" *
