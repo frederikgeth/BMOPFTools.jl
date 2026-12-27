@@ -1,7 +1,7 @@
 # BMOPF Network Summary: case_development_example
 
-**Generated:** 2026-12-25 01:33:05  
-**Findings:** 0 errors · 1 warnings · 12 info  
+**Generated:** 2026-12-27 03:04:35  
+**Findings:** 0 errors · 1 warnings · 11 info  
 **Convention:** LV_230V: 4-wire; 1 grounding point(s); series-only line model
 
 ---
@@ -200,7 +200,7 @@ Farthest bus from the nearest supply boundary (declared line lengths; up to 10 z
 
 ## 9. Data Quality Summary
 
-**Total findings:** 13 (0 errors, 1 warnings, 12 info)
+**Total findings:** 12 (0 errors, 1 warnings, 11 info)
 
 ### 🟡 Warnings
 
@@ -257,9 +257,6 @@ Farthest bus from the nearest supply boundary (declared line lengths; up to 10 z
 
 - **[I.SCHEMA.VERSION_UNKNOWN]** `network`  
   Spec version 'unknown' has no bundled JSON Schema; structural validation skipped. Unknown-field catalog still runs.
-
-- **[I.SCHEMA.UNKNOWN_FIELDS]** `bus`  
-  bus has field(s) not in the BMOPF schema: v_declared.
 
 - **[I.SCHEMA.UNKNOWN_FIELDS]** `network`  
   meta has field(s) not in the BMOPF schema: source.
