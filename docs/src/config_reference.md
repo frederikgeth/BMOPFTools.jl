@@ -226,7 +226,7 @@ The smart-IBR presets are the AS/NZS 4777.2:2020 default response modes; only
 |---|---|---|---|---|---|---|
 | `augment.voltage_snap.enabled` | `false` | bool | — | `true` snaps each bus's derived nominal voltage to the nearest standard level before voltage bounds are computed. A bus with an explicit `v_declared` is never re-snapped. | — | `augment_case` |
 | `augment.voltage_snap.preset` | `"IEC_50Hz"` | string | — | Standard levels to snap to: `"IEC_50Hz"`, `"ANSI_60Hz"` or `"none"` (only `levels`). | — | `augment_case` |
-| `augment.voltage_snap.tolerance` | `0.1` | float | — | Snaps only when the relative distance to the nearest standard level, abs(v / standard − 1), is at most this; other buses are left unchanged. | — | `augment_case` |
+| `augment.voltage_snap.tolerance` | `0.1` | float | — | Snaps only when the relative distance to the nearest standard level, abs(v / standard − 1), is at most this; other buses are left unchanged. A voltage that is not at a level is also left unchanged when a second level is within 7 %, or within this tolerance and less than twice as far as the nearest. | `I.PROV.VOLTAGE_SNAP_AMBIGUOUS` | `augment_case` |
 | `augment.voltage_snap.levels` | `[]` | array | V | Extra phase-to-neutral levels merged with the preset. | — | `augment_case` |
 | `augment.transformer_snap.enabled` | `false` | bool | — | Runs pass 7 of `augment_case`: snap transformers to the reference units of `region`. | — | `augment_case` |
 | `augment.transformer_snap.region` | `""` | string | — | Region of the reference units: a region of `transformer_units`. Required when the pass is enabled; an unknown or empty region is an error. | — | `augment_case` |
@@ -330,6 +330,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `I.PROV.EARTH_OUTSIDE_PROFILE` | `provenance.earthing.profile`, `provenance.earthing.profiles` |
 | `I.PROV.EARTH_RETURN_DOMINANT` | `provenance.earthing.dominant_return_share` |
 | `I.PROV.LINE_SWITCH_LIKE` | `provenance.switch_like.z_per_m`, `provenance.switch_like.z_total` |
+| `I.PROV.VOLTAGE_SNAP_AMBIGUOUS` | `augment.voltage_snap.tolerance` |
 | `I.PROV.XFMR_RATING_OFF_SERIES` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series` |
 | `I.PROV.XFMR_REFERENCE_UNMATCHED` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.voltage_rtol` |
 | `I.PROV.XFMR_Z_OFF_REFERENCE` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.z_band_factor` |
@@ -885,7 +886,10 @@ bands = [
 #
 # Snap rule: nearest standard level within the relative `tolerance` band; a
 # value outside every band is left unchanged (so genuinely non-standard buses
-# are preserved). Off by default — no behavior change unless enabled.
+# are preserved). So is a value that two levels could explain, such as 10.5 kV
+# (10 or 11 kV) or 34.65 kV (33 kV at 1.05 pu, or 35 kV); it is reported
+# (I.PROV.VOLTAGE_SNAP_AMBIGUOUS). Off by default — no behavior change unless
+# enabled.
 #
 # Levels are PHASE-TO-NEUTRAL (per-conductor) volts, matching how v_nom is
 # reported. The familiar line-to-line name is given in a comment in the preset
