@@ -546,9 +546,41 @@ end
         net = base(); SAF.bus!(net, "rod"; terminals=["4"]); SAF.earth!(net, "rod")
         SAF.line!(net, "h", "rod", 3; map=["4"])
         @test isempty(raised(net))
+        # At an end without a customer, the electrode earths that end.
+        SAF.line!(net, "h", "e", 5); SAF.bus!(net, "rod2"; terminals=["4"]); SAF.earth!(net, "rod2")
+        SAF.line!(net, "e", "rod2", 3; map=["4"])
+        @test raised(net)["W.CONN.DANGLING_EARTHED"].detail["buses"] == ["e"]
         # The earthed star point of an unloaded transformer.
         net = base(); SAF.transformer!(net, "T2", "mv", "l2"); SAF.earth!(net, "l2")
         @test isempty(raised(net))
+    end
+
+    @testset "a neutral that is not declared for the case" begin
+        net = base(; conventions=false); SAF.line!(net, "j", "x", 50); SAF.earth!(net, "x")
+        # Not assessed, and the reports say so.
+        @test isempty(raised(net))
+        report = analyze(net)
+        @test report.results[:service_areas]["undetermined_shunt_buses"] == ["x"]
+        @test occursin("1 more with a shunt that may be a neutral earth", sprint(io -> render(report, io)))
+        # The neutral that the buses name is honored.
+        for (_, bus) in net["bus"]
+            "4" in bus["terminal_names"] && (bus["neutral_terminal"] = "4")
+        end
+        @test raised(net)["W.CONN.DANGLING_EARTHED"].detail["buses"] == ["x"]
+    end
+
+    @testset "lines in parallel and lines without a length" begin
+        net = base(); SAF.line!(net, "j", "c1", 30); SAF.line!(net, "j", "c1", 30; id="twin")
+        SAF.line!(net, "c1", "c2", 40); SAF.earth!(net, "c2")
+        SAF.line!(net, "j", "x", 5); SAF.line!(net, "j", "x", 5; id="twin2"); SAF.earth!(net, "x")
+        @test raised(net)["W.CONN.DANGLING_EARTHED"].detail["buses"] == ["c2", "x"]
+        f = raised(net)["I.CONN.DEAD_END_BRANCHES"]
+        @test (f.detail["line_length_m"], f.detail["n_lines_without_length"]) == (110.0, 0)
+        @test !occursin("without a length", f.message)
+        delete!(net["line"]["line:c1-c2"], "length")
+        f = raised(net)["I.CONN.DEAD_END_BRANCHES"]
+        @test (f.detail["line_length_m"], f.detail["n_lines_without_length"]) == (70.0, 1)
+        @test occursin("not counting 1 line(s) of the network without a length", f.message)
     end
 
     @testset "bounded evidence" begin
@@ -562,12 +594,18 @@ end
         @test length(f.detail["largest_branches"]) == f.detail["largest_branches_limit"] == 10
         first_branch = first(f.detail["largest_branches"])
         @test (first_branch["n_buses"], length(first_branch["buses"]), first_branch["buses_truncated"]) == (12, 10, true)
+        # Twelve earthed ends: the Finding names ten of them, the result all.
+        foreach(k -> SAF.earth!(net, "e$k.$(k == 1 ? 12 : 2)"), 1:12)
+        earthed = analyze(net); d = raised(net)["W.CONN.DANGLING_EARTHED"].detail
+        @test (d["n_buses"], length(d["buses"]), d["buses_truncated"]) == (12, 10, true)
+        @test length(earthed.results[:connectivity]["dangling_earthed_buses"]) == 12
         # The result keeps the whole branch.
         @test length(first(report.results[:service_areas]["dead_end_branches"]["branches"])["buses"]) == 12
         # The summary line of both reports, and the JSON report.
         # 38 buses. Once the ends are gone, j keeps two neighbors, bb and h.
         expected = "35 (92.1 %): 34 dead ends, 1 pass-through buses, 0 junctions"
-        @test occursin("Buses without equipment: $expected", sprint(io -> render(report, io)))
+        @test any(l -> startswith(l, "    Buses without equipment ") && endswith(l, " $expected"),
+                  split(sprint(io -> render(report, io)), "\n"))
         @test occursin("| Buses without equipment | $expected |", sprint(io -> render_markdown(report, io)))
         mktempdir() do dir
             path = joinpath(dir, "report.json"); render(report, path)

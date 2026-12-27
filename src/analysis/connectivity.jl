@@ -306,26 +306,35 @@ function connectivity_analysis(net::Dict{String,Any},
     end
 
     # Ends that hold nothing but a neutral earth. The shunt keeps them out of
-    # the list above, although it serves nobody. The branch that reaches the bus
-    # must carry a phase: an earth electrode at the end of a neutral conductor is
-    # where it belongs. A transformer winding is equipment, so the earthed star
-    # point of an unloaded transformer is not listed either.
-    equipment_shunt_buses = Set(string(get(s, "bus", "")) for (_, s) in get(net, "shunt", Dict())
-                                if !_neutral_earth_shunt(s, roles))
+    # the list above, although it serves nobody. One neighbor must be joined by
+    # a branch that carries a phase: an earth electrode at the end of a neutral
+    # conductor is where it belongs, and it earths the bus it hangs from. A
+    # transformer winding is equipment, so the earthed star point of an unloaded
+    # transformer is not listed either.
+    kind_of(s) = _shunt_kind(s, roles, get(buses, get(s, "bus", nothing), nothing))
+    earth_shunt_buses = Set{String}(); equipment_shunt_buses = Set{String}()
+    for (_, s) in get(net, "shunt", Dict())
+        push!(kind_of(s) === :neutral_earth ? earth_shunt_buses : equipment_shunt_buses, string(get(s, "bus", "")))
+    end
+    earthed_by_rod, rods = _earth_rods(net, roles)
     winding_buses = Set(b for subtype in TRANSFORMER_SUBTYPES
                         for (_, t) in get(xfmr, subtype, Dict()) if t isa AbstractDict
                         for (_, b) in _transformer_sides(subtype, t))
     occupied = union(load_buses, gen_buses, cap_buses, ibr_buses, vsrc_set,
                      equipment_shunt_buses, winding_buses)
-    earthed = sort!([b for b in degree_1_buses
-                     if b in shunt_buses && !(b in occupied) && degree(g_phase, bus_index[b]) == 1])
+    earthed = sort!([b for (b, i) in bus_index
+                     if (b in earth_shunt_buses || haskey(earthed_by_rod, b)) && !(b in occupied) &&
+                        degree(g_phase, i) == 1 &&
+                        count(j -> !(bus_names[j] in rods), neighbors(g, i)) == 1])
     result["dangling_earthed_buses"] = earthed
     if !isempty(earthed)
         push!(findings, Finding(WARNING, "W.CONN.DANGLING_EARTHED", :connectivity, :bus, nothing,
             "$(length(earthed)) line end(s) have a neutral earth and nothing else: no load, " *
             "generator, IBR, capacitor or other shunt. Check whether a customer is missing " *
             "there; if not, the earth adds a path that may not exist.",
-            Dict{String,Any}("buses" => earthed)))
+            Dict{String,Any}("n_buses" => length(earthed),
+                "buses" => earthed[1:min(end, _DEAD_END_WITNESSES)],
+                "buses_truncated" => length(earthed) > _DEAD_END_WITNESSES)))
     end
 
     # Galvanic-zone phase topology: tag split-phase (center-tap-fed) and SWER
