@@ -130,7 +130,7 @@ function _render_connectivity(r::SummaryReport, io::IO; color::Bool=false)
     _kv_row(io, "Degree-2 buses (pass-through)", get(d,"n_degree_2","?"); indent=4)
 
     empty = _equipment_free_summary(r)
-    empty === nothing || println(io, "  Buses without equipment: $empty")
+    empty === nothing || _kv_row(io, "Buses without equipment", empty; indent=4)
 
     depth = get(d, "tree_depth_max", nothing)
     depth !== nothing && _kv_row(io, "Max tree depth (hops)", depth; indent=2)
