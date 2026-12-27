@@ -749,6 +749,7 @@ detail.
 | `load_voltage_base` | Dict | How many voltage-dependent loads had their `v_nom` compared with the nominal voltage across their terminals (`n_compared`), how many had not because the case does not determine that voltage (`n_indeterminate`), and `indeterminate`: reason → `count` and up to 20 example `loads`. See [below](#Load-voltage-base) |
 | `max_adjacent_impedance_ratio` | Float | Largest series-impedance ratio between lines sharing a bus (buses with a source, transformer or switch excluded) |
 | `terminal_conventions` | Dict | Resolution of the case's terminal-role labels: `status`, `role_source`, `resolved_roles`, `declarations`, `invalid_declarations`, `unclassified_labels`, `unused_labels`, `unassessed_paths`, and the bounded usage view `usage_summary` (`n_references`, counts `by_reference_status` and `by_component_type`), `usage_witnesses` (up to `usage_witness_limit` rows, problem statuses first), `usage_witnesses_truncated`, `usage_ledger_included`; the full `usage` ledger only when `[domain_rules] terminal_usage_ledger = true` |
+| `unloaded_free_taps` | Vector | For each unit that `I.DOM.XFMR_FREE_TAP_NO_CUSTOMERS` names: `subtype`, `id` and all `downstream_buses` |
 
 ### Load voltage base
 

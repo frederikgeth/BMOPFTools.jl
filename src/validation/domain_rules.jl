@@ -38,7 +38,7 @@ function domain_rules_check(net::Dict{String,Any},
     _check_transformer_ratings(net, findings, thresholds, n_checks)
     _check_transformer_neutral_grounding(net, findings, n_checks)
     _check_transformer_tap_bounds(net, findings, n_checks)
-    _check_unloaded_free_taps(net, findings, n_checks)
+    result["unloaded_free_taps"] = _check_unloaded_free_taps(net, findings, n_checks)
     _check_transformer_ideal(net, findings, thresholds, n_checks)
     _check_transformer_resistance_absent(net, findings, n_checks)
     _check_transformer_leakage_physical(net, findings, n_checks)
@@ -1535,22 +1535,29 @@ end
 # place although no customer's voltage depends on it.
 function _check_unloaded_free_taps(net, findings, n_checks)
     n_checks[] += 1
+    named = Dict{String,Any}[]
     for u in _unloaded_free_taps(net)
+        u.reason === nothing || continue
+        push!(named, Dict{String,Any}("subtype" => u.subtype, "id" => u.id, "downstream_buses" => u.downstream))
         range = join((string(x.regulator === nothing ? "" : "regulator $(x.regulator) ",
                              "from $(x.lo) to $(x.hi)") for x in u.taps), ", ")
         push!(findings, Finding(INFO, "I.DOM.XFMR_FREE_TAP_NO_CUSTOMERS", :domain_rules,
             :transformer, u.id,
             "Transformer '$(u.id)' ($(u.subtype)): the tap is free ($range), but no load, " *
-            "generator or IBR is downstream. " * (u.n_shunts == 0 ?
-                "Two solutions can then differ in the tap and in the voltages downstream without meaning. " :
-                "Only the power that the $(u.n_shunts) shunt(s) there draw depends on the tap. ") *
+            "generator or IBR is downstream. The tap changes the no-load power there by an " *
+            "estimated $(_fmt_va(u.tap_dependent_va)), so two solutions can differ in it and in " *
+            "the voltages downstream without meaning. " *
             "Fix the tap, or leave this part out of a comparison of solutions.",
             Dict{String,Any}("subtype" => u.subtype, "sides" => u.sides, "buses" => u.buses,
                 "taps" => [Dict{String,Any}("regulator" => x.regulator, "min" => x.lo,
                                             "max" => x.hi, "stored" => x.stored, "declared" => x.declared) for x in u.taps],
-                "n_downstream_buses" => u.n_downstream, "downstream_buses" => u.downstream,
-                "n_downstream_shunts" => u.n_shunts)))
+                "n_downstream_buses" => length(u.downstream),
+                "downstream_buses" => u.downstream[1:min(end, _DOWNSTREAM_BUS_WITNESSES)],
+                "n_downstream_shunts" => u.n_shunts, "no_load_w" => u.no_load_w,
+                "no_load_va" => u.no_load_va, "tap_dependent_va" => u.tap_dependent_va,
+                "s_rating_va" => u.rating)))
     end
+    named
 end
 
 # A neutral impedance (`r/x_neutral_*`) that the OPF and the admittance

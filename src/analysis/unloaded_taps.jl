@@ -36,89 +36,317 @@ end
 
 const _DOWNSTREAM_BUS_WITNESSES = 10
 
-# Whether shunt `sh` makes the tap above it matter for the reactive power of the
-# network: a susceptance on a phase, as a capacitor or a reactor has. `from_dss`
-# imports both as shunts. A record that cannot be read counts.
-function _phase_susceptance(sh, roles, bus)::Bool
-    _shunt_kind(sh, roles, bus) === :equipment || return false
-    tm = _terminal_list(get(sh, "terminal_map", nothing))
-    B = try
-        _pattern_keys_to_matrix(sh, "B_")
-    catch err
-        err isa InterruptException && rethrow()
-        return true
+# Largest tap-dependent part of the no-load power behind a transformer, as a
+# share of its rating, at which the tap is taken to have no purpose. Over a range
+# of 0.9 to 1.1, where V² changes by 41 %, 1 % of the rating stands for a no-load
+# power of 2.5 % of the rating. That is above the no-load current of a common
+# distribution transformer (about 1 %) and well below a capacitor bank, a heater
+# or the charging of kilometers of medium-voltage cable behind the same unit.
+const _UNLOADED_TAP_POWER_SHARE = 0.01
+
+# Power that the admittance matrix `Y` (S) on terminals `tm` draws when each
+# phase of the bus has `volts` to earth and the neutral has none: active power
+# (W), and the sum of the magnitudes of the powers of its elements (VA), so that
+# a capacitor does not hide a reactor. Element (i, j) is the off-diagonal entry
+# between two terminals, element i the rest of row i, to earth. Two phases are
+# √3 apart on a bus with three of them, and otherwise counted as opposite.
+function _no_load_draw(tm, Y, is_return, volts, n_phase)
+    size(Y, 1) == size(Y, 2) <= length(tm) && all(isfinite, Y) ||
+        throw(ArgumentError("admittance matrix does not fit its terminal map"))
+    n = size(Y, 1); returns = [is_return(t) for t in tm[1:n]]
+    between = (n_phase >= 3 ? 3.0 : 4.0) * volts^2
+    watts = va = 0.0
+    add!(y, v2) = (watts += real(y) * v2; va += abs(y) * v2)
+    for i in 1:n
+        returns[i] || add!(sum(@view Y[i, :]), volts^2)
+        for j in i+1:n
+            returns[i] && returns[j] && continue
+            add!(-(Y[i, j] + Y[j, i]) / 2, returns[i] || returns[j] ? volts^2 : between)
+        end
     end
-    B === nothing && return false
-    size(B, 1) == size(B, 2) <= length(tm) && all(isfinite, B) || return true
-    neutral = bus isa Dict && roles isa TerminalRoles ? _declared_bus_neutral(roles, bus) : nothing
-    phase(t) = t != neutral && !(roles isa TerminalRoles && _return_only_label(t, roles))
-    any(i -> phase(tm[i]) && any(!iszero, view(B, i, :)), axes(B, 1))
+    (watts, va)
+end
+
+# Excitation that a transformer record holds itself, as `(bus, watts, va)` for
+# one volt of the bus per phase: `g/b_no_load` on winding 2, or a `no_load_shunt`
+# that has not been turned into a shunt record. Empty when there is none.
+function _own_excitation(subtype, t)
+    explicit = get(t, "no_load_shunt", nothing)
+    winding, g, b = explicit isa AbstractDict ?
+        (get(explicit, "winding", nothing), get(explicit, "g", nothing), get(explicit, "b", nothing)) :
+        (2, get(t, "g_no_load", nothing), get(t, "b_no_load", nothing))
+    g === nothing && b === nothing && return nothing
+    y = complex(Float64(something(g, 0)), Float64(something(b, 0)))
+    iszero(y) && return nothing
+    if subtype in WINDING_LIST_SUBTYPES
+        w = _nw_windings(t)[winding]; coils = length(first(_nw_phase_terminals(w.terminal_map)))
+        return (String(w.bus), y * coils * (w.connection == "DELTA" ? 3 : 1))
+    end
+    three = subtype in ("wye_delta", "delta_wye")
+    delta = (subtype == "wye_delta") == (winding == 2) && three || subtype == "open_delta_regulator"
+    # The legacy fields are the total of the unit, the explicit record is per coil.
+    coils = subtype == "open_delta_regulator" ? 2 : three && explicit !== nothing ? 3 : 1
+    (string(t[winding == 1 ? "bus_from" : "bus_to"]), y * coils * (delta ? 3 : 1))
+end
+
+"""
+    _source_setpoint_range(net) -> (lowest, highest)
+
+Phase set-points of the voltage sources over their nominal voltage.
+"""
+function _source_setpoint_range(net)
+    ratios = Float64[]
+    for s in _source_nominals(net)
+        s.nominal > 0 || continue
+        for v in net["voltage_source"][s.source]["v_magnitude"]
+            isfinite(v) && !iszero(v) && push!(ratios, abs(v) / s.nominal)
+        end
+    end
+    isempty(ratios) ? (1.0, 1.0) : extrema(ratios)
+end
+
+# The taps at which pass 12 of `fix_case` would hold a unit, one per regulator:
+# the stored tap, or the nearest value in the range.
+function _target_taps(subtype, t)
+    values = _held_taps(subtype, t)
+    for x in _free_taps(subtype, t)
+        values[something(x.regulator, 1)] =
+            clamp(_tap_value_is_valid(x.stored) ? Float64(x.stored) : 1.0, x.lo, x.hi)
+    end
+    values
 end
 
 """
     _unloaded_free_taps(net) -> Vector{NamedTuple}
 
-The transformers with a free tap and no load, generator or IBR downstream, also
-not beyond further transformers. A unit comes after every unit that supplies it.
-The units of a bank of single-phase units (`_transformer_bank_units`) are judged
-together and have the same `visited`.
+The transformers with a free tap that are not known to serve a load, generator or
+IBR, also not beyond further transformers. A unit comes after every unit that
+supplies it. The units of a bank of single-phase units (`_transformer_bank_units`)
+are judged together and have the same `node`.
 
-A unit is left out when its downstream side cannot be told
-(`_transformer_downstream` gives a reason), as when the secondary is tied to
-another supply by a closed switch or a second transformer. It is also left out
-when a capacitor, or a shunt with a susceptance on a phase, is downstream: the
-tap then sets the reactive power that this equipment exchanges with the rest of
-the network. `n_shunts` counts the other downstream shunts that are not neutral
-earths; they draw active power that depends on the tap, and do not hold a unit
-back.
+`reason` is `nothing` for a unit whose tap has no purpose. Otherwise it says why
+the tap is left alone:
 
-`buses` are those of the transformer, `downstream` the first few buses behind it
-in alphabetical order, out of `n_downstream`.
+- the downstream side cannot be told (`_transformer_downstream` gives a reason),
+  as when the secondary is tied to another supply;
+- the power behind the unit cannot be estimated;
+- the tap decides more than `_UNLOADED_TAP_POWER_SHARE` of the rating.
+
+The power estimate sums, over all buses downstream, what shunts, capacitors, the
+shunt admittance of lines and the excitation of transformers draw without load
+(`_no_load_draw`). The voltage of a bus is its nominal level, times the set-point
+of the sources over their nominal, over the taps between the source and the bus: a
+fixed tap at its value, the tap of a unit listed here at `held`, and any other free
+tap at nominal, because the solve chooses it. `no_load_w` and `no_load_va` are at
+those voltages, and `tap_dependent_va` is the change of `no_load_va` over the range
+of the tap. Voltage drops and rises along lines are left out.
+
+- `held`: the taps at which `fix_case` would hold the unit (`_target_taps`);
+- `buses` are those of the transformer, `downstream` all buses behind it, in
+  alphabetical order;
+- `n_shunts`: the shunts and capacitors that draw power at those voltages;
+- `rating`: the rating of the unit, or the sum of its bank, in VA;
+- `limit`: a voltage limit downstream that may not hold at `held`, or `nothing`.
+  Limits behind a further free tap belong to that unit.
+
+Linear in the size of the network.
 """
 function _unloaded_free_taps(net::Dict{String,Any})
-    Unit = @NamedTuple{subtype::String, id::String, taps::Vector, sides::Vector{String},
-                       buses::Vector{String}, downstream::Vector{String}, n_downstream::Int,
-                       n_shunts::Int, visited::Int}
+    Unit = @NamedTuple{subtype::String, id::String, node::Int, taps::Vector, held::Vector{Float64},
+                       sides::Vector{String}, buses::Vector{String}, downstream::Vector{String},
+                       n_shunts::Int, no_load_w::Float64, no_load_va::Float64,
+                       tap_dependent_va::Float64, rating::Union{Nothing,Float64},
+                       reason::Union{Nothing,String}, limit::Union{Nothing,String}}
     out = Unit[]
     xfmr = get(net, "transformer", nothing)
     xfmr isa AbstractDict || return out
-    free = [(String(s), String(id), taps) for s in TRANSFORMER_SUBTYPES
-            for (id, t) in (sub = get(xfmr, s, nothing); sub isa AbstractDict ? sub : ())
-            if t isa AbstractDict for taps in (_free_taps(s, t),) if !isempty(taps)]
-    isempty(free) && return out
-
-    ix = _transformer_bank_downstream_index(net)
-    # Totals over a subtree, read as a difference of running sums in visiting order.
-    roles = _index_roles(net); records = get(net, "bus", Dict())
-    running(family, counts) = begin
-        at = zeros(Int, length(ix.order))
-        for (_, d) in get(net, family, Dict())
-            d isa AbstractDict && counts(d) || continue
-            v = get(ix.node_of, get(d, "bus", nothing), 0)
-            v == 0 || (at[ix.pre[v]] += 1)
+    ix = nothing; found = []
+    for s in TRANSFORMER_SUBTYPES
+        sub = get(xfmr, s, nothing)
+        for (id, t) in (sub isa AbstractDict ? sub : ())
+            t isa AbstractDict || continue
+            taps = _free_taps(s, t)
+            isempty(taps) && continue
+            ix === nothing && (ix = _transformer_bank_downstream_index(net))
+            down = _transformer_downstream(ix, s, string(id))
+            something(down.n_customers, 0) == 0 || continue
+            push!(found, (; subtype=String(s), id=string(id), t, taps, down, node=ix.units[(s, string(id))][1]))
         end
-        cumsum(at)
     end
-    record(d) = get(records, get(d, "bus", nothing), nothing)
-    capacitors = running("capacitor", _ -> true)
-    susceptances = running("shunt", d -> _phase_susceptance(d, roles, record(d)))
-    shunts = running("shunt", d -> _shunt_kind(d, roles, record(d)) !== :neutral_earth)
-    within(sums, v) = sums[ix.last[v]] - get(sums, ix.pre[v] - 1, 0)
+    isempty(found) && return out
+    sort!(found; by = u -> (ix.pre[u.node], u.subtype, u.id))
+
+    roles = _index_roles(net); buses = get(net, "bus", Dict())
+    level_of = voltage_level_analysis(net, Finding[])["bus_voltage_map"]
+    record(key) = xfmr[key[1]][key[2]]
+    members = Dict{Int,Vector{Tuple{String,String}}}()
+    for (key, (node, _)) in ix.units
+        push!(get!(() -> Tuple{String,String}[], members, node), key)
+    end
+    foreach(sort!, values(members))
+    listed = Set(u.node for u in found if u.down.reason === nothing)
+    is_free(key) = !isempty(_free_taps(key[1], record(key)))
+
+    # Voltage of each node over its nominal, lowest and highest, along the search
+    # tree. A transformer node carries the voltage of the side it is entered from.
+    side_of(key, bus_node) = first(name for (name, _, b) in ix.units[key][2] if b == bus_node)
+    factor = fill(_source_setpoint_range(net), length(ix.order))
+    for v in ix.order
+        p = ix.parent[v]
+        p == 0 && continue
+        factor[v] = factor[p]
+        haskey(members, p) || continue
+        key = first(members[p])
+        is_free(key) && !(p in listed) && continue
+        gain = _downstream_tap_factors(key[1], record(key), _target_taps(key[1], record(key)), side_of(key, v))
+        factor[v] = factor[p] .* gain
+    end
+
+    # What draws power without load, per node, and what cannot be estimated.
+    n = length(ix.order)
+    watts = zeros(n); va = zeros(n); n_shunts = zeros(Int, n); unknown = zeros(Int, n)
+    phases(bus) = count(t -> !_is_return(t, bus), _terminal_list(get(bus, "terminal_names", nothing)))
+    _is_return(t, bus) = roles isa TerminalRoles && _is_bus_return(t, roles, bus)
+    function draw!(bus, power)
+        v = get(ix.node_of, bus, 0)
+        v == 0 && return (0.0, 0.0)
+        at = ix.pre[v]
+        w, s = try
+            power(get(buses, bus, Dict{String,Any}()))
+        catch err
+            err isa InterruptException && rethrow()
+            (NaN, NaN)
+        end
+        iszero(s) && return (w, s)
+        volts = get(level_of, bus, NaN) * factor[v][2]
+        w *= volts^2; s *= volts^2
+        isfinite(w) && isfinite(s) ? (watts[at] += w; va[at] += s) : (unknown[at] += 1)
+        (w, s)
+    end
+    at_one_volt(tm, Y) = rec -> _no_load_draw(tm, Y, t -> _is_return(t, rec), 1.0, phases(rec))
+    entries(family) = ((id, d) for (id, d) in something(get(net, family, nothing), ())
+                       if d isa AbstractDict && get(d, "bus", nothing) isa AbstractString)
+    for (_, d) in entries("shunt")
+        _, s = draw!(d["bus"], rec -> begin
+            tm = _terminal_list(d["terminal_map"])
+            block(prefix) = (M = _pattern_keys_to_matrix(d, prefix);
+                             M === nothing ? zeros(length(tm), length(tm)) : _fitting_block(M, length(tm)))
+            at_one_volt(tm, complex.(block("G_"), block("B_")))(rec)
+        end)
+        v = get(ix.node_of, d["bus"], 0)
+        v == 0 || iszero(s) || (n_shunts[ix.pre[v]] += 1)
+    end
+    neutrals = _cap_neutral_labels(net)
+    for (id, d) in entries("capacitor")
+        _, s = draw!(d["bus"], rec -> begin
+            tm, B = _cap_bmatrix(d; neutral_labels=neutrals, name=id)
+            at_one_volt(tm, complex.(0.0, B))(rec)
+        end)
+        v = get(ix.node_of, d["bus"], 0)
+        v == 0 || iszero(s) || (n_shunts[ix.pre[v]] += 1)
+    end
+    linecodes = something(get(net, "linecode", nothing), Dict{String,Any}())
+    for (_, l) in something(get(net, "line", nothing), ())
+        l isa AbstractDict || continue
+        halves = try
+            _line_shunt_complex(l, linecodes)
+        catch err
+            err isa InterruptException && rethrow()
+            (fill(complex(NaN), 1, 1), nothing)
+        end
+        for (Y, bus_key, map_key) in zip(halves, ("bus_from", "bus_to"), ("terminal_map_from", "terminal_map_to"))
+            Y === nothing && continue
+            bus = get(l, bus_key, nothing)
+            bus isa AbstractString || continue
+            draw!(bus, rec -> at_one_volt(_terminal_list(l[map_key]), Y)(rec))
+        end
+    end
+    for key in keys(ix.units)
+        own = try
+            _own_excitation(key[1], record(key))
+        catch err
+            err isa InterruptException && rethrow()
+            (last(_transformer_sides(key[1], record(key)))[2], complex(NaN))
+        end
+        own === nothing || draw!(own[1], _ -> (real(own[2]), abs(own[2])))
+    end
+    totals = map(x -> cumsum(x), (; watts, va, n_shunts, unknown))
+    within(sums, parts) = sum(v -> sums[ix.last[v]] - get(sums, ix.pre[v] - 1, zero(eltype(sums))), parts)
     name_of = Dict(v => b for (b, v) in ix.node_of)
 
-    for (subtype, id, taps) in free
-        down = _transformer_downstream(ix, subtype, id)
-        down.reason === nothing && down.n_customers == 0 || continue
-        sum(v -> within(capacitors, v) + within(susceptances, v), down.parts) == 0 || continue
-        behind = sort!(String[name_of[ix.order[k]] for v in down.parts for k in ix.pre[v]:ix.last[v]
-                              if haskey(name_of, ix.order[k])])
-        push!(out, (; subtype, id, taps, sides=unique(down.sides), buses=down.buses,
-                    downstream=behind[1:min(end, _DOWNSTREAM_BUS_WITNESSES)], n_downstream=length(behind),
-                    n_shunts=sum(v -> within(shunts, v), down.parts),
-                    visited=ix.pre[ix.units[(subtype, id)][1]]))
+    # The first limit that may not hold, up to the next free tap.
+    function missed_limit(parts)
+        for part in parts
+            k = ix.pre[part]
+            while k <= ix.last[part]
+                v = ix.order[k]
+                if haskey(members, v)
+                    any(is_free, members[v]) && (k = ix.last[v] + 1; continue)
+                elseif haskey(name_of, v)
+                    b = name_of[v]
+                    missed = _missed_voltage_limit(buses[b], roles, get(level_of, b, nothing), factor[v])
+                    missed === nothing || return "bus '$b' has a voltage limit that may not hold: $missed"
+                end
+                k += 1
+            end
+        end
+        nothing
     end
-    sort!(out; by = u -> (u.visited, u.subtype, u.id))
+
+    judged = Dict{Int,Any}()          # a bank is judged once
+    for u in found
+        parts = u.down.parts
+        shared = get!(judged, u.node) do
+            u.down.reason === nothing || return (; reason=_undetermined_downstream(u.down.reason), limit=nothing,
+                w=NaN, va=NaN, dependent=NaN, rating=nothing, behind=String[])
+            keys_here = members[u.node]
+            bank = [record(key) for key in keys_here]
+            w = within(totals.watts, parts); s = within(totals.va, parts)
+            # Change of V² over the range of the tap, over V² at the held tap.
+            spread = maximum(zip(keys_here, bank)) do (key, t)
+                held = _target_taps(key[1], t); side = first(u.down.sides)
+                ends = [held]
+                for x in _free_taps(key[1], t), tap in (x.lo, x.hi)
+                    push!(ends, [k == something(x.regulator, 1) ? tap : v for (k, v) in enumerate(held)])
+                end
+                gains = [_downstream_tap_factors(key[1], t, e, side) for e in ends]
+                (maximum(last.(gains))^2 - minimum(first.(gains))^2) / first(first(gains))^2
+            end
+            dependent = s * spread
+            ratings = [get(t, "s_rating", nothing) for t in bank]
+            rating = all(r -> r isa Real && isfinite(r) && r > 0, ratings) ? Float64(sum(ratings)) : nothing
+            reason = if within(totals.unknown, parts) > 0
+                "the power that shunts, capacitors or lines behind it draw cannot be estimated"
+            elseif rating === nothing && dependent > 0
+                "the unit has no valid rating to compare the power behind it with"
+            elseif rating !== nothing && dependent > _UNLOADED_TAP_POWER_SHARE * rating
+                "the tap decides an estimated $(_fmt_va(dependent)) of what shunts, capacitors, lines and " *
+                "cores behind it draw, more than $(round(100 * _UNLOADED_TAP_POWER_SHARE; digits=2)) % of the rating"
+            end
+            limit = rating !== nothing && s > rating ?
+                "the no-load power behind it exceeds its rating of $(_fmt_va(rating))" : missed_limit(parts)
+            behind = sort!(String[name_of[ix.order[k]] for v in parts for k in ix.pre[v]:ix.last[v]
+                                  if haskey(name_of, ix.order[k])])
+            (; reason, limit, w, va=s, dependent, rating, behind)
+        end
+        push!(out, (; u.subtype, u.id, u.node, u.taps, held=_target_taps(u.subtype, u.t),
+            sides=unique(u.down.sides), buses=u.down.buses,
+            downstream=shared.behind,
+            n_shunts=isempty(parts) ? 0 : within(totals.n_shunts, parts), no_load_w=shared.w, no_load_va=shared.va,
+            tap_dependent_va=shared.dependent, shared.rating, shared.reason, shared.limit))
+    end
+    out
 end
+
+# A matrix with sparse keys can be smaller than its terminal map; a larger one is
+# an error, which `_no_load_draw` raises.
+_fitting_block(M, n) = maximum(size(M)) <= n ? _zero_padded_block(M, n) : M
+
+_undetermined_downstream(reason) = "its downstream side cannot be told: " * get(Dict(
+    "no_source" => "no source reaches it",
+    "same_bus" => "all its windings are on one bus",
+    "multiple_sources" => "it joins two supplies",
+    "parallel_path" => "another path runs beside it"), reason, reason)
 
 # The taps at which a transformer without a free tap is held, one per regulator:
 # equal bounds win over the stored tap, as in the OPF. A stored tap that is not
