@@ -402,19 +402,56 @@ end
                 @test all(f -> occursin("infeasible", f.message) == !can_hold, found)
             end
         end
+        # The series impedance of the unit raises the voltage, and so the power, above
+        # its value at nominal voltage. Ranges are 0.996 to 1, `leakage` is the drop at
+        # the no-load current. Whether the held case solves is what the solve says; the
+        # pass may leave a tap free that would hold, but not the reverse.
+        for (leakage, share, held_solves) in ((0.01, 1.002, false), (0.01, 1.006, false), (0.01, 1.05, true),
+                                              (0.05, 1.05, false), (0.05, 1.25, true))
+            @testset "leakage $leakage, rating $share" begin
+                kind = "single_phase_autotransformer"; net = net3(kind, share * S)
+                for t in values(net["transformer"][kind])
+                    merge!(t, Dict{String,Any}("x_series_from" => leakage * volts^2 / S, "tap_ratio_min" => 0.996))
+                end
+                @test solves(net)
+                @test solves(held(net, kind)) == held_solves
+                @test isempty(_ut_skipped(net)) == held_solves
+            end
+        end
+        # The same rise can break a voltage limit: 1 % of 11 kV is 110 V.
+        for (limit, skipped) in ((11050.0, true), (11300.0, false))
+            kind = "single_phase_autotransformer"; net = net3(kind, 5e6)
+            for t in values(net["transformer"][kind]); t["x_series_from"] = 0.01 * volts^2 / S; end
+            net["bus"]["b1"]["vpn_max"] = fill(limit, 3)
+            @test isempty(_ut_skipped(net)) != skipped
+            @test solves(held(net, kind)) != skipped
+        end
+        # An impedance that cannot be read leaves no bound, so a limit counts as missed.
+        blind = net3("single_phase_autotransformer", 5e6)
+        for t in values(blind["transformer"]["single_phase_autotransformer"]); t["x_series_from"] = NaN; end
+        @test _ut_skipped(blind) == ["R1", "R2", "R3"]
+        # A three-phase unit with a neutral has three coils, declared or by the name `n`.
+        for margin in (0.99, 1.01)
+            net = net3("delta_wye", S); t = pop!(net["transformer"], "delta_wye")["R1"]
+            merge!(t, Dict{String,Any}("terminal_map_from" => wires, "v_nom_from" => volts, "v_nom_to" => volts,
+                                       "s_rating" => 3 * margin * S))
+            net["transformer"]["single_phase"]["R1"] = t
+            @test _ut_skipped(net) == (margin < 1 ? ["R1"] : String[])
+            margin < 1 && @test occursin("3 coils", only(last(_ut_fix(net))).note)
+        end
         # The two halves of a center-tapped winding share its rating, and a coil between
         # two phases feeds a load to earth at √3 times the voltage of that load.
         path(name) = joinpath(@__DIR__, "data", "profiler_systems", name)
         for (file, sub, tm, share) in (("na_mgn_split_phase.json", "center_tap", ["b", "n"], 2.0),
                                        ("na_high_leg_open_delta.json", "single_phase", ["c", "n"], sqrt(3)))
-            for (margin, skipped) in ((0.99, true), (1.01, false))
+            for (margin, skipped) in ((0.99, true), (1.05, false))
                 net = parse_bmopf(path(file)); empty!(net["load"])
                 for units in values(net["transformer"]), t in values(units); t["s_rating"] = 1e6; end
                 net["shunt"]["s"] = Dict{String,Any}("bus" => "svc", "terminal_map" => tm,
-                    "G_1_1" => 1.0, "G_1_2" => -1.0, "G_2_1" => -1.0, "G_2_2" => 1.0)
+                    "G_1_1" => 0.01, "G_1_2" => -0.01, "G_2_1" => -0.01, "G_2_2" => 0.01)
                 (id, t) = only(net["transformer"][sub])
                 merge!(t, Dict{String,Any}("tap" => 1.0, "tap_min" => 0.9999, "tap_max" => 1.0001))
-                va = 120.0^2 * (sub == "center_tap" ? 1 : 3)
+                va = 0.01 * 120.0^2 * (sub == "center_tap" ? 1 : 3)
                 t["s_rating"] = margin * share * va
                 @test (id in _ut_skipped(net)) == skipped
             end
@@ -423,7 +460,8 @@ end
 
     @testset "windings of an n-winding unit" begin
         # T3 with three windings hangs behind T2: its second winding feeds the shunt.
-        # 28.8 kVA at 240 V is 120 A there.
+        # 28.8 kVA at 240 V is 120 A there, and the bound on the voltage rise in the
+        # impedances before it adds 6 %.
         function windings(; kw...)
             net = _ut_shunted(["1"]; bus="c1", B_1_1=0.5)
             net["bus"]["c1"] = deepcopy(net["bus"]["b1"]); net["bus"]["d1"] = deepcopy(net["bus"]["b1"])
@@ -439,9 +477,9 @@ end
         end
         limit(key, x) = Dict{String,Any}(key => x)
         @test isempty(_ut_skipped(windings()))
-        for (net, skipped) in ((windings(w1=limit("i_max", 119.0)), true), (windings(w1=limit("i_max", 121.0)), false),
+        for (net, skipped) in ((windings(w1=limit("i_max", 119.0)), true), (windings(w1=limit("i_max", 135.0)), false),
                                (windings(w2=limit("i_max", 119)), true), (windings(w2=limit("s_max", 28700)), true),
-                               (windings(w2=limit("s_max", 28900)), false),
+                               (windings(w2=limit("s_max", 34000)), false),
                                # The third winding carries nothing.
                                (windings(w3=limit("i_max", 1.0)), false), (windings(w3=limit("s_max", 1.0)), false))
             @test _ut_skipped(net) == (skipped ? ["T2"] : String[])
@@ -486,7 +524,65 @@ end
         net = from_dss(joinpath(@__DIR__, "data", "pf_comparison", "pf_yd_xfmr.dss")); empty!(net["load"])
         t = net["transformer"]["wye_delta"]["t1"]
         merge!(t, Dict{String,Any}("tap_min" => 0.9, "tap_max" => 1.1, "s_rating" => round(Int, t["s_rating"])))
-        @test _ut_named(net) == ["t1"] || _ut_skipped(net) == ["t1"]
+        # Its deck earths phase a of the delta side with 1000 S, which the estimate counts
+        # as a load of 57 MVA, so the tap is left alone.
+        @test isempty(_ut_named(net)) && _ut_skipped(net) == ["t1"]
+    end
+
+    @testset "records that name no known bus" begin
+        # Each case comes from a JSON file. The reference has a Finding of its own, and
+        # this pass says nothing about a unit whose surroundings it cannot read.
+        function answer(net)
+            mktempdir() do dir
+                path = joinpath(dir, "case.json"); write(path, JSON3.write(net))
+                report = analyze(path)
+                fix_case(parse_bmopf(path); recipe=FixRecipe(; _UT_ONLY...))
+                [f.code for f in report.findings]
+            end
+        end
+        maps = Dict("center_tap" => (["1", "n"], ["1", "n", "2"]), "delta_wye" => (["1", "2", "3"], ["1", "2", "3", "n"]),
+                    "wye_delta" => (["1", "2", "3", "n"], ["1", "2", "3"]), "open_delta_regulator" => (["1", "2", "3"], ["1", "2", "3"]))
+        for kind in setdiff(BMOPFTools.TRANSFORMER_SUBTYPES, ["n_winding"]), side in ("bus_to", "bus_from")
+            net = _ut_net(); t = pop!(net["transformer"]["single_phase"], "T2")
+            (from, to) = get(maps, kind, (["1", "n"], ["1", "n"]))
+            merge!(t, Dict{String,Any}("terminal_map_from" => from, "terminal_map_to" => to, side => "nowhere"))
+            if BMOPFTools._tap_keys(kind) === BMOPFTools._TAP_RATIO_KEYS
+                two(x) = kind == "open_delta_regulator" ? [x, x] : x
+                foreach(k -> delete!(t, k), ("tap", "tap_min", "tap_max"))
+                merge!(t, Dict{String,Any}("tap_ratio" => two(1.0), "tap_ratio_min" => two(0.9), "tap_ratio_max" => two(1.1), "regulator_type" => "B"))
+            end
+            get!(net["transformer"], kind, Dict{String,Any}())["T2"] = t
+            codes = answer(net)
+            @test "E.INT.UNKNOWN_BUS" in codes && !(_UT_CODE in codes)
+        end
+        function windings(; kw...)
+            net = _ut_shunted(["1"]; bus="b2", B_1_1=0.001); net["bus"]["c1"] = deepcopy(net["bus"]["b1"])
+            net["transformer"]["n_winding"] = Dict{String,Any}("T3" => Dict{String,Any}(
+                "windings" => Any[Dict{String,Any}("bus" => b, "terminal_map" => ["1", "n"], "v_nom" => 240.0,
+                    "configuration" => "WYE", "r_winding" => 0.001) for b in ("b2", "c1")],
+                "x_sc" => Dict{String,Any}("1_2" => 0.001), "s_rating" => 100e3))
+            net
+        end
+        @test _UT_CODE in answer(windings())
+        for k in 1:2
+            net = windings(); net["transformer"]["n_winding"]["T3"]["windings"][k]["bus"] = "nowhere"
+            codes = answer(net)
+            @test "E.INT.UNKNOWN_BUS" in codes
+            # With the first winding elsewhere, nothing unknown is behind T2.
+            @test (_UT_CODE in codes) == (k == 1)
+        end
+        for bad in (20000, "x", Any[], Any[1, 2], Dict{String,Any}())
+            net = windings(); net["transformer"]["n_winding"]["T3"]["windings"] = bad
+            @test !(_UT_CODE in answer(net))
+        end
+        # A record without a bus at all, and a table of the wrong type.
+        blank = _ut_net(); blank["transformer"]["single_phase"]["T1"] = Dict{String,Any}()
+        @test !(_UT_CODE in answer(blank))
+        broken = _ut_net(); broken["voltage_source"]["vs"]["v_magnitude"] = Any["x"]
+        @test _ut_judged(broken).reason == "the case has a record that cannot be read"
+        @test isempty(_ut_named(broken))
+        line = _ut_net(); line["line"]["b"]["bus_to"] = "nowhere"
+        @test !(_UT_CODE in answer(line))
     end
 
     @testset "a bank of single-phase units" begin

@@ -48,6 +48,38 @@ const _UNLOADED_TAP_POWER_SHARE = 0.01
 const _NO_LOAD_EQUAL_RTOL = 1e-9
 _is_above(x, limit) = !(x <= limit || isapprox(x, limit; rtol=_NO_LOAD_EQUAL_RTOL))
 
+# How many times the largest series impedance of a branch counts in the voltage change
+# along it: the current goes out through one conductor and returns through another. It
+# also covers a voltage between two phases, each with a drop of its own.
+const _NO_LOAD_PATHS = 2
+
+# Bound on the series impedance of a line (ohm), over all conductors and couplings.
+function _line_z_bound(l, linecodes)
+    Z, _ = _line_z_complex(l, linecodes)
+    Z === nothing ? NaN : maximum(abs, Z; init=0.0)
+end
+
+# Bound on the relative voltage change in a transformer per VA behind it. A coil
+# carries at most that power over the voltage of one phase, and `volts(bus)` is the
+# voltage of one phase.
+function _transformer_z_bound(subtype, t, volts)
+    if subtype in WINDING_LIST_SUBTYPES
+        return sum(abs, _nw_zb_matrix(t)) / volts(String(_nw_windings(t)[1].bus))^2
+    end
+    z_to = subtype == "center_tap" ? maximum(abs, _center_tap_leg_ohms(t)) : abs(_xfmr_series_ohms(t, "to"))
+    abs(_xfmr_series_ohms(t, "from")) / volts(t["bus_from"])^2 + z_to / volts(t["bus_to"])^2
+end
+
+# Whether the buses that a transformer record connects can be read.
+function _names_its_buses(subtype, t)
+    t isa AbstractDict || return false
+    subtype in WINDING_LIST_SUBTYPES ||
+        return all(key -> get(t, key, nothing) isa AbstractString, ("bus_from", "bus_to"))
+    ws = get(t, "windings", nothing)
+    ws isa AbstractVector && length(ws) >= 2 &&
+        all(w -> w isa AbstractDict && get(w, "bus", nothing) isa AbstractString, ws)
+end
+
 # Power that the admittance matrix `Y` (S) on terminals `tm` draws when each
 # phase of the bus has `volts` to earth and the neutral has none: active power
 # (W), and the sum of the magnitudes of the powers of its elements (VA), so that
@@ -151,7 +183,17 @@ of the sources over their nominal, over the taps between the source and the bus:
 fixed tap at its value, the tap of a unit listed here at `held`, and any other free
 tap at nominal, because the solve chooses it. `no_load_w` and `no_load_va` are at
 those voltages, and `tap_dependent_va` is the change of `no_load_va` over the range
-of the tap. Voltage drops and rises along lines are left out.
+of the tap. Voltage drops and rises in series impedances are left out of these.
+
+The comparison with limits includes them as a bound. With `ε` the sum, along the path
+from the source to a bus, of `_NO_LOAD_PATHS` times the impedance times the no-load
+power over V², voltages change by a factor of at most `m = 1/(1 - ε)`: the current
+through each impedance is itself at most `m` times its nominal value. Currents grow by
+`m`, powers by `m²`. Upstream of the unit only its own no-load power is counted, not
+that of others there.
+
+A record that cannot be read, or a bus that is not declared, leaves the units it
+concerns unjudged, with a `reason`; the integrity checks report the record.
 
 - `held`: the taps at which `fix_case` would hold the unit (`_target_taps`);
 - `buses` are those of the transformer, `downstream` all buses behind it, in
@@ -168,12 +210,32 @@ of the tap. Voltage drops and rises along lines are left out.
 Linear in the size of the network.
 """
 function _unloaded_free_taps(net::Dict{String,Any})
-    Unit = @NamedTuple{subtype::String, id::String, node::Int, taps::Vector, held::Vector{Float64},
-                       sides::Vector{String}, buses::Vector{String}, downstream::Vector{String},
-                       n_shunts::Int, no_load_w::Float64, no_load_va::Float64,
-                       tap_dependent_va::Float64, rating::Union{Nothing,Float64},
-                       reason::Union{Nothing,String}, limit::Union{Nothing,String}}
-    out = Unit[]
+    try
+        _judge_free_taps(net)
+    catch err
+        err isa InterruptException && rethrow()
+        # A case with a table or record of the wrong type. The checks of the schema say
+        # which; here no unit can be judged, and none is held or named.
+        xfmr = net["transformer"]
+        units = sort!([(String(s), string(id)) for s in TRANSFORMER_SUBTYPES if get(xfmr, s, nothing) isa AbstractDict
+                       for (id, t) in xfmr[s] if t isa AbstractDict && !isempty(_free_taps(s, t))])
+        _FreeTapUnit[_unjudged(s, id, -k, xfmr[s][id], String[], "the case has a record that cannot be read")
+                     for (k, (s, id)) in enumerate(units)]
+    end
+end
+
+const _FreeTapUnit = @NamedTuple{subtype::String, id::String, node::Int, taps::Vector, held::Vector{Float64},
+    sides::Vector{String}, buses::Vector{String}, downstream::Vector{String},
+    n_shunts::Int, no_load_w::Float64, no_load_va::Float64,
+    tap_dependent_va::Float64, rating::Union{Nothing,Float64},
+    reason::Union{Nothing,String}, limit::Union{Nothing,String}}
+
+_unjudged(subtype, id, node, t, buses, reason) = (; subtype, id, node, taps=_free_taps(subtype, t),
+    held=_target_taps(subtype, t), sides=String[], buses, downstream=String[], n_shunts=0,
+    no_load_w=NaN, no_load_va=NaN, tap_dependent_va=NaN, rating=nothing, reason, limit=nothing)
+
+function _judge_free_taps(net::Dict{String,Any})
+    out = _FreeTapUnit[]
     xfmr = get(net, "transformer", nothing)
     xfmr isa AbstractDict || return out
     ix = top = nothing; found = []
@@ -194,8 +256,21 @@ function _unloaded_free_taps(net::Dict{String,Any})
     isempty(found) && return out
     sort!(found; by = u -> (u.subtype, u.id))
 
-    roles = _index_roles(net); buses = get(net, "bus", Dict())
-    level_of = voltage_level_analysis(net, Finding[])["bus_voltage_map"]
+    # A transformer whose buses cannot be read may be behind any unit, so none is judged.
+    unread = sort!(["$s '$id'" for s in TRANSFORMER_SUBTYPES if get(xfmr, s, nothing) isa AbstractDict
+                    for (id, t) in xfmr[s] if !_names_its_buses(s, t)])
+    if !isempty(unread)
+        why = "the buses of transformer $(first(unread)) cannot be read, so what is behind this unit cannot be told"
+        return _FreeTapUnit[_unjudged(u.subtype, u.id, u.node, u.t, u.down.buses, why) for u in found]
+    end
+    roles = _index_roles(net); buses = get(net, "bus", nothing)
+    buses isa AbstractDict || (buses = Dict{String,Any}())
+    level_of = try              # without levels no power can be estimated
+        voltage_level_analysis(net, Finding[])["bus_voltage_map"]
+    catch err
+        err isa InterruptException && rethrow()
+        Dict{String,Float64}()
+    end
     record(key) = xfmr[key[1]][key[2]]
     members = Dict{Int,Vector{Tuple{String,String}}}()
     for (key, (node, _)) in ix.units
@@ -301,23 +376,40 @@ function _unloaded_free_taps(net::Dict{String,Any})
         end
         own === nothing || draw!(own[1], _ -> (real(own[2]), abs(own[2])))
     end
+    # A bus that is named but not declared: nothing is known about it.
+    for (b, v) in ix.node_of
+        get(buses, b, nothing) isa AbstractDict || (unknown[ix.pre[v]] += 1)
+    end
     totals = map(x -> cumsum(x), (; watts, va, n_shunts, unknown))
     within(sums, parts) = sum(v -> sums[ix.last[v]] - get(sums, ix.pre[v] - 1, zero(eltype(sums))), parts)
     name_of = Dict(v => b for (b, v) in ix.node_of)
 
-    # Ratings and current limits that the no-load power behind a branch may exceed,
-    # by the node at its far end. All of the power beyond a loop counts for each
-    # branch in the loop.
-    overloads = Dict{Int,String}()
-    note!(v, text) = (overloads[v] = min(get(overloads, v, text), text))
+    # Ratings and current limits of the branches, by the node at the far end, with the
+    # no-load power or current to compare them with. All of the power beyond a loop
+    # counts for each branch in the loop. `value` is at nominal voltages; `power`
+    # says whether it grows with the square of the voltage. `over` is the limit in the
+    # terms of `value`, and `text` words the problem for a value.
+    Check = @NamedTuple{value::Float64, power::Bool, over::Any, text::Function}
+    checks = Dict{Int,Vector{Check}}()
+    check!(v, value, power, over, text) = push!(get!(() -> Check[], checks, v), (; value, power, over, text))
     behind_node(v) = within(totals.va, (top[v],))
     phase_volts(bus, v=ix.node_of[bus]) = get(level_of, bus, NaN) * factor[v][1]
     function check_current!(v, what, limits, s, volts)
-        (iszero(s) || isempty(limits)) && return
-        amps = s / volts
-        any(x -> !(x isa Real) || _is_above(amps, x), limits) &&
-            note!(v, "$what has a current limit that the no-load current behind it, up to " *
-                     "$(round(amps; sigdigits=3)) A, may exceed")
+        iszero(s) && return
+        for x in limits
+            check!(v, s / volts, false, x, amps -> "$what has a current limit that the no-load current " *
+                "behind it, up to $(round(amps; sigdigits=3)) A, may exceed")
+        end
+    end
+    z_step = zeros(n)          # relative voltage change per VA behind the node, from its parent
+    function impedance!(v, step)
+        z = try
+            _NO_LOAD_PATHS * step()
+        catch err
+            err isa InterruptException && rethrow()
+            Inf
+        end
+        z_step[v] = max(z_step[v], isfinite(z) ? z : Inf)
     end
     listed_limits(v) = v isa AbstractVector ? collect(Any, v) : v === nothing ? Any[] : Any[v]
     for kind in ("line", "switch"), (id, br) in something(get(net, kind, nothing), ())
@@ -331,11 +423,14 @@ function _unloaded_free_taps(net::Dict{String,Any})
         near, far, key = ix.pre[va_node] < ix.pre[vb_node] ? (a, vb_node, "bus_from") : (b, va_node, "bus_to")
         code = kind == "line" ? get(linecodes, get(br, "linecode", nothing), nothing) : nothing
         of(field) = listed_limits(get(br, field, code isa AbstractDict ? get(code, field, nothing) : nothing))
+        kind == "line" && ix.parent[far] == ix.node_of[near] &&
+            impedance!(far, () -> _line_z_bound(br, linecodes) / phase_volts(near, far)^2)
         s = behind_node(far) + get(ends, (string(id), key), 0.0)
         check_current!(far, "$kind '$id'", of("i_max"), s, phase_volts(near, far))
-        any(x -> !(x isa Real) || _is_above(s, x), iszero(s) ? Any[] : of("s_max")) &&
-            note!(far, "$kind '$id' has an apparent-power limit that the no-load power behind it, " *
-                       "$(_fmt_va(s)), may exceed")
+        for x in (iszero(s) ? Any[] : of("s_max"))
+            check!(far, s, true, x, va -> "$kind '$id' has an apparent-power limit that the no-load power " *
+                "behind it, up to $(_fmt_va(va)), may exceed")
+        end
     end
     # Coils that share the rating of a unit, as in the OPF, and how much more than the
     # power behind it one of them can carry. A coil between two phases can feed the
@@ -350,23 +445,24 @@ function _unloaded_free_taps(net::Dict{String,Any})
         subtype in ("single_phase", "single_phase_autotransformer") || return (1, 1.0)
         maps = [(_terminal_list(get(t, m, nothing)), get(t, b, "")) for (m, b) in
                 (("terminal_map_from", "bus_from"), ("terminal_map_to", "bus_to"))]
-        coils = subtype == "single_phase" ? minimum(length(_xfmr_winding_pairs(tm, neutrals)) for (tm, _) in maps) : 1
+        coils = subtype == "single_phase" ? minimum(length(_xfmr_winding_pairs(tm, roles === nothing ? nothing : roles.neutral)) for (tm, _) in maps) : 1
         (max(coils, 1), maximum(between_phases(tm, b) for (tm, b) in maps))
     end
     for (v, keys_here) in members
         s = behind_node(v)
+        foreach(key -> impedance!(v, () -> _transformer_z_bound(key[1], record(key), phase_volts)), keys_here)
         iszero(s) && continue
         for key in keys_here
             t = record(key); what = "transformer '$(key[2])'"
             rating = get(t, "s_rating", nothing)
             if rating isa Real && isfinite(rating) && rating > 0
                 coils, factor_ll = coil_use(key, t)
-                _is_above(factor_ll * s, rating / coils) &&
-                    note!(v, "the no-load power behind $what, $(_fmt_va(s)), may exceed its rating of " *
-                             "$(_fmt_va(Float64(rating)))" * (coils == 1 ? "" : ", which its $coils coils share"))
+                check!(v, s, true, rating / coils / factor_ll, va -> "the no-load power behind $what, up to " *
+                    "$(_fmt_va(va)), may exceed its rating of $(_fmt_va(Float64(rating)))" *
+                    (coils == 1 ? "" : ", which its $coils coils share"))
             end
             for (side, field) in (("from", "i_max_from"), ("to", "i_max_to")), (name, bus, _) in ix.units[key][2]
-                name == side && haskey(t, field) &&
+                name == side && haskey(t, field) && haskey(ix.node_of, bus) &&
                     check_current!(v, what, listed_limits(t[field]), s, phase_volts(bus))
             end
             key[1] in WINDING_LIST_SUBTYPES || continue
@@ -378,25 +474,63 @@ function _unloaded_free_taps(net::Dict{String,Any})
                 winding = "winding $k of $what"
                 w.i_max === nothing || check_current!(v, winding, Any[w.i_max], here, phase_volts(w.bus))
                 n_coils = max(1, length(first(_nw_phase_terminals(w.terminal_map))))
-                w.s_max !== nothing && !iszero(here) &&
-                    _is_above(between_phases(w.terminal_map, w.bus) * here, w.s_max / n_coils) &&
-                    note!(v, "the no-load power behind $winding, $(_fmt_va(here)), may exceed its rating of $(_fmt_va(w.s_max))")
+                w.s_max === nothing || iszero(here) ||
+                    check!(v, here, true, w.s_max / n_coils / between_phases(w.terminal_map, w.bus),
+                        va -> "the no-load power behind $winding, up to $(_fmt_va(va)), may exceed its rating of $(_fmt_va(w.s_max))")
             end
         end
     end
 
+    # Relative voltage change by the no-load power, summed from the source: per VA of a
+    # unit further down (`z_path`), and with the power behind each branch (`change`).
+    # `most` is the largest `change` in the subtree of a node.
+    z_path = zeros(n); change = zeros(n)
+    product(z, s) = iszero(s) || iszero(z) ? 0.0 : z * s
+    for v in ix.order
+        p = ix.parent[v]
+        z_path[v] = z_step[v] + (p == 0 ? 0.0 : z_path[p])
+        change[v] = product(z_step[v], behind_node(v)) + (p == 0 ? 0.0 : change[p])
+    end
+    most = copy(change)
+    for v in Iterators.reverse(ix.order)
+        p = ix.parent[v]
+        p == 0 || (most[p] = max(most[p], most[v]))
+    end
+    function voltage_margin(node)
+        p = ix.parent[node]
+        ε = product(z_path[p], behind_node(node)) + (isfinite(change[p]) ? most[node] - change[p] : 0.0)
+        # An impedance upstream that cannot be read is infinite in `z_path` already.
+        ε < 1 ? 1 / (1 - ε) : Inf
+    end
+
     # The first limit that may not hold, up to the next free tap.
     function missed_limit(node, parts)
-        haskey(overloads, node) && return overloads[node]
+        m = voltage_margin(node)
+        function exceeded(v)
+            texts = String[]
+            for c in get(checks, v, ())
+                value = c.value * (c.power ? m^2 : m)
+                c.over isa Real && !_is_above(value, c.over) && continue
+                push!(texts, isfinite(value) ? c.text(value) : "a rating or current limit cannot be compared, " *
+                    "because the no-load power or an impedance on its path is unknown or too large")
+            end
+            isempty(texts) ? nothing : minimum(texts)
+        end
+        text = exceeded(node)
+        text === nothing || return text
         for part in parts
             k = ix.pre[part]
             while k <= ix.last[part]
                 v = ix.order[k]
                 haskey(members, v) && any(is_free, members[v]) && (k = ix.last[v] + 1; continue)
-                haskey(overloads, v) && return overloads[v]
+                text = exceeded(v)
+                text === nothing || return text
                 if haskey(name_of, v)
                     b = name_of[v]
-                    missed = _missed_voltage_limit(buses[b], roles, get(level_of, b, nothing), factor[v])
+                    bus = get(buses, b, nothing)
+                    missed = isfinite(m) ? _missed_voltage_limit(bus, roles, get(level_of, b, nothing),
+                                                                 (factor[v][1] * (2 - m), factor[v][2] * m)) :
+                        _has_voltage_magnitude_bound(bus) ? "the voltage there cannot be bounded" : nothing
                     missed === nothing || return "bus '$b' has a voltage limit that may not hold: $missed"
                 end
                 k += 1
@@ -405,6 +539,8 @@ function _unloaded_free_taps(net::Dict{String,Any})
         nothing
     end
 
+    buses_in(parts) = String[name_of[ix.order[k]] for v in parts for k in ix.pre[v]:ix.last[v]
+                                 if haskey(name_of, ix.order[k])]
     judged = Dict{Int,Any}()          # a bank is judged once
     for u in found
         parts = u.down.parts
@@ -427,7 +563,9 @@ function _unloaded_free_taps(net::Dict{String,Any})
             dependent = s * spread
             ratings = [get(t, "s_rating", nothing) for t in bank]
             rating = all(r -> r isa Real && isfinite(r) && r > 0, ratings) ? Float64(sum(ratings)) : nothing
-            reason = if within(totals.unknown, parts) > 0
+            reason = if any(b -> !(get(buses, b, nothing) isa AbstractDict), buses_in(parts))
+                "a bus behind it is not declared"
+            elseif within(totals.unknown, parts) > 0
                 "the power that shunts, capacitors or lines behind it draw cannot be estimated"
             elseif rating === nothing && dependent > 0
                 "the unit has no valid rating to compare the power behind it with"
@@ -435,9 +573,8 @@ function _unloaded_free_taps(net::Dict{String,Any})
                 "the tap decides an estimated $(_fmt_va(dependent)) of what shunts, capacitors, lines and " *
                 "cores behind it draw, more than $(round(100 * _UNLOADED_TAP_POWER_SHARE; digits=2)) % of the rating"
             end
-            limit = missed_limit(u.node, parts)
-            behind = sort!(String[name_of[ix.order[k]] for v in parts for k in ix.pre[v]:ix.last[v]
-                                  if haskey(name_of, ix.order[k])])
+            limit = reason === nothing ? missed_limit(u.node, parts) : nothing
+            behind = sort!(buses_in(parts))
             (; reason, limit, w, va=s, dependent, rating, behind)
         end
         push!(out, (; u.subtype, u.id, u.node, u.taps, held=_target_taps(u.subtype, u.t),
@@ -457,7 +594,7 @@ _fitting_block(M, n) = maximum(size(M)) <= n ? _zero_padded_block(M, n) : M
 # paths through it reach: itself where one branch is the only way in, otherwise the
 # first node of the loop.
 function _block_tops(ix)
-    top = zeros(Int, length(ix.order))
+    top = collect(1:length(ix.parent))         # a unit without a bus is not in `order`
     for v in ix.order
         p = ix.parent[v]
         top[v] = p == 0 || ix.low[v] >= ix.pre[p] ? v : top[p]
@@ -506,7 +643,7 @@ Whether the voltage-magnitude limits of a bus hold at the nominal voltage
 limit that cannot be compared.
 """
 function _missed_voltage_limit(bus, roles, volts, factors)
-    _has_voltage_magnitude_bound(bus) || return nothing
+    bus isa AbstractDict && _has_voltage_magnitude_bound(bus) || return nothing
     volts === nothing && return "its nominal voltage is undetermined"
     n_phase = count(t -> !_return_only_label(t, roles), string.(get(bus, "terminal_names", String[])))
     entries(v) = v isa Real ? [v] : v isa AbstractVector ? v : Any[nothing]
