@@ -632,8 +632,9 @@ const _OPFEXT = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
         cfg["augment"]["smart_ibr"]["enabled"] = true
         cfg["augment"]["smart_ibr"]["region"]  = "Aus_A"
 
+        # No source reaches the bus, so its nominal voltage is declared.
         net = parse_bmopf("""
-        {"bus":{"b":{"terminal_names":["1","n"]}},
+        {"bus":{"b":{"terminal_names":["1","n"],"v_declared":230.0}},
          "control_profile":{"qld":{"volt_var":{},"volt_watt":{}}},
          "ibr":{"pv1":{"bus":"b","terminal_map":["1","n"],
              "topology":"SINGLE_PHASE","prime_mover":"PV","s_max":[3000.0],
