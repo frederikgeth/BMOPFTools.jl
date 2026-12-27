@@ -120,8 +120,7 @@ end
     _unloaded_free_taps(net) -> Vector{NamedTuple}
 
 The transformers with a free tap that are not known to serve a load, generator or
-IBR, also not beyond further transformers. A unit comes after every unit that
-supplies it. The units of a bank of single-phase units (`_transformer_bank_units`)
+IBR, also not beyond further transformers, in the order of subtype and id. The units of a bank of single-phase units (`_transformer_bank_units`)
 are judged together and have the same `node`.
 
 `reason` is `nothing` for a unit whose tap has no purpose. Otherwise it says why
@@ -174,7 +173,7 @@ function _unloaded_free_taps(net::Dict{String,Any})
         end
     end
     isempty(found) && return out
-    sort!(found; by = u -> (ix.pre[u.node], u.subtype, u.id))
+    sort!(found; by = u -> (u.subtype, u.id))
 
     roles = _index_roles(net); buses = get(net, "bus", Dict())
     level_of = voltage_level_analysis(net, Finding[])["bus_voltage_map"]

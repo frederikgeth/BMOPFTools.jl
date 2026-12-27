@@ -226,6 +226,7 @@ end
         net = _ut_net(); net["switch"] = Dict{String,Any}("tie" => tie(false))
         @test isempty(_ut_named(net))
         # Neither unit has a side that is downstream, and the manifest says so.
+        # The order is that of the ids, not of the search.
         @test _ut_skipped(net) == ["T1", "T2"]
         @test all(e -> occursin("cannot be told", e.note), last(_ut_fix(net)))
         net["switch"]["tie"] = tie(true)
