@@ -39,6 +39,7 @@ function domain_rules_check(net::Dict{String,Any},
     _check_transformer_neutral_grounding(net, findings, n_checks)
     _check_transformer_tap_bounds(net, findings, n_checks)
     _check_transformer_ideal(net, findings, thresholds, n_checks)
+    _check_transformer_resistance_absent(net, findings, n_checks)
     _check_transformer_leakage_physical(net, findings, n_checks)
     _check_transformer_orientation(net, findings, n_checks)
     _check_nonnegative_fields(net, findings, n_checks)
@@ -465,13 +466,25 @@ function _check_dc_network(net, findings, n_checks)
     end
 end
 
-# Warn when a Volt-var/Volt-watt breakpoint (SI phase-to-neutral volts) lies
-# outside the operational voltage band of the IBR's bus — the droop would
-# then never engage (or always saturate) within the feasible voltage range.
+# How far above the upper voltage limit a Volt-watt curve may start, as a fraction,
+# before it reads as a curve of another voltage. 253 V on a 230 V supply is at the
+# common +10 % limit and within this of a limit of +0 %.
+const _VOLT_WATT_ABOVE_LIMIT = 0.10
+# The upper limit assumed for a bus that declares none, as a fraction above its
+# nominal voltage. Without it, 253 V would be flagged on the 220 V service on which
+# the smart-IBR pass installs it.
+const _VOLT_WATT_ASSUMED_LIMIT = 0.10
+
+# Warn when every breakpoint of a Volt-var/Volt-watt curve lies on one side of the
+# voltage band of the IBR's bus: the droop is then saturated over the whole band.
+# The band is that of the voltage the curve reads, so a phase-to-phase curve is not
+# compared with phase-to-earth limits. A bus that declares no such limits is
+# represented by the nominal voltage the unit reads.
 function _check_droop_breakpoint_band(net, findings, n_checks)
     profiles = get(net, "control_profile", Dict())
     profiles isa Dict && !isempty(profiles) || return
     buses = get(net, "bus", Dict())
+    voltages = nothing      # built once, for the first curve without limits
 
     for (inv_id, inv) in get(net, "ibr", Dict())
         inv isa Dict || continue
@@ -479,14 +492,7 @@ function _check_droop_breakpoint_band(net, findings, n_checks)
         cp_id isa AbstractString || continue
         cp = get(profiles, cp_id, nothing)
         cp isa Dict || continue
-
-        bus = get(buses, get(inv, "bus", ""), nothing)
-        bus isa Dict || continue
-        vmin = get(bus, "v_min", nothing)
-        vmax = get(bus, "v_max", nothing)
-        (vmin isa AbstractVector && !isempty(vmin)) || continue
-        (vmax isa AbstractVector && !isempty(vmax)) || continue
-        lo = minimum(Float64.(vmin)); hi = maximum(Float64.(vmax))
+        get(buses, get(inv, "bus", ""), nothing) isa Dict || continue
 
         for law in ("volt_var", "volt_watt")
             sub = get(cp, law, nothing)
@@ -496,6 +502,16 @@ function _check_droop_breakpoint_band(net, findings, n_checks)
             n_checks[] += 1
             all(b -> b isa Real && isfinite(b), bps) && !isempty(bps) || continue
             vals = Float64.(bps)
+            reference = get(sub, "voltage_reference", "PN_PER_PHASE")
+            _known_voltage_reference(reference) || continue
+            band, basis = _droop_limit_band(net, inv, reference), "limits"
+            if band === nothing
+                voltages === nothing && (voltages = _ConnectionVoltages(net))
+                read = _ibr_monitored_nominals(voltages, inv, reference)
+                read.volts === nothing && continue
+                band, basis = extrema(read.volts), "nominal"
+            end
+            lo, hi = band
             # The band lies wholly in a saturated tail of the curve only when
             # every breakpoint is on one side of it. Breakpoints beyond the
             # band on both sides are how grid codes specify the curve (for
@@ -503,15 +519,50 @@ function _check_droop_breakpoint_band(net, findings, n_checks)
             # band): the sloped segments still cross the band.
             side = all(<=(lo), vals) ? "below" : all(>=(hi), vals) ? "above" : nothing
             side === nothing && continue
+            # A Volt-watt law is meant to leave P alone up to the supply limit, so
+            # a curve that starts at or just above it is not out of place.
+            upper = basis == "limits" ? hi : (1 + _VOLT_WATT_ASSUMED_LIMIT) * hi
+            law == "volt_watt" && side == "above" &&
+                minimum(vals) <= (1 + _VOLT_WATT_ABOVE_LIMIT) * upper && continue
             push!(findings, Finding(WARNING,
                 "W.DOM.DROOP_BREAKPOINT_OUTSIDE_BAND", :domain_rules, :ibr, inv_id,
                 "IBR '$inv_id': every $law breakpoint ($(vals) V) lies $side the " *
-                "bus voltage band [$(round(lo,digits=1)), $(round(hi,digits=1))] V; " *
-                "the droop is saturated over the whole feasible range.",
-                Dict{String,Any}("breakpoints" => vals, "law" => law,
+                (basis == "limits" ?
+                    "bus voltage band [$(round(lo,digits=1)), $(round(hi,digits=1))] V; " *
+                    "the droop is saturated over the whole feasible range." :
+                    "nominal voltage the unit reads ($(round(lo,digits=1)) V); " *
+                    "the droop is saturated there."),
+                Dict{String,Any}("breakpoints" => vals, "law" => law, "basis" => basis,
+                    "voltage_reference" => reference,
                     "band_V" => [lo, hi], "side" => side)))
         end
     end
+end
+
+# The declared limits of the voltage a droop law reads, over all coils, as
+# `(lo, hi)`, or `nothing`. Without `vpn_*` limits a phase-to-neutral law is
+# compared with `v_min`/`v_max`, which bound the phase to earth: the neutral shift
+# between the two is small against the distance to a saturated curve.
+function _droop_limit_band(net, inv, reference)
+    tm = get(inv, "terminal_map", nothing)
+    tm isa AbstractVector && all(t -> t isa AbstractString, tm) && !isempty(tm) || return nothing
+    neutrals = _neutral_labels(net)
+    topology = string(get(inv, "topology", "FOUR_LEG"))
+    topology == "SINGLE_PHASE" && length(tm) < 2 && return nothing
+    windows = [first(_ibr_coil_droop_window(net, inv, k, (voltage_reference=reference,)))
+               for (k, _) in _ibr_coil_keys(inv, neutrals)]
+    isempty(windows) && return nothing
+    any(isnothing, windows) || return (minimum(first, windows), maximum(last, windows))
+    # A pair of phases has no other limits.
+    for (k, t) in _ibr_coil_keys(inv, neutrals)
+        spec = _ibr_droop_monitor_terminals(inv, reference, topology, k, t, neutrals)
+        spec === nothing && return nothing
+        all(p -> p[2] === nothing || p[1] in neutrals || p[2] in neutrals, spec.pairs) || return nothing
+    end
+    bus = net["bus"][inv["bus"]]
+    vmin, vmax = get(bus, "v_min", nothing), get(bus, "v_max", nothing)
+    vmin isa AbstractVector && !isempty(vmin) && vmax isa AbstractVector && !isempty(vmax) || return nothing
+    (minimum(Float64.(vmin)), maximum(Float64.(vmax)))
 end
 
 # Warn where reactive power priority cannot keep a coil on its Volt-var curve
@@ -1147,7 +1198,7 @@ function _check_load_nominal_voltage!(findings, voltages, id, l, vnom_lo, vnom_h
     expected, reason = _load_coil_voltages(voltages(), l)
     expected === nothing && return reason
     length(values) in (1, length(expected)) || return ""     # reported as an arity error
-    coils, _ = _load_coils(voltages(), l)
+    coils, _ = _load_coils(voltages().context, l)
     for (k, v_expected) in enumerate(expected)
         vk = Float64(length(values) == 1 ? values[1] : values[k])
         ratio = vk / v_expected
@@ -1793,6 +1844,68 @@ function _check_transformer_ideal(net, findings, thresh, n_checks)
                                  "x_series_total" => X, "r_series_total" => R)))
         end
     end
+end
+
+# 1-based windings of a unit whose series resistance the engine reads as 0 Ω
+# because the data does not state it; `nothing` when the unit is not listed.
+#
+#   • `n_winding`: each winding has its own `r_winding`.
+#   • `center_tap`: three star arms, HV (1), LV leg 1 (2) and LV leg 2 (3). A
+#     field states its own arm only, except that leg 2 defaults to leg 1.
+#   • the two-winding subtypes: listed as a whole (empty list), and only with no
+#     resistance field at all. A short-circuit test gives the sum of the two
+#     sides, so all of it on one side is a complete statement
+#     (docs/src/spec/transformer.md). The legacy `r_series` is a wye-winding
+#     field, which the engine reads on wye–delta units only.
+function _xfmr_r_absent(t, subtype)
+    if subtype == "n_winding"
+        ws = get(t, "windings", nothing)
+        ws isa AbstractVector || return nothing        # E.COMP.MISSING_REQUIRED
+        absent = Int[k for (k, w) in enumerate(ws)
+                     if w isa AbstractDict && !haskey(w, "r_winding")]
+        return isempty(absent) ? nothing : absent
+    elseif subtype == "center_tap"
+        leg1 = haskey(t, "r_series_to")
+        stated = (haskey(t, "r_series_from"), leg1, leg1 || haskey(t, "r_series_to_2"))
+        return all(stated) ? nothing : Int[k for k in 1:3 if !stated[k]]
+    end
+    fields = subtype in ("wye_delta", "delta_wye") ?
+             ("r_series_from", "r_series_to", "r_series") : ("r_series_from", "r_series_to")
+    return any(k -> haskey(t, k), fields) ? nothing : Int[]
+end
+
+# Report transformers whose series resistance is not stated. The OPF and the
+# admittance export read an absent resistance as 0 Ω, so the winding has no
+# copper loss and nothing in the data says that this was intended. An explicit
+# zero is a lossless model and is not reported. The regulator subtypes are
+# near-ideal tap changers and are not checked, as for W.DOM.XFMR_LEAKAGE_ABSENT.
+function _check_transformer_resistance_absent(net, findings, n_checks)
+    affected = Dict{String,Any}[]
+    xfmr = get(net, "transformer", Dict())
+    for subtype in _XFMR_LEAKAGE_SUBTYPES
+        sub = get(xfmr, subtype, nothing)
+        sub isa AbstractDict || continue
+        for id in sort!(collect(keys(sub)))
+            t = sub[id]
+            t isa AbstractDict || continue
+            n_checks[] += 1
+            absent = _xfmr_r_absent(t, subtype)
+            absent === nothing && continue
+            entry = Dict{String,Any}("id" => id, "subtype" => subtype)
+            isempty(absent) || (entry["windings"] = absent)
+            push!(affected, entry)
+        end
+    end
+    isempty(affected) && return
+    shown = join(("'$(a["id"])'" for a in affected[1:min(end, 5)]), ", ")
+    length(affected) > 5 && (shown *= " and $(length(affected) - 5) more")
+    push!(findings, Finding(WARNING, "W.DOM.XFMR_RESISTANCE_ABSENT", :domain_rules,
+        :transformer, nothing,
+        "$(length(affected)) transformer(s) state no series resistance, or omit it on a " *
+        "winding: $shown. The OPF and the admittance export read an absent " *
+        "resistance as 0 Ω, which understates losses and voltage drop. Set the measured or " *
+        "nameplate resistance, or set the field to exactly 0 if a lossless winding is intended.",
+        Dict{String,Any}("n_transformers" => length(affected), "transformers" => affected)))
 end
 
 # Physics-based reactance-sign / realizability check for transformer leakage.

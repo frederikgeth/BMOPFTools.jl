@@ -417,9 +417,15 @@ findings = ["E.SOL.POWER_BALANCE"]
 used_by = ["profile_solution", "solution_check"]
 
 ["solution.load_residual_abs"]
-effect = "Reports a load whose reported power differs from its setpoint or its load law by more than this. Also the absolute floor of the device-power check."
+effect = "Reports a load coil whose reported active or reactive power differs from its setpoint or its load law by more than this plus `load_residual_rtol` times the coil's apparent power. Also the absolute floor of the device-power check."
 unit = "W, var"
 findings = ["E.SOL.LOAD_RESIDUAL", "E.SOL.LOAD_MODEL_RESIDUAL", "E.SOL.DEVICE_POWER_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.load_residual_rtol"]
+effect = "Relative part of the load residual tolerance: a fraction of the apparent power of the coil's setpoint, or of its load law at the reported voltage. `0` leaves the absolute part alone."
+unit = ""
+findings = ["E.SOL.LOAD_RESIDUAL", "E.SOL.LOAD_MODEL_RESIDUAL"]
 used_by = ["profile_solution", "solution_check"]
 
 ["solution.pf_residual_rtol"]
@@ -965,9 +971,9 @@ findings = []
 used_by = ["augment_case"]
 
 ["augment.voltage_snap.tolerance"]
-effect = "Snaps only when the relative distance to the nearest standard level, abs(v / standard − 1), is at most this; other buses are left unchanged."
+effect = "Snaps only when the relative distance to the nearest standard level, abs(v / standard − 1), is at most this; other buses are left unchanged. A voltage that is not at a level is also left unchanged when a second level is within 7 %, or within this tolerance and less than twice as far as the nearest."
 unit = ""
-findings = []
+findings = ["I.PROV.VOLTAGE_SNAP_AMBIGUOUS"]
 used_by = ["augment_case"]
 
 ["augment.voltage_snap.levels"]
@@ -988,8 +994,14 @@ unit = ""
 findings = []
 used_by = ["augment_case"]
 
+["augment.smart_ibr.other_voltage"]
+effect = "What to do with a profile whose units read another nominal voltage than the region's `v_nominal`: `\"refuse\"` leaves the law blank and raises the Finding; `\"scale\"` scales the breakpoints by the ratio of the two voltages, with confidence `:heuristic`. An unknown voltage is refused either way."
+unit = ""
+findings = ["I.IBR.PRESET_SCALED", "W.IBR.PRESET_VOLTAGE_MISMATCH", "W.IBR.PRESET_VOLTAGE_UNKNOWN"]
+used_by = ["augment_case"]
+
 ["augment.smart_ibr.regions"]
-effect = "Volt-var and volt-watt presets by region name. Add a table to define your own region; its contents are checked by `augment_case`, not by `load_config`."
+effect = "Volt-var and volt-watt presets by region name, each with `v_nominal`, the nominal voltage in V its breakpoints are for. Add a table to define your own region; its contents are checked by `augment_case`, not by `load_config`."
 unit = ""
 findings = []
 used_by = ["augment_case"]

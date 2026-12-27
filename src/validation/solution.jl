@@ -1901,7 +1901,14 @@ function solution_check(net::Dict{String,Any},
     out["n_inv_active"]     = n_inv_active
 
     # ── Load constraint residuals ─────────────────────────────────────────────
-    resid_tol = tolerances["load_residual_abs"]   # W / var, absolute
+    # Active and reactive residuals share one tolerance per coil, scaled by the
+    # apparent power the residual is measured from: a floor alone would be 2e-7 of
+    # a 5 MW load. An infinite reference would make the tolerance infinite too, so
+    # a residual that is not finite always exceeds it.
+    load_tol(p, q) = tolerances["load_residual_abs"] + tolerances["load_residual_rtol"] * hypot(p, q)
+    exceeds(err, tol) = !isfinite(err) || err > tol
+    tol_text(tol) = isfinite(tol) ? "above the tolerance of $(round(tol; sigdigits=3)) W / var" :
+                                    "which no result can meet because the required power is not finite"
     n_load_resid       = 0
     n_load_model_resid = 0
     vd_p_nom_total = 0.0;  vd_p_real_total = 0.0
@@ -1955,16 +1962,17 @@ function solution_check(net::Dict{String,Any},
                 if isnan(p_err) || isnan(q_err)        # the setpoint is not a number
                     unassessed_load("load_model_not_evaluated", t_ph); continue
                 end
-                if p_err > resid_tol || q_err > resid_tol
+                resid_tol = load_tol(p_ref, q_ref)
+                if exceeds(p_err, resid_tol) || exceeds(q_err, resid_tol)
                     n_load_resid += 1
                     push!(findings, Finding(ERROR, "E.SOL.LOAD_RESIDUAL",
                         :solution, :load, lid,
                         "Load '$lid' phase '$t_ph': constant-power residual " *
                         "|Δp|=$(round(p_err; digits=2)) W, " *
-                        "|Δq|=$(round(q_err; digits=2)) var — " *
+                        "|Δq|=$(round(q_err; digits=2)) var, $(tol_text(resid_tol)) — " *
                         "solver may not have converged tightly.",
                         Dict{String,Any}("load"=>lid,"terminal"=>t_ph,
-                                         "p_err"=>p_err,"q_err"=>q_err,
+                                         "p_err"=>p_err,"q_err"=>q_err,"tolerance"=>resid_tol,
                                          "p_nom"=>p_ref,"q_nom"=>q_ref)))
                 end
             else
@@ -2007,18 +2015,22 @@ function solution_check(net::Dict{String,Any},
                 end
 
                 p_err = abs(pd - pd_model); q_err = abs(qd - qd_model)
-                if p_err > resid_tol || q_err > resid_tol
+                resid_tol = load_tol(pd_model, qd_model)
+                if exceeds(p_err, resid_tol) || exceeds(q_err, resid_tol)
                     n_load_model_resid += 1
                     push!(findings, Finding(ERROR, "E.SOL.LOAD_MODEL_RESIDUAL",
                         :solution, :load, lid,
                         "Load '$lid' phase '$t_ph' (model=$model): realized power " *
-                        "pd=$(round(pd; digits=2)) W deviates from model prediction " *
-                        "$(round(pd_model; digits=2)) W at the solved voltage " *
-                        "(|ΔV|=$(round(sqrt(W); digits=2)) V, Vnom=$(round(Vnom; digits=1)) V). " *
+                        "$(round(pd; digits=2)) W, $(round(qd; digits=2)) var deviates from the model's " *
+                        "$(round(pd_model; digits=2)) W, $(round(qd_model; digits=2)) var at the solved voltage " *
+                        "(|ΔV|=$(round(sqrt(W); digits=2)) V, Vnom=$(round(Vnom; digits=1)) V) by " *
+                        "|Δp|=$(round(p_err; digits=2)) W, |Δq|=$(round(q_err; digits=2)) var, " *
+                        "$(tol_text(resid_tol)). " *
                         "The load model constraint may not be satisfied.",
                         Dict{String,Any}("load"=>lid,"terminal"=>t_ph,
                                          "pd"=>pd,"qd"=>qd,
                                          "pd_model"=>pd_model,"qd_model"=>qd_model,
+                                         "tolerance"=>resid_tol,
                                          "p_nom"=>p_ref,"q_nom"=>q_ref,
                                          "W"=>W,"v_nom"=>Vnom)))
                 end
@@ -2695,16 +2707,8 @@ function voltage_zone_summary(net::Dict{String,Any}, result::Dict{String,Any};
 
     active_frac = _solution_tolerances(config)["active_fraction"]   # as in the bound checks
 
-    # Voltage-source bus → its phase-to-neutral magnitude (for the base).
-    src_vbase = Dict{String,Float64}()
-    for (_, vs) in get(net, "voltage_source", Dict())
-        vs isa Dict || continue
-        b = string(get(vs, "bus", ""))
-        b == "" && continue
-        vmag = Float64.(get(vs, "vm", get(vs, "v_magnitude", Float64[])))
-        isempty(vmag) && continue
-        src_vbase[b] = maximum(abs, vmag)
-    end
+    # Voltage-source bus → its nominal phase-to-neutral voltage (for the base).
+    src_vbase = _source_bus_nominals(_source_nominals(net))
 
     roles = _index_roles(net)
     earth = _earth_labels(net)
@@ -2726,7 +2730,7 @@ function voltage_zone_summary(net::Dict{String,Any}, result::Dict{String,Any};
         #      so per-unit is reported against the declared voltage rather than
         #      the actual source magnitude (which may be 240 V). When buses in a
         #      zone disagree, use the median.
-        #   2. the zone's voltage-source magnitude
+        #   2. the nominal voltage of the zone's voltage source
         #   3. midpoint of the buses' v_min/v_max declared bounds
         #   4. (later) the median solved phase magnitude
         vbase = 0.0
