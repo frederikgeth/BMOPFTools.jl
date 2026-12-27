@@ -1,6 +1,7 @@
 # Validation matrix: which kind of evidence supports each model component.
 #
-# This file is the source of the matrix on docs/src/validation.md. Every cell
+# This file is the source of the matrix on docs/src/validation.md and of the
+# component pages that docs/evidence_records.jl writes. Every cell
 # cites named test sets, with what each compares, in which unit, and within
 # what threshold. The threshold is the one in the assertion, not a solver
 # setting.

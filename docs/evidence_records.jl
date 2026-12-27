@@ -1,11 +1,12 @@
-# Generate docs/src/verification/evidence_records.md from the evidence records
-# of knowledge/validation_matrix.toml (checks that carry an `id`).
+# Generate the pages of docs/src/verification/ that list the content of
+# knowledge/validation_matrix.toml: evidence_records.md (checks that carry an
+# `id`), and the component pages (every check, by model component).
 #
-# The page is written at documentation build time by docs/make.jl and is not
-# committed (it is listed in .gitignore): headings produced by an `@eval` block
-# get no anchors, and each record needs a stable anchor of its own,
-# `record-<id>`. Test sets and fixtures are linked at the commit being
-# documented, so a link shows the assertion the page describes.
+# docs/make.jl writes them at build time, and they are not committed (they are
+# listed in .gitignore): headings produced by an `@eval` block get no anchors,
+# and each record and component needs a stable anchor of its own, `record-<id>`
+# and `evidence-<row id>`. The records link test sets and fixtures at the commit
+# being documented, so a link shows the assertion the page describes.
 
 import TOML
 
@@ -118,4 +119,102 @@ function write_evidence_records(root::AbstractString, out::AbstractString)
     end
     write(out, String(take!(io)))
     return out
+end
+
+const _KIND_LABELS = Dict("closed_form" => "Closed form", "equation" => "Equation",
+    "opendss" => "OpenDSS", "cross_tool" => "Other tool",
+    "invariance" => "Invariance", "published" => "Published", "empirical" => "Empirical")
+
+# The component pages, with the matrix rows each one holds. They are split so
+# that no page nears Documenter's `size_threshold` as checks are added. A row
+# that no page names goes on the last one, so a new row needs no entry here;
+# add one if its component belongs elsewhere.
+const EVIDENCE_COMPONENT_PAGES = [
+    (file = "evidence_network", title = "Lines, loads and grounding",
+     rows = ["line", "line_constants", "conductor_standard_types", "grounding", "load",
+             "capacitor"]),
+    (file = "evidence_transformers", title = "Transformers, regulators and supply",
+     rows = ["transformer_two_winding", "transformer_center_tap", "high_leg_delta_bank",
+             "transformer_n_winding", "transformer_reference_units", "regulator",
+             "source_impedance", "upstream_supply"]),
+    (file = "evidence_generation", title = "Generation, inverters, storage and DC",
+     rows = ["generator", "ibr", "ibr_control", "multiperiod_storage", "dc_network"]),
+    (file = "evidence_analyses", title = "Limits, prices and analyses", rows = String[]),
+]
+
+function _evidence_component_page(id)
+    k = findfirst(page -> id in page.rows, EVIDENCE_COMPONENT_PAGES)
+    return EVIDENCE_COMPONENT_PAGES[something(k, lastindex(EVIDENCE_COMPONENT_PAGES))]
+end
+
+# `(page under docs/src, anchor)` of the evidence of one matrix row.
+evidence_component_target(id) =
+    ("verification/" * _evidence_component_page(id).file, "evidence-" * id)
+
+_test_label(path) = "`" * replace(basename(path), "_tests.jl" => "", ".jl" => "") * "`"
+
+# How the matrix and the component pages name the file of a check.
+evidence_source(check) = haskey(check, "script") ?
+    _test_label(check["script"]) * " *(manual)*" : _test_label(check["test"])
+
+function _print_component_evidence(io, row)
+    println(io, "## [", _record_plain(row["component"]), "](@id evidence-", row["id"], ")")
+    println(io)
+    evidence = get(row, "evidence", [])
+    isempty(evidence) && println(io, "No evidence is recorded.")
+    for cell in evidence
+        println(io, "- *", _KIND_LABELS[cell["kind"]], ".* ", _record_plain(get(cell, "note", "")))
+        for check in cell["check"]
+            cited = haskey(check, "script") ? evidence_source(check) * "." :
+                evidence_source(check) * ": " *
+                join(("`" * name * "`" for name in check["testsets"]), ", ") * "."
+            parts = [cited,
+                     "Compares " * _record_plain(check["observable"]) * " (" *
+                         _record_plain(check["unit"]) * ").",
+                     "Threshold: " * _record_plain(check["threshold"]) *
+                         (haskey(check, "atol") ? " (checked)." : ".")]
+            fixtures = get(check, "fixtures", String[])
+            isempty(fixtures) || push!(parts, "Fixtures: " *
+                join(("`" * first(splitext(basename(f))) * "`" for f in fixtures), ", ") * ".")
+            haskey(check, "id") && push!(parts, "Evidence record: [`" * check["id"] *
+                "`](@ref record-" * check["id"] * ").")
+            println(io, "  - ", join(parts, " "))
+        end
+    end
+    println(io)
+end
+
+function write_evidence_components(root::AbstractString, dir::AbstractString)
+    rows = TOML.parsefile(joinpath(root, "knowledge", "validation_matrix.toml"))["row"]
+    for page in EVIDENCE_COMPONENT_PAGES
+        missing_rows = setdiff(page.rows, (row["id"] for row in rows))
+        isempty(missing_rows) || error("evidence pages: no matrix row $(join(missing_rows, ", "))")
+        io = IOBuffer()
+        println(io, """
+        ```@meta
+        EditURL = "../../../knowledge/validation_matrix.toml"
+        ```
+
+        # Evidence: $(page.title)
+
+        For each component below, this page lists the test sets behind its row of
+        the [evidence matrix](@ref validation-matrix): what they compare, in which
+        unit, and within what threshold. The kinds of evidence are defined with the
+        matrix. The gaps, and the kinds that do not apply, are on
+        [Coverage, discrepancies and reproduction](coverage.md#Gaps,-open-questions-and-manual-comparisons).
+
+        A threshold is the one in the assertion. Solver settings such as the Ipopt
+        tolerance are not thresholds and are not listed here. The named tolerances
+        are defined, with what sets each of them, in `test/tolerances.jl`; see
+        [Test tolerances](../dev/style_guide.md#Test-tolerances). For a threshold
+        marked *checked*, a test compares the stated value with the assertion.
+
+        This page is generated from `knowledge/validation_matrix.toml` when the
+        documentation is built.
+        """)
+        for row in rows
+            _evidence_component_page(row["id"]) === page && _print_component_evidence(io, row)
+        end
+        write(joinpath(dir, page.file * ".md"), String(take!(io)))
+    end
 end
