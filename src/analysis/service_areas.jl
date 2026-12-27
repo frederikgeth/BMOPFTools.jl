@@ -454,8 +454,9 @@ areas and branches their nominal voltage; without it, or where that analysis
 gives no single level, `nominal_v` is `nothing` and `nominal_v_reason` says why.
 
 The result keys are listed in the reference of analysis result keys. The
-pass raises no Finding, and works on radial and meshed networks with any
-number of sources.
+pass works on radial and meshed networks with any number of sources. It raises
+`I.CONN.DEAD_END_BRANCHES` when a dead-end branch has two or more buses; a
+single empty end is reported by [`connectivity_analysis`](@ref).
 """
 function service_area_analysis(net::Dict{String,Any}, findings::Vector{Finding};
                                voltage_levels=nothing)::Dict{String,Any}
@@ -472,6 +473,8 @@ function service_area_analysis(net::Dict{String,Any}, findings::Vector{Finding};
     dead = _dead_end_branches(ix, level_of)
     dead_length = sum(b["line_length_m"] for b in dead; init=0.0)
     ids(r) = ix.buses[ix.role .== r]
+    _report_dead_end_branches!(findings, dead, n, share(dead_length, total_length),
+        count(br -> isnan(br.length), lines))
     Dict{String,Any}(
         "n_buses" => n,
         "equipment_free_buses" => Dict{String,Any}(
@@ -491,6 +494,46 @@ function service_area_analysis(net::Dict{String,Any}, findings::Vector{Finding};
         "n_lines_without_length" => count(br -> isnan(br.length), lines),
         "areas" => _area_records(ix),
         "transformers" => _transformer_service(net, ix))
+end
+
+const _DEAD_END_WITNESSES = 10
+
+# One Finding for the network. A branch of a single bus says no more than the
+# Findings on dangling buses, so at least one longer branch is needed.
+function _report_dead_end_branches!(findings, dead, n_buses, length_share, n_unmeasured)
+    isempty(dead) && return
+    largest = first(dead)["n_buses"]
+    largest >= 2 || return
+    in_branches = sum(b["n_buses"] for b in dead)
+    n_earths = sum(b["n_neutral_earths"] for b in dead)
+    percent(x) = "$(round(100 * x; digits=1)) %"
+    push!(findings, Finding(INFO, "I.CONN.DEAD_END_BRANCHES", :connectivity, :network, nothing,
+        "$in_branches of $n_buses buses ($(percent(in_branches / n_buses))" *
+        (length_share === nothing ? "" : ", with $(percent(length_share)) of the line length") *
+        (n_unmeasured == 0 ? "" : ", not counting $n_unmeasured line(s) of the network without a length") *
+        ") lie on $(length(dead)) dead-end branch(es) without a load, generator, IBR or other " *
+        "equipment. The largest has $largest buses. Check whether customers are missing there; " *
+        "if not, a study can leave them out" *
+        (n_earths == 0 ? "." : ", with their $n_earths neutral earth(s). `simplify_network` does not " *
+            "do that where a neutral earth is connected: a shunt keeps a line end."),
+        Dict{String,Any}("n_branches" => length(dead), "n_buses" => in_branches,
+            "share_of_buses" => in_branches / n_buses, "share_of_line_length" => length_share,
+            "line_length_m" => sum(b["line_length_m"] for b in dead),
+            "n_lines_without_length" => sum(b["n_lines_without_length"] for b in dead),
+            "n_lines_without_length_in_network" => n_unmeasured,
+            "n_neutral_earths" => n_earths,
+            "largest_branches" => [_branch_witness(b) for b in Iterators.take(dead, _DEAD_END_WITNESSES)],
+            "largest_branches_limit" => _DEAD_END_WITNESSES)))
+end
+
+# A branch record with bounded bus lists; the full ones are in the result.
+function _branch_witness(b)
+    w = copy(b)
+    for key in ("buses", "attached_to")
+        w[key] = b[key][1:min(end, _DEAD_END_WITNESSES)]
+    end
+    w["buses_truncated"] = b["n_buses"] > _DEAD_END_WITNESSES
+    w
 end
 
 # One record per dead-end branch, the largest first. A line belongs to the

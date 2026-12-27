@@ -145,3 +145,17 @@ function _star_earthing_label(zone)
     kind=="solid" && return "solid (legacy threshold)"
     "indeterminate"
 end
+
+# "n (x %): …" for the buses without equipment, or `nothing` when the pass did
+# not run or the case has no bus.
+_counted(n, one, many=one * "s") = "$n $(n == 1 ? one : many)"
+
+function _equipment_free_summary(r::SummaryReport)
+    d = get(get(r.results, :service_areas, Dict{String,Any}()), "equipment_free_buses", nothing)
+    d isa AbstractDict && d["share_of_buses"] !== nothing || return nothing
+    n_open = length(r.results[:service_areas]["undetermined_shunt_buses"])
+    "$(d["n"]) ($(round(100 * d["share_of_buses"]; digits=1)) %): " *
+    "$(_counted(d["n_dead_end"], "dead end")), $(_counted(d["n_pass_through"], "pass-through bus", "pass-through buses")), " *
+    "$(_counted(d["n_junction"], "junction"))" *
+    (n_open == 0 ? "" : "; $n_open more with a shunt that may be a neutral earth")
+end
