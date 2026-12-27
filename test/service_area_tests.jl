@@ -638,6 +638,14 @@ end
         SAF.line!(net, "h", "e", 5); SAF.bus!(net, "rod2"; terminals=["4"]); SAF.earth!(net, "rod2")
         SAF.line!(net, "e", "rod2", 3; map=["4"])
         @test raised(net)["W.CONN.DANGLING_EARTHED"].detail["buses"] == ["e"]
+        # A rod that is earthed without a shunt is one construction and one warning.
+        delete!(net["shunt"], "shunt:rod2"); net["bus"]["rod2"]["perfectly_grounded_terminals"] = ["4"]
+        found = raised(net)
+        @test collect(keys(found)) == ["W.CONN.DANGLING_EARTHED"]
+        @test found["W.CONN.DANGLING_EARTHED"].detail["buses"] == ["e"]
+        # A bus at the end of a neutral conductor that earths nothing is still spare.
+        delete!(net["bus"]["rod2"], "perfectly_grounded_terminals")
+        @test "rod2" in raised(net)["W.CONN.DANGLING"].detail["buses"]
         # The earthed star point of an unloaded transformer.
         net = base(); SAF.transformer!(net, "T2", "mv", "l2"); SAF.earth!(net, "l2")
         @test isempty(raised(net))
@@ -648,9 +656,32 @@ end
         # Not assessed, and a Finding and the reports say so.
         @test isempty(raised(net))
         report = analyze(net)
-        open_ends(r) = [(f.severity, f.detail["n_buses"], f.detail["buses"], f.detail["buses_truncated"])
-                        for f in r.findings if f.code == "I.CONN.EARTHED_END_UNDETERMINED"]
-        @test open_ends(report) == [(BMOPFTools.INFO, 1, ["x"], false)]
+        open_ends(r) = [(f.severity, f.detail["trigger"], f.detail["n_buses"], f.detail["buses"], f.detail["buses_truncated"])
+                        for f in r.findings if f.code == "W.CONN.EARTHED_END_UNDETERMINED"]
+        @test open_ends(report) == [(BMOPFTools.WARNING, "neutral_not_declared", 1, ["x"], false)]
+        # A block that leaves the label out, or cannot be read, overrules the buses:
+        # their `neutral_terminal` settles nothing, the label in the block does.
+        for (block, trigger) in ((Dict{String,Any}("phase" => copy(SAF.PHASES)), "label_not_in_conventions"),
+                                 (Dict{String,Any}("neutral" => "4"), "conventions_malformed"))
+            declared = deepcopy(net); declared["terminal_conventions"] = block
+            foreach(b -> "4" in b["terminal_names"] && (b["neutral_terminal"] = "4"), values(declared["bus"]))
+            @test only(open_ends(analyze(declared)))[2] == trigger
+            block["neutral"] = ["4"]; get!(block, "phase", copy(SAF.PHASES))
+            settled = analyze(declared)
+            @test isempty(open_ends(settled)) && any(f -> f.code == "W.CONN.DANGLING_EARTHED", settled.findings)
+        end
+        # Three wires: the shunt earths the corner of a delta. Declaring the phases
+        # settles it, and the end is then not an earthed end.
+        corner = base(; n_wires=3, conventions=false); SAF.line!(corner, "j", "x", 50)
+        SAF.shunt!(corner, "x", ["2"]; G_1_1=10.0, B_1_1=0.0)
+        @test only(open_ends(analyze(corner)))[2:4] == ("neutral_not_declared", 1, ["x"])
+        corner["terminal_conventions"] = Dict{String,Any}("phase" => copy(SAF.PHASES))
+        @test isempty(open_ends(analyze(corner))) && isempty(raised(corner))
+        # More ends than the detail lists.
+        many = base(; conventions=false)
+        for k in 1:12; SAF.line!(many, "j", "x$k", 5); SAF.earth!(many, "x$k"); end
+        (_, _, n, listed, truncated) = only(open_ends(analyze(many)))
+        @test (n, length(listed), truncated) == (12, 10, true)
         # A shunt at a bus with a customer is no open question about an end.
         served = deepcopy(net); SAF.load!(served, "x")
         @test isempty(open_ends(analyze(served)))

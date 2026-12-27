@@ -139,7 +139,7 @@ clock zero. Use `transformer_phase_relation` for a directed winding pair or pass
 | `n_neutral_only_branches`, `neutral_only_cycle_rank` | Int | Neutral-only branches, and the cycles they alone close |
 | `degree_min`, `degree_max`, `degree_mean`, `degree_median` | Number | Bus degree statistics |
 | `degree_1_buses`, `degree_2_buses`, `n_degree_1`, `n_degree_2` | Vector, Int | End buses and pass-through buses |
-| `dangling_buses` | Vector | Degree-1 buses with no load, generator, shunt, capacitor, IBR, source or transformer-bank leg (`W.CONN.DANGLING`) |
+| `dangling_buses` | Vector | Degree-1 buses with no load, generator, shunt, capacitor, IBR, source or transformer-bank leg, separate earth rods excepted (`W.CONN.DANGLING`) |
 | `dangling_earthed_buses` | Vector | Line ends that hold nothing but a neutral earth (`W.CONN.DANGLING_EARTHED`) |
 | `open_switch_isolated_buses` | Vector | Open-switch endpoints with no closed path to a source |
 | `source_buses` | Vector | Conditional on a voltage source: buses that hold one |
