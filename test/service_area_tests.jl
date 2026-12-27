@@ -245,6 +245,45 @@ const SAF = ServiceAreaFixtures
         @test isempty(SAF.roles(net)[:dead_end])
     end
 
+    @testset "A neutral conductor past a transformer" begin
+        # The areas and the transformer records follow the same branches, whether the
+        # case or only the buses name the neutral.
+        function both(net)
+            named = deepcopy(net); delete!(named, "terminal_conventions")
+            for (_, bus) in named["bus"]
+                "4" in bus["terminal_names"] && (bus["neutral_terminal"] = "4")
+            end
+            (net, named)
+        end
+        # A bond between the neutrals of the two sides of T1.
+        bonded = SAF.case(); SAF.bus!(bonded, "mv"); SAF.source!(bonded, "mv")
+        SAF.transformer!(bonded, "T1", "mv", "l1"); SAF.load!(bonded, "l1")
+        SAF.line!(bonded, "mv", "l1", 1; map=["4"])
+        # Two substations: the phases are open between them, the neutral is not.
+        ring = SAF.case()
+        for k in 1:2
+            SAF.source!(ring, "s$k"); SAF.transformer!(ring, "T$k", "s$k", "l$k"); SAF.load!(ring, "l$k")
+        end
+        SAF.switch!(ring, "l1", "l2"; open=true, map=SAF.PHASES); SAF.line!(ring, "l1", "l2", 10; map=["4"])
+        # The neutral goes on to an island that nothing supplies.
+        island = SAF.case(); SAF.source!(island, "mv")
+        SAF.transformer!(island, "T1", "mv", "l1"); SAF.load!(island, "l1")
+        SAF.load!(island, "far"); SAF.line!(island, "l1", "far", 10; map=["4"])
+        for (net, n_areas) in ((bonded, 2), (ring, 4), (island, 3)), n in both(net)
+            r = SAF.analysis(n)
+            @test length(r["areas"]) == n_areas
+            for u in r["transformers"]
+                @test (u["status"], u["n_customers_downstream"]) == ("determined", 1)
+                @test !SAF.side(r, u["id"], "to")["shares_area_with_other_side"]
+            end
+            # The Findings that existed before read the declared labels only.
+            ix = BMOPFTools._transformer_downstream_index(n)
+            named = !haskey(n, "terminal_conventions")
+            down = BMOPFTools._transformer_downstream(ix, "delta_wye", "T1")
+            @test down.n_customers == (!named ? 1 : net === island ? 2 : nothing)
+        end
+    end
+
     @testset "What each transformer side reaches" begin
         # Two transformers on one medium-voltage bus; T2 feeds nobody.
         function pair()
@@ -328,6 +367,30 @@ const SAF = ServiceAreaFixtures
                 @test SAF.side(r, id, "to")["downstream"]
             end
         end
+        # Regulators, one per phase and with a neutral jumper around them, form a
+        # bank in the same way, and so do two of them on a two-phase lateral.
+        function regulators(phases)
+            net = bank(; phases); units = pop!(net["transformer"], "single_phase")
+            foreach(t -> t["terminal_map_from"] = copy(t["terminal_map_to"]), values(units))
+            net["transformer"]["single_phase_autotransformer"] = units
+            SAF.bus!(net, "mv")["terminal_names"] = [SAF.PHASES; "4"]
+            SAF.line!(net, "mv", "lv", 1; id="jumper", map=["4"])
+            net
+        end
+        for phases in (SAF.PHASES, ["1", "3"]), loaded in (false, true)
+            net = regulators(phases); loaded && SAF.load!(net, "h")
+            r = SAF.analysis(net); ids = ["U$k" for k in eachindex(phases)]
+            for id in ids
+                u = SAF.unit(r, id)
+                @test (u["status"], u["n_customers_downstream"], u["bank"]) == ("determined", Int(loaded), ids)
+            end
+            # The bank records of the connectivity section leave regulators out.
+            @test isempty(connectivity_analysis(net, Finding[])["transformer_bank_groups"])
+        end
+        # A phase that passes beside the two regulators is a second path.
+        net = regulators(["1", "3"]); SAF.line!(net, "mv", "lv", 1; id="through", map=["2"])
+        @test SAF.unit(SAF.analysis(net), "U1")["reason"] == "parallel_path"
+        @test SAF.unit(SAF.analysis(regulators(["1", "2", "2"])), "U1")["bank"] == String[]
         # Fed through a closed switch, unit U1 is still in the bank.
         net = bank(); SAF.switch!(net, "mv", "mv2"; map=SAF.PHASES)
         net["transformer"]["single_phase"]["U1"]["bus_from"] = "mv2"
@@ -500,10 +563,9 @@ const SAF = ServiceAreaFixtures
     end
 end
 
-# Eight times the network takes about 8 times as long when the work is linear,
-# and about 64 times when it is quadratic. The bound sits between, so that timer
-# noise and cache effects do not trip it.
-const SERVICE_AREA_OCTUPLING_BOUND = 24.0
+# Memory for eight times the network: 8 times as much when the work is linear, 64
+# times when it is quadratic. The bound leaves room for tables that grow in steps.
+const SERVICE_AREA_OCTUPLING_BOUND = 16.0
 
 @testset "Service areas scale with the network" begin
     # Feeders of one transformer, one load and an empty chain of 20 buses, so
@@ -518,9 +580,15 @@ const SERVICE_AREA_OCTUPLING_BOUND = 24.0
         end
         net
     end
-    seconds(net) = minimum(@elapsed(service_area_analysis(net, Finding[])) for _ in 1:3)
     small = chains(150); large = chains(1200)
-    seconds(small)
+    # No clock: the neighbors that the traversals look at, and the memory of the
+    # whole pass, do not depend on the load of the machine. The feeders touch only
+    # at the bus "mv", which transformers join and lines do not, so eight times
+    # the feeders is exactly eight times the traversal.
+    visits(net) = BMOPFTools._service_area_index(net).work[]
+    @test 0 < visits(large) == 8 * visits(small)
+    bytes(net) = @allocated service_area_analysis(net, Finding[])
     @test service_area_analysis(large, Finding[])["dead_end_branches"]["n_buses"] == 24_000
-    @test seconds(large) / seconds(small) <= SERVICE_AREA_OCTUPLING_BOUND
+    bytes(small)
+    @test bytes(large) / bytes(small) <= SERVICE_AREA_OCTUPLING_BOUND
 end

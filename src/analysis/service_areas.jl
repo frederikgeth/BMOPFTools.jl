@@ -172,8 +172,10 @@ end
 
 # Remove every vertex that has at most one remaining neighbor and is not held,
 # until none is left. `neighbors` lists distinct neighbors, so parallel branches
-# count as one. Updates `alive`; visits each edge at most twice.
-function _prune_ends!(alive::AbstractVector{Bool}, neighbors, held)
+# count as one. Updates `alive`; visits each edge at most twice. `work` counts the
+# neighbors looked at, for the scaling test.
+function _prune_ends!(alive::AbstractVector{Bool}, neighbors, held, work=Ref(0))
+    work[] += sum(length, neighbors; init=0)
     remaining = [alive[v] ? count(w -> alive[w], neighbors[v]) : 0 for v in eachindex(neighbors)]
     queue = [v for v in eachindex(neighbors) if alive[v] && !held[v] && remaining[v] <= 1]
     while !isempty(queue)
@@ -181,6 +183,7 @@ function _prune_ends!(alive::AbstractVector{Bool}, neighbors, held)
         alive[v] || continue
         alive[v] = false
         for w in neighbors[v]
+            work[] += 1
             alive[w] || continue
             remaining[w] -= 1
             !held[w] && remaining[w] <= 1 && push!(queue, w)
@@ -191,13 +194,14 @@ end
 
 # Connected components of the vertices for which `keep` holds: the component
 # of each vertex (0 when left out) and the number of components.
-function _components_of(neighbors, keep)
+function _components_of(neighbors, keep, work=Ref(0))
     component = zeros(Int, length(neighbors)); n = 0
     for start in eachindex(neighbors)
         keep[start] && component[start] == 0 || continue
         n += 1; component[start] = n; stack = [start]
         while !isempty(stack)
             for w in neighbors[pop!(stack)]
+                work[] += 1
                 keep[w] && component[w] == 0 || continue
                 component[w] = n; push!(stack, w)
             end
@@ -242,7 +246,8 @@ numbering does not depend on dictionary order.
 - `branch_of`: per bus, the number of its dead-end branch, or 0;
 - `area_voltage`: per area, `(nominal V or nothing, reason or nothing)`;
 - `units`: per transformer `(subtype, id, sides, group)`. Units with the same
-  `group` are one bank of single-phase units (`_transformer_bank_units`).
+  `group` are one bank of single-phase units (`_transformer_bank_units`);
+- `work`: neighbors looked at by the traversals, for the scaling test.
 
 A bus is a dead end when repeated removal of buses without equipment that have
 at most one neighbor left removes it. The other buses without equipment have
@@ -336,6 +341,7 @@ function _service_area_index(net::Dict{String,Any}; bus_voltage_map=nothing)
     end
     bus_neighbors = neighbor_lists(n, ((br.a, br.b) for br in branches))
 
+    work = Ref(0)
     node_of = zeros(Int, n); node_buses = Vector{Int}[]
     number = Dict{Int,Int}()
     for i in 1:n
@@ -345,7 +351,7 @@ function _service_area_index(net::Dict{String,Any}; bus_voltage_map=nothing)
         node_of[i] = k; push!(node_buses[k], i)
     end
     node_neighbors = neighbor_lists(length(node_buses), ((node_of[br.a], node_of[br.b]) for br in branches))
-    area_of, n_areas = _components_of(node_neighbors, trues(length(node_buses)))
+    area_of, n_areas = _components_of(node_neighbors, trues(length(node_buses)), work)
     area_nodes = [Int[] for _ in 1:n_areas]
     for (k, a) in enumerate(area_of)
         push!(area_nodes[a], k)
@@ -356,17 +362,17 @@ function _service_area_index(net::Dict{String,Any}; bus_voltage_map=nothing)
     # side is not.
     equipped = Bool[any(>(0), view(equipment, :, i)) for i in 1:n]
     node_alive = trues(length(node_buses))
-    _prune_ends!(node_alive, node_neighbors, [any(i -> equipped[i], m) for m in node_buses])
+    _prune_ends!(node_alive, node_neighbors, [any(i -> equipped[i], m) for m in node_buses], work)
     alive = Bool[node_alive[node_of[i]] for i in 1:n]
-    remaining = _prune_ends!(alive, bus_neighbors, equipped)
+    remaining = _prune_ends!(alive, bus_neighbors, equipped, work)
     role = [equipped[i] ? :equipped : !alive[i] ? :dead_end :
             remaining[i] >= 3 ? :junction : :pass_through for i in 1:n]
-    branch_of, n_dead = _components_of(bus_neighbors, .!alive)
+    branch_of, n_dead = _components_of(bus_neighbors, .!alive, work)
 
     area_buses(a) = (buses[i] for k in area_nodes[a] for i in node_buses[k])
     area_voltage = [_area_nominal(area_buses(a), bus_voltage_map) for a in 1:n_areas]
     (; buses, bus_index, equipment, neutral_earths, undetermined_shunts, load_ids, branches, bus_neighbors, node_of, node_buses,
-       node_neighbors, area_of, area_nodes, area_voltage, role, branch_of, n_dead_end_branches=n_dead, units)
+       node_neighbors, area_of, area_nodes, area_voltage, role, branch_of, n_dead_end_branches=n_dead, units, work)
 end
 
 # Area of a bus number, or 0 for an unknown bus.

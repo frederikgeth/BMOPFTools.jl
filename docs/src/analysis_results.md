@@ -399,7 +399,9 @@ one transformer in all that follows, when each unit serves its own secondary
 conductors; with a parallel unit in it, every unit stands alone. Units that share
 their supply and secondary buses are one bank even when each feeds a circuit of its
 own, so an idle unit then reports the customers of the others. A unit with a `bank`
-can still be `undetermined`, as when a line or a jumper around it is a second path. Each side has `side`, `bus`, the `area` it is in,
+can still be `undetermined`, as when a line or a jumper around it is a second path.
+Single-phase regulators between the same two buses are a bank here, although
+`results[:connectivity]["transformer_bank_groups"]` lists transformers only. Each side has `side`, `bus`, the `area` it is in,
 `reaches` (which of `load`, `generator`, `ibr` and `voltage_source` are in that
 area, and `transformer` when another unit is connected to it),
 `shares_area_with_other_side`, and `downstream`.
