@@ -62,6 +62,36 @@ _ups_v(res, bus, t) = complex(res["bus"][bus][t]["vr"], res["bus"][bus][t]["vi"]
         # The phases differ by volts, so one voltage would not describe the bus.
         @test maximum(solved) - minimum(solved) > ATOL_UPS_DROP_V
     end
+    @testset "no load: reported voltages with unbalanced magnitudes, tap $tap" for tap in (:calibrate, :nominal), sequence in (1, -1)
+        # Closed form: the source keeps its angles and gets equal magnitudes. The
+        # delta blocks the zero sequence of those unit phasors and turns positive
+        # and negative sequence by opposite angles.
+        mags = 230.0 .* [1.0, 0.98, 1.01]
+        θ = sequence .* deg2rad.([0, -119, 120.5])
+        lv = _srcz_lv_only()
+        delete!(lv, "load")
+        merge!(lv["voltage_source"]["grid"], Dict("v_magnitude" => [mags; 0.0], "v_angle" => [θ; 0.0]))
+        net, mf = apply_scenario(lv, [UpstreamSupplyEdit(; v_upstream=10_000.0, parameters=_UPS_FIXTURE_PARAMS, tap)])
+        code = tap === :calibrate ? "I.SCENARIO.SUPPLY_TAP_CALIBRATED" : "I.SCENARIO.SUPPLY_SOURCE_UNBALANCED"
+        f = only(f for f in mf.edit_findings if f.code == code)
+        a = cis(2π / 3); u = cis.(θ)
+        v1 = (u[1] + a * u[2] + a^2 * u[3]) / 3
+        v2 = (u[1] + a^2 * u[2] + a * u[3]) / 3
+        level = tap === :calibrate ? sum(mags) / 3 : 400 / sqrt(3)
+        # A 30° lag in positive and a 30° lead in negative sequence, after the edit's
+        # own shift of ±30° for the dominant one.
+        s = sequence * π / 6
+        expected = [level * (v1 * cis(s - π / 6) * [1, a^2, a][k] + v2 * cis(s + π / 6) * [1, a, a^2][k]) for k in 1:3]
+        res = solve_pf(net; optimizer=opt)
+        @test res["termination_status"] in SOLVED_STATUSES
+        solved = [_ups_v(res, "lv0", t) - _ups_v(res, "lv0", "n") for t in ("a", "b", "c")]
+        @test maximum(abs, solved - expected) < ATOL_UPS_SAME_CIRCUIT_V
+        @test maximum(abs, abs.(solved) - f.detail["v_no_load"]) < ATOL_UPS_SAME_CIRCUIT_V
+        # The stated limit on the phase error, 1.5 times the unbalance, holds here.
+        if tap === :calibrate
+            @test maximum(abs, solved - mags .* u) < 1.5 * f.detail["unbalance"] * level
+        end
+    end
     @testset "no load: equal source angles give 0 V behind the delta" begin
         # Why the edit refuses them: turn the moved source's phases to one angle.
         lv = _srcz_lv_only()
