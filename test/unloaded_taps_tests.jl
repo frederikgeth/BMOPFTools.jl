@@ -16,7 +16,7 @@ const _UT_CODE = "I.DOM.XFMR_FREE_TAP_NO_CUSTOMERS"
 #   src ─ T1 ─ a1 ── a2 (load)
 #       └ T2 ─ b1 ── b2 (nothing)
 # Single-phase units, 11 kV : 240 V, both with a free tap from 0.9 to 1.1.
-function _ut_net(; tap2=1.0, core=0.0)
+function _ut_net(; tap2=1.0, core=0.0, source=11000.0)
     unit(lv; kw...) = Dict{String,Any}("bus_from" => "src", "bus_to" => lv,
         "terminal_map_from" => ["1", "n"], "terminal_map_to" => ["1", "n"],
         "v_nom_from" => 11000.0, "v_nom_to" => 240.0, "s_rating" => 50e3,
@@ -31,7 +31,7 @@ function _ut_net(; tap2=1.0, core=0.0)
         "bus" => Dict{String,Any}("src" => bus(), "a1" => bus(), "a2" => bus(; band...),
                                   "b1" => bus(), "b2" => bus()),
         "voltage_source" => Dict{String,Any}("vs" => Dict{String,Any}("bus" => "src",
-            "terminal_map" => ["1"], "v_magnitude" => [11000.0], "v_angle" => [0.0], "cost" => [1.0])),
+            "terminal_map" => ["1"], "v_magnitude" => [source], "v_angle" => [0.0], "cost" => [1.0])),
         "linecode" => Dict{String,Any}("lc" => Dict{String,Any}(
             "R_series_1_1" => 5e-4, "X_series_1_1" => 1e-4, "R_series_2_2" => 5e-4, "X_series_2_2" => 1e-4)),
         "line" => Dict{String,Any}("a" => line("a1", "a2"), "b" => line("b1", "b2")),
@@ -59,7 +59,9 @@ _ut_fix(net) = ((out, mf) = fix_case(net; recipe=FixRecipe(; _UT_ONLY...));
         f = only(x for x in analyze(net).findings if x.code == _UT_CODE)
         @test f.severity == BMOPFTools.INFO
         @test (f.detail["sides"], f.detail["buses"], f.detail["n_downstream_shunts"]) == (["to"], ["b1"], 0)
-        @test only(f.detail["taps"]) == Dict("regulator" => nothing, "min" => 0.9, "max" => 1.1, "stored" => 1.0)
+        @test (f.detail["n_downstream_buses"], f.detail["downstream_buses"]) == (2, ["b1", "b2"])
+        @test only(f.detail["taps"]) == Dict("regulator" => nothing, "min" => 0.9, "max" => 1.1, "stored" => 1.0,
+                                                "declared" => true)
 
         # A load, a generator or an IBR anywhere downstream, also beyond another unit.
         for (family, record) in ("load" => net["load"]["ld"],
@@ -90,6 +92,34 @@ _ut_fix(net) = ((out, mf) = fix_case(net; recipe=FixRecipe(; _UT_ONLY...));
         cap["capacitor"] = Dict{String,Any}("c" => Dict{String,Any}("bus" => "b2", "terminal_map" => ["1", "n"],
             "configuration" => "SINGLE_PHASE", "q_rated" => [1e3], "v_nom" => 240.0))
         @test isempty(_ut_named(cap))
+        # `from_dss` imports capacitors and reactors as shunts: a susceptance on a
+        # phase counts as one, a neutral reactor and a conductance do not.
+        shunted(tm; kw...) = (n = _ut_net(); n["shunt"] = Dict{String,Any}("s" => Dict{String,Any}("bus" => "b2",
+            "terminal_map" => tm, (string(k) => v for (k, v) in kw)...)); n)
+        for b in (0.5, -0.5)
+            @test isempty(_ut_named(shunted(["1"]; G_1_1=0.0, B_1_1=b)))
+            @test isempty(last(_ut_fix(shunted(["1"]; G_1_1=0.0, B_1_1=b))))
+            @test isempty(_ut_named(shunted(["1", "n"]; B_1_1=b, B_1_2=-b, B_2_1=-b, B_2_2=b)))
+            @test _ut_named(shunted(["n"]; B_1_1=b)) == ["T2"]
+        end
+        lossy = _ut_net(core=1e-3); f = Finding[]; domain_rules_check(lossy, f)
+        f = only(x for x in f if x.code == _UT_CODE)
+        @test f.detail["n_downstream_shunts"] == 1 && occursin("1 shunt(s) there draw", f.message)
+        # More buses than the detail lists.
+        long = _ut_net()
+        for k in 3:14
+            long["bus"]["b$k"] = deepcopy(long["bus"]["b1"])
+            long["line"]["b$k"] = merge(long["line"]["b"], Dict{String,Any}("bus_from" => "b$(k-1)", "bus_to" => "b$k"))
+        end
+        f = only(x for x in analyze(long).findings if x.code == _UT_CODE)
+        @test (f.detail["n_downstream_buses"], length(f.detail["downstream_buses"])) == (14, 10)
+        # A load of zero power still marks a customer; the default `fix_case`
+        # removes it first, so the pass then holds the tap.
+        zero_load = _ut_net()
+        zero_load["load"]["z"] = merge(zero_load["load"]["ld"], Dict{String,Any}("bus" => "b2", "p_nom" => [0.0], "q_nom" => [0.0]))
+        @test isempty(_ut_named(zero_load)) && isempty(last(_ut_fix(zero_load)))
+        out, _ = fix_case(zero_load; recipe=FixRecipe(; _UT_ONLY..., apply_remove_zero_loads=true))
+        @test _ut_unit(out)["tap_min"] == 1.0
         # A unit written the other way round, with the empty side as its from side.
         flipped = _ut_net(); t = _ut_unit(flipped)
         t["bus_from"], t["bus_to"] = "b1", "src"; t["v_nom_from"], t["v_nom_to"] = 240.0, 11000.0
@@ -104,9 +134,41 @@ _ut_fix(net) = ((out, mf) = fix_case(net; recipe=FixRecipe(; _UT_ONLY...));
         @test isempty(last(_ut_fix(net)))
         net["switch"]["tie"] = tie(true)
         @test _ut_named(net) == ["T2"]
-        # Two empty units on one busbar: each is a second path for the other.
+        # Two units on one busbar and the same conductors: each is a second path
+        # for the other.
         double = _ut_net(); double["transformer"]["single_phase"]["T3"] = deepcopy(_ut_unit(double))
         @test isempty(_ut_named(double))
+    end
+
+    @testset "a bank of single-phase units" begin
+        function bank(taps; loaded=false)
+            net = _ut_net(); wires = ["1", "2", "3", "n"]
+            t = pop!(net["transformer"]["single_phase"], "T2")
+            for b in ("src", "b1", "b2"); net["bus"][b]["terminal_names"] = wires; end
+            net["voltage_source"]["vs"] = Dict{String,Any}("bus" => "src", "terminal_map" => wires[1:3],
+                "v_magnitude" => fill(11000.0, 3), "v_angle" => [0.0, -2pi/3, 2pi/3], "cost" => [1.0, 1.0, 1.0])
+            for (k, tap) in enumerate(taps)
+                net["transformer"]["single_phase"]["B$k"] = merge(t, Dict{String,Any}("tap" => tap,
+                    "terminal_map_from" => ["$k", "n"], "terminal_map_to" => ["$k", "n"]))
+            end
+            loaded && (net["load"]["b"] = merge(net["load"]["ld"], Dict{String,Any}("bus" => "b2")))
+            net
+        end
+        @test _ut_named(bank([1.0, 1.0, 1.0])) == ["B1", "B2", "B3"]
+        @test isempty(_ut_named(bank([1.0, 1.0, 1.0]; loaded=true)))
+        out, entries = _ut_fix(bank([0.95, 0.95, 0.95]))
+        @test all(_ut_unit(out, "B$k")["tap_min"] == 0.95 for k in 1:3) && length(entries) == 3
+        # Held together or not at all: different taps, and a limit that one skip settles.
+        limited = bank([0.95, 0.95, 0.95]); limited["bus"]["b2"]["vpn_max"] = fill(250.0, 3)
+        for net in (bank([0.95, 1.0, 1.0]), limited)
+            out, entries = _ut_fix(net)
+            @test all(_ut_unit(out, "B$k")["tap_min"] == 0.9 for k in 1:3)
+            @test length(entries) == 3 && all(e -> startswith(e.note, "skipped:"), entries)
+        end
+        # One unit with a fixed tap does not make the search leave the bank.
+        mixed = bank([0.95, 0.95, 0.95]); mixed["bus"]["a2"]["vpn_max"] = [100.0]
+        foreach(k -> delete!(_ut_unit(mixed, "B3"), k), ("tap_min", "tap_max"))
+        @test _ut_unit(first(_ut_fix(mixed)), "B1")["tap_min"] == 0.95
     end
 
     @testset "regulators" begin
@@ -159,6 +221,24 @@ _ut_fix(net) = ((out, mf) = fix_case(net; recipe=FixRecipe(; _UT_ONLY...));
             @test startswith(only(entries).note, "skipped:") == !fixed
             @test (only(entries).new_value === nothing) == !fixed
         end
+        # The set-point of the source counts: at 1.05 pu the bus has 252 V.
+        high = _ut_net(source=11550.0); high["bus"]["src"]["v_declared"] = 11000.0
+        for (limit, fixed) in ((245.0, false), (253.0, true))
+            high["bus"]["b2"]["vpn_max"] = [limit]
+            @test (_ut_unit(first(_ut_fix(high)))["tap_min"] == 1.0) == fixed
+        end
+        # A tap that is not declared is read as 1, and the manifest says so.
+        silent = _ut_net(); delete!(_ut_unit(silent), "tap")
+        out, entries = _ut_fix(silent)
+        @test _ut_unit(out)["tap_min"] == 1.0 && occursin("declares no tap", only(entries).note)
+        @test occursin("its declared tap", only(last(_ut_fix(_ut_net()))).note)
+        # Limits from `augment_case` count when they are there first: 240/0.9 = 267 V
+        # is above 1.10 pu.
+        recipe = AugmentationRecipe(v_min_pu=0.94, v_max_pu=1.10)
+        early = _ut_net(tap2=0.9)
+        limited_first = first(augment_case(early; recipe))
+        @test startswith(only(last(_ut_fix(limited_first))).note, "skipped:")
+        @test !startswith(only(last(_ut_fix(early))).note, "skipped:")
         # Unit after unit: 240/0.95 = 252.6 V behind T2, 240/0.95² = 265.9 V behind T3.
         chain = _ut_net(tap2=0.95); chain["bus"]["c1"] = Dict{String,Any}("terminal_names" => ["1", "n"],
             "perfectly_grounded_terminals" => ["n"], "vpn_max" => [260.0])
@@ -182,11 +262,20 @@ _ut_fix(net) = ((out, mf) = fix_case(net; recipe=FixRecipe(; _UT_ONLY...));
 
     @testset "the optimum" begin
         solve(n) = solve_opf(n; optimizer=Ipopt.Optimizer, solver_options=SOLVER_TIGHT)
-        net = _ut_net(); free = solve(net); held = solve(first(_ut_fix(net)))
-        @test free["termination_status"] in SOLVED_STATUSES && held["termination_status"] in SOLVED_STATUSES
-        @test isapprox(free["objective"], held["objective"]; rtol=_UT_SOLVED_RTOL)
-        vb = held["bus"]["b2"]["1"]
-        @test isapprox(hypot(vb["vr"], vb["vi"]), 240.0; rtol=_UT_SOLVED_RTOL)
+        volts(r) = hypot(r["bus"]["b2"]["1"]["vr"], r["bus"]["b2"]["1"]["vi"])
+        # The tap does not matter for the objective: held at 0.9, 1.0 and 1.02 the
+        # empty side has 266.7, 240 and 235.3 V at one objective, which the free
+        # tap cannot improve. Where a solver leaves the free tap is not tested.
+        net = _ut_net(); _ut_unit(net)["tap_max"] = 1.02
+        free = solve(net)
+        @test free["termination_status"] in SOLVED_STATUSES
+        for tap in (0.9, 1.0, 1.02)
+            _ut_unit(net)["tap"] = tap
+            held = solve(first(_ut_fix(net)))
+            @test held["termination_status"] in SOLVED_STATUSES
+            @test isapprox(free["objective"], held["objective"]; rtol=_UT_SOLVED_RTOL)
+            @test isapprox(volts(held), 240 / tap; rtol=_UT_SOLVED_RTOL)
+        end
         # With a core shunt the free tap picks the lowest voltage, 240/1.1. Holding
         # it costs G·(240² − (240/1.1)²) watts, up to the drop in the leakage. The
         # source cost is per kW.

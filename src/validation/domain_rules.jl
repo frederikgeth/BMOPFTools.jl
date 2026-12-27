@@ -1540,12 +1540,14 @@ function _check_unloaded_free_taps(net, findings, n_checks)
         push!(findings, Finding(INFO, "I.DOM.XFMR_FREE_TAP_NO_CUSTOMERS", :domain_rules,
             :transformer, u.id,
             "Transformer '$(u.id)' ($(u.subtype)): the tap is free ($range), but no load, " *
-            "generator or IBR is downstream. The tap has little or no effect on the objective, " *
-            "so two solutions can differ in it and in the voltages downstream without meaning. " *
+            "generator or IBR is downstream. " * (u.n_shunts == 0 ?
+                "Two solutions can then differ in the tap and in the voltages downstream without meaning. " :
+                "Only the power that the $(u.n_shunts) shunt(s) there draw depends on the tap. ") *
             "Fix the tap, or leave this part out of a comparison of solutions.",
             Dict{String,Any}("subtype" => u.subtype, "sides" => u.sides, "buses" => u.buses,
                 "taps" => [Dict{String,Any}("regulator" => x.regulator, "min" => x.lo,
-                                            "max" => x.hi, "stored" => x.stored) for x in u.taps],
+                                            "max" => x.hi, "stored" => x.stored, "declared" => x.declared) for x in u.taps],
+                "n_downstream_buses" => u.n_downstream, "downstream_buses" => u.downstream,
                 "n_downstream_shunts" => u.n_shunts)))
     end
 end

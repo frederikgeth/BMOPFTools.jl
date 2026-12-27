@@ -12,11 +12,12 @@ _tap_keys(subtype) = subtype in ("single_phase_autotransformer", "open_delta_reg
     _free_taps(subtype, t) -> Vector{NamedTuple}
 
 The taps of one transformer record that the OPF optimizes: `regulator` (1 or 2
-for an open-delta regulator, otherwise `nothing`), `lo`, `hi` and the `stored`
-tap. Empty for a record with invalid bounds, which the OPF build refuses.
+for an open-delta regulator, otherwise `nothing`), `lo`, `hi`, the `stored` tap,
+and whether the record `declared` one; without it the OPF reads 1. Empty for a record with invalid bounds, which the OPF build refuses.
 """
 function _free_taps(subtype::AbstractString, t)
-    out = NamedTuple{(:regulator, :lo, :hi, :stored),Tuple{Union{Nothing,Int},Float64,Float64,Any}}[]
+    out = NamedTuple{(:regulator, :lo, :hi, :stored, :declared),
+                     Tuple{Union{Nothing,Int},Float64,Float64,Any,Bool}}[]
     names = _tap_keys(subtype)
     names === nothing && return out
     key, lo_key, hi_key = names
@@ -27,9 +28,31 @@ function _free_taps(subtype::AbstractString, t)
         lo = _odr_entry(t[lo_key], k, nothing); hi = _odr_entry(t[hi_key], k, nothing)
         lo isa Real && hi isa Real && lo < hi || continue
         push!(out, (regulator=reg, lo=Float64(lo), hi=Float64(hi),
-                    stored=_odr_entry(get(t, key, nothing), k, 1.0)))
+                    stored=_odr_entry(get(t, key, nothing), k, 1.0),
+                    declared=_odr_entry(get(t, key, nothing), k, nothing) !== nothing))
     end
     out
+end
+
+const _DOWNSTREAM_BUS_WITNESSES = 10
+
+# Whether shunt `sh` makes the tap above it matter for the reactive power of the
+# network: a susceptance on a phase, as a capacitor or a reactor has. `from_dss`
+# imports both as shunts. A record that cannot be read counts.
+function _phase_susceptance(sh, roles, bus)::Bool
+    _shunt_kind(sh, roles, bus) === :equipment || return false
+    tm = _terminal_list(get(sh, "terminal_map", nothing))
+    B = try
+        _pattern_keys_to_matrix(sh, "B_")
+    catch err
+        err isa InterruptException && rethrow()
+        return true
+    end
+    B === nothing && return false
+    size(B, 1) == size(B, 2) <= length(tm) && all(isfinite, B) || return true
+    neutral = bus isa Dict && roles isa TerminalRoles ? _declared_bus_neutral(roles, bus) : nothing
+    phase(t) = t != neutral && !(roles isa TerminalRoles && _return_only_label(t, roles))
+    any(i -> phase(tm[i]) && any(!iszero, view(B, i, :)), axes(B, 1))
 end
 
 """
@@ -37,19 +60,25 @@ end
 
 The transformers with a free tap and no load, generator or IBR downstream, also
 not beyond further transformers. A unit comes after every unit that supplies it.
+The units of a bank of single-phase units (`_transformer_bank_units`) are judged
+together and have the same `visited`.
 
 A unit is left out when its downstream side cannot be told
 (`_transformer_downstream` gives a reason), as when the secondary is tied to
-another supply by a closed switch or a second transformer, and when a capacitor
-is downstream, because the tap then sets the reactive power that the capacitor
-delivers to the rest of the network. `n_shunts` counts the downstream shunts
-that are not neutral earths; they do not hold a unit back.
+another supply by a closed switch or a second transformer. It is also left out
+when a capacitor, or a shunt with a susceptance on a phase, is downstream: the
+tap then sets the reactive power that this equipment exchanges with the rest of
+the network. `n_shunts` counts the other downstream shunts that are not neutral
+earths; they draw active power that depends on the tap, and do not hold a unit
+back.
 
-Linear in the size of the network.
+`buses` are those of the transformer, `downstream` the first few buses behind it
+in alphabetical order, out of `n_downstream`.
 """
 function _unloaded_free_taps(net::Dict{String,Any})
     Unit = @NamedTuple{subtype::String, id::String, taps::Vector, sides::Vector{String},
-                       buses::Vector{String}, n_shunts::Int, visited::Int}
+                       buses::Vector{String}, downstream::Vector{String}, n_downstream::Int,
+                       n_shunts::Int, visited::Int}
     out = Unit[]
     xfmr = get(net, "transformer", nothing)
     xfmr isa AbstractDict || return out
@@ -58,9 +87,9 @@ function _unloaded_free_taps(net::Dict{String,Any})
             if t isa AbstractDict for taps in (_free_taps(s, t),) if !isempty(taps)]
     isempty(free) && return out
 
-    ix = _memoized(() -> _transformer_downstream_index(net), :transformer_downstream, net)
+    ix = _transformer_bank_downstream_index(net)
     # Totals over a subtree, read as a difference of running sums in visiting order.
-    roles = _index_roles(net)
+    roles = _index_roles(net); records = get(net, "bus", Dict())
     running(family, counts) = begin
         at = zeros(Int, length(ix.order))
         for (_, d) in get(net, family, Dict())
@@ -70,19 +99,25 @@ function _unloaded_free_taps(net::Dict{String,Any})
         end
         cumsum(at)
     end
+    record(d) = get(records, get(d, "bus", nothing), nothing)
     capacitors = running("capacitor", _ -> true)
-    shunts = running("shunt", d -> !_neutral_earth_shunt(d, roles))
+    susceptances = running("shunt", d -> _phase_susceptance(d, roles, record(d)))
+    shunts = running("shunt", d -> _shunt_kind(d, roles, record(d)) !== :neutral_earth)
     within(sums, v) = sums[ix.last[v]] - get(sums, ix.pre[v] - 1, 0)
+    name_of = Dict(v => b for (b, v) in ix.node_of)
 
     for (subtype, id, taps) in free
         down = _transformer_downstream(ix, subtype, id)
         down.reason === nothing && down.n_customers == 0 || continue
-        sum(v -> within(capacitors, v), down.parts) == 0 || continue
-        push!(out, (; subtype, id, taps, sides=down.sides, buses=down.buses,
+        sum(v -> within(capacitors, v) + within(susceptances, v), down.parts) == 0 || continue
+        behind = sort!(String[name_of[ix.order[k]] for v in down.parts for k in ix.pre[v]:ix.last[v]
+                              if haskey(name_of, ix.order[k])])
+        push!(out, (; subtype, id, taps, sides=unique(down.sides), buses=down.buses,
+                    downstream=behind[1:min(end, _DOWNSTREAM_BUS_WITNESSES)], n_downstream=length(behind),
                     n_shunts=sum(v -> within(shunts, v), down.parts),
                     visited=ix.pre[ix.units[(subtype, id)][1]]))
     end
-    sort!(out; by = u -> u.visited)
+    sort!(out; by = u -> (u.visited, u.subtype, u.id))
 end
 
 # The taps at which a transformer without a free tap is held, one per regulator:

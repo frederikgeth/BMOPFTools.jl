@@ -54,7 +54,7 @@ idealization and grounding changes are opt-in approximations.
 | 9 | Capacitive shunts → capacitors | `apply_shunt_to_capacitor` | `false` | Re-represents a purely capacitive shunt as a first-class `capacitor`, only when the round trip is exact. |
 | 10 | Snap placeholder transformer leakage | `apply_snap_transformer_impedance` | `false` | Zeroes a two-winding transformer's tiny non-zero series impedance (`\|Z\| < snap_transformer_z_min_pu`, default `domain_rules.xfmr_z_min_pu` = 0.1 % on the rating base). |
 | 11 | Generator apparent-power rating | `apply_generator_s_max` | `false` | Writes `s_max` for generators with a phase that has no reactive-power bound; see below. Can remove dispatches that were feasible. Also available alone as [`bound_generator_reactive_power`](@ref). |
-| 12 | Taps that feed nothing | `apply_fix_unloaded_taps` | `false` | Fixes the free tap of a transformer with no load, generator, IBR or capacitor downstream at its declared value. Skips a unit whose downstream voltage limits may not hold there; see below. |
+| 12 | Taps that feed nothing | `apply_fix_unloaded_taps` | `false` | Fixes the free tap of a transformer with no load, generator, IBR, capacitor or phase susceptance downstream at its declared value. Skips a unit whose downstream voltage limits may not hold there; see below. |
 
 **Pass 8 — earthed ideal conductors.** An ideal conductor is a closed switch
 pole, or a line conductor with zero self and mutual impedance. If both its ends
@@ -108,22 +108,39 @@ skipped.
 range when the declared tap is outside it, and logs the old and new bounds. The
 stored tap is not changed.
 
-- **Voltage limits.** The voltage behind the unit is taken as its nominal level
-  divided by the held tap. Limits further downstream count as well, through
-  transformers with a fixed tap, and a unit below another one that the pass treats
-  includes the tap of both. Where a magnitude limit does not hold at that voltage, or cannot be
+- **Voltage limits.** The voltage behind the unit is taken as its nominal level,
+  times the set-point of the voltage sources over their nominal voltage, divided
+  by the held tap. Limits further downstream count as well, through transformers
+  with a fixed tap, and a unit below another one that the pass treats includes the
+  tap of both. Where a magnitude limit does not hold at that voltage, or cannot be
   compared, the unit keeps its range and the manifest has an entry that starts
-  with `skipped:`. This is a check at nominal supply voltage, not a power flow: a
-  supply far from nominal can still leave the solved voltage outside the limits.
-- **No-load losses.** The voltage behind the unit sets what core shunts, line
+  with `skipped:`. This is not a power flow: voltage drops, and the taps of loaded
+  units further up, are left out, so the solved voltage can still be outside a
+  limit.
+- **Order.** The pass sees only the limits that are in the case. `augment_case`
+  adds voltage limits, and it normally runs after `fix_case`; a tap held before
+  that can violate them, which makes the case infeasible. Where the limits come
+  from `augment_case`, leave the pass out of the first `fix_case` and run
+  `fix_case` with it again after `augment_case`. Nothing reports a held tap that
+  later limits rule out.
+- **Banks.** The units of a bank of single-phase units are held together, and only
+  at equal taps: different taps can drive a current around a closed bank.
+- **A missing tap** is held at 1, as the OPF reads it, or at the nearest value in
+  the range; the manifest entry says that none was declared.
+- **Loads of zero power.** `analyze` counts them as loads. Pass 3 removes them
+  first by default, so the pass can treat a unit that the Finding does not name on
+  the original case.
+- **No-load power.** The voltage behind the unit sets what core shunts, line
   charging and neutral earths draw. The free tap would choose the voltage that
-  costs least, so holding it can raise the optimum. For
-  a conductance ``G`` at the secondary the increase is
-  ``G V^2 (1 - 1/\tau_{\max}^2)`` when the declared tap is 1. In the package
+  costs least, so holding it can raise the optimum. For a conductance ``G`` on a
+  phase of the secondary, ``V`` the voltage there at tap 1, and a held tap of 1,
+  the active power increases by ``G V^2 (1 - 1/\tau_{\max}^2)``. In the package
   test, a 115 W core loss behind a unit with a range of 0.9 to 1.1 beside a 10 kW
-  load raises the optimum by 20 W, or 0.2 %. Without such a shunt the optimum
-  does not change. A neutral earth on the empty side carries no current while
-  the voltages are balanced, and does not hold a unit back.
+  load raises the optimum by 20 W, or 0.2 %. Without a shunt the optimum does not
+  change. A susceptance on a phase, as of a capacitor or a reactor, has an effect
+  on the losses of the whole supply path that this formula does not cover, so such
+  a unit is not treated at all. A neutral earth on the empty side carries no
+  current while the voltages are balanced.
 
 !!! note "Why exact zero, not a small ε (passes 4 and 10)"
     Both passes replace a near-zero impedance with an *exact* zero handled

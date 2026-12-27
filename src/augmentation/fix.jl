@@ -99,13 +99,13 @@ controlled by the corresponding `apply_*` flag in `recipe`.
    assumption, not a repair. Declared bounds are never overwritten. See
    [`bound_generator_reactive_power`](@ref).
 12. **Taps that feed nothing** *(opt-in, default off)* — for every transformer
-   with a free tap and no load, generator, IBR or capacitor downstream
-   (`I.DOM.XFMR_FREE_TAP_NO_CUSTOMERS`), set both tap bounds to the declared tap,
+   with a free tap and no load, generator, IBR, capacitor or phase susceptance
+   downstream (`I.DOM.XFMR_FREE_TAP_NO_CUSTOMERS`), set both tap bounds to the declared tap,
    or to the nearest value in the range. A unit is skipped, with an entry that
    says why, when a voltage limit on its downstream side does not hold at that
-   tap and nominal voltage, or cannot be compared. The tap no longer responds to
-   the supply voltage, so the optimum can change by what the transformer and the
-   lines behind it draw without load.
+   tap and the set-point of the sources, or cannot be compared. Run it after
+   `augment_case` when that adds the limits. The optimum can change by what core
+   losses and line charging behind the unit draw.
 
 # Example
 ```julia
@@ -963,10 +963,23 @@ function _fix_snap_transformer_impedance!(net′, entries, z_min_pu)
     end
 end
 
-# Pass 12. Voltages are judged at nominal: the level of `voltage_level_analysis`
-# times the taps between the supply and the bus, from the first unit treated here.
-# A unit answers for the limits of every area behind it, through transformers with
-# a fixed tap and up to the next free one.
+# Lowest and highest phase set-point of the sources over their nominal voltage.
+function _source_setpoint_range(net)
+    ratios = Float64[]
+    for s in _source_nominals(net)
+        s.nominal > 0 || continue
+        for v in net["voltage_source"][s.source]["v_magnitude"]
+            isfinite(v) && !iszero(v) && push!(ratios, abs(v) / s.nominal)
+        end
+    end
+    isempty(ratios) ? (1.0, 1.0) : extrema(ratios)
+end
+
+# Pass 12. A voltage is judged as the level of `voltage_level_analysis`, times the
+# set-point of the sources over their nominal, times the taps between the supply
+# and the bus, from the first unit treated here. A unit answers for the limits of
+# every area behind it, through transformers with a fixed tap and up to the next
+# free one. The units of a bank are held together or not at all.
 function _fix_unloaded_taps!(net′, entries)
     units = _unloaded_free_taps(net′)
     isempty(units) && return
@@ -974,64 +987,81 @@ function _fix_unloaded_taps!(net′, entries)
     level_of = voltage_level_analysis(net′, Finding[])["bus_voltage_map"]
     ix = _service_area_index(net′; bus_voltage_map=level_of)
     area(bus) = _bus_area(ix, get(ix.bus_index, bus, 0))
+    setpoint = _source_setpoint_range(net′)
     factors = Dict{Int,Tuple{Float64,Float64}}()   # per area, when a tap scales it
+    record(v) = net′["transformer"][v.subtype][v.id]
+    group_of = Dict((v.subtype, v.id) => v.group for v in ix.units)
+    members = Dict{Int,Vector{Any}}()
     # Transformers with a fixed tap, by the areas they join.
     fixed = Dict{Int,Vector{Any}}()
     for v in ix.units
-        rec = net′["transformer"][v.subtype][v.id]
-        isempty(_free_taps(v.subtype, rec)) || continue
+        push!(get!(() -> [], members, v.group), v)
+        isempty(_free_taps(v.subtype, record(v))) || continue
         sides = [(side, _bus_area(ix, i)) for (side, i) in v.sides if i != 0]
-        for a in unique(last.(sides)); push!(get!(fixed, a, []), (v.subtype, rec, sides)); end
+        for a in unique(last.(sides)); push!(get!(() -> [], fixed, a), (v, sides)); end
     end
-    for u in units
-        t = net′["transformer"][u.subtype][u.id]
-        key, lo_key, hi_key = _tap_keys(u.subtype)
-        skip!(why) = push!(entries, TransformEntry(:transformer, u.id, "$lo_key, $hi_key", nothing, nothing,
-            "fix_unloaded_taps", :heuristic,
-            "skipped: $(u.subtype) transformer '$(u.id)' has a free tap and no customer downstream, but $why"))
-        if !all(x -> _tap_value_is_valid(x.stored), u.taps)
-            skip!("its stored $key is not a valid tap")
-            continue
+    # The taps at which the pass would hold a unit, one per regulator.
+    function target(v)
+        values = _held_taps(v.subtype, record(v))
+        for x in _free_taps(v.subtype, record(v))
+            values[something(x.regulator, 1)] =
+                clamp(_tap_value_is_valid(x.stored) ? Float64(x.stored) : 1.0, x.lo, x.hi)
         end
-        held = [clamp(Float64(x.stored), x.lo, x.hi) for x in u.taps]
-        # The other regulator of an open-delta unit may be fixed already.
-        two = u.subtype == "open_delta_regulator"
-        lows = two ? Float64[_odr_entry(t[lo_key], k, nothing) for k in 1:2] : held
-        two && for (x, v) in zip(u.taps, held); lows[x.regulator] = v; end
+        values
+    end
+    missed_limit(a, scale) = begin
+        for k in ix.area_nodes[a], i in ix.node_buses[k]
+            b = ix.buses[i]
+            missed = _missed_voltage_limit(net′["bus"][b], roles, get(level_of, b, nothing), scale)
+            missed === nothing || return "bus '$b' has a voltage limit that may not hold: $missed"
+        end
+        nothing
+    end
 
-        supply = [area(b) for (side, b) in _transformer_sides(u.subtype, t) if !(side in u.sides)]
-        above = isempty(supply) ? (1.0, 1.0) : get(factors, first(supply), (1.0, 1.0))
-        own = _downstream_tap_factors(u.subtype, t, lows, first(u.sides))
-        scale = above .* own
-        behind = [(area(b), scale) for b in u.buses]
-        problem = nothing
-        while !isempty(behind)
-            a, scale = pop!(behind)
-            (a == 0 || haskey(factors, a)) && continue
-            factors[a] = scale
-            for (subtype, rec, sides) in get(fixed, a, ()), (side, other) in sides
-                other == a && continue
-                push!(behind, (other, scale .* _downstream_tap_factors(subtype, rec, _held_taps(subtype, rec), side)))
+    problems = Dict{Int,Union{Nothing,String}}()   # per bank or single unit
+    for u in units
+        t = record(u); group = group_of[(u.subtype, u.id)]
+        key, lo_key, hi_key = _tap_keys(u.subtype)
+        problem = get!(problems, group) do
+            bank = members[group]
+            all(v -> all(x -> _tap_value_is_valid(x.stored), _free_taps(v.subtype, record(v))), bank) ||
+                return "a stored $key is not a valid tap"
+            length(bank) > 1 && !allequal(target.(bank)) &&
+                return "the units of its bank would be held at different taps, which can drive a current around the bank"
+            supply = [area(b) for (side, b) in _transformer_sides(u.subtype, t) if !(side in u.sides)]
+            above = isempty(supply) ? setpoint : get(factors, first(supply), setpoint)
+            own = _downstream_tap_factors(u.subtype, t, target(u), first(u.sides))
+            behind = [(area(b), above .* own) for b in u.buses]
+            found = nothing
+            while !isempty(behind)
+                a, scale = pop!(behind)
+                (a == 0 || haskey(factors, a)) && continue
+                factors[a] = scale
+                for (v, sides) in get(fixed, a, ()), (side, other) in sides
+                    (other == a || v.group == group) && continue
+                    tap = _downstream_tap_factors(v.subtype, record(v), _held_taps(v.subtype, record(v)), side)
+                    push!(behind, (other, scale .* tap))
+                end
+                found === nothing && (found = missed_limit(a, scale))
             end
-            problem === nothing || continue
-            for k in ix.area_nodes[a], i in ix.node_buses[k]
-                b = ix.buses[i]
-                missed = _missed_voltage_limit(net′["bus"][b], roles, get(level_of, b, nothing), scale)
-                missed === nothing || (problem = "at $key = $(join(held, ", ")) bus '$b' has a voltage limit " *
-                                                 "that may not hold: $missed"; break)
-            end
+            found
         end
+        held = target(u)
         if problem !== nothing
-            skip!(problem)
+            push!(entries, TransformEntry(:transformer, u.id, "$lo_key, $hi_key", nothing, nothing,
+                "fix_unloaded_taps", :heuristic,
+                "skipped: $(u.subtype) transformer '$(u.id)' has a free tap and no customer downstream, " *
+                "but at $key = $(join(held, ", ")) $problem"))
             continue
         end
         old = Dict{String,Any}(lo_key => t[lo_key], hi_key => t[hi_key])
-        t[lo_key] = two ? copy(lows) : only(held)
-        t[hi_key] = two ? copy(lows) : only(held)
-        moved = [x.stored != v for (x, v) in zip(u.taps, held)]
+        two = u.subtype == "open_delta_regulator"
+        t[lo_key] = two ? copy(held) : only(held)
+        t[hi_key] = two ? copy(held) : only(held)
+        why = any(x -> !(x.lo <= x.stored <= x.hi), u.taps) ? "the value in range nearest to its $key" : "its declared $key"
+        all(x -> x.declared, u.taps) || (why = "$(join(held, ", ")), because it declares no $key and the OPF reads that as 1")
         push!(entries, TransformEntry(:transformer, u.id, "$lo_key, $hi_key", old,
             Dict{String,Any}(lo_key => t[lo_key], hi_key => t[hi_key]), "fix_unloaded_taps", :heuristic,
-            "$(u.subtype) transformer '$(u.id)' feeds no load, generator or IBR; its tap is held at " *
-            (any(moved) ? "the value in range nearest to the declared $key" : "the declared $key")))
+            "$(u.subtype) transformer '$(u.id)' feeds no load, generator or IBR; its tap is held at $why"))
     end
 end
