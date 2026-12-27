@@ -348,6 +348,14 @@ end
             # The current law is not blamed for a record that could not be read.
             @test !("E.SOL.KCL_RESIDUAL" in sr_codes(report))
         end
+        # No result meets an infinite setpoint, whereas one that is not a number
+        # cannot be compared with anything.
+        for (value, verdict) in ((Inf, "failed"), (-Inf, "failed"), (NaN, "indeterminate"), ("5e3", "indeterminate")),
+            field in ("p_nom", "q_nom")
+            report = profile_solution(_sup_case(_sup_set(:net, Any[value], "load", "ld", field))...)
+            @test _sup_verdict(report) == verdict
+            @test ("E.SOL.LOAD_RESIDUAL" in sr_codes(report)) == (verdict == "failed")
+        end
         # The nominal voltage of the source is inferred from the loads and the
         # set-point (#970); neither has to be readable for the profile to finish.
         for (value, path) in ((Any["x"], ("voltage_source", "vs", "v_magnitude")),

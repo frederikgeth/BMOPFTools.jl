@@ -329,6 +329,10 @@ _case_list(record, key) = (v = record isa AbstractDict ? get(record, key, nothin
 # assessed"; an absent field is empty.
 _case_numbers(record, key) = (v = get(record, key, nothing); _is_absent(v) ? Float64[] :
     v isa AbstractVector ? Float64[_evidence(x) for x in v] : [_evidence(v)])
+# The power setpoints of a load. An infinite entry stays: it is a requirement that
+# no result meets, not a value that could not be read.
+_load_setpoints(record, key) = (v = get(record, key, nothing); _is_absent(v) ? Float64[] :
+    Float64[something(_reported_number(x), NaN) for x in (v isa AbstractVector ? v : [v])])
 # A limit field, whose infinities are meaningful. Its unusable entries were
 # replaced by `_readable_case`.
 _case_limits(record, key) = (v = get(record, key, nothing); _is_absent(v) ? Float64[] :

@@ -457,7 +457,12 @@
         "load_residual_abs": {
           "type": "number",
           "default": 1.0,
-          "description": "Reports a load whose reported power differs from its setpoint or its load law by more than this. Also the absolute floor of the device-power check."
+          "description": "Reports a load coil whose reported active or reactive power differs from its setpoint or its load law by more than this plus `load_residual_rtol` times the coil's apparent power. Also the absolute floor of the device-power check."
+        },
+        "load_residual_rtol": {
+          "type": "number",
+          "default": 1e-06,
+          "description": "Relative part of the load residual tolerance: a fraction of the apparent power of the coil's setpoint, or of its load law at the reported voltage. `0` leaves the absolute part alone."
         },
         "pf_residual_rtol": {
           "type": "number",
