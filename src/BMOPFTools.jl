@@ -1390,6 +1390,7 @@ include("analysis/finding_interpretation.jl")
 include("analysis/winding_limit_coverage.jl")
 include("analysis/feeder_reach.jl")
 include("analysis/transformer_downstream.jl")
+include("analysis/service_areas.jl")
 include("analysis/operational.jl")
 include("analysis/load_models.jl")
 include("analysis/provenance.jl")
@@ -1501,6 +1502,8 @@ function _analyze(net::Dict{String,Any}, t_index::Int, config::Dict)
     results[:voltage_levels] = voltage_level_analysis(working, findings)
     results[:connectivity]   = connectivity_analysis(working, findings;
         voltage_levels=results[:voltage_levels], config=config)
+    results[:service_areas]  = service_area_analysis(working, findings;
+        voltage_levels=results[:voltage_levels])
     results[:diversity]      = diversity_analysis(working, findings; config=config)
     results[:operational]    = operational_analysis(working, findings; config=config)
     results[:load_models]    = load_model_analysis(working, findings)
@@ -5172,6 +5175,7 @@ export transformer_phase_relation
 export inventory_analysis
 export voltage_level_analysis
 export connectivity_analysis
+export service_area_analysis
 export diversity_analysis
 export operational_analysis
 export load_model_analysis

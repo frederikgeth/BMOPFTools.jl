@@ -32,7 +32,8 @@ islanded microgrid, takes its supplying units instead (see
 
 Per node, `pre` is the visiting order, `last` the largest `pre` in its subtree
 and `low` the smallest `pre` adjacent to its subtree. `load_va`, `gen_w` and
-`n_sources` are subtree totals. `node_of` maps a bus to its node and `order`
+`n_sources` are subtree totals, and `n_customers` counts the loads, generators
+and IBRs. `node_of` maps a bus to its node and `order`
 lists the nodes as visited. `source_kinds` maps the root of each component to
 the kinds of its sources. Time and memory are linear in the number of
 buses, branches, windings and connected devices.
@@ -89,6 +90,8 @@ function _transformer_downstream_index(net::Dict{String,Any}; stand_in_sources::
     load_va = zeros(n); gen_w = zeros(n); n_sources = zeros(Int, n)
     for (b, s) in loads; load_va[b] += s; end
     for (b, p) in gens; gen_w[b] += p; end
+    n_customers = zeros(Int, n)
+    for list in (loads, gens), (b, _) in list; n_customers[b] += 1; end
 
     pre = zeros(Int, n); parent = zeros(Int, n); root = zeros(Int, n)
     order = Int[]; next = ones(Int, n)
@@ -133,8 +136,9 @@ function _transformer_downstream_index(net::Dict{String,Any}; stand_in_sources::
         p == 0 && continue
         last[p] = max(last[p], last[v]); low[p] = min(low[p], low[v])
         load_va[p] += load_va[v]; gen_w[p] += gen_w[v]; n_sources[p] += n_sources[v]
+        n_customers[p] += n_customers[v]
     end
-    (; units, node_of, order, pre, last, low, parent, root, load_va, gen_w, n_sources, source_kinds, work)
+    (; units, node_of, order, pre, last, low, parent, root, load_va, gen_w, n_sources, n_customers, source_kinds, work)
 end
 
 """
@@ -162,6 +166,8 @@ from the bus graph:
 - `load_va`, `gen_w` — the sum of the nominal apparent powers of the loads, and
   the declared active capacity of the generators and IBRs, in the downstream
   parts. Sides that share a part count it once.
+- `n_customers` — the number of loads, generators and IBRs in those parts, also
+  beyond further transformers.
 - `parts` — the index node at the top of each downstream part.
 
 A caller passes an index instead of `net` to ask about many transformers without
@@ -204,6 +210,7 @@ function _transformer_downstream(ix::NamedTuple, subtype::AbstractString, id::Ab
      source_kinds = entry == 0 ? String[] : get(ix.source_kinds, ix.root[node], String[]),
      load_va = reason === nothing ? sum(ix.load_va[c] for c in cut) : nothing,
      gen_w = reason === nothing ? sum(ix.gen_w[c] for c in cut) : nothing,
+     n_customers = reason === nothing ? sum(ix.n_customers[c] for c in cut) : nothing,
      parts = reason === nothing ? cut : Int[])
 end
 

@@ -32,6 +32,7 @@ reason = "an absent shunt entry is zero (docs/src/spec/shunt.md); E.COMP.MISSING
 [default.reads]
 "src/analysis/provenance/earth_points.jl" = 1
 "src/analysis/provenance/wires_grounding.jl" = 1
+"src/analysis/service_areas.jl" = 1
 "src/augmentation/fix.jl" = 1
 "src/io/dss_element_state.jl" = 1
 
@@ -224,6 +225,7 @@ reason = "an absent shunt entry is zero (docs/src/spec/shunt.md); E.COMP.MISSING
 [default.reads]
 "src/analysis/provenance/earth_points.jl" = 1
 "src/analysis/provenance/wires_grounding.jl" = 1
+"src/analysis/service_areas.jl" = 1
 "src/io/dss_element_state.jl" = 1
 
 [[default]]

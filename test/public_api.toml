@@ -286,6 +286,7 @@ exported = [
     "resolve_opf!",
     "run_case_sweep",
     "schema_check",
+    "service_area_analysis",
     "set_opf_objective!",
     "set_opf_start_values!",
     "sideload_coordinates!",
