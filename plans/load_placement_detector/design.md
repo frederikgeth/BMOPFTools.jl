@@ -424,8 +424,9 @@ textbook feeder.
 > more than one load and can each be paired with a line end without a load
 > within 69 m. Correct placement rarely gives more than 6 %. Loads may have been
 > assigned to the wrong connection points. Flats, looped services and vacant
-> connections give the same pattern. Check how loads were assigned in the areas
-> in `detail["areas"]`.
+> connections give the same pattern. No region is set, so the check assumes one
+> customer per connection. Check how loads were assigned in the areas in
+> `detail["areas"]`.
 
 > `I.PROV.LOAD_SHARED_BUSES`: 3,260 of 8,781 low-voltage load buses (37 %) hold
 > more than one load. Service lines to these customers are not in the model, or
@@ -435,7 +436,8 @@ textbook feeder.
 > for the whole area, and 487 have loads at individual connections. Voltage
 > drop along the feeder is not comparable between the two groups.
 
-The 6 % statement in the first message rests on assumed rates; the
+The sentence about the region appears only when none is set, and also belongs in
+`I.PROV.LOAD_SHARED_BUSES`, which uses the same limit. The 6 % statement in the first message rests on assumed rates; the
 findings page must say so.
 
 **Structured evidence.** `status`, `profile`, reference shares, minimum
