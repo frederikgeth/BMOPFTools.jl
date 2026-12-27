@@ -80,7 +80,7 @@ using Test, BMOPFTools
 
     @testset "base network emits none of the covered codes" begin
         covered = Dict(
-            integrity_check => ["E.INT.UNKNOWN_DC_TERMINAL",
+            integrity_check => ["E.INT.UNKNOWN_DC_TERMINAL", "E.INT.DC_DROOP_COEFFICIENT",
                 "E.INT.VOLT_VAR_BREAKPOINTS", "W.INT.VOLT_VAR_QLIMITS",
                 "E.INT.VOLT_WATT_SHAPE", "E.INT.VOLT_WATT_BREAKPOINTS"],
             redundancy_check => ["W.RED.DC_BRANCH_SELF_LOOP",
@@ -139,8 +139,18 @@ using Test, BMOPFTools
         h = only(hits(f, "W.INT.VOLT_VAR_QLIMITS"))
         @test h.severity == BMOPFTools.WARNING
         @test h.component_id == "vv"
+        @test h.detail["q_absorb"] == 0.10
+        @test h.detail["q_inject"] == 0.44
+        @test h.detail["rising_segments"] == ["high_voltage"]
         f = run_pass(integrity_check, vv!("q_limits", [-0.60, -0.10]))
-        @test emitted(f, "W.INT.VOLT_VAR_QLIMITS")
+        h = only(hits(f, "W.INT.VOLT_VAR_QLIMITS"))
+        @test h.detail["rising_segments"] == ["low_voltage"]
+        # Reversed entries: both sloped segments rise with the voltage.
+        f = run_pass(integrity_check, vv!("q_limits", [0.44, -0.60]))
+        h = only(hits(f, "W.INT.VOLT_VAR_QLIMITS"))
+        @test h.detail["rising_segments"] == ["low_voltage", "high_voltage"]
+        @test BMOPFTools.JSON3.read(BMOPFTools.JSON3.write(h.detail)).rising_segments ==
+              ["low_voltage", "high_voltage"]
         # Boundary: zero satisfies both the absorb and the inject bound.
         f = run_pass(integrity_check, vv!("q_limits", [0.0, 0.0]))
         @test !emitted(f, "W.INT.VOLT_VAR_QLIMITS")
@@ -173,6 +183,34 @@ using Test, BMOPFTools
         # A malformed shape suppresses the monotonicity check.
         f = run_pass(integrity_check, vw!("breakpoints", [260.0, 256.0, 253.0]))
         @test !emitted(f, "E.INT.VOLT_WATT_BREAKPOINTS")
+    end
+
+    @testset "DC droop coefficient" begin
+        code = "E.INT.DC_DROOP_COEFFICIENT"
+        droop!(k...) = n -> begin
+            n["ibr"]["vsc2"]["dc_control"] = "droop"
+            isempty(k) || (n["ibr"]["vsc2"]["dc_droop"] = only(k))
+        end
+
+        h = only(hits(run_pass(integrity_check, droop!()), code))
+        @test h.severity == BMOPFTools.ERROR
+        @test h.component_type == :ibr
+        @test h.component_id == "vsc2"
+        @test h.detail["dc_droop"] === nothing
+        @test BMOPFTools.JSON3.read(BMOPFTools.JSON3.write(h.detail)).dc_droop === nothing
+        # Boundary: the schema accepts zero, the droop law does not.
+        for k in (0, 0.0, -0.001, Inf, NaN)
+            h = only(hits(run_pass(integrity_check, droop!(k)), code))
+            @test h.detail["dc_droop"] === k
+        end
+        for k in (1.0e-6, 0.001, 1)
+            @test !emitted(run_pass(integrity_check, droop!(k)), code)
+        end
+        # The coefficient is read only by a droop converter with a DC port.
+        @test !emitted(run_pass(integrity_check,
+            n -> n["ibr"]["vsc2"]["dc_droop"] = 0.0), code)
+        @test !emitted(run_pass(integrity_check,
+            n -> (droop!()(n); delete!(n["ibr"]["vsc2"], "dc_bus"))), code)
     end
 
     @testset "DC redundancies" begin
