@@ -457,7 +457,12 @@
         "load_residual_abs": {
           "type": "number",
           "default": 1.0,
-          "description": "Reports a load whose reported power differs from its setpoint or its load law by more than this. Also the absolute floor of the device-power check."
+          "description": "Reports a load coil whose reported active or reactive power differs from its setpoint or its load law by more than this plus `load_residual_rtol` times the coil's apparent power. Also the absolute floor of the device-power check."
+        },
+        "load_residual_rtol": {
+          "type": "number",
+          "default": 1e-06,
+          "description": "Relative part of the load residual tolerance: a fraction of the apparent power of the coil's setpoint, or of its load law at the reported voltage. `0` leaves the absolute part alone."
         },
         "pf_residual_rtol": {
           "type": "number",
@@ -1104,9 +1109,14 @@
               "default": "Aus_A",
               "description": "Preset to use: a key of `augment.smart_ibr.regions`."
             },
+            "other_voltage": {
+              "type": "string",
+              "default": "refuse",
+              "description": "What to do with a profile whose units read another nominal voltage than the region's `v_nominal`: `\"refuse\"` leaves the law blank and raises the Finding; `\"scale\"` scales the breakpoints by the ratio of the two voltages, with confidence `:heuristic`. An unknown voltage is refused either way."
+            },
             "regions": {
               "type": "object",
-              "description": "Volt-var and volt-watt presets by region name. Add a table to define your own region; its contents are checked by `augment_case`, not by `load_config`."
+              "description": "Volt-var and volt-watt presets by region name, each with `v_nominal`, the nominal voltage in V its breakpoints are for. Add a table to define your own region; its contents are checked by `augment_case`, not by `load_config`."
             }
           }
         }
