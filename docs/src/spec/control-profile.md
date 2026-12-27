@@ -68,7 +68,7 @@ separate policy configured in `extras`, applies to generation only (see
 | `breakpoints` | number[4] | V | | Strictly increasing breakpoints $[U_1,U_2,U_3,U_4]$; needed for the law to apply |
 | `q_limits` | number[2] | – | | $[q^{\text{abs}},\,q^{\text{inj}}]$, in `q_unit`; needed for the law to apply |
 | `q_unit` | string | – | | `VA_FRACTION` (fraction of `s_max`; default, the only supported value) or `VAR` |
-| `q_ref` | string | – | | `VAR_MAX` (fixed limits; default, the only supported value) or `VAR_AVAILABLE` (limits that scale with the remaining apparent power) |
+| `q_ref` | string | – | | `VAR_MAX` (limits are fixed fractions of `s_max`, not of `q_max`, see [Base of `VAR_MAX`](@ref ibr-var-max-base); default, the only supported value) or `VAR_AVAILABLE` (limits that scale with the remaining apparent power) |
 | `p_min_for_q` | number | – | | Active-power threshold below which reactive output is zero (OpenDSS `%PminNoVars`, a percentage); no unit is defined because the field is not modeled, and the OPF refuses the case when it is present |
 | `p_min_for_q_max` | number | – | | Active-power threshold below which reactive capability is derated (OpenDSS `%PminkvarMax`, a percentage); no unit is defined because the field is not modeled, and the OPF refuses the case when it is present |
 
