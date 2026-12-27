@@ -43,25 +43,32 @@ const _DOWNSTREAM_BUS_WITNESSES = 10
 # distribution transformer (about 1 %) and well below a capacitor bank, a heater
 # or the charging of kilometers of medium-voltage cable behind the same unit.
 const _UNLOADED_TAP_POWER_SHARE = 0.01
+# Two powers, or a current and its limit, are equal within this. It only absorbs
+# the rounding of sums and squares, so that "at most" holds at the limit itself.
+const _NO_LOAD_EQUAL_RTOL = 1e-9
+_is_above(x, limit) = !(x <= limit || isapprox(x, limit; rtol=_NO_LOAD_EQUAL_RTOL))
 
 # Power that the admittance matrix `Y` (S) on terminals `tm` draws when each
 # phase of the bus has `volts` to earth and the neutral has none: active power
 # (W), and the sum of the magnitudes of the powers of its elements (VA), so that
 # a capacitor does not hide a reactor. Element (i, j) is the off-diagonal entry
 # between two terminals, element i the rest of row i, to earth. Two phases are
-# √3 apart on a bus with three of them, and otherwise counted as opposite.
-function _no_load_draw(tm, Y, is_return, volts, n_phase)
+# √3 apart on a bus with three of them, and otherwise counted as opposite. On the
+# secondary of a four-wire delta `is_high` marks the high leg, which has √3·`volts`
+# to the neutral; there every two phases are 2·`volts` apart.
+function _no_load_draw(tm, Y, is_return, volts, n_phase, is_high=_ -> false)
     size(Y, 1) == size(Y, 2) <= length(tm) && all(isfinite, Y) ||
         throw(ArgumentError("admittance matrix does not fit its terminal map"))
     n = size(Y, 1); returns = [is_return(t) for t in tm[1:n]]
+    to_earth = [is_high(t) ? 3volts^2 : volts^2 for t in tm[1:n]]
     between = (n_phase >= 3 ? 3.0 : 4.0) * volts^2
     watts = va = 0.0
     add!(y, v2) = (watts += real(y) * v2; va += abs(y) * v2)
     for i in 1:n
-        returns[i] || add!(sum(@view Y[i, :]), volts^2)
+        returns[i] || add!(sum(@view Y[i, :]), to_earth[i])
         for j in i+1:n
             returns[i] && returns[j] && continue
-            add!(-(Y[i, j] + Y[j, i]) / 2, returns[i] || returns[j] ? volts^2 : between)
+            add!(-(Y[i, j] + Y[j, i]) / 2, returns[i] ? to_earth[j] : returns[j] ? to_earth[i] : between)
         end
     end
     (watts, va)
@@ -119,9 +126,15 @@ end
 """
     _unloaded_free_taps(net) -> Vector{NamedTuple}
 
-The transformers with a free tap that are not known to serve a load, generator or
-IBR, also not beyond further transformers, in the order of subtype and id. The units of a bank of single-phase units (`_transformer_bank_units`)
-are judged together and have the same `node`.
+The transformers with a free tap behind which there is no load, generator or IBR,
+also not beyond further transformers, in the order of subtype and id. The units of a
+bank of single-phase units or regulators (`_transformer_bank_units`) are judged
+together and have the same `node`.
+
+A unit whose downstream side cannot be told, because another path runs beside it, is
+listed only when nothing beyond both paths is a customer either. With one, as behind
+two regulators beside a phase that passes through, the unit serves it together with
+the other path.
 
 `reason` is `nothing` for a unit whose tap has no purpose. Otherwise it says why
 the tap is left alone:
@@ -145,8 +158,11 @@ of the tap. Voltage drops and rises along lines are left out.
   alphabetical order;
 - `n_shunts`: the shunts and capacitors that draw power at those voltages;
 - `rating`: the rating of the unit, or the sum of its bank, in VA;
-- `limit`: a voltage limit downstream that may not hold at `held`, or `nothing`.
-  Limits behind a further free tap belong to that unit.
+- `limit`: a voltage limit downstream that may not hold at `held`, or a rating or
+  current limit of the unit or of a branch downstream that the no-load power may
+  exceed, or `nothing`. Limits behind a further free tap belong to that unit. A
+  current is the power behind the branch over the voltage per phase, as if one
+  conductor carried all of it, so it errs on the high side.
 
 Linear in the size of the network.
 """
@@ -159,7 +175,7 @@ function _unloaded_free_taps(net::Dict{String,Any})
     out = Unit[]
     xfmr = get(net, "transformer", nothing)
     xfmr isa AbstractDict || return out
-    ix = nothing; found = []
+    ix = top = nothing; found = []
     for s in TRANSFORMER_SUBTYPES
         sub = get(xfmr, s, nothing)
         for (id, t) in (sub isa AbstractDict ? sub : ())
@@ -168,8 +184,10 @@ function _unloaded_free_taps(net::Dict{String,Any})
             isempty(taps) && continue
             ix === nothing && (ix = _transformer_bank_downstream_index(net))
             down = _transformer_downstream(ix, s, string(id))
-            something(down.n_customers, 0) == 0 || continue
-            push!(found, (; subtype=String(s), id=string(id), t, taps, down, node=ix.units[(s, string(id))][1]))
+            node = ix.units[(s, string(id))][1]
+            top === nothing && (top = _block_tops(ix))
+            something(down.n_customers, ix.n_customers[top[node]]) == 0 || continue
+            push!(found, (; subtype=String(s), id=string(id), t, taps, down, node))
         end
     end
     isempty(found) && return out
@@ -222,7 +240,18 @@ function _unloaded_free_taps(net::Dict{String,Any})
         isfinite(w) && isfinite(s) ? (watts[at] += w; va[at] += s) : (unknown[at] += 1)
         (w, s)
     end
-    at_one_volt(tm, Y) = rec -> _no_load_draw(tm, Y, t -> _is_return(t, rec), 1.0, phases(rec))
+    # Conductors of a high leg, followed through lines and closed switches. The angle
+    # of the bank need not be established: an estimate that is too high is safe.
+    high_leg = Set{Tuple{String,String}}()
+    banks = _high_leg_banks(net); conductor = isempty(banks) ? identity : first(_conductor_groups(net))
+    for b in banks, t in b.high; push!(high_leg, conductor((b.bus_to, t))); end
+    is_high(bus, t) = !isempty(high_leg) && conductor((bus, t)) in high_leg
+    function at_one_volt(bus, tm, Y)
+        rec -> begin
+            high = !isempty(high_leg) && any(t -> is_high(bus, t), _terminal_list(get(rec, "terminal_names", nothing)))
+            _no_load_draw(tm, Y, t -> _is_return(t, rec), 1.0, high ? 2 : phases(rec), t -> is_high(bus, t))
+        end
+    end
     entries(family) = ((id, d) for (id, d) in something(get(net, family, nothing), ())
                        if d isa AbstractDict && get(d, "bus", nothing) isa AbstractString)
     for (_, d) in entries("shunt")
@@ -230,7 +259,7 @@ function _unloaded_free_taps(net::Dict{String,Any})
             tm = _terminal_list(d["terminal_map"])
             block(prefix) = (M = _pattern_keys_to_matrix(d, prefix);
                              M === nothing ? zeros(length(tm), length(tm)) : _fitting_block(M, length(tm)))
-            at_one_volt(tm, complex.(block("G_"), block("B_")))(rec)
+            at_one_volt(d["bus"], tm, complex.(block("G_"), block("B_")))(rec)
         end)
         v = get(ix.node_of, d["bus"], 0)
         v == 0 || iszero(s) || (n_shunts[ix.pre[v]] += 1)
@@ -239,13 +268,14 @@ function _unloaded_free_taps(net::Dict{String,Any})
     for (id, d) in entries("capacitor")
         _, s = draw!(d["bus"], rec -> begin
             tm, B = _cap_bmatrix(d; neutral_labels=neutrals, name=id)
-            at_one_volt(tm, complex.(0.0, B))(rec)
+            at_one_volt(d["bus"], tm, complex.(0.0, B))(rec)
         end)
         v = get(ix.node_of, d["bus"], 0)
         v == 0 || iszero(s) || (n_shunts[ix.pre[v]] += 1)
     end
     linecodes = something(get(net, "linecode", nothing), Dict{String,Any}())
-    for (_, l) in something(get(net, "line", nothing), ())
+    ends = Dict{Tuple{String,String},Float64}()          # charging of a line at one of its buses
+    for (id, l) in something(get(net, "line", nothing), ())
         l isa AbstractDict || continue
         halves = try
             _line_shunt_complex(l, linecodes)
@@ -257,7 +287,8 @@ function _unloaded_free_taps(net::Dict{String,Any})
             Y === nothing && continue
             bus = get(l, bus_key, nothing)
             bus isa AbstractString || continue
-            draw!(bus, rec -> at_one_volt(_terminal_list(l[map_key]), Y)(rec))
+            _, s = draw!(bus, rec -> at_one_volt(bus, _terminal_list(l[map_key]), Y)(rec))
+            ends[(string(id), bus_key)] = s
         end
     end
     for key in keys(ix.units)
@@ -273,15 +304,64 @@ function _unloaded_free_taps(net::Dict{String,Any})
     within(sums, parts) = sum(v -> sums[ix.last[v]] - get(sums, ix.pre[v] - 1, zero(eltype(sums))), parts)
     name_of = Dict(v => b for (b, v) in ix.node_of)
 
+    # Ratings and current limits that the no-load power behind a branch may exceed,
+    # by the node at its far end. All of the power beyond a loop counts for each
+    # branch in the loop.
+    overloads = Dict{Int,String}()
+    note!(v, text) = (overloads[v] = min(get(overloads, v, text), text))
+    behind_node(v) = within(totals.va, (top[v],))
+    phase_volts(bus, v) = get(level_of, bus, NaN) * factor[v][1]
+    function check_current!(v, what, limits, s, volts)
+        (iszero(s) || isempty(limits)) && return
+        amps = s / volts
+        any(x -> !(x isa Real) || _is_above(amps, x), limits) &&
+            note!(v, "$what has a current limit that the no-load current behind it, up to " *
+                     "$(round(amps; sigdigits=3)) A, may exceed")
+    end
+    listed_limits(v) = v isa AbstractVector ? collect(Any, v) : v === nothing ? Any[] : Any[v]
+    for kind in ("line", "switch"), (id, br) in something(get(net, kind, nothing), ())
+        br isa AbstractDict || continue
+        kind == "switch" && _ybus_switch_is_open(id, br) && continue
+        _bus_neutral_only_branch(br, roles, buses) && continue
+        a, b = (get(br, key, nothing) for key in ("bus_from", "bus_to"))
+        a isa AbstractString && b isa AbstractString || continue
+        va_node, vb_node = get(ix.node_of, a, 0), get(ix.node_of, b, 0)
+        (va_node == 0 || vb_node == 0 || va_node == vb_node) && continue
+        near, far, key = ix.pre[va_node] < ix.pre[vb_node] ? (a, vb_node, "bus_from") : (b, va_node, "bus_to")
+        code = kind == "line" ? get(linecodes, get(br, "linecode", nothing), nothing) : nothing
+        of(field) = listed_limits(get(br, field, code isa AbstractDict ? get(code, field, nothing) : nothing))
+        s = behind_node(far) + get(ends, (string(id), key), 0.0)
+        check_current!(far, "$kind '$id'", of("i_max"), s, phase_volts(near, far))
+        any(x -> !(x isa Real) || _is_above(s, x), iszero(s) ? Any[] : of("s_max")) &&
+            note!(far, "$kind '$id' has an apparent-power limit that the no-load power behind it, " *
+                       "$(_fmt_va(s)), may exceed")
+    end
+    for (v, keys_here) in members
+        s = behind_node(v)
+        iszero(s) && continue
+        ratings = [get(record(key), "s_rating", nothing) for key in keys_here]
+        all(r -> r isa Real && isfinite(r) && r > 0, ratings) && _is_above(s, sum(ratings)) &&
+            note!(v, "the no-load power behind transformer '$(first(keys_here)[2])', $(_fmt_va(s)), exceeds its " *
+                     "rating of $(_fmt_va(sum(ratings)))")
+        for key in keys_here, (side, field) in (("from", "i_max_from"), ("to", "i_max_to"))
+            haskey(record(key), field) || continue
+            for (name, bus, _) in ix.units[key][2]
+                name == side && check_current!(v, "transformer '$(key[2])'", listed_limits(record(key)[field]), s,
+                                               phase_volts(bus, v))
+            end
+        end
+    end
+
     # The first limit that may not hold, up to the next free tap.
-    function missed_limit(parts)
+    function missed_limit(node, parts)
+        haskey(overloads, node) && return overloads[node]
         for part in parts
             k = ix.pre[part]
             while k <= ix.last[part]
                 v = ix.order[k]
-                if haskey(members, v)
-                    any(is_free, members[v]) && (k = ix.last[v] + 1; continue)
-                elseif haskey(name_of, v)
+                haskey(members, v) && any(is_free, members[v]) && (k = ix.last[v] + 1; continue)
+                haskey(overloads, v) && return overloads[v]
+                if haskey(name_of, v)
                     b = name_of[v]
                     missed = _missed_voltage_limit(buses[b], roles, get(level_of, b, nothing), factor[v])
                     missed === nothing || return "bus '$b' has a voltage limit that may not hold: $missed"
@@ -318,12 +398,11 @@ function _unloaded_free_taps(net::Dict{String,Any})
                 "the power that shunts, capacitors or lines behind it draw cannot be estimated"
             elseif rating === nothing && dependent > 0
                 "the unit has no valid rating to compare the power behind it with"
-            elseif rating !== nothing && dependent > _UNLOADED_TAP_POWER_SHARE * rating
+            elseif rating !== nothing && _is_above(dependent, _UNLOADED_TAP_POWER_SHARE * rating)
                 "the tap decides an estimated $(_fmt_va(dependent)) of what shunts, capacitors, lines and " *
                 "cores behind it draw, more than $(round(100 * _UNLOADED_TAP_POWER_SHARE; digits=2)) % of the rating"
             end
-            limit = rating !== nothing && s > rating ?
-                "the no-load power behind it exceeds its rating of $(_fmt_va(rating))" : missed_limit(parts)
+            limit = missed_limit(u.node, parts)
             behind = sort!(String[name_of[ix.order[k]] for v in parts for k in ix.pre[v]:ix.last[v]
                                   if haskey(name_of, ix.order[k])])
             (; reason, limit, w, va=s, dependent, rating, behind)
@@ -340,6 +419,18 @@ end
 # A matrix with sparse keys can be smaller than its terminal map; a larger one is
 # an error, which `_no_load_draw` raises.
 _fitting_block(M, n) = maximum(size(M)) <= n ? _zero_padded_block(M, n) : M
+
+# Per node of a downstream index, the node whose subtree holds everything that the
+# paths through it reach: itself where one branch is the only way in, otherwise the
+# first node of the loop.
+function _block_tops(ix)
+    top = zeros(Int, length(ix.order))
+    for v in ix.order
+        p = ix.parent[v]
+        top[v] = p == 0 || ix.low[v] >= ix.pre[p] ? v : top[p]
+    end
+    top
+end
 
 _undetermined_downstream(reason) = "its downstream side cannot be told: " * get(Dict(
     "no_source" => "no source reaches it",

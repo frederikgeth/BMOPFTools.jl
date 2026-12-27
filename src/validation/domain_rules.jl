@@ -1555,6 +1555,8 @@ function _check_unloaded_free_taps(net, findings, n_checks)
                 "downstream_buses" => u.downstream[1:min(end, _DOWNSTREAM_BUS_WITNESSES)],
                 "n_downstream_shunts" => u.n_shunts, "no_load_w" => u.no_load_w,
                 "no_load_va" => u.no_load_va, "tap_dependent_va" => u.tap_dependent_va,
+                "tap_dependent_limit_share" => _UNLOADED_TAP_POWER_SHARE,
+                "tap_dependent_limit_va" => u.rating === nothing ? nothing : _UNLOADED_TAP_POWER_SHARE * u.rating,
                 "s_rating_va" => u.rating)))
     end
     named

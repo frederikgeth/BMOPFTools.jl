@@ -990,8 +990,8 @@ function _fix_unloaded_taps!(net′, entries)
         if problem !== nothing
             push!(entries, TransformEntry(:transformer, u.id, "$lo_key, $hi_key", nothing, nothing,
                 "fix_unloaded_taps", :heuristic,
-                "skipped: $(u.subtype) transformer '$(u.id)' has a free tap and no known customer downstream, but " *
-                problem * "." * power))
+                "skipped: $(u.subtype) transformer '$(u.id)' has a free tap" *
+                (isempty(u.sides) ? "; " : " and feeds no load, generator or IBR, but ") * problem * "." * power))
             continue
         end
         old = Dict{String,Any}(lo_key => t[lo_key], hi_key => t[hi_key])

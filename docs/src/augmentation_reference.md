@@ -54,7 +54,7 @@ idealization and grounding changes are opt-in approximations.
 | 9 | Capacitive shunts → capacitors | `apply_shunt_to_capacitor` | `false` | Re-represents a purely capacitive shunt as a first-class `capacitor`, only when the round trip is exact. |
 | 10 | Snap placeholder transformer leakage | `apply_snap_transformer_impedance` | `false` | Zeroes a two-winding transformer's tiny non-zero series impedance (`\|Z\| < snap_transformer_z_min_pu`, default `domain_rules.xfmr_z_min_pu` = 0.1 % on the rating base). |
 | 11 | Generator apparent-power rating | `apply_generator_s_max` | `false` | Writes `s_max` for generators with a phase that has no reactive-power bound; see below. Can remove dispatches that were feasible. Also available alone as [`bound_generator_reactive_power`](@ref). |
-| 12 | Taps that feed nothing | `apply_fix_unloaded_taps` | `false` | Fixes the free tap of a transformer with no load, generator or IBR downstream at its declared value. Skips a unit whose tap decides more than 1 % of its rating in no-load power, or whose downstream voltage limits may not hold there; see below. |
+| 12 | Taps that feed nothing | `apply_fix_unloaded_taps` | `false` | Fixes the free tap of a transformer with no load, generator or IBR downstream at its declared value. Skips a unit whose tap decides more than 1 % of its rating in no-load power, or behind which a voltage limit, a rating or a current limit may not hold there; see below. |
 
 **Pass 8 — earthed ideal conductors.** An ideal conductor is a closed switch
 pole, or a line conductor with zero self and mutual impedance. If both its ends
@@ -103,11 +103,13 @@ gets a non-binding filler entry, and a generator with no safe value is
 skipped.
 
 **Pass 12 — taps that feed nothing.** The pass looks at every free tap without a
-load, generator or IBR known to be downstream. It sets `tap_min = tap_max`
+load, generator or IBR downstream. It sets `tap_min = tap_max`
 (`tap_ratio_*` on regulators) to the declared tap, or to the nearest value in the
 range when the declared tap is outside it, and logs the old and new bounds. The
 stored tap is not changed. A unit that it leaves alone gets a manifest entry that
-starts with `skipped:` and gives the reason.
+starts with `skipped:` and gives the reason. A unit that serves a customer gets no
+entry, also when it does so together with another path beside it. Entries are in the
+order of subtype and id.
 
 - **Size rule.** The voltage behind the unit sets what shunts, capacitors, line
   charging and transformer cores draw. The pass estimates that power, and how much
@@ -117,29 +119,49 @@ starts with `skipped:` and gives the reason.
   \Delta S = V^2\,\sum |G + \mathrm{j}B| \left(\frac{1}{\tau_{\min}^2} - \frac{1}{\tau_{\max}^2}\right),
   ```
 
-  with ``V`` the voltage of each element at tap 1. The tap is held only when
+  with ``V`` the voltage of each element at tap 1. The voltage behind a type B
+  regulator rises with its ratio, so there the bracket is
+  ``\tau_{\max}^2 - \tau_{\min}^2``: 0.400 instead of 0.408 for a range of 0.9 to 1.1.
+  The tap is held only when
   ``\Delta S`` is at most 1 % of the rating of the unit. For a range of 0.9 to 1.1
   that is a no-load power of 2.5 % of the rating, which a transformer core with 1 %
   magnetizing current stays below and a capacitor bank or a long medium-voltage
   cable behind the same unit does not. Every manifest entry has the estimate. The
-  units that remain are those `I.DOM.XFMR_FREE_TAP_NO_CUSTOMERS` names.
+  units that remain are those `I.DOM.XFMR_FREE_TAP_NO_CUSTOMERS` names. On the
+  secondary of a four-wire delta the high leg counts at √3 times the leg voltage.
+- **Missing rating.** Without a valid `s_rating` (missing, zero, negative or not a
+  number) there is nothing to compare ``\Delta S`` with. The unit is then skipped if
+  anything behind it draws power, and held if nothing does.
 - **Cost of holding a tap.** The free tap would choose the voltage that costs
-  least, so holding it can raise the optimum. For a conductance ``G``, and a tap
-  held at 1, the active power increases by ``G V^2 (1 - 1/\tau_{\max}^2)``, less
-  than ``\Delta S``. A susceptance costs only its share of the losses upstream. In
-  the package test network, with a 50 kVA unit, a range of 0.9 to 1.1 and a 10 kW
-  load beside it, holding the tap adds 17 W for a 100 W core, 0.02 W for 1 %
-  magnetizing current, and 0.001 W for 5 km of low-voltage cable. Near the
-  threshold a pure conductance of 1.2 kW adds 0.2 kW. A 0.5 S conductance would add
-  4.9 kW and a 0.5 S capacitance 79 W; both are above the threshold, so the pass
-  leaves those taps free.
+  least, so holding it can raise the optimum. The size rule limits power, not cost. A
+  susceptance costs only its share of the losses upstream, but a conductance costs
+  active power: a tap held at the end of its range with the highest voltage costs all
+  of ``\Delta S``. The worst case is therefore about 1 % of the rating of the unit in
+  watts, reached when what sits behind it is conductive. Measured with `solve_opf` for
+  a range of 0.9 to 1.1:
+
+  | Behind the unit | Held at | Added power |
+  |---|---|---|
+  | 50 kVA unit, 5 km of low-voltage cable | 1 | 0.001 W |
+  | 50 kVA unit, 1 % magnetizing current | 1 | 0.02 W |
+  | 50 kVA unit, 100 W core | 1 | 17 W |
+  | 50 kVA unit, 1.2 kW conductance, just below the threshold | 1 | 212 W |
+  | the same | 0.9 | 499 W |
+  | 5 MVA type B regulator, 120 kW conductance (0.96 % of the rating) | 1 | 22.7 kW |
+  | the same | 1.1 | 47.8 kW |
+
+  Above the threshold, a 0.5 S conductance behind the 50 kVA unit would add 4.9 kW and
+  a 0.5 S capacitance 79 W; the pass leaves those taps free.
 - **Limits.** The voltage behind the unit is taken as its nominal level, times the
   set-point of the voltage sources over their nominal voltage, over the taps
   between the source and the bus. A fixed tap counts at its value, a unit that the
   pass treats at its held tap, and any other free tap at nominal, because the solve
   chooses it. The unit keeps its range where a magnitude limit downstream, up to
-  the next free tap, does not hold at that voltage or cannot be compared, and where
-  the no-load power exceeds the rating. This is a no-load estimate, not a power
+  the next free tap, does not hold at that voltage or cannot be compared. It also
+  keeps its range where the no-load power exceeds the rating of the unit or of a
+  transformer behind it, or may exceed the `i_max` or `s_max` of a line, a switch or a
+  transformer winding there. That comparison takes all power behind the branch as if
+  one conductor carried it, so it can skip a three-phase branch that would hold. This is a no-load estimate, not a power
   flow: voltage drops and rises along lines are left out, so a limit close to the
   estimate can still be violated. A 4 % drop on a loaded feeder upstream, for
   example, can make a held case infeasible that solves with the tap free.
@@ -149,7 +171,7 @@ starts with `skipped:` and gives the reason.
   from `augment_case`, leave the pass out of the first `fix_case` and run
   `fix_case` with it again after `augment_case`. Nothing reports a held tap that
   later limits rule out.
-- **Banks.** The units of a bank of single-phase units are held together, and only
+- **Banks.** The units of a bank of single-phase units or regulators are held together, and only
   at equal taps: different taps can drive a current around a closed bank. The bank
   is judged against the sum of its ratings.
 - **A missing tap** is held at 1, as the OPF reads it, or at the nearest value in

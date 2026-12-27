@@ -186,9 +186,35 @@ end
         delta = im * b * [2.0 -1 -1; -1 2 -1; -1 -1 2]
         @test isapprox(draw(delta), 9 * b * 240^2; rtol=RTOL_IDENTITY)
         @test isapprox(draw(im * b * [1.0 0 0; 0 1 0; 0 0 1]), 3 * b * 240^2; rtol=RTOL_IDENTITY)
-        # A unit without a rating, and a record that cannot be read, are left alone.
-        blank = _ut_shunted(["1"]; G_1_1=1e-3); delete!(_ut_unit(blank), "s_rating")
-        @test _ut_skipped(blank) == ["T2"] && isempty(_ut_named(blank))
+        # On the secondary of a four-wire delta with 120 V legs the high leg has √3
+        # times that to the neutral, and any two phases are 240 V apart.
+        path = joinpath(@__DIR__, "data", "profiler_systems", "na_high_leg_open_delta.json")
+        for (tm, volts) in ((["c", "n"], sqrt(3) * 120), (["a", "n"], 120.0), (["a", "c"], 240.0), (["a", "b"], 240.0))
+            net = parse_bmopf(path); empty!(net["load"])
+            for sub in values(net["transformer"]), t in values(sub)
+                merge!(t, Dict{String,Any}("tap" => 1.0, "tap_min" => 0.9, "tap_max" => 1.1))
+            end
+            net["shunt"] = Dict{String,Any}("s" => Dict{String,Any}("bus" => "svc", "terminal_map" => tm,
+                "G_1_1" => 1e-3, "G_1_2" => -1e-3, "G_2_1" => -1e-3, "G_2_2" => 1e-3))
+            @test isapprox(_ut_judged(net, "power").no_load_va, 1e-3 * volts^2; rtol=RTOL_IDENTITY)
+        end
+        # At the threshold itself, 500 VA of 50 kVA, the tap is held; the detail
+        # gives both sides of the comparison.
+        at_limit = _ut_shunted(["1"]; G_1_1=500 / _UT_SPREAD / 240^2)
+        @test _ut_named(at_limit) == ["T2"] && isempty(_ut_skipped(at_limit))
+        d = only(f for f in analyze(at_limit).findings if f.code == _UT_CODE).detail
+        @test (d["tap_dependent_limit_share"], d["tap_dependent_limit_va"], d["s_rating_va"]) == (0.01, 500.0, 50e3)
+        # A unit without a valid rating is left alone when something draws power
+        # behind it, and is named when nothing does.
+        for rating in (nothing, 0.0, -50e3, NaN)
+            blank = _ut_shunted(["1"]; G_1_1=1e-3); quiet = _ut_net()
+            for net in (blank, quiet)
+                rating === nothing ? delete!(_ut_unit(net), "s_rating") : (_ut_unit(net)["s_rating"] = rating)
+            end
+            @test _ut_skipped(blank) == ["T2"] && isempty(_ut_named(blank))
+            @test _ut_named(quiet) == ["T2"]
+        end
+        # A record that cannot be read is left alone as well.
         @test _ut_skipped(_ut_shunted(["1"]; G_1_1=NaN)) == ["T2"]
         # Within a narrow range the tap decides little, but 28.8 kVA overloads a
         # unit of 20 kVA.
@@ -196,7 +222,7 @@ end
         @test isempty(_ut_skipped(narrow))
         _ut_unit(narrow)["s_rating"] = 20e3
         @test _ut_named(narrow) == ["T2"] && _ut_skipped(narrow) == ["T2"]
-        @test occursin("exceeds its rating", only(last(_ut_fix(narrow))).note)
+        @test occursin("rating of", only(last(_ut_fix(narrow))).note)
     end
 
     @testset "core branches imported from OpenDSS" begin
@@ -220,21 +246,105 @@ end
         @test sort(_ut_named(net)) == ["t0", "t1"] && isempty(_ut_skipped(net))
     end
 
+    @testset "a regulator bank imported from OpenDSS" begin
+        # The arrangement of the IEEE feeders: a substation unit, three single-phase
+        # regulators and a line.
+        function feeder(load)
+            net = mktempdir() do dir
+                path = joinpath(dir, "regulators.dss")
+                reg(k) = "New Transformer.reg$k phases=1 windings=2 buses=(650.$k rg60.$k) kvs=(2.4 2.4) kvas=(1666 1666) xhl=0.01\n"
+                write(path, "Clear\nNew Circuit.c basekv=115 pu=1.0 phases=3 bus1=sourcebus\n" *
+                    "New Transformer.sub phases=3 windings=2 buses=(sourcebus 650) conns=(delta wye) kvs=(115 4.16) kvas=(5000 5000) xhl=8\n" *
+                    join(reg(k) for k in 1:3) *
+                    "New Line.l1 bus1=rg60.1.2.3 bus2=632.1.2.3 r1=0.3 x1=0.6 r0=0.9 x0=1.8 c1=10 c0=5 length=0.6\n" * load *
+                    "Set VoltageBases=[115 4.16]\nCalcVoltageBases\nSolve\n")
+                from_dss(path)
+            end
+            units = [t for sub in values(net["transformer"]) for (id, t) in sub if startswith(id, "reg")]
+            @test length(units) == 3
+            for t in units; merge!(t, Dict{String,Any}("tap_min" => 0.9, "tap_max" => 1.1)); end
+            net
+        end
+        idle = feeder("")
+        @test sort(_ut_named(idle)) == ["reg1", "reg2", "reg3"]
+        @test length(last(_ut_fix(idle))) == 3 && isempty(_ut_skipped(idle))
+        served = feeder("New Load.ld bus1=632.1.2.3 phases=3 conn=wye kv=4.16 kw=300 kvar=100\n")
+        @test isempty(_ut_named(served)) && isempty(last(_ut_fix(served)))
+    end
+
     @testset "a tie to another supply" begin
         tie(open) = Dict{String,Any}("bus_from" => "a2", "bus_to" => "b2", "open_switch" => open,
             "terminal_map_from" => ["1", "n"], "terminal_map_to" => ["1", "n"])
         net = _ut_net(); net["switch"] = Dict{String,Any}("tie" => tie(false))
-        @test isempty(_ut_named(net))
-        # Neither unit has a side that is downstream, and the manifest says so.
-        # The order is that of the ids, not of the search.
-        @test _ut_skipped(net) == ["T1", "T2"]
-        @test all(e -> occursin("cannot be told", e.note), last(_ut_fix(net)))
+        # Both units supply the load, so there is nothing to report on either.
+        @test isempty(_ut_named(net)) && isempty(last(_ut_fix(net)))
+        # Without the load neither unit has a side that is downstream, and the
+        # manifest says so, without a claim about customers. The order is that of
+        # the ids, not of the search.
+        empty!(net["load"])
+        @test isempty(_ut_named(net)) && _ut_skipped(net) == ["T1", "T2"]
+        @test all(e -> occursin("cannot be told", e.note) && !occursin("customer", e.note) &&
+                       !occursin("feeds no", e.note), last(_ut_fix(net)))
+        net["load"] = _ut_net()["load"]
         net["switch"]["tie"] = tie(true)
         @test _ut_named(net) == ["T2"]
         # Two units on one busbar and the same conductors: each is a second path
         # for the other.
         double = _ut_net(); double["transformer"]["single_phase"]["T3"] = deepcopy(_ut_unit(double))
-        @test isempty(_ut_named(double))
+        @test isempty(_ut_named(double)) && _ut_skipped(double) == ["T2", "T3"]
+        double["load"]["b"] = merge(double["load"]["ld"], Dict{String,Any}("bus" => "b2"))
+        @test isempty(last(_ut_fix(double)))
+    end
+
+    @testset "current limits" begin
+        # 1 km of 11 kV cable behind the 5 MVA regulator draws ωC·V = 1.037 A. The
+        # limits stand on the cable, its line code, a switch before it and the unit.
+        amps = _UT_OMEGA * 0.3e-6 * 11000
+        function limited(place, limit)
+            net = _ut_cable(1; volts=11000.0, regulator=true)
+            t = net["transformer"]["single_phase_autotransformer"]["T2"]
+            place === :line && (net["line"]["b"]["i_max"] = [limit, limit])
+            place === :s_max && (net["line"]["b"]["s_max"] = [limit * 11000, limit * 11000])
+            place === :code && (net["linecode"]["cable"]["i_max"] = [limit, limit])
+            place in (:i_max_from, :i_max_to) && (t[string(place)] = [limit])
+            if place === :switch
+                net["bus"]["b0"] = deepcopy(net["bus"]["b1"]); t["bus_to"] = "b0"
+                net["switch"] = Dict{String,Any}("sw" => Dict{String,Any}("bus_from" => "b0", "bus_to" => "b1",
+                    "open_switch" => false, "terminal_map_from" => ["1", "n"], "terminal_map_to" => ["1", "n"],
+                    "i_max" => [limit, limit]))
+            end
+            net
+        end
+        for place in (:line, :s_max, :code, :switch, :i_max_from, :i_max_to)
+            @testset "$place" begin
+                @test _ut_skipped(limited(place, 0.99 * amps)) == ["T2"]
+                @test isempty(_ut_skipped(limited(place, 1.01 * amps)))
+                # The Finding is about the purpose of the tap, not about holding it.
+                @test _ut_named(limited(place, 0.99 * amps)) == ["T2"]
+            end
+        end
+        # The held case that the skip avoids has no solution; the free one has.
+        net = limited(:line, 1.0); solve(n) = solve_opf(n; optimizer=Ipopt.Optimizer)["termination_status"]
+        held = deepcopy(net); t = held["transformer"]["single_phase_autotransformer"]["T2"]
+        t["tap_ratio_min"] = t["tap_ratio_max"] = 1.0
+        @test solve(net) in SOLVED_STATUSES && !(solve(held) in SOLVED_STATUSES)
+        # Nothing draws current, so a limit of zero does not matter.
+        quiet = _ut_net(); quiet["line"]["b"]["i_max"] = [0.0, 0.0]
+        @test isempty(_ut_skipped(quiet))
+        # An earth rod on a neutral of its own carries none of it.
+        rod = limited(:line, 1.01 * amps); rod["bus"]["rod"] = Dict{String,Any}("terminal_names" => ["n"],
+            "perfectly_grounded_terminals" => ["n"])
+        rod["line"]["rod"] = merge(rod["line"]["a"], Dict{String,Any}("bus_from" => "b2", "bus_to" => "rod",
+            "terminal_map_from" => ["n"], "terminal_map_to" => ["n"], "i_max" => [0.1]))
+        rod["line"]["bond"] = merge(rod["line"]["rod"], Dict{String,Any}("bus_from" => "src"))
+        @test isempty(_ut_skipped(rod)) && _ut_named(rod) == ["T2"]
+        # Of two cables in parallel, one may carry its own charging and the half of
+        # the other at the far end.
+        ring = limited(:line, 1.49 * amps)
+        ring["line"]["b2"] = merge(ring["line"]["b"], Dict{String,Any}("i_max" => [1e3, 1e3]))
+        @test _ut_skipped(ring) == ["T2"]
+        ring["line"]["b"]["i_max"] = [1.51 * amps, 1.51 * amps]
+        @test isempty(_ut_skipped(ring))
     end
 
     @testset "a bank of single-phase units" begin
@@ -262,6 +372,36 @@ end
             @test all(_ut_unit(out, "B$k")["tap_min"] == 0.9 for k in 1:3)
             @test length(entries) == 3 && all(e -> startswith(e.note, "skipped:"), entries)
         end
+        # Regulators, one per phase, are a bank in the same way.
+        function regulators(taps; drop=nothing, kw...)
+            net = bank(taps; kw...); units = net["transformer"]["single_phase"]
+            regs = Dict{String,Any}()
+            for k in eachindex(taps)
+                t = pop!(units, "B$k"); k == drop && continue
+                foreach(key -> delete!(t, key), ("tap", "tap_min", "tap_max"))
+                regs["B$k"] = merge!(t, Dict{String,Any}("v_nom_to" => 11000.0, "tap_ratio" => taps[k], "s_rating" => 1e6,
+                    "tap_ratio_min" => 0.9, "tap_ratio_max" => 1.1, "regulator_type" => "B"))
+            end
+            net["transformer"]["single_phase_autotransformer"] = regs
+            drop === nothing || (net["line"]["through"] = merge(net["line"]["b"], Dict{String,Any}("bus_from" => "src",
+                "bus_to" => "b1", "terminal_map_from" => ["$drop"], "terminal_map_to" => ["$drop"])))
+            net
+        end
+        empty_bank = regulators([1.05, 1.05, 1.05])
+        @test _ut_named(empty_bank) == ["B1", "B2", "B3"]
+        out, entries = _ut_fix(empty_bank)
+        @test all(t -> t["tap_ratio_min"] == t["tap_ratio_max"] == 1.05,
+                  values(out["transformer"]["single_phase_autotransformer"])) && length(entries) == 3
+        @test _ut_skipped(regulators([1.0, 1.05, 1.0])) == ["B1", "B2", "B3"]
+        # With a load behind them there is nothing to report, also where phase 2
+        # passes beside two regulators. Without one, that case cannot be told.
+        for drop in (nothing, 2)
+            served = regulators([1.0, 1.05, 1.0]; drop, loaded=true)
+            @test isempty(_ut_named(served)) && isempty(last(_ut_fix(served)))
+        end
+        passing = regulators([1.0, 1.0, 1.0]; drop=2)
+        @test isempty(_ut_named(passing)) && _ut_skipped(passing) == ["B1", "B3"]
+        @test all(e -> occursin("cannot be told", e.note), last(_ut_fix(passing)))
         # One unit with a fixed tap does not make the search leave the bank.
         mixed = bank([0.95, 0.95, 0.95]); mixed["bus"]["a2"]["vpn_max"] = [100.0]
         foreach(k -> delete!(_ut_unit(mixed, "B3"), k), ("tap_min", "tap_max"))
