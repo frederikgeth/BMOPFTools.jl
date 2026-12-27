@@ -18,7 +18,7 @@
 # once.
 
 """
-    _transformer_downstream_index(net; stand_in_sources=true) -> NamedTuple
+    _transformer_downstream_index(net; stand_in_sources=true, banks=Dict()) -> NamedTuple
 
 Depth-first search tree over buses and transformers, built once per analysis
 run and queried by [`_transformer_downstream`](@ref). Buses are joined by lines
@@ -30,6 +30,10 @@ islanded microgrid, takes its supplying units instead (see
 `_supplies_island`); beside a voltage source those units are not sources. With
 `stand_in_sources=false` only voltage sources count, in every component.
 
+Units that `banks` (see `_transformer_bank_units`) places in one bank are one
+node, joined to the supply bus and the secondary bus of the bank. By default each
+unit is a node of its own, and the units of a bank are parallel paths.
+
 Per node, `pre` is the visiting order, `last` the largest `pre` in its subtree
 and `low` the smallest `pre` adjacent to its subtree. `load_va`, `gen_w` and
 `n_sources` are subtree totals, and `n_customers` counts the loads, generators
@@ -38,7 +42,8 @@ lists the nodes as visited. `source_kinds` maps the root of each component to
 the kinds of its sources. Time and memory are linear in the number of
 buses, branches, windings and connected devices.
 """
-function _transformer_downstream_index(net::Dict{String,Any}; stand_in_sources::Bool=true)
+function _transformer_downstream_index(net::Dict{String,Any}; stand_in_sources::Bool=true,
+                                        banks=Dict{Tuple{String,String},Tuple{String,String}}())
     node_of = Dict{String,Int}()
     adj = Vector{Int}[]
     new_node!() = (push!(adj, Int[]); length(adj))
@@ -47,7 +52,7 @@ function _transformer_downstream_index(net::Dict{String,Any}; stand_in_sources::
 
     roles = _index_roles(net)
     for kind in ("line", "switch"), (_, br) in get(net, kind, Dict())
-        kind == "switch" && get(br, "open_switch", false) && continue
+        kind == "switch" && get(br, "open_switch", false) === true && continue
         _neutral_only_branch(br, roles) && continue
         f = get(br, "bus_from", nothing); t = get(br, "bus_to", nothing)
         (f isa AbstractString && t isa AbstractString) && join!(bus!(f), bus!(t))
@@ -56,12 +61,23 @@ function _transformer_downstream_index(net::Dict{String,Any}; stand_in_sources::
     # (subtype, id) => (node, [(side name, bus name, bus node)])
     Side = Tuple{String,String,Int}
     units = Dict{Tuple{String,String},Tuple{Int,Vector{Side}}}()
+    bank_units = Dict{Tuple{String,String},Tuple{Int,Vector{Side}}}()
     xfmr = get(net, "transformer", Dict())
     for subtype in TRANSFORMER_SUBTYPES
         sub = get(xfmr, subtype, nothing)
         sub isa AbstractDict || continue
         for (id, t) in sub
             t isa AbstractDict || continue
+            bank = get(banks, (subtype, string(id)), nothing)
+            if bank !== nothing
+                units[(subtype, string(id))] = get!(bank_units, bank) do
+                    node = new_node!()
+                    sides = Side[(name, b, bus!(b)) for (name, b) in zip(("from", "to"), bank)]
+                    foreach(((_, _, b),) -> join!(node, b), sides)
+                    (node, sides)
+                end
+                continue
+            end
             node = new_node!()
             sides = Side[(name, bus, bus!(bus)) for (name, bus) in _transformer_sides(subtype, t)]
             for (_, _, b) in sides
@@ -181,6 +197,11 @@ only those is downstream.
 _transformer_downstream(net::Dict{String,Any}, subtype::AbstractString, id::AbstractString) =
     _transformer_downstream(_memoized(() -> _transformer_downstream_index(net),
                                       :transformer_downstream, net), subtype, id)
+
+# The index in which a bank of single-phase units is one transformer.
+_transformer_bank_downstream_index(net::Dict{String,Any}) =
+    _memoized(() -> _transformer_downstream_index(net; banks=_transformer_bank_units(net)),
+              :transformer_bank_downstream, net)
 
 function _transformer_downstream(ix::NamedTuple, subtype::AbstractString, id::AbstractString)
     node, sides = ix.units[(subtype, id)]

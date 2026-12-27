@@ -27,49 +27,110 @@ const _CUSTOMER_EQUIPMENT = ("load", "generator", "ibr")
 _service_kind(kind) = findfirst(==(kind), _SERVICE_EQUIPMENT)::Int
 
 """
-    _neutral_earth_shunt(sh, roles) -> Bool
+    _shunt_kind(sh, roles, bus=nothing) -> Symbol
 
-Whether shunt `sh` does no more than connect a neutral to earth, as the neutral
-earth of a service does. Both must hold:
+What shunt `sh` on the bus record `bus` is:
 
-- every terminal it acts on has the neutral or earth role and not the phase
-  role. It acts on the terminals with a nonzero row or column in `G + jB`; a
-  shunt whose matrix is all zero is judged by its whole terminal map;
-- it is not mainly reactive: the entries of `B` sum to no more than those of
-  `G`, in magnitude. A neutral reactor or an arc-suppression coil is equipment.
+- `:neutral_earth` when it does no more than connect a neutral to earth, as the
+  neutral earth of a service does. Every terminal it acts on has the neutral or
+  earth role and not the phase role, and it is not mainly reactive: the entries
+  of `B` sum to no more than those of `G`, in magnitude. A neutral reactor or an
+  arc-suppression coil is therefore equipment, but a resistive neutral earth of
+  any size counts as an earth, a neutral earthing resistor included;
+- `:undetermined` when it would be one if its single terminal were a neutral,
+  and nothing says whether it is: the case declares no `terminal_conventions`
+  and the bus names no neutral, the conventions are malformed, or they leave the
+  label out;
+- `:equipment` otherwise, also when its matrix cannot be read.
 
-The roles are the declared `terminal_conventions`, or else the naming
-convention (`n` or `N`). A shunt on a label without a role, a shunt whose matrix
-cannot be read, and every shunt of a case whose conventions are malformed are
-equipment. A three-wire or Kron-reduced case has no neutral terminal, so none
-of its shunts qualifies.
+It acts on the terminals with a nonzero row or column in `G + jB`; a shunt whose
+matrix is all zero is judged by its whole terminal map.
+
+The roles are the declared `terminal_conventions`. Without them they are the
+naming convention (`n`, `N` or `n_ref`) and the `neutral_terminal` of the bus, in
+the way of `_index_bus_neutral`. A three-wire or Kron-reduced case has no neutral
+terminal, so none of its shunts is a neutral earth.
 """
-function _neutral_earth_shunt(sh, roles)::Bool
-    (roles isa TerminalRoles && sh isa AbstractDict) || return false
+function _shunt_kind(sh, roles, bus=nothing)::Symbol
+    sh isa AbstractDict || return :equipment
     tm = _terminal_list(get(sh, "terminal_map", nothing))
-    isempty(tm) && return false
+    isempty(tm) && return :equipment
+    acts_on = tm
     if length(tm) == 1                    # the common record; no matrix to build
         g = get(sh, "G_1_1", 0.0); b = get(sh, "B_1_1", 0.0)
-        g isa Real && b isa Real && isfinite(g) && isfinite(b) || return false
-        return _return_only_label(tm[1], roles) && abs(b) <= abs(g)
+        g isa Real && b isa Real && isfinite(g) && isfinite(b) || return :equipment
+        abs(b) <= abs(g) || return :equipment
+    else
+        G, B = try
+            (_pattern_keys_to_matrix(sh, "G_"), _pattern_keys_to_matrix(sh, "B_"))
+        catch err
+            err isa InterruptException && rethrow()
+            return :equipment
+        end
+        touched = falses(length(tm)); total = [0.0, 0.0]
+        for (k, M) in enumerate((G, B))
+            M === nothing && continue
+            size(M, 1) == size(M, 2) <= length(tm) && all(isfinite, M) || return :equipment
+            total[k] = sum(abs, M)
+            for i in axes(M, 1), j in axes(M, 2)
+                iszero(M[i, j]) || (touched[i] = touched[j] = true)
+            end
+        end
+        total[2] <= total[1] || return :equipment
+        any(touched) && (acts_on = tm[touched])
     end
-    G, B = try
-        (_pattern_keys_to_matrix(sh, "G_"), _pattern_keys_to_matrix(sh, "B_"))
-    catch err
-        err isa InterruptException && rethrow()
-        return false
-    end
-    touched = falses(length(tm)); total = [0.0, 0.0]
-    for (k, M) in enumerate((G, B))
-        M === nothing && continue
-        size(M, 1) == size(M, 2) <= length(tm) && all(isfinite, M) || return false
-        total[k] = sum(abs, M)
-        for i in axes(M, 1), j in axes(M, 2)
-            iszero(M[i, j]) || (touched[i] = touched[j] = true)
+    alone = length(acts_on) == 1
+    roles isa TerminalRoles || return alone ? :undetermined : :equipment
+    named = roles.inferred && bus isa AbstractDict ? get(bus, "neutral_terminal", nothing) : nothing
+    all(t -> t == named || _return_only_label(t, roles), acts_on) && return :neutral_earth
+    # One terminal without a neutral role: a phase where the case says so.
+    known_phase = roles.inferred ? bus isa Dict && _neutral_terminal(bus) !== nothing : any(in(roles.phase), acts_on)
+    alone && !known_phase ? :undetermined : :equipment
+end
+
+"""
+    _earth_rods(net, roles) -> (earthed, rods)
+
+Buses that only earth another one: a bus reached by a single branch that maps
+neutral or earth terminals alone (`_neutral_only_branch`), with a neutral earth
+or a perfectly grounded terminal and nothing else. `rods` is the set of them, and
+`earthed` counts them per bus that they earth.
+"""
+function _earth_rods(net, roles)
+    earthed = Dict{String,Int}(); rods = Set{String}()
+    records(kind) = (t = get(net, kind, nothing); t isa AbstractDict ? values(t) : ())
+    neutral_ends = Tuple{String,String}[]; phase_branch = Set{String}(); degree = Dict{String,Int}()
+    for kind in ("line", "switch"), br in records(kind)
+        br isa AbstractDict || continue
+        kind == "switch" && get(br, "open_switch", false) === true && continue
+        a = get(br, "bus_from", nothing); b = get(br, "bus_to", nothing)
+        a isa AbstractString && b isa AbstractString && a != b || continue
+        if _neutral_only_branch(br, roles)
+            push!(neutral_ends, (a, b))
+            for x in (a, b); degree[x] = get(degree, x, 0) + 1; end
+        else
+            push!(phase_branch, a, b)
         end
     end
-    acts_on = any(touched) ? tm[touched] : tm
-    all(t -> _return_only_label(t, roles), acts_on) && total[2] <= total[1]
+    isempty(neutral_ends) && return (; earthed, rods)
+    buses = get(net, "bus", Dict())
+    occupied = Set{String}(); grounded = Set{String}()
+    for kind in ("load", "generator", "ibr", "voltage_source", "capacitor", "shunt"), d in records(kind)
+        b = d isa AbstractDict ? get(d, "bus", nothing) : nothing
+        b isa AbstractString || continue
+        push!(kind == "shunt" && _shunt_kind(d, roles, get(buses, b, nothing)) === :neutral_earth ? grounded : occupied, b)
+    end
+    for subtype in TRANSFORMER_SUBTYPES, t in values(get(get(net, "transformer", Dict()), subtype, Dict()))
+        t isa AbstractDict && foreach(((_, b),) -> push!(occupied, b), _transformer_sides(subtype, t))
+    end
+    is_rod(b) = degree[b] == 1 && !(b in phase_branch) && !(b in occupied) &&
+        (b in grounded || (r = get(buses, b, nothing); r isa AbstractDict &&
+                           !isempty(something(get(r, "perfectly_grounded_terminals", nothing), ()))))
+    for (a, b) in neutral_ends, (near, far) in ((a, b), (b, a))
+        is_rod(far) && !is_rod(near) || continue
+        push!(rods, far); earthed[near] = get(earthed, near, 0) + 1
+    end
+    (; earthed, rods)
 end
 
 # Whether a line holds its two buses at one point: every conductor has zero
@@ -133,13 +194,15 @@ end
 
 # Nominal voltage of a set of buses, or `nothing` and the reason. The levels
 # come from `voltage_level_analysis`; two values within 5 % are one level there.
+# The middle of the range stands for such an area: unlike a median or a mean, it
+# does not move when a line is split at a new bus.
 function _area_nominal(buses, level_of)
     level_of === nothing && return (nothing, "voltage_levels_not_supplied")
     known = Float64[level_of[b] for b in buses if haskey(level_of, b)]
     isempty(known) && return (nothing, "no_voltage_level")
     lo, hi = extrema(known)
     hi - lo > 0.05 * max(lo, 1.0) && return (nothing, "conflicting_voltage_levels")
-    (Statistics.median(known), nothing)
+    (lo == hi ? lo : (lo + hi) / 2, nothing)
 end
 
 """
@@ -151,8 +214,11 @@ numbering does not depend on dictionary order.
 
 - `buses`, `bus_index`: bus ids in order, and the inverse;
 - `equipment`: count per kind (row, `_SERVICE_EQUIPMENT`) and bus (column);
-- `neutral_earths`: number of neutral-to-earth shunts per bus
-  (`_neutral_earth_shunt`), which are not equipment;
+- `neutral_earths`: number of neutral earths per bus, which are not equipment:
+  shunts (`_shunt_kind`) and separate earth rods (`_earth_rods`);
+- `undetermined_shunts`: number of shunts per bus whose role is undetermined;
+  they count as equipment;
+- `load_ids`: the loads of each bus;
 - `branches`: lines and closed switches that join two declared buses, each as
   `(a, b, kind, id, length)`, with `length` in m or `NaN` when undeclared;
 - `bus_neighbors`, `node_neighbors`: distinct neighbors;
@@ -161,7 +227,8 @@ numbering does not depend on dictionary order.
   `:pass_through` or `:junction`;
 - `branch_of`: per bus, the number of its dead-end branch, or 0;
 - `area_voltage`: per area, `(nominal V or nothing, reason or nothing)`;
-- `units`: per transformer `(subtype, id, sides)` with the area of each side.
+- `units`: per transformer `(subtype, id, sides, group)`. Units with the same
+  `group` are one bank of single-phase units (`_transformer_bank_units`).
 
 A bus is a dead end when repeated removal of buses without equipment that have
 at most one neighbor left removes it. The other buses without equipment have
@@ -178,18 +245,28 @@ function _service_area_index(net::Dict{String,Any}; bus_voltage_map=nothing)
     roles = _index_roles(net)
 
     equipment = zeros(Int, length(_SERVICE_EQUIPMENT), n)
-    neutral_earths = zeros(Int, n)
+    neutral_earths = zeros(Int, n); undetermined_shunts = zeros(Int, n)
+    load_ids = [String[] for _ in 1:n]
+    bus_records = records("bus")
     for kind in ("load", "generator", "ibr", "voltage_source", "capacitor", "shunt")
         k = _service_kind(kind)
-        for (_, d) in records(kind)
+        for (id, d) in records(kind)
             i = d isa AbstractDict ? at(get(d, "bus", nothing)) : 0
             i == 0 && continue
-            if kind == "shunt" && _neutral_earth_shunt(d, roles)
+            kind == "load" && push!(load_ids[i], string(id))
+            what = kind == "shunt" ? _shunt_kind(d, roles, bus_records[buses[i]]) : :equipment
+            if what === :neutral_earth
                 neutral_earths[i] += 1
             else
                 equipment[k, i] += 1
+                undetermined_shunts[i] += what === :undetermined
             end
         end
+    end
+    foreach(sort!, load_ids)
+    earthed, rods = _earth_rods(net, roles)
+    for (b, k) in earthed
+        at(b) == 0 || (neutral_earths[at(b)] += k)
     end
 
     Branch = @NamedTuple{a::Int, b::Int, kind::String, id::String, length::Float64}
@@ -203,7 +280,9 @@ function _service_area_index(net::Dict{String,Any}; bus_voltage_map=nothing)
         (a == 0 || b == 0 || a == b) && continue
         if _neutral_only_branch(br, roles)
             k = _service_kind("neutral_branch")
-            equipment[k, a] += 1; equipment[k, b] += 1
+            # An earth rod of its own is an earth of the other end.
+            buses[b] in rods || (equipment[k, a] += 1)
+            buses[a] in rods || (equipment[k, b] += 1)
             continue
         end
         len = kind == "line" ? get(br, "length", nothing) : 0.0
@@ -213,7 +292,8 @@ function _service_area_index(net::Dict{String,Any}; bus_voltage_map=nothing)
     end
     sort!(branches; by = br -> (br.kind, br.id))
 
-    units = @NamedTuple{subtype::String, id::String, sides::Vector{Tuple{String,Int}}}[]
+    units = @NamedTuple{subtype::String, id::String, sides::Vector{Tuple{String,Int}}, group::Int}[]
+    bank_of = _transformer_bank_units(net); group_number = Dict{Any,Int}()
     xfmr = records("transformer")
     for subtype in TRANSFORMER_SUBTYPES
         sub = get(xfmr, subtype, nothing)
@@ -225,7 +305,9 @@ function _service_area_index(net::Dict{String,Any}; bus_voltage_map=nothing)
             for i in unique!([i for (_, i) in sides if i != 0])
                 equipment[_service_kind("transformer"), i] += 1
             end
-            push!(units, (; subtype, id=string(id), sides))
+            unit = (String(subtype), string(id))
+            group = get!(() -> length(group_number) + 1, group_number, get(bank_of, unit, unit))
+            push!(units, (; subtype, id=string(id), sides, group))
         end
     end
 
@@ -269,7 +351,7 @@ function _service_area_index(net::Dict{String,Any}; bus_voltage_map=nothing)
 
     area_buses(a) = (buses[i] for k in area_nodes[a] for i in node_buses[k])
     area_voltage = [_area_nominal(area_buses(a), bus_voltage_map) for a in 1:n_areas]
-    (; buses, bus_index, equipment, neutral_earths, branches, bus_neighbors, node_of, node_buses,
+    (; buses, bus_index, equipment, neutral_earths, undetermined_shunts, load_ids, branches, bus_neighbors, node_of, node_buses,
        node_neighbors, area_of, area_nodes, area_voltage, role, branch_of, n_dead_end_branches=n_dead, units)
 end
 
@@ -281,7 +363,7 @@ _bus_area(ix, i) = i == 0 ? 0 : ix.area_of[ix.node_of[i]]
 
 The nodes of one area, for checks that look at how equipment is spread over it.
 Each has `node`, `buses` (ids), `neighbors` (node numbers), `equipment` (count
-per kind), `neutral_earths`, `position` and `service_end`.
+per kind), `load_ids`, `neutral_earths`, `position` and `service_end`.
 
 `position` is where the node stands in the whole area, before any end is
 removed: `:busbar` when a transformer winding or a voltage source is connected
@@ -289,8 +371,8 @@ there, otherwise `:end`, `:pass_through` or `:junction` for one, two or more
 neighbors, and `:isolated` for none.
 
 `service_end` marks an end that looks like a service connection: the area is a
-low-voltage one (below 1 kV per conductor) with a transformer connected to it,
-the node is an `:end`, and nothing but loads, generators, IBRs and neutral
+low-voltage one (below 1 kV per conductor) that a transformer or a voltage source
+is connected to, the node is an `:end`, and nothing but loads, generators, IBRs and neutral
 earths is attached. It is a rule on the graph alone; line length and line code
 are not used, and an area without a voltage level has no service end.
 """
@@ -301,14 +383,15 @@ function _service_area_nodes(ix, area::Int)
     counts = [totals(ix.node_buses[k]) for k in ix.area_nodes[area]]
     volts = ix.area_voltage[area][1]
     low_voltage = volts !== nothing && _voltage_band(volts) == "LV" &&
-                  any(c -> c["transformer"] > 0, counts)
+                  any(c -> c["transformer"] > 0 || c["voltage_source"] > 0, counts)
     map(zip(ix.area_nodes[area], counts)) do (k, c)
         degree = length(ix.node_neighbors[k])
         position = c["transformer"] > 0 || c["voltage_source"] > 0 ? :busbar :
                    degree == 0 ? :isolated : degree == 1 ? :end :
                    degree == 2 ? :pass_through : :junction
         (node = k, buses = ix.buses[ix.node_buses[k]], neighbors = ix.node_neighbors[k],
-         equipment = c, neutral_earths = sum(ix.neutral_earths[i] for i in ix.node_buses[k]),
+         equipment = c, load_ids = sort!(String[l for i in ix.node_buses[k] for l in ix.load_ids[i]]),
+         neutral_earths = sum(ix.neutral_earths[i] for i in ix.node_buses[k]),
          position = position,
          service_end = low_voltage && position === :end &&
                        all(kind -> kind in _CUSTOMER_EQUIPMENT || c[kind] == 0, kinds))
@@ -325,8 +408,10 @@ what each side of each transformer reaches.
 Equipment is a load, generator, IBR, voltage source, capacitor, transformer
 winding, shunt, or a branch that carries only neutral or earth conductors. A
 shunt that only connects a neutral to earth is not equipment: its terminals have
-the neutral or earth role (declared in `terminal_conventions`, or named `n`),
-and it is not mainly reactive. Open switches do not connect. The DC network is
+the neutral or earth role (declared in `terminal_conventions`, or else named `n`
+or given by the `neutral_terminal` of the bus), and it is not mainly reactive.
+Where nothing says whether a terminal is the neutral, the shunt counts as
+equipment and `undetermined_shunt_buses` lists the bus. Open switches do not connect. The DC network is
 not traversed; a converter is equipment at its AC bus.
 
 Pass the result of [`voltage_level_analysis`](@ref) as `voltage_levels` to give
@@ -368,6 +453,7 @@ function service_area_analysis(net::Dict{String,Any}, findings::Vector{Finding};
             "share_of_line_length" => share(dead_length, total_length),
             "n_lines_without_length" => sum(b["n_lines_without_length"] for b in dead; init=0),
             "branches" => dead),
+        "undetermined_shunt_buses" => ix.buses[ix.undetermined_shunts .> 0],
         "line_length_m" => total_length,
         "n_lines_without_length" => count(br -> isnan(br.length), lines),
         "areas" => _area_records(ix),
@@ -466,29 +552,35 @@ function _area_records(ix)
 end
 
 # What each side of each transformer reaches in its own area, and what the
-# transformer as a whole separates from the supply (`_transformer_downstream`,
-# which crosses further transformers and gives a reason where no side is
-# downstream).
+# transformer, or the bank it belongs to, separates from the supply
+# (`_transformer_downstream`, which crosses further transformers and gives a
+# reason where no side is downstream).
 function _transformer_service(net, ix)
     counts = [_equipment_dict(ix, (i for k in nodes for i in ix.node_buses[k])) for nodes in ix.area_nodes]
-    units_in = zeros(Int, length(ix.area_nodes))
-    for u in ix.units, a in unique!([_bus_area(ix, i) for (_, i) in u.sides if i != 0])
-        units_in[a] += 1
+    groups_in = [Set{Int}() for _ in ix.area_nodes]
+    members = Dict{Int,Vector{String}}()
+    for u in ix.units
+        push!(get!(() -> String[], members, u.group), u.id)
+        for (_, i) in u.sides
+            i == 0 || push!(groups_in[_bus_area(ix, i)], u.group)
+        end
     end
+    downstream = _transformer_bank_downstream_index(net)
     map(ix.units) do u
         areas = [_bus_area(ix, i) for (_, i) in u.sides]
-        down = isempty(u.sides) ? nothing : _transformer_downstream(net, u.subtype, u.id)
+        down = isempty(u.sides) ? nothing : _transformer_downstream(downstream, u.subtype, u.id)
         reason = down === nothing ? "no_side_with_a_bus" : down.reason
         sides = map(zip(u.sides, areas)) do ((side, i), a)
             reaches = a == 0 ? String[] :
                 String[kind for kind in ("load", "generator", "ibr", "voltage_source") if counts[a][kind] > 0]
-            a != 0 && units_in[a] > 1 && push!(reaches, "transformer")
+            a != 0 && length(groups_in[a]) > 1 && push!(reaches, "transformer")
             Dict{String,Any}("side" => side, "bus" => i == 0 ? nothing : ix.buses[i],
                 "area" => a == 0 ? nothing : ix.buses[ix.node_buses[ix.area_nodes[a][1]][1]],
                 "reaches" => reaches, "downstream" => reason === nothing ? side in down.sides : nothing,
                 "shares_area_with_other_side" => a != 0 && count(==(a), areas) > 1)
         end
         Dict{String,Any}("subtype" => u.subtype, "id" => u.id, "sides" => sides,
+            "bank" => length(members[u.group]) > 1 ? sort(members[u.group]) : String[],
             "status" => reason === nothing ? "determined" : "undetermined", "reason" => reason,
             "n_customers_downstream" => reason === nothing ? down.n_customers : nothing)
     end

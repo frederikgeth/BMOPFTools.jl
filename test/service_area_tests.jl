@@ -46,8 +46,8 @@ end
 shunt!(net, b, map; id="shunt:$b", kw...) = (bus!(net, b);
     net["shunt"][id] = Dict{String,Any}("bus" => b, "terminal_map" => map, (string(k) => v for (k, v) in kw)...))
 earth!(net, b) = shunt!(net, b, ["4"]; G_1_1=0.1, B_1_1=0.0)
-source!(net, b) = (bus!(net, b); net["voltage_source"]["source:$b"] = Dict{String,Any}("bus" => b,
-    "terminal_map" => copy(PHASES), "v_magnitude" => fill(11e3 / sqrt(3), 3), "v_angle" => [0.0, -2pi/3, 2pi/3]))
+source!(net, b; volts=11e3 / sqrt(3)) = (bus!(net, b); net["voltage_source"]["source:$b"] = Dict{String,Any}("bus" => b,
+    "terminal_map" => copy(PHASES), "v_magnitude" => fill(volts, 3), "v_angle" => [0.0, -2pi/3, 2pi/3]))
 function transformer!(net, id, a, b; v_nom_to=400.0)
     bus!(net, a; terminals=PHASES); bus!(net, b)
     net["transformer"]["delta_wye"][id] = Dict{String,Any}("bus_from" => a, "bus_to" => b,
@@ -122,15 +122,32 @@ const SAF = ServiceAreaFixtures
         reduced = kron_reduce_neutrals(SAF.feeder())
         @test isempty(filter(p -> p.second["terminal_map"] == ["4"], reduced["shunt"]))
         @test SAF.roles(reduced) == SAF.roles(SAF.feeder())
-        # Without declared conventions the label "4" has no role, so the shunt
-        # at x is taken as equipment rather than guessed to be an earth.
-        @test "x" in SAF.roles(SAF.feeder(conventions=false))[:equipped]
+    end
+
+    @testset "A neutral that is not declared for the case" begin
+        # Without conventions nothing says that "4" is the neutral. The shunt at x
+        # then counts as equipment, and the result names the bus.
+        net = SAF.feeder(conventions=false)
+        @test "x" in SAF.roles(net)[:equipped]
+        @test SAF.analysis(net)["undetermined_shunt_buses"] == ["x"]
+        # The neutral that the bus names settles it.
+        for (_, bus) in net["bus"]
+            "4" in bus["terminal_names"] && (bus["neutral_terminal"] = "4")
+        end
+        @test SAF.roles(net) == SAF.roles(SAF.feeder())
+        @test isempty(SAF.analysis(net)["undetermined_shunt_buses"])
+        # Declared conventions win over the field of the bus.
+        net = SAF.feeder(); net["bus"]["x"]["neutral_terminal"] = "1"
+        @test SAF.roles(net) == SAF.roles(SAF.feeder())
+        # The reactor at r is never in doubt.
+        @test isempty(SAF.analysis(SAF.feeder())["undetermined_shunt_buses"])
     end
 
     @testset "What counts as a neutral earth" begin
         roles = BMOPFTools.TerminalRoles(Set(["1", "2", "3"]), Set(["4"]), Set(["pe"]), false)
-        earth(tm; kw...) = BMOPFTools._neutral_earth_shunt(
-            Dict{String,Any}("terminal_map" => tm, (string(k) => v for (k, v) in kw)...), roles)
+        kind(tm, roles, bus=nothing; kw...) = BMOPFTools._shunt_kind(
+            Dict{String,Any}("terminal_map" => tm, (string(k) => v for (k, v) in kw)...), roles, bus)
+        earth(tm; kw...) = kind(tm, roles; kw...) === :neutral_earth
         @test earth(["4"]; G_1_1=0.1, B_1_1=0)
         @test earth(["4"]; G_1_1=0.1)
         @test earth(["4", "pe"]; G_1_1=0.1, G_1_2=-0.1, G_2_1=-0.1, G_2_2=0.1)
@@ -149,7 +166,23 @@ const SAF = ServiceAreaFixtures
         @test !earth(String[]; G_1_1=0.1)
         @test !earth(["4"]; G_1_1="0.1")
         @test !earth(["4"]; G_1_1=NaN)
-        @test !BMOPFTools._neutral_earth_shunt(Dict{String,Any}("terminal_map" => ["4"], "G_1_1" => 0.1), nothing)
+        # A resistive neutral earth of any size is an earth: an 8 Ω resistor, and
+        # an impedance of 5 + j2 Ω.
+        y = inv(5 + 2im)
+        @test earth(["4"]; G_1_1=1 / 8) && earth(["4"]; G_1_1=real(y), B_1_1=imag(y))
+        # Undetermined: malformed conventions, a label they leave out, and a
+        # single terminal of a case that names no neutral.
+        g = (; G_1_1=0.1)
+        @test kind(["4"], nothing; g...) === :undetermined
+        @test kind(["9"], roles; g...) === :undetermined
+        @test kind(["1"], roles; g...) === :equipment
+        inferred = BMOPFTools.TerminalRoles(Set(["1", "2", "3", "4"]), Set(["n"]), Set{String}(), true)
+        bus(; kw...) = Dict{String,Any}("terminal_names" => ["1", "2", "3", "4"], (string(k) => v for (k, v) in kw)...)
+        @test kind(["4"], inferred, bus(); g...) === :undetermined
+        @test kind(["4"], inferred, bus(neutral_terminal="4"); g...) === :neutral_earth
+        @test kind(["1"], inferred, bus(neutral_terminal="4"); g...) === :equipment
+        @test kind(["4"], inferred, bus(); B_1_1=0.1) === :equipment
+        @test kind(["n"], inferred, bus(); g...) === :neutral_earth
     end
 
     @testset "Closed and open switches" begin
@@ -184,6 +217,15 @@ const SAF = ServiceAreaFixtures
         SAF.line!(net, "h", "rod", 3; map=["4"])
         @test isempty(SAF.roles(net)[:dead_end])
         @test SAF.areas(net) == Set([Set(["mv"]), Set(["bb", "h"]), Set(["rod"])])
+        # A rod earths the bus it hangs from, as a shunt there would: an end with
+        # nothing else is empty. The rod is where it belongs and is no dead end.
+        SAF.line!(net, "h", "e", 5); SAF.bus!(net, "rod2"; terminals=["4"]); SAF.earth!(net, "rod2")
+        SAF.line!(net, "e", "rod2", 3; map=["4"])
+        @test SAF.roles(net)[:dead_end] == Set(["e"])
+        @test only(SAF.analysis(net)["dead_end_branches"]["branches"])["n_neutral_earths"] == 1
+        # A neutral that goes on to a second bus is no rod, and holds its ends.
+        SAF.bus!(net, "rod3"; terminals=["4"]); SAF.line!(net, "rod2", "rod3", 3; map=["4"])
+        @test isempty(SAF.roles(net)[:dead_end])
     end
 
     @testset "What each transformer side reaches" begin
@@ -235,6 +277,9 @@ const SAF = ServiceAreaFixtures
         SAF.load!(net, "l3")
         @test SAF.unit(SAF.analysis(net), "T2")["n_customers_downstream"] == 1
 
+        # An in-line unit: `reaches` stops there, the customer count does not.
+        @test SAF.side(SAF.analysis(net), "T2", "to")["reaches"] == ["transformer"]
+
         # Listed low-voltage side first: the supply side is still found.
         net = pair(); t = net["transformer"]["delta_wye"]["T2"]
         t["bus_from"], t["bus_to"] = t["bus_to"], t["bus_from"]
@@ -243,6 +288,39 @@ const SAF = ServiceAreaFixtures
         # No source at all.
         net = pair(); empty!(net["voltage_source"])
         @test SAF.unit(SAF.analysis(net), "T2")["reason"] == "no_source"
+    end
+
+    @testset "A bank of single-phase units is one transformer" begin
+        # Three units on one pair of buses, each on its own phase.
+        function bank(; phases=SAF.PHASES)
+            net = SAF.case(); SAF.source!(net, "mv"); SAF.bus!(net, "lv")
+            net["transformer"]["single_phase"] = Dict{String,Any}("U$k" => Dict{String,Any}(
+                "bus_from" => "mv", "bus_to" => "lv", "terminal_map_from" => [p, p == "3" ? "1" : string(parse(Int, p) + 1)],
+                "terminal_map_to" => [p, "4"], "v_nom_from" => 11e3, "v_nom_to" => 240.0, "s_rating" => 1e4)
+                for (k, p) in enumerate(phases))
+            SAF.line!(net, "lv", "h", 10)
+            net
+        end
+        for loaded in (false, true)
+            net = bank(); loaded && SAF.load!(net, "h")
+            r = SAF.analysis(net)
+            for id in ("U1", "U2", "U3")
+                u = SAF.unit(r, id)
+                @test (u["status"], u["n_customers_downstream"], u["bank"]) == ("determined", Int(loaded), ["U1", "U2", "U3"])
+                @test SAF.side(r, id, "to")["reaches"] == (loaded ? ["load"] : String[])
+                @test SAF.side(r, id, "to")["downstream"]
+            end
+        end
+        # Fed through a closed switch, unit U1 is still in the bank.
+        net = bank(); SAF.switch!(net, "mv", "mv2"; map=SAF.PHASES)
+        net["transformer"]["single_phase"]["U1"]["bus_from"] = "mv2"
+        @test SAF.unit(SAF.analysis(net), "U1")["status"] == "determined"
+        # Two units on the same phase are parallel, and each stands alone.
+        r = SAF.analysis(bank(phases=["1", "2", "2"]))
+        @test (SAF.unit(r, "U1")["reason"], SAF.unit(r, "U1")["bank"]) == ("parallel_path", String[])
+        # A tie from the bank to another supply is found for every unit.
+        net = bank(); SAF.source!(net, "h")
+        @test SAF.unit(SAF.analysis(net), "U2")["reason"] == "multiple_sources"
     end
 
     @testset "A meshed network" begin
@@ -269,6 +347,10 @@ const SAF = ServiceAreaFixtures
         SAF.transformer!(net, "T2", "mv", "q"; v_nom_to=690.0); r = SAF.analysis(net)
         @test (area(r, "bb")["nominal_v"], area(r, "bb")["nominal_v_reason"]) == (nothing, "conflicting_voltage_levels")
         @test area(service_area_analysis(net, Finding[]), "bb")["nominal_v_reason"] == "voltage_levels_not_supplied"
+        # Levels within 5 % are one: the middle of their range, however many buses
+        # have each value.
+        level(volts) = BMOPFTools._area_nominal(collect(keys(volts)), volts)
+        @test level(Dict("a" => 240.0, "b" => 252.0)) == level(Dict("a" => 240.0, "b" => 252.0, "c" => 252.0)) == (246.0, nothing)
     end
 
     @testset "Positions and service ends" begin
@@ -284,10 +366,17 @@ const SAF = ServiceAreaFixtures
             "o" => :end, "o2" => :end)
         # Not r, which has a reactor, nor o and o2, which no transformer feeds.
         @test Set(b for (b, m) in nodes if m.service_end) == Set(["h", "c2", "x", "q"])
-        @test nodes["h"].equipment["load"] == 2
+        @test nodes["h"].equipment["load"] == 2 && nodes["h"].load_ids == ["load:h", "second"]
         area = only(a for a in SAF.analysis(net)["areas"] if a["anchor"] == "bb")
         @test (area["n_service_ends"], area["n_service_ends_without_customer"]) == (4, 2)
         @test area["equipment"]["load"] == 4
+
+        # A low-voltage feeder with the source on its busbar and no transformer.
+        fed = SAF.case(); SAF.source!(fed, "bb"; volts=230.0)
+        for b in ("h", "x"); SAF.line!(fed, "bb", b, 10); end
+        SAF.load!(fed, "h"); SAF.earth!(fed, "x")
+        area = only(SAF.analysis(fed)["areas"])
+        @test (area["n_service_ends"], area["n_service_ends_without_customer"]) == (2, 1)
     end
 
     @testset "The answer does not depend on representation" begin
