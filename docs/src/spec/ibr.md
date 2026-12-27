@@ -149,7 +149,7 @@ profile are on [Control profiles](control-profile.md#Findings).
 | `E.INT.VOLTAGE_AGGREGATION_INVALID` | E | `voltage_aggregation` is not `PER_PHASE` or `AVERAGE` |
 | `E.INT.VOLT_WATT_BASE_MISSING`, `E.INT.VOLT_WATT_BASE_NEGATIVE` | E | The Volt-Watt base the profile selects is absent or negative |
 | `W.DOM.VOLT_VAR_EXCEEDS_CAPABILITY` | W | The Volt-VAr law asks for more reactive power than the coil can give in the voltage window |
-| `W.DOM.DROOP_BREAKPOINT_OUTSIDE_BAND` | W | Every curve breakpoint lies on one side of the bus voltage band |
+| `W.DOM.DROOP_BREAKPOINT_OUTSIDE_BAND` | W | Every breakpoint lies on one side of the band of the voltage the curve reads, or of its nominal value where the bus declares no limits |
 | `E.SOL.IBR_VIOLATION`, `I.SOL.IBR_ACTIVE` | E, I | Solved P, apparent power or current outside, or near, a limit |
 | `E.SOL.IBR_Q_VIOLATION`, `I.SOL.IBR_Q_ACTIVE` | E, I | Solved Q outside, or near, a declared bound |
 | `E.SOL.IBR_PF_DEVIATION` | E | Solved point off the constant-power-factor line |

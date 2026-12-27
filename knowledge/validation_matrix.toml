@@ -927,6 +927,18 @@ execution = "ci"
 reference = "OpenDSS, through OpenDSSDirect.jl: Vsource with Z1/Z0 or MVAsc3/MVAsc1"
 shared = "The deck and the hand-built network are written from one specification, and OpenDSS's fault-level conversion is the same textbook relation the edit uses, so the check covers the edit's construction (bus, branch, source move, neutral reference), not the choice of fault level."
 
+[[row.evidence.check]]
+test = "test/source_nominal_opendss_tests.jl"
+testsets = ["OpenDSS solution of an exported source"]
+observable = "complex node voltages at both ends of a line with a balanced and a single-phase load, from the deck that to_dss writes after from_dss, for a source at 0.95 and 1.05 pu of basekv with its impedance given as fault levels, fault currents, ohms or not at all"
+unit = "V"
+threshold = "0.01 V absolute"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl, on the original deck"
+shared = "OpenDSS solves both decks, so the check covers the import and export of the source, not this package's solver."
+
 # ---------------------------------------------------------------------------
 
 [[row]]
@@ -1056,7 +1068,7 @@ shared = "The deck and the hand-built BMOPF network are written from one specifi
 [[row.evidence.check]]
 test = "test/winding_voltage_level_opendss_tests.jl"
 testsets = ["Voltage levels against OpenDSS kVBase"]
-observable = "nominal voltage level of each bus against the kVBase OpenDSS assigns; of the eight decks, only the unit with a coil between two phases distinguishes the per-conductor rule for two-terminal windings from the raw nominal voltage"
+observable = "nominal voltage level of each bus against the kVBase OpenDSS assigns; of the nine decks, one holds the source off its nominal (1.02 pu), and only the unit with a coil between two phases distinguishes the per-conductor rule for two-terminal windings from the raw nominal voltage"
 unit = "V"
 threshold = "5e-3 relative (VOLTAGE_LEVEL_KVBASE_RTOL)"
 origin = "recomputed_live"

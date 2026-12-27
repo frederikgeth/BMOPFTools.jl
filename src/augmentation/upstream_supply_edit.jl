@@ -43,8 +43,8 @@ Give exactly one of:
   `"tap_range"` (`(tap_min, tap_max)`) with `"tap_step"`.
 
 The unit must offer the ratio `v_upstream` to a secondary within 15 % of the
-old bus's line-to-line voltage (√3 times the source's mean phase magnitude);
-otherwise the source is skipped (`no_matching_unit`, `voltage_base_mismatch`).
+old bus's line-to-line voltage (√3 times the source's
+[nominal voltage](@ref source-nominal-voltage), not its setpoint); otherwise the source is skipped (`no_matching_unit`, `voltage_base_mismatch`).
 The unit's clock number is recorded but not reproduced: with the terminal
 maps this edit writes, the secondary of the BMOPF `delta_wye` model lags by 30°
 for a source whose angles are positive sequence in `terminal_map` order, and
@@ -410,8 +410,8 @@ function _plan_edit(net, e::UpstreamSupplyEdit, plan::_ScenarioPlan)
         v_old = sum(v_source) / 3       # phase magnitude
         # The angles are judged first, on unit phasors, so that magnitudes never
         # make up for angles; then both together, per unit of the mean magnitude.
-        # Without a mean (all magnitudes 0) no secondary voltage fits, which is what
-        # `_upstream_resolve_unit` reports below.
+        # All magnitudes 0 leave no mean; the nominal of such a source is 0 too, so
+        # `_upstream_resolve_unit` below finds no secondary that fits.
         full_pu = _upstream_sequence(v_source ./ v_old .* cis.(Float64.(vs["v_angle"])[phases]))
         unbalance = _upstream_unbalance(full_pu)
         bad = !(seq.unbalance <= _UPSTREAM_UNBALANCE_MAX) ? ("source_angles_unbalanced", seq.sequence_pu, seq.unbalance) :
@@ -422,7 +422,7 @@ function _plan_edit(net, e::UpstreamSupplyEdit, plan::_ScenarioPlan)
                                  "tolerance" => _UPSTREAM_UNBALANCE_MAX))
             continue
         end
-        v_lv = sqrt(3) * v_old
+        v_lv = _srcmove_v_ll(net, sid)      # the nominal chooses the unit, the setpoint its tap
         island_load = _upstream_island_load(net, bid)
         u, v_sec, reason = _upstream_resolve_unit(e, v_lv, island_load)
         reason === nothing || (reject(sid, reason); continue)

@@ -64,6 +64,7 @@ _salb_feeder() = parse_bmopf(joinpath(@__DIR__, "data", "case_development", "fee
         for (v, n) in ((1000.0, 0), (999.0, 1))
             hv = deepcopy(net)
             hv["voltage_source"]["grid"]["v_magnitude"] = fill(v, 3)
+            hv["bus"]["source"]["v_declared"] = v      # the nominal sets the band
             @test length(_salb_codes(hv)) == n
         end
     end

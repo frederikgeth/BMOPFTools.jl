@@ -40,6 +40,7 @@ BMOPFTools adds the bounds listed below.
 | Field | Type | Unit | Description |
 |-------|------|:----:|-------------|
 | `v_min`, `v_max` | number[] | V | Phase-to-ground magnitude bounds, one per phase terminal. BMOPFTools uses these names for the specification's `vpg_min`, `vpg_max`; a scalar value is rejected. |
+| `v_declared` | number | V | Declared nominal supply voltage, per conductor (400 V line to line is 230.94 V). On the bus of a voltage source it is the [nominal of the source](@ref source-nominal-voltage); on any bus it is the reference of the [augmented voltage bounds](../augmentation_reference.md). The model equations do not use it. |
 | `vuf_max` | number | – | Voltage unbalance factor cap $\lvert U^{2}_i\rvert/\lvert U^{1}_i\rvert$ (three-phase buses, dimensionless) |
 | `va_diff_min`, `va_diff_max` | number | rad | Intra-bus angle-difference window, applied to every phase pair |
 | `va_nom` | number[] | rad | Nominal phase angles, one per phase terminal, that center the angle window |

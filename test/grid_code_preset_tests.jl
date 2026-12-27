@@ -64,7 +64,8 @@ const AS61000_PRINTED_VOLT_ATOL = 0.5
             @test all(b -> b.kind === :source && b.grade == "B", values(grid_code_preset(id).provenance))
         end
         @test grid_code_preset("AS61000.3.100").corroboration == ["powerlogic_lv_range"]
-        @test aa.corroboration == ["sapn_inverter_settings"]
+        # For the 230 V nominal and for the settings.
+        @test aa.corroboration == ["powerlogic_lv_range", "sapn_inverter_settings"]
         # Values no source read prints are labeled assumptions, grade C.
         for id in ("AS4777.2_AUS_B", "AS4777.2_AUS_C", "AS4777.2_NZ")
             @test all(b -> b.kind === :assumption && b.grade == "C",
@@ -81,6 +82,7 @@ const AS61000_PRINTED_VOLT_ATOL = 0.5
         for id in ids
             p = grid_code_preset(id)
             r = regions[p.config_region]
+            @test r["v_nominal"] == p.v_nominal_V == 230.0
             @test r["volt_var"]["breakpoints"] == p.volt_var_breakpoints_V
             @test r["volt_var"]["q_limits"] == p.volt_var_q_limits
             @test r["volt_watt"]["breakpoints"] == p.volt_watt_breakpoints_V
