@@ -201,6 +201,11 @@ const SAF = ServiceAreaFixtures
         SAF.line!(net, "z", "y", 5); SAF.line!(net, "z", "y", 6; id="twin")
         @test SAF.roles(net)[:dead_end] == Set(["e", "y"])
         @test SAF.analysis(net)["dead_end_branches"]["line_length_m"] == 11.0
+        # A switch state that is not Boolean is refused, as in the other passes,
+        # and not read as closed.
+        net["switch"]["switch:bb-a"]["open_switch"] = "false"
+        @test_throws TypeError BMOPFTools._service_area_index(net)
+        net["switch"]["switch:bb-a"]["open_switch"] = false
         # A ring without equipment is not removed, which the docstring states.
         SAF.line!(net, "z", "w1", 1); SAF.line!(net, "w1", "w2", 1); SAF.line!(net, "w2", "z", 1)
         @test SAF.roles(net)[:pass_through] == Set(["w1", "w2"])

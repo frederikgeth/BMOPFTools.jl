@@ -102,7 +102,7 @@ function _earth_rods(net, roles)
     neutral_ends = Tuple{String,String}[]; phase_branch = Set{String}(); degree = Dict{String,Int}()
     for kind in ("line", "switch"), br in records(kind)
         br isa AbstractDict || continue
-        kind == "switch" && get(br, "open_switch", false) === true && continue
+        kind == "switch" && get(br, "open_switch", false) && continue
         a = get(br, "bus_from", nothing); b = get(br, "bus_to", nothing)
         a isa AbstractString && b isa AbstractString && a != b || continue
         if _neutral_only_branch(br, roles)
@@ -275,7 +275,7 @@ function _service_area_index(net::Dict{String,Any}; bus_voltage_map=nothing)
     linecodes = records("linecode"); code_is_zero = Dict{String,Bool}()
     for kind in ("line", "switch"), (id, br) in records(kind)
         br isa AbstractDict || continue
-        kind == "switch" && get(br, "open_switch", false) === true && continue
+        kind == "switch" && get(br, "open_switch", false) && continue
         a = at(get(br, "bus_from", nothing)); b = at(get(br, "bus_to", nothing))
         (a == 0 || b == 0 || a == b) && continue
         if _neutral_only_branch(br, roles)
