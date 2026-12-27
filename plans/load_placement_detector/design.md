@@ -58,10 +58,11 @@ these two explain more than the warning does.
 
 ### Decisions for the maintainer
 
-1. **Reference share: 6 % or 8 %?** 6 % warns on Norwood (B = 8.6 %) and gives
+1. **Reference share: decided, 6 %** (9 % for BJ), on 27 December 2026. The
+   alternative was 8 %. 6 % warns on Norwood (B = 8.6 %) and gives
    higher detection. 8 % leaves Norwood out and tolerates more real flats: with
    20 % multi-dwelling sites, false alarms are 0 % against 8 to 11 %.
-   *Recommendation: 6 %.* We chose it after seeing the corpus, so treat Norwood
+   We proposed 6 % after seeing the corpus, so treat Norwood
    as a calibration case, not as a test that the rule passed.
 2. **One finding or three?** *Recommendation: three*, as above. One combined
    finding would have to give a cause that differs between networks.
