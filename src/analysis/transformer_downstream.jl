@@ -52,7 +52,7 @@ function _transformer_downstream_index(net::Dict{String,Any}; stand_in_sources::
 
     roles = _index_roles(net)
     for kind in ("line", "switch"), (_, br) in get(net, kind, Dict())
-        kind == "switch" && get(br, "open_switch", false) === true && continue
+        kind == "switch" && get(br, "open_switch", false) && continue
         _neutral_only_branch(br, roles) && continue
         f = get(br, "bus_from", nothing); t = get(br, "bus_to", nothing)
         (f isa AbstractString && t isa AbstractString) && join!(bus!(f), bus!(t))
