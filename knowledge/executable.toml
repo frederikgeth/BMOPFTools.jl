@@ -204,7 +204,7 @@
 # transformer from the reference-unit library or nameplate parameters (calibrated,
 # fixed or free tap; transformer star-point grounding of the old bus's neutral) and
 # optionally a SourceImpedanceEdit Thevenin branch. I.SCENARIO.SUPPLY_TAP_CALIBRATED,
-# W.SCENARIO.SUPPLY_UNIT_UNDERSIZED and its exclusion reasons are defined in
+# I.SCENARIO.SUPPLY_SOURCE_UNBALANCED, W.SCENARIO.SUPPLY_UNIT_UNDERSIZED and its exclusion reasons are defined in
 # docs/src/findings.md. A study assumption: no PSK claim, contract or JSON adapter.
 # analyze raises I.PROV.SOURCE_AT_LV_BUSBAR (defined in docs/src/findings.md) for a
 # three-phase voltage source pinned on an LV bus that supplies loads with no Thevenin
