@@ -1147,7 +1147,7 @@ function _check_load_nominal_voltage!(findings, voltages, id, l, vnom_lo, vnom_h
     expected, reason = _load_coil_voltages(voltages(), l)
     expected === nothing && return reason
     length(values) in (1, length(expected)) || return ""     # reported as an arity error
-    coils, _ = _load_coils(voltages(), l)
+    coils, _ = _load_coils(voltages().context, l)
     for (k, v_expected) in enumerate(expected)
         vk = Float64(length(values) == 1 ? values[1] : values[k])
         ratio = vk / v_expected

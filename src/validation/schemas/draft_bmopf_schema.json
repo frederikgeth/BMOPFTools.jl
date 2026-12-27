@@ -140,6 +140,11 @@
                         },
                         "description": "Maximum phase-phase voltage magnitude [V]"
                     },
+                    "v_declared": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "description": "Declared nominal supply voltage of the bus, per conductor (phase-to-neutral; phase-to-ground on a bus without a neutral) [V]. A property of the system, not an operating point or a bound: on the bus of a voltage source it is the nominal of which v_magnitude is the set-point. Package extension"
+                    },
                     "vpos_min": {
                         "$ref": "#/$defs/nonnegative_number",
                         "description": "Minimum positive-sequence voltage magnitude [V] (three-phase buses)"

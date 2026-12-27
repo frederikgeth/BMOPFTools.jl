@@ -13,7 +13,9 @@ const VOLTAGE_LEVEL_KVBASE_RTOL = 5e-3
                  data("pf_comparison", "pf_3wdg_unequal_kva.dss"), data("pf_comparison", "pf_dy_xfmr.dss"),
                  data("pf_comparison", "pf_yd_xfmr.dss"), data("SWER", "Master.dss"),
                  data("transformer_neutral_grounding", "single_phase_nwinding_rneut.dss"),
-                 data("transformer_neutral_grounding", "three_winding_rneut.dss"))
+                 data("transformer_neutral_grounding", "three_winding_rneut.dss"),
+                 # A source held at 1.02 pu of basekv.
+                 data("scenario_edits", "pf_3ph_line_upstream.dss"))
         levels = voltage_level_analysis(from_dss(path), Finding[])
         OpenDSSDirect.dss("Clear")
         OpenDSSDirect.dss("Redirect \"$path\"")

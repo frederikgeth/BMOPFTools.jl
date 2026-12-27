@@ -177,8 +177,8 @@ differ from the transformer rated voltage in the network model (e.g. a 240 V
 transformer in a grid declared at 230 V per EN 50160). The declared voltage
 is resolved per bus in priority order:
 
-1. `bus["v_declared"]`: an explicit field set at import time (e.g. authored in
-   the BMOPF JSON)
+1. `bus["v_declared"]`: an explicit field, authored in the BMOPF JSON or written
+   by `from_dss` on the bus of a voltage source
 2. the optional voltage-snap pass (pass 0), which writes `v_declared` by snapping
    `v_nom` to a standard level; never overrides an explicit value
 3. `AugmentationRecipe` fields `v_declared_lv` / `v_declared_mv` /
@@ -186,7 +186,9 @@ is resolved per bus in priority order:
    Europe/Australia); `v_declared_lv_tol` limits the low-voltage one to buses
    whose nominal is within that fraction of it
 4. `v_nom` from `voltage_level_analysis`: the last resort when none of
-   the above is set
+   the above is set. It starts from the
+   [nominal voltage of the source](@ref source-nominal-voltage), so the bounds do
+   not move with the set-point
 
 #### [Solver regularization bounds (`v_min` / `v_max`)](@id Solver-regularisation-bounds-(v_min-/-v_max))
 
