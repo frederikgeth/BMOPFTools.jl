@@ -2,6 +2,10 @@
 docs/build/
 # Generated at build time by docs/make.jl from knowledge/validation_matrix.toml.
 docs/src/verification/evidence_records.md
+docs/src/verification/evidence_network.md
+docs/src/verification/evidence_transformers.md
+docs/src/verification/evidence_generation.md
+docs/src/verification/evidence_analyses.md
 docs/dev/
 
 # Stray local build and coverage scratch directories.

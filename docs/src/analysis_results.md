@@ -139,7 +139,7 @@ clock zero. Use `transformer_phase_relation` for a directed winding pair or pass
 | `n_neutral_only_branches`, `neutral_only_cycle_rank` | Int | Neutral-only branches, and the cycles they alone close |
 | `degree_min`, `degree_max`, `degree_mean`, `degree_median` | Number | Bus degree statistics |
 | `degree_1_buses`, `degree_2_buses`, `n_degree_1`, `n_degree_2` | Vector, Int | End buses and pass-through buses |
-| `dangling_buses` | Vector | Degree-1 buses with no load, generator, shunt, capacitor, IBR, source or transformer-bank leg (`W.CONN.DANGLING`) |
+| `dangling_buses` | Vector | Degree-1 buses with no load, generator, shunt, capacitor, IBR, source or transformer-bank leg, separate earth rods excepted (`W.CONN.DANGLING`) |
 | `dangling_earthed_buses` | Vector | Line ends that hold nothing but a neutral earth (`W.CONN.DANGLING_EARTHED`) |
 | `open_switch_isolated_buses` | Vector | Open-switch endpoints with no closed path to a source |
 | `source_buses` | Vector | Conditional on a voltage source: buses that hold one |
@@ -400,7 +400,9 @@ one transformer in all that follows, when each unit serves its own secondary
 conductors; with a parallel unit in it, every unit stands alone. Units that share
 their supply and secondary buses are one bank even when each feeds a circuit of its
 own, so an idle unit then reports the customers of the others. A unit with a `bank`
-can still be `undetermined`, as when a line or a jumper around it is a second path. Each side has `side`, `bus`, the `area` it is in,
+can still be `undetermined`, as when a line or a jumper around it is a second path.
+Single-phase regulators between the same two buses are a bank here, although
+`results[:connectivity]["transformer_bank_groups"]` lists transformers only. Each side has `side`, `bus`, the `area` it is in,
 `reaches` (which of `load`, `generator`, `ibr` and `voltage_source` are in that
 area, and `transformer` when another unit is connected to it),
 `shares_area_with_other_side`, and `downstream`.

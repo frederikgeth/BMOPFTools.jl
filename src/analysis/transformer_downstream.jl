@@ -18,12 +18,14 @@
 # once.
 
 """
-    _transformer_downstream_index(net; stand_in_sources=true, banks=Dict()) -> NamedTuple
+    _transformer_downstream_index(net; stand_in_sources=true, banks=Dict(), bus_neutrals=false) -> NamedTuple
 
 Depth-first search tree over buses and transformers, built once per analysis
 run and queried by [`_transformer_downstream`](@ref). Buses are joined by lines
 and closed switches; a neutral-only branch (see `_neutral_only_branch`), such
-as a neutral bond beside a transformer, delivers no load and does not join.
+as a neutral bond beside a transformer, delivers no load and does not join. With
+`bus_neutrals=true` the neutral that a bus names itself counts as well
+(`_bus_neutral_only_branch`), as in the service areas.
 
 Sources are the voltage sources. A connected component without one, such as an
 islanded microgrid, takes its supplying units instead (see
@@ -43,17 +45,19 @@ the kinds of its sources. Time and memory are linear in the number of
 buses, branches, windings and connected devices.
 """
 function _transformer_downstream_index(net::Dict{String,Any}; stand_in_sources::Bool=true,
-                                        banks=Dict{Tuple{String,String},Tuple{String,String}}())
+                                        banks=Dict{Tuple{String,String},Tuple{String,String}}(),
+                                        bus_neutrals::Bool=false)
     node_of = Dict{String,Int}()
     adj = Vector{Int}[]
     new_node!() = (push!(adj, Int[]); length(adj))
     bus!(b) = get!(new_node!, node_of, String(b))
     join!(a, b) = (push!(adj[a], b); push!(adj[b], a))
 
-    roles = _index_roles(net)
+    roles = _index_roles(net); buses = get(net, "bus", Dict())
+    neutral_only(br) = bus_neutrals ? _bus_neutral_only_branch(br, roles, buses) : _neutral_only_branch(br, roles)
     for kind in ("line", "switch"), (_, br) in get(net, kind, Dict())
         kind == "switch" && get(br, "open_switch", false) && continue
-        _neutral_only_branch(br, roles) && continue
+        neutral_only(br) && continue
         f = get(br, "bus_from", nothing); t = get(br, "bus_to", nothing)
         (f isa AbstractString && t isa AbstractString) && join!(bus!(f), bus!(t))
     end
@@ -198,9 +202,10 @@ _transformer_downstream(net::Dict{String,Any}, subtype::AbstractString, id::Abst
     _transformer_downstream(_memoized(() -> _transformer_downstream_index(net),
                                       :transformer_downstream, net), subtype, id)
 
-# The index in which a bank of single-phase units is one transformer.
+# The index of the service areas: a bank of single-phase units is one transformer,
+# and the neutral that a bus names itself is honored.
 _transformer_bank_downstream_index(net::Dict{String,Any}) =
-    _memoized(() -> _transformer_downstream_index(net; banks=_transformer_bank_units(net)),
+    _memoized(() -> _transformer_downstream_index(net; banks=_transformer_bank_units(net), bus_neutrals=true),
               :transformer_bank_downstream, net)
 
 function _transformer_downstream(ix::NamedTuple, subtype::AbstractString, id::AbstractString)

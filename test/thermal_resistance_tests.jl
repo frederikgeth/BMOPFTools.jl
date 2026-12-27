@@ -80,9 +80,11 @@ _tr_reason(m) = only(_tr_unresolved(m)).detail["by_linecode"]["lc"]["reason"]
                            (_TR_RHO_AL, "aluminum_section_mm2")), mm2 in (50, 95, 150, 240)
             r = _tr_resistance(rho, mm2)
             # The neutral differs, so the classification is "distinct".
-            net = _tr_line(r; f, model, mm2, r_n=1.3r)
+            r_n = 1.3r
+            net = _tr_line(r; f, model, mm2, r_n)
             # What the same conductor gets from a matrix with no common return.
-            bare, _ = augment_case(_tr_net([r 0 0; 0 r 0; 0 0 r]); recipe=_tr_recipe(:low))
+            bare, _ = augment_case(_tr_net([r 0 0 0; 0 r 0 0; 0 0 r 0; 0 0 0 r_n]);
+                                   recipe=_tr_recipe(:low))
             for (case, basis) in ((net, "recorded_earth_return"),
                                   (_tr_strip!(deepcopy(net); frequency=f), "earth_return"),
                                   (_tr_strip!(deepcopy(net)), "earth_return"))
@@ -90,11 +92,90 @@ _tr_reason(m) = only(_tr_unresolved(m)).detail["by_linecode"]["lc"]["reason"]
                 est = _tr_estimate(out)
                 @test est["resistance_basis"] == basis
                 @test est[key] == mm2
-                @test out["linecode"]["lc"]["i_max"] ==
-                      fill(bare["linecode"]["lc"]["i_max"][1], 4)
+                @test out["linecode"]["lc"]["i_max"] == bare["linecode"]["lc"]["i_max"]
+                @test allequal(out["linecode"]["lc"]["i_max"][1:3])
                 @test isempty(_tr_unresolved(m))
             end
         end
+    end
+
+    @testset "reduced neutral section, $f Hz, $model" for f in (50.0, 60.0),
+            model in ("modified_carson", "full_carson", "deri")
+        # Sections as built; ampacities of their rows, 240, 50 and 185 mm².
+        r = _tr_resistance(_TR_RHO_CU, 240)
+        r_n = _tr_resistance(_TR_RHO_CU, 50)
+        net = _tr_line(r; f, model, mm2=240.0, r_n)
+        for case in (net, _tr_strip!(deepcopy(net); frequency=f), _tr_strip!(deepcopy(net)))
+            out, m = augment_case(case; recipe=_tr_recipe())
+            est = _tr_estimate(out)
+            @test out["linecode"]["lc"]["i_max"] == [541.0, 541.0, 541.0, 170.0]
+            @test est["copper_sections_mm2"] == [240, 240, 240, 50]
+            @test isempty(est["conductors_limited_to_first_rating"])
+            @test !est["equal_conductor_ratings_assumed"]
+            @test est["conductor_rating_confidence"] == "heuristic"
+            entry = only(filter(x -> x.component_id == "lc" && x.field == "i_max", m.entries))
+            @test occursin("conductor 4:", entry.note) && occursin("50 mm² copper", entry.note)
+        end
+        over, _ = augment_case(net; recipe=_tr_recipe(; conductor_type=:overhead))
+        @test over["linecode"]["lc"]["i_max"] == [600.0, 600.0, 600.0, 200.0]
+        hint, _ = augment_case(net; recipe=_tr_recipe(; thermal_mode=:scale_only))
+        @test !haskey(hint["linecode"]["lc"], "i_max")
+        @test _tr_estimate(hint)["i_scale_A"] == [541.0, 541.0, 541.0, 170.0]
+    end
+
+    @testset "no conductor is rated above the first" begin
+        # The small conductor listed first: its rating for all, as before #956.
+        # The record gives the section each conductor is built with.
+        small, big = _tr_resistance.(_TR_RHO_CU, (50, 240))
+        out, m = augment_case(_tr_net([small 0 0; 0 big 0; 0 0 small]); recipe=_tr_recipe(:low))
+        @test out["linecode"]["lc"]["i_max"] == fill(170.0, 3)
+        est = _tr_estimate(out)
+        @test est["copper_sections_mm2"] == [50, 240, 50]
+        @test est["conductors_limited_to_first_rating"] == [2]
+        note = only(filter(x -> x.component_id == "lc" && x.field == "i_max", m.entries)).note
+        @test occursin("240 mm² copper", note)
+        @test occursin("limited to the rating of conductor 1", note)
+    end
+
+    @testset "which conductors count as the same one" begin
+        # The limit is 10 % of the mutual resistance, here the 50 Hz earth term
+        # of 0.0493 mΩ/m. Without a mutual resistance any difference counts.
+        r, e = _tr_resistance(_TR_RHO_CU, 240), pi^2 * 50 * 1e-7
+        for (m, basis, difference, same) in (
+                (e, "earth_return", 0.09e, true), (e, "earth_return", 0.11e, false),
+                (0.0, "no_mutual_resistance", 0.09e, false))
+            out, _ = augment_case(_tr_net([r+m m; m r+difference+m]); recipe=_tr_recipe(:low))
+            est = _tr_estimate(out)
+            @test est["resistance_basis"] == basis
+            @test allequal(est["matched_resistances_20C_ohm_per_m"]) == same
+        end
+    end
+
+    @testset "a neutral between or below the rows takes the smaller section" begin
+        r = _tr_resistance(_TR_RHO_CU, 240)
+        # 0.32 mΩ/m is 17 % below the 50 mm² row and 19 % above the 70 mm² row;
+        # 6 mΩ/m lies above the 4 mm² row.
+        for (r_n, underground, overhead) in ((0.32e-3, 170.0, 200.0), (6e-3, 34.0, 70.0))
+            net = _tr_net([r 0; 0 r_n])
+            for (type, amps, first) in ((:underground, underground, 541.0),
+                                        (:overhead, overhead, 600.0))
+                out, _ = augment_case(net; recipe=_tr_recipe(:low; conductor_type=type))
+                @test out["linecode"]["lc"]["i_max"] == [first, amps]
+            end
+        end
+    end
+
+    @testset "conductors the matrix does not separate" begin
+        # Four equal rows of a sequence-derived matrix, whatever the neutral is.
+        r1, r0 = 0.30e-3, 0.95e-3
+        s, m0 = (r0 + 2r1) / 3, (r0 - r1) / 3
+        out, m = augment_case(_tr_net([i == j ? s : m0 for i in 1:4, j in 1:4]);
+                              recipe=_tr_recipe(:low))
+        est = _tr_estimate(out)
+        @test allequal(out["linecode"]["lc"]["i_max"])
+        @test est["equal_conductor_ratings_assumed"]
+        @test est["conductor_rating_confidence"] == "low"
+        @test any(x -> occursin("low confidence for conductors 2 to 4", x.note), m.entries)
     end
 
     @testset "recovered resistance is the conductor's" begin

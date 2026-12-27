@@ -6,7 +6,7 @@
   separates from the supply. A shunt that only earths a neutral does not count as
   equipment. Where a transformer has no downstream side, as with a closed tie
   between two secondaries, the result says so and gives the reason. The pass raises
-  no Finding. A bank of single-phase units counts as one transformer. Where a case
+  no Finding. A bank of single-phase units or regulators counts as one transformer. Where a case
   does not say which terminal is the neutral, a shunt that may be an earth counts
   as equipment; `undetermined_shunt_buses` in the result lists the buses.
   `results[:assessment]` gets the generic row of a pass without a coverage

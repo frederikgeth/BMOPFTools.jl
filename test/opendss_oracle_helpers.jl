@@ -1292,7 +1292,8 @@ const _PV_VRATED = 240.0
 #     phase-to-perfectly-grounded-neutral, matching the BMOPF grounded "n"
 #     terminal. (An explicit, separately-grounded neutral node instead shorts the
 #     return around the line, zeroing the line drop.)
-function _ods_pv_droop(; vsrc, kVA, Pmpp, load_kw, load_kvar, mode::Symbol)
+function _ods_pv_droop(; vsrc, kVA, Pmpp, load_kw, load_kvar, mode::Symbol,
+                       kvar_max=kVA, kvar_max_abs=kVA)
     vvx = join(vcat(0.5, _AUSA_VV_X ./ _PV_VRATED, 2.0), ",")
     vvy = "0.44,0.44,0,0,-0.60,-0.60"
     vwx = join(vcat(0.5, _AUSA_VW_X ./ _PV_VRATED, 2.0), ",")
@@ -1305,7 +1306,7 @@ function _ods_pv_droop(; vsrc, kVA, Pmpp, load_kw, load_kvar, mode::Symbol)
         "New Load.ld bus1=lb.1 phases=1 kv=0.240 kW=$load_kw kvar=$load_kvar model=1 Vminpu=0.1 Vmaxpu=2.0",
         "New PVSystem.pv phases=1 conn=wye bus1=lb.1 kv=0.240 kVA=$kVA Pmpp=$Pmpp irradiance=1.0 " *
             "pf=1 %cutin=0 %cutout=0 VarFollowInverter=yes WattPriority=No " *
-            "kvarMax=$kVA kvarMaxAbs=$kVA Vminpu=0.1 Vmaxpu=2.0",
+            "kvarMax=$kvar_max kvarMaxAbs=$kvar_max_abs Vminpu=0.1 Vmaxpu=2.0",
         "New XYcurve.vv npts=6 Xarray=[$vvx] Yarray=[$vvy]",
         "New XYcurve.vw npts=4 Xarray=[$vwx] Yarray=[$vwy]"]
     ic = mode === :vv ?

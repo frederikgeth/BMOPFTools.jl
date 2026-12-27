@@ -171,7 +171,8 @@ end
     BMOPFTools._apply_thermal!(net, entries, AugmentationRecipe(apply_thermal=true), Dict("lc"=>"distinct"))
     @test only(entries).confidence == :heuristic
     provenance = net["meta"]["provenance"]["thermal_estimates"]["lc"]
-    @test provenance["equal_conductor_ratings_assumed"]
+    # The matrix shows both conductors, so equal ratings are not assumed.
+    @test !provenance["equal_conductor_ratings_assumed"]
     @test !provenance["material_and_installation_verified"]
     mktempdir() do dir
         path = joinpath(dir, "case.json")
