@@ -7,11 +7,12 @@ const REPOSITORY_ROOT = normpath(joinpath(@__DIR__, ".."))
 # workstation type on CI.
 ENV["GKSwstype"] = "100"
 
-# The evidence-records page is generated from knowledge/validation_matrix.toml
-# (not committed): each record needs a heading with its own anchor, which an
-# `@eval` block cannot produce.
+# The evidence records and the component pages are generated from
+# knowledge/validation_matrix.toml (not committed): each record and component
+# needs a heading with its own anchor, which an `@eval` block cannot produce.
 include(joinpath(@__DIR__, "evidence_records.jl"))
 write_evidence_records(REPOSITORY_ROOT, joinpath(@__DIR__, "src", "verification", "evidence_records.md"))
+write_evidence_components(REPOSITORY_ROOT, joinpath(@__DIR__, "src", "verification"))
 
 makedocs(
     sitename = "BMOPFTools.jl",
@@ -25,11 +26,12 @@ makedocs(
         # figures.css gives content figures a white backing on the dark theme.
         assets     = ["assets/favicon.ico", "assets/figures.css"],
         # Exhaustive reference pages whose size is the point: findings.md is the
-        # full finding catalog, api.md the full docstring index, and
+        # full finding catalog, api.md the full docstring index,
         # augmentation_reference.md every fix/augment pass with the docstrings
-        # of its functions. Splitting them would scatter the reference people
-        # search.
-        size_threshold_ignore = ["findings.md", "api.md", "augmentation_reference.md"],
+        # of its functions, and config_reference.md every configuration key
+        # (generated). Splitting them would scatter the reference people search.
+        size_threshold_ignore = ["findings.md", "api.md", "augmentation_reference.md",
+                                 "config_reference.md"],
     ),
     pages = [
         "Home" => "index.md",
@@ -236,6 +238,9 @@ makedocs(
         # landing page keeps the published URL /validation/ and its anchors.
         "Verification methods & evidence" => [
             "Overview & evidence matrix" => "validation.md",
+            "Evidence by component" => [
+                page.title => "verification/$(page.file).md" for page in EVIDENCE_COMPONENT_PAGES
+            ],
             "Evidence records" => "verification/evidence_records.md",
             "Verification design" => "verification/design.md",
             "Circuit equations & external comparisons" => "verification/circuit_equations.md",
