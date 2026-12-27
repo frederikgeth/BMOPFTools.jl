@@ -850,6 +850,16 @@
       "knowledge_ids": []
     },
     {
+      "code": "I.DOM.XFMR_FREE_TAP_NO_CUSTOMERS",
+      "severity": "INFO",
+      "namespace": "DOM",
+      "catalogue_section": "DOM",
+      "section_title": "domain plausibility",
+      "meaning": "A transformer or regulator has a tap that the OPF is free to choose, but no load, generator or IBR is downstream, also not beyond further transformers. The tap then has little or no effect on the objective: only the no-load losses and charging currents downstream depend on it. The solver can return any value in the range, two solutions can differ in it and in the voltages downstream without meaning, and an interior-point solve carries variables that nothing determines. `detail` gives the range, the stored tap, the downstream sides and buses, and `n_downstream_shunts`, the shunts there that are not neutral earths and that do draw power. Not raised when the downstream side cannot be told, as when the secondary is tied to another supply through a closed switch or a second transformer; the units of a bank of single-phase transformers are parallel paths to each other and are not named for the same reason. Not raised when a capacitor is downstream, since the tap then sets its reactive power. To hold such taps, use the opt-in pass 12 of [`fix_case`](@ref).",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
       "code": "W.DOM.XFMR_RATIO_OOB",
       "severity": "WARNING",
       "namespace": "DOM",

@@ -116,8 +116,13 @@ stored tap is not changed.
   supply far from nominal can still leave the solved voltage outside the limits.
 - **No-load losses.** The voltage behind the unit sets what core shunts, line
   charging and neutral earths draw. The free tap would choose the voltage that
-  costs least, so holding it can raise the optimum. The change is at most the
-  no-load draw itself. MEASURED
+  costs least, so holding it can raise the optimum. For
+  a conductance ``G`` at the secondary the increase is
+  ``G V^2 (1 - 1/\tau_{\max}^2)`` when the declared tap is 1. In the package
+  test, a 115 W core loss behind a unit with a range of 0.9 to 1.1 beside a 10 kW
+  load raises the optimum by 20 W, or 0.2 %. Without such a shunt the optimum
+  does not change. A neutral earth on the empty side carries no current while
+  the voltages are balanced, and does not hold a unit back.
 
 !!! note "Why exact zero, not a small ε (passes 4 and 10)"
     Both passes replace a near-zero impedance with an *exact* zero handled

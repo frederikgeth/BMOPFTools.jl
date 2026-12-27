@@ -524,6 +524,7 @@ reason = "default of docs/src/spec/regulator.md"
 "ext/BMOPFOpfExt/transformer.jl" = 1
 "ext/BMOPFOpfExt/variables.jl" = 1
 "src/BMOPFTools.jl" = 4
+"src/analysis/unloaded_taps.jl" = 1
 "src/io/transformer_leakage.jl" = 1
 
 [[default]]
