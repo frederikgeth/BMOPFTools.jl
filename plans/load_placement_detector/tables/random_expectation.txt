@@ -1,0 +1,6 @@
+SAPN__norwood :aggregate => [64.0, 5660.0, 5660.0, 73.0, 5660.0, 0.0] areas,ends,empty,customers,random-empty,on ends
+SAPN__norwood :assessed => [207.0, 5068.0, 572.0, 11302.0, 1035.8887706341607, 9256.0] areas,ends,empty,customers,random-empty,on ends
+SAPN__norwood :no_service_ends => [1.0, 0.0, 0.0, 18.0, 0.0, 0.0] areas,ends,empty,customers,random-empty,on ends
+SAPN__norwood :no_load => [16.0, 15.0, 15.0, 0.0, 15.0, 0.0] areas,ends,empty,customers,random-empty,on ends
+SAPN__golden-grove :aggregate => [134.0, 440.0, 439.0, 145.0, 439.0788903493437, 1.0] areas,ends,empty,customers,random-empty,on ends
+SAPN__golden-grove :assessed => [487.0, 9646.0, 3740.0, 13009.0, 3849.7121084967844, 9275.0] areas,ends,empty,customers,random-empty,on ends

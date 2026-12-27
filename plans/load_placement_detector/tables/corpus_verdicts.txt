@@ -1,0 +1,32 @@
+case,load_buses,B,BJ,SS,verdict
+SAPN__golden-grove,8781,0.229,0.339,0.371,warning
+SAPN__norwood,5334,0.086,0.098,0.394,warning
+PROXY__ascot-park,123,0.065,0.081,0.358,above reference, below 1% level
+PROXY__elizabeth-downs,6889,0.215,0.303,0.375,warning
+PROXY__happy-valley,5908,0.214,0.281,0.357,warning
+PROXY__ingle-farm,5459,0.114,0.13,0.271,warning
+PROXY__morphett-vale-east,6144,0.225,0.285,0.405,warning
+PROXY__salisbury,5689,0.176,0.217,0.375,warning
+PROXY__seacombe,3850,0.14,0.178,0.357,warning
+PROXY__woodforde,3813,0.106,0.13,0.406,warning
+EV30__golden_grove,8781,0.227,0.338,0.365,warning
+EV30__norwood,5334,0.086,0.097,0.38,warning
+
+family,verdict,cases
+CSIRO,indeterminate,25
+CSIRO,none,9
+DSUITE,indeterminate,3
+DSUITE,none,3
+ENWL,indeterminate,106
+ENWL,none,22
+EV30,none,3
+EV30,warning,2
+FR,indeterminate,12
+FR,none,136
+PROXY,above reference, below 1% level,1
+PROXY,warning,7
+REPO,indeterminate,76
+SAPN,indeterminate,15
+SAPN,none,3
+SAPN,warning,2
+TX,none,7

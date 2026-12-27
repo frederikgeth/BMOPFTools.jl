@@ -1,0 +1,77 @@
+case,shared_buses,one_phase_set,three_or_more_loads,all_phases_used,equal_size,bus_kW_stacked,bus_kW_single,load_kW_stacked,load_kW_single,kVA_per_customer_q10,q50,q90,customers_per_area_q50,q90,largest_area
+CSIRO__MVLVmeshed,0,0.0,0,0.0,0.0,NaN,1.0,NaN,1.0,4.12,50.0,500.0,11.0,121.4,151
+DSUITE__DSuite_SPM_Suburban,23,0.0,23,1.0,1.0,0.0,1.0,0.0,1.0,4.11,4.4,4.7,533.0,860.2,942
+EV30__golden_grove,3260,0.29,464,0.37,1.0,2.23,1.11,1.11,1.11,6.51,11.67,157.5,27.0,48.4,84
+EV30__norwood,2104,0.19,1091,0.49,0.78,1.11,0.55,0.55,0.55,2.37,8.08,105.0,38.0,133.0,265
+PROXY__ascot-park,44,1.0,29,1.0,1.0,1.93,0.32,0.87,0.32,1.96,56.5,104.5,4.5,53.2,151
+PROXY__elizabeth-downs,2586,1.0,375,1.0,1.0,2.93,1.43,1.34,1.43,6.3,26.25,315.0,12.0,50.0,629
+PROXY__happy-valley,2108,1.0,362,1.0,0.85,2.56,1.28,1.28,1.28,5.83,21.0,157.5,15.0,54.0,146
+PROXY__ingle-farm,1478,1.0,523,1.0,0.85,2.45,1.22,1.22,1.22,3.5,12.6,105.0,25.0,89.4,155
+PROXY__morphett-vale-east,2487,1.0,432,1.0,0.87,2.16,1.08,1.08,1.08,5.73,11.25,63.0,28.0,55.0,144
+PROXY__salisbury,2136,1.0,672,1.0,0.83,2.86,1.43,1.43,1.43,5.43,17.5,105.0,18.0,57.0,126
+PROXY__seacombe,1374,1.0,453,1.0,0.83,2.47,1.24,1.24,1.24,2.69,9.84,157.5,32.0,115.2,217
+PROXY__woodforde,1550,1.0,706,1.0,0.8,2.13,1.07,1.07,1.07,2.69,15.0,78.75,19.0,117.2,199
+SAPN__golden-grove,3260,1.0,464,1.0,1.0,3.06,1.53,1.53,1.53,6.43,11.25,157.5,28.0,49.0,84
+SAPN__norwood,2104,1.0,1091,1.0,0.78,2.32,1.16,1.16,1.16,2.37,7.88,105.0,38.0,133.0,267
+TX__p1uhs0_1247,7234,0.0,262,0.0,0.97,6.82,50.06,3.41,50.06,75.0,75.0,300.0,1.0,1.0,3
+
+family,areas,no_load,aggregate,every_bus,no_service_ends,customer
+EV30,2067,16,207,1108,1,735
+CSIRO,98,8,4,0,0,86
+DSUITE,8,0,0,0,0,8
+ENWL,128,0,1,0,0,127
+FR,5500,0,0,4891,0,609
+PROXY,2857,194,623,219,6,1815
+SAPN,3815,16,1955,1108,1,735
+TX,10488,4964,0,0,0,5524
+REPO,88,16,31,15,2,24
+
+other than customer or no_load outside the SAPN models (French every_bus areas not listed):
+CSIRO__LV27_23bus: 1 aggregate of 1
+CSIRO__LV4_36bus: 1 aggregate of 1
+CSIRO__MVLVmeshed: 1 aggregate of 33
+CSIRO__MV_LV_combined: 1 aggregate of 33
+ENWL__network_17_Feeder_2: 1 aggregate of 1
+REPO__D1_va_diff: 1 every_bus of 1
+REPO__F_vn_max: 1 every_bus of 1
+REPO__G1_vpn_max: 1 every_bus of 1
+REPO__G2_vpn_min: 1 every_bus of 1
+REPO__H1_vpp_max: 1 every_bus of 1
+REPO__H2_vpp_min: 1 every_bus of 1
+REPO__S1_vpos_max: 1 every_bus of 1
+REPO__S2_vneg_max: 1 every_bus of 1
+REPO__S3_vzero_max: 1 every_bus of 1
+REPO__SWER: 2 aggregate of 2
+REPO__W1_imax_shunt: 1 every_bus of 1
+REPO__X1_srating: 1 no_service_ends of 2
+REPO__au_men_four_wire: 1 every_bus of 1
+REPO__dy_rneut_zero: 1 aggregate of 1
+REPO__eu_tn_four_wire: 1 every_bus of 1
+REPO__feeder: 1 every_bus of 1
+REPO__jp_three_wire_v_connection: 2 aggregate of 2
+REPO__line_ratings: 1 aggregate of 1
+REPO__na_high_leg_open_delta: 1 aggregate of 1
+REPO__na_mgn_split_phase: 1 aggregate of 1
+REPO__pf_1ph_xfmr: 1 aggregate of 1
+REPO__pf_3wdg_unequal_kva: 1 aggregate of 1
+REPO__pf_4w_two_section: 1 every_bus of 1
+REPO__pf_center_tap_240: 1 aggregate of 1
+REPO__pf_center_tap_balanced_heavy: 1 aggregate of 1
+REPO__pf_center_tap_loaded: 1 aggregate of 1
+REPO__pf_center_tap_oneleg_extreme: 1 aggregate of 1
+REPO__pf_center_tap_singleleg_pn: 1 aggregate of 1
+REPO__pf_center_tap_xfmr: 1 aggregate of 1
+REPO__pf_combined_3ph_split: 2 aggregate of 2
+REPO__pf_dy_xfmr: 1 aggregate of 1
+REPO__pf_dy_xfmr_rneut: 1 aggregate of 1
+REPO__pf_dy_xfmr_tap: 1 aggregate of 1
+REPO__pf_mesh_unequal_ratio: 1 aggregate of 1
+REPO__pf_yd_xfmr: 1 aggregate of 1
+REPO__powerio_v08_bmopf: 1 aggregate of 1
+REPO__single_phase_nwinding_rneut: 2 aggregate of 2
+REPO__synthetic_feeder: 1 aggregate of 1
+REPO__three_winding_rneut: 2 aggregate of 2
+REPO__two_boundary_chain: 1 every_bus of 1
+REPO__wye_delta: 1 no_service_ends of 2
+REPO__wye_wye_delta: 1 aggregate of 1
+REPO__wye_wye_wye: 1 aggregate of 1

@@ -1,0 +1,56 @@
+SAPN__golden-grove
+as given                           buses  25658  ends  9646 empty  3740 customers 13008 load buses  8781  B 2013 0.2292  BJ 2975 0.3388  r3s 69.0 m
+ids shuffled, lines reversed       buses  25658  ends  9646 empty  3740 customers 13008 load buses  8781  B 2013 0.2292  BJ 2975 0.3388  r3s 69.0 m
+every line cut into 3              buses  76926  ends  9624 empty  3723 customers 13008 load buses  8781  B 2011 0.2290  BJ 2970 0.3382  r3s 69.0 m
+30% of buses split, closed switch  buses  33434  ends  9646 empty  3740 customers 13008 load buses  8781  B 2013 0.2292  BJ 2975 0.3388  r3s 69.0 m
+30% of buses split, 0.3 m tie      buses  33365  ends  9666 empty  3760 customers 13008 load buses  8781  B 2032 0.2314  BJ 3010 0.3428  r3s 70.3 m
+30% of buses split, 1.5 m tie      buses  33354  ends  9240 empty  4142 customers 13003 load buses  8779  B 2184 0.2488  BJ 3366 0.3834  r3s 73.8 m
+earth added at every bus           buses  25658  ends  9646 empty  3740 customers 13008 load buses  8781  B 2013 0.2292  BJ 2975 0.3388  r3s 69.0 m
+half of the lines doubled          buses  25658  ends  9646 empty  3740 customers 13008 load buses  8781  B 2013 0.2292  BJ 2975 0.3388  r3s 69.0 m
+no contraction, as given           buses  25658  ends  9619 empty  3713 customers 13008 load buses  8781  B 2004 0.2282  BJ 2968 0.3380  r3s 69.1 m
+no contraction, lines cut into 3   buses  76926  ends  8334 empty  2606 customers 13008 load buses  8749  B 1508 0.1724  BJ 2168 0.2478  r3s 74.5 m
+kron_reduce_neutrals               buses  25658  ends  9646 empty  3740 customers 13008 load buses  8781  B 2013 0.2292  BJ 2975 0.3388  r3s 69.0 m
+simplify, dangling kept            buses  23335  ends  9646 empty  3740 customers 13008 load buses  8781  B 2013 0.2292  BJ 2975 0.3388  r3s 69.0 m
+simplify, defaults                 buses  23010  ends  9646 empty  3740 customers 13008 load buses  8781  B 2013 0.2292  BJ 2975 0.3388  r3s 69.0 m
+SAPN__norwood
+as given                           buses  25456  ends  5068 empty   572 customers 11282 load buses  5334  B  461 0.0864  BJ  522 0.0979  r3s 95.9 m
+ids shuffled, lines reversed       buses  25456  ends  5068 empty   572 customers 11282 load buses  5334  B  461 0.0864  BJ  522 0.0979  r3s 95.9 m
+every line cut into 3              buses  76814  ends  5057 empty   568 customers 11273 load buses  5332  B  461 0.0865  BJ  519 0.0973  r3s 95.9 m
+30% of buses split, closed switch  buses  33154  ends  5068 empty   572 customers 11282 load buses  5334  B  461 0.0864  BJ  522 0.0979  r3s 95.9 m
+30% of buses split, 0.3 m tie      buses  33155  ends  5070 empty   574 customers 11282 load buses  5334  B  463 0.0868  BJ  524 0.0982  r3s 96.5 m
+30% of buses split, 1.5 m tie      buses  33066  ends  4463 empty   629 customers 11219 load buses  5319  B  514 0.0966  BJ  594 0.1117  r3s 99.7 m
+earth added at every bus           buses  25456  ends  5068 empty   572 customers 11282 load buses  5334  B  461 0.0864  BJ  522 0.0979  r3s 95.9 m
+half of the lines doubled          buses  25456  ends  5068 empty   572 customers 11282 load buses  5334  B  461 0.0864  BJ  522 0.0979  r3s 95.9 m
+no contraction, as given           buses  25456  ends  5092 empty   596 customers 11282 load buses  5334  B  486 0.0911  BJ  552 0.1035  r3s 95.3 m
+no contraction, lines cut into 3   buses  76814  ends  4978 empty   499 customers 11272 load buses  5312  B  419 0.0789  BJ  469 0.0883  r3s 99.9 m
+kron_reduce_neutrals               buses  25456  ends  5068 empty   572 customers 11282 load buses  5334  B  461 0.0864  BJ  522 0.0979  r3s 95.9 m
+simplify, dangling kept            buses  21312  ends  5068 empty   572 customers 11282 load buses  5334  B  461 0.0864  BJ  522 0.0979  r3s 95.9 m
+simplify, defaults                 buses  20595  ends  5068 empty   572 customers 11282 load buses  5334  B  461 0.0864  BJ  522 0.0979  r3s 95.9 m
+DSUITE__DSuite_SPD_Urban
+as given                           buses   1220  ends   255 empty    19 customers   284 load buses   282  B    0 0.0000  BJ    5 0.0177  r3s 12.1 m
+ids shuffled, lines reversed       buses   1220  ends   255 empty    19 customers   284 load buses   282  B    0 0.0000  BJ    5 0.0177  r3s 12.1 m
+every line cut into 3              buses   3656  ends   255 empty    19 customers   284 load buses   282  B    0 0.0000  BJ    5 0.0177  r3s 12.1 m
+30% of buses split, closed switch  buses   1579  ends   255 empty    19 customers   284 load buses   282  B    0 0.0000  BJ    5 0.0177  r3s 12.1 m
+30% of buses split, 0.3 m tie      buses   1571  ends   269 empty    28 customers   284 load buses   283  B    0 0.0000  BJ    8 0.0283  r3s 12.8 m
+30% of buses split, 1.5 m tie      buses   1578  ends   279 empty    58 customers   285 load buses   285  B    0 0.0000  BJ   27 0.0947  r3s 15.7 m
+earth added at every bus           buses   1220  ends   255 empty    19 customers   284 load buses   282  B    0 0.0000  BJ    5 0.0177  r3s 12.1 m
+half of the lines doubled          buses   1220  ends   255 empty    19 customers   284 load buses   282  B    0 0.0000  BJ    5 0.0177  r3s 12.1 m
+no contraction, as given           buses   1220  ends   247 empty    17 customers   284 load buses   281  B    0 0.0000  BJ    5 0.0178  r3s 12.0 m
+no contraction, lines cut into 3   buses   3656  ends   183 empty     7 customers   279 load buses   270  B    1 0.0037  BJ    4 0.0148  r3s 10.8 m
+kron_reduce_neutrals               buses   1220  ends   255 empty    19 customers   284 load buses   282  B    0 0.0000  BJ    5 0.0177  r3s 12.1 m
+simplify, dangling kept            buses   1055  ends   255 empty    19 customers   284 load buses   282  B    0 0.0000  BJ    5 0.0177  r3s 12.1 m
+simplify, defaults                 buses    652  ends   241 empty     0 customers   284 load buses   282  B    0 0.0000  BJ    0 0.0000  r3s 11.9 m
+CSIRO__MVLVmeshed
+as given                           buses   3410  ends  1523 empty   269 customers  1254 load buses  1254  B    0 0.0000  BJ    0 0.0000  r3s 72.8 m
+ids shuffled, lines reversed       buses   3410  ends  1523 empty   269 customers  1254 load buses  1254  B    0 0.0000  BJ    0 0.0000  r3s 72.8 m
+every line cut into 3              buses  10174  ends  1523 empty   269 customers  1254 load buses  1254  B    0 0.0000  BJ    0 0.0000  r3s 72.8 m
+30% of buses split, closed switch  buses   4439  ends  1523 empty   269 customers  1254 load buses  1254  B    0 0.0000  BJ    0 0.0000  r3s 72.8 m
+30% of buses split, 0.3 m tie      buses   4417  ends  1526 empty   273 customers  1253 load buses  1253  B    0 0.0000  BJ    0 0.0000  r3s 73.0 m
+30% of buses split, 1.5 m tie      buses   4492  ends  1367 empty   307 customers  1253 load buses  1253  B    0 0.0000  BJ  113 0.0902  r3s 81.7 m
+earth added at every bus           buses   3410  ends  1523 empty   269 customers  1254 load buses  1254  B    0 0.0000  BJ    0 0.0000  r3s 72.8 m
+half of the lines doubled          buses   3410  ends  1523 empty   269 customers  1254 load buses  1254  B    0 0.0000  BJ    0 0.0000  r3s 72.8 m
+no contraction, as given           buses   3410  ends  1530 empty   276 customers  1254 load buses  1254  B    0 0.0000  BJ    0 0.0000  r3s 71.8 m
+no contraction, lines cut into 3   buses  10174  ends  1544 empty   290 customers  1254 load buses  1254  B    0 0.0000  BJ    0 0.0000  r3s 64.9 m
+kron_reduce_neutrals               buses   3410  ends  1523 empty   269 customers  1254 load buses  1254  B    0 0.0000  BJ    0 0.0000  r3s 72.8 m
+simplify, dangling kept            buses   3290  ends  1524 empty   270 customers  1254 load buses  1254  B    0 0.0000  BJ    0 0.0000  r3s 72.8 m
+simplify, defaults                 buses   2520  ends  1255 empty     0 customers  1255 load buses  1255  B    0 0.0000  BJ    0 0.0000  r3s 66.3 m

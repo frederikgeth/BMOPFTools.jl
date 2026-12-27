@@ -1,0 +1,6 @@
+ENWL areas 127 customers q10/50/90/max [16.6, 46.0, 122.20000000000002] 302 load buses with 1/2/3-4/5+ (7527, 2, 0, 0) areas with >1 transformer 0
+FR areas 5500 customers q10/50/90/max [2.0, 9.0, 30.0] 202 load buses with 1/2/3-4/5+ (73162, 10, 1, 0) areas with >1 transformer 0
+CSIRO areas 86 customers q10/50/90/max [1.0, 11.0, 122.0] 151 load buses with 1/2/3-4/5+ (3761, 0, 0, 0) areas with >1 transformer 0
+DSUITE areas 8 customers q10/50/90/max [38.1, 125.0, 505.19999999999993] 942 load buses with 1/2/3-4/5+ (1815, 7, 1, 0) areas with >1 transformer 3
+SAPN svc areas 1149 customers q10/50/90/max [3.0, 17.0, 68.20000000000005] 1211 load buses with 1/2/3-4/5+ (39999, 587, 0, 0) areas with >1 transformer 0
+proxy areas 2728 customers q10/50/90/max [2.0, 22.0, 70.0] 629 load buses with 1/2/3-4/5+ (32878, 14020, 3568, 1539) areas with >1 transformer 0

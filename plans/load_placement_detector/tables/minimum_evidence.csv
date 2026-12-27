@@ -1,0 +1,57 @@
+base,unit,load_buses,min_pairs,false_alarm,detection
+campbelltown-svc,pooled,20,3,0.007,0.593
+campbelltown-svc,pooled,20,5,0.005,0.540
+campbelltown-svc,pooled,50,3,0.005,0.833
+campbelltown-svc,pooled,50,5,0.003,0.863
+campbelltown-svc,pooled,100,3,0.005,0.983
+campbelltown-svc,pooled,100,5,0.005,0.975
+campbelltown-svc,pooled,200,3,0.005,0.995
+campbelltown-svc,pooled,200,5,0.000,1.000
+campbelltown-svc,pooled,500,3,0.000,1.000
+campbelltown-svc,pooled,500,5,0.000,1.000
+campbelltown-svc,pooled,1000,3,0.000,1.000
+campbelltown-svc,pooled,1000,5,0.000,1.000
+campbelltown-svc,single area with 20 or more load buses,28,3,0.018,0.642
+campbelltown-svc,single area with 20 or more load buses,28,5,0.018,0.569
+csiro,pooled,20,3,0.075,0.777
+csiro,pooled,20,5,0.058,0.800
+csiro,pooled,50,3,0.070,0.953
+csiro,pooled,50,5,0.075,0.915
+csiro,pooled,100,3,0.055,0.983
+csiro,pooled,100,5,0.058,0.973
+csiro,pooled,200,3,0.060,1.000
+csiro,pooled,200,5,0.052,1.000
+csiro,pooled,500,3,0.062,1.000
+csiro,pooled,500,5,0.058,1.000
+csiro,pooled,1000,3,0.080,1.000
+csiro,pooled,1000,5,0.100,1.000
+csiro,single area with 20 or more load buses,11,3,0.072,0.882
+csiro,single area with 20 or more load buses,11,5,0.072,0.882
+harrow-svc,pooled,20,3,0.020,0.828
+harrow-svc,pooled,20,5,0.015,0.825
+harrow-svc,pooled,50,3,0.025,0.965
+harrow-svc,pooled,50,5,0.015,0.965
+harrow-svc,pooled,100,3,0.015,1.000
+harrow-svc,pooled,100,5,0.010,1.000
+harrow-svc,pooled,200,3,0.003,1.000
+harrow-svc,pooled,200,5,0.007,1.000
+harrow-svc,pooled,500,3,0.000,1.000
+harrow-svc,pooled,500,5,0.005,1.000
+harrow-svc,pooled,1000,3,0.000,1.000
+harrow-svc,pooled,1000,5,0.000,1.000
+harrow-svc,single area with 20 or more load buses,33,3,0.020,0.842
+harrow-svc,single area with 20 or more load buses,33,5,0.020,0.832
+texas,pooled,20,3,0.003,0.380
+texas,pooled,20,5,0.007,0.193
+texas,pooled,50,3,0.003,0.585
+texas,pooled,50,5,0.000,0.615
+texas,pooled,100,3,0.003,0.853
+texas,pooled,100,5,0.003,0.865
+texas,pooled,200,3,0.000,0.978
+texas,pooled,200,5,0.003,0.998
+texas,pooled,500,3,0.000,1.000
+texas,pooled,500,5,0.000,1.000
+texas,pooled,1000,3,0.000,1.000
+texas,pooled,1000,5,0.000,1.000
+texas,single area with 20 or more load buses,0,3,NaN,NaN
+texas,single area with 20 or more load buses,0,5,NaN,NaN

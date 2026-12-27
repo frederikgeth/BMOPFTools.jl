@@ -1,0 +1,81 @@
+group,rule,ends,loaded_ends_kept_pct,empty_ends,empty_pct
+ENWL (GB),leaf,13775,100.0,6520,47.3
+ENWL (GB),leaf+1m,12464,99.7,5228,41.9
+ENWL (GB),leaf+3m,9563,95.0,2671,27.9
+ENWL (GB),leaf+q05,9151,94.9,2266,24.8
+ENWL (GB),leaf+q10,8476,90.5,1910,22.5
+ENWL (GB),leaf+code,9532,99.7,2300,24.1
+ENWL (GB),leaf+phase,13775,100.0,6520,47.3
+ENWL (GB),leaf+q05+code,7680,94.6,817,10.6
+CSIRO LV (AU),leaf,1789,100.0,538,30.1
+CSIRO LV (AU),leaf+1m,1765,100.0,514,29.1
+CSIRO LV (AU),leaf+3m,1721,99.9,471,27.4
+CSIRO LV (AU),leaf+q05,1512,94.1,335,22.2
+CSIRO LV (AU),leaf+q10,1382,89.3,265,19.2
+CSIRO LV (AU),leaf+code,1671,100.0,420,25.1
+CSIRO LV (AU),leaf+phase,1789,100.0,538,30.1
+CSIRO LV (AU),leaf+q05+code,1467,94.1,290,19.8
+D-Suite (GB),leaf,2002,100.0,333,16.6
+D-Suite (GB),leaf+1m,1514,78.4,205,13.5
+D-Suite (GB),leaf+3m,200,7.6,73,36.5
+D-Suite (GB),leaf+q05,1860,94.8,278,14.9
+D-Suite (GB),leaf+q10,1751,89.8,252,14.4
+D-Suite (GB),leaf+code,1772,93.9,204,11.5
+D-Suite (GB),leaf+phase,2002,100.0,333,16.6
+D-Suite (GB),leaf+q05+code,1651,89.0,165,10.0
+French,leaf,31352,100.0,0,0.0
+French,leaf+1m,31209,99.5,0,0.0
+French,leaf+3m,30635,97.7,0,0.0
+French,leaf+q05,29729,94.8,0,0.0
+French,leaf+q10,28171,89.9,0,0.0
+French,leaf+code,31350,100.0,0,0.0
+French,leaf+phase,31352,100.0,0,0.0
+French,leaf+q05+code,29727,94.8,0,0.0
+Texas (NA),leaf,7534,100.0,0,0.0
+Texas (NA),leaf+1m,7534,100.0,0,0.0
+Texas (NA),leaf+3m,7483,99.3,0,0.0
+Texas (NA),leaf+q05,7157,95.0,0,0.0
+Texas (NA),leaf+q10,6780,90.0,0,0.0
+Texas (NA),leaf+code,7347,97.5,0,0.0
+Texas (NA),leaf+phase,7534,100.0,0,0.0
+Texas (NA),leaf+q05+code,7008,93.0,0,0.0
+Harrow,leaf,4091,100.0,0,0.0
+Harrow,leaf+1m,3996,97.7,0,0.0
+Harrow,leaf+3m,3801,92.9,0,0.0
+Harrow,leaf+q05,3886,95.0,0,0.0
+Harrow,leaf+q10,3682,90.0,0,0.0
+Harrow,leaf+code,4091,100.0,0,0.0
+Harrow,leaf+phase,4091,100.0,0,0.0
+Harrow,leaf+q05+code,3886,95.0,0,0.0
+Campbelltown,leaf,11429,100.0,0,0.0
+Campbelltown,leaf+1m,11279,98.7,0,0.0
+Campbelltown,leaf+3m,10032,87.8,0,0.0
+Campbelltown,leaf+q05,10857,95.0,0,0.0
+Campbelltown,leaf+q10,10286,90.0,0,0.0
+Campbelltown,leaf+code,11429,100.0,0,0.0
+Campbelltown,leaf+phase,11429,100.0,0,0.0
+Campbelltown,leaf+q05+code,10857,95.0,0,0.0
+Golden Grove,leaf,11142,100.0,5236,47.0
+Golden Grove,leaf+1m,11013,99.5,5137,46.6
+Golden Grove,leaf+3m,6603,47.5,3800,57.5
+Golden Grove,leaf+q05,10605,95.0,4995,47.1
+Golden Grove,leaf+q10,10177,90.0,4862,47.8
+Golden Grove,leaf+code,11083,99.6,5200,46.9
+Golden Grove,leaf+phase,11142,100.0,5236,47.0
+Golden Grove,leaf+q05+code,10548,94.6,4961,47.0
+Norwood,leaf,5315,100.0,819,15.4
+Norwood,leaf+1m,5218,99.6,742,14.2
+Norwood,leaf+3m,4969,96.3,639,12.9
+Norwood,leaf+q05,4848,95.0,577,11.9
+Norwood,leaf+q10,4577,90.0,531,11.6
+Norwood,leaf+code,5315,100.0,819,15.4
+Norwood,leaf+phase,5315,100.0,819,15.4
+Norwood,leaf+q05+code,4848,95.0,577,11.9
+other proxy,leaf,40719,100.0,13031,32.0
+other proxy,leaf+1m,38074,93.2,12256,32.2
+other proxy,leaf+3m,30253,72.5,10173,33.6
+other proxy,leaf+q05,38642,95.0,12343,31.9
+other proxy,leaf+q10,36753,90.0,11837,32.2
+other proxy,leaf+code,40719,100.0,13031,32.0
+other proxy,leaf+phase,40719,100.0,13031,32.0
+other proxy,leaf+q05+code,38642,95.0,12343,31.9

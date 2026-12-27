@@ -1,0 +1,9 @@
+case,class,areas,ends,empty,customers,surplus,D,R50,RJ50
+SAPN__norwood,comparable,154,5126,779,9574,4490,767,422,531
+SAPN__norwood,n>4m,59,187,38,1760,1493,38,37,37
+SAPN__norwood,no load,16,26,26,0,0,0,0,0
+SAPN__norwood,one load at busbar,59,6049,6049,59,0,0,0,0
+SAPN__golden-grove,comparable,489,10963,5076,12886,4132,3234,2141,3568
+SAPN__golden-grove,n<m/4,1,6,5,1,0,0,0,0
+SAPN__golden-grove,n>4m,4,24,5,140,106,5,2,2
+SAPN__golden-grove,one load at busbar,127,1384,1384,127,0,0,0,0

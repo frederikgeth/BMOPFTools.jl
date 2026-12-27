@@ -1,0 +1,5 @@
+EV30__campbelltown bare=4315 bare_leaf=467 bare_leaf_shunt=116 buses=28116 groups=585 load_buses=22983 loads=23568 loads_on_shared=1170 lv_leaf=11523 lv_leaf_noload=116 lv_lineleaf=11894 lv_lineleaf_noload=116 top3=[2, 2, 2]
+EV30__golden_grove bare=15750 bare_leaf=6624 bare_leaf_shunt=6453 buses=25658 groups=3266 load_buses=8917 loads=13154 loads_on_shared=7503 lv_leaf=12354 lv_leaf_noload=6453 lv_lineleaf=12665 lv_lineleaf_noload=6635 top3=[26, 16, 16]
+EV30__hackham bare=1262 bare_leaf=135 bare_leaf_shunt=0 buses=10907 groups=0 load_buses=9429 loads=9429 loads_on_shared=0 lv_leaf=5060 lv_leaf_noload=0 lv_lineleaf=5143 lv_lineleaf_noload=0 top3=[1, 1, 1]
+EV30__harrow bare=1061 bare_leaf=120 bare_leaf_shunt=0 buses=9373 groups=0 load_buses=8194 loads=8194 loads_on_shared=0 lv_leaf=4082 lv_leaf_noload=0 lv_lineleaf=4158 lv_lineleaf_noload=0 top3=[1, 1, 1]
+EV30__norwood bare=19593 bare_leaf=7270 bare_leaf_shunt=6886 buses=25456 groups=2115 load_buses=5413 loads=11393 loads_on_shared=8095 lv_leaf=11375 lv_leaf_noload=6886 lv_lineleaf=11582 lv_lineleaf_noload=6992 top3=[111, 111, 105]
