@@ -223,12 +223,24 @@ $\textcolor{blue}{J^{\text{fr}}_x}$, implied by their circles.
 `_add_autotransformer!` with the shared `_add_regulating_winding!`. Because the
 two buses share copper, the regulator does not change the per-unit voltage
 base (see [Units and scaling](../../opf.md#Units-and-scaling)). The bond
-is not registered with the ideal-loop check, so three units with three bonds
-build and solve; their individual bond currents are then not meaningful. The bond
 current is the extra from-side current index 2. The tap variable, when free, is
 $n^{\text{eff}}$ itself. The primitive admittance agrees with OpenDSS's
 `YPrim` for a two-winding transformer tapped on winding 2 (tap $a$ for type B,
 $1/a$ for type A) at taps 0.95 to 1.10.
+
+A **redundant bond** has no voltage equation, and its current is fixed at zero.
+A bond is redundant if perfect grounds and the bonds of other regulators already
+hold its two terminals at one voltage: a bond between two perfectly grounded
+terminals (as when an OpenDSS deck writes `bus=src.1.0` and `bus=reg.1.0`), and
+all but one of the parallel bonds of a bank, where the first unit in name order
+keeps the bond. Its voltage equation adds nothing and its current is
+undetermined, which makes the optimality system singular. Between two perfectly
+grounded terminals, zero is also the current of a bond with any small resistance,
+and each coil then returns to the earth of its own side, as the isolated windings
+of the OpenDSS equivalent do. The voltages, winding currents and losses do not
+depend on the choice. The rule covers the straight-through phase of an
+[open-delta regulator](open_delta_regulator.md) too. A loop that a bond closes
+with a switch or a zero-impedance line is not detected.
 
 A unit whose coil on one side has no reference terminal, as in the one-bond
 wye bank, carries no bond. Its other side's reference terminal must be a

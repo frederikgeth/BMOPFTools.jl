@@ -1,0 +1,20 @@
+! One single-phase regulator, both windings earthed, with a cable and a load.
+! See README.md. The test sets the tap and scales the load.
+Clear
+Set DefaultBaseFreq=50
+New Circuit.lone_regulator basekv=2.4 pu=1.0 angle=0 phases=1 bus1=src.1.0 model=ideal
+New Transformer.reg phases=1 windings=2 ppm_antifloat=0
+~ wdg=1 bus=src.1.0 conn=wye kv=2.4 %r=0.5 kva=500
+~ wdg=2 bus=reg.1.0 conn=wye kv=2.4 %r=0.5 kva=500 tap=1.05
+~ xhl=1.0
+! The controller marks the unit as a regulator for the import; it never moves
+! the tap (maxtapchange=0).
+New RegControl.rc transformer=reg winding=2 vreg=120 band=2 ptratio=20 maxtapchange=0
+New Linecode.cable nphases=1 r1=0.3 x1=0.1 c1=300 r0=0.3 x0=0.1 c0=300 units=km
+New Line.b bus1=reg.1 bus2=end.1 phases=1 linecode=cable length=1 units=km
+New Load.ld bus1=end.1.0 kv=2.4 kw=400 kvar=100 phases=1 model=1 Vminpu=0 Vmaxpu=2
+Set VoltageBases=[2.4]
+CalcVoltageBases
+Set Tolerance=1e-8
+Set MaxIterations=100
+Solve

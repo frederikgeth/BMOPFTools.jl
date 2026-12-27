@@ -2525,6 +2525,7 @@ function _native_device_family!(ctx::OpfContext, family::Symbol,
     elseif family == :transformer
         () -> begin
             _add_transformer_constraints!(model, net, vars, kcl_r, kcl_i;
+                                          grounded=ctx.grounded,
                                           branch_inj=ctx.branch_inj,
                                           constraint_context=ctx)
             _add_nwinding_constraints!(model, net, vars, kcl_r, kcl_i;
