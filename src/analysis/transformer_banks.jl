@@ -142,27 +142,28 @@ function _transformer_bank_groups(net; subtypes=_BANKABLE_SUBTYPES)
 end
 
 """
-    _transformer_bank_units(net) -> Dict{Tuple{String,String},Tuple{String,String}}
+    _transformer_bank_units(net) -> Dict{Tuple{String,String},Tuple{String,String,String}}
 
 The bank of each single-phase unit that shares its work with others: `(subtype,
-id)` to `(supply bus, secondary bus)`. A bank here has two or more units, each on
+id)` to `(supply bus, secondary bus, "transformer" or "regulator")`. A bank here has two or more units, each on
 its own secondary conductors. A group with a parallel unit, a unit that could not
 be read or an ambiguous reading is left out, so its units stand alone.
 
 Single-phase regulators (`single_phase_autotransformer`), one per phase between two
-buses, are a bank as well. They are grouped apart from transformers, and only here:
+buses, are a bank as well. They are grouped apart from transformers, also between
+the same two buses, and only here:
 `_transformer_bank_groups` leaves them out by default, so the branch count and the
 voltage levels do not change.
 """
 function _transformer_bank_units(net)
-    units = Dict{Tuple{String,String},Tuple{String,String}}()
-    for subtypes in (_BANKABLE_SUBTYPES, ("single_phase_autotransformer",))
+    units = Dict{Tuple{String,String},Tuple{String,String,String}}()
+    for (class, subtypes) in (("transformer", _BANKABLE_SUBTYPES), ("regulator", ("single_phase_autotransformer",)))
         banks = _transformer_bank_groups(net; subtypes)
         clear = Set((g["supply_buses"], g["bus_to"]) for g in banks.groups
                     if length(g["units"]) > 1 && isempty(g["parallel_units"]) &&
                        isempty(g["unassessed_units"]) && !g["ambiguous"])
         for (unit, (supply, bus_to)) in banks.membership
-            (supply, bus_to) in clear && (units[unit] = (first(supply), bus_to))
+            (supply, bus_to) in clear && (units[unit] = (first(supply), bus_to, class))
         end
     end
     units
