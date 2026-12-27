@@ -348,6 +348,15 @@ end
             # The current law is not blamed for a record that could not be read.
             @test !("E.SOL.KCL_RESIDUAL" in sr_codes(report))
         end
+        # The nominal voltage of the source is inferred from the loads and the
+        # set-point (#970); neither has to be readable for the profile to finish.
+        for (value, path) in ((Any["x"], ("voltage_source", "vs", "v_magnitude")),
+                              (Any[nothing], ("voltage_source", "vs", "v_magnitude")),
+                              (7, ("load", "ld", "terminal_map")))
+            report = profile_solution(_sup_case(_sup_set(:net, value, path...))...)
+            @test _sup_verdict(report) == "indeterminate"
+            @test report.results[:voltage_zones]["n_zones"] >= 1
+        end
         # What the readers do not foresee: the checks are open, with the error.
         net, result = _sup_case(_sup_set(:net, Any["x"], "bus", "load", "vuf_max"))
         report = profile_solution(net, result)

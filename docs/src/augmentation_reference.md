@@ -143,7 +143,7 @@ gets that value duplicated to the per-conductor `[phase, neutral]` form (rule
 Imported cases frequently carry LV transformers rated 240 or 250 V, so the
 derived `v_nom` is non-standard and the bounds would be referenced to it. When
 enabled, `augment_case` first snaps each bus's `v_nom` to the nearest
-standardized level (IEC 60038 / ANSI C84.1) and writes the result as
+standard level of the chosen preset and writes the result as
 `v_declared`, so the pass 1 bounds reference the standard voltage (e.g. 230 V).
 
 Configured in the TOML `config` (off by default, so behavior is unchanged unless
@@ -157,12 +157,54 @@ tolerance = 0.10        # snap only if |v_nom / std − 1| ≤ tolerance
 levels    = []          # extra phase-to-neutral volts, merged with the preset
 ```
 
+| Preset | Levels |
+|---|---|
+| `IEC_50Hz` | 230 and 400 V phase-to-neutral; 3, 3.3, 6, 6.6, 10, 11, 20, 22, 30, 33, 35, 66, 132, 220, 275 and 400 kV line-to-line |
+| `ANSI_60Hz` | 120 and 277 V phase-to-neutral; 12.47, 13.2, 24.9 and 34.5 kV line-to-line |
+
+The lists are common practice; they have not been checked against the tables of
+IEC 60038 or ANSI C84.1, and they are not complete. In particular, `ANSI_60Hz`
+lacks 12, 13.8 and 22.9 kV, which snap to 12.47, 13.2 and 24.9 kV, and 127 and
+254 V, which snap to 120 and 277 V: add the missing level through `levels`.
+
 A value outside every tolerance band is left unchanged, so genuinely
-non-standard buses (e.g. a real 277 V LV) are preserved. Levels are
+non-standard buses (e.g. a real 277 V LV with `IEC_50Hz`) are preserved. A value inside the
+band of a single level snaps to it, also when the network really is at an
+unlisted voltage: 19.05 kV line-to-line (an 11 kV phase-to-neutral source)
+becomes 20 kV. Check the `v_declared` entries of the manifest.
+
+A value that two levels could explain is not snapped. The derived nominal can
+come from a source setpoint a few percent off the nominal voltage, so a level is
+taken only when every other level is
+
+- more than 7 % away, and
+- at least twice as far as the nearest one, or outside the tolerance.
+
+A value at a level (within 0.02 %) is always that level. Levels less than 1 %
+apart, such as 230 V and a custom 230.94 V, count as one, and the nearest value
+is used. For example:
+
+| Line-to-line voltage | Result with `IEC_50Hz` |
+|---|---|
+| 10.2 kV | 10 kV |
+| 10.5 kV | not snapped: 10 or 11 kV |
+| 33 kV | 33 kV |
+| 34.65 kV (33 kV at 1.05 pu) | not snapped: 33 or 35 kV |
+
+!!! warning "33 and 35 kV"
+    The two levels are 5.7 % apart. Almost every value between 32.6 and 35.3 kV
+    is therefore left alone and reported. A larger setpoint offset still
+    misleads the snap without a Finding: a 33 kV source at 1.08 pu becomes
+    35 kV, and a 10 kV source at 1.08 pu becomes 11 kV. Declare the voltage in
+    such cases.
+
+`I.PROV.VOLTAGE_SNAP_AMBIGUOUS` in the manifest's `edit_findings` lists the
+buses left alone for this reason; set `v_declared` on them. Levels are
 phase-to-neutral (per-conductor) volts, the same basis as `v_nom`; custom
 `levels` follow the same convention (line-to-line ÷ √3). A bus that already
 carries an explicit `v_declared` is never re-snapped. Each snap is recorded in
-the manifest as a `v_declared` entry with rule `IEC60038_snap`.
+the manifest as a `v_declared` entry with rule `IEC60038_snap`; the
+rule has this name for every preset.
 
 ### Pass 1 — Voltage bounds
 
@@ -177,8 +219,8 @@ differ from the transformer rated voltage in the network model (e.g. a 240 V
 transformer in a grid declared at 230 V per EN 50160). The declared voltage
 is resolved per bus in priority order:
 
-1. `bus["v_declared"]`: an explicit field set at import time (e.g. authored in
-   the BMOPF JSON)
+1. `bus["v_declared"]`: an explicit field, authored in the BMOPF JSON or written
+   by `from_dss` on the bus of a voltage source
 2. the optional voltage-snap pass (pass 0), which writes `v_declared` by snapping
    `v_nom` to a standard level; never overrides an explicit value
 3. `AugmentationRecipe` fields `v_declared_lv` / `v_declared_mv` /
@@ -186,7 +228,9 @@ is resolved per bus in priority order:
    Europe/Australia); `v_declared_lv_tol` limits the low-voltage one to buses
    whose nominal is within that fraction of it
 4. `v_nom` from `voltage_level_analysis`: the last resort when none of
-   the above is set
+   the above is set. It starts from the
+   [nominal voltage of the source](@ref source-nominal-voltage), so the bounds do
+   not move with the set-point
 
 #### [Solver regularization bounds (`v_min` / `v_max`)](@id Solver-regularisation-bounds-(v_min-/-v_max))
 
@@ -508,6 +552,50 @@ AS/NZS 4777.2:2020 regional preset (the values and their basis are in
 [Grid-code presets](@ref grid-code-reference)). A profile without the sub-object gets none,
 and fields already present are kept, so a study can pin individual breakpoints.
 Each fill is recorded with rule `AS_NZS_4777.2:2020_<region>_<law>_default`.
+
+The breakpoints are volts, so a preset holds only on the supply it was written
+for. Each region states that supply's nominal voltage, `v_nominal`: 230 V phase
+to neutral for the four regions here. Before it installs a curve, the pass
+compares `v_nominal` with the nominal voltage that every IBR under the profile
+reads, given its terminals, topology and `voltage_reference`; an averaged law
+reads the mean over its phases. The voltage comes from the sources and
+transformer ratings, or from the bus's `v_declared` where there is one.
+
+| The units read | The pass |
+|---|---|
+| Within 9 % of `v_nominal`, phase to neutral or earth | Installs the curve in volts, as published |
+| Another voltage: an 11 kV bus, a 120 V or 277 V service, or any voltage between two phases | Leaves the law blank and reports `W.IBR.PRESET_VOLTAGE_MISMATCH` |
+| A voltage the case does not decide, such as a bus no source reaches | Leaves the law blank and reports `W.IBR.PRESET_VOLTAGE_UNKNOWN` |
+
+The 9 % admits the 220 V to 250 V transformer secondaries of a 230 V network and
+excludes the 208 V high leg of a 120/240 V delta. A unit across two phases is
+refused even at 240 V, because the preset's settings are for a phase-to-neutral
+voltage. The Findings are in the manifest's
+`edit_findings`. The OPF refuses a blank law, so a refused curve cannot be missed.
+IBRs that share a profile share the outcome: one unit on another voltage is enough
+to refuse it. The Finding names the units that do not fit: give them their own
+profile.
+
+A law that states its own `breakpoints` is the case's data: it is kept, never
+compared, and its other fields are filled as before.
+
+If the source magnitude is an operating voltage rather than the nominal one,
+such as 1.1 per unit, set `v_declared` on the bus. To study a curve of the same
+shape on another voltage, ask for it:
+
+```toml
+[augment.smart_ibr]
+enabled = true
+other_voltage = "scale"          # default "refuse"
+```
+
+The breakpoints are then multiplied by the ratio of the voltage the units read to
+`v_nominal`: Australia A on a 120 V leg gets 108, 114.8, 125.2 and 134.6 V. This
+is a study assumption and not a setting of the standard. The manifest records
+rule `AS_NZS_4777.2:2020_<region>_<law>_default_scaled` with confidence
+`:heuristic`, and `I.IBR.PRESET_SCALED` in `edit_findings` gives the voltage the
+curve was scaled to, the factor and the breakpoints. All units under the profile must read
+one voltage, and an undecided voltage is still refused.
 
 ### Pass 6 — DC network defaults
 

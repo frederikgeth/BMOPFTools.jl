@@ -2766,15 +2766,14 @@ function voltage_zone_summary(net::Dict{String,Any}, result::Dict{String,Any};
 
     active_frac = _solution_tolerances(config)["active_fraction"]   # as in the bound checks
 
-    # Voltage-source bus → its phase-to-neutral magnitude (for the base).
-    src_vbase = Dict{String,Float64}()
-    for (_, vs) in get(net, "voltage_source", Dict())
-        vs isa Dict || continue
-        b = string(get(vs, "bus", ""))
-        b == "" && continue
-        vmag = filter(isfinite, _case_numbers(vs, haskey(vs, "vm") ? "vm" : "v_magnitude"))
-        isempty(vmag) && continue
-        src_vbase[b] = maximum(abs, vmag)
+    # Voltage-source bus → its nominal phase-to-neutral voltage (for the base).
+    # The nominal is inferred from windings and loads too, whose records can be
+    # malformed. The zones then use the bases below; the checks report the record.
+    src_vbase = try
+        _source_bus_nominals(_source_nominals(net))
+    catch err
+        err isa InterruptException && rethrow()
+        Dict{String,Float64}()
     end
 
     roles = _index_roles(net)
@@ -2797,7 +2796,7 @@ function voltage_zone_summary(net::Dict{String,Any}, result::Dict{String,Any};
         #      so per-unit is reported against the declared voltage rather than
         #      the actual source magnitude (which may be 240 V). When buses in a
         #      zone disagree, use the median.
-        #   2. the zone's voltage-source magnitude
+        #   2. the nominal voltage of the zone's voltage source
         #   3. midpoint of the buses' v_min/v_max declared bounds
         #   4. (later) the median solved phase magnitude
         vbase = 0.0
