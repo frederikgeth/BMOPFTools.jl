@@ -1294,8 +1294,11 @@ function _ac_decoupled_ideal_conductors(net::Dict{String,Any})
         source = _line_has_inline_z(line) ? line :
                  get(linecodes, get(line, "linecode", nothing), nothing)
         source isa AbstractDict || continue
-        shunts = [M for prefix in ("G_from_", "B_from_", "G_to_", "B_to_")
-                  for M in (_pattern_keys_to_matrix(source, prefix),) if M !== nothing]
+        # A line code's matrices are shared by its lines; a line's own are not.
+        shunt(prefix) = source === line ? _pattern_keys_to_matrix(source, String(prefix)) :
+            _linecode_matrix(source, prefix)
+        shunts = [M for prefix in (:G_from_, :B_from_, :G_to_, :B_to_)
+                  for M in (shunt(prefix),) if M !== nothing]
         for k in 1:n
             (all(iszero, @view Z[k, :]) && all(iszero, @view Z[:, k])) || continue
             all(M -> size(M, 1) < k || size(M, 2) < k ||

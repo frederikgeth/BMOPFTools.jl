@@ -537,8 +537,8 @@ function _svedit_eligibility(net, sid, vs, roles)
     ts = get(vs, "time_series", nothing)
     ts isa AbstractDict && haskey(ts, "v_magnitude") && return (Int[], "time_varying_setpoint")
     ctx = _device_index_context(net, "voltage_source", sid, vs; roles)
-    ctx.evidence["reason"] === nothing || return (Int[], "unresolved_terminal_roles")
-    phases = [k for k in findall(==("phase"), ctx.evidence["resolved_roles"]) if k <= length(mags)]
+    ctx.reason === nothing || return (Int[], "unresolved_terminal_roles")
+    phases = [k for k in findall(==("phase"), ctx.roles) if k <= length(mags)]
     isempty(phases) && return (Int[], "no_phase_terminal")
     (phases, nothing)
 end

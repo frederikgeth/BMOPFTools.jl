@@ -1373,6 +1373,7 @@ include("lineconstants/overhead.jl")
 include("lineconstants/compile.jl")
 
 include("analysis/analysis_memo.jl")
+include("report/finding_batch.jl")
 include("analysis/disjoint_sets.jl")
 include("analysis/terminal_roles.jl")
 include("analysis/transformer_phase.jl")
@@ -1497,7 +1498,7 @@ For snapshot networks, `t_index` is ignored. For networks with a
 function analyze(net::Dict{String,Any}; t_index::Int=1, config::Dict=_DEFAULT_CONFIG)
     _check_config(config)
     # Whole-network indices are derived once per run, not once per component.
-    _with_analysis_memo(() -> _analyze(net, t_index, config))
+    _with_analysis_memo(() -> _with_finding_batches(() -> _analyze(net, t_index, config)))
 end
 
 function _analyze(net::Dict{String,Any}, t_index::Int, config::Dict)
@@ -1508,7 +1509,9 @@ function _analyze(net::Dict{String,Any}, t_index::Int, config::Dict)
 
     # Analysis passes — each appends to findings and returns a results dict
     results[:inventory]      = inventory_analysis(working, findings)
-    results[:voltage_levels] = voltage_level_analysis(working, findings)
+    # The memo entry `_voltage_levels` reads, so no later pass repeats this one.
+    results[:voltage_levels] = _memoized(() -> voltage_level_analysis(working, findings),
+                                         :voltage_levels, working)
     results[:connectivity]   = connectivity_analysis(working, findings;
         voltage_levels=results[:voltage_levels], config=config)
     results[:service_areas]  = service_area_analysis(working, findings;

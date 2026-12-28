@@ -537,7 +537,7 @@ function _classify_impedance_transformation(net::Dict{String,Any},
         classified[id] = candidate; evidence[id] = detail
     end
     isempty(classified) && return Dict{String,Any}()
-    vl = voltage_levels === nothing ? voltage_level_analysis(net, Finding[]) : voltage_levels
+    vl = voltage_levels === nothing ? _voltage_levels(net) : voltage_levels
     use_context = _linecode_use_context(net, vl)
     for (id, detail) in evidence
         detail["supporting_context"] = get(use_context, id, Dict{String,Any}())

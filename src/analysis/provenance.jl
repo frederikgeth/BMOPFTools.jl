@@ -49,7 +49,7 @@ function provenance_analysis(net::Dict{String,Any},
         v isa AbstractDict ? v : fallback
     end
     result = Dict{String,Any}()
-    vl = voltage_level_analysis(net, Finding[])   # duplicate findings discarded
+    vl = _voltage_levels(net)
     result["linecodes"]           = _classify_linecodes(net, findings)
     result["inline_line_matrices"] = _check_inline_line_matrices(net, findings)
     result["line_models"]         = _classify_line_models(net, findings)

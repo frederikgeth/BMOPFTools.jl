@@ -86,7 +86,7 @@ function _compute_classic_bases(net::Dict{String,Any}, s_base::Float64)
     # Source bus and its V_base: the nominal of the first voltage source in id
     # order (`source_nominal.jl`). A source at zero volts only earths a terminal,
     # so it comes last.
-    windings = _WindingContext(net)
+    windings = _winding_context(net)
     nominals = _source_nominals(net; context=windings)
     first_source = isempty(nominals) ? nothing :
         nominals[something(findfirst(s -> !iszero(s.nominal), nominals), 1)]

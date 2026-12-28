@@ -34,6 +34,12 @@ Rules that follow from this structure:
 - **A pass emits one Finding per affected component.** Do not aggregate inside
   a check to reduce noise; the consolidation step does that for every code, and
   `expand_findings` restores the per-component records.
+- **Batch a code that is raised on most components.** `_push_batch!`
+  (`report/finding_batch.jl`) takes the component ids, a small evidence record
+  each, and a function that writes the message and detail when they are read.
+- **Screen, then explain.** Decide first, from ids and roles, whether an
+  element can raise anything, and build its evidence dictionary only then.
+  Whole-network lookups go through `_memoized`, once per run.
 - **One root cause, one Finding.** If a new check restates what another already
   says about the same component, add the pair to `_SUBSUMED_BY` rather than
   emitting both.

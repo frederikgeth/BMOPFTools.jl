@@ -121,7 +121,8 @@ distinct problems rather than the number of components:
   from one pass, becomes one Finding with the same code and severity. Its
   `component_id` is `nothing`, `detail["components"]` lists the component ids,
   `detail["count"]` their number and `detail["by_component"]` each original
-  message and detail. Where an id alone is not unique, as for transformers of
+  message and detail; it is a read-only dictionary, and for the most frequent
+  codes a record is created when it is read. Where an id alone is not unique, as for transformers of
   different subtypes, the keys are wider (`"subtype/id"`) and each record
   carries its own `component_id`, which [`expand_findings`](@ref) restores.
 - **Subsumption.** A Finding is dropped when a stronger one states the same

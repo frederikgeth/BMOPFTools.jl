@@ -344,11 +344,11 @@ end
 # which the generic index context leaves unassessed. `nothing` if unresolved.
 function _lle_load_context(net, lid, load, roles)
     ctx = _device_index_context(net, "load", lid, load; roles)
-    ctx.evidence["reason"] === nothing || return nothing
+    ctx.reason === nothing || return nothing
     if ctx.n === nothing && string(get(load, "configuration", "WYE")) == "SINGLE_PHASE"
-        n = count(==("phase"), ctx.evidence["resolved_roles"])
+        n = count(==("phase"), ctx.roles)
         n >= 1 || return nothing
-        return (n=n, neutral=ctx.neutral, domain="phase_to_reference", evidence=ctx.evidence)
+        return (n=n, neutral=ctx.neutral, domain="phase_to_reference", roles=ctx.roles)
     end
     ctx.n === nothing || ctx.n < 1 ? nothing : ctx
 end
@@ -357,7 +357,7 @@ end
 # `nothing` when the coil's terminals do not resolve to either.
 function _lle_coil_coordinates(load, ctx)
     cfg = string(get(load, "configuration", "WYE"))
-    roles = ctx.evidence["resolved_roles"]
+    roles = ctx.roles
     if cfg == "DELTA"
         return fill(:pp, ctx.n)
     elseif cfg == "SINGLE_PHASE" && length(roles) == 2

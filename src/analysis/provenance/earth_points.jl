@@ -96,7 +96,10 @@ end
 # a line (the self term of its series impedance), one pole of a closed switch
 # (zero), or the shared neutral bushing of a line-to-neutral autotransformer
 # (zero). `known` is false where the line has no usable impedance.
-function _conductor_edges(net)
+# Collected once per analysis run; read-only for callers.
+_conductor_edges(net) = _memoized(() -> _collect_conductor_edges(net), :conductor_edges, net)
+
+function _collect_conductor_edges(net)
     edges = NamedTuple{(:a, :b, :z, :known),Tuple{_EarthNode,_EarthNode,ComplexF64,Bool}}[]
     linecodes = get(net, "linecode", Dict())
     linecodes isa AbstractDict || (linecodes = Dict{String,Any}())
@@ -639,7 +642,7 @@ function _check_earth_magnitudes!(findings::Vector{Finding}, net::Dict{String,An
     end
     # Every node any element ties to the reference, as the integrity check
     # reads it: line capacitance and coils written against earth included.
-    earthed = _reference_evidence(net).earthed
+    earthed = _shared_reference_evidence(net).earthed
     earthed_in = Dict{Int,Set{_EarthNode}}()
     for n in earthed
         push!(get!(earthed_in, get(island_of, n[1], 0), Set{_EarthNode}()), n)

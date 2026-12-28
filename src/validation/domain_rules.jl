@@ -587,6 +587,7 @@ function _check_volt_var_capability(net, findings, n_checks)
     catch
         nothing
     end
+    ids = String[]; found = Ragged{_ImpliedVoltageLimit}()
     for (inv_id, inv) in get(net, "ibr", Dict())
         inv isa AbstractDict || continue
         get(inv, "control_profile", nothing) isa AbstractString || continue
@@ -600,32 +601,49 @@ function _check_volt_var_capability(net, findings, n_checks)
         rules.volt_var === nothing && continue
         n_checks[] += 1
         ranges = _ibr_power_ranges(rules)
-        coils = Dict{String,Any}[]
+        n_found = length(found.val)
         for k in 1:rules.n_coils
             w, applies = _ibr_coil_droop_window(net, inv, k, rules.volt_var)
             st = _ibr_volt_var_capability_status(rules, k, w; current_applies=applies,
                                                  ranges=ranges)
             st.status === :implied_voltage_limit || continue
-            push!(coils, Dict{String,Any}("coil" => k, "limit" => String(st.limit),
-                "witness_V" => st.witness, "excess" => st.excess, "excess_unit" => st.unit,
-                "window_V" => w === nothing ? nothing : collect(w),
-                "window_declared" => w !== nothing))
+            lo, hi = w === nothing ? (NaN, NaN) : w
+            limit = UInt8(findfirst(==(st.limit), _VOLT_VAR_LIMITS))
+            push!(found.val, (coil=Int32(k), limit=limit, witness=st.witness, excess=st.excess,
+                              in_var=st.unit == "var", declared=w !== nothing, lo=lo, hi=hi))
         end
-        isempty(coils) && continue
-        worst = coils[argmax([c["excess"] for c in coils])]
-        push!(findings, Finding(WARNING, "W.DOM.VOLT_VAR_EXCEEDS_CAPABILITY", :domain_rules,
-            :ibr, inv_id,
-            "IBR '$inv_id': at $(round(worst["witness_V"]; digits=2)) V" *
-            (worst["window_declared"] ? "" :
-                " (no limit is declared for the voltage it monitors, so every voltage was assessed)") *
-            " its Volt-var curve " *
-            "asks for reactive power that its $(worst["limit"]) limit leaves no active " *
-            "power for (short by $(round(worst["excess"]; sigdigits=4)) " *
-            "$(worst["excess_unit"])). The OPF keeps reactive power on the curve, so it " *
-            "can only keep the voltage away from that range, a limit the device itself " *
-            "does not have.",
-            Dict{String,Any}("ibr" => String(inv_id), "coils" => coils)))
+        length(found.val) == n_found && continue
+        push!(ids, String(inv_id)); _close_row!(found)
     end
+    _push_batch!(findings, WARNING, "W.DOM.VOLT_VAR_EXCEEDS_CAPABILITY", :domain_rules, :ibr,
+                 ids, found, _describe_implied_voltage_limit)
+end
+
+# One coil whose Volt-var curve asks for more than the device can give over the
+# voltage window `[lo, hi]`, when one is `declared`. `limit` is a position in
+# `_VOLT_VAR_LIMITS`, the limits `_volt_var_active_interval` can name.
+const _VOLT_VAR_LIMITS = (:q_max, :q_min, :s_max, :i_max, :min_pf, :volt_watt, :p_box)
+const _ImpliedVoltageLimit = @NamedTuple{coil::Int32, limit::UInt8, witness::Float64,
+    excess::Float64, in_var::Bool, declared::Bool, lo::Float64, hi::Float64}
+
+function _describe_implied_voltage_limit(inv_id, found)
+    unit(c) = c.in_var ? "var" : "W"
+    limit(c) = String(_VOLT_VAR_LIMITS[c.limit])
+    coils = Dict{String,Any}[Dict{String,Any}("coil" => Int(c.coil), "limit" => limit(c),
+        "witness_V" => c.witness, "excess" => c.excess, "excess_unit" => unit(c),
+        "window_V" => c.declared ? [c.lo, c.hi] : nothing,
+        "window_declared" => c.declared) for c in found]
+    worst = found[argmax([c.excess for c in found])]
+    message = "IBR '$inv_id': at $(round(worst.witness; digits=2)) V" *
+        (worst.declared ? "" :
+            " (no limit is declared for the voltage it monitors, so every voltage was assessed)") *
+        " its Volt-var curve " *
+        "asks for reactive power that its $(limit(worst)) limit leaves no active " *
+        "power for (short by $(round(worst.excess; sigdigits=4)) " *
+        "$(unit(worst))). The OPF keeps reactive power on the curve, so it " *
+        "can only keep the voltage away from that range, a limit the device itself " *
+        "does not have."
+    (message, Dict{String,Any}("ibr" => String(inv_id), "coils" => coils))
 end
 
 function _check_load_power_factor(net, findings, thresh, n_checks)
@@ -1303,7 +1321,7 @@ end
 function _check_generator_semantics(net, findings, n_checks)
     gens = get(net, "generator", Dict())
     isempty(gens) && return
-    vmap = get(voltage_level_analysis(net, Finding[]), "bus_voltage_map",
+    vmap = get(_voltage_levels(net), "bus_voltage_map",
                Dict{String,Float64}())
 
     absorbers = String[]
@@ -2119,8 +2137,8 @@ function _line_z_norm(line, linecodes)
     len isa Number || return nothing
     len = Float64(len)
     len > 0 || return nothing
-    R = _pattern_keys_to_matrix(lc, "R_series_")
-    X = _pattern_keys_to_matrix(lc, "X_series_")
+    R = _linecode_matrix(lc, :R_series_)
+    X = _linecode_matrix(lc, :X_series_)
     R isa AbstractMatrix || return nothing
     X isa AbstractMatrix || return nothing
     # Frobenius norm of complex Z matrix scaled by length

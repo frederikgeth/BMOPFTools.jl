@@ -80,7 +80,8 @@ function spec_conformance_check(net::Dict{String,Any},
     case_roles = _index_roles(net)
     bus_neutral(bid) = begin
         b = get(buses, bid, nothing)
-        b isa Dict ? _index_bus_neutral(net,bid,case_roles) : nothing
+        b isa Dict && case_roles !== nothing ?
+            _table_bus_neutral(_index_neutral_table(net,case_roles),net,bid) : nothing
     end
 
     for (id,c) in get(net,"voltage_source",Dict())
@@ -90,7 +91,7 @@ function spec_conformance_check(net::Dict{String,Any},
             n_issues+=1
             push!(findings,Finding(WARNING,"W.SPEC.BAD_CONFIG",:spec,:voltage_source,id,
                 "Voltage source '$id': native references support WYE or SINGLE_PHASE.",
-                _device_index_context(net,"voltage_source",id,c;roles=case_roles).evidence))
+                _index_evidence(_device_index_context(net,"voltage_source",id,c;roles=case_roles))))
         end
     end
 
@@ -116,7 +117,7 @@ function spec_conformance_check(net::Dict{String,Any},
                     Symbol(comp_type), id,
                     "$comp_type '$id': configuration $cfg requires $arity " *
                     "terminal(s), terminal_map has $(length(tm)).",
-                    merge(_device_index_context(net,comp_type,id,c;roles=case_roles).evidence,
+                    merge(_index_evidence(_device_index_context(net,comp_type,id,c;roles=case_roles)),
                         Dict{String,Any}("configuration"=>cfg,"arity"=>length(tm),
                             "field"=>"terminal_map","expected_lengths"=>[arity],
                             "indexing_domain"=>"connection_terminals","observed_shape"=>_index_shape(raw_tm)))))
@@ -135,7 +136,7 @@ function spec_conformance_check(net::Dict{String,Any},
             end
 
             ctx = _device_index_context(net,comp_type,id,c;roles=case_roles)
-            ctx.evidence["reason"] === nothing || continue
+            ctx.reason === nothing || continue
             bid = get(c, "bus", nothing)
             nn  = bid isa AbstractString ? bus_neutral(bid) : nothing
             # A device may select the distinct grounded node-0 return even
@@ -169,7 +170,7 @@ function spec_conformance_check(net::Dict{String,Any},
                     push!(findings, Finding(ERROR, "E.SPEC.WYE_MISSING_NEUTRAL", :spec,
                         Symbol(comp_type), id,
                         "$comp_type '$id' (WYE) omits neutral '$nn' of bus '$bid'.",
-                        merge(ctx.evidence,Dict{String,Any}("neutral"=>nn,"last_terminal"=>neutral_tm))))
+                        merge(_index_evidence(ctx),Dict{String,Any}("neutral"=>nn,"last_terminal"=>neutral_tm))))
                 end
                 dups_phase = [t for t in unique(phase_tms) if count(==(t), phase_tms) > 1]
                 if !isempty(dups_phase)
@@ -191,7 +192,7 @@ function spec_conformance_check(net::Dict{String,Any},
                         Symbol(comp_type), id,
                         "$comp_type '$id' (DELTA) has neutral terminal '$nn' in " *
                         "terminal_map $(tm) -- delta elements must connect phase-to-phase only.",
-                        merge(ctx.evidence,Dict{String,Any}("neutral"=>nn))))
+                        merge(_index_evidence(ctx),Dict{String,Any}("neutral"=>nn))))
                 end
                 phase_tms = filter(t -> t != nn, tm)
                 dups_phase = [t for t in unique(phase_tms) if count(==(t), phase_tms) > 1]
@@ -360,7 +361,7 @@ function spec_conformance_check(net::Dict{String,Any},
                 "terminal_map has $(length(tm))." *
                 (topo == "THREE_LEG" && length(tm) == 2 ?
                  " It is built as one line-to-line coil across the pair." : ""),
-                merge(_device_index_context(net,"ibr",id,c;roles=case_roles).evidence,
+                merge(_index_evidence(_device_index_context(net,"ibr",id,c;roles=case_roles)),
                     Dict{String,Any}("arity"=>length(tm),"field"=>"terminal_map",
                         "expected_lengths"=>[arity],"indexing_domain"=>"connection_terminals",
                         "observed_shape"=>_index_shape(raw_tm)))))
@@ -452,7 +453,8 @@ function _check_terminal_map_conventions!(net, findings, result)
     # Helper: neutral terminal name for a bus (nothing if not identified)
     bus_neutral(bid) = begin
         b = get(buses, bid, nothing)
-        b isa Dict ? _index_bus_neutral(net,bid,case_roles) : nothing
+        b isa Dict && case_roles !== nothing ?
+            _table_bus_neutral(_index_neutral_table(net,case_roles),net,bid) : nothing
     end
 
     # Helper: relative order of terminals as they appear in terminal_names
@@ -481,18 +483,18 @@ function _check_terminal_map_conventions!(net, findings, result)
             tm=get(c,"terminal_map",String[]); _index_strings(tm) || continue
             isempty(tm) && continue
             ctx=_device_index_context(net,comp_type,id,c;roles=case_roles)
-            roles=ctx.evidence["resolved_roles"]
-            if ctx.evidence["reason"]=="unsupported_earth_conductor" && comp_type!="shunt"
+            roles=ctx.roles
+            if ctx.reason=="unsupported_earth_conductor" && comp_type!="shunt"
                 push!(findings,Finding(ERROR,"E.TMAP.DEVICE_ROLES",:spec,Symbol(comp_type),id,
-                    "$comp_type '$id': this device model does not support an earth conductor.",ctx.evidence))
-            elseif ctx.evidence["reason"]===nothing
+                    "$comp_type '$id': this device model does not support an earth conductor.",_index_evidence(ctx)))
+            elseif ctx.reason===nothing
                 nn=bus_neutral(bid); cfg=get(c,"configuration",nothing)
                 topo=get(c,"topology",nothing)
                 neutral_positions=findall(==("neutral"),roles)
                 if comp_type=="ibr" && topo=="FOUR_LEG" && length(neutral_positions)!=1
                     push!(findings,Finding(ERROR,"E.TMAP.DEVICE_ROLES",:spec,:ibr,id,
                         "IBR '$id': FOUR_LEG requires one identified neutral return.",
-                        merge(ctx.evidence,Dict{String,Any}("reason"=>"four_leg_neutral_required"))))
+                        merge(_index_evidence(ctx),Dict{String,Any}("reason"=>"four_leg_neutral_required"))))
                 end
                 # A two-terminal single-phase coil accepts either orientation.
                 # WYE/FOUR_LEG phase arrays follow map order with neutral removed.
@@ -515,7 +517,7 @@ function _check_terminal_map_conventions!(net, findings, result)
                     n_phase_neutral+=1
                     push!(findings,Finding(ERROR,"E.TMAP.PHASE_TO_NEUTRAL",:spec,Symbol(comp_type),id,
                         "$comp_type '$id': neutral occupies an unsupported device position.",
-                        merge(ctx.evidence,Dict{String,Any}("neutral"=>nn,"positions"=>bad,
+                        merge(_index_evidence(ctx),Dict{String,Any}("neutral"=>nn,"positions"=>bad,
                             "indexing_domain"=>"connection_terminals"))))
                 end
             end
@@ -525,7 +527,7 @@ function _check_terminal_map_conventions!(net, findings, result)
                 n_permuted+=1
                 push!(findings,Finding(INFO,"I.TMAP.PERMUTED_ORDER",:spec,Symbol(comp_type),id,
                     "$comp_type '$id': terminal_map order differs from bus '$bid'.",
-                    merge(ctx.evidence,Dict{String,Any}("terminal_names"=>tn))))
+                    merge(_index_evidence(ctx),Dict{String,Any}("terminal_names"=>tn))))
             end
         end
     end

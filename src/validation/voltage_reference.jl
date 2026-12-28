@@ -471,6 +471,10 @@ function _reference_evidence(net; for_multipliers::Bool=false)
     ev
 end
 
+# `_reference_evidence(net)`, collected once per analysis run. Read-only for callers.
+_shared_reference_evidence(net) =
+    _memoized(() -> _reference_evidence(net), :reference_evidence, net)
+
 # The ties and earths through series elements only: earthed terminals, sources,
 # lines, switches and windings, whatever their impedance. Shunts, capacitors, neutral
 # impedances, loads and dispatched coils are left out. A group that is referenced
@@ -508,7 +512,7 @@ end
 # Returns the unreferenced conductor `groups` and `earthed_buses`, the buses
 # that carry at least one terminal tied to earth.
 function _conductor_reference(net)
-    ev = _reference_evidence(net)
+    ev = _shared_reference_evidence(net)
     (groups=_unreferenced_groups(ev),
      earthed_buses=Set{String}(n[1] for n in ev.earthed))
 end

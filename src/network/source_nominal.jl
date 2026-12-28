@@ -186,7 +186,7 @@ function _resolve_source_nominals(net, context)
         basis == "setpoint" && push!(open, (length(out), String(bus)))
     end
     isempty(open) && return out
-    ctx = context === nothing ? _WindingContext(net) : context
+    ctx = context === nothing ? _winding_context(net) : context
     ratings = _service_ratings(ctx, Set{String}(ctx.service(bus) for (_, bus) in open))
     levels = _standard_levels(net)
     for (i, bus) in open
