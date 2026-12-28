@@ -940,8 +940,9 @@ function _set_topology_aware_voltage_start_values!(
     energized = roots(phase_ends)
     # A bus has one neutral at most. Two return ends on a bus, or a return end
     # beside a labeled neutral, are phases, as in an open delta. An earth terminal
-    # counts as a labeled neutral here: a load to earth on the bus shows that the
-    # return end need not be the neutral.
+    # counts as a labeled neutral here, because the earth label is among
+    # `nlabels`: a load to earth on the bus shows that the return end need not be
+    # the neutral.
     labeled = roots(key for key in keys_all if key[2] in nlabels)
     returns = setdiff(roots(return_ends), energized)
     neutrals_at = Dict{String,Set{Int}}()

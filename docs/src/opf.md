@@ -846,14 +846,23 @@ balanced-bus claim.
 
 A terminal with a neutral label starts at zero volts unless the network relations
 say otherwise. So does, with the exceptions below, a terminal that a shunt earths
-through a small resistance, whether it has a neutral label or not: at the bus's nominal voltage, the shunt
-draws at least 1 MVA and is mainly resistive. The shunt rule covers a neutral that has lost its label,
-as after `to_dss` and `from_dss` on a bus with fewer than three phases, where it
-comes back as terminal `b` or `c`. An unlabeled neutral earthed through a larger
-impedance, through a reactor, or through a line within the bus that is not a
-jumper, still starts at a phase voltage. The nominal voltage of a bus with fewer
-than three phases and no neutral label can be off by √3, and the 1 MVA limit then
-by a factor of three.
+through a small resistance, whether it has a neutral label or not: at the bus's
+nominal voltage, the shunt draws at least 1 MVA and is mainly resistive. The
+shunt rule covers a neutral that has lost its label, as after `to_dss` and
+`from_dss` on a bus with fewer than three phases, where it comes back as terminal
+`b` or `c`. An unlabeled neutral earthed through a larger impedance, through a
+reactor, or through a line within the bus that is not a jumper, still starts at a
+phase voltage. `solve_opf` can then return `LOCALLY_INFEASIBLE` for a feasible
+case; this was seen in per unit on a round-tripped single-phase unit on phase b
+whose neutral is earthed just above the limit.
+
+The limit of 1 MVA is 53 mΩ on a 230 V bus, below the resistance of an ordinary
+low-voltage earthing, so the shunt rule seldom applies at low voltage and an
+unlabeled low-voltage neutral usually still starts at a phase voltage. The
+nominal voltage of a bus with fewer than three phases and no neutral label can
+be off by √3, and the limit then by a factor of three. A bus without a nominal
+voltage is taken at 1 in the units of the model, and the limit means nothing
+there.
 
 A shunt that large on a phase can be a load. The rule therefore leaves out every
 terminal that a line, a closed switch or a common bushing joins to a phase, which
@@ -861,12 +870,14 @@ includes the earthed corner of a delta. The second terminal of a two-terminal
 winding without a neutral label is either the neutral or another phase. The rule
 takes it for a phase if the bus has another such terminal, a labeled neutral or
 an earth terminal, or if a phase of the same bus carries a shunt that large. An
-actual neutral on such a bus then starts at a phase voltage. Otherwise the shunt
-is taken for an earth. If it is in fact a load, for example the largest of three
-unequal ones, the start is wrong there, and a wrong start can lead the solver to
-a low-voltage solution. A neutral label on the bus avoids both errors. The test suite compares the solved
-voltages of such round trips with OpenDSS; it does not establish that every
-network reaches the right solution from this start.
+actual neutral on such a bus then starts at a phase voltage; any element
+connected to earth at the bus, such as a load from phase to earth, gives the bus
+an earth terminal. Otherwise the shunt is taken for an earth. If it is in fact a
+load, for example the largest of three unequal ones, the start is wrong there,
+and a wrong start can lead the solver to a low-voltage solution. A neutral label
+on the bus avoids both errors. The test suite compares the solved voltages of
+such round trips with OpenDSS; it does not establish that every network reaches
+the right solution from this start.
 
 Device currents are seeded so that the bilinear power rows start close to
 satisfied rather than at zero current. Constant-power load currents use their

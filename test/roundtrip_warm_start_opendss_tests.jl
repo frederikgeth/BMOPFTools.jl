@@ -344,6 +344,19 @@ _rws_two_wire(extra) = _rws_deck(_RWS_TWO_WINDING, """
     for z in (2.2, 3000.0)
         @test start_and_solution(_rws_two_wire(earthing * "\n" * shunt(z))) == without
     end
+    # Below 1.92 ohm the reactor alone is taken for an earth: the neutral starts
+    # at zero and the phase at the winding voltage.
+    solid = "New Reactor.g bus1=two.2 bus2=two.0 phases=1 r=1 x=0"
+    for start in start_and_solution(_rws_two_wire(solid))
+        @test abs(start["two.2"]) <= RWS_START_RTOL * v_two
+        @test abs(abs(start["two.1"]) - v_two) <= RWS_START_RTOL * v_two
+    end
+    # A known limit: an element to earth gives the bus an earth terminal, the
+    # start then takes the unlabeled neutral for a phase, and it no longer starts
+    # at zero. The power flow still reaches the OpenDSS solution.
+    for start in start_and_solution(_rws_two_wire(solid * "\n" * shunt(3000.0)))
+        @test abs(start["two.2"]) > RWS_START_RTOL * v_two
+    end
 end
 
 # A single-phase unit whose neutrals have no neutral label and are earthed through
