@@ -19,3 +19,8 @@ The foundational model is in the [Data input formatting page of the BMOPF specif
   conductor has no apparent-power limit, as in `"s_max": [3000.0, 3000.0, null]`. `parse_bmopf` reads it
   as `Inf` and `write_bmopf` writes `Inf` as `null`. The array still has one entry per
   coil or conductor. A `null` in place of the whole array is refused.
+- **Unlimited voltage entry.** The same holds for one conductor or pair in the bus arrays
+  `v_min`, `v_max`, `vpn_min`, `vpn_max`, `vpp_min` and `vpp_max`: a `null` entry sets no
+  limit there, as in `"v_min": [195.5, null, null]`. In memory it is `-Inf` in a minimum and
+  `Inf` in a maximum. An entry of 0 is a stated limit, so the OPF has a row for it. A `null`
+  in place of the whole array is the same as an absent field.

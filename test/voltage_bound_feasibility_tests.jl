@@ -23,6 +23,7 @@ const _VBF_MUMPS = [(pivtol, scaling) for scaling in (77, 0, 8) for pivtol in (1
 const _VBF_OUTSIDE_LIMITS = Dict(
     "capacitor_star/floating_star.dss" => "a capacitor raises a phase pair to 13.78 kV on a 12.47 kV feeder, above +6 %",
     "capacitor_star/grounded_star.dss" => "a capacitor raises a phase pair to 13.78 kV on a 12.47 kV feeder, above +6 %",
+    "load_placement/piled_100_load_buses.json" => "a layout fixture whose lines cannot carry its loads at 230 V; it solves only at up to 134 kV",
     "opf_review_oracles/pf_open_delta_neutral.dss" => "regulators hold 2572 V on a 2400 V bus, above +6 %",
     "opf_review_oracles/pf_open_delta_neutral_jumper.dss" => "regulators hold 2564 V on a 2400 V bus, above +6 %",
     "pf_comparison/pf_1ph_freeneutral.dss" => "a single-phase load pulls its phase to 200 V of 239.6 V, below -10 %",
@@ -37,11 +38,11 @@ const _VBF_OUTSIDE_LIMITS = Dict(
     "scenario_edits/pf_3ph_line_upstream.dss" => "an unbalanced load pulls phase c to 202 V of 244.4 V, below -10 %")
 
 const _VBF_MARGIN = 2
-# Cases with a terminal that is connected but fed by nothing, or a winding with a free
-# end, which Ipopt does not solve reliably without bounds or with those written
-# before issue #960 either. One success is enough for them.
-const _VBF_FRAGILE = ("ideal_center_tap.json", "line_geometry/synthetic_ts.dss",
-    "transformer_interoperability/center_tap.dss", "transformer_interoperability/single_phase.dss")
+# Two conductors of this deck are tied to nothing but each other
+# (`E.INT.NO_VOLTAGE_REFERENCE`). It solves with all nine settings as it is. With a limit
+# of any kind on its other, fed conductor, Ipopt's restoration phase fails with the three
+# settings that use the default scaling, so one success is enough.
+const _VBF_FRAGILE = ("line_geometry/synthetic_ts.dss",)
 
 # The cases of issue #960, and those with the same cause: they must be among the
 # fixtures that solve, so that the gate cannot pass by skipping them.
@@ -85,20 +86,95 @@ const _VBF_WITNESSES = (
     @test issubset(keys(_VBF_OUTSIDE_LIMITS), solved)
 end
 
-@testset "no magnitude limit on a terminal that nothing connects to" begin
-    # Terminals 2 and 3 of bus b are declared, and no record connects to them.
-    net = first(augment_case(parse_bmopf(joinpath(@__DIR__, "data", "neutral_only_link.json"))))
-    limited(net) = Set((k.family, k.index) for k in opf_object_keys(build_opf_model(net; add_objective=false); kind=:constraint)
-        if k.family in (:bus_voltage_lower, :bus_voltage_upper, :bus_vpn_lower, :bus_vpn_upper, :bus_vpp_lower, :bus_vpp_upper) && k.index[1] == "b")
-    single = (:bus_voltage_lower, :bus_voltage_upper, :bus_vpn_lower, :bus_vpn_upper)
-    @test limited(net) == Set((f, ("b", 1)) for f in single)
-    # Pairs in order: 1-2, 1-3, 2-3. A load from 2 to the neutral connects 2.
-    merge!(net["bus"]["b"], Dict{String,Any}("vpp_min" => [1.0, 1.0, 1.0], "vpp_max" => fill(500.0, 3)))
-    @test limited(net) == Set((f, ("b", 1)) for f in single)
-    # An unbalance limit ties the phases together, so every magnitude limit counts.
-    tied = deepcopy(net); tied["bus"]["b"]["vuf_max"] = 0.02
-    @test length(limited(tied)) == 4 * 3 + 2 * 3
-    net["load"]["second"] = merge(net["load"]["customer"], Dict{String,Any}("terminal_map" => ["2", "4"]))
-    @test limited(net) == union(Set((f, ("b", k)) for f in single for k in 1:2),
-                                Set((f, ("b", 1)) for f in (:bus_vpp_lower, :bus_vpp_upper)))
+# The three inputs below have conductors without a nominal voltage. The expected
+# voltages come from the source voltages and the connection, and the verdicts from
+# whether any point can meet the stated limits.
+@testset "a stated voltage limit is enforced and checked on every conductor" begin
+    quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
+    # No record connects to terminals 2 and 3 of bus b.
+    function case(v_min, v_max)
+        net = parse_bmopf(joinpath(@__DIR__, "data", "neutral_only_link.json"))
+        merge!(net["bus"]["b"], Dict{String,Any}("v_min" => v_min, "v_max" => v_max))
+        net
+    end
+    codes(net, result) = [(f.code, f.detail["terminal"]) for f in quiet(() -> profile_solution(net, result)).findings
+        if f.code in ("E.SOL.VOLT_VIOLATION", "I.SOL.VOLT_ACTIVE")]
+    # Any voltage from 225 V to 226 V is a solution; the start value of 230 V is not.
+    net = case([200.0, 225.0, 225.0], [250.0, 226.0, 226.0])
+    for solve in (solve_opf, solve_feasibility_opf)
+        result = quiet(() -> solve(net))
+        @test result["termination_status"] in SOLVED_STATUSES
+        @test all(t -> 225 * (1 - ORACLE_PF_RTOL) <= result["bus"]["b"][t]["vm"] <= 226 * (1 + ORACLE_PF_RTOL), ("2", "3"))
+        @test !any(c -> first(c) == "E.SOL.VOLT_VIOLATION", codes(net, result))
+    end
+    # A relation added to the model holds b.2 at the 230 V of the source: 240 V cannot
+    # be met, and "no limit" in the same place can.
+    tie!(ctx) = for v in (ctx.vars[:vr], ctx.vars[:vi])
+        @constraint(ctx.model, v[("b", "2")] == v[("a", "2")])
+    end
+    for per_unit in (true, false)
+        solve(net) = quiet(() -> solve_opf(net; (model_hook!)=tie!, per_unit))
+        @test !(solve(case([200.0, 240.0, 200.0], fill(250.0, 3)))["termination_status"] in SOLVED_STATUSES)
+        net = case([200.0, -Inf, -Inf], [250.0, Inf, Inf])
+        result = solve(net)
+        @test result["termination_status"] in SOLVED_STATUSES
+        @test isapprox(result["bus"]["b"]["2"]["vm"], 230.0; rtol=ORACLE_PF_RTOL)
+        @test isempty(codes(net, result))
+    end
+    # The model has a row for every limit and none for "no limit", in each family, and
+    # the reader that the solution check and the operability margins share agrees.
+    net = case([200.0, -Inf, 210.0], [250.0, 251.0, Inf])
+    merge!(net["bus"]["b"], Dict{String,Any}("vpn_min" => [-Inf, 200.0, -Inf], "vpn_max" => [Inf, Inf, 250.0],
+        "vpp_min" => [-Inf, 1.0, -Inf], "vpp_max" => [Inf, 500.0, 500.0]))
+    rows = Set((k.family, k.index[2]) for k in opf_object_keys(quiet(() -> build_opf_model(net; add_objective=false)); kind=:constraint)
+        if startswith(string(k.family), "bus_v") && k.index[1] == "b")
+    stated = Set([(:bus_voltage_lower, 1), (:bus_voltage_lower, 3), (:bus_voltage_upper, 1), (:bus_voltage_upper, 2),
+        (:bus_vpn_lower, 2), (:bus_vpn_upper, 3), (:bus_vpp_lower, 2), (:bus_vpp_upper, 2), (:bus_vpp_upper, 3)])
+    @test rows == stated
+    read = [e for e in BMOPFTools._bus_voltage_limits(net) if e.bus == "b"]
+    @test count(e -> e.lb !== nothing, read) + count(e -> e.ub !== nothing, read) == length(stated)
+    @test all(e -> all(x -> x === nothing || isfinite(x), (e.lb, e.ub)), read)
+end
+
+@testset "conductors without a nominal voltage keep the case solvable" begin
+    quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
+    optimizers = [JuMP.optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0, "max_iter" => 1000,
+                      "mumps_pivtol" => pivtol, "mumps_scaling" => scaling) for (pivtol, scaling) in _VBF_MUMPS]
+    # Only a.1 is held, and a line carries the two unfed conductors to bus b.
+    net = parse_bmopf(joinpath(@__DIR__, "data", "neutral_only_link.json"))
+    merge!(net["voltage_source"]["source"], Dict{String,Any}("terminal_map" => ["1"], "v_magnitude" => [230.0], "v_angle" => [0.0]))
+    net["line"]["unfed"] = merge(deepcopy(net["line"]["phase"]),
+        Dict{String,Any}("terminal_map_from" => ["2", "3"], "terminal_map_to" => ["2", "3"]))
+    prepared, manifest = augment_case(net)
+    @test all(b -> prepared["bus"][b]["v_min"][2:3] == [-Inf, -Inf], ("a", "b"))
+    @test only(f for f in manifest.edit_findings if f.code == "W.PROV.VOLTAGE_BOUND_UNDETERMINED").detail["by_bus"]["b"]["v"] ==
+        Dict("2" => "no_supply", "3" => "no_supply")
+    solves(per_unit) = count(o -> quiet(() -> solve_opf(prepared; optimizer=o, per_unit))["termination_status"] in SOLVED_STATUSES, optimizers)
+    @test solves(true) >= length(optimizers) - _VBF_MARGIN
+    # In SI units a lower limit on the fed conductor alone, however wide, already makes
+    # the restoration phase fail with three of the settings.
+    @test solves(false) >= 1
+
+    # A 480 V delta with an earthed corner: 480 V, 0 V and 480 V to earth, whatever the
+    # corner is called.
+    for (labels, corner) in ((["a", "b", "c"], "b"), (["r", "s", "t"], "s"), (["1", "2", "4"], "4"))
+        live = filter(!=(corner), labels)
+        net = Dict{String,Any}(
+            "bus" => Dict{String,Any}(
+                "s" => Dict{String,Any}("terminal_names" => ["a", "b", "c", "n"], "perfectly_grounded_terminals" => ["n"]),
+                "l" => Dict{String,Any}("terminal_names" => labels, "perfectly_grounded_terminals" => [corner])),
+            "voltage_source" => Dict{String,Any}("vs" => Dict{String,Any}("bus" => "s", "terminal_map" => ["a", "b", "c"],
+                "v_magnitude" => fill(11000 / sqrt(3), 3), "v_angle" => [0.0, -2π / 3, 2π / 3])),
+            "transformer" => Dict{String,Any}("wye_delta" => Dict{String,Any}("t" => Dict{String,Any}(
+                "bus_from" => "s", "bus_to" => "l", "terminal_map_from" => ["a", "b", "c", "n"], "terminal_map_to" => labels,
+                "v_nom_from" => 11000.0, "v_nom_to" => 480.0, "s_rating" => 25e3, "r_series" => 0.1, "x_series" => 0.5))))
+        prepared, manifest = augment_case(net)
+        @test only(f for f in manifest.edit_findings if f.code == "W.PROV.VOLTAGE_BOUND_UNDETERMINED").detail["by_bus"]["l"]["v"] ==
+            Dict(t => "earthed_phase" for t in labels)
+        for case in (net, prepared)
+            result = quiet(() -> solve_opf(case))
+            @test result["termination_status"] in SOLVED_STATUSES
+            @test all(t -> isapprox(result["bus"]["l"][t]["vm"], 480.0; rtol=ORACLE_PF_RTOL), live)
+        end
+    end
 end

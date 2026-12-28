@@ -68,11 +68,12 @@ const _BUS_VOLTAGE_MAGNITUDE_BOUNDS = (
     ("vpp", "vpp_min", "vpp_max"), ("vpos", "vpos_min", "vpos_max"))
 
 """True when `bus` declares a lower (`:lower`), upper (`:upper`) or either (`:any`)
-voltage-magnitude bound of any kind in `_BUS_VOLTAGE_MAGNITUDE_BOUNDS`."""
+voltage-magnitude bound of any kind in `_BUS_VOLTAGE_MAGNITUDE_BOUNDS`. A field
+whose every entry means "no limit" declares none."""
 function _has_voltage_magnitude_bound(bus, side::Symbol=:any)
     bus isa AbstractDict || return false
     any(_BUS_VOLTAGE_MAGNITUDE_BOUNDS) do (_, lo, hi)
-        (side != :upper && haskey(bus, lo)) || (side != :lower && haskey(bus, hi))
+        (side != :upper && _limits_something(bus, lo)) || (side != :lower && _limits_something(bus, hi))
     end
 end
 

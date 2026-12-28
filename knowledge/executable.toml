@@ -204,7 +204,7 @@
 # transformer from the reference-unit library or nameplate parameters (calibrated,
 # fixed or free tap; transformer star-point grounding of the old bus's neutral) and
 # optionally a SourceImpedanceEdit Thevenin branch. I.SCENARIO.SUPPLY_TAP_CALIBRATED,
-# W.SCENARIO.SUPPLY_UNIT_UNDERSIZED and its exclusion reasons are defined in
+# I.SCENARIO.SUPPLY_SOURCE_UNBALANCED, W.SCENARIO.SUPPLY_UNIT_UNDERSIZED and its exclusion reasons are defined in
 # docs/src/findings.md. A study assumption: no PSK claim, contract or JSON adapter.
 # analyze raises I.PROV.SOURCE_AT_LV_BUSBAR (defined in docs/src/findings.md) for a
 # three-phase voltage source pinned on an LV bus that supplies loads with no Thevenin
@@ -272,6 +272,10 @@
 # between a winding's coil voltage and the nominal of its bus from its terminal
 # roles, for classic propagation, the custom-base check and the scaling report.
 # Coordinates only, no PSK claim.
+# src/network/source_nominal.jl gives the nominal voltage of a source, from
+# bus.v_declared or other evidence in the case, for levels, bases and augmented
+# bounds. W/I.VOLT.SOURCE_NOMINAL_* are defined in docs/src/findings.md. A data
+# reading, no PSK claim, contract or JSON adapter.
 # analyze raises W.SCALE.ZONE_CURRENT_BASE_FALLBACK (defined in
 # docs/src/findings.md) for multi-bus LV zones whose zonal_ampacity base comes
 # from a transformer rating or the default; a scaling diagnostic, no PSK claim.
@@ -283,6 +287,9 @@
 # (src/augmentation/thermal.jl) and lists the linecodes where that is not
 # possible in I.PROV.CONDUCTOR_RESISTANCE_UNRESOLVED (docs/src/findings.md); a
 # heuristic, no PSK claim, contract or JSON adapter.
+# The optional voltage snap (src/augmentation/voltage_bounds.jl) lists the buses it
+# leaves alone between two levels in I.PROV.VOLTAGE_SNAP_AMBIGUOUS
+# (docs/src/findings.md); a heuristic, no PSK claim, contract or JSON adapter.
 schema_version = "0.7.0"
 
 [[contract]]
@@ -1145,6 +1152,7 @@ source_paths = [
   "ext/BMOPFOpfExt/per_unit.jl",
   "src/network/per_unit_bases.jl",
   "src/network/winding_voltage.jl",
+  "src/network/source_nominal.jl",
   "src/io/project_solution.jl",
   "src/validation/schemas/draft_bmopf_schema.json",
   "test/projection_tests.jl",

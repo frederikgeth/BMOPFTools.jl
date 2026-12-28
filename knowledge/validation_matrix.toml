@@ -1,6 +1,7 @@
 # Validation matrix: which kind of evidence supports each model component.
 #
-# This file is the source of the matrix on docs/src/validation.md. Every cell
+# This file is the source of the matrix on docs/src/validation.md and of the
+# component pages that docs/evidence_records.jl writes. Every cell
 # cites named test sets, with what each compares, in which unit, and within
 # what threshold. The threshold is the one in the assertion, not a solver
 # setting.
@@ -243,6 +244,27 @@ data_path = "One deck. OpenDSS reads it directly; BMOPFTools reads it with from_
 shared = "The deck. Each tool applies the precedence of line, linecode and geometry ratings on its own."
 open_question = "OpenDSS assumes 400 A where the deck states no normal rating; the import gives no limit there, on purpose. Seasonal ratings (Seasons, Ratings) are not covered."
 fixtures = ["test/data/opendss_line_ratings/line_ratings.dss"]
+
+[[row.evidence.check]]
+id = "wire-rating-import"
+test = "test/dss_line_ratings_opendss_tests.jl"
+testsets = ["Wire ratings against OpenDSS WireData"]
+question = "Does each conductor of a line built from wire data get the rating OpenDSS holds for that conductor's wire?"
+observable = "i_max of 16 lines built from a geometry or a spacing with wires, against the normamps OpenDSS holds for the wire of each conductor (9 unreduced lines) or reports for the line (the rest)"
+unit = "A"
+threshold = "exact equality: a rating is copied, not computed"
+origin = "recomputed_live"
+claim = "distinguishes"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: the normamps and rac properties of WireData and CNData, Lines.RMatrix() and Lines.NormAmps()"
+alternative = "The one rating OpenDSS reports for the line, given to every conductor"
+rejects_alternative = true
+controls = ["one rating per line is rejected"]
+alternative_detail = "On four lines with a smaller neutral the imported limits differ from the line rating OpenDSS reports."
+data_path = "One deck. OpenDSS reads it directly; BMOPFTools reads it with from_dss."
+shared = "The deck. The wire of each conductor is found from the self resistance OpenDSS computes, not from the deck text the import reads."
+open_question = "For reduced lines and cables only the first conductor is compared with OpenDSS, because the matrix does not show the wires; their other entries are checked against the deck text."
+fixtures = ["test/data/opendss_line_ratings/wire_ratings.dss"]
 
 [[row.evidence]]
 kind = "invariance"
@@ -927,6 +949,18 @@ execution = "ci"
 reference = "OpenDSS, through OpenDSSDirect.jl: Vsource with Z1/Z0 or MVAsc3/MVAsc1"
 shared = "The deck and the hand-built network are written from one specification, and OpenDSS's fault-level conversion is the same textbook relation the edit uses, so the check covers the edit's construction (bus, branch, source move, neutral reference), not the choice of fault level."
 
+[[row.evidence.check]]
+test = "test/source_nominal_opendss_tests.jl"
+testsets = ["OpenDSS solution of an exported source"]
+observable = "complex node voltages at both ends of a line with a balanced and a single-phase load, from the deck that to_dss writes after from_dss, for a source at 0.95 and 1.05 pu of basekv with its impedance given as fault levels, fault currents, ohms or not at all"
+unit = "V"
+threshold = "0.01 V absolute"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl, on the original deck"
+shared = "OpenDSS solves both decks, so the check covers the import and export of the source, not this package's solver."
+
 # ---------------------------------------------------------------------------
 
 [[row]]
@@ -1056,7 +1090,7 @@ shared = "The deck and the hand-built BMOPF network are written from one specifi
 [[row.evidence.check]]
 test = "test/winding_voltage_level_opendss_tests.jl"
 testsets = ["Voltage levels against OpenDSS kVBase"]
-observable = "nominal voltage level of each bus against the kVBase OpenDSS assigns; of the eight decks, only the unit with a coil between two phases distinguishes the per-conductor rule for two-terminal windings from the raw nominal voltage"
+observable = "nominal voltage level of each bus against the kVBase OpenDSS assigns; of the nine decks, one holds the source off its nominal (1.02 pu), and only the unit with a coil between two phases distinguishes the per-conductor rule for two-terminal windings from the raw nominal voltage"
 unit = "V"
 threshold = "5e-3 relative (VOLTAGE_LEVEL_KVBASE_RTOL)"
 origin = "recomputed_live"
@@ -1205,6 +1239,23 @@ atol = 0.01
 rtol = 2e-4
 fixtures = ["test/data/pf_comparison/pf_autotransformer.dss"]
 shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
+
+[[row.evidence.check]]
+test = "test/regulator_bond_tests.jl"
+testsets = [
+  "OpenDSS oracle: regulator earthed on both sides, through from_dss",
+  "OpenDSS oracle: two regulators that share an unearthed neutral bushing",
+]
+observable = "complex node voltages, in SI and per unit, from solve_opf and solve_pf; for the unit earthed on both sides also its winding currents and the current each side's earth supplies, for both regulator types, at taps 0.95, 1.0 and 1.05, with and without load"
+unit = "V, A"
+threshold = "voltages: 0.01 V absolute or 2e-4 relative, whichever is larger; currents: 1e-6 relative"
+atol = 0.01
+rtol = 2e-4
+fixtures = [
+  "test/data/regulator_bonds/lone_regulator.dss",
+  "test/data/regulator_bonds/regulator_bank.dss",
+]
+shared = "The unit earthed on both sides is imported from the deck with from_dss, so an import error would not be separated from a model error. The bank is written by hand from the deck. OpenDSS represents each regulator as two isolated windings; the bank's shared bushing is a 1e-7 ohm reactor in the deck."
 
 [[row.evidence.check]]
 id = "regulator-tap-referral"

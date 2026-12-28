@@ -12,6 +12,8 @@
 #   unit     — physical unit, or "" for a count, flag, ratio or name.
 #   findings — Finding codes whose firing the key decides (registry codes only).
 #   used_by  — entry points that read the key.
+#   pattern  — optional: regular expression a string value must match, for the
+#              schema.
 #
 # The rationale for each default value stays in the comments of
 # config/default.toml; this file states what the key controls.
@@ -69,6 +71,7 @@ title = "Provenance fingerprints"
 intro = """
 `dss_defaults` holds the values OpenDSS substitutes when a field is missing; a
 match means the value probably came from the tool, not from data.
+`load_placement` decides when loads sit on too few buses.
 `switch_like` decides when a line is electrically a switch. `earthing` holds
 the ratios that judge the size of a finite earth tie; they are judgments, not
 values from a standard, and apply unchanged at every voltage level."""
@@ -417,9 +420,15 @@ findings = ["E.SOL.POWER_BALANCE"]
 used_by = ["profile_solution", "solution_check"]
 
 ["solution.load_residual_abs"]
-effect = "Reports a load whose reported power differs from its setpoint or its load law by more than this. Also the absolute floor of the device-power check."
+effect = "Reports a load coil whose reported active or reactive power differs from its setpoint or its load law by more than this plus `load_residual_rtol` times the coil's apparent power. Also the absolute floor of the device-power check."
 unit = "W, var"
 findings = ["E.SOL.LOAD_RESIDUAL", "E.SOL.LOAD_MODEL_RESIDUAL", "E.SOL.DEVICE_POWER_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.load_residual_rtol"]
+effect = "Relative part of the load residual tolerance: a fraction of the apparent power of the coil's setpoint, or of its load law at the reported voltage. `0` leaves the absolute part alone."
+unit = ""
+findings = ["E.SOL.LOAD_RESIDUAL", "E.SOL.LOAD_MODEL_RESIDUAL"]
 used_by = ["profile_solution", "solution_check"]
 
 ["solution.pf_residual_rtol"]
@@ -447,7 +456,7 @@ findings = ["E.SOL.KCL_RESIDUAL"]
 used_by = ["profile_solution", "solution_check"]
 
 ["solution.branch_current_rtol"]
-effect = "A reported line end or transformer winding current fails when it differs from the recomputed one by more than `branch_current_abs` plus this fraction of the numerical scale of the row (the sum of the magnitudes of its terms). A transformer rating is decided on the recomputed current when its loading is outside this tolerance of the acceptance limit."
+effect = "A reported line end, transformer winding, capacitor or element earth current fails when it differs from the recomputed one by more than `branch_current_abs` plus this fraction of the numerical scale of the row (the sum of the magnitudes of its terms). A transformer rating is decided on the recomputed current when its loading is outside this tolerance of the acceptance limit."
 unit = ""
 findings = ["E.SOL.BRANCH_CURRENT_RESIDUAL"]
 used_by = ["profile_solution", "solution_check"]
@@ -477,7 +486,7 @@ findings = ["E.SOL.CONNECTION_VOLTAGE_RESIDUAL"]
 used_by = ["profile_solution", "solution_check"]
 
 ["solution.device_power_rtol"]
-effect = "A reported coil power fails when it differs from V·conj(I) by more than `load_residual_abs` plus this fraction of the product of the coil voltage and current magnitudes."
+effect = "A reported coil power fails when it differs from V·conj(I) by more than `load_residual_abs` plus this fraction of the product of the coil voltage and current magnitudes. For the loss of a line or transformer and the reactive power of a capacitor, it is the relative voltage error whose effect is tolerated."
 unit = ""
 findings = ["E.SOL.DEVICE_POWER_RESIDUAL"]
 used_by = ["profile_solution", "solution_check"]
@@ -762,6 +771,97 @@ unit = "°C"
 findings = ["W.PROV.CONDUCTOR_NAME_MISMATCH"]
 used_by = ["analyze", "provenance_analysis"]
 
+["provenance.load_placement.region"]
+pattern = '^\s*([A-Za-z]{2}(-.+)?)?\s*$'
+effect = "Two-letter code of the jurisdiction, optionally with a suffix (`\"GB-NGED\"`), or an empty string. `GB` and `UK` allow two customers per connection, because looped services are common there; every other value allows one. When empty, the general limits apply and the message says so. It is not inferred from the network."
+unit = ""
+findings = ["I.PROV.LOAD_PLACEMENT", "I.PROV.LOAD_SHARED_BUSES"]
+used_by = ["analyze", "service_area_analysis"]
+
+["provenance.load_placement.reference_share"]
+effect = "Limit for load buses that hold several customers and can be paired with an empty service end nearby, as a share of the load buses."
+unit = "fraction"
+findings = ["I.PROV.LOAD_PLACEMENT"]
+used_by = ["analyze", "service_area_analysis"]
+
+["provenance.load_placement.reference_share_mains"]
+effect = "The same limit when loads on mains buses are counted too."
+unit = "fraction"
+findings = ["I.PROV.LOAD_PLACEMENT"]
+used_by = ["analyze", "service_area_analysis"]
+
+["provenance.load_placement.reference_share_looped"]
+effect = "Replaces both limits when `region` is `GB` or `UK`; only buses with more than two customers count."
+unit = "fraction"
+findings = ["I.PROV.LOAD_PLACEMENT"]
+used_by = ["analyze", "service_area_analysis"]
+
+["provenance.load_placement.significance_level"]
+effect = "A count is above its limit when a binomial distribution at the limit gives that count or more with at most this probability. Buses are taken as independent, so the level is nominal."
+unit = "1"
+findings = ["I.PROV.LOAD_PLACEMENT"]
+used_by = ["analyze", "service_area_analysis"]
+
+["provenance.load_placement.min_load_buses"]
+effect = "Load buses needed for a verdict; with fewer the check does not apply."
+unit = ""
+findings = ["I.PROV.LOAD_PLACEMENT", "I.PROV.LOAD_SHARED_BUSES", "I.PROV.LOAD_RESOLUTION_MIXED", "W.PROV.LOAD_PLACEMENT_UNASSESSED"]
+used_by = ["analyze", "service_area_analysis"]
+
+["provenance.load_placement.min_paired_buses"]
+effect = "Paired buses needed for the Finding."
+unit = ""
+findings = ["I.PROV.LOAD_PLACEMENT"]
+used_by = ["analyze", "service_area_analysis"]
+
+["provenance.load_placement.spacing_factor"]
+effect = "Search radius for an empty end, as a multiple of the median distance along the network from a service end to the next."
+unit = "ratio"
+findings = ["I.PROV.LOAD_PLACEMENT", "I.PROV.LOAD_SHARED_BUSES"]
+used_by = ["analyze", "service_area_analysis"]
+
+["provenance.load_placement.radius_min_m"]
+effect = "Smallest search radius."
+unit = "m"
+findings = ["I.PROV.LOAD_PLACEMENT", "I.PROV.LOAD_SHARED_BUSES"]
+used_by = ["analyze", "service_area_analysis"]
+
+["provenance.load_placement.radius_max_m"]
+effect = "Largest search radius."
+unit = "m"
+findings = ["I.PROV.LOAD_PLACEMENT", "I.PROV.LOAD_SHARED_BUSES"]
+used_by = ["analyze", "service_area_analysis"]
+
+["provenance.load_placement.end_length_min_m"]
+effect = "An empty line end shorter than this is a drawing stub, not an unused service."
+unit = "m"
+findings = ["I.PROV.LOAD_PLACEMENT", "I.PROV.LOAD_SHARED_BUSES"]
+used_by = ["analyze", "service_area_analysis"]
+
+["provenance.load_placement.shared_share_min"]
+effect = "Share of load buses with several customers from which they are noted."
+unit = "fraction"
+findings = ["I.PROV.LOAD_SHARED_BUSES"]
+used_by = ["analyze", "service_area_analysis"]
+
+["provenance.load_placement.aggregate_areas_min"]
+effect = "Number of areas with one or a few loads for the whole area from which mixed resolution is noted."
+unit = ""
+findings = ["I.PROV.LOAD_RESOLUTION_MIXED"]
+used_by = ["analyze", "service_area_analysis"]
+
+["provenance.load_placement.aggregate_end_share_min"]
+effect = "Share of all low-voltage service ends that those areas must hold."
+unit = "fraction"
+findings = ["I.PROV.LOAD_RESOLUTION_MIXED"]
+used_by = ["analyze", "service_area_analysis"]
+
+["provenance.load_placement.undetermined_load_share_max"]
+effect = "Share of loads in areas without a nominal voltage or with a line without a length above which there is no conclusion."
+unit = "fraction"
+findings = ["W.PROV.LOAD_PLACEMENT_UNASSESSED"]
+used_by = ["analyze", "service_area_analysis"]
+
 ["provenance.switch_like.z_per_m"]
 effect = "Reports a line whose every linecode diagonal is below this."
 unit = "Ω/m"
@@ -965,9 +1065,9 @@ findings = []
 used_by = ["augment_case"]
 
 ["augment.voltage_snap.tolerance"]
-effect = "Snaps only when the relative distance to the nearest standard level, abs(v / standard − 1), is at most this; other buses are left unchanged."
+effect = "Snaps only when the relative distance to the nearest standard level, abs(v / standard − 1), is at most this; other buses are left unchanged. A voltage that is not at a level is also left unchanged when a second level is within 7 %, or within this tolerance and less than twice as far as the nearest."
 unit = ""
-findings = []
+findings = ["I.PROV.VOLTAGE_SNAP_AMBIGUOUS"]
 used_by = ["augment_case"]
 
 ["augment.voltage_snap.levels"]
@@ -988,8 +1088,14 @@ unit = ""
 findings = []
 used_by = ["augment_case"]
 
+["augment.smart_ibr.other_voltage"]
+effect = "What to do with a profile whose units read another nominal voltage than the region's `v_nominal`: `\"refuse\"` leaves the law blank and raises the Finding; `\"scale\"` scales the breakpoints by the ratio of the two voltages, with confidence `:heuristic`. An unknown voltage is refused either way."
+unit = ""
+findings = ["I.IBR.PRESET_SCALED", "W.IBR.PRESET_VOLTAGE_MISMATCH", "W.IBR.PRESET_VOLTAGE_UNKNOWN"]
+used_by = ["augment_case"]
+
 ["augment.smart_ibr.regions"]
-effect = "Volt-var and volt-watt presets by region name. Add a table to define your own region; its contents are checked by `augment_case`, not by `load_config`."
+effect = "Volt-var and volt-watt presets by region name, each with `v_nominal`, the nominal voltage in V its breakpoints are for. Add a table to define your own region; its contents are checked by `augment_case`, not by `load_config`."
 unit = ""
 findings = []
 used_by = ["augment_case"]

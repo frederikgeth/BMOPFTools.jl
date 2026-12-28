@@ -102,7 +102,7 @@ reach [`analyze`](@ref) as findings (see
 
 ## 2. Analyze & diagnose
 
-[`analyze`](@ref) runs fifteen passes (inventory, connectivity, voltage levels,
+[`analyze`](@ref) runs sixteen passes (inventory, connectivity, voltage levels,
 provenance, schema, completeness, domain rules, redundancy, integrity, spec
 conformance, benchmark readiness, and more) and returns a
 [`SummaryReport`](@ref). Each diagnostic is a [`Finding`](@ref) with a stable
@@ -150,7 +150,7 @@ The default [`FixRecipe`](@ref) runs the exact and scope-reducing repairs
 (largest connected component, series-line merging, zero-load removal, satisfied
 source-bus bounds, earthed ideal conductors); the passes that idealize
 impedances or change OPF physics are opt-in. The
-[`fix_case` pass table](@ref fix) lists all eleven. On this feeder the
+[`fix_case` pass table](@ref fix) lists all twelve. On this feeder the
 manifest shows the stub lines and their leaf buses removed, and the lines at
 buses where the linecode changes left unmerged.
 

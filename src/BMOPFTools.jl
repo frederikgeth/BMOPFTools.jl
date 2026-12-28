@@ -35,7 +35,7 @@ using Graphs: Graphs, SimpleGraph, add_edge!, add_vertex!, connected_components,
     degree, dst, edges, gdistances, ne, neighbors, nv, src
 import JSON3
 import SHA
-using StatsFuns: log1pexp, logistic
+using StatsFuns: binomccdf, log1pexp, logistic
 import PowerIO
 
 # The published schema's own `$id`, stamped into `meta.$schema` on write. The
@@ -1390,6 +1390,9 @@ include("analysis/finding_interpretation.jl")
 include("analysis/winding_limit_coverage.jl")
 include("analysis/feeder_reach.jl")
 include("analysis/transformer_downstream.jl")
+include("analysis/service_areas.jl")
+include("analysis/load_placement.jl")
+include("analysis/unloaded_taps.jl")
 include("analysis/operational.jl")
 include("analysis/load_models.jl")
 include("analysis/provenance.jl")
@@ -1411,6 +1414,7 @@ include("validation/voltage_reference.jl")
 include("validation/integrity.jl")
 include("validation/spec_conformance.jl")
 include("validation/transformer_windings.jl")
+include("validation/solution_inputs.jl")
 include("validation/solution.jl")
 include("validation/solution_earth_ties.jl")
 include("validation/solution_residuals.jl")
@@ -1430,6 +1434,7 @@ include("network/kron_reduce.jl")
 include("network/neutral_kron.jl")
 include("network/winding_voltage.jl")
 include("validation/connection_voltage.jl")
+include("network/source_nominal.jl")
 include("network/per_unit_bases.jl")
 
 include("report/formatting.jl")
@@ -1490,7 +1495,7 @@ function analyze(net::Dict{String,Any}; t_index::Int=1, config::Dict=_DEFAULT_CO
 end
 
 function _analyze(net::Dict{String,Any}, t_index::Int, config::Dict)
-    working = _s_max_null_to_inf(_with_materialized_roles(
+    working = _null_to_no_limit(_with_materialized_roles(
         is_timeseries(net) ? get_snapshot(net, t_index) : net))
     findings = Finding[]
     results  = Dict{Symbol,Dict{String,Any}}()
@@ -1499,6 +1504,8 @@ function _analyze(net::Dict{String,Any}, t_index::Int, config::Dict)
     results[:inventory]      = inventory_analysis(working, findings)
     results[:voltage_levels] = voltage_level_analysis(working, findings)
     results[:connectivity]   = connectivity_analysis(working, findings;
+        voltage_levels=results[:voltage_levels], config=config)
+    results[:service_areas]  = service_area_analysis(working, findings;
         voltage_levels=results[:voltage_levels], config=config)
     results[:diversity]      = diversity_analysis(working, findings; config=config)
     results[:operational]    = operational_analysis(working, findings; config=config)
@@ -1626,20 +1633,19 @@ Returns a [`SolutionReport`](@ref) which can be rendered to Markdown with
 function profile_solution(net::Dict{String,Any}, result::Dict{String,Any};
                            t_index::Int=1, config::Dict=_DEFAULT_CONFIG)
     _check_config(config)
-    working  = _s_max_null_to_inf(_with_materialized_roles(
-        is_timeseries(net) ? get_snapshot(net, t_index) : net))
+    inputs = _solution_inputs(is_timeseries(net) ? get_snapshot(net, t_index) : net, result)
     tolerances = _solution_tolerances(config)
     findings = Finding[]
     results  = Dict{Symbol,Dict{String,Any}}()
-    results[:solution] = solution_check(working, result, findings; config)
-    results[:transformer_loading] = _transformer_loading_summary(working, result, results[:solution], findings)
-    results[:voltage_zones] = voltage_zone_summary(working, result; config)
+    results[:solution] = _solution_check(inputs, findings; config)
+    results[:transformer_loading] = _transformer_loading_summary(inputs.net, inputs.result, results[:solution], findings)
+    results[:voltage_zones] = voltage_zone_summary(inputs.net, inputs.result; config)
     results[:optimization] = _optimization_summary(result)
     binding = _check_result_binding(net, result, t_index, findings)
     optimality = _optimality_evidence(result, results[:optimization], findings; tolerances,
                                       profiled_case=_bound_case_fingerprint(binding))
     operability = _operability_enabled(config) || haskey(result, "operability") ?
-        _operability_evidence(net, result, findings; t_index, config) : nothing
+        _guarded_operability(net, result, findings; t_index, config) : nothing
     results[:verdict] = _solution_verdict(results[:solution], optimality, binding, findings;
                                           operability)
     meta = Dict{String,Any}(
@@ -3424,7 +3430,9 @@ than a universal local power base. Use [`opf_coordinate_bases`](@ref) for
 bus-local hook literals and residual interpretation. `v_base_assumptions`
 lists the transformer windings on the path to a base for which the case does not
 decide the relation between nominal voltage and per-conductor base; the plain
-nominal-voltage ratio was used there.
+nominal-voltage ratio was used there. `v_base_source` states the voltage source the
+bases start from, its `nominal_v` and `setpoint_v`, and in `basis` where the nominal
+came from; it is `nothing` when the policy declares the bases or the case has no source.
 """
 function opf_bases end
 
@@ -5169,6 +5177,7 @@ export transformer_phase_relation
 export inventory_analysis
 export voltage_level_analysis
 export connectivity_analysis
+export service_area_analysis
 export diversity_analysis
 export operational_analysis
 export load_model_analysis

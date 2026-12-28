@@ -749,6 +749,28 @@ function _restore_dss_load_model_7!(net, dn, repairs, second_coils)
     net
 end
 
+# OpenDSS states the nominal (`basekv`) and the set-point (`pu`) of a Vsource
+# separately; `v_magnitude` is their product. Keep the nominal as `v_declared` on
+# the source's bus. PowerIO gives it per phase, whatever the number of phases.
+# Sources that state different nominals for one bus declare none.
+function _declare_dss_source_nominals!(net, dn)
+    nominals = Dict{String,Vector{Float64}}()
+    for item in dn.data.sources
+        kv = _powerio_float(_powerio_extra(item, "nominal_phase_kv"))
+        source = get(_table(net, "voltage_source"), lowercase(string(item.name)), nothing)
+        source isa AbstractDict && kv !== nothing && isfinite(kv) && kv > 0 || continue
+        setpoint = _source_setpoint(source)
+        nominal = 1000 * kv
+        # At pu = 1 the two are one number: keep the rounding of `v_magnitude`.
+        setpoint !== nothing && isapprox(setpoint, nominal) && (nominal = setpoint)
+        push!(get!(() -> Float64[], nominals, source["bus"]), nominal)
+    end
+    for (bus, values) in nominals
+        all(isapprox(first(values)), values) || continue
+        haskey(net["bus"], bus) && (net["bus"][bus]["v_declared"] = first(values))
+    end
+end
+
 # Validate static CVR emission (#333) and reconstruct source-declared winding
 # resistance (#356) from PowerIO's public IR. Neither changes BMOPF JSON intake.
 function _restore_dss_intake_fidelity!(net, dn, second_coils=Dict{String,String}())
@@ -984,7 +1006,7 @@ function _powerio_bmopf_field_mapping(dn, net; diagnostics=nothing,
     end
     for (field, target, transform) in (
         ("angle", "voltage_source.v_angle", "source_angle_with_phase_sequence"),
-        ("basekv", "voltage_source.v_magnitude", "line_to_neutral_voltage_conversion"),
+        ("basekv", "voltage_source.v_magnitude;bus.v_declared", "line_to_neutral_voltage_conversion"),
     )
         scopes = String[]
         for item in dn.data.sources
@@ -1217,11 +1239,15 @@ the load's voltage band raises `W.PROV.DSS_COIL_OUTSIDE_VOLTAGE_BAND`. Two-phase
 delta generators and PVSystems raise `E.PROV.DSS_OPEN_DELTA_UNSUPPORTED`.
 
 # Line ratings
-`i_max` is the continuous rating `normamps`, per conductor. A line without a
+`i_max` is the continuous rating `normamps`, per conductor. A line built from
+wire data (`geometry`, or `spacing` with `wires`) gets the rating of each
+conductor's own wire, where OpenDSS reports that of the first conductor;
+`_meta["opendss_line_ratings"]["conductors"]` records both. A line without a
 stated `normamps` gets no `i_max`: the OpenDSS default (400 A) is not imported.
 The emergency rating `emergamps` is recorded in `_meta["opendss_line_ratings"]`
 and not enforced. A line that states only `emergamps` raises
-`W.PROV.DSS_EMERGENCY_RATING_ONLY`.
+`W.PROV.DSS_EMERGENCY_RATING_ONLY`. A conductor whose wire has no rating gets
+one from another conductor and raises `W.PROV.DSS_CONDUCTOR_RATING_ASSUMED`.
 
 # Disabled equipment
 An element the deck disables is left out, as OpenDSS leaves it out of its
@@ -1312,6 +1338,7 @@ function from_dss(path::AbstractString;
     _normalize_transformer_no_load_shunts!(net, dn)
     _normalize_transformer_secondary_taps!(net, dn)
     _restore_dss_intake_fidelity!(net, dn, second_coils)
+    _declare_dss_source_nominals!(net, dn)
 
     # n_ref is a perfectly grounded winding/source return, not a physical
     # earth wire. It remains separate from the conductor neutral n.

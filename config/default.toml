@@ -224,8 +224,13 @@ active_fraction = 0.01
 # generation), with an absolute floor [W, var]
 power_balance_rtol = 0.01
 power_balance_abs = 1.0
-# Load setpoint and load-model power residual [W, var]
+# Load setpoint and load-model power residual, per coil: an absolute part
+# [W, var], which alone decides at a zero setpoint, plus a fraction of the
+# coil's apparent power |P + jQ| (the setpoint, or the load model at the
+# reported voltage). The default fraction equals device_power_rtol, the
+# agreement the same reported power must have with V · conj(I)
 load_residual_abs = 1.0
+load_residual_rtol = 1e-6
 # Fixed-power-factor residual, relative to the device rating
 pf_residual_rtol = 1e-3
 # Recompute the circuit equations (nodal current balance, line end and
@@ -401,6 +406,33 @@ resistance_rtol = 0.05  # widen each conductor's resistance band by this fractio
 temperature_min_C = 20.0  # the band runs from the DC resistance at this temperature ...
 temperature_max_C = 90.0  # ... to the AC resistance at this one
 
+# Loads on too few buses  (analysis/load_placement.jl)
+#
+# One verdict per network. A load bus counts when it holds more customers than
+# one connection normally serves and can be paired with an empty service end of
+# its own nearby. Two customers at a service end count only with an empty end
+# that leaves the same point; otherwise they are taken as a looped service. The
+# reference shares were chosen in December 2026 after seeing 190 low-voltage
+# cases, ten of them with loads placed by address, all ten from one utility and
+# one conversion method. The rates of flats, vacant ends, street lights and
+# looped services in the simulations behind them were assumed.
+[provenance.load_placement]
+region = ""                         # two-letter code; "GB" and "UK" allow two customers per connection
+reference_share = 0.06              # of load buses: shared and paired with an empty end
+reference_share_mains = 0.09        # the same, counting loads on mains buses too
+reference_share_looped = 0.05       # replaces both for "GB" and "UK": buses with more than two customers
+significance_level = 0.01           # of the binomial test of each count against its reference
+min_load_buses = 100                # fewer: the check does not apply
+min_paired_buses = 5                # fewer: no Finding
+spacing_factor = 3.0                # search radius over the median distance between service ends
+radius_min_m = 10.0                 # the radius is kept within these bounds
+radius_max_m = 1000.0
+end_length_min_m = 2.0              # a shorter empty end is taken as a drawing stub
+shared_share_min = 0.25             # note shared buses from this share of load buses
+aggregate_areas_min = 5             # note mixed resolution from this many areas with one load ...
+aggregate_end_share_min = 0.10      # ... that hold this share of the service ends
+undetermined_load_share_max = 0.10  # more loads left out: no conclusion
+
 # Switch-like (near-zero-impedance) line detection
 [provenance.switch_like]
 z_per_m = 1e-6          # Ω/m on all diagonals
@@ -475,7 +507,10 @@ bands = [
 #
 # Snap rule: nearest standard level within the relative `tolerance` band; a
 # value outside every band is left unchanged (so genuinely non-standard buses
-# are preserved). Off by default — no behavior change unless enabled.
+# are preserved). So is a value that two levels could explain, such as 10.5 kV
+# (10 or 11 kV) or 34.65 kV (33 kV at 1.05 pu, or 35 kV); it is reported
+# (I.PROV.VOLTAGE_SNAP_AMBIGUOUS). Off by default — no behavior change unless
+# enabled.
 #
 # Levels are PHASE-TO-NEUTRAL (per-conductor) volts, matching how v_nom is
 # reported. The familiar line-to-line name is given in a comment in the preset
@@ -564,8 +599,14 @@ oversupply_ratio = 1.5   # generation (or IBR rating) / load, dimensionless
 [augment.smart_ibr]
 enabled = false         # opt-in
 region  = "Aus_A"       # "Aus_A" | "Aus_B" | "Aus_C" | "NZ"
+# Units that read another nominal voltage than the region's v_nominal:
+# "refuse" leaves the law blank with a Finding; "scale" scales the breakpoints
+# by the ratio of the two voltages and records it as a study assumption.
+other_voltage = "refuse"
 
 # ── Australia A (Queensland default, AS/NZS 4777.2:2020; grid_code_preset("AS4777.2_AUS_A")) ───
+[augment.smart_ibr.regions.Aus_A]
+v_nominal = 230.0           # V, phase to neutral: the supply the breakpoints are for
 [augment.smart_ibr.regions.Aus_A.volt_var]
 voltage_reference = "PN_PER_PHASE"
 breakpoints = [207.0, 220.0, 240.0, 258.0]   # [V1,V2,V3,V4]
@@ -580,6 +621,8 @@ p_unit      = "VA_FRACTION"
 p_ref       = "S_MAX"
 
 # ── Australia B (AS/NZS 4777.2:2020; a labeled assumption: grid_code_preset("AS4777.2_AUS_B")) ───
+[augment.smart_ibr.regions.Aus_B]
+v_nominal = 230.0           # V, phase to neutral: the supply the breakpoints are for
 [augment.smart_ibr.regions.Aus_B.volt_var]
 voltage_reference = "PN_PER_PHASE"
 breakpoints = [205.0, 220.0, 235.0, 255.0]
@@ -594,6 +637,8 @@ p_unit      = "VA_FRACTION"
 p_ref       = "S_MAX"
 
 # ── Australia C (AS/NZS 4777.2:2020; a labeled assumption: grid_code_preset("AS4777.2_AUS_C")) ───
+[augment.smart_ibr.regions.Aus_C]
+v_nominal = 230.0           # V, phase to neutral: the supply the breakpoints are for
 [augment.smart_ibr.regions.Aus_C.volt_var]
 voltage_reference = "PN_PER_PHASE"
 breakpoints = [215.0, 230.0, 240.0, 255.0]
@@ -608,6 +653,8 @@ p_unit      = "VA_FRACTION"
 p_ref       = "S_MAX"
 
 # ── New Zealand (AS/NZS 4777.2:2020; a labeled assumption: grid_code_preset("AS4777.2_NZ")) ───
+[augment.smart_ibr.regions.NZ]
+v_nominal = 230.0           # V, phase to neutral: the supply the breakpoints are for
 [augment.smart_ibr.regions.NZ.volt_var]
 voltage_reference = "PN_PER_PHASE"
 breakpoints = [207.0, 220.0, 235.0, 244.0]

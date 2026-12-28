@@ -355,6 +355,17 @@ end
         @test res["ibr"]["vD"]["a"]["pg"] ≈ 3000.0 atol=5.0
     end
 
+    @testset "droop without a positive coefficient is refused" begin
+        # The builder refuses exactly what E.INT.DC_DROOP_COEFFICIENT reports.
+        for extra in ("\"dc_v_set\":800.0", "\"dc_v_set\":800.0,\"dc_droop\":0.0")
+            net = mk(800.0, extra)
+            findings = BMOPFTools.Finding[]
+            BMOPFTools.integrity_check(net, findings)
+            @test count(f -> f.code == "E.INT.DC_DROOP_COEFFICIENT", findings) == 1
+            @test_throws ErrorException solve_opf(net)
+        end
+    end
+
     @testset "droop driven past band → saturates at Σs_max" begin
         # master pins v_dc = 1000, vD's droop centered at 600 with a stiff slope ⇒
         # the droop line demands huge power; it must clamp at +s_max = 8000 W.

@@ -15,9 +15,9 @@ function _vbn(net, bus="l"; kw...)
     nominal = Dict{String,Any}()
     for (family, lo, hi) in (("v", 0.85, 1.15), ("vpn", 0.90, 1.10), ("vpp", 0.90, 1.10))
         haskey(b, family * "_max") && any(e -> e.component_id == bus && e.field == family * "_max", manifest.entries) || continue
-        # Entries that do not limit a conductor have a zero lower bound.
+        # An entry limits its conductor from both sides or from neither.
         for (x, y) in zip(b[family * "_min"], b[family * "_max"])
-            @test iszero(x) || _vbn_same(x / lo, y / hi)
+            @test (x, y) == (-Inf, Inf) || _vbn_same(x / lo, y / hi)
         end
         nominal[family] = b[family * "_max"] ./ hi
     end
@@ -193,17 +193,17 @@ end
 
     @testset "conductors without a supply voltage" begin
         # `m` is a second return conductor, `5` a terminal nothing feeds. Their
-        # entries keep the place of the others and do not limit anything.
+        # entries keep the place of the others and mean "no limit".
         for (extra, neutral) in ("m" => ["n", "m"], "5" => ["n"])
             net = _wv_two("delta_wye", abc, ll, abcn, 400; extra=low("a", "b", "c", extra, "n"; neutral_terminal="n"), neutral)
             r, lv = _vbn(net), 400 / sqrt(3)
-            @test r.bus["vpn_min"][4] == 0.0 && r.bus["v_min"][4] == 0.0
-            @test _vbn_same(r.bus["vpn_max"], fill(1.1lv, 4))
+            @test all(f -> r.bus[f][4] == -Inf, ("vpn_min", "v_min")) && all(f -> r.bus[f][4] == Inf, ("vpn_max", "v_max"))
+            @test _vbn_same(r.bus["vpn_max"][1:3], fill(1.1lv, 3))
             @test _vbn_same(r.bus["vpn_min"][1:3], fill(0.9lv, 3))
             # Pairs in order: ab, ac, a-, bc, b-, c-.
             @test _vbn_same(r.bus["vpp_min"][[1, 2, 4]], fill(360, 3))
-            @test all(iszero, r.bus["vpp_min"][[3, 5, 6]])
-            @test _vbn_same(r.bus["vpp_max"], fill(440, 6))
+            @test all(==(-Inf), r.bus["vpp_min"][[3, 5, 6]]) && all(==(Inf), r.bus["vpp_max"][[3, 5, 6]])
+            @test _vbn_same(r.bus["vpp_max"][[1, 2, 4]], fill(440, 3))
             # The terminal nothing feeds is reported; the return is not.
             @test r.reasons == (extra == "m" ? Dict{String,Any}() : Dict(
                 "v" => Dict("5" => "no_supply"), "vpn" => Dict("5" => "no_supply"),
@@ -240,9 +240,9 @@ end
         wye() = numbered(_wv_two("delta_wye", nums[1:3], ll, nums, 400;
             extra=_WV_D("s" => _wv_bus(nums...), "l" => _wv_bus(nums...)), source_terminals=nums[1:3]))
         r = _vbn(wye())
-        @test _vbn_same(r.bus["v_min"], [0.85 * 400 / sqrt(3) .* ones(3); 0])
+        @test _vbn_same(r.bus["v_min"][1:3], fill(0.85 * 400 / sqrt(3), 3)) && r.bus["v_min"][4] == -Inf
         @test _vbn_same(r.bus["vpp_min"][[1, 2, 4]], fill(360, 3))
-        @test all(iszero, r.bus["vpp_min"][[3, 5, 6]]) && isempty(r.reasons)
+        @test all(==(-Inf), r.bus["vpp_min"][[3, 5, 6]]) && isempty(r.reasons)
         # Nothing shows what `4` is: a two-wire unit from `1` to `4`, not earthed.
         net = numbered(_wv_two("single_phase", ("1", "4"), ln, ("1", "4"), 240;
             extra=_WV_D("s" => _wv_bus("1", "2", "3", "4"), "l" => _wv_bus("1", "4")), source_terminals=nums[1:3]))
@@ -258,6 +258,55 @@ end
         @test _vbn(net).reasons["vpn"] == Dict("a" => "undecided_level")
         net["bus"]["l"]["v_declared"] = 240.0
         @test _vbn_same(_vbn(net).nominal["vpn"], [240])
+    end
+
+    @testset "an earthed corner is a phase, whatever its label" begin
+        undeclared(net) = (delete!(net, "terminal_conventions"); net)
+        corner(net) = _vbn(undeclared(net))
+        earthed(labels, g) = _WV_D("s" => _wv_bus(abcn...), "l" => _wv_bus(labels...; perfectly_grounded_terminals=[g]))
+        # The 480 V delta of the test above. The two other phases are at 480 V to earth.
+        for (labels, g) in ((("r", "s", "t"), "s"), (("1", "2", "4"), "4"), (("a", "b", "c"), "b"))
+            for net in (_wv_two("wye_delta", abcn, ll, labels, 480; extra=earthed(labels, g)),
+                        _wv_nw(_wv_winding("s", abcn, ln), _wv_winding("l", labels, 480, "DELTA"); extra=earthed(labels, g)))
+                r = corner(net)
+                @test !haskey(r.bus, "v_max")
+                @test r.reasons["v"] == Dict(t => "earthed_phase" for t in labels)
+                @test _vbn_same(r.nominal["vpp"], fill(480, 3))
+            end
+        end
+        # Two 240 V units with the earthed terminal `4` in common. Across phases
+        # 120° apart, `x1` stands at 240 V to `4` from A and `x2` at 240 V from B.
+        # Wound the same way round, `4` is the neutral of an open star, and x1-x2 is
+        # √3 × 240 V. Head to tail it is the corner of an open delta, and x1-x2 is
+        # 240 V: no bound may then be written from `4` as a neutral.
+        two(second, primaries) = begin
+            net = _wv_two("single_phase", primaries[1], ln, ("1", "4"), 240; extra=earthed(("1", "2", "4"), "4"))
+            units = net["transformer"]["single_phase"]
+            units["second"] = merge(deepcopy(only(values(units))), Dict{String,Any}(
+                "terminal_map_from" => collect(primaries[2]), "terminal_map_to" => collect(second)))
+            undeclared(net)
+        end
+        star, delta = ("2", "4"), ("4", "2")
+        to_neutral, across = (("a", "n"), ("b", "n")), (("a", "b"), ("b", "c"))
+        for (second, primaries, is_return) in ((star, to_neutral, true), (delta, to_neutral, false),
+                (star, across, true), (delta, across, false),
+                (delta, (("a", "n"), ("a", "n")), true))         # 120/240 V split phase
+            @test ("4" in BMOPFTools._shown_returns(two(second, primaries))) == is_return
+        end
+        # The bus levels count `4` as a phase, so the level needs a declaration.
+        net = two(star, to_neutral); net["bus"]["l"]["v_declared"] = 240.0
+        r = _vbn(net)
+        @test _vbn_same(r.bus["v_min"][1:2], fill(0.85 * 240, 2)) && _vbn_same(r.bus["vpp_max"][1], 1.1 * sqrt(3) * 240)
+        @test !haskey(_vbn(two(delta, to_neutral)).bus, "v_max")
+        # A delta load ends at three phases. A source that holds one of three equal
+        # voltages at 0 V earths a corner; one that feeds 120° apart has a neutral.
+        net = two(star, to_neutral)
+        net["load"] = _WV_D("motor" => _WV_D("bus" => "l", "terminal_map" => ["1", "2", "4"], "configuration" => "DELTA",
+            "p_nom" => zeros(3), "q_nom" => zeros(3)))
+        @test isempty(BMOPFTools._shown_returns(net))
+        source(angle) = _WV_D("bus" => _WV_D("s" => _wv_bus("1", "2", "4")), "voltage_source" => _WV_D("v" => _WV_D(
+            "bus" => "s", "terminal_map" => ["1", "2", "4"], "v_magnitude" => [480.0, 480.0, 0.0], "v_angle" => [0.0, angle, 0.0])))
+        @test isempty(BMOPFTools._shown_returns(source(-π / 3))) && BMOPFTools._shown_returns(source(-2π / 3)) == Set(["4"])
     end
 
     @testset "phases that are not equally far apart" begin
@@ -290,5 +339,34 @@ end
         found = only(f for f in record["edit_findings"] if f["code"] == _VBN_CODE)
         @test found["detail"]["by_bus"]["l"]["v"]["b"] == "earthed_phase"
         @test any(e -> e["rule"] == "conductor_voltage_unknown", record["entries"])
+        # "No limit" is null in the file and in the manifest, and an infinity in memory.
+        # The file is the same case.
+        prepared, manifest = augment_case(parse_bmopf(joinpath(@__DIR__, "data", "neutral_only_link.json")))
+        write_bmopf(prepared, joinpath(dir, "case.json"))
+        stored = JSON3.read(read(joinpath(dir, "case.json"), String))["bus"]["b"]
+        back = parse_bmopf(joinpath(dir, "case.json"))
+        entry = only(e for e in JSON3.read(JSON3.write(manifest_to_dict(manifest)))["entries"]
+                     if e["component_id"] == "b" && e["field"] == "v_min")
+        for (field, none) in (("v_min", -Inf), ("v_max", Inf), ("vpn_min", -Inf), ("vpn_max", Inf))
+            @test stored[field][2] === stored[field][3] === nothing && stored[field][1] > 0
+            @test back["bus"]["b"][field] == prepared["bus"]["b"][field]
+            @test back["bus"]["b"][field][2:3] == [none, none]
+        end
+        @test entry["new_value"][2] === nothing
+        @test BMOPFTools.case_sha256(back) == BMOPFTools.case_sha256(prepared)
+        # The schema and the other checks accept it for one conductor, and still refuse a
+        # negative limit.
+        valid = parse_bmopf(joinpath(@__DIR__, "data", "powerio_v08_bmopf.json"))
+        bus = valid["bus"]["secbus"]
+        merge!(bus, Dict{String,Any}("v_min" => [200.0, -Inf], "v_max" => [250.0, Inf], "vpp_min" => [-Inf], "vpp_max" => [Inf]))
+        @test schema_check(valid, Finding[])["jsonschema_valid"] && isempty(errors(analyze(valid)))
+        bus["v_min"][2] = -1.0
+        @test !schema_check(valid, Finding[])["jsonschema_valid"]
+        @test "E.DOM.VMIN_NEGATIVE" in (f.code for f in errors(analyze(valid)))
+        # A series leaves such an entry alone, also with a factor of zero.
+        prepared["time_series"] = Dict{String,Any}("off" => Dict{String,Any}("values" => [0.0]))
+        prepared["bus"]["b"]["time_series"] = Dict{String,Any}("v_max" => "off", "v_min" => "off")
+        snapshot = get_snapshot(prepared, 1)["bus"]["b"]
+        @test snapshot["v_max"] == [0.0, Inf, Inf] && snapshot["v_min"] == [0.0, -Inf, -Inf]
     end
 end

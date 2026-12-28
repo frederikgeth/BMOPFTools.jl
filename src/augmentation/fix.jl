@@ -19,6 +19,7 @@ Base.@kwdef struct FixRecipe
     apply_shunt_to_capacitor      :: Bool    = false  # opt-in: re-represent capacitive shunts
     apply_snap_transformer_impedance :: Bool = false  # opt-in: tiny placeholder leakage → 0
     apply_generator_s_max         :: Bool    = false  # opt-in: infer generator s_max (#560)
+    apply_fix_unloaded_taps       :: Bool    = false  # opt-in: hold free taps that feed nothing (#973)
 
     # What the adjacent-current-bound pass does with an inferred bound:
     # :enforce writes it as the element's i_max; :scale_only records it as a
@@ -97,6 +98,15 @@ controlled by the corresponding `apply_*` flag in `recipe`.
    feasible dispatches on the open Q side, or make a case infeasible. This is a study
    assumption, not a repair. Declared bounds are never overwritten. See
    [`bound_generator_reactive_power`](@ref).
+12. **Taps that feed nothing** *(opt-in, default off)* — for every transformer
+   with a free tap whose secondary side feeds no load, generator or IBR
+   (`I.DOM.XFMR_FREE_TAP_NO_CUSTOMERS`), set both tap bounds to the declared tap,
+   or to the nearest value in the range. A unit is skipped, with an entry that
+   says why, when the tap decides more than 1 % of its rating in the power that
+   shunts, lines and cores behind it draw, when a voltage limit there does not
+   hold at that tap or cannot be compared, or when its downstream side cannot be
+   told. Every entry has the estimated power. Run the pass after `augment_case`
+   when that adds the limits.
 
 # Example
 ```julia
@@ -112,7 +122,7 @@ function fix_case(net::Dict{String,Any};
                                                           TransformationManifest}
     _check_current_inference_mode(recipe.adjacent_current_bound_mode,
                                   "adjacent_current_bound_mode")
-    net    = _s_max_null_to_inf(net)
+    net    = _null_to_no_limit(net)
     net′   = deepcopy(net)
     _materialize_roles_if_valid!(net′)
     entries = TransformEntry[]
@@ -166,6 +176,10 @@ function fix_case(net::Dict{String,Any};
     # Pass 11 — apparent-power rating for generators with unbounded Q
     recipe.apply_generator_s_max &&
         _fix_generator_apparent_power!(net′, entries)
+
+    # Pass 12 — hold the free tap of a transformer that feeds nothing (opt-in)
+    recipe.apply_fix_unloaded_taps &&
+        _fix_unloaded_taps!(net′, entries)
 
     fa = Finding[]
     benchmark_readiness_check(net′, fa)
@@ -947,5 +961,47 @@ function _fix_snap_transformer_impedance!(net′, entries, z_min_pu)
                 "$(round(zpu, sigdigits=2)) pu < $(z_min_pu) pu — snapped to exactly " *
                 "zero (well-posed ideal transformer in the IVR formulation)"))
         end
+    end
+end
+
+# Pass 12. `_unloaded_free_taps` judges the units. Those of a bank are held together
+# or not at all.
+function _fix_unloaded_taps!(net′, entries)
+    units = _unloaded_free_taps(net′)
+    by_node = Dict{Int,Vector{eltype(units)}}()
+    foreach(u -> push!(get!(() -> eltype(units)[], by_node, u.node), u), units)
+    bank_of = _transformer_bank_units(net′); banks = Dict{Any,Vector{Vector{Float64}}}()
+    for ((subtype, id), bank) in bank_of
+        push!(get!(() -> Vector{Float64}[], banks, bank), _target_taps(subtype, net′["transformer"][subtype][id]))
+    end
+    for u in units
+        t = net′["transformer"][u.subtype][u.id]
+        key, lo_key, hi_key = _tap_keys(u.subtype)
+        bank = get(banks, get(bank_of, (u.subtype, u.id), nothing), Vector{Float64}[])
+        invalid = any(v -> any(x -> !_tap_value_is_valid(x.stored), v.taps), by_node[u.node])
+        at = "at $key = $(join(u.held, ", ")) "
+        problem = u.reason !== nothing ? u.reason :
+            invalid ? "a stored $key is not a valid tap" :
+            !allequal(bank) ? "the units of its bank would be held at different taps, which can drive a current around the bank" :
+            u.limit !== nothing ? at * u.limit : nothing
+        power = isnan(u.no_load_va) ? "" :
+            " Estimated no-load power behind it: $(_fmt_va(u.no_load_va)), of which $(round(u.no_load_w; sigdigits=3)) W " *
+            "active; the range of the tap changes it by $(_fmt_va(u.tap_dependent_va))."
+        if problem !== nothing
+            push!(entries, TransformEntry(:transformer, u.id, "$lo_key, $hi_key", nothing, nothing,
+                "fix_unloaded_taps", :heuristic,
+                "skipped: $(u.subtype) transformer '$(u.id)' has a free tap" *
+                (isempty(u.sides) ? "; " : " and feeds no load, generator or IBR, but ") * problem * "." * power))
+            continue
+        end
+        old = Dict{String,Any}(lo_key => t[lo_key], hi_key => t[hi_key])
+        two = u.subtype == "open_delta_regulator"
+        t[lo_key] = two ? copy(u.held) : only(u.held)
+        t[hi_key] = two ? copy(u.held) : only(u.held)
+        why = any(x -> !(x.lo <= x.stored <= x.hi), u.taps) ? "the value in range nearest to its $key" : "its declared $key"
+        all(x -> x.declared, u.taps) || (why = "$(join(u.held, ", ")), because it declares no $key and the OPF reads that as 1")
+        push!(entries, TransformEntry(:transformer, u.id, "$lo_key, $hi_key", old,
+            Dict{String,Any}(lo_key => t[lo_key], hi_key => t[hi_key]), "fix_unloaded_taps", :heuristic,
+            "$(u.subtype) transformer '$(u.id)' feeds no load, generator or IBR; its tap is held at $why." * power))
     end
 end

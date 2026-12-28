@@ -162,7 +162,8 @@ function _reach_boundaries(net, zones, zi)
             length(vals) == length(source["terminal_map"]) && all(t -> t in roles.phase, source["terminal_map"]) &&
             all(v -> _profile_finite(v) && v > 0, vals) &&
             _reach_close(minimum(vals), maximum(vals))
-        v = good ? maximum(Float64.(vals)) : nothing
+        # The nominal, as the winding ratings it is compared with.
+        v = good ? _source_nominal(net, id) : nothing
         good && push!(roots[zi[b]], v)
         uncertain[zi[b]] |= !good
         push!(ports[zi[b]], Dict{String,Any}("kind" => "voltage_source", "id" => id,

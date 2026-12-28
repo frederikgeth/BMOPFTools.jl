@@ -68,7 +68,7 @@ separate policy configured in `extras`, applies to generation only (see
 | `breakpoints` | number[4] | V | | Strictly increasing breakpoints $[U_1,U_2,U_3,U_4]$; needed for the law to apply |
 | `q_limits` | number[2] | – | | $[q^{\text{abs}},\,q^{\text{inj}}]$, in `q_unit`; needed for the law to apply |
 | `q_unit` | string | – | | `VA_FRACTION` (fraction of `s_max`; default, the only supported value) or `VAR` |
-| `q_ref` | string | – | | `VAR_MAX` (fixed limits; default, the only supported value) or `VAR_AVAILABLE` (limits that scale with the remaining apparent power) |
+| `q_ref` | string | – | | `VAR_MAX` (limits are fixed fractions of `s_max`, not of `q_max`, see [Base of `VAR_MAX`](@ref ibr-var-max-base); default, the only supported value) or `VAR_AVAILABLE` (limits that scale with the remaining apparent power) |
 | `p_min_for_q` | number | – | | Active-power threshold below which reactive output is zero (OpenDSS `%PminNoVars`, a percentage); no unit is defined because the field is not modeled, and the OPF refuses the case when it is present |
 | `p_min_for_q_max` | number | – | | Active-power threshold below which reactive capability is derated (OpenDSS `%PminkvarMax`, a percentage); no unit is defined because the field is not modeled, and the OPF refuses the case when it is present |
 
@@ -147,7 +147,7 @@ check a control profile and the controlled operating point are:
 | `E.INT.VOLT_WATT_BASE_MISSING`, `E.INT.VOLT_WATT_BASE_NEGATIVE` | E | The base `p_ref` selects is absent or negative on a device |
 | `W.INT.VOLT_VAR_QLIMITS`, `W.INT.VOLT_WATT_PLIMITS` | W | Curve limits out of order or range |
 | `W.DOM.VOLT_VAR_EXCEEDS_CAPABILITY` | W | The Volt-VAr law asks for more than the coil can give in the voltage window |
-| `W.DOM.DROOP_BREAKPOINT_OUTSIDE_BAND` | W | Every breakpoint lies on one side of the bus voltage band |
+| `W.DOM.DROOP_BREAKPOINT_OUTSIDE_BAND` | W | Every breakpoint lies on one side of the band of the voltage the curve reads, or of its nominal value where the bus declares no limits |
 | `E.SOL.IBR_PF_DEVIATION` | E | Solved point off the constant-power-factor line |
 | `I.SOL.CONTROLLER_COMPLIANCE` | I | Volt-Watt cap compliance of the solved point |
 | `W.SOL.VOLT_VAR_PRIORITY_NOT_APPLIED`, `I.SOL.VOLT_VAR_ACTIVE_CURTAILMENT`, `I.SOL.IBR_BELOW_AUTONOMOUS` | W, I | Active power of a Volt-VAr coil against reactive power priority |

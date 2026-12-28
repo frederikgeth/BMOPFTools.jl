@@ -144,11 +144,13 @@ end
 # - held at zero volts by a voltage source; or
 # - the fourth end of a winding, source or load whose other ends are a, b, c or 1, 2, 3.
 #
-# Otherwise the label keeps its role. Only the nominals of the voltage bounds use
-# this; the levels and the terminal order of the bound arrays do not.
+# None of these makes a return of a conductor that is a corner of a delta
+# (`_delta_corners`): an earthed corner is a phase at 0 V. Otherwise the label keeps its
+# role, which then counts as decided if a corner of a delta shows it.
+# Only the nominals of the voltage bounds use this; the levels and the terminal order of the bound arrays do not.
 function _with_shown_returns(net)
-    returns = _shown_returns(net)
-    isempty(returns) && return net
+    returns, settled = _shown_labels(net)
+    isempty(returns) && !settled && return net
     roles = _index_roles(net)
     merge(net, Dict{String,Any}("terminal_conventions" => Dict{String,Any}(
         "phase" => sort!(collect(setdiff(roles.phase, returns))),
@@ -156,8 +158,14 @@ function _with_shown_returns(net)
         "earth" => sort!(collect(roles.earth)))))
 end
 
-function _shown_returns(net)
-    out = Set{String}()
+_shown_returns(net) = first(_shown_labels(net))
+
+# Those labels, and whether every other label that is not one of a, b, c or 1, 2, 3 is
+# shown to be a phase: it names a corner of a delta and no conductor that is shown to
+# be a return.
+function _shown_labels(net)
+    returns = Set{String}()
+    out = (returns, false)
     roles = _index_roles(net)
     roles !== nothing && roles.inferred || return out
     open_labels = filter(t -> !(lowercase(t) in _CONVENTION_PHASES), roles.phase)
@@ -188,10 +196,67 @@ function _shown_returns(net)
         bus isa AbstractString && volts isa AbstractVector || continue
         foreach(((t, v),) -> v isa Real && iszero(v) && push!(shown, conductor(bus, t)), zip(map, volts))
     end
+    corners = _delta_corners(net, conductor, roles)
+    setdiff!(shown, corners)
     connected = _connected_terminals(net)
+    settled = true
     for t in open_labels
         ends = [conductor(bus, u) for (bus, u) in connected if u == t]
-        !isempty(ends) && all(in(shown), ends) && push!(out, t)
+        if !isempty(ends) && all(in(shown), ends)
+            push!(returns, t)
+        else
+            settled &= any(in(corners), ends) && !any(in(shown), ends)
+        end
+    end
+    returns, settled
+end
+
+# The conductors that are shown to be a corner of a delta: an end of a three-terminal
+# delta winding, load, generator or capacitor; the terminal that a source holds at 0 V
+# between two others as far from each other as from it; or where two two-terminal
+# windings of an open or closed delta meet.
+function _delta_corners(net, conductor, roles)
+    out = Set{_Conductor}()
+    corners!(bus, map) = length(map) == 3 && bus isa AbstractString && union!(out, (conductor(bus, t) for t in map))
+    returns = Set{_Conductor}(conductor(string(id), t) for (id, bus) in _table(net, "bus") if bus isa AbstractDict
+        for t in union(_labels(get(bus, "perfectly_grounded_terminals", nothing)),
+                       filter(in(union(roles.neutral, roles.earth)), _labels(get(bus, "terminal_names", nothing)))))
+    # Two-terminal windings by the conductor `t` they end at: their other end, and the
+    # two ends of the winding on the other side, the one that goes with `t` last.
+    ends = Dict{_Conductor,Vector{NTuple{3,_Conductor}}}()
+    for unit in _supply_units(net), (j, (bus, labels, _, delta)) in enumerate(unit.windings)
+        delta && corners!(bus, labels)
+        length(labels) == 2 || continue
+        x, t = conductor(bus, labels[1]), conductor(bus, labels[2])
+        for (i, (other, map, _, _)) in enumerate(unit.windings)
+            i != j && length(map) == 2 || continue
+            p, q = conductor(other, map[1]), conductor(other, map[2])
+            prod(unit.roll) < 0 && ((p, q) = (q, p))
+            push!(get!(() -> NTuple{3,_Conductor}[], ends, t), (x, p, q))
+            push!(get!(() -> NTuple{3,_Conductor}[], ends, x), (t, q, p))
+        end
+    end
+    # On a star the voltages to `t` are 120° or 180° apart, on a delta 60°. Two phases
+    # to one return are 120° apart the same way round and 60° head to tail; two sides
+    # of a delta are the other way.
+    for (t, windings) in ends, (x, p, q) in windings, (y, r, s) in windings
+        (x == y || minmax(p, q) == minmax(r, s)) && continue
+        same_way, head_to_tail = p == r || q == s, p == s || q == r
+        shared = same_way ? (p == r ? p : q) : head_to_tail ? (p == s ? p : q) : nothing
+        shared === nothing || same_way == (shared in returns) || push!(out, t)
+    end
+    for device in Iterators.flatten((_records(_table(net, "load")), _records(_table(net, "generator")), _records(_table(net, "capacitor"))))
+        uppercase(string(get(device, "configuration", ""))) == "DELTA" &&
+            corners!(get(device, "bus", nothing), _labels(get(device, "terminal_map", nothing)))
+    end
+    for source in _records(_table(net, "voltage_source"))
+        bus, map = get(source, "bus", nothing), _labels(get(source, "terminal_map", nothing))
+        volts, angles = get(source, "v_magnitude", nothing), get(source, "v_angle", nothing)
+        bus isa AbstractString && volts isa AbstractVector && angles isa AbstractVector &&
+            length(map) == length(volts) == length(angles) == 3 && all(x -> x isa Real, volts) && all(x -> x isa Real, angles) || continue
+        sides = [abs(volts[i] * cis(angles[i]) - volts[j] * cis(angles[j])) for (i, j) in ((1, 2), (1, 3), (2, 3))]
+        lo, hi = extrema(sides)
+        any(iszero, volts) && hi - lo <= _SPANNING_RATING_TOL * hi && corners!(bus, map)
     end
     out
 end

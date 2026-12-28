@@ -134,15 +134,15 @@ _hl_close(v, ref) = all(isapprox(v[t], ref[t]; atol=ORACLE_PF_ATOL_V, rtol=ORACL
             @test vl["mixed_phase_to_neutral_buses"] == ["svc"]
             # The voltages of the OpenDSS solution are within the bounds that
             # `augment_case` writes, and within the ratio tolerance of the nominals
-            # they are fractions of (issue #960). The default recipe allows
-            # 0.90 to 1.10 for both families at low voltage.
-            bus = first(augment_case(net))["bus"]["svc"]
+            # they are fractions of (issue #960).
+            recipe = AugmentationRecipe()
+            bus = first(augment_case(net; recipe))["bus"]["svc"]
             neutral = [abs(ref[t]) for t in ("a", "b", "c")]
             pairs = [abs(ref[t] - ref[u]) for (t, u) in (("a", "b"), ("a", "c"), ("b", "c"))]
-            for (family, volts) in (("vpn", neutral), ("vpp", pairs))
+            for (family, volts, upper) in (("vpn", neutral, last(recipe.vpn_lv_pu)), ("vpp", pairs, last(recipe.vpp_lv_pu)))
                 lo, hi = bus[family * "_min"], bus[family * "_max"]
                 @test all(lo .< volts .< hi)
-                @test volts ≈ hi ./ 1.10 rtol = HIGH_LEG_RATIO_RTOL
+                @test all(isapprox.(volts, hi ./ upper; rtol=HIGH_LEG_RATIO_RTOL))
             end
             # The same deck through from_dss gives the same solution.
             path = tempname() * ".dss"

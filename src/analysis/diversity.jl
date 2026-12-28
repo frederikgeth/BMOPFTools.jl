@@ -389,7 +389,7 @@ function _bus_diversity(net::Dict{String,Any},
     # v_min/v_max are per-phase arrays; flatten every phase entry across buses to
     # assess spatial (and per-phase) uniformity of the voltage bounds.
     _flat(x) = x === nothing ? Float64[] :
-               (x isa AbstractVector ? Float64.(x) : [Float64(x)])
+               filter(isfinite, x isa AbstractVector ? Float64.(x) : [Float64(x)])   # an infinity is no limit
     v_min_vals = Float64[]
     v_max_vals = Float64[]
     for (_, b) in buses

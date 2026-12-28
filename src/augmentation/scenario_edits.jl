@@ -113,11 +113,11 @@ mutable struct _ScenarioPlan
     selections :: Vector{Dict{String,Any}}
     baselines  :: Vector{Tuple{String,Dict{String,Any}}}
     edit_index :: Int
-    rejected   :: Vector{Tuple{String,String,String}}   # (family, id, reason)
+    rejected   :: Vector{Tuple{String,String,String,String}}   # (family, id, reason, evidence text)
 end
 _ScenarioPlan(name) = _ScenarioPlan(name, TransformEntry[], Finding[], Dict{String,Any}[],
                                     Tuple{String,Dict{String,Any}}[], 0,
-                                    Tuple{String,String,String}[])
+                                    Tuple{String,String,String,String}[])
 
 function _scenario_exclude!(plan, edit, family, id, reason, detail=Dict{String,Any}())
     d = merge(Dict{String,Any}("edit" => string(nameof(typeof(edit))),
@@ -130,7 +130,8 @@ end
 # selection) a rejection collected so that every bad id is reported at once.
 # `detail` adds evidence to the exclusion Finding.
 function _scenario_reject!(plan, edit, explicit::Bool, family, id, reason, detail=Dict{String,Any}())
-    explicit ? push!(plan.rejected, (String(family), String(id), String(reason))) :
+    explicit ? push!(plan.rejected, (String(family), String(id), String(reason),
+                                     _reason_evidence(edit, reason, detail))) :
                _scenario_exclude!(plan, edit, family, id, reason, detail)
     nothing
 end
@@ -138,12 +139,16 @@ end
 # What to do about an ineligibility reason; edits add their own methods.
 _reason_hint(::ScenarioEdit, ::AbstractString) = ""
 
+# The numbers behind the rejection of one component, for the error message;
+# edits add their own methods.
+_reason_evidence(::ScenarioEdit, ::AbstractString, detail) = ""
+
 function _throw_rejections!(plan, edit)
     isempty(plan.rejected) && return
     name = nameof(typeof(edit))
     lines = String[]
     for reason in unique(r[3] for r in plan.rejected)
-        ids = ["$(r[1]) '$(r[2])'" for r in plan.rejected if r[3] == reason]
+        ids = ["$(r[1]) '$(r[2])'$(r[4])" for r in plan.rejected if r[3] == reason]
         hint = _reason_hint(edit, reason)
         push!(lines, "  $reason: $(join(ids, ", "))" * (isempty(hint) ? "" : "\n    → $hint"))
     end

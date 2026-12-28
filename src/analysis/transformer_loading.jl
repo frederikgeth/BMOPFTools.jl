@@ -83,7 +83,7 @@ function _transformer_loading_summary(net, result, solution, findings)
         (primal !== nothing && !(primal in ("FEASIBLE_POINT","NEARLY_FEASIBLE_POINT",
                                           "ALMOST_FEASIBLE_POINT","INFEASIBLE_POINT")))
     claimed = get(solution,"solver_claimed_feasible",false) === true
-    failed = status in ("LOCALLY_INFEASIBLE","INFEASIBLE","NUMERICAL_ERROR","INVALID_MODEL","OTHER_ERROR")
+    failed = _solver_status_class(status) === :not_a_solution
     evidence = no_candidate ? "no_candidate" : claimed && !failed ? "supplied_feasible_candidate" :
         claimed && failed ? "diagnostic_candidate" :
         primal == "INFEASIBLE_POINT" ? "diagnostic_candidate" : "no_candidate"

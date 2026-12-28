@@ -74,10 +74,10 @@ function write_bmopf(net::Dict{String,Any}, io::IO;
     end
 
     # Build output without mutating net; drop _meta (tool-private, not spec).
-    # An unlimited s_max entry (Inf) is stored as null.
-    out = Dict{String,Any}(k => v for (k, v) in _s_max_inf_to_null(net)
+    # An entry that means "no limit" (an infinity) is stored as null.
+    out = Dict{String,Any}(k => v for (k, v) in _no_limit_to_null(net)
                            if k != "meta" && k != "_meta")
-    buses = get(net, "bus", nothing)
+    buses = get(out, "bus", nothing)
     buses isa Dict && (out["bus"] = _strip_derived_bus_fields(buses; include_coordinates))
     # Always export the terminal-role convention. If the case never declared one,
     # promote the inferred classification to an explicit block so the written

@@ -791,7 +791,7 @@ function _quantity_scale(ctx::OpfContext, unit::Symbol;
         for field in ("v_max", "v_min")
             v = get(b, field, nothing)
             v isa AbstractVector && !isempty(v) || continue
-            cand = maximum(abs(Float64(x)) for x in v if x isa Real; init=0.0)
+            cand = maximum(abs(Float64(x)) for x in v if x isa Real && isfinite(x); init=0.0)
             if cand > 0
                 working = cand
                 found = true

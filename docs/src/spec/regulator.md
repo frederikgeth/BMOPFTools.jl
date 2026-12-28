@@ -122,8 +122,10 @@ branch.
 | `regulator_type` absent | Type B | – |
 | Zero leakage and no shunt | The ideal ratio; in parallel with another ideal path the OPF build refuses the case at a fixed tap | `E.INT.IDEAL_LOOP` |
 | Reference terminal on one side only | No bond; the other side's reference terminal must be perfectly grounded, or the build refuses the unit | – |
+| Bond between two perfectly grounded terminals, or parallel to another regulator's bond | The redundant bond carries no current; voltages and winding currents do not change | – |
 | `r/x_neutral_*` present | Refused: a regulator has no internal grounding branch | `E.DOM.XFMR_NEUTRAL_UNSUPPORTED` |
 | Open-delta bank with no explicit neutral path | The downstream neutral is a separate island | `E.PROV.FLOATING_NEUTRAL` |
+| `r/x_series_*` absent | Read as zero; not reported, because a regulator is modeled as a near-ideal tap changer | – |
 | `s_rating` absent | No through-power cap | – |
 
 ## 5. Findings

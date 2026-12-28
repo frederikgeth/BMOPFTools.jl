@@ -31,11 +31,12 @@ hold that content. Keep them: they are published anchors. -->
 <span id="Feasibility-—-agreement-with-OpenDSS"></span><span id="The-method:-a-power-flow-expressed-as-a-feasibility-OPF"></span><span id="Aligning-the-OpenDSS-reference-with-the-BMOPF-model"></span><span id="Tolerances-and-their-rationale"></span><span id="What-the-cases-isolate"></span><span id="Source-angle-convention"></span><span id="Split-phase-transformer-depth"></span><span id="Parse-path-and-primitive-admittance-gates"></span><span id="System-nodal-admittance-gates"></span><span id="Reusing-the-feasibility-setup"></span><span id="Dispatch-evidence-—-analytic-targets-and-cross-tool-regressions"></span><span id="Tier-1-—-closed-form-analytic-targets"></span><span id="Tier-2-—-regression-targets-ported-from-PowerModelsDistribution"></span><span id="Tier-3-—-droop-optimization-correctness"></span><span id="Tier-4-—-bound-constrained-optima"></span><span id="Limit-encoding-evidence-and-coverage"></span><span id="The-method:-bind,-then-recompute-from-the-primal"></span><span id="The-limit-inventory-—-test-backlog-and-discussion"></span><span id="Reusing-this-for-your-own-tool"></span><span id="Running-the-suite"></span>
 ```
 
-The section has seven pages:
+The section has these pages:
 
 | Page | What it holds |
 |---|---|
 | This page | two worked examples and the evidence matrix |
+| Evidence by component: [lines, loads and grounding](verification/evidence_network.md); [transformers, regulators and supply](verification/evidence_transformers.md); [generation, inverters, storage and DC](verification/evidence_generation.md); [limits, prices and analyses](verification/evidence_analyses.md) | the test sets, observables and thresholds behind each cell of the matrix |
 | [Evidence records](@ref evidence-records-page) | the full record of each check that carries one: its question, the alternative it is built against, and the control |
 | [Verification design](verification/design.md) | the questions the suite asks, the kinds of evidence and what each can show, and the rules a fixture follows |
 | [Circuit equations and external comparisons](verification/circuit_equations.md) | node voltages and admittance matrices against OpenDSS, fixture by fixture, with tolerances |
@@ -170,9 +171,10 @@ question.
 
 The matrix gives one row per model component and one column per kind of
 evidence. A cell names the test files that carry the evidence. It says what
-kind of evidence exists, not how much; the list below the table names the test
-sets, and the section pages give the detail. What each kind can and cannot
-show is set out in [Verification design](verification/design.md#Kinds-of-evidence-and-where-the-expected-value-comes-from).
+kind of evidence exists, not how much. Each component links to its test sets,
+with what they compare and within what threshold, and the section pages give
+the detail. What each kind can and cannot show is set out in
+[Verification design](verification/design.md#Kinds-of-evidence-and-where-the-expected-value-comes-from).
 
 | Kind | What it is |
 |---|---|
@@ -187,8 +189,7 @@ show is set out in [Verification design](verification/design.md#Kinds-of-evidenc
 A cell that names test files holds evidence. Any other cell is one of three
 things, each with its own mark:
 
-- **gap**: the evidence is missing for a stated reason, given in the list below
-  the table;
+- **gap**: the evidence is missing for a stated reason;
 - **n/a**: the kind cannot apply to the component, for a stated reason;
 - **·**: not attempted.
 
@@ -200,10 +201,10 @@ The matrix is generated from
 It verifies that every cited test file contains a test set of the cited name,
 that every cited fixture exists and is named in the code of a cited test set,
 that a test set cited as an OpenDSS comparison refers to OpenDSS, and, for the
-entries marked *checked* below, that the stated absolute and relative
+entries marked *checked* on the component pages, that the stated absolute and relative
 tolerances equal the loosest ones the cited test sets pass to the
 voltage-comparison helpers. It also checks that each kind is classified once,
-that the evidence records below name test sets that exist, and that no cited
+that the evidence records name test sets that exist, and that no cited
 test set is a skipped scaffold. It does not verify the scientific claim:
 whether an assertion is the right one, and whether its expected value is
 independent of the code under test, is established by review.
@@ -216,8 +217,8 @@ labels = Dict("closed_form" => "Closed form", "equation" => "Equation",
     "opendss" => "OpenDSS", "cross_tool" => "Other tool",
     "invariance" => "Invariance", "published" => "Published", "empirical" => "Empirical")
 kinds = matrix["kinds"]
-short(path) = "`" * replace(basename(path), "_tests.jl" => "", ".jl" => "") * "`"
-source(check) = haskey(check, "script") ? short(check["script"]) * " *(manual)*" : short(check["test"])
+# docs/evidence_records.jl, included by docs/make.jl, writes the component pages.
+source, target = Main.evidence_source, Main.evidence_component_target
 # A dollar sign would open math, and an underscore outside a code span would
 # open emphasis (`vpos_min ... s_max` swallows the text between them).
 function plain(text)
@@ -246,43 +247,16 @@ for row in matrix["row"]
             push!(cells, "·")
         end
     end
-    println(io, "| ", plain(row["component"]), " | ", join(cells, " | "), " |")
+    println(io, "| [", plain(row["component"]), "](", page(target(row["id"])...), ") | ", join(cells, " | "), " |")
 end
 println(io)
 println(io, "*Empirical.* ", plain(matrix["empirical_note"]))
-println(io)
-println(io, "Test sets, observables, and thresholds per component:")
-println(io)
-for row in matrix["row"]
-    println(io, "- **", plain(row["component"]), "**")
-    for cell in get(row, "evidence", [])
-        println(io, "  - *", labels[cell["kind"]], ".* ", plain(get(cell, "note", "")))
-        for check in cell["check"]
-            cited = haskey(check, "script") ? source(check) * "." :
-                short(check["test"]) * ": " * join(("`" * name * "`" for name in check["testsets"]), ", ") * "."
-            parts = [cited,
-                     "Compares " * plain(check["observable"]) * " (" * plain(check["unit"]) * ").",
-                     "Threshold: " * plain(check["threshold"]) * (haskey(check, "atol") ? " (checked)." : ".")]
-            fixtures = get(check, "fixtures", String[])
-            isempty(fixtures) || push!(parts, "Fixtures: " *
-                join(("`" * first(splitext(basename(f))) * "`" for f in fixtures), ", ") * ".")
-            haskey(check, "id") && push!(parts, "Evidence record: [`" * check["id"] * "`](" *
-                page("verification/evidence_records", "record-" * check["id"]) * ").")
-            println(io, "    - ", join(parts, " "))
-        end
-    end
-end
 println(io)
 println(io, "The reasons for each gap and each inapplicable kind are listed on ",
         "[Coverage, discrepancies and reproduction](",
         page("verification/coverage", "Gaps,-open-questions-and-manual-comparisons"), ").")
 Markdown.parse(String(take!(io)))
 ```
-
-A threshold is the one in the assertion. Solver settings such as the Ipopt
-tolerance are not thresholds and are not listed here. The named tolerances are
-defined, with what sets each of them, in `test/tolerances.jl`; see
-[Test tolerances](dev/style_guide.md#Test-tolerances).
 
 ### [Evidence records](@id evidence-records)
 

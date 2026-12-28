@@ -75,7 +75,7 @@ function _check_v_floor(floor_pu)
 end
 
 _declares_lower_voltage_bound(bus) =
-    any(f -> get(bus, f, nothing) !== nothing, _MAGNITUDE_LOWER_FIELDS)
+    any(f -> BMOPFTools._limits_something(bus, f), _MAGNITUDE_LOWER_FIELDS)
 
 """
     _stamp_voltage_floor!(working, floor_pu)

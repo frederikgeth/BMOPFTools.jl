@@ -97,16 +97,16 @@
                     "v_min": {
                         "type": "array",
                         "items": {
-                            "$ref": "#/$defs/nonnegative_number"
+                            "$ref": "#/$defs/voltage_limit_entry"
                         },
-                        "description": "Minimum per-terminal voltage magnitude(s) at bus, phase-to-ground, one entry per bus terminal [V]"
+                        "description": "Minimum per-terminal voltage magnitude(s) at bus, phase-to-ground, one entry per bus terminal [V]; null: no limit on this entry"
                     },
                     "v_max": {
                         "type": "array",
                         "items": {
-                            "$ref": "#/$defs/nonnegative_number"
+                            "$ref": "#/$defs/voltage_limit_entry"
                         },
-                        "description": "Maximum per-terminal voltage magnitude(s) at bus, phase-to-ground, one entry per bus terminal [V]"
+                        "description": "Maximum per-terminal voltage magnitude(s) at bus, phase-to-ground, one entry per bus terminal [V]; null: no limit on this entry"
                     },
                     "vn_max": {
                         "$ref": "#/$defs/nonnegative_number",
@@ -115,30 +115,35 @@
                     "vpn_min": {
                         "type": "array",
                         "items": {
-                            "$ref": "#/$defs/nonnegative_number"
+                            "$ref": "#/$defs/voltage_limit_entry"
                         },
-                        "description": "Minimum phase-neutral voltage(s) [V]"
+                        "description": "Minimum phase-neutral voltage(s) [V]; null: no limit on this entry"
                     },
                     "vpn_max": {
                         "type": "array",
                         "items": {
-                            "$ref": "#/$defs/nonnegative_number"
+                            "$ref": "#/$defs/voltage_limit_entry"
                         },
-                        "description": "Maximum phase-neutral voltage(s) [V]"
+                        "description": "Maximum phase-neutral voltage(s) [V]; null: no limit on this entry"
                     },
                     "vpp_min": {
                         "type": "array",
                         "items": {
-                            "$ref": "#/$defs/nonnegative_number"
+                            "$ref": "#/$defs/voltage_limit_entry"
                         },
-                        "description": "Minimum phase-phase voltage magnitude [V]"
+                        "description": "Minimum phase-phase voltage magnitude [V]; null: no limit on this entry"
                     },
                     "vpp_max": {
                         "type": "array",
                         "items": {
-                            "$ref": "#/$defs/nonnegative_number"
+                            "$ref": "#/$defs/voltage_limit_entry"
                         },
-                        "description": "Maximum phase-phase voltage magnitude [V]"
+                        "description": "Maximum phase-phase voltage magnitude [V]; null: no limit on this entry"
+                    },
+                    "v_declared": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "description": "Declared nominal supply voltage of the bus, per conductor (phase-to-neutral; phase-to-ground on a bus without a neutral) [V]. A property of the system, not an operating point or a bound: on the bus of a voltage source it is the nominal of which v_magnitude is the set-point. Package extension"
                     },
                     "vpos_min": {
                         "$ref": "#/$defs/nonnegative_number",
@@ -743,7 +748,7 @@
                                 "type": "number",
                                 "minimum": -1,
                                 "maximum": 1,
-                                "description": "Power factor; positive = lagging (Q absorption), negative = leading (Q injection)"
+                                "description": "Signed power factor. For an IBR that injects active power at its terminals, a positive value absorbs reactive power and a negative value injects it; when the IBR draws active power, both directions reverse"
                             }
                         },
                         "required": ["pf"]
@@ -1355,7 +1360,7 @@
         },
         "q_ref_type": {
             "type": "string",
-            "description": "Reactive-power limit reference: VAR_MAX (fixed Q limits) or VAR_AVAILABLE (limits scale with sqrt(s_max^2 - P^2))",
+            "description": "Reactive-power limit reference: VAR_MAX (Q limits are fixed fractions of s_max, not of q_max) or VAR_AVAILABLE (limits scale with sqrt(s_max^2 - P^2))",
             "enum": ["VAR_MAX", "VAR_AVAILABLE"]
         },
         "p_ref_type": {
@@ -1393,6 +1398,11 @@
             "type": ["number", "null"],
             "minimum": 0,
             "description": "Apparent-power limit [VA] of one coil or conductor. null: no limit on this coil or conductor (JSON has no infinity)"
+        },
+        "voltage_limit_entry":{
+            "type": ["number", "null"],
+            "minimum": 0,
+            "description": "Voltage magnitude limit [V] of one conductor or pair of conductors. null: no limit on this conductor or pair (JSON has no infinity)"
         },
         "transformer_winding":{
             "type": "object",

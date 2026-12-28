@@ -271,6 +271,8 @@ function _validate_magnitude_fields(device, owner)
         values === nothing && continue
         for value in (values isa AbstractVector ? values : (values,))
             value === nothing && throw(ArgumentError("$owner.$field entries must be real magnitudes."))
+            # The entry of an array of lower limits that means "no limit".
+            values isa AbstractVector && value == get(BMOPFTools._NO_LIMIT_VALUE, field, NaN) && continue
             _magnitude_limit(value; name="$owner.$field",
                 allow_infinite=field in _MAGNITUDE_CAP_FIELDS)
         end
@@ -503,7 +505,7 @@ function _terminal_vmax_to_ground(bus::Dict{String,Any}, terminal::String,
 
     # Phase-to-ground bound is the direct, sound to-ground cap.
     v_max = get(bus, "v_max", nothing)
-    if v_max isa AbstractVector && k <= length(v_max)
+    if v_max isa AbstractVector && k <= length(v_max) && isfinite(v_max[k])
         return Float64(v_max[k])
     end
 
@@ -512,6 +514,7 @@ function _terminal_vmax_to_ground(bus::Dict{String,Any}, terminal::String,
     (vpn_max === nothing || neutral === nothing) && return nothing
     (k > length(vpn_max)) && return nothing
     vpn = Float64(vpn_max[k])
+    isfinite(vpn) || return nothing      # no limit on this phase
 
     if (bid, neutral) in grounded
         return vpn                       # |V_n| = 0

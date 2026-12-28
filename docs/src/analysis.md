@@ -1,7 +1,7 @@
 # Analysis & reports
 
 This page is for anyone who has run [`analyze`](@ref) and wants to know what
-it checked and how to read what it returned. [`analyze`](@ref) runs fifteen
+it checked and how to read what it returned. [`analyze`](@ref) runs sixteen
 passes over a network dict and returns a [`SummaryReport`](@ref) holding
 per-pass result dicts (`report.results`) and the combined finding log
 (`report.findings`). For time-series networks the snapshot at `t_index` is
@@ -35,6 +35,7 @@ is organized by what you are trying to do:
 | `:inventory` | [`inventory_analysis`](@ref) | component counts, totals (load P/Q, generation capacity), per-type breakdowns |
 | `:voltage_levels` | [`voltage_level_analysis`](@ref) | BFS voltage propagation from sources through transformer ratios; level clustering; transformer transitions; level-crossing violations |
 | `:connectivity` | [`connectivity_analysis`](@ref) | components, radial/meshed verdict, degree and depth statistics, dangling buses, galvanic-zone phase topology (split-phase, SWER), transformer banks, cycle-rank decomposition, switch-state scenarios |
+| `:service_areas` | [`service_area_analysis`](@ref) | buses without equipment (dead ends, pass-through points, junctions), dead-end branches with their line length, the areas joined by lines and closed switches, what each transformer side reaches, and whether loads share buses while service ends nearby are empty |
 | `:diversity` | [`diversity_analysis`](@ref) | parameter spread per category (CV, duplicate tuples), phase imbalance, symmetry score |
 | `:operational` | [`operational_analysis`](@ref) | total load/generation, transformer utilization at nominal load (downstream BFS), line thermal-limit coverage |
 | `:load_models` | [`load_model_analysis`](@ref) | load model breakdown by type, voltage-dependent load count, exponential loads that are ZIP-equivalent (integer exponents), nonlinear loads on buses without a lower voltage bound |

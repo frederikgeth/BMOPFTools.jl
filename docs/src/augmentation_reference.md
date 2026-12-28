@@ -36,7 +36,7 @@ Scenario edits also record their baselines in `extras.scenario_provenance`.
 
 ## [`fix_case` — structural repairs](@id fix)
 
-Eleven passes run in order. Each is independently controlled by the
+Twelve passes run in order. Each is independently controlled by the
 corresponding `apply_*` flag in [`FixRecipe`](@ref). Review the manifest against
 your study: removing disconnected assets changes its scope. Finite-impedance
 idealization and grounding changes are opt-in approximations.
@@ -54,6 +54,7 @@ idealization and grounding changes are opt-in approximations.
 | 9 | Capacitive shunts → capacitors | `apply_shunt_to_capacitor` | `false` | Re-represents a purely capacitive shunt as a first-class `capacitor`, only when the round trip is exact. |
 | 10 | Snap placeholder transformer leakage | `apply_snap_transformer_impedance` | `false` | Zeroes a two-winding transformer's tiny non-zero series impedance (`\|Z\| < snap_transformer_z_min_pu`, default `domain_rules.xfmr_z_min_pu` = 0.1 % on the rating base). |
 | 11 | Generator apparent-power rating | `apply_generator_s_max` | `false` | Writes `s_max` for generators with a phase that has no reactive-power bound; see below. Can remove dispatches that were feasible. Also available alone as [`bound_generator_reactive_power`](@ref). |
+| 12 | Taps that feed nothing | `apply_fix_unloaded_taps` | `false` | Fixes the free tap of a transformer with no load, generator or IBR downstream at its declared value. Skips a unit whose tap decides more than 1 % of its rating in no-load power, or behind which a voltage limit, a rating or a current limit may not hold there; see below. |
 
 **Pass 8 — earthed ideal conductors.** An ideal conductor is a closed switch
 pole, or a line conductor with zero self and mutual impedance. If both its ends
@@ -101,6 +102,133 @@ overwrites a declared bound. An earlier phase that already has both Q bounds
 gets a non-binding filler entry, and a generator with no safe value is
 skipped.
 
+**Pass 12 — taps that feed nothing.** The pass looks at every free tap without a
+load, generator or IBR downstream. It sets `tap_min = tap_max`
+(`tap_ratio_*` on regulators) to the declared tap, or to the nearest value in the
+range when the declared tap is outside it, and logs the old and new bounds. The
+stored tap is not changed. A unit that it leaves alone gets a manifest entry that
+starts with `skipped:` and gives the reason. A unit that serves a customer gets no
+entry, also when it does so together with another path beside it. Entries are in the
+order of subtype and id.
+
+- **Size rule.** The voltage behind the unit sets what shunts, capacitors, line
+  charging and transformer cores draw. The pass estimates that power, and how much
+  the range of the tap changes it:
+
+  ```math
+  \Delta S = V^2\,\sum |G + \mathrm{j}B| \left(\frac{1}{\tau_{\min}^2} - \frac{1}{\tau_{\max}^2}\right),
+  ```
+
+  with ``V`` the voltage of each element at tap 1. The voltage behind a type B
+  regulator rises with its ratio, so there the bracket is
+  ``\tau_{\max}^2 - \tau_{\min}^2``: 0.400 instead of 0.408 for a range of 0.9 to 1.1.
+  The tap is held only when
+  ``\Delta S`` is at most 1 % of the rating of the unit. For a range of 0.9 to 1.1
+  that is a no-load power of 2.5 % of the rating, which a transformer core with 1 %
+  magnetizing current stays below and a capacitor bank or a long medium-voltage
+  cable behind the same unit does not. Every manifest entry has the estimate. The
+  units that remain are those `I.DOM.XFMR_FREE_TAP_NO_CUSTOMERS` names. On the
+  secondary of a four-wire delta the high leg counts at √3 times the leg voltage.
+- **Missing rating.** Without a valid `s_rating` (missing, zero, negative or not a
+  number) there is nothing to compare ``\Delta S`` with. The unit is then skipped if
+  anything behind it draws power, and held if nothing does.
+- **Cost of holding a tap.** The free tap would choose the voltage that costs
+  least, so holding it can raise the optimum. The size rule limits power, not cost. A
+  susceptance costs only its share of the losses upstream, but a conductance costs
+  active power: a tap held at the end of its range with the highest voltage costs all
+  of ``\Delta S``. The worst case is therefore about 1 % of the rating of the unit in
+  watts, reached when what sits behind it is conductive. Measured with `solve_opf` for
+  a range of 0.9 to 1.1:
+
+  | Behind the unit | Held at | Added power |
+  |---|---|---|
+  | 50 kVA unit, 5 km of low-voltage cable | 1 | 0.001 W |
+  | 50 kVA unit, 1 % magnetizing current | 1 | 0.02 W |
+  | 50 kVA unit, 100 W core | 1 | 17 W |
+  | 50 kVA unit, 1.225 kW conductance, just below the threshold | 1 | 212 W |
+  | the same | 0.9 | 499 W |
+  | 5 MVA type B regulator, 120 kW conductance (0.96 % of the rating) | 1 | 22.7 kW |
+  | the same | 1.1 | 47.8 kW |
+
+  Above the threshold, a 0.5 S conductance behind the 50 kVA unit would add 4.9 kW and
+  a 0.5 S capacitance 79 W; the pass leaves those taps free.
+- **Limits.** The voltage behind the unit is taken as its nominal level, times the
+  set-point of the voltage sources over their nominal voltage, over the taps
+  between the source and the bus. A fixed tap counts at its value, a unit that the
+  pass treats at its held tap, and any other free tap at nominal, because the solve
+  chooses it. The unit keeps its range where a magnitude limit downstream, up to
+  the next free tap, does not hold at that voltage or cannot be compared. It also
+  keeps its range where the no-load power may exceed the rating of the unit or of a
+  transformer behind it, or the `i_max` or `s_max` of a line, a switch or a
+  transformer winding there. The Finding gives the limit as `limit_at_held_tap`.
+- **One conductor carries it all.** The estimate does not know how the phases share
+  the power. The comparison with ratings and current limits therefore takes one
+  conductor, and one coil of each unit, to carry everything behind it. That is exact
+  when a single phase draws it. Otherwise the pass can skip a unit that would hold: a
+  balanced three-phase load, star or delta, is overstated by a factor of 3, a
+  two-phase one by up to 2, and a single capacitor between two lines by √3. A coil
+  between two phases adds a
+  factor of up to √3. With a range of 0.9 to 1.1 the size rule already limits the
+  no-load power to 2.5 % of the rating, so for ratings this matters only in a narrow
+  range.
+- **Margin for series impedances.** The no-load current changes the voltage in the
+  impedances that it passes, and a capacitive current raises it. The comparison with
+  limits therefore has a margin that follows from the case, not a fixed percentage.
+  With
+
+  ```math
+  \varepsilon = \sum \frac{Z_\text{loop}\,S}{V^2}
+  ```
+
+  over the lines and transformers from the source to a bus, where ``S`` is the no-load
+  power behind each of them (upstream of the unit: that of the unit alone), voltages
+  change by a factor of at most ``m = 1/(1-\varepsilon)``. ``Z_\text{loop}`` is for the
+  way out and the way back. For a line it is the largest
+  ``|Z_{ii}| + |Z_{jj}| + 2|Z_{ij}|`` over its conductors, or more where other couplings
+  are larger, so it holds for mutual impedances of either sign: a line code with
+  ``X_0 < X_1`` has negative ones. For a transformer it is twice the sum of the magnitudes
+  of its leakage and of its impedances from neutral to earth. The bound assumes that the
+  phase conductors together, and the neutral, each carry no more than the current of
+  ``S``, and it leaves out the impedance of earth electrodes at buses. Currents are
+  compared at ``m`` times their estimate, powers at
+  ``m^2`` times, and voltages at ``2-m`` and ``m`` times. A leakage that drops 1 % at the
+  no-load current gives a margin of 4 % on a rating, and one of 5 % gives 23 %; the
+  excess found in a solve was between 0.6 % and 1.2 %, and between 5 % and 9 %. With an
+  impedance that cannot be read, any limit counts as missed. The size rule and the
+  reported power are without this margin.
+- **What the estimate cannot see.** It is a no-load estimate, not a power flow, and
+  the loads upstream are not in it. No limit upstream of
+  the unit is checked. The voltage change that other equipment causes in an impedance
+  upstream is not in the margin either. With a capacitor of 2·S beside a bank with S
+  behind it, both behind a line that drops 1 % at the current of S, a rating of 1.056·S
+  is accepted, but the held case is infeasible. A 4 % voltage drop on a loaded feeder
+  upstream, or a current,
+  power or rating limit there that is nearly reached, can make a held case
+  infeasible that solves with the tap free.
+- **Order.** The pass sees only the limits that are in the case. `augment_case`
+  adds voltage limits, and it normally runs after `fix_case`; a tap held before
+  that can violate them, which makes the case infeasible. Where the limits come
+  from `augment_case`, leave the pass out of the first `fix_case` and run
+  `fix_case` with it again after `augment_case`. Nothing reports a held tap that
+  later limits rule out.
+- **Banks.** The units of a bank of single-phase units or regulators are held together, and only
+  at equal taps: different taps can drive a current around a closed bank. The size
+  rule uses the sum of their ratings, the check of limits the rating of each unit.
+  Each unit has a Finding and a manifest entry of its own.
+- **A missing tap** is held at 1, as the OPF reads it, or at the nearest value in
+  the range; the manifest entry says that none was declared.
+- **Loads of zero power.** `analyze` counts them as loads. Pass 3 removes them
+  first by default, so the pass can treat a unit that the Finding does not name on
+  the original case.
+- **Records that cannot be read.** When a shunt behind a unit cannot be read, the unit is
+  skipped, without a Finding from this rule. When a component anywhere has a bus that
+  is missing or not declared, or the case has a record of the wrong type, no unit is judged: a
+  customer that has lost its connection could belong behind any of them. The integrity
+  and schema checks report the record, and `results[:domain_rules]["free_taps_not_named"]`
+  has the reason for each unit.
+- **Undeclared neutral.** A shunt whose terminal may be the neutral counts at the
+  phase voltage when the case does not say which terminal the neutral is.
+
 !!! note "Why exact zero, not a small ε (passes 4 and 10)"
     Both passes replace a near-zero impedance with an *exact* zero handled
     semantically (a switch, or the ideal-transformer constraint) rather than a
@@ -143,7 +271,7 @@ gets that value duplicated to the per-conductor `[phase, neutral]` form (rule
 Imported cases frequently carry LV transformers rated 240 or 250 V, so the
 derived `v_nom` is non-standard and the bounds would be referenced to it. When
 enabled, `augment_case` first snaps each bus's `v_nom` to the nearest
-standardized level (IEC 60038 / ANSI C84.1) and writes the result as
+standard level of the chosen preset and writes the result as
 `v_declared`, so the pass 1 bounds reference the standard voltage (e.g. 230 V).
 
 Configured in the TOML `config` (off by default, so behavior is unchanged unless
@@ -157,12 +285,54 @@ tolerance = 0.10        # snap only if |v_nom / std − 1| ≤ tolerance
 levels    = []          # extra phase-to-neutral volts, merged with the preset
 ```
 
+| Preset | Levels |
+|---|---|
+| `IEC_50Hz` | 230 and 400 V phase-to-neutral; 3, 3.3, 6, 6.6, 10, 11, 20, 22, 30, 33, 35, 66, 132, 220, 275 and 400 kV line-to-line |
+| `ANSI_60Hz` | 120 and 277 V phase-to-neutral; 12.47, 13.2, 24.9 and 34.5 kV line-to-line |
+
+The lists are common practice; they have not been checked against the tables of
+IEC 60038 or ANSI C84.1, and they are not complete. In particular, `ANSI_60Hz`
+lacks 12, 13.8 and 22.9 kV, which snap to 12.47, 13.2 and 24.9 kV, and 127 and
+254 V, which snap to 120 and 277 V: add the missing level through `levels`.
+
 A value outside every tolerance band is left unchanged, so genuinely
-non-standard buses (e.g. a real 277 V LV) are preserved. Levels are
+non-standard buses (e.g. a real 277 V LV with `IEC_50Hz`) are preserved. A value inside the
+band of a single level snaps to it, also when the network really is at an
+unlisted voltage: 19.05 kV line-to-line (an 11 kV phase-to-neutral source)
+becomes 20 kV. Check the `v_declared` entries of the manifest.
+
+A value that two levels could explain is not snapped. The derived nominal can
+come from a source setpoint a few percent off the nominal voltage, so a level is
+taken only when every other level is
+
+- more than 7 % away, and
+- at least twice as far as the nearest one, or outside the tolerance.
+
+A value at a level (within 0.02 %) is always that level. Levels less than 1 %
+apart, such as 230 V and a custom 230.94 V, count as one, and the nearest value
+is used. For example:
+
+| Line-to-line voltage | Result with `IEC_50Hz` |
+|---|---|
+| 10.2 kV | 10 kV |
+| 10.5 kV | not snapped: 10 or 11 kV |
+| 33 kV | 33 kV |
+| 34.65 kV (33 kV at 1.05 pu) | not snapped: 33 or 35 kV |
+
+!!! warning "33 and 35 kV"
+    The two levels are 5.7 % apart. Almost every value between 32.6 and 35.3 kV
+    is therefore left alone and reported. A larger setpoint offset still
+    misleads the snap without a Finding: a 33 kV source at 1.08 pu becomes
+    35 kV, and a 10 kV source at 1.08 pu becomes 11 kV. Declare the voltage in
+    such cases.
+
+`I.PROV.VOLTAGE_SNAP_AMBIGUOUS` in the manifest's `edit_findings` lists the
+buses left alone for this reason; set `v_declared` on them. Levels are
 phase-to-neutral (per-conductor) volts, the same basis as `v_nom`; custom
 `levels` follow the same convention (line-to-line ÷ √3). A bus that already
 carries an explicit `v_declared` is never re-snapped. Each snap is recorded in
-the manifest as a `v_declared` entry with rule `IEC60038_snap`.
+the manifest as a `v_declared` entry with rule `IEC60038_snap`; the
+rule has this name for every preset.
 
 ### Pass 1 — Voltage bounds
 
@@ -177,8 +347,8 @@ differ from the transformer rated voltage in the network model (e.g. a 240 V
 transformer in a grid declared at 230 V per EN 50160). The declared voltage
 is resolved per bus in priority order:
 
-1. `bus["v_declared"]`: an explicit field set at import time (e.g. authored in
-   the BMOPF JSON)
+1. `bus["v_declared"]`: an explicit field, authored in the BMOPF JSON or written
+   by `from_dss` on the bus of a voltage source
 2. the optional voltage-snap pass (pass 0), which writes `v_declared` by snapping
    `v_nom` to a standard level; never overrides an explicit value
 3. `AugmentationRecipe` fields `v_declared_lv` / `v_declared_mv` /
@@ -186,7 +356,9 @@ is resolved per bus in priority order:
    Europe/Australia); `v_declared_lv_tol` limits the low-voltage one to buses
    whose nominal is within that fraction of it
 4. `v_nom` from `voltage_level_analysis`: the last resort when none of
-   the above is set
+   the above is set. It starts from the
+   [nominal voltage of the source](@ref source-nominal-voltage), so the bounds do
+   not move with the set-point
 
 #### [Solver regularization bounds (`v_min` / `v_max`)](@id Solver-regularisation-bounds-(v_min-/-v_max))
 
@@ -287,16 +459,18 @@ A case without `terminal_conventions` counts every label other than a neutral na
 as a phase, such as the neutral `4` of a case numbered 1 to 4. For the nominal
 voltages such a label is a return if each connected terminal with it is perfectly
 grounded, held at zero volts by a source, or the fourth end of a winding, source or
-load whose other ends are 1, 2, 3 or a, b, c.
+load whose other ends are 1, 2, 3 or a, b, c. An earthed corner of a delta is a phase
+at 0 V, not a return, whatever its label. The case shows such a corner by a delta
+winding or delta load that ends at it, or by two single-phase windings that meet
+there as the sides of a delta. The fourth end of a generator, IBR, capacitor or shunt
+is not used as evidence of a return.
 
 If a conductor that is fed has an undetermined voltage, the whole array is left
 out. A terminal that nothing feeds, and a second neutral on the same bus, keep their
-place in the arrays, because the arrays are positional and hold finite numbers only.
-Their entries are 0 as the lower bound and the largest upper bound of the bus. The
-upper entry is a limit like any other where a component connects to the terminal;
-the OPF skips both on a terminal that nothing connects to
-([bus limits](spec/bus.md)). The Finding lists the
-unfed terminals with the reason `no_supply`. `vuf_max` is written only where the
+place in the arrays, because the arrays are positional. Their entries mean
+["no limit"](spec/data-format.md#BMOPFTools-notes): `null` in a file, `-Inf` or `Inf`
+in memory. The OPF adds no row for them and the solution check compares nothing with
+them. The Finding lists the unfed terminals with the reason `no_supply`. `vuf_max` is written only where the
 three voltages between the phases are determined and equal, and its absence is
 reported under `vuf`.
 
@@ -324,9 +498,9 @@ are skipped; the offset is never guessed.
 ### Pass 2 — Thermal limits
 
 Off by default (`apply_thermal = false`). When enabled, the pass infers a
-heuristic `i_max` for linecodes that lack it. It recovers the resistance of the
-first conductor from the series-resistance matrix, matches it to a conductor
-size, and reads an ampacity from the table below. A resistance does not identify
+heuristic `i_max` for linecodes that lack it. It recovers the resistance of each
+conductor from the series-resistance matrix, matches it to a conductor size, and
+reads an ampacity from the table below. A resistance does not identify
 a conductor's material, construction or installation method, so the result is an
 estimate, not a rating from a standard.
 
@@ -427,8 +601,8 @@ written rating is tagged `:heuristic` (rule `heuristic_ampacity_estimate`); the
 skipped linecode, where they report its impedance classification.
 `meta.provenance.thermal_estimates[linecode_id]` records the impedance
 classification, the resistance basis and the resistance matched, the table
-sources, assumed construction category, equal-conductor-rating
-assumption, lack of material/installation verification, and whether the value
+sources, assumed construction category, whether equal conductor ratings were
+assumed, the section matched for each conductor, lack of material/installation verification, and whether the value
 was enforced; it survives `write_bmopf`/`parse_bmopf`.
 
 #### Current-scale hints
@@ -454,13 +628,37 @@ per conductor), the `"rule"` that produced it, a `"note"`, and
 [ampacity-based zone bases](numerical_workflows.md#Ampacity-based-zone-bases)).
 The missing thermal limit is still reported by `W.PROV.I_MAX_ABSENT`.
 
-**Neutral conductor rating.** The neutral conductor is assigned the same
-`i_max` as the phase conductors. IEC 60364-5-52:2009 §523 permits a reduced
-neutral cross-section above 16 mm² under balanced loading conditions, but the
-appropriate reduction is installation- and load-specific and is not applied
-automatically. Set the neutral entry of `i_max` in the linecode manually, or
-pass a pre-computed `i_max` vector (which will not be overwritten) if a derated
-rating is required.
+**Neutral conductor rating.** A conductor of higher resistance than the first,
+usually a reduced neutral, is rated from its own resistance where the matrix
+shows it. That is the case for the bases `recorded_earth_return`, `earth_return`
+and `no_mutual_resistance`, and for `uniform_mutual` with self resistances more
+than 10 % apart: the pass subtracts from each self resistance the mean mutual
+resistance of that conductor and matches the result in the same table. A line
+with 240 mm² copper phases and a 50 mm² copper neutral gets 541 A per phase and
+170 A on the neutral (`:underground`). Three rules apply:
+
+- No conductor is rated above the first one. If the neutral is listed first, all
+  conductors get its rating, which is too low for the phases. The record
+  `meta.provenance.thermal_estimates` then lists the phases in
+  `conductors_limited_to_first_rating`, and `copper_sections_mm2` still gives the
+  section matched to each conductor.
+- A resistance that matches no row takes the next smaller section, or the
+  smallest one if it lies above the table. The rating of a conductor thinner than
+  the smallest section is then too high, though never above the first one's.
+- A recovered resistance that differs from the first by at most 10 % of the mean
+  mutual resistance to conductor 1 is read as the same conductor. With an earth
+  return that mean is the earth term, which varies with height. The same limit
+  applies to `uniform_mutual`, where the mean is not the earth term, but the self
+  resistances then differ by more than 10 %, which normally exceeds it. For
+  `no_mutual_resistance` any difference counts as a different conductor.
+
+In a reduced matrix, and in one with equal self resistances such as a
+sequence-derived matrix, the conductors cannot be told apart. All of them get
+the first one's rating. The manifest note then says so, and the record has
+`equal_conductor_ratings_assumed = true` and `conductor_rating_confidence = "low"`.
+A four-conductor matrix of this kind can still belong to a line with a smaller
+neutral: set the neutral entry of `i_max` in the linecode, which the pass does not
+overwrite.
 
 **Power → current conversion (opt-in).** With
 `AugmentationRecipe(apply_power_to_current = true)`, any line or switch that
@@ -566,6 +764,50 @@ AS/NZS 4777.2:2020 regional preset (the values and their basis are in
 [Grid-code presets](@ref grid-code-reference)). A profile without the sub-object gets none,
 and fields already present are kept, so a study can pin individual breakpoints.
 Each fill is recorded with rule `AS_NZS_4777.2:2020_<region>_<law>_default`.
+
+The breakpoints are volts, so a preset holds only on the supply it was written
+for. Each region states that supply's nominal voltage, `v_nominal`: 230 V phase
+to neutral for the four regions here. Before it installs a curve, the pass
+compares `v_nominal` with the nominal voltage that every IBR under the profile
+reads, given its terminals, topology and `voltage_reference`; an averaged law
+reads the mean over its phases. The voltage comes from the sources and
+transformer ratings, or from the bus's `v_declared` where there is one.
+
+| The units read | The pass |
+|---|---|
+| Within 9 % of `v_nominal`, phase to neutral or earth | Installs the curve in volts, as published |
+| Another voltage: an 11 kV bus, a 120 V or 277 V service, or any voltage between two phases | Leaves the law blank and reports `W.IBR.PRESET_VOLTAGE_MISMATCH` |
+| A voltage the case does not decide, such as a bus no source reaches | Leaves the law blank and reports `W.IBR.PRESET_VOLTAGE_UNKNOWN` |
+
+The 9 % admits the 220 V to 250 V transformer secondaries of a 230 V network and
+excludes the 208 V high leg of a 120/240 V delta. A unit across two phases is
+refused even at 240 V, because the preset's settings are for a phase-to-neutral
+voltage. The Findings are in the manifest's
+`edit_findings`. The OPF refuses a blank law, so a refused curve cannot be missed.
+IBRs that share a profile share the outcome: one unit on another voltage is enough
+to refuse it. The Finding names the units that do not fit: give them their own
+profile.
+
+A law that states its own `breakpoints` is the case's data: it is kept, never
+compared, and its other fields are filled as before.
+
+If the source magnitude is an operating voltage rather than the nominal one,
+such as 1.1 per unit, set `v_declared` on the bus. To study a curve of the same
+shape on another voltage, ask for it:
+
+```toml
+[augment.smart_ibr]
+enabled = true
+other_voltage = "scale"          # default "refuse"
+```
+
+The breakpoints are then multiplied by the ratio of the voltage the units read to
+`v_nominal`: Australia A on a 120 V leg gets 108, 114.8, 125.2 and 134.6 V. This
+is a study assumption and not a setting of the standard. The manifest records
+rule `AS_NZS_4777.2:2020_<region>_<law>_default_scaled` with confidence
+`:heuristic`, and `I.IBR.PRESET_SCALED` in `edit_findings` gives the voltage the
+curve was scaled to, the factor and the breakpoints. All units under the profile must read
+one voltage, and an undecided voltage is still refused.
 
 ### Pass 6 — DC network defaults
 
