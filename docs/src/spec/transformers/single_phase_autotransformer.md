@@ -239,8 +239,23 @@ grounded terminals, zero is also the current of a bond with any small resistance
 and each coil then returns to the earth of its own side, as the isolated windings
 of the OpenDSS equivalent do. The voltages, winding currents and losses do not
 depend on the choice. The rule covers the straight-through phase of an
-[open-delta regulator](open_delta_regulator.md) too. A loop that a bond closes
-with a switch or a zero-impedance line is not detected.
+[open-delta regulator](open_delta_regulator.md) too.
+
+A **loop that a bond closes with another ideal element** is refused with
+`E.INT.IDEAL_LOOP`, by validation and by the model build. The other element is a
+closed switch, a zero-impedance line or an ideal transformer. The usual case is a
+regulator whose supply-side neutral is perfectly grounded, and whose load-side
+neutral is not but is joined by a closed four-wire switch to a bus whose neutral
+is: the neutral current can circulate through the bond, the switch and the earth.
+A closed bypass switch that includes the neutral is another. Other loops of ideal
+elements are refused as well (see
+[Switches](../switch.md#Realisation)), because the case holds an element that can
+be changed, and because the current reported for that element, and checked against
+its rating, would be arbitrary. The Finding names the switch, line or transformer
+and lists the regulators in `regulator_bonds`. Leave the neutral out of the
+switch's or line's terminal maps, since the bond already ties it, or give the
+element its impedance. Both give the voltages and winding currents of the same
+circuit in OpenDSS (`test/regulator_bond_tests.jl`).
 
 A unit whose coil on one side has no reference terminal, as in the one-bond
 wye bank, carries no bond. Its other side's reference terminal must be a

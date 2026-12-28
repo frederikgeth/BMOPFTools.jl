@@ -3,6 +3,10 @@
 # bonds of a bank. Such a bond made the KKT matrix singular, and Ipopt solved or
 # stopped in Restoration_Failed depending on rounding.
 #
+# A bond that closes a loop with a closed switch, a zero-impedance line or an
+# ideal transformer has the same defect (issue #982). There the case holds an
+# element it can change, so analysis reports it and the build refuses it.
+#
 # Requires opendss_oracle_helpers.jl, included by runtests.jl before this file.
 
 using LinearAlgebra: rank, norm
@@ -139,8 +143,8 @@ end
         labels = BMOPFTools._neutral_labels(net)
         earthed = Set((b, t) for (b, bus) in net["bus"]
                       for t in bus["perfectly_grounded_terminals"])
-        ext = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
-        return ext._redundant_regulator_bonds(net["transformer"], labels, union(earthed, also))
+        bonds = BMOPFTools._regulator_bonds(net["transformer"], labels)
+        return BMOPFTools._redundant_regulator_bonds(bonds, union(earthed, also))
     end
     # Two earthed neutrals: every bond. One earthed neutral: one unit keeps it.
     @test redundant(_reg_bond_case()) == Set(["R1"])
@@ -254,5 +258,283 @@ end
         r = solver(net; optimizer=Ipopt.Optimizer, per_unit)
         @test r["termination_status"] in SOLVED_STATUSES
         _cmp_volts(V_ods, _result_node_volts(r); label="regulator bank pu=$per_unit: ")
+    end
+end
+
+# ── Loops that a bond closes with an ideal element (issue #982) ───────────────
+
+_bond_bus(terminals; earthed=false) = Dict{String,Any}("terminal_names" => terminals,
+    "neutral_terminal" => "n", "perfectly_grounded_terminals" => earthed ? ["n"] : String[])
+_bond_branch(from, to, map; kw...) = Dict{String,Any}("bus_from" => from, "bus_to" => to,
+    "terminal_map_from" => map, "terminal_map_to" => map, (string(k) => v for (k, v) in kw)...)
+_bond_z(n, r, x) = Dict{String,Any}(("$(p)_series_$(k)_$(k)" => v
+    for (p, v) in (("R", r), ("X", x)) for k in 1:n)...)
+# 1 % resistance and 1 % reactance on 500 kVA, 2.4 kV, as in the decks.
+_bond_unit(from, to, map; z=2400.0^2 / 500e3, kw...) = merge(
+    _bond_branch(from, to, map; tap_ratio=1.05, regulator_type="B"),
+    Dict{String,Any}("r_series_from" => 0.005z, "r_series_to" => 0.005z,
+                     "x_series_from" => 0.01z),
+    Dict{String,Any}(string(k) => v for (k, v) in kw))
+
+# src =regulator(s)=> reg --links--> mid -> end, the network of regulator_switch.dss.
+# Each link is (from, to, kind): a :closed or :open switch, or a line of the given
+# resistance. Only the neutrals of `earthed` (and the source bus) are earthed.
+function _bond_loop_case(links; phases=["1"], earthed=["mid"], loaded=true, type="B", tap=1.05)
+    wires = [phases; "n"]
+    n = length(wires)
+    named = unique!([collect(Iterators.flatten((l[1], l[2]) for l in links)); "reg"; "mid"; "end"])
+    net = Dict{String,Any}(
+        "bus" => Dict{String,Any}(b => _bond_bus(wires; earthed=b in earthed)
+                                  for b in named if b != "src"),
+        "voltage_source" => Dict{String,Any}("vs" => Dict{String,Any}("bus" => "src",
+            "terminal_map" => ["1", "2", "3"], "v_magnitude" => fill(2400.0, 3),
+            "v_angle" => [0.0, -2pi / 3, 2pi / 3], "cost" => [1.0, 1.0, 1.0])),
+        "line" => Dict{String,Any}("b" =>
+            merge(_bond_branch("mid", "end", wires), _bond_z(n, 0.3, 0.1))),
+        "switch" => Dict{String,Any}(),
+        "transformer" => Dict{String,Any}("single_phase_autotransformer" => Dict{String,Any}(
+            "R$p" => _bond_unit("src", "reg", [p, "n"]; tap_ratio=tap, regulator_type=type)
+            for p in phases)))
+    net["bus"]["src"] = _bond_bus(["1", "2", "3", "n"]; earthed=true)
+    for (k, (from, to, kind)) in enumerate(links)
+        if kind isa Symbol
+            net["switch"]["k$k"] = _bond_branch(from, to, wires; open_switch=kind === :open)
+        else
+            net["line"]["k$k"] = merge(_bond_branch(from, to, wires), _bond_z(n, kind, 0.0))
+        end
+    end
+    loaded && (net["load"] = Dict{String,Any}("l$p" => Dict{String,Any}("bus" => "end",
+        "terminal_map" => [p, "n"], "configuration" => "SINGLE_PHASE",
+        "p_nom" => [400e3], "q_nom" => [100e3]) for p in phases))
+    return net
+end
+
+_ideal_loop_findings(net) = filter(f -> f.code == "E.INT.IDEAL_LOOP", analyze(net).findings)
+
+# Whether the OPF builds, with the refusal checked to be this one. Analysis and
+# build must agree, so every case goes through both.
+function _bond_builds(net)
+    outcomes = map((true, false)) do per_unit
+        try
+            build_opf_model(net; optimizer=Ipopt.Optimizer, per_unit)
+            true
+        catch err
+            err isa ArgumentError && occursin("E.INT.IDEAL_LOOP", sprint(showerror, err)) ||
+                rethrow()
+            false
+        end
+    end
+    return only(unique(outcomes))
+end
+
+@testset "Regulator bond: a loop with a switch or zero-impedance line is refused" begin
+    # (links, options, the element reported, its conductor)
+    for (links, options, element, conductor) in (
+            # earthed supply side, load side tied to an earthed neutral
+            ([("reg", "mid", :closed)], (;), "k1", 2),
+            ([("reg", "mid", :closed)], (; loaded=false), "k1", 2),
+            ([("reg", "mid", :closed)], (; type="A", tap=0.95), "k1", 2),
+            ([("reg", "mid", 0.0)], (;), "k1", 2),
+            ([("reg", "mid", 0.0)], (; loaded=false), "k1", 2),
+            # through one and two buses in between
+            ([("reg", "x", :closed), ("x", "mid", :closed)], (;), "k2", 2),
+            ([("reg", "x", 0.0), ("x", "y", :closed), ("y", "mid", :closed)], (;), "k3", 2),
+            # a closed bypass switch, with no earth on the load side
+            ([("src", "reg", :closed), ("reg", "mid", 0.1)], (; earthed=String[]), "k1", 2),
+            # a bank of two and of three: one bond is left, and the loop closes once
+            ([("reg", "mid", :closed)], (; phases=["1", "2"]), "k1", 3),
+            ([("reg", "mid", :closed)], (; phases=["1", "2", "3"]), "k1", 4))
+        net = _bond_loop_case(links; options...)
+        finding = only(_ideal_loop_findings(net))
+        @test finding.severity == BMOPFTools.ERROR
+        @test finding.component_id == element
+        @test finding.detail["conductor"] == conductor
+        @test finding.detail["regulator_bonds"] == ["R1"]
+        @test !finding.detail["removable_by_fix_case"]
+        @test !_bond_builds(net)
+        for solver in (solve_opf, solve_pf)
+            @test_throws "E.INT.IDEAL_LOOP" solver(net; optimizer=Ipopt.Optimizer)
+        end
+        # A bond does not depend on the tap, so a free one changes nothing.
+        free = deepcopy(net)
+        unit = free["transformer"]["single_phase_autotransformer"]["R1"]
+        unit["tap_ratio_min"], unit["tap_ratio_max"] = 0.9, 1.1
+        @test length(_ideal_loop_findings(free)) == 1
+        @test !_bond_builds(free)
+    end
+    # Analysis runs on unvalidated input: a map that is not a list of strings, or
+    # no map, is another check's finding and must not throw here.
+    for map in ([1, "n"], nothing, "1")
+        malformed = _bond_loop_case([("reg", "mid", :closed)])
+        malformed["transformer"]["single_phase_autotransformer"]["R1"]["terminal_map_from"] = map
+        @test BMOPFTools._ac_ideal_loops(malformed) isa AbstractVector
+    end
+    # The Finding survives JSON.
+    finding = only(_ideal_loop_findings(_bond_loop_case([("reg", "mid", :closed)])))
+    detail = JSON3.read(JSON3.write(finding.detail))
+    @test detail["regulator_bonds"] == ["R1"] && detail["element"] == "switch"
+end
+
+@testset "Regulator bond: arrangements without a loop keep every equation" begin
+    for (links, options) in (
+            # nothing earthed behind the regulator
+            ([("reg", "mid", :closed)], (; earthed=String[])),
+            ([("reg", "mid", 0.0)], (; earthed=String[])),
+            # an open switch beside a line, and an open bypass
+            ([("reg", "mid", :open), ("reg", "mid", 0.1)], (;)),
+            ([("src", "reg", :open), ("reg", "mid", 0.1)], (;)),
+            # a very small impedance is still an impedance
+            ([("reg", "mid", 1e-6)], (;)),
+            ([("reg", "mid", 1e-6)], (; phases=["1", "2", "3"])))
+        net = _bond_loop_case(links; loaded=false, options...)
+        @test isempty(_ideal_loop_findings(net))
+        for per_unit in (true, false)
+            @test _dependent_equalities(net; per_unit) == 0
+        end
+        # The tie between the neutrals is still in the model.
+        ctx = build_opf_model(net; optimizer=Ipopt.Optimizer, per_unit=false)
+        @test haskey(ctx.objects,
+            BMOPFTools.OpfModelKey(:constraint, :transformer_galvanic_bond_real, ("R1", 1)))
+    end
+end
+
+@testset "Regulator bond: loops through other bonds, sources and ideal units" begin
+    # Two regulators in series with a switch between them. Earthed on the supply
+    # side only, both bonds are needed. An earth at the far end closes the loop
+    # through both bonds and the switch.
+    function series(; far_earth, between=:closed)
+        net = _bond_loop_case([("reg", "x", between)]; loaded=false,
+                              earthed=far_earth ? ["mid"] : String[])
+        net["transformer"]["single_phase_autotransformer"]["R2"] =
+            _bond_unit("x", "mid", ["1", "n"])
+        return net
+    end
+    @test isempty(_ideal_loop_findings(series(far_earth=false)))
+    @test _dependent_equalities(series(far_earth=false); per_unit=true) == 0
+    chain = only(_ideal_loop_findings(series(far_earth=true)))
+    @test chain.component_id == "k1"
+    @test chain.detail["regulator_bonds"] == ["R1", "R2"]
+    @test !_bond_builds(series(far_earth=true))
+    # A resistance between them determines the current.
+    @test isempty(_ideal_loop_findings(series(far_earth=true, between=0.1)))
+    @test _dependent_equalities(series(far_earth=true, between=0.1); per_unit=true) == 0
+
+    # Two regulators side by side whose load sides are tied by a switch: the loop
+    # runs through both bonds and needs no earth behind them.
+    tied = _bond_loop_case([("reg", "mid", 0.1), ("reg", "x", :closed)];
+                           loaded=false, earthed=String[])
+    tied["transformer"]["single_phase_autotransformer"]["R2"] =
+        _bond_unit("src", "x", ["1", "n"])
+    # The phase poles tie through the leakages; only the neutral pole is redundant.
+    pair = only(_ideal_loop_findings(tied))
+    @test (pair.component_id, pair.detail["conductor"]) == ("k2", 2)
+    @test pair.detail["regulator_bonds"] == ["R1", "R2"]
+    @test !_bond_builds(tied)
+
+    # A line-to-line unit bonds a phase. Where a source holds that phase on one
+    # side, a switch from the other side back to the source closes a loop.
+    function line_to_line(map)
+        net = _bond_loop_case([("reg", "mid", 0.1)]; phases=["1", "2"], loaded=false)
+        net["transformer"]["single_phase_autotransformer"] =
+            Dict{String,Any}("R1" => _bond_unit("src", "reg", ["1", "2"]))
+        # The neutral of the zone behind the unit, which has no bond of its own.
+        net["bus"]["reg"]["perfectly_grounded_terminals"] = ["n"]
+        map === nothing || (net["switch"]["back"] = _bond_branch("src", "reg", map; open_switch=false))
+        return net
+    end
+    @test isempty(_ideal_loop_findings(line_to_line(nothing)))
+    @test _bond_builds(line_to_line(nothing))
+    phase = only(_ideal_loop_findings(line_to_line(["2"])))
+    @test (phase.component_id, phase.detail["conductor"]) == ("back", 1)
+    @test phase.detail["regulator_bonds"] == ["R1"]
+    @test !_bond_builds(line_to_line(["2"]))
+    # Sources on both sides hold both ends of the bond.
+    held = line_to_line(nothing)
+    held["voltage_source"]["v2"] = Dict{String,Any}("bus" => "reg", "terminal_map" => ["1", "2"],
+        "v_magnitude" => fill(2400.0, 2), "v_angle" => [0.0, -2pi / 3], "cost" => [1.0, 1.0])
+    bond = only(_ideal_loop_findings(held))
+    @test (bond.component_type, bond.component_id) == (:transformer, "R1")
+    @test bond.detail["conductor"] == 2 && bond.detail["between_references"]
+    @test !_bond_builds(held)
+
+    # An ideal regulator bypassed on its phase only: the bond supplies the neutral.
+    ideal = _bond_loop_case([("src", "reg", :closed), ("reg", "mid", 0.1)];
+                            loaded=false, earthed=String[], tap=1.0)
+    ideal["switch"]["k1"]["terminal_map_from"] = ideal["switch"]["k1"]["terminal_map_to"] = ["1"]
+    @test isempty(_ideal_loop_findings(ideal))      # its leakage sets the current
+    @test _dependent_equalities(ideal; per_unit=true) == 0
+    unit = ideal["transformer"]["single_phase_autotransformer"]["R1"]
+    for field in ("r_series_from", "r_series_to", "x_series_from")
+        unit[field] = 0.0
+    end
+    winding = only(_ideal_loop_findings(ideal))
+    @test (winding.component_id, winding.detail["conductor"]) == ("R1", 1)
+    @test winding.detail["remedy"] == "supply_transformer_leakage_impedance"
+    @test !_bond_builds(ideal)
+
+    # A transformer neutral with an explicit zero grounding impedance is earthed
+    # in the model, so it closes the loop like a perfect ground.
+    solid = _bond_loop_case([("reg", "mid", :closed)]; loaded=false, earthed=String[])
+    solid["bus"]["lv"] = _bond_bus(["1", "n"]; earthed=true)
+    solid["transformer"]["single_phase"] = Dict{String,Any}("T" => merge(
+        _bond_branch("mid", "lv", ["1", "n"]), Dict{String,Any}("v_nom_from" => 2400.0,
+        "v_nom_to" => 240.0, "s_rating" => 50e3, "r_series_from" => 1.0, "x_series_from" => 2.0)))
+    @test isempty(_ideal_loop_findings(solid)) && _bond_builds(solid)
+    unit = solid["transformer"]["single_phase"]["T"]
+    unit["r_neutral_from"] = unit["x_neutral_from"] = 0.0
+    @test only(_ideal_loop_findings(solid)).component_id == "k1"
+    @test !_bond_builds(solid)
+end
+
+@testset "Regulator bond: switch states per period" begin
+    # Each period is built from its own network, so its loops are its own.
+    period(state) = _bond_loop_case([("reg", "mid", state), ("reg", "mid", 0.1)])
+    r = solve_multiperiod_opf([period(:open), period(:open)]; duration_hours=1.0,
+                              optimizer=Ipopt.Optimizer)
+    @test r["termination_status"] in SOLVED_STATUSES
+    @test_throws "E.INT.IDEAL_LOOP" solve_multiperiod_opf([period(:open), period(:closed)];
+        duration_hours=1.0, optimizer=Ipopt.Optimizer)
+end
+
+@testset "OpenDSS oracle: the remedies for a loop through a regulator bond" begin
+    deck = joinpath(_REG_BOND_DIR, "regulator_switch.dss")
+    looped = _bond_loop_case([("reg", "mid", :closed)])
+    @test !_bond_builds(looped)
+    # Leave out the neutral pole, or give the tie its impedance.
+    one_pole = deepcopy(looped)
+    one_pole["switch"]["k1"]["terminal_map_from"] = ["1"]
+    one_pole["switch"]["k1"]["terminal_map_to"] = ["1"]
+    resistive = _bond_loop_case([("reg", "mid", 1e-7)])
+    # The import keeps the deck's isolated windings, so it has no bond and no loop.
+    imported = _quiet(() -> from_dss(deck))
+    @test isempty(_ideal_loop_findings(imported))
+    for mult in (0.0, 1.0)
+        V_ods = _ods_volts_loadmult(deck, mult)
+        OpenDSSDirect.Circuit.SetActiveElement("Transformer.reg")
+        I = ComplexF64.(OpenDSSDirect.CktElement.Currents())
+        for (label, net) in (("one pole", one_pole), ("resistive", resistive))
+            net = deepcopy(net)
+            net["load"]["l1"]["p_nom"] .*= mult
+            net["load"]["l1"]["q_nom"] .*= mult
+            # OpenDSS keeps a small source impedance under model=ideal, whose drop
+            # is 4e-6 of the voltage here. Start from the voltage behind it.
+            source = net["voltage_source"]["vs"]
+            source["v_magnitude"][1] = abs(V_ods["src.1"])
+            source["v_angle"][1] = angle(V_ods["src.1"])
+            @test isempty(_ideal_loop_findings(net))
+            for solver in (solve_opf, solve_pf), per_unit in (true, false)
+                r = solver(net; optimizer=Ipopt.Optimizer, per_unit)
+                @test r["termination_status"] in SOLVED_STATUSES
+                V = Dict("$b.$k" => _reg_bond_v(r, b, t) for b in ("reg", "end")
+                         for (k, t) in ((1, "1"), (4, "n")))
+                V["src.1"], V["mid.1"] = _reg_bond_v(r, "src", "1"), _reg_bond_v(r, "mid", "1")
+                _cmp_volts(V_ods, V; label="$label pu=$per_unit: ")
+                winding = r["transformer"]["R1"]
+                current(side) = complex(winding[side]["1"]["cr"], winding[side]["1"]["ci"])
+                iszero(mult) && continue
+                @test current("fr") ≈ I[1] rtol=REG_BOND_CURRENT_RTOL
+                @test current("to") ≈ I[3] rtol=REG_BOND_CURRENT_RTOL
+            end
+        end
     end
 end

@@ -185,7 +185,9 @@ The engine checks the following situations.
 | an isolating transformer with zero leakage reactance (informational: well posed on its own) | validation | `I.DOM.XFMR_IDEAL` |
 | a two-winding isolating transformer that states no series resistance, or a `center_tap` arm or `n_winding` winding without one (read as zero) | validation | `W.DOM.XFMR_RESISTANCE_ABSENT` |
 | ideal `single_phase` row implied by other ideal elements or fixed voltages | validation and model build | `E.INT.IDEAL_LOOP` |
-| the same for `wye_delta`, `delta_wye` and the regulator subtypes, at a fixed tap | model build | `E.INT.IDEAL_LOOP` |
+| the same for the regulator subtypes, at a fixed tap | validation and model build | `E.INT.IDEAL_LOOP` |
+| a loop that a regulator's bond closes with a closed switch, a zero-impedance line or an ideal transformer, at a fixed or free tap | validation and model build | `E.INT.IDEAL_LOOP` |
+| ideal `wye_delta` or `delta_wye` row implied by other ideal elements or fixed voltages, at a fixed tap | model build | `E.INT.IDEAL_LOOP` |
 | `center_tap` at a fixed tap: both arms zero, the LV arm zero, or the singular star, in parallel with another ideal path | model build | `E.INT.IDEAL_LOOP` |
 | `n_winding`: a real zero-leakage mode of $\textcolor{brown}{\mathbf{Z}_B}$ whose voltage relation is already implied (two delta windings coupled without leakage; ideal units in parallel) | model build | `E.INT.IDEAL_LOOP` |
 | center-tap or n-winding leakage reactance matrix with a negative eigenvalue | validation | `W.DOM.XFMR_X_NOT_PSD` |
@@ -193,11 +195,10 @@ The engine checks the following situations.
 | a neutral impedance with no neutral to ground (delta side, side without a neutral, regulator or `n_winding` unit) | validation, model build and Ybus | `E.DOM.XFMR_NEUTRAL_UNSUPPORTED` |
 
 The check is **sufficient, at model build, for the rows listed**; it is not a
-general test of well-posedness. It does not cover a free tap (a ratio that is a
+general test of well-posedness. It does not cover the ratio of a free tap (a
 decision variable is not a structural relation), zero-leakage modes of
 $\textcolor{brown}{\mathbf{Z}_B}$ that exist only with complex coefficients,
-a loop that a regulator's bond closes with a switch or a zero-impedance line, the
-unloaded floating-neutral case, or a missing ground reference. Parallel regulator
+the unloaded floating-neutral case, or a missing ground reference. Parallel regulator
 bonds, and a bond between two earthed terminals, are resolved rather than refused:
 the redundant bond carries no current
 (see [Step-voltage regulator](single_phase_autotransformer.md#Implementation-in-BMOPFTools)).
