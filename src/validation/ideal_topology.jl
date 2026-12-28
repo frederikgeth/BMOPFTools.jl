@@ -24,6 +24,9 @@ _terminal_list(x) = (x isa AbstractVector && all(t -> t isa AbstractString, x)) 
     String[String(t) for t in x] : String[]
 _bus_id(x) = x isa AbstractString ? String(x) : ""
 
+# Whether a switch record is open. An absent state reads as closed, as in the OPF.
+_open_ac_switch(sw) = get(sw, "open_switch", false) === true
+
 # Terminal roles, or `nothing` when the case is too malformed to resolve them
 # (a bad `terminal_conventions` block, a `terminal_names` that is not a list).
 # Those defects are reported by the schema and conventions checks.
@@ -967,7 +970,8 @@ _ideal_row_bonds(basis::_IdealRowBasis, terms) =
 _ideal_loop_bond_note(bonds) = isempty(bonds) ? "" :
     " The loop runs through the built-in neutral or common-phase bond of regulator " *
     join(("'$id'" for id in bonds), ", ", " and ") * ", which already joins the two sides " *
-    "of the unit and which the case cannot leave out."
+    "of the unit. The bond is part of the unit, so the change has to be made to another " *
+    "element of the loop."
 
 """
     _regulator_bonds(xfmr_dict, nlabels; skip_malformed=false) -> Vector{NamedTuple}
@@ -1147,7 +1151,8 @@ reported even in the special case where exact power setpoints at one of the
 sources happen to pin the current.
 
 Such a conductor between two **earthed** terminals is redundant rather than
-wrong, and `fix_case` removes it (`_ac_earthed_ideal_conductors`).
+wrong, and `fix_case` removes it, as it does a conductor in a loop through a
+regulator bond that can carry no current (`_ac_redundant_ideal_conductors`).
 
 Regulator bonds are visited first, without the redundant ones the OPF resolves
 (`_redundant_regulator_bonds`), so that a loop through a bond is reported on the
@@ -1181,7 +1186,8 @@ function _ac_ideal_loops(net::Dict{String,Any})
         for bond in bonds
             bond.id in redundant && continue
             unit = xfmrs[bond.subtype][bond.id]
-            k = findfirst(==(bond.from[2]), string.(unit["terminal_map_from"]))
+            # Never `nothing`: `_regulator_bonds` took the terminal from this list.
+            k = findfirst(==(bond.from[2]), string.(unit["terminal_map_from"]))::Int
             row!("transformer", bond.id, k, bond.from, bond.to,
                  [bond.from => 1.0, bond.to => -1.0, _RegulatorBond(bond.id) => 1.0], :bond)
         end
@@ -1208,7 +1214,7 @@ function _ac_ideal_loops(net::Dict{String,Any})
     switches = get(net, "switch", Dict())
     for id in sort!(collect(String.(keys(switches))))
         sw = switches[id]; sw isa Dict || continue
-        get(sw, "open_switch", false) === true && continue
+        _open_ac_switch(sw) && continue
         bf = _bus_id(get(sw, "bus_from", "")); bt = _bus_id(get(sw, "bus_to", ""))
         tmf = _terminal_list(get(sw, "terminal_map_from", String[]))
         tmt = _terminal_list(get(sw, "terminal_map_to", String[]))
@@ -1258,23 +1264,19 @@ function _ac_earthed_terminals(net::Dict{String,Any})
 end
 
 """
-    _ac_earthed_ideal_conductors(net) -> Vector{NamedTuple}
+    _ac_decoupled_ideal_conductors(net) -> Vector{NamedTuple}
 
-Ideal AC conductors that join two **earthed** terminals, each as
-`(element, id, conductor)`. Both ends are at zero volts and both can sink any
-current, so the conductor does nothing electrically: it carries no determinate
-current and removing it changes no other quantity in the network. These are the
-loops `_ac_ideal_loops` reports that have an exact, automatic remedy
-(`fix_case`, pass "remove earthed ideal conductors").
-
-For a line the conductor must be decoupled both ways: its impedance row AND
-column are zero, and so are its shunt rows and columns. A nonzero mutual term
-would let the undetermined current act on another conductor, which removal
-cannot preserve.
+Ideal AC conductors that act on nothing but their own two terminals, each as
+`(element, id, conductor, from, to)`: the poles of closed switches, and line
+conductors whose impedance row AND column are zero and whose shunt rows and
+columns are zero too. A nonzero mutual term would let an undetermined current
+act on another conductor, and a shunt injects a current of its own, so taking
+such a conductor out would change the network.
 """
-function _ac_earthed_ideal_conductors(net::Dict{String,Any})
-    out = NamedTuple{(:element, :id, :conductor), Tuple{String,String,Int}}[]
-    earthed = _ac_earthed_terminals(net)
+function _ac_decoupled_ideal_conductors(net::Dict{String,Any})
+    Node = Tuple{String,String}
+    out = NamedTuple{(:element, :id, :conductor, :from, :to),
+                     Tuple{String,String,Int,Node,Node}}[]
     linecodes = get(net, "linecode", Dict())
     lines = get(net, "line", Dict())
     for id in sort!(collect(String.(keys(lines))))
@@ -1295,24 +1297,139 @@ function _ac_earthed_ideal_conductors(net::Dict{String,Any})
         shunts = [M for prefix in ("G_from_", "B_from_", "G_to_", "B_to_")
                   for M in (_pattern_keys_to_matrix(source, prefix),) if M !== nothing]
         for k in 1:n
-            ((bf, tmf[k]) in earthed && (bt, tmt[k]) in earthed) || continue
             (all(iszero, @view Z[k, :]) && all(iszero, @view Z[:, k])) || continue
             all(M -> size(M, 1) < k || size(M, 2) < k ||
                      (all(iszero, @view M[k, :]) && all(iszero, @view M[:, k])), shunts) || continue
-            push!(out, (element="line", id=id, conductor=k))
+            push!(out, (element="line", id=id, conductor=k, from=(bf, tmf[k]), to=(bt, tmt[k])))
         end
     end
     switches = get(net, "switch", Dict())
     for id in sort!(collect(String.(keys(switches))))
         sw = switches[id]; sw isa Dict || continue
-        get(sw, "open_switch", false) === true && continue
+        _open_ac_switch(sw) && continue
         bf = _bus_id(get(sw, "bus_from", "")); bt = _bus_id(get(sw, "bus_to", ""))
         tmf = _terminal_list(get(sw, "terminal_map_from", String[]))
         tmt = _terminal_list(get(sw, "terminal_map_to", String[]))
         for k in 1:min(length(tmf), length(tmt))
-            ((bf, tmf[k]) in earthed && (bt, tmt[k]) in earthed) &&
-                push!(out, (element="switch", id=id, conductor=k))
+            push!(out, (element="switch", id=id, conductor=k, from=(bf, tmf[k]), to=(bt, tmt[k])))
         end
     end
     out
+end
+
+"""
+    _ac_earthed_ideal_conductors(net) -> Vector{NamedTuple}
+
+The decoupled ideal conductors (`_ac_decoupled_ideal_conductors`) that join two
+**earthed** terminals. Both ends are at zero volts and both can sink any
+current, so the conductor does nothing electrically: it carries no determinate
+current and removing it changes no other quantity in the network.
+"""
+function _ac_earthed_ideal_conductors(net::Dict{String,Any})
+    earthed = _ac_earthed_terminals(net)
+    filter(c -> c.from in earthed && c.to in earthed, _ac_decoupled_ideal_conductors(net))
+end
+
+# AC terminals where something other than the ideal conductors `passive` can
+# inject a current or hold a voltage. An open switch does neither.
+function _ac_attached_terminals(net::Dict{String,Any}, passive)
+    attached = _ac_reference_terminals(net)
+    attach!(bus, map, k=nothing) = map isa AbstractVector &&
+        for (j, t) in enumerate(map)
+            (k === nothing || j == k) && push!(attached, (string(bus), string(t)))
+        end
+    for kind in ("load", "generator", "ibr", "shunt", "capacitor", "voltage_source")
+        for device in values(get(net, kind, Dict()))
+            device isa AbstractDict || continue
+            attach!(get(device, "bus", ""), get(device, "terminal_map", nothing))
+        end
+    end
+    ideal = Set((c.element, c.id, c.conductor) for c in passive)
+    for record in _connection_records_uncached(net)
+        record.kind == "switch" && record.component isa AbstractDict &&
+            _open_ac_switch(record.component) && continue
+        for e in _connection_endpoints(record)
+            e.map isa AbstractVector || continue
+            for k in eachindex(e.map)
+                (record.kind, String(record.id), k) in ideal || attach!(e.bus, e.map, k)
+            end
+        end
+    end
+    attached
+end
+
+"""
+    _ac_bonded_ideal_conductors(net, loops=_ac_ideal_loops(net)) -> Vector{NamedTuple}
+
+The reported ideal conductors that close a loop through a regulator bond and
+that can carry no current, each as `(element, id, conductor, bonds)`. Leaving
+one out changes no voltage and no other current.
+
+The argument is independent of the impedances. Regulator bonds and perfect
+earths alone group the terminals into sets at one voltage. Take the other ideal
+conductors, joined where they meet at a terminal that nothing else is attached
+to, and suppose such a group touches the rest of the network at terminals of one
+set only. Give its conductors any positive impedances: a passive group connected
+at one voltage, with no injection inside, carries no current. So zero is the
+limit for every way the impedances can go to zero, and it is the value that
+removing the redundant conductor gives.
+
+A group that touches two sets, or a terminal in the loop with a load, a winding
+or a line on it, does carry current. How that divides around the loop then
+depends on impedances the case does not state, and the choice of conductor to
+remove would decide the current returning to each earth. Such a conductor is not
+listed, and neither is one with mutual impedance or a shunt.
+"""
+function _ac_bonded_ideal_conductors(net::Dict{String,Any}, loops=_ac_ideal_loops(net))
+    out = NamedTuple{(:element, :id, :conductor, :bonds),
+                     Tuple{String,String,Int,Vector{String}}}[]
+    candidates = filter(l -> l.kind === :conductor && !isempty(l.bonds), loops)
+    isempty(candidates) && return out
+    Node = Tuple{String,String}
+    level = _DisjointSets{Node}()        # equal through bonds and perfect earths
+    for t in _ac_earthed_terminals(net)
+        _ds_union!(level, t, _DC_EARTH)
+    end
+    roles = _terminal_roles(net)         # a loop has bonds only if roles resolve
+    for bond in _regulator_bonds(net["transformer"], roles.neutral; skip_malformed=true)
+        _ds_union!(level, bond.from, bond.to)
+    end
+    passive = _ac_decoupled_ideal_conductors(net)
+    attached = _ac_attached_terminals(net, passive)
+    groups = _DisjointSets{Any}()
+    key(c) = (c.element, c.id, c.conductor)
+    for c in passive, t in (c.from, c.to)
+        t in attached || _ds_union!(groups, key(c), t)
+    end
+    touches = Dict{Any,Set{Node}}()
+    for c in passive, t in (c.from, c.to)
+        t in attached || continue
+        push!(get!(touches, _ds_find!(groups, key(c)), Set{Node}()), _ds_find!(level, t))
+    end
+    known = Set(key(c) for c in passive)
+    for loop in candidates
+        key(loop) in known || continue
+        length(get(touches, _ds_find!(groups, key(loop)), ())) <= 1 || continue
+        push!(out, (element=loop.element, id=loop.id, conductor=loop.conductor, bonds=loop.bonds))
+    end
+    out
+end
+
+"""
+    _ac_redundant_ideal_conductors(net, loops=_ac_ideal_loops(net)) -> Vector{NamedTuple}
+
+The conductors reported by `_ac_ideal_loops` that `fix_case` removes (pass
+"remove earthed ideal conductors"), each as `(element, id, conductor, bonds)`:
+those between two earthed terminals, with `bonds` empty, and those that only
+repeat a regulator bond (`_ac_bonded_ideal_conductors`). A reported conductor
+repeats what the other ideal elements state, so removing any of them leaves
+every terminal its voltage reference, and the loops that are left, and their
+reports, do not change.
+"""
+function _ac_redundant_ideal_conductors(net::Dict{String,Any}, loops=_ac_ideal_loops(net))
+    earthed = [(element=c.element, id=c.id, conductor=c.conductor, bonds=String[])
+               for c in _ac_earthed_ideal_conductors(net)]
+    seen = Set((c.element, c.id, c.conductor) for c in earthed)
+    append!(earthed, filter(c -> !((c.element, c.id, c.conductor) in seen),
+                            _ac_bonded_ideal_conductors(net, loops)))
 end

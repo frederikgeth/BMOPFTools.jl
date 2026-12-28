@@ -200,7 +200,8 @@ decision variable is not a structural relation), zero-leakage modes of
 $\textcolor{brown}{\mathbf{Z}_B}$ that exist only with complex coefficients,
 the unloaded floating-neutral case, or a missing ground reference. Parallel regulator
 bonds, and a bond between two earthed terminals, are resolved rather than refused:
-the redundant bond carries no current
+the redundant bond carries no current. Where a bond closes a loop with a switch or
+line, `fix_case` can remove the redundant conductor
 (see [Step-voltage regulator](single_phase_autotransformer.md#Implementation-in-BMOPFTools)).
 
 A zero-leakage relation that arises from **cancellation** (the center-tap
