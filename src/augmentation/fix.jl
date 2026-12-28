@@ -84,7 +84,12 @@ controlled by the corresponding `apply_*` flag in `recipe`.
    through the earth: nothing determines the current it carries, and the OPF
    rejects the case (`E.INT.IDEAL_LOOP`). Both ends are at zero volts and can
    sink any current, so removing it changes no other quantity; the pass is
-   exact, not an approximation. It runs after passes 4 and 7 because those two
+   exact, not an approximation. The pass also drops an ideal conductor that
+   only repeats the built-in bond of a regulator, such as the neutral pole of a
+   closed four-wire switch from the regulator to a bus with a grounded neutral,
+   and its entry names the regulators. It does so where the conductor can carry
+   no current whatever its impedance, and leaves the case unchanged where a
+   load, winding or line within the loop makes the division matter. It runs after passes 4 and 7 because those two
    together create the pattern (a low-impedance four-wire line becomes a
    switch, and its neutral ends become perfect grounds). An element left with
    no conductor is removed.
@@ -160,7 +165,7 @@ function fix_case(net::Dict{String,Any};
         _fix_perfect_grounding!(net′, entries,
                                 recipe.perfect_grounding_threshold_ohm)
 
-    # Pass 8 — remove ideal conductors between two earthed terminals
+    # Pass 8 — remove ideal conductors between earthed terminals or repeating a regulator bond
     recipe.apply_remove_earthed_ideal_conductors &&
         _fix_earthed_ideal_conductors!(net′, entries)
 
@@ -469,15 +474,17 @@ end
 """
     _fix_earthed_ideal_conductors!(net′, entries)
 
-Remove every ideal conductor whose two ends are both earthed
-(`_ac_earthed_ideal_conductors`). See pass 8 of [`fix_case`](@ref) for why the
+Remove every ideal conductor whose two ends are both earthed, or that only
+repeats a regulator bond (`_ac_redundant_ideal_conductors`). See pass 8 of [`fix_case`](@ref) for why the
 removal is exact. A line that takes its matrices from a linecode gets a reduced
 copy of that linecode, so other lines sharing the original are untouched.
 """
 function _fix_earthed_ideal_conductors!(net′, entries)
     drop = Dict{Tuple{String,String},Vector{Int}}()
-    for hit in _ac_earthed_ideal_conductors(net′)
+    bonds = Dict{Tuple{String,String,Int},Vector{String}}()
+    for hit in _ac_redundant_ideal_conductors(net′)
         push!(get!(drop, (hit.element, hit.id), Int[]), hit.conductor)
+        bonds[(hit.element, hit.id, hit.conductor)] = hit.bonds
     end
     isempty(drop) && return nothing
     linecodes = get!(net′, "linecode", Dict{String,Any}())
@@ -489,10 +496,19 @@ function _fix_earthed_ideal_conductors!(net′, entries)
         tmf = collect(String, obj["terminal_map_from"]); tmt = collect(String, obj["terminal_map_to"])
         n = length(tmf)
         keep = setdiff(1:n, gone)
-        dropped = [(tmf[k], tmt[k]) for k in gone]
-        note = "ideal conductor(s) $(join(["$(a)–$(b)" for (a, b) in dropped], ", ")) join two " *
-               "earthed terminals: the loop closes through the earth, the current is " *
-               "undetermined, and removal changes no other quantity"
+        names(ks) = join(["$(tmf[k])–$(tmt[k])" for k in ks], ", ")
+        earthed = filter(k -> isempty(bonds[(element, id, k)]), gone)
+        notes = isempty(earthed) ? String[] :
+            ["ideal conductor(s) $(names(earthed)) join two " *
+             "earthed terminals: the loop closes through the earth, the current is " *
+             "undetermined, and removal changes no other quantity"]
+        for k in setdiff(gone, earthed)
+            regulators = join(("'$r'" for r in bonds[(element, id, k)]), ", ", " and ")
+            push!(notes, "ideal conductor $k ($(names(k))) repeats the built-in bond of " *
+                "regulator $regulators: the conductor can carry no current, and removal " *
+                "changes no other quantity")
+        end
+        note = join(notes, "; ")
         if isempty(keep)
             delete!(collection, id)
             push!(entries, TransformEntry(Symbol(element), id, "(removed)",
@@ -515,7 +531,7 @@ function _fix_earthed_ideal_conductors!(net′, entries)
                 derivation = get(lc, "derivation", nothing)
                 derivation isa AbstractDict || (derivation = Dict{String,Any}())
                 derivation["conductor_removal"] =
-                    "earthed ideal conductor(s) $(join(gone, ", ")) of '$lcid' removed"
+                    "redundant ideal conductor(s) $(join(gone, ", ")) of '$lcid' removed"
                 lc["derivation"] = derivation
                 linecodes[copy_id] = lc
                 copy_id

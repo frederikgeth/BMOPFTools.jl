@@ -256,6 +256,12 @@ and lists the regulators in `regulator_bonds`. Leave the neutral out of the
 switch's or line's terminal maps, since the bond already ties it, or give the
 element its impedance. Both give the voltages and winding currents of the same
 circuit in OpenDSS (`test/regulator_bond_tests.jl`).
+[`fix_case`](@ref) leaves the neutral out where that changes nothing else (see
+[pass 8](@ref fix)).
+[`collapse_closed_switches`](@ref) and [`simplify_network`](@ref) resolve a loop
+through a switch by merging the two buses, which gives the same voltages but drops
+the switch's current and rating. They do not change a zero-impedance line, or a
+bypass switch across the regulator.
 
 A unit whose coil on one side has no reference terminal, as in the one-bond
 wye bank, carries no bond. Its other side's reference terminal must be a

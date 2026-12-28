@@ -5,7 +5,8 @@
 #
 # A bond that closes a loop with a closed switch, a zero-impedance line or an
 # ideal transformer has the same defect (issue #982). There the case holds an
-# element it can change, so analysis reports it and the build refuses it.
+# element it can change, so analysis reports it and the build refuses it, and
+# `fix_case` takes the conductor out where it can carry no current.
 #
 # Requires opendss_oracle_helpers.jl, included by runtests.jl before this file.
 
@@ -311,6 +312,52 @@ end
 
 _ideal_loop_findings(net) = filter(f -> f.code == "E.INT.IDEAL_LOOP", analyze(net).findings)
 
+# Only the loop repair, so that nothing else in the network changes.
+const _LOOP_REPAIR = FixRecipe(apply_largest_component=false, apply_simplify_network=false,
+    apply_remove_zero_loads=false, apply_source_bus_bounds=false)
+
+# Voltages and currents of a repaired case against the same case with 1e-6 ohm in
+# the conductor that was taken out. That conductor carries nothing, so only the
+# stopping tolerance of the two solves separates them: at most 3e-6 V and 5e-6 A
+# over 257 networks with up to 3 regulators, 3 links and 300 kW per phase
+# (December 2026). A current that took another path would differ by amperes.
+const REG_BOND_REPAIR_ATOL_V = 1e-4
+const REG_BOND_REPAIR_ATOL_A = 1e-4
+
+# `net` with the given conductors, `(element, id, conductor) => ohm`, as separate
+# one-wire lines of that resistance.
+function _bond_with_resistance(net, conductors)
+    net = deepcopy(net)
+    for ((element, id, k), ohm) in conductors
+        obj = net[element][id]
+        from, to = obj["terminal_map_from"][k], obj["terminal_map_to"][k]
+        net["line"]["z_$(id)_$k"] = merge(_bond_z(1, ohm, 0.0), Dict{String,Any}(
+            "bus_from" => obj["bus_from"], "bus_to" => obj["bus_to"],
+            "terminal_map_from" => [from], "terminal_map_to" => [to]))
+        # Later conductors of the element keep their matrix entries only if `k`
+        # is the last one, which is where these cases have the neutral.
+        @assert k == length(obj["terminal_map_from"])
+        obj["terminal_map_from"] = obj["terminal_map_from"][1:k-1]
+        obj["terminal_map_to"] = obj["terminal_map_to"][1:k-1]
+        filter!(kv -> !endswith(kv.first, "_$k"), obj)
+    end
+    return net
+end
+
+function _bond_quantities(net)
+    r = solve_pf(net; optimizer=Ipopt.Optimizer)
+    @test r["termination_status"] in SOLVED_STATUSES
+    volts = Dict((b, t) => complex(v["vr"], v["vi"]) for (b, bus) in r["bus"]
+                 for (t, v) in bus if v isa AbstractDict)
+    amps = Dict{Any,ComplexF64}((b, t) => complex(g["cg_r"], g["cg_i"])
+                                for (b, bus) in r["ground"] for (t, g) in bus)
+    for (id, unit) in r["transformer"], side in ("fr", "to"), (t, c) in unit[side]
+        amps[(id, side, t)] = complex(c["cr"], c["ci"])
+    end
+    return volts, amps
+end
+_largest_difference(a, b) = maximum(abs(a[k] - b[k]) for k in keys(a))
+
 # Whether the OPF builds, with the refusal checked to be this one. Analysis and
 # build must agree, so every case goes through both.
 function _bond_builds(net)
@@ -350,7 +397,8 @@ end
         @test finding.component_id == element
         @test finding.detail["conductor"] == conductor
         @test finding.detail["regulator_bonds"] == ["R1"]
-        @test !finding.detail["removable_by_fix_case"]
+        @test finding.detail["removable_by_fix_case"]
+        @test finding.detail["remedy"] == "remove_conductor_that_repeats_regulator_bond"
         @test !_bond_builds(net)
         for solver in (solve_opf, solve_pf)
             @test_throws "E.INT.IDEAL_LOOP" solver(net; optimizer=Ipopt.Optimizer)
@@ -447,7 +495,12 @@ end
     phase = only(_ideal_loop_findings(line_to_line(["2"])))
     @test (phase.component_id, phase.detail["conductor"]) == ("back", 1)
     @test phase.detail["regulator_bonds"] == ["R1"]
+    @test phase.detail["removable_by_fix_case"]
     @test !_bond_builds(line_to_line(["2"]))
+    # The switch has no other pole, so the repair removes it.
+    opened, manifest = fix_case(line_to_line(["2"]); recipe=_LOOP_REPAIR)
+    @test isempty(opened["switch"]) && only(manifest.entries).field == "(removed)"
+    @test _dependent_equalities(opened; per_unit=true) == 0
     # Sources on both sides hold both ends of the bond.
     held = line_to_line(nothing)
     held["voltage_source"]["v2"] = Dict{String,Any}("bus" => "reg", "terminal_map" => ["1", "2"],
@@ -455,6 +508,7 @@ end
     bond = only(_ideal_loop_findings(held))
     @test (bond.component_type, bond.component_id) == (:transformer, "R1")
     @test bond.detail["conductor"] == 2 && bond.detail["between_references"]
+    @test !bond.detail["removable_by_fix_case"]
     @test !_bond_builds(held)
 
     # An ideal regulator bypassed on its phase only: the bond supplies the neutral.
@@ -486,6 +540,149 @@ end
     @test !_bond_builds(solid)
 end
 
+@testset "Regulator bond: fix_case removes a conductor that repeats the bond" begin
+    # Phase impedance with a zero neutral row.
+    function neutral_free(; kw...)
+        net = _bond_loop_case([("reg", "mid", 0.0)]; kw...)
+        net["line"]["k1"]["R_series_1_1"] = 0.05
+        net["line"]["k1"]["X_series_1_1"] = 0.04
+        return net
+    end
+    # A second regulator behind the first, and one beside it.
+    function chained()
+        net = _bond_loop_case([("reg", "x", :closed), ("y", "mid", 0.1)])
+        net["transformer"]["single_phase_autotransformer"]["R2"] = _bond_unit("x", "y", ["1", "n"])
+        push!(net["bus"]["y"]["perfectly_grounded_terminals"], "n")
+        return net
+    end
+    function beside()
+        net = _bond_loop_case([("reg", "mid", 0.1), ("reg", "x", :closed)]; earthed=String[])
+        net["transformer"]["single_phase_autotransformer"]["R2"] = _bond_unit("src", "x", ["1", "n"])
+        return net
+    end
+    unequal(net) = (net["load"]["l2"]["p_nom"] = [150e3]; net)   # a return current to place
+    for (net, element, id, conductor, regulators) in (
+            (_bond_loop_case([("reg", "mid", :closed)]), "switch", "k1", 2, ["R1"]),
+            (_bond_loop_case([("reg", "mid", :closed)]; loaded=false), "switch", "k1", 2, ["R1"]),
+            (_bond_loop_case([("reg", "mid", :closed)]; type="A", tap=0.95), "switch", "k1", 2, ["R1"]),
+            (_bond_loop_case([("reg", "mid", 0.0)]), "line", "k1", 2, ["R1"]),
+            (neutral_free(), "line", "k1", 2, ["R1"]),
+            # pass-through buses with nothing on them
+            (_bond_loop_case([("reg", "x", 0.0), ("x", "y", :closed), ("y", "mid", :closed)]),
+                "switch", "k3", 2, ["R1"]),
+            # a closed bypass, no earth behind the regulator
+            (_bond_loop_case([("src", "reg", :closed), ("reg", "mid", 0.1)]; earthed=String[]),
+                "switch", "k1", 2, ["R1"]),
+            (unequal(_bond_loop_case([("reg", "mid", :closed)]; phases=["1", "2"])),
+                "switch", "k1", 3, ["R1"]),
+            (unequal(_bond_loop_case([("reg", "mid", :closed)]; phases=["1", "2", "3"])),
+                "switch", "k1", 4, ["R1"]),
+            # the loop closes through a second bond
+            (chained(), "switch", "k1", 2, ["R1", "R2"]),
+            (beside(), "switch", "k2", 2, ["R1", "R2"]))
+        reported = only(_ideal_loop_findings(net))
+        @test (reported.component_id, reported.detail["conductor"]) == (id, conductor)
+        @test reported.detail["removable_by_fix_case"]
+        before = deepcopy(net)
+        repaired, manifest = fix_case(net; recipe=_LOOP_REPAIR)
+        @test net == before
+        entry = only(manifest.entries)
+        @test (entry.component_type, entry.component_id) == (Symbol(element), id)
+        @test entry.rule == "E.INT.IDEAL_LOOP"
+        @test occursin("conductor $conductor ", entry.note)
+        @test all(r -> occursin("'$r'", entry.note), regulators)
+        @test length(repaired[element][id]["terminal_map_from"]) == conductor - 1
+        # The repair is what the Finding promised, and it is complete.
+        @test isempty(_ideal_loop_findings(repaired))
+        @test _bond_builds(repaired)
+        again, second = fix_case(repaired; recipe=_LOOP_REPAIR)
+        @test isempty(second.entries) && again == repaired
+        unloaded = delete!(deepcopy(repaired), "load")
+        for per_unit in (true, false)
+            @test _dependent_equalities(unloaded; per_unit) == 0
+        end
+        V, I = _bond_quantities(repaired)
+        V_ref, I_ref = _bond_quantities(
+            _bond_with_resistance(net, [(element, id, conductor) => 1e-6]))
+        @test _largest_difference(V, V_ref) < REG_BOND_REPAIR_ATOL_V
+        @test _largest_difference(I, I_ref) < REG_BOND_REPAIR_ATOL_A
+    end
+    # The default recipe repairs too, and the manifest survives JSON.
+    repaired, manifest = fix_case(_bond_loop_case([("reg", "mid", :closed)]))
+    @test _bond_builds(repaired)
+    rows = JSON3.read(JSON3.write(manifest_to_dict(manifest)))
+    @test any(e -> e["rule"] == "E.INT.IDEAL_LOOP" && e["component_id"] == "k1", rows["entries"])
+    # Turned off, the pass changes nothing.
+    off = FixRecipe(; (f => getfield(_LOOP_REPAIR, f) for f in fieldnames(FixRecipe)
+                       if f != :apply_remove_earthed_ideal_conductors)...,
+                    apply_remove_earthed_ideal_conductors=false)
+    @test !_bond_builds(first(fix_case(_bond_loop_case([("reg", "mid", :closed)]); recipe=off)))
+end
+
+@testset "Regulator bond: fix_case leaves a loop whose division matters" begin
+    links = [("reg", "x", :closed), ("x", "mid", :closed)]
+    loaded = _bond_loop_case(links)
+    loaded["load"]["mid_load"] = Dict{String,Any}("bus" => "x", "terminal_map" => ["1", "n"],
+        "configuration" => "SINGLE_PHASE", "p_nom" => [50e3], "q_nom" => [10e3])
+    # The load between the poles returns to the two earths in the ratio of the
+    # poles' impedances, so the choice of pole decides an earth current. The return
+    # current is 50 kW + 10 kvar at the regulated 2520 V, less a small drop: 20 A.
+    earth(a, b) = _bond_quantities(_bond_with_resistance(loaded,
+        [("switch", "k1", 2) => a, ("switch", "k2", 2) => b]))[2][("mid", "n")]
+    @test abs(earth(1e-5, 1e-3) - earth(1e-3, 1e-5)) > 15
+    # A shunt on the neutral, and a voltage that its current induces in the phase.
+    shunted = _bond_loop_case([("reg", "mid", 0.0)])
+    shunted["line"]["k1"]["B_from_2_2"] = 1e-4
+    coupled = _bond_loop_case([("reg", "mid", 0.0)])
+    merge!(coupled["line"]["k1"], Dict{String,Any}("R_series_1_1" => 0.05,
+        "R_series_1_2" => 0.01, "R_series_2_1" => 0.0))
+    # A second regulator on the pass-through bus: its coil returns there.
+    winding = _bond_loop_case(links)
+    winding["bus"]["w"] = _bond_bus(["1", "n"])
+    winding["transformer"]["single_phase_autotransformer"]["R2"] =
+        _bond_unit("x", "w", ["1", "n"])
+    for net in (loaded, shunted, coupled, winding)
+        finding = only(_ideal_loop_findings(net))
+        @test finding.detail["regulator_bonds"] == ["R1"]
+        @test !finding.detail["removable_by_fix_case"]
+        @test finding.detail["remedy"] == "remove_redundant_ideal_conductor_or_supply_impedance"
+        repaired, manifest = fix_case(net; recipe=_LOOP_REPAIR)
+        @test isempty(manifest.entries) && !_bond_builds(repaired)
+        @test repaired["switch"] == net["switch"] && repaired["line"] == net["line"]
+    end
+    # Two switches in parallel: the neutral poles both repeat the bond and go, the
+    # phase poles are a loop of their own and stay reported.
+    double = _bond_loop_case([("reg", "mid", :closed), ("reg", "mid", :closed)])
+    marked = Set((f.component_id, f.detail["conductor"]) for f in _ideal_loop_findings(double)
+                 if f.detail["removable_by_fix_case"])
+    @test marked == Set([("k1", 2), ("k2", 2)])
+    repaired, _ = fix_case(double; recipe=_LOOP_REPAIR)
+    left = only(_ideal_loop_findings(repaired))
+    @test (left.component_id, left.detail["conductor"]) == ("k2", 1)
+    @test isempty(left.detail["regulator_bonds"]) && !left.detail["removable_by_fix_case"]
+end
+
+@testset "Regulator bond: merging the buses resolves a loop through a switch" begin
+    looped = _bond_loop_case([("reg", "mid", :closed)])
+    V_ref, _ = _bond_quantities(_bond_with_resistance(looped, [("switch", "k1", 2) => 1e-6]))
+    for simplify in (collapse_closed_switches, simplify_network)
+        merged = _quiet(() -> simplify(looped))
+        @test isempty(merged["switch"]) && isempty(_ideal_loop_findings(merged))
+        V, _ = _bond_quantities(merged)
+        @test Set(keys(V)) == setdiff(keys(V_ref), [("mid", "1"), ("mid", "n")])
+        @test _largest_difference(V, V_ref) < REG_BOND_REPAIR_ATOL_V
+        unloaded = delete!(deepcopy(merged), "load")
+        for per_unit in (true, false)
+            @test _dependent_equalities(unloaded; per_unit) == 0
+        end
+    end
+    # It has nothing to merge for a line, and does not merge across a regulator.
+    for links in ([("reg", "mid", 0.0)], [("src", "reg", :closed), ("reg", "mid", 0.1)])
+        merged = _quiet(() -> simplify_network(_bond_loop_case(links)))
+        @test only(_ideal_loop_findings(merged)).detail["removable_by_fix_case"]
+    end
+end
+
 @testset "Regulator bond: switch states per period" begin
     # Each period is built from its own network, so its loops are its own.
     period(state) = _bond_loop_case([("reg", "mid", state), ("reg", "mid", 0.1)])
@@ -504,6 +701,8 @@ end
     one_pole = deepcopy(looped)
     one_pole["switch"]["k1"]["terminal_map_from"] = ["1"]
     one_pole["switch"]["k1"]["terminal_map_to"] = ["1"]
+    # `fix_case` applies the first remedy.
+    @test first(fix_case(looped; recipe=_LOOP_REPAIR))["switch"] == one_pole["switch"]
     resistive = _bond_loop_case([("reg", "mid", 1e-7)])
     # The import keeps the deck's isolated windings, so it has no bond and no loop.
     imported = _quiet(() -> from_dss(deck))

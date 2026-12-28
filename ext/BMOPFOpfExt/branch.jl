@@ -62,7 +62,7 @@
 #
 # Validation reports the same condition as E.INT.IDEAL_LOOP
 # (`BMOPFTools._ac_ideal_loops`), and `fix_case` removes the redundant
-# conductor where both ends are earthed.
+# conductor where both ends are earthed, or where it only repeats a regulator bond.
 _ideal_voltage_basis(model) = get!(model.ext, :BMOPFIdealVoltageRows) do
     # Variable identity separates time/scenario contexts sharing one model.
     BMOPFTools._IdealRowBasis{Any}()
@@ -102,7 +102,10 @@ function _record_ideal_voltage_edge!(model, owner, p, q; label=nothing)
             "an ideal transformer). Its voltage row is dependent and the current " *
             "around the loop is undetermined; remove the redundant ideal " *
             "conductor or supply its physical impedance.") *
-        BMOPFTools._ideal_loop_bond_note(bonds) * " (E.INT.IDEAL_LOOP)"))
+        (isempty(bonds) ? "" : BMOPFTools._ideal_loop_bond_note(bonds) *
+            " Leave this conductor out of the element's terminal maps, or give it its " *
+            "impedance. `fix_case` removes it where no other current depends on it.") *
+        " (E.INT.IDEAL_LOOP)"))
 end
 
 # The ideal (zero-leakage, fixed-ratio) coil row

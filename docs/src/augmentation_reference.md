@@ -50,7 +50,7 @@ idealization and grounding changes are opt-in approximations.
 | 5 | Source bus bounds | `apply_source_bus_bounds` | `true` | Removes satisfied `v_*`, `vpn_*`, and `vpp_*` magnitude bounds only when the required terminal voltages are explicitly fixed. Retains inconsistent, unknown, sequence and angle bounds; preserves `va_nom`. |
 | 6 | Adjacent current bounds | `apply_adjacent_current_bounds` | `false` | Infers `i_max` for lines/switches that lack it from directly adjacent elements (one hop). Transformers contribute `s_rating / (√3 × V_ref)`; lines and switches propagate their own `i_max`. Takes the minimum over all adjacent bounds. With `adjacent_current_bound_mode = :scale_only` the bound is recorded as a [current-scale hint](#Current-scale-hints) instead, and no limit is added. |
 | 7 | Perfect grounding | `apply_perfect_grounding` | `false` | Promotes grounding shunts whose `1/\|Y₁₁\| < threshold` (default 0.1 Ω) to `perfectly_grounded_terminals` and removes the shunt. **Changes OPF physics** (forces `V_n = 0`). |
-| 8 | Remove earthed ideal conductors | `apply_remove_earthed_ideal_conductors` | `true` | Drops ideal conductors whose two ends are both perfectly grounded. Exact. |
+| 8 | Remove earthed ideal conductors | `apply_remove_earthed_ideal_conductors` | `true` | Drops ideal conductors whose two ends are both perfectly grounded, or that only repeat a regulator's built-in bond. Exact. |
 | 9 | Capacitive shunts → capacitors | `apply_shunt_to_capacitor` | `false` | Re-represents a purely capacitive shunt as a first-class `capacitor`, only when the round trip is exact. |
 | 10 | Snap placeholder transformer leakage | `apply_snap_transformer_impedance` | `false` | Zeroes a two-winding transformer's tiny non-zero series impedance (`\|Z\| < snap_transformer_z_min_pu`, default `domain_rules.xfmr_z_min_pu` = 0.1 % on the rating base). |
 | 11 | Generator apparent-power rating | `apply_generator_s_max` | `false` | Writes `s_max` for generators with a phase that has no reactive-power bound; see below. Can remove dispatches that were feasible. Also available alone as [`bound_generator_reactive_power`](@ref). |
@@ -66,6 +66,23 @@ surviving conductors keep their impedance and shunt entries (a shunt matrix
 written smaller than the conductor count is read with its omitted entries as
 zero). A line that uses a shared linecode gets a reduced copy; an element left
 without conductors is removed.
+
+The pass also drops an ideal conductor that closes a loop through the built-in
+neutral or common-phase bond of a regulator, such as the neutral pole of a closed
+four-wire switch from the regulator to a bus with a grounded neutral. The manifest
+entry names the element, the conductor and the regulators. The pass acts only where
+the conductor would carry no current for any positive impedances of the loop's
+switches and lines, so that zero is also the limit of a small impedance. That holds
+where the two terminals are already at one voltage through bonds and perfect
+grounds, and through switches and lines that meet at buses with nothing else on
+that terminal. It leaves the case unchanged, and still refused, where:
+
+- a load, winding or line within the loop feeds current into it: the impedances
+  decide how that current divides, and the choice of conductor would decide which
+  earth it returns to;
+- the conductor has mutual impedance or a shunt admittance.
+
+`removable_by_fix_case` in the Finding says which case applies.
 
 **Pass 9 — capacitive shunts.** The pass targets shunts with G ≈ 0, as flagged
 by `I.PROV.SHUNT_LIKELY_CAPACITOR`. The susceptance matrix `B` is
