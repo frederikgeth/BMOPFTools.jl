@@ -300,15 +300,16 @@ end
 # The row of the impedance table that a line uses and its scale (`_line_impedance`),
 # `(row, scale, nothing)`, or `(0, 0.0, record)` for a line of a case with faulty data,
 # which the rules for records judge.
-function _line_source(tp::_Topology, i)
-    (; line, extras) = tp.t
+_line_source(tp::_Topology, i) = _line_source(tp.t, tp.case, i)
+function _line_source(t::NetworkTables, case, i)
+    (; line, extras) = t
     len = line.length[i]
     usable = !isdeclared(len) || (isfinite(len) && len >= 0)
     faulty = !usable || haskey(extras, (:line, Int32(i))) ||
         any(row -> row != 0 && haskey(extras, (:impedance, row)), (line.inline[i], line.linecode[i]))
-    tp.case !== nothing && faulty && return Int32(0), 0.0, tp.case["line"][line.id[i]]
+    case !== nothing && faulty && return Int32(0), 0.0, case["line"][line.id[i]]
     usable || return Int32(0), 0.0, nothing
-    return _line_impedance(tp.t, i)..., nothing
+    return _line_impedance(t, i)..., nothing
 end
 
 # What a rule for one line gives, or `nothing` where its data is malformed.

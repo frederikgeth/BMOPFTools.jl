@@ -254,184 +254,12 @@ function integrity_check(net::Dict{String,Any},
         end
     end
 
-    # --- linecode references + dimension consistency ---
-    linecodes = get(net, "linecode", Dict())
-    lc_dims = Dict{String,Int}()
-    for (id, lc) in linecodes
-        lc isa Dict || continue
-        R = _pattern_keys_to_matrix(lc, "R_series_")
-        R isa AbstractMatrix && (lc_dims[id] = size(R, 1))
-    end
-
-    n_dim_issues = 0
-
-    n_dim_issues += _check_device_dimensions!(net, findings)
-
-    z_tot = Dict{String,Float64}()   # per-line total series impedance proxy
-    for (id, l) in get(net, "line", Dict())
-        l isa Dict || continue
-        lcid = get(l, "linecode", nothing)
-        has_inline = _line_has_inline_z(l)
-
-        # exactly one impedance source: linecode XOR inline absolute matrices
-        if (lcid isa AbstractString) == has_inline
-            n_ref_issues += 1
-            push!(findings, Finding(ERROR, "E.INT.LINE_IMPEDANCE_SOURCE",
-                :integrity, :line, id,
-                has_inline ?
-                    "Line '$id' has BOTH a linecode reference and inline " *
-                    "R_series_/X_series_ matrices — ambiguous; a line carries " *
-                    "exactly one impedance source." :
-                    "Line '$id' has NO impedance source — provide either a " *
-                    "`linecode` (+ `length`) or inline absolute " *
-                    "R_series_/X_series_ matrices [Ω].",
-                Dict{String,Any}("linecode" => lcid, "inline" => has_inline)))
-            has_inline && continue
-        end
-
-        if has_inline
-            # inline ABSOLUTE matrices: dimension check + direct z_tot (no ×length)
-            R = _pattern_keys_to_matrix(l, "R_series_")
-            X = _pattern_keys_to_matrix(l, "X_series_")
-            R isa AbstractMatrix || continue
-            n = size(R, 1)
-            tmf=get(l,"terminal_map_from",nothing); tmt=get(l,"terminal_map_to",nothing)
-            (_index_strings(tmf) && _index_strings(tmt)) || continue
-            nf=length(tmf); nt=length(tmt)
-            if nf != n || nt != n
-                n_ref_issues += 1
-                push!(findings, Finding(ERROR, "E.INT.LINE_DIM_MISMATCH", :integrity,
-                    :line, id,
-                    "Line '$id' has terminal maps of length ($nf, $nt) but its " *
-                    "inline impedance matrix is $n×$n. Matrix row k is the " *
-                    "impedance seen by terminal-map entry k, so the counts must " *
-                    "match exactly; there is no meaningful truncation.",
-                    merge(_line_connection_evidence(net,id,l),Dict{String,Any}("n" => n, "from" => nf, "to" => nt))))
-            end
-            z_tot[id] = maximum(hypot(R[i, i],
-                                X isa AbstractMatrix && size(X) == size(R) ?
-                                    X[i, i] : 0.0) for i in 1:n)
-            continue
-        end
-
-        lcid isa AbstractString || continue
-        if !haskey(linecodes, lcid)
-            n_ref_issues += 1
-            push!(findings, Finding(ERROR, "E.INT.UNKNOWN_LINECODE", :integrity,
-                :line, id,
-                "Line '$id' references unknown linecode '$lcid'.",
-                Dict{String,Any}("linecode" => lcid)))
-            continue
-        end
-        haskey(lc_dims, lcid) || continue
-        n = lc_dims[lcid]
-        tmf=get(l,"terminal_map_from",nothing); tmt=get(l,"terminal_map_to",nothing)
-        (_index_strings(tmf) && _index_strings(tmt)) || continue
-        nf=length(tmf); nt=length(tmt)
-        if nf != n || nt != n
-            n_ref_issues += 1
-            push!(findings, Finding(ERROR, "E.INT.LINE_DIM_MISMATCH", :integrity,
-                :line, id,
-                "Line '$id' has terminal maps of length ($nf, $nt) but its " *
-                "linecode '$lcid' is $n×$n. Matrix row k is the impedance seen " *
-                "by terminal-map entry k, so the counts must match exactly — a " *
-                "$n-conductor linecode belongs on a $n-terminal line. Silently " *
-                "truncating to the shorter length (as some tools do) drops " *
-                "conductors and mutual coupling, or misaligns matrix rows with " *
-                "terminal roles, producing plausible-but-wrong results.",
-                merge(_line_connection_evidence(net,id,l),Dict{String,Any}("linecode" => lcid, "n" => n,
-                                 "from" => nf, "to" => nt))))
-        end
-        # total series impedance proxy: max self-resistance+reactance × length
-        lc = linecodes[lcid]
-        R = _linecode_matrix(lc, :R_series_)
-        X = _linecode_matrix(lc, :X_series_)
-        if R isa AbstractMatrix
-            len = _line_length_m(l)
-            zd = maximum(hypot(R[i, i],
-                               X isa AbstractMatrix && size(X) == size(R) ?
-                                   X[i, i] : 0.0) for i in 1:size(R, 1))
-            z_tot[id] = zd * len
-        end
-    end
-
-    # i_max / s_max length vs conductor count (both are per-conductor)
-    lc_s_max_reported = Set{String}()
-    for (id, lc) in linecodes
-        lc isa Dict || continue
-        haskey(lc_dims, id) || continue
-        for field in ("i_max", "s_max")
-            v = get(lc, field, field == "s_max" ? missing : nothing)
-            if field == "s_max"
-                issue = _s_max_shape_issue(v, lc_dims[id]; empty_is_absent=false)
-                issue === nothing && continue
-                n_dim_issues += 1
-                push!(lc_s_max_reported, id)
-                push!(findings, _branch_s_max_finding(:linecode, id, "Linecode '$id'",
-                    v, issue, lc_dims[id], "a line that takes its s_max from this linecode"))
-            elseif v isa AbstractVector && length(v) != lc_dims[id]
-                n_dim_issues += 1
-                push!(findings, Finding(WARNING, "W.INT.DIM_MISMATCH", :integrity,
-                    :linecode, id,
-                    "Linecode '$id': $field has $(length(v)) entries but the " *
-                    "impedance matrix is $(lc_dims[id])×$(lc_dims[id]).",
-                    Dict{String,Any}("field" => field)))
-            end
-        end
-    end
-
-    # A line's own s_max, or the one it takes from its linecode, and a switch's:
-    # one entry per conductor. The linecode is reported above when its own matrix
-    # gives the dimension; a ratings-only linecode has none. Unequal terminal maps
-    # have their own Findings and give no expected length.
-    for (kind, label) in (("line", "Line"), ("switch", "Switch")),
-            (id, c) in get(net, kind, Dict())
-        c isa Dict || continue
-        tmf = get(c, "terminal_map_from", nothing); tmt = get(c, "terminal_map_to", nothing)
-        _index_strings(tmf) && _index_strings(tmt) && length(tmf) == length(tmt) || continue
-        v = get(c, "s_max", missing)
-        owner = "$label '$id'"
-        lcid = kind == "line" ? get(c, "linecode", nothing) : nothing
-        if v === missing && lcid isa AbstractString && !(lcid in lc_s_max_reported) &&
-                get(linecodes, lcid, nothing) isa Dict
-            v = get(linecodes[lcid], "s_max", missing)
-            owner *= ", linecode '$lcid'"
-        end
-        issue = _s_max_shape_issue(v, length(tmf); empty_is_absent=false)
-        issue === nothing && continue
-        n_dim_issues += 1
-        push!(findings, _branch_s_max_finding(Symbol(kind), id, owner,
-            v, issue, length(tmf), "the $kind"))
-    end
-
-    # padded matrices: all-zero row+column pairs in R and X
-    padded = String[]
-    for (id, lc) in linecodes
-        lc isa Dict || continue
-        R = _pattern_keys_to_matrix(lc, "R_series_")
-        R isa AbstractMatrix || continue
-        n = size(R, 1)
-        n > 1 || continue
-        X = _pattern_keys_to_matrix(lc, "X_series_")
-        Xm = (X isa AbstractMatrix && size(X) == size(R)) ? X : zeros(n, n)
-        for i in 1:n
-            row_zero = all(R[i, j] == 0 && Xm[i, j] == 0 for j in 1:n)
-            col_zero = all(R[j, i] == 0 && Xm[j, i] == 0 for j in 1:n)
-            if row_zero && col_zero
-                push!(padded, id)
-                break
-            end
-        end
-    end
-    if !isempty(padded)
-        n_dim_issues += length(padded)
-        push!(findings, Finding(WARNING, "W.INT.PADDED_MATRIX", :integrity,
-            :linecode, nothing,
-            "$(length(padded)) linecode(s) contain all-zero row/column pairs " *
-            "— padded conductors slow NLP solvers substantially; shrink the " *
-            "matrix and use terminal maps: $(join(sort(padded), ", ")).",
-            Dict{String,Any}("linecodes" => sort(padded))))
-    end
+    # --- impedance sources and sizes ---
+    n_dim_issues = _check_device_dimensions!(net, findings)
+    lines = _check_line_impedances!(net, findings)
+    n_ref_issues += lines.n_issues
+    n_dim_issues += _check_branch_limit_sizes!(net, findings, lines.code_sizes)
+    n_dim_issues += _check_padded_matrices!(net, findings)
 
     # --- galvanic islands: voltage reference required per island ---
     src_buses = Set(get(vs, "bus", "") for (_, vs) in get(net, "voltage_source", Dict()))
@@ -527,13 +355,13 @@ function integrity_check(net::Dict{String,Any},
     result["n_unused_bus_terminals"] = _check_unused_terminals!(net, findings)
 
     # --- low-impedance lines + spread ---
-    if length(z_tot) >= icfg["low_impedance_min_lines"]
-        vals = collect(values(z_tot))
+    if length(lines.z) >= icfg["low_impedance_min_lines"]
+        vals = last.(lines.z)
         med = median(vals)
         zmin, zmax = extrema(vals)
         result["impedance_spread"] = zmin > 0 ? zmax / zmin : Inf
         rel = icfg["low_impedance_rel_median"]
-        low = sort([id for (id, z) in z_tot if z < rel * med])
+        low = sort([id for (id, z) in lines.z if z < rel * med])
         if !isempty(low)
             push!(findings, Finding(WARNING, "W.INT.LOW_IMPEDANCE_LINE",
                 :integrity, :line, nothing,
@@ -948,13 +776,13 @@ function _check_ideal_topology!(net::Dict{String,Any}, findings::Vector{Finding}
     all(k -> get(net, k, Dict()) isa AbstractDict,
         ("bus", "line", "switch", "dc_bus", "dc_branch", "dc_grounding", "ibr")) ||
         return nothing
-    ac_references = _ac_reference_terminals(net)
-    loops = _ac_ideal_loops(net)
+    ideal = _IdealNetwork(net)
+    loops = _ac_ideal_loops(net, ideal)
     # The repairs of `fix_case`, with the regulator bonds each relies on.
-    removable = Dict((c.element, c.id, c.conductor) => c.bonds
-                     for c in _ac_redundant_ideal_conductors(net, loops))
+    removable = isempty(loops) ? Dict{Tuple{String,String,Int},Vector{String}}() :
+        Dict((c.element, c.id, c.conductor) => c.bonds for c in _ac_redundant_ideal_conductors(net, ideal, loops))
     for loop in loops
-        between = loop.from in ac_references && loop.to in ac_references
+        between = loop.from_held && loop.to_held
         relies_on = get(removable, (loop.element, loop.id, loop.conductor), nothing)
         fixable = relies_on !== nothing
         earthed = fixable && isempty(relies_on)
@@ -997,7 +825,7 @@ function _check_ideal_topology!(net::Dict{String,Any}, findings::Vector{Finding}
                 "bus_to"=>loop.to[1], "terminal_to"=>loop.to[2],
                 "between_references"=>between,
                 "closes_through_reference"=>
-                    (loop.from in ac_references || loop.to in ac_references),
+                    (loop.from_held || loop.to_held),
                 "regulator_bonds"=>loop.bonds,
                 "removable_by_fix_case"=>fixable,
                 "remedy"=>earthed ? "remove_earthed_ideal_conductor" :

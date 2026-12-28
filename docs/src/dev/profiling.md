@@ -25,7 +25,7 @@ answer.
 | 7 | `:load_models` | `analysis/load_models.jl` | load-law inventory |
 | 8 | `:provenance` | `analysis/provenance/*.jl` | linecodes, wires, grounding, earthing zones, tool-default fingerprints |
 | 9 | `:preflight` | `infeasibility/preflight.jl` | adequacy, bound conflicts, coil headroom |
-| 10–16 | `:schema` … `:benchmark` | `validation/*.jl` | schema, completeness, domain rules, redundancy, integrity (voltage-reference evidence in `validation/voltage_reference.jl`, references and terminal use in `validation/node_use.jl`), spec conformance, benchmark readiness |
+| 10–16 | `:schema` … `:benchmark` | `validation/*.jl` | schema, completeness, domain rules, redundancy, integrity (voltage-reference evidence in `validation/voltage_reference.jl`, references and terminal use in `validation/node_use.jl`, lines and limits in `validation/line_checks.jl`), spec conformance, benchmark readiness |
 | — | `:assessment` | `report/assessment_coverage.jl` | which tracked checks were assessed |
 | last | `:consolidation` | `report/finding_consolidation.jl` | roll-up and subsumption of the finding log |
 
