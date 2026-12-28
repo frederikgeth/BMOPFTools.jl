@@ -52,8 +52,8 @@ Plausibility thresholds of `domain_rules_check`, run by `analyze`.
 | `domain_rules.z_spread_info` | `1000` | float | — | Reports adjacent lines whose impedance ratio exceeds this (information level). | `I.DOM.LINE_IMPEDANCE_SPREAD` | `analyze`, `domain_rules_check` |
 | `domain_rules.z_spread_warn` | `100000` | float | — | Reports adjacent lines whose impedance ratio exceeds this (warning level). | `W.DOM.LINE_IMPEDANCE_SPREAD` | `analyze`, `domain_rules_check` |
 | `domain_rules.source_v_margin_frac` | `0.05` | float | — | Reports a voltage source whose fixed magnitude is within this fraction of the voltage band of a bound, on its bus or a same-base neighbor. | `W.DOM.SOURCE_V_NEAR_BOUND` | `analyze`, `domain_rules_check` |
-| `domain_rules.load_vnom_ratio_min` | `0.8` | float | — | Reports a load whose `v_nom`, relative to its bus's inferred nominal voltage (phase-to-neutral, or line-to-line for DELTA), is below this. | `W.LOAD.VNOM_MISMATCH` | `analyze`, `domain_rules_check` |
-| `domain_rules.load_vnom_ratio_max` | `1.25` | float | — | Reports a load whose `v_nom` ratio to the bus nominal voltage is above this. | `W.LOAD.VNOM_MISMATCH` | `analyze`, `domain_rules_check` |
+| `domain_rules.load_vnom_ratio_min` | `0.8` | float | — | Reports a load whose `v_nom`, relative to the nominal voltage across the load's terminals (phase-to-neutral, or between the two phases), is below this. | `W.LOAD.VNOM_MISMATCH` | `analyze`, `domain_rules_check` |
+| `domain_rules.load_vnom_ratio_max` | `1.25` | float | — | Reports a load whose `v_nom` ratio to the nominal voltage across its terminals is above this. | `W.LOAD.VNOM_MISMATCH` | `analyze`, `domain_rules_check` |
 | `domain_rules.terminal_usage_witness_limit` | `20` | integer | — | Example rows kept in `terminal_conventions.usage_witnesses` of the results. | — | `analyze`, `domain_rules_check` |
 | `domain_rules.terminal_usage_ledger` | `false` | bool | — | `true` includes the full per-reference `terminal_conventions.usage` ledger in the results: one row per authored terminal reference, which can be hundreds of MB on a large feeder. | — | `analyze`, `domain_rules_check` |
 | `domain_rules.wire_geometry.gmr_ratio_min` | `0.2` | float | — | A wire whose `gmr`/`radius` ratio is below this (and GMR not above the radius) is reported. | `W.DOM.WIRE_GMR_RATIO` | `analyze`, `domain_rules_check` |
@@ -124,21 +124,23 @@ Acceptance tolerances and informational checks of `profile_solution` on a suppli
 | `solution.active_fraction` | `0.01` | float | — | Reports a value within this fraction of a bound as active. | `I.SOL.VOLT_ACTIVE`, `I.SOL.THERMAL_ACTIVE`, `I.SOL.GEN_ACTIVE`, `I.SOL.IBR_ACTIVE`, `I.SOL.IBR_Q_ACTIVE`, `I.SOL.ANGLE_ACTIVE` | `profile_solution`, `solution_check` |
 | `solution.power_balance_rtol` | `0.01` | float | — | Reports a network power-balance error above this fraction of total load (reactive: of load or generation). | `E.SOL.POWER_BALANCE` | `profile_solution`, `solution_check` |
 | `solution.power_balance_abs` | `1` | float | W, var | Absolute floor of the power-balance tolerance. | `E.SOL.POWER_BALANCE` | `profile_solution`, `solution_check` |
-| `solution.load_residual_abs` | `1` | float | W, var | Reports a load whose reported power differs from its setpoint or its load law by more than this. Also the absolute floor of the device-power check. | `E.SOL.LOAD_RESIDUAL`, `E.SOL.LOAD_MODEL_RESIDUAL`, `E.SOL.DEVICE_POWER_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.load_residual_abs` | `1` | float | W, var | Reports a load coil whose reported active or reactive power differs from its setpoint or its load law by more than this plus `load_residual_rtol` times the coil's apparent power. Also the absolute floor of the device-power check. | `E.SOL.LOAD_RESIDUAL`, `E.SOL.LOAD_MODEL_RESIDUAL`, `E.SOL.DEVICE_POWER_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.load_residual_rtol` | `1e-6` | float | — | Relative part of the load residual tolerance: a fraction of the apparent power of the coil's setpoint, or of its load law at the reported voltage. `0` leaves the absolute part alone. | `E.SOL.LOAD_RESIDUAL`, `E.SOL.LOAD_MODEL_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.pf_residual_rtol` | `0.001` | float | — | Reports a fixed-power-factor IBR whose residual, relative to its rating, exceeds this. | `E.SOL.IBR_PF_DEVIATION` | `profile_solution`, `solution_check` |
 | `solution.equation_residuals` | `true` | bool | — | `false` skips the recomputed circuit equations (nodal current balance, line end and transformer winding currents, device power) and reports them as not assessed. For a result that is not meant to be a circuit solution. | `E.SOL.KCL_RESIDUAL`, `E.SOL.BRANCH_CURRENT_RESIDUAL`, `E.SOL.DEVICE_POWER_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.kcl_rtol` | `1e-6` | float | — | Kirchhoff's current law fails at a bus terminal whose residual exceeds `kcl_abs` plus this fraction of the numerical scale of the row: the sum of the admittance-voltage products and of the injected current magnitudes. The scale measures cancellation, not a physical current; see `current_residual_max_A`. | `E.SOL.KCL_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.kcl_abs` | `1e-6` | float | A | Absolute floor of the nodal current-balance tolerance. | `E.SOL.KCL_RESIDUAL` | `profile_solution`, `solution_check` |
-| `solution.branch_current_rtol` | `1e-6` | float | — | A reported line end or transformer winding current fails when it differs from the recomputed one by more than `branch_current_abs` plus this fraction of the numerical scale of the row (the sum of the magnitudes of its terms). A transformer rating is decided on the recomputed current when its loading is outside this tolerance of the acceptance limit. | `E.SOL.BRANCH_CURRENT_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.branch_current_rtol` | `1e-6` | float | — | A reported line end, transformer winding, capacitor or element earth current fails when it differs from the recomputed one by more than `branch_current_abs` plus this fraction of the numerical scale of the row (the sum of the magnitudes of its terms). A transformer rating is decided on the recomputed current when its loading is outside this tolerance of the acceptance limit. | `E.SOL.BRANCH_CURRENT_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.branch_current_abs` | `1e-6` | float | A | Absolute floor of the line end and transformer winding current tolerance. | `E.SOL.BRANCH_CURRENT_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.current_residual_max_A` | `0` | float | A | When positive, caps the tolerance of the nodal current balance and of the line end and transformer winding currents: a residual above this fails whatever the numerical scale of the row. `0` leaves the numerical tolerance alone. | `E.SOL.KCL_RESIDUAL`, `E.SOL.BRANCH_CURRENT_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.connection_voltage_rtol` | `1e-6` | float | — | The voltages on the two sides of a closed switch, an internal transformer bond or a zero-impedance line may differ by `connection_voltage_abs` plus this fraction of the larger magnitude. | `E.SOL.CONNECTION_VOLTAGE_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.connection_voltage_abs` | `1e-6` | float | V | Absolute floor of the ideal-connection voltage tolerance. | `E.SOL.CONNECTION_VOLTAGE_RESIDUAL` | `profile_solution`, `solution_check` |
-| `solution.device_power_rtol` | `1e-6` | float | — | A reported coil power fails when it differs from V·conj(I) by more than `load_residual_abs` plus this fraction of the product of the coil voltage and current magnitudes. | `E.SOL.DEVICE_POWER_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.device_power_rtol` | `1e-6` | float | — | A reported coil power fails when it differs from V·conj(I) by more than `load_residual_abs` plus this fraction of the product of the coil voltage and current magnitudes. For the loss of a line or transformer and the reactive power of a capacitor, it is the relative voltage error whose effect is tolerated. | `E.SOL.DEVICE_POWER_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.objective_rtol` | `1e-6` | float | — | The reported objective fails when it differs from the recomputed generation cost by more than `objective_abs` plus this fraction of the larger of the objective and the sum of the magnitudes of its terms. | `E.SOL.OBJECTIVE_MISMATCH` | `profile_solution`, `solution_check` |
 | `solution.objective_abs` | `1e-9` | float | — | Absolute floor of the objective tolerance, in objective units. | `E.SOL.OBJECTIVE_MISMATCH` | `profile_solution`, `solution_check` |
 | `solution.complementarity_rtol` | `0.0001` | float | — | Reports multipliers as loosely converged when the sum of the products of multiplier and slack over the inequality rows exceeds this fraction of the objective. | `I.SOL.MULTIPLIER_COMPLEMENTARITY` | `profile_solution`, `solution_check` |
-| `solution.global_gap_rtol` | `0.0001` | float | — | A supplied global lower bound within this fraction of the objective is reported as closing the gap. | `I.SOL.GLOBAL_BOUND` | `profile_solution`, `solution_check` |
+| `solution.global_gap_rtol` | `0.0001` | float | — | A supplied global lower bound is reported as closing the gap when the gap is at most `global_gap_abs` plus this fraction of the larger magnitude of the objective and the bound. | `I.SOL.GLOBAL_BOUND`, `W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE` | `profile_solution`, `solution_check` |
+| `solution.global_gap_abs` | `1e-6` | float | — | Absolute part of the tolerance on the gap to a supplied global lower bound, in objective units. It decides where the objective is near zero. | `I.SOL.GLOBAL_BOUND`, `W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE` | `profile_solution`, `solution_check` |
 | `solution.operability.enabled` | `false` | bool | — | `true` runs `check_operability` in `profile_solution` and reports it as `verdict["operability"]`. It also runs when the result carries an `operability` block. Never changes the feasibility status. | `I.SOL.OPERABILITY_LOCAL_REGULARITY`, `W.SOL.JACOBIAN_SINGULAR`, `W.SOL.JACOBIAN_NEAR_SINGULAR`, `W.SOL.OPERABILITY_INDETERMINATE`, `I.SOL.OPERABILITY_NOT_APPLICABLE` | `profile_solution`, `check_operability` |
 | `solution.operability.s_base_VA` | `1000000` | float | VA | Power base of the per-unit coordinates in which the singular values of the Jacobian are reported; the voltage bases are the classic bases of the case. The singular values scale with it; the singular test and the ratio to the linear part do not. | — | `check_operability` |
 | `solution.operability.singular_rtol` | `1e-12` | float | — | The Jacobian is reported singular when its smallest singular value is at most this fraction of its largest, or its sparse LU factorization fails. | `W.SOL.JACOBIAN_SINGULAR` | `check_operability` |
@@ -169,12 +171,13 @@ Used by `augment_case` when it infers current ratings from linecodes.
 
 | Key | Default | Kind | Unit | Effect | Findings | Used by |
 |---|---|---|---|---|---|---|
-| `thermal.tolerance` | `0.15` | float | — | Relative tolerance for matching a linecode's R₁₁ against the IEC ampacity table. | — | `augment_case` |
+| `thermal.tolerance` | `0.15` | float | — | Relative tolerance for matching a linecode's conductor resistance (R₁₁ less the common return) against the heuristic size and ampacity table. | — | `augment_case` |
 
 ## `[provenance]`: Provenance fingerprints
 
 `dss_defaults` holds the values OpenDSS substitutes when a field is missing; a
 match means the value probably came from the tool, not from data.
+`load_placement` decides when loads sit on too few buses.
 `switch_like` decides when a line is electrically a switch. `earthing` holds
 the ratios that judge the size of a finite earth tie; they are judgments, not
 values from a standard, and apply unchanged at every voltage level.
@@ -204,6 +207,21 @@ values from a standard, and apply unchanged at every voltage level.
 | `provenance.conductor_reference.resistance_rtol` | `0.05` | float | 1 | Each conductor's resistance band is widened by this fraction at both ends. 5 % covers the three significant figures of printed resistances and publishers' different conductivity allowances; a unit error (Ω/km as Ω/m) is a factor of 1000. | `W.PROV.CONDUCTOR_NAME_MISMATCH` | `analyze`, `provenance_analysis` |
 | `provenance.conductor_reference.temperature_min_C` | `20` | float | °C | Low end of the conductor temperatures a case's resistance may refer to: the band starts at the DC resistance at this temperature. | `W.PROV.CONDUCTOR_NAME_MISMATCH` | `analyze`, `provenance_analysis` |
 | `provenance.conductor_reference.temperature_max_C` | `90` | float | °C | High end of the conductor temperatures a case's resistance may refer to: the band ends at the derived AC resistance at this temperature. | `W.PROV.CONDUCTOR_NAME_MISMATCH` | `analyze`, `provenance_analysis` |
+| `provenance.load_placement.region` | `""` | string | — | Two-letter code of the jurisdiction, optionally with a suffix (`"GB-NGED"`), or an empty string. `GB` and `UK` allow two customers per connection, because looped services are common there; every other value allows one. When empty, the general limits apply and the message says so. It is not inferred from the network. | `I.PROV.LOAD_PLACEMENT`, `I.PROV.LOAD_SHARED_BUSES` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.reference_share` | `0.06` | float | fraction | Limit for load buses that hold several customers and can be paired with an empty service end nearby, as a share of the load buses. | `I.PROV.LOAD_PLACEMENT` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.reference_share_mains` | `0.09` | float | fraction | The same limit when loads on mains buses are counted too. | `I.PROV.LOAD_PLACEMENT` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.reference_share_looped` | `0.05` | float | fraction | Replaces both limits when `region` is `GB` or `UK`; only buses with more than two customers count. | `I.PROV.LOAD_PLACEMENT` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.significance_level` | `0.01` | float | 1 | A count is above its limit when a binomial distribution at the limit gives that count or more with at most this probability. Buses are taken as independent, so the level is nominal. | `I.PROV.LOAD_PLACEMENT` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.min_load_buses` | `100` | integer | — | Load buses needed for a verdict; with fewer the check does not apply. | `I.PROV.LOAD_PLACEMENT`, `I.PROV.LOAD_SHARED_BUSES`, `I.PROV.LOAD_RESOLUTION_MIXED`, `W.PROV.LOAD_PLACEMENT_UNASSESSED` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.min_paired_buses` | `5` | integer | — | Paired buses needed for the Finding. | `I.PROV.LOAD_PLACEMENT` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.spacing_factor` | `3` | float | ratio | Search radius for an empty end, as a multiple of the median distance along the network from a service end to the next. | `I.PROV.LOAD_PLACEMENT`, `I.PROV.LOAD_SHARED_BUSES` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.radius_min_m` | `10` | float | m | Smallest search radius. | `I.PROV.LOAD_PLACEMENT`, `I.PROV.LOAD_SHARED_BUSES` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.radius_max_m` | `1000` | float | m | Largest search radius. | `I.PROV.LOAD_PLACEMENT`, `I.PROV.LOAD_SHARED_BUSES` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.end_length_min_m` | `2` | float | m | An empty line end shorter than this is a drawing stub, not an unused service. | `I.PROV.LOAD_PLACEMENT`, `I.PROV.LOAD_SHARED_BUSES` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.shared_share_min` | `0.25` | float | fraction | Share of load buses with several customers from which they are noted. | `I.PROV.LOAD_SHARED_BUSES` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.aggregate_areas_min` | `5` | integer | — | Number of areas with one or a few loads for the whole area from which mixed resolution is noted. | `I.PROV.LOAD_RESOLUTION_MIXED` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.aggregate_end_share_min` | `0.1` | float | fraction | Share of all low-voltage service ends that those areas must hold. | `I.PROV.LOAD_RESOLUTION_MIXED` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.undetermined_load_share_max` | `0.1` | float | fraction | Share of loads in areas without a nominal voltage or with a line without a length above which there is no conclusion. | `W.PROV.LOAD_PLACEMENT_UNASSESSED` | `analyze`, `service_area_analysis` |
 | `provenance.switch_like.z_per_m` | `1e-6` | float | Ω/m | Reports a line whose every linecode diagonal is below this. | `I.PROV.LINE_SWITCH_LIKE` | `analyze`, `provenance_analysis` |
 | `provenance.switch_like.z_total` | `0.0001` | float | Ω | Reports a line whose impedance × length is below this on every diagonal. | `I.PROV.LINE_SWITCH_LIKE` | `analyze`, `provenance_analysis` |
 | `provenance.earthing.near_solid_conductor_ratio` | `0.05` | float | ratio | Reports a finite earth tie in a multi-earthed section whose impedance is below this fraction of the conductor path to the nearest other earth, and treats a neutral earth tie below this fraction of the neutral conductor path it serves as a solid tie when judging an earth-only return. | `W.PROV.EARTH_NEAR_SOLID`, `W.PROV.NEUTRAL_EARTH_RETURN_ONLY` | `analyze`, `provenance_analysis` |
@@ -225,7 +243,7 @@ The smart-IBR presets are the AS/NZS 4777.2:2020 default response modes; only
 |---|---|---|---|---|---|---|
 | `augment.voltage_snap.enabled` | `false` | bool | — | `true` snaps each bus's derived nominal voltage to the nearest standard level before voltage bounds are computed. A bus with an explicit `v_declared` is never re-snapped. | — | `augment_case` |
 | `augment.voltage_snap.preset` | `"IEC_50Hz"` | string | — | Standard levels to snap to: `"IEC_50Hz"`, `"ANSI_60Hz"` or `"none"` (only `levels`). | — | `augment_case` |
-| `augment.voltage_snap.tolerance` | `0.1` | float | — | Snaps only when the relative distance to the nearest standard level, abs(v / standard − 1), is at most this; other buses are left unchanged. | — | `augment_case` |
+| `augment.voltage_snap.tolerance` | `0.1` | float | — | Snaps only when the relative distance to the nearest standard level, abs(v / standard − 1), is at most this; other buses are left unchanged. A voltage that is not at a level is also left unchanged when a second level is within 7 %, or within this tolerance and less than twice as far as the nearest. | `I.PROV.VOLTAGE_SNAP_AMBIGUOUS` | `augment_case` |
 | `augment.voltage_snap.levels` | `[]` | array | V | Extra phase-to-neutral levels merged with the preset. | — | `augment_case` |
 | `augment.transformer_snap.enabled` | `false` | bool | — | Runs pass 7 of `augment_case`: snap transformers to the reference units of `region`. | — | `augment_case` |
 | `augment.transformer_snap.region` | `""` | string | — | Region of the reference units: a region of `transformer_units`. Required when the pass is enabled; an unknown or empty region is an error. | — | `augment_case` |
@@ -251,7 +269,8 @@ The smart-IBR presets are the AS/NZS 4777.2:2020 default response modes; only
 | `augment.placement.oversupply_ratio` | `1.5` | float | — | Warns when the capacity a placement added exceeds this multiple of the total load active power: Σ generator `p_max` for `add_generators`, Σ IBR `s_max` for `add_ibrs`. Warning threshold only; the recipe sets the sizing. | `W.DER.OVERSUPPLY`, `W.IBR.OVERSUPPLY` | `add_generators`, `add_ibrs` |
 | `augment.smart_ibr.enabled` | `false` | bool | — | `true` fills blank `volt_var`/`volt_watt` sub-objects of IBR control profiles from the region preset. Explicit values are never overwritten. | — | `augment_case` |
 | `augment.smart_ibr.region` | `"Aus_A"` | string | — | Preset to use: a key of `augment.smart_ibr.regions`. | — | `augment_case` |
-| `augment.smart_ibr.regions` | `Aus_A`, `Aus_B`, `Aus_C`, `NZ` | table | — | Volt-var and volt-watt presets by region name. Add a table to define your own region; its contents are checked by `augment_case`, not by `load_config`. | — | `augment_case` |
+| `augment.smart_ibr.other_voltage` | `"refuse"` | string | — | What to do with a profile whose units read another nominal voltage than the region's `v_nominal`: `"refuse"` leaves the law blank and raises the Finding; `"scale"` scales the breakpoints by the ratio of the two voltages, with confidence `:heuristic`. An unknown voltage is refused either way. | `I.IBR.PRESET_SCALED`, `W.IBR.PRESET_VOLTAGE_MISMATCH`, `W.IBR.PRESET_VOLTAGE_UNKNOWN` | `augment_case` |
+| `augment.smart_ibr.regions` | `Aus_A`, `Aus_B`, `Aus_C`, `NZ` | table | — | Volt-var and volt-watt presets by region name, each with `v_nominal`, the nominal voltage in V its breakpoints are for. Add a table to define your own region; its contents are checked by `augment_case`, not by `load_config`. | — | `augment_case` |
 
 ## `[spatial]`: Spatial analysis
 
@@ -299,8 +318,8 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `E.SOL.IBR_Q_VIOLATION` | `solution.power_bound_abs` |
 | `E.SOL.IBR_VIOLATION` | `solution.power_bound_abs`, `solution.apparent_power_rtol`, `solution.apparent_power_abs` |
 | `E.SOL.KCL_RESIDUAL` | `solution.equation_residuals`, `solution.kcl_rtol`, `solution.kcl_abs`, `solution.current_residual_max_A` |
-| `E.SOL.LOAD_MODEL_RESIDUAL` | `solution.load_residual_abs` |
-| `E.SOL.LOAD_RESIDUAL` | `solution.load_residual_abs` |
+| `E.SOL.LOAD_MODEL_RESIDUAL` | `solution.load_residual_abs`, `solution.load_residual_rtol` |
+| `E.SOL.LOAD_RESIDUAL` | `solution.load_residual_abs`, `solution.load_residual_rtol` |
 | `E.SOL.OBJECTIVE_MISMATCH` | `solution.objective_rtol`, `solution.objective_abs` |
 | `E.SOL.PHASOR_INCONSISTENT` | `solution.bound_violation_rtol` |
 | `E.SOL.POWER_BALANCE` | `solution.power_balance_rtol`, `solution.power_balance_abs` |
@@ -317,6 +336,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `I.DOM.LINE_IMPEDANCE_SPREAD` | `domain_rules.z_spread_info` |
 | `I.DOM.WIRE_CURRENT_DENSITY` | `domain_rules.wire_geometry.current_density_range_a_mm2` |
 | `I.DOM.XFMR_IDEAL` | `domain_rules.xfmr_z_min_ohm` |
+| `I.IBR.PRESET_SCALED` | `augment.smart_ibr.other_voltage` |
 | `I.OPS.FEEDER_LONG` | `operational.feeder_length.*.reach_long_m` |
 | `I.OPS.FEEDER_SHORT` | `operational.feeder_length.*.reach_short_m` |
 | `I.PROV.CONDUCTOR_NAME_AMBIGUOUS` | `provenance.conductor_reference.region`, `provenance.conductor_reference.series` |
@@ -329,12 +349,16 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `I.PROV.EARTH_OUTSIDE_PROFILE` | `provenance.earthing.profile`, `provenance.earthing.profiles` |
 | `I.PROV.EARTH_RETURN_DOMINANT` | `provenance.earthing.dominant_return_share` |
 | `I.PROV.LINE_SWITCH_LIKE` | `provenance.switch_like.z_per_m`, `provenance.switch_like.z_total` |
+| `I.PROV.LOAD_PLACEMENT` | `provenance.load_placement.region`, `provenance.load_placement.reference_share`, `provenance.load_placement.reference_share_mains`, `provenance.load_placement.reference_share_looped`, `provenance.load_placement.significance_level`, `provenance.load_placement.min_load_buses`, `provenance.load_placement.min_paired_buses`, `provenance.load_placement.spacing_factor`, `provenance.load_placement.radius_min_m`, `provenance.load_placement.radius_max_m`, `provenance.load_placement.end_length_min_m` |
+| `I.PROV.LOAD_RESOLUTION_MIXED` | `provenance.load_placement.min_load_buses`, `provenance.load_placement.aggregate_areas_min`, `provenance.load_placement.aggregate_end_share_min` |
+| `I.PROV.LOAD_SHARED_BUSES` | `provenance.load_placement.region`, `provenance.load_placement.min_load_buses`, `provenance.load_placement.spacing_factor`, `provenance.load_placement.radius_min_m`, `provenance.load_placement.radius_max_m`, `provenance.load_placement.end_length_min_m`, `provenance.load_placement.shared_share_min` |
+| `I.PROV.VOLTAGE_SNAP_AMBIGUOUS` | `augment.voltage_snap.tolerance` |
 | `I.PROV.XFMR_RATING_OFF_SERIES` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series` |
 | `I.PROV.XFMR_REFERENCE_UNMATCHED` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.voltage_rtol` |
 | `I.PROV.XFMR_Z_OFF_REFERENCE` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.z_band_factor` |
 | `I.SOL.ANGLE_ACTIVE` | `solution.active_fraction` |
 | `I.SOL.GEN_ACTIVE` | `solution.active_fraction` |
-| `I.SOL.GLOBAL_BOUND` | `solution.global_gap_rtol` |
+| `I.SOL.GLOBAL_BOUND` | `solution.global_gap_rtol`, `solution.global_gap_abs` |
 | `I.SOL.IBR_ACTIVE` | `solution.active_fraction` |
 | `I.SOL.IBR_Q_ACTIVE` | `solution.active_fraction` |
 | `I.SOL.LOSS_FRACTION` | `solution.loss_fraction_max` |
@@ -371,6 +395,8 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `W.GEO.LINE_SHORTER_THAN_CHORD` | `spatial.length_tolerance_floor_m`, `spatial.length_tolerance_fraction` |
 | `W.GEO.ROUTE_ENDPOINT_GAP` | `spatial.route_gap_floor_m`, `spatial.route_gap_chord_fraction` |
 | `W.IBR.OVERSUPPLY` | `augment.placement.oversupply_ratio` |
+| `W.IBR.PRESET_VOLTAGE_MISMATCH` | `augment.smart_ibr.other_voltage` |
+| `W.IBR.PRESET_VOLTAGE_UNKNOWN` | `augment.smart_ibr.other_voltage` |
 | `W.INT.LOW_IMPEDANCE_LINE` | `integrity.low_impedance_rel_median`, `integrity.low_impedance_min_lines` |
 | `W.LOAD.VNOM_MISMATCH` | `domain_rules.load_vnom_ratio_min`, `domain_rules.load_vnom_ratio_max` |
 | `W.PROV.CONDUCTOR_NAME_MISMATCH` | `provenance.conductor_reference.region`, `provenance.conductor_reference.series`, `provenance.conductor_reference.resistance_rtol`, `provenance.conductor_reference.temperature_min_C`, `provenance.conductor_reference.temperature_max_C` |
@@ -378,11 +404,13 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `W.PROV.DSS_DEFAULT_Z` | `provenance.dss_defaults.line_z1_ohm_per_kft`, `provenance.dss_defaults.line_z0_ohm_per_kft` |
 | `W.PROV.EARTH_NEAR_SOLID` | `provenance.earthing.near_solid_conductor_ratio` |
 | `W.PROV.EARTH_WEAK_REFERENCE` | `provenance.earthing.weak_reference_charging_ratio`, `provenance.earthing.weak_reference_rating_fraction` |
+| `W.PROV.LOAD_PLACEMENT_UNASSESSED` | `provenance.load_placement.min_load_buses`, `provenance.load_placement.undetermined_load_share_max` |
 | `W.PROV.NEUTRAL_EARTH_RETURN_ONLY` | `provenance.earthing.near_solid_conductor_ratio` |
 | `W.PROV.XFMR_LOSS_ATYPICAL` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.loss_tolerance` |
 | `W.PROV.XFMR_XR_ATYPICAL` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.xr_band_factor` |
 | `W.PROV.XFMR_Z_ATYPICAL` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.z_band_factor` |
 | `W.SOL.EARTH_VOLTAGE_RISE` | `solution.earth_voltage_rise_max_v`, `solution.earth_voltage_rise_max_fraction` |
+| `W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE` | `solution.global_gap_rtol`, `solution.global_gap_abs` |
 | `W.SOL.INIT_LARGE_ERROR` | `solution.init_rel_error_max` |
 | `W.SOL.INIT_LEVEL_MISMATCH` | `solution.init_ratio_max` |
 | `W.SOL.JACOBIAN_NEAR_SINGULAR` | `solution.operability.enabled`, `solution.operability.near_singular_ratio` |
@@ -475,8 +503,8 @@ z_spread_warn = 1e5
 # within this fraction of the (v_max - v_min) band from either bound, on the
 # source bus or a same-base neighbor (risk of OPF infeasibility)
 source_v_margin_frac = 0.05
-# Load v_nom relative to the bus's inferred nominal voltage (phase-to-neutral,
-# or line-to-line for a DELTA load). Outside [min, max] suggests a unit or base
+# Load v_nom relative to the nominal voltage across the load's terminals
+# (phase-to-neutral, or between the two phases). Outside [min, max] suggests a unit or base
 # slip rather than an off-nominal rating (W.LOAD.VNOM_MISMATCH).
 load_vnom_ratio_min = 0.8
 load_vnom_ratio_max = 1.25
@@ -632,8 +660,13 @@ active_fraction = 0.01
 # generation), with an absolute floor [W, var]
 power_balance_rtol = 0.01
 power_balance_abs = 1.0
-# Load setpoint and load-model power residual [W, var]
+# Load setpoint and load-model power residual, per coil: an absolute part
+# [W, var], which alone decides at a zero setpoint, plus a fraction of the
+# coil's apparent power |P + jQ| (the setpoint, or the load model at the
+# reported voltage). The default fraction equals device_power_rtol, the
+# agreement the same reported power must have with V · conj(I)
 load_residual_abs = 1.0
+load_residual_rtol = 1e-6
 # Fixed-power-factor residual, relative to the device rating
 pf_residual_rtol = 1e-3
 # Recompute the circuit equations (nodal current balance, line end and
@@ -671,9 +704,11 @@ objective_abs = 1e-9
 # The sum of |multiplier x slack| over the inequality rows, as a fraction of
 # the objective, above which the multipliers are reported as loosely converged
 complementarity_rtol = 1e-4
-# A supplied global lower bound within this fraction of the objective (or
-# within objective_abs of it) is reported as closing the gap
+# A supplied global lower bound LB closes the gap to the objective f when
+# f - LB <= global_gap_abs + global_gap_rtol * max(|f|, |LB|). The absolute part
+# is in objective units and decides where the objective is near zero
 global_gap_rtol = 1e-4
+global_gap_abs = 1e-6
 
 # Post-OPF operability (check_operability): local regularity of the circuit
 # equations with the dispatch held at its solved values. Never changes the
@@ -753,7 +788,8 @@ reserve_rtol = 1e-3
 # Thermal-rating inference  (augmentation/thermal.jl)
 # ---------------------------------------------------------------------------
 [thermal]
-# Relative tolerance for matching R₁₁ against the IEC ampacity lookup table
+# Relative tolerance for matching a conductor's resistance (R₁₁ less the common
+# return) against the heuristic size and ampacity table
 tolerance = 0.15
 
 # ---------------------------------------------------------------------------
@@ -805,6 +841,33 @@ series = []             # restrict to these series
 resistance_rtol = 0.05  # widen each conductor's resistance band by this fraction
 temperature_min_C = 20.0  # the band runs from the DC resistance at this temperature ...
 temperature_max_C = 90.0  # ... to the AC resistance at this one
+
+# Loads on too few buses  (analysis/load_placement.jl)
+#
+# One verdict per network. A load bus counts when it holds more customers than
+# one connection normally serves and can be paired with an empty service end of
+# its own nearby. Two customers at a service end count only with an empty end
+# that leaves the same point; otherwise they are taken as a looped service. The
+# reference shares were chosen in December 2026 after seeing 190 low-voltage
+# cases, ten of them with loads placed by address, all ten from one utility and
+# one conversion method. The rates of flats, vacant ends, street lights and
+# looped services in the simulations behind them were assumed.
+[provenance.load_placement]
+region = ""                         # two-letter code; "GB" and "UK" allow two customers per connection
+reference_share = 0.06              # of load buses: shared and paired with an empty end
+reference_share_mains = 0.09        # the same, counting loads on mains buses too
+reference_share_looped = 0.05       # replaces both for "GB" and "UK": buses with more than two customers
+significance_level = 0.01           # of the binomial test of each count against its reference
+min_load_buses = 100                # fewer: the check does not apply
+min_paired_buses = 5                # fewer: no Finding
+spacing_factor = 3.0                # search radius over the median distance between service ends
+radius_min_m = 10.0                 # the radius is kept within these bounds
+radius_max_m = 1000.0
+end_length_min_m = 2.0              # a shorter empty end is taken as a drawing stub
+shared_share_min = 0.25             # note shared buses from this share of load buses
+aggregate_areas_min = 5             # note mixed resolution from this many areas with one load ...
+aggregate_end_share_min = 0.10      # ... that hold this share of the service ends
+undetermined_load_share_max = 0.10  # more loads left out: no conclusion
 
 # Switch-like (near-zero-impedance) line detection
 [provenance.switch_like]
@@ -880,7 +943,10 @@ bands = [
 #
 # Snap rule: nearest standard level within the relative `tolerance` band; a
 # value outside every band is left unchanged (so genuinely non-standard buses
-# are preserved). Off by default — no behavior change unless enabled.
+# are preserved). So is a value that two levels could explain, such as 10.5 kV
+# (10 or 11 kV) or 34.65 kV (33 kV at 1.05 pu, or 35 kV); it is reported
+# (I.PROV.VOLTAGE_SNAP_AMBIGUOUS). Off by default — no behavior change unless
+# enabled.
 #
 # Levels are PHASE-TO-NEUTRAL (per-conductor) volts, matching how v_nom is
 # reported. The familiar line-to-line name is given in a comment in the preset
@@ -969,8 +1035,14 @@ oversupply_ratio = 1.5   # generation (or IBR rating) / load, dimensionless
 [augment.smart_ibr]
 enabled = false         # opt-in
 region  = "Aus_A"       # "Aus_A" | "Aus_B" | "Aus_C" | "NZ"
+# Units that read another nominal voltage than the region's v_nominal:
+# "refuse" leaves the law blank with a Finding; "scale" scales the breakpoints
+# by the ratio of the two voltages and records it as a study assumption.
+other_voltage = "refuse"
 
 # ── Australia A (Queensland default, AS/NZS 4777.2:2020; grid_code_preset("AS4777.2_AUS_A")) ───
+[augment.smart_ibr.regions.Aus_A]
+v_nominal = 230.0           # V, phase to neutral: the supply the breakpoints are for
 [augment.smart_ibr.regions.Aus_A.volt_var]
 voltage_reference = "PN_PER_PHASE"
 breakpoints = [207.0, 220.0, 240.0, 258.0]   # [V1,V2,V3,V4]
@@ -985,6 +1057,8 @@ p_unit      = "VA_FRACTION"
 p_ref       = "S_MAX"
 
 # ── Australia B (AS/NZS 4777.2:2020; a labeled assumption: grid_code_preset("AS4777.2_AUS_B")) ───
+[augment.smart_ibr.regions.Aus_B]
+v_nominal = 230.0           # V, phase to neutral: the supply the breakpoints are for
 [augment.smart_ibr.regions.Aus_B.volt_var]
 voltage_reference = "PN_PER_PHASE"
 breakpoints = [205.0, 220.0, 235.0, 255.0]
@@ -999,6 +1073,8 @@ p_unit      = "VA_FRACTION"
 p_ref       = "S_MAX"
 
 # ── Australia C (AS/NZS 4777.2:2020; a labeled assumption: grid_code_preset("AS4777.2_AUS_C")) ───
+[augment.smart_ibr.regions.Aus_C]
+v_nominal = 230.0           # V, phase to neutral: the supply the breakpoints are for
 [augment.smart_ibr.regions.Aus_C.volt_var]
 voltage_reference = "PN_PER_PHASE"
 breakpoints = [215.0, 230.0, 240.0, 255.0]
@@ -1013,6 +1089,8 @@ p_unit      = "VA_FRACTION"
 p_ref       = "S_MAX"
 
 # ── New Zealand (AS/NZS 4777.2:2020; a labeled assumption: grid_code_preset("AS4777.2_NZ")) ───
+[augment.smart_ibr.regions.NZ]
+v_nominal = 230.0           # V, phase to neutral: the supply the breakpoints are for
 [augment.smart_ibr.regions.NZ.volt_var]
 voltage_reference = "PN_PER_PHASE"
 breakpoints = [207.0, 220.0, 235.0, 244.0]

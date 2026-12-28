@@ -35,7 +35,7 @@ using Graphs: Graphs, SimpleGraph, add_edge!, add_vertex!, connected_components,
     degree, dst, edges, gdistances, ne, neighbors, nv, src
 import JSON3
 import SHA
-using StatsFuns: log1pexp, logistic
+using StatsFuns: binomccdf, log1pexp, logistic
 import PowerIO
 
 # The published schema's own `$id`, stamped into `meta.$schema` on write. The
@@ -998,9 +998,67 @@ need `n_eff = 1/a`; **Type A** (series winding on the regulated side) is the
 reciprocal connection, `n_eff = a`. See `_add_autotransformer!`.
 """
 function _autotransformer_neff(a::Real, regulator_type::AbstractString)::Float64
+    _tap_value_is_valid(a) || throw(ArgumentError(
+        "regulator tap_ratio must be a positive finite number with a finite " *
+        "reciprocal, got $(repr(a))."))
     af = Float64(a)
-    iszero(af) && return 1.0
     uppercase(strip(regulator_type)) == "A" ? af : 1.0 / af
+end
+
+# A tap divides one side's voltage relation and multiplies the other, so both it
+# and its reciprocal must be finite. Zero, a negative value, NaN and Inf define
+# no transformer; none of them is replaced by a nominal tap.
+_tap_value_is_valid(v) = v isa Real && !(v isa Bool) && isfinite(v) && v > 0 &&
+    isfinite(Float64(v)) && isfinite(inv(Float64(v)))
+
+"""
+    _xfmr_tap_value_issues(subtype, xfmr) -> Vector{NamedTuple}
+
+The stored tap values (`tap`, or `tap_ratio` on a regulator) of `xfmr` that
+define no turns ratio, each as `(field, regulator, value, reason)`. `reason` is
+`:invalid_value` for an entry that is not a positive finite number with a finite
+reciprocal, and `:malformed` for an open-delta vector with other than one or two
+entries or a vector on any other subtype. An absent field is valid and means 1;
+on an open-delta unit a number applies to both regulators (`_odr_entry`).
+
+The rule holds whether or not the tap is free, since a power flow, which drops
+the tap bounds, builds the same record at its stored tap. Validation
+(`E.DOM.XFMR_TAP_INVALID`), the OPF build and the regulator admittance
+(`_ybus_regulator_ratios`) all read this.
+"""
+function _xfmr_tap_value_issues(subtype::AbstractString, xfmr)
+    out = NamedTuple{(:field, :regulator, :value, :reason),
+                     Tuple{String,Union{Int,Nothing},Any,Symbol}}[]
+    xfmr isa AbstractDict || return out
+    field = subtype in ("single_phase", "center_tap", "wye_delta", "delta_wye") ? "tap" :
+        subtype in ("single_phase_autotransformer", "open_delta_regulator") ? "tap_ratio" :
+        return out
+    haskey(xfmr, field) || return out
+    v = xfmr[field]
+    if subtype == "open_delta_regulator" && v isa AbstractVector
+        length(v) in (1, 2) ||
+            return push!(out, (field=field, regulator=nothing, value=v, reason=:malformed))
+        for (k, a) in enumerate(v)
+            _tap_value_is_valid(a) ||
+                push!(out, (field=field, regulator=k, value=a, reason=:invalid_value))
+        end
+    elseif v isa AbstractVector
+        push!(out, (field=field, regulator=nothing, value=v, reason=:malformed))
+    elseif !_tap_value_is_valid(v)
+        push!(out, (field=field, regulator=nothing, value=v, reason=:invalid_value))
+    end
+    out
+end
+
+function _xfmr_tap_value_message(tid, subtype, issue)
+    which = issue.regulator === nothing ? "" : " (regulator $(issue.regulator))"
+    what = issue.reason === :malformed ?
+        "has the wrong shape: an open_delta_regulator takes one or two entries, " *
+        "every other subtype a single number" :
+        "does not define a turns ratio: a tap must be positive and finite, with a " *
+        "finite reciprocal"
+    "Transformer '$tid' ($subtype)$which: $(issue.field) = $(repr(issue.value)) " *
+    "$what. Give the tap, or omit the field for the nominal tap 1."
 end
 
 """
@@ -1030,8 +1088,17 @@ end
 # EFFECTIVE from→to ratio coefficient the winding constraints multiply (N for the
 # single_phase form, n_eff otherwise), so the constraints stay degree-2.
 
-"Fixed dimensionless tap multiplier for an ordinary transformer (`tap`, default 1.0)."
-_xfmr_tap_mult(xfmr::Dict{String,Any})::Float64 = Float64(get(xfmr, "tap", 1.0))
+"""
+Fixed dimensionless tap multiplier for an ordinary transformer (`tap`, default
+1.0). A `tap` that defines no turns ratio is refused (`_tap_value_is_valid`).
+"""
+function _xfmr_tap_mult(xfmr::Dict{String,Any})::Float64
+    t = get(xfmr, "tap", 1.0)
+    _tap_value_is_valid(t) || throw(ArgumentError(
+        "transformer $(_ybus_xfmr_name(xfmr)): tap must be a positive finite " *
+        "number with a finite reciprocal, got $(repr(t))."))
+    Float64(t)
+end
 
 """
     _yd_coil_ratio(subtype, N) -> Float64
@@ -1064,6 +1131,16 @@ function _xfmr_ratio_coeff_fn(subtype::AbstractString, N0::Float64)
     return t -> N0 * t                                          # single_phase: N
 end
 
+# The build refuses any other range (`_xfmr_tap_bound_issues`) and names the unit.
+_tap_range_is_valid(lo, hi) = _tap_value_is_valid(lo) && _tap_value_is_valid(hi) && lo <= hi
+
+# Start value of a free tap inside its bounds. Validation reads the bounds of
+# records it has not accepted yet, so an invalid stored tap (reported by
+# `_xfmr_tap_value_issues`, refused by the build) starts from the nominal 1 here
+# instead of throwing.
+_tap_start(stored, lo, hi) =
+    clamp(_tap_value_is_valid(stored) ? Float64(stored) : 1.0, lo, hi)
+
 """
     _xfmr_ratio_coeff_bounds(subtype, xfmr) -> Union{Nothing,NTuple{3,Float64}}
 
@@ -1077,17 +1154,17 @@ function _xfmr_ratio_coeff_bounds(subtype::AbstractString, xfmr::Dict{String,Any
     if subtype in ("single_phase", "center_tap", "wye_delta", "delta_wye")
         (haskey(xfmr, "tap_min") && haskey(xfmr, "tap_max")) || return nothing
         tlo = Float64(xfmr["tap_min"]); thi = Float64(xfmr["tap_max"])
-        0 < tlo <= thi || return nothing
-        tstart = clamp(_xfmr_tap_mult(xfmr), tlo, thi)
+        _tap_range_is_valid(tlo, thi) || return nothing
+        tstart = _tap_start(get(xfmr, "tap", 1.0), tlo, thi)
         coeff  = _xfmr_ratio_coeff_fn(subtype, _xfmr_turns_ratio(xfmr))
         c1 = coeff(tlo); c2 = coeff(thi)
         return (min(c1, c2), max(c1, c2), coeff(tstart))
     elseif subtype == "single_phase_autotransformer"
         (haskey(xfmr, "tap_ratio_min") && haskey(xfmr, "tap_ratio_max")) || return nothing
         alo = Float64(xfmr["tap_ratio_min"]); ahi = Float64(xfmr["tap_ratio_max"])
-        0 < alo <= ahi || return nothing
+        _tap_range_is_valid(alo, ahi) || return nothing
         rt = string(get(xfmr, "regulator_type", "B"))
-        astart = clamp(Float64(get(xfmr, "tap_ratio", 1.0)), alo, ahi)
+        astart = _tap_start(get(xfmr, "tap_ratio", 1.0), alo, ahi)
         c1 = _autotransformer_neff(alo, rt); c2 = _autotransformer_neff(ahi, rt)
         return (min(c1, c2), max(c1, c2), _autotransformer_neff(astart, rt))
     end
@@ -1105,10 +1182,10 @@ function _odr_ratio_coeff_bounds(xfmr::Dict{String,Any}, k::Int)
     mn = _odr_entry(get(xfmr, "tap_ratio_min", nothing), k, nothing)
     mx = _odr_entry(get(xfmr, "tap_ratio_max", nothing), k, nothing)
     mn isa Real && mx isa Real || return nothing
-    alo = Float64(mn); ahi = Float64(mx); 0 < alo <= ahi || return nothing
-    a0 = Float64(_odr_entry(get(xfmr, "tap_ratio", nothing), k, 1.0))
+    alo = Float64(mn); ahi = Float64(mx); _tap_range_is_valid(alo, ahi) || return nothing
+    a0 = _odr_entry(get(xfmr, "tap_ratio", nothing), k, 1.0)
     rt = string(get(xfmr, "regulator_type", "B"))
-    astart = clamp(a0, alo, ahi)
+    astart = _tap_start(a0, alo, ahi)
     c1 = _autotransformer_neff(alo, rt); c2 = _autotransformer_neff(ahi, rt)
     return (min(c1, c2), max(c1, c2), _autotransformer_neff(astart, rt))
 end
@@ -1139,8 +1216,9 @@ open-delta regulator and `nothing` otherwise. Reasons:
 - `:inverted`: the lower bound exceeds the upper;
 - `:nonpositive`: a bound is zero or negative (a free tap could reach zero,
   where a wye–delta ratio `1/tap` is undefined, or change sign);
-- `:malformed`: a bound that is not a finite real number, or an open-delta
-  bound vector with other than one or two entries.
+- `:malformed`: a bound that is not a finite real number or has no finite
+  reciprocal (`_tap_value_is_valid`, the rule of the stored tap), or an
+  open-delta bound vector with other than one or two entries.
 
 Equal positive bounds are valid and fix the tap at that value. Validation
 (`E.DOM.XFMR_TAP_BOUNDS_INVALID`) and the OPF build both read this.
@@ -1164,6 +1242,8 @@ function _xfmr_tap_bound_issues(subtype::AbstractString, xfmr)
             :malformed
         elseif l <= 0 || h <= 0
             :nonpositive
+        elseif !(_tap_value_is_valid(l) && _tap_value_is_valid(h))
+            :malformed      # positive, but its reciprocal or its Float64 overflows
         elseif l > h
             :inverted
         else
@@ -1193,7 +1273,7 @@ function _xfmr_tap_bound_message(tid, subtype, issue)
     what = Dict(:one_sided => "only one bound is given",
                 :inverted => "the lower bound exceeds the upper",
                 :nonpositive => "a bound is not positive",
-                :malformed => "a bound is not a finite number, or an open-delta bound vector has other than one or two entries")[issue.reason]
+                :malformed => "a bound is not a finite number with a finite reciprocal, or an open-delta bound vector has other than one or two entries")[issue.reason]
     "Transformer '$tid' ($subtype)$which: tap bounds min=$(issue.tap_min), " *
     "max=$(issue.tap_max) do not form a valid range: $what. Give both bounds, " *
     "positive and ordered (equal bounds fix the tap at that value), or neither " *
@@ -1250,12 +1330,15 @@ _line_length_m(line::AbstractDict)::Float64 = Float64(get(line, "length", 1.0))
 include("config.jl")
 
 include("io/migrate.jl")
+include("io/unlimited_ratings.jl")
 include("io/parse_bmopf.jl")
 include("io/write_bmopf.jl")
 include("io/result_io.jl")
 include("io/to_pmd.jl")
 include("io/powerio_findings.jl")
 include("io/dss_conversion_error.jl")
+include("io/dss_open_delta.jl")
+include("io/dss_line_ratings.jl")
 include("io/dss_element_state.jl")
 include("io/from_dss.jl")
 include("io/to_dss.jl")
@@ -1307,6 +1390,9 @@ include("analysis/finding_interpretation.jl")
 include("analysis/winding_limit_coverage.jl")
 include("analysis/feeder_reach.jl")
 include("analysis/transformer_downstream.jl")
+include("analysis/service_areas.jl")
+include("analysis/load_placement.jl")
+include("analysis/unloaded_taps.jl")
 include("analysis/operational.jl")
 include("analysis/load_models.jl")
 include("analysis/provenance.jl")
@@ -1328,6 +1414,7 @@ include("validation/voltage_reference.jl")
 include("validation/integrity.jl")
 include("validation/spec_conformance.jl")
 include("validation/transformer_windings.jl")
+include("validation/solution_inputs.jl")
 include("validation/solution.jl")
 include("validation/solution_earth_ties.jl")
 include("validation/solution_residuals.jl")
@@ -1345,6 +1432,9 @@ include("network/simplify.jl")
 include("network/opti_kron.jl")
 include("network/kron_reduce.jl")
 include("network/neutral_kron.jl")
+include("network/winding_voltage.jl")
+include("validation/connection_voltage.jl")
+include("network/source_nominal.jl")
 include("network/per_unit_bases.jl")
 
 include("report/formatting.jl")
@@ -1405,7 +1495,8 @@ function analyze(net::Dict{String,Any}; t_index::Int=1, config::Dict=_DEFAULT_CO
 end
 
 function _analyze(net::Dict{String,Any}, t_index::Int, config::Dict)
-    working = _with_materialized_roles(is_timeseries(net) ? get_snapshot(net, t_index) : net)
+    working = _null_to_no_limit(_with_materialized_roles(
+        is_timeseries(net) ? get_snapshot(net, t_index) : net))
     findings = Finding[]
     results  = Dict{Symbol,Dict{String,Any}}()
 
@@ -1413,6 +1504,8 @@ function _analyze(net::Dict{String,Any}, t_index::Int, config::Dict)
     results[:inventory]      = inventory_analysis(working, findings)
     results[:voltage_levels] = voltage_level_analysis(working, findings)
     results[:connectivity]   = connectivity_analysis(working, findings;
+        voltage_levels=results[:voltage_levels], config=config)
+    results[:service_areas]  = service_area_analysis(working, findings;
         voltage_levels=results[:voltage_levels], config=config)
     results[:diversity]      = diversity_analysis(working, findings; config=config)
     results[:operational]    = operational_analysis(working, findings; config=config)
@@ -1540,19 +1633,19 @@ Returns a [`SolutionReport`](@ref) which can be rendered to Markdown with
 function profile_solution(net::Dict{String,Any}, result::Dict{String,Any};
                            t_index::Int=1, config::Dict=_DEFAULT_CONFIG)
     _check_config(config)
-    working  = _with_materialized_roles(is_timeseries(net) ? get_snapshot(net, t_index) : net)
+    inputs = _solution_inputs(is_timeseries(net) ? get_snapshot(net, t_index) : net, result)
     tolerances = _solution_tolerances(config)
     findings = Finding[]
     results  = Dict{Symbol,Dict{String,Any}}()
-    results[:solution] = solution_check(working, result, findings; config)
-    results[:transformer_loading] = _transformer_loading_summary(working, result, results[:solution], findings)
-    results[:voltage_zones] = voltage_zone_summary(working, result; config)
+    results[:solution] = _solution_check(inputs, findings; config)
+    results[:transformer_loading] = _transformer_loading_summary(inputs.net, inputs.result, results[:solution], findings)
+    results[:voltage_zones] = voltage_zone_summary(inputs.net, inputs.result; config)
     results[:optimization] = _optimization_summary(result)
     binding = _check_result_binding(net, result, t_index, findings)
     optimality = _optimality_evidence(result, results[:optimization], findings; tolerances,
-                                      profiled_case=binding["case_sha256"])
+                                      profiled_case=_bound_case_fingerprint(binding))
     operability = _operability_enabled(config) || haskey(result, "operability") ?
-        _operability_evidence(net, result, findings; t_index, config) : nothing
+        _guarded_operability(net, result, findings; t_index, config) : nothing
     results[:verdict] = _solution_verdict(results[:solution], optimality, binding, findings;
                                           operability)
     meta = Dict{String,Any}(
@@ -1666,7 +1759,7 @@ to the kinked curve, flats and saturation included, where softplus keeps an
 exponentially small tail. The bands of neighboring hinges must not overlap:
 ``2\\Delta`` at most the shortest distance between two hinge breakpoints. The
 spline is the quadratic Bézier corner of Mhanna et al., and equals the Moreau
-envelope of the hinge.
+envelope of the shifted hinge ``\\max(0, z + \\Delta)``.
 
 `:cubic_spline` keeps the same peak error ``\\varepsilon \\ln 2`` at the knot,
 with a wider band of half-width ``\\Delta = 6\\varepsilon\\ln 2 \\approx
@@ -2163,7 +2256,9 @@ written; see [Objective scaling](@ref objective-scaling).
   positive = into the network) to `result["custom_injection"] =
   Dict("p"=>…, "q"=>…)`. Without this, a correct solve with a custom device
   trips a spurious `E.SOL.POWER_BALANCE` because the balance can't see the
-  device's injection.
+  device's injection. The device's terminal currents are not reported, so the
+  nodal balance is not assessed and the verdict is `indeterminate`
+  (`W.SOL.CHECK_UNASSESSED`), never `checks_passed`.
 
   Example — extract a battery's dispatch (declared in `model_hook!` and captured
   in `bat`) and register it for power balance:
@@ -3332,7 +3427,12 @@ function opf_network end
 
 For zone-local policies, `s_base` is a compatibility/reference value rather
 than a universal local power base. Use [`opf_coordinate_bases`](@ref) for
-bus-local hook literals and residual interpretation.
+bus-local hook literals and residual interpretation. `v_base_assumptions`
+lists the transformer windings on the path to a base for which the case does not
+decide the relation between nominal voltage and per-conductor base; the plain
+nominal-voltage ratio was used there. `v_base_source` states the voltage source the
+bases start from, its `nominal_v` and `setpoint_v`, and in `basis` where the nominal
+came from; it is `nothing` when the policy declares the bases or the case has no source.
 """
 function opf_bases end
 
@@ -3680,7 +3780,10 @@ Fields:
 - `unsupported_families` — family name ⇒ number of registered rows that have
   no declared physical conversion and are left out.
 
-The values are the same in every scaling mode.
+The values are the same in every scaling mode, except where a multiplier is not
+unique. In a zone with no voltage reference the `kcl_r` and `kcl_i` values are
+defined only up to a common constant. This table does not mark them;
+`indeterminate_node_duals` of [`opf_marginal_prices`](@ref) does.
 """
 function opf_physical_duals end
 
@@ -3697,7 +3800,9 @@ Marginal price of power across one terminal pair (a port) of a solved OPF.
   are ports of the DC network, and `bus` is then a `dc_bus`.
 - `bus`, `terminal_from`, `terminal_to` — the port; `terminal_to === nothing`
   is earth.
-- `status` — `:assessed` or `:indeterminate` (port voltage too small).
+- `status` — `:assessed` or `:indeterminate`; `reason` says why when it is not
+  `:assessed`: the port voltage is too small, or the port ends at earth or in
+  another zone and its zone has no voltage reference.
 - `active_price`, `reactive_price` — marginal objective change per kWh and per
   kvarh of power delivered across the port; `nothing` when indeterminate. A DC
   port has no `reactive_price`.
@@ -3706,7 +3811,8 @@ Marginal price of power across one terminal pair (a port) of a solved OPF.
   (`p_nom`, `q_nom`). It equals the delivered-power price for a constant-power
   load, and that price times the share of the nominal power drawn at the solved
   voltage for a voltage-dependent load. `nothing` for any other port.
-- `voltage` — port voltage magnitude in volts.
+- `voltage` — port voltage magnitude in volts. It is the solver's value and not
+  a determined quantity when `reason` names a zone without a voltage reference.
 - `active_power`, `reactive_power` — solved power withdrawn across the port in
   W and var (negative for an injecting device; zero for a probe).
 - `row_mismatch` — absolute difference between the price and the dual of the
@@ -3718,6 +3824,7 @@ Marginal price of power across one terminal pair (a port) of a solved OPF.
   is not made), `:voltage`, `:congestion`, `:device`, and `:other`. Every key
   is present, zero-valued where nothing contributes, and the entries sum to
   the price.
+- `reason` — why the port is `:indeterminate`; empty when it is `:assessed`.
 """
 struct OpfPortPrice
     component_type::Symbol
@@ -3736,6 +3843,7 @@ struct OpfPortPrice
     reactive_power::Float64
     row_mismatch::Union{Float64,Nothing}
     components::Dict{Symbol,ComplexF64}
+    reason::String
 end
 
 """
@@ -3760,9 +3868,8 @@ Result of [`opf_marginal_prices`](@ref).
 - `port_prices` — one [`OpfPortPrice`](@ref) per device coil, DC port and
   probe port.
 - `settlement` — in objective units per hour over assessed device ports (a
-  device port that is `:indeterminate` for its small voltage is left out, so
-  check its `W.PRICE.PORT_VOLTAGE_TOO_SMALL` Finding before reading the
-  surplus):
+  device port that is `:indeterminate` is left out, so check `"status"` before
+  reading the surplus):
   `"payments"` by loads, `"revenues"` of sources, generators and IBRs, and
   their difference `"surplus"`. A converter on the DC network has a port on
   each side, both inside the network; their net is `"converter_net"` and is in
@@ -3773,11 +3880,19 @@ Result of [`opf_marginal_prices`](@ref).
   times the largest device power. Read a negative surplus as economic only
   when the settlement is complete. Empty for an `:inapplicable` report.
 - `self_checks` — numerical evidence: largest device-row mismatch, largest
-  dual on a grounded terminal, and counts.
+  dual on a grounded terminal, and counts. In a network with a zone without a
+  voltage reference, `"stationarity_residual"` is the largest entry of the
+  gradient of the Lagrangian over the largest entry of the objective gradient;
+  it is `nothing` in any other network and in a model that cannot be
+  differentiated.
 - `decomposition` — `"status"` (`"not_requested"`, `"assessed"`, or
   `"indeterminate"` with a `"reason"`), what was held, the reference energy
   price, and the residuals of the decomposition.
 - `findings` — stable `PRICE` Finding codes.
+- `indeterminate_node_duals` — `(bus, terminal) => reason` for every entry of
+  `node_duals` whose value is not established on its own, because the terminal's
+  zone has no voltage reference or only a weak one. Differences between such duals
+  of one zone are.
 
 A report that is `:inapplicable` carries no prices. A report that is
 `:indeterminate` carries the prices that were read together with the Finding
@@ -3795,6 +3910,7 @@ struct OpfMarginalPriceReport
     self_checks::Dict{String,Any}
     decomposition::Dict{String,Any}
     findings::Vector{Finding}
+    indeterminate_node_duals::Dict{Tuple{String,String},String}
 end
 
 """
@@ -3802,7 +3918,8 @@ end
         active_tolerance=1e-7, dual_tolerance=1e-7,
         self_check_tolerance=1e-6, decompose=false,
         decomposition_tolerance=1e-7,
-        settlement_tolerance=1e-6) -> OpfMarginalPriceReport
+        settlement_tolerance=1e-6,
+        earth_price_tolerance=1e-3) -> OpfMarginalPriceReport
 
 Marginal prices of active and reactive power for a solved multiconductor OPF,
 read from the duals of the Kirchhoff current law rows. No extra solve is made.
@@ -3827,17 +3944,24 @@ delta, and phase-to-earth connections. A DC port uses the real form
   the largest terminal voltage at its bus is `:indeterminate`. The threshold
   applies to every port. A price divides by the port voltage, so a
   neutral-to-earth port usually falls below it; one with a large enough
-  neutral voltage is assessed. A device port below the threshold is not
-  counted in `settlement`.
+  neutral voltage is assessed. For terminals in a zone without a voltage
+  reference, the largest voltage between two of them counts instead of their
+  voltages to earth. A device port below the threshold is not counted in `settlement`.
 - `active_tolerance`, `dual_tolerance` — active-set scan tolerances, as in
   [`opf_differentiability_report`](@ref).
-- `self_check_tolerance` — relative tolerance on the device-row cross-check.
+- `self_check_tolerance` — relative tolerance on the device-row cross-check and
+  on `self_checks["stationarity_residual"]`.
 - `decompose` — also split every price into parts (see below).
 - `decomposition_tolerance` — relative tolerance on the residuals of the
   decomposition.
 - `settlement_tolerance` — a device port without a price makes the settlement
   `"incomplete"` when its apparent power exceeds this fraction of the largest
   device power in the report.
+- `earth_price_tolerance` — largest estimated relative error of a price between two
+  terminals, or a terminal and earth, that no series path of at most 10 Ω ties:
+  only an admittance, a load, a coil of fixed power or a higher impedance does.
+  Above it the port is `:indeterminate`. The error is that of the complex price
+  `π_P + j π_Q` relative to its magnitude.
 
 # Decomposition
 With `decompose=true` each port price is split into the part owed to the
@@ -3847,7 +3971,7 @@ limits), `:congestion` (line, switch, transformer and DC-branch limits),
 included) and `:other`. The parts sum to the price.
 
 The objective part is given as `:energy` (the tariff), `:loss` (the tariff
-times the change in [`opf_total_loss`](@ref)) and `:demand` (the tariff times
+times the change in the line, transformer and DC-branch loss) and `:demand` (the tariff times
 the change in what the loads and the standalone shunts draw) only when that
 split can be justified: the solved objective is the generation cost itself,
 every voltage-source coil has the same tariff in physical units, and the
@@ -3889,7 +4013,30 @@ point, has no duals, has no objective, or has discrete variables. It is
 `:indeterminate` when the status is only almost-optimal, an active inequality
 has a vanishing multiplier, a blocking differentiability annotation is
 declared, or a self-check fails. Prices describe the selected local solution
-of a nonconvex problem. `:assessed` means these checks passed; it does not
+of a nonconvex problem.
+
+A single port is `:indeterminate`, with the report unaffected, when its voltage
+is too small, or when it ends at earth or in another zone and no equation fixes
+the KCL duals of its zone relative to earth, as in an unearthed delta island.
+The duals of such a zone can carry a common constant that the solution does not
+determine. `I.PRICE.UNREFERENCED_ZONE` names each zone, and
+`indeterminate_node_duals` lists its duals. Ports between two terminals of the
+zone are assessed. A generator or IBR coil with free power between the zone and
+earth is not, and leaves the settlement incomplete when it delivers power. The
+zones are found from the network data, the KCL rows, and the solved powers of
+the coils that join them, without a factorization of the model.
+
+A port that ends at earth or in another zone is also `:indeterminate`, and so is
+the report, when the zone is tied to earth so weakly that the residual the solver
+leaves can move the price by more than `earth_price_tolerance`.
+`W.PRICE.WEAK_EARTH_REFERENCE` names the zone and gives the estimated error, and
+the zone's duals are listed in `indeterminate_node_duals`. The error is computed
+from the linearized optimality conditions, which are factorized once, and only in
+a network with a zone whose tie to earth is not shown to be firm from its
+shunt admittance or its series impedance. The verdict depends on the solver's `tol`: a smaller one leaves a
+smaller error.
+
+`:assessed` means these checks passed; it does not
 prove that a price is a two-sided derivative. Where a limit starts or stops
 binding, the returned multiplier can lie strictly between the left and right
 slopes of the optimal cost.
@@ -3905,6 +4052,34 @@ Call after `enforce_kcl!` and a solve. `solve_opf(...; marginal_prices=true)`
 writes the same content to `result["marginal_prices"]`.
 """
 function opf_marginal_prices end
+
+# ── Gap between a candidate's objective and a lower bound ────────────────────
+#
+# One definition for every decision on such a gap: the Findings and the
+# penalty-route acceptance of `bound_opf_global_optimum`, and the outcome
+# `profile_solution` reports. With f the candidate's objective and LB the bound,
+#
+#     closed  ⇔  f − LB ≤ atol + rtol·max(|f|, |LB|).
+#
+# An objective may be zero or change sign (net import, a cost with export), so
+# no multiple of |f| alone can decide: at f = 0 it would call any solver residue
+# an open gap. `atol`, in objective units, is what decides there. The larger of
+# the two magnitudes cannot close a gap by itself: with atol = 0 and
+# rtol < 1 the inequality implies that f and LB have the same sign and that
+# their magnitudes agree to within a factor 1/(1 − rtol).
+const GLOBAL_GAP_RTOL = 1e-4        # default of `solution.global_gap_rtol`
+const GLOBAL_GAP_ATOL = 1e-6        # default of `solution.global_gap_abs`
+
+_global_gap_scale(f, lb) = max(abs(f), abs(lb))
+_global_gap_tolerance(f, lb; atol, rtol) = atol + rtol * _global_gap_scale(f, lb)
+
+# The gap as a fraction of max(|f|, |LB|), at most 2 in magnitude. `nothing` where
+# both magnitudes are within `atol` of zero: the ratio would compare residue
+# with residue, and neither 0 nor Inf would describe it.
+function _global_gap_relative(gap, f, lb; atol)
+    scale = _global_gap_scale(f, lb)
+    return scale > atol ? gap / scale : nothing
+end
 
 """
     OpfGlobalBound
@@ -3938,8 +4113,11 @@ solve.
   `:bounded`.
 - `candidate_objective` — the objective of the solver's point, recomputed from
   the stored coefficients. `solver_objective` is the solver's own value.
-- `candidate_gap` — `candidate_objective − lower_bound`, with
-  `candidate_gap_relative` dividing by `|candidate_objective|`. The candidate
+- `candidate_gap` — `candidate_objective − lower_bound`, in objective units.
+  `candidate_gap_relative` divides it by the larger of
+  `|candidate_objective|` and `|lower_bound|`, so its magnitude is at most 2;
+  it is `nothing` where both are at most `gap_atol`, because an objective that
+  cannot be told from zero has no relative gap. The candidate
   is not verified feasible, so this is **not** a verified optimality gap: a
   small gap means no feasible point is much better than the candidate's
   objective, not that the candidate is feasible.
@@ -3982,7 +4160,13 @@ solve.
   what the method's own allowance takes off the Lagrangian bound in the
   curvature step, in objective units: rounding for `:estimate`, and the
   cost of the proof's margin for `:verified`. It is present when the gap to
-  that bound is open and the whole charge exceeds the threshold of `gap_rtol`.
+  that bound is open and the whole charge exceeds the threshold.
+  `"gap_box_fraction"` is the gap divided by the distance from the
+  candidate's objective down to the objective's bound over the box: the
+  part of the range known beforehand that the bound leaves open. Adding a
+  constant to the objective or rescaling it does not change this ratio, but
+  a wider box lowers it, so it decides nothing. It is absent where the box
+  does not bound the objective, or where that distance is at most `gap_atol`.
 - `findings` — stable `GLOBAL` Finding codes.
 - `provenance` — solver statuses, a hash of every stored coefficient, the
   coordinate system and the multipliers used.
@@ -4029,7 +4213,7 @@ const GLOBAL_BOUND_IPOPT_OPTIONS = ("tol" => 1e-10, "constr_viol_tol" => 1e-10,
     BMOPFTools.bound_opf_global_optimum(ctx; method=:estimate, multipliers=:solver,
         dense_limit=4000, max_basic_size=typemax(Int), max_workspace_bytes=8 * 2.0^30,
         max_variables=200, shift_attempts=20,
-        full_space=:auto, gap_rtol=1e-4) -> OpfGlobalBound
+        full_space=:auto, gap_rtol=1e-4, gap_atol=1e-6) -> OpfGlobalBound
 
 Return a lower bound on the **global** optimum of a solved OPF, computed
 from the local solution and its multipliers, in the objective's units. No
@@ -4102,9 +4286,9 @@ which, with both values in `terms["lagrangian_bound"]` and
   of boxed ones; it needs no basis. It gives a bound where the Lagrangian is
   convex on the affine set apart from flat boxed coordinates, and refuses
   where the penalized Hessian has negative eigenvalues; the basis elimination
-  then runs as before. It also runs when the stage's bound is more than 10⁻⁴
-  (relative) below the candidate, and the larger of the two bounds is
-  returned. `diagnostics["elimination"]` is `"full_space"` when the stage
+  then runs as before. It also runs when the stage's bound is below the
+  candidate by more than `gap_atol` plus 10⁻⁴ of the larger magnitude, and
+  the larger of the two bounds is returned. `diagnostics["elimination"]` is `"full_space"` when the stage
   gave the result, and `diagnostics["full_space"]` describes the attempt.
   Ignored with `method = :verified`.
 - `max_basic_size` — refuse (`:indeterminate`) models whose basic block is
@@ -4119,15 +4303,19 @@ which, with both values in `terms["lagrangian_bound"]` and
   gradient in its range) is still tried, so a boxed `min (x − y)²` still
   gives a verified 0. `W.GLOBAL.CURVATURE_UNVERIFIED` is reported only when
   neither proof succeeds on some block.
-- `gap_rtol` — relative gap above which `I.GLOBAL.GAP_FROM_COMPLEMENTARITY`
-  can be reported, and relative cost of negative curvature, or of the method's
-  own allowance, above which `I.GLOBAL.NEGATIVE_CURVATURE` is. That cost is
-  relative to the larger of the gap to the Lagrangian bound and the magnitude of
-  the candidate's objective; an objective that is zero to within the candidate's
-  convergence is replaced by the objective's range over the box. The
-  default is that of `solution.global_gap_rtol`, at which [`profile_solution`](@ref) counts a gap as closed; pass your value
-  if you configured another. `solve_opf(...; global_bound=true)` uses the
-  default.
+- `gap_rtol`, `gap_atol` — a gap is closed when
+  `gap ≤ gap_atol + gap_rtol · max(|candidate_objective|, |lower_bound|)`.
+  `gap_atol` is in objective units and decides where the objective is near
+  zero. `I.GLOBAL.GAP_FROM_COMPLEMENTARITY` and
+  `I.GLOBAL.NEGATIVE_CURVATURE` are reported only for an open gap to the
+  Lagrangian bound, the second only when the cost of negative curvature, or of
+  the method's own allowance, exceeds that tolerance and `gap_rtol` of the gap;
+  an objective that is zero to within the candidate's convergence is there
+  replaced by the objective's range over the box. The defaults are those of
+  `solution.global_gap_rtol` and `solution.global_gap_abs`, with which
+  [`profile_solution`](@ref) counts a gap as closed; pass your values if you
+  configured others. For an objective in small units, lower `gap_atol` with
+  it, or set it to zero. `solve_opf(...; global_bound=true)` uses the defaults.
 
 # Applicability
 Supported: a continuous minimization with an affine or quadratic objective,
@@ -4419,7 +4607,7 @@ export opf_control_effort_term
     opf_vuf_term(ctx, buses; weight=1.0, percent=true)
 
 An [`OpfObjectiveTerm`](@ref) penalizing the SQUARED voltage unbalance factor,
-`Σ (|V2|/|V1|)^2`, in percent-squared by default (EN 50160 §3.5 and
+`Σ (|V2|/|V1|)^2`, in percent-squared by default (EN 50160 and
 IEC 61000-2-2 state their limit as 2%, i.e. 4.0 here).
 
 Squared deliberately. VUF looks like the one objective that must contain a
@@ -4450,15 +4638,37 @@ export opf_vuf_term
 
 """
     opf_element_loss(ctx, block, id) -> JuMP expression
-    opf_total_loss(ctx; blocks=("line","transformer","dc_branch")) -> JuMP expression
+    opf_total_loss(ctx; blocks=("line","transformer","dc_branch","shunt")) -> JuMP expression
 
-Active-power loss of one two-port element, or of every element in `blocks`, as
-a JuMP expression in the model's WORKING units (per-unit when `per_unit=true`).
-Power dissipated in `shunt` elements, such as earth electrodes, is not included.
+Active-power loss of one element, or of every element in `blocks`, as a JuMP
+expression in the model's WORKING units (per-unit when `per_unit=true`).
 
-Built from the same per-device terminal-injection ledger the post-solve result
-uses, so these expressions and `result["losses"]["p_loss"]` are the same
-quantity: an objective built on one cannot silently disagree with the other.
+- `"line"`, `"transformer"`: series and shunt losses of the element, built from
+  the terminal-injection ledger the post-solve result uses.
+- `"dc_branch"`: the ohmic loss of the conductors.
+- `"shunt"`: the power `Re(Vᴴ Y V)` dissipated in the standalone `shunt`
+  elements, such as earth electrodes and neutral-grounding resistors, with the
+  whole admittance matrix. A shunt with no conductance and a symmetric
+  susceptance matrix adds nothing. A shunt that represents a transformer core is
+  counted with its transformer.
+
+The first three blocks sum to `result["losses"]["p_loss"]`. The shunt block is
+the `p_shunt` of [`profile_solution`](@ref), except for a shunt that names a
+terminal its bus does not declare (`E.INT.UNKNOWN_TERMINAL`): this function drops
+that terminal, and the report omits the whole shunt. On an AC network without
+storage the total is the power injected by sources, generators and IBRs less the
+power the loads draw. The conversion loss of storage and the loss in a resistive
+`dc_grounding` are not in the total.
+Capacitor banks and switches are lossless in the model; `"switch"` is rejected
+rather than answered with a zero.
+
+`opf_total_loss` throws an `ArgumentError` for a shunt that can supply active
+power, because minimizing the total would reward it. Such a shunt has a negative
+conductance at a terminal, or an admittance matrix whose Hermitian part (the
+symmetric part of G and the antisymmetric part of B) has a negative eigenvalue. A
+passive matrix written with three or more significant digits is always accepted,
+although rounding can make an eigenvalue slightly negative. `opf_element_loss` still gives its value, and
+`blocks=("line","transformer","dc_branch")` leaves shunts out.
 
 `S_loss = Σ V · conj(I_into_element)` is BILINEAR in voltage and current, hence
 an exact smooth quadratic. A loss objective needs no smoothing and no magnitude
@@ -4967,6 +5177,7 @@ export transformer_phase_relation
 export inventory_analysis
 export voltage_level_analysis
 export connectivity_analysis
+export service_area_analysis
 export diversity_analysis
 export operational_analysis
 export load_model_analysis

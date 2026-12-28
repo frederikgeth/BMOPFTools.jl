@@ -44,7 +44,7 @@ Entries under `transformer.single_phase_autotransformer` and
 |-------|------|:----:|:----:|-------------|
 | `bus_from`, `bus_to` | string | – | ✔ | Source-side and regulated-side buses |
 | `terminal_map_from`, `terminal_map_to` | string[] | – | ✔ | Arity (2,2) single-phase; (4,4) open-delta |
-| `tap_ratio` | number / number[] | – | | Regulation ratio $a$, typically in $[0.9,1.1]$; default 1.0. Open-delta takes `[a1, a2]`, one per regulator (a single entry applies to both) |
+| `tap_ratio` | number / number[] | – | | Regulation ratio $a$, typically in $[0.9,1.1]$; default 1.0. Open-delta takes `[a1, a2]`, one per regulator (a single entry or a plain number applies to both) |
 | `tap_ratio_min`, `tap_ratio_max` | number / number[] | – | | Free when `0 < min < max`; see [Continuous tap optimization](@ref transformer-tap-optimization) |
 | `regulator_type` | enum | – | | ANSI `A` or `B` (default `B`; see below) |
 | `connection` | enum | – | (open-delta) | Phase-pair wiring `ABBC` / `BCAC` / `CABA` |
@@ -117,12 +117,16 @@ branch.
 | Case | Engine behavior | Finding |
 |---|---|---|
 | `tap_ratio` absent | $\textcolor{red}{a}=1$ | – |
+| `tap_ratio` zero, negative or not finite | Refused by the OPF, the power flow and the passive Ybus, also when tap bounds make the tap free | `E.DOM.XFMR_TAP_INVALID` |
 | Tap bounds absent, equal or invalid | See [Continuous tap optimization](@ref transformer-tap-optimization) | `I.DOM.XFMR_TAP_FIXED_AT_BOUND`, `E.DOM.XFMR_TAP_BOUNDS_INVALID` |
 | `regulator_type` absent | Type B | – |
-| Zero leakage and no shunt | The ideal ratio; in parallel with another ideal path the OPF build refuses the case at a fixed tap | `E.INT.IDEAL_LOOP` |
+| Zero leakage and no shunt | The ideal ratio; in parallel with another ideal path validation and the OPF build refuse the case at a fixed tap | `E.INT.IDEAL_LOOP` |
 | Reference terminal on one side only | No bond; the other side's reference terminal must be perfectly grounded, or the build refuses the unit | – |
+| Bond between two perfectly grounded terminals, or parallel to another regulator's bond | The redundant bond carries no current; voltages and winding currents do not change | – |
+| Bond in a loop with a closed switch, a zero-impedance line or an ideal transformer | Refused, since the current around the loop is undetermined; leave the neutral out of that switch or line, or give it its impedance; [`fix_case`](@ref) leaves it out where that is exact | `E.INT.IDEAL_LOOP` |
 | `r/x_neutral_*` present | Refused: a regulator has no internal grounding branch | `E.DOM.XFMR_NEUTRAL_UNSUPPORTED` |
 | Open-delta bank with no explicit neutral path | The downstream neutral is a separate island | `E.PROV.FLOATING_NEUTRAL` |
+| `r/x_series_*` absent | Read as zero; not reported, because a regulator is modeled as a near-ideal tap changer | – |
 | `s_rating` absent | No through-power cap | – |
 
 ## 5. Findings

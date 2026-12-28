@@ -1,0 +1,60 @@
+! Synthetic four-wire feeder with every way an OpenDSS line gets its ratings.
+! No external case data. See README.md.
+!
+! The name of a line says where its ratings come from. The deck is read for its
+! ratings; the loads only make it a solvable circuit.
+Clear
+Set DefaultBaseFrequency=50
+New Circuit.line_ratings basekv=0.4 pu=1 phases=3 bus1=src model=ideal
+New Reactor.earth bus1=src.4 bus2=src.0 phases=1 r=0.001 x=0
+
+New Linecode.unrated nphases=4 units=km r1=0.2 x1=0.1 r0=0.4 x0=0.3 c1=0 c0=0
+New Linecode.normal like=unrated normamps=150
+New Linecode.emergency like=unrated emergamps=170
+New Linecode.both like=unrated normamps=160 emergamps=240
+New Linecode.default_written like=unrated normamps=400
+New Linecode.replaced like=unrated normamps=140
+New Linecode.zero_override like=unrated normamps=130
+
+New WireData.phase rac=0.21 gmrac=6 radius=8 runits=km gmrunits=mm radunits=mm normamps=210
+New LineGeometry.span nconds=4 nphases=4 reduce=no
+~ cond=1 wire=phase x=0 h=8 units=m
+~ cond=2 wire=phase x=0.5 h=8 units=m
+~ cond=3 wire=phase x=1 h=8 units=m
+~ cond=4 wire=phase x=1.5 h=8 units=m
+
+! Ratings stated on the line.
+New Line.line_normal bus1=src.1.2.3.4 bus2=b1.1.2.3.4 linecode=unrated length=0.1 units=km normamps=250
+New Line.line_emergency bus1=src.1.2.3.4 bus2=b2.1.2.3.4 linecode=unrated length=0.1 units=km emergamps=333
+New Line.line_both bus1=src.1.2.3.4 bus2=b3.1.2.3.4 linecode=unrated length=0.1 units=km normamps=250 emergamps=333
+New Line.line_default_written bus1=src.1.2.3.4 bus2=b4.1.2.3.4 linecode=unrated length=0.1 units=km normamps=400
+New Line.line_zero bus1=src.1.2.3.4 bus2=b5.1.2.3.4 linecode=unrated length=0.1 units=km normamps=0
+New Line.neither bus1=src.1.2.3.4 bus2=b6.1.2.3.4 linecode=unrated length=0.1 units=km
+
+! Ratings taken from the linecode, at three length units.
+New Line.code_normal_km bus1=src.1.2.3.4 bus2=b7.1.2.3.4 linecode=normal length=0.1 units=km
+New Line.code_normal_ft bus1=src.1.2.3.4 bus2=b8.1.2.3.4 linecode=normal length=328 units=ft
+New Line.code_normal_m bus1=src.1.2.3.4 bus2=b9.1.2.3.4 linecode=normal length=100 units=m
+New Line.code_emergency bus1=src.1.2.3.4 bus2=b10.1.2.3.4 linecode=emergency length=0.1 units=km
+New Line.code_both bus1=src.1.2.3.4 bus2=b11.1.2.3.4 linecode=both length=0.1 units=km
+New Line.code_default_written bus1=src.1.2.3.4 bus2=b12.1.2.3.4 linecode=default_written length=0.1 units=km
+
+! Both. The last assignment sets the rating.
+New Line.line_over_code bus1=src.1.2.3.4 bus2=b13.1.2.3.4 linecode=both length=0.1 units=km normamps=99
+New Line.code_over_line bus1=src.1.2.3.4 bus2=b14.1.2.3.4 normamps=99 linecode=both length=0.1 units=km
+New Line.default_over_line bus1=src.1.2.3.4 bus2=b15.1.2.3.4 normamps=99 linecode=unrated length=0.1 units=km
+New Line.only_user_overrides bus1=src.1.2.3.4 bus2=b16.1.2.3.4 linecode=replaced length=0.1 units=km normamps=88
+New Line.zero_over_code bus1=src.1.2.3.4 bus2=b17.1.2.3.4 linecode=zero_override length=0.1 units=km normamps=0
+New Line.beside_zero bus1=src.1.2.3.4 bus2=b18.1.2.3.4 linecode=zero_override length=0.1 units=km
+
+! No linecode.
+New Line.from_geometry bus1=src.1.2.3.4 bus2=b19.1.2.3.4 geometry=span length=0.1 units=km
+New Line.closed_switch bus1=src.1.2.3.4 bus2=b20.1.2.3.4 phases=4 switch=yes normamps=66 emergamps=77
+New Line.edited bus1=src.1.2.3.4 bus2=b21.1.2.3.4 linecode=normal length=0.1 units=km
+Edit Line.edited normamps=77
+
+New Load.l1 bus1=b1.1.2.3.4 phases=3 kv=0.4 kw=6 kvar=2
+New Load.l2 bus1=b13.1.2.3.4 phases=3 kv=0.4 kw=6 kvar=2
+Set VoltageBases=[0.4]
+CalcVoltageBases
+Solve

@@ -1,0 +1,1 @@
+- A test now lists every `get(x, field, default)` read of an electrical field in the package code and compares it with the reviewed list in `test/electrical_defaults.toml`, so that a new silent default fails the suite. No default changes.

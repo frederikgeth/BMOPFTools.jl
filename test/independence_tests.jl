@@ -66,8 +66,10 @@ include(joinpath(@__DIR__, "roundtrip_helpers.jl"))
         power = "E.SOL.DEVICE_POWER_RESIDUAL"
         # A missing load is missing evidence: the nodal balance leaves its
         # terminals unassessed and the aggregate balance is not assessed,
-        # rather than read with the load as zero.
-        @test inject(r -> delete!(r["load"], "ld")) == Set(["W.SOL.INCOMPLETE_RESULT"])
+        # rather than read with the load as zero. The second code names the
+        # nodal-balance rows left unassessed.
+        @test inject(r -> delete!(r["load"], "ld")) ==
+              Set(["W.SOL.INCOMPLETE_RESULT", "W.SOL.CHECK_UNASSESSED"])
         @test inject(r -> (r["load"]["ld"]["1"]["pd"] += 1000; r["load"]["ld"]["2"]["pd"] -= 1000)) ==
               Set(["E.SOL.LOAD_RESIDUAL", power])
         @test inject(r -> (r["bus"]["b"]["1"]["vr"] *= 1.02)) ==
@@ -75,8 +77,9 @@ include(joinpath(@__DIR__, "roundtrip_helpers.jl"))
         @test inject(r -> (r["losses"]["p_loss"] += 500)) == Set(["E.SOL.POWER_BALANCE"])
 
         # Faults in quantities the checker once took on trust. A line current
-        # is read only by the line check; a voltage by all three; a load
-        # current by the nodal balance and the device power.
+        # is read by the line check, and its magnitude by the throughput row of
+        # the device power, which a changed sign leaves alone; a voltage by all
+        # three; a load current by the nodal balance and the device power.
         @test inject(r -> scale!(r["line"]["l"]["1"], ("cr_fr", "ci_fr", "cr_to", "ci_to"), -1)) ==
               Set([branch])
         @test inject(r -> ((b = r["bus"]["b"]); (b["1"], b["2"]) = (b["2"], b["1"]))) ==
@@ -85,7 +88,7 @@ include(joinpath(@__DIR__, "roundtrip_helpers.jl"))
               Set([kcl, branch, power])
         @test inject(r -> scale!(r["load"]["ld"]["1"], ("crd", "cid"), 1.1)) == Set([kcl, power])
         @test inject(r -> scale!(r["line"]["l"]["1"], ("cr_fr", "ci_fr", "cm_fr"), 1.1)) ==
-              Set([branch])
+              Set([branch, power])
     end
 end
 

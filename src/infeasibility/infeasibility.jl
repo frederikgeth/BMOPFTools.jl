@@ -28,10 +28,12 @@ function _phase_vbounds(bus, v_nom; earth=Set{String}())
         v_min = fill(v_nom * 0.85, length(phase_ts))
         v_max = fill(v_nom * 1.10, length(phase_ts))
     end
-    lb_of(k) = v_min === nothing ? nothing :
-               (v_min isa AbstractVector ? get(v_min, k, nothing) : v_min)
-    ub_of(k) = v_max === nothing ? nothing :
-               (v_max isa AbstractVector ? get(v_max, k, nothing) : v_max)
+    function limit(field, v, k)
+        x = v isa AbstractVector ? get(v, k, nothing) : v
+        _is_unlimited_entry(field, x) ? nothing : x
+    end
+    lb_of(k) = limit("v_min", v_min, k)
+    ub_of(k) = limit("v_max", v_max, k)
     return phase_ts, lb_of, ub_of
 end
 

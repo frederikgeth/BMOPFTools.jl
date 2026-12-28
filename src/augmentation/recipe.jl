@@ -1,3 +1,6 @@
+# Manifest rule of voltage bounds that no standard states.
+const _PLANNING_PRACTICE_RULE = "planning_practice"
+
 """
     AugmentationRecipe
 
@@ -20,10 +23,11 @@ are used; when those are `nothing`, the bus's `v_nom` from voltage-level
 analysis is used as a last resort.
 
 The declared voltage is expressed **per conductor** (phase-to-ground ≈
-phase-to-neutral), the same basis as `v_nom`.  Phase-to-neutral bounds use it
-directly; phase-pair bounds use declared nominal angles, or the supported
-three-phase (√3) / center-tapped split-phase (2) arrangement. Ambiguous pairs
-are skipped with a manifest entry.  Set the fallbacks to the per-conductor declared voltage for
+phase-to-neutral), the same basis as `v_nom`.  Each bound entry uses the multiple
+of it that its own conductor or pair has in the supply connection: 1 to the
+neutral (√3 on a verified high leg), √3 or 2 between two phases, or the rating
+of a winding across them. Where the case does not determine it, no bound is
+written, and the manifest and `W.PROV.VOLTAGE_BOUND_UNDETERMINED` say why.  Set the fallbacks to the per-conductor declared voltage for
 the deployment region, e.g. `v_declared_lv = 230.0` for Europe/Australia
 (230 V L-N → 400 V L-L); for an 11 kV (L-L) MV system use
 `v_declared_mv = 11000 / √3 ≈ 6350.0`.
@@ -52,16 +56,19 @@ Base.@kwdef struct AugmentationRecipe
 
     # ── Phase-to-neutral bounds (four-wire buses with neutral) ────────────────
     # Applied as fractions of the declared phase-to-neutral voltage.
-    # EN 50160:2010 §3.5/§3.6: 95-%-of-week criterion, ±10 % for LV and MV.
-    # MV operational planning practice often uses ±6 % to budget for downstream
-    # voltage drop to LV customers.
+    # LV: EN 50160:2010, 4.2.2 (±10 %, 95-%-of-week criterion).
+    # MV: planning practice, not a standard's limit. Planners often hold ±6 % to
+    # budget for the voltage drop to LV customers; EN 50160 itself allows ±10 %
+    # at MV (`voltage_limit_recipe("EN50160")` applies that). HV buses with a
+    # neutral take the MV band.
     vpn_lv_pu :: Tuple{Float64,Float64} = (0.90, 1.10)   # EN 50160 LV
     vpn_mv_pu :: Tuple{Float64,Float64} = (0.94, 1.06)   # DSO planning MV ±6 %
 
     # ── Phase-to-phase bounds ─────────────────────────────────────────────────
-    # Pair nominals depend on the supported phasor arrangement (√3 or 2).
+    # Fractions of the nominal voltage between the two phases (`conductor_nominals.jl`).
     # For three-wire buses this is the only phase-voltage constraint available.
-    # HV (three-wire only in practice): ±5 % transmission planning band.
+    # HV (three-wire only in practice): ±5 % transmission planning band, likewise
+    # planning practice and not an EN 50160 value.
     vpp_lv_pu :: Tuple{Float64,Float64} = (0.90, 1.10)   # EN 50160 LV ±10 %
     vpp_mv_pu :: Tuple{Float64,Float64} = (0.94, 1.06)   # DSO planning MV ±6 %
     vpp_hv_pu :: Tuple{Float64,Float64} = (0.95, 1.05)   # transmission ±5 %
@@ -74,8 +81,13 @@ Base.@kwdef struct AugmentationRecipe
 
     # ── Rule named in the manifest for the vpn/vpp bounds, per level ─────────
     # `voltage_limit_recipe` sets it to the preset the bounds come from.
-    lv_limit_rule :: String = "EN50160:2010§3.5"
-    mv_limit_rule :: String = "EN50160:2010§3.5"
+    # The LV clause number is the one EN 50160:2010/A1:2015, Annex ZA, refers to.
+    # `mv_limit_rule` names the source of `vpn_mv_pu` and `vpp_mv_pu`, and
+    # `hv_limit_rule` that of `vpp_hv_pu`. Bounds whose rule is "planning_practice"
+    # are recorded with confidence `:heuristic`, all others with `:standard`.
+    lv_limit_rule :: String = "EN50160:2010§4.2.2"
+    mv_limit_rule :: String = _PLANNING_PRACTICE_RULE
+    hv_limit_rule :: String = _PLANNING_PRACTICE_RULE
 
     # ── Intra-bus angle-difference window ─────────────────────────────────────
     # Symmetric window (radians) injected as va_diff_min = −window, va_diff_max =
@@ -97,7 +109,7 @@ Base.@kwdef struct AugmentationRecipe
     # ── Thermal limits ───────────────────────────────────────────────────────
     conductor_type :: Symbol = :underground   # :underground | :overhead
 
-    # Minimum provenance confidence required before inferring i_max from R₁₁.
+    # Minimum provenance confidence required before inferring i_max from a resistance.
     # :high   — only distinct matrices (an impedance-structure gate, not ampacity confidence)
     # :medium — distinct OR near-balanced (default)
     # :low    — any linecode including sequence-derived
@@ -123,7 +135,7 @@ Base.@kwdef struct AugmentationRecipe
 
     # ── IBR dispatch defaults ────────────────────────────────────────────
     # Default reactive-capability power factor for IBRs that have no
-    # power_factor control profile.  EN 50549-1:2019: cos φ ≥ 0.90 for LV DERs.
+    # power_factor or volt_var control profile.  EN 50549-1:2019: cos φ ≥ 0.90 for LV DERs.
     ibr_default_pf :: Float64 = 0.90
 
     # ── DC network defaults ──────────────────────────────────────────────────

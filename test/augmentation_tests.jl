@@ -40,9 +40,9 @@ function _mv_lv_net()
          "terminal_map":["a","b","c"],
          "v_magnitude":[6350.0,6350.0,6350.0],
          "v_angle":[0.0,-2.0944,2.0944]}},
-     "transformer":{"single_phase":{"tx":{"bus_from":"mv_src","bus_to":"lv_bus",
+     "transformer":{"delta_wye":{"tx":{"bus_from":"mv_src","bus_to":"lv_bus",
          "terminal_map_from":["a","b","c"],
-         "terminal_map_to":["1","2","3"],
+         "terminal_map_to":["1","2","3","n"],
          "s_rating":100000.0,
          "v_nom_from":11000.0,"v_nom_to":400.0,
          "r_series_from":1.0,"r_series_to":0.01,
@@ -113,6 +113,48 @@ end
     @test "vpn_min"  in fields_written
     @test "vpp_min"  in fields_written
     @test "vuf_max" in fields_written
+    # EN 50160:2010 states the LV supply voltage variations in clause 4.2.2
+    # (4.2.2.1 and 4.2.2.2 in the references of EN 50160:2010/A1:2015, Annex ZA).
+    @test all(e -> e.rule == "EN50160:2010§4.2.2",
+              [e for e in mf.entries if e.component_id == "b1" &&
+                                        e.field in ("vpn_min", "vpn_max", "vpp_min", "vpp_max")])
+end
+
+# Only the LV default is taken from EN 50160, which allows ±10 % at MV. The ±6 % (MV)
+# and ±5 % (HV) defaults are planning practice and must not cite the standard.
+@testset "T1: Voltage bounds — rule and confidence per level" begin
+    # Source and load bus at one level; `v` is the phase-to-neutral voltage.
+    function bound_sources(v; recipe = BMOPFTools.default_recipe())
+        terminals = ["a", "b", "c", "n"]
+        bus() = Dict{String,Any}("terminal_names" => terminals,
+                                 "perfectly_grounded_terminals" => ["n"])
+        net = Dict{String,Any}("bus" => Dict{String,Any}("src" => bus(), "b" => bus()),
+            "voltage_source" => Dict{String,Any}("s" => Dict{String,Any}("bus" => "src",
+                "terminal_map" => terminals, "v_magnitude" => [v, v, v, 0.0],
+                "v_angle" => [0.0, -2π / 3, 2π / 3, 0.0])),
+            "line" => Dict{String,Any}("l" => Dict{String,Any}("bus_from" => "src", "bus_to" => "b",
+                "terminal_map_from" => terminals, "terminal_map_to" => terminals,
+                "linecode" => "lc", "length" => 1.0)),
+            "linecode" => Dict{String,Any}("lc" => Dict{String,Any}(
+                "R_series_$(i)_$(j)" => i == j ? 1e-4 : 0.0 for i in 1:4, j in 1:4)))
+        _, mf = augment_case(net; recipe)
+        Dict(e.field => (e.rule, e.confidence) for e in mf.entries if e.component_id == "b")
+    end
+    limits = ("vpn_min", "vpn_max", "vpp_min", "vpp_max")
+    standard = ("EN50160:2010§4.2.2", :standard)
+    planning = ("planning_practice", :heuristic)
+    for (v, expected) in ((230.0, standard), (6350.0, planning), (38_105.0, planning))
+        found = bound_sources(v)
+        @test all(field -> found[field] == expected, limits)
+    end
+
+    # A preset is the source of the bounds it states, and of no others: the
+    # EN 50160 preset has no HV band, so the ±5 % on an HV bus stays planning practice.
+    preset = voltage_limit_recipe("EN50160")
+    mv = bound_sources(6350.0; recipe = preset)
+    @test all(field -> mv[field] == ("grid_code:EN50160", :standard), limits)
+    hv = bound_sources(38_105.0; recipe = preset)
+    @test hv["vpp_min"] == hv["vpp_max"] == planning
 end
 
 @testset "T1: Voltage bounds — physically bracket actual voltages" begin
@@ -205,7 +247,8 @@ end
 @testset "T2: Thermal — 50 mm² distinct linecode (R₁₁ = 0.396 mΩ/m)" begin
     # Use a "distinct" linecode (non-uniform off-diagonals from a geometry-derived
     # matrix) so provenance_analysis gives verdict = "distinct" → confidence :high.
-    # R₁₁ = 0.000396 Ω/m = 0.396 mΩ/m matches 50 mm² underground → 170 A.
+    # R₁₁ = 0.396 mΩ/m less the earth return (mutuals 0.047 to 0.052 mΩ/m, 50 Hz
+    # term 0.049) is 0.346 mΩ/m, which matches 50 mm² copper → 170 A.
     net = parse_bmopf("""
     {"bus":{
         "src":{"terminal_names":["1","2","3","n"],"perfectly_grounded_terminals":["n"]},
@@ -341,11 +384,12 @@ end
 
     # Regression: a per-call config override of [thermal].tolerance must be
     # honored (the tolerance used to be baked into a module-load constant).
-    # R₁₁ = 0.45 mΩ/m sits ~14 % from the nearest table row (0.396): it
-    # matches under the default 15 % tolerance but not under a 1 % override.
+    # R₁₁ = 0.43 mΩ/m less the mutual 0.132 mΩ/m is 0.298 mΩ/m, 11 % from the
+    # nearest table row (0.268): it matches under the default 15 % tolerance
+    # but not under a 1 % override.
     net_off = deepcopy(net)
     for k in ("R_series_1_1", "R_series_2_2", "R_series_3_3")
-        net_off["linecode"]["lc_seq"][k] = 0.00045
+        net_off["linecode"]["lc_seq"][k] = 0.00043
     end
     recipe_low = AugmentationRecipe(apply_thermal=true, thermal_min_confidence=:low)
     netd′, _ = augment_case(net_off; recipe=recipe_low)
@@ -639,6 +683,133 @@ end
     @test snap(6600.0) ≈ 11000.0 / sqrt(3)
     # Empty level list / "none" preset is a no-op.
     @test BMOPFTools._snap_voltage(240.0, Float64[], 0.10) == 240.0
+end
+
+@testset "T0: Voltage snap — neighboring medium-voltage levels" begin
+    lv = BMOPFTools._resolve_snap_levels(Dict("preset" => "IEC_50Hz", "levels" => Float64[]))
+    # Line-to-line kV in and out; a value that is not snapped comes back unchanged.
+    kv(x) = BMOPFTools._snap_voltage(x * 1e3 / sqrt(3), lv, 0.10) * sqrt(3) / 1e3
+    # Every level the 50 Hz preset is meant to hold stays where it is.
+    for level in (3, 3.3, 6, 6.6, 10, 11, 20, 22, 30, 33, 35, 66, 132, 220, 275, 400)
+        @test kv(level) ≈ level rtol=RTOL_IDENTITY
+    end
+    # Halfway between two neighbors nothing is clear; a fifth of the way it is,
+    # because the other of two levels 10 % apart is then more than 7 % away.
+    for (lo, hi) in ((3, 3.3), (6, 6.6), (10, 11), (20, 22), (30, 33))
+        @test kv((lo + hi) / 2) ≈ (lo + hi) / 2 rtol=RTOL_IDENTITY
+        @test kv(lo + (hi - lo) / 5) ≈ lo rtol=RTOL_IDENTITY
+        @test kv(hi - (hi - lo) / 5) ≈ hi rtol=RTOL_IDENTITY
+    end
+    # The no-load secondary voltages of transformers, 5 % above 3 to 30 kV.
+    for v in (3.15, 6.3, 10.5, 21, 31.5)
+        @test kv(v) ≈ v rtol=RTOL_IDENTITY
+    end
+    # Only one level within 10 %: the distance to it does not matter.
+    @test kv(11.55) ≈ 11 rtol=RTOL_IDENTITY
+    @test kv(9.5) ≈ 10 rtol=RTOL_IDENTITY
+    # No level within 10 %.
+    @test kv(15) ≈ 15 rtol=RTOL_IDENTITY
+    @test kv(110) ≈ 110 rtol=RTOL_IDENTITY
+end
+
+@testset "T0: Voltage snap — when a second level is plausible" begin
+    # Nominal voltages of `kvs` (line-to-line) for v (line-to-line), nearest first.
+    function cand(v, kvs; tol=0.10)
+        BMOPFTools._snap_candidates(v / sqrt(3), collect(Float64, kvs) ./ sqrt(3), tol) .* sqrt(3)
+    end
+    same(a, b) = length(a) == length(b) && all(isapprox.(a, b; rtol=RTOL_IDENTITY))
+    iec = BMOPFTools._resolve_snap_levels(Dict("preset" => "IEC_50Hz")) .* (sqrt(3) / 1e3)
+    ansi = BMOPFTools._resolve_snap_levels(Dict("preset" => "ANSI_60Hz")) .* (sqrt(3) / 1e3)
+
+    # A source at up to ±6 % of its nominal voltage never moves a network to the
+    # neighboring level: the result is its own level, or two candidates.
+    for (level, other) in ((3, 3.3), (6, 6.6), (10, 11), (20, 22), (30, 33), (33, 35)), pu in 0.94:0.005:1.06
+        for (own, wrong) in ((level, other), (other, level))
+            c = cand(own * pu, iec)
+            @test !(length(c) == 1 && isapprox(only(c), wrong; rtol=RTOL_IDENTITY))
+        end
+    end
+    @test same(cand(33 * 1.05, iec), [35, 33])
+    @test same(cand(33.0, iec), [33]) && same(cand(35.0, iec), [35])
+
+    # A second level 7 % away is plausible, one further is not. 107 is 7 % above
+    # 100 and 2 % from 107/1.02; the third argument moves it across the limit.
+    @test length(cand(106.9, (100, 106.9 / 1.02))) == 2
+    @test same(cand(107.1, (100, 107.1 / 1.02)), [107.1 / 1.02])
+    # Beyond 7 % both must be within the tolerance and the nearest twice as near.
+    # 1.04 of the nearest: the other at 1.0799 is too near, at 1.0801 it is clear.
+    @test length(cand(100.0, (100 / 1.04, 100 / 1.0799))) == 2
+    @test same(cand(100.0, (100 / 1.04, 100 / 1.0801)), [100 / 1.04])
+    # The 7 % does not shrink with the tolerance: 10.5 kV is 4.5 % from 11 kV and
+    # 5 % from 10 kV, so a tolerance of 4.8 % holds only the first.
+    @test same(cand(10.5, iec; tol=0.048), [11, 10])
+    @test isempty(cand(10.5, iec; tol=0.04))
+
+    # 12.47 and 13.2 kV are 5.8 % apart: 12.8 kV is ambiguous, the names are not,
+    # although 12.47 kV/√3 = 7199.6 V and the level is 7200 V.
+    @test length(cand(12.8, ansi)) == 2
+    for name in (12.47, 13.2)
+        @test only(cand(name, ansi)) ≈ name rtol=BMOPFTools._SNAP_AT_LEVEL
+    end
+    # With 13.8 kV added, 13.2 kV at 1.03 pu is not moved to it.
+    @test length(cand(13.2 * 1.03, [ansi; 13.8])) == 2
+
+    # A second value of a level does not make it ambiguous; the nearest is used.
+    snap(v, preset, custom) = BMOPFTools._snap_voltage(v,
+        BMOPFTools._resolve_snap_levels(Dict("preset" => preset, "levels" => custom)), 0.10)
+    @test round(Int, snap(11_200 / sqrt(3), "IEC_50Hz", [6350.85])) == 6351   # 11 kV/√3
+    @test snap(416 / sqrt(3), "IEC_50Hz", [230.94]) == 230.94
+    @test snap(225.0, "IEC_50Hz", [230.94]) == 230.0
+    # Custom levels alone, and a real neighbor among them.
+    @test snap(240.0, "none", [231.0]) == 231.0
+    @test snap(240.0, "none", [231.0, 250.0]) == 240.0
+end
+
+@testset "T0: Voltage snap — a 10 kV and a 10.5 kV network" begin
+    function augmented(v_ll)
+        net = _lv240_net()
+        net["voltage_source"]["vs"]["v_magnitude"] = fill(v_ll / sqrt(3), 3)
+        cfg = BMOPFTools.load_config()
+        cfg["augment"]["voltage_snap"]["enabled"] = true
+        augment_case(net; config=cfg)
+    end
+    ambiguous(mf) = [f for f in mf.edit_findings if f.code == "I.PROV.VOLTAGE_SNAP_AMBIGUOUS"]
+    bounds(net′) = Dict(k => net′["bus"]["b1"][k] for k in ("v_min", "v_max", "vpn_min", "vpn_max", "vpp_min", "vpp_max")
+                        if haskey(net′["bus"]["b1"], k))
+
+    # 10 kV is a level, so snapping changes nothing: the bounds are those of the
+    # same case without it.
+    net′, mf = augmented(10_000.0)
+    plain = _lv240_net(); plain["voltage_source"]["vs"]["v_magnitude"] = fill(10_000 / sqrt(3), 3)
+    expected = bounds(first(augment_case(plain)))
+    @test !isempty(expected) && isempty(ambiguous(mf))
+    @test keys(bounds(net′)) == keys(expected)
+    @test all(isapprox(bounds(net′)[k], expected[k]; rtol=RTOL_IDENTITY) for k in keys(expected))
+    @test all(<(10_000 / sqrt(3)), net′["bus"]["b1"]["v_min"])
+
+    # 10.5 kV is not snapped, and the manifest says which buses and why.
+    net′, mf = augmented(10_500.0)
+    @test !any(haskey(b, "v_declared") for b in values(net′["bus"]))
+    f = only(ambiguous(mf))
+    @test f.severity == INFO && f.detail["buses"] == ["b1", "src"]
+    @test f.detail["v_nom"] ≈ fill(10_500 / sqrt(3), 2) rtol=RTOL_IDENTITY
+    @test f.detail["levels"] ≈ [10_000, 11_000] ./ sqrt(3) rtol=RTOL_IDENTITY
+    # It survives JSON.
+    d = only(filter(x -> x["code"] == "I.PROV.VOLTAGE_SNAP_AMBIGUOUS", manifest_to_dict(mf)["edit_findings"]))
+    d = BMOPFTools.JSON3.read(BMOPFTools.JSON3.write(d))
+    @test collect(d.detail.buses) == ["b1", "src"] && d.severity == "INFO"
+    # Two pairs of levels in one case give two Findings, each with its own bus.
+    nominal = Dict("a" => 10_500 / sqrt(3), "b" => 34_650 / sqrt(3), "c" => 230.0)
+    net = Dict{String,Any}("bus" => Dict{String,Any}(k => Dict{String,Any}() for k in keys(nominal)))
+    found = Finding[]
+    BMOPFTools._apply_voltage_snap!(net, BMOPFTools.TransformEntry[],
+        Dict("enabled" => true, "preset" => "IEC_50Hz"), nominal; findings=found)
+    @test [f.detail["buses"] for f in found] == [["a"], ["b"]]
+    @test found[2].detail["levels"] ≈ [33_000, 35_000] ./ sqrt(3) rtol=RTOL_IDENTITY
+    @test all(isempty, values(net["bus"]))
+    # Off by default: no Finding.
+    plain["voltage_source"]["vs"]["v_magnitude"] = fill(10_500 / sqrt(3), 3)
+    @test isempty(ambiguous(last(augment_case(plain))))
 end
 
 @testset "T0: Voltage snap — writes v_declared and shifts bounds to 230" begin

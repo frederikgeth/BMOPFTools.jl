@@ -1,0 +1,25 @@
+! Synthetic four-wire feeder with two-phase delta (open-delta) loads.
+! No external case data. See README.md.
+!
+! A two-phase delta load has three conductors and two coils: between the first
+! and second and between the second and third.
+! test/open_delta_load_opendss_tests.jl replaces `model=1` with each load model
+! in turn, and `pu=0.97` with a source voltage above nominal.
+! Vminpu/Vmaxpu are set wide so that OpenDSS stays on the load's own law.
+Clear
+Set DefaultBaseFrequency=50
+New Circuit.open_delta basekv=0.4 pu=0.97 phases=3 bus1=src model=ideal
+New Linecode.lc nphases=4 units=km
+~ rmatrix=[0.30 |0.05 0.30 |0.05 0.05 0.30 |0.05 0.05 0.05 0.30]
+~ xmatrix=[0.25 |0.10 0.25 |0.10 0.10 0.25 |0.10 0.10 0.10 0.25]
+~ cmatrix=[0 |0 0 |0 0 0 |0 0 0 0]
+New Line.l bus1=src.1.2.3.0 bus2=lb.1.2.3.4 phases=4 linecode=lc length=0.1 units=km
+! Coils ab and bc.
+New Load.abc bus1=lb.1.2.3 phases=2 conn=delta kv=0.4 kw=14 kvar=6 model=1 Vminpu=0.1 Vmaxpu=2
+! Coils ca and ab, reactive power given by a power factor.
+New Load.cab bus1=lb.3.1.2 phases=2 conn=delta kv=0.4 kw=5 pf=0.8 model=1 Vminpu=0.1 Vmaxpu=2
+! Two nodes only: OpenDSS connects the third conductor to node 0, so the second
+! coil is from phase b to ground.
+New Load.ab0 bus1=lb.1.2 phases=2 conn=delta kv=0.4 kw=2 kvar=1 model=1 Vminpu=0.1 Vmaxpu=2
+Set Tolerance=1e-10
+Solve

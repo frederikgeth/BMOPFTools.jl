@@ -132,6 +132,18 @@ _hl_close(v, ref) = all(isapprox(v[t], ref[t]; atol=ORACLE_PF_ATOL_V, rtol=ORACL
             @test all(b -> b["status"] == "verified" && b["high_leg"] == ["c"] &&
                            b["lighting_unit"] == "lighting", banks)
             @test vl["mixed_phase_to_neutral_buses"] == ["svc"]
+            # The voltages of the OpenDSS solution are within the bounds that
+            # `augment_case` writes, and within the ratio tolerance of the nominals
+            # they are fractions of (issue #960).
+            recipe = AugmentationRecipe()
+            bus = first(augment_case(net; recipe))["bus"]["svc"]
+            neutral = [abs(ref[t]) for t in ("a", "b", "c")]
+            pairs = [abs(ref[t] - ref[u]) for (t, u) in (("a", "b"), ("a", "c"), ("b", "c"))]
+            for (family, volts, upper) in (("vpn", neutral, last(recipe.vpn_lv_pu)), ("vpp", pairs, last(recipe.vpp_lv_pu)))
+                lo, hi = bus[family * "_min"], bus[family * "_max"]
+                @test all(lo .< volts .< hi)
+                @test all(isapprox.(volts, hi ./ upper; rtol=HIGH_LEG_RATIO_RTOL))
+            end
             # The same deck through from_dss gives the same solution.
             path = tempname() * ".dss"
             write(path, _hl_deck(; c...) * "Solve\n")

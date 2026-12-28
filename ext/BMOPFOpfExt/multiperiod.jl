@@ -121,6 +121,9 @@ function _solve_multiperiod(nets::Vector, t_index;
     default_objective && foreach(c -> c.extension_state[_OBJECTIVE_KIND_KEY] =
                                  :generation_cost, ctxs)
 
+    # Before the solve: a case that cannot be hashed must not cost a solution.
+    period_case_sha256 = [BMOPFTools.case_sha256(n) for n in nets]
+
     BMOPFTools.optimize_opf!(ctxs...)
 
     # One profile and one read of the primal values of the joint model, shared
@@ -132,9 +135,10 @@ function _solve_multiperiod(nets::Vector, t_index;
     # once. A weakly active limit in any period flags every period's prices:
     # the periods are coupled, so any period's sensitivity can depend on it.
     weak = want_prices && _has_duals(model) ? _price_weak_activity(model) : nothing
+    optimality = _SharedOptimalitySystem(ctxs)
     periods = [_extract_result(c; opt_profile=profile, reader,
                                marginal_prices=want_prices, weak_activity=weak,
-                               duals)
+                               optimality, duals)
                for c in ctxs]
     solved = JuMP.has_values(model)
     # Energy values are multipliers of a local optimum, as prices are: read
@@ -154,7 +158,7 @@ function _solve_multiperiod(nets::Vector, t_index;
         problem=:multiperiod_opf, per_unit=_is_per_unit_solve(per_unit, scaling_policy),
         solver_options, droop_encoding,
         objective=default_objective ? "duration_weighted_generation_cost" : "custom")
-    provenance["period_case_sha256"] = [BMOPFTools.case_sha256(n) for n in nets]
+    provenance["period_case_sha256"] = period_case_sha256
 
     # The bound reads every variable, row and the objective of the model, so
     # through any one period's context it bounds the joint problem: the total
@@ -220,16 +224,27 @@ function _ibr_total_active_power(ctx, ibr::String)
     return sum(BMOPFTools.opf_object(ctx, key) for key in keys)
 end
 
-# A bound on the IBR's power magnitude in watts, for the split charge and
-# discharge powers: the sum of its apparent-power ratings, else of its largest
-# active-power limits; `nothing` when the case declares neither.
-function _ibr_power_bound_w(ibr::Dict)
-    smax = get(ibr, "s_max", nothing)
-    smax isa AbstractVector && !isempty(smax) && return sum(Float64, smax)
-    smax isa Real && return Float64(smax)
-    pmin = get(ibr, "p_min", nothing); pmax = get(ibr, "p_max", nothing)
-    (pmin isa AbstractVector && pmax isa AbstractVector) || return nothing
-    return sum(max(abs(Float64(a)), abs(Float64(b))) for (a, b) in zip(pmin, pmax))
+# A bound on the IBR's power magnitude in watts that holds in every period, for
+# the split charge and discharge powers: the sum of its apparent-power ratings,
+# else of its largest active-power limits; `nothing` when some period has neither.
+# A set with an infinite entry (a coil without a limit) bounds nothing and is
+# passed over, and ratings far above the active-power limits of every period give
+# way to those (`_power_row_scale`). `ibrs` holds the device in each period: a
+# time series can change its limits.
+function _ibr_power_bound_w(ibrs)
+    function rating(ibr)
+        smax = get(ibr, "s_max", nothing)
+        smax isa AbstractVector && !isempty(smax) ? sum(Float64, smax) : Inf
+    end
+    function box(ibr)
+        pmin = get(ibr, "p_min", nothing); pmax = get(ibr, "p_max", nothing)
+        (pmin isa AbstractVector && pmax isa AbstractVector) || return Inf
+        sum(max(abs(Float64(a)), abs(Float64(b))) for (a, b) in zip(pmin, pmax); init=0.0)
+    end
+    largest_box = maximum(box, ibrs)
+    bound = maximum(ibr -> isfinite(rating(ibr)) ? rating(ibr) : box(ibr), ibrs)
+    0 < largest_box && bound > _RATING_SCALE_RATIO * largest_box && return largest_box
+    return isfinite(bound) ? bound : nothing
 end
 
 function _add_multiperiod_storage!(model, ctxs, nets, dur, s::BMOPFTools.MultiperiodStorage)
@@ -246,8 +261,10 @@ function _add_multiperiod_storage!(model, ctxs, nets, dur, s::BMOPFTools.Multipe
     # sit near 1e-3 model units, where Ipopt's absolute bound relaxation and
     # feasibility tolerance are a visible fraction of the capacity.
     eu = s.energy_capacity_wh
-    bound_w = _ibr_power_bound_w(nets[1]["ibr"][id])
-    pw = something(bound_w, pb[1])
+    bound_w = _ibr_power_bound_w([n["ibr"][id] for n in nets])
+    # A bound can be a very large number that stands for "no limit": it stays
+    # the bound, but does not scale the rows (`_UNBOXED_RATING_CAP_VA`).
+    pw = bound_w === nothing ? pb[1] : min(bound_w, _UNBOXED_RATING_CAP_VA)
 
     e = JuMP.@variable(model, [1:T+1], base_name = "mp_energy_$(id)",
                        lower_bound = s.min_energy_wh / eu, upper_bound = 1.0)
@@ -263,7 +280,7 @@ function _add_multiperiod_storage!(model, ctxs, nets, dur, s::BMOPFTools.Multipe
                 e[k+1] == e[k] - dur[k] * (pb[k] / eu) * P[k])
         end
     else
-        ub = bound_w === nothing ? nothing : 1.0
+        ub = bound_w === nothing ? nothing : pw == bound_w ? 1.0 : bound_w / pw
         pch = JuMP.@variable(model, [1:T], base_name = "mp_charge_$(id)", lower_bound = 0)
         pdis = JuMP.@variable(model, [1:T], base_name = "mp_discharge_$(id)", lower_bound = 0)
         ηc, ηd = s.charge_efficiency, s.discharge_efficiency
@@ -423,19 +440,23 @@ function _check_multiperiod_ramps(ramps, nets)
 end
 
 # A power scale for a device's ramp rows (W): its apparent-power rating or its
-# largest active-power limit, else 1 kW. Only the conditioning of the rows
-# depends on it.
+# largest active-power limit, else 1 kW. The rows are exact to about 1e-8 of it,
+# so it must be finite (an infinite entry would turn them into 0 == p and
+# 0 <= 0), and a rating far above the active-power limits is left out, as in
+# `_power_row_scale`.
 function _device_power_scale_w(dev::Dict)
     smax = get(dev, "s_max", nothing)
-    smax isa AbstractVector && !isempty(smax) && return sum(abs, Float64.(smax))
+    rating = smax isa AbstractVector && all(isfinite, smax) ? sum(abs, Float64.(smax); init=0.0) : 0.0
     lims = Float64[]
     for key in ("p_max", "p_min")
         v = get(dev, key, nothing)
         v isa AbstractVector && append!(lims, abs.(Float64.(v)))
         v isa Real && push!(lims, abs(Float64(v)))
     end
+    filter!(isfinite, lims)
     s = isempty(lims) ? 0.0 : sum(lims) / (length(lims) > 1 ? 2 : 1)
-    return s > 0 ? s : 1e3
+    s > 0 && return 0 < rating <= _RATING_SCALE_RATIO * s ? rating : s
+    return rating > 0 ? min(rating, _UNBOXED_RATING_CAP_VA) : 1e3
 end
 
 function _add_multiperiod_ramp!(model, ctxs, nets, dur, r::BMOPFTools.MultiperiodRamp)
@@ -444,7 +465,7 @@ function _add_multiperiod_ramp!(model, ctxs, nets, dur, r::BMOPFTools.Multiperio
     dev1 = nets[1][coll][r.device]
     bus = String(dev1["bus"])
     pb = [Float64(BMOPFTools.opf_coordinate_bases(c, bus).power) for c in ctxs]
-    ref = _device_power_scale_w(dev1)
+    ref = maximum(_device_power_scale_w(n[coll][r.device]) for n in nets)
     # One variable per period for the device's power in units of `ref` watts,
     # so the ramp rows are linear and O(1) whatever the network's power base.
     p = JuMP.@variable(model, [1:T], base_name = "mp_ramp_p_$(r.kind)_$(r.device)")

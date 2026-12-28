@@ -17,8 +17,8 @@
 # Output: one Markdown row per case, mode and repeat on stdout. Times are the
 # bound alone (`runtime["bound"]`, without the snapshot and the box), the
 # full-space stage, each sparse QR of the basis partition, the row selection
-# QR, and the snapshot and box; the gap is relative to the candidate's
-# objective; "refusal" is why the Lagrangian bound refused, if it did.
+# QR, and the snapshot and box; the gap is relative to the larger
+# magnitude of the candidate's objective and the bound; "refusal" is why the Lagrangian bound refused, if it did.
 
 using BMOPFTools, JuMP, Ipopt, Printf
 

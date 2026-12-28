@@ -17,7 +17,7 @@ you would otherwise have to discover by diffing data.
 [Rust project](https://github.com/eigenergy/powerio) for grid-data parsing and
 conversion. BMOPFTools uses its
 [Julia wrapper, PowerIO.jl](https://github.com/eigenergy/PowerIO.jl), which calls
-the native Rust library in-process, and requires **0.12.5 or later within the
+the native Rust library in-process, and requires **0.12.6 or later within the
 0.12 series**.
 PowerIO reads several distribution formats into a typed
 `PioModule{MulticonductorNetwork}`. BMOPFTools' tested import wrapper is
@@ -27,7 +27,7 @@ BMOPFTools' DSS-specific normalization and provenance audit automatically.
 
 | Source data | PowerIO format token | Coverage and limits |
 |---|---|---|
-| OpenDSS circuit files | `dss` | Static circuit equipment and electrical data; load shapes, solve commands, and monitors remain source instructions with diagnostics. Use `from_dss` for the BMOPFTools intake path below. |
+| OpenDSS circuit files | `dss` | Static circuit equipment and electrical data, and the load shapes that loads refer to (see the limits under [Load models](@ref dss-load-models)). Solve commands and monitors remain source instructions with diagnostics. Use `from_dss` for the BMOPFTools intake path below. |
 | PowerModelsDistribution ENGINEERING JSON | `pmd` | A multiconductor reader in PowerIO. BMOPFTools' `to_pmd` is an export API; the former `from_pmd` import API has been removed. |
 | BMOPF JSON | `bmopf-json` | PowerIO 0.12 writes one profile, the dsopt-schema 0.2.0 proposal. `from_dss` translates the names that differ from this package's draft dialect; a PowerIO release does not ratify a schema proposal. |
 | Distribution CIM RDF/XML (GridAPPS-D / CIMHub profile) | `cim-dist` | Per-phase connectivity, impedances, loads, shunts, switches, transformers, and sources. Transformer tanks, DER, controls, geometry, and other unmapped classes produce diagnostics; unresolved line impedances block conversion. The writer has no independent CIMHub or profile-schema validation yet. |
@@ -36,7 +36,7 @@ BMOPFTools' DSS-specific normalization and provenance audit automatically.
 For the exact reader profiles and current limits, see PowerIO's
 [distribution guide](https://eigenergy.github.io/powerio/guide/distribution.html),
 [SINCAL guide](https://eigenergy.github.io/powerio/guide/sincal.html), and
-[0.12.5 Julia release notes](https://github.com/eigenergy/PowerIO.jl/releases/tag/v0.12.5).
+[0.12.6 Julia release notes](https://github.com/eigenergy/PowerIO.jl/releases/tag/v0.12.6).
 GridLAB-D, PowerFactory, CYME, and Synergi Electric are potential sources through
 an appropriate supported exchange format; this is not a claim of direct native
 readers for those tools.
@@ -224,11 +224,17 @@ BMOPF conventions:
   `net["_meta"]["frequency_source"]`. A PowerIO regression that dropped or
   hard-coded the base frequency would be caught by the ingest tests, which
   assert distinct 50 Hz and 60 Hz decks map to distinct `meta.frequency`.
+- **Line ratings** — `i_max` is the normal rating `normamps`, not `emergamps`,
+  and only where the deck states it. See [Line ratings](@ref dss-line-ratings).
 - **PV systems become IBRs** — an OpenDSS `PVSystem` imports as an `ibr`
   (`prime_mover = "PV"`) together
   with a `control_profile` for its control law, for example a `power_factor`
   profile for a fixed-PF unit. [PV systems](@ref pvsystem-import) below states
   the sign, terminal and rating conventions, and what is not carried over.
+- **The source keeps its nominal voltage and its set-point** — `v_magnitude` is
+  `pu` times `basekv`, and `v_declared` on the bus of the source is `basekv`, per
+  conductor. Levels, bases and augmented bounds use the second
+  ([Set-point and nominal voltage](@ref source-nominal-voltage)).
 - **No slack price** — the imported `voltage_source` is left without a `cost`;
   the [augmentation pass](augmentation.md) supplies one (below).
 
@@ -273,6 +279,87 @@ Some settings are not carried over:
 - An `InvControl` volt-var curve arrives with `q_unit = "PU"`, which the solvers
   refuse with `E.INT.DROOP_UNSUPPORTED`.
 
+### [Line ratings](@id dss-line-ratings)
+
+OpenDSS gives a line a normal rating, `normamps`, and an emergency rating,
+`emergamps`. BMOPF has one current limit, `i_max`, which an OPF enforces at
+every solution, so `from_dss` imports the normal rating. PowerIO writes
+`emergamps` to `i_max` and does not emit `normamps`; `from_dss` corrects this.
+
+| The deck states | `i_max` | Recorded in `_meta["opendss_line_ratings"]` |
+|---|---|---|
+| `normamps` | `normamps` | — |
+| `normamps` and `emergamps` | `normamps` | `emergency` |
+| `emergamps` only | absent | `default_normamps`, `emergency` |
+| neither | absent | `default_normamps` |
+| `normamps=0` on the line, linecode or geometry | absent: OpenDSS reads 0 as no limit | `unlimited` |
+| ratings on the wires of the line | `normamps` of each conductor's wire | `conductors`, if they differ from the one rating OpenDSS reports |
+
+**A rating that the deck leaves out does not become a limit.** OpenDSS then
+reports `normamps=400` and `emergamps=600`, whatever the conductor. For a series
+`Reactor`, which imports as a line, it derives a rating from the reactor's kvar.
+These defaults do not affect its power flow, but as an `i_max` they could bind
+and change the dispatch. A line rated only for emergencies raises
+`W.PROV.DSS_EMERGENCY_RATING_ONLY`.
+
+The rules of OpenDSS decide between a line and its linecode: the last assignment
+counts, so `linecode=lc normamps=99` rates the line at 99 A and
+`normamps=99 linecode=lc` at the rating of the linecode. A rating taken from the
+linecode goes on the BMOPF linecode, and one that the line sets itself, or takes
+from a `geometry`, goes on the line and overrides the linecode. If a line with
+`normamps=0` shares a rated linecode, the rating goes on the other lines instead,
+because that line would inherit it.
+
+`i_max` has one entry per conductor, and an OpenDSS rating is one number per
+line. A rating that the line or its linecode states therefore applies to every
+conductor, the neutral included. If the neutral is smaller, lower its entry.
+Ratings are in amperes and do not depend on the length unit.
+
+**A line built from wire data has a rating for each conductor.** OpenDSS reports
+the rating of the first conductor for the whole line. A 90 A neutral beside 210 A
+phases is then rated 210 A, or the phases 90 A if the neutral is listed first.
+For a line with a `geometry`, or with a `spacing` and `wires`, `cncables` or
+`tscables`, `from_dss` instead gives each conductor the `normamps` of its own
+`WireData`, `CNData` or `TSData`:
+
+- A `normamps` on the line after its geometry or wires, or on the `LineGeometry`,
+  applies to every conductor, as in OpenDSS.
+- A reduced line (`reduce=yes`, or a `spacing` with fewer phases than conductors)
+  has no neutral row. Its entries are the ratings of the phase wires.
+- A wire that states only `emergamps` is rated at two thirds of it, as in OpenDSS.
+- A conductor whose wire has no rating, or `normamps=0`, keeps the one OpenDSS
+  reports for the line.
+- If that is the first conductor, OpenDSS reports no limit for the line. The
+  import still rates the others from their wires, and gives each unrated conductor
+  the largest of those ratings, because `i_max` cannot leave one conductor
+  without a limit. If no wire has a rating, the line has no limit.
+- If the deck does not show which wire a conductor has, as after `like=` with a
+  `wire=` that names no `cond=`, every conductor keeps the OpenDSS rating.
+
+A limit that a conductor gets from another one can be too high for it.
+`W.PROV.DSS_CONDUCTOR_RATING_ASSUMED` names the lines and conductors.
+
+`_meta["opendss_line_ratings"]["conductors"]` lists the lines on which the wires
+say more than the OpenDSS rating. Each entry has that rating (`normamps`), the
+imported `i_max`, the `unrated_conductors`, and `resolved`, which is `false` if
+the wires could not be identified.
+
+[`to_dss`](@ref) writes `i_max` as `normamps`. It writes back a recorded
+`emergamps` if the line still has the normal rating it was imported with. All
+other lines get the OpenDSS defaults, so OpenDSS reports 400 A for a line without
+a limit, and an emergency rating of 600 A even for a line with a higher
+`normamps`.
+
+A deck cannot hold an `i_max` that differs between conductors: `to_dss` writes
+its first entry, and importing that deck gives it to every conductor. `to_dss`
+refuses such a case with `W.EXPORT.DSS_RATING_UNVERIFIED`. With
+`allow_unverified_ratings=true` it writes the deck, returns that warning, and
+passes on PowerIO's `EMIT.DSS.VALUE_COLLAPSED`.
+
+`test/dss_line_ratings_opendss_tests.jl` compares the import and the export with
+the ratings that OpenDSS reports, for each case above, and the rating of each
+conductor with those that OpenDSS holds for its wire data.
+
 ### [Disabled equipment](@id disabled-equipment)
 
 OpenDSS solves a circuit as if a disabled element were not in the deck, and
@@ -285,18 +372,27 @@ stays, even when nothing supplies it any more.
 |---|---|
 | `Load`, `Generator`, `PVSystem`, `Capacitor`, shunt `Reactor`, `Transformer` | yes, from the `enabled` property and the `Enable`/`Disable` commands |
 | `Line`, `Vsource`, `Storage` | yes, by PowerIO |
-| `RegControl`, `InvControl` and other controls | no: their state is not read |
+| `RegControl`, `InvControl`, `SwtControl` | from PowerIO 0.12.8, by PowerIO; before that their state is not read |
+| other controls | no: their state is not read |
 
 The import warns with `W.PROV.DSS_DISABLED_EXCLUDED`, which names the elements.
-`net["_meta"]["opendss_equipment_state"]` lists them with the removed records,
-buses and terminals, and is absent when nothing was disabled. The network
+`net["_meta"]["opendss_equipment_state"]` lists them with the records, buses and
+terminals left out, and is absent when nothing was disabled. The warning and the
+list cover the classes in the first row of the table. The network
 itself has no in-service flag, so [`to_dss`](@ref) writes the enabled equipment
 only.
 
-PowerIO 0.12.7 does not report the order of a property edit and a command, or
-whether a property was copied by `like=`
+PowerIO 0.12.8 and later resolve the state in deck order and write no record for
+a disabled element. The list then names a transformer without its subtype
+(`transformer.x`). It also covers a disabled capacitor or reactor that is no
+shunt, because it connects two buses or two phases, and gives no record name for it.
+Earlier releases leave such a unit out without a warning.
+
+Earlier PowerIO releases do not report the order of a property edit and a
+command, or whether a property was copied by `like=`
 ([eigenergy/powerio#1066](https://github.com/eigenergy/powerio/issues/1066)).
-The state is then an assumption:
+With those, the state is sometimes an assumption, and updating PowerIO removes
+the doubt:
 
 | Deck | Assumed | Warning |
 |---|---|---|
@@ -304,7 +400,7 @@ The state is then an assumption:
 | `Disable load.*` or `Enable load.*` decides the state | every element of the class was already defined | `W.PROV.DSS_STATE_UNCERTAIN` |
 | an element is defined `like=` a disabled one | it is disabled too, whereas OpenDSS enables it | none of its own: it appears in the list of `W.PROV.DSS_DISABLED_EXCLUDED` |
 
-`W.PROV.DSS_STATE_UNCERTAIN` also covers two elements that PowerIO gives the
+`W.PROV.DSS_STATE_UNCERTAIN` also covers two elements that these releases give the
 same record name, of which it keeps one: a capacitor and a reactor both called
 `x`, or a wye–wye bank `x`, which becomes `x_1`, `x_2` and `x_3`, next to a
 transformer called `x_1`. To avoid all of these, write `enabled=` once in the
@@ -798,12 +894,45 @@ The last row is a known limitation that matters in practice:
 (see [the earth terminal](@ref earth-terminal)), so an imported deck with an
 earthed winding or source cannot be passed to `to_pmd` as is.
 
-### Load configuration
+### [Load configuration](@id dss-load-configuration)
 
 The spec distinguishes `SINGLE_PHASE` (any two nodes) from `WYE` (4-terminal
 midpoint return). 2-terminal loads are `SINGLE_PHASE`; PMD has no such
 configuration, so `to_pmd` writes a `SINGLE_PHASE` load as a PMD 2-terminal
 "wye" load.
+
+A two-phase delta load (`phases=2 conn=delta`) is an open delta: it has three
+conductors, with one coil between the first and second and one between the second
+and third. BMOPF has no such configuration. A `DELTA` load on three terminals has
+a third coil, from the last terminal back to the first. `from_dss` therefore
+writes two `SINGLE_PHASE` loads, each with half of the kW and kvar:
+
+| OpenDSS | BMOPF load | Terminals |
+|---|---|---|
+| `New Load.x bus1=b.1.2.3 phases=2 conn=delta` | `x` | `a`, `b` |
+| | `x__coil2` | `b`, `c` |
+
+If the deck has another enabled load `x__coil2`, the second coil becomes `x__coil2_2`.
+A deck that names only two nodes leaves the third conductor on node 0, so the
+second coil goes to the grounded terminal `n_ref`. A load that repeats a node is
+refused. The [ledger](@ref source-field-ledger) keeps the name of the OpenDSS
+load and lists a field as mapped only if both coils carry it. The voltage-threshold
+records under `_meta.powerio_source_semantics` name the two BMOPF loads instead.
+[`to_dss`](@ref) writes the two loads as two single-phase loads, not as one
+two-phase load. `I.PROV.DSS_OPEN_DELTA_SPLIT` lists the loads that were split.
+
+OpenDSS solves the exported deck to the same voltages and powers if every coil
+voltage lies within the load's [voltage band](@ref dss-load-models). A coil to
+ground or neutral does not with the default band. It sees the phase-to-neutral
+voltage, 0.577 of a phase-to-phase `kV`, and OpenDSS leaves the law of the model
+below `vminpu=0.95`. A model-1 coil then draws 0.34 of its rated power in
+OpenDSS and all of it in BMOPF. `from_dss` keeps the law of the model and
+reports such a coil with `W.PROV.DSS_COIL_OUTSIDE_VOLTAGE_BAND`. A model-2 load
+is a constant impedance at every voltage and is not affected.
+
+Two-phase delta generators and PVSystems are not split. They import with two
+entries on three terminals, which [`solve_pf`](@ref) refuses, and raise
+`E.PROV.DSS_OPEN_DELTA_UNSUPPORTED`.
 
 ### [Load models](@id dss-load-models)
 
@@ -830,8 +959,9 @@ in `_meta.powerio_intake_repairs`.
 
 The table holds within these limits:
 
-- **Voltage band.** Outside `vminpu` to `vmaxpu`, OpenDSS changes most of these
-  laws to constant impedance. The imported load does not. The thresholds are
+- **Voltage band.** OpenDSS leaves most of these laws outside `vminpu` to
+  `vmaxpu`. Between `vlowpu` and `vminpu` it interpolates the current, from that
+  of a constant impedance to that of the law. The imported load keeps the law. The thresholds are
   kept as a [behavior contract](@ref source-field-ledger), except for a load of
   model 2, 6 or 7 whose deck does not state them. OpenDSS then uses 0.95 and
   1.05, and the import has no record of it. Below `vlowpu` (0.5 by default)
@@ -1045,6 +1175,12 @@ ordinary numbered node, not ground (`.0`); a grounded neutral reaches ground
 through its grounding element, for example `Reactor bus1=lv.4 bus2=lv.0`.
 Merged polyphase sources are re-expanded by the writer as needed.
 
+A `Vsource` gets its [nominal voltage](@ref source-nominal-voltage), declared or
+inferred, as `basekv` and the set-point as `pu` of it. `mvasc3` and `mvasc1` are
+given for that `basekv`, so the source impedance in ohms is the same. A source that
+shares its set-point with a source of another nominal gets the set-point as
+`basekv` with `pu=1`: the voltage is the same, and the nominal is not in the deck.
+
 ### Rating-preservation guard
 
 By default, export re-imports the generated DSS and compares declared bounds and
@@ -1184,7 +1320,7 @@ Other known limitations of the OpenDSS round trip:
 
 ### DSS intake compatibility
 
-The minimum supported PowerIO version is 0.12.5. PowerIO carries static
+The minimum supported PowerIO version is 0.12.6. PowerIO carries static
 DSS model-4 CVR exponents in its typed voltage model and emits them directly.
 `from_dss` verifies aligned finite exponents instead of restoring defaults from
 missing legacy extras. Explicit zero and negative exponents are preserved;

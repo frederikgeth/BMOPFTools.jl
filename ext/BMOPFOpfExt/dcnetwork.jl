@@ -551,6 +551,9 @@ function _couple_converter_to_dc!(model, vars, inv_id, inv, p_ac_expr, smax,
         # the per-phase p_max/p_min sums when given, else ±Σs_max.
         P_hi = isempty(p_max) ? (isempty(smax) ? 0.0 : sum(smax))  : sum(p_max)
         P_lo = isempty(p_min) ? (isempty(smax) ? 0.0 : -sum(smax)) : sum(p_min)
+        isfinite(P_hi) && isfinite(P_lo) || throw(ArgumentError(
+            "IBR '$inv_id': dc_control=\"droop\" saturates at the active-power limits, " *
+            "which must be finite; give finite p_min/p_max, or a finite s_max."))
         # The droop law is about the port voltage MAGNITUDE: a heavily loaded
         # DC bus sags towards zero whichever pole the port sits on. `Uport` is
         # signed (first minus second terminal), so on a negative pole — or a

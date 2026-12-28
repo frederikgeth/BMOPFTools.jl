@@ -1,8 +1,9 @@
 # Scale-only current inference for zonal scaling (#733).
 #
 # Fixture: the bundled 10 kV / 400 V feeder with its 250 A cable rating
-# removed. Its linecode has R₁₁ = 0.3 mΩ/m, which the heuristic table matches
-# to the 70 mm² row (0.283 mΩ/m, 220 A underground). The adjacent-bound pass
+# removed. Its linecode has R₁₁ = 0.3 mΩ/m and mutual resistances of 0.05 mΩ/m
+# (the earth return at 50 Hz), which leaves 0.25 mΩ/m; the heuristic table
+# matches that to the 70 mm² row (0.268 mΩ/m, 220 A underground). The adjacent-bound pass
 # sees the 400 kVA transformer, whose rated LV current is
 # 400 kVA / (√3 × 400 V) = 577.35 A.
 

@@ -1,0 +1,24 @@
+! One regulator earthed on its supply side only. Behind it a closed switch leads
+! to a bus whose neutral is earthed, and a line to a load. See README.md.
+Clear
+Set DefaultBaseFreq=50
+New Circuit.regulator_switch basekv=2.4 pu=1.0 angle=0 phases=1 bus1=src.1.0 model=ideal
+New Transformer.reg phases=1 windings=2 ppm_antifloat=0
+~ wdg=1 bus=src.1.0 conn=wye kv=2.4 %r=0.5 kva=500
+~ wdg=2 bus=reg.1.4 conn=wye kv=2.4 %r=0.5 kva=500 tap=1.05
+~ xhl=1.0
+! The controller marks the unit as a regulator for the import; it never moves
+! the tap (maxtapchange=0).
+New RegControl.rc transformer=reg winding=2 vreg=120 band=2 ptratio=20 maxtapchange=0
+! The closed switch. Without switch=yes, which makes OpenDSS replace the matrix by
+! its default switch impedance (1 + 1j ohm here).
+New Line.sw bus1=reg.1.4 bus2=mid.1.0 phases=2 length=1 units=none
+~ rmatrix=[1e-7 | 0 1e-7] xmatrix=[0 | 0 0] cmatrix=[0 | 0 0]
+New Line.b bus1=mid.1.0 bus2=end.1.4 phases=2 length=1 units=none
+~ rmatrix=[0.3 | 0 0.3] xmatrix=[0.1 | 0 0.1] cmatrix=[0 | 0 0]
+New Load.ld bus1=end.1.4 kv=2.4 kw=400 kvar=100 phases=1 model=1 Vminpu=0 Vmaxpu=2
+Set VoltageBases=[2.4]
+CalcVoltageBases
+Set Tolerance=1e-8
+Set MaxIterations=100
+Solve

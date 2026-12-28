@@ -76,7 +76,7 @@ gb = r["global_bound"]
 The objective is the generation cost in \$/h, and so are `lower_bound` and
 `candidate_gap`: the bound is always in the units of the objective, and a
 custom objective keeps its own units. `candidate_gap_relative` divides the gap
-by the magnitude of the objective. Here the estimate says that no feasible
+by the larger of the magnitudes of the objective and the bound. Here the estimate says that no feasible
 operating point is cheaper than the candidate by more than the gap.
 
 The same case at Ipopt's default options shows why the options matter:
@@ -99,11 +99,35 @@ multipliers ([Solver tolerances](@ref global-bounds-tolerances)).
 
 [`profile_solution`](@ref) reads the block, checks that it names the result's
 case and objective and that its gap arithmetic holds, and reports it as
-optimality evidence; it counts a relative gap up to `global_gap_rtol` (default
-``10^{-4}``, see the [configuration reference](config_reference.md)) as
-closed ([Verification report fields](@ref results-verification)). "Closed"
-means that and no more: the gap is small against an estimate, and the
-candidate's feasibility is a separate question.
+optimality evidence ([Verification report fields](@ref results-verification)).
+It counts the gap between the objective ``f`` and the bound ``\mathrm{LB}`` as
+closed when
+
+```math
+f - \mathrm{LB} \;\le\; a + r \,\max(|f|, |\mathrm{LB}|),
+```
+
+with ``r = 10^{-4}`` (`solution.global_gap_rtol`) and ``a = 10^{-6}`` in
+objective units (`solution.global_gap_abs`, see the
+[configuration reference](config_reference.md)). "Closed" means that and no
+more: the gap is small against an estimate, and the candidate's feasibility
+is a separate question.
+
+An objective can be zero or change sign: a net import when generation covers
+the load, or a cost with paid export. Three things follow.
+
+- Near zero the absolute part ``a`` decides. What is left of the gap is then
+  the residue of the solve, and no fraction of the objective describes it.
+  Where both magnitudes are at most ``a``, `candidate_gap_relative` is
+  `nothing`: read `candidate_gap`.
+- The relative part depends on where the objective has its zero. A constant
+  added to the cost makes the same gap look smaller. To compare cases, read
+  `candidate_gap` in objective units, or
+  `diagnostics["gap_box_fraction"]`, the gap as a fraction of the distance
+  from the objective down to its bound over the box. A constant does not change that
+  fraction, but a wider box lowers it, so it decides nothing.
+- The default ``a`` suits a cost in \$/h. For an objective in other units, set
+  it to an amount that is negligible in those units.
 
 In the `solve_opf` result the block is a dictionary with strings
 (`"status" => "bounded"`); [`BMOPFTools.bound_opf_global_optimum`](@ref)
@@ -134,12 +158,13 @@ This page writes the symbols except where it quotes the dictionary.
 ## [What to do with the result](@id global-bounds-actions)
 
 Read the row that matches your result. "Gap" is the relative gap
-`candidate_gap_relative`, and the Finding codes are in the result's
-`findings`.
+`candidate_gap_relative`; where the objective is near zero, compare
+`candidate_gap` with `solution.global_gap_abs` instead. The Finding codes are
+in the result's `findings`.
 
 | You see | It means | What to do |
 |---|---|---|
-| `status = "bounded"`, gap between 0 and ``10^{-4}`` | By the estimate, no feasible point is cheaper than the candidate by more than the gap: the candidate is globally optimal to that gap, provided it is feasible. With `rigor = "verified"` the first half is proved. | Look at the candidate's constraint residuals with [`profile_solution`](@ref). Small residuals are evidence of feasibility, not a proof ([What a lower bound does not prove](@ref global-bounds-limits)). |
+| `status = "bounded"`, gap between 0 and ``10^{-4}``, or `candidate_gap` between 0 and ``10^{-6}`` | By the estimate, no feasible point is cheaper than the candidate by more than the gap: the candidate is globally optimal to that gap, provided it is feasible. With `rigor = "verified"` the first half is proved. | Look at the candidate's constraint residuals with [`profile_solution`](@ref). Small residuals are evidence of feasibility, not a proof ([What a lower bound does not prove](@ref global-bounds-limits)). |
 | A negative gap, of any size | The candidate's objective lies below the bound, so the candidate is outside its limits. Against `rigor = "verified"` that is proved; against an estimate it is the likely reading. Relative values of ``-10^{-8}`` to ``-3\cdot10^{-7}`` come from Ipopt's `bound_relax_factor`. | Solve again with `bound_relax_factor = 0` and look at the candidate's residuals with [`profile_solution`](@ref). |
 | A larger gap and `I.GLOBAL.GAP_FROM_COMPLEMENTARITY` (`terms["complementarity"]` is at least half of it) | The solve is loosely converged: the solver left a multiplier on every inactive limit, or a residual on rows that carry a multiplier. | Solve again with the options of the [Quick start](@ref global-bounds-quick-start). |
 | A larger gap and `I.GLOBAL.NEGATIVE_CURVATURE` | Negative curvature alone keeps the gap to the Lagrangian bound open, so this method cannot close its gap with these multipliers. That can be a loss of the method: the charge covers a ball around the box. With `cause = "allowance"` in the detail, the charge is the method's own allowance, for rounding or for the margin of a proof, and no evidence of curvature. The detail gives its cost (`curvature_payment`, in objective units) and its `share` of the gap to the Lagrangian bound. The Finding says nothing about the point's quality: on the two ENWL feeders checked with a global solver, the point was within 0.6 % of the optimum while the estimate left gaps of 6 % and 119 % ([tech note, Section 10](@ref global-bound-method)). On those feeders it occurred mostly with doubled DER, and the load power rows carried most of the negative curvature. | Accept the point with that caveat, or bound it with a global solver on small models: `scripts/global_optimality/engine_model_bound.jl` hands the engine's model to Gurobi. `diagnostics["negative_curvature_sources"]`, where the basis elimination computed it, names the rows responsible. With `cause = "allowance"`, try another setting of `full_space` or `method`; none of them is tighter on every model. |
@@ -156,11 +181,12 @@ The figure gives the same rows as questions, in the order to ask them.
 
 ![Five questions asked of a global-bound result from top to bottom, each with the action a matching answer leads to: no Lagrangian bound, read the Finding and add the missing limits or change the unsupported rows; a negative gap, solve with bound_relax_factor = 0 and check the candidate; a gap of at most 10⁻⁴, closed, check the candidate's feasibility; at least half of the gap is complementarity, solve again at tight solver tolerances; negative curvature reported, these multipliers cannot certify the point, use a global solver or a relaxation.](assets/global_bounds/flow_outcomes.svg)
 
-The threshold ``10^{-4}`` is the default of `solution.global_gap_rtol`; if
-you configured another value, read the table with it, and pass it as
-`gap_rtol` to [`BMOPFTools.bound_opf_global_optimum`](@ref) so that
-`I.GLOBAL.GAP_FROM_COMPLEMENTARITY` uses it too (the `global_bound` keyword
-of `solve_opf` uses the default).
+The thresholds are the defaults of `solution.global_gap_rtol` and
+`solution.global_gap_abs`; if you configured other values, read the table with
+them, and pass them as `gap_rtol` and `gap_atol` to
+[`BMOPFTools.bound_opf_global_optimum`](@ref) so that
+`I.GLOBAL.GAP_FROM_COMPLEMENTARITY` and `I.GLOBAL.NEGATIVE_CURVATURE` use them
+too (the `global_bound` keyword of `solve_opf` uses the defaults).
 
 ## [Solver tolerances](@id global-bounds-tolerances)
 

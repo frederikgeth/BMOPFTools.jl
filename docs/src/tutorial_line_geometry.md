@@ -52,9 +52,11 @@ construction (as below) rather than carrying unit fields around.
   This is deliberate: the four-wire OPF retains the neutral, and eliminating
   it presumes the `V_n = 0` the model is there to question.
   The one exception is sub-terminal structure: concentric-neutral strands
-  and tape shields sit at earth potential by construction and are reduced
-  into the cable's equivalent conductors internally (Kersting's treatment),
-  recorded under `derivation.shields_reduced`.
+  and tape shields are assumed to be bonded at both ends of the section to an
+  earth of negligible resistance, and are reduced into the cable's equivalent
+  conductors internally (Kersting's treatment), recorded under
+  `derivation.shields_reduced`
+  ([boundary condition](spec/geometry/series_impedance.md)).
 - **Earth model is data, not a constant.** `modified_carson` (default),
   `full_carson`, or `deri`, with `earth_resistivity` (default 100 Ω·m) and
   `frequency` (required, with no ambient default, so every case is

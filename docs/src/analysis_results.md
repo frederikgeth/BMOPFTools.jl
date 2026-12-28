@@ -31,7 +31,8 @@ only when the stated condition holds.
 
 ## Voltage levels
 
-`results[:voltage_levels]` propagates nominal voltages from the sources through
+`results[:voltage_levels]` propagates the
+[nominal voltages of the sources](@ref source-nominal-voltage) through
 transformer ratios and clusters buses into levels.
 
 | Key | Type | Meaning |
@@ -39,6 +40,7 @@ transformer ratios and clusters buses into levels.
 | `bus_voltage_map` | Dict | Bus id → per-conductor (phase-to-reference) nominal voltage in V |
 | `levels` | Dict | Level label (e.g. `LV_231V`) → `nominal_v`, `nominal_kv`, and the `buses`, `lines`, `loads` and `generators` at that level with their counts |
 | `n_levels` | Int | Number of levels |
+| `source_nominals` | Vector | One record per voltage source: `source`, `bus`, `nominal_v`, `setpoint_v`, `basis` (where the nominal came from) and `n_evidence` (how many ratings agree on it, a load counting once per phase) |
 | `voltage_basis`, `voltage_basis_note` | String | Always `phase_to_reference`; the note states that balanced line-to-line values are √3 times these |
 | `unassigned_buses` | Vector | Buses no voltage source reaches |
 | `neutral_only_buses` | Vector | Buses that carry only a neutral or earth conductor |
@@ -49,8 +51,19 @@ transformer ratios and clusters buses into levels.
 
 The map holds one per-conductor value per bus. Three cases need care:
 
-- A phase-to-phase single-phase winding carries a line-to-line `v_nom`; the map
-  holds the corresponding per-conductor value.
+- A coil between two phase terminals, in a `single_phase`, `center_tap` or
+  two-terminal `n_winding` winding, carries the voltage between them as `v_nom`.
+  The map holds the per-conductor value of a three-phase system, `v_nom/√3`. For
+  `single_phase` and `center_tap` it does so unconditionally, also across the
+  legs of a split-phase service or beside an earthed phase. A two-terminal
+  `n_winding` coil counts with `v_nom` instead when it or the other coil of the
+  pair is one of the undecided cases listed in
+  [Units and scaling](opf.md#Units-and-scaling). The same unit can
+  therefore get two levels: fed from a phase and the neutral, with one end of its
+  480 V secondary earthed, 277 V as `single_phase` and 480 V as `n_winding`.
+  Neither record recognizes a two-phase supply made by transformers. Between the
+  phases of an open-wye supply with one unit of reversed polarity, which are 60°
+  apart, a 120/24 V unit gives a level of 41.6 V instead of 24 V.
 - An `n_winding` DELTA winding's `v_nom` is its line-to-line coil voltage; the map
   again holds the per-conductor value of the bus it lands on.
 - On a high-leg (four-wire) delta bus no single value describes every conductor.
@@ -126,7 +139,8 @@ clock zero. Use `transformer_phase_relation` for a directed winding pair or pass
 | `n_neutral_only_branches`, `neutral_only_cycle_rank` | Int | Neutral-only branches, and the cycles they alone close |
 | `degree_min`, `degree_max`, `degree_mean`, `degree_median` | Number | Bus degree statistics |
 | `degree_1_buses`, `degree_2_buses`, `n_degree_1`, `n_degree_2` | Vector, Int | End buses and pass-through buses |
-| `dangling_buses` | Vector | Degree-1 buses with no load, generator, shunt, capacitor, IBR, source or transformer-bank leg (`W.CONN.DANGLING`) |
+| `dangling_buses` | Vector | Degree-1 buses with no load, generator, shunt, capacitor, IBR, source or transformer-bank leg, separate earth rods excepted (`W.CONN.DANGLING`) |
+| `dangling_earthed_buses` | Vector | Line ends that hold nothing but a neutral earth (`W.CONN.DANGLING_EARTHED`) |
 | `open_switch_isolated_buses` | Vector | Open-switch endpoints with no closed path to a source |
 | `source_buses` | Vector | Conditional on a voltage source: buses that hold one |
 | `tree_depth_max`, `longest_path_buses`, `longest_path_vertices` | Int, Vector | Conditional on a voltage source: hop depth from the sources, and the longest walk ([DC links](#Transformer-banks-and-DC-links)) |
@@ -302,6 +316,285 @@ geometry/topology candidates and an evidence-bound cleanup queue; coincidence
 alone is not an error. Its keys and settings are in
 [Spatial analysis settings & result keys](spatial_reference.md); the reasoning
 is in [Spatial diagnostics](spatial_diagnostics.md).
+
+## Service areas
+
+`results[:service_areas]` says which buses carry no equipment, which branches of
+the network serve nobody, and what lies on each side of each transformer. Two
+buses are connected when a line or a closed switch joins them. An open switch, a
+transformer, and a branch that maps only neutral or earth terminals at both ends
+do not connect. The DC network is not traversed: a converter is equipment at its
+AC bus.
+
+Equipment is a load, generator, IBR, voltage source, capacitor, transformer
+winding, shunt, or the end of a neutral-only branch. A shunt that only earths a
+neutral is not equipment. That is decided from the terminals the shunt acts on,
+those with a nonzero entry in its conductance or susceptance matrix: all of them
+must have the neutral or earth role and none the phase role, and the susceptance
+entries must sum to no more than the conductance entries, in magnitude. A neutral
+reactor is therefore equipment, while a resistive neutral earth of any size is
+not: a neutral earthing resistor at a substation counts as an earth. A bus joined
+to one other bus by neutral conductors alone that holds nothing but an earth is an earth rod, and
+counts as a neutral earth of the bus it hangs from. The earth, a shunt or an entry in
+`perfectly_grounded_terminals`, must be on the terminal that the neutral conductor
+reaches, and the bus must have no phase terminal.
+
+The roles are the declared `terminal_conventions`. Without them they are the
+naming convention (`n`) and the `neutral_terminal` of the bus. A case that has
+neither, such as one with terminals `1` to `4` and no declaration, does not say
+which conductor is the neutral. A conductance on a single terminal then counts as
+equipment, and the bus is listed in `undetermined_shunt_buses`: whether it is an
+empty end was not assessed. Declare `terminal_conventions` to settle it. The loading
+and rating checks of transformers do not read `neutral_terminal`. Without
+`terminal_conventions`, a bond between two neutrals that only `neutral_terminal`
+names is therefore a connection to them, and they can find no downstream side where
+this section finds one. A
+three-wire or Kron-reduced case has no neutral terminal, so all its shunts are
+equipment.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `n_buses` | Int | Number of AC buses |
+| `equipment_free_buses` | Dict | `n`, `share_of_buses` (a fraction), the split `n_dead_end`, `n_pass_through`, `n_junction`, and the bus ids `pass_through` and `junction` |
+| `dead_end_branches` | Dict | `n_branches`, `n_buses`, `share_of_buses`, `line_length_m`, `share_of_line_length` (of the lines with a declared length), `n_lines_without_length`, and `branches`, the largest first (`I.CONN.DEAD_END_BRANCHES`) |
+| `line_length_m`, `n_lines_without_length` | Number | Declared length of all lines, and the number of lines without one |
+| `undetermined_shunt_buses` | Vector | Buses with a shunt that may be a neutral earth, but the case does not say which terminal is the neutral; it counts as equipment |
+| `areas` | Vector | One record per area ([below](#Areas-and-transformer-sides)) |
+| `transformers` | Vector | One record per transformer ([below](#Areas-and-transformer-sides)) |
+| `load_placement` | Dict | Whether loads share buses while service ends nearby are empty ([below](#Load-placement)) |
+
+Dead ends are found by repeated removal: a bus without equipment that has at most
+one neighbor left is removed, until none remains. A chain or a small tree without
+equipment is thus found whole. Neighbors are counted, not lines, so an end fed by
+two parallel lines is still an end. The remaining buses without equipment are
+pass-through points (two neighbors left) or junctions (three or more). A ring of
+lines between different buses that carries no equipment is not removed, and neither
+is a branch that ends at a transformer without customers, because a transformer is
+equipment; `n_customers_downstream` of that transformer is then 0.
+
+Lengths are sums over line records, so each of two parallel lines counts. They are
+neither a route length nor a conductor length.
+
+Each entry of `branches` has `buses`, `n_buses`, `n_ends` (buses with at most one
+neighbor in the whole network), `attached_to` (the remaining buses it hangs from;
+empty when the whole part has no equipment), `n_lines`, `line_length_m`,
+`n_lines_without_length`, `n_neutral_earths`, `nominal_v` and `nominal_v_reason`.
+
+### Areas and transformer sides
+
+An area is a set of buses that lines and closed switches join without crossing a
+transformer. Each entry of `areas` has:
+
+| Key | Meaning |
+|---|---|
+| `anchor` | Smallest bus id of the area; other records refer to the area by it |
+| `n_buses`, `n_nodes` | Buses, and points after closed switches and zero-impedance lines are collapsed |
+| `nominal_v`, `nominal_v_reason` | Nominal voltage per conductor from `results[:voltage_levels]`, or `nothing` with the reason `voltage_levels_not_supplied`, `no_voltage_level` or `conflicting_voltage_levels` (values more than 5 % apart). Where the buses differ by less, it is the middle of their range, which does not depend on the number of buses |
+| `equipment` | Count of each kind of equipment in the area |
+| `n_dead_end_buses` | Buses of the area that are dead ends |
+| `n_service_ends`, `n_service_ends_without_customer` | Line ends that look like service connections, and those without a load, generator or IBR |
+| `transformer_sides` | The transformer sides connected to the area: `subtype`, `id`, `side` |
+
+A service end is a point with one neighbor in an area below 1 kV per conductor
+that a transformer or a voltage source is connected to, with nothing attached but loads, generators, IBRs and
+neutral earths. The rule reads only the graph: it does not look at line length or
+line code, and a mains cable that ends without a joint counts as well.
+
+Each entry of `transformers` has `subtype`, `id`, `bank`, `sides`, `status`,
+`reason` and `n_customers_downstream`. `bank` lists the units of the bank of
+single-phase units it belongs to, and is empty for a unit on its own. A bank is
+one transformer in all that follows, when each unit serves its own secondary
+conductors; with a parallel unit in it, every unit stands alone. Units that share
+their supply and secondary buses are one bank even when each feeds a circuit of its
+own, so an idle unit then reports the customers of the others. A unit with a `bank`
+can still be `undetermined`, as when a line or a jumper around it is a second path.
+Single-phase regulators between the same two buses are a bank here, although
+`results[:connectivity]["transformer_bank_groups"]` lists transformers only. Each side has `side`, `bus`, the `area` it is in,
+`reaches` (which of `load`, `generator`, `ibr` and `voltage_source` are in that
+area, and `transformer` when another unit is connected to it),
+`shares_area_with_other_side`, and `downstream`.
+
+A side is downstream when removing the transformer cuts it off from every source.
+`n_customers_downstream` counts the loads, generators and IBRs there, also beyond
+further transformers. Use this count to ask whether a transformer serves
+anybody: `reaches` stops at the next transformer, so upstream of an in-line
+regulator it shows `transformer` and no `load`. Where no side can be called downstream, `status` is
+`undetermined`, `downstream` and `n_customers_downstream` are `nothing`, and
+`reason` says why:
+
+| `reason` | Meaning |
+|---|---|
+| `no_source` | No side reaches a source |
+| `same_bus` | Every side is on one bus |
+| `multiple_sources` | Without the transformer, sources remain in more than one part |
+| `parallel_path` | Another path joins the two sides: a line, a closed tie between secondaries, or a second transformer |
+| `no_side_with_a_bus` | The record names no bus |
+
+### Load placement
+
+`results[:service_areas]["load_placement"]` compares where the loads of the
+low-voltage areas sit with the service ends that have none. A conversion that
+places customers at the nearest known point, such as an address matched to the
+nearest line, piles several on one bus and leaves the ends beside it empty. The
+check counts such pairs over the whole network and gives one verdict, because
+most areas are too small to be judged alone.
+
+A customer is one load record. Two cases differ: single-phase records on three
+different sets of terminals with equal powers are one three-phase customer per
+three records, and where at least half of the load buses hold the same number of
+records, that many count as one customer (`records_per_customer`). A record with
+negative power on the same terminals as one with positive power is the production
+of that customer and is not counted. The data model has no
+customer count on a load, so a load that stands for many houses counts as one.
+
+The counts are made on a reduced graph of each area below 1 kV per conductor, which
+includes systems such as 1140 V between phases.
+Closed switches and zero-impedance lines are collapsed, points without equipment
+that a line passes through are removed, and chains of at most 0.5 m are joined to
+one point. How a line is cut into pieces therefore does not matter.
+
+- A **service end** is a point with one neighbor and no transformer or source that
+  has a load, or that has no equipment and looks like a service. It does when its line is at
+  least 2 m long, no shorter than the shortest 5 % of the ends with a load, and of
+  a line code that at least 2 % of those use. With fewer than 20 loaded ends only the 2 m apply.
+- A **shared bus** holds more customers than one connection normally serves: more
+  than one, or more than two when `region` is `GB` or `UK`.
+- A shared bus is **paired** when an empty service end lies within the search
+  radius along the network and no other bus needs it. Two customers at a service
+  end are paired only with an empty end that leaves the same point, which is the same
+  neighbor in the reduced graph. Points joined by a closed switch, a zero-length line
+  or a chain of at most 0.5 m are one point. A pole that only passes a line on to one service is
+  removed, so the end of a last pole with one service leaves the previous junction. Without such an end
+  they are taken as a looped service, which serves two customers through one end
+  (`n_buses_taken_as_looped`). The radius is three times the
+  median distance from a service end to the next, kept between 10 m and 1000 m.
+  The number of pairs is the largest possible.
+- A **mains bus** has a load and at least two neighbors.
+
+Areas are sorted by `kind`: `customer`; `every_bus`, where at least 90 % of the
+points between the ends have a load and hold 20 % or more of the load buses;
+`aggregate`, with all load at the busbar or fewer than one customer per four service ends;
+`no_service_ends`; and `no_load`. The first two are assessed when they have a
+service end, and mains buses count only in the first.
+
+Two counts are compared with a limit, as shares of the load buses: paired shared
+buses (6 %), and paired shared or mains buses (9 %). `I.PROV.LOAD_PLACEMENT` is raised when
+one of them is at least five and a binomial distribution at the limit gives that
+many or more with a probability of at most 1 %. The test takes buses as
+independent. Errors within one area are not, and there are two counts, so the 1 %
+is nominal.
+
+| Key | Meaning |
+|---|---|
+| `status`, `reason` | `assessed`; `inapplicable` (`no_low_voltage_load`, `no_area_with_individual_customers`, `too_few_load_buses` below 100); `indeterminate` (`implausible_line_lengths`, `loads_left_out`, `undetermined_shunts`, `search_limit_reached`); or `skipped` (`voltage_levels_not_supplied`) |
+| `exceeds_reference` | `true` when a count is above its limit, `false` when not, `nothing` unless assessed |
+| `tests` | One record per count: `statistic`, `n`, `n_load_buses`, `share`, `reference_share`, `p_value`, `exceeded`. `n_at_most` and `may_exceed` differ from `n` and `exceeded` only where a search stopped at 500 points |
+| `region`, `profile`, `general_limits_assumed`, `customers_per_connection` | The declared region and what follows from it |
+| `n_load_buses`, `n_customers`, `n_service_ends`, `n_empty_service_ends` | Totals of the assessed areas |
+| `n_shared_buses`, `share_shared_buses`, `n_paired_buses`, `n_shared_buses_without_free_end` | Shared buses, and how many could be paired |
+| `n_two_customer_ends`, `n_buses_taken_as_looped` | Service ends with two customers, and the shared buses left out as looped although an empty end lies within the radius |
+| `line_length_per_load_point_m` | Line length per gap between load points. Below 0.5 m, with at least 100 gaps, the points collapse and the result is `indeterminate`: the lengths are in another unit, or the case is a compact installation such as a meter board |
+| `search_radius_m`, `end_spacing_m`, `n_truncated_searches` | The search radius, the median spacing it follows, and searches that stopped at 500 points |
+| `n_areas`, `n_areas_assessed`, `share_of_ends_in_aggregate_areas` | Areas by `kind`, and the ends in `aggregate` areas |
+| `n_loads_above_low_voltage` | Loads that are not judged because their area is at 1 kV per conductor or above |
+| `n_loads_left_out`, `share_of_loads_left_out`, `loads_left_out` | Loads in areas without a single nominal voltage or with a line without a valid length |
+| `n_ends_with_undetermined_shunt` | Line ends whose shunt may be a neutral earth. The verdict is formed with and without them, and is `indeterminate` when the two differ |
+| `significance_level`, `min_load_buses`, `min_paired_buses`, `records_per_customer` | Settings and the record count described above |
+| `areas` | One record per low-voltage area, with `anchor`, `kind`, `assessed` and the same counts |
+
+`I.PROV.LOAD_PLACEMENT` is informational, because the limit is one fixed share. It
+does not adapt to the number of services per junction, or to the local rates of
+flats, vacant ends and street lights, and correct placements exceed it where these
+are high. Read it as a pattern worth checking.
+
+**Correct placements that raise it.** These rates were measured with this check on
+synthetic streets with a correct placement. The ordinary mix has 5 % flats, 10 %
+vacant ends, 10 % street-light stubs and 10 % looped pairs, and the heavy mix twice
+that. All four rates are assumptions.
+
+| Layout | Services per junction, distance between junctions | Raised, ordinary mix | Raised, heavy mix |
+|---|---|---:|---:|
+| `suburb` | 2 to 4, 25 to 50 m | 0 of 100 | 50 of 50 |
+| `dense` | 2, 6 to 10 m | 0 of 100 | 50 of 50 |
+| `dense3` | 3, 6 to 10 m | 0 of 100 | 50 of 50 |
+| `dense_long` | 2, 15 to 25 m | 0 of 100 | 46 of 50 |
+| `rural` | 1 to 2, 80 to 200 m | 0 of 100 | 19 of 50 |
+| `small` | 3 to 4, 25 to 50 m, few areas | 0 of 99 | 27 of 37 |
+| `one_per_pole` | 1, 25 to 40 m | 0 of 100 | 17 of 50 |
+| `terrace` | 4 to 6, 20 to 30 m | 0 of 100 | 50 of 50 |
+| five services | 5, 20 to 30 m | 0 of 100 | |
+| six services | 6, 20 to 30 m | 7 of 100 | |
+| seven services | 7, 20 to 30 m | 10 of 100 | |
+| eight services | 8, 20 to 30 m | 89 of 100 | |
+| mixed | 4 to 8, 20 to 30 m | 5 of 100 | |
+| six per pole | 6, 35 to 50 m | 23 of 100 | |
+| eight per pillar | 8, 60 to 90 m | 25 of 100 | |
+
+With more services at a junction, a looped pair is more likely to have a vacant or
+street-light end beside it, and then it counts. Flats matter as much. With the
+other rates ordinary, correct placements that raise it out of 100:
+
+| Flats | `terrace` | `dense3` | `suburb` | `dense` |
+|---:|---:|---:|---:|---:|
+| 5 % | 0 | 0 | 0 | 0 |
+| 10 % | 100 | 98 | 59 | 35 |
+| 15 % | 100 | 100 | 100 | 100 |
+
+In `terrace` with the ordinary mix the paired share averages 5.9 %, about half of
+the networks are above 6 %, and only the binomial test keeps them silent.
+
+**Wrong placements that do not raise it.** A network without this Finding is not
+shown to be right:
+
+- Customers piled in pairs, so that most load buses hold two, are read as two
+  records per customer. A network with a load on every bus is not found either.
+- Two customers moved to one service end are missed when the end left empty leaves
+  another point. That is the usual result where each pole has one service: in
+  `one_per_pole`, moving 30 % of the customers was rarely found (0 of 100 to a
+  random end, 4 of 100 to the next end).
+- All customers moved to their junction were not found in `dense`, `dense3`,
+  `dense_long` and `one_per_pole` (0 of 100 each), because every junction then
+  holds the same number.
+- Piling so heavy that fewer than 100 load buses remain gives `inapplicable`
+  (`too_few_load_buses`), whatever the number of customers.
+- A customer whose only load record is negative is taken as the production of
+  another customer on the same bus and terminals. In `suburb` with 30 % of the
+  customers moved, 20 of 40 networks were found with 30 % net exporters and 12 with
+  60 %, against 40 without.
+- `length` in kilometers is recognized only when the lines as read are shorter than
+  0.5 m per load point, so below 500 m per load point in reality.
+- [`simplify_network`](@ref) removes empty line ends that have no shunt by default.
+  Run the check before it.
+
+Share of misplaced networks found, over the first eight layouts with ten trials each,
+without flats, vacant ends, lights or looped services:
+
+| Customers moved | To the junction | To a random end | To the next end | To the nearest bus after a 20 m position error |
+|---:|---:|---:|---:|---:|
+| 10 % | 0.01 | 0.00 | 0.64 | 0.00 |
+| 20 % | 0.94 | 0.10 | 0.86 | 0.12 |
+| 30 % | 1.00 | 0.50 | 0.85 | 0.52 |
+| 50 % | 0.96 | 0.90 | 0.91 | 0.86 |
+
+**Placement by address.** All customers within one square cell are put on the bus
+nearest to their center. Networks found of 100, on the same clean streets:
+
+| Cell, share placed this way | `suburb`, `terrace`, `dense_long` | `dense` | `dense3` | `one_per_pole` | `rural` |
+|---|---:|---:|---:|---:|---:|
+| 30 m, 50 % | 100 | 100 | 100 | 0 | 0 |
+| 30 m, 100 % | 100 | 100 | 100 | 0 | 0 |
+| 60 m, 50 % | 100 | 100 | 100 | 24 | 0 |
+| 60 m, 100 % | 100 | 100 | 100 | 82 | 0 |
+| 120 m, 50 % | 100 | 81 | 0 | 100 | 1 |
+| 120 m, 70 % | 100 | 100 | 100 | 100 | 49 |
+| 120 m, 100 % | 100 | 100 | 100 | 100 | 100 |
+
+Gross errors are therefore found where a cell holds several customers. In `small`
+most of these networks fall below 100 load buses.
+
+The limit of 6 % comes from a design study of 190 networks, ten of them placed by
+address, all from one utility and one conversion method. The study used a rule
+that counted looped services. Its networks were not measured again with this check.
 
 ## Diversity
 
@@ -628,8 +921,36 @@ detail.
 | Key | Type | Meaning |
 |---|---|---|
 | `n_checks_run` | Int | Individual plausibility checks evaluated |
+| `load_voltage_base` | Dict | How many voltage-dependent loads had their `v_nom` compared with the nominal voltage across their terminals (`n_compared`), how many had not because the case does not determine that voltage (`n_indeterminate`), and `indeterminate`: reason → `count` and up to 20 example `loads`. See [below](#Load-voltage-base) |
 | `max_adjacent_impedance_ratio` | Float | Largest series-impedance ratio between lines sharing a bus (buses with a source, transformer or switch excluded) |
 | `terminal_conventions` | Dict | Resolution of the case's terminal-role labels: `status`, `role_source`, `resolved_roles`, `declarations`, `invalid_declarations`, `unclassified_labels`, `unused_labels`, `unassessed_paths`, and the bounded usage view `usage_summary` (`n_references`, counts `by_reference_status` and `by_component_type`), `usage_witnesses` (up to `usage_witness_limit` rows, problem statuses first), `usage_witnesses_truncated`, `usage_ledger_included`; the full `usage` ledger only when `[domain_rules] terminal_usage_ledger = true` |
+| `unloaded_free_taps` | Vector | For each unit that `I.DOM.XFMR_FREE_TAP_NO_CUSTOMERS` names: `subtype`, `id` and all `downstream_buses` |
+| `free_taps_not_named` | Vector | For each unit with a free tap that the check found no customers behind and did not name: `subtype`, `id` and `reason`, for example that the tap decides too much power. In a case with a record that cannot be read, every unit with a free tap |
+
+### Load voltage base
+
+`W.LOAD.VNOM_MISMATCH` compares `v_nom` with the nominal voltage of each coil. A
+load is not compared for one of these reasons:
+
+| Reason | The case does not determine the coil voltage because |
+|---|---|
+| `no_bus_level` | no voltage source reaches the bus |
+| `unresolved_roles` | a terminal has no single role in `terminal_conventions` |
+| `inferred_roles` | the case declares no `terminal_conventions`, and a label of the pair may name a return conductor |
+| `unsupported_connection` | the `configuration` and `terminal_map` do not describe coils |
+| `floating_two_wire` | the coil goes to a neutral or earth, and only a winding between two phases feeds the service, so nothing sets the voltage to earth |
+| `earthed_phase` | a phase conductor of the service is held at earth, and no winding is across the two terminals |
+| `split_phase` | a terminal is on a split-phase service, and neither a winding, a verified high-leg bank nor the source angles give the voltage |
+| `pair_in_phase` | the case declares no voltage between the two terminals |
+
+Two phases of any other service count as 120° apart. This is wrong behind an
+open-wye bank with one unit of reversed polarity, whose two phases are 60° apart
+with the phase-to-neutral voltage between them. On such a 230 V bank a
+`SINGLE_PHASE` load between the phases with the correct `v_nom` of 230 V gets
+the warning, with 398.4 V expected, and one with a wrong 400 V gets none. This is
+a regression for that topology: the check gave the right answer there when it
+compared every `SINGLE_PHASE` load with the phase-to-neutral voltage. Declare the
+angles in the bus's `va_nom` to have such loads compared correctly.
 
 ## Redundancy
 

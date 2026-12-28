@@ -216,8 +216,9 @@ checks supplied residuals.
 [`check_load_voltage_base_consistency`](@ref) checks the `v_nom` anchors of
 voltage-dependent WYE and DELTA loads against the nominal phase-to-neutral bus
 base that BMOPFTools propagates from the declared voltage sources. WYE uses
-that base directly; DELTA uses the line-to-line base, ``\sqrt{3}`` times
-larger.
+that base directly; DELTA uses the voltage between the two phases of each coil,
+``\sqrt{3}`` times larger on a three-phase bus. On a split-phase service or a
+two-wire secondary it is the voltage of the winding across the two terminals.
 
 ```@example contracts
 fixture = negative_fixture("load-voltage-base-mismatch")
@@ -246,7 +247,9 @@ contract uses the same connection-coordinate conversion as ordinary
 A pass is relative to the declarations. It does not validate the source or
 transformer values used during propagation, the terminal map, load-law
 coefficients, units, the solved operating voltage, network equations, or
-equipment limits. Missing required evidence is `:indeterminate`;
+equipment limits. Missing required evidence, including a coil voltage that the
+case does not determine
+([reasons](analysis_results.md#Load-voltage-base)), is `:indeterminate`;
 constant-power and unsupported connection cases are `:inapplicable`.
 
 ## Adjustable transformer tap domains

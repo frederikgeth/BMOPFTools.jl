@@ -247,6 +247,7 @@
             "recorded_case_sha256": {"type": ["string", "null"]},
             "case_sha256": {"type": ["string", "null"]},
             "hash_method": {"type": "string", "minLength": 1},
+            "recorded_hash_method": {"type": "string"},
             "reason": {"type": "string"}
           }
         },
@@ -399,6 +400,9 @@
         "solver_objective": {"type": ["number", "null"]},
         "candidate_gap": {"type": ["number", "null"]},
         "candidate_gap_relative": {"type": ["number", "null"]},
+        "gap_box_fraction": {"type": ["number", "null"]},
+        "gap_rtol": {"type": "number", "minimum": 0},
+        "gap_atol": {"type": "number", "minimum": 0},
         "reader_checks": {
           "type": "object",
           "additionalProperties": false,

@@ -145,3 +145,32 @@ function _star_earthing_label(zone)
     kind=="solid" && return "solid (legacy threshold)"
     "indeterminate"
 end
+
+_counted(n, one, many=one * "s") = "$n $(n == 1 ? one : many)"
+
+# One line on where the loads sit, or `nothing` where the check does not apply.
+function _load_placement_summary(r::SummaryReport)
+    d = get(get(r.results, :service_areas, Dict{String,Any}()), "load_placement", nothing)
+    status = d isa AbstractDict ? get(d, "status", nothing) : nothing
+    status == "indeterminate" && return "not decided ($(_humanize(d["reason"])))"
+    status == "assessed" || return nothing
+    percent(x) = "$(round(100 * x; digits=1)) %"
+    # The count behind the warning when there is one.
+    k = something(findfirst(t -> t["exceeded"], d["tests"]), 1)
+    t = d["tests"][k]
+    which = t["statistic"] == "paired_shared_buses" ? "" : " shared or on the mains"
+    "$(d["n_shared_buses"]) of $(d["n_load_buses"]) low-voltage load buses shared; " *
+    "$(t["n"])$which with a free service end nearby ($(percent(t["share"])), limit $(percent(t["reference_share"])))"
+end
+
+# "n (x %): …" for the buses without equipment, or `nothing` when the pass did
+# not run or the case has no bus.
+function _equipment_free_summary(r::SummaryReport)
+    d = get(get(r.results, :service_areas, Dict{String,Any}()), "equipment_free_buses", nothing)
+    d isa AbstractDict && d["share_of_buses"] !== nothing || return nothing
+    n_open = length(r.results[:service_areas]["undetermined_shunt_buses"])
+    "$(d["n"]) ($(round(100 * d["share_of_buses"]; digits=1)) %): " *
+    "$(_counted(d["n_dead_end"], "dead end")), $(_counted(d["n_pass_through"], "pass-through bus", "pass-through buses")), " *
+    "$(_counted(d["n_junction"], "junction"))" *
+    (n_open == 0 ? "" : "; $n_open more with a shunt that may be a neutral earth")
+end

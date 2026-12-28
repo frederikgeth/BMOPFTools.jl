@@ -245,6 +245,7 @@ concern, so a failure points straight at the responsible component:
 | `pf_4w_two_section` † | **neutral phasors along a two-section four-wire feeder** with single-phase loads on different phases: the neutral voltage rotates by tens of degrees between the two ends of a section while the phases barely move, so a line angle window must leave the solution unchanged |
 | `pf_delta_gen_1ph` † | a **two-terminal line-to-line generator** (`DELTA`, one coil), against OpenDSS's single-phase `Generator` across two phases; also the reference coil current for the test that its two per-conductor ratings act as one limit, whichever terminal the tighter one is listed against |
 | `pf_open_delta_neutral`, `pf_open_delta_neutral_jumper` † | an **open-delta regulator bank on a four-wire feeder whose downstream neutral is not earthed**. The bank does not connect its neutral terminals; the neutral is carried past it by an explicit jumper, ideal in the first deck and 0.5 Ω in the second. The second is the oracle against an implicit neutral bond, which would short the jumper and report no neutral rise |
+| `lone_regulator`, `regulator_bank` ‡ | regulators whose **neutral bond is redundant**: one unit earthed on both sides, read with `from_dss` and compared in voltages, winding currents and the current from each side's earth, and two units that share a neutral earthed at the source only |
 | `pf_cable_charging` † | **line capacitance**: an 11 kV, 15 km three-wire cable with a full nodal capacitance matrix, compared with OpenDSS in SI and per unit, in node voltages and in the source's active and reactive power per phase; the same network without its shunts misses OpenDSS by more than ten times the voltage tolerance and by more than 10 kvar per phase, so the deck does test the π-model shunts. Six `pf_comparison` decks also carry line capacitance, but too little to move any voltage beyond the tolerance |
 | `pf_cap_wye`, `pf_cap_delta` | fixed shunt **capacitor banks** (wye / delta) as a constant susceptance `B = q_rated/v_nom²`, compared with OpenDSS's own `Capacitor` solve in both SI and per-unit, and cross-checked against the equivalent `shunt` object |
 | `pf_pv_1ph`, `pf_pv_4leg` | IBR current injection at a pinned dispatch — single-phase and FOUR_LEG |
@@ -254,6 +255,10 @@ concern, so a failure points straight at the responsible component:
 and are exercised by `test/opf_review_opendss_tests.jl`. They are kept apart from
 `pf_comparison/` because that folder is also swept by the `from_dss` round-trip
 harness, and so they are not counted in the generated inventory above.
+
+‡ In
+[`test/data/regulator_bonds/`](https://github.com/frederikgeth/BMOPFTools.jl/tree/main/test/data/regulator_bonds),
+exercised by `test/regulator_bond_tests.jl`, for the same reasons.
 
 The reason these cases use an external oracle, and the order of preference
 for new tests, is set out in [Verification design](design.md#Prefer-an-independent-oracle).
@@ -423,8 +428,8 @@ whole-network ``\mathbf{Y}`` built by [`ybus_passive`](@ref) /
   `YMatrix.getYsparse()` term-by-term — to machine precision for the line-Π and
   capacitor case, and ``\sim 10^{-6}`` for the imported Yd transformer (the
   residual is `%r`/`%noloadloss` import rounding, not a model difference).
-  Load-free is deliberate: OpenDSS folds a load's linearized admittance
-  (``\approx \overline{S}/|V|^2``) into its `getYsparse` diagonal, so a case with
+  Load-free is deliberate: OpenDSS folds a load's nominal-voltage
+  admittance (``\overline{S}_\text{nom}/V_\text{nom}^2``) into its `getYsparse` diagonal, so a case with
   loads would not isolate the passive network.
 - **Linearized `Ybus` power-flow residual** (`test/ybus_linearized_tests.jl`):
   at OpenDSS's converged voltage ``\mathbf{v}_0``, the fixed-point relation

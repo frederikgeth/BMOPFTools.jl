@@ -19,6 +19,7 @@ Base.@kwdef struct FixRecipe
     apply_shunt_to_capacitor      :: Bool    = false  # opt-in: re-represent capacitive shunts
     apply_snap_transformer_impedance :: Bool = false  # opt-in: tiny placeholder leakage → 0
     apply_generator_s_max         :: Bool    = false  # opt-in: infer generator s_max (#560)
+    apply_fix_unloaded_taps       :: Bool    = false  # opt-in: hold free taps that feed nothing (#973)
 
     # What the adjacent-current-bound pass does with an inferred bound:
     # :enforce writes it as the element's i_max; :scale_only records it as a
@@ -83,9 +84,18 @@ controlled by the corresponding `apply_*` flag in `recipe`.
    through the earth: nothing determines the current it carries, and the OPF
    rejects the case (`E.INT.IDEAL_LOOP`). Both ends are at zero volts and can
    sink any current, so removing it changes no other quantity; the pass is
-   exact, not an approximation. It runs after passes 4 and 7 because those two
-   together create the pattern (a low-impedance four-wire line becomes a
-   switch, and its neutral ends become perfect grounds). An element left with
+   exact, not an approximation. The pass also drops an ideal conductor that
+   only repeats the built-in bond of a regulator, such as the neutral pole of a
+   closed four-wire switch from the regulator to a bus with a grounded neutral,
+   and its entry names the regulators. It does so where the conductor can carry
+   no current whatever its impedance, and leaves the case unchanged where a
+   load, winding or line within the loop makes the division matter. That holds
+   for the switch states and earths in the case: to change them, edit the case
+   as it was before this pass and run `fix_case` again. A current or power
+   limit of a removed conductor is recorded in the entry. The pass runs after
+   passes 4 and 7 because those two together create the pattern (a
+   low-impedance four-wire line becomes a switch, and its neutral ends become
+   perfect grounds). An element left with
    no conductor is removed.
 9. **Capacitive shunts → capacitors** *(opt-in, default off)*.
 10. **Snap placeholder transformer leakage** *(opt-in, default off)*.
@@ -97,6 +107,15 @@ controlled by the corresponding `apply_*` flag in `recipe`.
    feasible dispatches on the open Q side, or make a case infeasible. This is a study
    assumption, not a repair. Declared bounds are never overwritten. See
    [`bound_generator_reactive_power`](@ref).
+12. **Taps that feed nothing** *(opt-in, default off)* — for every transformer
+   with a free tap whose secondary side feeds no load, generator or IBR
+   (`I.DOM.XFMR_FREE_TAP_NO_CUSTOMERS`), set both tap bounds to the declared tap,
+   or to the nearest value in the range. A unit is skipped, with an entry that
+   says why, when the tap decides more than 1 % of its rating in the power that
+   shunts, lines and cores behind it draw, when a voltage limit there does not
+   hold at that tap or cannot be compared, or when its downstream side cannot be
+   told. Every entry has the estimated power. Run the pass after `augment_case`
+   when that adds the limits.
 
 # Example
 ```julia
@@ -112,6 +131,7 @@ function fix_case(net::Dict{String,Any};
                                                           TransformationManifest}
     _check_current_inference_mode(recipe.adjacent_current_bound_mode,
                                   "adjacent_current_bound_mode")
+    net    = _checked_limits(net)
     net′   = deepcopy(net)
     _materialize_roles_if_valid!(net′)
     entries = TransformEntry[]
@@ -149,7 +169,7 @@ function fix_case(net::Dict{String,Any};
         _fix_perfect_grounding!(net′, entries,
                                 recipe.perfect_grounding_threshold_ohm)
 
-    # Pass 8 — remove ideal conductors between two earthed terminals
+    # Pass 8 — remove ideal conductors between earthed terminals or repeating a regulator bond
     recipe.apply_remove_earthed_ideal_conductors &&
         _fix_earthed_ideal_conductors!(net′, entries)
 
@@ -165,6 +185,10 @@ function fix_case(net::Dict{String,Any};
     # Pass 11 — apparent-power rating for generators with unbounded Q
     recipe.apply_generator_s_max &&
         _fix_generator_apparent_power!(net′, entries)
+
+    # Pass 12 — hold the free tap of a transformer that feeds nothing (opt-in)
+    recipe.apply_fix_unloaded_taps &&
+        _fix_unloaded_taps!(net′, entries)
 
     fa = Finding[]
     benchmark_readiness_check(net′, fa)
@@ -208,7 +232,7 @@ solved before infeasible (for example, a generator fixed at its `p_max` that
 must supply reactive power the network cannot otherwise deliver). Review the
 result before relying on it.
 
-`s_max` is positional. A coil before the last affected one that already has
+`s_max` has one entry per coil. A coil of an affected generator that already has
 both Q bounds gets a filler entry `hypot(p̂, q̂)`, which does not bind on its
 finite box. Declared `q_min`/`q_max`/`s_max` entries are never overwritten.
 A generator is left unchanged, and keeps its warning, when no safe value
@@ -451,18 +475,35 @@ function _keep_conductors!(d::AbstractDict, keep::Vector{Int}, n::Int)
     return d
 end
 
+# The finite limits that conductors `gone` of an element lose, as
+# `field => vector`. An element's own vector overrides its linecode's.
+function _limits_of(obj, lc, gone)
+    limits = Pair{String,Vector}[]
+    for field in ("i_max", "s_max")
+        v = get(obj, field, nothing)
+        v === nothing && lc isa AbstractDict && (v = get(lc, field, nothing))
+        v isa AbstractVector || continue
+        any(k -> k <= length(v) && v[k] isa Real && isfinite(v[k]), gone) &&
+            push!(limits, field => deepcopy(v))
+    end
+    return limits
+end
+
 """
     _fix_earthed_ideal_conductors!(net′, entries)
 
-Remove every ideal conductor whose two ends are both earthed
-(`_ac_earthed_ideal_conductors`). See pass 8 of [`fix_case`](@ref) for why the
-removal is exact. A line that takes its matrices from a linecode gets a reduced
+Remove every ideal conductor whose two ends are both earthed, or that only
+repeats a regulator bond (`_ac_redundant_ideal_conductors`). See pass 8 of [`fix_case`](@ref) for why the
+removal is exact. A limit of a removed conductor goes with it and is recorded in
+the entry. A line that takes its matrices from a linecode gets a reduced
 copy of that linecode, so other lines sharing the original are untouched.
 """
 function _fix_earthed_ideal_conductors!(net′, entries)
     drop = Dict{Tuple{String,String},Vector{Int}}()
-    for hit in _ac_earthed_ideal_conductors(net′)
+    bonds = Dict{Tuple{String,String,Int},Vector{String}}()
+    for hit in _ac_redundant_ideal_conductors(net′)
         push!(get!(drop, (hit.element, hit.id), Int[]), hit.conductor)
+        bonds[(hit.element, hit.id, hit.conductor)] = hit.bonds
     end
     isempty(drop) && return nothing
     linecodes = get!(net′, "linecode", Dict{String,Any}())
@@ -474,14 +515,37 @@ function _fix_earthed_ideal_conductors!(net′, entries)
         tmf = collect(String, obj["terminal_map_from"]); tmt = collect(String, obj["terminal_map_to"])
         n = length(tmf)
         keep = setdiff(1:n, gone)
-        dropped = [(tmf[k], tmt[k]) for k in gone]
-        note = "ideal conductor(s) $(join(["$(a)–$(b)" for (a, b) in dropped], ", ")) join two " *
-               "earthed terminals: the loop closes through the earth, the current is " *
-               "undetermined, and removal changes no other quantity"
+        names(ks) = join(["$(tmf[k])–$(tmt[k])" for k in ks], ", ")
+        earthed = filter(k -> isempty(bonds[(element, id, k)]), gone)
+        notes = isempty(earthed) ? String[] :
+            ["ideal conductor(s) $(names(earthed)) join two " *
+             "earthed terminals: the loop closes through the earth, the current is " *
+             "undetermined, and removal changes no other quantity"]
+        for k in setdiff(gone, earthed)
+            regulators = join(("'$r'" for r in bonds[(element, id, k)]), ", ", " and ")
+            push!(notes, "ideal conductor $k ($(names(k))) repeats the built-in bond of " *
+                "regulator $regulators: the conductor can carry no current, and removal " *
+                "changes no other quantity for the present switch states and earths. To " *
+                "change them, edit the case as it was before this pass and run fix_case " *
+                "again; the pass does not put a conductor back")
+        end
+        # A line with its own impedance still takes limits from a linecode it names.
+        inherited = element == "line" ?
+            get(linecodes, string(get(obj, "linecode", "")), nothing) : nothing
+        limits = _limits_of(obj, inherited, gone)
+        for (field, v) in limits, k in gone
+            k <= length(v) && v[k] isa Real && isfinite(v[k]) || continue
+            push!(notes, "limit $field = $(v[k]) $(field == "i_max" ? "A" : "VA") of " *
+                "conductor $k is dropped with it, and could not bind because the conductor " *
+                "carries no current" * (isempty(bonds[(element, id, k)]) ? "" :
+                "; a return current in the regulator's bond has no limit"))
+        end
+        before = Dict{String,Any}("terminal_map_from" => tmf, "terminal_map_to" => tmt, limits...)
+        note = join(notes, "; ")
         if isempty(keep)
             delete!(collection, id)
             push!(entries, TransformEntry(Symbol(element), id, "(removed)",
-                Dict("terminal_map_from" => tmf, "terminal_map_to" => tmt), nothing,
+                before, nothing,
                 "E.INT.IDEAL_LOOP", :standard, note * "; no conductor remains"))
             continue
         end
@@ -500,7 +564,7 @@ function _fix_earthed_ideal_conductors!(net′, entries)
                 derivation = get(lc, "derivation", nothing)
                 derivation isa AbstractDict || (derivation = Dict{String,Any}())
                 derivation["conductor_removal"] =
-                    "earthed ideal conductor(s) $(join(gone, ", ")) of '$lcid' removed"
+                    "redundant ideal conductor(s) $(join(gone, ", ")) of '$lcid' removed"
                 lc["derivation"] = derivation
                 linecodes[copy_id] = lc
                 copy_id
@@ -510,13 +574,18 @@ function _fix_earthed_ideal_conductors!(net′, entries)
                 v isa AbstractVector && length(v) == n && (obj[field] = v[keep])
             end
         else
+            for field in ("i_max", "s_max")      # inherited, in the old conductor order
+                v = inherited isa AbstractDict ? get(inherited, field, nothing) : nothing
+                v isa AbstractVector && !haskey(obj, field) && (obj[field] = deepcopy(v))
+            end
             _keep_conductors!(obj, keep, n)
         end
         obj["terminal_map_from"] = tmf[keep]
         obj["terminal_map_to"]   = tmt[keep]
         push!(entries, TransformEntry(Symbol(element), id, "terminal_map_from/terminal_map_to",
-            Dict("terminal_map_from" => tmf, "terminal_map_to" => tmt),
-            Dict("terminal_map_from" => tmf[keep], "terminal_map_to" => tmt[keep]),
+            before,
+            Dict{String,Any}("terminal_map_from" => tmf[keep], "terminal_map_to" => tmt[keep],
+                (field => v[filter(<=(length(v)), keep)] for (field, v) in limits)...),
             "E.INT.IDEAL_LOOP", :standard, note))
     end
     return nothing
@@ -880,6 +949,11 @@ function _fix_shunt_to_capacitor!(net′, entries)
         fp === nothing && continue
         cfg, cap_tm, q, v_nom = fp
 
+        # The pattern finds the star point by name; the builders use the declared
+        # roles. Where these differ, the bank would be earthed or refused.
+        cfg == "WYE" && (nlabels === nothing ? _neutral_pos(cap_tm) :
+                         _neutral_pos(cap_tm, nlabels)) === nothing && continue
+
         # Round-trip guard: the candidate must reproduce B on the shunt's terminals.
         cand = Dict{String,Any}("bus" => bus_id, "terminal_map" => cap_tm,
                                 "configuration" => cfg, "v_nom" => v_nom,
@@ -941,5 +1015,47 @@ function _fix_snap_transformer_impedance!(net′, entries, z_min_pu)
                 "$(round(zpu, sigdigits=2)) pu < $(z_min_pu) pu — snapped to exactly " *
                 "zero (well-posed ideal transformer in the IVR formulation)"))
         end
+    end
+end
+
+# Pass 12. `_unloaded_free_taps` judges the units. Those of a bank are held together
+# or not at all.
+function _fix_unloaded_taps!(net′, entries)
+    units = _unloaded_free_taps(net′)
+    by_node = Dict{Int,Vector{eltype(units)}}()
+    foreach(u -> push!(get!(() -> eltype(units)[], by_node, u.node), u), units)
+    bank_of = _transformer_bank_units(net′); banks = Dict{Any,Vector{Vector{Float64}}}()
+    for ((subtype, id), bank) in bank_of
+        push!(get!(() -> Vector{Float64}[], banks, bank), _target_taps(subtype, net′["transformer"][subtype][id]))
+    end
+    for u in units
+        t = net′["transformer"][u.subtype][u.id]
+        key, lo_key, hi_key = _tap_keys(u.subtype)
+        bank = get(banks, get(bank_of, (u.subtype, u.id), nothing), Vector{Float64}[])
+        invalid = any(v -> any(x -> !_tap_value_is_valid(x.stored), v.taps), by_node[u.node])
+        at = "at $key = $(join(u.held, ", ")) "
+        problem = u.reason !== nothing ? u.reason :
+            invalid ? "a stored $key is not a valid tap" :
+            !allequal(bank) ? "the units of its bank would be held at different taps, which can drive a current around the bank" :
+            u.limit !== nothing ? at * u.limit : nothing
+        power = isnan(u.no_load_va) ? "" :
+            " Estimated no-load power behind it: $(_fmt_va(u.no_load_va)), of which $(round(u.no_load_w; sigdigits=3)) W " *
+            "active; the range of the tap changes it by $(_fmt_va(u.tap_dependent_va))."
+        if problem !== nothing
+            push!(entries, TransformEntry(:transformer, u.id, "$lo_key, $hi_key", nothing, nothing,
+                "fix_unloaded_taps", :heuristic,
+                "skipped: $(u.subtype) transformer '$(u.id)' has a free tap" *
+                (isempty(u.sides) ? "; " : " and feeds no load, generator or IBR, but ") * problem * "." * power))
+            continue
+        end
+        old = Dict{String,Any}(lo_key => t[lo_key], hi_key => t[hi_key])
+        two = u.subtype == "open_delta_regulator"
+        t[lo_key] = two ? copy(u.held) : only(u.held)
+        t[hi_key] = two ? copy(u.held) : only(u.held)
+        why = any(x -> !(x.lo <= x.stored <= x.hi), u.taps) ? "the value in range nearest to its $key" : "its declared $key"
+        all(x -> x.declared, u.taps) || (why = "$(join(u.held, ", ")), because it declares no $key and the OPF reads that as 1")
+        push!(entries, TransformEntry(:transformer, u.id, "$lo_key, $hi_key", old,
+            Dict{String,Any}(lo_key => t[lo_key], hi_key => t[hi_key]), "fix_unloaded_taps", :heuristic,
+            "$(u.subtype) transformer '$(u.id)' feeds no load, generator or IBR; its tap is held at $why." * power))
     end
 end

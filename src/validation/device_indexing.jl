@@ -38,6 +38,30 @@ function _index_bus_neutral(net, bid, roles=_index_roles(net))
     length(ns)==1 ? only(ns) : nothing
 end
 
+# The role of each terminal of `tm` on bus `bid`, and the reason why they cannot be
+# used for indexing, or `nothing`: `(reason, roles)`.
+function _index_terminal_roles(net, bid, tm, roles)
+    _index_strings(tm) || return ("terminal_map_shape", String[])
+    buses = get(net,"bus",nothing)
+    b = buses isa AbstractDict ? get(buses,bid,nothing) : nothing
+    b isa Dict || return ("unknown_bus", String[])
+    roles===nothing && return ("role_declaration_shape", String[])
+    nn = _index_bus_neutral(net,bid,roles)
+    role(t) = begin
+        roles.inferred && t==nn && return "neutral"
+        n = (t in roles.phase) + (t in roles.neutral) + (t in roles.earth)
+        n==0 ? "unclassified" : n>1 ? "ambiguous" :
+            t in roles.phase ? "phase" : t in roles.neutral ? "neutral" : "earth"
+    end
+    rs = String[role(t) for t in tm]
+    names = get(b,"terminal_names",String[])
+    reason = any(t -> !(t in names),tm) ? "unknown_terminal" :
+        any(r -> r in ("ambiguous","unclassified"),rs) ? "unresolved_roles" :
+        length(_conductor_neutrals(b, roles.neutral)) > 1 ? "multiple_bus_neutrals" :
+        "earth" in rs ? "unsupported_earth_conductor" : nothing
+    (reason, rs)
+end
+
 function _device_index_context(net, kind, id, c; roles=_index_roles(net))
     bid = kind=="bus" ? id : get(c,"bus",nothing)
     tm = get(c,kind=="bus" ? "terminal_names" : "terminal_map",nothing)
@@ -49,33 +73,7 @@ function _device_index_context(net, kind, id, c; roles=_index_roles(net))
         "terminal_map"=>tm,"map_positions"=>_index_strings(tm) ? collect(eachindex(tm)) : Int[],
         "resolved_roles"=>String[], "role_source"=>roles===nothing ? "invalid" :
             roles.inferred ? "inferred" : "declared", "knowledge_ids"=>["PSK-000002"])
-    b = get(get(net,"bus",Dict()),bid,nothing)
-    reason = if !_index_strings(tm)
-        "terminal_map_shape"
-    elseif !(b isa Dict)
-        "unknown_bus"
-    elseif roles===nothing
-        "role_declaration_shape"
-    else
-        nn = _index_bus_neutral(net,bid,roles)
-        rs = map(tm) do t
-            matches = [r for (r,s) in (("phase",roles.phase),("neutral",roles.neutral),("earth",roles.earth)) if t in s]
-            roles.inferred && t==nn && return "neutral"
-            length(matches)==1 ? only(matches) : isempty(matches) ? "unclassified" : "ambiguous"
-        end
-        evidence["resolved_roles"] = rs
-        if any(t -> !(t in get(b,"terminal_names",String[])),tm)
-            "unknown_terminal"
-        elseif any(r -> r in ("ambiguous","unclassified"),rs)
-            "unresolved_roles"
-        elseif length(_conductor_neutrals(b, roles.neutral)) > 1
-            "multiple_bus_neutrals"
-        elseif "earth" in rs
-            "unsupported_earth_conductor"
-        else
-            nothing
-        end
-    end
+    reason, evidence["resolved_roles"] = _index_terminal_roles(net,bid,tm,roles)
     evidence["status"] = reason===nothing ? "assessed" : "indeterminate"
     evidence["reason"] = reason
     reason===nothing || return (n=nothing, neutral=false, domain="unassessed", evidence=evidence)
@@ -107,16 +105,65 @@ function _index_field!(findings, kind, id, c, ctx, field, lengths;
                        scalar=false, code="W.INT.DIM_MISMATCH", section=:integrity,
                        severity=WARNING, domain=ctx.domain, required=false)
     v=get(c,field,nothing)
-    v===nothing && !required && return 0
+    # An explicit null is not an absent s_max (`_s_max_shape_issue`); a null entry
+    # is an unlimited one, also in a case that did not pass through `parse_bmopf`.
+    s_max_given=field=="s_max" && haskey(c,field)
+    v===nothing && !required && !s_max_given && return 0
+    s_max_given && v isa AbstractVector && (v=replace(v,nothing=>Inf))
     allowed=sort!(unique(collect(lengths)))
     valid=(_index_numbers(v) && length(v) in allowed) || (scalar && _index_number(v))
     valid && return 0
     d=merge(ctx.evidence,Dict{String,Any}("field"=>field,"indexing_domain"=>domain,
         "expected_lengths"=>allowed,"scalar_allowed"=>scalar,"observed_shape"=>_index_shape(v)))
+    observed = v isa AbstractVector ? "$(length(v)) entries" :
+        v === nothing ? "no value" : v isa Number ? "a scalar" : "a value that is not a vector"
     push!(findings,Finding(severity,code,section,Symbol(kind),id,
-        "$kind '$id': $field does not match the $domain indexing contract.",d))
+        "$kind '$id': $field has $observed" *
+        (v isa AbstractVector && length(v) in allowed ? ", not all numeric" : "") *
+        "; the $domain indexing contract allows $(join(allowed, " or ")).",d))
     1
 end
+
+"""
+    _s_max_shape_issue(value, n; empty_is_absent) -> Union{Nothing,String}
+
+What is wrong with the shape of an `s_max` field on an element with `n` coils
+(generator, IBR) or `n` conductors (line, linecode, switch), or `nothing` when it
+is absent (`value === missing`) or has `n` entries. `s_max` is never padded,
+truncated or broadcast, so a plain number is refused, also for `n == 1`: an entry
+without a limit is `Inf`, stored as `null` in a file. An explicit null for the
+whole field is refused, because on a line it could mean "unlimited" or "take the
+linecode's rating". `empty_is_absent` is true for generators and IBRs, whose empty
+limit arrays mean "no authored limits" (docs/src/device_indexing.md); on a line an
+empty array would cancel the linecode's rating.
+
+The OPF builders refuse a record with an issue, and the integrity check reports
+it as `W.INT.DIM_MISMATCH`.
+"""
+function _s_max_shape_issue(value, n::Integer; empty_is_absent::Bool)
+    value === missing && return nothing
+    value === nothing && return "an explicit null, not a vector,"
+    if value isa AbstractVector
+        all(x -> x === nothing || _index_number(x), value) ||
+            return "an entry that is not a number"
+        length(value) == n && return nothing
+        empty_is_absent && isempty(value) && return nothing
+        return "$(length(value)) $(length(value) == 1 ? "entry" : "entries")"
+    end
+    return "a single value, not a vector,"
+end
+
+# Shared by the OPF builders and the integrity check. `owner` starts the sentence
+# ("Line 'l1'") and `unit` says what one entry belongs to.
+_s_max_shape_message(owner, issue, n, unit) =
+    "$owner: s_max has $issue but the element has $n $unit$(n == 1 ? "" : "s"). " *
+    "Supply one entry per $unit; for one without a limit write Inf (null in a JSON file)."
+
+_branch_s_max_finding(kind, id, owner, value, issue, n, refused) =
+    Finding(WARNING, "W.INT.DIM_MISMATCH", :integrity, kind, id,
+        _s_max_shape_message(owner, issue, n, "conductor") * " The OPF refuses $refused.",
+        Dict{String,Any}("field" => "s_max", "expected_lengths" => [n],
+            "observed_shape" => _index_shape(value), "indexing_domain" => "conductor"))
 
 function _check_device_dimensions!(net, findings)
     roles=_index_roles(net); count_issues=0

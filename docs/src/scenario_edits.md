@@ -27,7 +27,7 @@ that is the point of the study.
 | How much demand does a lower substation voltage save (CVR)? How much PV fits before voltages rise too far? | [`SourceVoltageEdit`](@ref), with [`LoadLawEdit`](@ref) for the load response |
 | How sensitive is my result to the load model? | [`LoadLawEdit`](@ref) |
 | How much depends on loads being phase-to-neutral rather than phase-to-phase? | [`DeltaLoadEdit`](@ref) |
-| How do TT and multiple-earthed-neutral earthing compare? | [`GroundingEdit`](@ref) |
+| How do a neutral earthed only at the supply and a multiple-earthed neutral compare? | [`GroundingEdit`](@ref) |
 | What spread of unbalance and neutral current do unknown customer phases cause? | [`ServicePhaseEdit`](@ref), swept over seeds |
 | Does my conclusion depend on which plausible transformer unit is installed? | [`TransformerSnapEdit`](@ref), with the lowest- and highest-impedance units |
 | How much does the grid behind the source (its fault level) change voltages and unbalance? | [`SourceImpedanceEdit`](@ref) |
@@ -170,7 +170,9 @@ range (for example ANSI C84.1 ranges A and B, or EN 50160's ±10 %); the edit
 does not check or move voltage bounds.
 
 The factor resembles the OpenDSS `Vsource` `pu` property, but it is relative to
-the case's own baseline setpoint, not to a separately declared `basekv`. Editing
+the case's own baseline setpoint, not to the
+[nominal voltage](@ref source-nominal-voltage). Voltage levels and per-unit bases
+stay at the nominal, unless nothing in the case states it. Editing
 one source in an AC island that has other sources raises
 `W.SCENARIO.SOURCE_REFERENCE_CHANGED`; the other sources are not adjusted. A
 source whose `time_series` scales `v_magnitude` is not supported yet.
@@ -190,7 +192,7 @@ Give the impedance as the three-phase short-circuit power at the bus, the
 figure a network operator publishes for a substation, and the edit applies
 the IEC 60909-0 network-feeder relation ``|Z_1| = c\,U^2/S''_k``
 ([ref. 10](@ref scenario-refs)). Here ``U`` is the line-to-line voltage, by
-default √3 times the source's phase setpoint, and ``c`` is the voltage factor,
+default √3 times the source's [nominal voltage](@ref source-nominal-voltage), and ``c`` is the voltage factor,
 1 by default. The magnitude is split by `x_over_r`, which defaults to 10, the
 standard's ``R = 0.1\,X`` for an unknown ratio. The zero-sequence impedance
 is `z0_over_z1` times ``|Z_1|``. You can give `z1` and `z0` in ohms instead,
@@ -254,12 +256,20 @@ used to hold at 0 V.
 
 By default the edit keeps the original case as its no-load limit, up to
 the magnetizing current's drop across the leakage impedance. The source's
-angles are advanced by 30° to compensate the delta–wye phase shift, and the
+angles are advanced by 30° for a positive-sequence source, and set back by 30°
+for a negative-sequence one, to compensate the delta–wye phase shift, and the
 tap is calibrated so that the ideal no-load ratio returns the old setpoint
-(its balanced mean, if the setpoint was unbalanced). Under load, the busbar voltage is then a result of the
-transformer drop. `tap = :free` makes the tap an OPF decision in the unit's
-range, and `s_sc` adds the [`SourceImpedanceEdit`](@ref) impedance of the
-upstream grid.
+(its balanced mean, if the setpoint was unbalanced). The edit cannot return an
+unbalanced setpoint: a delta winding does not return angles that are not
+balanced, and the magnitudes are replaced by their mean. It therefore skips a
+source that is far from balanced, in its angles (`source_angles_unbalanced`) or
+in its magnitudes (`source_magnitudes_unbalanced`). For an accepted source,
+`I.SCENARIO.SUPPLY_TAP_CALIBRATED` gives the no-load voltage of each phase;
+with another `tap`, `I.SCENARIO.SUPPLY_SOURCE_UNBALANCED` does so when the
+source is not balanced.
+Under load, the busbar voltage is then a result of the transformer drop.
+`tap = :free` makes the tap an OPF decision in the unit's range, and `s_sc`
+adds the [`SourceImpedanceEdit`](@ref) impedance of the upstream grid.
 
 ```@example scenario_strength
 function supply_point(net)
@@ -294,9 +304,11 @@ The edit adds assumptions as well as physics. A reference unit is a plausible
 unit of its region, not the installed one, and the upstream voltage is an
 assumption too. When the busbar voltage is known from measurement, a pinned
 source at that voltage can be the better boundary condition. The edit
-records the clock number of a reference unit but does not reproduce it: the
-`delta_wye` model always makes the secondary lag by 30°, which matters only
-when the upstream bus has other sources.
+records the clock number of a reference unit but does not reproduce it: with
+the terminal maps it writes, the secondary lags by 30° for a source whose
+angles are positive sequence in `terminal_map` order, and leads by 30° for a
+negative-sequence one. This matters only when the upstream bus has other
+sources.
 
 The [upstream-supply tutorial](@ref tutorial-upstream-supply) compares the
 pinned busbar with the supplied feeder on PV hosting capacity, unbalance,
@@ -327,9 +339,9 @@ the edit resolves it explicitly, per sub-load, and records the source:
 |---|---|
 | `:explicit` | `v_ref`, in the coil's own coordinate (phase-to-neutral for WYE coils, line-to-line for DELTA and phase-to-phase coils) |
 | `:existing` | the load's current `v_nom` |
-| `:connection_nominal` | the nominal bus voltage propagated from the sources' baseline setpoints; for a phase-to-phase coil, the pair voltage of the bus's nominal arrangement, computed as for voltage bounds: from a declared `va_nom`, else 2× on a recognized split-phase bus or ``\sqrt{3}``× on a three-phase bus (two undeclared terminals are ambiguous and the load is skipped) |
+| `:connection_nominal` | the nominal bus voltage propagated from the [nominal voltages of the sources](@ref source-nominal-voltage) of the baseline; for a phase-to-phase coil, the pair voltage of the bus's nominal arrangement, computed as for voltage bounds: from a declared `va_nom`, else 2× on a recognized split-phase bus or ``\sqrt{3}``× on a three-phase bus (two undeclared terminals are ambiguous and the load is skipped) |
 
-Because `:connection_nominal` uses the baseline setpoints, the law stays
+Because `:connection_nominal` uses the baseline, the law stays
 anchored at the nominal voltage after a [`SourceVoltageEdit`](@ref), in either
 order ([Combining edits](@ref "Combining edits")).
 
@@ -508,16 +520,21 @@ Two consequences to expect:
 In four-wire networks the earthing arrangement shapes neutral voltages,
 neutral and earth currents, losses and therefore OPF results
 ([refs. 6–7](@ref scenario-refs)). Many feeders' earthing is only partly known, so
-comparing arrangements is a common study. Three arrangements recur (IEC
-60364-1 defines the system types):
+comparing arrangements is a common study. Three arrangements of the neutral
+recur:
 
-- **TT.** Only the supply transformer's neutral is earthed. Customers have
-  their own earth electrodes, which are not connected to the neutral.
-- **TN-C-S / PME.** The neutral is also earthed at customer installations.
-  Australia and New Zealand call this the *multiple earthed neutral* (MEN)
-  system (AS/NZS 3000). The many earth paths hold the neutral close to earth
-  potential.
+- **Earthed at the supply only.** The supply transformer's neutral is the
+  only earthed point of the neutral. TT and TN-S systems have this in common.
+- **Multiple earthed.** The neutral is also earthed downstream, for example
+  at customer installations, as in the *multiple earthed neutral* (MEN)
+  system of Australia and New Zealand (AS/NZS 3000). The many earth paths
+  hold the neutral close to earth potential.
 - **Isolated.** No earth path at all. This is outside what an edit can add.
+
+These describe where the neutral is earthed, not the protective-earthing
+system (TN-S, TN-C-S, TT or IT, defined in IEC 60364-1). That depends on how
+the exposed conductive parts of installations are earthed, which the data
+model does not represent, so it cannot tell TT from TN-S (PSK-000002).
 
 [`GroundingEdit`](@ref) adds earth connections to bus neutrals so that such
 arrangements can be compared on the same feeder:
@@ -527,6 +544,10 @@ tt,  _ = apply_scenario(net, GroundingEdit(template = :transformer_secondaries, 
 men, _ = apply_scenario(net, GroundingEdit(template = :load_buses, impedance = 10.0,
     assumptions = ["MEN earthing at every customer point, 10 Ω electrode"]))
 ```
+
+The result named `tt` has a neutral earth added at the supply transformer, and
+would represent a TN-S system equally well; `men` has one added at every
+customer point. Earths already in the case stay in both.
 
 - **Where.** Explicit `bus_ids`, or a `template`: `:load_buses` (every
   customer point), `:leaf_buses` (feeder ends: one incident branch, never a

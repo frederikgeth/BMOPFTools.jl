@@ -1,4 +1,4 @@
-- PowerIO compatibility moves to 0.12 (minimum 0.12.5). PowerIO 0.12 writes
+- PowerIO compatibility moves to 0.12 (minimum 0.12.6). PowerIO 0.12 writes
   only the dsopt-schema BMOPF 0.2.0 proposal and refuses the
   `bmopf-json@0.1.0` token `from_dss` used. `from_dss` now emits `bmopf-json`
   and renames the fields whose 0.2.0 name differs from this package's draft

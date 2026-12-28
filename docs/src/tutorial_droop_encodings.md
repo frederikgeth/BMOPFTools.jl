@@ -304,7 +304,7 @@ relaxation, so it is neither a bound nor a certificate:
 `droop_encoding = :complementarity` keeps every kink. Each knot becomes a
 hinge variable ``t \ge 0`` with the pair ``t - z \ge 0``, ``t\,(t - z) = 0``,
 so ``t = \max(0, z)`` exactly (the derivation is in the tech note's
-[section 2.4](@ref droop-complementarity)). Ipopt and MadNLP cannot take such
+[section 2.6](@ref droop-complementarity)). Ipopt and MadNLP cannot take such
 pairs, and the engine refuses the encoding there rather than smoothing
 silently. POUNCE takes them natively and picks a formulation itself; CCOpt
 takes them through MathOptComplements' bridges (see

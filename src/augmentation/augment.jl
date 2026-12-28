@@ -35,7 +35,7 @@ A 2-tuple `(net′, manifest)` where:
 
 # Passes (in order)
 0. **Voltage snapping** *(optional)* — snap each bus's derived nominal to a
-   standard IEC 60038 / ANSI C84.1 level and write `v_declared`
+   level of the chosen preset (or of `levels`) and write `v_declared`
    (`[augment.voltage_snap]` in `config`; off by default)
 1. **Voltage bounds** — `v_min`/`v_max`, `vpn_min`/`vpn_max`,
    `vpp_min`/`vpp_max`, `vuf_max` on supported buses (instantaneous study policies)
@@ -44,13 +44,17 @@ A 2-tuple `(net′, manifest)` where:
    conductor is filled with that conductor's published rating, and (if asked)
    a wire's resistance and geometry ([`match_conductor_type`](@ref);
    `[augment.conductor_snap]` in `config`; off by default). Then opt-in
-   synthetic `i_max` estimates from R₁₁ for the linecodes still without one;
+   synthetic `i_max` estimates from the conductor resistance for the linecodes
+   still without one; linecodes whose conductor resistance cannot be separated
+   from a common return are listed in the manifest's `edit_findings`;
    no verified ampacity claim
 3. **Generation** — slack cost on voltage sources; `q_min`/`q_max` on
    existing generators with `p_max` (cos φ capability, EN 50549-1 default)
 4. **IBR bounds** — missing P and Q bounds on IBRs (`apply_ibr`)
 5. **Smart-IBR controls** — Volt-var / Volt-watt defaults (AS/NZS 4777.2;
-   `[augment.smart_ibr]` in `config`)
+   `[augment.smart_ibr]` in `config`). A preset is installed only where the units
+   read its nominal voltage; otherwise the law stays blank and `edit_findings`
+   holds `W.IBR.PRESET_VOLTAGE_MISMATCH` or `W.IBR.PRESET_VOLTAGE_UNKNOWN`
 6. **DC network** — `dc_bus` bounds and `dc_source` dispatch (`apply_dc`)
 7. **Reference transformer units** *(optional)* — fill a transformer's absent
    leakage and no-load fields (and, if asked, its tap range) from the matching
@@ -81,6 +85,7 @@ function augment_case(net::Dict{String,Any};
     _check_current_inference_mode(recipe.thermal_mode, "thermal_mode")
     analysis = _normalize_analysis(analysis, ("voltage_levels", "provenance"),
                                    "augment_case")
+    net    = _checked_limits(net)
     net′   = deepcopy(net)
     _materialize_roles_if_valid!(net′)
     entries = TransformEntry[]
@@ -99,15 +104,20 @@ function augment_case(net::Dict{String,Any};
     lc_classifications = _extract_lc_classifications(prov_result)
 
     # ── Pass 0: voltage-level snapping (optional, config-driven) ──────────────
-    # Snap each bus's derived nominal to a standard IEC/ANSI level and write
-    # v_declared, so the bounds pass references the standardized voltage.
-    _apply_voltage_snap!(net′, entries, _voltage_snap_cfg(config), bus_voltage_map)
+    # Snap each bus's derived nominal to a level of the chosen preset and write
+    # v_declared, so the bounds pass references the standardized voltage. An
+    # undecided level is not snapped: it would turn into a declared voltage.
+    pass_findings = Finding[]
+    nominals = _ConductorNominals(net′, bus_voltage_map)
+    _apply_voltage_snap!(net′, entries, _voltage_snap_cfg(config),
+                         filter(p -> !(first(p) in nominals.unsettled), nominals.cv.levels);
+                         findings = pass_findings)
 
     # ── Pass 1: voltage bounds ────────────────────────────────────────────────
-    _apply_voltage_bounds!(net′, entries, recipe, bus_voltage_map)
+    _apply_voltage_bounds!(net′, entries, recipe, nominals.cv.levels, nominals; findings = pass_findings)
 
     # ── Pass 1b: intra-bus angle-difference bounds (opt-in) ──────────────────
-    recipe.apply_va_diff_bounds && _apply_angle_diff_bounds!(net′, entries, recipe)
+    recipe.apply_va_diff_bounds && _apply_angle_diff_bounds!(net′, entries, recipe, nominals)
 
     # ── Pass 2, first: standard conductors (opt-in, config-driven) ───────────
     # Before the thermal pass, so that a linecode a standard conductor rates is
@@ -115,7 +125,7 @@ function augment_case(net::Dict{String,Any};
     _apply_conductor_snap!(net′, entries, _conductor_snap_cfg(config))
 
     # ── Pass 2: thermal limits ────────────────────────────────────────────────
-    _apply_thermal!(net′, entries, recipe, lc_classifications; config)
+    _apply_thermal!(net′, entries, recipe, lc_classifications; config, findings = pass_findings)
     # Opt-in: convert per-conductor s_max on lines/switches into i_max (I = S/v_ref).
     _apply_power_to_current!(net′, entries, recipe, bus_voltage_map)
 
@@ -127,7 +137,8 @@ function augment_case(net::Dict{String,Any};
     recipe.apply_ibr && _apply_ibr_augmentation!(net′, entries, recipe)
 
     # ── Pass 5: smart-IBR Volt-var/Volt-watt defaults (config-driven) ───
-    _apply_smart_ibr_augmentation!(net′, entries, _smart_ibr_cfg(config))
+    _apply_smart_ibr_augmentation!(net′, entries, _smart_ibr_cfg(config),
+                                   pass_findings, bus_voltage_map)
 
     # ── Pass 6: DC network defaults (dc_bus bounds, dc_source dispatch) ──
     recipe.apply_dc && _apply_dc_network_augmentation!(net′, entries, recipe)
@@ -145,6 +156,7 @@ function augment_case(net::Dict{String,Any};
         entries,
         fb,
         fa,
+        pass_findings,
     )
 
     (net′, manifest)

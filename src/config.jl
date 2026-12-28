@@ -292,7 +292,10 @@ function load_config(path::Union{AbstractString,Nothing}=nothing)::Dict{String,A
     problems, retired = _config_problems(user, defaults)
     _config_throw(problems, " in $path")
     _config_warn_retired(retired, " in $path")
-    _deep_merge(defaults, _config_normalize(_config_strip_retired(user), defaults))
+    merged = _deep_merge(defaults, _config_normalize(_config_strip_retired(user), defaults))
+    _solution_tolerances(merged)    # throws on a negative or non-finite tolerance
+    _config_check_country(merged["provenance"]["load_placement"]["region"], "provenance.load_placement.region")
+    merged
 end
 
 # Loaded once at package load. Treated as read-only; callers that need
@@ -317,6 +320,8 @@ function _check_config(cfg::AbstractDict)
     problems, retired = _config_problems(cfg)
     _config_throw(problems, "")
     _config_warn_retired(retired, "")
+    region = get(get(get(cfg, "provenance", Dict()), "load_placement", Dict()), "region", "")
+    _config_check_country(region, "provenance.load_placement.region")
     nothing
 end
 
@@ -450,6 +455,15 @@ function _config_check_numbers(sec::AbstractDict, prefix::AbstractString;
     end
     isempty(bad) || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " * join(bad, "\n  - ")))
     sec
+end
+
+# A two-letter country code with an optional suffix, in capitals, or "".
+function _config_check_country(value::AbstractString, path::AbstractString)
+    code = uppercase(strip(value))
+    isempty(code) || occursin(r"^[A-Z]{2}(-.+)?$", code) || throw(ArgumentError(
+        "invalid BMOPFTools configuration:\n  - `$path` must be a two-letter code such as \"AU\" or \"GB\", " *
+        "optionally with a suffix as in \"GB-NGED\", or empty; got $(repr(value))"))
+    code
 end
 
 # Convenience section accessors — used as default keyword values so each pass

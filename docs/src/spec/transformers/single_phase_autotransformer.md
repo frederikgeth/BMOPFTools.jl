@@ -223,12 +223,45 @@ $\textcolor{blue}{J^{\text{fr}}_x}$, implied by their circles.
 `_add_autotransformer!` with the shared `_add_regulating_winding!`. Because the
 two buses share copper, the regulator does not change the per-unit voltage
 base (see [Units and scaling](../../opf.md#Units-and-scaling)). The bond
-is not registered with the ideal-loop check, so three units with three bonds
-build and solve; their individual bond currents are then not meaningful. The bond
 current is the extra from-side current index 2. The tap variable, when free, is
 $n^{\text{eff}}$ itself. The primitive admittance agrees with OpenDSS's
 `YPrim` for a two-winding transformer tapped on winding 2 (tap $a$ for type B,
 $1/a$ for type A) at taps 0.95 to 1.10.
+
+A **redundant bond** has no voltage equation, and its current is fixed at zero.
+A bond is redundant if perfect grounds and the bonds of other regulators already
+hold its two terminals at one voltage: a bond between two perfectly grounded
+terminals (as when an OpenDSS deck writes `bus=src.1.0` and `bus=reg.1.0`), and
+all but one of the parallel bonds of a bank, where the first unit in name order
+keeps the bond. Its voltage equation adds nothing and its current is
+undetermined, which makes the optimality system singular. Between two perfectly
+grounded terminals, zero is also the current of a bond with any small resistance,
+and each coil then returns to the earth of its own side, as the isolated windings
+of the OpenDSS equivalent do. The voltages, winding currents and losses do not
+depend on the choice. The rule covers the straight-through phase of an
+[open-delta regulator](open_delta_regulator.md) too.
+
+A **loop that a bond closes with another ideal element** is refused with
+`E.INT.IDEAL_LOOP`, by validation and by the model build. The other element is a
+closed switch, a zero-impedance line or an ideal transformer. The usual case is a
+regulator whose supply-side neutral is perfectly grounded, and whose load-side
+neutral is not but is joined by a closed four-wire switch to a bus whose neutral
+is: the neutral current can circulate through the bond, the switch and the earth.
+A closed bypass switch that includes the neutral is another. Other loops of ideal
+elements are refused as well (see
+[Switches](../switch.md#Realisation)), because the case holds an element that can
+be changed, and because the current reported for that element, and checked against
+its rating, would be arbitrary. The Finding names the switch, line or transformer
+and lists the regulators in `regulator_bonds`. Leave the neutral out of the
+switch's or line's terminal maps, since the bond already ties it, or give the
+element its impedance. Both give the voltages and winding currents of the same
+circuit in OpenDSS (`test/regulator_bond_tests.jl`).
+[`fix_case`](@ref) leaves the neutral out where that changes nothing else (see
+[pass 8](@ref fix)).
+[`collapse_closed_switches`](@ref) and [`simplify_network`](@ref) resolve a loop
+through a switch by merging the two buses, which gives the same voltages but drops
+the switch's current and rating, and can give other earth currents (see below).
+They do not change a zero-impedance line, or a bypass switch across the regulator.
 
 A unit whose coil on one side has no reference terminal, as in the one-bond
 wye bank, carries no bond. Its other side's reference terminal must be a
@@ -239,3 +272,25 @@ them is refused, although both models would hold it at earth potential. For the 
 leakage, the power-flow voltages satisfy KCL through the `ybus_passive` matrix
 at the regulated phase terminals within 1e-7 of the load current
 (`test/transformer_spec_equations_tests.jl`).
+
+### [Ideal neutral paths](@id ideal-neutral-paths)
+
+The bond and the perfect earths are exactly ideal in this model. When they form
+parallel paths, no impedance says how the return current divides between them, so
+the division is a **modeling convention**. Voltages, losses, and phase and winding
+currents do not depend on it. The currents in the neutral poles, the bonds and the
+earths do.
+
+For one regulator with its supply neutral earthed, a closed four-wire switch behind
+it, and an earthed neutral at the far side of the switch
+(`test/data/regulator_bonds/regulator_switch.dss`):
+
+| Model | Switch neutral (A) | Current at each of the two earths (A) |
+|---|---|---|
+| [`fix_case`](@ref): pole left out, the return passes through the earths and the bond | no pole (0) | 172.935 |
+| [`collapse_closed_switches`](@ref) or [`simplify_network`](@ref): buses merged, bond redundant | no switch | 0.00 |
+| OpenDSS: isolated windings, no bond | 172.935 | not compared |
+
+Compare voltages, losses, and phase and winding currents with OpenDSS. Do not
+compare, or check against a rating, the current of a neutral pole, a bond or an
+earth on such a parallel path.

@@ -49,7 +49,11 @@ function closure_case(path, scenario, tol)
     src = get(d, "negative_curvature_sources", Dict{String,Float64}())
     return [replace(basename(path), ".json" => ""), scenario, tol,
         num_variables(opf_model(ctx)), termination_status(opf_model(ctx)), b.status,
-        b.lower_bound, b.candidate_objective, b.candidate_gap_relative,
+        b.lower_bound, b.candidate_objective,
+        # Relative to |f|, as in Section 10 of the tech note; the package's
+        # `candidate_gap_relative` divides by the larger of |f| and |LB|.
+        b.candidate_gap === nothing || iszero(b.candidate_objective) ? nothing :
+            b.candidate_gap / abs(b.candidate_objective),
         b.min_reduced_eigenvalue, viol === nothing ? nothing : viol["normalized"],
         get(d, "bound_source", nothing), join(unique(f.code for f in b.findings), ","),
         get(b.terms, "complementarity", nothing),

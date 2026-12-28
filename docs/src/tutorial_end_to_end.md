@@ -102,7 +102,7 @@ reach [`analyze`](@ref) as findings (see
 
 ## 2. Analyze & diagnose
 
-[`analyze`](@ref) runs fifteen passes (inventory, connectivity, voltage levels,
+[`analyze`](@ref) runs sixteen passes (inventory, connectivity, voltage levels,
 provenance, schema, completeness, domain rules, redundancy, integrity, spec
 conformance, benchmark readiness, and more) and returns a
 [`SummaryReport`](@ref). Each diagnostic is a [`Finding`](@ref) with a stable
@@ -150,7 +150,7 @@ The default [`FixRecipe`](@ref) runs the exact and scope-reducing repairs
 (largest connected component, series-line merging, zero-load removal, satisfied
 source-bus bounds, earthed ideal conductors); the passes that idealize
 impedances or change OPF physics are opt-in. The
-[`fix_case` pass table](@ref fix) lists all eleven. On this feeder the
+[`fix_case` pass table](@ref fix) lists all twelve. On this feeder the
 manifest shows the stub lines and their leaf buses removed, and the lines at
 buses where the linecode changes left unmerged.
 
@@ -235,7 +235,8 @@ before augmentation.
 
 !!! warning "Absent ratings stay absent"
     The tutorial's source DSS files declare neither `normamps` nor `emergamps`,
-    so its lines carry no `i_max` after `from_dss`, and the default augmentation
+    so its lines carry no `i_max` after `from_dss` (see
+    [Line ratings](@ref dss-line-ratings)), and the default augmentation
     above adds none, so the OPF has no line `i_max` to enforce. Saved networks
     from older imports can still hold `i_max` arrays that materialize the
     OpenDSS 600 A default; re-import from the source DSS to remove them. Do
@@ -245,7 +246,7 @@ before augmentation.
 If your study explicitly calls for synthetic ampacity estimates, select
 `AugmentationRecipe(apply_thermal = true)`; it fills only eligible linecodes
 that lack `i_max` and tags each estimate `:heuristic`. Read the
-[thermal pass](@ref "Pass 2 — Thermal limits") reference for its R₁₁ lookup and
+[thermal pass](@ref "Pass 2 — Thermal limits") reference for its resistance lookup and
 applicability limits before relying on the numbers.
 
 A transformer's thermal limit is a different mechanism: its nameplate

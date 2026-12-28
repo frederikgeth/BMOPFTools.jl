@@ -29,6 +29,7 @@ The output includes the `"data_model" => ENGINEERING` marker that PMD expects.
 """
 function to_pmd(net::Dict{String,Any};
                 frequency::Real=50.0, sbase::Real=1e6)::Dict{String,Any}
+    net = _checked_limits(net)
     eng = Dict{String,Any}()
 
     # PMD requires this marker
@@ -181,8 +182,8 @@ function _bus_to_pmd(b::Dict{String,Any}, vscale::Real, id)::Dict{String,Any}
     # BMOPF v_min/v_max are per-phase arrays; PMD vm_lb/vm_ub are scalar per bus,
     # so reduce to a scalar only when every phase shares the same bound — a
     # genuinely per-phase bound cannot be represented and is an error.
-    haskey(b, "v_min") && (pmd["vm_lb"] = _reduce_phase_bound(b["v_min"], "v_min", id) / vscale)
-    haskey(b, "v_max") && (pmd["vm_ub"] = _reduce_phase_bound(b["v_max"], "v_max", id) / vscale)
+    _limits_something(b, "v_min") && (pmd["vm_lb"] = _reduce_phase_bound(b["v_min"], "v_min", id) / vscale)
+    _limits_something(b, "v_max") && (pmd["vm_ub"] = _reduce_phase_bound(b["v_max"], "v_max", id) / vscale)
 
     pmd["status"] = "ENABLED"
     pmd

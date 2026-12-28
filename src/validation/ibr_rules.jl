@@ -177,7 +177,8 @@ _known_voltage_reference(raw) =
 Why this device cannot carry the droop objects `curves` (`law => object` pairs)
 although the engine supports the objects themselves: a `THREE_LEG` unit carries
 no droop, and a phase-to-phase reference needs two phases unless the unit is
-`SINGLE_PHASE`, whose reference is its own terminal pair.
+`SINGLE_PHASE`, whose reference is its own terminal pair. A curve that is a
+fraction of `s_max` needs a finite rating on every coil.
 """
 function _ibr_droop_device_issue(inv, curves, nlabels)
     topology = get(inv, "topology", "FOUR_LEG")
@@ -188,6 +189,15 @@ function _ibr_droop_device_issue(inv, curves, nlabels)
             ref = obj isa AbstractDict ? get(obj, "voltage_reference", nothing) : nothing
             ref isa AbstractString && startswith(uppercase(ref), "PP") &&
                 return "$law voltage_reference '$ref' needs at least two phases"
+        end
+    end
+    # The curve is a fraction of the coil's rating, so "no limit" is no base.
+    ratings = get(inv, "s_max", nothing)
+    if ratings isa AbstractVector && any(x -> x isa Real && !isfinite(x), ratings)
+        for (law, obj) in curves
+            law == "volt_var" || (obj isa AbstractDict &&
+                _volt_watt_base_field(get(obj, "p_ref", "S_MAX")) == "s_max") || continue
+            return "$law is a fraction of s_max, which must then be finite on every coil"
         end
     end
     return nothing
@@ -258,6 +268,10 @@ for `:VAR_MAX` and `:S_MAX`, its `p_max` entry for `:P_MAX`, its entry of the
 per-coil available power `p_avail_per` ([`_ibr_p_avail_per_coil`](@ref)) for
 `:P_AVAILABLE`. A missing entry is a zero base; the integrity check reports a
 selected base the device does not declare (`E.INT.VOLT_WATT_BASE_MISSING`).
+
+`:VAR_MAX` is the apparent-power rating, not the coil's `q_max`. OpenDSS's
+`RefReactivePower=VARMAX` uses `kvarMax` and `kvarMaxAbs` instead, so the two
+agree only when those equal the kVA rating.
 """
 function _ibr_droop_base(ref::Symbol, idx::Int, s_max, p_max, p_avail_per)
     (ref === :VAR_MAX || ref === :S_MAX) && return idx <= length(s_max) ? s_max[idx] : 0.0

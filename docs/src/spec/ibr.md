@@ -112,6 +112,9 @@ fields and behaviors are BMOPFTools only:
 | Lower bound above upper bound | Infeasible | `E.DOM.INV_P_BOUNDS`, `E.DOM.INV_Q_BOUNDS` | `runtests.jl` |
 | A P or Q bound larger than `s_max` | The bound can never bind | `W.DOM.INV_BOUND_EXCEEDS_SMAX` | – |
 | `s_max` absent | No apparent-power circle; the schema requires the field, and an `S_MAX` or `VAR_MAX` curve base is zero | `E.SCHEMA.REQUIRED` | – |
+| `s_max` with any other length than the number of coils | Refused: a missing entry is not read as no limit. A scalar is refused too, also on a one-coil device, and so is a `null` for the whole field. An empty vector is the same as an absent one | `W.INT.DIM_MISMATCH` | `s_max_length_tests.jl` |
+| `s_max` entry `null` in a file (`Inf` in memory) | No apparent-power limit on that coil | – | `s_max_unlimited_tests.jl` |
+| `s_max` entry infinite while a Volt-var or Volt-watt curve is a fraction of `s_max` | Refused by the OPF and the power flow: the curve has no base | `E.INT.DROOP_UNSUPPORTED` | `s_max_length_tests.jl` |
 | `s_max` or `i_max` entry zero | That coil's power or current is pinned to zero | `W.DOM.ZERO_LIMIT` | `zero_rating_tests.jl` |
 | `s_max` or `i_max` entry negative | No operating point | `E.DOM.INV_SMAX_NONPOSITIVE`, `E.DOM.IBR_IMAX_NONPOSITIVE` | `zero_rating_tests.jl` |
 | `i_max` absent | No current circle | – | – |
@@ -146,7 +149,7 @@ profile are on [Control profiles](control-profile.md#Findings).
 | `E.INT.VOLTAGE_AGGREGATION_INVALID` | E | `voltage_aggregation` is not `PER_PHASE` or `AVERAGE` |
 | `E.INT.VOLT_WATT_BASE_MISSING`, `E.INT.VOLT_WATT_BASE_NEGATIVE` | E | The Volt-Watt base the profile selects is absent or negative |
 | `W.DOM.VOLT_VAR_EXCEEDS_CAPABILITY` | W | The Volt-VAr law asks for more reactive power than the coil can give in the voltage window |
-| `W.DOM.DROOP_BREAKPOINT_OUTSIDE_BAND` | W | Every curve breakpoint lies on one side of the bus voltage band |
+| `W.DOM.DROOP_BREAKPOINT_OUTSIDE_BAND` | W | Every breakpoint lies on one side of the band of the voltage the curve reads, or of its nominal value where the bus declares no limits |
 | `E.SOL.IBR_VIOLATION`, `I.SOL.IBR_ACTIVE` | E, I | Solved P, apparent power or current outside, or near, a limit |
 | `E.SOL.IBR_Q_VIOLATION`, `I.SOL.IBR_Q_ACTIVE` | E, I | Solved Q outside, or near, a declared bound |
 | `E.SOL.IBR_PF_DEVIATION` | E | Solved point off the constant-power-factor line |
@@ -278,8 +281,9 @@ review bounds that augmentation added as well as authored ones.
 
 - **Dispatchable Q** (no profile, or no reactive law): no equality; reactive
   power is free within its bounds and the other ratings. Augmentation can fill
-  missing bounds. Power-factor augmentation does not synthesize missing Q
-  boxes and keeps explicit ones.
+  missing bounds. For a device with a constant power factor or a Volt-VAr
+  curve it adds no Q box (a STATCOM still gets its `s_max` box), and it keeps
+  a declared one.
 - **Constant power factor:** the row
   $\textcolor{red}{\mathrm{pf}_r}\,Q_{r,k}+\sqrt{(1-|\textcolor{red}{\mathrm{pf}_r}|)(1+|\textcolor{red}{\mathrm{pf}_r}|)}\;P_{r,k}=0$
   on the bilinear power (`ibr_power_factor`). It is the law of the
@@ -290,7 +294,9 @@ review bounds that augmentation added as well as authored ones.
   numeric range; remove the `power_factor` sub-object to request freely
   dispatchable Q.
 - **Volt-VAr:** $q_{r,k}$ equals the rating times the smoothed curve of the
-  monitored voltage (`ibr_q_volt_var`).
+  monitored voltage (`ibr_q_volt_var`). The law is static: it has no hysteresis,
+  filtering or response time, so a time series does not follow an OpenDSS
+  `InvControl` that uses those settings.
 - **Volt-Watt:** a cap $p_{r,k}\le\textcolor{red}{P^{\text{base}}_{r,k}}\,f^{\text{VW}}$
   on top of the `p_max` bound, so the tighter of the two applies
   (`ibr_p_volt_watt`). `P_AVAILABLE` splits `p_avail` over the coils by

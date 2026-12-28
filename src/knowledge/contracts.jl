@@ -2504,9 +2504,14 @@ phase-to-neutral voltage reachable from a declared voltage source through the
 existing BMOPFTools voltage-level propagation.
 
 For each selected load, the expected nominal anchor is the propagated
-phase-to-neutral bus base for WYE and that base multiplied by `sqrt(3)` for
-DELTA. Every scalar or per-subload `v_nom` must lie within the declared ratio
-band. This uses the same connection-coordinate conversion and default
+phase-to-neutral bus base for WYE and the voltage between the two phases of
+each coil for DELTA: that base multiplied by `sqrt(3)` on a three-phase bus, and
+the voltage of the winding across the terminals on a split-phase service or a
+two-wire secondary. A load whose coil voltage the case does not determine, such
+as a WYE load on a floating two-wire secondary, makes the result
+`:indeterminate`. In the evidence, `expected_v_nom_V` is one number, or one per
+coil when the coils stand at different voltages. Every scalar or per-subload
+`v_nom` must lie within the declared ratio band. This uses the same connection-coordinate conversion and default
 plausibility band as `W.LOAD.VNOM_MISMATCH` in [`domain_rules_check`](@ref).
 
 A pass establishes only consistency among the declared source-propagated bus
@@ -2585,6 +2590,7 @@ function check_load_voltage_base_consistency(
 
     records = Dict{String,Any}()
     mismatches = String[]
+    connection = nothing
     for (id, load) in selected
         bus_id = get(load, "bus", nothing)
         if !(bus_id isa AbstractString) || !haskey(bus_bases, String(bus_id))
@@ -2613,7 +2619,22 @@ function check_load_voltage_base_consistency(
 
         configuration = string(get(load, "configuration", "WYE"))
         bus_base_pn = bus_bases[String(bus_id)]
-        expected = _load_nominal_voltage_base(bus_base_pn, configuration)
+        connection === nothing && (connection = _ConnectionVoltages(net, bus_bases))
+        coil_volts, reason = _load_coil_voltages(connection, load)
+        if coil_volts === nothing
+            return _load_voltage_base_refusal(
+                :indeterminate, "W.CONTRACT.LOAD_VOLTAGE_BASE_INDETERMINATE", WARNING,
+                "Load voltage-base consistency is indeterminate: the nominal voltage across the coils of load '$id' is not known ($reason).",
+                requested, "load '$id' has no determined coil voltage: $reason")
+        end
+        if !(length(values) in (1, length(coil_volts)))
+            return _load_voltage_base_refusal(
+                :indeterminate, "W.CONTRACT.LOAD_VOLTAGE_BASE_INDETERMINATE", WARNING,
+                "Load voltage-base consistency is indeterminate: load '$id' has $(length(values)) v_nom entries for $(length(coil_volts)) coils.",
+                requested, "load '$id' has a v_nom of the wrong length")
+        end
+        # One number when every coil stands at the same voltage, else one per coil.
+        expected = allequal(coil_volts) ? first(coil_volts) : coil_volts
         ratios = values ./ expected
         outside_ratio_band(ratio) = begin
             endpoint_atol = 8 * eps(max(abs(ratio), abs(ratio_min_f),
@@ -2659,7 +2680,7 @@ function check_load_voltage_base_consistency(
                 "The same numeric nominal voltage cannot be used for WYE phase-to-neutral and DELTA line-to-line load coordinates without an explicit base conversion.",
             ],
             "recommended_checks" => [
-                "Use the propagated phase-to-neutral base for WYE loads and sqrt(3) times that base for DELTA loads.",
+                "Use the propagated phase-to-neutral base for WYE loads and the voltage between the two phases (sqrt(3) times that base on a three-phase bus) for DELTA loads.",
                 "Rerun domain_rules_check and resolve W.LOAD.VNOM_MISMATCH before solving a voltage-dependent load model.",
             ],
         ))

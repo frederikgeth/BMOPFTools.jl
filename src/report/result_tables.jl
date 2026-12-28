@@ -81,6 +81,7 @@ Rows are ordered by bus identifier and then by the bus's `terminal_names`.
 Terminals that are absent from `result["bus"]` are skipped.
 """
 function bus_voltage_table(net::Dict{String,Any}, result::AbstractDict)
+    _reject_null_limit_arrays(net)
     roles = _terminal_roles(net)
     fixed = _table_source_fixed(net)
     res_bus = _table_result_section(result, "bus"; required=true)

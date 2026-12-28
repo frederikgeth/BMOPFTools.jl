@@ -114,6 +114,11 @@ function _validate_native_transformers(net)
             tap_issues = BMOPFTools._xfmr_tap_bound_issues(subtype, xf)
             isempty(tap_issues) || throw(ArgumentError(
                 BMOPFTools._xfmr_tap_bound_message(tid, subtype, first(tap_issues))))
+            # Likewise a stored tap that defines no turns ratio
+            # (E.DOM.XFMR_TAP_INVALID); a zero regulator tap used to be read as 1.
+            tap_issues = BMOPFTools._xfmr_tap_value_issues(subtype, xf)
+            isempty(tap_issues) || throw(ArgumentError(
+                BMOPFTools._xfmr_tap_value_message(tid, subtype, first(tap_issues))))
             if subtype == "n_winding"
                 windings = get(xf, "windings", nothing)
                 windings isa AbstractVector && length(windings) >= 2 || throw(ArgumentError(
@@ -200,6 +205,7 @@ Dispatch transformer constraints for all subtypes in the network:
 - `delta_wye`    → `_add_yd_transformer!` with `wye_is_from=false`
 """
 function _add_transformer_constraints!(model, net, vars, kcl_r, kcl_i;
+                                       grounded::Set{Tuple{String,String}}=Set{Tuple{String,String}}(),
                                        branch_inj=nothing,
                                        constraint_context=nothing)
     vr = vars[:vr]; vi = vars[:vi]
@@ -237,14 +243,18 @@ function _add_transformer_constraints!(model, net, vars, kcl_r, kcl_i;
                               constraint_context=constraint_context, vars=vars)
     end
 
+    redundant_bonds = BMOPFTools._redundant_regulator_bonds(
+        BMOPFTools._regulator_bonds(xfmr_dict, nlabels), grounded)
     for (tid, xfmr) in get(xfmr_dict, "single_phase_autotransformer", Dict())
         _add_autotransformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl_i;
+                              redundant_bond=tid in redundant_bonds,
                               tap=get(tapd, tid, nothing), branch_inj=branch_inj,
                               scoil=s_coil, nlabels=nlabels,
                               constraint_context=constraint_context)
     end
     for (tid, xfmr) in get(xfmr_dict, "open_delta_regulator", Dict())
         _add_open_delta_regulator!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl_i;
+                              redundant_bond=tid in redundant_bonds,
                               tap=tapd, branch_inj=branch_inj, scoil=s_coil,
                               nlabels=nlabels,
                               constraint_context=constraint_context)
@@ -1357,6 +1367,7 @@ Current : n_eff·Isr + Itr = 0  (+ imag)
 function _add_regulating_winding!(model, refs, n_eff,
                                   r_fr::Float64, x_fr::Float64,
                                   r_to::Float64, x_to::Float64;
+                                  owner="A regulating winding",
                                   register_constraint=nothing)
     register(family, cref) = register_constraint === nothing ? cref :
         register_constraint(family, cref)
@@ -1379,7 +1390,7 @@ function _add_regulating_winding!(model, refs, n_eff,
         register(:transformer_voltage_imag, @constraint(model, dvi_fr - n_eff * dvi_to ==
             R * refs.Isi + X * refs.Isr))
     else
-        _record_ideal_transformer_row!(model, "A regulating winding",
+        _record_ideal_transformer_row!(model, owner,
             refs.vr_fr_p, refs.vr_fr_q, refs.vr_to_p, refs.vr_to_q, n_eff)
         register(:transformer_voltage_real,
             @constraint(model, dvr_fr == n_eff * dvr_to))
@@ -1392,6 +1403,43 @@ function _add_regulating_winding!(model, refs, n_eff,
         @constraint(model, n_eff * refs.Isr + refs.Itr == 0))
     register(:transformer_current_coupling_imag,
         @constraint(model, n_eff * refs.Isi + refs.Iti == 0))
+    return nothing
+end
+
+# Record the regulator bonds in the shared ideal-row basis, without the redundant
+# ones, which the builder resolves (`BMOPFTools._redundant_regulator_bonds`). Runs
+# before the lines, switches and transformers are built: a closed switch,
+# zero-impedance line or ideal transformer that closes a loop with a bond is then
+# the element that is refused, and it is the one the case can change.
+function _record_regulator_bonds!(model, net, vars, grounded)
+    vr = vars[:vr]
+    bonds = BMOPFTools._regulator_bonds(get(net, "transformer", Dict()),
+                                        BMOPFTools._neutral_labels(net))
+    redundant = BMOPFTools._redundant_regulator_bonds(bonds, grounded)
+    for bond in bonds
+        bond.id in redundant && continue
+        _record_ideal_voltage_edge!(model, "The neutral or common-phase bond of regulator '$(bond.id)'",
+            vr[bond.from], vr[bond.to]; label=BMOPFTools._RegulatorBond(bond.id))
+    end
+    return nothing
+end
+
+# The bond of a regulator between the terminals `from` and `to`, whose current
+# (Ir, Ii) the caller puts into KCL. A redundant bond
+# (`BMOPFTools._redundant_regulator_bonds`) has no voltage row and its current is zero,
+# which is what a bond of any small resistance carries between two perfectly
+# earthed terminals. In a bank, the unit that keeps its bond carries the total.
+function _add_regulator_bond!(model, register, index, vr, vi, from, to, Ir, Ii;
+                              redundant::Bool)
+    if redundant
+        fix(Ir, 0.0; force=true)
+        fix(Ii, 0.0; force=true)
+        return nothing
+    end
+    register(:transformer_galvanic_bond_real, index,
+        @constraint(model, vr[from] == vr[to]))
+    register(:transformer_galvanic_bond_imag, index,
+        @constraint(model, vi[from] == vi[to]))
     return nothing
 end
 
@@ -1409,6 +1457,7 @@ it as two terminals (`t_fr_q`, `t_to_q`), each coil returns at its own reference
 bond the secondary return would leak to earth / dangle.
 """
 function _add_autotransformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl_i;
+                               redundant_bond::Bool=false,
                                tap=nothing, branch_inj=nothing, scoil=nothing,
                                nlabels, constraint_context=nothing)
     register(family, index, cref) = _register_semantic_constraint!(
@@ -1469,6 +1518,7 @@ function _add_autotransformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kc
             vi_to_p = vi[(b_to, t_to_ph)], vi_to_q = vi_to_q,
             Isr = Isr, Isi = Isi, Itr = Itr, Iti = Iti)
     _add_regulating_winding!(model, refs, n_eff, r_fr, x_fr, r_to, x_to;
+        owner="Regulator '$tid'",
         register_constraint=(family, cref) -> register(
             family, (tid, "from", 1), cref))
 
@@ -1533,10 +1583,8 @@ function _add_autotransformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kc
         # Bond current (extra "fr" index): flows from the from-reference to the
         # to-reference through the shared bushing.
         Ibnr = cr_xf[(tid,"fr",2)]; Ibni = ci_xf[(tid,"fr",2)]
-        register(:transformer_galvanic_bond_real, (tid, 1),
-            @constraint(model, vr[(b_fr, t_fr_q)] == vr[(b_to, t_to_q)]))
-        register(:transformer_galvanic_bond_imag, (tid, 1),
-            @constraint(model, vi[(b_fr, t_fr_q)] == vi[(b_to, t_to_q)]))
+        _add_regulator_bond!(model, register, (tid, 1), vr, vi,
+            (b_fr, t_fr_q), (b_to, t_to_q), Ibnr, Ibni; redundant=redundant_bond)
         kadd(b_fr, t_fr_q, @expression(model, icr_fr - Ibnr),
                            @expression(model, ici_fr - Ibni))
         kadd(b_to, t_to_q, @expression(model, Itr + Ibnr),
@@ -1592,6 +1640,7 @@ closed switch (provenance reports an unconnected downstream neutral as
 `regulator_type` shared.
 """
 function _add_open_delta_regulator!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl_i;
+                                    redundant_bond::Bool=false,
                                     tap=nothing, branch_inj=nothing, scoil=nothing,
                                     nlabels, constraint_context=nothing)
     register(family, index, cref) = _register_semantic_constraint!(
@@ -1657,6 +1706,7 @@ function _add_open_delta_regulator!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_
                 vi_to_p = vi[(b_to, t_to_p)], vi_to_q = vi[(b_to, t_to_q)],
                 Isr = Isr, Isi = Isi, Itr = Itr, Iti = Iti)
         _add_regulating_winding!(model, refs, ne, r_fr, x_fr, r_to, x_to;
+            owner="Regulator '$tid' winding $j",
             register_constraint=(family, cref) -> register(
                 family, (tid, "from", j), cref))
 
@@ -1714,13 +1764,11 @@ function _add_open_delta_regulator!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_
     shared = intersect((p1, q1), (p2, q2))
     if length(shared) == 1
         (_,t_fr_s),(_,t_to_s)=BMOPFTools._open_delta_bond(xfmr;neutral_labels=nlabels)
-        # Straight-through: equal voltage on both sides of the shared phase.
-        register(:transformer_galvanic_bond_real, (tid, :shared),
-            @constraint(model, vr[(b_fr, t_fr_s)] == vr[(b_to, t_to_s)]))
-        register(:transformer_galvanic_bond_imag, (tid, :shared),
-            @constraint(model, vi[(b_fr, t_fr_s)] == vi[(b_to, t_to_s)]))
         # Wire current: leaves src.shared, enters reg.shared (through-branch).
         Iwr = cr_xf[(tid,"fr",3)]; Iwi = ci_xf[(tid,"fr",3)]
+        # Straight-through: equal voltage on both sides of the shared phase.
+        _add_regulator_bond!(model, register, (tid, :shared), vr, vi,
+            (b_fr, t_fr_s), (b_to, t_to_s), Iwr, Iwi; redundant=redundant_bond)
         kadd(b_fr, t_fr_s, -Iwr, -Iwi)
         kadd(b_to, t_to_s,  Iwr,  Iwi)
     end

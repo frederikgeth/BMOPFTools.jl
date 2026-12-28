@@ -67,7 +67,8 @@ positive definite more easily (Finsler's lemma needs it large enough), but
 the kept block is a difference of terms of the size of the weight, so each
 decade costs a digit of its curvature. The weights are tried in ascending
 order, the largest bound is kept, and the loop stops at the first bound
-within `_GB_FS_ACCEPT_GAP_RTOL` of the candidate.
+within the acceptance tolerance of the candidate (`_GB_FS_ACCEPT_GAP_RTOL` and
+`gap_atol`).
 """
 const _GB_FS_WEIGHTS = (1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8)
 
@@ -190,7 +191,8 @@ cases.
 """
 function _gb_full_space_bound(snap::_QcqpSnapshot, box::_QcqpBox;
                               multipliers=:solver, max_workspace_bytes::Real=8 * 2.0^30,
-                              weights=_GB_FS_WEIGHTS)
+                              weights=_GB_FS_WEIGHTS,
+                              gap_atol::Float64=_GB_OPEN_GAP_ATOL)
     t0 = time()
     (isempty(_gb_impossible_rows(snap)) && isempty(snap.refusals) &&
      snap.objective !== nothing && snap.primal !== nothing &&
@@ -339,7 +341,8 @@ function _gb_full_space_bound(snap::_QcqpSnapshot, box::_QcqpBox;
         lb = prevfloat(lb)
         isfinite(lb) || continue
         (best === nothing || lb > best.lb) && (best = (; lb, out, σ))
-        fstar - best.lb <= _GB_FS_ACCEPT_GAP_RTOL * abs(fstar) && break
+        fstar - best.lb <= BMOPFTools._global_gap_tolerance(fstar, best.lb;
+            atol=gap_atol, rtol=_GB_FS_ACCEPT_GAP_RTOL) && break
         negative = out.λmin < -out.εmax ? -out.λmin : 0.0
         if negative > 0 && prev_negative > 0 && negative > prev_negative / 2
             fs["stopped"] = "negative curvature of the kept block persists (λ_min = $(out.λmin))"

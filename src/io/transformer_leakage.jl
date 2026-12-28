@@ -95,13 +95,12 @@ end
 function _ybus_regulator_ratios(x, subtype)
     rt = uppercase(strip(string(get(x, "regulator_type", "B"))))
     rt in ("A", "B") || throw(ArgumentError("regulator_type must be A or B"))
-    taps = subtype == "open_delta_regulator" ? get(x,"tap_ratio",[1.,1.]) : [get(x,"tap_ratio",1.)]
-    taps isa AbstractVector && length(taps) in (1,2) ||
-        throw(ArgumentError("regulator requires one or two fixed taps"))
-    all(t -> t isa Real && !(t isa Bool) && isfinite(t) && t > 0, taps) ||
-        throw(ArgumentError("regulator taps must be positive finite real numbers"))
+    issues = _xfmr_tap_value_issues(subtype, x)
+    isempty(issues) || throw(ArgumentError(
+        _xfmr_tap_value_message(_ybus_xfmr_name(x), subtype, first(issues))))
     n = subtype == "open_delta_regulator" ? 2 : 1
-    [_xfmr_checked_ratio(_autotransformer_neff(taps[min(k,end)],rt)) for k in 1:n]
+    [_xfmr_checked_ratio(_autotransformer_neff(_odr_entry(get(x, "tap_ratio", nothing), k, 1.0), rt))
+     for k in 1:n]
 end
 
 # Ybus must not use the legacy ratio helper's missing/zero-voltage fallback.

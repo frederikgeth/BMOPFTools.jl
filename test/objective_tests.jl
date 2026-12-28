@@ -919,9 +919,9 @@ end
 end
 
 @testset "opf_total_loss — default blocks match what results actually total" begin
-    # opf_total_loss promises equality with result["losses"]["p_loss"].
-    # results.jl totals ONLY lines and transformers, so a default that included
-    # switches would make the contract false on any network with one. The
+    # Without shunts, opf_total_loss promises equality with
+    # result["losses"]["p_loss"]. results.jl does not total switches, so a default
+    # that included them would make the contract false on any network with one. The
     # earlier test could not catch this: its fixture had no switch.
     net = _obj_net_4w()
     net["bus"]["mid"] = Dict{String,Any}(

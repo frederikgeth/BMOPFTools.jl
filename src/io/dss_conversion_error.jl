@@ -3,7 +3,9 @@
 
 Context for a `PowerIO.PowerIOError` raised by the parse or emission boundary
 of [`from_dss`](@ref). `source_path` is absolute; `stage` is `:parse` or
-`:emit`. `cause` is the original upstream exception, preserved unchanged.
+`:emit`. `cause` is the original upstream exception, preserved unchanged, except
+for a two-phase delta load that PowerIO 0.12.7 and earlier accept although it is
+invalid: this package then raises the error of PowerIO 0.12.8.
 `reader_diagnostics` is a defensive snapshot taken before emission, separate
 from the failure diagnostics in `cause.diagnostics`. A parse failure has no
 successful reader module and therefore an empty reader snapshot.

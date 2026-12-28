@@ -27,6 +27,7 @@ function domain_rules_check(net::Dict{String,Any},
                              thresholds::Dict=_domain_thresholds())::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
     _analysis_memo_active() || return _with_analysis_memo(() -> domain_rules_check(net, findings; thresholds=thresholds))
+    net = _null_to_no_limit(net)
     result = Dict{String,Any}()
     n_checks = Ref(0)
 
@@ -38,7 +39,10 @@ function domain_rules_check(net::Dict{String,Any},
     _check_transformer_ratings(net, findings, thresholds, n_checks)
     _check_transformer_neutral_grounding(net, findings, n_checks)
     _check_transformer_tap_bounds(net, findings, n_checks)
+    result["unloaded_free_taps"], result["free_taps_not_named"] =
+        _check_unloaded_free_taps(net, findings, n_checks)
     _check_transformer_ideal(net, findings, thresholds, n_checks)
+    _check_transformer_resistance_absent(net, findings, n_checks)
     _check_transformer_leakage_physical(net, findings, n_checks)
     _check_transformer_orientation(net, findings, n_checks)
     _check_nonnegative_fields(net, findings, n_checks)
@@ -50,7 +54,7 @@ function domain_rules_check(net::Dict{String,Any},
     _check_negative_loads(net, findings, n_checks)
     _check_generator_semantics(net, findings, n_checks)
     _check_generator_capability(net, findings, n_checks)
-    _check_load_models(net, findings, n_checks, thresholds)
+    result["load_voltage_base"] = _check_load_models(net, findings, n_checks, thresholds)
     _check_low_impedance_lines(net, findings, thresholds, n_checks)
     _check_adjacent_line_impedance_spread(net, findings, thresholds, n_checks, result)
     _check_ibr_capability(net, findings, n_checks)
@@ -89,7 +93,7 @@ function _check_bus_voltage_bounds(net, findings, n_checks)
         (vmin === nothing && vmax === nothing && vnmax === nothing) && continue
         n_checks[] += 1
 
-        if any(<(0), _as_vec(vmin))
+        if any(x -> x < 0 && x != -Inf, _as_vec(vmin))     # -Inf: no limit on the entry
             push!(findings, Finding(ERROR, "E.DOM.VMIN_NEGATIVE", :domain_rules, :bus, id,
                 "Bus '$id': v_min = $(vmin) V has a negative per-phase entry.",
                 Dict{String,Any}("v_min" => vmin)))
@@ -430,6 +434,15 @@ function _check_dc_network(net, findings, n_checks)
         P_hi = !isempty(pmax) ? sum(pmax) : (isempty(smax) ? 0.0 :  sum(smax))
         P_lo = !isempty(pmin) ? sum(pmin) : (isempty(smax) ? 0.0 : -sum(smax))
         p_ref = Float64(get(inv, "dc_p_ref", 0.0))
+        if !(isfinite(P_lo) && isfinite(P_hi))
+            push!(findings, Finding(WARNING, "W.DOM.DC_DROOP_BOUNDS",
+                :domain_rules, :ibr, id,
+                "IBR '$id': the droop saturates at the active-power limits, but these " *
+                "are unlimited. The OPF refuses the case: give finite p_min and p_max, " *
+                "or a finite s_max.",
+                Dict{String,Any}("dc_p_ref" => p_ref, "p_lo" => P_lo, "p_hi" => P_hi)))
+            continue
+        end
         if p_ref > P_hi + 1e-6 || p_ref < P_lo - 1e-6
             push!(findings, Finding(WARNING, "W.DOM.DC_DROOP_BOUNDS",
                 :domain_rules, :ibr, id,
@@ -456,13 +469,25 @@ function _check_dc_network(net, findings, n_checks)
     end
 end
 
-# Warn when a Volt-var/Volt-watt breakpoint (SI phase-to-neutral volts) lies
-# outside the operational voltage band of the IBR's bus — the droop would
-# then never engage (or always saturate) within the feasible voltage range.
+# How far above the upper voltage limit a Volt-watt curve may start, as a fraction,
+# before it reads as a curve of another voltage. 253 V on a 230 V supply is at the
+# common +10 % limit and within this of a limit of +0 %.
+const _VOLT_WATT_ABOVE_LIMIT = 0.10
+# The upper limit assumed for a bus that declares none, as a fraction above its
+# nominal voltage. Without it, 253 V would be flagged on the 220 V service on which
+# the smart-IBR pass installs it.
+const _VOLT_WATT_ASSUMED_LIMIT = 0.10
+
+# Warn when every breakpoint of a Volt-var/Volt-watt curve lies on one side of the
+# voltage band of the IBR's bus: the droop is then saturated over the whole band.
+# The band is that of the voltage the curve reads, so a phase-to-phase curve is not
+# compared with phase-to-earth limits. A bus that declares no such limits is
+# represented by the nominal voltage the unit reads.
 function _check_droop_breakpoint_band(net, findings, n_checks)
     profiles = get(net, "control_profile", Dict())
     profiles isa Dict && !isempty(profiles) || return
     buses = get(net, "bus", Dict())
+    voltages = nothing      # built once, for the first curve without limits
 
     for (inv_id, inv) in get(net, "ibr", Dict())
         inv isa Dict || continue
@@ -470,14 +495,7 @@ function _check_droop_breakpoint_band(net, findings, n_checks)
         cp_id isa AbstractString || continue
         cp = get(profiles, cp_id, nothing)
         cp isa Dict || continue
-
-        bus = get(buses, get(inv, "bus", ""), nothing)
-        bus isa Dict || continue
-        vmin = get(bus, "v_min", nothing)
-        vmax = get(bus, "v_max", nothing)
-        (vmin isa AbstractVector && !isempty(vmin)) || continue
-        (vmax isa AbstractVector && !isempty(vmax)) || continue
-        lo = minimum(Float64.(vmin)); hi = maximum(Float64.(vmax))
+        get(buses, get(inv, "bus", ""), nothing) isa Dict || continue
 
         for law in ("volt_var", "volt_watt")
             sub = get(cp, law, nothing)
@@ -487,6 +505,16 @@ function _check_droop_breakpoint_band(net, findings, n_checks)
             n_checks[] += 1
             all(b -> b isa Real && isfinite(b), bps) && !isempty(bps) || continue
             vals = Float64.(bps)
+            reference = get(sub, "voltage_reference", "PN_PER_PHASE")
+            _known_voltage_reference(reference) || continue
+            band, basis = _droop_limit_band(net, inv, reference), "limits"
+            if band === nothing
+                voltages === nothing && (voltages = _ConnectionVoltages(net))
+                read = _ibr_monitored_nominals(voltages, inv, reference)
+                read.volts === nothing && continue
+                band, basis = extrema(read.volts), "nominal"
+            end
+            lo, hi = band
             # The band lies wholly in a saturated tail of the curve only when
             # every breakpoint is on one side of it. Breakpoints beyond the
             # band on both sides are how grid codes specify the curve (for
@@ -494,15 +522,52 @@ function _check_droop_breakpoint_band(net, findings, n_checks)
             # band): the sloped segments still cross the band.
             side = all(<=(lo), vals) ? "below" : all(>=(hi), vals) ? "above" : nothing
             side === nothing && continue
+            # A Volt-watt law is meant to leave P alone up to the supply limit, so
+            # a curve that starts at or just above it is not out of place.
+            upper = basis == "limits" ? hi : (1 + _VOLT_WATT_ASSUMED_LIMIT) * hi
+            law == "volt_watt" && side == "above" &&
+                minimum(vals) <= (1 + _VOLT_WATT_ABOVE_LIMIT) * upper && continue
             push!(findings, Finding(WARNING,
                 "W.DOM.DROOP_BREAKPOINT_OUTSIDE_BAND", :domain_rules, :ibr, inv_id,
                 "IBR '$inv_id': every $law breakpoint ($(vals) V) lies $side the " *
-                "bus voltage band [$(round(lo,digits=1)), $(round(hi,digits=1))] V; " *
-                "the droop is saturated over the whole feasible range.",
-                Dict{String,Any}("breakpoints" => vals, "law" => law,
+                (basis == "limits" ?
+                    "bus voltage band [$(round(lo,digits=1)), $(round(hi,digits=1))] V; " *
+                    "the droop is saturated over the whole feasible range." :
+                    "nominal voltage the unit reads ($(round(lo,digits=1)) V); " *
+                    "the droop is saturated there."),
+                Dict{String,Any}("breakpoints" => vals, "law" => law, "basis" => basis,
+                    "voltage_reference" => reference,
                     "band_V" => [lo, hi], "side" => side)))
         end
     end
+end
+
+# The declared limits of the voltage a droop law reads, over all coils, as
+# `(lo, hi)`, or `nothing`. Without `vpn_*` limits a phase-to-neutral law is
+# compared with `v_min`/`v_max`, which bound the phase to earth: the neutral shift
+# between the two is small against the distance to a saturated curve.
+function _droop_limit_band(net, inv, reference)
+    tm = get(inv, "terminal_map", nothing)
+    tm isa AbstractVector && all(t -> t isa AbstractString, tm) && !isempty(tm) || return nothing
+    neutrals = _neutral_labels(net)
+    topology = string(get(inv, "topology", "FOUR_LEG"))
+    topology == "SINGLE_PHASE" && length(tm) < 2 && return nothing
+    windows = [first(_ibr_coil_droop_window(net, inv, k, (voltage_reference=reference,)))
+               for (k, _) in _ibr_coil_keys(inv, neutrals)]
+    isempty(windows) && return nothing
+    any(isnothing, windows) || return (minimum(first, windows), maximum(last, windows))
+    # A pair of phases has no other limits.
+    for (k, t) in _ibr_coil_keys(inv, neutrals)
+        spec = _ibr_droop_monitor_terminals(inv, reference, topology, k, t, neutrals)
+        spec === nothing && return nothing
+        all(p -> p[2] === nothing || p[1] in neutrals || p[2] in neutrals, spec.pairs) || return nothing
+    end
+    bus = net["bus"][inv["bus"]]
+    vmin, vmax = get(bus, "v_min", nothing), get(bus, "v_max", nothing)
+    vmin isa AbstractVector && !isempty(vmin) && vmax isa AbstractVector && !isempty(vmax) || return nothing
+    lo, hi = minimum(Float64.(vmin)), maximum(Float64.(vmax))
+    # An entry without an upper limit leaves the band open; without a lower one it starts at 0.
+    isfinite(hi) ? (max(lo, 0.0), hi) : nothing
 end
 
 # Warn where reactive power priority cannot keep a coil on its Volt-var curve
@@ -705,6 +770,8 @@ function _check_source_voltage_margin(net, findings, thresh, n_checks)
             for (k, t) in enumerate(_bound_vector_terminals(bus, roles))
                 (t == neutral || t in roles.neutral) && continue
                 haskey(vmin, t) && haskey(vmax, t) || continue
+                # An entry without a limit gives no band.
+                isfinite(vmin[t]) && isfinite(vmax[t]) || continue
                 vmax[t] > vmin[t] && (bands[t] = (phase=k, lo=vmin[t], hi=vmax[t]))
             end
             bands, String.(_terminal_list(get(bus, "perfectly_grounded_terminals", nothing)))
@@ -983,7 +1050,8 @@ function _check_power_limit_neutral(net, findings, n_checks)
             tm isa AbstractVector || continue
             np = _case_neutral_pos(neutral_labels, tm)
             n_checks[] += 1
-            if np !== nothing && np <= length(s) && Float64(s[np]) > 0.0
+            if np !== nothing && np <= length(s) && Float64(s[np]) > 0.0 &&
+                    isfinite(s[np])   # an explicit Inf states "no limit" here
                 push!(findings, Finding(WARNING, "W.DOM.POWER_LIMIT_NEUTRAL",
                     :domain_rules, csym, id,
                     "$comp_type '$id' sets a positive s_max on its neutral " *
@@ -1041,7 +1109,11 @@ function _check_load_models(net, findings, n_checks,
     vnom_lo, vnom_hi = th["load_vnom_ratio_min"], th["load_vnom_ratio_max"]
     vnom_lo <= vnom_hi || throw(ArgumentError(
         "invalid BMOPFTools configuration: `domain_rules.load_vnom_ratio_min` ($vnom_lo) exceeds `load_vnom_ratio_max` ($vnom_hi)"))
-    bus_vnom = _assign_nominal_voltages(net)   # phase-to-neutral V, BFS from sources
+    # Built for the first load that has a v_nom to compare.
+    connection = nothing
+    voltages() = connection === nothing ? (connection = _ConnectionVoltages(net)) : connection
+    n_compared = 0
+    indeterminate = Dict{String,Vector{String}}()     # reason -> loads
     case_roles = _index_roles(net)
 
     for (id, l) in get(net, "load", Dict())
@@ -1066,7 +1138,15 @@ function _check_load_models(net, findings, n_checks,
 
         n_checks[] += 1
         ctx = _device_index_context(net,"load",id,l; roles=case_roles)
-        _check_load_index_fields!(net,id,l,findings;ctx) || continue
+        # A connection outside the indexing domain (a coil to an earth terminal, or
+        # a SINGLE_PHASE map of one phase) can still have a known coil voltage.
+        indexed = _check_load_index_fields!(net,id,l,findings;ctx)
+        if indexed || ctx.n === nothing
+            reason = _check_load_nominal_voltage!(findings, voltages, id, l, vnom_lo, vnom_hi)
+            reason === nothing ? (n_compared += 1) :
+                reason == "" || push!(get!(() -> String[], indeterminate, reason), string(id))
+        end
+        indexed || continue
         n_sub = ctx.n
 
         # All voltage-dependent models require v_nom.
@@ -1105,45 +1185,51 @@ function _check_load_models(net, findings, n_checks,
                 "they are ignored.", nothing))
             _check_exp_coeffs(id, l, n_sub, findings)
         end
-
-        # v_nom plausibility: compare against BFS-inferred bus nominal voltage.
-        vnom === nothing && continue
-        vnom_vals = vnom isa AbstractVector ? Float64.(vnom) : [Float64(vnom)]
-        any(<=(0.0), vnom_vals) && continue   # already flagged above
-        bid = get(l, "bus", nothing)
-        bid isa AbstractString || continue
-        v_bus_pn = get(bus_vnom, bid, nothing)
-        v_bus_pn === nothing && continue      # bus unreachable from source — skip
-
-        cfg = get(l, "configuration", "WYE")
-        # v_bus_pn is phase-to-neutral; DELTA loads reference line-to-line.
-        # Keep this conversion in one helper so scientific-contract checks use
-        # the same connection-coordinate convention as ordinary validation.
-        v_expected = _load_nominal_voltage_base(v_bus_pn, cfg)
-
-        for (k, vk) in enumerate(vnom_vals)
-            ratio = vk / v_expected
-            if ratio < vnom_lo || ratio > vnom_hi
-                push!(findings, Finding(WARNING, "W.LOAD.VNOM_MISMATCH",
-                    :domain_rules, :load, id,
-                    "Load '$id' sub-load $k: v_nom=$(round(vk; digits=1)) V differs " *
-                    "from the bus inferred nominal " *
-                    "$(cfg == "DELTA" ? "line-to-line" : "phase-to-neutral") voltage " *
-                    "$(round(v_expected; digits=1)) V by " *
-                    "$(round(abs(ratio-1)*100; digits=0)) %. " *
-                    "Power setpoint and voltage sensitivity are referenced to the " *
-                    "wrong operating point.",
-                    Dict{String,Any}("load"=>id, "sub_load"=>k,
-                                     "v_nom"=>vk, "v_expected"=>v_expected,
-                                     "ratio"=>ratio, "bus"=>bid)))
-                break  # one warning per load is enough
-            end
-        end
     end
+    Dict{String,Any}("n_compared" => n_compared,
+        "n_indeterminate" => sum(length, values(indeterminate); init=0),
+        "indeterminate" => Dict{String,Any}(reason => Dict{String,Any}("count" => length(ids),
+            "loads" => first(sort!(ids), _LOAD_VOLTAGE_WITNESSES)) for (reason, ids) in indeterminate))
 end
 
-_load_nominal_voltage_base(v_bus_pn::Real, configuration::AbstractString) =
-    configuration == "DELTA" ? Float64(v_bus_pn) * sqrt(3.0) : Float64(v_bus_pn)
+# Example loads kept per reason a load's coil voltage is not known.
+const _LOAD_VOLTAGE_WITNESSES = 20
+
+# v_nom plausibility: compare with the nominal voltage across the coils of the load
+# (`connection_voltage.jl`). Returns `nothing` when compared, the reason when that
+# voltage is not known, and "" when there is no usable v_nom.
+function _check_load_nominal_voltage!(findings, voltages, id, l, vnom_lo, vnom_hi)
+    vnom = get(l, "v_nom", nothing)
+    values = vnom isa Real ? [vnom] : vnom
+    values isa AbstractVector && !isempty(values) && all(v -> v isa Real && v > 0, values) || return ""
+    expected, reason = _load_coil_voltages(voltages(), l)
+    expected === nothing && return reason
+    length(values) in (1, length(expected)) || return ""     # reported as an arity error
+    coils, _ = _load_coils(voltages().context, l)
+    for (k, v_expected) in enumerate(expected)
+        vk = Float64(length(values) == 1 ? values[1] : values[k])
+        ratio = vk / v_expected
+        vnom_lo <= ratio <= vnom_hi && continue
+        t, u = coils[k]
+        bid = l["bus"]
+        push!(findings, Finding(WARNING, "W.LOAD.VNOM_MISMATCH",
+            :domain_rules, :load, id,
+            "Load '$id' sub-load $k: v_nom=$(round(vk; digits=1)) V differs " *
+            "from the nominal voltage $(round(v_expected; digits=1)) V " *
+            (u === nothing ? "between phase terminal '$t' and the return" :
+                             "between phase terminals '$t' and '$u'") *
+            " of bus '$bid' by $(round(abs(ratio-1)*100; digits=0)) %. " *
+            "Power setpoint and voltage sensitivity are referenced to the " *
+            "wrong operating point.",
+            Dict{String,Any}("load"=>id, "sub_load"=>k,
+                             "v_nom"=>vk, "v_expected"=>v_expected,
+                             "ratio"=>ratio, "bus"=>bid,
+                             "terminals"=>u === nothing ? [t] : [t, u],
+                             "voltage_coordinate"=>u === nothing ? "phase_to_neutral" : "line_to_line")))
+        break  # one warning per load is enough
+    end
+    nothing
+end
 
 # ZIP coefficient checks: per-family arity, and sum ≈ 1 (warning, not error,
 # because experimentally-fitted coefficients need not sum exactly to 1).
@@ -1414,6 +1500,13 @@ function _check_transformer_tap_bounds(net, findings, n_checks)
         for (id, t) in sub
             t isa AbstractDict || continue
             n_checks[] += 1
+            for issue in _xfmr_tap_value_issues(subtype, t)
+                push!(findings, Finding(ERROR, "E.DOM.XFMR_TAP_INVALID", :domain_rules,
+                    :transformer, id, _xfmr_tap_value_message(id, subtype, issue),
+                    Dict{String,Any}("subtype" => subtype, "field" => issue.field,
+                        "reason" => string(issue.reason), "regulator" => issue.regulator,
+                        "value" => issue.value)))
+            end
             issues = _xfmr_tap_bound_issues(subtype, t)
             for issue in issues
                 push!(findings, Finding(ERROR, "E.DOM.XFMR_TAP_BOUNDS_INVALID", :domain_rules,
@@ -1442,6 +1535,42 @@ function _check_transformer_tap_bounds(net, findings, n_checks)
             end
         end
     end
+end
+
+# A free tap on a transformer that feeds nothing: a variable the solver must
+# place although no customer's voltage depends on it.
+function _check_unloaded_free_taps(net, findings, n_checks)
+    n_checks[] += 1
+    named = Dict{String,Any}[]; others = Dict{String,Any}[]
+    for u in _unloaded_free_taps(net)
+        if u.reason !== nothing
+            push!(others, Dict{String,Any}("subtype" => u.subtype, "id" => u.id, "reason" => u.reason))
+            continue
+        end
+        push!(named, Dict{String,Any}("subtype" => u.subtype, "id" => u.id, "downstream_buses" => u.downstream))
+        range = join((string(x.regulator === nothing ? "" : "regulator $(x.regulator) ",
+                             "from $(x.lo) to $(x.hi)") for x in u.taps), ", ")
+        push!(findings, Finding(INFO, "I.DOM.XFMR_FREE_TAP_NO_CUSTOMERS", :domain_rules,
+            :transformer, u.id,
+            "Transformer '$(u.id)' ($(u.subtype)): the tap is free ($range), but no load, " *
+            "generator or IBR is downstream. The tap changes the no-load power there by an " *
+            "estimated $(_fmt_va(u.tap_dependent_va)), so two solutions can differ in it and in " *
+            "the voltages downstream without meaning. " *
+            (u.limit === nothing ? "Fix the tap, or leave this part out of a comparison of solutions." :
+             "Leave this part out of a comparison of solutions. Fixing the tap at " *
+             "$(join(u.held, ", ")) may make the case infeasible: $(u.limit)."),
+            Dict{String,Any}("subtype" => u.subtype, "sides" => u.sides, "buses" => u.buses,
+                "taps" => [Dict{String,Any}("regulator" => x.regulator, "min" => x.lo,
+                                            "max" => x.hi, "stored" => x.stored, "declared" => x.declared) for x in u.taps],
+                "n_downstream_buses" => length(u.downstream),
+                "downstream_buses" => u.downstream[1:min(end, _DOWNSTREAM_BUS_WITNESSES)],
+                "n_downstream_shunts" => u.n_shunts, "no_load_w" => u.no_load_w,
+                "no_load_va" => u.no_load_va, "tap_dependent_va" => u.tap_dependent_va,
+                "tap_dependent_limit_share" => _UNLOADED_TAP_POWER_SHARE,
+                "tap_dependent_limit_va" => u.rating === nothing ? nothing : _UNLOADED_TAP_POWER_SHARE * u.rating,
+                "s_rating_va" => u.rating, "limit_at_held_tap" => u.limit)))
+    end
+    (named, others)
 end
 
 # A neutral impedance (`r/x_neutral_*`) that the OPF and the admittance
@@ -1758,6 +1887,68 @@ function _check_transformer_ideal(net, findings, thresh, n_checks)
                                  "x_series_total" => X, "r_series_total" => R)))
         end
     end
+end
+
+# 1-based windings of a unit whose series resistance the engine reads as 0 Ω
+# because the data does not state it; `nothing` when the unit is not listed.
+#
+#   • `n_winding`: each winding has its own `r_winding`.
+#   • `center_tap`: three star arms, HV (1), LV leg 1 (2) and LV leg 2 (3). A
+#     field states its own arm only, except that leg 2 defaults to leg 1.
+#   • the two-winding subtypes: listed as a whole (empty list), and only with no
+#     resistance field at all. A short-circuit test gives the sum of the two
+#     sides, so all of it on one side is a complete statement
+#     (docs/src/spec/transformer.md). The legacy `r_series` is a wye-winding
+#     field, which the engine reads on wye–delta units only.
+function _xfmr_r_absent(t, subtype)
+    if subtype == "n_winding"
+        ws = get(t, "windings", nothing)
+        ws isa AbstractVector || return nothing        # E.COMP.MISSING_REQUIRED
+        absent = Int[k for (k, w) in enumerate(ws)
+                     if w isa AbstractDict && !haskey(w, "r_winding")]
+        return isempty(absent) ? nothing : absent
+    elseif subtype == "center_tap"
+        leg1 = haskey(t, "r_series_to")
+        stated = (haskey(t, "r_series_from"), leg1, leg1 || haskey(t, "r_series_to_2"))
+        return all(stated) ? nothing : Int[k for k in 1:3 if !stated[k]]
+    end
+    fields = subtype in ("wye_delta", "delta_wye") ?
+             ("r_series_from", "r_series_to", "r_series") : ("r_series_from", "r_series_to")
+    return any(k -> haskey(t, k), fields) ? nothing : Int[]
+end
+
+# Report transformers whose series resistance is not stated. The OPF and the
+# admittance export read an absent resistance as 0 Ω, so the winding has no
+# copper loss and nothing in the data says that this was intended. An explicit
+# zero is a lossless model and is not reported. The regulator subtypes are
+# near-ideal tap changers and are not checked, as for W.DOM.XFMR_LEAKAGE_ABSENT.
+function _check_transformer_resistance_absent(net, findings, n_checks)
+    affected = Dict{String,Any}[]
+    xfmr = get(net, "transformer", Dict())
+    for subtype in _XFMR_LEAKAGE_SUBTYPES
+        sub = get(xfmr, subtype, nothing)
+        sub isa AbstractDict || continue
+        for id in sort!(collect(keys(sub)))
+            t = sub[id]
+            t isa AbstractDict || continue
+            n_checks[] += 1
+            absent = _xfmr_r_absent(t, subtype)
+            absent === nothing && continue
+            entry = Dict{String,Any}("id" => id, "subtype" => subtype)
+            isempty(absent) || (entry["windings"] = absent)
+            push!(affected, entry)
+        end
+    end
+    isempty(affected) && return
+    shown = join(("'$(a["id"])'" for a in affected[1:min(end, 5)]), ", ")
+    length(affected) > 5 && (shown *= " and $(length(affected) - 5) more")
+    push!(findings, Finding(WARNING, "W.DOM.XFMR_RESISTANCE_ABSENT", :domain_rules,
+        :transformer, nothing,
+        "$(length(affected)) transformer(s) state no series resistance, or omit it on a " *
+        "winding: $shown. The OPF and the admittance export read an absent " *
+        "resistance as 0 Ω, which understates losses and voltage drop. Set the measured or " *
+        "nameplate resistance, or set the field to exactly 0 if a lossless winding is intended.",
+        Dict{String,Any}("n_transformers" => length(affected), "transformers" => affected)))
 end
 
 # Physics-based reactance-sign / realizability check for transformer leakage.

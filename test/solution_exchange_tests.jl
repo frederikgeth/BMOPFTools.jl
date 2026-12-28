@@ -44,7 +44,7 @@ function sx_minimal_text(net; dv=0.0, feasible=true, vi_load="0.0", extra_primal
     """
     {"format": "BMOPFTools.opf_solution/1",
      "case": {"sha256": "$(BMOPFTools.case_sha256(net))",
-              "hash_method": "BMOPFTools.case_sha256/2", "t_index": 1},
+              "hash_method": "BMOPFTools.case_sha256/3", "t_index": 1},
      "problem": "opf",
      "objective": {"kind": "generation_cost", "value": $(r(SX_COST * SX_VS * I / 1000))},
      "producer": {"package": {"name": "HandWritten", "version": "1"},
@@ -196,6 +196,9 @@ sx_codes(report) = Set(f.code for f in report.findings)
         doc = solution_document(bare; case=net, tolerances=Dict("tol" => 1e-8))
         @test doc["case"]["sha256"] == BMOPFTools.case_sha256(net)
         @test doc["producer"]["tolerances"]["tol"] == 1e-8
+        # `problem` names the problem of a result that does not say it.
+        @test doc["problem"] == "opf"
+        @test solution_document(bare; case=net, problem="power_flow")["problem"] == "power_flow"
         @test_throws ArgumentError solution_document(result; case=sx_net(p=50e3))
     end
 
@@ -219,9 +222,7 @@ sx_codes(report) = Set(f.code for f in report.findings)
             case_path = joinpath(dir, "case.json")
             write_bmopf(net, case_path)
             stored = parse_bmopf(case_path)
-            # The stored case has its own fingerprint (terminal roles are
-            # written out), so the file is bound to the case as stored.
-            write(sol, sx_minimal_text(stored))
+            @test BMOPFTools.case_sha256(stored) == BMOPFTools.case_sha256(net)
 
             @test profile_solution(stored, sol).results[:verdict]["status"] == "checks_passed"
             response = execute_solution_verification(stored, sol)

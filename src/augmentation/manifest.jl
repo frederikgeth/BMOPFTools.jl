@@ -11,7 +11,7 @@ Fields
 - `field`          — the field name written (e.g. `"vpn_min"`, `"i_max"`)
 - `old_value`      — previous value (`nothing` if the field was absent)
 - `new_value`      — value written
-- `rule`           — transformation rule or standards citation (e.g. `"EN50160:2010§3.5"`)
+- `rule`           — transformation rule or standards citation (e.g. `"EN50160:2010§4.2.2"`)
 - `confidence`     — `:standard`, `:heuristic`, `:high`, `:medium`, `:low`, or `:synthetic`
 - `note`           — human-readable explanation
 """
@@ -77,8 +77,8 @@ function _entry_to_dict(e::TransformEntry)::Dict{String,Any}
         "component_type" => string(e.component_type),
         "component_id"   => e.component_id,
         "field"          => e.field,
-        "old_value"      => e.old_value,
-        "new_value"      => e.new_value,
+        "old_value"      => _json_safe(e.old_value),    # an infinity ("no limit") is null
+        "new_value"      => _json_safe(e.new_value),
         "rule"           => e.rule,
         "confidence"     => string(e.confidence),
         "note"           => e.note,

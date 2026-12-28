@@ -685,10 +685,21 @@ P \;=\; \sum_{b:\ \lambda_b < -\varepsilon_b} \tfrac12\, |\lambda_b|\, R_b^2 .
 ```
 
 The finding `I.GLOBAL.NEGATIVE_CURVATURE` is reported when the gap to
-``\mathrm{LB}`` is open and ``P`` alone would keep it open, that is, when ``P`` exceeds ``10^{-4}`` (the keyword
-`gap_rtol`) of the larger of ``|f(\hat x)|`` and the gap
-``|f(\hat x) - \mathrm{LB}|``. The second quantity drops a ``P`` that
-is negligible in the gap.
+``\mathrm{LB}`` is open and ``P`` alone would keep it open. The gap is open
+when it exceeds the tolerance
+
+```math
+\tau \;=\; a + r\,\max(|f(\hat x)|, |\mathrm{LB}|),
+```
+
+with ``r = 10^{-4}`` (the keyword `gap_rtol`) and ``a = 10^{-6}`` in objective
+units (`gap_atol`). ``P`` must exceed ``\tau``, and also ``r`` times the larger of
+``|f(\hat x)|`` and the gap ``|f(\hat x) - \mathrm{LB}|``. The second quantity
+drops a ``P`` that is negligible in the gap. Every decision on a gap uses
+``\tau``: this finding, `I.GLOBAL.GAP_FROM_COMPLEMENTARITY`, the acceptance of
+the penalty route's bound, and the outcome that `profile_solution` reports.
+The relative part alone cannot close a gap between values of opposite sign,
+because the gap is then at least the larger magnitude.
 
 An objective of zero gives no scale. At an optimum of value zero,
 ``f(\hat x)`` is itself solver residue: to first order it is the
@@ -707,9 +718,9 @@ first. The range needs both sides: where the box bounds the objective only on
 the side of the optimum, or on neither,
 the scale stays about ``|f(\hat x)|``, and the finding can report residue. A model
 without any cost has no scale at all: its box bound 0 is returned and closes
-the gap, but the finding reports any charge on the Lagrangian bound, however
-small, and the decision can differ between per unit and SI (gaps below the
-normal `Float64` range excepted).
+the gap, and the finding reports a charge on the Lagrangian bound only above
+``a``. That charge depends on the coordinates, so this finding can differ between
+per unit and SI; the returned bound and its outcome do not.
 
 If the coordinates are scaled by ``s``, ``\lambda_b`` is divided by
 ``s^2`` and ``R_b^2`` multiplied by it; if the prices are scaled, all three
@@ -1450,8 +1461,13 @@ many feeders into export. The objective is the active power imported at the
 source bus, so the solver uses all the DER power the limits allow. Each case
 is solved by Ipopt at `tol = 1e-6` and at `tol = 1e-10`, and
 `bound_opf_global_optimum` is called with its defaults (the estimate). The
-relative gap is the candidate's objective minus the bound, divided by the
-objective's magnitude.
+relative gap in this section is the candidate's objective minus the bound,
+divided by the objective's magnitude. The field `candidate_gap_relative`
+divides by the larger magnitude of the two instead, which gives the same value
+to within the gap itself where the gap is small, and a smaller one where the bound is far below a
+negative objective: 54 % for the 119 % below. The net import is close to zero
+or negative on many `der2` cases, so ratios of different cases are not
+comparable.
 
 | Ipopt `tol` | scenario | solves | locally solved | median gap | gap ≤ 1e-6 | gap ≤ 1e-4 | gap ≤ 1e-2 | negative curvature |
 |---|---|---|---|---|---|---|---|---|

@@ -102,6 +102,7 @@ transformer_phase_relation
 inventory_analysis
 voltage_level_analysis
 connectivity_analysis
+service_area_analysis
 diversity_analysis
 operational_analysis
 load_model_analysis

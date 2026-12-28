@@ -401,6 +401,7 @@ The top-level `losses` dict holds the network totals over all lines,
 transformers, and **DC branches**. It does not include the power a case's
 `shunt` elements dissipate, such as earth electrodes: `profile_solution`
 reports that as `p_shunt` ([Other fields of `:solution`](@ref solution-other-fields)).
+The loss objective [`opf_loss_term`](@ref) counts both.
 
 | Field | Unit | Description |
 |---|---|---|
@@ -486,10 +487,11 @@ it; `extract_result` on a staged model does not.
 [`profile_solution`](@ref) compares `case_sha256` with the case it is given
 and raises `W.SOL.CASE_MISMATCH` when they differ, and it recomputes the
 objective only when `objective` is `"generation_cost"`. The fingerprint covers
-the case content without its `meta` block. `write_bmopf` writes terminal
-roles out explicitly, so a case built in memory and its exported file have
-different fingerprints: to keep a case and a result as a pair, solve the case
-as it is stored.
+the case content without its `meta` block. It does not change when a case from
+[`parse_bmopf`](@ref) or [`from_dss`](@ref) is written with
+[`write_bmopf`](@ref) and read again, with the exceptions that
+[`BMOPFTools.case_sha256`](@ref) lists. [Case binding](solution_file_reference.md#Case-binding)
+says how a fingerprint made with an older `case_hash_method` is treated.
 
 ## `initialisation` — Ipopt start values
 
@@ -612,15 +614,15 @@ report and the JSON response say the same thing:
 
 | Field | Content |
 |---|---|
-| `status` | `failed` when the feasibility checks or the objective check failed; `indeterminate` when feasibility is indeterminate; `checks_passed` otherwise |
-| `summary` | One sentence: primal feasibility, objective, optimality evidence, case binding, and how many rows of each equation check were assessed ("18 of 20 terminal balances assessed") |
+| `status` | `failed` when the feasibility checks or the objective check failed; `indeterminate` when either could not be decided; `checks_passed` otherwise |
+| `summary` | One sentence: primal feasibility with the number of disabled checks, objective, optimality evidence, case binding, and how many rows of each equation check were assessed ("18 of 20 terminal balances assessed") |
 | `headline` | The messages of the first failing Findings, errors first, which state the physical consequence and its location (`Line 'l1' conductor '1': cm_fr=105.57 A exceeds i_max=50.0 A`) |
 | `solver_claim` | `termination_status`, `primal_status` and `claimed_feasible`, as the solver reported them |
 | `checks` | One record per check (below) |
 | `feasibility` | `status` of primal feasibility alone (`checks_passed`, `failed`, `indeterminate`), `failing_codes` and `n_failing_findings` |
 | `objective` | `status` (`passed`, `failed`, `not_assessed`) of the reported objective, with the `reported` and `recomputed` values |
 | `optimality` | `tier` (`none`, `local_screens`, `estimated_bound`, `producer_verified_bound`), the multiplier screens, and the supplied global lower bound with its reader checks and `outcome` |
-| `case_binding` | `status` (`matched`, `mismatch`, `unbound`) and the two fingerprints |
+| `case_binding` | `status` (`matched`, `mismatch`, or `unbound` when the result has no fingerprint or one that cannot be confirmed), the two fingerprints with their methods, and a `reason` unless the match is under the current method |
 | `coverage` | Check ids by kind: `assessed`, `partial`, `unassessed`, `disabled`, `not_applicable`; `unassessed` also lists dimensions no check covers, such as `stationarity` |
 | `tolerances` | Every tolerance in force ([`[solution]`](@ref config-reference)) |
 
@@ -633,18 +635,21 @@ tolerance and their ratio, all for the same location, so the comparison can be
 reproduced) and the failing `finding_codes`. The checks are
 `declared_bounds_and_ratings`, `source_and_ground_references`,
 `result_consistency`, `load_setpoints_and_models`, `aggregate_power_balance`,
-`dc_network`, the six recomputed equation checks below, and
-`objective_value`. Each record is authoritative: a check that has nothing to
+`dc_network`, the seven recomputed equation checks below, and
+`objective_value`. A result whose own status says that its point is not a
+solution has one more record, `solver_status`
+([below](@ref results-solver-status)). Each record is authoritative: a check that has nothing to
 check in the case is `not_applicable`, one whose input is missing is
 `indeterminate`, and expected rows are counted from the case before the
 result is read, so a missing device coil counts as an unassessed row.
 
-An enabled check whose input is missing from the result is `indeterminate`,
-and makes primal feasibility indeterminate unless another check failed: a
-result without line currents does not pass the line check. Rows outside what
-the checker models (the winding currents of a transformer without leakage
-impedance, a custom formulation's devices) are counted as not assessed and reduce the coverage,
-not the status. A disabled check is reported as disabled.
+An enabled check with a row that applies and was not assessed is
+`indeterminate`, and makes primal feasibility indeterminate unless another
+check failed: a result without line currents does not pass the line check, and
+one with a device the checker cannot see does not pass Kirchhoff's current law.
+Each reason raises one `W.SOL.CHECK_UNASSESSED`; see
+[Rows that were not assessed](@ref results-unassessed-rows). A disabled check
+is reported as disabled and does not change the status.
 
 The [severity](@ref finding-severity) of a solution Finding tells you how it
 bears on the verdict:
@@ -652,8 +657,8 @@ bears on the verdict:
 | Severity | Effect on the verdict | Examples |
 |---|---|---|
 | `ERROR` | Fails it | A violated bound (`E.SOL.VOLT_VIOLATION`), a recomputed equation that does not close (`E.SOL.KCL_RESIDUAL`), a residual check (`E.SOL.POWER_BALANCE`, `E.SOL.LOAD_RESIDUAL`) |
-| `WARNING` | Does not fail it; a check that could not conclude leaves it `indeterminate` | Result data missing (`W.SOL.INCOMPLETE_RESULT`), a declared limit that cannot be assessed (`W.SOL.LIMIT_UNASSESSED`) |
-| `INFO` | None | A bound within 1 % of binding (`I.SOL.VOLT_ACTIVE` and the other `_ACTIVE` codes), which is expected at an optimum |
+| `WARNING` | Does not fail it; a check that could not conclude leaves it `indeterminate` | Result data missing (`W.SOL.INCOMPLETE_RESULT`), a row of a check not assessed (`W.SOL.CHECK_UNASSESSED`), a declared limit that cannot be assessed (`W.SOL.LIMIT_UNASSESSED`), a record of an element the case does not have (`W.SOL.RECORD_NOT_IN_CASE`), a point the result itself calls no solution (`W.SOL.STATUS_NOT_A_SOLUTION`) |
+| `INFO` | None | A bound within `solution.active_fraction` (default 1 %) of binding (`I.SOL.VOLT_ACTIVE` and the other `_ACTIVE` codes), which is expected at an optimum |
 
 Every Finding that fails the verdict is an error, but an empty
 `errors(report)` is not a passing verdict: a check that could not conclude
@@ -668,6 +673,31 @@ requested, a global lower bound. It does not change `status`, and no tier is
 a certificate, because the candidate is not proved feasible; see
 [What a lower bound does not prove](@ref global-bounds-limits).
 
+### [What the solver status changes](@id results-solver-status)
+
+The verdict states what the recomputed checks found, not what the solver
+claims: a status that claims a solution never makes a check pass. A result
+whose own status says that its point is not a solution cannot be
+`checks_passed` either. Its checks still run and can fail; when they all pass,
+the verdict is `indeterminate`, with a `solver_status` record and one
+`W.SOL.STATUS_NOT_A_SOLUTION` that names the statement.
+
+| `termination_status` | Best verdict |
+|---|---|
+| `OPTIMAL`, `LOCALLY_SOLVED`, `ALMOST_OPTIMAL`, `ALMOST_LOCALLY_SOLVED` | `checks_passed` |
+| `INFEASIBLE`, `LOCALLY_INFEASIBLE`, `ALMOST_INFEASIBLE`, `INFEASIBLE_OR_UNBOUNDED`, `DUAL_INFEASIBLE`, `ALMOST_DUAL_INFEASIBLE`, `OPTIMIZE_NOT_CALLED`, `NUMERICAL_ERROR`, `INVALID_MODEL`, `INVALID_OPTION`, `OTHER_ERROR`, `NORM_LIMIT` | `indeterminate` |
+| `ITERATION_LIMIT`, `TIME_LIMIT`, `NODE_LIMIT`, `SOLUTION_LIMIT`, `MEMORY_LIMIT`, `OBJECTIVE_LIMIT`, `OTHER_LIMIT`, `SLOW_PROGRESS`, `INTERRUPTED`, and any other string | `checks_passed` when `primal_status` is `FEASIBLE_POINT`, `NEARLY_FEASIBLE_POINT` or `ALMOST_FEASIBLE_POINT`; `indeterminate` otherwise |
+| absent, or the `UNKNOWN` an exchange file writes for an absent status | `checks_passed`; the status is recorded as `UNKNOWN` |
+
+A status is read without regard to case or surrounding spaces. A
+`termination_status` or `primal_status` that is not a string, a `feasible` that
+is not a Boolean and a `result_count` that is not a number are malformed
+(`malformed_result_value`), so the verdict is `indeterminate` at best.
+
+Whatever the termination status, a `primal_status` of `INFEASIBLE_POINT`,
+`feasible = false` and `result_count = 0` also limit the verdict to
+`indeterminate`. Without a primal candidate no check runs.
+
 ### Supplied global lower bound
 
 Before a bound in `result["global_bound"]` counts as evidence, the profiler
@@ -678,8 +708,8 @@ candidate objective minus its lower bound. The `outcome` is then:
 
 | `outcome` | Meaning |
 |---|---|
-| `closed`, `open` | Usable; the gap is within `global_gap_rtol` of the objective, or not. The tier becomes `estimated_bound` or `producer_verified_bound` after the rigor the producer reports; the profiler does not re-derive the bound (`I.SOL.GLOBAL_BOUND`) |
-| `above_candidate` | The bound passes the reader checks and lies above the candidate's objective. If the bound is valid, the candidate is not feasible for the stored model. The tier is not raised (`W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE`) |
+| `closed`, `open` | Usable; the gap is at most `global_gap_abs` plus `global_gap_rtol` times the larger magnitude of the objective and the bound (`gap_tolerance` gives the sum), or not. `candidate_gap_relative` is the ratio to that magnitude, and null where the magnitude is at most `global_gap_abs`. The tier becomes `estimated_bound` or `producer_verified_bound` after the rigor the producer reports; the profiler does not re-derive the bound (`I.SOL.GLOBAL_BOUND`) |
+| `above_candidate` | The bound passes the reader checks and lies above the candidate's objective by more than `gap_tolerance`. If the bound is valid, the candidate is not feasible for the stored model. The tier is not raised (`W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE`) |
 | `rejected` | A reader check failed or its data are missing; the bound is not used (`W.SOL.GLOBAL_BOUND_REJECTED`) |
 | `not_bounded` | The block carries no bound |
 
@@ -695,7 +725,7 @@ weakest IBR connections, the regulation reserve, and the block's
 
 ### Recomputed circuit equations
 
-`report.results[:solution]["equation_residuals"]` holds six checks that use
+`report.results[:solution]["equation_residuals"]` holds seven checks that use
 the case and the reported voltages, currents and powers, and no solver data:
 
 - `nodal_balance`: Kirchhoff's current law at every reported bus terminal.
@@ -720,7 +750,9 @@ the case and the reported voltages, currents and powers, and no solver data:
   currents of a feasibility OPF (`slack_injections`) are not part of the
   case, so they are left out of this balance; `relaxed_model` reports the
   balance with them added and the total slack, which says whether the
-  relaxed model balances while the status says whether the network does. Only connections whose current the
+  relaxed model balances while the status says whether the network does. A
+  terminal that balances without its reported slack current, and not with it,
+  fails: the slack contradicts the point. Only connections whose current the
   result does not report (an autotransformer's reference bond, an open-delta
   bank's common phase, a line of exactly zero impedance) merge terminals into
   one row; `n_reduced_nodes` counts those rows, and each such row is marked
@@ -742,15 +774,33 @@ the case and the reported voltages, currents and powers, and no solver data:
   a tap that is unreported and cannot be taken from the case
   (`missing_transformer_tap`) or reported as something other than a positive
   number (`invalid_transformer_tap`).
+- `derived_currents`: the reported terminal currents of a capacitor, and the
+  reported current of a line or transformer into earth (`ground`), against the
+  case and the reported voltages (`E.SOL.BRANCH_CURRENT_RESIDUAL`). The
+  voltages determine them, so no balance reads them. Only a value the result
+  supplies is a row.
 - `device_power`: each reported load, generator, IBR and voltage-source coil
   power against `V · conj(I)`, and each transformer's reported coil power `s` and
   cap `s_max` against its reported current and the rating of the case
-  (`E.SOL.DEVICE_POWER_RESIDUAL`).
+  (`E.SOL.DEVICE_POWER_RESIDUAL`). Where the result supplies them, the `loss` of
+  a line or transformer, the `s_through` of a line, the `q` of a capacitor, the
+  `loss` of a DC branch and the `p_dc` of a converter's DC port are rows too,
+  against the recomputed value. The throughput is recomputed from the reported
+  end currents. A loss or a capacitor's reactive power is recomputed from the
+  voltages, and its tolerance is 1 mVA plus the change that relative voltage
+  errors of `device_power_rtol` can cause, roughly 2e-6 of the throughput by
+  default. A loss error smaller than that passes: about 0.2 W on a line that
+  carries 50 kVA. The `s_through` of a transformer is not compared, because it
+  is summed per modeled current, which the result does not report.
 
 Each summary has a `status` (`passed`, `failed`, `not_assessed`,
-`not_applicable`), the row counts, `unassessed_by_reason` with
-`n_missing_evidence`, the `unit`, and the ten `worst` rows, each with its
+`not_applicable`) of the rows it assessed, the row counts,
+`unassessed_by_reason` with `n_unassessed` and `n_missing_evidence`,
+`unassessed_rows` with up to ten locations per reason, the `unit`, and the ten `worst` rows, each with its
 `location`, `residual`, `scale`, `tolerance` and `tolerance_ratio`.
+
+A `passed` summary with a nonzero `n_unassessed` is a partial check; the check
+record is then `indeterminate`.
 
 The tolerance of a current row is `abs + rtol × scale`, where `scale` is the
 sum of the magnitudes of the terms the row adds up: ``|Y_{ij}|\,|V_j|`` over the row
@@ -776,6 +826,64 @@ to a reported coil current, is computed as `V · conj(I)` for the setpoint,
 limit and objective checks and listed under `derived_from_primal`; the
 `device_power` check counts that coil as not assessed
 (see [OPF solution exchange file](solution_file_reference.md#Checking-a-file)).
+
+### [Rows that were not assessed](@id results-unassessed-rows)
+
+`report.results[:solution]["unassessed_rows"]` lists every applicable row that
+no check assessed, one entry per `reason`, with `n_rows` and, under `checks`,
+the row count and up to ten locations per check id. Each entry is also the
+detail of one `W.SOL.CHECK_UNASSESSED`. Any entry keeps the verdict from being
+`checks_passed`.
+
+| `reason` | Check | Why the row was not assessed |
+|---|---|---|
+| `evaluation_error` | any check | Evaluating the check raised an exception; `error`, or the location for a check that is not an equation check, holds its text. The number of rows is unknown, so the check counts as one |
+| `custom_injection_current_not_reported` | `terminal_kcl` | `custom_injection` gives the total power of a custom formulation's devices, not their terminals or currents, so no terminal balance is complete |
+| `undeclared_terminal` | `terminal_kcl` | A device, switch, shunt, capacitor or source connects to a terminal its bus does not declare |
+| `unpaired_switch_conductor` | `terminal_kcl` | A switch names a conductor on one side only |
+| `line_primitive_unavailable` | `line_end_currents` | The line has no usable impedance, or a conductor of exactly zero impedance, so the voltages do not determine its current |
+| `transformer_needs_ideal_coupling` | `terminal_kcl`, `transformer_winding_currents` | The leakage impedance is zero or too small to determine a winding current |
+| `transformer_record_unreadable` | `terminal_kcl`, `transformer_winding_currents`, `ideal_connections` | The winding equations cannot be read from the case |
+| `unsupported_device_geometry` | `terminal_kcl`, `device_power` | The checker does not know the device's connection |
+| `missing_voltage`, `missing_device_current`, `missing_device_current_or_power`, `missing_line_current`, `missing_switch_current`, `missing_earth_current`, `missing_winding_current`, `missing_transformer_tap`, `invalid_transformer_tap`, `missing_dc_port_current` | the check that reads it | The result lacks the value, or reports one that cannot be read |
+| `unmatched_load_setpoint` | `load_setpoints_and_models` | The load has more setpoint entries than coils |
+| `missing_load_nominal_voltage`, `load_model_not_evaluated` | `load_setpoints_and_models` | The voltage-dependent load has no `v_nom`; or the load model is unknown, its setpoint is not a number, or it is undefined at the reported voltage |
+| `invalid_power_factor`, `unresolved_control_profile` | `load_setpoints_and_models` | The IBR's constant power factor is invalid, or its control profile does not exist |
+| `volt_watt_cap_unavailable`, `invalid_minimum_power_factor` | `declared_bounds_and_ratings` | The declared limit cannot be evaluated |
+| `incomplete_source_setpoint`, `unsupported_source_configuration` | `source_and_ground_references` | The source's reference has no magnitude or angle for a phase, or an unknown connection |
+| `missing_dc_setpoint` | `dc_network` | A DC voltage master has no setpoint, or one that is not a number |
+| `unusable_limit` | `declared_bounds_and_ratings` | A declared limit is not a number, is NaN, or is infinite in the direction that no value satisfies (`v_max = -Inf`). `Inf` for an upper limit and `-Inf` for a lower one mean "no limit" and are not listed |
+| `unreadable_case_record` | `declared_bounds_and_ratings` | A record of the case is not a dictionary, or its bus or terminals are not names. When it carries current, `terminal_kcl` is not assessed either |
+| `malformed_result_value` | `result_consistency` | The result has a string, a list or another object where a number or a record belongs. An absent value (`null`) is missing instead |
+| `unreadable_derived_value` | `derived_currents`, `device_power` | The reported value is not finite, or gives one of the two parts of a current |
+| `voltage_floor_unreadable`, `undefined_nominal_angle` | `declared_bounds_and_ratings` | An entry of the recorded study floor has no finite value or no reported voltage; or the bus has no finite nominal angle for a phase pair with an angle-difference limit |
+| `unusable_dc_resistance` | `dc_network` | The resistance of a DC conductor is not a finite number |
+| `undefined_power_balance` | `aggregate_power_balance` | A term of the balance is not a number |
+| `unmatched_cost`, `unreadable_objective` | `objective_value` | The generation cost cannot be recomputed, or the reported value is not a number. The verdict is then indeterminate and `feasibility.status` is not affected |
+
+A row that has nothing to compare is not listed and does not change the
+verdict:
+
+- the power of a coil for which the result reports only the current
+  (`power_not_supplied` in `unassessed_by_reason`), since the profiler would
+  compare its own product with itself;
+- the aggregate power balance when the result supplies no loss totals or
+  capacitor records (`derived_not_supplied`), since it compares those totals
+  and Kirchhoff's law is checked per terminal;
+- the objective of a result that reports none, or that names an objective
+  other than the default generation cost;
+- a check of an element the case does not have (`not_applicable`), and a check
+  switched off by `solution.equation_residuals` (`disabled`).
+
+A result with `custom_injection` therefore cannot get `checks_passed`. Its
+other checks still run and can fail it.
+
+A record that the case has no counterpart for is unchecked too: an element,
+terminal, coil or winding the case does not declare, an earth current at a
+terminal it does not earth, or a block of element records under a name the
+profiler does not know, such as the devices of a custom formulation.
+`W.SOL.RECORD_NOT_IN_CASE` lists them, and `result_consistency` is then
+`indeterminate`. Data of your own belong under `extras`, which is not read.
 
 ### [Other fields of `:solution`](@id solution-other-fields)
 

@@ -39,6 +39,7 @@ function integrity_check(net::Dict{String,Any},
                           config::AbstractDict=_DEFAULT_CONFIG)::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
     _analysis_memo_active() || return _with_analysis_memo(() -> integrity_check(net, findings; config=config))
+    net = _null_to_no_limit(net)
     icfg = _config_check_numbers(_config_section(config, "integrity"), "integrity";
         counts=("low_impedance_min_lines",), nonnegative=("low_impedance_rel_median",))
     result = Dict{String,Any}()
@@ -127,6 +128,7 @@ function integrity_check(net::Dict{String,Any},
         _check_volt_watt_base!(findings, id, inv, profiles)
         _check_ibr_priority!(findings, id, inv, profiles, net)
         _check_ibr_droop_device!(findings, id, inv, profiles, net)
+        _check_dc_droop_coefficient!(findings, id, inv)
     end
 
     # --- control_profile droop-law consistency ---
@@ -411,12 +413,20 @@ function integrity_check(net::Dict{String,Any},
     end
 
     # i_max / s_max length vs conductor count (both are per-conductor)
+    lc_s_max_reported = Set{String}()
     for (id, lc) in linecodes
         lc isa Dict || continue
         haskey(lc_dims, id) || continue
         for field in ("i_max", "s_max")
-            v = get(lc, field, nothing)
-            if v isa AbstractVector && length(v) != lc_dims[id]
+            v = get(lc, field, field == "s_max" ? missing : nothing)
+            if field == "s_max"
+                issue = _s_max_shape_issue(v, lc_dims[id]; empty_is_absent=false)
+                issue === nothing && continue
+                n_dim_issues += 1
+                push!(lc_s_max_reported, id)
+                push!(findings, _branch_s_max_finding(:linecode, id, "Linecode '$id'",
+                    v, issue, lc_dims[id], "a line that takes its s_max from this linecode"))
+            elseif v isa AbstractVector && length(v) != lc_dims[id]
                 n_dim_issues += 1
                 push!(findings, Finding(WARNING, "W.INT.DIM_MISMATCH", :integrity,
                     :linecode, id,
@@ -425,6 +435,30 @@ function integrity_check(net::Dict{String,Any},
                     Dict{String,Any}("field" => field)))
             end
         end
+    end
+
+    # A line's own s_max, or the one it takes from its linecode, and a switch's:
+    # one entry per conductor. The linecode is reported above when its own matrix
+    # gives the dimension; a ratings-only linecode has none. Unequal terminal maps
+    # have their own Findings and give no expected length.
+    for (kind, label) in (("line", "Line"), ("switch", "Switch")),
+            (id, c) in get(net, kind, Dict())
+        c isa Dict || continue
+        tmf = get(c, "terminal_map_from", nothing); tmt = get(c, "terminal_map_to", nothing)
+        _index_strings(tmf) && _index_strings(tmt) && length(tmf) == length(tmt) || continue
+        v = get(c, "s_max", missing)
+        owner = "$label '$id'"
+        lcid = kind == "line" ? get(c, "linecode", nothing) : nothing
+        if v === missing && lcid isa AbstractString && !(lcid in lc_s_max_reported) &&
+                get(linecodes, lcid, nothing) isa Dict
+            v = get(linecodes[lcid], "s_max", missing)
+            owner *= ", linecode '$lcid'"
+        end
+        issue = _s_max_shape_issue(v, length(tmf); empty_is_absent=false)
+        issue === nothing && continue
+        n_dim_issues += 1
+        push!(findings, _branch_s_max_finding(Symbol(kind), id, owner,
+            v, issue, length(tmf), "the $kind"))
     end
 
     # padded matrices: all-zero row+column pairs in R and X
@@ -678,39 +712,14 @@ function integrity_check(net::Dict{String,Any},
     # conversion artifact or copy-paste error.
     # Voltage-source buses are excluded: the source pins every declared terminal
     # so unused declarations are harmless there.
-    all_used_terminals = Dict{String, Set{String}}()
-    for t_dict in (branch_terminals,)
-        for (b, ts) in t_dict
-            union!(get!(all_used_terminals, b, Set{String}()), ts)
-        end
-    end
-    for comp_type in ("load", "generator", "shunt", "voltage_source", "ibr", "capacitor")
-        for (_, c) in get(net, comp_type, Dict())
-            c isa Dict || continue
-            b  = get(c, "bus", nothing)
-            tm = get(c, "terminal_map", nothing)
-            b isa AbstractString && tm isa AbstractVector || continue
-            s = get!(all_used_terminals, b, Set{String}())
-            for t in tm; push!(s, string(t)); end
-        end
-    end
-    # A perfectly grounded terminal is pinned to zero volts: it is a declared
-    # reference, not a free voltage variable, whether or not a component uses it.
-    for (bus_id, bus) in buses
-        bus isa Dict || continue
-        pg = get(bus, "perfectly_grounded_terminals", nothing)
-        pg isa AbstractVector || continue
-        s = get!(all_used_terminals, bus_id, Set{String}())
-        for t in pg; push!(s, string(t)); end
-    end
+    connected = _connected_terminals(net)
 
     n_unused_bus_terminals = 0
     for (bus_id, bus) in buses
         bus isa Dict || continue
         bus_id in source_buses && continue
         declared = Set(string.(get(bus, "terminal_names", String[])))
-        used     = get(all_used_terminals, bus_id, Set{String}())
-        unused   = sort(collect(setdiff(declared, used)))
+        unused   = sort([t for t in declared if !((bus_id, t) in connected)])
         isempty(unused) && continue
         n_unused_bus_terminals += 1
         push!(findings, Finding(WARNING, "W.INT.UNUSED_BUS_TERMINAL",
@@ -945,10 +954,7 @@ function _check_droop_profile!(findings::Vector{Finding}, cp_id, cp::Dict)
                 "E.INT.VOLT_VAR_BREAKPOINTS", :integrity, :control_profile, cp_id,
                 "volt_var breakpoints in '$cp_id' must be strictly increasing.",
                 Dict{String,Any}()))
-            (ql[1] <= 0 <= ql[2]) || push!(findings, Finding(WARNING,
-                "W.INT.VOLT_VAR_QLIMITS", :integrity, :control_profile, cp_id,
-                "volt_var q_limits in '$cp_id' expected [absorb≤0, inject≥0]; " *
-                "got $(ql).", Dict{String,Any}()))
+            (ql[1] <= 0 <= ql[2]) || _push_volt_var_qlimits!(findings, cp_id, ql)
         end
         _check_droop_options!(findings, cp_id, "volt_var", vv,
             "q_unit", "VA_FRACTION", "q_ref", ("VAR_MAX",))
@@ -984,6 +990,52 @@ function _check_droop_profile!(findings::Vector{Finding}, cp_id, cp::Dict)
         _check_droop_options!(findings, cp_id, "volt_watt", vw,
             "p_unit", "VA_FRACTION", "p_ref", ("S_MAX", "P_MAX", "P_AVAILABLE"))
     end
+end
+
+# The Volt-var curve runs [q_inject, 0, 0, q_absorb] over its four breakpoints,
+# so a wrong sign makes one sloped segment rise with the voltage: the low-voltage
+# one when q_inject < 0, the high-voltage one when q_absorb > 0. The curve is
+# still well defined and the builder accepts it.
+function _push_volt_var_qlimits!(findings::Vector{Finding}, cp_id, ql)
+    q_absorb, q_inject = ql
+    rising = String[]; effects = String[]
+    if q_inject < 0
+        push!(rising, "low_voltage")
+        push!(effects, "absorbs reactive power at low voltage")
+    end
+    if q_absorb > 0
+        push!(rising, "high_voltage")
+        push!(effects, "injects reactive power at high voltage")
+    end
+    consequence = isempty(rising) ? "" :
+        " The device $(join(effects, " and ")), so its reactive power rises with the " *
+        "voltage there and reinforces a voltage deviation instead of opposing it."
+    fix = length(rising) == 2 ? " Swap the two entries." :
+        " Check the signs and the order of the entries."
+    push!(findings, Finding(WARNING, "W.INT.VOLT_VAR_QLIMITS", :integrity,
+        :control_profile, cp_id,
+        "volt_var q_limits in '$cp_id' expected [q_absorb, q_inject] with " *
+        "q_absorb ≤ 0 ≤ q_inject; got $(ql)." * consequence * fix,
+        Dict{String,Any}("q_absorb" => q_absorb, "q_inject" => q_inject,
+                         "rising_segments" => rising)))
+    nothing
+end
+
+# A DC V-P droop P = dc_p_ref + (v − dc_v_set)/dc_droop needs a positive, finite
+# coefficient; the builder refuses any other. The schema accepts zero and does
+# not require the field. Without a dc_bus there is no DC port and no droop.
+function _check_dc_droop_coefficient!(findings::Vector{Finding}, id, inv::Dict)
+    get(inv, "dc_bus", nothing) === nothing && return nothing
+    get(inv, "dc_control", nothing) == "droop" || return nothing
+    k = get(inv, "dc_droop", nothing)
+    k isa Real && !(k isa Bool) && isfinite(k) && k > 0 && return nothing
+    push!(findings, Finding(ERROR, "E.INT.DC_DROOP_COEFFICIENT", :integrity, :ibr, id,
+        "IBR '$id' has dc_control = \"droop\" but " *
+        (k === nothing ? "declares no dc_droop" : "dc_droop = $(repr(k))") *
+        ", so its droop has no usable slope and the OPF refuses the case. Set " *
+        "dc_droop to a positive value in V/W, or choose another dc_control.",
+        Dict{String,Any}("ibr" => String(id), "dc_droop" => k)))
+    nothing
 end
 
 # A device whose active Volt-watt law selects a base the device does not
@@ -1088,6 +1140,22 @@ function _check_droop_options!(findings, cp_id, law, obj,
         Dict{String,Any}()))
 end
 
+# What to change on the switch or line that closes a loop through a regulator bond.
+function _ideal_loop_bond_remedy(net, loop, fixable)
+    maps = _terminal_list(get(net[loop.element][loop.id], "terminal_map_from", String[]))
+    leave_out = length(maps) == 1 ? "remove the $(loop.element), which has no other conductor" :
+        "leave conductor $(loop.conductor) ($(loop.from[2])–$(loop.to[2])) out of the terminal " *
+        "maps of $(loop.element) '$(loop.id)'"
+    impedance = loop.element == "line" ? "give the conductor its series impedance" :
+        "replace the switch by a line with its impedance"
+    fixable &&
+        return " Run `fix_case`, or $leave_out: no other voltage or current changes. To keep " *
+               "the conductor, $impedance."
+    return " Either $leave_out, or $impedance. `fix_case` does not choose, because the " *
+           "choice can change other currents: something else is connected within the loop, " *
+           "or the conductor has mutual impedance or a shunt."
+end
+
 """
     _check_ideal_topology!(net, findings)
 
@@ -1102,12 +1170,22 @@ function _check_ideal_topology!(net::Dict{String,Any}, findings::Vector{Finding}
         ("bus", "line", "switch", "dc_bus", "dc_branch", "dc_grounding", "ibr")) ||
         return nothing
     ac_references = _ac_reference_terminals(net)
-    removable = Set((c.element, c.id, c.conductor) for c in _ac_earthed_ideal_conductors(net))
-    for loop in _ac_ideal_loops(net)
+    loops = _ac_ideal_loops(net)
+    # The repairs of `fix_case`, with the regulator bonds each relies on.
+    removable = Dict((c.element, c.id, c.conductor) => c.bonds
+                     for c in _ac_redundant_ideal_conductors(net, loops))
+    for loop in loops
         between = loop.from in ac_references && loop.to in ac_references
-        fixable = (loop.element, loop.id, loop.conductor) in removable
-        is_xfmr = loop.element == "transformer"
-        text = if is_xfmr
+        relies_on = get(removable, (loop.element, loop.id, loop.conductor), nothing)
+        fixable = relies_on !== nothing
+        earthed = fixable && isempty(relies_on)
+        is_xfmr = loop.kind === :winding
+        text = if loop.kind === :bond
+            "transformer '$(loop.id)' is a regulator whose bond joins " *
+            "$(loop.from[1]).$(loop.from[2]) to $(loop.to[1]).$(loop.to[2]), and voltage " *
+            "sources hold both terminals: the bond repeats data or contradicts it, and " *
+            "its current is undetermined. Keep one voltage reference."
+        elseif is_xfmr
             "transformer '$(loop.id)' winding $(loop.conductor) is ideal (zero leakage " *
             "impedance) and its voltage relation between $(loop.from[1]).$(loop.from[2]) " *
             "and $(loop.to[1]).$(loop.to[2]) is already implied by other ideal elements " *
@@ -1126,8 +1204,12 @@ function _check_ideal_topology!(net::Dict{String,Any}, findings::Vector{Finding}
                 "is free." :
                 ": its voltage relation is implied by the others and a current can " *
                 "circulate around the loop undetermined.") *
-            (fixable ? " Both ends are earthed, so the conductor is redundant; " *
+            (earthed ? " Both ends are earthed, so the conductor is redundant; " *
                        "`fix_case` removes it." : "")
+        end
+        if loop.kind !== :bond && !earthed && !isempty(loop.bonds)
+            text *= _ideal_loop_bond_note(loop.bonds)
+            is_xfmr || (text *= _ideal_loop_bond_remedy(net, loop, fixable))
         end
         push!(findings, Finding(ERROR, "E.INT.IDEAL_LOOP", :integrity,
             Symbol(loop.element), loop.id, text,
@@ -1137,8 +1219,10 @@ function _check_ideal_topology!(net::Dict{String,Any}, findings::Vector{Finding}
                 "between_references"=>between,
                 "closes_through_reference"=>
                     (loop.from in ac_references || loop.to in ac_references),
+                "regulator_bonds"=>loop.bonds,
                 "removable_by_fix_case"=>fixable,
-                "remedy"=>fixable ? "remove_earthed_ideal_conductor" :
+                "remedy"=>earthed ? "remove_earthed_ideal_conductor" :
+                    fixable ? "remove_conductor_that_repeats_regulator_bond" :
                     is_xfmr ? "supply_transformer_leakage_impedance" :
                     (between && !fixable) ? "keep_one_voltage_reference_or_supply_impedance" :
                     "remove_redundant_ideal_conductor_or_supply_impedance")))
@@ -1262,4 +1346,36 @@ function _check_ibr_priority!(findings::Vector{Finding}, id, inv::Dict, profiles
                          "priority_neutral_per_coil" => neutral,
                          "equivalent_under_reactive" => equivalent)))
     return nothing
+end
+
+# The `(bus, terminal)` pairs that a record of the case connects to, or that are
+# perfectly grounded: such a terminal is pinned to zero volts and is a declared
+# reference, whether or not a component uses it. Nothing fixes the voltage of any
+# other terminal.
+function _connected_terminals(net)
+    out = Set{Tuple{String,String}}()
+    function add!(bus, map)
+        bus isa AbstractString && map isa AbstractVector || return
+        foreach(t -> push!(out, (String(bus), string(t))), map)
+    end
+    ends!(c) = (add!(get(c, "bus_from", nothing), get(c, "terminal_map_from", nothing));
+                add!(get(c, "bus_to", nothing), get(c, "terminal_map_to", nothing)))
+    foreach(family -> foreach(ends!, _records(_table(net, family))), ("line", "switch"))
+    transformers = _table(net, "transformer")
+    for subtype in TRANSFORMER_SUBTYPES, unit in _records(_table(transformers, subtype))
+        if subtype in WINDING_LIST_SUBTYPES
+            windings = get(unit, "windings", nothing)
+            foreach(w -> w isa AbstractDict && add!(get(w, "bus", nothing), get(w, "terminal_map", nothing)),
+                    windings isa AbstractVector ? windings : ())
+        else
+            ends!(unit)
+        end
+    end
+    for family in ("load", "generator", "shunt", "voltage_source", "ibr", "capacitor"), c in _records(_table(net, family))
+        add!(get(c, "bus", nothing), get(c, "terminal_map", nothing))
+    end
+    for (id, bus) in _table(net, "bus")
+        bus isa AbstractDict && add!(string(id), get(bus, "perfectly_grounded_terminals", nothing))
+    end
+    out
 end

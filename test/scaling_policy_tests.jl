@@ -1014,8 +1014,10 @@ end
     # Coordinate magnitudes do change with V_base even though the represented
     # physical start and all phase relations above are invariant.
     @test abs(model_starts[1]["hv"][1]) ≈ 6350.0 atol=1e-10
-    @test abs(model_starts[2]["hv"][1]) ≈ 1.0 atol=1e-12
-    @test abs(model_starts[3]["hv"][1]) ≈ inv(0.65) atol=1e-12
+    # The base is the 11 kV rating of the winding, not the 6350 V set-point.
+    start_pu = 6350.0 / (11000.0 / sqrt(3))
+    @test abs(model_starts[2]["hv"][1]) ≈ start_pu atol=1e-12
+    @test abs(model_starts[3]["hv"][1]) ≈ start_pu / 0.65 atol=1e-12
 end
 
 @testset "Compositional transformer phasor warm starts" begin
@@ -1167,7 +1169,7 @@ end
         local_power_contract = BMOPFTools.opf_transformer_scaling_contract_data(
             context;
             voltage_bases=Dict(
-                "hv" => 6350.0,
+                "hv" => 11000.0 / sqrt(3.0),   # the nameplate ratio, not the source set point
                 "delta" => 415.0 / sqrt(3.0),
                 "lv" => 230.0 / sqrt(3.0),
             ),
@@ -1240,8 +1242,9 @@ end
             net;
             scaling_policy=OpfScaling(
                 name=:n_winding_vector_group_local_power,
+                # Per conductor: the 415 V delta coil lies between two phases.
                 voltage_bases=Dict(
-                    "w1" => 6350.0, "w2" => 415.0, "w3" => 230.0,
+                    "w1" => 6350.0, "w2" => 415.0 / sqrt(3), "w3" => 230.0,
                 ),
                 power_bases=Dict(
                     "w1" => 1.0e6, "w2" => 100.0e3, "w3" => 20.0e3,

@@ -75,12 +75,12 @@
         "load_vnom_ratio_min": {
           "type": "number",
           "default": 0.8,
-          "description": "Reports a load whose `v_nom`, relative to its bus's inferred nominal voltage (phase-to-neutral, or line-to-line for DELTA), is below this."
+          "description": "Reports a load whose `v_nom`, relative to the nominal voltage across the load's terminals (phase-to-neutral, or between the two phases), is below this."
         },
         "load_vnom_ratio_max": {
           "type": "number",
           "default": 1.25,
-          "description": "Reports a load whose `v_nom` ratio to the bus nominal voltage is above this."
+          "description": "Reports a load whose `v_nom` ratio to the nominal voltage across its terminals is above this."
         },
         "terminal_usage_witness_limit": {
           "type": "integer",
@@ -457,7 +457,12 @@
         "load_residual_abs": {
           "type": "number",
           "default": 1.0,
-          "description": "Reports a load whose reported power differs from its setpoint or its load law by more than this. Also the absolute floor of the device-power check."
+          "description": "Reports a load coil whose reported active or reactive power differs from its setpoint or its load law by more than this plus `load_residual_rtol` times the coil's apparent power. Also the absolute floor of the device-power check."
+        },
+        "load_residual_rtol": {
+          "type": "number",
+          "default": 1e-06,
+          "description": "Relative part of the load residual tolerance: a fraction of the apparent power of the coil's setpoint, or of its load law at the reported voltage. `0` leaves the absolute part alone."
         },
         "pf_residual_rtol": {
           "type": "number",
@@ -482,7 +487,7 @@
         "branch_current_rtol": {
           "type": "number",
           "default": 1e-06,
-          "description": "A reported line end or transformer winding current fails when it differs from the recomputed one by more than `branch_current_abs` plus this fraction of the numerical scale of the row (the sum of the magnitudes of its terms). A transformer rating is decided on the recomputed current when its loading is outside this tolerance of the acceptance limit."
+          "description": "A reported line end, transformer winding, capacitor or element earth current fails when it differs from the recomputed one by more than `branch_current_abs` plus this fraction of the numerical scale of the row (the sum of the magnitudes of its terms). A transformer rating is decided on the recomputed current when its loading is outside this tolerance of the acceptance limit."
         },
         "branch_current_abs": {
           "type": "number",
@@ -507,7 +512,7 @@
         "device_power_rtol": {
           "type": "number",
           "default": 1e-06,
-          "description": "A reported coil power fails when it differs from V·conj(I) by more than `load_residual_abs` plus this fraction of the product of the coil voltage and current magnitudes."
+          "description": "A reported coil power fails when it differs from V·conj(I) by more than `load_residual_abs` plus this fraction of the product of the coil voltage and current magnitudes. For the loss of a line or transformer and the reactive power of a capacitor, it is the relative voltage error whose effect is tolerated."
         },
         "objective_rtol": {
           "type": "number",
@@ -527,7 +532,12 @@
         "global_gap_rtol": {
           "type": "number",
           "default": 0.0001,
-          "description": "A supplied global lower bound within this fraction of the objective is reported as closing the gap."
+          "description": "A supplied global lower bound is reported as closing the gap when the gap is at most `global_gap_abs` plus this fraction of the larger magnitude of the objective and the bound."
+        },
+        "global_gap_abs": {
+          "type": "number",
+          "default": 1e-06,
+          "description": "Absolute part of the tolerance on the gap to a supplied global lower bound, in objective units. It decides where the objective is near zero."
         },
         "operability": {
           "type": "object",
@@ -660,7 +670,7 @@
         "tolerance": {
           "type": "number",
           "default": 0.15,
-          "description": "Relative tolerance for matching a linecode's R₁₁ against the IEC ampacity table."
+          "description": "Relative tolerance for matching a linecode's conductor resistance (R₁₁ less the common return) against the heuristic size and ampacity table."
         }
       },
       "title": "Thermal-rating inference"
@@ -828,6 +838,88 @@
             }
           }
         },
+        "load_placement": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "region": {
+              "type": "string",
+              "pattern": "^\\s*([A-Za-z]{2}(-.+)?)?\\s*$",
+              "default": "",
+              "description": "Two-letter code of the jurisdiction, optionally with a suffix (`\"GB-NGED\"`), or an empty string. `GB` and `UK` allow two customers per connection, because looped services are common there; every other value allows one. When empty, the general limits apply and the message says so. It is not inferred from the network."
+            },
+            "reference_share": {
+              "type": "number",
+              "default": 0.06,
+              "description": "Limit for load buses that hold several customers and can be paired with an empty service end nearby, as a share of the load buses."
+            },
+            "reference_share_mains": {
+              "type": "number",
+              "default": 0.09,
+              "description": "The same limit when loads on mains buses are counted too."
+            },
+            "reference_share_looped": {
+              "type": "number",
+              "default": 0.05,
+              "description": "Replaces both limits when `region` is `GB` or `UK`; only buses with more than two customers count."
+            },
+            "significance_level": {
+              "type": "number",
+              "default": 0.01,
+              "description": "A count is above its limit when a binomial distribution at the limit gives that count or more with at most this probability. Buses are taken as independent, so the level is nominal."
+            },
+            "min_load_buses": {
+              "type": "integer",
+              "default": 100,
+              "description": "Load buses needed for a verdict; with fewer the check does not apply."
+            },
+            "min_paired_buses": {
+              "type": "integer",
+              "default": 5,
+              "description": "Paired buses needed for the Finding."
+            },
+            "spacing_factor": {
+              "type": "number",
+              "default": 3.0,
+              "description": "Search radius for an empty end, as a multiple of the median distance along the network from a service end to the next."
+            },
+            "radius_min_m": {
+              "type": "number",
+              "default": 10.0,
+              "description": "Smallest search radius."
+            },
+            "radius_max_m": {
+              "type": "number",
+              "default": 1000.0,
+              "description": "Largest search radius."
+            },
+            "end_length_min_m": {
+              "type": "number",
+              "default": 2.0,
+              "description": "An empty line end shorter than this is a drawing stub, not an unused service."
+            },
+            "shared_share_min": {
+              "type": "number",
+              "default": 0.25,
+              "description": "Share of load buses with several customers from which they are noted."
+            },
+            "aggregate_areas_min": {
+              "type": "integer",
+              "default": 5,
+              "description": "Number of areas with one or a few loads for the whole area from which mixed resolution is noted."
+            },
+            "aggregate_end_share_min": {
+              "type": "number",
+              "default": 0.1,
+              "description": "Share of all low-voltage service ends that those areas must hold."
+            },
+            "undetermined_load_share_max": {
+              "type": "number",
+              "default": 0.1,
+              "description": "Share of loads in areas without a nominal voltage or with a line without a length above which there is no conclusion."
+            }
+          }
+        },
         "switch_like": {
           "type": "object",
           "additionalProperties": false,
@@ -923,7 +1015,7 @@
             "tolerance": {
               "type": "number",
               "default": 0.1,
-              "description": "Snaps only when the relative distance to the nearest standard level, abs(v / standard − 1), is at most this; other buses are left unchanged."
+              "description": "Snaps only when the relative distance to the nearest standard level, abs(v / standard − 1), is at most this; other buses are left unchanged. A voltage that is not at a level is also left unchanged when a second level is within 7 %, or within this tolerance and less than twice as far as the nearest."
             },
             "levels": {
               "type": "array",
@@ -1099,9 +1191,14 @@
               "default": "Aus_A",
               "description": "Preset to use: a key of `augment.smart_ibr.regions`."
             },
+            "other_voltage": {
+              "type": "string",
+              "default": "refuse",
+              "description": "What to do with a profile whose units read another nominal voltage than the region's `v_nominal`: `\"refuse\"` leaves the law blank and raises the Finding; `\"scale\"` scales the breakpoints by the ratio of the two voltages, with confidence `:heuristic`. An unknown voltage is refused either way."
+            },
             "regions": {
               "type": "object",
-              "description": "Volt-var and volt-watt presets by region name. Add a table to define your own region; its contents are checked by `augment_case`, not by `load_config`."
+              "description": "Volt-var and volt-watt presets by region name, each with `v_nominal`, the nominal voltage in V its breakpoints are for. Add a table to define your own region; its contents are checked by `augment_case`, not by `load_config`."
             }
           }
         }

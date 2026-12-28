@@ -1,0 +1,3 @@
+- **Breaking:** a transformer `tap` or regulator `tap_ratio` that is zero, negative or not finite is refused by the OPF, the power flow and the passive Ybus, and reported as the new `E.DOM.XFMR_TAP_INVALID`. The OPF used to read a zero or negative `tap_ratio` as the nominal ratio.
+- A tap bound so small that its reciprocal overflows is refused as `E.DOM.XFMR_TAP_BOUNDS_INVALID`, with the transformer named.
+- The Ybus accepts a plain number as the `tap_ratio` of an open-delta regulator and applies it to both regulators, as the OPF does. `project_solution` expands such a value to one entry per regulator.

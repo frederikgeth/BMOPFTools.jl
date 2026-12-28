@@ -1143,6 +1143,58 @@ end
     @test "I.SOL.INIT_NEUTRAL_NONZERO" in codes(f)
 end
 
+# ── Findings report the thresholds in force, not the packaged defaults ────────
+@testset "SOL — configured thresholds are in the evidence" begin
+    net = _base_net()
+    result = _base_result(vm=250.0)                      # 3.8 % below v_max = 260 V
+    result["line"]["l1"]["a"]["cr_fr"] = 192.0           # 4 % below i_max = 200 A
+    result["line"]["l1"]["a"]["cm_fr"] = 192.0
+    result["generator"]["g1"]["a"]["pg"] = 1920.0        # 4 % below p_max = 2000 W
+    result["initialisation"] = Dict{String,Any}("b1" => Dict{String,Any}(
+        "a" => Dict{String,Any}("vm_init" => 1000.0),    # 4 times the solved 250 V
+        "b" => Dict{String,Any}("vm_init" => 275.0)))    # 10 % above it
+    function check(settings...)
+        cfg = deepcopy(load_config())
+        for (key, value) in settings
+            cfg["solution"][key] = value
+        end
+        found = Finding[]
+        solution_check(net, result, found; config=cfg)
+        found
+    end
+    evidence(found, code) = [f.detail for f in found if f.code == code]
+    active = ("I.SOL.VOLT_ACTIVE", "I.SOL.THERMAL_ACTIVE", "I.SOL.GEN_ACTIVE")
+
+    # Defaults (1 %, a ratio of 10, 20 %): no bound is active, and 1000 V is a
+    # large error but not another voltage level.
+    found = check()
+    @test all(code -> isempty(evidence(found, code)), active)
+    @test isempty(evidence(found, "W.SOL.INIT_LEVEL_MISMATCH"))
+    large = only(evidence(found, "W.SOL.INIT_LARGE_ERROR"))
+    @test large["init_rel_error_max"] == 0.20 && length(large["terminals"]) == 1
+
+    found = check("active_fraction" => 0.05, "init_ratio_max" => 3.0, "init_rel_error_max" => 0.05)
+    for code in active
+        details = evidence(found, code)
+        @test !isempty(details) && all(d -> d["active_fraction"] == 0.05, details)
+    end
+    level = only(evidence(found, "W.SOL.INIT_LEVEL_MISMATCH"))
+    @test level["init_ratio_max"] == 3.0 && length(level["terminals"]) == 1
+    large = only(evidence(found, "W.SOL.INIT_LARGE_ERROR"))
+    @test large["init_rel_error_max"] == 0.05 && length(large["terminals"]) == 1
+end
+
+@testset "SOL — thresholds as written in messages" begin
+    num, margin = BMOPFTools._fmt_num, BMOPFTools._fmt_active_margin
+    @test num.([10.0, 1e7, 2.5, 12345.0, 1e-6]) == ["10", "10000000", "2.5", "12345", "1e-6"]
+    @test BMOPFTools._fmt_fraction(0.07) == "7 %"
+    # 1 % of 200 A governs; 1 % of a zero bound is below the 1e-6 W floor.
+    @test margin(199.0, nothing, 200.0, 0.01, "A") == "1 %"
+    @test margin(0.0, 0.0, 2000.0, 0.01, "W") == "1e-6 W"
+    @test margin(1999.0, 0.0, 2000.0, 0.01, "W") == "1 %"
+    @test margin(0.0, nothing, 0.0, 0.01, "W") == "1e-6 W"
+end
+
 # ── voltage_zone_summary: declared-base median + active/violation per phase ────
 @testset "SOL — zone summary declared base and per-phase status" begin
     net = _base_net()

@@ -24,6 +24,9 @@ _terminal_list(x) = (x isa AbstractVector && all(t -> t isa AbstractString, x)) 
     String[String(t) for t in x] : String[]
 _bus_id(x) = x isa AbstractString ? String(x) : ""
 
+# Whether a switch record is open. An absent state reads as closed, as in the OPF.
+_open_ac_switch(sw) = get(sw, "open_switch", false) === true
+
 # Terminal roles, or `nothing` when the case is too malformed to resolve them
 # (a bad `terminal_conventions` block, a `terminal_names` that is not a list).
 # Those defects are reported by the schema and conventions checks.
@@ -837,32 +840,20 @@ end
 """
     _ac_reference_terminals(net) -> Set{(bus, terminal)}
 
-AC terminals that can supply any current: perfectly grounded terminals, the
-neutral of every voltage-source bus (which the OPF grounds), and the terminals
-a voltage source fixes. Each has a free injection in the model (an earth
-current, or the source's slack current), so Kirchhoff's current law places no
-condition there. For the purpose of deciding whether ideal-conductor currents
+AC terminals that can supply any current: the earthed terminals
+(`_ac_earthed_terminals`) and the terminals a voltage source fixes. Each has a
+free injection in the model (an earth current, or the source's slack current),
+so Kirchhoff's current law places no condition there. For the purpose of deciding whether ideal-conductor currents
 are determined they are all one node.
 """
 function _ac_reference_terminals(net::Dict{String,Any})
-    refs = Set{Tuple{String,String}}()
-    buses = get(net, "bus", Dict())
-    for (bid, bus) in buses
-        bus isa Dict || continue
-        for t in _terminal_list(get(bus, "perfectly_grounded_terminals", String[]))
-            push!(refs, (String(bid), t))
-        end
-    end
-    roles = _terminal_roles_or_nothing(net)
+    refs = _ac_earthed_terminals(net)
     for (_, vs) in get(net, "voltage_source", Dict())
         vs isa Dict || continue
         bus = _bus_id(get(vs, "bus", ""))
         for t in _terminal_list(get(vs, "terminal_map", String[]))
             push!(refs, (bus, t))
         end
-        b = get(buses, bus, nothing)
-        nt = roles === nothing ? nothing : _declared_bus_neutral(roles, b)
-        nt === nothing || push!(refs, (bus, nt))
     end
     refs
 end
@@ -891,6 +882,11 @@ For ideal conductors alone this is the forest test of graph theory (the rows
 are the incidence rows of a graph); the basis extends it to rows with a ratio.
 Rows are reduced by sparse Gaussian elimination; `pivots[k]` is a recorded row
 scaled to coefficient one at `k`, stored without that entry.
+
+A row may carry a [`_RegulatorBond`](@ref) key as a label. A label is not an
+unknown: it is never a pivot and does not make a row independent. The labels
+left in a dependent row name the bonds its loop runs through
+(`_ideal_row_bonds`).
 """
 struct _IdealRowBasis{K}
     pivots::Dict{K,Dict{K,Float64}}
@@ -898,19 +894,23 @@ end
 _IdealRowBasis{K}() where {K} = _IdealRowBasis{K}(Dict{K,Dict{K,Float64}}())
 
 """
-    _ideal_row_add!(basis, terms) -> Bool
+    _RegulatorBond(id)
 
-Record the row `Σ coefficient·V[key] = 0` given as `(key, coefficient)` pairs.
-Returns `true` when the row is independent of those already recorded (it is
-then kept), `false` when it is dependent, which includes a row with no unknown
-left. Coefficients below `1e-9` of the row's largest are treated as zero.
+The galvanic bond of regulator `id`, as a label on its row in an
+[`_IdealRowBasis`](@ref).
 """
-function _ideal_row_add!(basis::_IdealRowBasis{K}, terms) where {K}
+struct _RegulatorBond
+    id::String
+end
+
+# The row `Σ coefficient·V[key] = 0` reduced by the recorded rows. What is left
+# has no recorded pivot. Coefficients below 1e-9 of the row's largest are zero.
+function _ideal_row_reduce(basis::_IdealRowBasis{K}, terms) where {K}
     row = Dict{K,Float64}()
     for (key, a) in terms
         row[key] = get(row, key, 0.0) + Float64(a)
     end
-    scale = maximum(abs, values(row); init=0.0)
+    scale = maximum((abs(a) for (key, a) in row if !(key isa _RegulatorBond)); init=0.0)
     tol = 1e-9 * scale
     filter!(kv -> abs(kv.second) > tol, row)
     # A recorded row never contains the pivot of an earlier one, so reduction
@@ -927,11 +927,25 @@ function _ideal_row_add!(basis::_IdealRowBasis{K}, terms) where {K}
             abs(v) > tol ? (row[key] = v) : delete!(row, key)
         end
     end
-    isempty(row) && return false
-    pivot = first(row).first
+    return row
+end
+
+"""
+    _ideal_row_add!(basis, terms) -> Bool
+
+Record the row `Σ coefficient·V[key] = 0` given as `(key, coefficient)` pairs.
+Returns `true` when the row is independent of those already recorded (it is
+then kept), `false` when it is dependent, which includes a row with no unknown
+left. Coefficients below `1e-9` of the row's largest are treated as zero.
+"""
+function _ideal_row_add!(basis::_IdealRowBasis, terms)
+    row = _ideal_row_reduce(basis, terms)
+    pivot = nothing
     for (key, v) in row
-        abs(v) > abs(row[pivot]) && (pivot = key)
+        key isa _RegulatorBond && continue
+        (pivot === nothing || abs(v) > abs(row[pivot])) && (pivot = key)
     end
+    pivot === nothing && return false
     a = pop!(row, pivot)
     for key in keys(row)
         row[key] /= a
@@ -941,14 +955,95 @@ function _ideal_row_add!(basis::_IdealRowBasis{K}, terms) where {K}
 end
 
 """
+    _ideal_row_bonds(basis, terms) -> Vector{String}
+
+Ids of the regulators whose bonds the loop closed by the dependent row `terms`
+runs through, sorted. The recorded rows are independent, so the combination of
+them that gives `terms`, and with it this list, is unique.
+"""
+_ideal_row_bonds(basis::_IdealRowBasis, terms) =
+    sort!(String[key.id for key in keys(_ideal_row_reduce(basis, terms))
+                 if key isa _RegulatorBond])
+
+# What a loop report says about the regulator bonds the loop runs through. Shared
+# by validation and the OPF builders.
+_ideal_loop_bond_note(bonds) = isempty(bonds) ? "" :
+    " The loop runs through the built-in neutral or common-phase bond of regulator " *
+    join(("'$id'" for id in bonds), ", ", " and ") * ", which already joins the two sides " *
+    "of the unit. The bond is part of the unit, so the change has to be made to another " *
+    "element of the loop."
+
+"""
+    _regulator_bonds(xfmr_dict, nlabels; skip_malformed=false) -> Vector{NamedTuple}
+
+The galvanic bond of every regulator that has one, as `(id, subtype, from, to)`
+with `(bus, terminal)` ends, sorted by subtype and id. A malformed record throws
+as the OPF build does, or is left out with `skip_malformed`.
+"""
+function _regulator_bonds(xfmr_dict, nlabels; skip_malformed::Bool=false)
+    Node = Tuple{String,String}
+    bonds = NamedTuple{(:id, :subtype, :from, :to),Tuple{String,String,Node,Node}}[]
+    for (subtype, bond_of) in (("single_phase_autotransformer", _autotransformer_bond),
+                               ("open_delta_regulator", _open_delta_bond))
+        units = get(xfmr_dict, subtype, Dict())
+        units isa AbstractDict || continue
+        for id in sort!(collect(String.(keys(units))))
+            bond = try
+                bond_of(units[id]; neutral_labels=nlabels)
+            catch err
+                (skip_malformed && !(err isa InterruptException)) || rethrow()
+                nothing
+            end
+            bond === nothing && continue
+            push!(bonds, (id=id, subtype=subtype, from=bond[1], to=bond[2]))
+        end
+    end
+    bonds
+end
+
+"""
+    _redundant_regulator_bonds(bonds, grounded) -> Set{String}
+
+Ids of the regulators whose galvanic bond (`_regulator_bonds`) repeats a voltage
+relation that the perfect grounds and the bonds of the other regulators already
+state: a bond between two earthed terminals, and all but one of the bonds a
+regulator bank has in parallel.
+
+A bond is an ideal conductor. A redundant one adds a dependent voltage row
+(`0 = 0` between two earthed terminals) and a current that nothing determines,
+since it closes through the earth or through the other bonds. That makes the
+KKT matrix singular, and Ipopt then solves or stops in `Restoration_Failed`
+depending on rounding (issue #979). The bonds are part of the regulators, so
+there is no element the case could leave out, and the OPF resolves the
+redundancy: the bond gets no voltage row and carries no current.
+
+The bonds that are left are ideal conductors like any other. A loop that one of
+them closes with a closed switch, a zero-impedance line or an ideal transformer
+is refused (`E.INT.IDEAL_LOOP`, issue #982), because the case can leave out that
+element, and how the current divides there matters to its rating.
+"""
+function _redundant_regulator_bonds(bonds, grounded)
+    redundant = Set{String}()
+    basis = _IdealRowBasis{Tuple{String,String}}()
+    # In the given (sorted) order, so that the unit that keeps a bank's bond
+    # does not depend on dictionary order.
+    for bond in bonds
+        free = [(node, a) for (node, a) in ((bond.from, 1.0), (bond.to, -1.0))
+                if !(node in grounded)]
+        _ideal_row_add!(basis, free) || push!(redundant, bond.id)
+    end
+    return redundant
+end
+
+"""
     _ac_ideal_transformer_rows(net) -> Vector{NamedTuple}
 
 The voltage rows of the ideal `single_phase` transformers (wye–wye and
 single-phase units: zero series impedance on both sides and a fixed tap), each
 as `(id, winding, from, to, terms)` where `terms` are `((bus, terminal),
 coefficient)` pairs of `(V_p − V_q) − N·(V_p' − V_q') = 0` and `from`/`to` are
-the two `p` terminals. Wye–delta units and regulators are judged by the OPF
-builder, which holds their winding wiring.
+the two `p` terminals. Wye–delta units are judged by the OPF builder, which holds
+their winding wiring; regulators are in `_ac_ideal_regulator_rows`.
 """
 function _ac_ideal_transformer_rows(net::Dict{String,Any})
     Node = Tuple{String,String}
@@ -984,14 +1079,58 @@ function _ac_ideal_transformer_rows(net::Dict{String,Any})
 end
 
 """
+    _ac_ideal_regulator_rows(net) -> Vector{NamedTuple}
+
+The voltage rows of the ideal regulating windings (zero series impedance on both
+sides and a fixed tap), in the form of `_ac_ideal_transformer_rows`.
+"""
+function _ac_ideal_regulator_rows(net::Dict{String,Any})
+    Node = Tuple{String,String}
+    rows = NamedTuple{(:id, :winding, :from, :to, :terms),
+                      Tuple{String,Int,Node,Node,Vector{Pair{Node,Float64}}}}[]
+    xfmrs = get(net, "transformer", Dict())
+    xfmrs isa AbstractDict || return rows
+    roles = _terminal_roles_or_nothing(net)
+    roles === nothing && return rows
+    for subtype in ("single_phase_autotransformer", "open_delta_regulator")
+        units = get(xfmrs, subtype, Dict())
+        units isa AbstractDict || continue
+        for id in sort!(collect(String.(keys(units))))
+            x = units[id]; x isa Dict{String,Any} || continue
+            zero_field(f) = (v = get(x, f, 0.0); v isa Real && iszero(v))
+            all(zero_field, ("r_series_from", "x_series_from", "r_series_to", "x_series_to")) || continue
+            coils, free = try
+                coils = _winding_incidence_regulator(x, subtype; neutral_labels=roles.neutral)
+                coils, [(subtype == "open_delta_regulator" ? _odr_ratio_coeff_bounds(x, k) :
+                         _xfmr_ratio_coeff_bounds(subtype, x)) !== nothing for k in eachindex(coils)]
+            catch err       # a malformed regulator is another check's finding
+                err isa InterruptException && rethrow()
+                continue
+            end
+            for (k, coil) in enumerate(coils)
+                free[k] && continue
+                terms = Pair{Node,Float64}[
+                    (coil.w1_nodes .=> coil.w1_coeffs);
+                    (coil.w2_nodes .=> -coil.ratio .* coil.w2_coeffs)]
+                push!(rows, (id=id, winding=k, from=coil.w1_nodes[1], to=coil.w2_nodes[1], terms=terms))
+            end
+        end
+    end
+    rows
+end
+
+"""
     _ac_ideal_loops(net) -> Vector{NamedTuple}
 
 Ideal AC elements whose voltage row is dependent, and whose current the
 network therefore does not determine, each as
-`(element, id, conductor, from, to)`. The ideal elements are closed switch
-conductors, line conductors whose whole impedance row is exactly zero (no self
-and no mutual impedance), and the coil pairs of ideal `single_phase`
-transformers (`_ac_ideal_transformer_rows`; `conductor` is then the winding).
+`(element, id, conductor, from, to, kind, bonds)`. The ideal elements are closed
+switch conductors, line conductors whose whole impedance row is exactly zero (no
+self and no mutual impedance), the coil pairs of ideal `single_phase`
+transformers and regulators (`kind` is `:winding` and `conductor` the winding),
+and the bonds of regulators (`kind` is `:bond` and `conductor` the position of
+the bonded terminal in the from map). `bonds` lists the regulators whose bonds
+the loop runs through.
 
 The test is the row-independence test of [`_IdealRowBasis`](@ref), with every
 terminal held at a fixed voltage (`_ac_reference_terminals`: perfect grounds
@@ -1012,25 +1151,46 @@ reported even in the special case where exact power setpoints at one of the
 sources happen to pin the current.
 
 Such a conductor between two **earthed** terminals is redundant rather than
-wrong, and `fix_case` removes it (`_ac_earthed_ideal_conductors`).
+wrong, and `fix_case` removes it, as it does a conductor in a loop through a
+regulator bond that can carry no current (`_ac_redundant_ideal_conductors`).
 
-Lines are visited first, then switches, then transformers, each in sorted
-order. This is the static counterpart of the check the OPF builders make while
+Regulator bonds are visited first, without the redundant ones the OPF resolves
+(`_redundant_regulator_bonds`), so that a loop through a bond is reported on the
+switch, line or transformer that closes it, which the case can change. A bond is
+itself reported only where voltage sources hold both its terminals. Lines follow,
+then switches, then transformers, each in sorted order.
+
+This is the static counterpart of the check the OPF builders make while
 stamping. The two agree on the case as written; a coefficient provider that
-changes a line impedance at build time, and the ideal wye–delta units and
-regulators, are seen only by the builder.
+changes a line impedance at build time, and the ideal wye–delta, center-tap and
+n-winding units, are seen only by the builder.
 """
 function _ac_ideal_loops(net::Dict{String,Any})
     Node = Tuple{String,String}
-    loops = NamedTuple{(:element, :id, :conductor, :from, :to),
-                       Tuple{String,String,Int,Node,Node}}[]
+    loops = NamedTuple{(:element, :id, :conductor, :from, :to, :kind, :bonds),
+                       Tuple{String,String,Int,Node,Node,Symbol,Vector{String}}}[]
     references = _ac_reference_terminals(net)
-    basis = _IdealRowBasis{Node}()
-    function row!(element, id, k, a, b, terms)
-        free = [t for t in terms if !(t.first in references)]
-        _ideal_row_add!(basis, free) ||
-            push!(loops, (element=element, id=id, conductor=k, from=a, to=b))
+    basis = _IdealRowBasis{Union{Node,_RegulatorBond}}()
+    function row!(element, id, k, a, b, terms, kind=:conductor)
+        free = Pair{Union{Node,_RegulatorBond},Float64}[t for t in terms if !(t.first in references)]
+        _ideal_row_add!(basis, free) && return nothing
+        push!(loops, (element=element, id=id, conductor=k, from=a, to=b, kind=kind,
+                      bonds=_ideal_row_bonds(basis, free)))
         return nothing
+    end
+    xfmrs = get(net, "transformer", Dict())
+    roles = _terminal_roles_or_nothing(net)
+    if xfmrs isa AbstractDict && roles !== nothing
+        bonds = _regulator_bonds(xfmrs, roles.neutral; skip_malformed=true)
+        redundant = _redundant_regulator_bonds(bonds, _ac_earthed_terminals(net))
+        for bond in bonds
+            bond.id in redundant && continue
+            unit = xfmrs[bond.subtype][bond.id]
+            # Never `nothing`: `_regulator_bonds` took the terminal from this list.
+            k = findfirst(==(bond.from[2]), string.(unit["terminal_map_from"]))::Int
+            row!("transformer", bond.id, k, bond.from, bond.to,
+                 [bond.from => 1.0, bond.to => -1.0, _RegulatorBond(bond.id) => 1.0], :bond)
+        end
     end
     edge!(element, id, k, a, b) = row!(element, id, k, a, b, [a => 1.0, b => -1.0])
     linecodes = get(net, "linecode", Dict())
@@ -1054,7 +1214,7 @@ function _ac_ideal_loops(net::Dict{String,Any})
     switches = get(net, "switch", Dict())
     for id in sort!(collect(String.(keys(switches))))
         sw = switches[id]; sw isa Dict || continue
-        get(sw, "open_switch", false) === true && continue
+        _open_ac_switch(sw) && continue
         bf = _bus_id(get(sw, "bus_from", "")); bt = _bus_id(get(sw, "bus_to", ""))
         tmf = _terminal_list(get(sw, "terminal_map_from", String[]))
         tmt = _terminal_list(get(sw, "terminal_map_to", String[]))
@@ -1062,8 +1222,8 @@ function _ac_ideal_loops(net::Dict{String,Any})
             edge!("switch", id, k, (bf, tmf[k]), (bt, tmt[k]))
         end
     end
-    for r in _ac_ideal_transformer_rows(net)
-        row!("transformer", r.id, r.winding, r.from, r.to, r.terms)
+    for r in Iterators.flatten((_ac_ideal_transformer_rows(net), _ac_ideal_regulator_rows(net)))
+        row!("transformer", r.id, r.winding, r.from, r.to, r.terms, :winding)
     end
     loops
 end
@@ -1072,9 +1232,11 @@ end
     _ac_earthed_terminals(net) -> Set{(bus, terminal)}
 
 AC terminals held at earth potential by a perfect ground: declared
-`perfectly_grounded_terminals`, and the neutral of every voltage-source bus
-(which the OPF grounds). A subset of `_ac_reference_terminals`; source PHASE
-terminals are references but are not at zero volts.
+`perfectly_grounded_terminals`, the neutral of every voltage-source bus (which
+the OPF grounds), and a transformer neutral with an explicit zero grounding
+impedance. These are the terminals the OPF treats as grounded. A subset of
+`_ac_reference_terminals`; source PHASE terminals are references but are not at
+zero volts.
 """
 function _ac_earthed_terminals(net::Dict{String,Any})
     earthed = Set{Tuple{String,String}}()
@@ -1087,6 +1249,11 @@ function _ac_earthed_terminals(net::Dict{String,Any})
     end
     roles = _terminal_roles_or_nothing(net)
     roles === nothing && return earthed
+    try
+        union!(earthed, _transformer_solid_neutral_terminals(net))
+    catch err       # a malformed transformer is another check's finding
+        err isa InterruptException && rethrow()
+    end
     for (_, vs) in get(net, "voltage_source", Dict())
         vs isa Dict || continue
         bus = _bus_id(get(vs, "bus", ""))
@@ -1097,23 +1264,19 @@ function _ac_earthed_terminals(net::Dict{String,Any})
 end
 
 """
-    _ac_earthed_ideal_conductors(net) -> Vector{NamedTuple}
+    _ac_decoupled_ideal_conductors(net) -> Vector{NamedTuple}
 
-Ideal AC conductors that join two **earthed** terminals, each as
-`(element, id, conductor)`. Both ends are at zero volts and both can sink any
-current, so the conductor does nothing electrically: it carries no determinate
-current and removing it changes no other quantity in the network. These are the
-loops `_ac_ideal_loops` reports that have an exact, automatic remedy
-(`fix_case`, pass "remove earthed ideal conductors").
-
-For a line the conductor must be decoupled both ways: its impedance row AND
-column are zero, and so are its shunt rows and columns. A nonzero mutual term
-would let the undetermined current act on another conductor, which removal
-cannot preserve.
+Ideal AC conductors that act on nothing but their own two terminals, each as
+`(element, id, conductor, from, to)`: the poles of closed switches, and line
+conductors whose impedance row AND column are zero and whose shunt rows and
+columns are zero too. A nonzero mutual term would let an undetermined current
+act on another conductor, and a shunt injects a current of its own, so taking
+such a conductor out would change the network.
 """
-function _ac_earthed_ideal_conductors(net::Dict{String,Any})
-    out = NamedTuple{(:element, :id, :conductor), Tuple{String,String,Int}}[]
-    earthed = _ac_earthed_terminals(net)
+function _ac_decoupled_ideal_conductors(net::Dict{String,Any})
+    Node = Tuple{String,String}
+    out = NamedTuple{(:element, :id, :conductor, :from, :to),
+                     Tuple{String,String,Int,Node,Node}}[]
     linecodes = get(net, "linecode", Dict())
     lines = get(net, "line", Dict())
     for id in sort!(collect(String.(keys(lines))))
@@ -1134,24 +1297,139 @@ function _ac_earthed_ideal_conductors(net::Dict{String,Any})
         shunts = [M for prefix in ("G_from_", "B_from_", "G_to_", "B_to_")
                   for M in (_pattern_keys_to_matrix(source, prefix),) if M !== nothing]
         for k in 1:n
-            ((bf, tmf[k]) in earthed && (bt, tmt[k]) in earthed) || continue
             (all(iszero, @view Z[k, :]) && all(iszero, @view Z[:, k])) || continue
             all(M -> size(M, 1) < k || size(M, 2) < k ||
                      (all(iszero, @view M[k, :]) && all(iszero, @view M[:, k])), shunts) || continue
-            push!(out, (element="line", id=id, conductor=k))
+            push!(out, (element="line", id=id, conductor=k, from=(bf, tmf[k]), to=(bt, tmt[k])))
         end
     end
     switches = get(net, "switch", Dict())
     for id in sort!(collect(String.(keys(switches))))
         sw = switches[id]; sw isa Dict || continue
-        get(sw, "open_switch", false) === true && continue
+        _open_ac_switch(sw) && continue
         bf = _bus_id(get(sw, "bus_from", "")); bt = _bus_id(get(sw, "bus_to", ""))
         tmf = _terminal_list(get(sw, "terminal_map_from", String[]))
         tmt = _terminal_list(get(sw, "terminal_map_to", String[]))
         for k in 1:min(length(tmf), length(tmt))
-            ((bf, tmf[k]) in earthed && (bt, tmt[k]) in earthed) &&
-                push!(out, (element="switch", id=id, conductor=k))
+            push!(out, (element="switch", id=id, conductor=k, from=(bf, tmf[k]), to=(bt, tmt[k])))
         end
     end
     out
+end
+
+"""
+    _ac_earthed_ideal_conductors(net) -> Vector{NamedTuple}
+
+The decoupled ideal conductors (`_ac_decoupled_ideal_conductors`) that join two
+**earthed** terminals. Both ends are at zero volts and both can sink any
+current, so the conductor does nothing electrically: it carries no determinate
+current and removing it changes no other quantity in the network.
+"""
+function _ac_earthed_ideal_conductors(net::Dict{String,Any})
+    earthed = _ac_earthed_terminals(net)
+    filter(c -> c.from in earthed && c.to in earthed, _ac_decoupled_ideal_conductors(net))
+end
+
+# AC terminals where something other than the ideal conductors `passive` can
+# inject a current or hold a voltage. An open switch does neither.
+function _ac_attached_terminals(net::Dict{String,Any}, passive)
+    attached = _ac_reference_terminals(net)
+    attach!(bus, map, k=nothing) = map isa AbstractVector &&
+        for (j, t) in enumerate(map)
+            (k === nothing || j == k) && push!(attached, (string(bus), string(t)))
+        end
+    for kind in ("load", "generator", "ibr", "shunt", "capacitor", "voltage_source")
+        for device in values(get(net, kind, Dict()))
+            device isa AbstractDict || continue
+            attach!(get(device, "bus", ""), get(device, "terminal_map", nothing))
+        end
+    end
+    ideal = Set((c.element, c.id, c.conductor) for c in passive)
+    for record in _connection_records_uncached(net)
+        record.kind == "switch" && record.component isa AbstractDict &&
+            _open_ac_switch(record.component) && continue
+        for e in _connection_endpoints(record)
+            e.map isa AbstractVector || continue
+            for k in eachindex(e.map)
+                (record.kind, String(record.id), k) in ideal || attach!(e.bus, e.map, k)
+            end
+        end
+    end
+    attached
+end
+
+"""
+    _ac_bonded_ideal_conductors(net, loops=_ac_ideal_loops(net)) -> Vector{NamedTuple}
+
+The reported ideal conductors that close a loop through a regulator bond and
+that can carry no current, each as `(element, id, conductor, bonds)`. Leaving
+one out changes no voltage and no other current.
+
+The argument is independent of the impedances. Regulator bonds and perfect
+earths alone group the terminals into sets at one voltage. Take the other ideal
+conductors, joined where they meet at a terminal that nothing else is attached
+to, and suppose such a group touches the rest of the network at terminals of one
+set only. Give its conductors any positive impedances: a passive group connected
+at one voltage, with no injection inside, carries no current. So zero is the
+limit for every way the impedances can go to zero, and it is the value that
+removing the redundant conductor gives.
+
+A group that touches two sets, or a terminal in the loop with a load, a winding
+or a line on it, does carry current. How that divides around the loop then
+depends on impedances the case does not state, and the choice of conductor to
+remove would decide the current returning to each earth. Such a conductor is not
+listed, and neither is one with mutual impedance or a shunt.
+"""
+function _ac_bonded_ideal_conductors(net::Dict{String,Any}, loops=_ac_ideal_loops(net))
+    out = NamedTuple{(:element, :id, :conductor, :bonds),
+                     Tuple{String,String,Int,Vector{String}}}[]
+    candidates = filter(l -> l.kind === :conductor && !isempty(l.bonds), loops)
+    isempty(candidates) && return out
+    Node = Tuple{String,String}
+    level = _DisjointSets{Node}()        # equal through bonds and perfect earths
+    for t in _ac_earthed_terminals(net)
+        _ds_union!(level, t, _DC_EARTH)
+    end
+    roles = _terminal_roles(net)         # a loop has bonds only if roles resolve
+    for bond in _regulator_bonds(net["transformer"], roles.neutral; skip_malformed=true)
+        _ds_union!(level, bond.from, bond.to)
+    end
+    passive = _ac_decoupled_ideal_conductors(net)
+    attached = _ac_attached_terminals(net, passive)
+    groups = _DisjointSets{Any}()
+    key(c) = (c.element, c.id, c.conductor)
+    for c in passive, t in (c.from, c.to)
+        t in attached || _ds_union!(groups, key(c), t)
+    end
+    touches = Dict{Any,Set{Node}}()
+    for c in passive, t in (c.from, c.to)
+        t in attached || continue
+        push!(get!(touches, _ds_find!(groups, key(c)), Set{Node}()), _ds_find!(level, t))
+    end
+    known = Set(key(c) for c in passive)
+    for loop in candidates
+        key(loop) in known || continue
+        length(get(touches, _ds_find!(groups, key(loop)), ())) <= 1 || continue
+        push!(out, (element=loop.element, id=loop.id, conductor=loop.conductor, bonds=loop.bonds))
+    end
+    out
+end
+
+"""
+    _ac_redundant_ideal_conductors(net, loops=_ac_ideal_loops(net)) -> Vector{NamedTuple}
+
+The conductors reported by `_ac_ideal_loops` that `fix_case` removes (pass
+"remove earthed ideal conductors"), each as `(element, id, conductor, bonds)`:
+those between two earthed terminals, with `bonds` empty, and those that only
+repeat a regulator bond (`_ac_bonded_ideal_conductors`). A reported conductor
+repeats what the other ideal elements state, so removing any of them leaves
+every terminal its voltage reference, and the loops that are left, and their
+reports, do not change.
+"""
+function _ac_redundant_ideal_conductors(net::Dict{String,Any}, loops=_ac_ideal_loops(net))
+    earthed = [(element=c.element, id=c.id, conductor=c.conductor, bonds=String[])
+               for c in _ac_earthed_ideal_conductors(net)]
+    seen = Set((c.element, c.id, c.conductor) for c in earthed)
+    append!(earthed, filter(c -> !((c.element, c.id, c.conductor) in seen),
+                            _ac_bonded_ideal_conductors(net, loops)))
 end

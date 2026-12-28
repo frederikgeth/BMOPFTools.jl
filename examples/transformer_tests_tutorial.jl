@@ -4,7 +4,7 @@
 #
 # Companion to docs/src/tutorial_transformer_tests.md. Both share the same arc:
 #   test-report percentages → SI fields on the right windings (single-phase,
-#   then Dyn11) → validate the primitive admittance entry-wise against a hand
+#   then Dyn1) → validate the primitive admittance entry-wise against a hand
 #   rank-one derivation → re-simulate the OC and SC factory tests on the
 #   constructed model and recover the datasheet numbers → cross-check the whole
 #   mapping through OpenDSS text + from_dss → n-winding x_sc/ZB with the PSD
@@ -13,7 +13,8 @@
 # The point. %Z, Pcu, P0, I0 are per-unit on the machine's own bases; BMOPF
 # wants ohms/siemens on specific windings (core branch on winding 2's coil).
 # The SC test fixes only the SERIES SUM — the winding split is a convention,
-# visible in the wild (from_dss splits X evenly; the sum is what must match).
+# visible in the wild (this script halves it between the windings, from_dss puts
+# all of it on winding 2; the sum is what must match).
 
 using BMOPFTools, JuMP, Ipopt, LinearAlgebra
 
@@ -70,20 +71,23 @@ p_oc = sum(ph["ps"] for ph in values(oc["voltage_source"]["source"]))
 sc = solve_pf(testnet(short=true, vscale=pctZ/100); optimizer = OPT)
 p_sc = sum(ph["ps"] for ph in values(sc["voltage_source"]["source"]))
 i_sc = only(ph["cm"] for ph in values(sc["voltage_source"]["source"]))
-println("OC: P = ", round(p_oc; digits=2), " W (P0 = ", P0, ")")
+i_oc = only(ph["cm"] for ph in values(oc["voltage_source"]["source"]))
+i0_oc = 100i_oc / (S/Vhv)
+println("OC: P = ", round(p_oc; digits=2), " W (P0 = ", P0, "), I = ",
+        round(i0_oc; digits=3), " % of rated (I0 = ", I0, ")")
 println("SC: I = ", round(i_sc; digits=3), " A at ", pctZ, "% V (rated ",
         round(S/Vhv; digits=3), "), P = ", round(p_sc; digits=1), " W (Pcu = ", Pcu, ")")
-@assert isapprox(p_oc, P0; rtol=5e-3) && isapprox(i_sc, S/Vhv; rtol=1e-3) &&
+@assert isapprox(p_oc, P0; rtol=5e-3) && isapprox(i0_oc, I0; rtol=5e-3) && isapprox(i_sc, S/Vhv; rtol=1e-3) &&
         isapprox(p_sc, Pcu; rtol=1e-3)
 
-# ── 4. Dyn11 400 kVA + from_dss cross-check + tests ──────────────────────────
-sep("4. Dyn11 400 kVA 11/0.416 kV: hand fields, from_dss cross-check, OC/SC")
+# ── 4. Dyn1 400 kVA + from_dss cross-check + tests ──────────────────────────
+sep("4. Dyn1 400 kVA 11/0.416 kV: hand fields, from_dss cross-check, OC/SC")
 S3 = 400_000.0; Vhv3 = 11_000.0; Vlv3 = 416.0
 pctZ3 = 4.5; Pcu3 = 4_600.0; P03 = 610.0; I03 = 0.25
 pctR3 = 100Pcu3/S3; pctX3 = sqrt(pctZ3^2 - pctR3^2)
 pct_b3 = sqrt(I03^2 - (100P03/S3)^2); Vcoil2 = Vlv3/sqrt(3)
 
-dyn11 = Dict{String,Any}(
+dyn1 = Dict{String,Any}(
     "bus_from" => "hv", "bus_to" => "lv",
     "terminal_map_from" => ["a","b","c"], "terminal_map_to" => ["a","b","c","n"],
     "v_nom_from" => Vhv3, "v_nom_to" => Vlv3, "s_rating" => S3,
@@ -91,13 +95,14 @@ dyn11 = Dict{String,Any}(
     "r_series_to"   => (pctR3/2)/100 * Vlv3^2/S3,
     "x_series_from" => (pctX3/2)/100 * Vhv3^2/S3,
     "x_series_to"   => (pctX3/2)/100 * Vlv3^2/S3,
-    "g_no_load"     =>  (P03/S3)     * S3/Vcoil2^2,
-    "b_no_load"     => -(pct_b3/100) * S3/Vcoil2^2)
+    # Core branch across winding 2, in siemens per coil (three equal coils).
+    "no_load_shunt" => Dict{String,Any}("winding" => 2,
+        "g" => P03/(3Vcoil2^2), "b" => -(pct_b3/100) * S3/(3Vcoil2^2)))
 
 deck = joinpath(mktempdir(), "Master.dss")
 write(deck, """
 Clear
-New Circuit.dyn11 basekv=11 pu=1.0 phases=3 bus1=hvbus
+New Circuit.dyn1 basekv=11 pu=1.0 phases=3 bus1=hvbus
 New Transformer.tx1 phases=3 windings=2 buses=(hvbus, lvbus) conns=(delta, wye)
 ~ kvs=(11, 0.416) kvas=(400, 400) xhl=$(pctX3) %Rs=($(pctR3/2), $(pctR3/2))
 ~ %noloadloss=$(100P03/S3) %imag=$(pct_b3)
@@ -105,15 +110,21 @@ Set VoltageBases=[11, 0.416]
 CalcVoltageBases
 Solve
 """)
-imported = first(values(from_dss(deck)["transformer"]["delta_wye"]))
+imported_net = from_dss(deck)
+imported = first(values(imported_net["transformer"]["delta_wye"]))
+# The import writes the core branch as a shunt; its winding and per-coil values
+# stay in the metadata.
+imported_core = only(values(imported_net["_meta"]["explicit_transformer_core_shunts"]))["source"]
 N3 = Vhv3/Vlv3
 series(tx) = (tx["r_series_from"] + im*tx["x_series_from"]) +
              N3^2*(tx["r_series_to"] + im*tx["x_series_to"])
-println("series sum hand / from_dss: ", round(series(dyn11); sigdigits=6), " / ",
+println("series sum hand / from_dss: ", round(series(dyn1); sigdigits=6), " / ",
         round(series(imported); sigdigits=6), " Ω  (split differs, sum must not)")
-@assert isapprox(series(dyn11), series(imported); rtol=1e-6)
-@assert isapprox(dyn11["g_no_load"], Float64(imported["g_no_load"]); rtol=1e-6)
-@assert isapprox(dyn11["b_no_load"], Float64(imported["b_no_load"]); rtol=1e-6)
+@assert isapprox(series(dyn1), series(imported); rtol=1e-6)
+@assert imported_core["winding"] == 2
+for k in ("g", "b")
+    @assert isapprox(dyn1["no_load_shunt"][k], Float64(imported_core[k]); rtol=1e-6)
+end
 
 vph = Vhv3/sqrt(3)
 net3(; short=false, vscale=1.0) = Dict{String,Any}(
@@ -127,18 +138,22 @@ net3(; short=false, vscale=1.0) = Dict{String,Any}(
         "v_magnitude" => [vph*vscale, vph*vscale, vph*vscale, 0.0],
         "v_angle" => [0.0, -2π/3, 2π/3, 0.0])),
     "transformer" => Dict{String,Any}("delta_wye" => Dict{String,Any}(
-        "t1" => deepcopy(dyn11))))
+        "t1" => deepcopy(dyn1))))
 
 oc3 = solve_pf(net3(); optimizer = OPT)
 p_oc3 = sum(ph["ps"] for ph in values(oc3["voltage_source"]["source"]))
 sc3 = solve_pf(net3(short=true, vscale=pctZ3/100); optimizer = OPT)
 i_sc3 = [ph["cm"] for ph in values(sc3["voltage_source"]["source"])]
 p_sc3 = sum(ph["ps"] for ph in values(sc3["voltage_source"]["source"]))
-println("OC: P = ", round(p_oc3; digits=1), " W (P0 = ", P03, ")")
+i_rated3 = S3/(sqrt(3)*Vhv3)
+i0_oc3 = [100ph["cm"]/i_rated3 for ph in values(oc3["voltage_source"]["source"])]
+println("OC: P = ", round(p_oc3; digits=1), " W (P0 = ", P03, "), I = ",
+        round.(i0_oc3; digits=3), " % of rated (I0 = ", I03, ")")
 println("SC: I = ", round.(i_sc3; digits=2), " A (rated ",
-        round(S3/(sqrt(3)*Vhv3); digits=2), "), P = ", round(p_sc3; digits=0),
+        round(i_rated3; digits=2), "), P = ", round(p_sc3; digits=0),
         " W (Pcu = ", Pcu3, ")")
 @assert isapprox(p_oc3, P03; rtol=5e-3) && isapprox(p_sc3, Pcu3; rtol=1e-3)
+@assert all(isapprox.(i0_oc3, I03; rtol=5e-3)) && all(isapprox.(i_sc3, i_rated3; rtol=1e-3))
 
 # ── 5. n-winding: x_sc → ZB + realizability ──────────────────────────────────
 sep("5. 20 MVA 33/11/6.6 kV 3-winding: x_sc matrix, ZB, PSD realizability")

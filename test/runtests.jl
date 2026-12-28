@@ -75,6 +75,7 @@ include("selective_run_tests.jl")
 include("parallel_run_tests.jl")
 include("public_api_tests.jl")
 include("tolerance_policy_tests.jl")
+include("electrical_default_tests.jl")
 include("config_tests.jl")
 include("ybus_cutoffs_tests.jl")
 include("config_schema_tests.jl")
@@ -97,6 +98,7 @@ include("load_law_edit_tests.jl")
 _HAS_JUMP_IPOPT && include("load_law_edit_opf_tests.jl")
 include("load_law_preset_tests.jl")
 include("transformer_types_tests.jl")
+include("transformer_resistance_absent_tests.jl")
 include("stranded_conductor_tests.jl")
 include("conductor_types_tests.jl")
 include("conductor_match_tests.jl")
@@ -117,6 +119,7 @@ include("earth_magnitude_finding_tests.jl")
 include("earth_profile_tests.jl")
 _HAS_JUMP_IPOPT && include("grounding_edit_opf_tests.jl")
 _HAS_JUMP_IPOPT && include("upstream_supply_edit_opf_tests.jl")
+_HAS_JUMP_IPOPT && include("example_scripts_tests.jl")
 include("service_phase_edit_tests.jl")
 _HAS_JUMP_IPOPT && include("service_phase_edit_opf_tests.jl")
 _HAS_JUMP_IPOPT && include("ipopt_barrier_benchmark_tests.jl")
@@ -3732,13 +3735,20 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         @test source_meta["by_scope"]["load:d12"] == ["conn", "kv", "phases"]
         @test source_meta["by_scope"]["source:source"] == ["basemva", "nominal_phase_kv"]
         mapping = net["_meta"]["powerio_source_mapping"]
-        @test net["_meta"]["powerio_source_mapped_fields"] == ["kv", "phases"]
-        @test mapping["fields"] == ["kv", "phases"]
+        @test net["_meta"]["powerio_source_mapped_fields"] == ["kv", "normamps", "phases"]
+        @test mapping["fields"] == ["kv", "normamps", "phases"]
+        # The deck states no rating: the OpenDSS default is recorded, not a limit.
+        @test mapping["by_field"]["normamps"]["target"] ==
+              "line.i_max/linecode.i_max;_meta.opendss_line_ratings"
+        @test net["_meta"]["opendss_line_ratings"]["default_normamps"] == sort([
+            id for id in keys(net["line"]) if !startswith(id, "_pio_")])
+        @test !any(c -> haskey(c, "i_max"),
+                   vcat(collect(values(net["line"])), collect(values(net["linecode"]))))
         @test mapping["by_field"]["kv"]["target"] == "load.v_nom"
         @test mapping["by_field"]["kv"]["transform"] == "kV_to_volts"
         @test mapping["by_field"]["phases"]["target"] == "load.terminal_map/configuration"
         unclassified_fields = ["basemva", "dss_flattened_properties", "dss_source_length",
-            "dss_source_units", "dss_switch", "nominal_phase_kv", "normamps"]
+            "dss_source_units", "dss_switch", "nominal_phase_kv"]
         @test mapping["unmapped_fields"] == unclassified_fields
         @test mapping["blocking_unmapped_fields"] == unclassified_fields
         @test all(mapping["by_field"][f]["physical_readiness_blocking"] for f in unclassified_fields)
@@ -3997,6 +4007,8 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
     include("schema_alias_tests.jl")
     include("powerio_v09_tests.jl")
     include("powerio_regression_tests.jl")
+    include("open_delta_load_tests.jl")
+    include("dss_line_ratings_tests.jl")
     include("opendss_semantics_tests.jl")
     include("transformer_neutral_grounding_tests.jl")
     include("transformer_interoperability_tests.jl")
@@ -4064,7 +4076,11 @@ include("mcp_execution_tests.jl")
     # -----------------------------------------------------------------------
     include("solution_profiling_tests.jl")
     include("solution_residual_tests.jl")
+    include("load_residual_tolerance_tests.jl")
+    include("solution_unassessed_rows_tests.jl")
+    include("solution_unchecked_paths_tests.jl")
     include("solution_exchange_tests.jl")
+    include("case_fingerprint_tests.jl")
     include("transformer_loading_tests.jl")
     include("transformer_rating_check_tests.jl")
     include("transformer_headroom_tests.jl")
@@ -4080,6 +4096,8 @@ include("mcp_execution_tests.jl")
     include("render_json_tests.jl")
     include("topology_structure_tests.jl")
     include("neutral_only_bus_graph_tests.jl")
+include("service_area_tests.jl")
+    include("load_placement_tests.jl")
     include("earthing_zone_supply_tests.jl")
     include("neutral_earth_return_tests.jl")
     include("switch_scenario_tests.jl")
@@ -4125,6 +4143,11 @@ include("mcp_execution_tests.jl")
     include("neutral_only_terminal_map_tests.jl")
     include("neutral_only_voltage_level_tests.jl")
     include("zone_current_base_finding_tests.jl")
+    include("winding_voltage_base_tests.jl")
+    include("winding_voltage_level_tests.jl")
+    include("source_nominal_tests.jl")
+    include("load_nominal_voltage_tests.jl")
+    include("voltage_bound_nominals_tests.jl")
 
     # -----------------------------------------------------------------------
     # OPF extension — requires JuMP and Ipopt
@@ -4136,6 +4159,8 @@ include("mcp_execution_tests.jl")
             include("precompile_workload_tests.jl")
             include("scaling_policy_tests.jl")
             include("zonal_ampacity_scaling_tests.jl")
+            include("winding_voltage_base_opf_tests.jl")
+            include("voltage_bound_feasibility_tests.jl")
             include("transformer_current_rating_tests.jl")
             include("profiler_limit_builder_tests.jl")
             include("device_indexing_opf_tests.jl")
@@ -4146,6 +4171,7 @@ include("mcp_execution_tests.jl")
             include("marginal_price_tests.jl")
             include("marginal_price_oracle_tests.jl")
             include("marginal_price_mechanism_tests.jl")
+            include("marginal_price_zone_tests.jl")
             include("activity_invariance_tests.jl")
             include("physical_dual_tests.jl")
             include("objective_scaling_tests.jl")
@@ -4159,7 +4185,10 @@ include("mcp_execution_tests.jl")
             include("three_leg_physics_tests.jl")
             include("ibr_minimum_pf_tests.jl")
             include("tap_bounds_tests.jl")
+            include("unloaded_taps_tests.jl")
             include("zero_rating_tests.jl")
+            include("s_max_length_tests.jl")
+            include("s_max_unlimited_tests.jl")
             include("component_data_findings_tests.jl")
             include("declared_bus_neutral_tests.jl")
             include("pf_nameplate_contract_tests.jl")
@@ -4185,10 +4214,13 @@ include("mcp_execution_tests.jl")
             include("voltage_magnitude_cache_tests.jl")
             include("unbalance_rate_limit_tests.jl")
             include("objective_tests.jl")
+            include("loss_objective_tests.jl")
             include("kcl_guard_tests.jl")
             include("opf_optimize_tests.jl")
             include("multiperiod_opf_tests.jl")
             include("ibr_dc_link_storage_opf_tests.jl")
+            include("ibr_volt_var_box_opf_tests.jl")
+            include("ibr_preset_voltage_opf_tests.jl")
             include("network_limit_tests.jl")
             include("limit_boundary_tests.jl")
             include("two_bus_feasibility_tests.jl")
@@ -4262,7 +4294,10 @@ include("mcp_execution_tests.jl")
     # -----------------------------------------------------------------------
     @testset "Augmentation" begin
         include("augmentation_tests.jl")
+        include("thermal_resistance_tests.jl")
         include("ibr_dc_link_default_tests.jl")
+        include("ibr_volt_var_box_tests.jl")
+        include("ibr_preset_voltage_tests.jl")
         include("current_scale_hint_tests.jl")
     end
 
@@ -4280,6 +4315,10 @@ include("mcp_execution_tests.jl")
 
     @testset "IBR placement" begin
         include("ibr_placement_tests.jl")
+    end
+
+    @testset "Placement at buses with several loads" begin
+        include("placement_phases_tests.jl")
     end
 
     @testset "Load models — validation and analysis" begin
@@ -4378,15 +4417,22 @@ include("mcp_execution_tests.jl")
             include("pvsystem_import_tests.jl")
             include("load_law_edit_opendss_tests.jl")
             include("dss_load_models_opendss_tests.jl")
+            include("open_delta_load_opendss_tests.jl")
+            include("dss_line_ratings_opendss_tests.jl")
             include("grounding_edit_opendss_tests.jl")
             include("source_impedance_edit_opendss_tests.jl")
             include("upstream_supply_edit_opendss_tests.jl")
             include("opf_review_opendss_tests.jl")
+            include("regulator_bond_tests.jl")
             include("powerio_numerical_tests.jl")
             include("transformer_opendss_tests.jl")
             include("nwinding_bare_bus_opendss_tests.jl")
             include("transformer_snap_opendss_tests.jl")
             include("high_leg_bank_opendss_tests.jl")
+            include("numbered_neutral_opendss_tests.jl")
+            include("winding_voltage_base_opendss_tests.jl")
+            include("winding_voltage_level_opendss_tests.jl")
+            include("source_nominal_opendss_tests.jl")
             include("roundtrip_warm_start_opendss_tests.jl")
             include("independence_tests.jl")
             include("operability_opendss_tests.jl")

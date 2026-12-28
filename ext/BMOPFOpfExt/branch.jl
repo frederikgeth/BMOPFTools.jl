@@ -45,6 +45,9 @@
 # custom builders do not contribute fictitious native rows. Coefficients are
 # resolved before recording.
 #
+# Regulator bonds are rows like the others, once the builder has resolved the
+# redundant ones (`_record_regulator_bonds!`).
+#
 # It answers two questions at once (`BMOPFTools._IdealRowBasis`). An ideal
 # element carries a current that no impedance sets, so only Kirchhoff's current
 # law can fix it; that current enters KCL with the coefficients of the
@@ -59,7 +62,7 @@
 #
 # Validation reports the same condition as E.INT.IDEAL_LOOP
 # (`BMOPFTools._ac_ideal_loops`), and `fix_case` removes the redundant
-# conductor where both ends are earthed.
+# conductor where both ends are earthed, or where it only repeats a regulator bond.
 _ideal_voltage_basis(model) = get!(model.ext, :BMOPFIdealVoltageRows) do
     # Variable identity separates time/scenario contexts sharing one model.
     BMOPFTools._IdealRowBasis{Any}()
@@ -68,14 +71,21 @@ end
 _is_fixed_voltage(v) = v isa JuMP.VariableRef && JuMP.is_fixed(v)
 
 # Record one ideal voltage row, `Σ coefficient·variable = 0`, given as
-# (variable, coefficient) pairs. Returns false when the row is dependent.
-function _ideal_voltage_row_independent!(model, terms)
+# (variable, coefficient) pairs. Returns `nothing` when the row is independent,
+# and otherwise the ids of the regulators whose bonds its loop runs through.
+function _ideal_voltage_row_loop!(model, terms)
+    basis = _ideal_voltage_basis(model)
     free = [(v, a) for (v, a) in terms if !_is_fixed_voltage(v)]
-    return BMOPFTools._ideal_row_add!(_ideal_voltage_basis(model), free)
+    BMOPFTools._ideal_row_add!(basis, free) && return nothing
+    return BMOPFTools._ideal_row_bonds(basis, free)
 end
 
-function _record_ideal_voltage_edge!(model, owner, p, q)
-    _ideal_voltage_row_independent!(model, ((p, 1.0), (q, -1.0))) && return nothing
+# `label` marks the row of a regulator bond (`BMOPFTools._RegulatorBond`).
+function _record_ideal_voltage_edge!(model, owner, p, q; label=nothing)
+    terms = Any[(p, 1.0), (q, -1.0)]
+    label === nothing || push!(terms, (label, 1.0))
+    bonds = _ideal_voltage_row_loop!(model, terms)
+    bonds === nothing && return nothing
     between_references = _is_fixed_voltage(p) && _is_fixed_voltage(q)
     throw(ArgumentError(
         "$owner closes a loop of ideal conductors at $p — $q" *
@@ -92,6 +102,9 @@ function _record_ideal_voltage_edge!(model, owner, p, q)
             "an ideal transformer). Its voltage row is dependent and the current " *
             "around the loop is undetermined; remove the redundant ideal " *
             "conductor or supply its physical impedance.") *
+        (isempty(bonds) ? "" : BMOPFTools._ideal_loop_bond_note(bonds) *
+            " Leave this conductor out of the element's terminal maps, or give it its " *
+            "impedance. `fix_case` removes it where no other current depends on it.") *
         " (E.INT.IDEAL_LOOP)"))
 end
 
@@ -105,7 +118,8 @@ function _record_ideal_transformer_row!(model, owner, p, q, p2, q2, ratio)
     # A reference that is not a variable is the implicit zero reference.
     q isa JuMP.VariableRef && push!(terms, (q, -1.0))
     q2 isa JuMP.VariableRef && push!(terms, (q2, Float64(ratio)))
-    _ideal_voltage_row_independent!(model, terms) && return nothing
+    bonds = _ideal_voltage_row_loop!(model, terms)
+    bonds === nothing && return nothing
     throw(ArgumentError(
         "$owner is ideal (zero leakage impedance) and its voltage relation is " *
         "already implied by other ideal elements or fixed voltages: another " *
@@ -113,8 +127,8 @@ function _record_ideal_transformer_row!(model, owner, p, q, p2, q2, ratio)
         "across it, or fixed voltages on both sides. The row is dependent and " *
         "the current through the transformer is undetermined (parallel ideal " *
         "units can share a load in any proportion). Supply the leakage " *
-        "impedance of the transformer, or remove the parallel ideal path. " *
-        "(E.INT.IDEAL_LOOP)"))
+        "impedance of the transformer, or remove the parallel ideal path." *
+        BMOPFTools._ideal_loop_bond_note(bonds) * " (E.INT.IDEAL_LOOP)"))
 end
 
 # A general exact voltage relation of an ideal coupling, `Σ coefficient·V = 0`
@@ -122,7 +136,8 @@ end
 # a zero LV arm, or a zero-leakage current mode of an n-winding unit. Same
 # detector and same finding as the two-coil row above.
 function _record_ideal_coupling_row!(model, owner, terms)
-    _ideal_voltage_row_independent!(model, terms) && return nothing
+    bonds = _ideal_voltage_row_loop!(model, terms)
+    bonds === nothing && return nothing
     throw(ArgumentError(
         "$owner has a zero-leakage current path whose voltage relation is " *
         "already implied by other ideal elements, fixed voltages, or the " *
@@ -131,7 +146,8 @@ function _record_ideal_coupling_row!(model, owner, terms)
         "undetermined: ideal units in parallel can share a load in any " *
         "proportion, and a current can circulate between two ideally coupled " *
         "delta windings. Supply the leakage impedance, or remove the parallel " *
-        "ideal path. (E.INT.IDEAL_LOOP)"))
+        "ideal path." * BMOPFTools._ideal_loop_bond_note(bonds) *
+        " (E.INT.IDEAL_LOOP)"))
 end
 
 """
@@ -320,10 +336,12 @@ function _add_line_constraints!(model, net, vars, kcl_r, kcl_i;
         # limits may coexist; enforcing both is generally redundant (see
         # W.RED.DUAL_THERMAL_LIMIT) and the neutral entry is degenerate (V_n ≈ 0,
         # see W.DOM.POWER_LIMIT_NEUTRAL).
-        s_max = get(line, "s_max", nothing)
-        s_max === nothing && lc !== nothing && (s_max = get(lc, "s_max", nothing))
-        if s_max !== nothing
-            for k in 1:min(n_map, length(s_max))
+        inherited = !haskey(line, "s_max") && lc !== nothing
+        s_max = get(inherited ? lc : line, "s_max", missing)
+        _check_s_max_shape(inherited ? "Line '$lid', linecode '$(line["linecode"])'" :
+                           "Line '$lid'", s_max, n_map, "conductor"; empty_is_absent=false)
+        if s_max !== missing
+            for k in 1:n_map
                 slim = Float64(s_max[k])
                 cfr_r = @expression(model, cr_fr[(lid,k)] + ish_fr_r[k])
                 cfr_i = @expression(model, ci_fr[(lid,k)] + ish_fr_i[k])
@@ -440,10 +458,11 @@ function _add_switch_constraints!(model, net, vars, kcl_r, kcl_i;
         tmto  = Vector{String}(get(sw, "terminal_map_to",   String[]))
         is_open = get(sw, "open_switch", false)
         i_max   = get(sw, "i_max", nothing)
-        s_max   = get(sw, "s_max", nothing)
+        s_max   = get(sw, "s_max", missing)
         length(tmfr) == length(tmto) && !isempty(tmfr) || throw(ArgumentError(
             "Switch '$sid': terminal maps must have equal, nonzero length."))
         n_c = length(tmfr)
+        _check_s_max_shape("Switch '$sid'", s_max, n_c, "conductor"; empty_is_absent=false)
 
         for k in 1:n_c
             if !is_open
@@ -468,7 +487,7 @@ function _add_switch_constraints!(model, net, vars, kcl_r, kcl_i;
             end
             # Apparent-power limit (ground-referenced per conductor). A switch has
             # no shunt, so from and to magnitudes are equal — one cone suffices.
-            if s_max !== nothing && k <= length(s_max)
+            if s_max !== missing
                 _apparent_power_limit!(model,
                     vr[(b_fr, tmfr[k])], vi[(b_fr, tmfr[k])],
                     cr_sw[(sid,k)], ci_sw[(sid,k)], Float64(s_max[k]);

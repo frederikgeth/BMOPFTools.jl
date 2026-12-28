@@ -129,7 +129,7 @@ const _KNOWN_FIELDS = Dict{String,Set{String}}(
                   "v_min", "v_max", "vpn_min", "vpn_max",
                   "vpp_min", "vpp_max", "vpos_min", "vpos_max",
                   "vneg_max", "vzero_max",
-                  "vn_max", "va_diff_min", "va_diff_max", "va_nom"]),
+                  "vn_max", "va_diff_min", "va_diff_max", "va_nom", "v_declared"]),
     "line" => Set(["length", "linecode", "bus_from", "bus_to",
                    "terminal_map_from", "terminal_map_to",
                    "va_diff_min", "va_diff_max",
@@ -364,6 +364,13 @@ function schema_check(net::Dict{String,Any},
         net = merge(net, Dict{String,Any}("bus" => _strip_derived_bus_fields(buses)))
     end
 
+    # Refused by `parse_bmopf` and by every solve, so reported without a schema too.
+    null_arrays = sort!(_null_limit_arrays(net))
+    for (bid, field) in null_arrays
+        push!(findings, Finding(ERROR, "E.SCHEMA.TYPE", :schema, :bus, bid, _null_limit_array_message(bid, field),
+            Dict{String,Any}("reason" => "type", "path" => "[bus][$bid][$field]", "schema_value" => "array")))
+    end
+
     # ── Layer 1: JSONSchema structural validation ─────────────────────────────
     version = _detect_spec_version(net)
     schema  = _get_schema(version)
@@ -376,13 +383,15 @@ function schema_check(net::Dict{String,Any},
             nothing))
         result["jsonschema_ran"] = false
     else
-        clean = _strip_internal(net)
+        # As the file would have it: an entry that means "no limit" is null.
+        clean = _strip_internal(_no_limit_to_null(net))
         err   = JSONSchema.validate(schema, clean)
         if err === nothing
             result["jsonschema_valid"] = true
         else
             result["jsonschema_valid"] = false
-            _single_issue_to_finding!(findings, err)
+            # Reported above with what to write instead.
+            any(((bid, field),) -> err.path == "[bus][$bid][$field]", null_arrays) || _single_issue_to_finding!(findings, err)
         end
         result["jsonschema_ran"]   = true
         result["spec_version"]     = string(version)

@@ -12,6 +12,10 @@
 #      version tag symbol.
 #   3. Write a _migrate_<old>_to_<new>(net) -> net function below.
 #   4. Add the migration step to the chain in `migrate`.
+#
+# Case fingerprints are taken after these migrations. An edit that changes what
+# an existing case parses to needs a new fingerprint method; see the header of
+# case_fingerprint.jl.
 
 # Map canonical $schema URIs (as written into meta.$schema by write_bmopf) to
 # internal version tag symbols. Entries should be added in chronological order.
@@ -75,6 +79,7 @@ function migrate(net::Dict{String,Any})::Dict{String,Any}
     _migrate_transformer_series_fields!(net)
     _migrate_field_renames!(net)
     _normalize_load_models!(net)
+    _reject_null_limit_arrays(net)
     _reject_scalar_v_bounds!(net)
 
     v = _detect_spec_version(net)

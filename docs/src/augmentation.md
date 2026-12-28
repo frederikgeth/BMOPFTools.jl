@@ -324,15 +324,16 @@ Every value written is copied from a published standard, flagged as an
 estimate, or marked as a design choice, and the confidence tag says which.
 Use the tags to decide where to spend your review time:
 
-- **`:standard`** entries, such as the EN 50160 voltage windows and the
+- **`:standard`** entries, such as the EN 50160 low-voltage windows and the
   EN 50549-1 reactive capability, can stay unless your case targets a
   jurisdiction with different rules. Then change the recipe field, such as
   `v_declared_lv` or `q_capability_pf`, and rerun. The slack price is tagged
   `:standard` because the specification fixes the form of the slack cost
   term; its value of 1.0 \$/kWh is the recipe default `slack_cost`, which you
   should set for your study.
-- **`:heuristic`** entries, such as the solver guard bounds and estimated
-  thermal ratings, are estimates. Check them against real data before you
+- **`:heuristic`** entries, such as the solver guard bounds, the medium- and
+  high-voltage planning windows and estimated thermal ratings, are estimates or
+  planning practice. Check them against real data before you
   rely on them.
 - **`:synthetic`** entries, every DER placement, are design choices and the
   first thing to revisit: the strategy, the size fraction and the cost basis.
@@ -368,13 +369,14 @@ benchmarks make the same demand: a benchmark must state its bounds and
 assumptions to be reproducible ([ref. 4](@ref augrefs)).
 
 Where a published standard gives a value, the default uses it, so that the
-default can be audited. Voltage windows follow EN 50160:2010 and DER reactive
+default can be audited. Low-voltage windows follow EN 50160:2010 and DER reactive
 capability follows EN 50549-1:2019. IEEE 1547-2018 ([ref. 5](@ref augrefs))
 states reactive capability differently, as a fraction of nameplate apparent
 power; [Pass 3](@ref "Pass 3 — Generation") of the reference says how to model
 it. Conductor ampacity is the exception: no standard can be applied from the
 data an import usually carries, so the thermal pass is an opt-in estimate,
-tagged `:heuristic`.
+tagged `:heuristic`. The medium- and high-voltage windows (±6 % and ±5 %) are
+planning practice and carry the same tag.
 
 Where no value can be standardized, chiefly where to place generation and how
 large to make it, the literature treats the choice as a scenario to vary.

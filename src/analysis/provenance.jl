@@ -42,6 +42,7 @@ function provenance_analysis(net::Dict{String,Any},
                               config::AbstractDict=_DEFAULT_CONFIG)::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
     _analysis_memo_active() || return _with_analysis_memo(() -> provenance_analysis(net, findings; config=config))
+    net = _null_to_no_limit(net)
     prov_cfg = get(config, "provenance", Dict{String,Any}())
     prov_cfg isa AbstractDict || (prov_cfg = Dict{String,Any}())
     _section(key, fallback) = let v = get(prov_cfg, key, nothing)
@@ -116,6 +117,8 @@ function _report_powerio_conversion(net::Dict{String,Any},
     fs = powerio_findings(net)
     append!(findings, fs)
     append!(findings, _dss_equipment_state_findings(net))
+    append!(findings, _dss_open_delta_findings(net))
+    append!(findings, _dss_line_rating_findings(net))
     # Count source diagnostics once even when an aggregate spans component classes.
     by_code = Dict{String,Int}()
     records = get(get(net, "_meta", Dict()), "powerio_diagnostic_details", nothing)

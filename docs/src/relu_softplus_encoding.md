@@ -134,10 +134,10 @@ small nonzero value into a deadband. The standard softplus remains the default.
 
 !!! note "Overshoot interacts with the apparent-power circle"
     Under a `volt_var` profile the engine pins reactive power with the droop
-    equality ``Q_k = q_{\text{base}} \cdot f^{VV}(|U_k|)`` and drops the
-    ``q_{\min}/q_{\max}`` box bounds — but the apparent-power constraint
-    ``\lVert (P_k, Q_k) \rVert \le s_{\max}`` still applies. A curve overshoot
-    large enough to push the pinned ``Q_k`` past that circle renders the case
+    equality ``Q_k = q_{\text{base}} \cdot f^{VV}(|U_k|)``. The apparent-power
+    constraint ``\lVert (P_k, Q_k) \rVert \le s_{\max}`` and any declared
+    ``q_{\min}/q_{\max}`` bounds still apply. A curve overshoot large enough to
+    push the pinned ``Q_k`` past the circle or a bound renders the case
     infeasible where the softplus encoding solved. The overshoot scales with
     ``\varepsilon``, so if a Swish solve reports infeasibility on a case that
     solves under softplus, reduce `volt_var_watt_eps` before looking elsewhere.
@@ -216,9 +216,9 @@ z & z \ge \Delta.
 
 This is the quadratic Bézier corner of Mhanna et al. [1, §II-C.2], with control
 points at ``\bar x \pm \Delta``, and the box-kernel member of §2.2. It is also
-the Moreau envelope of the hinge,
-``\min_s \bigl(\max(0,s) + (z+\Delta-s)^2/(4\Delta)\bigr)``, which is why it is
-convex and lies above the hinge. Its derivatives are
+the Moreau envelope of the shifted hinge ``\max(0, z+\Delta)``,
+``\min_s \bigl(\max(0,s) + (z+\Delta-s)^2/(4\Delta)\bigr)``. It is convex, lies
+below that shifted hinge, and lies above the hinge itself (§2.2). Its derivatives are
 ``\operatorname{clamp}\bigl((z+\Delta)/(2\Delta), 0, 1\bigr)`` and
 ``1/(2\Delta)`` inside the band, zero outside: the curve is ``C^1``, and its
 second derivative is a step of height ``1/(2\Delta)`` instead of a smooth bump.
@@ -433,7 +433,7 @@ the solver status is kept.
 Custom [`opf_piecewise_linear_expression`](@ref) curves have no hull encoding
 and are refused under it rather than silently smoothed.
 
-## [2.4. The exact law: complementarity pairs](@id droop-complementarity)
+## [2.6. The exact law: complementarity pairs](@id droop-complementarity)
 
 `droop_encoding = :complementarity` keeps every kink. Each distinct knot
 ``\bar x`` of a curve becomes a hinge variable ``t \ge 0`` tied to its scaled
@@ -626,11 +626,49 @@ breakpoints' **mean voltage**, not of the **span** between them. For a curve
 with closely spaced breakpoints the two differ widely: on the AS/NZS 4777.2
 Volt-watt ramp from 253 V to 260 V, the default gives
 ``\varepsilon \approx 2\times10^{-3} \times 256.5 \approx 0.51`` V, about 7 % of
-the 7 V ramp, and the smoothed cap sits a few percent of rating below the
-standard's curve at the first knee. Reduce `volt_var_watt_eps` when a narrow
-ramp must be followed closely. (The DC voltage droop of a converter station
-uses a span-scaled ``\varepsilon`` instead; the two are deliberately not the
-same rule.)
+the 7 V ramp. Reduce `volt_var_watt_eps` when a narrow ramp must be followed
+closely. (The DC voltage droop of a converter station uses a span-scaled
+``\varepsilon`` instead; the two are deliberately not the same rule.)
+
+### Effect on a Volt-watt cap
+
+The smoothing tightens a Volt-watt cap at the start of the ramp and loosens it at
+the end. The falling ramp from ``(U_5, 1)`` to ``(U_6, p_{\text{low}})`` is the
+hinge sum of §1 with slope ``s = (1-p_{\text{low}})/(U_6-U_5)``, so with softplus
+its error is
+
+```math
+f^{\varepsilon}(U) - f(U) = s\,\bigl[\,e(U-U_6) - e(U-U_5)\,\bigr],
+\qquad e(z) = \varepsilon\,\log\!\bigl(1+e^{-\lvert z\rvert/\varepsilon}\bigr) .
+```
+
+``e`` is the error of one hinge, at most ``\varepsilon\log 2`` and reached at its
+own breakpoint. The error of the cap is therefore negative below the middle of the
+ramp, zero at the middle, and positive above it, with extremes close to
+``\mp s\,\varepsilon\log 2`` at the two breakpoints.
+
+For the AS/NZS 4777.2 ramp (``U_5 = 253`` V, ``U_6 = 260`` V, ``p_{\text{low}} =
+0.2``) at the default smoothing, ``\varepsilon = 0.513`` V, ``\varepsilon\log 2 =
+0.356`` V and ``s = 0.114`` per volt:
+
+| Voltage | Curve | Default softplus cap | Difference |
+|:--|:--|:--|:--|
+| 253 V | 1.000 | 0.959 | −0.041 |
+| 256.5 V | 0.600 | 0.600 | 0 |
+| 260 V | 0.200 | 0.241 | +0.041 |
+| 261 V | 0.200 | 0.208 | +0.008 |
+| 262 V | 0.200 | 0.201 | +0.001 |
+
+At 260 V the OPF thus allows 24.1 % of the base instead of 20 %, a fifth more
+power than the curve. Do not read a Volt-watt result at the high-voltage end of
+the ramp as compliance with the curve to better than this. While
+``\varepsilon`` is small against the 7 V ramp the difference is proportional to it:
+`volt_var_watt_eps = 2e-4` reduces it to 0.004. This holds up to about `5e-3`;
+beyond that the errors of the two hinges overlap and the difference grows more
+slowly (0.273 at `2e-2`, where proportionality would give 0.406).
+The quadratic and cubic splines have the same error at the breakpoints and none
+beyond their bands (§2.3–2.4). `droop_encoding = :complementarity` applies the
+curve itself (§2.6).
 
 The tradeoff is the usual one:
 

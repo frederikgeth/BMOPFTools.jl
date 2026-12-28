@@ -82,7 +82,10 @@ _zone_sets(net) = Set(Set(z) for z in BMOPFTools._galvanic_zones(net))
         row = only(report.results[:operational]["transformer_utilisation"])
         @test row["estimate_status"] == "radial_component"
         @test row["s_load_va"] ≈ house_va
-        @test BMOPFTools._downstream_buses(net, "ct", ["sec"]) == Set(["sec"])
+        # Placement attributes the house to it for the same reason.
+        fed = BMOPFTools._xfmr_downstream(net, BMOPFTools._collect_load_aggregates(net))
+        @test fed.bus_info["sec"].xfmr_id == "ct"
+        @test isempty(fed.passed_over)
     end
 
     @testset "Orientation checks are no longer skipped around a bond" begin

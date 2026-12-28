@@ -7,9 +7,11 @@
 #                     Height-independent (the equivalent return depth De
 #                     dominates any realistic conductor height/burial depth
 #                     at power frequency). The 50/60 Hz industry default.
-#   full_carson     — Carson's series kept to second order in k = a·S
-#                     (k ≪ 1 at power frequency, so this is numerically
-#                     indistinguishable from the infinite series there).
+#   full_carson     — Carson's series truncated after second order in k = a·S,
+#                     despite the name. Against numerical integration of
+#                     Carson's integral the earth correction is within 0.03 % in magnitude at
+#                     k = 0.25, where W.DOM.GEOM_CARSON_VALIDITY starts, and
+#                     within 0.4 % at k = 0.5.
 #   deri            — complex-depth image plane at p = √(ρ/(jωμ₀))
 #                     (Deri et al. 1981). OpenDSS's DEFAULT earth model —
 #                     select this when cross-validating against OpenDSS.

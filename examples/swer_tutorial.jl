@@ -11,9 +11,9 @@
 # one conductor, with the earth as the return. They electrify vast, sparse rural
 # areas cheaply — Ergon Energy alone runs ~65,000 km in Queensland at 12.7/19.1 kV.
 # The catch is voltage regulation: long, high-impedance lines sit on a knife-edge
-# between PEAK-demand undervoltage (load growth — air-con, motors; Sultan & Hawkins,
-# IJEPES 2011) and LIGHT-load / rooftop-PV OVERvoltage (reverse flow + line-charging
-# rise; the North Jericho study, IEEE). Voltage regulation is the CAPACITY-limiting
+# between PEAK-demand undervoltage (load growth — air-con, motors; Hosseinzadeh,
+# Mayer & Wolfs, IJEPES 33(2), 2011) and LIGHT-load / rooftop-PV OVERvoltage (reverse
+# flow + line-charging rise; for the latter, Wolfs' North Jericho study, IPEC 2005). Voltage regulation is the CAPACITY-limiting
 # factor, which is exactly why making the compensation controllable unlocks capacity
 # (controllable reactors gave ~85% more capacity at North Jericho). This script
 # makes that concrete on the test/data/SWER feeder.
