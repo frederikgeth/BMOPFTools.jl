@@ -798,7 +798,7 @@ const SERVICE_AREA_END_VISITS = 100
     # Feeders of one transformer, one load and an empty chain of 20 buses, so
     # that ends are removed one after another, and one empty chain that grows with the
     # network, which removal by repeated sweeps would visit quadratically often;
-    # 4 050 and 32 400 buses.
+    # 4 051 and 32 401 buses.
     function chains(m)
         net = SAF.case(); SAF.source!(net, "mv")
         for k in 1:m

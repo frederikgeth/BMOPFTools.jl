@@ -150,7 +150,7 @@ The default [`FixRecipe`](@ref) runs the exact and scope-reducing repairs
 (largest connected component, series-line merging, zero-load removal, satisfied
 source-bus bounds, earthed ideal conductors); the passes that idealize
 impedances or change OPF physics are opt-in. The
-[`fix_case` pass table](@ref fix) lists all eleven. On this feeder the
+[`fix_case` pass table](@ref fix) lists all twelve. On this feeder the
 manifest shows the stub lines and their leaf buses removed, and the lines at
 buses where the linecode changes left unmerged.
 
