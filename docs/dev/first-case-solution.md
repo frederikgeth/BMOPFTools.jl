@@ -1,9 +1,9 @@
 # BMOPF Solution Profile: case_development_example
 
-**Generated:** 2026-12-28 02:46:59  
+**Generated:** 2026-12-28 05:44:03  
 **Status:** `LOCALLY_SOLVED`  
 **Objective:** 1.9568  
-**Solve time:** 0.002 s  
+**Solve time:** 0.003 s  
 **Findings:** 0 errors · 0 warnings · 2 info  
 
 ---
@@ -22,14 +22,14 @@ Solver's claim: `LOCALLY_SOLVED`, primal status `FEASIBLE_POINT`.
 | load setpoints and models | passed |  |  |  |  |
 | aggregate power balance | passed |  |  |  |  |
 | dc network | not applicable |  |  |  |  |
-| terminal kcl | passed | 16 of 16 | bus 'far' terminal '2' | 1.94e-11 A | 0.0147 A |
+| terminal kcl | passed | 16 of 16 | bus 'source' terminal '1' | 1.03e-11 A | 0.011 A |
 | ideal connections | not applicable |  |  |  |  |
 | open switches | not applicable |  |  |  |  |
-| line end currents | passed | 24 of 24 | line 'l3' conductor '2' (fr end) | 1.83e-11 A | 0.0147 A |
+| line end currents | passed | 24 of 24 | line 'l1' conductor '1' (fr end) | 1.01e-11 A | 0.011 A |
 | transformer winding currents | not applicable |  |  |  |  |
 | derived currents | passed | 3 of 3 | line 'l1' current into earth | 6.38e-16 A | 7.75e-5 A |
-| device power | passed | 15 of 15 | line 'l3' loss | 6.33e-12 VA | 0.0169 VA |
-| objective value | passed |  | objective | 0.0 objective units | 1.96e-6 objective units |
+| device power | passed | 15 of 15 | line 'l1' loss | 5.6e-12 VA | 0.0329 VA |
+| objective value | passed |  | objective | 2.22e-16 objective units | 1.96e-6 objective units |
 
 - *dc network*: the case has nothing for this check
 - *ideal connections*: the case has no ideal connections
@@ -100,7 +100,7 @@ Per-unit magnitudes are relative to each zone's own voltage base; volts are not 
 | Strict complementarity screen | true |
 | Weakly active inequalities | 0 |
 | Barrier iterations | 1 |
-| Solve time (s) | 0.002221822738647461 |
+| Solve time (s) | 0.002719879150390625 |
 
 ## 4. All Findings
 
