@@ -196,8 +196,11 @@ The check is **sufficient, at model build, for the rows listed**; it is not a
 general test of well-posedness. It does not cover a free tap (a ratio that is a
 decision variable is not a structural relation), zero-leakage modes of
 $\textcolor{brown}{\mathbf{Z}_B}$ that exist only with complex coefficients,
-the neutral bonds of regulators (parallel bonds, or a bond between two earthed
-neutrals), the unloaded floating-neutral case, or a missing ground reference.
+a loop that a regulator's bond closes with a switch or a zero-impedance line, the
+unloaded floating-neutral case, or a missing ground reference. Parallel regulator
+bonds, and a bond between two earthed terminals, are resolved rather than refused:
+the redundant bond carries no current
+(see [Step-voltage regulator](single_phase_autotransformer.md#Implementation-in-BMOPFTools)).
 
 A zero-leakage relation that arises from **cancellation** (the center-tap
 singular star, a singular nonzero $\textcolor{brown}{\mathbf{Z}_B}$) is

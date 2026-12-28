@@ -205,6 +205,7 @@ Dispatch transformer constraints for all subtypes in the network:
 - `delta_wye`    → `_add_yd_transformer!` with `wye_is_from=false`
 """
 function _add_transformer_constraints!(model, net, vars, kcl_r, kcl_i;
+                                       grounded::Set{Tuple{String,String}}=Set{Tuple{String,String}}(),
                                        branch_inj=nothing,
                                        constraint_context=nothing)
     vr = vars[:vr]; vi = vars[:vi]
@@ -242,14 +243,17 @@ function _add_transformer_constraints!(model, net, vars, kcl_r, kcl_i;
                               constraint_context=constraint_context, vars=vars)
     end
 
+    redundant_bonds = _redundant_regulator_bonds(xfmr_dict, nlabels, grounded)
     for (tid, xfmr) in get(xfmr_dict, "single_phase_autotransformer", Dict())
         _add_autotransformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl_i;
+                              redundant_bond=tid in redundant_bonds,
                               tap=get(tapd, tid, nothing), branch_inj=branch_inj,
                               scoil=s_coil, nlabels=nlabels,
                               constraint_context=constraint_context)
     end
     for (tid, xfmr) in get(xfmr_dict, "open_delta_regulator", Dict())
         _add_open_delta_regulator!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl_i;
+                              redundant_bond=tid in redundant_bonds,
                               tap=tapd, branch_inj=branch_inj, scoil=s_coil,
                               nlabels=nlabels,
                               constraint_context=constraint_context)
@@ -1401,6 +1405,64 @@ function _add_regulating_winding!(model, refs, n_eff,
 end
 
 """
+    _redundant_regulator_bonds(xfmr_dict, nlabels, grounded) -> Set{String}
+
+Ids of the regulators whose galvanic bond repeats a voltage relation that the
+perfect grounds and the bonds of the other regulators already state: a bond
+between two earthed terminals, and all but one of the bonds a regulator bank
+has in parallel.
+
+A bond is an ideal conductor. A redundant one adds a dependent voltage row
+(`0 = 0` between two earthed terminals) and a current that nothing determines,
+since it closes through the earth or through the other bonds. That makes the
+KKT matrix singular, and Ipopt then solves or stops in `Restoration_Failed`
+depending on rounding (issue #979). For lines and switches the same condition
+is refused (`E.INT.IDEAL_LOOP`); a bond is part of the regulator, so there is
+no element the case could leave out, and it is resolved here instead.
+
+A bond in a loop with a closed switch or a zero-impedance line is not looked
+for: how the current divides there matters to the rating of that conductor.
+"""
+function _redundant_regulator_bonds(xfmr_dict, nlabels, grounded)
+    redundant = Set{String}()
+    basis = BMOPFTools._IdealRowBasis{Tuple{String,String}}()
+    for (subtype, bond_of) in (
+            ("single_phase_autotransformer", BMOPFTools._autotransformer_bond),
+            ("open_delta_regulator", BMOPFTools._open_delta_bond))
+        # Sorted, so that the unit that keeps a bank's bond does not depend on
+        # dictionary order.
+        for (tid, xfmr) in sort!(collect(get(xfmr_dict, subtype, Dict())); by=first)
+            bond = bond_of(xfmr; neutral_labels=nlabels)
+            bond === nothing && continue
+            (from, to) = bond
+            free = [(node, a) for (node, a) in ((from, 1.0), (to, -1.0))
+                    if !(node in grounded)]
+            BMOPFTools._ideal_row_add!(basis, free) || push!(redundant, tid)
+        end
+    end
+    return redundant
+end
+
+# The bond of a regulator between the terminals `from` and `to`, whose current
+# (Ir, Ii) the caller puts into KCL. A redundant bond
+# (`_redundant_regulator_bonds`) has no voltage row and its current is zero,
+# which is what a bond of any small resistance carries between two perfectly
+# earthed terminals. In a bank, the unit that keeps its bond carries the total.
+function _add_regulator_bond!(model, register, index, vr, vi, from, to, Ir, Ii;
+                              redundant::Bool)
+    if redundant
+        fix(Ir, 0.0; force=true)
+        fix(Ii, 0.0; force=true)
+        return nothing
+    end
+    register(:transformer_galvanic_bond_real, index,
+        @constraint(model, vr[from] == vr[to]))
+    register(:transformer_galvanic_bond_imag, index,
+        @constraint(model, vi[from] == vi[to]))
+    return nothing
+end
+
+"""
     _add_autotransformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl_i)
 
 Single-phase step voltage regulator (autotransformer). Terminal arity (2,2):
@@ -1414,6 +1476,7 @@ it as two terminals (`t_fr_q`, `t_to_q`), each coil returns at its own reference
 bond the secondary return would leak to earth / dangle.
 """
 function _add_autotransformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl_i;
+                               redundant_bond::Bool=false,
                                tap=nothing, branch_inj=nothing, scoil=nothing,
                                nlabels, constraint_context=nothing)
     register(family, index, cref) = _register_semantic_constraint!(
@@ -1538,10 +1601,8 @@ function _add_autotransformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kc
         # Bond current (extra "fr" index): flows from the from-reference to the
         # to-reference through the shared bushing.
         Ibnr = cr_xf[(tid,"fr",2)]; Ibni = ci_xf[(tid,"fr",2)]
-        register(:transformer_galvanic_bond_real, (tid, 1),
-            @constraint(model, vr[(b_fr, t_fr_q)] == vr[(b_to, t_to_q)]))
-        register(:transformer_galvanic_bond_imag, (tid, 1),
-            @constraint(model, vi[(b_fr, t_fr_q)] == vi[(b_to, t_to_q)]))
+        _add_regulator_bond!(model, register, (tid, 1), vr, vi,
+            (b_fr, t_fr_q), (b_to, t_to_q), Ibnr, Ibni; redundant=redundant_bond)
         kadd(b_fr, t_fr_q, @expression(model, icr_fr - Ibnr),
                            @expression(model, ici_fr - Ibni))
         kadd(b_to, t_to_q, @expression(model, Itr + Ibnr),
@@ -1597,6 +1658,7 @@ closed switch (provenance reports an unconnected downstream neutral as
 `regulator_type` shared.
 """
 function _add_open_delta_regulator!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl_i;
+                                    redundant_bond::Bool=false,
                                     tap=nothing, branch_inj=nothing, scoil=nothing,
                                     nlabels, constraint_context=nothing)
     register(family, index, cref) = _register_semantic_constraint!(
@@ -1719,13 +1781,11 @@ function _add_open_delta_regulator!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_
     shared = intersect((p1, q1), (p2, q2))
     if length(shared) == 1
         (_,t_fr_s),(_,t_to_s)=BMOPFTools._open_delta_bond(xfmr;neutral_labels=nlabels)
-        # Straight-through: equal voltage on both sides of the shared phase.
-        register(:transformer_galvanic_bond_real, (tid, :shared),
-            @constraint(model, vr[(b_fr, t_fr_s)] == vr[(b_to, t_to_s)]))
-        register(:transformer_galvanic_bond_imag, (tid, :shared),
-            @constraint(model, vi[(b_fr, t_fr_s)] == vi[(b_to, t_to_s)]))
         # Wire current: leaves src.shared, enters reg.shared (through-branch).
         Iwr = cr_xf[(tid,"fr",3)]; Iwi = ci_xf[(tid,"fr",3)]
+        # Straight-through: equal voltage on both sides of the shared phase.
+        _add_regulator_bond!(model, register, (tid, :shared), vr, vi,
+            (b_fr, t_fr_s), (b_to, t_to_s), Iwr, Iwi; redundant=redundant_bond)
         kadd(b_fr, t_fr_s, -Iwr, -Iwi)
         kadd(b_to, t_to_s,  Iwr,  Iwi)
     end
