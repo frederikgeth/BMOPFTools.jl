@@ -244,6 +244,7 @@
     "src/validation/ibr_rules.jl",
     "src/validation/ideal_topology.jl",
     "src/validation/integrity.jl",
+    "src/validation/node_use.jl",
     "src/validation/operability.jl",
     "src/validation/operability_certificate.jl",
     "src/validation/operability_kantorovich.jl",

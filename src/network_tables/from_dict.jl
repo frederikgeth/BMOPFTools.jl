@@ -164,6 +164,8 @@ function _read_column(::Type{NodeLists{K}}, kind, ids, records, key, ctx) where 
                 push!(out.val, node)
             end
             isempty(terminals) && _extra!(ctx, kind, i, key, Any[])
+            # Parsing turns integer labels into names; without it they are a fault to report.
+            ctx.tolerant && any(t -> t isa Integer, terminals) && _extra!(ctx, kind, i, key, terminals)
         elseif terminals !== _ABSENT
             _fault!(ctx, kind, i, ids[i], key, terminals, key, "a list of terminals", terminals)
         end

@@ -57,57 +57,55 @@ function _line_connection_evidence(net,id,line)
 end
 
 # Reference errors retain the existing integrity codes. Spec checks below do not
-# duplicate these findings. Each valid endpoint is visited exactly once.
-function _check_connection_references!(net,findings)
-    buses=get(net,"bus",Dict()); roles=_index_roles(net); before=length(findings)
-    for r in _connection_records(net)
-        if !(r.component isa AbstractDict)
-            _connection_shape!(findings,r,Dict{String,Any}("field"=>"component"),"component_object")
+# duplicate these findings.
+function _check_connection_reference!(findings,net,r,roles)
+    buses=get(net,"bus",Dict())
+    if !(r.component isa AbstractDict)
+        _connection_shape!(findings,r,Dict{String,Any}("field"=>"component"),"component_object")
+        return
+    end
+    if r.subtype in WINDING_LIST_SUBTYPES && !(get(r.component,"windings",nothing) isa AbstractVector)
+        _connection_shape!(findings,r,Dict{String,Any}("field"=>"windings"),"winding_list")
+        return
+    end
+    for e in _connection_endpoints(r)
+        d()=_connection_evidence(net,r,e;roles)
+        if !(e.raw isa AbstractDict)
+            _connection_shape!(findings,r,d(),"winding_object")
             continue
         end
-        if r.subtype in WINDING_LIST_SUBTYPES && !(get(r.component,"windings",nothing) isa AbstractVector)
-            _connection_shape!(findings,r,Dict{String,Any}("field"=>"windings"),"winding_list")
+        if !(e.bus isa AbstractString)
+            _connection_shape!(findings,r,merge(d(),Dict("field"=>"bus")),"bus_identifier")
+        elseif !haskey(buses,e.bus)
+            push!(findings,Finding(ERROR,"E.INT.UNKNOWN_BUS",:integrity,Symbol(r.kind),r.id,
+                "Connection endpoint references an unknown bus.",
+                merge(d(),Dict("field"=>"bus","rule"=>"referenced_bus_exists"))))
+        end
+        if !_index_strings(e.map) || isempty(e.map)
+            _connection_shape!(findings,r,d(),"nonempty_string_terminal_map")
             continue
         end
-        for e in _connection_endpoints(r)
-            d()=_connection_evidence(net,r,e;roles)
-            if !(e.raw isa AbstractDict)
-                _connection_shape!(findings,r,d(),"winding_object")
-                continue
-            end
-            if !(e.bus isa AbstractString)
-                _connection_shape!(findings,r,merge(d(),Dict("field"=>"bus")),"bus_identifier")
-            elseif !haskey(buses,e.bus)
-                push!(findings,Finding(ERROR,"E.INT.UNKNOWN_BUS",:integrity,Symbol(r.kind),r.id,
-                    "Connection endpoint references an unknown bus.",
-                    merge(d(),Dict("field"=>"bus","rule"=>"referenced_bus_exists"))))
-            end
-            if !_index_strings(e.map) || isempty(e.map)
-                _connection_shape!(findings,r,d(),"nonempty_string_terminal_map")
-                continue
-            end
-            b=get(buses,e.bus,nothing)
-            b isa AbstractDict && _index_strings(get(b,"terminal_names",nothing)) || continue
-            bad=[k for k in eachindex(e.map) if !(e.map[k] in b["terminal_names"])]
-            isempty(bad) && continue
-            push!(findings,Finding(ERROR,"E.INT.UNKNOWN_TERMINAL",:integrity,Symbol(r.kind),r.id,
-                "Connection endpoint references undeclared bus terminals.",
-                merge(d(),Dict{String,Any}("terminals"=>e.map[bad],"invalid_positions"=>bad,
-                    "rule"=>"terminal_belongs_to_bus"))))
-        end
-        if r.kind=="switch"
-            es=_connection_endpoints(r)
-            all(e -> _index_strings(e.map),es) || continue
-            if length(es[1].map)!=length(es[2].map)
-                push!(findings,Finding(ERROR,"E.INT.SWITCH_DIM_MISMATCH",:integrity,:switch,r.id,
-                    "Switch endpoint maps must have equal length; no position may be truncated.",
-                    Dict{String,Any}("from"=>length(es[1].map),"to"=>length(es[2].map),
-                        "rule"=>"equal_endpoint_dimensions",
-                        "endpoints"=>[_connection_evidence(net,r,e;roles) for e in es])))
-            end
+        b=get(buses,e.bus,nothing)
+        b isa AbstractDict && _index_strings(get(b,"terminal_names",nothing)) || continue
+        bad=[k for k in eachindex(e.map) if !(e.map[k] in b["terminal_names"])]
+        isempty(bad) && continue
+        push!(findings,Finding(ERROR,"E.INT.UNKNOWN_TERMINAL",:integrity,Symbol(r.kind),r.id,
+            "Connection endpoint references undeclared bus terminals.",
+            merge(d(),Dict{String,Any}("terminals"=>e.map[bad],"invalid_positions"=>bad,
+                "rule"=>"terminal_belongs_to_bus"))))
+    end
+    if r.kind=="switch"
+        es=_connection_endpoints(r)
+        all(e -> _index_strings(e.map),es) || return
+        if length(es[1].map)!=length(es[2].map)
+            push!(findings,Finding(ERROR,"E.INT.SWITCH_DIM_MISMATCH",:integrity,:switch,r.id,
+                "Switch endpoint maps must have equal length; no position may be truncated.",
+                Dict{String,Any}("from"=>length(es[1].map),"to"=>length(es[2].map),
+                    "rule"=>"equal_endpoint_dimensions",
+                    "endpoints"=>[_connection_evidence(net,r,e;roles) for e in es])))
         end
     end
-    length(findings)-before
+    return
 end
 
 function _connection_rule!(findings,r,d,rule; code="E.TMAP.WINDING_ROLES", severity=ERROR, extra=Dict())
