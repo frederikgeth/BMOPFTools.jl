@@ -92,7 +92,8 @@ that check switch data are:
     phase poles (a three-pole switch), or let [`fix_case`](@ref) remove it; the
     rest of the solution is unchanged. A pole that only repeats the
     [bond of a regulator](transformers/single_phase_autotransformer.md#Implementation-in-BMOPFTools)
-    is redundant in the same way. The same rule applies to line conductors
+    is redundant in the same way, for the switch states in the case; the earth
+    currents are then a [convention](@ref ideal-neutral-paths). The same rule applies to line conductors
     whose impedance is exactly zero, and to ideal transformers (zero
     leakage): one is fine, but two in parallel, or one bridged by a closed
     switch, can share the load in any proportion and are rejected. Give

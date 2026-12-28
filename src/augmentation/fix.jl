@@ -89,9 +89,13 @@ controlled by the corresponding `apply_*` flag in `recipe`.
    closed four-wire switch from the regulator to a bus with a grounded neutral,
    and its entry names the regulators. It does so where the conductor can carry
    no current whatever its impedance, and leaves the case unchanged where a
-   load, winding or line within the loop makes the division matter. It runs after passes 4 and 7 because those two
-   together create the pattern (a low-impedance four-wire line becomes a
-   switch, and its neutral ends become perfect grounds). An element left with
+   load, winding or line within the loop makes the division matter. That holds
+   for the switch states and earths in the case: to change them, edit the case
+   as it was before this pass and run `fix_case` again. A current or power
+   limit of a removed conductor is recorded in the entry. The pass runs after
+   passes 4 and 7 because those two together create the pattern (a
+   low-impedance four-wire line becomes a switch, and its neutral ends become
+   perfect grounds). An element left with
    no conductor is removed.
 9. **Capacitive shunts → capacitors** *(opt-in, default off)*.
 10. **Snap placeholder transformer leakage** *(opt-in, default off)*.
@@ -471,12 +475,27 @@ function _keep_conductors!(d::AbstractDict, keep::Vector{Int}, n::Int)
     return d
 end
 
+# The finite limits that conductors `gone` of an element lose, as
+# `field => vector`. An element's own vector overrides its linecode's.
+function _limits_of(obj, lc, gone)
+    limits = Pair{String,Vector}[]
+    for field in ("i_max", "s_max")
+        v = get(obj, field, nothing)
+        v === nothing && lc isa AbstractDict && (v = get(lc, field, nothing))
+        v isa AbstractVector || continue
+        any(k -> k <= length(v) && v[k] isa Real && isfinite(v[k]), gone) &&
+            push!(limits, field => deepcopy(v))
+    end
+    return limits
+end
+
 """
     _fix_earthed_ideal_conductors!(net′, entries)
 
 Remove every ideal conductor whose two ends are both earthed, or that only
 repeats a regulator bond (`_ac_redundant_ideal_conductors`). See pass 8 of [`fix_case`](@ref) for why the
-removal is exact. A line that takes its matrices from a linecode gets a reduced
+removal is exact. A limit of a removed conductor goes with it and is recorded in
+the entry. A line that takes its matrices from a linecode gets a reduced
 copy of that linecode, so other lines sharing the original are untouched.
 """
 function _fix_earthed_ideal_conductors!(net′, entries)
@@ -506,13 +525,27 @@ function _fix_earthed_ideal_conductors!(net′, entries)
             regulators = join(("'$r'" for r in bonds[(element, id, k)]), ", ", " and ")
             push!(notes, "ideal conductor $k ($(names(k))) repeats the built-in bond of " *
                 "regulator $regulators: the conductor can carry no current, and removal " *
-                "changes no other quantity")
+                "changes no other quantity for the present switch states and earths. To " *
+                "change them, edit the case as it was before this pass and run fix_case " *
+                "again; the pass does not put a conductor back")
         end
+        # A line with its own impedance still takes limits from a linecode it names.
+        inherited = element == "line" ?
+            get(linecodes, string(get(obj, "linecode", "")), nothing) : nothing
+        limits = _limits_of(obj, inherited, gone)
+        for (field, v) in limits, k in gone
+            k <= length(v) && v[k] isa Real && isfinite(v[k]) || continue
+            push!(notes, "limit $field = $(v[k]) $(field == "i_max" ? "A" : "VA") of " *
+                "conductor $k is dropped with it, and could not bind because the conductor " *
+                "carries no current" * (isempty(bonds[(element, id, k)]) ? "" :
+                "; a return current in the regulator's bond has no limit"))
+        end
+        before = Dict{String,Any}("terminal_map_from" => tmf, "terminal_map_to" => tmt, limits...)
         note = join(notes, "; ")
         if isempty(keep)
             delete!(collection, id)
             push!(entries, TransformEntry(Symbol(element), id, "(removed)",
-                Dict("terminal_map_from" => tmf, "terminal_map_to" => tmt), nothing,
+                before, nothing,
                 "E.INT.IDEAL_LOOP", :standard, note * "; no conductor remains"))
             continue
         end
@@ -541,13 +574,18 @@ function _fix_earthed_ideal_conductors!(net′, entries)
                 v isa AbstractVector && length(v) == n && (obj[field] = v[keep])
             end
         else
+            for field in ("i_max", "s_max")      # inherited, in the old conductor order
+                v = inherited isa AbstractDict ? get(inherited, field, nothing) : nothing
+                v isa AbstractVector && !haskey(obj, field) && (obj[field] = deepcopy(v))
+            end
             _keep_conductors!(obj, keep, n)
         end
         obj["terminal_map_from"] = tmf[keep]
         obj["terminal_map_to"]   = tmt[keep]
         push!(entries, TransformEntry(Symbol(element), id, "terminal_map_from/terminal_map_to",
-            Dict("terminal_map_from" => tmf, "terminal_map_to" => tmt),
-            Dict("terminal_map_from" => tmf[keep], "terminal_map_to" => tmt[keep]),
+            before,
+            Dict{String,Any}("terminal_map_from" => tmf[keep], "terminal_map_to" => tmt[keep],
+                (field => v[filter(<=(length(v)), keep)] for (field, v) in limits)...),
             "E.INT.IDEAL_LOOP", :standard, note))
     end
     return nothing

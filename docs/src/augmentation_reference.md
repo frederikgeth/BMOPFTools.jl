@@ -84,6 +84,36 @@ that terminal. It leaves the case unchanged, and still refused, where:
 
 `removable_by_fix_case` in the Finding says which case applies.
 
+**The repair holds for the switch states and earths in the case.** The removed
+conductor may be the only neutral path once another switch opens. To study other
+states, change them in the case as it was before the repair, then run `fix_case`
+on each state. Running it again on the repaired case is not enough, because the
+pass does not put a conductor back. Two things can go wrong when a repaired case
+is switched:
+
+- a neutral section loses its path to earth. [`analyze`](@ref) reports it as
+  `W.PROV.FLOATING_NEUTRAL`, or `E.PROV.FLOATING_NEUTRAL` if a load or generator
+  uses it, but the power flow and OPF build and can return a solved status;
+- a closed switch connects a load inside the former loop. The unrepaired case is
+  refused, because the split of the return current matters. The repaired case
+  solves with all of it in the conductor that was kept, and no Finding reports this.
+
+[`solve_multiperiod_opf`](@ref) does not run `analyze`. If switches change between
+periods, give it one network per period, and repair and analyze each of them.
+`fix_case` on a single network with a time series for `open_switch` sees only the
+static state. No [scenario edit](scenario_edits.md) changes a switch state.
+
+**Limits.** A finite `i_max` or `s_max` of a removed conductor goes with it. The
+entry's note states the value, and its old and new values hold the vectors before
+and after, including limits a line inherits from its linecode. The limit could not
+bind, since the conductor carries no current in this model. The return current then
+flows in the regulator's bond, which has no limit. If the neutral of the real switch
+or line carries that current and its rating matters, model the regulator with isolated windings
+(`single_phase`), as OpenDSS does.
+
+Which earth currents the repair gives is a convention, explained under
+[Ideal neutral paths](@ref ideal-neutral-paths).
+
 **Pass 9 — capacitive shunts.** The pass targets shunts with G ≈ 0, as flagged
 by `I.PROV.SHUNT_LIKELY_CAPACITOR`. The susceptance matrix `B` is
 fingerprinted by sign pattern, sparsity and row sums into `SINGLE_PHASE`,

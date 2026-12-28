@@ -324,6 +324,9 @@ const _LOOP_REPAIR = FixRecipe(apply_largest_component=false, apply_simplify_net
 const REG_BOND_REPAIR_ATOL_V = 1e-4
 const REG_BOND_REPAIR_ATOL_A = 1e-4
 
+# Half a unit in the last digit of the 172.935 A the deck gives.
+const REG_BOND_PRINTED_ATOL_A = 5e-4
+
 # `net` with the given conductors, `(element, id, conductor) => ohm`, as separate
 # one-wire lines of that resistance.
 function _bond_with_resistance(net, conductors)
@@ -509,6 +512,7 @@ end
     @test (bond.component_type, bond.component_id) == (:transformer, "R1")
     @test bond.detail["conductor"] == 2 && bond.detail["between_references"]
     @test !bond.detail["removable_by_fix_case"]
+    @test bond.detail["remedy"] == "keep_one_voltage_reference_or_supply_impedance"
     @test !_bond_builds(held)
 
     # An ideal regulator bypassed on its phase only: the bond supplies the neutral.
@@ -662,13 +666,110 @@ end
     @test isempty(left.detail["regulator_bonds"]) && !left.detail["removable_by_fix_case"]
 end
 
+@testset "Regulator bond: the repair records the limits it drops" begin
+    limit_case(kind) = _bond_loop_case([("reg", "mid", kind)])
+    switch = limit_case(:closed)
+    switch["switch"]["k1"]["i_max"] = [400.0, 1.0]
+    switch["switch"]["k1"]["s_max"] = [2e6, 500.0]
+    own = limit_case(0.0)
+    own["line"]["k1"]["i_max"] = [400.0, 1.0]
+    # From a linecode, whose matrices the line uses, and beside its own matrices.
+    coded = limit_case(0.0)
+    foreach(k -> delete!(coded["line"]["k1"], k),
+            filter(k -> occursin("_series_", k), collect(keys(coded["line"]["k1"]))))
+    coded["linecode"] = Dict{String,Any}("lc" =>
+        merge(_bond_z(2, 0.0, 0.0), Dict{String,Any}("i_max" => [400.0, 1.0])))
+    merge!(coded["line"]["k1"], Dict{String,Any}("linecode" => "lc", "length" => 1.0))
+    beside = limit_case(0.0)
+    beside["linecode"] = deepcopy(coded["linecode"])
+    beside["line"]["k1"]["linecode"] = "lc"
+    for (net, element) in ((switch, "switch"), (own, "line"), (coded, "line"), (beside, "line"))
+        repaired, manifest = fix_case(net; recipe=_LOOP_REPAIR)
+        entry = only(manifest.entries)
+        @test occursin("limit i_max = 1.0 A of conductor 2 is dropped", entry.note)
+        @test entry.old_value["i_max"] == [400.0, 1.0]
+        @test entry.new_value["i_max"] == [400.0]
+        kept = repaired[element]["k1"]
+        limits = haskey(kept, "i_max") ? kept : repaired["linecode"][kept["linecode"]]
+        @test limits["i_max"] == [400.0]
+        @test haskey(entry.old_value, "s_max") == (element == "switch")
+        # The phase limit still holds, and the 1 A limit no longer stops the case.
+        @test solve_opf(repaired; optimizer=Ipopt.Optimizer)["termination_status"] in SOLVED_STATUSES
+    end
+    # The first conductor goes: the inherited limits follow the ones that stay.
+    turned = deepcopy(beside)
+    for side in ("terminal_map_from", "terminal_map_to")
+        turned["line"]["k1"][side] = ["n", "1"]
+    end
+    turned["linecode"]["lc"]["i_max"] = [1.0, 400.0]
+    @test first(fix_case(turned; recipe=_LOOP_REPAIR))["line"]["k1"]["i_max"] == [400.0]
+    # Two earthed ends: the same record. No finite limit: none.
+    earthed = limit_case(:closed)
+    push!(earthed["bus"]["reg"]["perfectly_grounded_terminals"], "n")
+    earthed["switch"]["k1"]["i_max"] = [400.0, 1.0]
+    entry = only(last(fix_case(earthed; recipe=_LOOP_REPAIR)).entries)
+    @test occursin("limit i_max = 1.0 A of conductor 2", entry.note)
+    @test !occursin("switch states", entry.note)
+    unlimited = limit_case(:closed)
+    unlimited["switch"]["k1"]["i_max"] = [400.0, Inf]
+    entry = only(last(fix_case(unlimited; recipe=_LOOP_REPAIR)).entries)
+    @test !haskey(entry.old_value, "i_max") && !occursin("limit", entry.note)
+end
+
+@testset "Regulator bond: the repair holds for the switch states of the case" begin
+    base = _bond_loop_case([("reg", "x", :closed), ("x", "mid", :closed), ("reg", "mid", 0.2)])
+    function opened(net)
+        net = deepcopy(net)
+        net["switch"]["k1"]["open_switch"] = true
+        return net
+    end
+    floating(net) = [f for f in analyze(net).findings if f.code == "W.PROV.FLOATING_NEUTRAL"]
+    repaired, manifest = fix_case(base; recipe=_LOOP_REPAIR)
+    @test only(manifest.entries).component_id == "k2"
+    @test occursin("present switch states", only(manifest.entries).note)
+    @test isempty(floating(repaired))
+    # Opening the other switch leaves x.n on nothing. Analysis reports it, and a
+    # second repair does not put the pole back.
+    late = opened(repaired)
+    again, second = fix_case(late; recipe=_LOOP_REPAIR)
+    @test isempty(second.entries) && again == late
+    @test only(floating(late)).detail["buses"] == ["x"]
+    unloaded(net) = delete!(deepcopy(net), "load")
+    @test _dependent_equalities(unloaded(late); per_unit=true) == 2      # x.n, both parts
+    # Switched first and repaired afterwards, there is nothing to remove.
+    early, none = fix_case(opened(base); recipe=_LOOP_REPAIR)
+    @test isempty(none.entries) && isempty(floating(early))
+    @test _dependent_equalities(unloaded(early); per_unit=true) == 0
+    # The multiperiod OPF builds the periods it is given.
+    r = solve_multiperiod_opf([repaired, early]; duration_hours=1.0, optimizer=Ipopt.Optimizer)
+    @test r["termination_status"] in SOLVED_STATUSES
+end
+
+@testset "Regulator bond: the documented remedy values" begin
+    documented = explain_finding("E.INT.IDEAL_LOOP")["meaning"]
+    remedies(net) = Set(f.detail["remedy"] for f in _ideal_loop_findings(net))
+    earthed = _bond_loop_case([("reg", "mid", :closed)]; earthed=["reg", "mid"])
+    @test remedies(earthed) == Set(["remove_earthed_ideal_conductor"])
+    double = _bond_loop_case([("reg", "mid", :closed), ("reg", "mid", :closed)])
+    @test remedies(double) == Set(["remove_conductor_that_repeats_regulator_bond",
+                                   "remove_redundant_ideal_conductor_or_supply_impedance"])
+    # The other two are asserted with the ideal unit and the two sources above.
+    for remedy in (remedies(earthed)..., remedies(double)...,
+                   "supply_transformer_leakage_impedance",
+                   "keep_one_voltage_reference_or_supply_impedance")
+        @test occursin("`$remedy`", documented)
+    end
+end
+
 @testset "Regulator bond: merging the buses resolves a loop through a switch" begin
     looped = _bond_loop_case([("reg", "mid", :closed)])
     V_ref, _ = _bond_quantities(_bond_with_resistance(looped, [("switch", "k1", 2) => 1e-6]))
     for simplify in (collapse_closed_switches, simplify_network)
         merged = _quiet(() -> simplify(looped))
         @test isempty(merged["switch"]) && isempty(_ideal_loop_findings(merged))
-        V, _ = _bond_quantities(merged)
+        V, I = _bond_quantities(merged)
+        # Merged, the bond joins two earths and the return closes at one bus.
+        @test all(abs(I[(b, "n")]) < REG_BOND_REPAIR_ATOL_A for b in ("src", "reg"))
         @test Set(keys(V)) == setdiff(keys(V_ref), [("mid", "1"), ("mid", "n")])
         @test _largest_difference(V, V_ref) < REG_BOND_REPAIR_ATOL_V
         unloaded = delete!(deepcopy(merged), "load")
@@ -711,6 +812,8 @@ end
         V_ods = _ods_volts_loadmult(deck, mult)
         OpenDSSDirect.Circuit.SetActiveElement("Transformer.reg")
         I = ComplexF64.(OpenDSSDirect.CktElement.Currents())
+        OpenDSSDirect.Circuit.SetActiveElement("Line.sw")
+        I_sw = ComplexF64.(OpenDSSDirect.CktElement.Currents())
         for (label, net) in (("one pole", one_pole), ("resistive", resistive))
             net = deepcopy(net)
             net["load"]["l1"]["p_nom"] .*= mult
@@ -733,6 +836,14 @@ end
                 iszero(mult) && continue
                 @test current("fr") ≈ I[1] rtol=REG_BOND_CURRENT_RTOL
                 @test current("to") ≈ I[3] rtol=REG_BOND_CURRENT_RTOL
+                # Without the pole the return passes through both earths and the bond.
+                # The deck's isolated winding returns it through the switch instead.
+                label == "one pole" || continue
+                @test abs(I_sw[2]) ≈ 172.935 atol=REG_BOND_PRINTED_ATOL_A
+                for b in ("src", "mid")
+                    g = r["ground"][b]["n"]
+                    @test hypot(g["cg_r"], g["cg_i"]) ≈ abs(I_sw[2]) rtol=REG_BOND_CURRENT_RTOL
+                end
             end
         end
     end
