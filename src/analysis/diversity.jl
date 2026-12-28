@@ -11,6 +11,7 @@ function diversity_analysis(net::Dict{String,Any},
                              config::AbstractDict=_DEFAULT_CONFIG)::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
     _analysis_memo_active() || return _with_analysis_memo(() -> diversity_analysis(net, findings; config=config))
+    net = _null_to_no_limit(net)
     result = Dict{String,Any}()
     cfg = _config_check_numbers(_config_section(config, "diversity"), "diversity";
         counts=("min_components",),

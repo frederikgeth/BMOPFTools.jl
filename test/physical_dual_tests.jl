@@ -446,6 +446,37 @@ end
                        dual.value; rtol = PDUAL_RTOL_MODE)
     end
 
+    @testset "a binding limit beside entries that mean no limit" begin
+        # Three uncoupled phases: phase 1 is the case above, 2 and 3 carry a load only.
+        # So phase 1 has the dual and the price of the single-phase case. Its generator
+        # is between its limits, which makes the price its cost, 0.05.
+        single = _pdual_voltage_cap_net()
+        net = deepcopy(single)
+        for b in values(net["bus"]); b["terminal_names"] = ["1", "2", "3", "n"]; end
+        merge!(net["bus"]["b1"], Dict{String,Any}("v_min" => [-Inf, 200.0, -Inf], "v_max" => [245.0, Inf, Inf]))
+        merge!(net["voltage_source"]["vs"], Dict{String,Any}("terminal_map" => ["1", "2", "3"],
+            "v_magnitude" => fill(240.0, 3), "v_angle" => [0.0, -2π / 3, 2π / 3], "cost" => fill(0.30, 3)))
+        net["linecode"]["lc"] = Dict{String,Any}("R_series_$(i)_$(j)" => i == j ? 0.2 : 0.0 for i in 1:3 for j in 1:3)
+        merge!(net["line"]["l1"], Dict{String,Any}("terminal_map_from" => ["1", "2", "3"], "terminal_map_to" => ["1", "2", "3"]))
+        for t in ("2", "3")
+            net["load"]["ld$t"] = merge(deepcopy(net["load"]["ld"]), Dict{String,Any}("terminal_map" => [t, "n"]))
+        end
+        want = _pdual_solve(single)
+        cap(ctx) = opf_physical_dual(ctx, _pdual_key(ctx, :bus_voltage_upper, ("b1", 1))).value
+        for per_unit in (true, false)
+            ctx = _pdual_solve(net; per_unit)
+            rows = sort([(string(k.family), k.index) for k in opf_object_keys(ctx; kind = :constraint)
+                         if startswith(string(k.family), "bus_v")])
+            @test rows == [("bus_voltage_lower", ("b1", 2)), ("bus_voltage_upper", ("b1", 1))]
+            @test isapprox(cap(ctx), cap(want); rtol = PDUAL_RTOL_MODE)
+            report = opf_marginal_prices(ctx)
+            @test report.status == :assessed
+            price(id) = only(p for p in report.port_prices if p.component_id == id).active_price
+            @test isapprox(price("ld"), 0.05; rtol = PDUAL_RTOL_DIFFERENCE)
+            @test price("ld2") > 0.30       # imported, with losses
+        end
+    end
+
     @testset "limit sensitivities per hour when a period is not one hour long" begin
         # Both feeders export a real current I = (v - 240)/0.2 over 0.2 Ω at
         # unity power factor, so the period's cost rate (currency/h) is

@@ -39,10 +39,20 @@ const _VBF_OUTSIDE_LIMITS = Dict(
 
 const _VBF_MARGIN = 2
 # Decks with conductors that nothing ties to the voltage reference, so that their
-# voltages can shift freely (`E.INT.NO_VOLTAGE_REFERENCE`, which the test checks). They
-# solve with all nine settings as they are. With limits, also very wide ones or those
-# written before issue #960, Ipopt stops with an error at some of the settings, and at
-# which ones depends on the platform. One success is enough for them.
+# voltages can shift freely (`E.INT.NO_VOLTAGE_REFERENCE`, which the test checks). One
+# success is enough for them. Solves out of the nine settings, per unit / SI units, on
+# one Apple M-series machine; other machines give counts that differ by one or two:
+#
+#                                 synthetic_ts    single_phase
+#   as it is                      9 / 9           9 / 9
+#   bounds before issue #960      6 / 4           8 / 6
+#   bounds now                    6 / 4           8 / 6
+#
+# `solve_opf` with its default solver solves `synthetic_ts` as it is, and stops with
+# OTHER_ERROR on the augmented deck in both units. With the bounds before issue #960 it
+# solved in per unit and stopped in SI units. The unreferenced conductors have "no
+# limit" already, and leaving out any one family, or the limits of any one bus, does not
+# bring the default solve back: `v_min` or `v_max` alone on the fed conductor stops it.
 const _VBF_FRAGILE = ("line_geometry/synthetic_ts.dss", "transformer_interoperability/single_phase.dss")
 
 # The cases of issue #960, and those with the same cause: they must be among the
@@ -154,8 +164,8 @@ end
         Dict("2" => "no_supply", "3" => "no_supply")
     solves(per_unit) = count(o -> quiet(() -> solve_opf(prepared; optimizer=o, per_unit))["termination_status"] in SOLVED_STATUSES, optimizers)
     @test solves(true) >= length(optimizers) - _VBF_MARGIN
-    # In SI units a lower limit on the fed conductor alone, however wide, already makes
-    # the restoration phase fail with three of the settings.
+    # In SI units three of the settings fail when a phase has a limit on both sides, even
+    # from 1 V to 10 kV. With `v_min`, `v_max`, `vpn_min` or `vpn_max` alone all nine solve.
     @test solves(false) >= 1
 
     # A 480 V delta with an earthed corner: 480 V, 0 V and 480 V to earth, whatever the
@@ -180,4 +190,90 @@ end
             @test all(t -> isapprox(result["bus"]["l"][t]["vm"], 480.0; rtol=ORACLE_PF_RTOL), live)
         end
     end
+end
+
+@testset "a neutral that only the circuit shows keeps the case solvable" begin
+    quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
+    solves(net, per_unit) = quiet(() -> solve_opf(net; per_unit))["termination_status"] in SOLVED_STATUSES
+    # Neutral `4` is earthed at the source, and through 25 Ω at the service.
+    names = ["1", "2", "3", "4"]
+    dict(p...) = Dict{String,Any}(p...)
+    pole = dict("bus" => dict("s" => dict("terminal_names" => names, "perfectly_grounded_terminals" => ["4"]),
+            "p" => dict("terminal_names" => names), "l" => dict("terminal_names" => ["1", "4"])),
+        "voltage_source" => dict("vs" => dict("bus" => "s", "terminal_map" => names[1:3], "v_magnitude" => fill(6350.0, 3),
+            "v_angle" => [0.0, -2π / 3, 2π / 3])),
+        "linecode" => dict("lc" => dict(("R_series_$(i)_$(i)" => 1e-3 for i in 1:4)..., ("X_series_$(i)_$(i)" => 1e-3 for i in 1:4)...)),
+        "line" => dict("x" => dict("bus_from" => "s", "bus_to" => "p", "length" => 100.0, "linecode" => "lc",
+            "terminal_map_from" => names, "terminal_map_to" => names)),
+        "transformer" => dict("single_phase" => dict("t" => dict("bus_from" => "p", "bus_to" => "l", "terminal_map_from" => ["1", "4"],
+            "terminal_map_to" => ["1", "4"], "v_nom_from" => 6350.0, "v_nom_to" => 230.0, "s_rating" => 25e3, "r_series" => 0.05, "x_series" => 0.1))),
+        "shunt" => dict("e" => dict("bus" => "l", "terminal_map" => ["4"], "G_1_1" => 0.04, "B_1_1" => 0.0)),
+        "load" => dict("d" => dict("bus" => "l", "terminal_map" => ["1", "4"], "configuration" => "SINGLE_PHASE",
+            "p_nom" => [2000.0], "q_nom" => [0.0])))
+    high_leg = parse_bmopf(joinpath(@__DIR__, "data", "profiler_systems", "na_high_leg_open_delta.json"))
+    relabeled = map((names, ["r", "s", "t", "m"], ["a", "b", "c", "x"])) do to
+        net = _vbn_relabel(high_leg, Dict(zip(["a", "b", "c", "n"], to)))
+        delete!(net, "terminal_conventions"); net
+    end
+    # A 480 V delta whose earthed corner is called `n`.
+    corner = dict("bus" => dict("s" => dict("terminal_names" => ["a", "b", "c", "n"], "perfectly_grounded_terminals" => ["n"]),
+            "l" => dict("terminal_names" => ["a", "b", "n"], "perfectly_grounded_terminals" => ["n"])),
+        "voltage_source" => dict("vs" => dict("bus" => "s", "terminal_map" => ["a", "b", "c"],
+            "v_magnitude" => fill(11000 / sqrt(3), 3), "v_angle" => [0.0, -2π / 3, 2π / 3])),
+        "transformer" => dict("wye_delta" => dict("t" => dict("bus_from" => "s", "bus_to" => "l",
+            "terminal_map_from" => ["a", "b", "c", "n"], "terminal_map_to" => ["a", "b", "n"],
+            "v_nom_from" => 11000.0, "v_nom_to" => 480.0, "s_rating" => 25e3, "r_series" => 0.1, "x_series" => 0.5))))
+    for net in (pole, relabeled..., corner), per_unit in (true, false)
+        @test solves(net, per_unit)
+        @test solves(first(augment_case(net)), per_unit)
+    end
+end
+
+@testset "a voltage limit entry of `nothing` reads as no limit everywhere" begin
+    quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
+    fields = ("v_min", "v_max", "vpn_min", "vpn_max", "vpp_min", "vpp_max")
+    base = first(augment_case(parse_bmopf(joinpath(@__DIR__, "data", "profiler_systems", "na_high_leg_open_delta.json"))))
+    # The last entry of every limit array of every bus, or all of them, unlimited.
+    function variant(null; all_entries=false)
+        net = deepcopy(base)
+        for bus in values(net["bus"]), f in fields
+            haskey(bus, f) || continue
+            v = bus[f]
+            none = null ? nothing : endswith(f, "min") ? -Inf : Inf
+            bus[f] = Any[all_entries || k == lastindex(v) ? none : x for (k, x) in enumerate(v)]
+        end
+        net
+    end
+    @test count(bus -> haskey(bus, "vpn_min"), values(base["bus"])) > 0
+    result = quiet(() -> solve_opf(variant(false)))
+    codes(found) = sort([(f.code, string(f.component_type), string(f.component_id)) for f in found])
+    # The outcome of a reader, without its infinities, which the two inputs spell differently.
+    plain(x::AbstractDict) = Dict(string(k) => plain(v) for (k, v) in x)
+    plain(x::Union{AbstractVector,Tuple}) = Any[plain(v) for v in x]
+    plain(x) = x === nothing || x isa Real && isinf(x) ? "none" : x
+    check(f) = net -> (found = BMOPFTools.Finding[]; r = f(net, found); (plain(r), codes(found)))
+    readers = Any[check(f) for f in (infeasibility_preflight, domain_rules_check, integrity_check, provenance_analysis,
+        diversity_analysis, schema_check, completeness_check, spec_conformance_check, load_model_analysis,
+        voltage_level_analysis, benchmark_readiness_check, (n, found) -> solution_check(n, result, found))]
+    append!(readers, Any[net -> codes(analyze(net).findings), net -> codes(profile_solution(net, result).findings),
+        net -> plain(first(augment_case(net))["bus"]), net -> plain(first(fix_case(net))["bus"]),
+        net -> plain(kron_reduce_neutrals(net)["bus"]), net -> plain(simplify_network(net)["bus"]),
+        net -> plain(merge_series_lines(net)["bus"]), net -> plain(collapse_closed_switches(net)["bus"]),
+        net -> plain(remove_dangling_lines(net)["bus"]), net -> plain(remove_open_switches(net)["bus"]),
+        net -> isequal(bus_voltage_table(net, result).v_max, bus_voltage_table(variant(false), result).v_max),
+        net -> plain(check_operability(net, result)), net -> to_dss(net; allow_unverified_ratings=true),
+        net -> BMOPFTools.case_sha256(net), net -> (io = IOBuffer(); write_bmopf(net, io); plain(parse_bmopf(String(take!(io)); from_string=true)["bus"])),
+        net -> length(opf_object_keys(build_opf_model(net; add_objective=false); kind=:constraint)),
+        net -> solve_opf(net)["termination_status"], net -> solve_pf(net)["termination_status"],
+        net -> solve_feasibility_opf(net)["termination_status"]])
+    for (i, read) in enumerate(readers)
+        @testset "reader $i" begin
+            @test isequal(quiet(() -> read(variant(true))), quiet(() -> read(variant(false))))
+        end
+    end
+    # `to_pmd` has one limit per bus: none when no entry limits anything, and a refusal
+    # when the entries differ.
+    pmd = to_pmd(variant(true; all_entries=true))
+    @test !any(bus -> haskey(bus, "vm_lb") || haskey(bus, "vm_ub"), values(pmd["bus"]))
+    @test_throws "per-phase differences" to_pmd(variant(true))
 end

@@ -39,6 +39,7 @@ function integrity_check(net::Dict{String,Any},
                           config::AbstractDict=_DEFAULT_CONFIG)::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
     _analysis_memo_active() || return _with_analysis_memo(() -> integrity_check(net, findings; config=config))
+    net = _null_to_no_limit(net)
     icfg = _config_check_numbers(_config_section(config, "integrity"), "integrity";
         counts=("low_impedance_min_lines",), nonnegative=("low_impedance_rel_median",))
     result = Dict{String,Any}()

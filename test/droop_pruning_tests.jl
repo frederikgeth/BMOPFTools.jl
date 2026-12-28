@@ -103,6 +103,18 @@ const DP_SOLVER = ("tol" => 1e-9, "constr_viol_tol" => 1e-9,
         # No voltage limits: no window, nothing is pruned.
         c = dp_compilation(dp_feeder(limits=false); droop_pruning=true)["droop_compilation"]
         @test c["laws"] == 0
+        # An entry can mean "no limit". Without an upper one there is no window (pv1),
+        # and without a lower one the window starts at 0 V, so 207 V stays (pv2).
+        for none in (nothing, Inf)
+            net = dp_feeder()
+            net["bus"]["b1"]["vpn_max"] = [none]
+            net["bus"]["b2"]["vpn_min"] = [none === nothing ? nothing : -Inf]
+            c = dp_compilation(net; droop_pruning=true)["droop_compilation"]
+            @test c == Dict("laws" => 6, "knots_kept" => (3 + 1) + 2 * (2 + 1),
+                            "knots_pruned" => (1 + 1) + 2 * (2 + 1), "laws_as_linear_rows" => 3)
+            pruned = solve_opf(net; droop_encoding=:cubic_spline, droop_pruning=true, solver_options=DP_SOLVER)
+            @test pruned["termination_status"] in SOLVED_STATUSES
+        end
     end
 
     @testset "complementarity pairs: 5 per coil become 2" begin

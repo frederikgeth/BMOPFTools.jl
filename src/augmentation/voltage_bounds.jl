@@ -252,13 +252,12 @@ _bound_values(field, nominals, pu)::Vector{Float64} =
 # when `reasons` is empty and some entry is a voltage. `_unfed` gives the terminals
 # that nothing feeds.
 function _bus_conductor_nominals(cn::_ConductorNominals, bid, phases, level)
-    ctx = cn.cv.context
     volts, reasons = Union{Nothing,Float64}[], Dict{String,String}()
     for t in phases
         if !_carries_supply(cn, bid, t)
             push!(volts, nothing); continue
         end
-        v, reason = level === nothing ? (nothing, "undecided_level") : _conductor_nominal(cn, bid, t, level)
+        v, reason = level === nothing ? (nothing, "undecided_level") : _conductor_nominal(cn, bid, cn.label(bid, t), level)
         push!(volts, v)
         reason === nothing || (reasons[t] = reason)
     end
@@ -273,7 +272,7 @@ function _bus_pair_nominals(cn::_ConductorNominals, bid, phases, level)
         if !(_carries_supply(cn, bid, t) && _carries_supply(cn, bid, u))
             push!(volts, nothing); continue
         end
-        v, reason = _pair_nominal(cn, bid, t, u, level)
+        v, reason = _pair_nominal(cn, bid, cn.label(bid, t), cn.label(bid, u), level)
         push!(volts, v)
         reason === nothing || (reasons["$t-$u"] = reason)
     end
@@ -283,8 +282,14 @@ end
 # Why a phase terminal has no supply voltage, for each one that has none.
 function _unfed(cn::_ConductorNominals, bid, phases)
     ctx = cn.cv.context
-    Dict{String,String}(t => ctx.conductor(bid, t) in cn.unproven ? "inferred_roles" : "no_supply"
-        for t in phases if !ctx.is_return(bid, t) && !_carries_supply(cn, bid, t))
+    out = Dict{String,String}()
+    for t in phases
+        label = cn.label(bid, t)
+        (ctx.is_return(bid, label) || _carries_supply(cn, bid, t)) && continue
+        c = ctx.conductor(bid, label)
+        out[t] = c in cn.unproven ? "inferred_roles" : c in cn.supplied ? cn.undecided[c] : "no_supply"
+    end
+    out
 end
 
 # The same for the pairs of terminals with such a terminal in them.
@@ -301,8 +306,12 @@ function _unbalance_reasons(names, pairs, unknown, unfed)
     isempty(reasons) ? Dict{String,String}(name => "unequal_pairs" for name in names) : reasons
 end
 
-_carries_supply(cn::_ConductorNominals, bid, t) = !cn.cv.context.is_return(bid, t) &&
-    cn.cv.context.conductor(bid, t) in cn.supplied
+# Whether a terminal is a phase that a source or winding feeds.
+function _carries_supply(cn::_ConductorNominals, bid, t)
+    label = cn.label(bid, t)
+    c = cn.cv.context.conductor(bid, label)
+    !cn.cv.context.is_return(bid, label) && c in cn.supplied && !haskey(cn.undecided, c)
+end
 
 function _apply_voltage_bounds!(net′::Dict{String,Any},
                                  entries::Vector{TransformEntry},
@@ -355,6 +364,8 @@ function _apply_voltage_bounds!(net′::Dict{String,Any},
         isempty(unknown) && n_phase >= 1 && all(isnothing, volts) &&
             (unknown = isempty(unfed) ? Dict(t => "return_conductor" for t in phases) : unfed)
         decided = isempty(unknown) && n_phase >= 1
+        # A conductor without a role is often why the level of the others is open.
+        decided || merge!(unknown, filter(((_, why),) -> why in ("inferred_roles", "conflicting_roles"), unfed))
 
         # ── v_min / v_max (solver regularization) ────────────────────────────
         # Per-phase arrays, one entry per phase conductor (phase-to-ground).
@@ -379,7 +390,10 @@ function _apply_voltage_bounds!(net′::Dict{String,Any},
         # ── vpn_min / vpn_max (four-wire only) ───────────────────────────────
         # Per-phase arrays, one entry per phase conductor (length = n_phase).
         if r.apply_vpn_bounds && is_four_wire && wanted(bus, "vpn")
-            if !(cn.cv.context.conductor(bid, nt) in cn.neutral)
+            neutral = cn.cv.context.conductor(bid, cn.label(bid, nt))
+            if !cn.cv.context.is_return(bid, cn.label(bid, nt))
+                unknown = Dict(string(nt) => get(cn.undecided, neutral, "neutral_is_phase"))
+            elseif !(neutral in cn.neutral)
                 unknown = Dict(string(nt) => "isolated_neutral")
             end
             isempty(unknown) && unlimited!(bid, "vpn", unfed)

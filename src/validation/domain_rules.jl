@@ -27,6 +27,7 @@ function domain_rules_check(net::Dict{String,Any},
                              thresholds::Dict=_domain_thresholds())::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
     _analysis_memo_active() || return _with_analysis_memo(() -> domain_rules_check(net, findings; thresholds=thresholds))
+    net = _null_to_no_limit(net)
     result = Dict{String,Any}()
     n_checks = Ref(0)
 

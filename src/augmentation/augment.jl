@@ -110,11 +110,11 @@ function augment_case(net::Dict{String,Any};
     pass_findings = Finding[]
     nominals = _ConductorNominals(net′, bus_voltage_map)
     _apply_voltage_snap!(net′, entries, _voltage_snap_cfg(config),
-                         filter(p -> !(first(p) in nominals.unsettled), bus_voltage_map);
+                         filter(p -> !(first(p) in nominals.unsettled), nominals.cv.levels);
                          findings = pass_findings)
 
     # ── Pass 1: voltage bounds ────────────────────────────────────────────────
-    _apply_voltage_bounds!(net′, entries, recipe, bus_voltage_map, nominals; findings = pass_findings)
+    _apply_voltage_bounds!(net′, entries, recipe, nominals.cv.levels, nominals; findings = pass_findings)
 
     # ── Pass 1b: intra-bus angle-difference bounds (opt-in) ──────────────────
     recipe.apply_va_diff_bounds && _apply_angle_diff_bounds!(net′, entries, recipe, nominals)

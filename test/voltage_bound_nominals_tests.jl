@@ -4,6 +4,19 @@
 # builders this file uses. The default recipe allows 0.90 to 1.10 at low voltage
 # for `vpn` and `vpp`, and 0.85 to 1.15 for `v`. No solver.
 
+# The role that the circuit gives a terminal.
+function _vbn_role(net, bus, t)
+    conductor, _ = BMOPFTools._copper_conductors(net, (_, _) -> false)
+    BMOPFTools._conductor_roles(net, BMOPFTools._index_roles(net), conductor)[conductor(bus, t)]
+end
+# `net` with its terminals renamed.
+function _vbn_relabel(net, names)
+    walk(x) = x
+    walk(x::AbstractVector) = Any[walk(v) for v in x]
+    walk(x::AbstractDict) = _WV_D(k => k == "terminal_names" || k == "perfectly_grounded_terminals" || startswith(k, "terminal_map") ?
+        Any[get(names, t, t) for t in v] : walk(v) for (k, v) in x if k != "neutral_terminal")
+    walk(net)
+end
 const _VBN_CODE = "W.PROV.VOLTAGE_BOUND_UNDETERMINED"
 _vbn_same(a, b) = isapprox(a, b; rtol=RTOL_IDENTITY)
 
@@ -233,7 +246,7 @@ end
         numbered(net) = (delete!(net, "terminal_conventions"); net)
         # A 7200/240 V unit on a 7199.56 V source, from `1` to the earthed `4`.
         r = _vbn(parse_bmopf(joinpath(@__DIR__, "data", "powerio_v08_bmopf.json")), "secbus")
-        @test _vbn_same(r.nominal["v"][1], 7199.557856794634 * 240 / 7200) && isempty(r.reasons)
+        @test _vbn_same(r.nominal["v"][1], 240) && isempty(r.reasons)
         # Four-wire 400 V service: 230.9 V to `4`, 400 V between 1, 2 and 3, and no
         # nominal voltage from a phase to `4` in `vpp`.
         nums = ("1", "2", "3", "4")
@@ -291,11 +304,9 @@ end
         for (second, primaries, is_return) in ((star, to_neutral, true), (delta, to_neutral, false),
                 (star, across, true), (delta, across, false),
                 (delta, (("a", "n"), ("a", "n")), true))         # 120/240 V split phase
-            @test ("4" in BMOPFTools._shown_returns(two(second, primaries))) == is_return
+            @test _vbn_role(two(second, primaries), "l", "4") === (is_return ? :return : :phase)
         end
-        # The bus levels count `4` as a phase, so the level needs a declaration.
-        net = two(star, to_neutral); net["bus"]["l"]["v_declared"] = 240.0
-        r = _vbn(net)
+        r = _vbn(two(star, to_neutral))
         @test _vbn_same(r.bus["v_min"][1:2], fill(0.85 * 240, 2)) && _vbn_same(r.bus["vpp_max"][1], 1.1 * sqrt(3) * 240)
         @test !haskey(_vbn(two(delta, to_neutral)).bus, "v_max")
         # A delta load ends at three phases. A source that holds one of three equal
@@ -303,10 +314,79 @@ end
         net = two(star, to_neutral)
         net["load"] = _WV_D("motor" => _WV_D("bus" => "l", "terminal_map" => ["1", "2", "4"], "configuration" => "DELTA",
             "p_nom" => zeros(3), "q_nom" => zeros(3)))
-        @test isempty(BMOPFTools._shown_returns(net))
+        @test _vbn_role(net, "l", "4") === :phase
         source(angle) = _WV_D("bus" => _WV_D("s" => _wv_bus("1", "2", "4")), "voltage_source" => _WV_D("v" => _WV_D(
             "bus" => "s", "terminal_map" => ["1", "2", "4"], "v_magnitude" => [480.0, 480.0, 0.0], "v_angle" => [0.0, angle, 0.0])))
-        @test isempty(BMOPFTools._shown_returns(source(-π / 3))) && BMOPFTools._shown_returns(source(-2π / 3)) == Set(["4"])
+        @test _vbn_role(source(-π / 3), "s", "4") === :phase && _vbn_role(source(-2π / 3), "s", "4") === :return
+    end
+
+    @testset "the role of a conductor comes from the circuit, not from its label" begin
+        undeclared(net) = (delete!(net, "terminal_conventions"); net)
+        nums = ("1", "2", "3", "4")
+        limits(net, bus) = first(augment_case(net))["bus"][bus]     # `_vbn` is for low voltage only
+        # Four-wire supply; `4` is earthed at the source only, and through 25 Ω on the
+        # low-voltage side. 6350 V and 230 V are the ratings.
+        function pole(; declared=false, shunt=true, labels=nums, lv=("1", "4"))
+            net = _wv_two("single_phase", (labels[1], labels[4]), 6350, lv, 230; v_source=6350, source_terminals=labels[1:3],
+                extra=_WV_D("s" => _wv_bus(labels...; perfectly_grounded_terminals=[labels[4]]),
+                            "p" => _wv_bus(labels...), "l" => _wv_bus(lv...)))
+            net["transformer"]["single_phase"]["t"]["bus_from"] = "p"
+            net["line"] = _WV_D("x" => _WV_D("bus_from" => "s", "bus_to" => "p", "length" => 1.0,
+                "terminal_map_from" => collect(labels), "terminal_map_to" => collect(labels)))
+            shunt && (net["shunt"] = _WV_D("e" => _WV_D("bus" => "l", "terminal_map" => [lv[2]], "G_1_1" => 0.04, "B_1_1" => 0.0)))
+            declared ? (net["terminal_conventions"] = _WV_D("phase" => collect(labels[1:3]), "neutral" => [labels[4]])) : undeclared(net)
+            net
+        end
+        for (labels, lv) in ((nums, ("1", "4")), (("r", "s", "t", "m"), ("r", "m")), (("a", "b", "c", "x"), ("a", "x")))
+            want = limits(pole(; declared=true, labels, lv), "p")
+            got = limits(pole(; labels, lv), "p")
+            @test all(_vbn_same.(got["v_min"], [fill(0.85 * 6350, 3); -Inf])) && all(_vbn_same.(got["v_max"], [fill(1.15 * 6350, 3); Inf]))
+            @test _vbn_same(want["v_min"], fill(0.85 * 6350, 3))
+            r = _vbn(pole(; labels, lv), "l")
+            @test all(_vbn_same.(r.bus["v_max"], [1.15 * 230, Inf])) && isempty(r.reasons)
+        end
+        # Nothing shows which end of the 230 V winding is the return: no bound.
+        r = _vbn(pole(shunt=false), "l")
+        @test !haskey(r.bus, "v_max") && r.reasons["v"] == Dict("1" => "undecided_level", "4" => "inferred_roles")
+        # A capacitor to earth on the phase does not make it the return.
+        net = pole(shunt=false, lv=("1", "n"))
+        net["shunt"] = _WV_D("c" => _WV_D("bus" => "l", "terminal_map" => ["1"], "G_1_1" => 0.0, "B_1_1" => 0.01))
+        @test _vbn_role(net, "l", "1") === :phase && _vbn_role(net, "l", "n") === :return
+        # An earthed phase beside a return that is not: the labels are not believed.
+        net["shunt"]["c"]["G_1_1"] = 0.04; net["shunt"]["c"]["B_1_1"] = 0.0
+        r = _vbn(net, "l")
+        @test r.reasons["v"] == Dict("1" => "conflicting_roles") && !haskey(r.bus, "v_max")
+
+        # The high-leg service of the fixture under other names: the same limits, and
+        # none for the neutral.
+        file = joinpath(@__DIR__, "data", "profiler_systems", "na_high_leg_open_delta.json")
+        want = _vbn(parse_bmopf(file), "svc").bus
+        for names in (nums, ("r", "s", "t", "m"), ("a", "b", "c", "x"))
+            net = undeclared(_vbn_relabel(parse_bmopf(file), Dict(zip(abcn, names))))
+            for bus in ("sub", "pole", "svc")
+                @test limits(net, bus)["v_min"][4] == -Inf && limits(net, bus)["v_max"][4] == Inf
+            end
+            got = _vbn(net, "svc").bus
+            @test got["v_min"][1:3] == want["v_min"] && got["v_max"][1:3] == want["v_max"]
+            @test got["vpp_max"][[1, 2, 4]] == want["vpp_max"] && all(==(Inf), got["vpp_max"][[3, 5, 6]])
+        end
+
+        # The earthed corner of a delta is called `n`, declared or not. The other two
+        # phases are at 480 V to it and to each other.
+        for declared in (true, false)
+            net = _wv_two("wye_delta", abcn, ll, ("a", "b", "n"), 480;
+                extra=_WV_D("s" => _wv_bus(abcn...), "l" => _wv_bus("a", "b", "n"; perfectly_grounded_terminals=["n"])))
+            r = _vbn(declared ? net : undeclared(net))
+            @test !haskey(r.bus, "v_max") && !haskey(r.bus, "vpn_max") && _vbn_same(r.bus["vpp_max"], [1.1 * 480])
+            @test r.reasons["v"] == Dict("a" => "earthed_phase", "b" => "earthed_phase")
+            @test r.reasons["vpn"] == Dict("n" => "neutral_is_phase")
+        end
+        # The circuit shows both: the fourth end of one winding is a corner of another.
+        net = _wv_two("delta_wye", abc, ll, abcn, 400)
+        net["load"] = _WV_D("motor" => _WV_D("bus" => "l", "terminal_map" => ["a", "b", "n"], "configuration" => "DELTA",
+            "p_nom" => zeros(3), "q_nom" => zeros(3)))
+        r = _vbn(net)
+        @test r.reasons["vpn"] == Dict("n" => "conflicting_roles") && !haskey(r.bus, "vpn_max")
     end
 
     @testset "phases that are not equally far apart" begin

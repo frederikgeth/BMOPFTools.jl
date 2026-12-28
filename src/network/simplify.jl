@@ -1397,7 +1397,7 @@ All outcomes are appended to `net′["_simplification_log"]`.
 """
 function merge_series_lines(net::Dict{String,Any}; series_merge_policy=:allow_approximate,
                             allow_drop_bus_constraints=false)::Dict{String,Any}
-    net′ = deepcopy(net)
+    net′ = deepcopy(_null_to_no_limit(net))
     get!(net′, "_simplification_log", Any[])
     _merge_series_lines!(net′; series_merge_policy, allow_drop_bus_constraints)
     net′
@@ -1421,7 +1421,7 @@ overhead, material for cable charging). Such removals additionally emit
 `net′["_simplification_log"]`.
 """
 function remove_dangling_lines(net::Dict{String,Any})::Dict{String,Any}
-    net′ = deepcopy(net)
+    net′ = deepcopy(_null_to_no_limit(net))
     get!(net′, "_simplification_log", Any[])
     _remove_dangling_lines!(net′)
     net′
@@ -1438,7 +1438,7 @@ remaining connections after the removal.
 All outcomes appended to `net′["_simplification_log"]`.
 """
 function remove_open_switches(net::Dict{String,Any})::Dict{String,Any}
-    net′ = deepcopy(net)
+    net′ = deepcopy(_null_to_no_limit(net))
     get!(net′, "_simplification_log", Any[])
     _remove_open_switches!(net′)
     net′
@@ -1484,7 +1484,7 @@ false` to retain a rated switch as an explicit zero-impedance branch.
 All outcomes appended to `net′["_simplification_log"]`.
 """
 function collapse_closed_switches(net::Dict{String,Any})::Dict{String,Any}
-    net′ = deepcopy(net)
+    net′ = deepcopy(_null_to_no_limit(net))
     get!(net′, "_simplification_log", Any[])
     _collapse_closed_switches!(net′)
     net′
@@ -1516,7 +1516,7 @@ function simplify_network(net::Dict{String,Any};
                           series_lines    = true,
                           series_merge_policy = :allow_approximate,
                           allow_drop_bus_constraints = false)::Dict{String,Any}
-    net′ = deepcopy(net)
+    net′ = deepcopy(_null_to_no_limit(net))
     _materialize_roles_if_valid!(net′)
     get!(net′, "_simplification_log", Any[])
     closed_switches && _collapse_closed_switches!(net′)

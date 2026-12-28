@@ -9,12 +9,13 @@
 #     "v_min": [207.0, null, null]
 #
 # The array keeps one entry per coil, conductor or pair, so an unlimited entry stays
-# distinct from a forgotten one. `parse_bmopf` and the private copy a solve is
-# built from read the null as the infinity; `write_bmopf` writes the infinity as
-# null. `case_sha256` hashes the case as parsed, so a case and its file have one
+# distinct from a forgotten one. In memory `nothing` is accepted too: `parse_bmopf`, the
+# private copy a solve is built from, and every public function that computes with the
+# entries convert it to the infinity first (`_null_to_no_limit`), and `write_bmopf`
+# writes the infinity as null. `case_sha256` hashes the case as parsed, so a case and its file have one
 # fingerprint.
-# A null for the whole field is not a spelling of "unlimited": for `s_max` it is
-# refused (`_s_max_shape_issue`), and for a voltage limit it is an absent field.
+# A null for the whole field is not a spelling of "unlimited" and is refused: by
+# `_s_max_shape_issue` for `s_max`, and by `parse_bmopf` and the schema for a voltage limit.
 const _BUS_VOLTAGE_LIMIT_ARRAYS = (("v_min", -Inf), ("v_max", Inf), ("vpn_min", -Inf),
     ("vpn_max", Inf), ("vpp_min", -Inf), ("vpp_max", Inf))
 const _NO_LIMIT_ENTRIES = (("bus", _BUS_VOLTAGE_LIMIT_ARRAYS),

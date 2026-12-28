@@ -587,7 +587,7 @@ Ported from PowerOptLab.jl (same author and license) with its test suite.
 """
 function kron_reduce_neutrals(input; as_json::Bool=false, neutral_terminals=nothing,
                            include_coordinates::Bool=false)
-    net = _nk_input(input)
+    net = _null_to_no_limit!(_nk_input(input))
     neutrals = _nk_neutral_map(net, neutral_terminals)
     if isempty(neutrals)
         if as_json

@@ -37,7 +37,10 @@
 #   no_supply           no source or winding feeds the conductor
 #   inferred_roles      the winding that feeds the conductor also ends at a terminal
 #                       whose role the case neither declares nor shows
-#                       (`_shown_returns`)
+#                       (`_conductor_roles`), or is such a terminal itself
+#   conflicting_roles   the circuit shows the conductor to be both a phase and a
+#                       return, or its labels disagree and nothing else decides
+#   neutral_is_phase    the terminal the bus calls its neutral is a phase
 #   return_conductor    the conductor is a second neutral or earth (`vuf_max` only)
 #   unequal_pairs       the voltages between the three phases differ (`vuf_max` only)
 #   isolated_neutral    the neutral of the bus is a star point of loads or capacitors,
@@ -53,8 +56,10 @@ const _LabelPair = Tuple{String,String}
 # (`nothing` for a return), and the terminal roll of the unit.
 const _SupplyCoil = @NamedTuple{head::Union{Nothing,_Conductor}, tail::Union{Nothing,_Conductor}, roll::Int}
 
-struct _ConductorNominals{C}
+struct _ConductorNominals{C,L}
     cv::C
+    label::L                                                # name of a terminal in `cv` (`_with_circuit_roles`)
+    undecided::Dict{_Conductor,String}                      # conductors without a role, and why
     unsettled::Set{String}                                  # buses whose level is undecided
     referenced::Set{String}                                 # services referred to a return
     neutral::Set{_Conductor}                                # returns tied to the supply
@@ -69,11 +74,14 @@ struct _ConductorNominals{C}
 end
 
 function _ConductorNominals(net::Dict{String,Any}, levels::AbstractDict)
-    net = _with_shown_returns(net)
+    labeled = net
+    net, label, undecided = _with_circuit_roles(net)
+    # Where the labels hide a role, the levels taken from them can be off by √3.
+    net === labeled || (levels = _assign_nominal_voltages(net))
     cv = _ConnectionVoltages(net, Dict{String,Float64}(levels))
     ctx = cv.context
     conductor, service, is_return = ctx.conductor, ctx.service, ctx.is_return
-    nominals = _ConductorNominals(cv, Set{String}(), Set{String}(service(first(c)) for c in cv.referred),
+    nominals = _ConductorNominals(cv, label, undecided, Set{String}(), Set{String}(service(first(c)) for c in cv.referred),
         Set{_Conductor}(), Set{_Conductor}(), Set{_Conductor}(), Dict{Tuple{_Conductor,_Conductor},Vector{Float64}}(),
         Dict{_Conductor,Vector{_SupplyCoil}}(), Dict{_Conductor,Vector{Tuple{_Conductor,_SupplyCoil}}}(),
         Dict{_Conductor,Set{Int}}(), Vector{_Conductor}[],
@@ -122,9 +130,8 @@ function _ConductorNominals(net::Dict{String,Any}, levels::AbstractDict)
             isempty(new) || _add_supply!(nominals, unit, bus, labels, new, v, delta, other, map)
         end
     end
-    if ctx.roles !== nothing && ctx.roles.inferred
-        sure = [[[conductor(bus, t) for t in labels if _surely_phase(ctx.roles, is_return, bus, t)]
-                 for (bus, labels, _, _) in unit.windings] for unit in units]
+    if !isempty(undecided)
+        sure = [[filter(c -> !haskey(undecided, c), w) for w in windings] for windings in phases_of]
         reachable = _conductor_depths(sure, nominals.supplied, earthed)
         for windings in phases_of, w in windings
             any(c -> haskey(reachable, c) && !haskey(depth, c), w) && union!(nominals.unproven, w)
@@ -135,129 +142,285 @@ function _ConductorNominals(net::Dict{String,Any}, levels::AbstractDict)
     nominals
 end
 
-# The network with the roles that it shows but does not declare. Without
-# `terminal_conventions` every label that is not a neutral by convention counts as a
-# phase, so in a case numbered 1 to 4 the neutral `4` does. Such a label is a return
-# where every terminal with it that something connects to is on a conductor that is
+# The role of each conductor, `:phase`, `:return`, or `nothing` with a reason, from what
+# the circuit connects it to. A terminal label is a name: the neutral of a case may be
+# called `4` or `x`, and the earthed corner of a delta `n`. In this order:
 #
-# - perfectly grounded;
-# - held at zero volts by a voltage source; or
-# - the fourth end of a winding, source or load whose other ends are a, b, c or 1, 2, 3.
+# 1. The connection. The first three ends of a four-terminal winding, an end of a
+#    three-terminal delta winding or delta load, generator or capacitor, an outer end of
+#    a center-tap secondary, and a source terminal that is not at 0 V are phases. So is a
+#    source terminal at 0 V that is as far from two others as they are from each other.
+#    The fourth end of a winding, the end that a transformer earths through its neutral
+#    impedance, the middle end of a center-tap secondary and the last end of a source
+#    with one voltage fewer than terminals are returns. A conductor that is shown to be both has no role (`conflicting_roles`).
+# 2. The label, if `terminal_conventions` declares it, or without them if it is n, or
+#    a, b, c or 1, 2, 3. Labels that disagree along one conductor say nothing, and so do
+#    those on a bus where a phase by label is earthed and the return is not.
+# 3. Where two two-terminal windings meet as sides of a delta: a phase.
+# 4. Earth: a conductor that is perfectly grounded or that a source holds at 0 V, and the
+#    one terminal of a four-terminal load or source that is not a, b, c or 1, 2, 3, are
+#    returns. So is, after step 5, one that is earthed through a shunt.
+# 5. The other end of a two-terminal winding from a return: a phase.
 #
-# None of these makes a return of a conductor that is a corner of a delta
-# (`_delta_corners`): an earthed corner is a phase at 0 V. Otherwise the label keeps its
-# role, which then counts as decided if a corner of a delta shows it.
-# Only the nominals of the voltage bounds use this; the levels and the terminal order of
-# the bound arrays do not.
-function _with_shown_returns(net)
-    returns, settled = _shown_labels(net)
-    isempty(returns) && !settled && return net
-    roles = _index_roles(net)
-    merge(net, Dict{String,Any}("terminal_conventions" => Dict{String,Any}(
-        "phase" => sort!(collect(setdiff(roles.phase, returns))),
-        "neutral" => sort!(collect(union(roles.neutral, returns))),
-        "earth" => sort!(collect(roles.earth)))))
+# Anything else has no role (`inferred_roles`). An earthed conductor that its label makes
+# a phase stays one: then the service has an earthed phase, and gets no bound to earth.
+# Only the voltage bounds use this, with the bus levels they are multiples of. The
+# reported levels and the terminal order of the bound arrays follow the labels.
+function _conductor_roles(net, roles, conductor)
+    evidence = _role_evidence(net, roles, conductor)
+    found = _roles_from(evidence, Set{_Conductor}())
+    # Whether two windings meet as sides of a delta depends on the roles on their other
+    # side, so repeat until nothing changes.
+    for _ in 1:_ROLE_ROUNDS
+        next = _roles_from(evidence, Set{_Conductor}(c for (c, role) in found if role === :return))
+        next == found && return found
+        found = next
+    end
+    # No consistent answer: the conductors that still change have none.
+    last = _roles_from(evidence, Set{_Conductor}(c for (c, role) in found if role === :return))
+    for (c, role) in last
+        role == found[c] || (found[c] = "conflicting_roles")
+    end
+    found
 end
+const _ROLE_ROUNDS = 20     # one per transformer in series would do
 
-_shown_returns(net) = first(_shown_labels(net))
-
-# Those labels, and whether every other label that is not one of a, b, c or 1, 2, 3 is
-# shown to be a phase: it names a corner of a delta and no conductor that is shown to
-# be a return.
-function _shown_labels(net)
-    returns = Set{String}()
-    out = (returns, false)
-    roles = _index_roles(net)
-    roles !== nothing && roles.inferred || return out
-    open_labels = filter(t -> !(lowercase(t) in _CONVENTION_PHASES), roles.phase)
-    isempty(open_labels) && return out
-    buses = _table(net, "bus")
-    # A neutral named bus by bus would be lost in a declaration for the whole case.
-    all(bus -> (n = get(bus, "neutral_terminal", nothing); n === nothing || n in roles.neutral), _records(buses)) || return out
-    conductor, _ = _copper_conductors(net, (_, _) -> false)
-    shown = Set{_Conductor}()
-    function fourth!(bus, map)
-        length(map) == 4 && bus isa AbstractString || return
-        rest = [t for t in map if !(lowercase(t) in _CONVENTION_PHASES)]
-        length(rest) == 1 && push!(shown, conductor(bus, only(rest)))
-    end
-    for (id, bus) in buses
+function _role_evidence(net, roles, conductor)
+    phases, returns = Set{_Conductor}(), Set{_Conductor}()          # by the connection
+    solid, earthed = Set{_Conductor}(), Set{_Conductor}()
+    named = Dict{_Conductor,Union{Nothing,Symbol}}()
+    for (id, bus) in _table(net, "bus")
         bus isa AbstractDict || continue
-        foreach(t -> push!(shown, conductor(id, t)), _labels(get(bus, "perfectly_grounded_terminals", nothing)))
+        own = roles.inferred ? get(bus, "neutral_terminal", nothing) : nothing
+        for t in _labels(get(bus, "terminal_names", nothing))
+            c, role = conductor(id, t), t == own ? :return : _label_role(roles, t)
+            named[c] = role === nothing ? get(named, c, nothing) :
+                something(get(named, c, nothing), role) === role ? role : :disagree
+        end
+        foreach(t -> push!(solid, conductor(id, t)), _labels(get(bus, "perfectly_grounded_terminals", nothing)))
     end
-    for (_, windings) in _isolating_units(net), (bus, labels) in windings
-        fourth!(bus, labels)
+    # The conductors on each bus.
+    neighbors = [unique(conductor(id, t) for t in _labels(get(bus, "terminal_names", nothing)))
+                 for (id, bus) in _table(net, "bus") if bus isa AbstractDict]
+    coils = @NamedTuple{ends::Tuple{_Conductor,_Conductor}, other::Tuple{_Conductor,_Conductor}}[]
+    pairs = Tuple{_Conductor,_Conductor}[]
+    ends(bus, labels) = [conductor(bus, t) for t in labels]
+    for unit in _supply_units(net), (j, (bus, labels, _, delta)) in enumerate(unit.windings)
+        e = ends(bus, labels)
+        if length(e) == 4
+            union!(phases, e[1:3]); push!(returns, e[4])
+        elseif length(e) == 3 && unit.subtype == "center_tap"
+            push!(phases, e[1], e[3]); push!(returns, e[2])
+        elseif length(e) == 3 && delta
+            union!(phases, e)
+        elseif length(e) == 2
+            push!(pairs, (e[1], e[2]))
+            for (i, (other, map, _, _)) in enumerate(unit.windings)
+                i != j && length(map) == 2 || continue
+                p, q = conductor(other, map[1]), conductor(other, map[2])
+                push!(coils, (ends=(e[1], e[2]), other=prod(unit.roll) < 0 ? (q, p) : (p, q)))
+            end
+        end
     end
-    for load in _records(_table(net, "load"))
-        fourth!(get(load, "bus", nothing), _labels(get(load, "terminal_map", nothing)))
+    function fourth!(bus, map)
+        length(map) == 4 || return
+        rest = [t for t in map if _label_role(roles, t) !== :phase]
+        length(rest) == 1 && push!(solid, conductor(bus, only(rest)))
+    end
+    for family in ("load", "generator", "capacitor"), device in _records(_table(net, family))
+        bus, map = get(device, "bus", nothing), _labels(get(device, "terminal_map", nothing))
+        bus isa AbstractString || continue
+        length(map) == 3 && uppercase(string(get(device, "configuration", ""))) == "DELTA" && union!(phases, ends(bus, map))
+        family == "load" && fourth!(bus, map)
     end
     for source in _records(_table(net, "voltage_source"))
-        bus, map, volts = get(source, "bus", nothing), _labels(get(source, "terminal_map", nothing)), get(source, "v_magnitude", nothing)
+        bus, map = get(source, "bus", nothing), _labels(get(source, "terminal_map", nothing))
+        volts, angles = get(source, "v_magnitude", nothing), get(source, "v_angle", nothing)
+        bus isa AbstractString && volts isa AbstractVector && all(v -> v isa Real, volts) || continue
         fourth!(bus, map)
-        bus isa AbstractString && volts isa AbstractVector || continue
-        foreach(((t, v),) -> v isa Real && iszero(v) && push!(shown, conductor(bus, t)), zip(map, volts))
-    end
-    corners = _delta_corners(net, conductor, roles)
-    setdiff!(shown, corners)
-    connected = _connected_terminals(net)
-    settled = true
-    for t in open_labels
-        ends = [conductor(bus, u) for (bus, u) in connected if u == t]
-        if !isempty(ends) && all(in(shown), ends)
-            push!(returns, t)
-        else
-            settled &= any(in(corners), ends) && !any(in(shown), ends)
+        corner = length(map) == length(volts) == 3 && angles isa AbstractVector && length(angles) == 3 &&
+            all(a -> a isa Real, angles) && _equally_far(volts .* cis.(angles))
+        # One voltage short: the last terminal is the return.
+        length(map) == length(volts) + 1 && length(map) > 2 && push!(returns, conductor(bus, map[end]))
+        for (t, v) in zip(map, volts)
+            push!(iszero(v) && !corner ? solid : phases, conductor(bus, t))
         end
     end
-    returns, settled
+    foreach(((bus, t),) -> push!(returns, conductor(bus, t)), keys(_transformer_neutral_earthing(net)))
+    _shunt_earthed!(earthed, net, conductor)
+    (; phases, returns, solid, earthed, named, coils, pairs, neighbors)
 end
 
-# The conductors that are shown to be a corner of a delta: an end of a three-terminal
-# delta winding, load, generator or capacitor; the terminal that a source holds at 0 V
-# between two others as far from each other as from it; or where two two-terminal
-# windings of an open or closed delta meet.
-function _delta_corners(net, conductor, roles)
-    out = Set{_Conductor}()
-    corners!(bus, map) = length(map) == 3 && bus isa AbstractString && union!(out, (conductor(bus, t) for t in map))
-    returns = Set{_Conductor}(conductor(string(id), t) for (id, bus) in _table(net, "bus") if bus isa AbstractDict
-        for t in union(_labels(get(bus, "perfectly_grounded_terminals", nothing)),
-                       filter(in(union(roles.neutral, roles.earth)), _labels(get(bus, "terminal_names", nothing)))))
-    # Two-terminal windings by the conductor `t` they end at: their other end, and the
-    # two ends of the winding on the other side, the one that goes with `t` last.
-    ends = Dict{_Conductor,Vector{NTuple{3,_Conductor}}}()
-    for unit in _supply_units(net), (j, (bus, labels, _, delta)) in enumerate(unit.windings)
-        delta && corners!(bus, labels)
-        length(labels) == 2 || continue
-        x, t = conductor(bus, labels[1]), conductor(bus, labels[2])
-        for (i, (other, map, _, _)) in enumerate(unit.windings)
-            i != j && length(map) == 2 || continue
-            p, q = conductor(other, map[1]), conductor(other, map[2])
-            prod(unit.roll) < 0 && ((p, q) = (q, p))
-            push!(get!(() -> NTuple{3,_Conductor}[], ends, t), (x, p, q))
-            push!(get!(() -> NTuple{3,_Conductor}[], ends, x), (t, q, p))
+# The role that a label has by declaration or, without one, by convention.
+function _label_role(roles, t)
+    is_return, is_phase = t in roles.neutral || t in roles.earth, t in roles.phase
+    is_return == is_phase ? nothing : is_return ? :return :
+        !roles.inferred || lowercase(t) in _CONVENTION_PHASES ? :phase : nothing
+end
+
+function _equally_far(u)
+    lo, hi = extrema(abs(u[i] - u[j]) for (i, j) in ((1, 2), (1, 3), (2, 3)))
+    hi - lo <= _SPANNING_RATING_TOL * hi
+end
+
+# Conductors with a shunt to earth `_EARTHED_END_RATIO` times as strong as the weakest one
+# of the other terminals of the bus. Equal shunts on all of them are a load, a filter or
+# a magnetizing branch.
+function _shunt_earthed!(out, net, conductor)
+    admittance = Dict{_Conductor,ComplexF64}()
+    buses = Set{String}()
+    for shunt in _records(_table(net, "shunt"))
+        bus = get(shunt, "bus", nothing)
+        bus isa AbstractString || continue
+        push!(buses, bus)
+        map = _labels(get(shunt, "terminal_map", nothing))
+        number(key) = (x = get(shunt, key, nothing); x isa Real ? Float64(x) : 0.0)
+        entry(i, j) = complex(number("G_$(i)_$j"), number("B_$(i)_$j"))
+        for (i, t) in enumerate(map)
+            # What does not flow to another terminal flows to earth.
+            y = sum(entry(i, j) for j in eachindex(map))
+            abs(y) > sqrt(eps()) * abs(entry(i, i)) || continue     # rounding of a zero row sum
+            imag(y) > abs(real(y)) && continue                      # a capacitor earths nothing
+            c = conductor(bus, t)
+            admittance[c] = get(admittance, c, 0.0im) + y
         end
     end
-    # On a star the voltages to `t` are 120° or 180° apart, on a delta 60°. Two phases
-    # to one return are 120° apart the same way round and 60° head to tail; two sides
-    # of a delta are the other way.
-    for (t, windings) in ends, (x, p, q) in windings, (y, r, s) in windings
+    for bus in buses
+        own = unique(conductor(bus, t) for t in _labels(get(get(_table(net, "bus"), bus, Dict()), "terminal_names", nothing)))
+        length(own) > 1 || continue
+        y = [abs(get(admittance, c, 0.0im)) for c in own]
+        union!(out, (c for (c, x) in zip(own, y) if x > _EARTHED_END_RATIO * minimum(y)))
+    end
+    out
+end
+
+function _roles_from(evidence, returns)
+    (; phases, solid, earthed, named, pairs) = evidence
+    out = Dict{_Conductor,Union{Symbol,String}}()
+    for (c, role) in named
+        a_phase, a_return = c in phases, c in evidence.returns
+        out[c] = a_phase && a_return || role === :disagree && !(a_phase || a_return) ? "conflicting_roles" :
+            a_phase ? :phase : a_return ? :return : something(role, "inferred_roles")
+    end
+    held(c) = c in solid || c in earthed
+    shown(c) = c in phases || c in evidence.returns
+    for group in evidence.neighbors
+        # Labeled a phase but earthed, beside a return by label that is not.
+        earthed_phases = [c for c in group if !shown(c) && get(named, c, nothing) === :phase && held(c)]
+        free_returns = [c for c in group if !(c in evidence.returns) && get(named, c, nothing) === :return && !held(c)]
+        (isempty(earthed_phases) || isempty(free_returns)) && continue
+        foreach(c -> shown(c) || (out[c] = "conflicting_roles"), (earthed_phases..., free_returns...))
+    end
+    open(c) = get(out, c, nothing) == "inferred_roles"
+    set!(cs, role) = foreach(c -> open(c) && (out[c] = role), cs)
+    set!(_two_coil_corners(evidence.coils, returns), :phase)
+    set!(solid, :return)
+    function opposite!()
+        for (c, d) in pairs
+            get(out, d, nothing) === :return && set!((c,), :phase)
+            get(out, c, nothing) === :return && set!((d,), :phase)
+        end
+    end
+    opposite!()
+    set!(earthed, :return)
+    opposite!()
+    out
+end
+
+# The conductors where two two-terminal windings meet as sides of a delta. On a star the
+# voltages to the common conductor are 120° or 180° apart, on a delta 60°. Two phases to
+# one return are 120° apart the same way round and 60° head to tail; two sides of a delta
+# are the other way.
+function _two_coil_corners(coils, returns)
+    # By the conductor `t` that a winding ends at: its other end, and the two ends of the
+    # winding on the other side, the one that goes with `t` last.
+    at = Dict{_Conductor,Vector{NTuple{3,_Conductor}}}()
+    for (; ends, other) in coils
+        (x, t), (p, q) = ends, other
+        push!(get!(() -> NTuple{3,_Conductor}[], at, t), (x, p, q))
+        push!(get!(() -> NTuple{3,_Conductor}[], at, x), (t, q, p))
+    end
+    out = Set{_Conductor}()
+    for (t, windings) in at, (x, p, q) in windings, (y, r, s) in windings
         (x == y || minmax(p, q) == minmax(r, s)) && continue
         same_way, head_to_tail = p == r || q == s, p == s || q == r
         shared = same_way ? (p == r ? p : q) : head_to_tail ? (p == s ? p : q) : nothing
         shared === nothing || same_way == (shared in returns) || push!(out, t)
     end
-    for device in Iterators.flatten((_records(_table(net, "load")), _records(_table(net, "generator")), _records(_table(net, "capacitor"))))
-        uppercase(string(get(device, "configuration", ""))) == "DELTA" &&
-            corners!(get(device, "bus", nothing), _labels(get(device, "terminal_map", nothing)))
+    out
+end
+
+# The network with each terminal named so that its label states the role of its
+# conductor, the new label of each terminal, and the conductors without a role with the
+# reason. The helpers for windings and levels read roles from labels, so this is how they
+# get a role per conductor. The labels are used in here only. A case whose labels already
+# say what the circuit shows is returned as it is.
+function _with_circuit_roles(net)
+    same(_, t) = string(t)
+    none = Dict{_Conductor,String}()
+    roles = _index_roles(net)
+    roles === nothing && return net, same, none
+    original, _ = _copper_conductors(net, (_, _) -> false)
+    found = _conductor_roles(net, roles, original)
+    labels = Dict{_Conductor,String}()      # terminal -> new label, where it differs
+    declared = Dict("phase" => Set{String}(roles.phase), "neutral" => Set{String}(roles.neutral), "earth" => Set{String}(roles.earth))
+    agreed = true
+    for (id, bus) in _table(net, "bus"), t in _labels(get(bus, "terminal_names", nothing))
+        role = found[original(id, t)]
+        role === _label_role(roles, t) && continue
+        agreed = false
+        suffix, list = role === :phase ? (" (phase)", "phase") : role === :return ? (" (return)", "neutral") : (" (no role)", nothing)
+        labels[(string(id), t)] = t * suffix
+        list === nothing || push!(declared[list], t * suffix)
     end
-    for source in _records(_table(net, "voltage_source"))
-        bus, map = get(source, "bus", nothing), _labels(get(source, "terminal_map", nothing))
-        volts, angles = get(source, "v_magnitude", nothing), get(source, "v_angle", nothing)
-        bus isa AbstractString && volts isa AbstractVector && angles isa AbstractVector &&
-            length(map) == length(volts) == length(angles) == 3 && all(x -> x isa Real, volts) && all(x -> x isa Real, angles) || continue
-        sides = [abs(volts[i] * cis(angles[i]) - volts[j] * cis(angles[j])) for (i, j) in ((1, 2), (1, 3), (2, 3))]
-        lo, hi = extrema(sides)
-        any(iszero, volts) && hi - lo <= _SPANNING_RATING_TOL * hi && corners!(bus, map)
+    agreed && return net, same, none
+    label(bus, t) = get(labels, (string(bus), string(t)), string(t))
+    if roles.inferred
+        filter!(t -> _label_role(roles, t) !== nothing || endswith(t, " (phase)"), declared["phase"])
+    end
+    renamed = _relabel(net, label)
+    renamed["terminal_conventions"] = Dict{String,Any}(role => sort!(collect(set)) for (role, set) in declared)
+    undecided = Dict{_Conductor,String}()
+    conductor, _ = _copper_conductors(renamed, (_, _) -> false)
+    for (id, bus) in _table(net, "bus"), t in _labels(get(bus, "terminal_names", nothing))
+        role = found[original(id, t)]
+        role isa String && (undecided[conductor(id, label(id, t))] = role)
+    end
+    renamed, label, undecided
+end
+
+# A copy of the AC records of `net` with each terminal label replaced by `label(bus, t)`.
+function _relabel(net, label)
+    out = copy(net)
+    renamed(bus, map) = map isa AbstractVector ? Any[label(bus, t) for t in map] : map
+    function record(r, ends)
+        r isa AbstractDict || return r
+        copied = Dict{String,Any}(r)
+        for (bus, map) in ends
+            haskey(r, map) && (copied[map] = renamed(get(r, bus, ""), r[map]))
+        end
+        copied
+    end
+    each(f, table) = table isa AbstractDict ? Dict{String,Any}(id => f(r) for (id, r) in table) : table
+    device, branch = (("bus", "terminal_map"),), (("bus_from", "terminal_map_from"), ("bus_to", "terminal_map_to"))
+    for family in ("load", "generator", "shunt", "voltage_source", "ibr", "capacitor", "line", "switch")
+        haskey(net, family) && (out[family] = each(r -> record(r, family in ("line", "switch") ? branch : device), net[family]))
+    end
+    function unit(r)
+        copied = record(r, branch)
+        windings = r isa AbstractDict ? get(r, "windings", nothing) : nothing
+        windings isa AbstractVector && (copied["windings"] = Any[record(w, device) for w in windings])
+        copied
+    end
+    haskey(net, "transformer") && (out["transformer"] = each(table -> each(unit, table), net["transformer"]))
+    buses = out["bus"] = Dict{String,Any}(net["bus"])
+    for (id, bus) in buses
+        bus isa AbstractDict || continue
+        copied = buses[id] = Dict{String,Any}(bus)
+        for key in ("terminal_names", "perfectly_grounded_terminals")
+            haskey(bus, key) && (copied[key] = renamed(id, bus[key]))
+        end
+        get(bus, "neutral_terminal", nothing) isa AbstractString && (copied["neutral_terminal"] = label(id, bus["neutral_terminal"]))
     end
     out
 end
@@ -442,6 +605,7 @@ end
 function _settled_unit(nominals, net, unit, conductors, depth, earthed)
     ctx = nominals.cv.context
     all(w -> isfinite(w[3]) && w[3] > 0, unit.windings) || return false
+    any(w -> any(c -> haskey(nominals.undecided, c), w), conductors) && return false
     for (factor, (_, labels, _, _)) in zip(_winding_factors(ctx, unit.subtype, net["transformer"][unit.subtype][unit.id]), unit.windings)
         # The level of a delta with an earthed corner is v_nom/√3 by convention, but
         # not that of a two-terminal `n_winding` coil.
