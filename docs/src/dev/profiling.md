@@ -45,8 +45,8 @@ Rules that follow from this structure:
   (`analysis/topology.jl`) gives the branches, DC links and galvanic zones of a
   case as numbers, on the internal `NetworkTables`. It is built once per run and
   accepts faulty cases: a reference that names nothing is row 0, and `_given`
-  returns the original value. The connectivity pass, the switch scenarios and the
-  galvanic zones use it.
+  returns the original value. The voltage levels, the connectivity pass, the
+  switch scenarios and the galvanic zones use it.
 - **Screen, then explain.** Decide first, from ids and roles, whether an
   element can raise anything, and build its evidence dictionary only then.
   Whole-network lookups go through `_memoized`, once per run.

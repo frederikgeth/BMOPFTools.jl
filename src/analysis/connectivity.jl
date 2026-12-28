@@ -330,7 +330,7 @@ function _connectivity(tp::_Topology, findings::Vector{Finding}, levels)::Dict{S
     high_leg_by_bus = Dict{Int32,Vector{Any}}()
     any(z -> z.topology == :split_phase, zone_class) &&
         for bank in _high_leg_banks(@something tp.case _bank_records(t))
-            b = searchsortedfirst(t.bus.id, bank.bus_to)
+            b = Int32(findfirst(==(bank.bus_to), t.bus.id))
             push!(get!(high_leg_by_bus, b, Any[]), bank)
         end
     for z in zone_class

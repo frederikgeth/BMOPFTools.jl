@@ -6,7 +6,7 @@
 
 # The role that the circuit gives a terminal.
 function _vbn_role(net, bus, t)
-    conductor, _ = BMOPFTools._copper_conductors(net, (_, _) -> false)
+    conductor = BMOPFTools._conductor_lookup(net)
     BMOPFTools._conductor_roles(net, BMOPFTools._index_roles(net), conductor)[conductor(bus, t)]
 end
 # `net` with its terminals renamed.

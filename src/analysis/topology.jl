@@ -45,9 +45,11 @@ const _NOT_TOPOLOGY_FIELDS = setdiff(
     _TOPOLOGY_FIELDS)
 
 # Computed once per analysis run.
-_topology(net::Dict{String,Any})::_Topology = _memoized(:topology, net) do
+_topology(net::Dict{String,Any})::_Topology =
+    _memoized(() -> _Topology(_topology_tables(net), net, _index_roles(net)), :topology, net)
+_topology_tables(net::Dict{String,Any})::NetworkTables = _memoized(:topology_tables, net) do
     part = Dict{String,Any}(k => net[k] for k in _TOPOLOGY_COLLECTIONS if haskey(net, k))
-    _Topology(_read_network(part; unread=_NOT_TOPOLOGY_FIELDS, tolerant=true), net, _index_roles(net))
+    _read_network(part; unread=_NOT_TOPOLOGY_FIELDS, tolerant=true)
 end
 _topology(t::NetworkTables) = _Topology(t, nothing, _table_roles(t))
 
@@ -187,6 +189,69 @@ end
 _is_continuous(tp::_Topology, b::_Branch) = b.kind in (_LINE_BRANCH, _SWITCH_BRANCH) ||
     (b.kind == _TRANSFORMER_BRANCH && tp.t.transformer.subtype[b.row] in GALVANIC_CONTINUOUS_SUBTYPES)
 
+# A switch whose state is not a Boolean is an error where the result decides voltage or
+# current bases: its state is not guessed. An absent state means closed.
+function _require_switch_states(t::NetworkTables)
+    for (i, state) in enumerate(t.switch.open_switch)
+        state === nothing || continue
+        given = _given(t, :switch, i, "open_switch")
+        given === nothing || throw(ArgumentError(
+            "switch '$(t.switch.id[i])': `open_switch` must be true or false, not $(repr(given))"))
+    end
+end
+
+# ── Numbers for undeclared names ─────────────────────────────────────────────
+
+# Buses and nodes that a branch names although the case does not declare them still
+# join what they touch. They get the numbers after those of the tables.
+struct _Numbers
+    t::NetworkTables
+    bus_of::Dict{String,Int32}
+    bus_names::Vector{String}                           # declared buses first
+    node_of::Dict{Tuple{String,String},Int32}           # undeclared nodes only
+    node_names::Vector{Tuple{String,String}}
+end
+_Numbers(t::NetworkTables) = _Numbers(t, _row_numbers(t.bus.id), copy(t.bus.id),
+                                      Dict{Tuple{String,String},Int32}(), Tuple{String,String}[])
+
+# `_bus_number` and `_node_number` give 0 for a name without a number; the forms with `!`
+# give it one.
+_bus_number(x::_Numbers, bus) = get(x.bus_of, bus, Int32(0))
+_bus_number!(x::_Numbers, bus) = get!(() -> (push!(x.bus_names, bus); _row(length(x.bus_names))), x.bus_of, bus)
+
+function _node_number(x::_Numbers, bus, label)
+    row = _bus_number(x, bus)
+    if 0 < row <= length(x.t.bus.id)
+        n = _find_node(x.t.node.terminal, bus_nodes(x.t, row), label)
+        n == 0 || return Int32(n)
+    end
+    return get(x.node_of, (bus, label), Int32(0))
+end
+function _node_number!(x::_Numbers, bus, label)
+    n = _node_number(x, bus, label)
+    n == 0 || return n
+    push!(x.node_names, (bus, label))
+    return x.node_of[(bus, label)] = _row(length(x.t.node.terminal) + length(x.node_names))
+end
+function _node_name(x::_Numbers, n)::Tuple{String,String}
+    k = n - length(x.t.node.terminal)
+    k > 0 ? x.node_names[k] : _node_name(x.t, n)
+end
+
+# The number of the bus that a field names, 0 when it names none.
+function _bus_number!(x::_Numbers, kind::Symbol, i, key, row)
+    row == 0 || return Int32(row)
+    name = _bus_name(x.t, kind, i, key, row)
+    name === nothing ? Int32(0) : _bus_number!(x, name)
+end
+
+# The nodes of a terminal map of an element on bus number `bus`.
+function _map_numbers!(x::_Numbers, kind::Symbol, i, key, nodes, bus)
+    _given(x.t, kind, i, key) === nothing && return nodes
+    labels = _map_labels(x.t, kind, i, key, nodes)
+    bus == 0 || labels === nothing ? Int32[] : Int32[_node_number!(x, x.bus_names[bus], label) for label in labels]
+end
+
 # ── Groups of numbered things ────────────────────────────────────────────────
 # `parent` is the union-find of `_join!`: the smallest member represents a group.
 
@@ -265,16 +330,8 @@ _dc_link_ac_groups(net)::Vector{Vector{String}} =
 # ── Galvanic zones ───────────────────────────────────────────────────────────
 
 # The zone of each bus and the number of zones. See `_galvanic_zones`.
-#
-# A switch whose state is not a Boolean is an error here: the zones decide voltage and
-# current bases, so its state is not guessed. An absent state means closed.
 function _zone_numbers(tp::_Topology; include_neutral_only::Bool=false)
-    for (i, state) in enumerate(tp.t.switch.open_switch)
-        state === nothing || continue
-        given = _given(tp.t, :switch, i, "open_switch")
-        given === nothing || throw(ArgumentError(
-            "switch '$(tp.t.switch.id[i])': `open_switch` must be true or false, not $(repr(given))"))
-    end
+    _require_switch_states(tp.t)
     parent = collect(Int32, eachindex(tp.t.bus.id))
     for b in tp.branches
         _is_continuous(tp, b) && (include_neutral_only || !b.neutral_only) && _join!(parent, b.from, b.to)

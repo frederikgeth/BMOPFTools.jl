@@ -226,7 +226,8 @@ const _NOMINAL_BASIS_TEXT = Dict(
     "load_v_nom" => "the v_nom of the loads connected to it",
     "standard_level" => "the nearest standard voltage")
 
-function _check_source_nominals!(findings, net, nominals)
+# `tables()` gives the tables of the case, for which buses share a service.
+function _check_source_nominals!(findings, net, nominals; tables=() -> _topology_tables(net), roles=_index_roles(net))
     volts(v) = "$(round(v; sigdigits=5)) V"
     for s in nominals
         s.basis == "zero_reference" && continue
@@ -255,11 +256,10 @@ function _check_source_nominals!(findings, net, nominals)
     live = [s for s in nominals if s.basis != "zero_reference"]
     length(live) > 1 || return
     # Sources on one service have one nominal, whatever each is set to.
-    roles = _index_roles(net)
-    is_return(bus, t) = roles !== nothing && (t in roles.neutral || t in roles.earth)
-    _, service = _copper_conductors(net, is_return)
+    is_return(_, t) = roles !== nothing && (t in roles.neutral || t in roles.earth)
+    copper = _Copper(tables(), roles, is_return; of_bus=false)
     groups = Dict{String,Vector{_SourceNominal}}()
-    foreach(s -> push!(get!(() -> _SourceNominal[], groups, service(s.bus)), s), live)
+    foreach(s -> push!(get!(() -> _SourceNominal[], groups, _service_name(copper, s.bus)), s), live)
     for key in sort!(collect(keys(groups)))
         group = groups[key]
         lo, hi = extrema(s.nominal for s in group)

@@ -44,18 +44,19 @@ function _write_records(t::NetworkTables, kind::Symbol, table::ElementTable)
     return records
 end
 
-# One line as `_write_records` and `_write_inline!` give it, without the others.
+# Row `i` as `_write_records` gives it, without the others.
+function _write_row(t::NetworkTables, kind::Symbol, table::T, i::Integer) where {T<:ElementTable}
+    row = T((_one_row(getfield(table, f), i) for f in fieldnames(T))...)
+    record = _write_table!([Dict{String,Any}()], row, t)[1]
+    fields = get(t.extras, (kind, Int32(i)), nothing)
+    return fields === nothing ? record : _merge_fields!(record, fields)
+end
+
+# A line with its inline matrices.
 function _write_line(t::NetworkTables, i::Integer)
-    function write(kind, table, k)
-        T = typeof(table)
-        row = T((_one_row(getfield(table, f), k) for f in fieldnames(T))...)
-        record = _write_table!([Dict{String,Any}()], row, t)[1]
-        fields = get(t.extras, (kind, Int32(k)), nothing)
-        fields === nothing ? record : _merge_fields!(record, fields)
-    end
-    record = write(:line, t.line, i)
+    record = _write_row(t, :line, t.line, i)
     inline = t.line.inline[i]
-    return inline == 0 ? record : merge!(record, write(:impedance, t.impedance, inline))
+    return inline == 0 ? record : merge!(record, _write_row(t, :impedance, t.impedance, inline))
 end
 
 _one_row(column::Vector, i) = [column[i]]

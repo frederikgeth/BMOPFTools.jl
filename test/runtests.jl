@@ -3992,7 +3992,7 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
             # Nominal-voltage propagation must treat the phase-to-phase isolating
             # transformer's v_nom as line-to-line: the 240 V phase-to-earth LV
             # taps must come out at 240 V, not 240/√3 ≈ 139 V. Guards the √3
-            # correction in _build_voltage_adjacency.
+            # correction in _VoltageGraph.
             bvm = report.results[:voltage_levels]["bus_voltage_map"]
             @test isapprox(bvm["lv_1"], 240.0; rtol=0.02)
             @test isapprox(bvm["swer_2"], 12700.0; rtol=0.02)
@@ -4084,6 +4084,7 @@ include("mcp_execution_tests.jl")
     include("network_tables_tests.jl")
     include("network_solution_tests.jl")
     include("connectivity_tables_tests.jl")
+    include("voltage_levels_tables_tests.jl")
     include("transformer_loading_tests.jl")
     include("transformer_rating_check_tests.jl")
     include("transformer_headroom_tests.jl")
