@@ -37,6 +37,10 @@ Rules that follow from this structure:
 - **Batch a code that is raised on most components.** `_push_batch!`
   (`report/finding_batch.jl`) takes the component ids, a small evidence record
   each, and a function that writes the message and detail when they are read.
+- **Pack a long list of records.** `analyze` stores the lists that grow with the
+  network as `_PackedRecords` or `_PackedTable` (`report/packed_records.jl`)
+  when their pass is done. The pass itself builds ordinary dictionaries. Add a
+  list to the functions at the end of that file.
 - **Screen, then explain.** Decide first, from ids and roles, whether an
   element can raise anything, and build its evidence dictionary only then.
   Whole-network lookups go through `_memoized`, once per run.
