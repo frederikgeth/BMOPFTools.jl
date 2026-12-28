@@ -123,6 +123,7 @@
 "profiler_voltage_reference_tests.jl" = 3.4
 "projection_tests.jl" = 2.3
 "pvsystem_import_tests.jl" = 2.9
+"regulator_bond_tests.jl" = 8.0
 "render_ascii_tree_tests.jl" = 1.7
 "render_json_tests.jl" = 2.4
 "result_tables_tests.jl" = 2.2

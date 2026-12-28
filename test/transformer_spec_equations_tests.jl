@@ -670,8 +670,8 @@ end
             net
         end
         # Three full bonds are three ideal conductors in parallel: only the sum
-        # of the three bond currents is determined. The engine does not detect
-        # this; the terminal voltages are still unique.
+        # of the three bond currents is determined, so the engine keeps one of
+        # them (regulator_bond_tests.jl). The terminal voltages are the same.
         r3 = _spec_solve(bank([["1", "n"], ["2", "n"], ["3", "n"]]))
         # One bond: well posed, and each phase is regulated by its own ratio.
         r = _spec_solve(bank([["1", "n"], ["2"], ["3"]]))

@@ -1241,6 +1241,23 @@ fixtures = ["test/data/pf_comparison/pf_autotransformer.dss"]
 shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row.evidence.check]]
+test = "test/regulator_bond_tests.jl"
+testsets = [
+  "OpenDSS oracle: regulator earthed on both sides, through from_dss",
+  "OpenDSS oracle: two regulators that share an unearthed neutral bushing",
+]
+observable = "complex node voltages, in SI and per unit, from solve_opf and solve_pf; for the unit earthed on both sides also its winding currents and the current each side's earth supplies, for both regulator types, at taps 0.95, 1.0 and 1.05, with and without load"
+unit = "V, A"
+threshold = "voltages: 0.01 V absolute or 2e-4 relative, whichever is larger; currents: 1e-6 relative"
+atol = 0.01
+rtol = 2e-4
+fixtures = [
+  "test/data/regulator_bonds/lone_regulator.dss",
+  "test/data/regulator_bonds/regulator_bank.dss",
+]
+shared = "The unit earthed on both sides is imported from the deck with from_dss, so an import error would not be separated from a model error. The bank is written by hand from the deck. OpenDSS represents each regulator as two isolated windings; the bank's shared bushing is a 1e-7 ohm reactor in the deck."
+
+[[row.evidence.check]]
 id = "regulator-tap-referral"
 test = "test/powerflow_comparison_tests.jl"
 testsets = [
