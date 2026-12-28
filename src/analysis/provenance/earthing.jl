@@ -164,10 +164,7 @@ function _collect_ties!(e::_Earthing)
     (; tp, x) = e
     t = tp.t
     for (b, id) in enumerate(t.bus.id)
-        given = _given(t, :bus, b, "perfectly_grounded_terminals")
-        nodes = given === nothing ? (n for n in bus_nodes(t, b) if t.node.grounded[n]) :
-            _index_strings(given) ? _named_map!(x, id, given) : Int32[]
-        for n in nodes
+        for n in _grounded_nodes!(x, b)
             _tie!(e, n, "bus", id; perfect=true)
             push!(e.bus_grounded, n)
             _lower_ohm!(e, n, 0.0)
@@ -184,7 +181,7 @@ function _collect_ties!(e::_Earthing)
         end
         # The solver holds the neutral of a source bus at the reference, also when the
         # source lists only its phase terminals.
-        neutral = _source_bus_neutral(e, bus)
+        neutral = _source_bus_neutral(tp, x, _bus_number!(x, bus))
         neutral == 0 || neutral in held ||
             _tie!(e, neutral, "voltage_source", id, (; pinned_neutral=true); perfect=true)
     end
@@ -200,12 +197,25 @@ function _collect_ties!(e::_Earthing)
     return e
 end
 
-function _source_bus_neutral(e::_Earthing, bus)
-    (; tp, x) = e
-    tp.roles === nothing && return Int32(0)
-    tp.case === nothing && return _neutral(e, _bus_number(x, bus))
-    label = _declared_bus_neutral(tp.roles, get(get(tp.case, "bus", Dict()), bus, nothing))
-    return label === nothing ? Int32(0) : _node_number!(x, bus, String(label))
+# The terminals in `perfectly_grounded_terminals` of a bus.
+function _grounded_nodes!(x::_Numbers, b)
+    t = x.t
+    given = _given(t, :bus, b, "perfectly_grounded_terminals")
+    given === nothing && return Int32[n for n in bus_nodes(t, b) if t.node.grounded[n]]
+    return _index_strings(given) ? _named_map!(x, t.bus.id[b], given) : Int32[]
+end
+
+# The neutral of the bus of a voltage source, 0 without one.
+function _source_bus_neutral(tp::_Topology, x::_Numbers, bus)
+    (; t, case, roles) = tp
+    (roles === nothing || bus > length(t.bus.id)) && return Int32(0)
+    if case === nothing
+        nodes = bus_nodes(t, bus)
+        k = findfirst(n -> t.node.role[n] == NEUTRAL, nodes)
+        return k === nothing ? Int32(0) : Int32(nodes[k])
+    end
+    label = _declared_bus_neutral(roles, case["bus"][t.bus.id[bus]])
+    return label === nothing ? Int32(0) : _node_number!(x, t.bus.id[bus], String(label))
 end
 
 function _collect_shunt_ties!(e::_Earthing)

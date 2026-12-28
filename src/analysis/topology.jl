@@ -35,11 +35,11 @@ struct _Topology
 end
 
 # The fields that the analyses on tables read: those of the topology, then those of the
-# earthing. The others are not read, so a large case takes less time.
+# earthing and of the voltage reference. The others are not read, so a large case takes less time.
 const _TOPOLOGY_FIELDS = ("bus", "bus_from", "bus_to", "terminal_map", "terminal_map_from",
     "terminal_map_to", "open_switch", "G", "B", "v_angle", "dc_bus", "dc_bus_from", "dc_bus_to",
     "linecode", "inline", "length", "R_series", "X_series", "G_from", "B_from", "G_to", "B_to",
-    "p_nom", "q_nom", "p_max", "s_max")
+    "p_nom", "q_nom", "p_max", "s_max", "configuration")
 const _TOPOLOGY_COLLECTIONS = ("bus", "linecode", "line", "switch", "transformer", "shunt", "capacitor", "load",
     "generator", "voltage_source", "ibr", "dc_bus", "dc_branch", "terminal_conventions")
 const _NOT_TOPOLOGY_FIELDS = setdiff(

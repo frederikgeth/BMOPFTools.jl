@@ -1,0 +1,1 @@
+- The search for conductors without a voltage reference (`E.INT.NO_VOLTAGE_REFERENCE`) works on numbered tables instead of nested dictionaries, with the same results. On a network of 305,957 buses it takes about 1.3 s instead of 7 s, not counting the reading of the tables, which other checks share. The checks on the size of earth ties use the same evidence.

@@ -505,8 +505,10 @@ function _check_earth_magnitudes!(findings::Vector{Finding}, e::_Earthing,
     function earthed_in(k)
         if earthed_nodes === nothing
             earthed_nodes = Dict{Int,Set{_RefNode}}()
-            for n in _shared_reference_evidence(@something e.tp.case to_dict(e.tp.t)).earthed
-                push!(get!(() -> Set{_RefNode}(), earthed_nodes, island(n[1])), n)
+            evidence = _shared_reference_ties(e.tp)
+            for n in findall(evidence.earthed)
+                node = _node_name(evidence.x, n)
+                push!(get!(() -> Set{_RefNode}(), earthed_nodes, island(node[1])), node)
             end
         end
         return get(() -> Set{_RefNode}(), earthed_nodes, k)
