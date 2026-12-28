@@ -62,7 +62,8 @@ Where things live:
   `src/analysis/` inspection passes; `src/report/` the Finding registry and
   report renderers; `src/augmentation/` case preparation and manifests;
   `src/lineconstants/` conductor geometry to impedance; `src/network/`
-  simplification and Kron reduction; `src/execution/` the JSON execution
+  simplification and Kron reduction; `src/network_tables/` the network as typed
+  arrays (internal); `src/execution/` the JSON execution
   interface; `src/knowledge/` scientific contracts.
 - `ext/BMOPFOpfExt/` everything that needs JuMP: power flow, OPF, feasibility
   OPF, per-unit scaling, and one file per network element.

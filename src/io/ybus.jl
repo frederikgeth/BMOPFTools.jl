@@ -15,12 +15,18 @@
 # the network is lossy, so `Y ≠ Yᴴ`; symmetry checks and constructions use
 # `transpose`, never the adjoint `'`).
 #
-# Nodes.  A node is a `(bus_id, terminal_name)` pair. There are no integer node
-# numbers in the data model, so `_ybus_nodes` assigns a deterministic integer
-# ordering. Two classes of terminal do NOT get their own row:
+# The assembly reads `NetworkTables` (network_tables/): lines and shunts from
+# their columns, by row number. Transformers and capacitors, of which a network
+# has few, go through the record-based primitives of `to_ybus.jl` and
+# `capacitor.jl`. The methods for a case dictionary build the tables of its
+# passive elements and give the rows their names.
+#
+# Nodes.  A node is a `(bus_id, terminal_name)` pair, one row of the node table.
+# `_ybus_rows` assigns each a row of `Y`, in the order of bus id and terminal
+# name. Two classes of terminal do NOT get their own row:
 #   • grounded terminals (bus `perfectly_grounded_terminals` and transformer
 #     neutrals with an explicit zero grounding impedance; NOT source-bus
-#     neutrals, see `_ybus_grounded_terminals`) collapse onto the earth
+#     neutrals, see `_ybus_earthed`) collapse onto the earth
 #     reference — their admittance contributions become diagonal self-terms;
 #   • terminals joined by a zero-impedance UNITY coupling (a closed switch, a
 #     line whose series impedance norm is below `line_z_ohm`, or one conductor
@@ -36,66 +42,11 @@
 # alias instead.
 #
 # This module is intentionally free of any JuMP dependency (it lives in the core
-# package, not the OPF extension): it reads the same network Dict and reuses the
-# core impedance/susceptance helpers (`_pattern_keys_to_matrix`, `_cap_bmatrix`,
-# `transformer_yprim`).
+# package, not the OPF extension).
 
 
 # ── negligible-impedance cutoffs: `YbusCutoffs` (io/transformer_leakage.jl) ──
-# ── union-find over terminals (node aliasing) ────────────────────────────────
-
 const _Node = Tuple{String,String}
-
-mutable struct _UF
-    parent::Dict{_Node,_Node}
-end
-_UF() = _UF(Dict{_Node,_Node}())
-
-function _uf_find(uf::_UF, x::_Node)
-    haskey(uf.parent, x) || (uf.parent[x] = x)
-    root = x
-    while uf.parent[root] != root
-        root = uf.parent[root]
-    end
-    # path compression
-    while uf.parent[x] != root
-        uf.parent[x], x = root, uf.parent[x]
-    end
-    root
-end
-
-function _uf_union!(uf::_UF, a::_Node, b::_Node)
-    ra, rb = _uf_find(uf, a), _uf_find(uf, b)
-    ra == rb && return
-    # Deterministic representative: smaller (bus, terminal) wins, so the choice
-    # of node label is independent of insertion order.
-    ra < rb ? (uf.parent[rb] = ra) : (uf.parent[ra] = rb)
-end
-
-# Earth-reference terminals for the passive Ybus: the terminals a bus
-# declares `perfectly_grounded_terminals`, and transformer neutrals grounded
-# through an explicit zero neutral impedance. These are exact `V = 0` ties to earth
-# and collapse onto the reference (they get no matrix row).
-#
-# Unlike the OPF extension's `_grounded_terminals`, this deliberately does NOT
-# auto-ground voltage-source-bus neutrals: whether such a neutral is earthed
-# depends on the actual grounding element (a grounding reactor is imported as a
-# finite shunt, not a perfect ground), and the "explicit neutral" convention
-# keeps every non-perfectly-grounded neutral as its own node. A voltage source
-# is a boundary injection, not part of the passive admittance, so it neither
-# grounds a node nor stamps into `Y`.
-function _ybus_grounded_terminals(net::Dict{String,Any})
-    grounded = Set{_Node}()
-    for (bid, bus) in get(net, "bus", Dict())
-        for t in get(bus, "perfectly_grounded_terminals", String[])
-            push!(grounded, (bid, string(t)))
-        end
-    end
-    # A transformer neutral grounded through an explicit zero impedance
-    # (`r/x_neutral_* = 0`) is the same exact V = 0 tie, made inside the unit.
-    union!(grounded, _transformer_solid_neutral_terminals(net))
-    grounded
-end
 
 # Switch state from the BMOPF field `open_switch`, the field the OPF,
 # `simplify_network` and `connectivity_analysis` read. An absent field means
@@ -222,114 +173,211 @@ function _line_shunt_complex(line::Dict{String,Any}, linecodes::AbstractDict)
     (Yfr, Yto)
 end
 
-# Is this line a unity zero-impedance coupling (should be aliased, not stamped)?
-function _line_is_negligible(Z, cutoffs::YbusCutoffs)
-    Z === nothing && return false
-    norm(Z) < cutoffs.line_z_ohm
+# ── rows of Y from the tables ────────────────────────────────────────────────
+
+# The transformers of a network as records, with the buses they connect to. The
+# transformer equations and their checks read these.
+struct _TransformerRecords
+    net::Dict{String,Any}
+    bus_row::Dict{String,Int32}
+end
+
+function _TransformerRecords(t::NetworkTables)
+    net = Dict{String,Any}("transformer" => _write_transformers(t))
+    haskey(t.document, "terminal_conventions") &&
+        (net["terminal_conventions"] = t.document["terminal_conventions"])
+    bus_row = Dict{String,Int32}()
+    buses = net["bus"] = Dict{String,Any}()
+    for b in Iterators.flatten((t.transformer.bus_from, t.transformer.bus_to, t.winding.bus))
+        bus_row[t.bus.id[b]] = b
+        buses[t.bus.id[b]] = _write_terminals!(Dict{String,Any}(), t.node, bus_nodes(t, b))
+    end
+    _TransformerRecords(net, bus_row)
+end
+
+# The node-table row of a `(bus, terminal)` pair of a transformer.
+_node_number(t::NetworkTables, x::_TransformerRecords, (bus, terminal)) =
+    _find_node(t.node.terminal, bus_nodes(t, x.bus_row[bus]), terminal)
+
+# Which row of the impedance table a line uses, and the length that scales it.
+# An inline matrix is the total of the section. Row 0: no impedance source.
+function _line_impedance(t::NetworkTables, i)
+    row = t.line.inline[i]
+    row != 0 && !(isempty(t.impedance.R_series[row]) && isempty(t.impedance.X_series[row])) &&
+        return row, 1.0
+    len = isdeclared(t.line.length[i]) ? t.line.length[i] : 1.0
+    isfinite(len) && len >= 0 || throw(ArgumentError(
+        "Line $(repr(t.line.id[i])): length must be finite and nonnegative (got $len)."))
+    return t.line.linecode[i], len
+end
+
+# What lines need of one row of the impedance table, worked out once however many
+# lines share it. Series values are for a length of one.
+struct _LineBlock
+    z_norm::Float64
+    ideal::Vector{Int}
+    ys::Matrix{ComplexF64}
+    y_from::Matrix{ComplexF64}
+    y_to::Matrix{ComplexF64}
+end
+
+function _LineBlock(z::ImpedanceTable, row, line_id)
+    R, X = z.R_series[row], z.X_series[row]
+    isempty(R) && isempty(X) && throw(ArgumentError(_no_impedance_message(line_id)))
+    n = max(size(R, 1), size(X, 1))
+    isempty(R) || isempty(X) || _check_line_rx(R, X)
+    Z = _complex_block(R, X, n)
+    ideal = _line_ideal_conductors(Z, line_id)
+    _LineBlock(norm(Z), ideal, _series_admittance(Z, ideal),
+               _complex_block(z.G_from[row], z.B_from[row], n),
+               _complex_block(z.G_to[row], z.B_to[row], n))
+end
+
+# Leading n×n block of `re + im·j`; an absent matrix or entry is zero.
+_complex_block(re, im, n) = complex.(_zero_padded_block(re, n), _zero_padded_block(im, n))
+
+_no_impedance_message(line_id) =
+    "Line $(repr(line_id)): no impedance source (missing or unknown linecode, " *
+    "or no series matrices). Declare an exact zero impedance explicitly " *
+    "for an ideal line (validation reports E.INT.UNKNOWN_LINECODE)."
+
+# The block of each impedance row that a line uses.
+function _line_blocks(t::NetworkTables)
+    blocks = Vector{Union{Nothing,_LineBlock}}(nothing, _nrows(t.impedance))
+    for i in eachindex(t.line.id)
+        row, _ = _line_impedance(t, i)
+        row == 0 && throw(ArgumentError(_no_impedance_message(t.line.id[i])))
+        blocks[row] === nothing && (blocks[row] = _LineBlock(t.impedance, row, t.line.id[i]))
+    end
+    return blocks
+end
+
+# Conductors of a line that join their two terminals instead of having an
+# admittance: all of them on a line below the cutoff or of zero length.
+_joined_conductors(b::_LineBlock, len, cutoffs::YbusCutoffs) =
+    len == 0 || b.z_norm * len < cutoffs.line_z_ohm ? axes(b.ys, 1) : b.ideal
+
+"""
+    _YbusRows
+
+The row of `Y` of every node: `of_node[n]` is the row of node `n` of the node
+table, or 0 for a node at earth potential, and `node[r]` is the node that names
+row `r`, the first of those that share it.
+"""
+struct _YbusRows
+    of_node::Vector{Int32}
+    node::Vector{Int32}
+end
+
+# Nodes by bus row and terminal name.
+function _name_order(t::NetworkTables)
+    order = collect(Int32, eachindex(t.node.terminal))
+    for b in eachindex(t.bus.id)
+        sort!(view(order, bus_nodes(t, b)); by=n -> t.node.terminal[n]::String)
+    end
+    return order
+end
+
+# Union-find over places in the name order; the first place represents a group,
+# so the labels do not depend on the order of the elements.
+function _place_root(parent, i)
+    while parent[i] != i
+        parent[i] = parent[parent[i]]
+        i = parent[i]
+    end
+    return i
+end
+
+function _join!(parent, a, b)
+    ra, rb = _place_root(parent, a), _place_root(parent, b)
+    ra < rb ? (parent[rb] = ra) : (parent[ra] = rb)
+    return nothing
 end
 
 """
-    _ybus_nodes(net; cutoffs=YbusCutoffs(), alias_switches=true) -> _YbusIndex
+    _ybus_rows(t, xfmrs, blocks; cutoffs, alias_switches=true) -> _YbusRows
 
-Assign the deterministic integer node ordering for `net`'s Ybus. Grounded
-terminals map to the earth reference (index `0`); closed switches, negligible-Z
-lines alias their terminal pairs onto
-a shared node. A switch is closed unless its `open_switch` field is `true`; open
-switches alias nothing.
+Assign the rows of the passive Ybus. Grounded terminals get row 0; closed
+switches, negligible lines and ideal conductors give their two terminals one row.
 
-`alias_switches=false` keeps closed-switch terminals as distinct nodes — used by
-`ybus_augmented(...; switches=:constrain)`, which ties them with explicit
-constraint rows instead (yielding the switch currents as solution unknowns).
+`alias_switches=false` keeps the terminals of closed switches apart, for
+`ybus_augmented(...; switches=:constrain)`, which ties them with constraint rows
+and so has the switch currents as unknowns. `drop_earth=false` gives grounded
+terminals rows as well, for a balance that includes the current from earth.
 """
-function _ybus_nodes(net::Dict{String,Any}; cutoffs::YbusCutoffs=YbusCutoffs(),
-                     alias_switches::Bool=true)
-    _validate_nw_ybus_references(net)
-    linecodes = get(net, "linecode", Dict())
+function _ybus_rows(t::NetworkTables, xfmrs::_TransformerRecords, blocks;
+                    cutoffs::YbusCutoffs, alias_switches::Bool=true, drop_earth::Bool=true)
+    order = _name_order(t)
+    place = invperm(order)
+    parent = collect(Int32, eachindex(order))
+    join!(a, b) = _join!(parent, place[a], place[b])
 
-    # 1. every declared (bus, terminal)
-    all_nodes = _Node[]
-    for (bid, bus) in get(net, "bus", Dict())
-        for t in get(bus, "terminal_names", String[])
-            push!(all_nodes, (bid, string(t)))
-        end
-    end
-
-    uf = _UF()
-    for n in all_nodes
-        _uf_find(uf, n)   # register
-    end
-
-    # 2. alias closed switches (skipped when they become constraint rows)
     if alias_switches
-        for (sid, sw) in get(net, "switch", Dict())
-            _ybus_switch_is_open(sid, sw) && continue
-            bfr = get(sw, "bus_from", ""); bto = get(sw, "bus_to", "")
-            tmf = string.(get(sw, "terminal_map_from", String[]))
-            tmt = string.(get(sw, "terminal_map_to", String[]))
-            for k in 1:min(length(tmf), length(tmt))
-                _uf_union!(uf, (bfr, tmf[k]), (bto, tmt[k]))
-            end
+        for i in eachindex(t.switch.id)
+            t.switch.open_switch[i] === true && continue
+            foreach(join!, t.switch.terminal_map_from[i], t.switch.terminal_map_to[i])
         end
     end
-
-    # 3. alias negligible-impedance lines (unity coupling), and the ideal
-    #    (zero-row) conductors of the other lines
-    for (lid, ln) in get(net, "line", Dict())
-        Z, _ = _line_z_complex(ln, linecodes)
-        Z === nothing && continue
-        bfr = get(ln, "bus_from", ""); bto = get(ln, "bus_to", "")
-        tmf = string.(get(ln, "terminal_map_from", String[]))
-        tmt = string.(get(ln, "terminal_map_to", String[]))
-        ks = _line_is_negligible(Z, cutoffs) ?
-            (1:min(length(tmf), length(tmt))) : _line_ideal_conductors(Z, lid)
-        for k in ks
-            k <= min(length(tmf), length(tmt)) || continue
-            _uf_union!(uf, (bfr, tmf[k]), (bto, tmt[k]))
+    for i in eachindex(t.line.id)
+        row, len = _line_impedance(t, i)
+        block = blocks[row]::_LineBlock
+        from, to = t.line.terminal_map_from[i], t.line.terminal_map_to[i]
+        for k in _joined_conductors(block, len, cutoffs)
+            k <= min(length(from), length(to)) && join!(from[k], to[k])
         end
     end
+    for (a, b) in _transformer_bonds(xfmrs.net)
+        join!(_node_number(t, xfmrs, a), _node_number(t, xfmrs, b))
+    end
 
-    # Autotransformers have a shared reference bushing, unlike isolated YY.
-    for (tid,x) in get(get(net,"transformer",Dict()),"single_phase_autotransformer",Dict())
-        _check_regulator_earth_reference(net,tid,x,_neutral_labels(net))
+    # Grounding is a property of the whole joined group: a terminal joined to a
+    # grounded one is itself at earth.
+    earthed = falses(length(order))
+    drop_earth && for n in _ybus_earthed(t, xfmrs)
+        earthed[_place_root(parent, place[n])] = true
+    end
+    of_node = zeros(Int32, length(order))
+    node = Int32[]
+    for i in eachindex(order)
+        root = _place_root(parent, i)
+        earthed[root] && continue
+        root == i && push!(node, order[i])      # a root comes first in its group
+        of_node[order[i]] = root == i ? length(node) : of_node[order[root]]
+    end
+    return _YbusRows(of_node, node)
+end
+
+# Nodes at earth potential in the passive Ybus: the perfectly grounded terminals,
+# and transformer neutrals grounded through an explicit zero impedance, which is
+# the same exact V = 0 tie made inside the unit.
+#
+# Unlike the OPF extension's `_grounded_terminals`, this deliberately does NOT
+# auto-ground voltage-source-bus neutrals: whether such a neutral is earthed
+# depends on the actual grounding element (a grounding reactor is imported as a
+# finite shunt, not a perfect ground), and the "explicit neutral" convention
+# keeps every non-perfectly-grounded neutral as its own node. A voltage source
+# is a boundary injection, not part of the passive admittance, so it neither
+# grounds a node nor stamps into `Y`.
+_ybus_earthed(t::NetworkTables, xfmrs::_TransformerRecords) = Iterators.flatten((
+    findall(t.node.grounded),
+    (_node_number(t, xfmrs, node) for node in _transformer_solid_neutral_terminals(xfmrs.net))))
+
+# Pairs of terminals that a regulator joins with a conductor. Autotransformers
+# have a shared reference bushing, unlike an isolated YY unit. The common phase of
+# a finite open-delta bank is a copper through-wire, independently of its taps and
+# leakage. The native OPF imposes the same bonds.
+function _transformer_bonds(net)
+    bonds = Tuple{_Node,_Node}[]
+    labels = _neutral_labels(net)
+    for (tid, x) in get(net["transformer"], "single_phase_autotransformer", Dict())
+        _check_regulator_earth_reference(net, tid, x, labels)
         bond = _autotransformer_bond(x; neutral_labels=_xfmr_neutral_labels(net))
-        bond === nothing || _uf_union!(uf,bond...)
+        bond === nothing || push!(bonds, bond)
     end
-
-    # The common phase of a finite open-delta bank is a copper through-wire,
-    # independently of its taps/leakage. The native OPF imposes this same bond.
-    for x in values(get(get(net,"transformer",Dict()),"open_delta_regulator",Dict()))
-        a,b=_open_delta_bond(x;neutral_labels=_neutral_labels(net))
-        _uf_union!(uf,a,b)
+    for x in values(get(net["transformer"], "open_delta_regulator", Dict()))
+        push!(bonds, _open_delta_bond(x; neutral_labels=labels))
     end
-
-    # 5. collapse grounded terminals onto the earth reference. Grounding is a
-    #    property of the whole aliased GROUP: a terminal fused (via a closed
-    #    switch / negligible-Z line / 1:1 ideal transformer) with a perfectly
-    #    grounded terminal is itself at earth — so membership is checked on the
-    #    group representative, not just the terminal itself.
-    grounded = _ybus_grounded_terminals(net)
-    grounded_reps = Set{_Node}(_uf_find(uf, g) for g in grounded)
-
-    # 6. assign integer indices to the surviving representative nodes
-    reps = Dict{_Node,Int}()   # representative -> index
-    ordered = _Node[]
-    of = Dict{_Node,Int}()
-    # Deterministic node order: sort terminals, index by representative.
-    for n in sort(all_nodes)
-        r = _uf_find(uf, n)
-        if r in grounded_reps
-            of[n] = 0
-            continue
-        end
-        idx = get(reps, r, 0)
-        if idx == 0
-            push!(ordered, r)
-            idx = length(ordered)
-            reps[r] = idx
-        end
-        of[n] = idx
-    end
-    _YbusIndex(ordered, of)
+    return bonds
 end
 
 # Exact galvanic bond shared by native equations and passive node assembly.
@@ -357,42 +405,43 @@ end
 # shorter one would drop conductors and mutual coupling and give a
 # plausible-but-wrong block.
 #
-# An ideal conductor (zero series-impedance row, see `_line_ideal_conductors`)
-# has no series admittance. With `allow_ideal=true` (network assembly, which
-# aliases the conductor's end terminals in the node index) its series rows are
-# left empty and only its shunt terms are stamped; otherwise it is refused,
-# since the returned block alone would describe an open conductor.
+# An ideal conductor (zero series-impedance row, see `_line_ideal_conductors`) has
+# no series admittance, so the block alone cannot describe it and it is refused.
 function _line_yprim(line::Dict{String,Any}, linecodes::AbstractDict;
-                     allow_ideal::Bool=false, line_id=get(line, "id", "<line>"))
-    Z, nz = _line_z_complex(line, linecodes)
-    (Z === nothing || nz == 0) && return (_Node[], zeros(ComplexF64, 0, 0))
+                     line_id=get(line, "id", "<line>"))
+    Z, n = _line_z_complex(line, linecodes)
+    (Z === nothing || n == 0) && return (_Node[], zeros(ComplexF64, 0, 0))
     bfr = get(line, "bus_from", ""); bto = get(line, "bus_to", "")
     tmf = string.(get(line, "terminal_map_from", String[]))
     tmt = string.(get(line, "terminal_map_to", String[]))
-    length(tmf) == nz && length(tmt) == nz || throw(ArgumentError(
-        "Line $(repr(line_id)): impedance matrix is $(nz)×$(nz) but the terminal " *
-        "maps have lengths ($(length(tmf)), $(length(tmt))); there is no " *
-        "meaningful truncation (validation reports E.INT.LINE_DIM_MISMATCH)."))
-    n = nz
+    _check_line_maps(line_id, n, length(tmf), length(tmt))
     ideal = _line_ideal_conductors(Z, line_id)
-    isempty(ideal) || allow_ideal || throw(ArgumentError(
+    isempty(ideal) || throw(ArgumentError(
         "Line $(repr(line_id)): conductor(s) $(ideal) have zero series impedance " *
         "(ideal conductors), which have no admittance form; `ybus_passive` " *
         "aliases their end terminals instead."))
-    keep = setdiff(1:n, ideal)
-    ys = zeros(ComplexF64, n, n)
-    ys[keep, keep] .= inv(Z[keep, keep])           # series admittance (S)
-    Yfr, Yto = _line_shunt_complex(line, linecodes)
+    ys = _series_admittance(Z, ideal)
     # Sparse shunt declarations are zero-padded to the conductor count.
-    trunc(M) = M === nothing ? zeros(ComplexF64, n, n) : ComplexF64.(_zero_padded_block(M, n))
-    y_fr = trunc(Yfr); y_to = trunc(Yto)
-    Y = zeros(ComplexF64, 2n, 2n)
-    Y[1:n, 1:n]         .= ys .+ y_fr
-    Y[n+1:2n, n+1:2n]   .= ys .+ y_to
-    Y[1:n, n+1:2n]      .= .-ys
-    Y[n+1:2n, 1:n]      .= .-ys
-    nodes = vcat([(bfr, tmf[k]) for k in 1:n], [(bto, tmt[k]) for k in 1:n])
-    (nodes, Y)
+    y_fr, y_to = map(_line_shunt_complex(line, linecodes)) do M
+        M === nothing ? zeros(ComplexF64, n, n) : _zero_padded_block(M, n)
+    end
+    nodes = vcat([(bfr, t) for t in tmf], [(bto, t) for t in tmt])
+    (nodes, [ys .+ y_fr  -ys; -ys  ys .+ y_to])
+end
+
+function _check_line_maps(line_id, n, n_from, n_to)
+    n_from == n && n_to == n || throw(ArgumentError(
+        "Line $(repr(line_id)): impedance matrix is $(n)×$(n) but the terminal " *
+        "maps have lengths ($n_from, $n_to); there is no " *
+        "meaningful truncation (validation reports E.INT.LINE_DIM_MISMATCH)."))
+end
+
+# Inverse of the block of `Z` without the ideal conductors, whose rows stay zero.
+function _series_admittance(Z::AbstractMatrix, ideal)
+    keep = setdiff(axes(Z, 1), ideal)
+    ys = zeros(ComplexF64, size(Z))
+    ys[keep, keep] = inv(Z[keep, keep])
+    ys
 end
 
 """
@@ -463,22 +512,18 @@ end
 Base.show(io::IO, r::YbusResult) =
     print(io, "YbusResult($(length(r.nodes)) nodes, $(nnz(r.Y)) nonzeros)")
 
-# Scatter a primitive block into the COO accumulators, dropping any row/column
-# that resolves to the earth reference (index 0).
-function _scatter!(I, J, V, blk_nodes, blk_Y, idx::_YbusIndex)
-    m = length(blk_nodes)
-    gi = [get(idx.of, blk_nodes[k], 0) for k in 1:m]
-    for a in 1:m
-        ga = gi[a]
-        ga == 0 && continue                    # reference row — not kept
-        for b in 1:m
-            gb = gi[b]
-            gb == 0 && continue                # V=0 column — contributes nothing
-            y = blk_Y[a, b]
-            iszero(y) && continue
-            push!(I, ga); push!(J, gb); push!(V, y)
-        end
+# Add the block `Y` between the given rows to the COO accumulators. Row 0 is the
+# earth reference: its equation is not kept, and its zero voltage adds nothing.
+function _scatter!(I, J, V, rows, Y)
+    for (b, col) in enumerate(rows), (a, row) in enumerate(rows)
+        _stamp!(I, J, V, row, col, Y[a, b])
     end
+end
+
+function _stamp!(I, J, V, row, col, y::ComplexF64)
+    (row == 0 || col == 0 || iszero(y)) && return
+    push!(I, row); push!(J, col); push!(V, y)
+    return
 end
 
 """
@@ -504,6 +549,9 @@ nonzero row, so isolation alone does not imply a singular `Y`.
 [`connectivity_analysis`](@ref) reports open-switch
 endpoints without a closed path to a source as `open_switch_isolated_buses`.
 
+A line, switch, shunt, capacitor or transformer that names a bus or terminal the
+case does not declare raises an `ArgumentError`; it is not read as earth.
+
 Transformers requiring a border (effective leakage at/below `cutoffs.xfmr_z_ohm`)
 raise `ArgumentError`. Use `ybus_augmented` for the supported winding domains;
 a shunt-only primitive is not a complete network element.
@@ -511,70 +559,123 @@ a shunt-only primitive is not a complete network element.
 function ybus_passive(net::Dict{String,Any}; cutoffs::YbusCutoffs=YbusCutoffs(),
                       config=nothing)::YbusResult
     cutoffs = _ybus_cutoffs(cutoffs, config, :ybus_passive)
-    idx = _ybus_nodes(net; cutoffs)
+    t = _passive_tables(net)
+    Y, rows = ybus_passive(t; cutoffs)
+    idx = _named_rows(t, rows)
+    YbusResult(Y, idx.nodes, idx.of)
+end
+
+# The same matrix from tables, as `(; Y, rows)` with a `_YbusRows`: no names, which
+# would take more memory than the matrix. Internal, like the tables.
+function ybus_passive(t::NetworkTables; cutoffs::YbusCutoffs=YbusCutoffs())
+    system = _PassiveSystem(t; cutoffs)
     I = Int[]; J = Int[]; V = ComplexF64[]
-    _stamp_passive!(I, J, V, net, idx, cutoffs)
-    n = length(idx.nodes)
-    YbusResult(sparse(I, J, V, n, n), idx.nodes, idx.of)
+    _stamp_passive!(I, J, V, system)
+    n = length(system.rows.node)
+    (; Y=sparse(I, J, V, n, n), rows=system.rows)
 end
 
-# Stamp every passive element (lines, shunts, capacitors, transformers) into the
-# COO accumulators for node index `idx`. Shared by ybus_passive, ybus_linearized
-# (which appends the load-admittance stamps on top) and ybus_augmented (which
-# passes `skip_transformers` for the units promoted to ideal-coupling rows).
-function _stamp_passive!(I, J, V, net::Dict{String,Any}, idx::_YbusIndex, cutoffs::YbusCutoffs;
+# The tables of the elements that make up the passive network. The case is read as
+# it stands: its terminals are not renamed (normalization turns the integer 4 into
+# "n"), because the caller looks rows up by name, and no time series is applied.
+const _PASSIVE_COLLECTIONS =
+    ("bus", "linecode", "line", "switch", "shunt", "capacitor", "transformer", "terminal_conventions")
+# An admittance does not depend on a limit, so a faulty limit is no reason to refuse one.
+const _LIMIT_FIELDS = (String.(setdiff(fieldnames(BusTable), (:id, :node_ptr)))...,
+                       "i_max", "s_max", "i_max_from", "i_max_to")
+function _passive_tables(net::Dict{String,Any})
+    _validate_nw_ybus_references(net)       # says more than the reader's own errors
+    _read_network(Dict{String,Any}(k => net[k] for k in _PASSIVE_COLLECTIONS if haskey(net, k));
+                  unread=_LIMIT_FIELDS)
+end
+
+# A network with what its assembly needs, for the functions that add to the
+# passive matrix.
+struct _PassiveSystem
+    tables::NetworkTables
+    xfmrs::_TransformerRecords
+    blocks::Vector{Union{Nothing,_LineBlock}}
+    cutoffs::YbusCutoffs
+    rows::_YbusRows
+end
+
+function _PassiveSystem(t::NetworkTables; cutoffs::YbusCutoffs=YbusCutoffs(), alias_switches::Bool=true,
+                        drop_earth::Bool=true)
+    xfmrs = _TransformerRecords(t)
+    _validate_nw_ybus_references(xfmrs.net)
+    blocks = _line_blocks(t)
+    rows = _ybus_rows(t, xfmrs, blocks; cutoffs, alias_switches, drop_earth)
+    _PassiveSystem(t, xfmrs, blocks, cutoffs, rows)
+end
+
+_node_name(t::NetworkTables, n)::_Node = (t.bus.id[t.node.bus[n]], t.node.terminal[n]::String)
+
+# The rows by `(bus, terminal)` name.
+_named_rows(t::NetworkTables, rows::_YbusRows) = _YbusIndex(
+    [_node_name(t, n) for n in rows.node],
+    Dict{_Node,Int}(_node_name(t, n) => r for (n, r) in enumerate(rows.of_node)))
+
+# Stamp every passive element into the COO accumulators. Shared by ybus_passive,
+# ybus_linearized (which adds the load admittances) and ybus_augmented (which skips
+# the series part of the units it turns into ideal-coupling rows).
+function _stamp_passive!(I, J, V, s::_PassiveSystem;
                          skip_transformers::Set{Tuple{String,String}}=Set{Tuple{String,String}}())
-    linecodes = get(net, "linecode", Dict())
-
-    # lines (skip the negligible ones — they are aliased in the index)
-    for (lid, ln) in get(net, "line", Dict())
-        Z, _ = _line_z_complex(ln, linecodes)
-        Z === nothing && throw(ArgumentError(
-            "Line $(repr(lid)): no impedance source (missing or unknown linecode, " *
-            "or no series matrices). Declare an exact zero impedance explicitly " *
-            "for an ideal line (validation reports E.INT.UNKNOWN_LINECODE)."))
-        _line_is_negligible(Z, cutoffs) && continue
-        nodes, Y = _line_yprim(ln, linecodes; allow_ideal=true, line_id=lid)
-        isempty(nodes) || _scatter!(I, J, V, nodes, Y, idx)
-    end
-
-    # shunts
-    for (_, sh) in get(net, "shunt", Dict())
-        nodes, Y = _shunt_yprim(sh)
-        isempty(nodes) || _scatter!(I, J, V, nodes, Y, idx)
-    end
-
-    # capacitors
-    nlabels = _cap_neutral_labels(net)
-    for (cid, cp) in get(net, "capacitor", Dict())
-        nodes, Y = _capacitor_yprim(cp; neutral_labels=nlabels, name=cid)
-        isempty(nodes) || _scatter!(I, J, V, nodes, Y, idx)
-    end
-
-    # transformers (finite primitives, or shunts for explicitly bordered units)
-    _scatter_transformers!(I, J, V, net, idx, cutoffs; skip=skip_transformers)
-    return
+    of_node = s.rows.of_node
+    _stamp_lines!(I, J, V, s.tables, s.blocks, s.cutoffs, of_node)
+    _stamp_shunts!(I, J, V, s.tables, of_node)
+    _stamp_transformers!(I, J, V, s, skip_transformers)
 end
 
-# Stamp every transformer's finite contribution. Promoted units
-# omit only the series part; their magnetizing and grounding branches remain.
-function _scatter_transformers!(I, J, V, net, idx::_YbusIndex, cutoffs::YbusCutoffs;
-                                skip::Set{Tuple{String,String}}=Set{Tuple{String,String}}())
-    xfmrs = get(net, "transformer", Dict())
-    xfmrs isa Dict || return
-    nlabels = _xfmr_neutral_labels(net)
-    for (subtype, sub) in xfmrs
-        sub isa Dict && !isempty(sub) || continue
-        for (xid, x) in sub
-            promoted = (string(subtype), string(xid)) in skip
-            nodes, Y = if promoted
-                _transformer_shunt_yprim(x, subtype; neutral_labels=nlabels)
-            elseif subtype == "n_winding"
-                nwinding_yprim(x; cutoffs)
-            else
-                transformer_yprim(x, subtype; cutoffs, neutral_labels=nlabels)
-            end
-            isempty(nodes) || _scatter!(I, J, V, nodes, Y, idx)
+# Nominal Π model. The lines that join their terminals as a whole are in the rows
+# already; an ideal conductor of another line has only its shunt part here.
+function _stamp_lines!(I, J, V, t::NetworkTables, blocks, cutoffs::YbusCutoffs, of_node)
+    for i in eachindex(t.line.id)
+        row, len = _line_impedance(t, i)
+        block = blocks[row]::_LineBlock
+        block.z_norm * len < cutoffs.line_z_ohm && continue
+        from, to = t.line.terminal_map_from[i], t.line.terminal_map_to[i]
+        n = size(block.ys, 1)
+        _check_line_maps(t.line.id[i], n, length(from), length(to))
+        for b in 1:n, a in 1:n
+            ys = len == 0 ? 0.0im : block.ys[a, b] / len
+            fa, fb, ta, tb = of_node[from[a]], of_node[from[b]], of_node[to[a]], of_node[to[b]]
+            _stamp!(I, J, V, fa, fb, ys + block.y_from[a, b] * len)
+            _stamp!(I, J, V, ta, tb, ys + block.y_to[a, b] * len)
+            _stamp!(I, J, V, fa, tb, -ys)
+            _stamp!(I, J, V, ta, fb, -ys)
         end
+    end
+end
+
+# G and B of a shunt are read entry by entry over the terminal map, an omitted
+# entry being zero and an entry beyond the map ignored, as in the OPF injector.
+function _stamp_shunts!(I, J, V, t::NetworkTables, of_node)
+    entry(M, a, b) = a <= size(M, 1) && b <= size(M, 2) ? M[a, b] : 0.0
+    for i in eachindex(t.shunt.id)
+        nodes, G, B = t.shunt.terminal_map[i], t.shunt.G[i], t.shunt.B[i]
+        for b in eachindex(nodes), a in eachindex(nodes)
+            _stamp!(I, J, V, of_node[nodes[a]], of_node[nodes[b]], complex(entry(G, a, b), entry(B, a, b)))
+        end
+    end
+    labels = _cap_neutral_labels(t.document)
+    for (i, record) in enumerate(_write_records(t, :capacitor, t.capacitor))
+        _, B = _cap_bmatrix(record; neutral_labels=labels, name=t.capacitor.id[i])
+        _scatter!(I, J, V, view(of_node, t.capacitor.terminal_map[i]), im .* B)
+    end
+end
+
+# Units in `skip` omit only the series part; their magnetizing and grounding
+# branches remain.
+function _stamp_transformers!(I, J, V, s::_PassiveSystem, skip)
+    labels = _xfmr_neutral_labels(s.xfmrs.net)
+    for (subtype, units) in s.xfmrs.net["transformer"], (id, x) in units
+        nodes, Y = if (subtype, id) in skip
+            _transformer_shunt_yprim(x, subtype; neutral_labels=labels)
+        elseif subtype == "n_winding"
+            nwinding_yprim(x; cutoffs=s.cutoffs)
+        else
+            transformer_yprim(x, subtype; cutoffs=s.cutoffs, neutral_labels=labels)
+        end
+        _scatter!(I, J, V, [s.rows.of_node[_node_number(s.tables, s.xfmrs, n)] for n in nodes], Y)
     end
 end
