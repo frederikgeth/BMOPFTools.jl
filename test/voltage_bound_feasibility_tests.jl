@@ -38,11 +38,12 @@ const _VBF_OUTSIDE_LIMITS = Dict(
     "scenario_edits/pf_3ph_line_upstream.dss" => "an unbalanced load pulls phase c to 202 V of 244.4 V, below -10 %")
 
 const _VBF_MARGIN = 2
-# Two conductors of this deck are tied to nothing but each other
-# (`E.INT.NO_VOLTAGE_REFERENCE`). It solves with all nine settings as it is. With a limit
-# of any kind on its other, fed conductor, Ipopt's restoration phase fails with the three
-# settings that use the default scaling, so one success is enough.
-const _VBF_FRAGILE = ("line_geometry/synthetic_ts.dss",)
+# Decks with conductors that nothing ties to the voltage reference, so that their
+# voltages can shift freely (`E.INT.NO_VOLTAGE_REFERENCE`, which the test checks). They
+# solve with all nine settings as they are. With limits, also very wide ones or those
+# written before issue #960, Ipopt stops with an error at some of the settings, and at
+# which ones depends on the platform. One success is enough for them.
+const _VBF_FRAGILE = ("line_geometry/synthetic_ts.dss", "transformer_interoperability/single_phase.dss")
 
 # The cases of issue #960, and those with the same cause: they must be among the
 # fixtures that solve, so that the gate cannot pass by skipping them.
@@ -78,7 +79,9 @@ const _VBF_WITNESSES = (
         if haskey(_VBF_OUTSIDE_LIMITS, name)
             @test (name, solved_with) == (name, 0)
         else
-            needed = name in _VBF_FRAGILE ? 1 : max(1, solve_count(net) - _VBF_MARGIN)
+            fragile = name in _VBF_FRAGILE
+            fragile && @test any(f -> f.code == "E.INT.NO_VOLTAGE_REFERENCE", quiet(() -> analyze(net)).findings)
+            needed = fragile ? 1 : max(1, solve_count(net) - _VBF_MARGIN)
             @test (name, solved_with) == (name, max(solved_with, needed))
         end
     end

@@ -147,7 +147,8 @@ end
 # None of these makes a return of a conductor that is a corner of a delta
 # (`_delta_corners`): an earthed corner is a phase at 0 V. Otherwise the label keeps its
 # role, which then counts as decided if a corner of a delta shows it.
-# Only the nominals of the voltage bounds use this; the levels and the terminal order of the bound arrays do not.
+# Only the nominals of the voltage bounds use this; the levels and the terminal order of
+# the bound arrays do not.
 function _with_shown_returns(net)
     returns, settled = _shown_labels(net)
     isempty(returns) && !settled && return net
