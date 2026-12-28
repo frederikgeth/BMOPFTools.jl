@@ -168,6 +168,7 @@
 "transformer_types_tests.jl" = 2.3
 "two_bus_feasibility_tests.jl" = 4.8
 "unbalance_rate_limit_tests.jl" = 19.4
+"unloaded_taps_tests.jl" = 16.0
 "upstream_supply_edit_opf_tests.jl" = 2.8
 "upstream_supply_edit_tests.jl" = 2.6
 "validation_matrix_tests.jl" = 2.1

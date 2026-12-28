@@ -38,6 +38,8 @@ function domain_rules_check(net::Dict{String,Any},
     _check_transformer_ratings(net, findings, thresholds, n_checks)
     _check_transformer_neutral_grounding(net, findings, n_checks)
     _check_transformer_tap_bounds(net, findings, n_checks)
+    result["unloaded_free_taps"], result["free_taps_not_named"] =
+        _check_unloaded_free_taps(net, findings, n_checks)
     _check_transformer_ideal(net, findings, thresholds, n_checks)
     _check_transformer_resistance_absent(net, findings, n_checks)
     _check_transformer_leakage_physical(net, findings, n_checks)
@@ -1528,6 +1530,42 @@ function _check_transformer_tap_bounds(net, findings, n_checks)
             end
         end
     end
+end
+
+# A free tap on a transformer that feeds nothing: a variable the solver must
+# place although no customer's voltage depends on it.
+function _check_unloaded_free_taps(net, findings, n_checks)
+    n_checks[] += 1
+    named = Dict{String,Any}[]; others = Dict{String,Any}[]
+    for u in _unloaded_free_taps(net)
+        if u.reason !== nothing
+            push!(others, Dict{String,Any}("subtype" => u.subtype, "id" => u.id, "reason" => u.reason))
+            continue
+        end
+        push!(named, Dict{String,Any}("subtype" => u.subtype, "id" => u.id, "downstream_buses" => u.downstream))
+        range = join((string(x.regulator === nothing ? "" : "regulator $(x.regulator) ",
+                             "from $(x.lo) to $(x.hi)") for x in u.taps), ", ")
+        push!(findings, Finding(INFO, "I.DOM.XFMR_FREE_TAP_NO_CUSTOMERS", :domain_rules,
+            :transformer, u.id,
+            "Transformer '$(u.id)' ($(u.subtype)): the tap is free ($range), but no load, " *
+            "generator or IBR is downstream. The tap changes the no-load power there by an " *
+            "estimated $(_fmt_va(u.tap_dependent_va)), so two solutions can differ in it and in " *
+            "the voltages downstream without meaning. " *
+            (u.limit === nothing ? "Fix the tap, or leave this part out of a comparison of solutions." :
+             "Leave this part out of a comparison of solutions. Fixing the tap at " *
+             "$(join(u.held, ", ")) may make the case infeasible: $(u.limit)."),
+            Dict{String,Any}("subtype" => u.subtype, "sides" => u.sides, "buses" => u.buses,
+                "taps" => [Dict{String,Any}("regulator" => x.regulator, "min" => x.lo,
+                                            "max" => x.hi, "stored" => x.stored, "declared" => x.declared) for x in u.taps],
+                "n_downstream_buses" => length(u.downstream),
+                "downstream_buses" => u.downstream[1:min(end, _DOWNSTREAM_BUS_WITNESSES)],
+                "n_downstream_shunts" => u.n_shunts, "no_load_w" => u.no_load_w,
+                "no_load_va" => u.no_load_va, "tap_dependent_va" => u.tap_dependent_va,
+                "tap_dependent_limit_share" => _UNLOADED_TAP_POWER_SHARE,
+                "tap_dependent_limit_va" => u.rating === nothing ? nothing : _UNLOADED_TAP_POWER_SHARE * u.rating,
+                "s_rating_va" => u.rating, "limit_at_held_tap" => u.limit)))
+    end
+    (named, others)
 end
 
 # A neutral impedance (`r/x_neutral_*`) that the OPF and the admittance
