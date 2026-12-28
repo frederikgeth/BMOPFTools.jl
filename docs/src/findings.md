@@ -558,6 +558,31 @@ name carries no code is not reported, nor is a `wire_data` entry of a cable.
 | `I.PROV.VOLTAGE_SNAP_AMBIGUOUS` | I | Raised by [`augment_case`](@ref) with `augment.voltage_snap.enabled = true` and stored in the manifest's `edit_findings`: buses whose nominal voltage two standard levels could explain: the nearest is within `augment.voltage_snap.tolerance`, and another is within 7 %, or within the tolerance and less than twice as far. Examples are 10.5 kV (10 or 11 kV) and 34.65 kV (33 kV at 1.05 pu, or 35 kV). The voltage is not snapped and the bounds refer to it as it is. One Finding per pair of levels, with `buses`, `v_nom` and `levels` (phase-to-neutral volts). Set `v_declared` on these buses. |
 | `I.PROV.CONDUCTOR_RESISTANCE_UNRESOLVED` | I | Raised by [`augment_case`](@ref) with `apply_thermal = true` and stored in the manifest's `edit_findings`: linecodes that got no estimated rating because the conductor's own resistance could not be separated from the earth return or another common return. `detail["by_linecode"]` gives a `reason` for each: `one_conductor`, `mutual_sign`, `unequal_conductors`, `nonpositive_difference`, `nonfinite_resistance`, or `unidentified_common_return` (recovered, but only with confidence `:low`, below `thermal_min_confidence`). Give `i_max`, or keep the `derivation` record of the matrix. |
 
+### Load placement
+
+A conversion that places each customer at the nearest known point leaves some
+buses with several customers and the service ends beside them empty. These
+Findings compare the two in the low-voltage areas of a network and give one
+verdict per network. The definitions, the test and the result keys are in
+[Load placement](analysis_results.md#Load-placement); the limits are the keys
+`provenance.load_placement.*` of the
+[configuration reference](@ref config-reference).
+
+Read the 6 % limit as a judgment. It was chosen after measuring 190 networks
+with 100 or more load buses in December 2026, of which ten had loads placed by
+address. It warned on nine of those ten and on none of the others, but all ten
+come from one utility and one conversion method. The simulations behind it
+assumed the rates of flats, vacant connections, street lights and looped
+services; with twice the assumed rates, 68 of 100 correct placements were
+flagged. No placement was checked in the field.
+
+| Code | Sev | Trigger & rationale |
+|---|---|---|
+| `W.PROV.LOAD_PLACEMENT` | W | More low-voltage load buses hold several customers and can each be paired with an empty service end of their own nearby than the limit allows: 6 % of the load buses, or 9 % when loads on mains buses count too, each at the 1 % level of a binomial test, with at least five paired buses. Loads may have been assigned to the wrong connection points, which shifts voltage drop and loading between services. Flats, looped services and vacant connections give the same pattern, so check how the loads were assigned. `detail["tests"]` gives each count with its limit and p-value, and `detail["areas"]` lists the areas with most pairs (at most 20, with at most ten buses each, the free end of each and the distance). With `provenance.load_placement.region` empty, the general limits apply and the message says so; `detail["general_limits_assumed"]` is then true. `GB` and `UK` count only buses with more than two customers, against 5 %, because looped services are common there; that misses most smaller errors. |
+| `I.PROV.LOAD_SHARED_BUSES` | I | At least 25 % of the low-voltage load buses hold more customers than one connection normally serves, and some of them have no free service end of their own nearby (`detail["n_shared_buses_without_free_end"]`). The service lines of these customers are missing from the model, or the customers share a connection. The voltage drop on missing service lines is not in the results. Expected where half of the services or more are looped. |
+| `I.PROV.LOAD_RESOLUTION_MIXED` | I | At least five low-voltage areas, with at least 10 % of all service ends, have one or a few loads for the whole area, while other areas have loads at individual connections. Voltage drop and service loading are not comparable between the two groups. |
+| `W.PROV.LOAD_PLACEMENT_UNASSESSED` | W | The network is large enough for the check, but the case does not state enough to decide. `detail["reason"]` is `loads_left_out` when more than 10 % of the loads, or so many that fewer than 100 load buses remain, are in areas with a line without a valid length or without a single nominal voltage, `undetermined_shunts` when the answer depends on line ends with a shunt whose terminal may be a neutral or a phase, and `search_limit_reached` when more than 500 points lie within the search radius of a bus and the pairs beyond them could change the answer. Give the lines a length, connect the areas to a source, or declare `terminal_conventions`. |
+
 ### Control devices
 
 | Code | Sev | Trigger & rationale |

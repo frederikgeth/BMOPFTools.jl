@@ -838,6 +838,87 @@
             }
           }
         },
+        "load_placement": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "region": {
+              "type": "string",
+              "default": "",
+              "description": "Two-letter code of the jurisdiction, optionally with a suffix (`\"GB-NGED\"`), or an empty string. `GB` and `UK` allow two customers per connection, because looped services are common there; every other value allows one. When empty, the general limits apply and the message says so. It is not inferred from the network."
+            },
+            "reference_share": {
+              "type": "number",
+              "default": 0.06,
+              "description": "Limit for load buses that hold several customers and can be paired with an empty service end nearby, as a share of the load buses."
+            },
+            "reference_share_mains": {
+              "type": "number",
+              "default": 0.09,
+              "description": "The same limit when loads on mains buses are counted too."
+            },
+            "reference_share_looped": {
+              "type": "number",
+              "default": 0.05,
+              "description": "Replaces both limits when `region` is `GB` or `UK`; only buses with more than two customers count."
+            },
+            "significance_level": {
+              "type": "number",
+              "default": 0.01,
+              "description": "A count is above its limit when a binomial distribution at the limit gives that count or more with at most this probability. Buses are taken as independent, so the level is nominal."
+            },
+            "min_load_buses": {
+              "type": "integer",
+              "default": 100,
+              "description": "Load buses needed for a verdict; with fewer the check does not apply."
+            },
+            "min_paired_buses": {
+              "type": "integer",
+              "default": 5,
+              "description": "Paired buses needed for a warning."
+            },
+            "spacing_factor": {
+              "type": "number",
+              "default": 3.0,
+              "description": "Search radius for an empty end, as a multiple of the median distance along the network from a service end to the next."
+            },
+            "radius_min_m": {
+              "type": "number",
+              "default": 10.0,
+              "description": "Smallest search radius."
+            },
+            "radius_max_m": {
+              "type": "number",
+              "default": 1000.0,
+              "description": "Largest search radius."
+            },
+            "end_length_min_m": {
+              "type": "number",
+              "default": 2.0,
+              "description": "An empty line end shorter than this is a drawing stub, not an unused service."
+            },
+            "shared_share_min": {
+              "type": "number",
+              "default": 0.25,
+              "description": "Share of load buses with several customers from which they are noted."
+            },
+            "aggregate_areas_min": {
+              "type": "integer",
+              "default": 5,
+              "description": "Number of areas with one or a few loads for the whole area from which mixed resolution is noted."
+            },
+            "aggregate_end_share_min": {
+              "type": "number",
+              "default": 0.1,
+              "description": "Share of all low-voltage service ends that those areas must hold."
+            },
+            "undetermined_load_share_max": {
+              "type": "number",
+              "default": 0.1,
+              "description": "Share of loads in areas without a nominal voltage or with a line without a length above which there is no conclusion."
+            }
+          }
+        },
         "switch_like": {
           "type": "object",
           "additionalProperties": false,

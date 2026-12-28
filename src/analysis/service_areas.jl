@@ -434,7 +434,7 @@ function _service_area_nodes(ix, area::Int)
 end
 
 """
-    service_area_analysis(net, findings; voltage_levels=nothing) -> Dict{String,Any}
+    service_area_analysis(net, findings; voltage_levels=nothing, config=_DEFAULT_CONFIG) -> Dict{String,Any}
 
 Describe what is connected where: the buses without equipment, the dead-end
 branches that serve nobody, the areas that lines and closed switches join, and
@@ -457,11 +457,19 @@ The result keys are listed in the reference of analysis result keys. The
 pass works on radial and meshed networks with any number of sources. It raises
 `I.CONN.DEAD_END_BRANCHES` when a dead-end branch has two or more buses; a
 single empty end is reported by [`connectivity_analysis`](@ref).
+
+The block `"load_placement"` says whether loads share buses while service ends
+nearby have none. Its limits come from `config["provenance"]["load_placement"]`
+(see the [configuration reference](@ref config-reference)), and it is `"skipped"`
+without `voltage_levels`. It can raise `W.PROV.LOAD_PLACEMENT`,
+`I.PROV.LOAD_SHARED_BUSES`, `I.PROV.LOAD_RESOLUTION_MIXED` and
+`W.PROV.LOAD_PLACEMENT_UNASSESSED`.
 """
 function service_area_analysis(net::Dict{String,Any}, findings::Vector{Finding};
-                               voltage_levels=nothing)::Dict{String,Any}
+                               voltage_levels=nothing,
+                               config::AbstractDict=_DEFAULT_CONFIG)::Dict{String,Any}
     _analysis_memo_active() ||
-        return _with_analysis_memo(() -> service_area_analysis(net, findings; voltage_levels))
+        return _with_analysis_memo(() -> service_area_analysis(net, findings; voltage_levels, config))
     level_of = voltage_levels === nothing ? nothing : get(voltage_levels, "bus_voltage_map", nothing)
     ix = _service_area_index(net; bus_voltage_map=level_of)
     n = length(ix.buses)
@@ -493,7 +501,10 @@ function service_area_analysis(net::Dict{String,Any}, findings::Vector{Finding};
         "line_length_m" => total_length,
         "n_lines_without_length" => count(br -> isnan(br.length), lines),
         "areas" => _area_records(ix),
-        "transformers" => _transformer_service(net, ix))
+        "transformers" => _transformer_service(net, ix),
+        "load_placement" => voltage_levels === nothing ?
+            Dict{String,Any}("status" => "skipped", "reason" => "voltage_levels_not_supplied") :
+            _load_placement(net, ix, findings; config))
 end
 
 const _DEAD_END_WITNESSES = 10

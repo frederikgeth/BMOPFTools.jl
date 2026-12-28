@@ -146,10 +146,22 @@ function _star_earthing_label(zone)
     "indeterminate"
 end
 
-# "n (x %): …" for the buses without equipment, or `nothing` when the pass did
-# not run or the case has no bus.
 _counted(n, one, many=one * "s") = "$n $(n == 1 ? one : many)"
 
+# One line on where the loads sit, or `nothing` where the check does not apply.
+function _load_placement_summary(r::SummaryReport)
+    d = get(get(r.results, :service_areas, Dict{String,Any}()), "load_placement", nothing)
+    status = d isa AbstractDict ? get(d, "status", nothing) : nothing
+    status == "indeterminate" && return "not decided ($(_humanize(d["reason"])))"
+    status == "assessed" || return nothing
+    percent(x) = "$(round(100 * x; digits=1)) %"
+    t = first(d["tests"])
+    "$(d["n_shared_buses"]) of $(d["n_load_buses"]) low-voltage load buses shared, " *
+    "$(t["n"]) with a free service end nearby ($(percent(t["share"])), limit $(percent(t["reference_share"])))"
+end
+
+# "n (x %): …" for the buses without equipment, or `nothing` when the pass did
+# not run or the case has no bus.
 function _equipment_free_summary(r::SummaryReport)
     d = get(get(r.results, :service_areas, Dict{String,Any}()), "equipment_free_buses", nothing)
     d isa AbstractDict && d["share_of_buses"] !== nothing || return nothing

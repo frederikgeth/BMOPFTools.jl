@@ -67,6 +67,7 @@
 "load_components_tests.jl" = 1.9
 "load_law_edit_opf_tests.jl" = 8.3
 "load_law_edit_tests.jl" = 6.6
+"load_placement_tests.jl" = 13.0
 "madnlp_engine_tests.jl" = 36.6
 "marginal_price_mechanism_tests.jl" = 2.0
 "marginal_price_oracle_tests.jl" = 4.2

@@ -35,7 +35,7 @@ using Graphs: Graphs, SimpleGraph, add_edge!, add_vertex!, connected_components,
     degree, dst, edges, gdistances, ne, neighbors, nv, src
 import JSON3
 import SHA
-using StatsFuns: log1pexp, logistic
+using StatsFuns: binomccdf, log1pexp, logistic
 import PowerIO
 
 # The published schema's own `$id`, stamped into `meta.$schema` on write. The
@@ -1391,6 +1391,7 @@ include("analysis/winding_limit_coverage.jl")
 include("analysis/feeder_reach.jl")
 include("analysis/transformer_downstream.jl")
 include("analysis/service_areas.jl")
+include("analysis/load_placement.jl")
 include("analysis/operational.jl")
 include("analysis/load_models.jl")
 include("analysis/provenance.jl")
@@ -1504,7 +1505,7 @@ function _analyze(net::Dict{String,Any}, t_index::Int, config::Dict)
     results[:connectivity]   = connectivity_analysis(working, findings;
         voltage_levels=results[:voltage_levels], config=config)
     results[:service_areas]  = service_area_analysis(working, findings;
-        voltage_levels=results[:voltage_levels])
+        voltage_levels=results[:voltage_levels], config=config)
     results[:diversity]      = diversity_analysis(working, findings; config=config)
     results[:operational]    = operational_analysis(working, findings; config=config)
     results[:load_models]    = load_model_analysis(working, findings)
