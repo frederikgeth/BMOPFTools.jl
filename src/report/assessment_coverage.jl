@@ -42,6 +42,8 @@ function _assessment_coverage(results)
         "reason" => get(r, "threshold_reason", nothing)) for r in reach], "galvanic_zone")
     add("nominal_coil_headroom", get(get(get(results, :preflight, Dict()), "transformer_coil_headroom", Dict()), "transformers", []), "transformer")
     add("source_setpoint_bounds", get(get(get(results, :preflight, Dict()), "source_setpoints", Dict()), "sources", []), "voltage_source")
+    placement = get(get(results, :service_areas, Dict()), "load_placement", nothing)
+    placement === nothing || add("load_placement", [placement], "network")
     spatial = get(get(results, :connectivity, Dict()), "spatial", nothing)
     spatial_status, reason = spatial === nothing ? ("inapplicable", "no_coordinate_evidence") :
         get(spatial, "analysis_performed", true) === false ?

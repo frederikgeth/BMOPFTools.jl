@@ -126,6 +126,19 @@ reach_long_m = 500.0
 The [feeder-length reference](analysis_results.md#Feeder-length-and-supply-boundaries)
 explains how reach is measured.
 
+The load-placement check assumes one customer per connection unless you name a
+jurisdiction where looped services are common. Declare the region in either
+case, so that the message no longer says that general limits were assumed:
+
+```toml
+[provenance.load_placement]
+region = "GB"               # two customers per connection; "AU" and others allow one
+```
+
+`GB` counts only buses with more than two customers and therefore misses most
+smaller errors. The [load-placement reference](analysis_results.md#Load-placement)
+says what the limits rest on.
+
 `I.PROV.DSS_DEFAULT_KV` is reported only when the case records an OpenDSS
 import or another OpenDSS-default fingerprint matched, because 115 kV and
 12.47 kV are also real North American system voltages. It is still expected on

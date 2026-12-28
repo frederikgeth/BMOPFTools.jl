@@ -361,6 +361,7 @@ equipment.
 | `undetermined_shunt_buses` | Vector | Buses with a shunt that may be a neutral earth, but the case does not say which terminal is the neutral; it counts as equipment |
 | `areas` | Vector | One record per area ([below](#Areas-and-transformer-sides)) |
 | `transformers` | Vector | One record per transformer ([below](#Areas-and-transformer-sides)) |
+| `load_placement` | Dict | Whether loads share buses while service ends nearby are empty ([below](#Load-placement)) |
 
 Dead ends are found by repeated removal: a bus without equipment that has at most
 one neighbor left is removed, until none remains. A chain or a small tree without
@@ -428,6 +429,172 @@ regulator it shows `transformer` and no `load`. Where no side can be called down
 | `multiple_sources` | Without the transformer, sources remain in more than one part |
 | `parallel_path` | Another path joins the two sides: a line, a closed tie between secondaries, or a second transformer |
 | `no_side_with_a_bus` | The record names no bus |
+
+### Load placement
+
+`results[:service_areas]["load_placement"]` compares where the loads of the
+low-voltage areas sit with the service ends that have none. A conversion that
+places customers at the nearest known point, such as an address matched to the
+nearest line, piles several on one bus and leaves the ends beside it empty. The
+check counts such pairs over the whole network and gives one verdict, because
+most areas are too small to be judged alone.
+
+A customer is one load record. Two cases differ: single-phase records on three
+different sets of terminals with equal powers are one three-phase customer per
+three records, and where at least half of the load buses hold the same number of
+records, that many count as one customer (`records_per_customer`). A record with
+negative power on the same terminals as one with positive power is the production
+of that customer and is not counted. The data model has no
+customer count on a load, so a load that stands for many houses counts as one.
+
+The counts are made on a reduced graph of each area below 1 kV per conductor, which
+includes systems such as 1140 V between phases.
+Closed switches and zero-impedance lines are collapsed, points without equipment
+that a line passes through are removed, and chains of at most 0.5 m are joined to
+one point. How a line is cut into pieces therefore does not matter.
+
+- A **service end** is a point with one neighbor and no transformer or source that
+  has a load, or that has no equipment and looks like a service. It does when its line is at
+  least 2 m long, no shorter than the shortest 5 % of the ends with a load, and of
+  a line code that at least 2 % of those use. With fewer than 20 loaded ends only the 2 m apply.
+- A **shared bus** holds more customers than one connection normally serves: more
+  than one, or more than two when `region` is `GB` or `UK`.
+- A shared bus is **paired** when an empty service end lies within the search
+  radius along the network and no other bus needs it. Two customers at a service
+  end are paired only with an empty end that leaves the same point, which is the same
+  neighbor in the reduced graph. Points joined by a closed switch, a zero-length line
+  or a chain of at most 0.5 m are one point. A pole that only passes a line on to one service is
+  removed, so the end of a last pole with one service leaves the previous junction. Without such an end
+  they are taken as a looped service, which serves two customers through one end
+  (`n_buses_taken_as_looped`). The radius is three times the
+  median distance from a service end to the next, kept between 10 m and 1000 m.
+  The number of pairs is the largest possible.
+- A **mains bus** has a load and at least two neighbors.
+
+Areas are sorted by `kind`: `customer`; `every_bus`, where at least 90 % of the
+points between the ends have a load and hold 20 % or more of the load buses;
+`aggregate`, with all load at the busbar or fewer than one customer per four service ends;
+`no_service_ends`; and `no_load`. The first two are assessed when they have a
+service end, and mains buses count only in the first.
+
+Two counts are compared with a limit, as shares of the load buses: paired shared
+buses (6 %), and paired shared or mains buses (9 %). `I.PROV.LOAD_PLACEMENT` is raised when
+one of them is at least five and a binomial distribution at the limit gives that
+many or more with a probability of at most 1 %. The test takes buses as
+independent. Errors within one area are not, and there are two counts, so the 1 %
+is nominal.
+
+| Key | Meaning |
+|---|---|
+| `status`, `reason` | `assessed`; `inapplicable` (`no_low_voltage_load`, `no_area_with_individual_customers`, `too_few_load_buses` below 100); `indeterminate` (`implausible_line_lengths`, `loads_left_out`, `undetermined_shunts`, `search_limit_reached`); or `skipped` (`voltage_levels_not_supplied`) |
+| `exceeds_reference` | `true` when a count is above its limit, `false` when not, `nothing` unless assessed |
+| `tests` | One record per count: `statistic`, `n`, `n_load_buses`, `share`, `reference_share`, `p_value`, `exceeded`. `n_at_most` and `may_exceed` differ from `n` and `exceeded` only where a search stopped at 500 points |
+| `region`, `profile`, `general_limits_assumed`, `customers_per_connection` | The declared region and what follows from it |
+| `n_load_buses`, `n_customers`, `n_service_ends`, `n_empty_service_ends` | Totals of the assessed areas |
+| `n_shared_buses`, `share_shared_buses`, `n_paired_buses`, `n_shared_buses_without_free_end` | Shared buses, and how many could be paired |
+| `n_two_customer_ends`, `n_buses_taken_as_looped` | Service ends with two customers, and the shared buses left out as looped although an empty end lies within the radius |
+| `line_length_per_load_point_m` | Line length per gap between load points. Below 0.5 m, with at least 100 gaps, the points collapse and the result is `indeterminate`: the lengths are in another unit, or the case is a compact installation such as a meter board |
+| `search_radius_m`, `end_spacing_m`, `n_truncated_searches` | The search radius, the median spacing it follows, and searches that stopped at 500 points |
+| `n_areas`, `n_areas_assessed`, `share_of_ends_in_aggregate_areas` | Areas by `kind`, and the ends in `aggregate` areas |
+| `n_loads_above_low_voltage` | Loads that are not judged because their area is at 1 kV per conductor or above |
+| `n_loads_left_out`, `share_of_loads_left_out`, `loads_left_out` | Loads in areas without a single nominal voltage or with a line without a valid length |
+| `n_ends_with_undetermined_shunt` | Line ends whose shunt may be a neutral earth. The verdict is formed with and without them, and is `indeterminate` when the two differ |
+| `significance_level`, `min_load_buses`, `min_paired_buses`, `records_per_customer` | Settings and the record count described above |
+| `areas` | One record per low-voltage area, with `anchor`, `kind`, `assessed` and the same counts |
+
+`I.PROV.LOAD_PLACEMENT` is informational, because the limit is one fixed share. It
+does not adapt to the number of services per junction, or to the local rates of
+flats, vacant ends and street lights, and correct placements exceed it where these
+are high. Read it as a pattern worth checking.
+
+**Correct placements that raise it.** These rates were measured with this check on
+synthetic streets with a correct placement. The ordinary mix has 5 % flats, 10 %
+vacant ends, 10 % street-light stubs and 10 % looped pairs, and the heavy mix twice
+that. All four rates are assumptions.
+
+| Layout | Services per junction, distance between junctions | Raised, ordinary mix | Raised, heavy mix |
+|---|---|---:|---:|
+| `suburb` | 2 to 4, 25 to 50 m | 0 of 100 | 50 of 50 |
+| `dense` | 2, 6 to 10 m | 0 of 100 | 50 of 50 |
+| `dense3` | 3, 6 to 10 m | 0 of 100 | 50 of 50 |
+| `dense_long` | 2, 15 to 25 m | 0 of 100 | 46 of 50 |
+| `rural` | 1 to 2, 80 to 200 m | 0 of 100 | 19 of 50 |
+| `small` | 3 to 4, 25 to 50 m, few areas | 0 of 99 | 27 of 37 |
+| `one_per_pole` | 1, 25 to 40 m | 0 of 100 | 17 of 50 |
+| `terrace` | 4 to 6, 20 to 30 m | 0 of 100 | 50 of 50 |
+| five services | 5, 20 to 30 m | 0 of 100 | |
+| six services | 6, 20 to 30 m | 7 of 100 | |
+| seven services | 7, 20 to 30 m | 10 of 100 | |
+| eight services | 8, 20 to 30 m | 89 of 100 | |
+| mixed | 4 to 8, 20 to 30 m | 5 of 100 | |
+| six per pole | 6, 35 to 50 m | 23 of 100 | |
+| eight per pillar | 8, 60 to 90 m | 25 of 100 | |
+
+With more services at a junction, a looped pair is more likely to have a vacant or
+street-light end beside it, and then it counts. Flats matter as much. With the
+other rates ordinary, correct placements that raise it out of 100:
+
+| Flats | `terrace` | `dense3` | `suburb` | `dense` |
+|---:|---:|---:|---:|---:|
+| 5 % | 0 | 0 | 0 | 0 |
+| 10 % | 100 | 98 | 59 | 35 |
+| 15 % | 100 | 100 | 100 | 100 |
+
+In `terrace` with the ordinary mix the paired share averages 5.9 %, about half of
+the networks are above 6 %, and only the binomial test keeps them silent.
+
+**Wrong placements that do not raise it.** A network without this Finding is not
+shown to be right:
+
+- Customers piled in pairs, so that most load buses hold two, are read as two
+  records per customer. A network with a load on every bus is not found either.
+- Two customers moved to one service end are missed when the end left empty leaves
+  another point. That is the usual result where each pole has one service: in
+  `one_per_pole`, moving 30 % of the customers was rarely found (0 of 100 to a
+  random end, 4 of 100 to the next end).
+- All customers moved to their junction were not found in `dense`, `dense3`,
+  `dense_long` and `one_per_pole` (0 of 100 each), because every junction then
+  holds the same number.
+- Piling so heavy that fewer than 100 load buses remain gives `inapplicable`
+  (`too_few_load_buses`), whatever the number of customers.
+- A customer whose only load record is negative is taken as the production of
+  another customer on the same bus and terminals. In `suburb` with 30 % of the
+  customers moved, 20 of 40 networks were found with 30 % net exporters and 12 with
+  60 %, against 40 without.
+- `length` in kilometers is recognized only when the lines as read are shorter than
+  0.5 m per load point, so below 500 m per load point in reality.
+- [`simplify_network`](@ref) removes empty line ends that have no shunt by default.
+  Run the check before it.
+
+Share of misplaced networks found, over the first eight layouts with ten trials each,
+without flats, vacant ends, lights or looped services:
+
+| Customers moved | To the junction | To a random end | To the next end | To the nearest bus after a 20 m position error |
+|---:|---:|---:|---:|---:|
+| 10 % | 0.01 | 0.00 | 0.64 | 0.00 |
+| 20 % | 0.94 | 0.10 | 0.86 | 0.12 |
+| 30 % | 1.00 | 0.50 | 0.85 | 0.52 |
+| 50 % | 0.96 | 0.90 | 0.91 | 0.86 |
+
+**Placement by address.** All customers within one square cell are put on the bus
+nearest to their center. Networks found of 100, on the same clean streets:
+
+| Cell, share placed this way | `suburb`, `terrace`, `dense_long` | `dense` | `dense3` | `one_per_pole` | `rural` |
+|---|---:|---:|---:|---:|---:|
+| 30 m, 50 % | 100 | 100 | 100 | 0 | 0 |
+| 30 m, 100 % | 100 | 100 | 100 | 0 | 0 |
+| 60 m, 50 % | 100 | 100 | 100 | 24 | 0 |
+| 60 m, 100 % | 100 | 100 | 100 | 82 | 0 |
+| 120 m, 50 % | 100 | 81 | 0 | 100 | 1 |
+| 120 m, 70 % | 100 | 100 | 100 | 100 | 49 |
+| 120 m, 100 % | 100 | 100 | 100 | 100 | 100 |
+
+Gross errors are therefore found where a cell holds several customers. In `small`
+most of these networks fall below 100 load buses.
+
+The limit of 6 % comes from a design study of 190 networks, ten of them placed by
+address, all from one utility and one conversion method. The study used a rule
+that counted looped services. Its networks were not measured again with this check.
 
 ## Diversity
 

@@ -131,6 +131,8 @@ function _render_connectivity(r::SummaryReport, io::IO; color::Bool=false)
 
     empty = _equipment_free_summary(r)
     empty === nothing || _kv_row(io, "Buses without equipment", empty; indent=4)
+    placement = _load_placement_summary(r)
+    placement === nothing || _kv_row(io, "Load placement", placement; indent=4)
 
     depth = get(d, "tree_depth_max", nothing)
     depth !== nothing && _kv_row(io, "Max tree depth (hops)", depth; indent=2)

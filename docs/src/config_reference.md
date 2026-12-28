@@ -177,6 +177,7 @@ Used by `augment_case` when it infers current ratings from linecodes.
 
 `dss_defaults` holds the values OpenDSS substitutes when a field is missing; a
 match means the value probably came from the tool, not from data.
+`load_placement` decides when loads sit on too few buses.
 `switch_like` decides when a line is electrically a switch. `earthing` holds
 the ratios that judge the size of a finite earth tie; they are judgments, not
 values from a standard, and apply unchanged at every voltage level.
@@ -206,6 +207,21 @@ values from a standard, and apply unchanged at every voltage level.
 | `provenance.conductor_reference.resistance_rtol` | `0.05` | float | 1 | Each conductor's resistance band is widened by this fraction at both ends. 5 % covers the three significant figures of printed resistances and publishers' different conductivity allowances; a unit error (Ω/km as Ω/m) is a factor of 1000. | `W.PROV.CONDUCTOR_NAME_MISMATCH` | `analyze`, `provenance_analysis` |
 | `provenance.conductor_reference.temperature_min_C` | `20` | float | °C | Low end of the conductor temperatures a case's resistance may refer to: the band starts at the DC resistance at this temperature. | `W.PROV.CONDUCTOR_NAME_MISMATCH` | `analyze`, `provenance_analysis` |
 | `provenance.conductor_reference.temperature_max_C` | `90` | float | °C | High end of the conductor temperatures a case's resistance may refer to: the band ends at the derived AC resistance at this temperature. | `W.PROV.CONDUCTOR_NAME_MISMATCH` | `analyze`, `provenance_analysis` |
+| `provenance.load_placement.region` | `""` | string | — | Two-letter code of the jurisdiction, optionally with a suffix (`"GB-NGED"`), or an empty string. `GB` and `UK` allow two customers per connection, because looped services are common there; every other value allows one. When empty, the general limits apply and the message says so. It is not inferred from the network. | `I.PROV.LOAD_PLACEMENT`, `I.PROV.LOAD_SHARED_BUSES` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.reference_share` | `0.06` | float | fraction | Limit for load buses that hold several customers and can be paired with an empty service end nearby, as a share of the load buses. | `I.PROV.LOAD_PLACEMENT` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.reference_share_mains` | `0.09` | float | fraction | The same limit when loads on mains buses are counted too. | `I.PROV.LOAD_PLACEMENT` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.reference_share_looped` | `0.05` | float | fraction | Replaces both limits when `region` is `GB` or `UK`; only buses with more than two customers count. | `I.PROV.LOAD_PLACEMENT` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.significance_level` | `0.01` | float | 1 | A count is above its limit when a binomial distribution at the limit gives that count or more with at most this probability. Buses are taken as independent, so the level is nominal. | `I.PROV.LOAD_PLACEMENT` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.min_load_buses` | `100` | integer | — | Load buses needed for a verdict; with fewer the check does not apply. | `I.PROV.LOAD_PLACEMENT`, `I.PROV.LOAD_SHARED_BUSES`, `I.PROV.LOAD_RESOLUTION_MIXED`, `W.PROV.LOAD_PLACEMENT_UNASSESSED` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.min_paired_buses` | `5` | integer | — | Paired buses needed for the Finding. | `I.PROV.LOAD_PLACEMENT` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.spacing_factor` | `3` | float | ratio | Search radius for an empty end, as a multiple of the median distance along the network from a service end to the next. | `I.PROV.LOAD_PLACEMENT`, `I.PROV.LOAD_SHARED_BUSES` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.radius_min_m` | `10` | float | m | Smallest search radius. | `I.PROV.LOAD_PLACEMENT`, `I.PROV.LOAD_SHARED_BUSES` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.radius_max_m` | `1000` | float | m | Largest search radius. | `I.PROV.LOAD_PLACEMENT`, `I.PROV.LOAD_SHARED_BUSES` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.end_length_min_m` | `2` | float | m | An empty line end shorter than this is a drawing stub, not an unused service. | `I.PROV.LOAD_PLACEMENT`, `I.PROV.LOAD_SHARED_BUSES` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.shared_share_min` | `0.25` | float | fraction | Share of load buses with several customers from which they are noted. | `I.PROV.LOAD_SHARED_BUSES` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.aggregate_areas_min` | `5` | integer | — | Number of areas with one or a few loads for the whole area from which mixed resolution is noted. | `I.PROV.LOAD_RESOLUTION_MIXED` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.aggregate_end_share_min` | `0.1` | float | fraction | Share of all low-voltage service ends that those areas must hold. | `I.PROV.LOAD_RESOLUTION_MIXED` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.undetermined_load_share_max` | `0.1` | float | fraction | Share of loads in areas without a nominal voltage or with a line without a length above which there is no conclusion. | `W.PROV.LOAD_PLACEMENT_UNASSESSED` | `analyze`, `service_area_analysis` |
 | `provenance.switch_like.z_per_m` | `1e-6` | float | Ω/m | Reports a line whose every linecode diagonal is below this. | `I.PROV.LINE_SWITCH_LIKE` | `analyze`, `provenance_analysis` |
 | `provenance.switch_like.z_total` | `0.0001` | float | Ω | Reports a line whose impedance × length is below this on every diagonal. | `I.PROV.LINE_SWITCH_LIKE` | `analyze`, `provenance_analysis` |
 | `provenance.earthing.near_solid_conductor_ratio` | `0.05` | float | ratio | Reports a finite earth tie in a multi-earthed section whose impedance is below this fraction of the conductor path to the nearest other earth, and treats a neutral earth tie below this fraction of the neutral conductor path it serves as a solid tie when judging an earth-only return. | `W.PROV.EARTH_NEAR_SOLID`, `W.PROV.NEUTRAL_EARTH_RETURN_ONLY` | `analyze`, `provenance_analysis` |
@@ -333,6 +349,9 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `I.PROV.EARTH_OUTSIDE_PROFILE` | `provenance.earthing.profile`, `provenance.earthing.profiles` |
 | `I.PROV.EARTH_RETURN_DOMINANT` | `provenance.earthing.dominant_return_share` |
 | `I.PROV.LINE_SWITCH_LIKE` | `provenance.switch_like.z_per_m`, `provenance.switch_like.z_total` |
+| `I.PROV.LOAD_PLACEMENT` | `provenance.load_placement.region`, `provenance.load_placement.reference_share`, `provenance.load_placement.reference_share_mains`, `provenance.load_placement.reference_share_looped`, `provenance.load_placement.significance_level`, `provenance.load_placement.min_load_buses`, `provenance.load_placement.min_paired_buses`, `provenance.load_placement.spacing_factor`, `provenance.load_placement.radius_min_m`, `provenance.load_placement.radius_max_m`, `provenance.load_placement.end_length_min_m` |
+| `I.PROV.LOAD_RESOLUTION_MIXED` | `provenance.load_placement.min_load_buses`, `provenance.load_placement.aggregate_areas_min`, `provenance.load_placement.aggregate_end_share_min` |
+| `I.PROV.LOAD_SHARED_BUSES` | `provenance.load_placement.region`, `provenance.load_placement.min_load_buses`, `provenance.load_placement.spacing_factor`, `provenance.load_placement.radius_min_m`, `provenance.load_placement.radius_max_m`, `provenance.load_placement.end_length_min_m`, `provenance.load_placement.shared_share_min` |
 | `I.PROV.VOLTAGE_SNAP_AMBIGUOUS` | `augment.voltage_snap.tolerance` |
 | `I.PROV.XFMR_RATING_OFF_SERIES` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series` |
 | `I.PROV.XFMR_REFERENCE_UNMATCHED` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.voltage_rtol` |
@@ -385,6 +404,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `W.PROV.DSS_DEFAULT_Z` | `provenance.dss_defaults.line_z1_ohm_per_kft`, `provenance.dss_defaults.line_z0_ohm_per_kft` |
 | `W.PROV.EARTH_NEAR_SOLID` | `provenance.earthing.near_solid_conductor_ratio` |
 | `W.PROV.EARTH_WEAK_REFERENCE` | `provenance.earthing.weak_reference_charging_ratio`, `provenance.earthing.weak_reference_rating_fraction` |
+| `W.PROV.LOAD_PLACEMENT_UNASSESSED` | `provenance.load_placement.min_load_buses`, `provenance.load_placement.undetermined_load_share_max` |
 | `W.PROV.NEUTRAL_EARTH_RETURN_ONLY` | `provenance.earthing.near_solid_conductor_ratio` |
 | `W.PROV.XFMR_LOSS_ATYPICAL` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.loss_tolerance` |
 | `W.PROV.XFMR_XR_ATYPICAL` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.xr_band_factor` |
@@ -821,6 +841,33 @@ series = []             # restrict to these series
 resistance_rtol = 0.05  # widen each conductor's resistance band by this fraction
 temperature_min_C = 20.0  # the band runs from the DC resistance at this temperature ...
 temperature_max_C = 90.0  # ... to the AC resistance at this one
+
+# Loads on too few buses  (analysis/load_placement.jl)
+#
+# One verdict per network. A load bus counts when it holds more customers than
+# one connection normally serves and can be paired with an empty service end of
+# its own nearby. Two customers at a service end count only with an empty end
+# that leaves the same point; otherwise they are taken as a looped service. The
+# reference shares were chosen in December 2026 after seeing 190 low-voltage
+# cases, ten of them with loads placed by address, all ten from one utility and
+# one conversion method. The rates of flats, vacant ends, street lights and
+# looped services in the simulations behind them were assumed.
+[provenance.load_placement]
+region = ""                         # two-letter code; "GB" and "UK" allow two customers per connection
+reference_share = 0.06              # of load buses: shared and paired with an empty end
+reference_share_mains = 0.09        # the same, counting loads on mains buses too
+reference_share_looped = 0.05       # replaces both for "GB" and "UK": buses with more than two customers
+significance_level = 0.01           # of the binomial test of each count against its reference
+min_load_buses = 100                # fewer: the check does not apply
+min_paired_buses = 5                # fewer: no Finding
+spacing_factor = 3.0                # search radius over the median distance between service ends
+radius_min_m = 10.0                 # the radius is kept within these bounds
+radius_max_m = 1000.0
+end_length_min_m = 2.0              # a shorter empty end is taken as a drawing stub
+shared_share_min = 0.25             # note shared buses from this share of load buses
+aggregate_areas_min = 5             # note mixed resolution from this many areas with one load ...
+aggregate_end_share_min = 0.10      # ... that hold this share of the service ends
+undetermined_load_share_max = 0.10  # more loads left out: no conclusion
 
 # Switch-like (near-zero-impedance) line detection
 [provenance.switch_like]

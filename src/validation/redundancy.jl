@@ -236,7 +236,9 @@ function _check_mergeable_loads(net, findings)
         push!(findings, Finding(INFO, "I.RED.LOAD_MERGEABLE", :redundancy, :load, nothing,
             "$(length(mergeable)) group(s) of loads ($n_loads loads total) share the " *
             "same bus, configuration and terminal_map — each group can be collapsed " *
-            "into a single load with summed setpoints$ts_note.",
+            "into a single load with summed setpoints$ts_note." *
+            (any(f -> f.code == "I.PROV.LOAD_PLACEMENT", findings) ? " Check the placement of the loads " *
+             "first (`I.PROV.LOAD_PLACEMENT`): merging them hides which buses hold several customers." : ""),
             Dict{String,Any}(
                 "n_groups" => length(mergeable),
                 "groups"   => [Dict{String,Any}(
