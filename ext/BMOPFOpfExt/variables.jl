@@ -542,8 +542,8 @@ function _phase_terminals(net, nlabels)
             for winding in get(unit, "windings", ())
                 winding isa AbstractDict || continue
                 # The configuration as given: `_nw_windings` reads a two-terminal
-                # delta winding as a wye coil.
-                delta = uppercase(string(get(winding, "configuration", "WYE"))) == "DELTA"
+                # delta winding as a wye coil. Only a stated delta counts as one.
+                delta = uppercase(string(get(winding, "configuration", nothing))) == "DELTA"
                 (delta ? all_phases! : coil!)(side(winding)...)
             end
             for suffix in ("_from", "_to")
