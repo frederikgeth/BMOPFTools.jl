@@ -30,8 +30,7 @@ field = 'B_1_1'
 value = '0.0'
 reason = "an absent shunt entry is zero (docs/src/spec/shunt.md); E.COMP.MISSING_REQUIRED reports it"
 [default.reads]
-"src/analysis/provenance/earth_points.jl" = 1
-"src/analysis/provenance/wires_grounding.jl" = 1
+"src/analysis/provenance/earthing.jl" = 1
 "src/analysis/service_areas.jl" = 1
 "src/augmentation/fix.jl" = 1
 "src/io/dss_element_state.jl" = 1
@@ -223,8 +222,7 @@ field = 'G_1_1'
 value = '0.0'
 reason = "an absent shunt entry is zero (docs/src/spec/shunt.md); E.COMP.MISSING_REQUIRED reports it"
 [default.reads]
-"src/analysis/provenance/earth_points.jl" = 1
-"src/analysis/provenance/wires_grounding.jl" = 1
+"src/analysis/provenance/earthing.jl" = 1
 "src/analysis/service_areas.jl" = 1
 "src/io/dss_element_state.jl" = 1
 
@@ -313,8 +311,7 @@ reason = "documented reading of an absent state (docs/src/spec/switch.md); E.SCH
 "src/analysis/connectivity.jl" = 4
 "src/analysis/feeder_reach.jl" = 1
 "src/analysis/provenance/data_quality.jl" = 2
-"src/analysis/provenance/earth_points.jl" = 1
-"src/analysis/provenance/wires_grounding.jl" = 4
+"src/analysis/provenance/wires_grounding.jl" = 1
 "src/analysis/switch_scenarios.jl" = 1
 "src/analysis/transformer_banks.jl" = 1
 "src/analysis/transformer_downstream.jl" = 1

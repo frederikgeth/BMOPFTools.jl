@@ -18,154 +18,6 @@
 #   * the nominal voltage of an earth point is the nominal voltage to the
 #     reference of its bus (`voltage_levels["bus_voltage_map"]`).
 
-const _EarthNode = Tuple{String,String}
-
-# Every one-terminal tie to the reference, merged per (bus, terminal). A
-# terminal that has a perfect tie is perfect, whatever else is connected.
-# Finite ties on one terminal are in parallel: their admittances add.
-function _earth_ties(net)
-    ties = Dict{_EarthNode,Dict{String,Any}}()
-    entry(key) = get!(ties, key) do
-        Dict{String,Any}("perfect" => false, "y" => 0.0 + 0.0im,
-                         "sources" => Dict{String,Any}[])
-    end
-    source(kind, id; extra...) = Dict{String,Any}("kind" => kind, "id" => id,
-        (string(k) => v for (k, v) in extra)...)
-    buses = get(net, "bus", Dict())
-    roles = _index_roles(net)
-    for id in sort!(collect(keys(buses)))
-        b = buses[id]
-        b isa AbstractDict || continue
-        pg = get(b, "perfectly_grounded_terminals", String[])
-        _index_strings(pg) || continue
-        for t in pg
-            e = entry((id, t)); e["perfect"] = true
-            push!(e["sources"], source("bus", id))
-        end
-    end
-    sources = get(net, "voltage_source", Dict())
-    for id in sort!(collect(keys(sources)))
-        vs = sources[id]
-        vs isa AbstractDict || continue
-        b = get(vs, "bus", nothing); b isa AbstractString || continue
-        tm = get(vs, "terminal_map", String[]); vm = get(vs, "v_magnitude", [])
-        _index_strings(tm) && vm isa AbstractVector || continue
-        for (t, v) in zip(tm, vm)
-            v isa Real && iszero(v) || continue
-            e = entry((String(b), t)); e["perfect"] = true
-            push!(e["sources"], source("voltage_source", id))
-        end
-        # The solver holds the neutral of a source bus at the reference, also
-        # when the source lists only its phase terminals.
-        bus = get(buses, b, nothing)
-        nt = bus isa Dict{String,Any} && roles !== nothing ? _declared_bus_neutral(roles, bus) : nothing
-        if nt !== nothing && !any(s -> s["kind"] == "voltage_source" && s["id"] == id,
-                                  get(get(ties, (String(b), String(nt)), Dict()), "sources", ()))
-            e = entry((String(b), String(nt))); e["perfect"] = true
-            push!(e["sources"], source("voltage_source", id; pinned_neutral=true))
-        end
-    end
-    shunts = get(net, "shunt", Dict())
-    for id in sort!(collect(keys(shunts)))
-        s = shunts[id]
-        s isa AbstractDict || continue
-        b = get(s, "bus", nothing); tm = get(s, "terminal_map", String[])
-        b isa AbstractString && _index_strings(tm) && length(tm) == 1 || continue
-        g = get(s, "G_1_1", 0.0); bb = get(s, "B_1_1", 0.0)
-        g isa Real && bb isa Real || continue
-        y = complex(Float64(g), Float64(bb))
-        isfinite(abs(y)) && abs(y) > 0 || continue
-        e = entry((String(b), only(tm))); e["y"] += y
-        push!(e["sources"], source("shunt", id))
-    end
-    for tie in _transformer_neutral_ties(net)
-        e = entry((tie.bus, tie.terminal))
-        if tie.solid
-            e["perfect"] = true
-        else
-            e["y"] += inv(tie.z)
-        end
-        push!(e["sources"], source("transformer", tie.id; subtype=tie.subtype, side=tie.side))
-    end
-    # A terminal whose finite admittances cancel exactly carries no tie.
-    filter!(p -> p.second["perfect"] || abs(p.second["y"]) > 0, ties)
-    ties
-end
-
-# Conductors as a graph on (bus, terminal) nodes. An edge is one conductor of
-# a line (the self term of its series impedance), one pole of a closed switch
-# (zero), or the shared neutral bushing of a line-to-neutral autotransformer
-# (zero). `known` is false where the line has no usable impedance.
-# Collected once per analysis run; read-only for callers.
-_conductor_edges(net) = _memoized(() -> _collect_conductor_edges(net), :conductor_edges, net)
-
-function _collect_conductor_edges(net)
-    edges = NamedTuple{(:a, :b, :z, :known),Tuple{_EarthNode,_EarthNode,ComplexF64,Bool}}[]
-    linecodes = get(net, "linecode", Dict())
-    linecodes isa AbstractDict || (linecodes = Dict{String,Any}())
-    function maps(c)
-        f = get(c, "bus_from", nothing); t = get(c, "bus_to", nothing)
-        tf = get(c, "terminal_map_from", nothing); tt = get(c, "terminal_map_to", nothing)
-        f isa AbstractString && t isa AbstractString && _index_strings(tf) &&
-            _index_strings(tt) && length(tf) == length(tt) || return nothing
-        (String(f), String(t), tf, tt)
-    end
-    lines = get(net, "line", Dict())
-    for id in sort!(collect(keys(lines)))
-        c = lines[id]
-        c isa Dict{String,Any} || continue
-        m = maps(c); m === nothing && continue
-        f, t, tf, tt = m
-        Z, n = try
-            _line_z_complex(c, linecodes)
-        catch err
-            err isa ArgumentError || err isa MethodError || err isa BoundsError || rethrow()
-            (nothing, 0)
-        end
-        for k in eachindex(tf)
-            ok = Z !== nothing && k <= n && isfinite(abs(Z[k, k]))
-            push!(edges, (a=(f, tf[k]), b=(t, tt[k]), z=ok ? ComplexF64(Z[k, k]) : 0.0im, known=ok))
-        end
-    end
-    switches = get(net, "switch", Dict())
-    for id in sort!(collect(keys(switches)))
-        c = switches[id]
-        c isa AbstractDict || continue
-        get(c, "open_switch", false) === true && continue
-        m = maps(c); m === nothing && continue
-        f, t, tf, tt = m
-        for k in eachindex(tf)
-            push!(edges, (a=(f, tf[k]), b=(t, tt[k]), z=0.0im, known=true))
-        end
-    end
-    roles = _index_roles(net)
-    if roles !== nothing
-        autos = get(get(net, "transformer", Dict()), "single_phase_autotransformer", Dict())
-        if autos isa AbstractDict
-            for id in sort!(collect(keys(autos)))
-                c = autos[id]
-                c isa AbstractDict || continue
-                m = _endpoint_maps_any(c); m === nothing && continue
-                f, t, tf, tt = m
-                nf = findfirst(in(roles.neutral), tf); nt = findfirst(in(roles.neutral), tt)
-                nf === nothing || nt === nothing ||
-                    push!(edges, (a=(f, tf[nf]), b=(t, tt[nt]), z=0.0im, known=true))
-            end
-        end
-    end
-    edges
-end
-
-# As `maps` above without the equal-length requirement: the two sides of an
-# autotransformer may list different terminals.
-function _endpoint_maps_any(c)
-    f = get(c, "bus_from", nothing); t = get(c, "bus_to", nothing)
-    tf = get(c, "terminal_map_from", nothing); tt = get(c, "terminal_map_to", nothing)
-    f isa AbstractString && t isa AbstractString && _index_strings(tf) && _index_strings(tt) ||
-        return nothing
-    (String(f), String(t), tf, tt)
-end
-
 # Minimal binary heap on (distance, node, source) tuples, ordered by distance.
 function _heap_push!(h::Vector{Tuple{Float64,Int,Int}}, x)
     push!(h, x); i = length(h)
@@ -194,8 +46,8 @@ end
 # For every source node, the length of the shortest path to another source
 # (`Inf` when it reaches none). One multi-source search that keeps the two
 # nearest distinct sources of every node.
-function _nearest_other_source(n::Int, adj::Vector{Vector{Tuple{Int,Float64}}}, sources::Vector{Int})
-    best = [Tuple{Float64,Int}[] for _ in 1:n]
+function _nearest_other_source(adj::Vector{Vector{Tuple{Int,Float64}}}, sources::Vector{Int})
+    best = [Tuple{Float64,Int}[] for _ in adj]
     heap = Tuple{Float64,Int,Int}[]
     for s in sources
         _heap_push!(heap, (0.0, s, s))
@@ -211,62 +63,200 @@ function _nearest_other_source(n::Int, adj::Vector{Vector{Tuple{Int,Float64}}}, 
             _heap_push!(heap, (d + len, w, s))
         end
     end
-    out = Dict{Int,Float64}()
-    for s in sources
-        other = [l[1] for l in best[s] if l[2] != s]
-        out[s] = isempty(other) ? Inf : minimum(other)
-    end
-    out
+    return Float64[minimum((l[1] for l in best[s] if l[2] != s); init=Inf) for s in sources]
 end
 
+# What the earthing measures read of the devices: rated apparent power at each node, and
+# what is connected there. A node is a number; `at(list, n)` reads past the end as zero.
+struct _DeviceNodes
+    injected::Vector{Float64}
+    kinds::Vector{UInt8}
+end
+const _AT_CUSTOMER, _AT_SOURCE, _AT_TRANSFORMER, _AT_INFEED, _AT_INJECTION = (0x01 << k for k in 0:4)
+_at(list::Vector{T}, n) where {T} = n <= length(list) ? list[n] : zero(T)
+function _mark!(d::_DeviceNodes, n, kind)
+    for list in (d.injected, d.kinds)
+        n > length(list) && append!(list, zeros(eltype(list), n - length(list)))
+    end
+    d.kinds[n] |= kind
+    return nothing
+end
+_inject!(d::_DeviceNodes, n, va) = (_mark!(d, n, _AT_INJECTION); d.injected[n] += va; nothing)
+
 # Rated apparent power of a device, as far as its record states one.
-function _device_weight(kind, c)
+function _device_weight(kind, c::AbstractDict)
     num(v) = v isa Real ? abs(Float64(v)) :
              v isa AbstractVector && all(x -> x isa Real, v) ? sum(abs ∘ Float64, v; init=0.0) : 0.0
-    w = kind == "load" ? hypot(num(get(c, "p_nom", 0.0)), num(get(c, "q_nom", 0.0))) :
+    w = kind === :load ? hypot(num(get(c, "p_nom", 0.0)), num(get(c, "q_nom", 0.0))) :
         max(num(get(c, "s_max", 0.0)), num(get(c, "p_max", 0.0)))
     isfinite(w) ? w : 0.0
 end
+function _device_weight(tp::_Topology, kind, table, i)
+    tp.case !== nothing && haskey(tp.t.extras, (kind, Int32(i))) &&
+        return _device_weight(kind, tp.case[String(kind)][table.id[i]])
+    total(list) = sum(abs, list[i]; init=0.0)
+    w = kind === :load ? hypot(total(table.p_nom), total(table.q_nom)) : max(total(table.s_max), total(table.p_max))
+    isfinite(w) ? w : 0.0
+end
+
+# The transformer that feeds an island: the one with the largest rating.
+const _InfeedRating = @NamedTuple{va::Float64, amps::Float64, id::String}
+
+# `nominal[b]` is the nominal voltage of bus number `b`, `island(b)` its island.
+function _device_nodes!(e::_Earthing, nominal, island)
+    (; tp, x) = e
+    t = tp.t
+    d = _DeviceNodes(Float64[], UInt8[])
+    for (kind, table) in ((:load, t.load), (:generator, t.generator), (:ibr, t.ibr)), i in eachindex(table.id)
+        bus = _bus_number!(x, kind, i, "bus", table.bus[i])
+        bus == 0 && continue
+        nodes = _named_map!(x, kind, i, "terminal_map", table.terminal_map[i], bus)
+        nodes === nothing && continue
+        w = _device_weight(tp, kind, table, i)
+        for n in nodes
+            _mark!(d, n, _AT_CUSTOMER); _inject!(d, n, w)
+        end
+    end
+    # A source pins its bus: every terminal of that bus is at the infeed.
+    for (_, bus, _) in _source_records(e)
+        b = _bus_number(x, bus)
+        0 < b <= length(t.bus.id) && foreach(n -> _mark!(d, n, _AT_SOURCE), bus_nodes(t, b))
+    end
+    # Transformer endpoints: the lower-voltage side of a unit feeds its island;
+    # the higher-voltage side draws from it like a load of the unit's rating.
+    ratings = Dict{Int,_InfeedRating}()
+    for record in e.transformers
+        ends = [(_bus_number!(x, String(s.bus)), s.map) for s in _connection_endpoints(record)
+                if s.bus isa AbstractString && _index_strings(s.map)]
+        isempty(ends) && continue
+        s = get(record.component, "s_rating", nothing)
+        s = s isa Real && isfinite(s) && s > 0 ? Float64(s) : NaN
+        vs = [get(nominal, first(end_), NaN) for end_ in ends]
+        vmax = maximum(v -> isnan(v) ? -Inf : v, vs)
+        lower(v) = !isnan(v) && isfinite(vmax) && v < vmax * (1 - 1e-6)
+        # A regulator or 1:1 unit joins two parts of one level: it neither
+        # feeds the section nor loads it.
+        steps = any(lower, vs)
+        for ((bus, map), v) in zip(ends, vs)
+            infeed = lower(v)
+            for n in _named_map!(x, x.bus_names[bus], map)
+                _mark!(d, n, infeed ? _AT_TRANSFORMER | _AT_INFEED : _AT_TRANSFORMER)
+                steps && !infeed && !isnan(s) && _inject!(d, n, s)
+            end
+            infeed && !isnan(s) || continue
+            n_phases = count(in(tp.roles.phase), map)
+            k = island(bus)
+            n_phases > 0 && k > 0 || continue
+            (!haskey(ratings, k) || s > ratings[k].va) &&
+                (ratings[k] = (va=s, amps=s / (n_phases * v), id=String(record.id)))
+        end
+    end
+    return d, ratings
+end
+
+# Susceptance to earth of the phase conductors of the lines of each island.
+function _charging_susceptances(e::_Earthing, island_of, n_islands)
+    (; tp, x) = e
+    line = tp.t.line
+    out = zeros(n_islands)
+    pool = tp.t.node.terminal.pool
+    phase_label = Bool[label in tp.roles.phase for label in pool]
+    code = tp.t.node.terminal.code
+    is_phase(n) = n <= length(code) ? phase_label[code[n]] : last(_node_name(x, n)) in tp.roles.phase
+    for i in eachindex(line.id)
+        bus = line.bus_from[i]
+        bus == 0 && continue
+        nodes = _named_map!(x, :line, i, "terminal_map_from", line.terminal_map_from[i], bus)
+        nodes === nothing && continue
+        for b in _phase_susceptances(tp, i, map(is_phase, nodes))
+            out[island_of[bus]] += b
+        end
+    end
+    return out
+end
+
+# A conductor section: what one earth point reaches through conductors. Its nodes are
+# numbered from 1 in the order of their names.
+struct _EarthSection
+    nodes::Vector{Int32}
+    edges::Vector{_ConductorEdge}       # between positions in `nodes`
+    earthed::Vector{Int}                # positions of the earth points
+end
+
+# The sections of the earth points `points`, in their order, and the section of each.
+# `rank[n]` is the place of node `n` in the order of the names.
+function _earth_sections(e::_Earthing, points, rank)
+    parent = collect(Int32, 1:length(rank))
+    foreach(edge -> _join!(parent, edge.a, edge.b), e.conductors)
+    section_of_root = zeros(Int32, length(rank)); n_sections = 0
+    section_of = map(points) do n
+        root = _place_root(parent, n)
+        section_of_root[root] == 0 && (section_of_root[root] = (n_sections += 1))
+        section_of_root[root]
+    end
+    sections = [_EarthSection(Int32[], _ConductorEdge[], Int[]) for _ in 1:n_sections]
+    for n in eachindex(parent)
+        k = section_of_root[_place_root(parent, n)]
+        k == 0 || push!(sections[k].nodes, n)
+    end
+    position = zeros(Int32, length(rank))
+    for section in sections
+        sort!(section.nodes; by=n -> rank[n])
+        for (i, n) in enumerate(section.nodes); position[n] = i; end
+    end
+    for edge in e.conductors
+        k = section_of_root[_place_root(parent, edge.a)]
+        k == 0 || push!(sections[k].edges,
+                        _ConductorEdge(position[edge.a], position[edge.b], edge.z, edge.known))
+    end
+    for (n, k) in zip(points, section_of)
+        push!(sections[k].earthed, position[n])
+    end
+    return sections, section_of
+end
+
+function _distances_to_other_earth(section::_EarthSection)
+    adj = [Tuple{Int,Float64}[] for _ in section.nodes]
+    for edge in section.edges
+        len = abs(edge.z)
+        push!(adj[edge.a], (Int(edge.b), len)); push!(adj[edge.b], (Int(edge.a), len))
+    end
+    return _nearest_other_source(adj, section.earthed)
+end
 
 # The share of a unit return current that leaves a conductor section through
-# earth. Devices on the section inject in proportion to their rating, the
-# infeed terminals withdraw the same total, and the section is solved as a
-# network of conductor self-impedances and earth ties. Returns the share, the
-# earth current of each tie per unit of injected current, and a status. The
-# share is half the sum of the tie-current magnitudes: the current that enters
-# earth equals the current that leaves it.
-function _earth_return_share(nodes::Vector{_EarthNode}, edges, ties, inject::Dict{_EarthNode,Float64},
-                             withdraw::Set{_EarthNode})
+# earth. Devices on the section inject in proportion to their rating (`inject`, pairs
+# of position and rating), the infeed terminals `withdraw` take the same total, and
+# the section is solved as a network of conductor self-impedances and earth ties.
+# Returns the share, the earth current of each tie per unit of injected current, and a
+# status. The share is half the sum of the tie-current magnitudes: the current that
+# enters earth equals the current that leaves it.
+function _earth_return_share(section::_EarthSection, ties::Vector{_EarthTie},
+                             inject::Vector{Tuple{Int,Float64}}, withdraw::Vector{Int})
     # Zero-impedance conductors join their end nodes into one electrical node.
-    ds = _DisjointSets(nodes)
-    for e in edges
-        iszero(e.z) && _ds_union!(ds, e.a, e.b)
+    parent = collect(Int32, eachindex(section.nodes))
+    for edge in section.edges
+        iszero(edge.z) && _join!(parent, edge.a, edge.b)
     end
-    idx = Dict{_EarthNode,Int}()
-    for v in nodes
-        r = _ds_find!(ds, v)
-        haskey(idx, r) || (idx[r] = length(idx) + 1)
-    end
-    at(v) = idx[_ds_find!(ds, v)]
-    n = length(idx)
+    at, n = _number_groups(parent)
     perfect = falses(n); yearth = zeros(ComplexF64, n)
-    for (v, t) in ties
-        t["perfect"] ? (perfect[at(v)] = true) : (yearth[at(v)] += t["y"])
+    for (v, tie) in zip(section.earthed, ties)
+        tie.perfect ? (perfect[at[v]] = true) : (yearth[at[v]] += tie.y)
     end
     cur = zeros(ComplexF64, n)
-    total = sum(values(inject); init=0.0)
-    total > 0 && !isempty(withdraw) || return (nothing, Dict{_EarthNode,Float64}(), "no_return_path")
+    total = foldl(+, (w for (_, w) in inject); init=0.0)
+    total > 0 && !isempty(withdraw) || return (nothing, Float64[], "no_return_path")
     for (v, w) in inject
-        cur[at(v)] += w / total
+        cur[at[v]] += w / total
     end
     for v in withdraw
-        cur[at(v)] -= 1 / length(withdraw)
+        cur[at[v]] -= 1 / length(withdraw)
     end
     I = Int[]; J = Int[]; V = ComplexF64[]
-    for e in edges
-        iszero(e.z) && continue
-        a = at(e.a); b = at(e.b); a == b && continue
-        y = inv(e.z)
+    for edge in section.edges
+        iszero(edge.z) && continue
+        a = at[edge.a]; b = at[edge.b]; a == b && continue
+        y = inv(edge.z)
         append!(I, (a, b, a, b)); append!(J, (a, b, b, a)); append!(V, (y, y, -y, -y))
     end
     Y = sparse(I, J, V, n, n)
@@ -279,9 +269,9 @@ function _earth_return_share(nodes::Vector{_EarthNode}, edges, ties, inject::Dic
             A \ cur[free]
         catch err
             err isa LinearAlgebra.SingularException || rethrow()
-            return (nothing, Dict{_EarthNode,Float64}(), "singular")
+            return (nothing, Float64[], "singular")
         end
-        all(isfinite, sol) || return (nothing, Dict{_EarthNode,Float64}(), "singular")
+        all(isfinite, sol) || return (nothing, Float64[], "singular")
         volt[free] = sol
     end
     # Current into earth at each electrical node: through the finite tie, or,
@@ -293,20 +283,13 @@ function _earth_return_share(nodes::Vector{_EarthNode}, edges, ties, inject::Dic
     end
     share = sum(abs, into_earth) / 2
     n_perfect_at = zeros(Int, n)
-    for (v, t) in ties
-        t["perfect"] && (n_perfect_at[at(v)] += 1)
+    for (v, tie) in zip(section.earthed, ties)
+        tie.perfect && (n_perfect_at[at[v]] += 1)
     end
-    per_tie = Dict{_EarthNode,Float64}()
-    for (v, t) in ties
-        k = at(v)
+    per_tie = map(section.earthed, ties) do v, tie
+        k = at[v]
         # Ties that share an electrical node share its current by admittance.
-        if t["perfect"]
-            per_tie[v] = abs(into_earth[k]) / n_perfect_at[k]
-        elseif !perfect[k]
-            per_tie[v] = abs(t["y"] * volt[k])
-        else
-            per_tie[v] = 0.0
-        end
+        tie.perfect ? abs(into_earth[k]) / n_perfect_at[k] : perfect[k] ? 0.0 : abs(tie.y * volt[k])
     end
     (share, per_tie, "assessed")
 end
@@ -314,7 +297,7 @@ end
 _finite_or_nothing(x) = x isa Real && isfinite(x) ? Float64(x) : nothing
 
 """
-    _earth_points(net, voltage_levels) -> Dict
+    _earth_points(net_or_earthing, voltage_levels) -> Dict
 
 Describe every terminal the case ties to the ground reference. `points` holds
 one record per (bus, terminal); `sections` one per conductor section that
@@ -328,252 +311,126 @@ galvanic island is earthed (devices then drive current through earth, as in a
 single-wire earth-return system), and `single` otherwise. Metrics that cannot
 be computed are `nothing`.
 """
-function _earth_points(net::Dict{String,Any}, vl::AbstractDict)::Dict{String,Any}
+_earth_points(net::Dict{String,Any}, vl::AbstractDict) = _earth_points(_earthing(net), vl)
+
+function _earth_points(e::_Earthing, vl::AbstractDict)::Dict{String,Any}
     out = Dict{String,Any}("status" => "assessed", "points" => Dict{String,Any}[],
         "sections" => Dict{String,Any}[], "by_role" => Dict{String,Any}(),
         "n_unassessed_terminals" => 0, "profile" => nothing)
-    roles = _index_roles(net)
-    if roles === nothing
+    (; tp, x) = e
+    if tp.roles === nothing
         out["status"] = "indeterminate"
         return out
     end
-    ties = _earth_ties(net)
-    out["n_unassessed_terminals"] = length(_unassessed_earthing_terminals(net))
-    isempty(ties) && return out
-    vmap = get(vl, "bus_voltage_map", Dict())
-    nominal(b) = (v = get(vmap, b, nothing); v isa Real && isfinite(v) && v > 0 ? Float64(v) : NaN)
+    out["n_unassessed_terminals"] = length(e.unassessed)
+    isempty(e.ties) && return out
 
-    # --- conductor sections ---
-    edges = _conductor_edges(net)
-    ds = _DisjointSets{_EarthNode}()
-    for e in edges
-        _ds_union!(ds, e.a, e.b)
+    island_of, n_islands = _zone_numbers(tp; include_neutral_only=true)
+    island(b) = 0 < b <= length(island_of) ? Int(island_of[b]) : 0
+    nominal = Dict{Int32,Float64}()
+    for (id, v) in get(vl, "bus_voltage_map", Dict())
+        v isa Real && isfinite(v) && v > 0 && (nominal[_bus_number!(x, id)] = Float64(v))
     end
-    tie_keys = sort!(collect(keys(ties)))
-    section_of = Dict{_EarthNode,_EarthNode}(k => _ds_find!(ds, k) for k in tie_keys)
-    roots = unique!([section_of[k] for k in tie_keys])
-    wanted = Set(roots)
-    sec_nodes = Dict{_EarthNode,Vector{_EarthNode}}(r => _EarthNode[] for r in roots)
-    for v in keys(ds.parent)
-        r = _ds_find!(ds, v)
-        r in wanted && push!(sec_nodes[r], v)
-    end
-    sec_edges = Dict{_EarthNode,Vector{eltype(edges)}}(r => eltype(edges)[] for r in roots)
-    for e in edges
-        r = _ds_find!(ds, e.a)
-        r in wanted && push!(sec_edges[r], e)
-    end
-    sec_ties = Dict{_EarthNode,Vector{_EarthNode}}(r => _EarthNode[] for r in roots)
-    for k in tie_keys
-        push!(sec_ties[section_of[k]], k)
-    end
+    devices, ratings = _device_nodes!(e, nominal, island)
+    charging = _charging_susceptances(e, island_of, n_islands)
 
-    # --- what is connected at each terminal ---
-    kinds_at = Dict{_EarthNode,Set{String}}()
-    mark(b, t, kind) = push!(get!(kinds_at, (String(b), String(t)), Set{String}()), kind)
-    inject = Dict{_EarthNode,Float64}()
-    for kind in ("load", "generator", "ibr")
-        coll = get(net, kind, Dict())
-        coll isa AbstractDict || continue
-        for (_, c) in coll
-            c isa AbstractDict || continue
-            b = get(c, "bus", nothing); tm = get(c, "terminal_map", nothing)
-            b isa AbstractString && _index_strings(tm) || continue
-            w = _device_weight(kind, c)
-            for t in tm
-                mark(b, t, "customer")
-                key = (String(b), t)
-                inject[key] = get(inject, key, 0.0) + w
-            end
-        end
-    end
-    for (_, vs) in get(net, "voltage_source", Dict())
-        vs isa AbstractDict || continue
-        b = get(vs, "bus", nothing); b isa AbstractString || continue
-        # A source pins its bus: every terminal of that bus is at the infeed.
-        bus = get(get(net, "bus", Dict()), b, nothing)
-        names = bus isa AbstractDict ? get(bus, "terminal_names", String[]) : String[]
-        _index_strings(names) || continue
-        for t in names
-            mark(b, t, "source")
-        end
-    end
-    # Transformer endpoints: the lower-voltage side of a unit feeds its island;
-    # the higher-voltage side draws from it like a load of the unit's rating.
-    island_of = Dict{String,Int}()
-    for (k, isl) in enumerate(_galvanic_islands(net)), b in isl
-        island_of[b] = k
-    end
-    rating = Dict{Int,Tuple{Float64,Float64,String}}()   # island => (VA, A, transformer id)
-    for record in _connection_records(net)
-        record.kind == "transformer" || continue
-        c = record.component
-        c isa AbstractDict || continue
-        eps = [e for e in _connection_endpoints(record)
-               if e.bus isa AbstractString && _index_strings(e.map)]
-        isempty(eps) && continue
-        s = get(c, "s_rating", nothing)
-        s = s isa Real && isfinite(s) && s > 0 ? Float64(s) : NaN
-        vs = [nominal(e.bus) for e in eps]
-        vmax = maximum(v -> isnan(v) ? -Inf : v, vs)
-        lower(v) = !isnan(v) && isfinite(vmax) && v < vmax * (1 - 1e-6)
-        # A regulator or 1:1 unit joins two parts of one level: it neither
-        # feeds the section nor loads it.
-        steps = any(lower, vs)
-        for (e, v) in zip(eps, vs)
-            infeed = lower(v)
-            for t in e.map
-                mark(e.bus, t, "transformer")
-                infeed && mark(e.bus, t, "infeed")
-                if steps && !infeed && !isnan(s)
-                    key = (String(e.bus), t)
-                    inject[key] = get(inject, key, 0.0) + s
-                end
-            end
-            infeed && !isnan(s) || continue
-            nph = count(in(roles.phase), e.map)
-            nph > 0 || continue
-            k = get(island_of, e.bus, 0); k > 0 || continue
-            s > get(rating, k, (0.0, 0.0, ""))[1] &&
-                (rating[k] = (s, s / (nph * v), String(record.id)))
-        end
-    end
-
-    # --- line capacitance to earth, per galvanic island ---
-    charging_b = Dict{Int,Float64}()
-    linecodes = get(net, "linecode", Dict())
-    linecodes isa AbstractDict || (linecodes = Dict{String,Any}())
-    for (_, c) in get(net, "line", Dict())
-        c isa Dict{String,Any} || continue
-        f = get(c, "bus_from", nothing); tf = get(c, "terminal_map_from", nothing)
-        f isa AbstractString && _index_strings(tf) || continue
-        k = get(island_of, f, 0); k > 0 || continue
-        Yfr, Yto = try
-            _line_shunt_complex(c, linecodes)
-        catch err
-            err isa ArgumentError || err isa MethodError || err isa BoundsError || rethrow()
-            (nothing, nothing)
-        end
-        for Y in (Yfr, Yto)
-            Y === nothing && continue
-            # Phase conductors only: their row sums are the admittance to
-            # earth that a common shift of the phase voltages sees (3ωC0).
-            m = min(length(tf), size(Y, 1))
-            b = sum((imag(Y[i, j]) for i in 1:m if tf[i] in roles.phase for j in 1:m); init=0.0)
-            isfinite(b) && (charging_b[k] = get(charging_b, k, 0.0) + b)
-        end
-    end
+    rank = _name_ranks(x)
+    points = sort!(collect(keys(e.ties)); by=n -> rank[n])
+    ties = _EarthTie[e.ties[n] for n in points]
+    bus_of = Int32[_bus_number(x, first(_node_name(x, n))) for n in points]
+    sections, section_of = _earth_sections(e, points, rank)
 
     # --- per section: nearest other earth, and the earth-return share ---
-    path_to_other = Dict{_EarthNode,Float64}()
-    unit_share = Dict{_EarthNode,Float64}()
-    sections = Dict{String,Any}[]
-    sec_index = Dict{_EarthNode,Int}()
-    for r in roots
-        nodes = sort!(sec_nodes[r]); es = sec_edges[r]
-        isempty(nodes) && (nodes = [r])
-        local_ties = Dict(k => ties[k] for k in sec_ties[r])
-        complete = all(e -> e.known, es)
-        idx = Dict(v => i for (i, v) in enumerate(nodes))
-        if complete
-            adj = [Tuple{Int,Float64}[] for _ in nodes]
-            for e in es
-                a = idx[e.a]; b = idx[e.b]; len = abs(e.z)
-                push!(adj[a], (b, len)); push!(adj[b], (a, len))
-            end
-            near = _nearest_other_source(length(nodes), adj, [idx[k] for k in keys(local_ties)])
-            for k in keys(local_ties)
-                path_to_other[k] = near[idx[k]]
-            end
-        end
-        share = nothing; share_status = length(local_ties) < 2 ? "single_earth" :
-            complete ? "assessed" : "impedance_unknown"
-        if share_status == "assessed"
-            inj = Dict(v => inject[v] for v in nodes if haskey(inject, v) &&
-                       !("source" in get(kinds_at, v, Set{String}()) ||
-                         "infeed" in get(kinds_at, v, Set{String}())))
+    members = _group_members(section_of, length(sections))      # positions in `points`
+    path_to_other = fill(NaN, length(points)); unit_share = fill(NaN, length(points))
+    for (id, (section, own)) in enumerate(zip(sections, members))
+        local_ties = ties[own]
+        complete = all(edge -> edge.known, section.edges)
+        complete && (path_to_other[own] = _distances_to_other_earth(section))
+        share = nothing
+        status = length(own) < 2 ? "single_earth" : complete ? "assessed" : "impedance_unknown"
+        if status == "assessed"
+            kinds = UInt8[_at(devices.kinds, n) for n in section.nodes]
+            is_infeed(k) = k & (_AT_SOURCE | _AT_INFEED) != 0
+            inject = Tuple{Int,Float64}[(v, devices.injected[section.nodes[v]]) for v in eachindex(kinds)
+                                        if kinds[v] & _AT_INJECTION != 0 && !is_infeed(kinds[v])]
             # With no rating on any device, every connected device counts once.
-            all(iszero, values(inj)) && (inj = Dict(k => 1.0 for k in keys(inj)))
-            wd = Set(v for v in nodes if "source" in get(kinds_at, v, Set{String}()) ||
-                     "infeed" in get(kinds_at, v, Set{String}()))
-            share, per_tie, share_status = _earth_return_share(nodes, es, local_ties, inj, wd)
-            for (k, v) in per_tie
-                unit_share[k] = v
-            end
+            all(p -> iszero(p[2]), inject) && (inject = [(v, 1.0) for (v, _) in inject])
+            share, per_tie, status = _earth_return_share(section, local_ties, inject, findall(is_infeed, kinds))
+            isempty(per_tie) || (unit_share[own] = per_tie)
         end
-        sbuses = sort!(unique!([v[1] for v in nodes]))
-        levels = sort!(unique!([round(v; sigdigits=6) for v in nominal.(sbuses) if !isnan(v)]))
-        n_perfect = count(t -> t["perfect"], values(local_ties))
+        # The nodes are in the order of the bus names.
+        buses = unique!([first(_node_name(x, n)) for n in section.nodes])
+        levels = sort!(unique!([round(nominal[b]; sigdigits=6)
+                                for b in (_bus_number(x, id) for id in buses) if haskey(nominal, b)]))
+        n_perfect = count(tie -> tie.perfect, local_ties)
         # Every earth of the section in parallel, as seen from the conductor
         # when its own impedance is neglected.
         parallel = n_perfect > 0 ? 0.0 :
-            _finite_or_nothing(inv(abs(sum(t["y"] for t in values(local_ties)))))
-        push!(sections, Dict{String,Any}(
-            "id" => length(sections) + 1,
-            "buses" => sbuses, "n_buses" => length(sbuses), "n_nodes" => length(nodes),
-            "n_earth_points" => length(local_ties), "n_perfect" => n_perfect,
-            "regime" => length(local_ties) >= 2 ? "multi" : "single",
+            _finite_or_nothing(inv(abs(foldl(+, (tie.y for tie in local_ties)))))
+        push!(out["sections"], Dict{String,Any}(
+            "id" => id,
+            "buses" => buses, "n_buses" => length(buses), "n_nodes" => length(section.nodes),
+            "n_earth_points" => length(own), "n_perfect" => n_perfect,
+            "regime" => length(own) >= 2 ? "multi" : "single",
             "nominal_v_levels" => levels, "bonded_across_levels" => length(levels) > 1,
             "impedance_complete" => complete,
             "parallel_earth_ohm" => parallel,
-            "earth_return_share" => share, "earth_return_status" => share_status))
-        sec_index[r] = length(sections)
+            "earth_return_share" => share, "earth_return_status" => status))
     end
-    out["sections"] = sections
 
     # --- per point ---
-    term_role(t) = t in roles.neutral ? "neutral" : t in roles.phase ? "phase" :
-                   t in roles.earth ? "earth" : "unknown"
+    term_role(t) = t in tp.roles.neutral ? "neutral" : t in tp.roles.phase ? "phase" :
+                   t in tp.roles.earth ? "earth" : "unknown"
     # Earth points of other conductor sections in the same galvanic island are
     # joined to this one through devices: the earth then carries their current.
     island_points = Dict{Int,Int}()
-    for key in tie_keys
-        k = get(island_of, key[1], 0)
-        island_points[k] = get(island_points, k, 0) + 1
+    for b in bus_of
+        island_points[island(b)] = get(island_points, island(b), 0) + 1
     end
-    for key in tie_keys
-        t = ties[key]; bus, term = key
-        sec = sections[sec_index[section_of[key]]]
-        kinds = get(kinds_at, key, Set{String}())
-        any(s -> s["kind"] == "transformer", t["sources"]) && (kinds = union(kinds, ["transformer"]))
-        any(s -> s["kind"] == "voltage_source", t["sources"]) && (kinds = union(kinds, ["source"]))
-        role = "source" in kinds ? "source" : "transformer" in kinds ? "transformer" :
-               "customer" in kinds ? "customer" : "network"
-        u0 = nominal(bus)
+    for (i, n) in enumerate(points)
+        tie = ties[i]; bus, term = _node_name(x, n)
+        sec = out["sections"][section_of[i]]
+        kinds = _at(devices.kinds, n)
+        is(kind, source) = kinds & kind != 0 || any(s -> s.kind == source, tie.sources)
+        role = is(_AT_SOURCE, "voltage_source") ? "source" : is(_AT_TRANSFORMER, "transformer") ? "transformer" :
+               kinds & _AT_CUSTOMER != 0 ? "customer" : "network"
+        u0 = get(nominal, bus_of[i], NaN)
         isnan(u0) && !isempty(sec["nominal_v_levels"]) && (u0 = maximum(sec["nominal_v_levels"]))
-        n_island = get(island_points, get(island_of, bus, 0), 1)
+        k = island(bus_of[i])
+        n_island = island_points[k]
         regime = sec["regime"] == "multi" ? "multi" : n_island > 1 ? "earth_return" : "single"
         p = Dict{String,Any}("bus" => bus, "terminal" => term, "terminal_role" => term_role(term),
-            "kind" => t["perfect"] ? "perfect" : "finite", "role" => role,
-            "sources" => t["sources"], "section" => sec["id"], "regime" => regime,
+            "kind" => tie.perfect ? "perfect" : "finite", "role" => role,
+            "sources" => Dict{String,Any}[_tie_source_record(s) for s in tie.sources],
+            "section" => sec["id"], "regime" => regime,
             "n_section_earth_points" => sec["n_earth_points"],
             "n_island_earth_points" => n_island,
             "nominal_v" => _finite_or_nothing(u0))
-        for k in ("r_ohm", "x_ohm", "impedance_ohm", "nominal_tie_current_a", "nominal_tie_current_ratio",
-                  "reference_rating_va", "reference_transformer", "nearest_earth_path_ohm",
-                  "conductor_ratio", "charging_current_a", "charging_ratio",
-                  "unit_return_current_share")
-            p[k] = nothing
+        for key in ("r_ohm", "x_ohm", "impedance_ohm", "nominal_tie_current_a", "nominal_tie_current_ratio",
+                    "reference_rating_va", "reference_transformer", "nearest_earth_path_ohm",
+                    "conductor_ratio", "charging_current_a", "charging_ratio",
+                    "unit_return_current_share")
+            p[key] = nothing
         end
-        p["unit_return_current_share"] = _finite_or_nothing(get(unit_share, key, nothing))
-        path = get(path_to_other, key, nothing)
+        p["unit_return_current_share"] = _finite_or_nothing(unit_share[i])
+        path = path_to_other[i]
         p["nearest_earth_path_ohm"] = _finite_or_nothing(path)
-        k = get(island_of, bus, 0)
-        bsum = get(charging_b, k, 0.0)
+        bsum = k == 0 ? 0.0 : charging[k]
         isnan(u0) || (p["charging_current_a"] = _finite_or_nothing(u0 * bsum))
-        if t["perfect"]
+        if tie.perfect
             p["r_ohm"] = 0.0; p["x_ohm"] = 0.0; p["impedance_ohm"] = 0.0
         else
-            z = inv(t["y"]); zabs = abs(z)
+            z = inv(tie.y); zabs = abs(z)
             p["r_ohm"] = real(z); p["x_ohm"] = imag(z); p["impedance_ohm"] = zabs
-            path isa Real && isfinite(path) && path > 0 && (p["conductor_ratio"] = zabs / path)
+            isfinite(path) && path > 0 && (p["conductor_ratio"] = zabs / path)
             p["charging_ratio"] = _finite_or_nothing(bsum * zabs)
             if !isnan(u0)
                 p["nominal_tie_current_a"] = u0 / zabs
-                ref = get(rating, k, nothing)
-                if ref !== nothing
-                    p["reference_rating_va"] = ref[1]; p["reference_transformer"] = ref[3]
-                    p["nominal_tie_current_ratio"] = _finite_or_nothing(u0 / zabs / ref[2])
+                rating = get(ratings, k, nothing)
+                if rating !== nothing
+                    p["reference_rating_va"] = rating.va; p["reference_transformer"] = rating.id
+                    p["nominal_tie_current_ratio"] = _finite_or_nothing(u0 / zabs / rating.amps)
                 end
             end
         end
@@ -593,6 +450,9 @@ function _earth_points(net::Dict{String,Any}, vl::AbstractDict)::Dict{String,Any
     end
     out
 end
+
+_tie_source_record(s::_TieSource) = Dict{String,Any}("kind" => s.kind, "id" => s.id,
+    (String(k) => v for (k, v) in pairs(s.extra))...)
 
 # ---------------------------------------------------------------------------
 # Findings on the size of an earth tie
@@ -618,43 +478,42 @@ function _earth_examples(points)
 end
 
 """
-    _check_earth_magnitudes!(findings, net, ep; cfg) -> Dict
+    _check_earth_magnitudes!(findings, earthing, ep; cfg) -> Dict
 
 Raise the Findings that judge the size of a finite earth tie, from the
 `earth_points` record `ep`. Every test is on a dimensionless measure, so one
 threshold serves every voltage level and wiring system. Returns the points
 each Finding names, keyed by code.
 """
-function _check_earth_magnitudes!(findings::Vector{Finding}, net::Dict{String,Any},
+function _check_earth_magnitudes!(findings::Vector{Finding}, e::_Earthing,
                                   ep::AbstractDict; cfg::AbstractDict=_earthing_cfg())
     hits = Dict{String,Any}()
     ep["status"] == "assessed" || return hits
     finite = [p for p in ep["points"] if p["kind"] == "finite"]
     isempty(finite) && return hits
     num(key) = Float64(cfg[key])
-    island_of = Dict{String,Int}()
-    for (k, isl) in enumerate(_galvanic_islands(net)), b in isl
-        island_of[b] = k
-    end
+    island_numbers, _ = _zone_numbers(e.tp; include_neutral_only=true)
+    island(id) = (b = _bus_number(e.x, id); 0 < b <= length(island_numbers) ? Int(island_numbers[b]) : 0)
     by_island = Dict{Int,Vector{Any}}()
     for p in ep["points"]
-        push!(get!(by_island, get(island_of, p["bus"], 0), Any[]), p)
+        push!(get!(by_island, island(p["bus"]), Any[]), p)
     end
-    # Every node any element ties to the reference, as the integrity check
-    # reads it: line capacitance and coils written against earth included.
-    earthed = _shared_reference_evidence(net).earthed
-    earthed_in = Dict{Int,Set{_EarthNode}}()
-    for n in earthed
-        push!(get!(earthed_in, get(island_of, n[1], 0), Set{_EarthNode}()), n)
+    # The nodes of an island that any element ties to the reference, as the integrity
+    # check reads it: line capacitance and coils written against earth included. Few
+    # cases need them.
+    earthed_nodes = nothing
+    function earthed_in(k)
+        if earthed_nodes === nothing
+            earthed_nodes = Dict{Int,Set{_RefNode}}()
+            for n in _shared_reference_evidence(@something e.tp.case to_dict(e.tp.t)).earthed
+                push!(get!(() -> Set{_RefNode}(), earthed_nodes, island(n[1])), n)
+            end
+        end
+        return get(() -> Set{_RefNode}(), earthed_nodes, k)
     end
     # An ideal voltage source fixes the voltages of its island to earth: no
     # earth tie there is weak, and none can resonate with the capacitance.
-    source_islands = Set{Int}()
-    for (_, vs) in get(net, "voltage_source", Dict())
-        vs isa AbstractDict || continue
-        b = get(vs, "bus", nothing)
-        b isa AbstractString && push!(source_islands, get(island_of, b, 0))
-    end
+    source_islands = Set{Int}(island(bus) for (_, bus, _) in _source_records(e))
     firm_islands = Set(k for (k, pts) in by_island if any(p -> p["kind"] == "perfect", pts))
     # A capacitor from a conductor to earth is part of the island's capacitance
     # to earth, not one of the ties that hold the island against it.
@@ -695,11 +554,10 @@ function _check_earth_magnitudes!(findings::Vector{Finding}, net::Dict{String,An
         b_total = b_line + sum((1 / p["impedance_ohm"] for p in by_island[k] if capacitive(p)); init=0.0)
         charging = b_total / y_total
         ratios = [p["nominal_tie_current_ratio"] for p in pts]
-        others = setdiff(get(earthed_in, k, Set{_EarthNode}()),
-                         Set((p["bus"], p["terminal"]) for p in by_island[k]))
+        only_ties() = issubset(earthed_in(k), Set((p["bus"], p["terminal"]) for p in by_island[k]))
         basis = if b_total > 0 && charging > chg_max
             "charging_current"
-        elseif b_total == 0 && isempty(others) && all(!isnothing, ratios) && sum(ratios) < fr_min
+        elseif b_total == 0 && all(!isnothing, ratios) && sum(ratios) < fr_min && only_ties()
             "rated_current"
         else
             nothing
@@ -768,7 +626,7 @@ function _check_earth_magnitudes!(findings::Vector{Finding}, net::Dict{String,An
     band = num("resonance_band")
     resonant = Any[]
     for p in finite
-        k = get(island_of, p["bus"], 0)
+        k = island(p["bus"])
         (k in source_islands || k in firm_islands) && continue
         p["charging_ratio"] === nothing && continue
         x = p["x_ohm"]; b = p["charging_ratio"] / p["impedance_ohm"]
@@ -792,8 +650,7 @@ function _check_earth_magnitudes!(findings::Vector{Finding}, net::Dict{String,An
 
     # --- the value has no effect: the island's only tie to the reference ---
     no_effect = [p for p in finite if p["regime"] == "single" &&
-             get(earthed_in, get(island_of, p["bus"], 0), Set{_EarthNode}()) ==
-                 Set([(p["bus"], p["terminal"])])]
+             earthed_in(island(p["bus"])) == Set([(p["bus"], p["terminal"])])]
     if !isempty(no_effect)
         shown, labels = _earth_examples(no_effect)
         push!(findings, Finding(INFO, "I.PROV.EARTH_VALUE_NO_EFFECT", :provenance, :network, nothing,

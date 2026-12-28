@@ -34,11 +34,13 @@ struct _Topology
     dc_links::Vector{@NamedTuple{island::String, buses::Vector{Int32}}}
 end
 
-# Fields that the topology does not depend on. They are not read, so a fault in one of
-# them does not matter and a large case takes less time.
+# The fields that the analyses on tables read: those of the topology, then those of the
+# earthing. The others are not read, so a large case takes less time.
 const _TOPOLOGY_FIELDS = ("bus", "bus_from", "bus_to", "terminal_map", "terminal_map_from",
-    "terminal_map_to", "open_switch", "G", "B", "v_angle", "dc_bus", "dc_bus_from", "dc_bus_to")
-const _TOPOLOGY_COLLECTIONS = ("bus", "line", "switch", "transformer", "shunt", "capacitor", "load",
+    "terminal_map_to", "open_switch", "G", "B", "v_angle", "dc_bus", "dc_bus_from", "dc_bus_to",
+    "linecode", "inline", "length", "R_series", "X_series", "G_from", "B_from", "G_to", "B_to",
+    "p_nom", "q_nom", "p_max", "s_max")
+const _TOPOLOGY_COLLECTIONS = ("bus", "linecode", "line", "switch", "transformer", "shunt", "capacitor", "load",
     "generator", "voltage_source", "ibr", "dc_bus", "dc_branch", "terminal_conventions")
 const _NOT_TOPOLOGY_FIELDS = setdiff(
     Set(String(f) for T in fieldtypes(NetworkTables) if T <: ElementTable for f in fieldnames(T)),
@@ -236,6 +238,16 @@ end
 function _node_name(x::_Numbers, n)::Tuple{String,String}
     k = n - length(x.t.node.terminal)
     k > 0 ? x.node_names[k] : _node_name(x.t, n)
+end
+
+# The place of each node in the order of the names, bus before terminal.
+function _name_ranks(x::_Numbers)
+    order = _name_order(x.t)
+    if !isempty(x.node_names)
+        append!(order, length(order)+1:length(order)+length(x.node_names))
+        sort!(order; by=n -> _node_name(x, n))
+    end
+    return invperm(order)
 end
 
 # The number of the bus that a field names, 0 when it names none.

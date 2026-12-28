@@ -46,7 +46,11 @@ Rules that follow from this structure:
   case as numbers, on the internal `NetworkTables`. It is built once per run and
   accepts faulty cases: a reference that names nothing is row 0, and `_given`
   returns the original value. The voltage levels, the connectivity pass, the
-  switch scenarios and the galvanic zones use it.
+  switch scenarios, the galvanic zones and the earthing analyses use it.
+- **Read earthing from one place.** `_earthing(net)`
+  (`analysis/provenance/earthing.jl`) gives the ties of terminals to the ground
+  reference, the neutral of each bus and the self impedance of each conductor,
+  built once per run on the same tables.
 - **Screen, then explain.** Decide first, from ids and roles, whether an
   element can raise anything, and build its evidence dictionary only then.
   Whole-network lookups go through `_memoized`, once per run.

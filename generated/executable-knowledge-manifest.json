@@ -168,6 +168,7 @@
     "src/analysis/operational.jl",
     "src/analysis/provenance.jl",
     "src/analysis/provenance/data_quality.jl",
+    "src/analysis/provenance/earthing.jl",
     "src/analysis/provenance/interpretation.jl",
     "src/analysis/provenance/linecodes.jl",
     "src/analysis/provenance/wires_grounding.jl",
