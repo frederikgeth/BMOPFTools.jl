@@ -480,6 +480,89 @@ function _within_bus_draw(line, linecodes, v_nom::Float64, s_base::Float64, n::I
 end
 
 """
+    _earthed_shunt_terminals(shunt, v_nom, s_base) -> Vector{String}
+
+The terminals a shunt connects to earth through an impedance small enough to
+hold them near zero volts: the admittance to earth, the row sum of the shunt
+matrix, draws at least [`WITHIN_BUS_JUMPER_MIN_VA`](@ref) at `v_nom`. The units are
+those of [`_within_bus_draw`](@ref). Only a mainly resistive admittance
+counts. The test does not tell an earthing resistor from a large load on a phase,
+so the caller asks it only about terminals that no conductor joins to a phase.
+"""
+function _earthed_shunt_terminals(shunt, v_nom::Float64, s_base::Float64)
+    terminals = string.(get(shunt, "terminal_map", String[]))
+    G = _pkm(shunt, "G_"); B = _pkm(shunt, "B_")
+    row(M, k) = M === nothing || k > size(M, 1) ? 0.0 : sum(@view M[k, :])
+    return [t for (k, t) in enumerate(terminals)
+            if abs(row(B, k)) <= row(G, k) &&
+               v_nom^2 * hypot(row(G, k), row(B, k)) * s_base >= WITHIN_BUS_JUMPER_MIN_VA]
+end
+
+"""
+    _phase_terminals(net, nlabels) -> (phases, returns)
+
+Terminals, as `(bus, terminal)`, that a source, a transformer, a generator or an
+inverter can hold at a phase voltage, and the return ends of two-terminal coils
+and center taps, each of which is a neutral or another phase. Every terminal of such a device counts as a phase
+except a labeled neutral, the center of a center tap, and the return end of a
+two-terminal coil. The return is the second terminal, or the first one where it
+is the labeled neutral. A connection this function does not know therefore counts
+as a phase.
+"""
+function _phase_terminals(net, nlabels)
+    Terminal = Tuple{String,String}
+    phases = Set{Terminal}()
+    returns = Set{Terminal}()
+    all_phases!(bus, map) = for t in map
+        t in nlabels || push!(phases, (bus, t))
+    end
+    function coil!(bus, map)
+        length(map) == 2 || return all_phases!(bus, map)
+        p, q = map[1] in nlabels ? (map[2], map[1]) : (map[1], map[2])
+        push!(phases, (bus, p))
+        push!(returns, (bus, q))
+        return nothing
+    end
+    side(device, suffix="") = (String(get(device, "bus$suffix", "")),
+                               string.(get(device, "terminal_map$suffix", String[])))
+    for (_, source) in get(net, "voltage_source", Dict())
+        bus, map = side(source)
+        magnitudes = get(source, "v_magnitude", Float64[])
+        for (k, t) in enumerate(map)
+            k <= length(magnitudes) && !iszero(magnitudes[k]) && push!(phases, (bus, t))
+        end
+    end
+    for family in ("generator", "ibr"), (_, device) in get(net, family, Dict())
+        device isa AbstractDict && coil!(side(device)...)
+    end
+    for (subtype, units) in get(net, "transformer", Dict())
+        units isa AbstractDict || continue
+        for (_, unit) in units
+            unit isa AbstractDict || continue
+            for winding in get(unit, "windings", ())
+                winding isa AbstractDict || continue
+                # The configuration as given: `_nw_windings` reads a two-terminal
+                # delta winding as a wye coil. Only a stated delta counts as one.
+                delta = uppercase(string(get(winding, "configuration", nothing))) == "DELTA"
+                (delta ? all_phases! : coil!)(side(winding)...)
+            end
+            for suffix in ("_from", "_to")
+                bus, map = side(unit, suffix)
+                if subtype == "center_tap" && suffix == "_to" && length(map) == 3
+                    all_phases!(bus, map[[1, 3]])
+                    push!(returns, (bus, map[2]))
+                elseif subtype in ("single_phase", "center_tap", "single_phase_autotransformer")
+                    coil!(bus, map)
+                else
+                    all_phases!(bus, map)
+                end
+            end
+        end
+    end
+    return phases, returns
+end
+
+"""
     _set_topology_aware_voltage_start_values!(vars, net, bus_terminals, grounded;
                                               bases=nothing)
 
@@ -495,7 +578,11 @@ It is solved in voltage-normalized coordinates, so SI, classic per-unit, and
 custom consistent bases select the same physical point.
 
 Source and grounding rows are strongest, ideal network equations are next, and
-a weak canonical prior resolves genuinely free common-mode coordinates. The
+a weak canonical prior resolves genuinely free common-mode coordinates. A terminal that a
+shunt earths through a small resistance (see [`_earthed_shunt_terminals`](@ref))
+starts at zero volts, unless a conductor joins it to a phase (see
+[`_phase_terminals`](@ref)); that equation ranks with the network
+equations. The
 prior is not a claim that every bus is balanced; it only selects a deterministic
 representative where topology and source data leave a gauge free.
 
@@ -822,6 +909,66 @@ function _set_topology_aware_voltage_start_values!(
         shunt && continue
         weight = START_NETWORK_WEIGHT * min(1.0, sqrt(draw / WITHIN_BUS_FULL_WEIGHT_VA))
         add_equation!([p => 1.0, q => -1.0], 0.0, :within_bus_line; weight)
+    end
+
+    # Terminals earthed through a small resistance, typically a neutral that has
+    # lost its label. Where a conductor joins the terminal to a phase, a large
+    # resistive load is not an earth. The weight is that of the network
+    # equations: parallel units of unequal ratio satisfy their winding equations
+    # only at zero winding voltage, and a weaker earth would yield to that and
+    # lift the neutral to the phase voltage.
+    conductor = collect(eachindex(keys_all))
+    function root(k)
+        while conductor[k] != k
+            k = conductor[k] = conductor[conductor[k]]
+        end
+        return k
+    end
+    for (terms, _, kind, _) in rows
+        kind == :galvanic && length(terms) == 2 || continue
+        i, j = keys(terms)
+        conductor[root(i)] = root(j)
+    end
+    # A jumper within a bus is a conductor too.
+    for (p, q, draw) in within_bus
+        draw >= WITHIN_BUS_JUMPER_MIN_VA || continue
+        haskey(position, p) && haskey(position, q) || continue
+        conductor[root(position[p])] = root(position[q])
+    end
+    roots(ends) = Set(root(position[key]) for key in ends if haskey(position, key))
+    phase_ends, return_ends = _phase_terminals(net, nlabels)
+    energized = roots(phase_ends)
+    # A bus has one neutral at most. Two return ends on a bus, or a return end
+    # beside a labeled neutral, are phases, as in an open delta. An earth terminal
+    # counts as a labeled neutral here, because the earth label is among
+    # `nlabels`: a load to earth on the bus shows that the return end need not be
+    # the neutral.
+    labeled = roots(key for key in keys_all if key[2] in nlabels)
+    returns = setdiff(roots(return_ends), energized)
+    neutrals_at = Dict{String,Set{Int}}()
+    for key in keys_all
+        k = root(position[key])
+        (k in returns || k in labeled) && push!(get!(Set{Int}, neutrals_at, key[1]), k)
+    end
+    for candidates in values(neutrals_at)
+        length(candidates) > 1 && union!(energized, setdiff(candidates, labeled))
+    end
+    # A load usually draws from the phases of its bus as well; an earthing does not.
+    earthed = Tuple{String,String}[]
+    for (_, shunt) in sort!(collect(get(net, "shunt", Dict())); by=first)
+        shunt isa AbstractDict || continue
+        bus = String(get(shunt, "bus", ""))
+        s_base = bases === nothing ? 1.0 : _ac_power_base(bases, bus)
+        for t in _earthed_shunt_terminals(shunt, scale((bus, "")), s_base)
+            haskey(position, (bus, t)) && push!(earthed, (bus, t))
+        end
+    end
+    on_phase(key) = root(position[key]) in energized
+    loaded_buses = Set(key[1] for key in earthed if on_phase(key))
+    for key in earthed
+        on_phase(key) && continue
+        root(position[key]) in labeled || !(key[1] in loaded_buses) || continue
+        add_equation!([key => 1.0], 0.0, :earthed_shunt)
     end
 
     # Weak deterministic prior for degrees of freedom not fixed by the ideal

@@ -16,6 +16,11 @@ _rws_node(terminal) = get(_RWS_NODE, terminal, terminal)
 # starts were off by 0.2 to 0.9.
 const RWS_START_RTOL = 5e-3
 
+# The same against the loaded solution of the meshed deck: the start splits the
+# 5 % ratio mismatch and leaves out the drop under load. A collapsed start is off
+# by 1.
+const RWS_MESH_START_RTOL = 0.05
+
 # The loads are constant power at every voltage (vminpu=0 vmaxpu=2), so both
 # tools solve the same load law. Two-winding and three-winding units differ in
 # how from_dss represents them: three single_phase units against one n_winding.
@@ -122,15 +127,6 @@ _rws_node_map(net) = Dict(
 _rws_within_bus(net) =
     count(l -> l["bus_from"] == l["bus_to"], values(get(net, "line", Dict())))
 
-# Whether every neutral conductor is still labeled as one. The round trip renames
-# the neutral of a bus with fewer than three phases, and the start then takes it
-# for a phase: the windings of such a unit can start off nominal (120 V legs
-# at 106 V to 197 V). The starts of those decks are therefore not checked; their solved
-# voltages are.
-_rws_neutrals_kept(source, net) = all(source["bus"]) do (bus, record)
-    !("n" in record["terminal_names"]) || "n" in net["bus"][bus]["terminal_names"]
-end
-
 # Start voltages in V by OpenDSS node name, earth included.
 function _rws_starts(net, per_unit)
     ctx = build_opf_model(net; optimizer=Ipopt.Optimizer, per_unit)
@@ -146,7 +142,8 @@ end
 
 # Compare the start voltages between conductors of each bus with OpenDSS's
 # unloaded circuit: phase to neutral where the bus has a node 4, else between
-# phases. The neutral is an ordinary terminal after the round trip.
+# phases. The round trip renames the neutral of a bus with fewer than three
+# phases, so after it the neutral is an ordinary terminal there.
 function _rws_check_starts(starts, unloaded, node_map)
     checked = 0
     for (node, v) in unloaded
@@ -181,9 +178,7 @@ function _rws_check(label, original)
         # The case must hold what it is about.
         @test _rws_within_bus(net) > _rws_within_bus(source)
         for per_unit in (false, true)
-            if _rws_neutrals_kept(source, net)
-                @test _rws_check_starts(_rws_starts(net, per_unit), unloaded, node_map) > 0
-            end
+            @test _rws_check_starts(_rws_starts(net, per_unit), unloaded, node_map) > 0
             for solve in (solve_pf, solve_opf)
                 res = solve(net; per_unit)
                 @test res["termination_status"] in SOLVED_STATUSES
@@ -302,7 +297,7 @@ const RWS_LARGE_REACTOR_START_RTOL = 5e-2
 end
 
 # A two-wire MV winding whose neutral, node 2, has no neutral label and is earthed
-# through 1 ohm. Nothing in the start fixes its common mode, so a phase-to-earth
+# through 2.5 ohm. Nothing in the start fixes its common mode, so a phase-to-earth
 # line taken for a jumper would put the phase at 0 V and the neutral at 2400 V.
 # The import gives the bus a nominal voltage of 2400/√3 V, which puts the threshold
 # of 1 MVA at 1.92 ohm.
@@ -313,7 +308,9 @@ _rws_two_wire(extra) = _rws_deck(_RWS_TWO_WINDING, """
 
 @testset "Threshold for a within-bus line to earth, against OpenDSS" begin
     bond(z) = "New Line.bond bus1=two.2 bus2=two.0 phases=1 length=1 units=m r1=$z x1=0 r0=$z x0=0 c1=0 c0=0"
-    earthing = "New Reactor.g bus1=two.2 bus2=two.0 phases=1 r=1 x=0"
+    # 2.5 ohm is above the 1.92 ohm at which the start takes an earthing shunt for
+    # an earth, so the reactor does not fix the common mode either.
+    earthing = "New Reactor.g bus1=two.2 bus2=two.0 phases=1 r=2.5 x=0"
     shunt(z) = "New Line.shunt bus1=two.1 bus2=two.0 phases=1 length=1 units=m r1=0 x1=$z r0=0 x0=$z c1=0 c0=0"
     function start_and_solution(deck)
         mktempdir() do dir
@@ -346,6 +343,19 @@ _rws_two_wire(extra) = _rws_deck(_RWS_TWO_WINDING, """
     without = start_and_solution(_rws_two_wire(earthing))
     for z in (2.2, 3000.0)
         @test start_and_solution(_rws_two_wire(earthing * "\n" * shunt(z))) == without
+    end
+    # Below 1.92 ohm the reactor alone is taken for an earth: the neutral starts
+    # at zero and the phase at the winding voltage.
+    solid = "New Reactor.g bus1=two.2 bus2=two.0 phases=1 r=1 x=0"
+    for start in start_and_solution(_rws_two_wire(solid))
+        @test abs(start["two.2"]) <= RWS_START_RTOL * v_two
+        @test abs(abs(start["two.1"]) - v_two) <= RWS_START_RTOL * v_two
+    end
+    # A known limit: an element to earth gives the bus an earth terminal, the
+    # start then takes the unlabeled neutral for a phase, and it no longer starts
+    # at zero. The power flow still reaches the OpenDSS solution.
+    for start in start_and_solution(_rws_two_wire(solid * "\n" * shunt(3000.0)))
+        @test abs(start["two.2"]) > RWS_START_RTOL * v_two
     end
 end
 
@@ -453,4 +463,154 @@ end
             @test abs(abs(start["lv.1"]) - 240) <= RWS_START_RTOL * 240
         end
     end
+end
+
+@testset "Which shunts hold a terminal at earth in the start" begin
+    ext = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
+    shunt(terminals; g=nothing, b=nothing) = Dict{String,Any}("terminal_map" => terminals,
+        ("G_$(i)_$(j)" => g[i, j] for i in axes(something(g, zeros(0, 0)), 1),
+                                      j in axes(something(g, zeros(0, 0)), 2))...,
+        ("B_$(i)_$(j)" => b[i, j] for i in axes(something(b, zeros(0, 0)), 1),
+                                      j in axes(something(b, zeros(0, 0)), 2))...)
+    earthed(sh; v=2000.0, s=1.0) = ext._earthed_shunt_terminals(sh, v, s)
+    one(y) = fill(y, 1, 1)
+    # At 2000 V the threshold of 1 MVA is at 0.25 S.
+    limit = ext.WITHIN_BUS_JUMPER_MIN_VA / 2000.0^2
+    @test earthed(shunt(["b"]; g=one(limit * 1.01))) == ["b"]
+    @test isempty(earthed(shunt(["b"]; g=one(limit * 0.99))))
+    # A shunt reactor or a capacitor of that size can be on an energized phase.
+    @test isempty(earthed(shunt(["b"]; b=one(-2 * limit))))
+    @test isempty(earthed(shunt(["b"]; b=one(2 * limit))))
+    # A bond between two terminals has no admittance to earth.
+    bond = 1e3 * [1.0 -1.0; -1.0 1.0]
+    @test isempty(earthed(shunt(["a", "b"]; g=bond)))
+    @test earthed(shunt(["a", "b"]; g=bond + [0.0 0.0; 0.0 1.0])) == ["b"]
+    # The same shunt in per unit, on any power base.
+    for s_base in (1e3, 1e8), (y, answer) in ((limit * 1.01, ["b"]), (limit * 0.99, String[]))
+        @test earthed(shunt(["b"]; g=one(y * 2000.0^2 / s_base)); v=1.0, s=s_base) == answer
+    end
+
+    # Two parallel transformers whose ratios differ by 5 %: their ideal winding
+    # equations agree only at zero winding voltage. The earthed HV neutral must
+    # hold against them, or the start collapses and the power flow can reach a
+    # wrong solution.
+    path = joinpath(@__DIR__, "data", "opf_review_oracles", "pf_mesh_unequal_ratio.dss")
+    net = from_dss(path)
+    reference = _ods_volts(path)
+    for per_unit in (false, true)
+        start = _rws_starts(net, per_unit)
+        for bus in ("hv", "lv1", "lv2")
+            coil(v) = v["$bus.1"] - v["$bus.4"]
+            @test abs(coil(start) - coil(reference)) <= RWS_MESH_START_RTOL * abs(coil(reference))
+        end
+        res = solve_pf(net; per_unit)
+        @test res["termination_status"] in SOLVED_STATUSES
+        _cmp_volts(reference, Dict("$b.$(_rws_node(t))" => complex(v["vr"], v["vi"])
+            for (b, ts) in res["bus"] for (t, v) in ts); label="unequal ratios, pu=$per_unit: ")
+    end
+
+    # A 1.2 MW resistive-inductive load per phase, written as a shunt between the
+    # source and a constant-power load. It passes the admittance test, but its
+    # terminals are phases. Taken for an earth, it lowered the start to a fifth
+    # and the power flow converged to 382 V. In the other feeders a transformer
+    # connection feeds the terminals, so no conductor joins them to the source.
+    feeder(head) = """
+        Clear
+        Set DefaultBaseFreq=60
+        New Circuit.c basekv=11 pu=1.0 phases=3 bus1=src model=ideal
+        $head
+        New Line.l2 bus1=b1 bus2=b2 length=1 units=km r1=0.3 x1=0.35 r0=0.3 x0=0.35 c1=0 c0=0
+        New Line.l3 bus1=b2 bus2=b3 length=1 units=km r1=0.3 x1=0.35 r0=0.3 x0=0.35 c1=0 c0=0
+        New Reactor.z bus1=b2.1.2.3 bus2=b2.0.0.0 phases=3 r=30.3 x=10
+        New Load.d bus1=b3 phases=3 conn=wye kv=11 kw=4800 kvar=1200 vminpu=0 vmaxpu=2
+        Set voltagebases=[11]
+        Calcvoltagebases
+        Set tolerance=1e-10 maxiterations=200
+        Solve
+        """
+    heads = (
+        "line" => "New Line.l1 bus1=src bus2=b1 length=1 units=km r1=0.3 x1=0.35 r0=0.3 x0=0.35 c1=0 c0=0",
+        "transformer" => "New Transformer.t phases=3 windings=2 buses=[src.1.2.3.0 b1.1.2.3.0] " *
+            "conns=[wye wye] kvs=[11 11] kvas=[20000 20000] xhl=6 %rs=[0.3 0.3] ppm_antifloat=0",
+        # Two single-phase units in open delta, in each order of their terminals:
+        # two return ends on a bus, or one return end shared like a neutral.
+        ("open delta $u $w" => join(("New Transformer.t$k phases=1 windings=2 buses=[src.$x b1.$x] " *
+            "conns=[delta delta] kvs=[11 11] kvas=[20000 20000] xhl=6 %rs=[0.3 0.3] ppm_antifloat=0"
+            for (k, x) in enumerate((u, w))), "\n        ")
+            for (u, w) in (("1.2", "2.3"), ("1.2", "1.3"), ("2.1", "2.3"), ("1.2", "3.2")))...,
+        # Windings named neutral first.
+        "reversed" => join(("New Transformer.t$k phases=1 windings=2 buses=[src.4.$k b1.4.$k] " *
+            "conns=[wye wye] kvs=[6.35085 6.35085] kvas=[7000 7000] xhl=6 %rs=[0.3 0.3] ppm_antifloat=0"
+            for k in 1:3), "\n        ") *
+            "\n        New Reactor.gs bus1=src.4 bus2=src.0 phases=1 r=1e-3 x=0" *
+            "\n        New Reactor.gb bus1=b1.4 bus2=b1.0 phases=1 r=1e-3 x=0")
+    for (label, head) in heads
+        mktempdir() do dir
+            path = joinpath(dir, "feeder.dss"); write(path, feeder(head))
+            net = from_dss(path)
+            reference = _ods_volts(path)
+            load = net["shunt"]["z"]
+            @test ext._earthed_shunt_terminals(load, 11e3 / sqrt(3), 1.0) == ["a", "b", "c"]
+            without = deepcopy(net); delete!(without["shunt"], "z")
+            for per_unit in (false, true)
+                @test _rws_starts(net, per_unit) == _rws_starts(without, per_unit)
+                res = solve_pf(net; per_unit)
+                @test res["termination_status"] in SOLVED_STATUSES
+                _cmp_volts(reference, Dict("$b.$(_rws_node(t))" => complex(v["vr"], v["vi"])
+                    for (b, ts) in res["bus"] for (t, v) in ts); label="$label, pu=$per_unit: ")
+            end
+        end
+    end
+
+    # A large shunt on terminal b alone, the second terminal of a coil from a to b.
+    # It earths a neutral that has lost its label, unless the bus shows otherwise.
+    function anchors(windings, terminals; loaded=["b"])
+        unit(map) = Dict{String,Any}("bus_from" => "x", "terminal_map_from" => map,
+            "bus_to" => "y", "terminal_map_to" => map, "v_nom_from" => 240.0, "v_nom_to" => 240.0)
+        names = Dict("x" => ["a", "b", "c", "n"], "y" => terminals)
+        net = Dict{String,Any}(
+            "bus" => Dict{String,Any}(b => Dict{String,Any}("terminal_names" => ts) for (b, ts) in names),
+            "voltage_source" => Dict{String,Any}("s" => Dict{String,Any}("bus" => "x",
+                "terminal_map" => names["x"], "v_magnitude" => [240.0, 240.0, 240.0, 0.0],
+                "v_angle" => [0.0, -2pi / 3, 2pi / 3, 0.0])),
+            "transformer" => Dict{String,Any}("single_phase" =>
+                Dict{String,Any}("t$k" => unit(m) for (k, m) in enumerate(windings))),
+            "shunt" => Dict{String,Any}("z" => merge(
+                shunt(loaded; g=[i == j ? 1e3 : 0.0 for i in loaded, j in loaded]), Dict("bus" => "y"))))
+        model = JuMP.Model()
+        vars = Dict(part => Dict((b, t) => JuMP.@variable(model) for (b, ts) in names for t in ts)
+                    for part in (:vr, :vi))
+        info = ext._set_topology_aware_voltage_start_values!(
+            vars, net, names, Set{Tuple{String,String}}())
+        return get(info.equation_count_by_kind, "earthed_shunt", 0)
+    end
+    @test anchors([["a", "b"]], ["a", "b"]) == 1
+    # A labeled neutral, or a second return end, on the bus makes b a phase.
+    @test anchors([["a", "b"], ["c", "n"]], ["a", "b", "c", "n"]) == 0
+    @test anchors([["a", "b"], ["a", "c"]], ["a", "b", "c"]) == 0
+    @test anchors([["a", "b"], ["b", "c"]], ["a", "b", "c"]) == 0
+    # So does an equal shunt on the phase end: together they are a load. Here the
+    # return end b is shared, as a neutral would be.
+    shared = [["a", "b"], ["c", "b"]]
+    @test anchors(shared, ["a", "b", "c"]) == 1
+    @test anchors(shared, ["a", "b", "c"]; loaded=["a", "b", "c"]) == 0
+
+    # The same feeders behind single-phase units that DSS does not carry into the
+    # model in this form: the terminals behind them are phases as well.
+    phases(net) = first(ext._phase_terminals(net, Set(["n"])))
+    unit(from, to) = Dict{String,Any}("bus_from" => "x", "terminal_map_from" => from,
+        "bus_to" => "y", "terminal_map_to" => to)
+    network(subtype, u) = Dict{String,Any}("transformer" =>
+        Dict{String,Any}(subtype => Dict{String,Any}("t" => u)))
+    @test phases(network("single_phase_autotransformer", unit(["a", "n"], ["a", "n"]))) ==
+        Set([("x", "a"), ("y", "a")])
+    @test phases(network("center_tap", unit(["a", "b"], ["a", "c", "b"]))) ==
+        Set([("x", "a"), ("y", "a"), ("y", "b")])
+    @test phases(network("future_subtype", unit(["a", "b"], ["n", "a"]))) ==
+        Set([("x", "a"), ("x", "b"), ("y", "a")])
+    winding(bus, map, connection) = Dict{String,Any}("bus" => bus, "terminal_map" => map,
+        "configuration" => connection)
+    @test phases(network("n_winding", Dict{String,Any}("windings" =>
+        [winding("x", ["n", "a"], "WYE"), winding("y", ["a", "b"], "DELTA")]))) ==
+        Set([("x", "a"), ("y", "a"), ("y", "b")])
 end
