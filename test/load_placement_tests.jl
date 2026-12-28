@@ -238,14 +238,15 @@ const STAR_WORK_BOUND = 5
         # the junction pairs with the end that is left empty. No more than three of
         # the five junctions of an area get a load: with one at every junction the
         # area counts as one that is loaded at every bus.
-        function mains(m)
+        function mains_case(m)
             net = LPF.case()
             for k in 1:8
                 moved = [j <= 3 && 3(k - 1) + j <= m for j in 1:5]
                 LPF.area!(net, k, [x ? [0, 1, 1, 1] : [1, 1, 1, 1] for x in moved]; mains=Int.(moved))
             end
-            LPF.placement(net)
+            net
         end
+        mains(m) = LPF.placement(mains_case(m))
         limit = LPF.critical(160, 9 // 100)
         for (m, warned) in ((limit - 1, false), (limit, true))
             x = mains(m)
@@ -260,6 +261,10 @@ const STAR_WORK_BOUND = 5
         @test x.result["n_areas"]["every_bus"] == 8 && isempty(x.findings)
         e = first(first(LPF.finding(mains(limit), W_PLACEMENT).detail["areas"])["buses"])
         @test e["n_customers"] == 1 && e["distance_m"] == 12.0
+        # The report line gives the count that is above its limit.
+        line = sprint(io -> BMOPFTools.render_markdown(analyze(mains_case(limit)), io))
+        @test occursin("$limit shared or on the mains with a free service end nearby", line)
+        @test occursin("limit 9.0 %", line)
     end
 
     @testset "Confounders" begin

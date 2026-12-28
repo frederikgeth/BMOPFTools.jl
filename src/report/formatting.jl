@@ -155,9 +155,12 @@ function _load_placement_summary(r::SummaryReport)
     status == "indeterminate" && return "not decided ($(_humanize(d["reason"])))"
     status == "assessed" || return nothing
     percent(x) = "$(round(100 * x; digits=1)) %"
-    t = first(d["tests"])
-    "$(d["n_shared_buses"]) of $(d["n_load_buses"]) low-voltage load buses shared, " *
-    "$(t["n"]) with a free service end nearby ($(percent(t["share"])), limit $(percent(t["reference_share"])))"
+    # The count behind the warning when there is one.
+    k = something(findfirst(t -> t["exceeded"], d["tests"]), 1)
+    t = d["tests"][k]
+    which = t["statistic"] == "paired_shared_buses" ? "" : " shared or on the mains"
+    "$(d["n_shared_buses"]) of $(d["n_load_buses"]) low-voltage load buses shared; " *
+    "$(t["n"])$which with a free service end nearby ($(percent(t["share"])), limit $(percent(t["reference_share"])))"
 end
 
 # "n (x %): …" for the buses without equipment, or `nothing` when the pass did
