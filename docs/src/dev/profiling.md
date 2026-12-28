@@ -41,6 +41,12 @@ Rules that follow from this structure:
   network as `_PackedRecords` or `_PackedTable` (`report/packed_records.jl`)
   when their pass is done. The pass itself builds ordinary dictionaries. Add a
   list to the functions at the end of that file.
+- **Read the topology from the tables.** `_topology(net)`
+  (`analysis/topology.jl`) gives the branches, DC links and galvanic zones of a
+  case as numbers, on the internal `NetworkTables`. It is built once per run and
+  accepts faulty cases: a reference that names nothing is row 0, and `_given`
+  returns the original value. The connectivity pass, the switch scenarios and the
+  galvanic zones use it.
 - **Screen, then explain.** Decide first, from ids and roles, whether an
   element can raise anything, and build its evidence dictionary only then.
   Whole-network lookups go through `_memoized`, once per run.

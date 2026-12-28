@@ -293,10 +293,11 @@ function _place_root(parent, i)
     return i
 end
 
+# Whether the two were in different groups.
 function _join!(parent, a, b)
     ra, rb = _place_root(parent, a), _place_root(parent, b)
     ra < rb ? (parent[rb] = ra) : (parent[ra] = rb)
-    return nothing
+    return ra != rb
 end
 
 """

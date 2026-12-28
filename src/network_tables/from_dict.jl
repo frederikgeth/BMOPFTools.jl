@@ -10,8 +10,10 @@ struct _TableContext
     nodes::Dict{Symbol,Tuple{Vector{Int32},Coded{String}}}
     extras::Dict{Tuple{Symbol,Int32},Dict{String,Any}}
     unread::Set{String}         # fields to treat as absent, whatever they hold
+    tolerant::Bool              # keep what cannot be stored aside instead of refusing
 end
-_TableContext(unread=()) = _TableContext(Dict(), Dict(), Dict(), Set{String}(unread))
+_TableContext(unread=(), tolerant=false) =
+    _TableContext(Dict(), Dict(), Dict(), Set{String}(unread), tolerant)
 
 struct _Absent end
 const _ABSENT = _Absent()
@@ -20,6 +22,14 @@ _refuse(kind, id, problem) = throw(ArgumentError(
     "NetworkTables: $kind $(repr(id)): $problem."))
 _refuse(kind, id, key, expected, value) =
     _refuse(kind, id, "`$key` must be $expected, got $(repr(value))")
+
+# A field that cannot be stored. It is an error, except in a tolerant reading (see
+# `_read_network`), which leaves the column absent and the original in the side table.
+function _fault!(ctx::_TableContext, kind, i, id, key, value, problem...)
+    ctx.tolerant || _refuse(kind, id, problem...)
+    value === _ABSENT || _extra!(ctx, kind, i, key, value)
+    return nothing
+end
 
 _extra!(ctx::_TableContext, kind, i, key, value) =
     (get!(() -> Dict{String,Any}(), ctx.extras, (kind, _row(i)))[key] = value; nothing)
@@ -45,7 +55,8 @@ function _read_column(::Type{Vector{Float64}}, kind, ids, records, key, ctx)
     for (i, record) in enumerate(records)
         value = get(record, key, _ABSENT)
         value === _ABSENT && continue
-        _is_given_number(value) || _refuse(kind, ids[i], key, "a number", value)
+        _is_given_number(value) ||
+            (_fault!(ctx, kind, i, ids[i], key, value, key, "a number", value); continue)
         out[i] = value
     end
     return out
@@ -57,7 +68,7 @@ function _read_column(::Type{Vector{Int8}}, kind, ids, records, key, ctx)
         value = get(record, key, _ABSENT)
         value === _ABSENT && continue
         value isa Integer && !(value isa Bool) && abs(value) <= typemax(Int8) ||
-            _refuse(kind, ids[i], key, "a small integer", value)
+            (_fault!(ctx, kind, i, ids[i], key, value, key, "a small integer", value); continue)
         out[i] = value
         value == 0 && _extra!(ctx, kind, i, key, value)     # given, unlike an absent one
     end
@@ -68,16 +79,15 @@ function _read_column(::Type{Ragged{Float64}}, kind, ids, records, key, ctx)
     out = Ragged{Float64}()
     for (i, record) in enumerate(records)
         value = get(record, key, _ABSENT)
-        if value isa AbstractVector
-            for x in value
-                _is_given_number(x) || _refuse(kind, ids[i], key, "a list of numbers", value)
-                push!(out.val, x)
-            end
+        if value isa AbstractVector && all(_is_given_number, value)
+            append!(out.val, value)
             isempty(value) && _extra!(ctx, kind, i, key, Any[])
-        elseif value !== _ABSENT
+        elseif value === _ABSENT
+        elseif !_is_given_number(value)
+            _fault!(ctx, kind, i, ids[i], key, value, key, "a list of numbers", value)
+        else
             # The package reads one number as a list of one entry. The side table
             # remembers that the case has a number.
-            _is_given_number(value) || _refuse(kind, ids[i], key, "a list of numbers", value)
             push!(out.val, value)
             _extra!(ctx, kind, i, key, value)
         end
@@ -95,7 +105,7 @@ function _read_column(::Type{Coded{T}}, kind, ids, records, key, ctx) where {T}
         value = get(record, key, _ABSENT)
         code = value === _ABSENT ? nothing : _convert_code(T, value)
         value === _ABSENT || code !== nothing ||
-            _refuse(kind, ids[i], key, T === Bool ? "true or false" : "a string", value)
+            _fault!(ctx, kind, i, ids[i], key, value, key, T === Bool ? "true or false" : "a string", value)
         push!(out, code)
     end
     return out.column
@@ -107,9 +117,9 @@ function _read_column(::Type{Rows{K}}, kind, ids, records, key, ctx) where {K}
     for (i, record) in enumerate(records)
         value = get(record, key, _ABSENT)
         value === _ABSENT && _optional_reference(kind, key) && continue
-        value === _ABSENT && _refuse(kind, ids[i], "`$key` is missing")
         row = value isa AbstractString ? get(row_of, value, Int32(0)) : Int32(0)
-        row == 0 && _refuse(kind, ids[i], "`$key` names an unknown element, $(repr(value))")
+        row == 0 && _fault!(ctx, kind, i, ids[i], key, value, value === _ABSENT ? "`$key` is missing" :
+            "`$key` names an unknown element, $(repr(value))")
         out[i] = row
     end
     return Rows{K}(out)
@@ -120,12 +130,11 @@ end
 _bus_field(::Val{:node}, key) = replace(key, "terminal_map" => "bus")
 _bus_field(::Val{:dc_node}, key) = "dc_" * replace(key, "dc_" => "", "terminal_map" => "bus")
 
-function _node_row(ctx, K, kind, id, bus_row, terminal, key)
+# 0 when the bus does not have the terminal.
+function _node_row(ctx, K, bus_row, terminal)
     ptr, labels = ctx.nodes[K]
     label = terminal isa Integer ? string(terminal) : terminal
-    n = _find_node(labels, _range(ptr, bus_row), label)
-    n == 0 && _refuse(kind, id, "`$key` names terminal $(repr(terminal)), which its bus does not have")
-    return n
+    return _find_node(labels, _range(ptr, bus_row), label)
 end
 
 # The node with this label among the nodes of a bus, or 0.
@@ -146,13 +155,17 @@ function _read_column(::Type{NodeLists{K}}, kind, ids, records, key, ctx) where 
             # A wrong or missing bus is reported when its own column is read.
             bus_row = isempty(terminals) ? Int32(0) : get(row_of, get(record, bus_key, ""), Int32(0))
             isempty(terminals) || bus_row != 0 ||
-                _refuse(kind, ids[i], "`$key` needs a valid `$bus_key`")
+                _fault!(ctx, kind, i, ids[i], key, terminals, "`$key` needs a valid `$bus_key`")
             for terminal in terminals
-                push!(out.val, _node_row(ctx, K, kind, ids[i], bus_row, terminal, key))
+                # In a tolerant reading, an unknown terminal is node 0 of the list.
+                node = bus_row == 0 ? Int32(0) : _node_row(ctx, K, bus_row, terminal)
+                node == 0 && _fault!(ctx, kind, i, ids[i], key, terminals,
+                    "`$key` names terminal $(repr(terminal)), which its bus does not have")
+                push!(out.val, node)
             end
             isempty(terminals) && _extra!(ctx, kind, i, key, Any[])
         elseif terminals !== _ABSENT
-            _refuse(kind, ids[i], key, "a list of terminals", terminals)
+            _fault!(ctx, kind, i, ids[i], key, terminals, key, "a list of terminals", terminals)
         end
         _close_row!(out)
     end
@@ -163,13 +176,16 @@ function _read_column(::Type{Matrices}, kind, ids, records, key, ctx)
     out = Ragged{Float64}()
     prefix = key * "_"
     for (i, record) in enumerate(records)
+        readable = true
         for (k, value) in record
             row, column, canonical = _matrix_key_indices(k, prefix)
             row == column == 0 && continue
-            canonical && row > 0 && column > 0 || _refuse(kind, ids[i], "`$k` is not a matrix entry")
-            _is_given_number(value) || _refuse(kind, ids[i], k, "a number", value)
+            canonical && row > 0 && column > 0 || (readable = false;
+                _fault!(ctx, kind, i, ids[i], k, value, "`$k` is not a matrix entry"))
+            _is_given_number(value) || (readable = false;
+                _fault!(ctx, kind, i, ids[i], k, value, k, "a number", value))
         end
-        matrix = _pattern_keys_to_matrix(record, prefix)
+        matrix = readable ? _pattern_keys_to_matrix(record, prefix) : nothing
         matrix === nothing || append!(out.val, matrix)
         _close_row!(out)
     end
@@ -183,11 +199,11 @@ function _read_column(::Type{T}, kind, ids, records, key, ctx) where {T<:Element
     for (i, record) in enumerate(records)
         value = get(() -> Dict{String,Any}(), record, key)
         object = _as_object(value)
-        object === nothing && _refuse(kind, ids[i], key, "an object", value)
-        push!(nested, object)
+        object === nothing && _fault!(ctx, kind, i, ids[i], key, value, key, "an object", value)
+        push!(nested, something(object, Dict{String,Any}()))
     end
     # Its unknown fields belong to the enclosing element, under `key`.
-    inner = _TableContext(ctx.rows, ctx.nodes, Dict(), ctx.unread)
+    inner = _TableContext(ctx.rows, ctx.nodes, Dict(), ctx.unread, ctx.tolerant)
     table = _read_table(T, kind, ids, nested, inner; declared)
     for ((_, i), fields) in inner.extras
         _extra!(ctx, kind, i, key, fields)
@@ -214,7 +230,7 @@ function _read_table(::Type{T}, kind::Symbol, ids, records, ctx;
         (name === :id || haskey(given, name)) && continue
         fieldtype(T, name) === Matrices ? push!(prefixes, "$(name)_") : push!(known, String(name))
     end
-    _keep_unknown!(ctx, kind, records, known, prefixes)
+    ctx.tolerant || _keep_unknown!(ctx, kind, records, known, prefixes)
     return T(columns...)
 end
 
@@ -228,16 +244,18 @@ function _keep_unknown!(ctx, kind, records, known::Set{String}, prefixes::Vector
 end
 
 # Ids in sorted order with their records.
-function _sorted_records(elements, name)
+function _sorted_records(elements, name, tolerant=false)
     collection = _as_object(elements)
-    collection === nothing && throw(ArgumentError(
-        "NetworkTables: `$name` must be an object of elements by id."))
+    if collection === nothing
+        tolerant || throw(ArgumentError("NetworkTables: `$name` must be an object of elements by id."))
+        collection = Dict{String,Any}()
+    end
     ids = sort!(collect(String, keys(collection)))
     records = Vector{Dict{String,Any}}(undef, length(ids))
     for (i, id) in enumerate(ids)
         record = _as_object(collection[id])
-        record === nothing && _refuse(name, id, "is not an object")
-        records[i] = record
+        record === nothing && !tolerant && _refuse(name, id, "is not an object")
+        records[i] = something(record, Dict{String,Any}())
     end
     return ids, records
 end
@@ -262,12 +280,19 @@ function _read_nodes!(describe!, ctx, kind, node_kind, ids, records)
     grounded = Bool[]
     for (i, record) in enumerate(records)
         names = _terminal_labels(get(record, "terminal_names", nothing))
-        names !== nothing && allunique(names) || _refuse(kind, ids[i],
-            "terminal_names", "a list of different names", get(record, "terminal_names", nothing))
+        if names === nothing || !allunique(names)
+            given = get(record, "terminal_names", nothing)
+            _fault!(ctx, kind, i, ids[i], "terminal_names", given,
+                    "terminal_names", "a list of different names", given)
+            names = unique(something(names, String[]))
+        end
         grounds = _terminal_labels(get(() -> String[], record, "perfectly_grounded_terminals"))
-        grounds !== nothing && issubset(grounds, names) || _refuse(kind, ids[i],
-            "perfectly_grounded_terminals", "a list of terminals of the bus",
-            record["perfectly_grounded_terminals"])
+        if grounds === nothing || !issubset(grounds, names)
+            given = record["perfectly_grounded_terminals"]
+            _fault!(ctx, kind, i, ids[i], "perfectly_grounded_terminals", given,
+                    "perfectly_grounded_terminals", "a list of terminals of the bus", given)
+            grounds = something(grounds, String[])
+        end
         for name in names
             push!(bus, i)
             push!(terminal, name)
@@ -286,9 +311,10 @@ const _NODE_FIELDS = ("terminal_names", "perfectly_grounded_terminals")
 function _read_buses(ctx, ids, records, roles::TerminalRoles)
     role = NodeRole[]
     ptr, bus, terminal, grounded = _read_nodes!(ctx, :bus, :node, ids, records) do record, id, names
-        neutral = _neutral_terminal(record)
+        # The names as read: those of a faulty record may not be a list.
+        neutral = _neutral_terminal(haskey(record, "neutral_terminal") ? record : names)
         neutral === nothing || neutral in names ||
-            _refuse(:bus, id, "`neutral_terminal` names $(repr(neutral)), which the bus does not have")
+            ctx.tolerant || _refuse(:bus, id, "`neutral_terminal` names $(repr(neutral)), which the bus does not have")
         append!(role, (t == neutral ? NEUTRAL : t in roles.earth ? EARTH : PHASE for t in names))
     end
     table = _read_table(BusTable, :bus, ids, records, ctx; node_ptr=ptr,
@@ -300,9 +326,11 @@ function _read_dc_buses(ctx, ids, records)
     pole = _Coder{String}()
     ptr, bus, terminal, grounded = _read_nodes!(ctx, :dc_bus, :dc_node, ids, records) do record, id, names
         poles = get(() -> Dict{String,Any}(), record, "pole")
-        poles isa AbstractDict && issubset(keys(poles), names) &&
-            all(p -> p isa AbstractString, values(poles)) ||
-            _refuse(:dc_bus, id, "pole", "an object of terminals of the bus", poles)
+        if !(poles isa AbstractDict && issubset(keys(poles), names) &&
+             all(p -> p isa AbstractString, values(poles)))
+            ctx.tolerant || _refuse(:dc_bus, id, "pole", "an object of terminals of the bus", poles)
+            poles = Dict{String,Any}()
+        end
         foreach(t -> push!(pole, get(poles, t, nothing)), names)
     end
     table = _read_table(DCBusTable, :dc_bus, ids, records, ctx; node_ptr=ptr,
@@ -319,6 +347,7 @@ function _read_impedances(ctx, codes, code_records, line_ids, line_records)
     inline = zeros(Int32, length(line_ids))
     ids, labels, records = copy(codes), copy(codes), copy(code_records)
     for (i, record) in enumerate(line_records)
+        "inline" in ctx.unread && break
         any(key -> _is_matrix_key(key, _IMPEDANCE_PREFIXES), keys(record)) || continue
         push!(ids, "")
         push!(labels, "of line $(line_ids[i])")
@@ -339,10 +368,12 @@ end
 function _read_transformers(ctx, transformers)
     ids = String[]; records = Dict{String,Any}[]; subtype = _Coder{String}()
     for name in sort!(collect(keys(transformers)))
-        name in TRANSFORMER_SUBTYPES || throw(ArgumentError(
-            "NetworkTables: unknown transformer subtype $(repr(name))."))
+        if !(name in TRANSFORMER_SUBTYPES)
+            ctx.tolerant && continue
+            throw(ArgumentError("NetworkTables: unknown transformer subtype $(repr(name))."))
+        end
         name in WINDING_LIST_SUBTYPES && continue
-        subtype_ids, subtype_records = _sorted_records(transformers[name], "transformer/$name")
+        subtype_ids, subtype_records = _sorted_records(transformers[name], "transformer/$name", ctx.tolerant)
         append!(ids, subtype_ids); append!(records, subtype_records)
         foreach(_ -> push!(subtype, name), subtype_ids)
     end
@@ -357,13 +388,15 @@ function _read_n_winding(ctx, ids, records)
     for (i, record) in enumerate(records)
         list = get(record, "windings", nothing)
         objects = list isa AbstractVector ? map(_as_object, list) : [nothing]
-        any(isnothing, objects) &&
-            _refuse(:n_winding, ids[i], "windings", "a list of objects", list)
+        if any(isnothing, objects)
+            _fault!(ctx, :n_winding, i, ids[i], "windings", list, "windings", "a list of objects", list)
+            objects = filter(!isnothing, objects)
+        end
         append!(windings, objects)
-        append!(winding_ids, ("$(ids[i]) winding $k" for k in eachindex(list)))
+        append!(winding_ids, ("$(ids[i]) winding $k" for k in eachindex(objects)))
         push!(ptr, _row(length(windings) + 1))
 
-        if haskey(record, "x_sc")
+        if haskey(record, "x_sc") && !("x_sc" in ctx.unread)
             pairs = _as_object(record["x_sc"])
             pairs === nothing &&
                 _refuse(:n_winding, ids[i], "x_sc", "an object of winding pairs", record["x_sc"])
@@ -389,8 +422,10 @@ function _read_dc_groundings(ctx, ids, records)
     for (i, record) in enumerate(records)
         bus_row = get(ctx.rows[:dc_bus], get(record, "dc_bus", ""), Int32(0))
         bus_row == 0 && _refuse(:dc_grounding, ids[i], "`terminal` needs a valid `dc_bus`")
-        terminal[i] = _node_row(ctx, :dc_node, :dc_grounding, ids[i], bus_row,
-                                get(record, "terminal", nothing), "terminal")
+        name = get(record, "terminal", nothing)
+        terminal[i] = _node_row(ctx, :dc_node, bus_row, name)
+        terminal[i] == 0 && _refuse(:dc_grounding, ids[i],
+            "`terminal` names terminal $(repr(name)), which its bus does not have")
     end
     return _read_table(DCGroundingTable, :dc_grounding, ids, records, ctx;
                        terminal=Rows{:dc_node}(terminal), consumed=("terminal",))
@@ -413,13 +448,22 @@ end
 
 NetworkTables(net::Dict{String,Any}; t_index::Int=1) = _read_network(_normalized_copy(net, t_index))
 
+const _NO_ROLES = TerminalRoles(Set{String}(), Set{String}(), Set{String}(), true)
+
 # `net` is normalized and owned by the caller; the result may share its values. A
 # caller that has no use for some fields names them in `unread`, so that a fault in
 # one of them is not an error for it.
-function _read_network(net::Dict{String,Any}; unread=())
-    ctx = _TableContext(unread)
-    roles = _terminal_roles(net)
-    records(name) = _sorted_records(get(() -> Dict{String,Any}(), net, name), name)
+#
+# With `tolerant=true` no fault is an error. What cannot be stored is absent from its
+# column: a reference is row 0, an unknown terminal is node 0 of its list, an element
+# that is not an object is a row without fields. The original of a faulty field is in
+# `extras`, and unknown fields are not kept. `analyze` reads a case this way, because
+# it must report on faulty ones. Such tables are for reading only: `to_dict` cannot
+# write them, and an engine must not solve them. `dc_grounding` is not supported.
+function _read_network(net::Dict{String,Any}; unread=(), tolerant::Bool=false)
+    ctx = _TableContext(unread, tolerant)
+    roles = tolerant ? something(_index_roles_uncached(net), _NO_ROLES) : _terminal_roles(net)
+    records(name) = _sorted_records(get(() -> Dict{String,Any}(), net, name), name, tolerant)
     read(::Type{T}, kind) where {T} = _read_table(T, kind, records(String(kind))..., ctx)
 
     bus, node = _read_buses(ctx, records("bus")..., roles)
@@ -433,11 +477,12 @@ function _read_network(net::Dict{String,Any}; unread=())
     line = _read_lines(ctx, line_ids, line_records, inline)
 
     transformers = _as_object(get(() -> Dict{String,Any}(), net, "transformer"))
-    transformers === nothing && throw(ArgumentError(
+    transformers === nothing && !tolerant && throw(ArgumentError(
         "NetworkTables: `transformer` must be an object of subtypes."))
+    transformers = something(transformers, Dict{String,Any}())
     transformer = _read_transformers(ctx, transformers)
     n_winding, winding = _read_n_winding(ctx, _sorted_records(
-        get(() -> Dict{String,Any}(), transformers, "n_winding"), "transformer/n_winding")...)
+        get(() -> Dict{String,Any}(), transformers, "n_winding"), "transformer/n_winding", tolerant)...)
 
     tabulated = Set{String}(last.(_TABLE_COLLECTIONS))
     document = Dict{String,Any}(p for p in net if !(p.first in tabulated || p.first == "transformer"))

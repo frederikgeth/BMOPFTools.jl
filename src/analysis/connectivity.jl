@@ -15,35 +15,37 @@ function connectivity_analysis(net::Dict{String,Any},
                                 config::Dict=_DEFAULT_CONFIG)::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
     _analysis_memo_active() || return _with_analysis_memo(() -> connectivity_analysis(net, findings; voltage_levels=voltage_levels, config=config))
-    result = Dict{String,Any}()
+    levels = voltage_levels === nothing ? _voltage_levels(net) : voltage_levels
+    result = _connectivity(_topology(net), findings, levels)
+    spatial = _spatial_analysis(net, isempty(get(net, "bus", Dict())) ? Dict{String,Any}() : levels,
+                                findings; config=config)
+    spatial === nothing || (result["spatial"] = spatial)
+    return result
+end
 
-    buses = get(net, "bus", Dict())
-    n     = length(buses)
+# The same on tables, for a network too large for dictionaries. Internal, like the
+# tables. Two parts have not moved to them: the voltage levels must be given, or every
+# bus counts as "unassigned", and the geographic checks do not run. Where buses have
+# coordinates, `result["spatial"]` says so.
+function connectivity_analysis(t::NetworkTables, findings::Vector{Finding};
+                               voltage_levels=Dict{String,Any}())::Dict{String,Any}
+    result = _connectivity(_topology(t), findings, voltage_levels)
+    any(isdeclared, t.bus.longitude) && (result["spatial"] = Dict{String,Any}(
+        "status" => "indeterminate", "reason" => "not_available_on_tables", "analysis_performed" => false,
+        "caution" => "The geographic checks need the case as a dictionary; none were run."))
+    return result
+end
+
+function _connectivity(tp::_Topology, findings::Vector{Finding}, levels)::Dict{String,Any}
+    result = Dict{String,Any}()
+    t = tp.t; roles = tp.roles; banks = tp.banks
+    n = length(t.bus.id)
     if n == 0
-        inventory = _physical_branch_inventory(net)
         result["n_components"] = 0
-        result["structure"] = _topology_structure(net, Dict{String,Any}(), inventory)
-        result["switch_scenarios"] = _switch_scenarios(net, inventory)
-        spatial = _spatial_analysis(net, Dict{String,Any}(), findings; config=config)
-        spatial === nothing || (result["spatial"] = spatial)
+        result["structure"] = _topology_structure(tp, Dict{String,Any}())
+        result["switch_scenarios"] = _switch_scenarios(tp)
         return result
     end
-
-    # Assign stable integer indices to bus names
-    bus_names = collect(keys(buses))
-    bus_index = Dict(name => i for (i, name) in enumerate(bus_names))
-
-    g = SimpleGraph(n)
-
-    # SimpleGraph deduplicates parallel edges and drops self-loops, so count
-    # branch elements separately — radiality must see every physical branch.
-    n_branches = Ref(0)
-    # Neutral-only lines/switches keep buses connected but carry no phase
-    # conductor. Radiality is assessed on the phase-carrying graph.
-    roles = _index_roles(net)
-    g_phase = SimpleGraph(n)
-    n_phase_branches = Ref(0)
-    n_neutral_only = Ref(0)
 
     # Check for branch self-loops (bus_from == bus_to) before adding edges.
     # A transformer whose windings share one bus on disjoint terminals (each
@@ -51,93 +53,48 @@ function connectivity_analysis(net::Dict{String,Any},
     # that bus, not a zero-length branch. Any shared terminal keeps it a
     # self-loop: a same-bus wye_delta on ["a","b","c","n"] and ["a","b","c"]
     # couples a winding to itself.
-    function check_self_loop!(comp_type, id, bus_a, bus_b; maps=nothing)
-        (bus_a isa AbstractString && bus_b isa AbstractString) || return
-        if maps !== nothing && all(m -> m isa AbstractVector, maps) &&
-           isdisjoint(string.(maps[1]), string.(maps[2]))
-            return
-        end
-        if bus_a == bus_b
-            push!(findings, Finding(ERROR, "E.CONN.SELF_LOOP", :connectivity,
-                Symbol(comp_type), id,
-                "$comp_type '$id' connects bus '$bus_a' to itself — zero-length branch.",
-                Dict{String,Any}("bus" => bus_a)))
-        end
+    function check_self_loop!(comp_type, id, bus_a, bus_b, maps=nothing)
+        (bus_a === nothing || bus_a != bus_b) && return
+        maps !== nothing && !any(isnothing, maps) && isdisjoint(maps...) && return
+        push!(findings, Finding(ERROR, "E.CONN.SELF_LOOP", :connectivity,
+            Symbol(comp_type), id,
+            "$comp_type '$id' connects bus '$bus_a' to itself — zero-length branch.",
+            Dict{String,Any}("bus" => bus_a)))
     end
-
-    # Helper: add an edge if both endpoints are known buses. Self-loops are
-    # excluded from the branch count: SimpleGraph silently drops them, so
-    # counting them would flag a radial network as meshed. They are already
-    # reported separately as E.CONN.SELF_LOOP.
-    function add_edge_safe!(bus_a, bus_b; neutral_only::Bool=false)
-        (bus_a isa AbstractString && bus_b isa AbstractString) || return
-        i = get(bus_index, bus_a, nothing)
-        j = get(bus_index, bus_b, nothing)
-        (i === nothing || j === nothing || i == j) && return
-        n_branches[] += 1
-        add_edge!(g, i, j)
-        if neutral_only
-            n_neutral_only[] += 1
+    for (kind, table) in ((:line, t.line), (:switch, t.switch), (:transformer, t.transformer)), i in eachindex(table.id)
+        from, to = table.bus_from[i], table.bus_to[i]
+        from == to || continue      # both 0 when neither names a declared bus
+        if kind === :transformer
+            maps = (_map_labels(t, kind, i, "terminal_map_from", table.terminal_map_from[i]),
+                    _map_labels(t, kind, i, "terminal_map_to", table.terminal_map_to[i]))
+            name = "transformer ($(table.subtype[i]))"
         else
-            n_phase_branches[] += 1
-            add_edge!(g_phase, i, j)
+            maps = nothing; name = String(kind)
+        end
+        check_self_loop!(name, table.id[i], _bus_name(t, kind, i, "bus_from", from),
+                         _bus_name(t, kind, i, "bus_to", to), maps)
+    end
+    for (i, id) in enumerate(t.n_winding.id)
+        rows = _range(t.n_winding.winding_ptr, i)
+        side(k) = (_bus_name(t, :winding, k, "bus", t.winding.bus[k]),
+                   something(_map_labels(t, :winding, k, "terminal_map", t.winding.terminal_map[k]), String[]))
+        for k in rows[2:end]
+            (a, map_a), (b, map_b) = side(first(rows)), side(k)
+            check_self_loop!("transformer (n_winding)", id, a, b, (map_a, map_b))
         end
     end
 
-    # Lines
-    for (id, l) in get(net, "line", Dict())
-        bf = get(l, "bus_from", nothing); bt = get(l, "bus_to", nothing)
-        check_self_loop!("line", id, bf, bt)
-        add_edge_safe!(bf, bt; neutral_only=_neutral_only_branch(l, roles))
-    end
-
-    # Closed switches only
-    for (id, sw) in get(net, "switch", Dict())
-        bf = get(sw, "bus_from", nothing); bt = get(sw, "bus_to", nothing)
-        check_self_loop!("switch", id, bf, bt)
-        get(sw, "open_switch", false) && continue
-        add_edge_safe!(bf, bt; neutral_only=_neutral_only_branch(sw, roles))
-    end
-
-    # Transformers (each winding pair is an edge). Single-phase units that join
-    # the same two buses on DIFFERENT secondary conductors are one bank (three
-    # L-N units, an open-wye/open-delta pair, a high-leg lighting + power pair):
-    # the bank is a single branch of the bus graph, not a cycle. The grouping is
-    # shared with the physical branch inventory, so this verdict and the cycle
-    # evidence in `structure` count the same branches.
-    xfmr = get(net, "transformer", Dict())
-    banks = _transformer_bank_groups(net)
-    for subtype in TRANSFORMER_SUBTYPES
-        subtype in WINDING_LIST_SUBTYPES && continue   # n_winding below
-        sub = get(xfmr, subtype, nothing)
-        sub isa Dict || continue
-        for id in sort!(collect(keys(sub)))
-            t = sub[id]
-            t isa AbstractDict || continue
-            bf = get(t, "bus_from", nothing); bt = get(t, "bus_to", nothing)
-            check_self_loop!("transformer ($subtype)", id, bf, bt;
-                maps=(get(t, "terminal_map_from", nothing), get(t, "terminal_map_to", nothing)))
-            (subtype, string(id)) in banks.merged && continue   # a further leg of a bank
-            add_edge_safe!(bf, bt)
-        end
-    end
-    result["transformer_banks"] = [g for g in banks.groups if length(g["units"]) > 1]
-    result["undetermined_transformer_banks"] = banks.undetermined
-    result["transformer_bank_groups"] = banks.groups
-
-    # n-winding transformers: connect winding 1's bus to every other winding's.
-    for (id, t) in get(xfmr, "n_winding", Dict())
-        ws = _nw_windings(t)
-        isempty(ws) && continue
-        b1 = ws[1].bus
-        for j in 2:length(ws)
-            bj = ws[j].bus
-            check_self_loop!("transformer (n_winding)", id, b1, bj;
-                maps=(ws[1].terminal_map, ws[j].terminal_map))
-            add_edge_safe!(b1, bj)
-        end
-    end
-
+    # The bus graph. A bank of single-phase units that joins the same two buses on
+    # DIFFERENT secondary conductors (three L-N units, an open-wye/open-delta pair, a
+    # high-leg lighting + power pair) is a single branch, not a cycle, and an
+    # n-winding transformer joins winding 1's bus to every other winding's.
+    # Self-loops are not branches: counting them would flag a radial network as meshed.
+    #
+    # SimpleGraph deduplicates parallel edges, so branches are counted separately:
+    # radiality must see every physical branch. Neutral-only lines/switches keep
+    # buses connected but carry no phase conductor, so radiality is assessed on the
+    # phase-carrying graph.
+    #
     # DC links: AC buses whose converters (IBRs with a `dc_bus`) sit on one DC
     # island are joined through it. An AC section fed only over DC is part of
     # the network, not a disconnected component, and a DC link between two
@@ -146,28 +103,35 @@ function connectivity_analysis(net::Dict{String,Any},
     # star, not a chain through the AC buses in name order. Degree and path
     # metrics then do not depend on bus ids, and the cycle count is the same
     # (k links and one more vertex, against k - 1 links in a chain).
-    dc_links = _dc_links(net)
-    for link in dc_links
-        add_vertex!(g); add_vertex!(g_phase)
-        island_vertex = nv(g)
-        push!(bus_names, "dc_island:$(link.island)")
-        for b in link.buses
-            i = get(bus_index, b, nothing)
-            i === nothing && continue
-            n_branches[] += 1; n_phase_branches[] += 1
-            add_edge!(g, i, island_vertex); add_edge!(g_phase, i, island_vertex)
-        end
+    n_vertices = n + length(tp.dc_links)
+    g = SimpleGraph(n_vertices); g_phase = SimpleGraph(n_vertices)
+    n_branches = 0; n_neutral_only = 0
+    function add_branch!(a, b, neutral_only)
+        n_branches += 1; n_neutral_only += neutral_only
+        add_edge!(g, a, b)
+        neutral_only || add_edge!(g_phase, a, b)
     end
-    result["dc_links"] = [link.buses for link in dc_links]
-    result["dc_link_islands"] = [Dict{String,Any}("dc_island" => link.island, "buses" => link.buses)
-                                 for link in dc_links]
+    for b in tp.branches
+        b.kind == _DC_LINK_BRANCH || add_branch!(b.from, b.to, b.neutral_only)
+    end
+    for (k, link) in enumerate(tp.dc_links), b in link.buses
+        add_branch!(b, n + k, false)
+    end
+    bus_name(v) = v <= n ? t.bus.id[v] : "dc_island:$(tp.dc_links[v-n].island)"
 
-    # Voltage source buses (connected to their bus)
-    vsrc_buses = String[]
-    for (_, vs) in get(net, "voltage_source", Dict())
-        b = get(vs, "bus", nothing)
-        b isa AbstractString && push!(vsrc_buses, b)
-    end
+    result["transformer_banks"] = [b for b in banks.groups if length(b["units"]) > 1]
+    result["undetermined_transformer_banks"] = banks.undetermined
+    result["transformer_bank_groups"] = banks.groups
+
+    result["dc_links"] = [t.bus.id[link.buses] for link in tp.dc_links]
+    result["dc_link_islands"] = [Dict{String,Any}("dc_island" => link.island, "buses" => t.bus.id[link.buses])
+                                 for link in tp.dc_links]
+
+    source = falses(n)
+    for b in t.voltage_source.bus; b == 0 || (source[b] = true); end
+    # A bus that a source names is listed also when the case does not declare it.
+    vsrc_buses = String[name for (i, b) in enumerate(t.voltage_source.bus)
+                        for name in (_bus_name(t, :voltage_source, i, "bus", b),) if name !== nothing]
 
     # Connected components
     comps = connected_components(g)
@@ -179,7 +143,7 @@ function connectivity_analysis(net::Dict{String,Any},
         # label each component's buses
         comp_bus_lists = Vector{Vector{String}}()
         for comp in comps
-            push!(comp_bus_lists, [bus_names[i] for i in comp if i <= n])
+            push!(comp_bus_lists, t.bus.id[filter(<=(n), comp)])
         end
         result["components"] = comp_bus_lists
         push!(findings, Finding(ERROR, "E.CONN.DISCONNECTED", :connectivity, :network, nothing,
@@ -194,8 +158,8 @@ function connectivity_analysis(net::Dict{String,Any},
     result["degree_mean"]   = mean(degrees)
     result["degree_median"] = median(degrees)
 
-    degree_1_buses = [bus_names[i] for i in 1:n if degrees[i] == 1]
-    degree_2_buses = [bus_names[i] for i in 1:n if degrees[i] == 2]
+    degree_1_buses = t.bus.id[degrees .== 1]
+    degree_2_buses = t.bus.id[degrees .== 2]
     result["degree_1_buses"] = degree_1_buses   # end-nodes / laterals
     result["degree_2_buses"] = degree_2_buses   # pass-through nodes
     result["n_degree_1"]     = length(degree_1_buses)
@@ -206,14 +170,13 @@ function connectivity_analysis(net::Dict{String,Any},
     # between the same bus pair are detected as cycles. Radiality concerns the
     # phase-carrying branches; neutral-only branches close cycles only through
     # transformers or parallel phase paths, which is counted separately.
-    n_vertices      = nv(g)
-    n_edges         = n_phase_branches[]
+    n_edges         = n_branches - n_neutral_only
     tree_edge_count = n_vertices - length(connected_components(g_phase))
     is_radial       = (n_edges == tree_edge_count)
-    neutral_cycles  = (n_branches[] - (n_vertices - n_comps)) - (n_edges - tree_edge_count)
+    neutral_cycles  = (n_branches - (n_vertices - n_comps)) - (n_edges - tree_edge_count)
     result["is_radial"]       = is_radial
     result["n_extra_edges"]   = n_edges - tree_edge_count  # 0 for radial
-    result["n_neutral_only_branches"] = n_neutral_only[]
+    result["n_neutral_only_branches"] = n_neutral_only
     result["neutral_only_cycle_rank"] = neutral_cycles
 
     # Tree depth from each voltage source bus
@@ -222,9 +185,8 @@ function connectivity_analysis(net::Dict{String,Any},
         max_depth   = 0
         max_path    = String[]
         max_path_buses = String[]
-        for src in vsrc_buses
-            src_idx = get(bus_index, src, nothing)
-            src_idx === nothing && continue
+        for src_idx in t.voltage_source.bus
+            src_idx == 0 && continue
             dists = gdistances(g, src_idx)
             # Depth is measured to AC buses. A hop over a DC island counts as
             # two (bus, island, bus), whatever the buses are called.
@@ -237,10 +199,10 @@ function connectivity_analysis(net::Dict{String,Any},
                 farthest_idx = findfirst(i -> dists[i] == d, 1:n)
                 if farthest_idx !== nothing
                     walk = _trace_path_vertices(g, src_idx, farthest_idx)
-                    max_path = [bus_names[v] for v in walk]
+                    max_path = [bus_name(v) for v in walk]
                     # AC buses are the vertices 1:n; a bus whose id happens to
                     # look like a DC-island label is still a bus.
-                    max_path_buses = [bus_names[v] for v in walk if v <= n]
+                    max_path_buses = [bus_name(v) for v in walk if v <= n]
                 end
             end
         end
@@ -257,18 +219,17 @@ function connectivity_analysis(net::Dict{String,Any},
     # listed every open switch's bus_to unconditionally, so a bus still fed by a
     # closed line elsewhere was falsely reported as isolated. Filter by the true
     # source-connectivity from the closed-edge components.
-    powered = Set{String}()
-    let vsrc_set0 = Set(vsrc_buses)
-        for comp in comps
-            names = [bus_names[i] for i in comp if i <= n]
-            any(n -> n in vsrc_set0, names) && union!(powered, names)
-        end
+    powered = falses(n)
+    for comp in comps
+        any(i -> i <= n && source[i], comp) || continue
+        for i in comp; i <= n && (powered[i] = true); end
     end
     open_sw_buses = String[]
-    for (_, sw) in get(net, "switch", Dict())
-        !get(sw, "open_switch", false) && continue
-        for b in (get(sw, "bus_from", nothing), get(sw, "bus_to", nothing))
-            b isa AbstractString && !(b in powered) && push!(open_sw_buses, b)
+    for i in eachindex(t.switch.id)
+        t.switch.open_switch[i] === true || continue
+        for (key, b) in (("bus_from", t.switch.bus_from[i]), ("bus_to", t.switch.bus_to[i]))
+            name = _bus_name(t, :switch, i, key, b)
+            name === nothing || (b != 0 && powered[b]) || push!(open_sw_buses, name)
         end
     end
     result["open_switch_isolated_buses"] = unique(open_sw_buses)
@@ -276,29 +237,23 @@ function connectivity_analysis(net::Dict{String,Any},
     # Dangling buses: degree 1 with no bus-attached element. `ibr` is a
     # first-class category (a PV/STATCOM on a lateral) — omitting it made such a
     # bus a false dangling report, which the placement passes then skipped.
-    load_buses = Set(string(get(l, "bus", "")) for (_, l) in get(net, "load",      Dict()))
-    gen_buses  = Set(string(get(g, "bus", "")) for (_, g) in get(net, "generator", Dict()))
-    shunt_buses = Set(string(get(s, "bus", "")) for (_, s) in get(net, "shunt",    Dict()))
-    cap_buses  = Set(string(get(c, "bus", "")) for (_, c) in get(net, "capacitor", Dict()))
-    ibr_buses  = Set(string(get(v, "bus", "")) for (_, v) in get(net, "ibr",       Dict()))
-    vsrc_set   = Set(vsrc_buses)
+    occupied = copy(source)
+    for table in (t.load, t.generator, t.capacitor, t.ibr), b in table.bus
+        b == 0 || (occupied[b] = true)
+    end
+    has_shunt = falses(n)
+    for b in t.shunt.bus; b == 0 || (has_shunt[b] = true); end
     # A further leg of a transformer bank is not a separate edge of the bus
     # graph, but its buses are not spare: the unit is connected there.
-    bank_leg_buses = Set{String}()
-    for (subtype, id) in banks.merged
-        t = get(get(xfmr, subtype, Dict()), id, nothing)
-        t isa AbstractDict || continue
-        for b in (get(t, "bus_from", nothing), get(t, "bus_to", nothing))
-            b isa AbstractString && push!(bank_leg_buses, String(b))
-        end
+    bank_leg = falses(n)
+    isempty(banks.merged) || for i in eachindex(t.transformer.id)
+        (t.transformer.subtype[i], t.transformer.id[i]) in banks.merged || continue
+        for b in (t.transformer.bus_from[i], t.transformer.bus_to[i]); b == 0 || (bank_leg[b] = true); end
     end
     # An earth rod on a neutral of its own is what earths the bus it hangs from.
-    earthed_by_rod, rods = _earth_rods(net, roles)
-    dangling   = [b for b in degree_1_buses
-                  if !(b in bank_leg_buses) && !(b in rods) &&
-                     !(b in load_buses) && !(b in gen_buses) &&
-                     !(b in shunt_buses) && !(b in cap_buses) &&
-                     !(b in ibr_buses)  && !(b in vsrc_set)]
+    earthed_by_rod, rods = _earth_rods(tp)
+    dangling = [t.bus.id[b] for b in 1:n if degrees[b] == 1 &&
+                !(bank_leg[b] || b in rods || occupied[b] || has_shunt[b])]
     result["dangling_buses"] = dangling
     if !isempty(dangling)
         push!(findings, Finding(WARNING, "W.CONN.DANGLING", :connectivity, :bus, nothing,
@@ -313,24 +268,23 @@ function connectivity_analysis(net::Dict{String,Any},
     # conductor is where it belongs, and it earths the bus it hangs from. A
     # transformer winding is equipment, so the earthed star point of an unloaded
     # transformer is not listed either.
-    kind_of(s) = _shunt_kind(s, roles, get(buses, get(s, "bus", nothing), nothing))
-    shunt_buses_of = Dict(k => Set{String}() for k in (:neutral_earth, :undetermined, :equipment))
-    for (_, s) in get(net, "shunt", Dict())
-        push!(shunt_buses_of[kind_of(s)], string(get(s, "bus", "")))
+    # What the shunts of a bus are, and what else keeps its end from being spare.
+    neutral_earth = falses(n); unclear = falses(n)
+    for (i, b) in enumerate(t.shunt.bus)
+        b == 0 && continue
+        what = _shunt_kind(tp, i)
+        (what === :neutral_earth ? neutral_earth : what === :undetermined ? unclear : occupied)[b] = true
     end
-    winding_buses = Set(b for subtype in TRANSFORMER_SUBTYPES
-                        for (_, t) in get(xfmr, subtype, Dict()) if t isa AbstractDict
-                        for (_, b) in _transformer_sides(subtype, t))
-    occupied = union(load_buses, gen_buses, cap_buses, ibr_buses, vsrc_set,
-                     shunt_buses_of[:equipment], winding_buses)
+    for buses in (t.transformer.bus_from, t.transformer.bus_to, t.winding.bus), b in buses
+        b == 0 || (occupied[b] = true)
+    end
     # One neighbor, rods aside, by a branch that carries a phase.
-    line_end(i) = (near = [j for j in neighbors(g, i) if !(bus_names[j] in rods)];
+    line_end(i) = (near = [j for j in neighbors(g, i) if !(j in rods)];
                    length(near) == 1 && only(near) in neighbors(g_phase, i))
-    spare_ends(held) = sort!([b for (b, i) in bus_index
-                              if held(b) && !(b in occupied) && !(b in rods) && line_end(i)])
-    undetermined = spare_ends(in(shunt_buses_of[:undetermined]))
-    earthed = spare_ends(b -> (b in shunt_buses_of[:neutral_earth] || haskey(earthed_by_rod, b)) &&
-                              !(b in shunt_buses_of[:undetermined]))
+    spare_ends(held) = [t.bus.id[b] for b in 1:n
+                        if held(b) && !occupied[b] && !(b in rods) && line_end(b)]
+    undetermined = spare_ends(b -> unclear[b])
+    earthed = spare_ends(b -> (neutral_earth[b] || haskey(earthed_by_rod, b)) && !unclear[b])
     if !isempty(undetermined)
         # What settles it depends on what the case declares: a block overrides the
         # `neutral_terminal` of the buses.
@@ -363,7 +317,7 @@ function connectivity_analysis(net::Dict{String,Any},
 
     # Galvanic-zone phase topology: tag split-phase (center-tap-fed) and SWER
     # (single-wire, transformer-isolated) zones.
-    zone_class = _classify_zones(net)
+    zone_class = _zone_records(tp)
     result["zones"] = [Dict{String,Any}(
             "label"    => z.label,
             "topology" => string(z.topology),
@@ -373,10 +327,11 @@ function connectivity_analysis(net::Dict{String,Any},
     result["n_swer_zones"]        = count(z -> z.topology == :swer, zone_class)
 
     # High-leg banks, resolved once for the network and indexed by secondary bus.
-    high_leg_by_bus = Dict{String,Vector{Any}}()
+    high_leg_by_bus = Dict{Int32,Vector{Any}}()
     any(z -> z.topology == :split_phase, zone_class) &&
-        for bank in _high_leg_banks(net)
-            push!(get!(high_leg_by_bus, bank.bus_to, Any[]), bank)
+        for bank in _high_leg_banks(@something tp.case _bank_records(t))
+            b = searchsortedfirst(t.bus.id, bank.bus_to)
+            push!(get!(high_leg_by_bus, b, Any[]), bank)
         end
     for z in zone_class
         if z.topology == :split_phase
@@ -385,11 +340,9 @@ function connectivity_analysis(net::Dict{String,Any},
             # The anti-phase legs are the center-tapped winding's two outer
             # terminals. Any further phase conductor in the zone comes from a
             # banked power unit: the high leg of a four-wire delta.
-            ct_rec = ct === nothing ? nothing :
-                get(get(get(net, "transformer", Dict()), "center_tap", Dict()), ct_id, nothing)
-            tm_to = ct_rec isa AbstractDict ? get(ct_rec, "terminal_map_to", nothing) : nothing
-            legs = tm_to isa AbstractVector && length(tm_to) == 3 ?
-                sort!([string(tm_to[1]), string(tm_to[3])]) : sort(collect(z.phases))
+            tm_to = ct === nothing ? nothing : _secondary_labels(t, _transformer_row(t, z.feed[ct]))
+            legs = tm_to !== nothing && length(tm_to) == 3 ?
+                sort!([tm_to[1], tm_to[3]]) : sort(collect(z.phases))
             # The high leg comes from the identified bank: the conductors a
             # high-leg power unit (the same units the voltage-level pass
             # reports) lands beyond the two legs. Another phase conductor in
@@ -425,11 +378,9 @@ function connectivity_analysis(net::Dict{String,Any},
         end
     end
 
-    result["supply_phase_consistency"] = _check_supply_phase_consistency(net, findings, zone_class)
-    levels = voltage_levels === nothing ? _voltage_levels(net) : voltage_levels
-    inventory = _physical_branch_inventory(net)
-    result["structure"] = _topology_structure(net, levels, inventory)
-    result["switch_scenarios"] = _switch_scenarios(net, inventory)
+    result["supply_phase_consistency"] = _check_supply_phase_consistency(tp, findings, zone_class)
+    result["structure"] = _topology_structure(tp, levels)
+    result["switch_scenarios"] = _switch_scenarios(tp)
     structure = result["structure"]
     if !is_radial
         whole = structure["whole_network"]
@@ -444,197 +395,181 @@ function connectivity_analysis(net::Dict{String,Any},
                 "dc_mediated_cycle_rank" => whole["dc_mediated_cycle_rank"],
                 "cycle_closing_branches" => structure["cycle_closing_branches"])))
     end
-    spatial = _spatial_analysis(net, levels, findings; config=config)
-    spatial === nothing || (result["spatial"] = spatial)
-
     result
 end
 
-# Physical cycle rank is E - V + C. Replacing each bus pair with one edge
-# separates the rank into simple-graph cycles and excess parallel branches.
-function _topology_counts(nodes::Vector, edges)::Dict{String,Any}
-    indices = Dict(b => i for (i, b) in enumerate(nodes))
-    graph = SimpleGraph(length(nodes))
-    physical = 0
-    for edge in edges
-        a = get(indices, edge.from, 0); b = get(indices, edge.to, 0)
-        (a == 0 || b == 0 || a == b) && continue
-        physical += 1
-        add_edge!(graph, a, b)
+# The row of a transformer in the table, which is sorted by subtype and id.
+_transformer_row(t::NetworkTables, unit) =
+    findfirst(i -> (t.transformer.subtype[i], t.transformer.id[i]) == unit, eachindex(t.transformer.id))
+_secondary_labels(t::NetworkTables, i) =
+    _map_labels(t, :transformer, i, "terminal_map_to", t.transformer.terminal_map_to[i])
+
+# The voltage level of each bus as a number, and the labels; 1 is "unassigned".
+function _bus_levels(t::NetworkTables, voltage_levels)
+    names = ["unassigned"]; number = Dict("unassigned" => 1)
+    row_of = _row_numbers(t.bus.id)
+    level_of = ones(Int32, length(t.bus.id))
+    for (label, level) in get(voltage_levels, "levels", Dict())
+        k = get!(() -> (push!(names, string(label)); length(names)), number, string(label))
+        for bus in get(level, "buses", String[])
+            row = get(row_of, bus, 0)
+            row == 0 || (level_of[row] = k)
+        end
     end
-    components = length(connected_components(graph))
-    simple = ne(graph)
-    Dict{String,Any}(
-        "n_buses" => length(nodes), "n_components" => components,
-        "n_physical_edges" => physical, "n_simple_edges" => simple,
-        "cycle_rank" => physical - length(nodes) + components,
-        "simple_cycle_rank" => simple - length(nodes) + components,
-        "parallel_excess" => physical - simple)
+    return level_of, names
 end
 
 # Line/switch conductor paths are independent of bus-level graph paths. This
 # deliberately treats every transformer winding as a boundary port: winding
 # coupling and phase conversion cannot be inferred from matching terminal names.
-function _conductor_paths(net::Dict{String,Any}, voltage_levels::Dict{String,Any})::Dict{String,Any}
-    inventory = _mapped_conductor_inventory(net)
-    nodes = inventory.nodes
-    isempty(nodes) && return Dict{String,Any}("status" => "inapplicable",
+function _conductor_paths(t::NetworkTables, level_of, level_names)::Dict{String,Any}
+    isempty(t.node.terminal) && return Dict{String,Any}("status" => "inapplicable",
         "reason" => "No bus terminal_names are declared.", "n_bus_terminals" => 0)
-    index = inventory.index
-    graph = SimpleGraph(length(nodes))
-    for edge in inventory.declared
-        add_edge!(graph, index[edge.from], index[edge.to])
-    end
-    components = connected_components(graph)
-    component_of = zeros(Int, length(nodes))
-    for (ci, component) in enumerate(components), node in component
-        component_of[node] = ci
-    end
-    boundary = Set(component_of[index[node]] for node in inventory.boundary_nodes)
-    level_by_bus = Dict{String,String}()
-    for (label, level) in get(voltage_levels, "levels", Dict())
-        for bus in get(level, "buses", String[])
-            level_by_bus[string(bus)] = string(label)
-        end
-    end
-    per_tier = Dict{String,Set{Int}}()
-    for (i, (bus, _)) in enumerate(nodes)
-        push!(get!(per_tier, get(level_by_bus, bus, "unassigned"), Set{Int}()),
-              component_of[i])
+    c = _Conductors(t)
+    edges, _ = _declared_conductors(t, c)
+    parent = collect(Int32, eachindex(c.place))
+    for (a, b) in edges; _join!(parent, a, b); end
+    component_of, n_components = _number_groups(parent)
+    boundary = falses(n_components)
+    boundary[component_of[c.boundary]] .= true
+    of_node(n) = component_of[c.place[n]]
+    per_tier = Set((level_of[t.node.bus[n]], of_node(n)) for n in eachindex(c.place))
+    n_per_tier = Dict{String,Int}()
+    for (level, _) in per_tier
+        n_per_tier[level_names[level]] = get(n_per_tier, level_names[level], 0) + 1
     end
     load_candidates = Dict{String,Any}[]
     n_load_terminals_without_boundary = 0
-    for (id, load) in sort!(collect(get(net, "load", Dict())); by=x -> string(first(x)))
-        load isa AbstractDict || continue
-        bus = string(get(load, "bus", ""))
-        terms = get(load, "terminal_map", nothing)
-        terms isa AbstractVector || continue
-        for term in terms
-            i = get(index, (bus, string(term)), 0)
-            i == 0 && continue
-            component_of[i] in boundary && continue
-            n_load_terminals_without_boundary += 1
-            length(load_candidates) < 10 && push!(load_candidates, Dict{String,Any}(
-                "load_id" => string(id), "bus" => bus, "terminal" => string(term),
-                "path_component" => component_of[i]))
-        end
+    for (i, id) in enumerate(t.load.id), n in t.load.terminal_map[i]
+        (n == 0 || boundary[of_node(n)]) && continue
+        n_load_terminals_without_boundary += 1
+        length(load_candidates) < 10 && push!(load_candidates, Dict{String,Any}(
+            "load_id" => id, "bus" => t.bus.id[t.load.bus[i]], "terminal" => t.node.terminal[n],
+            "path_component" => Int(of_node(n))))
     end
+    assessed = any(boundary)
     Dict{String,Any}(
-        "status" => isempty(boundary) ? "indeterminate" : "assessed",
+        "status" => assessed ? "assessed" : "indeterminate",
         "scope" => "mapped_line_and_closed_switch_conductors_with_transformer_ports_as_boundaries",
-        "n_bus_terminals" => length(nodes),
-        "n_mapped_conductor_edges" => length(inventory.declared),
-        "n_skipped_branches" => inventory.skipped_declared,
-        "n_path_components" => length(components),
-        "n_boundary_components" => length(boundary),
-        "path_components_by_voltage_tier" => Dict(k => length(v) for (k, v) in per_tier),
-        "n_load_terminals_without_boundary" => isempty(boundary) ? nothing :
-            n_load_terminals_without_boundary,
-        "load_terminal_witnesses" => isempty(boundary) ? Dict{String,Any}[] : load_candidates)
+        "n_bus_terminals" => length(c.place),
+        "n_mapped_conductor_edges" => length(edges),
+        "n_skipped_branches" => c.n_skipped,
+        "n_path_components" => n_components,
+        "n_boundary_components" => count(boundary),
+        "path_components_by_voltage_tier" => n_per_tier,
+        "n_load_terminals_without_boundary" => assessed ? n_load_terminals_without_boundary : nothing,
+        "load_terminal_witnesses" => assessed ? load_candidates : Dict{String,Any}[])
 end
 
-function _topology_structure(net::Dict{String,Any}, voltage_levels::Dict{String,Any},
-                             inventory=_physical_branch_inventory(net))::Dict{String,Any}
-    buses = inventory.buses
-    busset = Set(buses)
-    edges = inventory.declared
-    skipped = inventory.skipped
+_topology_structure(net::Dict{String,Any}, voltage_levels::Dict{String,Any}) =
+    _topology_structure(_topology(net), voltage_levels)
 
-    level_by_bus = Dict{String,String}()
-    for (label, level) in get(voltage_levels, "levels", Dict())
-        for bus in get(level, "buses", String[])
-            bus in busset && (level_by_bus[bus] = string(label))
-        end
-    end
-    level_nodes = Dict{String,Vector{String}}()
-    for bus in buses
-        push!(get!(level_nodes, get(level_by_bus, bus, "unassigned"), String[]), bus)
-    end
-    level_edges = Dict(label => typeof(edges)() for label in keys(level_nodes))
-    cross_level = 0
-    for edge in edges
-        a = get(level_by_bus, edge.from, "unassigned")
-        b = get(level_by_bus, edge.to, "unassigned")
-        if a == b
-            push!(level_edges[a], edge)
-        else
-            cross_level += 1
-        end
-    end
-    tiers = [merge(Dict{String,Any}("level" => label),
-                   _topology_counts(level_nodes[label], level_edges[label]))
-             for label in sort!(collect(keys(level_nodes)))]
+function _topology_structure(tp::_Topology, voltage_levels)::Dict{String,Any}
+    t = tp.t; n = length(t.bus.id)
+    ends(branches) = [(b.from, b.to) for b in branches]
+    ac = [b for b in tp.branches if b.kind != _DC_LINK_BRANCH]
 
-    zone_sets = sort!(_galvanic_zones(net), by=minimum)
-    zone_by_bus = Dict(bus => i for (i, zone) in enumerate(zone_sets) for bus in zone)
-    zone_edges = [typeof(edges)() for _ in zone_sets]
-    incident = [Set{String}() for _ in zone_sets]
-    for edge in edges
-        a = zone_by_bus[edge.from]; b = zone_by_bus[edge.to]
-        # A DC link is not a galvanic branch of a zone, wherever its ends are.
-        edge.kind == "dc_link" && continue
-        if a == b
-            push!(zone_edges[a], edge)
-        else
-            # A continuous branch between zones can only be a neutral-only
-            # line or switch. It is skipped on purpose: a neutral bond is not
-            # a zone interface.
-            edge.continuous && continue
-            transformer_id = edge.kind == "transformer:n_winding" ? first(rsplit(edge.id, ":"; limit=2)) : edge.id
-            push!(incident[a], "$(edge.kind):$transformer_id")
-            push!(incident[b], "$(edge.kind):$transformer_id")
-        end
+    level_of, level_names = _bus_levels(t, voltage_levels)
+    in_tier = _cycle_counts(level_of, length(level_names), ends(tp.branches))
+    cross_level = count(b -> level_of[b.from] != level_of[b.to], tp.branches)
+    tiers = [merge!(in_tier[k], Dict{String,Any}("level" => level_names[k]))
+             for k in sortperm(level_names) if in_tier[k]["n_buses"] > 0]
+
+    # A DC link is not a galvanic branch of a zone, wherever its ends are.
+    zone_of, n_zones = _zone_numbers(tp)
+    zones = _cycle_counts(zone_of, n_zones, ends(ac))
+    # A continuous branch between zones can only be a neutral-only line or switch. It is
+    # skipped on purpose: a neutral bond is not a zone interface.
+    incident = unique!(sort!([(zone_of[b], branch.kind, branch.kind == _WINDING_BRANCH ?
+                                Int32(_unit_of_winding(t, branch.row)) : branch.row)
+                              for branch in ac if zone_of[branch.from] != zone_of[branch.to] &&
+                                                  !_is_continuous(tp, branch)
+                              for b in (branch.from, branch.to)]))
+    n_incident = zeros(Int, n_zones)
+    for (z, _, _) in incident; n_incident[z] += 1; end
+    for (z, buses) in enumerate(_group_members(zone_of, n_zones))
+        merge!(zones[z], Dict{String,Any}("anchor" => t.bus.id[first(buses)],
+            "voltage_levels" => sort!(level_names[unique(level_of[buses])]),
+            "n_incident_isolating_transformers" => n_incident[z]))
     end
-    zones = Dict{String,Any}[]
-    for (i, zone) in enumerate(zone_sets)
-        labels = sort!(unique(get(level_by_bus, b, "unassigned") for b in zone))
-        push!(zones, merge(Dict{String,Any}(
-            "anchor" => minimum(zone), "voltage_levels" => labels,
-            "n_incident_isolating_transformers" => length(incident[i])),
-            _topology_counts(sort!(collect(zone)), zone_edges[i])))
-    end
-    whole = _topology_counts(buses, edges)
+
+    all_buses = ones(Int32, n)
+    whole = only(_cycle_counts(all_buses, 1, ends(tp.branches)))
     # Attribute each cycle to what closes it. Galvanic-zone ranks count lines
     # and switches inside a zone; what remains without DC links is closed
     # through transformers; what DC links add is closed through a DC island.
-    ac_only = _topology_counts(buses, [e for e in edges if e.kind != "dc_link"])
+    ac_rank = only(_cycle_counts(all_buses, 1, ends(ac)))["cycle_rank"]
     # What one "physical branch" is in these counts and in the cycle witnesses.
     whole["branch_scope"] = "lines; closed switches; two-bus transformers, with a bank of " *
         "single-phase units counted once; n_winding winding pairs; DC links between " *
         "converters on one DC island. Neutral-only lines and switches are included here " *
         "and reported separately as neutral_only_cycle_rank by the mesh verdict."
-    whole["n_merged_bank_legs"] = inventory.n_merged_bank_legs
-    whole["n_dc_links"] = inventory.n_dc_links
+    whole["n_merged_bank_legs"] = length(tp.banks.merged)
+    whole["n_dc_links"] = length(tp.branches) - length(ac)
     zone_rank = sum(z["cycle_rank"] for z in zones; init=0)
-    whole["transformer_mediated_cycle_rank"] = ac_only["cycle_rank"] - zone_rank
-    whole["dc_mediated_cycle_rank"] = whole["cycle_rank"] - ac_only["cycle_rank"]
+    whole["transformer_mediated_cycle_rank"] = ac_rank - zone_rank
+    whole["dc_mediated_cycle_rank"] = whole["cycle_rank"] - ac_rank
 
     # A deterministic spanning forest localizes each excess physical branch.
     # A closing branch is only a graph witness; its record is not necessarily
     # defective and may be an intentional parallel circuit or tie.
-    forest = _DisjointSets(buses)
     closing = Dict{String,Any}[]
+    parent = collect(Int32, 1:n)
     # AC branches build the forest first, so a cycle that exists only through a
     # DC link names that link (and its DC island) as the closing branch.
-    for edge in sort(edges, by=e -> (e.kind == "dc_link", e.kind, e.id, e.from, e.to))
-        _ds_union!(forest, edge.to, edge.from) && continue
-        length(closing) < 10 && push!(closing, Dict{String,Any}(
-            "kind" => edge.kind, "component_id" => edge.id,
-            "bus_from" => edge.from, "bus_to" => edge.to))
+    for b in _named_order(tp)
+        _join!(parent, b.from, b.to) && continue
+        length(closing) < 10 || break
+        push!(closing, Dict{String,Any}(
+            "kind" => _branch_kind(tp, b), "component_id" => _branch_id(tp, b),
+            "bus_from" => t.bus.id[b.from], "bus_to" => t.bus.id[b.to]))
     end
 
-    parallel = _parallel_line_evidence(net; level_by_bus=level_by_bus, busset=busset)
+    parallel = _parallel_line_evidence(_parallel_lines(tp); name_of=b -> t.bus.id[b],
+                                       level_of=b -> level_names[level_of[b]])
     delete!(parallel, "groups") # full groups remain only in the legacy redundancy result
     Dict{String,Any}(
         "whole_network" => whole, "voltage_tiers" => tiers, "galvanic_zones" => zones,
         "cycle_closing_branches" => closing,
-        "conductor_paths" => _conductor_paths(net, voltage_levels),
-        "n_cross_tier_edges" => cross_level, "n_skipped_branches" => skipped,
+        "conductor_paths" => _conductor_paths(t, level_of, level_names),
+        "n_cross_tier_edges" => cross_level, "n_skipped_branches" => length(tp.skipped_ids),
         "parallel_lines" => parallel)
 end
 
+# The branches by kind and id, DC links last. Lines and switches, the bulk, are in this
+# order already, because their tables are sorted by id.
+function _named_order(tp::_Topology)
+    k = something(findfirst(b -> !(b.kind in (_LINE_BRANCH, _SWITCH_BRANCH)), tp.branches), length(tp.branches) + 1)
+    rest = sort(tp.branches[k:end]; by=b -> (b.kind == _DC_LINK_BRANCH, _branch_kind(tp, b), _branch_id(tp, b)))
+    return Iterators.flatten((view(tp.branches, 1:k-1), rest))
+end
+
+# Lines between the same two declared buses: one `(bus pair, members)` per group of two
+# or more, with `(id, record, whether it runs from the first bus)` for each member.
+function _parallel_lines(tp::_Topology)
+    t = tp.t
+    rows = [(minmax(a, b)..., Int32(i)) for (i, (a, b)) in enumerate(zip(t.line.bus_from, t.line.bus_to))
+            if a != 0 && b != 0 && a != b]
+    sort!(rows)
+    groups = Tuple{Tuple{Int32,Int32},Vector{Tuple{String,Any,Bool}}}[]
+    first_row = 1
+    for k in eachindex(rows)
+        k < length(rows) && rows[k+1][1:2] == rows[k][1:2] && continue
+        if k > first_row
+            pair = rows[k][1:2]
+            push!(groups, (pair, [(t.line.id[i], _line_record(tp, i), t.line.bus_from[i] == pair[1])
+                                  for (_, _, i) in view(rows, first_row:k)]))
+        end
+        first_row = k + 1
+    end
+    return groups
+end
+
+_line_record(tp::_Topology, i) = tp.case === nothing ? _write_line(tp.t, i) :
+    tp.case["line"][tp.t.line.id[i]]
+
 """
-    _check_supply_phase_consistency(net, findings, zone_class) -> Dict
+    _check_supply_phase_consistency(tp, findings, zone_class) -> Dict
 
 Flag galvanic zones whose buses contradict their supply. Phase count and
 separation are fixed inside a galvanic zone — only a transformer (Scott-T,
@@ -655,61 +590,47 @@ Phase conductors are counted with the case's resolved terminal roles
 (`terminal_conventions`, or the naming convention when none is declared):
 neutral- and earth-role labels are not phases.
 """
-function _check_supply_phase_consistency(net::Dict{String,Any},
-                                         findings::Vector{Finding},
+function _check_supply_phase_consistency(tp::_Topology, findings::Vector{Finding},
                                          zone_class)::Dict{String,Any}
-    buses = get(net, "bus", Dict())
-    vsrcs = get(net, "voltage_source", Dict())
-    xfmr  = get(net, "transformer", Dict())
-
-    is_return = _return_label_predicate(net)
-    _nphase(tm) = let v = Vector{String}(string.(tm)), nt = _neutral_terminal(v)
-        count(t -> !is_return(t, nt), v)
-    end
-    function _bus_nphase(bid)
-        b = get(buses, bid, nothing)
-        b isa Dict ? _nphase(get(b, "terminal_names", String[])) : 0
-    end
-    _phases(tm) = let v = Vector{String}(string.(tm)), nt = _neutral_terminal(v)
-        Set(t for t in v if !is_return(t, nt))
-    end
+    t = tp.t
+    is_return = _return_label_predicate(tp.roles)
+    _phases(labels) = (nt = _neutral_terminal(labels); [x for x in labels if !is_return(x, nt)])
+    bus_labels(b) = something(_map_labels(t, :bus, b, "terminal_names", bus_nodes(t, b)), String[])
+    n_phases = [length(_phases(bus_labels(b))) for b in eachindex(t.bus.id)]
+    transformer_row = Dict((t.transformer.subtype[i], id) => i for (i, id) in enumerate(t.transformer.id))
+    unit_row = _row_numbers(t.n_winding.id)
     # Phase conductors one feeding transformer lands in this zone.
-    function _xfmr_to_phases(subtype, id, zone_buses)
-        out = Set{String}()
-        sub = get(xfmr, subtype, nothing); sub isa Dict || return out
-        t = get(sub, id, nothing); t isa Dict || return out
-        if subtype in WINDING_LIST_SUBTYPES
-            # n_winding has no terminal_map_to; the windings that supply THIS
-            # zone are the ones whose bus falls inside it.
-            for w in _nw_windings(t)
-                w.bus in zone_buses && union!(out, _phases(w.terminal_map))
-            end
-            return out
+    function _landed_phases(subtype, id, zone_buses)
+        subtype == "n_winding" || return _phases(something(_secondary_labels(t, transformer_row[(subtype, id)]), String[]))
+        # The windings that supply THIS zone are the ones whose bus falls inside it.
+        out = String[]
+        for k in _range(t.n_winding.winding_ptr, unit_row[id])
+            insorted(t.winding.bus[k], zone_buses) || continue
+            append!(out, _phases(something(
+                _map_labels(t, :winding, k, "terminal_map", t.winding.terminal_map[k]), String[])))
         end
-        union!(out, _phases(get(t, "terminal_map_to", String[])))
+        return out
+    end
+    sources_at = Dict{Int32,Vector{Int}}()
+    for (i, b) in enumerate(t.voltage_source.bus)
+        b == 0 || push!(get!(() -> Int[], sources_at, b), i)
     end
 
     affected = String[]
-    bank_membership = _transformer_bank_groups(net).membership
+    bank_membership = tp.banks.membership
     for z in zone_class
         # ── supplied phase count, and the source angle arrangement if source-fed ──
         supplied = 0
         src_arr  = :unknown
         src_id   = nothing
-        for (sid, vs) in vsrcs
-            vs isa Dict || continue
-            string(get(vs, "bus", "")) in z.buses || continue
-            tm = Vector{String}(string.(get(vs, "terminal_map", String[])))
+        for i in sort!([i for (b, rows) in sources_at if insorted(b, z.buses) for i in rows])
+            tm = something(_map_labels(t, :voltage_source, i, "terminal_map", t.voltage_source.terminal_map[i]), String[])
             nt = _neutral_terminal(tm)
-            va = Float64.(get(vs, "v_angle", Float64[]))
-            angs = Float64[]
-            for (k, t) in enumerate(tm)
-                is_return(t, nt) && continue
-                k <= length(va) && push!(angs, va[k])
-            end
-            np = _nphase(tm)
+            va = t.voltage_source.v_angle[i]
+            angs = [va[k] for k in 1:min(length(tm), length(va)) if !is_return(tm[k], nt)]
+            np = length(_phases(tm))
             if np > supplied
-                supplied = np; src_id = sid
+                supplied = np; src_id = t.voltage_source.id[i]
                 src_arr  = length(angs) >= 2 ? _phase_separation_class(angs) :
                            np == 1            ? :single_phase : :unknown
             end
@@ -722,17 +643,16 @@ function _check_supply_phase_consistency(net::Dict{String,Any},
         # being one supply point; unrelated single-phase units elsewhere in
         # the zone do not add up to a three-phase supply.
         fed_by_pair = Dict{Any,Set{String}}()
-        for (subtype, id) in z.feed
-            rec = get(get(xfmr, subtype, Dict()), id, nothing)
-            pair = get(bank_membership, (String(subtype), string(id)), (subtype, id))
-            union!(get!(fed_by_pair, pair, Set{String}()), _xfmr_to_phases(subtype, id, z.buses))
+        for unit in z.feed
+            union!(get!(() -> Set{String}(), fed_by_pair, get(bank_membership, unit, unit)),
+                   _landed_phases(unit..., z.buses))
         end
         for fed in values(fed_by_pair)
             supplied = max(supplied, length(fed))
         end
         supplied == 0 && continue   # no identifiable supply — cannot judge
 
-        offenders = sort([bid for bid in z.buses if _bus_nphase(bid) > supplied])
+        offenders = [t.bus.id[b] for b in z.buses if n_phases[b] > supplied]
         if !isempty(offenders)
             push!(affected, z.label)
             push!(findings, Finding(WARNING, "W.PROV.PHASE_COUNT_EXCEEDS_SUPPLY",
@@ -746,7 +666,7 @@ function _check_supply_phase_consistency(net::Dict{String,Any},
             continue
         end
 
-        if src_id !== nothing && any(bid -> _bus_nphase(bid) >= 3, z.buses) &&
+        if src_id !== nothing && any(b -> n_phases[b] >= 3, z.buses) &&
                 src_arr in (:zero, :quadrature, :anti_phase, :incoherent)
             push!(affected, z.label)
             push!(findings, Finding(WARNING, "W.PROV.PHASE_ARRANGEMENT_MISMATCH",
@@ -764,10 +684,7 @@ function _check_supply_phase_consistency(net::Dict{String,Any},
 end
 
 """Simple BFS path reconstruction."""
-_trace_path(g::SimpleGraph, src::Int, dst::Int, names::Vector{String})::Vector{String} =
-    [names[v] for v in _trace_path_vertices(g, src, dst)]
-
-function _trace_path_vertices(g::SimpleGraph, src::Int, dst::Int)::Vector{Int}
+function _trace_path_vertices(g::SimpleGraph, src::Integer, dst::Integer)::Vector{Int}
     prev = fill(-1, nv(g))
     visited = falses(nv(g))
     queue   = Int[src]
@@ -791,285 +708,31 @@ function _trace_path_vertices(g::SimpleGraph, src::Int, dst::Int)::Vector{Int}
     reverse!(path)
 end
 
-"""
-    _galvanic_zones(net) -> Vector{Set{String}}
-
-Partition buses into galvanic zones: connected subgraphs joined by lines,
-closed switches, and the galvanically-continuous transformer subtypes
-(`single_phase_autotransformer`, `open_delta_regulator`, listed in
-`GALVANIC_CONTINUOUS_SUBTYPES`). Isolating transformer subtypes are NOT
-included as edges. Returns a list of bus-name sets, one per zone.
-
-By default, zones describe phase-conductor continuity. Lines and closed switches
-that map only neutral- or earth-role terminals at both ends (see
-`_neutral_only_branch`), such as a primary-to-secondary neutral bond across a
-service transformer, carry no phase conductor and do not join zones.
-
-Pass `include_neutral_only=true` for conductor continuity instead: every line and
-closed switch joins its buses. Per-unit scaling needs this form, because a
-branch current is scaled by one endpoint's current base while KCL at the other
-endpoint uses that bus's base, so both ends must share one power base.
-"""
-function _galvanic_zones(net::Dict{String,Any};
-                         include_neutral_only::Bool=false)::Vector{Set{String}}
-    # Computed once per analysis run. The list is the caller's own to sort; the
-    # sets in it are shared and read-only.
-    tag = include_neutral_only ? :conductor_zones : :phase_zones
-    copy(_memoized(() -> _collect_galvanic_zones(net, include_neutral_only), tag, net))
-end
-
-function _collect_galvanic_zones(net::Dict{String,Any}, include_neutral_only::Bool)
-    buses = collect(keys(get(net, "bus", Dict())))
-    isempty(buses) && return Set{String}[]
-
-    busset = Set(buses)
-    adj = Dict{String,Vector{String}}()
-    for b in buses; adj[b] = String[]; end
-
-    # Only connect declared buses. A component referencing an undeclared bus
-    # (e.g. a case-inconsistent or dangling endpoint) must not inject a phantom
-    # node into a zone — that dangling reference is reported separately by
-    # integrity_check; here we keep zones over real buses only.
-    add_edge! = (a, b) -> begin
-        (a in busset && b in busset) || return
-        push!(adj[a], b)
-        push!(adj[b], a)
-    end
-
-    roles = include_neutral_only ? nothing : _index_roles(net)
-    for (_, l) in get(net, "line", Dict())
-        l isa AbstractDict || continue
-        _neutral_only_branch(l, roles) && continue
-        f = get(l, "bus_from", nothing); t = get(l, "bus_to", nothing)
-        (f isa AbstractString && t isa AbstractString && f != t) && add_edge!(f, t)
-    end
-    for (_, sw) in get(net, "switch", Dict())
-        sw isa AbstractDict || continue
-        get(sw, "open_switch", false) && continue
-        _neutral_only_branch(sw, roles) && continue
-        f = get(sw, "bus_from", nothing); t = get(sw, "bus_to", nothing)
-        (f isa AbstractString && t isa AbstractString && f != t) && add_edge!(f, t)
-    end
-    # Regulators (autotransformer / open-delta) keep both sides in one zone.
-    xfmr = get(net, "transformer", Dict())
-    for subtype in GALVANIC_CONTINUOUS_SUBTYPES
-        sub = get(xfmr, subtype, nothing)
-        sub isa Dict || continue
-        for (_, t) in sub
-            t isa AbstractDict || continue
-            f = get(t, "bus_from", nothing); b = get(t, "bus_to", nothing)
-            (f isa AbstractString && b isa AbstractString && f != b) && add_edge!(f, b)
-        end
-    end
-
-    visited = Set{String}()
-    zones   = Vector{Set{String}}()
-    for b in buses
-        b in visited && continue
-        zone = Set{String}()
-        queue = String[b]
-        while !isempty(queue)
-            cur = popfirst!(queue)
-            cur in visited && continue
-            push!(visited, cur)
-            push!(zone, cur)
-            for nb in get(adj, cur, String[])
-                nb in visited || push!(queue, nb)
-            end
-        end
-        push!(zones, zone)
-    end
-    zones
-end
-
-# AC buses coupled through each DC island: sorted groups of two or more AC bus
-# ids whose converters share a DC island (dc_buses joined by dc_branches).
-_dc_link_ac_groups(net)::Vector{Vector{String}} = [link.buses for link in _dc_links(net)]
-
-# One record per DC island that couples two or more AC buses: `island` is the
-# island's label (its smallest dc_bus id), `buses` the sorted AC buses. Two
-# islands that link the same AC buses are two records.
-function _dc_links(net)
-    none = NamedTuple{(:island, :buses),Tuple{String,Vector{String}}}[]
-    dc_buses = get(net, "dc_bus", Dict())
-    dc_buses isa AbstractDict && !isempty(dc_buses) || return none
-    islands = _DisjointSets(String[string(b) for b in keys(dc_buses)])
-    parent = islands.parent
-    find(x) = _ds_find!(islands, x)
-    dc_branches = get(net, "dc_branch", Dict())
-    dc_branches isa AbstractDict || (dc_branches = Dict())
-    for (_, br) in dc_branches
-        br isa AbstractDict || continue
-        a = get(br, "dc_bus_from", nothing); c = get(br, "dc_bus_to", nothing)
-        a isa AbstractString && c isa AbstractString &&
-            haskey(parent, a) && haskey(parent, c) || continue
-        _ds_union!(islands, a, c)
-    end
-    ac_buses = get(net, "bus", Dict())
-    groups = Dict{String,Set{String}}()
-    ibrs = get(net, "ibr", Dict())
-    ibrs isa AbstractDict || (ibrs = Dict())
-    for (_, inv) in ibrs
-        inv isa AbstractDict || continue
-        d = get(inv, "dc_bus", nothing); b = get(inv, "bus", nothing)
-        d isa AbstractString && b isa AbstractString &&
-            haskey(parent, d) && haskey(ac_buses, b) || continue
-        push!(get!(groups, find(d), Set{String}()), b)
-    end
-    label = Dict{String,String}()
-    for d in keys(parent)
-        r = find(d)
-        label[r] = min(get(label, r, d), d)
-    end
-    append!(none, [(island=label[r], buses=sort!(collect(g)))
-                   for (r, g) in groups if length(g) >= 2])
-    sort!(none, by = l -> (l.buses, l.island))
-end
-
-"""
-    _classify_zones(net) -> Vector{NamedTuple}
-
-Classify each galvanic zone (the components left after cutting transformer
-windings) by phase topology.
-Returns one entry per zone: `(buses, label, phases, topology, feed)` where
-`topology` is one of:
-
-- `:split_phase` — a `center_tap` transformer's `bus_to` lies in the zone
-  (the modeled cause of split-phase service; NA 120-0-120, AU 230-0-230);
-- `:swer` — the zone has one distinct phase conductor across all its buses, is
-  transformer-isolated (contains no voltage-source bus), **and** a branch in it
-  witnesses the earth return: at least one line or closed switch carries that
-  phase alone, and none carries a neutral conductor. This is the
-  Single-Wire-Earth-Return signature;
-- `:single_phase` — one phase conductor otherwise. That includes a two-wire
-  (phase + metallic neutral) section and a branchless service bus behind a
-  single-phase transformer, where no branch establishes an earth return;
-- `:three_phase` / `:other` — by phase count otherwise.
-
-A perfectly grounded reference terminal (the `n_ref` an importer adds next to a
-transported neutral) is not counted as a phase.
-
-`feed` lists `(subtype, transformer_id)` for transformers whose `bus_to` ∈ zone.
-"""
-function _classify_zones(net::Dict{String,Any})
-    buses = get(net, "bus", Dict())
-
-    vsrc_buses = Set(string(get(vs, "bus", ""))
-                     for (_, vs) in get(net, "voltage_source", Dict()) if vs isa Dict)
-
-    # Map each transformer's to-bus → [(subtype, id)]
-    feed_by_bus = Dict{String,Vector{Tuple{String,String}}}()
-    for subtype in TRANSFORMER_SUBTYPES
-        subtype in WINDING_LIST_SUBTYPES && continue   # n_winding below
-        sub = get(get(net, "transformer", Dict()), subtype, nothing)
-        sub isa Dict || continue
-        for (id, t) in sub
-            bt = get(t, "bus_to", nothing)
-            bt isa AbstractString || continue
-            push!(get!(feed_by_bus, bt, Tuple{String,String}[]), (subtype, string(id)))
-        end
-    end
-    # n-winding: every non-reference winding's bus is fed by the transformer.
-    # A dual-secondary unit lands two windings on one bus — record the feeding
-    # transformer once per bus, not once per winding.
-    for (id, t) in get(get(net, "transformer", Dict()), "n_winding", Dict())
-        ws = _nw_windings(t)
-        fed = Set{String}()
-        for j in 2:length(ws)
-            bj = ws[j].bus
-            (isempty(bj) || bj in fed) && continue
-            push!(fed, bj)
-            push!(get!(feed_by_bus, bj, Tuple{String,String}[]), ("n_winding", string(id)))
-        end
-    end
-
-    # Branch evidence for the return path, gathered once per zone: a branch
-    # that carries a neutral is a metallic return; a branch that carries one
-    # phase alone leaves the earth as the only return.
-    zones = _galvanic_zones(net)
-    zone_of = Dict{String,Int}()
-    for (k, zone) in enumerate(zones), bid in zone
-        zone_of[bid] = k
-    end
-    n_single_wire = zeros(Int, length(zones)); n_with_neutral = zeros(Int, length(zones))
-    for kind in ("line", "switch"), (_, c) in get(net, kind, Dict())
-        c isa AbstractDict || continue
-        kind == "switch" && get(c, "open_switch", false) === true && continue
-        f = get(c, "bus_from", nothing); t = get(c, "bus_to", nothing)
-        f isa AbstractString && t isa AbstractString || continue
-        k = get(zone_of, f, 0)
-        k != 0 && k == get(zone_of, t, 0) || continue
-        tf = get(c, "terminal_map_from", nothing)
-        tf isa AbstractVector && !isempty(tf) || continue
-        nf = _neutral_terminal(get(buses, f, Dict{String,Any}()))
-        if any(x -> string(x) == nf || _is_convention_neutral(string(x)), tf)
-            n_with_neutral[k] += 1
-        elseif length(tf) == 1
-            n_single_wire[k] += 1
-        end
-    end
-
-    out = NamedTuple[]
-    for (zone_index, zone) in enumerate(zones)
-        phases = Set{String}()
-        for bid in zone
-            b  = get(buses, bid, Dict{String,Any}())
-            nt = _neutral_terminal(b)
-            pg = Set(string.(get(b, "perfectly_grounded_terminals", String[])))
-            for t in get(b, "terminal_names", String[])
-                st = string(t)
-                st == nt && continue
-                st in pg && _is_convention_neutral(st) && continue
-                push!(phases, st)
-            end
-        end
-
-        earth_return = n_single_wire[zone_index] > 0 && n_with_neutral[zone_index] == 0
-
-        feed = Tuple{String,String}[]
-        for bid in zone
-            append!(feed, get(feed_by_bus, bid, Tuple{String,String}[]))
-        end
-
-        has_source = any(bid -> bid in vsrc_buses, zone)
-        is_ct_fed  = any(f -> f[1] == "center_tap", feed)
-
-        topology =
-            is_ct_fed                            ? :split_phase  :
-            (length(phases) == 1 && !has_source && earth_return) ? :swer :
-            length(phases) == 1                  ? :single_phase :
-            length(phases) >= 3                  ? :three_phase  :
-                                                   :other
-
-        label = let src = intersect(zone, vsrc_buses)
-            isempty(src) ? minimum(zone) : first(src)
-        end
-
-        push!(out, (buses = zone, label = label, phases = phases,
-                    topology = topology, feed = feed))
-    end
-    out
-end
-
 # Endpoint-normalized declaration comparison, shared by topology and redundancy.
 # Ordered conductor coordinates are compared strictly; no inferred permutation.
-function _parallel_line_evidence(net; level_by_bus=Dict(), busset=nothing)
+# `groups` holds `(bus pair, members)` as `_parallel_lines` returns it; `level_of` gives
+# the voltage level of a bus of a pair.
+function _parallel_line_evidence(net::Dict{String,Any})
+    # Every pair of names counts here, also of buses that the case does not declare.
     groups = Dict{Tuple{String,String},Vector{Tuple{String,Any,Bool}}}()
     for (id, line) in get(net, "line", Dict())
         line isa AbstractDict || continue
         a = get(line, "bus_from", nothing); b = get(line, "bus_to", nothing)
         a isa AbstractString && b isa AbstractString && a != b || continue
-        busset !== nothing && !(a in busset && b in busset) && continue
         pair = minmax(String(a), String(b))
         push!(get!(groups, pair, Tuple{String,Any,Bool}[]), (string(id), line, a == pair[1]))
     end
+    _parallel_line_evidence([(pair, sort!(groups[pair], by=first)) for pair in sort!(collect(keys(groups)))
+                             if length(groups[pair]) > 1])
+end
+
+function _parallel_line_evidence(groups::Vector; level_of=_ -> "unassigned", name_of=identity)
     names = ("incomplete_terminal_map", "terminal_map_disagreement", "unsupported_orientation",
              "same_declared_fields", "different_declared_fields")
     counts = Dict(k => 0 for k in names); members_by_class = copy(counts); excess_by_class = copy(counts)
     multiplicities = Dict{String,Int}(); full = Dict{String,Any}[]; witnesses = Dict{String,Any}[]
-    for pair in sort!(collect(keys(groups)))
-        members = sort!(groups[pair], by=first); n = length(members)
-        n > 1 || continue
+    for (ends, members) in groups
+        pair = name_of.(ends); n = length(members)
         maps = Any[]; fields = Any[]; supported = true
         for (_, line, forward) in members
             fm = get(line, forward ? "terminal_map_from" : "terminal_map_to", nothing)
@@ -1109,7 +772,7 @@ function _parallel_line_evidence(net; level_by_bus=Dict(), busset=nothing)
         if count(w -> w["classification"] == class, witnesses) < 5
             push!(witnesses, Dict{String,Any}("bus_pair" => collect(pair), "line_ids" => ids[1:min(end, 5)],
                 "classification" => class, "n_members" => n, "n_excess" => n-1,
-                "members_truncated" => n > 5, "voltage_level" => get(level_by_bus, pair[1], "unassigned")))
+                "members_truncated" => n > 5, "voltage_level" => level_of(ends[1])))
         end
     end
     Dict{String,Any}("n_groups" => length(full), "groups" => full, "classification_counts" => counts,
