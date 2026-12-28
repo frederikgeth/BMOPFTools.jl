@@ -600,8 +600,7 @@ function _transformer_neutral_ties(net)
     out = NamedTuple{(:bus, :terminal, :z, :solid, :id, :subtype, :side),
                      Tuple{String,String,ComplexF64,Bool,String,String,String}}[]
     roles = _index_roles(net)
-    for record in _connection_records(net)
-        record.kind == "transformer" || continue
+    for record in _transformer_records(net)
         # Only these builders stamp the branch; regulators, autotransformers
         # and n_winding units do not read the fields.
         record.subtype in _NEUTRAL_IMPEDANCE_SUBTYPES || continue

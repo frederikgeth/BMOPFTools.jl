@@ -1,11 +1,13 @@
 # Static connection-map evidence (PSK-000002). Read raw endpoints rather than
 # numeric transformer accessors: validation must retain original winding indices.
-# Read-only for callers: the vector is shared across a memoized analysis run.
-_connection_records(net) = _memoized(() -> _connection_records_uncached(net), :connection_records, net)
+# Lines and switches are many, so a caller that needs transformers alone asks for them.
+# Those are read-only: the vector is shared across a memoized analysis run.
+_transformer_records(net) =
+    _memoized(() -> _connection_records(net, ("transformer",)), :transformer_records, net)
 
-function _connection_records_uncached(net)
+function _connection_records(net, kinds=("line", "switch", "transformer"))
     records = NamedTuple[]
-    for kind in ("line", "switch", "transformer")
+    for kind in kinds
         collection = get(net, kind, Dict())
         collection isa AbstractDict || continue
         groups = kind == "transformer" ?
@@ -116,21 +118,24 @@ end
 
 # Whether a line or switch satisfies every rule of `_check_connection_maps!`:
 # both maps resolve to distinct terminals with the same role at each position.
-# Such a branch raises nothing, so its evidence is not built.
-function _connects_equal_roles(net,es,roles)
-    length(es)==2 || return false
-    all(e -> _index_strings(e.map) && !isempty(e.map) && allunique(e.map),es) || return false
-    reason1,roles1=_index_terminal_roles(net,es[1].bus,es[1].map,roles)
-    reason2,roles2=_index_terminal_roles(net,es[2].bus,es[2].map,roles)
-    reason1===nothing && reason2===nothing && roles1==roles2
+# Such a branch raises nothing, so it is not judged on its record.
+function _connects_equal_roles(t::NetworkTables,plain,kind::Symbol,table,i)
+    _is_resolved(t,kind,"terminal_map_from",table.bus_from,table.terminal_map_from,i) &&
+        _is_resolved(t,kind,"terminal_map_to",table.bus_to,table.terminal_map_to,i) || return false
+    from=table.terminal_map_from[i]; to=table.terminal_map_to[i]
+    length(from)==length(to) && allunique(from) && allunique(to) &&
+        all(k -> plain[from[k]]!=_NOT_PLAIN && plain[from[k]]==plain[to[k]],eachindex(from))
 end
 
 function _check_connection_maps!(net,findings)
     roles=_index_roles(net); before=length(findings)
-    for r in _connection_records(net)
+    t=_topology_tables(net); plain=_plain_nodes(t,roles)
+    branches=[(;kind=String(kind),id=table.id[i],subtype=nothing,component=net[String(kind)][table.id[i]])
+        for (kind,table) in ((:line,t.line),(:switch,t.switch)) for i in eachindex(table.id)
+        if !_connects_equal_roles(t,plain,kind,table,i)]
+    for r in Iterators.flatten((branches,_transformer_records(net)))
         r.component isa AbstractDict || continue
         es=_connection_endpoints(r)
-        r.kind in ("line","switch") && _connects_equal_roles(net,es,roles) && continue
         ds=[_connection_evidence(net,r,e;roles) for e in es]
         # Length checks do not need resolved references or numeric winding data.
         if r.kind=="transformer"

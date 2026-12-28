@@ -505,8 +505,7 @@ end
 # subtypes also tie their two sides. A neutral impedance earths its terminal,
 # unless `neutral_impedances=false`.
 function _reference_transformers!(ev::_ReferenceTies; neutral_impedances::Bool=true)
-    for record in _connection_records(ev.records)
-        record.kind == "transformer" || continue
+    for record in _transformer_records(ev.records)
         ends = _connection_endpoints(record)
         nodes = [_endpoint_nodes!(ev, e) for e in ends]
         for side in nodes
@@ -546,8 +545,7 @@ end
 # winding of the unit returns to earth, their zones share one voltage to earth.
 function _reference_earth_return_windings!(ev::_ReferenceTies)
     ev.neutral_labels === nothing && return
-    for record in _connection_records(ev.records)
-        record.kind == "transformer" || continue
+    for record in _transformer_records(ev.records)
         ends = _connection_endpoints(record)
         all(e -> e.bus isa AbstractString && _ref_strings(e.map) && !isempty(e.map), ends) || continue
         returns = [_winding_returns_to_earth(record, e, ev.neutral_labels) for e in ends]

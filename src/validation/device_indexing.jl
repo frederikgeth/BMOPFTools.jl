@@ -18,6 +18,7 @@ function _index_roles_uncached(net)
         return nothing
     end
     buses = get(net,"bus",Dict())
+    buses isa AbstractDict || return nothing
     all(b -> b isa Dict && _index_strings(get(b,"terminal_names",String[])), values(buses)) || return nothing
     _terminal_roles(net)
 end

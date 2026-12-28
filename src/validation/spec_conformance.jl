@@ -95,8 +95,13 @@ function spec_conformance_check(net::Dict{String,Any},
         end
     end
 
-    for comp_type in ("load", "generator")
-        for (id, c) in get(net, comp_type, Dict())
+    tables = _topology_tables(net)
+    plain = _plain_nodes(tables, case_roles)
+    for (kind, table) in ((:load, tables.load), (:generator, tables.generator))
+        comp_type = String(kind)
+        for (i, id) in enumerate(table.id)
+            _has_sound_configuration(tables, plain, kind, table, i) && continue
+            c = net[comp_type][id]
             c isa Dict || continue
             cfg = get(c, "configuration", nothing)
             cfg isa AbstractString || continue
@@ -309,7 +314,7 @@ function spec_conformance_check(net::Dict{String,Any},
         # 1 <= i, j <= n (`_pattern_keys_to_matrix`); a key like `G_01_1` or
         # `G_0_1` is never read, whatever the map size.
         outside = sort!([String(k) for (k, v) in sh
-            if (m = match(r"^[GB]_(\d+)_(\d+)$", String(k))) !== nothing &&
+            if !_is_entry_within(String(k), n) && (m = match(r"^[GB]_(\d+)_(\d+)$", String(k))) !== nothing &&
                v isa Real && !iszero(v) &&
                (let i = parse(Int, m[1]), j = parse(Int, m[2])
                     max(i, j) > n || min(i, j) < 1 ||
@@ -446,9 +451,59 @@ end
 #    connection). Phase subsetting is fine; only ordering is flagged.
 #    Transformers are exempt.
 
+#
+# Elements that the columns clear are skipped; the others are judged on their records.
+
+# Whether a load or generator has a known configuration (or none) and a terminal map
+# that suits it: different terminals of the right number, with the neutral where the
+# configuration needs one.
+function _has_sound_configuration(t::NetworkTables, plain, kind, table, i)
+    _is_shown_in_full(t, kind, i, ("configuration",)) || return false
+    configuration = table.configuration[i]
+    configuration === nothing && return true
+    _is_resolved(t, kind, "terminal_map", table.bus, table.terminal_map, i) || return false
+    nodes = table.terminal_map[i]
+    _all_plain(plain, nodes) && allunique(nodes) &&
+        length(nodes) == get(_CONFIG_ARITY, configuration, 0) || return false
+    return length(nodes) - _n_phases(plain, nodes) == (configuration == "DELTA" ? 0 : 1)
+end
+
+# Node numbers follow the order of `terminal_names`, so a map without repetitions is in
+# that order when its numbers increase.
+_is_in_bus_order(t::NetworkTables, bus, nodes) =
+    _is_shown_in_full(t, :bus, bus, ("terminal_names",)) && issorted(nodes; lt=<=)
+
+function _has_sound_map(t::NetworkTables, plain, kind, table, i)
+    _is_resolved(t, kind, "terminal_map", table.bus, table.terminal_map, i) || return false
+    nodes = table.terminal_map[i]
+    _is_in_bus_order(t, table.bus[i], nodes) || return false
+    kind === :shunt && return true
+    _all_plain(plain, nodes) || return false
+    n_neutral = length(nodes) - _n_phases(plain, nodes)
+    return n_neutral == 0 ||
+        n_neutral == 1 && length(nodes) > 1 && table.configuration[i] != "DELTA"
+end
+
+function _joins_equal_labels(t::NetworkTables, kind, table, i)
+    _is_resolved(t, kind, "terminal_map_from", table.bus_from, table.terminal_map_from, i) &&
+        _is_resolved(t, kind, "terminal_map_to", table.bus_to, table.terminal_map_to, i) || return false
+    from, to = table.terminal_map_from[i], table.terminal_map_to[i]
+    code = t.node.terminal.code
+    return length(from) == length(to) && all(k -> code[from[k]] == code[to[k]], eachindex(from)) &&
+        _is_in_bus_order(t, table.bus_from[i], from) && _is_in_bus_order(t, table.bus_to[i], to)
+end
+
+# Whether `key` is the entry `G_i_j` or `B_i_j` of a matrix with `n` rows.
+function _is_entry_within(key::String, n)
+    i, j, canonical = _matrix_key_indices(key, startswith(key, "G") ? "G_" : "B_")
+    return canonical && 1 <= i <= n && 1 <= j <= n
+end
+
 function _check_terminal_map_conventions!(net, findings, result)
     buses = get(net, "bus", Dict())
     case_roles = _index_roles(net)
+    t = _topology_tables(net)
+    plain = _plain_nodes(t, case_roles)
 
     # Helper: neutral terminal name for a bus (nothing if not identified)
     bus_neutral(bid) = begin
@@ -476,8 +531,12 @@ function _check_terminal_map_conventions!(net, findings, result)
     # Shunts are exempt from the "all entries neutral" check: a shunt whose
     # terminal_map is purely ["n"] is a neutral-to-ground admittance (NER/
     # grounding impedance), which is a standard and legitimate earthing model.
-    for comp_type in ("load", "generator", "shunt", "voltage_source", "ibr")
-        for (id,c) in get(net,comp_type,Dict())
+    for (kind, table) in ((:load,t.load), (:generator,t.generator), (:shunt,t.shunt),
+                          (:voltage_source,t.voltage_source), (:ibr,t.ibr))
+        comp_type=String(kind)
+        for (i,id) in enumerate(table.id)
+            kind!==:ibr && _has_sound_map(t,plain,kind,table,i) && continue
+            c=net[comp_type][id]
             c isa Dict || continue
             bid=get(c,"bus",nothing); bid isa AbstractString || continue
             tm=get(c,"terminal_map",String[]); _index_strings(tm) || continue
@@ -533,8 +592,11 @@ function _check_terminal_map_conventions!(net, findings, result)
     end
 
     # ── Lines and switches ────────────────────────────────────────────────────
-    for comp_type in ("line", "switch")
-        for (id, c) in get(net, comp_type, Dict())
+    for (kind, table) in ((:line, t.line), (:switch, t.switch))
+        comp_type = String(kind)
+        for (i, id) in enumerate(table.id)
+            _joins_equal_labels(t, kind, table, i) && continue
+            c = net[comp_type][id]
             c isa Dict || continue
 
             tmf=get(c,"terminal_map_from",nothing); tmt=get(c,"terminal_map_to",nothing)

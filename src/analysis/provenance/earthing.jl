@@ -63,7 +63,7 @@ end
 
 function _Earthing(tp::_Topology, records)
     x = _Numbers(tp.t)
-    transformers = NamedTuple[r for r in _connection_records(records) if r.kind == "transformer"]
+    transformers = _transformer_records(records)
     e = _Earthing(tp, x, records, transformers, _neutral_nodes(x, tp), Set{Int32}(),
                   Dict{Int32,_EarthTie}(), Dict{Int32,Float64}(), Set{Int32}(), _ConductorEdge[])
     _collect_ties!(e)

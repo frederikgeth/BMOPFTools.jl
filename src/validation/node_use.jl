@@ -97,8 +97,8 @@ function _check_references!(net, findings)
             _check_connection_reference!(findings, net, (; kind, id, subtype=nothing, component=net[kind][id]), roles)
         end
     end
-    for record in _connection_records(net)
-        record.kind == "transformer" && _check_connection_reference!(findings, net, record, roles)
+    for record in _transformer_records(net)
+        _check_connection_reference!(findings, net, record, roles)
     end
     # The integrity check owns the grounding references of a bus, so they are not
     # repeated as role warnings.
