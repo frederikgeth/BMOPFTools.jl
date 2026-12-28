@@ -29,7 +29,7 @@ The output includes the `"data_model" => ENGINEERING` marker that PMD expects.
 """
 function to_pmd(net::Dict{String,Any};
                 frequency::Real=50.0, sbase::Real=1e6)::Dict{String,Any}
-    net = _null_to_no_limit(net)
+    net = _checked_limits(net)
     eng = Dict{String,Any}()
 
     # PMD requires this marker

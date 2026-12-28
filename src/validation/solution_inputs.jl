@@ -352,6 +352,10 @@ Records without a change are shared.
 function _readable_case(net::AbstractDict)
     out = _string_keys(net)
     unassessed = _UnassessedRow[]
+    # Refused everywhere else, so not read as "no limit" here; the null is dropped below.
+    for (id, field) in sort!(_null_limit_arrays(net))
+        push!(unassessed, ("declared_bounds_and_ratings", "unusable_limit", "bus '$id' $field"))
+    end
     incomplete = false
     function unreadable(collection, where)
         push!(unassessed, ("declared_bounds_and_ratings", "unreadable_case_record", where))

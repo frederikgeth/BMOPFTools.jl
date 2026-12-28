@@ -85,8 +85,7 @@ function augment_case(net::Dict{String,Any};
     _check_current_inference_mode(recipe.thermal_mode, "thermal_mode")
     analysis = _normalize_analysis(analysis, ("voltage_levels", "provenance"),
                                    "augment_case")
-    _reject_null_limit_arrays(net)
-    net    = _null_to_no_limit(net)
+    net    = _checked_limits(net)
     net′   = deepcopy(net)
     _materialize_roles_if_valid!(net′)
     entries = TransformEntry[]

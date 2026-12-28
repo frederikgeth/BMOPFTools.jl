@@ -16,7 +16,8 @@
 # fingerprint.
 # A null for the whole field is not a spelling of "unlimited" and is refused: by
 # `_s_max_shape_issue` for `s_max`; for a voltage limit by `parse_bmopf`, the functions that
-# solve and `augment_case` (`_reject_null_limit_arrays`), and reported by `schema_check`.
+# solve, change or convert a case and `bus_voltage_table` (`_reject_null_limit_arrays`), and
+# reported by `schema_check`, `analyze` and, as a limit that was not assessed, `profile_solution`.
 const _BUS_VOLTAGE_LIMIT_ARRAYS = (("v_min", -Inf), ("v_max", Inf), ("vpn_min", -Inf),
     ("vpn_max", Inf), ("vpp_min", -Inf), ("vpp_max", Inf))
 const _NO_LIMIT_ENTRIES = (("bus", _BUS_VOLTAGE_LIMIT_ARRAYS),
@@ -66,6 +67,8 @@ function _replace_limit_entries(net::AbstractDict, pred, value)
 end
 
 _null_to_no_limit(net::AbstractDict) = _replace_limit_entries(net, (x, _) -> x === nothing, identity)
+# The same for a function that has no other way to report a null array.
+_checked_limits(net::AbstractDict) = (_reject_null_limit_arrays(net); _null_to_no_limit(net))
 _no_limit_to_null(net::AbstractDict) =
     _replace_limit_entries(net, (x, none) -> x isa Real && x == none, _ -> nothing)
 

@@ -502,6 +502,8 @@ the reason:
 | `pair_in_phase` | The case declares no voltage between the two phases |
 | `ratings_disagree` | Supply windings across the same two phases have ratings more than 5 % apart |
 | `unequal_pairs` | The voltages between the three phases are determined but differ, so there is no `vuf_max` |
+| `negative_sequence` | The supply shows that the bus lists its three phases in negative sequence. `vuf_max` takes them in that order as positive sequence, so a balanced service could not meet it; list the terminals in positive sequence |
+| `sequence_unknown` | The three voltages are equal, but nothing shows in which sequence the bus lists the phases, so there is no `vuf_max`; `va_nom` settles it |
 | `return_conductor` | The terminal is a second neutral or earth, so there is no `vuf_max` |
 
 For the nominal voltages, each conductor is a phase or a return (a neutral) by the
@@ -542,9 +544,21 @@ out. A terminal that nothing feeds, and a second neutral on the same bus, keep t
 place in the arrays, because the arrays are positional. Their entries mean
 ["no limit"](spec/data-format.md#BMOPFTools-notes): `null` in a file, `-Inf` or `Inf`
 in memory. The OPF adds no row for them and the solution check compares nothing with
-them. The Finding lists the unfed terminals with the reason `no_supply`. `vuf_max` is written only where the
-three voltages between the phases are determined and equal, and its absence is
-reported under `vuf`.
+them. The Finding lists the unfed terminals with the reason `no_supply`. A pair of two
+unfed terminals gets the first that applies of `conflicting_roles`, `inferred_roles`,
+`neutral_is_phase` and `no_supply`.
+
+`vuf_max` is written only where the three voltages between the phases are determined and
+equal, and the bus lists the phases in positive sequence. The sequence is traced from the
+angles of the voltage source through the windings that supply the bus, and taken from
+`va_nom` only where that shows nothing. The absence of `vuf_max` is reported under `vuf`. The pass does not reorder
+terminals.
+
+On a two-wire service the labels still decide which bounds there are. With a neutral name,
+as in `a`, `n`, the live conductor gets `v` and `vpn`; at 240 V the tighter one is `vpn`,
+216–264 V. With `1`, `2` or `a`, `b` the earthed wire is recognized as the return for the
+nominal voltage, but `vpn` needs a terminal that the case names as the neutral, so only `v`,
+204–276 V, is written. Declare the neutral in `terminal_conventions` to get both.
 
 These bounds are limits on voltage quality, so a case that solves can still become
 infeasible with them if its voltages are outside the limits, for example at the

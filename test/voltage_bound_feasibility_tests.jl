@@ -42,7 +42,10 @@ const _VBF_MARGIN = 2
 # voltages can shift freely (`E.INT.NO_VOLTAGE_REFERENCE`, which the test checks). One
 # success is enough for them. The number of settings that solve depends on the machine:
 # with these bounds two Apple machines gave 6 of 9 in per unit and 4 to 6 in SI units for
-# `synthetic_ts`, and 8 to 9 and 6 for `single_phase`; without bounds all solve.
+# `synthetic_ts`, and 8 to 9 and 6 for `single_phase`; without bounds all solve. For
+# `single_phase` the names of the terminals matter too, because they set the order of the
+# model: with four other sets of names the same case gave 6 to 8 and 5 to 6. For
+# `synthetic_ts` they made no difference.
 #
 # `solve_opf` with its default solver solves `synthetic_ts` as it is, and stops with
 # OTHER_ERROR on the augmented deck in both units. With the bounds before issue #960 it
@@ -226,6 +229,42 @@ end
     end
 end
 
+# The open-delta corner with its three terminals listed in every order. The voltages of the
+# solved case say which orders are positive sequence. `vuf_max` limits negative over
+# positive sequence in the listed order, so no other order can meet it.
+@testset "a balanced service keeps solving in every order of its terminals" begin
+    quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
+    a = cis(2π / 3)
+    for names in (Dict("1" => "1", "4" => "4", "2" => "2"), Dict("1" => "a", "4" => "b", "2" => "c")), shunt in (false, true)
+        written = Bool[]
+        for order in (["1", "4", "2"], ["4", "2", "1"], ["2", "1", "4"], ["1", "2", "4"], ["2", "4", "1"], ["4", "1", "2"])
+            net = parse_bmopf(joinpath(@__DIR__, "data", "numbered_neutral", "open_delta_corner.json"))
+            label(t) = names[t]
+            bus = net["bus"]["l"]
+            bus["terminal_names"], bus["perfectly_grounded_terminals"] = label.(order), [label("4")]
+            for unit in values(net["transformer"]["single_phase"])
+                unit["terminal_map_to"] = label.(unit["terminal_map_to"])
+            end
+            net["load"]["d1"]["terminal_map"] = label.(net["load"]["d1"]["terminal_map"])
+            if shunt
+                delete!(bus, "perfectly_grounded_terminals")
+                net["shunt"] = Dict{String,Any}("e" => Dict{String,Any}("bus" => "l", "terminal_map" => [label("4")], "G_1_1" => 0.04, "B_1_1" => 0.0))
+            end
+            prepared = first(augment_case(net))
+            @test haskey(prepared["bus"]["l"], "vpp_max")
+            push!(written, haskey(prepared["bus"]["l"], "vuf_max"))
+            for per_unit in (true, false)
+                solved = quiet(() -> solve_opf(net; per_unit))
+                @test solved["termination_status"] in SOLVED_STATUSES
+                u1, u2, u3 = (complex(solved["bus"]["l"][label(t)]["vr"], solved["bus"]["l"][label(t)]["vi"]) for t in order)
+                @test last(written) == (abs(u1 + a * u2 + a^2 * u3) > abs(u1 + a^2 * u2 + a * u3))
+                @test quiet(() -> solve_opf(prepared; per_unit))["termination_status"] in SOLVED_STATUSES
+            end
+        end
+        @test count(written) == 3
+    end
+end
+
 @testset "a voltage limit entry of `nothing` reads as no limit everywhere" begin
     quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
     fields = ("v_min", "v_max", "vpn_min", "vpn_max", "vpp_min", "vpp_max")
@@ -280,6 +319,9 @@ end
 # the six arrays is listed here with what turns `nothing` into an infinity before it, or
 # why it needs nothing of the kind. A new one fails this test until it is added, and its
 # public function belongs in the readers of the test above.
+#
+# This is a reminder, not a proof. It does not see a name that is computed
+# (`"v_" * "min"`), nor a new read inside a function that is already listed.
 @testset "every function that names a voltage limit array is known to handle `nothing`" begin
     solve = "`_normalize_bmopf!` on the copy that a solve is built from"
     checks = "`_solution_inputs`"
@@ -347,7 +389,17 @@ end
 end
 
 @testset "null in place of a whole voltage limit array is refused everywhere" begin
+    # A solved case whose limit is null does not pass its profile.
+    solved = parse_bmopf(joinpath(@__DIR__, "data", "numbered_neutral", "two_wire.json"))
+    point = Base.CoreLogging.with_logger(() -> solve_opf(solved), Base.CoreLogging.NullLogger())
+    @test profile_solution(solved, point).results[:verdict]["status"] == "checks_passed"
+    solved["bus"]["l"]["v_max"] = nothing
+    @test profile_solution(solved, point).results[:verdict]["status"] == "indeterminate"
+
     path = joinpath(@__DIR__, "data", "powerio_v08_bmopf.json")
+    result = Dict{String,Any}("termination_status" => "LOCALLY_SOLVED", "bus" => Dict{String,Any}(
+        id => Dict{String,Any}(string(t) => Dict{String,Any}("vr" => 1.0, "vi" => 0.0, "vm" => 1.0, "va" => 0.0) for t in bus["terminal_names"])
+        for (id, bus) in parse_bmopf(path)["bus"]))
     for field in ("v_min", "v_max", "vpn_min", "vpn_max", "vpp_min", "vpp_max"), declares_schema in (true, false)
         net = parse_bmopf(path)
         net["bus"]["secbus"][field] = nothing
@@ -356,9 +408,20 @@ end
         @test_throws why solve_opf(net)
         @test_throws why augment_case(net)
         @test_throws why parse_bmopf(JSON3.write(net); from_string=true)
+        for f in (fix_case, to_pmd, kron_reduce_neutrals, simplify_network, merge_series_lines, collapse_closed_switches,
+                  remove_dangling_lines, remove_open_switches, n -> bus_voltage_table(n, result))
+            @test_throws why f(net)
+        end
         found = BMOPFTools.Finding[]
         schema_check(net, found)
-        issue = only(filter(f -> f.code == "E.SCHEMA.TYPE", found))
+        # A check does not throw: `analyze` reports the same Finding, and `profile_solution`
+        # says that the limit was not assessed, so its verdict is not a pass.
+        append!(found, analyze(net).findings)
+        profile = profile_solution(net, result)
+        @test any(f -> f.code == "W.SOL.CHECK_UNASSESSED" && occursin("bus 'secbus' $field", string(f.message, f.detail)), profile.findings)
+        issues = filter(f -> f.code == "E.SCHEMA.TYPE", found)
+        @test length(issues) == 2 && allequal(f.message for f in issues)
+        issue = first(issues)
         @test issue.severity == BMOPFTools.ERROR && issue.component_id == "secbus" && occursin(why, issue.message)
     end
 end

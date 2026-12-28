@@ -459,6 +459,91 @@ end
         @test r.reasons["vpn"] == Dict("n" => "conflicting_roles") && !haskey(r.bus, "vpn_max")
     end
 
+    @testset "vuf_max needs the terminals in positive sequence" begin
+        # The limit takes the terminals in the order of the bus. A cyclic shift keeps the
+        # sequence of the phases, an exchange of two reverses it. The source has a, b, c in
+        # positive sequence unless its angles are given the other way round.
+        orders = (("a", "b", "c") => 1, ("b", "c", "a") => 1, ("c", "a", "b") => 1,
+            ("b", "a", "c") => -1, ("a", "c", "b") => -1, ("c", "b", "a") => -1)
+        bank(prim, sec, v, w) = _wv_net(_WV_D("single_phase" => _WV_D(
+            "$k" => _wv_unit("s", prim[k], v, "l", sec[k], w) for k in eachindex(prim))))
+        star, delta = [(p, "n") for p in abc], [("a", "b"), ("b", "c"), ("c", "a")]
+        cases = (
+            "delta-wye" => (_wv_two("delta_wye", abc, ll, abcn, 400), 1),
+            "wye-delta" => (_wv_two("wye_delta", abcn, ll, abc, 400), 1),
+            "wye-delta, ends exchanged" => (_wv_two("wye_delta", abcn, ll, ("b", "a", "c"), 400), -1),
+            "delta-delta, rolled" => (_wv_nw(_wv_winding("s", abc, ll, "DELTA"),
+                merge(_wv_winding("l", abc, 400, "DELTA"), _WV_D("delta_roll" => -1))), 1),
+            "wye bank" => (bank(star, star, ln, 230), 1),
+            "wye bank, reversed units" => (bank(star, reverse.(star), ln, 230), 1),
+            "wye bank, ends exchanged" => (bank(star, star[[2, 1, 3]], ln, 230), -1),
+            "closed delta bank" => (bank(delta, delta, ll, 400), 1),
+            "closed delta bank, fed from a wye" => (bank(star, delta, ln, 400), 1),
+            "closed delta bank, reversed units" => (bank(star, reverse.(delta), ln, 400), 1),
+            "open delta bank" => (bank(delta[1:2], delta[1:2], ll, 400), 1))
+        for (label, (net, sequence)) in cases, turned in (1, -1), (order, sign) in orders
+            net = deepcopy(net)
+            net["voltage_source"]["vs"]["v_angle"] .*= turned
+            net["bus"]["l"] = _wv_bus(order..., "n")
+            r = _vbn(net)
+            @test (label, order, haskey(r.bus, "vpp_max")) == (label, order, true)
+            positive = sequence * turned * sign == 1
+            @test (label, order, haskey(r.bus, "vuf_max")) == (label, order, positive)
+            @test get(r.reasons, "vuf", nothing) == (positive ? nothing : Dict(join(order, "-") => "negative_sequence"))
+        end
+        # A high-leg service: balanced between the phases, so it has a sequence too.
+        for (order, sign) in orders
+            net = parse_bmopf(joinpath(@__DIR__, "data", "profiler_systems", "na_high_leg_open_delta.json"))
+            net["bus"]["svc"]["terminal_names"] = [order..., "n"]
+            r = _vbn(net, "svc")
+            @test haskey(r.bus, "vuf_max") == (sign == 1)
+            @test _vbn_same(r.nominal["vpp"], fill(240, 3))
+        end
+        # Two services in a row: the second takes the sequence through the first.
+        net = _wv_two("delta_wye", abc, ll, ("b", "a", "c", "n"), 400)
+        net["bus"]["m"] = _wv_bus(abcn...)
+        net["transformer"]["wye_delta"] = _WV_D("u" => _wv_unit("l", abcn, 400, "m", abc, 200))
+        @test _vbn(net, "m").reasons["vuf"] == Dict("a-b-c" => "negative_sequence")
+        # The three voltages of a source without angles are equally far apart by the winding
+        # ratings alone. Nothing shows a sequence, until `va_nom` states it.
+        net = _wv_two("wye_delta", abcn, ll, abc, 400)
+        delete!(net["voltage_source"]["vs"], "v_angle")
+        r = _vbn(net)
+        @test _vbn_same(r.nominal["vpp"], fill(400, 3)) && !haskey(r.bus, "vuf_max")
+        @test r.reasons["vuf"] == Dict("a-b-c" => "sequence_unknown")
+        entry = only(e for e in r.manifest.entries if e.component_id == "l" && e.field == "vuf_max")
+        @test entry.rule == "phase_sequence_not_positive" && occursin("a-b-c (sequence_unknown)", entry.note)
+        net["bus"]["l"]["v_declared"] = 400 / sqrt(3)       # a declared angle needs a level
+        for sign in (1, -1)
+            net["bus"]["l"]["va_nom"] = sign .* [0, -2π / 3, 2π / 3]
+            @test haskey(_vbn(net).bus, "vuf_max") == (sign == 1)
+        end
+        # The connection comes before `va_nom`.
+        net = _wv_two("wye_delta", abcn, ll, ("b", "a", "c"), 400)
+        net["bus"]["l"]["va_nom"] = [0, -2π / 3, 2π / 3]
+        @test _vbn(net).reasons["vuf"] == Dict("a-b-c" => "negative_sequence")
+    end
+
+    @testset "reasons do not depend on the order of names and records" begin
+        # Of the reasons of two unfed terminals, a pair takes the first of the precedence.
+        for (p, q) in (("no_supply", "inferred_roles"), ("neutral_is_phase", "no_supply"), ("inferred_roles", "conflicting_roles"))
+            first_of = p == "no_supply" ? q : p == "inferred_roles" ? q : p
+            for unfed in (Dict("x" => p, "y" => q), Dict("x" => q, "y" => p)), order in (["x", "y"], ["y", "x"])
+                @test only(values(BMOPFTools._unfed_pairs(unfed, order))) == first_of
+            end
+        end
+        # `n` is a corner of the delta winding and of a delta load: the winding is named,
+        # whatever the two are called.
+        for (unit, load) in (("a", "z"), ("z", "a")), family in ("load", "capacitor")
+            net = _wv_two("wye_delta", abcn, ll, ("a", "b", "n"), 480; extra=low("a", "b", "n"))
+            net["transformer"]["wye_delta"] = _WV_D(unit => only(values(net["transformer"]["wye_delta"])))
+            net[family] = _WV_D(load => _WV_D("bus" => "l", "terminal_map" => ["a", "b", "n"], "configuration" => "DELTA",
+                "p_nom" => zeros(3), "q_nom" => zeros(3)))
+            note = only(e.note for e in _vbn(net).manifest.entries if e.rule == "terminal_role_from_circuit")
+            @test endswith(note, "a corner of a delta winding")
+        end
+    end
+
     @testset "phases that are not equally far apart" begin
         # Declared angles of 0° and ±90°: every pair is determined, at √2 or 2 times
         # the voltage to the neutral, and there is no unbalance limit.

@@ -44,6 +44,9 @@
 #                       return, or its labels disagree and nothing else decides
 #   return_conductor    the conductor is a second neutral or earth (`vuf_max` only)
 #   unequal_pairs       the voltages between the three phases differ (`vuf_max` only)
+#   negative_sequence   the supply shows that the terminals are listed in negative
+#                       sequence (`vuf_max` only)
+#   sequence_unknown    nothing shows in which sequence they are listed (`vuf_max` only)
 #   isolated_neutral    the neutral of the bus is a star point of loads or capacitors,
 #                       tied to no source, winding or earth
 #   pair_in_phase       the case declares no voltage between the two conductors
@@ -76,7 +79,10 @@ struct _ConductorNominals{C,L}
     across::Dict{_Conductor,Vector{Tuple{_Conductor,_SupplyCoil}}}  # coils to another phase
     three_phase::Dict{_Conductor,Set{Int}}                  # three-phase supply windings
     primaries::Vector{Vector{_Conductor}}                   # phases on the other side of each
+    secondaries::Vector{Vector{_Conductor}}                 # and its own, in the same order
+    legs::Dict{_Conductor,Vector{Tuple{_Conductor,_SupplyCoil}}}    # as `across`, for center-tap windings
     relation::Dict{Tuple{_Conductor,_Conductor},Union{Nothing,Float64}}
+    lag::Dict{Tuple{_Conductor,_Conductor},Union{Nothing,Int}}      # `_supply_lag`
 end
 
 function _ConductorNominals(net::Dict{String,Any}, levels::AbstractDict)
@@ -90,8 +96,9 @@ function _ConductorNominals(net::Dict{String,Any}, levels::AbstractDict)
     nominals = _ConductorNominals(cv, label, undecided, Set{String}(), Set{String}(service(first(c)) for c in cv.referred),
         Set{_Conductor}(), Set{_Conductor}(), Set{_Conductor}(), Set{_Conductor}(), overrides, Dict{Tuple{_Conductor,_Conductor},Vector{Float64}}(),
         Dict{_Conductor,Vector{_SupplyCoil}}(), Dict{_Conductor,Vector{Tuple{_Conductor,_SupplyCoil}}}(),
-        Dict{_Conductor,Set{Int}}(), Vector{_Conductor}[],
-        Dict{Tuple{_Conductor,_Conductor},Union{Nothing,Float64}}())
+        Dict{_Conductor,Set{Int}}(), Vector{_Conductor}[], Vector{_Conductor}[],
+        Dict{_Conductor,Vector{Tuple{_Conductor,_SupplyCoil}}}(),
+        Dict{Tuple{_Conductor,_Conductor},Union{Nothing,Float64}}(), Dict{Tuple{_Conductor,_Conductor},Union{Nothing,Int}}())
 
     # Conductors a source, an earth connection or a winding holds.
     source_buses = Set{String}()
@@ -185,9 +192,20 @@ end
 # reported levels and the terminal order of the bound arrays follow the labels.
 _conductor_roles(net, roles, conductor) = _roles_from(_role_evidence(net, roles, conductor))
 
+# What a connection can show, strongest first. The manifest gives the first of these that
+# holds for a conductor, so it does not depend on the names or the order of the records.
+const _ROLE_EVIDENCE = (
+    "one of the first three ends of a four-terminal winding", "the fourth end of a winding",
+    "an outer end of a center-tap winding", "the middle end of a center-tap winding",
+    "a corner of a delta winding", "a corner of a delta-connected load",
+    "a corner of a delta-connected generator", "a corner of a delta-connected capacitor",
+    "a source holds it at a voltage", "the last terminal of a source with one voltage fewer",
+    "a transformer earths it through its neutral impedance", "the grounded wire of a two-wire service")
+
 function _role_evidence(net, roles, conductor)
     phases, returns = Dict{_Conductor,String}(), Dict{_Conductor,String}()  # by the connection, and which
-    shown!(to, cs, why) = foreach(c -> get!(to, c, why), cs)
+    rank(why) = something(findfirst(==(why), _ROLE_EVIDENCE))
+    shown!(to, cs, why) = foreach(c -> haskey(to, c) && rank(to[c]) <= rank(why) || (to[c] = why), cs)
     solid, earthed = Set{_Conductor}(), Set{_Conductor}()
     named = Dict{_Conductor,Union{Nothing,Symbol}}()
     for (id, bus) in _table(net, "bus")
@@ -546,8 +564,14 @@ function _add_supply!(nominals, unit, bus, labels, new, v, delta, other, map)
     supplies(t) = own(t) in new
     if unit.subtype == "center_tap" && length(labels) == 3
         rate!(own(labels[1]), own(labels[3]), 2v)
+        length(map) == 2 || return
+        a, b, coil = own(labels[1]), own(labels[3]), _SupplyCoil((primary(map[1]), primary(map[2]), prod(unit.roll)))
+        for (c, d, x) in ((a, b, coil), (b, a, _reversed(coil)))
+            c in new && push!(get!(() -> Tuple{_Conductor,_SupplyCoil}[], nominals.legs, c), (d, x))
+        end
     elseif length(phases) >= 3
         push!(nominals.primaries, [ctx.conductor(other, t) for t in map if !ctx.is_return(other, t)])
+        push!(nominals.secondaries, own.(phases))
         for t in filter(supplies, phases)
             push!(get!(() -> Set{Int}(), nominals.three_phase, own(t)), length(nominals.primaries))
         end
@@ -601,8 +625,7 @@ function _find_supply_relation(nominals, c, d)
     # The open side of an open delta: c to m, and m to d.
     for (m, x) in get(nominals.across, c, ()), (n, y) in get(nominals.across, d, ())
         m == n && m != d && n != c || continue
-        toward_d = _SupplyCoil((y.tail, y.head, y.roll))
-        _coil_relation(nominals, x, toward_d) == sqrt(3.0) && return sqrt(3.0)
+        _coil_relation(nominals, x, _reversed(y)) == sqrt(3.0) && return sqrt(3.0)
     end
     nothing
 end
@@ -620,6 +643,78 @@ function _coil_relation(nominals, x::_SupplyCoil, y::_SupplyCoil)
     x.tail == y.head && return apart(x.head, x.tail) && apart(y.head, y.tail) && apart(x.head, y.tail) ? sqrt(3.0) : nothing
     y.tail == x.head && return apart(x.head, x.tail) && apart(y.head, y.tail) && apart(y.head, x.tail) ? sqrt(3.0) : nothing
     nothing
+end
+
+_reversed(x::_SupplyCoil) = _SupplyCoil((x.tail, x.head, x.roll))
+
+# The sequence in which three conductors that are equally far apart are given: 1 where
+# each lags the one before by 120° (positive sequence), -1 where it leads, and `nothing`
+# where the supply does not show it or shows both.
+function _supply_sequence(nominals::_ConductorNominals, conductors)
+    u = [nominals.cv.phasor(c...) for c in conductors]
+    if all(!isnothing, u)
+        return _equally_far(u) ? (imag(conj(u[2] - u[1]) * (u[3] - u[1])) < 0 ? 1 : -1) : nothing
+    end
+    found = Set{Int}()
+    for (i, j, k) in ((1, 2, 3), (2, 3, 1), (3, 1, 2))
+        c, d, m = conductors[i], conductors[j], conductors[k]
+        lag = _supply_lag(nominals, c, d)
+        lag === nothing || push!(found, lag)
+        # Two sides of the triangle: c to m, and m to d.
+        for from in (nominals.across, nominals.legs), to in (nominals.across, nominals.legs),
+            (p, x) in get(from, c, ()), (q, y) in get(to, d, ())
+            p == q == m || continue
+            lag = _coil_lag(nominals, x, _reversed(y))
+            lag === nothing || push!(found, -lag)
+        end
+    end
+    length(found) == 1 ? only(found) : nothing
+end
+
+# 1 where the voltage of `d` to a common point lags that of `c` by 120°, -1 where it leads,
+# and `nothing` otherwise. The traced relation is √3 in both directions; this is its sign,
+# from the same windings and sources. As there, each step goes one unit nearer the source.
+function _supply_lag(nominals::_ConductorNominals, c::_Conductor, d::_Conductor)
+    c == d && return nothing
+    haskey(nominals.lag, (c, d)) && return nominals.lag[(c, d)]
+    nominals.lag[(c, d)] = nominals.lag[(d, c)] = nothing
+    lag = _supply_relation(nominals, c, d) == sqrt(3.0) ? _find_supply_lag(nominals, c, d) : nothing
+    lag === nothing || (nominals.lag[(d, c)] = -lag)
+    nominals.lag[(c, d)] = lag
+end
+
+function _find_supply_lag(nominals, c, d)
+    a, b = nominals.cv.phasor(c...), nominals.cv.phasor(d...)
+    a !== nothing && b !== nothing && !iszero(a) && !iszero(b) && return imag(a * conj(b)) > 0 ? 1 : -1
+    # A star or delta winding shifts all three phases alike, so it keeps their sequence.
+    for k in sort!(collect(intersect(get(nominals.three_phase, c, ()), get(nominals.three_phase, d, ()))))
+        primary, secondary = nominals.primaries[k], nominals.secondaries[k]
+        length(primary) == length(secondary) == 3 || continue
+        sequence = _supply_sequence(nominals, primary)
+        sequence === nothing && continue
+        return mod(findfirst(==(d), secondary) - findfirst(==(c), secondary), 3) == 1 ? sequence : -sequence
+    end
+    for x in get(nominals.to_return, c, ()), y in get(nominals.to_return, d, ())
+        lag = _coil_lag(nominals, x, y)
+        lag === nothing || return lag
+    end
+    for (m, x) in get(nominals.across, c, ()), (n, y) in get(nominals.across, d, ())
+        m == n && m != d && n != c || continue
+        lag = _coil_lag(nominals, x, _reversed(y))
+        lag === nothing || return -lag
+    end
+    nothing
+end
+
+# The same between the voltages of two supply-side coils.
+function _coil_lag(nominals, x::_SupplyCoil, y::_SupplyCoil)
+    _coil_relation(nominals, x, y) == sqrt(3.0) || return nothing
+    x.tail === nothing && y.tail === nothing && return _supply_lag(nominals, x.head, y.head)
+    x.head === nothing && y.head === nothing && return _supply_lag(nominals, x.tail, y.tail)
+    # Head to tail around a triangle, in the order of its corners.
+    x.tail == y.head && return _supply_sequence(nominals, (x.head, x.tail, y.tail))
+    sequence = _supply_sequence(nominals, (y.head, y.tail, x.tail))
+    sequence === nothing ? nothing : -sequence
 end
 
 # √3 or 2 where a ratio is one of them within the tolerance for ratings, 0 where it

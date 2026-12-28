@@ -293,9 +293,28 @@ function _unfed(cn::_ConductorNominals, bid, phases)
     out
 end
 
-# The same for the pairs of terminals with such a terminal in them.
-_unfed_pairs(unfed, phases) = Dict{String,String}("$(phases[i])-$(phases[j])" => get(unfed, phases[i], get(unfed, phases[j], ""))
-    for i in eachindex(phases) for j in i+1:length(phases) if haskey(unfed, phases[i]) || haskey(unfed, phases[j]))
+# The same for the pairs of terminals with such a terminal in them. Of two reasons, the one
+# that the case can settle comes first, whatever the order of the terminals.
+const _UNFED_PRECEDENCE = ("conflicting_roles", "inferred_roles", "neutral_is_phase", "no_supply")
+function _unfed_pairs(unfed, phases)
+    out = Dict{String,String}()
+    for i in eachindex(phases), j in i+1:length(phases)
+        found = [unfed[t] for t in (phases[i], phases[j]) if haskey(unfed, t)]
+        isempty(found) || (out["$(phases[i])-$(phases[j])"] = argmin(r -> findfirst(==(r), _UNFED_PRECEDENCE), found))
+    end
+    out
+end
+
+# The sequence in which a bus lists three phases that are equally far apart: from the supply
+# (`_supply_sequence`), or where that does not show it from the angles in `va_nom`.
+function _listed_sequence(cn::_ConductorNominals, bus, bid, phases)
+    traced = _supply_sequence(cn, [cn.cv.context.conductor(bid, cn.label(bid, t)) for t in phases])
+    traced === nothing || return traced
+    angles = get(bus, "va_nom", nothing)
+    angles isa AbstractVector && length(angles) == 3 && all(a -> a isa Real && isfinite(a), angles) || return nothing
+    u = cis.(angles)
+    _equally_far(u) ? (imag(u[1] * conj(u[2])) > 0 ? 1 : -1) : nothing
+end
 
 # Why `vuf_max` is not written on three phases: the pairs that are not determined,
 # or else all of them, whose voltages are not equal.
@@ -427,14 +446,22 @@ function _apply_voltage_bounds!(net′::Dict{String,Any},
         unfed_pairs = _unfed_pairs(unfed, phases)
 
         # A true instantaneous ratio constraint, not a fixed nominal-voltage cap. Only
-        # on phases whose voltages between them form a balanced set.
+        # on phases whose voltages between them form a balanced set, listed in positive
+        # sequence: the ratio takes the terminals in that order, and a balanced service
+        # listed the other way round is all negative sequence.
         # Legacy recipe field names are retained for keyword compatibility.
         if r.apply_vneg_bounds && n_phase == 3 && !haskey(bus, "vuf_max")
-            if isempty(unknown_pairs) && _balanced_pairs(pairs)
+            balanced = isempty(unknown_pairs) && _balanced_pairs(pairs)
+            sequence = balanced ? _listed_sequence(cn, bus, bid, phases) : nothing
+            if sequence == 1
                 bus["vuf_max"] = r.vneg_max_pu
                 push!(entries, TransformEntry(:bus, bid, "vuf_max", nothing, r.vneg_max_pu,
                     "instantaneous_voltage_unbalance_ratio", :heuristic,
                     "Study constraint |V2|/|V1| ≤ $(r.vneg_max_pu); not a time-aggregated compliance claim"))
+            elseif balanced
+                reason = sequence === nothing ? "sequence_unknown" : "negative_sequence"
+                decline!(bid, "vuf", Dict{String,String}(join(phases, "-") => reason), "phase_sequence_not_positive",
+                    "the terminals are not shown to be listed in positive sequence"; field="vuf_max")
             else
                 decline!(bid, "vuf", _unbalance_reasons(names, pairs, unknown_pairs, unfed_pairs),
                     "pair_voltage_reference_unknown", "the phases are not shown to be three equal voltages apart";
