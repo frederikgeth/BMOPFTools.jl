@@ -30,6 +30,7 @@ the schema.
 | `open_switch` absent | Read as closed; the schema requires the field | `E.SCHEMA.REQUIRED` | – |
 | Open switch | Current fixed to zero; no voltage coupling and no limit rows | `E.SOL.OPEN_SWITCH_CURRENT` if a solution carries current | `solution_residual_tests.jl` |
 | Closed switches forming a loop | The OPF build refuses the case, since the loop's voltage equalities are dependent | `E.INT.IDEAL_LOOP` | `opf_review_regression_tests.jl` |
+| Closed switch in a loop with a regulator's neutral or common-phase bond | The same | `E.INT.IDEAL_LOOP` | `regulator_bond_tests.jl` |
 | `i_max` absent | No current limit | `W.PROV.I_MAX_ABSENT_SWITCH` (closed switches) | – |
 | `i_max` with fewer entries than conductors | Only the leading conductors are limited; the trailing ones, typically the neutral, are not | `W.PROV.I_MAX_INCOMPLETE_SWITCH` | – |
 | `s_max` with any other length than the number of conductors, including empty or a scalar, or a `null` for the whole field | The OPF build refuses the switch, open or closed | `W.INT.DIM_MISMATCH` | `s_max_length_tests.jl` |

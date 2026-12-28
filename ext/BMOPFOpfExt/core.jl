@@ -2344,6 +2344,10 @@ function _add_device_constraints!(ctx::OpfContext)
     _validate_build_spec(ctx)
     _validate_native_transformers(ctx.net)
     for family in _DEVICE_FAMILY_ORDER
+        # After the sources, which fix their terminal voltages, and before the
+        # ideal elements that can close a loop with a bond.
+        family == :line &&
+            _record_regulator_bonds!(ctx.model, ctx.net, ctx.vars, ctx.grounded)
         _build_device_family!(ctx, family)
     end
     return ctx
