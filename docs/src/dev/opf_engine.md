@@ -385,7 +385,9 @@ The built-in bond of a regulator is an ideal conductor too. The builder first
 resolves the bonds that perfect grounds and other bonds make redundant
 (`_redundant_regulator_bonds`): they get no voltage row and no current. The
 remaining bonds enter the row test before the lines, so a loop through a bond is
-reported on the switch, line or transformer that closes it.
+reported on the switch, line or transformer that closes it. `fix_case` removes a
+switch or line conductor reported there if it can carry no current for any positive
+impedances around the loop (`_ac_bonded_ideal_conductors`).
 
 Two known cases are not reduced, for different reasons.
 

@@ -1164,6 +1164,22 @@ function _check_droop_options!(findings, cp_id, law, obj,
         Dict{String,Any}()))
 end
 
+# What to change on the switch or line that closes a loop through a regulator bond.
+function _ideal_loop_bond_remedy(net, loop, fixable)
+    maps = _terminal_list(get(net[loop.element][loop.id], "terminal_map_from", String[]))
+    leave_out = length(maps) == 1 ? "remove the $(loop.element), which has no other conductor" :
+        "leave conductor $(loop.conductor) ($(loop.from[2])–$(loop.to[2])) out of the terminal " *
+        "maps of $(loop.element) '$(loop.id)'"
+    impedance = loop.element == "line" ? "give the conductor its series impedance" :
+        "replace the switch by a line with its impedance"
+    fixable &&
+        return " Run `fix_case`, or $leave_out: no other voltage or current changes. To keep " *
+               "the conductor, $impedance."
+    return " Either $leave_out, or $impedance. `fix_case` does not choose, because the " *
+           "choice can change other currents: something else is connected within the loop, " *
+           "or the conductor has mutual impedance or a shunt."
+end
+
 """
     _check_ideal_topology!(net, findings)
 
@@ -1178,10 +1194,15 @@ function _check_ideal_topology!(net::Dict{String,Any}, findings::Vector{Finding}
         ("bus", "line", "switch", "dc_bus", "dc_branch", "dc_grounding", "ibr")) ||
         return nothing
     ac_references = _ac_reference_terminals(net)
-    removable = Set((c.element, c.id, c.conductor) for c in _ac_earthed_ideal_conductors(net))
-    for loop in _ac_ideal_loops(net)
+    loops = _ac_ideal_loops(net)
+    # The repairs of `fix_case`, with the regulator bonds each relies on.
+    removable = Dict((c.element, c.id, c.conductor) => c.bonds
+                     for c in _ac_redundant_ideal_conductors(net, loops))
+    for loop in loops
         between = loop.from in ac_references && loop.to in ac_references
-        fixable = (loop.element, loop.id, loop.conductor) in removable
+        relies_on = get(removable, (loop.element, loop.id, loop.conductor), nothing)
+        fixable = relies_on !== nothing
+        earthed = fixable && isempty(relies_on)
         is_xfmr = loop.kind === :winding
         text = if loop.kind === :bond
             "transformer '$(loop.id)' is a regulator whose bond joins " *
@@ -1207,10 +1228,13 @@ function _check_ideal_topology!(net::Dict{String,Any}, findings::Vector{Finding}
                 "is free." :
                 ": its voltage relation is implied by the others and a current can " *
                 "circulate around the loop undetermined.") *
-            (fixable ? " Both ends are earthed, so the conductor is redundant; " *
+            (earthed ? " Both ends are earthed, so the conductor is redundant; " *
                        "`fix_case` removes it." : "")
         end
-        loop.kind === :bond || (text *= _ideal_loop_bond_note(loop.bonds))
+        if loop.kind !== :bond && !earthed && !isempty(loop.bonds)
+            text *= _ideal_loop_bond_note(loop.bonds)
+            is_xfmr || (text *= _ideal_loop_bond_remedy(net, loop, fixable))
+        end
         push!(findings, Finding(ERROR, "E.INT.IDEAL_LOOP", :integrity,
             Symbol(loop.element), loop.id, text,
             Dict{String,Any}("element"=>loop.element, "conductor"=>loop.conductor,
@@ -1221,7 +1245,8 @@ function _check_ideal_topology!(net::Dict{String,Any}, findings::Vector{Finding}
                     (loop.from in ac_references || loop.to in ac_references),
                 "regulator_bonds"=>loop.bonds,
                 "removable_by_fix_case"=>fixable,
-                "remedy"=>fixable ? "remove_earthed_ideal_conductor" :
+                "remedy"=>earthed ? "remove_earthed_ideal_conductor" :
+                    fixable ? "remove_conductor_that_repeats_regulator_bond" :
                     is_xfmr ? "supply_transformer_leakage_impedance" :
                     (between && !fixable) ? "keep_one_voltage_reference_or_supply_impedance" :
                     "remove_redundant_ideal_conductor_or_supply_impedance")))

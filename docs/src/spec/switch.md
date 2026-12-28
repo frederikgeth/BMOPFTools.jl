@@ -30,7 +30,7 @@ the schema.
 | `open_switch` absent | Read as closed; the schema requires the field | `E.SCHEMA.REQUIRED` | – |
 | Open switch | Current fixed to zero; no voltage coupling and no limit rows | `E.SOL.OPEN_SWITCH_CURRENT` if a solution carries current | `solution_residual_tests.jl` |
 | Closed switches forming a loop | The OPF build refuses the case, since the loop's voltage equalities are dependent | `E.INT.IDEAL_LOOP` | `opf_review_regression_tests.jl` |
-| Closed switch in a loop with a regulator's neutral or common-phase bond | The same | `E.INT.IDEAL_LOOP` | `regulator_bond_tests.jl` |
+| Closed switch in a loop with a regulator's neutral or common-phase bond | The same; [`fix_case`](@ref) removes the redundant pole where that changes nothing else, and [`collapse_closed_switches`](@ref) resolves the loop unless a transformer joins the same two buses | `E.INT.IDEAL_LOOP` | `regulator_bond_tests.jl` |
 | `i_max` absent | No current limit | `W.PROV.I_MAX_ABSENT_SWITCH` (closed switches) | – |
 | `i_max` with fewer entries than conductors | Only the leading conductors are limited; the trailing ones, typically the neutral, are not | `W.PROV.I_MAX_INCOMPLETE_SWITCH` | – |
 | `s_max` with any other length than the number of conductors, including empty or a scalar, or a `null` for the whole field | The OPF build refuses the switch, open or closed | `W.INT.DIM_MISMATCH` | `s_max_length_tests.jl` |
@@ -90,7 +90,10 @@ that check switch data are:
     The engine rejects such a case (`E.INT.IDEAL_LOOP`) rather than report an
     arbitrary current. The neutral pole is redundant there, so map only the
     phase poles (a three-pole switch), or let [`fix_case`](@ref) remove it; the
-    rest of the solution is unchanged. The same rule applies to line conductors
+    rest of the solution is unchanged. A pole that only repeats the
+    [bond of a regulator](transformers/single_phase_autotransformer.md#Implementation-in-BMOPFTools)
+    is redundant in the same way, for the switch states in the case; the earth
+    currents are then a [convention](@ref ideal-neutral-paths). The same rule applies to line conductors
     whose impedance is exactly zero, and to ideal transformers (zero
     leakage): one is fine, but two in parallel, or one bridged by a closed
     switch, can share the load in any proportion and are rejected. Give
