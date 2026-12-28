@@ -61,15 +61,16 @@ two ends of one junction are 24 m apart, and ends of two junctions more than
 search radius 72 m: a bus pairs with empty ends of its own junction only.
 `mains[j]` puts customers on the junction itself.
 """
-function area!(net, k, junctions; labels=Labels(), mains=zeros(Int, length(junctions)))
+function area!(net, k, junctions; labels=Labels(), mains=zeros(Int, length(junctions)),
+               main_m=MAIN_M, service_m=SERVICE_M)
     transformer!(net, "T$k", "a$k", labels)
     before = "a$k"
     for (j, services) in enumerate(junctions)
         here = "a$k.j$j"
-        line!(net, before, here, MAIN_M, labels; code="main")
+        line!(net, before, here, main_m, labels; code="main")
         loads!(net, here, mains[j], labels)
         for (s, n) in enumerate(services)
-            line!(net, here, "$here.s$s", SERVICE_M, labels)
+            line!(net, here, "$here.s$s", service_m, labels)
             loads!(net, "$here.s$s", n, labels)
         end
         before = here
@@ -301,9 +302,71 @@ const STAR_WORK_BOUND = 5
         @test x.result["n_paired_buses"] == 5 && isempty(x.findings)
     end
 
+    @testset "Looped services in a dense street" begin
+        # Two services of 5 m per junction and 8 m between junctions, so that the
+        # usual spacing is 10 m and a bus reaches the ends of the next junction (18 m).
+        # Ten junctions with the design's ordinary rates: of 20 connections, one is a
+        # block of flats and two are vacant, and one of ten pairs is looped. A
+        # looped pair has one end; one vacant end is next to it, one next to the flats.
+        block = [[1, 1], [2], [1, 0], [1, 1], [1, 1], [1, 1], [6, 1], [1, 0], [1, 1], [1, 1]]
+        net = LPF.case()
+        for k in 1:5; LPF.area!(net, k, [block; block]; main_m=8.0, service_m=5.0); end
+        x = LPF.placement(net); r = x.result
+        @test (r["end_spacing_m"], r["search_radius_m"]) == (10.0, 30.0)
+        # 17 load buses per block: two hold several customers and reach an empty end.
+        @test (r["n_load_buses"], r["n_shared_buses"], r["n_two_customer_ends"]) == (170, 20, 10)
+        limit = LPF.critical(170, 6 // 100)
+        @test r["n_paired_buses"] + r["n_buses_taken_as_looped"] == 20 >= limit   # warned before
+        @test r["n_paired_buses"] == 10 < limit                                    # the flats alone
+        @test r["n_shared_buses_without_free_end"] == 0 && isempty(x.findings)
+        # Two customers at an end count when the empty end leaves the same junction ...
+        beside = LPF.placement(LPF.network(fill([2, 0, 1, 1], 40))).result
+        @test (beside["n_paired_buses"], beside["n_buses_taken_as_looped"]) == (40, 0)
+        # ... three count wherever it is, and so do two on the mains.
+        street(n; mains=0) = (net = LPF.case(); for k in 1:4
+            LPF.area!(net, k, repeat([[1, 1], n == 0 ? [1] : [n], [1, 0], [1, 1]], 5);
+                mains=repeat([0, mains, 0, 0], 5), main_m=8.0, service_m=5.0); end; LPF.placement(net).result)
+        @test [street(2)[k] for k in ("n_paired_buses", "n_buses_taken_as_looped")] == [0, 20]
+        @test [street(3)[k] for k in ("n_paired_buses", "n_buses_taken_as_looped")] == [20, 0]
+        @test [street(0; mains=2)[k] for k in ("n_paired_buses", "n_buses_taken_as_looped")] == [20, 0]
+    end
+
+    @testset "Production stored as a load" begin
+        # A customer in every junction has a second record, beside a vacant end.
+        function second(p; map=["1", "n"])
+            net = LPF.network(fill([1, 0, 1, 1], 40))
+            for b in collect(keys(net["bus"])); endswith(b, ".s1") && LPF.load!(net, b, "second", LPF.Labels(); map, p); end
+            LPF.placement(net)
+        end
+        x = second(-3000.0)
+        @test (x.result["n_customers"], x.result["n_shared_buses"]) == (120, 0) && isempty(x.findings)
+        # A second consumption, or production on other terminals, counts as a customer.
+        for y in (second(3000.0), second(-3000.0; map=["n", "2"]))
+            @test (y.result["n_customers"], y.result["n_paired_buses"]) == (160, 40) && LPF.codes(y) == [W_PLACEMENT]
+        end
+        # Production alone is one customer.
+        alone = LPF.network(fill([1, 1, 1, 1], 40))
+        foreach(l -> l["p_nom"] = [-1000.0], values(alone["load"]))
+        @test LPF.placement(alone).result["n_customers"] == 160
+    end
+
+    @testset "Lengths in kilometers" begin
+        net = LPF.network(LPF.piled(40, 40))
+        foreach(l -> l["length"] /= 1000, values(net["line"]))
+        x = LPF.placement(net)
+        @test (x.result["status"], x.result["reason"]) == ("indeterminate", "implausible_line_lengths")
+        # Per area 5 mains and 20 services in km, and 15 load points.
+        @test x.result["line_length_per_load_point_m"] ≈ (5 * 0.1 + 20 * 0.012) / 14
+        @test LPF.codes(x) == [W_UNASSESSED]
+        # Too few load points to be assessed: nothing to report.
+        small = LPF.network(LPF.piled(5, 0))
+        foreach(l -> l["length"] /= 1000, values(small["line"]))
+        @test LPF.placement(small).result["status"] == "inapplicable"
+    end
+
     @testset "Region" begin
         two = LPF.network(LPF.piled(40, 40))                              # two customers on a bus
-        for region in ("GB", "UK", "GB-NGED")
+        for region in ("GB", "UK", "GB-NGED", "gb", " uk ", "gb-nged")
             x = LPF.placement(two; region)
             @test (x.result["profile"], x.result["customers_per_connection"]) == ("looped_services", 2)
             @test x.result["n_shared_buses"] == 0 && isempty(x.findings)
@@ -317,6 +380,16 @@ const STAR_WORK_BOUND = 5
         @test f.detail["general_limits_assumed"] === false && f.detail["region"] == "AU"
         @test f.message != LPF.finding(LPF.placement(two), W_PLACEMENT).message
         @test_throws ArgumentError LPF.placement(two; region="Britain")
+        lower = load_config(); lower["provenance"]["load_placement"]["region"] = "gb"
+        @test analyze(two; config=lower).results[:service_areas]["load_placement"]["profile"] == "looped_services"
+        # A name instead of a code is refused when the file is read.
+        mktempdir() do dir
+            path = joinpath(dir, "config.toml")
+            write(path, "[provenance.load_placement]\nregion = \"Britain\"\n")
+            @test_throws ArgumentError load_config(path)
+            write(path, "[provenance.load_placement]\nregion = \"gb\"\n")
+            @test load_config(path)["provenance"]["load_placement"]["region"] == "gb"
+        end
     end
 
     @testset "Minimum evidence" begin
@@ -521,7 +594,9 @@ const STAR_WORK_BOUND = 5
         # Each line doubled by a parallel one.
         double = deepcopy(net)
         for (id, l) in net["line"]; double["line"]["$id b"] = deepcopy(l); end
-        @test counts(LPF.placement(double)) == counts(base)
+        twice = counts(LPF.placement(double)); once = counts(base)
+        @test pop!(twice, "line_length_per_load_point_m") == 2 * pop!(once, "line_length_per_load_point_m")
+        @test twice == once
     end
 
     @testset "Missing data" begin

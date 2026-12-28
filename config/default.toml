@@ -410,10 +410,12 @@ temperature_max_C = 90.0  # ... to the AC resistance at this one
 #
 # One verdict per network. A load bus counts when it holds more customers than
 # one connection normally serves and can be paired with an empty service end of
-# its own nearby. The reference shares were chosen in December 2026 after seeing
-# 190 low-voltage cases, ten of them with loads placed by address, all ten from
-# one utility and one conversion method. The rates of flats, vacant ends, street
-# lights and looped services in the simulations behind them were assumed.
+# its own nearby. Two customers at a service end count only with an empty end
+# that leaves the same point; otherwise they are taken as a looped service. The
+# reference shares were chosen in December 2026 after seeing 190 low-voltage
+# cases, ten of them with loads placed by address, all ten from one utility and
+# one conversion method. The rates of flats, vacant ends, street lights and
+# looped services in the simulations behind them were assumed.
 [provenance.load_placement]
 region = ""                         # two-letter code; "GB" and "UK" allow two customers per connection
 reference_share = 0.06              # of load buses: shared and paired with an empty end

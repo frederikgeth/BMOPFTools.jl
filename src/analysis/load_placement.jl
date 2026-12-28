@@ -57,10 +57,7 @@ function _placement_config(config)
                      "undetermined_load_share_max"))
     cfg["radius_min_m"] <= cfg["radius_max_m"] || throw(ArgumentError(
         "`provenance.load_placement.radius_min_m` must not exceed `radius_max_m`"))
-    region = cfg["region"]
-    isempty(region) || occursin(r"^[A-Z]{2}(-.+)?$", region) || throw(ArgumentError(
-        "`provenance.load_placement.region` must be a two-letter code such as \"AU\" or \"GB\", " *
-        "optionally with a suffix as in \"GB-NGED\", or empty; got $(repr(region))"))
+    cfg["region"] = _config_check_country(cfg["region"], "provenance.load_placement.region")
     cfg
 end
 
@@ -89,9 +86,16 @@ function _placement_power(load)
 end
 
 # Customers behind the load records `ids` of one node: one per record, except
-# that records on three different sets of terminals with the same powers on each
-# are three-phase customers stored phase by phase.
+# that (1) a record with negative power next to one with positive power on the
+# same terminals is the production of a customer already counted, and (2) records
+# on three different sets of terminals with the same powers on each are
+# three-phase customers stored phase by phase.
 function _placement_customers(loads, ids)
+    if length(ids) > 1
+        terminals(id) = sort!(string.(_terminal_list(get(loads[id], "terminal_map", nothing))))
+        consuming = Set(terminals(id) for id in ids if _placement_power(loads[id]) > 0)
+        ids = [id for id in ids if !(_placement_power(loads[id]) < 0 && terminals(id) in consuming)]
+    end
     n = length(ids)
     n >= 3 && n % 3 == 0 || return n
     by_terminals = Dict{Vector{String},Vector{Float64}}()
@@ -203,7 +207,7 @@ function _placement_areas(net, ix)
     open_ends = _open_switch_buses(net, ix.bus_index)
     areas = _PlacementArea[]
     left_out = Dict(why => (loads=0, buses=0) for why in ("no_nominal_voltage", "line_without_length"))
-    n_higher = 0
+    n_higher = 0; line_length = 0.0; n_gaps = 0        # gaps between the load points of an area
     for a in eachindex(ix.area_nodes)
         buses = [i for k in ix.area_nodes[a] for i in ix.node_buses[k]]
         n_loads = sum(length(ix.load_ids[i]) for i in buses)
@@ -215,6 +219,8 @@ function _placement_areas(net, ix)
         end
         if area !== nothing
             push!(areas, area)
+            points = count(k -> any(i -> !isempty(ix.load_ids[i]), ix.node_buses[k]), ix.area_nodes[a])
+            points > 1 && (n_gaps += points - 1; line_length += sum(br -> br.length, lines[a]; init=0.0))
         elseif n_loads > 0
             why = volts === nothing ? "no_nominal_voltage" : "line_without_length"
             old = left_out[why]
@@ -223,7 +229,7 @@ function _placement_areas(net, ix)
         end
     end
     records_per_customer = _placement_records_per_customer!(areas)
-    (; areas, left_out, n_higher, records_per_customer, work)
+    (; areas, left_out, n_higher, records_per_customer, line_length, n_gaps, work)
 end
 
 # When at least half of the load buses hold the same number of records, that
@@ -367,9 +373,11 @@ function _largest_pairing(candidates, n_ends, work)
 end
 
 # Pair the nodes `from` of an area with free ends: (node, end, distance).
-function _placement_pairs(near, from, free, radius, work)
+# `allowed(node, end)` says which pairs may be formed.
+function _placement_pairs(near, from, free, radius, work; allowed=(_, _) -> true)
     isempty(from) && return Tuple{Int,Int,Float64}[], 0
     found, truncated = _free_ends_near(near, from, free, radius, work)
+    found = [filter(((e, _),) -> allowed(i, e), f) for (i, f) in zip(from, found)]
     end_of = _largest_pairing([first.(f) for f in found], length(free), work)
     pairs = [(from[s], e, f[findfirst(x -> x[1] == e, f)][2])
              for (s, (e, f)) in enumerate(zip(end_of, found)) if e != 0]
@@ -397,12 +405,19 @@ function _placement_evaluate(areas, cfg; undetermined_is_empty=false, work=Ref(0
         assessed = kind in ("customer", "every_bus") && any(e)
         row = (; area=a, kind, assessed, n_ends=count(e), n_customers=sum(a.customers),
             n_empty=count(i -> e[i] && a.customers[i] == 0, eachindex(e)),
-            n_load_buses=count(>(0), a.customers), shared)
-        assessed || return (; row..., pairs=none, mains_pairs=none, missed=0, mains_missed=0)
+            n_load_buses=count(>(0), a.customers), shared,
+            n_two_customer_ends=count(i -> e[i] && a.customers[i] == 2, eachindex(e)))
+        assessed || return (; row..., any_pairs=none, pairs=none, mains_pairs=none, missed=0, mains_missed=0)
         free = BitVector(e[i] && a.customers[i] == 0 for i in eachindex(e))
-        any(free) || return (; row..., pairs=none, mains_pairs=none, missed=0, mains_missed=0)
+        any(free) || return (; row..., any_pairs=none, pairs=none, mains_pairs=none, missed=0, mains_missed=0)
         near = [sort!([(len, j) for (j, (len, _)) in nb]) for nb in a.adj]
-        pairs, cut = _placement_pairs(near, shared, free, radius, work)
+        # A looped service serves two customers through one end, and the second has
+        # no end of its own. So two customers at an end count only with an empty end
+        # that leaves the same point; without one they are taken as looped.
+        leaves(i) = only(keys(a.adj[i]))
+        allowed(i, end_) = !(e[i] && a.customers[i] == 2) || leaves(i) == leaves(end_)
+        pairs, cut = _placement_pairs(near, shared, free, radius, work; allowed)
+        any_pairs, _ = _placement_pairs(near, shared, free, radius, work)
         # A search that stopped early may have missed ends: at most this many pairs.
         unseen(from, found, cut) = cut == 0 ? 0 : min(length(from), count(free)) - length(found)
         truncated += cut
@@ -413,12 +428,12 @@ function _placement_evaluate(areas, cfg; undetermined_is_empty=false, work=Ref(0
             mains = [i for i in eachindex(e) if a.customers[i] > normal ||
                      (a.customers[i] > 0 && length(a.adj[i]) > 1 && !a.busbar[i])]
             if length(mains) > length(shared)
-                mains_pairs, cut = _placement_pairs(near, mains, free, radius, work)
+                mains_pairs, cut = _placement_pairs(near, mains, free, radius, work; allowed)
                 truncated += cut
                 mains_missed = unseen(mains, mains_pairs, cut)
             end
         end
-        (; row..., pairs, mains_pairs, missed, mains_missed)
+        (; row..., any_pairs, pairs, mains_pairs, missed, mains_missed)
     end
     judged = filter(r -> r.assessed, rows)
     total(f) = sum(f, judged; init=0)
@@ -443,7 +458,7 @@ function _placement_evaluate(areas, cfg; undetermined_is_empty=false, work=Ref(0
         isempty(judged) ? "no_area_with_individual_customers" :
         n_load_buses < cfg["min_load_buses"] ? "too_few_load_buses" : nothing
     (; rows, judged, normal, looped, spacing, radius, truncated, tests, reason, n_load_buses, n_paired,
-       n_shared=total(r -> length(r.shared)),
+       n_shared=total(r -> length(r.shared)), n_any_paired=total(r -> length(r.any_pairs)),
        flagged=reason === nothing && any(t -> t["exceeded"], tests),
        may_flag=reason === nothing && any(t -> t["may_exceed"], tests))
 end
@@ -472,7 +487,12 @@ function _load_placement(net, ix, findings; config=_DEFAULT_CONFIG)
     status, reason = result.reason === nothing ? ("assessed", nothing) : ("inapplicable", result.reason)
     n_open = sum(a -> count(i -> a.undetermined[i] && length(a.adj[i]) == 1 && a.customers[i] == 0,
                             eachindex(a.customers)), prepared.areas; init=0)
-    if n_left_out > 0 && result.n_load_buses + buses_left_out >= cfg["min_load_buses"] &&
+    # Load points that are closer than this on average cannot be connections: the
+    # lengths are in another unit, and the graph would collapse.
+    line_per_gap = prepared.n_gaps == 0 ? nothing : prepared.line_length / prepared.n_gaps
+    if prepared.n_gaps >= cfg["min_load_buses"] && line_per_gap < _PLACEMENT_TIE_M
+        status, reason = "indeterminate", "implausible_line_lengths"
+    elseif n_left_out > 0 && result.n_load_buses + buses_left_out >= cfg["min_load_buses"] &&
             (result.reason !== nothing || share_left_out > cfg["undetermined_load_share_max"])
         status, reason = "indeterminate", "loads_left_out"
     elseif result.may_flag != result.flagged
@@ -487,6 +507,7 @@ function _load_placement(net, ix, findings; config=_DEFAULT_CONFIG)
         "exceeds_reference" => status == "assessed" ? result.flagged : nothing,
         "n_loads_left_out" => n_left_out, "share_of_loads_left_out" => share_left_out,
         "loads_left_out" => Dict{String,Any}(why => x.loads for (why, x) in left_out),
+        "line_length_per_load_point_m" => line_per_gap,
         "n_ends_with_undetermined_shunt" => n_open))
     status == "indeterminate" && _report_placement_unassessed!(findings, out)
     status == "assessed" && _report_placement!(findings, out, result, ix, cfg)
@@ -517,7 +538,9 @@ function _placement_record(ix, prepared, r, cfg)
         "n_areas_assessed" => length(r.judged),
         "n_load_buses" => r.n_load_buses, "n_shared_buses" => r.n_shared,
         "share_shared_buses" => r.n_load_buses == 0 ? nothing : r.n_shared / r.n_load_buses,
-        "n_paired_buses" => r.n_paired, "n_shared_buses_without_free_end" => r.n_shared - r.n_paired,
+        "n_paired_buses" => r.n_paired, "n_shared_buses_without_free_end" => r.n_shared - r.n_any_paired,
+        "n_two_customer_ends" => sum(row -> row.n_two_customer_ends, r.judged; init=0),
+        "n_buses_taken_as_looped" => r.n_any_paired - r.n_paired,
         "n_customers" => sum(row -> row.n_customers, r.judged; init=0),
         "n_service_ends" => sum(row -> row.n_ends, r.judged; init=0),
         "n_empty_service_ends" => sum(row -> row.n_empty, r.judged; init=0),
@@ -576,16 +599,17 @@ function _report_placement!(findings, out, r, ix, cfg)
             "end without a load of its own within $(round(r.radius; digits=1)) m along the network. That is " *
             "above the limit of $(_percent(t["reference_share"])) at the $(_percent(cfg["significance_level"])) " *
             "level of a binomial test. Loads may have been assigned to the wrong connection points, which " *
-            "shifts voltage drop and loading between services. Flats, looped services and vacant connections " *
-            "give the same pattern.$assumed$records Check how loads were assigned to buses, starting with " *
+            "shifts voltage drop and loading between services. Flats, looped services, vacant connections and " *
+            "customers with several load records, such as a controlled load or production, give the same " *
+            "pattern.$assumed$records Check how loads were assigned to buses, starting with " *
             "the areas in `detail[\"areas\"]`.",
             _placement_witnesses(ix, out, r, row -> length(paired(row)), pairs_of))
     end
 
-    unpaired = r.n_shared - r.n_paired
+    unpaired = r.n_shared - r.n_any_paired
     if unpaired > 0 && r.n_shared >= cfg["shared_share_min"] * n
         function shared_of(row)
-            paired = Set(first.(row.pairs))
+            paired = Set(first.(row.any_pairs))
             [Dict{String,Any}("bus" => _placement_bus(ix, row.area.buses[i]), "n_customers" => row.area.customers[i])
              for i in sort(row.shared; by = i -> (-row.area.customers[i], i)) if !(i in paired)]
         end
@@ -594,7 +618,7 @@ function _report_placement!(findings, out, r, ix, cfg)
             "$unpaired of them cannot be paired with a free service end of their own nearby. Either the customers share " *
             "one connection, or their service lines are not in the model, which then leaves out the voltage " *
             "drop on them.$assumed$records",
-            _placement_witnesses(ix, out, r, row -> row.assessed ? length(row.shared) - length(row.pairs) : 0, shared_of))
+            _placement_witnesses(ix, out, r, row -> row.assessed ? length(row.shared) - length(row.any_pairs) : 0, shared_of))
     end
 
     n_aggregate, n_customer = out["n_areas"]["aggregate"], out["n_areas"]["customer"]
@@ -616,7 +640,10 @@ end
 function _report_placement_unassessed!(findings, out)
     by = out["loads_left_out"]
     n_low = out["n_loads_left_out"]
-    message = out["reason"] == "search_limit_reached" ?
+    message = out["reason"] == "implausible_line_lengths" ?
+        "The low-voltage lines are only $(round(out["line_length_per_load_point_m"]; sigdigits=2)) m long per " *
+        "load point. `length` is in meters: check whether it was given in kilometers." :
+        out["reason"] == "search_limit_reached" ?
         "Around $(out["n_truncated_searches"]) bus(es) more than $_PLACEMENT_SEARCH_NODES points lie within " *
         "$(round(out["search_radius_m"]; digits=1)) m, and the search for a free service end stopped there. " *
         "Lower `provenance.load_placement.radius_max_m` for this network." :
