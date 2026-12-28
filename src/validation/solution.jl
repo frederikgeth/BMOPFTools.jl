@@ -61,7 +61,11 @@ function _bus_voltage_limits(net, earth=_earth_labels(net))
     E = @NamedTuple{bus::String, flavour::String, a::String, b::Union{String,Nothing},
                     label::String, lb::Any, ub::Any}
     out = E[]
-    at(v, k) = v isa AbstractVector ? get(v, k, nothing) : v
+    # An entry that means "no limit" reads as an absent one (`io/unlimited_ratings.jl`).
+    function at(v, k, field)
+        x = v isa AbstractVector ? get(v, k, nothing) : v
+        _is_unlimited_entry(field, x) ? nothing : x
+    end
     buses = get(net, "bus", Dict())
     phases_of(bus, nt) = [string(t) for t in get(bus, "terminal_names", String[])
                           if t != nt && !(t in earth)]
@@ -75,7 +79,7 @@ function _bus_voltage_limits(net, earth=_earth_labels(net))
             for (k, t) in enumerate(phases_of(bus, nt))
                 push!(out, (bus=string(bid), flavour=flavour, a=t,
                             b=flavour == "v" ? nothing : nt, label=t,
-                            lb=at(lo, k), ub=at(hi, k)))
+                            lb=at(lo, k, kmin), ub=at(hi, k, kmax)))
             end
         end
     end
@@ -88,7 +92,7 @@ function _bus_voltage_limits(net, earth=_earth_labels(net))
         for i in eachindex(ph), j in (i + 1):length(ph)
             idx += 1
             push!(out, (bus=string(bid), flavour="vpp", a=ph[i], b=ph[j],
-                        label="$(ph[i])-$(ph[j])", lb=at(lo, idx), ub=at(hi, idx)))
+                        label="$(ph[i])-$(ph[j])", lb=at(lo, idx, "vpp_min"), ub=at(hi, idx, "vpp_max")))
         end
     end
     out
@@ -913,7 +917,7 @@ function _solution_inputs(net::AbstractDict, result::AbstractDict)
     case, unassessed, incomplete_case = _readable_case(net)
     readable, malformed = _readable_result(result)
     append!(unassessed, ("result_consistency", "malformed_result_value", path) for path in malformed)
-    return (; net=_s_max_null_to_inf(_with_materialized_roles(case)), result=readable, unassessed, incomplete_case)
+    return (; net=_null_to_no_limit(_with_materialized_roles(case)), result=readable, unassessed, incomplete_case)
 end
 
 function _solution_check(inputs, findings::Vector{Finding};

@@ -37,12 +37,20 @@ function _init_kcl(bus_terminals, _grounded=nothing)
     kcl_r, kcl_i
 end
 
+# Entry `k` of a voltage limit array, or `nothing` where there is none or it means "no
+# limit" (`-Inf` in a lower array, `Inf` in an upper one).
+function _voltage_limit(bus, field, k)
+    v = get(bus, field, nothing)
+    v === nothing || BMOPFTools._is_unlimited_entry(field, v[k]) ? nothing : Float64(v[k])
+end
+
 """
     _add_voltage_bounds!(model, net, bus_terminals, grounded, vars)
 
 Add |v|² ∈ [v_min², v_max²] at every ungrounded phase terminal that has bounds.
 Grounded terminals (fixed at 0) and source-fixed terminals are skipped, as are
 neutral terminals (their voltage is determined by physics, not operational limits).
+An entry that means "no limit" has no row (`_voltage_limit`).
 """
 function _add_voltage_bounds!(model, net, bus_terminals, grounded, vars;
                               constraint_context=nothing)
@@ -72,14 +80,14 @@ function _add_voltage_bounds!(model, net, bus_terminals, grounded, vars;
         for (k, t) in enumerate(phase_terms)
             (bid, t) in grounded && continue   # vr=vi=0 already fixed
             (bid, t) in fixed   && continue   # source-fixed, skip
+            lb = _voltage_limit(bus, "v_min", k); ub = _voltage_limit(bus, "v_max", k)
+            lb === nothing && ub === nothing && continue
             vr_t = vr[(bid, t)]; vi_t = vi[(bid, t)]
             v2 = @expression(model, vr_t^2 + vi_t^2)
-            lb = v_min isa AbstractVector ? get(v_min, k, nothing) : v_min
-            ub = v_max isa AbstractVector ? get(v_max, k, nothing) : v_max
             lb !== nothing && register(:bus_voltage_lower, (bid, k),
-                @constraint(model, v2 >= Float64(lb)^2))
-            ub !== nothing && isfinite(ub) && register(:bus_voltage_upper, (bid, k),
-                @constraint(model, v2 <= Float64(ub)^2))
+                @constraint(model, v2 >= lb^2))
+            ub !== nothing && register(:bus_voltage_upper, (bid, k),
+                @constraint(model, v2 <= ub^2))
         end
     end
 end
@@ -94,6 +102,7 @@ Enforce operational bus-level voltage limits (shared by OPF and feasibility OPF)
   ungrounded, non-source phase terminal when a neutral exists.
 - Phase-to-phase voltage magnitude bounds (`vpp_min`, `vpp_max`): applied to all
   unordered pairs of ungrounded phase terminals.
+  An entry of either that means "no limit" has no row (`_voltage_limit`).
 - Intra-bus angle-difference bounds (`va_diff_min`, `va_diff_max`, radians): bilinear
   constraints enforcing the angle between every pair of phase terminals.
 """
@@ -140,6 +149,8 @@ function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
             neutral_grounded = (bid, neutral) in grounded
             for (k, t) in enumerate(phase_all)
                 applicable(t) || continue
+                lb = _voltage_limit(bus, "vpn_min", k); ub = _voltage_limit(bus, "vpn_max", k)
+                lb === nothing && ub === nothing && continue
                 vr_t = vr[(bid, t)]; vi_t = vi[(bid, t)]
                 if neutral_grounded
                     v2 = @expression(model, vr_t^2 + vi_t^2)
@@ -148,10 +159,10 @@ function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
                     dvi = @expression(model, vi_t - vi[(bid, neutral)])
                     v2  = @expression(model, dvr^2 + dvi^2)
                 end
-                vpn_min !== nothing && register(:bus_vpn_lower, (bid, k),
-                    @constraint(model, v2 >= Float64(vpn_min[k])^2))
-                vpn_max !== nothing && isfinite(vpn_max[k]) && register(:bus_vpn_upper, (bid, k),
-                    @constraint(model, v2 <= Float64(vpn_max[k])^2))
+                lb !== nothing && register(:bus_vpn_lower, (bid, k),
+                    @constraint(model, v2 >= lb^2))
+                ub !== nothing && register(:bus_vpn_upper, (bid, k),
+                    @constraint(model, v2 <= ub^2))
             end
         end
 
@@ -171,13 +182,15 @@ function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
                     pair_idx += 1
                     tk = phase_all[ki]; tj = phase_all[kj]
                     (applicable(tk) && applicable(tj)) || continue
+                    lb = _voltage_limit(bus, "vpp_min", pair_idx); ub = _voltage_limit(bus, "vpp_max", pair_idx)
+                    lb === nothing && ub === nothing && continue
                     dvr = @expression(model, vr[(bid,tk)] - vr[(bid,tj)])
                     dvi = @expression(model, vi[(bid,tk)] - vi[(bid,tj)])
                     v2  = @expression(model, dvr^2 + dvi^2)
-                    vpp_min !== nothing && register(:bus_vpp_lower, (bid, pair_idx),
-                        @constraint(model, v2 >= Float64(vpp_min[pair_idx])^2))
-                    vpp_max !== nothing && isfinite(vpp_max[pair_idx]) && register(:bus_vpp_upper, (bid, pair_idx),
-                        @constraint(model, v2 <= Float64(vpp_max[pair_idx])^2))
+                    lb !== nothing && register(:bus_vpp_lower, (bid, pair_idx),
+                        @constraint(model, v2 >= lb^2))
+                    ub !== nothing && register(:bus_vpp_upper, (bid, pair_idx),
+                        @constraint(model, v2 <= ub^2))
                 end
             end
         end

@@ -238,7 +238,7 @@ symmetry follows; repeated values alone do not establish degeneracy.
 
 | Code | Sev | Trigger & rationale |
 |---|---|---|
-| `E.DOM.VMIN_NEGATIVE` | E | A negative per-phase entry in `v_min` — magnitudes are nonnegative by definition. (`v_min` is a per-phase array, phase-to-ground.) |
+| `E.DOM.VMIN_NEGATIVE` | E | A negative per-phase entry in `v_min` — magnitudes are nonnegative by definition. An entry of `-Inf` (`null` in a file) means "no limit" and is not reported. (`v_min` is a per-phase array, phase-to-ground.) |
 | `E.DOM.VMAX_NONPOSITIVE` | E | A per-phase `v_max` entry ≤ 0 — forces zero voltage; almost certainly a unit/typo error. |
 | `E.DOM.VNMAX_NEGATIVE` | E | Negative `vn_max` (the optional, maximum-only neutral-to-ground cap). |
 | `E.DOM.NEGATIVE_VALUE` | E | Negative `line.length`. A length has no meaning below zero, and the OPF build refuses it. A negative series resistance or reactance is a warning instead (`W.PROV.NONPASSIVE`, `W.PROV.X_NONINDUCTIVE`). |
@@ -442,6 +442,7 @@ networks.
 | `I.PROV.OVERLAPPING_VOLTAGE_BOUNDS` | I | A bus has several voltage-bound *types* active at once (e.g. both `v` and `vpn`) — overlapping envelopes; confirm they are meant to co-apply. |
 | `W.PROV.REDUNDANT_VOLTAGE_BOUNDS` | W | A bus declares both phase-to-ground (`v_min`/`v_max`) and phase-to-neutral (`vpn_*`) bounds that encode the same limit — redundant duplication. |
 | `W.PROV.INAPPLICABLE_VOLTAGE_BOUNDS` | W | A bus carries voltage bounds that cannot be enforced for its terminal structure and will be ignored by the OPF (e.g. a phase-to-neutral bound on a bus with no neutral). |
+| `W.PROV.VOLTAGE_BOUND_UNDETERMINED` | W | [`augment_case`](@ref) wrote no `v`, `vpn`, `vpp` or `vuf_max` bound on one or more buses, or none that limits every conductor, because the case does not determine the nominal voltage the bound would be a fraction of: a terminal nothing feeds, a service held at earth by one of its phases, a service nothing refers to earth, a third conductor on a split-phase service that is not a verified high leg, a neutral tied to no supply, two phases whose angle nothing shows, three phases not shown to be listed in positive sequence (`vuf_max`), or a bus behind a winding whose far voltage is undecided. A bound from an assumed nominal voltage could make a solvable case infeasible. `by_bus` gives the reason per bus, bound kind and conductor or pair ([reasons](augmentation_reference.md#Nominal-voltage-of-each-conductor)). Supply the bounds yourself, or `v_declared` or `va_nom` where they settle the voltage. |
 | `W.PROV.I_MAX_INCOMPLETE` | W | One or more lines have fewer `i_max` entries than conductors — the thermal limit is only partially specified; the unspecified conductors are left unconstrained. |
 | `W.PROV.I_MAX_INCOMPLETE_SWITCH` | W | Same as above for switches. |
 | `W.PROV.I_MAX_INCOMPLETE_XFMR` | W | Same for transformers (`i_max_from`/`i_max_to` shorter than the winding conductor count). |

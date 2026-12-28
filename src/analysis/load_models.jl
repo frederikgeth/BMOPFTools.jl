@@ -63,7 +63,7 @@ end
 # coverage count (`_has_voltage_magnitude_bound`), this excludes `vpos_min`: a
 # positive-sequence bound does not hold up an individual load terminal voltage.
 _bus_has_lower_voltage_bound(bus) =
-    haskey(bus, "v_min") || haskey(bus, "vpn_min") || haskey(bus, "vpp_min")
+    any(field -> _limits_something(bus, field), ("v_min", "vpn_min", "vpp_min"))
 
 """
     load_model_analysis(net, findings) -> Dict{String,Any}

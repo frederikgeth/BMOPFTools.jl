@@ -446,24 +446,123 @@ that is neither the neutral nor earth by the case's terminal conventions.
 | Bus | `v_min`/`v_max` | `vpn_*` | `vpp_*` | `vuf_max` | `va_nom`, `va_diff_*` (opt-in) |
 |---|---|---|---|---|---|
 | Source bus | yes | — | — | — | — |
-| Four-wire, three phases plus neutral | yes | yes | yes | yes | yes |
-| Four-wire, two phases plus neutral | yes | yes | if the pair nominal is known | — | split-phase only |
+| Three phases plus neutral | yes | yes | yes | yes | yes |
+| Two phases plus neutral | yes | yes | yes | — | split-phase only |
 | Single phase plus neutral | yes | yes | — | — | — |
-| Three-wire, three phases | yes | — | yes | yes | yes |
-| Three-wire, two phases | yes | — | if the pair nominal is known | — | split-phase only |
+| High-leg delta service | yes | yes | yes | yes | — |
+| Corner-grounded delta | — | — | yes | yes | — |
+| Three-wire, nothing refers it to earth | — | — | yes | yes | yes |
+| Three-wire, supply refers it to earth | yes | — | yes | yes | yes |
 | Not connected to a voltage source | — | — | — | — | by phase count, as above |
 
+Every "yes" is subject to the nominal voltage being determined, as described next.
 The voltage source pins the terminal voltages of a source bus, so
 power-quality bounds there would constrain nothing. Customers experience the
 phase-to-neutral voltage, so `vpn` needs a neutral; phase-to-ground limits on
 a three-wire bus remain a separate study policy. A bus that no voltage source
 reaches is skipped without a manifest entry.
 
-Pair nominal voltages use `va_nom` when supplied. A center-tapped split-phase
-zone uses twice the per-leg nominal (120 V → 240 V); a full three-phase bus uses
-√3. A two-phase bus that is neither declared nor recognized as split-phase
-gets no `vpp` bounds, and the manifest records why, until its nominal angles
-are supplied.
+#### Nominal voltage of each conductor
+
+Each entry of a bound array is a fraction of the nominal voltage of its own
+conductor or pair, which follows from how the windings that supply the bus are
+connected. With $L$ the declared supply voltage, per conductor:
+
+| Conductor or pair | Nominal voltage |
+|---|---|
+| Phase to neutral or earth, on a service that a source or winding refers to a return | $L$ |
+| High leg of a verified high-leg delta bank, to neutral or earth | $\sqrt{3}\,L$ |
+| Two phases with angles declared in `va_nom` | from those angles |
+| Two phases with a supply winding across them (delta, open delta, two-wire) | the winding's `v_nom` |
+| Two legs of a split-phase service; a leg and the high leg | $2L$ |
+| Two phases that the supply shows to be 120° apart | $\sqrt{3}\,L$ |
+
+A 120/240 V high-leg service therefore gets 108–132 V on its two legs, 187–229 V
+on the high leg, and 216–264 V between every two phases. A winding rating
+within 5 % of $\sqrt{3}\,L$ or $2L$ is taken as that multiple, so that it follows
+a declared voltage.
+
+A bound has no nominal limit where the case does not determine the nominal voltage. The
+manifest has an entry for the bus, and the Finding
+[`W.PROV.VOLTAGE_BOUND_UNDETERMINED`](findings.md) in its `edit_findings` gives
+the reason:
+
+| Reason | Meaning |
+|---|---|
+| `earthed_phase` | One phase of the service is held at earth (corner-grounded delta), so the others are not at $L$ to earth |
+| `floating_service` | No source or winding refers the service to earth, so the voltage to earth is free |
+| `split_phase` | A further conductor on a split-phase service that is not a verified high leg |
+| `no_supply` | No source or winding feeds the terminal |
+| `inferred_roles` | The winding that feeds the terminal also ends at one whose role the case neither declares nor shows; `terminal_conventions` settles it |
+| `conflicting_roles` | The connections of the conductor, or its labels and earthing, show both a phase and a neutral; `terminal_conventions` settles labels that disagree |
+| `neutral_is_phase` | The terminal that the case names as the neutral is a phase, such as an earthed delta corner called `n`, so there is no voltage to a neutral. For another terminal: a winding would feed it only if that terminal were a neutral |
+| `isolated_neutral` | The neutral of the bus reaches no source, winding or earth; it is the star point of loads or capacitors |
+| `undecided_level` | The bus is behind a winding whose far voltage the case does not settle, such as a control transformer across the legs of a split-phase service; `v_declared` settles it |
+| `pair_undetermined` | Nothing shows the angle between the two phases, for example behind an open-wye bank with one unit reversed or a Scott connection; `va_nom` settles it |
+| `pair_in_phase` | The case declares no voltage between the two phases |
+| `ratings_disagree` | Supply windings across the same two phases have ratings more than 5 % apart |
+| `unequal_pairs` | The voltages between the three phases are determined but differ, so there is no `vuf_max` |
+| `negative_sequence` | The supply shows that the bus lists its three phases in negative sequence. `vuf_max` takes them in that order as positive sequence, so a balanced service could not meet it; list the terminals in positive sequence |
+| `sequence_unknown` | The three voltages are equal, but nothing shows in which sequence the bus lists the phases, so there is no `vuf_max`; `va_nom` settles it |
+| `return_conductor` | The terminal is a second neutral or earth, so there is no `vuf_max` |
+
+For the nominal voltages, each conductor is a phase or a return (a neutral) by the
+first of these that applies. A conductor is the terminals that lines and closed
+switches join.
+
+1. **What it connects to.** The first three ends of a four-terminal winding, the ends of
+   a delta winding, load, generator or capacitor, the outer ends of a center-tapped winding, and a
+   source terminal with a voltage are phases. The fourth end of a winding, the center
+   tap, a transformer end that is earthed through a neutral impedance, the last
+   end of a source that states one voltage fewer than it has terminals, and the perfectly
+   grounded wire of a two-wire service that single-phase windings feed are returns.
+2. **Its label.** `terminal_conventions`, or without it a neutral name such as `n`, or
+   a, b, c or 1, 2, 3.
+3. **The single-phase windings that end at it.** Opposite a return it is a phase. The
+   common end of windings to three phases is a return. Where two windings meet, their
+   other sides show whether it is the neutral of a star or the corner of a delta, which
+   is a phase: wound the same way round, it is what the conductor that they share on
+   their other side is; head to tail, it is the opposite.
+4. **Its earthing.** A conductor that is perfectly grounded, held at zero volts by a
+   source, or earthed through a shunt that is not capacitive is a return. Both a neutral
+   and a delta corner can be earthed, so this applies only once step 3 cannot make the
+   conductor a corner. Two earthed conductors that share windings wound the same way
+   round are neutrals together.
+
+Steps 3 and 4 repeat until nothing changes.
+
+An earthed corner of a delta is therefore a phase at 0 V, whatever its label, and the
+neutral `4` of a case numbered 1 to 4 is a return where the case shows it. Where the
+evidence disagrees, or there is none, the conductor gets no bound, and the Finding
+gives `conflicting_roles` or `inferred_roles`. Where the circuit overrides a label,
+declared or not, the manifest has an entry with the rule `terminal_role_from_circuit`
+that says what shows the role. The fourth end of a generator, IBR,
+capacitor or shunt is not used as evidence of a return.
+
+If a conductor that is fed has an undetermined voltage, the whole array is left
+out. A terminal that nothing feeds, and a second neutral on the same bus, keep their
+place in the arrays, because the arrays are positional. Their entries mean
+["no limit"](spec/data-format.md#BMOPFTools-notes): `null` in a file, `-Inf` or `Inf`
+in memory. The OPF adds no row for them and the solution check compares nothing with
+them. The Finding lists the unfed terminals with the reason `no_supply`. A pair of two
+unfed terminals gets the first that applies of `conflicting_roles`, `inferred_roles`,
+`neutral_is_phase` and `no_supply`.
+
+`vuf_max` is written only where the three voltages between the phases are determined and
+equal, and the bus lists the phases in positive sequence. The sequence is traced from the
+angles of the voltage source through the windings that supply the bus, and taken from
+`va_nom` only where that shows nothing. The absence of `vuf_max` is reported under `vuf`. The pass does not reorder
+terminals.
+
+On a two-wire service the labels still decide which bounds there are. With a neutral name,
+as in `a`, `n`, the live conductor gets `v` and `vpn`; at 240 V the tighter one is `vpn`,
+216–264 V. With `1`, `2` or `a`, `b` the earthed wire is recognized as the return for the
+nominal voltage, but `vpn` needs a terminal that the case names as the neutral, so only `v`,
+204–276 V, is written. Declare the neutral in `terminal_conventions` to get both.
+
+These bounds are limits on voltage quality, so a case that solves can still become
+infeasible with them if its voltages are outside the limits, for example at the
+end of an overloaded feeder.
 
 #### Intra-bus angle-difference bounds (opt-in)
 
@@ -474,7 +573,7 @@ non-source buses whose nominal phasor arrangement is unambiguous:
 
 | Bus | `va_nom` (rad) | Meaning |
 |---|---|---|
-| three-phase (3 phase terminals) | `[0, −2π/3, 2π/3]` | positive-sequence |
+| three-phase (3 phase terminals, balanced about the return) | `[0, −2π/3, 2π/3]` | positive-sequence |
 | split-phase (`center_tap`-fed, 2 legs) | `[0, π]` | anti-phase legs |
 
 The OPF bounds the *centered* difference `θⱼ − θₖ − (va_nom[j] − va_nom[k])`, so

@@ -23,10 +23,11 @@ are used; when those are `nothing`, the bus's `v_nom` from voltage-level
 analysis is used as a last resort.
 
 The declared voltage is expressed **per conductor** (phase-to-ground ≈
-phase-to-neutral), the same basis as `v_nom`.  Phase-to-neutral bounds use it
-directly; phase-pair bounds use declared nominal angles, or the supported
-three-phase (√3) / center-tapped split-phase (2) arrangement. Ambiguous pairs
-are skipped with a manifest entry.  Set the fallbacks to the per-conductor declared voltage for
+phase-to-neutral), the same basis as `v_nom`.  Each bound entry uses the multiple
+of it that its own conductor or pair has in the supply connection: 1 to the
+neutral (√3 on a verified high leg), √3 or 2 between two phases, or the rating
+of a winding across them. Where the case does not determine it, no bound is
+written, and the manifest and `W.PROV.VOLTAGE_BOUND_UNDETERMINED` say why.  Set the fallbacks to the per-conductor declared voltage for
 the deployment region, e.g. `v_declared_lv = 230.0` for Europe/Australia
 (230 V L-N → 400 V L-L); for an 11 kV (L-L) MV system use
 `v_declared_mv = 11000 / √3 ≈ 6350.0`.
@@ -64,7 +65,7 @@ Base.@kwdef struct AugmentationRecipe
     vpn_mv_pu :: Tuple{Float64,Float64} = (0.94, 1.06)   # DSO planning MV ±6 %
 
     # ── Phase-to-phase bounds ─────────────────────────────────────────────────
-    # Pair nominals depend on the supported phasor arrangement (√3 or 2).
+    # Fractions of the nominal voltage between the two phases (`conductor_nominals.jl`).
     # For three-wire buses this is the only phase-voltage constraint available.
     # HV (three-wire only in practice): ±5 % transmission planning band, likewise
     # planning practice and not an EN 50160 value.

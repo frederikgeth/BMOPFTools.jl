@@ -243,8 +243,11 @@ _sn_bounds(net) = (out = first(augment_case(net));
                 @test only(_sn_result(net).records)["nominal_v"] ≈ nominal rtol=RTOL_IDENTITY
                 @test record["nominal_v"] ≈ nominal rtol=RTOL_IDENTITY
                 @test record["setpoint_v"] ≈ setpoint rtol=RTOL_IDENTITY
-                phase(bounds) = first(filter(!iszero, bounds["l"]["vpn_max"]))
-                @test phase(_sn_bounds(again)) ≈ phase(_sn_bounds(net)) rtol=RTOL_IDENTITY
+                # Without a transformer nothing holds the neutral of the imported case, so
+                # it has no limit to the neutral (`isolated_neutral`).
+                for field in (haskey(net, "line") ? ("v_max",) : ("v_max", "vpn_max"))
+                    @test first(_sn_bounds(again)["l"][field]) ≈ first(_sn_bounds(net)["l"][field]) rtol=RTOL_IDENTITY
+                end
             end
         end
     end

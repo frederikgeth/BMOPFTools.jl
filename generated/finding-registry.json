@@ -705,7 +705,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "A negative per-phase entry in `v_min` — magnitudes are nonnegative by definition. (`v_min` is a per-phase array, phase-to-ground.)",
+      "meaning": "A negative per-phase entry in `v_min` — magnitudes are nonnegative by definition. An entry of `-Inf` (`null` in a file) means \"no limit\" and is not reported. (`v_min` is a per-phase array, phase-to-ground.)",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1960,6 +1960,16 @@
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
       "meaning": "A bus carries voltage bounds that cannot be enforced for its terminal structure and will be ignored by the OPF (e.g. a phase-to-neutral bound on a bus with no neutral).",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.PROV.VOLTAGE_BOUND_UNDETERMINED",
+      "severity": "WARNING",
+      "namespace": "PROV",
+      "catalogue_section": "PROV",
+      "section_title": "provenance & conventions",
+      "meaning": "[`augment_case`](@ref) wrote no `v`, `vpn`, `vpp` or `vuf_max` bound on one or more buses, or none that limits every conductor, because the case does not determine the nominal voltage the bound would be a fraction of: a terminal nothing feeds, a service held at earth by one of its phases, a service nothing refers to earth, a third conductor on a split-phase service that is not a verified high leg, a neutral tied to no supply, two phases whose angle nothing shows, three phases not shown to be listed in positive sequence (`vuf_max`), or a bus behind a winding whose far voltage is undecided. A bound from an assumed nominal voltage could make a solvable case infeasible. `by_bus` gives the reason per bus, bound kind and conductor or pair ([reasons](augmentation_reference.md#Nominal-voltage-of-each-conductor)). Supply the bounds yourself, or `v_declared` or `va_nom` where they settle the voltage.",
       "contract_id": null,
       "knowledge_ids": []
     },

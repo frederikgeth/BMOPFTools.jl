@@ -27,6 +27,7 @@ function domain_rules_check(net::Dict{String,Any},
                              thresholds::Dict=_domain_thresholds())::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
     _analysis_memo_active() || return _with_analysis_memo(() -> domain_rules_check(net, findings; thresholds=thresholds))
+    net = _null_to_no_limit(net)
     result = Dict{String,Any}()
     n_checks = Ref(0)
 
@@ -92,7 +93,7 @@ function _check_bus_voltage_bounds(net, findings, n_checks)
         (vmin === nothing && vmax === nothing && vnmax === nothing) && continue
         n_checks[] += 1
 
-        if any(<(0), _as_vec(vmin))
+        if any(x -> x < 0 && x != -Inf, _as_vec(vmin))     # -Inf: no limit on the entry
             push!(findings, Finding(ERROR, "E.DOM.VMIN_NEGATIVE", :domain_rules, :bus, id,
                 "Bus '$id': v_min = $(vmin) V has a negative per-phase entry.",
                 Dict{String,Any}("v_min" => vmin)))
@@ -564,7 +565,9 @@ function _droop_limit_band(net, inv, reference)
     bus = net["bus"][inv["bus"]]
     vmin, vmax = get(bus, "v_min", nothing), get(bus, "v_max", nothing)
     vmin isa AbstractVector && !isempty(vmin) && vmax isa AbstractVector && !isempty(vmax) || return nothing
-    (minimum(Float64.(vmin)), maximum(Float64.(vmax)))
+    lo, hi = minimum(Float64.(vmin)), maximum(Float64.(vmax))
+    # An entry without an upper limit leaves the band open; without a lower one it starts at 0.
+    isfinite(hi) ? (max(lo, 0.0), hi) : nothing
 end
 
 # Warn where reactive power priority cannot keep a coil on its Volt-var curve
@@ -767,6 +770,8 @@ function _check_source_voltage_margin(net, findings, thresh, n_checks)
             for (k, t) in enumerate(_bound_vector_terminals(bus, roles))
                 (t == neutral || t in roles.neutral) && continue
                 haskey(vmin, t) && haskey(vmax, t) || continue
+                # An entry without a limit gives no band.
+                isfinite(vmin[t]) && isfinite(vmax[t]) || continue
                 vmax[t] > vmin[t] && (bands[t] = (phase=k, lo=vmin[t], hi=vmax[t]))
             end
             bands, String.(_terminal_list(get(bus, "perfectly_grounded_terminals", nothing)))

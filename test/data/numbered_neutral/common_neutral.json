@@ -1,0 +1,160 @@
+{
+  "bus": {
+    "s": {
+      "terminal_names": [
+        "1",
+        "2",
+        "3",
+        "4"
+      ],
+      "perfectly_grounded_terminals": [
+        "4"
+      ]
+    },
+    "l": {
+      "terminal_names": [
+        "1",
+        "4"
+      ]
+    },
+    "p": {
+      "terminal_names": [
+        "1",
+        "2",
+        "3",
+        "4"
+      ]
+    }
+  },
+  "voltage_source": {
+    "grid": {
+      "bus": "s",
+      "terminal_map": [
+        "1",
+        "2",
+        "3"
+      ],
+      "v_magnitude": [
+        7200.0,
+        7200.0,
+        7200.0
+      ],
+      "v_angle": [
+        0.0,
+        -2.0943951023931953,
+        2.0943951023931953
+      ]
+    }
+  },
+  "transformer": {
+    "single_phase": {
+      "t1": {
+        "bus_from": "p",
+        "bus_to": "l",
+        "terminal_map_from": [
+          "1",
+          "4"
+        ],
+        "terminal_map_to": [
+          "1",
+          "4"
+        ],
+        "v_nom_from": 7200.0,
+        "v_nom_to": 240.0,
+        "s_rating": 25000.0,
+        "r_series_from": 10.0,
+        "x_series_from": 40.0,
+        "r_series_to": 0.0,
+        "x_series_to": 0.0
+      }
+    }
+  },
+  "load": {
+    "d1": {
+      "bus": "l",
+      "configuration": "SINGLE_PHASE",
+      "terminal_map": [
+        "1",
+        "4"
+      ],
+      "p_nom": [
+        3000.0
+      ],
+      "q_nom": [
+        500.0
+      ]
+    }
+  },
+  "linecode": {
+    "mv": {
+      "R_series_1_1": 0.001,
+      "R_series_1_2": 0.0,
+      "R_series_1_3": 0.0,
+      "R_series_1_4": 0.0,
+      "R_series_2_1": 0.0,
+      "R_series_2_2": 0.001,
+      "R_series_2_3": 0.0,
+      "R_series_2_4": 0.0,
+      "R_series_3_1": 0.0,
+      "R_series_3_2": 0.0,
+      "R_series_3_3": 0.001,
+      "R_series_3_4": 0.0,
+      "R_series_4_1": 0.0,
+      "R_series_4_2": 0.0,
+      "R_series_4_3": 0.0,
+      "R_series_4_4": 0.001,
+      "X_series_1_1": 0.001,
+      "X_series_1_2": 0.0,
+      "X_series_1_3": 0.0,
+      "X_series_1_4": 0.0,
+      "X_series_2_1": 0.0,
+      "X_series_2_2": 0.001,
+      "X_series_2_3": 0.0,
+      "X_series_2_4": 0.0,
+      "X_series_3_1": 0.0,
+      "X_series_3_2": 0.0,
+      "X_series_3_3": 0.001,
+      "X_series_3_4": 0.0,
+      "X_series_4_1": 0.0,
+      "X_series_4_2": 0.0,
+      "X_series_4_3": 0.0,
+      "X_series_4_4": 0.001
+    },
+    "bond": {
+      "R_series_1_1": 0.001,
+      "X_series_1_1": 0.001
+    }
+  },
+  "line": {
+    "mv": {
+      "bus_from": "s",
+      "bus_to": "p",
+      "terminal_map_from": [
+        "1",
+        "2",
+        "3",
+        "4"
+      ],
+      "terminal_map_to": [
+        "1",
+        "2",
+        "3",
+        "4"
+      ],
+      "linecode": "mv",
+      "length": 100.0
+    },
+    "bond": {
+      "bus_from": "p",
+      "bus_to": "l",
+      "terminal_map_from": [
+        "4"
+      ],
+      "terminal_map_to": [
+        "4"
+      ],
+      "linecode": "bond",
+      "length": 1.0
+    }
+  }
+}

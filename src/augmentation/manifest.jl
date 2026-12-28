@@ -77,8 +77,8 @@ function _entry_to_dict(e::TransformEntry)::Dict{String,Any}
         "component_type" => string(e.component_type),
         "component_id"   => e.component_id,
         "field"          => e.field,
-        "old_value"      => e.old_value,
-        "new_value"      => e.new_value,
+        "old_value"      => _json_safe(e.old_value),    # an infinity ("no limit") is null
+        "new_value"      => _json_safe(e.new_value),
         "rule"           => e.rule,
         "confidence"     => string(e.confidence),
         "note"           => e.note,

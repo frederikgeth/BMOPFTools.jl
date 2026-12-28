@@ -352,6 +352,10 @@ Records without a change are shared.
 function _readable_case(net::AbstractDict)
     out = _string_keys(net)
     unassessed = _UnassessedRow[]
+    # Refused everywhere else, so not read as "no limit" here; the null is dropped below.
+    for (id, field) in sort!(_null_limit_arrays(net))
+        push!(unassessed, ("declared_bounds_and_ratings", "unusable_limit", "bus '$id' $field"))
+    end
     incomplete = false
     function unreadable(collection, where)
         push!(unassessed, ("declared_bounds_and_ratings", "unreadable_case_record", where))
@@ -421,12 +425,12 @@ _without_absent(record) = filter(kv -> !_is_absent(last(kv)) || first(kv) == "s_
 
 # The entries of a limit that cannot be used, as `"[k]"` or `""` for a whole
 # field, and the field without them. A null field declares no limit, except
-# `s_max`, whose null is refused (`io/unlimited_ratings.jl`); a null entry of
-# `s_max` means "unlimited".
+# `s_max`, whose null is refused; a null entry of `s_max` or of a voltage limit
+# array means "no limit" (`io/unlimited_ratings.jl`).
 function _usable_limits(value, field, none)
     _is_absent(value) && return field == "s_max" && value !== nothing ? ([""], none) : (String[], value)
     value isa AbstractVector || return _usable_limit(value, none) ? (String[], value) : ([""], none)
-    ok(x) = _usable_limit(x, none) || (field == "s_max" && x === nothing)
+    ok(x) = _usable_limit(x, none) || (haskey(_NO_LIMIT_VALUE, field) && x === nothing)
     bad = ["[$k]" for (k, x) in enumerate(value) if !ok(x)]
     return bad, isempty(bad) ? value : Any[_usable_limit(x, none) ? x : none for x in value]
 end

@@ -97,16 +97,16 @@
                     "v_min": {
                         "type": "array",
                         "items": {
-                            "$ref": "#/$defs/nonnegative_number"
+                            "$ref": "#/$defs/voltage_limit_entry"
                         },
-                        "description": "Minimum per-terminal voltage magnitude(s) at bus, phase-to-ground, one entry per bus terminal [V]"
+                        "description": "Minimum per-terminal voltage magnitude(s) at bus, phase-to-ground, one entry per bus terminal [V]; null: no limit on this entry"
                     },
                     "v_max": {
                         "type": "array",
                         "items": {
-                            "$ref": "#/$defs/nonnegative_number"
+                            "$ref": "#/$defs/voltage_limit_entry"
                         },
-                        "description": "Maximum per-terminal voltage magnitude(s) at bus, phase-to-ground, one entry per bus terminal [V]"
+                        "description": "Maximum per-terminal voltage magnitude(s) at bus, phase-to-ground, one entry per bus terminal [V]; null: no limit on this entry"
                     },
                     "vn_max": {
                         "$ref": "#/$defs/nonnegative_number",
@@ -115,30 +115,30 @@
                     "vpn_min": {
                         "type": "array",
                         "items": {
-                            "$ref": "#/$defs/nonnegative_number"
+                            "$ref": "#/$defs/voltage_limit_entry"
                         },
-                        "description": "Minimum phase-neutral voltage(s) [V]"
+                        "description": "Minimum phase-neutral voltage(s) [V]; null: no limit on this entry"
                     },
                     "vpn_max": {
                         "type": "array",
                         "items": {
-                            "$ref": "#/$defs/nonnegative_number"
+                            "$ref": "#/$defs/voltage_limit_entry"
                         },
-                        "description": "Maximum phase-neutral voltage(s) [V]"
+                        "description": "Maximum phase-neutral voltage(s) [V]; null: no limit on this entry"
                     },
                     "vpp_min": {
                         "type": "array",
                         "items": {
-                            "$ref": "#/$defs/nonnegative_number"
+                            "$ref": "#/$defs/voltage_limit_entry"
                         },
-                        "description": "Minimum phase-phase voltage magnitude [V]"
+                        "description": "Minimum phase-phase voltage magnitude [V]; null: no limit on this entry"
                     },
                     "vpp_max": {
                         "type": "array",
                         "items": {
-                            "$ref": "#/$defs/nonnegative_number"
+                            "$ref": "#/$defs/voltage_limit_entry"
                         },
-                        "description": "Maximum phase-phase voltage magnitude [V]"
+                        "description": "Maximum phase-phase voltage magnitude [V]; null: no limit on this entry"
                     },
                     "v_declared": {
                         "type": "number",
@@ -1398,6 +1398,11 @@
             "type": ["number", "null"],
             "minimum": 0,
             "description": "Apparent-power limit [VA] of one coil or conductor. null: no limit on this coil or conductor (JSON has no infinity)"
+        },
+        "voltage_limit_entry":{
+            "type": ["number", "null"],
+            "minimum": 0,
+            "description": "Voltage magnitude limit [V] of one conductor or pair of conductors. null: no limit on this conductor or pair (JSON has no infinity)"
         },
         "transformer_winding":{
             "type": "object",

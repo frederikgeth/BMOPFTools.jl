@@ -11,6 +11,7 @@ function diversity_analysis(net::Dict{String,Any},
                              config::AbstractDict=_DEFAULT_CONFIG)::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
     _analysis_memo_active() || return _with_analysis_memo(() -> diversity_analysis(net, findings; config=config))
+    net = _null_to_no_limit(net)
     result = Dict{String,Any}()
     cfg = _config_check_numbers(_config_section(config, "diversity"), "diversity";
         counts=("min_components",),
@@ -389,7 +390,7 @@ function _bus_diversity(net::Dict{String,Any},
     # v_min/v_max are per-phase arrays; flatten every phase entry across buses to
     # assess spatial (and per-phase) uniformity of the voltage bounds.
     _flat(x) = x === nothing ? Float64[] :
-               (x isa AbstractVector ? Float64.(x) : [Float64(x)])
+               filter(isfinite, x isa AbstractVector ? Float64.(x) : [Float64(x)])   # an infinity is no limit
     v_min_vals = Float64[]
     v_max_vals = Float64[]
     for (_, b) in buses

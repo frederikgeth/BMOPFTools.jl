@@ -85,11 +85,12 @@ window adds the half-plane guard $c\ge 0$ to exclude the antipodal solution.
 | `v_min` zero | Accepted; the row never binds | – | `finding_coverage_domain_tests.jl` |
 | `v_min` or `v_max` negative | The OPF build refuses the bus | `E.DOM.VMIN_NEGATIVE`, `E.DOM.VMAX_NONPOSITIVE` | `finding_coverage_domain_tests.jl` |
 | `v_max` zero | The terminal is pinned to 0 V | `E.DOM.VMAX_NONPOSITIVE` | `finding_coverage_domain_tests.jl` |
+| Entry of `v_min`, `v_max`, `vpn_min`, `vpn_max`, `vpp_min` or `vpp_max` that is `null` in a file (`-Inf` in a minimum, `Inf` in a maximum in memory) | No limit on that conductor or pair: no row in the OPF, and nothing to compare in the solution check | – | `voltage_bound_feasibility_tests.jl`, `voltage_bound_nominals_tests.jl` |
 | `v_min` above `v_max` | Both rows are stamped, so the OPF is infeasible | `E.PRE.VBOUND_CONFLICT` | `runtests.jl` |
 | `v_min`/`v_max` of the wrong length, or a scalar | The OPF build refuses the bus | `W.INT.DIM_MISMATCH` | `device_indexing_tests.jl` |
 | Bound on a perfectly grounded phase | That entry is skipped; the other entries keep their positions | – | `opf_tests.jl` |
 | `perfectly_grounded_terminals` lists a terminal not in `terminal_names` | Refused by validation | `E.INT.UNKNOWN_TERMINAL` | `terminal_usage_tests.jl` |
-| Terminal that nothing connects to | Still has voltage variables; its KCL row is empty | `W.INT.UNUSED_BUS_TERMINAL` | `runtests.jl` |
+| Terminal that nothing connects to | Still has voltage variables; its KCL row is empty. Its limits are enforced like any other, and any voltage within them is a solution | `W.INT.UNUSED_BUS_TERMINAL` | `runtests.jl`, `voltage_bound_feasibility_tests.jl` |
 | Sequence or `vuf_max` limit on a bus without three phases | Not stamped | `W.DOM.BUS_LIMIT_NOT_APPLICABLE` | `opf_review_regression_tests.jl` |
 | Phase-to-neutral limit on a bus without a neutral | Not stamped | `W.DOM.BUS_LIMIT_NOT_APPLICABLE` | `opf_review_regression_tests.jl` |
 | Only one of `va_diff_min`, `va_diff_max`, or a bound outside $(-\pi/2, \pi/2)$ | The OPF build refuses the bus | `W.PROV.INAPPLICABLE_VOLTAGE_BOUNDS` for a bound outside the range | `opf_engine_review_tests.jl` |

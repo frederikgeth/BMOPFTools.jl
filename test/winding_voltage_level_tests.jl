@@ -30,7 +30,9 @@ const _WV_LEVEL_CODES = ("E.VOLT.LEVEL_MISMATCH", "W.VOLT.XFMR_RATIO")
         end
         # Limits inferred from the level: 230 V plus the 10 % of EN 50160.
         net, _ = augment_case(last(written[3]))
-        @test all(isapprox.(net["bus"]["l"]["vpn_max"], 253; rtol=RTOL_IDENTITY))
+        # The unit feeds only `a`; the other terminals have no limit.
+        @test net["bus"]["l"]["vpn_max"][1] ≈ 253 rtol=RTOL_IDENTITY
+        @test all(==(Inf), net["bus"]["l"]["vpn_max"][2:end])
     end
 
     @testset "levels and per-unit bases agree across a chain of decided windings" begin

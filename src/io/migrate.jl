@@ -79,6 +79,7 @@ function migrate(net::Dict{String,Any})::Dict{String,Any}
     _migrate_transformer_series_fields!(net)
     _migrate_field_renames!(net)
     _normalize_load_models!(net)
+    _reject_null_limit_arrays(net)
     _reject_scalar_v_bounds!(net)
 
     v = _detect_spec_version(net)

@@ -15,7 +15,7 @@ function infeasibility_preflight(net::Dict{String,Any},
                                   findings::Vector{Finding})::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
     _analysis_memo_active() || return _with_analysis_memo(() -> infeasibility_preflight(net, findings))
-    net = _with_materialized_roles(net)
+    net = _null_to_no_limit(_with_materialized_roles(net))
     result = Dict{String,Any}()
 
     result["transformer_coil_headroom"] = _transformer_headroom_preflight(net, findings)
@@ -68,11 +68,12 @@ const _BUS_VOLTAGE_MAGNITUDE_BOUNDS = (
     ("vpp", "vpp_min", "vpp_max"), ("vpos", "vpos_min", "vpos_max"))
 
 """True when `bus` declares a lower (`:lower`), upper (`:upper`) or either (`:any`)
-voltage-magnitude bound of any kind in `_BUS_VOLTAGE_MAGNITUDE_BOUNDS`."""
+voltage-magnitude bound of any kind in `_BUS_VOLTAGE_MAGNITUDE_BOUNDS`. A field
+whose every entry means "no limit" declares none."""
 function _has_voltage_magnitude_bound(bus, side::Symbol=:any)
     bus isa AbstractDict || return false
     any(_BUS_VOLTAGE_MAGNITUDE_BOUNDS) do (_, lo, hi)
-        (side != :upper && haskey(bus, lo)) || (side != :lower && haskey(bus, hi))
+        (side != :upper && _limits_something(bus, lo)) || (side != :lower && _limits_something(bus, hi))
     end
 end
 

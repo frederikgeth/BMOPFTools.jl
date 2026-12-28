@@ -1495,7 +1495,7 @@ function analyze(net::Dict{String,Any}; t_index::Int=1, config::Dict=_DEFAULT_CO
 end
 
 function _analyze(net::Dict{String,Any}, t_index::Int, config::Dict)
-    working = _s_max_null_to_inf(_with_materialized_roles(
+    working = _null_to_no_limit(_with_materialized_roles(
         is_timeseries(net) ? get_snapshot(net, t_index) : net))
     findings = Finding[]
     results  = Dict{Symbol,Dict{String,Any}}()
