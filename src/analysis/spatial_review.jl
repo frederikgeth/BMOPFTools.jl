@@ -309,7 +309,9 @@ function _spatial_review_groups!(review)
     review
 end
 
-function _spatial_cleanup_review(net, coordinates, frame, config, checks, length_rows)
+# `length_rows` holds the lines whose lengths need a look, and `line_context(id)` gives the
+# same record for any line.
+function _spatial_cleanup_review(net, coordinates, frame, config, checks, length_rows, line_context)
     options = _spatial_review_options(config)
     result = Dict{String,Any}("schema_version" => _SPATIAL_REVIEW_VERSION,
         "status" => "indeterminate", "reason" => "invalid_configuration", "items" => Dict{String,Any}[],
@@ -359,8 +361,9 @@ function _spatial_cleanup_review(net, coordinates, frame, config, checks, length
         b = get(load, "bus", nothing); b isa AbstractString || continue
         loads[b] = get(loads, b, 0) + 1
     end
-    length_contexts = Dict(row["line_id"] => row for row in length_rows)
-    attachment_index = _spatial_review_attachment_index(net)
+    series_buses = Set{String}(b["bus_id"] for (_, w) in captures
+        if w["code"] == "S.DIRECT_ALONGSIDE_SERIES_PATH" for b in w["path_buses"])
+    attachment_index = _spatial_review_attachment_index(net, series_buses)
     for (check_name, w) in captures
         subjects = _spatial_review_subjects(w)
         # Recover line endpoints for route-only and length records, without a
@@ -407,7 +410,7 @@ function _spatial_cleanup_review(net, coordinates, frame, config, checks, length
             "geometry" => geom, "local_geometry" => local_geom, "geometry_basis" => geometry.basis, "geometry_coverage" => geometry_coverage,
             "evidence" => _jsonable(w), "review" => Dict("status" => "unreviewed", "disposition" => "unreviewed"))
         if w["code"] == "S.DIRECT_ALONGSIDE_SERIES_PATH"
-            row["interpretation_evidence"] = _spatial_series_review_evidence(net, w, length_contexts, attachment_index)
+            row["interpretation_evidence"] = _spatial_series_review_evidence(net, w, line_context, attachment_index)
         end
         row["evidence_fingerprint"] = _spatial_review_item_fingerprint(row)
         push!(result["items"], row)

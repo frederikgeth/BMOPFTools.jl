@@ -1,0 +1,1 @@
+- The geographic checks of `analyze` build detailed records only for the lines and buses that they report, and walk a numbered bus graph instead of nested dictionaries. No result changes, and the limits `max_topology_pairs` and `max_review_candidates` and the case fingerprint of the cleanup review stay as they are.
