@@ -1157,8 +1157,13 @@ function _check_ideal_topology!(net::Dict{String,Any}, findings::Vector{Finding}
     for loop in _ac_ideal_loops(net)
         between = loop.from in ac_references && loop.to in ac_references
         fixable = (loop.element, loop.id, loop.conductor) in removable
-        is_xfmr = loop.element == "transformer"
-        text = if is_xfmr
+        is_xfmr = loop.kind === :winding
+        text = if loop.kind === :bond
+            "transformer '$(loop.id)' is a regulator whose bond joins " *
+            "$(loop.from[1]).$(loop.from[2]) to $(loop.to[1]).$(loop.to[2]), and voltage " *
+            "sources hold both terminals: the bond repeats data or contradicts it, and " *
+            "its current is undetermined. Keep one voltage reference."
+        elseif is_xfmr
             "transformer '$(loop.id)' winding $(loop.conductor) is ideal (zero leakage " *
             "impedance) and its voltage relation between $(loop.from[1]).$(loop.from[2]) " *
             "and $(loop.to[1]).$(loop.to[2]) is already implied by other ideal elements " *
@@ -1180,6 +1185,7 @@ function _check_ideal_topology!(net::Dict{String,Any}, findings::Vector{Finding}
             (fixable ? " Both ends are earthed, so the conductor is redundant; " *
                        "`fix_case` removes it." : "")
         end
+        loop.kind === :bond || (text *= _ideal_loop_bond_note(loop.bonds))
         push!(findings, Finding(ERROR, "E.INT.IDEAL_LOOP", :integrity,
             Symbol(loop.element), loop.id, text,
             Dict{String,Any}("element"=>loop.element, "conductor"=>loop.conductor,
@@ -1188,6 +1194,7 @@ function _check_ideal_topology!(net::Dict{String,Any}, findings::Vector{Finding}
                 "between_references"=>between,
                 "closes_through_reference"=>
                     (loop.from in ac_references || loop.to in ac_references),
+                "regulator_bonds"=>loop.bonds,
                 "removable_by_fix_case"=>fixable,
                 "remedy"=>fixable ? "remove_earthed_ideal_conductor" :
                     is_xfmr ? "supply_transformer_leakage_impedance" :

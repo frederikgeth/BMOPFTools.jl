@@ -243,7 +243,8 @@ function _add_transformer_constraints!(model, net, vars, kcl_r, kcl_i;
                               constraint_context=constraint_context, vars=vars)
     end
 
-    redundant_bonds = _redundant_regulator_bonds(xfmr_dict, nlabels, grounded)
+    redundant_bonds = BMOPFTools._redundant_regulator_bonds(
+        BMOPFTools._regulator_bonds(xfmr_dict, nlabels), grounded)
     for (tid, xfmr) in get(xfmr_dict, "single_phase_autotransformer", Dict())
         _add_autotransformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl_i;
                               redundant_bond=tid in redundant_bonds,
@@ -1366,6 +1367,7 @@ Current : n_eff·Isr + Itr = 0  (+ imag)
 function _add_regulating_winding!(model, refs, n_eff,
                                   r_fr::Float64, x_fr::Float64,
                                   r_to::Float64, x_to::Float64;
+                                  owner="A regulating winding",
                                   register_constraint=nothing)
     register(family, cref) = register_constraint === nothing ? cref :
         register_constraint(family, cref)
@@ -1388,7 +1390,7 @@ function _add_regulating_winding!(model, refs, n_eff,
         register(:transformer_voltage_imag, @constraint(model, dvi_fr - n_eff * dvi_to ==
             R * refs.Isi + X * refs.Isr))
     else
-        _record_ideal_transformer_row!(model, "A regulating winding",
+        _record_ideal_transformer_row!(model, owner,
             refs.vr_fr_p, refs.vr_fr_q, refs.vr_to_p, refs.vr_to_q, n_eff)
         register(:transformer_voltage_real,
             @constraint(model, dvr_fr == n_eff * dvr_to))
@@ -1404,48 +1406,27 @@ function _add_regulating_winding!(model, refs, n_eff,
     return nothing
 end
 
-"""
-    _redundant_regulator_bonds(xfmr_dict, nlabels, grounded) -> Set{String}
-
-Ids of the regulators whose galvanic bond repeats a voltage relation that the
-perfect grounds and the bonds of the other regulators already state: a bond
-between two earthed terminals, and all but one of the bonds a regulator bank
-has in parallel.
-
-A bond is an ideal conductor. A redundant one adds a dependent voltage row
-(`0 = 0` between two earthed terminals) and a current that nothing determines,
-since it closes through the earth or through the other bonds. That makes the
-KKT matrix singular, and Ipopt then solves or stops in `Restoration_Failed`
-depending on rounding (issue #979). For lines and switches the same condition
-is refused (`E.INT.IDEAL_LOOP`); a bond is part of the regulator, so there is
-no element the case could leave out, and it is resolved here instead.
-
-A bond in a loop with a closed switch or a zero-impedance line is not looked
-for: how the current divides there matters to the rating of that conductor.
-"""
-function _redundant_regulator_bonds(xfmr_dict, nlabels, grounded)
-    redundant = Set{String}()
-    basis = BMOPFTools._IdealRowBasis{Tuple{String,String}}()
-    for (subtype, bond_of) in (
-            ("single_phase_autotransformer", BMOPFTools._autotransformer_bond),
-            ("open_delta_regulator", BMOPFTools._open_delta_bond))
-        # Sorted, so that the unit that keeps a bank's bond does not depend on
-        # dictionary order.
-        for (tid, xfmr) in sort!(collect(get(xfmr_dict, subtype, Dict())); by=first)
-            bond = bond_of(xfmr; neutral_labels=nlabels)
-            bond === nothing && continue
-            (from, to) = bond
-            free = [(node, a) for (node, a) in ((from, 1.0), (to, -1.0))
-                    if !(node in grounded)]
-            BMOPFTools._ideal_row_add!(basis, free) || push!(redundant, tid)
-        end
+# Record the regulator bonds in the shared ideal-row basis, without the redundant
+# ones, which the builder resolves (`BMOPFTools._redundant_regulator_bonds`). Runs
+# before the lines, switches and transformers are built: a closed switch,
+# zero-impedance line or ideal transformer that closes a loop with a bond is then
+# the element that is refused, and it is the one the case can change.
+function _record_regulator_bonds!(model, net, vars, grounded)
+    vr = vars[:vr]
+    bonds = BMOPFTools._regulator_bonds(get(net, "transformer", Dict()),
+                                        BMOPFTools._neutral_labels(net))
+    redundant = BMOPFTools._redundant_regulator_bonds(bonds, grounded)
+    for bond in bonds
+        bond.id in redundant && continue
+        _record_ideal_voltage_edge!(model, "The neutral or common-phase bond of regulator '$(bond.id)'",
+            vr[bond.from], vr[bond.to]; label=BMOPFTools._RegulatorBond(bond.id))
     end
-    return redundant
+    return nothing
 end
 
 # The bond of a regulator between the terminals `from` and `to`, whose current
 # (Ir, Ii) the caller puts into KCL. A redundant bond
-# (`_redundant_regulator_bonds`) has no voltage row and its current is zero,
+# (`BMOPFTools._redundant_regulator_bonds`) has no voltage row and its current is zero,
 # which is what a bond of any small resistance carries between two perfectly
 # earthed terminals. In a bank, the unit that keeps its bond carries the total.
 function _add_regulator_bond!(model, register, index, vr, vi, from, to, Ir, Ii;
@@ -1537,6 +1518,7 @@ function _add_autotransformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kc
             vi_to_p = vi[(b_to, t_to_ph)], vi_to_q = vi_to_q,
             Isr = Isr, Isi = Isi, Itr = Itr, Iti = Iti)
     _add_regulating_winding!(model, refs, n_eff, r_fr, x_fr, r_to, x_to;
+        owner="Regulator '$tid'",
         register_constraint=(family, cref) -> register(
             family, (tid, "from", 1), cref))
 
@@ -1724,6 +1706,7 @@ function _add_open_delta_regulator!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_
                 vi_to_p = vi[(b_to, t_to_p)], vi_to_q = vi[(b_to, t_to_q)],
                 Isr = Isr, Isi = Isi, Itr = Itr, Iti = Iti)
         _add_regulating_winding!(model, refs, ne, r_fr, x_fr, r_to, x_to;
+            owner="Regulator '$tid' winding $j",
             register_constraint=(family, cref) -> register(
                 family, (tid, "from", j), cref))
 

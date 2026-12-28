@@ -377,8 +377,15 @@ the case and are reported by static validation before any model exists:
 exactly what those detectors return (`src/validation/ideal_topology.jl`), so a
 case that passes them is not rejected for these reasons at build time. Two
 things only the builder can see: an AC impedance replaced through a
-coefficient provider, and the winding wiring of ideal wye–delta transformers
-and regulators (static validation covers ideal `single_phase` units).
+coefficient provider, and the winding wiring of ideal wye–delta, `center_tap`
+and `n_winding` transformers (static validation covers ideal `single_phase`
+units and regulators).
+
+The built-in bond of a regulator is an ideal conductor too. The builder first
+resolves the bonds that perfect grounds and other bonds make redundant
+(`_redundant_regulator_bonds`): they get no voltage row and no current. The
+remaining bonds enter the row test before the lines, so a loop through a bond is
+reported on the switch, line or transformer that closes it.
 
 Two known cases are not reduced, for different reasons.
 

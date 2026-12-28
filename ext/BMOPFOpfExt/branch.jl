@@ -45,6 +45,9 @@
 # custom builders do not contribute fictitious native rows. Coefficients are
 # resolved before recording.
 #
+# Regulator bonds are rows like the others, once the builder has resolved the
+# redundant ones (`_record_regulator_bonds!`).
+#
 # It answers two questions at once (`BMOPFTools._IdealRowBasis`). An ideal
 # element carries a current that no impedance sets, so only Kirchhoff's current
 # law can fix it; that current enters KCL with the coefficients of the
@@ -68,14 +71,21 @@ end
 _is_fixed_voltage(v) = v isa JuMP.VariableRef && JuMP.is_fixed(v)
 
 # Record one ideal voltage row, `Σ coefficient·variable = 0`, given as
-# (variable, coefficient) pairs. Returns false when the row is dependent.
-function _ideal_voltage_row_independent!(model, terms)
+# (variable, coefficient) pairs. Returns `nothing` when the row is independent,
+# and otherwise the ids of the regulators whose bonds its loop runs through.
+function _ideal_voltage_row_loop!(model, terms)
+    basis = _ideal_voltage_basis(model)
     free = [(v, a) for (v, a) in terms if !_is_fixed_voltage(v)]
-    return BMOPFTools._ideal_row_add!(_ideal_voltage_basis(model), free)
+    BMOPFTools._ideal_row_add!(basis, free) && return nothing
+    return BMOPFTools._ideal_row_bonds(basis, free)
 end
 
-function _record_ideal_voltage_edge!(model, owner, p, q)
-    _ideal_voltage_row_independent!(model, ((p, 1.0), (q, -1.0))) && return nothing
+# `label` marks the row of a regulator bond (`BMOPFTools._RegulatorBond`).
+function _record_ideal_voltage_edge!(model, owner, p, q; label=nothing)
+    terms = Any[(p, 1.0), (q, -1.0)]
+    label === nothing || push!(terms, (label, 1.0))
+    bonds = _ideal_voltage_row_loop!(model, terms)
+    bonds === nothing && return nothing
     between_references = _is_fixed_voltage(p) && _is_fixed_voltage(q)
     throw(ArgumentError(
         "$owner closes a loop of ideal conductors at $p — $q" *
@@ -92,7 +102,7 @@ function _record_ideal_voltage_edge!(model, owner, p, q)
             "an ideal transformer). Its voltage row is dependent and the current " *
             "around the loop is undetermined; remove the redundant ideal " *
             "conductor or supply its physical impedance.") *
-        " (E.INT.IDEAL_LOOP)"))
+        BMOPFTools._ideal_loop_bond_note(bonds) * " (E.INT.IDEAL_LOOP)"))
 end
 
 # The ideal (zero-leakage, fixed-ratio) coil row
@@ -105,7 +115,8 @@ function _record_ideal_transformer_row!(model, owner, p, q, p2, q2, ratio)
     # A reference that is not a variable is the implicit zero reference.
     q isa JuMP.VariableRef && push!(terms, (q, -1.0))
     q2 isa JuMP.VariableRef && push!(terms, (q2, Float64(ratio)))
-    _ideal_voltage_row_independent!(model, terms) && return nothing
+    bonds = _ideal_voltage_row_loop!(model, terms)
+    bonds === nothing && return nothing
     throw(ArgumentError(
         "$owner is ideal (zero leakage impedance) and its voltage relation is " *
         "already implied by other ideal elements or fixed voltages: another " *
@@ -113,8 +124,8 @@ function _record_ideal_transformer_row!(model, owner, p, q, p2, q2, ratio)
         "across it, or fixed voltages on both sides. The row is dependent and " *
         "the current through the transformer is undetermined (parallel ideal " *
         "units can share a load in any proportion). Supply the leakage " *
-        "impedance of the transformer, or remove the parallel ideal path. " *
-        "(E.INT.IDEAL_LOOP)"))
+        "impedance of the transformer, or remove the parallel ideal path." *
+        BMOPFTools._ideal_loop_bond_note(bonds) * " (E.INT.IDEAL_LOOP)"))
 end
 
 # A general exact voltage relation of an ideal coupling, `Σ coefficient·V = 0`
@@ -122,7 +133,8 @@ end
 # a zero LV arm, or a zero-leakage current mode of an n-winding unit. Same
 # detector and same finding as the two-coil row above.
 function _record_ideal_coupling_row!(model, owner, terms)
-    _ideal_voltage_row_independent!(model, terms) && return nothing
+    bonds = _ideal_voltage_row_loop!(model, terms)
+    bonds === nothing && return nothing
     throw(ArgumentError(
         "$owner has a zero-leakage current path whose voltage relation is " *
         "already implied by other ideal elements, fixed voltages, or the " *
@@ -131,7 +143,8 @@ function _record_ideal_coupling_row!(model, owner, terms)
         "undetermined: ideal units in parallel can share a load in any " *
         "proportion, and a current can circulate between two ideally coupled " *
         "delta windings. Supply the leakage impedance, or remove the parallel " *
-        "ideal path. (E.INT.IDEAL_LOOP)"))
+        "ideal path." * BMOPFTools._ideal_loop_bond_note(bonds) *
+        " (E.INT.IDEAL_LOOP)"))
 end
 
 """
