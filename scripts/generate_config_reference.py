@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -103,6 +104,8 @@ def validate(defaults: dict, reference: dict) -> list[str]:
         items = entry.get("items")
         if items is not None and items != "string":
             errors.append(f"config/reference.toml `{key}` has items = {items!r}; only \"string\" is defined")
+        if "pattern" in entry:
+            re.compile(entry["pattern"])
         for code in entry.get("findings", []):
             if code not in codes:
                 errors.append(f"config/reference.toml `{key}` cites `{code}`, which is not in the Finding registry")
@@ -111,7 +114,8 @@ def validate(defaults: dict, reference: dict) -> list[str]:
 
 # ── JSON Schema ─────────────────────────────────────────────────────────────
 
-def value_schema(value, description: str | None = None, items: str | None = None) -> dict:
+def value_schema(value, description: str | None = None, items: str | None = None,
+                 pattern: str | None = None) -> dict:
     k = kind(value)
     out: dict
     if k == "bool":
@@ -123,6 +127,8 @@ def value_schema(value, description: str | None = None, items: str | None = None
         out = {"type": "number"}
     elif k == "string":
         out = {"type": "string"}
+        if pattern:
+            out["pattern"] = pattern
     elif k == "array":
         # An empty default holds numbers unless its reference entry declares
         # `items = "string"`.
@@ -144,12 +150,13 @@ def table_schema(table: dict, path: tuple, reference: dict, open_tables: set[str
         dotted = ".".join(sub)
         desc = ref.get(reference_key(sub), {}).get("effect")
         items = ref.get(reference_key(sub), {}).get("items")
+        pattern = ref.get(reference_key(sub), {}).get("pattern")
         if dotted in open_tables:
             props[key] = {"type": "object", "description": desc} if desc else {"type": "object"}
         elif isinstance(value, dict):
             props[key] = table_schema(value, sub, reference, open_tables)
         else:
-            props[key] = value_schema(value, desc, items)
+            props[key] = value_schema(value, desc, items, pattern)
     # Optional multi-boundary policy under each feeder-length band.
     if path[: len(BAND_PARENT)] == BAND_PARENT and len(path) == len(BAND_PARENT) + 1:
         props["multi_boundary"] = {

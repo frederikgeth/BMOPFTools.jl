@@ -1,10 +1,12 @@
 - `analyze` reports networks whose loads sit on too few buses, as a conversion that
-  places customers by address can leave them. `W.PROV.LOAD_PLACEMENT` counts the
+  places customers by address can leave them. `I.PROV.LOAD_PLACEMENT` counts the
   low-voltage load buses that hold several customers and can each be paired with an
-  empty service end nearby, and warns when they are above 6 % of the load buses (9 %
+  empty service end nearby, and is raised when they are above 6 % of the load buses (9 %
   when loads on mains buses count too) at the 1 % level of a binomial test. Two
   customers at a service end count only when an empty end leaves the same point;
-  otherwise they are taken as a looped service. Two notes go with it:
+  otherwise they are taken as a looped service. It is informational, because correct
+  placements exceed the fixed limit where flats, vacant ends or services per junction
+  are above ordinary. Two more notes go with it:
   `I.PROV.LOAD_SHARED_BUSES` for many shared buses without a free end
   nearby, and `I.PROV.LOAD_RESOLUTION_MIXED` for areas with one aggregate load next to
   areas with individual customers. `W.PROV.LOAD_PLACEMENT_UNASSESSED` says when missing or

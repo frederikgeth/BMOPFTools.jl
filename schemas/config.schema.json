@@ -844,6 +844,7 @@
           "properties": {
             "region": {
               "type": "string",
+              "pattern": "^\\s*([A-Za-z]{2}(-.+)?)?\\s*$",
               "default": "",
               "description": "Two-letter code of the jurisdiction, optionally with a suffix (`\"GB-NGED\"`), or an empty string. `GB` and `UK` allow two customers per connection, because looped services are common there; every other value allows one. When empty, the general limits apply and the message says so. It is not inferred from the network."
             },
@@ -875,7 +876,7 @@
             "min_paired_buses": {
               "type": "integer",
               "default": 5,
-              "description": "Paired buses needed for a warning."
+              "description": "Paired buses needed for the Finding."
             },
             "spacing_factor": {
               "type": "number",

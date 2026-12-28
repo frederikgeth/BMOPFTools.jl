@@ -12,6 +12,8 @@
 #   unit     — physical unit, or "" for a count, flag, ratio or name.
 #   findings — Finding codes whose firing the key decides (registry codes only).
 #   used_by  — entry points that read the key.
+#   pattern  — optional: regular expression a string value must match, for the
+#              schema.
 #
 # The rationale for each default value stays in the comments of
 # config/default.toml; this file states what the key controls.
@@ -770,69 +772,70 @@ findings = ["W.PROV.CONDUCTOR_NAME_MISMATCH"]
 used_by = ["analyze", "provenance_analysis"]
 
 ["provenance.load_placement.region"]
+pattern = '^\s*([A-Za-z]{2}(-.+)?)?\s*$'
 effect = "Two-letter code of the jurisdiction, optionally with a suffix (`\"GB-NGED\"`), or an empty string. `GB` and `UK` allow two customers per connection, because looped services are common there; every other value allows one. When empty, the general limits apply and the message says so. It is not inferred from the network."
 unit = ""
-findings = ["W.PROV.LOAD_PLACEMENT", "I.PROV.LOAD_SHARED_BUSES"]
+findings = ["I.PROV.LOAD_PLACEMENT", "I.PROV.LOAD_SHARED_BUSES"]
 used_by = ["analyze", "service_area_analysis"]
 
 ["provenance.load_placement.reference_share"]
 effect = "Limit for load buses that hold several customers and can be paired with an empty service end nearby, as a share of the load buses."
 unit = "fraction"
-findings = ["W.PROV.LOAD_PLACEMENT"]
+findings = ["I.PROV.LOAD_PLACEMENT"]
 used_by = ["analyze", "service_area_analysis"]
 
 ["provenance.load_placement.reference_share_mains"]
 effect = "The same limit when loads on mains buses are counted too."
 unit = "fraction"
-findings = ["W.PROV.LOAD_PLACEMENT"]
+findings = ["I.PROV.LOAD_PLACEMENT"]
 used_by = ["analyze", "service_area_analysis"]
 
 ["provenance.load_placement.reference_share_looped"]
 effect = "Replaces both limits when `region` is `GB` or `UK`; only buses with more than two customers count."
 unit = "fraction"
-findings = ["W.PROV.LOAD_PLACEMENT"]
+findings = ["I.PROV.LOAD_PLACEMENT"]
 used_by = ["analyze", "service_area_analysis"]
 
 ["provenance.load_placement.significance_level"]
 effect = "A count is above its limit when a binomial distribution at the limit gives that count or more with at most this probability. Buses are taken as independent, so the level is nominal."
 unit = "1"
-findings = ["W.PROV.LOAD_PLACEMENT"]
+findings = ["I.PROV.LOAD_PLACEMENT"]
 used_by = ["analyze", "service_area_analysis"]
 
 ["provenance.load_placement.min_load_buses"]
 effect = "Load buses needed for a verdict; with fewer the check does not apply."
 unit = ""
-findings = ["W.PROV.LOAD_PLACEMENT", "I.PROV.LOAD_SHARED_BUSES", "I.PROV.LOAD_RESOLUTION_MIXED", "W.PROV.LOAD_PLACEMENT_UNASSESSED"]
+findings = ["I.PROV.LOAD_PLACEMENT", "I.PROV.LOAD_SHARED_BUSES", "I.PROV.LOAD_RESOLUTION_MIXED", "W.PROV.LOAD_PLACEMENT_UNASSESSED"]
 used_by = ["analyze", "service_area_analysis"]
 
 ["provenance.load_placement.min_paired_buses"]
-effect = "Paired buses needed for a warning."
+effect = "Paired buses needed for the Finding."
 unit = ""
-findings = ["W.PROV.LOAD_PLACEMENT"]
+findings = ["I.PROV.LOAD_PLACEMENT"]
 used_by = ["analyze", "service_area_analysis"]
 
 ["provenance.load_placement.spacing_factor"]
 effect = "Search radius for an empty end, as a multiple of the median distance along the network from a service end to the next."
 unit = "ratio"
-findings = ["W.PROV.LOAD_PLACEMENT", "I.PROV.LOAD_SHARED_BUSES"]
+findings = ["I.PROV.LOAD_PLACEMENT", "I.PROV.LOAD_SHARED_BUSES"]
 used_by = ["analyze", "service_area_analysis"]
 
 ["provenance.load_placement.radius_min_m"]
 effect = "Smallest search radius."
 unit = "m"
-findings = ["W.PROV.LOAD_PLACEMENT", "I.PROV.LOAD_SHARED_BUSES"]
+findings = ["I.PROV.LOAD_PLACEMENT", "I.PROV.LOAD_SHARED_BUSES"]
 used_by = ["analyze", "service_area_analysis"]
 
 ["provenance.load_placement.radius_max_m"]
 effect = "Largest search radius."
 unit = "m"
-findings = ["W.PROV.LOAD_PLACEMENT", "I.PROV.LOAD_SHARED_BUSES"]
+findings = ["I.PROV.LOAD_PLACEMENT", "I.PROV.LOAD_SHARED_BUSES"]
 used_by = ["analyze", "service_area_analysis"]
 
 ["provenance.load_placement.end_length_min_m"]
 effect = "An empty line end shorter than this is a drawing stub, not an unused service."
 unit = "m"
-findings = ["W.PROV.LOAD_PLACEMENT", "I.PROV.LOAD_SHARED_BUSES"]
+findings = ["I.PROV.LOAD_PLACEMENT", "I.PROV.LOAD_SHARED_BUSES"]
 used_by = ["analyze", "service_area_analysis"]
 
 ["provenance.load_placement.shared_share_min"]

@@ -461,7 +461,10 @@ one point. How a line is cut into pieces therefore does not matter.
   than one, or more than two when `region` is `GB` or `UK`.
 - A shared bus is **paired** when an empty service end lies within the search
   radius along the network and no other bus needs it. Two customers at a service
-  end are paired only with an empty end that leaves the same point. Without one
+  end are paired only with an empty end that leaves the same point, which is the same
+  neighbor in the reduced graph. Points joined by a closed switch, a zero-length line
+  or a chain of at most 0.5 m are one point. A pole that only passes a line on to one service is
+  removed, so the end of a last pole with one service leaves the previous junction. Without such an end
   they are taken as a looped service, which serves two customers through one end
   (`n_buses_taken_as_looped`). The radius is three times the
   median distance from a service end to the next, kept between 10 m and 1000 m.
@@ -475,7 +478,7 @@ points between the ends have a load and hold 20 % or more of the load buses;
 service end, and mains buses count only in the first.
 
 Two counts are compared with a limit, as shares of the load buses: paired shared
-buses (6 %), and paired shared or mains buses (9 %). `W.PROV.LOAD_PLACEMENT` is raised when
+buses (6 %), and paired shared or mains buses (9 %). `I.PROV.LOAD_PLACEMENT` is raised when
 one of them is at least five and a binomial distribution at the limit gives that
 many or more with a probability of at most 1 %. The test takes buses as
 independent. Errors within one area are not, and there are two counts, so the 1 %
@@ -490,7 +493,7 @@ is nominal.
 | `n_load_buses`, `n_customers`, `n_service_ends`, `n_empty_service_ends` | Totals of the assessed areas |
 | `n_shared_buses`, `share_shared_buses`, `n_paired_buses`, `n_shared_buses_without_free_end` | Shared buses, and how many could be paired |
 | `n_two_customer_ends`, `n_buses_taken_as_looped` | Service ends with two customers, and the shared buses left out as looped although an empty end lies within the radius |
-| `line_length_per_load_point_m` | Line length per gap between load points. Below 0.5 m, with at least 100 gaps, the lengths are taken as wrong, for example in kilometers |
+| `line_length_per_load_point_m` | Line length per gap between load points. Below 0.5 m, with at least 100 gaps, the points collapse and the result is `indeterminate`: the lengths are in another unit, or the case is a compact installation such as a meter board |
 | `search_radius_m`, `end_spacing_m`, `n_truncated_searches` | The search radius, the median spacing it follows, and searches that stopped at 500 points |
 | `n_areas`, `n_areas_assessed`, `share_of_ends_in_aggregate_areas` | Areas by `kind`, and the ends in `aggregate` areas |
 | `n_loads_above_low_voltage` | Loads that are not judged because their area is at 1 kV per conductor or above |
@@ -499,44 +502,71 @@ is nominal.
 | `significance_level`, `min_load_buses`, `min_paired_buses`, `records_per_customer` | Settings and the record count described above |
 | `areas` | One record per low-voltage area, with `anchor`, `kind`, `assessed` and the same counts |
 
-A network without a warning shows no sign of this error. That is not evidence that
-its placement is right:
+`I.PROV.LOAD_PLACEMENT` is informational, because the limit is one fixed share. It
+does not adapt to the number of services per junction, or to the local rates of
+flats, vacant ends and street lights, and correct placements exceed it where these
+are high. Read it as a pattern worth checking.
 
-- The limit of 6 % was chosen in a design study of 190 networks, ten of them placed by
-  address, all from one utility and one conversion method. The study used a
-  prototype without the rule for looped services. Its networks were not measured
-  again with this check.
-- Two customers moved to one service end are missed when the end left empty leaves
-  another point. That is the usual result where each pole has one service: in the
-  layout `one_per_pole` below, moving 30 % of the customers to the next end or to a
-  random end was never found.
-- `length` in kilometers is recognized only when the lines are shorter than 0.5 m
-  per load point as read, so below 500 m per load point in reality.
-- A network with a load on every bus, or with exactly two records on most load
-  buses, gives no warning by construction.
-- Run the check before [`simplify_network`](@ref), whose default removes empty line ends that have no shunt.
+**Correct placements that raise it.** These rates were measured with this check on
+synthetic streets with a correct placement. The ordinary mix has 5 % flats, 10 %
+vacant ends, 10 % street-light stubs and 10 % looped pairs, and the heavy mix twice
+that. All four rates are assumptions.
 
-These rates were measured with this check on synthetic streets. The placement is
-correct in the first two columns. The ordinary mix has 5 % flats, 10 % vacant ends,
-10 % street-light stubs and 10 % looped pairs, and the heavy mix twice that. All
-four rates are assumptions.
-
-| Layout | Services per junction, distance between junctions | Warnings, ordinary mix | Warnings, heavy mix |
+| Layout | Services per junction, distance between junctions | Raised, ordinary mix | Raised, heavy mix |
 |---|---|---:|---:|
 | `suburb` | 2 to 4, 25 to 50 m | 0 of 100 | 50 of 50 |
 | `dense` | 2, 6 to 10 m | 0 of 100 | 50 of 50 |
 | `dense3` | 3, 6 to 10 m | 0 of 100 | 50 of 50 |
 | `dense_long` | 2, 15 to 25 m | 0 of 100 | 46 of 50 |
-| `terrace` | 4 to 6, 20 to 30 m | 0 of 100 | 50 of 50 |
 | `rural` | 1 to 2, 80 to 200 m | 0 of 100 | 19 of 50 |
 | `small` | 3 to 4, 25 to 50 m, few areas | 0 of 99 | 27 of 37 |
 | `one_per_pole` | 1, 25 to 40 m | 0 of 100 | 17 of 50 |
+| `terrace` | 4 to 6, 20 to 30 m | 0 of 100 | 50 of 50 |
+| five services | 5, 20 to 30 m | 0 of 100 | |
+| six services | 6, 20 to 30 m | 7 of 100 | |
+| seven services | 7, 20 to 30 m | 10 of 100 | |
+| eight services | 8, 20 to 30 m | 89 of 100 | |
+| mixed | 4 to 8, 20 to 30 m | 5 of 100 | |
+| six per pole | 6, 35 to 50 m | 23 of 100 | |
+| eight per pillar | 8, 60 to 90 m | 25 of 100 | |
 
-With the ordinary mix the paired share averages 5.9 % in `terrace`, just below the
-limit of 6 %, and at most 5.1 % elsewhere. Rates slightly above the ordinary mix can therefore give
-a warning in such streets, and with the heavy mix a warning says little.
+With more services at a junction, a looped pair is more likely to have a vacant or
+street-light end beside it, and then it counts. Flats matter as much. With the
+other rates ordinary, correct placements that raise it out of 100:
 
-Share of misplaced networks found, over the eight layouts with ten trials each,
+| Flats | `terrace` | `dense3` | `suburb` | `dense` |
+|---:|---:|---:|---:|---:|
+| 5 % | 0 | 0 | 0 | 0 |
+| 10 % | 100 | 98 | 59 | 35 |
+| 15 % | 100 | 100 | 100 | 100 |
+
+In `terrace` with the ordinary mix the paired share averages 5.9 %, about half of
+the networks are above 6 %, and only the binomial test keeps them silent.
+
+**Wrong placements that do not raise it.** A network without this Finding is not
+shown to be right:
+
+- Customers piled in pairs, so that most load buses hold two, are read as two
+  records per customer. A network with a load on every bus is not found either.
+- Two customers moved to one service end are missed when the end left empty leaves
+  another point. That is the usual result where each pole has one service: in
+  `one_per_pole`, moving 30 % of the customers was rarely found (0 of 100 to a
+  random end, 4 of 100 to the next end).
+- All customers moved to their junction were not found in `dense`, `dense3`,
+  `dense_long` and `one_per_pole` (0 of 100 each), because every junction then
+  holds the same number.
+- Piling so heavy that fewer than 100 load buses remain gives `inapplicable`
+  (`too_few_load_buses`), whatever the number of customers.
+- A customer whose only load record is negative is taken as the production of
+  another customer on the same bus and terminals. In `suburb` with 30 % of the
+  customers moved, 20 of 40 networks were found with 30 % net exporters and 12 with
+  60 %, against 40 without.
+- `length` in kilometers is recognized only when the lines as read are shorter than
+  0.5 m per load point, so below 500 m per load point in reality.
+- [`simplify_network`](@ref) removes empty line ends that have no shunt by default.
+  Run the check before it.
+
+Share of misplaced networks found, over the first eight layouts with ten trials each,
 without flats, vacant ends, lights or looped services:
 
 | Customers moved | To the junction | To a random end | To the next end | To the nearest bus after a 20 m position error |
@@ -545,6 +575,26 @@ without flats, vacant ends, lights or looped services:
 | 20 % | 0.94 | 0.10 | 0.86 | 0.12 |
 | 30 % | 1.00 | 0.50 | 0.85 | 0.52 |
 | 50 % | 0.96 | 0.90 | 0.91 | 0.86 |
+
+**Placement by address.** All customers within one square cell are put on the bus
+nearest to their center. Networks found of 100, on the same clean streets:
+
+| Cell, share placed this way | `suburb`, `terrace`, `dense_long` | `dense` | `dense3` | `one_per_pole` | `rural` |
+|---|---:|---:|---:|---:|---:|
+| 30 m, 50 % | 100 | 100 | 100 | 0 | 0 |
+| 30 m, 100 % | 100 | 100 | 100 | 0 | 0 |
+| 60 m, 50 % | 100 | 100 | 100 | 24 | 0 |
+| 60 m, 100 % | 100 | 100 | 100 | 82 | 0 |
+| 120 m, 50 % | 100 | 81 | 0 | 100 | 1 |
+| 120 m, 70 % | 100 | 100 | 100 | 100 | 49 |
+| 120 m, 100 % | 100 | 100 | 100 | 100 | 100 |
+
+Gross errors are therefore found where a cell holds several customers. In `small`
+most of these networks fall below 100 load buses.
+
+The limit of 6 % comes from a design study of 190 networks, ten of them placed by
+address, all from one utility and one conversion method. The study used a rule
+that counted looped services. Its networks were not measured again with this check.
 
 ## Diversity
 

@@ -471,7 +471,7 @@ have none, on the service-area index `ix`. Returns the `"load_placement"` block 
 [`service_area_analysis`](@ref).
 
 `status` is `"assessed"`, `"inapplicable"` or `"indeterminate"`, with a
-`reason` for the last two. Raises `W.PROV.LOAD_PLACEMENT`,
+`reason` for the last two. Raises `I.PROV.LOAD_PLACEMENT`,
 `I.PROV.LOAD_SHARED_BUSES`, `I.PROV.LOAD_RESOLUTION_MIXED`, or, when the case
 does not state enough to decide, `W.PROV.LOAD_PLACEMENT_UNASSESSED`.
 """
@@ -487,8 +487,8 @@ function _load_placement(net, ix, findings; config=_DEFAULT_CONFIG)
     status, reason = result.reason === nothing ? ("assessed", nothing) : ("inapplicable", result.reason)
     n_open = sum(a -> count(i -> a.undetermined[i] && length(a.adj[i]) == 1 && a.customers[i] == 0,
                             eachindex(a.customers)), prepared.areas; init=0)
-    # Load points that are closer than this on average cannot be connections: the
-    # lengths are in another unit, and the graph would collapse.
+    # Load points closer than this on average collapse to one point: the lengths
+    # are in another unit, or the case is a meter board and not a street.
     line_per_gap = prepared.n_gaps == 0 ? nothing : prepared.line_length / prepared.n_gaps
     if prepared.n_gaps >= cfg["min_load_buses"] && line_per_gap < _PLACEMENT_TIE_M
         status, reason = "indeterminate", "implausible_line_lengths"
@@ -594,15 +594,16 @@ function _report_placement!(findings, out, r, ix, cfg)
         pairs_of(row) = [Dict{String,Any}("bus" => _placement_bus(ix, row.area.buses[s]),
                 "n_customers" => row.area.customers[s], "free_end" => _placement_bus(ix, row.area.buses[e]),
                 "distance_m" => d) for (s, e, d) in sort(paired(row); by = p -> (-row.area.customers[p[1]], p[1]))]
-        report!(WARNING, "W.PROV.LOAD_PLACEMENT",
+        report!(INFO, "I.PROV.LOAD_PLACEMENT",
             "$(t["n"]) of $n low-voltage load buses ($(_percent(t["share"]))) $who be paired with a service " *
             "end without a load of its own within $(round(r.radius; digits=1)) m along the network. That is " *
-            "above the limit of $(_percent(t["reference_share"])) at the $(_percent(cfg["significance_level"])) " *
-            "level of a binomial test. Loads may have been assigned to the wrong connection points, which " *
-            "shifts voltage drop and loading between services. Flats, looped services, vacant connections and " *
-            "customers with several load records, such as a controlled load or production, give the same " *
-            "pattern.$assumed$records Check how loads were assigned to buses, starting with " *
-            "the areas in `detail[\"areas\"]`.",
+            "above the reference of $(_percent(t["reference_share"])) at the $(_percent(cfg["significance_level"])) " *
+            "level of a binomial test. The pattern is consistent with loads assigned to the wrong connection " *
+            "points, which would shift voltage drop and loading between services. Correct placements show it " *
+            "too: with flats or vacant connections above ordinary rates, six or more services at one junction, " *
+            "looped services, or several load records per customer, such as a controlled load or production. " *
+            "The reference does not adapt to these.$assumed$records If loads were assigned by address or " *
+            "position, check that step, starting with the areas in `detail[\"areas\"]`.",
             _placement_witnesses(ix, out, r, row -> length(paired(row)), pairs_of))
     end
 
@@ -642,7 +643,8 @@ function _report_placement_unassessed!(findings, out)
     n_low = out["n_loads_left_out"]
     message = out["reason"] == "implausible_line_lengths" ?
         "The low-voltage lines are only $(round(out["line_length_per_load_point_m"]; sigdigits=2)) m long per " *
-        "load point. `length` is in meters: check whether it was given in kilometers." :
+        "load point. Either `length`, which is in meters, was given in another unit such as kilometers, or the " *
+        "case is a compact installation, such as a meter board, for which this check has no meaning." :
         out["reason"] == "search_limit_reached" ?
         "Around $(out["n_truncated_searches"]) bus(es) more than $_PLACEMENT_SEARCH_NODES points lie within " *
         "$(round(out["search_radius_m"]; digits=1)) m, and the search for a free service end stopped there. " *

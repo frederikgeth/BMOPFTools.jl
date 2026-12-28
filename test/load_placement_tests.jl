@@ -7,7 +7,7 @@ using Test, BMOPFTools, JSON3, Random
 module LoadPlacementFixtures
 using BMOPFTools
 
-const LEVELS = ("W.PROV.LOAD_PLACEMENT", "I.PROV.LOAD_SHARED_BUSES",
+const LEVELS = ("I.PROV.LOAD_PLACEMENT", "I.PROV.LOAD_SHARED_BUSES",
     "I.PROV.LOAD_RESOLUTION_MIXED", "W.PROV.LOAD_PLACEMENT_UNASSESSED")
 
 "Phase and neutral labels of a two-wire service, in the order of the case."
@@ -142,7 +142,7 @@ end
 
 using .LoadPlacementFixtures: LoadPlacementFixtures
 const LPF = LoadPlacementFixtures
-const W_PLACEMENT = "W.PROV.LOAD_PLACEMENT"
+const I_PLACEMENT = "I.PROV.LOAD_PLACEMENT"
 const I_SHARED = "I.PROV.LOAD_SHARED_BUSES"
 const I_MIXED = "I.PROV.LOAD_RESOLUTION_MIXED"
 const W_UNASSESSED = "W.PROV.LOAD_PLACEMENT_UNASSESSED"
@@ -196,8 +196,8 @@ const STAR_WORK_BOUND = 5
     @testset "Piling around the limit" begin
         # 40 junctions, 160 customers. Moving m of them leaves 160 - m load buses,
         # m of them with two customers and an empty end 24 m away.
-        warns(m) = LPF.exact_tail(m, 160 - m, 3 // 50) <= 1 // 100
-        limit = findfirst(warns, 1:40)
+        raised(m) = LPF.exact_tail(m, 160 - m, 3 // 50) <= 1 // 100
+        limit = findfirst(raised, 1:40)
         @test 5 < limit < 40
         for m in (1, limit - 1, limit, limit + 1, 40)
             x = LPF.placement(LPF.network(LPF.piled(40, m)))
@@ -205,12 +205,12 @@ const STAR_WORK_BOUND = 5
             @test (r["n_load_buses"], r["n_shared_buses"], r["n_paired_buses"]) == (160 - m, m, m)
             t = LPF.test_of(x, "paired_shared_buses")
             @test isapprox(t["p_value"], Float64(LPF.exact_tail(m, 160 - m, 3 // 50)); rtol=BINOMIAL_RTOL)
-            @test (W_PLACEMENT in LPF.codes(x)) == r["exceeds_reference"] == (m >= limit)
+            @test (I_PLACEMENT in LPF.codes(x)) == r["exceeds_reference"] == (m >= limit)
             @test !(I_SHARED in LPF.codes(x))      # every shared bus has a free end
         end
         x = LPF.placement(LPF.network(LPF.piled(40, 40)))
-        f = LPF.finding(x, W_PLACEMENT)
-        @test f.severity == WARNING && f.section == :provenance && f.component_id === nothing
+        f = LPF.finding(x, I_PLACEMENT)
+        @test f.severity == INFO && f.section == :provenance && f.component_id === nothing
         d = f.detail
         @test d["general_limits_assumed"] && d["profile"] == "general" && d["significance_level"] == 0.01
         @test d["tests"][1]["reference_share"] == 0.06 && d["tests"][2]["reference_share"] == 0.09
@@ -228,7 +228,7 @@ const STAR_WORK_BOUND = 5
         # 30 areas of 15 junctions, all piled: 15 pairs in each area.
         net = LPF.case()
         for k in 1:30; LPF.area!(net, k, LPF.piled(15, 15)); end
-        d = LPF.finding(LPF.placement(net), W_PLACEMENT).detail
+        d = LPF.finding(LPF.placement(net), I_PLACEMENT).detail
         @test length(d["areas"]) == 20 == d["areas_limit"] && d["n_areas_with_buses"] == 30
         @test all(a -> length(a["buses"]) == 10 && a["n_buses_listed_from"] == 15, d["areas"])
         @test d["n_paired_buses"] == 450
@@ -249,18 +249,18 @@ const STAR_WORK_BOUND = 5
         end
         mains(m) = LPF.placement(mains_case(m))
         limit = LPF.critical(160, 9 // 100)
-        for (m, warned) in ((limit - 1, false), (limit, true))
+        for (m, raised) in ((limit - 1, false), (limit, true))
             x = mains(m)
             @test LPF.test_of(x, "paired_shared_buses")["n"] == 0
             @test LPF.test_of(x, "paired_shared_or_mains_buses")["n"] == m
             @test x.result["n_load_buses"] == 160
-            @test LPF.codes(x) == (warned ? [W_PLACEMENT] : String[])
+            @test LPF.codes(x) == (raised ? [I_PLACEMENT] : String[])
         end
         every = LPF.case()
         for k in 1:8; LPF.area!(every, k, fill([0, 1, 1, 1], 5); mains=ones(Int, 5)); end
         x = LPF.placement(every)
         @test x.result["n_areas"]["every_bus"] == 8 && isempty(x.findings)
-        e = first(first(LPF.finding(mains(limit), W_PLACEMENT).detail["areas"])["buses"])
+        e = first(first(LPF.finding(mains(limit), I_PLACEMENT).detail["areas"])["buses"])
         @test e["n_customers"] == 1 && e["distance_m"] == 12.0
         # The report line gives the count that is above its limit.
         line = sprint(io -> BMOPFTools.render_markdown(analyze(mains_case(limit)), io))
@@ -316,7 +316,7 @@ const STAR_WORK_BOUND = 5
         # 17 load buses per block: two hold several customers and reach an empty end.
         @test (r["n_load_buses"], r["n_shared_buses"], r["n_two_customer_ends"]) == (170, 20, 10)
         limit = LPF.critical(170, 6 // 100)
-        @test r["n_paired_buses"] + r["n_buses_taken_as_looped"] == 20 >= limit   # warned before
+        @test r["n_paired_buses"] + r["n_buses_taken_as_looped"] == 20 >= limit   # raised before
         @test r["n_paired_buses"] == 10 < limit                                    # the flats alone
         @test r["n_shared_buses_without_free_end"] == 0 && isempty(x.findings)
         # Two customers at an end count when the empty end leaves the same junction ...
@@ -342,7 +342,7 @@ const STAR_WORK_BOUND = 5
         @test (x.result["n_customers"], x.result["n_shared_buses"]) == (120, 0) && isempty(x.findings)
         # A second consumption, or production on other terminals, counts as a customer.
         for y in (second(3000.0), second(-3000.0; map=["n", "2"]))
-            @test (y.result["n_customers"], y.result["n_paired_buses"]) == (160, 40) && LPF.codes(y) == [W_PLACEMENT]
+            @test (y.result["n_customers"], y.result["n_paired_buses"]) == (160, 40) && LPF.codes(y) == [I_PLACEMENT]
         end
         # Production alone is one customer.
         alone = LPF.network(fill([1, 1, 1, 1], 40))
@@ -374,11 +374,11 @@ const STAR_WORK_BOUND = 5
         end
         three = LPF.network(fill([3, 0, 1, 1], 60))                       # three customers on a bus
         x = LPF.placement(three; region="GB")
-        @test x.result["n_paired_buses"] == 60 && W_PLACEMENT in LPF.codes(x)
+        @test x.result["n_paired_buses"] == 60 && I_PLACEMENT in LPF.codes(x)
         x = LPF.placement(two; region="AU")
-        f = LPF.finding(x, W_PLACEMENT)
+        f = LPF.finding(x, I_PLACEMENT)
         @test f.detail["general_limits_assumed"] === false && f.detail["region"] == "AU"
-        @test f.message != LPF.finding(LPF.placement(two), W_PLACEMENT).message
+        @test f.message != LPF.finding(LPF.placement(two), I_PLACEMENT).message
         @test_throws ArgumentError LPF.placement(two; region="Britain")
         lower = load_config(); lower["provenance"]["load_placement"]["region"] = "gb"
         @test analyze(two; config=lower).results[:service_areas]["load_placement"]["profile"] == "looped_services"
@@ -400,10 +400,10 @@ const STAR_WORK_BOUND = 5
             x = LPF.placement(LPF.network(sites(n)))
             @test x.result["n_load_buses"] == n && x.result["n_paired_buses"] == 25
             @test (x.result["status"], x.result["reason"]) == (status, reason)
-            @test LPF.codes(x) == (n == 100 ? [W_PLACEMENT] : String[])
+            @test LPF.codes(x) == (n == 100 ? [I_PLACEMENT] : String[])
         end
         # A limit so low that only the smallest number of pairs matters.
-        for (m, codes) in ((4, String[]), (5, [W_PLACEMENT]))
+        for (m, codes) in ((4, String[]), (5, [I_PLACEMENT]))
             @test LPF.codes(LPF.placement(LPF.network(LPF.piled(40, m)); reference_share=1e-6)) == codes
         end
         @test_throws ArgumentError LPF.placement(LPF.network(sites(99)); reference_share=1.5)
@@ -419,7 +419,7 @@ const STAR_WORK_BOUND = 5
         end
         # Half of the shared buses have a free end: both Findings, each with its own buses.
         x = LPF.placement(LPF.network([j <= 30 ? [2, 0, 1, 1] : [2, 1, 1, 1] for j in 1:60]))
-        @test LPF.codes(x) == [I_SHARED, W_PLACEMENT]
+        @test LPF.codes(x) == [I_PLACEMENT, I_SHARED]
         d = LPF.finding(x, I_SHARED).detail
         @test (d["n_shared_buses"], d["n_shared_buses_without_free_end"]) == (60, 30)
         @test sum(a -> a["n_buses_listed_from"], d["areas"]) == 30
@@ -464,7 +464,7 @@ const STAR_WORK_BOUND = 5
               ("inapplicable", "no_low_voltage_load", 240) && isempty(x.findings)
         # One area alone is judged as a network.
         x = LPF.placement(LPF.area!(LPF.case(), 1, LPF.piled(40, 40)))
-        @test x.result["n_areas_assessed"] == 1 && LPF.codes(x) == [W_PLACEMENT]
+        @test x.result["n_areas_assessed"] == 1 && LPF.codes(x) == [I_PLACEMENT]
         # A ring main with a load at every junction has no service end.
         net = LPF.case(); LPF.transformer!(net, "T", "r0", LPF.Labels())
         for k in 1:120
@@ -486,7 +486,7 @@ const STAR_WORK_BOUND = 5
                        LPF.Labels(neutral="4", conventions=false))
             net = LPF.network(LPF.piled(40, 40); labels)
             x = LPF.placement(net)
-            @test x.result == base && LPF.codes(x) == [W_PLACEMENT]
+            @test x.result == base && LPF.codes(x) == [I_PLACEMENT]
             # An earth on the neutral of every service end changes nothing where
             # the case says which conductor the neutral is.
             for b in [b for b in keys(net["bus"]) if occursin(r"\.s\d+$", b)]
@@ -498,7 +498,7 @@ const STAR_WORK_BOUND = 5
                 @test x.result["n_ends_with_undetermined_shunt"] == 40 && x.result["exceeds_reference"] === nothing
                 @test LPF.codes(x) == [W_UNASSESSED]
             else
-                @test x.result == base && LPF.codes(x) == [W_PLACEMENT]
+                @test x.result == base && LPF.codes(x) == [I_PLACEMENT]
             end
         end
         # Correct placement does not depend on the role of the shunts.
@@ -526,7 +526,7 @@ const STAR_WORK_BOUND = 5
         x = LPF.placement(LPF.network(fill([2, 2, 2, 0], 40)))
         @test x.result["records_per_customer"] == 2 && x.result["n_shared_buses"] == 0 && isempty(x.findings)
         x = LPF.placement(LPF.network(fill([4, 2, 2, 0], 40)))
-        @test x.result["n_shared_buses"] == 40 == x.result["n_paired_buses"] && W_PLACEMENT in LPF.codes(x)
+        @test x.result["n_shared_buses"] == 40 == x.result["n_paired_buses"] && I_PLACEMENT in LPF.codes(x)
     end
 
     @testset "What makes an end empty" begin
@@ -603,7 +603,7 @@ const STAR_WORK_BOUND = 5
         net = LPF.network(LPF.piled(60, 60))                                # 12 areas of 15 load buses, 20 loads
         areas_without_length(n) = (y = deepcopy(net); foreach(k -> delete!(y["line"]["a$k-a$k.j1"], "length"), 1:n); y)
         x = LPF.placement(areas_without_length(1))                          # 20 of 240 loads: 8.3 %
-        @test x.result["status"] == "assessed" && x.result["n_loads_left_out"] == 20 && LPF.codes(x) == [W_PLACEMENT]
+        @test x.result["status"] == "assessed" && x.result["n_loads_left_out"] == 20 && LPF.codes(x) == [I_PLACEMENT]
         x = LPF.placement(areas_without_length(2))                          # 16.7 %
         @test (x.result["status"], x.result["reason"]) == ("indeterminate", "loads_left_out")
         @test x.result["loads_left_out"] == Dict("line_without_length" => 40, "no_nominal_voltage" => 0)
@@ -642,31 +642,40 @@ const STAR_WORK_BOUND = 5
     @testset "Reports and serialization" begin
         net = LPF.network(LPF.piled(40, 40))
         report = analyze(net)
-        f = only(f for f in report.findings if f.code == W_PLACEMENT)
+        f = only(f for f in report.findings if f.code == I_PLACEMENT)
         d = report.results[:service_areas]["load_placement"]
         @test d["exceeds_reference"] === true
         json = JSON3.read(sprint(io -> BMOPFTools.render_json(report, io)))
         @test json.results.service_areas.load_placement.n_paired_buses == 40
-        g = only(g for g in json.findings if g.code == W_PLACEMENT)
+        g = only(g for g in json.findings if g.code == I_PLACEMENT)
         @test g.detail.tests[1].n == 40 && g.detail.areas[1].buses[1].distance_m == 24.0
         @test g.detail.general_limits_assumed
         for text in (sprint(io -> BMOPFTools.render_markdown(report, io)), sprint(io -> BMOPFTools.render_terminal(report, io)))
-            @test occursin("Load placement", text) && occursin(W_PLACEMENT, text)
+            @test occursin("Load placement", text) && occursin(I_PLACEMENT, text)
         end
+        # It is an observation: with the check switched off by its limits, the same
+        # network has as many errors and warnings, and one Finding less.
+        high = load_config()
+        merge!(high["provenance"]["load_placement"], Dict("reference_share" => 1.0, "reference_share_mains" => 1.0))
+        without = analyze(net; config=high)
+        severities(r) = [count(f -> f.severity == s, r.findings) for s in (ERROR, WARNING, INFO)]
+        @test severities(report) == severities(without) + [0, 0, 1]
+        @test report.results[:assessment]["checks"] |> cs -> all(c["status"] == only(
+            o["status"] for o in without.results[:assessment]["checks"] if o["check"] == c["check"]) for c in cs)
         row = only(c for c in report.results[:assessment]["checks"] if c["check"] == "load_placement")
         @test row["status"] == "assessed"
-        # The advice to merge loads refers to the warning, and only then.
+        # The advice to merge loads refers to the placement note, and only then.
         merge_advice(r) = only(f.message for f in r.findings if f.code == "I.RED.LOAD_MERGEABLE")
-        @test occursin(W_PLACEMENT, merge_advice(report))
+        @test occursin(I_PLACEMENT, merge_advice(report))
         quiet = analyze(LPF.network(LPF.piled(40, 1)))
-        @test !any(f -> f.code == W_PLACEMENT, quiet.findings) && !occursin(W_PLACEMENT, merge_advice(quiet))
+        @test !any(f -> f.code == I_PLACEMENT, quiet.findings) && !occursin(I_PLACEMENT, merge_advice(quiet))
         # Where the check does not apply the reports have no line on it.
         small = analyze(LPF.network(LPF.piled(5, 5)))
         @test !occursin("Load placement", sprint(io -> BMOPFTools.render_markdown(small, io)))
         # The verdict follows the configuration of the call.
         loose = load_config()
         merge!(loose["provenance"]["load_placement"], Dict("reference_share" => 0.5, "reference_share_mains" => 0.5))
-        @test !any(f -> f.code == W_PLACEMENT, analyze(net; config=loose).findings)
+        @test !any(f -> f.code == I_PLACEMENT, analyze(net; config=loose).findings)
     end
 
     @testset "Minimized witness" begin
@@ -676,10 +685,10 @@ const STAR_WORK_BOUND = 5
         @test LPF.critical(100, 3 // 50) == 13
         x = LPF.placement(file("piled_100_load_buses.json"))
         @test (x.result["n_load_buses"], x.result["n_paired_buses"], x.result["n_customers"]) == (100, 13, 113)
-        @test LPF.codes(x) == [W_PLACEMENT]
-        # Moving any one of the 13 customers back silences the warning.
+        @test LPF.codes(x) == [I_PLACEMENT]
+        # Moving any one of the 13 customers back silences the Finding.
         net = file("piled_100_load_buses.json")
-        pair = first(first(LPF.finding(x, W_PLACEMENT).detail["areas"])["buses"])
+        pair = first(first(LPF.finding(x, I_PLACEMENT).detail["areas"])["buses"])
         moved = first(sort([id for (id, l) in net["load"] if l["bus"] == pair["bus"]]))
         net["load"][moved]["bus"] = pair["free_end"]
         x = LPF.placement(net)

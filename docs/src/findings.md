@@ -569,22 +569,28 @@ verdict per network. The definitions, the test and the result keys are in
 `provenance.load_placement.*` of the
 [configuration reference](@ref config-reference).
 
-Read the 6 % limit as a judgment. It comes from a design study in December 2026 of
-190 networks with 100 or more load buses, of which ten had loads placed by
-address, all ten from one utility and one conversion method. In that study the
-prototype of the check warned on nine of the ten and on none of the others. This
-check, which leaves out looped services, was not run on those networks. On synthetic streets with a
-correct placement it warned on none of 799 with assumed ordinary rates of flats,
-vacant connections, street lights and looped services, and on 309 of 387 with twice
-those rates; [Load placement](analysis_results.md#Load-placement) has the figures by layout. No
-placement was checked in the field.
+`I.PROV.LOAD_PLACEMENT` is informational because its 6 % limit is one fixed share. It
+does not adapt to the number of services per junction or to the local rates of
+flats, vacant ends and street lights. On synthetic streets with a correct placement
+and assumed ordinary rates it was raised for none of 899 networks in nine layouts
+with fewer than six services at most junctions. With six services at every junction
+it was raised for 7 or 23 of 100, depending on the distance between junctions, and with eight for 25 or 89. With 10 % flats instead of
+5 % it was raised for 35 to 100 of 100, depending on the layout, and with 15 % for all.
+[Load placement](analysis_results.md#Load-placement) has the figures.
+
+Its absence does not show that a placement is right. Customers piled in pairs,
+customers moved to the end of another pole, and piling that leaves fewer than 100
+load buses are not reported. The limit comes from a design study in December 2026
+of 190 networks. Its rule, which counted looped services, flagged nine of the ten networks placed by
+address and none of the others. The rule of this check was not run on those
+networks. No placement was checked in the field.
 
 | Code | Sev | Trigger & rationale |
 |---|---|---|
-| `W.PROV.LOAD_PLACEMENT` | W | More low-voltage load buses hold several customers and can each be paired with an empty service end of their own nearby than the limit allows: 6 % of the load buses, or 9 % when loads on mains buses count too, each at the 1 % level of a binomial test, with at least five paired buses. Loads may have been assigned to the wrong connection points, which shifts voltage drop and loading between services. Two customers at a service end count only when an empty end leaves the same point; otherwise they are taken as a looped service. Flats, vacant connections, a looped service beside a vacant one, and customers with several load records (a controlled load, a duplicate, or production that is not a negative load on the same terminals) give the same pattern, so check how the loads were assigned. `detail["tests"]` gives each count with its limit and p-value, and `detail["areas"]` lists the areas with most pairs (at most 20, with at most ten buses each, the free end of each and the distance). With `provenance.load_placement.region` empty, the general limits apply and the message says so; `detail["general_limits_assumed"]` is then true. `GB` and `UK` count only buses with more than two customers, against 5 %, because looped services are common there; that misses most smaller errors. |
+| `I.PROV.LOAD_PLACEMENT` | I | More low-voltage load buses hold several customers and can each be paired with an empty service end of their own nearby than the limit allows: 6 % of the load buses, or 9 % when loads on mains buses count too, each at the 1 % level of a binomial test, with at least five paired buses. The pattern is consistent with loads assigned to the wrong connection points, which would shift voltage drop and loading between services. Two customers at a service end count only when an empty end leaves the same point; otherwise they are taken as a looped service. Correct placements show the pattern too: flats, vacant connections, six or more services at one junction, a looped service beside a vacant one, and customers with several load records (a controlled load, a duplicate, or production that is not a negative load on the same terminals) all add to the count. Check the assignment when loads were placed by address or position. `detail["tests"]` gives each count with its limit and p-value, and `detail["areas"]` lists the areas with most pairs (at most 20, with at most ten buses each, the free end of each and the distance). With `provenance.load_placement.region` empty, the general limits apply and the message says so; `detail["general_limits_assumed"]` is then true. `GB` and `UK` count only buses with more than two customers, against 5 %, because looped services are common there; that misses most smaller errors. |
 | `I.PROV.LOAD_SHARED_BUSES` | I | At least 25 % of the low-voltage load buses hold more customers than one connection normally serves, and some of them have no free service end of their own nearby (`detail["n_shared_buses_without_free_end"]`). The service lines of these customers are missing from the model, or the customers share a connection. The voltage drop on missing service lines is not in the results. Expected where half of the services or more are looped. |
 | `I.PROV.LOAD_RESOLUTION_MIXED` | I | At least five low-voltage areas, with at least 10 % of all service ends, have one or a few loads for the whole area, while other areas have loads at individual connections. Voltage drop and service loading are not comparable between the two groups. |
-| `W.PROV.LOAD_PLACEMENT_UNASSESSED` | W | The network is large enough for the check, but the case does not state enough to decide. `detail["reason"]` is `implausible_line_lengths` when the lines are shorter than 0.5 m per load point, as with lengths in kilometers, `loads_left_out` when more than 10 % of the loads, or so many that fewer than 100 load buses remain, are in areas with a line without a valid length or without a single nominal voltage, `undetermined_shunts` when the answer depends on line ends with a shunt whose terminal may be a neutral or a phase, and `search_limit_reached` when more than 500 points lie within the search radius of a bus and the pairs beyond them could change the answer. Give the lines a length in meters, connect the areas to a source, or declare `terminal_conventions`. |
+| `W.PROV.LOAD_PLACEMENT_UNASSESSED` | W | The network is large enough for the check, but the case does not state enough to decide. `detail["reason"]` is `implausible_line_lengths` when the lines are shorter than 0.5 m per load point, as with lengths in kilometers or in a compact installation such as a meter board, `loads_left_out` when more than 10 % of the loads, or so many that fewer than 100 load buses remain, are in areas with a line without a valid length or without a single nominal voltage, `undetermined_shunts` when the answer depends on line ends with a shunt whose terminal may be a neutral or a phase, and `search_limit_reached` when more than 500 points lie within the search radius of a bus and the pairs beyond them could change the answer. Give the lines a length in meters, connect the areas to a source, or declare `terminal_conventions`. |
 
 ### Control devices
 

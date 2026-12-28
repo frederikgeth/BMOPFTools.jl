@@ -16,7 +16,7 @@ and authorized CC BY 4.0 on 2026-09-26. The common grant and attribution are in
 | `scientific_review/`, `transformer_interoperability/`, `powerio_duplicate_new/`, `parameter_updates/` | Minimized package-behavior witnesses; consuming tests and local READMEs describe their purpose. |
 | `analysis_network/` | Original synthetic workshop feeder for analysis, serialization and diagnostic tests. See its README for intentional defects. |
 | `schema_alias/` | Original one-bus URI regression. |
-| `load_placement/` | Original synthetic network with 13 of 113 customers moved to the next service, the minimized witness for `W.PROV.LOAD_PLACEMENT`. See its README. |
+| `load_placement/` | Original synthetic network with 13 of 113 customers moved to the next service, the minimized witness for `I.PROV.LOAD_PLACEMENT`. See its README. |
 | `droop_flat_region/` | Original synthetic two-PV feeder and DC-linked converter pair, the minimized witnesses for the spline-encoding Hessian failure at zero IBR or converter output. See its README. |
 | `global_optimality/` | Original synthetic dispatch cases for the global-optimality certificate (issue #574). See its README. |
 | `powerio_geolayer_bmopf.json` | Original synthetic three-bus case written by PowerIO 0.11.11 (BMOPF 0.1.0) with its `extras.geojson` GeoLayer; regenerate with `scripts/regenerate_powerio_geolayer.jl`. |
