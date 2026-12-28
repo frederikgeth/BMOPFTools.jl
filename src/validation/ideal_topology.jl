@@ -24,6 +24,9 @@ _terminal_list(x) = (x isa AbstractVector && all(t -> t isa AbstractString, x)) 
     String[String(t) for t in x] : String[]
 _bus_id(x) = x isa AbstractString ? String(x) : ""
 
+# Whether a switch record is open. An absent state reads as closed, as in the OPF.
+_open_ac_switch(sw) = get(sw, "open_switch", false) === true
+
 # Terminal roles, or `nothing` when the case is too malformed to resolve them
 # (a bad `terminal_conventions` block, a `terminal_names` that is not a list).
 # Those defects are reported by the schema and conventions checks.
@@ -1211,7 +1214,7 @@ function _ac_ideal_loops(net::Dict{String,Any})
     switches = get(net, "switch", Dict())
     for id in sort!(collect(String.(keys(switches))))
         sw = switches[id]; sw isa Dict || continue
-        get(sw, "open_switch", false) === true && continue
+        _open_ac_switch(sw) && continue
         bf = _bus_id(get(sw, "bus_from", "")); bt = _bus_id(get(sw, "bus_to", ""))
         tmf = _terminal_list(get(sw, "terminal_map_from", String[]))
         tmt = _terminal_list(get(sw, "terminal_map_to", String[]))
@@ -1303,7 +1306,7 @@ function _ac_decoupled_ideal_conductors(net::Dict{String,Any})
     switches = get(net, "switch", Dict())
     for id in sort!(collect(String.(keys(switches))))
         sw = switches[id]; sw isa Dict || continue
-        get(sw, "open_switch", false) === true && continue
+        _open_ac_switch(sw) && continue
         bf = _bus_id(get(sw, "bus_from", "")); bt = _bus_id(get(sw, "bus_to", ""))
         tmf = _terminal_list(get(sw, "terminal_map_from", String[]))
         tmt = _terminal_list(get(sw, "terminal_map_to", String[]))
@@ -1344,7 +1347,7 @@ function _ac_attached_terminals(net::Dict{String,Any}, passive)
     ideal = Set((c.element, c.id, c.conductor) for c in passive)
     for record in _connection_records_uncached(net)
         record.kind == "switch" && record.component isa AbstractDict &&
-            get(record.component, "open_switch", false) === true && continue
+            _open_ac_switch(record.component) && continue
         for e in _connection_endpoints(record)
             e.map isa AbstractVector || continue
             for k in eachindex(e.map)
