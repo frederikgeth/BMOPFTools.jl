@@ -1,13 +1,13 @@
 # BMOPF Network Summary: eu_tn_four_wire
 
-**Generated:** 2026-12-28 01:35:10  
+**Generated:** 2026-12-28 02:47:17  
 **Findings:** 0 errors · 1 warnings · 7 info  
 **Convention:** MV_5.8kV: no branch conductors represented; LV_231V: 4-wire; 1 grounding point(s); series-only line model
 
 ---
 
 
-**Assessment coverage:** 1 assessed, 2 indeterminate, 1 skipped, 4 not applicable (of 8 tracked checks; not a validation score).
+**Assessment coverage:** 1 assessed, 2 indeterminate, 1 skipped, 5 not applicable (of 9 tracked checks; not a validation score).
 - structural schema: skipped for 1 of 1 document(s) — unsupported schema structural validation skipped (1)
 - boundary distance: indeterminate for 1 of 2 galvanic zone(s) — unresolved boundary (1); not applicable for 1 — single bus zone (1)
 - feeder threshold: indeterminate for 1 of 2 galvanic zone(s) — unresolved boundary (1); not applicable for 1 — single bus zone (1)
