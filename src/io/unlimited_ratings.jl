@@ -15,7 +15,8 @@
 # writes the infinity as null. `case_sha256` hashes the case as parsed, so a case and its file have one
 # fingerprint.
 # A null for the whole field is not a spelling of "unlimited" and is refused: by
-# `_s_max_shape_issue` for `s_max`, and by `parse_bmopf` and the schema for a voltage limit.
+# `_s_max_shape_issue` for `s_max`; for a voltage limit by `parse_bmopf`, the functions that
+# solve and `augment_case` (`_reject_null_limit_arrays`), and reported by `schema_check`.
 const _BUS_VOLTAGE_LIMIT_ARRAYS = (("v_min", -Inf), ("v_max", Inf), ("vpn_min", -Inf),
     ("vpn_max", Inf), ("vpp_min", -Inf), ("vpp_max", Inf))
 const _NO_LIMIT_ENTRIES = (("bus", _BUS_VOLTAGE_LIMIT_ARRAYS),
@@ -28,6 +29,20 @@ _is_unlimited_entry(field, x) = x === nothing || x isa Real && x == get(_NO_LIMI
 # Whether a limit field, an array or a number, has an entry that limits something.
 _limits_something(record, field) = (v = get(record, field, nothing);
     v isa AbstractVector ? any(x -> !_is_unlimited_entry(field, x), v) : !_is_unlimited_entry(field, v))
+
+_null_limit_array_message(bid, field) = "Bus '$bid' field `$field` is null as a whole. Leave the field out for no " *
+    "limit on any conductor or pair; null (`nothing` in memory) stands for no limit only as an entry of the array."
+
+# The `(bus, field)` whose whole voltage limit array is null.
+_null_limit_arrays(net::AbstractDict) = (buses = get(net, "bus", nothing);
+    buses isa AbstractDict ? [(string(bid), field) for (bid, bus) in buses if bus isa AbstractDict
+        for (field, _) in _BUS_VOLTAGE_LIMIT_ARRAYS if haskey(bus, field) && bus[field] === nothing] : Tuple{String,String}[])
+
+function _reject_null_limit_arrays(net::AbstractDict)
+    found = _null_limit_arrays(net)
+    isempty(found) || throw(ArgumentError(_null_limit_array_message(minimum(found)...)))
+    return
+end
 
 _has_entry(pred, c, (field, none)) = c isa AbstractDict &&
     get(c, field, nothing) isa AbstractVector && any(x -> pred(x, none), c[field])

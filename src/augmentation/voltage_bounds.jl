@@ -287,7 +287,8 @@ function _unfed(cn::_ConductorNominals, bid, phases)
         label = cn.label(bid, t)
         (ctx.is_return(bid, label) || _carries_supply(cn, bid, t)) && continue
         c = ctx.conductor(bid, label)
-        out[t] = c in cn.unproven ? "inferred_roles" : c in cn.supplied ? cn.undecided[c] : "no_supply"
+        out[t] = c in cn.unproven ? "inferred_roles" : c in cn.supplied ? cn.undecided[c] :
+            c in cn.misnamed ? "neutral_is_phase" : "no_supply"
     end
     out
 end
@@ -337,8 +338,13 @@ function _apply_voltage_bounds!(net′::Dict{String,Any},
     end
     # Bounds are there, but not for the conductors or pairs that nothing feeds.
     unlimited!(bid, family, reasons) = isempty(reasons) || decline!(bid, family, reasons,
-        "conductor_voltage_unknown", "nothing feeds"; outcome="no nominal limit")
+        "conductor_voltage_unknown", "no supply is shown for"; outcome="no nominal limit")
     wanted(bus, family) = !haskey(bus, "$(family)_min") || !haskey(bus, "$(family)_max")
+
+    for o in cn.overrides
+        push!(entries, TransformEntry(:bus, o.bus, "terminal_names", nothing, nothing, "terminal_role_from_circuit", :heuristic,
+            "terminal $(o.terminal) is taken as a $(o.role) for the voltage bounds, not as the $(o.labeled) its label states: $(o.why)"))
+    end
 
     for (bid, bus) in buses
         bus isa Dict || continue

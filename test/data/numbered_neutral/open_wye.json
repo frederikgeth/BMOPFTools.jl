@@ -1,0 +1,117 @@
+{
+  "bus": {
+    "s": {
+      "terminal_names": [
+        "1",
+        "2",
+        "3",
+        "4"
+      ],
+      "perfectly_grounded_terminals": [
+        "4"
+      ]
+    },
+    "l": {
+      "terminal_names": [
+        "1",
+        "2",
+        "4"
+      ],
+      "perfectly_grounded_terminals": [
+        "4"
+      ]
+    }
+  },
+  "voltage_source": {
+    "grid": {
+      "bus": "s",
+      "terminal_map": [
+        "1",
+        "2",
+        "3"
+      ],
+      "v_magnitude": [
+        7200.0,
+        7200.0,
+        7200.0
+      ],
+      "v_angle": [
+        0.0,
+        -2.0943951023931953,
+        2.0943951023931953
+      ]
+    }
+  },
+  "transformer": {
+    "single_phase": {
+      "t1": {
+        "bus_from": "s",
+        "bus_to": "l",
+        "terminal_map_from": [
+          "1",
+          "4"
+        ],
+        "terminal_map_to": [
+          "1",
+          "4"
+        ],
+        "v_nom_from": 7200.0,
+        "v_nom_to": 240.0,
+        "s_rating": 25000.0,
+        "r_series_from": 10.0,
+        "x_series_from": 40.0,
+        "r_series_to": 0.0,
+        "x_series_to": 0.0
+      },
+      "t2": {
+        "bus_from": "s",
+        "bus_to": "l",
+        "terminal_map_from": [
+          "2",
+          "4"
+        ],
+        "terminal_map_to": [
+          "2",
+          "4"
+        ],
+        "v_nom_from": 7200.0,
+        "v_nom_to": 240.0,
+        "s_rating": 25000.0,
+        "r_series_from": 10.0,
+        "x_series_from": 40.0,
+        "r_series_to": 0.0,
+        "x_series_to": 0.0
+      }
+    }
+  },
+  "load": {
+    "d1": {
+      "bus": "l",
+      "configuration": "SINGLE_PHASE",
+      "terminal_map": [
+        "1",
+        "4"
+      ],
+      "p_nom": [
+        3000.0
+      ],
+      "q_nom": [
+        500.0
+      ]
+    },
+    "d2": {
+      "bus": "l",
+      "configuration": "SINGLE_PHASE",
+      "terminal_map": [
+        "2",
+        "4"
+      ],
+      "p_nom": [
+        3000.0
+      ],
+      "q_nom": [
+        500.0
+      ]
+    }
+  }
+}

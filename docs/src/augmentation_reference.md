@@ -495,7 +495,7 @@ the reason:
 | `no_supply` | No source or winding feeds the terminal |
 | `inferred_roles` | The winding that feeds the terminal also ends at one whose role the case neither declares nor shows; `terminal_conventions` settles it |
 | `conflicting_roles` | The connections of the conductor, or its labels and earthing, show both a phase and a neutral; `terminal_conventions` settles labels that disagree |
-| `neutral_is_phase` | The terminal that the case names as the neutral is a phase, such as an earthed delta corner called `n`, so there is no voltage to a neutral |
+| `neutral_is_phase` | The terminal that the case names as the neutral is a phase, such as an earthed delta corner called `n`, so there is no voltage to a neutral. For another terminal: a winding would feed it only if that terminal were a neutral |
 | `isolated_neutral` | The neutral of the bus reaches no source, winding or earth; it is the star point of loads or capacitors |
 | `undecided_level` | The bus is behind a winding whose far voltage the case does not settle, such as a control transformer across the legs of a split-phase service; `v_declared` settles it |
 | `pair_undetermined` | Nothing shows the angle between the two phases, for example behind an open-wye bank with one unit reversed or a Scott connection; `va_nom` settles it |
@@ -511,19 +511,30 @@ switches join.
 1. **What it connects to.** The first three ends of a four-terminal winding, the ends of
    a delta winding, load, generator or capacitor, the outer ends of a center-tapped winding, and a
    source terminal with a voltage are phases. The fourth end of a winding, the center
-   tap, a transformer end that is earthed through a neutral impedance, and the last
-   end of a source that states one voltage fewer than it has terminals are returns.
+   tap, a transformer end that is earthed through a neutral impedance, the last
+   end of a source that states one voltage fewer than it has terminals, and the perfectly
+   grounded wire of a two-wire service that single-phase windings feed are returns.
 2. **Its label.** `terminal_conventions`, or without it a neutral name such as `n`, or
    a, b, c or 1, 2, 3.
-3. **A delta of single-phase windings.** A corner where two of them meet is a phase.
+3. **The single-phase windings that end at it.** Opposite a return it is a phase. The
+   common end of windings to three phases is a return. Where two windings meet, their
+   other sides show whether it is the neutral of a star or the corner of a delta, which
+   is a phase: wound the same way round, it is what the conductor that they share on
+   their other side is; head to tail, it is the opposite.
 4. **Its earthing.** A conductor that is perfectly grounded, held at zero volts by a
-   source, or earthed through a shunt that is not capacitive is a return.
-5. **The other end of a single-phase winding.** Opposite a return it is a phase.
+   source, or earthed through a shunt that is not capacitive is a return. Both a neutral
+   and a delta corner can be earthed, so this applies only once step 3 cannot make the
+   conductor a corner. Two earthed conductors that share windings wound the same way
+   round are neutrals together.
+
+Steps 3 and 4 repeat until nothing changes.
 
 An earthed corner of a delta is therefore a phase at 0 V, whatever its label, and the
 neutral `4` of a case numbered 1 to 4 is a return where the case shows it. Where the
 evidence disagrees, or there is none, the conductor gets no bound, and the Finding
-gives `conflicting_roles` or `inferred_roles`. The fourth end of a generator, IBR,
+gives `conflicting_roles` or `inferred_roles`. Where the circuit overrides a label,
+declared or not, the manifest has an entry with the rule `terminal_role_from_circuit`
+that says what shows the role. The fourth end of a generator, IBR,
 capacitor or shunt is not used as evidence of a return.
 
 If a conductor that is fed has an undetermined voltage, the whole array is left

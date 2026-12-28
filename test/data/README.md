@@ -10,6 +10,7 @@ and authorized CC BY 4.0 on 2026-09-26. The common grant and attribution are in
 | `opf_review_oracles/` | Original synthetic OpenDSS decks, each isolating one defect from the November 2026 OPF engine review and consumed by `test/opf_review_opendss_tests.jl`. See its `license.md`. |
 | `regulator_bonds/` | Original synthetic OpenDSS decks: a regulator earthed on both sides, and two regulators that share a neutral bushing (issue #979), consumed by `test/regulator_bond_tests.jl`. See its README. |
 | `capacitor_star/` | Original synthetic OpenDSS decks: a wye capacitor bank on a three-wire bus with its star point at earth and floating (issue #897), consumed by `test/powerflow_comparison_tests.jl`. |
+| `numbered_neutral/` | Original synthetic single-phase transformer banks whose neutral or delta corner no label declares (issue #960). See its README. |
 | `line_geometry/` | Original synthetic overhead, concentric-neutral, and tape-shield inputs and independently generated OpenDSS reference matrices. See its README. Replaces the former IEEE-13/Kersting configurations. |
 | `powerio_v08_bmopf.json` | PowerIO 0.8.0 output from the copyright holder's three-bus regression input; conversion provenance described in `test/powerio_v08_tests.jl`. |
 | `pmd_bounds/`, `ybus/`, `issue190_generator.dss` | Copyright-holder-authorized regression inputs. |

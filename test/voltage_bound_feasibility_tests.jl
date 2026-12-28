@@ -40,13 +40,9 @@ const _VBF_OUTSIDE_LIMITS = Dict(
 const _VBF_MARGIN = 2
 # Decks with conductors that nothing ties to the voltage reference, so that their
 # voltages can shift freely (`E.INT.NO_VOLTAGE_REFERENCE`, which the test checks). One
-# success is enough for them. Solves out of the nine settings, per unit / SI units, on
-# one Apple M-series machine; other machines give counts that differ by one or two:
-#
-#                                 synthetic_ts    single_phase
-#   as it is                      9 / 9           9 / 9
-#   bounds before issue #960      6 / 4           8 / 6
-#   bounds now                    6 / 4           8 / 6
+# success is enough for them. The number of settings that solve depends on the machine:
+# with these bounds two Apple machines gave 6 of 9 in per unit and 4 to 6 in SI units for
+# `synthetic_ts`, and 8 to 9 and 6 for `single_phase`; without bounds all solve.
 #
 # `solve_opf` with its default solver solves `synthetic_ts` as it is, and stops with
 # OTHER_ERROR on the augmented deck in both units. With the bounds before issue #960 it
@@ -60,7 +56,8 @@ const _VBF_FRAGILE = ("line_geometry/synthetic_ts.dss", "transformer_interoperab
 const _VBF_WITNESSES = (
     "profiler_systems/na_high_leg_open_delta.json", "profiler_systems/jp_three_wire_v_connection.json",
     "pf_comparison/pf_yd_xfmr.dss", "transformer_interoperability/wye_delta.json",
-    "ybus/passive_yd_xfmr.dss", "nwinding_bare_bus/wye_wye_delta.dss", "pf_comparison/pf_open_delta_reg.dss")
+    "ybus/passive_yd_xfmr.dss", "nwinding_bare_bus/wye_wye_delta.dss", "pf_comparison/pf_open_delta_reg.dss",
+    ("numbered_neutral/$name.json" for name in ("one_unit_bonded", "three_units", "open_wye", "common_neutral", "two_wire", "open_delta_corner"))...)
 
 @testset "augment_case keeps solvable fixtures solvable" begin
     root = joinpath(@__DIR__, "data")
@@ -276,4 +273,92 @@ end
     pmd = to_pmd(variant(true; all_entries=true))
     @test !any(bus -> haskey(bus, "vm_lb") || haskey(bus, "vm_ub"), values(pmd["bus"]))
     @test_throws "per-phase differences" to_pmd(variant(true))
+end
+
+# There is no one entry point to normalize at: the analyses, checks and reductions are
+# public and take the caller's dictionary. So each function in the package that names one of
+# the six arrays is listed here with what turns `nothing` into an infinity before it, or
+# why it needs nothing of the kind. A new one fails this test until it is added, and its
+# public function belongs in the readers of the test above.
+@testset "every function that names a voltage limit array is known to handle `nothing`" begin
+    solve = "`_normalize_bmopf!` on the copy that a solve is built from"
+    checks = "`_solution_inputs`"
+    known = Dict(
+        "src/analysis/diversity.jl" => ["_bus_diversity" => "diversity_analysis"],
+        "src/analysis/load_models.jl" => ["_bus_has_lower_voltage_bound" => "`_limits_something`"],
+        "src/analysis/provenance/data_quality.jl" => ["_check_bus_voltage_bound_$x" => "provenance_analysis"
+            for x in ("redundancy", "consistency", "applicability", "overlap")],
+        "src/analysis/provenance/earth_points.jl" => ["_earthing_profile" => "keys of an earthing profile, not of a bus"],
+        "src/augmentation/service_phase_edit.jl" => ["_service_collapse" => "tests for presence only"],
+        "src/augmentation/voltage_bounds.jl" => ["_apply_voltage_bounds!" => "augment_case"],
+        "src/infeasibility/infeasibility.jl" => ["_phase_vbounds" => "`_is_unlimited_entry`"],
+        "src/infeasibility/preflight.jl" => [x => "infeasibility_preflight" for x in ("_BUS_VOLTAGE_MAGNITUDE_BOUNDS",
+            "_has_voltage_magnitude_bound", "_check_constraint_conflicts", "_check_source_setpoints")],
+        "src/io/migrate.jl" => ["_reject_scalar_v_bounds!" => "looks at the shape only"],
+        "src/io/parse_bmopf.jl" => ["_resolve_component_ts!" => "`_is_unlimited_entry`"],
+        "src/io/to_pmd.jl" => ["_bus_to_pmd" => "to_pmd"],
+        "src/io/unlimited_ratings.jl" => [x => "the conversion itself" for x in ("_BUS_VOLTAGE_LIMIT_ARRAYS", "_NO_LIMIT_ENTRIES",
+            "_NO_LIMIT_VALUE", "_is_unlimited_entry", "_limits_something", "_null_limit_arrays")],
+        "src/network/kron_reduce.jl" => [x => "kron_reduce_neutrals" for x in ("_kr_preflight_time_series", "_kr_row_limit_fields")],
+        "src/network/neutral_kron.jl" => [x => "kron_reduce_neutrals" for x in ("_nk_preflight_ts!", "_nk_adapt_bus_bounds!", "kron_reduce_neutrals")],
+        "src/network/simplify.jl" => [x => "each public function of the file" for x in ("_series_decision", "_collapse_switch!")],
+        "src/report/render_solution_markdown.jl" => ["_sol_md_voltage" => "reads a finished profile"],
+        "src/report/result_tables.jl" => ["bus_voltage_table" => "is a reader of the test above"],
+        "src/validation/completeness.jl" => ["_OPTIONAL_FIELDS" => "tests for presence only"],
+        "src/validation/device_indexing.jl" => [x => "looks at lengths only" for x in ("_check_device_dimensions!", "_integrity_reports_setpoint_reason")],
+        "src/validation/domain_rules.jl" => [x => "domain_rules_check" for x in ("_check_bus_voltage_bounds",
+            "_PHASE_NEUTRAL_LIMIT_FIELDS", "_droop_limit_band", "_check_source_voltage_margin")],
+        "src/validation/ibr_rules.jl" => ["_declared_droop_window" => solve],
+        "src/validation/schema.jl" => ["_KNOWN_FIELDS" => "field names only"],
+        "src/validation/solution.jl" => [x => checks for x in ("_bus_voltage_limits", "_solution_checks!", "voltage_zone_summary")],
+        "src/validation/solution_inputs.jl" => ["_CASE_LIMITS" => checks],
+        "src/validation/spec_conformance.jl" => ["benchmark_readiness_check" => "is a reader of the test above"],
+        "ext/BMOPFRecipesBaseExt.jl" => ["f" => "plots a finished table"],
+        "ext/BMOPFOpfExt/bus.jl" => [x => solve for x in ("_voltage_limit", "_add_voltage_bounds!", "_add_bus_limit_constraints!")],
+        "ext/BMOPFOpfExt/data_utils.jl" => [x => solve for x in ("_MAGNITUDE_CAP_FIELDS", "_MAGNITUDE_LOWER_FIELDS", "_terminal_vmax_to_ground")],
+        "ext/BMOPFOpfExt/objectives.jl" => ["_quantity_scale" => solve],
+        "ext/BMOPFOpfExt/per_unit.jl" => ["_pu_scale_buses!" => solve],
+        "ext/BMOPFOpfExt/voltage_floor.jl" => ["_declares_lower_voltage_bound" => solve])
+    fields = ("v_min", "v_max", "vpn_min", "vpn_max", "vpp_min", "vpp_max")
+    helpers = (:_BUS_VOLTAGE_LIMIT_ARRAYS, :_is_unlimited_entry, :_limits_something)
+    mentions(x) = x isa String ? x in fields : x isa Symbol ? x in helpers :
+        x isa QuoteNode ? mentions(x.value) : x isa Expr && any(mentions, x.args)
+    # The name that a top-level definition binds.
+    bound(x) = x isa Symbol ? string(x) : x isa QuoteNode ? bound(x.value) :
+        x isa Expr ? bound(x.head === :. ? last(x.args) : first(x.args)) : "?"
+    function definitions!(out, x)
+        x isa Expr || return out
+        if x.head in (:module, :block, :toplevel, :macrocall)
+            foreach(y -> definitions!(out, y), x.args)
+        elseif mentions(x)
+            push!(out, bound(x))
+        end
+        out
+    end
+    root = pkgdir(BMOPFTools)
+    found = Dict{String,Set{String}}()
+    for top in ("src", "ext"), (dir, _, files) in walkdir(joinpath(root, top)), file in files
+        endswith(file, ".jl") || continue
+        path = joinpath(dir, file)
+        names = definitions!(Set{String}(), Meta.parseall(read(path, String)))
+        isempty(names) || (found[replace(relpath(path, root), '\\' => '/')] = names)
+    end
+    @test found == Dict(file => Set(first.(names)) for (file, names) in known)
+end
+
+@testset "null in place of a whole voltage limit array is refused everywhere" begin
+    path = joinpath(@__DIR__, "data", "powerio_v08_bmopf.json")
+    for field in ("v_min", "v_max", "vpn_min", "vpn_max", "vpp_min", "vpp_max"), declares_schema in (true, false)
+        net = parse_bmopf(path)
+        net["bus"]["secbus"][field] = nothing
+        declares_schema || delete!(net, "meta")
+        why = "field `$field` is null as a whole. Leave the field out"
+        @test_throws why solve_opf(net)
+        @test_throws why augment_case(net)
+        @test_throws why parse_bmopf(JSON3.write(net); from_string=true)
+        found = BMOPFTools.Finding[]
+        schema_check(net, found)
+        issue = only(filter(f -> f.code == "E.SCHEMA.TYPE", found))
+        @test issue.severity == BMOPFTools.ERROR && issue.component_id == "secbus" && occursin(why, issue.message)
+    end
 end

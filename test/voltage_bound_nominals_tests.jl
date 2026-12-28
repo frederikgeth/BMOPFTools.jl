@@ -261,16 +261,86 @@ end
             extra=_WV_D("s" => _wv_bus("1", "2", "3", "4"), "l" => _wv_bus("1", "4")), source_terminals=nums[1:3]))
         r = _vbn(net)
         @test !haskey(r.bus, "v_min") && Set(values(r.reasons["v"])) == Set(["inferred_roles"])
-        # One wire and an earthed phase terminal feed the unit: it is energized. Its
-        # level is not settled by roles, which is the reason given, not `no_supply`.
+        # One wire feeds the unit, and the other end is earthed there: a two-wire service.
+        # `b` is its return, although the case declares it a phase, and the record says so.
         net = _wv_two("single_phase", ("a", "b"), ln, ("a", "n"), 240;
             extra=_WV_D("p" => _wv_bus("a", "b"; perfectly_grounded_terminals=["b"]), "l" => _wv_bus("a", "n")))
         only(values(net["transformer"]["single_phase"]))["bus_from"] = "p"
         net["line"] = _WV_D("x" => _WV_D("bus_from" => "s", "bus_to" => "p", "length" => 1.0,
             "terminal_map_from" => ["a"], "terminal_map_to" => ["a"]))
+        r = _vbn(net)
+        @test _vbn_same(r.nominal["vpn"], [240])
+        note = only(e.note for e in r.manifest.entries if e.rule == "terminal_role_from_circuit")
+        @test occursin("terminal b is taken as a return", note) && occursin("two-wire service", note)
+        # With another phase on the pole, `b` may be the earthed corner of a delta.
+        net["bus"]["p"]["terminal_names"] = ["a", "b", "c"]
         @test _vbn(net).reasons["vpn"] == Dict("a" => "undecided_level")
-        net["bus"]["l"]["v_declared"] = 240.0
-        @test _vbn_same(_vbn(net).nominal["vpn"], [240])
+    end
+
+    @testset "an earthed neutral that single-phase units share" begin
+        read_case(name) = parse_bmopf(joinpath(@__DIR__, "data", "numbered_neutral", name * ".json"))
+        limits(net, bus) = first(augment_case(net))["bus"][bus]
+        rename(net, names) = _vbn_relabel(net, Dict(zip(("1", "2", "3", "4"), names)))
+        # 7200 V and 240 V per conductor are the ratings, and 240√3 V stands between the
+        # phases of the wye banks. The last name is the neutral: no limit on it.
+        for (name, high, low) in (("one_unit_bonded", 1, 1), ("three_units", 3, 3), ("open_wye", 3, 2), ("common_neutral", 3, 1)),
+            names in (("1", "2", "3", "4"), ("r", "s", "t", "m"), ("a", "b", "c", "x"))
+            net = rename(read_case(name), names)
+            for (bus, v, n) in (("s", 7200, high), ("l", 240, low))
+                b = limits(net, bus)
+                @test _vbn_same(b["v_min"][1:n], fill(0.85v, n)) && _vbn_same(b["v_max"][1:n], fill(1.15v, n))
+                @test b["v_min"][n+1:end] == [-Inf] && b["v_max"][n+1:end] == [Inf]
+            end
+            low > 1 && @test _vbn_same(limits(net, "l")["vpp_max"][1], 1.1 * 240sqrt(3))
+            @test _vbn_role(net, "l", names[4]) === :return
+        end
+        # Without its earth the common end of three units on three phases is still the star
+        # point, and the low-voltage one is earthed.
+        net = read_case("three_units"); delete!(net["bus"]["s"], "perfectly_grounded_terminals")
+        @test _vbn_role(net, "s", "4") === :return && _vbn_role(net, "l", "4") === :return
+        # One unit the other way round does not make the star point a corner. The angles to
+        # its phase are not shown.
+        net = read_case("three_units"); net["transformer"]["single_phase"]["t3"]["terminal_map_to"] = ["4", "3"]
+        @test _vbn_role(net, "l", "4") === :return
+        @test _vbn(net).reasons["vpp"] == Dict("1-3" => "pair_undetermined", "2-3" => "pair_undetermined")
+        # Two units across phases that meet at the earthed `4`: a delta corner. The other
+        # two phases are at 240 V to it and to each other.
+        r = _vbn(read_case("open_delta_corner"))
+        @test _vbn_same(r.nominal["vpp"], fill(240, 3)) && Set(values(r.reasons["v"])) == Set(["earthed_phase"])
+        for names in (("1", "2", "3", "4"), ("r", "s", "t", "m"))
+            net = rename(read_case("open_delta_corner"), names)
+            @test _vbn_role(net, "l", names[4]) === :phase && _vbn_role(net, "s", names[4]) === :return
+            # Without a phase label nothing shows the other two ends to be phases.
+            names[1] == "r" && @test !haskey(_vbn(net).bus, "v_max") && "inferred_roles" in values(_vbn(net).reasons["v"])
+        end
+        # A two-wire service with one wire earthed, whatever the two are called.
+        for names in (("1", "2"), ("a", "b"), ("p", "q"))
+            net = _vbn_relabel(read_case("two_wire"), Dict(zip(("1", "2"), names)))
+            b = limits(net, "l")
+            @test _vbn_same(b["v_min"][1], 0.85 * 240) && b["v_min"][2] == -Inf && !haskey(b, "vpp_min")
+        end
+    end
+
+    @testset "a label that the circuit contradicts is recorded" begin
+        # The center tap is called `b` and an outer end `n`: 120 V from `a` to `b`.
+        net = _wv_two("center_tap", ("a", "n"), ln, ("a", "b", "n"), 120; extra=low("a", "b", "n"))
+        r = _vbn(net)
+        notes = Dict(e.component_id => e.note for e in r.manifest.entries if e.rule == "terminal_role_from_circuit" && occursin("terminal b ", e.note))
+        @test occursin("as a return", notes["l"]) && occursin("the phase its label states: the middle end of a center-tap winding", notes["l"])
+        @test _vbn_same(r.bus["v_max"][1], 1.15 * 120) && r.bus["v_max"][2] == Inf
+        @test r.reasons["vpn"] == Dict("n" => "neutral_is_phase")
+        # Nothing contradicts the labels of the usual case.
+        @test !any(e -> e.rule == "terminal_role_from_circuit",
+            _vbn(_wv_two("center_tap", ("a", "n"), ln, ("a", "n", "b"), 120; extra=low("a", "b", "n"))).manifest.entries)
+        # A unit from `a` to an `n` that a delta load makes a phase: the winding is fed only
+        # if `n` were the neutral, and that is the reason, not `no_supply`.
+        net = _wv_two("single_phase", ("a", "n"), ln, ("a", "n"), 230; extra=_WV_D("p" => _wv_bus("a", "b", "n"), "l" => _wv_bus("a", "n")))
+        only(values(net["transformer"]["single_phase"]))["bus_from"] = "p"
+        net["line"] = _WV_D("x" => _WV_D("bus_from" => "s", "bus_to" => "p", "length" => 1.0,
+            "terminal_map_from" => ["a"], "terminal_map_to" => ["a"]))
+        net["load"] = _WV_D("motor" => _WV_D("bus" => "p", "terminal_map" => ["a", "b", "n"], "configuration" => "DELTA",
+            "p_nom" => zeros(3), "q_nom" => zeros(3)))
+        @test _vbn(net).reasons["v"] == Dict("a" => "neutral_is_phase")
     end
 
     @testset "an earthed corner is a phase, whatever its label" begin

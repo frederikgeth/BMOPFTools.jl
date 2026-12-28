@@ -24,4 +24,5 @@ The foundational model is in the [Data input formatting page of the BMOPF specif
   limit there, as in `"v_min": [195.5, null, null]`. In memory it is `-Inf` in a minimum and
   `Inf` in a maximum. An entry of 0 is a stated limit, so the OPF has a row for it,
   except on a terminal that is perfectly grounded or whose voltage a source sets. A `null`
-  in place of the whole array is refused; leave the field out instead.
+  in place of the whole array is refused by `parse_bmopf`, `augment_case` and the functions
+  that solve, and reported by `schema_check`; leave the field out instead.
