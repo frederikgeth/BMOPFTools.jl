@@ -42,13 +42,13 @@
             "id": "review-134f12ac077aa332a09834a4308a50bbac1a8e7a2109f4cff086b651c8f9c831",
             "properties": {
                 "assessment": {
-                    "uncertainty": "The responsible field is unresolved; accuracy and provenance still matter.",
+                    "inspect": "Compare physical versus electrical length, units, coordinate accuracy and source records.",
                     "error_probability": null,
                     "explanation": "The declared values conflict with supported length semantics or geometry.",
                     "observation": "A length declaration is invalid, below its applicable endpoint bound, or several times above it.",
                     "category": "data_inconsistency",
                     "voltage_context": null,
-                    "inspect": "Compare physical versus electrical length, units, coordinate accuracy and source records."
+                    "uncertainty": "The responsible field is unresolved; accuracy and provenance still matter."
                 },
                 "review": {
                     "status": "unreviewed",
@@ -122,13 +122,13 @@
             "id": "review-2021221d763169f8c319463f1a8d088d43c1414aba84a708de316a8281cbe96c",
             "properties": {
                 "assessment": {
-                    "uncertainty": "The responsible field is unresolved; accuracy and provenance still matter.",
+                    "inspect": "Compare physical versus electrical length, units, coordinate accuracy and source records.",
                     "error_probability": null,
                     "explanation": "The declared values conflict with supported length semantics or geometry.",
                     "observation": "A length declaration is invalid, below its applicable endpoint bound, or several times above it.",
                     "category": "data_inconsistency",
                     "voltage_context": null,
-                    "inspect": "Compare physical versus electrical length, units, coordinate accuracy and source records."
+                    "uncertainty": "The responsible field is unresolved; accuracy and provenance still matter."
                 },
                 "review": {
                     "decision": {
@@ -216,13 +216,13 @@
             "id": "review-b8518be2dc7964f53b90a69cdb717b1b9f5057cb9ebdcba8e6d28a5aec0557d1",
             "properties": {
                 "assessment": {
-                    "uncertainty": "The responsible field is unresolved; accuracy and provenance still matter.",
+                    "inspect": "Compare physical versus electrical length, units, coordinate accuracy and source records.",
                     "error_probability": null,
                     "explanation": "The declared values conflict with supported length semantics or geometry.",
                     "observation": "A length declaration is invalid, below its applicable endpoint bound, or several times above it.",
                     "category": "data_inconsistency",
                     "voltage_context": null,
-                    "inspect": "Compare physical versus electrical length, units, coordinate accuracy and source records."
+                    "uncertainty": "The responsible field is unresolved; accuracy and provenance still matter."
                 },
                 "review": {
                     "status": "unreviewed",
@@ -296,13 +296,13 @@
             "id": "review-fb15500cbee7d2914bcfc3e2282163023f79737efa2865aa8d984a6f40579859",
             "properties": {
                 "assessment": {
-                    "uncertainty": "The responsible field is unresolved; accuracy and provenance still matter.",
+                    "inspect": "Compare physical versus electrical length, units, coordinate accuracy and source records.",
                     "error_probability": null,
                     "explanation": "The declared values conflict with supported length semantics or geometry.",
                     "observation": "A length declaration is invalid, below its applicable endpoint bound, or several times above it.",
                     "category": "data_inconsistency",
                     "voltage_context": null,
-                    "inspect": "Compare physical versus electrical length, units, coordinate accuracy and source records."
+                    "uncertainty": "The responsible field is unresolved; accuracy and provenance still matter."
                 },
                 "review": {
                     "status": "unreviewed",
@@ -376,13 +376,13 @@
             "id": "review-2dcded4f8e42258d9d4ae5089259781f5541fff987b3225c92523cb87e2af490",
             "properties": {
                 "assessment": {
-                    "uncertainty": "A long span alone is not evidence of incorrect length or connectivity.",
+                    "inspect": "Compare geographic extent and source routing if unexpected for this case.",
                     "error_probability": null,
                     "explanation": "The threshold provides context; it is not an engineering limit.",
                     "observation": "A span exceeds the configured absolute review threshold.",
                     "category": "context_only",
                     "voltage_context": null,
-                    "inspect": "Compare geographic extent and source routing if unexpected for this case."
+                    "uncertainty": "A long span alone is not evidence of incorrect length or connectivity."
                 },
                 "review": {
                     "status": "unreviewed",
@@ -456,13 +456,13 @@
             "id": "review-f12f8810d39ffaac3005822fa934c17c33a80950ced43ba5eb615e589dc309b9",
             "properties": {
                 "assessment": {
-                    "uncertainty": "A long span alone is not evidence of incorrect length or connectivity.",
+                    "inspect": "Compare geographic extent and source routing if unexpected for this case.",
                     "error_probability": null,
                     "explanation": "The threshold provides context; it is not an engineering limit.",
                     "observation": "A span exceeds the configured absolute review threshold.",
                     "category": "context_only",
                     "voltage_context": null,
-                    "inspect": "Compare geographic extent and source routing if unexpected for this case."
+                    "uncertainty": "A long span alone is not evidence of incorrect length or connectivity."
                 },
                 "review": {
                     "status": "unreviewed",
