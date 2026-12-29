@@ -181,6 +181,7 @@
     "src/analysis/spatial_routes.jl",
     "src/analysis/spatial_topology.jl",
     "src/analysis/switch_scenarios.jl",
+    "src/analysis/topology.jl",
     "src/analysis/transformer_banks.jl",
     "src/analysis/transformer_downstream.jl",
     "src/analysis/transformer_loading.jl",

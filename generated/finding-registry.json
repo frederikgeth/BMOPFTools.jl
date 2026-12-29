@@ -2864,7 +2864,7 @@
       "namespace": "INT",
       "catalogue_section": "INT",
       "section_title": "structural integrity",
-      "meaning": "A branch/transformer component or winding is not an object, a winding list is not an array, a bus identifier is missing/non-string, or an endpoint map is not a nonempty string array. Raw traversal preserves the original winding index and never converts numeric winding fields.",
+      "meaning": "A branch/transformer component or winding is not an object, a winding list is not an array, a bus identifier is missing/non-string, an endpoint map is not a nonempty string array, or the `perfectly_grounded_terminals` of a bus is not a list of terminal names, so that none of its terminals counts as earthed. Raw traversal preserves the original winding index and never converts numeric winding fields.",
       "contract_id": null,
       "knowledge_ids": []
     },
