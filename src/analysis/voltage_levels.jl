@@ -160,7 +160,7 @@ function _winding_phase_to_phase(net, t::AbstractDict, key::String;
     bid=get(t,key=="terminal_map_from" ? "bus_from" : "bus_to",nothing)
     c=Dict{String,Any}("bus"=>bid,"terminal_map"=>tm)
     ctx=_device_index_context(net,"transformer","",c; roles)
-    ctx.evidence["reason"]===nothing && ctx.evidence["resolved_roles"]==["phase","phase"]
+    ctx.reason===nothing && ctx.roles==["phase","phase"]
 end
 
 # Buses propagation starts from, highest voltage first, so that the result does
@@ -234,7 +234,7 @@ function _build_voltage_adjacency(net::Dict{String,Any};
     # decide where the coils of a pair stand (`winding_voltage.jl`), a
     # two-terminal coil counts with its v_nom.
     n_winding = get(xfmr, "n_winding", Dict())
-    context = isempty(n_winding) ? nothing : _WindingContext(net)
+    context = isempty(n_winding) ? nothing : _winding_context(net)
     order = findfirst(==("n_winding"), TRANSFORMER_SUBTYPES)
     for (id, t) in n_winding
         ws = _nw_windings(t)
@@ -583,3 +583,8 @@ function _propagate_voltages(net, assigned)
 
     assigned
 end
+
+# The voltage levels for a pass that needs them as input. Computed once per
+# analysis run; read-only for callers.
+_voltage_levels(net) =
+    _memoized(() -> voltage_level_analysis(net, Finding[]), :voltage_levels, net)

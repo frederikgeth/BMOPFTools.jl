@@ -57,6 +57,10 @@ struct _WindingContext{S,C,R}
     legs::Set{Tuple{String,String}}
 end
 
+# Resolved once per analysis run; read-only for callers.
+_winding_context(net::Dict{String,Any}) =
+    _memoized(() -> _WindingContext(net), :winding_context, net)
+
 function _WindingContext(net::Dict{String,Any})
     roles = _index_roles(net)
     buses = _table(net, "bus")

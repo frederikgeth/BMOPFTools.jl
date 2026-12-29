@@ -100,8 +100,8 @@ function _line_z_complex(line::Dict{String,Any}, linecodes::AbstractDict)
     lcid === nothing && return (nothing, 0)
     lc = get(linecodes, lcid, nothing)
     lc === nothing && return (nothing, 0)
-    R = _pattern_keys_to_matrix(lc, "R_series_")
-    X = _pattern_keys_to_matrix(lc, "X_series_")
+    R = _linecode_matrix(lc, :R_series_)
+    X = _linecode_matrix(lc, :X_series_)
     R === nothing && X === nothing && return (nothing, 0)
     R === nothing && (R = zeros(size(X)...))
     X === nothing && (X = zeros(size(R)...))
@@ -111,6 +111,11 @@ function _line_z_complex(line::Dict{String,Any}, linecodes::AbstractDict)
         "Line length must be finite and nonnegative (got $len)."))
     (complex.(R .* len, X .* len), size(R, 1))
 end
+
+# A matrix of a line code, read once per analysis run although many lines share
+# the code. Read-only for callers.
+_linecode_matrix(lc, prefix::Symbol) =
+    _memoized(() -> _pattern_keys_to_matrix(lc, String(prefix)), prefix, lc)
 
 function _check_line_rx(R, X)
     size(R) == size(X) && size(R, 1) == size(R, 2) || throw(ArgumentError(
@@ -168,8 +173,8 @@ function _line_shunt_complex(line::Dict{String,Any}, linecodes::AbstractDict)
     lc === nothing && return (nothing, nothing)
     len = _line_length_m(line)
     scale(M) = M === nothing ? nothing : M .* len
-    Yfr = _cx(scale(_pattern_keys_to_matrix(lc, "G_from_")), scale(_pattern_keys_to_matrix(lc, "B_from_")))
-    Yto = _cx(scale(_pattern_keys_to_matrix(lc, "G_to_")),   scale(_pattern_keys_to_matrix(lc, "B_to_")))
+    Yfr = _cx(scale(_linecode_matrix(lc, :G_from_)), scale(_linecode_matrix(lc, :B_from_)))
+    Yto = _cx(scale(_linecode_matrix(lc, :G_to_)),   scale(_linecode_matrix(lc, :B_to_)))
     (Yfr, Yto)
 end
 

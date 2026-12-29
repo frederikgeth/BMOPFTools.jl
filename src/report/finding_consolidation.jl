@@ -88,6 +88,9 @@ expand_findings(report::SummaryReport) = expand_findings(report.findings)
 function _consolidate_findings(findings::Vector{Finding}; config::AbstractDict=_DEFAULT_CONFIG)
     summary = Dict{String,Any}("subsumed" => Dict{String,Any}[],
                                "rolled_up" => Dict{String,Any}[])
+    threshold = _rollup_threshold(config)
+    n_before = sum(f -> (b = _finding_batch(f); b === nothing ? 1 : length(b)), findings; init=0)
+    findings = _open_small_batches(findings, threshold)
     keep = trues(length(findings))
 
     # --- subsumption, per component ---
@@ -122,7 +125,6 @@ function _consolidate_findings(findings::Vector{Finding}; config::AbstractDict=_
     end
 
     # --- roll-up ---
-    threshold = _rollup_threshold(config)
     members = Dict{String,Vector{Int}}()
     if threshold > 0
         for (k, f) in enumerate(findings)
@@ -146,16 +148,17 @@ function _consolidate_findings(findings::Vector{Finding}; config::AbstractDict=_
         by_component = Dict{String,Any}(findings[k].component_id => Dict{String,Any}(
             "message" => findings[k].message, "detail" => findings[k].detail) for k in idx)
         example = findings[idx[order[1]]]
-        n = length(idx)
-        shown = join(sorted_ids[1:min(5, n)], ", ")
-        message = "$n $(first_f.component_type) components raise $code " *
-            "($shown$(n > 5 ? ", …" : "")). Example — $(example.message)"
-        replacement[idx[1]] = Finding(first_f.severity, code, first_f.section,
-            first_f.component_type, nothing, message, Dict{String,Any}(
-                _ROLLUP_DETAIL_KEY => true, "count" => n,
-                "components" => sorted_ids, "by_component" => by_component))
+        replacement[idx[1]] = _rollup_finding(first_f, sorted_ids, by_component, example.message)
         for k in idx[2:end]; keep[k] = false; end
-        push!(summary["rolled_up"], Dict{String,Any}("code" => code, "n" => n))
+        push!(summary["rolled_up"], Dict{String,Any}("code" => code, "n" => length(idx)))
+    end
+    for (k, f) in enumerate(findings)
+        batch = _finding_batch(f)
+        batch === nothing && continue
+        first_k = first(batch.order)
+        replacement[k] = _rollup_finding(f, batch.ids[batch.order], batch,
+            first(batch.describe(batch.ids[first_k], batch.evidence[first_k])))
+        push!(summary["rolled_up"], Dict{String,Any}("code" => f.code, "n" => length(batch)))
     end
 
     out = Finding[]
@@ -165,7 +168,34 @@ function _consolidate_findings(findings::Vector{Finding}; config::AbstractDict=_
     end
     sort!(summary["rolled_up"], by = d -> d["code"])
     summary["rollup_threshold"] = threshold
-    summary["n_findings_before"] = length(findings)
+    summary["n_findings_before"] = n_before
     summary["n_findings_after"] = length(out)
     out, summary
+end
+
+function _rollup_finding(like::Finding, sorted_ids, by_component, example_message)
+    n = length(sorted_ids)
+    shown = join(sorted_ids[1:min(5, n)], ", ")
+    message = "$n $(like.component_type) components raise $(like.code) " *
+        "($shown$(n > 5 ? ", …" : "")). Example — $example_message"
+    Finding(like.severity, like.code, like.section, like.component_type, nothing, message,
+        Dict{String,Any}(_ROLLUP_DETAIL_KEY => true, "count" => n,
+            "components" => sorted_ids, "by_component" => by_component))
+end
+
+# Replace each batch that must not become a roll-up of its own by the Findings
+# it stands for: too few components, a severity that is never rolled up, a code
+# that takes part in subsumption, or a code that other entries raise too.
+function _open_small_batches(findings, threshold)
+    any(f -> _finding_batch(f) !== nothing, findings) || return findings
+    entries = Dict{String,Int}()
+    for f in findings; entries[f.code] = get(entries, f.code, 0) + 1; end
+    out = Finding[]
+    for f in findings
+        batch = _finding_batch(f)
+        stays = batch === nothing || threshold > 0 && length(batch) > threshold &&
+            f.severity != ERROR && entries[f.code] == 1 && !any(pair -> f.code in pair, _SUBSUMED_BY)
+        stays ? push!(out, f) : append!(out, _batch_findings(f, batch))
+    end
+    out
 end

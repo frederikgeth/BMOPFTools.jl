@@ -377,6 +377,47 @@ function _grounding_analysis(net::Dict{String,Any},
     res
 end
 
+# Relative slack that keeps rounding in a path sum from deciding a comparison
+# that `_any_below_farthest` settles from bounds.
+const _PATH_BOUND_SLACK = 1e-9
+
+# Whether any tie `(bus, z)` has `z < ratio * d`, with `d` the distance from the
+# bus to the farthest bus it reaches over the weighted edges `adj`. One search per
+# tie costs ties × buses, so `d` is first bounded from two far-apart buses `u`
+# and `v`: `d ≥ dist(bus, u)` and `d ≤ dist(bus, u) + farthest(u)`, likewise for
+# `v`. Only a tie the bounds leave open gets a search of its own.
+function _any_below_farthest(adj, ties, ratio)
+    distances(b) = _path_distances(adj, b)
+    pending = ties
+    while !isempty(pending)
+        near = distances(first(first(pending)))
+        from_u = distances(argmax(near)); from_v = distances(argmax(from_u))
+        far_u = maximum(values(from_u)); far_v = maximum(values(from_v))
+        for (b, z) in pending
+            haskey(near, b) || continue
+            du = from_u[b]; dv = from_v[b]
+            z < ratio * max(du, dv) * (1 - _PATH_BOUND_SLACK) && return true
+            z < ratio * min(du + far_u, dv + far_v) * (1 + _PATH_BOUND_SLACK) || continue
+            z < ratio * maximum(values(distances(b))) && return true
+        end
+        pending = [tie for tie in pending if !haskey(near, first(tie))]
+    end
+    false
+end
+
+function _path_distances(adj, src)
+    dist = Dict{String,Float64}(src => 0.0); heap = [(0.0, src)]
+    while !isempty(heap)
+        d, v = _reach_pop!(heap)
+        d > dist[v] && continue
+        for (w, z) in get(adj, v, ())
+            nd = d + z
+            nd < get(dist, w, Inf) && (dist[w] = nd; _reach_push!(heap, (nd, w)))
+        end
+    end
+    dist
+end
+
 # A grounded neutral section that carries a neutral conductor (two or more
 # buses) in which some galvanic zone has no zero-impedance tie from its neutral
 # to its own supply reference: that zone's return current to its source can
@@ -428,21 +469,6 @@ function _neutral_earth_return_only!(findings, net, neutral_of, sections,
         push!(get!(nadj, a, Tuple{String,Float64}[]), (c, abs(e.z)))
         push!(get!(nadj, c, Tuple{String,Float64}[]), (a, abs(e.z)))
     end
-    # Farthest neutral-path impedance from `src` within `comp`, or `nothing`
-    # when a conductor of the section has no usable impedance.
-    function farthest(src, comp)
-        any(in(unknown_at), comp) && return nothing
-        dist = Dict{String,Float64}(src => 0.0); heap = Tuple{Float64,String}[(0.0, src)]
-        while !isempty(heap)
-            k = argmin(first.(heap)); d, v = heap[k]; deleteat!(heap, k)
-            d > dist[v] && continue
-            for (w, z) in get(nadj, v, Tuple{String,Float64}[])
-                nd = d + z
-                nd < get(dist, w, Inf) && (dist[w] = nd; push!(heap, (nd, w)))
-            end
-        end
-        maximum(values(dist))
-    end
     # Per zone: is a voltage source there, and which buses carry a neutral tie
     # to the zone's own supply (source-mapped neutral or feeding winding).
     has_source = falses(length(zones))
@@ -463,13 +489,10 @@ function _neutral_earth_return_only!(findings, net, neutral_of, sections,
         length(comp) >= 2 || continue
         any(in(solid), comp) && continue
         any(b -> (b, something(neutral_at(b), "")) in unassessed, comp) && continue
-        near_solid = any(comp) do b
-            z = get(earthing_paths, (b, something(neutral_at(b), "")), Inf)
-            isfinite(z) || return false
-            path = farthest(b, comp)
-            path !== nothing && z < near_solid_ratio * path
-        end
-        near_solid && continue
+        ties = [(b, z) for b in comp
+                for z in (get(earthing_paths, (b, something(neutral_at(b), "")), Inf),) if isfinite(z)]
+        # No conductor path is known when one of the section has no usable impedance.
+        any(in(unknown_at), comp) || !_any_below_farthest(nadj, ties, near_solid_ratio) || continue
         members = sort!(unique([zone_of[b] for b in comp if haskey(zone_of, b)]))
         untied = [k for k in members if (has_source[k] || !isempty(infeed[k])) &&
                   !any(in(own_tie[k]), comp)]

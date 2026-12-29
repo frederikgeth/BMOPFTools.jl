@@ -412,18 +412,24 @@ function _check_bus_voltage_bound_overlap(net::Dict{String,Any},
         ("intra-bus-angle",      ["va_diff_min", "va_diff_max"]),
     ]
     affected = String[]
+    groups = UInt8[]    # bit g is set when bound group g is present on the bus
     for (bid, bus) in get(net, "bus", Dict())
-        active = [label for (label, keys) in bound_groups
-                  if any(haskey(bus, k) for k in keys)]
-        length(active) <= 1 && continue
-        push!(affected, bid)
-        push!(findings, Finding(INFO, "I.PROV.OVERLAPPING_VOLTAGE_BOUNDS",
-            :provenance, :bus, bid,
-            "Bus '$bid' has $(length(active)) voltage bound types active " *
-            "($(join(active, ", "))) — all are enforced simultaneously, which is " *
-            "valid but adds constraints and may slow the solver.",
-            Dict{String,Any}("bound_types" => active)))
+        present = 0x00
+        for (g, (_, keys)) in enumerate(bound_groups)
+            any(k -> haskey(bus, k), keys) && (present |= 0x01 << (g - 1))
+        end
+        count_ones(present) <= 1 && continue
+        push!(affected, bid); push!(groups, present)
     end
+    labels = first.(bound_groups)
+    _push_batch!(findings, INFO, "I.PROV.OVERLAPPING_VOLTAGE_BOUNDS", :provenance, :bus,
+                 affected, groups, (bid, present) -> begin
+        active = [labels[g] for g in eachindex(labels) if !iszero(present & (0x01 << (g - 1)))]
+        ("Bus '$bid' has $(length(active)) voltage bound types active " *
+         "($(join(active, ", "))) — all are enforced simultaneously, which is " *
+         "valid but adds constraints and may slow the solver.",
+         Dict{String,Any}("bound_types" => active))
+    end)
     Dict{String,Any}("n" => length(affected), "ids" => affected)
 end
 
@@ -937,8 +943,8 @@ function _check_switch_like_lines(net::Dict{String,Any},
         lc = get(linecodes, lcid, nothing)
         lc === nothing && continue
 
-        R = _pattern_keys_to_matrix(lc, "R_series_")
-        X = _pattern_keys_to_matrix(lc, "X_series_")
+        R = _linecode_matrix(lc, :R_series_)
+        X = _linecode_matrix(lc, :X_series_)
         (R isa AbstractMatrix) || continue
         n = size(R, 1)
         Xm = (X isa AbstractMatrix && size(X) == size(R)) ? X :

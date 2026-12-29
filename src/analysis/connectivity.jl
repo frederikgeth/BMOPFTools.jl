@@ -426,7 +426,7 @@ function connectivity_analysis(net::Dict{String,Any},
     end
 
     result["supply_phase_consistency"] = _check_supply_phase_consistency(net, findings, zone_class)
-    levels = voltage_levels === nothing ? voltage_level_analysis(net, Finding[]) : voltage_levels
+    levels = voltage_levels === nothing ? _voltage_levels(net) : voltage_levels
     inventory = _physical_branch_inventory(net)
     result["structure"] = _topology_structure(net, levels, inventory)
     result["switch_scenarios"] = _switch_scenarios(net, inventory)
@@ -812,6 +812,13 @@ endpoint uses that bus's base, so both ends must share one power base.
 """
 function _galvanic_zones(net::Dict{String,Any};
                          include_neutral_only::Bool=false)::Vector{Set{String}}
+    # Computed once per analysis run. The list is the caller's own to sort; the
+    # sets in it are shared and read-only.
+    tag = include_neutral_only ? :conductor_zones : :phase_zones
+    copy(_memoized(() -> _collect_galvanic_zones(net, include_neutral_only), tag, net))
+end
+
+function _collect_galvanic_zones(net::Dict{String,Any}, include_neutral_only::Bool)
     buses = collect(keys(get(net, "bus", Dict())))
     isempty(buses) && return Set{String}[]
 

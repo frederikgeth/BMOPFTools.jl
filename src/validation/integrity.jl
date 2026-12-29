@@ -401,8 +401,8 @@ function integrity_check(net::Dict{String,Any},
         end
         # total series impedance proxy: max self-resistance+reactance × length
         lc = linecodes[lcid]
-        R = _pattern_keys_to_matrix(lc, "R_series_")
-        X = _pattern_keys_to_matrix(lc, "X_series_")
+        R = _linecode_matrix(lc, :R_series_)
+        X = _linecode_matrix(lc, :X_series_)
         if R isa AbstractMatrix
             len = _line_length_m(l)
             zd = maximum(hypot(R[i, i],

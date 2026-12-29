@@ -60,7 +60,7 @@ struct _ConnectionVoltages{C,P}
 end
 
 function _ConnectionVoltages(net::Dict{String,Any}, levels=_assign_nominal_voltages(net))
-    ctx = _WindingContext(net)
+    ctx = _winding_context(net)
     conductor, service = ctx.conductor, ctx.service
     spanning = Dict{Tuple{_Conductor,_Conductor},Vector{Float64}}()
     referred, three_phase = Set{_Conductor}(), Set{String}()

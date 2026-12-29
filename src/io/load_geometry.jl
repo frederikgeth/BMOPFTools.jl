@@ -9,9 +9,9 @@ function _delta_load_coils(load, net; id="<anonymous>", roles=_index_roles(net))
         fail("DELTA requires two or three phase terminals.")
     length(unique(tm)) == length(tm) || fail("DELTA terminals must be distinct.")
     ctx = _device_index_context(net, "load", id, load; roles)
-    ctx.evidence["reason"] === nothing ||
-        fail("DELTA terminal roles are unresolved: $(ctx.evidence["reason"]).")
-    all(==("phase"), ctx.evidence["resolved_roles"]) ||
+    ctx.reason === nothing ||
+        fail("DELTA terminal roles are unresolved: $(ctx.reason).")
+    all(==("phase"), ctx.roles) ||
         fail("DELTA requires phase terminals only; neutral and earth are not coil endpoints.")
     pairs = length(tm) == 2 ? [(tm[1], tm[2])] :
         [(tm[k], tm[mod1(k+1, 3)]) for k in 1:3]

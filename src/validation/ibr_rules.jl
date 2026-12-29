@@ -676,8 +676,9 @@ Returns `(; status, priority_neutral, limit, witness, excess, unit, reason)`:
 - `limit`, for `:implied_voltage_limit`, the limit that empties `F(U)`:
   `:q_max`, `:q_min` (reactive box, excess in var), `:s_max`, `:i_max` (the
   circle: in var when `|Q|` alone exceeds it, else in W of missing active
-  range), `:min_pf` (in W; in var for a unity minimum power factor), or
-  `:volt_watt` (in W, the cap below the active power the curve needs);
+  range), `:min_pf` (in W; in var for a unity minimum power factor),
+  `:volt_watt` (in W, the cap below the active power the curve needs), or
+  `:p_box` (in W, the active-power range itself);
 - `witness` [V], `excess` and its `unit` (`"var"` or `"W"`) at the worst
   candidate voltage;
 - `reason` for `:indeterminate`: `:no_window` or `:no_lower_voltage_bound`

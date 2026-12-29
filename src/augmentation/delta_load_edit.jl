@@ -156,11 +156,11 @@ function _plan_edit(net, e::DeltaLoadEdit, plan::_ScenarioPlan)
             reject(lid, "time_varying_load"); continue
         end
         ctx = _device_index_context(net, "load", lid, load; roles)
-        if ctx.evidence["reason"] !== nothing
+        if ctx.reason !== nothing
             reject(lid, "unresolved_terminal_roles"); continue
         end
         tm = String.(load["terminal_map"])
-        rs = ctx.evidence["resolved_roles"]
+        rs = ctx.roles
         phase_terms = [tm[i] for i in eachindex(tm) if rs[i] == "phase"]
         if length(phase_terms) != 3 || any(r -> !(r in ("phase", "neutral")), rs)
             reject(lid, "not_three_phase_wye"); continue

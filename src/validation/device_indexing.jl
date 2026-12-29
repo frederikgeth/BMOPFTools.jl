@@ -38,6 +38,24 @@ function _index_bus_neutral(net, bid, roles=_index_roles(net))
     length(ns)==1 ? only(ns) : nothing
 end
 
+# The neutral label and the number of conductor neutrals of each bus looked up so
+# far, for the `roles` of this case. Kept for one analysis run, like `_index_roles`.
+struct _NeutralTable
+    roles::TerminalRoles
+    label::Dict{String,Union{Nothing,String}}
+    count::Dict{String,Int}
+end
+_NeutralTable(roles) = _NeutralTable(roles, Dict{String,Union{Nothing,String}}(), Dict{String,Int}())
+
+function _index_neutral_table(net, roles)
+    table = _memoized(() -> _NeutralTable(roles), :index_neutrals, net)
+    table.roles === roles ? table : _NeutralTable(roles)
+end
+
+# `_index_bus_neutral` for a declared bus, looked up once per bus.
+_table_bus_neutral(neutrals::_NeutralTable, net, bid) =
+    get!(() -> _index_bus_neutral(net,bid,neutrals.roles), neutrals.label, bid)
+
 # The role of each terminal of `tm` on bus `bid`, and the reason why they cannot be
 # used for indexing, or `nothing`: `(reason, roles)`.
 function _index_terminal_roles(net, bid, tm, roles)
@@ -46,7 +64,8 @@ function _index_terminal_roles(net, bid, tm, roles)
     b = buses isa AbstractDict ? get(buses,bid,nothing) : nothing
     b isa Dict || return ("unknown_bus", String[])
     roles===nothing && return ("role_declaration_shape", String[])
-    nn = _index_bus_neutral(net,bid,roles)
+    neutrals = _index_neutral_table(net, roles)
+    nn = _table_bus_neutral(neutrals, net, bid)
     role(t) = begin
         roles.inferred && t==nn && return "neutral"
         n = (t in roles.phase) + (t in roles.neutral) + (t in roles.earth)
@@ -57,9 +76,25 @@ function _index_terminal_roles(net, bid, tm, roles)
     names = get(b,"terminal_names",String[])
     reason = any(t -> !(t in names),tm) ? "unknown_terminal" :
         any(r -> r in ("ambiguous","unclassified"),rs) ? "unresolved_roles" :
-        length(_conductor_neutrals(b, roles.neutral)) > 1 ? "multiple_bus_neutrals" :
+        get!(() -> length(_conductor_neutrals(b, roles.neutral)), neutrals.count, bid) > 1 ? "multiple_bus_neutrals" :
         "earth" in rs ? "unsupported_earth_conductor" : nothing
     (reason, rs)
+end
+
+# The terminal roles of one device and what its arrays index. The evidence
+# dictionary that goes into a Finding is built on request
+# (`_index_evidence`), because most devices raise none.
+struct _DeviceIndexContext
+    kind::String
+    bus::Any
+    terminal_map::Any
+    topology::Any
+    role_source::String
+    reason::Union{Nothing,String}
+    roles::Vector{String}
+    n::Union{Nothing,Int}
+    neutral::Bool
+    domain::String
 end
 
 function _device_index_context(net, kind, id, c; roles=_index_roles(net))
@@ -67,17 +102,12 @@ function _device_index_context(net, kind, id, c; roles=_index_roles(net))
     tm = get(c,kind=="bus" ? "terminal_names" : "terminal_map",nothing)
     topology = kind=="ibr" ? get(c,"topology","FOUR_LEG") :
         kind=="bus" ? "BUS" : get(c,"configuration","WYE")
-    evidence = Dict{String,Any}("bus"=>bid,"topology"=>topology,
-        "field"=>kind=="bus" ? "terminal_names" : "terminal_map",
-        "indexing_domain"=>"connection_terminals","observed_shape"=>_index_shape(tm),
-        "terminal_map"=>tm,"map_positions"=>_index_strings(tm) ? collect(eachindex(tm)) : Int[],
-        "resolved_roles"=>String[], "role_source"=>roles===nothing ? "invalid" :
-            roles.inferred ? "inferred" : "declared", "knowledge_ids"=>["PSK-000002"])
-    reason, evidence["resolved_roles"] = _index_terminal_roles(net,bid,tm,roles)
-    evidence["status"] = reason===nothing ? "assessed" : "indeterminate"
-    evidence["reason"] = reason
-    reason===nothing || return (n=nothing, neutral=false, domain="unassessed", evidence=evidence)
-    rs=evidence["resolved_roles"]; np=count(==("phase"),rs); nn=count(==("neutral"),rs)
+    role_source = roles===nothing ? "invalid" : roles.inferred ? "inferred" : "declared"
+    reason, rs = _index_terminal_roles(net,bid,tm,roles)
+    context(n, neutral, domain) = _DeviceIndexContext(kind, bid, tm, topology,
+        role_source, reason, rs, n, neutral, domain)
+    reason===nothing || return context(nothing, false, "unassessed")
+    np=count(==("phase"),rs); nn=count(==("neutral"),rs)
     n, domain = if kind=="bus"
         (np,"phase")
     elseif kind=="voltage_source"
@@ -97,8 +127,21 @@ function _device_index_context(net, kind, id, c; roles=_index_roles(net))
     else
         (nothing,"unassessed")
     end
-    evidence["n_phase"] = n
-    (n=n, neutral=nn>0, domain=domain, evidence=evidence)
+    context(n, nn>0, domain)
+end
+
+"The machine-readable evidence of a [`_DeviceIndexContext`](@ref), a new Dict per call."
+function _index_evidence(ctx::_DeviceIndexContext)
+    tm = ctx.terminal_map
+    evidence = Dict{String,Any}("bus"=>ctx.bus,"topology"=>ctx.topology,
+        "field"=>ctx.kind=="bus" ? "terminal_names" : "terminal_map",
+        "indexing_domain"=>"connection_terminals","observed_shape"=>_index_shape(tm),
+        "terminal_map"=>tm,"map_positions"=>_index_strings(tm) ? collect(eachindex(tm)) : Int[],
+        "resolved_roles"=>ctx.roles, "role_source"=>ctx.role_source,
+        "knowledge_ids"=>["PSK-000002"],
+        "status"=>ctx.reason===nothing ? "assessed" : "indeterminate", "reason"=>ctx.reason)
+    ctx.reason===nothing && (evidence["n_phase"] = ctx.n)
+    evidence
 end
 
 function _index_field!(findings, kind, id, c, ctx, field, lengths;
@@ -113,7 +156,7 @@ function _index_field!(findings, kind, id, c, ctx, field, lengths;
     allowed=sort!(unique(collect(lengths)))
     valid=(_index_numbers(v) && length(v) in allowed) || (scalar && _index_number(v))
     valid && return 0
-    d=merge(ctx.evidence,Dict{String,Any}("field"=>field,"indexing_domain"=>domain,
+    d=merge(_index_evidence(ctx),Dict{String,Any}("field"=>field,"indexing_domain"=>domain,
         "expected_lengths"=>allowed,"scalar_allowed"=>scalar,"observed_shape"=>_index_shape(v)))
     observed = v isa AbstractVector ? "$(length(v)) entries" :
         v === nothing ? "no value" : v isa Number ? "a scalar" : "a value that is not a vector"
@@ -171,11 +214,11 @@ function _check_device_dimensions!(net, findings)
         for (id,c) in get(net,kind,Dict())
             c isa Dict || continue
             ctx=_device_index_context(net,kind,id,c;roles)
-            if ctx.evidence["reason"]!==nothing
+            if ctx.reason!==nothing
                 # Reference/declaration errors retain their existing owners. This
                 # records the consequence for indexing, rather than guessing.
                 push!(findings,Finding(WARNING,"W.INT.DEVICE_INDEXING_UNASSESSED",:integrity,
-                    Symbol(kind),id,"$kind '$id': device indexing cannot be assessed.",ctx.evidence))
+                    Symbol(kind),id,"$kind '$id': device indexing cannot be assessed.",_index_evidence(ctx)))
                 continue
             end
             n=ctx.n; n===nothing && continue
@@ -192,7 +235,7 @@ function _check_device_dimensions!(net, findings)
                 if !ctx.neutral && any(f -> haskey(c,f),("vpn_min","vpn_max"))
                     push!(findings,Finding(WARNING,"W.INT.DEVICE_INDEXING_UNASSESSED",:integrity,:bus,id,
                         "Bus '$id': phase-to-neutral bounds lack an identified neutral reference.",
-                        merge(ctx.evidence,Dict{String,Any}("status"=>"indeterminate",
+                        merge(_index_evidence(ctx),Dict{String,Any}("status"=>"indeterminate",
                             "reason"=>"vpn_reference_missing","fields"=>[f for f in ("vpn_min","vpn_max") if haskey(c,f)]))))
                 end
             else
@@ -218,7 +261,7 @@ function _check_device_dimensions!(net, findings)
                     if !pair && ctx.neutral && n>1 && _index_numbers(v) && length(v)==n
                         push!(findings,Finding(WARNING,"W.INT.IMAX_NO_NEUTRAL",:integrity,Symbol(kind),id,
                             "$kind '$id': i_max omits the neutral return rating.",
-                            merge(ctx.evidence,Dict{String,Any}("field"=>"i_max","indexing_domain"=>"phases_then_neutral",
+                            merge(_index_evidence(ctx),Dict{String,Any}("field"=>"i_max","indexing_domain"=>"phases_then_neutral",
                                 "observed_shape"=>_index_shape(v),"expected_lengths"=>[n,n+1]))))
                     end
                 else

@@ -5,12 +5,21 @@ const _SPATIAL_REVIEW_POLICY = "spatial-review-priority/v2"
 const _SPATIAL_QUALITY_CATEGORIES = ("context_only", "needs_information", "review_candidate", "data_inconsistency")
 const _SPATIAL_DISPOSITIONS = ("unreviewed", "needs_information", "confirmed_issue", "accepted_modeling", "deferred", "resolved")
 
+# `JSON3.write(io, s)`, faster for the ids and labels that need no escape.
+function _spatial_review_string(io, s::String)
+    plain(b) = 0x20 <= b < 0x7f && b != UInt8('"') && b != UInt8('\\') && b != UInt8('/')
+    all(plain, codeunits(s)) || return (JSON3.write(io, s); nothing)
+    write(io, '"'); write(io, s); write(io, '"')
+    nothing
+end
+
 function _spatial_review_canonical(io, x)
     if x isa AbstractDict
         print(io, '{')
-        for (i, k) in enumerate(sort!(collect(keys(x)), by=string))
-            i > 1 && print(io, ',')
-            JSON3.write(io, string(k)); print(io, ':'); _spatial_review_canonical(io, x[k])
+        names = collect(keys(x))
+        for (i, k) in enumerate(names isa Vector{String} ? sort!(names) : sort!(names, by=string))
+            i > 1 && write(io, ',')
+            _spatial_review_string(io, string(k)); write(io, ':'); _spatial_review_canonical(io, x[k])
         end
         print(io, '}')
     elseif x isa AbstractVector || x isa Tuple
@@ -20,12 +29,16 @@ function _spatial_review_canonical(io, x)
             _spatial_review_canonical(io, v)
         end
         print(io, ']')
+    elseif x isa String
+        _spatial_review_string(io, x)
     elseif x isa AbstractFloat && !isfinite(x)
         # Non-JSON token in hash input only; distinguish malformed values from null.
         print(io, "nonfinite:", repr(x))
     elseif x isa AbstractFloat && isinteger(x)
         # JSON readers may turn 1.0 into 1. Bind numerical value, not spelling.
-        print(io, BigInt(x))
+        abs(x) < 2.0^62 ? print(io, Int64(x)) : print(io, BigInt(x))
+    elseif x isa Union{Float64,Int64,Bool}
+        print(io, x)    # as JSON3 writes it
     else
         JSON3.write(io, _jsonable(x))
     end
