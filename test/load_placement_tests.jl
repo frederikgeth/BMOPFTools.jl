@@ -152,6 +152,9 @@ const W_UNASSESSED = "W.PROV.LOAD_PLACEMENT_UNASSESSED"
 const BINOMIAL_RTOL = 1e-10
 # Four times the services: 4 when the work is linear, 16 when it is quadratic.
 const STAR_WORK_BOUND = 5
+# Twice the areas: 2 when the memory is linear, up to 4 when it is quadratic. The rest is
+# for growing vectors.
+const AREA_DOUBLING_BOUND = 2.5
 
 @testset "Load placement" begin
     @testset "Binomial tail against the exact sum" begin
@@ -737,5 +740,19 @@ const STAR_WORK_BOUND = 5
         @test (x.result["status"], x.result["reason"]) == ("indeterminate", "search_limit_reached")
         @test LPF.codes(x) == [W_UNASSESSED]
         @test work(large) <= STAR_WORK_BOUND * work(small)
+    end
+
+    @testset "Memory grows with the number of areas" begin
+        # The same ten areas many times over: a list that is copied for each area makes
+        # twice the areas cost four times the memory.
+        net = BMOPFTools._with_materialized_roles(LPF.network(LPF.piled(50, 25)))
+        levels = voltage_level_analysis(net, Finding[])
+        ix = BMOPFTools._service_area_index(net; bus_voltage_map=levels["bus_voltage_map"])
+        areas = BMOPFTools._placement_areas(net, ix).areas
+        cfg = BMOPFTools._placement_config(BMOPFTools._DEFAULT_CONFIG)
+        allocated(copies) = (many = repeat(areas, copies); BMOPFTools._placement_evaluate(many, cfg);
+            @allocated BMOPFTools._placement_evaluate(many, cfg))
+        @test length(areas) == 10
+        @test allocated(1_000) <= AREA_DOUBLING_BOUND * allocated(500)
     end
 end
