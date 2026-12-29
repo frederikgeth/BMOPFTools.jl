@@ -1,0 +1,1 @@
+- The load placement check of `service_area_analysis` no longer copies its list of distances between service ends once per low-voltage area, which made its memory grow with the square of the network size. Results are unchanged. On a network of 305,957 buses `service_area_analysis` allocates 2.8 GB instead of 7.9 GB.

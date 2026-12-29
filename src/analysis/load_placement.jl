@@ -394,7 +394,7 @@ function _placement_evaluate(areas, cfg; undetermined_is_empty=false, work=Ref(0
     ends = _placement_ends(areas, cfg; undetermined_is_empty)
     looped = !isempty(cfg["region"]) && first(split(cfg["region"], '-')) in _PLACEMENT_LOOPED_REGIONS
     normal = looped ? 2 : 1
-    spacings = reduce(vcat, (_placement_spacings(a, e, work) for (a, e) in zip(areas, ends)); init=Float64[])
+    spacings = Float64[s for (a, e) in zip(areas, ends) for s in _placement_spacings(a, e, work)]
     spacing = isempty(spacings) ? nothing : median(spacings)
     radius = clamp(spacing === nothing ? 0.0 : cfg["spacing_factor"] * spacing,
                    cfg["radius_min_m"], cfg["radius_max_m"])
