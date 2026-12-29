@@ -333,7 +333,8 @@ using BMOPFTools
         net = parse_bmopf(joinpath(@__DIR__, "data", "spatial_discrepancies.json"))
         net["ibr"] = Dict{String,Any}("pv" => Dict{String,Any}("bus" => "b", "terminal_map" => ["1"],
             "topology" => "SINGLE_PHASE", "prime_mover" => "PV", "s_max" => [5000.0]))
-        index = BMOPFTools._spatial_review_attachment_index(net)
+        index = BMOPFTools._spatial_review_attachment_index(net, Set(["b"]))
         @test [(a["kind"], a["component_id"]) for a in index["b"]] == [("ibr", "pv")]
+        @test isempty(BMOPFTools._spatial_review_attachment_index(net, Set(["a"])))
     end
 end

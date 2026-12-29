@@ -165,10 +165,12 @@ end
             "terminal_conventions" => Dict{String,Any}("phase" => ["a", "b"], "neutral" => ["n"]),
             "bus" => Dict{String,Any}(b => Dict{String,Any}("terminal_names" => ["a", "b", "n", "x"])
                                       for b in ("1", "2")))
-        roles = B._index_roles(net)
-        skipped(f, t; bus="2") = B._connects_equal_roles(net,
-            B._connection_endpoints((; subtype=nothing, component=Dict{String,Any}(
-                "bus_from" => "1", "bus_to" => bus, "terminal_map_from" => f, "terminal_map_to" => t))), roles)
+        function skipped(f, t; bus="2")
+            net["line"] = Dict{String,Any}("l" => Dict{String,Any}(
+                "bus_from" => "1", "bus_to" => bus, "terminal_map_from" => f, "terminal_map_to" => t))
+            tables = B._topology_tables(net)
+            B._connects_equal_roles(tables, B._plain_nodes(tables, B._index_roles(net)), :line, tables.line, 1)
+        end
         @test skipped(["a", "n"], ["a", "n"]) && skipped(["a", "b"], ["b", "a"])
         @test !skipped(["a", "n"], ["n", "a"])             # a phase joined to a neutral
         @test !skipped(["a", "n"], ["a"])                  # unequal length

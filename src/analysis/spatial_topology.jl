@@ -18,100 +18,125 @@ function _spatial_incomplete!(check, reason; status="indeterminate")
         "counts_complete" => false, "n_candidates" => nothing))
 end
 
-function _spatial_topology(net, levels, limit)
-    buses = get(net, "bus", Dict())
-    ids = sort!(string.(collect(keys(buses))))
-    index = Dict(id => i for (i, id) in enumerate(ids))
-    certain = collect(eachindex(ids)); possible = copy(certain)
-    function root(p, i)
-        while p[i] != i
-            p[i] = p[p[i]]
-            i = p[i]
-        end
-        i
-    end
-    function join!(p, a, b)
-        i, j = root(p, index[a]), root(p, index[b])
-        p[max(i, j)] = min(i, j)
-    end
-    components = Dict{String,Any}[]
-    incidence = Dict(id => Int[] for id in ids)
-    line_adj = Dict(id => Tuple{String,Int}[] for id in ids)
-    invalid = 0
-    function record!(kind, id, object, ports)
-        object isa AbstractDict || (invalid += 1; return)
-        bs = unique([get(p, "bus", nothing) for p in ports])
-        if length(bs) < 2 || !all(b -> b isa AbstractString && haskey(index, b), bs)
-            invalid += 1
-            return
-        end
-        state = kind == "switch" ? get(object, "open_switch", nothing) : nothing
-        ref = Dict{String,Any}("kind" => kind, "component_id" => string(id), "ports" => ports,
-            "open_switch" => state isa Bool ? state : nothing,
-            "linecode" => get(object, "linecode", nothing))
-        push!(components, ref); k = length(components)
-        for b in bs
-            push!(incidence[b], k)
-        end
-        for b in bs[2:end]
-            (kind != "switch" || state === false) && join!(certain, bs[1], b)
-            (kind != "switch" || state !== true) && join!(possible, bs[1], b)
-        end
-        if kind == "line"
-            a, b = bs
-            push!(line_adj[a], (b, k)); push!(line_adj[b], (a, k))
-        end
-    end
-    for kind in ("line", "switch")
-        for (id, obj) in sort!(collect(get(net, kind, Dict())), by=first)
-            ports = obj isa AbstractDict ? [Dict{String,Any}("bus" => get(obj, "bus_$s", nothing),
-                "terminal_map" => get(obj, "terminal_map_$s", nothing)) for s in ("from", "to")] : []
-            record!(kind, id, obj, ports)
-        end
-    end
-    for subtype in TRANSFORMER_SUBTYPES
-        sub = get(get(net, "transformer", Dict()), subtype, nothing)
-        sub isa AbstractDict || continue
-        for (id, obj) in sort!(collect(sub), by=first)
-            bs = _spatial_transformer_buses(obj, subtype)
-            ports = if obj isa AbstractDict && subtype in WINDING_LIST_SUBTYPES
-                [Dict{String,Any}("bus" => bs[i], "winding" => i,
-                    "terminal_map" => w isa AbstractDict ? get(w, "terminal_map", nothing) : nothing)
-                 for (i, w) in enumerate(get(obj, "windings", []) isa AbstractVector ? obj["windings"] : [])]
-            elseif obj isa AbstractDict
-                [Dict{String,Any}("bus" => bs[i], "terminal_map" => get(obj, "terminal_map_$s", nothing))
-                 for (i, s) in enumerate(("from", "to"))]
-            else
-                []
-            end
-            record!("transformer:$subtype", id, obj, ports)
-        end
-    end
-    certain_id = Dict(b => ids[root(certain, index[b])] for b in ids)
-    possible_id = Dict(b => ids[root(possible, index[b])] for b in ids)
-    attachments = Dict(id => Dict{String,Int}() for id in ids)
-    for kind in ("load", "shunt", "capacitor", "voltage_source", "generator", "ibr")
-        for obj in values(get(net, kind, Dict()))
-            obj isa AbstractDict || continue
-            b = get(obj, "bus", nothing)
-            haskey(attachments, b) || continue
-            attachments[b][kind] = get(attachments[b], kind, 0) + 1
-        end
-    end
-    function bus_context(b)
-        incident = incidence[b]
-        Dict{String,Any}("bus_id" => b, "voltage_tier" => get(levels, b, "unassigned"),
-            "terminal_names" => buses[b] isa AbstractDict ? get(buses[b], "terminal_names", nothing) : nothing,
-            "certain_component" => certain_id[b], "possible_component" => possible_id[b],
-            "n_incident_branches" => length(incident), "attachments" => attachments[b],
-            "incident_branches" => [components[i] for i in Iterators.take(incident, limit)],
-            "incident_branches_truncated" => length(incident) > limit)
-    end
-    (components=components, incidence=incidence, incidence_sets=Dict(b => Set(v) for (b,v) in incidence), line_adj=line_adj,
-     certain=certain_id, possible=possible_id, invalid=invalid, bus_context=bus_context, levels=levels)
+# The bus graph that the candidate checks walk. Buses are rows of the bus table and
+# branches are numbered in the order lines, switches, transformers, each sorted by id.
+# What a candidate says about a branch or a bus is built from the records on request
+# (`_branch_evidence`, `_bus_context`), because few of them are ever reported.
+struct _SpatialGraph
+    net::Dict{String,Any}
+    t::NetworkTables
+    levels::Dict
+    limit::Int                          # of the incident branches that a bus lists
+    bus_of::Dict{String,Int32}
+    branches::Vector{@NamedTuple{kind::Symbol, row::Int32}}
+    transformers::Vector{Dict{String,Any}}      # their evidence; `row` counts them
+    ends::Ragged{Int32}                 # the different buses of each branch, in port order
+    incidence::Ragged{Int32}            # the branches at each bus, in order
+    certain::Vector{Int32}              # first bus of the component over closed switches
+    possible::Vector{Int32}             # the same with switches of unknown state closed
+    attachments::Vector{Pair{String,Vector{Int32}}}     # devices of each kind per bus
+    n_invalid::Int                      # branches without two declared buses
 end
 
-function _spatial_nearby_callback(check, topology, coordinates, levels, budget, limit)
+function _SpatialGraph(net, levels, limit)
+    t = _topology_tables(net)
+    bus_of = _row_numbers(t.bus.id)
+    branches = @NamedTuple{kind::Symbol, row::Int32}[]
+    ends = Ragged{Int32}()
+    certain = collect(Int32, eachindex(t.bus.id)); possible = copy(certain)
+    n_invalid = 0
+    function add!(kind, row, buses, state)
+        if length(buses) < 2 || 0 in buses
+            n_invalid += 1
+            return false
+        end
+        push!(branches, (; kind, row=Int32(row)))
+        append!(ends.val, buses); _close_row!(ends)
+        for b in Iterators.drop(buses, 1)
+            state === false && _join!(certain, buses[1], b)
+            state !== true && _join!(possible, buses[1], b)
+        end
+        return true
+    end
+    # `state` is that of `open_switch`; an unknown one is `nothing`.
+    for (kind, table) in ((:line, t.line), (:switch, t.switch)), i in eachindex(table.id)
+        from, to = table.bus_from[i], table.bus_to[i]
+        add!(kind, i, from == to ? (from,) : (from, to), kind === :line ? false : t.switch.open_switch[i])
+    end
+    transformers = Dict{String,Any}[]
+    for record in _transformer_records(net)
+        ports = _transformer_ports(record.component, record.subtype)
+        number(bus) = bus isa AbstractString ? get(bus_of, bus, Int32(0)) : Int32(0)
+        buses = Int32[number(b) for b in unique([p["bus"] for p in ports])]
+        add!(:transformer, length(transformers) + 1, buses, false) || continue
+        push!(transformers, _branch_record("transformer:$(record.subtype)", record.id, record.component, ports))
+    end
+    attachments = [String(kind) => zeros(Int32, length(t.bus.id)) for kind in _DEVICE_KINDS]
+    for (kind, counts) in attachments, b in getfield(t, Symbol(kind)).bus
+        b == 0 || (counts[b] += 1)
+    end
+    roots(parent) = Int32[_place_root(parent, b) for b in eachindex(parent)]
+    return _SpatialGraph(net, t, levels, limit, bus_of, branches, transformers, ends,
+        _incidence(ends, length(t.bus.id)), roots(certain), roots(possible), attachments, n_invalid)
+end
+
+# The rows of `lists` that hold each of the numbers `1:n`, in order.
+function _incidence(lists::Ragged{Int32}, n)
+    ptr = zeros(Int32, n + 1); ptr[1] = 1
+    foreach(b -> ptr[b+1] += 1, lists.val)
+    cumsum!(ptr, ptr)
+    rows = zeros(Int32, length(lists.val)); next = copy(ptr)
+    for i in eachindex(lists), b in lists[i]
+        rows[next[b]] = i
+        next[b] += 1
+    end
+    return Ragged{Int32}(ptr, rows)
+end
+
+function _transformer_ports(object, subtype)
+    object isa AbstractDict || return Dict{String,Any}[]
+    buses = _spatial_transformer_buses(object, subtype)
+    if subtype in WINDING_LIST_SUBTYPES
+        windings = get(object, "windings", [])
+        return [Dict{String,Any}("bus" => buses[i], "winding" => i,
+                "terminal_map" => w isa AbstractDict ? get(w, "terminal_map", nothing) : nothing)
+            for (i, w) in enumerate(windings isa AbstractVector ? windings : [])]
+    end
+    return [Dict{String,Any}("bus" => bus, "terminal_map" => get(object, "terminal_map_$s", nothing))
+        for (bus, s) in zip(buses, ("from", "to"))]
+end
+
+function _branch_record(kind, id, object, ports)
+    state = kind == "switch" ? get(object, "open_switch", nothing) : nothing
+    Dict{String,Any}("kind" => kind, "component_id" => id, "ports" => ports,
+        "open_switch" => state isa Bool ? state : nothing, "linecode" => get(object, "linecode", nothing))
+end
+
+function _branch_evidence(graph::_SpatialGraph, k)
+    (; kind, row) = graph.branches[k]
+    kind === :transformer && return graph.transformers[row]
+    id = getfield(graph.t, kind).id[row]
+    object = graph.net[String(kind)][id]
+    ports = [Dict{String,Any}("bus" => object["bus_$s"], "terminal_map" => get(object, "terminal_map_$s", nothing))
+             for s in ("from", "to")]
+    return _branch_record(String(kind), id, object, ports)
+end
+
+_bus_context(graph::_SpatialGraph, id::AbstractString) = _bus_context(graph, graph.bus_of[id])
+function _bus_context(graph::_SpatialGraph, b::Integer)
+    ids = graph.t.bus.id
+    record = graph.net["bus"][ids[b]]
+    incident = graph.incidence[b]
+    Dict{String,Any}("bus_id" => ids[b], "voltage_tier" => get(graph.levels, ids[b], "unassigned"),
+        "terminal_names" => record isa AbstractDict ? get(record, "terminal_names", nothing) : nothing,
+        "certain_component" => ids[graph.certain[b]], "possible_component" => ids[graph.possible[b]],
+        "n_incident_branches" => length(incident),
+        "attachments" => Dict{String,Int}(kind => counts[b] for (kind, counts) in graph.attachments if counts[b] > 0),
+        "incident_branches" => [_branch_evidence(graph, k) for k in Iterators.take(incident, graph.limit)],
+        "incident_branches_truncated" => length(incident) > graph.limit)
+end
+
+function _spatial_nearby_callback(check, graph::_SpatialGraph, coordinates, levels, budget, limit)
     checked = Ref(0); exhausted = Ref(false)
     check["component_relation_counts_observed"] = Dict{String,Int}()
     check["voltage_tier_relation_counts_observed"] = Dict{String,Int}()
@@ -126,13 +151,14 @@ function _spatial_nearby_callback(check, topology, coordinates, levels, budget, 
             end
             checked[] += 1
             # Direct declarations explain co-location (including open switches).
-            isdisjoint(topology.incidence_sets[a], topology.incidence_sets[b]) || continue
-            connection = topology.certain[a] == topology.certain[b] ? "same_bus_component" :
-                topology.possible[a] == topology.possible[b] ? "unknown_switch_state" :
-                topology.invalid > 0 ? "indeterminate_graph" : "separate_bus_components"
+            bus_a, bus_b = graph.bus_of[a], graph.bus_of[b]
+            isdisjoint(graph.incidence[bus_a], graph.incidence[bus_b]) || continue
+            connection = graph.certain[bus_a] == graph.certain[bus_b] ? "same_bus_component" :
+                graph.possible[bus_a] == graph.possible[bus_b] ? "unknown_switch_state" :
+                graph.n_invalid > 0 ? "indeterminate_graph" : "separate_bus_components"
             ta, tb = get(levels, a, "unassigned"), get(levels, b, "unassigned")
             tiers = "unassigned" in (ta, tb) ? "unknown" : ta == tb ? "same" : "different"
-            endpoint_like = min(length(topology.incidence[a]), length(topology.incidence[b])) <= 1
+            endpoint_like = min(length(graph.incidence[bus_a]), length(graph.incidence[bus_b])) <= 1
             check["n_endpoint_like_pairs_observed"] += endpoint_like
             for (key, label) in (("component_relation_counts_observed", connection), ("voltage_tier_relation_counts_observed", tiers))
                 counts = check[key]
@@ -143,7 +169,7 @@ function _spatial_nearby_callback(check, topology, coordinates, levels, budget, 
                 check["counts_complete"] && (check["n_candidates"] = check["n_candidates_observed"])
                 continue
             end
-            evidence = Dict{String,Any}("buses" => [topology.bus_context(a), topology.bus_context(b)],
+            evidence = Dict{String,Any}("buses" => [_bus_context(graph, bus_a), _bus_context(graph, bus_b)],
                 "distance_m" => distance, "component_relation" => connection,
                 "voltage_tier_relation" => tiers,
                 "endpoint_like" => endpoint_like,
@@ -154,20 +180,23 @@ function _spatial_nearby_callback(check, topology, coordinates, levels, budget, 
     (observe=observe, checked=checked, exhausted=exhausted)
 end
 
-function _spatial_series_candidates!(check, topology, coordinates, frame, budget, hops, tolerance, limit;
+function _spatial_series_candidates!(check, graph::_SpatialGraph, coordinates, frame, budget, hops, tolerance, limit;
                                      fraction::Float64=_SPATIAL_DEFAULT_THRESHOLDS.length_tolerance_fraction)
     checked = 0; eligible = 0; missing = 0
+    ids = graph.t.bus.id
+    is_line(k) = graph.branches[k].kind === :line
+    other_end(k, bus) = (ends = graph.ends[k]; ends[1] == bus ? ends[2] : ends[1])
     check["n_eligible_direct_lines"] = 0
     check["n_lines_with_unavailable_distance"] = 0
-    for (direct_index, direct) in enumerate(topology.components)
-        direct["kind"] == "line" || continue
-        a, b = [p["bus"] for p in direct["ports"]]
-        if !all(id -> haskey(coordinates.points, id), (a, b))
+    for direct in eachindex(graph.branches)
+        is_line(direct) || continue
+        a, b = graph.ends[direct]
+        if !all(bus -> haskey(coordinates.points, ids[bus]), (a, b))
             missing += 1
             check["n_lines_with_unavailable_distance"] = missing
             continue
         end
-        chord = _coordinate_distance(coordinates.points[a], coordinates.points[b], frame.kind)
+        chord = _coordinate_distance(coordinates.points[ids[a]], coordinates.points[ids[b]], frame.kind)
         if chord === nothing
             missing += 1
             check["n_lines_with_unavailable_distance"] = missing
@@ -176,10 +205,10 @@ function _spatial_series_candidates!(check, topology, coordinates, frame, budget
         chord == 0 && continue
         eligible += 1
         check["n_eligible_direct_lines"] = eligible
-        for (next, edge) in topology.line_adj[a]
-            edge == direct_index && continue
-            path = [a, next]; edges = [edge]
-            current = next
+        for edge in graph.incidence[a]
+            is_line(edge) && edge != direct || continue
+            current = other_end(edge, a)
+            path = [a, current]; edges = [edge]
             while true
                 if checked >= budget
                     check["path_steps_checked"] = checked
@@ -189,24 +218,26 @@ function _spatial_series_candidates!(check, topology, coordinates, frame, budget
                 checked += 1
                 current == b && break
                 length(edges) >= hops && break
-                length(topology.incidence[current]) == 2 || break
-                choices = filter(x -> x[2] != last(edges), topology.line_adj[current])
-                length(choices) == 1 || break
-                following, next_edge = only(choices)
-                (next_edge == direct_index || following in path) && break
+                incident = graph.incidence[current]
+                length(incident) == 2 || break
+                next_edge = incident[1] == last(edges) ? incident[2] : incident[1]
+                is_line(next_edge) || break
+                following = other_end(next_edge, current)
+                (next_edge == direct || following in path) && break
                 push!(edges, next_edge); push!(path, following)
                 current = following
             end
             (current == b && length(edges) >= 2) || continue
-            all(id -> haskey(coordinates.points, id), path) || continue
-            distances = [_coordinate_distance(coordinates.points[path[i-1]], coordinates.points[path[i]], frame.kind)
+            all(bus -> haskey(coordinates.points, ids[bus]), path) || continue
+            distances = [_coordinate_distance(coordinates.points[ids[path[i-1]]], coordinates.points[ids[path[i]]], frame.kind)
                          for i in 2:length(path)]
             any(isnothing, distances) && continue
             path_length = sum(distances)
             isfinite(path_length) && path_length <= chord + max(tolerance, fraction * chord) || continue
             _spatial_candidate!(check, "S.DIRECT_ALONGSIDE_SERIES_PATH", Dict{String,Any}(
-                "direct_branch" => direct, "series_branches" => topology.components[edges],
-                "path_buses" => [topology.bus_context(id) for id in path],
+                "direct_branch" => _branch_evidence(graph, direct),
+                "series_branches" => [_branch_evidence(graph, k) for k in edges],
+                "path_buses" => [_bus_context(graph, bus) for bus in path],
                 "endpoint_distance_m" => chord, "path_chord_sum_m" => path_length,
                 "detour_ratio" => path_length / chord,
                 "geometry_basis" => "bus_endpoint_chords_only"), limit)
@@ -216,12 +247,12 @@ function _spatial_series_candidates!(check, topology, coordinates, frame, budget
     eligible == 0 && missing > 0 && _spatial_incomplete!(check, "no_comparable_line_endpoints")
 end
 
-function _spatial_branch_spans!(check, topology, coordinates, frame, threshold, budget, limit)
+function _spatial_branch_spans!(check, graph::_SpatialGraph, coordinates, frame, threshold, budget, limit)
     checked = 0; missing = 0; assessed = 0
     check["n_assessed_components"] = 0
     check["n_components_with_unavailable_distance"] = 0
-    for component in topology.components
-        bs = unique([p["bus"] for p in component["ports"]])
+    for k in eachindex(graph.branches)
+        bs = [graph.t.bus.id[b] for b in graph.ends[k]]
         if !all(b -> haskey(coordinates.points, b), bs)
             missing += 1
             check["n_components_with_unavailable_distance"] = missing
@@ -249,7 +280,7 @@ function _spatial_branch_spans!(check, topology, coordinates, frame, threshold, 
         check["n_assessed_components"] = assessed
         longest > threshold || continue
         _spatial_candidate!(check, "S.LONG_BRANCH_SPAN", Dict{String,Any}(
-            "branch" => component, "farthest_buses" => pair, "span_m" => longest,
+            "branch" => _branch_evidence(graph, k), "farthest_buses" => pair, "span_m" => longest,
             "threshold_m" => threshold), limit)
     end
     check["distance_pairs_checked"] = checked
@@ -293,13 +324,13 @@ function _spatial_discrepancies(net, coordinates, frame, levels, config)
         end
         return (proximity=_spatial_proximity(net, coordinates, frame, levels, config), report=report)
     end
-    topology = _spatial_topology(net, levels, limit)
-    report["n_invalid_branch_declarations"] = topology.invalid
+    graph = _SpatialGraph(net, levels, limit)
+    report["n_invalid_branch_declarations"] = graph.n_invalid
     report["max_topology_pairs"] = budget
     report["max_series_hops"] = hops
     report["route_endpoint_tolerance_m"] = tolerance
     report["long_span_threshold_m"] = span
-    callback = _spatial_nearby_callback(checks["nearby_topology"], topology, coordinates, levels, budget, limit)
+    callback = _spatial_nearby_callback(checks["nearby_topology"], graph, coordinates, levels, budget, limit)
     proximity = _spatial_proximity(net, coordinates, frame, levels, config; observe=callback.observe)
     nearby = checks["nearby_topology"]
     nearby["bus_pairs_checked"] = callback.checked[]
@@ -319,10 +350,10 @@ function _spatial_discrepancies(net, coordinates, frame, levels, config)
         th, bad = _spatial_thresholds(config)
         fraction = isempty(bad) ? th.length_tolerance_fraction :
             _SPATIAL_DEFAULT_THRESHOLDS.length_tolerance_fraction
-        _spatial_series_candidates!(checks["series_paths"], topology, coordinates, frame, budget, hops, tolerance, limit;
+        _spatial_series_candidates!(checks["series_paths"], graph, coordinates, frame, budget, hops, tolerance, limit;
             fraction=fraction)
-        _spatial_branch_spans!(checks["branch_spans"], topology, coordinates, frame, span, budget, limit)
+        _spatial_branch_spans!(checks["branch_spans"], graph, coordinates, frame, span, budget, limit)
     end
-    _spatial_route_candidates!(checks, net, topology, coordinates, frame, budget, tolerance, span, limit)
+    _spatial_route_candidates!(checks, net, graph, coordinates, frame, budget, tolerance, span, limit)
     (proximity=proximity, report=report)
 end

@@ -81,7 +81,7 @@ function _spatial_route_bus_index(coordinates, frame, radius)
     (buckets=buckets, width=width, excluded=excluded)
 end
 
-function _spatial_route_queries(point, excluded_bus, index, coordinates, topology, radius, checked, budget, limit)
+function _spatial_route_queries(point, excluded_bus, index, coordinates, graph, radius, checked, budget, limit)
     p = _proximity_index_point(point, "wgs84")
     if !isfinite(index.width) || !all(x -> isfinite(x) && abs(x) < 2.0^50, p ./ radius)
         return Dict{String,Any}("status" => "indeterminate", "reason" => "index_numeric_range", "n_buses" => nothing, "buses" => [])
@@ -100,7 +100,7 @@ function _spatial_route_queries(point, excluded_bus, index, coordinates, topolog
             (distance !== nothing && distance <= radius) || continue
             count += 1
             length(rows) >= limit && continue
-            push!(rows, Dict{String,Any}("distance_m" => distance, "bus" => topology.bus_context(id),
+            push!(rows, Dict{String,Any}("distance_m" => distance, "bus" => _bus_context(graph, id),
                 "coordinate_evidence" => coordinates.evidence[id]))
         end
     end
@@ -109,7 +109,7 @@ function _spatial_route_queries(point, excluded_bus, index, coordinates, topolog
         "n_buses_observed" => count, "buses" => rows, "buses_truncated" => count > limit)
 end
 
-function _spatial_route_candidates!(checks, net, topology, coordinates, frame, budget, tolerance, span, limit)
+function _spatial_route_candidates!(checks, net, graph, coordinates, frame, budget, tolerance, span, limit)
     endpoints = checks["route_endpoints"]; overlaps = checks["route_overlaps"]
     defects = checks["route_defects"]; sources = checks["source_intervals"]
     segments = Dict{Any,Set{String}}(); intervals = Dict{Tuple{String,String},Vector{String}}()
@@ -196,11 +196,11 @@ function _spatial_route_candidates!(checks, net, topology, coordinates, frame, b
         rows = Dict{String,Any}[]
         for (i, bus) in enumerate((a, b))
             distances[i] > tolerance || continue
-            query = _spatial_route_queries(ends[i], bus, bus_index, coordinates, topology,
+            query = _spatial_route_queries(ends[i], bus, bus_index, coordinates, graph,
                 tolerance, queried, budget, limit)
             query["status"] == "assessed" || _spatial_incomplete!(endpoints, query["reason"])
             push!(rows, Dict{String,Any}("side" => i == 1 ? "from" : "to",
-                "connected_bus" => topology.bus_context(bus), "gap_m" => distances[i],
+                "connected_bus" => _bus_context(graph, bus), "gap_m" => distances[i],
                 "route_endpoint_lonlat" => collect(ends[i]), "nearby_alternative_buses" => query))
         end
         _spatial_candidate!(endpoints, "S.ROUTE_ENDPOINT_DISAGREEMENT", Dict{String,Any}(
@@ -209,14 +209,14 @@ function _spatial_route_candidates!(checks, net, topology, coordinates, frame, b
     end
     for ((namespace, source), ids) in sort!(collect(intervals), by=first)
         length(ids) > 1 || continue
-        _spatial_candidate!(sources, "S.REPEATED_SOURCE_INTERVAL", merge(_spatial_line_group(net, ids, limit; levels=topology.levels),
+        _spatial_candidate!(sources, "S.REPEATED_SOURCE_INTERVAL", merge(_spatial_line_group(net, ids, limit; levels=graph.levels),
             Dict{String,Any}("namespace" => namespace, "source_interval" => source)), limit)
     end
     sources["n_invalid_interval_declarations"] = source_invalid
     sources["n_declared_intervals"] = length(intervals)
     for (segment, ids) in sort!(collect(segments), by=first)
         length(ids) > 1 || continue
-        _spatial_candidate!(overlaps, "S.SHARED_ROUTE_SEGMENT", merge(_spatial_line_group(net, sort!(collect(ids)), limit; levels=topology.levels),
+        _spatial_candidate!(overlaps, "S.SHARED_ROUTE_SEGMENT", merge(_spatial_line_group(net, sort!(collect(ids)), limit; levels=graph.levels),
             Dict{String,Any}("segment_lonlat" => [collect(p) for p in segment],
                 "segment_length_m" => _spatial_haversine(segment...))), limit)
     end

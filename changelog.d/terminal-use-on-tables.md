@@ -1,0 +1,2 @@
+- The integrity checks of references, floating and unused terminals, wye devices without a neutral and undetermined winding terminals work on numbered tables instead of nested dictionaries. On a network of 305,957 buses they take about 0.3 s instead of 9 s.
+- `W.INT.UNUSED_BUS_TERMINAL` is no longer raised for a `terminal_names` that is not a list of names. It used to list the characters of the text as terminals.

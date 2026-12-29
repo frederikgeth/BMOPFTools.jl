@@ -331,6 +331,7 @@ end
         "src/analysis/provenance/data_quality.jl" => ["_check_bus_voltage_bound_$x" => "provenance_analysis"
             for x in ("redundancy", "consistency", "applicability", "overlap")],
         "src/analysis/provenance/earth_points.jl" => ["_earthing_profile" => "keys of an earthing profile, not of a bus"],
+        "src/analysis/topology.jl" => ["_TOPOLOGY_FIELDS" => "field names only"],
         "src/augmentation/service_phase_edit.jl" => ["_service_collapse" => "tests for presence only"],
         "src/augmentation/voltage_bounds.jl" => ["_apply_voltage_bounds!" => "augment_case"],
         "src/infeasibility/infeasibility.jl" => ["_phase_vbounds" => "`_is_unlimited_entry`"],
@@ -347,7 +348,8 @@ end
         "src/report/render_solution_markdown.jl" => ["_sol_md_voltage" => "reads a finished profile"],
         "src/report/result_tables.jl" => ["bus_voltage_table" => "is a reader of the test above"],
         "src/validation/completeness.jl" => ["_OPTIONAL_FIELDS" => "tests for presence only"],
-        "src/validation/device_indexing.jl" => [x => "looks at lengths only" for x in ("_check_device_dimensions!", "_integrity_reports_setpoint_reason")],
+        "src/validation/device_indexing.jl" => [x => "looks at lengths only" for x in ("_check_device_dimension!",
+            "_has_sized_bounds", "_integrity_reports_setpoint_reason")],
         "src/validation/domain_rules.jl" => [x => "domain_rules_check" for x in ("_check_bus_voltage_bounds",
             "_PHASE_NEUTRAL_LIMIT_FIELDS", "_droop_limit_band", "_check_source_voltage_margin")],
         "src/validation/ibr_rules.jl" => ["_declared_droop_window" => solve],

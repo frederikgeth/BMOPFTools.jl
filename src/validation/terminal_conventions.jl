@@ -59,92 +59,198 @@ end
 _path_of(path::String) = path
 _path_of(kept::Tuple) = first(kept)
 
+# The authored terminal references of a case. A large case has several per element and
+# nearly all are sound, so only their number is kept, by element kind and status, with the
+# ids of the elements. Their `_TerminalUse`s are read from the records on request.
+struct _TerminalUsage
+    net::Dict{String,Any}
+    judged::Vector{_TerminalUse}    # every reference of the elements that are not sound
+    sound::Vector{@NamedTuple{kind::String, status::String, ids::Vector{String}, n::Int}}
+    labels::Set{String}             # of all references
+    unassessed_paths::Vector{String}
+end
+
+_n_references(usage::_TerminalUsage) =
+    length(usage.judged) + sum(s -> s.n, usage.sound; init=0)
+
+# All references with one of these statuses, in no particular order.
+function _uses_with_status(usage::_TerminalUsage, statuses)
+    uses = filter(u -> u.status in statuses, usage.judged)
+    for s in usage.sound
+        s.status in statuses && _append_uses!(uses, usage, s, s.ids)
+    end
+    uses
+end
+
+function _append_uses!(uses, usage::_TerminalUsage, s, ids)
+    found = _TerminalUse[]
+    foreach(id -> _element_uses!(found, String[], usage.net, s.kind, id), ids)
+    append!(uses, Iterators.filter(u -> u.status == s.status, found))
+end
+
+# The records of the first `limit` references with this status, in path order. An
+# element has at least one, so the first `limit` elements of a kind are enough.
+function _first_records_with_status(usage::_TerminalUsage, status, limit::Int)
+    uses = filter(u -> u.status == status, usage.judged)
+    n_sound = 0
+    for s in sort(usage.sound; by=s -> s.kind)
+        s.status == status && n_sound < limit || continue
+        # The slash that follows the id takes part in the order of the paths.
+        paths = [_terminal_pointer(id, "") for id in s.ids]
+        first_ids = s.ids[partialsortperm(paths, 1:min(limit, length(paths)))]
+        _append_uses!(uses, usage, s, first_ids)
+        n_sound += s.n
+    end
+    _first_usage_records(uses, limit)
+end
+
+const _DEVICE_KINDS = (:load, :generator, :ibr, :shunt, :voltage_source, :capacitor)
+
 function _terminal_usage_inventory(net)
-    usage = _TerminalUse[]
-    unassessed = String[]
-    raw_buses = get(net, "bus", Dict())
-    buses = raw_buses isa AbstractDict ? raw_buses : Dict()
-    raw_buses isa AbstractDict || push!(unassessed, "/bus")
+    t = _topology_tables(net)
+    usage = _TerminalUsage(net, _TerminalUse[], [], Set{String}(), String[])
+    (; unassessed_paths) = usage
+    get(net, "bus", Dict()) isa AbstractDict || push!(unassessed_paths, "/bus")
+    for kind in (_DEVICE_KINDS..., :line, :switch, :transformer)
+        get(net, String(kind), Dict()) isa AbstractDict ||
+            push!(unassessed_paths, _terminal_pointer(kind))
+    end
 
-    function record(labels, kind, id, bus, field;
+    readable = _collect_bus_uses!(usage, t)
+    for kind in _DEVICE_KINDS
+        table = getfield(t, kind)
+        _collect_element_uses!(usage, t, readable, kind, table.id, (("terminal_map", table.bus, table.terminal_map),))
+    end
+    for (kind, table) in ((:line, t.line), (:switch, t.switch))
+        _collect_element_uses!(usage, t, readable, kind, table.id,
+            (("terminal_map_from", table.bus_from, table.terminal_map_from),
+             ("terminal_map_to", table.bus_to, table.terminal_map_to)))
+    end
+    transformers = get(net, "transformer", Dict())
+    if transformers isa AbstractDict
+        for (subtype, group) in transformers
+            subtype in TRANSFORMER_SUBTYPES && group isa AbstractDict ||
+                push!(unassessed_paths, _terminal_pointer("transformer", subtype))
+        end
+    end
+    for record in _transformer_records(net)
+        _connection_uses!(usage.judged, unassessed_paths, net, record)
+    end
+    foreach(u -> push!(usage.labels, u.label), usage.judged)
+    sort!(unique!(unassessed_paths))
+    usage
+end
+
+# Buses are read from their records, because the tables do not hold what a case says
+# about `neutral_terminal`. Returns for each bus whether its terminals are a list of names.
+function _collect_bus_uses!(usage::_TerminalUsage, t::NetworkTables)
+    readable = zeros(Bool, length(t.bus.id))
+    is_used = zeros(Bool, length(t.node.terminal.pool))     # label is declared by a sound bus
+    declared = String[]; resolved = String[]
+    n_declared = n_resolved = 0
+    for (b, id) in enumerate(t.bus.id)
+        record = usage.net["bus"][id]
+        names = record isa AbstractDict ? get(record, "terminal_names", nothing) : nothing
+        readable[b] = _index_strings(names)
+        n = readable[b] ? _n_sound_references(record, names) : nothing
+        if n === nothing
+            _bus_uses!(usage.judged, usage.unassessed_paths, usage.net, id)
+            continue
+        end
+        foreach(k -> is_used[t.node.terminal.code[k]] = true, bus_nodes(t, b))
+        isempty(names) || push!(declared, id)
+        n == 0 || push!(resolved, id)
+        n_declared += length(names); n_resolved += n
+    end
+    push!(usage.sound, (kind="bus", status="declared", ids=declared, n=n_declared),
+                       (kind="bus", status="resolved", ids=resolved, n=n_resolved))
+    union!(usage.labels, t.node.terminal.pool[is_used])
+    readable
+end
+
+# The number of references that a bus makes to its own terminals, or `nothing` when one
+# of them is not sound.
+function _n_sound_references(record, names)
+    grounds = get(record, "perfectly_grounded_terminals", String[])
+    _index_strings(grounds) && all(in(names), grounds) || return nothing
+    haskey(record, "neutral_terminal") || return length(grounds)
+    neutral = record["neutral_terminal"]
+    neutral isa AbstractString && neutral in names ? length(grounds) + 1 : nothing
+end
+
+# `ends` holds `(field, buses, maps)` for each terminal map of a kind.
+function _collect_element_uses!(usage::_TerminalUsage, t, readable, kind::Symbol, ids, ends)
+    sound = String[]; n = 0
+    for (i, id) in enumerate(ids)
+        if all(((key, buses, maps),) -> _is_resolved(t, kind, key, buses, maps, i) && readable[buses[i]], ends)
+            push!(sound, id)
+            n += sum(((_, _, maps),) -> length(maps[i]), ends)
+        else
+            _element_uses!(usage.judged, usage.unassessed_paths, usage.net, String(kind), id)
+        end
+    end
+    push!(usage.sound, (kind=String(kind), status="resolved", ids=sound, n=n))
+end
+
+# ── References of one element, from its record ──
+
+function _element_uses!(uses, unassessed, net, kind::String, id)
+    kind == "bus" && return _bus_uses!(uses, unassessed, net, id)
+    record = net[kind][id]
+    if kind in ("line", "switch")
+        _connection_uses!(uses, unassessed, net, (; kind, id, subtype=nothing, component=record))
+    elseif record isa AbstractDict
+        _map_uses!(uses, unassessed, net, get(record, "terminal_map", nothing),
+                   kind, id, get(record, "bus", nothing), "terminal_map")
+    else
+        push!(unassessed, _terminal_pointer(kind, id))
+    end
+end
+
+function _map_uses!(uses, unassessed, net, labels, kind, id, bus, field;
                     declaration=false, subtype=nothing, winding=nothing, scalar=false)
-        use(label, position, status) =
-            _TerminalUse(label, kind, subtype, id, bus, field, position, winding, status)
-        _index_strings(labels) || push!(unassessed, _usage_path(use("", nothing, "")))
-        labels isa AbstractVector || return
-        b = bus isa AbstractString ? get(buses, bus, nothing) : nothing
-        names = b isa AbstractDict ? get(b, "terminal_names", nothing) : nothing
-        for (position, label) in enumerate(labels)
-            label isa AbstractString || continue
-            status = declaration ? "declared" : !(b isa AbstractDict) ? "unknown_bus" :
-                !_index_strings(names) ? "unassessed" : label in names ? "resolved" : "unknown_terminal"
-            push!(usage, use(label, scalar ? nothing : position, status))
-        end
+    use(label, position, status) =
+        _TerminalUse(label, kind, subtype, id, bus, field, position, winding, status)
+    _index_strings(labels) || push!(unassessed, _usage_path(use("", nothing, "")))
+    labels isa AbstractVector || return
+    buses = get(net, "bus", nothing)
+    b = bus isa AbstractString && buses isa AbstractDict ? get(buses, bus, nothing) : nothing
+    names = b isa AbstractDict ? get(b, "terminal_names", nothing) : nothing
+    for (position, label) in enumerate(labels)
+        label isa AbstractString || continue
+        status = declaration ? "declared" : !(b isa AbstractDict) ? "unknown_bus" :
+            !_index_strings(names) ? "unassessed" : label in names ? "resolved" : "unknown_terminal"
+        push!(uses, use(label, scalar ? nothing : position, status))
     end
+end
 
-    for id in sort!(collect(keys(buses)))
-        bus = buses[id]
-        if !(bus isa AbstractDict)
-            push!(unassessed, _terminal_pointer("bus", id)); continue
-        end
-        record(get(bus,"terminal_names",nothing), "bus",id,id,"terminal_names"; declaration=true)
-        if haskey(bus,"perfectly_grounded_terminals")
-            record(bus["perfectly_grounded_terminals"], "bus",id,id,"perfectly_grounded_terminals")
-        end
-        if haskey(bus,"neutral_terminal")
-            nt = bus["neutral_terminal"]
-            # A scalar metadata reference has no array index in its path.
-            if nt isa AbstractString
-                record([nt], "bus",id,id,"neutral_terminal"; scalar=true)
-            else
-                push!(unassessed, _terminal_pointer("bus",id,"neutral_terminal"))
-            end
-        end
+function _bus_uses!(uses, unassessed, net, id)
+    bus = net["bus"][id]
+    bus isa AbstractDict || return push!(unassessed, _terminal_pointer("bus", id))
+    record(labels, field; kw...) = _map_uses!(uses, unassessed, net, labels, "bus", id, id, field; kw...)
+    record(get(bus, "terminal_names", nothing), "terminal_names"; declaration=true)
+    haskey(bus, "perfectly_grounded_terminals") &&
+        record(bus["perfectly_grounded_terminals"], "perfectly_grounded_terminals")
+    if haskey(bus, "neutral_terminal")
+        nt = bus["neutral_terminal"]
+        # A scalar metadata reference has no array index in its path.
+        nt isa AbstractString ? record([nt], "neutral_terminal"; scalar=true) :
+            push!(unassessed, _terminal_pointer("bus", id, "neutral_terminal"))
     end
+end
 
-    for kind in ("load", "generator", "ibr", "shunt", "voltage_source", "capacitor")
-        collection = get(net,kind,Dict())
-        if !(collection isa AbstractDict)
-            push!(unassessed,_terminal_pointer(kind)); continue
-        end
-        for id in sort!(collect(keys(collection)))
-            c = collection[id]
-            if !(c isa AbstractDict)
-                push!(unassessed,_terminal_pointer(kind,id)); continue
-            end
-            record(get(c,"terminal_map",nothing), kind,id,get(c,"bus",nothing),"terminal_map")
-        end
+# Reuse #409's curated endpoint traversal; never infer winding mappings.
+function _connection_uses!(uses, unassessed, net, r)
+    parts = r.subtype === nothing ? (r.kind, r.id) : (r.kind, r.subtype, r.id)
+    r.component isa AbstractDict || return push!(unassessed, _terminal_pointer(parts...))
+    if r.subtype in WINDING_LIST_SUBTYPES && !(get(r.component, "windings", nothing) isa AbstractVector)
+        return push!(unassessed, _terminal_pointer(parts..., "windings"))
     end
-
-    # Reuse #409's curated endpoint traversal; never infer winding mappings.
-    for kind in ("line", "switch", "transformer")
-        collection = get(net,kind,Dict())
-        if !(collection isa AbstractDict)
-            push!(unassessed,_terminal_pointer(kind)); continue
-        end
-        if kind == "transformer"
-            for (subtype, group) in collection
-                if !(subtype in TRANSFORMER_SUBTYPES) || !(group isa AbstractDict)
-                    push!(unassessed,_terminal_pointer(kind,subtype))
-                end
-            end
-        end
+    for e in _connection_endpoints(r)
+        field = e.winding !== nothing ? "terminal_map" :
+            e.side == "from" ? "terminal_map_from" : "terminal_map_to"
+        _map_uses!(uses, unassessed, net, e.map, r.kind, r.id, e.bus, field; subtype=r.subtype, winding=e.winding)
     end
-    for r in _connection_records(net)
-        parts = r.subtype === nothing ? (r.kind,r.id) : (r.kind,r.subtype,r.id)
-        if !(r.component isa AbstractDict)
-            push!(unassessed,_terminal_pointer(parts...)); continue
-        end
-        if r.subtype in WINDING_LIST_SUBTYPES && !(get(r.component,"windings",nothing) isa AbstractVector)
-            push!(unassessed,_terminal_pointer(parts...,"windings")); continue
-        end
-        for e in _connection_endpoints(r)
-            field = e.winding !== nothing ? "terminal_map" :
-                e.side == "from" ? "terminal_map_from" : "terminal_map_to"
-            record(e.map, r.kind,r.id,e.bus,field; subtype=r.subtype, winding=e.winding)
-        end
-    end
-    (;usage, unassessed_paths=sort!(unique(unassessed)))
 end
 
 # Reference statuses that point at a problem come first among the witnesses.
@@ -162,26 +268,30 @@ result carries counts by reference status and component type plus up to
 The witnesses are the first `witness_limit` rows taken rank by rank, in path
 order within a rank. The records of all other references are never built.
 """
-function _terminal_usage_report(usage; ledger::Bool=false, witness_limit::Int=20)
+function _terminal_usage_report(usage::_TerminalUsage; ledger::Bool=false, witness_limit::Int=20)
     by_status = Dict{String,Int}(); by_type = Dict{String,Int}()
-    for u in usage
-        by_status[u.status] = get(by_status, u.status, 0) + 1
-        by_type[u.kind] = get(by_type, u.kind, 0) + 1
+    add!(counts, key, n) = n == 0 || (counts[key] = get(counts, key, 0) + n)
+    for u in usage.judged
+        add!(by_status, u.status, 1); add!(by_type, u.kind, 1)
     end
+    for s in usage.sound
+        add!(by_status, s.status, s.n); add!(by_type, s.kind, s.n)
+    end
+    n_references = _n_references(usage)
     witnesses = Dict{String,Any}[]
     for status in _USAGE_WITNESS_PRIORITY
         room = witness_limit - length(witnesses)
         room > 0 && haskey(by_status, status) || continue
-        append!(witnesses, _first_usage_records((u for u in usage if u.status == status), room))
+        append!(witnesses, _first_records_with_status(usage, status, room))
     end
     out = Dict{String,Any}(
-        "usage_summary" => Dict{String,Any}("n_references" => length(usage),
+        "usage_summary" => Dict{String,Any}("n_references" => n_references,
             "by_reference_status" => by_status, "by_component_type" => by_type),
         "usage_witnesses" => witnesses,
         "usage_witness_limit" => witness_limit,
-        "usage_witnesses_truncated" => length(usage) > witness_limit,
+        "usage_witnesses_truncated" => n_references > witness_limit,
         "usage_ledger_included" => ledger)
-    ledger && (out["usage"] = _usage_records(usage))
+    ledger && (out["usage"] = _usage_records(_uses_with_status(usage, _USAGE_WITNESS_PRIORITY)))
     out
 end
 
@@ -225,7 +335,7 @@ function _check_terminal_conventions(net, findings, n_checks;
         "resolved_roles"=>nothing,
         "unclassified_labels"=>String[], "unused_labels"=>nothing,
         "knowledge_ids"=>["PSK-000002"])
-    merge!(result, _terminal_usage_report(inventory.usage; ledger, witness_limit))
+    merge!(result, _terminal_usage_report(inventory; ledger, witness_limit))
     (haskey(net,"bus") || explicit) && (n_checks[] += 1)
     for detail in invalid
         push!(findings,Finding(ERROR,"E.CONV.DECLARATION_INVALID",:domain_rules,:network,nothing,
@@ -280,10 +390,8 @@ function _check_terminal_conventions(net, findings, n_checks;
             Dict{String,Any}("labels"=>labels,"roles"=>names,
                 "declarations"=>[d for d in declarations if d["label"] in labels && d["role"] in names])))
     end
-    raw_buses = get(net,"bus",Dict())
-    buses = raw_buses isa AbstractDict ? raw_buses : Dict()
-    for id in sort!(collect(keys(buses)))
-        b = buses[id]
+    for id in _buses_to_judge(net, roles)
+        b = net["bus"][id]
         b isa AbstractDict || continue
         names = get(b,"terminal_names",nothing)
         _index_strings(names) || continue
@@ -310,15 +418,16 @@ function _check_terminal_conventions(net, findings, n_checks;
     end
 
     classified = union(sets...)
-    missing = [u for u in inventory.usage if !(u.label in classified) &&
-        u.field!="neutral_terminal" && u.status in ("declared","resolved")]
+    missing = issubset(inventory.labels, classified) ? _TerminalUse[] :
+        filter!(u -> !(u.label in classified) && u.field!="neutral_terminal",
+                _uses_with_status(inventory, ("declared","resolved")))
     labels = sort!(unique([u.label for u in missing]))
     result["unclassified_labels"] = labels
     if !isempty(labels)
         bus_ids = sort!(unique([u.bus for u in missing]))
         # A widely used label left out of the declaration affects most of the
         # case, so the transported evidence is capped like the result unless
-        # the full ledger was requested. `usage` is in path order.
+        # the full ledger was requested. The rows are in path order.
         cap(rows) = ledger ? rows : rows[1:min(end, witness_limit)]
         shown = ledger ? _usage_records(missing) : _first_usage_records(missing, witness_limit)
         push!(findings,Finding(WARNING,"W.CONV.TERMINAL_UNCLASSIFIED",:domain_rules,:bus,
@@ -332,8 +441,7 @@ function _check_terminal_conventions(net, findings, n_checks;
                 "witness_limit"=>ledger ? nothing : witness_limit)))
     end
     if isempty(inventory.unassessed_paths)
-        used = Set(u.label for u in inventory.usage)
-        unused = sort!(collect(setdiff(classified,used)))
+        unused = sort!(collect(setdiff(classified,inventory.labels)))
         result["unused_labels"] = unused
         if !isempty(unused)
             push!(findings,Finding(INFO,"I.CONV.UNUSED_LABEL",:domain_rules,:network,nothing,
@@ -345,4 +453,24 @@ function _check_terminal_conventions(net, findings, n_checks;
         result["status"] = "indeterminate"
     end
     result
+end
+
+# The buses, in sorted order, that may have more than one conductor neutral or whose
+# `neutral_terminal` may conflict with the declared roles.
+function _buses_to_judge(net, roles)
+    t = _topology_tables(net)
+    (; terminal, grounded) = t.node
+    is_neutral = Bool[label in roles.neutral for label in terminal.pool]
+    is_reference = Bool[label == _GROUNDED_REFERENCE_LABEL for label in terminal.pool]
+    function may_have_fault(b, id)
+        record = net["bus"][id]
+        record isa AbstractDict || return false
+        nodes = bus_nodes(t, b)
+        neutrals = Iterators.filter(n -> is_neutral[terminal.code[n]], nodes)
+        count(n -> !(is_reference[terminal.code[n]] && grounded[n]), neutrals) <= 1 || return true
+        haskey(record, "neutral_terminal") || return false
+        nt = record["neutral_terminal"]
+        !(nt === nothing ? isempty(neutrals) : any(n -> terminal[n] == nt, neutrals))
+    end
+    [id for (b, id) in enumerate(t.bus.id) if may_have_fault(b, id)]
 end

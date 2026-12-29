@@ -116,7 +116,7 @@ function _spatial_line_context(id, line, chord, metric_status, th=_SPATIAL_DEFAU
     # Far above the chord with no route of matching length to account for it:
     # sag and street routing lengthen a line, but not several times over.
     excess_threshold = chord === nothing ? nothing :
-        max(th.chord_excess_factor * chord, chord + th.chord_excess_margin_m)
+        _chord_excess_threshold(chord, th)
     route_explains = geometry.length !== nothing && physical_route_check["status"] == "passed"
     far_longer = comparison !== nothing && excess_threshold !== nothing &&
         comparison > excess_threshold && !route_explains
@@ -132,7 +132,7 @@ function _spatial_line_context(id, line, chord, metric_status, th=_SPATIAL_DEFAU
         "declared_length_m" => declared, "physical_length_m" => physical,
         "comparison_length_m" => comparison, "comparison_basis" => basis,
         "electrical_length_regularized" => regularized isa Bool ? regularized : nothing,
-        "length_scales_impedance" => haskey(line, "linecode") || haskey(line, "geometry"),
+        "length_scales_impedance" => _length_scales_impedance(line),
         "chord_m" => chord, "stored_route_length_m" => stored_route,
         "recomputed_route_length_m" => geometry.length,
         "route_geometry_status" => geometry.status, "route_geometry_reason" => geometry.reason,
@@ -143,12 +143,32 @@ function _spatial_line_context(id, line, chord, metric_status, th=_SPATIAL_DEFAU
         "source_references" => Dict(k => meta[k] for k in ("raw_key", "raw_layer", "source_entity_id") if haskey(meta, k)))
 end
 
-function _spatial_length_summary(rows, th=_SPATIAL_DEFAULT_THRESHOLDS)
+# Whether `_spatial_line_context` has nothing to report on a line: without metadata there
+# is only the declared length to compare with the chord. Such a line has no context tag,
+# and only the first of its four comparisons applies.
+function _has_plain_length(line, declared, chord, th)
+    haskey(line, "meta") && return false
+    declared === nothing && return false
+    chord === nothing && return true
+    return declared + _spatial_length_tolerance(chord, th) >= chord && declared <= _chord_excess_threshold(chord, th)
+end
+
+_chord_excess_threshold(chord, th) =
+    max(th.chord_excess_factor * chord, chord + th.chord_excess_margin_m)
+
+_length_scales_impedance(line) = haskey(line, "linecode") || haskey(line, "geometry")
+
+# `rows` are the contexts of the lines that are not plain, and `plain` counts the plain
+# lines by the status of their chord comparison.
+function _spatial_length_summary(rows, plain, th=_SPATIAL_DEFAULT_THRESHOLDS)
     status_counts = Dict{String,Any}()
     for key in ("chord_check", "route_length_check", "physical_route_check", "declared_physical_check")
         counts = Dict(status => 0 for status in ("passed", "failed", "indeterminate", "inapplicable"))
         for row in rows
             counts[row[key]["status"]] += 1
+        end
+        for (status, n) in plain
+            counts[key == "chord_check" ? status : "inapplicable"] += n
         end
         status_counts[key] = counts
     end
@@ -166,7 +186,7 @@ function _spatial_length_summary(rows, th=_SPATIAL_DEFAULT_THRESHOLDS)
             selected[tag] = get(selected, tag, 0) + 1
         end
     end
-    Dict{String,Any}("n_lines" => length(rows), "comparison_status_counts" => status_counts,
+    Dict{String,Any}("n_lines" => length(rows) + sum(values(plain); init=0), "comparison_status_counts" => status_counts,
         "context_counts" => counts, "witnesses" => witnesses, "witnesses_per_context_limit" => 5,
         "tolerance" => "max($(_spatial_number(th.length_tolerance_floor_m)) m, " *
             "$(_spatial_percent(th.length_tolerance_fraction))% of reference distance)",
@@ -659,7 +679,16 @@ function _spatial_analysis(net::Dict{String,Any}, voltage_levels::Dict{String,An
     scale_rows = NamedTuple[]
     route_gap_rows = NamedTuple[]
     n_gaps_over_tolerance = 0
-    context_rows = Dict{String,Any}[]
+    context_rows = Dict{String,Any}[]       # of the lines that are not plain
+    n_plain_lines = Dict{String,Int}()
+    metric_status = crs_status == "declared_other" ? "inapplicable" : "indeterminate"
+    chord_between(from, to) = from in eligible && to in eligible ?
+        _coordinate_distance(metric_coords[from], metric_coords[to], frame.kind) : nothing
+    function line_context(id)
+        line = lines[id]
+        chord = chord_between(string(get(line, "bus_from", "")), string(get(line, "bus_to", "")))
+        _spatial_line_context(id, line, chord, metric_status, th)
+    end
     n_route_length_mismatch = 0
     n_route_endpoint_comparisons = 0; n_route_length_comparisons = 0
     for (id, line) in sort!(collect(lines), by=first)
@@ -670,11 +699,15 @@ function _spatial_analysis(net::Dict{String,Any}, voltage_levels::Dict{String,An
         tier_b = get(level_by_bus, to, "unassigned")
         tier = tier_a == tier_b ? tier_a : "cross_tier"
         length_m = _spatial_length(get(line, "length", nothing))
-        chord = from in eligible && to in eligible ?
-            _coordinate_distance(metric_coords[from], metric_coords[to], frame.kind) : nothing
-        metric_status = crs_status == "declared_other" ? "inapplicable" : "indeterminate"
-        context = _spatial_line_context(id, line, chord, metric_status, th)
-        push!(context_rows, context)
+        chord = chord_between(from, to)
+        is_plain = _has_plain_length(line, length_m, chord, th)
+        if is_plain
+            status = chord === nothing ? metric_status : "passed"
+            n_plain_lines[status] = get(n_plain_lines, status, 0) + 1
+        else
+            context = _spatial_line_context(id, line, chord, metric_status, th)
+            push!(context_rows, context)
+        end
         if length_m !== nothing
             push!(get!(lengths_by_level, tier, Float64[]), length_m)
             push!(length_rows, (id=string(id), tier=tier, length=length_m))
@@ -689,25 +722,25 @@ function _spatial_analysis(net::Dict{String,Any}, voltage_levels::Dict{String,An
             # length of exactly 1 on a line whose impedance is given as inline
             # totals is the OpenDSS default placeholder, not a physical length.
             declared_frame = crs_status in ("declared_wgs84", "declared_cartesian")
-            placeholder_length = _line_has_inline_z(line) && !context["length_scales_impedance"] &&
-                length_m == 1.0 && context["comparison_basis"] == "declared_length"
-            placement = geodesic ?
+            placeholder_length = length_m == 1.0 && !_length_scales_impedance(line) && _line_has_inline_z(line) &&
+                (is_plain || context["comparison_basis"] == "declared_length")
+            placement() = geodesic ?
                 Dict{String,Any}("from_lonlat" => collect(a), "to_lonlat" => collect(b)) :
                 Dict{String,Any}("from_xy_m" => collect(metric_coords[from]),
                                  "to_xy_m" => collect(metric_coords[to]))
-            reference_length = context["comparison_length_m"]
+            reference_length = is_plain ? length_m : context["comparison_length_m"]
             # The network-wide unit check follows the same length basis as the
             # per-line checks: the physical length when one is declared, no
             # regularized electrical length, no placeholder.
             reference_length !== nothing && !placeholder_length &&
                 push!(scale_rows, (length=reference_length, chord=chord))
-            if declared_frame && !placeholder_length && "far_longer_than_chord" in context["contexts"]
+            if declared_frame && !placeholder_length && !is_plain && "far_longer_than_chord" in context["contexts"]
                 push!(findings, Finding(WARNING, "W.GEO.LINE_LONGER_THAN_CHORD",
                     :connectivity, :line, string(id),
                     "Line '$id' is far longer than the distance between its buses " *
                     "($(round(reference_length, digits=1)) m against $(round(chord, digits=1)) m) " *
                     "and no route geometry accounts for it; inspect the length unit and the bus positions.",
-                    merge(placement, Dict{String,Any}("bus_from" => from, "bus_to" => to,
+                    merge(placement(), Dict{String,Any}("bus_from" => from, "bus_to" => to,
                         "length_m" => length_m, "chord_m" => chord,
                         "comparison_length_m" => reference_length,
                         "comparison_basis" => context["comparison_basis"],
@@ -716,11 +749,11 @@ function _spatial_analysis(net::Dict{String,Any}, voltage_levels::Dict{String,An
                         "declared_crs" => declared_crs,
                         "length_scales_impedance" => context["length_scales_impedance"]))))
             end
-            if declared_frame && !placeholder_length && context["chord_check"]["status"] == "failed"
+            if declared_frame && !placeholder_length && !is_plain && context["chord_check"]["status"] == "failed"
                 push!(findings, Finding(WARNING, "W.GEO.LINE_SHORTER_THAN_CHORD",
                     :connectivity, :line, string(id),
                     "Line '$id' has a length below the distance between its buses; inspect its physical/electrical length basis.",
-                    merge(placement, Dict{String,Any}("bus_from" => from, "bus_to" => to,
+                    merge(placement(), Dict{String,Any}("bus_from" => from, "bus_to" => to,
                         "length_m" => length_m, "chord_m" => chord,
                         "comparison_length_m" => context["comparison_length_m"],
                         "comparison_basis" => context["comparison_basis"],
@@ -797,7 +830,8 @@ function _spatial_analysis(net::Dict{String,Any}, voltage_levels::Dict{String,An
                             for r in length_rows]
     sort!(relative_length_rows, by=r -> (-r.relative_to_p99, r.id))
     discrepancies = _spatial_discrepancies(net, coordinates, frame, level_by_bus, config)
-    cleanup_review = _spatial_cleanup_review(net, coordinates, frame, config, discrepancies.report["checks"], context_rows)
+    cleanup_review = _spatial_cleanup_review(net, coordinates, frame, config, discrepancies.report["checks"],
+        context_rows, line_context)
     for check in values(discrepancies.report["checks"])
         delete!(check, "_review_candidates"); delete!(check, "_review_limit")
     end
@@ -820,7 +854,7 @@ function _spatial_analysis(net::Dict{String,Any}, voltage_levels::Dict{String,An
             "n_partial" => n_partial, "n_invalid" => n_invalid,
             "n_outside_wgs84_range" => n_outside),
         "coincidence" => _spatial_coincidence(net, coords, level_by_bus, crs_status; excluded=excluded),
-        "length_context" => _spatial_length_summary(context_rows, th),
+        "length_context" => _spatial_length_summary(context_rows, n_plain_lines, th),
         "length_scale" => length_scale,
         "coordinate_outliers" => outliers,
         "routes" => Dict{String,Any}(

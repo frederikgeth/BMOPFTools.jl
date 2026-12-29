@@ -20,13 +20,14 @@ function _spatial_model_declarations(object)
     rows
 end
 
-function _spatial_review_attachment_index(net)
+# The devices at each of `buses`, which are those that review items describe.
+function _spatial_review_attachment_index(net, buses)
     index = Dict{String,Vector{Dict{String,Any}}}()
     for kind in ("load", "shunt", "capacitor", "voltage_source", "generator", "ibr")
         for (id, object) in sort!(collect(get(net, kind, Dict())), by=first)
             object isa AbstractDict || continue
             bus = get(object, "bus", nothing)
-            bus isa AbstractString || continue
+            bus isa AbstractString && bus in buses || continue
             push!(get!(index, bus, Dict{String,Any}[]), Dict{String,Any}(
                 "kind" => kind, "component_id" => string(id),
                 "terminal_map" => _jsonable(get(object, "terminal_map", nothing))))
@@ -35,7 +36,7 @@ function _spatial_review_attachment_index(net)
     index
 end
 
-function _spatial_series_review_evidence(net, witness, length_contexts, attachments)
+function _spatial_series_review_evidence(net, witness, line_context, attachments)
     path = [b["bus_id"] for b in witness["path_buses"]]
     function branch(ref, from, to)
         id = ref["component_id"]
@@ -44,7 +45,7 @@ function _spatial_series_review_evidence(net, witness, length_contexts, attachme
         Dict{String,Any}("line_id" => id, "path_from" => from, "path_to" => to,
             "terminal_map_from" => _jsonable(get(line, forward ? "terminal_map_from" : "terminal_map_to", nothing)),
             "terminal_map_to" => _jsonable(get(line, forward ? "terminal_map_to" : "terminal_map_from", nothing)),
-            "length_context" => get(length_contexts, id, nothing),
+            "length_context" => line_context(id),
             "model_declarations" => _spatial_model_declarations(line))
     end
     direct = branch(witness["direct_branch"], first(path), last(path))

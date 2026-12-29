@@ -18,6 +18,7 @@ function _index_roles_uncached(net)
         return nothing
     end
     buses = get(net,"bus",Dict())
+    buses isa AbstractDict || return nothing
     all(b -> b isa Dict && _index_strings(get(b,"terminal_names",String[])), values(buses)) || return nothing
     _terminal_roles(net)
 end
@@ -108,26 +109,32 @@ function _device_index_context(net, kind, id, c; roles=_index_roles(net))
         role_source, reason, rs, n, neutral, domain)
     reason===nothing || return context(nothing, false, "unassessed")
     np=count(==("phase"),rs); nn=count(==("neutral"),rs)
-    n, domain = if kind=="bus"
+    n, domain = _index_domain(kind,topology,length(tm),np)
+    context(n, nn>0, domain)
+end
+
+# The entries of a per-phase array of a device with `nt` terminals, `np` of them phases,
+# and what the entries index.
+function _index_domain(kind, topology, nt, np)::Tuple{Union{Nothing,Int},String}
+    if kind=="bus"
         (np,"phase")
     elseif kind=="voltage_source"
         (topology in ("WYE","SINGLE_PHASE") ? np : nothing,"phase")
-    elseif topology=="SINGLE_PHASE" && length(tm)==2
+    elseif topology=="SINGLE_PHASE" && nt==2
         (1,"terminal_pair")
     elseif (kind=="generator" && topology=="DELTA" ||
-            kind=="ibr" && topology=="THREE_LEG") && length(tm)==2
+            kind=="ibr" && topology=="THREE_LEG") && nt==2
         # One coil across the pair, like a two-terminal SINGLE_PHASE unit: one
         # P/Q entry, and one or two per-conductor current ratings that act as a
         # single limit on the one coil current.
         (1,"terminal_pair")
     elseif topology in ("DELTA","THREE_LEG")
-        (kind=="load" && length(tm)==2 ? 1 : length(tm), "cyclic_coil")
+        (kind=="load" && nt==2 ? 1 : nt, "cyclic_coil")
     elseif topology in ("WYE","FOUR_LEG")
         (np,"phase_to_reference")
     else
         (nothing,"unassessed")
     end
-    context(n, nn>0, domain)
 end
 
 "The machine-readable evidence of a [`_DeviceIndexContext`](@ref), a new Dict per call."
@@ -208,79 +215,154 @@ _branch_s_max_finding(kind, id, owner, value, issue, n, refused) =
         Dict{String,Any}("field" => "s_max", "expected_lengths" => [n],
             "observed_shape" => _index_shape(value), "indexing_domain" => "conductor"))
 
+# The devices and buses whose array sizes the columns do not clear are judged on their
+# records, and so are the generators, IBRs and voltage sources, which are few.
 function _check_device_dimensions!(net, findings)
-    roles=_index_roles(net); count_issues=0
-    for kind in ("load","generator","ibr","voltage_source","bus")
-        for (id,c) in get(net,kind,Dict())
-            c isa Dict || continue
-            ctx=_device_index_context(net,kind,id,c;roles)
-            if ctx.reason!==nothing
-                # Reference/declaration errors retain their existing owners. This
-                # records the consequence for indexing, rather than guessing.
-                push!(findings,Finding(WARNING,"W.INT.DEVICE_INDEXING_UNASSESSED",:integrity,
-                    Symbol(kind),id,"$kind '$id': device indexing cannot be assessed.",_index_evidence(ctx)))
-                continue
+    t=_topology_tables(net); roles=_index_roles(net)
+    check(kind, id) = _check_device_dimension!(findings,net,kind,id,net[kind][id],roles)
+    plain=_plain_nodes(t,roles)
+    count_issues=0
+    for i in eachindex(t.load.id)
+        _has_sized_load(t,plain,i) || (count_issues+=check("load",t.load.id[i]))
+    end
+    for i in eachindex(t.bus.id)
+        _has_sized_bounds(t,plain,i) || (count_issues+=check("bus",t.bus.id[i]))
+    end
+    for (kind,table) in (("generator",t.generator),("ibr",t.ibr),("voltage_source",t.voltage_source))
+        count_issues+=sum(id -> check(kind,id),table.id;init=0)
+    end
+    count_issues
+end
+
+@enum _PlainRole::UInt8 _NOT_PLAIN _PLAIN_PHASE _PLAIN_NEUTRAL
+
+# The role of each node as `_index_terminal_roles` resolves it, where the label alone
+# decides: it has one role, not that of earth, and its bus has no second conductor
+# neutral, no neutral that only the bus itself names and no faulty terminal list.
+function _plain_nodes(t::NetworkTables, roles)
+    plain=fill(_NOT_PLAIN,length(t.node.terminal))
+    roles===nothing && return plain
+    pool=t.node.terminal.pool
+    of_label=map(pool) do label
+        (label in roles.phase)+(label in roles.neutral)+(label in roles.earth)==1 || return _NOT_PLAIN
+        label in roles.phase ? _PLAIN_PHASE : label in roles.neutral ? _PLAIN_NEUTRAL : _NOT_PLAIN
+    end
+    is_neutral=Bool[label in roles.neutral for label in pool]
+    is_reference=Bool[label==_GROUNDED_REFERENCE_LABEL for label in pool]
+    code=t.node.terminal.code
+    for b in eachindex(t.bus.id)
+        _is_shown_in_full(t,:bus,b,_NODE_FIELDS) || continue
+        nodes=bus_nodes(t,b)
+        count(n -> is_neutral[code[n]] && !(is_reference[code[n]] && t.node.grounded[n]),nodes)<=1 || continue
+        roles.inferred && any(n -> t.node.role[n]==NEUTRAL && !is_neutral[code[n]],nodes) && continue
+        foreach(n -> plain[n]=of_label[code[n]],nodes)
+    end
+    plain
+end
+
+# Whether the columns show these fields of an element as the case has them, so that
+# `extras` holds none, not even a null.
+function _is_shown_in_full(t::NetworkTables, kind::Symbol, i, keys)
+    fields=get(t.extras,(kind,Int32(i)),nothing)
+    fields===nothing || !any(key -> haskey(fields,key),keys)
+end
+
+_all_plain(plain, nodes) = !isempty(nodes) && all(n -> plain[n]!=_NOT_PLAIN,nodes)
+_n_phases(plain, nodes) = count(n -> plain[n]==_PLAIN_PHASE,nodes)
+
+function _has_sized_load(t::NetworkTables, plain, i)
+    (;load)=t
+    _is_resolved(t,:load,"terminal_map",load.bus,load.terminal_map,i) || return false
+    _is_shown_in_full(t,:load,i,("configuration","p_nom","q_nom")) || return false
+    nodes=load.terminal_map[i]
+    _all_plain(plain,nodes) || return false
+    n,_=_index_domain("load",something(load.configuration[i],"WYE"),length(nodes),_n_phases(plain,nodes))
+    n===nothing || n>0 && length(load.p_nom[i])==length(load.q_nom[i])==n
+end
+
+function _has_sized_bounds(t::NetworkTables, plain, b)
+    (;bus)=t
+    nodes=bus_nodes(t,b)
+    _all_plain(plain,nodes) || return false
+    n=_n_phases(plain,nodes)
+    sized(key, column, n) = _is_shown_in_full(t,:bus,b,(key,)) && length(column[b]) in (0,n)
+    sized("v_min",bus.v_min,n) && sized("v_max",bus.v_max,n) &&
+        sized("vpn_min",bus.vpn_min,n) && sized("vpn_max",bus.vpn_max,n) &&
+        sized("vpp_min",bus.vpp_min,n*(n-1)÷2) && sized("vpp_max",bus.vpp_max,n*(n-1)÷2) &&
+        # A phase-to-neutral bound needs a neutral.
+        (n<length(nodes) || isempty(bus.vpn_min[b]) && isempty(bus.vpn_max[b]))
+end
+
+# Returns the number of fields of the wrong size.
+function _check_device_dimension!(findings, net, kind, id, c, roles)
+    c isa Dict || return 0
+    count_issues=0
+    ctx=_device_index_context(net,kind,id,c;roles)
+    if ctx.reason!==nothing
+        # Reference/declaration errors retain their existing owners. This
+        # records the consequence for indexing, rather than guessing.
+        push!(findings,Finding(WARNING,"W.INT.DEVICE_INDEXING_UNASSESSED",:integrity,
+            Symbol(kind),id,"$kind '$id': device indexing cannot be assessed.",_index_evidence(ctx)))
+        return 0
+    end
+    n=ctx.n; n===nothing && return 0
+    if kind=="load"
+        for field in ("p_nom","q_nom")
+            count_issues+=_index_field!(findings,kind,id,c,ctx,field,[n];required=true)
+        end
+    elseif kind=="bus"
+        for field in ("v_min","v_max","vpn_min","vpn_max","vpp_min","vpp_max")
+            pair=startswith(field,"vpp_")
+            count_issues+=_index_field!(findings,kind,id,c,ctx,field,[pair ? n*(n-1)÷2 : n];
+                domain=pair ? "unordered_phase_pair" : "phase")
+        end
+        if !ctx.neutral && any(f -> haskey(c,f),("vpn_min","vpn_max"))
+            push!(findings,Finding(WARNING,"W.INT.DEVICE_INDEXING_UNASSESSED",:integrity,:bus,id,
+                "Bus '$id': phase-to-neutral bounds lack an identified neutral reference.",
+                merge(_index_evidence(ctx),Dict{String,Any}("status"=>"indeterminate",
+                    "reason"=>"vpn_reference_missing","fields"=>[f for f in ("vpn_min","vpn_max") if haskey(c,f)]))))
+        end
+    else
+        for field in ("p_min","p_max","q_min","q_max","s_max","cost")
+            kind=="voltage_source" && field=="s_max" && continue
+            count_issues+=_index_field!(findings,kind,id,c,ctx,field,field=="cost" ? [n] : [0,n])
+        end
+        if kind=="ibr"
+            for field in ("r_filter","x_filter")
+                count_issues+=_index_field!(findings,kind,id,c,ctx,field,[n])
             end
-            n=ctx.n; n===nothing && continue
-            if kind=="load"
-                for field in ("p_nom","q_nom")
-                    count_issues+=_index_field!(findings,kind,id,c,ctx,field,[n];required=true)
-                end
-            elseif kind=="bus"
-                for field in ("v_min","v_max","vpn_min","vpn_max","vpp_min","vpp_max")
-                    pair=startswith(field,"vpp_")
-                    count_issues+=_index_field!(findings,kind,id,c,ctx,field,[pair ? n*(n-1)÷2 : n];
-                        domain=pair ? "unordered_phase_pair" : "phase")
-                end
-                if !ctx.neutral && any(f -> haskey(c,f),("vpn_min","vpn_max"))
-                    push!(findings,Finding(WARNING,"W.INT.DEVICE_INDEXING_UNASSESSED",:integrity,:bus,id,
-                        "Bus '$id': phase-to-neutral bounds lack an identified neutral reference.",
-                        merge(_index_evidence(ctx),Dict{String,Any}("status"=>"indeterminate",
-                            "reason"=>"vpn_reference_missing","fields"=>[f for f in ("vpn_min","vpn_max") if haskey(c,f)]))))
-                end
-            else
-                for field in ("p_min","p_max","q_min","q_max","s_max","cost")
-                    kind=="voltage_source" && field=="s_max" && continue
-                    count_issues+=_index_field!(findings,kind,id,c,ctx,field,field=="cost" ? [n] : [0,n])
-                end
-                if kind=="ibr"
-                    for field in ("r_filter","x_filter")
-                        count_issues+=_index_field!(findings,kind,id,c,ctx,field,[n])
-                    end
-                    if haskey(c,"p_avail") && !_index_number(c["p_avail"])
-                        count_issues+=_index_field!(findings,kind,id,c,ctx,"p_avail",Int[];
-                            scalar=true,domain="device_total")
-                    end
-                end
-                if kind in ("generator","ibr")
-                    pair=ctx.domain=="terminal_pair"
-                    sizes=pair ? [0,1,2] : ctx.neutral ? [0,n,n+1] : [0,n]
-                    count_issues+=_index_field!(findings,kind,id,c,ctx,"i_max",sizes;
-                        domain=pair ? "pair_conductors_same_current" : ctx.neutral ? "phases_then_neutral" : ctx.domain)
-                    v=get(c,"i_max",nothing)
-                    if !pair && ctx.neutral && n>1 && _index_numbers(v) && length(v)==n
-                        push!(findings,Finding(WARNING,"W.INT.IMAX_NO_NEUTRAL",:integrity,Symbol(kind),id,
-                            "$kind '$id': i_max omits the neutral return rating.",
-                            merge(_index_evidence(ctx),Dict{String,Any}("field"=>"i_max","indexing_domain"=>"phases_then_neutral",
-                                "observed_shape"=>_index_shape(v),"expected_lengths"=>[n,n+1]))))
-                    end
-                else
-                    tm=c["terminal_map"]; b=net["bus"][c["bus"]]
-                    grounded=get(b,"perfectly_grounded_terminals",String[])
-                    grounded isa AbstractVector || (grounded=String[])
-                    sizes=[k for k in 0:length(tm) if all(t -> t in grounded,tm[k+1:end])]
-                    for field in ("v_magnitude","v_angle")
-                        count_issues+=_index_field!(findings,kind,id,c,ctx,field,sizes;
-                            domain="terminal_reference_prefix",required=true)
-                    end
-                    vm=get(c,"v_magnitude",nothing); va=get(c,"v_angle",nothing)
-                    if _index_numbers(vm) && _index_numbers(va) && length(vm) in sizes &&
-                        length(va) in sizes && length(vm)!=length(va)
-                        # Each individually admissible prefix still needs its mate.
-                        count_issues+=_index_field!(findings,kind,id,c,ctx,"v_angle",[length(vm)];
-                            domain="matching_reference_prefix")
-                    end
-                end
+            if haskey(c,"p_avail") && !_index_number(c["p_avail"])
+                count_issues+=_index_field!(findings,kind,id,c,ctx,"p_avail",Int[];
+                    scalar=true,domain="device_total")
+            end
+        end
+        if kind in ("generator","ibr")
+            pair=ctx.domain=="terminal_pair"
+            sizes=pair ? [0,1,2] : ctx.neutral ? [0,n,n+1] : [0,n]
+            count_issues+=_index_field!(findings,kind,id,c,ctx,"i_max",sizes;
+                domain=pair ? "pair_conductors_same_current" : ctx.neutral ? "phases_then_neutral" : ctx.domain)
+            v=get(c,"i_max",nothing)
+            if !pair && ctx.neutral && n>1 && _index_numbers(v) && length(v)==n
+                push!(findings,Finding(WARNING,"W.INT.IMAX_NO_NEUTRAL",:integrity,Symbol(kind),id,
+                    "$kind '$id': i_max omits the neutral return rating.",
+                    merge(_index_evidence(ctx),Dict{String,Any}("field"=>"i_max","indexing_domain"=>"phases_then_neutral",
+                        "observed_shape"=>_index_shape(v),"expected_lengths"=>[n,n+1]))))
+            end
+        else
+            tm=c["terminal_map"]; b=net["bus"][c["bus"]]
+            grounded=get(b,"perfectly_grounded_terminals",String[])
+            grounded isa AbstractVector || (grounded=String[])
+            sizes=[k for k in 0:length(tm) if all(t -> t in grounded,tm[k+1:end])]
+            for field in ("v_magnitude","v_angle")
+                count_issues+=_index_field!(findings,kind,id,c,ctx,field,sizes;
+                    domain="terminal_reference_prefix",required=true)
+            end
+            vm=get(c,"v_magnitude",nothing); va=get(c,"v_angle",nothing)
+            if _index_numbers(vm) && _index_numbers(va) && length(vm) in sizes &&
+                length(va) in sizes && length(vm)!=length(va)
+                # Each individually admissible prefix still needs its mate.
+                count_issues+=_index_field!(findings,kind,id,c,ctx,"v_angle",[length(vm)];
+                    domain="matching_reference_prefix")
             end
         end
     end
@@ -401,7 +483,9 @@ function _integrity_reports_setpoint_reason(net, sid, vs, bid, bus, reason)
                             "voltage_source" => Dict{String,Any}(sid => vs))
     haskey(net, "terminal_conventions") && (pair["terminal_conventions"] = net["terminal_conventions"])
     reported = Finding[]
-    _check_device_dimensions!(pair, reported)
+    roles = _index_roles(pair)
+    _check_device_dimension!(reported, pair, "voltage_source", sid, vs, roles)
+    _check_device_dimension!(reported, pair, "bus", bid, bus, roles)
     on(kind, id) = f -> f.component_type == kind && f.component_id == id
     startswith(reason, "v_") || return any(f -> on(:voltage_source, sid)(f) &&
         f.code == "W.INT.DEVICE_INDEXING_UNASSESSED", reported)

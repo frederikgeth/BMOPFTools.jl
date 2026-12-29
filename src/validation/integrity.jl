@@ -43,69 +43,7 @@ function integrity_check(net::Dict{String,Any},
     icfg = _config_check_numbers(_config_section(config, "integrity"), "integrity";
         counts=("low_impedance_min_lines",), nonnegative=("low_impedance_rel_median",))
     result = Dict{String,Any}()
-    buses = get(net, "bus", Dict())
-    busset = Set(keys(buses))
-    n_ref_issues = 0
-
-    check_bus_ref(comp_type, id, bus) = begin
-        if !(bus in busset)
-            n_ref_issues += 1
-            push!(findings, Finding(ERROR, "E.INT.UNKNOWN_BUS", :integrity,
-                Symbol(comp_type), id,
-                "$comp_type '$id' references unknown bus '$bus'.",
-                Dict{String,Any}("bus" => bus)))
-            return false
-        end
-        true
-    end
-
-    check_tmap(comp_type, id, bus, tm; field="terminal_map") = begin
-        _index_strings(tm) || return
-        b = get(buses,bus,nothing)
-        b isa AbstractDict || return
-        names = get(b,"terminal_names",nothing)
-        # Schema/indexing evidence owns malformed terminal declarations. A
-        # reference cannot be declared missing when the target set is unknown.
-        _index_strings(names) || return
-        declared = Set(names)
-        bad = [t for t in tm if !(t in declared)]
-        if !isempty(bad)
-            n_ref_issues += 1
-            push!(findings, Finding(ERROR, "E.INT.UNKNOWN_TERMINAL", :integrity,
-                Symbol(comp_type), id,
-                "$comp_type '$id' $field references terminal(s) " *
-                "$(bad) not defined at bus '$bus'.",
-                Dict{String,Any}("bus" => bus, "terminals" => bad, "field" => field)))
-        end
-    end
-
-    # Shared raw endpoint traversal retains original winding indices and handles
-    # malformed maps without invoking numeric transformer conversion helpers.
-    n_ref_issues += _check_connection_references!(net, findings)
-
-    # Grounding references are bus-terminal references too. Keep their errors
-    # under the integrity owner rather than duplicating them as role warnings.
-    for id in sort!(collect(keys(buses)))
-        bus = buses[id]
-        bus isa AbstractDict || continue
-        grounds = get(bus,"perfectly_grounded_terminals",nothing)
-        if grounds !== nothing && _terminal_labels(grounds) === nothing
-            n_ref_issues += 1
-            _grounded_list_shape!(findings, id)
-            continue
-        end
-        check_tmap("bus", id, id, something(grounds, String[]); field="perfectly_grounded_terminals")
-    end
-
-    # --- referential integrity: nodal elements ---
-    for comp_type in ("load", "generator", "shunt", "voltage_source", "ibr")
-        for (id, c) in get(net, comp_type, Dict())
-            c isa Dict || continue
-            b = get(c, "bus", nothing)
-            b isa AbstractString && check_bus_ref(comp_type, id, b) &&
-                check_tmap(comp_type, id, b, get(c, "terminal_map", String[]))
-        end
-    end
+    n_ref_issues = _check_references!(net, findings)
 
     # --- ibr → control_profile references ---
     profiles = get(net, "control_profile", Dict())
@@ -316,184 +254,12 @@ function integrity_check(net::Dict{String,Any},
         end
     end
 
-    # --- linecode references + dimension consistency ---
-    linecodes = get(net, "linecode", Dict())
-    lc_dims = Dict{String,Int}()
-    for (id, lc) in linecodes
-        lc isa Dict || continue
-        R = _pattern_keys_to_matrix(lc, "R_series_")
-        R isa AbstractMatrix && (lc_dims[id] = size(R, 1))
-    end
-
-    n_dim_issues = 0
-
-    n_dim_issues += _check_device_dimensions!(net, findings)
-
-    z_tot = Dict{String,Float64}()   # per-line total series impedance proxy
-    for (id, l) in get(net, "line", Dict())
-        l isa Dict || continue
-        lcid = get(l, "linecode", nothing)
-        has_inline = _line_has_inline_z(l)
-
-        # exactly one impedance source: linecode XOR inline absolute matrices
-        if (lcid isa AbstractString) == has_inline
-            n_ref_issues += 1
-            push!(findings, Finding(ERROR, "E.INT.LINE_IMPEDANCE_SOURCE",
-                :integrity, :line, id,
-                has_inline ?
-                    "Line '$id' has BOTH a linecode reference and inline " *
-                    "R_series_/X_series_ matrices — ambiguous; a line carries " *
-                    "exactly one impedance source." :
-                    "Line '$id' has NO impedance source — provide either a " *
-                    "`linecode` (+ `length`) or inline absolute " *
-                    "R_series_/X_series_ matrices [Ω].",
-                Dict{String,Any}("linecode" => lcid, "inline" => has_inline)))
-            has_inline && continue
-        end
-
-        if has_inline
-            # inline ABSOLUTE matrices: dimension check + direct z_tot (no ×length)
-            R = _pattern_keys_to_matrix(l, "R_series_")
-            X = _pattern_keys_to_matrix(l, "X_series_")
-            R isa AbstractMatrix || continue
-            n = size(R, 1)
-            tmf=get(l,"terminal_map_from",nothing); tmt=get(l,"terminal_map_to",nothing)
-            (_index_strings(tmf) && _index_strings(tmt)) || continue
-            nf=length(tmf); nt=length(tmt)
-            if nf != n || nt != n
-                n_ref_issues += 1
-                push!(findings, Finding(ERROR, "E.INT.LINE_DIM_MISMATCH", :integrity,
-                    :line, id,
-                    "Line '$id' has terminal maps of length ($nf, $nt) but its " *
-                    "inline impedance matrix is $n×$n. Matrix row k is the " *
-                    "impedance seen by terminal-map entry k, so the counts must " *
-                    "match exactly; there is no meaningful truncation.",
-                    merge(_line_connection_evidence(net,id,l),Dict{String,Any}("n" => n, "from" => nf, "to" => nt))))
-            end
-            z_tot[id] = maximum(hypot(R[i, i],
-                                X isa AbstractMatrix && size(X) == size(R) ?
-                                    X[i, i] : 0.0) for i in 1:n)
-            continue
-        end
-
-        lcid isa AbstractString || continue
-        if !haskey(linecodes, lcid)
-            n_ref_issues += 1
-            push!(findings, Finding(ERROR, "E.INT.UNKNOWN_LINECODE", :integrity,
-                :line, id,
-                "Line '$id' references unknown linecode '$lcid'.",
-                Dict{String,Any}("linecode" => lcid)))
-            continue
-        end
-        haskey(lc_dims, lcid) || continue
-        n = lc_dims[lcid]
-        tmf=get(l,"terminal_map_from",nothing); tmt=get(l,"terminal_map_to",nothing)
-        (_index_strings(tmf) && _index_strings(tmt)) || continue
-        nf=length(tmf); nt=length(tmt)
-        if nf != n || nt != n
-            n_ref_issues += 1
-            push!(findings, Finding(ERROR, "E.INT.LINE_DIM_MISMATCH", :integrity,
-                :line, id,
-                "Line '$id' has terminal maps of length ($nf, $nt) but its " *
-                "linecode '$lcid' is $n×$n. Matrix row k is the impedance seen " *
-                "by terminal-map entry k, so the counts must match exactly — a " *
-                "$n-conductor linecode belongs on a $n-terminal line. Silently " *
-                "truncating to the shorter length (as some tools do) drops " *
-                "conductors and mutual coupling, or misaligns matrix rows with " *
-                "terminal roles, producing plausible-but-wrong results.",
-                merge(_line_connection_evidence(net,id,l),Dict{String,Any}("linecode" => lcid, "n" => n,
-                                 "from" => nf, "to" => nt))))
-        end
-        # total series impedance proxy: max self-resistance+reactance × length
-        lc = linecodes[lcid]
-        R = _linecode_matrix(lc, :R_series_)
-        X = _linecode_matrix(lc, :X_series_)
-        if R isa AbstractMatrix
-            len = _line_length_m(l)
-            zd = maximum(hypot(R[i, i],
-                               X isa AbstractMatrix && size(X) == size(R) ?
-                                   X[i, i] : 0.0) for i in 1:size(R, 1))
-            z_tot[id] = zd * len
-        end
-    end
-
-    # i_max / s_max length vs conductor count (both are per-conductor)
-    lc_s_max_reported = Set{String}()
-    for (id, lc) in linecodes
-        lc isa Dict || continue
-        haskey(lc_dims, id) || continue
-        for field in ("i_max", "s_max")
-            v = get(lc, field, field == "s_max" ? missing : nothing)
-            if field == "s_max"
-                issue = _s_max_shape_issue(v, lc_dims[id]; empty_is_absent=false)
-                issue === nothing && continue
-                n_dim_issues += 1
-                push!(lc_s_max_reported, id)
-                push!(findings, _branch_s_max_finding(:linecode, id, "Linecode '$id'",
-                    v, issue, lc_dims[id], "a line that takes its s_max from this linecode"))
-            elseif v isa AbstractVector && length(v) != lc_dims[id]
-                n_dim_issues += 1
-                push!(findings, Finding(WARNING, "W.INT.DIM_MISMATCH", :integrity,
-                    :linecode, id,
-                    "Linecode '$id': $field has $(length(v)) entries but the " *
-                    "impedance matrix is $(lc_dims[id])×$(lc_dims[id]).",
-                    Dict{String,Any}("field" => field)))
-            end
-        end
-    end
-
-    # A line's own s_max, or the one it takes from its linecode, and a switch's:
-    # one entry per conductor. The linecode is reported above when its own matrix
-    # gives the dimension; a ratings-only linecode has none. Unequal terminal maps
-    # have their own Findings and give no expected length.
-    for (kind, label) in (("line", "Line"), ("switch", "Switch")),
-            (id, c) in get(net, kind, Dict())
-        c isa Dict || continue
-        tmf = get(c, "terminal_map_from", nothing); tmt = get(c, "terminal_map_to", nothing)
-        _index_strings(tmf) && _index_strings(tmt) && length(tmf) == length(tmt) || continue
-        v = get(c, "s_max", missing)
-        owner = "$label '$id'"
-        lcid = kind == "line" ? get(c, "linecode", nothing) : nothing
-        if v === missing && lcid isa AbstractString && !(lcid in lc_s_max_reported) &&
-                get(linecodes, lcid, nothing) isa Dict
-            v = get(linecodes[lcid], "s_max", missing)
-            owner *= ", linecode '$lcid'"
-        end
-        issue = _s_max_shape_issue(v, length(tmf); empty_is_absent=false)
-        issue === nothing && continue
-        n_dim_issues += 1
-        push!(findings, _branch_s_max_finding(Symbol(kind), id, owner,
-            v, issue, length(tmf), "the $kind"))
-    end
-
-    # padded matrices: all-zero row+column pairs in R and X
-    padded = String[]
-    for (id, lc) in linecodes
-        lc isa Dict || continue
-        R = _pattern_keys_to_matrix(lc, "R_series_")
-        R isa AbstractMatrix || continue
-        n = size(R, 1)
-        n > 1 || continue
-        X = _pattern_keys_to_matrix(lc, "X_series_")
-        Xm = (X isa AbstractMatrix && size(X) == size(R)) ? X : zeros(n, n)
-        for i in 1:n
-            row_zero = all(R[i, j] == 0 && Xm[i, j] == 0 for j in 1:n)
-            col_zero = all(R[j, i] == 0 && Xm[j, i] == 0 for j in 1:n)
-            if row_zero && col_zero
-                push!(padded, id)
-                break
-            end
-        end
-    end
-    if !isempty(padded)
-        n_dim_issues += length(padded)
-        push!(findings, Finding(WARNING, "W.INT.PADDED_MATRIX", :integrity,
-            :linecode, nothing,
-            "$(length(padded)) linecode(s) contain all-zero row/column pairs " *
-            "— padded conductors slow NLP solvers substantially; shrink the " *
-            "matrix and use terminal maps: $(join(sort(padded), ", ")).",
-            Dict{String,Any}("linecodes" => sort(padded))))
-    end
+    # --- impedance sources and sizes ---
+    n_dim_issues = _check_device_dimensions!(net, findings)
+    lines = _check_line_impedances!(net, findings)
+    n_ref_issues += lines.n_issues
+    n_dim_issues += _check_branch_limit_sizes!(net, findings, lines.code_sizes)
+    n_dim_issues += _check_padded_matrices!(net, findings)
 
     # --- galvanic islands: voltage reference required per island ---
     src_buses = Set(get(vs, "bus", "") for (_, vs) in get(net, "voltage_source", Dict()))
@@ -584,167 +350,18 @@ function integrity_check(net::Dict{String,Any},
         end
     end
 
-    # --- wye without neutral ---
-    # Decided from the device map with the helper the solver uses: when the map
-    # holds no neutral-role terminal, each coil is applied between its phase
-    # terminal and the 0 V reference. Whether the bus has a neutral does not
-    # change that; it only changes what the reader should check.
-    #
-    # With a malformed `terminal_conventions` block the roles are indeterminate
-    # and nothing is concluded here; `E.CONV.DECLARATION_INVALID` reports the
-    # declaration and `W.INT.DEVICE_INDEXING_UNASSESSED` the affected devices.
-    case_roles = _index_roles(net)
-    neutral_of = Dict(id => _index_bus_neutral(net,id,case_roles) for id in keys(buses))
-    neutral_labels = case_roles === nothing ? Set{String}() : case_roles.neutral
-    for comp_type in ("load", "generator")
-        case_roles === nothing && break
-        for (id, c) in get(net, comp_type, Dict())
-            c isa Dict || continue
-            get(c, "configuration", "") == "WYE" || continue
-            b = get(c, "bus", nothing)
-            b isa AbstractString && b in busset || continue
-            tm = get(c, "terminal_map", nothing)
-            _index_strings(tm) && !isempty(tm) || continue
-            _neutral_pos(tm, neutral_labels) === nothing || continue
-            names = get(buses[b], "terminal_names", String[])
-            bus_neutrals = names isa AbstractVector ?
-                sort!([string(t) for t in names if string(t) in neutral_labels]) : String[]
-            where = isempty(bus_neutrals) ?
-                "at bus '$b', which has no neutral terminal" :
-                "with no neutral in its terminal map, although bus '$b' has " *
-                    "$(join(bus_neutrals, ", "))"
-            push!(findings, Finding(WARNING, "W.INT.WYE_WITHOUT_NEUTRAL",
-                :integrity, Symbol(comp_type), id,
-                "$comp_type '$id' is wye-configured $where. The solver then " *
-                "applies each coil between its phase terminal and the 0 V " *
-                "reference. Confirm which connection was intended: an " *
-                "earth-referenced or neutral-reduced wye (as modeled), a wye " *
-                "whose star point is a terminal (add it to the map), or a " *
-                "delta device (use DELTA).",
-                Dict{String,Any}("bus" => b, "terminal_map" => string.(tm),
-                    "bus_neutral_terminals" => bus_neutrals,
-                    "modeled_reference" => "phase_to_reference")))
-        end
-    end
-
-    # --- floating load/generator terminals ---
-    # A phase terminal that only appears in a load/generator terminal_map but
-    # has no branch (line, switch, or transformer) on the same bus is physically
-    # floating: KCL reduces to 0=0 there and the voltage variable is decoupled
-    # from the rest of the network.  Neutrals are excluded (they are often
-    # grounded implicitly).  Terminals at voltage-source buses are also excluded
-    # (the source pins the voltage regardless of branch wiring).
-    source_buses = Set(get(vs, "bus", "") for (_, vs) in get(net, "voltage_source", Dict())
-                       if vs isa Dict)
-
-    # Build bus → Set{terminal} wired by at least one branch end
-    branch_terminals = Dict{String, Set{String}}()
-    for comp_type in ("line", "switch")
-        for (_, c) in get(net, comp_type, Dict())
-            c isa Dict || continue
-            for (bus_field, tm_field) in (("bus_from","terminal_map_from"),
-                                           ("bus_to",  "terminal_map_to"))
-                b  = get(c, bus_field, nothing)
-                tm = get(c, tm_field,  nothing)
-                b isa AbstractString && tm isa AbstractVector || continue
-                s = get!(branch_terminals, b, Set{String}())
-                for t in tm; push!(s, string(t)); end
-            end
-        end
-    end
-    xfmr_sub = get(net, "transformer", Dict())
-    for subtype in TRANSFORMER_SUBTYPES
-        sub = get(xfmr_sub, subtype, nothing)
-        sub isa Dict || continue
-        for (_, c) in sub
-            c isa Dict || continue
-            if subtype in WINDING_LIST_SUBTYPES
-                # Winding terminals wire their buses too; omitting them made
-                # n-winding-fed buses look like they had floating/unused terminals.
-                for w in (get(c, "windings", nothing) isa AbstractVector ? c["windings"] : Any[])
-                    w isa AbstractDict || continue
-                    b  = get(w, "bus", nothing)
-                    tm = get(w, "terminal_map", nothing)
-                    b isa AbstractString && tm isa AbstractVector || continue
-                    s = get!(branch_terminals, b, Set{String}())
-                    for t in tm; push!(s, string(t)); end
-                end
-                continue
-            end
-            for (bus_field, tm_field) in (("bus_from","terminal_map_from"),
-                                           ("bus_to",  "terminal_map_to"))
-                b  = get(c, bus_field, nothing)
-                tm = get(c, tm_field,  nothing)
-                b isa AbstractString && tm isa AbstractVector || continue
-                s = get!(branch_terminals, b, Set{String}())
-                for t in tm; push!(s, string(t)); end
-            end
-        end
-    end
-
-    n_floating = 0
-    for comp_type in ("load", "generator", "ibr")
-        for (id, c) in get(net, comp_type, Dict())
-            c isa Dict || continue
-            b = get(c, "bus", nothing)
-            b isa AbstractString || continue
-            b in source_buses && continue
-            neutral = get(neutral_of, b, nothing)
-            wired   = get(branch_terminals, b, Set{String}())
-            raw_tm = get(c, "terminal_map", String[])
-            _index_strings(raw_tm) || continue
-            tm = string.(raw_tm)
-            floating = [t for t in tm
-                        if t != neutral &&
-                           !(t in wired)]
-            isempty(floating) && continue
-            n_floating += 1
-            push!(findings, Finding(WARNING, "W.INT.FLOATING_LOAD_TERMINAL",
-                :integrity, Symbol(comp_type), id,
-                "$comp_type '$id' at bus '$b' has phase terminal(s) $floating " *
-                "that are not wired by any branch — the voltage at those " *
-                "terminals is decoupled from the network (floating), making " *
-                "KCL trivially satisfied and the load constraint degenerate.",
-                Dict{String,Any}("bus" => b, "terminals" => floating)))
-        end
-    end
-    result["n_floating_load_terminals"] = n_floating
-
-    # --- unused bus terminals ---
-    # A terminal declared in terminal_names but not referenced by any component
-    # at that bus (branch end or nodal element) adds a free voltage variable
-    # with no KCL constraint — pure numeric overhead and almost always a
-    # conversion artifact or copy-paste error.
-    # Voltage-source buses are excluded: the source pins every declared terminal
-    # so unused declarations are harmless there.
-    connected = _connected_terminals(net)
-
-    n_unused_bus_terminals = 0
-    for (bus_id, bus) in buses
-        bus isa Dict || continue
-        bus_id in source_buses && continue
-        declared = Set(string.(get(bus, "terminal_names", String[])))
-        unused   = sort([t for t in declared if !((bus_id, t) in connected)])
-        isempty(unused) && continue
-        n_unused_bus_terminals += 1
-        push!(findings, Finding(WARNING, "W.INT.UNUSED_BUS_TERMINAL",
-            :integrity, :bus, bus_id,
-            "Bus '$bus_id' declares terminal(s) $unused in terminal_names " *
-            "that are not referenced by any component at that bus — these " *
-            "are free voltage variables with no KCL constraint; remove them " *
-            "from terminal_names or verify the connection is not missing.",
-            Dict{String,Any}("bus" => bus_id, "terminals" => unused)))
-    end
-    result["n_unused_bus_terminals"] = n_unused_bus_terminals
+    _check_wye_without_neutral!(net, findings)
+    result["n_floating_load_terminals"] = _check_floating_terminals!(net, findings)
+    result["n_unused_bus_terminals"] = _check_unused_terminals!(net, findings)
 
     # --- low-impedance lines + spread ---
-    if length(z_tot) >= icfg["low_impedance_min_lines"]
-        vals = collect(values(z_tot))
+    if length(lines.z) >= icfg["low_impedance_min_lines"]
+        vals = last.(lines.z)
         med = median(vals)
         zmin, zmax = extrema(vals)
         result["impedance_spread"] = zmin > 0 ? zmax / zmin : Inf
         rel = icfg["low_impedance_rel_median"]
-        low = sort([id for (id, z) in z_tot if z < rel * med])
+        low = sort([id for (id, z) in lines.z if z < rel * med])
         if !isempty(low)
             push!(findings, Finding(WARNING, "W.INT.LOW_IMPEDANCE_LINE",
                 :integrity, :line, nothing,
@@ -822,39 +439,22 @@ end
 function _check_undetermined_winding_nodes!(net, findings)
     xfmrs = get(net, "transformer", Dict())
     xfmrs isa AbstractDict && !isempty(xfmrs) || return nothing
-    winding = Set{_Node}(); anchored = Set{_Node}()
-    touch!(set, bus, tm) = tm isa AbstractVector && bus isa AbstractString &&
-        foreach(t -> push!(set, (string(bus), string(t))), tm)
-    for comp_type in ("load", "generator", "voltage_source", "ibr"), (_, c) in get(net, comp_type, Dict())
-        c isa AbstractDict && touch!(anchored, get(c, "bus", nothing), get(c, "terminal_map", nothing))
-    end
-    for comp_type in ("line", "switch"), (_, c) in get(net, comp_type, Dict())
-        c isa AbstractDict || continue
-        touch!(anchored, get(c, "bus_from", nothing), get(c, "terminal_map_from", nothing))
-        touch!(anchored, get(c, "bus_to", nothing), get(c, "terminal_map_to", nothing))
-    end
-    for (b, bus) in get(net, "bus", Dict())
-        bus isa AbstractDict && touch!(anchored, b, get(bus, "perfectly_grounded_terminals", nothing))
-    end
+    u = _node_use(net); numbers = u.x; t = numbers.t
+    is_candidate(n) = _is_used(u, n, _BY_WINDING) && !_is_used(u, n, _BY_BRANCH | _BY_DEVICE | _BY_GROUND)
+    candidates = Set{_Node}(_node_name(numbers, n) for n in eachindex(u.use) if is_candidate(n))
+    isempty(candidates) && return nothing
     # Passive elements that can carry the free mode, with their nodes.
     elements = Tuple{String,String,String,Any}[]   # (kind, subtype, id, record)
     for (subtype, sub) in xfmrs
         sub isa AbstractDict || continue
         for (id, x) in sub
-            x isa AbstractDict || continue
-            push!(elements, ("transformer", string(subtype), string(id), x))
-            touch!(winding, get(x, "bus_from", nothing), get(x, "terminal_map_from", nothing))
-            touch!(winding, get(x, "bus_to", nothing), get(x, "terminal_map_to", nothing))
-            for w in (ws = get(x, "windings", nothing); ws isa AbstractVector ? ws : ())
-                w isa AbstractDict && touch!(winding, get(w, "bus", nothing), get(w, "terminal_map", nothing))
-            end
+            x isa AbstractDict && push!(elements, ("transformer", string(subtype), string(id), x))
         end
     end
-    candidates = setdiff(winding, anchored)
-    isempty(candidates) && return nothing
     nlabels = _cap_neutral_labels(net)
-    for comp_type in ("shunt", "capacitor"), (id, c) in get(net, comp_type, Dict())
-        c isa AbstractDict && push!(elements, (comp_type, "", string(id), c))
+    for (kind, table) in ((:shunt, t.shunt), (:capacitor, t.capacitor)), (i, id) in enumerate(table.id)
+        any(is_candidate, _end_nodes!(numbers, kind, "", table.bus, table.terminal_map, i)) &&
+            push!(elements, (String(kind), "", id, net[String(kind)][id]))
     end
     nodes_of(e) = try
         kind, subtype, _, x = e
@@ -874,12 +474,15 @@ function _check_undetermined_winding_nodes!(net, findings)
     end
     groups = Dict{_Node,Vector{_Node}}()
     for n in candidates; push!(get!(groups, root(n), _Node[]), n); end
-    for group in values(groups)
-        members = Set(group)
+    # The candidates of one element are in one group.
+    elements_of = Dict(r => empty(elements) for r in keys(groups))
+    for e in touching
+        push!(elements_of[root(first(n for n in nodes_of(e) if n in candidates))], e)
+    end
+    for (r, group) in groups
         blocks = Tuple{Vector{_Node},Matrix{ComplexF64}}[]
         judged = true
-        for e in touching
-            any(in(members), nodes_of(e)) || continue
+        for e in elements_of[r]
             kind, subtype, _, x = e
             blk = try
                 kind == "shunt" ? _shunt_yprim(x) :
@@ -907,8 +510,7 @@ function _check_undetermined_winding_nodes!(net, findings)
         # Report the terminals the free voltage pattern moves.
         free = abs.(F.V[:, argmin(F.S)])
         cols = cols[free .> _WINDING_NODE_NULL_RTOL * maximum(free)]
-        units = sort!(unique([e[3] for e in touching if e[1] == "transformer" &&
-                              any(in(members), nodes_of(e))]))
+        units = sort!(unique([e[3] for e in elements_of[r] if e[1] == "transformer"]))
         buses = sort!(unique(first.(cols)))
         push!(findings, Finding(WARNING, "W.INT.UNDETERMINED_WINDING_NODE", :integrity,
             :transformer, first(units),
@@ -1174,13 +776,13 @@ function _check_ideal_topology!(net::Dict{String,Any}, findings::Vector{Finding}
     all(k -> get(net, k, Dict()) isa AbstractDict,
         ("bus", "line", "switch", "dc_bus", "dc_branch", "dc_grounding", "ibr")) ||
         return nothing
-    ac_references = _ac_reference_terminals(net)
-    loops = _ac_ideal_loops(net)
+    ideal = _IdealNetwork(net)
+    loops = _ac_ideal_loops(net, ideal)
     # The repairs of `fix_case`, with the regulator bonds each relies on.
-    removable = Dict((c.element, c.id, c.conductor) => c.bonds
-                     for c in _ac_redundant_ideal_conductors(net, loops))
+    removable = isempty(loops) ? Dict{Tuple{String,String,Int},Vector{String}}() :
+        Dict((c.element, c.id, c.conductor) => c.bonds for c in _ac_redundant_ideal_conductors(net, ideal, loops))
     for loop in loops
-        between = loop.from in ac_references && loop.to in ac_references
+        between = loop.from_held && loop.to_held
         relies_on = get(removable, (loop.element, loop.id, loop.conductor), nothing)
         fixable = relies_on !== nothing
         earthed = fixable && isempty(relies_on)
@@ -1223,7 +825,7 @@ function _check_ideal_topology!(net::Dict{String,Any}, findings::Vector{Finding}
                 "bus_to"=>loop.to[1], "terminal_to"=>loop.to[2],
                 "between_references"=>between,
                 "closes_through_reference"=>
-                    (loop.from in ac_references || loop.to in ac_references),
+                    (loop.from_held || loop.to_held),
                 "regulator_bonds"=>loop.bonds,
                 "removable_by_fix_case"=>fixable,
                 "remedy"=>earthed ? "remove_earthed_ideal_conductor" :
@@ -1351,36 +953,4 @@ function _check_ibr_priority!(findings::Vector{Finding}, id, inv::Dict, profiles
                          "priority_neutral_per_coil" => neutral,
                          "equivalent_under_reactive" => equivalent)))
     return nothing
-end
-
-# The `(bus, terminal)` pairs that a record of the case connects to, or that are
-# perfectly grounded: such a terminal is pinned to zero volts and is a declared
-# reference, whether or not a component uses it. Nothing fixes the voltage of any
-# other terminal.
-function _connected_terminals(net)
-    out = Set{Tuple{String,String}}()
-    function add!(bus, map)
-        bus isa AbstractString && map isa AbstractVector || return
-        foreach(t -> push!(out, (String(bus), string(t))), map)
-    end
-    ends!(c) = (add!(get(c, "bus_from", nothing), get(c, "terminal_map_from", nothing));
-                add!(get(c, "bus_to", nothing), get(c, "terminal_map_to", nothing)))
-    foreach(family -> foreach(ends!, _records(_table(net, family))), ("line", "switch"))
-    transformers = _table(net, "transformer")
-    for subtype in TRANSFORMER_SUBTYPES, unit in _records(_table(transformers, subtype))
-        if subtype in WINDING_LIST_SUBTYPES
-            windings = get(unit, "windings", nothing)
-            foreach(w -> w isa AbstractDict && add!(get(w, "bus", nothing), get(w, "terminal_map", nothing)),
-                    windings isa AbstractVector ? windings : ())
-        else
-            ends!(unit)
-        end
-    end
-    for family in ("load", "generator", "shunt", "voltage_source", "ibr", "capacitor"), c in _records(_table(net, family))
-        add!(get(c, "bus", nothing), get(c, "terminal_map", nothing))
-    end
-    for (id, bus) in _table(net, "bus")
-        bus isa AbstractDict && add!(string(id), get(bus, "perfectly_grounded_terminals", nothing))
-    end
-    out
 end
