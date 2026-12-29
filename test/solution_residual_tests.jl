@@ -22,6 +22,9 @@
 
 using JSON3
 using JSONSchema
+using Random: MersenneTwister
+
+@isdefined(synthetic_feeder) || include("synthetic_feeder.jl")
 
 const SR_VS = 1000.0     # V
 const SR_R = 0.5         # Ω
@@ -691,5 +694,58 @@ sr_residuals(report, key) = report.results[:solution]["equation_residuals"][key]
         w = sr_check(profile_solution(net, sr_result(net; dv=0.5)), "terminal_kcl")["worst"]
         @test occursin(w["location"], text)
         @test !occursin("| Assessed checks |", text)
+    end
+
+    @testset "lines read from the tables and from their records agree" begin
+        # The line check reads a sound case from its tables and any other from the
+        # records of the lines (`line_yprim`): two ways to the admittance of a line.
+        # The voltages and currents are random, so every row has a large residual.
+        B = BMOPFTools
+        rng = MersenneTwister(1)
+        net = parse_bmopf(JSON3.write(synthetic_feeder(3)); from_string=true)
+        pair(re, im, scale) = Dict{String,Any}(re => scale * randn(rng), im => scale * randn(rng))
+        result = Dict{String,Any}("termination_status" => "LOCALLY_SOLVED",
+            "bus" => Dict{String,Any}(id => Dict{String,Any}(t => pair("vr", "vi", SR_VS) for t in bus["terminal_names"])
+                                      for (id, bus) in net["bus"]),
+            "line" => Dict{String,Any}(id => merge!(Dict{String,Any}(
+                    t => merge(pair("cr_fr", "ci_fr", 1.0), pair("cr_to", "ci_to", 1.0)) for t in line["terminal_map_from"]),
+                Dict{String,Any}("ground" => pair("cg_r", "cg_i", 1.0),
+                                 "loss" => merge(pair("p_loss", "q_loss", 1.0), Dict{String,Any}("s_through" => 1.0))))
+                for (id, line) in net["line"]))
+        network = B._SolvedNetwork(net, result, B._transformer_winding_states(net, result))
+        checked(network) = (derived = B._DerivedRows();
+            (B._line_current_residuals(net, result, B.Finding[], tol, network; derived), derived))
+        (tables, of_tables), (records, of_records) = checked(network), checked(nothing)
+        @test tables["n_rows"] == tables["n_failed"] == sum(l -> 2length(l["terminal_map_from"]), values(net["line"]))
+        @test length(of_tables.currents) == length(net["line"])
+        @test length(of_tables.powers) == 2length(net["line"])
+        rows(summary, derived) = [summary["worst"]; [B._row_record(r, "") for r in [derived.currents; derived.powers]]]
+        for (a, b) in zip(rows(tables, of_tables), rows(records, of_records))
+            @test a["location"] == b["location"]
+            @test a["residual"] ≈ b["residual"] rtol=SR_RESIDUAL_RTOL
+            @test a["scale"] ≈ b["scale"] rtol=SR_RESIDUAL_RTOL
+            @test a["tolerance"] ≈ b["tolerance"] rtol=SR_RESIDUAL_RTOL
+        end
+
+        # A line that cannot be read costs its own row, not those of the others.
+        first(values(net["line"]))["linecode"] = "unknown"
+        faulty = profile_solution(net, result).results[:solution]["equation_residuals"]
+        unread = length(first(values(net["line"]))["terminal_map_from"])
+        @test faulty["line_currents"]["unassessed_by_reason"] == Dict("line_primitive_unavailable" => 1)
+        @test faulty["line_currents"]["n_assessed"] == tables["n_rows"] - 2unread
+        @test faulty["nodal_balance"]["status"] == "not_assessed"
+    end
+
+    @testset "the worst rows are those of a full sort" begin
+        B = BMOPFTools
+        # Tolerance 1, so the residual is the ratio. An undefined comparison comes last,
+        # and equal rows keep their order.
+        residuals = [2.0, 0.5, NaN, 3.0, 2.0, 0.0, 0.0, 9.0, 1.0, Inf, 4.0, 0.5, 5.0]
+        rows = [B._ResidRow(() -> ("row $i", Dict{String,Any}("i" => i)), x, 1.0, 1.0) for (i, x) in enumerate(residuals)]
+        worst = B._worst_rows(rows, "A")
+        @test [r["i"] for r in worst] == [10, 8, 13, 11, 4, 1, 5, 9, 2, 12]
+        @test [r["failed"] for r in worst] == [fill(true, 7); fill(false, 3)]
+        @test B._worst_rows(rows[3:3], "A")[1]["failed"]
+        @test B._worst_rows(B._ResidRow[], "A") == []
     end
 end

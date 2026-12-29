@@ -371,7 +371,7 @@ end
 function _transformer_current_residuals(units, findings, tol)
     rtol = tol["branch_current_rtol"]; atol = tol["branch_current_abs"]
     cap = tol["current_residual_max_A"]
-    rows = Dict{String,Any}[]
+    rows = _ResidRow[]
     unassessed = _SkippedRows()
     n_total = 0
     for unit in units
@@ -391,9 +391,8 @@ function _transformer_current_residuals(units, findings, tol)
             end
             residual = isfinite(reported) ? abs(reported - s.current) : abs(magnitude - abs(s.current))
             scale = s.scale + magnitude
-            push!(rows, _resid_row(where,
-                Dict{String,Any}("transformer" => unit.id, "side" => w.side, "winding" => w.k),
-                residual, "A", scale, _resid_tolerance(atol, rtol, scale, cap)))
+            push!(rows, _ResidRow(() -> (where, Dict{String,Any}("transformer" => unit.id, "side" => w.side, "winding" => w.k)),
+                                  residual, scale, _resid_tolerance(atol, rtol, scale, cap)))
         end
     end
     summary = _residual_summary(rows, n_total, unassessed, "A", rtol, atol,
