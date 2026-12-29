@@ -68,10 +68,12 @@ const STAR_NEUTRAL_ATOL_V = 2e-3
         @test ze["star_earthing"]=="impedance" && ze["star_R_ohm"]≈0.3
         @test zi["n_downstream_earths"]==ze["n_downstream_earths"]==1
         @test zi["wires"]=="4-wire"
+        wires(net,buses)=BMOPFTools._wires_by_level(net,Finding[],Dict{String,Any}("levels"=>
+            Dict{String,Any}("LV"=>Dict{String,Any}("buses"=>buses,"nominal_v"=>230.0))))["LV"]["wires"]
         # Four map positions alone do not identify a neutral.
         phase_only=deepcopy(explicit)
         phase_only["terminal_conventions"]["neutral"]=String[]
-        @test BMOPFTools._branch_wire_description(phase_only,["lv","customer"])==
+        @test wires(phase_only,["lv","customer"])==
             "4 conductors; neutral unassessed"
         # A 4-wire trunk with a 2-wire service reports both conductor counts.
         service=deepcopy(explicit)
@@ -79,8 +81,37 @@ const STAR_NEUTRAL_ATOL_V = 2e-3
         service["line"]["svc"]=merge(deepcopy(service["line"]["l"]),Dict{String,Any}(
             "bus_from"=>"customer","bus_to"=>"house",
             "terminal_map_from"=>["a","n"],"terminal_map_to"=>["a","n"]))
-        @test BMOPFTools._branch_wire_description(service,["lv","customer","house"])==
+        @test wires(service,["lv","customer","house"])==
             "mixed (2/4 conductors)"
+        # Each level is described by the closed branches and the loads inside it alone.
+        two=deepcopy(service)
+        for (id,bus) in ("x"=>"s1","y"=>"s2")
+            two["bus"][bus]=Dict{String,Any}("terminal_names"=>["a","n"])
+            two["load"]["swer_$id"]=Dict{String,Any}("bus"=>bus,"terminal_map"=>["a"],
+                "configuration"=>"SINGLE_PHASE","p_nom"=>[1.0],"q_nom"=>[0.0])
+        end
+        single(from,to)=Dict{String,Any}("bus_from"=>from,"bus_to"=>to,"linecode"=>service["line"]["l"]["linecode"],
+            "length"=>1.0,"terminal_map_from"=>["a"],"terminal_map_to"=>["a"])
+        two["line"]["swer"]=single("s1","s2")
+        two["line"]["between"]=single("house","s1")
+        two["switch"]=Dict{String,Any}("open"=>merge(single("s1","s2"),Dict{String,Any}(
+            "open_switch"=>true,"terminal_map_from"=>["a","n"],"terminal_map_to"=>["a","n"])))
+        levels=Dict{String,Any}("levels"=>Dict{String,Any}(
+            "LV"=>Dict{String,Any}("buses"=>["lv","customer","house"],"nominal_v"=>230.0),
+            "SWER"=>Dict{String,Any}("buses"=>["s1","s2"],"nominal_v"=>12700.0),
+            "empty"=>Dict{String,Any}("buses"=>String[],"nominal_v"=>11000.0)))
+        by_level=BMOPFTools._wires_by_level(two,Finding[],levels)
+        @test Set(keys(by_level))==Set(["LV","SWER"])
+        @test by_level["LV"]["wires"]=="mixed (2/4 conductors)"
+        @test by_level["SWER"]["wires"]=="1-wire"
+        @test by_level["LV"]["n_implicit_ground_loads"]==0
+        @test by_level["SWER"]["n_implicit_ground_loads"]==2
+        # A map that cannot be read counts for its own level; a line that is not an
+        # object could be anywhere.
+        two["line"]["swer"]["terminal_map_to"]=nothing
+        by_level=BMOPFTools._wires_by_level(two,Finding[],levels)
+        @test by_level["LV"]["wires"]=="mixed (2/4 conductors)"
+        @test by_level["SWER"]["wires"]=="indeterminate branch conductors"
         @test mv["n_buses_with_neutral_conductor"]==0
         @test mv["wires"]=="3-wire"
         @test zi["protective_system_status"]=="indeterminate"

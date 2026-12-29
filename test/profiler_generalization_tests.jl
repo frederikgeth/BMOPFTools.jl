@@ -149,6 +149,12 @@ isdefined(@__MODULE__, :_PG_PF) || include("profiler_test_helpers.jl")
         cfg2 = load_config(); cfg2["provenance"]["dss_defaults"]["pf"] = 0.95
         f = Finding[]; provenance_analysis(pfnet, f; config=cfg2)
         @test any(x -> x.code == "I.PROV.DSS_DEFAULT_PF", f)
+        # Every phase with positive demand has to show the ratio, and one has to exist.
+        ratio = tan(acos(0.88))
+        shows(p, q) = BMOPFTools._has_reactive_ratio(p, q, ratio)
+        @test shows(Any[1000.0, 0.0, 500.0], Any[1000ratio, 7.0, 500ratio])
+        @test !shows([1000.0, 500.0], [1000ratio, 0.0])
+        @test !shows([0.0, -5.0], [0.0, -5ratio])
         # A partial user section falls back to packaged values key by key.
         cfg3 = load_config(); cfg3["provenance"]["dss_defaults"] = Dict{String,Any}("pf" => 0.95)
         f = Finding[]; provenance_analysis(pfnet, f; config=cfg3)
