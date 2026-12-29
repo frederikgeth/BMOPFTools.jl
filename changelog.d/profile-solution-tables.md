@@ -1,0 +1,2 @@
+- `profile_solution` is faster on large networks. The checks of the line end currents and of Kirchhoff's current law read the case as numbered tables, once, and a compared value is described only when it is among the worst that a check reports. On a network of 309,309 buses and 270,402 loads the profile takes 61 s instead of 125 s. Statuses, counts, Findings and messages are unchanged.
+- Where compared values are equally close to their tolerance, `worst` lists them in the order of the line, bus and terminal names. Before, it followed the internal order of the dictionaries.

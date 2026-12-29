@@ -3,10 +3,10 @@
 # What the residual check is compared with:
 #   * the closed-form two-bus feeder of solution_residual_tests.jl, where an error of
 #     known size has a known residual. No solver is used there;
-#   * `profile_solution`, which evaluates the same equations from dictionaries, on
-#     solved cases and on the same solutions with every value changed. The transformer
-#     equations, stamps and tolerances are shared code, so for them this shows that the
-#     arrays are read correctly, not that the equations are right. The evidence for the
+#   * `profile_solution`, which evaluates the same equations from the result dictionary,
+#     on solved cases and on the same solutions with every value changed. The line blocks,
+#     transformer equations, stamps and tolerances are shared code, so for them this shows
+#     that the arrays are read correctly, not that the equations are right. The evidence for the
 #     equations is the comparison of the engine's solutions with OpenDSS;
 #   * one known solution repeated in every copy of a tiled network.
 

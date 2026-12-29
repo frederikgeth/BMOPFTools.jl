@@ -2,8 +2,8 @@
 #
 # The equations that make a `NetworkSolution` a solution of its `NetworkTables`,
 # evaluated at the reported values. `validation/solution_residuals.jl` does the same
-# for dictionaries and keeps working on malformed cases; the two share the coil
-# rules, the tolerances, the transformer equations and the admittance stamps, and
+# for a result dictionary and keeps working on malformed cases; the two share the coil
+# rules, the tolerances, the transformer equations, the line blocks and the stamps, and
 # `network_solution_tests.jl` compares them. The contract is
 # docs/src/dev/engine_contract.md.
 
