@@ -194,6 +194,15 @@ end
         @test :ideal_lines in ns_failing(ns_test_agreement(net, t, result; except=("line_currents",)))
     end
 
+    @testset "a line of zero length with short terminal maps is refused" begin
+        net = sr_net()
+        net["linecode"]["two"] = Dict{String,Any}("R_series_1_1" => 1.0, "R_series_2_2" => 1.0)
+        merge!(first(values(net["line"])), Dict{String,Any}("linecode" => "two", "length" => 0.0,
+            "terminal_map_from" => ["1"], "terminal_map_to" => ["1"]))
+        t = NSB.NetworkTables(net)
+        @test_throws ArgumentError NSB.equation_residuals(t, NSB.NetworkSolution(NSB.SolutionLayout(t), t))
+    end
+
     @testset "what the arrays cannot hold is refused" begin
         net, result, t, s = ns_case()
         result["custom_injection"] = Dict{String,Any}("p" => 0.0)

@@ -208,7 +208,9 @@ function _ideal_checks(t, s, system, tol)
     for i in eachindex(t.line.id)
         row, len = _line_impedance(t, i)
         from, to = t.line.terminal_map_from[i], t.line.terminal_map_to[i]
-        for k in _joined_conductors(system.blocks[row]::_LineBlock, len, system.cutoffs)
+        block = system.blocks[row]::_LineBlock
+        _check_line_maps(t.line.id[i], size(block.ys, 1), length(from), length(to))
+        for k in _joined_conductors(block, len, system.cutoffs)
             _add_equal_voltage!(lines, s, i, from[k], to[k], tol)
         end
     end
