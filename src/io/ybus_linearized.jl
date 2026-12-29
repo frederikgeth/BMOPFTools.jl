@@ -243,7 +243,7 @@ function ybus_linearized(net::Dict{String,Any}; cutoffs::YbusCutoffs=YbusCutoffs
     cutoffs = _ybus_cutoffs(cutoffs, config, :ybus_linearized)
     fold in (:constant_z, :all) ||
         throw(ArgumentError("fold must be :constant_z or :all, got $(repr(fold))"))
-    system = _PassiveSystem(_passive_tables(net); cutoffs)
+    system = _PassiveSystem(net; cutoffs)
     idx = _named_rows(system.tables, system.rows)
     n = length(idx.nodes)
 

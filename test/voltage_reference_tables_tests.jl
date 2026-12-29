@@ -175,6 +175,19 @@ _vt_with(net, kind, record) = (net = deepcopy(net); net[kind] = Dict{String,Any}
             net = capacitive(); net["line"]["l"]["terminal_map_to"] = bad
             @test isempty(_vt_groups(net))
         end
+        # An integer label is a fault here: parsing would have turned it into a name.
+        net = capacitive(); net["line"]["l"]["terminal_map_to"] = Any[1, 2]
+        @test isempty(_vt_groups(net))
+        # Nor does a grounded terminal that is not in a list earth anything. This is reported.
+        for (bad, reported) in (("a", true), (Any[Any["a"]], true), (nothing, false), (Any["a"], false))
+            net = _vt_net(); net["bus"]["x"]["perfectly_grounded_terminals"] = bad
+            findings = _VT.Finding[]
+            _VT.integrity_check(net, findings)
+            shape = filter(f -> f.code == "E.INT.CONNECTION_SHAPE", findings)
+            @test length(shape) == reported
+            @test all(f -> f.component_type === :bus && f.component_id == "x" &&
+                           f.detail["field"] == "perfectly_grounded_terminals", shape)
+        end
         # A demand that is not a list of numbers is no evidence of current.
         load(p) = _vt_with(_vt_net(), "load", _vt_record(bus="x", terminal_map=Any["a", "b"],
             configuration="SINGLE_PHASE", p_nom=p, q_nom=Any[0.0]))

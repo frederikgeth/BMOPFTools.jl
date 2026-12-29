@@ -445,7 +445,7 @@ function _nodal_balance_residuals(net, result, findings, tol, xfmr_units; incomp
     # A transformer that cannot be read blocks its own rows below, not every row.
     unreadable = Set((u.subtype, u.id) for u in xfmr_units if u.states === nothing)
     complete, added = _with_declared_terminals(_without_transformers(net, unreadable))
-    system = _PassiveSystem(_passive_tables(complete); cutoffs, alias_switches=false)
+    system = _PassiveSystem(complete; cutoffs, alias_switches=false)
     base = _named_rows(system.tables, system.rows)
     # Terminals at earth potential get rows of their own, closed by the
     # reported earth currents. Terminals bonded to each other through a

@@ -51,6 +51,11 @@ function _connection_shape!(findings,record,detail,rule)
             "knowledge_ids"=>["PSK-000002"]))))
 end
 
+# No check can earth a terminal of a list that is not a list of names.
+_grounded_list_shape!(findings, bus) =
+    _connection_shape!(findings, (; kind="bus", id=bus, subtype=nothing),
+        Dict{String,Any}("bus" => bus, "field" => "perfectly_grounded_terminals"), "grounded_terminal_list")
+
 function _line_connection_evidence(net,id,line)
     r=(;kind="line",id,subtype=nothing,component=line)
     Dict{String,Any}("rule"=>"matrix_row_matches_endpoint_position",

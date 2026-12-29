@@ -104,8 +104,10 @@ function _check_references!(net, findings)
     # repeated as role warnings.
     for b in eachindex(t.bus.id)
         given = _given(t, :bus, b, "perfectly_grounded_terminals")
-        given === nothing || _check_declared_terminals!(
-            findings, net, "bus", t.bus.id[b], t.bus.id[b], given; field="perfectly_grounded_terminals")
+        given === nothing && continue
+        _terminal_labels(given) === nothing ? _grounded_list_shape!(findings, t.bus.id[b]) :
+            _check_declared_terminals!(findings, net, "bus", t.bus.id[b], t.bus.id[b], given;
+                                       field="perfectly_grounded_terminals")
     end
     for (kind, table) in ((:load, t.load), (:generator, t.generator), (:shunt, t.shunt),
                           (:voltage_source, t.voltage_source), (:ibr, t.ibr))
