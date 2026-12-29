@@ -623,6 +623,18 @@ function _as_square(x)
     nothing
 end
 
+# Whether q/p equals `ratio` on every phase with positive demand, and there is one.
+function _has_reactive_ratio(p, q, ratio)
+    found = false; equal = true
+    for i in eachindex(p)
+        pp = Float64(p[i])::Float64
+        pp > 0 || continue
+        found = true
+        equal &= isapprox(Float64(q[i])::Float64 / pp, ratio; rtol=1e-3)
+    end
+    return found && equal
+end
+
 function _check_opendss_defaults(net::Dict{String,Any},
                                   findings::Vector{Finding},
                                   lc_result::Dict{String,Any};
@@ -738,11 +750,7 @@ function _check_opendss_defaults(net::Dict{String,Any},
         p = get(l, "p_nom", nothing); q = get(l, "q_nom", nothing)
         (p isa AbstractVector && q isa AbstractVector &&
          length(p) == length(q) && !isempty(p)) || continue
-        pairs = [(Float64(p[i]), Float64(q[i])) for i in eachindex(p)
-                 if Float64(p[i]) > 0]
-        isempty(pairs) && continue
-        all(isapprox(qq / pp, dss_pf_tan; rtol=1e-3) for (pp, qq) in pairs) &&
-            push!(pf_hits, id)
+        _has_reactive_ratio(p, q, dss_pf_tan) && push!(pf_hits, id)
     end
     if !isempty(pf_hits)
         n_hits += length(pf_hits)

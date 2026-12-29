@@ -114,6 +114,51 @@ function _section_supply(net)::Dict{String,Symbol}
     out
 end
 
+# Loads with one terminal that is not a neutral, per level: an implicit ground return.
+function _implicit_ground_loads(net, neutral_of, level_of, n_levels)
+    out = [String[] for _ in 1:n_levels]
+    for (lid, l) in get(net, "load", Dict())
+        b = get(l, "bus", "")
+        k = get(level_of, b, 0)
+        k == 0 && continue
+        tm = get(l, "terminal_map", String[])
+        nn = get(neutral_of, b, nothing)
+        (nn !== nothing && nn in tm) && continue
+        length(tm) == 1 && push!(out[k], lid)
+    end
+    return out
+end
+
+# The closed branches with both ends in one level, in one pass over the case: per level
+# the conductor counts (`sizes`), whether a terminal map cannot be read (`malformed`),
+# and the supply status of the sections that have a branch (`supplies`). A line or
+# switch that is not an object could be anywhere: it makes every level `malformed`.
+function _level_branches(net, level_of, n_levels, supply)
+    sizes = [Set{Int}() for _ in 1:n_levels]
+    malformed = falses(n_levels)
+    supplies = [Set{Symbol}() for _ in 1:n_levels]
+    unreadable = false
+    for kind in ("line", "switch"), (_, c) in get(net, kind, Dict())
+        if !(c isa AbstractDict)
+            unreadable = true; continue
+        end
+        kind == "switch" && get(c, "open_switch", false) && continue
+        from = get(c, "bus_from", nothing); to = get(c, "bus_to", nothing)
+        k = get(level_of, from, 0)
+        k != 0 && k == get(level_of, to, 0) || continue
+        status = get(supply, from, :unresolved)
+        status == get(supply, to, :unresolved) && push!(supplies[k], status)
+        f = get(c, "terminal_map_from", nothing); t = get(c, "terminal_map_to", nothing)
+        if !_index_strings(f) || !_index_strings(t) || isempty(f) || length(f) != length(t)
+            malformed[k] = true
+        else
+            push!(sizes[k], length(f))
+        end
+    end
+    unreadable && fill!(malformed, true)
+    return (; sizes, malformed, supplies, unreadable)
+end
+
 function _wires_by_level(net::Dict{String,Any},
                           findings::Vector{Finding},
                           vl::Dict{String,Any})::Dict{String,Any}
@@ -121,15 +166,23 @@ function _wires_by_level(net::Dict{String,Any},
     out = Dict{String,Any}()
     isempty(buses) && return out
 
-    levels = get(vl, "levels", Dict())
+    levels = [(label, info) for (label, info) in get(vl, "levels", Dict())
+              if !isempty(get(info, "buses", String[]))]
+    isempty(levels) && return out
 
     neutral_of = _bus_neutral_map(buses, _case_neutral_labels(net))
     carried = _neutral_branch_buses(net)
     supply = _section_supply(net)
 
-    for (label, info) in levels
-        ids = get(info, "buses", String[])
-        isempty(ids) && continue
+    level_of = Dict{String,Int}()
+    for (k, (_, info)) in enumerate(levels), b in info["buses"]
+        level_of[b] = k
+    end
+    implicit = _implicit_ground_loads(net, neutral_of, level_of, length(levels))
+    branches = _level_branches(net, level_of, length(levels), supply)
+
+    for (k, (label, info)) in enumerate(levels)
+        ids = info["buses"]
         n_with_n = count(in(carried), ids)
         # Buses whose terminals include a neutral (bus `neutral_terminal` or a
         # case neutral label), whether or not a branch carries it.
@@ -137,19 +190,8 @@ function _wires_by_level(net::Dict{String,Any},
         nominal_v = Float64(get(info, "nominal_v", 0.0))
         is_lv = _voltage_band(nominal_v) == "LV"
 
-        # Single-terminal loads without a neutral: implicit ground return
-        level_set = Set(ids)
-        implicit_loads = String[]
-        for (lid, l) in get(net, "load", Dict())
-            b = get(l, "bus", "")
-            b in level_set || continue
-            tm = get(l, "terminal_map", String[])
-            nn = get(neutral_of, b, nothing)
-            (nn !== nothing && nn in tm) && continue
-            length(tm) == 1 && push!(implicit_loads, lid)
-        end
-
-        wires = _branch_wire_description(net,ids;carried)
+        implicit_loads = implicit[k]
+        wires = _wire_text(branches.sizes[k], branches.malformed[k], () -> all(in(carried), ids))
 
         out[label] = Dict{String,Any}(
             "nominal_v"               => nominal_v,
@@ -171,14 +213,15 @@ function _wires_by_level(net::Dict{String,Any},
         out[label]["delta_fed"] = delta_fed
         out[label]["n_delta_fed_buses"] = length(ids) - length(not_delta) - length(unresolved)
         out[label]["n_supply_unresolved_buses"] = length(unresolved)
-        branched(set) = length(set) > 1 &&
-            _branch_wire_description(net, set; carried) != "no branch conductors represented"
+        # With a line or switch that is not an object, no section is known to have none.
+        branched(set, status) = length(set) > 1 &&
+            (branches.unreadable || status in branches.supplies[k])
         # A section whose supply is established as not delta-fed supports the
         # usual reading. One whose supply is not established supports only a
         # conditional one: the missing neutral may be eliminated or absent by
         # construction, and the data do not say which.
-        supply_status = branched(not_delta) ? "not_delta_fed" :
-            branched(unresolved) ? "unresolved" : nothing
+        supply_status = branched(not_delta, :other) ? "not_delta_fed" :
+            branched(unresolved, :unresolved) ? "unresolved" : nothing
         if is_lv && n_with_n == 0 && supply_status !== nothing
             extra = isempty(implicit_loads) ? "" :
                 " $(length(implicit_loads)) load(s) connect phase-to-ground, " *
@@ -633,36 +676,6 @@ function _transformer_neutral_ties(net)
         end
     end
     out
-end
-
-function _branch_wire_description(net,ids;carried=nothing)
-    busset=Set(ids); branches=Any[]; malformed=false
-    for kind in ("line","switch"),(_,c) in get(net,kind,Dict())
-        if !(c isa AbstractDict)
-            malformed=true; continue
-        end
-        kind=="switch" && get(c,"open_switch",false) && continue
-        get(c,"bus_from",nothing) in busset && get(c,"bus_to",nothing) in busset || continue
-        push!(branches,c)
-    end
-    _wire_description(net,ids,branches,malformed;carried)
-end
-
-# Describe the closed branches with both ends in `ids`. `malformed` is true when
-# any line or switch in the case is not an object, which makes every
-# description indeterminate.
-function _wire_description(net,ids,branches,malformed;carried=nothing)
-    sizes=Set{Int}()
-    for c in branches
-        f=get(c,"terminal_map_from",nothing); t=get(c,"terminal_map_to",nothing)
-        if !_index_strings(f) || !_index_strings(t) || isempty(f) || length(f)!=length(t)
-            malformed=true
-        else
-            push!(sizes,length(f))
-        end
-    end
-    carried===nothing && (carried=_neutral_branch_buses(net))
-    _wire_text(sizes,malformed,() -> all(in(carried),ids))
 end
 
 # `sizes` holds the conductor counts of the branches; `all_carried()` says whether a

@@ -1,0 +1,1 @@
+- `provenance_analysis` reads the wires of all voltage levels in one pass over the lines and loads, instead of one pass per level, and tests the default power factor of a load without building a list. Results are unchanged.
