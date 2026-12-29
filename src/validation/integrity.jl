@@ -88,8 +88,13 @@ function integrity_check(net::Dict{String,Any},
     for id in sort!(collect(keys(buses)))
         bus = buses[id]
         bus isa AbstractDict || continue
-        check_tmap("bus", id, id, get(bus,"perfectly_grounded_terminals",String[]);
-            field="perfectly_grounded_terminals")
+        grounds = get(bus,"perfectly_grounded_terminals",nothing)
+        if grounds !== nothing && _terminal_labels(grounds) === nothing
+            n_ref_issues += 1
+            _grounded_list_shape!(findings, id)
+            continue
+        end
+        check_tmap("bus", id, id, something(grounds, String[]); field="perfectly_grounded_terminals")
     end
 
     # --- referential integrity: nodal elements ---

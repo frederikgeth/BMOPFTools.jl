@@ -23,59 +23,81 @@ function voltage_level_analysis(net::Dict{String,Any},
                                  findings::Vector{Finding}; phase_order=Dict())::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
     _analysis_memo_active() || return _with_analysis_memo(() -> voltage_level_analysis(net, findings; phase_order=phase_order))
-    result = Dict{String,Any}()
-    buses  = get(net, "bus", Dict())
-    isempty(buses) && return result
-
-    # --- Seed from voltage sources ---
-    # From each source's nominal, not its set-point (`source_nominal.jl`).
-    # assigned_level: bus_id => nominal voltage in V (Float64)
+    isempty(get(net, "bus", Dict())) && return Dict{String,Any}()
     source_nominals = _source_nominals(net)
-    assigned_level = _source_bus_nominals(source_nominals)
     _check_source_nominals!(findings, net, source_nominals)
+    _voltage_level_results(_topology(net), net, source_nominals, findings; phase_order)
+end
 
-    # --- BFS propagation ---
-    # Build adjacency: bus => Vector of (neighbor_bus, edge_type, edge_id, ratio)
-    # ratio = 1.0 for same-level edges; v_nom_to/v_nom_from for transformers
+# The same on tables, for a network too large for dictionaries. Internal, like the
+# tables. The rules for transformers, sources and the loads next to a source read
+# records, which are written for those elements alone.
+function voltage_level_analysis(t::NetworkTables, findings::Vector{Finding}; phase_order=Dict())::Dict{String,Any}
+    _analysis_memo_active() || return _with_analysis_memo(() -> voltage_level_analysis(t, findings; phase_order=phase_order))
+    isempty(t.bus.id) && return Dict{String,Any}()
+    tp = _topology(t)
+    copper = _Copper(t, tp.roles, (_, _) -> false)
+    net = _voltage_records(t, copper)
+    is_return(bus, x) = _is_return(copper, _node_number(copper.numbers, bus, x))
+    context = _WindingContext(net, tp.roles, is_return, copper)
+    source_nominals = _source_nominals(net; context)
+    _check_source_nominals!(findings, net, source_nominals; tables=() -> t, tp.roles)
+    _voltage_level_results(tp, net, source_nominals, findings; phase_order, context)
+end
+
+# The records that the pass reads: transformers, sources, the loads on the service of a
+# source, and the buses of all of these. Following a conductor from a source to a
+# high-leg bank needs the whole case.
+function _voltage_records(t::NetworkTables, copper)
+    "center_tap" in t.transformer.subtype && "single_phase" in t.transformer.subtype && return to_dict(t)
+    net = _TransformerRecords(t).net
+    for (key, value) in t.document; net[key] = value; end
+    supplied = Set{Int32}(_copper_root(copper.service, b) for b in t.voltage_source.bus)
+    sources = net["voltage_source"] = Dict{String,Any}(zip(t.voltage_source.id, _write_records(t, :voltage_source, t.voltage_source)))
+    loads = net["load"] = Dict{String,Any}(t.load.id[i] => _write_row(t, :load, t.load, i)
+        for i in eachindex(t.load.id) if _copper_root(copper.service, t.load.bus[i]) in supplied)
+    for record in Iterators.flatten((values(sources), values(loads)))
+        bus = record["bus"]
+        haskey(net["bus"], bus) || (net["bus"][bus] =
+            _write_terminals!(Dict{String,Any}(), t.node, bus_nodes(t, copper.numbers.bus_of[bus])))
+    end
+    for b in t.voltage_source.bus
+        isdeclared(t.bus.v_declared[b]) && (net["bus"][t.bus.id[b]]["v_declared"] = t.bus.v_declared[b])
+    end
+    return net
+end
+
+# `net` holds at least the records of `_voltage_records`.
+function _voltage_level_results(tp::_Topology, net, source_nominals, findings; phase_order=Dict(), context=nothing)
+    t = tp.t
+    result = Dict{String,Any}()
+
+    # --- Propagation ---
+    # From each source's nominal, not its set-point (`source_nominal.jl`).
     # High-leg banks are resolved once and shared by every step below.
     high_leg_banks = _high_leg_banks(net)
-    high_leg = _high_leg_power_units(high_leg_banks)
-    adjacency = _build_voltage_adjacency(net; high_leg=high_leg)
-
-    queue = _level_seeds(assigned_level)
-    while !isempty(queue)
-        bus = popfirst!(queue)
-        current_v = assigned_level[bus]
-        for (neighbor, edge_type, edge_id, ratio) in get(adjacency, bus, [])
-            expected_v = current_v * ratio
-            if haskey(assigned_level, neighbor)
-                existing_v = assigned_level[neighbor]
-                # Check consistency: allow 5% tolerance for floating point
-                if abs(existing_v - expected_v) / max(expected_v, 1.0) > 0.05
-                    push!(findings, Finding(ERROR, "E.VOLT.LEVEL_MISMATCH",
-                        :voltage_levels, :bus, neighbor,
-                        "Bus '$neighbor' assigned conflicting voltage levels " *
-                        "$(round(existing_v/1000, digits=2)) kV and " *
-                        "$(round(expected_v/1000, digits=2)) kV.",
-                        Dict{String,Any}("bus" => neighbor,
-                                         "existing_v" => existing_v,
-                                         "expected_v" => expected_v,
-                                         "via_edge"   => edge_id)))
-                end
-            else
-                assigned_level[neighbor] = expected_v
-                push!(queue, neighbor)
-            end
-        end
+    graph = _VoltageGraph(tp, net; high_leg=_high_leg_power_units(high_leg_banks), context)
+    levels = _propagate(graph, _source_bus_nominals(source_nominals)) do bus, existing_v, expected_v, edge_id
+        # Check consistency: allow 5% tolerance for floating point
+        abs(existing_v - expected_v) / max(expected_v, 1.0) > 0.05 || return
+        push!(findings, Finding(ERROR, "E.VOLT.LEVEL_MISMATCH",
+            :voltage_levels, :bus, bus,
+            "Bus '$bus' assigned conflicting voltage levels " *
+            "$(round(existing_v/1000, digits=2)) kV and " *
+            "$(round(expected_v/1000, digits=2)) kV.",
+            Dict{String,Any}("bus" => bus,
+                             "existing_v" => existing_v,
+                             "expected_v" => expected_v,
+                             "via_edge"   => edge_id)))
     end
+    assigned_level = _named_levels(graph, levels)
 
     # Return-only buses reached through neutral-only branches carry no phase
     # level; they are not islanded from a source.
-    neutral_only = _neutral_only_buses(net, assigned_level)
+    neutral_only = _neutral_only_buses(tp, graph.numbers, levels)
 
     # Buses with no assigned level (islanded from all sources)
-    unassigned = [id for id in keys(buses)
-                  if !haskey(assigned_level, id) && !(id in neutral_only)]
+    unassigned = sort!([t.bus.id[b] for b in eachindex(t.bus.id) if isnan(levels[b]) && !(b in neutral_only)])
     if !isempty(unassigned)
         push!(findings, Finding(WARNING, "W.VOLT.UNASSIGNED", :voltage_levels, :bus, nothing,
             "$(length(unassigned)) bus(es) have no reachable voltage source — may be islanded.",
@@ -84,37 +106,33 @@ function voltage_level_analysis(net::Dict{String,Any},
 
     # --- Group buses into voltage levels ---
     # Cluster buses with the same nominal voltage (within 5%)
-    level_groups = _cluster_voltage_levels(assigned_level)
+    centroids, level_of = _cluster_voltage_levels(levels)
 
-    # For each level, collect connected component membership
+    numbers = graph.numbers
+    names = [String[] for _ in centroids]
+    for (b, k) in enumerate(level_of); k == 0 || push!(names[k], numbers.bus_names[b]); end
+    # The elements within each level. An undeclared bus without a number has no level.
+    at(kind, i, key, row) = (b = row != 0 ? row : _bus_number(numbers, something(_bus_name(t, kind, i, key, row), ""));
+        b == 0 ? 0 : level_of[b])
+    lines, loads, generators = ([String[] for _ in centroids] for _ in 1:3)
+    for (i, id) in enumerate(t.line.id)
+        k = at(:line, i, "bus_from", t.line.bus_from[i])
+        k != 0 && k == at(:line, i, "bus_to", t.line.bus_to[i]) && push!(lines[k], id)
+    end
+    for (kind, table, members) in ((:load, t.load, loads), (:generator, t.generator, generators))
+        for (i, id) in enumerate(table.id)
+            k = at(kind, i, "bus", table.bus[i])
+            k == 0 || push!(members[k], id)
+        end
+    end
     levels_out = Dict{String,Any}()
-    for (level_v, bus_list) in sort(collect(level_groups), by=x->x[1])
-        label = _voltage_level_label(level_v)
-        levels_out[label] = Dict{String,Any}(
-            "nominal_v"  => level_v,
-            "nominal_kv" => level_v / 1000.0,
-            "buses"      => sort(bus_list),
-            "n_buses"    => length(bus_list)
-        )
-        # lines within this level
-        level_bus_set = Set(bus_list)
-        level_lines = [id for (id, l) in get(net, "line", Dict())
-                       if get(l, "bus_from", "") in level_bus_set &&
-                          get(l, "bus_to",   "") in level_bus_set]
-        levels_out[label]["lines"]   = level_lines
-        levels_out[label]["n_lines"] = length(level_lines)
-
-        # loads at this level
-        level_loads = [id for (id, l) in get(net, "load", Dict())
-                       if get(l, "bus", "") in level_bus_set]
-        levels_out[label]["loads"]   = level_loads
-        levels_out[label]["n_loads"] = length(level_loads)
-
-        # generators at this level
-        level_gens = [id for (id, g) in get(net, "generator", Dict())
-                      if get(g, "bus", "") in level_bus_set]
-        levels_out[label]["generators"]   = level_gens
-        levels_out[label]["n_generators"] = length(level_gens)
+    for (k, level_v) in enumerate(centroids)
+        levels_out[_voltage_level_label(level_v)] = Dict{String,Any}(
+            "nominal_v"  => level_v, "nominal_kv" => level_v / 1000.0,
+            "buses"      => sort!(names[k]), "n_buses" => length(names[k]),
+            "lines"      => lines[k], "n_lines" => length(lines[k]),
+            "loads"      => loads[k], "n_loads" => length(loads[k]),
+            "generators" => generators[k], "n_generators" => length(generators[k]))
     end
 
     result["levels"]              = levels_out
@@ -122,9 +140,9 @@ function voltage_level_analysis(net::Dict{String,Any},
     result["voltage_basis"]       = "phase_to_reference"
     result["voltage_basis_note"]  = "Nominal phase-to-reference magnitudes; balanced three-phase line-to-line values are √3 times these values."
     result["n_levels"]            = length(levels_out)
-    result["bus_voltage_map"]     = Dict(k => v for (k, v) in assigned_level)
+    result["bus_voltage_map"]     = assigned_level
     result["unassigned_buses"]    = unassigned
-    result["neutral_only_buses"]  = sort!(collect(neutral_only))
+    result["neutral_only_buses"]  = sort!(String[numbers.bus_names[b] for b in neutral_only])
 
     # Transformer transition summary
     transitions = _transformer_transitions(net, assigned_level; phase_order)
@@ -141,7 +159,7 @@ function voltage_level_analysis(net::Dict{String,Any},
                                                                   if b.status == "verified"]))
 
     # Check: non-transformer edges crossing voltage levels
-    _check_level_crossing_lines(net, assigned_level, findings)
+    _check_level_crossing_lines(tp, numbers, levels, findings)
     _check_transformer_ratio_consistency(net, assigned_level, findings; banks=high_leg_banks)
 
     result
@@ -163,22 +181,31 @@ function _winding_phase_to_phase(net, t::AbstractDict, key::String;
     ctx.reason===nothing && ctx.roles==["phase","phase"]
 end
 
-# Buses propagation starts from, highest voltage first, so that the result does
-# not depend on dictionary order.
-_level_seeds(assigned) = sort!(collect(keys(assigned)); by=bus -> (-assigned[bus], bus))
+# Which buses share a level or a ratio of levels. The edges that leave bus number `b` are
+# `edges[ptr[b]:ptr[b+1]-1]`, in the order in which they are followed; `ratio` is the
+# level of `to` over that of `b`. Buses that only an element names have numbers too.
+struct _LevelEdge
+    to::Int32
+    ratio::Float64
+    id::String
+end
+struct _VoltageGraph
+    numbers::_Numbers
+    ptr::Vector{Int32}
+    edges::Vector{_LevelEdge}
+end
 
-function _build_voltage_adjacency(net::Dict{String,Any};
-                                  high_leg=_high_leg_power_units(net))
-    # adjacency: bus => [(neighbor, edge_type, edge_id, ratio)]
-    adj = Dict{String,Vector{Tuple{String,Symbol,String,Float64}}}()
+function _VoltageGraph(tp::_Topology, net::Dict{String,Any};
+                       high_leg=_high_leg_power_units(net), context=nothing)
+    t = tp.t
+    numbers = _Numbers(t)
     roles = _index_roles(net)
-
-    function add_adj!(a, b, etype, eid, ratio)
+    from = Int32[]; edges = _LevelEdge[]
+    function add!(a, b, id, ratio)
         # A unit whose windings share one bus (a zig-zag leg) relates no two
         # buses' levels; its coils span internal terminals, not bus voltages.
-        a == b && return
-        push!(get!(adj, a, []), (b, etype, eid, ratio))
-        push!(get!(adj, b, []), (a, etype, eid, 1.0/ratio))
+        (a == b || a == 0 || b == 0) && return
+        push!(from, a, b); push!(edges, _LevelEdge(b, ratio, id), _LevelEdge(a, 1.0 / ratio, id))
     end
 
     # A bus's transformer edges are ordered by subtype and winding, rated and
@@ -186,12 +213,12 @@ function _build_voltage_adjacency(net::Dict{String,Any};
     # (`_compute_classic_bases`), so renaming a unit does not change which of two
     # unequal units between the same two buses sets a level. The id breaks exact
     # ties.
-    ranked = Dict{String,Vector{Tuple{Tuple{Int,Int,Bool,Float64,String},Tuple{String,Symbol,String,Float64}}}}()
+    ranked = Tuple{Tuple{Int,Int,Bool,Float64,String},Int32,_LevelEdge}[]
     function add_xfmr!(a, b, order, winding, eid, ratio; decided=true)
-        a == b && return      # as in add_adj!
+        a == b && return      # as in add!
+        a, b = _bus_number!(numbers, String(a)), _bus_number!(numbers, String(b))
         for (from, to, r) in ((a, b, ratio), (b, a, 1.0 / ratio))
-            push!(get!(() -> valtype(ranked)(), ranked, from),
-                  ((order, winding, !decided, -r, string(eid)), (to, :transformer, eid, r)))
+            push!(ranked, ((order, winding, !decided, -r, eid), from, _LevelEdge(to, r, eid)))
         end
     end
 
@@ -234,7 +261,7 @@ function _build_voltage_adjacency(net::Dict{String,Any};
     # decide where the coils of a pair stand (`winding_voltage.jl`), a
     # two-terminal coil counts with its v_nom.
     n_winding = get(xfmr, "n_winding", Dict())
-    context = isempty(n_winding) ? nothing : _winding_context(net)
+    isempty(n_winding) || context !== nothing || (context = _winding_context(net))
     order = findfirst(==("n_winding"), TRANSFORMER_SUBTYPES)
     for (id, t) in n_winding
         ws = _nw_windings(t)
@@ -252,91 +279,97 @@ function _build_voltage_adjacency(net::Dict{String,Any};
             add_xfmr!(ws[1].bus, ws[j].bus, order, j, id, v1 > 0 ? vj / v1 : 1.0; decided=decided && v1 > 0)
         end
     end
-    for (bus, edges) in ranked
-        adj[bus] = last.(sort!(edges; by=first))
+    for (_, a, edge) in sort!(ranked; by=first)
+        push!(from, a); push!(edges, edge)
     end
 
     # A neutral-only branch carries no phase conductor and therefore no
     # nominal phase voltage between its buses.
-    lines = get(net, "line", Dict())
-    for id in sort!(collect(keys(lines)))
-        l = lines[id]
-        _neutral_only_branch(l, roles) && continue
-        f = get(l, "bus_from", nothing); t = get(l, "bus_to", nothing)
-        (f isa AbstractString && t isa AbstractString) || continue
-        add_adj!(f, t, :line, id, 1.0)
+    _require_switch_states(t)
+    for (kind, table) in ((:line, t.line), (:switch, t.switch)), i in eachindex(table.id)
+        kind === :switch && t.switch.open_switch[i] === true && continue
+        _neutral_only_row(tp, kind, table, i) && continue
+        add!(_bus_number!(numbers, kind, i, "bus_from", table.bus_from[i]),
+             _bus_number!(numbers, kind, i, "bus_to", table.bus_to[i]), table.id[i], 1.0)
     end
 
-    switches = get(net, "switch", Dict())
-    for id in sort!(collect(keys(switches)))
-        sw = switches[id]
-        get(sw, "open_switch", false) && continue
-        _neutral_only_branch(sw, roles) && continue
-        f = get(sw, "bus_from", nothing); t = get(sw, "bus_to", nothing)
-        (f isa AbstractString && t isa AbstractString) || continue
-        add_adj!(f, t, :switch, id, 1.0)
+    # Group by bus and keep the order.
+    ptr = zeros(Int32, length(numbers.bus_names) + 1)
+    foreach(b -> ptr[b+1] += 1, from)
+    ptr[1] = 1; cumsum!(ptr, ptr)
+    next = copy(ptr); sorted = similar(edges)
+    for (b, edge) in zip(from, edges)
+        sorted[next[b]] = edge; next[b] += 1
     end
-
-    adj
+    return _VoltageGraph(numbers, ptr, sorted)
 end
+
+# The level of every bus number reached from the buses in `seeds`, `NaN` for the others.
+# `visit(bus, level, expected, edge_id)` is called for each edge to a bus that has a level.
+function _propagate(visit, graph::_VoltageGraph, seeds::AbstractDict)
+    # Highest voltage first, so that the result does not depend on dictionary order.
+    first_buses = sort!(collect(keys(seeds)); by=bus -> (-seeds[bus], bus))
+    queue = Int32[_bus_number!(graph.numbers, bus) for bus in first_buses]
+    levels = fill(NaN, length(graph.numbers.bus_names)); reached = falses(length(levels))
+    for (b, bus) in zip(queue, first_buses); levels[b] = seeds[bus]; reached[b] = true; end
+    for b in queue                      # grows while it is read
+        b < length(graph.ptr) || continue
+        for edge in view(graph.edges, graph.ptr[b]:graph.ptr[b+1]-1)
+            expected = levels[b] * edge.ratio
+            if reached[edge.to]
+                visit(graph.numbers.bus_names[edge.to], levels[edge.to], expected, edge.id)
+            else
+                levels[edge.to] = expected; reached[edge.to] = true
+                push!(queue, edge.to)
+            end
+        end
+    end
+    return levels
+end
+
+_named_levels(graph::_VoltageGraph, levels) =
+    Dict{String,Float64}(graph.numbers.bus_names[b] => v for (b, v) in enumerate(levels) if !isnan(v))
 
 # Buses without a phase level whose terminals are all neutral/earth-role and
 # that are reached from a leveled bus through neutral-only lines or closed
 # switches (for example, a grounding-electrode bus).
-function _neutral_only_buses(net::Dict{String,Any}, assigned::AbstractDict)::Set{String}
-    roles = _index_roles(net)
-    reached = Set{String}()
-    roles isa TerminalRoles || return reached
-    buses = get(net, "bus", Dict())
-    adj = Dict{String,Vector{String}}()
-    for kind in ("line", "switch"), (_, br) in get(net, kind, Dict())
-        kind == "switch" && get(br, "open_switch", false) && continue
-        _neutral_only_branch(br, roles) || continue
-        f = get(br, "bus_from", nothing); t = get(br, "bus_to", nothing)
-        (f isa AbstractString && t isa AbstractString) || continue
-        push!(get!(adj, f, String[]), t)
-        push!(get!(adj, t, String[]), f)
+function _neutral_only_buses(tp::_Topology, numbers::_Numbers, levels)::Set{Int32}
+    t = tp.t
+    reached = Set{Int32}()
+    joined = Dict{Int32,Vector{Int32}}()
+    for (kind, table) in ((:line, t.line), (:switch, t.switch)), i in eachindex(table.id)
+        kind === :switch && t.switch.open_switch[i] === true && continue
+        # An undeclared bus has no terminals to tell it is a return.
+        a, b = table.bus_from[i], table.bus_to[i]
+        a != 0 && b != 0 && _neutral_only_row(tp, kind, table, i) || continue
+        push!(get!(() -> Int32[], joined, a), b)
+        push!(get!(() -> Int32[], joined, b), a)
     end
-    function return_only(id)
-        b = get(buses, id, nothing)
-        names = b isa AbstractDict ? get(b, "terminal_names", nothing) : nothing
-        names isa AbstractVector && !isempty(names) &&
-            all(t -> _return_only_label(t, roles), names)
-    end
-    queue = [id for id in keys(assigned) if haskey(adj, id)]
-    seen = Set{String}(queue)
-    while !isempty(queue)
-        bus = popfirst!(queue)
-        for nb in get(adj, bus, String[])
-            (nb in seen || haskey(assigned, nb) || !return_only(nb)) && continue
-            push!(seen, nb); push!(reached, nb); push!(queue, nb)
-        end
+    return_only(b) = _maps_returns(tp, :bus, b, "terminal_names", bus_nodes(t, b), b)
+    queue = Int32[b for b in keys(joined) if !isnan(levels[b])]
+    for a in queue, b in joined[a]      # grows while it is read
+        (b in reached || !isnan(levels[b]) || !return_only(b)) && continue
+        push!(reached, b); push!(queue, b)
     end
     reached
 end
 
-function _cluster_voltage_levels(assigned::Dict{String,Float64};
-                                  tol::Float64=0.05)
+# The levels within `tol` of each other: `(centroids, group of each bus or 0)`.
+function _cluster_voltage_levels(levels::Vector{Float64}; tol::Float64=0.05)
     # Sort buses by voltage so clustering is deterministic, then group
     # sequentially using a running-mean centroid per cluster.
-    sorted_pairs = sort(collect(assigned), by=last)
-    clusters = Vector{Tuple{Float64,Vector{String}}}()  # (centroid, members)
-
-    for (bus, v) in sorted_pairs
-        if !isempty(clusters)
-            centroid, members = clusters[end]
-            if abs(v - centroid) / max(centroid, 1.0) <= tol
-                push!(members, bus)
-                # update running mean
-                new_centroid = centroid + (v - centroid) / length(members)
-                clusters[end] = (new_centroid, members)
-                continue
-            end
+    group = zeros(Int32, length(levels)); centroids = Float64[]; members = 0
+    for b in sort!(findall(!isnan, levels); by=b -> levels[b])
+        v = levels[b]
+        if !isempty(centroids) && abs(v - centroids[end]) / max(centroids[end], 1.0) <= tol
+            members += 1
+            centroids[end] += (v - centroids[end]) / members
+        else
+            push!(centroids, v); members = 1
         end
-        push!(clusters, (v, String[bus]))
+        group[b] = length(centroids)
     end
-
-    Dict{Float64,Vector{String}}(c => m for (c, m) in clusters)
+    return centroids, group
 end
 
 # Voltage bands, applied to the per-conductor (phase-to-neutral) nominal voltage.
@@ -368,16 +401,17 @@ function _transformer_transitions(net::Dict{String,Any},
         subtype in WINDING_LIST_SUBTYPES && continue   # n_winding below
         sub = get(xfmr, subtype, nothing)
         sub isa Dict || continue
-        for (id, t) in sub
+        for (id, t) in sort!(collect(sub); by=first)
             f = get(t, "bus_from", nothing)
             b = get(t, "bus_to",   nothing)
             vf = get(assigned, f, nothing)
             vt = get(assigned, b, nothing)
+            relation = transformer_phase_relation(net,subtype,t;phase_order)
             push!(transitions, Dict{String,Any}(
                 "id"           => id,
                 "subtype"      => subtype,
-                "vector_group" => _derive_vector_group(net, subtype, t;phase_order),
-                "phase_relation" => transformer_phase_relation(net,subtype,t;phase_order),
+                "vector_group" => relation["display_label"],
+                "phase_relation" => relation,
                 "bus_from"     => f,
                 "bus_to"       => b,
                 "v_from"       => vf,
@@ -389,7 +423,7 @@ function _transformer_transitions(net::Dict{String,Any},
     end
 
     # n-winding: one transition row per winding 1 → winding j boundary.
-    for (id, t) in get(xfmr, "n_winding", Dict())
+    for (id, t) in sort!(collect(get(xfmr, "n_winding", Dict())); by=first)
         ws = _nw_windings(t)
         isempty(ws) && continue
         f  = ws[1].bus
@@ -397,11 +431,12 @@ function _transformer_transitions(net::Dict{String,Any},
         for j in 2:length(ws)
             b  = ws[j].bus
             vt = get(assigned, b, nothing)
+            relation = transformer_phase_relation(net,"n_winding",t;phase_order,to_winding=j)
             push!(transitions, Dict{String,Any}(
                 "id"           => "$(id) (w1→w$j)",
                 "subtype"      => "n_winding",
-                "vector_group" => _derive_vector_group(net,"n_winding",t;phase_order,to_winding=j),
-                "phase_relation" => transformer_phase_relation(net,"n_winding",t;phase_order,to_winding=j),
+                "vector_group" => relation["display_label"],
+                "phase_relation" => relation,
                 "bus_from"     => f,
                 "bus_to"       => b,
                 "v_from"       => vf,
@@ -414,17 +449,16 @@ function _transformer_transitions(net::Dict{String,Any},
     transitions
 end
 
-function _check_level_crossing_lines(net::Dict{String,Any},
-                                      assigned::Dict{String,Float64},
-                                      findings::Vector{Finding})
-    roles = _index_roles(net)
-    for (id, l) in get(net, "line", Dict())
+function _check_level_crossing_lines(tp::_Topology, numbers::_Numbers, levels, findings::Vector{Finding})
+    line = tp.t.line
+    for (i, id) in enumerate(line.id)
+        a = _bus_number!(numbers, :line, i, "bus_from", line.bus_from[i])
+        b = _bus_number!(numbers, :line, i, "bus_to", line.bus_to[i])
+        a != 0 && b != 0 && max(a, b) <= length(levels) || continue
+        vf, vt = levels[a], levels[b]
+        (isnan(vf) || isnan(vt)) && continue
         # A neutral bond between buses of different levels is not a crossing.
-        _neutral_only_branch(l, roles) && continue
-        f = get(l, "bus_from", nothing); t = get(l, "bus_to", nothing)
-        vf = get(assigned, f, nothing); vt = get(assigned, t, nothing)
-        (vf === nothing || vt === nothing) && continue
-        if abs(vf - vt) / max(vf, 1.0) > 0.05
+        if abs(vf - vt) / max(vf, 1.0) > 0.05 && !_neutral_only_row(tp, :line, line, i)
             push!(findings, Finding(ERROR, "E.VOLT.LINE_CROSSING",
                 :voltage_levels, :line, id,
                 "Line '$id' connects buses at different voltage levels " *
@@ -505,7 +539,7 @@ function _check_transformer_ratio_consistency(net::Dict{String,Any},
     for subtype in TRANSFORMER_SUBTYPES
         sub = get(xfmr, subtype, nothing)
         sub isa Dict || continue
-        for (id, t) in sub
+        for (id, t) in sort!(collect(sub); by=first)
             if (subtype, string(id)) in high_leg
                 _check_high_leg_ratio(roles, string(id), t, assigned, findings, bank_of[string(id)])
                 continue
@@ -567,21 +601,10 @@ function _assign_setpoint_voltages(net::Dict{String,Any})::Dict{String,Float64}
     _propagate_voltages(net, assigned)
 end
 
-# Voltages of all buses reached from those in `assigned`, which is filled in.
+# Voltages of all buses reached from those in `assigned`, and these.
 function _propagate_voltages(net, assigned)
-    adjacency = _build_voltage_adjacency(net)
-    queue = _level_seeds(assigned)
-    while !isempty(queue)
-        bus = popfirst!(queue)
-        v = assigned[bus]
-        for (neighbor, _, _, ratio) in get(adjacency, bus, [])
-            haskey(assigned, neighbor) && continue
-            assigned[neighbor] = v * ratio
-            push!(queue, neighbor)
-        end
-    end
-
-    assigned
+    graph = _VoltageGraph(_topology(net), net)
+    _named_levels(graph, _propagate(Returns(nothing), graph, assigned))
 end
 
 # The voltage levels for a pass that needs them as input. Computed once per

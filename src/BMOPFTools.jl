@@ -31,8 +31,8 @@ using LinearAlgebra: LinearAlgebra, Diagonal, I, Symmetric, cholesky, cond, diag
 using SparseArrays: SparseArrays, SparseMatrixCSC, findnz, nnz, sparse
 using Logging: Logging, NullLogger, with_logger
 using Statistics: Statistics, mean, median, std
-using Graphs: Graphs, SimpleGraph, add_edge!, add_vertex!, connected_components,
-    degree, dst, edges, gdistances, ne, neighbors, nv, src
+using Graphs: Graphs, SimpleGraph, add_edge!, connected_components,
+    degree, dst, edges, gdistances, neighbors, nv, src
 import JSON3
 import SHA
 using StatsFuns: binomccdf, log1pexp, logistic
@@ -530,8 +530,8 @@ fall back to the naming convention: the map's first convention neutral
 `fallback_neutral` is read only in that malformed-declaration case; with
 resolved roles it is ignored.
 """
-function _return_label_predicate(net::Dict{String,Any})
-    roles = _index_roles(net)
+_return_label_predicate(net::Dict{String,Any}) = _return_label_predicate(_index_roles(net))
+function _return_label_predicate(roles::Union{Nothing,TerminalRoles})
     roles === nothing && return (t, nt) -> t == nt || lowercase(t) == "n"
     returns = setdiff(union(roles.neutral, roles.earth), roles.phase)
     # Inferred roles only see bus labels; keep the naming convention for maps.
@@ -1380,6 +1380,7 @@ include("analysis/terminal_roles.jl")
 include("analysis/transformer_phase.jl")
 include("analysis/inventory.jl")
 include("analysis/transformer_banks.jl")
+include("analysis/topology.jl")
 include("analysis/voltage_levels.jl")
 include("analysis/spatial.jl")
 include("analysis/coordinate_semantics.jl")

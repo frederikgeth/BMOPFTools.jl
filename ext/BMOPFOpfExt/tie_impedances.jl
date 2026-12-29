@@ -176,10 +176,7 @@ function _tie_structure(ctx::OpfContext, voltage)
     foreach(row -> append!(nodes, row.nodes), ties.rows)
     # The evidence also calls a winding that returns to earth earthed. Its leakage is on
     # the path here, so only earthed terminals and sources have zero impedance.
-    solid = BMOPFTools._ReferenceEvidence()
-    BMOPFTools._reference_buses!(solid, ctx.net)
-    BMOPFTools._reference_voltage_sources!(solid, ctx.net)
-    earthed_nodes = union!(Set{_TieNode}(solid.earthed), ctx.grounded)
+    earthed_nodes = union!(BMOPFTools._held_nodes(ctx.net), ctx.grounded)
     union!(nodes, earthed_nodes)
 
     # First with every conductor group as one frame, which gives the paths to earth.

@@ -428,7 +428,7 @@ function _with_circuit_roles(net)
     roles = _index_roles(net)
     overrides = _RoleOverride[]
     roles === nothing && return net, same, none, overrides
-    original, _ = _copper_conductors(net, (_, _) -> false)
+    original = _conductor_lookup(net)
     evidence = _role_evidence(net, roles, original)
     found = _roles_from(evidence)
     labels = Dict{_Conductor,String}()      # terminal -> new label, where it differs
@@ -455,7 +455,7 @@ function _with_circuit_roles(net)
     renamed = _relabel(net, label)
     renamed["terminal_conventions"] = Dict{String,Any}(role => sort!(collect(set)) for (role, set) in declared)
     undecided = Dict{_Conductor,String}()
-    conductor, _ = _copper_conductors(renamed, (_, _) -> false)
+    conductor = _conductor_lookup(renamed)
     for (id, bus) in _table(net, "bus"), t in _labels(get(bus, "terminal_names", nothing))
         role = found[original(id, t)]
         role isa String && (undecided[conductor(id, label(id, t))] = role)

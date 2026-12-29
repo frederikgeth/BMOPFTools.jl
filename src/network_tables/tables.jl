@@ -367,30 +367,32 @@ problems in a case. [`to_dict`](@ref BMOPFTools.to_dict) converts back.
 Treat the tables as read-only. To change a case, build a new struct that
 replaces some columns and shares the rest.
 """
-struct NetworkTables
-    bus::BusTable
-    node::NodeTable
-    line::LineTable
-    impedance::ImpedanceTable
-    switch::SwitchTable
-    transformer::TransformerTable
-    n_winding::NWindingTable
-    winding::WindingTable
-    shunt::ShuntTable
-    capacitor::CapacitorTable
-    load::LoadTable
-    generator::GeneratorTable
-    voltage_source::VoltageSourceTable
-    ibr::IBRTable
-    control_profile::ControlProfileTable
-    dc_bus::DCBusTable
-    dc_node::DCNodeTable
-    dc_branch::DCBranchTable
-    dc_grounding::DCGroundingTable
-    dc_load::DCLoadTable
-    dc_source::DCSourceTable
-    extras::Dict{Tuple{Symbol,Int32},Dict{String,Any}}
-    document::Dict{String,Any}
+# Mutable only to be passed by reference: copying this many fields costs more than most
+# uses of them.
+mutable struct NetworkTables
+    const bus::BusTable
+    const node::NodeTable
+    const line::LineTable
+    const impedance::ImpedanceTable
+    const switch::SwitchTable
+    const transformer::TransformerTable
+    const n_winding::NWindingTable
+    const winding::WindingTable
+    const shunt::ShuntTable
+    const capacitor::CapacitorTable
+    const load::LoadTable
+    const generator::GeneratorTable
+    const voltage_source::VoltageSourceTable
+    const ibr::IBRTable
+    const control_profile::ControlProfileTable
+    const dc_bus::DCBusTable
+    const dc_node::DCNodeTable
+    const dc_branch::DCBranchTable
+    const dc_grounding::DCGroundingTable
+    const dc_load::DCLoadTable
+    const dc_source::DCSourceTable
+    const extras::Dict{Tuple{Symbol,Int32},Dict{String,Any}}
+    const document::Dict{String,Any}
 end
 
 # Table name => key in the case, for the kinds stored as `net[key][id]`.

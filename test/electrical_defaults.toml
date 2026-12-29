@@ -30,8 +30,7 @@ field = 'B_1_1'
 value = '0.0'
 reason = "an absent shunt entry is zero (docs/src/spec/shunt.md); E.COMP.MISSING_REQUIRED reports it"
 [default.reads]
-"src/analysis/provenance/earth_points.jl" = 1
-"src/analysis/provenance/wires_grounding.jl" = 1
+"src/analysis/provenance/earthing.jl" = 1
 "src/analysis/service_areas.jl" = 1
 "src/augmentation/fix.jl" = 1
 "src/io/dss_element_state.jl" = 1
@@ -223,8 +222,7 @@ field = 'G_1_1'
 value = '0.0'
 reason = "an absent shunt entry is zero (docs/src/spec/shunt.md); E.COMP.MISSING_REQUIRED reports it"
 [default.reads]
-"src/analysis/provenance/earth_points.jl" = 1
-"src/analysis/provenance/wires_grounding.jl" = 1
+"src/analysis/provenance/earthing.jl" = 1
 "src/analysis/service_areas.jl" = 1
 "src/io/dss_element_state.jl" = 1
 
@@ -310,15 +308,11 @@ reason = "documented reading of an absent state (docs/src/spec/switch.md); E.SCH
 "ext/BMOPFOpfExt/per_unit.jl" = 1
 "ext/BMOPFOpfExt/tie_impedances.jl" = 1
 "ext/BMOPFOpfExt/variables.jl" = 2
-"src/analysis/connectivity.jl" = 4
 "src/analysis/feeder_reach.jl" = 1
 "src/analysis/provenance/data_quality.jl" = 2
-"src/analysis/provenance/earth_points.jl" = 1
-"src/analysis/provenance/wires_grounding.jl" = 4
-"src/analysis/switch_scenarios.jl" = 1
+"src/analysis/provenance/wires_grounding.jl" = 1
 "src/analysis/transformer_banks.jl" = 1
 "src/analysis/transformer_downstream.jl" = 1
-"src/analysis/voltage_levels.jl" = 2
 "src/augmentation/grounding_edit.jl" = 1
 "src/augmentation/scenario_edits.jl" = 1
 "src/infeasibility/preflight.jl" = 1
@@ -329,7 +323,6 @@ reason = "documented reading of an absent state (docs/src/spec/switch.md); E.SCH
 "src/network/opti_kron.jl" = 1
 "src/network/per_unit_bases.jl" = 1
 "src/network/simplify.jl" = 4
-"src/network/winding_voltage.jl" = 1
 "src/network/zonal_ampacity.jl" = 1
 "src/report/render_ascii_tree.jl" = 1
 "src/report/result_tables.jl" = 1
@@ -337,7 +330,6 @@ reason = "documented reading of an absent state (docs/src/spec/switch.md); E.SCH
 "src/validation/ideal_topology.jl" = 1
 "src/validation/operability_margins.jl" = 1
 "src/validation/spec_conformance.jl" = 1
-"src/validation/voltage_reference.jl" = 1
 
 [[default]]
 field = 'p'

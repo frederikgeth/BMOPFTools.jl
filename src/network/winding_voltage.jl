@@ -66,10 +66,16 @@ function _WindingContext(net::Dict{String,Any})
     buses = _table(net, "bus")
     is_return(bus, t) = roles !== nothing && (t in roles.neutral || t in roles.earth ||
         roles.inferred && (b = get(buses, bus, nothing); b isa AbstractDict && t == get(b, "neutral_terminal", nothing)))
-    conductor, service = _copper_conductors(net, is_return)
+    _WindingContext(net, roles, is_return, _Copper(_topology_tables(net), roles, is_return))
+end
+
+# `net` needs the records of the transformers, the sources and the buses they are on.
+function _WindingContext(net::Dict{String,Any}, roles, is_return, copper)
+    conductor(bus, t) = _conductor_name(copper, String(bus), String(t))
+    service(bus) = _service_name(copper, String(bus))
     units = _isolating_units(net)
     _WindingContext(net, roles, service, conductor, is_return,
-                    _earthed_phase_services(net, roles, units, service, conductor, is_return),
+                    _earthed_phase_services(net, roles, units, copper),
                     _split_phase_legs(net, roles, units, conductor, service, is_return))
 end
 
@@ -81,27 +87,65 @@ _labels(x) = x isa AbstractVector ? String[string(t) for t in x] : String[]
 _surely_phase(roles, is_return, bus, t) = !is_return(bus, t) &&
     (!roles.inferred || lowercase(t) in _CONVENTION_PHASES)
 
-# Two functions: from `(bus, terminal)` to a representative of its conductor, and
-# from a bus to a representative of the buses that some conductor other than a
-# neutral or earth joins to it.
-function _copper_conductors(net, is_return)
-    sets = _DisjointSets{Tuple{String,String}}()
-    joined = _DisjointSets{String}()
-    transformers = _table(net, "transformer")
-    for table in (_table(net, "line"), _table(net, "switch"),
-                  (_table(transformers, subtype) for subtype in GALVANIC_CONTINUOUS_SUBTYPES)...),
-        branch in _records(table)
+# What lines, closed switches and regulators join, on the numbers of the case.
+# `conductor` groups nodes; `service` groups the buses that some conductor other than a
+# neutral or earth joins. Both are the union-finds of `_join!`.
+struct _Copper{R}
+    numbers::_Numbers
+    conductor::Vector{Int32}
+    service::Vector{Int32}
+    returns::Vector{Bool}       # declared nodes with the role of a neutral or earth
+    named_return::R             # the same of the `(bus, label)` of an undeclared node
+end
 
-        get(branch, "open_switch", false) === true && continue
-        from, to = get(branch, "bus_from", nothing), get(branch, "bus_to", nothing)
-        from isa AbstractString && to isa AbstractString || continue
-        for (t, u) in zip(_labels(get(branch, "terminal_map_from", nothing)),
-                          _labels(get(branch, "terminal_map_to", nothing)))
-            _ds_union!(sets, (String(from), t), (String(to), u))
-            is_return(String(from), t) || is_return(String(to), u) || _ds_union!(joined, String(from), String(to))
+# With `of_bus`, the neutral that a bus itself names counts when the case declares no
+# conventions.
+function _Copper(t::NetworkTables, roles, named_return; of_bus::Bool=true)
+    label = Bool[roles !== nothing && (x in roles.neutral || x in roles.earth) for x in t.node.terminal.pool]
+    returns = Bool[label[c] for c in t.node.terminal.code]
+    of_bus && roles !== nothing && roles.inferred && (returns .|= t.node.role .== NEUTRAL)
+    x = _Numbers(t)
+    joined = Tuple{Int32,Int32,Int32,Int32}[]           # two nodes and their buses
+    function join_ends!(kind, table, i)
+        from = _bus_number!(x, kind, i, "bus_from", table.bus_from[i])
+        to = _bus_number!(x, kind, i, "bus_to", table.bus_to[i])
+        from == 0 || to == 0 || for (a, b) in zip(
+                _map_numbers!(x, kind, i, "terminal_map_from", table.terminal_map_from[i], from),
+                _map_numbers!(x, kind, i, "terminal_map_to", table.terminal_map_to[i], to))
+            push!(joined, (a, b, from, to))
         end
     end
-    (bus, t) -> _ds_find!(sets, (String(bus), String(t))), bus -> _ds_find!(joined, String(bus))
+    foreach(i -> join_ends!(:line, t.line, i), eachindex(t.line.id))
+    foreach(i -> t.switch.open_switch[i] === true || join_ends!(:switch, t.switch, i), eachindex(t.switch.id))
+    foreach(i -> t.transformer.subtype[i] in GALVANIC_CONTINUOUS_SUBTYPES &&
+                 join_ends!(:transformer, t.transformer, i), eachindex(t.transformer.id))
+    copper = _Copper(x, collect(Int32, 1:length(returns) + length(x.node_names)),
+                     collect(Int32, eachindex(x.bus_names)), returns, named_return)
+    for (a, b, from, to) in joined
+        _join!(copper.conductor, a, b)
+        _is_return(copper, a) || _is_return(copper, b) || _join!(copper.service, from, to)
+    end
+    return copper
+end
+
+_is_return(c::_Copper, n) = n <= length(c.returns) ? c.returns[n] : c.named_return(_node_name(c.numbers, n)...)::Bool
+
+# The representative of a group. What got its number later is joined to nothing.
+_copper_root(parent, n) = n <= length(parent) ? Int32(_place_root(parent, n)) : Int32(n)
+
+function _conductor_name(c::_Copper, bus::String, label::String)
+    n = _node_number(c.numbers, bus, label)
+    n == 0 ? (bus, label) : _node_name(c.numbers, _copper_root(c.conductor, n))
+end
+function _service_name(c::_Copper, bus::String)
+    n = _bus_number(c.numbers, bus)
+    n == 0 ? bus : c.numbers.bus_names[_copper_root(c.service, n)]
+end
+
+# From `(bus, terminal)` to a representative of its conductor.
+function _conductor_lookup(net)
+    copper = _Copper(_topology_tables(net), nothing, (_, _) -> false)
+    return (bus, t) -> _conductor_name(copper, String(bus), String(t))
 end
 
 # The windings of the isolating units of the case, one `(subtype, windings)` per
@@ -136,78 +180,101 @@ const _EARTHED_END_RATIO = 10.0
 #
 # In any other service a shunt is a load, a magnetizing branch or an earthing
 # transformer beside phases that something else holds, and does not count.
-function _earthed_phase_services(net, roles, units, service, conductor, is_return)
-    out = Set{String}()
-    roles === nothing && return out
-    Conductor = Tuple{String,String}
-    buses = _table(net, "bus")
-    is_phase(bus, t) = _surely_phase(roles, is_return, bus, t)
-    held, fed, used = Set{Conductor}(), Set{String}(), Set{Conductor}()
-    for (_, windings) in units, (bus, labels) in windings
-        foreach(t -> push!(used, conductor(bus, t)), labels)
+function _earthed_phase_services(net, roles, units, copper::_Copper)
+    roles === nothing && return Set{String}()
+    x = copper.numbers; t = x.t
+    root(n) = _copper_root(copper.conductor, n)
+    service(bus) = _copper_root(copper.service, bus)
+    label_phase = Bool[!roles.inferred || lowercase(label) in _CONVENTION_PHASES for label in t.node.terminal.pool]
+    is_phase(n) = !_is_return(copper, n) && (n <= length(copper.returns) ? label_phase[t.node.terminal.code[n]] :
+        !roles.inferred || lowercase(_node_name(x, n)[2]) in _CONVENTION_PHASES)
+
+    # Conductors held at earth and conductors that a winding or source uses.
+    held = falses(length(copper.conductor))
+    used, fed = Set{Int32}(), Set{Int32}()
+    hold!(n) = (r = root(n); r > length(held) && append!(held, falses(r - length(held))); held[r] = true; nothing)
+    is_held(n) = (r = root(n); r <= length(held) && held[r])
+    windings = [(_bus_number!(x, bus), Int32[_node_number!(x, bus, label) for label in labels])
+                for (_, sides) in units for (bus, labels) in sides]
+    for (_, nodes) in windings; union!(used, root(n) for n in nodes); end
+
+    for n in eachindex(copper.returns)
+        (t.node.grounded[n] || copper.returns[n]) && hold!(n)
     end
-    grounded = Dict{String,Vector{String}}(string(id) =>
-        (bus isa AbstractDict ? _labels(get(bus, "perfectly_grounded_terminals", nothing)) : String[])
-        for (id, bus) in buses)
-    for (id, bus) in buses
-        id = string(id)
-        foreach(t -> push!(held, conductor(id, t)), grounded[id])
-        bus isa AbstractDict || continue
-        foreach(t -> is_return(id, t) && push!(held, conductor(id, t)), _labels(get(bus, "terminal_names", nothing)))
+    # Buses whose own lists are faulty: their labels as the case gives them.
+    listed = Tuple{Int32,Int32}[]                       # node and bus
+    for ((kind, i), fields) in t.extras
+        kind === :bus || continue
+        numbers(key) = Int32[_node_number!(x, t.bus.id[i], label) for label in _labels(get(fields, key, nothing))]
+        foreach(hold!, numbers("perfectly_grounded_terminals"))
+        for n in numbers("terminal_names")
+            _is_return(copper, n) && hold!(n)
+            push!(listed, (n, i))
+        end
     end
     for source in _records(_table(net, "voltage_source"))
         bus = string(get(source, "bus", ""))
         magnitudes = get(source, "v_magnitude", nothing)
         magnitudes isa AbstractVector || continue
-        for (t, v) in zip(_labels(get(source, "terminal_map", nothing)), magnitudes)
-            v isa Real && is_phase(bus, t) || continue
-            push!(used, conductor(bus, t))
-            iszero(v) ? push!(held, conductor(bus, t)) : push!(fed, service(bus))
+        for (label, v) in zip(_labels(get(source, "terminal_map", nothing)), magnitudes)
+            v isa Real || continue
+            n = _node_number!(x, bus, label)
+            is_phase(n) || continue
+            push!(used, root(n))
+            iszero(v) ? hold!(n) : push!(fed, service(_bus_number!(x, bus)))
         end
     end
-    for (id, bus) in buses
-        bus isa AbstractDict || continue
-        id = string(id)
-        any(t -> is_phase(id, t) && conductor(id, t) in held && conductor(id, t) in used,
-            _labels(get(bus, "terminal_names", nothing))) &&
-            push!(out, service(id))
+    out = Set{Int32}()
+    for (n, bus) in Iterators.flatten((zip(eachindex(copper.returns), t.node.bus), listed))
+        is_held(n) && root(n) in used && is_phase(n) && push!(out, service(bus))
     end
 
     # Per phase conductor of a service without a source, the admittance (S) of its
     # shunts to a return.
-    admittance = Dict{Conductor,ComplexF64}()
-    shunted = Set{String}()
-    for shunt in _records(_table(net, "shunt"))
-        bus = string(get(shunt, "bus", ""))
-        service(bus) in fed && continue
-        terminals = _labels(get(shunt, "terminal_map", nothing))
-        number(key) = (x = get(shunt, key, 0.0); x isa Real ? Float64(x) : 0.0)
-        entry(i, j) = complex(number("G_$(i)_$j"), number("B_$(i)_$j"))
-        for (i, t) in enumerate(terminals)
-            is_phase(bus, t) || continue
+    admittance = Dict{Int32,ComplexF64}()
+    shunted = Set{Int32}()
+    for i in eachindex(t.shunt.id)
+        bus = _bus_number!(x, :shunt, i, "bus", t.shunt.bus[i])
+        (bus == 0 || service(bus) in fed) && continue
+        nodes = _map_numbers!(x, :shunt, i, "terminal_map", t.shunt.terminal_map[i], bus)
+        entry = _shunt_entries(net, t, i)
+        for (k, n) in enumerate(nodes)
+            is_phase(n) || continue
             # What does not flow to another phase conductor flows to a return.
-            y = sum(entry(i, j) for (j, u) in enumerate(terminals)
-                    if is_phase(bus, u) && !(conductor(bus, u) in held); init=0.0im)
-            abs(y) > sqrt(eps()) * abs(entry(i, i)) || continue   # rounding of a zero row sum
-            admittance[conductor(bus, t)] = get(admittance, conductor(bus, t), 0.0im) + y
+            y = sum(entry(k, j) for (j, m) in enumerate(nodes) if is_phase(m) && !is_held(m); init=0.0im)
+            abs(y) > sqrt(eps()) * abs(entry(k, k)) || continue   # rounding of a zero row sum
+            admittance[root(n)] = get(admittance, root(n), 0.0im) + y
             push!(shunted, service(bus))
         end
     end
-    isempty(shunted) && return out
-    phases, referred = Dict{String,Set{Conductor}}(), Dict{String,Set{Conductor}}()
-    for (_, windings) in units, (bus, labels) in windings
-        s = service(bus)
-        s in shunted || continue
-        own = [conductor(bus, t) for t in labels if is_phase(bus, t)]
-        union!(get!(() -> Set{Conductor}(), phases, s), own)
-        length(own) < length(labels) && union!(get!(() -> Set{Conductor}(), referred, s), own)
+    if !isempty(shunted)
+        phases, referred = Dict{Int32,Set{Int32}}(), Dict{Int32,Set{Int32}}()
+        for (bus, nodes) in windings
+            s = service(bus)
+            s in shunted || continue
+            own = Int32[root(n) for n in nodes if is_phase(n)]
+            union!(get!(() -> Set{Int32}(), phases, s), own)
+            length(own) < length(nodes) && union!(get!(() -> Set{Int32}(), referred, s), own)
+        end
+        for (s, conductors) in phases
+            length(conductors) > 1 && length(get(referred, s, ())) <= 1 || continue
+            weak, strong = extrema(abs(get(admittance, c, 0.0im)) for c in conductors)
+            strong > _EARTHED_END_RATIO * weak && push!(out, s)
+        end
     end
-    for (s, conductors) in phases
-        length(conductors) > 1 && length(get(referred, s, ())) <= 1 || continue
-        weak, strong = extrema(abs(get(admittance, c, 0.0im)) for c in conductors)
-        strong > _EARTHED_END_RATIO * weak && push!(out, s)
+    return Set{String}(x.bus_names[s] for s in out)
+end
+
+# The admittance entries of shunt `i`; an absent or unreadable one is zero. The record
+# is read only when the table could not take it as it is.
+function _shunt_entries(net, t::NetworkTables, i)
+    if haskey(t.extras, (:shunt, Int32(i))) && (record = get(_table(net, "shunt"), t.shunt.id[i], nothing)) isa AbstractDict
+        number(key) = (v = get(record, key, 0.0); v isa Real ? Float64(v) : 0.0)
+        return (a, b) -> complex(number("G_$(a)_$b"), number("B_$(a)_$b"))
     end
-    out
+    G, B = t.shunt.G[i], t.shunt.B[i]
+    entry(M, a, b) = checkbounds(Bool, M, a, b) ? M[a, b] : 0.0
+    return (a, b) -> complex(entry(G, a, b), entry(B, a, b))
 end
 
 # The phase conductors that are not 120° from another phase of their service, as

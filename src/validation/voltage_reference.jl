@@ -5,10 +5,14 @@
 # `_conductor_reference`, so they cannot disagree about what a reference is.
 #
 # Each element type has its own `_reference_<kind>!` function. Each one adds
-# two kinds of evidence to a `_ReferenceEvidence`: ties, which fix the voltage
+# two kinds of evidence to a `_ReferenceTies`: ties, which fix the voltage
 # difference between two (bus, terminal) nodes, and earths, which fix a node to
 # the reference. Every rule reads the element the way the solver's builder
 # does; the comments on each function name that builder.
+#
+# The rules run on `NetworkTables`, where nodes are the numbers of `_Numbers`. Lines,
+# switches, shunts and loads are read from the columns. The other kinds, and elements
+# with faulty data, are read from records.
 
 """
     _unreferenced_conductor_groups(net) -> Vector{Vector{Tuple{String,String}}}
@@ -46,38 +50,104 @@ const _RefNode = Tuple{String,String}
 const _PowerCoil = @NamedTuple{kind::Symbol, id::String, from::_RefNode,
                                to::Union{_RefNode,Nothing}}
 
+struct _ReferenceTies
+    tp::_Topology
+    x::_Numbers
+    records::Dict{String,Any}           # with at least the kinds in `_REFERENCE_RECORDS`
+    neutral_labels::Union{Nothing,Set{String}}  # as the solver resolves them
+    # Per node. `parent` is the union-find of `_join!`; `touched` says whether any
+    # element is evidence about the node at all.
+    parent::Vector{Int32}
+    touched::Vector{Bool}
+    earthed::Vector{Bool}
+    # Filled only for multipliers (see `_reference_ties`). `to` is 0 for earth.
+    power_coils::Vector{@NamedTuple{kind::Symbol, id::String, from::Int32, to::Int32}}
+end
+
+function _ReferenceTies(tp::_Topology)
+    n = length(tp.t.node.terminal)
+    # The roles are absent where one bus is malformed; the labels may still be known.
+    labels = tp.roles !== nothing ? tp.roles.neutral : tp.case === nothing ? nothing :
+        try _neutral_labels(tp.case) catch; nothing end
+    _ReferenceTies(tp, _Numbers(tp.t), @something(tp.case, _reference_records(tp.t)), labels,
+                   collect(Int32, 1:n), fill(false, n), fill(false, n), [])
+end
+
+# The kinds whose rules read records, written for those elements alone.
+const _REFERENCE_RECORDS = (:capacitor, :ibr, :generator, :control_profile)
+function _reference_records(t::NetworkTables)
+    net = merge!(_TransformerRecords(t).net, t.document)
+    for kind in _REFERENCE_RECORDS
+        table = getfield(t, kind)
+        net[String(kind)] = Dict{String,Any}(zip(table.id, _write_records(t, kind, table)))
+    end
+    for b in t.ibr.bus
+        get!(() -> _write_terminals!(Dict{String,Any}(), t.node, bus_nodes(t, b)), net["bus"], t.bus.id[b])
+    end
+    return net
+end
+
+function _touch!(ev::_ReferenceTies, n)
+    while length(ev.parent) < n                 # a node that the case does not declare
+        push!(ev.parent, length(ev.parent) + 1); push!(ev.touched, false); push!(ev.earthed, false)
+    end
+    ev.touched[n] = true
+    return nothing
+end
+_tie!(ev::_ReferenceTies, a, b) = (_touch!(ev, a); _touch!(ev, b); _join!(ev.parent, a, b); nothing)
+_earth!(ev::_ReferenceTies, n) = (_touch!(ev, n); ev.earthed[n] = true; nothing)
+# Every terminal of one map, tied together.
+_tie_all!(ev::_ReferenceTies, nodes) = foreach(n -> _tie!(ev, nodes[1], n), nodes)
+function _power_coil!(ev::_ReferenceTies, kind, id, from, to)
+    _touch!(ev, from)
+    to == 0 || _touch!(ev, to)
+    push!(ev.power_coils, (; kind, id, from, to))
+    return nothing
+end
+
+# The number of the bus of an element, and the nodes of its terminal map or `nothing`
+# where it has no bus or no list of names.
+function _bus_and_nodes!(ev::_ReferenceTies, kind::Symbol, table, i, side="")
+    bus = _bus_number!(ev.x, kind, i, "bus$side", getfield(table, Symbol("bus", side))[i])
+    return bus, bus == 0 ? nothing : _given_nodes!(ev.x, kind, i, "terminal_map$side",
+        getfield(table, Symbol("terminal_map", side))[i], bus)
+end
+# As `_named_map!`, but `nothing` for an absent map.
+_given_nodes!(x::_Numbers, kind::Symbol, i, key, nodes, bus) =
+    isempty(nodes) && _given(x.t, kind, i, key) === nothing ? nothing :
+        _named_map!(x, kind, i, key, nodes, bus)
+
+# The record of an element that its columns do not show in full, or `nothing`.
+_faulty_record(tp::_Topology, kind::Symbol, id, i) =
+    tp.case !== nothing && haskey(tp.t.extras, (kind, Int32(i))) ? tp.case[String(kind)][id] : nothing
+
+# The same evidence by names, which the solver extension reads and adds to.
 struct _ReferenceEvidence
     conductors::_DisjointSets{_RefNode}
     earthed::Set{_RefNode}
-    # Filled only for multipliers (see `_reference_evidence`).
     power_coils::Vector{_PowerCoil}
 end
-_ReferenceEvidence() =
-    _ReferenceEvidence(_DisjointSets{_RefNode}(), Set{_RefNode}(), _PowerCoil[])
 
-_ref_node(bus, t) = (String(bus), string(t))
+function _ReferenceEvidence(ev::_ReferenceTies)
+    name(n) = _node_name(ev.x, n)
+    out = _ReferenceEvidence(_DisjointSets{_RefNode}(), Set{_RefNode}(), _PowerCoil[])
+    for n in findall(ev.touched)
+        _ref_tie!(out, name(n), name(_place_root(ev.parent, n)))
+        ev.earthed[n] && push!(out.earthed, name(n))
+    end
+    for c in ev.power_coils
+        push!(out.power_coils, (; c.kind, c.id, from=name(c.from), to=c.to == 0 ? nothing : name(c.to)))
+    end
+    return out
+end
+
 _ref_strings(tm) = tm isa AbstractVector && all(x -> x isa AbstractString, tm)
 _ref_tie!(ev::_ReferenceEvidence, a::_RefNode, b::_RefNode) = (_ds_union!(ev.conductors, a, b); nothing)
-_ref_tie!(ev::_ReferenceEvidence, bus, x, y) = _ref_tie!(ev, _ref_node(bus, x), _ref_node(bus, y))
 function _ref_earth!(ev::_ReferenceEvidence, bus, t)
-    n = _ref_node(bus, t)
+    n = (String(bus), string(t))
     _ds_find!(ev.conductors, n)
     push!(ev.earthed, n)
     nothing
-end
-function _ref_power_coil!(ev::_ReferenceEvidence, kind, id, bus, x, y)
-    from = _ref_node(bus, x)
-    to = y === nothing ? nothing : _ref_node(bus, y)
-    _ds_find!(ev.conductors, from)
-    to === nothing || _ds_find!(ev.conductors, to)
-    push!(ev.power_coils, (kind=Symbol(kind), id=String(id), from=from, to=to))
-    nothing
-end
-# Every terminal of one map on one bus, tied together.
-function _ref_tie_all!(ev::_ReferenceEvidence, bus, tm)
-    bus isa AbstractString && _ref_strings(tm) && !isempty(tm) || return
-    first_node = _ref_node(bus, tm[1]); _ds_find!(ev.conductors, first_node)
-    for t in tm[2:end]; _ref_tie!(ev, first_node, _ref_node(bus, t)); end
 end
 _ref_table(net, key) = (v = get(net, key, nothing); v isa AbstractDict ? v : Dict{String,Any}())
 
@@ -99,20 +169,32 @@ _row_earths(Y, i, scale)::Bool = abs(sum(Y[i, :])) > _EARTH_TIE_RTOL * scale
 # Entry `(i, j)` couples terminal `i` to terminal `j`.
 _entry_couples(Y, i, j, scale)::Bool = abs(Y[i, j]) > _EARTH_TIE_RTOL * scale
 
-# Tie and earth what an `n × n` admittance block on `tm` at `bus` stamps.
-# `symmetric = false` reads only the upper triangle (line shunts, which the
-# builders stamp symmetrically); `true` couples on either triangle (shunts,
-# whose G and B keys may be written on one side only).
-function _ref_admittance!(ev::_ReferenceEvidence, bus, tm, Y, n; symmetric::Bool)
+# What the leading `n × n` admittances of a block stamp: the conductors with a path to
+# earth and the coupled pairs. An absent entry is zero. `symmetric = false` reads only
+# the upper triangle (line shunts, which the builders stamp symmetrically); `true`
+# couples on either triangle (shunts, whose G and B keys may be written on one side only).
+struct _AdmittancePattern
+    earthed::Vector{Int}
+    coupled::Vector{Tuple{Int,Int}}
+end
+_AdmittancePattern() = _AdmittancePattern(Int[], Tuple{Int,Int}[])
+function _admittance_pattern(Y, n; symmetric::Bool)
+    out = _AdmittancePattern()
+    Y = _zero_padded_block(Y, n)
     scale = _admittance_scale(Y)
-    scale === nothing && return
+    scale === nothing && return out
     for i in 1:n
-        _row_earths(Y, i, scale) && _ref_earth!(ev, bus, tm[i])
+        _row_earths(Y, i, scale) && push!(out.earthed, i)
         for j in i+1:n
             (_entry_couples(Y, i, j, scale) || (symmetric && _entry_couples(Y, j, i, scale))) &&
-                _ref_tie!(ev, bus, tm[i], tm[j])
+                push!(out.coupled, (i, j))
         end
     end
+    return out
+end
+function _stamp!(ev::_ReferenceTies, nodes, pattern::_AdmittancePattern)
+    foreach(i -> _earth!(ev, nodes[i]), pattern.earthed)
+    foreach(((i, j),) -> _tie!(ev, nodes[i], nodes[j]), pattern.coupled)
 end
 
 # ── Coil activity: does a coil carry current at some voltage? ────────────────
@@ -120,7 +202,7 @@ end
 _ref_number(v, k) = v isa AbstractVector && k <= length(v) && v[k] isa Real && isfinite(v[k]) ? Float64(v[k]) : nothing
 
 # A load coil carries current when its demand is nonzero.
-_load_coil_active(c) = k -> (p = _ref_number(get(c, "p_nom", nothing), k); q = _ref_number(get(c, "q_nom", nothing), k);
+_load_coil_active(p_nom, q_nom) = k -> (p = _ref_number(p_nom, k); q = _ref_number(q_nom, k);
                              (p !== nothing && !iszero(p)) || (q !== nothing && !iszero(q)))
 
 # A dispatchable coil (generator or IBR) is forced to zero current when its
@@ -160,68 +242,88 @@ end
 
 # ── One function per element type ────────────────────────────────────────────
 
-function _reference_buses!(ev, net)
-    for (id, b) in _ref_table(net, "bus")
-        b isa AbstractDict || continue
-        pg = get(b, "perfectly_grounded_terminals", nothing)
-        _ref_strings(pg) && foreach(t -> _ref_earth!(ev, id, t), pg)
+function _reference_buses!(ev::_ReferenceTies)
+    for b in eachindex(ev.tp.t.bus.id)
+        foreach(n -> _earth!(ev, n), _grounded_nodes!(ev.x, b))
     end
 end
 
-function _reference_voltage_sources!(ev, net)
-    buses = _ref_table(net, "bus")
-    roles = _index_roles(net)
-    for (_, vs) in _ref_table(net, "voltage_source")
-        vs isa AbstractDict || continue
-        b = get(vs, "bus", nothing); tm = get(vs, "terminal_map", nothing)
-        b isa AbstractString && _ref_strings(tm) || continue
-        foreach(t -> _ref_earth!(ev, b, t), tm)
+function _reference_voltage_sources!(ev::_ReferenceTies)
+    sources = ev.tp.t.voltage_source
+    for i in eachindex(sources.id)
+        bus, nodes = _bus_and_nodes!(ev, :voltage_source, sources, i)
+        nodes === nothing && continue
+        foreach(n -> _earth!(ev, n), nodes)
         # The solver pins the neutral of a source bus to the reference.
-        bus = get(buses, b, nothing)
-        nt = bus isa Dict{String,Any} && roles !== nothing ? _declared_bus_neutral(roles, bus) : nothing
-        nt === nothing || _ref_earth!(ev, b, nt)
+        neutral = _source_bus_neutral(ev.tp, ev.x, bus)
+        neutral == 0 || _earth!(ev, neutral)
     end
 end
 
 # Conductor k of `terminal_map_from` is conductor k of `terminal_map_to`.
 # The Π-shunt blocks are read as `_line_yprim_block` builds them, and left out with
 # `shunts=false`.
-function _reference_lines!(ev, net; shunts::Bool=true)
-    linecodes = _ref_table(net, "linecode")
-    for (_, l) in _ref_table(net, "line")
-        l isa Dict{String,Any} || continue
-        f = get(l, "bus_from", nothing); t = get(l, "bus_to", nothing)
-        tmf = get(l, "terminal_map_from", nothing); tmt = get(l, "terminal_map_to", nothing)
-        f isa AbstractString && t isa AbstractString && _ref_strings(tmf) && _ref_strings(tmt) || continue
-        n = min(length(tmf), length(tmt))
-        blocks = try
-            Z, nz = _line_z_complex(l, linecodes)
-            Z === nothing || (n = min(n, nz))
-            yfr, yto = _line_shunt_complex(l, linecodes)
-            (yfr === nothing ? nothing : _zero_padded_block(yfr, n),
-             yto === nothing ? nothing : _zero_padded_block(yto, n))
-        catch
-            (nothing, nothing)                      # malformed data ties nothing to earth
+function _reference_lines!(ev::_ReferenceTies; shunts::Bool=true)
+    (; line, impedance) = ev.tp.t
+    # The tests of a pattern are relative, so it holds for every length.
+    patterns = Dict{Tuple{Int32,Int},NTuple{2,_AdmittancePattern}}()
+    for i in eachindex(line.id)
+        _, from = _bus_and_nodes!(ev, :line, line, i, "_from")
+        _, to = _bus_and_nodes!(ev, :line, line, i, "_to")
+        (from === nothing || to === nothing) && continue
+        n = min(length(from), length(to))
+        row, len, record = _line_source(ev.tp, i)
+        if record !== nothing
+            n, ends = _line_record_patterns(ev.tp, record, n)
+        elseif row != 0
+            R, X = impedance.R_series[row], impedance.X_series[row]
+            if isempty(R) || isempty(X) || size(R) == size(X)
+                series = max(size(R, 1), size(X, 1))
+                series == 0 || (n = min(n, series))
+                ends = !shunts || len == 0 ? nothing : get!(patterns, (row, n)) do
+                    map(((impedance.G_from, impedance.B_from), (impedance.G_to, impedance.B_to))) do (G, B)
+                        _admittance_pattern(_complex_block(G[row], B[row], n), n; symmetric=false)
+                    end
+                end
+            else
+                ends = nothing                      # malformed data ties nothing to earth
+            end
+        else
+            ends = nothing
         end
         for k in 1:n
-            _ref_tie!(ev, _ref_node(f, tmf[k]), _ref_node(t, tmt[k]))
+            _tie!(ev, from[k], to[k])
         end
-        for (bus, tm, Y) in ((f, tmf, blocks[1]), (t, tmt, blocks[2]))
-            shunts && Y !== nothing || continue
-            _ref_admittance!(ev, bus, tm, Y, n; symmetric=false)
-        end
+        shunts && ends !== nothing || continue
+        _stamp!(ev, from, ends[1]); _stamp!(ev, to, ends[2])
     end
 end
 
-function _reference_switches!(ev, net)
-    for (_, sw) in _ref_table(net, "switch")
-        sw isa AbstractDict || continue
-        get(sw, "open_switch", false) === true && continue
-        f = get(sw, "bus_from", nothing); t = get(sw, "bus_to", nothing)
-        tmf = get(sw, "terminal_map_from", nothing); tmt = get(sw, "terminal_map_to", nothing)
-        f isa AbstractString && t isa AbstractString && _ref_strings(tmf) && _ref_strings(tmt) || continue
-        for k in 1:min(length(tmf), length(tmt))
-            _ref_tie!(ev, _ref_node(f, tmf[k]), _ref_node(t, tmt[k]))
+# The number of conductors, at most `n`, and the patterns of the two shunts of a line
+# that is read from its record.
+function _line_record_patterns(tp::_Topology, record, n)
+    record isa Dict{String,Any} || return n, nothing
+    linecodes = _linecode_records(tp)
+    try
+        Z, nz = _line_z_complex(record, linecodes)
+        Z === nothing || (n = min(n, nz))
+        return n, map(_line_shunt_complex(record, linecodes)) do Y
+            Y === nothing ? _AdmittancePattern() : _admittance_pattern(Y, n; symmetric=false)
+        end
+    catch
+        return n, nothing                           # malformed data ties nothing to earth
+    end
+end
+
+function _reference_switches!(ev::_ReferenceTies)
+    switch = ev.tp.t.switch
+    for i in eachindex(switch.id)
+        switch.open_switch[i] === true && continue
+        _, from = _bus_and_nodes!(ev, :switch, switch, i, "_from")
+        _, to = _bus_and_nodes!(ev, :switch, switch, i, "_to")
+        (from === nothing || to === nothing) && continue
+        for k in 1:min(length(from), length(to))
+            _tie!(ev, from[k], to[k])
         end
     end
 end
@@ -231,15 +333,15 @@ end
 # for WYE, the phase pairs for DELTA, the two terminals for SINGLE_PHASE.
 # A WYE bank without a neutral in its map is a star grounded at earth: it earths
 # each phase it stamps.
-function _reference_capacitors!(ev, net)
-    nlabels = _cap_neutral_labels(net)
-    for (_, c) in _ref_table(net, "capacitor")
-        c isa Dict{String,Any} || continue
-        b = get(c, "bus", nothing); tm = get(c, "terminal_map", nothing)
-        b isa AbstractString && _ref_strings(tm) || continue
-        B = try _cap_bmatrix(c; neutral_labels=nlabels)[2] catch; nothing end
-        B === nothing && continue
-        _ref_admittance!(ev, b, tm, B, length(tm); symmetric=true)
+function _reference_capacitors!(ev::_ReferenceTies)
+    capacitor = ev.tp.t.capacitor
+    neutral_labels = _cap_neutral_labels(ev.records)
+    for (i, id) in enumerate(capacitor.id)
+        _, nodes = _bus_and_nodes!(ev, :capacitor, capacitor, i)
+        record = nodes === nothing ? nothing : ev.records["capacitor"][id]
+        record isa Dict{String,Any} || continue
+        B = try _cap_bmatrix(record; neutral_labels)[2] catch; continue end
+        _stamp!(ev, nodes, _admittance_pattern(B, length(nodes); symmetric=true))
     end
 end
 
@@ -256,41 +358,42 @@ end
 # conductor: all its terminals are then tied together.
 #
 # For multipliers, a coil with fixed power is recorded and any other ties nothing
-# (see `_reference_evidence`).
-function _reference_ibrs!(ev, net, engine_neutrals; for_multipliers::Bool=false)
-    profiles = _ref_table(net, "control_profile")
+# (see `_reference_ties`).
+function _reference_ibrs!(ev::_ReferenceTies; for_multipliers::Bool=false)
+    ibr = ev.tp.t.ibr
+    isempty(ibr.id) && return
+    profiles = _ref_table(ev.records, "control_profile")
     minimum_pf = try
-        first(_power_factor_config_check!(net, Finding[]))
+        first(_power_factor_config_check!(ev.records, Finding[]))
     catch
         Dict{String,Any}()
     end
-    for (id, c) in _ref_table(net, "ibr")
-        c isa AbstractDict || continue
-        b = get(c, "bus", nothing); tm = get(c, "terminal_map", nothing)
-        b isa AbstractString && _ref_strings(tm) && !isempty(tm) || continue
+    for (i, id) in enumerate(ibr.id)
+        bus, nodes = _bus_and_nodes!(ev, :ibr, ibr, i)
+        (nodes === nothing || isempty(nodes)) && continue
         rules = try
-            policy = minimum_pf isa AbstractDict ? get(minimum_pf, string(id), nothing) : nothing
-            engine_neutrals === nothing ? nothing :
-                _ibr_control_rules(c, profiles, engine_neutrals, policy)
+            policy = minimum_pf isa AbstractDict ? get(minimum_pf, id, nothing) : nothing
+            ev.neutral_labels === nothing ? nothing :
+                _ibr_control_rules(ev.records["ibr"][id], profiles, ev.neutral_labels, policy)
         catch
             nothing
         end
         if rules === nothing
-            for t in tm[2:end]; _ref_tie!(ev, b, tm[1], t); end
+            length(nodes) > 1 && _tie_all!(ev, nodes)
             continue
         end
+        node(label) = _node_number!(ev.x, ev.x.bus_names[bus], string(label))
         states = _ibr_coil_states(rules)
         for (k, (positive, reference)) in enumerate(rules.coils)
             states[k] === :zero && continue
+            from = node(positive)
+            to = reference === nothing ? Int32(0) : node(reference)
             if for_multipliers
-                states[k] === :fixed &&
-                    _ref_power_coil!(ev, :ibr, id, b, positive, reference)
-                continue
-            end
-            if reference === nothing
-                states[k] === :fixed && _ref_earth!(ev, b, positive)
-            else
-                _ref_tie!(ev, b, positive, reference)
+                states[k] === :fixed && _power_coil!(ev, :ibr, id, from, to)
+            elseif to != 0
+                _tie!(ev, from, to)
+            elseif states[k] === :fixed
+                _earth!(ev, from)
             end
         end
     end
@@ -307,40 +410,26 @@ end
 # nor references anything: a load coil whose demand is zero, a generator
 # coil whose bounds force both P and Q to zero.
 #
-# `power_law(c, k)` says whether coil `k` of record `c` is recorded instead (see
-# `_reference_evidence`).
-function _reference_coil_elements!(ev, net, kind, activity, pinning, engine_neutrals;
-                                   power_law=(c, k) -> false)
-    for (id, c) in _ref_table(net, kind)
-        c isa AbstractDict || continue
-        b = get(c, "bus", nothing); tm = get(c, "terminal_map", nothing)
-        b isa AbstractString && _ref_strings(tm) && !isempty(tm) || continue
-        active = activity(c); pins = pinning(c)
-        cfg = uppercase(string(get(c, "configuration", "WYE")))
-        connect!(k, x, y) =
-            power_law(c, k) ? _ref_power_coil!(ev, kind, id, b, x, y) :
-            y === nothing ? _ref_earth!(ev, b, x) : _ref_tie!(ev, b, x, y)
-        if cfg == "DELTA"
-            pairs = length(tm) == 2 ? [(tm[1], tm[2])] :
-                    length(tm) == 3 ? [(tm[k], tm[mod1(k + 1, 3)]) for k in 1:3] : Tuple{String,String}[]
-            for (k, (x, y)) in enumerate(pairs)
-                active(k) && connect!(k, x, y)
-            end
-        elseif cfg == "SINGLE_PHASE" && length(tm) == 2
-            active(1) && connect!(1, tm[1], tm[2])
-        else
-            npos = engine_neutrals === nothing ? _neutral_pos(tm) : _neutral_pos(tm, engine_neutrals)
-            phases = [k for k in eachindex(tm) if k != npos]
-            for (idx, k) in enumerate(phases)
-                if npos === nothing
-                    pins(idx) && connect!(idx, tm[k], nothing)
-                else
-                    active(idx) && connect!(idx, tm[k], tm[npos])
-                end
-            end
+# `f(k, from, to)` is called for each coil, with `to` 0 for earth.
+function _each_coil(f, ev::_ReferenceTies, configuration, nodes)
+    n = length(nodes)
+    if configuration == "DELTA"
+        n == 2 && f(1, nodes[1], nodes[2])
+        n == 3 && foreach(k -> f(k, nodes[k], nodes[mod1(k + 1, 3)]), 1:3)
+    elseif configuration == "SINGLE_PHASE" && n == 2
+        f(1, nodes[1], nodes[2])
+    else
+        npos = _neutral_position(ev, nodes)
+        for (idx, k) in enumerate(k for k in 1:n if k != npos)
+            f(idx, nodes[k], npos === nothing ? Int32(0) : nodes[npos])
         end
     end
 end
+_neutral_position(ev::_ReferenceTies, nodes) = findfirst(nodes) do n
+    label = last(_node_name(ev.x, n))
+    ev.neutral_labels === nothing ? _is_convention_neutral(label) : label in ev.neutral_labels
+end
+_coil_configuration(record) = uppercase(string(get(record, "configuration", "WYE")))
 
 # Whether coil `k` of a load follows a law other than a constant impedance.
 function _load_coil_power_law(load, k)
@@ -354,56 +443,86 @@ function _load_coil_power_law(load, k)
     return !all(law -> iszero(law.cc) && iszero(law.cs) && law.nl === nothing, laws)
 end
 
-_reference_loads!(ev, net, engine_neutrals; for_multipliers::Bool=false) =
-    _reference_coil_elements!(ev, net, "load", _load_coil_active, _load_coil_active,
-        engine_neutrals;
-        power_law=(c, k) -> for_multipliers && _load_coil_power_law(c, k))
-_reference_generators!(ev, net, engine_neutrals; for_multipliers::Bool=false) =
-    _reference_coil_elements!(ev, net, "generator",
-        for_multipliers ? _generator_coil_pins : _generator_coil_active,
-        _generator_coil_pins, engine_neutrals; power_law=(c, k) -> for_multipliers)
+function _reference_loads!(ev::_ReferenceTies; for_multipliers::Bool=false)
+    (; t) = ev.tp
+    load = t.load
+    for (i, id) in enumerate(load.id)
+        _, nodes = _bus_and_nodes!(ev, :load, load, i)
+        nodes === nothing && continue
+        faulty = _faulty_record(ev.tp, :load, id, i)
+        configuration, p, q = faulty === nothing ?
+            (uppercase(something(load.configuration[i], "WYE")), load.p_nom[i], load.q_nom[i]) :
+            (_coil_configuration(faulty), get(faulty, "p_nom", nothing), get(faulty, "q_nom", nothing))
+        active = _load_coil_active(p, q)
+        record = !for_multipliers ? nothing :
+            ev.tp.case === nothing ? _write_row(t, :load, load, i) : ev.tp.case["load"][id]
+        _each_coil(ev, configuration, nodes) do k, from, to
+            active(k) || return
+            for_multipliers && _load_coil_power_law(record, k) ? _power_coil!(ev, :load, id, from, to) :
+                to == 0 ? _earth!(ev, from) : _tie!(ev, from, to)
+        end
+    end
+end
+function _reference_generators!(ev::_ReferenceTies; for_multipliers::Bool=false)
+    generator = ev.tp.t.generator
+    for (i, id) in enumerate(generator.id)
+        _, nodes = _bus_and_nodes!(ev, :generator, generator, i)
+        nodes === nothing && continue
+        record = ev.records["generator"][id]
+        pins = _generator_coil_pins(record)
+        active = for_multipliers ? pins : _generator_coil_active(record)
+        _each_coil(ev, _coil_configuration(record), nodes) do k, from, to
+            (to == 0 ? pins(k) : active(k)) || return
+            for_multipliers ? _power_coil!(ev, :generator, id, from, to) :
+                to == 0 ? _earth!(ev, from) : _tie!(ev, from, to)
+        end
+    end
+end
 
 # Only what the admittance matrix couples is tied: a nonzero entry
 # between two terminals, and a nonzero row sum to earth. Listing a
 # terminal in the map does not connect it to anything.
-function _reference_shunts!(ev, net)
-    for (_, sh) in _ref_table(net, "shunt")
-        sh isa AbstractDict || continue
-        b = get(sh, "bus", nothing); tm = get(sh, "terminal_map", nothing)
-        b isa AbstractString && _ref_strings(tm) || continue
-        Y = try
-            G = _pattern_keys_to_matrix(sh, "G_"); B = _pattern_keys_to_matrix(sh, "B_")
-            n = length(tm)
-            complex.(G === nothing ? zeros(n, n) : _zero_padded_block(G, n),
-                     B === nothing ? zeros(n, n) : _zero_padded_block(B, n))
+function _reference_shunts!(ev::_ReferenceTies)
+    shunt = ev.tp.t.shunt
+    for (i, id) in enumerate(shunt.id)
+        _, nodes = _bus_and_nodes!(ev, :shunt, shunt, i)
+        nodes === nothing && continue
+        n = length(nodes)
+        record = _faulty_record(ev.tp, :shunt, id, i)
+        G, B = record === nothing ? (shunt.G[i], shunt.B[i]) : try
+            map(("G_", "B_")) do prefix
+                M = _pattern_keys_to_matrix(record, prefix)
+                M === nothing ? zeros(0, 0) : M
+            end
         catch
-            nothing
+            continue
         end
-        Y === nothing && continue
-        _ref_admittance!(ev, b, tm, Y, length(tm); symmetric=true)
+        _stamp!(ev, nodes, _admittance_pattern(_complex_block(G, B, n), n; symmetric=true))
     end
 end
 
 # The terminals of one winding side are tied; the galvanically continuous
 # subtypes also tie their two sides. A neutral impedance earths its terminal,
 # unless `neutral_impedances=false`.
-function _reference_transformers!(ev, net; neutral_impedances::Bool=true)
-    for record in _connection_records(net)
+function _reference_transformers!(ev::_ReferenceTies; neutral_impedances::Bool=true)
+    for record in _connection_records(ev.records)
         record.kind == "transformer" || continue
         ends = _connection_endpoints(record)
-        for e in ends
-            _ref_tie_all!(ev, e.bus, e.map)
+        nodes = [_endpoint_nodes!(ev, e) for e in ends]
+        for side in nodes
+            isempty(side) || _tie_all!(ev, side)
         end
-        if record.subtype in GALVANIC_CONTINUOUS_SUBTYPES && length(ends) == 2 &&
-                all(e -> e.bus isa AbstractString && _ref_strings(e.map) && !isempty(e.map), ends)
-            _ref_tie!(ev, _ref_node(ends[1].bus, ends[1].map[1]), _ref_node(ends[2].bus, ends[2].map[1]))
-        end
+        record.subtype in GALVANIC_CONTINUOUS_SUBTYPES && length(ends) == 2 && !any(isempty, nodes) &&
+            _tie!(ev, nodes[1][1], nodes[2][1])
     end
     neutral_impedances || return
-    for ((b, t), _) in _transformer_neutral_earthing(net)
-        _ref_earth!(ev, b, t)
+    for (bus, terminal) in keys(_transformer_neutral_earthing(ev.records))
+        _earth!(ev, _node_number!(ev.x, bus, terminal))
     end
 end
+_endpoint_nodes!(ev::_ReferenceTies, endpoint) =
+    endpoint.bus isa AbstractString && _ref_strings(endpoint.map) ?
+        _named_map!(ev.x, endpoint.bus, endpoint.map) : Int32[]
 
 # Whether the coils of one winding are built between a phase and earth: a star
 # winding with no neutral in its map, read as `_xfmr_winding_pairs` and
@@ -425,26 +544,22 @@ end
 # A coil between a phase and earth has the voltage of the opposite coil, up to
 # the leakage drop. An opposite coil between two terminals fixes it. If every
 # winding of the unit returns to earth, their zones share one voltage to earth.
-function _reference_earth_return_windings!(ev, net, engine_neutrals)
-    engine_neutrals === nothing && return
-    for record in _connection_records(net)
+function _reference_earth_return_windings!(ev::_ReferenceTies)
+    ev.neutral_labels === nothing && return
+    for record in _connection_records(ev.records)
         record.kind == "transformer" || continue
         ends = _connection_endpoints(record)
         all(e -> e.bus isa AbstractString && _ref_strings(e.map) && !isempty(e.map), ends) || continue
-        returns = [_winding_returns_to_earth(record, e, engine_neutrals) for e in ends]
+        returns = [_winding_returns_to_earth(record, e, ev.neutral_labels) for e in ends]
         any(returns) || continue
-        nodes = [_ref_node(e.bus, first(e.map)) for (e, r) in zip(ends, returns) if r]
-        if all(returns)
-            foreach(n -> _ref_tie!(ev, nodes[1], n), nodes)
-        else
-            foreach(n -> _ref_earth!(ev, n...), nodes)
-        end
+        nodes = [first(_endpoint_nodes!(ev, e)) for (e, r) in zip(ends, returns) if r]
+        all(returns) ? _tie_all!(ev, nodes) : foreach(n -> _earth!(ev, n), nodes)
     end
 end
 
 # ── The one source of voltage-reference evidence ─────────────────────────────
 
-# Every tie and every earth the elements of `net` stamp.
+# Every tie and every earth the elements stamp.
 #
 # `for_multipliers` answers a stricter question, which marginal prices ask: is
 # the voltage to earth, and with it the KCL dual, fixed by equations rather than
@@ -454,26 +569,28 @@ end
 # depends on the other coils and on the solution: it is recorded in `power_coils`
 # for the caller to judge. The star windings that the solver builds against
 # earth are read only there.
-function _reference_evidence(net; for_multipliers::Bool=false)
-    ev = _ReferenceEvidence()
-    engine_neutrals = try _neutral_labels(net) catch; nothing end
-    _reference_buses!(ev, net)
-    _reference_voltage_sources!(ev, net)
-    _reference_lines!(ev, net)
-    _reference_switches!(ev, net)
-    _reference_capacitors!(ev, net)
-    _reference_ibrs!(ev, net, engine_neutrals; for_multipliers)
-    _reference_loads!(ev, net, engine_neutrals; for_multipliers)
-    _reference_generators!(ev, net, engine_neutrals; for_multipliers)
-    _reference_shunts!(ev, net)
-    _reference_transformers!(ev, net)
-    for_multipliers && _reference_earth_return_windings!(ev, net, engine_neutrals)
-    ev
+function _reference_ties(tp::_Topology; for_multipliers::Bool=false)
+    ev = _ReferenceTies(tp)
+    _reference_buses!(ev)
+    _reference_voltage_sources!(ev)
+    _reference_lines!(ev)
+    _reference_switches!(ev)
+    _reference_capacitors!(ev)
+    _reference_ibrs!(ev; for_multipliers)
+    _reference_loads!(ev; for_multipliers)
+    _reference_generators!(ev; for_multipliers)
+    _reference_shunts!(ev)
+    _reference_transformers!(ev)
+    for_multipliers && _reference_earth_return_windings!(ev)
+    return ev
 end
 
-# `_reference_evidence(net)`, collected once per analysis run. Read-only for callers.
-_shared_reference_evidence(net) =
-    _memoized(() -> _reference_evidence(net), :reference_evidence, net)
+# `_reference_ties(tp)`, collected once per analysis run. Read-only for callers.
+_shared_reference_ties(tp::_Topology)::_ReferenceTies = tp.case === nothing ? _reference_ties(tp) :
+    _memoized(() -> _reference_ties(tp), :reference_ties, tp.case)
+
+_reference_evidence(net; for_multipliers::Bool=false) =
+    _ReferenceEvidence(_reference_ties(_topology(net); for_multipliers))
 
 # The ties and earths through series elements only: earthed terminals, sources,
 # lines, switches and windings, whatever their impedance. Shunts, capacitors, neutral
@@ -482,15 +599,22 @@ _shared_reference_evidence(net) =
 # an element, which can be too weak for its voltage to earth and its KCL dual to be
 # computed accurately. The caller judges that.
 function _rigid_reference_evidence(net)
-    ev = _ReferenceEvidence()
-    engine_neutrals = try _neutral_labels(net) catch; nothing end
-    _reference_buses!(ev, net)
-    _reference_voltage_sources!(ev, net)
-    _reference_lines!(ev, net; shunts=false)
-    _reference_switches!(ev, net)
-    _reference_transformers!(ev, net; neutral_impedances=false)
-    _reference_earth_return_windings!(ev, net, engine_neutrals)
-    ev
+    ev = _ReferenceTies(_topology(net))
+    _reference_buses!(ev)
+    _reference_voltage_sources!(ev)
+    _reference_lines!(ev; shunts=false)
+    _reference_switches!(ev)
+    _reference_transformers!(ev; neutral_impedances=false)
+    _reference_earth_return_windings!(ev)
+    return _ReferenceEvidence(ev)
+end
+
+# The nodes whose voltage is given: earthed terminals and the terminals of sources.
+function _held_nodes(net)::Set{_RefNode}
+    ev = _ReferenceTies(_topology(net))
+    _reference_buses!(ev)
+    _reference_voltage_sources!(ev)
+    return _ReferenceEvidence(ev).earthed
 end
 
 # The conductor groups of `ev` that no earth evidence touches, sorted.
@@ -498,6 +622,17 @@ function _unreferenced_groups(ev::_ReferenceEvidence)
     referenced = Set(_ds_find!(ev.conductors, n) for n in ev.earthed)
     groups = [g for (root, g) in _ds_groups(ev.conductors) if !(root in referenced)]
     return sort!([sort!(g) for g in groups])
+end
+
+function _unreferenced_groups(ev::_ReferenceTies)
+    group, n_groups = _number_groups(ev.parent)
+    referenced = falses(n_groups)
+    referenced[group[ev.earthed]] .= true
+    members = [Int32[] for _ in 1:n_groups]
+    for (n, g) in enumerate(group)
+        referenced[g] || !ev.touched[n] || push!(members[g], n)
+    end
+    return sort!([sort!(_RefNode[_node_name(ev.x, n) for n in g]) for g in members if !isempty(g)])
 end
 
 # The biconnected blocks of the graph on vertices `1:n` with the edges `pairs`,
@@ -512,9 +647,9 @@ end
 # Returns the unreferenced conductor `groups` and `earthed_buses`, the buses
 # that carry at least one terminal tied to earth.
 function _conductor_reference(net)
-    ev = _shared_reference_evidence(net)
+    ev = _shared_reference_ties(_topology(net))
     (groups=_unreferenced_groups(ev),
-     earthed_buses=Set{String}(n[1] for n in ev.earthed))
+     earthed_buses=Set{String}(first(_node_name(ev.x, n)) for n in findall(ev.earthed)))
 end
 
 # Whether the Π-shunt block a line contributes to the nodal admittance has a

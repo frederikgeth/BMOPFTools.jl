@@ -55,24 +55,23 @@ function provenance_analysis(net::Dict{String,Any},
     result["line_models"]         = _classify_line_models(net, findings)
     result["geometry_crosscheck"] = _crosscheck_geometry_linecodes(net, findings)
     result["wires_by_level"]      = _wires_by_level(net, findings, vl)
+    earthing = _earthing(net)
     earthing_cfg = _section("earthing", _earthing_cfg())
-    result["grounding"]           = _grounding_analysis(net, findings;
+    result["grounding"]           = _grounding_analysis(earthing, findings;
         near_solid_ratio=Float64(get(earthing_cfg, "near_solid_conductor_ratio",
                                      _earthing_cfg()["near_solid_conductor_ratio"])))
-    _check_ungrounded_wye_neutrals(net, findings)
+    _check_ungrounded_wye_neutrals(earthing, findings)
     result["opendss_defaults"]    = _check_opendss_defaults(net, findings,
                                         result["linecodes"];
                                         cfg=_section("dss_defaults", _dss_defaults_cfg()))
     result["impedance_transform"] = _classify_impedance_transformation(
                                         net, findings, result["linecodes"]; voltage_levels=vl)
     neutral_systems = Dict{String,Any}[]
-    result["earthing_zones"]      = _earthing_zones(net, vl; neutral_systems)
+    result["earthing_zones"]      = _earthing_zones(earthing, vl; neutral_systems)
     result["neutral_systems"]     = neutral_systems
-    result["earth_points"]        = _earth_points(net, vl)
-    _check_earth_magnitudes!(findings, net, result["earth_points"];
-                             cfg=_section("earthing", _earthing_cfg()))
-    _check_earth_profile!(findings, result["earth_points"];
-                          cfg=_section("earthing", _earthing_cfg()))
+    result["earth_points"]        = _earth_points(earthing, vl)
+    _check_earth_magnitudes!(findings, earthing, result["earth_points"]; cfg=earthing_cfg)
+    _check_earth_profile!(findings, result["earth_points"]; cfg=earthing_cfg)
     _check_regulator_patterns(net, findings, vl)
     _check_bus_shunts(net, findings)
     result["capacitor_like_shunts"]       = _check_capacitor_like_shunts(net, findings)
@@ -191,6 +190,7 @@ end
 
 include("provenance/interpretation.jl")
 include("provenance/linecodes.jl")
+include("provenance/earthing.jl")
 include("provenance/wires_grounding.jl")
 include("provenance/earth_points.jl")
 include("provenance/data_quality.jl")

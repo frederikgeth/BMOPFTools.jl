@@ -55,36 +55,66 @@ function _shunt_kind(sh, roles, bus=nothing)::Symbol
     sh isa AbstractDict || return :equipment
     tm = _terminal_list(get(sh, "terminal_map", nothing))
     isempty(tm) && return :equipment
-    acts_on = tm
-    if length(tm) == 1                    # the common record; no matrix to build
+    G, B = if length(tm) == 1             # the common record; no matrix to build
         g = get(sh, "G_1_1", 0.0); b = get(sh, "B_1_1", 0.0)
-        g isa Real && b isa Real && isfinite(g) && isfinite(b) || return :equipment
-        abs(b) <= abs(g) || return :equipment
+        g isa Real && b isa Real || return :equipment
+        (g, b)
     else
-        G, B = try
+        try
             (_pattern_keys_to_matrix(sh, "G_"), _pattern_keys_to_matrix(sh, "B_"))
         catch err
             err isa InterruptException && rethrow()
             return :equipment
         end
-        touched = falses(length(tm)); total = [0.0, 0.0]
-        for (k, M) in enumerate((G, B))
-            M === nothing && continue
-            size(M, 1) == size(M, 2) <= length(tm) && all(isfinite, M) || return :equipment
-            total[k] = sum(abs, M)
-            for i in axes(M, 1), j in axes(M, 2)
-                iszero(M[i, j]) || (touched[i] = touched[j] = true)
-            end
-        end
-        total[2] <= total[1] || return :equipment
-        any(touched) && (acts_on = tm[touched])
     end
+    known_phase(x) = !(roles isa TerminalRoles) ? false :
+        roles.inferred ? bus isa Dict && _neutral_terminal(bus) !== nothing : x in roles.phase
+    _shunt_kind(tm, G, B, roles isa TerminalRoles, x -> _is_bus_return(x, roles, bus), known_phase)
+end
+
+# Shunt `i` of the tables.
+function _shunt_kind(tp::_Topology, i::Integer)::Symbol
+    (; t, roles) = tp
+    nodes, bus = t.shunt.terminal_map[i], t.shunt.bus[i]
+    # A matrix with an entry that is not a number is absent from its column.
+    fields = get(t.extras, (:shunt, Int32(i)), nothing)
+    if fields !== nothing && any(k -> _is_matrix_key(k, ("G_", "B_")), keys(fields))
+        tp.case === nothing && return :equipment
+        return _shunt_kind(tp.case["shunt"][t.shunt.id[i]], roles, bus == 0 ? nothing : tp.case["bus"][t.bus.id[bus]])
+    end
+    # Of a shunt with one terminal only the first entry counts, as in its record.
+    matrix(M) = isempty(M) ? nothing : length(nodes) == 1 ? view(M, 1:1, 1:1) : M
+    G, B = matrix(t.shunt.G[i]), matrix(t.shunt.B[i])
+    given = _given(t, :shunt, i, "terminal_map")
+    given === nothing || return _shunt_kind(_terminal_list(given), G, B, roles isa TerminalRoles,
+        x -> _return_only_label(x, roles) || (roles.inferred && bus != 0 && x == _bus_neutral(t, bus)),
+        x -> roles isa TerminalRoles && (roles.inferred ? bus != 0 && _bus_neutral(t, bus) !== nothing : x in roles.phase))
+    _shunt_kind(nodes, G, B, roles isa TerminalRoles,
+        n -> tp.returns[n] || (roles.inferred && t.node.role[n] == NEUTRAL),
+        n -> roles.inferred ? _bus_neutral(t, bus) !== nothing : t.node.terminal[n] in roles.phase)
+end
+
+# The rule itself. `terminals` may be labels or nodes; `is_return` and `known_phase`
+# say of one of them whether it is a neutral or earth, and whether the case calls it a
+# phase. An absent matrix is `nothing`.
+function _shunt_kind(terminals::AbstractVector, G, B, has_roles::Bool, is_return, known_phase)::Symbol
+    isempty(terminals) && return :equipment
+    touched = falses(length(terminals)); total = [0.0, 0.0]
+    for (k, M) in enumerate((G, B))
+        M === nothing && continue
+        size(M, 1) == size(M, 2) <= length(terminals) && all(isfinite, M) || return :equipment
+        total[k] = sum(abs, M)
+        for i in axes(M, 1), j in axes(M, 2)
+            iszero(M[i, j]) || (touched[i] = touched[j] = true)
+        end
+    end
+    total[2] <= total[1] || return :equipment
+    acts_on = any(touched) ? terminals[touched] : terminals
     alone = length(acts_on) == 1
-    roles isa TerminalRoles || return alone ? :undetermined : :equipment
-    all(t -> _is_bus_return(t, roles, bus), acts_on) && return :neutral_earth
+    has_roles || return alone ? :undetermined : :equipment
+    all(is_return, acts_on) && return :neutral_earth
     # One terminal without a neutral role: a phase where the case says so.
-    known_phase = roles.inferred ? bus isa Dict && _neutral_terminal(bus) !== nothing : any(in(roles.phase), acts_on)
-    alone && !known_phase ? :undetermined : :equipment
+    alone && !known_phase(only(acts_on)) ? :undetermined : :equipment
 end
 
 # Whether terminal `t` of the bus record `bus` is a neutral or an earth: by its
@@ -111,49 +141,47 @@ a branch lands on: a neutral earth (`_shunt_kind`) or a perfectly grounded termi
 `rods` is the set of them, and `earthed` counts them per bus that they earth.
 """
 function _earth_rods(net, roles)
-    earthed = Dict{String,Int}(); rods = Set{String}()
-    records(kind) = (t = get(net, kind, nothing); t isa AbstractDict ? values(t) : ())
-    buses = get(net, "bus", Dict())
-    neutral_ends = Set{Tuple{String,String}}(); phase_branch = Set{String}()
-    joined = Dict{String,Set{String}}()       # distinct neighbors by neutral-only branches
-    landed = Dict{String,Set{String}}()       # terminals on which those branches end
-    for kind in ("line", "switch"), (id, br) in something(get(net, kind, nothing), ())
-        br isa AbstractDict || continue
-        kind == "switch" && _ybus_switch_is_open(id, br) && continue
-        a = get(br, "bus_from", nothing); b = get(br, "bus_to", nothing)
-        a isa AbstractString && b isa AbstractString && a != b || continue
-        if _bus_neutral_only_branch(br, roles, buses)
+    tp = _topology(net)
+    earthed, rods = _earth_rods(tp)
+    names = tp.t.bus.id
+    (earthed=Dict{String,Int}(names[b] => n for (b, n) in earthed), rods=Set{String}(names[b] for b in rods))
+end
+
+# The same with the rows of the buses.
+function _earth_rods(tp::_Topology)
+    t = tp.t
+    earthed = Dict{Int32,Int}(); rods = Set{Int32}()
+    neutral_ends = Set{Tuple{Int32,Int32}}(); phase_branch = Set{Int32}()
+    joined = Dict{Int32,Set{Int32}}()       # distinct neighbors by neutral-only branches
+    landed = Dict{Int32,Set{Int32}}()       # nodes on which those branches end
+    for (kind, table) in ((:line, t.line), (:switch, t.switch)), i in eachindex(table.id)
+        kind === :switch && t.switch.open_switch[i] === true && continue
+        a, b = table.bus_from[i], table.bus_to[i]
+        a == b && continue
+        if a != 0 && b != 0 && _neutral_only_row(tp, kind, table, i; of_bus=true)
             push!(neutral_ends, minmax(a, b))
-            for (x, y, map_key) in ((a, b, "terminal_map_from"), (b, a, "terminal_map_to"))
-                push!(get!(() -> Set{String}(), joined, x), y)
-                union!(get!(() -> Set{String}(), landed, x), string.(br[map_key]))
+            for (x, y, nodes) in ((a, b, table.terminal_map_from[i]), (b, a, table.terminal_map_to[i]))
+                push!(get!(() -> Set{Int32}(), joined, x), y)
+                union!(get!(() -> Set{Int32}(), landed, x), nodes)
             end
         else
             push!(phase_branch, a, b)
         end
     end
     isempty(neutral_ends) && return (; earthed, rods)
-    occupied = Set{String}(); grounded = Dict{String,Set{String}}()       # earthed terminals per bus
-    for kind in ("load", "generator", "ibr", "voltage_source", "capacitor", "shunt"), d in records(kind)
-        b = d isa AbstractDict ? get(d, "bus", nothing) : nothing
-        b isa AbstractString || continue
-        if kind == "shunt" && _shunt_kind(d, roles, get(buses, b, nothing)) === :neutral_earth
-            union!(get!(() -> Set{String}(), grounded, b), string.(d["terminal_map"]))
-        else
-            push!(occupied, b)
-        end
-    end
-    for subtype in TRANSFORMER_SUBTYPES, t in values(get(get(net, "transformer", Dict()), subtype, Dict()))
-        t isa AbstractDict && foreach(((_, b),) -> push!(occupied, b), _transformer_sides(subtype, t))
+    occupied = falses(length(t.bus.id)); grounded = copy(t.node.grounded)
+    occupy!(b) = (b == 0 || (occupied[b] = true); nothing)
+    for table in (t.load, t.generator, t.ibr, t.voltage_source, t.capacitor); foreach(occupy!, table.bus); end
+    foreach(b -> foreach(occupy!, b), (t.transformer.bus_from, t.transformer.bus_to, t.winding.bus))
+    for (i, b) in enumerate(t.shunt.bus)
+        b == 0 && continue
+        _shunt_kind(tp, i) === :neutral_earth || (occupy!(b); continue)
+        for n in t.shunt.terminal_map[i]; n == 0 || (grounded[n] = true); end
     end
     function is_rod(b)
-        length(joined[b]) == 1 && !(b in phase_branch) && !(b in occupied) || return false
-        r = get(buses, b, nothing)
-        r isa AbstractDict || return false
-        terminals = _terminal_list(get(r, "terminal_names", nothing))
-        all(t -> _is_bus_return(t, roles, r), terminals) || return false
-        solid = _terminal_list(get(r, "perfectly_grounded_terminals", nothing))
-        any(t -> t in terminals && (t in solid || t in get(grounded, b, ())), landed[b])
+        length(joined[b]) == 1 && !(b in phase_branch) && !occupied[b] || return false
+        all(n -> tp.returns[n] || (tp.roles.inferred && t.node.role[n] == NEUTRAL), bus_nodes(t, b)) &&
+            any(n -> n != 0 && grounded[n], landed[b])
     end
     for (a, b) in neutral_ends, (near, far) in ((a, b), (b, a))
         is_rod(far) && !is_rod(near) || continue

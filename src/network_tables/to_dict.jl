@@ -44,6 +44,28 @@ function _write_records(t::NetworkTables, kind::Symbol, table::ElementTable)
     return records
 end
 
+# Row `i` as `_write_records` gives it, without the others.
+function _write_row(t::NetworkTables, kind::Symbol, table::T, i::Integer) where {T<:ElementTable}
+    row = T((_one_row(getfield(table, f), i) for f in fieldnames(T))...)
+    record = _write_table!([Dict{String,Any}()], row, t)[1]
+    fields = get(t.extras, (kind, Int32(i)), nothing)
+    return fields === nothing ? record : _merge_fields!(record, fields)
+end
+
+# A line with its inline matrices.
+function _write_line(t::NetworkTables, i::Integer)
+    record = _write_row(t, :line, t.line, i)
+    inline = t.line.inline[i]
+    return inline == 0 ? record : merge!(record, _write_row(t, :impedance, t.impedance, inline))
+end
+
+_one_row(column::Vector, i) = [column[i]]
+_one_row(column::Ragged{T}, i) where {T} = Ragged{T}(Int32[1, length(column[i]) + 1], collect(column[i]))
+_one_row(column::Rows{K}, i) where {K} = Rows{K}([column[i]])
+_one_row(column::NodeLists{K}, i) where {K} = NodeLists{K}(_one_row(column.lists, i))
+_one_row(column::Coded{T}, i) where {T} = Coded{T}([column.code[i]], column.pool)
+_one_row(column::Matrices, i) = Matrices(_one_row(column.entries, i))
+
 # Columns that are not a field of the record with the same meaning.
 const _DERIVED_COLUMNS = (:id, :node_ptr, :winding_ptr, :x_sc, :inline, :subtype, :declared)
 
