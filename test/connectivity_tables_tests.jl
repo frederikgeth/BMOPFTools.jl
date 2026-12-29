@@ -63,6 +63,32 @@ end
         @test compared > 50
     end
 
+    @testset "a high-leg bank on an undeclared bus" begin
+        net = fixture("profiler_systems", "na_high_leg_open_delta.json")
+        # A second service like the first, on a bus that the case does not declare.
+        for units in values(net["transformer"]), (id, unit) in collect(units)
+            units[id * "_2"] = merge(deepcopy(unit), Dict{String,Any}("bus_to" => "undeclared"))
+        end
+        result, findings = _ct_run(net)
+        @test result["n_split_phase_zones"] == 1
+        zone = only(f for f in findings if f[1] == "I.PROV.SPLIT_PHASE_ZONE")
+        @test zone[5]["high_leg"] == ["c"] && zone[5]["center_tap"] == "lighting"
+    end
+
+    @testset "a one-terminal shunt with further matrix entries" begin
+        # Only `G_1_1` can act on the one terminal, so bus 3 has a neutral earth and
+        # nothing else, whatever the other entries hold.
+        for extra in (0.1, "x")
+            net = _ct_net()
+            net["load"]["d"]["bus"] = "2"
+            net["shunt"] = Dict{String,Any}("g" => Dict{String,Any}("bus" => "3",
+                "terminal_map" => Any["n"], "G_1_1" => 0.1, "B_1_1" => 0.0, "G_2_2" => extra))
+            result, findings = _ct_run(net)
+            @test result["dangling_earthed_buses"] == ["3"]
+            @test "W.CONN.DANGLING_EARTHED" in first.(findings)
+        end
+    end
+
     @testset "the result does not depend on the order of the dictionaries" begin
         rng = MersenneTwister(3)
         for net in (synthetic_feeder(30), fixture("transformer_interoperability", "wye_delta.json"), _ct_net())

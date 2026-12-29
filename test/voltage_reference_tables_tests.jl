@@ -57,6 +57,17 @@ _vt_with(net, kind, record) = (net = deepcopy(net); net[kind] = Dict{String,Any}
         @test compared > 50 && with_coils > 20
     end
 
+    @testset "a configuration in lower case" begin
+        # A delta load earths nothing, however its configuration is spelled.
+        net = parse_bmopf(joinpath(@__DIR__, "data", "profiler_systems", "it_delta_island_unreferenced.json"))
+        expected = _vt_all(net)
+        foreach(load -> load["configuration"] = "delta", values(net["load"]))
+        @test isequal(_vt_all(net), expected)
+        findings = Finding[]
+        _VT.integrity_check(net, findings)
+        @test count(f -> f.code == "E.INT.NO_VOLTAGE_REFERENCE", findings) == 1
+    end
+
     @testset "the evidence does not depend on the order of the dictionaries" begin
         reordered(rng, x) = x
         reordered(rng, x::Dict) = (out = Dict{String,Any}(); sizehint!(out, 4length(x) + 40);

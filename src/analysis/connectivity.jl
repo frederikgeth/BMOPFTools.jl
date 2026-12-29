@@ -328,11 +328,17 @@ function _connectivity(tp::_Topology, findings::Vector{Finding}, levels)::Dict{S
 
     # High-leg banks, resolved once for the network and indexed by secondary bus.
     high_leg_by_bus = Dict{Int32,Vector{Any}}()
-    any(z -> z.topology == :split_phase, zone_class) &&
+    center_tap_row = Dict{String,Int}()
+    if any(z -> z.topology == :split_phase, zone_class)
+        bus_row = _row_numbers(t.bus.id)
         for bank in _high_leg_banks(@something tp.case _bank_records(t))
-            b = Int32(findfirst(==(bank.bus_to), t.bus.id))
-            push!(get!(high_leg_by_bus, b, Any[]), bank)
+            b = get(bus_row, bank.bus_to, Int32(0))
+            b == 0 || push!(get!(high_leg_by_bus, b, Any[]), bank)      # 0: not a declared bus
         end
+        for (i, id) in enumerate(t.transformer.id)
+            t.transformer.subtype[i] == "center_tap" && (center_tap_row[id] = i)
+        end
+    end
     for z in zone_class
         if z.topology == :split_phase
             ct = something(findfirst(f -> f[1] == "center_tap", z.feed), nothing)
@@ -340,7 +346,7 @@ function _connectivity(tp::_Topology, findings::Vector{Finding}, levels)::Dict{S
             # The anti-phase legs are the center-tapped winding's two outer
             # terminals. Any further phase conductor in the zone comes from a
             # banked power unit: the high leg of a four-wire delta.
-            tm_to = ct === nothing ? nothing : _secondary_labels(t, _transformer_row(t, z.feed[ct]))
+            tm_to = ct === nothing ? nothing : _secondary_labels(t, center_tap_row[ct_id])
             legs = tm_to !== nothing && length(tm_to) == 3 ?
                 sort!([tm_to[1], tm_to[3]]) : sort(collect(z.phases))
             # The high leg comes from the identified bank: the conductors a
@@ -398,9 +404,6 @@ function _connectivity(tp::_Topology, findings::Vector{Finding}, levels)::Dict{S
     result
 end
 
-# The row of a transformer in the table, which is sorted by subtype and id.
-_transformer_row(t::NetworkTables, unit) =
-    findfirst(i -> (t.transformer.subtype[i], t.transformer.id[i]) == unit, eachindex(t.transformer.id))
 _secondary_labels(t::NetworkTables, i) =
     _map_labels(t, :transformer, i, "terminal_map_to", t.transformer.terminal_map_to[i])
 

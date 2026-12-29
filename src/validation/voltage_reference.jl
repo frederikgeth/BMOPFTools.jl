@@ -451,7 +451,7 @@ function _reference_loads!(ev::_ReferenceTies; for_multipliers::Bool=false)
         nodes === nothing && continue
         faulty = _faulty_record(ev.tp, :load, id, i)
         configuration, p, q = faulty === nothing ?
-            (something(load.configuration[i], "WYE"), load.p_nom[i], load.q_nom[i]) :
+            (uppercase(something(load.configuration[i], "WYE")), load.p_nom[i], load.q_nom[i]) :
             (_coil_configuration(faulty), get(faulty, "p_nom", nothing), get(faulty, "q_nom", nothing))
         active = _load_coil_active(p, q)
         record = !for_multipliers ? nothing :

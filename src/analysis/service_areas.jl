@@ -78,8 +78,12 @@ function _shunt_kind(tp::_Topology, i::Integer)::Symbol
     nodes, bus = t.shunt.terminal_map[i], t.shunt.bus[i]
     # A matrix with an entry that is not a number is absent from its column.
     fields = get(t.extras, (:shunt, Int32(i)), nothing)
-    fields === nothing || !any(k -> _is_matrix_key(k, ("G_", "B_")), keys(fields)) || return :equipment
-    matrix(M) = isempty(M) ? nothing : M
+    if fields !== nothing && any(k -> _is_matrix_key(k, ("G_", "B_")), keys(fields))
+        tp.case === nothing && return :equipment
+        return _shunt_kind(tp.case["shunt"][t.shunt.id[i]], roles, bus == 0 ? nothing : tp.case["bus"][t.bus.id[bus]])
+    end
+    # Of a shunt with one terminal only the first entry counts, as in its record.
+    matrix(M) = isempty(M) ? nothing : length(nodes) == 1 ? view(M, 1:1, 1:1) : M
     G, B = matrix(t.shunt.G[i]), matrix(t.shunt.B[i])
     given = _given(t, :shunt, i, "terminal_map")
     given === nothing || return _shunt_kind(_terminal_list(given), G, B, roles isa TerminalRoles,
