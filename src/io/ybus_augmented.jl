@@ -145,7 +145,8 @@ function ybus_augmented(net::Dict{String,Any}; cutoffs::YbusCutoffs=YbusCutoffs(
     cutoffs = _ybus_cutoffs(cutoffs, config, :ybus_augmented)
     zmin = cutoffs.xfmr_z_ohm
 
-    idx = _ybus_nodes(net; cutoffs, alias_switches=(switches === :alias))
+    system = _PassiveSystem(net; cutoffs, alias_switches=(switches === :alias))
+    idx = _named_rows(system.tables, system.rows)
 
     # Promote small leakage using the same reference and threshold as primitives.
     promoted = Tuple{String,String,Dict{String,Any}}[]   # (subtype, id, xfmr)
@@ -167,7 +168,7 @@ function ybus_augmented(net::Dict{String,Any}; cutoffs::YbusCutoffs=YbusCutoffs(
 
     # Passive block (promoted units retain their finite shunts, not series stamps).
     I = Int[]; J = Int[]; V = ComplexF64[]
-    _stamp_passive!(I, J, V, net, idx, cutoffs; skip_transformers=skip)
+    _stamp_passive!(I, J, V, system; skip_transformers=skip)
     n = length(idx.nodes)
     Ypass = sparse(I, J, V, n, n)
     y0 = _aug_scale(Ypass)

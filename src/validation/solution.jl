@@ -2635,6 +2635,8 @@ _evidence(x) = (x isa Real && !(x isa Bool) && isfinite(x)) ? Float64(x) : NaN
 _record(d, key) = (r = d isa AbstractDict ? get(d, key, nothing) : nothing;
                    r isa AbstractDict ? r : Dict{String,Any}())
 
+const _DC_OHM_RTOL = 1e-3   # of the larger pole voltage, the drop or 1 V
+
 """
     _derived_dc_branch_loss(net, result) -> (loss, residuals, unusable)
 
@@ -2675,7 +2677,7 @@ function _derived_dc_branch_loss(net, result)
             isnan(drop) && continue
             expected = r * i
             scale = max(abs(v(bf, tmf[k])), abs(v(bt, tmt[k])), abs(expected), 1.0)
-            abs(drop - expected) > 1e-3 * scale &&
+            abs(drop - expected) > _DC_OHM_RTOL * scale &&
                 push!(residuals, (string(id), k, drop, expected))
         end
     end

@@ -65,6 +65,11 @@ function _uar_witnesses()
              ["terminal_kcl", "transformer_winding_currents"]) do net, result
         add_transformer!(net, result, delete!(transformer(x_series_from=0.1), "v_nom_from"))
     end
+    # A value that is no number blocks the rows of its transformer, not every row.
+    witness!("transformer with an impedance that is not a number", "transformer_record_unreadable",
+             ["terminal_kcl", "transformer_winding_currents"]) do net, result
+        add_transformer!(net, result, transformer(x_series_from="x"))
+    end
     witness!("load of unknown connection", "unsupported_device_geometry",
              ["device_power", "terminal_kcl"]) do net, result
         net["load"]["ld"]["configuration"] = "ZIGZAG"
@@ -182,6 +187,13 @@ _uar_findings(report) = filter(f -> f.code == "W.SOL.CHECK_UNASSESSED", report.f
         report = profile_solution(net, sr_result(net))
         @test _uar_status(report) == "indeterminate"
         @test "undeclared_terminal" in [f.detail["reason"] for f in _uar_findings(report)]
+    end
+
+    @testset "a line without a bus" begin
+        net = sr_net(); delete!(net["line"]["l1"], "bus_to")
+        report = profile_solution(net, sr_result(net))
+        @test _uar_status(report) == "indeterminate"
+        @test sr_check(report, "terminal_kcl")["outcome"] == "indeterminate"
     end
 
     @testset "a generation cost that cannot be recomputed" begin

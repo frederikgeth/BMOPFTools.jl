@@ -198,7 +198,7 @@ end
 # gains exactly y_n). Returns 0 when the fields are absent, and also for an
 # explicit zero impedance: that is a solid ground, which has no finite
 # admittance. The primitive leaves it out and `ybus_passive` collapses the
-# terminal onto earth (`_ybus_grounded_terminals`).
+# terminal onto earth (`_ybus_earthed`).
 function _xfmr_yn(xfmr, side::String)
     yn = _xfmr_neutral_grounding(xfmr, side)
     yn isa Complex ? ComplexF64(yn) : 0.0 + 0.0im

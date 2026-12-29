@@ -72,6 +72,29 @@ function _resid_voltage(bus_res, node::_Node)
     _resid_complex(rec, "vr", "vi")
 end
 
+_default_configuration(family) = family === :ibr ? "FOUR_LEG" : "WYE"
+
+# How the coils of a device lie on its terminal map: `:pair` (one coil across two
+# terminals), `:cyclic` (each terminal against the next) or `:star` (each phase
+# against the neutral, or against earth without one). `nothing` when unknown.
+function _coil_shape(family::Symbol, config, n::Integer)
+    if family === :ibr
+        config == "SINGLE_PHASE" && return n >= 2 ? :pair : nothing
+        return config == "THREE_LEG" ? :cyclic : config == "FOUR_LEG" ? :star : nothing
+    end
+    family === :voltage_source && return :star
+    n == 2 && config in ("DELTA", "SINGLE_PHASE") && return :pair
+    return config == "DELTA" ? :cyclic : config in ("WYE", "SINGLE_PHASE") ? :star : nothing
+end
+
+# The coils as positions `(positive, negative)` in the terminal map; 0 is earth.
+function _coil_positions(shape::Symbol, map, labels)
+    shape === :pair && return [(1, 2)]
+    shape === :cyclic && return _three_leg_coil_pairs(length(map))
+    n = something(_neutral_pos(map, labels), 0)
+    return [(p, n) for p in _phase_positions(map, labels)]
+end
+
 # Coils of a device as (result key, positive terminal, negative terminal or
 # nothing). They mirror the engine's stamping (ext/BMOPFOpfExt load.jl,
 # generator.jl, ibr.jl, source.jl): the reported coil current flows through
@@ -80,37 +103,17 @@ end
 function _resid_coils(family::Symbol, dev, net, labels, roles)
     tm = string.(get(dev, "terminal_map", String[]))
     isempty(tm) && return Tuple{String,String,Union{String,Nothing}}[]
-    n = length(tm)
-    cyclic() = [(tm[a], tm[a], tm[b]) for (a, b) in _three_leg_coil_pairs(n)]
-    star() = begin
-        np = _neutral_pos(tm, labels)
-        tn = np === nothing ? nothing : tm[np]
-        [(tm[p], tm[p], tn) for p in _phase_positions(tm, labels)]
+    shape = _coil_shape(family, get(dev, family === :ibr ? "topology" : "configuration",
+                                    _default_configuration(family)), length(tm))
+    shape === nothing && return nothing
+    coils = Tuple{String,String,Union{String,Nothing}}[(tm[p], tm[p], n == 0 ? nothing : tm[n])
+                                                       for (p, n) in _coil_positions(shape, tm, labels)]
+    if family === :voltage_source && !isempty(coils) && coils[1][3] === nothing
+        # No neutral in the map: the return path is the bus neutral.
+        tn = _declared_bus_neutral(roles, get(get(net, "bus", Dict()), get(dev, "bus", ""), nothing))
+        tn === nothing || (coils = [(k, p, string(tn)) for (k, p, _) in coils])
     end
-    if family === :ibr
-        topo = get(dev, "topology", "FOUR_LEG")
-        topo == "SINGLE_PHASE" && return n >= 2 ? [(tm[1], tm[1], tm[2])] : nothing
-        topo == "THREE_LEG" && return cyclic()
-        topo == "FOUR_LEG" && return star()
-        return nothing
-    elseif family === :voltage_source
-        coils = star()
-        if !isempty(coils) && coils[1][3] === nothing
-            # No neutral in the map: the return path is the bus neutral.
-            tn = _declared_bus_neutral(roles, get(get(net, "bus", Dict()), get(dev, "bus", ""), nothing))
-            tn === nothing || (coils = [(k, p, string(tn)) for (k, p, _) in coils])
-        end
-        return coils
-    end
-    cfg = get(dev, "configuration", "WYE")
-    if n == 2 && cfg in ("DELTA", "SINGLE_PHASE")
-        return [(tm[1], tm[1], tm[2])]
-    elseif cfg == "DELTA"
-        return cyclic()
-    elseif cfg in ("WYE", "SINGLE_PHASE")
-        return star()
-    end
-    return nothing
+    return coils
 end
 
 # The coils the engine builds, read from the case: every coil of a device,
@@ -362,20 +365,96 @@ function _has_custom_injection(result)
     custom !== nothing && !(custom isa Union{AbstractDict,AbstractArray} && isempty(custom))
 end
 
+# Union-find over terminals.
+mutable struct _UF
+    parent::Dict{_Node,_Node}
+end
+_UF() = _UF(Dict{_Node,_Node}())
+
+function _uf_find(uf::_UF, x::_Node)
+    haskey(uf.parent, x) || (uf.parent[x] = x)
+    root = x
+    while uf.parent[root] != root
+        root = uf.parent[root]
+    end
+    # path compression
+    while uf.parent[x] != root
+        uf.parent[x], x = root, uf.parent[x]
+    end
+    root
+end
+
+function _uf_union!(uf::_UF, a::_Node, b::_Node)
+    ra, rb = _uf_find(uf, a), _uf_find(uf, b)
+    ra == rb && return
+    # Deterministic representative: smaller (bus, terminal) wins, so the choice
+    # of node label is independent of insertion order.
+    ra < rb ? (uf.parent[rb] = ra) : (uf.parent[ra] = rb)
+end
+
+function _without_transformers(net, units)
+    isempty(units) && return net
+    out = copy(net)
+    out["transformer"] = Dict{String,Any}(subtype => Dict{String,Any}(
+        id => x for (id, x) in sub if !((subtype, id) in units)) for (subtype, sub) in net["transformer"])
+    return out
+end
+
+# The case with every terminal that a passive element names declared at its bus, and
+# the terminals that this added. The added ones are at earth, so they have no row.
+# The tables refuse an undeclared terminal; the balance reports it as unassessed.
+# A bus keeps its terminals only: the balance needs nothing else of it.
+function _with_declared_terminals(net)
+    declared = Dict{String,Vector{String}}(id => string.(get(bus, "terminal_names", String[]))
+                                           for (id, bus) in get(net, "bus", Dict()))
+    added = Set{_Node}()
+    function declare!(bus, terminals)
+        names = get!(() -> String[], declared, string(bus))
+        for t in string.(terminals)
+            t in names || (push!(names, t); push!(added, (string(bus), t)))
+        end
+    end
+    elements(c) = (x for x in values(c) if x isa AbstractDict)
+    for (id, bus) in get(net, "bus", Dict())
+        declare!(id, get(bus, "perfectly_grounded_terminals", String[]))
+    end
+    two_sided = Any[get(net, "line", Dict()), get(net, "switch", Dict()),
+                    elements(get(net, "transformer", Dict()))...]
+    for c in two_sided, x in elements(c), side in ("from", "to")
+        haskey(x, "bus_$side") && declare!(x["bus_$side"], get(x, "terminal_map_$side", String[]))
+    end
+    for c in ("shunt", "capacitor"), x in elements(get(net, c, Dict()))
+        haskey(x, "bus") && declare!(x["bus"], get(x, "terminal_map", String[]))
+    end
+    earthed = Dict{String,Vector{String}}(id => string.(get(bus, "perfectly_grounded_terminals", String[]))
+                                          for (id, bus) in get(net, "bus", Dict()))
+    foreach(((id, t),) -> push!(get!(() -> String[], earthed, id), t), added)
+    out = copy(net)
+    out["bus"] = Dict{String,Any}(id => Dict{String,Any}("terminal_names" => unique(names),
+        "perfectly_grounded_terminals" => get(() -> String[], earthed, id)) for (id, names) in declared)
+    return out, added
+end
+
 function _nodal_balance_residuals(net, result, findings, tol, xfmr_units; incomplete_case::Bool=false)
     rtol = tol["kcl_rtol"]; atol = tol["kcl_abs"]; cap = tol["current_residual_max_A"]
 
     # Switches stay unmerged and lines are stamped with their own impedance;
     # only a line of exactly zero impedance and the internal bonds merge.
     cutoffs = YbusCutoffs(line_z_ohm=floatmin(Float64))
-    base = _ybus_nodes(net; cutoffs, alias_switches=false)
+    _validate_nw_ybus_references(net)
+    # A transformer that cannot be read blocks its own rows below, not every row.
+    unreadable = Set((u.subtype, u.id) for u in xfmr_units if u.states === nothing)
+    complete, added = _with_declared_terminals(_without_transformers(net, unreadable))
+    system = _PassiveSystem(complete; cutoffs, alias_switches=false)
+    base = _named_rows(system.tables, system.rows)
     # Terminals at earth potential get rows of their own, closed by the
     # reported earth currents. Terminals bonded to each other through a
     # connection whose current is not reported (a regulator's shared neutral)
     # share one row: their group has one balance, whichever member carries
     # the earth current.
     nodes = copy(base.nodes); of = copy(base.of)
-    at_earth = sort!([k for (k, v) in base.of if v == 0])
+    foreach(node -> delete!(of, node), added)
+    at_earth = sort!([k for (k, v) in of if v == 0])
     uf = _UF()
     foreach(t -> _uf_find(uf, t), at_earth)
     on_earth = Set(at_earth)
@@ -391,7 +470,6 @@ function _nodal_balance_residuals(net, result, findings, tol, xfmr_units; incomp
         end
         of[node] = row
     end
-    idx = _YbusIndex(nodes, of)
     n = length(nodes)
     n == 0 && return Dict{String,Any}("status" => "not_applicable", "reason" => "the case has no bus terminals",
                                       "n_rows" => 0)
@@ -408,12 +486,13 @@ function _nodal_balance_residuals(net, result, findings, tol, xfmr_units; incomp
     # Passive network without transformers, then each transformer on its own
     # so that one unsupported unit blocks its own rows only.
     I = Int[]; J = Int[]; S = ComplexF64[]
-    passive = copy(net); delete!(passive, "transformer")
-    _stamp_passive!(I, J, S, passive, idx, cutoffs)
+    tables = system.tables
+    row_of_node = [get(of, _node_name(tables, k), 0) for k in eachindex(system.rows.of_node)]
+    _stamp_lines!(I, J, S, tables, system.blocks, cutoffs, row_of_node)
+    _stamp_shunts!(I, J, S, tables, row_of_node)
     xfmr_res = _record(result, "transformer")
     xfmrs = get(net, "transformer", Dict())
     xlabels = _xfmr_neutral_labels(net)
-    unreadable = Set((u.subtype, u.id) for u in xfmr_units if u.states === nothing)
     for (subtype, sub) in (xfmrs isa AbstractDict ? xfmrs : Dict())
         sub isa AbstractDict || continue
         for (xid, x) in sub
@@ -440,7 +519,7 @@ function _nodal_balance_residuals(net, result, findings, tol, xfmr_units; incomp
                 foreach(node -> block!(node, tap_reason), xnodes)
                 continue
             end
-            _scatter!(I, J, S, xnodes, Y, idx)
+            _scatter!(I, J, S, [get(of, node, 0) for node in xnodes], Y)
         end
     end
     Ymat = sparse(I, J, S, n, n)
@@ -855,7 +934,10 @@ end
 # The terminals whose earth current closes their balance: those at earth
 # potential, and the neutral of every voltage-source bus.
 function _resid_earthed_terminals(net, roles)
-    earthed = Set{_Node}(_ybus_grounded_terminals(net))
+    earthed = _transformer_solid_neutral_terminals(net)
+    for (bus, record) in get(net, "bus", Dict())
+        union!(earthed, ((bus, string(t)) for t in get(record, "perfectly_grounded_terminals", String[])))
+    end
     for (_, vs) in get(net, "voltage_source", Dict())
         vs isa AbstractDict || continue
         bus = string(get(vs, "bus", ""))

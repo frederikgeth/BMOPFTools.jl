@@ -243,7 +243,8 @@ function ybus_linearized(net::Dict{String,Any}; cutoffs::YbusCutoffs=YbusCutoffs
     cutoffs = _ybus_cutoffs(cutoffs, config, :ybus_linearized)
     fold in (:constant_z, :all) ||
         throw(ArgumentError("fold must be :constant_z or :all, got $(repr(fold))"))
-    idx = _ybus_nodes(net; cutoffs)
+    system = _PassiveSystem(net; cutoffs)
+    idx = _named_rows(system.tables, system.rows)
     n = length(idx.nodes)
 
     # v0 as a node-ordered vector (for :all folding and/or i0). Missing nodes → 0.
@@ -260,7 +261,7 @@ function ybus_linearized(net::Dict{String,Any}; cutoffs::YbusCutoffs=YbusCutoffs
     end
 
     I = Int[]; J = Int[]; V = ComplexF64[]
-    _stamp_passive!(I, J, V, net, idx, cutoffs)
+    _stamp_passive!(I, J, V, system)
 
     # collect sub-loads once (reused by the stamp and the closure)
     allsubs = _SubLoad[]
