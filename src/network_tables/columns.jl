@@ -58,10 +58,10 @@ Base.@propagate_inbounds Base.getindex(n::NodeLists, i::Integer) = n.lists[i]
 
 "Values from a small set, stored as codes into `pool`; `nothing` when absent."
 struct Coded{T} <: AbstractVector{Union{T,Nothing}}
-    code::Vector{UInt16}    # 0 when absent
+    code::Vector{Int32}     # 0 when absent
     pool::Vector{T}
 end
-Coded{T}() where {T} = Coded{T}(UInt16[], T[])
+Coded{T}() where {T} = Coded{T}(Int32[], T[])
 Base.size(c::Coded) = size(c.code)
 Base.@propagate_inbounds function Base.getindex(c::Coded, i::Int)
     k = c.code[i]
@@ -84,18 +84,15 @@ end
 # column is being filled.
 struct _Coder{T}
     column::Coded{T}
-    code_of::Dict{T,UInt16}
+    code_of::Dict{T,Int32}
 end
-_Coder{T}() where {T} = _Coder{T}(Coded{T}(), Dict{T,UInt16}())
+_Coder{T}() where {T} = _Coder{T}(Coded{T}(), Dict{T,Int32}())
 function Base.push!(c::_Coder{T}, value::T) where {T}
     code = get!(c.code_of, value) do
-        length(c.column.pool) < typemax(UInt16) || throw(ArgumentError(
-            "NetworkTables holds at most $(typemax(UInt16)) different values in one " *
-            "coded column; $(repr(value)) is one more."))
         push!(c.column.pool, value)
-        UInt16(length(c.column.pool))
+        _row(length(c.column.pool))
     end
     push!(c.column.code, code)
     return c
 end
-Base.push!(c::_Coder, ::Nothing) = (push!(c.column.code, 0x0000); c)
+Base.push!(c::_Coder, ::Nothing) = (push!(c.column.code, Int32(0)); c)

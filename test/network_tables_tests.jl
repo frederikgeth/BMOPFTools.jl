@@ -368,9 +368,10 @@ end
         end
         @test_throws ArgumentError BMOPFTools._row(Int(typemax(Int32)) + 1)
         @test BMOPFTools._row(typemax(Int32)) === typemax(Int32)
+        # Converted cases may name every terminal differently, so 16 bits are too few.
         coder = BMOPFTools._Coder{String}()
-        foreach(k -> push!(coder, string(k)), 1:typemax(UInt16))
-        @test_throws ArgumentError push!(coder, "one more")
+        foreach(k -> push!(coder, string(k)), 1:70_000)
+        @test coder.column[70_000] == "70000" && coder.column[1] == "1"
     end
 
     @testset "time series are resolved at t_index" begin
