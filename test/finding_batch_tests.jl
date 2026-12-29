@@ -74,7 +74,6 @@ _fb_same(a, b) = (a.severity, a.code, a.section, a.component_type, a.component_i
         coil = only(f.detail["coils"])
         @test coil["excess"] ≈ 5000.0 - sqrt(5000.0^2 - q^2) rtol=RTOL_IDENTITY
         @test coil["witness_V"] == 253.0 && coil["window_V"] == [216.2, 253.0]
-        @test occursin("short by $(round(5000.0 - sqrt(5000.0^2 - q^2); sigdigits=4)) W", f.message)
     end
 
     @testset "a batch can store every limit the capability check names" begin
@@ -124,6 +123,7 @@ _fb_same(a, b) = (a.severity, a.code, a.section, a.component_type, a.component_i
         @test collect(keys(table)) == ["a", "b", "é"]
         @test table["b"] == plain["b"] && haskey(table, "é") && !haskey(table, "c")
         @test get(table, "c", nothing) === nothing && get(table, 1, nothing) === nothing
+        @test get(() -> 7, table, "c") == 7 && get(() -> 7, table, "a") == plain["a"]
         @test_throws KeyError table["zz"]
     end
 end

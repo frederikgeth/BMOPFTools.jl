@@ -69,11 +69,16 @@ end
         table = B._PackedTable(Dict{String,Any}("y" => records[2], "x" => records[1]))
         @test collect(keys(table)) == ["x", "y"] && table["x"] == records[1]
         @test haskey(table, "y") && !haskey(table, "z") && get(table, "z", 1) == 1 && get(table, 3, 1) == 1
+        @test get(() -> 7, table, "z") == 7 && get(() -> 7, table, "x") == records[1]
         @test_throws KeyError table["z"]
         # Reading gives a new record; the list itself cannot be changed.
         packed[1]["bus"] = "changed"
         @test packed[1]["bus"] == "b1"
         @test_throws Exception packed[1] = records[2]
+        # This also holds for values of an unusual type.
+        sets = B._PackedRecords([Dict{String,Any}("s" => Set([1]))])
+        push!(sets[1]["s"], 2)
+        @test sets[1]["s"] == Set([1])
         # A copy is an ordinary list whose records can be changed.
         edit = copy(packed); edit[1]["bus"] = "changed"
         @test edit isa Vector && edit[1]["bus"] == "changed" && packed[1]["bus"] == "b1"

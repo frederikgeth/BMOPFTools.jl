@@ -49,9 +49,10 @@ function _batch_position(b::_FindingBatch, id)
 end
 
 Base.haskey(b::_FindingBatch, id) = _batch_position(b, id) > 0
-function Base.get(b::_FindingBatch, id, default)
+Base.get(b::_FindingBatch, id, default) = get(() -> default, b, id)
+function Base.get(default::Base.Callable, b::_FindingBatch, id)
     k = _batch_position(b, id)
-    k > 0 ? _batch_record(b, k) : default
+    k > 0 ? _batch_record(b, k) : default()
 end
 function Base.iterate(b::_FindingBatch, at::Int=1)
     at > length(b) && return nothing

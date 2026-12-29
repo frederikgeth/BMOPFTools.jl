@@ -122,7 +122,7 @@ function _unpack(s::_PackStore, at::Int)
     kind == _PACK_TRUE && return true, at + 1
     kind == _PACK_SMALL && return number, at + 1
     kind == _PACK_TEXT && return s.texts[number], at + 1
-    kind == _PACK_OTHER && return s.others[number], at + 1
+    kind == _PACK_OTHER && return deepcopy(s.others[number]), at + 1
     kind == _PACK_REPEAT && return first(_unpack(s, number)), at + 1
     if kind == _PACK_INT || kind == _PACK_FLOAT
         bits = UInt64(s.words[at+1]) | UInt64(s.words[at+2]) << 32
@@ -193,10 +193,11 @@ function _PackedTable(table::AbstractDict)
     _PackedTable(ids, _PackedRecords(table[id] for id in ids))
 end
 Base.length(t::_PackedTable) = length(t.ids)
-function Base.get(t::_PackedTable, id, default)
-    id isa AbstractString || return default
+Base.get(t::_PackedTable, id, default) = get(() -> default, t, id)
+function Base.get(default::Base.Callable, t::_PackedTable, id)
+    id isa AbstractString || return default()
     k = searchsortedfirst(t.ids, id)
-    k <= length(t.ids) && t.ids[k] == id ? t.records[k] : default
+    k <= length(t.ids) && t.ids[k] == id ? t.records[k] : default()
 end
 Base.haskey(t::_PackedTable, id) = id isa AbstractString && insorted(id, t.ids)
 Base.iterate(t::_PackedTable, k::Int=1) = k > length(t.ids) ? nothing :

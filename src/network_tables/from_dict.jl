@@ -9,11 +9,14 @@ struct _TableContext
     rows::Dict{Symbol,Dict{String,Int32}}
     nodes::Dict{Symbol,Tuple{Vector{Int32},Coded{String}}}
     extras::Dict{Tuple{Symbol,Int32},Dict{String,Any}}
-    unread::Set{String}         # fields to treat as absent, whatever they hold
+    # Fields to treat as absent, whatever they hold: a name for every kind of element,
+    # or `(kind, name)` for one.
+    unread::Set{Union{String,Tuple{Symbol,String}}}
     tolerant::Bool              # keep what cannot be stored aside instead of refusing
 end
 _TableContext(unread=(), tolerant=false) =
-    _TableContext(Dict(), Dict(), Dict(), Set{String}(unread), tolerant)
+    _TableContext(Dict(), Dict(), Dict(), Set{Union{String,Tuple{Symbol,String}}}(unread), tolerant)
+_is_unread(ctx::_TableContext, kind, key) = key in ctx.unread || (kind, key) in ctx.unread
 
 struct _Absent end
 const _ABSENT = _Absent()
@@ -222,7 +225,7 @@ function _read_table(::Type{T}, kind::Symbol, ids, records, ctx;
     columns = map(fieldnames(T)) do name
         name === :id ? ids : haskey(given, name) ? given[name] :
             _read_column(fieldtype(T, name), kind, labels,
-                         String(name) in ctx.unread ? no_fields : records, String(name), ctx)
+                         _is_unread(ctx, kind, String(name)) ? no_fields : records, String(name), ctx)
     end
     known = Set{String}(consumed)
     prefixes = String[]
@@ -313,8 +316,8 @@ function _read_buses(ctx, ids, records, roles::TerminalRoles)
     ptr, bus, terminal, grounded = _read_nodes!(ctx, :bus, :node, ids, records) do record, id, names
         # The names as read: those of a faulty record may not be a list.
         neutral = _neutral_terminal(haskey(record, "neutral_terminal") ? record : names)
-        neutral === nothing || neutral in names ||
-            ctx.tolerant || _refuse(:bus, id, "`neutral_terminal` names $(repr(neutral)), which the bus does not have")
+        neutral === nothing || neutral in names || ctx.tolerant || _is_unread(ctx, :bus, "neutral_terminal") ||
+            _refuse(:bus, id, "`neutral_terminal` names $(repr(neutral)), which the bus does not have")
         append!(role, (t == neutral ? NEUTRAL : t in roles.earth ? EARTH : PHASE for t in names))
     end
     table = _read_table(BusTable, :bus, ids, records, ctx; node_ptr=ptr,
@@ -342,13 +345,14 @@ const _IMPEDANCE_PREFIXES =
     ["$(f)_" for f in fieldnames(ImpedanceTable) if fieldtype(ImpedanceTable, f) === Matrices]
 
 # Line codes and the matrices written on lines share one table. A line may also
-# have ratings, which stay on the line.
+# have ratings, which stay on the line. Matrix entries of a line that do not replace its
+# line code (`_line_has_inline_z`) are unknown fields.
 function _read_impedances(ctx, codes, code_records, line_ids, line_records)
     inline = zeros(Int32, length(line_ids))
     ids, labels, records = copy(codes), copy(codes), copy(code_records)
     for (i, record) in enumerate(line_records)
-        "inline" in ctx.unread && break
-        any(key -> _is_matrix_key(key, _IMPEDANCE_PREFIXES), keys(record)) || continue
+        _is_unread(ctx, :line, "inline") && break
+        _line_has_inline_z(record) || continue
         push!(ids, "")
         push!(labels, "of line $(line_ids[i])")
         push!(records, filter(p -> _is_matrix_key(p.first, _IMPEDANCE_PREFIXES), record))
@@ -396,7 +400,7 @@ function _read_n_winding(ctx, ids, records)
         append!(winding_ids, ("$(ids[i]) winding $k" for k in eachindex(objects)))
         push!(ptr, _row(length(windings) + 1))
 
-        if haskey(record, "x_sc") && !("x_sc" in ctx.unread)
+        if haskey(record, "x_sc") && !_is_unread(ctx, :n_winding, "x_sc")
             pairs = _as_object(record["x_sc"])
             pairs === nothing &&
                 _refuse(:n_winding, ids[i], "x_sc", "an object of winding pairs", record["x_sc"])

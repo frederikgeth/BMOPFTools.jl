@@ -181,21 +181,24 @@ end
 # ── rows of Y from the tables ────────────────────────────────────────────────
 
 # The transformers of a network as records, with the buses they connect to. The
-# transformer equations and their checks read these.
+# transformer equations and their checks read these. A caller that has the `case` passes
+# it: its own records say more than the columns, which hold no faulty field.
 struct _TransformerRecords
     net::Dict{String,Any}
     bus_row::Dict{String,Int32}
 end
 
-function _TransformerRecords(t::NetworkTables)
-    net = Dict{String,Any}("transformer" => _write_transformers(t))
+function _TransformerRecords(t::NetworkTables, case=nothing)
+    net = Dict{String,Any}("transformer" => case === nothing ? _write_transformers(t) :
+                               get(() -> Dict{String,Any}(), case, "transformer"))
     haskey(t.document, "terminal_conventions") &&
         (net["terminal_conventions"] = t.document["terminal_conventions"])
     bus_row = Dict{String,Int32}()
     buses = net["bus"] = Dict{String,Any}()
     for b in Iterators.flatten((t.transformer.bus_from, t.transformer.bus_to, t.winding.bus))
         bus_row[t.bus.id[b]] = b
-        buses[t.bus.id[b]] = _write_terminals!(Dict{String,Any}(), t.node, bus_nodes(t, b))
+        buses[t.bus.id[b]] = case === nothing ?
+            _write_terminals!(Dict{String,Any}(), t.node, bus_nodes(t, b)) : case["bus"][t.bus.id[b]]
     end
     _TransformerRecords(net, bus_row)
 end
@@ -207,9 +210,7 @@ _node_number(t::NetworkTables, x::_TransformerRecords, (bus, terminal)) =
 # Which row of the impedance table a line uses, and the length that scales it.
 # An inline matrix is the total of the section. Row 0: no impedance source.
 function _line_impedance(t::NetworkTables, i)
-    row = t.line.inline[i]
-    row != 0 && !(isempty(t.impedance.R_series[row]) && isempty(t.impedance.X_series[row])) &&
-        return row, 1.0
+    t.line.inline[i] == 0 || return t.line.inline[i], 1.0
     len = isdeclared(t.line.length[i]) ? t.line.length[i] : 1.0
     isfinite(len) && len >= 0 || throw(ArgumentError(
         "Line $(repr(t.line.id[i])): length must be finite and nonnegative (got $len)."))
@@ -565,20 +566,16 @@ a shunt-only primitive is not a complete network element.
 function ybus_passive(net::Dict{String,Any}; cutoffs::YbusCutoffs=YbusCutoffs(),
                       config=nothing)::YbusResult
     cutoffs = _ybus_cutoffs(cutoffs, config, :ybus_passive)
-    t = _passive_tables(net)
-    Y, rows = ybus_passive(t; cutoffs)
-    idx = _named_rows(t, rows)
-    YbusResult(Y, idx.nodes, idx.of)
+    system = _PassiveSystem(net; cutoffs)
+    idx = _named_rows(system.tables, system.rows)
+    YbusResult(_passive_matrix(system), idx.nodes, idx.of)
 end
 
 # The same matrix from tables, as `(; Y, rows)` with a `_YbusRows`: no names, which
 # would take more memory than the matrix. Internal, like the tables.
 function ybus_passive(t::NetworkTables; cutoffs::YbusCutoffs=YbusCutoffs())
     system = _PassiveSystem(t; cutoffs)
-    I = Int[]; J = Int[]; V = ComplexF64[]
-    _stamp_passive!(I, J, V, system)
-    n = length(system.rows.node)
-    (; Y=sparse(I, J, V, n, n), rows=system.rows)
+    (; Y=_passive_matrix(system), rows=system.rows)
 end
 
 # The tables of the elements that make up the passive network. The case is read as
@@ -586,13 +583,39 @@ end
 # "n"), because the caller looks rows up by name, and no time series is applied.
 const _PASSIVE_COLLECTIONS =
     ("bus", "linecode", "line", "switch", "shunt", "capacitor", "transformer", "terminal_conventions")
-# An admittance does not depend on a limit, so a faulty limit is no reason to refuse one.
-const _LIMIT_FIELDS = (String.(setdiff(fieldnames(BusTable), (:id, :node_ptr)))...,
-                       "i_max", "s_max", "i_max_from", "i_max_to")
+# A fault in a field that the matrix does not depend on is no reason to refuse it. These are
+# the limits, and the declared neutral of a bus. Of a transformer, only the connections are
+# read: its equations take the record of the case and judge the fields that they use.
+const _CONNECTION_FIELDS = (:id, :subtype, :bus_from, :bus_to, :terminal_map_from, :terminal_map_to,
+                            :bus, :terminal_map, :winding_ptr)
+const _NOT_PASSIVE_FIELDS = (String.(setdiff(fieldnames(BusTable), (:id, :node_ptr)))...,
+    "i_max", "s_max", "va_diff_min", "va_diff_max", (:bus, "neutral_terminal"),
+    ((kind, String(name)) for (kind, T) in ((:transformer, TransformerTable), (:n_winding, NWindingTable),
+                                            (:winding, WindingTable))
+                          for name in setdiff(fieldnames(T), _CONNECTION_FIELDS))...)
 function _passive_tables(net::Dict{String,Any})
     _validate_nw_ybus_references(net)       # says more than the reader's own errors
-    _read_network(Dict{String,Any}(k => net[k] for k in _PASSIVE_COLLECTIONS if haskey(net, k));
-                  unread=_LIMIT_FIELDS)
+    passive = Dict{String,Any}(k => net[k] for k in _PASSIVE_COLLECTIONS if haskey(net, k))
+    _keep_used_linecodes!(passive)
+    transformers = get(net, "transformer", nothing)
+    transformers isa AbstractDict &&
+        (passive["transformer"] = Dict{String,Any}(p for p in transformers if !(p.second isa AbstractDict && isempty(p.second))))
+    _read_network(passive; unread=_NOT_PASSIVE_FIELDS)
+end
+
+# Leave out what no line reads: a line code that no line uses, and the line code and the
+# length of a line that has its own matrices.
+function _keep_used_linecodes!(net)
+    codes, lines = get(net, "linecode", nothing), get(net, "line", nothing)
+    codes isa AbstractDict && lines isa AbstractDict || return
+    inline(line) = line isa AbstractDict && _line_has_inline_z(line)
+    used = Set{Any}(get(line, "linecode", nothing) for line in values(lines)
+                    if line isa AbstractDict && !inline(line))
+    all(in(used), keys(codes)) || (net["linecode"] = filter(p -> p.first in used, codes))
+    any(inline, values(lines)) || return
+    net["line"] = Dict{String,Any}(id => inline(line) ? filter(p -> !(p.first in ("linecode", "length")), line) : line
+                                   for (id, line) in lines)
+    return
 end
 
 # A network with what its assembly needs, for the functions that add to the
@@ -605,13 +628,23 @@ struct _PassiveSystem
     rows::_YbusRows
 end
 
-function _PassiveSystem(t::NetworkTables; cutoffs::YbusCutoffs=YbusCutoffs(), alias_switches::Bool=true,
-                        drop_earth::Bool=true)
-    xfmrs = _TransformerRecords(t)
+function _PassiveSystem(net::Dict{String,Any}; kw...)
+    t = _passive_tables(net)
+    _PassiveSystem(t, _TransformerRecords(t, net); kw...)
+end
+function _PassiveSystem(t::NetworkTables, xfmrs::_TransformerRecords=_TransformerRecords(t);
+                        cutoffs::YbusCutoffs=YbusCutoffs(), alias_switches::Bool=true, drop_earth::Bool=true)
     _validate_nw_ybus_references(xfmrs.net)
     blocks = _line_blocks(t)
     rows = _ybus_rows(t, xfmrs, blocks; cutoffs, alias_switches, drop_earth)
     _PassiveSystem(t, xfmrs, blocks, cutoffs, rows)
+end
+
+function _passive_matrix(s::_PassiveSystem)
+    I = Int[]; J = Int[]; V = ComplexF64[]
+    _stamp_passive!(I, J, V, s)
+    n = length(s.rows.node)
+    sparse(I, J, V, n, n)
 end
 
 _node_name(t::NetworkTables, n)::_Node = (t.bus.id[t.node.bus[n]], t.node.terminal[n]::String)

@@ -477,13 +477,107 @@ end
         end
     end
 
+    @testset "a fault that the matrix does not depend on is no reason to refuse it" begin
+        fields(; kw...) = Dict{String,Any}(string(k) => v for (k, v) in kw)
+        end_(bus) = fields(bus_from="a", bus_to=bus, terminal_map_from=["p", "n"], terminal_map_to=["p", "n"])
+        function net_()
+            net = fields(bus=Dict{String,Any}(b => fields(terminal_names=["p", "n"]) for b in ("a", "b", "c")),
+                linecode=fields(c=fields(R_series_1_1=0.1, X_series_1_1=0.2, R_series_2_2=0.1, X_series_2_2=0.2)),
+                line=fields(coded=merge!(end_("b"), fields(linecode="c", length=2.0)),
+                    inline=merge!(end_("b"), fields(R_series_1_1=1.0, R_series_2_2=1.0))),
+                transformer=fields(single_phase=fields(t=merge!(end_("c"), fields(v_nom_from=230.0,
+                    v_nom_to=115.0, s_rating=1e4, r_series_from=0.1, x_series_from=0.1)))))
+            return net
+        end
+        changes = [
+            n -> n["transformer"]["single_phase"]["t"]["s_rating"] = "x",
+            n -> n["transformer"]["single_phase"]["t"]["tap_max"] = "x",
+            n -> n["transformer"]["single_phase"]["t"]["connection"] = 3,
+            n -> n["transformer"]["not_a_kind"] = Dict{String,Any}(),
+            n -> n["linecode"]["unused"] = fields(R_series_1_1="x"),
+            n -> n["bus"]["a"]["neutral_terminal"] = "w",
+            n -> n["line"]["coded"]["va_diff_max"] = "x",
+            # Its own matrices replace the line code and the length of a line.
+            n -> merge!(n["line"]["inline"], fields(linecode="none", length="x")),
+            # A partial matrix does not: a line has its own when it has entry 1_1.
+            n -> n["line"]["coded"]["R_series_2_2"] = 9.0,
+        ]
+        for f in (net -> ybus_passive(net).Y, net -> ybus_linearized(net).Y, net -> ybus_augmented(net).K)
+            expected = f(net_())
+            for change! in changes
+                net = net_(); change!(net)
+                @test f(net) == expected
+            end
+        end
+        # The partial matrix stays an unknown field, so the round trip adds no entry 1_1.
+        net = net_(); changes[end](net)
+        back = BMOPFTools.to_dict(_nt(net))["line"]["coded"]
+        @test back["R_series_2_2"] == 9.0 && !haskey(back, "R_series_1_1")
+
+        # A connection to nothing is an error for every element and every function.
+        shunt(bus, t) = fields(s=fields(bus=bus, terminal_map=[t], G_1_1=1.0))
+        capacitor(bus, t) = fields(k=fields(bus=bus, terminal_map=[t, "n"], q_rated=[1.0], v_nom=230.0,
+                                            configuration="SINGLE_PHASE"))
+        for change! in (n -> n["line"]["coded"]["bus_to"] = "none",
+                        n -> n["line"]["coded"]["terminal_map_to"] = ["p", "w"],
+                        n -> n["transformer"]["single_phase"]["t"]["bus_to"] = "none",
+                        n -> n["transformer"]["single_phase"]["t"]["terminal_map_to"] = ["p", "w"],
+                        n -> n["switch"] = fields(s=end_("none")),
+                        n -> n["switch"] = fields(s=merge!(end_("b"), fields(terminal_map_to=["p", "w"]))),
+                        n -> n["shunt"] = shunt("none", "p"), n -> n["shunt"] = shunt("a", "w"),
+                        n -> n["capacitor"] = capacitor("none", "p"), n -> n["capacitor"] = capacitor("a", "w"),
+                        n -> n["bus"]["a"]["perfectly_grounded_terminals"] = ["w"]),
+            f in (ybus_passive, ybus_linearized, ybus_augmented)
+
+            net = net_(); change!(net)
+            @test_throws ArgumentError f(net)
+        end
+    end
+
+    @testset "the matrix is the sum of its elements" begin
+        # `line_yprim`, `transformer_yprim` and the shunt blocks read the records of the
+        # case and nothing of the tables. The sum of their blocks is the matrix. A line with
+        # an ideal conductor has no block of its own.
+        n_checked = 0
+        for (path, net) in _bundled_cases()
+            Y = _ybus_or_error(net)
+            Y isa BMOPFTools.YbusResult || continue
+            codes = get(net, "linecode", Dict{String,Any}())
+            lines = try
+                [line_yprim(line, codes) for line in values(get(net, "line", Dict()))]
+            catch err
+                err isa ArgumentError || rethrow()
+                continue
+            end
+            expected = zeros(ComplexF64, size(Y.Y))
+            add!((nodes, block)) = for (a, i) in enumerate(nodes), (b, j) in enumerate(nodes)
+                r, c = Y.index[i], Y.index[j]
+                r == 0 || c == 0 || (expected[r, c] += block[a, b])
+            end
+            foreach(add!, lines)
+            foreach(x -> add!(BMOPFTools._shunt_yprim(x)), values(get(net, "shunt", Dict())))
+            labels = BMOPFTools._cap_neutral_labels(net)
+            foreach(x -> add!(BMOPFTools._capacitor_yprim(x; neutral_labels=labels)), values(get(net, "capacitor", Dict())))
+            labels = BMOPFTools._xfmr_neutral_labels(net)
+            for (subtype, units) in get(net, "transformer", Dict()), x in values(units)
+                add!(subtype == "n_winding" ? BMOPFTools.nwinding_yprim(x) :
+                     BMOPFTools.transformer_yprim(x, subtype; neutral_labels=labels))
+            end
+            @testset "$path" begin
+                @test norm(Y.Y - expected) <= RTOL_IDENTITY * norm(expected)
+            end
+            n_checked += 1
+        end
+        @test n_checked >= 50
+    end
+
     @testset "memory and growth" begin
         # A 1000-byte budget per bus is 1 GB for a million buses.
         @test Base.summarysize(tile(_nt(synthetic_feeder(100)), 20)) <= 1000 * 20 * 501
-        # Twice the network, about twice the allocations: 2.2 leaves room for the
-        # steps in which vectors and dictionaries grow.
+        # Twice the network, about twice the allocations. The rest of the bound is for the
+        # steps in which vectors and dictionaries grow, which differ between Julia versions.
         allocated(net) = (_nt(net); @allocated _nt(net))
-        @test allocated(synthetic_feeder(400)) <= 2.2 * allocated(synthetic_feeder(200))
+        @test allocated(synthetic_feeder(400)) <= 2.5 * allocated(synthetic_feeder(200))
     end
 
     @testset "every bundled case survives the round trip" begin

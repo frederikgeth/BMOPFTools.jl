@@ -44,7 +44,7 @@ transformer ratios and clusters buses into levels.
 | `voltage_basis`, `voltage_basis_note` | String | Always `phase_to_reference`; the note states that balanced line-to-line values are √3 times these |
 | `unassigned_buses` | Vector | Buses no voltage source reaches |
 | `neutral_only_buses` | Vector | Buses that carry only a neutral or earth conductor |
-| `transformer_transitions` | Vector | One record per transformer (per winding pair for `n_winding`): `id`, `subtype`, `vector_group`, `phase_relation`, `bus_from`, `bus_to`, `v_from`, `v_to`, `level_from`, `level_to` |
+| `transformer_transitions` | AbstractVector | One record per transformer (per winding pair for `n_winding`): `id`, `subtype`, `vector_group`, `phase_relation`, `bus_from`, `bus_to`, `v_from`, `v_to`, `level_from`, `level_to` |
 | `high_leg_banks` | Vector | One record per power unit paired with a center-tapped lighting unit ([below](#High-leg-delta-banks)) |
 | `high_leg_units` | Vector | Power-unit ids from `high_leg_banks` of every status except `undetermined` |
 | `mixed_phase_to_neutral_buses` | Vector | Secondary buses of `verified` high-leg banks |

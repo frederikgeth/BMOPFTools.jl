@@ -145,7 +145,7 @@ function ybus_augmented(net::Dict{String,Any}; cutoffs::YbusCutoffs=YbusCutoffs(
     cutoffs = _ybus_cutoffs(cutoffs, config, :ybus_augmented)
     zmin = cutoffs.xfmr_z_ohm
 
-    system = _PassiveSystem(_passive_tables(net); cutoffs, alias_switches=(switches === :alias))
+    system = _PassiveSystem(net; cutoffs, alias_switches=(switches === :alias))
     idx = _named_rows(system.tables, system.rows)
 
     # Promote small leakage using the same reference and threshold as primitives.
