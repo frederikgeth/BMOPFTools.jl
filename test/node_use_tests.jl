@@ -75,6 +75,27 @@ _nu_codes(edit!) = [(f.code, f.component_id) for f in first(_nu_check(edit!))]
         end
     end
 
+    @testset "a grounded terminal may be given as an integer" begin
+        # Both buses earth terminal 4 and a four-pole switch joins them, so the current of
+        # its fourth pole is not determined. The label is the integer 4 or its name.
+        poles = Any["1", "2", "3", "4"]
+        function net_(label)
+            bus() = _nu_bus(poles...; perfectly_grounded_terminals=Any[label])
+            _nu_record(bus=_nu_record(s=bus(), x=bus()),
+                switch=_nu_record(sw=_nu_record(bus_from="s", bus_to="x", open_switch=false,
+                    terminal_map_from=copy(poles), terminal_map_to=copy(poles))),
+                voltage_source=_nu_record(v=_nu_record(bus="s", terminal_map=copy(poles),
+                    v_magnitude=[230.0, 230.0, 230.0, 0.0], v_angle=[0.0, -2pi / 3, 2pi / 3, 0.0])))
+        end
+        for label in (4, "4")
+            findings = _NU.Finding[]
+            _NU.integrity_check(net_(label), findings)
+            @test count(f -> f.code == "E.INT.IDEAL_LOOP", findings) == 1
+            fixed, _ = fix_case(net_(label))
+            @test fixed["switch"]["sw"]["terminal_map_from"] == ["1", "2", "3"]
+        end
+    end
+
     @testset "floating terminals" begin
         only_neutral = _nu_line(terminal_map_from=Any["n"], terminal_map_to=Any["n"])
         findings, result = _nu_check(n -> n["line"]["l"] = only_neutral)

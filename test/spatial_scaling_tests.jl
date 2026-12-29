@@ -3,6 +3,7 @@
 # Expected values are worked out by hand on buses along a straight line.
 
 const _SG = BMOPFTools
+const SPATIAL_DOUBLING_BOUND = 2.5
 
 _sg_record(; kw...) = Dict{String,Any}(string(k) => v for (k, v) in kw)
 _sg_branch(from, to; kw...) = _sg_record(; bus_from=from, bus_to=to, terminal_map_from=Any["1"],
@@ -78,6 +79,31 @@ _sg_report(net) = _SG._spatial_analysis(net, Dict{String,Any}(); config=load_con
         @test transformer["kind"] == "transformer:n_winding"
         @test [p["bus"] for p in transformer["ports"]] == ["e", "f", "e"]
         @test contexts["e"]["n_incident_branches"] == 2     # the transformer counts once
+    end
+
+    @testset "a sound line costs no record, whatever the size of the network" begin
+        # A straight feeder with one bus every 100 m and a load at each. All lengths agree
+        # with the distances, so nothing is reported.
+        function feeder(n)
+            net = _sg_net([string(k; pad=5) => 100.0k for k in 1:n])
+            for k in 2:n
+                a, b = string(k - 1; pad=5), string(k; pad=5)
+                net["line"][b] = _sg_branch(a, b; length=100.0)
+            end
+            net["load"] = Dict{String,Any}(id => _sg_record(bus=id, terminal_map=Any["1"]) for id in keys(net["bus"]))
+            return net
+        end
+        allocated(net) = (_sg_report(net); @allocated _sg_report(net))
+        small, large = feeder(1000), feeder(2000)
+        @test _sg_report(large)["length_context"]["comparison_status_counts"]["chord_check"]["passed"] == 1999
+        # Twice the network, about twice the allocations; the rest is for growing vectors.
+        @test allocated(large) <= SPATIAL_DOUBLING_BOUND * allocated(small)
+        # A faulty length costs the record of its line and of nothing else.
+        one, all_faulty = deepcopy(small), deepcopy(small)
+        one["line"]["00500"]["length"] = 40.0
+        foreach(l -> l["length"] = 40.0, values(all_faulty["line"]))
+        extra(net) = allocated(net) - allocated(small)
+        @test extra(one) <= extra(all_faulty) / 100
     end
 
     @testset "a review item lists the devices of its own buses" begin
