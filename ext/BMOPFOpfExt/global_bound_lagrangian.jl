@@ -257,6 +257,11 @@ stage is below it at a tenth of the basis elimination's time.
 """
 const _GB_FS_ACCEPT_GAP_RTOL = 1e-4
 
+# Largest normalized row violation of the candidate at which a large model
+# skips the basis elimination after the optimized shifts. A candidate that
+# meets every row this closely leaves no contradiction to find.
+const _GB_FS_SKIP_VIOLATION = 1e-6
+
 # The full-space stage first where it applies (`full_space = :always`, or
 # `:auto` on a model with more affine equalities than `dense_limit`). Its
 # bound is returned when its gap to the candidate is small; otherwise the
@@ -282,6 +287,18 @@ function _qcqp_lagrangian_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_b
         gap = fs.candidate_objective - fs.lower_bound
         gap <= BMOPFTools._global_gap_tolerance(fs.candidate_objective, fs.lower_bound;
             atol=gap_atol, rtol=_GB_FS_ACCEPT_GAP_RTOL) && return fs
+        # Not needed after the optimized shifts either, on a large model: the
+        # basis elimination charges one shift for a whole curvature block over
+        # the ball around the box, where the optimization chooses one for each
+        # coordinate over the box itself. It also proves contradictory
+        # equalities, so it still runs where the candidate violates a row.
+        d = fs.diagnostics
+        if d["full_space"]["route"] == "optimized_shift" && d["equality_rows"] > dense_limit &&
+           d["bound_source"] == "lagrangian" &&
+           d["max_candidate_violation"]["normalized"] <= _GB_FS_SKIP_VIOLATION
+            d["full_space"]["basis_path"] = "skipped"
+            return fs
+        end
     end
     res = _qcqp_basis_lower_bound(snap; box=box, multipliers=multipliers,
                                   dense_limit=dense_limit, max_basic_size=max_basic_size,

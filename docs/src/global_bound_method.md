@@ -1333,6 +1333,12 @@ estimate may take the larger (Figure 8). A bound from the penalty route
 within 10⁻⁴ (relative) of the candidate's objective is returned as it is.
 Otherwise the basis elimination runs as well: when the penalty route refused,
 its result is the answer, and when both gave a bound the larger is returned.
+On models above `dense_limit` it is left out after the optimized shifts. The
+basis elimination charges one shift for a whole curvature block, over the ball
+around the box; the optimization chooses a shift for each coordinate over the
+box itself. Of 26 reduced ENWL feeders with doubled DER, six needed the
+optimized shifts, and on those the basis elimination left gaps 50 to 640 times
+larger (measured on 2026-12-31).
 
 ![A flow from the Lagrangian through a decision on the number of affine equalities to the two routes: the penalized Hessian without a basis, and the basis elimination. The penalty route's bound is returned when it is within 10⁻⁴ of the candidate; otherwise the basis elimination runs as well and the larger bound is returned.](assets/global_bounds/flow_two_routes.svg)
 

@@ -1599,6 +1599,56 @@ end
     @test !_GBL._gb_fs_shifted_bound(1.0, w, [2.0, -0.1], _GBL._GB_FS_SHIFT_PIVOT).ok
 end
 
+@testset "Global bound: steps left out after the optimized shifts" begin
+    # min −x² + y + z with y + z = 0 on [−1, 1]³: optimum −1, box bound −3. The
+    # concave x is kept and needs a shift of 2, which no small shift reaches, so
+    # the optimized shifts run before the kept block and, because they gain,
+    # instead of it.
+    m = Model()
+    @variable(m, -1 <= x <= 1); @variable(m, -1 <= y <= 1); @variable(m, -1 <= z <= 1)
+    @constraint(m, y + z == 0)
+    @objective(m, Min, -x^2 + y + z)
+    snap = _gb_snap_at(m, [0.0, 0.0, 0.0])
+    routes(r) = [a["route"] for a in r.diagnostics["full_space"]["attempts"]]
+    r = _gb_shifted(snap; multipliers=:zero)
+    fs = r.diagnostics["full_space"]
+    @test fs["route"] == "optimized_shift"
+    @test fs["weights_skipped"] >= 1
+    @test !("kept_block" in routes(r))
+    @test -1 - GB_OPTIMIZED_SHIFT_RTOL <= r.terms["lagrangian_bound"] <= -1
+    # A smaller gap tolerance, or no optimized shifts, asks for the kept block.
+    for kw in ((gap_rtol=1e-6,), (shift_factorizations=0,))
+        k = _gb_shifted(snap; multipliers=:zero, kw...)
+        @test !haskey(k.diagnostics["full_space"], "weights_skipped")
+        @test "kept_block" in routes(k)
+    end
+
+    # Without y + z in the objective its box bound −1 is the optimum, so the
+    # optimized shifts cannot gain and the kept block runs after them.
+    @objective(m, Min, -x^2)
+    rb = _gb_shifted(_gb_snap_at(m, [0.0, 0.0, 0.0]); multipliers=:zero)
+    @test !haskey(rb.diagnostics["full_space"], "weights_skipped")
+    @test findfirst(==("optimized_shift"), routes(rb)) < findlast(==("kept_block"), routes(rb))
+    @test rb.lower_bound == -1
+
+    # The basis elimination: left out on a model above `dense_limit`, where its
+    # own bound is the lower one, and run at or below it.
+    net = _gb_case("radial3_vmax.json")
+    for c in values(net["generator"]); haskey(c, "cost") && (c["cost"] = -1 .* c["cost"]); end
+    s = _GBL._qcqp_snapshot(_gb_engine(net; per_unit=true))
+    bound(sn; kw...) = _GBL._qcqp_lower_bound(sn; kw...)
+    large = bound(s; full_space=:always, dense_limit=0)
+    small = bound(s; full_space=:always)
+    @test large.diagnostics["full_space"]["basis_path"] == "skipped"
+    @test small.diagnostics["full_space"]["basis_path"] != "skipped"
+    @test large.lower_bound === small.lower_bound
+    @test bound(s; full_space=:never).lower_bound <= large.lower_bound
+    # It still runs for a candidate that violates a row.
+    off = _GBL._qcqp_lower_bound(_gb_snap_at(m, [0.0, 0.0, 0.1]);
+                                 multipliers=:zero, full_space=:always, dense_limit=0)
+    @test get(off.diagnostics["full_space"], "basis_path", "") != "skipped"
+end
+
 @testset "Global bound: optimized shifts on engine cases and random models" begin
     # Negated generator costs leave radial3_vmax a gap from negative curvature.
     # The bound may only rise, and stays below the solved candidate.

@@ -102,15 +102,23 @@ such choice gives a valid bound; the iteration affects only how tight it is.
 The multipliers of the other constraints stay as given, and the best bound of
 this kind can still leave a gap.
 
+The optimized shifts run before the remaining weights of the kept block at the
+first sign that the kept block will not close the gap: no small shift is
+enough, or no positive definite factored block exists. Those weights then run
+only if the optimized shifts gain nothing. With a `gap_rtol` below 10⁻⁴ the
+kept block always runs first.
+
 `full_space` selects when the route runs: `:auto` (default) on models above
-`dense_limit`, `:always`, or `:never`. Its outcome decides what is returned:
+`dense_limit`, `:always`, or `:never`. Its outcome decides what is returned (the figure leaves out the optimized
+shifts, which the table includes):
 
 ![A flow from the Lagrangian through a decision on the number of affine equalities to the two routes: the penalized Hessian without a basis, and the basis elimination. The penalty route's bound is returned when it is within 10⁻⁴ of the candidate; otherwise the basis elimination runs as well and the larger bound is returned.](assets/global_bounds/flow_two_routes.svg)
 
 | outcome of the penalty route | what happens | `diagnostics["elimination"]` |
 |---|---|---|
 | a bound below the candidate's objective by at most `gap_atol` plus 10⁻⁴ of the larger magnitude of the two | returned; the basis elimination does not run | `"full_space"` |
-| a looser bound | the basis elimination runs too, and the larger bound is returned | `"full_space"`, or `"dense"` / `"sparse"` |
+| a looser bound from the optimized shifts, on a model above `dense_limit` | returned; the basis elimination does not run, unless the objective's box bound is larger or the candidate violates a row by more than 10⁻⁶ | `"full_space"` |
+| any other looser bound | the basis elimination runs too, and the larger bound is returned | `"full_space"`, or `"dense"` / `"sparse"` |
 | refused | the basis elimination's result is returned | `"dense"` / `"sparse"` |
 
 The kept block gives a tight bound where the Lagrangian is convex along the
@@ -145,7 +153,8 @@ Both figures are reported.
 | `kept_coordinates`, `coupled_kept_coordinates`, `kept_set_rounds`, `factorizations` | Size of the kept set, how many of its coordinates are coupled to the factored block, and the work spent finding it. |
 | `kept_block_rounding` | `entrywise_bound` (bounded rounding of the kept block), `residual_term_estimate` (the estimated term, with its factor) and `residual_term_bound` (its worst-case bound, not used unless smaller). All in objective units. |
 | `threads` | Most tasks that formed the kept block at the same time: the keyword `threads` (default 1), capped by `Threads.nthreads()`, the number of 64-column blocks and `max_workspace_bytes`. It does not change the result. |
-| `basis_path`, `lower_bound` | When the basis elimination ran after an accepted route: `"tighter"` (its bound was returned; `lower_bound` is the route's own), `"looser"`, or `"refused: …"`. |
+| `weights_skipped` | Penalty weights of the kept block that were not tried, because the optimized shifts ran first and gave a larger bound. Absent when there were none. |
+| `basis_path`, `lower_bound` | After an accepted route that leaves the gap open: `"tighter"` (the basis elimination's bound was returned; `lower_bound` is the route's own), `"looser"`, `"refused: …"`, or `"skipped"` when it did not run. |
 | `seconds` | Time spent in the route. |
 
 ### [Accuracy of the basis elimination](@id global-bounds-accuracy)

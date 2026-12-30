@@ -4417,7 +4417,8 @@ which, with both values in `terms["lagrangian_bound"]` and
   where the penalized Hessian has negative eigenvalues; the basis elimination
   then runs as before. It also runs when the stage's bound is below the
   candidate by more than `gap_atol` plus 10⁻⁴ of the larger magnitude, and
-  the larger of the two bounds is returned. `diagnostics["elimination"]` is `"full_space"` when the stage
+  the larger of the two bounds is returned, except that a model above
+  `dense_limit` keeps the bound of the optimized shifts (below) without it. `diagnostics["elimination"]` is `"full_space"` when the stage
   gave the result, and `diagnostics["full_space"]` describes the attempt.
   Where the kept set makes the stage expensive it first tries a route that
   gives those coordinates a small artificial curvature instead (a diagonal

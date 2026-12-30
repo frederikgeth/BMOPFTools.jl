@@ -411,7 +411,20 @@ function _gb_full_space_bound(snap::_QcqpSnapshot, box::_QcqpBox;
     # The diagonal shift, over the weights in ascending order. The kept sets
     # are stored for the kept-block route below, which runs when no weight
     # gives a shifted bound within the acceptance gap.
+    #
+    # `defer`: where the early weights show that neither route will close the
+    # gap, the optimized shifts run before the remaining weights, which then run
+    # only if the shifts gain nothing. The objective's box bound is returned when
+    # it is the largest, so where it closes the gap, or lies above the candidate,
+    # there is nothing to gain from them. A caller who asks for less than the
+    # acceptance gap gets the tighter kept block first.
+    accepted(lb) = fstar - lb <= BMOPFTools._global_gap_tolerance(fstar, lb;
+        atol=gap_atol, rtol=_GB_FS_ACCEPT_GAP_RTOL)
+    ebox = _objective_box_bound(fobj, box.lo, box.hi)
+    known = ebox === nothing ? -Inf : _float_down(ebox)
+    defer = shift_factorizations > 0 && !accepted(known) && gap_rtol >= _GB_FS_ACCEPT_GAP_RTOL
     kept_sets = Dict{Float64,Any}()
+    unshifted = Set{Float64}()          # weights at which no small shift was enough
     shift_rtol = min(gap_rtol, _GB_FS_ACCEPT_GAP_RTOL)
     tol = BMOPFTools._global_gap_tolerance(fstar, fstar; atol=gap_atol, rtol=shift_rtol)
     for weight in weights
@@ -420,13 +433,16 @@ function _gb_full_space_bound(snap::_QcqpSnapshot, box::_QcqpBox;
         ta = time()
         prep = prepare(σ, nothing)
         haskey(prep, :ks) && (kept_sets[weight] = prep.ks)
-        prep.ok || continue
+        if !prep.ok
+            defer && _gb_fs_no_block(prep) && break
+            continue
+        end
         _gb_fs_work(prep.K, prep.Ks, prep.ks) >= shift_work || break
         out = _gb_fs_shift(σ, prep, box, x, inert, ρ, tol)
         push!(attempts, Dict{String,Any}("penalty_weight" => σ, "seconds" => time() - ta,
             "route" => "diagonal_shift", "outcome" => out.ok ? "bound" : out.why,
             "kept_coordinates" => count(prep.ks.C)))
-        out.ok || continue
+        out.ok || (push!(unshifted, weight); continue)
         lb = lower(out)
         lb === nothing && continue
         if fstar - lb <= BMOPFTools._global_gap_tolerance(fstar, lb; atol=gap_atol, rtol=shift_rtol)
@@ -437,39 +453,53 @@ function _gb_full_space_bound(snap::_QcqpSnapshot, box::_QcqpBox;
     end
     shifted = best !== nothing
 
-    for weight in (shifted ? () : weights)
-        σ = weight * hscale
-        tried += 1
-        ta = time()
-        prep = prepare(σ, get(kept_sets, weight, nothing))
-        out = prep.ok ? _gb_fs_attempt(σ, prep, ρ, max_workspace_bytes, threads) : prep
-        last = out
-        push!(attempts, Dict{String,Any}("penalty_weight" => σ, "seconds" => time() - ta,
-            "route" => "kept_block", "outcome" => out.ok ? "bound" : out.why,
-            "kept_coordinates" => get(out, :k, nothing)))
-        out.ok || continue
-        lb = lower(out)
-        lb === nothing && continue
-        (best === nothing || lb > best.lb) && (best = (; lb, out, σ))
-        fstar - best.lb <= BMOPFTools._global_gap_tolerance(fstar, best.lb;
-            atol=gap_atol, rtol=_GB_FS_ACCEPT_GAP_RTOL) && break
-        negative = out.λmin < -out.εmax ? -out.λmin : 0.0
-        if negative > 0 && prev_negative > 0 && negative > prev_negative / 2
-            fs["stopped"] = "negative curvature of the kept block persists (λ_min = $(out.λmin))"
-            break
-        end
-        prev_negative = negative
-    end
-    fs["weights_tried"] = shifted ? length(attempts) : tried
     route = shifted ? "diagonal_shift" : "kept_block"
 
+    # The kept block over the weights `ws`. Returns the weights it left out.
+    # With `defer` it stops where the optimized shifts are the better use of
+    # the time: before an expensive kept block at a weight where no shift within
+    # the acceptance gap was enough, and after a weight without a positive
+    # definite factored block, because a larger weight flags more coordinates.
+    function kept_block!(ws; defer::Bool)
+        for (i, weight) in enumerate(ws)
+            local σ, ta, prep, out, lb, negative
+            defer && weight in unshifted && return ws[i:end]
+            σ = weight * hscale
+            tried += 1
+            ta = time()
+            prep = prepare(σ, get(kept_sets, weight, nothing))
+            out = prep.ok ? _gb_fs_attempt(σ, prep, ρ, max_workspace_bytes, threads) : prep
+            last = out
+            push!(attempts, Dict{String,Any}("penalty_weight" => σ, "seconds" => time() - ta,
+                "route" => "kept_block", "outcome" => out.ok ? "bound" : out.why,
+                "kept_coordinates" => get(out, :k, nothing)))
+            if !prep.ok
+                defer && _gb_fs_no_block(prep) && return ws[i+1:end]
+                continue
+            end
+            out.ok || continue
+            lb = lower(out)
+            lb === nothing && continue
+            if best === nothing || lb > best.lb
+                best = (; lb, out, σ)
+                route = "kept_block"
+            end
+            fstar - best.lb <= BMOPFTools._global_gap_tolerance(fstar, best.lb;
+                atol=gap_atol, rtol=_GB_FS_ACCEPT_GAP_RTOL) && break
+            negative = out.λmin < -out.εmax ? -out.λmin : 0.0
+            if negative > 0 && prev_negative > 0 && negative > prev_negative / 2
+                fs["stopped"] = "negative curvature of the kept block persists (λ_min = $(out.λmin))"
+                break
+            end
+            prev_negative = negative
+        end
+        return ws[1:0]
+    end
+
+    left = shifted ? weights[1:0] : kept_block!(weights; defer)
+    best === nothing || (known = max(known, best.lb))
+
     # Optimized shifts, when the gap is still open.
-    accepted(lb) = fstar - lb <= BMOPFTools._global_gap_tolerance(fstar, lb;
-        atol=gap_atol, rtol=_GB_FS_ACCEPT_GAP_RTOL)
-    # The objective's box bound is returned when it is the largest, so where it
-    # closes the gap, or lies above the candidate, there is nothing to gain.
-    ebox = _objective_box_bound(fobj, box.lo, box.hi)
-    known = max(best === nothing ? -Inf : best.lb, ebox === nothing ? -Inf : _float_down(ebox))
     if shift_factorizations > 0 && !accepted(known)
         # A candidate with a zero objective sets no scale: the open gap does.
         scale = max(abs(fstar), gap_atol, isfinite(known) ? 1e-3 * (fstar - known) : 0.0)
@@ -496,6 +526,16 @@ function _gb_full_space_bound(snap::_QcqpSnapshot, box::_QcqpBox;
             break
         end
     end
+    # The deferred weights run where the optimized shifts gained nothing.
+    improved = route == "optimized_shift" && best.lb > known
+    if !isempty(left)
+        if improved
+            fs["weights_skipped"] = length(left)
+        else
+            kept_block!(left; defer=false)
+        end
+    end
+    fs["weights_tried"] = shifted ? length(attempts) : tried
     if best !== nothing
         lb, out, σ = best.lb, best.out, best.σ
         terms = Dict{String,Float64}(
@@ -592,6 +632,10 @@ function _gb_fs_prepare(σ, H, absH, Herr, AtA, absAtA, Ah, absAh, res, reserr, 
                                          k=count(ks.C), ks)
     return (; ok=true, why="", σ, K, Kabs, Kerr, g, gerr, dg, Ks, ks)
 end
+
+# Whether a weight failed because no positive definite factored block exists,
+# and not because of negative eigenvalues or a term that is not finite.
+_gb_fs_no_block(prep) = !prep.ok && haskey(prep, :ks) && prep.ks.negative == 0
 
 # Allowances on the test D⁻¹A D⁻¹ − θI ≻ 0 by a Cholesky factor `F` of the
 # scaled, shifted matrix `As` (`D = diag(d)`): the factorization's backward
