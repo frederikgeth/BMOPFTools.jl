@@ -1204,6 +1204,66 @@ finite box cannot be kept, since it has no radius; its boxed neighbors in
 ``K`` are kept in its place, and when that leaves no positive definite block
 the route refuses.
 
+**A shift instead of the kept block.** ``M_C`` needs one solve per kept
+coordinate, which on the 171,846-variable model (4,980 kept coordinates) is
+nearly all of the route's time. The kept coordinates can instead be given
+curvature. For any ``s \ge 0`` on boxed coordinates and every ``x`` in the box,
+
+```math
+q(x) \;\ge\; q(x) - \tfrac12 \sum_j s_j\, (x_j - \ell_j)(u_j - x_j),
+```
+
+because each product is nonnegative there. The right-hand side is a quadratic
+with Hessian ``K + S``, ``S = \operatorname{diag}(s)``. If
+``K + S \succeq \theta D^2`` with ``\theta > 0``, its minimum over all ``x`` is
+bounded by the identity above with nothing kept: one factorization and a few
+solves. The price is at most ``\tfrac18 \sum_j s_j (u_j - \ell_j)^2``.
+
+The shift is spread so that every kept coordinate has the same largest cost,
+and a bisection finds the smallest one, on a grid of quarter decades, whose
+Cholesky succeeds. It must exceed the threshold ``\theta`` on the scale of
+``K``, so its cost is proportional to ``\theta`` and to the weight. The route
+therefore uses ``\theta = 10^{-11}``, raised to three times the rounding
+allowances of the test where those are larger, instead of ``10^{-9}``. No
+term of this route is an estimate of the kind made for ``W^\top R_W`` in the
+table below.
+
+The shift is tried when forming ``M_C`` would be expensive, and only a bound
+within the acceptance gap is returned.
+
+**Optimized shifts.** Under negative curvature the choice of ``s`` matters. The
+inequality holds for every ``s \ge 0`` and, because ``\hat A x = \hat b`` at
+every feasible point, for every change ``\lambda`` of the multipliers of the
+circuit laws. The best bound of this form is
+
+```math
+\max_{s \ge 0,\ \lambda}\ \min_x\; q(x) + \lambda^\top(\hat A x - \hat b)
+ - \tfrac12 \sum_j s_j\, (x_j - \ell_j)(u_j - x_j).
+```
+
+The inner minimum is concave in ``(s, \lambda)``, and finite only where
+``K + S`` is positive semidefinite: this is a Lagrangian dual with a constraint
+for each box. The route adds the barrier ``\tfrac{\mu}{2} \log\det(K + S)`` and
+raises the sum for a decreasing sequence of ``\mu`` with a limited-memory
+quasi-Newton method in ``\log s`` and ``\lambda``. With ``x^*`` the inner minimizer,
+``Z = (K+S)^{-1}`` and ``c_j`` the center of the box, the derivative for ``s_j`` is
+
+```math
+\tfrac12 \Bigl[ (x^*_j - c_j)^2 + \mu Z_{jj} - \tfrac14 (u_j - \ell_j)^2 \Bigr].
+```
+
+Only the diagonal of ``Z`` is needed. It follows from the entries of ``Z`` on the
+pattern of the sparse Cholesky factor (Takahashi's equations), at a cost
+comparable to the factorization, so no dense matrix is formed.
+
+At the optimum ``K + S`` is singular in the directions that limit the bound. A
+minimum computed with the plain solves is then wrong by more than the gap, so
+the iteration uses the matrix it has factored, ``K + S - \theta D^2``,
+throughout. Whatever it returns is only a proposal: the bound is computed
+afterwards from ``s`` and ``\lambda`` with the definiteness test and the allowances
+of the plain shift. The multipliers of the other constraints are not changed,
+and the maximum above can lie below the global optimum, so a gap can remain.
+
 **Choosing the weight.** The example shows the lower limit: below a
 threshold the curvature left on the kept coordinates is negative. The route
 detects this before it forms ``M_C``, by counting the negative eigenvalues of

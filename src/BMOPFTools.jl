@@ -4342,7 +4342,7 @@ const GLOBAL_BOUND_IPOPT_OPTIONS = ("tol" => 1e-10, "constr_viol_tol" => 1e-10,
     BMOPFTools.bound_opf_global_optimum(ctx; method=:estimate, multipliers=:solver,
         dense_limit=4000, max_basic_size=typemax(Int), max_workspace_bytes=8 * 2.0^30,
         max_variables=200, shift_attempts=20,
-        full_space=:auto, gap_rtol=1e-4, gap_atol=1e-6) -> OpfGlobalBound
+        full_space=:auto, threads=1, shift_factorizations=300, gap_rtol=1e-4, gap_atol=1e-6) -> OpfGlobalBound
 
 Return a lower bound on the **global** optimum of a solved OPF, computed
 from the local solution and its multipliers, in the objective's units. No
@@ -4419,12 +4419,29 @@ which, with both values in `terms["lagrangian_bound"]` and
   candidate by more than `gap_atol` plus 10⁻⁴ of the larger magnitude, and
   the larger of the two bounds is returned. `diagnostics["elimination"]` is `"full_space"` when the stage
   gave the result, and `diagnostics["full_space"]` describes the attempt.
+  Where the kept set makes the stage expensive it first tries a route that
+  gives those coordinates a small artificial curvature instead (a diagonal
+  shift). That bound is looser but still within `gap_atol` plus the smaller of
+  `gap_rtol` and 10⁻⁴; ask for a smaller `gap_rtol` to get the tighter one.
+  `diagnostics["full_space"]["route"]` names the route that gave the bound.
+  Where the gap stays open, usually because of negative curvature, the stage
+  optimizes such shifts for all boxed coordinates (`shift_factorizations`).
   Ignored with `method = :verified`.
 - `max_basic_size` — refuse (`:indeterminate`) models whose basic block is
   larger, to cap time and memory.
 - `max_workspace_bytes` — refuse models whose estimated dense workspace
   (T and |T|, the reduced Hessian and its rounding bound, the dense inverse,
   block temporaries) is larger, before anything large is allocated.
+- `threads` — most Julia tasks that form the kept block of the full-space
+  stage at the same time, also capped by `Threads.nthreads()`. The default 1
+  runs no extra task. The result is the same for any value. Each task holds
+  its own dense arrays, so fewer run when more would exceed
+  `max_workspace_bytes`; `diagnostics["full_space"]["threads"]` is the number
+  used. Ignored by the basis elimination and with `method = :verified`.
+- `shift_factorizations` — most sparse factorizations spent on optimizing the
+  shifts (default 300; a few more compute the bound itself). 0 switches the
+  optimization off. It runs only in the full-space stage, so pass
+  `full_space = :always` to use it on a model below `dense_limit`.
 - `max_variables`, `shift_attempts` — size limit of the verified path, and how
   many times it doubles a rejected proposed shift before it falls back to an
   exact Gershgorin shift. `shift_attempts = 0` disables only the shift; the

@@ -20,6 +20,9 @@ const _GBL = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
 # magnitudes it combines (n ≲ 100 terms on these cases) and prevfloat steps:
 # a tight bound may sit this far, relatively, below the closed-form value.
 const GB_ROUNDING_MARGIN_RTOL = 1e-10
+# The optimized shifts stop when the gap improves by less than 2 % over two
+# levels, so they are that close to the best shift, relative to the gap.
+const GB_OPTIMIZED_SHIFT_RTOL = 0.02
 
 _gb_tight(lb, value) = lb <= value && value - lb <= GB_ROUNDING_MARGIN_RTOL * max(1.0, abs(value))
 
@@ -904,14 +907,16 @@ end
     rows = _GBL._qcqp_snapshot(ctx).rows
     y = [(r.dual === nothing ? 0.0 : r.dual) *
          (r.kind == :quadratic && _GBL._is_equality(r) ? -1 : 1) for r in rows]
-    b = BMOPFTools.bound_opf_global_optimum(ctx; full_space=:always, multipliers=y)
+    b = BMOPFTools.bound_opf_global_optimum(ctx; full_space=:always, multipliers=y,
+                                            shift_factorizations=0)
     @test b.status == :bounded
     @test b.diagnostics["elimination"] == "dense"
     # "bound" can never be shorter than one stage it covers. Were a stage left
     # out, a single run could still pass when the other stage happened to take
     # longer, so repeat it.
     for _ in 1:20
-        r = BMOPFTools.bound_opf_global_optimum(ctx; full_space=:always, multipliers=y)
+        r = BMOPFTools.bound_opf_global_optimum(ctx; full_space=:always, multipliers=y,
+                                            shift_factorizations=0)
         rt = r.runtime
         @test rt["bound"] >= r.diagnostics["full_space"]["seconds"] > 0
         @test rt["snapshot"] + rt["box"] + rt["bound"] <= rt["total"]
@@ -1266,7 +1271,7 @@ end
     @constraint(mw, xw^2 == 1)
     @objective(mw, Min, xw)
     _gb_solve!(mw)
-    rw = _gb_bound(mw; full_space=:always)
+    rw = _gb_bound(mw; full_space=:always, shift_factorizations=0)
     @test rw.status == :bounded
     @test rw.diagnostics["elimination"] == "dense"
     @test rw.diagnostics["full_space"]["status"] == "refused"
@@ -1341,6 +1346,290 @@ end
                                 _GBL._GB_FS_PIVOT)
     @test kneg.factor === nothing
     @test kneg.negative == 1
+end
+
+@testset "Global bound: kept-block kernels" begin
+    # Small integers, so every product and sum is exact and `==` is the right
+    # comparison; the expected values are dense matrix products.
+    K = SparseArrays.sparse([2.0 0 -1; 0 3 0; 0 0 0; 4 0 5])
+    F = SparseArrays.sparse([1.0 0 2; 0 0 0; 0 7 0; 1 0 1])   # pattern not nested in K's
+    X = [1.0 -2; 3 4; -5 6]
+    P = _GBL._gb_fs_pair(K, F)
+    Yt = ones(2, 4); Zt = fill(2.0, 2, 4)
+    _GBL._gb_fs_pair_mul!(Yt, Zt, P, permutedims(X))
+    @test Yt == 1 .+ permutedims(Matrix(K) * X)
+    @test Zt == 2 .+ permutedims(Matrix(F) * abs.(X))
+    Yt = ones(2, 4)
+    _GBL._gb_fs_mul!(Yt, K, permutedims(X))
+    @test Yt == 1 .+ permutedims(Matrix(K) * X)
+    @test _GBL._gb_fs_columns_t!(fill(9.0, 2, 4), K, 2:3) == permutedims(Matrix(K)[:, 2:3])
+    # The inner loops skip bounds checks, so the sizes are checked before them.
+    @test_throws DimensionMismatch _GBL._gb_fs_pair(K, F[:, 1:2])
+    @test_throws DimensionMismatch _GBL._gb_fs_pair_mul!(ones(2, 3), ones(2, 4), P, permutedims(X))
+    @test_throws DimensionMismatch _GBL._gb_fs_mul!(ones(2, 4), K, ones(2, 4))
+end
+
+@testset "Global bound: kept block formed by several workers" begin
+    # min w·z with y = Σ zᵢ, y free: every zᵢ is flat once y is eliminated, and
+    # all are coupled to the one factored component, so the kept block needs
+    # several column blocks. Optimum −Σ|wᵢ|.
+    n = 3 * _GBL._GB_FS_BLOCK + 8
+    w = [1 + (i % 7) / 7 for i in 1:n]
+    m = Model()
+    @variable(m, y); @variable(m, -1 <= z[1:n] <= 1)
+    @constraint(m, y == sum(z))
+    @objective(m, Min, sum(w[i] * z[i] for i in 1:n))
+    _gb_solve!(m)
+    opt = -sum(abs, w)
+    one = _gb_bound(m; full_space=:always)
+    @test one.diagnostics["full_space"]["threads"] == 1
+    @test one.diagnostics["full_space"]["factored_components"] == 1
+    @test one.diagnostics["full_space"]["coupled_kept_coordinates"] > 3 * _GBL._GB_FS_BLOCK
+    @test one.lower_bound <= opt
+    @test opt - one.lower_bound <= GB_ROUNDING_MARGIN_RTOL * abs(opt)
+    # The same bits for any number of workers: the blocks share no output.
+    many = _gb_bound(m; full_space=:always, threads=4)
+    @test many.diagnostics["full_space"]["threads"] == min(4, Threads.nthreads())
+    @test many.lower_bound === one.lower_bound
+    @test many.terms == one.terms
+    # The workspace limit reduces the workers before it refuses the model:
+    # room for the kept block (four k × k arrays) and one worker's arrays on
+    # the n + 1 − k factored coordinates, not for two workers.
+    k = one.diagnostics["full_space"]["kept_coordinates"]
+    arrays = 8 * _GBL._GB_FS_BLOCK_ARRAYS * (n + 1 - k) * _GBL._GB_FS_BLOCK
+    tight = _gb_bound(m; full_space=:always, threads=4,
+                      max_workspace_bytes=8 * 4 * k^2 + 1.5 * arrays)
+    @test tight.diagnostics["full_space"]["threads"] == 1
+    @test tight.lower_bound === one.lower_bound
+
+    ctx = _gb_engine(_gb_case("radial3_vmax.json"); per_unit=true)
+    @test_throws ArgumentError BMOPFTools.bound_opf_global_optimum(ctx; threads=0)
+    a = BMOPFTools.bound_opf_global_optimum(ctx; full_space=:always)
+    b = BMOPFTools.bound_opf_global_optimum(ctx; full_space=:always, threads=2)
+    @test a.lower_bound === b.lower_bound
+end
+
+# The full-space stage with the diagonal-shift route tried at any model size.
+_gb_shifted(snap; kw...) = _GBL._gb_full_space_bound(snap, _GBL._qcqp_box(snap); shift_work=0.0, kw...)
+
+@testset "Global bound: diagonal-shift route, closed forms" begin
+    # min w·z with y = Σ zᵢ, y free, −1 ≤ z ≤ 1: the Lagrangian is affine, so
+    # every curvature the bound needs must come from the shift. Optimum −Σ|wᵢ|.
+    n = 40
+    w = [(-1)^i * (1 + (i % 7) / 7) for i in 1:n]
+    opt = -sum(abs, w)
+    m = Model()
+    @variable(m, y); @variable(m, -1 <= z[1:n] <= 1)
+    @constraint(m, y == sum(z))
+    @objective(m, Min, sum(w[i] * z[i] for i in 1:n))
+    _gb_solve!(m)
+    snap = _GBL._qcqp_snapshot(m)
+    r = _gb_shifted(snap)
+    d = r.diagnostics["full_space"]
+    @test r.status == :bounded
+    @test d["route"] == "diagonal_shift"
+    @test d["shifted_coordinates"] > 0 && d["kept_coordinates"] == 0
+    @test r.diagnostics["min_reduced_eigenvalue_matrix"] == "none"
+    @test 0 < d["pivot_threshold"] <= _GBL._GB_FS_PIVOT
+    @test r.lower_bound <= opt
+    tol(rtol) = BMOPFTools._global_gap_tolerance(r.candidate_objective, r.lower_bound;
+                                                 atol=_GBL._GB_OPEN_GAP_ATOL, rtol=rtol)
+    @test r.candidate_objective - r.lower_bound <= tol(_GBL._GB_FS_ACCEPT_GAP_RTOL)
+
+    # A zero gap tolerance rules the shift out: the kept block gives the bound.
+    k = _gb_shifted(snap; gap_rtol=0.0, gap_atol=0.0)
+    @test k.diagnostics["full_space"]["route"] == "kept_block"
+    @test _gb_tight(k.lower_bound, opt)
+    # A small model takes the kept block by default, with the same bound.
+    kd = _gb_bound(m; full_space=:always)
+    @test kd.diagnostics["full_space"]["route"] == "kept_block"
+    @test kd.lower_bound === k.lower_bound
+
+    # The work estimate: components of sizes 2 and 1, coupled to 2 and 1 of
+    # the kept coordinates 4 and 5, so 2·2 + 1·1.
+    K = SparseArrays.sparse([4.0 1 0 1 0; 1 4 0 0 1; 0 0 4 0 1; 1 0 0 4 0; 0 1 1 0 4])
+    @test _GBL._gb_fs_work(K, K, (; U=[1, 2, 3], C=[false, false, false, true, true])) == 5
+
+    # min z with y = z, −1 ≤ z ≤ 1, no multipliers. With a shift of 1 the
+    # function is z − ½(1 − z²) = ½(z + 1)² − 1, whose minimum over all z is
+    # −1, so the bound is −1 from any candidate. The gap tolerance is chosen
+    # so that the smallest shift of the grid, 2·10⁻⁴ tol/ρ², is 1. This fixes
+    # the sign and size of the shift's constant and gradient.
+    ms = Model()
+    @variable(ms, ys); @variable(ms, -1 <= zs <= 1)
+    @constraint(ms, ys == zs)
+    @objective(ms, Min, zs)
+    _gb_solve!(ms)
+    for z0 in (1.0, 0.5, -0.25, -1.0)
+        radius = 1 + abs(z0)
+        rs = _gb_shifted(_gb_snap_at(ms, [z0, z0]); multipliers=:zero,
+                         gap_atol=radius^2 / 2e-4, gap_rtol=0.0)
+        @test rs.diagnostics["full_space"]["route"] == "diagonal_shift"
+        @test _gb_tight(rs.terms["lagrangian_bound"], -1.0)
+        # ½·(z₀ + 1)(1 − z₀) is taken off at the candidate.
+        @test rs.diagnostics["full_space"]["shift_cost"] ≈ (1 - z0^2) / 2 rtol=GB_ROUNDING_MARGIN_RTOL atol=GB_ROUNDING_MARGIN_RTOL
+    end
+
+    # x = 1 is feasible for x² = 1 and the Lagrangian is concave there. The
+    # shift route must not turn the refusal into a bound above the optimum −1.
+    mw = Model()
+    @variable(mw, xw, start = 1.0)
+    @constraint(mw, xw^2 == 1)
+    @objective(mw, Min, xw)
+    _gb_solve!(mw)
+    rw = _gb_shifted(_GBL._qcqp_snapshot(mw); gap_atol=10.0)
+    @test rw.status != :bounded || rw.lower_bound <= -1
+end
+
+@testset "Global bound: diagonal-shift route on engine cases and random models" begin
+    # Against independent Gurobi bounds.
+    for file in ("radial3_vmax.json", "fourwire2_vmax.json"), per_unit in (false, true)
+        @testset "$file per_unit=$per_unit" begin
+            r = _gb_shifted(_GBL._qcqp_snapshot(_gb_engine(_gb_case(file); per_unit).model))
+            @test r.status == :bounded
+            g = GB_GUROBI[file]
+            tol = GLOBAL_OPTIMALITY_GAP_ATOL + _GBL._GB_FS_ACCEPT_GAP_RTOL * abs(g)
+            @test g - tol <= r.lower_bound <= g + GLOBAL_OPTIMALITY_GAP_RTOL * abs(g)
+        end
+    end
+    # Never above the exact objective of a feasible point, for arbitrary
+    # candidates (also outside the box) and multipliers. A wide absolute gap
+    # tolerance lets the route accept, and shift, far from an optimum.
+    rng = Random.MersenneTwister(809)
+    shifted = 0
+    for _ in 1:200
+        m, xs, lo, hi = _gb_random_qcqp(rng)
+        s0 = _GBL._qcqp_snapshot(m)
+        best = _gb_feasible_objective(s0, xs, lo, hi, rng)
+        for anchor in (xs, [lo[i] + (1.4 * rand(rng) - 0.2) * (hi[i] - lo[i]) for i in eachindex(xs)]),
+            mult in (:zero, 3 .* randn(rng, length(s0.rows))), gap_atol in (1e2, 1e6)
+            r = _gb_shifted(_gb_snap_at(m, anchor); multipliers=mult, gap_atol)
+            (r !== nothing && r.status == :bounded) || continue
+            r.diagnostics["full_space"]["route"] == "diagonal_shift" || continue
+            shifted += 1
+            @test Rational{BigInt}(r.terms["lagrangian_bound"]) <= best
+        end
+    end
+    @test shifted > 0
+end
+
+@testset "Global bound: optimized shifts, helpers" begin
+    # Diagonal of the inverse from the Cholesky factor, against a dense inverse,
+    # on a pattern with fill and a permutation.
+    A = SparseArrays.sparse([4.0 1 0 0 1; 1 5 2 0 0; 0 2 6 1 0; 0 0 1 3 1; 1 0 0 1 7])
+    F = LinearAlgebra.cholesky(LinearAlgebra.Symmetric(A))
+    z = _GBL._gb_fs_inverse_diagonal(SparseArrays.sparse(F.L), F.p)
+    @test z ≈ LinearAlgebra.diag(inv(Matrix(A))) rtol=GB_ROUNDING_MARGIN_RTOL
+end
+
+@testset "Global bound: optimized shifts, closed forms" begin
+    # min −x² + y²/2 with y = x/2 + t, −1 ≤ x, t ≤ 1, from the stationary point
+    # 0 with zero multipliers. On the box f ≥ −x² + y²/2 ≥ −1 + 0, attained
+    # at x = 1, t = −1/2: optimum −1. The shift 2 on x alone gives
+    # −x² − (1 − x²) + y²/2 ≥ −1, so the best shifted bound is the optimum.
+    # The kept block charges the curvature twice over from here.
+    m = Model()
+    @variable(m, -1 <= x <= 1); @variable(m, -1 <= t <= 1); @variable(m, y)
+    @constraint(m, y == x / 2 + t)
+    @objective(m, Min, -x^2 + y^2 / 2)
+    snap = _gb_snap_at(m, [0.0, 0.0, 0.0])
+    opt = -1.0
+    box = _GBL._qcqp_box(snap)
+    stage(; kw...) = _GBL._gb_full_space_bound(snap, box; multipliers=:zero, kw...)
+    r = stage()
+    lag = r.terms["lagrangian_bound"]
+    @test r.diagnostics["full_space"]["route"] == "optimized_shift"
+    @test lag <= opt
+    @test opt - lag <= GB_OPTIMIZED_SHIFT_RTOL
+    @test r.diagnostics["full_space"]["shifted_coordinates"] >= 1
+    # The same bits on a second run: the limit is a count, not a time.
+    @test stage().terms["lagrangian_bound"] === lag
+    # A limit of 0 switches the route off, and a small one is respected apart
+    # from the few factorizations of the bound itself.
+    off = stage(; shift_factorizations=0)
+    @test all(a -> a["route"] != "optimized_shift", off.diagnostics["full_space"]["attempts"])
+    few = stage(; shift_factorizations=20).diagnostics["full_space"]["attempts"][end]
+    @test few["route"] == "optimized_shift" && few["factorizations"] <= 20 + 6
+
+    # Multipliers of the affine equality: min z with y = z from zero
+    # multipliers. The Lagrangian z + λ(y − z) is optimized over λ as well;
+    # the optimum is −1.
+    ms = Model()
+    @variable(ms, ys); @variable(ms, -1 <= zs <= 1)
+    @constraint(ms, ys == zs)
+    @objective(ms, Min, zs - zs^2 / 4)
+    ss = _gb_snap_at(ms, [0.5, 0.5])
+    rs = _GBL._gb_full_space_bound(ss, _GBL._qcqp_box(ss); multipliers=:zero)
+    @test rs.terms["lagrangian_bound"] <= -1.25
+    @test -1.25 - rs.terms["lagrangian_bound"] <= GB_OPTIMIZED_SHIFT_RTOL * (rs.candidate_objective + 1.25)
+
+    # The certificate alone, for a shift and a multiplier given by hand. With
+    # y = z, objective z, shift 1 and multiplier λ on the scaled row y − z, the
+    # function is z + λ(y − z) + ½σ(y − z)² − ½(1 − z²). With e = y − z it
+    # splits into ½(z + 1)² − 1 and λe + ½σe², whose minima are −1 and −λ²/(2σ).
+    mc = Model()
+    @variable(mc, yc); @variable(mc, -1 <= zc <= 1)
+    @constraint(mc, yc == zc)
+    @objective(mc, Min, zc)
+    for x0 in ([0.5, 0.5], [0.25, 0.75]), λ in (0.0, 3.0, -7.0)
+        σ = 100.0
+        g0 = σ * (x0[1] - x0[2])                # the penalty's gradient at x0
+        spz(M) = SparseArrays.sparse(M)
+        K = spz(σ * [1.0 -1; -1 1])
+        zero2 = spz(zeros(2, 2))
+        asm = (; K, Kabs=abs.(K), Kerr=zero2, g=[g0, 1 - g0], gerr=zeros(2))
+        bx = (; lo=[-Inf, -1.0], hi=[Inf, 1.0])
+        w = _GBL._gb_fs_shifted(asm, bx, x0, falses(2))
+        At = spz(reshape([1.0, -1.0], 2, 1))
+        eq = (; At, absAt=abs.(At), res=[x0[1] - x0[2]], reserr=[0.0])
+        out = _GBL._gb_fs_shifted_bound(σ, w, [0.0, 1.0], _GBL._GB_FS_SHIFT_PIVOT; λ=[λ], eq)
+        @test out.ok
+        # q at x0 is the objective plus the penalty.
+        lb = x0[2] + σ / 2 * (x0[1] - x0[2])^2 + out.c0 - out.c0err - out.eloss + out.kept_penalty
+        exact = -1 - λ^2 / (2σ)
+        @test lb <= exact
+        @test exact - lb <= GB_ROUNDING_MARGIN_RTOL * abs(exact)
+    end
+    # A shift that leaves the Hessian indefinite is refused, not charged.
+    K = SparseArrays.sparse([-1.0 0; 0 1])
+    asm = (; K, Kabs=abs.(K), Kerr=0 * K, g=zeros(2), gerr=zeros(2))
+    w = _GBL._gb_fs_shifted(asm, (; lo=[-1.0, -1], hi=[1.0, 1]), zeros(2), falses(2))
+    @test !_GBL._gb_fs_shifted_bound(1.0, w, [0.5, 0.0], _GBL._GB_FS_SHIFT_PIVOT).ok
+    @test _GBL._gb_fs_shifted_bound(1.0, w, [2.0, 0.0], _GBL._GB_FS_SHIFT_PIVOT).ok
+    @test !_GBL._gb_fs_shifted_bound(1.0, w, [2.0, -0.1], _GBL._GB_FS_SHIFT_PIVOT).ok
+end
+
+@testset "Global bound: optimized shifts on engine cases and random models" begin
+    # Negated generator costs leave radial3_vmax a gap from negative curvature.
+    # The bound may only rise, and stays below the solved candidate.
+    net = _gb_case("radial3_vmax.json")
+    for c in values(net["generator"]); haskey(c, "cost") && (c["cost"] = -1 .* c["cost"]); end
+    ctx = _gb_engine(net; per_unit=true)
+    bn = BMOPFTools.bound_opf_global_optimum(ctx; full_space=:always, shift_factorizations=0)
+    bo = BMOPFTools.bound_opf_global_optimum(ctx; full_space=:always)
+    @test bo.diagnostics["full_space"]["route"] == "optimized_shift"
+    @test bn.lower_bound < bo.lower_bound <= bo.candidate_objective
+    @test_throws ArgumentError BMOPFTools.bound_opf_global_optimum(ctx; shift_factorizations=-1)
+
+    # Never above the exact objective of a feasible point, for arbitrary
+    # candidates and multipliers.
+    rng = Random.MersenneTwister(1009)
+    optimized = 0
+    for _ in 1:150
+        mr, xs, lo, hi = _gb_random_qcqp(rng)
+        s0 = _GBL._qcqp_snapshot(mr)
+        best = _gb_feasible_objective(s0, xs, lo, hi, rng)
+        for anchor in (xs, [lo[i] + rand(rng) * (hi[i] - lo[i]) for i in eachindex(xs)]),
+            mult in (:zero, 3 .* randn(rng, length(s0.rows)))
+            s1 = _gb_snap_at(mr, anchor)
+            r = _GBL._gb_full_space_bound(s1, _GBL._qcqp_box(s1); multipliers=mult)
+            (r !== nothing && r.status == :bounded) || continue
+            r.diagnostics["full_space"]["route"] == "optimized_shift" || continue
+            optimized += 1
+            @test Rational{BigInt}(r.terms["lagrangian_bound"]) <= best
+        end
+    end
+    @test optimized > 0
 end
 
 @testset "Global bound: full-space stage on engine cases and random models" begin
@@ -1597,7 +1886,8 @@ end
 _gb_curvature(r; kw...) = _GBL._gb_negative_curvature_finding(r; gap_atol=0.0, kw...)
 _gb_routes(snap, ys) = (
     never = _GBL._qcqp_lower_bound(snap; multipliers=ys, full_space=:never),
-    always = _GBL._qcqp_lower_bound(snap; multipliers=ys, full_space=:always),
+    always = _GBL._qcqp_lower_bound(snap; multipliers=ys, full_space=:always,
+                                     shift_factorizations=0),
     verified = _GBL._qcqp_verified_lower_bound(snap; box=_GBL._qcqp_box(snap; exact=true),
                                                multipliers=ys))
 
@@ -1830,14 +2120,19 @@ end
         end
         # `objective_scale = :off`: otherwise the engine undoes a small price.
         ctx = _gb_engine(net; per_unit, objective_scale=:off)
-        for kw in ((full_space=:never,), (full_space=:always,), (method=:verified,))
+        for kw in ((full_space=:never,), (full_space=:always, shift_factorizations=0),
+                   (full_space=:always,), (method=:verified,))
             b = BMOPFTools.global_bound_to_dict(BMOPFTools.bound_opf_global_optimum(ctx; kw...))
             @test b["status"] == "bounded"
             @test codes(b) == expected
             isempty(expected) && continue
             d = only(b["findings"])["detail"]
             # The rest is gradient; how much depends on the free coordinates chosen.
-            @test d["share"] > 0.9
+            # With optimized shifts the gradient's part is the optimizer's
+            # choice, so only the cause is fixed.
+            shifted = kw == (full_space=:always,)
+            @test d["cause"] == (shifted ? "shift" : "curvature")
+            shifted || @test d["share"] > 0.9
             @test d["curvature_payment"] <= d["lagrangian_gap"] * (1 + GB_ROUNDING_MARGIN_RTOL)
             @test d["min_reduced_eigenvalue"] == b["min_reduced_eigenvalue"]
         end
@@ -1880,7 +2175,8 @@ end
     # Negative curvature that the penalty route itself pays for.
     for per_unit in (true, false)
         net = parse_bmopf(joinpath(@__DIR__, "data", "pmd_bounds", "W1_imax_shunt.json"))
-        b = BMOPFTools.bound_opf_global_optimum(_gb_engine(net; per_unit); full_space=:always)
+        b = BMOPFTools.bound_opf_global_optimum(_gb_engine(net; per_unit); full_space=:always,
+                                                shift_factorizations=0)
         @test b.diagnostics["elimination"] == "full_space"
         @test b.diagnostics["min_reduced_eigenvalue_matrix"] == "kept_block"
         @test [f.code for f in b.findings] == ["I.GLOBAL.NEGATIVE_CURVATURE"]

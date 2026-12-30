@@ -84,6 +84,24 @@ the eigenvalue penalty over their box, as the free coordinates of the basis
 elimination do. The [tech note, Section 6](@ref global-bound-method) derives
 the route and works the example.
 
+Forming the block on the kept coordinates costs one solve for each of them.
+Where that is large (many kept coordinates on a large model) the route first
+tries a **diagonal shift**: a term that is at most zero inside the box gives
+the kept coordinates just enough curvature for one sparse Cholesky to cover
+every coordinate. The shift lowers the bound, so its result is returned only
+when it is within `gap_atol` plus the smaller of `gap_rtol` and 10⁻⁴;
+otherwise the kept block is formed. Pass a smaller `gap_rtol` to rule the
+looser bound out.
+
+When the gap is still open, usually because the Lagrangian has negative
+curvature, the route **optimizes the shifts**: every boxed coordinate may get
+one, and an iterative method chooses them, together with new multipliers for
+the circuit equations, so that the bound is as large as it can make it. Any
+such choice gives a valid bound; the iteration affects only how tight it is.
+`shift_factorizations` (default 300) limits the work and 0 switches it off.
+The multipliers of the other constraints stay as given, and the best bound of
+this kind can still leave a gap.
+
 `full_space` selects when the route runs: `:auto` (default) on models above
 `dense_limit`, `:always`, or `:never`. Its outcome decides what is returned:
 
@@ -95,11 +113,12 @@ the route and works the example.
 | a looser bound | the basis elimination runs too, and the larger bound is returned | `"full_space"`, or `"dense"` / `"sparse"` |
 | refused | the basis elimination's result is returned | `"dense"` / `"sparse"` |
 
-The route gives a tight bound where the Lagrangian is convex along the
+The kept block gives a tight bound where the Lagrangian is convex along the
 circuit equations apart from flat boxed coordinates. It refuses when the
 penalized Hessian has negative eigenvalues or no positive definite block is
 found, and it is loose under negative curvature, because it charges that
-curvature without the boxes of the factored coordinates. The penalty weight
+curvature without the boxes of the factored coordinates. The optimized shifts
+are for those cases. The penalty weight
 ``\sigma`` is tried in decades from 10² to 10⁸ times the largest entry of the
 Lagrangian's Hessian; the largest bound is kept.
 
@@ -118,11 +137,14 @@ Both figures are reported.
 | Key | Meaning |
 |---|---|
 | `status`, `reason` | `"accepted"` (the route gave a bound) or `"refused"`, with the reason of the last weight tried. |
-| `attempts`, `weights_tried` | Per weight: `penalty_weight`, `outcome` (`"bound"` or the reason), `kept_coordinates` and `seconds`. |
+| `route` | What gave the bound: `"kept_block"`, `"diagonal_shift"` or `"optimized_shift"`. |
+| `shifted_coordinates`, `shift_cost` | With either kind of shift: how many coordinates it covers, and what it takes off the bound at the candidate, in objective units. No coordinate is kept then, so the kept-block entries below are zero. |
+| `attempts`, `weights_tried` | Per weight and route: `route`, `penalty_weight`, `outcome` (`"bound"` or the reason), `kept_coordinates` and `seconds`. |
 | `stopped` | Why the trials ended before the last weight, when they did because the kept block kept its negative curvature over two consecutive weights. |
 | `penalty_weight`, `pivot_threshold` | The weight ``\sigma`` of the returned bound, and the scaled pivot threshold after its allowances. |
 | `kept_coordinates`, `coupled_kept_coordinates`, `kept_set_rounds`, `factorizations` | Size of the kept set, how many of its coordinates are coupled to the factored block, and the work spent finding it. |
 | `kept_block_rounding` | `entrywise_bound` (bounded rounding of the kept block), `residual_term_estimate` (the estimated term, with its factor) and `residual_term_bound` (its worst-case bound, not used unless smaller). All in objective units. |
+| `threads` | Most tasks that formed the kept block at the same time: the keyword `threads` (default 1), capped by `Threads.nthreads()`, the number of 64-column blocks and `max_workspace_bytes`. It does not change the result. |
 | `basis_path`, `lower_bound` | When the basis elimination ran after an accepted route: `"tighter"` (its bound was returned; `lower_bound` is the route's own), `"looser"`, or `"refused: …"`. |
 | `seconds` | Time spent in the route. |
 
@@ -184,8 +206,47 @@ basis elimination alone (`full_space = :never`), the last the default:
 (`OpfScaling(:zonal_ampacity)`, Ipopt at `tol = 1e-10`), the first row alone
 on the machine.
 
-On a model with negative curvature the penalty route is an added cost;
-`full_space = :never` skips it. The two tables were measured on different
+The penalty route was made faster on 2026-12-30. Its time went to the sparse
+products and solves that form the kept block; the products now run on 64
+columns at a time in one pass over the entries, and `threads` splits the
+columns over tasks. Before and after on the same solved models, one BLAS
+thread, other jobs running (minimum of three runs for the first, single runs
+for the second). The table above predates the change:
+
+| model | before | after, `threads = 1` | after, `threads = 4` |
+|---|---|---|---|
+| 3,410-bus MV/LV feeder, loads and generators | 6.6 s | 3.0 s | 1.6 s |
+| SAPN Harrow, evening peak | 244 s | 92 s | 42 s |
+
+These are the times of the kept block. By default the diagonal shift now runs
+first on both models and closes them without it (same conditions, one run,
+penalty route only, `threads` not used):
+
+| model | time | gap, diagonal shift | gap, kept block |
+|---|---|---|---|
+| 3,410-bus MV/LV feeder, loads and generators | 2.2 s | 2.7·10⁻⁷ | 7.4·10⁻⁹ |
+| SAPN Harrow, evening peak | 11 s | 1.7·10⁻⁵ | 8.2·10⁻⁶ |
+
+On cases with negative curvature the optimized shifts give the bound. Gaps are
+relative to the candidate's objective (same machine and date, one BLAS
+thread, one run each; the time is that of the optimization alone). "Before"
+is the largest bound of the other routes:
+
+| model | variables | gap before | gap, optimized shifts | time |
+|---|---|---|---|---|
+| ENWL reduced `Network_5_Feeder_4`, doubled DER¹ | 1,106 | 1.19 | 0.024 | 0.8 s |
+| ENWL reduced `Network_13_Feeder_2`, doubled DER¹ | 1,316 | 0.061 | 3.0·10⁻⁴ | 0.4 s |
+| ENWL reduced `Network_8_Feeder_2`, doubled DER¹ | 9,374 | 4.9 | 0.073 | 3 s |
+| 3,410-bus MV/LV feeder, 30 % PV | 58,030 | not measured | 6.5·10⁻⁵ | 5 s |
+| 3,410-bus MV/LV feeder, 60 % PV | 59,550 | 5.1 (objective box) | 0.022 | 19 s |
+| 3,410-bus MV/LV feeder, 100 % PV | 61,498 | not measured | 0.0033 | 18 s |
+| 3,410-bus MV/LV feeder, 60 % PV and free taps | 59,616 | 3.7 (objective box) | 3.7, no gain; gives up | 5 s |
+| SAPN Harrow, 60 % PV | 186,116 | 5.5 (objective box) | 0.039 | 48 s |
+
+¹ Below `dense_limit`, so these need `full_space = :always`.
+
+`shift_factorizations = 0` skips the optimization and `full_space = :never` the
+whole penalty route. The two tables were measured on different
 dates and disagree on the largest feeder with doubled DER: 0.6–0.9 s in the
 first, and 6.6 s by default in the second and later one, where the penalty
 route runs first and refuses.

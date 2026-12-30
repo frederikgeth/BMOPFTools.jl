@@ -1694,6 +1694,35 @@ claim = "agrees"
 execution = "ci"
 
 [[row.evidence.check]]
+id = "global-bound-diagonal-shift"
+test = "test/global_bound_tests.jl"
+testsets = [
+  "Global bound: diagonal-shift route, closed forms",
+  "Global bound: diagonal-shift route on engine cases and random models",
+]
+observable = "bound of the diagonal-shift route against the closed-form optimum of a 40-variable model with an affine Lagrangian, against independent Gurobi bounds on radial3_vmax and fourwire2_vmax, and against the exact objective of a feasible point on 200 random nonconvex models with arbitrary multipliers and candidates, also outside the box"
+unit = "objective units"
+threshold = "never above the closed-form optimum or the exact feasible objective (no tolerance); within 1e-6 + 1e-4 relative of the candidate on the closed-form model; not more than 1e-6 + 1e-4·|g| below or 1e-6·|g| above the Gurobi bound g"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence.check]]
+id = "global-bound-optimized-shifts"
+test = "test/global_bound_tests.jl"
+testsets = [
+  "Global bound: optimized shifts, helpers",
+  "Global bound: optimized shifts, closed forms",
+  "Global bound: optimized shifts on engine cases and random models",
+]
+observable = "bound of the optimized shifts against the closed-form optima −1 and −1.25 of two nonconvex models; bound computed from a given shift and multiplier against its closed form −1 − λ²/(2σ); diagonal of the inverse from the Cholesky factor against a dense inverse; bound against the exact objective of a feasible point on 150 random nonconvex models with arbitrary multipliers and candidates"
+unit = "objective units; the inverse is dimensionless"
+threshold = "never above the closed-form optimum or the exact feasible objective (no tolerance); within 0.02 of the gap to the closed-form optimum; within 1e-10 relative of the closed form for a given shift and of the dense inverse"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence.check]]
 id = "global-bound-verified-closed-form"
 test = "test/global_bound_verified_tests.jl"
 testsets = [
