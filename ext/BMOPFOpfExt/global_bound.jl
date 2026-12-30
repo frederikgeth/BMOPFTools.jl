@@ -269,6 +269,25 @@ coefficient is not finite or a combined coefficient is not a Float64.
 """
 function _combine_terms(ks::Vector{K}, vs::Vector{Float64}, halved) where {K}
     all(isfinite, vs) || return :nonfinite
+    # Most rows store each monomial once: then there is nothing to add up, and
+    # no dictionary is needed.
+    order = issorted(ks) ? eachindex(ks) : sortperm(ks)
+    if !any(i -> ks[order[i]] == ks[order[i-1]], 2:length(ks))
+        once_k = sizehint!(K[], length(ks))
+        once_v = sizehint!(Float64[], length(ks))
+        for i in order
+            v = vs[i]
+            if halved(ks[i])
+                h = v / 2
+                2h == v || return :inexact       # only a subnormal can lose its last bit
+                v = h
+            end
+            v == 0 && continue
+            push!(once_k, ks[i])
+            push!(once_v, v)
+        end
+        return once_k, once_v
+    end
     acc = Dict{K,Float64}()
     exact = Dict{K,Rational{BigInt}}()     # monomials that occur more than once
     for (k, v) in zip(ks, vs)
@@ -304,22 +323,23 @@ const _QCQP_SCALAR_FUNCTIONS = Union{MOI.VariableIndex,
     MOI.ScalarAffineFunction{Float64},MOI.ScalarQuadraticFunction{Float64}}
 
 """
-    _poly_from_moi(f, vidx, n) -> (poly, :ok) or (nothing, reason)
+    _poly_from_moi(f, vidx, n, none=_QTriplets(n)) -> (poly, :ok) or (nothing, reason)
 
 The polynomial of a raw MOI scalar function, with every coefficient exactly
 the stored one. MOI's quadratic part is ½xᵀQx: a diagonal term with
-coefficient c is (c/2)·x_i², an off-diagonal term is c·x_i·x_j.
+coefficient c is (c/2)·x_i², an off-diagonal term is c·x_i·x_j. `none` is the
+empty quadratic part, which rows without one share.
 """
-function _poly_from_moi(f, vidx::Dict{MOI.VariableIndex,Int}, n::Int)
+function _poly_from_moi(f, vidx::Dict{MOI.VariableIndex,Int}, n::Int, none=_QTriplets(n))
     if f isa MOI.VariableIndex
-        return _QcqpPoly(0.0, SparseArrays.SparseVector(n, [vidx[f]], [1.0]), _QTriplets(n)), :ok
+        return _QcqpPoly(0.0, SparseArrays.SparseVector(n, [vidx[f]], [1.0]), none), :ok
     end
     isfinite(f.constant) || return nothing, :nonfinite
     aff = f isa MOI.ScalarQuadraticFunction ? f.affine_terms : f.terms
     a = _combine_terms([vidx[t.variable] for t in aff], Float64[t.coefficient for t in aff],
                        _ -> false)
     a isa Symbol && return nothing, a
-    Q = _QTriplets(n)
+    Q = none
     if f isa MOI.ScalarQuadraticFunction
         q = _combine_terms([minmax(vidx[t.variable_1], vidx[t.variable_2]) for t in f.quadratic_terms],
                            Float64[t.coefficient for t in f.quadratic_terms], k -> k[1] == k[2])
@@ -330,7 +350,7 @@ function _poly_from_moi(f, vidx::Dict{MOI.VariableIndex,Int}, n::Int)
 end
 
 # Component polynomials of a raw MOI vector affine function.
-function _polys_from_moi(f::MOI.VectorAffineFunction{Float64}, vidx, n::Int)
+function _polys_from_moi(f::MOI.VectorAffineFunction{Float64}, vidx, n::Int, none=_QTriplets(n))
     m = length(f.constants)
     ks = [Int[] for _ in 1:m]
     vs = [Float64[] for _ in 1:m]
@@ -342,7 +362,7 @@ function _polys_from_moi(f::MOI.VectorAffineFunction{Float64}, vidx, n::Int)
         isfinite(f.constants[i]) || return (nothing, :nonfinite)
         a = _combine_terms(ks[i], vs[i], _ -> false)
         a isa Symbol && return (nothing, a)
-        (_QcqpPoly(f.constants[i], SparseArrays.SparseVector(n, a[1], a[2]), _QTriplets(n)), :ok)
+        (_QcqpPoly(f.constants[i], SparseArrays.SparseVector(n, a[1], a[2]), none), :ok)
     end
 end
 
@@ -440,76 +460,15 @@ function _qcqp_snapshot(model::JuMP.Model;
     end
 
     rows = _QcqpRow[]
-    counter = Dict{Tuple{Any,Any},Int}()
+    none = _QTriplets(n)
     for (F, S) in JuMP.list_of_constraint_types(model)
-        cons = JuMP.all_constraints(model, F, S)
-        for c in cons
-            k = counter[(F, S)] = get(counter, (F, S), 0) + 1
-            id = get(identities, c) do
-                string("unregistered:", nameof(F), "-in-", nameof(S), "[", k, "]")
-            end
-            scalar_ok = F <: Union{JuMP.VariableRef,JuMP.AffExpr,JuMP.QuadExpr} &&
-                        S <: _QCQP_SUPPORTED_SCALAR_SETS
-            vector_ok = F <: AbstractVector{JuMP.AffExpr} && S <: MOI.Zeros
-            if !(scalar_ok || vector_ok)
-                reason = F <: JuMP.VariableRef && S <: Union{MOI.Integer,MOI.ZeroOne} ?
-                             :integer_variable :
-                         F <: JuMP.VariableRef && S <: MOI.Parameter ? :parameter :
-                         F <: JuMP.NonlinearExpr ? :nonlinear :
-                         :unsupported_constraint
-                reason == :parameter || refuse!(id, reason)
-                continue
-            end
-            ci = JuMP.index(c)
-            func = MOI.get(backend, MOI.ConstraintFunction(), ci)
-            set = MOI.get(backend, MOI.ConstraintSet(), ci)
-            if scalar_ok
-                lo, hi = _set_bounds(set)
-                p, st = func isa _QCQP_SCALAR_FUNCTIONS ? _poly_from_moi(func, vidx, n) :
-                                                          (nothing, :nonfinite)
-                if p === nothing
-                    refuse!(id, _intake_reason(st))
-                    continue
-                end
-                if isnan(lo) || isnan(hi)
-                    refuse!(id, :nonfinite_coefficient)
-                    continue
-                end
-                # Only −Inf on the lower side and +Inf on the upper side mean
-                # "absent". A lower side of +Inf, an upper side of −Inf, or
-                # lo > hi admits no point at all: the row proves infeasibility
-                # and is classified, not silently dropped.
-                if lo == Inf || hi == -Inf || lo > hi
-                    refuse!(id, :impossible_bounds)
-                    continue
-                end
-                kind = F <: JuMP.VariableRef ? :variable :
-                       (_is_affine(p) ? :affine : :quadratic)
-                val = primal === nothing ? nothing : _poly_value(p, primal)
-                y = has_duals ? Float64(JuMP.dual(c)) : nothing
-                push!(rows, _QcqpRow(id, kind, c, 0, lo, hi, p, val, y))
-            else
-                ys = has_duals ? Float64.(JuMP.dual(c)) : nothing
-                polys = func isa MOI.VectorAffineFunction{Float64} ?
-                    _polys_from_moi(func, vidx, n) : nothing
-                if polys === nothing
-                    refuse!(id, :unsupported_constraint)
-                    continue
-                end
-                for (m, (p, st)) in enumerate(polys)
-                    rid = string(id, "#", m)
-                    p === nothing && (refuse!(rid, _intake_reason(st)); continue)
-                    val = primal === nothing ? nothing : _poly_value(p, primal)
-                    push!(rows, _QcqpRow(rid, :vector_affine, c, m, 0.0, 0.0, p, val,
-                                         ys === nothing ? nothing : ys[m]))
-                end
-            end
-        end
+        _qcqp_rows!(rows, refuse!, F, S, JuMP.all_constraints(model, F, S), backend,
+                    identities, vidx, n, none, primal, has_duals)
     end
 
     # Row identities must be unique (they key the partition); disambiguate a
     # repeated registration deterministically.
-    seen = Dict{String,Int}()
+    seen = sizehint!(Dict{String,Int}(), length(rows))
     for (k, r) in enumerate(rows)
         c = seen[r.id] = get(seen, r.id, 0) + 1
         c > 1 && (rows[k] = _QcqpRow(string(r.id, "~", c), r.kind, r.ref, r.component,
@@ -529,53 +488,147 @@ function _qcqp_snapshot(model::JuMP.Model;
                          primal, has_duals, provenance)
 end
 
+# The rows of one constraint type. A function of its own so that the loop is
+# compiled for the type of the constraints.
+function _qcqp_rows!(rows, refuse!, ::Type{F}, ::Type{S}, cons::Vector, backend, identities,
+                     vidx, n::Int, none, primal, has_duals::Bool) where {F,S}
+    scalar_ok = F <: Union{JuMP.VariableRef,JuMP.AffExpr,JuMP.QuadExpr} &&
+                S <: _QCQP_SUPPORTED_SCALAR_SETS
+    vector_ok = F <: AbstractVector{JuMP.AffExpr} && S <: MOI.Zeros
+    for (k, c) in enumerate(cons)
+        id = get(identities, c, nothing)
+        id === nothing &&
+            (id = string("unregistered:", nameof(F), "-in-", nameof(S), "[", k, "]"))
+        if !(scalar_ok || vector_ok)
+            reason = F <: JuMP.VariableRef && S <: Union{MOI.Integer,MOI.ZeroOne} ?
+                         :integer_variable :
+                     F <: JuMP.VariableRef && S <: MOI.Parameter ? :parameter :
+                     F <: JuMP.NonlinearExpr ? :nonlinear :
+                     :unsupported_constraint
+            reason == :parameter || refuse!(id, reason)
+            continue
+        end
+        ci = JuMP.index(c)
+        func = MOI.get(backend, MOI.ConstraintFunction(), ci)
+        set = MOI.get(backend, MOI.ConstraintSet(), ci)
+        if scalar_ok
+            lo, hi = _set_bounds(set)
+            p, st = func isa _QCQP_SCALAR_FUNCTIONS ? _poly_from_moi(func, vidx, n, none) :
+                                                      (nothing, :nonfinite)
+            if p === nothing
+                refuse!(id, _intake_reason(st))
+                continue
+            end
+            if isnan(lo) || isnan(hi)
+                refuse!(id, :nonfinite_coefficient)
+                continue
+            end
+            # Only −Inf on the lower side and +Inf on the upper side mean
+            # "absent". A lower side of +Inf, an upper side of −Inf, or
+            # lo > hi admits no point at all: the row proves infeasibility
+            # and is classified, not silently dropped.
+            if lo == Inf || hi == -Inf || lo > hi
+                refuse!(id, :impossible_bounds)
+                continue
+            end
+            kind = F <: JuMP.VariableRef ? :variable :
+                   (_is_affine(p) ? :affine : :quadratic)
+            val = primal === nothing ? nothing : _poly_value(p, primal)
+            y = has_duals ? Float64(JuMP.dual(c)) : nothing
+            push!(rows, _QcqpRow(id, kind, c, 0, lo, hi, p, val, y))
+        else
+            ys = has_duals ? Float64.(JuMP.dual(c)) : nothing
+            polys = func isa MOI.VectorAffineFunction{Float64} ?
+                _polys_from_moi(func, vidx, n, none) : nothing
+            if polys === nothing
+                refuse!(id, :unsupported_constraint)
+                continue
+            end
+            for (m, (p, st)) in enumerate(polys)
+                rid = string(id, "#", m)
+                p === nothing && (refuse!(rid, _intake_reason(st)); continue)
+                val = primal === nothing ? nothing : _poly_value(p, primal)
+                push!(rows, _QcqpRow(rid, :vector_affine, c, m, 0.0, 0.0, p, val,
+                                     ys === nothing ? nothing : ys[m]))
+            end
+        end
+    end
+    return rows
+end
+
 # Hash of every stored coefficient, row bound and row identity: detects a model
 # (or parameter value) that changed after the snapshot was taken.
+# A growing byte buffer. Writing one number to an `IOBuffer` allocates.
+mutable struct _HashBytes
+    bytes::Vector{UInt8}
+    n::Int
+end
+_HashBytes() = _HashBytes(Vector{UInt8}(undef, 1 << 16), 0)
+_room!(b::_HashBytes, k::Int) =
+    b.n + k > length(b.bytes) && resize!(b.bytes, max(2 * length(b.bytes), b.n + k))
+_put!(b::_HashBytes, x::UInt8) = (_room!(b, 1); b.bytes[b.n += 1] = x; nothing)
+function _put!(b::_HashBytes, x::Union{Int64,Float64})
+    _room!(b, 8)
+    u = reinterpret(UInt64, x)
+    for k in 1:8                     # little-endian on every machine
+        b.bytes[b.n+k] = (u >> (8 * (k - 1))) % UInt8
+    end
+    b.n += 8
+    return nothing
+end
+function _put!(b::_HashBytes, s::String)
+    k = ncodeunits(s)
+    _room!(b, k)
+    copyto!(b.bytes, b.n + 1, codeunits(s), 1, k)
+    b.n += k
+    return nothing
+end
+
 # Hash of the stored model: a framed byte stream (format version, dimensions,
 # then per record a tag, the lengths of every variable-length field, and the
 # fields), so that two different models cannot produce the same stream by
 # shifting bytes between fields (issue #590 review: an affine and a quadratic
 # objective on the same variables collided without framing).
 function _qcqp_hash(objective, rows, n::Int, refusals=())
-    io = IOBuffer()
-    putint(x) = write(io, Int64(x))
-    putstr(t) = (b = codeunits(String(t)); putint(length(b)); write(io, b))
+    out = _HashBytes()
+    putint(x) = _put!(out, Int64(x))
+    putstr(t) = (putint(ncodeunits(t)); _put!(out, t))
     function put(p::_QcqpPoly)
-        write(io, UInt8('P'))
-        write(io, Float64(p.constant))
+        _put!(out, UInt8('P'))
+        _put!(out, p.constant)
         ai, av = SparseArrays.nonzeroinds(p.a), SparseArrays.nonzeros(p.a)
         putint(length(ai))
         for (i, v) in zip(ai, av)
-            putint(i); write(io, Float64(v))
+            putint(i); _put!(out, v)
         end
         I, J, V = SparseArrays.findnz(p.Q)
         putint(length(V))
         for (i, j, v) in zip(I, J, V)
-            putint(i); putint(j); write(io, Float64(v))
+            putint(i); putint(j); _put!(out, v)
         end
     end
     putstr("bmopf-qcqp-hash-v2")
     putint(n)
     putint(length(rows))
     if objective === nothing
-        write(io, UInt8('N'))
+        _put!(out, UInt8('N'))
     else
-        write(io, UInt8('O'))
+        _put!(out, UInt8('O'))
         put(objective)
     end
     for r in rows
-        write(io, UInt8('R'))
+        _put!(out, UInt8('R'))
         putstr(r.id)
         putstr(string(r.kind))
         putint(r.component)
-        write(io, Float64(r.lo), Float64(r.hi))
+        _put!(out, r.lo); _put!(out, r.hi)
         put(r.poly)
     end
     putint(length(refusals))
     for f in refusals
         putstr(f.id); putstr(string(f.reason))
     end
-    return bytes2hex(SHA.sha256(take!(io)))
+    return bytes2hex(SHA.sha256(resize!(out.bytes, out.n)))
 end
 
 # ── Exact sum-of-squares decomposition of a quadratic form ────────────────
@@ -729,6 +782,7 @@ function _qcqp_box(snap::_QcqpSnapshot; max_sweeps::Int=50, exact::Bool=false)
     forms = NamedTuple[]
     sos = Dict{Symbol,Int}()
     linear_sos = NamedTuple[]
+    shapes = Dict{Tuple{Vector{Int},Vector{Int},Vector{Float64}},_SosShape}()
     for r in snap.rows
         if r.kind in (:affine, :vector_affine)
             c = r.poly.constant
@@ -748,27 +802,30 @@ function _qcqp_box(snap::_QcqpSnapshot; max_sweeps::Int=50, exact::Bool=false)
                 sos[:too_large] = get(sos, :too_large, 0) + 1
                 continue
             end
-            ds, Ls = _exact_sos(r.poly.Q, vars)
-            if ds === nothing
-                sos[Ls] = get(sos, Ls, 0) + 1
+            shape = _sos_shape!(shapes, r.poly.Q, vars)
+            if shape.reason != :ok
+                sos[shape.reason] = get(sos, shape.reason, 0) + 1
                 continue
             end
             if SparseArrays.nnz(r.poly.a) > 0
                 # q(x) + aᵀx + c ≤ hi: the right-hand side of q depends on the
                 # box of aᵀx, so these rows are applied between propagation
                 # rounds (`_linear_sos_boxes!`).
-                push!(linear_sos, (id=r.id, ds=ds, Ls=Ls, vars=vars,
+                push!(linear_sos, (id=r.id, shape=shape, vars=vars,
                                    aidx=SparseArrays.nonzeroinds(r.poly.a),
                                    acoef=SparseArrays.nonzeros(r.poly.a),
                                    hi=r.hi, constant=r.poly.constant))
                 continue
             end
-            rhs = Rational{BigInt}(r.hi) - Rational{BigInt}(r.poly.constant)
-            if rhs < 0
+            # The radii depend on the form and the two numbers only.
+            radii = get!(shape.radii, (r.hi, r.poly.constant)) do
+                _sos_radii(shape, Rational{BigInt}(r.hi) - Rational{BigInt}(r.poly.constant))
+            end
+            if radii === nothing
                 sos[:empty_row] = get(sos, :empty_row, 0) + 1
                 continue
             end
-            key, _ = _apply_sos!(lo, hi, los, his, props, forms, r.id, ds, Ls, vars, rhs, exact)
+            key, _ = _apply_sos!(lo, hi, los, his, props, forms, r.id, shape, radii, vars, exact)
             sos[key] = get(sos, key, 0) + 1
         end
     end
@@ -791,23 +848,8 @@ function _qcqp_box(snap::_QcqpSnapshot; max_sweeps::Int=50, exact::Bool=false)
         round += 1
         # The other implications of the previous round may have moved any
         # bound and added rows: evaluate every row again.
-        evaluated = zeros(Int, length(props))
-        changed = true
-        while changed && sweeps < max_sweeps
-            changed = false
-            sweeps += 1
-            for (k, p) in enumerate(props)
-                all(j -> moved[j] < evaluated[k], p.idx) && continue
-                tick += 1
-                evaluated[k] = tick
-                row_changed = exact ? _propagate_row_exact!(lo, hi, los, his, p) :
-                                      _propagate_row!(lo, hi, los, his, p)
-                if row_changed
-                    moved[p.idx] .= tick
-                    changed = true
-                end
-            end
-        end
+        tick, sweeps = _propagate_rows!(lo, hi, los, his, props, moved, tick, sweeps,
+                                        max_sweeps, exact)
         # The coil and magnitude implications run in the first two rounds.
         # The rows with a linear part run in every round, because each is
         # applied once and may box the linear part of another (a chain of
@@ -833,33 +875,99 @@ function _qcqp_box(snap::_QcqpSnapshot; max_sweeps::Int=50, exact::Bool=false)
     return _QcqpBox(lo, hi, los, his, BitVector(explicit), forms, sos, sweeps)
 end
 
+# Sweeps over the propagation rows until none changes a bound or `max_sweeps`
+# is reached; every row is evaluated at least once.
+function _propagate_rows!(lo, hi, los, his, props, moved::Vector{Int}, tick::Int, sweeps::Int,
+                          max_sweeps::Int, exact::Bool)
+    evaluated = zeros(Int, length(props))
+    work = (Float64[], Float64[])
+    changed = true
+    while changed && sweeps < max_sweeps
+        changed = false
+        sweeps += 1
+        for (k, p) in enumerate(props)
+            seen = evaluated[k]
+            stale = false
+            for j in p.idx
+                moved[j] < seen || (stale = true; break)
+            end
+            stale || continue
+            tick += 1
+            evaluated[k] = tick
+            row_changed = exact ? _propagate_row_exact!(lo, hi, los, his, p) :
+                                  _propagate_row!(lo, hi, los, his, p, work)
+            if row_changed
+                for j in p.idx
+                    moved[j] = tick
+                end
+                changed = true
+            end
+        end
+    end
+    return tick, sweeps
+end
+
+# The exact sum of squares Σ_k d_k (L_kᵀx)² of a quadratic form, up to the names
+# of its variables. Network models repeat few forms many times, so one is
+# computed per distinct set of coefficients and positions. For each k, `nz` are
+# the positions with a nonzero coefficient and `coef` the coefficients, or
+# `nothing` when one is not a Float64. `radii` holds results of `_sos_radii` by
+# (upper bound, constant) of the row. `reason` is `:ok` or why there is no sum.
+struct _SosShape
+    reason::Symbol
+    ds::Vector{Rational{BigInt}}
+    nz::Vector{Vector{Int}}
+    coef::Vector{Union{Nothing,Vector{Float64}}}
+    radii::Dict{Tuple{Float64,Float64},Union{Nothing,Vector{Float64}}}
+end
+
+function _sos_shape!(shapes, Q, vars::Vector{Int})
+    I, J, V = SparseArrays.findnz(Q)
+    at(v) = searchsortedfirst(vars, v)
+    key = (map(at, I), map(at, J), V)
+    return get!(shapes, key) do
+        k = length(vars)
+        ds, Ls = _exact_sos(_QTriplets(key[1], key[2], V, k), collect(1:k))
+        radii = Dict{Tuple{Float64,Float64},Union{Nothing,Vector{Float64}}}()
+        ds === nothing && return _SosShape(Ls, Rational{BigInt}[], Vector{Int}[], [], radii)
+        nz = [findall(!iszero, L) for L in Ls]
+        coef = Union{Nothing,Vector{Float64}}[
+            all(_exactly_float, L) ? _float_down.(L[z]) : nothing for (L, z) in zip(Ls, nz)]
+        _SosShape(:ok, ds, nz, coef, radii)
+    end
+end
+
+# Upper bounds sqrt(rhs/d_k), rounded up, for an exact right-hand side; `nothing`
+# when it is negative. Not evaluated (NaN) where the form cannot be used.
+_sos_radii(shape::_SosShape, rhs::Rational{BigInt}) = rhs < 0 ? nothing :
+    Float64[c === nothing ? NaN : _sqrt_up(rhs / d) for (d, c) in zip(shape.ds, shape.coef)]
+
 # The boxes and linear-form bounds implied by Σ_k d_k (L_kᵀx)² ≤ rhs (an exact
 # SOS of a row's quadratic form, `rhs` exact): |L_kᵀx| ≤ sqrt(rhs/d_k) for
-# each k, rounded up. A one-variable form tightens that variable's box; a
+# each k, rounded up (`radii`, from `_sos_radii`). A one-variable form tightens that variable's box; a
 # longer one is added to `props` (and `forms`) for propagation. Returns the
 # outcome (`:proved`, `:inexact_form` when a form's coefficients are not
 # Float64 numbers, `:radius_overflow`) and whether a box changed.
-function _apply_sos!(lo, hi, los, his, props, forms, id, ds, Ls, vars, rhs, exact)
+function _apply_sos!(lo, hi, los, his, props, forms, id, shape::_SosShape,
+                     radii::Vector{Float64}, vars, exact)
     proved = true
     overflow = false
     changed = false
-    for (d, L) in zip(ds, Ls)
-        if !all(_exactly_float, L)
+    for (nz, coef, radius) in zip(shape.nz, shape.coef, radii)
+        if coef === nothing
             proved = false
             continue
         end
-        radius = _sqrt_up(rhs / d)
         # A radius beyond the Float64 range bounds nothing.
         if !isfinite(radius)
             overflow = true
             continue
         end
-        nz = findall(!iszero, L)
         idx = vars[nz]
-        coef = _float_down.(L[nz])            # exact: checked above
         if length(idx) == 1
             # |s·x| ≤ radius ⇒ |x| ≤ radius/|s|, rounded up exactly.
-            t = _float_up(Rational{BigInt}(radius) / abs(Rational{BigInt}(coef[1])))
+            t = abs(coef[1]) == 1 ? radius :
+                _float_up(Rational{BigInt}(radius) / abs(Rational{BigInt}(coef[1])))
             changed |= _tighten!(lo, hi, los, his, idx[1], -t, t, id; rtol=0.0)
         else
             push!(forms, (id=id, idx=idx, coef=coef, radius=radius))
@@ -901,7 +1009,8 @@ function _linear_sos_boxes!(lo, hi, los, his, props, forms, rows, stats, exact)
             bump!(:empty_row)
             continue
         end
-        key, ch = _apply_sos!(lo, hi, los, his, props, forms, r.id, r.ds, r.Ls, r.vars, rhs, exact)
+        key, ch = _apply_sos!(lo, hi, los, his, props, forms, r.id, r.shape,
+                              _sos_radii(r.shape, rhs), r.vars, exact)
         bump!(key)
         changed |= ch
     end
@@ -991,61 +1100,70 @@ function _coil_current_boxes!(lo, hi, los, his, snap::_QcqpSnapshot, stats;
 
     # Bilinear rows grouped by identical stored products; their row intervals
     # intersect (an upper and a lower row on the same expression).
-    groups = Dict{Any,Vector{Float64}}()   # key => [l, h, constant]
-    gedges = Dict{Any,Tuple{Vector{Tuple{Int,Int}},Vector{Float64}}}()
-    ge_rows = Dict{Vector{Int},Vector{Tuple{Dict{Tuple{Int,Int},Rq},Rq,String}}}()
+    groups = Dict{Vector{Tuple{Int,Int,Float64}},Int}()    # products => position
+    gedges = Tuple{Vector{Tuple{Int,Int}},Vector{Float64}}[]
+    grange = NTuple{2,Float64}[]                           # [l, h] of each group
+    # Rows that can give a voltage floor, by their live variables. Their exact
+    # forms are evaluated on demand, on the box as it is now: the loop at the end
+    # changes it.
+    ge_rows = Dict{Vector{Int},Vector{_QcqpRow}}()
+    lo0, hi0 = copy(lo), copy(hi)
+    zeroed0(j) = lo0[j] == 0.0 && hi0[j] == 0.0
     for r in snap.rows
         r.kind == :quadratic || continue
         p = r.poly
         linear_live = any(j -> !zeroed(j), SparseArrays.nonzeroinds(p.a))
         I, J, V = SparseArrays.findnz(p.Q)
         diag_live = any(k -> I[k] == J[k] && !zeroed(I[k]), eachindex(I))
-        # A floor q(v) + aᵀx + c ≥ lo with a live linear part (an allowance)
-        # still bounds q from below on the box: q(v) ≥ lo − c − max_box(aᵀx),
-        # evaluated exactly; skipped while a variable of aᵀx is unboxed.
-        shift = zero(Rq)
-        if linear_live
-            (isfinite(r.lo) && diag_live) || continue
-            for (j, a) in zip(SparseArrays.nonzeroinds(p.a), SparseArrays.nonzeros(p.a))
-                zeroed(j) && continue
-                (isfinite(lo[j]) && isfinite(hi[j])) || (shift = nothing; break)
-                shift += a > 0 ? Rq(a) * Rq(hi[j]) : Rq(a) * Rq(lo[j])
-            end
-            shift === nothing && continue
-        end
         if isfinite(r.lo) && diag_live
-            # Candidate voltage lower-bound row: keep its live quadratic form.
-            live = Dict{Tuple{Int,Int},Rq}()
-            for (i, j, v) in zip(I, J, V)
-                (zeroed(i) || zeroed(j)) && continue
-                live[(i, j)] = get(live, (i, j), Rq(0)) + Rq(v)
+            # Candidate voltage lower-bound row.
+            vars = Int[]
+            for (i, j) in zip(I, J)
+                (zeroed(i) || zeroed(j)) || push!(vars, i, j)
             end
-            vars = sort!(unique!(vcat([k[1] for k in keys(live)], [k[2] for k in keys(live)])))
-            push!(get!(ge_rows, vars, Tuple{Dict{Tuple{Int,Int},Rq},Rq,String}[]),
-                  (live, Rq(r.lo) - Rq(p.constant) - shift, r.id))
+            push!(get!(() -> _QcqpRow[], ge_rows, sort!(unique!(vars))), r)
         end
         (diag_live || linear_live) && continue
         edges = [(i, j) for (i, j, v) in zip(I, J, V) if i != j]
         isempty(edges) && continue
-        key = Tuple(zip(I, J, V))
-        g = get!(groups, key) do
-            gedges[key] = (edges, [v for (i, j, v) in zip(I, J, V) if i != j])
-            [-Inf, Inf, p.constant]
+        g = get!(groups, collect(zip(I, J, V))) do
+            push!(gedges, (edges, [v for (i, j, v) in zip(I, J, V) if i != j]))
+            push!(grange, (-Inf, Inf))
+            length(gedges)
         end
         # lo − constant and hi − constant, rounded outward (exact when the
         # stored constant is zero, the usual case).
-        lq = isfinite(r.lo) ? _float_down(Rq(r.lo) - Rq(p.constant)) : -Inf
-        hq = isfinite(r.hi) ? _float_up(Rq(r.hi) - Rq(p.constant)) : Inf
-        g[1] = max(g[1], lq)
-        g[2] = min(g[2], hq)
+        c = p.constant
+        lq = !isfinite(r.lo) ? -Inf : c == 0 ? r.lo : _float_down(Rq(r.lo) - Rq(c))
+        hq = !isfinite(r.hi) ? Inf : c == 0 ? r.hi : _float_up(Rq(r.hi) - Rq(c))
+        grange[g] = (max(grange[g][1], lq), min(grange[g][2], hq))
     end
 
-    bycover = Dict{Tuple{Int,Int},Vector{Any}}()
-    for (key, g) in groups
-        (isfinite(g[1]) && isfinite(g[2])) || continue
-        edges, _ = gedges[key]
+    # A floor q(v) + aᵀx + c ≥ lo with a live linear part (an allowance) still
+    # bounds q from below on the box: q(v) ≥ lo − c − max_box(aᵀx), evaluated
+    # exactly; `nothing` while a variable of aᵀx is unboxed. Returns the live
+    # quadratic form and its lower bound.
+    function floor_row(r)
+        p = r.poly
+        shift = zero(Rq)
+        for (j, a) in zip(SparseArrays.nonzeroinds(p.a), SparseArrays.nonzeros(p.a))
+            zeroed0(j) && continue
+            (isfinite(lo0[j]) && isfinite(hi0[j])) || return nothing
+            shift += a > 0 ? Rq(a) * Rq(hi0[j]) : Rq(a) * Rq(lo0[j])
+        end
+        live = Dict{Tuple{Int,Int},Rq}()
+        for (i, j, v) in zip(SparseArrays.findnz(p.Q)...)
+            (zeroed0(i) || zeroed0(j)) && continue
+            live[(i, j)] = get(live, (i, j), Rq(0)) + Rq(v)
+        end
+        return live, Rq(r.lo) - Rq(p.constant) - shift
+    end
+
+    bycover = Dict{Tuple{Int,Int},Vector{Int}}()
+    for (k, (edges, _)) in enumerate(gedges)
+        all(isfinite, grange[k]) || continue
         for cv in _bilinear_covers(edges)
-            push!(get!(bycover, cv, Any[]), key)
+            push!(get!(() -> Int[], bycover, cv), k)
         end
     end
 
@@ -1079,7 +1197,10 @@ function _coil_current_boxes!(lo, hi, los, his, snap::_QcqpSnapshot, stats;
                     2 * (get(l1, i, Rq(0)) * get(l1, j, Rq(0)) + get(l2, i, Rq(0)) * get(l2, j, Rq(0)))
                 v == 0 || (G[(i, j)] = v)
             end
-            for (live, rhs, rid) in get(ge_rows, gvars, ())
+            for r in get(ge_rows, gvars, _QcqpRow[])
+                floored = floor_row(r)
+                floored === nothing && continue
+                live, rhs = floored
                 (isempty(G) || keys(live) != keys(G)) && continue
                 k0 = first(keys(G))
                 κ = live[k0] / G[k0]
@@ -1088,11 +1209,11 @@ function _coil_current_boxes!(lo, hi, los, his, snap::_QcqpSnapshot, stats;
                 cand = rhs / κ
                 if cand > Fmin
                     Fmin = cand
-                    source = rid
+                    source = r.id
                 end
             end
             Fmin > 0 || (bump!(:no_voltage_floor); continue)
-            ga, gb = groups[ka], groups[kb]
+            ga, gb = grange[ka], grange[kb]
             S2 = max(Rq(ga[1])^2, Rq(ga[2])^2) + max(Rq(gb[1])^2, Rq(gb[2])^2)
             radius = _sqrt_up(S2 / Fmin)
             src = string("coil(", source, ")")
@@ -1272,13 +1393,12 @@ end
 # Interval propagation of one row Σ a_k x_k ∈ [l, h] onto each of its
 # variables, widened outward by a rounding allowance (γ_{m+3}·S + (m+2)η)/|a_j|
 # with S the magnitude sum of the terms involved and η the underflow unit.
-function _propagate_row!(lo, hi, los, his, p)
+function _propagate_row!(lo, hi, los, his, p, work=(Float64[], Float64[]))
     idx, coef = p.idx, p.coef
     m = length(idx)
     m == 0 && return false
     # Range of each term a_k x_k and the totals over finite terms.
-    tmin = Vector{Float64}(undef, m)
-    tmax = Vector{Float64}(undef, m)
+    tmin, tmax = resize!(work[1], m), resize!(work[2], m)
     ninf_min = 0; ninf_max = 0
     smin = 0.0; smax = 0.0; mag = 0.0
     for (q, (j, a)) in enumerate(zip(idx, coef))

@@ -6,6 +6,7 @@
 # code under test.
 
 using JuMP, Random
+import SHA
 using LinearAlgebra: Diagonal
 using SparseArrays: nonzeroinds, nonzeros, findnz, spzeros, sparse
 
@@ -170,6 +171,67 @@ end
     lost = row(tiny)
     @test !any(r -> r.kind == :quadratic, lost.rows)
     @test :inexact_coefficient in Set(r.reason for r in lost.refusals)
+end
+
+@testset "Global bound snapshot: hashed byte stream" begin
+    # The documented stream, written out by hand: min 2x + 3x² subject to
+    # x + y ≤ 4 and x ≥ −1.
+    m = Model()
+    @variable(m, x)
+    @variable(m, y)
+    lim = @constraint(m, x + y <= 4)
+    flo = @constraint(m, 1.0 * x >= -1)
+    @objective(m, Min, 2x + 3x^2)
+    snap = _GBX._qcqp_snapshot(m; identities=Dict{Any,String}(lim => "limit", flo => "floor"))
+    io = IOBuffer()
+    int(v) = write(io, htol(Int64(v)))
+    flt(v) = write(io, htol(reinterpret(UInt64, Float64(v))))
+    str(t) = (int(ncodeunits(t)); write(io, t))
+    str("bmopf-qcqp-hash-v2"); int(2); int(2)
+    write(io, 'O'); write(io, 'P'); flt(0); int(1); int(1); flt(2); int(1); int(1); int(1); flt(3)
+    for r in snap.rows
+        write(io, 'R'); str(r.id); str("affine"); int(0)
+        n, lo, hi = r.id == "limit" ? (2, -Inf, 4) : (1, -1, Inf)
+        flt(lo); flt(hi); write(io, 'P'); flt(0); int(n)
+        for i in 1:n; int(i); flt(1); end
+        int(0)
+    end
+    int(0)
+    @test sort([r.id for r in snap.rows]) == ["floor", "limit"]
+    @test snap.provenance["coefficient_hash"] == bytes2hex(SHA.sha256(take!(io)))
+end
+
+@testset "Global bound snapshot: terms that occur once and repeated terms agree" begin
+    # The same polynomial with each term stored once, out of order, and with one
+    # term split in two parts that add up exactly.
+    halved(k) = k[1] == k[2]
+    once = _GBX._combine_terms([(2, 3), (1, 1), (1, 2), (2, 2)], [5.0, 4.0, 0.0, -6.0], halved)
+    split = _GBX._combine_terms([(2, 3), (1, 1), (2, 3), (1, 2), (2, 2)],
+                                [2.0, 4.0, 3.0, 0.0, -6.0], halved)
+    @test once == split == ([(1, 1), (2, 2), (2, 3)], [2.0, -3.0, 5.0])
+    @test _GBX._combine_terms([1, 2], [1.0, NaN], _ -> false) == :nonfinite
+    # Half the smallest subnormal is not a Float64.
+    tiny = nextfloat(0.0)
+    @test _GBX._combine_terms([(1, 1)], [tiny], halved) == :inexact
+    @test _GBX._combine_terms([(1, 2)], [tiny], halved) == ([(1, 2)], [tiny])
+end
+
+@testset "Global bound box: rows of one form with different variables and limits" begin
+    # Rows with the same coefficients share one exact decomposition; each keeps
+    # its own variables and limit. x² + 4y² ≤ L gives |x| ≤ √L and |y| ≤ √L/2.
+    m = Model()
+    @variable(m, v[1:7])
+    @constraint(m, v[1]^2 + 4v[2]^2 <= 4)
+    @constraint(m, v[3]^2 + 4v[4]^2 <= 16)
+    @constraint(m, v[3]^2 + 4v[4]^2 <= 36)
+    @constraint(m, 4v[5]^2 + v[6]^2 - 1 <= 0)
+    @constraint(m, v[7]^2 <= -1)
+    @objective(m, Min, sum(v))
+    box = _GBX._qcqp_box(_GBX._qcqp_snapshot(m))
+    @test box.hi[1:6] == [2, 1, 4, 2, 0.5, 1]
+    @test box.lo[1:6] == -box.hi[1:6]
+    @test box.hi[7] == Inf
+    @test box.sos[:proved] == 4 && box.sos[:empty_row] == 1
 end
 
 @testset "Global bound snapshot: deterministic hash" begin
