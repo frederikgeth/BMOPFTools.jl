@@ -4342,7 +4342,7 @@ const GLOBAL_BOUND_IPOPT_OPTIONS = ("tol" => 1e-10, "constr_viol_tol" => 1e-10,
     BMOPFTools.bound_opf_global_optimum(ctx; method=:estimate, multipliers=:solver,
         dense_limit=4000, max_basic_size=typemax(Int), max_workspace_bytes=8 * 2.0^30,
         max_variables=200, shift_attempts=20,
-        full_space=:auto, threads=1, shift_factorizations=300, gap_rtol=1e-4, gap_atol=1e-6) -> OpfGlobalBound
+        full_space=:auto, threads=1, shift_factorizations=200, gap_rtol=1e-4, gap_atol=1e-6) -> OpfGlobalBound
 
 Return a lower bound on the **global** optimum of a solved OPF, computed
 from the local solution and its multipliers, in the objective's units. No
@@ -4440,7 +4440,7 @@ which, with both values in `terms["lagrangian_bound"]` and
   `max_workspace_bytes`; `diagnostics["full_space"]["threads"]` is the number
   used. Ignored by the basis elimination and with `method = :verified`.
 - `shift_factorizations` — most sparse factorizations spent on optimizing the
-  shifts (default 300; a few more compute the bound itself). 0 switches the
+  shifts (default 200; a few more compute the bound itself). 0 switches the
   optimization off. It runs only in the full-space stage, so pass
   `full_space = :always` to use it on a model below `dense_limit`.
 - `max_variables`, `shift_attempts` — size limit of the verified path, and how

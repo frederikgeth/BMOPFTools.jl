@@ -98,7 +98,7 @@ curvature, the route **optimizes the shifts**: every boxed coordinate may get
 one, and an iterative method chooses them, together with new multipliers for
 the circuit equations, so that the bound is as large as it can make it. Any
 such choice gives a valid bound; the iteration affects only how tight it is.
-`shift_factorizations` (default 300) limits the work and 0 switches it off.
+`shift_factorizations` (default 200) limits the work and 0 switches it off.
 The multipliers of the other constraints stay as given, and the best bound of
 this kind can still leave a gap.
 
@@ -237,22 +237,26 @@ penalty route only, `threads` not used):
 | SAPN Harrow, evening peak | 11 s | 1.7·10⁻⁵ | 8.2·10⁻⁶ |
 
 On cases with negative curvature the optimized shifts give the bound. Gaps are
-relative to the candidate's objective (same machine and date, one BLAS
-thread, one run each; the time is that of the optimization alone). "Before"
-is the largest bound of the other routes:
+relative to the candidate's objective (same machine, on 2026-12-31, one BLAS
+thread, one run each with other jobs running; the time is that of the
+optimization alone). "Before" is the largest bound of the other routes:
 
 | model | variables | gap before | gap, optimized shifts | time |
 |---|---|---|---|---|
-| ENWL reduced `Network_5_Feeder_4`, doubled DER¹ | 1,106 | 1.19 | 0.024 | 0.8 s |
-| ENWL reduced `Network_13_Feeder_2`, doubled DER¹ | 1,316 | 0.061 | 3.0·10⁻⁴ | 0.4 s |
-| ENWL reduced `Network_8_Feeder_2`, doubled DER¹ | 9,374 | 4.9 | 0.073 | 3 s |
+| ENWL reduced `Network_5_Feeder_4`, doubled DER¹ | 1,106 | 1.19 | 0.024 | 0.04 s |
+| ENWL reduced `Network_13_Feeder_2`, doubled DER¹ | 1,316 | 0.061 | 3.0·10⁻⁴ | 0.1 s |
+| ENWL reduced `Network_8_Feeder_2`, doubled DER¹ | 9,374 | 4.9 | 0.087 | 2 s |
 | 3,410-bus MV/LV feeder, 30 % PV | 58,030 | not measured | 6.5·10⁻⁵ | 5 s |
-| 3,410-bus MV/LV feeder, 60 % PV | 59,550 | 5.1 (objective box) | 0.022 | 19 s |
-| 3,410-bus MV/LV feeder, 100 % PV | 61,498 | not measured | 0.0033 | 18 s |
+| 3,410-bus MV/LV feeder, 60 % PV | 59,550 | 5.1 (objective box) | 0.028 | 12 s |
+| 3,410-bus MV/LV feeder, 100 % PV | 61,498 | not measured | 0.0060 | 12 s |
 | 3,410-bus MV/LV feeder, 60 % PV and free taps | 59,616 | 3.7 (objective box) | 3.7, no gain; gives up | 5 s |
-| SAPN Harrow, 60 % PV | 186,116 | 5.5 (objective box) | 0.039 | 48 s |
+| SAPN Harrow, 60 % PV | 186,116 | 5.5 (objective box) | 0.042 | 26 s |
 
 ¹ Below `dense_limit`, so these need `full_space = :always`.
+
+A larger `shift_factorizations` can tighten the bound further. With 300 the gap
+is 0.022 on the 60 % PV feeder (19 s), 0.0033 on the 100 % PV feeder (18 s) and
+0.039 on Harrow (42 s).
 
 `shift_factorizations = 0` skips the optimization and `full_space = :never` the
 whole penalty route. The two tables were measured on different

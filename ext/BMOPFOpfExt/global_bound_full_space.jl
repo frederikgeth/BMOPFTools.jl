@@ -129,9 +129,12 @@ const _GB_FS_OPT_WEIGHTS = (1e4, 1e5)
 
 """
 Default limit on the factorizations of the optimized shifts. A count and not a
-time, so that the result does not depend on the speed of the machine.
+time, so that the result does not depend on the speed of the machine. A
+trade-off measured on ten models with negative curvature: 300 took up to
+1.6 times as long to optimize for a gap at most 1.9 times smaller, and 100
+left gaps up to 10 times larger.
 """
-const _GB_FS_OPT_FACTORIZATIONS = 300
+const _GB_FS_OPT_FACTORIZATIONS = 200
 
 # Settings of the optimization. None affects the validity of the bound.
 const _GB_FS_OPT_SHRINK = 0.4       # barrier parameter from one level to the next
