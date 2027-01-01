@@ -123,6 +123,7 @@ function _check_bus_limit_applicability(net, findings, n_checks)
     # check; without usable roles this assessment is simply not made.
     roles = _terminal_roles_or_nothing(net)
     roles === nothing && return nothing
+    _check_limits_held_at_zero(net, findings, n_checks)
     for (id, b) in get(net, "bus", Dict())
         b isa Dict{String,Any} || continue
         sequence = [f for f in _SEQUENCE_LIMIT_FIELDS if get(b, f, nothing) !== nothing]
@@ -148,6 +149,45 @@ function _check_bus_limit_applicability(net, findings, n_checks)
                 Dict{String,Any}("fields"=>to_neutral, "reason"=>"phase_to_neutral_limit_needs_neutral",
                                  "n_phases"=>length(phases))))
         end
+    end
+end
+
+# A lower magnitude limit above zero on a voltage that the grounding holds at 0 V
+# can never be met. The OPF adds no row for it and the solution check does not
+# judge it (`_held_by_grounding`), so this is where the contradiction in the data
+# shows. Any other limit on such a voltage is met trivially and not reported.
+function _check_limits_held_at_zero(net, findings, n_checks)
+    reasons = _grounded_terminal_reasons(net)
+    isempty(reasons) && return nothing
+    limits = _bus_voltage_limits(_with_materialized_roles(net), _earth_labels(net), keys(reasons))
+    n_entries = Dict{Tuple{String,String},Int}()
+    for e in limits
+        n_entries[(e.bus, e.flavour)] = get(n_entries, (e.bus, e.flavour), 0) + 1
+    end
+    found = Dict{String,Vector{Dict{String,Any}}}()
+    for e in limits
+        e.held || continue
+        n_checks[] += 1
+        e.lb isa Real && e.lb > 0 || continue
+        field = e.flavour * "_min"
+        values = net["bus"][e.bus][field]
+        # Entries of an array of another length cannot be assigned to terminals
+        # (`W.INT.DIM_MISMATCH`), and the OPF build refuses it.
+        values isa AbstractVector && length(values) == n_entries[(e.bus, e.flavour)] || continue
+        terminals = e.b === nothing ? [e.a] : [e.a, e.b]
+        push!(get!(Vector{Dict{String,Any}}, found, e.bus), Dict{String,Any}(
+            "field" => field, "terminals" => terminals, "limit" => e.lb,
+            "grounded_by" => [reasons[(e.bus, t)] for t in terminals]))
+    end
+    for (bid, entries) in sort!(collect(found); by=first)
+        what = join(("$(x["field"]) = $(x["limit"]) V on " * (length(x["terminals"]) == 1 ?
+            "terminal '$(only(x["terminals"]))'" : "terminals '$(join(x["terminals"], "' and '"))'")
+            for x in entries), ", ")
+        push!(findings, Finding(WARNING, "W.DOM.BUS_LIMIT_NOT_APPLICABLE", :domain_rules, :bus, bid,
+            "Bus '$bid': $what can never hold, because the grounding fixes that voltage " *
+            "at 0 V. The OPF does not enforce it there and the solution check does not judge it.",
+            Dict{String,Any}("fields" => unique(x["field"] for x in entries),
+                "reason" => "lower_limit_on_voltage_held_at_zero", "entries" => entries)))
     end
 end
 
@@ -906,36 +946,15 @@ end
     _check_source_on_grounded_terminal(net, findings, n_checks)
 
 Error when a voltage source sets a nonzero reference on a terminal the OPF
-holds at 0 V. That set is the OPF's own (`_grounded_terminals` in the
-extension): terminals in a bus's `perfectly_grounded_terminals`, the declared
+holds at 0 V. That set is the OPF's own (`_grounded_terminal_reasons`):
+terminals in a bus's `perfectly_grounded_terminals`, the declared
 neutral of every voltage-source bus, and transformer neutrals with an explicit
 zero grounding impedance. The OPF build refuses the conflicting reference. A
 zero reference on a grounded terminal (the usual grounded source neutral) is
 consistent and not reported.
 """
 function _check_source_on_grounded_terminal(net, findings, n_checks)
-    buses = get(net, "bus", Dict())
-    grounded = Dict{Tuple{String,String},String}()
-    for (bid, b) in buses
-        b isa AbstractDict || continue
-        pg = get(b, "perfectly_grounded_terminals", String[])
-        pg isa AbstractVector || continue
-        for t in pg
-            grounded[(string(bid), string(t))] = "perfectly_grounded_terminals"
-        end
-    end
-    roles = _terminal_roles_or_nothing(net)
-    if roles !== nothing
-        for (_, vs) in get(net, "voltage_source", Dict())
-            vs isa AbstractDict || continue
-            bus = string(get(vs, "bus", ""))
-            nt = _declared_bus_neutral(roles, get(buses, bus, nothing))
-            nt === nothing || get!(grounded, (bus, string(nt)), "source_bus_neutral")
-        end
-    end
-    for key in _transformer_solid_neutral_terminals(net)
-        get!(grounded, (string(key[1]), string(key[2])), "transformer_solid_neutral")
-    end
+    grounded = _grounded_terminal_reasons(net)
     isempty(grounded) && return
 
     for (sid, vs) in get(net, "voltage_source", Dict())
