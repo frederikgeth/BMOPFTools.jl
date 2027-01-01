@@ -156,7 +156,7 @@ end
     bus["terminal_names"] = ["a", "b", "c"]
     delete!(bus, "perfectly_grounded_terminals")
     bus["_pmd"] = Dict{String,Any}("grounded" => Int[], "rg" => Int[], "xg" => Int[],
-        "vm_lb" => [200, 200, 200], "vm_ub" => [250, 250, 250])
+        "vm_lb" => [200.0, 200.0, 200.0], "vm_ub" => [250.0, 250.0, 250.0])
     source = net["voltage_source"]["vs"]
     source["_pmd"] = Dict{String,Any}("vm" => Any[230, 230, 230], "va" => Any[0, -120, 120], "connections" => [1, 2, 3])
     delete!(source, "v_magnitude"); delete!(source, "v_angle")
