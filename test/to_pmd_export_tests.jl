@@ -148,3 +148,48 @@ end
     @test far["terminals"] == [1, 4]
     @test isempty(far["grounded"]) && isempty(far["rg"]) && isempty(far["xg"])
 end
+
+@testset "the network is not changed" begin
+    # `_pmd` extras reach the fields that the export completes afterwards.
+    net = _pmd_export_net(Dict{String,Any}())
+    bus = net["bus"]["b"]
+    bus["terminal_names"] = ["a", "b", "c"]
+    delete!(bus, "perfectly_grounded_terminals")
+    bus["_pmd"] = Dict{String,Any}("grounded" => Int[], "rg" => Int[], "xg" => Int[],
+        "vm_lb" => [200, 200, 200], "vm_ub" => [250, 250, 250])
+    source = net["voltage_source"]["vs"]
+    source["_pmd"] = Dict{String,Any}("vm" => Any[230, 230, 230], "va" => Any[0, -120, 120], "connections" => [1, 2, 3])
+    delete!(source, "v_magnitude"); delete!(source, "v_angle")
+    net["load"]["l"]["terminal_map"] = ["a", "b", "c"]
+    net["load"]["l"]["configuration"] = "DELTA"
+    net["linecode"] = Dict{String,Any}("c" => Dict{String,Any}("R_series_1_1" => 1e-3, "R_series_2_2" => 1e-3,
+        "_pmd" => Dict{String,Any}("xs" => fill(2e-3, 1, 1), "b_fr" => fill(3.0, 1, 1))))
+    net["transformer"] = Dict{String,Any}("wye_delta" => Dict{String,Any}("t" => Dict{String,Any}(
+        "bus_from" => "b", "bus_to" => "b", "terminal_map_from" => ["a", "b", "c", "n"],
+        "terminal_map_to" => ["a", "b", "c"], "v_nom_from" => 400.0, "v_nom_to" => 400.0, "s_rating" => 1e4,
+        "_pmd" => Dict{String,Any}("tm_set" => [[1.0, 1.0, 1.0], [1.0, 1.0, 1.0]]))))
+    before = deepcopy(net)
+    eng = to_pmd(net)
+    @test isequal(net, before)
+    @test eng["bus"]["b"]["terminals"] == [1, 2, 3, 4]
+    @test eng["bus"]["b"]["grounded"] == [4]
+    @test eng["bus"]["b"]["rg"] == eng["bus"]["b"]["xg"] == [0.0]
+    @test eng["bus"]["b"]["vm_lb"] == [200, 200, 200, 0]
+    @test eng["bus"]["b"]["vm_ub"] == [250, 250, 250, Inf]
+    @test eng["voltage_source"]["vs"]["vm"] == [230, 230, 230, 0]
+    @test eng["voltage_source"]["vs"]["connections"] == [1, 2, 3, 4]
+    @test eng["linecode"]["c"]["b_fr"] == [3.0 0.0; 0.0 0.0]
+    # Changing the extras of the export does not reach the network either.
+    eng["transformer"]["t"]["tm_set"][1][1] = 2.0
+    @test isequal(net, before)
+
+    # `grounded` alone is a solid ground; an impedance list must match it.
+    bus["_pmd"] = Dict{String,Any}("grounded" => [3])
+    eng = to_pmd(net)
+    @test eng["bus"]["b"]["grounded"] == [3, 4]
+    @test eng["bus"]["b"]["rg"] == eng["bus"]["b"]["xg"] == [0.0, 0.0]
+    bus["_pmd"] = Dict{String,Any}("grounded" => [3], "rg" => [5.0])
+    @test to_pmd(net)["bus"]["b"]["rg"] == [5.0, 0.0]
+    bus["_pmd"]["xg"] = [1.0, 2.0]
+    @test_throws "has 1 entries in `grounded` of `_pmd`, but 2 in `xg`" to_pmd(net)
+end

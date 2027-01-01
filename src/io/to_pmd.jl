@@ -172,6 +172,9 @@ function _build_terminal_int_map(net::Dict{String,Any})::Dict{String,Dict{String
     result
 end
 
+# The number that the neutral terminal gets in the export.
+const _PMD_NEUTRAL = 4
+
 """
 Convert a BMOPF terminal name to a PMD integer terminal id.
 
@@ -181,8 +184,6 @@ letter phases ("a","b","c","n", any case), and IEC 60445 ("L1","L2",
 "L3","N"). Genuinely unknown names raise an informative error rather
 than silently mis-mapping.
 """
-const _PMD_NEUTRAL = 4
-
 const _TERMINAL_NAME_TO_INT = Dict{String,Int}(
     "1" => 1, "2" => 2, "3" => 3, "4" => 4, "n" => 4,
     "a" => 1, "b" => 2, "c" => 3,
@@ -230,6 +231,13 @@ function _bus_to_pmd(b::Dict{String,Any}, vscale::Real, id)::Dict{String,Any}
         pmd["grounded"] = grounded
         pmd["rg"] = zeros(length(grounded))
         pmd["xg"] = zeros(length(grounded))
+    else
+        # `grounded` from `_pmd`: a ground without a stated impedance is solid.
+        for key in ("rg", "xg")
+            n = length(pmd["grounded"])
+            length(get!(pmd, key, zeros(n))) == n || throw(ArgumentError(
+                "to_pmd: bus '$id' has $n entries in `grounded` of `_pmd`, but $(length(pmd[key])) in `$key`."))
+        end
     end
 
     # An entry without a limit is -Inf or Inf here (`_checked_limits`).
@@ -324,19 +332,22 @@ function _voltage_source_to_pmd(vs::Dict{String,Any},
 
     # PMD lists the neutral of a source last, with a voltage of zero (its Kron
     # reduction needs the entry). BMOPF holds that neutral at 0 V too.
-    k = findfirst(==(_PMD_NEUTRAL), pmd["connections"])
-    if k !== nothing
-        deleteat!(pmd["connections"], k)
-        if length(get(pmd, "vm", ())) >= k
-            iszero(pmd["vm"][k]) || throw(ArgumentError(
-                "to_pmd: voltage source '$id' holds its neutral at $(pmd["vm"][k]) V; PMD holds it at 0 V."))
-            deleteat!(pmd["vm"], k)
-            length(get(pmd, "va", ())) >= k && deleteat!(pmd["va"], k)
-        end
+    connections = pmd["connections"]
+    k = findfirst(==(_PMD_NEUTRAL), connections)
+    phases = [i for i in eachindex(connections) if i != k]
+    pmd["connections"] = [connections[phases]; _PMD_NEUTRAL]
+    if k !== nothing && length(get(pmd, "vm", ())) >= k && !iszero(pmd["vm"][k])
+        throw(ArgumentError(
+            "to_pmd: voltage source '$id' holds its neutral at $(pmd["vm"][k]) V; PMD holds it at 0 V."))
     end
-    push!(pmd["connections"], _PMD_NEUTRAL)
     for key in ("vm", "va")
-        length(get(pmd, key, ())) == length(pmd["connections"]) - 1 && push!(pmd[key], 0.0)
+        v = get(pmd, key, ())
+        # One value per connection, or per phase where the neutral's is left out.
+        if length(v) == length(connections)
+            pmd[key] = [v[phases]; 0.0]
+        elseif length(v) == length(phases)
+            pmd[key] = [v; 0.0]
+        end
     end
 
     pmd["status"] = "ENABLED"
@@ -358,14 +369,14 @@ function _ground_source_neutral!(eng::Dict{String,Any}, vs::Dict{String,Any})
     bus = get(get(eng, "bus", Dict()), vs["bus"], nothing)
     bus === nothing && return
     if !(_PMD_NEUTRAL in bus["terminals"])
-        push!(bus["terminals"], _PMD_NEUTRAL)
-        haskey(bus, "vm_lb") && push!(bus["vm_lb"], 0.0)
-        haskey(bus, "vm_ub") && push!(bus["vm_ub"], Inf)
+        for (key, neutral) in (("terminals", _PMD_NEUTRAL), ("vm_lb", 0.0), ("vm_ub", Inf))
+            haskey(bus, key) && (bus[key] = [bus[key]; neutral])
+        end
     end
     if !(_PMD_NEUTRAL in bus["grounded"])
-        push!(bus["grounded"], _PMD_NEUTRAL)
-        push!(bus["rg"], 0.0)
-        push!(bus["xg"], 0.0)
+        for (key, neutral) in (("grounded", _PMD_NEUTRAL), ("rg", 0.0), ("xg", 0.0))
+            bus[key] = [bus[key]; neutral]
+        end
     end
     position = Dict(t => i for (i, t) in enumerate(vs["connections"]))
     order = sortperm([get(position, t, typemax(Int)) for t in bus["terminals"]])
@@ -787,13 +798,14 @@ function _read_index(k::String, start::Int)
 end
 
 """
-Merge any `_pmd` extra fields back into the PMD component dict.
+Merge any `_pmd` extra fields back into the PMD component dict. They are copied, since
+the export is edited afterwards and must not change the caller's network.
 """
 function _merge_pmd_extra(pmd::Dict{String,Any}, bmopf::Dict{String,Any})::Dict{String,Any}
     extra = get(bmopf, "_pmd", nothing)
     extra isa Dict || return pmd
     for (k, v) in extra
-        pmd[k] = v
+        pmd[k] = deepcopy(v)
     end
     pmd
 end

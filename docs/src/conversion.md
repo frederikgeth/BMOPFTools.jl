@@ -958,7 +958,8 @@ the mapping below is written in the BMOPF → PMD direction.
   [grounds the neutral of a source bus](spec/source.md) too. The terminals
   of that bus are listed in the order of the source's connections, which PMD relies on.
 - A `_pmd` sub-dict on a component, if a caller supplies one, is merged into the
-  exported PMD component verbatim. BMOPFTools itself never creates `_pmd`.
+  exported PMD component verbatim. BMOPFTools itself never creates `_pmd`. Of a
+  bus, `grounded` without `rg` or `xg` there is a solid ground.
 
 ### What `to_pmd` does not carry
 
