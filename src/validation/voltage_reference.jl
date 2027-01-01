@@ -274,6 +274,10 @@ function _reference_lines!(ev::_ReferenceTies; shunts::Bool=true)
         n = min(length(from), length(to))
         row, len, record = _line_source(ev.tp, i)
         if record !== nothing
+            if shunts && record isa Dict{String,Any} && _has_unknown_shunt(record, _linecode_records(ev.tp))
+                # It may reach earth, so its conductors are not reported as floating.
+                foreach(node -> _earth!(ev, node), Iterators.flatten((from, to)))
+            end
             n, ends = _line_record_patterns(ev.tp, record, n)
         elseif row != 0
             R, X = impedance.R_series[row], impedance.X_series[row]

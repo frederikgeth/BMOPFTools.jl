@@ -447,7 +447,7 @@ function _check_frequency_consistency(net, findings, n_checks)
     for (id, lc) in get(net, "linecode", Dict())
         lc isa Dict || continue
         d = get(lc, "derivation", nothing)
-        d isa Dict && haskey(d, "frequency") &&
+        d isa Dict && _is_finite_number(get(d, "frequency", nothing)) &&
             push!(entries, ("linecode", id, Float64(d["frequency"])))
     end
     isempty(entries) && return
@@ -499,7 +499,7 @@ function _check_inline_line_impedance(net, findings, n_checks, wg=_wire_geometry
         n_checks[] += 1
         R = _pattern_keys_to_matrix(l, "R_series_")
         X = _pattern_keys_to_matrix(l, "X_series_")
-        R isa AbstractMatrix || continue
+        R isa AbstractMatrix && _all_finite(R) && _all_finite(X) || continue
         n = size(R, 1)
         Xm = (X isa AbstractMatrix && size(X) == size(R)) ? X : zeros(n, n)
         z_self = maximum(hypot(R[i, i], Xm[i, i]) for i in 1:n)

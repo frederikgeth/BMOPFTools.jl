@@ -22,6 +22,15 @@ function _classify_linecodes(net::Dict{String,Any},
         Xm = (X isa AbstractMatrix && size(X) == size(R)) ? X : zeros(n, n)
 
         entry = Dict{String,Any}("n_conductors" => n)
+        if !(_all_finite(R) && _all_finite(X))
+            # The schema check reports the entry that cannot be read.
+            merge!(entry, Dict{String,Any}("verdict" => "unassessed", "balance_status" => "indeterminate",
+                "balance_reason" => "unreadable_matrix_entry"))
+            _check_shunt_blocks!(findings, id, :linecode, lc)
+            verdict_counts["unassessed"] = get(verdict_counts, "unassessed", 0) + 1
+            by_lc[id] = entry
+            continue
+        end
 
         # Reciprocity: the impedance matrix of a passive line is symmetric
         scale = max(maximum(abs.(R)), maximum(abs.(Xm)), 1e-300)
@@ -100,10 +109,7 @@ function _classify_linecodes(net::Dict{String,Any},
         # Shunt admittance blocks: G must be passive (PSD, nonneg diag);
         # B comes from the Maxwell capacitance matrix — nonneg diagonals,
         # non-positive off-diagonals, PSD. Same gates apply to inline lines.
-        for prefix in _PI_SHUNT_PREFIXES
-            _check_shunt_block_physics!(findings, id, :linecode, prefix,
-                                        _pattern_keys_to_matrix(lc, prefix))
-        end
+        _check_shunt_blocks!(findings, id, :linecode, lc)
 
         # Balance classification on the phase block (conductors 1–3)
         if n >= 3 && X isa AbstractMatrix && size(X) == size(R)
@@ -133,7 +139,7 @@ function _classify_linecodes(net::Dict{String,Any},
         # π-model topology (series / Γ / symmetric-π / asymmetric-π). The
         # case-study-level classification and callouts live in
         # `_classify_line_models`; here we just record the per-linecode verdict.
-        entry["pi_model"] = first(_pi_topology(lc))
+        _has_readable_shunts(lc) && (entry["pi_model"] = first(_pi_topology(lc)))
 
         verdict_counts[entry["verdict"]] = get(verdict_counts, entry["verdict"], 0) + 1
         by_lc[id] = entry
@@ -198,6 +204,8 @@ end
 
 const _PI_SHUNT_PREFIXES = ("G_from_", "G_to_", "B_from_", "B_to_")
 
+_has_readable_shunts(elem) = all(p -> _all_finite(_pattern_keys_to_matrix(elem, p)), _PI_SHUNT_PREFIXES)
+
 _block_nonzero(M) = M isa AbstractMatrix && any(!=(0.0), M)
 
 # Fetch a shunt block as an n×n matrix, zero-padded/truncated to n conductors
@@ -251,6 +259,10 @@ function _pi_topology(elem::Dict)
     (asym < 1e-6 ? "symmetric_pi" : "asymmetric_pi", detail)
 end
 
+_check_shunt_blocks!(findings, id, ctype, elem) = foreach(_PI_SHUNT_PREFIXES) do prefix
+    _check_shunt_block_physics!(findings, id, ctype, prefix, _pattern_keys_to_matrix(elem, prefix))
+end
+
 # Shared physics gates for one shunt admittance block, reported against either a
 # linecode template or an inline line (`ctype`). A physical G block is passive
 # (PSD, non-negative diagonals); the equations hold for any finite G and the OPF
@@ -259,7 +271,7 @@ end
 # symmetry) is required of both.
 function _check_shunt_block_physics!(findings::Vector{Finding}, id,
                                      ctype::Symbol, prefix::AbstractString, M)
-    M isa AbstractMatrix || return
+    M isa AbstractMatrix && _all_finite(M) || return
     label = uppercasefirst(String(ctype))
     nm = size(M, 1)
     scaleM = max(maximum(abs.(M)), 1e-300)
@@ -341,6 +353,10 @@ function _classify_line_models(net::Dict{String,Any},
         (l isa Dict && _line_has_inline_z(l)) || continue
         push!(elems, (:line, id, l))
     end
+    # A shunt that cannot be read leaves the model of its element open, and with it
+    # whether the whole case uses one model.
+    n_defined = length(elems)
+    filter!(((_, _, elem),) -> _has_readable_shunts(elem), elems)
     isempty(elems) && return Dict{String,Any}()
 
     _label = Dict("series" => "pure series impedance",
@@ -400,7 +416,9 @@ function _classify_line_models(net::Dict{String,Any},
     total = sum(values(counts))
     breakdown = join(["$(counts[m]) × $(_label[m])" for m in present], ", ")
 
-    if length(present) == 1
+    if length(present) == 1 && length(elems) < n_defined
+        # No statement about every definition.
+    elseif length(present) == 1
         m = present[1]
         note = m == "series" ?
             "Shunt charging is neglected network-wide — expected for LV / " *
@@ -683,6 +701,8 @@ function _crosscheck_geometry_linecodes(net::Dict{String,Any},
         gid = get(lc, "line_geometry", nothing)
         gid isa AbstractString || continue
         haskey(get(net, "line_geometry", Dict()), gid) || continue  # E.INT covers this
+        # Values that cannot be read neither match the geometry nor contradict it.
+        isempty(_unreadable_numbers(lc)) || continue
 
         tmp = Dict{String,Any}(
             "wire_data"     => get(net, "wire_data", Dict{String,Any}()),
@@ -804,8 +824,12 @@ function _check_inline_line_matrices(net::Dict{String,Any},
         l isa Dict && _line_has_inline_z(l) || continue
         R = _pattern_keys_to_matrix(l, "R_series_")
         R === nothing && continue
-        push!(checked, id)
         X = _pattern_keys_to_matrix(l, "X_series_")
+        if !(_all_finite(R) && _all_finite(X))
+            _check_shunt_blocks!(findings, id, :line, l)
+            continue
+        end
+        push!(checked, id)
         n = size(R, 1)
         Xm = (X isa AbstractMatrix && size(X) == size(R)) ? X : zeros(n, n)
 
@@ -854,10 +878,7 @@ function _check_inline_line_matrices(net::Dict{String,Any},
 
         # Inline lines can carry their own π-shunt blocks — same physics gates
         # as a linecode template (reciprocity, G passivity, B Maxwell sign).
-        for prefix in _PI_SHUNT_PREFIXES
-            _check_shunt_block_physics!(findings, id, :line, prefix,
-                                        _pattern_keys_to_matrix(l, prefix))
-        end
+        _check_shunt_blocks!(findings, id, :line, l)
     end
     Dict{String,Any}("n_checked" => length(checked), "checked" => sort(checked))
 end

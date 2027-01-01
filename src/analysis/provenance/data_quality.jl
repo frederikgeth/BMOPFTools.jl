@@ -836,7 +836,9 @@ function _check_opendss_defaults(net::Dict{String,Any},
             if l isa Dict && haskey(l, "length") && !_line_has_inline_z(l)]
     n_one = count(==(1.0), lens)
     res["length_normalized"] = length(lens) >= 3 && n_one / length(lens) >= len_norm_share
-    if n_one > 0 && !res["length_normalized"] && n_one / max(length(lens), 1) <= len_leak_share
+    # A length that cannot be read is NaN. It may be 1.0 too, so it counts against "scattered".
+    n_maybe_one = n_one + count(isnan, lens)
+    if n_one > 0 && !res["length_normalized"] && n_maybe_one / max(length(lens), 1) <= len_leak_share
         n_hits += n_one
         push!(findings, Finding(INFO, "I.PROV.DSS_DEFAULT_LENGTH", :provenance,
             :line, nothing,

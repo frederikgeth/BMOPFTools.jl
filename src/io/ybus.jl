@@ -121,6 +121,8 @@ function _check_line_rx(R, X)
     size(R) == size(X) && size(R, 1) == size(R, 2) || throw(ArgumentError(
         "Line resistance and reactance matrices must be square and have " *
         "identical dimensions (got $(size(R)) and $(size(X)))."))
+    all(isfinite, R) && all(isfinite, X) || throw(ArgumentError(
+        "Line resistance and reactance matrices must be finite."))
     nothing
 end
 
@@ -159,6 +161,8 @@ function _line_shunt_complex(line::Dict{String,Any}, linecodes::AbstractDict)
     function _cx(G, B)
         G === nothing && B === nothing && return nothing
         n = max(G === nothing ? 0 : size(G, 1), B === nothing ? 0 : size(B, 1))
+        _all_finite(G) && _all_finite(B) || throw(ArgumentError(
+            "Line shunt conductance and susceptance matrices must be finite."))
         complex.(G === nothing ? zeros(n, n) : _zero_padded_block(G, n),
                  B === nothing ? zeros(n, n) : _zero_padded_block(B, n))
     end

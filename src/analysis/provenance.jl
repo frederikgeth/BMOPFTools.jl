@@ -42,7 +42,7 @@ function provenance_analysis(net::Dict{String,Any},
                               config::AbstractDict=_DEFAULT_CONFIG)::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
     _analysis_memo_active() || return _with_analysis_memo(() -> provenance_analysis(net, findings; config=config))
-    net = _null_to_no_limit(net)
+    net = _null_to_no_limit(_with_readable_line_numbers(net))
     prov_cfg = get(config, "provenance", Dict{String,Any}())
     prov_cfg isa AbstractDict || (prov_cfg = Dict{String,Any}())
     _section(key, fallback) = let v = get(prov_cfg, key, nothing)

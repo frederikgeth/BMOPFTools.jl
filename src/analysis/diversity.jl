@@ -11,7 +11,7 @@ function diversity_analysis(net::Dict{String,Any},
                              config::AbstractDict=_DEFAULT_CONFIG)::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
     _analysis_memo_active() || return _with_analysis_memo(() -> diversity_analysis(net, findings; config=config))
-    net = _null_to_no_limit(net)
+    net = _null_to_no_limit(_with_readable_line_numbers(net))
     result = Dict{String,Any}()
     cfg = _config_check_numbers(_config_section(config, "diversity"), "diversity";
         counts=("min_components",),
@@ -294,7 +294,7 @@ function _line_diversity(net::Dict{String,Any},
 
     lengths = Float64[]
     for (_, l) in lines
-        haskey(l, "length") && push!(lengths, Float64(l["length"]))
+        _is_finite_number(get(l, "length", nothing)) && push!(lengths, Float64(l["length"]))
     end
     isempty(lengths) || (r["length"] = _scalar_stats(lengths))
 
@@ -305,6 +305,7 @@ function _line_diversity(net::Dict{String,Any},
         lc  = get(l, "linecode", nothing)
         lc === nothing && continue
         len = Float64(get(l, "length", 0.0))
+        isfinite(len) || continue
         push!(get!(lc_groups, string(lc), Float64[]), len)
     end
     for (lc, lens) in lc_groups
@@ -334,7 +335,7 @@ function _linecode_diversity(net::Dict{String,Any},
 
     r11_vals = Float64[]
     for (_, lc) in linecodes
-        haskey(lc, "R_series_1_1") && push!(r11_vals, Float64(lc["R_series_1_1"]))
+        _is_finite_number(get(lc, "R_series_1_1", nothing)) && push!(r11_vals, Float64(lc["R_series_1_1"]))
     end
     isempty(r11_vals) || (r["R_series_1_1"] = _scalar_stats(r11_vals))
 
@@ -449,7 +450,7 @@ function _has_offdiagonal(lc::Dict{String,Any})::Bool
         startswith(k, "R_series_") || startswith(k, "X_series_") || continue
         m = match(r"_(\d)_(\d)$", k)
         m === nothing && continue
-        m[1] != m[2] && Float64(lc[k]) != 0.0 && return true
+        m[1] != m[2] && isfinite(lc[k]) && !iszero(lc[k]) && return true
     end
     false
 end

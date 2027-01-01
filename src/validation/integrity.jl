@@ -46,7 +46,7 @@ function integrity_check(net::Dict{String,Any},
     _analysis_memo_active() || return _with_analysis_memo(() -> integrity_check(net, findings; config=config, source=source))
     # `source` is the case as given: `analyze` passes a snapshot as `net`.
     _check_boolean_values!(findings, source)
-    net = _null_to_no_limit(_with_readable_booleans(net))
+    net = _null_to_no_limit(_with_readable_line_numbers(_with_readable_booleans(net)))
     icfg = _config_check_numbers(_config_section(config, "integrity"), "integrity";
         counts=("low_impedance_min_lines",), nonnegative=("low_impedance_rel_median",))
     result = Dict{String,Any}()
