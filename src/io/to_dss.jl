@@ -369,6 +369,70 @@ function _dss_rating_signature(net)
     signature
 end
 
+# The limits of a bus with one entry per phase, and with one per pair of phases.
+const _BUS_PHASE_LIMITS = ("v_min", "v_max", "vpn_min", "vpn_max")
+const _BUS_PAIR_LIMITS = ("vpp_min", "vpp_max")
+
+# State the terminals and limits of every bus in `signature` by terminal. The order in
+# which a bus lists its terminals says only which entry of a limit is whose. The map of a
+# component is not touched: its order assigns conductors, polarity and matrix entries.
+# `roles` and `neutrals` are those of the exported case for both networks.
+function _key_bus_limits_by_terminal!(signature, net, roles, neutrals)
+    for (id, bus) in get(net, "bus", Dict())
+        bus isa AbstractDict || continue
+        stated = signature["bus"][id]
+        listed = get(bus, "terminal_names", nothing)
+        listed isa AbstractVector && allunique(listed) || continue
+        phases = _bus_phase_terminals(roles, bus, get(neutrals, id, nothing))
+        pairs = [join(sort([phases[i], phases[j]]), "-")
+                 for i in eachindex(phases) for j in i+1:length(phases)]
+        for (fields, owners) in ((_BUS_PHASE_LIMITS, phases), (_BUS_PAIR_LIMITS, pairs)), field in fields
+            limit = get(stated, field, nothing)
+            limit isa AbstractVector || continue
+            # An array of another length has no owner for each entry, so its meaning
+            # depends on the listed order, which then stays part of the comparison.
+            stated[field] = length(limit) == length(owners) ? Dict{String,Any}(zip(owners, limit)) :
+                Dict{String,Any}("terminal_names" => listed, "entries" => limit)
+        end
+        for field in ("terminal_names", "perfectly_grounded_terminals")
+            get(stated, field, nothing) isa AbstractVector && (stated[field] = sort(string.(stated[field])))
+        end
+    end
+    signature
+end
+
+# The declarations of `net` that `target`, with the same labels, does not repeat.
+function _dss_rating_changes(net, target)
+    before, after = _dss_rating_signature(net), _dss_rating_signature(target)
+    # `from_dss` states the neutral of every bus; the exported case may leave it to the
+    # roles of its labels.
+    roles = _terminal_roles(net)
+    neutrals = Dict(id => _declared_bus_neutral(roles, bus) for (id, bus) in get(net, "bus", Dict()))
+    for (id, neutral) in neutrals
+        neutral === nothing || (before["bus"][id]["neutral_terminal"] = neutral)
+    end
+    _key_bus_limits_by_terminal!(before, net, roles, neutrals)
+    _key_bus_limits_by_terminal!(after, target, roles, neutrals)
+    changes = Dict{String,Any}[]
+    function compare(a, b, path)
+        if a isa AbstractDict && b isa AbstractDict
+            for key in sort!(collect(union(keys(a), keys(b))))
+                child = isempty(path) ? key : path * "." * key
+                if !haskey(a,key) || !haskey(b,key)
+                    push!(changes, Dict("path"=>child, "before"=>get(a,key,nothing),
+                                        "after"=>get(b,key,nothing)))
+                else
+                    compare(a[key], b[key], child)
+                end
+            end
+        elseif !isequal(a,b)
+            push!(changes, Dict("path"=>path, "before"=>a, "after"=>b))
+        end
+    end
+    compare(before, after, "")
+    changes
+end
+
 function _dss_rating_evidence(net, text, nodes=_dss_node_map(net))
     detail = Dict{String,Any}(
         "status" => "indeterminate", "knowledge_ids" => ["PSK-000007"],
@@ -400,31 +464,7 @@ function _dss_rating_evidence(net, text, nodes=_dss_node_map(net))
         detail["error_type"] = string(typeof(err))
         return detail
     end
-    before, after = _dss_rating_signature(net), _dss_rating_signature(target)
-    # `from_dss` states the neutral of every bus; the exported case may leave it to the
-    # roles of its labels.
-    roles = _terminal_roles(net)
-    for (id, bus) in get(net, "bus", Dict())
-        neutral = _declared_bus_neutral(roles, bus)
-        neutral === nothing || (before["bus"][id]["neutral_terminal"] = neutral)
-    end
-    changes = Dict{String,Any}[]
-    function compare(a, b, path)
-        if a isa AbstractDict && b isa AbstractDict
-            for key in sort!(collect(union(keys(a), keys(b))))
-                child = isempty(path) ? key : path * "." * key
-                if !haskey(a,key) || !haskey(b,key)
-                    push!(changes, Dict("path"=>child, "before"=>get(a,key,nothing),
-                                        "after"=>get(b,key,nothing)))
-                else
-                    compare(a[key], b[key], child)
-                end
-            end
-        elseif !isequal(a,b)
-            push!(changes, Dict("path"=>path, "before"=>a, "after"=>b))
-        end
-    end
-    compare(before, after, "")
+    changes = _dss_rating_changes(net, target)
     detail["changes"] = changes
     detail["reason"] = isempty(changes) ? "identical_rating_declarations" : "declarations_or_correspondence_changed"
     detail["status"] = isempty(changes) ? "passed" : "indeterminate"

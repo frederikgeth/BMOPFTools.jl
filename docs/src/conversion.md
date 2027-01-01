@@ -1592,7 +1592,8 @@ By default, export re-imports the generated DSS and compares declared bounds and
 ratings under **identity component and terminal correspondence**, resolving
 linecode current ratings to each line. Terminals correspond through the
 [node numbers](@ref to-dss-nodes) that the export wrote, so a case with other labels than
-`a`, `b`, `c` and `n` can pass. A shunt without admittance, such as the core of a
+`a`, `b`, `c` and `n` can pass. The voltage limits of a bus are compared by terminal or
+pair of phases, so the order in which the bus lists its terminals does not matter. A shunt without admittance, such as the core of a
 transformer without no-load data, is not in the deck and is not compared.
 
 Changed identities, added equivalent branches, missing bounds, changed ratings, dynamic controls/time series, DC

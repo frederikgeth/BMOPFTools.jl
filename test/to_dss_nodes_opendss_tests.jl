@@ -141,6 +141,11 @@ end
             net = _quiet(() -> from_dss(path))
             _tn_check(dir, net, original)
 
+            # The order in which a bus lists its terminals has no meaning.
+            reversed = deepcopy(net)
+            foreach(bus -> reverse!(bus["terminal_names"]), values(reversed["bus"]))
+            _tn_check(dir, reversed, original)
+
             @testset "other terminal names" begin
                 # Names that say nothing: the source lists its phases in the order a, b, c.
                 plain = Dict("a" => "red", "b" => "white", "c" => "blue", "n" => "mid", "n_ref" => "n_ref")

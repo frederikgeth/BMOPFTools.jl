@@ -101,6 +101,54 @@ _dn_reasons(map) = Dict((a.bus, a.terminal) => (a.node, a.reason) for a in map.a
         @test occursin("bus1=e.3.4 ", first(to_dss(net)))
     end
 
+    @testset "the listed order of a bus does not count, its limits do" begin
+        reversed = _dn_net()
+        for bus in values(reversed["bus"])
+            reverse!(bus["terminal_names"])
+        end
+        findings = Finding[]
+        @test !isempty(first(to_dss(reversed; findings)))       # no override
+        @test !any(f -> f.code == "W.EXPORT.DSS_RATING_UNVERIFIED", findings)
+        # The phase order of a line's map is no such listing.
+        crossed = _dn_net()
+        reverse!(crossed["line"]["main"]["terminal_map_to"])
+        @test "line.main.terminal_map_to" in
+            [c["path"] for c in BMOPFTools._dss_rating_changes(_dn_net(), crossed)]
+
+        # An OpenDSS deck has no bus limits, so two cases are compared directly. `n_ref`
+        # has no entry. The pairs of a, b, c are ab, ac, bc, and of c, b, a: cb, ca, ba.
+        limits = Dict("v_min" => [1.0, 2.0, 3.0], "v_max" => [4.0, 5.0, 6.0], "vpn_min" => [1.5, 2.5, 3.5],
+            "vpn_max" => [4.5, 5.5, 6.5], "vpp_min" => [12.0, 13.0, 23.0], "vpp_max" => [112.0, 113.0, 123.0])
+        limited = _dn_net()
+        merge!(limited["bus"]["m"], deepcopy(limits))
+        @test limited["bus"]["m"]["terminal_names"] == ["a", "b", "c", "n_ref"]
+        paths(other) = [c["path"] for c in BMOPFTools._dss_rating_changes(limited, other)]
+        other = deepcopy(limited)
+        other["bus"]["m"]["terminal_names"] = ["n_ref", "c", "b", "a"]
+        foreach(reverse!, (other["bus"]["m"][field] for field in keys(limits)))
+        @test isempty(paths(other))
+
+        for (field, values) in limits
+            # Two limits exchanged, under either listing.
+            for base in (limited, other)
+                swapped = deepcopy(base)
+                entries = swapped["bus"]["m"][field]
+                entries[1], entries[2] = entries[2], entries[1]
+                @test length(paths(swapped)) == 2
+                @test all(startswith("bus.m.$field."), paths(swapped))
+            end
+            # The listing reversed, but not the limit.
+            kept = deepcopy(other)
+            kept["bus"]["m"][field] = values
+            @test length(paths(kept)) == 2
+            # An array of another length is not by terminal: its listing still counts.
+            short, moved = deepcopy(limited), deepcopy(other)
+            short["bus"]["m"][field] = moved["bus"]["m"][field] = [1.0, 2.0]
+            @test "bus.m.$field.terminal_names" in
+                [c["path"] for c in BMOPFTools._dss_rating_changes(short, moved)]
+        end
+    end
+
     @testset "the rating check still refuses a lost limit" begin
         names = Dict("s" => Dict("c" => "x1"), "e" => Dict("c" => "x1"))
         for (kind, id, field, value) in (("bus", "e", "v_min", [220.0]), ("line", "s", "s_max", [1e4, 1e4]))
