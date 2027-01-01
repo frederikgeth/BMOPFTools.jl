@@ -2778,10 +2778,11 @@ function _build_and_solve(net::Dict{String,Any};
     working, bases = _prepare_working_net(
         net, t_index, per_unit, s_base, scaling_policy;
         v_floor_pu=v_floor_pu)
-    # The feasibility OPF is exempt: its slack currents supply every bus, and
-    # locating a shortfall is what it is for.
-    problem in (:opf, :power_flow) && _built_from_data(model_hook!, build_spec) &&
-        _refuse_unsupplied_islands(working, problem === :opf ? "solve_opf" : "solve_pf")
+    # The slack currents of the feasibility OPF supply every bus, and locating a
+    # shortfall is what it is for, so it is refused only where no voltage limit holds.
+    _built_from_data(model_hook!, build_spec) && _refuse_unsupplied(working,
+        problem === :opf ? "solve_opf" : problem === :power_flow ? "solve_pf" : "solve_feasibility_opf";
+        unlimited_only=!(problem in (:opf, :power_flow)))
 
     model = JuMP.Model(_with_objective_scaling(optimizer, objective_scale))
     _silence_if_supported!(model, verbose)

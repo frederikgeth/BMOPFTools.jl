@@ -355,6 +355,7 @@ end
         "ext/BMOPFOpfExt/data_utils.jl" => [x => solve for x in ("_MAGNITUDE_CAP_FIELDS", "_MAGNITUDE_LOWER_FIELDS", "_terminal_vmax_to_ground")],
         "ext/BMOPFOpfExt/objectives.jl" => ["_quantity_scale" => solve],
         "ext/BMOPFOpfExt/per_unit.jl" => ["_pu_scale_buses!" => solve],
+        "ext/BMOPFOpfExt/unsupplied_islands.jl" => ["_voltage_limited" => solve],
         "ext/BMOPFOpfExt/voltage_floor.jl" => ["_declares_lower_voltage_bound" => solve])
     fields = ("v_min", "v_max", "vpn_min", "vpn_max", "vpp_min", "vpp_max")
     helpers = (:_BUS_VOLTAGE_LIMIT_ARRAYS, :_is_unlimited_entry, :_limits_something)

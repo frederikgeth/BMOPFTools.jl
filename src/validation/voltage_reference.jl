@@ -47,7 +47,7 @@ const _RefNode = Tuple{String,String}
 
 # A coil whose power is given as a function of its voltage, by a law other than a
 # constant impedance. `to` is `nothing` for a return to earth.
-const _PowerCoil = @NamedTuple{kind::Symbol, id::String, from::_RefNode,
+const _PowerCoil = @NamedTuple{kind::Symbol, id::String, k::Int, from::_RefNode,
                                to::Union{_RefNode,Nothing}}
 
 struct _ReferenceTies
@@ -61,7 +61,7 @@ struct _ReferenceTies
     touched::Vector{Bool}
     earthed::Vector{Bool}
     # Filled only for multipliers (see `_reference_ties`). `to` is 0 for earth.
-    power_coils::Vector{@NamedTuple{kind::Symbol, id::String, from::Int32, to::Int32}}
+    power_coils::Vector{@NamedTuple{kind::Symbol, id::String, k::Int, from::Int32, to::Int32}}
 end
 
 function _ReferenceTies(tp::_Topology)
@@ -98,10 +98,10 @@ _tie!(ev::_ReferenceTies, a, b) = (_touch!(ev, a); _touch!(ev, b); _join!(ev.par
 _earth!(ev::_ReferenceTies, n) = (_touch!(ev, n); ev.earthed[n] = true; nothing)
 # Every terminal of one map, tied together.
 _tie_all!(ev::_ReferenceTies, nodes) = foreach(n -> _tie!(ev, nodes[1], n), nodes)
-function _power_coil!(ev::_ReferenceTies, kind, id, from, to)
+function _power_coil!(ev::_ReferenceTies, kind, id, k, from, to)
     _touch!(ev, from)
     to == 0 || _touch!(ev, to)
-    push!(ev.power_coils, (; kind, id, from, to))
+    push!(ev.power_coils, (; kind, id, k, from, to))
     return nothing
 end
 
@@ -136,7 +136,7 @@ function _ReferenceEvidence(ev::_ReferenceTies)
         ev.earthed[n] && push!(out.earthed, name(n))
     end
     for c in ev.power_coils
-        push!(out.power_coils, (; c.kind, c.id, from=name(c.from), to=c.to == 0 ? nothing : name(c.to)))
+        push!(out.power_coils, (; c.kind, c.id, c.k, from=name(c.from), to=c.to == 0 ? nothing : name(c.to)))
     end
     return out
 end
@@ -362,8 +362,8 @@ end
 # conductor: all its terminals are then tied together.
 #
 # For multipliers, a coil with fixed power is recorded and any other ties nothing
-# (see `_reference_ties`).
-function _reference_ibrs!(ev::_ReferenceTies; for_multipliers::Bool=false)
+# (see `_reference_ties`), unless `free_ties=true`.
+function _reference_ibrs!(ev::_ReferenceTies; for_multipliers::Bool=false, free_ties::Bool=false)
     ibr = ev.tp.t.ibr
     isempty(ibr.id) && return
     profiles = _ref_table(ev.records, "control_profile")
@@ -392,8 +392,10 @@ function _reference_ibrs!(ev::_ReferenceTies; for_multipliers::Bool=false)
             states[k] === :zero && continue
             from = node(positive)
             to = reference === nothing ? Int32(0) : node(reference)
-            if for_multipliers
-                states[k] === :fixed && _power_coil!(ev, :ibr, id, from, to)
+            if for_multipliers && (states[k] === :fixed || !free_ties)
+                states[k] === :fixed && _power_coil!(ev, :ibr, id, k, from, to)
+            elseif for_multipliers && to == 0
+                _earth!(ev, from)
             elseif to != 0
                 _tie!(ev, from, to)
             elseif states[k] === :fixed
@@ -435,9 +437,11 @@ _neutral_position(ev::_ReferenceTies, nodes) = findfirst(nodes) do n
 end
 _coil_configuration(record) = uppercase(string(get(record, "configuration", "WYE")))
 
+_is_constant_power_load(load)::Bool = get(load, "model", "constant_power") == "constant_power"
+
 # Whether coil `k` of a load follows a law other than a constant impedance.
 function _load_coil_power_law(load, k)
-    get(load, "model", "constant_power") == "constant_power" && return true
+    _is_constant_power_load(load) && return true
     laws = try
         (_ybl_component(load, ("alpha_z", "alpha_i", "alpha_p"), "gamma_p", 1.0, 1.0, k),
          _ybl_component(load, ("beta_z", "beta_i", "beta_p"), "gamma_q", 1.0, 1.0, k))
@@ -462,22 +466,22 @@ function _reference_loads!(ev::_ReferenceTies; for_multipliers::Bool=false)
             ev.tp.case === nothing ? _write_row(t, :load, load, i) : ev.tp.case["load"][id]
         _each_coil(ev, configuration, nodes) do k, from, to
             active(k) || return
-            for_multipliers && _load_coil_power_law(record, k) ? _power_coil!(ev, :load, id, from, to) :
+            for_multipliers && _load_coil_power_law(record, k) ? _power_coil!(ev, :load, id, k, from, to) :
                 to == 0 ? _earth!(ev, from) : _tie!(ev, from, to)
         end
     end
 end
-function _reference_generators!(ev::_ReferenceTies; for_multipliers::Bool=false)
+function _reference_generators!(ev::_ReferenceTies; for_multipliers::Bool=false, free_ties::Bool=false)
     generator = ev.tp.t.generator
     for (i, id) in enumerate(generator.id)
         _, nodes = _bus_and_nodes!(ev, :generator, generator, i)
         nodes === nothing && continue
         record = ev.records["generator"][id]
         pins = _generator_coil_pins(record)
-        active = for_multipliers ? pins : _generator_coil_active(record)
+        active = for_multipliers && !free_ties ? pins : _generator_coil_active(record)
         _each_coil(ev, _coil_configuration(record), nodes) do k, from, to
-            (to == 0 ? pins(k) : active(k)) || return
-            for_multipliers ? _power_coil!(ev, :generator, id, from, to) :
+            (to == 0 && !free_ties ? pins(k) : active(k)) || return
+            for_multipliers && pins(k) ? _power_coil!(ev, :generator, id, k, from, to) :
                 to == 0 ? _earth!(ev, from) : _tie!(ev, from, to)
         end
     end
@@ -507,13 +511,21 @@ end
 
 # The terminals of one winding side are tied; the galvanically continuous
 # subtypes also tie their two sides. A neutral impedance earths its terminal,
-# unless `neutral_impedances=false`.
-function _reference_transformers!(ev::_ReferenceTies; neutral_impedances::Bool=true)
+# unless `neutral_impedances=false`. With a list `coils`, a side that is one coil between
+# two terminals is added to it instead of being tied.
+function _reference_transformers!(ev::_ReferenceTies; neutral_impedances::Bool=true, coils=nothing)
     for record in _transformer_records(ev.records)
         ends = _connection_endpoints(record)
         nodes = [_endpoint_nodes!(ev, e) for e in ends]
-        for side in nodes
-            isempty(side) || _tie_all!(ev, side)
+        one_coil = coils !== nothing && record.subtype in ("single_phase", "center_tap", "n_winding")
+        for (side, e) in zip(nodes, ends)
+            if one_coil && length(side) == 2
+                foreach(n -> _touch!(ev, n), side)
+                push!(coils, (; kind=:transformer, id=String(record.id), record.subtype,
+                              bus=String(e.bus), from=side[1], to=side[2]))
+            elseif !isempty(side)
+                _tie_all!(ev, side)
+            end
         end
         record.subtype in GALVANIC_CONTINUOUS_SUBTYPES && length(ends) == 2 && !any(isempty, nodes) &&
             _tie!(ev, nodes[1][1], nodes[2][1])
@@ -610,6 +622,130 @@ function _rigid_reference_evidence(net)
     _reference_earth_return_windings!(ev)
     return _ReferenceEvidence(ev)
 end
+
+# What `_stranded_coils` reads: `conductors`, the nodes that one conductor of lines and
+# closed switches joins, and `ties`, the nodes joined by anything through which a current
+# can flow, except the coils with a given power (`ties.power_coils`) and the windings that
+# are one coil between two terminals (`windings`).
+function _return_path_evidence(net)
+    tp = _topology(net)
+    conductors = _ReferenceTies(tp)
+    _reference_lines!(conductors; shunts=false)
+    _reference_switches!(conductors)
+    ties = _ReferenceTies(tp)
+    windings = @NamedTuple{kind::Symbol, id::String, subtype::String, bus::String, from::Int32, to::Int32}[]
+    _reference_buses!(ties)
+    _reference_voltage_sources!(ties)
+    _reference_lines!(ties)
+    _reference_switches!(ties)
+    _reference_capacitors!(ties)
+    _reference_ibrs!(ties; for_multipliers=true, free_ties=true)
+    _reference_loads!(ties; for_multipliers=true)
+    _reference_generators!(ties; for_multipliers=true, free_ties=true)
+    _reference_shunts!(ties)
+    _reference_transformers!(ties; coils=windings)
+    if ties.neutral_labels !== nothing
+        for record in _transformer_records(ties.records), e in _connection_endpoints(record)
+            e.bus isa AbstractString && _ref_strings(e.map) && !isempty(e.map) || continue
+            _winding_returns_to_earth(record, e, ties.neutral_labels) &&
+                foreach(n -> _earth!(ties, n), _endpoint_nodes!(ties, e))
+        end
+    end
+    return (; conductors, ties, windings)
+end
+
+"""
+    _stranded_coils(net) -> (coils, windings)
+
+Coils that have no return path, because something else would have to carry their current
+back and nothing can.
+
+Nodes joined by a path for current are one vertex, earth and every terminal with a
+reference are another, and the coils with a given power and the single-coil windings are
+the edges. By Kirchhoff's current law a current can flow in an edge only along a cycle,
+so an edge that is not on one carries none:
+
+- a load, or a generator or IBR of fixed power, then has no solution: its power is not
+  zero and its current is. At a voltage that tends to infinity the error vanishes, which a
+  solver can report as solved.
+- a winding then transfers no power, so the transformer does not supply its other side.
+
+Several coils between the same two vertices form a cycle among themselves. They are
+stranded too where they join the same two conductors (lines and closed switches) and
+together consume active power, or reactive power only: their currents return through one
+another, so their powers and the losses would have to add up to zero. Loads on two or
+three phases of an unearthed neutral join different conductors. They have a solution and
+are not listed.
+
+`coils` has one entry `(coils, buses, neutral)` per pair of vertices: the devices, the
+buses of the part without a reference, and whether the devices end at a neutral there.
+`windings` lists `(subtype, id, bus)`.
+"""
+function _stranded_coils(net)
+    (; conductors, ties, windings) = _return_path_evidence(net)
+    Node = Int32
+    found = (coils=@NamedTuple{coils::Vector{_PowerCoil}, buses::Vector{String}, neutral::Bool}[],
+             windings=@NamedTuple{subtype::String, id::String, bus::String}[])
+    isempty(ties.power_coils) && return found
+    root(n) = n == 0 ? Int32(0) : _place_root(ties.parent, n)
+    earthed = Set{Node}(root(n) for n in findall(ties.earthed))
+    vertex(n) = (r = root(n); r in earthed ? Int32(0) : r)
+    number = Dict{Node,Int}()
+    links = Dict{Tuple{Int,Int},Vector{Any}}()
+    for coil in Iterators.flatten((ties.power_coils, windings))
+        a, b = (get!(() -> length(number) + 1, number, vertex(n)) for n in (coil.from, coil.to))
+        a == b || push!(get!(() -> Any[], links, minmax(a, b)), coil)
+    end
+    isempty(links) && return found
+    vertices = Dict(k => v for (v, k) in number)
+    for block in _biconnected_blocks(length(number), keys(links))
+        length(block) == 1 || continue
+        pair = only(block)
+        coils = links[pair]
+        if any(c -> c.kind === :transformer, coils)
+            length(coils) == 1 && (c = only(coils); push!(found.windings, (; c.subtype, c.id, c.bus)))
+            continue
+        end
+        length(coils) == 1 || _only_consumes(net, conductors, coils) || continue
+        loose = Set(v for v in (vertices[k] for k in pair) if v != 0)
+        nodes = [_node_name(ties.x, n) for n in eachindex(ties.parent) if ties.touched[n] && root(n) in loose]
+        name(n) = n == 0 ? nothing : _node_name(ties.x, n)
+        ends = [name(n) for c in coils for n in (c.from, c.to) if n != 0 && vertex(n) in loose]
+        labels = something(ties.neutral_labels, Set{String}())
+        push!(found.coils, (; coils=_PowerCoil[(; c.kind, c.id, c.k, from=name(c.from), to=name(c.to)) for c in coils],
+                            buses=sort!(unique!(String[first(n) for n in nodes])),
+                            neutral=any(n -> last(n) in labels, ends)))
+    end
+    return (coils=sort!(found.coils; by=c -> minimum((String(d.kind), d.id) for d in c.coils)),
+            windings=sort!(found.windings))
+end
+
+# Whether the coils between two vertices join the same two conductors and draw net active
+# power, or no active and net reactive power, at any voltage.
+function _only_consumes(net, conductors::_ReferenceTies, coils)
+    place(n) = n == 0 ? Int32(0) : n <= length(conductors.parent) ? _place_root(conductors.parent, n) : n
+    allequal(minmax(place(c.from), place(c.to)) for c in coils) || return false
+    total, all_consume, all_constant = 0.0im, true, true
+    for c in coils
+        device = net[String(c.kind)][c.id]
+        field(name) = (v = get(device, name, nothing); something(_ref_number(v isa Real ? [v] : v, c.k), NaN))
+        s = c.kind === :load ? complex(_zero_if_absent(device, "p_nom", field), _zero_if_absent(device, "q_nom", field)) :
+            -complex(field("p_min"), field("q_min"))
+        isfinite(s) || return false
+        total += s
+        all_consume &= real(s) > 0 || (iszero(real(s)) && imag(s) >= 0)
+        if c.kind === :load && !_is_constant_power_load(device)
+            all_constant = false
+            # A negative share can turn the sign of the power at some voltage.
+            any(k -> _has_negative(get(device, k, nothing)),
+                ("alpha_z", "alpha_i", "alpha_p", "beta_z", "beta_i", "beta_p")) && return false
+        end
+    end
+    consumes = real(total) > 0 || (iszero(real(total)) && imag(total) > 0)
+    return consumes && (all_consume || all_constant)
+end
+_zero_if_absent(device, name, field) = haskey(device, name) ? field(name) : 0.0
+_has_negative(v) = v isa Real ? v < 0 : v isa AbstractVector && any(x -> x isa Real && x < 0, v)
 
 # The nodes whose voltage is given: earthed terminals and the terminals of sources.
 function _held_nodes(net)::Set{_RefNode}
