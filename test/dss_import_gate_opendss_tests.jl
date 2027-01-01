@@ -149,6 +149,7 @@ end
         @test rated(0.1) && rated(-0.1)          # 4 kvar at 200 V, capacitor or reactor
         @test !rated(0.3) && !rated(0.0)
         @test !BMOPFTools._dss_shunt_has_rated_admittance(item, nothing)
+        @test !BMOPFTools._dss_shunt_has_rated_admittance(item, Dict{String,Any}("terminal_map" => ["a"]))
     end
 
     @testset "a reactor without bus2 is an impedance to earth" begin

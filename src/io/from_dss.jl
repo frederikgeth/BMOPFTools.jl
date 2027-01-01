@@ -321,7 +321,8 @@ function _dss_shunt_has_rated_admittance(item, record)
     stated(field) = _powerio_extra(item, field)
     any(field -> stated(field) !== nothing, ("cuf", "numsteps", "states")) && return false
     n = length(get(record, "terminal_map", []))
-    B(i, j) = Float64(get(record, "B_$(i)_$j", 0.0))
+    # An absent entry equals nothing, so the rating is then not reproduced.
+    B(i, j) = (b = get(record, "B_$(i)_$j", nothing); b === nothing ? NaN : Float64(b))
     close(a, b) = isapprox(a, b; rtol=_DSS_RATED_SHUNT_RTOL)
     if stated("kvar") === nothing
         return stated("kv") !== nothing && length(item.b) == n &&
