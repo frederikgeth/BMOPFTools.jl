@@ -145,6 +145,7 @@ profile are on [Control profiles](control-profile.md#Findings).
 | `W.RED.DUAL_THERMAL_LIMIT` | W | Both `i_max` and `s_max` declared |
 | `W.SPEC.INV_TOPOLOGY`, `W.SPEC.INV_PRIME_MOVER` | W | Value outside the allowed set |
 | `W.SPEC.INV_TMAP_ARITY` | W | `terminal_map` length does not fit the topology |
+| `E.INT.NON_BOOLEAN_VALUE` | E | `grid_forming` or `dc_link_coupled` is not `true` or `false` |
 | `E.INT.UNKNOWN_CONTROL_PROFILE` | E | `control_profile` names no profile |
 | `E.INT.VOLTAGE_AGGREGATION_INVALID` | E | `voltage_aggregation` is not `PER_PHASE` or `AVERAGE` |
 | `E.INT.VOLT_WATT_BASE_MISSING`, `E.INT.VOLT_WATT_BASE_NEGATIVE` | E | The Volt-Watt base the profile selects is absent or negative |
