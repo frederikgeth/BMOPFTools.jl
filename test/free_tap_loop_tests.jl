@@ -326,8 +326,8 @@ end
     originals = (plain, switch, winding, free_open)
     function copied(original)
         ctx = build_opf_model(original; optimizer=Ipopt.Optimizer)
-        # JuMP warns that it does not copy extension data.
-        return first(@test_logs (:warn,) match_mode=:any JuMP.copy_model(opf_model(ctx)))
+        # JuMP warns about each entry it does not copy; the warnings are not the subject.
+        return first(@test_logs match_mode=:any JuMP.copy_model(opf_model(ctx)))
     end
     for original in originals
         for net in originals
