@@ -81,6 +81,7 @@ violating, or as unassessable, on a conductor the engine never bounded.
 | Very low impedance | Built as given | `W.DOM.LINE_LOW_IMPEDANCE`, `W.INT.LOW_IMPEDANCE_LINE` | `runtests.jl` |
 | Shunt entries absent | No Π shunt, and no to-end current limit | – | – |
 | Shunt entries zero | No shunt current; the to-end current limit is still stamped, and is redundant | – | – |
+| `length`, a matrix entry or `i_max` that is not a number (`null`, a string or a Boolean), on the line or its linecode | The power flow and OPF refuse the case, except for the `length` of a line with inline matrices, which they do not read | `E.SCHEMA.TYPE` | `line_number_opf_tests.jl` |
 | `length` absent | Read as 1 m | – | `simplify_tests.jl` |
 | `length` negative | The OPF build refuses the line | `E.DOM.NEGATIVE_VALUE` | `finding_coverage_domain_tests.jl` |
 | Both a linecode and inline matrices, or neither | Inline matrices win; ratings still fall back to the linecode | `E.INT.LINE_IMPEDANCE_SOURCE` | `inline_impedance_tests.jl` |
@@ -96,6 +97,7 @@ that check line and linecode data are:
 |---|---|---|
 | `E.INT.UNKNOWN_LINECODE`, `E.INT.LINE_IMPEDANCE_SOURCE` | E | Missing linecode, or not exactly one impedance source |
 | `E.INT.LINE_DIM_MISMATCH` | E | Matrix dimension differs from the terminal maps |
+| `E.SCHEMA.TYPE` | E | A length, matrix entry or limit that is not a number |
 | `E.INT.IDEAL_LOOP` | E | Zero-impedance lines or closed switches in a loop |
 | `E.INT.ZERO_SELF_IMPEDANCE` | E | Zero self-impedance with a nonzero mutual impedance in the same row |
 | `E.DOM.NEGATIVE_VALUE`, `W.DOM.LC_ZERO_R`, `W.DOM.ZERO_LENGTH` | E, W | Negative length; zero or negative self-resistance, or zero length |

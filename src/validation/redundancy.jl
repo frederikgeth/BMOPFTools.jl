@@ -10,6 +10,7 @@ function redundancy_check(net::Dict{String,Any},
                            findings::Vector{Finding})::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
     _analysis_memo_active() || return _with_analysis_memo(() -> redundancy_check(net, findings))
+    net = _with_readable_line_numbers(net)
     result = Dict{String,Any}()
 
     result["zero_loads"]         = _check_zero_loads(net, findings)
@@ -448,6 +449,7 @@ function _check_duplicate_linecodes(net, findings)
         haskey(lc, "R_series_1_1") || haskey(lc, "X_series_1_1") || continue
         r = round(Float64(get(lc, "R_series_1_1", 0.0)), digits=9)
         x = round(Float64(get(lc, "X_series_1_1", 0.0)), digits=9)
+        isfinite(r) && isfinite(x) || continue
         push!(get!(fingerprints, (r, x), String[]), id)
     end
     dups = [(fp, ids) for (fp, ids) in fingerprints if length(ids) > 1]

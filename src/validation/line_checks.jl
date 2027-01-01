@@ -120,7 +120,8 @@ function _judge_line_impedance!(findings, net, id, line, code_sizes)
                 "terminal roles, producing plausible-but-wrong results."),
             merge(_line_connection_evidence(net, id, line), counts)))
     end
-    return _largest_self_impedance(R, X) * scale
+    z_self = _largest_self_impedance(R, X) * scale
+    return isfinite(z_self) ? z_self : nothing
 end
 
 """

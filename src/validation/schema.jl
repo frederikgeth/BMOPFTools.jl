@@ -334,6 +334,11 @@ required fields, enum violations (`configuration` must be `"WYE"`, `"DELTA"`,
 or `"SINGLE_PHASE"`), and `nonnegative_number` range constraints. Errors are
 reported as `ERROR` findings; additional (unknown) properties as `INFO`.
 
+A line or linecode with numbers that cannot be read (a `length`, matrix entry, limit or
+`derivation` number that is `null`, a string, a Boolean or not finite) gets one
+`E.SCHEMA.TYPE` of its own, whatever other issue layer 1 stops at, with the first such
+field and its value in `field` and `value` and up to ten in `entries`.
+
 **Layer 2** — hand-rolled unknown-field catalog. Always runs; produces the
 `unknown_fields_by_type` result dict used by the dataset-assessment report
 section regardless of whether layer 1 ran.
@@ -348,9 +353,12 @@ not certify those coordinate values or strict schema validity of JSON retaining
 them. Use `write_bmopf(...; include_coordinates=false)` to omit the extensions.
 """
 function schema_check(net::Dict{String,Any},
-                      findings::Vector{Finding})::Dict{String,Any}
+                      findings::Vector{Finding};
+                      source::Dict{String,Any}=net,
+                      unreadable=_unreadable_line_numbers(source))::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
-    _analysis_memo_active() || return _with_analysis_memo(() -> schema_check(net, findings))
+    _analysis_memo_active() ||
+        return _with_analysis_memo(() -> schema_check(net, findings; source, unreadable))
     result = Dict{String,Any}()
 
     # Drop tool-derived, non-spec bus fields (e.g. the materialized
@@ -371,6 +379,10 @@ function schema_check(net::Dict{String,Any},
             Dict{String,Any}("reason" => "type", "path" => "[bus][$bid][$field]", "schema_value" => "array")))
     end
 
+    # `source` is the case as given: `analyze` passes a view without these values.
+    _check_line_numbers!(findings, source, unreadable)
+    net = _mask_line_numbers(net, unreadable; value=_schema_stand_in)
+
     # ── Layer 1: JSONSchema structural validation ─────────────────────────────
     version = _detect_spec_version(net)
     schema  = _get_schema(version)
@@ -387,7 +399,7 @@ function schema_check(net::Dict{String,Any},
         clean = _strip_internal(_no_limit_to_null(net))
         err   = JSONSchema.validate(schema, clean)
         if err === nothing
-            result["jsonschema_valid"] = true
+            result["jsonschema_valid"] = isempty(unreadable)
         else
             result["jsonschema_valid"] = false
             # Reported above with what to write instead.

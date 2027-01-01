@@ -310,6 +310,9 @@ function _check_zone_current_bases(net::Dict{String,Any},
         "fallback_bus_share" => sum((z["bus_share"] for z in escalated); init=0.0),
     )
     isempty(escalated) && return summary
+    # A rating that cannot be read is not an absent one.
+    _has_unreadable_rating(net) && return Dict{String,Any}("status" => "indeterminate",
+        "reason" => "an i_max or s_max of a line or linecode cannot be read")
     zones = [Dict{String,Any}(k => z[k] for k in (
                 "zone", "n_buses", "bus_share", "base_source", "s_base",
                 "i_base", "n_unrated_branches"))
