@@ -167,9 +167,10 @@ _ssb_orders(v) = length(v) <= 1 ? [collect(v)] :
     end
 
     @testset "an uncompared setpoint is visible" begin
-        # The OPF reads one entry each for a, b, c and n_ref; the case has three.
+        # `n_ref` is not grounded here, so the OPF reads one entry each for a, b, c and
+        # n_ref; the case has three.
         five = ("a", "b", "c", "n", "n_ref")
-        bus = _ssb_bus(five; v_min=fill(240.0, 3), perfectly_grounded_terminals=["n_ref"])
+        bus = _ssb_bus(five; v_min=fill(240.0, 3))
         net = _ssb_net(bus, _ssb_source(("a", "b", "c", "n"), (230, 230, 230, 0)))
         report = analyze(net)
         section = report.results[:preflight]["source_setpoints"]
@@ -191,7 +192,7 @@ _ssb_orders(v) = length(v) <= 1 ? [collect(v)] :
         end
 
         # A fully compared case is assessed; a bus without v bounds needs nothing.
-        for (bounds, status) in ((fill(216.0, 4), "assessed"), (nothing, "inapplicable"))
+        for (bounds, status) in ((fill(216.0, 3), "assessed"), (nothing, "inapplicable"))
             b = _ssb_bus(five; perfectly_grounded_terminals=["n_ref"])
             bounds === nothing || (b["v_min"] = bounds)
             report = analyze(_ssb_net(b, _ssb_source(("a", "b", "c", "n"), (230, 230, 230, 0))))
