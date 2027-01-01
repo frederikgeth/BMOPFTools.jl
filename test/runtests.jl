@@ -2510,7 +2510,7 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         end
         @test t_free["tm_set"] == [ones(3), ones(3)]
 
-        # center_tap is skipped with a warning, not exported malformed.
+        # center_tap is exported as a unit of three windings, not as two.
         net_ct = parse_bmopf("""
         {"bus":{"hv":{"terminal_names":["1","n"],"perfectly_grounded_terminals":["n"]},
                 "lv":{"terminal_names":["1","n","2"],"perfectly_grounded_terminals":["n"]}},
@@ -2523,8 +2523,9 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
             "r_series_from":0.1,"x_series_from":0.4,
             "r_series_to":0.001,"x_series_to":0.004}}}}
         """; from_string=true)
-        eng_ct = @test_logs (:warn, r"center_tap") match_mode=:any to_pmd(net_ct)
-        @test isempty(get(eng_ct, "transformer", Dict()))
+        t_ct = to_pmd(net_ct)["transformer"]["ct1"]
+        @test t_ct["bus"] == ["hv", "lv", "lv"]
+        @test t_ct["vm_nom"] == [2400.0, 120.0, 120.0]
 
         # settings are overridable (60 Hz North American feeder).
         eng60 = to_pmd(net; frequency=60.0, sbase=5e6)

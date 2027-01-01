@@ -37,7 +37,8 @@ end
 """
     inject_pmd_bounds!(net) -> net
 
-Translate the BMOPF bus voltage bounds that `to_pmd` does NOT map — `vn_max`,
+Translate the BMOPF bus voltage bounds that `to_pmd` did not map when these cases
+were recorded (it does now, to the same `vm_pair_*` values) — `vn_max`,
 `vpn_min`/`vpn_max`, `vpp_min`/`vpp_max` — into the PMD eng fields (`vm_ng_ub`,
 `vm_pn_lb/ub`, `vm_pp_lb/ub`) via the `"_pmd"` passthrough, together with the
 eng `neutral` index required for the `vm_ng_ub` fold. Values are divided by the

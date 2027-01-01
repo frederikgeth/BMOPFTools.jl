@@ -309,3 +309,185 @@ end
     @test occursin("1 element(s) of table 'battery' (b)", messages[1])
     @test occursin("7 element(s) of table 'ibr' (pv1, pv2, pv3, pv4, pv5, …)", messages[2])
 end
+
+# A 50 kVA split-phase unit, and a 300 kVA unit with a delta winding of either rotation.
+function _pmd_wound_net(subtype, unit)
+    bus(terminals) = Dict{String,Any}("terminal_names" => terminals)
+    Dict{String,Any}(
+        "bus" => Dict{String,Any}("hv" => bus(["a", "b", "c", "n"]), "lv" => bus(["a", "b", "c", "n"]),
+            "tv" => bus(["a", "b", "c", "n"])),
+        "transformer" => Dict{String,Any}(subtype => Dict{String,Any}("t" => unit)))
+end
+_pmd_split_phase(; kw...) = merge(Dict{String,Any}("bus_from" => "hv", "bus_to" => "lv", "s_rating" => 50e3,
+    "terminal_map_from" => ["b", "n"], "terminal_map_to" => ["a", "n", "b"], "v_nom_from" => 2000.0, "v_nom_to" => 100.0,
+    "r_series_from" => 0.8, "r_series_to" => 0.004, "r_series_to_2" => 0.006,
+    "x_series_from" => 1.6, "x_series_to" => 0.002, "x_series_to_2" => 0.006),
+    Dict{String,Any}(String(k) => v for (k, v) in kw))
+_pmd_winding(bus, map, connection, v, r; kw...) = merge(Dict{String,Any}("bus" => bus, "terminal_map" => map,
+    "configuration" => connection, "v_nom" => v, "r_winding" => r), Dict{String,Any}(String(k) => v for (k, v) in kw))
+_pmd_windings(; windings=[_pmd_winding("hv", ["a", "b", "c"], "DELTA", 1000.0, 0.1; delta_roll=-1),
+        _pmd_winding("lv", ["a", "b", "c", "n"], "WYE", 200.0, 0.004),
+        _pmd_winding("tv", ["a", "b", "c"], "DELTA", 100.0, 0.002; delta_roll=1)],
+    x_sc=Dict{String,Any}("1_2" => 1.0, "1_3" => 2.0, "2_3" => 1.5), kw...) =
+    merge(Dict{String,Any}("s_rating" => 300e3, "windings" => windings, "x_sc" => x_sc),
+          Dict{String,Any}(String(k) => v for (k, v) in kw))
+
+@testset "units with a list of windings" begin
+    unit(subtype, data) = to_pmd(_pmd_wound_net(subtype, data))["transformer"]["t"]
+    # Bases 2000²/50e3 = 80 ohm and 100²/50e3 = 0.2 ohm; the star is 1.6, 0.8 and 2.4 ohm
+    # on 2000 V, so the pairs are 2.4, 4.0 and 3.2 ohm.
+    t = unit("center_tap", _pmd_split_phase(; tap=1.05, g_no_load=0.05, b_no_load=-0.2))
+    @test t["bus"] == ["hv", "lv", "lv"]
+    @test t["configuration"] == fill("WYE", 3)
+    # The neutral last; the second half against the other two windings, whichever sign they have.
+    @test t["connections"] == [[2, 4], [1, 4], [2, 4]]
+    @test t["polarity"] == [-1, -1, 1]
+    @test t["vm_nom"] == [2000.0, 100.0, 100.0]
+    @test t["sm_nom"] == fill(50e3, 3)
+    @test t["rw"] ≈ [0.01, 0.02, 0.03] rtol = RTOL_IDENTITY
+    @test t["xsc"] ≈ [0.03, 0.05, 0.04] rtol = RTOL_IDENTITY
+    @test t["noloadloss"] ≈ 0.01 rtol = RTOL_IDENTITY
+    @test t["cmag"] ≈ 0.04 rtol = RTOL_IDENTITY
+    @test t["tm_set"] == [[1.05], [1.0], [1.0]]
+    @test t["tm_fix"] == fill([true], 3)
+    # A capacitive branch keeps its sign.
+    @test unit("center_tap", _pmd_split_phase(; b_no_load=0.2))["cmag"] ≈ -0.04 rtol = RTOL_IDENTITY
+    shunt = only(values(to_pmd(_pmd_wound_net("center_tap", _pmd_split_phase(; r_neutral_to=4.0)))["shunt"]))
+    @test (shunt["bus"], shunt["connections"], shunt["gs"]) == ("lv", [4], fill(0.25, 1, 1))
+
+    # Three coils: bases 3·1000²/300e3 = 10 ohm, 0.4 ohm and 0.1 ohm.
+    t = unit("n_winding", _pmd_windings(; g_no_load=0.05, b_no_load=-0.1))
+    @test t["configuration"] == ["DELTA", "WYE", "DELTA"]
+    # PMD's delta coil k runs from terminal k to k+1, and that of a roll of -1 to k-1.
+    @test t["connections"] == [[3, 1, 2], [1, 2, 3, 4], [1, 2, 3]]
+    @test t["polarity"] == [-1, 1, 1]
+    @test t["vm_nom"] ≈ [1000.0, 200.0 * sqrt(3), 100.0] rtol = RTOL_IDENTITY
+    @test t["rw"] ≈ [0.01, 0.01, 0.02] rtol = RTOL_IDENTITY
+    @test t["xsc"] ≈ [0.1, 0.2, 0.15] rtol = RTOL_IDENTITY
+    @test t["noloadloss"] ≈ 0.02 rtol = RTOL_IDENTITY
+    @test t["cmag"] ≈ 0.04 rtol = RTOL_IDENTITY
+    @test t["tm_set"] == fill(ones(3), 3)
+
+    # A core branch that is still a field of an unparsed network becomes a shunt.
+    net = _pmd_wound_net("center_tap", _pmd_split_phase(; no_load_shunt=Dict{String,Any}("winding" => 2, "g" => 0.05, "b" => 0.0)))
+    @test only(values(to_pmd(net)["shunt"]))["gs"][1, 1] == 0.05
+    @test haskey(net["transformer"]["center_tap"]["t"], "no_load_shunt")
+
+    # One name in two subtypes would leave one unit out.
+    net = _pmd_wound_net("center_tap", _pmd_split_phase())
+    net["transformer"]["n_winding"] = Dict{String,Any}("t" => _pmd_windings())
+    @test_throws "two transformers of different subtypes are named 't'" to_pmd(net)
+end
+
+@testset "a unit that PMD cannot represent is skipped with the reason" begin
+    wye(map) = _pmd_winding("lv", map, "WYE", 200.0, 0.004)
+    hv = _pmd_winding("hv", ["a", "b", "c"], "DELTA", 1000.0, 0.1)
+    two(w; x=1.0) = _pmd_windings(; windings=[hv, w], x_sc=Dict{String,Any}("1_2" => x))
+    lossless = [merge(w, Dict{String,Any}("r_winding" => 0.0)) for w in _pmd_windings()["windings"]]
+    ideal = Dict{String,Any}("1_2" => 0.0, "1_3" => 0.0, "2_3" => 0.0)
+    for (subtype, unit, reason) in (
+            ("center_tap", _pmd_split_phase(; s_rating=0.0), r"`s_rating` is not a positive number"),
+            ("center_tap", _pmd_split_phase(; v_nom_to=0.0), r"no positive nominal voltage"),
+            ("center_tap", _pmd_split_phase(; terminal_map_to=["a", "n"]), r"three on the to side"),
+            ("center_tap", _pmd_split_phase(; x_series_to=NaN), r"finite real ohms"),
+            ("n_winding", two(wye(["a", "b", "c"])), r"winding 2 has no neutral"),
+            ("n_winding", two(wye(["a", "b", "n"])), r"different numbers of coils"),
+            ("n_winding", two(wye(["a", "b", "c", "x"])), r"supports the phase labels"),
+            ("n_winding", _pmd_windings(; x_sc=Dict{String,Any}("1_2" => 1.0)), r"is missing \"1_3\", \"2_3\""),
+            ("n_winding", _pmd_windings(; tap=1.05), r"tap of the whole unit"),
+            ("n_winding", _pmd_windings(; r_neutral_to=1.0), r"neutral impedance"),
+            # Windings 1 and 2 have no leakage between them, but each has to winding 3.
+            ("n_winding", _pmd_windings(; x_sc=Dict{String,Any}("1_2" => 0.0, "1_3" => 1.0, "2_3" => 1.0)), r"without leakage"),
+            ("n_winding", _pmd_windings(; windings=lossless, x_sc=ideal, g_no_load=0.05), r"loses the branch"))
+        net = _pmd_wound_net(subtype, unit)
+        exported = @test_logs (:warn, r"skipping \w+ transformer 't'") (:warn, reason) match_mode = :any to_pmd(net)
+        @test isempty(exported["transformer"])
+    end
+    # The boundary of the last reason: without the core branch the ideal unit is exported.
+    @test haskey(to_pmd(_pmd_wound_net("n_winding", _pmd_windings(; windings=lossless, x_sc=ideal)))["transformer"], "t")
+end
+
+@testset "limits" begin
+    terminals = ["a", "b", "c", "n"]
+    line(kw) = merge(Dict{String,Any}("bus_from" => "b", "bus_to" => "far", "linecode" => "code", "length" => 1.0,
+        "terminal_map_from" => terminals, "terminal_map_to" => terminals), kw)
+    case(; bus=(), l=(), gen=(), source=()) = begin
+        net = _pmd_export_net(Dict{String,Any}(); extra=Dict{String,Any}(
+            "linecode" => Dict{String,Any}("code" => Dict{String,Any}("R_series_$(i)_$i" => 1.0 for i in 1:4)),
+            "line" => Dict{String,Any}("l" => line(Dict{String,Any}(l...))),
+            "generator" => Dict{String,Any}("g" => merge(Dict{String,Any}("bus" => "far", "terminal_map" => terminals,
+                "configuration" => "WYE"), Dict{String,Any}(gen...)))))
+        net["bus"]["far"] = merge(Dict{String,Any}("terminal_names" => terminals), Dict{String,Any}(bus...))
+        merge!(net["voltage_source"]["vs"], Dict{String,Any}(source...))
+        net
+    end
+    quiet(net) = @test_logs min_level = Base.CoreLogging.Warn to_pmd(net)
+
+    far(bus...) = quiet(case(; bus))["bus"]["far"]
+    @test !any(haskey(far(), k) for k in ("vm_lb", "vm_ub", "vm_pair_lb", "vm_pair_ub"))
+    @test far("vn_max" => 10.0)["vm_ub"] == [Inf, Inf, Inf, 10.0]
+    @test far("vn_max" => 10.0, "v_max" => [250.0, 251.0, 252.0])["vm_ub"] == [250.0, 251.0, 252.0, 10.0]
+    @test far("vpn_min" => [1.0, 2.0, 3.0])["vm_pair_lb"] == [(1, 4, 1.0), (2, 4, 2.0), (3, 4, 3.0)]
+    # Pairs follow the order of `terminal_names`, and an unlimited entry has none.
+    @test far("terminal_names" => ["n", "c", "a", "b"], "vpp_max" => [1.0, 2.0, Inf], "vpn_max" => [3.0, nothing, 4.0])["vm_pair_ub"] ==
+        [(3, 4, 3.0), (2, 4, 4.0), (3, 1, 1.0), (3, 2, 2.0)]
+    # An array that counts a grounded return next to the neutral.
+    returns = ("terminal_names" => [terminals; "n_ref"], "perfectly_grounded_terminals" => ["n_ref"])
+    @test far(returns..., "vpn_max" => [1.0, 2.0, 3.0, 4.0])["vm_pair_ub"][4] == (5, 4, 4.0)
+    @test far(returns..., "vpp_max" => [1.0, 2.0, 3.0])["vm_pair_ub"] == [(1, 2, 1.0), (1, 3, 2.0), (2, 3, 3.0)]
+    @test_throws "2 entries in `vpp_max` for 3 pair(s)" to_pmd(case(; bus=("vpp_max" => [1.0, 2.0],)))
+    # BMOPF puts no limit on a voltage that a source or the ground sets.
+    held = case()
+    merge!(held["bus"]["b"], Dict{String,Any}("vn_max" => 1.0, "vpn_max" => fill(1.0, 3), "vpp_max" => fill(1.0, 3)))
+    @test !any(haskey(quiet(held)["bus"]["b"], k) for k in ("vm_ub", "vm_pair_ub"))
+
+    # A conductor of the line without an entry is unlimited, whatever its linecode says.
+    rated = quiet(case(; l=("i_max" => [1.0, 2.0, 3.0],)))["line"]["l"]
+    @test rated["cm_ub"] == [1.0, 2.0, 3.0, Inf]
+    @test !haskey(rated, "sm_ub")
+    net = case()
+    net["linecode"]["code"]["s_max"] = fill(5.0, 4)
+    powered = @test_logs (:warn, r"power limit `s_max` of 1 line\(s\) \(l\)") to_pmd(net)
+    @test !haskey(powered["line"]["l"], "sm_ub")
+    net["line"]["l"]["s_max"] = [1.0, 2.0, 3.0, nothing]
+    @test (@test_logs (:warn, r"power limit") to_pmd(net))["line"]["l"]["sm_ub"] == [1.0, 2.0, 3.0, Inf]
+    # Its own unlimited rating replaces that of the linecode, so nothing is left to warn about.
+    net["line"]["l"]["s_max"] = fill(Inf, 4)
+    @test quiet(net)["line"]["l"]["sm_ub"] == fill(Inf, 4)
+    angles = @test_logs (:warn, r"angle limits .* of 1 line\(s\) \(l\)") to_pmd(case(; l=("va_diff_min" => -pi / 6, "va_diff_max" => pi / 4)))
+    @test angles["line"]["l"]["vad_lb"] ≈ fill(-30.0, 4) rtol = RTOL_IDENTITY
+    @test angles["line"]["l"]["vad_ub"] ≈ fill(45.0, 4) rtol = RTOL_IDENTITY
+    @test quiet(case(; source=("p_max" => [1.0, 2.0, 3.0], "q_min" => [-1.0],)))["voltage_source"]["vs"]["pg_ub"] == [1.0, 2.0, 3.0]
+    @test quiet(case(; source=("q_min" => [-1.0],)))["voltage_source"]["vs"]["qg_lb"] == [-1.0, -Inf, -Inf]
+
+    # Each limit that the export leaves out has one warning with the elements, and none
+    # if it limits nothing.
+    for field in ("vpos_min", "vpos_max", "vneg_max", "vzero_max", "vuf_max", "lvur_max", "pvur_max", "va_diff_min", "va_diff_max")
+        @test_logs (:warn, Regex("limit `$field` not exported for 1 bus\\(s\\) \\(far\\)")) to_pmd(case(; bus=(field => 0.1,)))
+    end
+    quiet(case(; bus=("vneg_max" => Inf, "vuf_max" => nothing)))
+    @test_logs (:warn, r"limit `i_max` not exported for 1 generator\(s\) \(g\)") (:warn, r"limit `s_max` not exported for 1 generator") to_pmd(
+        case(; gen=("i_max" => [1.0, 2.0, 3.0], "s_max" => [1.0, Inf, Inf])))
+    quiet(case(; gen=("s_max" => fill(Inf, 3),)))
+
+    # Seven buses are one warning with five names.
+    net = case()
+    for k in 1:7
+        net["bus"]["x$k"] = Dict{String,Any}("terminal_names" => terminals, "vuf_max" => 0.02)
+    end
+    @test_logs (:warn, r"`vuf_max` not exported for 7 bus\(s\) \(x1, x2, x3, x4, x5, …\)") to_pmd(net)
+
+    # `s_rating` is a limit of a split-phase unit, but not of one with a list of windings.
+    @test_logs (:warn, r"limit `s_rating` not exported for 1 transformer\(s\) \(t\)") (:warn, r"limit `i_max_to` not exported") to_pmd(
+        _pmd_wound_net("center_tap", _pmd_split_phase(; i_max_to=[1.0, 1.0, 1.0])))
+    quiet(_pmd_wound_net("n_winding", _pmd_windings()))
+    windings = _pmd_windings()
+    windings["windings"][2]["s_max"], windings["windings"][3]["i_max"] = 1e5, 10.0
+    @test_logs (:warn, r"limit `i_max` not exported for 1 transformer\(s\) \(t\)") (:warn, r"limit `s_max` not exported for 1 transformer") to_pmd(
+        _pmd_wound_net("n_winding", windings))
+    # A tap range is lost only where the tap is free to move within it.
+    fixed = _pmd_wound_net("center_tap", _pmd_split_phase(; tap=1.0, tap_min=1.0, tap_max=1.0))
+    @test_logs (:warn, r"s_rating") to_pmd(fixed)
+    merge!(fixed["transformer"]["center_tap"]["t"], Dict{String,Any}("tap_max" => 1.1))
+    @test_logs (:warn, r"s_rating") (:warn, r"`tap_min`") (:warn, r"`tap_max`") to_pmd(fixed)
+end

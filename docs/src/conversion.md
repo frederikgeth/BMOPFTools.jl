@@ -889,8 +889,9 @@ bounds or controls normalize to the implicit nominal ratio, with
 unsupported by this numerical model and cause a solver-build rejection.
 Per-winding `s_rating` is retained nameplate metadata, not an active constraint;
 only an explicit supported `s_max` or `i_max` declares a winding limit. No rating
-or missing pairwise reactance is inferred from the other windings. `to_pmd` **skips** `n_winding` transformers
-with a warning, since PowerModelsDistribution has no general n-winding model.
+or missing pairwise reactance is inferred from the other windings. [`to_pmd`](@ref) exports
+the unit as a PowerModelsDistribution transformer with the same windings; see
+[Units with more than two windings](@ref to-pmd-windings).
 The OPF/PF model is validated to match OpenDSS's own 3-winding solve.
 
 ### [Per-phase voltage source merge](@id source-merge)
@@ -937,8 +938,8 @@ the mapping below is written in the BMOPF → PMD direction.
 - Angles: `v_angle` in **radians** → PMD `va` in degrees.
 - Terminals: names → PMD integers, bus by bus; see
   [Terminal numbers in `to_pmd`](@ref to-pmd-terminals).
-- Bus voltage bounds: `v_min`/`v_max`, one entry per phase → PMD `vm_lb`/`vm_ub`,
-  one entry per terminal. A phase without a limit and the neutral get 0 and `Inf`.
+- Limits on voltages, currents, powers and line angles: see
+  [Limits in `to_pmd`](@ref to-pmd-limits).
 - `open_switch` → PMD `state` (`0` = OPEN, `1` = CLOSED).
 - Load `model` → PMD `POWER`, `CURRENT`, `IMPEDANCE`, `ZIP` or `EXPONENTIAL`; see
   [Load models in `to_pmd`](@ref to-pmd-load-models).
@@ -968,16 +969,51 @@ the mapping below is written in the BMOPF → PMD direction.
 | `ibr`, the `dc_*` tables, and any table that is not in the schema | skipped with one warning for each table, which names up to five elements |
 | `control_profile`, `line_geometry`, `wire_data`, `extras` | not exported, without a warning: they hold no equipment |
 | `capacitor` | skipped with a warning |
-| `n_winding` and `center_tap` transformers | skipped with a warning |
+| `n_winding` and `center_tap` transformers that PMD cannot represent | skipped with a warning that gives the reason; see [Units with more than two windings](@ref to-pmd-windings) |
 | the two regulator subtypes | written as plain two-winding transformers at nominal ratio; a non-unit `tap_ratio` is dropped with a warning |
-| `tap_min`/`tap_max`, `i_max_from`/`i_max_to` | dropped with a warning |
+| limits without a counterpart in PMD's optimization | not exported, with one warning for each limit field; see [Limits in `to_pmd`](@ref to-pmd-limits) |
 | `r/x_neutral_*` of a winding without a neutral terminal, or of a regulator | dropped with a warning |
 | a voltage-dependent load that one PMD load cannot represent | **rejected** with `ArgumentError` |
 | a terminal name without a PMD number, or two terminals of a bus with the same number | **rejected** with `ArgumentError` |
+| two transformers of different subtypes with one name | **rejected** with `ArgumentError`: PMD has one table for all |
 
-Of the bus limits, only `v_min` and `v_max` are exported. `vn_max`, the
-phase-to-neutral, phase-to-phase, angle and sequence limits, and the `i_max` and
-`s_max` of a line (as opposed to its linecode) are dropped **silently**.
+### [Limits in `to_pmd`](@id to-pmd-limits)
+
+`to_pmd` exports a limit where PMD 0.16 has a field with the same meaning that its
+optimization reads:
+
+| BMOPF limit | PMD field | Read by |
+|---|---|---|
+| bus `v_min`, `v_max` | `vm_lb`, `vm_ub`, one entry per terminal | all formulations |
+| bus `vn_max` | the entry of terminal 4 in `vm_ub` | formulations with an explicit neutral |
+| bus `vpn_min`, `vpn_max`, `vpp_min`, `vpp_max` | `vm_pair_lb`, `vm_pair_ub`: a list of `(terminal, terminal, limit)` | formulations with an explicit neutral |
+| line, linecode and switch `i_max` | `cm_ub` | formulations with an explicit neutral. For a line, `IVRUPowerModel` only bounds the real and the imaginary part each, so up to √2 times the limit passes |
+| line, linecode and switch `s_max` | `sm_ub` | see the warning below |
+| line `va_diff_min`, `va_diff_max` | `vad_lb`, `vad_ub` in degrees | formulations without an explicit neutral |
+| generator and voltage source `p_min`, `p_max`, `q_min`, `q_max` | `pg_lb`, `pg_ub`, `qg_lb`, `qg_ub` | all formulations |
+
+A rating of the line takes the place of its linecode's, in PMD as in BMOPF. As in
+[`solve_opf`](@ref), a voltage that a source sets has no limit from `vn_max`, `vpn_*`
+or `vpp_*`.
+
+These limits have no counterpart in PMD's optimization:
+
+| BMOPF limit | Reason |
+|---|---|
+| bus `vpos_min`, `vpos_max`, `vneg_max`, `vzero_max`, `vuf_max`, `lvur_max`, `pvur_max` | PMD's optimization limits neither sequence voltages nor unbalance |
+| bus `va_diff_min`, `va_diff_max` | PMD has no limit on the angle between the phases of a bus |
+| generator `i_max`, `s_max` | PMD limits only the active and the reactive power |
+| transformer `s_rating` | exported as the power base. BMOPF also limits the power of each coil by it. PMD's `sm_ub` limits the power of all coils together, at every winding |
+| transformer `i_max_from`, `i_max_to`, and the `i_max` and `s_max` of a winding | PMD limits no winding current, and has one power limit for the whole unit |
+| a range for a free tap | the export holds every tap at its stored value |
+
+Each field that is set gives one warning, with the number of elements and up to five
+names. A limit without effect, such as `Inf`, gives none.
+
+!!! warning "Line power limits in PMD's `IVRENPowerModel`"
+    PMD 0.16 computes the power of a line for `sm_ub` from the voltage of the bus whose
+    index equals the index of the line. Use `ACRENPowerModel`, or a formulation without an
+    explicit neutral, when `s_max` of a line matters. `to_pmd` warns when it exports one.
 
 ### [Terminal numbers in `to_pmd`](@id to-pmd-terminals)
 
@@ -1006,9 +1042,9 @@ get the same number.
     called with `kron_reduce=false`.
 
 All 36 decks in `test/data/pf_comparison` can be exported after `from_dss`. PMD 0.16
-solves 18 of them to the node voltages of OpenDSS, within 0.01 V or 2e-4 relative,
-whichever is larger. Of the other 18, 15 contain a transformer that the export leaves
-out and two an `ibr`. The last, `pf_open_delta_reg.dss`, has several solutions, since
+solves 33 of them to the node voltages of OpenDSS, within 0.01 V or 2e-4 relative,
+whichever is larger. Of the other three, two contain an `ibr`, which the export leaves
+out. The last, `pf_open_delta_reg.dss`, has several solutions, since
 only equal constant-power loads set the common-mode voltage behind its regulators.
 With constant-impedance loads it has one, and PMD agrees with OpenDSS on it.
 
@@ -1350,15 +1386,60 @@ How that branch is stored depends on where the case came from:
   `status`, on which building the optimization model stops with a `KeyError`.
 - **Fixed tap**: a `tap ≠ 1` exports as PMD `tm_set = [fill(tap, n_ph), fill(1, n_ph)]`
   with `tm_fix = true` — the same `N_eff = (v_nom_from/v_nom_to)·tap`
-  convention, so a fixed off-nominal tap round-trips exactly. Free-tap bounds
-  (`tap_min`/`tap_max`), per-winding current limits (`i_max_from`/`i_max_to`),
-  and regulator `tap_ratio` have no faithful counterpart in this exporter and
-  are dropped **with a warning**.
-- **`center_tap` is skipped with a warning**: the split-phase unit needs PMD's
-  3-winding representation, which this exporter does not implement; emitting a
-  2-winding WYE-WYE with a 3-terminal secondary would be malformed.
+  convention, so a fixed off-nominal tap round-trips exactly. A regulator
+  `tap_ratio` is dropped **with a warning**.
 - **Power base**: `to_pmd(net; sbase=...)` sets `settings.sbase_default`
   (default 1 MVA).
+
+### [Units with more than two windings](@id to-pmd-windings)
+
+A PMD transformer lists any number of windings, and PMD builds the same circuit as BMOPF
+and OpenDSS: a resistance per winding, a leakage reactance for every pair, and the core
+branch at winding 2. `to_pmd` writes `n_winding` units in this form, and `center_tap`
+units as three single-coil windings. For a unit with rating ``S`` and ``n`` coils per
+winding, where ``V_w`` is the coil voltage of winding ``w``:
+
+| PMD field | Value |
+|---|---|
+| `vm_nom[w]` | ``\sqrt{n}\,V_w`` for a wye winding, ``V_w`` for a delta winding |
+| `sm_nom[w]` | ``S`` for every winding: a base, not a limit |
+| `rw[w]` | resistance of a coil, per unit of ``n V_w^2 / S`` |
+| `xsc` | reactance of the pairs (1,2), (1,3), …, (2,3), …, per unit of ``n V_1^2 / S`` |
+| `noloadloss`, `cmag` | conductance and negative susceptance of a coil of winding 2, per unit of ``S / (n V_2^2)`` |
+| `tm_set[w]` | the fixed `tap` of a `center_tap` unit on winding 1, or the `tap_ratio` of an `n_winding` winding |
+
+PMD lists the neutral of a wye coil last, and its delta coil ``k`` runs from terminal
+``k`` to ``k + 1``. The export reaches the other orientations through the order of
+`connections` and the sign of `polarity`:
+
+- the second half-winding of a `center_tap` unit, which runs from the center to its
+  terminal, is written from its terminal to the center with the opposite polarity. PMD's
+  own OpenDSS reader keeps the order of the deck, which is right only after
+  Kron reduction;
+- a delta winding with `delta_roll = -1` is written in the order 3, 1, 2 with the
+  opposite polarity;
+- if winding 3 would get the polarity −1, the signs of all windings are reversed,
+  which changes no voltage or current. PMD 0.16 takes −1 there as the mark of a
+  center-tapped unit. It then walks along the lines behind the unit, and does not stop if
+  they form a cycle.
+
+`to_pmd` leaves out a unit in these cases, with a warning that gives the reason:
+
+- it has no positive `s_rating` or nominal voltage, or incomplete couplings;
+- a wye winding of more than one coil has no neutral terminal, which PMD requires;
+- an `n_winding` unit has a tap range, a tap of the whole unit, or a neutral impedance.
+  The solvers of this package refuse these too;
+- a combination of its windings has no leakage reactance, although others have. PMD 0.16
+  inverts the matrix of these reactances, and then gives wrong voltages or stops with an
+  error. A unit without any reactance is exported;
+- it has a core branch but no series impedance. PMD 0.16 loses the branch.
+
+**Evidence.** The 15 decks of `test/data/pf_comparison` with such units are part of the
+comparison with OpenDSS [above](@ref to-pmd-terminals). Further decks cover each
+position of a delta winding, both values of `delta_roll`, taps, a zero and a negative arm of the
+leakage star, core branches and an internal neutral impedance. Exchanging two
+reactances, reversing one half-winding, or listing a delta winding in its natural order
+fails the same comparison.
 
 ## [OpenDSS export (`to_dss`)](@id to-dss-export)
 
