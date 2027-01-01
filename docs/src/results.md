@@ -827,6 +827,17 @@ limit and objective checks and listed under `derived_from_primal`; the
 `device_power` check counts that coil as not assessed
 (see [OPF solution exchange file](solution_file_reference.md#Checking-a-file)).
 
+### [Limits that do not apply](@id results-inapplicable-limits)
+
+`report.results[:solution]["inapplicable_limits"]` lists the declared bus limits
+that the OPF does not enforce because the grounding fixes the limited quantity
+(see [Limits at a grounded terminal](spec/bus.md#bus-grounded-limits)). Each entry
+has the `bus`, the `terminal` or phase `pair`, the limit `fields` and a `reason`:
+`voltage_held_at_zero` for a magnitude limit, `angle_of_zero_voltage` for
+`va_diff_min` and `va_diff_max`. The entries are neither passed nor left
+unassessed, so they do not change the verdict. The list is empty when there are
+none.
+
 ### [Rows that were not assessed](@id results-unassessed-rows)
 
 `report.results[:solution]["unassessed_rows"]` lists every applicable row that

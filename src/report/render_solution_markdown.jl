@@ -102,6 +102,9 @@ function _sol_md_verdict(r::SolutionReport, io::IO)
                     replace(op["status"], "_" => " ") * ".",
                 " The Operability section below gives the evidence.")
     end
+    inapplicable = get(get(r.results, :solution, Dict()), "inapplicable_limits", [])
+    isempty(inapplicable) || println(io, "Limits not applicable: $(length(inapplicable)) declared bus limit(s) on a " *
+        "voltage or angle that the grounding fixes; the OPF does not enforce them and they are not part of the verdict.")
     b = v["case_binding"]
     println(io, "Case binding: ", b["status"],
             haskey(b, "reason") ? " ($(b["reason"]))." : ".", "\n")

@@ -702,7 +702,7 @@ function _nodal_balance_residuals(net, result, findings, tol, xfmr_units, networ
     # Earth currents. The engine earths every perfectly grounded terminal and
     # the neutral of every voltage-source bus, and reports the current from
     # earth into each.
-    earthed = _resid_earthed_terminals(net, roles)
+    earthed = _grounded_terminals(net, roles)
     ground_res = _record(result, "ground")
     for node in earthed
         current = _resid_complex(_record(_record(ground_res, node[1]), node[2]), "cg_r", "cg_i")
@@ -1035,22 +1035,6 @@ function _resid_transformer_primitive(x, subtype, rec, labels, cutoffs)
         nothing
     end
     return prim, tap_reason, assumed
-end
-
-# The terminals whose earth current closes their balance: those at earth
-# potential, and the neutral of every voltage-source bus.
-function _resid_earthed_terminals(net, roles)
-    earthed = _transformer_solid_neutral_terminals(net)
-    for (bus, record) in get(net, "bus", Dict())
-        union!(earthed, ((bus, string(t)) for t in get(record, "perfectly_grounded_terminals", String[])))
-    end
-    for (_, vs) in get(net, "voltage_source", Dict())
-        vs isa AbstractDict || continue
-        bus = string(get(vs, "bus", ""))
-        tn = _declared_bus_neutral(roles, get(get(net, "bus", Dict()), bus, nothing))
-        tn === nothing || push!(earthed, (bus, string(tn)))
-    end
-    return earthed
 end
 
 # `derived` already holds the rows of the lines.
