@@ -79,7 +79,7 @@ end
     end
 
     @testset "which devices are a demand" begin
-        demand(net) = [i.devices for i in _ui_islands(net)]
+        demand(net) = [["$f '$id'" for (f, id) in i.devices] for i in _ui_islands(net)]
         model(; kw...) = (n = _ui_net(); merge!(n["load"]["ld"],
             Dict{String,Any}(string(k) => v for (k, v) in kw)); n)
         @test demand(model(model="constant_current", v_nom=[230.0])) == [["load 'ld'"]]

@@ -80,28 +80,42 @@ that terminal. It leaves the case unchanged, and still refused, where:
 - a load, winding or line within the loop feeds current into it: the impedances
   decide how that current divides, and the choice of conductor would decide which
   earth it returns to;
-- the conductor has mutual impedance or a shunt admittance.
+- the conductor has mutual impedance or a shunt admittance;
+- another switch decides whether the conductor is redundant, as explained next.
 
 `removable_by_fix_case` in the Finding says which case applies.
 
-**The repair holds for the switch states and earths in the case.** The removed
-conductor may be the only neutral path once another switch opens. To study other
-states, change them in the case as it was before the repair, then run `fix_case`
-on each state. Running it again on the repaired case is not enough, because the
-pass does not put a conductor back. Two things can go wrong when a repaired case
-is switched:
+**The repair holds in every switch state.** The pass judges the conductor twice, with
+every other switch open and with every other switch closed:
 
-- a neutral section loses its path to earth. [`analyze`](@ref) reports it as
-  `W.PROV.FLOATING_NEUTRAL`, or `E.PROV.FLOATING_NEUTRAL` if a load or generator
-  uses it, but the power flow and OPF build and can return a solved status;
-- a closed switch connects a load inside the former loop. The unrepaired case is
-  refused, because the split of the return current matters. The repaired case
-  solves with all of it in the conductor that was kept, and no Finding reports this.
+- *Open*: the conductor must still repeat what bonds, zero-impedance lines, perfect
+  grounds and source terminals state. Otherwise it is the only neutral path once a certain
+  switch opens, and removing it would leave a neutral floating in that state.
+- *Closed*: no load, winding or line may come into the loop. Otherwise closing a
+  switch would make the division of a return current matter, and the repaired case
+  would hide that.
 
-[`solve_multiperiod_opf`](@ref) does not run `analyze`. If switches change between
-periods, give it one network per period, and repair and analyze each of them.
-`fix_case` on a single network with a time series for `open_switch` sees only the
-static state. No [scenario edit](scenario_edits.md) changes a switch state.
+These two states are enough. Opening switches can only remove ties, and closing them
+can only add connections, so any other state lies between the two. The conductor's
+own switch is not counted, because an open switch has no poles in either case.
+
+If either test fails, the conductor stays, the case is still refused, and
+`deciding_switches` in the Finding lists the switches. For example, two closed
+four-wire switches in series between a regulator and a bus with a grounded neutral are
+not repaired: opening the first would leave the neutral between them on nothing.
+A single switch there is repaired. To go on with a case that is left, take the conductor
+out of the terminal maps yourself and repeat that for each switch state you study, or
+replace the switch by a line with its impedance. A line that pass 4 converted to a
+switch counts as a switch here.
+
+The same rule covers several periods. A conductor that `fix_case` removes is redundant
+in every period, whether [`solve_multiperiod_opf`](@ref) gets one network per period or
+one network with a time series for `open_switch`. The pass itself reads only the static state,
+which a time series multiplies: a switch that changes between periods is statically open.
+The pass does not see a loop that only a period closes, and the build refuses that period.
+
+The removal does assume the earths in the case. To change them, edit the case as it was
+before the repair and run `fix_case` on it, because the pass does not put a conductor back.
 
 **Limits.** A finite `i_max` or `s_max` of a removed conductor goes with it. The
 entry's note states the value, and its old and new values hold the vectors before
