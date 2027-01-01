@@ -759,6 +759,8 @@ finding_codes = [
 fixture_ids = ["decision-manifest-terminal-only-001"]
 source_paths = [
   "src/io/to_dss.jl",
+  "src/io/dss_nodes.jl",
+  "test/dss_nodes_tests.jl",
   "test/dss_export_guard_tests.jl",
   "test/data/powerio_regressions/unrated_source.dss",
   "test/roundtrip_review_helpers.jl",

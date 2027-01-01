@@ -65,8 +65,9 @@ const _RWS_INLINE = [
         New Line.lateral bus1=mv.1 bus2=far.1 phases=1 length=1 units=km r1=0.3 x1=0.4 r0=0.3 x0=0.4 c1=0 c0=0
         New Line.jumper bus1=far.1 bus2=far.2 phases=1 length=1 units=m r1=1e-5 x1=1e-5 r0=1e-5 x0=1e-5 c1=0 c0=0
         $(_rws_load("b", "far.2", 2.4, 60, 20))"""),
-    # After the round trip the phase, b, is terminal a and the neutral is terminal
-    # b, where the start expects the angle that the phase has.
+    # In the exported deck, renumbered by `_rws_by_position`, the phase, b, is
+    # terminal a and the neutral is terminal b, where the start expects the angle
+    # that the phase has.
     "single-phase unit on phase b" => _rws_deck(_RWS_TWO_WINDING, """
         New Line.tee bus1=hv.2 bus2=h2.2 phases=1 length=1 units=km r1=0.3 x1=0.4 r0=0.3 x0=0.4 c1=0 c0=0
         New Reactor.gh bus1=h2.4 bus2=h2.0 phases=1 r=0.05 x=0
@@ -117,12 +118,14 @@ function _rws_raise_ratings!(net)
     return net
 end
 
-# The DSS writer numbers the nodes of a bus by terminal position, so node 4 of a
-# bus with nodes 1 and 4 comes back as node 2. Original node => exported node.
-_rws_node_map(net) = Dict(
-    "$(lowercase(bus)).$(_rws_node(t))" =>
-        t == "n_ref" ? "$(lowercase(bus)).0" : "$(lowercase(bus)).$k"
-    for (bus, record) in net["bus"] for (k, t) in enumerate(record["terminal_names"]))
+# A deck from another tool can number the nodes of a bus by position, as `to_dss` did
+# before it kept the phase (issue #899). Its neutral then has no label on a bus with
+# fewer than three phases. Renumber the buses h2 and lv of the single-phase unit so.
+const _RWS_BY_POSITION = Dict("2" => "1", "4" => "2", "0" => "0")
+_rws_by_position(text) = replace(text, r"\b(?:h2|lv)(?:\.\d)+" => ref -> begin
+    bus, nodes... = split(ref, '.')
+    join([bus; [_RWS_BY_POSITION[k] for k in nodes]], '.')
+end)
 
 _rws_within_bus(net) =
     count(l -> l["bus_from"] == l["bus_to"], values(get(net, "line", Dict())))
@@ -142,8 +145,7 @@ end
 
 # Compare the start voltages between conductors of each bus with OpenDSS's
 # unloaded circuit: phase to neutral where the bus has a node 4, else between
-# phases. The round trip renames the neutral of a bus with fewer than three
-# phases, so after it the neutral is an ordinary terminal there.
+# phases.
 function _rws_check_starts(starts, unloaded, node_map)
     checked = 0
     for (node, v) in unloaded
@@ -159,14 +161,14 @@ function _rws_check_starts(starts, unloaded, node_map)
     return checked
 end
 
-function _rws_check(label, original)
+function _rws_check(label, original; by_position=false)
     mktempdir() do dir
         exported = joinpath(dir, "exported.dss")
         source = from_dss(original)
         text, _ = to_dss(source; allow_unverified_ratings=true)
-        write(exported, text)
-        node_map = _rws_node_map(source)
+        write(exported, by_position ? _rws_by_position(text) : text)
         reference = _ods_volts(original)
+        node_map = Dict(node => by_position ? _rws_by_position(node) : node for node in keys(reference))
         unloaded = _ods_volts_loadmult(original, 0)
         net = from_dss(exported)
         if label in _RWS_OVERLOADED
@@ -232,7 +234,7 @@ end
         @testset "$label" begin
             mktempdir() do dir
                 path = joinpath(dir, "original.dss"); write(path, deck)
-                _rws_check(label, path)
+                _rws_check(label, path; by_position=label == "single-phase unit on phase b")
             end
         end
     end

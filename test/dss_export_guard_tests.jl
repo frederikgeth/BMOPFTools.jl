@@ -89,16 +89,14 @@ end
     @test BMOPFTools._dss_rating_evidence(net,"this is not a DSS model")["status"]=="indeterminate"
 end
 
-@testset "DSS neutral role remains a separate limitation" begin
-    # Reviewed physical correspondence is lv.n -> lv.b. Ground impedance is
-    # checked by the round-trip primitive oracle; the role itself is still lost.
+@testset "The neutral of a two-conductor bus keeps its role through to_dss" begin
     net=from_dss(joinpath(@__DIR__,"data","pf_comparison","pf_1ph_xfmr.dss"))
     mktempdir() do dir
         path=joinpath(dir,"Master.dss")
         to_dss(net,path;allow_unverified_ratings=true)
         target=from_dss(path)
         @test net["bus"]["lv"]["neutral_terminal"]=="n"
-        @test "b" in target["bus"]["lv"]["terminal_names"]
-        @test_broken get(target["bus"]["lv"],"neutral_terminal",nothing)=="b"
+        @test target["bus"]["lv"]["terminal_names"]==["a","n"]
+        @test target["bus"]["lv"]["neutral_terminal"]=="n"
     end
 end

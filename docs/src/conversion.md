@@ -1541,11 +1541,44 @@ synthetic linecode `_inline_<id>` holding its totals and `length = 1.0`, which
 is numerically exact because OpenDSS lines are per-length × length. The emitted
 deck therefore contains linecodes that the source case did not name.
 
-BMOPF terminal labels (`"a"`, `"b"`, `"c"`, `"n"`) are accepted by the writer and
-written as OpenDSS numeric nodes `.1`, `.2`, `.3` and `.4`. The neutral `n` is an
-ordinary numbered node, not ground (`.0`); a grounded neutral reaches ground
-through its grounding element, for example `Reactor bus1=lv.4 bus2=lv.0`.
 Merged polyphase sources are re-expanded by the writer as needed.
+
+### [Node numbers](@id to-dss-nodes)
+
+An OpenDSS node is a number. `to_dss` gives each terminal one number, which every
+element on the bus uses:
+
+| Terminal | Node |
+|---|---|
+| Phase a, b, c | `.1`, `.2`, `.3` |
+| Neutral of the bus | `.4` |
+| Perfectly grounded terminal, including `n_ref` | `.0` |
+| Any other label that is a number, such as the `5` of a winding midpoint | that number |
+
+A load on phase c of a bus `[c, n]` is thus written as `bus1=e.3.4`, and a bus `[b, c]`
+has nodes `.2` and `.3`. The neutral is an ordinary node unless it is perfectly
+grounded; otherwise it reaches ground through its grounding element, for example
+`Reactor bus1=lv.4 bus2=lv.0`.
+
+The neutral is the one that the case declares, or the naming convention gives. The
+labels `a`, `1`, `r`, `u` and `L1` name phase a, and likewise for b and c. Three phases
+that a source lists under other names are a, b and c in that order, and the names keep
+that meaning in the whole case. A phase that still has no number takes the one of the
+conductor that lines, closed switches and regulators join it to.
+
+A terminal that none of this numbers gets a free node, so that no two conductors of a
+bus are joined, and `W.EXPORT.DSS_NODE_ASSIGNED` lists it with the reason:
+
+- `phase_not_shown`: for example the legs `x1` and `x2` of a split-phase service, since
+  a transformer does not show which phase they are. The node is the lowest free one of
+  1, 2 and 3, and the same on every bus with that label;
+- `earth_conductor`: a protective-earth conductor, which has no usual node;
+- `node_taken`: a second neutral, or a second name for the same phase on one bus.
+
+OpenDSS takes the last node of a wye element as its neutral, where BMOPF goes by the
+role. `to_dss` therefore moves the neutral to the end of the terminal map of loads,
+generators, inverters, capacitors and three-phase wye windings. The phase powers keep
+their phases.
 
 A `Vsource` gets its [nominal voltage](@ref source-nominal-voltage), declared or
 inferred, as `basekv` and the set-point as `pu` of it. `mvasc3` and `mvasc1` are
@@ -1557,8 +1590,12 @@ shares its set-point with a source of another nominal gets the set-point as
 
 By default, export re-imports the generated DSS and compares declared bounds and
 ratings under **identity component and terminal correspondence**, resolving
-linecode current ratings to each line. Changed identities, added equivalent
-branches, missing bounds, changed ratings, dynamic controls/time series, DC
+linecode current ratings to each line. Terminals correspond through the
+[node numbers](@ref to-dss-nodes) that the export wrote, so a case with other labels than
+`a`, `b`, `c` and `n` can pass. A shunt without admittance, such as the core of a
+transformer without no-load data, is not in the deck and is not compared.
+
+Changed identities, added equivalent branches, missing bounds, changed ratings, dynamic controls/time series, DC
 networks, or an unsuccessful re-import produce an `indeterminate` admission
 Finding (`W.EXPORT.DSS_RATING_UNVERIFIED`) and an `ArgumentError`. The file-writing
 overload refuses before creating directories or overwriting the destination.
@@ -1589,14 +1626,10 @@ Power-flow agreement cannot certify these constraints. Keep **BMOPF JSON as the
 authoritative model for OPF and Tellegen**, and do not strip every 600 A limit or
 substitute zero: both may be real active constraints.
 
-The 36 feature fixtures retain exact structural change inventories, explicit
-terminal correspondences, effective-line and shunt primitive checks, source
-+R/−R and tiny-impedance equivalent checks, grounding checks, physical feeder
-rating checks, and an independent OpenDSS voltage comparison. Renamed neutral
-terminals may also lose their neutral-role metadata after re-import; electrical
-grounding agreement does not repair that role. The minimized rating witness and
-one neutral-role witness are narrowly expected failures. The round-trip suite
-as a whole is not marked as expected failure. The original open-delta fixture's
+The 36 feature fixtures retain exact structural change inventories,
+effective-line and shunt primitive checks, source +R/−R and tiny-impedance equivalent checks, grounding checks, physical feeder
+rating checks, and an independent OpenDSS voltage comparison with unchanged node
+names. The original open-delta fixture's
 independent solve does not converge and remains an explicitly recorded skip.
 
 ### Conversion failures with source evidence

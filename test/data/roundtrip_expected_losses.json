@@ -514,27 +514,12 @@
       "review": "ideal_source_equivalent"
     },
     {
-      "path": "bus.hv.neutral_terminal",
-      "kind": "missing",
-      "review": "neutral_identity_loss"
-    },
-    {
       "path": "bus.hv.perfectly_grounded_terminals",
       "kind": "missing",
       "review": "unused_ground_reference"
     },
     {
       "path": "bus.hv.terminal_names",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "bus.lv.neutral_terminal",
-      "kind": "missing",
-      "review": "neutral_identity_loss"
-    },
-    {
-      "path": "bus.lv.terminal_names",
       "kind": "topology_mismatch",
       "review": "terminal_correspondence"
     },
@@ -574,21 +559,6 @@
       "review": "effective_linecode_or_equivalent"
     },
     {
-      "path": "load.ld1.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "shunt.grnd_hv.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "shunt.grnd_lv.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
       "path": "shunt.powerio_core_single_phase_t1",
       "kind": "missing",
       "review": "shunt_equivalent"
@@ -602,16 +572,6 @@
       "path": "transformer.single_phase.t1.g_no_load",
       "kind": "extra",
       "review": "zero_default"
-    },
-    {
-      "path": "transformer.single_phase.t1.terminal_map_from",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "transformer.single_phase.t1.terminal_map_to",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
     },
     {
       "path": "voltage_source.source",
@@ -964,21 +924,6 @@
       "review": "ideal_source_equivalent"
     },
     {
-      "path": "bus.reg.neutral_terminal",
-      "kind": "missing",
-      "review": "neutral_identity_loss"
-    },
-    {
-      "path": "bus.reg.terminal_names",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "bus.src.neutral_terminal",
-      "kind": "missing",
-      "review": "neutral_identity_loss"
-    },
-    {
       "path": "bus.src.perfectly_grounded_terminals",
       "kind": "missing",
       "review": "unused_ground_reference"
@@ -1012,31 +957,6 @@
       "path": "linecode._pio_vsource_source_impedance_1",
       "kind": "extra",
       "review": "effective_linecode_or_equivalent"
-    },
-    {
-      "path": "load.ld.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "shunt.g_reg.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "shunt.g_src.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "transformer.single_phase.reg.terminal_map_from",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "transformer.single_phase.reg.terminal_map_to",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
     },
     {
       "path": "voltage_source.source",
@@ -1080,31 +1000,6 @@
       "review": "ideal_source_equivalent"
     },
     {
-      "path": "bus.hv.neutral_terminal",
-      "kind": "missing",
-      "review": "neutral_identity_loss"
-    },
-    {
-      "path": "bus.hv.terminal_names",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "bus.lv.neutral_terminal",
-      "kind": "missing",
-      "review": "neutral_identity_loss"
-    },
-    {
-      "path": "bus.lv.terminal_names",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "bus.src.neutral_terminal",
-      "kind": "missing",
-      "review": "neutral_identity_loss"
-    },
-    {
       "path": "bus.src.perfectly_grounded_terminals",
       "kind": "missing",
       "review": "unused_ground_reference"
@@ -1150,21 +1045,6 @@
       "review": "effective_linecode_or_equivalent"
     },
     {
-      "path": "shunt.grnd_hv.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "shunt.grnd_lv.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "shunt.grnd_src.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
       "path": "shunt.powerio_core_center_tap_t1",
       "kind": "missing",
       "review": "shunt_equivalent"
@@ -1178,16 +1058,6 @@
       "path": "transformer.center_tap.t1.g_no_load",
       "kind": "extra",
       "review": "zero_default"
-    },
-    {
-      "path": "transformer.center_tap.t1.terminal_map_from",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "transformer.center_tap.t1.terminal_map_to",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
     },
     {
       "path": "voltage_source.source",
@@ -1217,31 +1087,6 @@
       "review": "ideal_source_equivalent"
     },
     {
-      "path": "bus.hv.neutral_terminal",
-      "kind": "missing",
-      "review": "neutral_identity_loss"
-    },
-    {
-      "path": "bus.hv.terminal_names",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "bus.lv.neutral_terminal",
-      "kind": "missing",
-      "review": "neutral_identity_loss"
-    },
-    {
-      "path": "bus.lv.terminal_names",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "bus.src.neutral_terminal",
-      "kind": "missing",
-      "review": "neutral_identity_loss"
-    },
-    {
       "path": "bus.src.perfectly_grounded_terminals",
       "kind": "missing",
       "review": "unused_ground_reference"
@@ -1287,27 +1132,7 @@
       "review": "effective_linecode_or_equivalent"
     },
     {
-      "path": "load.ld1.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
       "path": "load.ld2.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "shunt.grnd_hv.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "shunt.grnd_lv.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "shunt.grnd_src.terminal_map",
       "kind": "topology_mismatch",
       "review": "terminal_correspondence"
     },
@@ -1325,16 +1150,6 @@
       "path": "transformer.center_tap.t1.g_no_load",
       "kind": "extra",
       "review": "zero_default"
-    },
-    {
-      "path": "transformer.center_tap.t1.terminal_map_from",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "transformer.center_tap.t1.terminal_map_to",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
     },
     {
       "path": "voltage_source.source",
@@ -1364,31 +1179,6 @@
       "review": "ideal_source_equivalent"
     },
     {
-      "path": "bus.hv.neutral_terminal",
-      "kind": "missing",
-      "review": "neutral_identity_loss"
-    },
-    {
-      "path": "bus.hv.terminal_names",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "bus.lv.neutral_terminal",
-      "kind": "missing",
-      "review": "neutral_identity_loss"
-    },
-    {
-      "path": "bus.lv.terminal_names",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "bus.src.neutral_terminal",
-      "kind": "missing",
-      "review": "neutral_identity_loss"
-    },
-    {
       "path": "bus.src.perfectly_grounded_terminals",
       "kind": "missing",
       "review": "unused_ground_reference"
@@ -1434,27 +1224,7 @@
       "review": "effective_linecode_or_equivalent"
     },
     {
-      "path": "load.ld1.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
       "path": "load.ld2.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "shunt.grnd_hv.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "shunt.grnd_lv.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "shunt.grnd_src.terminal_map",
       "kind": "topology_mismatch",
       "review": "terminal_correspondence"
     },
@@ -1472,16 +1242,6 @@
       "path": "transformer.center_tap.t1.g_no_load",
       "kind": "extra",
       "review": "zero_default"
-    },
-    {
-      "path": "transformer.center_tap.t1.terminal_map_from",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "transformer.center_tap.t1.terminal_map_to",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
     },
     {
       "path": "voltage_source.source",
@@ -1511,31 +1271,6 @@
       "review": "ideal_source_equivalent"
     },
     {
-      "path": "bus.hv.neutral_terminal",
-      "kind": "missing",
-      "review": "neutral_identity_loss"
-    },
-    {
-      "path": "bus.hv.terminal_names",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "bus.lv.neutral_terminal",
-      "kind": "missing",
-      "review": "neutral_identity_loss"
-    },
-    {
-      "path": "bus.lv.terminal_names",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "bus.src.neutral_terminal",
-      "kind": "missing",
-      "review": "neutral_identity_loss"
-    },
-    {
       "path": "bus.src.perfectly_grounded_terminals",
       "kind": "missing",
       "review": "unused_ground_reference"
@@ -1581,26 +1316,6 @@
       "review": "effective_linecode_or_equivalent"
     },
     {
-      "path": "load.ld1.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "shunt.grnd_hv.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "shunt.grnd_lv.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "shunt.grnd_src.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
       "path": "shunt.powerio_core_center_tap_t1",
       "kind": "missing",
       "review": "shunt_equivalent"
@@ -1614,16 +1329,6 @@
       "path": "transformer.center_tap.t1.g_no_load",
       "kind": "extra",
       "review": "zero_default"
-    },
-    {
-      "path": "transformer.center_tap.t1.terminal_map_from",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "transformer.center_tap.t1.terminal_map_to",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
     },
     {
       "path": "voltage_source.source",
@@ -1653,31 +1358,6 @@
       "review": "ideal_source_equivalent"
     },
     {
-      "path": "bus.hv.neutral_terminal",
-      "kind": "missing",
-      "review": "neutral_identity_loss"
-    },
-    {
-      "path": "bus.hv.terminal_names",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "bus.lv.neutral_terminal",
-      "kind": "missing",
-      "review": "neutral_identity_loss"
-    },
-    {
-      "path": "bus.lv.terminal_names",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "bus.src.neutral_terminal",
-      "kind": "missing",
-      "review": "neutral_identity_loss"
-    },
-    {
       "path": "bus.src.perfectly_grounded_terminals",
       "kind": "missing",
       "review": "unused_ground_reference"
@@ -1723,26 +1403,6 @@
       "review": "effective_linecode_or_equivalent"
     },
     {
-      "path": "load.ld1.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "shunt.grnd_hv.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "shunt.grnd_lv.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "shunt.grnd_src.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
       "path": "shunt.powerio_core_center_tap_t1",
       "kind": "missing",
       "review": "shunt_equivalent"
@@ -1756,16 +1416,6 @@
       "path": "transformer.center_tap.t1.g_no_load",
       "kind": "extra",
       "review": "zero_default"
-    },
-    {
-      "path": "transformer.center_tap.t1.terminal_map_from",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "transformer.center_tap.t1.terminal_map_to",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
     },
     {
       "path": "voltage_source.source",
@@ -1795,27 +1445,12 @@
       "review": "ideal_source_equivalent"
     },
     {
-      "path": "bus.hv.neutral_terminal",
-      "kind": "missing",
-      "review": "neutral_identity_loss"
-    },
-    {
       "path": "bus.hv.perfectly_grounded_terminals",
       "kind": "missing",
       "review": "unused_ground_reference"
     },
     {
       "path": "bus.hv.terminal_names",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "bus.lv.neutral_terminal",
-      "kind": "missing",
-      "review": "neutral_identity_loss"
-    },
-    {
-      "path": "bus.lv.terminal_names",
       "kind": "topology_mismatch",
       "review": "terminal_correspondence"
     },
@@ -1855,22 +1490,7 @@
       "review": "effective_linecode_or_equivalent"
     },
     {
-      "path": "load.ld1.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
       "path": "load.ld2.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "shunt.grnd_hv.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "shunt.grnd_lv.terminal_map",
       "kind": "topology_mismatch",
       "review": "terminal_correspondence"
     },
@@ -1890,16 +1510,6 @@
       "review": "zero_default"
     },
     {
-      "path": "transformer.center_tap.t1.terminal_map_from",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
-      "path": "transformer.center_tap.t1.terminal_map_to",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
       "path": "voltage_source.source",
       "kind": "extra",
       "review": "ideal_source_equivalent"
@@ -1911,16 +1521,6 @@
     }
   ],
   "pf_combined_3ph_split": [
-    {
-      "path": "bus.lvsp.neutral_terminal",
-      "kind": "missing",
-      "review": "neutral_identity_loss"
-    },
-    {
-      "path": "bus.lvsp.terminal_names",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
     {
       "path": "line._pio_shunt_3_pair_0",
       "kind": "extra",
@@ -1962,11 +1562,6 @@
       "review": "effective_linecode_or_equivalent"
     },
     {
-      "path": "load.lsp1.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
-    },
-    {
       "path": "load.lsp2.terminal_map",
       "kind": "topology_mismatch",
       "review": "terminal_correspondence"
@@ -1975,11 +1570,6 @@
       "path": "shunt._pio_shunt_4_diagonal_3",
       "kind": "extra",
       "review": "shunt_equivalent"
-    },
-    {
-      "path": "shunt.grnd_lvsp.terminal_map",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
     },
     {
       "path": "shunt.powerio_core_center_tap_tsp",
@@ -2000,11 +1590,6 @@
       "path": "transformer.center_tap.tsp.g_no_load",
       "kind": "extra",
       "review": "zero_default"
-    },
-    {
-      "path": "transformer.center_tap.tsp.terminal_map_to",
-      "kind": "topology_mismatch",
-      "review": "terminal_correspondence"
     },
     {
       "path": "transformer.delta_wye.t3.b_no_load",

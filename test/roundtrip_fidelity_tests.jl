@@ -10,7 +10,7 @@ include(joinpath(@__DIR__, "roundtrip_review_helpers.jl"))
 
 const _RT_PF_DIR = joinpath(@__DIR__, "data", "pf_comparison")
 
-# All independently convergent feature cases must retain complete mapped node
+# All independently convergent feature cases must retain complete node
 # coverage at the existing PF tolerance. The original open-delta case is the
 # only recorded non-convergence skip; future failures are ordinary failures.
 const RT_PF_SOUND = Set([
@@ -58,8 +58,7 @@ const RT_PF_RTOL = ORACLE_COARSE_RTOL
             regen = joinpath(workdir, "$stem.dss")
             to_dss(net1, regen; allow_unverified_ratings=true)
             pf = pf_cross_check(joinpath(_RT_PF_DIR, case), regen;
-                                atol=RT_PF_ATOL, rtol=RT_PF_RTOL,
-                                node_map=roundtrip_fixture_node_map(joinpath(_RT_PF_DIR, case)))
+                                atol=RT_PF_ATOL, rtol=RT_PF_RTOL)
             if pf.skipped
                 @test stem == "pf_open_delta_reg" # recorded original non-convergence
                 @test_skip pf_ok(pf)
