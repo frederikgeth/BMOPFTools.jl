@@ -274,7 +274,7 @@ up:
 [`profile_solution`](@ref) reports the shunt part as `p_shunt`, so the term is
 their sum. The exception is a shunt that names a terminal its bus does not
 declare, which [`analyze`](@ref) reports as `E.INT.UNKNOWN_TERMINAL`: the term
-drops that terminal, and `p_shunt` omits the whole shunt. The conversion loss of
+drops that terminal, and `p_shunt` is `NaN` (not assessed). The conversion loss of
 storage and the loss in a resistive `dc_grounding` are in none of these.
 
 Leaving electrodes out makes the current through them free, and a device that

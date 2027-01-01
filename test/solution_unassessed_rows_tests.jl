@@ -226,6 +226,129 @@ _uar_findings(report) = filter(f -> f.code == "W.SOL.CHECK_UNASSESSED", report.f
         @test sr_check(report, "aggregate_power_balance")["outcome"] == "indeterminate"
     end
 
+    @testset "the power balance needs the voltage of every shunt (#883)" begin
+        # A shunt at the source terminal draws (G + jB) V_s from the source
+        # alone, so the rest of the operating point is unchanged and its power is
+        # P = G V_s^2 and Q = -B V_s^2.
+        G, B = 0.01, -0.002
+        P, Q = G * SR_VS^2, -B * SR_VS^2
+        function shunted(build! = (net, result) -> nothing)
+            net = sr_net(); result = sr_result(net)
+            net["shunt"] = Dict{String,Any}("e" => Dict{String,Any}("bus" => "src",
+                "terminal_map" => ["1", "n"], "G_1_1" => G, "B_1_1" => B))
+            source = result["voltage_source"]["vs"]["1"]
+            source["cr"] += G * SR_VS; source["ci"] += B * SR_VS
+            source["cm"] = hypot(source["cr"], source["ci"])
+            source["ps"] += P; source["qs"] += Q
+            # The shunt current returns to the source through the earth of its neutral.
+            earth = result["ground"]["src"]["n"]
+            earth["cg_r"], earth["cg_i"], earth["cgm"] = source["cr"], source["ci"], source["cm"]
+            # The generation cost prices the source's power, shunt included.
+            result["objective"] = SR_COST * source["ps"] / 1000
+            build!(net, result)
+            delete!(result, "provenance")      # the case it names has changed
+            return profile_solution(net, result)
+        end
+        balance(report) = sr_check(report, "aggregate_power_balance")
+        # The rows the balance leaves open, by reason.
+        open_rows(report) = Dict(f.detail["reason"] => f.detail["checks"]["aggregate_power_balance"]["rows"]
+            for f in _uar_findings(report) if haskey(f.detail["checks"], "aggregate_power_balance"))
+        function check_open(report, rows)
+            s = report.results[:solution]
+            @test "E.SOL.POWER_BALANCE" ∉ sr_codes(report)
+            @test s["power_balance_assessed"] === false
+            @test all(isnan, (s["p_shunt"], s["q_shunt"], s["power_balance_err"], s["q_power_balance_err"]))
+            @test open_rows(report) == rows
+            @test balance(report)["outcome"] == "indeterminate"
+            @test _uar_status(report) == "indeterminate"
+            @test occursin("| Shunt dissipation (P) | not assessed (voltage missing) |",
+                           sprint(io -> render_solution(report, io)))
+        end
+        function check_assessed(report, p, q)
+            s = report.results[:solution]
+            @test s["power_balance_assessed"] === true
+            @test s["p_shunt"] ≈ p rtol=RTOL_IDENTITY
+            @test s["q_shunt"] ≈ q rtol=RTOL_IDENTITY
+            @test balance(report)["outcome"] == "passed"
+            @test isempty(open_rows(report))
+        end
+
+        # With every voltage the balance closes. The neutral is earthed and the
+        # admittance does not reach it.
+        report = shunted()
+        check_assessed(report, P, Q)
+        @test _uar_status(report) == "checks_passed"
+
+        lost = Dict("missing_voltage" => ["shunt 'e' terminal '1'"])
+        check_open(shunted((_, result) -> delete!(result["bus"]["src"], "1")), lost)
+        check_open(shunted((_, result) -> delete!(result["bus"], "src")), lost)
+        # One absent or null part leaves the phasor unknown too.
+        check_open(shunted((_, result) -> delete!(result["bus"]["src"]["1"], "vi")), lost)
+        check_open(shunted((_, result) -> result["bus"]["src"]["1"]["vr"] = nothing), lost)
+
+        # A true imbalance is still found when the voltage is there.
+        report = shunted((_, result) -> result["losses"]["p_loss"] += P)
+        @test "E.SOL.POWER_BALANCE" in sr_codes(report)
+        @test balance(report)["outcome"] == "failed"
+
+        # No shunt at the bus: the balance does not read that voltage.
+        report = shunted((_, result) -> delete!(result["bus"]["load"], "1"))
+        check_assessed(report, P, Q)
+        @test _uar_status(report) == "indeterminate"      # the voltage is missing for other checks
+
+        # A terminal the admittance does not reach, here without an earth.
+        report = shunted() do net, result
+            net["bus"]["src"]["terminal_names"] = ["1", "n", "x"]
+            net["shunt"]["e"]["terminal_map"] = ["1", "x"]
+        end
+        check_assessed(report, P, Q)
+
+        # Phase to neutral, G and B between the two: an earthed neutral without a
+        # voltage is at earth potential, the same neutral without the earth is not.
+        function across!(net)
+            merge!(net["shunt"]["e"], Dict{String,Any}("G_1_2" => -G, "G_2_2" => G,
+                                                      "B_1_2" => -B, "B_2_2" => B))
+        end
+        report = shunted() do net, result
+            across!(net); delete!(result["bus"]["src"], "n")
+        end
+        check_assessed(report, P, Q)
+        report = shunted() do net, result
+            across!(net); delete!(result["bus"]["src"], "n")
+            delete!(net["bus"]["src"], "perfectly_grounded_terminals")
+        end
+        check_open(report, Dict("missing_voltage" => ["shunt 'e' terminal 'n'"]))
+
+        # A terminal that the bus does not declare has no voltage either.
+        report = shunted() do net, result
+            across!(net); net["shunt"]["e"]["terminal_map"] = ["1", "x"]
+        end
+        check_open(report, Dict("undeclared_terminal" => ["shunt 'e' terminal 'x'"]))
+    end
+
+    @testset "a transformer's core shunt without its voltage" begin
+        # The core loss belongs to the transformer, so the aggregate balance does
+        # not read it; the transformer's own loss row is open instead of wrong.
+        net = from_dss(joinpath(@__DIR__, "data", "pf_comparison", "pf_dy_xfmr.dss"))
+        sid, owner = first(BMOPFTools._core_shunt_owners(net))
+        shunt = net["shunt"][sid]; labels = string.(shunt["terminal_map"])
+        phasor(v) = Dict{String,Any}("vr" => v, "vi" => 0.0)
+        bus_res = Dict{String,Any}(t => phasor(SR_VS) for t in labels)
+        p, _, unknown = BMOPFTools._shunt_power_into(shunt, bus_res)
+        @test isfinite(p) && isempty(unknown)
+        delete!(bus_res, labels[1])
+        p, q, unknown = BMOPFTools._shunt_power_into(shunt, bus_res)
+        @test isnan(p) && isnan(q) && unknown == [labels[1]]
+
+        result = Dict{String,Any}("bus" => Dict{String,Any}(string(shunt["bus"]) => bus_res),
+            "transformer" => Dict{String,Any}(owner => Dict{String,Any}(
+                "loss" => Dict{String,Any}("p_loss" => 1.0, "q_loss" => 0.0))))
+        report = profile_solution(net, result)
+        powers = sr_residuals(report, "device_power")
+        @test "E.SOL.DEVICE_POWER_RESIDUAL" ∉ sr_codes(report)
+        @test any(contains("'$owner' loss"), get(powers["unassessed_rows"], "missing_voltage", String[]))
+    end
+
     @testset "a converter without a reported DC port current" begin
         findings = Finding[]; skipped = Tuple{String,String,String}[]
         net = Dict{String,Any}("dc_bus" => Dict{String,Any}("d" => Dict{String,Any}("terminal_names" => ["p", "m"])),
