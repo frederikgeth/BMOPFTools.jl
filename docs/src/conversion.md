@@ -935,8 +935,8 @@ the mapping below is written in the BMOPF → PMD direction.
 - Units: the export sets `voltage_scale_factor = 1` and `power_scale_factor = 1`,
   so PMD voltages stay in volts and powers in W/var/VA.
 - Angles: `v_angle` in **radians** → PMD `va` in degrees.
-- Terminals: names → PMD integers, `1,2,3` / `a,b,c` / `L1,L2,L3` → `1,2,3` and
-  `4` / `n` / `N` → `4`. Any other label raises an `ArgumentError`.
+- Terminals: names → PMD integers, bus by bus; see
+  [Terminal numbers in `to_pmd`](@ref to-pmd-terminals).
 - Bus voltage bounds: `v_min`/`v_max`, one entry per phase → PMD `vm_lb`/`vm_ub`,
   one entry per terminal. A phase without a limit and the neutral get 0 and `Inf`.
 - `open_switch` → PMD `state` (`0` = OPEN, `1` = CLOSED).
@@ -965,22 +965,52 @@ the mapping below is written in the BMOPF → PMD direction.
 
 | BMOPF content | Export behavior |
 |---|---|
-| `ibr`, `control_profile`, the `dc_*` tables | dropped **silently** |
+| `ibr`, the `dc_*` tables, and any table that is not in the schema | skipped with one warning for each table, which names up to five elements |
+| `control_profile`, `line_geometry`, `wire_data`, `extras` | not exported, without a warning: they hold no equipment |
 | `capacitor` | skipped with a warning |
 | `n_winding` and `center_tap` transformers | skipped with a warning |
 | the two regulator subtypes | written as plain two-winding transformers at nominal ratio; a non-unit `tap_ratio` is dropped with a warning |
-| `tap_min`/`tap_max`, `i_max_from`/`i_max_to`, `r/x_neutral_*` | dropped with a warning |
+| `tap_min`/`tap_max`, `i_max_from`/`i_max_to` | dropped with a warning |
+| `r/x_neutral_*` of a winding without a neutral terminal, or of a regulator | dropped with a warning |
 | a voltage-dependent load that one PMD load cannot represent | **rejected** with `ArgumentError` |
-| a terminal labeled `n_ref` | **rejected** with `ArgumentError` |
-
-The last row is a known limitation that matters in practice:
-[`from_dss`](@ref) writes `n_ref` for every materialized OpenDSS node-0 return
-(see [the earth terminal](@ref earth-terminal)), so an imported deck with an
-earthed winding or source cannot be passed to `to_pmd` as is.
+| a terminal name without a PMD number, or two terminals of a bus with the same number | **rejected** with `ArgumentError` |
 
 Of the bus limits, only `v_min` and `v_max` are exported. `vn_max`, the
 phase-to-neutral, phase-to-phase, angle and sequence limits, and the `i_max` and
 `s_max` of a line (as opposed to its linecode) are dropped **silently**.
+
+### [Terminal numbers in `to_pmd`](@id to-pmd-terminals)
+
+PMD numbers the terminals of a bus. `to_pmd` derives the numbers for each bus:
+
+| Terminal | PMD number |
+|---|---|
+| phases `1,2,3`, `a,b,c` or `L1,L2,L3`, in any case | 1, 2, 3 |
+| the neutral of the bus: its `neutral_terminal`, else a neutral label of `terminal_conventions`, else `n` or `4` | 4 |
+| `n_ref` on a bus without another neutral | 4 |
+| a perfectly grounded `n_ref` on a bus with another neutral | 5, grounded |
+
+[`from_dss`](@ref) writes `n_ref` for the OpenDSS node 0 (see
+[the earth terminal](@ref earth-terminal)). Next to a neutral conductor it stays a
+terminal of its own, because the conductor may float: joining the two would ground it.
+A voltage source is the exception. BMOPF holds both terminals of its bus at 0 V, so
+the source is connected to 4, and both are grounded.
+
+`to_pmd` raises an `ArgumentError` for any other name, for an `n_ref` next to a neutral
+that is not in `perfectly_grounded_terminals`, and for two terminals of a bus that would
+get the same number.
+
+!!! warning "A terminal 5 needs `kron_reduce=false`"
+    PMD's default Kron reduction accepts only the terminals 1 to 4. On a bus with a
+    terminal 5, `transform_data_model` stops with an `AssertionError` unless it is
+    called with `kron_reduce=false`.
+
+All 36 decks in `test/data/pf_comparison` can be exported after `from_dss`. PMD 0.16
+solves 18 of them to the node voltages of OpenDSS, within 0.01 V or 2e-4 relative,
+whichever is larger. Of the other 18, 15 contain a transformer that the export leaves
+out and two an `ibr`. The last, `pf_open_delta_reg.dss`, has several solutions, since
+only equal constant-power loads set the common-mode voltage behind its regulators.
+With constant-impedance loads it has one, and PMD agrees with OpenDSS on it.
 
 ### [Line shunts in `to_pmd`](@id to-pmd-line-shunts)
 
@@ -1313,6 +1343,11 @@ How that branch is stored depends on where the case came from:
   double-counted as magnetizing current. Only the legacy `g_no_load`/`b_no_load`
   fields are converted; a core branch that was materialized as a
   `powerio_core_*` shunt is exported as that shunt.
+- **Neutral grounding**: a nonzero `r/x_neutral_*` (OpenDSS `rneut`/`xneut`) is
+  written as a shunt `<id>_neutral_from` or `<id>_neutral_to` at the winding's neutral
+  terminal, and an explicit zero as a grounded terminal. The `rg` and `xg` of a PMD
+  bus are not used for it: PMD 0.16 turns nonzero values into a shunt without a
+  `status`, on which building the optimization model stops with a `KeyError`.
 - **Fixed tap**: a `tap ≠ 1` exports as PMD `tm_set = [fill(tap, n_ph), fill(1, n_ph)]`
   with `tm_fix = true` — the same `N_eff = (v_nom_from/v_nom_to)·tap`
   convention, so a fixed off-nominal tap round-trips exactly. Free-tap bounds

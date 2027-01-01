@@ -2,7 +2,8 @@
 #
 # PMD reads only the exported dictionary, so these tests fail when a field
 # means something else in PMD than in BMOPF. The delta-wye case is compared with
-# OpenDSS, on a deck written from the same nameplate. The other connections are
+# OpenDSS, on a deck written from the same nameplate, and so are the decks of
+# data/pf_comparison that PMD can solve. The other connections are
 # compared with `solve_pf`, which has its own OpenDSS comparisons.
 # Requires opendss_oracle_helpers.jl (included by runtests.jl before this file).
 
@@ -59,7 +60,7 @@ function _pmd_volts(net; modify! = identity, kron_reduce=false)
         eng2math_passthrough=Dict("load" => ["alpha", "beta"]))
     # PMD's own start-voltage routine fails on a three-terminal delta bus.
     for bus in values(math["bus"])
-        start = [grounded || t == 4 ? 0.0im : cis(-2pi / 3 * (t - 1))
+        start = [grounded || t >= 4 ? 0.0im : cis(-2pi / 3 * (t - 1))
                  for (t, grounded) in zip(bus["terminals"], bus["grounded"])]
         bus["vr_start"], bus["vi_start"] = real.(start), imag.(start)
     end
@@ -74,7 +75,7 @@ function _pmd_volts(net; modify! = identity, kron_reduce=false)
     bus = PMD.transform_solution(result["solution"], math; make_si=true)["bus"]
     return Dict{String,ComplexF64}("$id.$t" => complex(b["vr"][k], b["vi"][k])
         for (id, b) in bus for (k, t) in enumerate(eng["bus"][id]["terminals"])
-        if t != 4 || !(4 in eng["bus"][id]["grounded"]))
+        if t < 4 || !(t in eng["bus"][id]["grounded"]))
 end
 
 # `solve_pf` voltages under the same names.
@@ -316,4 +317,103 @@ end
     for modify! in (swap!, lossless!)
         @test !_same_volts(_pmd_volts(inline; modify!), reference)
     end
+end
+
+# Every node of the OpenDSS reference, except that `volts` may leave out a neutral at 0 V.
+_matches_opendss(volts, reference) = all(reference) do (node, v)
+    haskey(volts, node) ? isapprox(volts[node], v; atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL) :
+        isapprox(v, 0; atol=ORACLE_PF_ATOL_V)
+end
+
+# Negative control: join the grounded return, terminal 5, to the neutral of its bus.
+function _merge_returns!(eng)
+    joined(t::Int) = t == 5 ? 4 : t
+    joined(t::Vector) = map(joined, t)
+    for table in values(eng), element in (table isa Dict ? values(table) : ())
+        element isa Dict || continue
+        for key in ("connections", "f_connections", "t_connections")
+            haskey(element, key) && (element[key] = joined(element[key]))
+        end
+    end
+    for bus in values(eng["bus"])
+        5 in bus["terminals"] || continue
+        filter!(!=(5), bus["terminals"])
+        bus["grounded"], bus["rg"], bus["xg"] = [4], [0.0], [0.0]
+    end
+end
+
+# Decks of data/pf_comparison whose PMD solution is not compared, and why.
+const _PMD_DECKS_NOT_COMPARED = merge(
+    Dict("pf_$name.dss" => "n_winding" for name in ("3wdg_dyn", "3wdg_dyn_unbalanced", "3wdg_dyn_zgnd",
+        "3wdg_nwinding", "3wdg_nwinding_unbalanced", "3wdg_unequal_kva", "4wdg_dyyn", "4wdg_nwinding")),
+    Dict("pf_$name.dss" => "center_tap" for name in ("center_tap_240", "center_tap_balanced_heavy",
+        "center_tap_loaded", "center_tap_oneleg_extreme", "center_tap_singleleg_pn", "center_tap_xfmr",
+        "combined_3ph_split")),
+    Dict("pf_$name.dss" => "ibr" for name in ("pv_1ph", "pv_4leg")),
+    # The common-mode voltage behind the two regulators is set by equal
+    # constant-power loads alone. Their currents sum to zero at two finite voltages and
+    # again as the voltage grows without limit, so the deck has no unique solution, and
+    # OpenDSS does not converge on it. The next test set gives it impedance loads.
+    Dict("pf_open_delta_reg.dss" => "several solutions"))
+
+@testset "imported decks solved by PMD, against OpenDSS" begin
+    decks = filter(endswith(".dss"), readdir(joinpath(@__DIR__, "data", "pf_comparison"); join=true))
+    @test issubset(keys(_PMD_DECKS_NOT_COMPARED), basename.(decks))
+    @testset "$(basename(deck))" for deck in decks
+        net = from_dss(deck)
+        reason = get(_PMD_DECKS_NOT_COMPARED, basename(deck), nothing)
+        if reason === nothing
+            @test _matches_opendss(_pmd_volts(net), _ods_volts(deck))
+        elseif reason in ("n_winding", "center_tap")
+            # PMD has no voltage base behind a transformer that the export leaves out.
+            @test !isempty(net["transformer"][reason])
+            exported = @test_logs (:warn, Regex("skipping $reason transformer")) match_mode = :any to_pmd(net)
+            @test isdisjoint(keys(net["transformer"][reason]), keys(exported["transformer"]))
+        elseif reason == "ibr"
+            @test !isempty(net["ibr"])
+            exported = @test_logs (:warn, r"skipping 1 element\(s\) of table 'ibr' \(pv\)") match_mode = :any to_pmd(net)
+            @test !haskey(exported, "ibr")
+        else
+            @test Set(keys(to_pmd(net)["transformer"])) == Set(["reg1", "reg2"])
+        end
+    end
+end
+
+@testset "grounded return, neutral grounding and open delta, against OpenDSS" begin
+    solve_deck(text) = mktempdir() do dir
+        path = joinpath(dir, "deck.dss")
+        write(path, text)
+        (from_dss(path), _ods_volts(path))
+    end
+    # Load e returns through earth, so the neutral n carries its current through the
+    # internal grounding of the transformer and is at about 17 V, next to n_ref at 0 V.
+    net, reference = solve_deck("""
+        Clear
+        Set DefaultBaseFreq=50
+        New Circuit.c basekv=11 pu=1 phases=3 bus1=hv.1.2.3 model=ideal
+        New Transformer.t phases=3 windings=2
+        ~ wdg=1 bus=hv.1.2.3 conn=delta kv=11 kva=500 %r=1
+        ~ wdg=2 bus=lv.1.2.3.4 conn=wye kv=0.415 kva=500 %r=1 rneut=0.05 xneut=0.03
+        ~ xhl=4 %noloadloss=0 %imag=0
+        New Load.e bus1=lv.1.0 phases=1 kv=0.24 kw=60 kvar=20 model=1 Vminpu=0 Vmaxpu=2
+        New Load.f bus1=lv.2.4 phases=1 kv=0.24 kw=40 kvar=10 model=1 Vminpu=0 Vmaxpu=2
+        Set VoltageBases=[11, 0.415]
+        CalcVoltageBases
+        Set Tolerance=1e-8
+        Set MaxIterations=100
+        Solve
+        """)
+    @test net["bus"]["lv"]["terminal_names"] == ["a", "b", "c", "n", "n_ref"]
+    @test _matches_opendss(_pmd_volts(net), reference)
+    @test !_matches_opendss(_pmd_volts(net; modify! = _merge_returns!), reference)
+    other_impedance!(eng) = eng["shunt"]["t_neutral_to"]["gs"] .*= 2
+    @test !_matches_opendss(_pmd_volts(net; modify! = other_impedance!), reference)
+    # PMD's default Kron reduction knows terminals 1 to 4 only.
+    @test_throws AssertionError PMD.transform_data_model(_pmd_native(to_pmd(net)))
+
+    # The open-delta deck with loads that leave one solution.
+    deck = read(joinpath(@__DIR__, "data", "pf_comparison", "pf_open_delta_reg.dss"), String)
+    net, reference = solve_deck(replace(deck, "model=1" => "model=2"))
+    @test all(l -> l["model"] == "constant_impedance", values(net["load"]))
+    @test _matches_opendss(_pmd_volts(net), reference)
 end
