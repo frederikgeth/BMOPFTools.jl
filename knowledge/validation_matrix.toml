@@ -522,6 +522,37 @@ shared = "The deck. Each tool reads it and places the coils on its own."
 open_question = "A coil connected outside its voltage band, such as one to ground with the default band, does not draw what OpenDSS draws; the import reports it. Two-phase delta generators and PVSystems are not covered: they still import with two entries on three terminals."
 fixtures = ["test/data/opendss_load_models/open_delta.dss"]
 
+[[row.evidence.check]]
+id = "allocated-load-import"
+test = "test/dss_ordered_properties_opendss_tests.jl"
+testsets = ["Allocated load power against OpenDSS"]
+question = "Does a load given by xfkva and allocationfactor import with the power OpenDSS gives it?"
+observable = "active and reactive power of ten loads; complex node voltages of the four-wire feeder that holds each of them"
+unit = "W, var, V"
+threshold = "_OP_LOAD_POWER_RTOL on the powers, ORACLE_PF_ATOL_V or ORACLE_PF_RTOL on the voltages"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: Loads.kW() and Loads.kvar(), and the node voltages of the solved deck"
+data_path = "One deck. OpenDSS reads it directly; BMOPFTools reads it with from_dss."
+shared = "The deck. PowerIO parses it, and the import recovers the order of the properties from PowerIO as well."
+open_question = "Runs with PowerIO 0.12.8 or later only; before that version the fields stay in the import gate."
+
+[[row.evidence.check]]
+id = "load-voltage-band-finding"
+test = "test/dss_ordered_properties_opendss_tests.jl"
+testsets = ["Loads outside their OpenDSS voltage band"]
+question = "Does the Finding on the voltage band of an imported load say when OpenDSS leaves the law of its model?"
+observable = "presence of the Finding against agreement of the complex node voltages, for load models 1 to 7 inside and outside the band"
+unit = "V"
+threshold = "ORACLE_PF_ATOL_V or ORACLE_PF_RTOL on the voltages"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: node voltages of the solved deck"
+data_path = "One deck. OpenDSS reads it directly; BMOPFTools reads it with from_dss."
+shared = "The deck, and the band, which PowerIO reads from it."
+
 [[row]]
 id = "capacitor"
 component = "Fixed capacitor bank, wye and delta"
@@ -561,6 +592,22 @@ fixtures = [
 
 # ---------------------------------------------------------------------------
 shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
+
+[[row.evidence.check]]
+id = "capacitor-steps-import"
+test = "test/dss_ordered_properties_opendss_tests.jl"
+testsets = ["Capacitor steps and capacitance against OpenDSS"]
+question = "Does a capacitor given by cuf, or with numsteps and states, import with the susceptance OpenDSS uses?"
+observable = "nodal susceptance matrix of 25 capacitors, wye and delta, one to three phases, against the phase block of the primitive admittance OpenDSS reports; complex node voltages of the four-wire feeder that holds each of them"
+unit = "S, V"
+threshold = "RTOL_IDENTITY on the susceptance, ORACLE_PF_ATOL_V or ORACLE_PF_RTOL on the voltages"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of the capacitor, and the node voltages of the solved deck"
+data_path = "One deck. OpenDSS reads it directly; BMOPFTools reads it with from_dss."
+shared = "The deck. PowerIO parses it, and the import recovers the order of the properties from PowerIO as well."
+open_question = "A delta bank with more than one step on, a CapControl, and a series resistance or reactance are not read and stay in the import gate."
 
 [[row]]
 id = "transformer_two_winding"
@@ -720,6 +767,21 @@ claim = "agrees"
 execution = "ci"
 reference = "OpenDSS, through OpenDSSDirect.jl: Circuit.AllBusVolts() after a snapshot power flow"
 shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss."
+
+[[row.evidence.check]]
+id = "unequal-ratings-import"
+test = "test/transformer_opendss_tests.jl"
+testsets = ["Winding resistances at unequal ratings against the OpenDSS primitive"]
+question = "Are the winding resistances of a unit with unequal ratings on the power base OpenDSS uses?"
+observable = "primitive admittance matrix of single_phase, wye_delta and delta_wye units, for three pairs of ratings, three pairs of %r and two taps of winding 2"
+unit = "S"
+threshold = "ORACLE_YPRIM_TRANSFORMER_RTOL of the largest matrix norm"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of the transformer"
+data_path = "The decks single_phase, wye_delta and delta_wye of test/data/transformer_interoperability, edited. OpenDSS reads them directly; BMOPFTools reads them with from_dss."
+shared = "The deck. The import reads %r and kva from PowerIO."
 
 [[row.evidence]]
 kind = "cross_tool"
@@ -1657,6 +1719,21 @@ atol = 0.01
 rtol = 2e-4
 fixtures = ["test/data/opf_review_oracles/pf_delta_gen_1ph.dss"]
 shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
+
+[[row.evidence.check]]
+id = "generator-fixed-q-import"
+test = "test/dss_ordered_properties_opendss_tests.jl"
+testsets = ["Reactive power of a model-1 generator against OpenDSS"]
+question = "Does a model-1 generator with maxkvar or minkvar import with the reactive power OpenDSS gives it?"
+observable = "reactive power of six generators, also outside the stated limits; complex node voltages of the four-wire feeder that holds each of them"
+unit = "var, V"
+threshold = "_OP_LOAD_POWER_RTOL on the power, ORACLE_PF_ATOL_V or ORACLE_PF_RTOL on the voltages"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: Generators.kvar(), and the node voltages of the solved deck"
+data_path = "One deck. OpenDSS reads it directly; BMOPFTools reads it with from_dss."
+shared = "The deck."
 
 [[row.evidence]]
 kind = "cross_tool"

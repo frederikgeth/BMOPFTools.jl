@@ -113,11 +113,11 @@ end
 
     @testset "losses that change the circuit block" begin
         cases = (
-            ("cuf", "New Capacitor.x bus1=lb.1.2.3 phases=3 kv=0.4 cuf=500", ("cuf",)),
-            ("steps", "New Capacitor.x bus1=lb.1.2.3 phases=3 kv=0.4 kvar=[6 6] numsteps=2 states=[1 0]",
-                ("numsteps", "states", "kvar")),
-            ("xfkva", "New Load.x bus1=lb.1.2.3 phases=3 kv=0.4 xfkva=50 allocationfactor=0.5 pf=0.9 vminpu=0 vmaxpu=2",
-                ("xfkva", "allocationfactor")))
+            ("matrix", "New Capacitor.x bus1=lb.1.2.3 phases=3 kv=0.4 cmatrix=(500 | 0 500 | 0 0 500)", ("cmatrix",)),
+            ("steps", "New Capacitor.x bus1=lb.1.2.3 phases=3 conn=delta kv=0.4 kvar=[6 6] numsteps=2",
+                ("numsteps", "kvar")),
+            ("kwh", "New Load.x bus1=lb.1.2.3 phases=3 kv=0.4 kwh=5000 kwhdays=10 cfactor=1 pf=0.9 vminpu=0 vmaxpu=2",
+                ("kwh",)))
         for (label, body, fields) in cases
             @testset "$label" begin
                 deck = _ig_deck(body)

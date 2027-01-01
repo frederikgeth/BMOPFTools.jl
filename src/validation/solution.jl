@@ -2501,6 +2501,9 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
                                                    rise_max_v=sol_cfg["earth_voltage_rise_max_v"],
                                                    rise_max_fraction=sol_cfg["earth_voltage_rise_max_fraction"])
 
+    # ── Imported OpenDSS loads outside the band of their law ─────────────────
+    _check_dss_load_band!(findings, net, bus_res)
+
     # ── DC network post-solve checks ──────────────────────────────────────────
     _check_dc_solution(net, result, findings; skip)
 

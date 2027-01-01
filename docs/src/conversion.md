@@ -547,11 +547,12 @@ snapshot power flow in OpenDSS does not depend on it:
 | `emergamps` | line | recorded under [Line ratings](@ref dss-line-ratings) |
 
 `kv`, `kvar` and `phases` of a capacitor or shunt reactor are mapped if they give
-the susceptances of the shunt. Losses that change the circuit block, each with its
-own `reason`: among them a capacitor's `cuf`, `numsteps` and `states`, and a load's
-`xfkva` and `allocationfactor`, where the import uses a default instead.
-`test/dss_import_gate_opendss_tests.jl` checks these classes against OpenDSS,
-except `ppm_antifloat`, `emergamps` and the switch rule above.
+the susceptances of the shunt. A capacitor's `cuf`, `numsteps` and `states`, and a
+load's `xfkva` and `allocationfactor`, are mapped where the import reads them as
+OpenDSS does ([below](@ref dss-ordered-properties)). Losses that change the circuit
+block, each with its own `reason`: among them the forms of these fields that are
+not read. `test/dss_import_gate_opendss_tests.jl` checks these classes against
+OpenDSS, except `ppm_antifloat`, `emergamps` and the switch rule above.
 
 Gate on both lists:
 
@@ -595,6 +596,58 @@ terminal-voltage-ratio constraints, but nothing is ever added to a model.
 
 Scope keys (`"load:ld1"`, `"source:source"`) are lower-cased for the same reason
 identifiers are — see below — so records join across all three `_meta` blocks.
+
+### [Capacitor steps, allocated loads and reactive limits](@id dss-ordered-properties)
+
+OpenDSS applies the properties of an element in the order of the deck, and some of
+them change what an earlier one meant. PowerIO keeps the last value of each.
+`from_dss` recovers the order for the elements below, computes the value OpenDSS
+uses, and records each change in `_meta.powerio_intake_repairs`. What it does not
+read stays in `blocking_unmapped_fields`.
+
+**Capacitor steps.** The shunt holds the steps that are on.
+
+- The last of `kvar` and `cuf` defines the bank. `cuf` gives the susceptance
+  ``2\pi f C`` at the base frequency of the deck.
+- `numsteps` divides a `kvar` stated before it, and not one stated after it. With
+  `kv=0.4`, `kvar=600 numsteps=2` is a bank of 600 kvar and
+  `numsteps=2 kvar=600` one of 1200 kvar.
+- Every step has the first entry of `kvar`, also if the entries differ. Each step has
+  its own entry of `cuf`, and zero if there is none.
+- `states` switches the steps that exist when OpenDSS reads it; a step without an
+  entry is off. `numsteps` switches all steps on again.
+
+These stay in the gate: a delta bank with more than one step on, for which OpenDSS
+adds the earlier steps again (two equal steps give 1.5 times their sum); a capacitor
+switched by a `CapControl`; `r`, `xl`, `harm`, `cmatrix` and `basefreq`; a second
+`numsteps`; and a deck that solves off its base frequency. A star bank with a
+floating star point (`bus2=b.4.4.4`) and steps or `cuf` is not imported, and is
+reported as [dropped](@ref dropped-elements).
+
+**Allocated loads.** `xfkva` and `allocationfactor` (0.5 by default) set ``P`` to
+`xfkva · allocationfactor · |pf|` with the power factor stated so far (0.88 by
+default). A `kw` after them replaces it. ``Q`` follows the last `pf` or a `kvar`
+after them. This needs PowerIO 0.12.8 or later; earlier versions do not give the
+order, and the fields stay in the gate. They also do for a load that states `kva`,
+`kwh` or `cfactor`, or a `kvar` before `xfkva`, for a load with a shape, and if the
+deck has `Set allocationfactors` or `AllocateLoads`.
+
+**Generator limits.** OpenDSS uses `maxkvar` and `minkvar` for a voltage-controlled
+generator (`model=3`) only. A `model=1` generator keeps the ``Q`` of its `pf` or
+`kvar`, also outside these limits. It imports with that ``Q`` as both bounds, and
+the repair keeps the limits of the deck.
+
+**Load neutral impedance.** `rneut` and `xneut` have no effect on a delta load, with a
+negative `rneut` (the default), or if the last conductor is grounded already; they
+are mapped in these cases. Otherwise they stay in the gate and are not imported.
+OpenDSS has no single value for them: the impedance is in the primitive admittance
+of the load, which `Set mode=direct` uses, but an iterated solution subtracts it
+again. Where that solution converges, its voltages are those without the impedance.
+Model a grounded neutral with a reactor.
+
+`test/dss_ordered_properties_opendss_tests.jl` compares these rules with OpenDSS: the
+susceptances with the primitive admittance, the powers with those of the load and
+generator, and the node voltages.
 
 ### Identifier case-folding
 
@@ -1216,6 +1269,9 @@ The table holds within these limits:
   model 2, 6 or 7 whose deck does not state them. OpenDSS then uses 0.95 and
   1.05, and the import has no record of it. Below `vlowpu` (0.5 by default)
   every model is a constant impedance, even if the deck sets `vminpu` lower.
+  [`profile_solution`](@ref) lists the loads that a solution puts outside their band
+  (`I.SOL.DSS_LOAD_OUTSIDE_BAND`). OpenDSS gives these loads another power, so its
+  voltages differ from those of BMOPF.
 - **ZIPV cutoff.** OpenDSS disconnects a model-8 load when its voltage is between
   `vlowpu` (0.5 by default) and the cutoff. The imported load stays connected.
   The ledger reports every positive cutoff, whether or not the load reaches it.
@@ -1244,8 +1300,11 @@ winding's own kV² for that winding's base. BMOPF stores ohms on each winding's
 own voltage base. The formulas below are for hand-built cases and for checking
 an import. [`from_dss`](@ref) receives ohms from PowerIO and, where the export
 loses information, converts from the source percentages itself: it recovers
-the center-tap leg arms and restores `n_winding` resistances on winding 1's
-power base. When the windings have different kVA ratings, data from an IEC
+the center-tap leg arms and restores the resistances of `n_winding`, `delta_wye`
+and `wye_delta` units on winding 1's power base. PowerIO refers them to the
+winding's own kVA, which differs if the ratings do: for `kvas=[500 400]` its
+wye-side share of a delta-wye unit is 1.25 times too large. OpenDSS uses winding 1
+for every winding, connection and winding order. When the windings have different kVA ratings, data from an IEC
 test report, which refers each pair's impedance to that pair's own reference
 power, must be rescaled by `S₁/S_pair` before entry.
 
@@ -1641,8 +1700,8 @@ DSS model-4 CVR exponents in its typed voltage model and emits them directly.
 missing legacy extras. Explicit zero and negative exponents are preserved;
 unsupported time-varying `CVRcurve` remains rejected.
 
-Multi-winding `%R` conversion using winding 1's power base remains an
-intake repair, recorded in `_meta.powerio_intake_repairs`. Ordinary BMOPF JSON
+Multi-winding `%R` conversion using winding 1's power base, also for a two-winding
+delta-wye or wye-delta unit with unequal ratings, remains an intake repair, recorded in `_meta.powerio_intake_repairs`. Ordinary BMOPF JSON
 intake is unchanged. Typed load voltage thresholds are retained separately in
 `_meta.powerio_source_semantics`, with their typed-model origin distinguished
 from legacy source extras. Each typed observation also retains the complete

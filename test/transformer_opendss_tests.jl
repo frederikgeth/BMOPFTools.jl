@@ -187,6 +187,52 @@ end
     end
 end
 
+@testset "Winding resistances at unequal ratings against the OpenDSS primitive" begin
+    # OpenDSS refers every winding's %r to the kVA of winding 1. PowerIO refers it to
+    # the winding's own kVA for a delta-wye or wye-delta unit.
+    aliases = Dict("a" => "1", "b" => "2", "c" => "3", "n" => "4")
+    rule = "dss_resistance_first_winding_power_base"
+    for kind in ("single_phase", "wye_delta", "delta_wye"),
+        kvas in ((10, 8), (8, 10), (10, 10)), percent in ((1, 2), (0, 2), (2, 0)), t2 in (1.0, 1.05)
+        template = read(joinpath(@__DIR__, "data", "transformer_interoperability", "$kind.dss"), String)
+        source = template * "\nedit transformer.tx kvas=[$(join(kvas, ' '))] %rs=[$(join(percent, ' '))]" *
+            "\nedit transformer.tx wdg=2 tap=$t2\nsolve\n"
+        mktempdir() do dir
+            path = joinpath(dir, "case.dss"); write(path, source)
+            OpenDSSDirect.dss("redirect \"$path\"")
+            imported = from_dss(path)
+            x = only(values(imported["transformer"][kind]))
+            agrees() = begin
+                nodes, Y = transformer_yprim(x, kind)
+                reference = _interop_ods_primitive([(b, get(aliases, t, t)) for (b, t) in nodes])
+                norm(Y - reference, Inf) <= ORACLE_YPRIM_TRANSFORMER_RTOL * norm(reference, Inf)
+            end
+            @test agrees()
+            repairs = filter(r -> r["rule"] == rule, get(imported["_meta"], "powerio_intake_repairs", []))
+            # Winding 1's own percentage is on its own rating either way.
+            changed = kind != "single_phase" && kvas[1] != kvas[2] && percent[2] != 0
+            @test length(repairs) == changed
+            if changed
+                wye = kind == "delta_wye" ? "r_series_to" : "r_series_from"
+                @test only(repairs)["component"] == "transformer.$kind.tx"
+                @test x[wye] ≈ only(repairs)["restored_ohm"] * t2^2 rtol=RTOL_IDENTITY
+                x[wye] = only(repairs)["emitted_ohm"] * t2^2
+                @test !agrees()      # the value PowerIO wrote is another unit
+            end
+        end
+    end
+    # An exported resistance that follows neither base is refused, not rescaled.
+    winding(conn, v, s, r) = (bus="b", conn, v_ref=v, s_rating=s, r_pct=r)
+    dn = (data=(transformers=[(name="tx", windings=[winding("delta", 400.0, 10e3, 1.0),
+                                                    winding("wye", 200.0, 8e3, 2.0)])],),)
+    unit(r, other=0.0) = Dict{String,Any}("transformer" => Dict{String,Any}("delta_wye" =>
+        Dict{String,Any}("tx" => Dict{String,Any}("r_series_to" => r, "r_series_from" => other))))
+    @test_throws ArgumentError BMOPFTools._restore_dss_two_winding_resistance!(unit(1.0), dn)
+    @test_throws ArgumentError BMOPFTools._restore_dss_two_winding_resistance!(unit(0.12, 0.1), dn)
+    right = unit(0.03 * 200^2 / 10e3)
+    @test BMOPFTools._restore_dss_two_winding_resistance!(deepcopy(right), dn) == right
+end
+
 """
 Absolute agreement, in volts, of the loaded imported transformer states with
 OpenDSS: both tools solve the same deck to a tight tolerance, and 2e-5 V is

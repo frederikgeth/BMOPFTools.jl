@@ -252,15 +252,15 @@ const _POWERIO_FIELD_POLICY = Dict(
     "enabled" => (impact = "physical_or_operating_point", blocking = true,
         reason = "the_state_of_the_element_was_not_read"),
     "cuf" => (impact = "physical_or_operating_point", blocking = true,
-        reason = "capacitance_is_not_read_and_the_default_kvar_is_used"),
+        reason = "capacitance_could_not_be_read_and_the_stated_or_default_kvar_is_used"),
     "numsteps" => (impact = "physical_or_operating_point", blocking = true,
-        reason = "capacitor_steps_are_not_read_and_every_step_is_on"),
+        reason = "capacitor_steps_could_not_be_read_and_the_first_kvar_is_used"),
     "states" => (impact = "physical_or_operating_point", blocking = true,
-        reason = "capacitor_steps_are_not_read_and_every_step_is_on"),
+        reason = "capacitor_steps_could_not_be_read_and_the_first_kvar_is_used"),
     "xfkva" => (impact = "physical_or_operating_point", blocking = true,
-        reason = "load_allocation_is_not_read_and_the_default_kw_is_used"),
+        reason = "load_allocation_could_not_be_read_and_the_stated_or_default_kw_is_used"),
     "allocationfactor" => (impact = "physical_or_operating_point", blocking = true,
-        reason = "load_allocation_is_not_read_and_the_default_kw_is_used"),
+        reason = "load_allocation_could_not_be_read_and_the_stated_or_default_kw_is_used"),
     "emergamps" => (impact = "operating_limit", blocking = false,
         reason = "emergency_rating_has_no_BMOPF_field_and_is_recorded_in_opendss_line_ratings"),
     "leadlag" => (impact = "physical_or_operating_point", blocking = true,
@@ -313,40 +313,31 @@ end
 const _DSS_RATED_SHUNT_RTOL = 1e-9
 
 """
-    _dss_shunt_has_rated_admittance(item, record) -> Bool
+    _dss_shunt_has_rated_admittance(item, record, restored=nothing) -> Bool
 
 Whether the susceptances of a shunt `record` are those of the OpenDSS capacitor
-or shunt reactor `item`, from its `kv`, `kvar`, `phases` and `conn`. OpenDSS
-gives a wye coil of a two- or three-phase bank `kv/√3`, and any other coil `kv`.
+or shunt reactor `item`, from its `kv`, `kvar`, `phases` and `conn`.
 For an ungrounded star PowerIO keeps no `kvar`; the record then has to equal the
-admittance PowerIO computed. A bank with several steps, one given by `cuf`, and
-a delta bank of two phases are not judged.
+admittance PowerIO computed. A capacitor with several steps or given by `cuf` has
+to have the coil susceptance `restored` from its steps
+([`_restore_dss_capacitor_steps!`](@ref)). A delta bank of two phases is not
+judged.
 """
-function _dss_shunt_has_rated_admittance(item, record)
+function _dss_shunt_has_rated_admittance(item, record, restored=nothing)
     record isa AbstractDict || return false
-    stated(field) = _powerio_extra(item, field)
-    any(field -> stated(field) !== nothing, ("cuf", "numsteps", "states")) && return false
-    n = length(get(record, "terminal_map", []))
-    B(i, j) = _shunt_susceptance(record, i, j)
-    close(a, b) = isapprox(a, b; rtol=_DSS_RATED_SHUNT_RTOL)
-    if stated("kvar") === nothing
-        return stated("kv") !== nothing && length(item.b) == n &&
-            all(close(B(i, j), Float64(item.b[i][j])) for i in 1:n, j in 1:n)
+    _dss_states_any(item, _DSS_CAPACITOR_STEP_FIELDS) &&
+        return _dss_shunt_has_coil_susceptance(item, record, restored)
+    kvar = _powerio_extra(item, "kvar")
+    if kvar === nothing
+        n = length(get(record, "terminal_map", []))
+        close(a, b) = isapprox(a, b; rtol=_DSS_RATED_SHUNT_RTOL)
+        return _powerio_extra(item, "kv") !== nothing && length(item.b) == n &&
+            all(close(_shunt_susceptance(record, i, j), Float64(item.b[i][j])) for i in 1:n, j in 1:n)
     end
-    kv = _powerio_float(something(stated("kv"), 12.47))
-    kvar = _powerio_float(stated("kvar"))
-    phases = _powerio_float(something(stated("phases"), 3))
-    (kv === nothing || kvar === nothing || phases === nothing) && return false
-    kv > 0 && phases >= 1 && isinteger(phases) || return false
-    delta = startswith(lowercase(string(something(stated("conn"), "wye"))), r"d|ll")
-    delta && phases == 2 && return false
-    coil = (!delta && phases in (2, 3) ? kv / sqrt(3) : kv) * 1e3
+    b = _dss_rated_coil_susceptance(item, _powerio_float(kvar))
     # A capacitor and a reactor differ in the sign of the susceptance only.
-    b = copysign(abs(kvar) * 1e3 / phases / coil^2, B(1, 1))
-    # Each terminal of a three-phase delta bank has two coils.
-    diagonal = delta && phases == 3 ? 2b : b
-    n >= phases && all(i -> close(B(i, i), diagonal), 1:Int(phases)) || return false
-    return !(delta && phases == 3) || all(close(B(i, j), -b) for i in 1:3, j in 1:3 if i != j)
+    return b !== nothing && _dss_shunt_has_coil_susceptance(item, record,
+        copysign(b, _shunt_susceptance(record, 1, 1)))
 end
 
 function _powerio_warning_scope(message)
@@ -962,7 +953,9 @@ function _powerio_bmopf_field_mapping(dn, net; diagnostics=nothing,
                                       leadlag_records=Dict{String,Any}[],
                                       enabled_scopes=String[],
                                       line_rating_scopes=String[],
-                                      second_coils=Dict{String,String}())
+                                      second_coils=Dict{String,String}(),
+                                      ordered=(capacitors=Dict{String,Float64}(),
+                                               loads=Set{String}(), neutrals=Set{String}()))
     by_field = Dict{String,Any}()
     # `enabled` decides whether an element is in the network at all.
     isempty(enabled_scopes) || (by_field["enabled"] = Dict{String,Any}(
@@ -1083,8 +1076,9 @@ function _powerio_bmopf_field_mapping(dn, net; diagnostics=nothing,
     end
     shunt_net = Dict(lowercase(id) => record for (id, record) in get(net, "shunt", Dict{String,Any}()))
     rated_shunts = [item for item in dn.data.shunts
-                    if _dss_shunt_has_rated_admittance(item, get(shunt_net, lowercase(string(item.name)), nothing))]
-    for field in ("kv", "kvar", "phases")
+                    if _dss_shunt_has_rated_admittance(item, get(shunt_net, lowercase(string(item.name)), nothing),
+                                                    get(ordered.capacitors, lowercase(string(item.name)), nothing))]
+    for field in ("kv", "kvar", "phases", _DSS_CAPACITOR_STEP_FIELDS...)
         scopes = String[_powerio_scope("shunt", item.name) for item in rated_shunts
                         if _powerio_extra(item, field) !== nothing]
         isempty(scopes) && continue
@@ -1094,6 +1088,18 @@ function _powerio_bmopf_field_mapping(dn, net; diagnostics=nothing,
         entry["target"] = join_text(entry["target"], "shunt.B_i_j")
         entry["transform"] = join_text(entry["transform"], "rated_reactive_power_and_voltage_to_susceptance")
         entry["mapped_scopes"] = sort!(unique(vcat(entry["mapped_scopes"], scopes)))
+    end
+    for (fields, names, target, transform) in (
+        (_DSS_LOAD_ALLOCATION_FIELDS, ordered.loads, "load.p_nom/q_nom",
+            "transformer_rating_and_allocation_factor_to_power"),
+        (_DSS_LOAD_NEUTRAL_FIELDS, ordered.neutrals, "load", "no_effect_on_this_load"))
+        for field in fields
+            scopes = String[_powerio_scope("load", item.name) for item in dn.data.loads
+                            if lowercase(string(item.name)) in names &&
+                               _powerio_extra(item, field) !== nothing]
+            isempty(scopes) || (by_field[field] = Dict{String,Any}("status" => "mapped",
+                "target" => target, "transform" => transform, "mapped_scopes" => sort!(unique(scopes))))
+        end
     end
     source_net = get(net, "voltage_source", Dict{String,Any}())
     source_net isa AbstractDict || (source_net = Dict{String,Any}())
@@ -1467,8 +1473,10 @@ function from_dss(path::AbstractString;
     _limit_pv_to_available_power!(net)
     _recover_center_tap_legs!(net, dn)
     _normalize_transformer_no_load_shunts!(net, dn)
+    _restore_dss_two_winding_resistance!(net, dn)
     _normalize_transformer_secondary_taps!(net, dn)
     _restore_dss_intake_fidelity!(net, dn, second_coils)
+    ordered = _restore_dss_ordered_properties!(net, dn, abspath_dss, second_coils)
     _declare_dss_source_nominals!(net, dn)
 
     # n_ref is a perfectly grounded winding/source return, not a physical
@@ -1504,7 +1512,8 @@ function from_dss(path::AbstractString;
                                                   leadlag_records=leadlag_records,
                                                   enabled_scopes=enabled_scopes,
                                                   line_rating_scopes=line_rating_scopes,
-                                                  second_coils=second_coils)
+                                                  second_coils=second_coils,
+                                                  ordered=ordered)
     net["_meta"]["powerio_source_mapped_fields"] = source_mapping["fields"]
     net["_meta"]["powerio_source_mapping"] = source_mapping
     net["_meta"]["powerio_source_semantics"] = _powerio_source_semantics(
@@ -2128,6 +2137,56 @@ function _lift_transformer_neutral_grounding!(net)
     isempty(repairs) || append!(get!(get!(net, "_meta", Dict{String,Any}()),
                                      "powerio_intake_repairs", Dict{String,Any}[]), repairs)
     net
+end
+
+"""
+    _restore_dss_two_winding_resistance!(net, dn)
+
+Refer the winding resistances of each imported `delta_wye` and `wye_delta` unit to
+the rating of winding 1.
+
+OpenDSS takes `%r` of every winding, like `xhl`, in percent on the `kva` of
+winding 1. The lumped resistance at the wye winding, of rated line-to-line voltage
+`V`, is therefore `(r₁ + r₂)/100 · V²/S₁`. PowerIO (checked with 0.12.10) takes
+each `%r` on the winding's own `kva` for these two subtypes, which differs if the
+ratings do. It uses winding 1 for the others, and for the reactance of all.
+
+Runs before [`_normalize_transformer_secondary_taps!`](@ref), which scales the
+nominal-base values of both. Each change is recorded in
+`_meta["powerio_intake_repairs"]`. Throws `ArgumentError` if the exported
+resistance follows neither convention or is not lumped at the wye winding, because
+then the conventions above have changed.
+"""
+function _restore_dss_two_winding_resistance!(net::Dict{String,Any}, dn)
+    windings = _dss_transformer_windings(dn)
+    repairs = Dict{String,Any}[]
+    for (subtype, wye, delta) in (("delta_wye", "to", "from"), ("wye_delta", "from", "to")),
+        (id, x) in get(get(net, "transformer", Dict()), subtype, Dict())
+        source = _dss_source_windings(windings, string(id))
+        source !== nothing && length(source) == 2 || continue
+        ratings = [Float64(get(w, :s_rating, NaN)) for w in source]
+        ratings[1] == ratings[2] && continue
+        percent = [Float64(get(w, :r_pct, NaN)) for w in source]
+        star = only(w for w in source if lowercase(string(w.conn)) == "wye")
+        v = Float64(star.v_ref)
+        resistance = sum(percent) / 100 * v^2 / ratings[1]
+        own_bases = sum(percent ./ ratings) / 100 * v^2
+        old = Float64(get(x, "r_series_$wye", NaN))
+        agrees(value) = isapprox(old, value; rtol=_CENTER_TAP_RECOVERY_RTOL)
+        at_delta = get(x, "r_series_$delta", nothing)
+        (at_delta === nothing || iszero(at_delta)) && (agrees(resistance) || agrees(own_bases)) ||
+            throw(ArgumentError("transformer $id: exported winding resistance $old is not the " *
+                "source-derived $resistance or $own_bases at the wye winding; the resistance " *
+                "recovery assumptions no longer hold"))
+        agrees(resistance) && continue
+        x["r_series_$wye"] = resistance
+        push!(repairs, Dict{String,Any}("component" => "transformer.$subtype.$id",
+            "rule" => "dss_resistance_first_winding_power_base", "source_r_pct" => percent,
+            "source_power_base_VA" => ratings[1], "emitted_ohm" => old, "restored_ohm" => resistance))
+    end
+    isempty(repairs) || append!(get!(get!(net, "_meta", Dict{String,Any}()),
+        "powerio_intake_repairs", Dict{String,Any}[]), repairs)
+    return net
 end
 
 """
