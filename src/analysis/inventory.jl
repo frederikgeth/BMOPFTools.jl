@@ -54,10 +54,9 @@ function inventory_analysis(net::Dict{String,Any},
     # --- Bus ---
     buses = get(net, "bus", Dict())
     by_phases = Dict{Int,Int}()
+    roles = _roles_or_none(net)
     for (_, b) in buses
-        names = String.(get(b, "terminal_names", String[]))
-        nn = _neutral_terminal(b)
-        n_phases = count(t -> t != nn, names)
+        n_phases = length(_bus_phase_terminals(roles, b, _neutral_terminal(b)))
         by_phases[n_phases] = get(by_phases, n_phases, 0) + 1
     end
     result["bus"] = Dict{String,Any}(

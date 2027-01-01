@@ -464,7 +464,7 @@ only `vpn_max` on a floating neutral): the caller then leaves the variable free.
 """
 function _terminal_vmax_to_ground(bus::Dict{String,Any}, terminal::String,
                                   grounded::Set{Tuple{String,String}}, bid::String;
-                                  earth=Set{String}())
+                                  roles=BMOPFTools._roles_or_none(Dict{String,Any}()))
     (bid, terminal) in grounded && return 0.0
 
     neutral = BMOPFTools._neutral_terminal(bus)
@@ -477,9 +477,8 @@ function _terminal_vmax_to_ground(bus::Dict{String,Any}, terminal::String,
     end
 
     # Phase terminal: find its index among the phase terminals (terminal_names
-    # order, neutral excluded). v_min/v_max and vpn_max are per-phase arrays.
-    phase_terms = [t for t in get(bus, "terminal_names", String[])
-                   if t != neutral && !(t in earth)]
+    # order, returns excluded). v_min/v_max and vpn_max are per-phase arrays.
+    phase_terms = BMOPFTools._bus_phase_terminals(roles, bus, neutral)
     k = findfirst(==(terminal), phase_terms)
     k === nothing && return nothing
 

@@ -328,13 +328,12 @@ end
 function _check_bus_voltage_bound_applicability(net::Dict{String,Any},
                                                  findings::Vector{Finding})::Dict{String,Any}
     affected = String[]
-    earth = _earth_labels(net)
+    roles = _roles_or_none(net)
     for (bid, bus) in get(net, "bus", Dict())
-        all_terms    = string.(get(bus, "terminal_names", String[]))
         nt           = _neutral_terminal(bus)
         has_neutral  = nt !== nothing
         # A grounded phase keeps its entry in the arrays, as in the OPF build.
-        n_phase      = count(t -> t != nt && !(t in earth), all_terms)
+        n_phase      = length(_bus_phase_terminals(roles, bus, nt))
 
         issues = String[]
         if !has_neutral && (haskey(bus, "vpn_min") || haskey(bus, "vpn_max"))

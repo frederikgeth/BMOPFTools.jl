@@ -99,14 +99,14 @@
                         "items": {
                             "$ref": "#/$defs/voltage_limit_entry"
                         },
-                        "description": "Minimum per-terminal voltage magnitude(s) at bus, phase-to-ground, one entry per bus terminal [V]; null: no limit on this entry"
+                        "description": "Minimum voltage magnitude(s) at bus, phase-to-ground, one entry per phase terminal in the order of terminal_names, without the neutral, the earth and a grounded return beside a neutral [V]; null: no limit on this entry"
                     },
                     "v_max": {
                         "type": "array",
                         "items": {
                             "$ref": "#/$defs/voltage_limit_entry"
                         },
-                        "description": "Maximum per-terminal voltage magnitude(s) at bus, phase-to-ground, one entry per bus terminal [V]; null: no limit on this entry"
+                        "description": "Maximum voltage magnitude(s) at bus, phase-to-ground, one entry per phase terminal in the order of terminal_names, without the neutral, the earth and a grounded return beside a neutral [V]; null: no limit on this entry"
                     },
                     "vn_max": {
                         "$ref": "#/$defs/nonnegative_number",

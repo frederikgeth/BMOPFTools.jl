@@ -231,7 +231,7 @@ function _add_line_constraints!(model, net, vars, kcl_r, kcl_i;
     buses = get(net, "bus", Dict())
     vr = vars[:vr]; vi = vars[:vi]
     cr_fr = vars[:cr_fr]; ci_fr = vars[:ci_fr]
-    earth = BMOPFTools._earth_labels(net)
+    roles = BMOPFTools._terminal_roles(net)
     cr_to = vars[:cr_to]; ci_to = vars[:ci_to]
     register(family, index, cref) = _register_semantic_constraint!(
         constraint_context, family, index, cref)
@@ -350,11 +350,11 @@ function _add_line_constraints!(model, net, vars, kcl_r, kcl_i;
                 # row's shunt term is unbounded and we must leave c_fr[k] free).
                 bus_fr = get(buses, b_fr, Dict{String,Any}())
                 vmax_fr = Union{Float64,Nothing}[
-                    _terminal_vmax_to_ground(bus_fr, tmfr[j], grounded, b_fr; earth=earth)
+                    _terminal_vmax_to_ground(bus_fr, tmfr[j], grounded, b_fr; roles=roles)
                     for j in 1:n_map]
                 bus_to = get(buses, b_to, Dict{String,Any}())
                 vmax_to = Union{Float64,Nothing}[
-                    _terminal_vmax_to_ground(bus_to, tmto[j], grounded, b_to; earth=earth)
+                    _terminal_vmax_to_ground(bus_to, tmto[j], grounded, b_to; roles=roles)
                     for j in 1:n_map]
                 for k in 1:min(n_map, length(i_max))
                     ilim = Float64(i_max[k])

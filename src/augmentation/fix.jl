@@ -613,7 +613,7 @@ end
 
 # Pass 5: remove only bounds satisfied by explicit fixed source voltages.
 function _fix_source_bus_bounds!(net′, entries)
-    earth = _earth_labels(net′)
+    roles = _roles_or_none(net′)
     for (bid, bus) in get(net′, "bus", Dict())
         sources = [vs for vs in values(get(net′, "voltage_source", Dict()))
                    if get(vs, "bus", nothing) == bid]
@@ -638,8 +638,7 @@ function _fix_source_bus_bounds!(net′, entries)
         end
         conflict && continue
         nt = _neutral_terminal(bus)
-        phases = [string(t) for t in get(bus, "terminal_names", String[])
-                  if t != nt && !(string(t) in earth)]
+        phases = _bus_phase_terminals(roles, bus, nt)
         isempty(phases) && continue
         all(t -> haskey(fixed, t), phases) || continue
         values_by_family = Dict("v" => abs.([fixed[t] for t in phases]))

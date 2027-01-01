@@ -153,7 +153,7 @@ end
 
 function _index_field!(findings, kind, id, c, ctx, field, lengths;
                        scalar=false, code="W.INT.DIM_MISMATCH", section=:integrity,
-                       severity=WARNING, domain=ctx.domain, required=false)
+                       severity=WARNING, domain=ctx.domain, required=false, problem=nothing)
     v=get(c,field,nothing)
     # An explicit null is not an absent s_max (`_s_max_shape_issue`); a null entry
     # is an unlimited one, also in a case that did not pass through `parse_bmopf`.
@@ -165,12 +165,13 @@ function _index_field!(findings, kind, id, c, ctx, field, lengths;
     valid && return 0
     d=merge(_index_evidence(ctx),Dict{String,Any}("field"=>field,"indexing_domain"=>domain,
         "expected_lengths"=>allowed,"scalar_allowed"=>scalar,"observed_shape"=>_index_shape(v)))
+    problem===nothing || (d["reason"]="limit_on_grounded_return")
     observed = v isa AbstractVector ? "$(length(v)) entries" :
         v === nothing ? "no value" : v isa Number ? "a scalar" : "a value that is not a vector"
     push!(findings,Finding(severity,code,section,Symbol(kind),id,
         "$kind '$id': $field has $observed" *
         (v isa AbstractVector && length(v) in allowed ? ", not all numeric" : "") *
-        "; the $domain indexing contract allows $(join(allowed, " or ")).",d))
+        "; the $domain indexing contract allows $(join(allowed, " or "))." * (problem===nothing ? "" : " "*problem),d))
     1
 end
 
@@ -314,7 +315,7 @@ function _check_device_dimension!(findings, net, kind, id, c, roles)
         for field in ("v_min","v_max","vpn_min","vpn_max","vpp_min","vpp_max")
             pair=startswith(field,"vpp_")
             count_issues+=_index_field!(findings,kind,id,c,ctx,field,[pair ? n*(n-1)÷2 : n];
-                domain=pair ? "unordered_phase_pair" : "phase")
+                domain=pair ? "unordered_phase_pair" : "phase",problem=_return_entry_problem(roles,c,field))
         end
         if !ctx.neutral && any(f -> haskey(c,f),("vpn_min","vpn_max"))
             push!(findings,Finding(WARNING,"W.INT.DEVICE_INDEXING_UNASSESSED",:integrity,:bus,id,
@@ -380,8 +381,8 @@ end
     _bound_vector_terminals(bus, roles) -> Vector{String}
 
 The terminals of `bus` that have an entry in `v_min`/`v_max`, in entry order, as
-the OPF builder (`_add_voltage_bounds!`) reads those vectors: every terminal but
-the first one with a neutral-role label and those with an earth-role label. This
+the OPF builder (`_add_voltage_bounds!`) reads those vectors:
+[`_bus_phase_terminals`](@ref) with the neutral found by its role label. This
 is not `_sequence_phase_terminals`: the builder goes by labels only, so without
 `terminal_conventions` a neutral named only by the bus's `neutral_terminal`
 field still has an entry. A vector of any other length is refused by the OPF.
@@ -389,8 +390,7 @@ field still has an entry. A vector of any other length is refused by the OPF.
 function _bound_vector_terminals(bus, roles)
     names = get(bus, "terminal_names", nothing)
     _index_strings(names) || return String[]
-    neutral = _neutral_terminal(names, roles.neutral)
-    return String[t for t in names if t != neutral && !(t in roles.earth)]
+    return _bus_phase_terminals(roles, bus, _neutral_terminal(bus, roles.neutral))
 end
 
 """

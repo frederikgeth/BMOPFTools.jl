@@ -268,8 +268,9 @@ function _nk_slice_conductor_vectors!(c, oldn::Int, p::Int, keep, label, audit;
     end
 end
 
-function _nk_adapt_bus_bounds!(b, id, oldnames, nt, audit)
+function _nk_adapt_bus_bounds!(b, id, oldnames, nt, audit, roles)
     p = nt === nothing ? nothing : findfirst(==(String(nt)), oldnames)
+    phase_n = length(_bus_phase_terminals(roles, b, nt))
     p === nothing || begin
         # v_min/v_max are phase-to-ground arrays and therefore already exclude
         # the neutral.  Merge vpn bounds into them now that Vn=0 is implicit.
@@ -279,7 +280,6 @@ function _nk_adapt_bus_bounds!(b, id, oldnames, nt, audit)
             nv === nothing && continue
             gv = get(b, gkey, nothing)
             if nv isa AbstractVector
-                phase_n = length(oldnames) - 1
                 length(nv) == phase_n || throw(ArgumentError("bus '$id' $nkey has $(length(nv)) entries; expected $phase_n phase entries"))
                 if gv isa AbstractVector
                     length(gv) == length(oldnames) && (gv = [gv[i] for i in eachindex(oldnames) if i != p])
@@ -293,7 +293,6 @@ function _nk_adapt_bus_bounds!(b, id, oldnames, nt, audit)
                 end
             elseif gv !== nothing
                 if gv isa AbstractVector
-                    phase_n = length(oldnames) - 1
                     length(gv) == length(oldnames) &&
                         (gv = [gv[i] for i in eachindex(oldnames) if i != p])
                     length(gv) == phase_n || throw(ArgumentError(
@@ -590,6 +589,7 @@ function kron_reduce_neutrals(input; as_json::Bool=false, neutral_terminals=noth
     net = _nk_input(input)
     _reject_null_limit_arrays(net)
     _null_to_no_limit!(net)
+    net = _without_return_entries(net)
     neutrals = _nk_neutral_map(net, neutral_terminals)
     if isempty(neutrals)
         if as_json
@@ -613,11 +613,12 @@ function kron_reduce_neutrals(input; as_json::Bool=false, neutral_terminals=noth
     audit = Any[]
     # Bus structures and bounds first, so every subsequent map uses the same
     # role table. Keep neutral_terminal only long enough to adapt the bus.
+    roles = _roles_or_none(net)
     for (id,b) in get(net,"bus",Dict())
         b isa AbstractDict || continue
         _nk_preflight_ts!(b, "bus '$id'")
         names = string.(get(b,"terminal_names",String[])); nt = get(neutrals,String(id),nothing)
-        _nk_adapt_bus_bounds!(b,id,names,nt,audit)
+        _nk_adapt_bus_bounds!(b,id,names,nt,audit,roles)
         if nt !== nothing
             p=findfirst(==(nt),names); keep=[i for i in eachindex(names) if i != p]
             isempty(keep) && throw(ArgumentError("bus '$id' would have no terminals after removing neutral '$nt'"))

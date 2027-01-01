@@ -319,7 +319,7 @@ function _placement_phasing(net, bus, agg, recipe, split_phase)
     phase = recipe.phase_by_bus[bus]
     b = net["bus"][bus]
     nt = _neutral_terminal(b)
-    nt !== nothing && phase != nt && phase in get(b, "terminal_names", []) ||
+    nt !== nothing && phase in _bus_phase_terminals(_roles_or_none(net), b, nt) ||
         throw(ArgumentError("phase override at '$bus' requires a declared phase and explicit neutral"))
     if generator
         recipe.configuration in (nothing, "SINGLE_PHASE") ||

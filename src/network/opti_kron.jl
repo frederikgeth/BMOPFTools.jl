@@ -180,7 +180,7 @@ function _ok_phase_terminals(net, bus::AbstractDict)
     plabels = get(conv, "phase", nothing)
     nlabels = get(conv, "neutral", nothing)
     neutral = nlabels === nothing ? _neutral_terminal(bus) :
-              _neutral_terminal(names, string.(nlabels))
+              _neutral_terminal(bus, string.(nlabels))
     ph = String[]
     for t in names
         t in grounded && continue

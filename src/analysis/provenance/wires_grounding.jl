@@ -586,7 +586,8 @@ function _bus_neutral_map(buses, labels=nothing)::Dict{String,Union{String,Nothi
     for (id, b) in buses
         nt = b isa AbstractDict ? get(b, "neutral_terminal", nothing) : nothing
         out[id] = nt isa String ? nt :
-            b isa AbstractDict ? _case_neutral_terminal(labels, get(b, "terminal_names", String[])) : nothing
+            b isa AbstractDict ? _bus_neutral_label(t -> labels === nothing ? _is_convention_neutral(t) : t in labels,
+                                                    b, get(b, "terminal_names", String[])) : nothing
     end
     out
 end

@@ -90,7 +90,7 @@ end
     end
     net["generator"] = _WV_D("g" => _WV_D("bus" => "lv2", "terminal_map" => ["a", "n"], "configuration" => "SINGLE_PHASE",
         "p_min" => [0.0], "p_max" => [80e3], "q_min" => [-1e3], "q_max" => [1e3], "cost" => [0.05]))
-    net["bus"]["lv2"]["v_max"] = [229.0, 1e4]
+    net["bus"]["lv2"]["v_max"] = [229.0]
     for (relaxation, rtol) in ((1e-8, RTOL_BASE_INVARIANCE_AT_LIMIT), (0.0, RTOL_BASE_INVARIANCE))
         optimizer = JuMP.optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0, "tol" => 1e-10,
             "bound_relax_factor" => relaxation)

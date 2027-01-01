@@ -317,10 +317,13 @@ function _read_buses(ctx, ids, records, roles::TerminalRoles)
     role = NodeRole[]
     ptr, bus, terminal, grounded = _read_nodes!(ctx, :bus, :node, ids, records) do record, id, names
         # The names as read: those of a faulty record may not be a list.
-        neutral = _neutral_terminal(haskey(record, "neutral_terminal") ? record : names)
+        returned = _GROUNDED_REFERENCE_LABEL in names && _is_grounded_reference(record, _GROUNDED_REFERENCE_LABEL)
+        neutral = haskey(record, "neutral_terminal") ? _neutral_terminal(record) :
+            returned ? _bus_neutral_label(_is_convention_neutral, record, names) : _neutral_terminal(names)
         neutral === nothing || neutral in names || ctx.tolerant || _is_unread(ctx, :bus, "neutral_terminal") ||
             _refuse(:bus, id, "`neutral_terminal` names $(repr(neutral)), which the bus does not have")
-        append!(role, (t == neutral ? NEUTRAL : t in roles.earth ? EARTH : PHASE for t in names))
+        append!(role, (t == neutral ? NEUTRAL : t in roles.earth ? EARTH :
+            returned && t == _GROUNDED_REFERENCE_LABEL && !(t in roles.phase) ? EARTH : PHASE for t in names))
     end
     table = _read_table(BusTable, :bus, ids, records, ctx; node_ptr=ptr,
                         consumed=(_NODE_FIELDS..., "neutral_terminal"))

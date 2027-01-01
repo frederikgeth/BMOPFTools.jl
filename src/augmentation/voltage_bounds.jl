@@ -344,7 +344,7 @@ function _apply_voltage_bounds!(net′::Dict{String,Any},
                                  bus_voltage_map::Dict{String,Float64},
                                  cn::_ConductorNominals=_ConductorNominals(net′, bus_voltage_map);
                                  declined::Dict{String,Any}=Dict{String,Any}())
-    earth = _earth_labels(net′)
+    roles = _roles_or_none(net′)
     buses = get(net′, "bus", Dict())
 
     source_buses = Set{String}()
@@ -379,8 +379,7 @@ function _apply_voltage_bounds!(net′::Dict{String,Any},
         is_source = bid in source_buses
 
         nt       = _neutral_terminal(bus)
-        phases   = [string(t) for t in get(bus, "terminal_names", String[])
-                    if string(t) != nt && !(string(t) in earth)]
+        phases   = _bus_phase_terminals(roles, bus, nt)
         n_phase  = length(phases)
         has_neutral = nt !== nothing && any(t -> string(t) == nt, get(bus, "terminal_names", String[]))
         is_four_wire = has_neutral && n_phase >= 1
@@ -553,8 +552,8 @@ justified: nothing is written, and the bus is added to `declined`.
 All other buses (single-phase, high-leg or corner-grounded services, or ambiguous
 phase counts) are skipped — the
 nominal offset is never guessed. Existing `va_nom`/`va_diff_*` are never
-overwritten. `va_nom` is indexed in the full phase order (`terminal_names` minus
-neutral), matching the OPF and `vpn`/`vpp`.
+overwritten. `va_nom` is indexed in the full phase order
+([`_bus_phase_terminals`](@ref)), matching the OPF and `vpn`/`vpp`.
 """
 function _apply_angle_diff_bounds!(net′::Dict{String,Any},
                                     entries::Vector{TransformEntry},
@@ -562,7 +561,7 @@ function _apply_angle_diff_bounds!(net′::Dict{String,Any},
                                     cn::Union{Nothing,_ConductorNominals}=nothing;
                                     declined::Dict{String,Any}=Dict{String,Any}())
     buses = get(net′, "bus", Dict())
-    earth = _earth_labels(net′)
+    roles = _roles_or_none(net′)
 
     source_buses = Set{String}()
     for (_, vs) in get(net′, "voltage_source", Dict())
@@ -581,17 +580,16 @@ function _apply_angle_diff_bounds!(net′::Dict{String,Any},
         bid in source_buses && continue                 # source phasors are pinned
 
         nt      = _neutral_terminal(bus)
-        terms   = get(bus, "terminal_names", String[])
-        n_phase = count(t -> string(t) != nt && !(string(t) in earth), terms)
+        phases  = _bus_phase_terminals(roles, bus, nt)
+        n_phase = length(phases)
 
         kind = "three-phase (±120°)"
         if bid in split_phase_buses && n_phase == 2
             va_nom, kind = [0.0, π], "split-phase (180°)"
-        elseif n_phase == 3 && _balanced_to_return(cn, bid, bus, terms, nt, earth)
+        elseif n_phase == 3 && _balanced_to_return(cn, bid, bus, phases)
             sequence = 1
             if cn !== nothing
                 haskey(cn.cv.levels, bid) || continue   # no source reaches the bus
-                phases = [string(t) for t in terms if string(t) != nt && !(string(t) in earth)]
                 all(f -> haskey(bus, f), ("va_nom", "va_diff_min", "va_diff_max")) && continue
                 sequence, stated = _listed_sequence(cn, bus, bid, phases), _declared_sequence(bus)
                 reason = stated !== nothing && stated != sequence ? "va_nom_reversed" :
@@ -632,10 +630,9 @@ end
 # or corner-grounded service their angles to it are not 120° apart, although the
 # voltages between them are balanced. True where no nominals are at hand, and for a
 # service that floats, whose star point is free.
-function _balanced_to_return(cn, bid, bus, terms, nt, earth)
+function _balanced_to_return(cn, bid, bus, phases)
     cn === nothing && return true
     haskey(cn.cv.levels, bid) || return true
-    phases = [string(t) for t in terms if string(t) != nt && !(string(t) in earth)]
     pairs, unknown_pairs = _bus_pair_nominals(cn, bid, phases, 1.0)
     volts, unknown = _bus_conductor_nominals(cn, bid, phases, 1.0)
     isempty(unknown_pairs) && _balanced_pairs(pairs) &&
@@ -644,8 +641,8 @@ end
 
 # Nominal phase-pair voltage factors for a bus: the pair voltage is the factor
 # times the per-conductor (phase-to-neutral) nominal voltage. Pairs are ordered
-# (1,2), (1,3), …, (n-1,n) over the bus's phase terminals (terminal_names minus
-# neutral and earth), as `vpp_*` and `va_nom` are. The arrangement comes from a
+# (1,2), (1,3), …, (n-1,n) over the bus's phase terminals
+# (`_bus_phase_terminals`), as `vpp_*` and `va_nom` are. The arrangement comes from a
 # declared `va_nom`; otherwise a recognized split-phase bus (two legs, 180°) or
 # a three-phase bus (balanced, 120°). `nothing` when it is not known: two
 # undeclared terminals could be 120° or 180° apart. Used by

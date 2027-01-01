@@ -359,10 +359,8 @@ function BMOPFTools.opf_sequence_voltage(ctx::OpfContext, bus::AbstractString;
     bus_dict = get(get(ctx.net, "bus", Dict{String,Any}()), bus, nothing)
     bus_dict isa AbstractDict || throw(ArgumentError(
         "bus '$bus' is not in the network"))
-    terminals = get(ctx.bus_terminals, bus, String[])
     neutral   = BMOPFTools._neutral_terminal(bus_dict)
-    earth     = BMOPFTools._earth_labels(ctx.net)
-    phase_all = [t for t in terminals if t != neutral && !(t in earth)]
+    phase_all = BMOPFTools._bus_phase_terminals(BMOPFTools._terminal_roles(ctx.net), bus_dict, neutral)
     terms = _sequence_voltage_terms(ctx.model, ctx.vars[:vr], ctx.vars[:vi],
                                     bus, _phase_order(ctx, bus, phase_all),
                                     neutral, ctx.grounded)
@@ -1130,13 +1128,11 @@ from the injection ledger MUST be reordered through here. Feeding a permuted
 set to the transform swaps positive and negative sequence without any error.
 """
 function _phases_in_bus_order(ctx::OpfContext, bus::AbstractString, entries, what)
-    nlabels = BMOPFTools._neutral_labels(ctx.net)
     bus_dict = get(get(ctx.net, "bus", Dict{String,Any}()), String(bus), nothing)
     bus_dict isa AbstractDict || throw(ArgumentError("bus '$bus' is not in the network"))
-    neutral = BMOPFTools._neutral_terminal(bus_dict)
-    earth = BMOPFTools._earth_labels(ctx.net)
-    order = [t for t in get(ctx.bus_terminals, String(bus), String[])
-             if t != neutral && !(t in nlabels) && !(t in earth)]
+    roles = BMOPFTools._terminal_roles(ctx.net)
+    order = [t for t in BMOPFTools._bus_phase_terminals(roles, bus_dict, BMOPFTools._neutral_terminal(bus_dict))
+             if !(t in roles.neutral)]
     order = _phase_order(ctx, bus, order)
     by_terminal = Dict(String(t) => (re, ie) for (t, re, ie) in entries)
     picked = Tuple{Any,Any}[]

@@ -222,10 +222,9 @@ end
 
 function _drop_derived_neutral!(bus::Dict, roles)
     haskey(bus, "neutral_terminal") || return bus
-    names = get(bus, "terminal_names", nothing)
-    names isa AbstractVector || (names = Any[])
-    derived = roles === nothing || roles.inferred ? _neutral_terminal(names) :
-        _neutral_terminal(names, roles.neutral)
+    own = filter(((key, _),) -> key != "neutral_terminal", bus)
+    own["terminal_names"] = (names = get(bus, "terminal_names", nothing); names isa AbstractVector ? names : Any[])
+    derived = roles === nothing || roles.inferred ? _neutral_terminal(own) : _neutral_terminal(own, roles.neutral)
     bus["neutral_terminal"] == derived && delete!(bus, "neutral_terminal")
     return bus
 end
