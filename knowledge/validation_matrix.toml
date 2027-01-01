@@ -2203,8 +2203,23 @@ execution = "ci"
 reference = "PowerModelsDistribution 0.16.0, IVRENPowerModel, from the same fixture through to_pmd."
 reproduced = "December 2026, test/scripts/pmd_reproduction/ivren_cases.jl"
 
+[[row.evidence]]
+kind = "opendss"
+note = "OpenDSS has no optimization limits, so this checks a limited quantity and not the constraint, and for the sequence quantities only. Sequence voltages and currents of an unbalanced feeder behind a delta-wye unit, whatever the order in which the buses list their phases, for both rotations of the source. OpenDSS takes its nodes 1, 2, 3, which are the source phases in order on this deck."
+
+[[row.evidence.check]]
+test = "test/listed_sequence_opendss_tests.jl"
+testsets = ["sequence limits and terms match OpenDSS for every listing order"]
+observable = "zero-, positive- and negative-sequence voltage magnitude at the load bus and current magnitude in the line that feeds it, for three listing orders and both source rotations; whether a vuf_max of twice and of half the OpenDSS ratio can be met"
+unit = "V, A"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger (ORACLE_PF_ATOL_V, ORACLE_PF_RTOL); 0.01 A absolute or 2e-4 relative"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: Bus.SeqVoltages() and CktElement.SeqCurrents() after a snapshot solution at tolerance 1e-10"
+shared = "The network is imported from the deck with from_dss, so a conversion error that both engines read the same way would not show. Behind a line that exchanges two phases the two tools differ by definition; that case has closed-form checks only (test/sequence_order_tests.jl)."
+
 [row.not_applicable]
-opendss = "OpenDSS is a power-flow engine with no optimization limits, so it cannot exercise a limit constraint."
 empirical = "A limit is a statement about the optimization problem, not a measured quantity."
 
 # ---------------------------------------------------------------------------

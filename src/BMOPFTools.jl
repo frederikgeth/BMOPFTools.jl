@@ -445,12 +445,14 @@ end
 """
     _sequence_phase_terminals(roles, bus) -> Vector{String}
 
-The terminals of `bus` that are PHASE conductors, in declaration order: every
+The terminals of `bus` that are PHASE conductors, in the order the bus lists them: every
 terminal except the bus neutral ([`_declared_bus_neutral`](@ref)) and any
 terminal with a declared protective-earth role. Sequence and unbalance limits
 are defined over exactly these when there are three of them. Preflight, the
 OPF builder and the solution verifier all take the phase set from here, so a
-limit cannot be applied by one and skipped by another.
+limit cannot be applied by one and skipped by another. This is the set of phases;
+the order in which the positive and negative sequence take them comes from
+`_SequenceOrder`.
 """
 function _sequence_phase_terminals(roles::TerminalRoles, bus)
     bus isa Dict{String,Any} || return String[]
@@ -1444,6 +1446,7 @@ include("network/opti_kron.jl")
 include("network/kron_reduce.jl")
 include("network/neutral_kron.jl")
 include("network/winding_voltage.jl")
+include("network/sequence_order.jl")
 include("validation/connection_voltage.jl")
 include("network/source_nominal.jl")
 include("network/per_unit_bases.jl")
@@ -4522,7 +4525,8 @@ on a three-wire element rather than returning a zero that would silently make
 the penalty vanish.
 
 `opf_sequence_current` uses the same Fortescue convention as
-[`opf_sequence_voltage`](@ref) and requires exactly three phase terminals.
+[`opf_sequence_voltage`](@ref), with the phases in the same order, and requires
+exactly three phase terminals.
 
 Implemented in the `BMOPFOpfExt` extension.
 """
@@ -4721,6 +4725,12 @@ phase-to-ground otherwise; using phase-to-ground on a floating-neutral bus would
 fold the neutral displacement into the zero-sequence component. Requires a
 three-phase bus and throws otherwise, rather than reporting the unbalance of an
 imagined one.
+
+The phases are taken in the order that the voltage source states in its
+`terminal_map`, followed through the network to the bus, and not in the order in
+which the bus lists its terminals. Where the network does not show that order
+(`W.DOM.SEQUENCE_ORDER_UNTRACED`), the listed order is used. See
+[Phase order of the sequence components](@ref phase-sequence-order).
 
 The Fortescue transform is linear in the rectangular voltage variables, so both
 returned expressions are affine. `re^2 + im^2` is therefore an exact smooth

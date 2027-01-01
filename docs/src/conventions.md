@@ -228,6 +228,36 @@ neutral conductor has its own separate, optional, **maximum-only** bound
 `vn_max` (scalar, neutral-to-ground), valid only when the bus has a neutral.
 Absent bounds mean *unconstrained* (spec §4.1.5).
 
+### [Phase order of the sequence components](@id phase-sequence-order)
+
+Positive and negative sequence are defined for three phases in a given order, and
+exchanging two of them swaps the two sequences. The voltage source states that order: the
+three phases of its `terminal_map`, as listed there, are phases 1, 2 and 3. BMOPFTools
+follows them along lines, closed switches and transformer windings to each bus. The order
+of `terminal_names` on a bus has no electrical meaning here, and neither has the name of
+a terminal.
+
+- A bus that lists its phases as `a`, `c`, `b` has the same sequence voltages as one that
+  lists them as `a`, `b`, `c`.
+- Behind a line or transformer whose terminal maps exchange two phases, the terminals
+  that carry phases 1, 2 and 3 count, whatever they are called. OpenDSS instead takes
+  nodes 1, 2, 3 of each bus, so its sequence voltages are swapped there.
+- The angles of the source do not define the order. Where `v_angle` runs against the
+  terminal map, the supply has a negative-sequence voltage
+  ([`W.PROV.SOURCE_NEGATIVE_SEQUENCE`](findings.md)), and `vuf_max`, `vneg_max` and
+  `vpos_min` compare with that. A reversed supply therefore does not pass an unbalance
+  limit.
+- Where no source with three phases feeds the bus, or two sources state opposite orders,
+  the listed order is used and [`W.DOM.SEQUENCE_ORDER_UNTRACED`](findings.md) says so.
+  Three single-phase sources state no order between them.
+
+The limits `vpos_*`, `vneg_max` and `vuf_max`, the functions [`opf_sequence_voltage`](@ref)
+and [`opf_sequence_current`](@ref) with the terms and reports built on them, and the check
+of a solution all use this order. Zero-sequence quantities, `lvur_max` and `pvur_max` do
+not depend on it.
+
+### Angle differences and grounding
+
 A bus may also bound the **angle difference between its phases** with the
 scalars `va_diff_min`/`va_diff_max` (rad). They apply to every phase pair and
 are centered on the nominal offset taken from the optional per-phase vector

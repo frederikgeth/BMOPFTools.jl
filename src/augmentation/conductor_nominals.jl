@@ -44,10 +44,10 @@
 #                       return, or its labels disagree and nothing else decides
 #   return_conductor    the conductor is a second neutral or earth (`vuf_max` only)
 #   unequal_pairs       the voltages between the three phases differ (`vuf_max` only)
-#   negative_sequence   the supply shows that the terminals are listed in negative
-#                       sequence (`vuf_max` only)
-#   sequence_unknown    nothing shows in which sequence they are listed (`vuf_max`
-#                       and the angle window)
+#   negative_sequence   the voltages of the supply are of negative sequence in the
+#                       phase order that the source states (`vuf_max` only)
+#   sequence_unknown    nothing shows the sequence of the voltages (`vuf_max` and the
+#                       angle window)
 #   va_nom_reversed     `va_nom` has the other sequence than the supply (the angle
 #                       window only)
 #   isolated_neutral    the neutral of the bus is a star point of loads or capacitors,
@@ -88,11 +88,14 @@ struct _ConductorNominals{C,L}
     lag::Dict{Tuple{_Conductor,_Conductor},Union{Nothing,Int}}      # `_supply_lag`
 end
 
-function _ConductorNominals(net::Dict{String,Any}, levels::AbstractDict)
+# Without `levels` only the relations between conductors are found, not the voltages.
+function _ConductorNominals(net::Dict{String,Any}, levels::Union{Nothing,AbstractDict})
+    leveled = levels !== nothing
+    leveled || (levels = Dict{String,Float64}())
     labeled = net
     net, label, undecided, overrides = _with_circuit_roles(net)
     # Where the labels hide a role, the levels taken from them can be off by √3.
-    net === labeled || (levels = _assign_nominal_voltages(net))
+    net === labeled || !leveled || (levels = _assign_nominal_voltages(net))
     cv = _ConnectionVoltages(net, Dict{String,Float64}(levels))
     ctx = cv.context
     conductor, service, is_return = ctx.conductor, ctx.service, ctx.is_return
@@ -158,7 +161,7 @@ function _ConductorNominals(net::Dict{String,Any}, levels::AbstractDict)
     fed_without!(nominals.unproven, keys(undecided))
     fed_without!(nominals.misnamed, Set{_Conductor}(conductor(o.bus, label(o.bus, o.terminal)) for o in overrides if o.role === :phase))
     union!(nominals.supplied, keys(depth))
-    _level_unsettled!(nominals, net, units, phases_of, depth, earthed)
+    leveled && _level_unsettled!(nominals, net, units, phases_of, depth, earthed)
     nominals
 end
 

@@ -364,6 +364,7 @@ function _apply_voltage_bounds!(net′::Dict{String,Any},
         "conductor_voltage_unknown", "no supply is shown for"; outcome="no nominal limit")
     wanted(bus, family) = !haskey(bus, "$(family)_min") || !haskey(bus, "$(family)_max")
 
+    order = nothing         # `_SequenceOrder`, built when first needed
     for o in cn.overrides
         push!(entries, TransformEntry(:bus, o.bus, "terminal_names", nothing, nothing, "terminal_role_from_circuit", :heuristic,
             "terminal $(o.terminal) is taken as a $(o.role) for the voltage bounds, not as the $(o.labeled) its label states: $(o.why)"))
@@ -450,13 +451,18 @@ function _apply_voltage_bounds!(net′::Dict{String,Any},
         unfed_pairs = _unfed_pairs(unfed, phases)
 
         # A true instantaneous ratio constraint, not a fixed nominal-voltage cap. Only
-        # on phases whose voltages between them form a balanced set, listed in positive
-        # sequence: the ratio takes the terminals in that order, and a balanced service
-        # listed the other way round is all negative sequence.
+        # on phases whose voltages between them form a balanced set of positive sequence
+        # in the order the limit takes the phases (`_SequenceOrder`): a service that
+        # rotates against that order is all negative sequence.
         # Legacy recipe field names are retained for keyword compatibility.
         if r.apply_vneg_bounds && n_phase == 3 && !haskey(bus, "vuf_max")
             balanced = isempty(unknown_pairs) && _balanced_pairs(pairs)
-            sequence = balanced ? _listed_sequence(cn, bus, bid, phases) : nothing
+            sequence = nothing
+            if balanced
+                order === nothing && (order = _SequenceOrder(net′))
+                sequence = _listed_sequence(cn, bus, bid, phases)
+                sequence === nothing || (sequence *= something(_stated_sequence(order, bid, phases), 1))
+            end
             if sequence == 1
                 bus["vuf_max"] = r.vneg_max_pu
                 push!(entries, TransformEntry(:bus, bid, "vuf_max", nothing, r.vneg_max_pu,
@@ -465,7 +471,7 @@ function _apply_voltage_bounds!(net′::Dict{String,Any},
             elseif balanced
                 reason = sequence === nothing ? "sequence_unknown" : "negative_sequence"
                 decline!(bid, "vuf", Dict{String,String}(join(phases, "-") => reason), "phase_sequence_not_positive",
-                    "the terminals are not shown to be listed in positive sequence"; field="vuf_max")
+                    "the voltages are not shown to be of positive sequence"; field="vuf_max")
             else
                 decline!(bid, "vuf", _unbalance_reasons(names, pairs, unknown_pairs, unfed_pairs),
                     "pair_voltage_reference_unknown", "the phases are not shown to be three equal voltages apart";

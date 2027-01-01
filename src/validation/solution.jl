@@ -957,6 +957,7 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
     # a naming guess.
     device_labels = _neutral_labels(net)
     sequence_roles = _terminal_roles(net)
+    sequence_order = nothing        # traced once, when a bus has a limit that needs it
 
     # ── Termination ──────────────────────────────────────────────────────────
     (; status, has_candidate) = claim
@@ -1182,6 +1183,13 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
                 "Sequence and unbalance-rate limits require a complete three-phase bus.",
                 Dict{String,Any}("dimension"=>"sequence_limits", "phase_count"=>length(phase_ts))))
             continue
+        end
+
+        # The order of the phases comes from the supply, as in the builder. The
+        # unbalance rates and the zero sequence do not depend on it.
+        if any(!isnothing, (vpos_min, vpos_max, vneg_max, vuf_max))
+            sequence_order === nothing && (sequence_order = _SequenceOrder(net))
+            phase_ts, _ = sequence_order(bid, phase_ts)
         end
 
         vr_n = nt !== nothing ? get(get(t_res, nt, Dict()), "vr", 0.0) : 0.0

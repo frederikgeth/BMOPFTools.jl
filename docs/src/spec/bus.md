@@ -92,6 +92,7 @@ window adds the half-plane guard $c\ge 0$ to exclude the antipodal solution.
 | `perfectly_grounded_terminals` lists a terminal not in `terminal_names` | Refused by validation | `E.INT.UNKNOWN_TERMINAL` | `terminal_usage_tests.jl` |
 | Terminal that nothing connects to | Still has voltage variables; its KCL row is empty. Its limits are enforced like any other, and any voltage within them is a solution | `W.INT.UNUSED_BUS_TERMINAL` | `runtests.jl`, `voltage_bound_feasibility_tests.jl` |
 | Sequence or `vuf_max` limit on a bus without three phases | Not stamped | `W.DOM.BUS_LIMIT_NOT_APPLICABLE` | `opf_review_regression_tests.jl` |
+| `vpos_*`, `vneg_max` or `vuf_max` where the network does not show the phase order | Stamped with the phases in listed order | `W.DOM.SEQUENCE_ORDER_UNTRACED` | `sequence_order_tests.jl` |
 | Phase-to-neutral limit on a bus without a neutral | Not stamped | `W.DOM.BUS_LIMIT_NOT_APPLICABLE` | `opf_review_regression_tests.jl` |
 | Only one of `va_diff_min`, `va_diff_max`, or a bound outside $(-\pi/2, \pi/2)$ | The OPF build refuses the bus | `W.PROV.INAPPLICABLE_VOLTAGE_BOUNDS` for a bound outside the range | `opf_engine_review_tests.jl` |
 | `va_diff_min` equal to `va_diff_max` | One equality row and the half-plane guard $c \ge 0$ | – | `opf_engine_review_tests.jl` |
@@ -174,7 +175,8 @@ The sequence voltages are $\textcolor{brown}{\mathbf{F}}$ applied to the
 three phase-to-neutral voltages $\textcolor{blue}{U^{\text{pn}}_{i,p}}$ on a bus
 with a floating neutral, and to the phase-to-ground voltages otherwise. The
 transform is linear in the rectangular voltages, so every sequence bound is a
-quadratic row. `vneg_max` caps $\lvert\textcolor{blue}{U^{2}_i}\rvert$ in volts,
+quadratic row. The phases enter in the [order of the supply](@ref phase-sequence-order), not in the
+order of `terminal_names`. `vneg_max` caps $\lvert\textcolor{blue}{U^{2}_i}\rvert$ in volts,
 which matches a standard's unbalance limit only while
 $\lvert\textcolor{blue}{U^{1}_i}\rvert$ sits at nominal; `vuf_max` is the ratio
 itself and needs no voltage base.

@@ -1,8 +1,13 @@
-# The angle window of `augment_case` on a bus listed in negative sequence, against OpenDSS
-# (issue #993). The voltages that OpenDSS solves for the deck do not depend on the order in
-# which a case lists the terminals of a bus, so they must lie inside the window for every
-# order, and the augmented case must solve. Included from runtests.jl when JuMP, Ipopt and
+# Buses that list their phases in negative sequence, against OpenDSS (issue #993). The
+# voltages that OpenDSS solves for the deck do not depend on the order in which a case lists
+# the terminals of a bus. So they must lie inside the angle window of `augment_case` for
+# every order, and the sequence voltages and currents of the OPF must be those that OpenDSS
+# reports for its nodes 1, 2, 3. Included from runtests.jl when JuMP, Ipopt and
 # OpenDSSDirect load.
+
+# The voltage tolerance as a line current: the largest load here draws 90 A at 230 V, and
+# ORACLE_PF_ATOL_V changes the current of a constant-power load by 0.004 A there.
+const _LS_ATOL_A = 0.01
 
 # An 11/0.4 kV delta-wye unit with an earthed neutral, a line, and unequal loads. `sequence`
 # is the sequence of the source, `pos` or `neg`.
@@ -53,6 +58,41 @@ end
                 v = res["bus"]["e"][t]
                 @test isapprox(complex(v["vr"], v["vi"]), node[t]; atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL)
             end
+        end
+    end
+end
+
+@testset "sequence limits and terms match OpenDSS for every listing order" begin
+    OSeq = OpenDSSDirect
+    for sequence in ("pos", "neg")
+        deck = _ls_deck(sequence)
+        _ods_volts(deck)
+        # Magnitudes of the zero, positive and negative sequence, by OpenDSS.
+        OSeq.Circuit.SetActiveBus("e")
+        volts = collect(Float64, OSeq.Bus.SeqVoltages())
+        OSeq.Circuit.SetActiveElement("Line.l")
+        amps = collect(Float64, OSeq.CktElement.SeqCurrents())[1:3]
+        base = from_dss(deck)
+        line = only(id for (id, l) in base["line"] if l["bus_to"] == "e")
+        # The source states a, b, c. With `sequence=neg` its voltage is of negative sequence.
+        @test (volts[2] > volts[3]) == (sequence == "pos")
+        for order in (["a", "b", "c"], ["c", "a", "b"], ["b", "a", "c"])
+            net = _ls_listed(_ls_listed(base, "e", order), "t", order)
+            ctx = build_opf_model(net; optimizer=Main.Ipopt.Optimizer)
+            JuMP.set_silent(opf_model(ctx))
+            optimize_opf!(ctx)
+            for (k, component) in enumerate((:zero, :positive, :negative))
+                @test isapprox(opf_report_sequence_voltage(ctx, "e"; component), volts[k];
+                    atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL)
+                @test isapprox(opf_report_current(ctx, "line", line; quantity=:sequence, component), amps[k];
+                    atol=_LS_ATOL_A, rtol=ORACLE_PF_RTOL)
+            end
+            # A limit at twice the factor of OpenDSS holds, one at half of it is violated.
+            limit = sequence == "pos" ? volts[3] / volts[2] : 0.02
+            status(u) = (n = deepcopy(net); n["bus"]["e"]["vuf_max"] = u;
+                string(redirect_stdout(() -> solve_opf(n; optimizer=Main.Ipopt.Optimizer), devnull)["termination_status"]))
+            @test (sequence, order, status(2limit) in SOLVED_STATUSES) == (sequence, order, sequence == "pos")
+            @test (sequence, order, status(limit / 2) in SOLVED_STATUSES) == (sequence, order, false)
         end
     end
 end

@@ -117,12 +117,15 @@ end
 # report the limit would be absent from the model while present in the data.
 const _SEQUENCE_LIMIT_FIELDS = ("vpos_min", "vpos_max", "vneg_max", "vzero_max", "vuf_max",
                                 "lvur_max", "pvur_max")
+# Those that depend on which phase is the second and which the third.
+const _PHASE_ORDER_LIMIT_FIELDS = ("vpos_min", "vpos_max", "vneg_max", "vuf_max")
 const _PHASE_NEUTRAL_LIMIT_FIELDS = ("vpn_min", "vpn_max")
 function _check_bus_limit_applicability(net, findings, n_checks)
     # A malformed `terminal_conventions` block is reported by the conventions
     # check; without usable roles this assessment is simply not made.
     roles = _terminal_roles_or_nothing(net)
     roles === nothing && return nothing
+    order = nothing
     for (id, b) in get(net, "bus", Dict())
         b isa Dict{String,Any} || continue
         sequence = [f for f in _SEQUENCE_LIMIT_FIELDS if get(b, f, nothing) !== nothing]
@@ -139,6 +142,18 @@ function _check_bus_limit_applicability(net, findings, n_checks)
                 "the bus has $(length(phases)). The OPF does not enforce it here.",
                 Dict{String,Any}("fields"=>sequence, "reason"=>"sequence_limit_needs_three_phases",
                                  "n_phases"=>length(phases))))
+        end
+        ordered = [f for f in sequence if f in _PHASE_ORDER_LIMIT_FIELDS]
+        if !isempty(ordered) && length(phases) == 3
+            order === nothing && (order = _SequenceOrder(net))
+            _, how = order(id, phases)
+            how === :untraced && push!(findings, Finding(WARNING, "W.DOM.SEQUENCE_ORDER_UNTRACED", :domain_rules,
+                :bus, id,
+                "Bus '$id': $(join(ordered, ", ")) depends on the order of the phases, and the " *
+                "supply does not show it. The limit takes them as the bus lists them " *
+                "($(join(phases, ", "))). In the opposite order the positive and negative " *
+                "sequence are swapped, so check that this is the order of the supply.",
+                Dict{String,Any}("fields"=>ordered, "phase_order"=>phases)))
         end
         if !isempty(to_neutral) && neutral === nothing
             push!(findings, Finding(WARNING, "W.DOM.BUS_LIMIT_NOT_APPLICABLE", :domain_rules,
