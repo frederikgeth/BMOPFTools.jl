@@ -63,9 +63,20 @@
 # Validation reports the same condition as E.INT.IDEAL_LOOP
 # (`BMOPFTools._ac_ideal_loops`), and `fix_case` removes the redundant
 # conductor where both ends are earthed, or where it only repeats a regulator bond.
-_ideal_voltage_basis(model) = get!(model.ext, :BMOPFIdealVoltageRows) do
+_ideal_voltage_basis(model) = _ideal_row_state!(model, :BMOPFIdealVoltageRows) do
     # Variable identity separates time/scenario contexts sharing one model.
     BMOPFTools._IdealRowBasis{Any}()
+end
+
+# The entry `key` of `model.ext`, created on first use. `JuMP.copy_model` leaves
+# `missing` in the place of an entry, and the copy then starts from an empty one. No row
+# that matters is lost: every row is on the voltage variables of the context that
+# records it, `_new_context` always creates those, and a context belongs to the model it
+# was built in. A context built into the copy therefore shares no variable with a row
+# recorded in the original, and no combination of the two can vanish.
+function _ideal_row_state!(create, model, key)
+    state = get(model.ext, key, missing)
+    return state === missing ? (model.ext[key] = create()) : state
 end
 
 _is_fixed_voltage(v) = v isa JuMP.VariableRef && JuMP.is_fixed(v)
@@ -136,7 +147,7 @@ _ideal_ratio_range(tap::JuMP.VariableRef) = JuMP.is_fixed(tap) ?
     (JuMP.fix_value(tap), JuMP.fix_value(tap)) : (JuMP.lower_bound(tap), JuMP.upper_bound(tap))
 
 # The ideal windings with a free tap recorded since the last check.
-_ideal_ratio_rows(model) = get!(model.ext, :BMOPFIdealRatioRows) do
+_ideal_ratio_rows(model) = _ideal_row_state!(model, :BMOPFIdealRatioRows) do
     @NamedTuple{owner::String, row::BMOPFTools._IdealRatioRow{Any}}[]
 end
 
@@ -145,6 +156,8 @@ end
 # validation takes). Runs after all devices are built, and empties the list, because
 # contexts can share a model.
 function _check_ideal_ratio_rows!(model)
+    # No entry: no context of this model has recorded an ideal winding with a free tap.
+    get(model.ext, :BMOPFIdealRatioRows, missing) === missing && return nothing
     windings = sort!(_ideal_ratio_rows(model); by=w -> w.owner)
     loops = BMOPFTools._ideal_ratio_row_loops(_ideal_voltage_basis(model),
         BMOPFTools._IdealRatioRow{Any}[w.row for w in windings])

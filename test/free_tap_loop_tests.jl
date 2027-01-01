@@ -311,3 +311,37 @@ end
     end
     @test _bond_builds(_bond_loop_case([("reg", "mid", 0.1)]))
 end
+
+# `JuMP.copy_model` replaces every entry of `model.ext` by `missing`. A context built
+# into the copy has its own voltage variables, so its ideal rows are judged as in a new
+# model, whatever rows the original had recorded.
+@testset "Free tap: a context in a copied model" begin
+    unit(; kw...) = ["R1" => _ideal_unit("a", "b"; kw...)]
+    free = _free(0.9, 1.1)
+    plain = _free_tap_case([]; bypass=[])   # no ideal element: a line in place of the unit
+    plain["line"]["tie"] = merge(_bond_branch("a", "b", ["1"]), _bond_z(1, 0.3, 0.1))
+    switch = _free_tap_case([])
+    winding = _free_tap_case(unit(tap_ratio=1.05); bypass=[])
+    free_open = _free_tap_case(unit(; free...); bypass=[])
+    originals = (plain, switch, winding, free_open)
+    function copied(original)
+        ctx = build_opf_model(original; optimizer=Ipopt.Optimizer)
+        # JuMP warns that it does not copy extension data.
+        return first(@test_logs (:warn,) match_mode=:any JuMP.copy_model(opf_model(ctx)))
+    end
+    for original in originals
+        for net in originals
+            model = copied(original)
+            @test opf_model(build_opf_model(net; model)) === model
+        end
+        # The fixed unit has ratio 1, so each of these repeats the row of the switch.
+        for net in (_free_tap_case(unit(; free...)), _free_tap_case(unit(tap_ratio=1.0)))
+            @test_throws "E.INT.IDEAL_LOOP" build_opf_model(net; model=copied(original))
+        end
+    end
+    # A second context in the same copy has variables of its own as well.
+    model = copied(switch)
+    for _ in 1:2
+        @test opf_model(build_opf_model(free_open; model)) === model
+    end
+end
