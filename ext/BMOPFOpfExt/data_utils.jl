@@ -36,32 +36,7 @@ neutral here is what previously left an earth-return circuit with no return path
 the source neutral could only return `-Σcr_src` (rigidly the phase-slack sum), so
 current that had to flow phase→earth→source-ground was forced to zero.
 """
-function _grounded_terminals(net::Dict{String,Any})
-    grounded = Set{Tuple{String,String}}()
-    for (bid, bus) in get(net, "bus", Dict())
-        for t in get(bus, "perfectly_grounded_terminals", String[])
-            push!(grounded, (bid, string(t)))
-        end
-    end
-    # Source-bus neutrals are pinned to 0 by the source; treat them as grounded
-    # so they receive a ground-injection current and KCL like any other ground.
-    #
-    # "The neutral" follows the case's declared terminal roles: a conductor that
-    # `terminal_conventions` declares a phase is never grounded here because of
-    # its name (`_declared_bus_neutral`).
-    buses = get(net, "bus", Dict())
-    roles = BMOPFTools._terminal_roles(net)
-    for (_, vs) in get(net, "voltage_source", Dict())
-        bus = get(vs, "bus", "")
-        nt  = BMOPFTools._declared_bus_neutral(roles, get(buses, bus, nothing))
-        nt === nothing || push!(grounded, (bus, string(nt)))
-    end
-    # A transformer neutral with an explicit zero grounding impedance
-    # (`r/x_neutral_* = 0`) is solidly grounded: V = 0 with a free earth current,
-    # the z → 0 limit of the grounding branch.
-    union!(grounded, BMOPFTools._transformer_solid_neutral_terminals(net))
-    grounded
-end
+_grounded_terminals(net::Dict{String,Any}) = BMOPFTools._grounded_terminals(net)
 
 """
     _line_z_matrix(line, linecodes) -> (R::Matrix, X::Matrix, n::Int)

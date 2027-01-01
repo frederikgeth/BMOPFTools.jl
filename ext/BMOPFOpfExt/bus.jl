@@ -78,7 +78,7 @@ function _add_voltage_bounds!(model, net, bus_terminals, grounded, vars;
         _check_per_phase_bound(v_max, length(phase_terms), bid, "v_max")
 
         for (k, t) in enumerate(phase_terms)
-            (bid, t) in grounded && continue   # vr=vi=0 already fixed
+            BMOPFTools._held_by_grounding(grounded, bid, t) && continue   # vr=vi=0 already fixed
             (bid, t) in fixed   && continue   # source-fixed, skip
             lb = _voltage_limit(bus, "v_min", k); ub = _voltage_limit(bus, "v_max", k)
             lb === nothing && ub === nothing && continue
@@ -99,12 +99,14 @@ Enforce operational bus-level voltage limits (shared by OPF and feasibility OPF)
 
 - Neutral voltage upper bound (`vn_max`, V): |v_n|² ≤ vn_max² when neutral is ungrounded.
 - Phase-to-neutral voltage magnitude bounds (`vpn_min`, `vpn_max`): applied to each
-  ungrounded, non-source phase terminal when a neutral exists.
+  non-source phase terminal when a neutral exists.
 - Phase-to-phase voltage magnitude bounds (`vpp_min`, `vpp_max`): applied to all
-  unordered pairs of ungrounded phase terminals.
+  unordered pairs of non-source phase terminals. A phase-to-neutral or
+  phase-to-phase voltage whose two ends are both grounded is fixed at 0 V and has
+  no row (`_held_by_grounding`); with one grounded end the limit can bind and is stamped.
   An entry of either that means "no limit" has no row (`_voltage_limit`).
 - Intra-bus angle-difference bounds (`va_diff_min`, `va_diff_max`, radians): bilinear
-  constraints enforcing the angle between every pair of phase terminals.
+  constraints enforcing the angle between every pair of ungrounded, non-source phase terminals.
 """
 function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
                                      constraint_context=nothing)
@@ -124,16 +126,32 @@ function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
         # All phase terminals in declaration order (neutral excluded). The
         # per-phase (vpn) and per-pair (vpp/angle) bound arrays are indexed by
         # this *full* order to match the producer (src/augmentation/voltage_bounds.jl)
-        # and the post-solve validator. A grounded or source-fixed phase is
-        # skipped at apply-time but does NOT shift the index — collapsing onto the
+        # and the post-solve validator. An entry without a row (a voltage held by
+        # the grounding or by a source) does NOT shift the index — collapsing onto the
         # filtered list would misalign every entry after the first such phase.
         phase_all  = [t for t in terminals if t != neutral && !(t in earth)]
         n_phase    = length(phase_all)
         applicable(t) = !((bid, t) in grounded) && !((bid, t) in fixed)
+        # Whether a limit on the voltage between `a` and `b` is stamped: not when
+        # a source sets one of `set_by` or the grounding holds both ends.
+        source_set(t) = (bid, t) in fixed && !((bid, t) in grounded)
+        stamped(a, b; set_by=(a, b)) = !any(source_set, set_by) &&
+            !BMOPFTools._held_by_grounding(grounded, bid, a, b)
+        # |V_a − V_b|², without the terms of a grounded end (V = 0).
+        function difference2(a, b)
+            ends = [t for t in (a, b) if !((bid, t) in grounded)]
+            if length(ends) == 1
+                vr_t = vr[(bid, only(ends))]; vi_t = vi[(bid, only(ends))]
+                return @expression(model, vr_t^2 + vi_t^2)
+            end
+            dvr = @expression(model, vr[(bid, a)] - vr[(bid, b)])
+            dvi = @expression(model, vi[(bid, a)] - vi[(bid, b)])
+            return @expression(model, dvr^2 + dvi^2)
+        end
 
         # ── a. Neutral voltage upper bound ──────────────────────────────────
         vn_max = get(bus, "vn_max", nothing)
-        if vn_max !== nothing && neutral !== nothing && !((bid, neutral) in grounded)
+        if vn_max !== nothing && neutral !== nothing && !BMOPFTools._held_by_grounding(grounded, bid, neutral)
             vr_n = vr[(bid, neutral)]; vi_n = vi[(bid, neutral)]
             register(:bus_neutral_voltage_upper, (bid, neutral),
                 _soc_norm!(model, vr_n, vi_n, Float64(vn_max)))
@@ -147,19 +165,11 @@ function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
         if neutral !== nothing && (vpn_min !== nothing || vpn_max !== nothing)
             _check_per_phase_bound(vpn_min, n_phase, bid, "vpn_min")
             _check_per_phase_bound(vpn_max, n_phase, bid, "vpn_max")
-            neutral_grounded = (bid, neutral) in grounded
             for (k, t) in enumerate(phase_all)
-                applicable(t) || continue
+                stamped(t, neutral; set_by=(t,)) || continue
                 lb = _voltage_limit(bus, "vpn_min", k); ub = _voltage_limit(bus, "vpn_max", k)
                 lb === nothing && ub === nothing && continue
-                vr_t = vr[(bid, t)]; vi_t = vi[(bid, t)]
-                if neutral_grounded
-                    v2 = @expression(model, vr_t^2 + vi_t^2)
-                else
-                    dvr = @expression(model, vr_t - vr[(bid, neutral)])
-                    dvi = @expression(model, vi_t - vi[(bid, neutral)])
-                    v2  = @expression(model, dvr^2 + dvi^2)
-                end
+                v2 = difference2(t, neutral)
                 lb !== nothing && register(:bus_vpn_lower, (bid, k),
                     @constraint(model, v2 >= lb^2))
                 ub !== nothing && register(:bus_vpn_upper, (bid, k),
@@ -169,8 +179,8 @@ function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
 
         # ── c. Phase-to-phase voltage magnitude bounds ────────────────────────
         # vpp_min/vpp_max are per-pair arrays, one element per unordered phase
-        # pair in (i<j) order over the *full* phase list. A pair touching a
-        # grounded/fixed terminal is skipped but still consumes its pair index.
+        # pair in (i<j) order over the *full* phase list. A pair without a row
+        # still consumes its pair index.
         vpp_min = get(bus, "vpp_min", nothing)
         vpp_max = get(bus, "vpp_max", nothing)
         if (vpp_min !== nothing || vpp_max !== nothing) && n_phase >= 2
@@ -182,12 +192,10 @@ function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
                 for kj in ki+1:n_phase
                     pair_idx += 1
                     tk = phase_all[ki]; tj = phase_all[kj]
-                    (applicable(tk) && applicable(tj)) || continue
+                    stamped(tk, tj) || continue
                     lb = _voltage_limit(bus, "vpp_min", pair_idx); ub = _voltage_limit(bus, "vpp_max", pair_idx)
                     lb === nothing && ub === nothing && continue
-                    dvr = @expression(model, vr[(bid,tk)] - vr[(bid,tj)])
-                    dvi = @expression(model, vi[(bid,tk)] - vi[(bid,tj)])
-                    v2  = @expression(model, dvr^2 + dvi^2)
+                    v2 = difference2(tk, tj)
                     lb !== nothing && register(:bus_vpp_lower, (bid, pair_idx),
                         @constraint(model, v2 >= lb^2))
                     ub !== nothing && register(:bus_vpp_upper, (bid, pair_idx),
