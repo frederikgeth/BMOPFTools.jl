@@ -5,9 +5,8 @@ Convert a BMOPF network dict to a PowerModelsDistribution (PMD) ENGINEERING
 model dictionary.
 
 Enumerations are written as strings (`"ENGINEERING"`, `"WYE"`, `"POWER"`), since
-BMOPFTools does not depend on PMD. Convert them to PMD's enums, and add the
-fields that PMD requires and this export leaves out, before calling
-`transform_data_model`. The conversion guide lists them.
+BMOPFTools does not depend on PMD. Convert them to PMD's enums before calling
+`transform_data_model`. The other fields that PMD requires are in the export.
 
 # Keyword arguments
 - `frequency`: system frequency [Hz] written to `settings.base_frequency`. By
@@ -24,6 +23,10 @@ fields that PMD requires and this export leaves out, before calling
 - BMOPF `v_angle` in radians → PMD `va` in degrees
 - BMOPF `open_switch` bool → PMD `state` (0=OPEN, 1=CLOSED)
 - BMOPF pattern keys (`R_series_1_1`, `G_1_1`, ...) → PMD matrices
+- BMOPF line and linecode shunts `G_*`, `B_*` in S (per meter for a linecode) →
+  PMD `g_*`, `b_*`, which PMD multiplies by `2π * base_frequency / 1e9`. Both are
+  divided by that factor, so the values hold only at the exported frequency
+- BMOPF `v_min`/`v_max`, one per phase → PMD `vm_lb`/`vm_ub`, one per terminal
 - BMOPF load `model` → PMD `POWER`, `CURRENT`, `IMPEDANCE`, `ZIP` or
   `EXPONENTIAL`, with `v_nom` as `vm_nom`. An `ArgumentError` is thrown for a
   voltage-dependent load that one PMD load cannot represent: `v_nom` or ZIP
@@ -49,6 +52,7 @@ function to_pmd(net::Dict{String,Any};
     eng["settings"] = _infer_settings(net; frequency, sbase)
     vscale = eng["settings"]["voltage_scale_factor"]
     pscale = eng["settings"]["power_scale_factor"]
+    shunt_factor = 1e9 / (2π * eng["settings"]["base_frequency"])
 
     get(net, "name", nothing) !== nothing && (eng["name"] = net["name"])
 
@@ -60,16 +64,19 @@ function to_pmd(net::Dict{String,Any};
                            for (id, b) in net["bus"]))
 
     haskey(net, "line") &&
-        (eng["line"] = Dict(id => _line_to_pmd(l, terminal_int_map)
+        (eng["line"] = Dict(id => _line_to_pmd(l, terminal_int_map, shunt_factor)
                             for (id, l) in net["line"]))
 
     haskey(net, "linecode") &&
-        (eng["linecode"] = Dict(id => _linecode_to_pmd(lc)
+        (eng["linecode"] = Dict(id => _linecode_to_pmd(lc, shunt_factor)
                                 for (id, lc) in net["linecode"]))
 
     haskey(net, "voltage_source") &&
-        (eng["voltage_source"] = Dict(id => _voltage_source_to_pmd(vs, terminal_int_map, vscale)
+        (eng["voltage_source"] = Dict(id => _voltage_source_to_pmd(vs, terminal_int_map, vscale, id)
                                       for (id, vs) in net["voltage_source"]))
+    for vs in values(get(eng, "voltage_source", Dict()))
+        _ground_source_neutral!(eng, vs)
+    end
 
     haskey(net, "load") &&
         (eng["load"] = Dict(id => _load_to_pmd(l, terminal_int_map, pscale, vscale, id)
@@ -165,6 +172,9 @@ function _build_terminal_int_map(net::Dict{String,Any})::Dict{String,Dict{String
     result
 end
 
+# The number that the neutral terminal gets in the export.
+const _PMD_NEUTRAL = 4
+
 """
 Convert a BMOPF terminal name to a PMD integer terminal id.
 
@@ -194,47 +204,84 @@ function _terminal_map_to_connections(tmap::Vector, bus_id::String,
 end
 
 """
-    _reduce_phase_bound(v, field, id) -> Float64
+    _terminal_voltage_limits(b, field, terminals, neutral, id) -> Vector{Float64}
 
-Reduce a per-phase voltage-bound array to the single scalar PMD requires.
-Errors if the phase entries differ — PMD `vm_lb`/`vm_ub` cannot represent a
-genuinely per-phase bound. Accepts a scalar for robustness.
+One limit per entry of `terminals`, as PMD expects, from the BMOPF array `field`,
+which has one entry per phase terminal in the same order. The neutral gets `neutral`.
+Accepts a scalar for robustness.
 """
-function _reduce_phase_bound(v, field::AbstractString, id)
-    v isa AbstractVector || return Float64(v)
-    isempty(v) && error("Bus '$id': `$field` is an empty array.")
-    vals = Float64.(v)
-    all(x -> isapprox(x, vals[1]; rtol=1e-9, atol=1e-9), vals) || error(
-        "Bus '$id': `$field` = $vals has per-phase differences that PMD's scalar " *
-        "vm_lb/vm_ub cannot represent. to_pmd supports only uniform per-phase bounds.")
-    vals[1]
+function _terminal_voltage_limits(b, field::AbstractString, terminals, neutral, id)
+    v = b[field]
+    n = count(!=(_PMD_NEUTRAL), terminals)
+    phase = v isa AbstractVector ? Float64.(v) : fill(Float64(v), n)
+    length(phase) == n || throw(ArgumentError(
+        "to_pmd: bus '$id' has $(length(phase)) entries in `$field` for $n phase terminal(s)."))
+    next = Iterators.Stateful(phase)
+    Float64[t == _PMD_NEUTRAL ? neutral : popfirst!(next) for t in terminals]
 end
 
 function _bus_to_pmd(b::Dict{String,Any}, vscale::Real, id)::Dict{String,Any}
     pmd = _merge_pmd_extra(Dict{String,Any}(), b)
     tnames = get(b, "terminal_names", String[])
-    pmd["terminals"] = [_terminal_name_to_int(t) for t in tnames]
+    terminals = pmd["terminals"] = Int[_terminal_name_to_int(t) for t in tnames]
 
-    grounded = get(b, "perfectly_grounded_terminals", String[])
-    if !isempty(grounded)
-        pmd["grounded"] = [_terminal_name_to_int(t) for t in grounded]
+    # PMD reads these three of every bus, also of one without a grounded terminal.
+    grounded = Int[_terminal_name_to_int(t) for t in get(b, "perfectly_grounded_terminals", String[])]
+    if !isempty(grounded) || !haskey(pmd, "grounded")
+        pmd["grounded"] = grounded
         pmd["rg"] = zeros(length(grounded))
         pmd["xg"] = zeros(length(grounded))
+    else
+        # `grounded` from `_pmd`: a ground without a stated impedance is solid.
+        for key in ("rg", "xg")
+            n = length(pmd["grounded"])
+            length(get!(pmd, key, zeros(n))) == n || throw(ArgumentError(
+                "to_pmd: bus '$id' has $n entries in `grounded` of `_pmd`, but $(length(pmd[key])) in `$key`."))
+        end
     end
 
-    # voltage bounds: V → p.u. (approximate; exact requires per-bus vbase).
-    # BMOPF v_min/v_max are per-phase arrays; PMD vm_lb/vm_ub are scalar per bus,
-    # so reduce to a scalar only when every phase shares the same bound — a
-    # genuinely per-phase bound cannot be represented and is an error.
-    _limits_something(b, "v_min") && (pmd["vm_lb"] = _reduce_phase_bound(b["v_min"], "v_min", id) / vscale)
-    _limits_something(b, "v_max") && (pmd["vm_ub"] = _reduce_phase_bound(b["v_max"], "v_max", id) / vscale)
+    # An entry without a limit is -Inf or Inf here (`_checked_limits`).
+    _limits_something(b, "v_min") && (pmd["vm_lb"] =
+        max.(_terminal_voltage_limits(b, "v_min", terminals, 0.0, id), 0.0) ./ vscale)
+    _limits_something(b, "v_max") && (pmd["vm_ub"] =
+        _terminal_voltage_limits(b, "v_max", terminals, Inf, id) ./ vscale)
 
     pmd["status"] = "ENABLED"
     pmd
 end
 
+const _PMD_LINE_MATRICES = (("rs", "R_series_"), ("xs", "X_series_"),
+    ("g_fr", "G_from_"), ("g_to", "G_to_"), ("b_fr", "B_from_"), ("b_to", "B_to_"))
+
+"""
+    _line_matrices_to_pmd!(pmd, d, shunt_factor)
+
+Write the six matrices of a line or linecode `d`. PMD requires all of them, so an
+absent one is written as zeros, which is what it means in BMOPF.
+
+PMD's transform multiplies both shunt matrices, conductance too, by
+`2π * base_frequency * length / 1e9`, so a susceptance is a capacitance in nF there
+(PMD's manual states siemens/meter/Hz). `shunt_factor` is `1e9 / (2π * base_frequency)`.
+"""
+function _line_matrices_to_pmd!(pmd::Dict{String,Any}, d::Dict{String,Any}, shunt_factor::Real)
+    for (key, prefix) in _PMD_LINE_MATRICES
+        mat = _pattern_keys_to_matrix(d, prefix)
+        mat === nothing || (pmd[key] = key in ("rs", "xs") ? mat : mat .* shunt_factor)
+    end
+    n = maximum((size(pmd[key], 1) for (key, _) in _PMD_LINE_MATRICES if haskey(pmd, key)); init=0)
+    n == 0 && return pmd
+    for (key, _) in _PMD_LINE_MATRICES
+        mat = get(pmd, key, zeros(0, 0))
+        m = size(mat, 1)
+        m == n && continue
+        pmd[key] = zeros(n, n)
+        pmd[key][1:m, 1:m] = mat
+    end
+    pmd
+end
+
 function _line_to_pmd(l::Dict{String,Any},
-                       terminal_int_map::Dict)::Dict{String,Any}
+                       terminal_int_map::Dict, shunt_factor::Real)::Dict{String,Any}
     pmd = _merge_pmd_extra(Dict{String,Any}(), l)
     pmd["f_bus"]  = l["bus_from"]
     pmd["t_bus"]  = l["bus_to"]
@@ -245,12 +292,7 @@ function _line_to_pmd(l::Dict{String,Any},
         # BMOPF length (if any) is descriptive and must NOT be exported — it
         # would rescale the impedance downstream.
         pmd["length"] = 1.0
-        for (pmd_key, prefix) in (("rs","R_series_"), ("xs","X_series_"),
-                                   ("g_fr","G_from_"), ("g_to","G_to_"),
-                                   ("b_fr","B_from_"), ("b_to","B_to_"))
-            mat = _pattern_keys_to_matrix(l, prefix)
-            mat !== nothing && (pmd[pmd_key] = mat)
-        end
+        _line_matrices_to_pmd!(pmd, l, shunt_factor)
     else
         pmd["length"] = get(l, "length", 1.0)
         haskey(l, "linecode") && (pmd["linecode"] = l["linecode"])
@@ -265,15 +307,9 @@ function _line_to_pmd(l::Dict{String,Any},
     pmd
 end
 
-function _linecode_to_pmd(lc::Dict{String,Any})::Dict{String,Any}
+function _linecode_to_pmd(lc::Dict{String,Any}, shunt_factor::Real)::Dict{String,Any}
     pmd = _merge_pmd_extra(Dict{String,Any}(), lc)
-
-    for (pmd_key, bmopf_prefix) in (("rs","R_series_"), ("xs","X_series_"),
-                                     ("g_fr","G_from_"), ("g_to","G_to_"),
-                                     ("b_fr","B_from_"), ("b_to","B_to_"))
-        mat = _pattern_keys_to_matrix(lc, bmopf_prefix)
-        mat !== nothing && (pmd[pmd_key] = mat)
-    end
+    _line_matrices_to_pmd!(pmd, lc, shunt_factor)
 
     haskey(lc, "i_max") && (pmd["cm_ub"] = lc["i_max"])
     haskey(lc, "s_max") && (pmd["sm_ub"] = lc["s_max"])
@@ -282,7 +318,7 @@ end
 
 function _voltage_source_to_pmd(vs::Dict{String,Any},
                                   terminal_int_map::Dict,
-                                  vscale::Real)::Dict{String,Any}
+                                  vscale::Real, id)::Dict{String,Any}
     pmd = _merge_pmd_extra(Dict{String,Any}(), vs)
     pmd["bus"] = vs["bus"]
     pmd["connections"] = _terminal_map_to_connections(
@@ -294,8 +330,59 @@ function _voltage_source_to_pmd(vs::Dict{String,Any},
     haskey(vs, "v_angle") &&
         (pmd["va"] = Float64.(vs["v_angle"]) .* (180.0 / π))
 
+    # PMD lists the neutral of a source last, with a voltage of zero (its Kron
+    # reduction needs the entry). BMOPF holds that neutral at 0 V too.
+    connections = pmd["connections"]
+    k = findfirst(==(_PMD_NEUTRAL), connections)
+    phases = [i for i in eachindex(connections) if i != k]
+    pmd["connections"] = [connections[phases]; _PMD_NEUTRAL]
+    if k !== nothing && length(get(pmd, "vm", ())) >= k && !iszero(pmd["vm"][k])
+        throw(ArgumentError(
+            "to_pmd: voltage source '$id' holds its neutral at $(pmd["vm"][k]) V; PMD holds it at 0 V."))
+    end
+    for key in ("vm", "va")
+        v = get(pmd, key, ())
+        # One value per connection, or per phase where the neutral's is left out.
+        if length(v) == length(connections)
+            pmd[key] = [v[phases]; 0.0]
+        elseif length(v) == length(phases)
+            pmd[key] = [v; 0.0]
+        end
+    end
+
     pmd["status"] = "ENABLED"
     pmd
+end
+
+"""
+    _ground_source_neutral!(eng, vs)
+
+Give the bus of the exported source `vs` a solidly grounded neutral, which is how
+BMOPF models every source: the return current and the charging current of the
+network reach the source through earth. Without `grounded`, PMD would require the
+neutral conductors to carry all of it.
+
+The source's terminals are also moved to the front of the bus, since PMD applies
+`vm[i]` of the source to the i-th terminal of its bus.
+"""
+function _ground_source_neutral!(eng::Dict{String,Any}, vs::Dict{String,Any})
+    bus = get(get(eng, "bus", Dict()), vs["bus"], nothing)
+    bus === nothing && return
+    if !(_PMD_NEUTRAL in bus["terminals"])
+        for (key, neutral) in (("terminals", _PMD_NEUTRAL), ("vm_lb", 0.0), ("vm_ub", Inf))
+            haskey(bus, key) && (bus[key] = [bus[key]; neutral])
+        end
+    end
+    if !(_PMD_NEUTRAL in bus["grounded"])
+        for (key, neutral) in (("grounded", _PMD_NEUTRAL), ("rg", 0.0), ("xg", 0.0))
+            bus[key] = [bus[key]; neutral]
+        end
+    end
+    position = Dict(t => i for (i, t) in enumerate(vs["connections"]))
+    order = sortperm([get(position, t, typemax(Int)) for t in bus["terminals"]])
+    for key in ("terminals", "vm_lb", "vm_ub")
+        haskey(bus, key) && (bus[key] = bus[key][order])
+    end
 end
 
 function _load_to_pmd(l::Dict{String,Any},
@@ -315,6 +402,7 @@ function _load_to_pmd(l::Dict{String,Any},
     # A `_pmd` model stands only when the BMOPF load states none.
     (haskey(l, "model") || !haskey(pmd, "model")) && _load_model_to_pmd!(pmd, l, vscale, id)
     get!(pmd, "dispatchable", "NO")
+    get!(pmd, "source_id", "load.$id")
 
     haskey(l, "time_series") && (pmd["time_series"] = l["time_series"])
     pmd["status"] = "ENABLED"
@@ -342,11 +430,13 @@ function _load_model_to_pmd!(pmd::Dict{String,Any}, l::Dict{String,Any}, vscale:
     if model == "constant_power"
         pmd["model"] = "POWER"
         # No effect on a constant-power load, but PMD's transform reads the field.
+        # Without one value for the load it is 1, PMD's own default.
         v_nom = get(l, "v_nom", nothing)
         if v_nom !== nothing && !isempty(coils)
             v = [_ybl_vnom_k(l, k) for k in coils]
             allequal(v) && (pmd["vm_nom"] = v[1] / vscale)
         end
+        get!(pmd, "vm_nom", 1.0)
         return pmd
     end
     isempty(coils) && return pmd
@@ -426,6 +516,8 @@ function _shunt_to_pmd(s::Dict{String,Any},
     bs = _pattern_keys_to_matrix(s, "B_")
     gs !== nothing && (pmd["gs"] = gs)
     bs !== nothing && (pmd["bs"] = bs)
+    # PMD reads `bs` of every shunt.
+    haskey(pmd, "gs") && get!(pmd, "bs", zero(pmd["gs"]))
 
     pmd["status"] = "ENABLED"
     pmd
@@ -477,6 +569,7 @@ function _transformers_to_pmd(xfmr_dict::Dict{String,Any},
         for (id, xfmr) in subtypes_dict
             labels = _pmd_winding_neutral_labels(net, get(xfmr, "bus_to", ""))
             pmd_xfmr = _transformer_to_pmd(xfmr, subtype, terminal_int_map, vscale, pscale; neutral_labels=labels)
+            get!(pmd_xfmr, "source_id", "transformer.$id")
             result[id] = pmd_xfmr
         end
     end
@@ -600,15 +693,17 @@ function _transformer_to_pmd(xfmr::Dict{String,Any}, subtype::String,
     # (N_eff = (v_nom_from/v_nom_to)·tap) — PMD's per-winding tm_set carries
     # the same convention, so a fixed tap round-trips exactly.
     tap = get(xfmr, "tap", nothing)
-    if tap isa Number && !isapprox(Float64(tap), 1.0)
-        ncoil(conf, conn) = conf == "DELTA" ? length(conn) : length(conn) - 1
-        nph_f = ncoil(pmd["configuration"][1], f_conn)
-        nph_t = ncoil(pmd["configuration"][2], t_conn)
-        pmd["tm_set"] = [fill(Float64(tap), max(nph_f, 1)),
-                         fill(1.0, max(nph_t, 1))]
-        pmd["tm_fix"] = [fill(true, max(nph_f, 1)),
-                         fill(true, max(nph_t, 1))]
+    ncoil(conf, conn) = max(conf == "DELTA" ? length(conn) : length(conn) - 1, 1)
+    coils = ncoil.(pmd["configuration"], pmd["connections"])
+    if tap isa Number || !haskey(pmd, "tm_set")
+        pmd["tm_set"] = [fill(tap isa Number ? Float64(tap) : 1.0, coils[1]), ones(coils[2])]
     end
+    get!(pmd, "tm_fix", fill.(true, coils))
+    # A unit that states no series impedance or core branch has none.
+    get!(pmd, "rw", zeros(2))
+    get!(pmd, "xsc", zeros(1))
+    get!(pmd, "noloadloss", 0.0)
+    get!(pmd, "cmag", 0.0)
     # Free-tap bounds and per-winding current limits have no faithful PMD
     # counterpart in this exporter — warn instead of dropping silently.
     for k in ("tap_min", "tap_max")
@@ -703,13 +798,14 @@ function _read_index(k::String, start::Int)
 end
 
 """
-Merge any `_pmd` extra fields back into the PMD component dict.
+Merge any `_pmd` extra fields back into the PMD component dict. They are copied, since
+the export is edited afterwards and must not change the caller's network.
 """
 function _merge_pmd_extra(pmd::Dict{String,Any}, bmopf::Dict{String,Any})::Dict{String,Any}
     extra = get(bmopf, "_pmd", nothing)
     extra isa Dict || return pmd
     for (k, v) in extra
-        pmd[k] = v
+        pmd[k] = deepcopy(v)
     end
     pmd
 end

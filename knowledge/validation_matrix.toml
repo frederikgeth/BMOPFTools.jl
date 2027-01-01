@@ -280,6 +280,23 @@ threshold = "1e-4 relative on voltage magnitude, 1e-6 rad on angle, 1e-3 relativ
 
 # ---------------------------------------------------------------------------
 
+[[row.evidence]]
+kind = "cross_tool"
+note = "PowerModelsDistribution solves the network that to_pmd writes, so the comparison covers the exporter and the engine together. The same file compares the exported cable, with capacitance, with OpenDSS at 50 and 60 Hz. Conductance has no such comparison, since an OpenDSS linecode has none."
+
+[[row.evidence.check]]
+test = "test/to_pmd_solve_tests.jl"
+testsets = ["line shunts and fields PMD requires, against solve_pf"]
+observable = "complex phase and floating-neutral voltages of a 30 km, 11 kV line with coupled conductance and susceptance, unequal at the two ends, from a linecode and inline, and of a three-wire line"
+unit = "V"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "PowerModelsDistribution 0.16, IVRENPowerModel, solved with Ipopt."
+data_path = "One network. solve_pf reads it directly; PowerModelsDistribution reads the dictionary written by to_pmd."
+shared = "The BMOPF network and the to_pmd exporter."
+
 [[row]]
 id = "line_constants"
 component = "Line constants from conductor data and geometry"

@@ -110,38 +110,16 @@ function solve_pmd_en(net::Dict;
     vscale_probe = BMOPFTools.to_pmd(net)["settings"]["voltage_scale_factor"]
     inject_pmd_bounds!(net; vscale=vscale_probe)
     eng = BMOPFTools.to_pmd(net)
-    # `to_pmd` emits JSON-flavored data (string enums); apply PMD's JSON-import
-    # correction to get native enums/matrices, exactly as PMD's own reader does.
-    PMD.correct_json_import!(eng)
+    # The export holds enumerations as strings. PMD's `correct_json_import!` is not
+    # used: it turns the per-winding lists of a transformer into matrices.
+    enums = Dict(string(e) => e for T in (PMD.ConnConfig, PMD.LoadModel, PMD.Status, PMD.Dispatchable)
+                 for e in instances(T))
+    native(x) = x
+    native(x::String) = get(enums, x, x)
+    native(x::Vector) = map(native, x)
+    native(x::Dict) = Dict{String,Any}(k => native(v) for (k, v) in x)
+    eng = native(eng)
     eng["data_model"] = PMD.ENGINEERING
-    # `to_pmd` exports bus vm_lb/vm_ub as scalars (pre-0.16 PMD convention);
-    # PMD 0.16 wants per-terminal vectors. Phases get the bound, the neutral
-    # (terminal 4) stays unbounded here — `vn_max` travels via `vm_ng_ub`.
-    for (_, bus) in get(eng, "bus", Dict())
-        terms = bus["terminals"]
-        for (key, neutral_val) in (("vm_lb", 0.0), ("vm_ub", Inf))
-            if haskey(bus, key) && bus[key] isa Real
-                bus[key] = [t == 4 ? neutral_val : Float64(bus[key]) for t in terms]
-            end
-        end
-        # `to_pmd` omits "grounded" on ungrounded buses; PMD requires the key.
-        haskey(bus, "grounded") || (bus["grounded"] = Int[];
-                                    bus["rg"] = Float64[]; bus["xg"] = Float64[])
-    end
-    # A 3-wire source on a bus that has a neutral terminal must carry that
-    # neutral as an explicit 4th connection at 0 V (PMD's own DSS-parser
-    # convention). Without it PMD still enforces KCL on the source-bus neutral
-    # but gives it no absorber, silently breaking the network's neutral return
-    # (symptom: zero neutral current on the source line, wrong unbalanced
-    # voltages, LOCALLY_INFEASIBLE on determined cases).
-    for (_, vs) in get(eng, "voltage_source", Dict())
-        bus = eng["bus"][vs["bus"]]
-        if 4 in bus["terminals"] && !(4 in vs["connections"])
-            push!(vs["connections"], 4)
-            vs["vm"] = vcat(Float64.(vs["vm"]), 0.0)
-            vs["va"] = vcat(Float64.(vs["va"]), 0.0)
-        end
-    end
     # Transformers: BMOPF's s_rating is ALWAYS enforced; to_pmd exports it
     # only as the nominal sm_nom, so mirror it into PMD's thermal cap sm_ub
     # (enforced by the custom builder that restores the commented-out
@@ -152,49 +130,6 @@ function solve_pmd_en(net::Dict;
         haskey(tr, "sm_nom") && !haskey(tr, "sm_ub") && (tr["sm_ub"] = tr["sm_nom"][1])
         if haskey(tr, "connections")
             tr["connections"] = [length(c) == 1 ? vcat(c, 4) : c for c in tr["connections"]]
-        end
-        # the JSON-import fixer misses the per-winding configuration vector
-        if haskey(tr, "configuration")
-            tr["configuration"] = [c isa AbstractString ?
-                (c == "DELTA" ? PMD.DELTA : PMD.WYE) : c for c in tr["configuration"]]
-        end
-        # ideal-core / fixed-tap defaults PMD's decomposition requires but
-        # to_pmd omits (per-winding vectors sized by each winding's phases)
-        get!(tr, "noloadloss", 0.0)
-        get!(tr, "cmag", 0.0)
-        nw_ = length(tr["connections"])
-        nph = [length(c) - 1 for c in tr["connections"]]
-        get!(tr, "tm_nom", ones(nw_))
-        get!(tr, "tm_set", [fill(1.0, nph[w]) for w in 1:nw_])
-        get!(tr, "tm_fix", [fill(true, nph[w]) for w in 1:nw_])
-        get!(tr, "tm_lb", [fill(0.9, nph[w]) for w in 1:nw_])
-        get!(tr, "tm_ub", [fill(1.1, nph[w]) for w in 1:nw_])
-        get!(tr, "tm_step", [fill(1 / 32, nph[w]) for w in 1:nw_])
-    end
-    # PMD's mappers expect parser-style source_id on every component
-    for ct in ("bus", "line", "linecode", "load", "generator", "voltage_source",
-               "transformer", "shunt", "switch")
-        for (id, c) in get(eng, ct, Dict())
-            c isa Dict && get!(c, "source_id", "$ct.$id")
-        end
-    end
-    # PMD's transform reads `vm_nom` of every load, but it has no effect on a
-    # constant-power one, and `to_pmd` leaves it out when the load has no `v_nom`.
-    for (_, ld) in get(eng, "load", Dict())
-        ld["model"] == PMD.POWER && get!(ld, "vm_nom", 1.0)
-    end
-    # `to_pmd` emits shunt matrices only when the BMOPF linecode carries them,
-    # but PMD's eng2math requires the keys — fill zeros of the series size.
-    # Present values need a UNIT conversion: BMOPF B_from/G_from are siemens,
-    # while PMD's eng line shunt fields are capacitance-style nF/length —
-    # eng2math applies b = 2πf·val·1e-9·length (`_admittance_conversion`).
-    f_hz = eng["settings"]["base_frequency"]
-    s_to_nF = 1e9 / (2π * f_hz)
-    for comp in ("linecode", "line"), (_, lc) in get(eng, comp, Dict())
-        haskey(lc, "rs") || continue
-        z = zero(lc["rs"])
-        for k in ("g_fr", "g_to", "b_fr", "b_to")
-            haskey(lc, k) ? (lc[k] = lc[k] .* s_to_nF) : (lc[k] = copy(z))
         end
     end
     eng_mod!(eng)

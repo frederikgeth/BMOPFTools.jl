@@ -57,9 +57,10 @@ reason = "default of docs/src/spec/impedance.md"
 [[default]]
 field = 'cmag'
 value = '0.0'
-reason = "OpenDSS default of %imag, the source of this field in the converted record"
+reason = "OpenDSS default of %imag, the source of this field in the converted record; to_pmd writes 0 for a unit without a core branch, which is optional"
 [default.reads]
 "src/io/from_dss.jl" = 1
+"src/io/to_pmd.jl" = 1
 
 [[default]]
 field = 'configuration'
@@ -296,9 +297,10 @@ reason = "default of docs/src/spec/load.md"
 [[default]]
 field = 'noloadloss'
 value = '0.0'
-reason = "OpenDSS default of %noloadloss, the source of this field in the converted record"
+reason = "OpenDSS default of %noloadloss, the source of this field in the converted record; to_pmd writes 0 for a unit without a core branch, which is optional"
 [default.reads]
 "src/io/from_dss.jl" = 1
+"src/io/to_pmd.jl" = 1
 
 [[default]]
 field = 'open_switch'
@@ -522,6 +524,13 @@ reason = "default of docs/src/spec/regulator.md"
 "src/io/transformer_leakage.jl" = 1
 
 [[default]]
+field = 'rw'
+value = 'zeros(2)'
+reason = "absent winding resistance is 0 ohm (docs/src/spec/transformer.md); W.DOM.XFMR_RESISTANCE_ABSENT reports it. to_pmd warns when a stated one cannot be converted"
+[default.reads]
+"src/io/to_pmd.jl" = 1
+
+[[default]]
 field = 's_max'
 value = '0.0'
 reason = "weight for ranking devices at an earth point; no electrical use"
@@ -710,6 +719,13 @@ reason = "E.COMP.MISSING_REQUIRED reports an absent field and the builders refus
 "src/network/per_unit_bases.jl" = 1
 
 [[default]]
+field = 'vm_nom'
+value = '1.0'
+reason = "no electrical effect: written for a constant-power load only, which PMD solves without it, and PMD's own default"
+[default.reads]
+"src/io/to_pmd.jl" = 1
+
+[[default]]
 field = 'voltage_aggregation'
 value = '"PER_PHASE"'
 reason = "legacy override; both reads are guarded by the presence of the field or only label the law"
@@ -834,3 +850,10 @@ value = 'x2'
 reason = "second leg equals the first when absent (docs/src/spec/transformers/center_tap.md)"
 [default.reads]
 "src/validation/domain_rules.jl" = 1
+
+[[default]]
+field = 'xsc'
+value = 'zeros(1)'
+reason = "absent leakage is 0 ohm (docs/src/spec/transformer.md); W.DOM.XFMR_LEAKAGE_ABSENT reports it. to_pmd warns when a stated one cannot be converted"
+[default.reads]
+"src/io/to_pmd.jl" = 1

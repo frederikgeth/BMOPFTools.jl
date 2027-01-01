@@ -756,15 +756,20 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         @test_throws ArgumentError to_pmd(net)
     end
 
-    @testset "to_pmd — per-phase v bound reduction" begin
-        # Uniform per-phase v_min/v_max reduce to scalar PMD vm_lb/vm_ub.
+    @testset "to_pmd — voltage limits per terminal" begin
+        # PMD 0.16 reads one vm_lb/vm_ub per terminal of the bus.
         net = parse_bmopf(SYNTHETIC_FEEDER_FIXTURE; from_string=true)
         eng = to_pmd(net)
-        @test eng["bus"]["supply"]["vm_lb"] ≈ 3000.0 / get(eng, "settings", Dict())["voltage_scale_factor"] rtol=1e-6
-        @test eng["bus"]["supply"]["vm_ub"] ≈ 3600.0 / get(eng, "settings", Dict())["voltage_scale_factor"] rtol=1e-6
-        # A genuinely per-phase (unequal) bound cannot be represented and errors.
-        net["bus"]["trunk"]["v_max"] = [3500.0, 3600.0, 3600.0]
-        @test_throws ErrorException to_pmd(net)
+        # The source bus has gained its neutral, without a limit.
+        @test eng["bus"]["supply"]["terminals"] == [1, 2, 3, 4]
+        @test eng["bus"]["supply"]["vm_lb"] == [3000.0, 3000.0, 3000.0, 0.0]
+        @test eng["bus"]["supply"]["vm_ub"] == [3600.0, 3600.0, 3600.0, Inf]
+        # Limits that differ between phases are kept.
+        net["bus"]["trunk"]["v_max"] = [3500.0, 3600.0, 3700.0]
+        trunk = to_pmd(net)["bus"]["trunk"]
+        @test trunk["vm_ub"][trunk["terminals"] .!= 4] == [3500.0, 3600.0, 3700.0]
+        net["bus"]["trunk"]["v_max"] = [3500.0, 3600.0]
+        @test_throws "2 entries in `v_max` for 3 phase terminal(s)" to_pmd(net)
     end
 
     @testset "Spec conformance checks" begin
@@ -2497,12 +2502,12 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         @test t_tap["tm_set"] == [[1.05, 1.05, 1.05], [1.0, 1.0, 1.0]]
         @test t_tap["tm_fix"] == [[true, true, true], [true, true, true]]
 
-        # Free-tap bounds warn (dropped), fixed tap of 1.0 emits no tm_set.
+        # Free-tap bounds warn (dropped), a fixed tap of 1.0 is the nominal ratio.
         net_free = mk_xfmr(""","tap":1.0,"tap_min":0.9,"tap_max":1.1""")
         t_free = @test_logs (:warn, r"tap_min") (:warn, r"tap_max") match_mode=:any begin
             to_pmd(net_free)["transformer"]["t1"]
         end
-        @test !haskey(t_free, "tm_set")
+        @test t_free["tm_set"] == [ones(3), ones(3)]
 
         # center_tap is skipped with a warning, not exported malformed.
         net_ct = parse_bmopf("""

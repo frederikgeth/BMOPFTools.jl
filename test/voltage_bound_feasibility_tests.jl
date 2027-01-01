@@ -300,11 +300,11 @@ end
             @test isequal(quiet(() -> read(variant(true))), quiet(() -> read(variant(false))))
         end
     end
-    # `to_pmd` has one limit per bus: none when no entry limits anything, and a refusal
-    # when the entries differ.
+    # `to_pmd` writes no limit when no entry limits anything, and otherwise 0 or Inf
+    # for an entry without a limit.
     pmd = to_pmd(variant(true; all_entries=true))
     @test !any(bus -> haskey(bus, "vm_lb") || haskey(bus, "vm_ub"), values(pmd["bus"]))
-    @test_throws "per-phase differences" to_pmd(variant(true))
+    @test isequal(quiet(() -> to_pmd(variant(true)))["bus"], quiet(() -> to_pmd(variant(false)))["bus"])
 end
 
 # There is no one entry point to normalize at: the analyses, checks and reductions are
