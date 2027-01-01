@@ -2350,6 +2350,7 @@ function _add_device_constraints!(ctx::OpfContext)
             _record_regulator_bonds!(ctx.model, ctx.net, ctx.vars, ctx.grounded)
         _build_device_family!(ctx, family)
     end
+    _check_ideal_ratio_rows!(ctx.model)
     return ctx
 end
 

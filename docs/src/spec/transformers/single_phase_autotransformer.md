@@ -192,7 +192,7 @@ that is $\textcolor{blue}{V^{\text{to}}_x}=\textcolor{red}{a_x}\textcolor{blue}{
 for type B. At $\textcolor{red}{a_x}=1$ the ideal regulator is a zero-impedance
 connection of the two phase terminals. An ideal regulator in parallel with
 another ideal path is subject to the
-[ideal-loop rule](edge_cases.md#Ideal-elements-in-a-loop).
+[ideal-loop rule](edge_cases.md#Ideal-elements-in-a-loop), at a fixed or a free tap.
 
 ## 5. Inequality constraints
 
@@ -262,6 +262,16 @@ circuit in OpenDSS (`test/regulator_bond_tests.jl`).
 through a switch by merging the two buses, which gives the same voltages but drops
 the switch's current and rating, and can give other earth currents (see below).
 They do not change a zero-impedance line, or a bypass switch across the regulator.
+
+A **winding without leakage** is an ideal element too. Behind a closed bypass
+switch on its phase, validation and the model build refuse it with
+`E.INT.IDEAL_LOOP` at a fixed tap of one, and with a free tap whose range contains
+one. The bypass holds the ratio at one, where the winding repeats the bypass and
+the current around the two is undetermined. `free_taps` in the Finding gives the ratio,
+and the other regulators with a free tap if the loop runs through several. Give the regulator its
+leakage impedance, or open the bypass. `fix_case` reports the case and does not
+change it. A regulator with leakage can be bypassed: the leakage then sets the
+current.
 
 A unit whose coil on one side has no reference terminal, as in the one-bond
 wye bank, carries no bond. Its other side's reference terminal must be a
