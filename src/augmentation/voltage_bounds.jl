@@ -309,7 +309,11 @@ end
 # (`_supply_sequence`), or where that does not show it from the angles in `va_nom`.
 function _listed_sequence(cn::_ConductorNominals, bus, bid, phases)
     traced = _supply_sequence(cn, [cn.cv.context.conductor(bid, cn.label(bid, t)) for t in phases])
-    traced === nothing || return traced
+    traced === nothing ? _declared_sequence(bus) : traced
+end
+
+# The sequence of the three angles in `va_nom`, or `nothing` where they are not 120° apart.
+function _declared_sequence(bus)
     angles = get(bus, "va_nom", nothing)
     angles isa AbstractVector && length(angles) == 3 && all(a -> a isa Real && isfinite(a), angles) || return nothing
     u = cis.(angles)
@@ -333,12 +337,13 @@ function _carries_supply(cn::_ConductorNominals, bid, t)
     !cn.cv.context.is_return(bid, label) && c in cn.supplied && !haskey(cn.undecided, c)
 end
 
+# Bounds that are not written are added to `declined` (`_declined_bound_findings!`).
 function _apply_voltage_bounds!(net′::Dict{String,Any},
                                  entries::Vector{TransformEntry},
                                  r::AugmentationRecipe,
                                  bus_voltage_map::Dict{String,Float64},
                                  cn::_ConductorNominals=_ConductorNominals(net′, bus_voltage_map);
-                                 findings::Vector{Finding}=Finding[])
+                                 declined::Dict{String,Any}=Dict{String,Any}())
     earth = _earth_labels(net′)
     buses = get(net′, "bus", Dict())
 
@@ -348,7 +353,6 @@ function _apply_voltage_bounds!(net′::Dict{String,Any},
         b isa String && push!(source_buses, b)
     end
 
-    declined = Dict{String,Any}()   # bus => bound family => conductor or pair => reason
     function decline!(bid, family, reasons, rule, why; field="$(family)_min/$(family)_max", outcome="skipped")
         get!(() -> Dict{String,Any}(), declined, bid)[family] = reasons
         listed = join(("$k ($(reasons[k]))" for k in sort!(collect(keys(reasons)))), ", ")
@@ -498,6 +502,12 @@ function _apply_voltage_bounds!(net′::Dict{String,Any},
         end
     end
 
+    return
+end
+
+# One Finding for the bounds that the passes declined: bus => bound family => conductor,
+# pair or phases => reason.
+function _declined_bound_findings!(findings::Vector{Finding}, declined::Dict{String,Any})
     isempty(declined) && return
     ids = sort!(collect(keys(declined)))
     causes = sort!(unique(reason for families in values(declined) for reasons in values(families) for reason in values(reasons)))
@@ -517,7 +527,7 @@ _nominals_note(names, volts) = "nominal " * join(("$n: " * (v === nothing ? "non
     for (n, v) in zip(names, volts)), ", ")
 
 """
-    _apply_angle_diff_bounds!(net′, entries, r)
+    _apply_angle_diff_bounds!(net′, entries, r, cn; declined)
 
 Inject the intra-bus angle-difference centering reference (`va_nom`) and the
 symmetric bound window (`va_diff_min`/`va_diff_max`) for multiphase, non-source
@@ -527,8 +537,13 @@ unambiguous nominal phasor arrangement are touched:
 - **split-phase** (in a `center_tap`-fed zone, exactly 2 phase terminals) →
   `va_nom = [0, π]` (the two legs are anti-phase);
 - **three-phase** (exactly 3 phase terminals, balanced about the return) →
-  `va_nom = [0, −2π/3, 2π/3]` (positive sequence, declaration order a,b,c).
+  `va_nom = [0, −2π/3, 2π/3]` where the supply shows that the bus lists its
+  phases in positive sequence, and `[0, 2π/3, −2π/3]` where it shows negative
+  sequence (`_supply_sequence`).
 
+Where the supply shows no sequence and the bus has no `va_nom`, or where a
+`va_nom` of the user has the other sequence than the supply, no window could be
+justified: nothing is written, and the bus is added to `declined`.
 All other buses (single-phase, high-leg or corner-grounded services, or ambiguous
 phase counts) are skipped — the
 nominal offset is never guessed. Existing `va_nom`/`va_diff_*` are never
@@ -538,7 +553,8 @@ neutral), matching the OPF and `vpn`/`vpp`.
 function _apply_angle_diff_bounds!(net′::Dict{String,Any},
                                     entries::Vector{TransformEntry},
                                     r::AugmentationRecipe,
-                                    cn::Union{Nothing,_ConductorNominals}=nothing)
+                                    cn::Union{Nothing,_ConductorNominals}=nothing;
+                                    declined::Dict{String,Any}=Dict{String,Any}())
     buses = get(net′, "bus", Dict())
     earth = _earth_labels(net′)
 
@@ -562,14 +578,31 @@ function _apply_angle_diff_bounds!(net′::Dict{String,Any},
         terms   = get(bus, "terminal_names", String[])
         n_phase = count(t -> string(t) != nt && !(string(t) in earth), terms)
 
-        va_nom =
-            (bid in split_phase_buses && n_phase == 2) ? [0.0, π]             :
-            (n_phase == 3 && _balanced_to_return(cn, bid, bus, terms, nt, earth)) ? [0.0, -2π/3, 2π/3] :
-                                                          nothing
-        va_nom === nothing && continue                  # never guess the offset
-
-        kind = (bid in split_phase_buses && n_phase == 2) ? "split-phase (180°)" :
-                                                            "three-phase (±120°)"
+        kind = "three-phase (±120°)"
+        if bid in split_phase_buses && n_phase == 2
+            va_nom, kind = [0.0, π], "split-phase (180°)"
+        elseif n_phase == 3 && _balanced_to_return(cn, bid, bus, terms, nt, earth)
+            sequence = 1
+            if cn !== nothing
+                haskey(cn.cv.levels, bid) || continue   # no source reaches the bus
+                phases = [string(t) for t in terms if string(t) != nt && !(string(t) in earth)]
+                all(f -> haskey(bus, f), ("va_nom", "va_diff_min", "va_diff_max")) && continue
+                sequence, stated = _listed_sequence(cn, bus, bid, phases), _declared_sequence(bus)
+                reason = stated !== nothing && stated != sequence ? "va_nom_reversed" :
+                    sequence === nothing && !haskey(bus, "va_nom") ? "sequence_unknown" : nothing
+                if reason !== nothing
+                    key = join(phases, "-")
+                    get!(() -> Dict{String,Any}(), declined, bid)["va_diff"] = Dict{String,String}(key => reason)
+                    push!(entries, TransformEntry(:bus, bid, "va_diff_min/va_diff_max", nothing, nothing,
+                        "phase_sequence_undetermined", :heuristic,
+                        "skipped: no window agrees with the sequence of the supply: $key ($reason)"))
+                    continue
+                end
+            end
+            va_nom = sequence == -1 ? [0.0, 2π/3, -2π/3] : [0.0, -2π/3, 2π/3]
+        else
+            continue                                    # never guess the offset
+        end
         if !haskey(bus, "va_nom")
             bus["va_nom"] = va_nom
             push!(entries, TransformEntry(

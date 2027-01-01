@@ -114,10 +114,12 @@ function augment_case(net::Dict{String,Any};
                          findings = pass_findings)
 
     # ── Pass 1: voltage bounds ────────────────────────────────────────────────
-    _apply_voltage_bounds!(net′, entries, recipe, nominals.cv.levels, nominals; findings = pass_findings)
+    declined = Dict{String,Any}()
+    _apply_voltage_bounds!(net′, entries, recipe, nominals.cv.levels, nominals; declined)
 
     # ── Pass 1b: intra-bus angle-difference bounds (opt-in) ──────────────────
-    recipe.apply_va_diff_bounds && _apply_angle_diff_bounds!(net′, entries, recipe, nominals)
+    recipe.apply_va_diff_bounds && _apply_angle_diff_bounds!(net′, entries, recipe, nominals; declined)
+    _declined_bound_findings!(pass_findings, declined)
 
     # ── Pass 2, first: standard conductors (opt-in, config-driven) ───────────
     # Before the thermal pass, so that a linecode a standard conductor rates is
