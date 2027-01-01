@@ -91,9 +91,10 @@ Base.@kwdef struct AugmentationRecipe
 
     # ── Intra-bus angle-difference window ─────────────────────────────────────
     # Symmetric window (radians) injected as va_diff_min = −window, va_diff_max =
-    # +window around the nominal phase offset (va_nom). ±30° pins the positive-
-    # sequence rotation while staying well inside the tangent-valid (−π/2, π/2)
-    # regime. Applied to 3-phase (va_nom = [0,−2π/3,2π/3]) and split-phase
+    # +window around the nominal phase offset (va_nom). ±30° pins the
+    # rotation of the supply while staying well inside the tangent-valid (−π/2, π/2)
+    # regime. Applied to 3-phase (va_nom = [0,∓2π/3,±2π/3], by the sequence in which
+    # the supply shows that the bus lists its phases) and split-phase
     # (va_nom = [0,π]) buses only. Off by default (stricter, init-sensitive).
     va_diff_window_rad :: Float64 = 0.5236   # ≈ 30°
 

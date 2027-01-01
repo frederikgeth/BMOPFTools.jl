@@ -491,6 +491,19 @@ end
             @test (label, order, haskey(r.bus, "vuf_max")) == (label, order, positive)
             @test get(r.reasons, "vuf", nothing) == (positive ? nothing : Dict(join(order, "-") => "negative_sequence"))
         end
+        # The angle window is centered on the same sequence: each phase lags the one listed
+        # before it by 120° in positive sequence and leads it in negative sequence.
+        window = AugmentationRecipe(apply_va_diff_bounds=true)
+        for (label, (net, sequence)) in cases, turned in (1, -1), (order, sign) in orders
+            net = deepcopy(net)
+            net["voltage_source"]["vs"]["v_angle"] .*= turned
+            net["bus"]["l"] = _wv_bus(order..., "n")
+            r = _vbn(net; recipe=window)
+            lead = -sequence * turned * sign * 2π / 3
+            @test (label, order, _vbn_same(r.bus["va_nom"], [0, lead, -lead])) == (label, order, true)
+            @test r.bus["va_diff_max"] == -r.bus["va_diff_min"] == window.va_diff_window_rad
+            @test !haskey(r.reasons, "va_diff")
+        end
         # A high-leg service: balanced between the phases, so it has a sequence too.
         for (order, sign) in orders
             net = parse_bmopf(joinpath(@__DIR__, "data", "profiler_systems", "na_high_leg_open_delta.json"))
@@ -513,15 +526,36 @@ end
         @test r.reasons["vuf"] == Dict("a-b-c" => "sequence_unknown")
         entry = only(e for e in r.manifest.entries if e.component_id == "l" && e.field == "vuf_max")
         @test entry.rule == "phase_sequence_not_positive" && occursin("a-b-c (sequence_unknown)", entry.note)
+        r = _vbn(net; recipe=window)
+        @test !any(f -> haskey(r.bus, f), ("va_nom", "va_diff_min", "va_diff_max"))
+        @test r.reasons["va_diff"] == Dict("a-b-c" => "sequence_unknown")
+        entry = only(e for e in r.manifest.entries if e.component_id == "l" && e.field == "va_diff_min/va_diff_max")
+        @test entry.rule == "phase_sequence_undetermined" && occursin("a-b-c (sequence_unknown)", entry.note)
+        # One Finding for both passes, and none for this one where the option is off.
+        @test count(f -> f.code == _VBN_CODE, r.manifest.edit_findings) == 1
+        @test !haskey(_vbn(net).reasons, "va_diff")
         net["bus"]["l"]["v_declared"] = 400 / sqrt(3)       # a declared angle needs a level
         for sign in (1, -1)
             net["bus"]["l"]["va_nom"] = sign .* [0, -2π / 3, 2π / 3]
             @test haskey(_vbn(net).bus, "vuf_max") == (sign == 1)
+            stated = _vbn(net; recipe=window)
+            @test stated.bus["va_nom"] == net["bus"]["l"]["va_nom"] && haskey(stated.bus, "va_diff_max")
         end
         # The connection comes before `va_nom`.
         net = _wv_two("wye_delta", abcn, ll, ("b", "a", "c"), 400)
         net["bus"]["l"]["va_nom"] = [0, -2π / 3, 2π / 3]
         @test _vbn(net).reasons["vuf"] == Dict("a-b-c" => "negative_sequence")
+        # A window centered on those angles would exclude the supply, so none is written,
+        # unless the bus states the window too.
+        r = _vbn(net; recipe=window)
+        @test r.reasons["va_diff"] == Dict("a-b-c" => "va_nom_reversed")
+        @test r.bus["va_nom"] == net["bus"]["l"]["va_nom"] && !haskey(r.bus, "va_diff_max")
+        net["bus"]["l"]["va_diff_min"], net["bus"]["l"]["va_diff_max"] = -0.1, 0.1
+        @test !haskey(_vbn(net; recipe=window).reasons, "va_diff")
+        # No source reaches the bus: no window and no entry.
+        net = _wv_two("delta_wye", abc, ll, abcn, 400); net["bus"]["far"] = _wv_bus(abcn...)
+        r = _vbn(net, "far"; recipe=window)
+        @test !haskey(r.bus, "va_nom") && !haskey(r.bus, "va_diff_max") && isempty(r.reasons)
     end
 
     @testset "reasons do not depend on the order of names and records" begin
