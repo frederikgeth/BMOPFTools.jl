@@ -47,10 +47,24 @@ end
 
 """
 Ipopt options for PMD's per-unit model. 1e-8 per unit is far below the relative
-voltage tolerance of the comparison, `ORACLE_PF_RTOL`. At 1e-9 and below Ipopt
-stalls on rounding in some of these cases.
+voltage tolerance of the comparison, `ORACLE_PF_RTOL`.
 """
 const PMD_IPOPT_OPTIONS = ("tol" => 1e-8, "constr_viol_tol" => 1e-8, "print_level" => 0)
+
+"""
+Fix at zero the series-current variables that PMD 0.16 creates and then loses. It makes
+`csr` and `csi` once per direction of a branch but stores them per branch, so half
+of them are in no constraint. Nothing determines their value, which makes Ipopt's
+linear system singular: depending on rounding, a solve could then stop at
+`ALMOST_LOCALLY_SOLVED`. The variables that PMD uses stay free.
+"""
+function _fix_unused_series_currents!(pm)
+    for key in (:csr, :csi)
+        used = Set(Iterators.flatten(values(PMD.var(pm, key))))
+        created = filter(v -> startswith(JuMP.name(v), "0_$(key)_"), JuMP.all_variables(pm.model))
+        foreach(v -> JuMP.fix(v, 0.0; force=true), filter(!in(used), created))
+    end
+end
 
 """
 Node voltages `"bus.terminal" => V` (phases a, b, c as 1, 2, 3) of PMD's
@@ -73,6 +87,7 @@ function _pmd_volts(net; modify! = identity)
         gen["cost"] = [0.0, 0.0]
     end
     model = PMD.instantiate_mc_model(math, PMD.IVRENPowerModel, PMD.build_mc_opf)
+    _fix_unused_series_currents!(model)
     result = PMD.optimize_model!(model;
         optimizer=JuMP.optimizer_with_attributes(Ipopt.Optimizer, PMD_IPOPT_OPTIONS...))
     @test string(result["termination_status"]) in SOLVED_STATUSES
