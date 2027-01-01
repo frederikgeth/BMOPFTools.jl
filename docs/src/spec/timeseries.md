@@ -15,7 +15,7 @@ A `time_series` entry is a named profile.
 
 | Field | Type | Unit | Req. | Description |
 |-------|------|:----:|:----:|-------------|
-| `values` | number[] | – | ✔ | Multiplicative scale factors, one per step |
+| `values` | number[] or boolean[] | – | ✔ | Multiplicative scale factors, one per step; `true` or `false` for a Boolean parameter |
 | `time` | number[] | – | | Optional time stamps for the steps (informational; not read by `get_snapshot`) |
 
 ### Referencing a profile
@@ -40,6 +40,15 @@ id, is an error. References are resolved on every component collection and on ev
 transformer subtype except `control_profile`, whose scalable values are nested inside
 the control-law sub-objects; a `time_series` map on a control profile is left
 unresolved.
+
+### Boolean parameters
+
+A switch's `open_switch` and an IBR's `grid_forming` and `dc_link_coupled` are
+Boolean, and so is every entry of their profiles. A number is refused, 0 and 1
+included, and so are strings and `null` (`E.INT.NON_BOOLEAN_VALUE`). The product of
+two Booleans is their logical AND. To change a switch between steps, set its static
+`open_switch` to `true` and give the state of each step in the profile. A profile
+over a static `false` has no effect, and no Finding reports this.
 
 ## Snapshot semantics
 

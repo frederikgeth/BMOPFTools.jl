@@ -80,6 +80,7 @@ include("config_tests.jl")
 include("ybus_cutoffs_tests.jl")
 include("config_schema_tests.jl")
 include("ibr_field_table_tests.jl")
+include("boolean_field_tests.jl")
 include("finding_heuristic_config_tests.jl")
 include("spatial_geometry_threshold_tests.jl")
 include("augmentation_threshold_tests.jl")
@@ -4231,6 +4232,7 @@ include("service_area_tests.jl")
             include("kcl_guard_tests.jl")
             include("opf_optimize_tests.jl")
             include("multiperiod_opf_tests.jl")
+            include("boolean_field_opf_tests.jl")
             include("ibr_dc_link_storage_opf_tests.jl")
             include("ibr_volt_var_box_opf_tests.jl")
             include("ibr_preset_voltage_opf_tests.jl")
@@ -4527,6 +4529,7 @@ include("service_area_tests.jl")
     # Inline absolute line impedances (Ω on the line object)
     # -----------------------------------------------------------------------
     include("inline_impedance_tests.jl")
+    include("zero_self_impedance_tests.jl")
 
     # -----------------------------------------------------------------------
     # Regulator subtypes: galvanic zone/island and neutral-continuity topology

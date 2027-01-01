@@ -338,8 +338,15 @@ multiplicatively to the static parameter value:
 
     resolved_value = static_value * scale_factor[t_index]
 
+A Boolean field (a switch's `open_switch`, an IBR's `grid_forming` or
+`dc_link_coupled`) takes a Boolean profile. The product of two Booleans is their
+logical AND, so a profile changes a field whose static value is `true` and has no
+effect on one whose static value is `false`.
+
 # Raises
 - `BoundsError` if `t_index` is out of range for any referenced series.
+- `ArgumentError` if the entry at `t_index` of a Boolean field's profile is not
+  `true` or `false`, 0 and 1 included (`E.INT.NON_BOOLEAN_VALUE`).
 """
 function get_snapshot(net::Dict{String,Any}, t_index::Int)::Dict{String,Any}
     _get_snapshot!(deepcopy(net), t_index)
@@ -348,6 +355,7 @@ end
 # Resolve an already privately owned network without copying it again.
 function _get_snapshot!(snap::Dict{String,Any}, t_index::Int)::Dict{String,Any}
     !is_timeseries(snap) && return snap
+    _refuse_non_boolean_values(snap; static=false, t_index)
 
     ts_root = snap["time_series"]
 
