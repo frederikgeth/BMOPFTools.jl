@@ -3673,6 +3673,16 @@
       "knowledge_ids": []
     },
     {
+      "code": "I.SOL.DSS_LOAD_OUTSIDE_BAND",
+      "severity": "INFO",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "In the supplied solution, loads imported from OpenDSS have a coil voltage outside `vminpu` to `vmaxpu`, or below `vlowpu`. OpenDSS then leaves the law of the load model and BMOPF keeps it, so the two tools give these loads different powers. Lists up to 20 coils with their voltage and band. Needs the thresholds that [`from_dss`](@ref) records in `_meta.powerio_source_semantics`; constant-impedance loads are left out, because their law is the same at every voltage.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
       "code": "W.SOL.EARTH_VOLTAGE_RISE",
       "severity": "WARNING",
       "namespace": "SOL",
