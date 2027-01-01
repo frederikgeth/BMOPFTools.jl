@@ -46,7 +46,10 @@
 #   unequal_pairs       the voltages between the three phases differ (`vuf_max` only)
 #   negative_sequence   the supply shows that the terminals are listed in negative
 #                       sequence (`vuf_max` only)
-#   sequence_unknown    nothing shows in which sequence they are listed (`vuf_max` only)
+#   sequence_unknown    nothing shows in which sequence they are listed (`vuf_max`
+#                       and the angle window)
+#   va_nom_reversed     `va_nom` has the other sequence than the supply (the angle
+#                       window only)
 #   isolated_neutral    the neutral of the bus is a star point of loads or capacitors,
 #                       tied to no source, winding or earth
 #   pair_in_phase       the case declares no voltage between the two conductors

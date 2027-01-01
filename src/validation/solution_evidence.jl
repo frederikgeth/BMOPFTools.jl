@@ -427,7 +427,8 @@ function _finalize_solution_checks!(out, findings, solver_feasible; candidate::B
                                    "(" * join(unsupplied, ", ") * ")"
                 else
                     push!(reasons, "the active-power balance was not assessed: a device, " *
-                                   "capacitor, loss or DC term is missing from the result")
+                                   "capacitor, loss or DC term, or the voltage at a " *
+                                   "shunt, is missing from the result")
                 end
             end
             outcome = !isempty(failing) ? "failed" : !isempty(reasons) ? "indeterminate" :

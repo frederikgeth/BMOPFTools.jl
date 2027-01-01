@@ -20,10 +20,14 @@ Structural integrity checks:
   line's `linecode` exists; every terminal-map entry is a terminal of the
   referenced bus (this also enforces that nodal elements never connect
   directly to ground).
+- **Boolean fields**: a switch state or IBR flag is `true` or `false`, also in
+  every period of its time-series profile.
 - **Dimension consistency**: line terminal-map arity vs linecode matrix
   size; `i_max` vector length vs conductor count; load setpoint length vs
   configuration; source `v_magnitude`/`v_angle` lengths vs terminal map.
 - **Padded matrices**: all-zero row/column pairs in linecode impedances.
+- **Zero self-impedance**: a line conductor with mutual but no self-impedance, which
+  the OPF build refuses.
 - **Galvanic islands**: transformer windings are galvanic separations; each
   island needs a voltage reference (source, perfect grounding, or a
   grounding shunt) or its voltages are defined only up to a shift.
@@ -36,10 +40,13 @@ Structural integrity checks:
 """
 function integrity_check(net::Dict{String,Any},
                           findings::Vector{Finding};
-                          config::AbstractDict=_DEFAULT_CONFIG)::Dict{String,Any}
+                          config::AbstractDict=_DEFAULT_CONFIG,
+                          source::Dict{String,Any}=net)::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
-    _analysis_memo_active() || return _with_analysis_memo(() -> integrity_check(net, findings; config=config))
-    net = _null_to_no_limit(net)
+    _analysis_memo_active() || return _with_analysis_memo(() -> integrity_check(net, findings; config=config, source=source))
+    # `source` is the case as given: `analyze` passes a snapshot as `net`.
+    _check_boolean_values!(findings, source)
+    net = _null_to_no_limit(_with_readable_booleans(net))
     icfg = _config_check_numbers(_config_section(config, "integrity"), "integrity";
         counts=("low_impedance_min_lines",), nonnegative=("low_impedance_rel_median",))
     result = Dict{String,Any}()
@@ -260,6 +267,7 @@ function integrity_check(net::Dict{String,Any},
     n_ref_issues += lines.n_issues
     n_dim_issues += _check_branch_limit_sizes!(net, findings, lines.code_sizes)
     n_dim_issues += _check_padded_matrices!(net, findings)
+    _check_zero_self_impedances!(net, findings)
 
     # --- galvanic islands: voltage reference required per island ---
     src_buses = Set(get(vs, "bus", "") for (_, vs) in get(net, "voltage_source", Dict()))

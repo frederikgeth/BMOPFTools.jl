@@ -1,7 +1,8 @@
 # validation/line_checks.jl
 #
 # The integrity checks of lines, line codes and switches: one impedance source per line,
-# matrices and limits with one entry per conductor, and padded matrices. The columns of
+# no conductor with mutual but without self impedance, matrices and limits with one entry
+# per conductor, and padded matrices. The columns of
 # `NetworkTables` clear the lines and switches without a fault, and the others are judged
 # on their records, as in `node_use.jl`. Line codes are few and are read from records.
 
@@ -120,6 +121,90 @@ function _judge_line_impedance!(findings, net, id, line, code_sizes)
             merge(_line_connection_evidence(net, id, line), counts)))
     end
     return _largest_self_impedance(R, X) * scale
+end
+
+"""
+    _zero_self_couplings(is_zero, n) -> Vector{@NamedTuple{conductor::Int, mutuals::Vector{Int}}}
+
+The conductors of an `n`-conductor series impedance matrix whose self-impedance is zero
+while their row has a nonzero mutual impedance, each with the columns of those entries.
+`is_zero(k, j)` says whether entry `(k, j)` is zero. Validation and the OPF builder share
+this rule (`E.INT.ZERO_SELF_IMPEDANCE`). A row of zeros is an ideal conductor and is not
+among them.
+"""
+function _zero_self_couplings(is_zero, n)
+    found = @NamedTuple{conductor::Int, mutuals::Vector{Int}}[]
+    for k in 1:n
+        is_zero(k, k) || continue
+        mutuals = [j for j in 1:n if !is_zero(k, j)]
+        isempty(mutuals) || push!(found, (; conductor=k, mutuals))
+    end
+    return found
+end
+
+const _ZERO_SELF_IMPEDANCE_REASON =
+    "The voltage along such a conductor does not depend on its own current, so between " *
+    "two terminals held at one voltage (two earthed neutrals, for example) the model is " *
+    "singular or forces the currents of the other conductors. A real conductor has a " *
+    "self-impedance: supply it, or clear the whole row and column for an ideal conductor."
+
+# The lines named in the evidence of one linecode; `n_lines` counts them all.
+const _ZERO_SELF_LINE_WITNESSES = 20
+
+# Whether a row of the impedance table may have a zero self-impedance. Matrices of
+# different sizes are left to the record.
+function _may_have_zero_self(R, X)
+    isempty(R) && isempty(X) && return false
+    isempty(R) || isempty(X) || size(R) == size(X) || return true
+    M = isempty(R) ? X : R
+    return any(k -> iszero(M[k, k]) && (isempty(R) || isempty(X) || iszero(X[k, k])), axes(M, 1))
+end
+
+# Report the linecodes that lines use, and the lines with matrices of their own, in which
+# a conductor has a zero self-impedance and a nonzero mutual impedance. Judges the matrix
+# the OPF would build with: a linecode no line uses, or one used at zero length only, does
+# not reach the model.
+function _check_zero_self_impedances!(net, findings)
+    t = _topology_tables(net)
+    linecodes = get(net, "linecode", Dict())
+    suspect = [_may_have_zero_self(t.impedance.R_series[r], t.impedance.X_series[r])
+               for r in eachindex(t.impedance.id)]
+    users = Dict{String,Vector{String}}()                   # linecode => its lines
+    for (i, id) in enumerate(t.line.id)
+        row, _, faulty = _line_source(t, net, i)
+        faulty === nothing && (row == 0 || !suspect[row]) && continue
+        line = net["line"][id]; line isa Dict{String,Any} || continue
+        Z = _unless_malformed(() -> first(_line_z_complex(line, linecodes)))
+        Z === nothing && continue
+        couplings = _zero_self_couplings((k, j) -> iszero(Z[k, j]), size(Z, 1))
+        isempty(couplings) && continue
+        if _line_has_inline_z(line)
+            push!(findings, _zero_self_finding(:line, id, Z, couplings, "Ω", [id]))
+        else
+            push!(get!(users, line["linecode"], String[]), id)
+        end
+    end
+    for code in sort!(collect(keys(users)))
+        # Per meter, as the linecode declares it: a line without a length is 1 m long.
+        Z = first(_line_z_complex(Dict{String,Any}("linecode" => code), linecodes))
+        couplings = _zero_self_couplings((k, j) -> iszero(Z[k, j]), size(Z, 1))
+        push!(findings, _zero_self_finding(:linecode, code, Z, couplings, "Ω/m", sort!(users[code])))
+    end
+    return nothing
+end
+
+function _zero_self_finding(kind, id, Z, couplings, unit, lines)
+    entries = [Dict{String,Any}("conductor" => c.conductor, "mutual_entries" =>
+                   [Dict{String,Any}("row" => c.conductor, "column" => j,
+                        "r" => real(Z[c.conductor, j]), "x" => imag(Z[c.conductor, j]))
+                    for j in c.mutuals]) for c in couplings]
+    owner = kind === :line ? "Line '$id' (inline matrices)" : "Linecode '$id'"
+    named = join(("conductor $(c.conductor) (mutual to $(join(c.mutuals, ", ")))" for c in couplings), "; ")
+    return Finding(ERROR, "E.INT.ZERO_SELF_IMPEDANCE", :integrity, kind, id,
+        "$owner has zero series self-impedance but nonzero mutual impedance on $named. " *
+        _ZERO_SELF_IMPEDANCE_REASON,
+        Dict{String,Any}("conductors" => entries, "unit" => unit, "n_lines" => length(lines),
+            "lines" => first(lines, _ZERO_SELF_LINE_WITNESSES)))
 end
 
 """

@@ -453,7 +453,7 @@ that is neither the neutral nor earth by the case's terminal conventions.
 | Corner-grounded delta | — | — | yes | yes | — |
 | Three-wire, nothing refers it to earth | — | — | yes | yes | yes |
 | Three-wire, supply refers it to earth | yes | — | yes | yes | yes |
-| Not connected to a voltage source | — | — | — | — | by phase count, as above |
+| Not connected to a voltage source | — | — | — | — | split-phase only |
 
 Every "yes" is subject to the nominal voltage being determined, as described next.
 The voltage source pins the terminal voltages of a source bus, so
@@ -503,7 +503,8 @@ the reason:
 | `ratings_disagree` | Supply windings across the same two phases have ratings more than 5 % apart |
 | `unequal_pairs` | The voltages between the three phases are determined but differ, so there is no `vuf_max` |
 | `negative_sequence` | The supply shows that the bus lists its three phases in negative sequence. `vuf_max` takes them in that order as positive sequence, so a balanced service could not meet it; list the terminals in positive sequence |
-| `sequence_unknown` | The three voltages are equal, but nothing shows in which sequence the bus lists the phases, so there is no `vuf_max`; `va_nom` settles it |
+| `sequence_unknown` | The three voltages are equal, but nothing shows in which sequence the bus lists the phases, so there is no `vuf_max` and no angle window; `va_nom` settles it |
+| `va_nom_reversed` | The bus states a `va_nom` whose sequence is the opposite of the one the supply shows, so there is no angle window; correct `va_nom`, or state the window too |
 | `return_conductor` | The terminal is a second neutral or earth, so there is no `vuf_max` |
 
 For the nominal voltages, each conductor is a phase or a return (a neutral) by the
@@ -573,12 +574,17 @@ non-source buses whose nominal phasor arrangement is unambiguous:
 
 | Bus | `va_nom` (rad) | Meaning |
 |---|---|---|
-| three-phase (3 phase terminals, balanced about the return) | `[0, −2π/3, 2π/3]` | positive-sequence |
+| three-phase (3 phase terminals, balanced about the return), listed in positive sequence | `[0, −2π/3, 2π/3]` | each phase lags the one before it |
+| the same, listed in negative sequence | `[0, 2π/3, −2π/3]` | each phase leads the one before it |
 | split-phase (`center_tap`-fed, 2 legs) | `[0, π]` | anti-phase legs |
 
 The OPF bounds the *centered* difference `θⱼ − θₖ − (va_nom[j] − va_nom[k])`, so
 the window pins the correct rotation while staying inside the tangent-valid
-(−90°, 90°) regime (see [Bus limits](opf.md)). Single-phase and ambiguous buses
+(−90°, 90°) regime (see [Bus limits](opf.md)). The sequence in which a bus lists its
+phases is traced from the angles of the voltage source through the windings that
+supply the bus. Where the case does not show it, or a `va_nom` on the bus
+contradicts it, the pass writes neither `va_nom` nor the window, and the manifest and
+`W.PROV.VOLTAGE_BOUND_UNDETERMINED` give the reason under `va_diff`. Single-phase and ambiguous buses
 are skipped; the offset is never guessed.
 
 ### Pass 2 — Thermal limits

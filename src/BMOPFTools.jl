@@ -1420,6 +1420,7 @@ include("validation/ibr_rules.jl")
 include("validation/voltage_reference.jl")
 include("validation/node_use.jl")
 include("validation/line_checks.jl")
+include("validation/boolean_fields.jl")
 include("validation/integrity.jl")
 include("validation/spec_conformance.jl")
 include("validation/transformer_windings.jl")
@@ -1506,8 +1507,10 @@ function analyze(net::Dict{String,Any}; t_index::Int=1, config::Dict=_DEFAULT_CO
 end
 
 function _analyze(net::Dict{String,Any}, t_index::Int, config::Dict)
+    # Values that should be Boolean are reported from `net` by the integrity check.
+    readable = _with_readable_booleans(net, t_index)
     working = _null_to_no_limit(_with_materialized_roles(
-        is_timeseries(net) ? get_snapshot(net, t_index) : net))
+        is_timeseries(readable) ? get_snapshot(readable, t_index) : readable))
     findings = Finding[]
     results  = Dict{Symbol,Dict{String,Any}}()
 
@@ -1532,7 +1535,7 @@ function _analyze(net::Dict{String,Any}, t_index::Int, config::Dict)
     results[:completeness]   = completeness_check(working, findings)
     results[:domain_rules]   = domain_rules_check(working, findings; thresholds=_domain_thresholds(config))
     results[:redundancy]     = redundancy_check(working, findings)
-    results[:integrity]      = integrity_check(working, findings; config=config)
+    results[:integrity]      = integrity_check(working, findings; config=config, source=net)
     results[:spec]           = spec_conformance_check(working, findings)
     results[:benchmark]      = benchmark_readiness_check(working, findings)
 
@@ -4669,7 +4672,7 @@ expression in the model's WORKING units (per-unit when `per_unit=true`).
 The first three blocks sum to `result["losses"]["p_loss"]`. The shunt block is
 the `p_shunt` of [`profile_solution`](@ref), except for a shunt that names a
 terminal its bus does not declare (`E.INT.UNKNOWN_TERMINAL`): this function drops
-that terminal, and the report omits the whole shunt. On an AC network without
+that terminal, and `p_shunt` is `NaN` (not assessed). On an AC network without
 storage the total is the power injected by sources, generators and IBRs less the
 power the loads draw. The conversion loss of storage and the loss in a resistive
 `dc_grounding` are not in the total.

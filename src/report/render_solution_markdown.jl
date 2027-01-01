@@ -309,6 +309,8 @@ function _sol_md_summary(r::SolutionReport, io::IO, sec::Base.RefValue{Int})
     isfinite(p_loss) && println(io, "| Branch losses (P) | $(_fmt_mw(p_loss)) |")
     has_dc           && println(io, "| Branch losses (P), DC share | $(_fmt_mw(p_dc)) |")
     has_shunt        && println(io, "| Shunt dissipation (P) | $(_fmt_mw(p_shunt)) |")
+    haskey(d, "p_shunt") && isnan(p_shunt) &&
+        println(io, "| Shunt dissipation (P) | not assessed (voltage missing) |")
     has_shunt && assessed && isfinite(p_loss) &&
         println(io, "| Total losses (P) | $(_fmt_mw(p_loss + p_shunt)) |")
     "losses.q_loss" in absent && (q_loss = NaN;

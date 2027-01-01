@@ -259,6 +259,16 @@ function _add_line_constraints!(model, net, vars, kcl_r, kcl_i;
             coefficient(:physics, :line, lid, :X_series, (k, j), X[k, j])
             for k in 1:n_map, j in 1:n_map]
 
+        # Same rule as validation, on the coefficients the model is built with: a
+        # parameter or expression in place of a self-impedance is not a zero.
+        for c in BMOPFTools._zero_self_couplings(
+                (k, j) -> _is_structural_zero(R_model[k, j]) && _is_structural_zero(X_model[k, j]), n_map)
+            throw(ArgumentError("Line '$lid' conductor $(c.conductor) has zero series " *
+                "self-impedance but nonzero mutual impedance to conductor(s) " *
+                "$(join(c.mutuals, ", ")). " * BMOPFTools._ZERO_SELF_IMPEDANCE_REASON *
+                " (E.INT.ZERO_SELF_IMPEDANCE)"))
+        end
+
         for k in 1:n_map
             if all(_is_structural_zero, R_model[k,:]) && all(_is_structural_zero, X_model[k,:])
                 _record_ideal_voltage_edge!(model, "Line '$lid' conductor $k",
