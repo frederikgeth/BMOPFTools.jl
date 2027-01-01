@@ -86,7 +86,7 @@ declares no lower voltage bound. Runs before any per-unit scaling.
 function _stamp_voltage_floor!(working::Dict{String,Any}, floor_pu)
     floor_pu === nothing && return working
     v_base = _compute_classic_bases(working, 1.0).v_base   # V_base does not depend on S_base
-    for (bid, bus) in get(working, "bus", Dict())
+    for (bid, bus) in _ordered(get(working, "bus", Dict()))
         bus isa AbstractDict || continue
         _declares_lower_voltage_bound(bus) && continue
         floor_V = floor_pu * v_base[String(bid)]
@@ -103,7 +103,7 @@ Convert the stamped floor to the working coordinates of a scaled network.
 """
 function _scale_voltage_floor!(working::Dict{String,Any}, bases)
     bases === nothing && return working
-    for (bid, bus) in get(working, "bus", Dict())
+    for (bid, bus) in _ordered(get(working, "bus", Dict()))
         bus isa AbstractDict && haskey(bus, _V_FLOOR_SI_KEY) || continue
         bus[_V_FLOOR_KEY] =
             Float64(bus[_V_FLOOR_SI_KEY]) / bases.v_base[String(bid)]
@@ -129,7 +129,7 @@ function _add_voltage_floor!(ctx::OpfContext, floor_pu)
     # Each entry: (bus, kind, terminals, working floor, floor in V). For
     # "phase_to_earth" the magnitude is |v_t|; otherwise |v_t1 − v_t2|.
     floored = Tuple{String,String,Vector{String},Float64,Float64}[]
-    for (bid, bus) in get(ctx.net, "bus", Dict())
+    for (bid, bus) in _ordered(get(ctx.net, "bus", Dict()))
         bus isa AbstractDict && haskey(bus, _V_FLOOR_KEY) || continue
         b = String(bid)
         floor_w = Float64(bus[_V_FLOOR_KEY])
@@ -154,7 +154,6 @@ function _add_voltage_floor!(ctx::OpfContext, floor_pu)
             end
         end
     end
-    sort!(floored; by=e -> (e[1], e[3]))
     for (b, kind, ts, floor_w, _) in floored
         dr, di = _floor_difference(vr, vi, b, ts)
         cref = @constraint(model, dr^2 + di^2 >= floor_w^2)

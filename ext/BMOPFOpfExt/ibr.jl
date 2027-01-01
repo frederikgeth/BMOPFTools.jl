@@ -56,7 +56,7 @@ function _add_ibr_variables!(model, net)
     cii = Dict{Tuple{String,Int}, JuMP.VariableRef}()
     nlabels = BMOPFTools._neutral_labels(net)
 
-    for (inv_id, inv) in get(net, "ibr", Dict())
+    for (inv_id, inv) in _ordered(get(net, "ibr", Dict()))
         inv isa Dict || continue
         tm   = Vector{String}(get(inv, "terminal_map", String[]))
         topo = get(inv, "topology", "FOUR_LEG")
@@ -428,7 +428,7 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
     curve_cache = Dict{Tuple{String,Float64},Tuple{Any,Any}}()
     parameterized_profile_scale = Dict{String,Float64}()
 
-    for (inv_id, inv) in get(net, "ibr", Dict())
+    for (inv_id, inv) in _ordered(get(net, "ibr", Dict()))
         inv isa Dict || continue
         bus   = get(inv, "bus", "")
         tm    = Vector{String}(get(inv, "terminal_map", String[]))

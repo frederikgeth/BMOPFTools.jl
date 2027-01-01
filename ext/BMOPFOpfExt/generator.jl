@@ -44,7 +44,7 @@ function _add_generator_constraints!(model, net, vars, kcl_r, kcl_i;
     register(family, index, cref) = _register_semantic_constraint!(
         constraint_context, family, index, cref)
 
-    for (gid, gen) in get(net, "generator", Dict())
+    for (gid, gen) in _ordered(get(net, "generator", Dict()))
         bus       = get(gen, "bus", "")
         tm        = Vector{String}(get(gen, "terminal_map", String[]))
         cfg       = get(gen, "configuration", "WYE")

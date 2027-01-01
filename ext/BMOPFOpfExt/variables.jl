@@ -15,25 +15,20 @@ function _add_voltage_variables!(model, bus_terminals, grounded)
     vr = Dict{Tuple{String,String}, JuMP.VariableRef}()
     vi = Dict{Tuple{String,String}, JuMP.VariableRef}()
 
-    for (bid, terminals) in bus_terminals
-        for t in terminals
-            key = (bid, t)
-            if (bid, t) in grounded
-                vr[key] = @variable(model, base_name = "vr_$(bid)_$(t)")
-                vi[key] = @variable(model, base_name = "vi_$(bid)_$(t)")
-                fix(vr[key], 0.0; force=true)
-                fix(vi[key], 0.0; force=true)
-            else
-                vr[key] = @variable(model, base_name = "vr_$(bid)_$(t)")
-                vi[key] = @variable(model, base_name = "vi_$(bid)_$(t)")
-            end
+    for (bid, t) in _ordered_terminals(bus_terminals)
+        key = (bid, t)
+        vr[key] = @variable(model, base_name = "vr_$(bid)_$(t)")
+        vi[key] = @variable(model, base_name = "vi_$(bid)_$(t)")
+        if key in grounded
+            fix(vr[key], 0.0; force=true)
+            fix(vi[key], 0.0; force=true)
         end
     end
     vr, vi
 end
 
 """
-    _add_ground_variables!(model, grounded) -> (cr_gnd, ci_gnd)
+    _add_ground_variables!(model, bus_terminals, grounded) -> (cr_gnd, ci_gnd)
 
 Declare `cr_gnd`/`ci_gnd`, a free ground-injection current per perfectly grounded
 `(bus, terminal)`. The terminal voltage is fixed to 0 (the ground reference); this
@@ -43,10 +38,10 @@ into the node — without it, a grounded terminal whose return path is earth (a
 shunt, or another ground) rather than a neutral wire has no way to carry current,
 forcing it (and the load that needs it) to zero.
 """
-function _add_ground_variables!(model, grounded)
+function _add_ground_variables!(model, bus_terminals, grounded)
     cr_gnd = Dict{Tuple{String,String}, JuMP.VariableRef}()
     ci_gnd = Dict{Tuple{String,String}, JuMP.VariableRef}()
-    for (bid, t) in grounded
+    for (bid, t) in _ordered_terminals(bus_terminals, grounded)
         cr_gnd[(bid,t)] = @variable(model, base_name = "cr_gnd_$(bid)_$(t)")
         ci_gnd[(bid,t)] = @variable(model, base_name = "ci_gnd_$(bid)_$(t)")
     end
@@ -62,7 +57,7 @@ function _add_line_variables!(model, net)
     cr_to = Dict{Tuple{String,Int}, JuMP.AffExpr}()
     ci_to = Dict{Tuple{String,Int}, JuMP.AffExpr}()
 
-    for (lid, line) in get(net, "line", Dict())
+    for (lid, line) in _ordered(get(net, "line", Dict()))
         n_c = length(get(line, "terminal_map_from", String[]))
         for k in 1:n_c
             cr_fr[(lid,k)] = @variable(model, base_name = "cr_fr_$(lid)_$(k)")
@@ -80,7 +75,7 @@ function _add_switch_variables!(model, net)
     cr_sw = Dict{Tuple{String,Int}, JuMP.VariableRef}()
     ci_sw = Dict{Tuple{String,Int}, JuMP.VariableRef}()
 
-    for (sid, sw) in get(net, "switch", Dict())
+    for (sid, sw) in _ordered(get(net, "switch", Dict()))
         is_open = get(sw, "open_switch", false)
         n_c = length(get(sw, "terminal_map_from", String[]))
         for k in 1:n_c
@@ -102,7 +97,7 @@ function _add_load_variables!(model, net)
     nlabels = BMOPFTools._neutral_labels(net)
 
     delta_roles = _delta_load_roles(net)
-    for (lid, load) in get(net, "load", Dict())
+    for (lid, load) in _ordered(get(net, "load", Dict()))
         tm  = Vector{String}(get(load, "terminal_map", String[]))
         cfg = get(load, "configuration", "WYE")
         # A two-terminal SINGLE_PHASE load is one branch, including when both
@@ -131,7 +126,7 @@ function _add_generator_variables!(model, net)
     cig = Dict{Tuple{String,Int}, JuMP.VariableRef}()
     nlabels = BMOPFTools._neutral_labels(net)
 
-    for (gid, gen) in get(net, "generator", Dict())
+    for (gid, gen) in _ordered(get(net, "generator", Dict()))
         tm  = Vector{String}(get(gen, "terminal_map", String[]))
         cfg = get(gen, "configuration", "WYE")
         n_ph = length(first(_generator_positions(tm, cfg, nlabels)))
@@ -150,7 +145,7 @@ function _add_source_variables!(model, net)
     ci_src = Dict{Tuple{String,Int}, JuMP.VariableRef}()
     nlabels = BMOPFTools._neutral_labels(net)
 
-    for (sid, vs) in get(net, "voltage_source", Dict())
+    for (sid, vs) in _ordered(get(net, "voltage_source", Dict()))
         tm   = Vector{String}(get(vs, "terminal_map", String[]))
         cfg  = get(vs, "configuration", "WYE")
         n_ph = cfg == "DELTA" ? length(tm) : length(_phase_positions(tm, nlabels))
@@ -170,7 +165,7 @@ function _add_transformer_variables!(model, net)
 
     xfmr_dict = get(net, "transformer", Dict())
     for subtype in BMOPFTools.TRANSFORMER_SUBTYPES
-        for (tid, xfmr) in get(xfmr_dict, subtype, Dict())
+        for (tid, xfmr) in _ordered(get(xfmr_dict, subtype, Dict()))
             tmfr = Vector{String}(get(xfmr, "terminal_map_from", String[]))
             tmto = Vector{String}(get(xfmr, "terminal_map_to",   String[]))
             if subtype == "single_phase_autotransformer"
@@ -231,7 +226,7 @@ function _add_tap_variables!(model, net)
     xfmr_dict = get(net, "transformer", Dict())
     for subtype in ("single_phase", "center_tap", "wye_delta", "delta_wye",
                     "single_phase_autotransformer")
-        for (tid, xfmr) in get(xfmr_dict, subtype, Dict())
+        for (tid, xfmr) in _ordered(get(xfmr_dict, subtype, Dict()))
             xfmr isa Dict || continue
             spec = BMOPFTools._xfmr_ratio_coeff_bounds(subtype, xfmr)
             spec === nothing && continue
@@ -242,7 +237,7 @@ function _add_tap_variables!(model, net)
             tap[tid] = v
         end
     end
-    for (tid, xfmr) in get(xfmr_dict, "open_delta_regulator", Dict())
+    for (tid, xfmr) in _ordered(get(xfmr_dict, "open_delta_regulator", Dict()))
         xfmr isa Dict || continue
         for k in 1:2
             spec = BMOPFTools._odr_ratio_coeff_bounds(xfmr, k)
@@ -269,6 +264,11 @@ function _canonical_start_angle(t::AbstractString)::Float64
     i = get(BMOPFTools._TERMINAL_NAME_TO_INT, lowercase(String(t)), nothing)
     i === nothing ? 0.0 : _CANONICAL_PHASE_ANGLE[i]
 end
+
+# Start angle of the `k`-th phase that a bus or a terminal map lists, where nothing
+# in the network decides one. It follows the position, not the name, so that
+# renaming terminals leaves the start, like the model, unchanged.
+_listed_start_angle(k::Int)::Float64 = _CANONICAL_PHASE_ANGLE[mod1(k, 3)]
 
 # Angle for terminal `t`: the actual source angle when the source declares it,
 # else the canonical 120°-spaced start for its naming convention.
@@ -352,7 +352,7 @@ function _set_voltage_start_values!(vars, net, bus_terminals, grounded)
     t_angle = Dict{String,Float64}()
     v_nom = 0.0
 
-    for (_, vs) in get(net, "voltage_source", Dict())
+    for (_, vs) in _ordered(get(net, "voltage_source", Dict()))
         tm   = Vector{String}(get(vs, "terminal_map", String[]))
         vmag = Float64.(get(vs, "v_magnitude", Float64[]))
         vang = Float64.(get(vs, "v_angle",     Float64[]))
@@ -401,7 +401,7 @@ function _set_level_aware_start_values!(vars, net, bus_terminals, grounded)
     # for their naming convention via `_start_angle` (see above).
     t_angle = Dict{String,Float64}()
 
-    for (_, vs) in get(net, "voltage_source", Dict())
+    for (_, vs) in _ordered(get(net, "voltage_source", Dict()))
         tm   = Vector{String}(get(vs, "terminal_map", String[]))
         vang = Float64.(get(vs, "v_angle", Float64[]))
         for (k, t) in enumerate(tm)
@@ -525,7 +525,7 @@ function _phase_terminals(net, nlabels)
     end
     side(device, suffix="") = (String(get(device, "bus$suffix", "")),
                                string.(get(device, "terminal_map$suffix", String[])))
-    for (_, source) in get(net, "voltage_source", Dict())
+    for (_, source) in _ordered(get(net, "voltage_source", Dict()))
         bus, map = side(source)
         magnitudes = get(source, "v_magnitude", Float64[])
         for (k, t) in enumerate(map)
@@ -535,7 +535,7 @@ function _phase_terminals(net, nlabels)
     for family in ("generator", "ibr"), (_, device) in get(net, family, Dict())
         device isa AbstractDict && coil!(side(device)...)
     end
-    for (subtype, units) in get(net, "transformer", Dict())
+    for (subtype, units) in _ordered(get(net, "transformer", Dict()))
         units isa AbstractDict || continue
         for (_, unit) in units
             unit isa AbstractDict || continue
@@ -600,7 +600,7 @@ terminal starts where a resistive divider would put it.
 function _set_topology_aware_voltage_start_values!(
         vars, net, bus_terminals, grounded; bases=nothing)
     vr = vars[:vr]; vi = vars[:vi]
-    keys_all = sort!(collect(keys(vr)))
+    keys_all = _ordered_terminals(bus_terminals)
     isempty(keys_all) && return (
         applied=false, equation_count=0, coordinate_count=0,
         maximum_normalized_physics_residual=0.0,
@@ -669,11 +669,11 @@ function _set_topology_aware_voltage_start_values!(
     end
 
     # Exact physical anchors.
-    for key in grounded
+    for key in _ordered_terminals(bus_terminals, grounded)
         add_equation!([key => 1.0], 0.0, :ground; weight=1.0e8)
         join!(key, earth)
     end
-    for (_, source) in sort!(collect(get(net, "voltage_source", Dict())); by=first)
+    for (_, source) in _ordered(get(net, "voltage_source", Dict()))
         bus = String(get(source, "bus", ""))
         terminals = string.(get(source, "terminal_map", String[]))
         magnitudes = Float64.(get(source, "v_magnitude", Float64[]))
@@ -681,7 +681,7 @@ function _set_topology_aware_voltage_start_values!(
         for k in eachindex(terminals)
             k <= length(magnitudes) || continue
             angle_value = k <= length(angles) ? angles[k] :
-                _canonical_start_angle(terminals[k])
+                _listed_start_angle(count(t -> !(t in nlabels), @view terminals[1:k]))
             add_equation!([(bus, terminals[k]) => 1.0],
                 magnitudes[k] * cis(angle_value), :source; weight=1.0e8)
             iszero(magnitudes[k]) && join!((bus, terminals[k]), earth)
@@ -693,7 +693,7 @@ function _set_topology_aware_voltage_start_values!(
     linecodes = get(net, "linecode", Dict{String,Any}())
     within_bus = Tuple{Tuple{String,String},Tuple{String,String},Float64}[]
     for family in ("line", "switch")
-        for (_, branch) in sort!(collect(get(net, family, Dict())); by=first)
+        for (_, branch) in _ordered(get(net, family, Dict()))
             family == "switch" && Bool(get(branch, "open_switch", false)) && continue
             bus_from = String(get(branch, "bus_from", ""))
             bus_to = String(get(branch, "bus_to", ""))
@@ -732,7 +732,7 @@ function _set_topology_aware_voltage_start_values!(
 
     # Ordinary per-coil YY transformers, including an off-three-phase
     # single-phase branch whose phase is determined by its from-side mapping.
-    for (tid, transformer) in sort!(collect(get(transformers, "single_phase", Dict())); by=first)
+    for (tid, transformer) in _ordered(get(transformers, "single_phase", Dict()))
         bus_from = String(get(transformer, "bus_from", ""))
         bus_to = String(get(transformer, "bus_to", ""))
         map_from = string.(get(transformer, "terminal_map_from", String[]))
@@ -751,7 +751,7 @@ function _set_topology_aware_voltage_start_values!(
 
     # Split-phase: both LV half-windings are referred to the same HV coil, but
     # winding 3 is dotted at the center tap and therefore has reversed polarity.
-    for (tid, transformer) in sort!(collect(get(transformers, "center_tap", Dict())); by=first)
+    for (tid, transformer) in _ordered(get(transformers, "center_tap", Dict()))
         bus_from = String(get(transformer, "bus_from", ""))
         bus_to = String(get(transformer, "bus_to", ""))
         map_from = string.(get(transformer, "terminal_map_from", String[]))
@@ -772,7 +772,7 @@ function _set_topology_aware_voltage_start_values!(
     # Yd/Dy ideal voltage transformations. Solving all rows simultaneously
     # makes the propagation direction independent of transformer orientation.
     for subtype in ("wye_delta", "delta_wye")
-        for (tid, transformer) in sort!(collect(get(transformers, subtype, Dict())); by=first)
+        for (tid, transformer) in _ordered(get(transformers, subtype, Dict()))
             wye_from = subtype == "wye_delta"
             bus_wye = String(get(transformer,
                 wye_from ? "bus_from" : "bus_to", ""))
@@ -805,8 +805,8 @@ function _set_topology_aware_voltage_start_values!(
 
     # Single-phase and open-delta regulators use their actual line-neutral or
     # line-line winding relations plus their galvanic common-bushing ties.
-    for (tid, transformer) in sort!(collect(get(transformers,
-            "single_phase_autotransformer", Dict())); by=first)
+    for (tid, transformer) in _ordered(get(transformers,
+            "single_phase_autotransformer", Dict()))
         bus_from = String(get(transformer, "bus_from", ""))
         bus_to = String(get(transformer, "bus_to", ""))
         map_from = string.(get(transformer, "terminal_map_from", String[]))
@@ -829,8 +829,8 @@ function _set_topology_aware_voltage_start_values!(
         "BCAC" => ((2, 3), (1, 3)),
         "CABA" => ((3, 1), (2, 1)),
     )
-    for (tid, transformer) in sort!(collect(get(transformers,
-            "open_delta_regulator", Dict())); by=first)
+    for (tid, transformer) in _ordered(get(transformers,
+            "open_delta_regulator", Dict()))
         bus_from = String(get(transformer, "bus_from", ""))
         bus_to = String(get(transformer, "bus_to", ""))
         map_from = string.(get(transformer, "terminal_map_from", String[]))
@@ -863,7 +863,7 @@ function _set_topology_aware_voltage_start_values!(
     end
 
     # General n-winding WYE/DELTA units, including delta_roll vector groups.
-    for (tid, transformer) in sort!(collect(get(transformers, "n_winding", Dict())); by=first)
+    for (tid, transformer) in _ordered(get(transformers, "n_winding", Dict()))
         windings = BMOPFTools._nw_windings(transformer)
         length(windings) >= 2 || continue
         ratios = BMOPFTools._nw_turns_ratios(transformer)
@@ -955,7 +955,7 @@ function _set_topology_aware_voltage_start_values!(
     end
     # A load usually draws from the phases of its bus as well; an earthing does not.
     earthed = Tuple{String,String}[]
-    for (_, shunt) in sort!(collect(get(net, "shunt", Dict())); by=first)
+    for (_, shunt) in _ordered(get(net, "shunt", Dict()))
         shunt isa AbstractDict || continue
         bus = String(get(shunt, "bus", ""))
         s_base = bases === nothing ? 1.0 : _ac_power_base(bases, bus)
@@ -973,12 +973,14 @@ function _set_topology_aware_voltage_start_values!(
 
     # Weak deterministic prior for degrees of freedom not fixed by the ideal
     # transport equations (notably floating delta common mode).
-    for key in keys_all
-        terminals = get(bus_terminals, key[1], String[])
+    for (bus, terminals) in _ordered(bus_terminals)
         neutral = BMOPFTools._neutral_terminal(terminals, nlabels)
-        target = key[2] == neutral ? 0.0 + 0.0im :
-            cis(_canonical_start_angle(key[2]))
-        add_equation!([key => 1.0], scale(key) * target, :prior; weight=1.0)
+        phases = filter(!=(neutral), terminals)
+        for t in terminals
+            target = t == neutral ? 0.0 + 0.0im :
+                cis(_listed_start_angle(findfirst(==(t), phases)))
+            add_equation!([(bus, t) => 1.0], scale((bus, t)) * target, :prior; weight=1.0)
+        end
     end
 
     row_indices = Int[]; column_indices = Int[]; coefficients = Float64[]
@@ -1086,7 +1088,7 @@ function _set_yd_dy_start_values!(
     start_complex(real_variable, imag_variable) = complex(
         start_component(real_variable), start_component(imag_variable))
     for subtype in ("wye_delta", "delta_wye")
-        for (tid, xfmr) in get(xfmr_dict, subtype, Dict())
+        for (tid, xfmr) in _ordered(get(xfmr_dict, subtype, Dict()))
             wye_is_from = (subtype == "wye_delta")
             b_wye = wye_is_from ? get(xfmr, "bus_from", "") : get(xfmr, "bus_to", "")
             b_del = wye_is_from ? get(xfmr, "bus_to",   "") : get(xfmr, "bus_from", "")
@@ -1221,7 +1223,7 @@ function _build_vars(model, net, bus_terminals, grounded)
     tap          = _add_tap_variables!(model, net)
     cr_nw, ci_nw = _add_nwinding_variables!(model, net)
     cri,   cii   = _add_ibr_variables!(model, net)
-    cr_gnd,ci_gnd= _add_ground_variables!(model, grounded)
+    cr_gnd,ci_gnd= _add_ground_variables!(model, bus_terminals, grounded)
 
     base = Dict{Symbol,Any}(
         :vr => vr, :vi => vi,

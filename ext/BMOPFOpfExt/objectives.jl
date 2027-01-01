@@ -429,7 +429,7 @@ const _SWITCH_LOSS_NOTE = "BMOPF models a switch as an ideal closure with no " *
 # core is recorded in that transformer's ledger entry and counted there.
 function _standalone_shunts(net)
     core = BMOPFTools._core_shunt_owners(net)
-    return [string(id) => sh for (id, sh) in get(net, "shunt", Dict())
+    return [string(id) => sh for (id, sh) in _ordered(get(net, "shunt", Dict()))
             if sh isa AbstractDict && !haskey(core, string(id))]
 end
 
@@ -669,7 +669,7 @@ function BMOPFTools.opf_total_loss(ctx::OpfContext; blocks = _LOSS_BLOCKS)
     terms = Any[]
     for b in blocks
         if b == "dc_branch"
-            for id in keys(get(ctx.net, "dc_branch", Dict()))
+            for (id, _) in _ordered(get(ctx.net, "dc_branch", Dict()))
                 loss = _dc_branch_loss_expr(ctx, id)
                 loss === nothing || push!(terms, loss)
             end
@@ -682,7 +682,7 @@ function BMOPFTools.opf_total_loss(ctx::OpfContext; blocks = _LOSS_BLOCKS)
             end
             continue
         end
-        for (_, recs) in get(ctx.branch_inj, b, Dict{String,Any}())
+        for (_, recs) in _ordered(get(ctx.branch_inj, b, Dict{String,Any}()))
             push!(terms, _element_loss_expr(ctx, recs))
         end
     end

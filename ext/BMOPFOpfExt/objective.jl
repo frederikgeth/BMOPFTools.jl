@@ -62,7 +62,7 @@ function _generation_cost_expr(model, net, vars)
 
     obj = JuMP.QuadExpr()
 
-    for (gid, gen) in get(net, "generator", Dict())
+    for (gid, gen) in _ordered(get(net, "generator", Dict()))
         bus  = get(gen, "bus", "")
         tm   = Vector{String}(get(gen, "terminal_map", String[]))
         cfg  = get(gen, "configuration", "WYE")
@@ -96,7 +96,7 @@ function _generation_cost_expr(model, net, vars)
     # The source's terminal voltages are fixed, so P_k is linear in cr_src/ci_src
     # (dvr/dvi are constants) and the linear cost term is exact.
     cr_src = vars[:cr_src]; ci_src = vars[:ci_src]
-    for (sid, vs) in get(net, "voltage_source", Dict())
+    for (sid, vs) in _ordered(get(net, "voltage_source", Dict()))
         vs isa Dict || continue
         bus  = get(vs, "bus", "")
         tm   = Vector{String}(get(vs, "terminal_map", String[]))
@@ -127,7 +127,7 @@ function _generation_cost_expr(model, net, vars)
     end
 
     # ── IBR dispatch cost (same structure as generator) ─────────────────
-    for (inv_id, inv) in get(net, "ibr", Dict())
+    for (inv_id, inv) in _ordered(get(net, "ibr", Dict()))
         inv isa Dict || continue
         bus  = get(inv, "bus", "")
         tm   = Vector{String}(get(inv, "terminal_map", String[]))

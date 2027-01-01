@@ -61,7 +61,7 @@ function _add_voltage_bounds!(model, net, bus_terminals, grounded, vars;
     fixed = _source_fixed_terminals(net)
     nlabels = BMOPFTools._neutral_labels(net)
 
-    for (bid, bus) in get(net, "bus", Dict())
+    for (bid, bus) in _ordered(get(net, "bus", Dict()))
         _validate_magnitude_fields(bus, "Bus '$bid'")
         v_min = get(bus, "v_min", nothing)
         v_max = get(bus, "v_max", nothing)
@@ -118,7 +118,7 @@ function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
     register(family, index, cref) = _register_semantic_constraint!(
         constraint_context, family, index, cref)
 
-    for (bid, bus) in get(net, "bus", Dict())
+    for (bid, bus) in _ordered(get(net, "bus", Dict()))
         _validate_magnitude_fields(bus, "Bus '$bid'")
         terminals = get(bus_terminals, bid, String[])
         neutral   = BMOPFTools._neutral_terminal(bus)
@@ -371,14 +371,14 @@ function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
 end
 
 """
-    _add_kcl_constraints!(model, kcl_r, kcl_i)
+    _add_kcl_constraints!(model, bus_terminals, kcl_r, kcl_i)
 
 Enforce KCL: for every (bus, terminal) accumulator, add == 0 constraints.
 """
-function _add_kcl_constraints!(model, kcl_r, kcl_i)
+function _add_kcl_constraints!(model, bus_terminals, kcl_r, kcl_i)
     refs_r = Dict{Any,Any}()
     refs_i = Dict{Any,Any}()
-    for key in keys(kcl_r)
+    for key in _ordered_terminals(bus_terminals, keys(kcl_r))
         refs_r[key] = @constraint(model, kcl_r[key] == 0)
         refs_i[key] = @constraint(model, kcl_i[key] == 0)
     end

@@ -20,7 +20,7 @@ function _add_capacitor_constraints!(net, vars, kcl_r, kcl_i)
     vr = vars[:vr]; vi = vars[:vi]
     nlabels = BMOPFTools._cap_neutral_labels(net)
 
-    for (cid, cap) in get(net, "capacitor", Dict())
+    for (cid, cap) in _ordered(get(net, "capacitor", Dict()))
         cap isa Dict || continue
         tm, B = BMOPFTools._cap_bmatrix(cap; neutral_labels=nlabels, name=cid)
         isempty(tm) && continue

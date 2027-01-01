@@ -186,7 +186,7 @@ function _add_line_constraints!(model, net, vars, kcl_r, kcl_i;
     register(family, index, cref) = _register_semantic_constraint!(
         constraint_context, family, index, cref)
 
-    for (lid, line) in get(net, "line", Dict())
+    for (lid, line) in _ordered(get(net, "line", Dict()))
         R, X, n_c = _line_z_matrix(line, linecodes)
         if n_c == 0
             throw(ArgumentError("Line '$lid': no impedance source (missing/unknown linecode or series matrices). Declare exact zero impedance explicitly for an ideal line."))
@@ -407,7 +407,7 @@ function _add_line_angle_constraints!(model, net, vars; constraint_context=nothi
     # Terminal roles are resolved once for the whole case.
     is_phase = BMOPFTools._line_angle_phase_test(net)
 
-    for (lid, line) in get(net, "line", Dict())
+    for (lid, line) in _ordered(get(net, "line", Dict()))
         va_diff_min = get(line, "va_diff_min", nothing)
         va_diff_max = get(line, "va_diff_max", nothing)
         (va_diff_min === nothing && va_diff_max === nothing) && continue
@@ -461,7 +461,7 @@ function _add_switch_constraints!(model, net, vars, kcl_r, kcl_i;
     register(family, index, cref) = _register_semantic_constraint!(
         constraint_context, family, index, cref)
 
-    for (sid, sw) in get(net, "switch", Dict())
+    for (sid, sw) in _ordered(get(net, "switch", Dict()))
         b_fr  = sw["bus_from"]
         b_to  = sw["bus_to"]
         tmfr  = Vector{String}(get(sw, "terminal_map_from", String[]))

@@ -2555,7 +2555,8 @@ function _native_device_family!(ctx::OpfContext, family::Symbol,
                                     parameterized_profiles=parameterized_profiles,
                                     coefficient=coefficient)
     elseif family == :grounding
-        () -> _add_ground_injections!(vars, kcl_r, kcl_i, ctx.grounded)
+        () -> _add_ground_injections!(vars, kcl_r, kcl_i,
+                                      ctx.bus_terminals, ctx.grounded)
     else
         throw(ArgumentError("unsupported native OPF device family '$family'"))
     end
@@ -2568,7 +2569,7 @@ function _native_device_family!(ctx::OpfContext, family::Symbol,
 end
 
 """
-    _add_ground_injections!(vars, kcl_r, kcl_i, grounded)
+    _add_ground_injections!(vars, kcl_r, kcl_i, bus_terminals, grounded)
 
 Inject the free ground current `cr_gnd`/`ci_gnd` into the KCL accumulator at every
 perfectly grounded terminal (current flowing from earth into the node). The
@@ -2576,9 +2577,9 @@ terminal voltage is fixed to 0; this current is what the solid ground sinks or
 sources, giving KCL the degree of freedom to balance the branch currents arriving
 at a grounded node — the physical earth-return path.
 """
-function _add_ground_injections!(vars, kcl_r, kcl_i, grounded)
+function _add_ground_injections!(vars, kcl_r, kcl_i, bus_terminals, grounded)
     cr_gnd = vars[:cr_gnd]; ci_gnd = vars[:ci_gnd]
-    for (bid, t) in grounded
+    for (bid, t) in _ordered_terminals(bus_terminals, grounded)
         _kcl_add!(kcl_r, kcl_i, bid, t, cr_gnd[(bid,t)], ci_gnd[(bid,t)])
     end
 end
@@ -3023,7 +3024,7 @@ function BMOPFTools.set_opf_start_values!(ctx::OpfContext)
     return _run_opf_stage!(ctx, :start_values, () -> begin
         _validate_native_transformers(ctx.net)
         if !haskey(ctx.build_spec.family_builders, :voltage_source)
-            for (sid, vs) in get(ctx.net, "voltage_source", Dict())
+            for (sid, vs) in _ordered(get(ctx.net, "voltage_source", Dict()))
                 haskey(ctx.build_spec.component_builders, (:voltage_source, string(sid))) && continue
                 _validate_source_reference(sid, vs, ctx.vars)
             end
@@ -3095,7 +3096,7 @@ function _enforce_kcl!(ctx::OpfContext)
         _register_dynamic_auxiliary_variables!(ctx)
         _register_native_variable_bounds!(ctx)
         kcl_r_refs, kcl_i_refs =
-            _add_kcl_constraints!(ctx.model, ctx.kcl_r, ctx.kcl_i)
+            _add_kcl_constraints!(ctx.model, ctx.bus_terminals, ctx.kcl_r, ctx.kcl_i)
         for (index, cref) in kcl_r_refs
             BMOPFTools.register_opf_object!(ctx,
                 BMOPFTools.OpfModelKey(:constraint, :kcl_r, index), cref)
@@ -3104,7 +3105,7 @@ function _enforce_kcl!(ctx::OpfContext)
             BMOPFTools.register_opf_object!(ctx,
                 BMOPFTools.OpfModelKey(:constraint, :kcl_i, index), cref)
         end
-        _add_dc_kcl_constraints!(ctx.model, ctx.vars;
+        _add_dc_kcl_constraints!(ctx.model, ctx.net, ctx.vars;
                                  constraint_context=ctx)
     end; required=(:device_physics,))
     ctx.lifecycle[] = :kcl_finalized

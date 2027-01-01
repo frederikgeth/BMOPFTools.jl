@@ -219,6 +219,7 @@ end
 function _ibr_total_active_power(ctx, ibr::String)
     keys = [key for key in BMOPFTools.opf_object_keys(ctx; kind=:variable)
             if key.family === :p_ibr && key.index[1] == ibr]
+    sort!(keys; by=key -> key.index)    # one sum, whatever the hash order
     isempty(keys) && throw(ArgumentError(
         "solve_multiperiod_opf: IBR '$ibr' has no active-power variable in the model"))
     return sum(BMOPFTools.opf_object(ctx, key) for key in keys)
