@@ -815,7 +815,7 @@ function _check_ideal_topology!(net::Dict{String,Any}, findings::Vector{Finding}
                        "`fix_case` removes it." : "")
         end
         isempty(loop.ratios) || (text *= _ideal_loop_tap_note(
-            ["transformer '$(r.id)' winding $(r.winding)" for r in loop.ratios[2:end]]))
+            ["transformer '$(r.id)' winding $(r.winding)" for r in loop.ratios[2:end]], loop.decided))
         if loop.kind !== :bond && !earthed && !isempty(loop.bonds)
             text *= _ideal_loop_bond_note(loop.bonds)
             is_xfmr || (text *= _ideal_loop_bond_remedy(net, loop, fixable))
@@ -831,6 +831,7 @@ function _check_ideal_topology!(net::Dict{String,Any}, findings::Vector{Finding}
                 "regulator_bonds"=>loop.bonds,
                 "free_taps"=>[Dict{String,Any}("id"=>r.id, "winding"=>r.winding,
                     "dependent_ratio"=>r.ratio) for r in loop.ratios],
+                "decided"=>loop.decided,
                 "removable_by_fix_case"=>fixable,
                 "remedy"=>earthed ? "remove_earthed_ideal_conductor" :
                     fixable ? "remove_conductor_that_repeats_regulator_bond" :

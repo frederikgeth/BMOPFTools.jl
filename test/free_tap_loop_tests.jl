@@ -262,3 +262,52 @@ end
         @test all(ranges[k][1] <= ratio <= ranges[k][2] for (k, ratio) in ratios)
     end
 end
+
+@testset "Free tap: the work is bounded" begin
+    Row, Basis = BMOPFTools._IdealRatioRow{Int}, BMOPFTools._IdealRowBasis{Int}
+    limit = BMOPFTools._IDEAL_RATIO_MAX_WINDINGS
+    function search(rows; fixed=())
+        basis, work = Basis(), Ref(0)
+        foreach(row -> BMOPFTools._ideal_row_add!(basis, row), fixed)
+        return BMOPFTools._ideal_ratio_row_loops(basis, rows; work), work[]
+    end
+    # Units that share a free neutral (node 0), each with a bypass of its own, are separate
+    # loops: one vector each, whatever their number.
+    star(m, lo, hi) = search([Row([k => 1.0, 0 => -1.0], [m + k => 1.0, 0 => -1.0], lo, hi) for k in 1:m];
+                             fixed=[(k => 1.0, m + k => -1.0) for k in 1:m])
+    for m in (2, 40)
+        loops, work = star(m, 1.01, 1.1)
+        @test isempty(loops) && work == m
+        loops, work = star(m, 0.9, 1.1)
+        @test [loop.row for loop in loops] == 1:m && work == m
+        @test all(loop -> loop.decided && length(loop.ratios) == 1, loops)
+    end
+    # An open chain has no loop and is not searched.
+    chain(m) = [Row([k => 1.0], [k + 1 => 1.0], 0.9, 1.1) for k in 1:m]
+    @test search(chain(400)) == (BMOPFTools._IdealRatioLoop[], 0)
+    # A ring at the limit is searched, and one beyond it is refused without a search.
+    ring(m, lo, hi) = search([Row([k => 1.0], [k % m + 1 => 1.0], lo, hi) for k in 1:m])
+    loops, work = ring(limit, 1.01, 1.1)
+    # At most three choices (two forms or the winding) per winding.
+    @test isempty(loops) && 0 < work <= 3^limit
+    for range in ((1.01, 1.1), (0.9, 1.1))
+        loops, work = ring(limit + 1, range...)
+        @test work == 0 && !only(loops).decided
+        @test all(pair -> pair.second === nothing, only(loops).ratios)
+    end
+    # Through both `analyze` and the build, which say that nothing was established.
+    buses = ["a"; ["m$k" for k in 1:limit]; "b"]
+    net = _free_tap_case(["R$k" => _ideal_unit(buses[k], buses[k+1]; _free(1.01, 1.1)...)
+                          for k in 1:limit+1]; buses)
+    finding = only(_ideal_loop_findings(net))
+    @test finding.detail["decided"] === false && length(finding.detail["free_taps"]) == limit + 1
+    @test occursin("not established", finding.message)
+    @test_throws "not established" build_opf_model(net; optimizer=Ipopt.Optimizer)
+    # No ideal winding at all, and none with a free tap.
+    for units in ([], ["R1" => _ideal_unit("a", "b"; tap_ratio=1.05)])
+        case = _free_tap_case(units; bypass=[], phases=["1"])
+        @test isempty(_ideal_loop_findings(case))
+        isempty(units) || @test _bond_builds(case)
+    end
+    @test _bond_builds(_bond_loop_case([("reg", "mid", 0.1)]))
+end

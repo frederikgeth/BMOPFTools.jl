@@ -1097,14 +1097,23 @@ const _IDEAL_RATIO_RTOL = 1e-9
 # A range no wider than the margin states one ratio.
 _is_single_ratio(lo, hi) = hi - lo <= _IDEAL_RATIO_RTOL * hi
 
+# The most windings with a variable ratio in one loop that the search takes on. Its work
+# grows exponentially with this number. The limit is on the loop and not on the work, so
+# that validation and the builders agree whatever the order and scaling of the rows.
+const _IDEAL_RATIO_MAX_WINDINGS = 8
+
+const _IdealRatioLoop = @NamedTuple{row::Int, ratios::Vector{Pair{Int,Union{Nothing,Float64}}},
+                                    bonds::Vector{String}, decided::Bool}
+
 """
-    _ideal_ratio_row_loops(basis, rows) -> Vector{NamedTuple}
+    _ideal_ratio_row_loops(basis, rows; work=Ref(0)) -> Vector{_IdealRatioLoop}
 
 The [`_IdealRatioRow`](@ref)s that are dependent on the recorded rows of `basis` and on
-the rows before them at **some** ratios within their ranges, each as `(row, ratios, bonds)`:
+the other rows at **some** ratios within their ranges, each as `(row, ratios, bonds, decided)`:
 the index of the row, one set of ratios that makes it dependent (`index => ratio` for
-every winding with a variable ratio in the loop), and the regulator bonds the loop
-runs through. A ratio is `nothing` where every ratio makes the row dependent.
+every winding with a variable ratio in the loop, the reported one first), and the
+regulator bonds the loop runs through. A ratio is `nothing` where every ratio makes the
+row dependent. The rows that are not reported are independent at every ratio.
 
 A winding behind a closed bypass is the simple case: the bypass makes the two coil
 voltages equal, so the row is dependent at ratio 1 and at no other. Other ideal
@@ -1116,119 +1125,200 @@ numbers `λ`, `μ`, not all zero, with
 
     Σ λ_i·primary_i − Σ μ_i·secondary_i = 0,   μ_i = ratio_i·λ_i,   lo_i ≤ ratio_i ≤ hi_i.
 
-This is a linear system with one sign condition per winding, and
-`_ideal_ratio_dependence` decides it.
+This is a linear system with one sign condition per winding. Its solutions are split into
+parts that share no winding, so that windings in separate loops are judged
+separately, and `_ideal_ratio_vertex` searches each part. A part with more than
+`_IDEAL_RATIO_MAX_WINDINGS` windings is not searched. It is reported with `decided=false`
+and every ratio `nothing`, because a singular model must not pass unreported. `work` counts the
+vectors the search tests.
 
 Where the loop runs through one variable ratio, an energized network has no other
 operating point: away from that ratio the rows force the winding voltage to zero.
 With several, other ratios can be feasible for particular voltages, and the row is
 still reported. The windings of a ganged unit count as independent ratios.
 """
-function _ideal_ratio_row_loops(basis::_IdealRowBasis{K}, rows::Vector{_IdealRatioRow{K}}) where {K}
-    reduced = [(primary=_ideal_row_reduce(basis, r.primary),
-                secondary=_ideal_row_reduce(basis, r.secondary)) for r in rows]
-    unknowns = [Set{K}(k for side in r for k in keys(side) if !(k isa _RegulatorBond)) for r in reduced]
-    loops = @NamedTuple{row::Int, ratios::Vector{Pair{Int,Union{Nothing,Float64}}}, bonds::Vector{String}}[]
-    accepted = Dict{K,Vector{Int}}()                 # independent rows by unknown
-    for k in eachindex(rows)
-        # Alone first: a winding that needs no other free tap is reported without one.
-        group = [k]
-        x = _ideal_ratio_dependence(rows[group], reduced[group], unknowns[group])
-        if x === nothing
-            group = _ideal_ratio_group(k, unknowns, accepted)
-            length(group) == 1 ||
-                (x = _ideal_ratio_dependence(rows[group], reduced[group], unknowns[group]))
-        end
-        if x === nothing
-            foreach(key -> push!(get!(accepted, key, Int[]), k), unknowns[k])
-            continue
-        end
-        (; λ, μ) = x
-        members = [j for j in eachindex(group) if λ[j] != 0 || μ[j] != 0]
-        ratios = Pair{Int,Union{Nothing,Float64}}[
-            group[j] => (isempty(unknowns[group[j]]) ? nothing :
-                         clamp(μ[j] / λ[j], rows[group[j]].lo, rows[group[j]].hi)) for j in members]
+function _ideal_ratio_row_loops(basis::_IdealRowBasis{K}, rows::Vector{_IdealRatioRow{K}};
+                                work=Ref(0)) where {K}
+    sides = [(_ideal_row_reduce(basis, r.primary), _ideal_row_reduce(basis, r.secondary)) for r in rows]
+    foreach(pair -> foreach(side -> filter!(kv -> !(kv.first isa _RegulatorBond), side), pair), sides)
+    loops = _IdealRatioLoop[]
+    function report!(windings, λ, μ)
         combined = Pair{K,Float64}[]
-        for j in members
-            append!(combined, (key => λ[j] * a for (key, a) in rows[group[j]].primary))
-            append!(combined, (key => -μ[j] * a for (key, a) in rows[group[j]].secondary))
+        for (j, i) in enumerate(windings)
+            append!(combined, (key => λ[j] * a for (key, a) in rows[i].primary))
+            append!(combined, (key => -μ[j] * a for (key, a) in rows[i].secondary))
         end
-        push!(loops, (; row=k, ratios, bonds=_ideal_row_bonds(basis, combined)))
+        ratio(j, i) = all(isempty, sides[i]) ? nothing : clamp(μ[j] / λ[j], rows[i].lo, rows[i].hi)
+        ratios = Pair{Int,Union{Nothing,Float64}}[i => ratio(j, i) for (j, i) in enumerate(windings)]
+        push!(loops, (; row=last(windings), ratios=reverse!(ratios),
+                      bonds=_ideal_row_bonds(basis, combined), decided=true))
     end
-    return loops
+    # A row without unknowns repeats data at every ratio.
+    for i in eachindex(rows)
+        all(isempty, sides[i]) && report!([i], [1.0], [rows[i].hi])
+    end
+    pending = _ideal_ratio_groups(sides)
+    while !isempty(pending)
+        group = pop!(pending)
+        solutions = _ideal_ratio_solutions(rows, sides, group)
+        for (part, Z) in _ideal_ratio_parts(solutions)
+            windings = group[part]
+            if length(part) > _IDEAL_RATIO_MAX_WINDINGS
+                push!(loops, (; row=last(windings), ratios=Pair{Int,Union{Nothing,Float64}}[
+                    i => nothing for i in reverse(windings)], bonds=String[], decided=false))
+                continue
+            end
+            x = _ideal_ratio_vertex(Z, _ideal_ratio_forms(rows[windings]), 1, work)
+            x === nothing && continue
+            m = length(part)
+            μ = x[m+1:2m] .* _middle_ratio.(rows[windings])
+            used = findall(!iszero, x[1:m])
+            report!(windings[used], x[used], μ[used])
+            push!(pending, setdiff(windings, windings[last(used)]))      # what is left of the part
+        end
+    end
+    return sort!(loops; by=loop -> loop.row)
 end
 
-# Row `k` first, then the accepted rows joined to it by shared unknowns. No other
-# row can take part in a dependence of row `k`.
-function _ideal_ratio_group(k, unknowns, accepted)
-    group = [k]; seen = Set(group)
-    for j in group, key in unknowns[j], i in get(accepted, key, ())   # `group` grows as it is read
-        i in seen || (push!(seen, i); push!(group, i))
+# The system is written in ratios relative to the middle of each range, which takes
+# the turns ratios out of its coefficients.
+_middle_ratio(r::_IdealRatioRow) = sqrt(r.lo * r.hi)
+
+# The rows that can take part in a dependence, grouped by shared unknowns. An unknown
+# that only one coil has forces the `λ` or `μ` of that coil to zero and, since ratios are
+# positive, takes the winding out, which can leave another unknown with one coil. This
+# removes every open chain. A coil held at fixed voltages has no unknown and leaves its
+# number free, so it takes nothing out.
+function _ideal_ratio_groups(sides)
+    K = keytype(eltype(eltype(sides)))
+    coils = Dict{K,Vector{Int}}()                    # one entry per coil, by winding
+    for (i, pair) in enumerate(sides), side in pair, key in keys(side)
+        push!(get!(coils, key, Int[]), i)
     end
-    return group
+    left = [!all(isempty, pair) for pair in sides]
+    uses = Dict(key => length(v) for (key, v) in coils)
+    out = Int[only(coils[key]) for (key, n) in uses if n == 1]
+    while !isempty(out)
+        i = pop!(out); left[i] || continue
+        left[i] = false
+        for side in sides[i], key in keys(side)
+            uses[key] -= 1
+            uses[key] == 1 && append!(out, (j for j in coils[key] if left[j]))
+        end
+    end
+    joined = _DisjointSets{Int}()
+    for v in values(coils)
+        kept = filter(i -> left[i], v)
+        foreach(i -> _ds_union!(joined, first(kept), i), kept)
+    end
+    groups = Dict{Int,Vector{Int}}()
+    for i in eachindex(sides)
+        left[i] && push!(get!(groups, _ds_find!(joined, i), Int[]), i)
+    end
+    return collect(values(groups))
 end
 
-"""
-    _ideal_ratio_dependence(rows, reduced, unknowns) -> Union{Nothing,NamedTuple}
+# A basis of the solutions `(λ, μ)` for the rows in `group`, as columns. Each has the fewest
+# nonzeros that the elimination order allows (one free variable and the pivots it needs).
+function _ideal_ratio_solutions(rows, sides, group)
+    m = length(group)
+    column = Dict{Any,Int}()
+    entries = Tuple{Int,Int,Float64}[]
+    for (j, i) in enumerate(group), (side, at, scale) in
+            zip(sides[i], (j, m + j), (1.0, -_middle_ratio(rows[i]))), (key, a) in side
+        push!(entries, (get!(column, key, length(column) + 1), at, a * scale))
+    end
+    M = zeros(length(column), 2m)
+    foreach(((r, c, a),) -> M[r, c] += a, entries)
+    pivots = Int[]
+    for r in axes(M, 1)
+        largest, at = findmax(abs, @view M[r:end, :])
+        largest <= _IDEAL_RATIO_RTOL && break
+        from, c = at[1] + r - 1, at[2]
+        from == r || (M[[r, from], :] = M[[from, r], :])
+        M[r, :] ./= M[r, c]
+        for other in axes(M, 1)
+            other == r || iszero(M[other, c]) ||
+                @views(M[other, :] .-= M[other, c] .* M[r, :])
+        end
+        push!(pivots, c)
+    end
+    free = setdiff(1:2m, pivots)
+    Z = zeros(2m, length(free))
+    for (k, c) in enumerate(free)
+        Z[c, k] = 1.0
+        foreach(((r, p),) -> Z[p, k] = -M[r, c], enumerate(pivots))
+    end
+    Z[abs.(Z) .<= _IDEAL_RATIO_RTOL] .= 0.0
+    return Z
+end
 
-The numbers `(λ, μ)` of `_ideal_ratio_row_loops` for one group of rows, or `nothing`
-when the rows are independent at every ratio within the ranges.
+# Split the space spanned by the columns of `Z` into parts that share no winding, each
+# as the windings and an orthonormal basis of their rows.
+function _ideal_ratio_parts(Z)
+    m = size(Z, 1) ÷ 2
+    uses = [findall(i -> !iszero(Z[i, k]) || !iszero(Z[m + i, k]), 1:m) for k in axes(Z, 2)]
+    joined = _DisjointSets{Int}()
+    for windings in uses, i in windings
+        _ds_union!(joined, first(windings), i)
+    end
+    members = Dict{Int,Vector{Int}}()
+    for (k, windings) in enumerate(uses)
+        push!(get!(members, _ds_find!(joined, first(windings)), Int[]), k)
+    end
+    return [begin
+                part = sort!(unique!(reduce(vcat, uses[columns])))
+                part, Matrix(qr(Z[[part; part .+ m], columns]).Q)
+            end for columns in values(members)]
+end
 
-The solutions of the linear system form a subspace. `λ_i·lo_i ≤ μ_i ≤ λ_i·hi_i`, or the
-same with both signs reversed, says that `hi_i·λ_i − μ_i` and `μ_i − lo_i·λ_i` do not have
-opposite signs. A vector of a subspace is a sum of vectors with the fewest nonzeros among these
-forms, none of which has a sign that the sum does not have. It is therefore enough to
-test the vectors on which as many forms as possible are zero, and they are finite in number.
-"""
-function _ideal_ratio_dependence(rows, reduced, unknowns)
+# The sign conditions of `_ideal_ratio_row_loops` as rows on `(λ, μ)`: `hi·λ − μ`, then `μ − lo·λ`.
+# The two of a winding must not have opposite signs.
+function _ideal_ratio_forms(rows)
     m = length(rows)
-    all(isempty, unknowns) && return (λ=ones(m), μ=[sqrt(r.lo * r.hi) for r in rows])
-    column = Dict(key => j for (j, key) in enumerate(reduce(union, unknowns)))
-    # Ratios relative to the middle of each range, so that the system is free of turns ratios.
-    middle = [sqrt(r.lo * r.hi) for r in rows]
-    system = zeros(length(column), 2m)               # columns λ_1…λ_m, μ_1…μ_m
-    for (i, sides) in enumerate(reduced)
-        for (key, a) in sides.primary
-            key isa _RegulatorBond || (system[column[key], i] += a)
-        end
-        for (key, a) in sides.secondary
-            key isa _RegulatorBond || (system[column[key], m + i] -= a * middle[i])
-        end
-    end
-    forms = zeros(2m, 2m)                            # hi·λ − μ, then μ − lo·λ
+    forms = zeros(2m, 2m)
     for (i, r) in enumerate(rows)
-        forms[i, i] = r.hi / middle[i] * (1 + _IDEAL_RATIO_RTOL)
+        forms[i, i] = r.hi / _middle_ratio(r) * (1 + _IDEAL_RATIO_RTOL)
         forms[i, m + i] = -1.0
-        forms[m + i, i] = -r.lo / middle[i] * (1 - _IDEAL_RATIO_RTOL)
+        forms[m + i, i] = -r.lo / _middle_ratio(r) * (1 - _IDEAL_RATIO_RTOL)
         forms[m + i, m + i] = 1.0
     end
-    x = _ideal_ratio_vertex(nullspace(system; rtol=_IDEAL_RATIO_RTOL), forms, 1)
-    return x === nothing ? nothing : (λ=x[1:m], μ=x[m+1:2m] .* middle)
+    return forms
 end
 
-# Search the subspace spanned by the columns of `Z` for a vector that meets the sign
-# conditions of `forms`, by setting forms of the windings from `first` on to zero.
-function _ideal_ratio_vertex(Z, forms, first)
+"""
+    _ideal_ratio_vertex(Z, forms, first, work) -> Union{Nothing,Vector}
+
+A vector `(λ, μ)` in the space spanned by the columns of `Z` that meets the sign conditions of
+`forms`, or `nothing` when there is none.
+
+A vector of a subspace is a sum of vectors with the fewest nonzeros among the forms, none
+of which has a sign that the sum does not have. It is therefore enough to test the
+vectors on which as many forms as possible are zero, and they are finite in number. The
+search sets forms of the windings from `first` on to zero, and `work` counts the vectors tested.
+"""
+function _ideal_ratio_vertex(Z, forms, first, work)
     m = size(Z, 1) ÷ 2
-    absent(Z, i) = @views norm(Z[i, :]) <= _IDEAL_RATIO_RTOL || norm(Z[m + i, :]) <= _IDEAL_RATIO_RTOL
-    zeroed(Z, i) = @views norm(Z[i, :]) <= _IDEAL_RATIO_RTOL && norm(Z[m + i, :]) <= _IDEAL_RATIO_RTOL
+    negligible(Z, i) = norm(@view Z[i, :]) <= _IDEAL_RATIO_RTOL
+    zeroed(Z, i) = negligible(Z, i) && negligible(Z, m + i)
     # Ratios are positive, so `λ_i` and `μ_i` are zero together.
-    while (i = findfirst(i -> absent(Z, i) && !zeroed(Z, i), 1:m)) !== nothing
+    while (i = findfirst(i -> negligible(Z, i) != negligible(Z, m + i), 1:m)) !== nothing
         Z = Z * nullspace(Z[[i, m + i], :]; atol=_IDEAL_RATIO_RTOL)
     end
     size(Z, 2) == 0 && return nothing
     if size(Z, 2) == 1
+        work[] += 1
         x = Z[:, 1] ./ maximum(abs, Z)
         foreach(i -> zeroed(Z, i) && (x[i] = x[m + i] = 0.0), 1:m)
         values = forms * x
-        negligible = _IDEAL_RATIO_RTOL / 1000        # well inside the margin of `forms`
-        opposed(a, b) = min(a, b) < -negligible && max(a, b) > negligible
+        tiny = _IDEAL_RATIO_RTOL / 1000              # well inside the margin of `forms`
+        opposed(a, b) = min(a, b) < -tiny && max(a, b) > tiny
         return any(i -> opposed(values[i], values[m + i]), 1:m) ? nothing : x
     end
     for i in first:m
         zeroed(Z, i) && continue
         for zero_rows in (forms[[i], :] * Z, forms[[m + i], :] * Z, Z[[i, m + i], :])
-            x = _ideal_ratio_vertex(Z * nullspace(zero_rows; rtol=_IDEAL_RATIO_RTOL), forms, i + 1)
+            x = _ideal_ratio_vertex(Z * nullspace(zero_rows; rtol=_IDEAL_RATIO_RTOL), forms, i + 1, work)
             x === nothing || return x
         end
     end
@@ -1237,9 +1327,12 @@ end
 
 # What a loop report says about the free taps of the loop: the windings other than the
 # reported one. Shared by validation and the OPF builders.
-_ideal_loop_tap_note(others) =
+_ideal_loop_tap_note(others, decided) = decided ?
     " The tap is free, and its range contains a ratio at which the relation is implied" *
-    (isempty(others) ? "." : ", together with the free tap of " * join(others, ", ", " and ") * ".")
+    (isempty(others) ? "." : ", together with the free tap of " * join(others, ", ", " and ") * ".") :
+    " This was not established: the tap is free, and the loop runs through " *
+    "$(length(others) + 1) windings with free taps, more than the $_IDEAL_RATIO_MAX_WINDINGS for which the " *
+    "check searches the tap ranges. The case is refused because its equations may be dependent."
 
 # What a loop report says about the regulator bonds the loop runs through. Shared
 # by validation and the OPF builders.
@@ -1402,7 +1495,7 @@ end
 
 Ideal AC elements whose voltage row is dependent, and whose current the
 network therefore does not determine, each as
-`(element, id, conductor, from, to, from_held, to_held, kind, bonds, ratios)`, where `from_held` and
+`(element, id, conductor, from, to, from_held, to_held, kind, bonds, ratios, decided)`, where `from_held` and
 `to_held` say whether an end is held at a fixed voltage. The ideal elements are closed
 switch conductors, line conductors whose whole impedance row is exactly zero (no
 self and no mutual impedance), the coil pairs of ideal `single_phase`
@@ -1411,7 +1504,8 @@ and the bonds of regulators (`kind` is `:bond` and `conductor` the position of
 the bonded terminal in the from map). `bonds` lists the regulators whose bonds
 the loop runs through. `ratios` is empty unless the winding has a free tap. It then lists
 the windings with a free tap in the loop, the reported one first, as `(id, winding, ratio)`
-with one set of from-to-to ratios at which the loop is dependent (`_ideal_ratio_row_loops`).
+with one set of from-to-to ratios at which the loop is dependent. `decided` is false where such a loop has too many free taps to search
+(`_ideal_ratio_row_loops`).
 
 The test is the row-independence test of [`_IdealRowBasis`](@ref), with every
 terminal held at a fixed voltage (`references` of [`_IdealNetwork`](@ref): perfect
@@ -1452,13 +1546,15 @@ function _ac_ideal_loops(net::Dict{String,Any}, ideal::_IdealNetwork=_IdealNetwo
     Node = Tuple{String,String}
     loops = @NamedTuple{element::String, id::String, conductor::Int, from::Node, to::Node,
                         from_held::Bool, to_held::Bool, kind::Symbol, bonds::Vector{String},
-                        ratios::Vector{@NamedTuple{id::String, winding::Int, ratio::Union{Nothing,Float64}}}}[]
+                        ratios::Vector{@NamedTuple{id::String, winding::Int, ratio::Union{Nothing,Float64}}},
+                        decided::Bool}[]
+    Ratio = @NamedTuple{id::String, winding::Int, ratio::Union{Nothing,Float64}}
     Key = Union{Int32,_RegulatorBond}
     basis = _IdealRowBasis{Key}()
     unknown(terms) = Pair{Key,Float64}[t for t in terms if !(t.first in references)]
-    loop!(element, id, k, a, b, kind, bonds, ratios=[]) =
+    loop!(element, id, k, a, b, kind, bonds, ratios=Ratio[], decided=true) =
         push!(loops, (; element, id, conductor=k, from=_node_name(x, a), to=_node_name(x, b),
-                      from_held=a in references, to_held=b in references, kind, bonds, ratios))
+                      from_held=a in references, to_held=b in references, kind, bonds, ratios, decided))
     function row!(element, id, k, a, b, terms, kind=:conductor)
         free = unknown(terms)
         _ideal_row_add!(basis, free) ||
@@ -1481,7 +1577,7 @@ function _ac_ideal_loops(net::Dict{String,Any}, ideal::_IdealNetwork=_IdealNetwo
     for c in ideal.conductors
         row!(c.element, c.id, c.conductor, c.from, c.to, (c.from => 1.0, c.to => -1.0))
     end
-    windings = [_ac_ideal_transformer_rows(net); _ac_ideal_regulator_rows(net)]
+    windings = _IdealWindingRow[_ac_ideal_transformer_rows(net); _ac_ideal_regulator_rows(net)]
     numbered(terms, a=1.0) = [number(node) => a * b for (node, b) in terms]
     for (; id, winding, from, to, row) in windings
         _is_single_ratio(row.lo, row.hi) || continue
@@ -1491,12 +1587,13 @@ function _ac_ideal_loops(net::Dict{String,Any}, ideal::_IdealNetwork=_IdealNetwo
     # Free taps last: whether a ratio within the range closes a loop depends on
     # every fixed relation.
     filter!(w -> !_is_single_ratio(w.row.lo, w.row.hi), windings)
-    variable = [_IdealRatioRow{Key}(unknown(numbered(w.row.primary)), unknown(numbered(w.row.secondary)),
+    variable = _IdealRatioRow{Key}[_IdealRatioRow{Key}(unknown(numbered(w.row.primary)), unknown(numbered(w.row.secondary)),
                                     w.row.lo, w.row.hi) for w in windings]
     for loop in _ideal_ratio_row_loops(basis, variable)
         w = windings[loop.row]
         loop!("transformer", w.id, w.winding, number(w.from), number(w.to), :winding, loop.bonds,
-              [(; windings[k].id, windings[k].winding, ratio) for (k, ratio) in loop.ratios])
+              Ratio[(; windings[k].id, windings[k].winding, ratio) for (k, ratio) in loop.ratios],
+              loop.decided)
     end
     loops
 end

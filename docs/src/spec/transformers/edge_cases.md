@@ -93,7 +93,9 @@ the other ideal rows at some ratio within the tap range. If the range excludes e
 such ratio, the case is built and is infeasible, as with a fixed tap. The
 exception is a winding whose coil voltages are all fixed by sources, grounds and ideal ties to
 them. Its row repeats data at every ratio, so the case is refused at every tap,
-fixed or free.
+fixed or free. The ranges are searched for loops through at most 8 windings with a
+free tap. A longer loop is refused without a search, and the Finding says so
+(`decided` is false).
 
 Neither situation is visible from one transformer alone; both are properties of
 the case. Finite leakage around the parallel paths sets their current sharing.

@@ -146,14 +146,15 @@ end
 # contexts can share a model.
 function _check_ideal_ratio_rows!(model)
     windings = sort!(_ideal_ratio_rows(model); by=w -> w.owner)
-    loops = BMOPFTools._ideal_ratio_row_loops(_ideal_voltage_basis(model), [w.row for w in windings])
+    loops = BMOPFTools._ideal_ratio_row_loops(_ideal_voltage_basis(model),
+        BMOPFTools._IdealRatioRow{Any}[w.row for w in windings])
     owners = [w.owner for w in windings]
     empty!(windings)
     isempty(loops) && return nothing
     loop = first(loops)
     others = [owners[k] for (k, _) in loop.ratios if k != loop.row]
     _throw_ideal_winding_loop(owners[loop.row], loop.bonds;
-                              tap_note=BMOPFTools._ideal_loop_tap_note(others))
+                              tap_note=BMOPFTools._ideal_loop_tap_note(others, loop.decided))
 end
 
 _throw_ideal_winding_loop(owner, bonds; tap_note="") =
