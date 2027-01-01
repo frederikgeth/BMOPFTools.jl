@@ -110,6 +110,18 @@ function dc_and_capacitor_case()
         "dc_source" => record("sp" => at("A", "p", "p" => 300.0), "sq" => at("A", "q", "p" => 200.0)))
 end
 
+# Two more ways to build a model: with the network losses as the objective, and with
+# two coupled periods. Both add terms that `solve_opf` alone does not.
+function solve_loss_opf(net; model_hook!, per_unit)
+    function hook(ctx)
+        JuMP.set_objective(ctx.model, MIN_SENSE, opf_total_loss(ctx))
+        model_hook!(ctx)
+    end
+    return solve_opf(net; (model_hook!)=hook, per_unit)
+end
+solve_two_periods(net; model_hook!, per_unit) = solve_multiperiod_opf([net, net];
+    duration_hours=1.0, (model_hook!)=(ctx, _) -> model_hook!(ctx), per_unit)
+
 @testset "renaming terminals leaves the model unchanged" begin
     root = joinpath(@__DIR__, "data")
     quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
@@ -129,7 +141,8 @@ end
     end
     for (name, net) in cases
         maps = free_terminal_names(net) ? ANY_NAMES : PHASE_ROTATION
-        for (k, (kind, solve)) in enumerate(("pf" => solve_pf, "opf" => solve_opf, "feasibility" => solve_feasibility_opf)),
+        for (k, (kind, solve)) in enumerate(("pf" => solve_pf, "opf" => solve_opf, "feasibility" => solve_feasibility_opf,
+                                                "losses" => solve_loss_opf, "periods" => solve_two_periods)),
                 per_unit in (true, false)
             original = quiet(() -> attempt(() -> model_entries(built_model(solve, net; per_unit))))
             original === nothing && continue
@@ -147,7 +160,7 @@ end
                     "dc_bus", "dc_branch", "dc_load", "dc_source", "single_phase", "center_tap", "wye_delta",
                     "delta_wye", "n_winding", "single_phase_autotransformer", "open_delta_regulator"), components)
     @test get(built, "pf", 0) < get(built, "opf", 0) # solve_pf refuses a dispatch range
-    @test all(kind -> get(built, kind, 0) > 100, ("pf", "opf", "feasibility"))
+    @test all(kind -> get(built, kind, 0) > 100, ("pf", "opf", "feasibility", "losses", "periods"))
 end
 
 # The order that a bus lists is part of the case, and the comparison above must be

@@ -490,7 +490,8 @@ Four conditions apply to the first row:
   when those are recognized phase names, such as `a`, `b`, `c` or `1`, `2`, `3`.
   Exchanging such names changes what is called the positive sequence.
 
-The order is the same for every Julia version. A `model_hook!` keeps this
+The order is the same for every Julia version; the last digits of the start values
+can differ between versions. A `model_hook!` keeps this
 property only if it does not loop over a `Dict` or a `Set` to add variables,
 constraints or terms.
 
