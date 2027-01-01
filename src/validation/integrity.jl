@@ -24,6 +24,8 @@ Structural integrity checks:
   size; `i_max` vector length vs conductor count; load setpoint length vs
   configuration; source `v_magnitude`/`v_angle` lengths vs terminal map.
 - **Padded matrices**: all-zero row/column pairs in linecode impedances.
+- **Zero self-impedance**: a line conductor with mutual but no self-impedance, which
+  the OPF build refuses.
 - **Galvanic islands**: transformer windings are galvanic separations; each
   island needs a voltage reference (source, perfect grounding, or a
   grounding shunt) or its voltages are defined only up to a shift.
@@ -260,6 +262,7 @@ function integrity_check(net::Dict{String,Any},
     n_ref_issues += lines.n_issues
     n_dim_issues += _check_branch_limit_sizes!(net, findings, lines.code_sizes)
     n_dim_issues += _check_padded_matrices!(net, findings)
+    _check_zero_self_impedances!(net, findings)
 
     # --- galvanic islands: voltage reference required per island ---
     src_buses = Set(get(vs, "bus", "") for (_, vs) in get(net, "voltage_source", Dict()))

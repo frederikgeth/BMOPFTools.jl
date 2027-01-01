@@ -1,0 +1,51 @@
+{
+  "name": "line neutral with mutual but no self-impedance, between two earthed neutrals",
+  "bus": {
+    "s": {
+      "terminal_names": ["a", "n"],
+      "perfectly_grounded_terminals": ["n"]
+    },
+    "b": {
+      "terminal_names": ["a", "n"],
+      "perfectly_grounded_terminals": ["n"]
+    }
+  },
+  "voltage_source": {
+    "v": {
+      "bus": "s",
+      "terminal_map": ["a", "n"],
+      "v_magnitude": [230.0, 0.0],
+      "v_angle": [0.0, 0.0],
+      "cost": [1.0]
+    }
+  },
+  "linecode": {
+    "lc": {
+      "R_series_1_1": 0.2,
+      "R_series_1_2": 0.0,
+      "R_series_2_2": 0.0,
+      "X_series_1_1": 0.4,
+      "X_series_1_2": 0.1,
+      "X_series_2_2": 0.0
+    }
+  },
+  "line": {
+    "l": {
+      "bus_from": "s",
+      "bus_to": "b",
+      "terminal_map_from": ["a", "n"],
+      "terminal_map_to": ["a", "n"],
+      "linecode": "lc",
+      "length": 1.0
+    }
+  },
+  "load": {
+    "d": {
+      "bus": "b",
+      "terminal_map": ["a", "n"],
+      "configuration": "SINGLE_PHASE",
+      "p_nom": [2000.0],
+      "q_nom": [0.0]
+    }
+  }
+}

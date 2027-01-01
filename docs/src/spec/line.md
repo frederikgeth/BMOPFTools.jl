@@ -75,6 +75,7 @@ violating, or as unassessable, on a conductor the engine never bounded.
 | `s_max` on the neutral | Stamped, but degenerate since the neutral voltage is near zero | `W.DOM.POWER_LIMIT_NEUTRAL` | – |
 | Zero series impedance (or `length` zero) | An ideal connection: the end voltages are equal | `W.DOM.ZERO_LENGTH`, `W.DOM.LC_ZERO_R` | `runtests.jl` |
 | Zero-impedance lines or closed switches in a loop | The OPF build refuses the case | `E.INT.IDEAL_LOOP` | `opf_review_regression_tests.jl` |
+| A conductor with zero self-impedance and a nonzero mutual impedance in its row | The OPF build refuses the line | `E.INT.ZERO_SELF_IMPEDANCE` | `zero_self_impedance_tests.jl` |
 | Series resistance matrix with a negative eigenvalue | Built as given; the line can generate power | `W.PROV.NONPASSIVE` | `opf_tests.jl` |
 | Shunt conductance matrix not positive semidefinite | Built as given; the shunt can generate power | `W.PROV.NEGATIVE_G` | `opf_tests.jl` |
 | Very low impedance | Built as given | `W.DOM.LINE_LOW_IMPEDANCE`, `W.INT.LOW_IMPEDANCE_LINE` | `runtests.jl` |
@@ -96,6 +97,7 @@ that check line and linecode data are:
 | `E.INT.UNKNOWN_LINECODE`, `E.INT.LINE_IMPEDANCE_SOURCE` | E | Missing linecode, or not exactly one impedance source |
 | `E.INT.LINE_DIM_MISMATCH` | E | Matrix dimension differs from the terminal maps |
 | `E.INT.IDEAL_LOOP` | E | Zero-impedance lines or closed switches in a loop |
+| `E.INT.ZERO_SELF_IMPEDANCE` | E | Zero self-impedance with a nonzero mutual impedance in the same row |
 | `E.DOM.NEGATIVE_VALUE`, `W.DOM.LC_ZERO_R`, `W.DOM.ZERO_LENGTH` | E, W | Negative length; zero or negative self-resistance, or zero length |
 | `W.DOM.LINE_LOW_IMPEDANCE`, `W.INT.LOW_IMPEDANCE_LINE` | W | Very low series impedance |
 | `E.PROV.NONRECIPROCAL` | E | Impedance or shunt matrix not symmetric |
