@@ -391,8 +391,8 @@ function _transformer_current_residuals(units, findings, tol)
             end
             residual = isfinite(reported) ? abs(reported - s.current) : abs(magnitude - abs(s.current))
             scale = s.scale + magnitude
-            push!(rows, _ResidRow(() -> (where, Dict{String,Any}("transformer" => unit.id, "side" => w.side, "winding" => w.k)),
-                                  residual, scale, _resid_tolerance(atol, rtol, scale, cap)))
+            push!(rows, _current_row(() -> (where, Dict{String,Any}("transformer" => unit.id, "side" => w.side, "winding" => w.k)),
+                                     residual, magnitude + abs(s.current), scale, tol, "branch_current"))
         end
     end
     summary = _residual_summary(rows, n_total, unassessed, "A", rtol, atol,
@@ -429,18 +429,16 @@ Compare each rating of the case with the loading of its winding, as
 `(unit, cap, value, basis, status, reason)` with `status` `:within`,
 `:active`, `:violated` or `:unassessed`.
 
-The loading is the recomputed current, or the coil voltage times it. The
-voltages fix a current only to the tolerance of the winding current check; when
-that interval straddles the acceptance limit, the reported winding current
-decides if it satisfies the winding equation. When the voltages do not
-determine the current at all, a reported loading above the rating is a
-violation, and one below it is not evidence of compliance: the rating stays
-unassessed.
+The loading is the recomputed current, or the coil voltage times it. Voltage
+errors of `branch_current_rtol` move that current by up to the failure limit of
+the winding current check; when that interval straddles the acceptance limit, the
+reported winding current decides if it satisfies the winding equation within its
+tolerance. When the voltages do not determine the current at all, a reported
+loading above the rating is a violation, and one below it is not evidence of
+compliance: the rating stays unassessed.
 """
 function _transformer_rating_checks(units, tol, bound_status)
     out = NamedTuple[]
-    resolution(scale) = _resid_tolerance(tol["branch_current_abs"], tol["branch_current_rtol"],
-                                         scale, tol["current_residual_max_A"])
     status(value, limit) = ((viol, act) = bound_status(value, nothing, limit);
                             viol ? :violated : act ? :active : :within)
     for unit in units
@@ -457,19 +455,20 @@ function _transformer_rating_checks(units, tol, bound_status)
             power = cap.quantity === :power
             scale = power ? abs(s.voltage) : 1.0
             value = power ? scale * abs(s.current) : abs(s.rated)
-            u = scale * resolution(power ? s.scale : s.rated_scale)
             # The same loading from the reported winding current.
             reported_i = _xfmr_reported_current(s.reported)
             reported = power ? scale * _xfmr_reported_magnitude(s.reported) :
                 iszero(s.excitation) ? _xfmr_reported_magnitude(s.reported) : abs(reported_i + s.excitation)
             power && !isfinite(reported) && (reported = _evidence(get(s.reported, "s", nothing)))
+            agreement, u = scale .* _current_limits(tol, "branch_current", 2abs(power ? s.current : s.rated),
+                                                    power ? s.scale : s.rated_scale)
             add!(value, basis, status, reason=nothing) = push!(out, (; unit, cap, value, basis, status, reason))
             if isfinite(value)
                 if status(max(value - u, 0.0), cap.limit) === :violated
                     add!(value, "recomputed", :violated)
                 elseif status(value + u, cap.limit) !== :violated
                     add!(value, "recomputed", status(value, cap.limit))
-                elseif isfinite(reported) && abs(reported - value) <= u
+                elseif isfinite(reported) && abs(reported - value) <= agreement
                     add!(reported, "reported", status(reported, cap.limit))
                 else
                     add!(value, "recomputed", :unassessed, "current_not_resolved")

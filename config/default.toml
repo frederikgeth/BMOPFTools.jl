@@ -238,18 +238,25 @@ pf_residual_rtol = 1e-3
 # result that is not meant to be a circuit solution; the checks are then
 # reported as not assessed.
 equation_residuals = true
-# Nodal current balance (Kirchhoff's current law) at each reported terminal:
-# the residual is compared with kcl_abs plus kcl_rtol times the numerical
-# scale of the row, the sum of |Y_ij|·|V_j| and of the injected current
-# magnitudes. That scale measures cancellation in evaluating the sum, not a
-# physical current: on an unloaded 1 mΩ line at 1 kV it is 1 MA, and 1e-6 of
-# it accepts 2 A. Use current_residual_max_A for an engineering threshold.
+# Nodal current balance (Kirchhoff's current law) at each reported terminal: a
+# residual fails above kcl_abs plus kcl_rtol times the numerical scale of the
+# row, the sum of |Y_ij|·|V_j| and of the injected current magnitudes. That is
+# how far a relative voltage error of kcl_rtol can move the sum, not a physical
+# current: on an unloaded 1 mΩ line at 1 kV the scale is 2 MA, and 1e-6 of it
+# is 2 A. current_resolution_rtol limits what passes.
 kcl_rtol = 1e-6
 kcl_abs = 1e-6
 # Reported line end and transformer winding currents against the currents recomputed from the
 # reported voltages, with the same kind of numerical scale
 branch_current_rtol = 1e-6
 branch_current_abs = 1e-6
+# To pass, a current residual must also be at most this fraction of the physical
+# current of the row (the sum of the magnitudes of the currents it compares), or
+# current_resolution_A [A] if that is larger, plus the absolute part above. A
+# residual between that and the failure limit is not assessed: the reported
+# voltages do not resolve the current.
+current_resolution_rtol = 1e-3
+current_resolution_A = 1e-3
 # When positive, an engineering cap on the tolerance of the nodal balance and
 # the line end and transformer winding currents [A]: a residual above it fails whatever the scale.
 # 0 leaves the numerical tolerance alone.

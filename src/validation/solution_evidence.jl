@@ -203,6 +203,9 @@ const _SOL_OBJECTIVE_CODES = ("E.SOL.OBJECTIVE_MISMATCH",)
 # What each reason for an unassessed row means, for the Finding's message.
 const _UNASSESSED_ROW_TEXT = Dict(
     "evaluation_error" => "evaluating the check raised an error",
+    "voltages_do_not_resolve_current" =>
+        "the residual is not small against the current there, but an error in the last digits of the " *
+        "reported voltages could explain it, because an impedance there is very low",
     "custom_injection_current_not_reported" =>
         "the result records devices of a custom formulation (custom_injection) without the " *
         "terminals they connect to or their currents",
