@@ -50,6 +50,9 @@ const _HAS_EXAMODELS = _HAS_JUMP && _try_using(:ExaModels) &&
                        _try_using(:NLPModelsIpopt)
 const _HAS_QUALITY_TOOLS = _try_using(:Aqua) && _try_using(:ExplicitImports)
 const _HAS_RECIPESBASE = _try_using(:RecipesBase)
+# Imported by its test file: `using` would bring hundreds of its names into Main.
+const _HAS_PMD = !isnothing(Base.identify_package("PowerModelsDistribution"))
+_REQUIRE_TEST_DEPS && !_HAS_PMD && error("Required test dependency PowerModelsDistribution is missing")
 _HAS_JUMP && @assert !isnothing(Base.get_extension(BMOPFTools, :BMOPFOpfExt))
 
 # Remove the transformer nameplate power limit (`s_rating`) from a network so an
@@ -2522,6 +2525,10 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         @test eng60["settings"]["sbase_default"] == 5e6
     end
 
+    @testset "to_pmd — load models, frequency, voltage bases, vector group" begin
+        include("to_pmd_export_tests.jl")
+    end
+
     @testset "Migration — lumped transformer series fields → per-winding" begin
         # A nested delta_wye transformer carrying the lumped r_series/x_series
         # form (as emitted by from_dss/PowerIO) must be normalized on parse to
@@ -4431,6 +4438,11 @@ include("service_area_tests.jl")
             include("pvsystem_import_tests.jl")
             include("load_law_edit_opendss_tests.jl")
             include("dss_load_models_opendss_tests.jl")
+            if _HAS_PMD
+                include("to_pmd_solve_tests.jl")
+            else
+                @test_skip "Requires PowerModelsDistribution"
+            end
             include("open_delta_load_opendss_tests.jl")
             include("dss_line_ratings_opendss_tests.jl")
             include("grounding_edit_opendss_tests.jl")
