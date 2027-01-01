@@ -987,7 +987,7 @@ optimization reads:
 | bus `v_min`, `v_max` | `vm_lb`, `vm_ub`, one entry per terminal | all formulations |
 | bus `vn_max` | the entry of terminal 4 in `vm_ub` | formulations with an explicit neutral |
 | bus `vpn_min`, `vpn_max`, `vpp_min`, `vpp_max` | `vm_pair_lb`, `vm_pair_ub`: a list of `(terminal, terminal, limit)` | formulations with an explicit neutral |
-| line, linecode and switch `i_max` | `cm_ub` | formulations with an explicit neutral. For a line, `IVRUPowerModel` only bounds the real and the imaginary part each, so up to √2 times the limit passes |
+| line, linecode and switch `i_max` | `cm_ub` | formulations with an explicit neutral, `ACRUPowerModel` and `ACPUPowerModel`. For a line, `IVRUPowerModel` only bounds the real and the imaginary part each, so up to √2 times the limit passes |
 | line, linecode and switch `s_max` | `sm_ub` | see the warning below |
 | line `va_diff_min`, `va_diff_max` | `vad_lb`, `vad_ub` in degrees | formulations without an explicit neutral |
 | generator and voltage source `p_min`, `p_max`, `q_min`, `q_max` | `pg_lb`, `pg_ub`, `qg_lb`, `qg_ub` | all formulations |
