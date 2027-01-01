@@ -188,7 +188,7 @@
       "version": "0.1.0",
       "tool": "BMOPFTools.jl"
     },
-    "created": "2027-01-01T12:22:24Z",
+    "created": "2027-01-01T21:57:49Z",
     "license": "CC-BY-4.0",
     "$schema": "https://raw.githubusercontent.com/frederikgeth/bmopf-report/main/draft_schema_and_networks/draft_bmopf_schema.json"
   },
