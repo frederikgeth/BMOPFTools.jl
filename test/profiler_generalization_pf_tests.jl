@@ -434,14 +434,13 @@ using JuMP, Ipopt
         for t in ("a", "b", "c")
             @test vmag(rc, "it1", t) ≈ 400 / sqrt(3) rtol = 0.02
         end
-        # Unreferenced: the phase-to-phase voltages are still defined, but the
-        # phase-to-earth voltages are an arbitrary shift, the rank deficiency
-        # E.INT.NO_VOLTAGE_REFERENCE reports.
+        # Unreferenced: the phase-to-earth voltages are an arbitrary shift, the
+        # rank deficiency E.INT.NO_VOLTAGE_REFERENCE reports. No solved voltage
+        # is asserted here: the solver can stop at any shift, and a large one
+        # leaves too few digits for the phase-to-phase difference. The anchored
+        # copy below shows that the phase-to-phase voltages are defined.
         bare = sys("it_delta_island_unreferenced")
         @test "E.INT.NO_VOLTAGE_REFERENCE" in [f.code for f in errors(report(bare))]
-        rb = solve(bare)
-        @test vpp(rb, "it1", "a", "b") ≈ 400.0 rtol = 0.02
-        @test vpp(rb, "it1", "b", "c") ≈ 400.0 rtol = 0.02
         shift_cap = hypot(sum(rc["bus"]["it1"][t]["vr"] for t in ("a", "b", "c")) / 3,
                           sum(rc["bus"]["it1"][t]["vi"] for t in ("a", "b", "c")) / 3)
         @test shift_cap < 1.0          # capacitance pins the neutral point near earth
@@ -453,6 +452,8 @@ using JuMP, Ipopt
         padded["linecode"]["cable"]["B_from_2_2"] = 0.0; padded["linecode"]["cable"]["B_from_3_3"] = 0.0
         @test isempty(errors(report(sparse))) && isempty(errors(report(padded)))
         rs = solve(sparse); rp = solve(padded)
+        @test vpp(rs, "it1", "a", "b") ≈ 400.0 rtol = 0.02
+        @test vpp(rs, "it1", "b", "c") ≈ 400.0 rtol = 0.02
         for t in ("a", "b", "c")
             @test vmag(rs, "it1", t) ≈ vmag(rp, "it1", t) rtol = 1e-6
         end
