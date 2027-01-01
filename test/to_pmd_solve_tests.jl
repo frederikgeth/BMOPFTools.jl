@@ -571,6 +571,142 @@ end
     end
 end
 
+"""
+A unit behind a line, as a BMOPF network and as an OpenDSS deck. The voltage drop of the
+line makes the current of the core branch visible at both buses, also for an ideal unit.
+`dss` lists the OpenDSS transformers, `coils` the nodes of each core coil with its
+voltage, and `loads` the nodes, terminals and voltage of each load at bus "lv".
+`core` is the power of the branch of one coil at that voltage. OpenDSS gets it as a
+constant-impedance load, which states the sign and the position independently of both programs'
+transformer models.
+"""
+function _core_branch_case(subtype, unit, dss; coils, loads, core, lv, lv_grounded)
+    R, X, kw = 5.0, 10.0, [60.0, 25.0, 40.0]
+    abc = ["a", "b", "c"]
+    line = Dict{String,Any}("bus_from" => "s", "bus_to" => "hv", "terminal_map_from" => abc, "terminal_map_to" => abc)
+    merge!(line, _pattern("R_series" => R * (1:3 .== (1:3)'), "X_series" => X * (1:3 .== (1:3)')))
+    net = _pmd_case(subtype, unit, Dict{String,Any}("l$k" => Dict{String,Any}("bus" => "lv",
+            "terminal_map" => map, "configuration" => "SINGLE_PHASE", "p_nom" => [1e3 * kw[k]],
+            "q_nom" => [300 * kw[k]]) for (k, (_, map, _)) in enumerate(loads)); lv, lv_grounded)
+    net["bus"]["s"] = deepcopy(net["bus"]["hv"])
+    net["voltage_source"]["vs"]["bus"] = "s"
+    net["line"] = Dict{String,Any}("f" => line)
+    net["meta"] = Dict{String,Any}("frequency" => 50.0)
+    fixed(name, nodes, v, p, q, model) = "New Load.$name bus1=$nodes phases=1 kv=$(v / 1e3) " *
+        "kw=$(p / 1e3) kvar=$(q / 1e3) model=$model Vminpu=0 Vmaxpu=2"
+    reference = mktempdir() do dir
+        path = joinpath(dir, "core.dss")
+        write(path, """
+            Clear
+            Set DefaultBaseFreq=50
+            New Circuit.c basekv=11 pu=1 phases=3 bus1=s.1.2.3 model=ideal
+            New Line.f bus1=s.1.2.3 bus2=hv.1.2.3 phases=3 r1=$R r0=$R x1=$X x0=$X c1=0 c0=0 length=1
+            $(join(dss, "\n"))
+            $(join((fixed("core$k", nodes, v, core..., 2) for (k, (nodes, v)) in enumerate(coils)), "\n"))
+            $(join((fixed("l$k", nodes, v, 1e3 * kw[k], 300 * kw[k], 1) for (k, (nodes, _, v)) in enumerate(loads)), "\n"))
+            Set VoltageBases=[11, 0.4]
+            CalcVoltageBases
+            Set Tolerance=1e-9
+            Set MaxIterations=100
+            Solve
+            """)
+        _ods_volts(path)
+    end
+    return net, reference
+end
+
+@testset "sign, side and presence of the core branch, against OpenDSS" begin
+    S, H, L = 5e5, 11e3, 400.0
+    h, l = H / sqrt(3), L / sqrt(3)
+    abc, abcn = ["a", "b", "c"], ["a", "b", "c", "n"]
+    # OpenDSS has no transformer without impedance. This one's voltage drop is below the
+    # tolerance of the comparison by a factor of a hundred.
+    nearly_ideal = 1e-4
+    windings(list) = join(("~ wdg=$w bus=$bus conn=$conn kv=$(v / 1e3) kva=$(kva / 1e3) %r=$r"
+        for (w, (bus, conn, v, kva, r)) in enumerate(list)), "\n")
+    # Two windings with 1 % resistance each and 4 % reactance, which all sits at the to side.
+    function two(name, phases, from, to; kva=S, ideal)
+        r, x = ideal ? (nearly_ideal, nearly_ideal) : (1.0, 4.0)
+        "New Transformer.$name phases=$phases windings=2\n" *
+            windings([(from..., kva, r), (to..., kva, r)]) * "\n~ xhl=$x %noloadloss=0 %imag=0"
+    end
+    # `zf` and `zt` are the impedance bases of the two sides, as BMOPF states the impedance.
+    unit(from, to, vf, vt, zf, zt; ideal, extra...) = merge(Dict{String,Any}("terminal_map_from" => from,
+            "terminal_map_to" => to, "v_nom_from" => vf, "v_nom_to" => vt),
+        ideal ? Dict{String,Any}() : Dict{String,Any}("r_series_from" => 0.01zf, "r_series_to" => 0.01zt, "x_series_to" => 0.04zt),
+        Dict{String,Any}(String(k) => v for (k, v) in extra))
+    wye_loads = [("lv.$k.0", [abc[k], "n"], l) for k in 1:3]
+    one_load = [("lv.1.0", ["a", "n"], 230.0)]
+    # Each case: subtype, unit, OpenDSS units, core coils, loads, terminals of "lv", the
+    # grounded one, and the number of coils whose sum the unit's core branch states.
+    cases = (
+        "wye-delta" => ideal -> ("wye_delta", unit(abcn, abc, H, L, H^2 / S, L^2 / S; ideal),
+            [two("t", 3, ("hv.1.2.3.0", "wye", H), ("lv.1.2.0", "delta", L); ideal)],
+            [("lv.1.2", L), ("lv.2.0", L), ("lv.0.1", L)],
+            [("lv.1.2", ["a", "b"], L), ("lv.2.0", ["b", "c"], L), ("lv.0.1", ["c", "a"], L)], abc, "c", 3),
+        "delta-wye" => ideal -> ("delta_wye", unit(abc, abcn, H, L, H^2 / S, L^2 / S; ideal),
+            [two("t", 3, ("hv.1.2.3", "delta", H), ("lv.1.2.3.0", "wye", L); ideal)],
+            [("lv.$k.0", l) for k in 1:3], wye_loads, abcn, "n", 3),
+        "one coil, phase to neutral" => ideal -> ("single_phase",
+            unit(["a", "n"], ["a", "n"], h, 230.0, h^2 / S, 230.0^2 / S; ideal),
+            [two("t", 1, ("hv.1.0", "wye", h), ("lv.1.0", "wye", 230.0); ideal)],
+            [("lv.1.0", 230.0)], one_load, ["a", "n"], "n", 1),
+        "one coil, phase to phase, tap" => ideal -> ("single_phase",
+            unit(["a", "b"], ["a", "n"], H, 230.0, H^2 / S, 230.0^2 / S; ideal, tap=1.05),
+            [replace(two("t", 1, ("hv.1.2", "wye", H), ("lv.1.0", "wye", 230.0); ideal), "wdg=1" => "wdg=1 tap=1.05")],
+            [("lv.1.0", 230.0)], one_load, ["a", "n"], "n", 1),
+        "two coils" => ideal -> ("single_phase",
+            # Half the rating at 1/√3 of the voltage per coil.
+            unit(["a", "b", "n"], ["a", "b", "n"], H, L, 2h^2 / S, 2l^2 / S; ideal),
+            [two("t$k", 1, ("hv.$k.0", "wye", h), ("lv.$k.0", "wye", l); kva=S / 2, ideal) for k in 1:2],
+            [("lv.$k.0", l) for k in 1:2], wye_loads[1:2], ["a", "b", "n"], "n", 2),
+        "three coils" => ideal -> ("single_phase", unit(abcn, abcn, H, L, H^2 / S, L^2 / S; ideal),
+            [two("t", 3, ("hv.1.2.3.0", "wye", H), ("lv.1.2.3.0", "wye", L); ideal)],
+            [("lv.$k.0", l) for k in 1:3], wye_loads, abcn, "n", 3),
+        # A regulator states its core branch at the from side.
+        "regulator" => ideal -> ("single_phase_autotransformer",
+            unit(["a", "n"], ["a", "n"], h, h, h^2 / S, h^2 / S; ideal),
+            [two("t", 1, ("hv.1.0", "wye", h), ("lv.1.0", "wye", h); ideal)],
+            [("hv.1.0", h)], [("lv.1.0", ["a", "n"], h)], ["a", "n"], "n", 1))
+    for (name, spec) in cases, ideal in (false, true), capacitive in (false, true)
+        subtype, unit_data, dss, coils, loads, lv, lv_grounded, summed = spec(ideal)
+        @testset "$name, $(ideal ? "ideal" : "with impedance"), $(capacitive ? "capacitive" : "inductive")" begin
+            p, q = 15e3, capacitive ? -60e3 : 60e3
+            v = last(first(coils))
+            unit_data["g_no_load"], unit_data["b_no_load"] = summed * p / v^2, -summed * q / v^2
+            net, reference = _core_branch_case(subtype, unit_data, dss; coils, loads, core=(p, q), lv, lv_grounded)
+            @test _matches_opendss(_pmd_volts(net), reference)
+            # The comparison sees the sign: the reactive power at the opposite sign is far off.
+            net["transformer"][subtype]["t"]["b_no_load"] *= -1
+            @test !_matches_opendss(_pmd_volts(net), reference)
+        end
+    end
+end
+
+@testset "core branch of a unit with a list of windings, against solve_pf" begin
+    # One coil per winding behind a line, and a branch that takes 2 S at the terminals of winding 2.
+    diagonal(z) = z .* ((1:4) .== (1:4)')
+    function case(windings, x; g=2.0)
+        net = _pmd_line_case(_pattern("R_series" => diagonal(5.0), "X_series" => diagonal(10.0)), 4; frequency=50)
+        net["bus"]["r"]["perfectly_grounded_terminals"] = ["n"]
+        net["bus"]["lv"] = Dict{String,Any}("terminal_names" => ["a", "n"], "perfectly_grounded_terminals" => ["n"])
+        delete!(net, "load")
+        net["transformer"] = Dict{String,Any}("n_winding" => Dict{String,Any}("t" => Dict{String,Any}("s_rating" => 5e5,
+            "g_no_load" => g, "windings" => windings, "x_sc" => Dict{String,Any}("1_2" => x))))
+        return net
+    end
+    winding(bus, v; kw...) = merge(Dict{String,Any}("bus" => bus, "terminal_map" => ["a", "n"], "configuration" => "WYE",
+        "v_nom" => v, "r_winding" => 0.0), Dict{String,Any}(String(k) => v for (k, v) in kw))
+    hv = winding("r", 6350.0)
+    ideal = case([hv, winding("lv", 230.0)], 0.0)
+    @test _same_volts(_pmd_volts(ideal), _pf_volts_numbered(ideal))
+    @test !_same_volts(_pmd_volts(ideal), _pmd_volts(case([hv, winding("lv", 230.0)], 0.0; g=0.0)))
+    # Without resistance a tap on winding 2 is another nominal voltage there.
+    # `solve_pf` takes no tap of an n_winding unit.
+    tapped, same = case([hv, winding("lv", 230.0; tap_ratio=1.2)], 3.0), case([hv, winding("lv", 1.2 * 230.0)], 3.0)
+    @test _same_volts(_pmd_volts(tapped), _pf_volts_numbered(same))
+end
+
 # --- Limits --------------------------------------------------------------------
 
 """

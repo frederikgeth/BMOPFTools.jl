@@ -1,0 +1,4 @@
+- `to_pmd` exports a capacitive core branch (`b_no_load > 0`) of a two-winding transformer with its sign. It was exported as an inductive one of the same size.
+- `to_pmd` exports the core branch of a transformer without series impedance as a shunt across the excited coils. PowerModelsDistribution 0.16 loses the branch of such a unit. `center_tap` and `n_winding` units of this kind are now exported; they were skipped.
+- `to_pmd` exports the core branch of a regulator as a shunt at the from side, where BMOPF has it. PowerModelsDistribution had it at the to side.
+- `to_pmd` converts the core branch of an `n_winding` unit on the tapped voltage of winding 2. It was off by the square of the tap.

@@ -155,8 +155,8 @@
 "terminal_usage_tests.jl" = 4.4
 "three_leg_physics_tests.jl" = 10.2
 "to_dss — BMOPF → OpenDSS" = 3.0
-"to_pmd_export_tests.jl" = 4.0
-"to_pmd_solve_tests.jl" = 75.0
+"to_pmd_export_tests.jl" = 5.0
+"to_pmd_solve_tests.jl" = 80.0
 "transformer_current_rating_tests.jl" = 5.4
 "transformer_headroom_tests.jl" = 2.6
 "transformer_interoperability_tests.jl" = 6.9
