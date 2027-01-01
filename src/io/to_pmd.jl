@@ -16,7 +16,12 @@ BMOPFTools does not depend on PMD. Convert them to PMD's enums before calling
 - `sbase`: power base [W] written to `settings.sbase_default` (default 1e6).
 
 # Key reverse mappings
-- BMOPF `terminal_names` string arrays → PMD `terminals` int arrays
+- BMOPF `terminal_names` string arrays → PMD `terminals` int arrays, per bus: the
+  phases are 1, 2 and 3, and the neutral of the bus is 4, whatever its name. The
+  grounded return `n_ref` of [`from_dss`](@ref) is 4 on a bus without another
+  neutral, and otherwise a grounded terminal 5, which PMD accepts only with
+  `kron_reduce=false`. An `ArgumentError` is thrown for other names and for two
+  terminals of a bus that would get one number
 - BMOPF `terminal_map_*` string arrays → PMD `f_connections`/`t_connections` int arrays
 - BMOPF voltage values in V → PMD in p.u. (requires settings voltage base)
 - BMOPF power values in W/var → PMD scaled by `power_scale_factor`
@@ -31,6 +36,8 @@ BMOPFTools does not depend on PMD. Convert them to PMD's enums before calling
   `EXPONENTIAL`, with `v_nom` as `vm_nom`. An `ArgumentError` is thrown for a
   voltage-dependent load that one PMD load cannot represent: `v_nom` or ZIP
   fractions that differ between coils, or a negative exponent
+- BMOPF transformer `r_neutral_*`, `x_neutral_*` → a PMD shunt at the winding's
+  neutral terminal, or a grounded terminal when both are zero
 - BMOPF transformer `v_nom_*` → PMD `vm_nom` unchanged: both are line-to-line
   for a three-phase winding, wye or delta
 
@@ -60,7 +67,7 @@ function to_pmd(net::Dict{String,Any};
     terminal_int_map = _build_terminal_int_map(net)
 
     haskey(net, "bus") &&
-        (eng["bus"] = Dict(id => _bus_to_pmd(b, vscale, id)
+        (eng["bus"] = Dict(id => _bus_to_pmd(b, terminal_int_map[id], vscale, id)
                            for (id, b) in net["bus"]))
 
     haskey(net, "line") &&
@@ -102,6 +109,7 @@ function to_pmd(net::Dict{String,Any};
 
     haskey(net, "transformer") &&
         (eng["transformer"] = _transformers_to_pmd(net["transformer"], terminal_int_map, vscale, pscale; net))
+    _ground_winding_neutrals!(eng, net, terminal_int_map)
 
     # Capacitors are not mapped to PMD yet (they could become PMD shunts); skip
     # with a warning rather than emit a malformed element.
@@ -159,21 +167,18 @@ function _infer_settings(net::Dict{String,Any};
 end
 
 """
-Build a map: bus_id => Dict(terminal_name => terminal_int)
-Standard: "1"=>1, "2"=>2, "3"=>3, "n"=>4
+Build a map: bus_id => Dict(terminal_name => terminal_int), see `_bus_terminal_ints`.
 """
 function _build_terminal_int_map(net::Dict{String,Any})::Dict{String,Dict{String,Int}}
-    result = Dict{String,Dict{String,Int}}()
-    for (id, bus) in get(net, "bus", Dict())
-        tnames = get(bus, "terminal_names", String[])
-        result[id] = Dict(name => _terminal_name_to_int(name)
-                          for name in tnames)
-    end
-    result
+    roles = _index_roles(net)   # `nothing` for a malformed declaration: names alone decide
+    Dict{String,Dict{String,Int}}(id => _bus_terminal_ints(bus, id, roles)
+                                  for (id, bus) in get(net, "bus", Dict()))
 end
 
 # The number that the neutral terminal gets in the export.
 const _PMD_NEUTRAL = 4
+# The number of the grounded return `n_ref` on a bus that also has a neutral.
+const _PMD_GROUNDED_REFERENCE = 5
 
 """
 Convert a BMOPF terminal name to a PMD integer terminal id.
@@ -193,40 +198,85 @@ function _terminal_name_to_int(name::String)::Int
     t = get(_TERMINAL_NAME_TO_INT, lowercase(name), nothing)
     t === nothing && throw(ArgumentError(
         "Unsupported terminal name '$name' — supported conventions: " *
-        "\"1\"..\"4\", \"a\"/\"b\"/\"c\"/\"n\", \"L1\"/\"L2\"/\"L3\"/\"N\"."))
+        "\"1\"..\"4\", \"a\"/\"b\"/\"c\"/\"n\", \"L1\"/\"L2\"/\"L3\"/\"N\", and for a neutral " *
+        "the `neutral_terminal` of its bus or the case's `terminal_conventions`."))
     t
+end
+
+"""
+    _bus_terminal_ints(bus, id, roles) -> Dict{String,Int}
+
+PMD terminal numbers of one bus. The neutral is the terminal that the case declares,
+or the one the naming convention gives, and becomes $(_PMD_NEUTRAL). The
+grounded return `n_ref` is that neutral only where the bus has no other. Next to a
+conductor neutral it stays a terminal of its own, $(_PMD_GROUNDED_REFERENCE): the
+conductor may float, and joining the two would ground it.
+"""
+function _bus_terminal_ints(bus::Dict{String,Any}, id, roles)::Dict{String,Int}
+    names = unique(String[string(t) for t in get(bus, "terminal_names", String[])])
+    others = filter(!=(_GROUNDED_REFERENCE_LABEL), names)
+    neutral = roles === nothing ? nothing : _declared_bus_neutral(roles, bus)
+    if !(neutral in others)
+        labels = roles === nothing ? () : roles.neutral
+        k = findfirst(in(labels), others)
+        neutral = k === nothing ? nothing : others[k]
+    end
+    ints = Dict{String,Int}(t => t == neutral ? _PMD_NEUTRAL : _terminal_name_to_int(t) for t in others)
+    if length(others) < length(names)
+        if !(_PMD_NEUTRAL in values(ints))
+            ints[_GROUNDED_REFERENCE_LABEL] = _PMD_NEUTRAL
+        elseif _is_grounded_reference(bus, _GROUNDED_REFERENCE_LABEL)
+            ints[_GROUNDED_REFERENCE_LABEL] = _PMD_GROUNDED_REFERENCE
+        else
+            throw(ArgumentError("to_pmd: bus '$id' has a neutral and a terminal " *
+                "'$_GROUNDED_REFERENCE_LABEL' that is not in `perfectly_grounded_terminals`. " *
+                "Ground it, or rename it if it is a conductor."))
+        end
+    end
+    if !allunique(values(ints))
+        shared = sort!([t for (t, n) in ints if count(==(n), values(ints)) > 1])
+        throw(ArgumentError("to_pmd: terminals $(join(repr.(shared), ", ")) of bus '$id' " *
+            "would share a PMD terminal number, which would connect them."))
+    end
+    ints
 end
 
 function _terminal_map_to_connections(tmap::Vector, bus_id::String,
                                        terminal_int_map::Dict)::Vector{Int}
     bus_map = get(terminal_int_map, bus_id, Dict{String,Int}())
-    [get(bus_map, string(t), _terminal_name_to_int(string(t))) for t in tmap]
+    # A name that the bus does not list is read by the naming convention.
+    Int[get(() -> _terminal_name_to_int(string(t)), bus_map, string(t)) for t in tmap]
 end
 
 """
     _terminal_voltage_limits(b, field, terminals, neutral, id) -> Vector{Float64}
 
 One limit per entry of `terminals`, as PMD expects, from the BMOPF array `field`,
-which has one entry per phase terminal in the same order. The neutral gets `neutral`.
+which has one entry per phase terminal in the same order. The neutral and a separate
+grounded return get `neutral`. The OPF counts such a return as a phase, so an array
+with an entry for it is accepted too; the entry has no effect at 0 V.
 Accepts a scalar for robustness.
 """
 function _terminal_voltage_limits(b, field::AbstractString, terminals, neutral, id)
     v = b[field]
-    n = count(!=(_PMD_NEUTRAL), terminals)
-    phase = v isa AbstractVector ? Float64.(v) : fill(Float64(v), n)
-    length(phase) == n || throw(ArgumentError(
-        "to_pmd: bus '$id' has $(length(phase)) entries in `$field` for $n phase terminal(s)."))
-    next = Iterators.Stateful(phase)
-    Float64[t == _PMD_NEUTRAL ? neutral : popfirst!(next) for t in terminals]
+    phases = filter(<(_PMD_NEUTRAL), terminals)
+    limited = filter(!=(_PMD_NEUTRAL), terminals)
+    values = v isa AbstractVector ? Float64.(v) : fill(Float64(v), length(phases))
+    length(values) == length(limited) || (limited = phases)
+    length(values) == length(limited) || throw(ArgumentError(
+        "to_pmd: bus '$id' has $(length(values)) entries in `$field` for $(length(phases)) phase terminal(s)."))
+    limit = Dict(zip(limited, values))
+    Float64[t < _PMD_NEUTRAL ? limit[t] : neutral for t in terminals]
 end
 
-function _bus_to_pmd(b::Dict{String,Any}, vscale::Real, id)::Dict{String,Any}
+function _bus_to_pmd(b::Dict{String,Any}, ints::Dict{String,Int}, vscale::Real, id)::Dict{String,Any}
     pmd = _merge_pmd_extra(Dict{String,Any}(), b)
     tnames = get(b, "terminal_names", String[])
-    terminals = pmd["terminals"] = Int[_terminal_name_to_int(t) for t in tnames]
+    terminals = pmd["terminals"] = Int[ints[t] for t in tnames]
 
     # PMD reads these three of every bus, also of one without a grounded terminal.
-    grounded = Int[_terminal_name_to_int(t) for t in get(b, "perfectly_grounded_terminals", String[])]
+    grounded = Int[get(() -> _terminal_name_to_int(t), ints, t)
+                   for t in get(b, "perfectly_grounded_terminals", String[])]
     if !isempty(grounded) || !haskey(pmd, "grounded")
         pmd["grounded"] = grounded
         pmd["rg"] = zeros(length(grounded))
@@ -331,13 +381,13 @@ function _voltage_source_to_pmd(vs::Dict{String,Any},
         (pmd["va"] = Float64.(vs["v_angle"]) .* (180.0 / π))
 
     # PMD lists the neutral of a source last, with a voltage of zero (its Kron
-    # reduction needs the entry). BMOPF holds that neutral at 0 V too.
+    # reduction needs the entry). BMOPF holds that neutral at 0 V too, and with it a
+    # separate grounded return, so the neutral stands for both.
     connections = pmd["connections"]
-    k = findfirst(==(_PMD_NEUTRAL), connections)
-    phases = [i for i in eachindex(connections) if i != k]
+    phases = findall(<(_PMD_NEUTRAL), connections)
     pmd["connections"] = [connections[phases]; _PMD_NEUTRAL]
-    if k !== nothing && length(get(pmd, "vm", ())) >= k && !iszero(pmd["vm"][k])
-        throw(ArgumentError(
+    for k in setdiff(eachindex(connections), phases)
+        length(get(pmd, "vm", ())) >= k && !iszero(pmd["vm"][k]) && throw(ArgumentError(
             "to_pmd: voltage source '$id' holds its neutral at $(pmd["vm"][k]) V; PMD holds it at 0 V."))
     end
     for key in ("vm", "va")
@@ -567,13 +617,66 @@ function _transformers_to_pmd(xfmr_dict::Dict{String,Any},
             continue
         end
         for (id, xfmr) in subtypes_dict
-            labels = _pmd_winding_neutral_labels(net, get(xfmr, "bus_to", ""))
+            labels = _pmd_side_neutral_labels(net, xfmr, "to")
             pmd_xfmr = _transformer_to_pmd(xfmr, subtype, terminal_int_map, vscale, pscale; neutral_labels=labels)
             get!(pmd_xfmr, "source_id", "transformer.$id")
             result[id] = pmd_xfmr
         end
     end
     result
+end
+
+# A winding may end on the grounded return of a bus whose own neutral is another terminal.
+_pmd_side_neutral_labels(net, xfmr, side) =
+    union(_pmd_winding_neutral_labels(net, get(xfmr, "bus_$side", "")), (_GROUNDED_REFERENCE_LABEL,))
+
+"""
+    _ground_winding_neutrals!(eng, net, terminal_int_map)
+
+Write the internal neutral grounding of the exported two-winding transformers
+(`r/x_neutral_*`, OpenDSS `rneut`/`xneut`) as a shunt at the terminal where the
+winding neutral sits, which is the branch that BMOPF has there. A zero impedance
+grounds the terminal. The `rg` and `xg` of a PMD bus are not used for a finite one:
+PMD 0.16 converts them to a shunt without a status, on which its solve stops.
+"""
+function _ground_winding_neutrals!(eng::Dict{String,Any}, net::Dict{String,Any}, terminal_int_map::Dict)
+    for (subtype, units) in get(net, "transformer", Dict()), (id, xfmr) in (units isa Dict ? units : ())
+        # These are not exported, with a warning of their own.
+        (subtype == "center_tap" || subtype in WINDING_LIST_SUBTYPES) && continue
+        for side in ("from", "to")
+            fields = [k for k in ("r_neutral_$side", "x_neutral_$side") if haskey(xfmr, k)]
+            isempty(fields) && continue
+            labels = _pmd_side_neutral_labels(net, xfmr, side)
+            tmap = get(xfmr, "terminal_map_$side", String[])
+            k = subtype == "single_phase" ? _xfmr_return_pos(tmap, labels) : _neutral_pos(tmap, labels)
+            bus = get(get(eng, "bus", Dict()), get(xfmr, "bus_$side", ""), nothing)
+            if bus === nothing || !all(f -> xfmr[f] isa Real, fields) ||
+               any(issue -> issue.side == side, _xfmr_neutral_grounding_issues(xfmr, subtype, labels))
+                @warn "to_pmd: transformer '$id' fields $(join(fields, ", ")) (internal winding " *
+                      "neutral grounding, OpenDSS rneut/xneut) dropped — the winding has no " *
+                      "neutral terminal to ground, or the subtype has no such branch."
+                continue
+            end
+            # Without a neutral terminal a solid ground changes nothing in BMOPF.
+            k === nothing && continue
+            t = only(_terminal_map_to_connections([tmap[k]], xfmr["bus_$side"], terminal_int_map))
+            y = _xfmr_neutral_grounding(xfmr, side)
+            if y === :solid
+                any(((g, r, x),) -> g == t && iszero(r) && iszero(x),
+                    zip(bus["grounded"], bus["rg"], bus["xg"])) && continue
+                bus["grounded"] = [bus["grounded"]; t]
+                bus["rg"] = [bus["rg"]; 0.0]
+                bus["xg"] = [bus["xg"]; 0.0]
+            else
+                key = "$(id)_neutral_$side"
+                shunts = get!(eng, "shunt", Dict{String,Any}())
+                haskey(shunts, key) && throw(ArgumentError("to_pmd: shunt '$key' has the name " *
+                    "needed for the neutral grounding of transformer '$id'. Rename the shunt."))
+                shunts[key] = Dict{String,Any}("bus" => xfmr["bus_$side"], "connections" => [t],
+                    "gs" => fill(real(y), 1, 1), "bs" => fill(imag(y), 1, 1), "status" => "ENABLED")
+            end
+        end
+    end
 end
 
 _pmd_two_coil_bank(xfmr, subtype, neutral_labels) = subtype == "single_phase" &&
@@ -672,7 +775,7 @@ function _transformer_to_pmd(xfmr::Dict{String,Any}, subtype::String,
         s     = Float64(xfmr["s_rating"])
         v_stamp = vt / _legacy_excitation_voltage_divisor(xfmr, subtype, neutral_labels)
         if regulator
-            n_from_ph = count(!=("n"), Vector{String}(get(xfmr, "terminal_map_from", String[])))
+            n_from_ph = count(t -> t != "n" && t != _GROUNDED_REFERENCE_LABEL, Vector{String}(get(xfmr, "terminal_map_from", String[])))
             v_stamp = n_from_ph >= 3 ? vt / sqrt(3) : vt
         end
         y_base = s / v_stamp^2
@@ -713,12 +816,6 @@ function _transformer_to_pmd(xfmr::Dict{String,Any}, subtype::String,
     for k in ("i_max_from", "i_max_to")
         haskey(xfmr, k) && @warn "to_pmd: transformer field `$k` dropped — " *
             "PMD has no per-winding current limit on the ENGINEERING transformer."
-    end
-    for k in ("r_neutral_from", "x_neutral_from", "r_neutral_to", "x_neutral_to")
-        # Any set field grounds the neutral (an explicit zero solidly).
-        haskey(xfmr, k) && @warn "to_pmd: transformer field `$k` " *
-            "(internal winding neutral grounding, OpenDSS rneut/xneut) dropped — " *
-            "not mapped by this exporter; the neutral loses its earth path."
     end
     tr = get(xfmr, "tap_ratio", nothing)
     if tr !== nothing && !(tr isa Number && isapprox(Float64(tr), 1.0))
