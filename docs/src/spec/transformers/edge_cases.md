@@ -83,6 +83,18 @@ already implied or contradicts it:
   the equations are consistent but the current can split in any proportion
   between the paths; the solution is not unique.
 
+A **free tap** moves between these two situations. Behind a closed bypass switch
+the two coil voltages are equal, so an energized regulator can settle only at
+ratio one, where its row repeats the switch. The ratio a loop forces is not always
+one. An ideal transformer in the same loop contributes its own ratio, and two
+regulators in series behind one bypass leave only the product of their ratios
+fixed. An ideal unit with a free tap is therefore refused when its row is dependent on
+the other ideal rows at some ratio within the tap range. If the range excludes every
+such ratio, the case is built and is infeasible, as with a fixed tap. The
+exception is a winding whose coil voltages are all fixed by sources, grounds and ideal ties to
+them. Its row repeats data at every ratio, so the case is refused at every tap,
+fixed or free.
+
 Neither situation is visible from one transformer alone; both are properties of
 the case. Finite leakage around the parallel paths sets their current sharing.
 
@@ -184,10 +196,10 @@ The engine checks the following situations.
 |---|---|---|
 | an isolating transformer with zero leakage reactance (informational: well posed on its own) | validation | `I.DOM.XFMR_IDEAL` |
 | a two-winding isolating transformer that states no series resistance, or a `center_tap` arm or `n_winding` winding without one (read as zero) | validation | `W.DOM.XFMR_RESISTANCE_ABSENT` |
-| ideal `single_phase` row implied by other ideal elements or fixed voltages | validation and model build | `E.INT.IDEAL_LOOP` |
-| the same for the regulator subtypes, at a fixed tap | validation and model build | `E.INT.IDEAL_LOOP` |
+| ideal `single_phase` row implied by other ideal elements or fixed voltages, at a fixed tap or at a ratio within the range of a free tap | validation and model build | `E.INT.IDEAL_LOOP` |
+| the same for the regulator subtypes | validation and model build | `E.INT.IDEAL_LOOP` |
 | a loop that a regulator's bond closes with a closed switch, a zero-impedance line or an ideal transformer, at a fixed or free tap | validation and model build | `E.INT.IDEAL_LOOP` |
-| ideal `wye_delta` or `delta_wye` row implied by other ideal elements or fixed voltages, at a fixed tap | model build | `E.INT.IDEAL_LOOP` |
+| ideal `wye_delta` or `delta_wye` row implied by other ideal elements or fixed voltages, at a fixed tap or at a ratio within the range of a free tap | model build | `E.INT.IDEAL_LOOP` |
 | `center_tap` at a fixed tap: both arms zero, the LV arm zero, or the singular star, in parallel with another ideal path | model build | `E.INT.IDEAL_LOOP` |
 | `n_winding`: a real zero-leakage mode of $\textcolor{brown}{\mathbf{Z}_B}$ whose voltage relation is already implied (two delta windings coupled without leakage; ideal units in parallel) | model build | `E.INT.IDEAL_LOOP` |
 | center-tap or n-winding leakage reactance matrix with a negative eigenvalue | validation | `W.DOM.XFMR_X_NOT_PSD` |
@@ -195,8 +207,8 @@ The engine checks the following situations.
 | a neutral impedance with no neutral to ground (delta side, side without a neutral, regulator or `n_winding` unit) | validation, model build and Ybus | `E.DOM.XFMR_NEUTRAL_UNSUPPORTED` |
 
 The check is **sufficient, at model build, for the rows listed**; it is not a
-general test of well-posedness. It does not cover the ratio of a free tap (a
-decision variable is not a structural relation), zero-leakage modes of
+general test of well-posedness. It does not cover the free tap of a
+`center_tap` unit, zero-leakage modes of
 $\textcolor{brown}{\mathbf{Z}_B}$ that exist only with complex coefficients,
 the unloaded floating-neutral case, or a missing ground reference. Parallel regulator
 bonds, and a bond between two earthed terminals, are resolved rather than refused:

@@ -120,7 +120,7 @@ branch.
 | `tap_ratio` zero, negative or not finite | Refused by the OPF, the power flow and the passive Ybus, also when tap bounds make the tap free | `E.DOM.XFMR_TAP_INVALID` |
 | Tap bounds absent, equal or invalid | See [Continuous tap optimization](@ref transformer-tap-optimization) | `I.DOM.XFMR_TAP_FIXED_AT_BOUND`, `E.DOM.XFMR_TAP_BOUNDS_INVALID` |
 | `regulator_type` absent | Type B | – |
-| Zero leakage and no shunt | The ideal ratio; in parallel with another ideal path validation and the OPF build refuse the case at a fixed tap | `E.INT.IDEAL_LOOP` |
+| Zero leakage and no shunt | The ideal ratio; in parallel with another ideal path validation and the OPF build refuse the case, at a fixed tap or if the range of a free tap contains the ratio the path forces | `E.INT.IDEAL_LOOP` |
 | Reference terminal on one side only | No bond; the other side's reference terminal must be perfectly grounded, or the build refuses the unit | – |
 | Bond between two perfectly grounded terminals, or parallel to another regulator's bond | The redundant bond carries no current; voltages and winding currents do not change | – |
 | Bond in a loop with a closed switch, a zero-impedance line or an ideal transformer | Refused, since the current around the loop is undetermined; leave the neutral out of that switch or line, or give it its impedance; [`fix_case`](@ref) leaves it out where that is exact | `E.INT.IDEAL_LOOP` |

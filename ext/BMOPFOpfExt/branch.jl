@@ -110,16 +110,53 @@ end
 
 # The ideal (zero-leakage, fixed-ratio) coil row
 # (V_p − V_q) − ratio·(V_p' − V_q') = 0; `q`/`q2` are `nothing` for a coil
-# referred to the implicit zero reference. A ratio that is a decision variable
-# (a free tap) is not a structural row and is not recorded.
+# referred to the implicit zero reference. A ratio that is a decision variable (a free
+# tap) makes the row dependent only at some ratios, and whether the range contains one
+# depends on every other ideal row, so `_check_ideal_ratio_rows!` judges it once the
+# devices are built.
 function _record_ideal_transformer_row!(model, owner, p, q, p2, q2, ratio)
-    ratio isa Real || return nothing
-    terms = Any[(p, 1.0), (p2, -Float64(ratio))]
     # A reference that is not a variable is the implicit zero reference.
-    q isa JuMP.VariableRef && push!(terms, (q, -1.0))
-    q2 isa JuMP.VariableRef && push!(terms, (q2, Float64(ratio)))
-    bonds = _ideal_voltage_row_loop!(model, terms)
-    bonds === nothing && return nothing
+    coil(a, b) = Pair{Any,Float64}[v => c for (v, c) in ((a, 1.0), (b, -1.0))
+                                   if v isa JuMP.VariableRef && !_is_fixed_voltage(v)]
+    primary, secondary = coil(p, q), coil(p2, q2)
+    lo, hi = _ideal_ratio_range(ratio)
+    if !BMOPFTools._is_single_ratio(lo, hi)
+        push!(_ideal_ratio_rows(model),
+              (; owner, row=BMOPFTools._IdealRatioRow{Any}(primary, secondary, lo, hi)))
+        return nothing
+    end
+    bonds = _ideal_voltage_row_loop!(model, [primary; [v => -hi * c for (v, c) in secondary]])
+    bonds === nothing || _throw_ideal_winding_loop(owner, bonds)
+    return nothing
+end
+
+# The range of a ratio: one value at a fixed tap, or the bounds of the tap variable.
+_ideal_ratio_range(ratio::Real) = (Float64(ratio), Float64(ratio))
+_ideal_ratio_range(tap::JuMP.VariableRef) = JuMP.is_fixed(tap) ?
+    (JuMP.fix_value(tap), JuMP.fix_value(tap)) : (JuMP.lower_bound(tap), JuMP.upper_bound(tap))
+
+# The ideal windings with a free tap recorded since the last check.
+_ideal_ratio_rows(model) = get!(model.ext, :BMOPFIdealRatioRows) do
+    @NamedTuple{owner::String, row::BMOPFTools._IdealRatioRow{Any}}[]
+end
+
+# Refuse an ideal winding whose row depends on the other ideal rows at a ratio within
+# the range of its free tap (`BMOPFTools._ideal_ratio_row_loops`, the decision that
+# validation takes). Runs after all devices are built, and empties the list, because
+# contexts can share a model.
+function _check_ideal_ratio_rows!(model)
+    windings = sort!(_ideal_ratio_rows(model); by=w -> w.owner)
+    loops = BMOPFTools._ideal_ratio_row_loops(_ideal_voltage_basis(model), [w.row for w in windings])
+    owners = [w.owner for w in windings]
+    empty!(windings)
+    isempty(loops) && return nothing
+    loop = first(loops)
+    others = [owners[k] for (k, _) in loop.ratios if k != loop.row]
+    _throw_ideal_winding_loop(owners[loop.row], loop.bonds;
+                              tap_note=BMOPFTools._ideal_loop_tap_note(others))
+end
+
+_throw_ideal_winding_loop(owner, bonds; tap_note="") =
     throw(ArgumentError(
         "$owner is ideal (zero leakage impedance) and its voltage relation is " *
         "already implied by other ideal elements or fixed voltages: another " *
@@ -128,8 +165,7 @@ function _record_ideal_transformer_row!(model, owner, p, q, p2, q2, ratio)
         "the current through the transformer is undetermined (parallel ideal " *
         "units can share a load in any proportion). Supply the leakage " *
         "impedance of the transformer, or remove the parallel ideal path." *
-        BMOPFTools._ideal_loop_bond_note(bonds) * " (E.INT.IDEAL_LOOP)"))
-end
+        tap_note * BMOPFTools._ideal_loop_bond_note(bonds) * " (E.INT.IDEAL_LOOP)"))
 
 # A general exact voltage relation of an ideal coupling, `Σ coefficient·V = 0`
 # over real-part voltage variables: the half-windings of a center-tap unit with
