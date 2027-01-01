@@ -444,7 +444,7 @@ findings = ["E.SOL.KCL_RESIDUAL", "E.SOL.BRANCH_CURRENT_RESIDUAL", "E.SOL.DEVICE
 used_by = ["profile_solution", "solution_check"]
 
 ["solution.kcl_rtol"]
-effect = "Kirchhoff's current law fails at a bus terminal whose residual exceeds `kcl_abs` plus this fraction of the numerical scale of the row: the sum of the admittance-voltage products and of the injected current magnitudes. The scale measures cancellation, not a physical current; see `current_residual_max_A`."
+effect = "Kirchhoff's current law fails at a bus terminal whose residual exceeds `kcl_abs` plus this fraction of the numerical scale of the row: the sum of the admittance-voltage products and of the injected current magnitudes. The scale measures how far a relative voltage error moves the sum, not a physical current; `current_resolution_rtol` limits what passes."
 unit = ""
 findings = ["E.SOL.KCL_RESIDUAL"]
 used_by = ["profile_solution", "solution_check"]
@@ -465,6 +465,18 @@ used_by = ["profile_solution", "solution_check"]
 effect = "Absolute floor of the line end and transformer winding current tolerance."
 unit = "A"
 findings = ["E.SOL.BRANCH_CURRENT_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.current_resolution_rtol"]
+effect = "To pass, the residual of a nodal current balance or of a line end, transformer winding or capacitor current must be at most the absolute part plus this fraction of the physical current of the row: the sum of the magnitudes of the currents it compares. A larger residual below the failure limit (`kcl_rtol`, `branch_current_rtol`) is not assessed, because the reported voltages do not resolve the current."
+unit = ""
+findings = ["W.SOL.CHECK_UNASSESSED"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.current_resolution_A"]
+effect = "The current that takes the place of `current_resolution_rtol` times the physical current where that is smaller, as on an unloaded conductor."
+unit = "A"
+findings = ["W.SOL.CHECK_UNASSESSED"]
 used_by = ["profile_solution", "solution_check"]
 
 ["solution.current_residual_max_A"]

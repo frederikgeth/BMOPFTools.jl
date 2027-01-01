@@ -115,7 +115,7 @@ function _record_ideal_voltage_edge!(model, owner, p, q; label=nothing)
             "conductor or supply its physical impedance.") *
         (isempty(bonds) ? "" : BMOPFTools._ideal_loop_bond_note(bonds) *
             " Leave this conductor out of the element's terminal maps, or give it its " *
-            "impedance. `fix_case` removes it where no other current depends on it.") *
+            "impedance. `fix_case` removes it where no other current depends on it in any switch state.") *
         " (E.INT.IDEAL_LOOP)"))
 end
 

@@ -756,7 +756,8 @@ function _check_droop_options!(findings, cp_id, law, obj,
 end
 
 # What to change on the switch or line that closes a loop through a regulator bond.
-function _ideal_loop_bond_remedy(net, loop, fixable)
+# `deciding` lists the switches that keep `fix_case` from removing the conductor.
+function _ideal_loop_bond_remedy(net, loop, fixable, deciding)
     maps = _terminal_list(get(net[loop.element][loop.id], "terminal_map_from", String[]))
     leave_out = length(maps) == 1 ? "remove the $(loop.element), which has no other conductor" :
         "leave conductor $(loop.conductor) ($(loop.from[2])–$(loop.to[2])) out of the terminal " *
@@ -766,6 +767,14 @@ function _ideal_loop_bond_remedy(net, loop, fixable)
     fixable &&
         return " Run `fix_case`, or $leave_out: no other voltage or current changes. To keep " *
                "the conductor, $impedance."
+    if !isempty(deciding)
+        names = join(("'$id'" for id in deciding), ", ", " and ")
+        one = length(deciding) == 1
+        return " Either $leave_out, or $impedance. In the present switch states the conductor " *
+               "changes no other voltage or current, but opening or closing switch" *
+               "$(one ? "" : "es") $names can change that, so `fix_case` does not remove it. " *
+               "If you leave it out, do so again for each switch state you study."
+    end
     return " Either $leave_out, or $impedance. `fix_case` does not choose, because the " *
            "choice can change other currents: something else is connected within the loop, " *
            "or the conductor has mutual impedance or a shunt."
@@ -787,13 +796,14 @@ function _check_ideal_topology!(net::Dict{String,Any}, findings::Vector{Finding}
     ideal = _IdealNetwork(net)
     loops = _ac_ideal_loops(net, ideal)
     # The repairs of `fix_case`, with the regulator bonds each relies on.
-    removable = isempty(loops) ? Dict{Tuple{String,String,Int},Vector{String}}() :
-        Dict((c.element, c.id, c.conductor) => c.bonds for c in _ac_redundant_ideal_conductors(net, ideal, loops))
+    redundant = isempty(loops) ? Dict{Tuple{String,String,Int},_RedundantConductor}() :
+        Dict((c.element, c.id, c.conductor) => c for c in _ac_redundant_ideal_conductors(net, ideal, loops))
     for loop in loops
         between = loop.from_held && loop.to_held
-        relies_on = get(removable, (loop.element, loop.id, loop.conductor), nothing)
-        fixable = relies_on !== nothing
-        earthed = fixable && isempty(relies_on)
+        repair = get(redundant, (loop.element, loop.id, loop.conductor), nothing)
+        deciding = repair === nothing ? String[] : repair.switches
+        fixable = repair !== nothing && isempty(deciding)
+        earthed = fixable && isempty(repair.bonds)
         is_xfmr = loop.kind === :winding
         text = if loop.kind === :bond
             "transformer '$(loop.id)' is a regulator whose bond joins " *
@@ -826,7 +836,7 @@ function _check_ideal_topology!(net::Dict{String,Any}, findings::Vector{Finding}
             ["transformer '$(r.id)' winding $(r.winding)" for r in loop.ratios[2:end]], loop.decided))
         if loop.kind !== :bond && !earthed && !isempty(loop.bonds)
             text *= _ideal_loop_bond_note(loop.bonds)
-            is_xfmr || (text *= _ideal_loop_bond_remedy(net, loop, fixable))
+            is_xfmr || (text *= _ideal_loop_bond_remedy(net, loop, fixable, deciding))
         end
         push!(findings, Finding(ERROR, "E.INT.IDEAL_LOOP", :integrity,
             Symbol(loop.element), loop.id, text,
@@ -841,6 +851,7 @@ function _check_ideal_topology!(net::Dict{String,Any}, findings::Vector{Finding}
                     "dependent_ratio"=>r.ratio) for r in loop.ratios],
                 "decided"=>loop.decided,
                 "removable_by_fix_case"=>fixable,
+                "deciding_switches"=>deciding,
                 "remedy"=>earthed ? "remove_earthed_ideal_conductor" :
                     fixable ? "remove_conductor_that_repeats_regulator_bond" :
                     is_xfmr ? "supply_transformer_leakage_impedance" :

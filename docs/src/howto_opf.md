@@ -120,13 +120,31 @@ the named buses and their devices from the case. The engine does not remove
 them for you. An IBR marked `grid_forming` does not count as a supply by that
 flag, because the model does not use it.
 
-The check follows buses, not single conductors, so a load on a phase that the
-feeding line does not carry is not caught here;
-[`analyze`](@ref) reports it as `W.INT.FLOATING_LOAD_TERMINAL`. Three cases are
-not checked: a solve with a `model_hook!`, a `coupling_hook!` or a non-empty `build_spec`,
-because these can add a supply that the case data does not show; the staged
-API, for the same reason; and `solve_feasibility_opf`, whose slack currents
-can supply every bus.
+The same happens to a load whose bus is supplied but whose current has no way back,
+such as a single-phase load on a neutral that nothing ties to earth. Kirchhoff's
+current law sets its current to zero, so there is no operating point, and the solves
+stop with the names of the devices and the buses. What counts is whether a current can
+return:
+
+| On a neutral without a tie to earth | Result |
+|---|---|
+| Loads on two or three phases | Solved. The neutral shifts until the currents add up to zero |
+| One load, or several loads on the same phase conductor | Refused |
+| A single-phase transformer whose primary returns there, with loads on its secondary | Refused. The winding carries no current, so the transformer supplies nothing |
+| Any of these, with a shunt, a capacitor, a constant-impedance load or a dispatchable generator beside them that can carry the current | Left to the solver |
+
+The same rules hold for a phase conductor that nothing else feeds. To continue, restore the
+earth or the neutral conductor. [`analyze`](@ref) reports such a part as
+`E.PROV.FLOATING_NEUTRAL` if a line or switch carries the neutral.
+
+`solve_feasibility_opf` applies both checks only where no upper voltage limit holds the
+part in question: `vn_max` or `vpn_max` for a neutral, any upper limit otherwise. With a
+limit, its slack currents show where the supply is missing. Without one, the slack of a
+constant-power load vanishes as the voltage grows, and the result would report success.
+
+Two cases are not checked: a solve with a `model_hook!`, a `coupling_hook!` or a
+non-empty `build_spec`, because these can add a supply that the case data does not show;
+and the staged API, for the same reason.
 
 ## [Add a constraint or a device: hooks](@id extending-the-formulation)
 

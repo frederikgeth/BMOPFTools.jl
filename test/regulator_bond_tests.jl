@@ -10,7 +10,7 @@
 #
 # Requires opendss_oracle_helpers.jl, included by runtests.jl before this file.
 
-using LinearAlgebra: rank, norm
+using LinearAlgebra: rank, norm, pinv
 
 const _REG_BOND_DIR = joinpath(@__DIR__, "data", "regulator_bonds")
 
@@ -387,8 +387,8 @@ end
             ([("reg", "mid", 0.0)], (;), "k1", 2),
             ([("reg", "mid", 0.0)], (; loaded=false), "k1", 2),
             # through one and two buses in between
-            ([("reg", "x", :closed), ("x", "mid", :closed)], (;), "k2", 2),
-            ([("reg", "x", 0.0), ("x", "y", :closed), ("y", "mid", :closed)], (;), "k3", 2),
+            ([("reg", "x", 0.0), ("x", "mid", :closed)], (;), "k2", 2),
+            ([("reg", "x", 0.0), ("x", "y", 0.0), ("y", "mid", :closed)], (;), "k3", 2),
             # a closed bypass switch, with no earth on the load side
             ([("src", "reg", :closed), ("reg", "mid", 0.1)], (; earthed=String[]), "k1", 2),
             # a bank of two and of three: one bond is left, and the loop closes once
@@ -572,7 +572,7 @@ end
             (_bond_loop_case([("reg", "mid", 0.0)]), "line", "k1", 2, ["R1"]),
             (neutral_free(), "line", "k1", 2, ["R1"]),
             # pass-through buses with nothing on them
-            (_bond_loop_case([("reg", "x", 0.0), ("x", "y", :closed), ("y", "mid", :closed)]),
+            (_bond_loop_case([("reg", "x", 0.0), ("x", "y", 0.0), ("y", "mid", :closed)]),
                 "switch", "k3", 2, ["R1"]),
             # a closed bypass, no earth behind the regulator
             (_bond_loop_case([("src", "reg", :closed), ("reg", "mid", 0.1)]; earthed=String[]),
@@ -716,33 +716,180 @@ end
     @test !haskey(entry.old_value, "i_max") && !occursin("limit", entry.note)
 end
 
-@testset "Regulator bond: the repair holds for the switch states of the case" begin
-    base = _bond_loop_case([("reg", "x", :closed), ("x", "mid", :closed), ("reg", "mid", 0.2)])
-    function opened(net)
+# ── Switch states after the repair (issue #991) ──────────────────────────────
+
+# The neutral network of a `_bond_loop_case`, solved as a linear circuit that does not
+# use the package. Every ideal conductor has the resistance `ohm(key)`, a bond is an
+# exact tie, and `injected` maps buses to the return current of what is connected
+# there. Returns the number of undetermined unknowns and a Dict with the voltages and
+# the currents of bonds, earths and resistive lines.
+function _neutral_circuit(net, injected, ohm)
+    buses = sort!(collect(keys(net["bus"])))
+    at = Dict(b => k for (k, b) in enumerate(buses))
+    n = length(buses)
+    G = zeros(n, n)
+    resistive = Pair{String,Tuple{Int,Int,Float64}}[]
+    for kind in ("line", "switch"), (id, e) in net[kind]
+        get(e, "open_switch", false) && continue
+        k = findfirst(==("n"), e["terminal_map_from"])
+        k === nothing && continue
+        r = kind == "line" ? e["R_series_$(k)_$k"] : 0.0
+        a, b = at[e["bus_from"]], at[e["bus_to"]]
+        iszero(r) ? (r = ohm((kind, id))) : push!(resistive, id => (a, b, r))
+        G[a, a] += 1 / r; G[b, b] += 1 / r; G[a, b] -= 1 / r; G[b, a] -= 1 / r
+    end
+    ties = [(id, [at[u["bus_from"]] => 1.0, at[u["bus_to"]] => -1.0])
+            for (id, u) in net["transformer"]["single_phase_autotransformer"]]
+    append!(ties, [("earth $b", [at[b] => 1.0]) for b in buses
+                   if "n" in net["bus"][b]["perfectly_grounded_terminals"]])
+    A = [G zeros(n, length(ties)); zeros(length(ties), n + length(ties))]
+    for (j, (_, terms)) in enumerate(ties), (k, a) in terms
+        A[k, n+j] = A[n+j, k] = a
+    end
+    rhs = [[get(injected, b, 0.0) for b in buses]; zeros(length(ties))]
+    values = pinv(A) * rhs
+    out = Dict{String,Float64}("V $b" => values[k] for (b, k) in at)
+    foreach(((j, (id, _)),) -> out["I $id"] = values[n+j], enumerate(ties))
+    foreach(((id, (a, b, r)),) -> out["I $id"] = (values[a] - values[b]) / r, resistive)
+    return size(A, 1) - rank(A), out
+end
+
+# Resistances of the ideal conductors, between 1e-5 and 1e-4 ohm, and the return
+# currents. A voltage then differs from the ideal one by at most the sum of the
+# currents, 370 A, times a few 1e-4 ohm, and a resistive current by that over 0.2 ohm.
+# A current that took another path would differ by tens of amperes.
+const NEUTRAL_CIRCUIT_ATOL = 1.0
+_neutral_ohm(key) = 1e-5 * (1 + 9 * (hash(key, UInt(991)) % 1000) / 1000)
+
+# How `repaired` differs from `net` in any state of the switches of `net`:
+# `:singular`, `:values` or nothing. Both are judged on the circuit above, so this is
+# also defined where the package refuses the unrepaired case.
+function _switch_state_difference(net, repaired, injected)
+    ids = sort!(collect(keys(net["switch"])))
+    found = Set{Symbol}()
+    for states in Iterators.product(fill((true, false), length(ids))...)
+        circuits = map((net, repaired)) do case
+            case = deepcopy(case)
+            for (id, state) in zip(ids, states)
+                haskey(case["switch"], id) && (case["switch"][id]["open_switch"] = state)
+            end
+            _neutral_circuit(case, injected, _neutral_ohm)
+        end
+        (free, x), (free_repaired, y) = circuits
+        free == free_repaired || (push!(found, :singular); continue)
+        free == 0 || continue           # a part without any reference in both
+        _largest_difference(x, y) < NEUTRAL_CIRCUIT_ATOL || push!(found, :values)
+    end
+    return found
+end
+
+# `net` without the conductors that the Findings call redundant in the present switch
+# states, whether or not `fix_case` takes them out: the repair before issue #991.
+function _leave_out_all_redundant(net)
+    net = deepcopy(net)
+    for c in BMOPFTools._ac_redundant_ideal_conductors(net), side in ("terminal_map_from", "terminal_map_to")
+        element = net[c.element][c.id]
+        element[side] = [k == c.conductor ? "gone" : t for (k, t) in enumerate(element[side])]
+    end
+    return net
+end
+
+@testset "Regulator bond: a repair holds in every switch state (enumeration)" begin
+    pairs = [("reg", "x"), ("x", "mid"), ("reg", "mid"), ("x", "y"), ("src", "reg")]
+    kinds = (:closed, :open, 0.0, 0.2)
+    counts = Dict(:repaired => 0, :refused => 0, :refused_and_wrong => 0)
+    bad = Any[]
+    for i in 1:5, j in i:5, k in j:5, kind in Iterators.product(kinds, kinds, kinds)
+        # Two equal links give the same network in either order.
+        (i == j && string(kind[1]) > string(kind[2])) || (j == k && string(kind[2]) > string(kind[3])) && continue
+        links = [(pairs[l]..., t) for (l, t) in zip((i, j, k), kind)]
+        for earthed in (["mid"], String[]), loaded in ("none", "x", "y")
+            any(l -> loaded in l, links) || loaded == "none" || continue
+            net = _bond_loop_case(links; earthed, loaded=false)
+            injected = Dict("src" => 70.0, "reg" => 110.0, "end" => 130.0)
+            if loaded != "none"
+                injected[loaded] = 60.0
+                net["load"] = Dict{String,Any}("l" => Dict{String,Any}("bus" => loaded,
+                    "terminal_map" => ["1", "n"], "configuration" => "SINGLE_PHASE",
+                    "p_nom" => [50e3], "q_nom" => [10e3]))
+            end
+            redundant = [c for c in BMOPFTools._ac_redundant_ideal_conductors(net) if !isempty(c.bonds)]
+            isempty(redundant) && continue
+            repaired, _ = fix_case(net; recipe=_LOOP_REPAIR)
+            if any(c -> isempty(c.switches), redundant)
+                counts[:repaired] += 1
+                isempty(_switch_state_difference(net, repaired, injected)) || push!(bad, (links, earthed, loaded))
+            end
+            if any(c -> !isempty(c.switches), redundant)
+                counts[:refused] += 1
+                isempty(_switch_state_difference(net, _leave_out_all_redundant(net), injected)) ||
+                    (counts[:refused_and_wrong] += 1)
+            end
+        end
+    end
+    @test isempty(bad)
+    @test counts[:repaired] > 100
+    # The refusal is not idle: the same removal changes another state in each of them.
+    # (With more links a few refusals are only cautious: about 3 % of random networks
+    # with three to six links, January 2027.)
+    @test counts[:refused] >= 10
+    @test counts[:refused_and_wrong] == counts[:refused]
+end
+
+@testset "Regulator bond: fix_case leaves a conductor that a switch state decides" begin
+    set_state(net, id, open) = (net = deepcopy(net); net["switch"][id]["open_switch"] = open; net)
+    unloaded(net) = delete!(deepcopy(net), "load")
+    # Opening: k1 holds x's neutral once the pole of k2 is gone.
+    opening = _bond_loop_case([("reg", "x", :closed), ("x", "mid", :closed), ("reg", "mid", 0.2)])
+    # Closing: k3 connects a load between the poles of k1 and k2. k1 and k2 are
+    # a zero-impedance line and a switch, so that only k3 decides.
+    closing = _bond_loop_case([("reg", "x", 0.0), ("x", "mid", :closed), ("x", "y", :open)])
+    closing["load"]["y"] = Dict{String,Any}("bus" => "y", "terminal_map" => ["1", "n"],
+        "configuration" => "SINGLE_PHASE", "p_nom" => [50e3], "q_nom" => [10e3])
+    for (net, deciding) in ((opening, "k1"), (closing, "k3"))
+        finding = only(_ideal_loop_findings(net))
+        @test finding.component_id == "k2"
+        @test !finding.detail["removable_by_fix_case"]
+        @test finding.detail["deciding_switches"] == [deciding]
+        @test JSON3.read(JSON3.write(finding.detail))["deciding_switches"] == [deciding]
+        @test finding.detail["remedy"] == "remove_redundant_ideal_conductor_or_supply_impedance"
+        repaired, manifest = fix_case(net; recipe=_LOOP_REPAIR)
+        @test isempty(manifest.entries) && repaired["switch"] == net["switch"]
+        @test !_bond_builds(repaired)
+    end
+    # What the repair would have led to. Without the pole, opening k1 leaves x.n on
+    # nothing: two dependent equations (both parts of KCL there), none with the pole.
+    function without(net)
         net = deepcopy(net)
-        net["switch"]["k1"]["open_switch"] = true
+        net["switch"]["k2"]["terminal_map_from"] = net["switch"]["k2"]["terminal_map_to"] = ["1"]
         return net
     end
-    floating(net) = [f for f in analyze(net).findings if f.code == "W.PROV.FLOATING_NEUTRAL"]
-    repaired, manifest = fix_case(base; recipe=_LOOP_REPAIR)
-    @test only(manifest.entries).component_id == "k2"
-    @test occursin("present switch states", only(manifest.entries).note)
-    @test isempty(floating(repaired))
-    # Opening the other switch leaves x.n on nothing. Analysis reports it, and a
-    # second repair does not put the pole back.
-    late = opened(repaired)
-    again, second = fix_case(late; recipe=_LOOP_REPAIR)
-    @test isempty(second.entries) && again == late
-    @test only(floating(late)).detail["buses"] == ["x"]
-    unloaded(net) = delete!(deepcopy(net), "load")
-    @test _dependent_equalities(unloaded(late); per_unit=true) == 2      # x.n, both parts
-    # Switched first and repaired afterwards, there is nothing to remove.
-    early, none = fix_case(opened(base); recipe=_LOOP_REPAIR)
-    @test isempty(none.entries) && isempty(floating(early))
-    @test _dependent_equalities(unloaded(early); per_unit=true) == 0
-    # The multiperiod OPF builds the periods it is given.
-    r = solve_multiperiod_opf([repaired, early]; duration_hours=1.0, optimizer=Ipopt.Optimizer)
-    @test r["termination_status"] in SOLVED_STATUSES
+    for per_unit in (true, false)
+        @test _dependent_equalities(unloaded(set_state(without(opening), "k1", true)); per_unit) == 2
+        @test _dependent_equalities(unloaded(set_state(opening, "k1", true)); per_unit) == 0
+    end
+    # Closing k3 is refused with the pole, and builds without it and without a Finding.
+    @test !_bond_builds(set_state(closing, "k3", false))
+    @test _bond_builds(set_state(without(closing), "k3", false))
+    @test isempty(_ideal_loop_findings(set_state(without(closing), "k3", false)))
+
+    # Switches that do not count: the conductor's own, one in parallel with a
+    # zero-impedance line, one behind the loop, and one on a part with its own tie.
+    for links in ([("reg", "mid", :closed)],
+                  [("reg", "x", 0.0), ("x", "mid", :closed)],
+                  [("reg", "x", 0.0), ("reg", "x", :open), ("x", "mid", :closed)],
+                  [("reg", "mid", :closed), ("mid", "x", :open), ("reg", "x", :open)])
+        net = _bond_loop_case(links)
+        finding = only(_ideal_loop_findings(net))
+        @test finding.detail["removable_by_fix_case"]
+        @test isempty(finding.detail["deciding_switches"])
+        repaired, manifest = fix_case(net; recipe=_LOOP_REPAIR)
+        @test occursin("in any switch state", only(manifest.entries).note)
+        @test _bond_builds(repaired)
+    end
+    # Two earthed ends repeat the earth in every state.
+    earthed = _bond_loop_case([("reg", "mid", :closed), ("mid", "x", :open)]; earthed=["reg", "mid"])
+    @test only(_ideal_loop_findings(earthed)).detail["removable_by_fix_case"]
 end
 
 @testset "Regulator bond: the documented remedy values" begin
@@ -792,6 +939,55 @@ end
     @test r["termination_status"] in SOLVED_STATUSES
     @test_throws "E.INT.IDEAL_LOOP" solve_multiperiod_opf([period(:open), period(:closed)];
         duration_hours=1.0, optimizer=Ipopt.Optimizer)
+end
+
+@testset "Regulator bond: a repair holds in every period (issue #991)" begin
+    solve(nets) = solve_multiperiod_opf(nets; duration_hours=1.0, optimizer=Ipopt.Optimizer)
+    # A profile multiplies the static state, so a switch that changes is statically open.
+    function with_profile(net, id, states)
+        net = deepcopy(net)
+        net["switch"][id]["open_switch"] = true
+        net["switch"][id]["time_series"] = Dict{String,Any}("open_switch" => "states")
+        net["time_series"] = Dict{String,Any}("states" => Dict{String,Any}("values" => states))
+        return net
+    end
+    repair(net) = first(fix_case(net; recipe=_LOOP_REPAIR))
+    # The repaired conductor's own switch opens in one period.
+    opened(net, id) = (net = deepcopy(net); net["switch"][id]["open_switch"] = true; net)
+    own = _bond_loop_case([("reg", "mid", :closed), ("reg", "mid", 0.1)])
+    @test_throws "E.INT.IDEAL_LOOP" solve([own, opened(own, "k1")])
+    repaired = repair(own)
+    @test repaired["switch"]["k1"]["terminal_map_from"] == ["1"]
+    r = solve(with_profile(repaired, "k1", [false, true]))
+    @test r["termination_status"] in SOLVED_STATUSES
+    # With the switch open there is no loop, so the unrepaired case is the reference.
+    alone = solve_opf(opened(own, "k1"); optimizer=Ipopt.Optimizer)
+    for (b, bus) in alone["bus"], t in ("1", "n")
+        @test _reg_bond_v(r["periods"][2], b, t) ≈ _reg_bond_v(alone, b, t) atol=REG_BOND_REPAIR_ATOL_V
+    end
+    # Another switch opens: the conductor stays, in both forms of the input.
+    opening = _bond_loop_case([("reg", "x", :closed), ("x", "mid", :closed), ("reg", "mid", 0.2)])
+    @test_throws "E.INT.IDEAL_LOOP" solve(with_profile(repair(opening), "k1", [false, true]))
+    @test_throws "E.INT.IDEAL_LOOP" solve([repair(opening), repair(opened(opening, "k1"))])
+    # A switch that is statically open closes in the second period, and connects a load.
+    closing = _bond_loop_case([("reg", "x", 0.0), ("x", "mid", :closed), ("x", "y", :open)])
+    closing["load"]["y"] = Dict{String,Any}("bus" => "y", "terminal_map" => ["1", "n"],
+        "configuration" => "SINGLE_PHASE", "p_nom" => [50e3], "q_nom" => [10e3])
+    @test_throws "E.INT.IDEAL_LOOP" solve(repair(with_profile(closing, "k3", [true, false])))
+    # A hand-made repair that leaves the load at x without a return is refused, in the
+    # period where it does.
+    loaded = deepcopy(opening)
+    loaded["load"]["x"] = Dict{String,Any}("bus" => "x", "terminal_map" => ["1", "n"],
+        "configuration" => "SINGLE_PHASE", "p_nom" => [50e3], "q_nom" => [10e3])
+    loaded["switch"]["k2"]["terminal_map_from"] = loaded["switch"]["k2"]["terminal_map_to"] = ["1"]
+    @test solve_pf(loaded; optimizer=Ipopt.Optimizer)["termination_status"] in SOLVED_STATUSES
+    switched = with_profile(loaded, "k1", [false, true])
+    @test_throws "period 2: the current of 1 load(s)" solve(switched)
+    late = get_snapshot(switched, 2)
+    @test any(f -> f.code == "E.PROV.FLOATING_NEUTRAL", analyze(late).findings)
+    for solver in (solve_pf, solve_opf, solve_feasibility_opf), per_unit in (true, false)
+        @test_throws "load 'x' (x.1–n)" solver(late; optimizer=Ipopt.Optimizer, per_unit)
+    end
 end
 
 @testset "OpenDSS oracle: the remedies for a loop through a regulator bond" begin

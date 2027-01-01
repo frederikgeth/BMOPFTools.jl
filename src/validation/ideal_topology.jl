@@ -1681,8 +1681,10 @@ end
     _ac_bonded_ideal_conductors(net, ideal, loops) -> Vector{NamedTuple}
 
 The reported ideal conductors that close a loop through a regulator bond and
-that can carry no current, each as `(element, id, conductor, bonds)`. Leaving
-one out changes no voltage and no other current.
+that can carry no current in the present switch states, each as
+`(element, id, conductor, bonds, switches)`. Leaving one out changes no voltage and
+no other current in those states. `switches` lists the switches whose states decide
+that (`_deciding_switches`); it is empty where the removal is exact in every state.
 
 The argument is independent of the impedances. Regulator bonds and perfect
 earths alone group the terminals into sets at one voltage. Take the other ideal
@@ -1700,10 +1702,29 @@ remove would decide the current returning to each earth. Such a conductor is not
 listed, and neither is one with mutual impedance or a shunt.
 """
 function _ac_bonded_ideal_conductors(net::Dict{String,Any}, ideal::_IdealNetwork, loops)
-    out = NamedTuple{(:element, :id, :conductor, :bonds),
-                     Tuple{String,String,Int,Vector{String}}}[]
+    out = _RedundantConductor[]
     candidates = filter(l -> l.kind === :conductor && !isempty(l.bonds), loops)
     isempty(candidates) && return out
+    (; passive, group, touched) = _ac_passive_groups(net, ideal)
+    key(c) = (c.element, c.id, c.conductor)
+    known = Set(key(c) for c in passive)
+    for loop in candidates
+        key(loop) in known || continue
+        touched(key(loop)) <= 1 || continue
+        push!(out, (; loop.element, loop.id, loop.conductor, loop.bonds, switches=String[]))
+    end
+    return _deciding_switches(net, ideal, out)
+end
+
+# A conductor that `fix_case` could remove, see `_ac_redundant_ideal_conductors`.
+const _RedundantConductor = @NamedTuple{element::String, id::String, conductor::Int,
+                                        bonds::Vector{String}, switches::Vector{String}}
+
+# The decoupled ideal conductors `passive`, grouped where they meet at a terminal that
+# nothing else is attached to. `group(key)` names the group of a conductor and
+# `touched(key)` counts the sets of terminals at one voltage (through bonds and perfect
+# earths) at which that group meets the rest of the network.
+function _ac_passive_groups(net::Dict{String,Any}, ideal::_IdealNetwork)
     number(node) = _node_number!(ideal.x, node...)
     earth = Int32(0)                     # no node has this number
     level = _DisjointSets{Int32}()       # equal through bonds and perfect earths
@@ -1723,29 +1744,82 @@ function _ac_bonded_ideal_conductors(net::Dict{String,Any}, ideal::_IdealNetwork
         t in attached || continue
         push!(get!(touches, _ds_find!(groups, key(c)), Set{Int32}()), _ds_find!(level, t))
     end
-    known = Set(key(c) for c in passive)
-    for loop in candidates
-        key(loop) in known || continue
-        length(get(touches, _ds_find!(groups, key(loop)), ())) <= 1 || continue
-        push!(out, (element=loop.element, id=loop.id, conductor=loop.conductor, bonds=loop.bonds))
-    end
-    out
+    return (; passive, group = k -> _ds_find!(groups, k),
+            touched = k -> length(get(touches, _ds_find!(groups, k), ())))
 end
 
 """
-    _ac_redundant_ideal_conductors(net, ideal=_IdealNetwork(net), loops=_ac_ideal_loops(net, ideal)) -> Vector{NamedTuple}
+    _deciding_switches(net, ideal, conductors) -> Vector{_RedundantConductor}
 
-The conductors reported by `_ac_ideal_loops` that `fix_case` removes (pass
-"remove earthed ideal conductors"), each as `(element, id, conductor, bonds)`:
+`conductors` with `switches` filled in: the ids of the switches, other than the
+conductor's own, whose states decide whether the conductor may be left out.
+
+The two states to look at are the extremes. Both conditions for the removal are
+monotone in the set of closed switches:
+
+- *Every other switch open.* The conductor must still repeat what bonds, zero-impedance
+  lines, fixed terminals and the other poles of its own switch state. They hold in every
+  state in which the conductor exists, so its voltage row is then dependent in every
+  state, and leaving it out never lets a terminal float. Otherwise a closed switch of the
+  conductor's group supplies the relation, and opening it changes the answer.
+- *Every other switch closed.* The conductor's group must still touch one voltage level
+  only. Closing a switch can only enlarge the group, so the conductor then carries no
+  current in any state. Otherwise an open switch can connect something within the loop.
+
+The conductor's own switch does not count: open, it has no pole in either case.
+"""
+function _deciding_switches(net, ideal, conductors)
+    key(c) = (c.element, c.id, c.conductor)
+    gone = Set(key(c) for c in conductors)
+    fixed = _DisjointSets{Int32}()
+    join!(sets, a, b) = _ds_union!(sets, _ds_find!(fixed, a), _ds_find!(fixed, b))
+    foreach(t -> _ds_union!(fixed, t, Int32(0)), ideal.references)
+    for bond in _ac_regulator_bonds(net)
+        _ds_union!(fixed, _node_number!(ideal.x, bond.from...), _node_number!(ideal.x, bond.to...))
+    end
+    poles = Dict{String,Vector{_IdealConductor}}()
+    for c in ideal.conductors
+        key(c) in gone && continue
+        c.element == "line" ? _ds_union!(fixed, c.from, c.to) :
+            push!(get!(() -> _IdealConductor[], poles, c.id), c)
+    end
+    ends = Dict(key(c) => (c.from, c.to) for c in ideal.conductors if key(c) in gone)
+    function holds_open(c)
+        a, b = ends[key(c)]
+        own = _DisjointSets{Int32}()
+        c.element == "switch" && foreach(p -> join!(own, p.from, p.to), get(poles, c.id, ()))
+        return _ds_find!(own, _ds_find!(fixed, a)) == _ds_find!(own, _ds_find!(fixed, b))
+    end
+    is_open(id) = _open_ac_switch(net["switch"][id])
+    closed = copy(net)
+    closed["switch"] = Dict{String,Any}(id => sw isa AbstractDict && _open_ac_switch(sw) ?
+        merge(sw, Dict{String,Any}("open_switch" => false)) : sw for (id, sw) in get(net, "switch", Dict()))
+    (; passive, group, touched) = _ac_passive_groups(closed, _IdealNetwork(closed))
+    return map(conductors) do c
+        open_ok, closed_ok = holds_open(c), touched(key(c)) <= 1
+        open_ok && closed_ok && return c
+        members = unique(p.id for p in passive if p.element == "switch" && p.id != c.id &&
+                         group(key(p)) == group(key(c)))
+        merge(c, (; switches=sort!(filter(id -> is_open(id) ? !closed_ok : !open_ok, members))))
+    end
+end
+
+"""
+    _ac_redundant_ideal_conductors(net, ideal=_IdealNetwork(net), loops=_ac_ideal_loops(net, ideal)) -> Vector{_RedundantConductor}
+
+The conductors reported by `_ac_ideal_loops` that change nothing in the present switch
+states, each as `(element, id, conductor, bonds, switches)`:
 those between two earthed terminals, with `bonds` empty, and those that only
-repeat a regulator bond (`_ac_bonded_ideal_conductors`). A reported conductor
+repeat a regulator bond (`_ac_bonded_ideal_conductors`). `fix_case` removes the ones
+with empty `switches` (pass "remove earthed ideal conductors"); for the others the
+listed switches decide (`_deciding_switches`). A reported conductor
 repeats what the other ideal elements state, so removing any of them leaves
 every terminal its voltage reference, and the loops that are left, and their
 reports, do not change.
 """
 function _ac_redundant_ideal_conductors(net::Dict{String,Any}, ideal::_IdealNetwork=_IdealNetwork(net),
                                         loops=_ac_ideal_loops(net, ideal))
-    earthed = [(element=c.element, id=c.id, conductor=c.conductor, bonds=String[])
+    earthed = _RedundantConductor[(; c.element, c.id, c.conductor, bonds=String[], switches=String[])
                for c in _ac_earthed_ideal_conductors(net, ideal)]
     seen = Set((c.element, c.id, c.conductor) for c in earthed)
     append!(earthed, filter(c -> !((c.element, c.id, c.conductor) in seen),

@@ -74,6 +74,9 @@ has no zero-residual solution elsewhere. The raw `"objective"` is the squared
 slack norm in A² (plus the documented transformer tie-break); use the SI-valued `"slack_injections"` and
 `"total_slack_magnitude_A"` fields for physical interpretation. Pass the result
 to [`BMOPFTools.diagnose_infeasibility`](@ref) for a ranked breakdown.
+A constant-power load or a fixed injection that has no supply, or whose current has no
+way back, raises an `ArgumentError` if no upper voltage limit holds its part of the
+network: the slack current would vanish as the voltage grows without limit.
 `build_spec` follows the same ownership contract as `solve_opf`; custom terminal
 injections participate in the KCL equation relaxed by the elastic current.
 For cases with Volt-var/Volt-watt profiles, `droop_encoding` selects the smooth

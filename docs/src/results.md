@@ -802,13 +802,30 @@ Each summary has a `status` (`passed`, `failed`, `not_assessed`,
 A `passed` summary with a nonzero `n_unassessed` is a partial check; the check
 record is then `indeterminate`.
 
-The tolerance of a current row is `abs + rtol × scale`, where `scale` is the
-sum of the magnitudes of the terms the row adds up: ``|Y_{ij}|\,|V_j|`` over the row
-and the injected current magnitudes. It measures the cancellation in
-evaluating the sum, not a physical current. On an unloaded 1 kV line of
-1 mΩ, the two admittance terms are 1 MA each while no current flows, and the
-default `rtol` of 1e-6 accepts a 2 A residual. Set `current_residual_max_A`
-to cap the tolerance with an engineering threshold where that matters.
+A current row (`nodal_balance`, `line_currents`, `transformer_currents`, and the
+capacitor currents of `derived_currents`) is judged in two steps.
+
+- It **fails** when its residual exceeds `failure_limit`, which is
+  `abs + rtol × scale`. The `scale` is the sum of the magnitudes of the terms the
+  row adds up: ``|Y_{ij}|\,|V_j|`` over the row and the reported current magnitudes. It
+  measures how far a relative error `rtol` in the reported voltages can move the
+  sum, and is not a physical current. On an unloaded 1 kV line of 1 mΩ, the two
+  admittance terms are 1 MA each while no current flows, and the default `rtol`
+  of 1e-6 gives a limit of 2 A.
+- It **passes** when its residual is at most `tolerance`, which is
+  `abs + min(rtol × scale, max(current_resolution_rtol × current, current_resolution_A))`.
+  The `current` is the sum of the magnitudes of the physical currents the row
+  compares. By default a pass therefore means agreement to 0.1 % of `current` or
+  1 mA, whichever is larger, plus `abs`.
+
+A residual between the two is not assessed (`voltages_do_not_resolve_current`) and
+is listed under `worst_unresolved`. It occurs where a very low impedance meets a
+terminal, such as the source impedance of about 1 µΩ that `from_dss` creates. The
+solver's own result keeps all digits of the voltages and is resolved there. A result
+whose voltages were rounded, for example to seven digits, usually is not: the
+reported currents may be right, but the voltages cannot confirm them. Report the
+voltages in full precision. `current_residual_max_A` caps both limits where you want
+a larger residual to fail.
 
 Current magnitudes (`cm_fr`, `cm_to`, `cm`, `cgm`) are redundant with the
 rectangular currents beside them. Wherever both are supplied, the limit
@@ -854,6 +871,7 @@ detail of one `W.SOL.CHECK_UNASSESSED`. Any entry keeps the verdict from being
 | `unpaired_switch_conductor` | `terminal_kcl` | A switch names a conductor on one side only |
 | `line_primitive_unavailable` | `line_end_currents` | The line has no usable impedance, or a conductor of exactly zero impedance, so the voltages do not determine its current |
 | `transformer_needs_ideal_coupling` | `terminal_kcl`, `transformer_winding_currents` | The leakage impedance is zero or too small to determine a winding current |
+| `voltages_do_not_resolve_current` | `terminal_kcl`, `line_end_currents`, `transformer_winding_currents`, `derived_currents` | The residual is not small against the physical current, but a relative voltage error of `kcl_rtol` or `branch_current_rtol` could explain it |
 | `transformer_record_unreadable` | `terminal_kcl`, `transformer_winding_currents`, `ideal_connections` | The winding equations cannot be read from the case |
 | `unsupported_device_geometry` | `terminal_kcl`, `device_power` | The checker does not know the device's connection |
 | `missing_voltage`, `missing_device_current`, `missing_device_current_or_power`, `missing_line_current`, `missing_switch_current`, `missing_earth_current`, `missing_winding_current`, `missing_transformer_tap`, `invalid_transformer_tap`, `missing_dc_port_current` | the check that reads it | The result lacks the value, or reports one that cannot be read |

@@ -94,7 +94,7 @@ function _solve_multiperiod(nets::Vector, t_index;
             scaling_policy, add_objective=false, build_spec, volt_var_watt_eps,
             softplus, droop_encoding, droop_pruning, verbose, objective_scale)
         coupling_hook! === nothing && _built_from_data(model_hook!, build_spec) &&
-            _refuse_unsupplied_islands(ctx.net, "solve_multiperiod_opf, period $k")
+            _refuse_unsupplied(ctx.net, "solve_multiperiod_opf, period $k")
         model_hook! === nothing || model_hook!(ctx, k)
         # This period's duals are read per hour (see `_objective_weight`).
         ctx.extension_state[_OBJECTIVE_WEIGHT_KEY] = dur[k]

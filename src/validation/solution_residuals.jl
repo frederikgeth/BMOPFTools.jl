@@ -41,15 +41,23 @@
 #                       the losses, capacitor reactive powers and DC port powers
 #                       the result supplies against their recomputed values.
 #
-# Tolerances. A row's residual is compared with `abs + rtol · scale`. For the
-# current checks, `scale` is the sum of the magnitudes of the terms that the
-# row adds up: |Y_ij|·|V_j| over the row and the magnitudes of the injected
-# currents. It measures the cancellation in evaluating the sum, not a physical
-# current: on an unloaded line of 1 mΩ at 1 kV the two admittance terms are
-# 1 MA each while no current flows, and the default rtol of 1e-6 then accepts
-# a 2 A residual. `current_residual_max_A`, when positive, caps the tolerance
-# with an engineering threshold. Every row reports its residual, scale and
-# tolerance, so a reader can reproduce the comparison.
+# Tolerances. A device power or voltage row compares its residual with
+# `abs + rtol · scale`. A current row has two limits (`_current_limits`):
+#
+#   limit     = abs + rtol · scale
+#   tolerance = abs + min(rtol · scale, max(current_resolution_rtol · current, current_resolution_A))
+#
+# `scale` adds up the magnitudes of the terms the row computes its currents from,
+# |Y_ij|·|V_j| and the reported currents. It measures how far a relative error `rtol`
+# in the reported voltages can move the sum, and is no physical current: on an
+# unloaded line of 1 mΩ at 1 kV the two admittance terms are 1 MA each. `current`
+# adds up the magnitudes of the physical currents that the row compares. A row fails
+# beyond its limit and passes within its tolerance. Between the two, the residual is
+# more than a small part of the physical current, and a voltage error could explain
+# it: the row shows neither an error nor agreement and is not assessed
+# (`voltages_do_not_resolve_current`). `current_residual_max_A`, when positive, caps
+# both. Every row reports its residual, current, scale, tolerance and limit, so a
+# reader can reproduce the comparison.
 #
 # What stays unassessed is counted by reason and located, never assumed to
 # pass. A row that applies and was not assessed makes the verdict
@@ -224,8 +232,49 @@ const _SkippedRows = Dict{String,Vector{String}}
 _skip!(skipped, reason, location) = (push!(get!(Vector{String}, skipped, reason), location); nothing)
 _capped_rows(locations) = sort(locations)[1:min(end, _RESIDUAL_WORST_ROWS)]
 
-# The tolerance of one row: `abs + rtol · scale`, capped by `cap` when positive.
+# `abs + rtol · scale`, capped by `cap` when positive.
 _resid_tolerance(abs_, rtol, scale, cap) = (t = abs_ + rtol * scale; cap > 0 ? min(t, cap) : t)
+
+# The `(tolerance, limit)` of a current row; `name` is "kcl" or "branch_current".
+# See the head of this file.
+function _current_limits(tol, name, current, scale)
+    abs_, rtol, cap = tol[name * "_abs"], tol[name * "_rtol"], tol["current_residual_max_A"]
+    resolved = max(tol["current_resolution_rtol"] * current, tol["current_resolution_A"])
+    return _resid_tolerance(abs_, 1.0, min(rtol * scale, resolved), cap), _resid_tolerance(abs_, rtol, scale, cap)
+end
+
+# Add to `current[of_node[k]]` the magnitude of each line current at node `k`, from the
+# node voltages `v`. The lines are those that `_stamp_lines!` stamps.
+function _add_line_currents!(current, t::NetworkTables, blocks, cutoffs, of_node, v)
+    term(y, x) = iszero(y) ? 0.0im : y * x      # as in the assembly, which drops zeros
+    for i in eachindex(t.line.id)
+        row, len = _line_impedance(t, i)
+        block = blocks[row]::_LineBlock
+        (len == 0 || block.z_norm * len < cutoffs.line_z_ohm) && continue
+        from, to = t.line.terminal_map_from[i], t.line.terminal_map_to[i]
+        for (near, far, shunt) in ((from, to, block.y_from), (to, from, block.y_to)), a in axes(block.ys, 1)
+            of_node[near[a]] == 0 && continue
+            total = 0.0im
+            for b in axes(block.ys, 2)
+                ys = block.ys[a, b] / len
+                total += term(ys + shunt[a, b] * len, v[near[b]]) - term(ys, v[far[b]])
+            end
+            current[of_node[near[a]]] += abs(total)
+        end
+    end
+end
+
+# The same for an element with the primitive `Y` over `rows`, 0 being a node at earth.
+function _add_element_currents!(current, rows, Y, v)
+    for a in eachindex(rows)
+        rows[a] == 0 && continue
+        total = 0.0im
+        for b in eachindex(rows)
+            rows[b] == 0 || iszero(Y[a, b]) || (total += Y[a, b] * v[rows[b]])
+        end
+        current[rows[a]] += abs(total)
+    end
+end
 
 # One assessed row. A large network has millions, and only the worst are reported, so a
 # row keeps numbers and `describe() -> (location, ids)`, which names it when it is.
@@ -234,13 +283,22 @@ struct _ResidRow
     residual::Float64
     scale::Float64
     tolerance::Float64
+    current::Float64      # the physical current of a current row, else NaN
+    limit::Float64        # the residual fails beyond it; between the two it is not assessed
+end
+_ResidRow(describe, residual, scale, tolerance) = _ResidRow(describe, residual, scale, tolerance, NaN, tolerance)
+function _current_row(describe, residual, current, scale, tol, name)
+    tolerance, limit = _current_limits(tol, name, current, scale)
+    return _ResidRow(describe, residual, scale, tolerance, current, limit)
 end
 _tolerance_ratio(r::_ResidRow) = r.residual / r.tolerance
 # Negated, so that a row whose comparison is undefined (NaN) fails.
-_row_failed(r::_ResidRow) = !(r.residual <= r.tolerance)
+_row_failed(r::_ResidRow) = !(r.residual <= r.limit)
+_row_unresolved(r::_ResidRow) = r.tolerance < r.residual <= r.limit
 
 function _row_record(r::_ResidRow, unit)
     location, ids = r.describe()
+    isnan(r.current) || (ids["current"] = r.current; ids["failure_limit"] = r.limit)
     return merge!(Dict{String,Any}("location" => location, "residual" => r.residual, "unit" => unit,
         "scale" => r.scale, "tolerance" => r.tolerance, "tolerance_ratio" => _tolerance_ratio(r),
         "failed" => _row_failed(r)), ids)
@@ -255,6 +313,11 @@ function _worst_rows(rows, unit)
 end
 
 function _residual_summary(rows, n_total, unassessed, unit, rtol, atol, definition; cap=0.0)
+    unresolved = filter(_row_unresolved, rows)
+    if !isempty(unresolved)
+        foreach(r -> _skip!(unassessed, "voltages_do_not_resolve_current", r.describe()[1]), unresolved)
+        rows = filter(!_row_unresolved, rows)
+    end
     worst = _worst_rows(rows, unit)
     n_failed = count(_row_failed, rows)
     n_assessed = length(rows)
@@ -273,6 +336,7 @@ function _residual_summary(rows, n_total, unassessed, unit, rtol, atol, definiti
         "max_residual" => isempty(rows) ? nothing : maximum(r.residual for r in rows),
         "max_tolerance_ratio" => isempty(rows) ? nothing : worst[1]["tolerance_ratio"],
         "worst" => worst,
+        "worst_unresolved" => _worst_rows(unresolved, unit),
         "rtol" => rtol, "abs" => atol, "engineering_cap" => cap > 0 ? cap : nothing,
         "tolerance_definition" => definition,
     )
@@ -294,9 +358,11 @@ _resid_fmt(x, unit) = unit == "A" ? _fmt_a(x) : unit == "VA" ? _fmt_va(x) :
                       unit == "V" ? _fmt_v(x) : string(round(x; sigdigits=4), " ", unit)
 
 const _CURRENT_TOLERANCE_DEFINITION =
-    "tolerance = abs + rtol * scale, capped by engineering_cap when set; scale is the " *
-    "sum of the magnitudes of the terms the row adds up (|Y_ij| |V_j| and injected " *
-    "current magnitudes), a measure of cancellation, not a physical current"
+    "a row fails beyond failure_limit = abs + rtol * scale, and passes within tolerance = abs + " *
+    "min(rtol * scale, max(current_resolution_rtol * current, current_resolution_A)), both capped " *
+    "by engineering_cap when set; between the two it is not assessed. scale is the sum of the " *
+    "magnitudes of the terms the row adds up (|Y_ij| |V_j| and current magnitudes), a measure of " *
+    "cancellation; current is that of the physical currents it compares"
 
 # The passive network that the balance is evaluated on, as tables, with the reported
 # voltage of every node. `added` marks the nodes that `_with_declared_terminals` added.
@@ -407,7 +473,6 @@ function _add_line_rows!(rows, unassessed, derived, id::String, terminals::Vecto
         _derived_element_rows!(derived, "line", id, rec, _element_flow(Y, V, tol), nothing, tol)
         _derived_throughput_row!(derived, id, rec, V, reported, tol)
     end
-    rtol, atol, cap = tol["branch_current_rtol"], tol["branch_current_abs"], tol["current_residual_max_A"]
     for a in 1:2n
         terminal, side = terminals[mod1(a, n)], a <= n ? "fr" : "to"
         describe() = ("line '$id' conductor '$terminal' ($side end)",
@@ -422,7 +487,8 @@ function _add_line_rows!(rows, unassessed, derived, id::String, terminals::Vecto
         elseif !isfinite(reported[a])
             _skip!(unassessed, "missing_line_current", describe()[1])
         else
-            push!(rows, _ResidRow(describe, abs(reported[a] - computed), scale, _resid_tolerance(atol, rtol, scale, cap)))
+            push!(rows, _current_row(describe, abs(reported[a] - computed), abs(reported[a]) + abs(computed), scale,
+                                     tol, "branch_current"))
         end
     end
     return 2n
@@ -596,6 +662,9 @@ function _nodal_balance_residuals(net, result, findings, tol, xfmr_units, networ
     # Passive network without transformers, then each transformer on its own
     # so that one unsupported unit blocks its own rows only.
     I = Int[]; J = Int[]; S = ComplexF64[]
+    V = network.v[node_of_row]
+    passing = zeros(n)                # the magnitudes of the physical currents at each row
+    _add_line_currents!(passing, tables, system.blocks, system.cutoffs, row_of_node, network.v)
     _stamp_lines!(I, J, S, tables, system.blocks, system.cutoffs, row_of_node)
     _stamp_shunts!(I, J, S, tables, row_of_node)
     xfmr_res = _record(result, "transformer")
@@ -627,12 +696,13 @@ function _nodal_balance_residuals(net, result, findings, tol, xfmr_units, networ
                 foreach(node -> block!(node, tap_reason), xnodes)
                 continue
             end
-            _scatter!(I, J, S, [known_row(node) for node in xnodes], Y)
+            xrows = [known_row(node) for node in xnodes]
+            _scatter!(I, J, S, xrows, Y)
+            _add_element_currents!(passing, xrows, Y, V)
         end
     end
     Ymat = sparse(I, J, S, n, n)
 
-    V = network.v[node_of_row]
     drawn = Ymat * V
     scale = abs.(Ymat) * abs.(V)
 
@@ -641,7 +711,7 @@ function _nodal_balance_residuals(net, result, findings, tol, xfmr_units, networ
         i = row_of(node)
         i == 0 && return
         inj[i] += current
-        scale[i] += abs(current)
+        scale[i] += abs(current); passing[i] += abs(current)
     end
     labels = _neutral_labels(net)
     roles = _terminal_roles(net)
@@ -742,15 +812,13 @@ function _nodal_balance_residuals(net, result, findings, tol, xfmr_units, networ
         if reason !== nothing
             _skip!(unassessed, reason, where()); continue
         end
-        row = _ResidRow(() -> (where(), ids()), abs(drawn[i] - inj[i]), scale[i],
-                        _resid_tolerance(atol, rtol, scale[i], cap))
+        row = _current_row(() -> (where(), ids()), abs(drawn[i] - inj[i]), passing[i], scale[i], tol, "kcl")
         # A terminal that balances without its reported slack current has none:
         # the reported value contradicts the balance.
-        if !iszero(slack[i]) && !_row_failed(row)
-            with_slack = scale[i] + abs(slack[i])
-            slack_row = _ResidRow(() -> (where() * " with its reported slack current", ids()),
-                abs(drawn[i] - inj[i] - slack[i]), with_slack, _resid_tolerance(atol, rtol, with_slack, cap))
-            _row_failed(slack_row) && (row = slack_row)
+        if !iszero(slack[i]) && row.residual <= row.tolerance
+            slack_row = _current_row(() -> (where() * " with its reported slack current", ids()),
+                abs(drawn[i] - inj[i] - slack[i]), passing[i] + abs(slack[i]), scale[i] + abs(slack[i]), tol, "kcl")
+            slack_row.residual <= slack_row.tolerance || (row = slack_row)
         end
         push!(rows, row)
     end
@@ -759,9 +827,9 @@ function _nodal_balance_residuals(net, result, findings, tol, xfmr_units, networ
     summary["n_reduced_nodes"] = count(>(1), members)
     if n_slack > 0
         assessed = custom || incomplete_case ? Int[] : [i for i in 1:n if !haskey(blocked, i) && isfinite(drawn[i])]
-        relaxed = isempty(assessed) ? nothing :
-            maximum(abs(drawn[i] - inj[i] - slack[i]) / _resid_tolerance(atol, rtol, scale[i] + abs(slack[i]), cap)
-                    for i in assessed)
+        relaxed_rows = [_current_row(() -> ("", Dict{String,Any}()), abs(drawn[i] - inj[i] - slack[i]),
+            passing[i] + abs(slack[i]), scale[i] + abs(slack[i]), tol, "kcl") for i in assessed]
+        relaxed = isempty(assessed) ? nothing : maximum(_tolerance_ratio, relaxed_rows)
         summary["relaxed_model"] = Dict{String,Any}(
             "note" => "balance with the elastic slack currents of the result added; " *
                       "the status above is that of the physical network, without them",
@@ -769,7 +837,8 @@ function _nodal_balance_residuals(net, result, findings, tol, xfmr_units, networ
             "total_slack_magnitude_A" => sqrt(sum(abs2, slack)),
             "max_slack_A" => maximum(abs, slack),
             "max_tolerance_ratio" => relaxed,
-            "status" => relaxed === nothing ? "not_assessed" : relaxed <= 1 ? "passed" : "failed")
+            "status" => relaxed === nothing ? "not_assessed" : any(_row_failed, relaxed_rows) ? "failed" :
+                any(_row_unresolved, relaxed_rows) ? "indeterminate" : "passed")
     end
     _residual_finding!(findings, "E.SOL.KCL_RESIDUAL", summary, "terminal current balances",
         "the reported device, switch and earth currents do not balance the currents the " *
@@ -961,12 +1030,13 @@ end
 
 # Compare one stated quantity with its recomputed value. `describe` is that of a
 # `_ResidRow`; `reason` says why there is no recomputed value, when that is known.
-function _push_derived!(describe, into, stated, computed, scale, tolerance; reason=nothing)
+function _push_derived!(describe, into, stated, computed, scale, tolerance; reason=nothing,
+                        current=NaN, limit=tolerance)
     isempty(stated) && return
     open = reason !== nothing ? reason : !isfinite(computed) ? "missing_voltage" :
            !all(isfinite ∘ last, stated) ? "unreadable_derived_value" : nothing
     push!(into, open !== nothing ? (open, describe()[1]) :
-        _ResidRow(describe, _stated_difference(stated, computed), scale, tolerance))
+        _ResidRow(describe, _stated_difference(stated, computed), scale, tolerance, current, limit))
     return
 end
 
@@ -1074,10 +1144,10 @@ function _derived_current_residuals(net, result, findings, tol, xfmr_units, deri
         for (k, t) in enumerate(terminals)
             computed = sum(im * B[k, j] * V[j] for j in eachindex(V))
             scale = sum(abs(B[k, j] * V[j]) for j in eachindex(V))
+            tolerance, limit = _current_limits(tol, "branch_current", abs(computed), scale)
             _push_derived!(() -> ("capacitor '$id' terminal '$t'", merge(ids, Dict{String,Any}("terminal" => t))),
                 derived.currents, _stated(_record(_record(rec, "terminals"), t), "cr", "ci", "cm"), computed, scale,
-                _resid_tolerance(tol["branch_current_abs"], tol["branch_current_rtol"], scale,
-                                 tol["current_residual_max_A"]))
+                tolerance; current=abs(computed), limit)
         end
         # `q` is what the bank delivers, the loss is what it absorbs.
         _push_derived!(() -> ("capacitor '$id' reactive power", ids), derived.powers, _stated(rec, "p", "q"),

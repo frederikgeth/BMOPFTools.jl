@@ -89,8 +89,12 @@ controlled by the corresponding `apply_*` flag in `recipe`.
    closed four-wire switch from the regulator to a bus with a grounded neutral,
    and its entry names the regulators. It does so where the conductor can carry
    no current whatever its impedance, and leaves the case unchanged where a
-   load, winding or line within the loop makes the division matter. That holds
-   for the switch states and earths in the case: to change them, edit the case
+   load, winding or line within the loop makes the division matter. The removal
+   must hold in every switch state. The pass therefore leaves the conductor where
+   opening or closing another switch would change the judgment, and the Finding
+   names those switches (`deciding_switches`). To repair such a case, leave the
+   conductor out yourself for the switch states you study. The removal assumes the
+   present earths: to change them, edit the case
    as it was before this pass and run `fix_case` again. A current or power
    limit of a removed conductor is recorded in the entry. The pass runs after
    passes 4 and 7 because those two together create the pattern (a
@@ -502,6 +506,7 @@ function _fix_earthed_ideal_conductors!(net′, entries)
     drop = Dict{Tuple{String,String},Vector{Int}}()
     bonds = Dict{Tuple{String,String,Int},Vector{String}}()
     for hit in _ac_redundant_ideal_conductors(net′)
+        isempty(hit.switches) || continue       # exact only in the present switch states
         push!(get!(drop, (hit.element, hit.id), Int[]), hit.conductor)
         bonds[(hit.element, hit.id, hit.conductor)] = hit.bonds
     end
@@ -525,9 +530,9 @@ function _fix_earthed_ideal_conductors!(net′, entries)
             regulators = join(("'$r'" for r in bonds[(element, id, k)]), ", ", " and ")
             push!(notes, "ideal conductor $k ($(names(k))) repeats the built-in bond of " *
                 "regulator $regulators: the conductor can carry no current, and removal " *
-                "changes no other quantity for the present switch states and earths. To " *
-                "change them, edit the case as it was before this pass and run fix_case " *
-                "again; the pass does not put a conductor back")
+                "changes no other quantity in any switch state, with the present earths. To " *
+                "change the earths, edit the case as it was before this pass and run " *
+                "fix_case again; the pass does not put a conductor back")
         end
         # A line with its own impedance still takes limits from a linecode it names.
         inherited = element == "line" ?
