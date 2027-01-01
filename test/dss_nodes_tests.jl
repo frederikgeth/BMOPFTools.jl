@@ -141,6 +141,11 @@ _dn_reasons(map) = Dict((a.bus, a.terminal) => (a.node, a.reason) for a in map.a
             kept = deepcopy(other)
             kept["bus"]["m"][field] = values
             @test length(paths(kept)) == 2
+            # An entry without a limit is not the same as one with a limit.
+            open_entry = deepcopy(other)
+            open_entry["bus"]["m"][field] = Any[open_entry["bus"]["m"][field]...]
+            open_entry["bus"]["m"][field][1] = nothing
+            @test length(paths(open_entry)) == 1
             # An array of another length is not by terminal: its listing still counts.
             short, moved = deepcopy(limited), deepcopy(other)
             short["bus"]["m"][field] = moved["bus"]["m"][field] = [1.0, 2.0]
