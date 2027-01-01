@@ -46,7 +46,7 @@ function integrity_check(net::Dict{String,Any},
     _analysis_memo_active() || return _with_analysis_memo(() -> integrity_check(net, findings; config=config, source=source))
     # `source` is the case as given: `analyze` passes a snapshot as `net`.
     _check_boolean_values!(findings, source)
-    net = _null_to_no_limit(_with_readable_line_numbers(_with_readable_booleans(net)))
+    net = _null_to_no_limit(_with_readable_numbers(_with_readable_booleans(net)))
     icfg = _config_check_numbers(_config_section(config, "integrity"), "integrity";
         counts=("low_impedance_min_lines",), nonnegative=("low_impedance_rel_median",))
     result = Dict{String,Any}()
@@ -262,7 +262,7 @@ function integrity_check(net::Dict{String,Any},
     end
 
     # --- impedance sources and sizes ---
-    n_dim_issues = _check_device_dimensions!(net, findings)
+    n_dim_issues = _check_device_dimensions!(_with_given_numbers(net, source), findings)
     lines = _check_line_impedances!(net, findings)
     n_ref_issues += lines.n_issues
     n_dim_issues += _check_branch_limit_sizes!(net, findings, lines.code_sizes)
@@ -503,7 +503,7 @@ function _check_undetermined_winding_nodes!(net, findings)
             end
             push!(blocks, (Vector{_Node}([(string(a), string(b)) for (a, b) in blk[1]]), Matrix{ComplexF64}(blk[2])))
         end
-        judged || continue
+        judged && all(b -> _all_finite(b[2]), blocks) || continue
         rows = unique!(vcat((b[1] for b in blocks)...))
         index = Dict(n => k for (k, n) in enumerate(rows))
         Y = zeros(ComplexF64, length(rows), length(rows))

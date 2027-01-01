@@ -346,7 +346,8 @@ effect on one whose static value is `false`.
 # Raises
 - `BoundsError` if `t_index` is out of range for any referenced series.
 - `ArgumentError` if the entry at `t_index` of a Boolean field's profile is not
-  `true` or `false`, 0 and 1 included (`E.INT.NON_BOOLEAN_VALUE`).
+  `true` or `false`, 0 and 1 included (`E.INT.NON_BOOLEAN_VALUE`), or the entry of a
+  numeric field's profile is not a number (`E.SCHEMA.TYPE`).
 """
 function get_snapshot(net::Dict{String,Any}, t_index::Int)::Dict{String,Any}
     _get_snapshot!(deepcopy(net), t_index)
@@ -356,6 +357,7 @@ end
 function _get_snapshot!(snap::Dict{String,Any}, t_index::Int)::Dict{String,Any}
     !is_timeseries(snap) && return snap
     _refuse_non_boolean_values(snap; static=false, t_index)
+    _refuse_unreadable_profiles(snap, t_index)
 
     ts_root = snap["time_series"]
 

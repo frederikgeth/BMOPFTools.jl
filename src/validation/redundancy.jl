@@ -10,7 +10,7 @@ function redundancy_check(net::Dict{String,Any},
                            findings::Vector{Finding})::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
     _analysis_memo_active() || return _with_analysis_memo(() -> redundancy_check(net, findings))
-    net = _with_readable_line_numbers(net)
+    net = _with_readable_numbers(net)
     result = Dict{String,Any}()
 
     result["zero_loads"]         = _check_zero_loads(net, findings)

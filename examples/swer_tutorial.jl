@@ -84,7 +84,7 @@ add_pv!(n, kw) = (n["ibr"] = get(n, "ibr", Dict{String,Any}());
     n["ibr"]["pv"] = Dict{String,Any}("bus"=>"lv_1", "terminal_map"=>["a","n"],
         "topology"=>"SINGLE_PHASE", "s_max"=>[kw*1100.0], "p_min"=>[kw*1000.0],
         "p_max"=>[kw*1000.0], "q_min"=>[0.0], "q_max"=>[0.0],
-        "p_avail"=>[kw*1000.0], "prime_mover"=>"PV"); n)
+        "p_avail"=>kw*1000.0, "prime_mover"=>"PV"); n)
 # A FIXED shunt reactor (constant inductive susceptance — no decision variable).
 add_reactor!(n, kvar) = (n["shunt"] = get(n, "shunt", Dict{String,Any}());
     n["shunt"]["reac"] = Dict{String,Any}("bus"=>"swer_2", "terminal_map"=>["a"],
@@ -95,7 +95,7 @@ add_comp!(n, kvar) = (n["ibr"] = get(n, "ibr", Dict{String,Any}());
     n["ibr"]["comp"] = Dict{String,Any}("bus"=>"swer_2", "terminal_map"=>["a","n"],
         "topology"=>"SINGLE_PHASE", "s_max"=>[kvar*1000.0], "p_min"=>[0.0],
         "p_max"=>[0.0], "q_min"=>[-kvar*1000.0], "q_max"=>[kvar*1000.0],
-        "p_avail"=>[0.0]); n)
+        "p_avail"=>0.0); n)
 
 V(n) = vpn(solve_pf(n; optimizer=OPT, per_unit=true), "lv_1", "a")          # power flow
 # Price imported power at the source: with fixed loads and PV, the OPF then

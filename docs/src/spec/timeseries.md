@@ -41,6 +41,10 @@ transformer subtype except `control_profile`, whose scalable values are nested i
 the control-law sub-objects; a `time_series` map on a control profile is left
 unresolved.
 
+A profile of a numeric parameter must hold a number in every period that is used. A
+snapshot or solve of a period with a `null`, a string or a Boolean is refused, and
+`analyze` reports the profile (`E.SCHEMA.TYPE`).
+
 ### Boolean parameters
 
 A switch's `open_switch` and an IBR's `grid_forming` and `dc_link_coupled` are

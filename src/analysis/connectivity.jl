@@ -15,6 +15,7 @@ function connectivity_analysis(net::Dict{String,Any},
                                 config::Dict=_DEFAULT_CONFIG)::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
     _analysis_memo_active() || return _with_analysis_memo(() -> connectivity_analysis(net, findings; voltage_levels=voltage_levels, config=config))
+    net = _with_readable_numbers(net)
     levels = voltage_levels === nothing ? _voltage_levels(net) : voltage_levels
     result = _connectivity(_topology(net), findings, levels)
     spatial = _spatial_analysis(net, isempty(get(net, "bus", Dict())) ? Dict{String,Any}() : levels,

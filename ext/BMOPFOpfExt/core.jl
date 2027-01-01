@@ -2931,7 +2931,7 @@ function _prepare_working_net(net::Dict{String,Any}, t_index::Int,
                                   BMOPFTools.AbstractOpfScalingPolicy,Nothing}=nothing;
                               v_floor_pu::Union{Float64,Nothing}=nothing)
     # Before a snapshot multiplies them.
-    BMOPFTools._refuse_unreadable_line_numbers(net)
+    BMOPFTools._refuse_unreadable_numbers(net)
     # Preserve private ownership of non-JSON payloads (e.g. matrices) as well
     # as converting nested typed dictionaries used by programmatic callers.
     #

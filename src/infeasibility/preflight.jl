@@ -12,17 +12,19 @@ Covers:
 - Topological single-point-of-failure risk
 """
 function infeasibility_preflight(net::Dict{String,Any},
-                                  findings::Vector{Finding})::Dict{String,Any}
+                                  findings::Vector{Finding};
+                                  source::Dict{String,Any}=net)::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
-    _analysis_memo_active() || return _with_analysis_memo(() -> infeasibility_preflight(net, findings))
-    net = _null_to_no_limit(_with_materialized_roles(_with_readable_line_numbers(net)))
+    _analysis_memo_active() || return _with_analysis_memo(() -> infeasibility_preflight(net, findings; source))
+    # `source` is the case as given: `analyze` passes a view as `net`.
+    net = _null_to_no_limit(_with_materialized_roles(_with_readable_numbers(net)))
     result = Dict{String,Any}()
 
     result["transformer_coil_headroom"] = _transformer_headroom_preflight(net, findings)
     result["generation_adequacy"]     = _check_generation_adequacy(net, findings)
     result["voltage_bound_tightness"] = _check_voltage_bounds(net, findings)
     result["constraint_conflicts"]    = _check_constraint_conflicts(net, findings)
-    result["source_setpoints"]        = _check_source_setpoints(net, findings)
+    result["source_setpoints"]        = _check_source_setpoints(_with_given_numbers(net, source), findings)
     result["source_bus_generators"]   = _check_source_bus_generators(net, findings)
     result["generator_reactive_bounds"] = _check_generator_reactive_bounds(net, findings)
     result["topological_risk"]        = _check_topological_risk(net, findings)
@@ -356,6 +358,8 @@ function _check_generator_reactive_bounds(net::Dict{String,Any},
     for gid in sort!(collect(keys(gens)))
         g = gens[gid]
         g isa Dict || continue
+        # A limit that cannot be read is given, so it is no missing one.
+        any(f -> any(x -> x isa Real && isnan(x), get(g, f, ())), ("q_min", "q_max", "s_max")) && continue
         gaps = _generator_q_gaps(g, nlabels)
         isempty(gaps.coils) && continue
         bus = get(g, "bus", nothing)

@@ -498,6 +498,7 @@ function service_area_analysis(net::Dict{String,Any}, findings::Vector{Finding};
                                config::AbstractDict=_DEFAULT_CONFIG)::Dict{String,Any}
     _analysis_memo_active() ||
         return _with_analysis_memo(() -> service_area_analysis(net, findings; voltage_levels, config))
+    net = _with_readable_numbers(net)
     level_of = voltage_levels === nothing ? nothing : get(voltage_levels, "bus_voltage_map", nothing)
     ix = _service_area_index(net; bus_voltage_map=level_of)
     n = length(ix.buses)

@@ -191,7 +191,7 @@ function add_pv!(n, kw)
         "p_max"   => [kw*1000.0],   #   a fixed injection, not a decision variable
         "q_min"   => [0.0],
         "q_max"   => [0.0],         # q pinned to 0: unity power factor
-        "p_avail" => [kw*1000.0])   # irradiance-limited available power (= P here)
+        "p_avail" => kw*1000.0)   # irradiance-limited available power (= P here)
     return n
 end
 nothing # hide
@@ -222,7 +222,7 @@ add_comp!(n, kvar) = (n["ibr"] = get(n, "ibr", Dict{String,Any}());
     n["ibr"]["comp"] = Dict{String,Any}("bus"=>"swer_2", "terminal_map"=>["a","n"],
         "topology"=>"SINGLE_PHASE", "s_max"=>[kvar*1000.0], "p_min"=>[0.0],
         "p_max"=>[0.0], "q_min"=>[-kvar*1000.0], "q_max"=>[kvar*1000.0],
-        "p_avail"=>[0.0]); n)
+        "p_avail"=>0.0); n)
 
 # Price imported power at the source (one entry per source phase).
 price!(n) = (for (_, vs) in n["voltage_source"]
