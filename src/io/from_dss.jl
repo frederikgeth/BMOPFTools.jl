@@ -303,6 +303,12 @@ function _powerio_mapping_policy(field::AbstractString,
         reason = "source_field_has_no_classified_BMOPF_mapping")
 end
 
+# An absent entry is NaN, which equals no rating.
+function _shunt_susceptance(record, i, j)
+    value = get(record, "B_$(i)_$j", nothing)
+    return value === nothing ? NaN : Float64(value)
+end
+
 # Relative rounding error of a susceptance computed twice from one rating.
 const _DSS_RATED_SHUNT_RTOL = 1e-9
 
@@ -321,8 +327,7 @@ function _dss_shunt_has_rated_admittance(item, record)
     stated(field) = _powerio_extra(item, field)
     any(field -> stated(field) !== nothing, ("cuf", "numsteps", "states")) && return false
     n = length(get(record, "terminal_map", []))
-    # An absent entry equals nothing, so the rating is then not reproduced.
-    B(i, j) = (b = get(record, "B_$(i)_$j", nothing); b === nothing ? NaN : Float64(b))
+    B(i, j) = _shunt_susceptance(record, i, j)
     close(a, b) = isapprox(a, b; rtol=_DSS_RATED_SHUNT_RTOL)
     if stated("kvar") === nothing
         return stated("kv") !== nothing && length(item.b) == n &&
