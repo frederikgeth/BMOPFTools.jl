@@ -4673,7 +4673,7 @@ expression in the model's WORKING units (per-unit when `per_unit=true`).
 The first three blocks sum to `result["losses"]["p_loss"]`. The shunt block is
 the `p_shunt` of [`profile_solution`](@ref), except for a shunt that names a
 terminal its bus does not declare (`E.INT.UNKNOWN_TERMINAL`): this function drops
-that terminal, and the report omits the whole shunt. On an AC network without
+that terminal, and `p_shunt` is `NaN` (not assessed). On an AC network without
 storage the total is the power injected by sources, generators and IBRs less the
 power the loads draw. The conversion loss of storage and the loss in a resistive
 `dc_grounding` are not in the total.

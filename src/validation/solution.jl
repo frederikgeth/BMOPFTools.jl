@@ -552,21 +552,32 @@ end
 # element, evaluated at the solved SI bus voltages. Used to account standalone
 # shunts in the network power balance (the branch-loss ledger covers only lines
 # and transformers). S = Σ_i V_i · conj(I_i), I = Y·V, Y = G + jB.
-function _shunt_power_into(shunt, bus_res)::Tuple{Float64,Float64}
+#
+# Returns (P, Q, terminals without a voltage). The power is NaN when that list is
+# not empty: an unknown voltage is not zero. A terminal that the admittance does
+# not reach needs no voltage, and a terminal in `grounded` is at earth potential
+# when the result does not say otherwise.
+function _shunt_power_into(shunt, bus_res, grounded=String[])::Tuple{Float64,Float64,Vector{String}}
+    unknown = String[]
     tm = string.(get(shunt, "terminal_map", String[]))
-    (isempty(tm) && bus_res isa Dict) && return (0.0, 0.0)
-    bus_res isa Dict || return (0.0, 0.0)
+    isempty(tm) && return (0.0, 0.0, unknown)
     G = _pattern_keys_to_matrix(shunt, "G_")
     B = _pattern_keys_to_matrix(shunt, "B_")
-    (G isa AbstractMatrix || B isa AbstractMatrix) || return (0.0, 0.0)
+    (G isa AbstractMatrix || B isa AbstractMatrix) || return (0.0, 0.0, unknown)
     n = length(tm)
+    _at(M, i, j) = (M isa AbstractMatrix && i <= size(M,1) && j <= size(M,2)) ? M[i,j] : 0.0
+    reached(k) = any(j -> any(!iszero, (_at(G,k,j), _at(G,j,k), _at(B,k,j), _at(B,j,k))), 1:n)
     vr = zeros(n); vi = zeros(n)
     for (k, t) in enumerate(tm)
-        tv = get(bus_res, t, nothing)
-        tv isa Dict || return (0.0, 0.0)     # missing terminal voltage → skip element
-        vr[k] = Float64(get(tv, "vr", 0.0)); vi[k] = Float64(get(tv, "vi", 0.0))
+        reached(k) || continue
+        v = _resid_complex(_record(bus_res, t), "vr", "vi")
+        if isfinite(v)
+            vr[k], vi[k] = real(v), imag(v)
+        elseif !(t in grounded)
+            push!(unknown, t)
+        end
     end
-    _at(M, i, j) = (M isa AbstractMatrix && i <= size(M,1) && j <= size(M,2)) ? M[i,j] : 0.0
+    isempty(unknown) || return (NaN, NaN, unknown)
     P = 0.0; Q = 0.0
     for i in 1:n
         ir = 0.0; ii = 0.0
@@ -578,7 +589,7 @@ function _shunt_power_into(shunt, bus_res)::Tuple{Float64,Float64}
         P += vr[i]*ir + vi[i]*ii            # Re(V_i · conj(I_i))
         Q += vi[i]*ir - vr[i]*ii            # Im(V_i · conj(I_i))
     end
-    (P, Q)
+    (P, Q, unknown)
 end
 
 # Predict model power for sub-load `idx` given solved squared-voltage W and Vnom.
@@ -2243,9 +2254,19 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
     for (id, sh) in get(net, "shunt", Dict())
         sh isa Dict || continue
         haskey(core_owners, string(id)) && continue
-        P, Q = _shunt_power_into(sh, get(bus_res_all, string(get(sh, "bus", "")), Dict()))
+        bid = string(get(sh, "bus", ""))
+        bus = _record(buses, bid)
+        P, Q, unknown = _shunt_power_into(sh, _record(bus_res_all, bid),
+            string.(get(bus, "perfectly_grounded_terminals", String[])))
         p_shunt += P; q_shunt += Q
+        declared = string.(get(bus, "terminal_names", String[]))
+        for t in unknown
+            skip("aggregate_power_balance", t in declared ? "missing_voltage" : "undeclared_terminal",
+                 "shunt '$id' terminal '$t'")
+        end
     end
+    # NaN when the voltage at some shunt is unknown: neither balance is assessed.
+    shunts_known = !isnan(p_shunt) && !isnan(q_shunt)
     q_cap = sum(Float64(get(cvals, "q", 0.0))
                 for (_, cvals) in get(result, "capacitor", Dict())
                 if cvals isa Dict; init=0.0)
@@ -2276,7 +2297,7 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
     terms_complete = !any(m -> any(startswith(m, f * ".") for f in
         ("load", "generator", "ibr", "voltage_source", "capacitor", "losses")), missing)
     not_supplied = get(result, "_derived_not_supplied", String[])
-    terms_complete = terms_complete && isempty(not_supplied)
+    terms_complete = terms_complete && isempty(not_supplied) && shunts_known
     balance_assessed = dc_evidence_complete && terms_complete
     out["power_balance_err"]  = balance_assessed ? balance_err : NaN
     out["power_balance_tolerance"] = balance_tol
