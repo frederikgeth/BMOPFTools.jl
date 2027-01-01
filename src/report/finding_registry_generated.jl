@@ -2505,6 +2505,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
+    "E.INT.ZERO_SELF_IMPEDANCE" => (
+        severity="ERROR",
+        namespace="INT",
+        catalogue_section="INT",
+        section_title="structural integrity",
+        meaning="A conductor of a line has zero series self-impedance (`R_series_k_k` and `X_series_k_k` both zero or left out) while another entry of its matrix row is nonzero. Its voltage drop then depends only on the currents of the other conductors. Between two terminals held at one voltage, such as two perfectly grounded neutrals or neutrals tied by a regulator's bond, the model either has no solution, because the row forces a combination of the other currents to zero, or leaves the conductor's own current undetermined. The check does not look at the connections: a real conductor has a self-impedance, so the entry is an error in the data wherever the line sits. Usual causes are a hand-edited matrix and an import that lost a value. Raised on the linecode when a line of nonzero length uses it, and on the line for inline matrices. The OPF build refuses the same lines. A conductor whose whole row is zero is an ideal conductor and is not reported here (see `E.INT.IDEAL_LOOP`), and neither is a self-impedance that is nonzero but smaller than a mutual one: positive semidefinite R and X allow that for conductors of unequal size. `W.PROV.NONPASSIVE` and `W.PROV.X_NOT_PSD` report matrices that are not positive semidefinite, including symmetric ones with this defect. `detail` holds, per conductor, the `mutual_entries` (`row`, `column`, `r`, `x`), their `unit` (Ω/m for a linecode, Ω for inline matrices), the number of affected lines (`n_lines`) and up to 20 of them (`lines`). **Fix:** supply the self-impedance, or clear the conductor's whole row and column to model an ideal conductor.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
     "W.INT.WYE_WITHOUT_NEUTRAL" => (
         severity="WARNING",
         namespace="INT",
