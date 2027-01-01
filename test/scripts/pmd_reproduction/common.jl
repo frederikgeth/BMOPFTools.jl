@@ -114,13 +114,6 @@ function solve_pmd_en(net::Dict;
     # correction to get native enums/matrices, exactly as PMD's own reader does.
     PMD.correct_json_import!(eng)
     eng["data_model"] = PMD.ENGINEERING
-    # `to_pmd` leaves `vbases_default` empty; PMD's voltage-base discovery needs
-    # a seed at each source bus. Phase-to-ground magnitude is the natural base.
-    vb = Dict{String,Real}()
-    for (_, vs) in get(eng, "voltage_source", Dict())
-        vb[vs["bus"]] = maximum(vs["vm"])
-    end
-    eng["settings"]["vbases_default"] = vb
     # `to_pmd` exports bus vm_lb/vm_ub as scalars (pre-0.16 PMD convention);
     # PMD 0.16 wants per-terminal vectors. Phases get the bound, the neutral
     # (terminal 4) stays unbounded here — `vn_max` travels via `vm_ng_ub`.
@@ -177,7 +170,6 @@ function solve_pmd_en(net::Dict;
         get!(tr, "tm_lb", [fill(0.9, nph[w]) for w in 1:nw_])
         get!(tr, "tm_ub", [fill(1.1, nph[w]) for w in 1:nw_])
         get!(tr, "tm_step", [fill(1 / 32, nph[w]) for w in 1:nw_])
-        get!(tr, "polarity", fill(1, nw_))
     end
     # PMD's mappers expect parser-style source_id on every component
     for ct in ("bus", "line", "linecode", "load", "generator", "voltage_source",
@@ -186,12 +178,10 @@ function solve_pmd_en(net::Dict;
             c isa Dict && get!(c, "source_id", "$ct.$id")
         end
     end
-    # `to_pmd` does not set the load model or vm_nom; all fixtures here are
-    # constant power (vm_nom is structural — it only scales ZIP-type models).
-    vnom = isempty(vb) ? 230.0 : maximum(values(vb))
+    # PMD's transform reads `vm_nom` of every load, but it has no effect on a
+    # constant-power one, and `to_pmd` leaves it out when the load has no `v_nom`.
     for (_, ld) in get(eng, "load", Dict())
-        haskey(ld, "model") || (ld["model"] = PMD.POWER)
-        haskey(ld, "vm_nom") || (ld["vm_nom"] = vnom)
+        ld["model"] == PMD.POWER && get!(ld, "vm_nom", 1.0)
     end
     # `to_pmd` emits shunt matrices only when the BMOPF linecode carries them,
     # but PMD's eng2math requires the keys — fill zeros of the series size.

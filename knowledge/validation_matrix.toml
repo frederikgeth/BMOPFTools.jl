@@ -25,7 +25,8 @@
 #   opendss      agreement with OpenDSS on the same network. Comparative
 #                evidence between two implementations, not validation against
 #                measurements
-#   cross_tool   agreement with stored results of another tool
+#   cross_tool   agreement with a tool other than OpenDSS, from stored results or
+#                solved at test time
 #   invariance   a result that must not change under a transformation with a
 #                known effect: SI against per unit, a terminal permutation
 #   published    agreement with a value from a paper or standard
@@ -702,6 +703,23 @@ claim = "agrees"
 execution = "ci"
 reference = "OpenDSS, through OpenDSSDirect.jl: Circuit.AllBusVolts() after a snapshot power flow"
 shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss."
+
+[[row.evidence]]
+kind = "cross_tool"
+note = "PowerModelsDistribution solves the network that to_pmd writes. The comparison covers the exporter and the engine together, so it shows that both read the nameplate alike; an error that the exporter and the engine shared would not show. The same file compares the exported delta-wye unit with OpenDSS."
+
+[[row.evidence.check]]
+test = "test/to_pmd_solve_tests.jl"
+testsets = ["other winding connections solved by PMD, against solve_pf"]
+observable = "complex phase voltages of wye-delta, delta-wye and one-, two- and three-coil single_phase units with impedance on both windings and a no-load branch, and of a delta-wye unit at a fixed tap of 1.05"
+unit = "V"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "PowerModelsDistribution 0.16, IVRENPowerModel, solved with Ipopt."
+data_path = "One network. solve_pf reads it directly; PowerModelsDistribution reads the dictionary written by to_pmd."
+shared = "The BMOPF network and the to_pmd exporter."
 
 [[row.evidence]]
 kind = "invariance"

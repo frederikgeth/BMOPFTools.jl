@@ -940,6 +940,13 @@ the mapping below is written in the BMOPF → PMD direction.
 - Bus voltage bounds: PMD `vm_lb`/`vm_ub` hold one value per bus, so a per-phase
   bound array must be uniform; differing entries raise an error.
 - `open_switch` → PMD `state` (`0` = OPEN, `1` = CLOSED).
+- Load `model` → PMD `POWER`, `CURRENT`, `IMPEDANCE`, `ZIP` or `EXPONENTIAL`; see
+  [Load models in `to_pmd`](@ref to-pmd-load-models).
+- `settings.base_frequency`: the `frequency` keyword if given, otherwise
+  `meta.frequency`, otherwise 50 Hz. A value that is not a positive number raises
+  an `ArgumentError`.
+- `settings.vbases_default`: for each voltage source, the largest phase-to-ground
+  `v_magnitude`, at the source bus. PMD derives the base of every other bus from it.
 - Pattern keys (`R_series_1_1`, `G_1_1`, …) → PMD matrices; line lengths stay in
   meters and linecode values in Ω per meter. A line with inline total matrices
   is written as a 1 m section carrying the totals.
@@ -955,12 +962,63 @@ the mapping below is written in the BMOPF → PMD direction.
 | `n_winding` and `center_tap` transformers | skipped with a warning |
 | the two regulator subtypes | written as plain two-winding transformers at nominal ratio; a non-unit `tap_ratio` is dropped with a warning |
 | `tap_min`/`tap_max`, `i_max_from`/`i_max_to`, `r/x_neutral_*` | dropped with a warning |
+| a voltage-dependent load that one PMD load cannot represent | **rejected** with `ArgumentError` |
 | a terminal labeled `n_ref` | **rejected** with `ArgumentError` |
 
 The last row is a known limitation that matters in practice:
 [`from_dss`](@ref) writes `n_ref` for every materialized OpenDSS node-0 return
 (see [the earth terminal](@ref earth-terminal)), so an imported deck with an
 earthed winding or source cannot be passed to `to_pmd` as is.
+
+Line and linecode shunts are written in siemens (per meter for a linecode). PMD
+0.16 reads these fields as nanofarads, scaled by 2π times the base frequency, so
+multiply them by `1e9 / (2π * base_frequency)` before solving a case that has them.
+
+### [Load models in `to_pmd`](@id to-pmd-load-models)
+
+BMOPF and PMD scale the nominal power of each coil by the same functions of the
+coil voltage over its nominal voltage. In both, that voltage is phase-to-neutral
+for a wye coil and line-to-line for a delta coil, so `v_nom` becomes PMD's `vm_nom`
+without a conversion.
+
+| BMOPF `model` | PMD `model` | Coefficients |
+|---|---|---|
+| `constant_power` or absent | `POWER` | none |
+| `constant_current` | `CURRENT` | none |
+| `constant_impedance` | `IMPEDANCE` | none |
+| `zip` | `ZIP` | `zipv`: impedance, current and power fractions, for active and then reactive power; cutoff voltage 0 |
+| `exponential`, exponents 0, 1 or 2, equal on all coils | `POWER`, `CURRENT` or `IMPEDANCE` if both exponents agree, otherwise `ZIP` | `zipv` in the last case |
+| `exponential`, other exponents | `EXPONENTIAL`, with a warning | `pd_exp`/`qd_exp` as PMD documents them, and the same values as `alpha`/`beta` |
+
+PMD 0.16 solves with `alpha` and `beta`, but its `transform_data_model` passes them
+on only when asked, with `eng2math_passthrough = Dict("load" => ["alpha", "beta"])`.
+Without it, PMD stops with a `KeyError`.
+
+A PMD load has one `vm_nom` and one set of ZIP fractions, and its exponents may
+not be negative. `to_pmd` raises an `ArgumentError` for a voltage-dependent load
+whose `v_nom` or fractions differ between coils, or that has a negative exponent.
+Split a load with unequal coils into single-phase loads to export it.
+
+### Before PMD can solve the export
+
+BMOPFTools does not depend on PMD, so the exported dictionary holds enumerations
+as strings and leaves out some fields that PMD 0.16 requires:
+
+- Replace the enumeration strings, including those in the transformer
+  `configuration` vector, and `data_model`, with PMD's enums. PMD's
+  `correct_json_import!` does not do this for a delta-wye unit: it fails on
+  connection lists of unequal length.
+- Add `grounded`, `rg` and `xg` (empty) to a bus without a grounded terminal.
+- Append the neutral to the `connections` of a wye voltage source that lists only
+  its phases, and give it that neutral on the bus.
+- Add `tm_set`, `tm_fix`, `noloadloss` and `cmag` to a transformer that lacks them,
+  `vm_nom` to a constant-power load without `v_nom`, and a `source_id` to each
+  load and transformer.
+- Write `vm_lb`/`vm_ub` as one value per terminal.
+
+`_pmd_native` in
+[`test/to_pmd_solve_tests.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/test/to_pmd_solve_tests.jl)
+does this for the cases in that file, which have no lines or voltage limits.
 
 ### [Load configuration](@id dss-load-configuration)
 
@@ -1195,6 +1253,22 @@ How that branch is stored depends on where the case came from:
 
 ### `to_pmd` transformer specifics
 
+- **Nominal voltages**: PMD's `vm_nom` follows OpenDSS `kv`, as `v_nom_from` and
+  `v_nom_to` do: line-to-line for a three-phase winding, wye or delta, and the coil
+  voltage for a single coil. The export writes them unchanged, without a √3 for a
+  wye winding. The exception is a `single_phase` unit with two coils, whose
+  `vm_nom` is √(2/3) of the rating on both sides. The ratio is the same, and PMD's
+  per-coil impedance base then agrees with the nameplate.
+- **Vector group**: a `delta_wye` unit is written with its wye phases listed one
+  place on and `polarity = [1, -1]`, as PMD's OpenDSS reader writes it. In PMD the
+  wye side then lags by 30° for positive sequence, as in BMOPF. Other units keep
+  their terminal order and `polarity = [1, 1]`.
+- **Evidence**: PMD 0.16 solves the export of an 11 kV/415 V delta-wye unit with
+  unbalanced loads to the voltages of OpenDSS, for each load model, within 0.01 V
+  or 2e-4 relative, whichever is larger. Dividing the wye `vm_nom` by √3, or
+  leaving out the vector group, fails the same comparison. Wye-delta and
+  `single_phase` units with one, two and three coils agree with
+  [`solve_pf`](@ref) within the same tolerance.
 - **No-load branch**: `noloadloss = g_no_load / Y_base` and
   `cmag = |b_no_load| / Y_base`, with `Y_base` on winding 2's coil voltage —
   `cmag` carries the magnetizing susceptance only, so core loss is never
@@ -1210,11 +1284,8 @@ How that branch is stored depends on where the case came from:
 - **`center_tap` is skipped with a warning**: the split-phase unit needs PMD's
   3-winding representation, which this exporter does not implement; emitting a
   2-winding WYE-WYE with a 3-terminal secondary would be malformed.
-- **Settings**: `to_pmd(net; frequency=..., sbase=...)` sets
-  `settings.base_frequency` / `settings.sbase_default` (defaults 50 Hz,
-  1 MVA). The optional network-level `meta.frequency` (populated on ingest —
-  see below) is *not* read automatically; pass `frequency = net["meta"]["frequency"]`
-  when you want the export to reflect it.
+- **Power base**: `to_pmd(net; sbase=...)` sets `settings.sbase_default`
+  (default 1 MVA).
 
 ## [OpenDSS export (`to_dss`)](@id to-dss-export)
 

@@ -285,6 +285,7 @@ reason = "default of docs/src/spec/load.md"
 "src/infeasibility/transformer_headroom.jl" = 1
 "src/io/from_dss.jl" = 2
 "src/io/load_components.jl" = 1
+"src/io/to_pmd.jl" = 1
 "src/io/ybus_linearized.jl" = 2
 "src/knowledge/contracts.jl" = 2
 "src/validation/device_indexing.jl" = 1
@@ -481,6 +482,7 @@ value = '0.0'
 reason = "absent winding resistance is 0 ohm (docs/src/spec/transformer.md); W.DOM.XFMR_RESISTANCE_ABSENT reports a unit that states none"
 [default.reads]
 "ext/BMOPFOpfExt/transformer.jl" = 5
+"src/io/to_pmd.jl" = 1
 "src/io/to_ybus.jl" = 5
 
 [[default]]
@@ -489,6 +491,7 @@ value = '0.0'
 reason = "absent winding resistance is 0 ohm (docs/src/spec/transformer.md); W.DOM.XFMR_RESISTANCE_ABSENT reports a unit that states none"
 [default.reads]
 "ext/BMOPFOpfExt/transformer.jl" = 4
+"src/io/to_pmd.jl" = 1
 "src/io/to_ybus.jl" = 4
 
 [[default]]
@@ -804,6 +807,7 @@ value = '0.0'
 reason = "absent leakage is 0 ohm (docs/src/spec/transformer.md); W.DOM.XFMR_LEAKAGE_ABSENT reports it"
 [default.reads]
 "ext/BMOPFOpfExt/transformer.jl" = 5
+"src/io/to_pmd.jl" = 1
 "src/io/to_ybus.jl" = 5
 "src/validation/domain_rules.jl" = 1
 
@@ -813,6 +817,7 @@ value = '0.0'
 reason = "absent leakage is 0 ohm (docs/src/spec/transformer.md); W.DOM.XFMR_LEAKAGE_ABSENT reports it"
 [default.reads]
 "ext/BMOPFOpfExt/transformer.jl" = 4
+"src/io/to_pmd.jl" = 1
 "src/io/to_ybus.jl" = 4
 "src/validation/domain_rules.jl" = 1
 

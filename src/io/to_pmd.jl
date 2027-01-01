@@ -1,16 +1,19 @@
 """
-    to_pmd(net::Dict{String,Any}; frequency=50.0, sbase=1e6) -> Dict{String,Any}
+    to_pmd(net::Dict{String,Any}; frequency=nothing, sbase=1e6) -> Dict{String,Any}
 
-Convert a BMOPF network dict to a PowerModelsDistribution ENGINEERING
-model dictionary, suitable for passing directly to PMD's `solve_mc_*`
-functions or `transform_data_model`.
+Convert a BMOPF network dict to a PowerModelsDistribution (PMD) ENGINEERING
+model dictionary.
 
-The output includes the `"data_model" => ENGINEERING` marker that PMD expects.
+Enumerations are written as strings (`"ENGINEERING"`, `"WYE"`, `"POWER"`), since
+BMOPFTools does not depend on PMD. Convert them to PMD's enums, and add the
+fields that PMD requires and this export leaves out, before calling
+`transform_data_model`. The conversion guide lists them.
 
 # Keyword arguments
-- `frequency`: system frequency [Hz] written to `settings.base_frequency`
-  (default 50.0 — set 60.0 for North American feeders; BMOPF itself carries
-  no frequency field).
+- `frequency`: system frequency [Hz] written to `settings.base_frequency`. By
+  default the network's `meta.frequency`, or 50 Hz when the network states none.
+  A value given here takes precedence. An `ArgumentError` is thrown when the value used is
+  not a positive number.
 - `sbase`: power base [W] written to `settings.sbase_default` (default 1e6).
 
 # Key reverse mappings
@@ -21,14 +24,21 @@ The output includes the `"data_model" => ENGINEERING` marker that PMD expects.
 - BMOPF `v_angle` in radians → PMD `va` in degrees
 - BMOPF `open_switch` bool → PMD `state` (0=OPEN, 1=CLOSED)
 - BMOPF pattern keys (`R_series_1_1`, `G_1_1`, ...) → PMD matrices
+- BMOPF load `model` → PMD `POWER`, `CURRENT`, `IMPEDANCE`, `ZIP` or
+  `EXPONENTIAL`, with `v_nom` as `vm_nom`. An `ArgumentError` is thrown for a
+  voltage-dependent load that one PMD load cannot represent: `v_nom` or ZIP
+  fractions that differ between coils, or a negative exponent
+- BMOPF transformer `v_nom_*` → PMD `vm_nom` unchanged: both are line-to-line
+  for a three-phase winding, wye or delta
 
 # Notes
-- A minimal `settings` dict is always included in the output.
+- A `settings` dict is always included in the output. Its `vbases_default` holds
+  the largest phase voltage magnitude of each voltage source, at the source bus.
 - If the BMOPF net contains `_pmd` sub-dicts (carried through from a PMD
   ENGINEERING source), those fields are merged back into the PMD component.
 """
 function to_pmd(net::Dict{String,Any};
-                frequency::Real=50.0, sbase::Real=1e6)::Dict{String,Any}
+                frequency::Union{Nothing,Real}=nothing, sbase::Real=1e6)::Dict{String,Any}
     net = _checked_limits(net)
     eng = Dict{String,Any}()
 
@@ -62,8 +72,14 @@ function to_pmd(net::Dict{String,Any};
                                       for (id, vs) in net["voltage_source"]))
 
     haskey(net, "load") &&
-        (eng["load"] = Dict(id => _load_to_pmd(l, terminal_int_map, pscale)
+        (eng["load"] = Dict(id => _load_to_pmd(l, terminal_int_map, pscale, vscale, id)
                             for (id, l) in net["load"]))
+
+    exponential = sort!([id for (id, l) in get(eng, "load", Dict()) if get(l, "model", nothing) == "EXPONENTIAL"])
+    isempty(exponential) || @warn "to_pmd: $(length(exponential)) load(s) exported with " *
+        "PMD's EXPONENTIAL model ($(join(first(exponential, 5), ", "))$(length(exponential) > 5 ? ", …" : "")). " *
+        "PMD 0.16's transform_data_model passes the exponents on only with " *
+        "eng2math_passthrough = Dict(\"load\" => [\"alpha\", \"beta\"])."
 
     haskey(net, "generator") &&
         (eng["generator"] = Dict(id => _generator_to_pmd(g, terminal_int_map, pscale)
@@ -96,14 +112,42 @@ end
 # Internal helpers
 # ---------------------------------------------------------------------------
 
+# Written when neither the caller nor the network states a frequency.
+const _PMD_FALLBACK_FREQUENCY_HZ = 50.0
+
+function _pmd_base_frequency(net::Dict{String,Any}, requested)
+    meta = get(net, "meta", nothing)
+    stated = meta isa AbstractDict ? get(meta, "frequency", nothing) : nothing
+    f, source = requested !== nothing ? (requested, "the `frequency` keyword") :
+                (stated, "`meta.frequency`")
+    f === nothing && return _PMD_FALLBACK_FREQUENCY_HZ
+    _positive_number(f) || throw(ArgumentError(
+        "to_pmd: $source is $(repr(f)); the system frequency must be a positive number in Hz."))
+    Float64(f)
+end
+
+# PMD derives the voltage base of every bus from these seeds and the
+# transformer ratios. Its bases are phase-to-ground, as `v_magnitude` is.
+function _pmd_vbases_default(net::Dict{String,Any}, vscale::Real)
+    vbases = Dict{String,Any}()
+    for (_, vs) in get(net, "voltage_source", Dict())
+        vm = Float64[v for v in get(vs, "v_magnitude", Any[]) if _positive_number(v)]
+        isempty(vm) && continue
+        bus = vs["bus"]
+        vbases[bus] = max(get(vbases, bus, 0.0), maximum(vm) / vscale)
+    end
+    vbases
+end
+
 function _infer_settings(net::Dict{String,Any};
-                         frequency::Real=50.0, sbase::Real=1e6)::Dict{String,Any}
+                         frequency::Union{Nothing,Real}=nothing, sbase::Real=1e6)::Dict{String,Any}
+    vscale = 1.0                         # BMOPF is in SI (V), PMD default kV → use 1.0
     Dict{String,Any}(
-        "voltage_scale_factor" => 1.0,   # BMOPF is in SI (V), PMD default kV → use 1.0
+        "voltage_scale_factor" => vscale,
         "power_scale_factor"   => 1.0,   # BMOPF is in SI (W), adjust if needed
-        "base_frequency"       => Float64(frequency),
+        "base_frequency"       => _pmd_base_frequency(net, frequency),
         "sbase_default"        => Float64(sbase),
-        "vbases_default"       => Dict{String,Any}()
+        "vbases_default"       => _pmd_vbases_default(net, vscale)
     )
 end
 
@@ -256,7 +300,7 @@ end
 
 function _load_to_pmd(l::Dict{String,Any},
                        terminal_int_map::Dict,
-                       pscale::Real)::Dict{String,Any}
+                       pscale::Real, vscale::Real, id)::Dict{String,Any}
     pmd = _merge_pmd_extra(Dict{String,Any}(), l)
     pmd["bus"] = l["bus"]
     # PMD has no SINGLE_PHASE enum — 2-terminal loads are wye there
@@ -268,8 +312,87 @@ function _load_to_pmd(l::Dict{String,Any},
     haskey(l, "p_nom") && (pmd["pd_nom"] = Float64.(l["p_nom"]) ./ pscale)
     haskey(l, "q_nom") && (pmd["qd_nom"] = Float64.(l["q_nom"]) ./ pscale)
 
+    # A `_pmd` model stands only when the BMOPF load states none.
+    (haskey(l, "model") || !haskey(pmd, "model")) && _load_model_to_pmd!(pmd, l, vscale, id)
+    get!(pmd, "dispatchable", "NO")
+
     haskey(l, "time_series") && (pmd["time_series"] = l["time_series"])
     pmd["status"] = "ENABLED"
+    pmd
+end
+
+"""
+    _load_model_to_pmd!(pmd, l, vscale, id)
+
+Write the voltage dependence of BMOPF load `l` to the PMD load `pmd`.
+
+Both models scale `p_nom`/`q_nom` of a coil by a function of the coil voltage
+over its nominal voltage, and both take that voltage phase-to-neutral for a wye
+coil and line-to-line for a delta coil, so `v_nom` is PMD's `vm_nom`. PMD has one
+`vm_nom` and one set of ZIP fractions per load. Values that differ between the
+coils are refused: dropping the difference would change the load.
+"""
+function _load_model_to_pmd!(pmd::Dict{String,Any}, l::Dict{String,Any}, vscale::Real, id)
+    model = string(get(l, "model", "constant_power"))
+    model in _LOAD_COMPONENT_MODELS || throw(ArgumentError(
+        "to_pmd: load '$id' has model \"$model\"; supported models are " *
+        join(_LOAD_COMPONENT_MODELS, ", ") * "."))
+    coils = 1:length(get(l, "p_nom", Float64[]))
+
+    if model == "constant_power"
+        pmd["model"] = "POWER"
+        # No effect on a constant-power load, but PMD's transform reads the field.
+        v_nom = get(l, "v_nom", nothing)
+        if v_nom !== nothing && !isempty(coils)
+            v = [_ybl_vnom_k(l, k) for k in coils]
+            allequal(v) && (pmd["vm_nom"] = v[1] / vscale)
+        end
+        return pmd
+    end
+    isempty(coils) && return pmd
+
+    uniform(values, field) = allequal(values) ? first(values) : throw(ArgumentError(
+        "to_pmd: load '$id' ($model): `$field` differs between coils ($(collect(values))), " *
+        "which one PMD load cannot represent. Split it into single-phase loads."))
+    pmd["vm_nom"] = uniform([_ybl_vnom_k(l, k) for k in coils], "v_nom") / vscale
+
+    if model == "constant_current"
+        pmd["model"] = "CURRENT"
+    elseif model == "constant_impedance"
+        pmd["model"] = "IMPEDANCE"
+    elseif model == "zip"
+        p = uniform([_ybl_zip_coeffs(l, "alpha_z", "alpha_i", "alpha_p", k) for k in coils], "alpha_z/i/p")
+        q = uniform([_ybl_zip_coeffs(l, "beta_z", "beta_i", "beta_p", k) for k in coils], "beta_z/i/p")
+        pmd["model"] = "ZIP"
+        pmd["zipv"] = Float64[p..., q..., 0.0]   # the last entry is the cutoff voltage: none
+    else
+        _exponential_load_to_pmd!(pmd, [_ybl_coeff_k(l, "gamma_p", k) for k in coils],
+                                  [_ybl_coeff_k(l, "gamma_q", k) for k in coils], id)
+    end
+    pmd
+end
+
+# Exponents 0, 1 and 2 are PMD's constant-power, constant-current and
+# constant-impedance parts, which every PMD formulation supports. They are
+# written that way when all coils share them.
+function _exponential_load_to_pmd!(pmd, gamma_p::Vector{Float64}, gamma_q::Vector{Float64}, id)
+    if allequal(gamma_p) && allequal(gamma_q) && all(in((0.0, 1.0, 2.0)), (gamma_p[1], gamma_q[1]))
+        gp, gq = gamma_p[1], gamma_q[1]
+        if gp == gq
+            pmd["model"] = gp == 0 ? "POWER" : gp == 1 ? "CURRENT" : "IMPEDANCE"
+        else
+            pmd["model"] = "ZIP"
+            pmd["zipv"] = Float64[gp == 2, gp == 1, gp == 0, gq == 2, gq == 1, gq == 0, 0.0]
+        end
+        return pmd
+    end
+    all(>=(0), gamma_p) && all(>=(0), gamma_q) || throw(ArgumentError(
+        "to_pmd: load '$id' has a negative exponent (gamma_p = $gamma_p, gamma_q = $gamma_q); " *
+        "PMD accepts only exponents of zero or more."))
+    pmd["model"] = "EXPONENTIAL"
+    # PMD documents `pd_exp`/`qd_exp`; its solver reads `alpha`/`beta`.
+    pmd["pd_exp"] = pmd["alpha"] = gamma_p
+    pmd["qd_exp"] = pmd["beta"] = gamma_q
     pmd
 end
 
@@ -360,6 +483,9 @@ function _transformers_to_pmd(xfmr_dict::Dict{String,Any},
     result
 end
 
+_pmd_two_coil_bank(xfmr, subtype, neutral_labels) = subtype == "single_phase" &&
+    length(_xfmr_winding_pairs(get(xfmr, "terminal_map_to", String[]), neutral_labels)) == 2
+
 function _transformer_to_pmd(xfmr::Dict{String,Any}, subtype::String,
                                terminal_int_map::Dict,
                                vscale::Real, pscale::Real;
@@ -378,9 +504,26 @@ function _transformer_to_pmd(xfmr::Dict{String,Any}, subtype::String,
     t_conn = _terminal_map_to_connections(
         get(xfmr, "terminal_map_to", String[]), bus_to, terminal_int_map)
     pmd["connections"] = [f_conn, t_conn]
+    pmd["polarity"] = [1, 1]
+    if subtype == "delta_wye" && length(t_conn) == 4
+        # BMOPF couples wye coil k to the delta pair (k, k-1), so that the wye
+        # side lags by 30° in positive sequence. PMD couples it to (k, k+1).
+        # Listing the wye phases one place on and reversing the polarity gives
+        # the BMOPF pairing; PMD's OpenDSS reader writes this unit the same way.
+        pmd["connections"][2] = [t_conn[[2, 3, 1]]; t_conn[4]]
+        pmd["polarity"] = [1, -1]
+    end
 
+    # PMD `vm_nom` follows OpenDSS `kv`, as `v_nom_*` does: line-to-line for a
+    # three-phase winding, wye or delta, and the coil voltage for a single coil.
+    # PMD's wye coil voltage is then `vm_nom` times an internal voltage of 1/√3,
+    # and its loss model takes `vm_nom`²/`sm_nom` as the base of each coil.
+    # Both are consistent when `vm_nom` is √n times the coil voltage for n wye
+    # coils. A two-coil bank rated at V_LL has coils at V_LL/√3, so its
+    # `vm_nom` is √(2/3) of the rating on both sides.
+    vm_scale = _pmd_two_coil_bank(xfmr, subtype, neutral_labels) ? sqrt(2 / 3) : 1.0
     if haskey(xfmr, "v_nom_from") && haskey(xfmr, "v_nom_to")
-        pmd["vm_nom"] = [xfmr["v_nom_from"] / vscale, xfmr["v_nom_to"] / vscale]
+        pmd["vm_nom"] = [xfmr["v_nom_from"] * vm_scale / vscale, xfmr["v_nom_to"] * vm_scale / vscale]
     end
     haskey(xfmr, "s_rating") &&
         (pmd["sm_nom"] = [xfmr["s_rating"] / pscale, xfmr["s_rating"] / pscale])
@@ -389,8 +532,9 @@ function _transformer_to_pmd(xfmr::Dict{String,Any}, subtype::String,
     # winding base. All multi-winding subtypes carry per-winding _from/_to
     # (has_r2/has_x2). A legacy single wye-side r_series/x_series (has_r1/
     # has_x1) on wye_delta/delta_wye is still inverted with an even split.
-    has_r2 = haskey(xfmr, "r_series_from") && haskey(xfmr, "r_series_to")
-    has_x2 = haskey(xfmr, "x_series_from") && haskey(xfmr, "x_series_to")
+    # An absent field of one winding is 0 ohm, as in the engine.
+    has_r2 = haskey(xfmr, "r_series_from") || haskey(xfmr, "r_series_to")
+    has_x2 = haskey(xfmr, "x_series_from") || haskey(xfmr, "x_series_to")
     has_r1 = haskey(xfmr, "r_series")
     has_x1 = haskey(xfmr, "x_series")
     if has_r1 || has_x1 || has_r2 || has_x2
@@ -405,13 +549,13 @@ function _transformer_to_pmd(xfmr::Dict{String,Any}, subtype::String,
                 has_r1 && (pmd["rw"] = fill(Float64(xfmr["r_series"]) / z_base / 2, 2))
                 has_x1 && (pmd["xsc"] = [Float64(xfmr["x_series"]) / z_base])
             else
-                z_base_from = Float64(xfmr["v_nom_from"])^2 / s
-                z_base_to   = Float64(xfmr["v_nom_to"])^2   / s
-                has_r2 && (pmd["rw"] = [Float64(xfmr["r_series_from"]) / z_base_from,
-                                        Float64(xfmr["r_series_to"])   / z_base_to])
+                z_base_from = (Float64(xfmr["v_nom_from"]) * vm_scale)^2 / s
+                z_base_to   = (Float64(xfmr["v_nom_to"]) * vm_scale)^2   / s
+                has_r2 && (pmd["rw"] = [Float64(get(xfmr, "r_series_from", 0.0)) / z_base_from,
+                                        Float64(get(xfmr, "r_series_to", 0.0))   / z_base_to])
                 # inverse of the even split in from_pmd: pair total = sum of halves
-                has_x2 && (pmd["xsc"] = [Float64(xfmr["x_series_from"]) / z_base_from +
-                                         Float64(xfmr["x_series_to"])   / z_base_to])
+                has_x2 && (pmd["xsc"] = [Float64(get(xfmr, "x_series_from", 0.0)) / z_base_from +
+                                         Float64(get(xfmr, "x_series_to", 0.0))   / z_base_to])
             end
         else
             @warn "Transformer: cannot convert r_series/x_series (Ω) to PMD p.u. — " *
@@ -457,8 +601,9 @@ function _transformer_to_pmd(xfmr::Dict{String,Any}, subtype::String,
     # the same convention, so a fixed tap round-trips exactly.
     tap = get(xfmr, "tap", nothing)
     if tap isa Number && !isapprox(Float64(tap), 1.0)
-        nph_f = count(c -> c != 4, f_conn)
-        nph_t = count(c -> c != 4, t_conn)
+        ncoil(conf, conn) = conf == "DELTA" ? length(conn) : length(conn) - 1
+        nph_f = ncoil(pmd["configuration"][1], f_conn)
+        nph_t = ncoil(pmd["configuration"][2], t_conn)
         pmd["tm_set"] = [fill(Float64(tap), max(nph_f, 1)),
                          fill(1.0, max(nph_t, 1))]
         pmd["tm_fix"] = [fill(true, max(nph_f, 1)),
