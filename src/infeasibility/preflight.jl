@@ -12,9 +12,11 @@ Covers:
 - Topological single-point-of-failure risk
 """
 function infeasibility_preflight(net::Dict{String,Any},
-                                  findings::Vector{Finding})::Dict{String,Any}
+                                  findings::Vector{Finding};
+                                  source::Dict{String,Any}=net)::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
-    _analysis_memo_active() || return _with_analysis_memo(() -> infeasibility_preflight(net, findings))
+    _analysis_memo_active() || return _with_analysis_memo(() -> infeasibility_preflight(net, findings; source))
+    # `source` is the case as given: `analyze` passes a view as `net`.
     net = _null_to_no_limit(_with_materialized_roles(_with_readable_numbers(net)))
     result = Dict{String,Any}()
 
@@ -22,7 +24,7 @@ function infeasibility_preflight(net::Dict{String,Any},
     result["generation_adequacy"]     = _check_generation_adequacy(net, findings)
     result["voltage_bound_tightness"] = _check_voltage_bounds(net, findings)
     result["constraint_conflicts"]    = _check_constraint_conflicts(net, findings)
-    result["source_setpoints"]        = _check_source_setpoints(net, findings)
+    result["source_setpoints"]        = _check_source_setpoints(_with_given_numbers(net, source), findings)
     result["source_bus_generators"]   = _check_source_bus_generators(net, findings)
     result["generator_reactive_bounds"] = _check_generator_reactive_bounds(net, findings)
     result["topological_risk"]        = _check_topological_risk(net, findings)
@@ -259,7 +261,7 @@ end
 
 _setpoint_reason_text(reason) =
     reason == "v_magnitude_not_finite" ? "a v_magnitude entry is not finite" :
-    endswith(reason, "_has_nan") ? "$(first(split(reason, "_has_nan"))) has an entry that is NaN or cannot be read" :
+    endswith(reason, "_has_nan") ? "$(first(split(reason, "_has_nan"))) has a NaN entry" :
     _humanize(reason)
 
 function _check_source_bus_generators(net::Dict{String,Any},

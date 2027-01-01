@@ -256,10 +256,15 @@ end
 
 # ── The report ───────────────────────────────────────────────────────────────
 
-_expected_number(kind) = get(Dict(:number => "a finite number", :either => "a number or an array of numbers",
-    :names => "an array of names"), kind, "an array of numbers")
+_expected_number(f, v) = f.kind === :number && v isa AbstractVector ? "one number (a list is not accepted)" : get(Dict(:number => "a finite number", :either => "a number or an array of numbers",
+    :names => "an array of names"), f.kind, "an array of numbers")
 
 const _BUILDER_CHECKED_NUMBERS = ("s_max", "va_diff_min", "va_diff_max")
+# Fields of other tables whose builder refuses an unreadable value itself, with a message
+# of its own. A power flow does not read `s_max`, so there it is no reason to refuse.
+const _BUILDER_CHECKED_FIELDS = ("s_max", "x_sc", "tap", "tap_ratio", "v_nom_from", "v_nom_to")
+_is_builder_checked(table, f) = first(f.place) in _BUILDER_CHECKED_FIELDS ||
+    table == "transformer" && first(f.place) == "windings" && last(f.place) == "v_nom"
 # The tables whose numbers no model is built from.
 const _DESCRIPTIVE_TABLES = ("meta", "wire_data", "line_geometry", "time_series")
 
@@ -269,7 +274,7 @@ const _DESCRIPTIVE_TABLES = ("meta", "wire_data", "line_geometry", "time_series"
 # limit that is NaN themselves. The entry of a profile is refused by the snapshot.
 function _refused_numbers(table, record, fields)
     table in _DESCRIPTIVE_TABLES && return _UnreadableField[]
-    _must_be_finite(table) || return fields
+    _must_be_finite(table) || return filter(f -> !_is_builder_checked(table, f), fields)
     return filter(fields) do f
         first(f.place) == "derivation" || f.name in _BUILDER_CHECKED_NUMBERS ? false :
         f.name == "length" ? !_line_has_inline_z(record) :
@@ -296,7 +301,7 @@ function _check_numbers!(findings::Vector{Finding}, net, unreadable)
         path = join("[$k]" for k in Iterators.flatten((b.where_, f.place)))
         optional = f.name in ("i_max", "va_diff_min", "va_diff_max")
         message = "$(_record_name(b)) has `$(f.name)` = $(repr(value)), which is not " *
-            "$(_expected_number(f.kind))" *
+            "$(_expected_number(f, value))" *
             (others == 0 ? "" : ", and $others more such field(s)") * ". " *
             (b.table == "time_series" ? "The power flow and OPF refuse a period without a number. " :
              isempty(refused) ? "" : "The power flow and OPF refuse the case. ") *
@@ -321,8 +326,9 @@ function _refuse_unreadable_numbers(net::AbstractDict)
         refused = _refused_numbers(b.table, record, b.fields)
         isempty(refused) && continue
         f = first(refused)
-        throw(ArgumentError("$(_record_name(b)): `$(f.name)` must be $(_expected_number(f.kind)), " *
-            "not $(repr(_at(record, f.place))) ($_UNREADABLE_NUMBER_CODE)"))
+        value = _at(record, f.place)
+        throw(ArgumentError("$(_record_name(b)): `$(f.name)` must be $(_expected_number(f, value)), " *
+            "not $(repr(value)) ($_UNREADABLE_NUMBER_CODE)"))
     end
     return nothing
 end
@@ -361,6 +367,26 @@ function _with_readable_numbers(net::Dict{String,Any})
     _memoized(:readable_numbers, net) do
         _mask_numbers(net, _unreadable_numbers_of(net))
     end
+end
+
+# `view` with the numbers of `source` that cannot be read as they were given, for the
+# checks that report such a value by its shape. `view` is `source` or a view of it. Lines
+# and linecodes are left as they are in `view`.
+function _with_given_numbers(view::Dict{String,Any}, source)
+    found = filter!(b -> !_must_be_finite(b.table) && b.table != "time_series", _unreadable_numbers_of(source))
+    isempty(found) && return view
+    out = copy(view)
+    owned = Set{Vector{String}}()
+    for b in found
+        container = out
+        for depth in eachindex(b.where_)
+            here = b.where_[1:depth]
+            container = here in owned ? container[here[end]] : (push!(owned, here); _own!(container, here[end]))
+        end
+        given = _at(source, b.where_)
+        foreach(key -> container[key] = given[key], unique(first(f.place) for f in b.fields))
+    end
+    return _null_to_no_limit(out)
 end
 
 _own_dict(d) = Dict{String,Any}(string(k) => v for (k, v) in d)

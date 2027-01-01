@@ -27,11 +27,20 @@ const NF_RTOL = 1e-8
         table, id, field = place[1], place[2], place[end]
         # These have rules of their own (`line_number_opf_tests.jl`, `unlimited_ratings.jl`).
         table in ("line", "linecode") && continue
-        field in ("v_min", "s_max") && !(value isa String) && continue
+        field == "s_max" && continue
+        field == "v_min" && !(value isa String) && continue
         net = nf_with(full(), place, value)
         err = bf_error(() -> solve(net))
         named = err isa ArgumentError && all(s -> occursin(s, err.msg), ("'$id'", "`$field`", NF_CODE))
         @test nf_ok(named, place, value, err)
+    end
+
+    # The builders refuse these with a message of their own.
+    for value in NF_BAD, solve in (solve_pf, solve_opf)
+        net = full(); t = bf_error(() -> solve(nf_with(net, Any["ibr", "pv", "p_avail"], [55000.0])))
+        @test t isa ArgumentError && occursin("must be one number", t.msg) && occursin("[55000.0]", t.msg)
+        value isa Vector{Any} && value[1] === nothing && continue        # no limit
+        @test bf_error(() -> solve_opf(nf_with(net, Any["ibr", "pv", "s_max"], value))) isa ArgumentError
     end
 
     # A period of a profile is refused when it holds no number. The others are solved.

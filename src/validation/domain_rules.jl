@@ -24,10 +24,14 @@ including reference status, source paths, and explicit inventory completeness.
 """
 function domain_rules_check(net::Dict{String,Any},
                              findings::Vector{Finding};
-                             thresholds::Dict=_domain_thresholds())::Dict{String,Any}
+                             thresholds::Dict=_domain_thresholds(),
+                             source::Dict{String,Any}=net)::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
-    _analysis_memo_active() || return _with_analysis_memo(() -> domain_rules_check(net, findings; thresholds=thresholds))
+    _analysis_memo_active() || return _with_analysis_memo(() -> domain_rules_check(net, findings; thresholds, source))
     net = _null_to_no_limit(_with_readable_numbers(net))
+    # `source` is the case as given: `analyze` passes a view as `net`. Some checks report
+    # a value that cannot be read by its shape.
+    given = _with_given_numbers(net, source)
     result = Dict{String,Any}()
     n_checks = Ref(0)
 
@@ -40,7 +44,7 @@ function domain_rules_check(net::Dict{String,Any},
     _check_transformer_neutral_grounding(net, findings, n_checks)
     _check_transformer_tap_bounds(net, findings, n_checks)
     result["unloaded_free_taps"], result["free_taps_not_named"] =
-        _check_unloaded_free_taps(net, findings, n_checks)
+        _check_unloaded_free_taps(given, findings, n_checks)
     _check_transformer_ideal(net, findings, thresholds, n_checks)
     _check_transformer_resistance_absent(net, findings, n_checks)
     _check_transformer_leakage_physical(net, findings, n_checks)
@@ -54,7 +58,7 @@ function domain_rules_check(net::Dict{String,Any},
     _check_negative_loads(net, findings, n_checks)
     _check_generator_semantics(net, findings, n_checks)
     _check_generator_capability(net, findings, n_checks)
-    result["load_voltage_base"] = _check_load_models(net, findings, n_checks, thresholds)
+    result["load_voltage_base"] = _check_load_models(net, findings, n_checks, thresholds; given)
     _check_low_impedance_lines(net, findings, thresholds, n_checks)
     _check_adjacent_line_impedance_spread(net, findings, thresholds, n_checks, result)
     _check_ibr_capability(net, findings, n_checks)
@@ -1156,7 +1160,7 @@ end
 # (`_n_subloads` and `_as_vec` are defined in analysis/load_models.jl.)
 # Constant-power loads (no `model`, or model="constant_power") are unaffected.
 function _check_load_models(net, findings, n_checks,
-                            thresholds::AbstractDict=_domain_thresholds())
+                            thresholds::AbstractDict=_domain_thresholds(); given=net)
     th = _config_section(Dict{String,Any}("domain_rules" => thresholds), "domain_rules")
     _config_check_numbers(th, "domain_rules"; nonnegative=("load_vnom_ratio_min", "load_vnom_ratio_max"))
     vnom_lo, vnom_hi = th["load_vnom_ratio_min"], th["load_vnom_ratio_max"]
@@ -1193,7 +1197,7 @@ function _check_load_models(net, findings, n_checks,
         ctx = _device_index_context(net,"load",id,l; roles=case_roles)
         # A connection outside the indexing domain (a coil to an earth terminal, or
         # a SINGLE_PHASE map of one phase) can still have a known coil voltage.
-        indexed = _check_load_index_fields!(net,id,l,findings;ctx)
+        indexed = _check_load_index_fields!(net,id,given["load"][id],findings;ctx)
         if indexed || ctx.n === nothing
             reason = _check_load_nominal_voltage!(findings, voltages, id, l, vnom_lo, vnom_hi)
             reason === nothing ? (n_compared += 1) :

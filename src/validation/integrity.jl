@@ -262,7 +262,7 @@ function integrity_check(net::Dict{String,Any},
     end
 
     # --- impedance sources and sizes ---
-    n_dim_issues = _check_device_dimensions!(net, findings)
+    n_dim_issues = _check_device_dimensions!(_with_given_numbers(net, source), findings)
     lines = _check_line_impedances!(net, findings)
     n_ref_issues += lines.n_issues
     n_dim_issues += _check_branch_limit_sizes!(net, findings, lines.code_sizes)
