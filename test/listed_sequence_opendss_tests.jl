@@ -74,7 +74,7 @@ end
         amps = collect(Float64, OSeq.CktElement.SeqCurrents())[1:3]
         base = from_dss(deck)
         line = only(id for (id, l) in base["line"] if l["bus_to"] == "e")
-        # The source states a, b, c. With `sequence=neg` its voltage is of negative sequence.
+        # Positive sequence is a-b-c. With `sequence=neg` its voltage is of negative sequence.
         @test (volts[2] > volts[3]) == (sequence == "pos")
         for order in (["a", "b", "c"], ["c", "a", "b"], ["b", "a", "c"])
             net = _ls_listed(_ls_listed(base, "e", order), "t", order)

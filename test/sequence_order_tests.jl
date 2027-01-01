@@ -1,5 +1,5 @@
-# The order in which the sequence quantities of a bus take its phases (issue #993). The
-# source states it by the order of its `terminal_map`; the order of `terminal_names` on a
+# The order in which the sequence quantities of a bus take its phases (issue #993). Positive
+# sequence is a-b-c by the labels at the source; the order of `terminal_names` on a
 # bus must not matter. Expected orders are worked out by hand from the connection of each
 # case, and expected sequence voltages from phasors that are composed of a chosen positive
 # and negative sequence. Uses the case builders of winding_voltage_base_tests.jl. No solver.
@@ -27,7 +27,7 @@ end
             "terminal_map_to" => to, "length" => 1.0, "linecode" => "lc")); net)
 
     @testset "traced through the supply, for every listing" begin
-        # The phase of the source order 1, 2, 3 that each terminal of `l` carries.
+        # The terminals of `l` that carry phases a, b, c of the source.
         cases = (
             "delta-wye" => (_wv_two("delta_wye", abc, ll, abcn, 400), ["a", "b", "c"]),
             "wye-delta, ends exchanged" => (_wv_two("wye_delta", abcn, ll, ("b", "a", "c"), 400), ["a", "c", "b"]),
@@ -54,10 +54,23 @@ end
             delete!(source, "v_angle")
             @test first(_seq_order(net)) == expected
         end
-        # The source states the order by its terminal map.
+        # The source names its phases; the order of its terminal map does not matter.
         net = _wv_two("delta_wye", abc, ll, abcn, 400)
         net["voltage_source"]["vs"]["terminal_map"][1:3] = ["a", "c", "b"]
-        @test _seq_order(net) == (["a", "c", "b"], :reversed)
+        @test _seq_order(net) == (["a", "b", "c"], :listed)
+        # Labels in other conventions, and names without one, which count in map order.
+        for (names, expected) in (("1", "2", "3") => :listed, ("T", "S", "R") => :reversed, ("red", "yellow", "blue") => :listed)
+            net = _vbn_relabel(_wv_two("delta_wye", abc, ll, abcn, 400), Dict(zip(abc, names)))
+            net["terminal_conventions"] = _WV_D("phase" => collect(names), "neutral" => ["n"], "earth" => ["g"])
+            @test last(_seq_order(net; first_phase=names[1])) === expected
+        end
+        # Three single-phase sources.
+        net = _wv_two("delta_wye", abc, ll, abcn, 400)
+        pop!(net["voltage_source"], "vs")
+        for t in abc
+            net["voltage_source"][t] = _WV_D("bus" => "s", "terminal_map" => [t, "n"], "v_magnitude" => [ln, 0.0], "v_angle" => [0.0, 0.0])
+        end
+        @test _seq_order(net) == (["a", "b", "c"], :listed)
         # A high-leg service.
         net = parse_bmopf(joinpath(@__DIR__, "data", "profiler_systems", "na_high_leg_open_delta.json"))
         @test _seq_order(net, "svc") == (["a", "b", "c"], :listed)
@@ -69,12 +82,8 @@ end
         net["bus"]["l"]["terminal_names"] = ["a", "c", "b", "n"]
         net["bus"]["l"]["vuf_max"] = 0.02
         @test isempty(found(net))
-        # Three single-phase sources state no order between them.
-        source = pop!(net["voltage_source"], "vs")
-        for (k, t) in enumerate(abc)
-            net["voltage_source"][t] = _WV_D("bus" => "s", "terminal_map" => [t, "n"],
-                "v_magnitude" => [ln, 0.0], "v_angle" => [source["v_angle"][k], 0.0])
-        end
+        # No source.
+        empty!(net["voltage_source"])
         @test _seq_order(net) == (["a", "c", "b"], :untraced)
         finding = only(found(net))
         @test finding.severity == BMOPFTools.WARNING && finding.component_id == "l"
@@ -83,17 +92,28 @@ end
         # Limits that do not depend on the order need no trace.
         delete!(net["bus"]["l"], "vuf_max"); net["bus"]["l"]["vzero_max"] = 5.0; net["bus"]["l"]["lvur_max"] = 0.02
         @test isempty(found(net))
-        # Two sources on the same phases that state opposite orders.
-        net = _wv_two("delta_wye", abc, ll, abcn, 400)
-        net["voltage_source"]["other"] = deepcopy(net["voltage_source"]["vs"])
-        net["voltage_source"]["other"]["terminal_map"][1:3] = ["a", "c", "b"]
+        # Two sources joined by a line that exchanges two phases.
+        net = wired_line(["b", "a", "c", "n"])
+        net["line"]["x"]["bus_from"] = "s"
+        net["voltage_source"]["other"] = merge(net["voltage_source"]["vs"], _WV_D("bus" => "l"))
         @test last(_seq_order(net)) === :untraced
         # A line that puts a source phase on the neutral of the bus and the neutral on a phase.
         net = wired_line(["n", "c", "b", "a"])
         @test last(_seq_order(net)) === :untraced
-        # No source.
-        net = _wv_two("delta_wye", abc, ll, abcn, 400); empty!(net["voltage_source"])
-        @test last(_seq_order(net)) === :untraced
+    end
+
+    @testset "a source that rotates a-c-b is of negative sequence, however it lists its phases" begin
+        for listing in listings, turned in (1, -1)
+            net = _wv_two("delta_wye", abc, ll, abcn, 400)
+            source = net["voltage_source"]["vs"]
+            angle_of = Dict("a" => 0.0, "b" => -turned * 2π / 3, "c" => turned * 2π / 3)
+            source["terminal_map"][1:3] = listing
+            source["v_angle"][1:3] = [angle_of[t] for t in listing]
+            found = Finding[]; BMOPFTools._check_voltage_source_sequence(net, found)
+            @test (listing, [f.code for f in found]) == (listing, turned == 1 ? String[] : ["W.PROV.SOURCE_NEGATIVE_SEQUENCE"])
+            # The default unbalance limit is written only where the supply can meet it.
+            @test haskey(first(augment_case(net))["bus"]["l"], "vuf_max") == (turned == 1)
+        end
     end
 
     @testset "solution check against composed phasors" begin

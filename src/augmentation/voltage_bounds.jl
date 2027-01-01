@@ -461,7 +461,7 @@ function _apply_voltage_bounds!(net′::Dict{String,Any},
             if balanced
                 order === nothing && (order = _SequenceOrder(net′))
                 sequence = _listed_sequence(cn, bus, bid, phases)
-                sequence === nothing || (sequence *= something(_stated_sequence(order, bid, phases), 1))
+                sequence === nothing || (sequence *= something(_label_sequence(order, bid, phases), 1))
             end
             if sequence == 1
                 bus["vuf_max"] = r.vneg_max_pu

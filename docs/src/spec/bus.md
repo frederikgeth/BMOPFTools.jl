@@ -175,8 +175,8 @@ The sequence voltages are $\textcolor{brown}{\mathbf{F}}$ applied to the
 three phase-to-neutral voltages $\textcolor{blue}{U^{\text{pn}}_{i,p}}$ on a bus
 with a floating neutral, and to the phase-to-ground voltages otherwise. The
 transform is linear in the rectangular voltages, so every sequence bound is a
-quadratic row. The phases enter in the [order of the supply](@ref phase-sequence-order), not in the
-order of `terminal_names`. `vneg_max` caps $\lvert\textcolor{blue}{U^{2}_i}\rvert$ in volts,
+quadratic row. Positive sequence is phase a leading b leading c, [throughout the
+case](@ref phase-sequence-order) and whatever the order of `terminal_names`. `vneg_max` caps $\lvert\textcolor{blue}{U^{2}_i}\rvert$ in volts,
 which matches a standard's unbalance limit only while
 $\lvert\textcolor{blue}{U^{1}_i}\rvert$ sits at nominal; `vuf_max` is the ratio
 itself and needs no voltage base.

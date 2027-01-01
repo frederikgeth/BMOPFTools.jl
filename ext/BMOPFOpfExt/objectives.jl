@@ -344,7 +344,7 @@ otherwise. Requires a three-phase bus — symmetrical components are not defined
 over a partial phase set, and this throws rather than silently reporting the
 unbalance of an imagined three-phase bus.
 
-The phases are in the order the voltage source states, traced to the bus
+The phases are in the order a, b, c of the voltage source, traced to the bus
 (`BMOPFTools._SequenceOrder`), whatever the order of `terminal_names`.
 
 The transform is linear, so `re`/`im` are affine: `re^2 + im^2` is an exact

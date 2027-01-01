@@ -985,7 +985,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "A bus has a limit on the positive or negative sequence (`vpos_min`/`vpos_max`, `vneg_max`, `vuf_max`), and the network does not show in which order its phases follow each other: no voltage source with three phases feeds the bus, or two sources state opposite orders. The OPF and the solution check then take the order in which the bus lists its phases (`phase_order`). If the supply has the opposite order, the two sequences are swapped and a healthy supply cannot meet the limit. See [Phase order of the sequence components](@ref phase-sequence-order).",
+      "meaning": "A bus has a limit on the positive or negative sequence (`vpos_min`/`vpos_max`, `vneg_max`, `vuf_max`), and the network does not show in which order its phases follow each other: no voltage source feeds its three phases, or two sources joined by lines or switches disagree on which conductor is which phase. The OPF and the solution check then take the order in which the bus lists its phases (`phase_order`). If the supply has the opposite order, the two sequences are swapped and a healthy supply cannot meet the limit. See [Phase order of the sequence components](@ref phase-sequence-order).",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2069,7 +2069,7 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "A source's rotation is reversed relative to the phase order of its `terminal_map` — a likely phase-labeling error. Match voltage initialization to the intended rotation. The supply then has a negative-sequence voltage, so the buses it feeds cannot meet a `vuf_max` or `vneg_max`, or a `vpos_min`, meant for a positive-sequence supply.",
+      "meaning": "A source's rotation is reversed relative to its a→b→c phase labels, in whatever order its `terminal_map` lists them — a likely phase-labeling error. Match voltage initialization to the intended rotation. Positive sequence is [a→b→c](@ref phase-sequence-order) throughout the case, so the buses it feeds cannot meet a `vuf_max` or `vneg_max`, or a `vpos_min`, meant for a positive-sequence supply.",
       "contract_id": null,
       "knowledge_ids": []
     },

@@ -4726,9 +4726,9 @@ fold the neutral displacement into the zero-sequence component. Requires a
 three-phase bus and throws otherwise, rather than reporting the unbalance of an
 imagined one.
 
-The phases are taken in the order that the voltage source states in its
-`terminal_map`, followed through the network to the bus, and not in the order in
-which the bus lists its terminals. Where the network does not show that order
+Positive sequence is phase a leading b leading c, by the labels at the voltage
+source, followed through the network to the bus. The order in which the bus lists
+its terminals does not matter. Where the network does not show that order
 (`W.DOM.SEQUENCE_ORDER_UNTRACED`), the listed order is used. See
 [Phase order of the sequence components](@ref phase-sequence-order).
 

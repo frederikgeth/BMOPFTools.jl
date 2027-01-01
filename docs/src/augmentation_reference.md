@@ -502,7 +502,7 @@ the reason:
 | `pair_in_phase` | The case declares no voltage between the two phases |
 | `ratings_disagree` | Supply windings across the same two phases have ratings more than 5 % apart |
 | `unequal_pairs` | The voltages between the three phases are determined but differ, so there is no `vuf_max` |
-| `negative_sequence` | The voltages of the supply are of negative sequence in the [phase order](@ref phase-sequence-order) that `vuf_max` uses, so a balanced service could not meet it. The angles of the source run against the order of its `terminal_map`; correct one of them |
+| `negative_sequence` | The voltages of the supply are of negative sequence in the [phase order](@ref phase-sequence-order) that `vuf_max` uses, so a balanced service could not meet it. The source rotates a-c-b; correct its angles or its phase labels |
 | `sequence_unknown` | The three voltages are equal, but nothing shows their sequence, so there is no `vuf_max` and no angle window; `va_nom` settles it |
 | `va_nom_reversed` | The bus states a `va_nom` whose sequence is the opposite of the one the supply shows, so there is no angle window; correct `va_nom`, or state the window too |
 | `return_conductor` | The terminal is a second neutral or earth, so there is no `vuf_max` |

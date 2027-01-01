@@ -230,26 +230,27 @@ Absent bounds mean *unconstrained* (spec §4.1.5).
 
 ### [Phase order of the sequence components](@id phase-sequence-order)
 
-Positive and negative sequence are defined for three phases in a given order, and
-exchanging two of them swaps the two sequences. The voltage source states that order: the
-three phases of its `terminal_map`, as listed there, are phases 1, 2 and 3. BMOPFTools
-follows them along lines, closed switches and transformer windings to each bus. The order
-of `terminal_names` on a bus has no electrical meaning here, and neither has the name of
-a terminal.
+Positive sequence has one definition for the whole case, the standard rotation: phase a
+leads phase b, which leads phase c, by 120°. Exchanging two phases swaps the positive and
+the negative sequence, so it matters which conductor is which phase. BMOPFTools reads that
+at the voltage source, from the labels in its `terminal_map`, and follows the conductors
+along lines, closed switches and transformer windings to each bus. The labels a, b, c and
+1, 2, 3, and also r, s, t, u, v, w and l1, l2, l3, name the phases in that order, in either
+case. Three phases with other names are a, b, c in the order of the `terminal_map`.
 
-- A bus that lists its phases as `a`, `c`, `b` has the same sequence voltages as one that
-  lists them as `a`, `b`, `c`.
-- Behind a line or transformer whose terminal maps exchange two phases, the terminals
-  that carry phases 1, 2 and 3 count, whatever they are called. OpenDSS instead takes
-  nodes 1, 2, 3 of each bus, so its sequence voltages are swapped there.
-- The angles of the source do not define the order. Where `v_angle` runs against the
-  terminal map, the supply has a negative-sequence voltage
-  ([`W.PROV.SOURCE_NEGATIVE_SEQUENCE`](findings.md)), and `vuf_max`, `vneg_max` and
-  `vpos_min` compare with that. A reversed supply therefore does not pass an unbalance
-  limit.
-- Where no source with three phases feeds the bus, or two sources state opposite orders,
-  the listed order is used and [`W.DOM.SEQUENCE_ORDER_UNTRACED`](findings.md) says so.
-  Three single-phase sources state no order between them.
+- The order of `terminal_names` on a bus has no meaning here: a bus that lists its phases
+  as `a`, `c`, `b` has the same sequence voltages as one that lists them as `a`, `b`, `c`.
+- Behind a line or transformer whose terminal maps exchange two phases, the conductors
+  count and not the labels of the bus. OpenDSS instead takes nodes 1, 2, 3 of each bus, so
+  its sequence voltages are swapped there.
+- A source that rotates a-c-b has a negative-sequence voltage, which
+  [`W.PROV.SOURCE_NEGATIVE_SEQUENCE`](findings.md) reports. The limits `vuf_max`,
+  `vneg_max` and `vpos_min` compare with that, so a reversed supply does not pass an
+  unbalance limit.
+- Where no source feeds the three phases, or two sources joined by lines or switches
+  disagree on them, the listed order is used and
+  [`W.DOM.SEQUENCE_ORDER_UNTRACED`](findings.md) says so. Sources on the two sides of a
+  transformer are not compared: each bus takes the phases of the nearest source.
 
 The limits `vpos_*`, `vneg_max` and `vuf_max`, the functions [`opf_sequence_voltage`](@ref)
 and [`opf_sequence_current`](@ref) with the terms and reports built on them, and the check
