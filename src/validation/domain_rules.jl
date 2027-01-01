@@ -178,7 +178,7 @@ end
 function _check_limits_held_at_zero(net, findings, n_checks)
     reasons = _grounded_terminal_reasons(net)
     isempty(reasons) && return nothing
-    limits = _bus_voltage_limits(_with_materialized_roles(net), _earth_labels(net), keys(reasons))
+    limits = _bus_voltage_limits(_with_materialized_roles(net), _roles_or_none(net), keys(reasons))
     n_entries = Dict{Tuple{String,String},Int}()
     for e in limits
         n_entries[(e.bus, e.flavour)] = get(n_entries, (e.bus, e.flavour), 0) + 1

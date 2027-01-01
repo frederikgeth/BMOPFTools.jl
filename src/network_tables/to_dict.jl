@@ -163,7 +163,7 @@ function _write_buses!(records, t::NetworkTables)
         _write_terminals!(record, t.node, range)
         n = findfirst(k -> t.node.role[k] == NEUTRAL, range)
         neutral = n === nothing ? nothing : t.node.terminal[range[n]]
-        (declared || neutral != _neutral_terminal(record["terminal_names"])) &&
+        (declared || neutral != _neutral_terminal(record)) &&
             (record["neutral_terminal"] = neutral)
     end
 end

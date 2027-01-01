@@ -8,12 +8,15 @@
 
 # Validate that a per-phase (vpn) or per-pair (vpp) voltage bound is an array of
 # the expected length. These bounds are strictly per-phase arrays — a scalar is
-# rejected with a clear message.
-function _check_per_phase_bound(val, n::Int, bid::AbstractString, field::AbstractString)
+# rejected with a clear message, and so is an array that limits the grounded return.
+function _check_per_phase_bound(val, n::Int, bid::AbstractString, field::AbstractString,
+                                roles, bus)
     val === nothing && return
     (val isa AbstractVector && length(val) == n) && return
+    problem = BMOPFTools._return_entry_problem(roles, bus, field)
     error("Bus '$bid': $field must be a per-phase array of length $n, got " *
-          (val isa AbstractVector ? "length $(length(val))" : "a scalar"))
+          (val isa AbstractVector ? "length $(length(val))" : "a scalar") *
+          (problem === nothing ? "" : ". " * problem))
 end
 
 """
@@ -55,11 +58,10 @@ An entry that means "no limit" has no row (`_voltage_limit`).
 function _add_voltage_bounds!(model, net, bus_terminals, grounded, vars;
                               constraint_context=nothing)
     vr = vars[:vr]; vi = vars[:vi]
-    earth = BMOPFTools._earth_labels(net)
+    roles = BMOPFTools._terminal_roles(net)
     register(family, index, cref) = _register_semantic_constraint!(
         constraint_context, family, index, cref)
     fixed = _source_fixed_terminals(net)
-    nlabels = BMOPFTools._neutral_labels(net)
 
     for (bid, bus) in _ordered(get(net, "bus", Dict()))
         _validate_magnitude_fields(bus, "Bus '$bid'")
@@ -67,15 +69,13 @@ function _add_voltage_bounds!(model, net, bus_terminals, grounded, vars;
         v_max = get(bus, "v_max", nothing)
         (v_min === nothing && v_max === nothing) && continue
 
-        terminals = get(bus_terminals, bid, String[])
-        neutral   = BMOPFTools._neutral_terminal(terminals, nlabels)
         # Phase terminals in declaration order (neutral excluded). v_min/v_max are
         # per-phase arrays indexed by this order, so the phase index k is kept
         # aligned to the array even when a phase is grounded/source-fixed (those
         # are skipped at apply-time but do not shift k).
-        phase_terms = [t for t in terminals if t != neutral && !(t in earth)]
-        _check_per_phase_bound(v_min, length(phase_terms), bid, "v_min")
-        _check_per_phase_bound(v_max, length(phase_terms), bid, "v_max")
+        phase_terms = BMOPFTools._bound_vector_terminals(bus, roles)
+        _check_per_phase_bound(v_min, length(phase_terms), bid, "v_min", roles, bus)
+        _check_per_phase_bound(v_max, length(phase_terms), bid, "v_max", roles, bus)
 
         for (k, t) in enumerate(phase_terms)
             BMOPFTools._held_by_grounding(grounded, bid, t) && continue   # vr=vi=0 already fixed
@@ -114,14 +114,12 @@ function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
     fixed = _source_fixed_terminals(net)
     sequence_roles = BMOPFTools._terminal_roles(net)
     sequence_order = nothing        # traced once, when a bus has a limit that needs it
-    earth = BMOPFTools._earth_labels(net)
     register(family, index, cref) = _register_semantic_constraint!(
         constraint_context, family, index, cref)
 
     for (bid, bus) in _ordered(get(net, "bus", Dict()))
         _validate_magnitude_fields(bus, "Bus '$bid'")
-        terminals = get(bus_terminals, bid, String[])
-        neutral   = BMOPFTools._neutral_terminal(bus)
+        neutral = BMOPFTools._neutral_terminal(bus)
 
         # All phase terminals in declaration order (neutral excluded). The
         # per-phase (vpn) and per-pair (vpp/angle) bound arrays are indexed by
@@ -129,7 +127,7 @@ function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
         # and the post-solve validator. An entry without a row (a voltage held by
         # the grounding or by a source) does NOT shift the index — collapsing onto the
         # filtered list would misalign every entry after the first such phase.
-        phase_all  = [t for t in terminals if t != neutral && !(t in earth)]
+        phase_all  = BMOPFTools._bus_phase_terminals(sequence_roles, bus, neutral)
         n_phase    = length(phase_all)
         applicable(t) = !((bid, t) in grounded) && !((bid, t) in fixed)
         # Whether a limit on the voltage between `a` and `b` is stamped: not when
@@ -163,8 +161,8 @@ function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
         vpn_min = get(bus, "vpn_min", nothing)
         vpn_max = get(bus, "vpn_max", nothing)
         if neutral !== nothing && (vpn_min !== nothing || vpn_max !== nothing)
-            _check_per_phase_bound(vpn_min, n_phase, bid, "vpn_min")
-            _check_per_phase_bound(vpn_max, n_phase, bid, "vpn_max")
+            _check_per_phase_bound(vpn_min, n_phase, bid, "vpn_min", sequence_roles, bus)
+            _check_per_phase_bound(vpn_max, n_phase, bid, "vpn_max", sequence_roles, bus)
             for (k, t) in enumerate(phase_all)
                 stamped(t, neutral; set_by=(t,)) || continue
                 lb = _voltage_limit(bus, "vpn_min", k); ub = _voltage_limit(bus, "vpn_max", k)
@@ -185,8 +183,8 @@ function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
         vpp_max = get(bus, "vpp_max", nothing)
         if (vpp_min !== nothing || vpp_max !== nothing) && n_phase >= 2
             n_pairs = n_phase * (n_phase - 1) ÷ 2
-            _check_per_phase_bound(vpp_min, n_pairs, bid, "vpp_min")
-            _check_per_phase_bound(vpp_max, n_pairs, bid, "vpp_max")
+            _check_per_phase_bound(vpp_min, n_pairs, bid, "vpp_min", sequence_roles, bus)
+            _check_per_phase_bound(vpp_max, n_pairs, bid, "vpp_max", sequence_roles, bus)
             pair_idx = 0
             for ki in 1:n_phase-1
                 for kj in ki+1:n_phase
@@ -262,10 +260,11 @@ function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
         # (the symmetrical-component transform is defined over all three phases),
         # so use phase_all — not a grounded/fixed-filtered subset.
         #
-        # "The three phases" are the phase-role terminals: the neutral and any
-        # declared protective-earth conductor are not phases. Counting an earth
-        # terminal would make a three-phase bus look four-phase and silently
-        # drop the limit; preflight and the verifier use the same selection.
+        # "The three phases" are the phase-role terminals: the neutral, any
+        # declared protective-earth conductor and the grounded return `n_ref` are
+        # not phases. Counting one of them would make a three-phase bus look
+        # four-phase and silently drop the limit; preflight and the verifier use
+        # the same selection.
         # Which of them is the second decides what is positive sequence. That comes
         # from the supply, not from the order of `terminal_names` (`_SequenceOrder`).
         seq_phases = BMOPFTools._sequence_phase_terminals(sequence_roles, bus)

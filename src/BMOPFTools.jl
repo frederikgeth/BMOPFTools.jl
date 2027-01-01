@@ -340,12 +340,49 @@ const _GROUNDED_REFERENCE_LABEL = "n_ref"
 """True when terminal `t` of `bus` is the perfectly grounded node-0 return."""
 _is_grounded_reference(bus, t) = bus isa AbstractDict &&
     string(t) == _GROUNDED_REFERENCE_LABEL &&
-    string(t) in string.(get(bus, "perfectly_grounded_terminals", String[]))
+    (g = get(bus, "perfectly_grounded_terminals", nothing);
+     g isa AbstractVector && any(x -> string(x) == string(t), g))
 
 """Neutral-role terminals of `bus` that are conductor neutrals (grounded node-0 returns excluded)."""
 _conductor_neutrals(bus, neutral_labels) =
     [t for t in get(bus, "terminal_names", String[])
      if t in neutral_labels && !_is_grounded_reference(bus, t)]
+
+# The neutral among `names` of `bus`: the first one that `is_neutral` accepts, but the
+# grounded node-0 return only where the bus has no conductor neutral.
+function _bus_neutral_label(is_neutral, bus, names)::Union{String,Nothing}
+    reference = nothing
+    for name in names
+        is_neutral(name) || continue
+        _is_grounded_reference(bus, name) || return string(name)
+        reference = string(name)
+    end
+    return reference
+end
+
+"""
+    _bus_phase_terminals(roles, bus, neutral) -> Vector{String}
+
+The phase conductors of `bus`, in the order the bus lists them: every terminal
+except `neutral`, those with an earth role, and the perfectly grounded node-0
+return `n_ref` ([`_is_grounded_reference`](@ref)), unless the case declares that
+label a phase. An `n_ref` that is not perfectly grounded is a conductor like any
+other. The per-phase limit arrays have one entry for each of these terminals, and the
+pair arrays one for each pair. Every place that needs the phases of a bus takes them
+from here.
+"""
+function _bus_phase_terminals(roles::TerminalRoles, bus, neutral)
+    names = get(bus, "terminal_names", String[])
+    names isa AbstractVector || return String[]
+    return String[t for t in Iterators.map(string, names) if t != neutral && !(t in roles.earth) &&
+                  !(_is_grounded_reference(bus, t) && !(t in roles.phase))]
+end
+
+# The roles for `_bus_phase_terminals`, which reads declared ones only. Without a
+# declaration, or with a malformed one, which validation reports, there are none: then
+# only the neutral and the grounded return are not phases.
+_roles_or_none(net) = something(haskey(net, "terminal_conventions") ? _terminal_roles_or_nothing(net) : nothing,
+    TerminalRoles(Set{String}(), Set{String}(), Set{String}(), true))
 
 """True when terminal label `t` is classified only as a neutral or earth return."""
 _return_only_label(t, roles) = t isa AbstractString && !(t in roles.phase) &&
@@ -419,7 +456,8 @@ The neutral terminal of `bus` under the case's resolved terminal `roles`:
 
 1. the bus's explicit `neutral_terminal` field, when it has one;
 2. otherwise, when the case **declares** `terminal_conventions`, the bus
-   terminal carrying a declared neutral label — and none if it has none. The
+   terminal carrying a declared neutral label — and none if it has none. A
+   conductor neutral goes before the grounded return `n_ref`. The
    declaration is authoritative: a conductor declared as a phase is not a
    neutral because of its name;
 3. otherwise (roles inferred), the naming convention of
@@ -436,18 +474,14 @@ function _declared_bus_neutral(roles::TerminalRoles, bus)
     names = get(bus, "terminal_names", String[])
     (names isa AbstractVector && all(t -> t isa AbstractString, names)) || return nothing
     roles.inferred && return _neutral_terminal(bus)
-    for t in names
-        string(t) in roles.neutral && return string(t)
-    end
-    return nothing
+    return _neutral_terminal(bus, roles.neutral)
 end
 
 """
     _sequence_phase_terminals(roles, bus) -> Vector{String}
 
-The terminals of `bus` that are PHASE conductors, in the order the bus lists them: every
-terminal except the bus neutral ([`_declared_bus_neutral`](@ref)) and any
-terminal with a declared protective-earth role. Sequence and unbalance limits
+The terminals of `bus` that are PHASE conductors ([`_bus_phase_terminals`](@ref)), with
+the neutral from [`_declared_bus_neutral`](@ref). Sequence and unbalance limits
 are defined over exactly these when there are three of them. Preflight, the
 OPF builder and the solution verifier all take the phase set from here, so a
 limit cannot be applied by one and skipped by another. This is the set of phases;
@@ -458,8 +492,7 @@ function _sequence_phase_terminals(roles::TerminalRoles, bus)
     bus isa Dict{String,Any} || return String[]
     names = get(bus, "terminal_names", String[])
     (names isa AbstractVector && all(t -> t isa AbstractString, names)) || return String[]
-    neutral = _declared_bus_neutral(roles, bus)
-    return String[String(t) for t in names if t != neutral && !(String(t) in roles.earth)]
+    return _bus_phase_terminals(roles, bus, _declared_bus_neutral(roles, bus))
 end
 
 """
@@ -506,9 +539,7 @@ case declares no `terminal_conventions`, or they cannot be resolved). A
 protective-earth conductor is neither a phase nor the neutral, so it has no
 entry in the per-phase bound arrays (`v_min`/`v_max`, `vpn_*`), forms no phase
 pair (`vpp_*`, `va_diff_*`) and is not part of a symmetrical-component
-transform. Every place that lists "the phase terminals of a bus" filters by
-this set, so the engine, the bound producers and the post-solve checks index
-those arrays the same way.
+transform. [`_bus_phase_terminals`](@ref) lists the phases of a bus.
 """
 function _earth_labels(net)::Set{String}
     roles = try
@@ -588,7 +619,7 @@ function _materialize_terminal_roles!(net::Dict{String,Any})
         get(bus, "neutral_terminal", nothing) isa String && continue
         names = get(bus, "terminal_names", nothing)
         names isa AbstractVector || continue
-        bus["neutral_terminal"] = _neutral_terminal(names, roles.neutral)
+        bus["neutral_terminal"] = _neutral_terminal(bus, roles.neutral)
     end
     net
 end
@@ -637,12 +668,15 @@ function _with_materialized_roles(net::Dict{String,Any})::Dict{String,Any}
 end
 
 """
-    _neutral_terminal(bus) -> Union{String,Nothing}
+    _neutral_terminal(bus[, neutral_labels]) -> Union{String,Nothing}
     _neutral_terminal(names[, neutral_labels]) -> Union{String,Nothing}
 
 Identify the neutral terminal of a bus (or of a terminal-name/`terminal_map`
-vector). For a bus, the explicit `neutral_terminal` field is checked first
-(materialized from `terminal_conventions` at ingest). Otherwise, when a
+vector). For a bus without `neutral_labels`, the explicit `neutral_terminal` field is
+checked first (materialized from `terminal_conventions` at ingest). A bus that has a
+conductor neutral and the perfectly grounded return `n_ref` has the former as its
+neutral, whatever their order; a name list alone does not show the grounding, so
+there the first label wins. Otherwise, when a
 `neutral_labels` set is supplied (typically `_neutral_labels(net)`), a terminal
 whose label is in that set is the neutral; when it is omitted, the fallback
 naming convention applies — a terminal named `"n"`/`"N"` or the reserved import return `"n_ref"` is a return.
@@ -657,8 +691,11 @@ function _neutral_terminal(bus::Dict{String,Any})::Union{String,Nothing}
     # An explicit `nothing` is the materialized "this bus has no neutral" under
     # declared terminal roles; do not fall back to the naming convention.
     haskey(bus, "neutral_terminal") && return nothing
-    _neutral_terminal(get(bus, "terminal_names", String[]))
+    _bus_neutral_label(_is_convention_neutral, bus, get(bus, "terminal_names", String[]))
 end
+
+_neutral_terminal(bus::AbstractDict, neutral_labels)::Union{String,Nothing} =
+    _bus_neutral_label(t -> string(t) in neutral_labels, bus, get(bus, "terminal_names", String[]))
 
 function _neutral_terminal(names::AbstractVector)::Union{String,Nothing}
     for nm in names

@@ -123,7 +123,8 @@ and `W.CONV.TERMINAL_ROLES_INFERRED` is raised.
 - OpenDSS intake uses `n_ref` for a separate, perfectly grounded node-0
   return. A bus may carry both the conductor neutral `n` and `n_ref`; each
   device map selects its own return, and `n` remains the bus neutral for
-  voltage bounds. See [the intake semantics](conversion.md#earth-terminal).
+  voltage bounds. The grounded `n_ref` is not a phase and takes no entry in them; see
+  [Limits on a bus with `n` and `n_ref`](@ref grounded-return-limits) and [the intake semantics](conversion.md#earth-terminal).
   Other multiple-neutral declarations are reported as unassessed.
 
 ## Findings

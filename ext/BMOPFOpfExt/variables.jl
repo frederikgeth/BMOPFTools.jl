@@ -367,7 +367,7 @@ function _set_voltage_start_values!(vars, net, bus_terminals, grounded)
     sp = _split_phase_init_angles(net, t_angle)   # anti-phase legs for split-phase zones
 
     for (bid, terminals) in bus_terminals
-        nt = BMOPFTools._neutral_terminal(terminals, nlabels)
+        nt = BMOPFTools._neutral_terminal(net["bus"][bid], nlabels)
         for t in terminals
             (bid, t) in grounded && continue   # fixed at 0 — skip
             key = (bid, t)
@@ -415,7 +415,7 @@ function _set_level_aware_start_values!(vars, net, bus_terminals, grounded)
     sp = _split_phase_init_angles(net, t_angle)   # anti-phase legs for split-phase zones
 
     for (bid, terminals) in bus_terminals
-        nt    = BMOPFTools._neutral_terminal(terminals, nlabels)
+        nt    = BMOPFTools._neutral_terminal(net["bus"][bid], nlabels)
         v_nom = get(v_nom_by_bus, bid, 1000.0)
         for t in terminals
             (bid, t) in grounded && continue
@@ -974,10 +974,11 @@ function _set_topology_aware_voltage_start_values!(
     # Weak deterministic prior for degrees of freedom not fixed by the ideal
     # transport equations (notably floating delta common mode).
     for (bus, terminals) in _ordered(bus_terminals)
-        neutral = BMOPFTools._neutral_terminal(terminals, nlabels)
-        phases = filter(!=(neutral), terminals)
+        neutral = BMOPFTools._neutral_terminal(net["bus"][bus], nlabels)
+        returns(t) = t == neutral || BMOPFTools._is_grounded_reference(net["bus"][bus], t)
+        phases = filter(!returns, terminals)
         for t in terminals
-            target = t == neutral ? 0.0 + 0.0im :
+            target = returns(t) ? 0.0 + 0.0im :
                 cis(_listed_start_angle(findfirst(==(t), phases)))
             add_equation!([(bus, t) => 1.0], scale((bus, t)) * target, :prior; weight=1.0)
         end

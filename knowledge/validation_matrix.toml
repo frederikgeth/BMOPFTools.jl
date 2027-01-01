@@ -2154,6 +2154,23 @@ claim = "binding"
 execution = "ci"
 
 [[row.evidence.check]]
+id = "grounded-return-not-a-phase"
+test = "test/grounded_return_phase_tests.jl"
+testsets = ["limits are the same with and without n_ref"]
+observable = "termination status, objective and complex node voltages of a feeder whose end bus has the terminals a, b, c, n and a grounded n_ref, against the same feeder without n_ref; and the limited quantity recomputed from the solved phasors"
+unit = "objective units, V, dimensionless"
+threshold = "1e-6 relative; a limit outside the reachable range must be reported infeasible"
+origin = "derived"
+claim = "binding"
+execution = "ci"
+question = "Is each bus voltage limit applied to the three phases alone when the bus also has the grounded return of OpenDSS node 0?"
+alternative = "n_ref counted as a fourth phase, which skips the sequence and unbalance limits."
+rejects_alternative = true
+controls = ["n_ref that is not a separate grounded return"]
+data_path = "One feeder, written in the test."
+shared = "Both solves use the same engine; the recomputation of the limited quantity does not use its constraint code."
+
+[[row.evidence.check]]
 id = "g1-phase-to-neutral-limit"
 test = "test/pmd_opf_bounds_tests.jl"
 testsets = ["G1: vpn_max binds — der_m 27 kW (box), der_e 3.3943 kW, |Vpn|=240 V"]

@@ -1173,11 +1173,9 @@ function _collapse_switch!(net, sid, _, cs::_CollapseState)
     # phase-terminal order first — the per-phase bound arrays are
     # indexed by it, and the two buses may order their phases
     # differently.
-    _phases(bus) = begin
-        tn = String.(get(bus, "terminal_names", String[]))
-        nt = bus isa Dict{String,Any} ? _neutral_terminal(bus) : _neutral_terminal(tn)
-        [t for t in tn if t != nt]
-    end
+    roles = _roles_or_none(net)
+    _phases(bus) = _bus_phase_terminals(roles, bus,
+        bus isa Dict{String,Any} ? _neutral_terminal(bus) : _neutral_terminal(get(bus, "terminal_names", String[])))
     ph_f = _phases(bus_f)
     ph_t = _phases(bus_t)
 

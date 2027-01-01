@@ -815,17 +815,16 @@ profiler uses the declared range as is.
 function _declared_droop_window(net, bus, t, ref)
     b = get(get(net, "bus", Dict()), bus, nothing)
     b isa AbstractDict || return nothing
-    terminals = Vector{String}(get(b, "terminal_names", String[]))
-    earth = _earth_labels(net)
+    roles = _roles_or_none(net)
     if ref === nothing
-        neutral = _neutral_terminal(terminals, _neutral_labels(net))
+        neutral = _neutral_terminal(b, _neutral_labels(net))
         lo_f, hi_f = "v_min", "v_max"
     else
         neutral = _neutral_terminal(b)
         lo_f, hi_f = neutral !== nothing && ref == neutral ? ("vpn_min", "vpn_max") :
                                                              ("vpp_min", "vpp_max")
     end
-    phases = [x for x in terminals if x != neutral && !(x in earth)]
+    phases = _bus_phase_terminals(roles, b, neutral)
     k = findfirst(==(t), phases)
     k === nothing && return nothing
     if lo_f == "vpp_min"

@@ -167,6 +167,7 @@ function operational_analysis(net::Dict{String,Any},
     # --- Unloaded phases per galvanic zone ---
     buses = get(net, "bus", Dict())
     zones = _galvanic_zones(net)
+    roles = _roles_or_none(net)
     unloaded_findings = Tuple{String,String,String}[]   # (zone_label, terminal, bus_list_hint)
     vsrc_buses = Set(string(get(vs, "bus", ""))
                      for (_, vs) in get(net, "voltage_source", Dict()))
@@ -185,10 +186,7 @@ function operational_analysis(net::Dict{String,Any},
         phase_present = Set{String}()
         for bid in zone
             b = get(buses, bid, Dict())
-            nt = _neutral_terminal(b)
-            for t in get(b, "terminal_names", String[])
-                string(t) != nt && push!(phase_present, string(t))
-            end
+            union!(phase_present, _bus_phase_terminals(roles, b, _neutral_terminal(b)))
         end
         isempty(phase_present) && continue
 

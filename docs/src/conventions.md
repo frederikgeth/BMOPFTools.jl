@@ -222,7 +222,9 @@ unordered phase pair, in `(i<j)` order). A terminal declared as protective
 earth in `terminal_conventions` is not a phase either: it has no entry in these
 arrays, forms no phase pair, and is left out of the symmetrical-component
 transform, so a bus with `a`, `b`, `c`, `n` and `pe` takes three per-phase
-entries and three pairs. A scalar `v_min`/`v_max` is **rejected
+entries and three pairs. The same holds for a perfectly grounded `n_ref` beside a
+neutral such as `n` (see [Limits on a bus with `n` and `n_ref`](@ref grounded-return-limits)).
+A scalar `v_min`/`v_max` is **rejected
 at ingest** (`parse_bmopf`) — wrap it in an array of the phase count. The
 neutral conductor has its own separate, optional, **maximum-only** bound
 `vn_max` (scalar, neutral-to-ground), valid only when the bus has a neutral.

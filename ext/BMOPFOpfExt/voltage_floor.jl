@@ -122,9 +122,8 @@ extractor that reports the floor in the result.
 function _add_voltage_floor!(ctx::OpfContext, floor_pu)
     floor_pu === nothing && return nothing
     model = ctx.model; vr = ctx.vars[:vr]; vi = ctx.vars[:vi]
-    earth = BMOPFTools._earth_labels(ctx.net)
+    roles = BMOPFTools._terminal_roles(ctx.net)
     fixed = _source_fixed_terminals(ctx.net)
-    nlabels = BMOPFTools._neutral_labels(ctx.net)
     pinned(key) = key in ctx.grounded || key in fixed
     # Each entry: (bus, kind, terminals, working floor, floor in V). For
     # "phase_to_earth" the magnitude is |v_t|; otherwise |v_t1 − v_t2|.
@@ -134,10 +133,8 @@ function _add_voltage_floor!(ctx::OpfContext, floor_pu)
         b = String(bid)
         floor_w = Float64(bus[_V_FLOOR_KEY])
         floor_V = Float64(bus[_V_FLOOR_SI_KEY])
-        terminals = get(ctx.bus_terminals, bid, String[])
-        neutral = BMOPFTools._neutral_terminal(terminals, nlabels)
-        phases = [String(t) for t in terminals
-                  if t != neutral && !(t in earth) && haskey(vr, (b, String(t)))]
+        neutral = BMOPFTools._neutral_terminal(bus, roles.neutral)
+        phases = [t for t in BMOPFTools._bus_phase_terminals(roles, bus, neutral) if haskey(vr, (b, t))]
         if length(phases) >= 2
             for i in 1:length(phases)-1, j in i+1:length(phases)
                 ki = (b, phases[i]); kj = (b, phases[j])

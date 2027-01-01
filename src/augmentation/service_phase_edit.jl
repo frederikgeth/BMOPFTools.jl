@@ -484,8 +484,9 @@ function _service_collapse(net, lid, line, sh, ph, roles, clones, note)
     # Per-phase fields keep the surviving phase's entry (bounds, and the
     # nominal angle va_nom written by augment_case); phase-pair and sequence
     # fields have no meaning with one phase.
+    per_phase = something(_entries_per_phase(roles, bus), Dict{String,Any}())
     for k in ("v_min", "v_max", "vpn_min", "vpn_max", "va_nom")
-        v = get(bus, k, nothing)
+        v = get(per_phase, k, get(bus, k, nothing))
         v isa AbstractVector && length(v) == length(leaf_phases) || continue
         push!(W, _FieldWrite(["bus", leaf, k], [v[kept_pos]]))
         push!(E, TransformEntry(:bus, leaf, k, deepcopy(v), [v[kept_pos]],

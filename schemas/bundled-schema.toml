@@ -52,8 +52,11 @@
 # upstream draft did not define it when read on 2027-01-01. The schema does not
 # tie the type of the entries to the parameter; the package checks that for the
 # Boolean parameters (E.INT.NON_BOOLEAN_VALUE).
+# The bus v_min and v_max descriptions state one entry per phase terminal, as the
+# package reads them, where they said one entry per bus terminal; description text
+# only, validation rules are unchanged.
 path = "src/validation/schemas/draft_bmopf_schema.json"
-sha256 = "4bf42f65c664b9ceacf1dbaee4b6075368a64de73a1a5859da07abb76009e070"
+sha256 = "b6b7c6f64c70800434290a043db95784858bf24781e6eab5f27d5713672f66c8"
 schema_version = "0.1.0"
 package_source_commit = "6406bf0bb47c3b94ead24c8093e6b43bf7808d8c"
 upstream_url = "https://github.com/frederikgeth/bmopf-report/blob/main/draft_schema_and_networks/draft_bmopf_schema.json"

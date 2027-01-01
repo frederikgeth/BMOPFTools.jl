@@ -2959,6 +2959,8 @@ function _prepare_working_net(net::Dict{String,Any}, t_index::Int,
     # Normalize before unit conversion and indexing, including combined leakage
     # and explicit winding-connected excitation. Mutates only our private copy.
     BMOPFTools._normalize_bmopf!(working)
+    # One limit entry per phase or pair, also from a case with entries for `n_ref`.
+    working = BMOPFTools._without_return_entries(working)
     # Validate before allocating variables or mutating a supplied JuMP model.
     BMOPFTools._validate_delta_loads(working)
     # Before scaling: the voltage bases are computed from these values.

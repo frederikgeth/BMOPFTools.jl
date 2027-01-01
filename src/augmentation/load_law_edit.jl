@@ -377,7 +377,7 @@ mutable struct _LLECache
     bases :: Union{Dict{String,Float64},Nothing}
     cause :: Union{String,Nothing}
     split :: Union{Set{String},Nothing}
-    earth :: Union{Set{String},Nothing}
+    roles :: Union{TerminalRoles,Nothing}
 end
 _LLECache() = _LLECache(nothing, nothing, nothing, nothing)
 
@@ -405,8 +405,8 @@ function _lle_bases!(net, cache::_LLECache)
 end
 _lle_split!(net, cache::_LLECache) =
     cache.split === nothing ? (cache.split = _split_phase_buses(net)) : cache.split
-_lle_earth!(net, cache::_LLECache) =
-    cache.earth === nothing ? (cache.earth = Set{String}(_earth_labels(net))) : cache.earth
+_lle_roles!(net, cache::_LLECache) =
+    cache.roles === nothing ? (cache.roles = _roles_or_none(net)) : cache.roles
 
 # A pair voltage below this fraction of the phase-to-neutral base means the two
 # terminals are declared (nearly) in phase: there is no usable coil reference.
@@ -418,10 +418,7 @@ const _LLE_MIN_PAIR_FACTOR = 1e-6
 # the pair is declared in phase.
 function _lle_pair_factor(net, load, k, cache::_LLECache)
     bus = net["bus"][load["bus"]]
-    nt = _neutral_terminal(bus)
-    earth = _lle_earth!(net, cache)
-    phases = [String(t) for t in get(bus, "terminal_names", String[])
-              if String(t) != nt && !(String(t) in earth)]
+    phases = _bus_phase_terminals(_lle_roles!(net, cache), bus, _neutral_terminal(bus))
     tm = String.(load["terminal_map"])
     pair = if string(get(load, "configuration", "WYE")) == "DELTA"
         length(tm) == 2 ? (tm[1], tm[2]) : (tm[k], tm[mod1(k + 1, 3)])

@@ -67,6 +67,7 @@ function kron_reduce_buses(net::Dict{String,Any}, m::OptiKronModel,
                              sym_tol::Real=1e-4, allow_mesh::Bool=false,
                              cutoffs::YbusCutoffs=YbusCutoffs(), config=nothing)
     cutoffs = _ybus_cutoffs(cutoffs, config, :kron_reduce_buses)
+    net = _without_return_entries(net)
     length(sup) == length(m.buses) ||
         throw(ArgumentError("assignment length $(length(sup)) ≠ $(length(m.buses)) model buses"))
     for (j, i) in enumerate(sup)
@@ -406,11 +407,11 @@ end
 kron_reduce_buses(net::Dict{String,Any}, m::OptiKronModel, r::OptiKronResult; kw...) =
     kron_reduce_buses(net, m, r.assignment; kw...)
 
-# Terminals indexing v_min/v_max/vpn_* arrays: every non-neutral terminal, as
-# the OPF indexes them (perfectly grounded phases are not skipped).
+# Terminals indexing v_min/v_max/vpn_* arrays, as the OPF indexes them (perfectly
+# grounded phases are not skipped).
 function _kr_limit_phases(net, bus)
     _, neutral = _ok_phase_terminals(net, bus)
-    [string(t) for t in get(bus, "terminal_names", String[]) if string(t) != neutral]
+    _bus_phase_terminals(_roles_or_none(net), bus, neutral)
 end
 
 # Which limit fields the model's row magnitudes bound at this bus.

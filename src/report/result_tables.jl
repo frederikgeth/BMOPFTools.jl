@@ -71,8 +71,8 @@ Columns:
 A bound that the case does not declare, or declares as non-finite, and a
 quantity that does not apply to the row, are `missing`. Bounds are matched to
 terminals as the OPF matches them: the per-phase arrays are indexed over the
-bus's terminals other than its neutral and the earth labels, in declaration
-order. A terminal that a voltage source drives, or that is perfectly grounded,
+bus's phase terminals, in declaration order: its terminals other than the neutral, the
+earth labels and the perfectly grounded return `n_ref`. A terminal that a voltage source drives, or that is perfectly grounded,
 keeps its declared bounds in the table, but they do not enter `margin`, because the
 OPF applies no bound to a voltage that is fixed. The phase-to-neutral bounds of a
 grounded phase do enter it when the neutral is not grounded. Phase-to-phase, sequence and unbalance bounds are not
@@ -83,6 +83,7 @@ Terminals that are absent from `result["bus"]` are skipped.
 """
 function bus_voltage_table(net::Dict{String,Any}, result::AbstractDict)
     _reject_null_limit_arrays(net)
+    net = _without_return_entries(net)
     roles = _terminal_roles(net)
     fixed = _table_source_fixed(net)
     grounded = _grounded_terminals(net, roles)
@@ -100,9 +101,7 @@ function bus_voltage_table(net::Dict{String,Any}, result::AbstractDict)
         names = [string(t) for t in get(bus, "terminal_names", String[])]
         role = Dict(t => _table_role(roles, bus, t) for t in names)
         neutral = _declared_bus_neutral(roles, bus)
-        # The OPF's per-phase index: every terminal but the neutral and the
-        # earth labels (ext/BMOPFOpfExt/bus.jl), whatever its role.
-        phases = [t for t in names if t != neutral && !(t in roles.earth)]
+        phases = _bus_phase_terminals(roles, bus, neutral)     # the OPF's per-phase index
         vn = neutral !== nothing && haskey(rb, neutral) ?
              complex(rb[neutral]["vr"], rb[neutral]["vi"]) : nothing
         for t in names

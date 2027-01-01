@@ -54,12 +54,12 @@ end
 # `flavour` "v" (phase terminal `a` to earth, `v_min`/`v_max`), "vpn" (phase
 # `a` to the bus neutral `b`, `vpn_min`/`vpn_max`) or "vpp" (phase pair
 # `a`-`b`, `vpp_min`/`vpp_max`). Per-phase arrays follow the phase terminals
-# in `terminal_names` order, neutral and earth excluded; pair arrays follow
+# of the bus (`_bus_phase_terminals`); pair arrays follow
 # the upper triangle (i < j) of that order, so a pair index never shifts. A
 # scalar applies to every entry. `held` marks a voltage that the grounding holds at
 # 0 V (`_held_by_grounding`): the OPF build has no row for its limits, so no reader
 # judges them. Ordered v, then vpn, then vpp.
-function _bus_voltage_limits(net, earth=_earth_labels(net), grounded=_grounded_terminals(net))
+function _bus_voltage_limits(net, roles=_roles_or_none(net), grounded=_grounded_terminals(net))
     E = @NamedTuple{bus::String, flavour::String, a::String, b::Union{String,Nothing},
                     label::String, lb::Any, ub::Any, held::Bool}
     out = E[]
@@ -68,9 +68,8 @@ function _bus_voltage_limits(net, earth=_earth_labels(net), grounded=_grounded_t
         x = v isa AbstractVector ? get(v, k, nothing) : v
         _is_unlimited_entry(field, x) ? nothing : x
     end
-    buses = get(net, "bus", Dict())
-    phases_of(bus, nt) = [string(t) for t in get(bus, "terminal_names", String[])
-                          if t != nt && !(t in earth)]
+    buses = get(_without_return_entries(net), "bus", Dict())
+    phases_of(bus, nt) = _bus_phase_terminals(roles, bus, nt)
     for (kmin, kmax, flavour) in (("v_min", "v_max", "v"), ("vpn_min", "vpn_max", "vpn"))
         for (bid, bus) in buses
             bus isa Dict || continue
@@ -1098,9 +1097,9 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
 
     buses   = get(net, "bus", Dict())
     bus_res = get(result, "bus", Dict())
-    # Per-phase arrays and phase pairs are indexed over the phase conductors:
-    # neither the neutral nor a declared protective earth (`_earth_labels`).
-    earth   = _earth_labels(net)
+    # Per-phase arrays and phase pairs are indexed over the phase conductors
+    # (`_bus_phase_terminals`).
+    roles   = _roles_or_none(net)
 
     source_buses = Set(get(vs, "bus", "") for (_, vs) in get(net, "voltage_source", Dict())
                        if vs isa Dict)
@@ -1119,7 +1118,7 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
     # The limits come from `_bus_voltage_limits`, the definition the operability
     # limit margins share. v reads the reported magnitude `vm`; vpn and vpp the
     # rectangular parts.
-    for e in _bus_voltage_limits(net, earth, grounded)
+    for e in _bus_voltage_limits(net, roles, grounded)
         if e.held
             fields = String[e.flavour * s for (s, x) in (("_min", e.lb), ("_max", e.ub)) if x !== nothing]
             isempty(fields) || inapplicable!(e.bus, (e.flavour == "vpp" ? "pair" : "terminal") => e.label,
@@ -1344,8 +1343,7 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
         t_res = get(bus_res, bid, nothing)
         t_res isa Dict || continue
         nt = _neutral_terminal(bus)
-        term_names = Vector{String}(get(bus, "terminal_names", String[]))
-        phase_ts_ordered = [t for t in term_names if t != nt && !(t in earth)]
+        phase_ts_ordered = _bus_phase_terminals(roles, bus, nt)
         length(phase_ts_ordered) < 2 && continue
         va_nom = get(bus, "va_nom", nothing)
         nom(idx) = (va_nom isa AbstractVector && idx <= length(va_nom)) ?
@@ -2853,7 +2851,7 @@ function voltage_zone_summary(net::Dict{String,Any}, result::Dict{String,Any};
     end
 
     roles = _index_roles(net)
-    earth = _earth_labels(net)
+    phase_roles = _roles_or_none(net)
     function return_only_bus(b)
         names = get(get(buses, b, Dict()), "terminal_names", nothing)
         names isa AbstractVector && !isempty(names) &&
@@ -2929,7 +2927,7 @@ function voltage_zone_summary(net::Dict{String,Any}, result::Dict{String,Any};
             # v_min/v_max are per-phase arrays; map each phase terminal to its
             # index so the bound for terminal t can be looked up.
             phase_ix = Dict{String,Int}()
-            for (k, t) in enumerate(t for t in Vector{String}(get(bus, "terminal_names", String[])) if t != nt && !(t in earth))
+            for (k, t) in enumerate(_bus_phase_terminals(phase_roles, bus, nt))
                 phase_ix[t] = k
             end
             _vb(v, t) = v === nothing ? nothing :

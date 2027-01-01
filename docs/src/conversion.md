@@ -643,6 +643,26 @@ perfectly grounded `n_ref` retains `n` as its conductor-neutral metadata. The
 case-wide role declaration and source mapping survive `write_bmopf`/`parse_bmopf`.
 Other multiple-neutral declarations remain subject to the existing diagnostics.
 
+#### [Limits on a bus with `n` and `n_ref`](@id grounded-return-limits)
+
+A bus with the terminals `a`, `b`, `c`, `n` and a perfectly grounded `n_ref` has three
+phases. Its `v_min`, `v_max`, `vpn_min`, `vpn_max` and `va_nom` take three entries, and its
+`vpp_min` and `vpp_max` take the three pairs of `a`, `b` and `c`. The sequence and
+unbalance limits apply to `a`, `b` and `c`. The position of `n_ref` in `terminal_names`
+does not matter.
+
+Earlier versions counted `n_ref` as a fourth phase, so older files can hold four entries,
+or six pairs. Such an array is still read, provided that every entry which involves the
+extra terminal sets no limit: `null`, `-Inf` or 0 for a lower limit, and `null` or `Inf`
+for an upper limit. [`augment_case`](@ref) wrote it so. The extra terminal is the one that
+earlier versions counted: of `n` and `n_ref`, the one listed second. An extra entry that
+does set a limit is an error in the solves, and [`analyze`](@ref) reports it as
+`W.INT.DIM_MISMATCH` with `detail["reason"] == "limit_on_grounded_return"`. To limit the
+voltage of `n`, use `vn_max`.
+
+An `n_ref` that is not perfectly grounded is not a return, and is counted as a phase as
+before. If the bus has no other neutral, `n_ref` is its neutral.
+
 Older imports that merged the two terminals cannot be repaired from the saved
 target alone. Re-import the original DSS input; historical
 `_meta.earth_terminal_routing` records describe the old lossy behavior.
