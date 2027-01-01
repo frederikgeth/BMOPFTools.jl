@@ -85,7 +85,8 @@ function _margin_monitors(eq::FrozenDispatchEquilibrium, net::Dict{String,Any};
     row(bus, t) = get(eq.index, (bus, t), nothing)
     # The profiler's own reading of the bus voltage limits (`_bus_voltage_limits`).
     for e in _bus_voltage_limits(net)
-        (e.lb === nothing && e.ub === nothing) && continue
+        # A voltage held at 0 V by the grounding has no margin to lose.
+        (e.held || e.lb === nothing && e.ub === nothing) && continue
         ra = row(e.bus, e.a); ra === nothing && continue
         rb = e.b === nothing ? 0 : row(e.bus, e.b); rb === nothing && continue
         rec = Dict{String,Any}("bus" => e.bus)

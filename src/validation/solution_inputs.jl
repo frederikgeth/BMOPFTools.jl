@@ -194,7 +194,7 @@ function _records_not_in_case(net, result, xfmr_units)
     labels = _neutral_labels(net); roles = _terminal_roles(net)
     names(x, key) = Set{String}(string(t) for t in _case_list(x, key))
     declared(bus) = names(_record(_record(net, "bus"), bus), "terminal_names")
-    earthed = Set{_Node}(_resid_earthed_terminals(net, roles))
+    earthed = _grounded_terminals(net, roles)
     # `keys_of(id, element)` gives the keys the record may have, or `nothing`
     # where the case does not say (another check reports that element).
     function compare(block, elements, keys_of)

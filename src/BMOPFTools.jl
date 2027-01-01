@@ -927,6 +927,64 @@ _transformer_solid_neutral_terminals(net) =
     Set{Tuple{String,String}}(k for (k, z) in _transformer_neutral_earthing(net) if z == 0.0)
 
 """
+    _grounded_terminal_reasons(net[, roles]) -> Dict{Tuple{String,String},String}
+
+The `(bus, terminal)` pairs held at 0 V by a connection to earth, each with what
+holds it:
+
+- `"perfectly_grounded_terminals"`: the bus lists the terminal there;
+- `"source_bus_neutral"`: the declared neutral of a voltage-source bus, which the
+  source pins to 0 V as the system reference;
+- `"transformer_solid_neutral"`: a transformer neutral with an explicit zero
+  grounding impedance ([`_transformer_solid_neutral_terminals`](@ref)).
+
+This is the one definition of "grounded" for the OPF build, the validation and the
+solution check. Without usable `roles` the source-bus neutrals are left out.
+"""
+function _grounded_terminal_reasons(net, roles=_terminal_roles_or_nothing(net))
+    reasons = Dict{Tuple{String,String},String}()
+    buses = get(net, "bus", Dict())
+    for (bid, bus) in buses
+        bus isa AbstractDict || continue
+        listed = get(bus, "perfectly_grounded_terminals", nothing)
+        listed isa AbstractVector || continue
+        for t in listed
+            reasons[(string(bid), string(t))] = "perfectly_grounded_terminals"
+        end
+    end
+    if roles !== nothing
+        for (_, vs) in get(net, "voltage_source", Dict())
+            vs isa AbstractDict || continue
+            bus = string(get(vs, "bus", ""))
+            # A conductor that `terminal_conventions` declares a phase is never
+            # grounded here because of its name.
+            nt = _declared_bus_neutral(roles, get(buses, bus, nothing))
+            nt === nothing || get!(reasons, (bus, string(nt)), "source_bus_neutral")
+        end
+    end
+    for key in _transformer_solid_neutral_terminals(net)
+        get!(reasons, key, "transformer_solid_neutral")
+    end
+    return reasons
+end
+
+"""The `(bus, terminal)` pairs held at 0 V; see [`_grounded_terminal_reasons`](@ref)."""
+_grounded_terminals(net, roles...) =
+    Set{Tuple{String,String}}(keys(_grounded_terminal_reasons(net, roles...)))
+
+"""
+    _held_by_grounding(grounded, bus, a[, b]) -> Bool
+
+Whether the grounding alone holds at 0 V the voltage that a limit applies to: that
+of terminal `a` to earth or, with `b`, the one between `a` and `b`. A magnitude
+limit on such a voltage cannot influence a solution, so the OPF build adds no row
+for it and the solution check does not judge it. With one grounded end the voltage
+between `a` and `b` is that of the other end, and its limit applies.
+"""
+_held_by_grounding(grounded, bus, a, b=nothing) =
+    (bus, a) in grounded && (b === nothing || (bus, b) in grounded)
+
+"""
     _check_regulator_coil_orientation(tid, terminal_map[, neutral_labels])
 
 Throw an `ArgumentError` when a `single_phase_autotransformer` side has a

@@ -73,8 +73,9 @@ quantity that does not apply to the row, are `missing`. Bounds are matched to
 terminals as the OPF matches them: the per-phase arrays are indexed over the
 bus's terminals other than its neutral and the earth labels, in declaration
 order. A terminal that a voltage source drives, or that is perfectly grounded,
-keeps its declared bounds in the table but has `margin = missing`, because the
-OPF fixes its voltage and applies no bound to it. Phase-to-phase, sequence and unbalance bounds are not
+keeps its declared bounds in the table, but they do not enter `margin`, because the
+OPF applies no bound to a voltage that is fixed. The phase-to-neutral bounds of a
+grounded phase do enter it when the neutral is not grounded. Phase-to-phase, sequence and unbalance bounds are not
 included; [`profile_solution`](@ref) checks all of them.
 
 Rows are ordered by bus identifier and then by the bus's `terminal_names`.
@@ -84,6 +85,7 @@ function bus_voltage_table(net::Dict{String,Any}, result::AbstractDict)
     _reject_null_limit_arrays(net)
     roles = _terminal_roles(net)
     fixed = _table_source_fixed(net)
+    grounded = _grounded_terminals(net, roles)
     res_bus = _table_result_section(result, "bus"; required=true)
     cols = (bus=String[], terminal=String[], role=String[], vm=_TableFloat[],
             va=_TableFloat[], v_min=_TableFloat[], v_max=_TableFloat[],
@@ -101,7 +103,6 @@ function bus_voltage_table(net::Dict{String,Any}, result::AbstractDict)
         # The OPF's per-phase index: every terminal but the neutral and the
         # earth labels (ext/BMOPFOpfExt/bus.jl), whatever its role.
         phases = [t for t in names if t != neutral && !(t in roles.earth)]
-        grounded = Set(string.(get(bus, "perfectly_grounded_terminals", String[])))
         vn = neutral !== nothing && haskey(rb, neutral) ?
              complex(rb[neutral]["vr"], rb[neutral]["vi"]) : nothing
         for t in names
@@ -121,9 +122,9 @@ function bus_voltage_table(net::Dict{String,Any}, result::AbstractDict)
                 vpn_max = vpn === missing ? missing : _table_limit_at(get(bus, "vpn_max", nothing), k)
             end
             margin = missing
-            enforced = !((bid, t) in fixed) && !(t in grounded)
-            enforced && for (x, lo, hi) in ((vm, v_min, v_max), (vpn, vpn_min, vpn_max))
-                x === missing && continue
+            source_set = (bid, t) in fixed && !((bid, t) in grounded)
+            source_set || for (x, ref, lo, hi) in ((vm, nothing, v_min, v_max), (vpn, neutral, vpn_min, vpn_max))
+                (x === missing || _held_by_grounding(grounded, bid, t, ref)) && continue
                 lo === missing || (margin = margin === missing ? x - lo : min(margin, x - lo))
                 hi === missing || (margin = margin === missing ? hi - x : min(margin, hi - x))
             end

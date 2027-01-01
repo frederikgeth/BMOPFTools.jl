@@ -88,7 +88,8 @@ window adds the half-plane guard $c\ge 0$ to exclude the antipodal solution.
 | Entry of `v_min`, `v_max`, `vpn_min`, `vpn_max`, `vpp_min` or `vpp_max` that is `null` in a file (`-Inf` in a minimum, `Inf` in a maximum in memory) | No limit on that conductor or pair: no row in the OPF, and nothing to compare in the solution check | – | `voltage_bound_feasibility_tests.jl`, `voltage_bound_nominals_tests.jl` |
 | `v_min` above `v_max` | Both rows are stamped, so the OPF is infeasible | `E.PRE.VBOUND_CONFLICT` | `runtests.jl` |
 | `v_min`/`v_max` of the wrong length, or a scalar | The OPF build refuses the bus | `W.INT.DIM_MISMATCH` | `device_indexing_tests.jl` |
-| Bound on a perfectly grounded phase | That entry is skipped; the other entries keep their positions | – | `opf_tests.jl` |
+| Magnitude limit on a voltage that the grounding holds at 0 V | No row; the other entries keep their positions, and the solution check lists the limit as not applicable | `W.DOM.BUS_LIMIT_NOT_APPLICABLE` for a lower limit above zero | `opf_tests.jl`, `grounded_limit_tests.jl` |
+| `vpn_*` or `vpp_*` entry with one grounded terminal | Enforced; the limited voltage is that of the other terminal | – | `grounded_limit_tests.jl` |
 | `perfectly_grounded_terminals` lists a terminal not in `terminal_names` | Refused by validation | `E.INT.UNKNOWN_TERMINAL` | `terminal_usage_tests.jl` |
 | Terminal that nothing connects to | Still has voltage variables; its KCL row is empty. Its limits are enforced like any other, and any voltage within them is a solution | `W.INT.UNUSED_BUS_TERMINAL` | `runtests.jl`, `voltage_bound_feasibility_tests.jl` |
 | Sequence or `vuf_max` limit on a bus without three phases | Not stamped | `W.DOM.BUS_LIMIT_NOT_APPLICABLE` | `opf_review_regression_tests.jl` |
@@ -165,9 +166,8 @@ on one component:
 | `vneg_max`, `vzero_max` | scalar | caps on $\lvert\textcolor{blue}{U^{2}_i}\rvert$ and $\lvert\textcolor{blue}{U^{0}_i}\rvert$ |
 | `vuf_max` | scalar, dimensionless | the [voltage unbalance factor](#Voltage-unbalance-factor) row |
 
-Arrays are indexed by the bus's full phase list in `terminal_names` order. A
-grounded or source-fixed phase is skipped without shifting the index of the
-entries after it, and `v_min`/`v_max` are not applied to a neutral: the
+Arrays are indexed by the bus's full phase list in `terminal_names` order. An
+entry without a row does not shift the index of the entries after it, and `v_min`/`v_max` are not applied to a neutral: the
 neutral voltage is set by KCL unless `vn_max` caps it.
 
 The sequence voltages are $\textcolor{brown}{\mathbf{F}}$ applied to the
@@ -185,15 +185,43 @@ itself and needs no voltage base.
 
     - `vpn_min`/`vpn_max` need a neutral terminal on the bus. Without one they
       are skipped; use `v_min`/`v_max` there.
-    - `vn_max` is skipped when the neutral is perfectly grounded (it is zero).
+    - A magnitude limit on a voltage that the grounding holds at 0 V is
+      skipped; see [Limits at a grounded terminal](@ref bus-grounded-limits).
     - Sequence and unbalance limits (`vpos_*`, `vneg_max`, `vzero_max`,
       `vuf_max`) need exactly three phase terminals. On a single- or
       two-phase bus they are skipped.
 
-    Validation reports the first and third cases as
-    `W.DOM.BUS_LIMIT_NOT_APPLICABLE` when the case's terminal roles can be
+    Validation reports the first and third cases, and a lower limit above zero
+    in the second, as `W.DOM.BUS_LIMIT_NOT_APPLICABLE` when the case's terminal roles can be
     resolved. Run the [validation](../validation.md) pass before a study that
     relies on a limit.
+
+#### [Limits at a grounded terminal](@id bus-grounded-limits)
+
+A terminal is grounded, held at 0 V, when it is listed in
+`perfectly_grounded_terminals`, when it is the neutral of a voltage-source bus,
+or when it is a transformer neutral with an explicit zero grounding impedance.
+The OPF, the feasibility OPF, the validation and `profile_solution` use this one
+definition. A limit is skipped only when the grounding alone fixes the limited
+quantity:
+
+| Limit | Skipped when | Otherwise |
+|---|---|---|
+| `v_min`, `v_max` | the phase terminal is grounded | enforced |
+| `vn_max` | the neutral is grounded | enforced |
+| `vpn_min`, `vpn_max` | the phase and the neutral are both grounded | enforced, also with one of them grounded |
+| `vpp_min`, `vpp_max` | both phases are grounded | enforced, also with one of them grounded |
+| `va_diff_min`, `va_diff_max` | either phase is grounded: a zero voltage has no angle | enforced |
+| `vpos_*`, `vneg_max`, `vzero_max`, `vuf_max`, `lvur_max`, `pvur_max` | never | enforced; they depend on all three phases |
+
+The table does not cover source-fixed terminals. The OPF build also leaves out the
+`v_*`, `vpn_*`, `vpp_*` and `va_diff_*` rows of a phase whose voltage a source sets,
+but `profile_solution` still compares those limits with the solution.
+
+`profile_solution` lists each skipped limit in
+[`inapplicable_limits`](../results.md#results-inapplicable-limits). It neither
+passes nor fails, and it does not change the verdict. An entry that means "no
+limit" is not listed.
 
 ### Source map
 
