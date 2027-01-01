@@ -1650,6 +1650,16 @@
       "knowledge_ids": []
     },
     {
+      "code": "E.PROV.DSS_ELEMENT_DROPPED",
+      "severity": "ERROR",
+      "namespace": "PROV",
+      "catalogue_section": "PROV",
+      "section_title": "provenance & conventions",
+      "meaning": "The OpenDSS deck has one or more elements that `from_dss` could not import, such as a series capacitor, an `Isource` or a transformer without a BMOPF subtype. The network is a different circuit from the deck, and its results do not describe the deck. `detail[\"dropped\"]` gives the class, name, buses and reason of each. Replace the element in the deck with one the import reads, or add it to the network. Wires, meters, controls and disabled elements are not counted. See [Elements that are not imported](@ref dropped-elements).",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
       "code": "W.PROV.DSS_DISABLED_EXCLUDED",
       "severity": "WARNING",
       "namespace": "PROV",

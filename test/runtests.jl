@@ -3748,11 +3748,12 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         @test mapping["by_field"]["kv"]["target"] == "load.v_nom"
         @test mapping["by_field"]["kv"]["transform"] == "kV_to_volts"
         @test mapping["by_field"]["phases"]["target"] == "load.terminal_map/configuration"
-        unclassified_fields = ["basemva", "dss_flattened_properties", "dss_source_length",
+        bookkeeping_fields = ["basemva", "dss_flattened_properties", "dss_source_length",
             "dss_source_units", "dss_switch", "nominal_phase_kv"]
-        @test mapping["unmapped_fields"] == unclassified_fields
-        @test mapping["blocking_unmapped_fields"] == unclassified_fields
-        @test all(mapping["by_field"][f]["physical_readiness_blocking"] for f in unclassified_fields)
+        @test mapping["unmapped_fields"] == bookkeeping_fields
+        @test mapping["blocking_unmapped_fields"] == String[]
+        @test mapping["blocking_dropped_elements"] == String[]
+        @test all(mapping["by_field"][f]["impact"] == "representational" for f in bookkeeping_fields)
         semantics = net["_meta"]["powerio_source_semantics"]
         @test length(semantics["load_voltage_thresholds"]) == 3
         for threshold in semantics["load_voltage_thresholds"]
@@ -4010,6 +4011,7 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
     include("powerio_regression_tests.jl")
     include("open_delta_load_tests.jl")
     include("dss_line_ratings_tests.jl")
+    include("dss_import_gate_tests.jl")
     include("opendss_semantics_tests.jl")
     include("transformer_neutral_grounding_tests.jl")
     include("transformer_interoperability_tests.jl")
@@ -4435,6 +4437,7 @@ include("service_area_tests.jl")
             include("dss_load_models_opendss_tests.jl")
             include("open_delta_load_opendss_tests.jl")
             include("dss_line_ratings_opendss_tests.jl")
+            include("dss_import_gate_opendss_tests.jl")
             include("grounding_edit_opendss_tests.jl")
             include("source_impedance_edit_opendss_tests.jl")
             include("upstream_supply_edit_opendss_tests.jl")

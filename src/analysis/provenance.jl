@@ -116,6 +116,7 @@ function _report_powerio_conversion(net::Dict{String,Any},
     fs = powerio_findings(net)
     append!(findings, fs)
     append!(findings, _dss_equipment_state_findings(net))
+    append!(findings, _dss_dropped_element_findings(net))
     append!(findings, _dss_open_delta_findings(net))
     append!(findings, _dss_line_rating_findings(net))
     # Count source diagnostics once even when an aggregate spans component classes.

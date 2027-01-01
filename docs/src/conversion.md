@@ -412,6 +412,42 @@ class in the first row of the first table, disabled by property and by command:
 the network equals that of the deck without the element, its buses are those of
 OpenDSS, and with all of them disabled at once the voltages agree within 0.01 V.
 
+### [Elements that are not imported](@id dropped-elements)
+
+An element of the deck that BMOPF has no record for is missing from the network,
+and so is any bus that only it reached. The network is then a different circuit
+from the deck. `from_dss` raises `E.PROV.DSS_ELEMENT_DROPPED`, which names the
+elements, and lists them with their class, name, buses and reason in
+`net["_meta"]["opendss_dropped_elements"]`. [`analyze`](@ref) reports the same
+Finding, also on a case you saved and read again.
+
+| OpenDSS element | Result |
+|---|---|
+| Series `Capacitor`, one-phase delta `Capacitor` on one node | dropped |
+| Series `Reactor` given by `kvar` and `kv` | dropped |
+| `Isource`, `Fault`, `VCCS`, `AutoTrans`, and any other class without a BMOPF record | dropped |
+| `Transformer` whose windings fit no BMOPF subtype | dropped |
+| `Reactor` given by `R` and `X` without `bus2` | a [shunt](spec/shunt.md) to earth |
+| `Storage` | a load with the power it has in the snapshot; its dispatch and energy limits are lost, so `dss_original_element` blocks in the [ledger](@ref source-field-ledger) |
+
+OpenDSS connects the second end of a reactor without `bus2` to node 0 of its bus,
+so each phase is the impedance ``R + jX``, in ohm, from its node to earth. The
+import reads `bus1`, `phases`, `conn=wye`, `R`, `X` and `enabled`. A reactor with
+any other property is dropped, and so is one without `X`: OpenDSS would derive `X`
+from its default `kvar`, which gives 1555 Ω on one phase. The reactor is also
+dropped if no other imported element reaches its node.
+`test/dss_import_gate_opendss_tests.jl` compares the admittance of ten such
+reactors with the one OpenDSS builds, and the node voltages of the imported
+feeder with those of OpenDSS.
+
+Data objects (line codes, wire data, load shapes), meters, controls and protection
+devices carry no current and are not counted. A control can still change the
+circuit that OpenDSS solves, for example the tap of a regulated transformer; see
+the limitations at the end of this page. Disabled elements are not counted either,
+because OpenDSS solves without them. PowerIO does not read the state of a class it
+has no model for, so an `Isource` whose `enabled` property and `Disable` command
+disagree is reported as dropped.
+
 ### [Ingest warnings: the full report](@id ingest-warnings)
 
 `from_dss` is loud about fidelity loss: every piece of OpenDSS information
@@ -477,6 +513,7 @@ mapping = net["_meta"]["powerio_source_mapping"]
 mapping["fields"]                     # source fields demonstrably represented in BMOPF
 mapping["unmapped_fields"]            # source fields with no BMOPF representation
 mapping["blocking_unmapped_fields"]   # …of those, the ones that move the physics
+mapping["blocking_dropped_elements"]  # elements of the deck that are not in the network
 mapping["by_field"]["kv"]             # per-field record (see below)
 ```
 
@@ -491,6 +528,37 @@ Classification is per `(element kind, field)` where the kind matters: dropping
 a `length` from a **switch** is benign, because BMOPF models a switch as an
 ideal closure with no series impedance, whereas dropping the same field from a
 **line** would change its impedance. An unrecognized field stays blocking.
+
+A field is non-blocking only if the converted record holds its effect, or if a
+snapshot power flow in OpenDSS does not depend on it:
+
+| Field | Of | Why it does not block |
+|---|---|---|
+| `dss_source_length`, `dss_source_units` | line | the length as written; the line holds the resulting series impedance |
+| `dss_switch` | line | the line holds the impedance that the `switch` flag gives it |
+| `dss_flattened_properties` | line | PowerIO's copy of the source text |
+| `dss_original_element` | line | names the series reactor that the line replaces |
+| `basemva` | source | base of a per-unit impedance, which is written in ohm |
+| `nominal_phase_kv` | source | derived from `basekv` |
+| `ppm_antifloat` | transformer | a numerical regularization, 1 ppm of the rating by default ([specification](spec/transformer-admittance.md)) |
+| `spectrum`; `%seriesrl`, `puxharm`, `xrharm` | any; load | read in harmonic studies only |
+| `faultrate`, `pctperm`, `repair`; `numcust`, `relweight` | any; load | read in reliability studies only |
+| `class`; `sub`, `subname`, `bank` | load; transformer | labels in reports |
+| `emergamps` | line | recorded under [Line ratings](@ref dss-line-ratings) |
+
+`kv`, `kvar` and `phases` of a capacitor or shunt reactor are mapped if they give
+the susceptances of the shunt. Losses that change the circuit block, each with its
+own `reason`: among them a capacitor's `cuf`, `numsteps` and `states`, and a load's
+`xfkva` and `allocationfactor`, where the import uses a default instead.
+`test/dss_import_gate_opendss_tests.jl` checks these classes against OpenDSS,
+except `ppm_antifloat`, `emergamps` and the switch rule above.
+
+Gate on both lists:
+
+```julia
+ready = isempty(mapping["blocking_unmapped_fields"]) &&
+        isempty(mapping["blocking_dropped_elements"])
+```
 
 `blocking_unmapped_fields` is only as complete as the warning list it was built
 from, so read it together with the status keys:
@@ -1301,6 +1369,8 @@ Other known limitations of the OpenDSS round trip:
 - **Grounding reactors.** A neutral-grounding reactor such as
   `New Reactor.grnd bus1=X.4 bus2=X.0` imports as a `shunt` on the bus neutral,
   with or without an explicit `phases=1`, on the supported PowerIO versions.
+  Without `bus2` it imports as the same shunt if it is given by `R` and `X`; see
+  [Elements that are not imported](@ref dropped-elements).
 - **Ground references remain distinct from neutral conductors.** `from_dss`
   maps a materialized OpenDSS node-0 reference to `n_ref` using its grounded
   declaration. It does not merge that reference with conductor neutral `n`.

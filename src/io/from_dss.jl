@@ -193,14 +193,74 @@ end
 # switch-as-line have nothing left to represent, while the same fields dropped
 # from a *line* would change the series impedance. Keep those keyed by
 # (kind, field) so the field name alone never decides.
+#
+# A field is non-blocking only if a snapshot power flow in OpenDSS does not
+# depend on it, or if the converted record holds its effect.
+# test/dss_import_gate_opendss_tests.jl checks both against OpenDSS.
+const _POWERIO_LABEL_POLICY = (impact = "representational", blocking = false,
+    reason = "label_that_OpenDSS_uses_in_reports_only")
+const _POWERIO_HARMONICS_POLICY = (impact = "representational", blocking = false,
+    reason = "read_by_OpenDSS_in_harmonic_studies_only")
+const _POWERIO_RELIABILITY_POLICY = (impact = "representational", blocking = false,
+    reason = "read_by_OpenDSS_in_reliability_studies_only")
+
 const _POWERIO_KIND_FIELD_POLICY = Dict(
     ("switch", "length") => (impact = "representational", blocking = false,
         reason = "switch_is_an_ideal_closure_with_no_series_impedance"),
     ("switch", "linecode") => (impact = "representational", blocking = false,
         reason = "switch_is_an_ideal_closure_with_no_series_impedance"),
+    ("line", "dss_original_element") => (impact = "representational", blocking = false,
+        reason = "series_reactor_is_written_as_a_line_with_its_impedance"),
+    ("load", "dss_original_element") => (impact = "device_semantics", blocking = true,
+        reason = "storage_is_written_as_a_fixed_load_without_its_dispatch_and_energy_limits"),
+    ("source", "basemva") => (impact = "representational", blocking = false,
+        reason = "per_unit_base_of_the_source_impedance_which_is_written_in_ohm"),
+    ("transformer", "ppm_antifloat") => (impact = "representational", blocking = false,
+        reason = "numerical_regularization_of_the_OpenDSS_admittance_matrix"),
+    ("transformer", "sub") => _POWERIO_LABEL_POLICY,
+    ("transformer", "subname") => _POWERIO_LABEL_POLICY,
+    ("transformer", "bank") => _POWERIO_LABEL_POLICY,
+    ("load", "class") => _POWERIO_LABEL_POLICY,
+    ("load", "numcust") => _POWERIO_RELIABILITY_POLICY,
+    ("load", "relweight") => _POWERIO_RELIABILITY_POLICY,
+    ("load", "%seriesrl") => _POWERIO_HARMONICS_POLICY,
+    ("load", "puxharm") => _POWERIO_HARMONICS_POLICY,
+    ("load", "xrharm") => _POWERIO_HARMONICS_POLICY,
 )
 
+# Fields that mean the same on every element kind. PowerIO names at most 100
+# elements per field; the rest have no known kind, so only an entry here can
+# classify them.
 const _POWERIO_FIELD_POLICY = Dict(
+    # Made up by PowerIO: what the deck wrote, next to the converted value.
+    "dss_flattened_properties" => (impact = "representational", blocking = false,
+        reason = "copy_of_the_source_text_of_a_converted_element"),
+    "dss_source_length" => (impact = "representational", blocking = false,
+        reason = "length_as_written_which_is_converted_with_the_series_impedance"),
+    "dss_source_units" => (impact = "representational", blocking = false,
+        reason = "unit_as_written_which_is_converted_with_the_series_impedance"),
+    "dss_switch" => (impact = "representational", blocking = false,
+        reason = "switch_flag_of_a_line_whose_resulting_impedance_is_converted"),
+    "nominal_phase_kv" => (impact = "representational", blocking = false,
+        reason = "derived_from_basekv_and_written_as_the_source_voltage"),
+    # Read by OpenDSS only in harmonic or reliability studies.
+    "spectrum" => _POWERIO_HARMONICS_POLICY,
+    "faultrate" => _POWERIO_RELIABILITY_POLICY,
+    "pctperm" => _POWERIO_RELIABILITY_POLICY,
+    "repair" => _POWERIO_RELIABILITY_POLICY,
+    # Losses that change the circuit.
+    "enabled" => (impact = "physical_or_operating_point", blocking = true,
+        reason = "the_state_of_the_element_was_not_read"),
+    "cuf" => (impact = "physical_or_operating_point", blocking = true,
+        reason = "capacitance_is_not_read_and_the_default_kvar_is_used"),
+    "numsteps" => (impact = "physical_or_operating_point", blocking = true,
+        reason = "capacitor_steps_are_not_read_and_every_step_is_on"),
+    "states" => (impact = "physical_or_operating_point", blocking = true,
+        reason = "capacitor_steps_are_not_read_and_every_step_is_on"),
+    "xfkva" => (impact = "physical_or_operating_point", blocking = true,
+        reason = "load_allocation_is_not_read_and_the_default_kw_is_used"),
+    "allocationfactor" => (impact = "physical_or_operating_point", blocking = true,
+        reason = "load_allocation_is_not_read_and_the_default_kw_is_used"),
     "emergamps" => (impact = "operating_limit", blocking = false,
         reason = "emergency_rating_has_no_BMOPF_field_and_is_recorded_in_opendss_line_ratings"),
     "leadlag" => (impact = "physical_or_operating_point", blocking = true,
@@ -241,6 +301,52 @@ function _powerio_mapping_policy(field::AbstractString,
     haskey(_POWERIO_FIELD_POLICY, field) && return _POWERIO_FIELD_POLICY[field]
     return (impact = "unknown", blocking = true,
         reason = "source_field_has_no_classified_BMOPF_mapping")
+end
+
+# An absent entry is NaN, which equals no rating.
+function _shunt_susceptance(record, i, j)
+    value = get(record, "B_$(i)_$j", nothing)
+    return value === nothing ? NaN : Float64(value)
+end
+
+# Relative rounding error of a susceptance computed twice from one rating.
+const _DSS_RATED_SHUNT_RTOL = 1e-9
+
+"""
+    _dss_shunt_has_rated_admittance(item, record) -> Bool
+
+Whether the susceptances of a shunt `record` are those of the OpenDSS capacitor
+or shunt reactor `item`, from its `kv`, `kvar`, `phases` and `conn`. OpenDSS
+gives a wye coil of a two- or three-phase bank `kv/√3`, and any other coil `kv`.
+For an ungrounded star PowerIO keeps no `kvar`; the record then has to equal the
+admittance PowerIO computed. A bank with several steps, one given by `cuf`, and
+a delta bank of two phases are not judged.
+"""
+function _dss_shunt_has_rated_admittance(item, record)
+    record isa AbstractDict || return false
+    stated(field) = _powerio_extra(item, field)
+    any(field -> stated(field) !== nothing, ("cuf", "numsteps", "states")) && return false
+    n = length(get(record, "terminal_map", []))
+    B(i, j) = _shunt_susceptance(record, i, j)
+    close(a, b) = isapprox(a, b; rtol=_DSS_RATED_SHUNT_RTOL)
+    if stated("kvar") === nothing
+        return stated("kv") !== nothing && length(item.b) == n &&
+            all(close(B(i, j), Float64(item.b[i][j])) for i in 1:n, j in 1:n)
+    end
+    kv = _powerio_float(something(stated("kv"), 12.47))
+    kvar = _powerio_float(stated("kvar"))
+    phases = _powerio_float(something(stated("phases"), 3))
+    (kv === nothing || kvar === nothing || phases === nothing) && return false
+    kv > 0 && phases >= 1 && isinteger(phases) || return false
+    delta = startswith(lowercase(string(something(stated("conn"), "wye"))), r"d|ll")
+    delta && phases == 2 && return false
+    coil = (!delta && phases in (2, 3) ? kv / sqrt(3) : kv) * 1e3
+    # A capacitor and a reactor differ in the sign of the susceptance only.
+    b = copysign(abs(kvar) * 1e3 / phases / coil^2, B(1, 1))
+    # Each terminal of a three-phase delta bank has two coils.
+    diagonal = delta && phases == 3 ? 2b : b
+    n >= phases && all(i -> close(B(i, i), diagonal), 1:Int(phases)) || return false
+    return !(delta && phases == 3) || all(close(B(i, j), -b) for i in 1:3, j in 1:3 if i != j)
 end
 
 function _powerio_warning_scope(message)
@@ -846,7 +952,8 @@ function _restore_dss_intake_fidelity!(net, dn, second_coils=Dict{String,String}
             end
         end
     end
-    isempty(repairs) || (get!(net, "_meta", Dict{String,Any}())["powerio_intake_repairs"] = repairs)
+    isempty(repairs) || append!(get!(get!(net, "_meta", Dict{String,Any}()),
+        "powerio_intake_repairs", Dict{String,Any}[]), repairs)
     net
 end
 
@@ -973,6 +1080,20 @@ function _powerio_bmopf_field_mapping(dn, net; diagnostics=nothing,
             "transform" => transform,
             "mapped_scopes" => sort!(unique(scopes)),
         ))
+    end
+    shunt_net = Dict(lowercase(id) => record for (id, record) in get(net, "shunt", Dict{String,Any}()))
+    rated_shunts = [item for item in dn.data.shunts
+                    if _dss_shunt_has_rated_admittance(item, get(shunt_net, lowercase(string(item.name)), nothing))]
+    for field in ("kv", "kvar", "phases")
+        scopes = String[_powerio_scope("shunt", item.name) for item in rated_shunts
+                        if _powerio_extra(item, field) !== nothing]
+        isempty(scopes) && continue
+        entry = get!(by_field, field, Dict{String,Any}("status" => "mapped",
+            "target" => "", "transform" => "", "mapped_scopes" => String[]))
+        join_text(old, new) = isempty(old) ? new : "$old;$new"
+        entry["target"] = join_text(entry["target"], "shunt.B_i_j")
+        entry["transform"] = join_text(entry["transform"], "rated_reactive_power_and_voltage_to_susceptance")
+        entry["mapped_scopes"] = sort!(unique(vcat(entry["mapped_scopes"], scopes)))
     end
     source_net = get(net, "voltage_source", Dict{String,Any}())
     source_net isa AbstractDict || (source_net = Dict{String,Any}())
@@ -1174,6 +1295,8 @@ function _powerio_bmopf_field_mapping(dn, net; diagnostics=nothing,
         "fields" => mapped_fields,
         "unmapped_fields" => unmapped_fields,
         "blocking_unmapped_fields" => blocking_unmapped_fields,
+        # Whole elements the deck has and the network lacks (`class.name`).
+        "blocking_dropped_elements" => _dss_dropped_names(net),
         # A caller gating on `blocking_unmapped_fields` must read these too:
         # they say whether the field ledger saw the whole warning list.
         "warning_status" => warning_status,
@@ -1249,6 +1372,13 @@ and not enforced. A line that states only `emergamps` raises
 `W.PROV.DSS_EMERGENCY_RATING_ONLY`. A conductor whose wire has no rating gets
 one from another conductor and raises `W.PROV.DSS_CONDUCTOR_RATING_ASSUMED`.
 
+# Elements that are not imported
+An element of the deck that BMOPF has no record for, such as a series capacitor or
+an `Isource`, is missing from the network and raises `E.PROV.DSS_ELEMENT_DROPPED`.
+`_meta["opendss_dropped_elements"]` lists these elements. A reactor given by `R`
+and `X` without `bus2` is an impedance to earth and imports as a shunt. See
+[Elements that are not imported](@ref dropped-elements).
+
 # Disabled equipment
 An element the deck disables is left out, as OpenDSS leaves it out of its
 solution. The import warns, records the elements in
@@ -1322,6 +1452,7 @@ function from_dss(path::AbstractString;
     enabled_scopes = _dss_enabled_scopes(dn)
     # From here on `dn` holds the enabled elements only.
     dn = _exclude_disabled_dss_equipment!(raw, dn)
+    _import_dss_untyped_elements!(raw, dn, diagnostics)
     # After the exclusion: a disabled load need not be a valid open delta, and
     # does not take the name of a second coil.
     second_coils = _with_dss_conversion_evidence(
@@ -1382,11 +1513,13 @@ function from_dss(path::AbstractString;
     findings === nothing || append!(findings, powerio_findings(net))
     state_findings = _dss_equipment_state_findings(net)
     findings === nothing || append!(findings, state_findings)
+    dropped_findings = _dss_dropped_element_findings(net)
+    findings === nothing || append!(findings, dropped_findings)
     open_delta_findings = _dss_open_delta_findings(net)
     findings === nothing || append!(findings, open_delta_findings)
     line_rating_findings = _dss_line_rating_findings(net)
     findings === nothing || append!(findings, line_rating_findings)
-    for f in vcat(state_findings, open_delta_findings, line_rating_findings)
+    for f in vcat(state_findings, dropped_findings, open_delta_findings, line_rating_findings)
         f.severity == INFO || @warn "from_dss: $(f.code): $(f.message)"
     end
 
