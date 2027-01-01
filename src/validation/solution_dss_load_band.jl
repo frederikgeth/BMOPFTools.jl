@@ -38,7 +38,7 @@ function _check_dss_load_band!(findings::Vector{Finding}, net, bus_res)
         id = last(split(string(get(record, "scope", "")), ":"; limit=2))
         load = _record(_record(net, "load"), id)
         isempty(load) && continue
-        get(load, "model", "constant_power") == "constant_impedance" && continue
+        get(load, "model", nothing) == "constant_impedance" && continue
         coils = _resid_expected_coils(:load, load, _resid_coils(:load, load, net, labels, roles))
         coils === nothing && continue
         bus = string(get(load, "bus", "")); nominal = get(load, "v_nom", nothing)

@@ -2173,7 +2173,8 @@ function _restore_dss_two_winding_resistance!(net::Dict{String,Any}, dn)
         own_bases = sum(percent ./ ratings) / 100 * v^2
         old = Float64(get(x, "r_series_$wye", NaN))
         agrees(value) = isapprox(old, value; rtol=_CENTER_TAP_RECOVERY_RTOL)
-        iszero(get(x, "r_series_$delta", 0.0)) && (agrees(resistance) || agrees(own_bases)) ||
+        at_delta = get(x, "r_series_$delta", nothing)
+        (at_delta === nothing || iszero(at_delta)) && (agrees(resistance) || agrees(own_bases)) ||
             throw(ArgumentError("transformer $id: exported winding resistance $old is not the " *
                 "source-derived $resistance or $own_bases at the wye winding; the resistance " *
                 "recovery assumptions no longer hold"))
