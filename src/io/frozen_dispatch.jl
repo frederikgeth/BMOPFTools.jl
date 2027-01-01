@@ -222,7 +222,8 @@ coil's own voltage draws the law the OPF modeled, as `result` records it
 (`modeled_volt_var`), in place of its solved reactive power; a Volt-watt cap
 (`modeled_volt_watt`) replaces the solved active power where it binds alone,
 within `binding_rtol` of the larger of the cap and the setpoint. A cap that
-binds together with `p_max` or the rating is held. `provenance["droop_laws"]`
+binds together with `p_max` or the rating, or on a coil with a constant power
+factor, is held. `provenance["droop_laws"]`
 lists the laws closed (or `not_binding`), and
 `provenance["droop_laws_frozen"]` those held, with a reason; see
 [Droop laws](@ref operability-droop).
@@ -267,7 +268,9 @@ end
 #   volt_watt_at_kink       the cap binds together with p_max: P is the
 #                           minimum of the two, which has a kink there;
 #   rating_binding          the apparent-power rating binds as well, which
-#                           ties P to Q (reactive power priority).
+#                           ties P to Q (reactive power priority);
+#   power_factor_ties_q     the cap binds on a coil with a constant power
+#                           factor, whose Q would have to follow P(U).
 #
 # A Volt-watt cap that does not bind leaves P at its setpoint, which is the
 # law there: `not_binding`, listed with the closed laws as not changed.
@@ -339,7 +342,9 @@ function _fd_close_droop(eq::FrozenDispatchEquilibrium, net::Dict{String,Any},
                 else
                     pmax = _fd_coil_entry(inv, "p_max", idx)
                     smax = _fd_coil_entry(inv, "s_max", idx)
-                    if pmax !== nothing && pmax - P <= tol
+                    if laws.constant_pf !== nothing
+                        push!(frozen, entry(law_name, "power_factor_ties_q"))
+                    elseif pmax !== nothing && pmax - P <= tol
                         push!(frozen, entry(law_name, "volt_watt_at_kink"))
                     elseif smax !== nothing && smax - hypot(P, c.q_nominal) <= tol
                         push!(frozen, entry(law_name, "rating_binding"))

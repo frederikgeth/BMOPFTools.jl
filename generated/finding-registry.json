@@ -2662,7 +2662,17 @@
       "namespace": "INT",
       "catalogue_section": "INT",
       "section_title": "structural integrity",
-      "meaning": "A `control_profile` declares both `power_factor` and a Volt-var/Volt-watt droop. These are mutually exclusive reactive-control modes; only one may be active. The OPF and power flow refuse the case.",
+      "meaning": "A `control_profile` declares both `power_factor` and `volt_var`. Each fixes the reactive power, so only one can apply, and the OPF and power flow refuse the case. A `volt_watt` cap with either of them is not a conflict.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "E.INT.CONTROL_LAW_UNSUPPORTED",
+      "severity": "ERROR",
+      "namespace": "INT",
+      "catalogue_section": "INT",
+      "section_title": "structural integrity",
+      "meaning": "A `control_profile` declares a law that the data model reserves a name for and no solver models: `watt_var`, `watt_pf`, `power_sharing`, `sequence_current_limits`, `droop` or `gfm_voltage`. The OPF and the power flow refuse an IBR that uses the profile. Evidence lists the `laws`.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2732,7 +2742,7 @@
       "namespace": "INT",
       "catalogue_section": "INT",
       "section_title": "structural integrity",
-      "meaning": "An IBR whose active `volt_watt` law selects a base the IBR does not declare: `s_max` for `p_ref = \"S_MAX\"` (the default, including an empty `s_max`), `p_max` for `\"P_MAX\"`, `p_avail` for `\"P_AVAILABLE\"`. The base is then zero in the builder and in `solution_check`, so the cap is `P ≤ 0` and the device cannot generate. One Finding per IBR; evidence carries `ibr`, `control_profile`, `p_ref` and `missing_field`. A curve the builder does not act on is not checked: a `THREE_LEG` device (no droop), a profile that also declares a power factor (`E.INT.CONTROL_PROFILE_CONFLICT`), or a curve with an unsupported shape or option (`E.INT.VOLT_WATT_SHAPE`, `E.INT.DROOP_UNSUPPORTED`).",
+      "meaning": "An IBR whose active `volt_watt` law selects a base the IBR does not declare: `s_max` for `p_ref = \"S_MAX\"` (the default, including an empty `s_max`), `p_max` for `\"P_MAX\"`, `p_avail` for `\"P_AVAILABLE\"`. The base is then zero in the builder and in `solution_check`, so the cap is `P ≤ 0` and the device cannot generate. One Finding per IBR; evidence carries `ibr`, `control_profile`, `p_ref` and `missing_field`. A curve the builder does not act on is not checked: a `THREE_LEG` device (no droop), or a curve with an unsupported shape or option (`E.INT.VOLT_WATT_SHAPE`, `E.INT.DROOP_UNSUPPORTED`).",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2763,6 +2773,36 @@
       "catalogue_section": "INT",
       "section_title": "structural integrity",
       "meaning": "An IBR's `control_profile` declares `priority = \"ACTIVE\"`: at the rating it would keep active power and clip reactive power. Only reactive power priority is modeled (the reactive law keeps its Q and the rating reduces P, as AS/NZS 4777.2:2020 and IEEE 1547-2018 require), and the OPF refuses the case. Evidence: `priority_neutral_per_coil` says, per coil, whether no admissible active power conflicts with the Volt-var curve over the declared voltage window, the device's minimum-power-factor policy included (then both priorities give the same law; `equivalent_under_reactive`), or `nothing` when that cannot be decided.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.INT.GRID_FORMING_NOT_MODELED",
+      "severity": "WARNING",
+      "namespace": "INT",
+      "catalogue_section": "INT",
+      "section_title": "structural integrity",
+      "meaning": "An IBR sets `grid_forming = true` or a `v_ref_internal`. The OPF and the power flow do not model grid-forming operation: the unit is solved as grid-following and holds no voltage. `fields` lists what is set. **Fix:** represent a unit that holds the voltage of its bus by a `voltage_source`, or remove the fields.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.INT.IBR_FILTER_NOT_MODELED",
+      "severity": "WARNING",
+      "namespace": "INT",
+      "catalogue_section": "INT",
+      "section_title": "structural integrity",
+      "meaning": "An IBR sets a nonzero `r_filter`, `x_filter` or `b_filter_shunt`. The OPF and the power flow do not model the filter: the powers and ratings of the unit apply at its bus, and the losses and reactive power of the filter are left out. A filter of zeros is not reported, because it is the model as built. `fields` lists what is set.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.INT.IBR_SETTING_WITHOUT_EFFECT",
+      "severity": "WARNING",
+      "namespace": "INT",
+      "catalogue_section": "INT",
+      "section_title": "structural integrity",
+      "meaning": "An IBR sets a field that the OPF and the power flow do not read in its configuration. `reasons` says why per field: `dc_link_not_coupled` (`p_dc_min` or `p_dc_max` without `dc_link_coupled = true`), `dc_bus_sets_the_balance` (the same fields beside a `dc_bus`), `no_dc_bus` (a `dc_control`, `dc_v_set`, `dc_p_ref`, `dc_droop` or `dc_deadband` without a `dc_bus`), `not_used_by_dc_control` (a DC setting of another control mode), or `no_limit_enforces_it` (`p_avail` is below what `p_max`, `s_max` and the DC-link range allow, and no Volt-watt law uses it as its base, so the unit can produce more than is available). A value equal to the default of the field is not reported. **Fix:** remove the field, or complete the configuration that reads it; `augment_case` derives a missing `p_max` from `p_avail`.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3498,7 +3538,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "An IBR's solved operating point (per phase) violates a declared limit: `pg` outside `p_min`/`p_max`, the `s_max` apparent-power circle, or the optional `i_max` current-magnitude circle. Apparent-power checks use `max(1e-6 × abs(s_max), 1e-6 VA)` tolerance, recorded with the excess in structured evidence.",
+      "meaning": "An IBR's solved operating point (per phase) violates a declared limit: `pg` outside `p_min`/`p_max`, the `s_max` apparent-power circle, or the optional `i_max` current-magnitude circle, or the net active power of coils that share an isolated DC link lies outside `p_dc_min`/`p_dc_max` (`field` `p_dc`, with the absolute power tolerance once per coil). Apparent-power checks use `max(1e-6 × abs(s_max), 1e-6 VA)` tolerance, recorded with the excess in structured evidence.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3569,6 +3609,16 @@
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
       "meaning": "A constant-power-factor IBR's solved operating point deviates from its commanded PF beyond tolerance — the PF-coupling constraint residual is non-trivial.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "E.SOL.IBR_VOLT_VAR_DEVIATION",
+      "severity": "ERROR",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "The `qg` of an IBR coil is off its Volt-var curve at the solved monitored voltage by more than `solution.pf_residual_rtol` (default 1e-3) times the base of the curve, with a floor of `solution.power_bound_abs`. The result is held to the curve that its `modeled_volt_var` record states, smoothing included, and to the declared curve when it has no readable record (`law` is `modeled` or `declared`). A relaxed law (`droop_encoding = :convex_hull`) is not held to the curve. Evidence is the row of the coil in `volt_var_compliance`.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3993,7 +4043,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "[`check_operability`](@ref) with `controllers = \"droop\"` closes the frozen-dispatch equations on each IBR coil's Volt-var law, and on its Volt-watt cap where the cap binds, as the OPF modeled them. This Finding lists the laws it held at their solved setpoints instead, by reason (`detail.by_reason`, `detail.frozen`): `monitors_other_voltage` (an averaged, phase-to-phase or phase-to-ground reference that is not the coil voltage), `no_modeled_law` (the result does not record the law), `relaxed_encoding` (`droop_encoding = :convex_hull`), `volt_watt_at_kink` or `rating_binding` (the cap binds together with `p_max` or the rating), `coil_not_found`. The check's conclusions then assume those devices do not respond to voltage.",
+      "meaning": "[`check_operability`](@ref) with `controllers = \"droop\"` closes the frozen-dispatch equations on each IBR coil's Volt-var law, and on its Volt-watt cap where the cap binds, as the OPF modeled them. This Finding lists the laws it held at their solved setpoints instead, by reason (`detail.by_reason`, `detail.frozen`): `monitors_other_voltage` (an averaged, phase-to-phase or phase-to-ground reference that is not the coil voltage), `no_modeled_law` (the result does not record the law), `relaxed_encoding` (`droop_encoding = :convex_hull`), `volt_watt_at_kink` or `rating_binding` (the cap binds together with `p_max` or the rating), `power_factor_ties_q` (the cap binds on a coil with a constant power factor, whose reactive power would follow), `coil_not_found`. The check's conclusions then assume those devices do not respond to voltage.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -4525,7 +4575,7 @@
       "namespace": "INT",
       "catalogue_section": "DC",
       "section_title": "MVDC/LVDC network",
-      "meaning": "A converter feeds an AC bus whose AC island has no AC voltage reference (source/grounding) and no grid-forming converter — the bus is energized only through the MVDC link (a dangling converter, not embedded in a referenced AC system). Intentional DC-fed feeders should mark a converter `grid_forming`.",
+      "meaning": "A converter feeds an AC bus whose AC island has no AC voltage reference (source or grounding): the bus is energized only through the MVDC link (a dangling converter, not embedded in a referenced AC system). A converter marked `grid_forming` does not count as a reference, because the solvers do not model it (`W.INT.GRID_FORMING_NOT_MODELED`). **Fix:** where a converter holds the voltage of the island, represent it by a `voltage_source`.",
       "contract_id": null,
       "knowledge_ids": []
     },

@@ -445,8 +445,9 @@ converter current limit `i_max` (A), and the shared-DC-link coupling
 (`dc_link_coupled`, `p_dc_min/p_dc_max`). The filter and grid-forming fields
 (`r_filter`, `x_filter` per phase, scalar `b_filter_shunt`, `grid_forming`,
 `v_ref_internal`) are part of the data model and are shape-checked, but the
-native OPF does not stamp a physical filter; `grid_forming = true` is read by
-the integrity check that looks for a voltage reference in a DC-fed island. Bounds left
+native OPF models neither a physical filter nor grid-forming operation;
+validation reports them as `W.INT.IBR_FILTER_NOT_MODELED` and
+`W.INT.GRID_FORMING_NOT_MODELED`. Bounds left
 absent are filled by the augmentation pass. `i_max` is **per conductor** (like a
 line's): for a `FOUR_LEG` IBR, one entry per phase plus a recommended trailing
 entry capping the **neutral** return ``-\sum_k I_k`` (which can exceed the phase

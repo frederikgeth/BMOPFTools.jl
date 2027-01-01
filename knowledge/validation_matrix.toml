@@ -1993,6 +1993,16 @@ observable = "reactive power against the volt-var curve in the deadband, on the 
 unit = "var"
 threshold = "1e-3 var absolute"
 
+[[row.evidence.check]]
+test = "test/ibr_power_factor_volt_watt_tests.jl"
+testsets = [
+  "maximum output on the cap and on the power-factor line",
+  "the smoothing width of the power flow",
+]
+observable = "active power against the volt-watt cap and reactive power against the power-factor line; reactive power against the volt-var curve at two smoothing widths"
+unit = "var, W"
+threshold = "1e-2 W and 1e-2 var absolute"
+
 [[row.evidence]]
 kind = "closed_form"
 note = "Alternative droop encodings at a stiff source or behind a short line, against hand-derived closed forms. Quadratic and cubic spline: the AS/NZS volt-var curve in the deadband, on the slope beyond the transition bands and inside a band, and the volt-watt cap exactly on its ramp outside both bands while softplus keeps its tail; the cubic's band is chosen inside so that the three smooth encodings are told apart. Convex hull: the volt-watt cap equals the ramp at the solved voltage (the curve is concave on the [207, 258] V window), and maximizing or minimizing reactive power reaches the hand-derived upper and lower envelopes of the volt-var curve. Complementarity: the kinked curves themselves, solved by POUNCE, including a point exactly at a knot."

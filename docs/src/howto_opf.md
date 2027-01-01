@@ -47,9 +47,8 @@ method signatures in `ext/BMOPFOpfExt/`:
 | `model_hook!`, `solution_hook!` | `nothing` | Formulation extension points; see below |
 | `check`, `check_config` | `:none`, built-in thresholds | `solve_opf` and `solve_pf`: run [`analyze`](@ref) first, with `check_config` as its configuration; `:warn` warns on ERROR Findings and solves, `:error` throws a [`CaseCheckError`](@ref) without solving. See [When a solve does not succeed](@ref howto-opf-failed) |
 
-`solve_opf` and `solve_feasibility_opf` also take `volt_var_watt_eps`
-(default `2e-3`), the relative smoothing width of the droop curves;
-`solve_pf` has no such keyword. `solve_opf` alone takes `marginal_prices`
+All three solves also take `volt_var_watt_eps` (default `2e-3`), the relative
+smoothing width of the droop curves. `solve_opf` alone takes `marginal_prices`
 (see [Marginal prices](marginal_prices.md)) and `duals`. `solve_pf` and
 `solve_feasibility_opf` alone take the optional study floor `v_floor_pu`.
 

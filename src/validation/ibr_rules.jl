@@ -112,9 +112,11 @@ end
 """
     _ibr_active_laws(inv, profiles) -> (constant_pf, volt_var, volt_watt, dropped)
 
-The control objects the builder acts on for this IBR, after precedence:
-a constant power factor suppresses both droop laws, and `THREE_LEG` carries no
-droop. `volt_var`/`volt_watt` are the raw profile objects (still to be read by
+The control objects the builder acts on for this IBR: `THREE_LEG` carries no
+droop, and a constant power factor sets a Volt-var law aside, because both fix
+the reactive power. A Volt-watt cap stays beside a constant power factor: one is
+an inequality on P, the other an equality between P and Q. `volt_var`/`volt_watt`
+are the raw profile objects (still to be read by
 [`_volt_var_spec`](@ref) / [`_volt_watt_spec`](@ref)) or `nothing`. `dropped`
 says why declared droop objects were set aside: `:three_leg`,
 `:constant_pf`, or `nothing`. The builder refuses a case with a set-aside
@@ -135,10 +137,11 @@ function _ibr_active_laws(inv, profiles)
     if vv !== nothing || vw !== nothing
         if get(inv, "topology", "FOUR_LEG") == "THREE_LEG"
             dropped = :three_leg
-        elseif pf !== nothing
+            vv = nothing; vw = nothing
+        elseif pf !== nothing && vv !== nothing
             dropped = :constant_pf
+            vv = nothing
         end
-        dropped === nothing || (vv = nothing; vw = nothing)
     end
     (constant_pf=pf, volt_var=vv, volt_watt=vw, dropped=dropped)
 end
@@ -170,6 +173,13 @@ const _VOLTAGE_REFERENCE_VALUES = ("PN_PER_PHASE", "PG_PER_PHASE", "PP_PER_PHASE
 
 _known_voltage_reference(raw) =
     raw isa AbstractString && uppercase(raw) in _VOLTAGE_REFERENCE_VALUES
+
+# Control laws the data model reserves a name for and no solve applies.
+const _UNMODELED_CONTROL_LAWS = ("watt_var", "watt_pf", "power_sharing",
+                                 "sequence_current_limits", "droop", "gfm_voltage")
+
+_unmodeled_control_laws(cp) =
+    [law for law in _UNMODELED_CONTROL_LAWS if get(cp, law, nothing) !== nothing]
 
 """
     _ibr_droop_device_issue(inv, curves, nlabels) -> Union{Nothing,String}
@@ -225,13 +235,17 @@ function _ibr_control_refusal(inv, profiles, nlabels)
         get(profiles, cp_id, nothing) : nothing
     cp isa AbstractDict || return refuse("E.INT.UNKNOWN_CONTROL_PROFILE",
         "control_profile $(repr(cp_id)) is not defined")
+    in_profile(reason) = "control_profile '$cp_id': $reason"
+    unmodeled = _unmodeled_control_laws(cp)
+    isempty(unmodeled) || return refuse("E.INT.CONTROL_LAW_UNSUPPORTED",
+        in_profile("$(join(unmodeled, ", ")) not supported"))
     curves = [law => cp[law] for law in ("volt_var", "volt_watt")
               if get(cp, law, nothing) !== nothing]
     isempty(curves) && return nothing
-    in_profile(reason) = "control_profile '$cp_id': $reason"
 
-    _constant_pf_value(cp) === nothing || return refuse("E.INT.CONTROL_PROFILE_CONFLICT",
-        in_profile("power_factor cannot be combined with $(join(first.(curves), " or "))"))
+    get(cp, "volt_var", nothing) === nothing || _constant_pf_value(cp) === nothing ||
+        return refuse("E.INT.CONTROL_PROFILE_CONFLICT",
+            in_profile("power_factor cannot be combined with volt_var"))
     for (law, obj) in curves
         spec, why = law == "volt_var" ? _volt_var_spec(obj) : _volt_watt_spec(obj)
         shape = law == "volt_var" ? "4 breakpoints and 2 q_limits" :

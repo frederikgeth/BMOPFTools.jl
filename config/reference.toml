@@ -432,9 +432,9 @@ findings = ["E.SOL.LOAD_RESIDUAL", "E.SOL.LOAD_MODEL_RESIDUAL"]
 used_by = ["profile_solution", "solution_check"]
 
 ["solution.pf_residual_rtol"]
-effect = "Reports a fixed-power-factor IBR whose residual, relative to its rating, exceeds this."
+effect = "Reports an IBR coil off its constant power factor by more than this fraction of its rating, or off its Volt-var curve by more than this fraction of the base of the curve."
 unit = ""
-findings = ["E.SOL.IBR_PF_DEVIATION"]
+findings = ["E.SOL.IBR_PF_DEVIATION", "E.SOL.IBR_VOLT_VAR_DEVIATION"]
 used_by = ["profile_solution", "solution_check"]
 
 ["solution.equation_residuals"]
@@ -606,7 +606,7 @@ findings = ["W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION"]
 used_by = ["check_operability"]
 
 ["solution.operability.controllers"]
-effect = "`\"droop\"` replaces the solved reactive power of each IBR coil under Volt-var with the law the OPF modeled (the result's `modeled_volt_var`, smoothing included), and its solved active power with the Volt-watt cap (`modeled_volt_watt`) where the cap binds alone; a law that monitors a voltage other than the coil's own, that the result does not record, or whose cap binds together with `p_max` or the rating stays frozen and is listed in `equilibrium.provenance.droop_laws_frozen`. `\"frozen\"` holds every setpoint at its solved value."
+effect = "`\"droop\"` replaces the solved reactive power of each IBR coil under Volt-var with the law the OPF modeled (the result's `modeled_volt_var`, smoothing included), and its solved active power with the Volt-watt cap (`modeled_volt_watt`) where the cap binds alone; a law that monitors a voltage other than the coil's own, that the result does not record, or whose cap binds together with `p_max` or the rating, or beside a constant power factor, stays frozen and is listed in `equilibrium.provenance.droop_laws_frozen`. `\"frozen\"` holds every setpoint at its solved value."
 unit = ""
 findings = ["I.SOL.OPERABILITY_CONTROLLERS_FROZEN"]
 used_by = ["check_operability"]

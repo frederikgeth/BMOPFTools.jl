@@ -231,7 +231,8 @@ power_balance_abs = 1.0
 # agreement the same reported power must have with V · conj(I)
 load_residual_abs = 1.0
 load_residual_rtol = 1e-6
-# Fixed-power-factor residual, relative to the device rating
+# Residual of a constant power factor or a Volt-var curve, relative to the device
+# rating
 pf_residual_rtol = 1e-3
 # Recompute the circuit equations (nodal current balance, line end and
 # transformer winding currents, device power against voltage and current) from the case. Set to false for a

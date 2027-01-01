@@ -410,11 +410,20 @@ end
     codes = [f.code for f in findings]
     @test "W.INT.DC_FED_AC_ISLAND" in codes
 
-    # Marking c2 grid-forming makes bus x referenceable → no flag.
+    # The solvers do not model grid-forming, so the flag is no reference (#885).
     net["ibr"]["c2"]["grid_forming"] = true
     f2 = BMOPFTools.Finding[]
     BMOPFTools.integrity_check(net, f2)
-    @test !("W.INT.DC_FED_AC_ISLAND" in [f.code for f in f2])
+    @test issubset(["W.INT.DC_FED_AC_ISLAND", "W.INT.GRID_FORMING_NOT_MODELED"],
+                   [f.code for f in f2])
+
+    # A source holds the voltage of the island.
+    delete!(net["ibr"]["c2"], "grid_forming")
+    net["voltage_source"]["x"] = Dict{String,Any}("bus" => "x", "terminal_map" => ["a"],
+        "v_magnitude" => [230.0], "v_angle" => [0.0])
+    f3 = BMOPFTools.Finding[]
+    BMOPFTools.integrity_check(net, f3)
+    @test !("W.INT.DC_FED_AC_ISLAND" in [f.code for f in f3])
 end
 
 @testset "DC network — ASCII tree overlay" begin

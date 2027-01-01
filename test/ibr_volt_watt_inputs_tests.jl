@@ -76,15 +76,15 @@ _vw_hits(f, code) = filter(x -> x.code == code, f)
         # intent), not a missing one.
         @test isempty(_vw_hits(_vw_integrity(_vw_net(p_ref="P_AVAILABLE", p_avail=0.0)),
                                "E.INT.VOLT_WATT_BASE_MISSING"))
-        # Inactive law: THREE_LEG carries no droop, and a profile that also
-        # declares a power factor is reported as a conflict instead.
+        # Inactive law: THREE_LEG carries no droop.
         @test isempty(_vw_hits(_vw_integrity(_vw_net(p_ref="P_MAX", topology="THREE_LEG")),
                                "E.INT.VOLT_WATT_BASE_MISSING"))
+        # The cap holds beside a constant power factor, so its base is needed.
         net = _vw_net(p_ref="P_MAX")
         net["control_profile"]["cp"]["power_factor"] = Dict{String,Any}("pf" => 0.95)
         f = _vw_integrity(net)
-        @test isempty(_vw_hits(f, "E.INT.VOLT_WATT_BASE_MISSING"))
-        @test !isempty(_vw_hits(f, "E.INT.CONTROL_PROFILE_CONFLICT"))
+        @test length(_vw_hits(f, "E.INT.VOLT_WATT_BASE_MISSING")) == 1
+        @test isempty(_vw_hits(f, "E.INT.CONTROL_PROFILE_CONFLICT"))
         # Augmentation derives p_max from s_max, which clears the Finding.
         aug, _ = augment_case(_vw_net(p_ref="P_MAX"))
         @test isempty(_vw_hits(_vw_integrity(aug), "E.INT.VOLT_WATT_BASE_MISSING"))

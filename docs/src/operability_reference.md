@@ -55,7 +55,7 @@ shows. `findings` lists the Findings of the check.
 
 | Block | Fields |
 |---|---|
-| `equilibrium` | Size of the equations; `isolated_nodes` (free nodes nothing connects to, left out); `provenance`: the closure, the devices and taps pinned, `droop_laws` (laws closed, or `not_binding` for a Volt-watt cap held at its setpoint) and `droop_laws_frozen` (laws held, each with a `reason`: `monitors_other_voltage`, `no_modeled_law`, `relaxed_encoding`, `volt_watt_at_kink`, `rating_binding`, `coil_not_found`; `I.SOL.OPERABILITY_CONTROLLERS_FROZEN`) |
+| `equilibrium` | Size of the equations; `isolated_nodes` (free nodes nothing connects to, left out); `provenance`: the closure, the devices and taps pinned, `droop_laws` (laws closed, or `not_binding` for a Volt-watt cap held at its setpoint) and `droop_laws_frozen` (laws held, each with a `reason`: `monitors_other_voltage`, `no_modeled_law`, `relaxed_encoding`, `volt_watt_at_kink`, `rating_binding`, `power_factor_ties_q`, `coil_not_found`; `I.SOL.OPERABILITY_CONTROLLERS_FROZEN`) |
 | `residual` | `passed`, `n_rows`, `n_failed`, `worst_node`, `worst_residual_A`, `worst_tolerance_ratio`, and the `tolerance` definition |
 | `jacobian` | `size`, `nnz`, `sigma_min` and `sigma_max` in per unit (`s_base_VA` and the classic voltage bases), `sigma_min_relative`, `sigma_min_linear_part`, `sigma_min_ratio` (0 at a singular point; can exceed 1), `iterations`, `converged` |
 

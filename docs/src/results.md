@@ -878,6 +878,7 @@ detail of one `W.SOL.CHECK_UNASSESSED`. Any entry keeps the verdict from being
 | `unmatched_load_setpoint` | `load_setpoints_and_models` | The load has more setpoint entries than coils |
 | `missing_load_nominal_voltage`, `load_model_not_evaluated` | `load_setpoints_and_models` | The voltage-dependent load has no `v_nom`; or the load model is unknown, its setpoint is not a number, or it is undefined at the reported voltage |
 | `invalid_power_factor`, `unresolved_control_profile` | `load_setpoints_and_models` | The IBR's constant power factor is invalid, or its control profile does not exist |
+| `volt_var_law_unavailable`, `control_law_not_modeled` | `load_setpoints_and_models` | The declared Volt-var law cannot be evaluated, or the profile declares a law that no solver models |
 | `volt_watt_cap_unavailable`, `invalid_minimum_power_factor` | `declared_bounds_and_ratings` | The declared limit cannot be evaluated |
 | `incomplete_source_setpoint`, `unsupported_source_configuration` | `source_and_ground_references` | The source's reference has no magnitude or angle for a phase, or an unknown connection |
 | `missing_dc_setpoint` | `dc_network` | A DC voltage master has no setpoint, or one that is not a number |
@@ -1069,6 +1070,27 @@ The report includes both caps and excesses, the signed approximation error,
 and `epsilon_V`. Missing or unsupported curve evidence is indeterminate. A
 modeled-cap pass concerns that declared curve only; it does not authenticate
 solver stamping or establish complete network feasibility.
+
+The cap is checked beside a constant power factor too.
+
+### Volt-var compliance
+
+`volt_var_compliance` has one row per IBR coil with a Volt-var law. The law is an
+equality, so the solved `qg` is held to it from both sides, with the tolerance
+`tolerance_var`: `solution.pf_residual_rtol` times the base of the curve, and at
+least `solution.power_bound_abs`.
+
+| Field | Meaning |
+|:--|:--|
+| `monitored_voltage_V`, `q_var` | the solved voltage the law reads and the solved reactive power |
+| `exact_q_var` | the declared piecewise-linear curve at that voltage |
+| `modeled_q_var` | the curve the model was given (`modeled_volt_var`, smoothing included), or `nothing` without a readable record |
+| `law` | the curve the result is held to: `modeled`, or `declared` when there is no record |
+| `deviation_var` | `q_var` minus that curve |
+| `status` | `passed`; `failed`, with `E.SOL.IBR_VOLT_VAR_DEVIATION`; or `relaxation` when `droop_encoding = :convex_hull` relaxed the law, and then no Finding is raised |
+
+A modeled-curve pass does not state that the result meets the declared curve: the
+difference between `exact_q_var` and `modeled_q_var` is what the encoding moved.
 
 ### Reactive power priority at the solution
 
