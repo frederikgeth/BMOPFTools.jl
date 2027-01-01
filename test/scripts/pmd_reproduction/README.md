@@ -32,7 +32,7 @@ include("test/scripts/pmd_reproduction/ivren_cases.jl")
 - `common.jl` — shared helpers: `solve_pmd_en` (BMOPF net → `to_pmd` → four-wire
   math model → `IVRENPowerModel` OPF), `inject_pmd_bounds!` (translates BMOPF
   `vn_max`/`vpn_*`/`vpp_*` bus bounds into the PMD eng fields via the `"_pmd"`
-  passthrough, since `to_pmd` does not map them), and reporting utilities.
+  passthrough, since `to_pmd` did not map them when the cases were recorded), and reporting utilities.
 - `ivren_cases.jl` — the explicit-neutral cases: pipeline check against locked
   Case A, then the two-generator cases F, G1/G2, H1/H2, W1, X1.
 - `ivru_angle.jl` — the branch angle-difference case D1 against the three-wire

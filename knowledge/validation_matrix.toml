@@ -2720,7 +2720,7 @@ shared = "Both sides read the same deck: OpenDSS directly, this package through 
 
 [[row.evidence]]
 kind = "cross_tool"
-note = "PowerModelsDistribution solves the network that to_pmd writes after from_dss, and OpenDSS solves the deck itself, so this package's solver is not involved. Joining the grounded return to a floating neutral fails the comparison."
+note = "PowerModelsDistribution solves the network that to_pmd writes after from_dss, and OpenDSS solves the deck itself, so this package's solver is not involved. Joining the grounded return to a floating neutral fails the comparison, and so do exchanged winding reactances, a half-winding with the wrong polarity, and a delta winding in the wrong order."
 
 [[row.evidence.check]]
 id = "to-pmd-imported-decks"
@@ -2729,8 +2729,10 @@ question = "Does PowerModelsDistribution solve an imported deck, exported by to_
 testsets = [
   "imported decks solved by PMD, against OpenDSS",
   "grounded return, neutral grounding and open delta, against OpenDSS",
+  "split-phase unit in both spellings, against OpenDSS",
+  "three-winding connections, against OpenDSS",
 ]
-observable = "complex node voltages of 18 of the 36 decks of test/data/pf_comparison; of a delta-wye unit whose neutral carries earth current through rneut and xneut; and of an open-delta deck with constant-impedance loads"
+observable = "complex node voltages of 33 of the 36 decks of test/data/pf_comparison; of a delta-wye unit whose neutral carries earth current through rneut and xneut; of an open-delta deck with constant-impedance loads; of a split-phase unit with unequal reactances, a tap and a core branch; and of three-winding units with a delta in each position"
 unit = "V"
 threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
 origin = "recomputed_live"
@@ -2739,7 +2741,7 @@ execution = "ci"
 reference = "OpenDSS, through OpenDSSDirect.jl, against PowerModelsDistribution 0.16, IVRENPowerModel, solved with Ipopt."
 data_path = "One deck. OpenDSS reads it directly; PowerModelsDistribution reads the dictionary written by from_dss and to_pmd."
 shared = "The deck."
-open_question = "The test lists the other 18 decks with the reason: 15 contain an n_winding or center_tap transformer and two an ibr, which to_pmd does not export, and one has several solutions."
+open_question = "The test lists the other three decks with the reason: two contain an ibr, which to_pmd does not export, and one has several solutions."
 
 [row.not_applicable]
 empirical = "Import and export translate a model between formats; there is no measured quantity."

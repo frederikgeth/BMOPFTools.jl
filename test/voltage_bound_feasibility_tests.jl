@@ -303,7 +303,8 @@ end
     # `to_pmd` writes no limit when no entry limits anything, and otherwise 0 or Inf
     # for an entry without a limit.
     pmd = to_pmd(variant(true; all_entries=true))
-    @test !any(bus -> haskey(bus, "vm_lb") || haskey(bus, "vm_ub"), values(pmd["bus"]))
+    @test !any(haskey(bus, k) for bus in values(pmd["bus"]) for k in ("vm_lb", "vm_ub", "vm_pair_lb", "vm_pair_ub"))
+    @test any(haskey(bus, "vm_pair_lb") for bus in values(quiet(() -> to_pmd(variant(true)))["bus"]))
     @test isequal(quiet(() -> to_pmd(variant(true)))["bus"], quiet(() -> to_pmd(variant(false)))["bus"])
 end
 
@@ -332,7 +333,7 @@ end
             "_has_voltage_magnitude_bound", "_check_constraint_conflicts", "_check_source_setpoints")],
         "src/io/migrate.jl" => ["_reject_scalar_v_bounds!" => "looks at the shape only"],
         "src/io/parse_bmopf.jl" => ["_resolve_component_ts!" => "`_is_unlimited_entry`"],
-        "src/io/to_pmd.jl" => ["_bus_to_pmd" => "to_pmd"],
+        "src/io/to_pmd.jl" => [x => "`_checked_limits` in to_pmd" for x in ("_bus_to_pmd", "_pair_voltage_limits_to_pmd!")],
         "src/io/unlimited_ratings.jl" => [x => "the conversion itself" for x in ("_BUS_VOLTAGE_LIMIT_ARRAYS", "_NO_LIMIT_ENTRIES",
             "_NO_LIMIT_VALUE", "_is_unlimited_entry", "_limits_something", "_null_limit_arrays",
             "_limits_nothing", "_PER_PHASE_BUS_ARRAYS")],

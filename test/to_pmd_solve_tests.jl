@@ -3,7 +3,7 @@
 # PMD reads only the exported dictionary, so these tests fail when a field
 # means something else in PMD than in BMOPF. The delta-wye case is compared with
 # OpenDSS, on a deck written from the same nameplate, and so are the decks of
-# data/pf_comparison that PMD can solve. The other connections are
+# data/pf_comparison that PMD can solve. Most other connections are
 # compared with `solve_pf`, which has its own OpenDSS comparisons.
 # Requires opendss_oracle_helpers.jl (included by runtests.jl before this file).
 
@@ -53,7 +53,26 @@ point, the power flow. PMD's native power-flow solver is not used: it has no del
 winding next to an explicit neutral. With `kron_reduce`, the default of PMD's
 transform, PMD eliminates the neutral and the three-phase model is solved.
 """
-function _pmd_volts(net; modify! = identity, kron_reduce=false)
+function _pmd_volts(net; kw...)
+    eng, solution, _ = _pmd_solve(net; kw...)
+    return _pmd_bus_volts(eng, solution)
+end
+
+_pmd_bus_volts(eng, solution) = Dict{String,ComplexF64}("$id.$t" => complex(b["vr"][k], b["vi"][k])
+    for (id, b) in solution["bus"]
+    for (k, t) in enumerate(filter(in(eng["bus"][id]["terminals"]), _solved_terminals(eng, id, b)))
+    if t < 4 || !(t in eng["bus"][id]["grounded"]))
+
+# The terminals of a solved bus: after Kron reduction the neutral is gone.
+_solved_terminals(eng, id, b) = (ts = eng["bus"][id]["terminals"]; length(b["vr"]) < length(ts) ? filter(!=(4), ts) : ts)
+
+"""
+The export of `net` after `modify!`, PMD's optimal operating point in SI units, and
+PMD's own model. `costs` gives the cost per unit of power of a voltage source and of a
+generator.
+"""
+function _pmd_solve(net; modify! = identity, kron_reduce=false, costs=(0.0, 0.0),
+                    formulation=kron_reduce ? PMD.IVRUPowerModel : PMD.IVRENPowerModel)
     eng = _pmd_native(to_pmd(net))
     modify!(eng)
     math = PMD.transform_data_model(eng; kron_reduce, phase_project=false,
@@ -65,17 +84,14 @@ function _pmd_volts(net; modify! = identity, kron_reduce=false)
         bus["vr_start"], bus["vi_start"] = real.(start), imag.(start)
     end
     for gen in values(math["gen"])
-        gen["cost"] = [0.0, 0.0]
+        gen["cost"] = [startswith(gen["source_id"], "voltage_source") ? costs[1] : costs[2], 0.0]
     end
-    model = PMD.instantiate_mc_model(math, kron_reduce ? PMD.IVRUPowerModel : PMD.IVRENPowerModel, PMD.build_mc_opf)
+    model = PMD.instantiate_mc_model(math, formulation, PMD.build_mc_opf)
     _fix_unused_series_currents!(model)
     result = PMD.optimize_model!(model;
         optimizer=JuMP.optimizer_with_attributes(Ipopt.Optimizer, PMD_IPOPT_OPTIONS...))
     @test string(result["termination_status"]) in SOLVED_STATUSES
-    bus = PMD.transform_solution(result["solution"], math; make_si=true)["bus"]
-    return Dict{String,ComplexF64}("$id.$t" => complex(b["vr"][k], b["vi"][k])
-        for (id, b) in bus for (k, t) in enumerate(eng["bus"][id]["terminals"])
-        if t < 4 || !(t in eng["bus"][id]["grounded"]))
+    return eng, PMD.transform_solution(result["solution"], math; make_si=true), math
 end
 
 # `solve_pf` voltages under the same names.
@@ -344,11 +360,6 @@ end
 
 # Decks of data/pf_comparison whose PMD solution is not compared, and why.
 const _PMD_DECKS_NOT_COMPARED = merge(
-    Dict("pf_$name.dss" => "n_winding" for name in ("3wdg_dyn", "3wdg_dyn_unbalanced", "3wdg_dyn_zgnd",
-        "3wdg_nwinding", "3wdg_nwinding_unbalanced", "3wdg_unequal_kva", "4wdg_dyyn", "4wdg_nwinding")),
-    Dict("pf_$name.dss" => "center_tap" for name in ("center_tap_240", "center_tap_balanced_heavy",
-        "center_tap_loaded", "center_tap_oneleg_extreme", "center_tap_singleleg_pn", "center_tap_xfmr",
-        "combined_3ph_split")),
     Dict("pf_$name.dss" => "ibr" for name in ("pv_1ph", "pv_4leg")),
     # The common-mode voltage behind the two regulators is set by equal
     # constant-power loads alone. Their currents sum to zero at two finite voltages and
@@ -364,11 +375,6 @@ const _PMD_DECKS_NOT_COMPARED = merge(
         reason = get(_PMD_DECKS_NOT_COMPARED, basename(deck), nothing)
         if reason === nothing
             @test _matches_opendss(_pmd_volts(net), _ods_volts(deck))
-        elseif reason in ("n_winding", "center_tap")
-            # PMD has no voltage base behind a transformer that the export leaves out.
-            @test !isempty(net["transformer"][reason])
-            exported = @test_logs (:warn, Regex("skipping $reason transformer")) match_mode = :any to_pmd(net)
-            @test isdisjoint(keys(net["transformer"][reason]), keys(exported["transformer"]))
         elseif reason == "ibr"
             @test !isempty(net["ibr"])
             exported = @test_logs (:warn, r"skipping 1 element\(s\) of table 'ibr' \(pv\)") match_mode = :any to_pmd(net)
@@ -416,4 +422,240 @@ end
     net, reference = solve_deck(replace(deck, "model=1" => "model=2"))
     @test all(l -> l["model"] == "constant_impedance", values(net["load"]))
     @test _matches_opendss(_pmd_volts(net), reference)
+end
+
+# A 50 kVA split-phase unit at a 6.35 kV phase, with a different reactance for each pair
+# of windings, unequal resistances, a tap on winding 1 and a core branch, and an earthed
+# center. `winding2` and `winding1` add to a line of the deck.
+_split_phase_deck(; winding1="", winding2="", earth="New Reactor.g bus1=lv.4 bus2=lv.0 R=0.1 X=0 phases=1") = """
+    Clear
+    Set DefaultBaseFreq=50
+    New Circuit.c basekv=11 pu=1 phases=3 bus1=hv.1.2.3 model=ideal
+    New Transformer.t phases=1 windings=3
+    ~ wdg=1 bus=hv.2.0 conn=wye kv=6.35 kva=50 %r=0.6 $winding1
+    ~ wdg=2 bus=lv.1.4 conn=wye kv=0.12 kva=50 %r=1.2 $winding2
+    ~ wdg=3 bus=lv.4.2 conn=wye kv=0.12 kva=50 %r=0.9
+    ~ XHL=2 XHT=3 XLT=1.5 %noloadloss=4 %imag=2.5
+    New Load.a bus1=lv.1.4 phases=1 kv=0.12 kw=15 kvar=4 model=1 Vminpu=0 Vmaxpu=2
+    New Load.b bus1=lv.2.4 phases=1 kv=0.12 kw=5 kvar=3 model=1 Vminpu=0 Vmaxpu=2
+    New Load.ab bus1=lv.1.2 phases=1 kv=0.24 kw=10 kvar=3 model=1 Vminpu=0 Vmaxpu=2
+    $earth
+    Set VoltageBases=[11, 0.24]
+    CalcVoltageBases
+    Set Tolerance=1e-9
+    Set MaxIterations=100
+    Solve
+    """
+
+_imported(text) = mktempdir() do dir
+    path = joinpath(dir, "deck.dss")
+    write(path, text)
+    (from_dss(path), _ods_volts(path))
+end
+
+@testset "split-phase unit in both spellings, against OpenDSS" begin
+    net, reference = _imported(_split_phase_deck(; winding1="tap=1.05"))
+    # The same unit written from the nameplate, so that `from_dss` is not part of the
+    # test and the core branch is a field of the unit. Ohms on 6350 V and on 120 V.
+    zh, zl = 6350.0^2 / 50e3, 120.0^2 / 50e3
+    core = Dict{String,Any}("s_rating" => 50e3, "g_no_load" => 0.04 / zl, "b_no_load" => -0.025 / zl)
+    center_tap = merge(core, Dict{String,Any}("bus_from" => "hv", "bus_to" => "lv",
+        "terminal_map_from" => ["b", "n_ref"], "terminal_map_to" => ["a", "n", "b"],
+        "v_nom_from" => 6350.0, "v_nom_to" => 120.0, "tap" => 1.05,
+        "r_series_from" => 0.006zh, "r_series_to" => 0.012zl, "r_series_to_2" => 0.009zl,
+        # The star of 2, 3 and 1.5 %.
+        "x_series_from" => 0.0175zh, "x_series_to" => 0.0025zl, "x_series_to_2" => 0.0125zl))
+    winding(bus, map, v, r, extra...) = Dict{String,Any}("bus" => bus, "terminal_map" => map,
+        "configuration" => "WYE", "v_nom" => v, "r_winding" => r, extra...)
+    windings = merge(core, Dict{String,Any}(
+        "windings" => [winding("hv", ["b", "n_ref"], 6350.0, 0.006zh, "tap_ratio" => 1.05),
+            winding("lv", ["a", "n"], 120.0, 0.012zl), winding("lv", ["n", "b"], 120.0, 0.009zl)],
+        "x_sc" => Dict{String,Any}("1_2" => 0.02zh, "1_3" => 0.03zh, "2_3" => 0.015zh)))
+    bare = merge(net, Dict{String,Any}("shunt" => filter(!startswith("powerio_core") ∘ first, net["shunt"])))
+    @test length(bare["shunt"]) == length(net["shunt"]) - 1
+    spelled(subtype, unit) = merge(bare, Dict{String,Any}("transformer" => Dict{String,Any}(subtype => Dict{String,Any}("t" => unit))))
+    @test _matches_opendss(_pmd_volts(net), reference)
+    for (subtype, unit) in ("center_tap" => center_tap, "n_winding" => windings)
+        @test _matches_opendss(_pmd_volts(spelled(subtype, unit)), reference)
+    end
+
+    # Negative controls: each changes one field of the export.
+    unit!(f!) = eng -> f!(eng["transformer"]["t"])
+    controls = (
+        "two reactances exchanged" => t -> t["xsc"] = t["xsc"][[1, 3, 2]],
+        "resistances of the halves exchanged" => t -> t["rw"] = t["rw"][[1, 3, 2]],
+        "no tap" => t -> t["tm_set"][1] = [1.0],
+        "no core loss" => t -> t["noloadloss"] = 0.0,
+        "no magnetizing current" => t -> t["cmag"] = 0.0)
+    for (name, change!) in controls
+        @testset "$name" begin
+            @test !_matches_opendss(_pmd_volts(spelled("center_tap", center_tap); modify! = unit!(change!)), reference)
+        end
+    end
+
+    # The center grounded inside the unit only, with a load to earth.
+    net, reference = _imported(_split_phase_deck(; winding2="rneut=0.2 xneut=0.1",
+        earth="New Load.e bus1=lv.1.0 phases=1 kv=0.12 kw=3 kvar=0 model=1 Vminpu=0 Vmaxpu=2"))
+    @test _matches_opendss(_pmd_volts(net), reference)
+    double!(eng) = eng["shunt"]["t_neutral_to"]["gs"] .*= 2
+    @test !_matches_opendss(_pmd_volts(net; modify! = double!), reference)
+
+    # PMD's default transform eliminates the neutral, which is solidly grounded here.
+    solid = replace(_split_phase_deck(; earth=""), "lv.1.4" => "lv.1.0", "lv.4.2" => "lv.0.2", "lv.2.4" => "lv.2.0",
+        r"New Load\.ab.*" => "")
+    net, reference = _imported(solid)
+    @test _matches_opendss(_pmd_volts(net; kron_reduce=true), reference)
+    unreversed!(eng) = eng["transformer"]["t"]["polarity"][3] *= -1
+    for kron_reduce in (true, false)
+        @test !_matches_opendss(_pmd_volts(net; kron_reduce, modify! = unreversed!), reference)
+    end
+end
+
+@testset "three-winding connections, against OpenDSS" begin
+    # Unbalanced loads on windings 2 and 3, a reactance per pair, and a core branch. A wye
+    # winding is earthed through 0.5 ohm, and a delta one has a weak path to earth.
+    deck(connections; xht=7, tap=1.0) = """
+        Clear
+        Set DefaultBaseFreq=50
+        New Circuit.c basekv=11 pu=1 phases=3 bus1=hv.1.2.3 model=ideal
+        New Transformer.t phases=3 windings=3
+        """ * join(map(zip(1:3, ("hv", "mv", "lv"), connections, (11, 0.415, 0.24), (500, 500, 300), (0.5, 0.7, 1.1))) do (w, bus, c, kv, kva, r)
+            "~ wdg=$w bus=$bus.1.2.3$(c == "delta" ? "" : w == 1 ? ".0" : ".4") conn=$c kv=$kv kva=$kva %r=$r tap=$(w == 2 ? tap : 1)\n"
+        end) * "~ XHL=4 XHT=$xht XLT=2 %noloadloss=0.6 %imag=2.5\n" *
+        join(map(zip(("mv", "lv"), connections[2:3], (0.415, 0.24))) do (bus, c, kv)
+            join("New Load.$bus$k bus1=$bus.$k.$(c == "delta" ? k % 3 + 1 : 4) phases=1 kv=$(c == "delta" ? kv : kv / sqrt(3)) " *
+                 "kw=$((60, 20, 40)[k]) kvar=$((20, 10, 5)[k]) model=1 Vminpu=0 Vmaxpu=2\n" for k in 1:3) *
+            (c == "delta" ? "New Reactor.g$bus bus1=$bus.1.2.3 bus2=$bus.0.0.0 R=1000 X=0 phases=3\n" :
+                            "New Reactor.g$bus bus1=$bus.4 bus2=$bus.0 R=0.5 X=0 phases=1\n")
+        end) * """
+        Set VoltageBases=[11, 0.415, 0.24]
+        CalcVoltageBases
+        Set Tolerance=1e-9
+        Set MaxIterations=100
+        Solve
+        """
+    # Both delta rotations, a delta in every position, a tap, and reactances whose
+    # star has an arm of zero (XHT = XHL + XLT) or a negative one.
+    rolls = Set{Int}()
+    for (name, text) in ("delta-wye-delta" => deck(("delta", "wye", "delta")),
+            "wye-delta-wye" => deck(("wye", "delta", "wye")),
+            "delta-delta-wye, tap on winding 2" => deck(("delta", "delta", "wye"); tap=1.05),
+            "wye-wye-wye, zero star arm" => deck(("wye", "wye", "wye"); xht=6),
+            "wye-wye-delta, negative star arm" => deck(("wye", "wye", "delta"); xht=8))
+        @testset "$name" begin
+            net, reference = _imported(text)
+            union!(rolls, [w["delta_roll"] for w in net["transformer"]["n_winding"]["t"]["windings"] if haskey(w, "delta_roll")])
+            @test _matches_opendss(_pmd_volts(net), reference)
+        end
+    end
+
+    @test rolls == Set([-1, 1])
+
+    net, reference = _imported(deck(("delta", "wye", "delta")))
+    unit = net["transformer"]["n_winding"]["t"]
+    # The core branch as a field of the unit: per cent of 500 kVA over three coils of 415/√3 V.
+    filter!(!startswith("powerio_core") ∘ first, net["shunt"])
+    unit["g_no_load"], unit["b_no_load"] = (0.006, -0.025) .* 500e3 ./ 415.0^2
+    @test _matches_opendss(_pmd_volts(net), reference)
+    controls = (
+        "natural order of winding 1" => t -> (t["connections"][1] = [1, 2, 3]; t["polarity"][1] *= -1),
+        "natural order of winding 1, polarity kept" => t -> t["connections"][1] = [1, 2, 3],
+        "winding 3 reversed" => t -> t["polarity"][3] *= -1,
+        "two reactances exchanged" => t -> t["xsc"] = t["xsc"][[2, 1, 3]],
+        "line-to-neutral voltage of winding 2" => t -> t["vm_nom"][2] /= sqrt(3),
+        "core branch per coil" => t -> (t["noloadloss"] *= 3; t["cmag"] *= 3))
+    for (name, change!) in controls
+        @testset "$name" begin
+            @test !_matches_opendss(_pmd_volts(net; modify! = eng -> change!(eng["transformer"]["t"])), reference)
+        end
+    end
+end
+
+# --- Limits --------------------------------------------------------------------
+
+"""
+How far a limit that binds may be from its value, relative. Ipopt may exceed PMD's
+constraints, which are on squares in per unit, by 1e-8. That is most for the neutral, where
+it is 2e-5 of the limit of 100 V on a base of 6.35 kV. The cases below move the limited
+quantity by more than ten times this tolerance.
+"""
+const PMD_LIMIT_RTOL = 1e-4
+
+# Bus "s" with the source, a line to "r" with a load and a generator that is cheaper
+# than the source. Without limits the generator runs at its maximum of 2 MW per phase.
+function _pmd_limit_case(; bus=(), line=(), linecode=(), source=(), p_max=fill(2e6, 3), extra=())
+    dict(pairs) = Dict{String,Any}(pairs...)
+    code = merge(_pattern("R_series" => _CABLE_R .* 1000, "X_series" => _CABLE_X .* 1000), dict(linecode))
+    net = _pmd_line_case(merge(dict(("linecode" => "cable", "length" => 1.0)), dict(line)), 4; frequency=50,
+        extra=Dict{String,Any}("linecode" => Dict{String,Any}("cable" => code),
+            "generator" => Dict{String,Any}("g" => Dict{String,Any}("bus" => "r", "terminal_map" => ["a", "b", "c", "n"],
+                "configuration" => "WYE", "p_min" => zeros(3), "p_max" => p_max,
+                "q_min" => fill(-1e6, 3), "q_max" => fill(1e6, 3)))))
+    merge!(net["bus"]["r"], dict(bus))
+    merge!(net["voltage_source"]["vs"], dict(source))
+    return merge(net, dict(extra))
+end
+
+@testset "limits of an export bind in PMD's optimization" begin
+    opf(net; kw...) = (x = _pmd_solve(net; costs=(2.0, 1.0), kw...); (_pmd_bus_volts(x[1], x[2]), x[2]))
+    line_current(solution, k) = abs(complex(solution["line"]["l"]["cr_fr"][k], solution["line"]["l"]["ci_fr"][k]))
+    line_power(solution, k) = maximum(hypot(solution["line"]["l"]["p$e"][k], solution["line"]["l"]["q$e"][k]) for e in "ft")
+    vn(V, _) = abs(V["r.4"])
+    vpn(V, _) = abs(V["r.1"] - get(V, "r.4", 0.0))
+    vpp(i, j) = (V, _) -> abs(V["r.$i"] - V["r.$j"])
+
+    # (limit, its value, the quantity it limits, +1 for a maximum and -1 for a minimum).
+    # Every entry of the other phases and pairs is unlimited, so a limit written to the
+    # wrong terminal or pair would leave this quantity free.
+    cases = (
+        ("vpn_max", 6400.0, vpn, 1, (; bus=("vpn_max" => [6400.0, Inf, Inf],))),
+        ("vpn_min", 6450.0, vpn, -1, (; bus=("vpn_min" => [6450.0, -Inf, -Inf],))),
+        ("vpp_max", 11100.0, vpp(1, 3), 1, (; bus=("vpp_max" => [Inf, 11100.0, Inf],))),
+        ("vpp_min", 11160.0, vpp(2, 3), -1, (; bus=("vpp_min" => [-Inf, -Inf, 11160.0],))),
+        # The line's own rating wins over the smaller one of its linecode.
+        ("i_max", 20.0, (_, s) -> line_current(s, 1), 1,
+            (; line=("i_max" => [20.0, Inf, Inf, Inf],), linecode=("i_max" => fill(5.0, 4),))),
+        ("source p_min", -1e6, (_, s) -> s["voltage_source"]["vs"]["pg"][2], -1,
+            (; source=("p_min" => [-Inf, -1e6, -Inf],))))
+    free = opf(_pmd_limit_case())
+    for (name, limit, quantity, side, change) in cases
+        @testset "$name" begin
+            @test side * (quantity(free...) - limit) > 10 * PMD_LIMIT_RTOL * abs(limit)
+            @test quantity(opf(_pmd_limit_case(; change...))...) ≈ limit rtol = PMD_LIMIT_RTOL
+        end
+    end
+
+    # A generator on one phase sends its current back through the neutral.
+    one_phase = (; p_max=[2e6, 0.0, 0.0], line=("length" => 3.0,))
+    @test vn(opf(_pmd_limit_case(; one_phase...))...) > 110.0
+    @test vn(opf(_pmd_limit_case(; one_phase..., bus=("vn_max" => 100.0,)))...) ≈ 100.0 rtol = PMD_LIMIT_RTOL
+
+    # A power limit and an angle limit of a line, in the formulation without an explicit
+    # neutral. It needs the neutral grounded and uncoupled, as its elimination assumes.
+    uncoupled = Dict{String,Any}("$(M)_series_$(i)_$(j)" => 0.0 for M in "RX" for (i, j) in
+        ((1, 4), (2, 4), (3, 4), (4, 1), (4, 2), (4, 3)))
+    grounded(; line=(), linecode=()) = _pmd_limit_case(; bus=("perfectly_grounded_terminals" => ["n"],), line,
+        linecode=(pairs(uncoupled)..., linecode...))
+    angle_of(V, _) = angle(V["s.3"] / V["r.3"])
+    power_of(_, s) = line_power(s, 1)
+    free = opf(grounded(); kron_reduce=true)
+    for (name, limit, quantity, side, change) in (
+            ("s_max", 1e5, power_of, 1, (; line=("s_max" => [1e5, Inf, Inf, Inf],), linecode=("s_max" => fill(3e4, 4),))),
+            ("va_diff_min", -0.004, angle_of, -1, (; line=("va_diff_min" => -0.004, "va_diff_max" => 0.5))))
+        @testset "$name" begin
+            @test side * (quantity(free...) - limit) > 10 * PMD_LIMIT_RTOL * abs(limit)
+            @test quantity(opf(grounded(; change...); kron_reduce=true)...) ≈ limit rtol = PMD_LIMIT_RTOL
+        end
+    end
+
+    # A switch between the line and the load.
+    switched = _pmd_limit_case(; line=("bus_to" => "m",), extra=("switch" => Dict{String,Any}("w" => Dict{String,Any}(
+        "bus_from" => "m", "bus_to" => "r", "terminal_map_from" => ["a", "b", "c", "n"],
+        "terminal_map_to" => ["a", "b", "c", "n"], "s_max" => [Inf, 1e5, Inf, Inf])),))
+    switched["bus"]["m"] = Dict{String,Any}("terminal_names" => ["a", "b", "c", "n"])
+    V, solution = opf(switched)
+    w = solution["switch"]["w"]
+    power(k) = abs(V["m.$k"] * complex(w["cr_fr"][k], w["ci_fr"][k]))
+    @test power(2) ≈ 1e5 rtol = PMD_LIMIT_RTOL
+    @test power(1) > 10 * 1e5
 end

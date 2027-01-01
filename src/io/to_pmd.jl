@@ -31,7 +31,11 @@ BMOPFTools does not depend on PMD. Convert them to PMD's enums before calling
 - BMOPF line and linecode shunts `G_*`, `B_*` in S (per meter for a linecode) →
   PMD `g_*`, `b_*`, which PMD multiplies by `2π * base_frequency / 1e9`. Both are
   divided by that factor, so the values hold only at the exported frequency
-- BMOPF `v_min`/`v_max`, one per phase → PMD `vm_lb`/`vm_ub`, one per terminal
+- BMOPF `v_min`/`v_max`, one per phase, and `vn_max` → PMD `vm_lb`/`vm_ub`, one per terminal
+- BMOPF `vpn_*` and `vpp_*` → PMD `vm_pair_lb`/`vm_pair_ub`, which only its formulations
+  with an explicit neutral read
+- BMOPF `i_max` and `s_max` of a line, linecode or switch → PMD `cm_ub` and `sm_ub`; line
+  `va_diff_*` → `vad_lb`/`vad_ub`; `p_*` and `q_*` of a generator or source → `pg_*` and `qg_*`
 - BMOPF load `model` → PMD `POWER`, `CURRENT`, `IMPEDANCE`, `ZIP` or
   `EXPONENTIAL`, with `v_nom` as `vm_nom`. An `ArgumentError` is thrown for a
   voltage-dependent load that one PMD load cannot represent: `v_nom` or ZIP
@@ -40,8 +44,13 @@ BMOPFTools does not depend on PMD. Convert them to PMD's enums before calling
   neutral terminal, or a grounded terminal when both are zero
 - BMOPF transformer `v_nom_*` → PMD `vm_nom` unchanged: both are line-to-line
   for a three-phase winding, wye or delta
+- BMOPF `center_tap` and `n_winding` units → one PMD transformer with three or more
+  windings. A unit that PMD cannot represent is left out with a warning that says why.
+  An `ArgumentError` is thrown when units of two subtypes have one name
 
 # Notes
+- A limit that is set but has no counterpart in PMD's optimization is not exported. One
+  warning for each limit field names the elements.
 - A `settings` dict is always included in the output. Its `vbases_default` holds
   the largest phase voltage magnitude of each voltage source, at the source bus.
 - If the BMOPF net contains `_pmd` sub-dicts (carried through from a PMD
@@ -49,7 +58,7 @@ BMOPFTools does not depend on PMD. Convert them to PMD's enums before calling
 """
 function to_pmd(net::Dict{String,Any};
                 frequency::Union{Nothing,Real}=nothing, sbase::Real=1e6)::Dict{String,Any}
-    net = _checked_limits(net)
+    net = _with_materialized_core_shunts(_checked_limits(net))
     eng = Dict{String,Any}()
 
     # PMD requires this marker
@@ -66,8 +75,9 @@ function to_pmd(net::Dict{String,Any};
     # Build reverse terminal map: per bus, name → int
     terminal_int_map = _build_terminal_int_map(net)
 
+    held = _pmd_source_held_terminals(net, terminal_int_map)
     haskey(net, "bus") &&
-        (eng["bus"] = Dict(id => _bus_to_pmd(b, terminal_int_map[id], vscale, id)
+        (eng["bus"] = Dict(id => _bus_to_pmd(b, terminal_int_map[id], vscale, id, get(held, id, Int[]))
                            for (id, b) in net["bus"]))
 
     haskey(net, "line") &&
@@ -79,7 +89,7 @@ function to_pmd(net::Dict{String,Any};
                                 for (id, lc) in net["linecode"]))
 
     haskey(net, "voltage_source") &&
-        (eng["voltage_source"] = Dict(id => _voltage_source_to_pmd(vs, terminal_int_map, vscale, id)
+        (eng["voltage_source"] = Dict(id => _voltage_source_to_pmd(vs, terminal_int_map, vscale, pscale, id)
                                       for (id, vs) in net["voltage_source"]))
     for vs in values(get(eng, "voltage_source", Dict()))
         _ground_source_neutral!(eng, vs)
@@ -117,6 +127,7 @@ function to_pmd(net::Dict{String,Any};
         @warn "to_pmd: skipping capacitor '$cid' — PMD capacitor mapping not implemented."
     end
     _warn_tables_not_exported(net)
+    _warn_limits_not_exported(net, eng)
 
     haskey(net, "time_series") &&
         (eng["time_series"] = deepcopy(net["time_series"]))
@@ -152,6 +163,60 @@ function _warn_tables_not_exported(net::Dict{String,Any})
               "($(join(first(ids, 5), ", "))$(length(ids) > 5 ? ", …" : "")) — not mapped to PMD, " *
               "so PMD solves the network without them."
     end
+end
+
+# The limits that the export leaves out: table, fields, and why. PMD's fields and
+# optimization are those of version 0.16.
+const _PMD_LIMITS_NOT_EXPORTED = (
+    ("bus", ("vpos_min", "vpos_max", "vneg_max", "vzero_max", "vuf_max", "lvur_max", "pvur_max"),
+     "PMD's optimization has no limit on sequence voltages or unbalance"),
+    ("bus", ("va_diff_min", "va_diff_max"), "PMD has no limit on the angle between the phases of a bus"),
+    ("generator", ("i_max", "s_max"), "PMD limits only the active and reactive power of a generator"),
+    ("transformer", ("s_rating",),
+     "it is exported as the power base only. BMOPF also limits the power of each coil by it, which PMD cannot state"),
+    ("transformer", ("i_max_from", "i_max_to", "i_max"), "PMD does not limit the current of a winding"),
+    ("transformer", ("s_max",), "PMD has one power limit for the whole unit, not one per winding"),
+    ("transformer", ("tap_min", "tap_max", "tap_ratio_min", "tap_ratio_max"),
+     "the export holds every tap at its stored value"))
+
+# Whether a limit, a number or an array of them, restricts anything.
+_pmd_restricts(v) = v isa AbstractVector ? any(_pmd_restricts, v) : v isa Real && isfinite(v)
+
+function _pmd_lost_limit(table, subtype, d::AbstractDict, field)
+    table == "transformer" || return _pmd_restricts(get(d, field, nothing))
+    startswith(field, "tap") && return haskey(d, field) && !isempty(_free_taps(subtype, d))
+    if subtype in WINDING_LIST_SUBTYPES     # limits are per winding, and `s_rating` is none
+        return field in ("i_max", "s_max") && any(w -> w isa AbstractDict && _pmd_restricts(get(w, field, nothing)),
+                                                  get(d, "windings", []))
+    end
+    _pmd_restricts(get(d, field, nothing)) && (field != "s_rating" || d[field] > 0)
+end
+
+"""
+    _warn_limits_not_exported(net, eng)
+
+Warn once for each limit field that is set and that the export leaves out. A limit without
+effect, such as `Inf`, is not counted, nor is one of an element that is not exported.
+Two limits of a line are exported, but some PMD formulations do not apply them as stated,
+so each has a warning of its own.
+"""
+function _warn_limits_not_exported(net::Dict{String,Any}, eng::Dict{String,Any})
+    report(ids, table="line") = (sort!(ids); "$(length(ids)) $table(s) ($(join(first(ids, 5), ", "))$(length(ids) > 5 ? ", …" : ""))")
+    for (table, fields, reason) in _PMD_LIMITS_NOT_EXPORTED, field in fields
+        groups = table == "transformer" ? get(net, table, Dict()) : Dict("" => get(net, table, Dict()))
+        ids = [string(id) for (subtype, units) in groups if units isa AbstractDict for (id, d) in units
+               if d isa AbstractDict && haskey(get(eng, table, Dict()), id) && _pmd_lost_limit(table, subtype, d, field)]
+        isempty(ids) || @warn "to_pmd: limit `$field` not exported for $(report(ids, table)) — $reason."
+    end
+    angles = [string(id) for (id, l) in get(eng, "line", Dict()) if haskey(l, "vad_lb")]
+    isempty(angles) || @warn "to_pmd: angle limits `va_diff_min` and `va_diff_max` of $(report(angles)) exported " *
+        "as `vad_lb` and `vad_ub`, which PMD 0.16 enforces only in its formulations without an explicit neutral."
+    codes = get(eng, "linecode", Dict())
+    rating_of(l) = haskey(l, "sm_ub") ? l : get(codes, get(l, "linecode", ""), Dict())
+    rated = [string(id) for (id, l) in get(eng, "line", Dict()) if _pmd_restricts(get(rating_of(l), "sm_ub", nothing))]
+    isempty(rated) || @warn "to_pmd: power limit `s_max` of $(report(rated)) exported as `sm_ub`, which PMD 0.16 " *
+        "enforces with `ACRENPowerModel` and without an explicit neutral. `IVRENPowerModel` computes the power with the " *
+        "voltage of another bus."
 end
 
 # Written when neither the caller nor the network states a frequency.
@@ -280,8 +345,8 @@ end
 
 One limit per entry of `terminals`, as PMD expects, from the BMOPF array `field`,
 which has one entry per phase terminal in the same order. The neutral and a separate
-grounded return get `neutral`. The OPF counts such a return as a phase, so an array
-with an entry for it is accepted too; the entry has no effect at 0 V.
+grounded return get `neutral`. An array may also have an entry for such a return. The
+entry has no effect at 0 V.
 Accepts a scalar for robustness.
 """
 function _terminal_voltage_limits(b, field::AbstractString, terminals, neutral, id)
@@ -296,7 +361,61 @@ function _terminal_voltage_limits(b, field::AbstractString, terminals, neutral, 
     Float64[t < _PMD_NEUTRAL ? limit[t] : neutral for t in terminals]
 end
 
-function _bus_to_pmd(b::Dict{String,Any}, ints::Dict{String,Int}, vscale::Real, id)::Dict{String,Any}
+"""
+    _pmd_source_held_terminals(net, terminal_int_map) -> Dict{String,Vector{Int}}
+
+Per bus, the PMD numbers of the phase terminals whose voltage a source sets.
+"""
+function _pmd_source_held_terminals(net::Dict{String,Any}, terminal_int_map::Dict)
+    held = Dict{String,Vector{Int}}()
+    for vs in values(get(net, "voltage_source", Dict()))
+        ints = _terminal_map_to_connections(get(vs, "terminal_map", String[]), vs["bus"], terminal_int_map)
+        append!(get!(held, vs["bus"], Int[]), filter(<(_PMD_NEUTRAL), ints))
+    end
+    held
+end
+
+"""
+    _pair_voltage_limits_to_pmd!(pmd, b, vscale, id, held)
+
+Write the limits of bus `b` on the voltage between two terminals, `vpn_*` and `vpp_*`, as
+PMD's `vm_pair_lb` and `vm_pair_ub`: a list of `(terminal, terminal, limit)`. Only
+PMD's models with an explicit neutral read them. The BMOPF arrays follow the phases, and
+the pairs `i < j` of phases, in the order of `terminal_names`. An array may also have
+entries for a separate grounded return, which are matched to that terminal. A voltage
+that a source sets (`held`) has no limit.
+"""
+function _pair_voltage_limits_to_pmd!(pmd::Dict{String,Any}, b, vscale::Real, id, held)
+    terminals = pmd["terminals"]
+    conductors = filter(!=(_PMD_NEUTRAL), terminals)
+    phases = filter(<(_PMD_NEUTRAL), terminals)
+    to_neutral(ts) = [(t, _PMD_NEUTRAL) for t in ts]
+    to_phase(ts) = [(ts[i], ts[j]) for i in eachindex(ts) for j in i+1:length(ts)]
+    for (bound, key, none) in (("min", "vm_pair_lb", -Inf), ("max", "vm_pair_ub", Inf))
+        pairs = Tuple{Int,Int,Float64}[]
+        for (kind, among) in (("vpn", to_neutral), ("vpp", to_phase))
+            field = "$(kind)_$bound"
+            _limits_something(b, field) || continue
+            # Without a neutral there is no such voltage.
+            kind == "vpn" && !(_PMD_NEUTRAL in terminals) && continue
+            v = b[field]
+            found = among(conductors)
+            (v isa Real || length(v) != length(found)) && (found = among(phases))
+            v isa Real && (v = fill(v, length(found)))
+            length(v) == length(found) || throw(ArgumentError("to_pmd: bus '$id' has $(length(v)) entries " *
+                "in `$field` for $(length(found)) pair(s) of terminals."))
+            for ((s, t), limit) in zip(found, v)
+                (Float64(limit) == none || s in held || t in held) && continue
+                push!(pairs, (s, t, Float64(limit) / vscale))
+            end
+        end
+        isempty(pairs) || (pmd[key] = pairs)
+    end
+    pmd
+end
+
+function _bus_to_pmd(b::Dict{String,Any}, ints::Dict{String,Int}, vscale::Real, id,
+                     held=Int[])::Dict{String,Any}
     pmd = _merge_pmd_extra(Dict{String,Any}(), b)
     tnames = get(b, "terminal_names", String[])
     terminals = pmd["terminals"] = Int[ints[t] for t in tnames]
@@ -322,6 +441,13 @@ function _bus_to_pmd(b::Dict{String,Any}, ints::Dict{String,Int}, vscale::Real, 
         max.(_terminal_voltage_limits(b, "v_min", terminals, 0.0, id), 0.0) ./ vscale)
     _limits_something(b, "v_max") && (pmd["vm_ub"] =
         _terminal_voltage_limits(b, "v_max", terminals, Inf, id) ./ vscale)
+    # A source holds the neutral of its bus at 0 V.
+    vn_max = get(b, "vn_max", nothing)
+    k = findfirst(==(_PMD_NEUTRAL), terminals)
+    if vn_max isa Real && isfinite(vn_max) && k !== nothing && isempty(held) && !(_PMD_NEUTRAL in pmd["grounded"])
+        get!(pmd, "vm_ub", fill(Inf, length(terminals)))[k] = vn_max / vscale
+    end
+    _pair_voltage_limits_to_pmd!(pmd, b, vscale, id, held)
 
     pmd["status"] = "ENABLED"
     pmd
@@ -380,7 +506,32 @@ function _line_to_pmd(l::Dict{String,Any},
     pmd["t_connections"] = _terminal_map_to_connections(
         get(l, "terminal_map_to", String[]), l["bus_to"], terminal_int_map)
 
+    # A rating of the line takes the place of its linecode's, in PMD as in BMOPF.
+    _conductor_ratings_to_pmd!(pmd, l, length(pmd["f_connections"]))
+    # Both limit the angle at the from side minus that at the to side, in radians here.
+    # BMOPF requires both ends of the range. PMD eliminates the neutral before it reads them.
+    window = [get(l, field, nothing) for field in ("va_diff_min", "va_diff_max")]
+    if all(_pmd_restricts, window)
+        pmd["vad_lb"], pmd["vad_ub"] = (fill(rad2deg(Float64(v)), length(pmd["f_connections"])) for v in window)
+    end
+
     pmd["status"] = "ENABLED"
+    pmd
+end
+
+"""
+    _conductor_ratings_to_pmd!(pmd, d, n)
+
+Write the ratings `i_max` and `s_max` of a line or switch `d` with `n` conductors as
+PMD's `cm_ub` and `sm_ub`. Both models limit the total current, and the power from
+each conductor to ground, at both ends. A conductor without an entry is unlimited.
+"""
+function _conductor_ratings_to_pmd!(pmd::Dict{String,Any}, d::Dict{String,Any}, n::Int)
+    for (field, key) in (("i_max", "cm_ub"), ("s_max", "sm_ub"))
+        v = get(d, field, nothing)
+        v isa Union{Real,AbstractVector} || continue
+        pmd[key] = [k <= length(v) && v[k] !== nothing ? Float64(v[k]) : Inf for k in 1:n]
+    end
     pmd
 end
 
@@ -395,7 +546,7 @@ end
 
 function _voltage_source_to_pmd(vs::Dict{String,Any},
                                   terminal_int_map::Dict,
-                                  vscale::Real, id)::Dict{String,Any}
+                                  vscale::Real, pscale::Real, id)::Dict{String,Any}
     pmd = _merge_pmd_extra(Dict{String,Any}(), vs)
     pmd["bus"] = vs["bus"]
     pmd["connections"] = _terminal_map_to_connections(
@@ -416,6 +567,13 @@ function _voltage_source_to_pmd(vs::Dict{String,Any},
     for k in setdiff(eachindex(connections), phases)
         length(get(pmd, "vm", ())) >= k && !iszero(pmd["vm"][k]) && throw(ArgumentError(
             "to_pmd: voltage source '$id' holds its neutral at $(pmd["vm"][k]) V; PMD holds it at 0 V."))
+    end
+    # One limit per phase, on the power between the phase and the neutral.
+    for (field, key, none) in (("p_min", "pg_lb", -Inf), ("p_max", "pg_ub", Inf),
+                               ("q_min", "qg_lb", -Inf), ("q_max", "qg_ub", Inf))
+        v = get(vs, field, nothing)
+        v isa AbstractVector && any(x -> x isa Real && isfinite(x), v) || continue
+        pmd[key] = [k <= length(v) ? Float64(v[k]) / pscale : none for k in eachindex(phases)]
     end
     for key in ("vm", "va")
         v = get(pmd, key, ())
@@ -612,7 +770,7 @@ function _switch_to_pmd(sw::Dict{String,Any},
     pmd["t_connections"] = _terminal_map_to_connections(
         get(sw, "terminal_map_to", String[]), sw["bus_to"], terminal_int_map)
 
-    haskey(sw, "i_max") && (pmd["cm_ub"] = sw["i_max"])
+    _conductor_ratings_to_pmd!(pmd, sw, length(pmd["f_connections"]))
     pmd["status"] = "ENABLED"
     pmd
 end
@@ -623,29 +781,20 @@ function _transformers_to_pmd(xfmr_dict::Dict{String,Any},
     result = Dict{String,Any}()
     for (subtype, subtypes_dict) in xfmr_dict
         subtypes_dict isa Dict || continue
-        if subtype in WINDING_LIST_SUBTYPES
-            # PowerModelsDistribution has no general n-winding transformer; skip
-            # these rather than emit a malformed two-winding object.
-            for id in keys(subtypes_dict)
-                @warn "to_pmd: skipping n_winding transformer '$id' — " *
-                      "PMD has no general n-winding transformer model."
-            end
-            continue
-        end
-        if subtype == "center_tap"
-            # A split-phase transformer needs PMD's 3-winding representation;
-            # a 2-winding WYE-WYE with a 3-terminal secondary is malformed.
-            # Skip rather than emit an element PMD cannot interpret.
-            for id in keys(subtypes_dict)
-                @warn "to_pmd: skipping center_tap transformer '$id' — the " *
-                      "split-phase (3-winding) PMD mapping is not implemented; " *
-                      "exporting it as a 2-winding WYE-WYE would be malformed."
-            end
-            continue
-        end
         for (id, xfmr) in subtypes_dict
-            labels = _pmd_side_neutral_labels(net, xfmr, "to")
-            pmd_xfmr = _transformer_to_pmd(xfmr, subtype, terminal_int_map, vscale, pscale; neutral_labels=labels)
+            haskey(result, id) && throw(ArgumentError("to_pmd: two transformers of different " *
+                "subtypes are named '$id', and PMD has one table for all. Rename one."))
+            if subtype == "center_tap" || subtype in WINDING_LIST_SUBTYPES
+                pmd_xfmr = _wound_unit_to_pmd(xfmr, subtype, terminal_int_map, vscale, pscale)
+                if pmd_xfmr isa String
+                    @warn "to_pmd: skipping $subtype transformer '$id' — $pmd_xfmr. " *
+                          "PMD solves the network without it."
+                    continue
+                end
+            else
+                labels = _pmd_side_neutral_labels(net, xfmr, "to")
+                pmd_xfmr = _transformer_to_pmd(xfmr, subtype, terminal_int_map, vscale, pscale; neutral_labels=labels)
+            end
             get!(pmd_xfmr, "source_id", "transformer.$id")
             result[id] = pmd_xfmr
         end
@@ -657,10 +806,162 @@ end
 _pmd_side_neutral_labels(net, xfmr, side) =
     union(_pmd_winding_neutral_labels(net, get(xfmr, "bus_$side", "")), (_GROUNDED_REFERENCE_LABEL,))
 
+# One winding of `_wound_unit_to_pmd`. `connections` and `polarity` are written so that PMD
+# couples the same coils as BMOPF. `v` is the coil voltage in V, `r` the resistance of a
+# coil in Ω at that voltage, and `tap` the multiplier of the winding's turns.
+const _PmdWinding = @NamedTuple{bus::String, connections::Vector{Int}, delta::Bool, polarity::Int,
+                                v::Float64, r::Float64, tap::Float64}
+
+"""
+    _wound_unit_to_pmd(xfmr, subtype, terminal_int_map, vscale, pscale) -> Union{Dict{String,Any},String}
+
+A `center_tap` or `n_winding` unit as one PMD transformer with a list of windings, or the
+reason why PMD cannot represent it.
+
+PMD builds the unit that BMOPF and OpenDSS define: one ideal coupling per winding to a
+common internal voltage, the resistance of each winding, and a leakage network with the
+given reactance between every pair of windings. The bases are:
+
+- `vm_nom` is √n times the coil voltage for a wye winding of n coils, and the coil
+  voltage for a delta winding. Both then mean the same internal voltage;
+- `rw` and `xsc` are per unit of n·v²/S, for n coils of voltage v and the rating S of the
+  unit: each winding's own voltage for `rw`, and that of winding 1 for `xsc`, which lists
+  the pairs (1,2), (1,3), …, (2,3), …;
+- `noloadloss` and `cmag` are per unit of S/(n·v²) at winding 2, where the branch sits in
+  PMD as in OpenDSS and BMOPF. A capacitive branch has a negative `cmag`.
+
+Every winding gets the same `sm_nom`, since it is only a base here.
+"""
+function _wound_unit_to_pmd(xfmr::Dict{String,Any}, subtype::String, terminal_int_map::Dict,
+                            vscale::Real, pscale::Real)::Union{Dict{String,Any},String}
+    s = get(xfmr, "s_rating", nothing)
+    _positive_number(s) || return "its `s_rating` is not a positive number, and PMD's impedances are per unit of it"
+    parts = try
+        (subtype == "center_tap" ? _center_tap_windings : _n_winding_windings)(xfmr, terminal_int_map)
+    catch err
+        err isa ArgumentError || rethrow()
+        return err.msg
+    end
+    parts isa String && return parts
+    windings, x, g, b = parts
+    n = length(windings)
+    all(w -> isfinite(w.v) && w.v > 0, windings) || return "a winding has no positive nominal voltage"
+    all(w -> isfinite(w.r), windings) && all(isfinite, x) && isfinite(g) && isfinite(b) ||
+        return "an impedance or admittance is not a finite number"
+    coils = w -> w.delta ? length(w.connections) : length(w.connections) - 1
+    allequal(coils.(windings)) || return "its windings have different numbers of coils"
+    m = coils(windings[1])
+
+    # PMD inverts the leakage matrix of the reactances alone, which is singular when a
+    # combination of windings has no leakage. It handles the unit without any reactance.
+    leakage = [i == j ? x[1, i+1] : (x[1, i+1] + x[1, j+1] - x[i+1, j+1]) / 2 for i in 1:n-1, j in 1:n-1]
+    all(iszero, leakage) || rank(leakage; rtol=_PMD_LEAKAGE_RANK_RTOL) == n - 1 || return "its " *
+        "short-circuit reactances leave a combination of windings without leakage, and PMD 0.16 inverts their matrix"
+    all(iszero, leakage) && all(w -> iszero(w.r), windings) && !(iszero(g) && iszero(b)) &&
+        return "it has a core branch but no series impedance, and PMD 0.16 loses the branch then"
+
+    # PMD 0.16 takes a polarity of -1 on winding 3 for a center-tapped unit that its own
+    # OpenDSS reader wrote. It then sets start angles for two terminals at the bus and at all
+    # buses it feeds, in a loop that does not end if lines form a cycle. Reversing all
+    # windings changes no voltage or current outside the unit.
+    flip = n >= 3 && windings[3].polarity == -1 ? -1 : 1
+    zbase = [m * w.v^2 / s for w in windings]
+
+    pmd = _merge_pmd_extra(Dict{String,Any}(), xfmr)
+    pmd["bus"] = [w.bus for w in windings]
+    pmd["connections"] = [w.connections for w in windings]
+    pmd["configuration"] = [w.delta ? "DELTA" : "WYE" for w in windings]
+    pmd["polarity"] = [flip * w.polarity for w in windings]
+    pmd["vm_nom"] = [(w.delta ? 1.0 : sqrt(m)) * w.v / vscale for w in windings]
+    pmd["sm_nom"] = fill(s / pscale, n)
+    pmd["rw"] = [w.r / z for (w, z) in zip(windings, zbase)]
+    pmd["xsc"] = [x[i, j] / zbase[1] for i in 1:n for j in i+1:n]
+    pmd["noloadloss"] = g * zbase[2]
+    pmd["cmag"] = iszero(b) ? 0.0 : -b * zbase[2]
+    pmd["tm_set"] = [fill(w.tap, m) for w in windings]
+    pmd["tm_fix"] = [fill(true, m) for _ in windings]
+    pmd["status"] = "ENABLED"
+    pmd
+end
+
+# A leakage matrix whose smallest singular value is below this share of its largest is
+# singular: the value is a few rounding errors of the entries, which come from a few
+# sums of data in double precision. `_nw_ideal_modes` tests the same share.
+const _PMD_LEAKAGE_RANK_RTOL = 1e-10
+
+# The windings, reactances between each pair (Ω on a coil of winding 1) and core branch
+# (S on a coil of winding 2) of a split-phase unit, or the reason why it has none.
+function _center_tap_windings(xfmr::Dict{String,Any}, terminal_int_map::Dict)
+    from, to = get(xfmr, "terminal_map_from", []), get(xfmr, "terminal_map_to", [])
+    length(from) == 2 && length(to) == 3 || return "it needs two terminals on the from side and three on the to side"
+    f = _terminal_map_to_connections(from, xfmr["bus_from"], terminal_int_map)
+    leg1, center, leg2 = _terminal_map_to_connections(to, xfmr["bus_to"], terminal_int_map)
+    v1, v2 = (v isa Real ? Float64(v) : NaN for v in (get(xfmr, "v_nom_from", nothing), get(xfmr, "v_nom_to", nothing)))
+    z1, (z2, z3) = _xfmr_series_ohms(xfmr, "from"), _center_tap_leg_ohms(xfmr)
+    # The star of leakages, referred to winding 1.
+    arms = [imag(z1), imag(z2) * (v1 / v2)^2, imag(z3) * (v1 / v2)^2]
+    x = [i == j ? 0.0 : arms[i] + arms[j] for i in 1:3, j in 1:3]
+    # The second leg runs from the center to its terminal. PMD wants the return of a coil
+    # last, also where that is the center, so the coil is listed backwards and reversed.
+    windings = _PmdWinding[
+        (bus=xfmr["bus_from"], connections=f, delta=false, polarity=1, v=v1, r=real(z1), tap=_xfmr_tap_mult(xfmr)),
+        (bus=xfmr["bus_to"], connections=[leg1, center], delta=false, polarity=1, v=v2, r=real(z2), tap=1.0),
+        (bus=xfmr["bus_to"], connections=[leg2, center], delta=false, polarity=-1, v=v2, r=real(z3), tap=1.0)]
+    (windings, x, Float64(get(xfmr, "g_no_load", 0.0)), Float64(get(xfmr, "b_no_load", 0.0)))
+end
+
+# The same for a unit with a list of windings.
+function _n_winding_windings(xfmr::Dict{String,Any}, terminal_int_map::Dict)
+    ws = _nw_windings(xfmr)
+    length(ws) >= 2 || return "it lists fewer than two windings"
+    _check_nw_couplings("its data are incomplete", xfmr)
+    isempty(_xfmr_neutral_grounding_issues(xfmr, "n_winding")) ||
+        return "it states a neutral impedance, which an n_winding unit does not model"
+    raw = xfmr["windings"]
+    tap_fields = ("tap", "tap_min", "tap_max", "tap_ratio_min", "tap_ratio_max")
+    if haskey(xfmr, "tap_ratio") || any(haskey(d, k) for d in (xfmr, raw...) for k in tap_fields)
+        return "it has a tap of the whole unit or a tap range; only a fixed `tap_ratio` of a winding is exported"
+    end
+    windings = _PmdWinding[]
+    for (k, w) in enumerate(ws)
+        _nw_native_map(w.terminal_map) || return "winding $k: $_NW_MAP_DOMAIN"
+        phases, neutral = _nw_phase_terminals(w.terminal_map)
+        delta = w.connection == "DELTA"
+        w.connection in ("WYE", "DELTA") || return "winding $k has configuration \"$(w.connection)\""
+        delta && length(phases) != 3 && return "delta winding $k does not have three phases"
+        delta || neutral !== nothing ||
+            return "wye winding $k has no neutral terminal, which PMD needs"
+        c = _terminal_map_to_connections(delta ? phases : [phases; neutral], w.bus, terminal_int_map)
+        polarity = 1
+        if delta && w.delta_roll < 0
+            # PMD joins coil k to terminals k and k+1, here they are k and k-1.
+            c, polarity = c[[3, 1, 2]], -1
+        elseif length(c) == 2 && c[1] == _PMD_NEUTRAL
+            # PMD wants the neutral last.
+            c, polarity = reverse(c), -1
+        end
+        tap = get(raw[k], "tap_ratio", 1.0)
+        _positive_number(tap) || return "the `tap_ratio` of winding $k is not a positive number"
+        push!(windings, (bus=w.bus, connections=c, delta=delta, polarity=polarity,
+                         v=w.v_nom, r=w.r_winding, tap=Float64(tap)))
+    end
+    n = length(ws)
+    x = [i == j ? 0.0 : Float64(xfmr["x_sc"]["$(min(i, j))_$(max(i, j))"]) for i in 1:n, j in 1:n]
+    (windings, x, Float64(get(xfmr, "g_no_load", 0.0)), Float64(get(xfmr, "b_no_load", 0.0)))
+end
+
+# `parse_bmopf` turns a `no_load_shunt` into a shunt of the network. A network built in
+# memory can still have one, and its export needs the same.
+function _with_materialized_core_shunts(net::Dict{String,Any})
+    any(haskey(unit, "no_load_shunt") for units in values(get(net, "transformer", Dict())) if units isa AbstractDict
+        for unit in values(units) if unit isa AbstractDict) || return net
+    _materialize_transformer_core_shunts!(deepcopy(net))
+end
+
 """
     _ground_winding_neutrals!(eng, net, terminal_int_map)
 
-Write the internal neutral grounding of the exported two-winding transformers
+Write the internal neutral grounding of the exported transformers
 (`r/x_neutral_*`, OpenDSS `rneut`/`xneut`) as a shunt at the terminal where the
 winding neutral sits, which is the branch that BMOPF has there. A zero impedance
 grounds the terminal. The `rg` and `xg` of a PMD bus are not used for a finite one:
@@ -668,14 +969,15 @@ PMD 0.16 converts them to a shunt without a status, on which its solve stops.
 """
 function _ground_winding_neutrals!(eng::Dict{String,Any}, net::Dict{String,Any}, terminal_int_map::Dict)
     for (subtype, units) in get(net, "transformer", Dict()), (id, xfmr) in (units isa Dict ? units : ())
-        # These are not exported, with a warning of their own.
-        (subtype == "center_tap" || subtype in WINDING_LIST_SUBTYPES) && continue
+        # A skipped unit has a warning of its own, and an n_winding unit no such branch.
+        haskey(get(eng, "transformer", Dict()), id) && !(subtype in WINDING_LIST_SUBTYPES) || continue
         for side in ("from", "to")
             fields = [k for k in ("r_neutral_$side", "x_neutral_$side") if haskey(xfmr, k)]
             isempty(fields) && continue
             labels = _pmd_side_neutral_labels(net, xfmr, side)
             tmap = get(xfmr, "terminal_map_$side", String[])
-            k = subtype == "single_phase" ? _xfmr_return_pos(tmap, labels) : _neutral_pos(tmap, labels)
+            k = subtype == "center_tap" ? 2 :   # the return of the coil, and the center
+                subtype == "single_phase" ? _xfmr_return_pos(tmap, labels) : _neutral_pos(tmap, labels)
             bus = get(get(eng, "bus", Dict()), get(xfmr, "bus_$side", ""), nothing)
             if bus === nothing || !all(f -> xfmr[f] isa Real, fields) ||
                any(issue -> issue.side == side, _xfmr_neutral_grounding_issues(xfmr, subtype, labels))
@@ -834,16 +1136,6 @@ function _transformer_to_pmd(xfmr::Dict{String,Any}, subtype::String,
     get!(pmd, "xsc", zeros(1))
     get!(pmd, "noloadloss", 0.0)
     get!(pmd, "cmag", 0.0)
-    # Free-tap bounds and per-winding current limits have no faithful PMD
-    # counterpart in this exporter — warn instead of dropping silently.
-    for k in ("tap_min", "tap_max")
-        haskey(xfmr, k) && @warn "to_pmd: transformer field `$k` dropped — " *
-            "free-tap bounds are not mapped to PMD (tm_lb/tm_ub not emitted)."
-    end
-    for k in ("i_max_from", "i_max_to")
-        haskey(xfmr, k) && @warn "to_pmd: transformer field `$k` dropped — " *
-            "PMD has no per-winding current limit on the ENGINEERING transformer."
-    end
     tr = get(xfmr, "tap_ratio", nothing)
     if tr !== nothing && !(tr isa Number && isapprox(Float64(tr), 1.0))
         @warn "to_pmd: regulator `tap_ratio` dropped — the $(subtype) subtype " *
