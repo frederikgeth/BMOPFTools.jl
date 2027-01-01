@@ -11,7 +11,8 @@
 One equation evaluated on every row it applies to. Row `r` belongs to row
 `element[r]` of the table named `table` (0 for a nodal balance, which belongs to no
 element) and to node `node[r]` (a DC node for `dc_ohm`). It holds when
-`residual[r] <= tolerance[r]`, both in `unit`. A residual of `NaN` was not assessed.
+`residual[r] <= tolerance[r]`, both in `unit`. A residual or tolerance of `NaN` was not
+assessed: a value is missing, or the voltages do not resolve the current.
 """
 struct EquationCheck
     table::Symbol
@@ -123,8 +124,11 @@ function _check_solution_shape(t::NetworkTables, s::NetworkSolution)
     end
 end
 
-_current_tolerance(tol, name, scale) =
-    _resid_tolerance(tol[name * "_abs"], tol[name * "_rtol"], scale, tol["current_residual_max_A"])
+# A current row; one between its tolerance and its limit keeps its residual and is not assessed.
+function _add_current_row!(c::EquationCheck, element, node, residual, current, scale, tol, name)
+    tolerance, limit = _current_limits(tol, name, current, scale)
+    _add_row!(c, element, node, residual, tolerance < residual <= limit ? NaN : tolerance)
+end
 
 # The rows of Y with the shunts and lines, and each transformer at its reported tap.
 function _balance_check(t, s, system, units, tol)
@@ -134,6 +138,9 @@ function _balance_check(t, s, system, units, tol)
     _stamp_lines!(I, J, Y, t, system.blocks, system.cutoffs, of_node)
     _stamp_shunts!(I, J, Y, t, of_node)
     unknown = falses(n)
+    V = [s.v[k] for k in system.rows.node]
+    passing = zeros(n)
+    _add_line_currents!(passing, t, system.blocks, system.cutoffs, of_node, s.v)
     labels = _xfmr_neutral_labels(system.xfmrs.net)
     for (; unit, buses, record) in units
         primitive, tap_reason, _ = _resid_transformer_primitive(unit.x, unit.subtype, record, labels, system.cutoffs)
@@ -144,10 +151,11 @@ function _balance_check(t, s, system, units, tol)
             continue
         end
         rows = [of_node[_node_number(t, system.xfmrs, node)] for node in primitive[1]]
-        tap_reason === nothing ? _scatter!(I, J, Y, rows, primitive[2]) : (unknown[rows] .= true)
+        tap_reason === nothing || (unknown[rows] .= true; continue)
+        _scatter!(I, J, Y, rows, primitive[2])
+        _add_element_currents!(passing, rows, primitive[2], V)
     end
     matrix = sparse(I, J, Y, n, n)
-    V = [s.v[k] for k in system.rows.node]
     residual = matrix * V
     scale = abs.(matrix) * abs.(V)
 
@@ -155,6 +163,7 @@ function _balance_check(t, s, system, units, tol)
         node == 0 && return
         residual[of_node[node]] -= current
         scale[of_node[node]] += abs(current)
+        passing[of_node[node]] += abs(current)
     end
     for (kind, array, sign) in ((:load, s.i_load, -1), (:generator, s.i_generator, 1),
                                 (:ibr, s.i_ibr, 1), (:voltage_source, s.i_voltage_source, 1))
@@ -181,7 +190,7 @@ function _balance_check(t, s, system, units, tol)
     for r in 1:n
         node = system.rows.node[r]
         unknown[r] ? _add_unassessed!(check, 0, node) :
-            _add_row!(check, 0, node, abs(residual[r]), _current_tolerance(tol, "kcl", scale[r]))
+            _add_current_row!(check, 0, node, abs(residual[r]), passing[r], scale[r], tol, "kcl")
     end
     return check
 end
@@ -251,8 +260,8 @@ function _line_check(t, s, system, tol)
                 current += own - other
                 scale += abs(own) + abs(other)
             end
-            _add_row!(check, i, near[a], abs(reported[a] - current),
-                      _current_tolerance(tol, "branch_current", scale))
+            _add_current_row!(check, i, near[a], abs(reported[a] - current), abs(reported[a]) + abs(current),
+                              scale, tol, "branch_current")
         end
     end
     return check
@@ -300,9 +309,9 @@ function _transformer_checks(t, s, units, tol)
                 (n_winding, t.n_winding.winding_ptr[row] + j - 1, s.i_winding) :
                 (two_bus, row, j == 1 ? s.i_transformer_from : s.i_transformer_to)
             reported = array[element][w.k]
-            _add_row!(check, element, _find_node(t.node.terminal, bus_nodes(t, buses[j]), w.terminal),
-                      abs(reported - state.current),
-                      _current_tolerance(tol, "branch_current", state.scale + abs(reported)))
+            _add_current_row!(check, element, _find_node(t.node.terminal, bus_nodes(t, buses[j]), w.terminal),
+                              abs(reported - state.current), abs(reported) + abs(state.current),
+                              state.scale + abs(reported), tol, "branch_current")
         end
     end
     return two_bus, n_winding

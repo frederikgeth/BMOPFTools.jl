@@ -128,10 +128,12 @@ Acceptance tolerances and informational checks of `profile_solution` on a suppli
 | `solution.load_residual_rtol` | `1e-6` | float | — | Relative part of the load residual tolerance: a fraction of the apparent power of the coil's setpoint, or of its load law at the reported voltage. `0` leaves the absolute part alone. | `E.SOL.LOAD_RESIDUAL`, `E.SOL.LOAD_MODEL_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.pf_residual_rtol` | `0.001` | float | — | Reports a fixed-power-factor IBR whose residual, relative to its rating, exceeds this. | `E.SOL.IBR_PF_DEVIATION` | `profile_solution`, `solution_check` |
 | `solution.equation_residuals` | `true` | bool | — | `false` skips the recomputed circuit equations (nodal current balance, line end and transformer winding currents, device power) and reports them as not assessed. For a result that is not meant to be a circuit solution. | `E.SOL.KCL_RESIDUAL`, `E.SOL.BRANCH_CURRENT_RESIDUAL`, `E.SOL.DEVICE_POWER_RESIDUAL` | `profile_solution`, `solution_check` |
-| `solution.kcl_rtol` | `1e-6` | float | — | Kirchhoff's current law fails at a bus terminal whose residual exceeds `kcl_abs` plus this fraction of the numerical scale of the row: the sum of the admittance-voltage products and of the injected current magnitudes. The scale measures cancellation, not a physical current; see `current_residual_max_A`. | `E.SOL.KCL_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.kcl_rtol` | `1e-6` | float | — | Kirchhoff's current law fails at a bus terminal whose residual exceeds `kcl_abs` plus this fraction of the numerical scale of the row: the sum of the admittance-voltage products and of the injected current magnitudes. The scale measures how far a relative voltage error moves the sum, not a physical current; `current_resolution_rtol` limits what passes. | `E.SOL.KCL_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.kcl_abs` | `1e-6` | float | A | Absolute floor of the nodal current-balance tolerance. | `E.SOL.KCL_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.branch_current_rtol` | `1e-6` | float | — | A reported line end, transformer winding, capacitor or element earth current fails when it differs from the recomputed one by more than `branch_current_abs` plus this fraction of the numerical scale of the row (the sum of the magnitudes of its terms). A transformer rating is decided on the recomputed current when its loading is outside this tolerance of the acceptance limit. | `E.SOL.BRANCH_CURRENT_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.branch_current_abs` | `1e-6` | float | A | Absolute floor of the line end and transformer winding current tolerance. | `E.SOL.BRANCH_CURRENT_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.current_resolution_rtol` | `0.001` | float | — | To pass, the residual of a nodal current balance or of a line end, transformer winding or capacitor current must be at most the absolute part plus this fraction of the physical current of the row: the sum of the magnitudes of the currents it compares. A larger residual below the failure limit (`kcl_rtol`, `branch_current_rtol`) is not assessed, because the reported voltages do not resolve the current. | `W.SOL.CHECK_UNASSESSED` | `profile_solution`, `solution_check` |
+| `solution.current_resolution_A` | `0.001` | float | A | The current that takes the place of `current_resolution_rtol` times the physical current where that is smaller, as on an unloaded conductor. | `W.SOL.CHECK_UNASSESSED` | `profile_solution`, `solution_check` |
 | `solution.current_residual_max_A` | `0` | float | A | When positive, caps the tolerance of the nodal current balance and of the line end and transformer winding currents: a residual above this fails whatever the numerical scale of the row. `0` leaves the numerical tolerance alone. | `E.SOL.KCL_RESIDUAL`, `E.SOL.BRANCH_CURRENT_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.connection_voltage_rtol` | `1e-6` | float | — | The voltages on the two sides of a closed switch, an internal transformer bond or a zero-impedance line may differ by `connection_voltage_abs` plus this fraction of the larger magnitude. | `E.SOL.CONNECTION_VOLTAGE_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.connection_voltage_abs` | `1e-6` | float | V | Absolute floor of the ideal-connection voltage tolerance. | `E.SOL.CONNECTION_VOLTAGE_RESIDUAL` | `profile_solution`, `solution_check` |
@@ -409,6 +411,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `W.PROV.XFMR_LOSS_ATYPICAL` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.loss_tolerance` |
 | `W.PROV.XFMR_XR_ATYPICAL` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.xr_band_factor` |
 | `W.PROV.XFMR_Z_ATYPICAL` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.z_band_factor` |
+| `W.SOL.CHECK_UNASSESSED` | `solution.current_resolution_rtol`, `solution.current_resolution_A` |
 | `W.SOL.EARTH_VOLTAGE_RISE` | `solution.earth_voltage_rise_max_v`, `solution.earth_voltage_rise_max_fraction` |
 | `W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE` | `solution.global_gap_rtol`, `solution.global_gap_abs` |
 | `W.SOL.INIT_LARGE_ERROR` | `solution.init_rel_error_max` |
@@ -674,18 +677,25 @@ pf_residual_rtol = 1e-3
 # result that is not meant to be a circuit solution; the checks are then
 # reported as not assessed.
 equation_residuals = true
-# Nodal current balance (Kirchhoff's current law) at each reported terminal:
-# the residual is compared with kcl_abs plus kcl_rtol times the numerical
-# scale of the row, the sum of |Y_ij|·|V_j| and of the injected current
-# magnitudes. That scale measures cancellation in evaluating the sum, not a
-# physical current: on an unloaded 1 mΩ line at 1 kV it is 1 MA, and 1e-6 of
-# it accepts 2 A. Use current_residual_max_A for an engineering threshold.
+# Nodal current balance (Kirchhoff's current law) at each reported terminal: a
+# residual fails above kcl_abs plus kcl_rtol times the numerical scale of the
+# row, the sum of |Y_ij|·|V_j| and of the injected current magnitudes. That is
+# how far a relative voltage error of kcl_rtol can move the sum, not a physical
+# current: on an unloaded 1 mΩ line at 1 kV the scale is 2 MA, and 1e-6 of it
+# is 2 A. current_resolution_rtol limits what passes.
 kcl_rtol = 1e-6
 kcl_abs = 1e-6
 # Reported line end and transformer winding currents against the currents recomputed from the
 # reported voltages, with the same kind of numerical scale
 branch_current_rtol = 1e-6
 branch_current_abs = 1e-6
+# To pass, a current residual must also be at most this fraction of the physical
+# current of the row (the sum of the magnitudes of the currents it compares), or
+# current_resolution_A [A] if that is larger, plus the absolute part above. A
+# residual between that and the failure limit is not assessed: the reported
+# voltages do not resolve the current.
+current_resolution_rtol = 1e-3
+current_resolution_A = 1e-3
 # When positive, an engineering cap on the tolerance of the nodal balance and
 # the line end and transformer winding currents [A]: a residual above it fails whatever the scale.
 # 0 leaves the numerical tolerance alone.

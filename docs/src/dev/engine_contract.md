@@ -239,8 +239,8 @@ values. Each check has one row per equation with a residual and a tolerance:
 
 | Check | Equation | Unit | Tolerance settings |
 |---|---|---|---|
-| `nodal_balance` | currents of lines, shunts, capacitors and transformers at the reported voltages, against the reported device, switch and earth currents | A | `kcl_abs`, `kcl_rtol` |
-| `line_currents` | reported end currents against the line equations | A | `branch_current_abs`, `branch_current_rtol` |
+| `nodal_balance` | currents of lines, shunts, capacitors and transformers at the reported voltages, against the reported device, switch and earth currents | A | `kcl_abs`, `kcl_rtol`, `current_resolution_rtol`, `current_resolution_A` |
+| `line_currents` | reported end currents against the line equations | A | `branch_current_abs`, `branch_current_rtol`, `current_resolution_rtol`, `current_resolution_A` |
 | `transformer_currents`, `winding_currents` | reported winding currents against the transformer equations at the reported tap | A | the same |
 | `closed_switches`, `ideal_lines`, `regulator_bonds` | equal voltages at both ends of a closed switch, a line conductor without impedance, and the common terminals of a regulator | V | `connection_voltage_abs`, `connection_voltage_rtol` |
 | `open_switches` | no current | A | `branch_current_abs` |
@@ -252,13 +252,17 @@ values. Each check has one row per equation with a residual and a tolerance:
 The settings are in the `[solution]` section of the configuration
 ([reference](../config_reference.md)). A relative tolerance applies to the sum of the
 magnitudes of the terms in a current equation, to the larger voltage in a voltage
-equation, and to the apparent power of the load coil. [`profile_solution`](@ref) uses the same
+equation, and to the apparent power of the load coil. A current row that is within that
+tolerance passes only if its residual is also small against the physical current
+([how a current row is judged](../results.md)); otherwise its tolerance is `NaN` and it
+is not assessed. [`profile_solution`](@ref) uses the same
 settings.
 
 `check_status` returns `:failed` if a residual exceeds its tolerance, else
 `:indeterminate` if a row could not be assessed, else `:passed`. A row is not assessed
 when a value it needs is `NaN`, or when the voltages do not determine the current, as
-for a line without impedance. An engine that reports every value can therefore still get
+for a line without impedance, or do not resolve it, as for rounded voltages across a
+very low impedance. An engine that reports every value can therefore still get
 `:indeterminate` on a network with such a line.
 
 ### What a pass means
