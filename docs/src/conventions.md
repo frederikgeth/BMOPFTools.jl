@@ -898,6 +898,7 @@ downstream code should treat them as advisory.
 | `powerio_source_metadata` | `from_dss` | Source-level facts PowerIO reports about the parsed deck. |
 | `powerio_source_semantics` | `from_dss` | Source semantics with no BMOPF field, such as load voltage-validity thresholds and authored transformer `leadlag`. |
 | `powerio_intake_repairs` | `from_dss` | Repairs applied on intake (for example the multi-winding `%R` base); present only when one was applied. |
+| `opendss_dropped_elements` | `from_dss` | The OpenDSS elements missing from the network, with class, name, buses and reason; present only when there are any. See [Elements that are not imported](@ref dropped-elements). |
 | `opendss_ground_references` | `from_dss` | Per-bus record of materialized OpenDSS node-0 returns (`n_ref`). See [the earth terminal](@ref earth-terminal). |
 | `explicit_transformer_core_shunts` | [`parse_bmopf`](@ref), `from_dss` | For each transformer whose `no_load_shunt` was materialized as a bus shunt: the owning transformer, the shunt id and the source values. |
 | `frequency_source` | `from_dss` | `"powerio"` when `meta.frequency` was captured from the parsed OpenDSS base frequency, or `"override"` when the `frequency=` keyword supplied it. |

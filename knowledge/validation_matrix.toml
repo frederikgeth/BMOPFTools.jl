@@ -354,6 +354,26 @@ fixtures = [
   "test/data/pf_comparison/pf_1ph_perfectneutral.dss",
 ]
 
+[[row.evidence]]
+kind = "opendss"
+note = "A reactor to earth read with from_dss from a deck that does not state its second bus."
+
+[[row.evidence.check]]
+id = "earth-reactor-import"
+test = "test/dss_import_gate_opendss_tests.jl"
+testsets = ["a reactor without bus2 is an impedance to earth"]
+question = "Does a reactor given by R and X without bus2 import as the impedance to earth that OpenDSS gives it?"
+observable = "nodal admittance matrix of ten reactors on one to three nodes, at 50 and 60 Hz, against the phase block of the primitive admittance OpenDSS reports; complex node voltages of the four-wire feeder that holds each of them"
+unit = "S, V"
+threshold = "RTOL_IDENTITY on the admittance, ORACLE_PF_ATOL_V or ORACLE_PF_RTOL on the voltages"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.NodeOrder() and CktElement.YPrim() of the reactor, and the node voltages of the solved deck"
+data_path = "One deck. OpenDSS reads it directly; BMOPFTools reads it with from_dss."
+shared = "The deck. The import reads the reactor's properties on its own, because PowerIO does not model this form."
+open_question = "A reactor with a parallel resistance, a stated base frequency or a rating is not imported, and is reported as dropped."
+
 # ---------------------------------------------------------------------------
 shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
