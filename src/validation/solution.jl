@@ -56,10 +56,12 @@ end
 # `a`-`b`, `vpp_min`/`vpp_max`). Per-phase arrays follow the phase terminals
 # in `terminal_names` order, neutral and earth excluded; pair arrays follow
 # the upper triangle (i < j) of that order, so a pair index never shifts. A
-# scalar applies to every entry. Ordered v, then vpn, then vpp.
-function _bus_voltage_limits(net, earth=_earth_labels(net))
+# scalar applies to every entry. `held` marks a voltage that the grounding holds at
+# 0 V (`_held_by_grounding`): the OPF build has no row for its limits, so no reader
+# judges them. Ordered v, then vpn, then vpp.
+function _bus_voltage_limits(net, earth=_earth_labels(net), grounded=_grounded_terminals(net))
     E = @NamedTuple{bus::String, flavour::String, a::String, b::Union{String,Nothing},
-                    label::String, lb::Any, ub::Any}
+                    label::String, lb::Any, ub::Any, held::Bool}
     out = E[]
     # An entry that means "no limit" reads as an absent one (`io/unlimited_ratings.jl`).
     function at(v, k, field)
@@ -77,9 +79,10 @@ function _bus_voltage_limits(net, earth=_earth_labels(net))
             nt = _neutral_terminal(bus)
             flavour == "vpn" && nt === nothing && continue
             for (k, t) in enumerate(phases_of(bus, nt))
-                push!(out, (bus=string(bid), flavour=flavour, a=t,
-                            b=flavour == "v" ? nothing : nt, label=t,
-                            lb=at(lo, k, kmin), ub=at(hi, k, kmax)))
+                b = flavour == "v" ? nothing : nt
+                push!(out, (bus=string(bid), flavour=flavour, a=t, b=b, label=t,
+                            lb=at(lo, k, kmin), ub=at(hi, k, kmax),
+                            held=_held_by_grounding(grounded, string(bid), t, b)))
             end
         end
     end
@@ -92,7 +95,8 @@ function _bus_voltage_limits(net, earth=_earth_labels(net))
         for i in eachindex(ph), j in (i + 1):length(ph)
             idx += 1
             push!(out, (bus=string(bid), flavour="vpp", a=ph[i], b=ph[j],
-                        label="$(ph[i])-$(ph[j])", lb=at(lo, idx, "vpp_min"), ub=at(hi, idx, "vpp_max")))
+                        label="$(ph[i])-$(ph[j])", lb=at(lo, idx, "vpp_min"), ub=at(hi, idx, "vpp_max"),
+                        held=_held_by_grounding(grounded, string(bid), ph[i], ph[j])))
         end
     end
     out
@@ -937,7 +941,8 @@ function _solution_check(inputs, findings::Vector{Finding};
     sol_cfg = _config_check_numbers(_config_section(config, "solution"), "solution";
         nonnegative=("loss_fraction_max", "init_rel_error_max", "earth_voltage_rise_max_v", "earth_voltage_rise_max_fraction"), at_least_one=("init_ratio_max",))
     out = Dict{String,Any}("controller_compliance"=>Dict{String,Any}[],
-                           "reactive_priority"=>Dict{String,Any}[])
+                           "reactive_priority"=>Dict{String,Any}[],
+                           "inapplicable_limits"=>Dict{String,Any}[])
     # Applicable rows of the checks that could not be assessed. Each one keeps
     # the verdict from passing.
     skipped = copy(inputs.unassessed)
@@ -968,6 +973,7 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
     # a naming guess.
     device_labels = _neutral_labels(net)
     sequence_roles = _terminal_roles(net)
+    sequence_order = nothing        # traced once, when a bus has a limit that needs it
 
     # ── Termination ──────────────────────────────────────────────────────────
     (; status, has_candidate) = claim
@@ -1102,11 +1108,24 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
     n_volt_viol   = 0
     n_volt_active = 0
 
+    # A limit on a voltage that the grounding fixes has no row in the OPF. It is
+    # listed as not applicable here: neither passed nor left unassessed, so it
+    # does not enter the verdict.
+    grounded = _grounded_terminals(net)
+    inapplicable!(bid, where, fields, reason) = push!(out["inapplicable_limits"],
+        Dict{String,Any}("bus"=>string(bid), where, "fields"=>fields, "reason"=>reason))
+
     # ── Voltage magnitude bounds: v (phase to earth), vpn, vpp ─────────────────
     # The limits come from `_bus_voltage_limits`, the definition the operability
     # limit margins share. v reads the reported magnitude `vm`; vpn and vpp the
     # rectangular parts.
-    for e in _bus_voltage_limits(net, earth)
+    for e in _bus_voltage_limits(net, earth, grounded)
+        if e.held
+            fields = String[e.flavour * s for (s, x) in (("_min", e.lb), ("_max", e.ub)) if x !== nothing]
+            isempty(fields) || inapplicable!(e.bus, (e.flavour == "vpp" ? "pair" : "terminal") => e.label,
+                                             fields, "voltage_held_at_zero")
+            continue
+        end
         t_res = get(bus_res, e.bus, nothing)
         t_res isa Dict || continue
         haskey(t_res, e.a) || continue
@@ -1154,6 +1173,10 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
         limits = _case_limits(bus, "vn_max"); nt = _neutral_terminal(bus)
         (isempty(limits) || nt === nothing) && continue
         vn_max = limits[1]
+        if _held_by_grounding(grounded, bid, nt)
+            isfinite(vn_max) && inapplicable!(bid, "terminal"=>nt, ["vn_max"], "voltage_held_at_zero")
+            continue
+        end
         value = _evidence(get(_record(_record(bus_res, bid), nt), "vm", nothing))
         isfinite(value) || continue
         viol, act = _bound_status(value, nothing, vn_max)
@@ -1193,6 +1216,13 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
                 "Sequence and unbalance-rate limits require a complete three-phase bus.",
                 Dict{String,Any}("dimension"=>"sequence_limits", "phase_count"=>length(phase_ts))))
             continue
+        end
+
+        # The order of the phases comes from the supply, as in the builder. The
+        # unbalance rates and the zero sequence do not depend on it.
+        if any(!isnothing, (vpos_min, vpos_max, vneg_max, vuf_max))
+            sequence_order === nothing && (sequence_order = _SequenceOrder(net))
+            phase_ts, _ = sequence_order(bid, phase_ts)
         end
 
         vr_n = nt !== nothing ? get(get(t_res, nt, Dict()), "vr", 0.0) : 0.0
@@ -1323,6 +1353,12 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
 
         for i in eachindex(phase_ts_ordered), j in (i+1):length(phase_ts_ordered)
             ta = phase_ts_ordered[i]; tb = phase_ts_ordered[j]
+            # A voltage held at 0 V has no angle; the OPF has no row for the pair.
+            if (bid, ta) in grounded || (bid, tb) in grounded
+                inapplicable!(bid, "pair"=>"$ta-$tb", String[f for (f, x) in (("va_diff_min", va_diff_min),
+                    ("va_diff_max", va_diff_max)) if x !== nothing], "angle_of_zero_voltage")
+                continue
+            end
             (haskey(t_res, ta) && haskey(t_res, tb)) || continue
             va = t_res[ta]; vb = t_res[tb]
             vra = get(va,"vr",NaN); via = get(va,"vi",NaN)
@@ -1404,6 +1440,7 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
 
     out["n_volt_violations"] = n_volt_viol
     out["n_volt_active"]     = n_volt_active
+    sort!(out["inapplicable_limits"]; by=r -> (r["bus"], r["fields"], r[haskey(r, "pair") ? "pair" : "terminal"]))
 
     # ── Thermal limits — lines ────────────────────────────────────────────────
     linecodes = get(net, "linecode", Dict())

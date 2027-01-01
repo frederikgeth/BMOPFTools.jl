@@ -328,12 +328,13 @@ end
 function _check_bus_voltage_bound_applicability(net::Dict{String,Any},
                                                  findings::Vector{Finding})::Dict{String,Any}
     affected = String[]
+    earth = _earth_labels(net)
     for (bid, bus) in get(net, "bus", Dict())
         all_terms    = string.(get(bus, "terminal_names", String[]))
-        grounded_set = Set(string.(get(bus, "perfectly_grounded_terminals", String[])))
         nt           = _neutral_terminal(bus)
         has_neutral  = nt !== nothing
-        n_phase      = count(t -> t ∉ grounded_set && t != nt, all_terms)
+        # A grounded phase keeps its entry in the arrays, as in the OPF build.
+        n_phase      = count(t -> t != nt && !(t in earth), all_terms)
 
         issues = String[]
         if !has_neutral && (haskey(bus, "vpn_min") || haskey(bus, "vpn_max"))
@@ -454,12 +455,15 @@ function _check_voltage_source_sequence(net::Dict{String,Any},
         tm  = Vector{String}(string.(get(vs, "terminal_map", String[])))
         va  = Float64.(get(vs, "v_angle", Float64[]))
         nt  = _neutral_terminal(tm)
-        # Phase angles in terminal_map order, returns dropped, aligned to v_angle.
-        angs = Float64[]
+        # Phase angles, returns dropped, aligned to v_angle.
+        angs = Float64[]; labels = String[]
         for (k, t) in enumerate(tm)
             is_return(t, nt) && continue
-            k <= length(va) && push!(angs, va[k])
+            k <= length(va) && (push!(angs, va[k]); push!(labels, t))
         end
+        # The rotation is that of the phases a, b, c, in whatever order the map lists them.
+        ranks = _source_phase_ranks(labels)
+        ranks === nothing || (angs = angs[sortperm(ranks)])
         length(angs) >= 2 || continue   # single-phase: no rotation to classify
 
         arr = _phase_separation_class(angs)
@@ -478,7 +482,8 @@ function _check_voltage_source_sequence(net::Dict{String,Any},
              "Voltage source '$sid' has a negative-sequence angle profile " *
              "(v_angle ≈ $(deg)°): rotation is reversed vs the a→b→c phase " *
              "labels — likely a phase-labeling error. Verify the source, and " *
-             "match voltage initialization to the intended rotation.")
+             "match voltage initialization to the intended rotation. Positive " *
+             "sequence is a→b→c, so the buses it feeds cannot meet an unbalance limit.")
         elseif arr === :incoherent
             ("W.PROV.SOURCE_INCOHERENT_ROTATION",
              "Voltage source '$sid' has an incoherent angle profile " *

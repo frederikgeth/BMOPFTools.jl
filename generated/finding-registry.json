@@ -980,12 +980,22 @@
       "knowledge_ids": []
     },
     {
+      "code": "W.DOM.SEQUENCE_ORDER_UNTRACED",
+      "severity": "WARNING",
+      "namespace": "DOM",
+      "catalogue_section": "DOM",
+      "section_title": "domain plausibility",
+      "meaning": "A bus has a limit on the positive or negative sequence (`vpos_min`/`vpos_max`, `vneg_max`, `vuf_max`), and the network does not show in which order its phases follow each other: no voltage source feeds its three phases, or two sources joined by lines or switches disagree on which conductor is which phase. The OPF and the solution check then take the order in which the bus lists its phases (`phase_order`). If the supply has the opposite order, the two sequences are swapped and a healthy supply cannot meet the limit. See [Phase order of the sequence components](@ref phase-sequence-order).",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
       "code": "W.DOM.BUS_LIMIT_NOT_APPLICABLE",
       "severity": "WARNING",
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "A bus carries a voltage limit that has no meaning on that bus, so the OPF does not enforce it. Two cases. (1) A **sequence or unbalance limit** (`vpos_min`/`vpos_max`, `vneg_max`, `vzero_max`, `vuf_max`) on a bus without exactly three phases: symmetrical components are a change of coordinates for three phasors, and are not defined for one or two. (2) A **phase-to-neutral limit** (`vpn_min`/`vpn_max`) on a bus with no neutral terminal: there is no neutral to measure against. The limit is therefore absent from the optimization although it is present in the data, and a solution can violate what the limit was meant to express. This usually arises when one set of limits is applied uniformly to every bus of a feeder that has single-phase laterals or three-wire sections. Either remove the limit from that bus, or state the requirement in a form the bus supports, such as a phase-to-earth limit (`v_min`/`v_max`) or a phase-to-phase limit (`vpp_min`/`vpp_max`).",
+      "meaning": "A bus carries a voltage limit that has no meaning on that bus, so the OPF does not enforce it. Three cases. (1) A **sequence or unbalance limit** (`vpos_min`/`vpos_max`, `vneg_max`, `vzero_max`, `vuf_max`) on a bus without exactly three phases: symmetrical components are a change of coordinates for three phasors, and are not defined for one or two. (2) A **phase-to-neutral limit** (`vpn_min`/`vpn_max`) on a bus with no neutral terminal: there is no neutral to measure against. (3) A **lower limit above zero on a voltage that the grounding holds at 0 V** (`detail[\"reason\"] == \"lower_limit_on_voltage_held_at_zero\"`): a `v_min` entry of a grounded phase terminal, or a `vpn_min` or `vpp_min` entry whose two terminals are both grounded. It can never hold; `detail[\"entries\"]` gives the `field`, the `terminals`, the `limit` and `grounded_by`, what holds each terminal at 0 V. Entries that hold trivially there (`v_max`, a zero lower limit, `vn_max`) are skipped too and not reported, and a limit between a grounded and an ungrounded terminal is enforced. The limit is therefore absent from the optimization although it is present in the data, and a solution can violate what the limit was meant to express. This usually arises when one set of limits is applied uniformly to every bus of a feeder that has single-phase laterals or three-wire sections. Either remove the limit from that bus, or state the requirement in a form the bus supports, such as a phase-to-earth limit (`v_min`/`v_max`) or a phase-to-phase limit (`vpp_min`/`vpp_max`). In case 3, set the entry to `null` (no limit), or remove the grounding if the terminal is not earthed.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1969,7 +1979,7 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "[`augment_case`](@ref) wrote no `v`, `vpn`, `vpp` or `vuf_max` bound, or no opt-in angle window, on one or more buses, or none that limits every conductor, because the case does not determine the nominal voltage the bound would be a fraction of: a terminal nothing feeds, a service held at earth by one of its phases, a service nothing refers to earth, a third conductor on a split-phase service that is not a verified high leg, a neutral tied to no supply, two phases whose angle nothing shows, three phases not shown to be listed in positive sequence (`vuf_max`), or in either sequence (angle window), or a bus behind a winding whose far voltage is undecided. A bound from an assumed nominal voltage could make a solvable case infeasible. `by_bus` gives the reason per bus, bound kind and conductor or pair ([reasons](augmentation_reference.md#Nominal-voltage-of-each-conductor)). Supply the bounds yourself, or `v_declared` or `va_nom` where they settle the voltage.",
+      "meaning": "[`augment_case`](@ref) wrote no `v`, `vpn`, `vpp` or `vuf_max` bound, or no opt-in angle window, on one or more buses, or none that limits every conductor, because the case does not determine the nominal voltage the bound would be a fraction of: a terminal nothing feeds, a service held at earth by one of its phases, a service nothing refers to earth, a third conductor on a split-phase service that is not a verified high leg, a neutral tied to no supply, two phases whose angle nothing shows, three phases not shown to have voltages of positive sequence (`vuf_max`), or of either sequence (angle window), or a bus behind a winding whose far voltage is undecided. A bound from an assumed nominal voltage could make a solvable case infeasible. `by_bus` gives the reason per bus, bound kind and conductor or pair ([reasons](augmentation_reference.md#Nominal-voltage-of-each-conductor)). Supply the bounds yourself, or `v_declared` or `va_nom` where they settle the voltage.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2059,7 +2069,7 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "A source's rotation is reversed relative to its a→b→c phase labels — a likely phase-labeling error. Match voltage initialization to the intended rotation.",
+      "meaning": "A source's rotation is reversed relative to its a→b→c phase labels, in whatever order its `terminal_map` lists them — a likely phase-labeling error. Match voltage initialization to the intended rotation. Positive sequence is [a→b→c](@ref phase-sequence-order) throughout the case, so the buses it feeds cannot meet a `vuf_max` or `vneg_max`, or a `vpos_min`, meant for a positive-sequence supply.",
       "contract_id": null,
       "knowledge_ids": []
     },

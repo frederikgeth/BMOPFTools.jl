@@ -4168,6 +4168,7 @@ include("service_area_tests.jl")
     include("source_nominal_tests.jl")
     include("load_nominal_voltage_tests.jl")
     include("voltage_bound_nominals_tests.jl")
+    include("sequence_order_tests.jl")
 
     # -----------------------------------------------------------------------
     # OPF extension — requires JuMP and Ipopt
@@ -4233,6 +4234,7 @@ include("service_area_tests.jl")
             include("volt_var_watt_tests.jl")
             include("voltage_magnitude_cache_tests.jl")
             include("unbalance_rate_limit_tests.jl")
+            include("grounded_limit_tests.jl")
             include("objective_tests.jl")
             include("loss_objective_tests.jl")
             include("kcl_guard_tests.jl")

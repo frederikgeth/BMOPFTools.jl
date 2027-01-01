@@ -47,6 +47,7 @@
 "global_bound_verified_tests.jl" = 4.0
 "global_optimality_tests.jl" = 2.2
 "grid_code_preset_tests.jl" = 1.5
+"grounded_limit_tests.jl" = 30.0
 "grounding_edit_opendss_tests.jl" = 1.4
 "grounding_edit_tests.jl" = 4.2
 "ibr_minimum_pf_tests.jl" = 8.5
