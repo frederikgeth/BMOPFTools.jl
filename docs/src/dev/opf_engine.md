@@ -89,6 +89,15 @@ preferences in particular:
   constraint only from data that is actually present; never synthesize a missing
   bound from an unrelated one.
 
+- **Build in a fixed order.** A `Dict` or a `Set` iterates in hash order, which
+  depends on the spelling of its keys. Any loop that adds a variable, a
+  constraint or a term of a sum goes through `_ordered` (elements by
+  identifier) or `_ordered_terminals` (terminals as listed), both in
+  `src/network/model_order.jl`. `test/model_order_tests.jl` renames the
+  terminals of every fixture and compares the complete models.
+  [Names and the order of the model](@ref model-order) states what users can
+  rely on.
+
 ### [Zero impedance: represent it as is, don't approximate it](@id zero-impedance)
 
 Represent a physically ideal branch by its exact zero impedance. The native

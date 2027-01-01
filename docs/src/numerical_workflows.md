@@ -79,6 +79,10 @@ All five share the same rules:
    compare and report those.
 4. **The solver path depends on the base**, as the next section explains.
 
+A case that solves in one mode and fails in the other often has a voltage that
+nothing determines. Check that before changing the mode
+([below](@ref undetermined-voltages)).
+
 ### [Objective scaling](@id objective-scaling)
 
 An interior-point solver's stopping tests are absolute in the units the solver
@@ -427,6 +431,68 @@ describes the construction and its scope; continue with
 start-dependence. The [solver guide](@ref solvers-common-settings)
 connects model coordinates, tolerances and independent validation. Changing
 backends and changing a formulation are separate experiments.
+
+## [Voltages that no equation fixes](@id undetermined-voltages)
+
+A network can leave a voltage undetermined. The secondary of an isolating
+transformer without an earth connection can shift as a whole, and the primary
+neutral of an unloaded transformer can move if nothing ties it to earth. Such a
+case has infinitely many solutions, so its linearized equations are singular.
+The solver's first step then depends on rounding, and can be as large as
+``10^{16}`` in model units. One choice of solver settings, scaling mode or
+machine solves the case, and another reports an iteration limit or local
+infeasibility.
+
+This is a property of the network, and no scaling mode removes it. It was
+checked in January 2027 on every fixture of the package whose solve succeeds,
+with nine settings of Ipopt's linear solver, in per unit and in SI. All fixtures
+without an undetermined voltage solved with all nine settings in both modes.
+Every fixture that solved with only some of the settings had at least one
+undetermined voltage. Most fixtures with an undetermined voltage did solve with
+all nine, so a successful solve does not show that there is none.
+
+[`analyze`](@ref) reports a part of the network without any reference as
+[`E.INT.NO_VOLTAGE_REFERENCE`](findings.md). It does not report a terminal that
+is tied to the rest only through the winding of an unloaded transformer. The
+remedy is to model what holds the voltage in the real network: the earth
+electrode, the neutral connection, or the capacitance of the lines to earth. An
+earth connection of 1 Ω at the primary neutral of such a split-phase fixture
+makes all nine settings solve in two iterations in both modes
+(`test/model_order_tests.jl`).
+
+## [Names and the order of the model](@id model-order)
+
+Rows and columns in another order give another rounding, and on a case with an
+undetermined voltage another verdict. The engine therefore builds the model in
+a fixed order: buses and elements sorted by identifier, and terminals in the
+order in which the bus or the terminal map lists them.
+
+| Change to the case | Effect on the model |
+|---|---|
+| Rename terminals everywhere, and keep the order of every list and the role of every terminal | None: the same rows, columns, coefficients and start values in the same order |
+| Write the entries of a JSON object in another order | None |
+| Rename a bus or an element | The same equations. Their order changes if the sorted order of the identifiers changes |
+| List the terminals of a bus in another order | The same equations in another order. The start of a voltage that nothing determines can change |
+
+A new order can change the iteration count and the last digits of a result.
+When the optimum is not unique, it can also change which optimum is found.
+
+Four conditions apply to the first row:
+
+- New names need a declared role. The names `n` and `n_ref` are read as
+  neutrals unless [`terminal_conventions`](conventions.md) lists the roles, so
+  declare the roles when you rename.
+- `n_ref` is reserved for the grounded return that [`from_dss`](@ref) adds. Do
+  not rename it.
+- A winding of an `n_winding` transformer with three or more terminals accepts
+  only the names `a`, `b`, `c` and `n`.
+- Voltage-sequence limits take the phase order from the labels of the source
+  when those are recognized phase names, such as `a`, `b`, `c` or `1`, `2`, `3`.
+  Exchanging such names changes what is called the positive sequence.
+
+The order is the same for every Julia version. A `model_hook!` keeps this
+property only if it does not loop over a `Dict` or a `Set` to add variables,
+constraints or terms.
 
 ## Keep a numerical experiment interpretable
 

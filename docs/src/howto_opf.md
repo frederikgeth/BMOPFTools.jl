@@ -96,6 +96,10 @@ same configuration as your own `analyze(net; config)` call. The check catches da
 crossed bounds; a case whose data is consistent but whose limits cannot all be
 met passes it and still reaches the solver.
 
+If the outcome changes with the solver settings, the scaling mode or the
+machine, look for
+[a voltage that no equation fixes](@ref undetermined-voltages).
+
 ### [Parts of the network without a supply](@id howto-unsupplied-islands)
 
 An open switch or a removed branch can leave loads on buses that no voltage
