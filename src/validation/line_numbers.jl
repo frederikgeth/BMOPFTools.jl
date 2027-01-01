@@ -173,11 +173,14 @@ end
 
 # Whether the data of a line leave its shunt admittance open: an entry that cannot be
 # read, or given entries with a length or series impedance that cannot be read, without
-# which no builder stamps them.
+# which no builder stamps them. This is for the view: a record that still holds a value
+# of another type is left to the reader, which takes it as no admittance.
 function _has_unknown_shunt(line::AbstractDict, linecodes)
     inline = _line_has_inline_z(line)
     source = inline ? line : get(linecodes, get(line, "linecode", nothing), nothing)
     source isa AbstractDict || return false
+    get(line, "length", 1.0) isa Real || return false
+    all(((k, v),) -> v isa Real || !_is_line_matrix_key(string(k)), source) || return false
     shunts = filter(!isnothing, [_pattern_keys_to_matrix(source, p) for p in _PI_SHUNT_PREFIXES])
     all(_all_finite, shunts) || return true
     any(M -> any(!iszero, M), shunts) || return false
