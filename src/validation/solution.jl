@@ -1421,7 +1421,7 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
 
     out["n_volt_violations"] = n_volt_viol
     out["n_volt_active"]     = n_volt_active
-    sort!(out["inapplicable_limits"]; by=r -> (r["bus"], r["fields"], get(r, "terminal", get(r, "pair", ""))))
+    sort!(out["inapplicable_limits"]; by=r -> (r["bus"], r["fields"], r[haskey(r, "pair") ? "pair" : "terminal"]))
 
     # ── Thermal limits — lines ────────────────────────────────────────────────
     linecodes = get(net, "linecode", Dict())
