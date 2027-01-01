@@ -842,7 +842,8 @@ adds one, whatever its impedance. These relations are weighted by the admittance
 the line and yield to the conductors and windings of the network. A weak
 canonical three-phase prior only chooses coordinates left free by source and
 topology equations, such as a floating delta common mode; it does not impose a
-balanced-bus claim.
+balanced-bus claim. It gives the phases of a bus 0°, −120° and +120° in the order
+in which the bus lists them, whatever their names.
 
 A terminal with a neutral label starts at zero volts unless the network relations
 say otherwise. So does, with the exceptions below, a terminal that a shunt earths

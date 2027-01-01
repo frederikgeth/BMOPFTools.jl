@@ -224,17 +224,15 @@ function build_feasibility!(ctx::OpfContext, slack::Dict{Symbol,Any};
     cs_r = Dict{Tuple{String,String}, JuMP.VariableRef}()
     cs_i = Dict{Tuple{String,String}, JuMP.VariableRef}()
 
-    for (bid, terminals) in bus_terminals
+    slack_nodes = [key for key in _ordered_terminals(bus_terminals)
+                   if !(key in grounded) && haskey(kcl_r, key)]
+    for key in slack_nodes
+        bid, t = key
         inv_ib = 1.0 / amp_scale(bid)
-        for t in terminals
-            key = (bid, t)
-            key in grounded && continue
-            haskey(kcl_r, key) || continue
-            cs_r[key] = @variable(model, base_name = "cs_r_$(bid)_$(t)")
-            cs_i[key] = @variable(model, base_name = "cs_i_$(bid)_$(t)")
-            JuMP.add_to_expression!(kcl_r[key], inv_ib, cs_r[key])
-            JuMP.add_to_expression!(kcl_i[key], inv_ib, cs_i[key])
-        end
+        cs_r[key] = @variable(model, base_name = "cs_r_$(bid)_$(t)")
+        cs_i[key] = @variable(model, base_name = "cs_i_$(bid)_$(t)")
+        JuMP.add_to_expression!(kcl_r[key], inv_ib, cs_r[key])
+        JuMP.add_to_expression!(kcl_i[key], inv_ib, cs_i[key])
     end
 
     slack[:cs_r] = cs_r
@@ -250,7 +248,7 @@ function build_feasibility!(ctx::OpfContext, slack::Dict{Symbol,Any};
     #
     # The penalty is on the slack variables, which are already in amperes.
     slack_obj = JuMP.QuadExpr()
-    for key in keys(cs_r)
+    for key in slack_nodes
         JuMP.add_to_expression!(slack_obj, 1.0, cs_r[key], cs_r[key])
         JuMP.add_to_expression!(slack_obj, 1.0, cs_i[key], cs_i[key])
     end
@@ -264,7 +262,7 @@ function build_feasibility!(ctx::OpfContext, slack::Dict{Symbol,Any};
         # to break this degeneracy.  For Yd the delta is the to-side; for Dy it is
         # the from-side.
         side_del = wye_is_from ? "to" : "fr"
-        for (tid, xfmr) in get(xfmr_dict, subtype, Dict())
+        for (tid, xfmr) in _ordered(get(xfmr_dict, subtype, Dict()))
             tm_del = Vector{String}(wye_is_from ?
                 get(xfmr, "terminal_map_to",   String[]) :
                 get(xfmr, "terminal_map_from", String[]))

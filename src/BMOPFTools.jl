@@ -1502,6 +1502,7 @@ include("analysis/transformer_loading.jl")
 
 include("knowledge/contracts.jl")
 
+include("network/model_order.jl")
 include("network/simplify.jl")
 include("network/opti_kron.jl")
 include("network/kron_reduce.jl")

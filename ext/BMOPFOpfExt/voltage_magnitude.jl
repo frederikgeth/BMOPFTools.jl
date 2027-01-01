@@ -65,8 +65,11 @@ function _terminal_voltage_magnitude!(ctx, bus, t, ref=nothing)
         dvr = vr[(b, index[2])]
         dvi = vi[(b, index[2])]
     else
-        dvr = @expression(model, vr[(b, index[2])] - vr[(b, index[3])])
-        dvi = @expression(model, vi[(b, index[2])] - vi[(b, index[3])])
+        # The index orders the pair by name; the difference takes it as the bus
+        # lists it, so the terms do not depend on the names.
+        p, q = (x for x in ctx.bus_terminals[b] if x in index[2:3])
+        dvr = @expression(model, vr[(b, p)] - vr[(b, q)])
+        dvi = @expression(model, vi[(b, p)] - vi[(b, q)])
     end
     u = umag_var(model, dvr, dvi;
         on_definition=cref -> _register_semantic_constraint!(ctx,

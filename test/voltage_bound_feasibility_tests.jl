@@ -42,10 +42,8 @@ const _VBF_MARGIN = 2
 # voltages can shift freely (`E.INT.NO_VOLTAGE_REFERENCE`, which the test checks). One
 # success is enough for them. The number of settings that solve depends on the machine:
 # with these bounds two Apple machines gave 6 of 9 in per unit and 4 to 6 in SI units for
-# `synthetic_ts`, and 8 to 9 and 6 for `single_phase`; without bounds all solve. For
-# `single_phase` the names of the terminals matter too, because they set the order of the
-# model: with four other sets of names the same case gave 6 to 8 and 5 to 6. For
-# `synthetic_ts` they made no difference.
+# `synthetic_ts`, and 8 to 9 and 6 for `single_phase`; without bounds all solve. The
+# names of the terminals do not matter (`model_order_tests.jl`).
 #
 # `solve_opf` with its default solver solves `synthetic_ts` as it is, and stops with
 # OTHER_ERROR on the augmented deck in both units. With the bounds before issue #960 it

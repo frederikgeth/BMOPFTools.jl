@@ -74,6 +74,7 @@
 "marginal_price_oracle_tests.jl" = 4.2
 "marginal_price_tests.jl" = 15.4
 "mcp_execution_tests.jl" = 40.0
+"model_order_tests.jl" = 60.0
 "multiperiod_opf_tests.jl" = 31.0
 "neutral_earth_return_tests.jl" = 2.4
 "neutral_kron_tests.jl" = 4.7

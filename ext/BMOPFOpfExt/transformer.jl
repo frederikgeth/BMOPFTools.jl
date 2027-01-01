@@ -64,7 +64,7 @@ function _validate_transformer_nominal_voltages(net)
             "$owner: $field must be an explicit positive nominal voltage in volts, got " *
             "$(v === nothing ? "none" : repr(v)); the turns ratio is undefined without it."))
     end
-    for (subtype, devices) in get(net, "transformer", Dict())
+    for (subtype, devices) in _ordered(get(net, "transformer", Dict()))
         devices isa AbstractDict && subtype in BMOPFTools.TRANSFORMER_SUBTYPES || continue
         subtype in BMOPFTools.GALVANIC_CONTINUOUS_SUBTYPES && continue
         for (tid, xf) in devices
@@ -97,7 +97,7 @@ end
 function _validate_native_transformers(net)
     buses = get(net, "bus", Dict())
     nlabels = BMOPFTools._neutral_labels(net)
-    for (subtype, devices) in get(net, "transformer", Dict())
+    for (subtype, devices) in _ordered(get(net, "transformer", Dict()))
         devices isa AbstractDict || throw(ArgumentError("Transformer collection '$subtype' must be a dictionary."))
         isempty(devices) && continue
         subtype in BMOPFTools.TRANSFORMER_SUBTYPES || throw(ArgumentError(
@@ -218,25 +218,25 @@ function _add_transformer_constraints!(model, net, vars, kcl_r, kcl_i;
     # reconstructing coil voltages. Keyed (tid, "fr"/"to", winding-index).
     s_coil = get!(vars, :s_coil_xf, Dict{Any,Any}())
 
-    for (tid, xfmr) in get(xfmr_dict, "single_phase", Dict())
+    for (tid, xfmr) in _ordered(get(xfmr_dict, "single_phase", Dict()))
         _add_yy_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl_i;
                               tap=get(tapd, tid, nothing), branch_inj=branch_inj,
                               scoil=s_coil, nlabels=nlabels,
                               constraint_context=constraint_context)
     end
-    for (tid, xfmr) in get(xfmr_dict, "center_tap", Dict())
+    for (tid, xfmr) in _ordered(get(xfmr_dict, "center_tap", Dict()))
         _add_center_tap_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl_i;
                               tap=get(tapd, tid, nothing), branch_inj=branch_inj,
                               scoil=s_coil, constraint_context=constraint_context)
     end
 
-    for (tid, xfmr) in get(xfmr_dict, "wye_delta", Dict())
+    for (tid, xfmr) in _ordered(get(xfmr_dict, "wye_delta", Dict()))
         _add_yd_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl_i;
                               wye_is_from=true, tap=get(tapd, tid, nothing),
                               branch_inj=branch_inj, scoil=s_coil, nlabels=nlabels,
                               constraint_context=constraint_context, vars=vars)
     end
-    for (tid, xfmr) in get(xfmr_dict, "delta_wye", Dict())
+    for (tid, xfmr) in _ordered(get(xfmr_dict, "delta_wye", Dict()))
         _add_yd_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl_i;
                               wye_is_from=false, tap=get(tapd, tid, nothing),
                               branch_inj=branch_inj, scoil=s_coil, nlabels=nlabels,
@@ -245,14 +245,14 @@ function _add_transformer_constraints!(model, net, vars, kcl_r, kcl_i;
 
     redundant_bonds = BMOPFTools._redundant_regulator_bonds(
         BMOPFTools._regulator_bonds(xfmr_dict, nlabels), grounded)
-    for (tid, xfmr) in get(xfmr_dict, "single_phase_autotransformer", Dict())
+    for (tid, xfmr) in _ordered(get(xfmr_dict, "single_phase_autotransformer", Dict()))
         _add_autotransformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl_i;
                               redundant_bond=tid in redundant_bonds,
                               tap=get(tapd, tid, nothing), branch_inj=branch_inj,
                               scoil=s_coil, nlabels=nlabels,
                               constraint_context=constraint_context)
     end
-    for (tid, xfmr) in get(xfmr_dict, "open_delta_regulator", Dict())
+    for (tid, xfmr) in _ordered(get(xfmr_dict, "open_delta_regulator", Dict()))
         _add_open_delta_regulator!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl_i;
                               redundant_bond=tid in redundant_bonds,
                               tap=tapd, branch_inj=branch_inj, scoil=s_coil,

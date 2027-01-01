@@ -38,7 +38,7 @@ function _add_nwinding_variables!(model, net)
     ci_nw = Dict{Tuple{String,Int,Int}, JuMP.VariableRef}()
 
     nwd = get(get(net, "transformer", Dict()), "n_winding", Dict())
-    for (tid, xfmr) in nwd
+    for (tid, xfmr) in _ordered(nwd)
         xfmr isa Dict || continue
         ws = BMOPFTools._nw_windings(xfmr)
         isempty(ws) && continue
@@ -89,7 +89,7 @@ function _add_nwinding_constraints!(model, net, vars, kcl_r, kcl_i;
         constraint_context, family, index, cref)
 
     nwd = get(get(net, "transformer", Dict()), "n_winding", Dict())
-    for (tid, xfmr) in nwd
+    for (tid, xfmr) in _ordered(nwd)
         xfmr isa Dict || continue
         _assert_nwinding_supported_tap(tid, xfmr)
         ws = BMOPFTools._nw_windings(xfmr)

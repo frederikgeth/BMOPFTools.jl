@@ -4465,8 +4465,12 @@ end
     # a slack current = Σ I_to (≈ the load current) at the floating neutral.
     # ─────────────────────────────────────────────────────────────────────────
     @testset "NEUTRAL: YY secondary return closes through floating LV neutral" begin
-        # Single-phase YY transformer, LV neutral NOT grounded. KCL can only close
-        # if the secondary current returns through the transformer's LV neutral.
+        # Single-phase YY transformer, LV neutral NOT solidly grounded. KCL can only
+        # close if the secondary current returns through the transformer's LV neutral.
+        # The 10 ohm electrode is the LV side's only earth connection. It carries no
+        # current, and it fixes the voltage to earth, which nothing else does: without
+        # it the verdict depends on rounding (numerical_workflows.md, "Voltages that
+        # no equation fixes").
         net = parse_bmopf("""
         {"bus":{
             "hv":{"terminal_names":["1","n"],"perfectly_grounded_terminals":["n"]},
@@ -4478,6 +4482,7 @@ end
              "terminal_map_from":["1","n"],"terminal_map_to":["1","n"],
              "v_nom_from":2400.0,"v_nom_to":240.0,"s_rating":50000.0,
              "r_series_from":0.1,"x_series_from":0.0}}},
+         "shunt":{"electrode":{"bus":"lv","terminal_map":["n"],"G_1_1":0.1,"B_1_1":0.0}},
          "load":{"ld":{"bus":"lv","terminal_map":["1","n"],
              "configuration":"SINGLE_PHASE","p_nom":[20000.0],"q_nom":[0.0]}}}
         """; from_string=true)
@@ -4485,6 +4490,7 @@ end
         res = solve_feasibility_opf(net)
         @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
         @test res["total_slack_magnitude_A"] < 1e-3        # return closes — no slack
+        @test 0.1 * res["bus"]["lv"]["n"]["vm"] < 1e-3     # nor through the earth (A)
         @test res["load"]["ld"]["1"]["pd"] ≈ 20000.0  rtol=1e-3
     end
 

@@ -50,7 +50,7 @@ function _add_dc_variables!(model, net)
 
     v_dc    = Dict{Tuple{String,String}, JuMP.VariableRef}()
     idc_gnd = Dict{Tuple{String,String}, JuMP.VariableRef}()
-    for (b, dcbus) in get(net, "dc_bus", Dict())
+    for (b, dcbus) in _ordered(get(net, "dc_bus", Dict()))
         dcbus isa Dict || continue
         terms = string.(get(dcbus, "terminal_names", String[]))
         vmin  = Float64.(get(dcbus, "v_dc_min", Float64[]))
@@ -84,7 +84,7 @@ function _add_dc_variables!(model, net)
     end
 
     idc_br = Dict{Tuple{String,Int}, JuMP.VariableRef}()
-    for (id, br) in get(net, "dc_branch", Dict())
+    for (id, br) in _ordered(get(net, "dc_branch", Dict()))
         br isa Dict || continue
         n = length(get(br, "terminal_map_from", String[]))
         for k in 1:n
@@ -93,18 +93,18 @@ function _add_dc_variables!(model, net)
     end
 
     idc_conv = Dict{String, JuMP.VariableRef}()
-    for (id, inv) in get(net, "ibr", Dict())
+    for (id, inv) in _ordered(get(net, "ibr", Dict()))
         inv isa Dict && haskey(inv, "dc_bus") || continue
         idc_conv[id] = @variable(model, base_name = "idcconv_$(id)")
     end
 
     idc_load = Dict{String, JuMP.VariableRef}()
-    for (id, _) in get(net, "dc_load", Dict())
+    for (id, _) in _ordered(get(net, "dc_load", Dict()))
         idc_load[id] = @variable(model, base_name = "idcload_$(id)")
     end
     idc_src = Dict{String, JuMP.VariableRef}()
     pdc_src = Dict{String, JuMP.VariableRef}()
-    for (id, s) in get(net, "dc_source", Dict())
+    for (id, s) in _ordered(get(net, "dc_source", Dict()))
         s isa Dict || continue
         idc_src[id] = @variable(model, base_name = "idcsrc_$(id)")
         p = @variable(model, base_name = "pdcsrc_$(id)")
@@ -124,15 +124,13 @@ end
 # Initialize per-(dc_bus, terminal) DC KCL accumulators (every terminal, including
 # grounded), mirroring `_init_kcl`.
 function _init_dc_kcl(net)
-    kcl = Dict{Tuple{String,String}, JuMP.AffExpr}()
-    for (b, dcbus) in get(net, "dc_bus", Dict())
-        dcbus isa Dict || continue
-        for t in string.(get(dcbus, "terminal_names", String[]))
-            kcl[(b, t)] = JuMP.AffExpr(0.0)
-        end
-    end
-    kcl
+    Dict{Tuple{String,String}, JuMP.AffExpr}(
+        key => JuMP.AffExpr(0.0) for key in _ordered_terminals(_dc_bus_terminals(net)))
 end
+
+_dc_bus_terminals(net) = Dict{String,Vector{String}}(
+    b => string.(get(dcbus, "terminal_names", String[]))
+    for (b, dcbus) in get(net, "dc_bus", Dict()) if dcbus isa Dict)
 
 _dc_kcl_add!(kcl, b, t, expr) =
     (haskey(kcl, (b, t)) && JuMP.add_to_expression!(kcl[(b, t)], expr); nothing)
@@ -155,12 +153,12 @@ function _add_dc_network_constraints!(model, net, vars;
         constraint_context, family, index, cref)
 
     # ── Perfect-ground free earth currents ──────────────────────────────────
-    for (key, ig) in vars[:idc_gnd]
-        _dc_kcl_add!(kcl, key[1], key[2], ig)
+    for key in _ordered_terminals(_dc_bus_terminals(net), keys(vars[:idc_gnd]))
+        _dc_kcl_add!(kcl, key[1], key[2], vars[:idc_gnd][key])
     end
 
     # ── Resistive grounding: I_earth = v_dc / r leaves the node ─────────────
-    for (_, gr) in get(net, "dc_grounding", Dict())
+    for (_, gr) in _ordered(get(net, "dc_grounding", Dict()))
         gr isa Dict || continue
         b = get(gr, "dc_bus", nothing); t = get(gr, "terminal", nothing)
         r = get(gr, "r", nothing)
@@ -181,7 +179,7 @@ function _add_dc_network_constraints!(model, net, vars;
             "and a current could circulate around the loop undetermined. Remove " *
             "the redundant conductor or give it its resistance (E.INT.DC_IDEAL_LOOP)."))
     end
-    for (id, br) in get(net, "dc_branch", Dict())
+    for (id, br) in _ordered(get(net, "dc_branch", Dict()))
         br isa Dict || continue
         bf = String(get(br, "dc_bus_from", "")); bt = String(get(br, "dc_bus_to", ""))
         tmf = string.(get(br, "terminal_map_from", String[]))
@@ -227,7 +225,7 @@ function _add_dc_network_constraints!(model, net, vars;
     end
 
     # ── DC loads: constant-power draw across the port ───────────────────────
-    for (id, l) in get(net, "dc_load", Dict())
+    for (id, l) in _ordered(get(net, "dc_load", Dict()))
         l isa Dict || continue
         b = String(get(l, "dc_bus", "")); tm = string.(get(l, "terminal_map", String[]))
         p = get(l, "p", nothing); p isa Number || continue
@@ -239,7 +237,7 @@ function _add_dc_network_constraints!(model, net, vars;
     end
 
     # ── DC sources: dispatched-power injection across the port ──────────────
-    for (id, s) in get(net, "dc_source", Dict())
+    for (id, s) in _ordered(get(net, "dc_source", Dict()))
         s isa Dict || continue
         b = String(get(s, "dc_bus", "")); tm = string.(get(s, "terminal_map", String[]))
         I = vars[:idc_src][id]; p = vars[:pdc_src][id]
@@ -339,7 +337,7 @@ function _add_dc_voltage_pair_bounds!(model, net, v_dc; vars,
                                       constraint_context=nothing)
     register(family, index, cref) = _register_semantic_constraint!(
         constraint_context, family, index, cref)
-    for (b, dcbus) in get(net, "dc_bus", Dict())
+    for (b, dcbus) in _ordered(get(net, "dc_bus", Dict()))
         dcbus isa Dict || continue
         ret  = _dc_return_terminal(dcbus)
         pole = get(dcbus, "pole", Dict())
@@ -441,7 +439,7 @@ rather than left for the solver to find infeasible.
 function _dc_seeded_reference_graph(vars)
     graph = _DCReferenceGraph()
     v_dc = get(vars, :v_dc, Dict())
-    for key in sort!(collect(keys(v_dc)))
+    for key in sort!(collect(keys(v_dc)); by=key -> JuMP.index(v_dc[key]).value)
         JuMP.is_fixed(v_dc[key]) || continue
         _dc_reference_add!(graph, key, _DC_EARTH, JuMP.fix_value(v_dc[key]),
             "The fixed voltage of DC terminal $key")
@@ -699,7 +697,7 @@ power-balance `(v_p − v_m)·I = P` away from the degenerate `v = 0` point.
 function _set_dc_start_values!(vars, net)
     haskey(vars, :v_dc) || return
     v_dc = vars[:v_dc]
-    for (b, dcbus) in get(net, "dc_bus", Dict())
+    for (b, dcbus) in _ordered(get(net, "dc_bus", Dict()))
         dcbus isa Dict || continue
         terms = string.(get(dcbus, "terminal_names", String[]))
         nom   = Float64.(get(dcbus, "v_dc_nom", Float64[]))
@@ -718,9 +716,10 @@ function _set_dc_start_values!(vars, net)
 end
 
 "Enforce DC KCL == 0 at every dc_bus terminal."
-function _add_dc_kcl_constraints!(model, vars; constraint_context=nothing)
+function _add_dc_kcl_constraints!(model, net, vars; constraint_context=nothing)
     haskey(vars, :kcl_dc) || return
-    for (index, expr) in vars[:kcl_dc]
+    for index in _ordered_terminals(_dc_bus_terminals(net), keys(vars[:kcl_dc]))
+        expr = vars[:kcl_dc][index]
         _register_semantic_constraint!(constraint_context, :kcl_dc, index,
             @constraint(model, expr == 0))
     end

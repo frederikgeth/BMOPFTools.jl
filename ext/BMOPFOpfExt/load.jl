@@ -300,7 +300,7 @@ function _add_load_constraints!(model, net, vars, kcl_r, kcl_i;
             BMOPFTools.OpfModelKey(:variable, family, index), variable)
 
     delta_roles = _delta_load_roles(net)
-    for (lid, load) in get(net, "load", Dict())
+    for (lid, load) in _ordered(get(net, "load", Dict()))
         bus = get(load, "bus", "")
         tm  = Vector{String}(get(load, "terminal_map", String[]))
         cfg = get(load, "configuration", "WYE")

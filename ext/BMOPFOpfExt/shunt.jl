@@ -57,7 +57,7 @@ function _add_shunt_constraints!(net, vars, kcl_r, kcl_i; branch_inj=nothing)
     vr = vars[:vr]; vi = vars[:vi]
 
     core_owners = BMOPFTools._core_shunt_owners(net)
-    for (id, sh) in get(net, "shunt", Dict())
+    for (id, sh) in _ordered(get(net, "shunt", Dict()))
         sh isa Dict || continue
         bus = get(sh, "bus", "")
         tm  = Vector{String}(get(sh, "terminal_map", String[]))

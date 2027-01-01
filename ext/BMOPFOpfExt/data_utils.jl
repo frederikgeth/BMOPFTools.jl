@@ -4,6 +4,11 @@
 # Re-export the matrix builder from the parent package internals.
 const _pkm = BMOPFTools._pattern_keys_to_matrix
 
+# The order in which the model is built (src/network/model_order.jl). Loop over
+# these, not over a `Dict` or `Set`, wherever a variable, constraint or term is added.
+const _ordered           = BMOPFTools._ordered
+const _ordered_terminals = BMOPFTools._ordered_terminals
+
 """
     _bus_terminals(net) -> Dict{String, Vector{String}}
 

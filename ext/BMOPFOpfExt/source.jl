@@ -66,7 +66,7 @@ function _add_source_constraints!(model, net, vars, kcl_r, kcl_i;
     register(family, index, cref) = _register_semantic_constraint!(
         constraint_context, family, index, cref)
 
-    for (sid, vs) in get(net, "voltage_source", Dict())
+    for (sid, vs) in _ordered(get(net, "voltage_source", Dict()))
         bus   = get(vs, "bus", "")
         tm    = Vector{String}(get(vs, "terminal_map", String[]))
         cfg   = get(vs, "configuration", "WYE")
@@ -116,8 +116,8 @@ function _add_source_constraints!(model, net, vars, kcl_r, kcl_i;
         # convention heuristics) rather than assuming the literal name "n".
         src_bus_nt = BMOPFTools._declared_bus_neutral(
             source_roles, get(get(net, "bus", Dict()), bus, nothing))
-        for (b, t) in keys(vr)
-            b == bus && (t == src_bus_nt || t in nlabels) || continue
+        for t in get(get(get(net, "bus", Dict()), bus, Dict()), "terminal_names", String[])
+            t == src_bus_nt || t in nlabels || continue
             if !JuMP.is_fixed(vr[(bus, t)])
                 fix(vr[(bus, t)], 0.0; force=true)
                 register(:source_neutral_voltage_real,

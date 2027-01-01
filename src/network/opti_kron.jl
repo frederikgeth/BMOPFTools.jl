@@ -145,16 +145,16 @@ end
 # Branch edges (a, b, is_transformer) of the network.
 function _ok_edges(net::Dict{String,Any})
     edges = Tuple{String,String,Bool}[]
-    for (_, l) in get(net, "line", Dict())
+    for (_, l) in _ordered(get(net, "line", Dict()))
         push!(edges, (string(l["bus_from"]), string(l["bus_to"]), false))
     end
-    for (_, s) in get(net, "switch", Dict())
+    for (_, s) in _ordered(get(net, "switch", Dict()))
         get(s, "open_switch", false) === true && continue
         push!(edges, (string(s["bus_from"]), string(s["bus_to"]), false))
     end
-    for (_, sub) in get(net, "transformer", Dict())
+    for (_, sub) in _ordered(get(net, "transformer", Dict()))
         sub isa AbstractDict || continue
-        for (_, t) in sub
+        for (_, t) in _ordered(sub)
             t isa AbstractDict || continue
             refs = _ok_bus_refs(t)
             refs === nothing && continue
@@ -1072,9 +1072,9 @@ function opti_kron_required_buses(net::Dict{String,Any})
     for (_, vs) in get(net, "voltage_source", Dict())
         push!(req, string(vs["bus"]))
     end
-    for (_, sub) in get(net, "transformer", Dict())
+    for (_, sub) in _ordered(get(net, "transformer", Dict()))
         sub isa AbstractDict || continue
-        for (_, t) in sub
+        for (_, t) in _ordered(sub)
             t isa AbstractDict || continue
             refs = _ok_bus_refs(t)
             refs === nothing || union!(req, refs)
