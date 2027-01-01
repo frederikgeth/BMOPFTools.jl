@@ -148,17 +148,18 @@ end
 
     @testset "supplying units orient a part without a voltage source" begin
         # The OPF accepts an island fed by a unit whose power can move. `pinned`
-        # has equal lower and upper limits, so it supplies only if grid-forming.
+        # has equal lower and upper limits, so it does not supply. The solvers do
+        # not model `grid_forming`, so the flag changes neither case (#885).
         free = Dict{String,Any}("bus" => "src", "p_max" => [500.0])
         pinned = Dict{String,Any}("bus" => "src", "p_min" => [500.0], "p_max" => [500.0],
             "q_min" => [0.0], "q_max" => [0.0])
-        forming = merge(pinned, Dict{String,Any}("grid_forming" => true))
+        forming(unit) = merge(unit, Dict{String,Any}("grid_forming" => true))
         function island(family, unit)
             net = _ds_feeder(); empty!(net["voltage_source"])
             net[family] = Dict{String,Any}("u" => deepcopy(unit))
             net
         end
-        for (family, unit) in (("generator", free), ("ibr", free), ("ibr", forming)),
+        for (family, unit) in (("generator", free), ("ibr", free), ("ibr", forming(free))),
                 orient! in (identity, _ds_reverse!)
             row, warnings = _ds_run(orient!(island(family, unit)))
             @test row["utilisation_pct"] ≈ 110.0 rtol=RTOL_IDENTITY
@@ -168,6 +169,9 @@ end
         end
         for unit in (pinned, merge(free, Dict{String,Any}("p_min" => ["x"])))
             _ds_indeterminate(island("generator", unit), "no_source")
+        end
+        for unit in (pinned, forming(pinned))
+            _ds_indeterminate(island("ibr", unit), "no_source")
         end
         # Supplying units on both sides: no side is known to be downstream.
         both = island("generator", free)
