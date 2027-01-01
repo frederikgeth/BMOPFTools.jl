@@ -28,6 +28,7 @@ the schema.
 | Case | Engine behavior | Finding | Test |
 |---|---|---|---|
 | `open_switch` absent | Read as closed; the schema requires the field | `E.SCHEMA.REQUIRED` | – |
+| `open_switch` not `true` or `false`, as a static value or in a period of its time series; 0 and 1 included | Refused | `E.INT.NON_BOOLEAN_VALUE` | `boolean_field_opf_tests.jl` |
 | Open switch | Current fixed to zero; no voltage coupling and no limit rows | `E.SOL.OPEN_SWITCH_CURRENT` if a solution carries current | `solution_residual_tests.jl` |
 | Closed switches forming a loop | The OPF build refuses the case, since the loop's voltage equalities are dependent | `E.INT.IDEAL_LOOP` | `opf_review_regression_tests.jl` |
 | Closed switch in a loop with a regulator's neutral or common-phase bond | The same; [`fix_case`](@ref) removes the redundant pole where that changes nothing else, and [`collapse_closed_switches`](@ref) resolves the loop unless a transformer joins the same two buses | `E.INT.IDEAL_LOOP` | `regulator_bond_tests.jl` |
@@ -46,6 +47,7 @@ that check switch data are:
 
 | Code | Severity | Condition |
 |---|---|---|
+| `E.INT.NON_BOOLEAN_VALUE` | E | `open_switch` is not `true` or `false` |
 | `E.INT.SWITCH_DIM_MISMATCH` | E | Terminal maps of unequal length |
 | `E.INT.IDEAL_LOOP` | E | Closed switches (or zero-impedance lines) in a loop |
 | `W.DOM.ZERO_LIMIT` | W | Zero `i_max` or `s_max` entry |

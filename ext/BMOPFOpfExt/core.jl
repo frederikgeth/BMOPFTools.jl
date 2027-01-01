@@ -2942,6 +2942,7 @@ function _prepare_working_net(net::Dict{String,Any}, t_index::Int,
     else
         working = BMOPFTools._copy_for_normalization(net)
     end
+    BMOPFTools._refuse_non_boolean_values(working)
     # Validate the selected snapshot's package policy before normalization can
     # consume malformed role declarations. Do not validate unsliced time arrays.
     _, pf_errors = BMOPFTools._minimum_pf_configuration(working)

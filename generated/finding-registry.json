@@ -2587,6 +2587,16 @@
       "knowledge_ids": []
     },
     {
+      "code": "E.INT.NON_BOOLEAN_VALUE",
+      "severity": "ERROR",
+      "namespace": "INT",
+      "catalogue_section": "INT",
+      "section_title": "structural integrity",
+      "meaning": "A Boolean field holds something other than `true` or `false`: a switch's `open_switch`, or an IBR's `grid_forming` or `dc_link_coupled`, as a static value or in a period of its time-series profile. Numbers are not read as states, 0 and 1 included. One Finding per component, field and source. Evidence gives `field`, the first `value` and `n_entries`; for a profile also `time_series`, the first `period`, and up to ten `entries` with period and value. The OPF and power flow refuse the case, or the periods concerned. The other checks read a static switch state that is not Boolean as `false` (closed), and use the static value in a period whose entry is not Boolean.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
       "code": "E.INT.UNKNOWN_CONTROL_PROFILE",
       "severity": "ERROR",
       "namespace": "INT",

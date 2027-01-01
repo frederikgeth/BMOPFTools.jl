@@ -1293,8 +1293,8 @@
                     },
                     "values": {
                         "type": "array",
-                        "items": { "type": "number" },
-                        "description": "Multiplicative scale factors applied to the referenced static parameter"
+                        "items": { "type": ["number", "boolean"] },
+                        "description": "Multiplicative scale factors applied to the referenced static parameter. A profile of a Boolean parameter (open_switch, grid_forming, dc_link_coupled) holds true or false in every step; any other profile holds numbers"
                     }
                 },
                 "required": ["values"]
