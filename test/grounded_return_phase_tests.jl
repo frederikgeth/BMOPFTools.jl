@@ -4,7 +4,10 @@
 # below. The limited quantity itself is computed from the solved phasors, here.
 
 const GR_FOUR = ["a", "b", "c", "n"]
-# Objectives and voltages of two solves of one circuit. Both converge to SOLVER_TIGHT, so
+# As SOLVER_TIGHT, but with tolerances that a model in volts can reach: a squared voltage
+# of 5e4 V² is rounded at about 1e-11, which is the tolerance of SOLVER_TIGHT.
+const GR_SOLVER = (SOLVER_TIGHT..., "tol" => 1e-8, "constr_viol_tol" => 1e-8)
+# Objectives and voltages of two solves of one circuit. Both converge to GR_SOLVER, so
 # what is left is the solver's error at a limit that binds, scaled by its multiplier.
 const GR_SAME_RTOL = 1e-6
 # A limit that binds holds to the same accuracy.
@@ -30,7 +33,7 @@ function gr_feeder(names; gcost=2.0, p_max=8e3, limits=Dict{String,Any}(), groun
 end
 
 gr_solve(net; kw...) = solve_opf(net;
-    optimizer=optimizer_with_attributes(Ipopt.Optimizer, SOLVER_TIGHT...), kw...)
+    optimizer=optimizer_with_attributes(Ipopt.Optimizer, GR_SOLVER...), kw...)
 
 # The limited quantities of bus `r`, from the solved phasors and their definitions. Phase
 # and pair quantities are keyed by terminal, so no array order enters.
