@@ -228,6 +228,37 @@ neutral conductor has its own separate, optional, **maximum-only** bound
 `vn_max` (scalar, neutral-to-ground), valid only when the bus has a neutral.
 Absent bounds mean *unconstrained* (spec §4.1.5).
 
+### [Phase order of the sequence components](@id phase-sequence-order)
+
+Positive sequence has one definition for the whole case, the standard rotation: phase a
+leads phase b, which leads phase c, by 120°. Exchanging two phases swaps the positive and
+the negative sequence, so it matters which conductor is which phase. BMOPFTools reads that
+at the voltage source, from the labels in its `terminal_map`, and follows the conductors
+along lines, closed switches and transformer windings to each bus. The labels a, b, c and
+1, 2, 3, and also r, s, t, u, v, w and l1, l2, l3, name the phases in that order, in either
+case. Three phases with other names are a, b, c in the order of the `terminal_map`.
+
+- The order of `terminal_names` on a bus has no meaning here: a bus that lists its phases
+  as `a`, `c`, `b` has the same sequence voltages as one that lists them as `a`, `b`, `c`.
+- Behind a line or transformer whose terminal maps exchange two phases, the conductors
+  count and not the labels of the bus. OpenDSS instead takes nodes 1, 2, 3 of each bus, so
+  its sequence voltages are swapped there.
+- A source that rotates a-c-b has a negative-sequence voltage, which
+  [`W.PROV.SOURCE_NEGATIVE_SEQUENCE`](findings.md) reports. The limits `vuf_max`,
+  `vneg_max` and `vpos_min` compare with that, so a reversed supply does not pass an
+  unbalance limit.
+- Where no source feeds the three phases, or two sources joined by lines or switches
+  disagree on them, the listed order is used and
+  [`W.DOM.SEQUENCE_ORDER_UNTRACED`](findings.md) says so. Sources on the two sides of a
+  transformer are not compared: each bus takes the phases of the nearest source.
+
+The limits `vpos_*`, `vneg_max` and `vuf_max`, the functions [`opf_sequence_voltage`](@ref)
+and [`opf_sequence_current`](@ref) with the terms and reports built on them, and the check
+of a solution all use this order. Zero-sequence quantities, `lvur_max` and `pvur_max` do
+not depend on it.
+
+### Angle differences and grounding
+
 A bus may also bound the **angle difference between its phases** with the
 scalars `va_diff_min`/`va_diff_max` (rad). They apply to every phase pair and
 are centered on the nominal offset taken from the optional per-phase vector

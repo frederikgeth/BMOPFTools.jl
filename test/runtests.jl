@@ -4161,6 +4161,7 @@ include("service_area_tests.jl")
     include("source_nominal_tests.jl")
     include("load_nominal_voltage_tests.jl")
     include("voltage_bound_nominals_tests.jl")
+    include("sequence_order_tests.jl")
 
     # -----------------------------------------------------------------------
     # OPF extension — requires JuMP and Ipopt

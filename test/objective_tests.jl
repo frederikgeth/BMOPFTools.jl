@@ -854,13 +854,13 @@ end
         norm=:magnitude, scale=[1.0, 0.0])
 end
 
-@testset "sequence current is anchored to bus phase order, not terminal-map order" begin
+@testset "sequence current takes the phase order of the supply, not terminal-map order" begin
     # The Fortescue transform assumes its inputs are phases A,B,C in rotational
     # order. Ledger order follows the ELEMENT's terminal map, which is free to
     # permute; feeding a permuted set silently swaps positive and negative
-    # sequence. Every map must agree with a hand transform built from the BUS's
-    # declared phase order.
-    function check(perm)
+    # sequence. Every map must agree with a hand transform built from the order in
+    # which the source phases 1,2,3 arrive at the bus, starting at terminal 1.
+    function check(perm, arrival)
         net = _obj_net_4w()
         net["line"]["l1"]["terminal_map_to"] = perm
         ctx = BMOPFTools.build_opf_model(net; per_unit=true, add_objective=false)
@@ -872,7 +872,7 @@ end
         JuMP.@objective(m, Min, 0.0); BMOPFTools.enforce_kcl!(ctx)
         JuMP.set_attribute(m, "print_level", 0); JuMP.optimize!(m)
         byt = Dict(t => JuMP.value(re) + im * JuMP.value(ie) for (t, re, ie) in entries)
-        I = [byt[t] for t in ("1", "2", "3")]          # BUS declaration order
+        I = [byt[t] for t in arrival]
         a = exp(im * 2π / 3)
         hand = Dict(:zero     => sum(I) / 3,
                     :positive => (I[1] + a*I[2] + a^2*I[3]) / 3,
@@ -883,18 +883,20 @@ end
         end
         abs(hand[:negative])
     end
-    # Identity, a transposition, a cyclic rotation, and a neutral-first map.
-    i2 = [check(p) for p in (["1","2","3","n"], ["2","1","3","n"],
-                             ["3","1","2","n"], ["n","3","2","1"])]
+    # Identity, a transposition, a cyclic rotation, and a map that puts a phase on the
+    # neutral, where nothing shows the order and the one on the bus is used.
+    i2 = [check(p, a) for (p, a) in ((["1","2","3","n"], ("1","2","3")), (["2","1","3","n"], ("1","3","2")),
+                                     (["3","1","2","n"], ("1","2","3")), (["n","3","2","1"], ("1","2","3")))]
     @test all(>(0), i2)
     # A cyclic rotation relabels the same rotational sequence, and this linecode
     # is symmetric (equal diagonals, no mutuals), so it is an equivalent circuit
     # and must reproduce the identity map's negative-sequence magnitude. The
     # tolerance is solver convergence between two separately-solved models, not
-    # a modeling difference. A transposition is a genuinely DIFFERENT circuit
-    # and is not expected to agree.
+    # a modeling difference. A transposition exchanges the loads of phases 2 and 3.
+    # The lines and loads draw no reactive power, so all its phasors are the complex
+    # conjugates of those of the identity map, and the magnitude is the same again.
     @test i2[3] ≈ i2[1] rtol=1e-5
-    @test !isapprox(i2[2], i2[1]; rtol=1e-3)
+    @test i2[2] ≈ i2[1] rtol=1e-5
 end
 
 @testset "composed objective — epigraph terms refuse an invalid orientation" begin

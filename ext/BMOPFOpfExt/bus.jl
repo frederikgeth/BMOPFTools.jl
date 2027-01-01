@@ -113,6 +113,7 @@ function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
     vr    = vars[:vr]; vi = vars[:vi]
     fixed = _source_fixed_terminals(net)
     sequence_roles = BMOPFTools._terminal_roles(net)
+    sequence_order = nothing        # traced once, when a bus has a limit that needs it
     earth = BMOPFTools._earth_labels(net)
     register(family, index, cref) = _register_semantic_constraint!(
         constraint_context, family, index, cref)
@@ -265,11 +266,15 @@ function _add_bus_limit_constraints!(model, net, bus_terminals, grounded, vars;
         # declared protective-earth conductor are not phases. Counting an earth
         # terminal would make a three-phase bus look four-phase and silently
         # drop the limit; preflight and the verifier use the same selection.
+        # Which of them is the second decides what is positive sequence. That comes
+        # from the supply, not from the order of `terminal_names` (`_SequenceOrder`).
         seq_phases = BMOPFTools._sequence_phase_terminals(sequence_roles, bus)
         if length(seq_phases) == 3 &&
                 (vpos_min !== nothing || vpos_max !== nothing ||
                  vneg_max !== nothing || vzero_max !== nothing ||
                  get(bus, "vuf_max", nothing) !== nothing)
+            sequence_order === nothing && (sequence_order = BMOPFTools._SequenceOrder(net))
+            seq_phases, _ = sequence_order(bid, seq_phases)
             # One shared definition of the Fortescue transform, so these bounds
             # and the sequence OBJECTIVE terms cannot drift apart. See
             # `_sequence_voltage_terms` in objectives.jl for the reference

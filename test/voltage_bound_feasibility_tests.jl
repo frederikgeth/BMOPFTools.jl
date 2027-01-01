@@ -229,14 +229,12 @@ end
     end
 end
 
-# The open-delta corner with its three terminals listed in every order. The voltages of the
-# solved case say which orders are positive sequence. `vuf_max` limits negative over
-# positive sequence in the listed order, so no other order can meet it.
+# The open-delta corner with its three terminals listed in every order. `vuf_max` limits
+# negative over positive sequence in the order of the supply, so every listing gets it and
+# can meet it. Taken in the listed order, three of the six could not.
 @testset "a balanced service keeps solving in every order of its terminals" begin
     quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
-    a = cis(2π / 3)
     for names in (Dict("1" => "1", "4" => "4", "2" => "2"), Dict("1" => "a", "4" => "b", "2" => "c")), shunt in (false, true)
-        written = Bool[]
         for order in (["1", "4", "2"], ["4", "2", "1"], ["2", "1", "4"], ["1", "2", "4"], ["2", "4", "1"], ["4", "1", "2"])
             net = parse_bmopf(joinpath(@__DIR__, "data", "numbered_neutral", "open_delta_corner.json"))
             label(t) = names[t]
@@ -252,16 +250,13 @@ end
             end
             prepared = first(augment_case(net))
             @test haskey(prepared["bus"]["l"], "vpp_max")
-            push!(written, haskey(prepared["bus"]["l"], "vuf_max"))
+            @test haskey(prepared["bus"]["l"], "vuf_max")
             for per_unit in (true, false)
                 solved = quiet(() -> solve_opf(net; per_unit))
                 @test solved["termination_status"] in SOLVED_STATUSES
-                u1, u2, u3 = (complex(solved["bus"]["l"][label(t)]["vr"], solved["bus"]["l"][label(t)]["vi"]) for t in order)
-                @test last(written) == (abs(u1 + a * u2 + a^2 * u3) > abs(u1 + a^2 * u2 + a * u3))
                 @test quiet(() -> solve_opf(prepared; per_unit))["termination_status"] in SOLVED_STATUSES
             end
         end
-        @test count(written) == 3
     end
 end
 

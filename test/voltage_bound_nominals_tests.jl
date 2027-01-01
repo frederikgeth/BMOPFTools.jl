@@ -459,10 +459,11 @@ end
         @test r.reasons["vpn"] == Dict("n" => "conflicting_roles") && !haskey(r.bus, "vpn_max")
     end
 
-    @testset "vuf_max needs the terminals in positive sequence" begin
-        # The limit takes the terminals in the order of the bus. A cyclic shift keeps the
-        # sequence of the phases, an exchange of two reverses it. The source has a, b, c in
-        # positive sequence unless its angles are given the other way round.
+    @testset "vuf_max needs voltages of positive sequence" begin
+        # The limit takes the phases in the order that the source states, whatever the order
+        # on the bus (sequence_order_tests.jl), so it is written for every listing unless the
+        # angles of the source run against its own order. For the angle window below, a
+        # cyclic shift of the listing keeps the sequence, and an exchange of two reverses it.
         orders = (("a", "b", "c") => 1, ("b", "c", "a") => 1, ("c", "a", "b") => 1,
             ("b", "a", "c") => -1, ("a", "c", "b") => -1, ("c", "b", "a") => -1)
         bank(prim, sec, v, w) = _wv_net(_WV_D("single_phase" => _WV_D(
@@ -487,7 +488,7 @@ end
             net["bus"]["l"] = _wv_bus(order..., "n")
             r = _vbn(net)
             @test (label, order, haskey(r.bus, "vpp_max")) == (label, order, true)
-            positive = sequence * turned * sign == 1
+            positive = turned == 1
             @test (label, order, haskey(r.bus, "vuf_max")) == (label, order, positive)
             @test get(r.reasons, "vuf", nothing) == (positive ? nothing : Dict(join(order, "-") => "negative_sequence"))
         end
@@ -505,17 +506,19 @@ end
             @test !haskey(r.reasons, "va_diff")
         end
         # A high-leg service: balanced between the phases, so it has a sequence too.
-        for (order, sign) in orders
+        for (order, _) in orders
             net = parse_bmopf(joinpath(@__DIR__, "data", "profiler_systems", "na_high_leg_open_delta.json"))
             net["bus"]["svc"]["terminal_names"] = [order..., "n"]
             r = _vbn(net, "svc")
-            @test haskey(r.bus, "vuf_max") == (sign == 1)
+            @test haskey(r.bus, "vuf_max")
             @test _vbn_same(r.nominal["vpp"], fill(240, 3))
         end
         # Two services in a row: the second takes the sequence through the first.
         net = _wv_two("delta_wye", abc, ll, ("b", "a", "c", "n"), 400)
         net["bus"]["m"] = _wv_bus(abcn...)
         net["transformer"]["wye_delta"] = _WV_D("u" => _wv_unit("l", abcn, 400, "m", abc, 200))
+        @test haskey(_vbn(net, "m").bus, "vuf_max")
+        net["voltage_source"]["vs"]["v_angle"] .*= -1
         @test _vbn(net, "m").reasons["vuf"] == Dict("a-b-c" => "negative_sequence")
         # The three voltages of a source without angles are equally far apart by the winding
         # ratings alone. Nothing shows a sequence, until `va_nom` states it.
@@ -544,7 +547,7 @@ end
         # The connection comes before `va_nom`.
         net = _wv_two("wye_delta", abcn, ll, ("b", "a", "c"), 400)
         net["bus"]["l"]["va_nom"] = [0, -2π / 3, 2π / 3]
-        @test _vbn(net).reasons["vuf"] == Dict("a-b-c" => "negative_sequence")
+        @test haskey(_vbn(net).bus, "vuf_max")
         # A window centered on those angles would exclude the supply, so none is written,
         # unless the bus states the window too.
         r = _vbn(net; recipe=window)

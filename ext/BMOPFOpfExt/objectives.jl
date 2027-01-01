@@ -300,7 +300,7 @@ or no neutral at all). Using phase-to-ground on a bus whose neutral floats would
 fold the neutral displacement into the zero-sequence component and report
 unbalance that the phase conductors do not actually see.
 
-`phase_all` must be all three phase terminals in declaration order; the
+`phase_all` must be all three phase terminals in the order of `_phase_order`; the
 symmetrical-component transform is defined over the full set, so a
 grounded/source-fixed phase is still included (it is a legitimate zero).
 """
@@ -344,6 +344,9 @@ otherwise. Requires a three-phase bus — symmetrical components are not defined
 over a partial phase set, and this throws rather than silently reporting the
 unbalance of an imagined three-phase bus.
 
+The phases are in the order a, b, c of the voltage source, traced to the bus
+(`BMOPFTools._SequenceOrder`), whatever the order of `terminal_names`.
+
 The transform is linear, so `re`/`im` are affine: `re^2 + im^2` is an exact
 smooth quadratic and needs no smoothing. Only a MAGNITUDE penalty (`|V₂|`
 rather than `|V₂|²`) needs [`smooth_norm`](@ref).
@@ -361,8 +364,19 @@ function BMOPFTools.opf_sequence_voltage(ctx::OpfContext, bus::AbstractString;
     earth     = BMOPFTools._earth_labels(ctx.net)
     phase_all = [t for t in terminals if t != neutral && !(t in earth)]
     terms = _sequence_voltage_terms(ctx.model, ctx.vars[:vr], ctx.vars[:vi],
-                                    bus, phase_all, neutral, ctx.grounded)
+                                    bus, _phase_order(ctx, bus, phase_all),
+                                    neutral, ctx.grounded)
     return getfield(terms, component)
+end
+
+# Three phase terminals of `bus` in the order the sequence components take them. The
+# tracing is done once per context. Any other number of phases is returned as it is, for
+# the caller to refuse.
+function _phase_order(ctx::OpfContext, bus, phases)
+    length(phases) == 3 || return phases
+    order = get!(() -> BMOPFTools._SequenceOrder(ctx.net), ctx.extension_state,
+                 :BMOPFToolsSequenceOrder)
+    first(order(String(bus), phases))
 end
 
 # ── Network losses ────────────────────────────────────────────────────────────
@@ -1104,14 +1118,12 @@ end
 """
     _phases_in_bus_order(ctx, bus, entries, what) -> Vector{Tuple{Any,Any}}
 
-Reorder `(terminal, re, im)` entries into the bus's own phase-terminal
-declaration order, dropping neutrals.
+Reorder `(terminal, re, im)` entries into the phase order of the bus
+(`_phase_order`), dropping neutrals.
 
 The symmetrical-component transform assumes its three inputs are phases A, B, C
-IN THAT ROTATIONAL ORDER. The package's convention is that a bus's
-`terminal_names`, with neutrals removed, gives that order; every sequence
-quantity in this file is anchored to it so voltages and currents on the same bus
-are directly comparable.
+IN THAT ROTATIONAL ORDER. Every sequence quantity in this file takes it from
+`_phase_order`, so voltages and currents on the same bus are directly comparable.
 
 Element terminal maps are free to list phases in any order, so anything read
 from the injection ledger MUST be reordered through here. Feeding a permuted
@@ -1125,6 +1137,7 @@ function _phases_in_bus_order(ctx::OpfContext, bus::AbstractString, entries, wha
     earth = BMOPFTools._earth_labels(ctx.net)
     order = [t for t in get(ctx.bus_terminals, String(bus), String[])
              if t != neutral && !(t in nlabels) && !(t in earth)]
+    order = _phase_order(ctx, bus, order)
     by_terminal = Dict(String(t) => (re, ie) for (t, re, ie) in entries)
     picked = Tuple{Any,Any}[]
     for t in order
@@ -1212,11 +1225,11 @@ function BMOPFTools.opf_sequence_current(ctx::OpfContext, block::AbstractString,
     component in _SEQUENCE_COMPONENTS || throw(ArgumentError(
         "unknown sequence component '$component'; expected one of " *
         join(_SEQUENCE_COMPONENTS, ", ")))
-    # Order by the BUS's phase-terminal declaration, not by the order the ledger
+    # Order by the phase order of the BUS (`_phase_order`), not by the order the ledger
     # happened to record. Ledger order follows the ELEMENT's terminal map, and a
     # perfectly valid map like ["b","a","c"] would otherwise feed the Fortescue
     # transform a permuted phase set — silently swapping positive and negative
-    # sequence. `opf_sequence_voltage` anchors to the same bus order, so voltage
+    # sequence. `opf_sequence_voltage` uses the same order, so voltage
     # and current sequence components stay comparable by construction.
     bus = _element_bus(ctx, block, id, side)
     phases = _phases_in_bus_order(ctx, bus,
