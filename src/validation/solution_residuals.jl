@@ -1048,8 +1048,10 @@ function _derived_current_residuals(net, result, findings, tol, xfmr_units, deri
     shunts = get(net, "shunt", Dict())
     for (sid, owner) in _core_shunt_owners(net)
         haskey(shunts, sid) || continue
-        bus = _record(bus_res, string(get(shunts[sid], "bus", "")))
-        core_loss[owner] = get(core_loss, owner, 0.0im) + complex(_shunt_power_into(shunts[sid], bus)...)
+        bid = string(get(shunts[sid], "bus", ""))
+        P, Q, _ = _shunt_power_into(shunts[sid], _record(bus_res, bid), string.(
+            get(_record(_record(net, "bus"), bid), "perfectly_grounded_terminals", String[])))
+        core_loss[owner] = get(core_loss, owner, 0.0im) + complex(P, Q)
     end
     for unit in xfmr_units
         rec = _record(_record(result, "transformer"), unit.id)

@@ -850,7 +850,7 @@ detail of one `W.SOL.CHECK_UNASSESSED`. Any entry keeps the verdict from being
 |---|---|---|
 | `evaluation_error` | any check | Evaluating the check raised an exception; `error`, or the location for a check that is not an equation check, holds its text. The number of rows is unknown, so the check counts as one |
 | `custom_injection_current_not_reported` | `terminal_kcl` | `custom_injection` gives the total power of a custom formulation's devices, not their terminals or currents, so no terminal balance is complete |
-| `undeclared_terminal` | `terminal_kcl` | A device, switch, shunt, capacitor or source connects to a terminal its bus does not declare |
+| `undeclared_terminal` | `terminal_kcl`, `aggregate_power_balance` | A device, switch, shunt, capacitor or source connects to a terminal its bus does not declare. Only a shunt leaves the power balance open |
 | `unpaired_switch_conductor` | `terminal_kcl` | A switch names a conductor on one side only |
 | `line_primitive_unavailable` | `line_end_currents` | The line has no usable impedance, or a conductor of exactly zero impedance, so the voltages do not determine its current |
 | `transformer_needs_ideal_coupling` | `terminal_kcl`, `transformer_winding_currents` | The leakage impedance is zero or too small to determine a winding current |
@@ -906,7 +906,11 @@ profiler does not know, such as the devices of a custom formulation.
 and counts of active and violated limits. `p_loss` repeats
 [`losses`](@ref results-losses). `p_shunt` (W) is the power that the case's
 `shunt` elements dissipate at the supplied voltages, leaving out a shunt that
-represents a transformer core, whose loss is in `p_loss`. Without DC branches,
+represents a transformer core, whose loss is in `p_loss`. When the result has no
+voltage for a terminal that a shunt's admittance connects to, `p_shunt` and
+`q_shunt` are `NaN` and neither the active nor the reactive balance is assessed;
+a terminal listed in `perfectly_grounded_terminals` is taken at earth potential.
+Without DC branches,
 `p_gen` − `p_load` equals `p_loss` + `p_shunt` to within `power_balance_err`.
 
 The `feasible` flag of `:solution` additionally requires complete assessed
