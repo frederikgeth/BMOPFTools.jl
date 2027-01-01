@@ -965,7 +965,8 @@ the mapping below is written in the BMOPF → PMD direction.
 
 | BMOPF content | Export behavior |
 |---|---|
-| `ibr`, `control_profile`, the `dc_*` tables | dropped **silently** |
+| `ibr`, the `dc_*` tables, and any table that is not in the schema | skipped with one warning for each table, which names up to five elements |
+| `control_profile`, `line_geometry`, `wire_data`, `extras` | not exported, without a warning: they hold no equipment |
 | `capacitor` | skipped with a warning |
 | `n_winding` and `center_tap` transformers | skipped with a warning |
 | the two regulator subtypes | written as plain two-winding transformers at nominal ratio; a non-unit `tap_ratio` is dropped with a warning |

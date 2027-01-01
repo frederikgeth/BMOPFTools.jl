@@ -284,3 +284,28 @@ end
     taken["shunt"] = Dict{String,Any}("t_neutral_to" => Dict{String,Any}("bus" => "q", "terminal_map" => ["n"], "G_1_1" => 1.0))
     @test_throws "Rename the shunt" to_pmd(taken)
 end
+
+@testset "warning for equipment that is not exported" begin
+    table(ids...) = Dict{String,Any}(id => Dict{String,Any}() for id in ids)
+    warned(extra) = begin
+        logger = Test.TestLogger(min_level=Base.CoreLogging.Warn)
+        Base.CoreLogging.with_logger(() -> to_pmd(_pmd_export_net(Dict{String,Any}(); extra)), logger)
+        sort([String(record.message) for record in logger.logs])
+    end
+    # Nothing is dropped: no warning, whatever data without equipment the case has.
+    @test isempty(warned(Dict{String,Any}()))
+    @test isempty(warned(Dict{String,Any}("name" => "case", "extras" => table("x"), "control_profile" => table("vv"),
+        "wire_data" => table("w"), "line_geometry" => table("g"), "_meta" => table("m"),
+        "meta" => Dict{String,Any}("frequency" => 50.0), "ibr" => table(), "dc_bus" => table())))
+    # Every collection of components is exported or gives a warning.
+    exported = ("bus", "line", "load", "generator", "voltage_source", "shunt", "switch")
+    for name in setdiff(BMOPFTools.COMPONENT_COLLECTIONS, exported, ("control_profile",))
+        message = only(warned(Dict{String,Any}(name => table("x1"))))
+        @test occursin("skipping", message) && occursin(name, message) && occursin("x1", message)
+    end
+    # One warning for each table, also for one that the schema does not have.
+    messages = warned(Dict{String,Any}("ibr" => table(("pv$k" for k in 1:7)...), "battery" => table("b")))
+    @test length(messages) == 2
+    @test occursin("1 element(s) of table 'battery' (b)", messages[1])
+    @test occursin("7 element(s) of table 'ibr' (pv1, pv2, pv3, pv4, pv5, …)", messages[2])
+end

@@ -116,6 +116,7 @@ function to_pmd(net::Dict{String,Any};
     for cid in keys(get(net, "capacitor", Dict()))
         @warn "to_pmd: skipping capacitor '$cid' — PMD capacitor mapping not implemented."
     end
+    _warn_tables_not_exported(net)
 
     haskey(net, "time_series") &&
         (eng["time_series"] = deepcopy(net["time_series"]))
@@ -126,6 +127,32 @@ end
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
+
+# Tables that need no warning in `_warn_tables_not_exported`: exported above, skipped
+# above with a warning for each element, or holding no equipment.
+const _PMD_TABLES_ACCOUNTED_FOR = (
+    "bus", "line", "linecode", "voltage_source", "load", "generator", "shunt", "switch",
+    "transformer", "time_series", "capacitor",
+    "name", "meta", "extras", "terminal_conventions", "control_profile", "line_geometry", "wire_data")
+
+"""
+    _warn_tables_not_exported(net)
+
+Warn once for each other table of `net` with elements in it, such as `ibr` and the DC
+tables. A table that is not in the schema counts too, so that equipment added to the
+data model later is not lost silently.
+"""
+function _warn_tables_not_exported(net::Dict{String,Any})
+    for table in sort!(collect(keys(net)))
+        (table in _PMD_TABLES_ACCOUNTED_FOR || startswith(table, "_")) && continue
+        elements = net[table]
+        elements isa AbstractDict && !isempty(elements) && all(e -> e isa AbstractDict, values(elements)) || continue
+        ids = sort!(string.(collect(keys(elements))))
+        @warn "to_pmd: skipping $(length(ids)) element(s) of table '$table' " *
+              "($(join(first(ids, 5), ", "))$(length(ids) > 5 ? ", …" : "")) — not mapped to PMD, " *
+              "so PMD solves the network without them."
+    end
+end
 
 # Written when neither the caller nor the network states a frequency.
 const _PMD_FALLBACK_FREQUENCY_HZ = 50.0

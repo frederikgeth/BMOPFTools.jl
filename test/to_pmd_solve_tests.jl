@@ -370,8 +370,9 @@ const _PMD_DECKS_NOT_COMPARED = merge(
             exported = @test_logs (:warn, Regex("skipping $reason transformer")) match_mode = :any to_pmd(net)
             @test isdisjoint(keys(net["transformer"][reason]), keys(exported["transformer"]))
         elseif reason == "ibr"
-            @test !isempty(net["ibr"])      # not exported
-            @test haskey(to_pmd(net), "bus")
+            @test !isempty(net["ibr"])
+            exported = @test_logs (:warn, r"skipping 1 element\(s\) of table 'ibr' \(pv\)") match_mode = :any to_pmd(net)
+            @test !haskey(exported, "ibr")
         else
             @test Set(keys(to_pmd(net)["transformer"])) == Set(["reg1", "reg2"])
         end
