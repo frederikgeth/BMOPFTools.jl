@@ -955,7 +955,7 @@ the mapping below is written in the BMOPF → PMD direction.
   [Line shunts in `to_pmd`](@ref to-pmd-line-shunts).
 - Voltage source: the neutral is added to `connections`, last and at 0 V, and is grounded on the
   source bus (and added to the bus if it has none), since BMOPF
-  [grounds the neutral of a source bus](@ref Realisation) too. The terminals
+  [grounds the neutral of a source bus](spec/source.md) too. The terminals
   of that bus are listed in the order of the source's connections, which PMD relies on.
 - A `_pmd` sub-dict on a component, if a caller supplies one, is merged into the
   exported PMD component verbatim. BMOPFTools itself never creates `_pmd`.
