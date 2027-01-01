@@ -937,8 +937,8 @@ the mapping below is written in the BMOPF → PMD direction.
 - Angles: `v_angle` in **radians** → PMD `va` in degrees.
 - Terminals: names → PMD integers, `1,2,3` / `a,b,c` / `L1,L2,L3` → `1,2,3` and
   `4` / `n` / `N` → `4`. Any other label raises an `ArgumentError`.
-- Bus voltage bounds: PMD `vm_lb`/`vm_ub` hold one value per bus, so a per-phase
-  bound array must be uniform; differing entries raise an error.
+- Bus voltage bounds: `v_min`/`v_max`, one entry per phase → PMD `vm_lb`/`vm_ub`,
+  one entry per terminal. A phase without a limit and the neutral get 0 and `Inf`.
 - `open_switch` → PMD `state` (`0` = OPEN, `1` = CLOSED).
 - Load `model` → PMD `POWER`, `CURRENT`, `IMPEDANCE`, `ZIP` or `EXPONENTIAL`; see
   [Load models in `to_pmd`](@ref to-pmd-load-models).
@@ -949,7 +949,14 @@ the mapping below is written in the BMOPF → PMD direction.
   `v_magnitude`, at the source bus. PMD derives the base of every other bus from it.
 - Pattern keys (`R_series_1_1`, `G_1_1`, …) → PMD matrices; line lengths stay in
   meters and linecode values in Ω per meter. A line with inline total matrices
-  is written as a 1 m section carrying the totals.
+  is written as a 1 m section carrying the totals. Matrices that the line or
+  linecode does not state are written as zeros.
+- Line and linecode shunts → PMD `g_fr`, `b_fr`, `g_to`, `b_to`; see
+  [Line shunts in `to_pmd`](@ref to-pmd-line-shunts).
+- Voltage source: the neutral is added to `connections`, last and at 0 V, and is grounded on the
+  source bus (and added to the bus if it has none), since BMOPF
+  [grounds the neutral of a source bus](@ref Realisation) too. The terminals
+  of that bus are listed in the order of the source's connections, which PMD relies on.
 - A `_pmd` sub-dict on a component, if a caller supplies one, is merged into the
   exported PMD component verbatim. BMOPFTools itself never creates `_pmd`.
 
@@ -970,9 +977,34 @@ The last row is a known limitation that matters in practice:
 (see [the earth terminal](@ref earth-terminal)), so an imported deck with an
 earthed winding or source cannot be passed to `to_pmd` as is.
 
-Line and linecode shunts are written in siemens (per meter for a linecode). PMD
-0.16 reads these fields as nanofarads, scaled by 2π times the base frequency, so
-multiply them by `1e9 / (2π * base_frequency)` before solving a case that has them.
+Of the bus limits, only `v_min` and `v_max` are exported. `vn_max`, the
+phase-to-neutral, phase-to-phase, angle and sequence limits, and the `i_max` and
+`s_max` of a line (as opposed to its linecode) are dropped **silently**.
+
+### [Line shunts in `to_pmd`](@id to-pmd-line-shunts)
+
+BMOPF states the conductance and susceptance of a line shunt in siemens, and those
+of a linecode in siemens per meter. PMD 0.16 computes the siemens of a branch as
+
+```math
+Y = 2\pi f \cdot \text{value} \cdot \text{length} / 10^{9},
+```
+
+with ``f`` the `base_frequency` of its settings. A susceptance field is therefore a
+capacitance in nF per meter. This follows from `_admittance_conversion` in PMD's
+source, and from its OpenDSS reader, which writes half of `cmatrix` at each end; PMD's
+manual gives the unit as siemens/meter/Hz.
+
+PMD applies the same factor to the conductance, so `to_pmd` exports both, each
+divided by ``2\pi f / 10^{9}``, for either end and for inline matrices as well. The
+export is exact at the exported frequency. Changing `base_frequency` afterwards
+scales both, which is right for a capacitance and wrong for a conductance. To export
+the case at another frequency, change its impedances and susceptances first.
+
+PMD 0.16 solves an 11 kV, 30 km cable with a floating neutral at 50 Hz and at 60 Hz
+to the node voltages of OpenDSS, within a relative tolerance of 2e-4. The
+charging current moves the receiving end by about 2 %, and values left in siemens
+give the voltages of a cable without charging.
 
 ### [Load models in `to_pmd`](@id to-pmd-load-models)
 
@@ -1002,23 +1034,28 @@ Split a load with unequal coils into single-phase loads to export it.
 ### Before PMD can solve the export
 
 BMOPFTools does not depend on PMD, so the exported dictionary holds enumerations
-as strings and leaves out some fields that PMD 0.16 requires:
-
-- Replace the enumeration strings, including those in the transformer
-  `configuration` vector, and `data_model`, with PMD's enums. PMD's
-  `correct_json_import!` does not do this for a delta-wye unit: it fails on
-  connection lists of unequal length.
-- Add `grounded`, `rg` and `xg` (empty) to a bus without a grounded terminal.
-- Append the neutral to the `connections` of a wye voltage source that lists only
-  its phases, and give it that neutral on the bus.
-- Add `tm_set`, `tm_fix`, `noloadloss` and `cmag` to a transformer that lacks them,
-  `vm_nom` to a constant-power load without `v_nom`, and a `source_id` to each
-  load and transformer.
-- Write `vm_lb`/`vm_ub` as one value per terminal.
-
-`_pmd_native` in
+as strings. Replace them, including those in the transformer `configuration` vector,
+and `data_model`, with PMD's enums. Do not use PMD's `correct_json_import!` for this
+when the case has a transformer: it fails on connection lists of unequal length, and it
+joins the per-winding lists of `tm_set` and `tm_fix` into a matrix. `_pmd_native` in
 [`test/to_pmd_solve_tests.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/test/to_pmd_solve_tests.jl)
-does this for the cases in that file, which have no lines or voltage limits.
+shows the replacement.
+
+The other fields that PMD 0.16 requires are in the export. Where the case states
+nothing, they hold the neutral value: empty `grounded`, `rg` and `xg` for a bus;
+`tm_set` 1, `tm_fix` true, and zero `rw`, `xsc`, `noloadloss` and `cmag` for a
+transformer. The `vm_nom` of a constant-power load without one `v_nom` is 1, PMD's
+own default, and has no effect.
+
+Pass `kron_reduce=false` to `transform_data_model` for a network with neutral
+conductors. By default PMD 0.16 eliminates them, as if every bus grounded its neutral,
+and it reduces the resistance and the reactance matrix separately. That is not the Kron
+reduction of the complex impedance when the neutral is coupled to the phases: on the
+30 km cable above, with a grounded neutral, it moves the receiving end by about 0.5 %.
+To export a three-wire equivalent, apply [`kron_reduce_neutrals`](@ref) first.
+
+A wye winding needs two or more connections in PMD, the last being its neutral.
+`to_pmd` does not add the neutral to a winding whose terminal map lists only a phase.
 
 ### [Load configuration](@id dss-load-configuration)
 

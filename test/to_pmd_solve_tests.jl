@@ -11,9 +11,8 @@ import PowerModelsDistribution as PMD
 using Ipopt, JuMP
 
 """
-Complete a `to_pmd` export for PMD's `transform_data_model`: its enums, and the
-fields it requires that the export leaves out. Every value added here is the
-neutral one (no grounding, no loss, unit tap), so a wrong exported value is not hidden.
+Replace the enumeration strings of a `to_pmd` export with PMD's enums. Nothing else
+is added, so these tests also show that the export has every field PMD requires.
 """
 function _pmd_native(exported)
     enums = Dict(string(e) => e for T in (PMD.ConnConfig, PMD.LoadModel, PMD.Status, PMD.Dispatchable)
@@ -22,27 +21,7 @@ function _pmd_native(exported)
     native(x::String) = get(enums, x, x)
     native(x::Vector) = map(native, x)
     native(x::Dict) = Dict{String,Any}(k => native(v) for (k, v) in x)
-    eng = native(exported)
-    eng["data_model"] = PMD.ENGINEERING
-    for bus in values(eng["bus"]), key in ("grounded", "rg", "xg")
-        get!(bus, key, key == "grounded" ? Int[] : Float64[])
-    end
-    for source in values(eng["voltage_source"])   # PMD reads a source as wye, neutral last
-        push!(source["connections"], 4)
-    end
-    for (id, t) in eng["transformer"]
-        coils = [c == PMD.DELTA ? length(m) : length(m) - 1
-                 for (c, m) in zip(t["configuration"], t["connections"])]
-        get!(t, "source_id", "transformer.$id")
-        get!(t, "noloadloss", 0.0); get!(t, "cmag", 0.0)
-        get!(t, "tm_set", ones.(coils)); get!(t, "tm_fix", fill.(true, coils))
-    end
-    for (id, l) in eng["load"]
-        get!(l, "source_id", "load.$id")
-        # Read by the transform, without effect, for a constant-power load.
-        l["model"] == PMD.POWER && get!(l, "vm_nom", 1.0)
-    end
-    return eng
+    return merge(native(exported), Dict{String,Any}("data_model" => PMD.ENGINEERING))
 end
 
 """
@@ -67,15 +46,16 @@ function _fix_unused_series_currents!(pm)
 end
 
 """
-Node voltages `"bus.terminal" => V` (phases a, b, c as 1, 2, 3) of PMD's
-four-wire model. Without generators, limits or costs the OPF has one operating
+Node voltages `"bus.terminal" => V` (phases a, b, c as 1, 2, 3, and a neutral that
+is not grounded as 4) of PMD's four-wire model. Without generators, limits or costs the OPF has one operating
 point, the power flow. PMD's native power-flow solver is not used: it has no delta
-winding next to an explicit neutral.
+winding next to an explicit neutral. With `kron_reduce`, the default of PMD's
+transform, PMD eliminates the neutral and the three-phase model is solved.
 """
-function _pmd_volts(net; modify! = identity)
+function _pmd_volts(net; modify! = identity, kron_reduce=false)
     eng = _pmd_native(to_pmd(net))
     modify!(eng)
-    math = PMD.transform_data_model(eng; kron_reduce=false, phase_project=false,
+    math = PMD.transform_data_model(eng; kron_reduce, phase_project=false,
         eng2math_passthrough=Dict("load" => ["alpha", "beta"]))
     # PMD's own start-voltage routine fails on a three-terminal delta bus.
     for bus in values(math["bus"])
@@ -86,23 +66,26 @@ function _pmd_volts(net; modify! = identity)
     for gen in values(math["gen"])
         gen["cost"] = [0.0, 0.0]
     end
-    model = PMD.instantiate_mc_model(math, PMD.IVRENPowerModel, PMD.build_mc_opf)
+    model = PMD.instantiate_mc_model(math, kron_reduce ? PMD.IVRUPowerModel : PMD.IVRENPowerModel, PMD.build_mc_opf)
     _fix_unused_series_currents!(model)
     result = PMD.optimize_model!(model;
         optimizer=JuMP.optimizer_with_attributes(Ipopt.Optimizer, PMD_IPOPT_OPTIONS...))
     @test string(result["termination_status"]) in SOLVED_STATUSES
     bus = PMD.transform_solution(result["solution"], math; make_si=true)["bus"]
     return Dict{String,ComplexF64}("$id.$t" => complex(b["vr"][k], b["vi"][k])
-        for (id, b) in bus for (k, t) in enumerate(eng["bus"][id]["terminals"]) if t != 4)
+        for (id, b) in bus for (k, t) in enumerate(eng["bus"][id]["terminals"])
+        if t != 4 || !(4 in eng["bus"][id]["grounded"]))
 end
 
 # `solve_pf` voltages under the same names.
 function _pf_volts_numbered(net)
     res = solve_pf(net)
     @test string(res["termination_status"]) in SOLVED_STATUSES
-    number = Dict("a" => 1, "b" => 2, "c" => 3)
+    number = Dict("a" => 1, "b" => 2, "c" => 3, "n" => 4)
+    sources = Set(vs["bus"] for vs in values(net["voltage_source"]))   # their neutral is grounded
+    grounded(id) = id in sources || "n" in get(net["bus"][id], "perfectly_grounded_terminals", [])
     return Dict{String,ComplexF64}("$id.$(number[t])" => complex(v["vr"], v["vi"])
-        for (id, b) in res["bus"] for (t, v) in b if haskey(number, t))
+        for (id, b) in res["bus"] for (t, v) in b if haskey(number, t) && (t != "n" || !grounded(id)))
 end
 
 _same_volts(V, W) = keys(V) == keys(W) &&
@@ -215,5 +198,122 @@ end
         @testset "$name" begin
             @test _same_volts(_pmd_volts(net), _pf_volts_numbered(net))
         end
+    end
+end
+
+# A cable long enough for its charging current to move the voltages by far more than
+# the comparison tolerance. Per meter: ohm, ohm at 50 Hz, and nF between the conductors.
+const _CABLE_R = [3.2e-4 5e-5 5e-5 5e-5; 5e-5 3.2e-4 5e-5 5e-5; 5e-5 5e-5 3.2e-4 5e-5; 5e-5 5e-5 5e-5 5e-4]
+const _CABLE_X = [3.5e-4 2e-4 1.8e-4 1.7e-4; 2e-4 3.6e-4 2e-4 1.8e-4; 1.8e-4 2e-4 3.5e-4 2e-4; 1.7e-4 1.8e-4 2e-4 4e-4]
+const _CABLE_C = [0.40 -0.05 -0.04 -0.03; -0.05 0.42 -0.05 -0.04; -0.04 -0.05 0.40 -0.05; -0.03 -0.04 -0.05 0.30]
+const _CABLE_M = 30e3
+
+_pattern(pairs...) = Dict{String,Any}("$(prefix)_$(i)_$(j)" => M[i, j]
+    for (prefix, M) in pairs for i in axes(M, 1), j in axes(M, 2))
+
+# An 11 kV source, one line to bus "r", and a wye load there; `n` conductors.
+function _pmd_line_case(line, n; frequency, extra=Dict{String,Any}(), kw=[300.0, 100.0, 200.0])
+    terminals = ["a", "b", "c", "n"][1:n]
+    load = n == 4 ? Dict{String,Any}("configuration" => "WYE") : Dict{String,Any}("configuration" => "DELTA")
+    merge(Dict{String,Any}(
+        "meta" => Dict{String,Any}("frequency" => frequency),
+        "bus" => Dict{String,Any}(id => Dict{String,Any}("terminal_names" => terminals) for id in ("s", "r")),
+        "voltage_source" => Dict{String,Any}("vs" => Dict{String,Any}("bus" => "s",
+            "terminal_map" => ["a", "b", "c"], "v_magnitude" => fill(11e3 / sqrt(3), 3),
+            "v_angle" => [0.0, -2pi / 3, 2pi / 3])),
+        "line" => Dict{String,Any}("l" => merge(Dict{String,Any}("bus_from" => "s", "bus_to" => "r",
+            "terminal_map_from" => terminals, "terminal_map_to" => terminals), line)),
+        "load" => Dict{String,Any}("d" => merge(load, Dict{String,Any}("bus" => "r",
+            "terminal_map" => terminals, "p_nom" => 1e3 .* kw, "q_nom" => 300 .* kw)))), extra)
+end
+
+@testset "line charging in an export solved by PMD, against OpenDSS" begin
+    kw = [300.0, 100.0, 200.0]
+    dss(M) = join((join(M[i, 1:i], " ") for i in 1:4), " | ")
+    for f in (50, 60)
+        # The same cable at both frequencies: the capacitance stays, B and X follow f.
+        X, B = _CABLE_X .* (f / 50), 2pi * f * 1e-9 .* _CABLE_C
+        deck = """
+            Clear
+            Set DefaultBaseFreq=$f
+            New Circuit.c basekv=11 pu=1 phases=3 bus1=s.1.2.3 model=ideal
+            New Linecode.cable nphases=4 basefreq=$f units=m rmatrix=($(dss(_CABLE_R))) xmatrix=($(dss(X))) cmatrix=($(dss(_CABLE_C)))
+            New Line.l bus1=s.1.2.3.0 bus2=r.1.2.3.4 phases=4 linecode=cable length=$_CABLE_M units=m
+            """ * join("New Load.d$k bus1=r.$k.4 phases=1 kv=6.35 kw=$(kw[k]) kvar=$(0.3kw[k]) model=1 Vminpu=0 Vmaxpu=2\n" for k in 1:3) * """
+            Set VoltageBases=[11]
+            CalcVoltageBases
+            Set Tolerance=1e-8
+            Set MaxIterations=100
+            Solve
+            """
+        reference = mktempdir() do dir
+            path = joinpath(dir, "cable.dss")
+            write(path, deck)
+            _ods_volts(path)
+        end
+        net = _pmd_line_case(Dict{String,Any}("linecode" => "cable", "length" => _CABLE_M), 4; frequency=f, kw,
+            extra=Dict{String,Any}("linecode" => Dict{String,Any}("cable" => _pattern("R_series" => _CABLE_R,
+                "X_series" => X, "B_from" => B ./ 2, "B_to" => B ./ 2))))
+        @testset "$f Hz" begin
+            @test _same_volts(_pmd_volts(net), reference)
+            # Negative controls: susceptance left in siemens, the other frequency, and
+            # the two frequencies against each other.
+            siemens!(eng) = foreach(k -> eng["linecode"]["cable"][k] = B ./ 2, ("b_fr", "b_to"))
+            other!(eng) = eng["settings"]["base_frequency"] = 110.0 - f
+            for modify! in (siemens!, other!)
+                @test !_same_volts(_pmd_volts(net; modify!), reference)
+            end
+        end
+    end
+end
+
+@testset "line shunts and fields PMD requires, against solve_pf" begin
+    f = 60
+    B = 2pi * f * 1e-9 .* _CABLE_C
+    G = 0.2 .* B                     # a dielectric loss large enough to see
+    R, X = _CABLE_R, _CABLE_X .* (f / 50)
+    # The shunt sits mostly at one end, so that exchanging the ends would show.
+    code = _pattern("R_series" => R, "X_series" => X, "G_from" => 0.2G, "G_to" => 0.8G,
+        "B_from" => 0.3B, "B_to" => 0.7B)
+    total = Dict{String,Any}(k => v * _CABLE_M for (k, v) in code)
+    coded(extra=Dict{String,Any}()) = _pmd_line_case(Dict{String,Any}("linecode" => "cable", "length" => _CABLE_M), 4;
+        frequency=f, extra=merge(Dict{String,Any}("linecode" => Dict{String,Any}("cable" => code)), extra))
+    inline = _pmd_line_case(total, 4; frequency=f)
+    wire3 = _pmd_line_case(_pattern("R_series" => R[1:3, 1:3] .* _CABLE_M, "X_series" => X[1:3, 1:3] .* _CABLE_M,
+        "B_to" => B[1:3, 1:3] .* _CABLE_M), 3; frequency=f)
+    reordered = coded()
+    reordered["bus"]["s"]["terminal_names"] = ["n", "c", "a", "b"]
+    ideal_unit = _pmd_case("single_phase", Dict{String,Any}("terminal_map_from" => ["a", "n"],
+            "terminal_map_to" => ["a", "n"], "v_nom_from" => 6350.0, "v_nom_to" => 230.0),
+        Dict{String,Any}("l" => Dict{String,Any}("bus" => "lv", "terminal_map" => ["a", "n"],
+            "configuration" => "SINGLE_PHASE", "p_nom" => [1e5], "q_nom" => [3e4])); lv=["a", "n"])
+    cases = (
+        "linecode, unequal ends, with conductance" => coded(),
+        "inline totals" => inline,
+        "three wires, source without a neutral" => wire3,
+        "source bus listing its terminals in another order" => reordered,
+        "shunt with a conductance only" => coded(Dict{String,Any}("shunt" => Dict{String,Any}("g" =>
+            Dict{String,Any}("bus" => "r", "terminal_map" => ["n"], "G_1_1" => 0.05)))),
+        "transformer without impedance" => ideal_unit)
+    for (name, net) in cases
+        @testset "$name" begin
+            @test _same_volts(_pmd_volts(net), _pf_volts_numbered(net))
+        end
+    end
+    # PMD's default transform eliminates the neutral, as if every bus grounded it. It
+    # reduces resistance and reactance separately, which is exact only without series
+    # coupling to the neutral, so this line has none.
+    grounded = coded()
+    for (key, _) in code
+        startswith(key, r"[RX]_series") && endswith(key, r"4_[123]|[123]_4") &&
+            (grounded["linecode"]["cable"] = merge(grounded["linecode"]["cable"], Dict{String,Any}(key => 0.0)))
+    end
+    grounded["bus"]["r"]["perfectly_grounded_terminals"] = ["n"]
+    @test _same_volts(_pmd_volts(grounded; kron_reduce=true), _pf_volts_numbered(grounded))
+    reference = _pf_volts_numbered(inline)
+    swap!(eng) = (l = eng["line"]["l"]; (l["b_fr"], l["b_to"]) = (l["b_to"], l["b_fr"]))
+    lossless!(eng) = foreach(k -> eng["line"]["l"][k] .= 0, ("g_fr", "g_to"))
+    for modify! in (swap!, lossless!)
+        @test !_same_volts(_pmd_volts(inline; modify!), reference)
     end
 end

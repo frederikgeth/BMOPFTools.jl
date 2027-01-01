@@ -19,7 +19,7 @@ _pmd_export_load(; kw...) =
 @testset "load model" begin
     absent = _pmd_export_load()
     @test absent["model"] == "POWER"
-    @test !haskey(absent, "vm_nom")
+    @test absent["vm_nom"] == 1.0          # unused by PMD, which still reads it
     @test _pmd_export_load(model="constant_power", v_nom=240.0)["vm_nom"] == 240.0
 
     for (bmopf, pmd) in ("constant_current" => "CURRENT", "constant_impedance" => "IMPEDANCE")
@@ -89,4 +89,62 @@ end
     @test t["tm_set"] == [[1.05], [1.0]]
     @test t["vm_nom"] == [400.0, 230.0]
     @test t["polarity"] == [1, 1]
+end
+
+@testset "line shunts in PMD's units" begin
+    # PMD's transform gives 2π f value length / 1e9 siemens, so a capacitance of
+    # 300 nF/m must come out as 300 at any frequency, and B = 2π f C as well.
+    nF, f = 300.0, 60
+    B = 2pi * f * nF * 1e-9
+    code = Dict{String,Any}("R_series_1_1" => 1e-3, "X_series_1_1" => 2e-3, "R_series_2_2" => 1e-3,
+        "X_series_2_2" => 2e-3, "B_from_1_1" => B, "B_to_2_2" => 2B, "G_from_1_1" => B / 10)
+    line(extra) = merge(Dict{String,Any}("bus_from" => "b", "bus_to" => "b",
+        "terminal_map_from" => ["a", "b"], "terminal_map_to" => ["a", "b"]), extra)
+    net = _pmd_export_net(Dict{String,Any}(); extra=Dict{String,Any}(
+        "meta" => Dict{String,Any}("frequency" => f), "linecode" => Dict{String,Any}("c" => code),
+        "line" => Dict{String,Any}("coded" => line(Dict{String,Any}("linecode" => "c", "length" => 50.0)),
+                                   "inline" => line(code))))
+    eng = to_pmd(net)
+    for record in (eng["linecode"]["c"], eng["line"]["inline"])
+        # Entries absent in BMOPF are zero, and every matrix has the size of the line.
+        @test record["b_fr"] ≈ [nF 0; 0 0]
+        @test record["b_to"] ≈ [0 0; 0 2nF]
+        @test record["g_fr"] ≈ [nF/10 0; 0 0]
+        @test iszero(record["g_to"]) && size(record["g_to"]) == (2, 2)
+        @test record["rs"] == [1e-3 0; 0 1e-3]
+    end
+    @test !any(key -> haskey(eng["line"]["coded"], key), ("b_fr", "g_fr", "rs"))
+    # The export holds at its own frequency: B is the given quantity, not C.
+    @test to_pmd(net; frequency=50)["linecode"]["c"]["b_fr"][1, 1] ≈ nF * 60 / 50
+end
+
+@testset "source neutral and bus grounding" begin
+    net = _pmd_export_net(Dict{String,Any}())
+    bus = net["bus"]["b"]
+    source = net["voltage_source"]["vs"]
+    @test to_pmd(net)["voltage_source"]["vs"]["connections"] == [1, 2, 3, 4]
+    # A source that lists its neutral first, on a bus that does not ground it.
+    delete!(bus, "perfectly_grounded_terminals")
+    merge!(source, Dict{String,Any}("terminal_map" => ["n", "b", "c", "a"],
+        "v_magnitude" => [0.0, 231.0, 229.0, 230.0], "v_angle" => [0.0, -2pi / 3, 2pi / 3, 0.0]))
+    merge!(bus, Dict{String,Any}("v_min" => [200.0, nothing, 202.0], "v_max" => [250.0, 251.0, 252.0]))
+    eng = to_pmd(net)
+    @test eng["voltage_source"]["vs"]["connections"] == [2, 3, 1, 4]
+    @test eng["voltage_source"]["vs"]["vm"] == [231.0, 229.0, 230.0, 0.0]
+    @test eng["voltage_source"]["vs"]["va"] ≈ [-120.0, 120.0, 0.0, 0.0]
+    # PMD matches the source to its bus by position.
+    @test eng["bus"]["b"]["terminals"] == [2, 3, 1, 4]
+    @test eng["bus"]["b"]["vm_lb"] == [0.0, 202.0, 200.0, 0.0]
+    @test eng["bus"]["b"]["vm_ub"] == [251.0, 252.0, 250.0, Inf]
+    @test eng["bus"]["b"]["grounded"] == [4]
+    @test eng["bus"]["b"]["rg"] == eng["bus"]["b"]["xg"] == [0.0]
+    source["v_magnitude"][1] = 5.0
+    @test_throws "holds its neutral at 5.0 V" to_pmd(net)
+    source["v_magnitude"][1] = 0.0
+
+    # A bus without a source or ground gets the empty lists PMD reads.
+    net["bus"]["far"] = Dict{String,Any}("terminal_names" => ["a", "n"])
+    far = to_pmd(net)["bus"]["far"]
+    @test far["terminals"] == [1, 4]
+    @test isempty(far["grounded"]) && isempty(far["rg"]) && isempty(far["xg"])
 end
