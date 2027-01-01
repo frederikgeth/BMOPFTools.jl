@@ -686,15 +686,14 @@ end
 function _check_ibr_settings_without_effect!(findings::Vector{Finding}, id, inv::Dict, profiles)
     unread = Dict{String,String}()
     declared(f) = get(inv, f, nothing) !== nothing
-    dc = haskey(inv, "dc_bus") ? :bus :
-         get(inv, "dc_link_coupled", false) === true ? :isolated : :none
+    dc = _ibr_dc_kind(inv)
     if dc !== :isolated
         for f in ("p_dc_min", "p_dc_max")
             declared(f) && (unread[f] = dc === :bus ? "dc_bus_sets_the_balance" :
                                                       "dc_link_not_coupled")
         end
     end
-    mode = get(inv, "dc_control", "P")
+    mode = get(inv, "dc_control", nothing)        # absent is constant power
     used = dc !== :bus ? () : mode == "V" ? ("dc_control", "dc_v_set") :
            mode == "droop" ? ("dc_control", "dc_v_set", "dc_p_ref", "dc_droop", "dc_deadband") :
            ("dc_control",)
@@ -704,7 +703,7 @@ function _check_ibr_settings_without_effect!(findings::Vector{Finding}, id, inv:
         declared(f) && !(f in used) && inv[f] != default &&
             (unread[f] = dc === :bus ? "not_used_by_dc_control" : "no_dc_bus")
     end
-    if _available_power_unenforced(inv, dc, profiles)
+    if _available_power_unenforced(inv, profiles)
         unread["p_avail"] = "no_limit_enforces_it"
     end
     isempty(unread) && return nothing
@@ -720,7 +719,7 @@ end
 # Whether the limits a solve enforces let the unit produce more than `p_avail`.
 # The solvers bound P by p_max, by s_max and by an isolated DC link, and read
 # p_avail only as the base of a Volt-watt law.
-function _available_power_unenforced(inv, dc::Symbol, profiles)
+function _available_power_unenforced(inv, profiles)
     available = get(inv, "p_avail", nothing)
     available isa Real && !(available isa Bool) && isfinite(available) || return false
     cp_id = get(inv, "control_profile", nothing)
@@ -730,11 +729,13 @@ function _available_power_unenforced(inv, dc::Symbol, profiles)
     total(f) = (v = get(inv, f, nothing);
         v isa AbstractVector && !isempty(v) && all(x -> x isa Real && !isnan(x), v) ?
             sum(Float64, v) : Inf)
-    limit = min(total("p_max"), total("s_max"))
-    if dc === :isolated
-        link = get(inv, "p_dc_max", 0.0)
-        link isa Real && (limit = min(limit, Float64(link)))
+    link = try
+        _ibr_dc_mode(inv).p_max
+    catch err
+        err isa MethodError || rethrow()          # reported as an unreadable number
+        Inf
     end
+    limit = min(total("p_max"), total("s_max"), link)
     # p_max is often p_avail divided over the coils, and its sum is then p_avail
     # up to rounding.
     return limit > available && !isapprox(limit, available; rtol=1e-9)

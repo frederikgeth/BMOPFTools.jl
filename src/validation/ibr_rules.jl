@@ -354,10 +354,14 @@ isolated link (`dc_link_coupled`; the sum is bounded, both bounds defaulting to
 zero), `(kind=:none,)` otherwise. A `dc_bus` takes precedence.
 """
 function _ibr_dc_mode(inv)
-    haskey(inv, "dc_bus") && return (kind=:bus, p_min=-Inf, p_max=Inf)
-    get(inv, "dc_link_coupled", false) === true || return (kind=:none, p_min=-Inf, p_max=Inf)
+    kind = _ibr_dc_kind(inv)
+    kind === :isolated || return (; kind, p_min=-Inf, p_max=Inf)
     (kind=:isolated, p_min=Float64(get(inv, "p_dc_min", 0.0)), p_max=Float64(get(inv, "p_dc_max", 0.0)))
 end
+
+# The `kind` of `_ibr_dc_mode` alone, which needs no readable number.
+_ibr_dc_kind(inv) = haskey(inv, "dc_bus") ? :bus :
+    get(inv, "dc_link_coupled", false) === true ? :isolated : :none
 
 """
     _pf_law_coefficients(pf) -> (a, b)

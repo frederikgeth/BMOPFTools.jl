@@ -1867,10 +1867,15 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
             "load_setpoints_and_models", "control_law_not_modeled", "ibr '$inv_id'")
 
         # The net active power of coils that share an isolated DC link.
-        if get(inv, "dc_link_coupled", false) === true && !haskey(inv, "dc_bus")
+        if _ibr_dc_kind(inv) === :isolated
             powers = [_evidence(get(_record(ph_res, t), "pg", nothing)) for (_, t) in phase_keys]
-            limit(f) = (x = get(inv, f, 0.0); x isa Real && !(x isa Bool) ? Float64(x) : NaN)
-            lo, hi = limit("p_dc_min"), limit("p_dc_max")
+            lo, hi = try
+                link = _ibr_dc_mode(inv)
+                link.p_min, link.p_max
+            catch err
+                err isa MethodError || rethrow()
+                NaN, NaN
+            end
             if isempty(powers) || any(isnan, powers) || isnan(lo) || isnan(hi)
                 skip("declared_bounds_and_ratings", any(isnan, (lo, hi)) ? "unusable_limit" :
                      "missing_device_current_or_power", "ibr '$inv_id' DC link")
