@@ -345,8 +345,8 @@ end
 
 One limit per entry of `terminals`, as PMD expects, from the BMOPF array `field`,
 which has one entry per phase terminal in the same order. The neutral and a separate
-grounded return get `neutral`. The OPF counts such a return as a phase, so an array
-with an entry for it is accepted too; the entry has no effect at 0 V.
+grounded return get `neutral`. An array may also have an entry for such a return. The
+entry has no effect at 0 V.
 Accepts a scalar for robustness.
 """
 function _terminal_voltage_limits(b, field::AbstractString, terminals, neutral, id)
@@ -381,8 +381,8 @@ end
 Write the limits of bus `b` on the voltage between two terminals, `vpn_*` and `vpp_*`, as
 PMD's `vm_pair_lb` and `vm_pair_ub`: a list of `(terminal, terminal, limit)`. Only
 PMD's models with an explicit neutral read them. The BMOPF arrays follow the phases, and
-the pairs `i < j` of phases, in the order of `terminal_names`. As in the OPF, an
-array that counts a separate grounded return as a phase is accepted, and a voltage
+the pairs `i < j` of phases, in the order of `terminal_names`. An array may also have
+entries for a separate grounded return, which are matched to that terminal. A voltage
 that a source sets (`held`) has no limit.
 """
 function _pair_voltage_limits_to_pmd!(pmd::Dict{String,Any}, b, vscale::Real, id, held)
