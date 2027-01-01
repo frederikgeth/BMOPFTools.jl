@@ -15,7 +15,7 @@ function _check_bus_shunts(net::Dict{String,Any}, findings::Vector{Finding})
         s isa Dict || continue
         for (prefix, isG) in (("G_", true), ("B_", false))
             M = _pattern_keys_to_matrix(s, prefix)
-            M isa AbstractMatrix || continue
+            M isa AbstractMatrix && _all_finite(M) || continue
             scaleM = max(maximum(abs.(M)), 1e-300)
             if maximum(abs.(M - transpose(M))) / scaleM > 1e-6
                 push!(findings, Finding(ERROR, "E.PROV.NONRECIPROCAL",
@@ -465,6 +465,7 @@ function _check_voltage_source_sequence(net::Dict{String,Any},
         ranks = _source_phase_ranks(labels)
         ranks === nothing || (angs = angs[sortperm(ranks)])
         length(angs) >= 2 || continue   # single-phase: no rotation to classify
+        all(isfinite, angs) || continue
 
         arr = _phase_separation_class(angs)
         arrangements[sid] = string(arr)

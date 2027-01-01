@@ -14,6 +14,10 @@ The foundational model is in the [Data input formatting page of the BMOPF specif
 - **Cost field name.** BMOPFTools reads per-phase energy prices (currency/kWh) from an
   element's `cost` field rather than the specification's `energy_cost_rate`; see
   [Objective](objective.md).
+- **Numbers.** A number must be a JSON number. A `null`, a string or a Boolean in its
+  place is not read as zero or one, or as an absent field: `analyze` reports it
+  (`E.SCHEMA.TYPE`) and skips the checks that need the value, and the power flow and OPF
+  refuse the case. The `null` entries below are the exception.
 - **Unlimited `s_max` entry.** JSON has no infinity. In the `s_max` array of a line,
   linecode, generator or IBR, a `null` entry means that this coil or
   conductor has no apparent-power limit, as in `"s_max": [3000.0, 3000.0, null]`. `parse_bmopf` reads it

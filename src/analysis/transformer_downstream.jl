@@ -254,6 +254,8 @@ end
 function _supplies_island(d, profiles)::Bool
     get(d, "grid_forming", false) === true && return true
     try
+        unread(x) = x isa Real && isnan(x)
+        any(f -> any(unread, get(d, f, ())), ("p_min", "p_max", "q_min", "q_max")) && return false
         _can_supply(d, profiles)
     catch err
         err isa InterruptException && rethrow()

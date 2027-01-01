@@ -48,7 +48,7 @@ _source_nominal_record(s::_SourceNominal) = Dict{String,Any}(
 function _source_setpoint(vs)
     magnitudes = get(vs, "v_magnitude", nothing)
     magnitudes === nothing && return nothing
-    values = filter(isfinite, abs.(Float64.(magnitudes)))
+    values = [x for x in abs.(Float64.(magnitudes)) if isfinite(x)]
     isempty(values) && return nothing
     filter!(!iszero, values)
     isempty(values) ? 0.0 : median(values)

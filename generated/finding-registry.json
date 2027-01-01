@@ -53,7 +53,7 @@
       "namespace": "SCHEMA",
       "catalogue_section": "SCHEMA",
       "section_title": "unknown fields & metadata validation",
-      "meaning": "JSON Schema validation: a field has the wrong JSON type (e.g. string where a number is expected) at the reported path. A line or linecode with a `length`, matrix entry, limit or `derivation` number that is `null`, a string, a Boolean or not finite gets one such Finding of its own, also without a bundled schema: `field` and `value` give the first, `entries` up to ten, and `n_entries` counts them. The checks that need such a value skip it, and the power flow and OPF refuse a case whose model needs it.",
+      "meaning": "JSON Schema validation: a field has the wrong JSON type (e.g. string where a number is expected) at the reported path. Each element with a number that is `null`, a string, a Boolean or an object (for a line or linecode, also one that is not finite) gets one such Finding of its own, also without a bundled schema: `field` and `value` give the first, `entries` up to ten, and `n_entries` counts them. So does a time series with such an entry, and a bus whose `terminal_names` is not a list of names. The checks that need such a value skip it, and the power flow and OPF refuse a case whose model needs it.",
       "contract_id": null,
       "knowledge_ids": []
     },

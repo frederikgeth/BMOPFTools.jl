@@ -447,7 +447,7 @@ function _check_frequency_consistency(net, findings, n_checks)
     for (id, lc) in get(net, "linecode", Dict())
         lc isa Dict || continue
         d = get(lc, "derivation", nothing)
-        d isa Dict && _is_finite_number(get(d, "frequency", nothing)) &&
+        d isa Dict && _is_number(get(d, "frequency", nothing)) &&
             push!(entries, ("linecode", id, Float64(d["frequency"])))
     end
     isempty(entries) && return

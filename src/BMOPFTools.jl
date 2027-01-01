@@ -1482,7 +1482,7 @@ include("validation/voltage_reference.jl")
 include("validation/node_use.jl")
 include("validation/line_checks.jl")
 include("validation/boolean_fields.jl")
-include("validation/line_numbers.jl")
+include("validation/number_fields.jl")
 include("validation/integrity.jl")
 include("validation/spec_conformance.jl")
 include("validation/transformer_windings.jl")
@@ -1572,11 +1572,12 @@ end
 
 function _analyze(net::Dict{String,Any}, t_index::Int, config::Dict)
     # Values that should be Boolean are reported from `net` by the integrity check.
-    # Numbers of lines and linecodes that cannot be read are reported by the schema check.
-    unreadable = _unreadable_line_numbers(net)
-    readable = _mask_line_numbers(_with_readable_booleans(net, t_index), unreadable)
-    working = _null_to_no_limit(_with_materialized_roles(
+    # Numbers that cannot be read are reported by the schema check.
+    unreadable = _unreadable_numbers_of(net)
+    readable = _mask_numbers(_with_readable_booleans(net, t_index), unreadable; periods=t_index)
+    given = _null_to_no_limit(_with_materialized_roles(
         is_timeseries(readable) ? get_snapshot(readable, t_index) : readable))
+    working = _with_listed_names(given, unreadable)
     findings = Finding[]
     results  = Dict{Symbol,Dict{String,Any}}()
 
@@ -1601,7 +1602,7 @@ function _analyze(net::Dict{String,Any}, t_index::Int, config::Dict)
     results[:completeness]   = completeness_check(working, findings)
     results[:domain_rules]   = domain_rules_check(working, findings; thresholds=_domain_thresholds(config))
     results[:redundancy]     = redundancy_check(working, findings)
-    results[:integrity]      = integrity_check(working, findings; config=config, source=net)
+    results[:integrity]      = integrity_check(given, findings; config=config, source=net)
     results[:spec]           = spec_conformance_check(working, findings)
     results[:benchmark]      = benchmark_readiness_check(working, findings)
 

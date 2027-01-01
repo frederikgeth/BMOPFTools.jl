@@ -15,7 +15,7 @@ function infeasibility_preflight(net::Dict{String,Any},
                                   findings::Vector{Finding})::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
     _analysis_memo_active() || return _with_analysis_memo(() -> infeasibility_preflight(net, findings))
-    net = _null_to_no_limit(_with_materialized_roles(_with_readable_line_numbers(net)))
+    net = _null_to_no_limit(_with_materialized_roles(_with_readable_numbers(net)))
     result = Dict{String,Any}()
 
     result["transformer_coil_headroom"] = _transformer_headroom_preflight(net, findings)
@@ -259,7 +259,7 @@ end
 
 _setpoint_reason_text(reason) =
     reason == "v_magnitude_not_finite" ? "a v_magnitude entry is not finite" :
-    endswith(reason, "_has_nan") ? "$(first(split(reason, "_has_nan"))) has a NaN entry" :
+    endswith(reason, "_has_nan") ? "$(first(split(reason, "_has_nan"))) has an entry that is NaN or cannot be read" :
     _humanize(reason)
 
 function _check_source_bus_generators(net::Dict{String,Any},
@@ -356,6 +356,8 @@ function _check_generator_reactive_bounds(net::Dict{String,Any},
     for gid in sort!(collect(keys(gens)))
         g = gens[gid]
         g isa Dict || continue
+        # A limit that cannot be read is given, so it is no missing one.
+        any(f -> any(x -> x isa Real && isnan(x), get(g, f, ())), ("q_min", "q_max", "s_max")) && continue
         gaps = _generator_q_gaps(g, nlabels)
         isempty(gaps.coils) && continue
         bus = get(g, "bus", nothing)

@@ -702,7 +702,7 @@ function _crosscheck_geometry_linecodes(net::Dict{String,Any},
         gid isa AbstractString || continue
         haskey(get(net, "line_geometry", Dict()), gid) || continue  # E.INT covers this
         # Values that cannot be read neither match the geometry nor contradict it.
-        isempty(_unreadable_numbers(lc)) || continue
+        isempty(_unreadable_numbers("linecode", lc)) || continue
 
         tmp = Dict{String,Any}(
             "wire_data"     => get(net, "wire_data", Dict{String,Any}()),

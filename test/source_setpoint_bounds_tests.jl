@@ -213,7 +213,7 @@ _ssb_orders(v) = length(v) <= 1 ? [collect(v)] :
                 (_ssb_bus(("1", "2", "3", "4"); neutral_terminal="4", v_min=fill(216.0, 3)),
                     _ssb_source(("1", "2", "3", "4"), (230, 230, 230, 0)), true),
                 (_ssb_bus(abcn; v_min=fill(216.0, 4)), good, false),
-                (_ssb_bus(abcn; v_min=["x", "y", "z"]), good, false),
+                (_ssb_bus(abcn; v_min=["x", "y", "z"]), good, true),
                 (ok, _ssb_source(abcn, (230,)), false),
                 (ok, _ssb_source(("a", "z"), (230, 230)), false))
             net = _ssb_net(bus, source)
@@ -336,7 +336,7 @@ _ssb_orders(v) = length(v) <= 1 ? [collect(v)] :
               ["v_magnitude_shorter_than_terminal_map"]
         @test reasons(_ssb_net(bus, _ssb_source(("a", "n"), (NaN, 0)))) == ["v_magnitude_not_finite"]
         @test reasons(_ssb_net(bus, _ssb_source(("a",), (230,); bus="gone"))) == ["unknown_bus"]
-        @test reasons(_ssb_net(_ssb_bus(abcn; v_max=["x", "y", "z"]), good)) == ["v_max_not_numeric"]
+        @test reasons(_ssb_net(_ssb_bus(abcn; v_max=["x", "y", "z"]), good)) == ["v_max_has_nan"]
         net = _ssb_net(_ssb_bus(abcn; v_max=[229.0, NaN, 260.0]), good)
         @test reasons(net) == ["v_max_has_nan"]
         @test _ssb_terminals(_ssb_oob(net)) == ["a"]

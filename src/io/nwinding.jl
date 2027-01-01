@@ -309,6 +309,7 @@ function _nw_xb_eigvals(xfmr::Dict{String,Any})::Union{Vector{Float64},Nothing}
     ZB = _nw_zb_matrix(xfmr)
     isempty(ZB) && return nothing
     Xb = imag(ZB)
+    _all_finite(Xb) || return nothing
     eigvals(Symmetric((Xb + transpose(Xb)) / 2))
 end
 

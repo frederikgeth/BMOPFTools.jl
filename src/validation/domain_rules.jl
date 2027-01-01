@@ -27,7 +27,7 @@ function domain_rules_check(net::Dict{String,Any},
                              thresholds::Dict=_domain_thresholds())::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
     _analysis_memo_active() || return _with_analysis_memo(() -> domain_rules_check(net, findings; thresholds=thresholds))
-    net = _null_to_no_limit(_with_readable_line_numbers(net))
+    net = _null_to_no_limit(_with_readable_numbers(net))
     result = Dict{String,Any}()
     n_checks = Ref(0)
 
@@ -489,6 +489,7 @@ function _check_dc_network(net, findings, n_checks)
         P_hi = !isempty(pmax) ? sum(pmax) : (isempty(smax) ? 0.0 :  sum(smax))
         P_lo = !isempty(pmin) ? sum(pmin) : (isempty(smax) ? 0.0 : -sum(smax))
         p_ref = Float64(get(inv, "dc_p_ref", 0.0))
+        (isnan(P_lo) || isnan(P_hi)) && continue      # a limit that cannot be read
         if !(isfinite(P_lo) && isfinite(P_hi))
             push!(findings, Finding(WARNING, "W.DOM.DC_DROOP_BOUNDS",
                 :domain_rules, :ibr, id,
@@ -2090,6 +2091,7 @@ function _check_transformer_leakage_physical(net, findings, n_checks)
                 x2 = Float64(get(t, "x_series_to", 0.0))
                 x3 = Float64(get(t, "x_series_to_2", x2))
                 xh = Float64(get(t, "x_series_from", 0.0)) / ratio^2
+                isfinite(xh + x2 + x3) || continue
                 modes = sort!(eigvals(Symmetric([xh + x2 xh; xh xh + x3])))
                 if minimum(modes) < negtol(maximum(abs, modes))
                     push!(findings, Finding(WARNING, "W.DOM.XFMR_X_NOT_PSD",

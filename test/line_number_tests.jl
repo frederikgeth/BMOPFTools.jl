@@ -7,6 +7,7 @@ using JSON3
 
 const _LN = BMOPFTools
 const _LN_CODE = "E.SCHEMA.TYPE"
+const _LN_DERIVATION = ("earth_resistivity", "frequency", "temperature", "temperature_requested")
 # What replaces a scalar; an entry of an array takes the same values.
 const _LN_BAD = (nothing, "0.2", true, NaN, Dict{String,Any}(), Any[])
 
@@ -58,13 +59,13 @@ ln_values(value) = value isa Vector ?
 
     @testset "a valid case is not copied or reported" begin
         @test !any(k -> k[1] == _LN_CODE, reference)
-        @test _LN._with_readable_line_numbers(valid) === valid
+        @test _LN._with_readable_numbers(valid) === valid
         # No limit is an infinite entry, or a null one in `s_max`.
         net = ln_net()
         net["line"]["l"]["s_max"] = Any[20e3, nothing, Inf, 20e3]
         net["linecode"]["lc"]["i_max"] = Any[100, 100, Inf, 100]
         net["line"]["l2"]["length"] = 150
-        @test isempty(_LN._unreadable_line_numbers(net))
+        @test isempty(_LN._unreadable_numbers_of(net))
     end
 
     @testset "the fields cover the numbers that the schema declares" begin
@@ -79,7 +80,7 @@ ln_values(value) = value isa Vector ?
             @test all(p -> any(f -> occursin(Regex(p), f), tried), keys(spec["patternProperties"]))
         end
         derivation = schema["linecode"]["additionalProperties"]["properties"]["derivation"]["properties"]
-        @test Set(k for (k, s) in derivation if s["type"] == "number") == Set(_LN._DERIVATION_NUMBERS)
+        @test Set(k for (k, s) in derivation if s["type"] == "number") == Set(_LN_DERIVATION)
     end
 
     @testset "$kind '$id', $field" for (kind, id, field) in ln_fields(valid)
@@ -101,7 +102,7 @@ ln_values(value) = value isa Vector ?
         end
     end
 
-    @testset "a derivation's $name" for name in _LN._DERIVATION_NUMBERS
+    @testset "a derivation's $name" for name in _LN_DERIVATION
         for value in _LN_BAD
             net = ln_net(); net["linecode"]["lc"]["derivation"][name] = value
             report = analyze(net)

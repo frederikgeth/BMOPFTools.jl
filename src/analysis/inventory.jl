@@ -9,6 +9,7 @@ function inventory_analysis(net::Dict{String,Any},
                              findings::Vector{Finding}; phase_order=Dict())::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
     _analysis_memo_active() || return _with_analysis_memo(() -> inventory_analysis(net, findings; phase_order=phase_order))
+    net = _with_readable_numbers(net)
     result = Dict{String,Any}()
 
     # --- Simple component types ---

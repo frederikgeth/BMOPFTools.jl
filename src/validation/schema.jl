@@ -334,10 +334,10 @@ required fields, enum violations (`configuration` must be `"WYE"`, `"DELTA"`,
 or `"SINGLE_PHASE"`), and `nonnegative_number` range constraints. Errors are
 reported as `ERROR` findings; additional (unknown) properties as `INFO`.
 
-A line or linecode with numbers that cannot be read (a `length`, matrix entry, limit or
-`derivation` number that is `null`, a string, a Boolean or not finite) gets one
-`E.SCHEMA.TYPE` of its own, whatever other issue layer 1 stops at, with the first such
-field and its value in `field` and `value` and up to ten in `entries`.
+An element with numbers that cannot be read (`null`, a string, a Boolean or an object,
+and for a line or linecode also one that is not finite) gets one `E.SCHEMA.TYPE` of its
+own, whatever other issue layer 1 stops at, with the first such field and its value in
+`field` and `value` and up to ten in `entries`.
 
 **Layer 2** — hand-rolled unknown-field catalog. Always runs; produces the
 `unknown_fields_by_type` result dict used by the dataset-assessment report
@@ -355,7 +355,7 @@ them. Use `write_bmopf(...; include_coordinates=false)` to omit the extensions.
 function schema_check(net::Dict{String,Any},
                       findings::Vector{Finding};
                       source::Dict{String,Any}=net,
-                      unreadable=_unreadable_line_numbers(source))::Dict{String,Any}
+                      unreadable=_unreadable_numbers_of(source))::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
     _analysis_memo_active() ||
         return _with_analysis_memo(() -> schema_check(net, findings; source, unreadable))
@@ -380,8 +380,8 @@ function schema_check(net::Dict{String,Any},
     end
 
     # `source` is the case as given: `analyze` passes a view without these values.
-    _check_line_numbers!(findings, source, unreadable)
-    net = _mask_line_numbers(net, unreadable; value=_schema_stand_in)
+    _check_numbers!(findings, source, unreadable)
+    net = _mask_numbers(net, unreadable; value=_schema_stand_in)
 
     # ── Layer 1: JSONSchema structural validation ─────────────────────────────
     version = _detect_spec_version(net)

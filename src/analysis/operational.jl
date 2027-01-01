@@ -13,6 +13,7 @@ function operational_analysis(net::Dict{String,Any},
                                config::Dict=_DEFAULT_CONFIG)::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
     _analysis_memo_active() || return _with_analysis_memo(() -> operational_analysis(net, findings; config=config))
+    net = _with_readable_numbers(net)
     result = Dict{String,Any}()
 
     # --- Total load ---
