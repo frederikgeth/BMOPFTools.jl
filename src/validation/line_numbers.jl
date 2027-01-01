@@ -179,7 +179,7 @@ function _has_unknown_shunt(line::AbstractDict, linecodes)
     inline = _line_has_inline_z(line)
     source = inline ? line : get(linecodes, get(line, "linecode", nothing), nothing)
     source isa AbstractDict || return false
-    get(line, "length", 1.0) isa Real || return false
+    haskey(line, "length") && !(line["length"] isa Real) && return false
     all(((k, v),) -> v isa Real || !_is_line_matrix_key(string(k)), source) || return false
     shunts = filter(!isnothing, [_pattern_keys_to_matrix(source, p) for p in _PI_SHUNT_PREFIXES])
     all(_all_finite, shunts) || return true
