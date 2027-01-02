@@ -1007,6 +1007,19 @@ function _grounded_terminal_reasons(net, roles=_terminal_roles_or_nothing(net))
     return reasons
 end
 
+"""
+    _source_neutral_terminals(roles, bus) -> Vector{String}
+
+The terminals of a voltage-source bus that the source holds at 0 V: its declared
+neutral, and any other terminal whose label is a neutral of the case. The OPF build
+fixes these, and `to_dss` grounds them in the deck.
+"""
+function _source_neutral_terminals(roles::TerminalRoles, bus)
+    bus isa AbstractDict || return String[]
+    neutral = _declared_bus_neutral(roles, bus)
+    return String[t for t in Iterators.map(string, get(bus, "terminal_names", String[])) if t == neutral || t in roles.neutral]
+end
+
 """The `(bus, terminal)` pairs held at 0 V; see [`_grounded_terminal_reasons`](@ref)."""
 _grounded_terminals(net, roles...) =
     Set{Tuple{String,String}}(keys(_grounded_terminal_reasons(net, roles...)))

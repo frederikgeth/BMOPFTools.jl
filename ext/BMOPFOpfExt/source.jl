@@ -114,10 +114,7 @@ function _add_source_constraints!(model, net, vars, kcl_r, kcl_i;
         # slack neutral return current below satisfies neutral KCL. The neutral
         # name comes from the bus's own declaration (neutral_terminal field /
         # convention heuristics) rather than assuming the literal name "n".
-        src_bus_nt = BMOPFTools._declared_bus_neutral(
-            source_roles, get(get(net, "bus", Dict()), bus, nothing))
-        for t in get(get(get(net, "bus", Dict()), bus, Dict()), "terminal_names", String[])
-            t == src_bus_nt || t in nlabels || continue
+        for t in BMOPFTools._source_neutral_terminals(source_roles, get(get(net, "bus", Dict()), bus, nothing))
             if !JuMP.is_fixed(vr[(bus, t)])
                 fix(vr[(bus, t)], 0.0; force=true)
                 register(:source_neutral_voltage_real,

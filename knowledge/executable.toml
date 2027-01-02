@@ -767,6 +767,7 @@ source_paths = [
   "test/dss_nodes_tests.jl",
   "test/dss_regulator_voltages_tests.jl",
   "test/dss_regulator_links_tests.jl",
+  "test/dss_source_neutral_tests.jl",
   "test/dss_export_guard_tests.jl",
   "test/data/powerio_regressions/unrated_source.dss",
   "test/roundtrip_review_helpers.jl",
