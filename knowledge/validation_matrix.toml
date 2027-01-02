@@ -2892,6 +2892,22 @@ data_path = "The network and the deck are written from one nameplate. PowerModel
 shared = "The nameplate values."
 negative_control = "The opposite sign of the susceptance fails the comparison."
 
+[[row.evidence.check]]
+id = "to-pmd-earth-return"
+test = "test/to_pmd_solve_tests.jl"
+question = "Does PowerModelsDistribution return the coils of an exported wye side to earth when its terminal map has no neutral, and to the neutral when the map does not list it last?"
+testsets = ["wye side without a neutral terminal, or with the neutral not last, against OpenDSS"]
+observable = "complex node voltages of a loaded unit with a core branch behind a line: three and one single-phase coils, wye-delta, delta-wye with a tap, a list of two wye windings and a regulator at its nominal ratio, and three coils next to a neutral earthed through 50 mΩ"
+unit = "V"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl, against PowerModelsDistribution 0.16, IVRENPowerModel, solved with Ipopt."
+data_path = "The network and the deck are written from one nameplate. PowerModelsDistribution reads the dictionary written by to_pmd."
+shared = "The nameplate values."
+negative_control = "Joining the earth return to that neutral fails the comparison."
+
 [row.not_applicable]
 empirical = "Import and export translate a model between formats; there is no measured quantity."
 

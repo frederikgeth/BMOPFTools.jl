@@ -769,7 +769,7 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         # Limits that differ between phases are kept.
         net["bus"]["trunk"]["v_max"] = [3500.0, 3600.0, 3700.0]
         trunk = to_pmd(net)["bus"]["trunk"]
-        @test trunk["vm_ub"][trunk["terminals"] .!= 4] == [3500.0, 3600.0, 3700.0]
+        @test trunk["vm_ub"][trunk["terminals"] .<= 3] == [3500.0, 3600.0, 3700.0]
         net["bus"]["trunk"]["v_max"] = [3500.0, 3600.0]
         @test_throws "2 entries in `v_max` for 3 phase terminal(s)" to_pmd(net)
     end

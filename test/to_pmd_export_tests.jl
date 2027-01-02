@@ -388,7 +388,6 @@ end
             ("center_tap", _pmd_split_phase(; v_nom_to=0.0), r"no positive nominal voltage"),
             ("center_tap", _pmd_split_phase(; terminal_map_to=["a", "n"]), r"three on the to side"),
             ("center_tap", _pmd_split_phase(; x_series_to=NaN), r"finite real ohms"),
-            ("n_winding", two(wye(["a", "b", "c"])), r"winding 2 has no neutral"),
             ("n_winding", two(wye(["a", "b", "n"])), r"different numbers of coils"),
             ("n_winding", two(wye(["a", "b", "c", "x"])), r"supports the phase labels"),
             ("n_winding", _pmd_windings(; x_sc=Dict{String,Any}("1_2" => 1.0)), r"is missing \"1_3\", \"2_3\""),
@@ -402,10 +401,87 @@ end
     end
 end
 
+# A 300 kVA unit from "hv" to "lv", and whether the neutral of each of these buses is grounded.
+function _pmd_two_winding_net(subtype, from, to; hv=["a", "b", "c", "n"], lv=["a", "b", "c", "n"],
+                              hv_grounded=String[], lv_grounded=String[], kw...)
+    net = _pmd_wound_net(subtype, merge(Dict{String,Any}("bus_from" => "hv", "bus_to" => "lv", "s_rating" => 300e3,
+        "terminal_map_from" => from, "terminal_map_to" => to, "v_nom_from" => 1000.0, "v_nom_to" => 200.0),
+        Dict{String,Any}(String(k) => v for (k, v) in kw)))
+    net["bus"]["hv"] = Dict{String,Any}("terminal_names" => hv, "perfectly_grounded_terminals" => hv_grounded)
+    net["bus"]["lv"] = Dict{String,Any}("terminal_names" => lv, "perfectly_grounded_terminals" => lv_grounded)
+    return net
+end
+
+@testset "earth return of a wye side without a neutral terminal" begin
+    abc, abcn = ["a", "b", "c"], ["a", "b", "c", "n"]
+    function exported(net)
+        before = deepcopy(net)
+        eng = to_pmd(net)
+        @test net == before
+        return eng, eng["transformer"]["t"]["connections"]
+    end
+    # A bus without a neutral gets a grounded terminal 4. Its limits stay those of the phases.
+    net = _pmd_two_winding_net("single_phase", abc, abc; hv=abc, lv=abc, lv_grounded=["c"])
+    merge!(net["bus"]["hv"], Dict{String,Any}("v_max" => [1.0, 2.0, 3.0], "vpn_max" => [4.0, 5.0, 6.0]))
+    eng, connections = exported(net)
+    @test connections == [[1, 2, 3, 4], [1, 2, 3, 4]]
+    @test (eng["bus"]["hv"]["terminals"], eng["bus"]["hv"]["grounded"]) == ([1, 2, 3, 4], [4])
+    @test eng["bus"]["lv"]["grounded"] == [3, 4]
+    @test eng["bus"]["hv"]["vm_ub"] .* eng["settings"]["voltage_scale_factor"] == [1.0, 2.0, 3.0, Inf]
+    @test !haskey(eng["bus"]["hv"], "vm_pair_ub")
+    # A neutral at 0 V is that terminal. A neutral that may float is not.
+    eng, connections = exported(_pmd_two_winding_net("single_phase", abc, abc; lv_grounded=["n"]))
+    @test connections == [[1, 2, 3, 5], [1, 2, 3, 4]]
+    @test eng["bus"]["hv"]["grounded"] == [5]
+    @test eng["bus"]["lv"]["terminals"] == [1, 2, 3, 4]
+    net = _pmd_two_winding_net("wye_delta", abc, abc)
+    net["voltage_source"] = Dict{String,Any}("vs" => Dict{String,Any}("bus" => "hv", "terminal_map" => abc,
+        "v_magnitude" => fill(577.0, 3), "v_angle" => [0.0, -2pi / 3, 2pi / 3]))
+    @test last(exported(net)) == [[1, 2, 3, 4], [1, 2, 3]]
+    # A stated impedance to earth of a neutral that the winding does not have is still reported.
+    net = _pmd_two_winding_net("delta_wye", abc, abc; r_neutral_to=3.0)
+    eng = @test_logs (:warn, r"r_neutral_to.*dropped") match_mode = :any to_pmd(net)
+    @test !haskey(eng, "shunt")
+    # Two terminals are one coil between them, whatever they are.
+    @test last(exported(_pmd_two_winding_net("single_phase", ["a", "b"], ["n", "a"]))) == [[1, 2], [4, 1]]
+    # A wye of several coils lists its neutral last in PMD.
+    @test last(exported(_pmd_two_winding_net("single_phase", ["n", "a", "b"], ["a", "n", "b"]))) == [[1, 2, 4], [1, 2, 4]]
+end
+
+@testset "a two-winding unit that PMD cannot represent is skipped with the reason" begin
+    abc, abcn = ["a", "b", "c"], ["a", "b", "c", "n"]
+    grounded = (hv_grounded=["n"], lv_grounded=["n"])
+    regulator(from, to; kw...) = _pmd_two_winding_net("single_phase_autotransformer", from, to; v_nom_to=1000.0, kw...)
+    for (net, reason) in (
+            (_pmd_two_winding_net("open_delta_regulator", abc, abc; connection="ABBC"), r"third phase passes straight through"),
+            (_pmd_two_winding_net("open_delta_regulator", abcn, abcn; connection="ABBC", grounded...), r"straight through"),
+            (regulator(["a", "b"], ["a", "b"]; grounded...), r"here \"b\" and \"b\""),
+            (regulator(["a", "n"], ["a", "n"]), r"Only a regulator with both at 0 V"),
+            (regulator(["a", "n"], ["a", "n"]; hv_grounded=["n"]), r"Only a regulator with both at 0 V"),
+            (_pmd_two_winding_net("wye_delta", ["a", "b", "n"], ["a", "b"]), r"delta side does not have three phases"),
+            # An `n_ref` that is not grounded is no earth.
+            (_pmd_two_winding_net("single_phase", abcn, abc; lv=[abc; "n_ref"]), r"to side return to earth"),
+            (_pmd_wound_net("n_winding", _pmd_windings(; windings=[_pmd_winding("hv", abc, "WYE", 577.0, 0.1),
+                _pmd_winding("lv", abcn, "WYE", 200.0, 0.004)], x_sc=Dict{String,Any}("1_2" => 1.0))), nothing))
+        if reason === nothing
+            # A neutral that floats next to the winding is no obstacle.
+            @test to_pmd(net)["transformer"]["t"]["connections"] == [[1, 2, 3, 5], [1, 2, 3, 4]]
+            net["bus"]["hv"]["terminal_names"] = [abc; "n_ref"]
+            reason = r"winding 1 has no neutral"
+        end
+        eng = @test_logs (:warn, r"skipping \w+ transformer 't'") (:warn, reason) match_mode = :any to_pmd(net)
+        @test isempty(eng["transformer"])
+    end
+    for (from, to) in ((["a", "n"], ["a", "n"]), (["a"], ["a"]))
+        @test to_pmd(regulator(from, to; grounded...))["transformer"]["t"]["connections"] == [[1, 4], [1, 4]]
+    end
+end
+
 @testset "core branch" begin
     # What the export says of the core branch of unit "t": its fields, and the shunt, if any.
-    function core(subtype, unit)
+    function core(subtype, unit; grounded=String[])
         net = _pmd_wound_net(subtype, unit)
+        foreach(bus -> bus["perfectly_grounded_terminals"] = grounded, values(net["bus"]))
         before = deepcopy(net)
         pmd = to_pmd(net)
         @test net == before
@@ -444,7 +520,7 @@ end
     @test core("delta_wye", unit(abc, abcn; g_no_load=0.0)) == ([0.0, 0.0], nothing)
     # A regulator has the branch at the from side, also with impedance and without a rating.
     regulator = delete!(unit(["a", "n"], ["a", "n"]; g_no_load=0.02, r_series_from=0.1), "s_rating")
-    fields, shunt = core("single_phase_autotransformer", regulator)
+    fields, shunt = core("single_phase_autotransformer", regulator; grounded=["n"])
     @test fields == [0.0, 0.0] && shunt["bus"] == "hv"
     @test shunt["gs"] ≈ 0.02 .* [1 -1; -1 1] rtol = RTOL_IDENTITY
 
