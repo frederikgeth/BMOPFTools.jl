@@ -29,13 +29,14 @@ const _DSSUndecidedUnit = @NamedTuple{subtype::String, id::String, reason::Strin
 # of the nodes 1, 2 and 3, and the phase-to-neutral one for any other.
 const _DSS_PAIR_BAND = ("vpp_min", "vpp_max")
 const _DSS_PHASE_BAND = ("vpn_min", "vpn_max")
-_dss_coil_band(nodes) = all(in((1, 2, 3)), nodes) ? _DSS_PAIR_BAND : _DSS_PHASE_BAND
+_dss_coil_band(nodes) = length(nodes) == 2 && all(in((1, 2, 3)), nodes) ? _DSS_PAIR_BAND : _DSS_PHASE_BAND
 
-# The coils of a regulator as the terminal pairs at its two ends, or `nothing`.
+# The coils of a regulator as the terminals at its two ends, or `nothing`. A coil to earth
+# has one terminal, as in the units of a wye bank that do not carry its neutral bond.
 function _regulator_coils(net, subtype, unit)
     from, to = _labels(get(unit, "terminal_map_from", nothing)), _labels(get(unit, "terminal_map_to", nothing))
     subtype == "open_delta_regulator" ||
-        return length(from) == length(to) == 2 ? [(from, to)] : nothing
+        return length(from) in (1, 2) && length(to) in (1, 2) ? [(from, to)] : nothing
     pairs = get(_OPEN_DELTA_YPRIM_PAIRS, uppercase(strip(string(get(unit, "connection", "")))), nothing)
     neutral = _neutral_labels(net)
     from, to = (map[_phase_positions(map, neutral)] for map in (from, to))
@@ -58,6 +59,22 @@ function _conflicting_services(net, service)
     return services
 end
 
+# Nominal voltage between two conductors that lines, closed switches and regulators join to
+# a source, from the phasors of that source. `_bus_pair_nominals` uses these at the source
+# itself, and behind it only as far as the first regulator.
+function _source_pair_nominal(cn, net, bus, ends)
+    conductors = [cn.cv.context.conductor(bus, cn.label(bus, t)) for t in ends]
+    for source in _records(_table(net, "voltage_source"))
+        at = string(get(source, "bus", ""))
+        own = [cn.label(at, t) for t in _labels(get(source, "terminal_map", nothing))]
+        k = [findfirst(t -> cn.cv.context.conductor(at, t) == c, own) for c in conductors]
+        any(isnothing, k) && continue
+        u, v = (cn.cv.phasor(at, own[i]) for i in k)
+        u === nothing || v === nothing || abs(u - v) <= _IN_PHASE_PAIR * abs(u) || return abs(u - v)
+    end
+    return nothing
+end
+
 # Nominal voltage across a coil between the terminals `ends` of `bus`: `(volts, reason)`,
 # one of them `nothing`. `cn` is a `_ConductorNominals`.
 function _coil_nominal(cn, net, bus, ends)
@@ -67,6 +84,7 @@ function _coil_nominal(cn, net, bus, ends)
     nominals = length(phases) == 1 ? _bus_conductor_nominals : _bus_pair_nominals
     volts, reasons = nominals(cn, bus, phases, level)
     v = only(volts)
+    v === nothing && length(phases) == 2 && (v = _source_pair_nominal(cn, net, bus, phases))
     v === nothing || return (v, nothing)
     isempty(reasons) || return (nothing, first(values(reasons)))
     unfed = _unfed(cn, bus, phases)

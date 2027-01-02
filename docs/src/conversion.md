@@ -1632,6 +1632,34 @@ gives the reason for each unit:
 A regulator that no source feeds (`no_supply`) is at 0 V whatever its rating. It is
 exported, with the same Finding as a warning.
 
+### [Straight-through conductor of a regulator](@id to-dss-regulator-link)
+
+The two sides of a regulator share a bushing. The solvers hold its two terminals at one
+voltage: the second terminal of the two maps of a `single_phase_autotransformer`, and the
+phase common to both units of an `open_delta_regulator` (see
+[Bond and terminal currents](spec/transformers/single_phase_autotransformer.md#Bond-and-terminal-currents)).
+An OpenDSS transformer has isolated windings. Without that conductor, an output side with no
+other path to earth keeps the right voltage across its load and gets wrong voltages to
+earth.
+
+`to_dss` writes the conductor as a line `link_<id>` of 0.1 mΩ. Its voltage drop is 50 mV at
+500 A, where the solvers have none. A name that the case uses already gets a number. No
+line is added
+
+- between two perfectly grounded terminals, where it would only carry part of the earth
+  current;
+- where another regulator already joins the same conductors, as in a wye bank;
+- where a closed switch, or a line of at most 1.5 mΩ (the impedance of a closed switch in
+  OpenDSS), joins the two terminals directly. A line of more is shorted by the bond in the
+  solvers, so the link is written beside it.
+
+[`from_dss`](@ref) reads the link as an ordinary line, and the unit as a transformer with
+isolated windings. That case has the same voltages, and a second export adds no second link.
+
+Where the terminal maps do not define the conductor, for example a coil given as
+`[neutral, phase]`, which the solvers refuse, the deck is written without it and
+`W.EXPORT.DSS_LINK_OMITTED` names the unit.
+
 ### Rating-preservation guard
 
 By default, export re-imports the generated DSS and compares declared bounds and

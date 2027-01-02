@@ -28,6 +28,10 @@ A regulator (`single_phase_autotransformer`, `open_delta_regulator`) has no rate
 which OpenDSS needs. It gets the nominal voltage that the case gives its coils. Where the
 case does not determine one, the export is refused with
 `W.EXPORT.DSS_VOLTAGE_UNDETERMINED`; a regulator that no source feeds is only reported.
+The conductor that a regulator carries straight through (the neutral, or the common phase)
+is written as a line of 0.1 mΩ, `link_<id>`, because the windings of an OpenDSS transformer
+are isolated. It is left out where both ends are perfectly grounded or the case already has
+such a conductor.
 
 `i_max` is written as the OpenDSS normal rating `normamps`. An emergency rating
 recorded by [`from_dss`](@ref) is written back as `emergamps` if the line still
@@ -116,6 +120,8 @@ function to_dss(net::Dict{String,Any};
 
     # Regulators have no rated voltage of their own (dss_regulator_voltages.jl).
     regulators = _dss_regulator_voltages(src, nodes)
+    # Nor does a deck join their two sides (dss_regulator_links.jl).
+    links = _dss_regulator_links(src)
     undetermined = _dss_regulator_voltage_finding(regulators.undecided)
     if undetermined !== nothing && any(_dss_rating_matters, regulators.undecided)
         findings === nothing || push!(findings, undetermined)
@@ -123,7 +129,7 @@ function to_dss(net::Dict{String,Any};
     end
 
     io = IOBuffer()
-    write_bmopf(_state_dss_bands!(_with_dss_nodes(emitted, nodes), regulators.bands), io)
+    write_bmopf(_state_dss_bands!(_with_dss_nodes(_with_dss_links(emitted, links.bonds), nodes), regulators.bands), io)
     json = String(take!(io))
 
     # PowerIO reads the BMOPF JSON and writes OpenDSS text, reporting every
@@ -150,7 +156,7 @@ function to_dss(net::Dict{String,Any};
     findings === nothing ||
         append!(findings, powerio_findings(_powerio_diagnostic_records(diagnostics)))
 
-    for f in (_dss_node_finding(nodes), undetermined)
+    for f in (_dss_node_finding(nodes), undetermined, _dss_regulator_link_finding(links.omitted))
         f === nothing && continue
         findings === nothing || push!(findings, f)
         push!(warnings_list, f.code * ": " * f.message)

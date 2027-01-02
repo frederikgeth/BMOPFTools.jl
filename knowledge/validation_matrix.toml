@@ -569,6 +569,28 @@ shared = "The deck, and OpenDSS as the solver of both versions."
 open_question = "An open_delta_regulator record is checked for its rating only, in dss_regulator_voltages_tests.jl: from_dss gives two single-phase units instead."
 
 [[row.evidence.check]]
+id = "to-dss-regulator-link"
+test = "test/dss_regulator_links_opendss_tests.jl"
+testsets = [
+  "Regulator link: solve_pf and OpenDSS on the deck of to_dss",
+  "Regulator link: without it the comparison fails",
+]
+question = "Does the deck that to_dss writes keep the two sides of a regulator joined as solve_pf does?"
+observable = "the complex voltage to earth of every node, from solve_pf on the case and from OpenDSS on the exported deck; again after from_dss of that deck, and after a second export. Fourteen cases: one regulator between two phases in either order, to a neutral earthed on one side or both, two in series, wye banks with one and two bonds, open delta in the three connections and with loads to neutral, and beside a conductor of the case of 1 mohm and of 5 ohm"
+unit = "V"
+threshold = "ORACLE_PF_ATOL_V or ORACLE_PF_RTOL, whichever is larger"
+origin = "recomputed_live"
+claim = "distinguishes"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: Circuit.AllBusVolts() on the exported deck"
+alternative = "The same deck without the link, which isolates the two sides"
+rejects_alternative = true
+controls = ["Regulator link: without it the comparison fails"]
+data_path = "The cases are written in the test. to_dss writes the deck that OpenDSS reads."
+shared = "The case, and the package's list of regulator bonds, which both the OPF build and to_dss use. OpenDSS receives the conductor from to_dss, so it does not show independently that a regulator has one."
+open_question = "The current in the link is not compared."
+
+[[row.evidence.check]]
 id = "allocated-load-import"
 test = "test/dss_ordered_properties_opendss_tests.jl"
 testsets = ["Allocated load power against OpenDSS"]

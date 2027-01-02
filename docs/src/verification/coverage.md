@@ -79,7 +79,8 @@ accepted, with where each is described:
   and the residual (5e-6 relative on the 11 kV source bus) is forty times
   below the default relative tolerance.
 - **The open-delta regulator deck `pf_open_delta_reg`.** OpenDSS does not
-  converge on it, so it is not compared with OpenDSS; its test checks the
+  converge on it, because the deck leaves out the phase that passes straight
+  through the bank, so it is not compared with OpenDSS; its test checks the
   regulated voltages against the taps. Converged open-delta decks carry the
   comparison.
 - **`pf_zip_3ph` in the linearized-Ybus residual.** Excluded because of a line
