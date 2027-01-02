@@ -9,6 +9,7 @@ function render_terminal(report::SummaryReport, io::IO;
                           color::Bool=false, verbose::Bool=true)
     _render_header(report, io; color)
     _render_assessment_coverage(report, io)
+    _render_regional_checks(report, io)
     _render_inventory(report, io; color)
     _render_voltage_levels(report, io; color)
     _render_connectivity(report, io; color)

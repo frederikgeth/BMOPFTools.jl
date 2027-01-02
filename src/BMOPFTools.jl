@@ -1007,6 +1007,19 @@ function _grounded_terminal_reasons(net, roles=_terminal_roles_or_nothing(net))
     return reasons
 end
 
+"""
+    _source_neutral_terminals(roles, bus) -> Vector{String}
+
+The terminals of a voltage-source bus that the source holds at 0 V: its declared
+neutral, and any other terminal whose label is a neutral of the case. The OPF build
+fixes these, and `to_dss` grounds them in the deck.
+"""
+function _source_neutral_terminals(roles::TerminalRoles, bus)
+    bus isa AbstractDict || return String[]
+    neutral = _declared_bus_neutral(roles, bus)
+    return String[t for t in Iterators.map(string, get(bus, "terminal_names", String[])) if t == neutral || t in roles.neutral]
+end
+
 """The `(bus, terminal)` pairs held at 0 V; see [`_grounded_terminal_reasons`](@ref)."""
 _grounded_terminals(net, roles...) =
     Set{Tuple{String,String}}(keys(_grounded_terminal_reasons(net, roles...)))
@@ -1558,6 +1571,7 @@ include("network/per_unit_bases.jl")
 
 include("report/formatting.jl")
 include("report/assessment_coverage.jl")
+include("report/regional_checks.jl")
 include("report/render_terminal.jl")
 include("report/render_markdown.jl")
 include("report/spatial_review_export.jl")
@@ -1582,7 +1596,8 @@ include("multiperiod_profile.jl")
 # ---------------------------------------------------------------------------
 
 """
-    analyze(net::Dict{String,Any}; t_index::Int=1, config=BMOPFTools._DEFAULT_CONFIG) -> SummaryReport
+    analyze(net::Dict{String,Any}; t_index::Int=1, region=nothing,
+            config=BMOPFTools._DEFAULT_CONFIG) -> SummaryReport
 
 Run all analysis and validation passes on a BMOPF network dict and return
 a [`SummaryReport`](@ref).
@@ -1604,11 +1619,21 @@ threshold to `0` to disable roll-up.
 packaged defaults (`"overrides"`, dotted key path => value) and the SHA-256 of
 the full configuration (`"sha256"`), so a report states the thresholds behind it.
 
+`region`, for example `"AU-QLD"`, `"GB"` or `"US"`, compares the case with the
+reference data this package has for that region: transformer units, standard
+conductors, and the customers one connection serves. It sets `provenance.region`
+of the configuration; the two must not contradict each other. The region is never
+inferred from the case. `results[:regional_checks]` and the reports say which of
+these checks ran and which did not, for example because no data covers the region.
+Without a region the transformer and conductor comparisons are skipped.
+
 For snapshot networks, `t_index` is ignored. For networks with a
 `"time_series"` key, the snapshot at `t_index` is materialized first.
 """
-function analyze(net::Dict{String,Any}; t_index::Int=1, config::Dict=_DEFAULT_CONFIG)
+function analyze(net::Dict{String,Any}; t_index::Int=1, config::Dict=_DEFAULT_CONFIG,
+                 region::Union{Nothing,AbstractString}=nothing)
     _check_config(config)
+    region === nothing || (config = _config_with_region(config, region))
     # Whole-network indices are derived once per run, not once per component.
     _with_analysis_memo(() -> _with_finding_batches(() -> _analyze(net, t_index, config)))
 end
@@ -1650,6 +1675,8 @@ function _analyze(net::Dict{String,Any}, t_index::Int, config::Dict)
     results[:benchmark]      = benchmark_readiness_check(working, findings)
 
     results[:assessment] = _assessment_coverage(results)
+    # After the coverage, which lists every section present as an analysis pass.
+    results[:regional_checks] = _regional_checks(results, config)
 
     # Make the report proportional to distinct problems: drop a Finding a
     # stronger one already states and roll up a code raised on many components.

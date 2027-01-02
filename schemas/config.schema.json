@@ -689,6 +689,12 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "region": {
+          "type": "string",
+          "pattern": "^\\s*([A-Za-z]{2}(-.+)?)?\\s*$",
+          "default": "",
+          "description": "Region of the network, for the checks that compare it with regional reference data: a two-letter code with an optional suffix, such as `\"AU-QLD\"`, `\"GB\"` (the same as `\"UK\"`) or `\"US\"`. `analyze(net; region=...)` sets it. A check's own `region` takes precedence. A region that the package has no data for is reported as not covered, not as an error. Empty skips the transformer and conductor comparisons and leaves load placement at its general limits. It is not inferred from the network."
+        },
         "dss_defaults": {
           "type": "object",
           "additionalProperties": false,
@@ -780,7 +786,7 @@
             "region": {
               "type": "string",
               "default": "",
-              "description": "Region whose reference transformer units each transformer is compared with: a region of `transformer_units`, or an empty string to skip the comparison (the default). An unknown region is an error."
+              "description": "Region whose reference transformer units each transformer is compared with: a region of `transformer_units`. `\"AU\"` stands for both Australian regions. Empty uses `provenance.region`, and `\"none\"` turns the comparison off. An unknown region is an error here."
             },
             "series": {
               "type": "array",
@@ -789,7 +795,7 @@
                 "default": ""
               },
               "default": [],
-              "description": "Restricts the comparison to these series of the region, in order of preference; empty uses every series of the region."
+              "description": "Restricts the comparison to these series of the region, in order of preference; empty uses every series of the region. A series that the region does not have is an error, also for the shared region."
             },
             "voltage_rtol": {
               "type": "number",
@@ -820,7 +826,7 @@
             "region": {
               "type": "string",
               "default": "",
-              "description": "Region whose standard conductors the linecodes and `wire_data` entries are compared with: a region of `conductor_types` (a conductor of `\"GB\"` applies in `\"GB-NPG\"`), or an empty string to skip the comparison (the default). A region no conductor applies in is an error."
+              "description": "Region whose standard conductors the linecodes and `wire_data` entries are compared with: a region of `conductor_types` (a conductor of `\"GB\"` applies in `\"GB-NPG\"`). Empty uses `provenance.region`, and `\"none\"` turns the comparison off. A region no conductor applies in is an error here."
             },
             "series": {
               "type": "array",
@@ -829,7 +835,7 @@
                 "default": ""
               },
               "default": [],
-              "description": "Restricts the comparison to these series of the region; empty uses every series. Separates conductors of one code name in two series, such as AL3 and AL5 Oak."
+              "description": "Restricts the comparison to these series of the region; empty uses every series. Separates conductors of one code name in two series, such as AL3 and AL5 Oak. A series that the region does not have is an error, also for the shared region."
             },
             "resistance_rtol": {
               "type": "number",
@@ -856,7 +862,7 @@
               "type": "string",
               "pattern": "^\\s*([A-Za-z]{2}(-.+)?)?\\s*$",
               "default": "",
-              "description": "Two-letter code of the jurisdiction, optionally with a suffix (`\"GB-NGED\"`), or an empty string. `GB` and `UK` allow two customers per connection, because looped services are common there; every other value allows one. When empty, the general limits apply and the message says so. It is not inferred from the network."
+              "description": "Two-letter code of the jurisdiction, optionally with a suffix (`\"GB-NGED\"`), or an empty string. `GB` and `UK` allow two customers per connection, because looped services are common there; every other value allows one. Empty uses `provenance.region`; when that is empty too, the general limits apply and the message says so. It is not inferred from the network."
             },
             "reference_share": {
               "type": "number",

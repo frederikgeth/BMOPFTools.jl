@@ -2230,7 +2230,7 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "A neutral section (continuity graph over lines/closed switches) with no path to ground (perfect grounding, a grounding shunt, a source that references the neutral, or a transformer neutral impedance) **and** loads/generators using it — the zero-sequence path is undefined; 4-wire analysis is ill-posed.",
+      "meaning": "A neutral section (continuity graph over lines/closed switches) with no path to ground (perfect grounding, a grounding shunt, a voltage source on a bus of the section, which holds the neutral of that bus at 0 V whether or not the case lists it as grounded, or a transformer neutral impedance) **and** loads/generators using it — the zero-sequence path is undefined; 4-wire analysis is ill-posed.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2262,7 +2262,7 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "A three-phase wye winding brings out its star-point neutral at a bus that has no local grounding (no perfect ground and no grounding impedance). The wye star point is the natural earthing point; its zero-sequence potential is then set only by what the neutral conductor reaches elsewhere. Single-phase transformers (phase-to-neutral / phase-to-phase) are exempt.",
+      "meaning": "A three-phase wye winding brings out its star-point neutral at a bus that has no local grounding (no perfect ground, no grounding impedance and no voltage source). The wye star point is the natural earthing point; its zero-sequence potential is then set only by what the neutral conductor reaches elsewhere. Single-phase transformers (phase-to-neutral / phase-to-phase) are exempt.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2512,7 +2512,7 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "More low-voltage load buses hold several customers and can each be paired with an empty service end of their own nearby than the limit allows: 6 % of the load buses, or 9 % when loads on mains buses count too, each at the 1 % level of a binomial test, with at least five paired buses. The pattern is consistent with loads assigned to the wrong connection points, which would shift voltage drop and loading between services. Two customers at a service end count only when an empty end leaves the same point; otherwise they are taken as a looped service. Correct placements show the pattern too: flats, vacant connections, six or more services at one junction, a looped service beside a vacant one, and customers with several load records (a controlled load, a duplicate, or production that is not a negative load on the same terminals) all add to the count. Check the assignment when loads were placed by address or position. `detail[\"tests\"]` gives each count with its limit and p-value, and `detail[\"areas\"]` lists the areas with most pairs (at most 20, with at most ten buses each, the free end of each and the distance). With `provenance.load_placement.region` empty, the general limits apply and the message says so; `detail[\"general_limits_assumed\"]` is then true. `GB` and `UK` count only buses with more than two customers, against 5 %, because looped services are common there; that misses most smaller errors.",
+      "meaning": "More low-voltage load buses hold several customers and can each be paired with an empty service end of their own nearby than the limit allows: 6 % of the load buses, or 9 % when loads on mains buses count too, each at the 1 % level of a binomial test, with at least five paired buses. The pattern is consistent with loads assigned to the wrong connection points, which would shift voltage drop and loading between services. Two customers at a service end count only when an empty end leaves the same point; otherwise they are taken as a looped service. Correct placements show the pattern too: flats, vacant connections, six or more services at one junction, a looped service beside a vacant one, and customers with several load records (a controlled load, a duplicate, or production that is not a negative load on the same terminals) all add to the count. Check the assignment when loads were placed by address or position. `detail[\"tests\"]` gives each count with its limit and p-value, and `detail[\"areas\"]` lists the areas with most pairs (at most 20, with at most ten buses each, the free end of each and the distance). With no region set (`provenance.region` or `provenance.load_placement.region`), the general limits apply and the message says so; `detail[\"general_limits_assumed\"]` is then true. `GB` and `UK` count only buses with more than two customers, against 5 %, because looped services are common there; that misses most smaller errors.",
       "contract_id": null,
       "knowledge_ids": []
     },

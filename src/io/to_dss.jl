@@ -22,7 +22,8 @@ c are nodes `.1`, `.2` and `.3`, on a lateral too, the neutral of a bus is `.4`,
 perfectly grounded terminal is `.0`. The phase of a terminal with another name is taken
 from the order of the source and the lines that join it; `W.EXPORT.DSS_NODE_ASSIGNED`
 lists the terminals for which neither shows it. Merged polyphase sources are re-expanded
-as needed by the writer.
+as needed by the writer. The neutral of a voltage-source bus is written as node `.0` too,
+whether or not the bus lists it as perfectly grounded, because the solvers hold it at 0 V.
 
 A regulator (`single_phase_autotransformer`, `open_delta_regulator`) has no rated voltage,
 which OpenDSS needs. It gets the nominal voltage that the case gives its coils. Where the
@@ -97,7 +98,8 @@ function to_dss(net::Dict{String,Any};
         src = copy(net)          # shallow copy: we only replace the top-level name
         src["name"] = name
     end
-    src = _materialize_inline_lines_for_export(src)
+    # Like the solvers, hold the neutral of a source bus at earth.
+    src = _ground_source_neutrals(_materialize_inline_lines_for_export(src))
     # One number per terminal for every element (dss_nodes.jl).
     nodes = _dss_node_map(src)
     src = _neutral_last(src, nodes)
@@ -204,6 +206,35 @@ function to_dss(net::Dict{String,Any}, path::AbstractString;
         write(io, dss_text)
     end
     warnings_list
+end
+
+"""
+    _ground_source_neutrals(net) -> net
+
+Add the terminals that the solvers hold at 0 V because a voltage source is on their bus
+([`_source_neutral_terminals`](@ref)) to `perfectly_grounded_terminals`, on a copy. A deck
+has no such rule: without the entry, the neutral has no connection to earth there. A
+terminal that a source sets to another voltage is left as it is; the solvers refuse that
+case. `net` itself is returned when nothing is added.
+"""
+function _ground_source_neutrals(net::Dict{String,Any})
+    roles, buses = _terminal_roles(net), _table(net, "bus")
+    live = Set{Tuple{String,String}}()
+    for source in _records(_table(net, "voltage_source"))
+        bus, labels = string(get(source, "bus", "")), _labels(get(source, "terminal_map", nothing))
+        volts = get(source, "v_magnitude", nothing)
+        volts isa AbstractVector || continue    # reported later, as is an entry that is no number
+        foreach((t, v) -> v isa Real && !iszero(v) && push!(live, (bus, t)), labels, volts)
+    end
+    added = Dict{String,Any}()
+    for id in Set(string(get(source, "bus", "")) for source in _records(_table(net, "voltage_source")))
+        bus = get(buses, id, nothing)
+        bus isa AbstractDict || continue
+        listed = _labels(get(bus, "perfectly_grounded_terminals", nothing))
+        more = filter(t -> !(t in listed) && !((id, t) in live), _source_neutral_terminals(roles, bus))
+        isempty(more) || (added[id] = merge(bus, Dict{String,Any}("perfectly_grounded_terminals" => vcat(listed, more))))
+    end
+    return isempty(added) ? net : merge(net, Dict{String,Any}("bus" => merge(buses, added)))
 end
 
 """

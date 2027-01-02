@@ -591,6 +591,29 @@ shared = "The case, and the package's list of regulator bonds, which both the OP
 open_question = "The current in the link is not compared."
 
 [[row.evidence.check]]
+id = "to-dss-source-neutral"
+test = "test/dss_source_neutral_opendss_tests.jl"
+testsets = [
+  "Source neutral: solve_pf and OpenDSS on the deck of to_dss",
+  "Source neutral: every neutral of the bus is grounded",
+  "Source neutral: left floating, the comparison fails",
+]
+question = "Does the deck that to_dss writes hold the neutral of a source bus at earth as solve_pf does?"
+observable = "the complex voltage to earth of every node, from solve_pf on the case and from OpenDSS on the exported deck, and again after from_dss of that deck. Cases: an unbalanced wye load at the source or behind a four-wire line, with the neutral listed or not, earthed at the load, set by the source, numbered, renamed or beside a second neutral (not read back); two sources; an earthing shunt of 5 ohm; a regulator to neutral; and no neutral"
+unit = "V"
+threshold = "ORACLE_PF_ATOL_V or ORACLE_PF_RTOL, whichever is larger"
+origin = "recomputed_live"
+claim = "distinguishes"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: Circuit.AllBusVolts() on the exported deck"
+alternative = "The same deck with the source neutral on node 4, which leaves it without a connection to earth there"
+rejects_alternative = true
+controls = ["Source neutral: left floating, the comparison fails"]
+data_path = "The cases are written in the test. to_dss writes the deck that OpenDSS reads."
+shared = "The case, and the package's list of terminals that a source holds at 0 V, which both the OPF build and to_dss use. OpenDSS receives the ground from to_dss, so it does not show independently that a source neutral is earthed."
+open_question = "The current from the neutral to earth is not compared."
+
+[[row.evidence.check]]
 id = "allocated-load-import"
 test = "test/dss_ordered_properties_opendss_tests.jl"
 testsets = ["Allocated load power against OpenDSS"]

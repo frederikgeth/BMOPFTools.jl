@@ -37,7 +37,8 @@ function _dss_jumpers(net)
         end
     end
     for line in _records(_table(net, "line"))
-        Z, n = _line_z_complex(line, codes)
+        # PowerIO reports a line whose impedance cannot be read. It joins nothing here.
+        Z, n = try _line_z_complex(line, codes) catch err; err isa Union{ArgumentError,MethodError} ? (nothing, 0) : rethrow() end
         Z === nothing || join!(line, k -> k > n ? Inf : abs(Z[k, k]))
     end
     for switch in _records(_table(net, "switch"))
@@ -65,13 +66,11 @@ function _dss_regulator_links(net::Dict{String,Any})
         end
     end
     isempty(bonds) && return (; bonds, omitted)
-    grounded = Set((string(id), t) for (id, bus) in _table(net, "bus") if bus isa AbstractDict
-                   for t in _labels(get(bus, "perfectly_grounded_terminals", nothing)))
     jumpers = _dss_jumpers(net)
     filter!(b -> b.from != b.to && !(minmax(b.from, b.to) in jumpers), bonds)
     # By subtype and id: a unit of each subtype may have the same id.
     keyed = [merge(b, (id=b.subtype * "." * b.id,)) for b in bonds]
-    redundant = _redundant_regulator_bonds(keyed, grounded)
+    redundant = _redundant_regulator_bonds(keyed, _grounded_terminals(net))
     return (; bonds=[b for (b, k) in zip(bonds, keyed) if !(k.id in redundant)], omitted)
 end
 

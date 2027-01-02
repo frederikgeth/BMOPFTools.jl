@@ -34,6 +34,10 @@ modeling assumptions explicit:
    grounding shunt, or a source that references the neutral). Floating
    neutral sections leave the zero-sequence path undefined.
 
+With a region set (`provenance.region`, or the `region` key of the check),
+transformers and named conductors are also compared with the reference data of that
+region; without one these two comparisons are `"skipped"`.
+
 The summary string under `"convention"` states the inferred modeling
 convention explicitly; renderers print it in the report.
 """
@@ -91,9 +95,11 @@ function provenance_analysis(net::Dict{String,Any},
                                                 cfg=_section("switch_like", _switch_like_cfg()))
     result["powerio_conversion"]          = _report_powerio_conversion(net, findings)
     result["transformer_reference"]       = _check_transformer_reference(net, findings;
+                                                region=_effective_region(config, "transformer_reference"),
                                                 cfg=_section("transformer_reference",
                                                              _transformer_reference_cfg()))
     result["conductor_reference"]         = _check_conductor_reference(net, findings;
+                                                region=_effective_region(config, "conductor_reference"),
                                                 cfg=_section("conductor_reference",
                                                              _conductor_reference_cfg()))
     result["convention"]          = _convention_statement(result)

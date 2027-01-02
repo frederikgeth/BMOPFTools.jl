@@ -25,7 +25,8 @@ const _RL_CASES = [
         _RL("line" => _RL("y" => _rl_line("src", "reg", "2", 5.0))))),
 ]
 
-const _RL_NODES = Dict("a" => "1", "b" => "2", "c" => "3", "n" => "4", "1" => "1", "2" => "2", "3" => "3")
+const _RL_NODES = Dict("a" => "1", "b" => "2", "c" => "3", "n" => "4", "1" => "1", "2" => "2", "3" => "3",
+    "4" => "4", "w0" => "4", "n2" => "5")
 # The voltages of `solve_pf` at the nodes of the buses `buses`, by OpenDSS name, without
 # the earth terminal `n_ref` that `from_dss` gives node 0.
 function _rl_native_volts(net, buses)

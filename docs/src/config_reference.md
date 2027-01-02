@@ -186,6 +186,7 @@ values from a standard, and apply unchanged at every voltage level.
 
 | Key | Default | Kind | Unit | Effect | Findings | Used by |
 |---|---|---|---|---|---|---|
+| `provenance.region` | `""` | string | — | Region of the network, for the checks that compare it with regional reference data: a two-letter code with an optional suffix, such as `"AU-QLD"`, `"GB"` (the same as `"UK"`) or `"US"`. `analyze(net; region=...)` sets it. A check's own `region` takes precedence. A region that the package has no data for is reported as not covered, not as an error. Empty skips the transformer and conductor comparisons and leaves load placement at its general limits. It is not inferred from the network. | `W.PROV.XFMR_Z_ATYPICAL`, `I.PROV.XFMR_Z_OFF_REFERENCE`, `W.PROV.XFMR_XR_ATYPICAL`, `W.PROV.XFMR_LOSS_ATYPICAL`, `I.PROV.XFMR_RATING_OFF_SERIES`, `I.PROV.XFMR_REFERENCE_UNMATCHED`, `W.PROV.CONDUCTOR_NAME_MISMATCH`, `I.PROV.CONDUCTOR_NAME_AMBIGUOUS`, `I.PROV.LOAD_PLACEMENT`, `I.PROV.LOAD_SHARED_BUSES` | `analyze`, `provenance_analysis`, `service_area_analysis` |
 | `provenance.dss_defaults.normamps` | `400` | float | A | Reports a current rating equal to the OpenDSS default `normamps`. | `I.PROV.DSS_DEFAULT_AMPS` | `analyze`, `provenance_analysis` |
 | `provenance.dss_defaults.xhl_pu` | `0.07` | float | pu | OpenDSS default transformer reactance (`xhl`), matched together with `rw_pu`. | `I.PROV.DSS_DEFAULT_XFMR` | `analyze`, `provenance_analysis` |
 | `provenance.dss_defaults.rw_pu` | `0.004` | float | pu | OpenDSS default winding resistance, matched together with `xhl_pu`. | `I.PROV.DSS_DEFAULT_XFMR` | `analyze`, `provenance_analysis` |
@@ -198,18 +199,18 @@ values from a standard, and apply unchanged at every voltage level.
 | `provenance.dss_defaults.source_x1r1` | `4` | float | — | OpenDSS default source X1/R1 ratio. | `W.PROV.DSS_DEFAULT_SOURCE_Z` | `analyze`, `provenance_analysis` |
 | `provenance.dss_defaults.length_normalized_share` | `0.9` | float | — | When at least this share of lines has length 1.0, the case is read as length-normalized (`length_normalized` in the results) rather than as unset lengths. | — | `analyze`, `provenance_analysis` |
 | `provenance.dss_defaults.length_leak_share_max` | `0.5` | float | — | Reports lines of length exactly 1.0 when they are at most this share of the lines (scattered unset lengths). | `I.PROV.DSS_DEFAULT_LENGTH` | `analyze`, `provenance_analysis` |
-| `provenance.transformer_reference.region` | `""` | string | — | Region whose reference transformer units each transformer is compared with: a region of `transformer_units`, or an empty string to skip the comparison (the default). An unknown region is an error. | `W.PROV.XFMR_Z_ATYPICAL`, `I.PROV.XFMR_Z_OFF_REFERENCE`, `W.PROV.XFMR_XR_ATYPICAL`, `W.PROV.XFMR_LOSS_ATYPICAL`, `I.PROV.XFMR_RATING_OFF_SERIES`, `I.PROV.XFMR_REFERENCE_UNMATCHED` | `analyze`, `provenance_analysis` |
-| `provenance.transformer_reference.series` | `[]` | array | — | Restricts the comparison to these series of the region, in order of preference; empty uses every series of the region. | `W.PROV.XFMR_Z_ATYPICAL`, `I.PROV.XFMR_Z_OFF_REFERENCE`, `W.PROV.XFMR_XR_ATYPICAL`, `W.PROV.XFMR_LOSS_ATYPICAL`, `I.PROV.XFMR_RATING_OFF_SERIES`, `I.PROV.XFMR_REFERENCE_UNMATCHED` | `analyze`, `provenance_analysis` |
+| `provenance.transformer_reference.region` | `""` | string | — | Region whose reference transformer units each transformer is compared with: a region of `transformer_units`. `"AU"` stands for both Australian regions. Empty uses `provenance.region`, and `"none"` turns the comparison off. An unknown region is an error here. | `W.PROV.XFMR_Z_ATYPICAL`, `I.PROV.XFMR_Z_OFF_REFERENCE`, `W.PROV.XFMR_XR_ATYPICAL`, `W.PROV.XFMR_LOSS_ATYPICAL`, `I.PROV.XFMR_RATING_OFF_SERIES`, `I.PROV.XFMR_REFERENCE_UNMATCHED` | `analyze`, `provenance_analysis` |
+| `provenance.transformer_reference.series` | `[]` | array | — | Restricts the comparison to these series of the region, in order of preference; empty uses every series of the region. A series that the region does not have is an error, also for the shared region. | `W.PROV.XFMR_Z_ATYPICAL`, `I.PROV.XFMR_Z_OFF_REFERENCE`, `W.PROV.XFMR_XR_ATYPICAL`, `W.PROV.XFMR_LOSS_ATYPICAL`, `I.PROV.XFMR_RATING_OFF_SERIES`, `I.PROV.XFMR_REFERENCE_UNMATCHED` | `analyze`, `provenance_analysis` |
 | `provenance.transformer_reference.voltage_rtol` | `0.03` | float | 1 | A reference unit is compatible when both its rated voltages are within this fraction of the transformer's. 3 % separates 400, 415 and 433 V. | `I.PROV.XFMR_REFERENCE_UNMATCHED` | `analyze`, `provenance_analysis` |
 | `provenance.transformer_reference.z_band_factor` | `1.5` | float | 1 | An impedance outside the band of the reference units (their range widened by the IEC 60076-1 delivery tolerance) is listed; one further outside than this factor is a warning. The default sits below √3, the smallest error a wrong voltage base makes. It is a screening margin, not taken from a standard. | `W.PROV.XFMR_Z_ATYPICAL`, `I.PROV.XFMR_Z_OFF_REFERENCE` | `analyze`, `provenance_analysis` |
 | `provenance.transformer_reference.xr_band_factor` | `2` | float | 1 | The X/R band is the range of the reference units at the rating, divided and multiplied by this factor. It is a screening margin, not taken from a standard. | `W.PROV.XFMR_XR_ATYPICAL` | `analyze`, `provenance_analysis` |
 | `provenance.transformer_reference.loss_tolerance` | `0.15` | float | 1 | A loss above the largest value of the reference units at the rating by more than this fraction is reported. The default is the IEC 60076-1 Table 1 tolerance on a component loss (+15 %). | `W.PROV.XFMR_LOSS_ATYPICAL` | `analyze`, `provenance_analysis` |
-| `provenance.conductor_reference.region` | `""` | string | — | Region whose standard conductors the linecodes and `wire_data` entries are compared with: a region of `conductor_types` (a conductor of `"GB"` applies in `"GB-NPG"`), or an empty string to skip the comparison (the default). A region no conductor applies in is an error. | `W.PROV.CONDUCTOR_NAME_MISMATCH`, `I.PROV.CONDUCTOR_NAME_AMBIGUOUS` | `analyze`, `provenance_analysis` |
-| `provenance.conductor_reference.series` | `[]` | array | — | Restricts the comparison to these series of the region; empty uses every series. Separates conductors of one code name in two series, such as AL3 and AL5 Oak. | `W.PROV.CONDUCTOR_NAME_MISMATCH`, `I.PROV.CONDUCTOR_NAME_AMBIGUOUS` | `analyze`, `provenance_analysis` |
+| `provenance.conductor_reference.region` | `""` | string | — | Region whose standard conductors the linecodes and `wire_data` entries are compared with: a region of `conductor_types` (a conductor of `"GB"` applies in `"GB-NPG"`). Empty uses `provenance.region`, and `"none"` turns the comparison off. A region no conductor applies in is an error here. | `W.PROV.CONDUCTOR_NAME_MISMATCH`, `I.PROV.CONDUCTOR_NAME_AMBIGUOUS` | `analyze`, `provenance_analysis` |
+| `provenance.conductor_reference.series` | `[]` | array | — | Restricts the comparison to these series of the region; empty uses every series. Separates conductors of one code name in two series, such as AL3 and AL5 Oak. A series that the region does not have is an error, also for the shared region. | `W.PROV.CONDUCTOR_NAME_MISMATCH`, `I.PROV.CONDUCTOR_NAME_AMBIGUOUS` | `analyze`, `provenance_analysis` |
 | `provenance.conductor_reference.resistance_rtol` | `0.05` | float | 1 | Each conductor's resistance band is widened by this fraction at both ends. 5 % covers the three significant figures of printed resistances and publishers' different conductivity allowances; a unit error (Ω/km as Ω/m) is a factor of 1000. | `W.PROV.CONDUCTOR_NAME_MISMATCH` | `analyze`, `provenance_analysis` |
 | `provenance.conductor_reference.temperature_min_C` | `20` | float | °C | Low end of the conductor temperatures a case's resistance may refer to: the band starts at the DC resistance at this temperature. | `W.PROV.CONDUCTOR_NAME_MISMATCH` | `analyze`, `provenance_analysis` |
 | `provenance.conductor_reference.temperature_max_C` | `90` | float | °C | High end of the conductor temperatures a case's resistance may refer to: the band ends at the derived AC resistance at this temperature. | `W.PROV.CONDUCTOR_NAME_MISMATCH` | `analyze`, `provenance_analysis` |
-| `provenance.load_placement.region` | `""` | string | — | Two-letter code of the jurisdiction, optionally with a suffix (`"GB-NGED"`), or an empty string. `GB` and `UK` allow two customers per connection, because looped services are common there; every other value allows one. When empty, the general limits apply and the message says so. It is not inferred from the network. | `I.PROV.LOAD_PLACEMENT`, `I.PROV.LOAD_SHARED_BUSES` | `analyze`, `service_area_analysis` |
+| `provenance.load_placement.region` | `""` | string | — | Two-letter code of the jurisdiction, optionally with a suffix (`"GB-NGED"`), or an empty string. `GB` and `UK` allow two customers per connection, because looped services are common there; every other value allows one. Empty uses `provenance.region`; when that is empty too, the general limits apply and the message says so. It is not inferred from the network. | `I.PROV.LOAD_PLACEMENT`, `I.PROV.LOAD_SHARED_BUSES` | `analyze`, `service_area_analysis` |
 | `provenance.load_placement.reference_share` | `0.06` | float | fraction | Limit for load buses that hold several customers and can be paired with an empty service end nearby, as a share of the load buses. | `I.PROV.LOAD_PLACEMENT` | `analyze`, `service_area_analysis` |
 | `provenance.load_placement.reference_share_mains` | `0.09` | float | fraction | The same limit when loads on mains buses are counted too. | `I.PROV.LOAD_PLACEMENT` | `analyze`, `service_area_analysis` |
 | `provenance.load_placement.reference_share_looped` | `0.05` | float | fraction | Replaces both limits when `region` is `GB` or `UK`; only buses with more than two customers count. | `I.PROV.LOAD_PLACEMENT` | `analyze`, `service_area_analysis` |
@@ -342,7 +343,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `I.IBR.PRESET_SCALED` | `augment.smart_ibr.other_voltage` |
 | `I.OPS.FEEDER_LONG` | `operational.feeder_length.*.reach_long_m` |
 | `I.OPS.FEEDER_SHORT` | `operational.feeder_length.*.reach_short_m` |
-| `I.PROV.CONDUCTOR_NAME_AMBIGUOUS` | `provenance.conductor_reference.region`, `provenance.conductor_reference.series` |
+| `I.PROV.CONDUCTOR_NAME_AMBIGUOUS` | `provenance.region`, `provenance.conductor_reference.region`, `provenance.conductor_reference.series` |
 | `I.PROV.DSS_DEFAULT_AMPS` | `provenance.dss_defaults.normamps` |
 | `I.PROV.DSS_DEFAULT_KV` | `provenance.dss_defaults.basekv_v`, `provenance.dss_defaults.kv_v` |
 | `I.PROV.DSS_DEFAULT_LENGTH` | `provenance.dss_defaults.length_leak_share_max` |
@@ -352,13 +353,13 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `I.PROV.EARTH_OUTSIDE_PROFILE` | `provenance.earthing.profile`, `provenance.earthing.profiles` |
 | `I.PROV.EARTH_RETURN_DOMINANT` | `provenance.earthing.dominant_return_share` |
 | `I.PROV.LINE_SWITCH_LIKE` | `provenance.switch_like.z_per_m`, `provenance.switch_like.z_total` |
-| `I.PROV.LOAD_PLACEMENT` | `provenance.load_placement.region`, `provenance.load_placement.reference_share`, `provenance.load_placement.reference_share_mains`, `provenance.load_placement.reference_share_looped`, `provenance.load_placement.significance_level`, `provenance.load_placement.min_load_buses`, `provenance.load_placement.min_paired_buses`, `provenance.load_placement.spacing_factor`, `provenance.load_placement.radius_min_m`, `provenance.load_placement.radius_max_m`, `provenance.load_placement.end_length_min_m` |
+| `I.PROV.LOAD_PLACEMENT` | `provenance.region`, `provenance.load_placement.region`, `provenance.load_placement.reference_share`, `provenance.load_placement.reference_share_mains`, `provenance.load_placement.reference_share_looped`, `provenance.load_placement.significance_level`, `provenance.load_placement.min_load_buses`, `provenance.load_placement.min_paired_buses`, `provenance.load_placement.spacing_factor`, `provenance.load_placement.radius_min_m`, `provenance.load_placement.radius_max_m`, `provenance.load_placement.end_length_min_m` |
 | `I.PROV.LOAD_RESOLUTION_MIXED` | `provenance.load_placement.min_load_buses`, `provenance.load_placement.aggregate_areas_min`, `provenance.load_placement.aggregate_end_share_min` |
-| `I.PROV.LOAD_SHARED_BUSES` | `provenance.load_placement.region`, `provenance.load_placement.min_load_buses`, `provenance.load_placement.spacing_factor`, `provenance.load_placement.radius_min_m`, `provenance.load_placement.radius_max_m`, `provenance.load_placement.end_length_min_m`, `provenance.load_placement.shared_share_min` |
+| `I.PROV.LOAD_SHARED_BUSES` | `provenance.region`, `provenance.load_placement.region`, `provenance.load_placement.min_load_buses`, `provenance.load_placement.spacing_factor`, `provenance.load_placement.radius_min_m`, `provenance.load_placement.radius_max_m`, `provenance.load_placement.end_length_min_m`, `provenance.load_placement.shared_share_min` |
 | `I.PROV.VOLTAGE_SNAP_AMBIGUOUS` | `augment.voltage_snap.tolerance` |
-| `I.PROV.XFMR_RATING_OFF_SERIES` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series` |
-| `I.PROV.XFMR_REFERENCE_UNMATCHED` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.voltage_rtol` |
-| `I.PROV.XFMR_Z_OFF_REFERENCE` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.z_band_factor` |
+| `I.PROV.XFMR_RATING_OFF_SERIES` | `provenance.region`, `provenance.transformer_reference.region`, `provenance.transformer_reference.series` |
+| `I.PROV.XFMR_REFERENCE_UNMATCHED` | `provenance.region`, `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.voltage_rtol` |
+| `I.PROV.XFMR_Z_OFF_REFERENCE` | `provenance.region`, `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.z_band_factor` |
 | `I.SOL.ANGLE_ACTIVE` | `solution.active_fraction` |
 | `I.SOL.GEN_ACTIVE` | `solution.active_fraction` |
 | `I.SOL.GLOBAL_BOUND` | `solution.global_gap_rtol`, `solution.global_gap_abs` |
@@ -402,16 +403,16 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `W.IBR.PRESET_VOLTAGE_UNKNOWN` | `augment.smart_ibr.other_voltage` |
 | `W.INT.LOW_IMPEDANCE_LINE` | `integrity.low_impedance_rel_median`, `integrity.low_impedance_min_lines` |
 | `W.LOAD.VNOM_MISMATCH` | `domain_rules.load_vnom_ratio_min`, `domain_rules.load_vnom_ratio_max` |
-| `W.PROV.CONDUCTOR_NAME_MISMATCH` | `provenance.conductor_reference.region`, `provenance.conductor_reference.series`, `provenance.conductor_reference.resistance_rtol`, `provenance.conductor_reference.temperature_min_C`, `provenance.conductor_reference.temperature_max_C` |
+| `W.PROV.CONDUCTOR_NAME_MISMATCH` | `provenance.region`, `provenance.conductor_reference.region`, `provenance.conductor_reference.series`, `provenance.conductor_reference.resistance_rtol`, `provenance.conductor_reference.temperature_min_C`, `provenance.conductor_reference.temperature_max_C` |
 | `W.PROV.DSS_DEFAULT_SOURCE_Z` | `provenance.dss_defaults.source_mvasc3`, `provenance.dss_defaults.source_x1r1` |
 | `W.PROV.DSS_DEFAULT_Z` | `provenance.dss_defaults.line_z1_ohm_per_kft`, `provenance.dss_defaults.line_z0_ohm_per_kft` |
 | `W.PROV.EARTH_NEAR_SOLID` | `provenance.earthing.near_solid_conductor_ratio` |
 | `W.PROV.EARTH_WEAK_REFERENCE` | `provenance.earthing.weak_reference_charging_ratio`, `provenance.earthing.weak_reference_rating_fraction` |
 | `W.PROV.LOAD_PLACEMENT_UNASSESSED` | `provenance.load_placement.min_load_buses`, `provenance.load_placement.undetermined_load_share_max` |
 | `W.PROV.NEUTRAL_EARTH_RETURN_ONLY` | `provenance.earthing.near_solid_conductor_ratio` |
-| `W.PROV.XFMR_LOSS_ATYPICAL` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.loss_tolerance` |
-| `W.PROV.XFMR_XR_ATYPICAL` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.xr_band_factor` |
-| `W.PROV.XFMR_Z_ATYPICAL` | `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.z_band_factor` |
+| `W.PROV.XFMR_LOSS_ATYPICAL` | `provenance.region`, `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.loss_tolerance` |
+| `W.PROV.XFMR_XR_ATYPICAL` | `provenance.region`, `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.xr_band_factor` |
+| `W.PROV.XFMR_Z_ATYPICAL` | `provenance.region`, `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.z_band_factor` |
 | `W.SOL.CHECK_UNASSESSED` | `solution.current_resolution_rtol`, `solution.current_resolution_A` |
 | `W.SOL.EARTH_VOLTAGE_RISE` | `solution.earth_voltage_rise_max_v`, `solution.earth_voltage_rise_max_fraction` |
 | `W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE` | `solution.global_gap_rtol`, `solution.global_gap_abs` |
@@ -805,6 +806,20 @@ reserve_rtol = 1e-3
 tolerance = 0.15
 
 # ---------------------------------------------------------------------------
+# Region of the network  (report/regional_checks.jl)
+#
+# The checks that compare a case with one region's reference data read this
+# region: transformer_reference, conductor_reference and load_placement below.
+# `analyze(net; region="AU-QLD")` sets it for one call. A check's own `region`
+# takes precedence, and "none" there turns a transformer or conductor comparison
+# off. A region without reference data is reported as not covered. It is never
+# inferred from the case, selects no earthing profile, and writes nothing: the
+# augmentation passes have `region` keys of their own.
+# ---------------------------------------------------------------------------
+[provenance]
+region = ""             # two-letter code with an optional suffix, such as "AU-QLD", "GB", "US"
+
+# ---------------------------------------------------------------------------
 # Provenance: OpenDSS default-value fingerprints  (provenance/data_quality.jl)
 # Defaults OpenDSS substitutes for missing fields; flagged so users know a
 # value came from a tool default rather than real data. Tune to a utility's
@@ -831,11 +846,12 @@ length_leak_share_max = 0.5
 # Reference transformer units  (analysis/provenance/transformer_reference.jl)
 #
 # Opt-in: compare each transformer's impedance, X/R, losses and rating with the
-# reference units of one region (data/transformer_types.toml). With region = ""
-# (the default) nothing is checked. The impedance band also allows the IEC
+# reference units of one region (data/transformer_types.toml). Without a region
+# here or in [provenance] nothing is checked. "AU" stands for both Australian
+# regions, and "GB" is the same as "UK". The impedance band also allows the IEC
 # 60076-1 delivery tolerance, which is not configurable.
 [provenance.transformer_reference]
-region = ""             # "AU-QLD", "AU-WA", "UK", "EU", "US", or "" for none
+region = ""             # "AU-QLD", "AU-WA", "UK", "EU", "US"; "" for provenance.region, "none" for off
 series = []             # restrict to these series, in order of preference
 voltage_rtol = 0.03     # rated voltages within 3 % on both windings are compatible
 z_band_factor = 1.5     # impedance further than this factor outside the band is a warning
@@ -846,9 +862,9 @@ loss_tolerance = 0.15   # IEC 60076-1 Table 1 tolerance on a component loss
 #
 # Opt-in: compare each linecode and wire_data entry whose name identifies a
 # standard conductor of one region (data/conductor_types.toml) with that
-# conductor's resistance band. With region = "" (the default) nothing is checked.
+# conductor's resistance band. Without a region here or in [provenance] nothing is checked.
 [provenance.conductor_reference]
-region = ""             # "AU", "AU-QLD", "US", "GB", "GB-NGED", "DE", ..., or "" for none
+region = ""             # "AU", "AU-QLD", "US", "GB", "DE", ...; "" for provenance.region, "none" for off
 series = []             # restrict to these series
 resistance_rtol = 0.05  # widen each conductor's resistance band by this fraction
 temperature_min_C = 20.0  # the band runs from the DC resistance at this temperature ...
@@ -865,7 +881,7 @@ temperature_max_C = 90.0  # ... to the AC resistance at this one
 # one conversion method. The rates of flats, vacant ends, street lights and
 # looped services in the simulations behind them were assumed.
 [provenance.load_placement]
-region = ""                         # two-letter code; "GB" and "UK" allow two customers per connection
+region = ""                         # "" for provenance.region; "GB" and "UK" allow two customers per connection
 reference_share = 0.06              # of load buses: shared and paired with an empty end
 reference_share_mains = 0.09        # the same, counting loads on mains buses too
 reference_share_looped = 0.05       # replaces both for "GB" and "UK": buses with more than two customers
