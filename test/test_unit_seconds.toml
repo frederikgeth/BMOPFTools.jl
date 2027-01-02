@@ -4,6 +4,7 @@
 "Full analyze pipeline" = 3.9
 "Sign & definiteness checks" = 1.1
 "admittance_tests.jl" = 2.3
+"analysis_results_reference_tests.jl" = 9.0
 "augmentation_tests.jl" = 2.1
 "augmentation_threshold_tests.jl" = 3.1
 "benchmark_baseline_tests.jl" = 5.8

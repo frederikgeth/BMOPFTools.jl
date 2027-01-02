@@ -13,6 +13,10 @@ a nested key continues the chain, as in
 a table of the pass's top-level keys. "Conditional" marks a key that is present
 only when the stated condition holds.
 
+"Compact" marks a list or table whose records are built anew each time you read one.
+It reads like any other list, but an edit to a record is lost: edit a `copy`.
+[Read, copy and edit analysis results](@ref howto-analysis-results) shows how.
+
 ## Inventory
 
 `results[:inventory]` counts components and totals declared quantities.
@@ -25,7 +29,7 @@ only when the stated condition holds.
 | `generator` | Dict | `total` and `total_p_cap_w` (sum of `p_max`) |
 | `ibr` | Dict | `total`, `by_topology`, `by_prime_mover` and `total_s_max_va` |
 | `capacitor` | Dict | `total` and `q_rated_total` |
-| `transformer` | Dict | `total`, `by_type` (per subtype), `by_vector_group` and `phase_relations` (per subtype and id; see [Transformer phase evidence](#Transformer-phase-evidence)) |
+| `transformer` | Dict | `total`, `by_type` (per subtype), `by_vector_group` and `phase_relations` (per subtype and id, each subtype a compact table; see [Transformer phase evidence](#Transformer-phase-evidence)) |
 | `linecode`, `voltage_source`, `shunt`, `switch`, `control_profile` | Dict | `total` |
 | `dc_network` | Dict | Conditional on DC buses or branches: counts of `dc_bus`, `dc_branch`, `dc_grounding`, `dc_load`, `dc_source`, `converters` and `converter_stations` (DC buses shared by two or more converters) |
 
@@ -44,7 +48,7 @@ transformer ratios and clusters buses into levels.
 | `voltage_basis`, `voltage_basis_note` | String | Always `phase_to_reference`; the note states that balanced line-to-line values are √3 times these |
 | `unassigned_buses` | Vector | Buses no voltage source reaches |
 | `neutral_only_buses` | Vector | Buses that carry only a neutral or earth conductor |
-| `transformer_transitions` | AbstractVector | One record per transformer (per winding pair for `n_winding`): `id`, `subtype`, `vector_group`, `phase_relation`, `bus_from`, `bus_to`, `v_from`, `v_to`, `level_from`, `level_to` |
+| `transformer_transitions` | AbstractVector, compact | One record per transformer (per winding pair for `n_winding`): `id`, `subtype`, `vector_group`, `phase_relation`, `bus_from`, `bus_to`, `v_from`, `v_to`, `level_from`, `level_to` |
 | `high_leg_banks` | Vector | One record per power unit paired with a center-tapped lighting unit ([below](#High-leg-delta-banks)) |
 | `high_leg_units` | Vector | Power-unit ids from `high_leg_banks` of every status except `undetermined` |
 | `mixed_phase_to_neutral_buses` | Vector | Secondary buses of `verified` high-leg banks |
@@ -774,9 +778,11 @@ modeling conventions it encodes. The physics is in
 | `grounding` | Dict | Neutral grounding structure: `convention`, `n_grounding_points`, `n_floating`, `floating_components`, `all_perfectly_grounded`, `n_buses_with_neutral`, `n_neutral_branches`, `n_neutral_components`, and `earth_return_only_sections` (the sections flagged by `W.PROV.NEUTRAL_EARTH_RETURN_ONLY`, empty when none) |
 | `earthing_zones` | Vector | One record per galvanic zone (phase-conductor continuity, as in the topology section): earthing `tag`, `status`, star-point earthing, downstream neutral earths, `protective_system_status`, and `neutral_system`, the id of the shared neutral system when return-only (neutral or earth) lines tie the zone's neutral to other zones, else `nothing`. Star points are the zone's infeeds: voltage sources and the transformer windings whose other side is nearer a source; a winding whose other side is farther from the source is listed in `load_side_windings`, and its neutral earth counts as a downstream earth. A `single_phase_autotransformer` or `open_delta_regulator` joins its buses into one zone and supplies no star point. For a zone reported as `I.PROV.SWER_ZONE`, `earth_return` is `true` and `n_return_electrodes` counts every electrode on the earth-return terminal, perfect grounds included |
 | `neutral_systems` | Vector | One record per shared neutral system (`id`, `n_zones`, `zone_anchors`, `n_buses`), referenced by `earthing_zones[*]["neutral_system"]` |
-| `earth_points` | Dict | One record per terminal tied to the ground reference (`points`), per conductor section that reaches an earth (`sections`), and the spread of finite impedances per role (`by_role`, ties on phase conductors left out). The neutral of a voltage-source bus is a perfect point: the solver holds it at the reference. A one-terminal shunt on a phase conductor, such as a single-phase capacitor, is a point with `terminal_role` `phase`. A point carries its complex impedance, `role` (`source`, `transformer`, `customer`, `network`), `regime` (`multi` when its conductor section reaches another earth, `earth_return` when only another section of its galvanic island does, otherwise `single`), nominal voltage, the nominal tie current `nominal_tie_current_a` (nominal voltage to ground over the tie impedance: a scale for the tie, not a fault current) and its ratio `nominal_tie_current_ratio` to the rated current of the island's infeed transformer, `conductor_ratio` (impedance over the conductor path to the nearest other earth), `charging_ratio` (island charging current over nominal tie current) and `unit_return_current_share`. A section carries `parallel_earth_ohm` (all its earths in parallel) and `earth_return_share`: the fraction of a unit return current, injected by the connected devices in proportion to their ratings, that leaves the conductor through earth. `profile` is `nothing` unless `provenance.earthing.profile` selects a design-practice profile; it then holds the profile's `name`, its `status` (`applied`, or `not_assessed` when the earth points could not be read) and `n_outside`. Conductors are represented by their self-impedance, so the share is that of a power-flow solve on an uncoupled line and overstates it on a coupled one, for a single load by the factor ``|z_{nn}| / |z_{nn} - z_{pn}|`` (1.07 on a cable-like test line, 1.45 on a synthetic overhead line compiled with modified Carson; `test/earth_return_share_pf_tests.jl`); a metric that cannot be computed is `nothing` |
+| `earth_points` | Dict | One record per terminal tied to the ground reference (`points`, compact), per conductor section that reaches an earth (`sections`), and the spread of finite impedances per role (`by_role`, ties on phase conductors left out). The neutral of a voltage-source bus is a perfect point: the solver holds it at the reference. A one-terminal shunt on a phase conductor, such as a single-phase capacitor, is a point with `terminal_role` `phase`. A point carries its complex impedance, `role` (`source`, `transformer`, `customer`, `network`), `regime` (`multi` when its conductor section reaches another earth, `earth_return` when only another section of its galvanic island does, otherwise `single`), nominal voltage, the nominal tie current `nominal_tie_current_a` (nominal voltage to ground over the tie impedance: a scale for the tie, not a fault current) and its ratio `nominal_tie_current_ratio` to the rated current of the island's infeed transformer, `conductor_ratio` (impedance over the conductor path to the nearest other earth), `charging_ratio` (island charging current over nominal tie current) and `unit_return_current_share`. A section carries `parallel_earth_ohm` (all its earths in parallel) and `earth_return_share`: the fraction of a unit return current, injected by the connected devices in proportion to their ratings, that leaves the conductor through earth. `profile` is `nothing` unless `provenance.earthing.profile` selects a design-practice profile; it then holds the profile's `name`, its `status` (`applied`, or `not_assessed` when the earth points could not be read) and `n_outside`. Conductors are represented by their self-impedance, so the share is that of a power-flow solve on an uncoupled line and overstates it on a coupled one, for a single load by the factor ``|z_{nn}| / |z_{nn} - z_{pn}|`` (1.07 on a cable-like test line, 1.45 on a synthetic overhead line compiled with modified Carson; `test/earth_return_share_pf_tests.jl`); a metric that cannot be computed is `nothing` |
 | `opendss_defaults` | Dict | `n_default_hits`, `default_z_linecodes`, `length_normalized` |
 | `transformer_reference` | Dict | `status` (`skipped` without a region, `not_covered` with `available_regions` when the package has no units for it, else `checked`), `region`, `n_checked`, and `by_transformer`: per `subtype/id`, the match `status`, `unit`, `reason`, `band_units`, and the values compared with their bands (`z_full_pu`, `z_full_band_pu`, `z_half_pu`, `z_half_band_pu`, `xr`, `xr_band`, `load_loss_W`, `no_load_loss_W` and their limits) |
+| `conductor_reference` | Dict | Names compared with the standard conductors of a region: `status` (`skipped`, `not_covered` with `available_regions`, or `checked`), `region`, `n_matched`, and `by_element`: per `linecode/id` or `wire_data/id`, the `status` (`matched`, `inconsistent`, `ambiguous`, `inapplicable`, `unnamed`), `conductor`, `reason` and `named` |
+| `zone_current_bases` | Dict | Low-voltage zones whose current base for `OpfScaling(:zonal_ampacity)` cannot come from a branch rating (`W.SCALE.ZONE_CURRENT_BASE_FALLBACK`): `status` (`complete`, `fallback`, or `indeterminate` with a `reason`), `n_zones`, `base_source_counts`, `n_fallback_zones`, `n_single_bus_fallback_zones`, `fallback_bus_share` |
 | `capacitor_like_shunts`, `reactor_like_shunts` | Dict | `n`, `ids` of shunts that look like capacitor or reactor banks |
 | `switch_like_lines` | Dict | `n`, `ids` of lines below the switch-like impedance thresholds |
 | `line_voltage_level_bridges` | Dict | `n`, `ids` of lines whose endpoints sit at different voltage levels |
@@ -958,7 +964,7 @@ angles in the bus's `va_nom` to have such loads compared correctly.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `zero_loads`, `zero_shunts`, `unused_linecodes` | Dict | `n`, `ids` |
+| `zero_loads`, `zero_shunts`, `zero_capacitors`, `unused_linecodes` | Dict | `n`, `ids` |
 | `sparse_phase_loads` | Dict | `n` and `loads`: WYE loads with zero phases, load id → dead phase indices |
 | `mergeable_loads` | Dict | `n_groups`, `groups`: loads on one bus with the same configuration and terminal map (time-series loads excluded) |
 | `mergeable_lines` | Dict | `n_groups`, `groups`: series lines that can be merged (junction-aware) |
@@ -1089,6 +1095,16 @@ check's own key is `"none"`) or `unset`.
 | `subsumed` | Vector | One entry per dropped code: `code`, the covering code `by`, `n`, and `components` for per-component subsumption |
 | `rollup_threshold` | Int | The threshold in effect |
 | `n_findings_before`, `n_findings_after` | Int | Finding counts before and after consolidation |
+
+### Configuration
+
+`results[:config]` records the settings behind the report.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `overrides` | Dict | Dotted key path → value of every setting that differs from the packaged defaults, such as `"provenance.region"`; empty with the defaults. A non-finite number is the text `"Inf"`, `"-Inf"` or `"NaN"` |
+| `sha256` | String | SHA-256 hash of the full configuration |
+| `defaults_sha256` | String | The same for the packaged defaults, so that two reports can be compared without their files |
 
 ## Provenance interpretation fields
 
