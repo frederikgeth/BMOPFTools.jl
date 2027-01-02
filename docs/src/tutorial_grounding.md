@@ -386,8 +386,8 @@ println("untransposed line: Z0 = ", round(Zsu[1,1]; sigdigits = 3),
 ```
 
 Two readings tie the page together. First, ``Z_0 \neq Z_1`` even for the
-balanced line, because zero-sequence current needs a return path. ``Z_0`` is
-where the neutral-and-earth story of §§3–6 sits inside sequence analysis:
+balanced line, because zero-sequence current needs a return path. That makes ``Z_0``
+the place where the neutral-and-earth story of §§3–6 sits inside sequence analysis:
 change the grounding and you change ``Z_0``, while ``Z_1`` does not change.
 Second, for the untransposed line the sequence coupling is small but
 structural: the decoupled diagram is now an approximation with an error you

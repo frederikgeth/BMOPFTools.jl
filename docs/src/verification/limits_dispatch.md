@@ -269,7 +269,7 @@ This needs its own axis for two reasons:
   |---|---|---|---|
   | A: magnitude | quadratic ball / annulus | `vr²+vi² ∈ [lb², ub²]`; `cr²+ci² ≤ ilim²`; `pg²+qg² ≤ s_max²` | the lower bound makes a magnitude limit a nonconvex annulus |
   | B: angle | bilinear cross/dot | `s = vr_k·vi_j − vi_k·vr_j`, `c = vr_k·vr_j + vi_k·vi_j`, then `tan_min·c ≤ s ≤ tan_max·c` | no angle variable exists; a flipped cross-product sign or wrong pair ordering is silent |
-  | C: sequence | Fortescue then magnitude | `|V₁|², |V₂|², |V₀|²` from the `a`-operator combination of the three phase phasors | a wrong rotation constant or `1/3` factor passes feasibility unnoticed |
+  | C: sequence | Fortescue then magnitude | `\|V₁\|², \|V₂\|², \|V₀\|²` from the `a`-operator combination of the three phase phasors | a wrong rotation constant or `1/3` factor passes feasibility unnoticed |
   | D: power | bound on a bilinear expression | `p = vr·ir + vi·ii`; `p_min ≤ p ≤ p_max`; `pf·q + tan_φ·p = 0` | a P or Q bound is a nonconvex constraint, not a variable bound |
 
 ### The method: bind, then recompute from the primal

@@ -69,7 +69,7 @@ $\textcolor{brown}{Z_{ab}}=\textcolor{red}{r_a}/\textcolor{red}{N_a}^2+\textcolo
 \qquad i,j=1,\dots,n-1 .
 ```
 
-$\textcolor{brown}{\mathbf{Z}_B}$ is an $(n-1)\times(n-1)$ matrix that maps the
+The matrix $\textcolor{brown}{\mathbf{Z}_B}$ is $(n-1)\times(n-1)$ and maps the
 $n-1$ independent referred currents of the non-reference windings to the $n-1$
 referred voltage differences from winding 1 (the leakage equation of §4). It is
 not one driving-point impedance. Its diagonal entry $\textcolor{brown}{Z_{B,ii}}$
@@ -152,7 +152,7 @@ None of these needs $\textcolor{brown}{\mathbf{Z}_B}^{-1}$.
 $\textcolor{brown}{\mathbf{Z}_B}\textcolor{red}{\mathbf{w}}=0$ is a pattern of
 referred currents that causes no leakage drop, and gives the exact relation
 $\sum_i \textcolor{red}{w_i}\,(\textcolor{blue}{V^{\text{r}}_{x,1,\ell}}-\textcolor{blue}{V^{\text{r}}_{x,i+1,\ell}})=0$
-on every leg. $\textcolor{brown}{\mathbf{Z}_B}=0$ has every such mode; a
+on every leg. A zero $\textcolor{brown}{\mathbf{Z}_B}$ has every such mode; a
 singular nonzero $\textcolor{brown}{\mathbf{Z}_B}$ has some. A mode is harmless
 when the network determines its current. It is **not** when the current is
 invisible at the terminals, and that depends on the connection, not on
@@ -164,7 +164,7 @@ $\textcolor{brown}{\mathbf{Z}_B}$ alone:
   voltage and no terminal current. An ideal delta–delta unit is the simplest
   case. A wye–delta–delta unit with
   $(x_{12},x_{13},x_{23})=(1,1,0)\ \Omega$ on equal coil voltages is another:
-  $\textcolor{brown}{\mathbf{Z}_B}=\textcolor{brown}{j}\bigl[\begin{smallmatrix}1&1\\1&1\end{smallmatrix}\bigr]$,
+  every entry of $\textcolor{brown}{\mathbf{Z}_B}$ is $\textcolor{brown}{j}\ \Omega$,
   the two deltas are rigidly coupled to each other, and current can circulate
   between them although the unit as a whole has leakage;
 - between two wye windings, or a wye and a delta, the same mode is visible at

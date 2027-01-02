@@ -60,6 +60,9 @@ The straight-through phase $s$ carries its own current $\textcolor{blue}{J^{\tex
 
 ### Regulating pairs
 
+Each of the two regulators $m$ couples its pair of phases as a single-phase
+regulator does:
+
 ```math
 \textcolor{blue}{V^{\text{fr}}_{x,m}}-\textcolor{red}{n^{\text{eff}}_{x,m}}\textcolor{blue}{V^{\text{to}}_{x,m}}
 =\bigl(\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{brown}{Z^{\text{to}}_x}\bigr)\textcolor{blue}{J^{\text{fr}}_{x,m}},
@@ -74,6 +77,8 @@ convention adopted for parity with OpenDSS; a physical regulator's impedance
 varies slightly with the tap.
 
 ### Straight-through phase
+
+The third phase passes through the bank without a winding:
 
 ```math
 \textcolor{blue}{U_{i,s}}=\textcolor{blue}{U_{j,s}} .

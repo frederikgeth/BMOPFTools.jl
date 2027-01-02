@@ -626,7 +626,7 @@ reported as [dropped](@ref dropped-elements).
 
 **Allocated loads.** `xfkva` and `allocationfactor` (0.5 by default) set ``P`` to
 `xfkva · allocationfactor · |pf|` with the power factor stated so far (0.88 by
-default). A `kw` after them replaces it. ``Q`` follows the last `pf` or a `kvar`
+default). A `kw` after them replaces it. The value of ``Q`` follows the last `pf` or a `kvar`
 after them. This needs PowerIO 0.12.8 or later; earlier versions do not give the
 order, and the fields stay in the gate. They also do for a load that states `kva`,
 `kwh` or `cfactor`, or a `kvar` before `xfkva`, for a load with a shape, and if the
@@ -1243,7 +1243,7 @@ entries on three terminals, which [`solve_pf`](@ref) refuses, and raise
 
 ### [Load models](@id dss-load-models)
 
-`from_dss` maps each OpenDSS load model number to a BMOPF load law. ``v`` is
+`from_dss` maps each OpenDSS load model number to a BMOPF load law. Here ``v`` is
 the voltage across the load coil in per unit of the load's `kV`: the
 phase-to-neutral value for a two- or three-phase wye load, and `kV` itself for a
 delta or a single-phase load.

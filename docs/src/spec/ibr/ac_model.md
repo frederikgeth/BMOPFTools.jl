@@ -87,6 +87,9 @@ with $\textcolor{blue}{U_{i,q_k}}=0$ when the reference is earth.
 
 ### Coil power
 
+The power a coil exchanges is the product of its voltage and its conjugate
+current:
+
 ```math
 \textcolor{blue}{S_{r,k}}=\textcolor{blue}{V_{r,k}}\,\textcolor{blue}{J_{r,k}}^{*}
 =P_{r,k}+\textcolor{brown}{j}\,Q_{r,k}.

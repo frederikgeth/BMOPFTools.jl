@@ -196,7 +196,7 @@ def render(data) -> str:
         "over the rating, and the reactance follows from the impedance.",
         "",
         "```math",
-        r"r = \frac{P_k}{S_r}, \qquad x = \sqrt{u_k^2 - r^2}",
+        r"r = \frac{P_k}{S_r}, \qquad x = \sqrt{u_k^2 - r^2}.",
         "```",
         "",
         "Here ``S_r`` is the rated power in VA and ``u_k`` the impedance in per "

@@ -72,6 +72,9 @@ With the delta winding tapped,
 
 ### Eliminated form
 
+Eliminating the delta coil current leaves one voltage equation per leg, written
+on the **wye** coil current:
+
 ```math
 \textcolor{blue}{U_{i,k}}-\textcolor{blue}{U_{i,k^-}}
 =\textcolor{red}{n^{\text{eff}}}\bigl(\textcolor{blue}{U_{j,k}}-\textcolor{blue}{U_{j,n}}\bigr)
@@ -88,11 +91,16 @@ impedance referred to the untapped wye side is constant.
 
 ### Terminal currents
 
+On the delta side each terminal joins two coils:
+
 ```math
 \textcolor{blue}{I_{x,i,k}}
 =\textcolor{blue}{J^{\text{d}}_{x,k}}-\textcolor{blue}{J^{\text{d}}_{x,k^+}}
-=-\frac{\textcolor{blue}{J^{\text{w}}_{x,k}}-\textcolor{blue}{J^{\text{w}}_{x,k^+}}}{\textcolor{red}{n^{\text{eff}}}},
+=-\frac{\textcolor{blue}{J^{\text{w}}_{x,k}}-\textcolor{blue}{J^{\text{w}}_{x,k^+}}}{\textcolor{red}{n^{\text{eff}}}}.
 ```
+
+On the wye side the no-load shunt and the optional grounding branch add their
+currents:
 
 ```math
 \textcolor{blue}{I_{x,j,k}}=\textcolor{blue}{J^{\text{w}}_{x,k}}+\frac{\textcolor{brown}{Y_{0,x}}}{3}\textcolor{blue}{V^{\text{w}}_{x,k}},

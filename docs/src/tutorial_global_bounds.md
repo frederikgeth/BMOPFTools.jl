@@ -308,6 +308,8 @@ intend to bound.
 
 ## What each call proves
 
+The calls of this tutorial answer three different questions.
+
 | You want to know | Use | It proves |
 |---|---|---|
 | whether a cheaper feasible point could exist | `bound_opf_global_optimum(ctx)` | an estimate of a lower bound, fast at feeder scale |

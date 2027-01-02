@@ -31,7 +31,7 @@ A BMOPF load carries `p_nom`/`q_nom` (W, var per sub-load), an anchor voltage
 `v_nom` (V), and a `model` string. The five models and how they consume power
 as the sub-load voltage magnitude ``|\Delta U|`` moves:
 
-| `model` | ``P(|\Delta U|)`` | Special case of |
+| `model` | ``P(\lvert \Delta U \rvert)`` | Special case of |
 |---|---|---|
 | `constant_power` (default) | ``P^{\text{nom}}`` | ZIP, ``\alpha = (0,0,1)`` |
 | `constant_current` | ``P^{\text{nom}} \cdot \tfrac{\|\Delta U\|}{V^{\text{nom}}}`` | ZIP, ``\alpha = (0,1,0)`` |

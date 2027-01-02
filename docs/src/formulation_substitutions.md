@@ -14,6 +14,8 @@ reference for device equations, keys and units.
 
 ## Substitute, retain, or approximate?
 
+For each situation, the last column says what the implementation must not change.
+
 | Situation | What BMOPFTools does | Boundary to preserve |
 |---|---|---|
 | A shunt current is determined by its terminal voltages | Insert the current expression directly into KCL. | Keep the full admittance and terminal map; removing an auxiliary variable does not remove the device. |

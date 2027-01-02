@@ -17,10 +17,20 @@ are in the tech note
 |---|---|---|
 | box propagation | Float64, widened by an allowance | rational, each side rounded outward |
 | Lagrangian | Float64 with rounding and underflow allowances ([ref. 43](references.md#refs)) | exact rationals |
-| affine elimination | a sparse QR proposes the basis; LU solve; error bound on the elimination from an approximate inverse (dense), or from comparison matrices and a norm estimate (sparse). Above `dense_limit` equalities a penalty route without a basis is tried first ([Large models](@ref global-bounds-large)) | exact row reduction: no error term; inconsistent rows prove infeasibility, with the combination of rows exported as exact rationals (replayable) |
-| curvature | eigenvalue penalty; the eigensolver allowance is heuristic | diagonal shift ``S`` proposed on an exactly power-of-two-scaled copy (or, if that copy cannot be formed, an exact Gershgorin shift), proved by an exact LDLᵀ of ``M + S`` (``S`` diagonal) with positive pivots; the bound uses componentwise radii, ``-\tfrac12 g^\top (M+S)^{-1} g - \tfrac12 \sum_i S_i \rho_i^2``. On each block it also tries an exact LDLᵀ of ``M_b`` with zero pivots: when that proves ``M_b \succeq 0`` with ``g_b`` in its range, the unconstrained minimum ``-\tfrac12 g_b^\top M_b^{+} g_b`` is a bound too, and the larger is kept (neither dominates: the shift uses the box), so a singular convex block need not pay a radius |
+| affine elimination | a sparse QR proposes the basis; LU solve; error bound on the elimination from an approximate inverse (dense), or from comparison matrices and a norm estimate (sparse) | exact row reduction: no error term; inconsistent rows prove infeasibility, with the combination of rows exported as exact rationals (replayable) |
+| curvature | eigenvalue penalty; the eigensolver allowance is heuristic | diagonal shift ``S`` proposed on an exactly power-of-two-scaled copy (or, if that copy cannot be formed, an exact Gershgorin shift), proved by an exact LDLᵀ of ``M + S`` (``S`` diagonal) with positive pivots; the bound uses componentwise radii, ``-\tfrac12 g^\top (M+S)^{-1} g - \tfrac12 \sum_i S_i \rho_i^2`` |
 | result | estimate of a lower bound | lower bound on the optimum of the stored model, rounded down once |
 | scale | 9,374 variables in about a second (largest reduced ENWL feeder); 171,846 variables in under four minutes where the penalty route applies ([Performance](@ref global-bounds-performance)) | small models (`max_variables = 200` by default) |
+
+Details of the rows above:
+
+- affine elimination: Above `dense_limit` equalities a penalty route without a
+  basis is tried first ([Large models](@ref global-bounds-large)).
+- curvature: On each block it also tries an exact LDLᵀ of ``M_b`` with zero
+  pivots: when that proves ``M_b \succeq 0`` with ``g_b`` in its range, the
+  unconstrained minimum ``-\tfrac12 g_b^\top M_b^{+} g_b`` is a bound too, and
+  the larger is kept (neither dominates: the shift uses the box), so a singular
+  convex block need not pay a radius.
 
 The estimate's derivation is valid in exact arithmetic; its Float64 evaluation
 is not an outward-rounded enclosure, which is why it is labeled an estimate.
@@ -33,29 +43,91 @@ the gap tolerance. Under negative curvature they differ, in either direction
 
 | Field | Meaning |
 |---|---|
-| `lower_bound` | No feasible point is cheaper (`:verified`), or an estimate of that value (`:estimate`). It is the larger of the Lagrangian bound and a lower bound on the objective over the box alone ([tech note, Section 4](@ref global-bound-method)), or that box bound alone when the Lagrangian bound refuses. The box bound minimizes each variable's own terms exactly but bounds each cross term separately, so it can lie below the objective's true minimum over the box: for ``(x-y)^2`` on ``[-1, 1]^2`` it is −2, not 0. |
+| `lower_bound` | No feasible point is cheaper (`:verified`), or an estimate of that value (`:estimate`). It is the larger of the Lagrangian bound and a lower bound on the objective over the box alone ([tech note, Section 4](@ref global-bound-method)), or that box bound alone when the Lagrangian bound refuses. |
 | `candidate_gap` | The candidate's objective (evaluated exactly, rounded up) minus the lower bound, rounded up. The candidate is not verified feasible, so this is not a verified optimality gap. A negative gap against a verified bound proves the candidate infeasible. |
-| `candidate_gap_relative` | `candidate_gap` divided by the larger of the magnitudes of the candidate's objective and of `lower_bound`; its magnitude is at most 2, reached when the two have opposite signs and equal size. `nothing` (JSON `null`) where both magnitudes are at most `gap_atol`: the objective cannot be told from zero, and has no relative gap. |
-| `diagnostics["gap_box_fraction"]` | `candidate_gap` divided by the distance from the candidate's objective down to `terms["objective_box_bound"]`: the part of the range known beforehand that the bound leaves open. It depends neither on a constant in the objective nor on its scale, but it falls when the box is wider, so no decision uses it. Absent where the box does not bound the objective or that distance is at most `gap_atol`. |
+| `candidate_gap_relative` | `candidate_gap` divided by the larger of the magnitudes of the candidate's objective and of `lower_bound`; its magnitude is at most 2, reached when the two have opposite signs and equal size. |
+| `diagnostics["gap_box_fraction"]` | `candidate_gap` divided by the distance from the candidate's objective down to `terms["objective_box_bound"]`: the part of the range known beforehand that the bound leaves open. |
 | `min_reduced_eigenvalue` | Smallest eigenvalue of the matrix whose curvature the bound pays for, in objective units per squared model coordinate. Its size depends on the units, so read the Finding `I.GLOBAL.NEGATIVE_CURVATURE` to learn whether it explains a loose bound. |
-| `diagnostics["min_reduced_eigenvalue_matrix"]` | Which matrix that is. `"reduced_hessian"`: the Lagrangian Hessian on the affine feasible directions (basis elimination and `:verified`). `"kept_block"`: the block of the penalized Hessian that the penalty route keeps; it covers only the kept coordinates and depends on the penalty weight, so it is not comparable with the first. `"none"`: no coordinate is left in the matrix, and the value is 0 by convention. The basis elimination leaves inert coordinates out of its matrix; the other two count each as an eigenvalue 0. |
-| `terms` | The Lagrangian at the anchor, the curvature and gradient penalty, and the elimination and rounding margins, in objective units. `complementarity` is ``f(x) - L(x)`` at the solver's candidate: the multipliers times the row residuals there. `anchor_projection` is what moving the anchor from the candidate onto the affine equalities changed; it reflects the candidate's equality residuals, not the multipliers. `lagrangian_bound` and `objective_box_bound` (absent when the box leaves the objective unbounded) are the two candidates for `lower_bound`; the other terms describe the Lagrangian bound. |
+| `diagnostics["min_reduced_eigenvalue_matrix"]` | Which matrix that is: `"reduced_hessian"`, `"kept_block"` or `"none"`. |
+| `terms` | The Lagrangian at the anchor, the curvature and gradient penalty, and the elimination and rounding margins, in objective units. |
 | `diagnostics["bound_source"]` | `"lagrangian"` or `"objective_box"`: which of the two gave `lower_bound`. The box can win where the multipliers of a genuine local optimum bound the objective less well than its own limits. |
-| `diagnostics["box_coverage"]` | How many variables are boxed (`boxed`), how many by explicit bounds (`explicitly_boxed`), and per rule the quadratic rows that implied a box (`quadratic_box_rows`): caps proved to be sums of squares (`proved`), rows that imply none (`not_psd`), device coil currents (`coil_proved`) and magnitude definitions (`magnitude_proved`). Caps with a linear part are counted under `linear_terms_proved`, `linear_terms_empty_row` and `linear_terms_unboxed` (the final box does not bound the linear part). |
+| `diagnostics["box_coverage"]` | How many variables are boxed (`boxed`), how many by explicit bounds (`explicitly_boxed`), and per rule the quadratic rows that implied a box (`quadratic_box_rows`): caps proved to be sums of squares (`proved`), rows that imply none (`not_psd`), device coil currents (`coil_proved`) and magnitude definitions (`magnitude_proved`). |
 | `diagnostics["unboxed_nonbasic"]` | The free coordinates without a finite bound whose curvature block could not be accepted without one: they stop the Lagrangian bound. |
 | `diagnostics["lagrangian_refusal"]` | Why the Lagrangian bound refused, when the status is nevertheless `:bounded` because the objective's box bound is finite (`bound_source = "objective_box"`). |
-| `diagnostics["small_pivot_columns"]` | Basic columns of the affine elimination that entered on a pivot below `threshold` (relative to the largest coefficient of the row): `count`, and per column the variable name and the pivot. Such a column is independent of the others only through very small coefficients, so the basic block is close to singular: the Lagrangian bound then loses accuracy, or the basis is refused (`W.GLOBAL.BASIS_UNVERIFIED`, whose detail repeats this list). Listed only where no other column could take the row without losing rank. |
-| `diagnostics["elimination"]` | Which route gave the result: `"full_space"` (the penalty route of [Large models](@ref global-bounds-large)), or `"dense"` / `"sparse"` (basis elimination). With `"full_space"`, the term `affine_elimination` is the loss of the factored block and `anchor_projection` is zero (the anchor is the candidate itself); `rank`, `nullity` and the basis diagnostics are absent. |
+| `diagnostics["small_pivot_columns"]` | Basic columns of the affine elimination that entered on a pivot below `threshold` (relative to the largest coefficient of the row): `count`, and per column the variable name and the pivot. |
+| `diagnostics["elimination"]` | Which route gave the result: `"full_space"` (the penalty route of [Large models](@ref global-bounds-large)), or `"dense"` / `"sparse"` (basis elimination). |
 | `diagnostics["full_space"]` | Present when the penalty route was tried; its keys are listed under [Large models](@ref global-bounds-large). |
-| `diagnostics["error_test"]` | Sparse elimination only: which bound on the elimination error was used, `"comparison"`, `"norm_estimate"` or `"comparison_and_norm_estimate"` (see [Estimate and verified bound](@ref global-bounds-methods) and [Accuracy of the basis elimination](@ref global-bounds-accuracy)). `diagnostics["inverse_residual"]` is the comparison-matrix test value (it passes below 1), `diagnostics["solve_error_ratio"]` the largest relative change of a solve in one refinement step, and `diagnostics["elimination_error_estimate"]` the norm estimate before its factor. |
+| `diagnostics["error_test"]` | Sparse elimination only: which bound on the elimination error was used, `"comparison"`, `"norm_estimate"` or `"comparison_and_norm_estimate"` (see [Estimate and verified bound](@ref global-bounds-methods) and [Accuracy of the basis elimination](@ref global-bounds-accuracy)). |
 | `diagnostics["basis_pivot_tolerance"]` | Present when the first basis had such a column and the columns were selected again with this pivot tolerance, which gave a basis of the same rank without it. |
-| `diagnostics["partition_factorizations"]` | Basis elimination: each sparse QR that proposed the basis, in order, with its `ordering` (`"default"`, fill-reducing; `"grouped"`, the retry that puts the unboxed columns first), its rank `tolerance` (`nothing` for SPQR's own), the `rank` and the `seconds` it took. `diagnostics["row_selection_seconds"]` is the time of the QR that selects independent rows, when it runs. |
-| `diagnostics["unboxed_nonbasic_accepted"]` | Free coordinates without a finite bound whose block needs no radius: proved positive semidefinite with the reduced gradient in its range (`:verified`), or positive definite after its allowance and outside the retained affine rows (`:estimate`); see the [tech note, Section 5](@ref global-bound-method). `diagnostics["radius"]` covers the boxed coordinates only. |
-| `diagnostics["inert_coordinates"]` | `:estimate` only: the number of coordinates in no affine equality the route keeps and no term of the Lagrangian. They contribute nothing, so they need no box. A term whose multiplier is small but not zero counts, so a variable is inert only where the solver returned exactly zero for all of its rows and bounds. |
-| `diagnostics["boxed_block_treatment"]` | `:verified` only: per fully boxed block of the reduced Hessian, in block order, which bound was kept, `"diagonal_shift"` (the proved shift) or `"semidefinite_minimum"` (the zero-pivot proof, strictly larger); `diagnostics["semidefinite_boxed_blocks"]` counts the latter. A tie keeps the shift. |
+| `diagnostics["partition_factorizations"]` | Basis elimination: each sparse QR that proposed the basis, in order, with its `ordering` (`"default"`, fill-reducing; `"grouped"`, the retry that puts the unboxed columns first), its rank `tolerance` (`nothing` for SPQR's own), the `rank` and the `seconds` it took. |
+| `diagnostics["unboxed_nonbasic_accepted"]` | Free coordinates without a finite bound whose block needs no radius: proved positive semidefinite with the reduced gradient in its range (`:verified`), or positive definite after its allowance and outside the retained affine rows (`:estimate`); see the [tech note, Section 5](@ref global-bound-method). |
+| `diagnostics["inert_coordinates"]` | `:estimate` only: the number of coordinates in no affine equality the route keeps and no term of the Lagrangian. They contribute nothing, so they need no box. |
+| `diagnostics["boxed_block_treatment"]` | `:verified` only: per fully boxed block of the reduced Hessian, in block order, which bound was kept, `"diagonal_shift"` (the proved shift) or `"semidefinite_minimum"` (the zero-pivot proof, strictly larger). |
 | `diagnostics["negative_curvature_direction"]` | The variables that dominate the most negative direction. |
-| `diagnostics["curvature_allowance"]` | How much the method's own allowance in the curvature step lowers the Lagrangian bound, in objective units: rounding of the curvature blocks for `:estimate`, and the cost of the proof's margin for `:verified`. Present when the gap to that bound is open and the whole curvature charge exceeds the threshold set by `gap_atol` and `gap_rtol`. |
-| `diagnostics["negative_curvature_sources"]` | `:estimate` only: the curvature of the Lagrangian along that direction, split into the objective's share and one share per row name (the row's name up to its index, such as `load_power_real`). The shares add up to `min_reduced_eigenvalue`; the negative ones name the constraints whose multipliers prevent a certificate. |
+| `diagnostics["curvature_allowance"]` | How much the method's own allowance in the curvature step lowers the Lagrangian bound, in objective units: rounding of the curvature blocks for `:estimate`, and the cost of the proof's margin for `:verified`. |
+| `diagnostics["negative_curvature_sources"]` | `:estimate` only: the curvature of the Lagrangian along that direction, split into the objective's share and one share per row name (the row's name up to its index, such as `load_power_real`). |
+
+More on these fields:
+
+- `lower_bound`: The box bound minimizes each variable's own terms exactly but
+  bounds each cross term separately, so it can lie below the objective's true
+  minimum over the box: for ``(x-y)^2`` on ``[-1, 1]^2`` it is −2, not 0.
+- `candidate_gap_relative`: `nothing` (JSON `null`) where both magnitudes are
+  at most `gap_atol`: the objective cannot be told from zero, and has no
+  relative gap.
+- `diagnostics["gap_box_fraction"]`: It depends neither on a constant in the
+  objective nor on its scale, but it falls when the box is wider, so no
+  decision uses it. Absent where the box does not bound the objective or that
+  distance is at most `gap_atol`.
+- `diagnostics["min_reduced_eigenvalue_matrix"]`: `"reduced_hessian"`: the
+  Lagrangian Hessian on the affine feasible directions (basis elimination and
+  `:verified`). `"kept_block"`: the block of the penalized Hessian that the
+  penalty route keeps; it covers only the kept coordinates and depends on the
+  penalty weight, so it is not comparable with the first. `"none"`: no
+  coordinate is left in the matrix, and the value is 0 by convention. The basis
+  elimination leaves inert coordinates out of its matrix; the other two count
+  each as an eigenvalue 0.
+- `terms`: `complementarity` is ``f(x) - L(x)`` at the solver's candidate: the
+  multipliers times the row residuals there. `anchor_projection` is what moving
+  the anchor from the candidate onto the affine equalities changed; it reflects
+  the candidate's equality residuals, not the multipliers. `lagrangian_bound`
+  and `objective_box_bound` (absent when the box leaves the objective
+  unbounded) are the two candidates for `lower_bound`; the other terms describe
+  the Lagrangian bound.
+- `diagnostics["box_coverage"]`: Caps with a linear part are counted under
+  `linear_terms_proved`, `linear_terms_empty_row` and `linear_terms_unboxed`
+  (the final box does not bound the linear part).
+- `diagnostics["small_pivot_columns"]`: Such a column is independent of the
+  others only through very small coefficients, so the basic block is close to
+  singular: the Lagrangian bound then loses accuracy, or the basis is refused
+  (`W.GLOBAL.BASIS_UNVERIFIED`, whose detail repeats this list). Listed only
+  where no other column could take the row without losing rank.
+- `diagnostics["elimination"]`: With `"full_space"`, the term
+  `affine_elimination` is the loss of the factored block and
+  `anchor_projection` is zero (the anchor is the candidate itself); `rank`,
+  `nullity` and the basis diagnostics are absent.
+- `diagnostics["error_test"]`: `diagnostics["inverse_residual"]` is the
+  comparison-matrix test value (it passes below 1),
+  `diagnostics["solve_error_ratio"]` the largest relative change of a solve in
+  one refinement step, and `diagnostics["elimination_error_estimate"]` the norm
+  estimate before its factor.
+- `diagnostics["partition_factorizations"]`:
+  `diagnostics["row_selection_seconds"]` is the time of the QR that selects
+  independent rows, when it runs.
+- `diagnostics["unboxed_nonbasic_accepted"]`: `diagnostics["radius"]` covers
+  the boxed coordinates only.
+- `diagnostics["inert_coordinates"]`: A term whose multiplier is small but not
+  zero counts, so a variable is inert only where the solver returned exactly
+  zero for all of its rows and bounds.
+- `diagnostics["boxed_block_treatment"]`:
+  `diagnostics["semidefinite_boxed_blocks"]` counts the latter. A tie keeps the
+  shift.
+- `diagnostics["curvature_allowance"]`: Present when the gap to that bound is
+  open and the whole curvature charge exceeds the threshold set by `gap_atol`
+  and `gap_rtol`.
+- `diagnostics["negative_curvature_sources"]`: The shares add up to
+  `min_reduced_eigenvalue`; the negative ones name the constraints whose
+  multipliers prevent a certificate.
 
 `terms` separates the three causes of a loose bound, complementarity,
 negative curvature and a large radius (the gap decomposition is in the

@@ -548,7 +548,7 @@ identities of Mächler [3]:
 e^{t} & t \lesssim -37 \quad(1+e^t\approx 1)\\
 \operatorname{log1p}\!\bigl(e^{t}\bigr) & -37 \lesssim t \lesssim 18\\
 t + e^{-t} & 18 \lesssim t \lesssim 33.3\\
-t & t \gtrsim 33.3
+t & t \gtrsim 33.3,
 \end{cases}
 ```
 
@@ -606,7 +606,11 @@ native-logistic backends.
 The function only returns an expression: callers retain control over equality,
 inequality, current-limit, and topology-realizability constraints.
 
-## 6. Choosing the smoothing ``\varepsilon``
+```@raw html
+<a id="6.-Choosing-the-smoothing-\\varepsilon"></a>
+```
+
+## 6. Choosing the smoothing width
 
 The smoothing is **relative to the voltage scale**. `breakpoints_to_triples`
 works in model units (per-unit when the OPF is solved per-unit), and the operator
@@ -621,7 +625,7 @@ the mean breakpoint. Scaling ``\varepsilon`` with the
 breakpoints makes it transform like a voltage, so the droop is identical in SI
 and per-unit solves.
 
-Note what this scale is and is not. ``\varepsilon`` is a fixed fraction of the
+Note what this scale is and is not. The default ``\varepsilon`` is a fixed fraction of the
 breakpoints' **mean voltage**, not of the **span** between them. For a curve
 with closely spaced breakpoints the two differ widely: on the AS/NZS 4777.2
 Volt-watt ramp from 253 V to 260 V, the default gives
@@ -642,7 +646,7 @@ f^{\varepsilon}(U) - f(U) = s\,\bigl[\,e(U-U_6) - e(U-U_5)\,\bigr],
 \qquad e(z) = \varepsilon\,\log\!\bigl(1+e^{-\lvert z\rvert/\varepsilon}\bigr) .
 ```
 
-``e`` is the error of one hinge, at most ``\varepsilon\log 2`` and reached at its
+Here ``e`` is the error of one hinge, at most ``\varepsilon\log 2`` and reached at its
 own breakpoint. The error of the cap is therefore negative below the middle of the
 ramp, zero at the middle, and positive above it, with extremes close to
 ``\mp s\,\varepsilon\log 2`` at the two breakpoints.

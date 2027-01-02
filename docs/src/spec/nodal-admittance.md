@@ -224,7 +224,13 @@ lower `cutoffs=YbusCutoffs(xfmr_z_ohm=...)`.
 `transformer_yprim(...; shunt_only=true)` is an explicit inspection operation,
 not a complete transformer model.
 
-The bordered system is ``K=\begin{bmatrix}Y&A^T\\A&-D\end{bmatrix}``, with
+The bordered system is
+
+```math
+K=\begin{bmatrix}Y&A^T\\A&-D\end{bmatrix},
+```
+
+with
 ``A=y_0 C``, ``D=y_0^2 Z``, and physical port current ``i=y_0 w``. Its lower
 rows express ``CV=Zi``. Only exactly zero leakage yields ideal constraints.
 There is no universal bound of `1/xfmr_z_ohm` on matrix entries: ratios,
@@ -254,7 +260,7 @@ P(|\Delta v|) = p_{\text{nom}}\!\left(\alpha_Z \tfrac{|\Delta v|^2}{V_{\text{nom
 
 | Part | Voltage dependence | Where it goes |
 |------|--------------------|---------------|
-| constant-Z (``\alpha_Z, \beta_Z``, ``\gamma = 2``) | ``\propto |\Delta v|^2`` — exact admittance | folded into ``\mathbf{Y}`` |
+| constant-Z (``\alpha_Z, \beta_Z``, ``\gamma = 2``) | ``\propto \lvert \Delta v \rvert^2`` — exact admittance | folded into ``\mathbf{Y}`` |
 | constant-I (``\alpha_I, \beta_I``, ``\gamma = 1``) | magnitude fixed, angle tracks ``V`` | compensation current |
 | constant-P (``\alpha_P, \beta_P``, ``\gamma = 0``) | ``\overline{S}/\overline{V}`` | compensation current |
 | non-integer exponential | power law | compensation current |

@@ -261,7 +261,7 @@ The **element sets** each collect one kind of network element:
 | $\mathcal{V}$ | IBRs | $r$ | |
 | $\mathcal{K}$ | capacitors | $\kappa$ | |
 
-$\mathcal{N}_i\subseteq\mathcal{N}$ denotes the terminals of bus $i$. (Libraries —
+The set $\mathcal{N}_i\subseteq\mathcal{N}$ holds the terminals of bus $i$. (Libraries —
 linecodes, wire data, line geometries, control profiles, time series — are referenced
 by string id, not collected as topological sets.)
 

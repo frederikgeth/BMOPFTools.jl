@@ -23,6 +23,8 @@ is a bundle of nodes, not a node.
 
 ## Translation table
 
+If you know transmission OPF, the table gives the counterpart of each concept.
+
 | Concept | Transmission OPF | Four-wire distribution (here) |
 |---|---|---|
 | Bus | the electrical node | a *location*; a bundle of terminals |

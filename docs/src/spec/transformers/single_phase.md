@@ -98,7 +98,7 @@ untapped side,
 \textcolor{brown}{Z'_x}=\textcolor{brown}{Z^{\text{to}}_x}+\textcolor{brown}{Z^{\text{fr}}_x}/\textcolor{red}{N_0}^{2}.
 ```
 
-$\textcolor{brown}{Z'_x}$ does not depend on the tap, so the second form is
+The impedance $\textcolor{brown}{Z'_x}$ does not depend on the tap, so the second form is
 quadratic when $\tau_x$ (hence $N$) is a variable. At $\tau_x=1$ both reduce
 to the familiar short-circuit form
 $\textcolor{blue}{V^{\text{fr}}}-\textcolor{red}{N}\textcolor{blue}{V^{\text{to}}}=\textcolor{brown}{Z_x}\textcolor{blue}{I_{x,\text{fr}}}$
@@ -159,13 +159,15 @@ see [Banks and composed connections](compositions.md).
 Per coil pair $k$: a current circle on the from coil current, a current circle
 on the to-side terminal current of the pair (which includes the excitation
 current when $\textcolor{brown}{Y_{0,x}}\neq0$), and the nameplate share on the
-from coil.
+from coil:
 
 ```math
 \textcolor{blue}{J^{\text{fr}}_{x,k}}\,\textcolor{blue}{J^{\text{fr}}_{x,k}}^{*}\le(\textcolor{red}{I^{\max}_{x,\text{fr},k}})^2,
 \qquad
 \textcolor{blue}{I^{\text{to}}_{x,k}}\,\textcolor{blue}{I^{\text{to}}_{x,k}}^{*}\le(\textcolor{red}{I^{\max}_{x,\text{to},k}})^2,
 ```
+
+and, with the rating split equally over the $n_c$ pairs,
 
 ```math
 \bigl|\textcolor{blue}{V^{\text{fr}}_{x,k}}\,\textcolor{blue}{J^{\text{fr}}_{x,k}}^{*}\bigr|\le\textcolor{red}{S^{\max}_x}/\textcolor{red}{n_c}.

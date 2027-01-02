@@ -19,7 +19,7 @@ transformer_unit_parameters
 Impedance `uk` is the short-circuit impedance at rated current on the principal tap, on the unit's own rating. `P0` and `Pk` are the no-load loss and the load loss at rated current, and `I0` the no-load current at rated voltage in percent of rated current: the whole exciting current, whose reactive (magnetizing) part is √(I0² − (P0/S)²). A load loss and its impedance are at the reference temperature of their source: 75 °C for the units that follow IEC 60076-1, and 55 °C for the North American units, whose losses follow from an efficiency that 10 CFR 431 defines at that temperature. For a split-phase unit, `uk half` is the impedance from the primary to one half of the secondary with the other half open, on the unit's rating at the half-winding voltage. Voltage ratios are rated primary/secondary voltages in kV, line to line for three-phase units; a unit offered at several primary voltages has the same parameters at each. Taps are off-circuit taps on the primary winding. The X/R column is derived, not printed in any source: the per-unit resistance is the load loss over the rating, and the reactance follows from the impedance.
 
 ```math
-r = \frac{P_k}{S_r}, \qquad x = \sqrt{u_k^2 - r^2}
+r = \frac{P_k}{S_r}, \qquad x = \sqrt{u_k^2 - r^2}.
 ```
 
 Here ``S_r`` is the rated power in VA and ``u_k`` the impedance in per unit. A dash marks a value that no source or assumption gives; the loader returns `nothing` for it rather than a guess.

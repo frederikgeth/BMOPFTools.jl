@@ -155,6 +155,8 @@ Three things to read from the far-end voltages:
 
 ## Where each block is specified
 
+The reference pages define every field; the background pages explain the modeling.
+
 | Block | Reference | Background |
 |---|---|---|
 | `terminal_conventions`, `bus` | [Data model conventions](conventions.md#Terminal-names) | [Buses & terminals primer](terminals_primer.md), [Ground, neutral & earth return](tutorial_grounding.md) |

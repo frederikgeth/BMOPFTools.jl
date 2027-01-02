@@ -176,7 +176,7 @@ have an opt-in [fix-recipe](@ref fix) conversion.
 |---|---|---|---|
 | generic `shunt` (G≈0, +B) | **capacitor** bank | `Ybus` shunt embedding; OpenDSS `Capacitor` lowered to admittance | `I.PROV.SHUNT_LIKELY_CAPACITOR` + `apply_shunt_to_capacitor` conversion |
 | generic `shunt` (G≈0, −B) | **reactor** | same admittance embedding | `I.PROV.SHUNT_LIKELY_REACTOR` |
-| constant-impedance `load` | load **model**, or a shunt | `Sⱼ/|V|²` on the `Ybus` diagonal | kept as a load model (ZIP); not silently a shunt |
+| constant-impedance `load` | load **model**, or a shunt | `Sⱼ/\|V\|²` on the `Ybus` diagonal | kept as a load model (ZIP); not silently a shunt |
 | negative `load` | **generator** / IBR | negative-`PQ` sweep convention | `I.DOM.NEGATIVE_LOAD` |
 | `generator` that only absorbs | **load** | sign / object-class mix-up | `I.DOM.NEGATIVE_GENERATION` |
 | `generator` at LV | **IBR** (DER) | no IBR object in source tool | `I.DOM.GEN_LIKELY_IBR` |

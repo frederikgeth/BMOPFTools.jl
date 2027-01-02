@@ -299,6 +299,8 @@ The explanation page [works through both](grounding_findings.md#An-island-with-n
 
 ## [What is recognized, and what is not](@id systems-coverage)
 
+Look up your network's practice to see what to expect in the report.
+
 | Practice | What the profiler reports |
 |---|---|
 | Three-phase four-wire, neutral earthed once or many times | `three_phase` zones; earthing points counted; a neutral section with no earth is `E.PROV.FLOATING_NEUTRAL` |

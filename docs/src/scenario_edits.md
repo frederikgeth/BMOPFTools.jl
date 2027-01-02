@@ -22,6 +22,8 @@ that is the point of the study.
 
 ## Choosing an edit
 
+Start from the question; the edits combine when a question needs more than one.
+
 | Study question | Edit(s) |
 |---|---|
 | How much demand does a lower substation voltage save (CVR)? How much PV fits before voltages rise too far? | [`SourceVoltageEdit`](@ref), with [`LoadLawEdit`](@ref) for the load response |

@@ -422,6 +422,8 @@ outside its bands, quadratic or cubic; softplus and swish keep their tails.)
 
 ## 6. Choosing an encoding
 
+The choice follows from the task and the solver.
+
 | Task | Encoding | Why |
 |:--|:--|:--|
 | Solve an OPF or a power flow (default) | `:softplus` | ``C^\infty``; one smoothing parameter |

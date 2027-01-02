@@ -151,7 +151,7 @@ $g$). Refer all arms to the LV base:
 \textcolor{brown}{Y_\Sigma}=\textcolor{brown}{y_1}+\textcolor{brown}{y_2}+\textcolor{brown}{y_3}.
 ```
 
-$\textcolor{brown}{Z^{\text{to}}_x}$ is the leg-1 arm (`r/x_series_to`) and
+Here $\textcolor{brown}{Z^{\text{to}}_x}$ is the leg-1 arm (`r/x_series_to`) and
 $\textcolor{brown}{Z^{\text{to,2}}_x}$ the leg-2 arm (`r/x_series_to_2`, equal
 to the leg-1 arm when absent).
 
@@ -344,14 +344,23 @@ $\textcolor{brown}{y_t}=1/\textcolor{brown}{Z}$, the primitive and connection ar
 
 giving $\textcolor{brown}{\mathbf{Y}_x}=\textcolor{brown}{\mathbf{C}}^{\text{T}}\textcolor{brown}{\mathbf{y}_{\text{prim}}}\textcolor{brown}{\mathbf{C}}$ plus the from-winding shunt.
 Reducing to the two phase nodes (neutrals at 0) recovers the familiar
-$\bigl[\begin{smallmatrix}\textcolor{brown}{y_t} & -\textcolor{red}{n^{\text{eff}}}\textcolor{brown}{y_t}\\ -\textcolor{red}{n^{\text{eff}}}\textcolor{brown}{y_t} & (\textcolor{red}{n^{\text{eff}}})^2\textcolor{brown}{y_t}\end{smallmatrix}\bigr]$;
-every column of the full $4\times4$ sums to zero (current conservation through the shared
+
+```math
+\begin{bmatrix}\textcolor{brown}{y_t} & -\textcolor{red}{n^{\text{eff}}}\textcolor{brown}{y_t}\\ -\textcolor{red}{n^{\text{eff}}}\textcolor{brown}{y_t} & (\textcolor{red}{n^{\text{eff}}})^2\textcolor{brown}{y_t}\end{bmatrix}.
+```
+
+Every column of the full $4\times4$ sums to zero (current conservation through the shared
 neutral).
 
 **`open_delta_regulator`.** Two **line-to-line** cores across the phase pairs implied by
 `connection` (`ABBC`/`BCAC`/`CABA`), each with its own tap
 $\textcolor{red}{n^{\text{eff}}_j}$ and primitive
-$\textcolor{brown}{y_{t,j}}\bigl[\begin{smallmatrix}1 & -\textcolor{red}{n^{\text{eff}}_j}\\ -\textcolor{red}{n^{\text{eff}}_j} & (\textcolor{red}{n^{\text{eff}}_j})^2\end{smallmatrix}\bigr]$
+
+```math
+\textcolor{brown}{\mathbf{y}_{\text{prim},j}}=\textcolor{brown}{y_{t,j}}
+\begin{bmatrix}1 & -\textcolor{red}{n^{\text{eff}}_j}\\ -\textcolor{red}{n^{\text{eff}}_j} & (\textcolor{red}{n^{\text{eff}}_j})^2\end{bmatrix}
+```
+
 across the from/to pair $(p,q)$, summed with the from-side shunt:
 
 ```math

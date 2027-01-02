@@ -38,6 +38,9 @@ Each transformer page has one job:
 
 ## Supported subtypes
 
+Each transformer belongs to one subtype, which fixes its connection and the number of
+windings.
+
 | Subtype | Shape | Windings | Notes |
 |---|---|---|---|
 | `single_phase` | two-bus | 2 (per-phase YY) | 1/2/3-phase; line-to-neutral, line-to-line, or phase-to-ground winding pairs |
@@ -109,6 +112,8 @@ requires no tap-dependent voltage base, so empty or unequal coil-tap arrays
 do not cause the legacy zero-shunt recovery to fail.
 
 ### Fixed taps and stored ohms
+
+Which impedance a tap scales depends on the winding the stored ohms refer to.
 
 | Subtype | Stored impedance/base | Fixed-tap treatment |
 |---|---|---|

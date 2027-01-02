@@ -40,8 +40,14 @@ subtype.
 **OpenDSS** specifies the three inter-winding short-circuit reactances
 $\texttt{Xhl},\texttt{Xlt},\texttt{Xht}$ (% p.u.). These map to the per-winding
 reactances by the star (T) transform
-$[\texttt{Xh};\texttt{Xl};\texttt{Xt}] = \tfrac12\,\mathbf{S}\,[\texttt{Xhl};\texttt{Xlt};\texttt{Xht}]$
-with $\mathbf{S}=\left[\begin{smallmatrix}1&-1&1\\1&1&-1\\-1&1&1\end{smallmatrix}\right]$,
+
+```math
+\begin{bmatrix}\texttt{Xh}\\ \texttt{Xl}\\ \texttt{Xt}\end{bmatrix}
+=\frac12
+\begin{bmatrix}1&-1&1\\1&1&-1\\-1&1&1\end{bmatrix}
+\begin{bmatrix}\texttt{Xhl}\\ \texttt{Xlt}\\ \texttt{Xht}\end{bmatrix},
+```
+
 then to ohms via the winding voltage/power base. [Transformer impedance
 bases](../conversion.md#Transformer-impedance-bases) gives the full partitioning (and
 warns against the common $\texttt{Xhl}/2$ shortcut, which is wrong for center-tap
