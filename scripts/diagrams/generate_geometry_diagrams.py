@@ -133,9 +133,9 @@ def fig_line_geometry() -> Svg:
     g.text(x0 + 150, 30, "earth-return models", size=14, color=INK, anchor="middle",
            weight="bold")
     rows = (
-        (70, "modified_carson", "return at an equivalent depth", "Dₑ ≈ 658.9 √(ρ/f) m", PAR),
-        (150, "full_carson", "images in a perfect earth, plus", "(ωμ₀/π)(P + jQ)", CPAR),
-        (230, "deri", "mirror plane lowered by the complex depth", "p = √(ρ/(jωμ₀))", CPAR),
+        (70, "modified_carson", "return at an equivalent depth", r"$D_e \approx 658.9\sqrt{\rho/f}\ \mathrm{m}$", PAR),
+        (150, "full_carson", "images in a perfect earth, plus", r"$(\omega\mu_0/\pi)(P + jQ)$", CPAR),
+        (230, "deri", "mirror plane lowered by the complex depth", r"$p = \sqrt{\rho/(j\omega\mu_0)}$", CPAR),
     )
     for y, name, line1, formula, color in rows:
         g.rect(x0, y - 22, 300, 62, fill=PANEL, rx=5, width=1.2)
@@ -143,7 +143,7 @@ def fig_line_geometry() -> Svg:
                font="ui-monospace, Menlo, Consolas, monospace")
         g.text(x0 + 12, y + 14, line1, size=11.5)
         g.text(x0 + 12, y + 31, formula, size=12.5, color=color)
-    g.text(x0 + 150, 300, "they agree when S √(ωμ₀/ρ) ≪ 1", size=12, anchor="middle")
+    g.text(x0 + 150, 300, r"they agree when $S\sqrt{\omega\mu_0/\rho} \ll 1$", size=12, anchor="middle")
     return g
 
 

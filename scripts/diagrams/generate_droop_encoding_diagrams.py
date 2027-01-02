@@ -166,21 +166,21 @@ def encodings_at_a_knot() -> Svg:
             X2, Y2 = ax.px(x, ax.yr[1])
             s.line(X1, Y1, X2, Y2, color="#d0d7de", width=1.0, dash=dash)
     ax.polyline(lambda u: curve(u), color=INK, width=2.2)
-    ax.polyline(lambda u: curve(u, softplus, e), color=VAR, width=1.8)
+    ax.polyline(lambda u: curve(u, softplus, e), color=VAR, width=1.8, dash="14 4")
     ax.polyline(lambda u: curve(u, spline, e), color=GREEN, width=1.8, dash="7 4")
     ax.polyline(lambda u: curve(u, cubic, e), color=PURPLE, width=1.8, dash="2 3")
-    ax.polyline(lambda u: curve(u, swish, e), color=ORANGE, width=1.8)
-    legend = [(INK, None, "exact (kinked)"), (VAR, None, "softplus"),
+    ax.polyline(lambda u: curve(u, swish, e), color=ORANGE, width=1.8, dash="10 3 2 3")
+    legend = [(INK, None, "exact (kinked)"), (VAR, "14 4", "softplus"),
               (GREEN, "7 4", "quadratic spline"), (PURPLE, "2 3", "cubic spline"),
-              (ORANGE, None, "swish")]
+              (ORANGE, "10 3 2 3", "swish")]
     for i, (c, d, label) in enumerate(legend):
         y = 60 + 26 * i
         s.line(556, y, 590, y, color=c, width=2.0, dash=d)
         s.text(598, y + 4, label, size=13, color=INK)
     s.text(556, 206, "smoothing width ε = 1 V", size=12)
-    s.text(556, 224, "grey dashed: quadratic band", size=12)
+    s.text(556, 224, "gray dashed: quadratic band", size=12)
     s.text(556, 242, "240 ± 4 ln2·ε", size=12)
-    s.text(556, 260, "grey dotted: cubic band", size=12)
+    s.text(556, 260, "gray dotted: cubic band", size=12)
     s.text(556, 278, "240 ± 6 ln2·ε", size=12)
     return s
 
@@ -204,7 +204,7 @@ def second_derivatives() -> Svg:
 
     wq = 4.0 * math.log(2.0)
     wc = 6.0 * math.log(2.0)
-    ax.polyline(logistic_bump, color=VAR, width=1.8)
+    ax.polyline(logistic_bump, color=VAR, width=1.8, dash="14 4")
     # The quadratic spline's curvature is a step: draw its jumps as verticals.
     hq = 1.0 / (2.0 * wq)
     s.wire(*(ax.px(x, y) for x, y in ((-6.0, 0.0), (-wq, 0.0), (-wq, hq),
@@ -213,7 +213,7 @@ def second_derivatives() -> Svg:
     s.wire(*(ax.px(x, y) for x, y in ((-6.0, 0.0), (-wc, 0.0), (0.0, 1.0 / wc),
                                        (wc, 0.0), (6.0, 0.0))),
            color=PURPLE, width=1.8, dash="2 3")
-    legend = [(VAR, None, r"softplus: $C^{\infty}$"), (GREEN, "7 4", "quadratic spline: $C^{1}$"),
+    legend = [(VAR, "14 4", r"softplus: $C^{\infty}$"), (GREEN, "7 4", "quadratic spline: $C^{1}$"),
               (PURPLE, "2 3", "cubic spline: $C^{2}$")]
     for i, (c, d, label) in enumerate(legend):
         y = 60 + 26 * i
@@ -235,21 +235,26 @@ def hull_windows() -> Svg:
     ax = Axes(s, 92, 30, 470, 320, (205.0, 260.0), (-0.65, 0.50))
     ax.frame([210, 220, 230, 240, 250, 260], [-0.6, -0.4, -0.2, 0.0, 0.2, 0.4],
              "monitored voltage U (V)", "Q / rating", yfmt="{:.1f}")
-    fills = [("#dbe7ff", VAR, (207.0, 258.0)), ("#fde2c8", ORANGE, (230.0, 250.0))]
-    for fill, stroke, (lo, hi) in fills:
+    fills = [("#dbe7ff", VAR, None, (207.0, 258.0)),
+             ("#fde2c8", ORANGE, "6 3", (230.0, 250.0))]
+    for fill, stroke, dash, (lo, hi) in fills:
         up, dn = hull(lo, hi)
         poly = up + list(reversed(dn))[1:-1]
         d = "M " + " L ".join(f"{X:g} {Y:g}" for X, Y in (ax.px(x, y) for x, y in poly)) + " Z"
-        s.path(d, color=stroke, width=1.4, fill=fill)
+        s.path(d, color=stroke, width=1.4, fill=fill, dash=dash)
     ax.polyline(lambda u: curve(u), color=INK, width=2.2)
     # Inside one linear segment the hull is the segment itself: a polygon of
     # zero area, drawn as a thick stroke over the curve.
     up, _ = hull(242.0, 250.0)
     s.wire(*(ax.px(x, y) for x, y in up), color=GREEN, width=5.0)
-    labels = [(VAR, "[207, 258] V"), (ORANGE, "[230, 250] V"), (GREEN, "[242, 250] V")]
-    for i, (c, label) in enumerate(labels):
+    labels = [(VAR, None, "[207, 258] V"), (ORANGE, "6 3", "[230, 250] V"),
+              (GREEN, "line", "[242, 250] V")]
+    for i, (c, dash, label) in enumerate(labels):
         y = 60 + 26 * i
-        s.rect(586, y - 8, 22, 14, fill="none", stroke=c, width=2.0)
+        if dash == "line":
+            s.line(586, y, 608, y, color=c, width=5.0)
+        else:
+            s.rect(586, y - 8, 22, 14, fill="none", stroke=c, width=2.0, dash=dash)
         s.text(616, y + 4, label, size=13, color=INK)
     s.text(586, 150, "window → hull", size=12)
     s.text(586, 168, "narrower window,", size=12)

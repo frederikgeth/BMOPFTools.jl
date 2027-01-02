@@ -48,7 +48,7 @@ IEC_MIN = [(630, 4.0), (1250, 5.0), (2500, 6.0)]
 
 STYLE = {  # series -> (color, marker)
     "AU-QLD": (PAR, "circle"),
-    "AU-WA-HP": (CPAR, "diamond"),
+    "AU-WA-HP": (CPAR, "open_diamond"),
     "UK-ENWL": (STR, "square"),
     "EU-548-T1": (VAR, "triangle"),
     "EU-548-T2": (INK, "triangle_down"),
@@ -96,6 +96,10 @@ def marker(g: Svg, x, y, kind, color, r=4.2):
     elif kind == "diamond":
         g.path(f"M{x:g},{y - r * 1.3:g} L{x + r * 1.3:g},{y:g} L{x:g},{y + r * 1.3:g} "
                f"L{x - r * 1.3:g},{y:g} Z", color="none", width=0, fill=color)
+    elif kind == "open_diamond":     # hollow, so a coincident marker shows inside
+        q = r * 1.8
+        g.path(f"M{x:g},{y - q:g} L{x + q:g},{y:g} L{x:g},{y + q:g} L{x - q:g},{y:g} Z",
+               color=color, width=1.5)
     elif kind == "triangle":
         g.path(f"M{x:g},{y - r * 1.3:g} L{x + r * 1.2:g},{y + r:g} L{x - r * 1.2:g},{y + r:g} Z",
                color="none", width=0, fill=color)
@@ -168,7 +172,7 @@ def fig_impedance() -> Svg:
             "its rating on a logarithmic axis, by series, with the IEC 60076-5 minimum as "
             "a dashed step.")
     xs, ys = LogX(20, 3000), LinY(2.5, 7.0)
-    axes(g, xs, ys, XTICKS, [3, 4, 5, 6, 7], "Rating (kVA)", "Impedance uk (%)")
+    axes(g, xs, ys, XTICKS, [3, 4, 5, 6, 7], "Rating (kVA)", "Impedance $u_k$ (%)")
     pts, lo = [], 20
     for hi, z in IEC_MIN:
         pts += [(xs(max(lo, 25)), ys(z)), (xs(hi), ys(z))]
@@ -191,7 +195,7 @@ def fig_x_over_r() -> Svg:
             "reference unit with a load loss, against its rating on a logarithmic axis, "
             "by series.")
     xs, ys = LogX(20, 3000), LinY(0, 10)
-    axes(g, xs, ys, XTICKS, [0, 2, 4, 6, 8, 10], "Rating (kVA)", "X/R")
+    axes(g, xs, ys, XTICKS, [0, 2, 4, 6, 8, 10], "Rating (kVA)", "$X/R$")
     for s in ("EU-548-T1", "EU-548-T2", "UK-ENWL", "AU-WA-HP", "AU-QLD"):
         series_points(g, xs, ys, s, xr)
     legend(g, [(s, STYLE[s][0], STYLE[s][1]) for s in STYLE])
@@ -204,7 +208,7 @@ def fig_losses() -> Svg:
             "axes: EU 548/2014 Tier 1 and Tier 2 as lines, the ENWL units as squares.")
     xs, ys = LogX(20, 3000), LogY(40, 30000)
     axes(g, xs, ys, XTICKS, [50, 100, 300, 1000, 3000, 10000, 30000],
-         "Rating (kVA)", "Loss (watts)")
+         "Rating (kVA)", "Loss (W)")
     for s, dash in (("EU-548-T1", None), ("EU-548-T2", "3 3")):
         color = STYLE[s][0]
         us = three_phase(s)

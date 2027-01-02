@@ -195,6 +195,13 @@ _find(t; kw...) = only(r for r in _rows(t) if all(getfield(r, k) == v for (k, v)
             @test series[1].args[1] == p.table.distance
             @test series[1].args[2] == p.table.v
             @test series[2].plotattributes[:markershape] == :hline
+            # Terminals differ by marker shape, not by color alone.
+            three = VoltageProfile((; terminal=["1", "2", "3"], distance=zeros(3),
+                                      v=fill(230.0, 3), basis=fill("phase_to_neutral", 3),
+                                      v_min=fill(missing, 3), v_max=fill(missing, 3)))
+            shapes = [s.plotattributes[:markershape]
+                      for s in RecipesBase.apply_recipe(Dict{Symbol,Any}(), three)]
+            @test length(shapes) == 3 && allunique(shapes)
 
             c = conductor_loading(net, _TABLE_RESULT)
             bars = RecipesBase.apply_recipe(Dict{Symbol,Any}(), c)

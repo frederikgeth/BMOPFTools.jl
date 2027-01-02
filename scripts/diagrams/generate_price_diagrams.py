@@ -200,6 +200,8 @@ def fig_cross_phase() -> Svg:
         g.line(cx, cy, x2, y2, color=BAD if sign > 0 else GOOD, width=2.4)
         g.math(x2 - 26, y2 + (4 if name == "b" else 10),
                f"U_{{{name}}}", color=BAD if sign > 0 else GOOD)
+        g.text(x2 - 34, y2 + (4 if name == "b" else 10), "rises" if sign > 0 else "falls",
+               size=12, color=INK, anchor="end")
     g.math(cx - 50, cy + 128, "−jX_{m}I_{a}", color=NUDGE, size=14)
     g.text(190, 330, "phase b rises, phase c falls", size=13, color=INK,
            anchor="middle")
@@ -220,10 +222,11 @@ def fig_cross_phase() -> Svg:
         g.circle(tip[0], tip[1], 3.5, fill=color)
         g.math(tip[0] + (14 if name == "a" else -18), tip[1] + (5 if name == "a" else (18 if name == "b" else -8)),
                f"U_{{{name}n}}", color=color)
+        g.text(tip[0] + 14, tip[1] + {"a": 24, "b": 18, "c": -8}[name],
+               "rises" if grows else "falls", size=12, color=INK)
     g.text(560, 330, "a-n falls, b-n and c-n rise", size=13, color=INK,
            anchor="middle")
-    g.text(380, 354, "red: magnitude rises · green: magnitude falls · "
-           "gray: before", size=12, anchor="middle")
+    g.text(380, 354, "gray: before the current on phase a; colored: after", size=12, anchor="middle")
     return g
 
 
