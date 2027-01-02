@@ -253,9 +253,10 @@ _fc_only(findings, code) = only(filter(f -> f.code == code, findings))
         no_branch["line"]["l1"]["terminal_map_to"] = ["1", "2", "3"]
         @test kron_code ∉ _fc_codes(_fc_run(pass, no_branch))
 
-        # No grounding anywhere and no shunt component on the neutral: the
-        # floating section is the WARNING variant.
+        # No grounding anywhere, no shunt component on the neutral and no source to
+        # hold it: the floating section is the WARNING variant.
         unused = _fc_base_net()
+        delete!(unused, "voltage_source")
         for b in values(unused["bus"])
             b["perfectly_grounded_terminals"] = String[]
         end
