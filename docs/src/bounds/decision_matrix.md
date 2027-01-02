@@ -71,6 +71,9 @@ objective not on the safe list:
 
 ### [The catalog](@id loss-max-catalog)
 
+Each row is an objective that rewards current or loss, with a form that asks the same
+engineering question without doing so.
+
 | Objective as written | Why it rewards loss / current | Safer reformulation |
 |---|---|---|
 | **Max PV/DER injection**, max renewable dispatch, naive hosting capacity | Surplus injection becomes reverse flow → ``I^2 r``, and pushes voltages up until the **upper** bound binds — the regime where SOC/SDP exactness is known to fail | Maximize injection *net of losses*; or fix injection and solve feasibility; or penalize curtailment instead of rewarding injection — then verify exactness |

@@ -78,7 +78,11 @@ drop per meter around the loop of the two is
 
 No current returns through the earth, and the earth drops out: with the
 modified Carson entries below the loop impedance is
-$\textcolor{red}{R_p}+\textcolor{red}{R_n}+\textcolor{brown}{j}\,\dfrac{\omega\mu_0}{\pi}\ln\dfrac{\textcolor{red}{D_{pn}}}{\sqrt{\textcolor{red}{g_p}\,\textcolor{red}{g_n}}}$,
+
+```math
+\textcolor{red}{R_p}+\textcolor{red}{R_n}+\textcolor{brown}{j}\,\frac{\omega\mu_0}{\pi}\ln\frac{\textcolor{red}{D_{pn}}}{\sqrt{\textcolor{red}{g_p}\,\textcolor{red}{g_n}}},
+```
+
 the two-wire line of elementary theory. The mutual entry is what removes the
 earth terms from the two self entries.
 

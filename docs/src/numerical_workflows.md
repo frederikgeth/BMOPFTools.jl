@@ -180,6 +180,8 @@ combination of arguments.
 
 ### Where to look next
 
+Other pages treat the neighboring tasks.
+
 | Task | Where to go |
 |:--|:--|
 | Understand why the bases are related as they are, and what a zone-local base adds | [Solver coordinates explained](@ref scaling-explained). |
@@ -280,7 +282,7 @@ Choosing a zone power base by hand gets hard on a feeder with hundreds of
 low-voltage zones. `OpfScaling(:zonal_ampacity)` derives one from the data: in
 a low-voltage zone fed by an isolating transformer, the current base is the
 largest per-conductor `i_max` of the zone's lines and closed switches (a
-branch rated only by a per-conductor `s_max` counts as ``s_{max}/V_B``), and
+branch rated only by a per-conductor `s_max` counts as ``s_{\max}/V_B``), and
 the power base is that current times the zone's voltage base
 ([why this rule](@ref scaling-zone-ratings)). The rule is computed
 by [`zonal_ampacity_bases`](@ref BMOPFTools.zonal_ampacity_bases), which needs no model, so you can inspect

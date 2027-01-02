@@ -27,7 +27,7 @@ neutral. For a resistive line feeding a constant-power load, Kirchhoff's and
 Ohm's laws give a quadratic in the load voltage ``V``:
 
 ```math
-V^2 - V_s\,V + R\,P = 0,\qquad V = \tfrac{1}{2}\left(V_s + \sqrt{V_s^2 - 4RP}\right)
+V^2 - V_s\,V + R\,P = 0,\qquad V = \tfrac{1}{2}\left(V_s + \sqrt{V_s^2 - 4RP}\right),
 ```
 
 where ``V_s`` is the source voltage (V), ``R`` the line resistance (Ω) and

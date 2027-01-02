@@ -122,6 +122,8 @@ closed-form constant-impedance law.
 
 ## Reusing this for your own tool
 
+The same cases and methods can supply evidence for another implementation.
+
 | You want to … | Use | Evidence obtained |
 |---|---|---|
 | test power-flow / component implementations | the `.dss` cases + a live OpenDSS solve, compared as on [Circuit equations and external comparisons](circuit_equations.md) | agreement with OpenDSS for the aligned fixture models |

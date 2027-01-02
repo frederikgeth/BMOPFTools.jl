@@ -8,6 +8,8 @@ need JuMP and an optimizer; DiffOpt is needed only for derivatives.
 
 ## Choose what the solves share
 
+The less that changes between solves, the more of the model you can keep.
+
 | What changes or couples? | Workflow | Detailed guide |
 |:--|:--|:--|
 | Network data or independent operating scenarios | Materialize each case/snapshot and build its model. This is the simplest baseline. | [Case families](tutorial_case_development.md), [time series](tutorial_timeseries.md). |

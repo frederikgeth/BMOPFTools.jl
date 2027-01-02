@@ -281,8 +281,8 @@ The conversion divides the dual by the base of the bus that owns the row and
 corrects for the objective sense. It assumes the objective is in the same
 physical units in every scaling mode, which holds for the native objectives
 and the `opf_*_term` constructors. For a squared voltage-magnitude bound
-``|V|^2 \le v_{max}^2`` the result also carries `row_limit_sensitivity`, this
-row's contribution to the change per volt of ``v_{max}``. A normalized
+``|V|^2 \le v_{\max}^2`` the result also carries `row_limit_sensitivity`, this
+row's contribution to the change per volt of ``v_{\max}``. A normalized
 magnitude cone ``(a/\text{lim})^2 + (b/\text{lim})^2 \le 1`` is
 dimensionless, so its dual is already the same in every mode; its
 `row_limit_sensitivity` is its contribution per ampere, volt-ampere or volt of
@@ -299,7 +299,7 @@ A cap of zero is stamped as component equalities; its dual is then a vector, in
 objective units per ampere, volt-ampere or volt.
 
 A device rating usually also sets other rows and bounds — the other end of a
-line, the box bounds ``\pm i_{max}`` on the rectangular current components —
+line, the box bounds ``\pm i_{\max}`` on the rectangular current components —
 and when several are active together the solver may split the multiplier among
 them arbitrarily. Sum the contributions of every row and bound the rating sets
 for the sensitivity to the rating itself; the docstring says how. Transformer

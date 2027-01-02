@@ -167,6 +167,9 @@ page](@ref global-bound-references) list them in full.
 
 ### Compared with `testGlobalOpt`
 
+Both methods test the same curvature. They differ in what they return when the test
+fails.
+
 | | `testGlobalOpt` (MATPOWER `sdp_pf`) | this method (`bound_opf_global_optimum`) |
 |---|---|---|
 | Curvature matrix | SDP dual matrix ``\mathbf{A}``: the Lagrangian Hessian in rectangular voltages | reduced Hessian ``M``: the same curvature, with the same inertia (Section 3) |
@@ -693,7 +696,7 @@ when it exceeds the tolerance
 ```
 
 with ``r = 10^{-4}`` (the keyword `gap_rtol`) and ``a = 10^{-6}`` in objective
-units (`gap_atol`). ``P`` must exceed ``\tau``, and also ``r`` times the larger of
+units (`gap_atol`). The payment ``P`` must exceed ``\tau``, and also ``r`` times the larger of
 ``|f(\hat x)|`` and the gap ``|f(\hat x) - \mathrm{LB}|``. The second quantity
 drops a ``P`` that is negligible in the gap. Every decision on a gap uses
 ``\tau``: this finding, `I.GLOBAL.GAP_FROM_COMPLEMENTARITY`, the acceptance of
@@ -731,7 +734,7 @@ the 1 is absolute, so it can change the decision where the block's entries, and
 usually the objective with them, are far below 1.) Where
 voltages and currents have different scale factors, the ball of radius
 ``R_b`` encloses the box differently and the bound itself can change; the
-finding then describes the bound that was computed. ``\varepsilon_b`` is ten
+finding then describes the bound that was computed. The allowance ``\varepsilon_b`` is ten
 times what rounding can do to ``\lambda_b``, estimated from the entries of the
 block itself, so it scales with ``\lambda_b``. A block that mixes large and
 small coordinates can hide the curvature of one behind the entries of the
@@ -759,8 +762,8 @@ that margin, computed from the block's eigenvalues (or of a whole Gershgorin shi
 the example the margin costs about 0.04, forty times the objective, so there
 the verified bound is much looser than the estimate.
 
-``P`` need not be the largest part of the gap, and the finding's detail gives
-its `share`. ``P`` is what this route charges over a ball around the box, not
+The payment ``P`` need not be the largest part of the gap, and the finding's detail gives
+its `share`. It is what this route charges over a ball around the box, not
 the lowest value the Lagrangian takes in the box, so it can be far larger than
 the curvature could cost there. (A share above 1 means that the candidate is outside its limits:
 a negative complementarity term then hides part of the gap.) Multipliers that are wrong, and not only loose, leave a gradient
@@ -1255,7 +1258,7 @@ rounding is a property of the multipliers and of the finite weight together:
 as the example shows, a larger weight can remove it. The finding's detail
 names the matrix (`matrix`, `"kept_block"` here).
 
-The fifth row of the table needs a word. ``M_C`` is formed without storing ``W``, as
+The fifth row of the table needs a word. The matrix ``M_C`` is formed without storing ``W``, as
 ``K_{CC} + K_{CU} W + W^\top R_W``, which is the same matrix. The last term
 multiplies ``W`` by the residual of its own solves, which is itself at
 rounding level, so a bound on it is a bound on rounding with ``W`` as the

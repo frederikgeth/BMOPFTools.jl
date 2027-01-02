@@ -30,6 +30,8 @@ and DiffOpt-compatible research models, continue with
 
 ## 1. The extension ladder
 
+Each rung gives more control than the one above it and asks more of your code.
+
 | Rung | Mechanism | Reach |
 |---|---|---|
 | 0 | data configuration only | anything the schema already says: costs, bounds, free taps, control profiles |

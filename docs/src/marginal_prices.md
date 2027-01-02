@@ -44,7 +44,7 @@ gives the price of active and reactive power across the port,
 
 ```math
 \pi_P + j\,\pi_Q = 1000\,\frac{\text{W}}{\text{kW}} \times
-\left(\frac{\mu_a - \mu_b}{U_a - U_b}\right)^{*}
+\left(\frac{\mu_a - \mu_b}{U_a - U_b}\right)^{*}.
 ```
 
 The difference of duals is the two terminals, the conjugate is the one in
@@ -385,6 +385,8 @@ al. (2018) give a related decomposition for multiphase networks with wye and
 delta connections, on a linear approximation of the power flow.
 
 ### The parts
+
+The parts add up to the price.
 
 | Part | Source |
 |---|---|

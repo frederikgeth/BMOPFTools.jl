@@ -39,6 +39,8 @@ conductor version.
 
 ## The three tools
 
+The tools remove different things, so they also lose different things.
+
 | | [`simplify_network`](@ref) | [`kron_reduce_neutrals`](@ref) | Opti-KRON ([`opti_kron_reduction`](@ref) + [`kron_reduce_buses`](@ref)) |
 |---|---|---|---|
 | Removes | topology artifacts: closed switches, stubs, unloaded pass-through buses (series merging) | neutral conductors | buses, including loaded ones |

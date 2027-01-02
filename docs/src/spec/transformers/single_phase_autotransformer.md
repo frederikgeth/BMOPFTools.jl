@@ -60,6 +60,9 @@ the bond current $\textcolor{blue}{J^{\text{bond}}_x}$.
 
 ### Regulating pair
 
+The effective ratio couples the two coil voltages, less the drop over the
+series impedance, and the two coil currents:
+
 ```math
 \textcolor{blue}{V^{\text{fr}}_x}-\textcolor{red}{n^{\text{eff}}_x}\textcolor{blue}{V^{\text{to}}_x}
 =\bigl(\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{brown}{Z^{\text{to}}_x}\bigr)\textcolor{blue}{J^{\text{fr}}_x},

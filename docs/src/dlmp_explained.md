@@ -624,7 +624,7 @@ Gangammanavar (2024) prove that prices obey circuit laws in DC-OPF, with
 binding line limits acting as sources; carrying the picture over to AC is our
 interpretation, not their result.
 
-The parts depend on the holds. ``C`` is a choice, and holding something else
+The parts depend on the holds. The matrix ``C`` is a choice, and holding something else
 shares the same total differently, just as the energy, loss and congestion
 parts of transmission LMPs move with the reference bus (Litvinov et al. 2004;
 Cheng and Overbye 2006). The total price, by contrast, does not depend on the

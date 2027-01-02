@@ -120,21 +120,46 @@ ConductorLoading
 | `capacitor` | Dict | Per-bank terminal currents and delivered reactive power `q` [var] |
 | `dc_bus` | Dict | `dc_bus => terminal => {v_dc}` [V], signed pole voltage to earth |
 | `dc_branch` | Dict | `dc_branch => conductor => {i_dc}` [A], plus a `loss` entry (see [`losses`](@ref results-losses)) |
-| `modeled_volt_watt` | Dict | The Volt-watt cap each IBR coil was actually given (curve, base, smoothing mode, or `complementarity` with no smoothing width), for auditing the controller model; a hinge marked `"exact" => true` was written as its exact value on the voltage window (`droop_pruning`) and is evaluated unsmoothed; empty without a Volt-watt IBR |
-| `modeled_volt_var` | Dict | The Volt-var law each IBR coil was given, as `modeled_volt_watt` (`baseline_var`, hinges with `slope_var_per_V`): `Q = baseline_var + Σ slope·h(U − breakpoint)` with `h` the encoding's smoothed hinge; read by [`check_operability`](@ref) to close the frozen-dispatch equations on the law; absent under `droop_encoding=:convex_hull`, which relaxes the law; empty without a Volt-var IBR |
-| `droop_relaxation` | Dict | Empty unless `droop_encoding=:convex_hull`: per IBR coil and law, the monitored voltage, its window, the operating point, the exact law's value there, and the deviation (`deviation_var` for volt-var, `excess_W` over the volt-watt cap); a DC droop converter's entry is under `"dc"`, with `port_voltage_V`, `law_p_W` and `deviation_W` [SI] |
+| `modeled_volt_watt` | Dict | The Volt-watt cap each IBR coil was actually given (curve, base, smoothing mode, or `complementarity` with no smoothing width), for auditing the controller model |
+| `modeled_volt_var` | Dict | The Volt-var law each IBR coil was given, as `modeled_volt_watt` (`baseline_var`, hinges with `slope_var_per_V`): `Q = baseline_var + Σ slope·h(U − breakpoint)` with `h` the encoding's smoothed hinge |
+| `droop_relaxation` | Dict | Empty unless `droop_encoding=:convex_hull`: per IBR coil and law, the monitored voltage, its window, the operating point, the exact law's value there, and the deviation (`deviation_var` for volt-var, `excess_W` over the volt-watt cap) |
 | `droop_law_residual` | Dict | Empty unless `droop_encoding=:complementarity`: the same rows as `droop_relaxation`, recomputed from the returned point and the curve as declared, so each deviation is the exact law's residual at the solution (`NaN` without a primal point) [SI] |
-| `complementarity` | Dict | Empty unless `droop_encoding=:complementarity`: `n_pairs`, the pairs biactive at the returned point (`n_biactive`, `biactive_pairs`, `biactive_tolerance`), and `solver_certificate`, the solver's own certificate when it reports one (POUNCE: `certificate` one of `"S"`, `"W"`, `"none"`, `"not_searched"`, `"absent"`; `accepted_by`, `n_solves`, `total_iterations`, `max_abs_product`), else `nothing`. A biactive pair makes duals and marginal prices inapplicable |
+| `complementarity` | Dict | Empty unless `droop_encoding=:complementarity`: `n_pairs`, the pairs biactive at the returned point (`n_biactive`, `biactive_pairs`, `biactive_tolerance`), and `solver_certificate`, the solver's own certificate when it reports one (POUNCE: `certificate` one of `"S"`, `"W"`, `"none"`, `"not_searched"`, `"absent"`; `accepted_by`, `n_solves`, `total_iterations`, `max_abs_product`), else `nothing` |
 | `opt_profile` | Dict | Optimization fingerprint of the solve: problem dimensions, active-set counts and dimensionless multiplier elasticities that do not depend on the scaling mode (see [`opt_profile`](#opt_profile-—-optimization-profile-screens)) |
 | `marginal_prices` | Dict | Only with `solve_opf(...; marginal_prices=true)` or `marginal_prices=:decomposed`, which also splits each price into parts: KCL duals per bus terminal, the marginal price of power per device coil, settlement totals, self-checks and `PRICE` findings, in physical units. See [Marginal prices](marginal_prices.md) |
 | `duals` | Dict | Only with `solve_opf(...; duals=true)`: every supported constraint dual as the sensitivity of the optimal objective to the row's right-hand side in SI units, grouped by constraint family with units, the same in every scaling mode. See [`opf_physical_duals`](@ref) |
 | `global_bound` | Dict | Only with `solve_opf(...; global_bound=true)` (or `:estimate`, `:verified`): a lower bound on the global optimum from this solve's multipliers, as [`BMOPFTools.global_bound_to_dict`](@ref) returns it, in objective units. Experimental; see [Global lower bounds](@ref global-bounds). [`profile_solution`](@ref) reads it as supplied optimality evidence |
-| `operability` | Dict | Only with `solve_opf(...; operability=true)`: the block [`check_operability`](@ref) returns, saying whether the solved point is a locally isolated solution of the circuit equations with the dispatch held at its solved values. [`profile_solution`](@ref) recomputes it rather than reading it; [`write_solution`](@ref) does not store it. See [Operability](@ref results-operability) |
-| `next_steps` | Vector | Only from `solve_opf` and `solve_pf`, and only when `termination_status` is not `OPTIMAL`, `LOCALLY_SOLVED` or their `ALMOST_` forms: the diagnostics to run next, in order, each a `Dict` with a stable `id`, a one-line `text`, the documentation source `page` and its published `url`. An infeasible status (`INFEASIBLE`, `LOCALLY_INFEASIBLE`, `ALMOST_INFEASIBLE`, `INFEASIBLE_OR_UNBOUNDED`) gives `preflight`, `feasibility_opf`, `diagnose`; a status that suggests an unbounded objective (`DUAL_INFEASIBLE`, `NORM_LIMIT`) gives `unbounded`, `numerics`, `solver_settings`; any other status first adds `numerics` and `solver_settings`, because the solver stopped without a verdict on feasibility. Match on `id`, not on `text`. See [Diagnosing infeasibility](@ref infeasibility-tutorial) |
+| `operability` | Dict | Only with `solve_opf(...; operability=true)`: the block [`check_operability`](@ref) returns, saying whether the solved point is a locally isolated solution of the circuit equations with the dispatch held at its solved values |
+| `next_steps` | Vector | Only from `solve_opf` and `solve_pf`, and only when `termination_status` is not `OPTIMAL`, `LOCALLY_SOLVED` or their `ALMOST_` forms: the diagnostics to run next, in order, each a `Dict` with a stable `id`, a one-line `text`, the documentation source `page` and its published `url` |
 | `check` | Dict | Only with `check=:warn` or `check=:error`: the `mode`, the `error_codes` and the `errors` (`code`, `component_type`, `component_id`, `message`) that [`analyze`](@ref) reported before the solve; empty lists when it reported none. With `:error` and any ERROR Finding the solve throws [`CaseCheckError`](@ref) instead of returning |
 | `provenance` | Dict | What binds the result to its solve (see [`provenance`](#provenance-—-what-the-result-was-solved-on)) |
 | `initialisation` | Dict | Per-bus, per-terminal Ipopt start values (see below) |
 | `losses` | Dict | Network-total active/reactive losses; per-element losses live under each `line`/`transformer`/`dc_branch` (see below) |
+
+More on these fields:
+
+- `modeled_volt_watt`: A hinge marked `"exact" => true` was written as its
+  exact value on the voltage window (`droop_pruning`) and is evaluated
+  unsmoothed; empty without a Volt-watt IBR.
+- `modeled_volt_var`: Read by [`check_operability`](@ref) to close the
+  frozen-dispatch equations on the law; absent under
+  `droop_encoding=:convex_hull`, which relaxes the law; empty without a
+  Volt-var IBR.
+- `droop_relaxation`: A DC droop converter's entry is under `"dc"`, with
+  `port_voltage_V`, `law_p_W` and `deviation_W` [SI].
+- `complementarity`: A biactive pair makes duals and marginal prices
+  inapplicable.
+- `operability`: [`profile_solution`](@ref) recomputes it rather than reading
+  it; [`write_solution`](@ref) does not store it. See
+  [Operability](@ref results-operability).
+- `next_steps`: An infeasible status (`INFEASIBLE`, `LOCALLY_INFEASIBLE`,
+  `ALMOST_INFEASIBLE`, `INFEASIBLE_OR_UNBOUNDED`) gives `preflight`,
+  `feasibility_opf`, `diagnose`; a status that suggests an unbounded objective
+  (`DUAL_INFEASIBLE`, `NORM_LIMIT`) gives `unbounded`, `numerics`,
+  `solver_settings`; any other status first adds `numerics` and
+  `solver_settings`, because the solver stopped without a verdict on
+  feasibility. Match on `id`, not on `text`. See [Diagnosing
+  infeasibility](@ref infeasibility-tutorial).
 
 ## Keys added by other entry points
 
@@ -406,8 +431,12 @@ The loss objective [`opf_loss_term`](@ref) counts both.
 | Field | Unit | Description |
 |---|---|---|
 | `p_loss` | W | Active power dissipated in lines, transformers and DC branches (≥ 0 for a passive network) |
-| `p_loss_dc` | W | The share of `p_loss` dissipated in DC branches (zero without a DC network). `p_loss − p_loss_dc` is the AC-network loss, which is what closes the AC power balance: a converter enters that balance through its AC injection, which already nets out its DC side. The post-solve validator does not trust this field: it recomputes the share as Σ r·i² from the case resistances and the solved branch currents, and checks each reported voltage drop against r·i |
+| `p_loss_dc` | W | The share of `p_loss` dissipated in DC branches (zero without a DC network). `p_loss − p_loss_dc` is the AC-network loss, which is what closes the AC power balance: a converter enters that balance through its AC injection, which already nets out its DC side. |
 | `q_loss` | var | Net reactive absorption; **negative** when these elements are net-capacitive (line charging). `capacitor` and `shunt` elements are not included |
+
+The post-solve validator does not trust `p_loss_dc`: it recomputes the share as
+Σ r·i² from the case resistances and the solved branch currents, and checks
+each reported voltage drop against r·i.
 
 The same identity is attached **per element** under each line and transformer as
 a `"loss"` sub-dict:
@@ -575,9 +604,22 @@ model:
 | `weak_activity_measure`, `tol_active`, `tol_primal` | The measure used for weak activity and its thresholds |
 | `strict_complementarity` | A numerical screen on that measure and on the primal activity threshold |
 | `n_multiplier_rows_screened`, `n_dual_sign_violations` | Scalar inequality rows with a dual, and those whose dual has the sign that contradicts the row above the weak-activity threshold |
-| `complementarity_gap`, `complementarity_gap_relative`, `max_row_complementarity_relative` | The sum over those rows of the absolute products of multiplier and slack, in objective units, with the slack taken on the side the multiplier's sign selects (for an interval row, the lower side for a positive multiplier, the upper side for a negative one); the same as a fraction of the objective's magnitude; and the largest single product as that fraction. `nothing` for the fractions when the objective vanishes. This measures complementarity only, not stationarity, so it bounds neither the error of the duals nor of anything read from them |
+| `complementarity_gap`, `complementarity_gap_relative`, `max_row_complementarity_relative` | The sum over those rows of the absolute products of multiplier and slack, in objective units; the same as a fraction of the objective's magnitude; and the largest single product as that fraction |
 | `barrier_iterations`, `solve_time_s`, `units` | Solver iterations, time (s), and whether the model was built in `"SI"` or `"per_unit"` |
-| `objective_scale`, `objective_scale_mode`, `objective_gradient_start`, `objective_scale_reason` | The number the objective was divided by before the solver saw it; `"auto"` or `"fixed"`; the largest entry of the objective's gradient at the start, in the model's units and unscaled (`nothing` for a nonlinear objective); and why an automatic scale stayed 1 (`"no_objective"`, `"nonlinear_objective"`, `"zero_gradient"`, `"gradient_at_least_one"`, otherwise `nothing`). All `nothing` with `objective_scale = :off`. See [Objective scaling](@ref objective-scaling) |
+| `objective_scale`, `objective_scale_mode`, `objective_gradient_start`, `objective_scale_reason` | The number the objective was divided by before the solver saw it; `"auto"` or `"fixed"`; the largest entry of the objective's gradient at the start, in the model's units and unscaled (`nothing` for a nonlinear objective); and why an automatic scale stayed 1 (`"no_objective"`, `"nonlinear_objective"`, `"zero_gradient"`, `"gradient_at_least_one"`, otherwise `nothing`) |
+
+More on these fields:
+
+- `complementarity_gap`, `complementarity_gap_relative`,
+  `max_row_complementarity_relative`: The slack is taken on the side the
+  multiplier's sign selects (for an interval row, the lower side for a positive
+  multiplier, the upper side for a negative one). `nothing` for the fractions
+  when the objective vanishes. This measures complementarity only, not
+  stationarity, so it bounds neither the error of the duals nor of anything
+  read from them.
+- `objective_scale`, `objective_scale_mode`, `objective_gradient_start`,
+  `objective_scale_reason`: All `nothing` with `objective_scale = :off`. See
+  [Objective scaling](@ref objective-scaling).
 
 The multiplier elasticity is dimensionless: the dual times the row's magnitude
 at the solution, divided by the objective's magnitude. Unlike a raw dual, it
@@ -708,10 +750,17 @@ candidate objective minus its lower bound. The `outcome` is then:
 
 | `outcome` | Meaning |
 |---|---|
-| `closed`, `open` | Usable; the gap is at most `global_gap_abs` plus `global_gap_rtol` times the larger magnitude of the objective and the bound (`gap_tolerance` gives the sum), or not. `candidate_gap_relative` is the ratio to that magnitude, and null where the magnitude is at most `global_gap_abs`. The tier becomes `estimated_bound` or `producer_verified_bound` after the rigor the producer reports; the profiler does not re-derive the bound (`I.SOL.GLOBAL_BOUND`) |
+| `closed`, `open` | Usable; the gap is at most `global_gap_abs` plus `global_gap_rtol` times the larger magnitude of the objective and the bound (`gap_tolerance` gives the sum), or not |
 | `above_candidate` | The bound passes the reader checks and lies above the candidate's objective by more than `gap_tolerance`. If the bound is valid, the candidate is not feasible for the stored model. The tier is not raised (`W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE`) |
 | `rejected` | A reader check failed or its data are missing; the bound is not used (`W.SOL.GLOBAL_BOUND_REJECTED`) |
 | `not_bounded` | The block carries no bound |
+
+More on these outcomes:
+
+- `closed`, `open`: `candidate_gap_relative` is the ratio to that magnitude,
+  and null where the magnitude is at most `global_gap_abs`. The tier becomes
+  `estimated_bound` or `producer_verified_bound` after the rigor the producer
+  reports; the profiler does not re-derive the bound (`I.SOL.GLOBAL_BOUND`).
 
 ### [Operability](@id results-operability)
 

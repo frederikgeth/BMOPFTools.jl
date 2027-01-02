@@ -30,6 +30,8 @@ single %Z. Every block runs at build time.
 
 ## 1. What a test report gives you
 
+A report holds a nameplate and two tests, and each supplies different fields.
+
 | Test | Measures | Yields |
 |---|---|---|
 | Nameplate | — | `s_rating` (VA), `v_nom_from`/`v_nom_to` (V), vector group → subtype |

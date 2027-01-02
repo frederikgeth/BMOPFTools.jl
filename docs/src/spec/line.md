@@ -128,7 +128,7 @@ that check line and linecode data are:
   $\textcolor{blue}{\mathbf{I}_{\ell ij}}=\textcolor{blue}{\mathbf{I}^{\text{s}}_{\ell ij}}+\textcolor{brown}{\mathbf{Y}^{\text{sh}}_{\ell ij}}\textcolor{blue}{\mathbf{U}_i}$
   is thus an expression, not a variable. This is exact: it eliminates the
   shunt-current variables and their defining equalities analytically.
-  $\textcolor{brown}{\mathbf{Y}^{\text{sh}}}$ comes from the linecode fields
+  The shunt matrix $\textcolor{brown}{\mathbf{Y}^{\text{sh}}}$ comes from the linecode fields
   `G_from_i_j`, `B_from_i_j`, `G_to_i_j`, `B_to_i_j` scaled by `length`, or
   from the same fields given inline on the line, used as-is.
 - **Series-current alias.** Only the from-side series current is a variable

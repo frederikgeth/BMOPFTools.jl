@@ -49,6 +49,8 @@ names the solver that was meant.
 
 ### Relative strengths
 
+The solvers differ in which models they accept, in robustness and in speed.
+
 | Solver | Use it for | Limits |
 |:--|:--|:--|
 | Ipopt | The reference solve. The whole test suite runs on it, every engine default was tuned against it, and it has the most mature restoration phase. | Local only. MUMPS by default, and faster linear solvers (HSL, Pardiso) need a separate install. |

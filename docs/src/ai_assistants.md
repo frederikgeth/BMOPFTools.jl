@@ -16,6 +16,8 @@ MCP adapter, and recipes; this page remains the fuller operating guide.
 
 ## Choose the working arrangement
 
+What the assistant can verify depends on what it can run.
+
 | Need | Recommended arrangement | Main limitation |
 |---|---|---|
 | Change or test the package | A coding assistant with a local repository checkout | It still needs explicit scope and verification requirements |
@@ -306,6 +308,8 @@ Treat these as warning signs:
 - modifying generated exports without updating their canonical inputs and hashes.
 
 ## Where each question belongs
+
+Ask the source that owns the answer.
 
 | Question | Primary authority |
 |---|---|

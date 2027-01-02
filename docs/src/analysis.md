@@ -30,6 +30,8 @@ is organized by what you are trying to do:
 
 ## The passes
 
+[`analyze`](@ref) runs these passes and stores each result under its key.
+
 | `results` key | function | computes |
 |---|---|---|
 | `:inventory` | [`inventory_analysis`](@ref) | component counts, totals (load P/Q, generation capacity), per-type breakdowns |

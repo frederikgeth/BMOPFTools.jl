@@ -58,7 +58,7 @@ current divided by the impedance, so a low impedance means a high fault
 current that the LV fuses and cables must withstand:
 
 ```math
-I_{\mathrm{sc}} = \frac{I_r}{u_k}, \qquad I_r = \frac{S_r}{\sqrt{3}\,V_{\mathrm{LL}}}
+I_{\mathrm{sc}} = \frac{I_r}{u_k}, \qquad I_r = \frac{S_r}{\sqrt{3}\,V_{\mathrm{LL}}}.
 ```
 
 Here ``I_r`` is the rated current in A, ``S_r`` the rated power in VA and

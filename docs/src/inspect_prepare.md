@@ -19,6 +19,8 @@ changes the case, so the profiler runs again on the result.
 
 ## Where to start
 
+Pick the row that matches your goal.
+
 | If you want to | Start with | Then |
 |---|---|---|
 | Learn the profiling loop on a small feeder | [Profile your first messy case](tutorial_profile_messy_case.md) | [Accept and track findings](howto_accept_findings.md) |

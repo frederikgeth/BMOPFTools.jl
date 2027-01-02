@@ -257,7 +257,7 @@ objective is the total cost rate
 
 ```math
 \min \; \sum_{e} \sum_{k} \frac{c_{e,k}}{1000}\, P_{e,k}
-\qquad \left[\tfrac{\$}{\text{kWh}} \cdot \tfrac{\text{W}}{1000} = \tfrac{\$}{\text{h}}\right]
+\qquad \left[\tfrac{\$}{\text{kWh}} \cdot \tfrac{\text{W}}{1000} = \tfrac{\$}{\text{h}}\right],
 ```
 
 with ``P_{e,k}`` the active power injected into the network by element

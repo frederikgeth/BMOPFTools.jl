@@ -133,6 +133,8 @@ All three coils share one leg variable. With the HV coil tapped,
 =\textcolor{red}{N}\bigl(\textcolor{blue}{u_{2,x}}+\textcolor{brown}{Z_{3,x}}\textcolor{blue}{I_{2,x}}\bigr),
 ```
 
+and the ampere-turns on the core balance:
+
 ```math
 \textcolor{red}{N}\,\textcolor{blue}{I_{s,x}}+\textcolor{blue}{J_{1,x}}-\textcolor{blue}{I_{2,x}}=0 .
 ```
@@ -141,6 +143,8 @@ The winding-3 coil current into its dotted end is $-\textcolor{blue}{I_{2,x}}$,
 which is where the signs on the leg-2 terms come from.
 
 ### Eliminated form
+
+Eliminating the leg variable leaves one voltage equation per LV leg:
 
 ```math
 \textcolor{blue}{U^{\text{hv}}_x}-\textcolor{red}{N}\,\textcolor{blue}{u_{1,x}}
@@ -183,7 +187,7 @@ and the terminal currents that enter Kirchhoff's current law are
 ```
 
 The excitation current enters at $t_1$ and returns through the center tap.
-$\textcolor{blue}{I_{n,x}}$ is the leg imbalance. The grounding current is kept
+The current $\textcolor{blue}{I_{n,x}}$ is the leg imbalance. The grounding current is kept
 out of $\textcolor{blue}{I_{n,x}}$, so with an internal grounding branch the
 three LV terminal currents no longer sum to zero: the difference flows to
 earth. Without `r/x_neutral_to`, whether the center tap is earthed is a
@@ -231,8 +235,8 @@ realizability boundary of [`n_winding`](n_winding.md#4.-Equality-constraints).
 The current–voltage equations above stay finite there; an admittance built by
 inverting the star does not exist.
 
-An exactly zero arm is legitimate data. $X_{LT}=2X_{HL}$ gives
-$\textcolor{red}{X_{1}}=0$ with nonzero LV arms. $\textcolor{red}{X_{2}}=0$
+An exactly zero arm is legitimate data. The value $X_{LT}=2X_{HL}$ gives
+$\textcolor{red}{X_{1}}=0$ with nonzero LV arms. An arm $\textcolor{red}{X_{2}}=0$
 needs $X_{LT}=0$, half-windings with no leakage between them; it also arises
 when a data set records only $X_{HL}$ and places it on the HV side.
 

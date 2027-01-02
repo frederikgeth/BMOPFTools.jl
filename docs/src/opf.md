@@ -324,7 +324,7 @@ parts separately: $v^r_{b,t}, v^i_{b,t}$ for the voltage
 $\textcolor{blue}{U_{i,p}}$ at bus $b=i$, terminal $t=p$, and $c^r, c^i$ with a
 superscript for each current: $c^{\text{gnd}}_{b,t}$ is the earth current
 $\textcolor{blue}{I^{\text{gnd}}_{i,p}}$, and $c^{r,\varepsilon}_{b,t}$ a
-feasibility slack. $\mathcal{G}_\text{nd}$ there is the grounded set
+feasibility slack. The set $\mathcal{G}_\text{nd}$ there is the grounded set
 $\mathcal{M}^{\emptyset}$, and $\kappa^r_{b,t},
 \kappa^i_{b,t}$ are the real and imaginary parts of the KCL accumulator
 $\textcolor{blue}{I^{\Sigma}_{i,p}}$ of [Kirchhoff's Current Law](#Kirchhoff's-Current-Law).
@@ -444,7 +444,7 @@ bilinear in generator/IBR voltage-current variables):
 ```math
 \min \sum_{e \in \mathcal{G}\cup\mathcal{S}\cup\mathcal{V}} \sum_{k}
   \frac{\textcolor{red}{c_{e,k}}}{1000}\,
-  \mathfrak{R}\bigl(\Delta\textcolor{blue}{U_{e,k}}\,\textcolor{blue}{I_{e,k}}^{*}\bigr)
+  \mathfrak{R}\bigl(\Delta\textcolor{blue}{U_{e,k}}\,\textcolor{blue}{I_{e,k}}^{*}\bigr),
 ```
 
 summed over generators, voltage sources and IBRs, where
@@ -976,7 +976,7 @@ bounds, or other hard equalities:
 
 ```math
 \kappa^r_{b,t} + c^{r,\varepsilon}_{b,t} = 0, \qquad
-\kappa^i_{b,t} + c^{i,\varepsilon}_{b,t} = 0
+\kappa^i_{b,t} + c^{i,\varepsilon}_{b,t} = 0.
 ```
 
 Source-bus phase terminals receive a slack too; the source's own free current
@@ -1037,7 +1037,7 @@ bus $b$ that declares no lower voltage bound (`v_min`, `vpn_min`, `vpp_min`,
 
 or, on a bus with a single phase terminal $t$, the same bound on
 $|V_{b,t} - V_{b,n}|$ (its neutral $n$) or on $|V_{b,t}|$ when it has no neutral.
-$V_{\text{base},b}$ is the bus's classic per-unit voltage base (the first
+Here $V_{\text{base},b}$ is the bus's classic per-unit voltage base (the first
 source's phase-to-neutral magnitude propagated through isolating transformers),
 so the floor is the same number of volts in SI and per unit.
 

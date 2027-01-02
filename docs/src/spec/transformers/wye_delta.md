@@ -104,11 +104,16 @@ the difference of two coil currents and must not be used here.
 
 ### Terminal currents
 
+On the wye side each terminal carries one coil current, and the neutral carries
+their return and the optional grounding current:
+
 ```math
 \textcolor{blue}{I_{x,i,k}}=\textcolor{blue}{J^{\text{w}}_{x,k}},
 \qquad
-\textcolor{blue}{I_{x,i,n}}=-\sum_{k}\textcolor{blue}{J^{\text{w}}_{x,k}}+\textcolor{brown}{y^{\text{n}}_x}\textcolor{blue}{U_{i,n}},
+\textcolor{blue}{I_{x,i,n}}=-\sum_{k}\textcolor{blue}{J^{\text{w}}_{x,k}}+\textcolor{brown}{y^{\text{n}}_x}\textcolor{blue}{U_{i,n}}.
 ```
+
+On the delta side each terminal joins two coils and their no-load shunts:
 
 ```math
 \textcolor{blue}{I_{x,j,k}}
@@ -179,6 +184,8 @@ neutral return $\textcolor{blue}{I^{\text{ret}}_{x,n}}=-\sum_k\textcolor{blue}{J
 \qquad
 \textcolor{blue}{I^{\text{ret}}_{x,n}}\,\textcolor{blue}{I^{\text{ret}}_{x,n}}^{*}\le(\textcolor{red}{I^{\max}_{x,\text{fr},n}})^2,
 ```
+
+and on the delta side
 
 ```math
 \textcolor{blue}{I^{\text{line}}_{x,k}}=\textcolor{blue}{J^{\text{d}}_{x,k}}-\textcolor{blue}{J^{\text{d}}_{x,k^-}},

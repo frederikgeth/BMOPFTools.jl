@@ -224,7 +224,13 @@ lower `cutoffs=YbusCutoffs(xfmr_z_ohm=...)`.
 `transformer_yprim(...; shunt_only=true)` is an explicit inspection operation,
 not a complete transformer model.
 
-The bordered system is ``K=\begin{bmatrix}Y&A^T\\A&-D\end{bmatrix}``, with
+The bordered system is
+
+```math
+K=\begin{bmatrix}Y&A^T\\A&-D\end{bmatrix},
+```
+
+with
 ``A=y_0 C``, ``D=y_0^2 Z``, and physical port current ``i=y_0 w``. Its lower
 rows express ``CV=Zi``. Only exactly zero leakage yields ideal constraints.
 There is no universal bound of `1/xfmr_z_ohm` on matrix entries: ratios,

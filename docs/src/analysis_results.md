@@ -390,11 +390,16 @@ transformer. Each entry of `areas` has:
 |---|---|
 | `anchor` | Smallest bus id of the area; other records refer to the area by it |
 | `n_buses`, `n_nodes` | Buses, and points after closed switches and zero-impedance lines are collapsed |
-| `nominal_v`, `nominal_v_reason` | Nominal voltage per conductor from `results[:voltage_levels]`, or `nothing` with the reason `voltage_levels_not_supplied`, `no_voltage_level` or `conflicting_voltage_levels` (values more than 5 % apart). Where the buses differ by less, it is the middle of their range, which does not depend on the number of buses |
+| `nominal_v`, `nominal_v_reason` | Nominal voltage per conductor from `results[:voltage_levels]`, or `nothing` with the reason `voltage_levels_not_supplied`, `no_voltage_level` or `conflicting_voltage_levels` (values more than 5 % apart) |
 | `equipment` | Count of each kind of equipment in the area |
 | `n_dead_end_buses` | Buses of the area that are dead ends |
 | `n_service_ends`, `n_service_ends_without_customer` | Line ends that look like service connections, and those without a load, generator or IBR |
 | `transformer_sides` | The transformer sides connected to the area: `subtype`, `id`, `side` |
+
+More on these fields:
+
+- `nominal_v`, `nominal_v_reason`: Where the buses differ by less, it is the
+  middle of their range, which does not depend on the number of buses.
 
 A service end is a point with one neighbor in an area below 1 kV per conductor
 that a transformer or a voltage source is connected to, with nothing attached but loads, generators, IBRs and
@@ -816,9 +821,9 @@ modeling conventions it encodes. The physics is in
 | `geometry_crosscheck` | Dict | Linecodes compared with their compiled conductor geometry: `checked`, `mismatched`, `n_checked` |
 | `wires_by_level` | Dict | Level label → wire count (`wires`), `nominal_v`, `n_with_neutral_terminal` (buses whose terminals include a neutral) and `n_with_neutral` (buses on a branch that carries a neutral conductor), among others |
 | `grounding` | Dict | Neutral grounding structure: `convention`, `n_grounding_points`, `n_floating`, `floating_components`, `all_perfectly_grounded`, `n_buses_with_neutral`, `n_neutral_branches`, `n_neutral_components`, and `earth_return_only_sections` (the sections flagged by `W.PROV.NEUTRAL_EARTH_RETURN_ONLY`, empty when none) |
-| `earthing_zones` | Vector | One record per galvanic zone (phase-conductor continuity, as in the topology section): earthing `tag`, `status`, star-point earthing, downstream neutral earths, `protective_system_status`, and `neutral_system`, the id of the shared neutral system when return-only (neutral or earth) lines tie the zone's neutral to other zones, else `nothing`. Star points are the zone's infeeds: voltage sources and the transformer windings whose other side is nearer a source; a winding whose other side is farther from the source is listed in `load_side_windings`, and its neutral earth counts as a downstream earth. A `single_phase_autotransformer` or `open_delta_regulator` joins its buses into one zone and supplies no star point. For a zone reported as `I.PROV.SWER_ZONE`, `earth_return` is `true` and `n_return_electrodes` counts every electrode on the earth-return terminal, perfect grounds included |
+| `earthing_zones` | Vector | One record per galvanic zone (phase-conductor continuity, as in the topology section): earthing `tag`, `status`, star-point earthing, downstream neutral earths, `protective_system_status`, and `neutral_system`, the id of the shared neutral system when return-only (neutral or earth) lines tie the zone's neutral to other zones, else `nothing` |
 | `neutral_systems` | Vector | One record per shared neutral system (`id`, `n_zones`, `zone_anchors`, `n_buses`), referenced by `earthing_zones[*]["neutral_system"]` |
-| `earth_points` | Dict | One record per terminal tied to the ground reference (`points`), per conductor section that reaches an earth (`sections`), and the spread of finite impedances per role (`by_role`, ties on phase conductors left out). The neutral of a voltage-source bus is a perfect point: the solver holds it at the reference. A one-terminal shunt on a phase conductor, such as a single-phase capacitor, is a point with `terminal_role` `phase`. A point carries its complex impedance, `role` (`source`, `transformer`, `customer`, `network`), `regime` (`multi` when its conductor section reaches another earth, `earth_return` when only another section of its galvanic island does, otherwise `single`), nominal voltage, the nominal tie current `nominal_tie_current_a` (nominal voltage to ground over the tie impedance: a scale for the tie, not a fault current) and its ratio `nominal_tie_current_ratio` to the rated current of the island's infeed transformer, `conductor_ratio` (impedance over the conductor path to the nearest other earth), `charging_ratio` (island charging current over nominal tie current) and `unit_return_current_share`. A section carries `parallel_earth_ohm` (all its earths in parallel) and `earth_return_share`: the fraction of a unit return current, injected by the connected devices in proportion to their ratings, that leaves the conductor through earth. `profile` is `nothing` unless `provenance.earthing.profile` selects a design-practice profile; it then holds the profile's `name`, its `status` (`applied`, or `not_assessed` when the earth points could not be read) and `n_outside`. Conductors are represented by their self-impedance, so the share is that of a power-flow solve on an uncoupled line and overstates it on a coupled one, for a single load by the factor ``|z_{nn}| / |z_{nn} - z_{pn}|`` (1.07 on a cable-like test line, 1.45 on a synthetic overhead line compiled with modified Carson; `test/earth_return_share_pf_tests.jl`); a metric that cannot be computed is `nothing` |
+| `earth_points` | Dict | One record per terminal tied to the ground reference (`points`), per conductor section that reaches an earth (`sections`), and the spread of finite impedances per role (`by_role`, ties on phase conductors left out). The fields are below the table |
 | `opendss_defaults` | Dict | `n_default_hits`, `default_z_linecodes`, `length_normalized` |
 | `transformer_reference` | Dict | `status` (`skipped` when no region is declared, else `checked`), `region`, `n_checked`, and `by_transformer`: per `subtype/id`, the match `status`, `unit`, `reason`, `band_units`, and the values compared with their bands (`z_full_pu`, `z_full_band_pu`, `z_half_pu`, `z_half_band_pu`, `xr`, `xr_band`, `load_loss_W`, `no_load_loss_W` and their limits) |
 | `capacitor_like_shunts`, `reactor_like_shunts` | Dict | `n`, `ids` of shunts that look like capacitor or reactor banks |
@@ -829,6 +834,48 @@ modeling conventions it encodes. The physics is in
 | `source_at_lv_busbar` | Dict | `n` and `ids`: three-phase voltage sources pinned on a low-voltage bus that supplies loads, with no Thevenin line behind them (`I.PROV.SOURCE_AT_LV_BUSBAR`) |
 | `i_max_incomplete` | Dict | Lines, switches and transformers with partial or absent current ratings |
 | `powerio_conversion` | Dict | What the OpenDSS import could not carry: `n_classes`, `n_diagnostics`, `by_code`, `source` |
+
+More on these fields:
+
+- `earthing_zones`: Star points are the zone's infeeds: voltage sources and the
+  transformer windings whose other side is nearer a source; a winding whose
+  other side is farther from the source is listed in `load_side_windings`, and
+  its neutral earth counts as a downstream earth. A
+  `single_phase_autotransformer` or `open_delta_regulator` joins its buses into
+  one zone and supplies no star point. For a zone reported as
+  `I.PROV.SWER_ZONE`, `earth_return` is `true` and `n_return_electrodes` counts
+  every electrode on the earth-return terminal, perfect grounds included.
+
+In `earth_points`, the neutral of a voltage-source bus is a perfect point: the
+solver holds it at the reference. A one-terminal shunt on a phase conductor,
+such as a single-phase capacitor, is a point with `terminal_role` `phase`. Each
+entry of `points` carries the point's complex impedance, its nominal voltage
+and:
+
+| Field of a point | Meaning |
+|---|---|
+| `role` | `source`, `transformer`, `customer` or `network` |
+| `regime` | `multi` when its conductor section reaches another earth, `earth_return` when only another section of its galvanic island does, otherwise `single` |
+| `nominal_tie_current_a` | Nominal voltage to ground over the tie impedance: a scale for the tie, not a fault current |
+| `nominal_tie_current_ratio` | That current over the rated current of the island's infeed transformer |
+| `conductor_ratio` | The impedance over that of the conductor path to the nearest other earth |
+| `charging_ratio` | Island charging current over nominal tie current |
+| `unit_return_current_share` | The point's share of a unit return current |
+
+Each entry of `sections` carries `parallel_earth_ohm`, all its earths in
+parallel, and `earth_return_share`: the fraction of a unit return current,
+injected by the connected devices in proportion to their ratings, that leaves
+the conductor through earth. Conductors are represented by their
+self-impedance, so the share is that of a power-flow solve on an uncoupled line
+and overstates it on a coupled one. For a single load the factor is
+``|z_{nn}| / |z_{nn} - z_{pn}|``: 1.07 on a cable-like test line, 1.45 on a
+synthetic overhead line compiled with modified Carson
+(`test/earth_return_share_pf_tests.jl`).
+
+`profile` is `nothing` unless `provenance.earthing.profile` selects a
+design-practice profile. It then holds the profile's `name`, its `status`
+(`applied`, or `not_assessed` when the earth points could not be read) and
+`n_outside`. A metric that cannot be computed is `nothing`.
 
 ### Impedance hint evidence
 
@@ -868,12 +915,26 @@ flagged; the report counts them. The interpretation fields are described in
 | `generation_adequacy` | Dict | `total_load_w`, `total_gen_cap_w`, `total_ibr_cap_w`, `adequacy_ratio` (local active capacity over load, as a fraction; `nothing` without load) and `import_dependent` (ratio below 0.5, or no load). This threshold differs from the 5 % of `results[:operational]["import_dependent"]` |
 | `voltage_bound_tightness` | Dict | Bound coverage: `n_buses`, `n_with_lower_bound`, `n_with_upper_bound`, `n_with_bounds_by_kind`, `n_without_bounds`, `buses_without_bounds` |
 | `constraint_conflicts` | Dict | `n_conflicts` and `conflicts`: lower bounds above upper bounds (v/vpn/vpp/vpos, p, q) |
-| `source_setpoints` | Dict | `n_source_oob` and `violations`: source magnitudes outside the `v_min`/`v_max` of the terminal they fix. `n_unassessed` and `unassessed`: setpoints and bounds that could not be read or assigned to a bus terminal, as `source`, `bus` and `reason`; the terminal and Markdown reports list them. `sources` has one row per source (`status`, first `reason`) for the assessment coverage. `status` is `"assessed"` when every setpoint with a bound was compared, `"indeterminate"` when `unassessed` has an entry, and `"not_assessed"` when terminal roles cannot be resolved |
+| `source_setpoints` | Dict | `n_source_oob` and `violations`: source magnitudes outside the `v_min`/`v_max` of the terminal they fix |
 | `source_bus_generators` | Dict | Generators on a source bus, counted as bounded and unbounded, with `generators` |
 | `generator_reactive_bounds` | Dict | `status`, `n_generators_without_q_bound` and `generators`: generators with a phase that has no `s_max` entry and lacks `q_min`, `q_max` or both (`W.PRE.GENERATOR_Q_BOUND_MISSING`); `status = "not_assessed"` when terminal roles cannot be resolved |
-| `topological_risk` | Dict | `n_voltage_sources`, `single_point_of_failure` and switch counts. The reports show the source count. `single_point_of_failure` is a legacy count predicate, true when at most one source is modeled (including none); it is the normal case, raises no Finding, and says nothing about physical redundancy, since one modeled source often stands for an upstream equivalent |
+| `topological_risk` | Dict | `n_voltage_sources`, `single_point_of_failure` and switch counts. The reports show the source count |
 | `transformer_coil_headroom` | Dict | Nominal per-coil headroom of a single-phase bank ([below](#Qualified-nominal-transformer-coil-headroom)) |
 | `tpia_status` | String | Always `not_run`; reserved |
+
+More on these fields:
+
+- `source_setpoints`: `n_unassessed` and `unassessed`: setpoints and bounds
+  that could not be read or assigned to a bus terminal, as `source`, `bus` and
+  `reason`; the terminal and Markdown reports list them. `sources` has one row
+  per source (`status`, first `reason`) for the assessment coverage. `status`
+  is `"assessed"` when every setpoint with a bound was compared,
+  `"indeterminate"` when `unassessed` has an entry, and `"not_assessed"` when
+  terminal roles cannot be resolved.
+- `topological_risk`: `single_point_of_failure` is a legacy count predicate,
+  true when at most one source is modeled (including none); it is the normal
+  case, raises no Finding, and says nothing about physical redundancy, since
+  one modeled source often stands for an upstream equivalent.
 
 ### Qualified nominal transformer coil headroom
 

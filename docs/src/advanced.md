@@ -28,6 +28,8 @@ reference for each extension point.
 
 ## Understand the equation encoding
 
+These pages explain how the equations are written and which forms are equivalent.
+
 | Your question | Start here | Continue with |
 |:--|:--|:--|
 | Which network matrix should I assemble? | [Nodal admittance builders](spec/nodal-admittance.md) | [Transformer primitive admittance](spec/transformer-admittance.md) for transformer stamps and conventions. |
@@ -36,6 +38,8 @@ reference for each extension point.
 | How are IBR control curves encoded? | [Droop curve encodings](relu_softplus_encoding.md) | The [PV control study](tutorial_vvwo.md) for the engineering application. |
 
 ## Investigate numerical behavior and bounds
+
+These pages cover what the solver works with and what its answer establishes.
 
 | Your question | Start here | Continue with |
 |:--|:--|:--|

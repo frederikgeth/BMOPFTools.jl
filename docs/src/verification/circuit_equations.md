@@ -121,11 +121,33 @@ differences, conversion differences, and incomplete convergence.
 
 | Setting (in every case `.dss`) | OpenDSS default | Why we override it |
 |---|---|---|
-| `New Circuit … model=ideal` | source has an internal (Thévenin) impedance from `MVAsc1`/`MVAsc3` | BMOPF fixes the source-bus voltage directly (the [current-slack convention](../opf.md)). A non-ideal source would sag under load, so the source bus itself would disagree on every case. `model=ideal` reduces the internal impedance to a very small value rather than to zero: on the 0.415 kV `pf_3ph_line` deck about 1.7 µΩ of reactance per phase, read from the source's primitive admittance. The resulting source-bus sag is far below the comparison tolerance. |
-| `Load`/`PVSystem … Vminpu=0 Vmaxpu=2` (and `Vcutoff=0` for ZIP/exponential) | ≈ `Vminpu=0.95`, `Vmaxpu=1.05` | Outside that band OpenDSS silently switches a constant-power load to constant-impedance — a convergence aid BMOPF has no equivalent for. Widening the band keeps `model=1` strictly constant-P/Q (and the ZIP/exponential models on their true curve) across the whole voltage sweep. |
-| `Set Tolerance=1e-8` | `1e-4` (per-unit voltage-change convergence) | At the default, OpenDSS permits a voltage-change stopping threshold of ≈ `1e-4` pu — about `1.1 V` on an 11 kV base and comparable to the voltage-comparison `atol`. Tightening to `1e-8` reduces this convergence confound; the resulting voltage/residual assertions, not the setting alone, measure agreement. |
+| `New Circuit … model=ideal` | source has an internal (Thévenin) impedance from `MVAsc1`/`MVAsc3` | BMOPF fixes the source-bus voltage directly (the [current-slack convention](../opf.md)). A non-ideal source would sag under load, so the source bus itself would disagree on every case. |
+| `Load`/`PVSystem … Vminpu=0 Vmaxpu=2` (and `Vcutoff=0` for ZIP/exponential) | ≈ `Vminpu=0.95`, `Vmaxpu=1.05` | Outside that band OpenDSS silently switches a constant-power load to constant-impedance — a convergence aid BMOPF has no equivalent for. |
+| `Set Tolerance=1e-8` | `1e-4` (per-unit voltage-change convergence) | At the default, OpenDSS permits a voltage-change stopping threshold of ≈ `1e-4` pu — about `1.1 V` on an 11 kV base and comparable to the voltage-comparison `atol`. |
 | `Set MaxIterations=100` | `15` | Headroom so the tighter tolerance is actually reached rather than silently capping out. |
-| `Set DefaultBaseFreq=50` | `60` (or whatever a Windows GUI session persisted to the registry/environment) | Line and transformer reactances are interpreted *at the base frequency*, so an ambient default silently rescales every `X`. BMOPF impedances are given in ohms, not at a frequency; the decks pin 50 Hz explicitly (also the frequency that [`to_pmd`](@ref) assumes for a case that states none) so OpenDSS interprets the reactances the same way. The absolute value matters less than locking it unambiguously: with the solve frequency tracking the base frequency, the ohmic reactances are used as written either way — but the lock removes the dependency on the host's configuration so the cases are portable and reproducible. |
+| `Set DefaultBaseFreq=50` | `60` (or whatever a Windows GUI session persisted to the registry/environment) | Line and transformer reactances are interpreted *at the base frequency*, so an ambient default silently rescales every `X`. |
+
+More on these settings:
+
+- `New Circuit … model=ideal`: `model=ideal` reduces the internal impedance to
+  a very small value rather than to zero: on the 0.415 kV `pf_3ph_line` deck
+  about 1.7 µΩ of reactance per phase, read from the source's primitive
+  admittance. The resulting source-bus sag is far below the comparison
+  tolerance.
+- `Load`/`PVSystem … Vminpu=0 Vmaxpu=2` (and `Vcutoff=0` for ZIP/exponential):
+  Widening the band keeps `model=1` strictly constant-P/Q (and the
+  ZIP/exponential models on their true curve) across the whole voltage sweep.
+- `Set Tolerance=1e-8`: Tightening to `1e-8` reduces this convergence confound;
+  the resulting voltage/residual assertions, not the setting alone, measure
+  agreement.
+- `Set DefaultBaseFreq=50`: BMOPF impedances are given in ohms, not at a
+  frequency; the decks pin 50 Hz explicitly (also the frequency that
+  [`to_pmd`](@ref) assumes for a case that states none) so OpenDSS interprets
+  the reactances the same way. The absolute value matters less than locking it
+  unambiguously: with the solve frequency tracking the base frequency, the
+  ohmic reactances are used as written either way — but the lock removes the
+  dependency on the host's configuration so the cases are portable and
+  reproducible.
 
 Two further points on what we deliberately do **not** touch, so the "match the
 math, don't tune the answer" claim stays honest:
@@ -234,22 +256,47 @@ concern, so a failure points straight at the responsible component:
 | `pf_1ph_freeneutral`, `pf_1ph_impedanceneutral`, `pf_1ph_perfectneutral` | neutral grounding: floating, grounding-reactor (Z = 0.2 Ω), and perfectly grounded |
 | `pf_zip_1ph`, `pf_zip_3ph`, `pf_zip_delta`, `pf_exp_1ph`, `pf_delta_load` | voltage-dependent load models — ZIP (distinct P/Q fractions), exponential (γ), and delta (line-to-line) connection |
 | `pf_1ph_xfmr`, `pf_yd_xfmr`, `pf_dy_xfmr` | transformer windings/vector groups: YY, Yd, Dy (the split-phase decks are listed below; `pf_center_tap_xfmr` is used by the round-trip harness only) |
-| `pf_dy_xfmr_rneut`, `pf_dy_xfmr_tap` | a Dy unit whose **only earth path is its internal neutral impedance** (`rneut`/`xneut` → `r_neutral_to`/`x_neutral_to`, 2 + j1 Ω, with no external grounding reactor), and a Dy unit at a **fixed off-nominal tap** (`taps=` → `tap`). The first is also the oracle for the profiler: OpenDSS solves it, so `analyze` must not report its low-voltage island as unreferenced |
-| `pf_3wdg_unequal_kva` | a three-winding unit with **unequal winding ratings**, which separates two readings of the per-winding `%R` base (winding 1's rating in OpenDSS, each winding's own rating otherwise). The importer follows OpenDSS: the imported primitive admittance agrees with the OpenDSS one to 1e-6 relative, and the node voltages within 0.7 mV, at the default tolerances; the other reading fails both comparisons (`test/powerio_numerical_tests.jl`, record [`unequal-kva-winding-base`](@ref record-unequal-kva-winding-base)) |
+| `pf_dy_xfmr_rneut`, `pf_dy_xfmr_tap` | a Dy unit whose **only earth path is its internal neutral impedance** (`rneut`/`xneut` → `r_neutral_to`/`x_neutral_to`, 2 + j1 Ω, with no external grounding reactor), and a Dy unit at a **fixed off-nominal tap** (`taps=` → `tap`) |
+| `pf_3wdg_unequal_kva` | a three-winding unit with **unequal winding ratings**, which separates two readings of the per-winding `%R` base (winding 1's rating in OpenDSS, each winding's own rating otherwise) |
 | `pf_combined_3ph_split` | **source-bus angle offset**: one MV source feeding a 3-phase Dy *and* a split-phase center-tap transformer, solved both at the baseline angle and at a non-zero (+17°) source angle (see [Source-angle convention](#Source-angle-convention) below) |
 | `pf_3wdg_nwinding`, `pf_3wdg_nwinding_unbalanced`, `pf_4wdg_nwinding` | **general n-winding** transformer (all-wye), 3- and 4-winding, against OpenDSS's own multi-winding solve — exact ZB leakage (all pairwise reactances, no star approximation), balanced and unbalanced loading, SI and per-unit |
-| `pf_3wdg_dyn`, `pf_3wdg_dyn_unbalanced`, `pf_4wdg_dyyn`, `pf_3wdg_dyn_zgnd` | **n-winding with a DELTA winding** (`Dyn`/`Dyyn`, delta primary): winding count (3/4), neutral grounding (solid vs 0.5 Ω-shunt MV neutral), unbalanced loading, the `solve_pf`/feasibility-OPF paths, and per-unit. The delta coil is line-to-line (`delta_roll = -1` matches OpenDSS's 30° rotation; `r_winding`/`x_sc` on the delta coil base `n_ph·V_LL²/S`) |
+| `pf_3wdg_dyn`, `pf_3wdg_dyn_unbalanced`, `pf_4wdg_dyyn`, `pf_3wdg_dyn_zgnd` | **n-winding with a DELTA winding** (`Dyn`/`Dyyn`, delta primary): winding count (3/4), neutral grounding (solid vs 0.5 Ω-shunt MV neutral), unbalanced loading, the `solve_pf`/feasibility-OPF paths, and per-unit |
 | `pf_center_tap_loaded`, `pf_center_tap_balanced_heavy`, `pf_center_tap_240`, `pf_center_tap_singleleg_pn`, `pf_center_tap_oneleg_extreme` | split-phase **coupled-coil** model under load — leg symmetry on a balanced heavy load, a 240 V phase-to-phase load, a single leg-to-neutral load, and an extreme one-leg load (see [Split-phase transformer depth](#Split-phase-transformer-depth)) |
 | `pf_autotransformer` | a single-phase step-voltage regulator (Type B autotransformer) at a fixed tap |
 | `pf_open_delta_reg` | an open-delta (ABBC) regulator bank. **Not an OpenDSS reference**: OpenDSS does not converge on this deck, so its test checks the regulated line-to-line voltages against the taps only (see the note above). The open-delta decks marked † carry the comparison with OpenDSS |
-| `pf_mesh_unequal_ratio` † | a low-voltage **mesh closed across two transformers of unequal ratio**: the circulating current driven by the ratio mismatch, in SI and per-unit — the oracle for one voltage base per galvanic zone. `pf_autotransformer` is re-used the same way with a regulator nameplate voltage pair, which must not rescale the per-unit model |
+| `pf_mesh_unequal_ratio` † | a low-voltage **mesh closed across two transformers of unequal ratio**: the circulating current driven by the ratio mismatch, in SI and per-unit — the oracle for one voltage base per galvanic zone |
 | `pf_4w_two_section` † | **neutral phasors along a two-section four-wire feeder** with single-phase loads on different phases: the neutral voltage rotates by tens of degrees between the two ends of a section while the phases barely move, so a line angle window must leave the solution unchanged |
 | `pf_delta_gen_1ph` † | a **two-terminal line-to-line generator** (`DELTA`, one coil), against OpenDSS's single-phase `Generator` across two phases; also the reference coil current for the test that its two per-conductor ratings act as one limit, whichever terminal the tighter one is listed against |
-| `pf_open_delta_neutral`, `pf_open_delta_neutral_jumper` † | an **open-delta regulator bank on a four-wire feeder whose downstream neutral is not earthed**. The bank does not connect its neutral terminals; the neutral is carried past it by an explicit jumper, ideal in the first deck and 0.5 Ω in the second. The second is the oracle against an implicit neutral bond, which would short the jumper and report no neutral rise |
+| `pf_open_delta_neutral`, `pf_open_delta_neutral_jumper` † | an **open-delta regulator bank on a four-wire feeder whose downstream neutral is not earthed**. The bank does not connect its neutral terminals; the neutral is carried past it by an explicit jumper, ideal in the first deck and 0.5 Ω in the second |
 | `lone_regulator`, `regulator_bank` ‡ | regulators whose **neutral bond is redundant**: one unit earthed on both sides, read with `from_dss` and compared in voltages, winding currents and the current from each side's earth, and two units that share a neutral earthed at the source only |
-| `pf_cable_charging` † | **line capacitance**: an 11 kV, 15 km three-wire cable with a full nodal capacitance matrix, compared with OpenDSS in SI and per unit, in node voltages and in the source's active and reactive power per phase; the same network without its shunts misses OpenDSS by more than ten times the voltage tolerance and by more than 10 kvar per phase, so the deck does test the π-model shunts. Six `pf_comparison` decks also carry line capacitance, but too little to move any voltage beyond the tolerance |
+| `pf_cable_charging` † | **line capacitance**: an 11 kV, 15 km three-wire cable with a full nodal capacitance matrix, compared with OpenDSS in SI and per unit, in node voltages and in the source's active and reactive power per phase |
 | `pf_cap_wye`, `pf_cap_delta` | fixed shunt **capacitor banks** (wye / delta) as a constant susceptance `B = q_rated/v_nom²`, compared with OpenDSS's own `Capacitor` solve in both SI and per-unit, and cross-checked against the equivalent `shunt` object |
 | `pf_pv_1ph`, `pf_pv_4leg` | IBR current injection at a pinned dispatch — single-phase and FOUR_LEG |
+
+More on these decks:
+
+- `pf_dy_xfmr_rneut`, `pf_dy_xfmr_tap`: The first is also the oracle for the
+  profiler: OpenDSS solves it, so `analyze` must not report its low-voltage
+  island as unreferenced.
+- `pf_3wdg_unequal_kva`: The importer follows OpenDSS: the imported primitive
+  admittance agrees with the OpenDSS one to 1e-6 relative, and the node
+  voltages within 0.7 mV, at the default tolerances; the other reading fails
+  both comparisons (`test/powerio_numerical_tests.jl`, record
+  [`unequal-kva-winding-base`](@ref record-unequal-kva-winding-base)).
+- `pf_3wdg_dyn`, `pf_3wdg_dyn_unbalanced`, `pf_4wdg_dyyn`, `pf_3wdg_dyn_zgnd`:
+  The delta coil is line-to-line (`delta_roll = -1` matches OpenDSS's 30°
+  rotation; `r_winding`/`x_sc` on the delta coil base `n_ph·V_LL²/S`).
+- `pf_mesh_unequal_ratio` †: `pf_autotransformer` is re-used the same way with
+  a regulator nameplate voltage pair, which must not rescale the per-unit
+  model.
+- `pf_open_delta_neutral`, `pf_open_delta_neutral_jumper` †: The second is the
+  oracle against an implicit neutral bond, which would short the jumper and
+  report no neutral rise.
+- `pf_cable_charging` †: The same network without its shunts misses OpenDSS by
+  more than ten times the voltage tolerance and by more than 10 kvar per phase,
+  so the deck does test the π-model shunts. Six `pf_comparison` decks also
+  carry line capacitance, but too little to move any voltage beyond the
+  tolerance.
 
 † These decks live in
 [`test/data/opf_review_oracles/`](https://github.com/frederikgeth/BMOPFTools.jl/tree/main/test/data/opf_review_oracles)

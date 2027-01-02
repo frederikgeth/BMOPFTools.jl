@@ -399,6 +399,8 @@ the check after a solve leaves such shunts out.
 
 ### The findings and what to do about each
 
+Most of these findings ask you to check a value; not all of them report an error.
+
 | Code | What it says | What to do |
 |---|---|---|
 | `W.PROV.EARTH_NEAR_SOLID` | A finite tie is below 5 % of the conductor path to the nearest other earth, so it acts as a perfect ground. | Check the unit (siemens or ohm). If zero voltage is meant, declare `perfectly_grounded_terminals`. |

@@ -243,8 +243,8 @@ order of subtype and id.
 
   over the lines and transformers from the source to a bus, where ``S`` is the no-load
   power behind each of them (upstream of the unit: that of the unit alone), voltages
-  change by a factor of at most ``m = 1/(1-\varepsilon)``. ``Z_\text{loop}`` is for the
-  way out and the way back. For a line it is the largest
+  change by a factor of at most ``m = 1/(1-\varepsilon)``. The impedance
+  ``Z_\text{loop}`` is for the way out and the way back. For a line it is the largest
   ``|Z_{ii}| + |Z_{jj}| + 2|Z_{ij}|`` over its conductors, or more where other couplings
   are larger, so it holds for mutual impedances of either sign: a line code with
   ``X_0 < X_1`` has negative ones. For a transformer it is twice the sum of the magnitudes

@@ -236,6 +236,8 @@ const ITOL = 0.01  # A; Ipopt constraint-violation tolerance on a 40 A limit, wi
 
 ## [Summary of the four controls](@id statcom-why-optimization)
 
+The table collects the results of §§1–4 for one converter on one feeder.
+
 | Control of the same converter | Voltage unbalance | Heavy phase held at 209 V? |
 |---|---|---|
 | None | see §1 | no bound imposed |

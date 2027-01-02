@@ -99,7 +99,7 @@ that check load data and the load model are:
 
 The `model` field sets the value that the coil power
 $P_{d,k}+\textcolor{brown}{j}Q_{d,k}=\Delta\textcolor{blue}{U_{d,k}}(\textcolor{blue}{I_{d,k}})^{*}$
-is pinned to. $W_k$ and $s_k$ are the auxiliary variables of the
+is pinned to. The symbols $W_k$ and $s_k$ are the auxiliary variables of the
 [next section](@ref load-voltage-domain); the last column says whether a model
 uses them when a positive voltage bound is certified. Without one, the same laws
 are written in the log-magnitude variable described there.
@@ -120,7 +120,7 @@ $\gamma^Q = 0$, keep the auxiliary variables. The data-analysis pass
 ([`load_model_analysis`](@ref)) flags these loads with
 `I.LOAD.EXP_ZIP_EQUIVALENT`.
 
-$\textcolor{red}{V^{\text{nom}}_{k}}$ (`v_nom`) is the coil voltage magnitude at
+The parameter $\textcolor{red}{V^{\text{nom}}_{k}}$ (`v_nom`) is the coil voltage magnitude at
 which `p_nom`/`q_nom` are specified: phase-to-neutral for `WYE`, line-to-line
 for `DELTA`, and the voltage between the two listed terminals for a two-terminal
 `SINGLE_PHASE` load. It must be finite and strictly positive for every model except
@@ -167,7 +167,7 @@ $\exp(\ell)$ and constants; exponential factors become $\exp(\gamma\ell)$. This
 represents the positive domain without an arbitrary epsilon and avoids
 negative-base fractional powers during solver trials. The variable and
 definition keys are `load_log_voltage_magnitude` and
-`load_log_voltage_definition`; the W/s keys are absent on this path. $\ell$ and
+`load_log_voltage_definition`; the W/s keys are absent on this path. Both $\ell$ and
 its defining residual are dimensionless. The definition is scaled by
 $1/(V^{\text{start}})^2$; account for this normalization when interpreting its dual.
 

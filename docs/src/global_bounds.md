@@ -165,9 +165,9 @@ in the result's `findings`.
 | You see | It means | What to do |
 |---|---|---|
 | `status = "bounded"`, gap between 0 and ``10^{-4}``, or `candidate_gap` between 0 and ``10^{-6}`` | By the estimate, no feasible point is cheaper than the candidate by more than the gap: the candidate is globally optimal to that gap, provided it is feasible. With `rigor = "verified"` the first half is proved. | Look at the candidate's constraint residuals with [`profile_solution`](@ref). Small residuals are evidence of feasibility, not a proof ([What a lower bound does not prove](@ref global-bounds-limits)). |
-| A negative gap, of any size | The candidate's objective lies below the bound, so the candidate is outside its limits. Against `rigor = "verified"` that is proved; against an estimate it is the likely reading. Relative values of ``-10^{-8}`` to ``-3\cdot10^{-7}`` come from Ipopt's `bound_relax_factor`. | Solve again with `bound_relax_factor = 0` and look at the candidate's residuals with [`profile_solution`](@ref). |
+| A negative gap, of any size | The candidate's objective lies below the bound, so the candidate is outside its limits. Against `rigor = "verified"` that is proved; against an estimate it is the likely reading. | Solve again with `bound_relax_factor = 0` and look at the candidate's residuals with [`profile_solution`](@ref). |
 | A larger gap and `I.GLOBAL.GAP_FROM_COMPLEMENTARITY` (`terms["complementarity"]` is at least half of it) | The solve is loosely converged: the solver left a multiplier on every inactive limit, or a residual on rows that carry a multiplier. | Solve again with the options of the [Quick start](@ref global-bounds-quick-start). |
-| A larger gap and `I.GLOBAL.NEGATIVE_CURVATURE` | Negative curvature alone keeps the gap to the Lagrangian bound open, so this method cannot close its gap with these multipliers. That can be a loss of the method: the charge covers a ball around the box. With `cause = "allowance"` in the detail, the charge is the method's own allowance, for rounding or for the margin of a proof, and no evidence of curvature. The detail gives its cost (`curvature_payment`, in objective units) and its `share` of the gap to the Lagrangian bound. The Finding says nothing about the point's quality: on the two ENWL feeders checked with a global solver, the point was within 0.6 % of the optimum while the estimate left gaps of 6 % and 119 % ([tech note, Section 10](@ref global-bound-method)). On those feeders it occurred mostly with doubled DER, and the load power rows carried most of the negative curvature. | Accept the point with that caveat, or bound it with a global solver on small models: `scripts/global_optimality/engine_model_bound.jl` hands the engine's model to Gurobi. `diagnostics["negative_curvature_sources"]`, where the basis elimination computed it, names the rows responsible. With `cause = "allowance"`, try another setting of `full_space` or `method`; none of them is tighter on every model. |
+| A larger gap and `I.GLOBAL.NEGATIVE_CURVATURE` | Negative curvature alone keeps the gap to the Lagrangian bound open, so this method cannot close its gap with these multipliers. The Finding says nothing about the point's quality (see below the table). | Accept the point with that caveat, or bound it with a global solver on small models. With `cause = "allowance"` in the detail, try another setting of `full_space` or `method`. |
 | `I.GLOBAL.NEGATIVE_CURVATURE` although the gap is between 0 and ``10^{-4}`` | The returned bound is the objective's box bound (`diagnostics["bound_source"] = "objective_box"`), and it closes the gap. The Finding describes the Lagrangian bound, which was lower and is not the one returned. | Read the gap as in the first row; nothing else is needed. |
 | `status = "indeterminate"` with `W.GLOBAL.UNBOXED_COORDINATE` | A variable has no finite limit, so the Lagrangian has no finite minimum along it. The detail names the variables. | Add the limits the equipment has, typically `q_min`/`q_max` on generators, or current and power ratings. |
 | `diagnostics["bound_source"] = "objective_box"` | The Lagrangian bound refused and the result is the objective's bound over the box, usually far below the candidate. | Read `diagnostics["lagrangian_refusal"]` and treat it as the row of this table that matches. |
@@ -176,6 +176,27 @@ in the result's `findings`.
 | `status = "inapplicable"` with `I.GLOBAL.NOT_APPLICABLE` | The model has content the method does not support, such as smooth Volt-var droop ([Applicability](@ref global-bounds-applicability)). | Use `droop_encoding = :convex_hull` for droop, or remove the unsupported rows. |
 | `W.GLOBAL.VERIFIED_TOO_LARGE` | `global_bound = :verified` was asked for on a model above `max_variables`. | Use the estimate. |
 | `W.GLOBAL.DUALS_UNAVAILABLE` or `I.GLOBAL.CANDIDATE_NOT_CONVERGED` | The solve gave no usable multipliers, or did not converge. | Fix the solve first; a bound from such a point is usually loose. |
+
+Two of the rows need more detail:
+
+- **A negative gap.** Relative values of ``-10^{-8}`` to ``-3\cdot10^{-7}``
+  come from Ipopt's `bound_relax_factor`.
+- **`I.GLOBAL.NEGATIVE_CURVATURE`.** The open gap can be a loss of the method:
+  the charge covers a ball around the box. The detail gives the cost of that
+  charge (`curvature_payment`, in objective units) and its `share` of the gap to
+  the Lagrangian bound. With `cause = "allowance"`, the charge is the method's
+  own allowance, for rounding or for the margin of a proof, and no evidence of
+  curvature; no setting of `full_space` or `method` is tighter on every model.
+
+  On the two ENWL feeders checked with a global solver, the point was within
+  0.6 % of the optimum while the estimate left gaps of 6 % and 119 %
+  ([tech note, Section 10](@ref global-bound-method)). On those feeders the
+  Finding occurred mostly with doubled DER, and the load power rows carried
+  most of the negative curvature.
+  `diagnostics["negative_curvature_sources"]`, where the basis elimination
+  computed it, names the rows responsible.
+  `scripts/global_optimality/engine_model_bound.jl` hands the engine's model to
+  Gurobi.
 
 The figure gives the same rows as questions, in the order to ask them.
 
