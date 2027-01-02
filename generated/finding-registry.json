@@ -3408,7 +3408,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "One or more rows of a recomputed check apply to this case and result but were not assessed, so the verdict is `indeterminate` unless a check fails: nothing shows that the result satisfies them. One Finding per `reason`; `n_rows` counts its rows and `checks` gives, per check id, the row count and the first ten locations. Reasons are [listed with the results](@ref results-unassessed-rows), for example `custom_injection_current_not_reported`, `unusable_limit` (a NaN limit in the case), `malformed_result_value`, `transformer_needs_ideal_coupling`, `voltages_do_not_resolve_current` (the residual is not small against the physical current, but an error in the last digits of the voltages could explain it) and `evaluation_error` (the check raised an exception, whose text is under `error`). A row with nothing to compare, such as a power the result does not supply, is not counted.",
+      "meaning": "One or more rows of a recomputed check apply to this case and result but were not assessed, so the verdict is `indeterminate` unless a check fails: nothing shows that the result satisfies them. One Finding per `reason`; `n_rows` counts its rows and `checks` gives, per check id, the row count and the first ten locations. Reasons are [listed with the results](@ref results-unassessed-rows), for example `custom_injection_current_not_reported`, `unusable_limit` (a NaN limit in the case), `malformed_result_value`, `transformer_needs_ideal_coupling`, `voltages_do_not_resolve_current` (the residual is not small against the physical current, but an error in the last digits of the voltages could explain it), `power_not_resolved` (the power of a device coil is off by more than a solved result leaves, but by less than fails) and `evaluation_error` (the check raised an exception, whose text is under `error`). A row with nothing to compare, such as a power the result does not supply, is not counted.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3668,7 +3668,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "For a `constant_power` load, solved `pd`/`qd` differs from `p_nom`/`q_nom` by more than `solution.load_residual_abs` (default 1 W / 1 var) plus `solution.load_residual_rtol` (default 1e-6) times the apparent power of the coil's setpoint — the bilinear constant-power constraint has a non-trivial residual; the solver may not have converged tightly. Not emitted for voltage-dependent models (where `pd ≠ p_nom` is expected).",
+      "meaning": "For a `constant_power` load, solved `pd`/`qd` differs from `p_nom`/`q_nom` by more than `solution.load_residual_abs` (default 1 W / 1 var) plus `solution.load_residual_rtol` (default 5e-4) times the apparent power of the coil's setpoint. A smaller residual that exceeds the relative part by more than `solution.power_resolution_W` (default 0.05 W) is not assessed (`W.SOL.CHECK_UNASSESSED`, `power_not_resolved`). The bilinear constant-power constraint has a non-trivial residual; the solver may not have converged tightly. Not emitted for voltage-dependent models (where `pd ≠ p_nom` is expected).",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3678,7 +3678,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "For a voltage-dependent load, the realized `pd`/`qd` is inconsistent with what the load model predicts at the solved terminal voltage by more than `solution.load_residual_abs` (default 1 W / 1 var) plus `solution.load_residual_rtol` (default 1e-6) times the apparent power the model predicts. Indicates the load model constraint was not satisfied — a solver convergence or result extraction issue.",
+      "meaning": "For a voltage-dependent load, the realized `pd`/`qd` is inconsistent with what the load model predicts at the solved terminal voltage by more than `solution.load_residual_abs` (default 1 W / 1 var) plus `solution.load_residual_rtol` (default 5e-4) times the apparent power the model predicts. A smaller residual is treated as for `E.SOL.LOAD_RESIDUAL`. Indicates the load model constraint was not satisfied — a solver convergence or result extraction issue.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3898,7 +3898,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "The reported active and reactive power of a load, generator, IBR or voltage-source coil (`pd`/`qd`, `pg`/`qg`, `ps`/`qs`) differs from `V · conj(I)` of the reported coil voltage and current by more than `load_residual_abs` plus `device_power_rtol` times the product of the voltage and current magnitudes. The same Finding covers a transformer coil whose reported `s` differs from the product of its reported voltage and current magnitudes, or whose reported `s_max` differs from its share of the case rating. It also covers, where the result supplies them, the loss of a line, transformer or DC branch, the throughput of a line, the reactive power of a capacitor and the power of a converter's DC port, against their recomputed values. For a loss and a capacitor, the tolerance is 1 mVA plus the effect of relative voltage errors of `device_power_rtol`. One Finding lists the ten worst rows.",
+      "meaning": "The reported active and reactive power of a load, generator, IBR or voltage-source coil (`pd`/`qd`, `pg`/`qg`, `ps`/`qs`) differs from `V · conj(I)` of the reported coil voltage and current by more than `load_residual_abs` plus `device_power_rtol` times the product of the voltage and current magnitudes. A smaller residual above `power_resolution_W` plus `load_residual_rtol` times that product is not assessed (`power_not_resolved`); this concerns coils below about 2 kVA. The same Finding covers a transformer coil whose reported `s` differs from the product of its reported voltage and current magnitudes, or whose reported `s_max` differs from its share of the case rating. It also covers, where the result supplies them, the loss of a line, transformer or DC branch, the throughput of a line, the reactive power of a capacitor and the power of a converter's DC port, against their recomputed values. For a loss and a capacitor, the tolerance is 1 mVA plus the effect of relative voltage errors of `device_power_rtol`. One Finding lists the ten worst rows.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -4123,7 +4123,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "[`check_operability`](@ref): Kantorovich's conditions hold in Float64 at the solved point. With η the size of the Newton correction there, β a bound on the 2-norm of the inverse Jacobian (one over a certified lower bound on its smallest singular value) and γ a Lipschitz constant of the Jacobian on a ball, βγη ≤ 1/2 gives a solution of the frozen-dispatch equations within the existence radius of the solved point and no other within the uniqueness radius, both in per unit of the voltage bases (2-norm of the real and imaginary parts of the node voltage change). Raises the tier from `local_regularity` to `local_uniqueness`. Like regularity, it does not identify the high-voltage solution and bounds no margin to collapse (PSK-000020).",
+      "meaning": "[`check_operability`](@ref): Kantorovich's conditions hold in Float64 at the solved point. With η the size of the Newton correction there, β a bound on the 2-norm of the inverse Jacobian (one over a lower bound on its smallest singular value, computed in Float64 without bounding the rounding) and γ a Lipschitz constant of the Jacobian on a ball, βγη ≤ 1/2 gives a solution of the frozen-dispatch equations within the existence radius of the solved point and no other within the uniqueness radius, both in per unit of the voltage bases (2-norm of the real and imaginary parts of the node voltage change). Raises the tier from `local_regularity` to `local_uniqueness`. Like regularity, it does not identify the high-voltage solution and bounds no margin to collapse (PSK-000020).",
       "contract_id": "solved_point_operability",
       "knowledge_ids": [
         "PSK-000020",
@@ -5233,7 +5233,7 @@
       "namespace": "CONTRACT",
       "catalogue_section": "CONTRACT",
       "section_title": "executable scientific contracts",
-      "meaning": "A result labeled `LOCALLY_SOLVED`, `OPTIMAL`, or `ALMOST_LOCALLY_SOLVED` contains non-finite values or violates a declared bus voltage or angle limit when independently recomputed by `profile_solution`. The contract finding retains the underlying `E.SOL.*` evidence.",
+      "meaning": "A result labeled `LOCALLY_SOLVED`, `OPTIMAL`, or `ALMOST_LOCALLY_SOLVED` contains non-finite values or violates a declared bus voltage or angle limit when recomputed by `profile_solution`. The contract finding retains the underlying `E.SOL.*` evidence.",
       "contract_id": "claimed_solution_validity",
       "knowledge_ids": [
         "PSK-000003"

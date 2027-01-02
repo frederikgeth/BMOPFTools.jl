@@ -244,7 +244,7 @@ values. Each check has one row per equation with a residual and a tolerance:
 | `transformer_currents`, `winding_currents` | reported winding currents against the transformer equations at the reported tap | A | the same |
 | `closed_switches`, `ideal_lines`, `regulator_bonds` | equal voltages at both ends of a closed switch, a line conductor without impedance, and the common terminals of a regulator | V | `connection_voltage_abs`, `connection_voltage_rtol` |
 | `open_switches` | no current | A | `branch_current_abs` |
-| `load_power` | active and reactive power of each load coil against its load model at the reported voltage | VA | `load_residual_abs`, `load_residual_rtol` |
+| `load_power` | active and reactive power of each load coil against its load model at the reported voltage | VA | `load_residual_abs`, `load_residual_rtol`, `power_resolution_W` |
 | `earthed_voltages` | zero voltage at the earthed nodes | V | `bound_violation_abs` |
 | `source_voltages` | voltage of the source terminals against `v_magnitude` and `v_angle` | V | `bound_violation_abs`, `bound_violation_rtol` |
 | `dc_ohm` | voltage drop of each DC branch conductor | V | 0.1 % of the voltage, not a setting |
@@ -255,7 +255,8 @@ magnitudes of the terms in a current equation, to the larger voltage in a voltag
 equation, and to the apparent power of the load coil. A current row that is within that
 tolerance passes only if its residual is also small against the physical current
 ([how a current row is judged](../results.md)); otherwise its tolerance is `NaN` and it
-is not assessed. [`profile_solution`](@ref) uses the same
+is not assessed. The same holds for a load row whose residual exceeds the relative part
+by more than `power_resolution_W`. [`profile_solution`](@ref) uses the same
 settings.
 
 `check_status` returns `:failed` if a residual exceeds its tolerance, else

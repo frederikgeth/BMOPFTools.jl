@@ -125,7 +125,8 @@ Acceptance tolerances and informational checks of `profile_solution` on a suppli
 | `solution.power_balance_rtol` | `0.01` | float | — | Reports a network power-balance error above this fraction of total load (reactive: of load or generation). | `E.SOL.POWER_BALANCE` | `profile_solution`, `solution_check` |
 | `solution.power_balance_abs` | `1` | float | W, var | Absolute floor of the power-balance tolerance. | `E.SOL.POWER_BALANCE` | `profile_solution`, `solution_check` |
 | `solution.load_residual_abs` | `1` | float | W, var | Reports a load coil whose reported active or reactive power differs from its setpoint or its load law by more than this plus `load_residual_rtol` times the coil's apparent power. Also the absolute floor of the device-power check. | `E.SOL.LOAD_RESIDUAL`, `E.SOL.LOAD_MODEL_RESIDUAL`, `E.SOL.DEVICE_POWER_RESIDUAL` | `profile_solution`, `solution_check` |
-| `solution.load_residual_rtol` | `1e-6` | float | — | Relative part of the load residual tolerance: a fraction of the apparent power of the coil's setpoint, or of its load law at the reported voltage. `0` leaves the absolute part alone. | `E.SOL.LOAD_RESIDUAL`, `E.SOL.LOAD_MODEL_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.load_residual_rtol` | `0.0005` | float | — | Relative part of the load residual tolerance: a fraction of the apparent power of the coil's setpoint, or of its load law at the reported voltage. `0` leaves the absolute part alone. | `E.SOL.LOAD_RESIDUAL`, `E.SOL.LOAD_MODEL_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.power_resolution_W` | `0.05` | float | W, var | To pass, the power of a load coil against its setpoint or load law, or of any device coil against V·conj(I), may be off by at most this plus `load_residual_rtol` times the apparent power. A larger residual below the failure limit of its check, whose absolute part is `load_residual_abs`, is not assessed. A value of `load_residual_abs` or more has no effect. | `W.SOL.CHECK_UNASSESSED` | `profile_solution`, `solution_check` |
 | `solution.pf_residual_rtol` | `0.001` | float | — | Reports an IBR coil off its constant power factor by more than this fraction of its rating, or off its Volt-var curve by more than this fraction of the base of the curve. | `E.SOL.IBR_PF_DEVIATION`, `E.SOL.IBR_VOLT_VAR_DEVIATION` | `profile_solution`, `solution_check` |
 | `solution.equation_residuals` | `true` | bool | — | `false` skips the recomputed circuit equations (nodal current balance, line end and transformer winding currents, device power) and reports them as not assessed. For a result that is not meant to be a circuit solution. | `E.SOL.KCL_RESIDUAL`, `E.SOL.BRANCH_CURRENT_RESIDUAL`, `E.SOL.DEVICE_POWER_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.kcl_rtol` | `1e-6` | float | — | Kirchhoff's current law fails at a bus terminal whose residual exceeds `kcl_abs` plus this fraction of the numerical scale of the row: the sum of the admittance-voltage products and of the injected current magnitudes. The scale measures how far a relative voltage error moves the sum, not a physical current; `current_resolution_rtol` limits what passes. | `E.SOL.KCL_RESIDUAL` | `profile_solution`, `solution_check` |
@@ -413,7 +414,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `W.PROV.XFMR_LOSS_ATYPICAL` | `provenance.region`, `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.loss_tolerance` |
 | `W.PROV.XFMR_XR_ATYPICAL` | `provenance.region`, `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.xr_band_factor` |
 | `W.PROV.XFMR_Z_ATYPICAL` | `provenance.region`, `provenance.transformer_reference.region`, `provenance.transformer_reference.series`, `provenance.transformer_reference.z_band_factor` |
-| `W.SOL.CHECK_UNASSESSED` | `solution.current_resolution_rtol`, `solution.current_resolution_A` |
+| `W.SOL.CHECK_UNASSESSED` | `solution.power_resolution_W`, `solution.current_resolution_rtol`, `solution.current_resolution_A` |
 | `W.SOL.EARTH_VOLTAGE_RISE` | `solution.earth_voltage_rise_max_v`, `solution.earth_voltage_rise_max_fraction` |
 | `W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE` | `solution.global_gap_rtol`, `solution.global_gap_abs` |
 | `W.SOL.INIT_LARGE_ERROR` | `solution.init_rel_error_max` |
@@ -665,13 +666,20 @@ active_fraction = 0.01
 # generation), with an absolute floor [W, var]
 power_balance_rtol = 0.01
 power_balance_abs = 1.0
-# Load setpoint and load-model power residual, per coil: an absolute part
-# [W, var], which alone decides at a zero setpoint, plus a fraction of the
-# coil's apparent power |P + jQ| (the setpoint, or the load model at the
-# reported voltage). The default fraction equals device_power_rtol, the
-# agreement the same reported power must have with V · conj(I)
+# Load setpoint and load-model power residual, per coil: a residual fails above
+# an absolute part [W, var], which alone decides at a zero setpoint, plus a
+# fraction of the coil's apparent power |P + jQ| (the setpoint, or the load model
+# at the reported voltage). The fraction admits a power flow that OpenDSS solved
+# at its default convergence tolerance of 1e-4, which left up to 1.6e-4 of the
+# load on feeders with up to 29 % voltage drop
 load_residual_abs = 1.0
-load_residual_rtol = 1e-6
+load_residual_rtol = 5e-4
+# To pass, the residual must also be at most this [W, var] plus
+# load_residual_rtol times the apparent power. One between this and the failure
+# limit is not assessed: 1 W is a large part of a small load. Ipopt's
+# tolerance of 1e-8 on the default 1 MVA base is 0.01 W; five times that.
+# Applies to the device-power check below as well
+power_resolution_W = 0.05
 # Residual of a constant power factor or a Volt-var curve, relative to the device
 # rating
 pf_residual_rtol = 1e-3

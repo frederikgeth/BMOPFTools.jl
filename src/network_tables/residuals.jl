@@ -346,8 +346,9 @@ function _load_check(t, s, tol)
         u = isempty(v_nom) ? NaN : abs(voltage) / v_nom[min(k, end)]
         model = _load_model(t.load, i, k, u)
         gap = voltage * conj(s.i_load.val[c]) - model
-        _add_row!(check, i, a, max(abs(real(gap)), abs(imag(gap))),
-                  tol["load_residual_abs"] + tol["load_residual_rtol"] * abs(model))
+        residual = max(abs(real(gap)), abs(imag(gap)))
+        tolerance, limit = _power_limits(tol, tol["load_residual_rtol"], abs(model))
+        _add_row!(check, i, a, residual, tolerance < residual <= limit ? NaN : tolerance)
     end
     return check
 end

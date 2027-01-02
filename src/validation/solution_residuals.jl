@@ -2,8 +2,10 @@
 #
 # Circuit-equation residuals of a supplied result, recomputed from the case.
 #
-# Checks, all independent of the optimization model that produced the
-# result (no JuMP, no solver data):
+# Checks. They are independent of the JuMP model that produced the result, and use
+# no solver data, but not of the helpers that read the case, which the extension
+# shares (`_neutral_pos`, `_phase_positions`, `_pattern_keys_to_matrix`,
+# `_xfmr_neutral_grounding`): an error there is in the model and in its check.
 #
 #   nodal balance       Kirchhoff's current law at every reported bus terminal.
 #                       The passive network (lines, shunts, capacitors,
@@ -41,8 +43,9 @@
 #                       the losses, capacitor reactive powers and DC port powers
 #                       the result supplies against their recomputed values.
 #
-# Tolerances. A device power or voltage row compares its residual with
-# `abs + rtol · scale`. A current row has two limits (`_current_limits`):
+# Tolerances. A voltage row compares its residual with `abs + rtol · scale`. The
+# power of a device coil has that limit and a smaller absolute part to pass
+# (`_power_limits`). A current row has two limits (`_current_limits`):
 #
 #   limit     = abs + rtol · scale
 #   tolerance = abs + min(rtol · scale, max(current_resolution_rtol · current, current_resolution_A))
@@ -243,6 +246,16 @@ function _current_limits(tol, name, current, scale)
     return _resid_tolerance(abs_, 1.0, min(rtol * scale, resolved), cap), _resid_tolerance(abs_, rtol, scale, cap)
 end
 
+# The `(tolerance, limit)` of the power of a device coil, in both of its checks: against
+# the setpoint and against V · conj(I). Between them the row is not assessed. The
+# limit's 1 W is far more than a solver leaves, and most of the power of a small load.
+# The relative part of the tolerance is that of the setpoint in both checks, so that
+# V · conj(I) is judged more strictly than its limit only for a small coil.
+function _power_limits(tol, rtol, scale)
+    limit = tol["load_residual_abs"] + rtol * scale
+    return min(limit, tol["power_resolution_W"] + max(rtol, tol["load_residual_rtol"]) * scale), limit
+end
+
 # Add to `current[of_node[k]]` the magnitude of each line current at node `k`, from the
 # node voltages `v`. The lines are those that `_stamp_lines!` stamps.
 function _add_line_currents!(current, t::NetworkTables, blocks, cutoffs, of_node, v)
@@ -298,7 +311,8 @@ _row_unresolved(r::_ResidRow) = r.tolerance < r.residual <= r.limit
 
 function _row_record(r::_ResidRow, unit)
     location, ids = r.describe()
-    isnan(r.current) || (ids["current"] = r.current; ids["failure_limit"] = r.limit)
+    isnan(r.current) || (ids["current"] = r.current)
+    isnan(r.current) && r.limit == r.tolerance || (ids["failure_limit"] = r.limit)
     return merge!(Dict{String,Any}("location" => location, "residual" => r.residual, "unit" => unit,
         "scale" => r.scale, "tolerance" => r.tolerance, "tolerance_ratio" => _tolerance_ratio(r),
         "failed" => _row_failed(r)), ids)
@@ -312,10 +326,11 @@ function _worst_rows(rows, unit)
     return Dict{String,Any}[_row_record(rows[i], unit) for i in worst]
 end
 
-function _residual_summary(rows, n_total, unassessed, unit, rtol, atol, definition; cap=0.0)
+function _residual_summary(rows, n_total, unassessed, unit, rtol, atol, definition; cap=0.0,
+                           unresolved_reason="voltages_do_not_resolve_current")
     unresolved = filter(_row_unresolved, rows)
     if !isempty(unresolved)
-        foreach(r -> _skip!(unassessed, "voltages_do_not_resolve_current", r.describe()[1]), unresolved)
+        foreach(r -> _skip!(unassessed, unresolved_reason, r.describe()[1]), unresolved)
         rows = filter(!_row_unresolved, rows)
     end
     worst = _worst_rows(rows, unit)
@@ -958,9 +973,10 @@ function _device_power_residuals(net, result, findings, tol, xfmr_units; derived
                     _skip!(unassessed, "missing_device_current_or_power", where()); continue
                 end
                 scale = abs(dv) * abs(current)
+                tolerance, limit = _power_limits(tol, rtol, scale)
                 push!(rows, _ResidRow(
                     () -> (where(), Dict{String,Any}("component" => key, "id" => string(id), "terminal" => coil_key)),
-                    abs(reported - dv * conj(current)), scale, atol + rtol * scale))
+                    abs(reported - dv * conj(current)), scale, tolerance, NaN, limit))
             end
         end
     end
@@ -975,10 +991,11 @@ function _device_power_residuals(net, result, findings, tol, xfmr_units; derived
     end
     n_total += _add_derived_rows!(rows, unassessed, derived.powers)
     summary = _residual_summary(rows, n_total, unassessed, "VA", rtol, atol,
-        "tolerance = abs + rtol * scale, with scale = |V| |I| of the coil, or the " *
+        "a row fails beyond abs + rtol * scale, and a device coil passes only within " *
+        "power_resolution_W + load_residual_rtol * scale if that is less; scale = |V| |I| of the coil, or the " *
         "rating of the case for a reported transformer power cap; for the loss or throughput of an " *
         "element and a capacitor's reactive power, abs is $(_DERIVED_POWER_ABS_VA) VA and scale bounds " *
-        "the effect of relative voltage errors")
+        "the effect of relative voltage errors"; unresolved_reason="power_not_resolved")
     _residual_finding!(findings, "E.SOL.DEVICE_POWER_RESIDUAL", summary, "reported powers",
         "the reported power differs from V·conj(I) of the reported voltage and current, or a " *
         "reported transformer power cap differs from the rating of the case.")

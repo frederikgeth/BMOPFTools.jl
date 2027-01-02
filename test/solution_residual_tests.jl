@@ -425,7 +425,7 @@ sr_residuals(report, key) = report.results[:solution]["equation_residuals"][key]
         # lower: a circuit solution that does not meet the setpoint. The
         # setpoint residual is an ERROR and fails the verdict.
         lower = sr_net()
-        lower["load"]["ld"]["p_nom"] = [SR_P - 10 * tol["load_residual_abs"]]
+        lower["load"]["ld"]["p_nom"] = [SR_P - 10 * (tol["load_residual_abs"] + tol["load_residual_rtol"] * SR_P)]
         report = profile_solution(lower, sr_result(lower))
         @test [f.code for f in errors(report)] == ["E.SOL.LOAD_RESIDUAL"]
         @test report.results[:verdict]["status"] == "failed"
