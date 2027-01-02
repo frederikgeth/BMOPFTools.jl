@@ -525,7 +525,10 @@ the table).
 
 ### Reference transformer units
 
-Raised only when `provenance.transformer_reference.region` names a region.
+Raised only when a region is set, with `analyze(net; region = "AU-QLD")`, the
+configuration key `provenance.region`, or the check's own
+`provenance.transformer_reference.region`. `"AU"` stands for both Australian
+regions.
 Each `single_phase`, `center_tap`, `wye_delta` and `delta_wye` transformer is
 compared with the [reference units](@ref transformer-unit-reference) of that
 region that have its type, frequency and rated voltages: those at its rating,
@@ -549,7 +552,9 @@ shows the check after a snap. The impedance is graded in three zones:
 
 ### [Standard conductors](@id findings-standard-conductors)
 
-Raised only when `provenance.conductor_reference.region` names a region.
+Raised only when a region is set, with `analyze(net; region = "GB")`, the
+configuration key `provenance.region`, or the check's own
+`provenance.conductor_reference.region`.
 Each linecode and `wire_data` entry whose id or `name` carries the code of a
 [standard conductor](@ref conductor-type-reference) of that region is compared
 with the conductor's resistance band ([`match_conductor_type`](@ref)): from
@@ -593,7 +598,7 @@ networks. No placement was checked in the field.
 
 | Code | Sev | Trigger & rationale |
 |---|---|---|
-| `I.PROV.LOAD_PLACEMENT` | I | More low-voltage load buses hold several customers and can each be paired with an empty service end of their own nearby than the limit allows: 6 % of the load buses, or 9 % when loads on mains buses count too, each at the 1 % level of a binomial test, with at least five paired buses. The pattern is consistent with loads assigned to the wrong connection points, which would shift voltage drop and loading between services. Two customers at a service end count only when an empty end leaves the same point; otherwise they are taken as a looped service. Correct placements show the pattern too: flats, vacant connections, six or more services at one junction, a looped service beside a vacant one, and customers with several load records (a controlled load, a duplicate, or production that is not a negative load on the same terminals) all add to the count. Check the assignment when loads were placed by address or position. `detail["tests"]` gives each count with its limit and p-value, and `detail["areas"]` lists the areas with most pairs (at most 20, with at most ten buses each, the free end of each and the distance). With `provenance.load_placement.region` empty, the general limits apply and the message says so; `detail["general_limits_assumed"]` is then true. `GB` and `UK` count only buses with more than two customers, against 5 %, because looped services are common there; that misses most smaller errors. |
+| `I.PROV.LOAD_PLACEMENT` | I | More low-voltage load buses hold several customers and can each be paired with an empty service end of their own nearby than the limit allows: 6 % of the load buses, or 9 % when loads on mains buses count too, each at the 1 % level of a binomial test, with at least five paired buses. The pattern is consistent with loads assigned to the wrong connection points, which would shift voltage drop and loading between services. Two customers at a service end count only when an empty end leaves the same point; otherwise they are taken as a looped service. Correct placements show the pattern too: flats, vacant connections, six or more services at one junction, a looped service beside a vacant one, and customers with several load records (a controlled load, a duplicate, or production that is not a negative load on the same terminals) all add to the count. Check the assignment when loads were placed by address or position. `detail["tests"]` gives each count with its limit and p-value, and `detail["areas"]` lists the areas with most pairs (at most 20, with at most ten buses each, the free end of each and the distance). With no region set (`provenance.region` or `provenance.load_placement.region`), the general limits apply and the message says so; `detail["general_limits_assumed"]` is then true. `GB` and `UK` count only buses with more than two customers, against 5 %, because looped services are common there; that misses most smaller errors. |
 | `I.PROV.LOAD_SHARED_BUSES` | I | At least 25 % of the low-voltage load buses hold more customers than one connection normally serves, and some of them have no free service end of their own nearby (`detail["n_shared_buses_without_free_end"]`). The service lines of these customers are missing from the model, or the customers share a connection. The voltage drop on missing service lines is not in the results. Expected where half of the services or more are looped. |
 | `I.PROV.LOAD_RESOLUTION_MIXED` | I | At least five low-voltage areas, with at least 10 % of all service ends, have one or a few loads for the whole area, while other areas have loads at individual connections. Voltage drop and service loading are not comparable between the two groups. |
 | `W.PROV.LOAD_PLACEMENT_UNASSESSED` | W | The network is large enough for the check, but the case does not state enough to decide. `detail["reason"]` is `implausible_line_lengths` when the lines are shorter than 0.5 m per load point, as with lengths in kilometers or in a compact installation such as a meter board, `loads_left_out` when more than 10 % of the loads, or so many that fewer than 100 load buses remain, are in areas with a line without a valid length or without a single nominal voltage, `undetermined_shunts` when the answer depends on line ends with a shunt whose terminal may be a neutral or a phase, and `search_limit_reached` when more than 500 points lie within the search radius of a bus and the pairs beyond them could change the answer. Give the lines a length in meters, connect the areas to a source, or declare `terminal_conventions`. |

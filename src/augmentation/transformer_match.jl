@@ -166,9 +166,13 @@ end
 function _unit_pool(; region, series=nothing, mounting=nothing, units=nothing)
     pool = units === nothing ? collect(values(_transformer_type_table())) : collect(units)
     region = units === nothing ? _check_unit_region(region) : String(region)
+    _unit_pool_of(filter(u -> u.region == region, pool), region; series, mounting)
+end
+
+# The same for a selection of units that is called `region` in messages.
+function _unit_pool_of(pool, region; series=nothing, mounting=nothing)
     order = series === nothing ? String[] :
             series isa AbstractString ? [String(series)] : String.(collect(series))
-    pool = filter(u -> u.region == region, pool)
     # A series or mounting that no unit of the region has is a typo, not a
     # filter that should silently leave nothing to match.
     for s in order
@@ -183,10 +187,10 @@ function _unit_pool(; region, series=nothing, mounting=nothing, units=nothing)
             "no unit in region $region has a mounting matching '$mounting'; " *
             "mountings: $(join(known, ", "))"))
     end
-    isempty(order) || filter!(u -> u.series in order, pool)
-    mounting === nothing || filter!(u -> u.mounting !== nothing &&
-                                         occursin(lowercase(String(mounting)), lowercase(u.mounting)), pool)
-    sort!(pool; by = u -> u.id)
+    isempty(order) || (pool = filter(u -> u.series in order, pool))
+    mounting === nothing || (pool = filter(u -> u.mounting !== nothing &&
+                                           occursin(lowercase(String(mounting)), lowercase(u.mounting)), pool))
+    pool = sort(pool; by = u -> u.id)
     (region = region, order = order, units = pool, memo = Dict{Any,Any}())
 end
 
