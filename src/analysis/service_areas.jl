@@ -492,6 +492,10 @@ nearby have none. Its limits come from `config["provenance"]["load_placement"]`
 without `voltage_levels`. It can raise `I.PROV.LOAD_PLACEMENT`,
 `I.PROV.LOAD_SHARED_BUSES`, `I.PROV.LOAD_RESOLUTION_MIXED` and
 `W.PROV.LOAD_PLACEMENT_UNASSESSED`.
+
+The block `"service_lines"` lists the lines that look like services and compares
+their phase conductors with the phases of the equipment behind them. It is also
+`"skipped"` without `voltage_levels`, and can raise `I.PROV.SERVICE_PHASE_MISMATCH`.
 """
 function service_area_analysis(net::Dict{String,Any}, findings::Vector{Finding};
                                voltage_levels=nothing,
@@ -510,6 +514,7 @@ function service_area_analysis(net::Dict{String,Any}, findings::Vector{Finding};
     dead = _dead_end_branches(ix, level_of)
     dead_length = sum(b["line_length_m"] for b in dead; init=0.0)
     ids(r) = ix.buses[ix.role .== r]
+    area_nodes = [_service_area_nodes(ix, a) for a in eachindex(ix.area_nodes)]
     _report_dead_end_branches!(findings, dead, n, share(dead_length, total_length),
         count(br -> isnan(br.length), lines))
     Dict{String,Any}(
@@ -529,11 +534,14 @@ function service_area_analysis(net::Dict{String,Any}, findings::Vector{Finding};
         "undetermined_shunt_buses" => ix.buses[ix.undetermined_shunts .> 0],
         "line_length_m" => total_length,
         "n_lines_without_length" => count(br -> isnan(br.length), lines),
-        "areas" => _area_records(ix),
+        "areas" => _area_records(ix, area_nodes),
         "transformers" => _transformer_service(net, ix),
         "load_placement" => voltage_levels === nothing ?
             Dict{String,Any}("status" => "skipped", "reason" => "voltage_levels_not_supplied") :
-            _load_placement(net, ix, findings; config))
+            _load_placement(net, ix, findings; config),
+        "service_lines" => voltage_levels === nothing ?
+            Dict{String,Any}("status" => "skipped", "reason" => "voltage_levels_not_supplied") :
+            _service_line_summary(net, ix, area_nodes, findings))
 end
 
 const _DEAD_END_WITNESSES = 10
@@ -608,7 +616,7 @@ end
 _equipment_dict(ix, members) = Dict{String,Any}(
     kind => sum(ix.equipment[k, i] for i in members; init=0) for (k, kind) in enumerate(_SERVICE_EQUIPMENT))
 
-function _area_records(ix)
+function _area_records(ix, area_nodes)
     sides = [Dict{String,Any}[] for _ in ix.area_nodes]
     for u in ix.units, (side, i) in u.sides
         i == 0 && continue
@@ -616,7 +624,7 @@ function _area_records(ix)
     end
     map(eachindex(ix.area_nodes)) do a
         members = [i for k in ix.area_nodes[a] for i in ix.node_buses[k]]
-        nodes = _service_area_nodes(ix, a)
+        nodes = area_nodes[a]
         ends = [m for m in nodes if m.service_end]
         volts, reason = ix.area_voltage[a]
         Dict{String,Any}(
