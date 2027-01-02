@@ -167,7 +167,7 @@ More on these fields:
 |---|---|---|
 | `is_power_flow` | [`solve_pf`](@ref) | `true`; marks the result of a power flow, where `objective` has no cost meaning |
 | `slack_injections` | [`solve_feasibility_opf`](@ref) | `bus => terminal => {cs_r, cs_i, cs_mag}` [A]: the elastic slack current injected into KCL at each terminal that is not perfectly grounded |
-| `total_slack_magnitude_A` | [`solve_feasibility_opf`](@ref) | Euclidean norm of all slack currents [A], ``\sqrt{\sum_k |c^s_k|^2}``; read this rather than `objective`, which adds a transformer tie-break |
+| `total_slack_magnitude_A` | [`solve_feasibility_opf`](@ref) | Euclidean norm of all slack currents [A], ``\sqrt{\sum_k \lvert c^s_k \rvert^2}``; read this rather than `objective`, which adds a transformer tie-break |
 | `is_feasibility_opf` | [`solve_feasibility_opf`](@ref) | `true` |
 | `voltage_floor` | `solve_pf` or `solve_feasibility_opf` with `v_floor_pu` | The optional study floor: its value, definition, the floored magnitudes and those at the floor (see [Trusting the solver](bounds/solver_trust.md)) |
 | `custom_injection` | a `solution_hook!` that records it | Net terminal power `p`, `q` [W, var] of devices a custom formulation added, positive into the network, so that the power-balance check in `profile_solution` can account for them |
@@ -450,7 +450,7 @@ result["transformer"][xfmr_id]["loss"]  => Dict
 |---|---|---|
 | `p_loss` | W | Active power dissipated by this element (≥ 0 for a passive element; a negative value is flagged by `E.SOL.NEG_LOSS`, except on a line whose own resistance or shunt conductance matrix is non-passive) |
 | `q_loss` | var | Net reactive absorption (negative = element is net-capacitive, e.g. line charging or transformer magnetizing) |
-| `s_through` | VA | Throughput scale `Σ|V_t||I_t|` over the element's terminals, used to size numerical tolerances (`p_loss` is a difference of large near-equal terminal powers, so its cancellation noise scales with this) |
+| `s_through` | VA | Throughput scale `Σ\|V_t\|\|I_t\|` over the element's terminals, used to size numerical tolerances (`p_loss` is a difference of large near-equal terminal powers, so its cancellation noise scales with this) |
 
 A DC branch dissipates real power in its pole and return conductors. Its loss
 is the ohmic sum over its conductors, `Σₖ (v_from,k − v_to,k)·i_k`, reported as

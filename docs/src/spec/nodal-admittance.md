@@ -260,7 +260,7 @@ P(|\Delta v|) = p_{\text{nom}}\!\left(\alpha_Z \tfrac{|\Delta v|^2}{V_{\text{nom
 
 | Part | Voltage dependence | Where it goes |
 |------|--------------------|---------------|
-| constant-Z (``\alpha_Z, \beta_Z``, ``\gamma = 2``) | ``\propto |\Delta v|^2`` — exact admittance | folded into ``\mathbf{Y}`` |
+| constant-Z (``\alpha_Z, \beta_Z``, ``\gamma = 2``) | ``\propto \lvert \Delta v \rvert^2`` — exact admittance | folded into ``\mathbf{Y}`` |
 | constant-I (``\alpha_I, \beta_I``, ``\gamma = 1``) | magnitude fixed, angle tracks ``V`` | compensation current |
 | constant-P (``\alpha_P, \beta_P``, ``\gamma = 0``) | ``\overline{S}/\overline{V}`` | compensation current |
 | non-integer exponential | power law | compensation current |
