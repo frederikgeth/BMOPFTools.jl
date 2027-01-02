@@ -72,6 +72,17 @@ catch err
 end
 ```
 
+A dictionary built in code may also hold only the keys you change; every other
+key keeps its packaged default:
+
+```@example thresholds
+cfg = Dict("domain_rules" => Dict("pf_min" => 0.85))
+partial = analyze(net; config = cfg)
+println(partial.results[:config]["overrides"])
+@assert [f.code for f in warnings(partial)] == stricter_codes # hide
+nothing # hide
+```
+
 An integer is accepted where the default is a float, so `reach_long_m = 600`
 is fine, and `rollup_threshold = 25.0` is read as the integer 25.
 

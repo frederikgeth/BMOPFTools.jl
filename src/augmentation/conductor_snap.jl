@@ -17,8 +17,7 @@ const _CONDUCTOR_SNAP_FIELDS = ("rating", "impedance")
 const _CONDUCTOR_WIRE_R_FIELDS = ("r_dc", "alpha_20", "r_ac", "temperature_ref")
 const _CONDUCTOR_WIRE_GEOMETRY_FIELDS = ("gmr", "radius")
 
-_conductor_snap_cfg(cfg=_DEFAULT_CONFIG) =
-    get(get(cfg, "augment", Dict{String,Any}()), "conductor_snap", Dict{String,Any}())
+_conductor_snap_cfg(cfg=_DEFAULT_CONFIG) = _config_section(cfg, "augment", "conductor_snap")
 
 # A rating table and column of the catalog, checked.
 function _check_conductor_rating_column(table, column; region = nothing, library = nothing)

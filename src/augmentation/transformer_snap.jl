@@ -151,8 +151,7 @@ end
 
 # ── augment_case pass 7 ──────────────────────────────────────────────────────
 
-_transformer_snap_cfg(cfg=_DEFAULT_CONFIG) =
-    get(get(cfg, "augment", Dict{String,Any}()), "transformer_snap", Dict{String,Any}())
+_transformer_snap_cfg(cfg=_DEFAULT_CONFIG) = _config_section(cfg, "augment", "transformer_snap")
 
 function _snap_options(cfg)
     o = (enabled = get(cfg, "enabled", false) === true,

@@ -565,12 +565,15 @@ function _spatial_analysis(net::Dict{String,Any}, voltage_levels::Dict{String,An
             "caution" => "Spatial thresholds must be finite non-negative numbers (counts: integers of at least 1); " *
                 "invalid: $(join(invalid_thresholds, ", ")). No geographic checks were run.")
     end
+    # The checks below read `spatial` directly, and the review records it with its hash, so
+    # they get the whole section also when the caller names only some of its keys.
+    options = _config_section(config, "spatial")
+    config = Dict{String,Any}("spatial" => options)
     # `n_endpoint_gaps_over_5m` keeps its fixed 5 m meaning;
     # `n_endpoint_gaps_over_tolerance` counts gaps beyond the configured
     # route-endpoint tolerance, and an invalid tolerance leaves it unassessed
     # (the discrepancy checks report it as invalid_configuration).
-    gap_tolerance = _spatial_length(get(options, "route_endpoint_tolerance_m",
-        _PACKAGED_DEFAULTS["spatial"]["route_endpoint_tolerance_m"]))
+    gap_tolerance = _spatial_length(options["route_endpoint_tolerance_m"])
     gap_tolerance = gap_tolerance !== nothing && gap_tolerance > 0 ? gap_tolerance : nothing
     buses = get(net, "bus", Dict())
     any(bus -> bus isa AbstractDict && any(k -> haskey(bus, k),

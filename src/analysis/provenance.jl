@@ -47,11 +47,6 @@ function provenance_analysis(net::Dict{String,Any},
     # A direct call builds whole-network indices once, as inside `analyze`.
     _analysis_memo_active() || return _with_analysis_memo(() -> provenance_analysis(net, findings; config=config))
     net = _null_to_no_limit(_with_readable_numbers(net))
-    prov_cfg = get(config, "provenance", Dict{String,Any}())
-    prov_cfg isa AbstractDict || (prov_cfg = Dict{String,Any}())
-    _section(key, fallback) = let v = get(prov_cfg, key, nothing)
-        v isa AbstractDict ? v : fallback
-    end
     result = Dict{String,Any}()
     vl = _voltage_levels(net)
     result["linecodes"]           = _classify_linecodes(net, findings)
@@ -60,14 +55,13 @@ function provenance_analysis(net::Dict{String,Any},
     result["geometry_crosscheck"] = _crosscheck_geometry_linecodes(net, findings)
     result["wires_by_level"]      = _wires_by_level(net, findings, vl)
     earthing = _earthing(net)
-    earthing_cfg = _section("earthing", _earthing_cfg())
+    earthing_cfg = _earthing_cfg(config)
     result["grounding"]           = _grounding_analysis(earthing, findings;
-        near_solid_ratio=Float64(get(earthing_cfg, "near_solid_conductor_ratio",
-                                     _earthing_cfg()["near_solid_conductor_ratio"])))
+        near_solid_ratio=Float64(earthing_cfg["near_solid_conductor_ratio"]))
     _check_ungrounded_wye_neutrals(earthing, findings)
     result["opendss_defaults"]    = _check_opendss_defaults(net, findings,
                                         result["linecodes"];
-                                        cfg=_section("dss_defaults", _dss_defaults_cfg()))
+                                        cfg=_dss_defaults_cfg(config))
     result["impedance_transform"] = _classify_impedance_transformation(
                                         net, findings, result["linecodes"]; voltage_levels=vl)
     neutral_systems = Dict{String,Any}[]
@@ -92,16 +86,14 @@ function provenance_analysis(net::Dict{String,Any},
     result["i_max_incomplete"]            = _check_i_max_completeness(net, findings)
     result["zone_current_bases"]          = _check_zone_current_bases(net, findings)
     result["switch_like_lines"]           = _check_switch_like_lines(net, findings;
-                                                cfg=_section("switch_like", _switch_like_cfg()))
+                                                cfg=_switch_like_cfg(config))
     result["powerio_conversion"]          = _report_powerio_conversion(net, findings)
     result["transformer_reference"]       = _check_transformer_reference(net, findings;
                                                 region=_effective_region(config, "transformer_reference"),
-                                                cfg=_section("transformer_reference",
-                                                             _transformer_reference_cfg()))
+                                                cfg=_transformer_reference_cfg(config))
     result["conductor_reference"]         = _check_conductor_reference(net, findings;
                                                 region=_effective_region(config, "conductor_reference"),
-                                                cfg=_section("conductor_reference",
-                                                             _conductor_reference_cfg()))
+                                                cfg=_conductor_reference_cfg(config))
     result["convention"]          = _convention_statement(result)
     result
 end
