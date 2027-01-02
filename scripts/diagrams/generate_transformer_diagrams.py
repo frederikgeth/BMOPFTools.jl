@@ -394,6 +394,33 @@ def fig_yd_leg() -> Svg:
     return g
 
 
+def fig_nwinding_core() -> Svg:
+    g = Svg(700, 340, "Three windings on one core",
+            "Winding 1, on bus i, is drawn left of a shared magnetic core; windings 2 "
+            "and 3, on buses j and k, are drawn right of it. Winding k has N_k turns, "
+            "voltage V_k across its terminals and current I_k into it at the dotted "
+            "end. The common flux in the core couples all three.")
+    xc = 350
+    g.core(xc, 46, 300, gap=14)
+    g.text(xc, 322, "shared core, flux $\\Phi$", size=12, anchor="middle")
+    for k, x0, face, y1, y2, name in ((1, 90, +1, 90, 250, "i"), (2, 610, -1, 62, 152, "j"),
+                                      (3, 610, -1, 194, 284, "k")):
+        xw = xc - face * 30
+        g.coil_v(xw, y1, y2, face=face, bumps=4 if k == 1 else 3, dot="top")
+        for y in (y1, y2):
+            g.line(x0, y, xw, y)
+            g.circle(x0, y, 4.2, fill=PANEL, stroke=INK, width=1.6)
+        xa = x0 + face * 140
+        g.arrow(xa, y1, 0 if face > 0 else 180, f"I_{{{k}}}")
+        g.polarity(x0 - face * 4, y1 + 20, y2 - 20, f"V_{{{k}}}",
+                   side="left" if face > 0 else "right")
+        g.math(xw - face * 24, (y1 + y2) / 2 + 5, f"N_{{{k}}}", color=PAR,
+               anchor="end" if face > 0 else "start")
+        g.text(x0 + face * 40, y1 - 22, f"winding {k}, bus ${name}$", size=12, color=INK,
+               anchor="middle")
+    return g
+
+
 def fig_nwinding_star() -> Svg:
     g = Svg(700, 420, "n-winding leakage star referred to winding 1",
             "Each winding k contributes a leakage arm Z_k between its referred "
@@ -536,6 +563,7 @@ FIGURES = {
     "wye_delta.svg": fig_wye_delta,
     "delta_wye.svg": fig_delta_wye,
     "yd_leg.svg": fig_yd_leg,
+    "nwinding_core.svg": fig_nwinding_core,
     "nwinding_star.svg": fig_nwinding_star,
     "regulator.svg": fig_regulator,
     "open_delta.svg": fig_open_delta,

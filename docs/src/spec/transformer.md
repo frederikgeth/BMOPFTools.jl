@@ -86,7 +86,7 @@ re-arrange the same three elements:
 - `n_winding` places $n$ windings on one core
   ([n-winding](transformers/n_winding.md)):
 
-  ![Multi-winding transformer: several windings on one shared magnetic core, each on its own bus, coupled by the common flux Φ; winding k carries current I_k at turns ratio N_k.](assets/nwinding.svg)
+  ![Three-winding transformer: three windings on one shared magnetic core, each on its own bus, coupled by the common flux Φ; winding k has N_k turns, voltage V_k and current I_k into the winding.](transformers/assets/nwinding_core.svg)
 
   Its leakage is the short-circuit matrix
   $\textcolor{brown}{\mathbf{Z}_B}$ referred to winding 1, built from the

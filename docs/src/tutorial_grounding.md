@@ -27,19 +27,20 @@ when the documentation is built.
 
 ## 1. Three things called "ground"
 
-![A phase conductor and a neutral conductor run above a hatched earth line. The neutral is tied to earth by a direct link at the source and through an electrode at the load; a dashed arrow marks the neutral-to-earth voltage.](assets/three-grounds.svg)
+The figure numbers the three on a feeder with one earthed neutral:
 
+![A phase conductor and a neutral conductor run above a hatched earth line. The neutral is tied to earth by a direct link at the source and through an electrode at the load; a dashed arrow marks the neutral-to-earth voltage.](assets/feeders/three_grounds.svg)
 
-- **The ground reference** is a modeling convention: the single 0 V "copper
-  plate" all node voltages are measured against. It is not a matrix row, not
-  a conductor, and nothing flows "through" it
-  ([grounding spec](spec/grounding.md)).
-- **The neutral conductor** is a physical wire with resistance, reactance,
-  and mutual coupling to the phases. It has its own voltage variable at every
-  bus, and that voltage is generally not zero.
-- **The grounding electrode** (rod, mat, counterpoise) is the tie between the
-  two: a physical, imperfect connection from a conductor, usually the
-  neutral, to the local earth.
+1. **The ground reference** is a modeling convention: the single 0 V "copper
+   plate" all node voltages are measured against. It is not a matrix row, not
+   a conductor, and nothing flows "through" it
+   ([grounding spec](spec/grounding.md)).
+2. **The neutral conductor** is a physical wire with resistance, reactance,
+   and mutual coupling to the phases. It has its own voltage variable at every
+   bus, and that voltage is generally not zero.
+3. **The grounding electrode** (rod, mat, counterpoise) is the tie between the
+   two: a physical, imperfect connection from a conductor, usually the
+   neutral, to the local earth.
 
 The classic conflation is assuming the neutral is the reference: that its
 voltage is zero everywhere because it is "grounded". Whether that holds is a

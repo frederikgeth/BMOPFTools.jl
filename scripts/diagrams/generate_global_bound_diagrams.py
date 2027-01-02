@@ -21,8 +21,6 @@ Writes ``docs/src/assets/global_bounds/*.svg``:
 * ``flow_logic.svg``: the decision logic: the curvature test passes (the
   bound meets the objective) or fails (the Lagrangian is bounded over a box,
   leaving a gap), and either way the result is a lower bound only;
-* ``flow_contributions.svg``: which ingredients are inherited, and from whom,
-  and what this note adds to each;
 * ``penalty_curvature.svg``: the worked example without a basis: the
   curvature left on the current after the voltage is factored out of the
   penalized Hessian, 2yr − y²/σ, against the penalty weight σ, for both
@@ -391,53 +389,6 @@ def flow_logic() -> Svg:
     return s
 
 
-def flow_contributions() -> Svg:
-    rows = [
-        ("Lagrangian bound at a local", "solver's multipliers in OPF", "Phan (2012)",
-         "applied to the explicit-neutral", "current-voltage OPF, unbalanced"),
-        ("KKT + PSD Lagrangian Hessian", "⇒ global; as an OPF test",
-         "Molzahn, Lesieutre, DeMarco (2014)",
-         "curvature tested along the circuit", "laws, after exact elimination"),
-        ("rigorous bounds: pay for dual", "residuals with primal bounds",
-         "Neumaier–Shcherbina (2004), Jansson et al. (2008)",
-         "applied to the reduced Lagrangian of a",
-         "local OPF solve, whether the test passes or not"),
-        ("convexify with a diagonal", "shift on a box (αBB)", "Adjiman et al. (1998)",
-         "shift proved in exact rationals", "on the stored coefficients"),
-        ("feasibility-based bounds", "tightening (FBBT)", "Belotti et al. (2010)",
-         "box derived from the solver", "model's own rows (caps, power rows)"),
-    ]
-    rh, pitch, top = 62, 72, 58
-    h = top + len(rows) * pitch + 4
-    s = Svg(780, h, "Inherited ingredients and what this note adds",
-            "Two columns joined by arrows. Left, the inherited ingredients with "
-            "their sources: the Lagrangian bound at a local solver's multipliers "
-            "in OPF (Phan 2012); the KKT plus positive semidefinite Hessian test "
-            "(Molzahn, Lesieutre and DeMarco 2014, testGlobalOpt); rigorous "
-            "bounding from approximate duals (Neumaier and Shcherbina 2004, "
-            "Jansson et al. 2008); the alpha-BB diagonal shift (Adjiman et al. "
-            "1998); feasibility-based bounds tightening (Belotti et al. 2010). "
-            "Right, what this note adds to each: application to the "
-            "current-voltage OPF on unbalanced feeders; the curvature test along "
-            "the circuit laws after exact elimination; the same bounding applied "
-            "to the reduced Lagrangian of a local OPF solve, whether the test "
-            "passes or not; a shift proved in exact "
-            "rational arithmetic; and a box derived from the solver model's own "
-            "rows.")
-    lx, lw, rx, rw = 14, 330, 436, 330
-    s.text(lx + lw / 2, 36, "Inherited", size=14, color=INK, anchor="middle", weight="bold")
-    s.text(rx + rw / 2, 36, "Added in this note", size=14, color=VAR, anchor="middle",
-           weight="bold")
-    for k, (a1, a2, src, b1, b2) in enumerate(rows):
-        y = top + k * pitch
-        s.rect(lx, y, lw, rh, fill=SOFT, stroke=INK, width=1.2, rx=6)
-        s.text(lx + lw / 2, y + 19, a1, size=12, color=INK, anchor="middle")
-        s.text(lx + lw / 2, y + 35, a2, size=12, color=INK, anchor="middle")
-        s.text(lx + lw / 2, y + 52, src, size=11, color=MUTE, anchor="middle", italic=True)
-        flow_box(s, rx, y, rw, rh, [b1, b2], fill=BLUE_FILL, stroke=VAR, color=INK)
-        flow_arrow(s, (lx + lw + 4, y + rh / 2), (rx - 4, y + rh / 2), color=VAR)
-    return s
-
 # The worked example without a basis. With the penalty (sigma / 2)(V + rI - 1)^2
 # the Hessian in (V, I) is [[sigma, sigma r - y], [sigma r - y, sigma r^2]];
 # factoring V out leaves 2 y r - y^2 / sigma on I.
@@ -598,7 +549,6 @@ FIGURES = {
     "curvature_payment.svg": curvature_payment,
     "flow_inputs.svg": flow_inputs,
     "flow_logic.svg": flow_logic,
-    "flow_contributions.svg": flow_contributions,
     "penalty_curvature.svg": penalty_curvature,
     "flow_two_routes.svg": flow_two_routes,
     "flow_outcomes.svg": flow_outcomes,

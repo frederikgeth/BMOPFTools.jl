@@ -9,9 +9,11 @@ runs when the documentation is built.
 
 The case is a synthetic European low-voltage feeder: a 10 kV source, a
 400 kVA delta-wye transformer, two four-wire cable sections, three
-single-phase houses and one three-phase shop.
+single-phase houses and one three-phase shop. In the figure, each outline is a
+bus and each circle one of its terminals. Two of the houses are drawn, to show
+how a single-phase load connects.
 
-![A 10 kV source feeds bus mv; a delta-wye transformer connects to bus lv0, whose neutral is grounded; cable f1 leads to bus lv1 and cable f2 to bus lv2; each house connects between one phase and the neutral.](assets/case-anatomy-feeder.svg)
+![A 10 kV source feeds bus mv; a delta-wye transformer connects to bus lv0, whose neutral is grounded; cable f1 leads to bus lv1 and cable f2 to bus lv2; each house connects between one phase and the neutral.](assets/feeders/case_anatomy.svg)
 
 ```@example anatomy
 using BMOPFTools, JSON3

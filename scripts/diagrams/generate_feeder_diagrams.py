@@ -6,6 +6,10 @@ Writes ``docs/src/assets/feeders/*.svg``:
 * ``verification_g1.svg``: fixture G1 of the page "Validation": a four-wire
   feeder earthed only at the source, with a generator between phase a and the
   neutral at its end, and the two voltages that a limit there could bound.
+* ``case_anatomy.svg``: the bundled four-wire feeder of the page "Anatomy of a
+  case", with each bus drawn as its terminals.
+* ``three_grounds.svg``: the ground reference, the neutral conductor and the
+  grounding electrode, on one feeder, for the grounding tutorial.
 
     python3 scripts/diagrams/generate_feeder_diagrams.py          # write
     python3 scripts/diagrams/generate_feeder_diagrams.py --check  # verify
@@ -26,10 +30,11 @@ OUT = REPO / "docs" / "src" / "assets" / "feeders"
 OUTLINE = "#c4ccd4"
 
 
-def bus(g: Svg, x: float, name: str, ys: dict) -> None:
-    """A bus: a light outline around its terminals, which are not connected."""
+def bus(g: Svg, x: float, name: str, ys: dict, left: float = 16) -> None:
+    """A bus: a light outline around its terminals, which are not connected.
+    ``left`` widens the outline, to take in the taps of the devices there."""
     top, bottom = min(ys.values()), max(ys.values())
-    g.rect(x - 16, top - 20, 32, bottom - top + 40, stroke=OUTLINE, rx=10)
+    g.rect(x - left, top - 20, left + 16, bottom - top + 40, stroke=OUTLINE, rx=10)
     g.text(x, top - 30, name, size=13, color=INK, anchor="middle")
     for y in ys.values():
         g.circle(x, y, 4.2, fill=PANEL, stroke=INK, width=1.6)
@@ -111,7 +116,91 @@ def fig_verification_g1() -> Svg:
     return g
 
 
+def fig_case_anatomy() -> Svg:
+    g = Svg(800, 300, "The case read on this page",
+            "A 10 kV grid source feeds bus mv with terminals a, b and c. A delta-wye "
+            "transformer sub connects mv to bus lv0, which has terminals a, b, c and n; "
+            "its neutral is grounded there only. Four-wire cable f1, 120 m, runs to bus "
+            "lv1 and cable f2, 150 m, to bus lv2. A house connects between phase a and "
+            "the neutral at lv1, and another between phase c and the neutral at lv2. "
+            "The third house and the shop are not drawn.")
+    ys = {"a": 70, "b": 100, "c": 130, "n": 170}
+    mv = {k: ys[k] for k in "abc"}
+    x0, xt1, xt2, x1, x2, x3 = 120, 175, 265, 320, 500, 690
+    for name, y in mv.items():
+        g.line(65, y, xt1, y)
+        g.text(85, y - 5, name, size=12)
+    g.line(65, ys["a"], 65, ys["c"])
+    source(g, 50, 100)
+    g.text(50, 145, "grid", size=12, color=INK, anchor="middle")
+    for name, y in ys.items():
+        g.line(xt2, y, x3, y)
+        g.text(x3 + 24, y + 4, name, size=12)
+    g.rect(xt1, 50, xt2 - xt1, 140, fill=PANEL, rx=4)
+    g.xfmr_oneline((xt1 + xt2) / 2, 98, r=14)
+    g.text((xt1 + xt2) / 2, 140, "sub", size=12, color=INK, anchor="middle")
+    g.text((xt1 + xt2) / 2, 158, "delta-wye", size=12, anchor="middle")
+    bus(g, x0, "mv", mv)
+    for x, name, left in ((x1, "lv0", 16), (x2, "lv1", 46), (x3, "lv2", 46)):
+        bus(g, x, name, ys, left)
+    g.text((x1 + x2) / 2 - 15, 58, "f1, 120 m", size=12, color=INK, anchor="middle")
+    g.text((x2 + x3) / 2 - 15, 58, "f2, 150 m", size=12, color=INK, anchor="middle")
+    g.line(x1, ys["n"] + 4.2, x1, 212)
+    g.ground(x1, 212)
+    g.text(x1, 242, "neutral grounded here only", size=12, anchor="middle")
+    for x, phase in ((x2 - 26, "a"), (x3 - 26, "c")):
+        g.wire((x - 9, ys[phase]), (x - 9, 208))
+        g.wire((x + 9, ys["n"]), (x + 9, 208))
+        g.node(x - 9, ys[phase])
+        g.node(x + 9, ys["n"])
+        g.rect(x - 17, 208, 34, 28, fill=PANEL)
+        g.text(x, 256, f"house, {phase}–n", size=12, color=INK, anchor="middle")
+    return g
+
+
+def fig_three_grounds() -> Svg:
+    g = Svg(800, 300, "Three things called ground",
+            "A phase conductor and a neutral conductor run above the earth, drawn as a "
+            "hatched line and labeled 1, the ground reference at 0 V. The neutral "
+            "conductor is labeled 2. At the source a direct link ties the neutral to "
+            "earth, so its voltage there is exactly zero. At the load, a resistor "
+            "labeled 3, the grounding electrode, ties it to earth. An arrow between "
+            "neutral and earth marks the neutral-to-earth voltage U_n. The load "
+            "connects phase to neutral.")
+    yp, yn, ye = 60, 130, 250
+    xs, xv, xr, xl = 130, 350, 560, 690
+    g.line(50, yp, 740, yp)
+    g.line(50, yn, 740, yn)
+    g.text(50, yp - 9, "phase conductor", size=13, color=INK)
+    g.text(50, yn - 9, "(2) neutral conductor", size=13, color=INK, weight="bold")
+    g.line(40, ye, 750, ye, width=1.8)
+    for k in range(29):
+        g.line(52 + 25 * k, ye, 44 + 25 * k, ye + 9, color=MUTE, width=1.0)
+    g.text(395, ye + 32, "(1) ground reference, 0 V", size=13, color=INK, weight="bold",
+           anchor="middle")
+    g.node(xs, yn)
+    g.line(xs, yn, xs, ye)
+    g.text(xs + 10, 186, "perfect grounding:", size=12)
+    g.text(xs + 10, 203, "$U_n = 0$", size=12)
+    g.node(xr, yn)
+    g.zbox_v(xr, yn, ye, "", h=50)
+    g.text(xr + 16, 186, "(3) grounding electrode", size=13, color=INK, weight="bold")
+    g.text(xr + 16, 203, "an impedance to earth", size=12)
+    span(g, xv, yn, ye, VAR)
+    g.math(xv + 8, 186, "U_{n}", color=VAR, size=15)
+    g.text(xv + 8, 205, "neutral-to-earth voltage", size=12)
+    g.node(xl, yp)
+    g.node(xl, yn)
+    g.line(xl, yp, xl, 78)
+    g.rect(xl - 11, 78, 22, 34, fill=PANEL)
+    g.line(xl, 112, xl, yn)
+    g.text(xl + 18, 99, "load", size=12, color=INK)
+    return g
+
+
 FIGURES = {
+    "case_anatomy.svg": fig_case_anatomy,
+    "three_grounds.svg": fig_three_grounds,
     "verification_g1.svg": fig_verification_g1,
 }
 
