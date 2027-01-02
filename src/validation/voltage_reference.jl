@@ -698,6 +698,15 @@ function _stranded_coils(net)
     end
     isempty(links) && return found
     vertices = Dict(k => v for (v, k) in number)
+    # The nodes of each vertex without a reference, collected at the first group found.
+    members = Dict{Node,Vector{_RefNode}}()
+    function nodes_of(v)
+        isempty(members) && for n in eachindex(ties.parent)
+            ties.touched[n] && (r = vertex(n)) != 0 &&
+                push!(get!(() -> _RefNode[], members, r), _node_name(ties.x, n))
+        end
+        return members[v]
+    end
     for block in _biconnected_blocks(length(number), keys(links))
         length(block) == 1 || continue
         pair = only(block)
@@ -708,7 +717,7 @@ function _stranded_coils(net)
         end
         length(coils) == 1 || _only_consumes(net, conductors, coils) || continue
         loose = Set(v for v in (vertices[k] for k in pair) if v != 0)
-        nodes = [_node_name(ties.x, n) for n in eachindex(ties.parent) if ties.touched[n] && root(n) in loose]
+        nodes = Iterators.flatten(nodes_of(v) for v in loose)
         name(n) = n == 0 ? nothing : _node_name(ties.x, n)
         ends = [name(n) for c in coils for n in (c.from, c.to) if n != 0 && vertex(n) in loose]
         labels = something(ties.neutral_labels, Set{String}())
@@ -776,8 +785,10 @@ end
 # The biconnected blocks of the graph on vertices `1:n` with the edges `pairs`,
 # `(i, j)` with `i < j`, each as the list of its edges.
 function _biconnected_blocks(n::Int, pairs)
-    graph = SimpleGraph(n)
-    foreach(pair -> add_edge!(graph, pair...), pairs)
+    # Built from the whole list: adding edges one by one to a vertex of high degree, such as
+    # earth, takes quadratic time.
+    graph = SimpleGraph([Graphs.SimpleEdge(pair...) for pair in pairs])
+    nv(graph) < n && Graphs.add_vertices!(graph, n - nv(graph))
     return [[(src(e), dst(e)) for e in block]
             for block in Graphs.biconnected_components(graph)]
 end

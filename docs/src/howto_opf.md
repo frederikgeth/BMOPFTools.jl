@@ -133,8 +133,8 @@ return:
 | Any of these, with a shunt, a capacitor, a constant-impedance load or a dispatchable generator beside them that can carry the current | Left to the solver |
 
 The same rules hold for a phase conductor that nothing else feeds. To continue, restore the
-earth or the neutral conductor. [`analyze`](@ref) reports such a part as
-`E.PROV.FLOATING_NEUTRAL` if a line or switch carries the neutral.
+earth or the neutral conductor. [`analyze`](@ref) applies the same rule and reports these
+devices as `E.INT.NO_RETURN_PATH`, with the likely cause.
 
 `solve_feasibility_opf` applies both checks only where no upper voltage limit holds the
 part in question: `vn_max` or `vpn_max` for a neutral, any upper limit otherwise. With a

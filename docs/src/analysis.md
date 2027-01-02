@@ -78,7 +78,7 @@ service-line checks.
 | `:completeness` | [`completeness_check`](@ref) | Is a required field missing? Coverage of the optional ones | |
 | `:domain_rules` | [`domain_rules_check`](@ref) | Are the values plausible? Signs of bounds, power factors, costs, impedances, transformer ratios, zero limits and lengths, angle units, load-model coefficients | voltage levels; `[domain_rules]` |
 | `:redundancy` | [`redundancy_check`](@ref) | Is anything superfluous? Zero loads and shunts, mergeable loads and lines, parallel records, unused or duplicate linecodes | |
-| `:integrity` | [`integrity_check`](@ref) | Is the case consistent? References, dimensions, padded matrices, a voltage reference for every galvanic island, low-impedance lines | `[integrity]` |
+| `:integrity` | [`integrity_check`](@ref) | Is the case consistent? References, dimensions, padded matrices, a voltage reference for every galvanic island, a way back for the current of every load, low-impedance lines | `[integrity]` |
 | `:spec` | [`spec_conformance_check`](@ref) | Does it follow the specification rules that the JSON Schema cannot express? Single source, configurations, transformer maps, terminal types, matrix storage | |
 | `:benchmark` | [`benchmark_readiness_check`](@ref) | Is it a meaningful OPF benchmark? A well-posed objective, more than a slack source, coverage of bounds and limits, augmentation suggestions | |
 
