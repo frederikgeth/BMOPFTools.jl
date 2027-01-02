@@ -353,6 +353,7 @@ function integrity_check(net::Dict{String,Any},
         end
     end
 
+    result["n_without_return_path"] = _check_return_paths!(net, findings)
     _check_wye_without_neutral!(net, findings)
     result["n_floating_load_terminals"] = _check_floating_terminals!(net, findings)
     result["n_unused_bus_terminals"] = _check_unused_terminals!(net, findings)

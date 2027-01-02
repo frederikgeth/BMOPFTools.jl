@@ -1034,6 +1034,7 @@ class. Matching records are inspection candidates, not proven duplicate assets
 | `n_dimension_issues` | Int | Arity and matrix-dimension mismatches |
 | `n_galvanic_islands`, `n_without_reference` | Int | Galvanic islands, and those without a voltage reference (`E.INT.NO_VOLTAGE_REFERENCE`) |
 | `n_unreferenced_conductor_groups` | Int | Conductor groups in a referenced island that the reference does not reach |
+| `n_without_return_path` | Int | Loads and fixed injections whose current has no way back (`E.INT.NO_RETURN_PATH`) |
 | `n_floating_load_terminals` | Int | Loads, generators and IBRs with a phase terminal no branch wires (`W.INT.FLOATING_LOAD_TERMINAL`) |
 | `n_unused_bus_terminals` | Int | Buses that declare a terminal no component references (`W.INT.UNUSED_BUS_TERMINAL`) |
 | `impedance_spread`, `n_low_impedance_lines` | Float, Int | Conditional on at least three lines with a series impedance: max/min impedance ratio, and lines below 10⁻³ of the median (`W.INT.LOW_IMPEDANCE_LINE`) |

@@ -638,6 +638,7 @@ These codes also concern neutrals and earth returns; the
 
 | Code | What it says |
 |---|---|
+| `E.INT.NO_RETURN_PATH` | The current of a load or a fixed injection cannot return, so the case has no operating point and `solve_pf` refuses it. A floating neutral that feeds loads on two or three phases does not raise it: their currents return through one another. |
 | [`I.PROV.SWER_ZONE`](findings.md#Zone-phase-topology) | A transformer-isolated zone is modeled with one phase conductor and no neutral on its branches, consistent with a single-wire earth return (SWER) section. A metallic neutral left out of the data looks the same, so confirm the return path. |
 | [`W.INT.WYE_WITHOUT_NEUTRAL`](findings.md#INT-—-structural-integrity) | A wye load or generator sits at a bus with no identifiable neutral, which implies an undeclared earth return. |
 | [`W.INT.IMAX_NO_NEUTRAL`](findings.md#INT-—-structural-integrity) | A star generator or IBR with two or more phases rates only its phase conductors; the neutral, which can carry more current under unbalance compensation, needs its own `i_max` entry. |

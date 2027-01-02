@@ -47,7 +47,7 @@ where to read. Run `explain_finding("CODE")` for the catalog entry of any code.
 
 | The code starts with… | It is about | Read |
 |---|---|---|
-| `E.PROV.FLOATING_NEUTRAL`, `E.INT.NO_VOLTAGE_REFERENCE`, `I.PROV.KRON_*`, `W.PROV.IMPLICIT_GROUNDING` | grounding and neutrals | [Grounding & neutral findings explained](grounding_findings.md) |
+| `E.PROV.FLOATING_NEUTRAL`, `E.INT.NO_VOLTAGE_REFERENCE`, `E.INT.NO_RETURN_PATH`, `I.PROV.KRON_*`, `W.PROV.IMPLICIT_GROUNDING` | grounding and neutrals | [Grounding & neutral findings explained](grounding_findings.md) |
 | `W.GEO.` | line lengths against coordinates | [Spatial cleanup](tutorial_spatial_cleanup.md) |
 | `I.PROV.DSS_DEFAULT_`, `W.PROV.REGULATOR_PATTERN` | values an OpenDSS import may have filled in | [Porting an OpenDSS feeder](tutorial_opendss_port.md), [How network diagnostics work](methodology.md) |
 | `EMIT.`, `READ.`, `PARSE.` | what an OpenDSS import could not carry | [Ingest warnings](conversion.md#ingest-warnings) |

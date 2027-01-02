@@ -1601,23 +1601,28 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
     @testset "Integrity checks" begin
         base = parse_bmopf(SYNTHETIC_FEEDER_FIXTURE; from_string=true)
 
-        # pristine fixture: 3 galvanic islands, each with a reference, and one
-        # integrity error that follows from an intentional defect. The workshop
+        # pristine fixture: 3 galvanic islands, each with a reference, and two
+        # integrity errors that follow from intentional defects. The workshop
         # bus has a grounded neutral, but its only load is the deliberately
         # zero-power `load_zero`: a coil that draws no current ties nothing, so
-        # the three workshop phases have no tie to that neutral.
+        # the three workshop phases have no tie to that neutral. The loads on the
+        # two laterals return to a neutral that no line carries, so solve_pf refuses
+        # the case.
         f0 = Finding[]
         res0 = integrity_check(base, f0)
         @test res0["n_reference_issues"] == 0
         @test res0["n_galvanic_islands"] == 3      # supply | primary-tree | workshop
         @test res0["n_without_reference"] == 0
         errs0 = [x for x in f0 if x.severity == ERROR]
-        @test [x.code for x in errs0] == ["E.INT.NO_VOLTAGE_REFERENCE"]
-        @test only(errs0).detail["scope"] == "conductor_group"
-        @test only(errs0).detail["buses"] == ["workshop"]
-        @test sort([t["terminal"] for t in only(errs0).detail["terminals"]]) == ["1", "2", "3"]
-        # Give that load a demand and the fixture has no integrity error at all.
+        @test [x.code for x in errs0] == ["E.INT.NO_VOLTAGE_REFERENCE", "E.INT.NO_RETURN_PATH"]
+        @test errs0[1].detail["scope"] == "conductor_group"
+        @test errs0[1].detail["buses"] == ["workshop"]
+        @test sort([t["terminal"] for t in errs0[1].detail["terminals"]]) == ["1", "2", "3"]
+        @test errs0[2].detail["buses"] == ["lateral_a", "lateral_c"]
+        # Give that load a demand, earth the two neutrals, and the fixture has no
+        # integrity error at all.
         loaded = deepcopy(base); loaded["load"]["load_zero"]["p_nom"] = [500.0]
+        foreach(b -> loaded["bus"][b]["perfectly_grounded_terminals"] = ["n"], ("lateral_a", "lateral_c"))
         fl = Finding[]; integrity_check(loaded, fl)
         @test !any(x -> x.severity == ERROR, fl)
 
@@ -4578,6 +4583,7 @@ include("service_area_tests.jl")
     # -----------------------------------------------------------------------
     include("inline_impedance_tests.jl")
     include("zero_self_impedance_tests.jl")
+    include("return_path_finding_tests.jl")
 
     # -----------------------------------------------------------------------
     # Regulator subtypes: galvanic zone/island and neutral-continuity topology

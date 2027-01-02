@@ -40,7 +40,7 @@ _ui_gen(p, q) = Dict{String,Any}("generator" => Dict{String,Any}("g" => _ui_devi
 _ui_ibr(; kw...) = Dict{String,Any}("ibr" => Dict{String,Any}("pv" => _ui_device(;
     topology="SINGLE_PHASE", p_min=[1500.0], p_max=[1500.0], q_min=[0.0], q_max=[0.0],
     s_max=[5000.0], kw...)))
-_ui_islands(net) = _UI_EXT._unsupplied_islands(net)
+_ui_islands(net) = BMOPFTools._unsupplied_islands(net)
 _ui_status(r) = r["termination_status"]
 
 function _ui_message(f)

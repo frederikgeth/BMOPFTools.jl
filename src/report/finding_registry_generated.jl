@@ -2586,6 +2586,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
+    "E.INT.NO_RETURN_PATH" => (
+        severity="ERROR",
+        namespace="INT",
+        catalogue_section="INT",
+        section_title="structural integrity",
+        meaning="The current of a load with given power, or of a generator or IBR with fixed power, **has no way back**. Kirchhoff's current law sets the current of such a device to zero, its power is not zero, and the case has no operating point: `solve_pf` and `solve_opf` refuse it by the same rule. `solve_feasibility_opf` refuses it only where no upper voltage limit holds that part. The device ends at a conductor that nothing else ties to a source, to earth or to another phase, or it sits behind a transformer whose winding ends at one. Zero power, constant-impedance loads, generators with a dispatch range and loads on two or three phases of an unearthed neutral are not reported, because they have a solution. One finding per `likely_cause`, with `devices`, `buses` and the `parts` they belong to, each with its `terminals`: `roles_not_declared` (the case has no `terminal_conventions`, and a terminal that no source lists and whose name is not read as a neutral carries the return), `neutral_not_carried` (no branch carries the neutral to these buses), `neutral_not_earthed` (a neutral section without a tie; `E.PROV.FLOATING_NEUTRAL` reports the same section), `conductor_not_connected` (an open switch, a missing line or a wrong map) or `winding` (`windings` names the transformers). The cause is a hint and changes no role. **Fix:** declare the role, or restore the conductor or the earth. `E.INT.NO_VOLTAGE_REFERENCE` is a different defect: voltages that can shift, in a case that may still have solutions.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
     "E.INT.IDEAL_LOOP" => (
         severity="ERROR",
         namespace="INT",
