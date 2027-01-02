@@ -683,6 +683,71 @@ end
     end
 end
 
+# The coils of a wye side without a neutral in its map return to earth, which is node 0 in
+# the deck. PMD takes the last connection of a wye as the return.
+@testset "wye side without a neutral terminal, or with the neutral not last, against OpenDSS" begin
+    S, H, L = 5e5, 11e3, 400.0
+    h, l = H / sqrt(3), L / sqrt(3)
+    abc, abcn, nabc = ["a", "b", "c"], ["a", "b", "c", "n"], ["n", "a", "b", "c"]
+    # 1 % resistance in each winding, and 4 % reactance stated at the to side.
+    unit(from, to, vf, vt; extra...) = merge(Dict{String,Any}("terminal_map_from" => from, "terminal_map_to" => to,
+            "v_nom_from" => vf, "v_nom_to" => vt, "r_series_from" => 0.01vf^2 / S,
+            "r_series_to" => 0.01vt^2 / S, "x_series_to" => 0.04vt^2 / S),
+        Dict{String,Any}(String(k) => v for (k, v) in extra))
+    deck(phases, (from, vf), (to, vt); tap=1) = ["New Transformer.t phases=$phases windings=2",
+        "~ wdg=1 bus=$from kv=$(vf / 1e3) kva=$(S / 1e3) %r=1 tap=$tap",
+        "~ wdg=2 bus=$to kv=$(vt / 1e3) kva=$(S / 1e3) %r=1", "~ xhl=4 %noloadloss=0 %imag=0"]
+    wye, earth = "hv.1.2.3.0 conn=wye", "lv.1.2.3.0 conn=wye"
+    yy, yd = deck(3, (wye, H), (earth, L)), deck(3, (wye, H), ("lv.1.2.0 conn=delta", L))
+    dy = deck(3, ("hv.1.2.3 conn=delta", H), (earth, L); tap=1.05)
+    to_neutral = [("lv.$k.0", [abc[k], "n"], l) for k in 1:3]
+    to_phase = [("lv.1.2", ["a", "b"], L), ("lv.2.0", ["b", "c"], L), ("lv.0.1", ["c", "a"], L)]
+    wye_coils, delta_coils = [(nodes, l) for (nodes, _, _) in to_neutral], [(nodes, L) for (nodes, _, _) in to_phase]
+    winding(bus, v) = Dict{String,Any}("bus" => bus, "terminal_map" => abc, "configuration" => "WYE",
+        "v_nom" => v, "r_winding" => 0.03v^2 / S)
+    listed = Dict{String,Any}("windings" => [winding("hv", h), winding("lv", l)], "x_sc" => Dict{String,Any}("1_2" => 0.12h^2 / S))
+    one_coil(v, vt) = (deck(1, ("hv.1.0", v), ("lv.1.0", vt)), [("lv.1.0", ["a", "n"], vt)], ["a", "n"], "n")
+    # Each case: subtype, unit, deck, loads, terminals of "lv" and the grounded one.
+    cases = (
+        "three coils, neither side" => ("single_phase", unit(abc, abc, H, L), yy, to_neutral, abcn, "n"),
+        "three coils, from side only" => ("single_phase", unit(abc, abcn, H, L), yy, to_neutral, abcn, "n"),
+        "three coils, to side only" => ("single_phase", unit(abcn, abc, H, L), yy, to_neutral, abcn, "n"),
+        "three coils, neutral first" => ("single_phase", unit(nabc, abcn, H, L), yy, to_neutral, abcn, "n"),
+        "one coil, neither side" => ("single_phase", unit(["a"], ["a"], h, 230.0), one_coil(h, 230.0)...),
+        "one coil, from side only" => ("single_phase", unit(["a"], ["a", "n"], h, 230.0), one_coil(h, 230.0)...),
+        "wye-delta" => ("wye_delta", unit(abc, abc, H, L), yd, to_phase, abc, "c"),
+        "wye-delta, neutral first" => ("wye_delta", unit(nabc, abc, H, L), yd, to_phase, abc, "c"),
+        "delta-wye, tap" => ("delta_wye", unit(abc, abc, H, L; tap=1.05), dy, to_neutral, abcn, "n"),
+        "delta-wye, neutral first, tap" => ("delta_wye", unit(abc, nabc, H, L; tap=1.05), dy, to_neutral, abcn, "n"),
+        "list of windings" => ("n_winding", listed, yy, to_neutral, abcn, "n"),
+        # The core branch of a regulator is a shunt at its from side.
+        "regulator" => ("single_phase_autotransformer", unit(["a"], ["a"], h, h), one_coil(h, h)...))
+    p, q = 15e3, 60e3
+    for (name, (subtype, unit_data, dss, loads, lv, lv_grounded)) in cases
+        @testset "$name" begin
+            v = last(first(loads))
+            coils = subtype == "wye_delta" ? delta_coils : subtype == "single_phase_autotransformer" ? [("hv.1.0", v)] :
+                length(loads) == 1 ? [("lv.1.0", v)] : wye_coils
+            total = subtype == "n_winding" ? 1 : length(coils)
+            unit_data["g_no_load"], unit_data["b_no_load"] = total * p / v^2, -total * q / v^2
+            net, reference = _core_branch_case(subtype, unit_data, dss; coils, loads, core=(p, q), lv, lv_grounded)
+            @test _matches_opendss(_pmd_volts(net), reference)
+        end
+    end
+
+    # The neutral of "lv" is earthed through 50 mΩ and carries the return current of the
+    # loads. The unit returns to earth next to it, not through it.
+    loads = [("lv.1.2", ["a", "b"], L), ("lv.2.4", ["b", "n"], l), ("lv.1.4", ["a", "n"], l)]
+    resistor = "New Reactor.g bus1=lv.4 bus2=lv.0 phases=1 R=0.05 X=0"
+    net, reference = _core_branch_case("single_phase", unit(abcn, abc, H, L; g_no_load=3p / l^2, b_no_load=-3q / l^2), [yy; resistor];
+        coils=wye_coils, loads, core=(p, q), lv=abcn, lv_grounded="n")
+    delete!(net["bus"]["lv"], "perfectly_grounded_terminals")
+    net["shunt"] = Dict{String,Any}("g" => Dict{String,Any}("bus" => "lv", "terminal_map" => ["n"], "G_1_1" => 20.0))
+    @test abs(reference["lv.4"]) > 1
+    @test _matches_opendss(_pmd_volts(net), reference)
+    @test !_matches_opendss(_pmd_volts(net; modify! = _merge_returns!), reference)
+end
+
 @testset "core branch of a unit with a list of windings, against solve_pf" begin
     # One coil per winding behind a line, and a branch that takes 2 S at the terminals of winding 2.
     diagonal(z) = z .* ((1:4) .== (1:4)')

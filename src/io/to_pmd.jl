@@ -44,8 +44,10 @@ BMOPFTools does not depend on PMD. Convert them to PMD's enums before calling
   neutral terminal, or a grounded terminal when both are zero
 - BMOPF transformer `v_nom_*` → PMD `vm_nom` unchanged: both are line-to-line
   for a three-phase winding, wye or delta
+- A wye winding whose terminal map names no neutral → a grounded terminal as its last
+  connection, since its coils return to earth and PMD needs the return as a terminal
 - BMOPF `center_tap` and `n_winding` units → one PMD transformer with three or more
-  windings. A unit that PMD cannot represent is left out with a warning that says why.
+  windings. A transformer that PMD cannot represent is left out with a warning that says why.
   An `ArgumentError` is thrown when units of two subtypes have one name
 
 # Notes
@@ -59,7 +61,8 @@ BMOPFTools does not depend on PMD. Convert them to PMD's enums before calling
 function to_pmd(net::Dict{String,Any};
                 frequency::Union{Nothing,Real}=nothing, sbase::Real=1e6)::Dict{String,Any}
     stated = _core_shunt_owners(net)
-    net = _with_core_shunts(_checked_limits(net))
+    stated_net = _with_core_shunts(_checked_limits(net))
+    net = _with_earth_returns(stated_net)
     eng = Dict{String,Any}()
 
     # PMD requires this marker
@@ -126,7 +129,7 @@ function to_pmd(net::Dict{String,Any};
         delete!(eng["shunt"], shunt)
         isempty(eng["shunt"]) && delete!(eng, "shunt")
     end
-    _ground_winding_neutrals!(eng, net, terminal_int_map)
+    _ground_winding_neutrals!(eng, stated_net, terminal_int_map)
 
     # Capacitors are not mapped to PMD yet (they could become PMD shunts); skip
     # with a warning rather than emit a malformed element.
@@ -134,7 +137,7 @@ function to_pmd(net::Dict{String,Any};
         @warn "to_pmd: skipping capacitor '$cid' — PMD capacitor mapping not implemented."
     end
     _warn_tables_not_exported(net)
-    _warn_limits_not_exported(net, eng)
+    _warn_limits_not_exported(stated_net, eng)
 
     haskey(net, "time_series") &&
         (eng["time_series"] = deepcopy(net["time_series"]))
@@ -791,16 +794,18 @@ function _transformers_to_pmd(xfmr_dict::Dict{String,Any},
         for (id, xfmr) in subtypes_dict
             haskey(result, id) && throw(ArgumentError("to_pmd: two transformers of different " *
                 "subtypes are named '$id', and PMD has one table for all. Rename one."))
-            if subtype == "center_tap" || subtype in WINDING_LIST_SUBTYPES
-                pmd_xfmr = _wound_unit_to_pmd(xfmr, subtype, terminal_int_map, vscale, pscale)
-                if pmd_xfmr isa String
-                    @warn "to_pmd: skipping $subtype transformer '$id' — $pmd_xfmr. " *
-                          "PMD solves the network without it."
-                    continue
-                end
+            pmd_xfmr = if subtype == "center_tap" || subtype in WINDING_LIST_SUBTYPES
+                _wound_unit_to_pmd(xfmr, subtype, terminal_int_map, vscale, pscale)
             else
-                labels = _pmd_side_neutral_labels(net, xfmr, "to")
-                pmd_xfmr = _transformer_to_pmd(xfmr, subtype, terminal_int_map, vscale, pscale; neutral_labels=labels)
+                labels = Tuple(_pmd_side_neutral_labels(net, xfmr, side) for side in ("from", "to"))
+                obstacle = _two_winding_obstacle(net, xfmr, subtype, labels)
+                obstacle === nothing ? _transformer_to_pmd(xfmr, subtype, terminal_int_map, vscale, pscale;
+                                                           neutral_labels=labels) : obstacle
+            end
+            if pmd_xfmr isa String
+                @warn "to_pmd: skipping $subtype transformer '$id' — $pmd_xfmr. " *
+                      "PMD solves the network without it."
+                continue
             end
             get!(pmd_xfmr, "source_id", "transformer.$id")
             result[id] = pmd_xfmr
@@ -812,6 +817,115 @@ end
 # A winding may end on the grounded return of a bus whose own neutral is another terminal.
 _pmd_side_neutral_labels(net, xfmr, side) =
     union(_pmd_winding_neutral_labels(net, get(xfmr, "bus_$side", "")), (_GROUNDED_REFERENCE_LABEL,))
+
+# The sides of a two-winding unit with wye coils in PMD. Those of a delta have no neutral.
+_pmd_wye_sides(subtype) = subtype == "wye_delta" ? ("from",) : subtype == "delta_wye" ? ("to",) :
+    subtype in ("single_phase", "single_phase_autotransformer") ? ("from", "to") : ()
+
+# Whether the coils of a wye side return to earth because its map names no return. A
+# two-terminal map of a single-phase unit is one coil from the first to the second terminal.
+_returns_to_earth(tmap, subtype, labels) = !isempty(tmap) && _neutral_pos(tmap, labels) === nothing &&
+    !(length(tmap) == 2 && subtype in ("single_phase", "single_phase_autotransformer"))
+
+# Whether terminal `t` is at 0 V: grounded, or the neutral of a source's bus.
+function _held_at_earth(net, bus_id, t, ints)
+    string(t) in string.(get(net["bus"][bus_id], "perfectly_grounded_terminals", String[])) ||
+        get(ints, string(t), 0) == _PMD_NEUTRAL &&
+        any(vs -> get(vs, "bus", nothing) == bus_id, values(get(net, "voltage_source", Dict())))
+end
+
+"""
+    _with_earth_returns(net)
+
+`net` with the earth return of each transformer winding as a terminal. In BMOPF a wye
+winding whose terminal map names no neutral has its star point at earth. PMD has no such
+winding: it takes the last connection of any wye winding as the return, so without one it
+would use the last phase. The winding gets the neutral of its bus if that is at 0 V, and
+else a grounded `n_ref`, which is added to the bus. `net` itself is returned when there is
+no such winding, and is never changed.
+
+A winding is left as it is, for the caller to refuse, if its bus has an `n_ref` that
+is not grounded.
+"""
+function _with_earth_returns(net::Dict{String,Any})
+    windings = Tuple{Vector{Any},String,String}[]   # path of the unit or winding, field, bus
+    for (subtype, units) in get(net, "transformer", Dict()), (id, unit) in (units isa AbstractDict ? units : ())
+        unit isa AbstractDict || continue
+        if subtype in WINDING_LIST_SUBTYPES
+            for (k, w) in enumerate(get(unit, "windings", []))
+                w isa AbstractDict && get(w, "configuration", nothing) == "WYE" || continue
+                phases, neutral = _nw_phase_terminals(String.(get(w, "terminal_map", String[])))
+                isempty(phases) || neutral !== nothing ||
+                    push!(windings, (["transformer", subtype, id, "windings", k], "terminal_map", get(w, "bus", "")))
+            end
+        else
+            for side in _pmd_wye_sides(subtype)
+                _returns_to_earth(get(unit, "terminal_map_$side", String[]), subtype, _pmd_side_neutral_labels(net, unit, side)) &&
+                    push!(windings, (["transformer", subtype, id], "terminal_map_$side", get(unit, "bus_$side", "")))
+            end
+        end
+    end
+    filter!(((_, _, bus),) -> haskey(get(net, "bus", Dict()), bus), windings)
+    isempty(windings) && return net
+
+    roles = _index_roles(net)
+    net = deepcopy(net)
+    returns = Dict{String,Union{String,Nothing}}()
+    for (path, field, bus_id) in windings
+        earth = get!(() -> _earth_terminal!(net, bus_id, roles), returns, bus_id)
+        earth === nothing && continue
+        winding = foldl(getindex, path; init=net)
+        winding[field] = [winding[field]; earth]
+    end
+    return net
+end
+
+# A terminal of the bus at 0 V, added as `n_ref` if there is none, or `nothing`.
+function _earth_terminal!(net, bus_id, roles)
+    bus = net["bus"][bus_id]
+    ints = _bus_terminal_ints(bus, bus_id, roles)
+    neutral = findfirst(==(_PMD_NEUTRAL), ints)
+    neutral !== nothing && _held_at_earth(net, bus_id, neutral, ints) && return neutral
+    earth = _GROUNDED_REFERENCE_LABEL
+    haskey(ints, earth) && return _is_grounded_reference(bus, earth) ? earth : nothing
+    # Limits to a neutral have no effect in BMOPF on a bus without one.
+    neutral === nothing && foreach(field -> delete!(bus, field), ("vpn_min", "vpn_max"))
+    for field in ("terminal_names", "perfectly_grounded_terminals")
+        bus[field] = [get(bus, field, String[]); earth]
+    end
+    return earth
+end
+
+"""
+    _two_winding_obstacle(net, xfmr, subtype, labels) -> Union{String,Nothing}
+
+Why PMD cannot represent a unit of two windings, or `nothing`. `labels` are the neutral
+labels of the from and the to side.
+"""
+function _two_winding_obstacle(net, xfmr, subtype, labels)
+    subtype == "open_delta_regulator" && return "its two coils are between phases and its third " *
+        "phase passes straight through, and PMD 0.16 has no such unit"
+    for (side, names) in zip(("from", "to"), labels)
+        side in _pmd_wye_sides(subtype) && _returns_to_earth(get(xfmr, "terminal_map_$side", String[]), subtype, names) &&
+            return "the coils of its $side side return to earth, which PMD needs as a terminal, and " *
+                "the `$_GROUNDED_REFERENCE_LABEL` of the bus is not grounded"
+    end
+    delta = subtype == "wye_delta" ? "to" : subtype == "delta_wye" ? "from" : nothing
+    delta === nothing || length(get(xfmr, "terminal_map_$delta", String[])) == 3 ||
+        return "its delta side does not have three phases, which PMD 0.16 needs"
+    if subtype == "single_phase_autotransformer"
+        roles = _index_roles(net)
+        at_earth = map(("from", "to")) do side
+            bus, tmap = get(xfmr, "bus_$side", ""), get(xfmr, "terminal_map_$side", String[])
+            length(tmap) == 2 && haskey(get(net, "bus", Dict()), bus) &&
+                _held_at_earth(net, bus, tmap[2], _bus_terminal_ints(net["bus"][bus], bus, roles))
+        end
+        all(at_earth) || return "a regulator joins the second terminals of its two sides, here " *
+            "$(repr(last(xfmr["terminal_map_from"]))) and $(repr(last(xfmr["terminal_map_to"]))), and " *
+            "PMD's transformer isolates them. Only a regulator with both at 0 V is exported"
+    end
+    return nothing
+end
 
 # One winding of `_wound_unit_to_pmd`. `connections` and `polarity` are written so that PMD
 # couples the same coils as BMOPF. `v` is the coil voltage in V, `r` the resistance of a
@@ -1061,7 +1175,7 @@ _pmd_two_coil_bank(xfmr, subtype, neutral_labels) = subtype == "single_phase" &&
 function _transformer_to_pmd(xfmr::Dict{String,Any}, subtype::String,
                                terminal_int_map::Dict,
                                vscale::Real, pscale::Real;
-                               neutral_labels=Set(["n", "N", "4"]))::Dict{String,Any}
+                               neutral_labels)::Dict{String,Any}
     pmd = _merge_pmd_extra(Dict{String,Any}(), xfmr)
     bus_from = get(xfmr, "bus_from", "")
     bus_to   = get(xfmr, "bus_to",   "")
@@ -1075,6 +1189,13 @@ function _transformer_to_pmd(xfmr::Dict{String,Any}, subtype::String,
         get(xfmr, "terminal_map_from", String[]), bus_from, terminal_int_map)
     t_conn = _terminal_map_to_connections(
         get(xfmr, "terminal_map_to", String[]), bus_to, terminal_int_map)
+    # PMD takes the last connection of a wye winding as its return. A map of two terminals
+    # is one coil, which is listed in that order already.
+    for (side, conn, labels) in zip(("from", "to"), (f_conn, t_conn), neutral_labels)
+        k = _neutral_pos(get(xfmr, "terminal_map_$side", String[]), labels)
+        side in _pmd_wye_sides(subtype) && length(conn) > 2 && k !== nothing && push!(conn, popat!(conn, k))
+    end
+    neutral_labels = last(neutral_labels)
     pmd["connections"] = [f_conn, t_conn]
     pmd["polarity"] = [1, 1]
     if subtype == "delta_wye" && length(t_conn) == 4

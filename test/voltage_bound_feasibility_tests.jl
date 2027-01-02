@@ -334,7 +334,8 @@ end
         "src/io/migrate.jl" => ["_reject_scalar_v_bounds!" => "looks at the shape only"],
         "src/io/parse_bmopf.jl" => ["_resolve_component_ts!" => "`_is_unlimited_entry`"],
         "src/io/to_dss.jl" => [x => "compares entries with `isequal`, no arithmetic" for x in ("_BUS_PHASE_LIMITS", "_BUS_PAIR_LIMITS")],
-        "src/io/to_pmd.jl" => [x => "`_checked_limits` in to_pmd" for x in ("_bus_to_pmd", "_pair_voltage_limits_to_pmd!")],
+        "src/io/to_pmd.jl" => [[x => "`_checked_limits` in to_pmd" for x in ("_bus_to_pmd", "_pair_voltage_limits_to_pmd!")];
+            "_earth_terminal!" => "deletes two of them, no arithmetic"],
         "src/io/unlimited_ratings.jl" => [x => "the conversion itself" for x in ("_BUS_VOLTAGE_LIMIT_ARRAYS", "_NO_LIMIT_ENTRIES",
             "_NO_LIMIT_VALUE", "_is_unlimited_entry", "_limits_something", "_null_limit_arrays",
             "_limits_nothing", "_PER_PHASE_BUS_ARRAYS")],

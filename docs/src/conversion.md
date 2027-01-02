@@ -1043,7 +1043,10 @@ the mapping below is written in the BMOPF → PMD direction.
 | `control_profile`, `line_geometry`, `wire_data`, `extras` | not exported, without a warning: they hold no equipment |
 | `capacitor` | skipped with a warning |
 | `n_winding` and `center_tap` transformers that PMD cannot represent | skipped with a warning that gives the reason; see [Units with more than two windings](@ref to-pmd-windings) |
-| the two regulator subtypes | written as plain two-winding transformers at nominal ratio; a non-unit `tap_ratio` is dropped with a warning |
+| `open_delta_regulator` | skipped with a warning: PMD has no unit with two phase-to-phase coils and a phase that passes through |
+| `single_phase_autotransformer` with both second terminals at 0 V | written as a plain two-winding transformer at nominal ratio; a non-unit `tap_ratio` is dropped with a warning |
+| any other `single_phase_autotransformer`, such as one between two phases | skipped with a warning: the unit joins its second terminals, and PMD's transformer isolates them |
+| a `wye_delta` or `delta_wye` unit whose delta side does not have three phases | skipped with a warning: PMD needs three |
 | limits without a counterpart in PMD's optimization | not exported, with one warning for each limit field; see [Limits in `to_pmd`](@ref to-pmd-limits) |
 | `r/x_neutral_*` of a winding without a neutral terminal, or of a regulator | dropped with a warning |
 | a voltage-dependent load that one PMD load cannot represent | **rejected** with `ArgumentError` |
@@ -1446,12 +1449,19 @@ How that branch is stored depends on where the case came from:
   place on and `polarity = [1, -1]`, as PMD's OpenDSS reader writes it. In PMD the
   wye side then lags by 30° for positive sequence, as in BMOPF. Other units keep
   their terminal order and `polarity = [1, 1]`.
+- **Return of a wye side**: PMD takes the last connection of a wye winding as its return.
+  `to_pmd` therefore lists the neutral last, wherever the terminal map has it. A map without a
+  neutral means that the coils return to earth, except that a `single_phase` map of two
+  terminals is one coil between them. The export adds the earth
+  return: the neutral of the bus if that is at 0 V, and else a grounded `n_ref`, which gets
+  [a terminal number](@ref to-pmd-terminals) like any other. An `n_winding` wye winding is treated the same way.
 - **Evidence**: PMD 0.16 solves the export of an 11 kV/415 V delta-wye unit with
   unbalanced loads to the voltages of OpenDSS, for each load model, within 0.01 V
   or 2e-4 relative, whichever is larger. Dividing the wye `vm_nom` by √3, or
   leaving out the vector group, fails the same comparison. Wye-delta and
   `single_phase` units with one, two and three coils agree with
-  [`solve_pf`](@ref) within the same tolerance.
+  [`solve_pf`](@ref) within the same tolerance. Units without a neutral terminal on one or
+  both sides, or with the neutral first, agree with OpenDSS within it.
 - **Core branch**: `noloadloss = g_no_load / Y_base` and `cmag = -b_no_load / Y_base`,
   with `Y_base` the rating over the square of the voltage of one coil of winding 2. An
   inductive branch has a negative `b_no_load` and a positive `cmag`. A capacitive one has a
@@ -1509,7 +1519,7 @@ PMD lists the neutral of a wye coil last, and its delta coil ``k`` runs from ter
 `to_pmd` leaves out a unit in these cases, with a warning that gives the reason:
 
 - it has no positive `s_rating` or nominal voltage, or incomplete couplings;
-- a wye winding of more than one coil has no neutral terminal, which PMD requires;
+- a wye winding has no neutral terminal, and its bus has an `n_ref` that is not grounded;
 - an `n_winding` unit has a tap range, a tap of the whole unit, or a neutral impedance.
   The solvers of this package refuse these too;
 - a combination of its windings has no leakage reactance, although others have. PMD 0.16
