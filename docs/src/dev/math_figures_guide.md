@@ -28,9 +28,7 @@ in a row without text that connects them.
 | Keep commas of the sentence outside the math | ``a, b``, and ``c`` are positive | ``a``, ``b``, and ``c`` are positive |
 | Use "the" only for what is unique | the solution of the OPF | a solution of the OPF |
 
-- **Punctuate an equation as part of its sentence**, displayed or inline. Do
-  not leave a blank line after a displayed equation unless a new paragraph
-  starts there.
+- **Punctuate an equation as part of its sentence**, displayed or inline.
 - **Define every symbol, with its unit, where it is first used**, or at least
   in the same paragraph. Use one symbol for one thing on a page, and the same
   index for the same set.
@@ -41,10 +39,11 @@ in a row without text that connects them.
 - **Separate the problem, the algorithm, and the result.** A problem is convex
   or infeasible and has an optimal value; a solver converges or stops. Present
   the formulation before the method that solves it.
-- **Keep inline math to one line of text.** Write ``P/V`` or ``(1/2)x`` inline
-  rather than a built-up fraction, and display anything with a tall fraction,
-  a sum with limits, or a matrix. This rule is ours; the course guide only
-  shows it by example.
+- **Keep inline math to the height of a line of text.** Write ``P/V`` or
+  ``\tfrac12 x`` rather than a full-size fraction. A short sum such as
+  ``\sum_k I_k = 0`` can stay inline. Display a full-size fraction, a sum with
+  an upper limit, a matrix, or any formula too long to read in passing. This
+  rule is ours; the course guide only shows it by example.
 - **Keep symbols out of headings.**
 
 Write inline math as ``` ``x`` ``` and display math in a `math` code block, as
