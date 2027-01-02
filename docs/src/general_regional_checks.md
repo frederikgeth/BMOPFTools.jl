@@ -41,8 +41,8 @@ practice differs between the utilities of one country, so you select the documen
 
 ## Which regions have data
 
-A check that has no data for a region reports `not_covered`. It is then not
-replaced by the data of a neighbor: a German transformer is not compared with the
+A check that has no data for a region reports `not_covered` and does not
+borrow data from a neighbor: a German transformer is not compared with the
 units of `EU`, and a Victorian one is not compared with those of Queensland. The table
 is made from the data of this version by running `analyze` with each region:
 
@@ -96,5 +96,5 @@ The voltage-level pass reads standard voltages too, those of 50 Hz or of 60 Hz s
 - **It writes nothing.** Filling in transformer data or ratings is the work of
   [`augment_case`](@ref), whose passes have `region` settings of their own under `[augment]`.
   Comparing and writing are kept apart, so that setting a region for a report
-  cannot change a case. They also read region codes more strictly: the
+  cannot change a case. Those settings also read region codes more strictly: the
   transformer pass takes only the codes of the unit library, so `UK` and not `GB`, and it refuses `AU`.

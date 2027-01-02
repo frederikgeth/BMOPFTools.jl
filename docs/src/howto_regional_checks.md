@@ -64,8 +64,8 @@ println("no region: ", reference_codes(analyze(wrong)))
 nothing # hide
 ```
 
-Without a region the error goes unreported: no general check knows what impedance a
-transformer of this rating usually has.
+Without a region the error goes unreported, because no general check compares an
+impedance with what is usual for the rating.
 
 Check in this order when a comparison raises a Finding:
 
@@ -107,7 +107,7 @@ nothing # hide
 
 For these two checks, a region without data is an error when it is written in the check's own
 key. In the shared key it is not, because one region serves several checks. A `series` that
-the region does not have is an error in both cases, so remove a check's `series` when you
+a region with data does not have is an error in both cases, so remove a check's `series` when you
 change the region.
 
 ## Keep the region with the project
