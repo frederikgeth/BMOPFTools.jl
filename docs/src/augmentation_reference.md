@@ -1312,7 +1312,7 @@ The edits name components the way the placement recipes do (`bus_ids`,
 | [`LoadLawEdit`](@ref) | `load_ids` | `:all` | `law` or `preset`, `alpha`, `beta`, `gamma_p`, `gamma_q`, `reference`, `v_ref`, `reanchor` |
 | [`DeltaLoadEdit`](@ref) | `load_ids` | required | `allocation` (`:sequence_match`/`:equal`/`:weights`), `sequence`, `law_policy` |
 | [`GroundingEdit`](@ref) | `bus_ids`, or `template` (`:load_buses`, `:leaf_buses`, `:transformer_secondaries`) with `every` | required | `impedance` (Ω or `:ideal`), `policy` (`:add`/`:replace`/`:skip_if_grounded`) |
-| [`ServicePhaseEdit`](@ref) | `line_ids`, or the keys of `phase_by_line` | required | `operation` (`:rephase`/`:collapse`), `phase_by_line` or `assign` (`:round_robin`/`:balance_greedy`/`:seeded_uniform`), `seed` |
+| [`ServicePhaseEdit`](@ref) | `line_ids`, or the keys of `phase_by_line` | required | `operation` (`:rephase`/`:collapse`), `phase_by_line` or `assign` (`:round_robin`/`:balance_greedy`/`:seeded_uniform`/`:loaded_phase`), `seed` |
 | [`TransformerSnapEdit`](@ref) | `transformer_ids` (`id` or `"<subtype>/<id>"`), or the keys of a `unit` Dict | `:all` | `region`, `pick` (`:match`/`:lowest_uk`/`:highest_uk`) or `unit`, `series`, `mounting`, `fields`, `half_winding_rule`, `rating_mismatch` |
 | [`SourceImpedanceEdit`](@ref) | `source_ids` | `:all` | `s_sc` with `x_over_r`, `z0_over_z1`, `x0_over_r0`, `v_base`, `c_factor`; or `z1`, `z0`; `id_prefix` |
 | [`UpstreamSupplyEdit`](@ref) | `source_ids` | `:all` | `v_upstream`, `v_setpoint_pu`; `unit`, or `region` with `series`, `s_rating`, or `parameters`; `tap` (`:calibrate`/`:nominal`/`:free`/value), `snap_tap`, `preserve_angles`, `lv_neutral_grounding`; `s_sc`, `x_over_r`, `z0_over_z1`; `id_prefix` |

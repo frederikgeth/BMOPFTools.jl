@@ -29,6 +29,7 @@ that is the point of the study.
 | How much depends on loads being phase-to-neutral rather than phase-to-phase? | [`DeltaLoadEdit`](@ref) |
 | How do a neutral earthed only at the supply and a multiple-earthed neutral compare? | [`GroundingEdit`](@ref) |
 | What spread of unbalance and neutral current do unknown customer phases cause? | [`ServicePhaseEdit`](@ref), swept over seeds |
+| Which three-phase service lines supply one phase only, and what if they are single-phase? | [`ServicePhaseEdit`](@ref) with `assign = :loaded_phase` |
 | Does my conclusion depend on which plausible transformer unit is installed? | [`TransformerSnapEdit`](@ref), with the lowest- and highest-impedance units |
 | How much does the grid behind the source (its fault level) change voltages and unbalance? | [`SourceImpedanceEdit`](@ref) |
 | What changes when the feeder is supplied through its distribution transformer rather than from a pinned busbar? | [`UpstreamSupplyEdit`](@ref) |
@@ -620,6 +621,7 @@ apply_scenario(net, ServicePhaseEdit(line_ids = :all, operation = :rephase,
 | `:round_robin` | the parent bus's phases in turn |
 | `:balance_greedy` | the largest demand first, each onto the phase with the least demand assigned so far in its galvanic island, a simple greedy heuristic. It balances only the moved demand, not the existing loading, and need not give the most even split; optimal phase balancing is a separate optimization problem ([ref. 9](@ref scenario-refs)). |
 | `:seeded_uniform` | a uniform draw per service from a SHA-256 hash of `seed` and the line id. A seed gives the same allocation on every Julia version and platform. |
+| `:loaded_phase` | for `:collapse`, the one phase that the equipment at the leaf bus uses ([below](#Aligning-services-with-their-customers)). |
 
 Every choice is recorded in the manifest, under the edit's selection
 (`manifest.edit_selections[i]["choices"]`, also in each `run_case_sweep` row's manifest), with the line, the phase, and the
@@ -646,6 +648,32 @@ multi-terminal shunt), with a load law that differs between phases, or whose
 linecode is compiled from a line geometry are skipped under a rule and
 refused when named; the [reason codes](@ref "SCENARIO — scenario edits") say
 which.
+
+### Aligning services with their customers
+
+[`analyze`](@ref) raises `I.PROV.SERVICE_PHASE_MISMATCH` when three-phase service
+lines supply equipment on one phase only. If you decide that the lines are wrong and
+the customers right, collapse those services onto the phase in use:
+
+```julia
+net2, manifest = apply_scenario(net, ServicePhaseEdit(line_ids = :all,
+                                    operation = :collapse, assign = :loaded_phase))
+```
+
+With `:loaded_phase`, `:all` means the services that the Finding reports as having one
+phase in use. No load changes phase. The removed conductors carry no load
+current, so without line shunt admittance the voltages of the kept conductors do not
+change; a test compares the two power flows. The edit therefore corrects which conductors the case has,
+and with them the bounds and variables of an OPF, but not the impedance of the kept
+ones: if the real service is another cable, assign its linecode yourself.
+
+If instead the customers are three-phase and were recorded on one phase, correct the
+load records. The case does not say which of the two is wrong. A service drawn as several
+lines of one linecode is skipped as `service_in_segments`; run
+[`simplify_network`](@ref) first. Where the linecode changes on the way, only the line
+at the customer is taken as the service and the lines before it keep all their
+phases. A service without a neutral conductor is reported by the Finding but
+cannot be collapsed (`no_neutral_conductor`).
 
 ## Transformer reference-unit scenarios
 

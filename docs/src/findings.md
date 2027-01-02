@@ -598,6 +598,18 @@ networks. No placement was checked in the field.
 | `I.PROV.LOAD_RESOLUTION_MIXED` | I | At least five low-voltage areas, with at least 10 % of all service ends, have one or a few loads for the whole area, while other areas have loads at individual connections. Voltage drop and service loading are not comparable between the two groups. |
 | `W.PROV.LOAD_PLACEMENT_UNASSESSED` | W | The network is large enough for the check, but the case does not state enough to decide. `detail["reason"]` is `implausible_line_lengths` when the lines are shorter than 0.5 m per load point, as with lengths in kilometers or in a compact installation such as a meter board, `loads_left_out` when more than 10 % of the loads, or so many that fewer than 100 load buses remain, are in areas with a line without a valid length or without a single nominal voltage, `undetermined_shunts` when the answer depends on line ends with a shunt whose terminal may be a neutral or a phase, and `search_limit_reached` when more than 500 points lie within the search radius of a bus and the pairs beyond them could change the answer. Give the lines a length in meters, connect the areas to a source, or declare `terminal_conventions`. |
 
+### Service line phases
+
+Three-phase customers usually have a three-phase service line and single-phase
+customers a single-phase one. This Finding compares the two for the lines that look
+like services; the rule that finds them and its limits are in
+[Service lines](analysis_results.md#Service-lines). How often the pattern is an error in
+real networks has not been measured.
+
+| Code | Sev | Trigger & rationale |
+|---|---|---|
+| `I.PROV.SERVICE_PHASE_MISMATCH` | I | At least one likely low-voltage service line has three phase conductors while all loads, generators and IBRs behind it are on one phase, or between the same two phases. Two causes need different corrections. The line can have the wrong type, as when a conversion assigns one line type to every service: its impedance is then that of another cable. Or the customer can be three-phase and was recorded on one phase, which overstates unbalance and neutral current. `detail["all_services_three_phase"]` is true when no compared service has fewer phases, which is consistent with the first cause, and `by_linecode` counts the line types. A three-phase service with one phase in use also exists, so the Finding is informational. To remove the unused conductors, apply [`ServicePhaseEdit`](@ref) with `operation = :collapse` and `assign = :loaded_phase`; services with equipment between two phases need a correction by hand. One Finding for the network, with the first 20 services in `detail["services"]`; the full list is in `results[:service_areas]["service_lines"]`. |
+
 ### Control devices
 
 | Code | Sev | Trigger & rationale |
@@ -902,6 +914,8 @@ Reason codes of `I.SCENARIO.EXCLUDED` (and of the `ArgumentError` for explicit s
 | | `not_single_phase` | `:rephase` needs a service with one phase conductor and a neutral. |
 | | `not_multi_phase` | `:collapse` needs a service with at least two phase conductors. |
 | | `unresolved_terminal_roles` | A line conductor does not join two phase-role (or neutral) terminals; declare `terminal_conventions`. |
+| | `no_single_loaded_phase` | `assign = :loaded_phase` needs loads, generators and IBRs on exactly one phase of the leaf bus; choose the phase with `phase_by_line`. |
+| | `service_in_segments` | `assign = :loaded_phase` would change only the last of several lines that make up the service; merge them with [`simplify_network`](@ref) first. |
 | | `leaf_has_other_phases` | The leaf bus has phase terminals that the service line does not feed. |
 | | `multi_phase_equipment` | A DELTA or phase-to-phase load, or a generator, IBR, capacitor or multi-terminal shunt, uses a phase that the collapse removes. |
 | [`TransformerSnapEdit`](@ref) | `not_applicable` | The transformer cannot be compared with a reference unit: a regulator, missing voltages or rating, or a single-phase bank. |
