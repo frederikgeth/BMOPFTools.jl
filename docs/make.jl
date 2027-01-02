@@ -148,11 +148,13 @@ makedocs(
                 "How-to" => [
                     "Configure thresholds (TOML)" => "howto_thresholds.md",
                     "Accept and track findings" => "howto_accept_findings.md",
+                    "Check a case against your region" => "howto_regional_checks.md",
                     "Compare earthing with a design practice" => "howto_earthing_profiles.md",
                     "Visualizing a case with Tellegen" => "visualization.md",
                 ],
                 "Explanation" => [
                     "Analysis & reports" => "analysis.md",
+                    "General and regional checks" => "general_regional_checks.md",
                     "How network diagnostics work" => "methodology.md",
                     "Grounding & neutral findings explained" => "grounding_findings.md",
                     "Spatial diagnostics & cleanup review" => "spatial_diagnostics.md",

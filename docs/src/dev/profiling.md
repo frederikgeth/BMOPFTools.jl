@@ -67,6 +67,11 @@ Rules that follow from this structure:
   an explicit inapplicable or indeterminate result outside them; it does not
   guess. New system types get a fixture in `test/data/profiler_systems` and a
   row in [System types and regional practice](../tutorial_system_types.md).
+- **A comparison with one region's data or practice is opt-in.** It reads its region
+  through `_effective_region`, returns `not_covered` where the package has no data
+  for the region, adds a record to the block of `report/regional_checks.jl`, and cites the source of its
+  data. A general check states in `config/default.toml` what its default assumes
+  ([General and regional checks](../general_regional_checks.md)).
 - **Keep the report quiet on a clean case.** The regional fixtures must stay
   free of errors and warnings; `test/profiler_regional_tests.jl` enforces
   it.
