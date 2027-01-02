@@ -222,7 +222,9 @@ function _ground_source_neutrals(net::Dict{String,Any})
     live = Set{Tuple{String,String}}()
     for source in _records(_table(net, "voltage_source"))
         bus, labels = string(get(source, "bus", "")), _labels(get(source, "terminal_map", nothing))
-        foreach((t, v) -> iszero(v) || push!(live, (bus, t)), labels, get(source, "v_magnitude", Float64[]))
+        volts = get(source, "v_magnitude", nothing)
+        volts isa AbstractVector || continue    # reported later, as is an entry that is no number
+        foreach((t, v) -> v isa Real && !iszero(v) && push!(live, (bus, t)), labels, volts)
     end
     added = Dict{String,Any}()
     for id in Set(string(get(source, "bus", "")) for source in _records(_table(net, "voltage_source")))

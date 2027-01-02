@@ -37,7 +37,8 @@ function _dss_jumpers(net)
         end
     end
     for line in _records(_table(net, "line"))
-        Z, n = _line_z_complex(line, codes)
+        # PowerIO reports a line whose impedance cannot be read. It joins nothing here.
+        Z, n = try _line_z_complex(line, codes) catch err; err isa Union{ArgumentError,MethodError} ? (nothing, 0) : rethrow() end
         Z === nothing || join!(line, k -> k > n ? Inf : abs(Z[k, k]))
     end
     for switch in _records(_table(net, "switch"))

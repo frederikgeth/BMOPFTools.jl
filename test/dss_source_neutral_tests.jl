@@ -102,3 +102,34 @@ end
     empty!(bus["perfectly_grounded_terminals"])
     @test first(_quiet(() -> to_dss(net))) == expected
 end
+
+@testset "a field that cannot be read is left to the checks that report it" begin
+    ground = BMOPFTools._ground_source_neutrals
+    message(net) = try
+        _quiet(() -> to_dss(net; allow_unverified_ratings=true))
+        ""
+    catch err
+        sprint(showerror, err)
+    end
+    for volts in (nothing, Any[nothing], Any[nothing, 7200.0, 7200.0], "7200", missing)
+        net = _sn_four_wire()
+        net["voltage_source"]["v"]["v_magnitude"] = volts
+        @test ground(net)["bus"]["s"]["perfectly_grounded_terminals"] == ["n"]
+    end
+    net = _sn_four_wire()
+    net["voltage_source"]["v"]["v_magnitude"] = nothing
+    incomplete = message(net)
+    @test occursin("source v has incomplete voltage constraints", incomplete)
+    delete!(net["voltage_source"]["v"], "v_magnitude")
+    @test message(net) == incomplete
+
+    # The same for a line beside a regulator, and for the buses of a regulator.
+    net = _sn_regulator()
+    net["line"] = _RL("x" => _sn_line("m", "k", ["a", "n"]))
+    net["bus"]["k"] = _rl_bus(["a", "n"])
+    net["line"]["x"]["R_series_1_1"] = nothing
+    @test occursin("READINESS.MATRIX.NONFINITE", message(net))
+    net = _sn_regulator()
+    delete!(net["bus"]["m"], "terminal_names")
+    @test occursin("READINESS.BUS.TERMINALS_EMPTY", message(net))
+end

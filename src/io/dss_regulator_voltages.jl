@@ -152,7 +152,7 @@ end
 function _state_dss_bands!(net, bands)
     for (bus, fields) in bands, (field, v) in fields
         record = net["bus"][bus]
-        n = count(!in(net["terminal_conventions"]["neutral"]), _labels(record["terminal_names"]))
+        n = count(!in(net["terminal_conventions"]["neutral"]), _labels(get(record, "terminal_names", nothing)))
         record[field] = fill(v, field in _DSS_PAIR_BAND ? div(n * (n - 1), 2) : n)
     end
     return net
