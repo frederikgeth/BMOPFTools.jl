@@ -795,7 +795,7 @@
                 "default": ""
               },
               "default": [],
-              "description": "Restricts the comparison to these series of the region, in order of preference; empty uses every series of the region."
+              "description": "Restricts the comparison to these series of the region, in order of preference; empty uses every series of the region. A series that the region does not have is an error, also for the shared region."
             },
             "voltage_rtol": {
               "type": "number",
@@ -835,7 +835,7 @@
                 "default": ""
               },
               "default": [],
-              "description": "Restricts the comparison to these series of the region; empty uses every series. Separates conductors of one code name in two series, such as AL3 and AL5 Oak."
+              "description": "Restricts the comparison to these series of the region; empty uses every series. Separates conductors of one code name in two series, such as AL3 and AL5 Oak. A series that the region does not have is an error, also for the shared region."
             },
             "resistance_rtol": {
               "type": "number",
