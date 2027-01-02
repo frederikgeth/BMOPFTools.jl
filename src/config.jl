@@ -457,7 +457,9 @@ function _config_check_numbers(sec::AbstractDict, prefix::AbstractString;
 end
 
 # A two-letter country code with an optional suffix, in capitals, or "".
-function _config_check_country(value::AbstractString, path::AbstractString)
+function _config_check_country(value, path::AbstractString)
+    value isa AbstractString || throw(ArgumentError(
+        "invalid BMOPFTools configuration:\n  - `$path` must be a string; got $(repr(value))"))
     code = uppercase(strip(value))
     isempty(code) || occursin(r"^[A-Z]{2}(-.+)?$", code) || throw(ArgumentError(
         "invalid BMOPFTools configuration:\n  - `$path` must be a two-letter code such as \"AU\" or \"GB\", " *
@@ -487,12 +489,20 @@ function _effective_region(cfg::AbstractDict, check::AbstractString)
     prov = get(cfg, "provenance", nothing)
     prov isa AbstractDict || return (region="", source="unset")
     section = get(prov, check, nothing)
-    own = section isa AbstractDict ? uppercase(strip(get(section, "region", ""))) : ""
+    given = section isa AbstractDict ? get(section, "region", "") : ""
+    given isa AbstractString || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
+        "`provenance.$check.region` must be a string; got $(repr(given))"))
+    own = uppercase(strip(given))
     own == "NONE" && return (region="", source="off")
     isempty(own) || return (region=own, source="check")
     shared = _config_check_country(get(prov, "region", ""), "provenance.region")
     isempty(shared) ? (region="", source="unset") : (region=shared, source="shared")
 end
+
+# A check's own key names a region that `check` has no data for.
+_no_region_data(check, region, available) = throw(ArgumentError(
+    "`provenance.$check.region`: no reference data for region $(repr(region)); regions with data: " *
+    "$(join(available, ", ")). A region within one of these works too, and \"none\" turns the check off."))
 
 # `config` with `region` as the shared region; the caller's dictionary is not changed.
 function _config_with_region(config::AbstractDict, region::AbstractString)

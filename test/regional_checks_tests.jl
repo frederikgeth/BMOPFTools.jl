@@ -85,6 +85,13 @@ const _RC = RegionalChecksTests
     @testset "AU stands for its states, a state not for another" begin
         reference(region) = analyze(au; region).results[:provenance]["transformer_reference"]
         @test reference("AU")["by_transformer"] == reference("AU-WA")["by_transformer"]
+        # At 433 V only the Queensland units fit, and `AU` finds them as well.
+        qld = deepcopy(au)
+        qld["transformer"]["delta_wye"]["sub"]["v_nom_to"] *= 433 / 415
+        units(region) = get(analyze(qld; region).results[:provenance]["transformer_reference"]["by_transformer"]["delta_wye/sub"],
+                            "band_units", String[])
+        @test !isempty(units("AU")) && all(startswith("AU-QLD-"), units("AU"))
+        @test units("AU") == units("AU-QLD") && isempty(units("AU-WA"))
         vic = reference("AU-VIC")
         @test vic["status"] == "not_covered" && vic["available_regions"] == ["AU-QLD", "AU-WA", "EU", "UK", "US"]
         # A suffix of a covered region uses the data of that region.
@@ -123,10 +130,15 @@ const _RC = RegionalChecksTests
         @test _RC.block(analyze(au; region="uk", config=given))["region"] == "UK"
         @test_throws ArgumentError analyze(au; region="AU", config=given)
         @test_throws ArgumentError analyze(au; region="", config=given)
-        # A partial configuration built by hand works as well.
-        @test _RC.block(analyze(au; region="AU", config=Dict{String,Any}(
-            "provenance" => load_config()["provenance"], "report" => load_config()["report"],
-            (k => v for (k, v) in load_config() if k ∉ ("provenance", "report"))...)))["region"] == "AU"
+        # Partial configurations built by hand work as well.
+        for partial in (Dict{String,Any}("domain_rules" => load_config()["domain_rules"]),
+                        Dict{String,Any}("domain_rules" => load_config()["domain_rules"],
+                                         "provenance" => Dict{String,Any}("region" => "AU-WA")))
+            before = deepcopy(partial)
+            report = analyze(au; region="AU-WA", config=partial)
+            @test _RC.row(report, "transformer_reference")["n_checked"] == 1
+            @test partial == before
+        end
     end
 
     @testset "errors" begin
@@ -134,8 +146,13 @@ const _RC = RegionalChecksTests
         @test_throws ArgumentError analyze(au; region="none")
         # A region no data covers is an error only for the check that asked for it.
         for check in (:transformer_reference, :conductor_reference)
-            @test_throws ArgumentError analyze(au; config=_RC.config(; check => "NZ"))
+            err = try analyze(au; config=_RC.config(; check => "NZ")); nothing catch e; e end
+            @test err isa ArgumentError && occursin("provenance.$check.region", err.msg) && occursin("none", err.msg)
+            bad = Dict{String,Any}("provenance" => Dict{String,Any}(String(check) => Dict{String,Any}("region" => nothing)))
+            @test_throws ArgumentError provenance_analysis(au, Finding[]; config=bad)
         end
+        @test_throws ArgumentError provenance_analysis(au, Finding[];
+            config=Dict{String,Any}("provenance" => Dict{String,Any}("region" => nothing)))
     end
 
     @testset "a call without a region is unchanged, and the caller's configuration too" begin
@@ -166,6 +183,15 @@ const _RC = RegionalChecksTests
         areas = service_area_analysis(au, Finding[]; voltage_levels=levels,
                                       config=_RC.config(shared="UK", load_placement="AU"))
         @test (areas["load_placement"]["region"], areas["load_placement"]["customers_per_connection"]) == ("AU", 1)
+    end
+
+    @testset "a transformer without reference units is counted, not hidden" begin
+        net = parse_bmopf(joinpath(@__DIR__, "data", "ideal_nwinding.json"))
+        @test collect(keys(net["transformer"])) == ["n_winding"]
+        report = analyze(net; region="US")
+        r = _RC.row(report, "transformer_reference")
+        @test (r["n_checked"], r["n_entities"]) == (0, length(net["transformer"]["n_winding"]))
+        @test occursin("0 of 1 transformer comparable", _RC.terminal(report))
     end
 
     @testset "load placement and earthing practice in the block" begin

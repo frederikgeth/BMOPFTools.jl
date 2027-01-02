@@ -81,8 +81,9 @@ _ref_round(x) = round(x; sigdigits=3)
 
 # The units a case of `region` is compared with: those declared for it or for a
 # region it lies in, or else those of the regions within it (`AU` has units only
-# for two of its states). Only the check pools regions: it then compares with a
-# wider band. A pass that writes values needs the region of one unit.
+# for two of its states). Each transformer is then compared with the units of either
+# region that match its voltages. Only the check pools regions: a pass that writes
+# values needs the region of one unit.
 function _reference_units(region)
     wanted = _canonical_region(region)
     units = collect(values(_transformer_type_table()))
@@ -102,7 +103,7 @@ function _check_transformer_reference(net::Dict{String,Any}, findings::Vector{Fi
     units = _reference_units(region)
     if isempty(units)
         # A region asked for by this check is a mistake; the shared one is not.
-        source == "shared" || _check_unit_region(region)
+        source == "shared" || _no_region_data("transformer_reference", region, _unit_regions())
         return Dict{String,Any}("status" => "not_covered", "region" => region,
             "reason" => "no reference transformer units for this region",
             "available_regions" => _unit_regions())

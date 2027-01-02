@@ -7,7 +7,8 @@
 
 # The records of `results[:regional_checks]["checks"]`. `status` is
 #
-#   checked           compared; `n_checked` of `n_entities` were comparable
+#   checked           compared; `n_checked` of `n_entities` were comparable. A
+#                     transformer of a subtype without reference units counts as an entity
 #   general_limits    load placement, judged without a region
 #   not_covered       a region is set, and the package has no data for it
 #   skipped           no region or profile is set, or the check is turned off
@@ -21,16 +22,17 @@ function _regional_checks(results, config)
             "n_checked" => n_checked, "n_entities" => n_entities, "reason" => nothing,
             (String(k) => v for (k, v) in more)...))
 
-    function add_reference(check, table, unit, comparable)
+    function add_reference(check, table, unit, comparable, total=length)
         r = get(provenance, check, Dict{String,Any}("status" => "skipped"))
         records = get(r, table, nothing)
         used = _effective_region(config, check)
         add(check, r["status"], "provenance.$check.region", used.region, used.source; unit,
             n_checked = records === nothing ? nothing : count(comparable, values(records)),
-            n_entities = records === nothing ? nothing : length(records),
+            n_entities = records === nothing ? nothing : total(records),
             reason = get(r, "reason", nothing), available_regions = get(r, "available_regions", nothing))
     end
-    add_reference("transformer_reference", "by_transformer", "transformer", m -> haskey(m, "band_units"))
+    add_reference("transformer_reference", "by_transformer", "transformer", m -> haskey(m, "band_units"),
+                  _ -> results[:inventory]["transformer"]["total"])
     add_reference("conductor_reference", "by_element", "conductor record",
         m -> m["status"] in ("matched", "ambiguous", "inconsistent"))
 
