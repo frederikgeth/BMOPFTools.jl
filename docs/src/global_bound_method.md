@@ -1350,9 +1350,9 @@ end
 @assert isapprox(shifted_bound(low, 20.0, 1.5, 6.0), -1.5; rtol = 1e-6)
 @assert shifted_bound(low, 20.0, 3.0, 6.0) < -1.5          # a larger shift costs more
 @assert shifted_bound(low, 20.0, 1.0, 6.0) == -Inf         # too small: not convex
-(kept_block = penalty_route(low, 20.0).bound,
- optimized = shifted_bound(low, 20.0, 1.5, 6.0),
- larger_shift = shifted_bound(low, 20.0, 3.0, 6.0))
+(kept_block = round(penalty_route(low, 20.0).bound; digits = 3),
+ optimized = round(shifted_bound(low, 20.0, 1.5, 6.0); digits = 3),
+ larger_shift = round(shifted_bound(low, 20.0, 3.0, 6.0); digits = 3))
 ```
 
 The bound does not pass −1.5 here, and the optimum is 1. The multiplier of the

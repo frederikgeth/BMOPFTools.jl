@@ -219,7 +219,8 @@ tighter = BMOPFTools.bound_opf_global_optimum(ctx; full_space=:always)
 @assert "I.GLOBAL.NEGATIVE_CURVATURE" in [f.code for f in loose.findings] # hide
 @assert tighter.diagnostics["full_space"]["route"] == "optimized_shift" # hide
 @assert loose.candidate_gap_relative > 0.4 && tighter.candidate_gap_relative < 0.2 # hide
-(default = loose.candidate_gap_relative, always = tighter.candidate_gap_relative)
+(default = round(loose.candidate_gap_relative; digits=3),
+ always = round(tighter.candidate_gap_relative; digits=3))
 ```
 
 The gap falls from 43 % to 15 % of the objective here and does not close.

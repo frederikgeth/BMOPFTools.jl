@@ -297,14 +297,15 @@ bs = BMOPFTools.bound_opf_global_optimum(cn; full_space=:always)
 @assert max(bn.lower_bound, bnv.lower_bound) < bs.lower_bound < bs.candidate_objective # hide
 @assert bs.candidate_gap_relative < 0.5 * bn.candidate_gap_relative # hide
 @assert "I.GLOBAL.NEGATIVE_CURVATURE" in [f.code for f in bs.findings] # hide
-(gap_default = bn.candidate_gap_relative, gap_verified = bnv.candidate_gap_relative,
- gap_optimized = bs.candidate_gap_relative,
- variables_shifted = bs.diagnostics["full_space"]["shifted_coordinates"],
+(gap_default = round(bn.candidate_gap_relative; digits=3),
+ gap_verified = round(bnv.candidate_gap_relative; digits=3),
+ gap_optimized = round(bs.candidate_gap_relative; digits=3),
  factorizations = bs.diagnostics["full_space"]["factorizations"])
 ```
 
-The gap is a third of what it was, for a few dozen sparse factorizations. It
-does not close, and the same Finding is still reported. Shifts leave the
+The gaps are relative to the objective or the bound, whichever is larger in
+magnitude. The optimized shifts leave a third of the gap of either bound above,
+for a few dozen sparse factorizations. The gap does not close, and the same Finding is still reported. Shifts leave the
 multipliers of the power rows as the solver returned them, which is one limit
 on what they can reach.
 [Reduce a gap caused by negative curvature](@ref global-bounds-curvature) lists
