@@ -528,6 +528,7 @@
     "test/solution_candidate_tests.jl",
     "test/solution_exchange_tests.jl",
     "test/solution_profiling_tests.jl",
+    "test/source_neutral_earthing_tests.jl",
     "test/spatial_analysis_tests.jl",
     "test/spatial_proximity_tests.jl",
     "test/spatial_review_export_tests.jl",

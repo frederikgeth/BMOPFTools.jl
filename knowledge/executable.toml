@@ -429,6 +429,7 @@ source_paths = [
   "src/analysis/topology.jl",
   "src/analysis/provenance/earthing.jl",
   "src/analysis/provenance/wires_grounding.jl",
+  "test/source_neutral_earthing_tests.jl",
   "docs/src/connection_maps.md",
   "test/connection_map_tests.jl",
   "test/data/connection_maps/role_swap.json",
