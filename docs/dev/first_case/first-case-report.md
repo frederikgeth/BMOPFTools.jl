@@ -1,6 +1,6 @@
 # BMOPF Network Summary: case_development_example
 
-**Generated:** 2027-01-02 08:22:41  
+**Generated:** 2027-01-02 10:17:33  
 **Findings:** 0 errors · 1 warnings · 11 info  
 **Convention:** LV_230V: 4-wire; 1 grounding point(s); series-only line model
 
@@ -9,6 +9,9 @@
 
 **Assessment coverage:** 2 assessed, 0 indeterminate, 1 skipped, 7 not applicable (of 10 tracked checks; not a validation score).
 - structural schema: skipped for 1 of 1 document(s) — unsupported schema structural validation skipped (1)
+
+**Regional checks:** no region set, so transformer and conductor data were not compared with regional references.
+Set one with `analyze(net; region="AU-QLD")`, or `provenance.region` in a configuration file.
 
 ## 1. Component Inventory
 

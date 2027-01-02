@@ -1,6 +1,6 @@
 # BMOPF Network Summary: eu_tn_four_wire
 
-**Generated:** 2027-01-02 08:26:57  
+**Generated:** 2027-01-02 10:21:40  
 **Findings:** 0 errors · 0 warnings · 7 info  
 **Convention:** MV_5.8kV: no branch conductors represented; LV_231V: 4-wire; 1 grounding point(s); series-only line model
 
@@ -11,6 +11,9 @@
 - structural schema: skipped for 1 of 1 document(s) — unsupported schema structural validation skipped (1)
 - boundary distance: indeterminate for 1 of 2 galvanic zone(s) — unresolved boundary (1); not applicable for 1 — single bus zone (1)
 - feeder threshold: indeterminate for 1 of 2 galvanic zone(s) — unresolved boundary (1); not applicable for 1 — single bus zone (1)
+
+**Regional checks:** no region set, so transformer and conductor data were not compared with regional references.
+Set one with `analyze(net; region="AU-QLD")`, or `provenance.region` in a configuration file.
 
 ## 1. Component Inventory
 
