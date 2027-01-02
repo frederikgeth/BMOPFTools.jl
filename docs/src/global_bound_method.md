@@ -143,9 +143,8 @@ lower bound, and a certificate also needs a feasible upper bound.
 ## [Where the ideas come from](@id global-bound-attribution)
 
 The curvature *test* and the *bound* when it fails come from different
-lines of work, and it helps to keep them apart. Figure 4 pairs each
-inherited ingredient with what this note adds to it; the table gives the
-sources, and the [main sources at the end of this
+lines of work, and it helps to keep them apart. The first table gives the source of each idea
+and where this note uses it; the [main sources at the end of this
 page](@ref global-bound-references) list them in full.
 
 | Idea | Source | Used here |
@@ -160,10 +159,16 @@ page](@ref global-bound-references) list them in full.
 | Ceiling of Lagrangian bounds for AC OPF | Zhang, Kim, Zavala (2022) [ref. 61](references.md#refs) | Proposition 1 |
 | Exact elimination of the circuit laws; box rules on the stored rows; exact-rational proof on the solver's coefficients; unbalanced four-wire scope | this note | Sections 3, 5, 6, 10 |
 
-![Two columns joined by arrows. Inherited: Lagrangian bound at a local solver's multipliers in OPF (Phan 2012); KKT plus PSD Hessian test (Molzahn, Lesieutre, DeMarco 2014); rigorous bounds from approximate duals (Neumaier–Shcherbina 2004, Jansson et al. 2008); αBB diagonal shift (Adjiman et al. 1998); feasibility-based bounds tightening (Belotti et al. 2010). Added in this note: application to the unbalanced current-voltage OPF; the test along the circuit laws after exact elimination; the same bounding applied to the reduced Lagrangian of a local OPF solve, whether the test passes or not; a shift proved in exact rationals; a box from the solver model's own rows.](assets/global_bounds/flow_contributions.svg)
+The second table pairs each inherited ingredient with what this note adds to
+it.
 
-*Figure 4.* Inherited ingredients (left) and what this note adds to each
-(right).
+| Inherited | Added in this note |
+|---|---|
+| Lagrangian bound at a local solver's multipliers in OPF | applied to the explicit-neutral current-voltage OPF on unbalanced feeders |
+| KKT + PSD Lagrangian Hessian ⇒ global, as an OPF test | curvature tested along the circuit laws, after exact elimination |
+| Rigorous bounds: pay for dual residuals with primal bounds | applied to the reduced Lagrangian of a local OPF solve, whether the test passes or not |
+| Diagonal shift that convexifies over a box (αBB) | shift proved in exact rationals on the stored coefficients |
+| Feasibility-based bounds tightening | box derived from the solver model's own rows (caps, power rows) |
 
 ### Compared with `testGlobalOpt`
 
@@ -389,13 +394,13 @@ exactly, so that every number below can be checked against the very model the
 code sees. Substituting ``V = 1 - rI`` gives ``I^2 - 4I + 3 = 0``, whose roots
 are the familiar high- and low-voltage solutions ``(I, V) = (1, 3/4)`` and
 ``(3, 1/4)``. The feasible set consists of these two points, so both are
-local minima, and the global optimum is ``I = 1``. Figure 5 shows the
+local minima, and the global optimum is ``I = 1``. Figure 4 shows the
 geometry: the affine set is the line of Ohm's law, and it meets the load's
 hyperbola in exactly these two points.
 
 ![The (I, V) plane with Ohm's law V = 1 − I/4 as a straight line, the load V·I = 3/4 as a hyperbola, and their two intersections at (1, 3/4) and (3, 1/4) inside the variable box.](assets/global_bounds/circuit_plane.svg)
 
-*Figure 5.* The worked example in the ``(I, V)`` plane. Ohm's law is the
+*Figure 4.* The worked example in the ``(I, V)`` plane. Ohm's law is the
 affine set (a line); the load is a hyperbola. Their two intersections are
 the whole feasible set, so each is an isolated local minimum. The direction
 ``Z`` keeps Ohm's law and leaves the hyperbola.
@@ -591,7 +596,7 @@ but looser.
 
 ![A concave function on the interval from −1 to 1 and two convex underestimators obtained by adding a multiple of w² − 1: with the optimal multiple, the free minimum is −1, the true minimum; with a larger multiple, it is −1.5625.](assets/global_bounds/curvature_payment.svg)
 
-*Figure 6.* The one-dimensional example. Adding ``\tfrac{S}{2}(w^2 - 1)``,
+*Figure 5.* The one-dimensional example. Adding ``\tfrac{S}{2}(w^2 - 1)``,
 which vanishes at the ends of the box and is negative inside, gives a convex
 function below ``\varphi`` on the box. With the optimal shift its free
 minimum is the true minimum −1; an oversized shift pushes the free minimum
@@ -1107,7 +1112,7 @@ voltage displacement ``d_V`` first, which is possible because its pivot
 ```
 
 This is the reduced curvature ``M = 2yr`` of Section 3 minus a term that
-vanishes as ``\sigma`` grows (Figure 7). At the high-voltage solution
+vanishes as ``\sigma`` grows (Figure 6). At the high-voltage solution
 (``y = 2``, ``M = 1``) it is ``1 - 4/\sigma``, positive exactly when
 ``\sigma > 4``: that is the multiple Finsler's lemma asks for. The minimum
 over ``d_I`` is then 0, and the bound is 1, the objective. With a weight that
@@ -1120,7 +1125,7 @@ low-voltage solution (``y = -2``, ``M = -1``) the curvature is
 
 ![The curvature left on the current, 2yr − y²/σ, against the penalty weight σ on a logarithmic axis: at the high-voltage solution it crosses zero at σ = 4 and rises to 1; at the low-voltage solution it stays below −1 and rises to it.](assets/global_bounds/penalty_curvature.svg)
 
-*Figure 7.* The worked example without a basis: the curvature left on the
+*Figure 6.* The worked example without a basis: the curvature left on the
 current after the voltage is minimized out of the penalized Lagrangian. It
 rises to the reduced curvature of Section 3 from below. At ``I = 1`` it is
 positive from ``\sigma = 4`` on; at ``I = 3`` no weight makes it positive.
@@ -1231,7 +1236,7 @@ The estimate therefore tries the weights 10² to 10⁸ in decades. Every weight
 that gives a bound gives a valid one, so the largest is kept. The trials
 stop at a bound within 10⁻⁴ (relative) of the candidate's objective, and
 when two consecutive weights leave the kept block with negative curvature
-that the larger weight did not halve: by the monotonicity seen in Figure 7,
+that the larger weight did not halve: by the monotonicity seen in Figure 6,
 a larger weight is then not expected to remove it.
 
 **What is bounded and what is estimated.** As in the rest of the estimate,
@@ -1269,14 +1274,14 @@ meant to cover it, and nothing proves that it does. Both figures are
 reported, in `diagnostics["full_space"]["kept_block_rounding"]`.
 
 **Choosing between the routes.** Both routes give valid bounds, so the
-estimate may take the larger (Figure 8). A bound from the penalty route
+estimate may take the larger (Figure 7). A bound from the penalty route
 within 10⁻⁴ (relative) of the candidate's objective is returned as it is.
 Otherwise the basis elimination runs as well: when the penalty route refused,
 its result is the answer, and when both gave a bound the larger is returned.
 
 ![A flow from the Lagrangian through a decision on the number of affine equalities to the two routes: the penalized Hessian without a basis, and the basis elimination. The penalty route's bound is returned when it is within 10⁻⁴ of the candidate; otherwise the basis elimination runs as well and the larger bound is returned.](assets/global_bounds/flow_two_routes.svg)
 
-*Figure 8.* The two routes of the estimate. The penalty route runs first on
+*Figure 7.* The two routes of the estimate. The penalty route runs first on
 models with more than `dense_limit` affine equalities. The basis elimination
 runs when that route refuses or leaves a gap above 10⁻⁴, and also on every
 smaller model.

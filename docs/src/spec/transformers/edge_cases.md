@@ -67,7 +67,11 @@ ungrounded wye needs a neutral terminal on a bus that is not otherwise earthed.
 
 ## 3. Network well-posedness
 
-![Left: ideal units in parallel. Right: a secondary with no ground reference.](assets/ideal_networks.svg)
+A network of valid transformers can still have no solution, or more than one.
+The figure shows two such networks, treated under
+"Ideal elements in a loop" and "Missing ground reference":
+
+![Left: two ideal units in parallel between the same buses, which form a loop of exact voltage relations. Right: a transformer secondary with no path to ground, whose voltages to earth are not determined.](assets/ideal_networks.svg)
 
 ### Ideal elements in a loop
 

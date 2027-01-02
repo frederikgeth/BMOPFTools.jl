@@ -28,6 +28,8 @@ Each value's basis is a source, read as printed (or by a rule the source states,
 
 ## Impedance, X/R and losses against rating
 
+Each marker in the three figures stands for a three-phase unit of the tables below.
+
 ![Short-circuit impedance of every three-phase unit against rating, with the IEC 60076-5 minimum](assets/transformer_units/impedance.svg)
 
 The dashed step is the recognized minimum impedance of IEC 60076-5 Table 1. Units of both Australian utilities sit below it at 25 kVA (and Horizon Power at 63 kVA), and the flat ENWL impedance sits below it from 800 kVA; the test suite records these units by name.

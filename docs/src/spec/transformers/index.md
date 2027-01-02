@@ -100,9 +100,9 @@ current is what Kirchhoff's current law at the bus sees (it enters with a $+$
 sign, see [Buses](../bus.md)). It is the sum of the coil currents incident on
 that terminal plus any shunt or grounding current. For a delta winding this
 difference matters: a delta terminal current is the difference of two coil
-currents.
+currents, as the figure shows for one coil of each kind.
 
-![Coil incidence for a wye coil and a delta coil.](assets/coil_incidence.svg)
+![Left, a wye coil between a phase terminal and the neutral: its coil current is the terminal current. Right, a delta coil between two phase terminals: each terminal joins two coils, so its current is the difference of two coil currents.](assets/coil_incidence.svg)
 
 Collecting coil voltages and terminal voltages into vectors, the coil–terminal
 incidence matrix $\textcolor{red}{\mathbf{A}_x}$ (entries $+1$ at $p_c$, $-1$ at

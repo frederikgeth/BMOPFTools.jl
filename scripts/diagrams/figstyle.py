@@ -265,6 +265,8 @@ def _lone_letter_is_math(s: str, m: re.Match) -> bool:
                                    or _PHASE_AFTER.match(s, m.end())):
         return False
     before = s[:m.start()].rstrip()
+    if m.group(1).isupper() and before.endswith("bus"):     # a bus by name
+        return False
     if re.search(r"(?:^|[^A-Za-z])(?:in|per)$", before) \
             or before[-1:] in ("/", "]") or before[-1:].isdigit():
         return False
@@ -760,7 +762,7 @@ def self_test() -> list[str]:
                           ("f(x)", "fx"), ("load a-n", "an"), ("coil a–c", "ac"),
                           ("[a, n] or [a, b]", "anab"), ("phase a only", "a"),
                           ("the phase-a current", "a"), ("a shunt from n", "n"),
-                          ("A cap", ""), ("a", "a"), ("a-earth", "a"), ("[207, 258] V", ""), ("30 A, b-n", "bn")):
+                          ("A cap", ""), ("a", "a"), ("a-earth", "a"), ("[207, 258] V", ""), ("30 A, b-n", "bn"), ("bus B", ""), ("bus j", "j")):
         got = "".join(re.findall(r"\\ensuremath\{([A-Za-z])\}", text_tex(label)))
         if got != italic:
             fails.append(f"text_tex({label!r}) sets {got!r} in math, expected {italic!r}")

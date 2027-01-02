@@ -103,7 +103,7 @@ The ratio on its own is in currency per watt-hour, so a price recomputed from
 the exported duals without the factor 1000 comes out a thousand times too
 small.
 
-![Ports at one bus](assets/prices/ports.svg)
+![Four terminals a, b, c and n of one bus above an earth line, each with its voltage and its nodal price. Colored links mark the ports a-n, a-b and a-earth; each port price follows from the two nodal prices and the two voltages it joins.](assets/prices/ports.svg)
 
 The same formula covers every port: phase to neutral, phase to earth (where
 ``\mu = 0`` and ``U = 0``) and phase to phase. A price to earth exists only
@@ -137,7 +137,7 @@ The energy part stays at 0.30 even where a local generator sets the price. At
 the a-n port in Case 2, loss and congestion bring the total to the local
 generator's marginal cost of 1.20.
 
-![How a price is decomposed](assets/prices/decomposition.svg)
+![Two columns. Left, the price: add dP + j dQ at one port, solve the OPF again, and read the change of the optimal cost. Right, the parts: add the same power with generators, IBRs and taps held, take the power-flow response, and value it as energy, loss, demand, voltage, congestion and device parts, which add up exactly to the price.](assets/prices/decomposition.svg)
 
 The split answers a narrower question than the price does. To attribute the
 cost, the decomposition holds the dispatch of generators, IBRs and taps where
@@ -150,9 +150,11 @@ conditions under which the energy and loss parts are separated.
 
 ## The test feeder
 
-![The test feeder](assets/prices/feeder.svg)
+All cases use one feeder:
 
-All cases use one feeder. An ideal 230 V three-phase source with an earthed
+![A 230 V source with a grounded neutral feeds bus src. A four-wire line, resistance r per phase and r_n in the neutral, leads to bus b2, where a load connects phase a to the neutral. The neutral of b2 is grounded in Case 3 only.](assets/prices/feeder.svg)
+
+An ideal 230 V three-phase source with an earthed
 neutral sells energy at 0.30 per kWh. One four-conductor line with 0.1 Ω on
 each phase and 0.1 Ω on the neutral runs to a load bus `b2`, whose neutral
 floats unless a case earths it. We read prices at four ports of `b2`: a-n,
@@ -286,7 +288,7 @@ neutral losses fall. Nothing flows back to the source on any phase. The
 b-earth withdrawal returns through the earth, leaves the neutral current
 alone, and to first order changes no losses, so its price is the tariff.
 
-![Neutral current cancellation](assets/prices/neutral_cancellation.svg)
+![Phasor triangle: the phase-a current I_a and a small current dI_b that lags it by 120 degrees add up to a neutral current shorter than I_a.](assets/prices/neutral_cancellation.svg)
 
 The marginal loss of b-n has an exact closed form,
 ``2 r_n I\,\mathrm{Re}(1/U_{bn})/(1-\kappa)`` watts per watt, where ``I`` is
@@ -382,7 +384,7 @@ by ``-Z_{ba} I_a``. With ``I_a`` roughly in phase with ``U_a`` and a reactive
 mutual impedance, that change lengthens phase b's voltage and shortens phase
 c's (left panel):
 
-![How one phase moves another](assets/prices/cross_phase.svg)
+![Two phasor diagrams. Left, mutual reactance with an earthed neutral: U_b gets longer and U_c shorter. Right, a floating neutral moves toward phase a: U_an gets shorter, U_bn and U_cn longer.](assets/prices/cross_phase.svg)
 
 *Both panels: 20 kW on phase a; gray is the voltage before the load, and the
 labels say which magnitudes rise and which fall. Left, neutral grounded at b2:

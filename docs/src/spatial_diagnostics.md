@@ -139,7 +139,11 @@ reported and left unapplied. Existing positions and routes are kept unless
 
 ### Keep the different lengths separate
 
-![Bus chord, routed polyline, route endpoint gap and distinct declared physical and electrical lengths.](assets/spatial/length-evidence.svg)
+The figure shows one line on a map. The dashed chord joins the coordinates of
+its two buses, the solid route joins the stored vertices, and the gap is the
+distance from the end of the route to the bus it should reach.
+
+![Line between bus A and bus B on a map: a dashed straight chord joins the buses, a solid polyline route starts at bus A and ends at a route end some distance from bus B, and a dotted line marks that endpoint gap.](assets/spatial/length-evidence.svg)
 
 A line can carry several lengths with different meanings: the physical length
 (`meta.physical_length_m`), the declared electrical length that scales impedance,
@@ -161,7 +165,13 @@ alternative bus is listed as a lead, never selected as a replacement.
 
 ### Shared locations can be intentional
 
-![Separate MV and LV circuits share pole locations; transformer ports can coincide without being the same bus.](assets/spatial/shared-infrastructure.svg)
+Two things at one location on the map can be two separate things in the
+network model. In the figure, an MV and an LV circuit hang on the same poles,
+and the model has four buses and two lines:
+
+![Left, the map: two poles carry an MV conductor and an LV conductor. Right, the model: MV bus A joined to MV bus B by one line, and LV bus A joined to LV bus B by another, with no connection between the two.](assets/spatial/shared-infrastructure.svg)
+
+The two routes are drawn apart here; their recorded coordinates may be identical.
 
 MV and LV circuits often share poles, and same-voltage parallel circuits may share
 a route. A transformer has several ports at one location; an open switch can
@@ -178,7 +188,12 @@ Finding.
 
 ### A nearby series path is not a redundant circuit
 
-![A direct A-to-B line has four terminal labels; an A-to-J-to-B path has two and an intermediate grounding shunt.](assets/spatial/direct-series.svg)
+In the figure, a direct line and a path through bus J join the same two buses:
+
+![A direct line with terminals 1 to 4 joins bus A to bus B. A second path runs from A to J and from J to B on terminals 1 and 4 only, and bus J has a shunt to earth and a load.](assets/spatial/direct-series.svg)
+
+On a map the two almost coincide, but they carry different conductors, and the
+load and the shunt at J hang on the second path only.
 
 The direct/series check compares bus chords and declared incidence: a direct line
 whose endpoints are also joined by a line-only path of similar chord length. That
@@ -205,20 +220,19 @@ energization.
 
 ## Category, priority and disposition are separate
 
-![Evidence categories, P3-to-P1 inspection order and human dispositions are separate axes; incomplete coverage remains visible.](assets/spatial/review-workflow.svg)
-
 Every queue item is described on three independent axes:
 
-- **Category** — what the automated evidence supports: `context_only`,
-  `needs_information`, `review_candidate` or `data_inconsistency`. A
-  `data_inconsistency` identifies conflicting declarations without saying which
-  is wrong. No automated category means "confirmed issue".
-- **Priority** — the order of inspection, P3 first to P1 last, with directly
-  attached loads and component counts as tie-breakers. Priority is ordinal: it is
-  not an error probability, electrical severity or downstream impact.
-- **Disposition** — the reviewer's decision: `confirmed_issue`,
-  `needs_information`, `deferred`, `accepted_modeling` or `resolved`. Only a
-  reviewer sets it.
+| Axis | Set by | What it says | Values |
+|---|---|---|---|
+| Category | the package | what the automated evidence supports | `context_only`, `needs_information`, `review_candidate`, `data_inconsistency` |
+| Priority | the package | the order of inspection | P3 (first), P2, P1 (last) |
+| Disposition | the reviewer only | the decision | `confirmed_issue`, `needs_information`, `deferred`, `accepted_modeling`, `resolved` |
+
+- **Category**: a `data_inconsistency` identifies conflicting declarations
+  without saying which is wrong. No automated category means "confirmed issue".
+- **Priority** is ordinal, with directly attached loads and component counts as
+  tie-breakers. It is not an error probability, electrical severity or
+  downstream impact.
 
 Decisions never change categories or counts. They move items between the
 attention, context and reviewed views of the report: unreviewed context sits apart

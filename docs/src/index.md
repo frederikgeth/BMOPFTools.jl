@@ -36,9 +36,10 @@ The sections in the sidebar follow the order of a study: understand the data,
 inspect and prepare the case, run the study, and verify the result. When
 verification raises a question about the input, you go back to the case.
 Advanced formulations and automation are branches you take when a task needs
-them. You do not need them for the first walkthrough.
+them. You do not need them for the first walkthrough. In the figure, solid
+arrows are the learning route and dashed arrows the optional branches.
 
-![Learning map: Getting started leads to network models, case inspection and preparation, studies, and verification. Verification can return to case review. Advanced formulations and automation are optional branches; reference supports every stage.](assets/documentation-map.svg)
+![Learning map: Getting started leads to network models, case inspection and preparation, studies, and verification. Verification can return to case review. Advanced formulations and automation are optional branches; reference supports every stage.](assets/overview/documentation_map.svg)
 
 | Section | What you do there | Start with |
 |---|---|---|

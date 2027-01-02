@@ -215,6 +215,9 @@ def render(data) -> str:
         "",
         "## Impedance, X/R and losses against rating",
         "",
+        "Each marker in the three figures stands for a three-phase unit of the tables "
+        "below.",
+        "",
         f"![Short-circuit impedance of every three-phase unit against rating, with the IEC 60076-5 minimum]({FIGS}/impedance.svg)",
         "",
         "The dashed step is the recognized minimum impedance of IEC 60076-5 "
