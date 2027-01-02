@@ -224,13 +224,20 @@ active_fraction = 0.01
 # generation), with an absolute floor [W, var]
 power_balance_rtol = 0.01
 power_balance_abs = 1.0
-# Load setpoint and load-model power residual, per coil: an absolute part
-# [W, var], which alone decides at a zero setpoint, plus a fraction of the
-# coil's apparent power |P + jQ| (the setpoint, or the load model at the
-# reported voltage). The default fraction equals device_power_rtol, the
-# agreement the same reported power must have with V · conj(I)
+# Load setpoint and load-model power residual, per coil: a residual fails above
+# an absolute part [W, var], which alone decides at a zero setpoint, plus a
+# fraction of the coil's apparent power |P + jQ| (the setpoint, or the load model
+# at the reported voltage). The fraction admits a power flow that OpenDSS solved
+# at its default convergence tolerance of 1e-4, which left up to 1.6e-4 of the
+# load on feeders with up to 29 % voltage drop
 load_residual_abs = 1.0
-load_residual_rtol = 1e-6
+load_residual_rtol = 5e-4
+# To pass, the residual must also be at most this [W, var] plus
+# load_residual_rtol times the apparent power. One between this and the failure
+# limit is not assessed: 1 W is a large part of a small load. Ipopt's
+# tolerance of 1e-8 on the default 1 MVA base is 0.01 W; five times that.
+# Applies to the device-power check below as well
+power_resolution_W = 0.05
 # Residual of a constant power factor or a Volt-var curve, relative to the device
 # rating
 pf_residual_rtol = 1e-3

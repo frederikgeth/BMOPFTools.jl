@@ -106,7 +106,9 @@ voltage bases. Only the voltage-dependent injections make ``J`` vary, so
 ``\gamma`` is bounded term by term of their load laws. In the Euclidean norm
 ``\|J^{-1}\| = 1/\sigma_{\min}``, and ``\beta = 1/s`` once
 ``\sigma_{\min} \ge s`` is shown: ``J^\top J - s^2 I`` has a Cholesky
-factorization exactly when ``\sigma_{\min} > s``. The check tries ``s`` at half
+factorization exactly when ``\sigma_{\min} > s`` in exact arithmetic. The check
+factorizes in Float64 and does not bound the rounding, so ``s`` is a numerical
+lower bound, not a certified one. It tries ``s`` at half
 the inverse-iteration estimate of ``\sigma_{\min}``, then smaller, so it costs
 one sparse factorization (the exact ∞-norm of ``J^{-1}`` would cost one solve per
 real coordinate).

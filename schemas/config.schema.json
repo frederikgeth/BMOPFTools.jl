@@ -461,8 +461,13 @@
         },
         "load_residual_rtol": {
           "type": "number",
-          "default": 1e-06,
+          "default": 0.0005,
           "description": "Relative part of the load residual tolerance: a fraction of the apparent power of the coil's setpoint, or of its load law at the reported voltage. `0` leaves the absolute part alone."
+        },
+        "power_resolution_W": {
+          "type": "number",
+          "default": 0.05,
+          "description": "To pass, the power of a load coil against its setpoint or load law, or of any device coil against V·conj(I), may be off by at most this plus `load_residual_rtol` times the apparent power. A larger residual below the failure limit of its check, whose absolute part is `load_residual_abs`, is not assessed. A value of `load_residual_abs` or more has no effect."
         },
         "pf_residual_rtol": {
           "type": "number",

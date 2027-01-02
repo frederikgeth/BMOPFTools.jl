@@ -2099,11 +2099,11 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
     out["n_inv_active"]     = n_inv_active
 
     # ── Load constraint residuals ─────────────────────────────────────────────
-    # Active and reactive residuals share one tolerance per coil, scaled by the
-    # apparent power the residual is measured from: a floor alone would be 2e-7 of
-    # a 5 MW load. An infinite reference would make the tolerance infinite too, so
-    # a residual that is not finite always exceeds it.
-    load_tol(p, q) = tolerances["load_residual_abs"] + tolerances["load_residual_rtol"] * hypot(p, q)
+    # Active and reactive residuals share the limits of `_power_limits` per coil,
+    # scaled by the apparent power the residual is measured from. An infinite
+    # reference would make them infinite too, so a residual that is not finite
+    # always exceeds them.
+    load_limits(p, q) = _power_limits(tolerances, tolerances["load_residual_rtol"], hypot(p, q))
     exceeds(err, tol) = !isfinite(err) || err > tol
     tol_text(tol) = isfinite(tol) ? "above the tolerance of $(round(tol; sigdigits=3)) W / var" :
                                     "which no result can meet because the required power is not finite"
@@ -2160,7 +2160,7 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
                 if isnan(p_err) || isnan(q_err)        # the setpoint is not a number
                     unassessed_load("load_model_not_evaluated", t_ph); continue
                 end
-                resid_tol = load_tol(p_ref, q_ref)
+                pass_tol, resid_tol = load_limits(p_ref, q_ref)
                 if exceeds(p_err, resid_tol) || exceeds(q_err, resid_tol)
                     n_load_resid += 1
                     push!(findings, Finding(ERROR, "E.SOL.LOAD_RESIDUAL",
@@ -2172,6 +2172,8 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
                         Dict{String,Any}("load"=>lid,"terminal"=>t_ph,
                                          "p_err"=>p_err,"q_err"=>q_err,"tolerance"=>resid_tol,
                                          "p_nom"=>p_ref,"q_nom"=>q_ref)))
+                elseif max(p_err, q_err) > pass_tol
+                    unassessed_load("power_not_resolved", t_ph)
                 end
             else
                 # Voltage-dependent load: pd ≠ p_nom is expected.
@@ -2213,7 +2215,7 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
                 end
 
                 p_err = abs(pd - pd_model); q_err = abs(qd - qd_model)
-                resid_tol = load_tol(pd_model, qd_model)
+                pass_tol, resid_tol = load_limits(pd_model, qd_model)
                 if exceeds(p_err, resid_tol) || exceeds(q_err, resid_tol)
                     n_load_model_resid += 1
                     push!(findings, Finding(ERROR, "E.SOL.LOAD_MODEL_RESIDUAL",
@@ -2231,6 +2233,8 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
                                          "tolerance"=>resid_tol,
                                          "p_nom"=>p_ref,"q_nom"=>q_ref,
                                          "W"=>W,"v_nom"=>Vnom)))
+                elseif max(p_err, q_err) > pass_tol
+                    unassessed_load("power_not_resolved", t_ph)
                 end
 
                 # Accumulate for VD summary.

@@ -158,7 +158,7 @@ ConductorLoading
 diagnostics; a dual or infeasibility certificate is not a primal operating point.
 When no candidate exists, variable-derived results are NaN. `feasible` means the
 solver reported a feasible or nearly feasible primal status; it is not
-independent validation (see [Verification report fields](@ref results-verification)).
+a check of the point (see [Verification report fields](@ref results-verification)).
 
 ## `bus` — voltages
 
@@ -598,9 +598,17 @@ are not in `result["opt_profile"]` itself.
 
 ## [Verification report fields (`profile_solution`)](@id results-verification)
 
-The fields above are what the solver returned. [`profile_solution`](@ref) checks
-such a result independently and returns a [`SolutionReport`](@ref); this section
-describes what it reports.
+The fields above are what the solver returned. [`profile_solution`](@ref)
+recomputes the circuit equations and limits from the case and the reported values,
+and returns a [`SolutionReport`](@ref); this section describes what it reports.
+
+The checker is independent of the JuMP model, not of the code that reads the case.
+It shares with the model builder the functions that interpret the case, such as
+those that find the neutral of a device, the grounding of a transformer neutral
+and the voltage base of an IBR control law. An error in one of them affects the
+model and its check alike. The aggregate power balance also uses the `losses` that
+the result reports. For evidence that does not depend on this package, compare with
+another tool ([solution projection](solution_projection.md)).
 
 The report's `results` field is a dictionary with the entries `:verdict`,
 `:solution`, `:optimization`, `:transformer_loading` and `:voltage_zones`.
@@ -827,6 +835,33 @@ reported currents may be right, but the voltages cannot confirm them. Report the
 voltages in full precision. `current_residual_max_A` caps both limits where you want
 a larger residual to fail.
 
+The power of a device coil is judged in the same two steps, both against its
+setpoint or load law (`load_setpoints_and_models`) and against ``V I^*`` of the
+reported voltage and current (`device_power`). With ``S`` the apparent power of the
+coil:
+
+| Check | Fails above | Passes up to |
+|---|---|---|
+| setpoint or load law | `load_residual_abs + load_residual_rtol × S` (1 W + 0.05 % of S) | `power_resolution_W + load_residual_rtol × S` (0.05 W + 0.05 % of S) |
+| ``V I^*`` | `load_residual_abs + device_power_rtol × S` (1 W + 1e-6 S) | the smaller of that limit and `power_resolution_W + load_residual_rtol × S` |
+
+Each limit applies to the active and the reactive residual of each coil, never to a
+device total. For a voltage-dependent load, ``S`` is the power of the load law at
+the reported voltage. Where ``S`` is zero, the absolute part alone decides. A
+residual between the two limits is not assessed (`power_not_resolved`): for a 5 W
+load that is an error between 1 % and 20 %. For ``V I^*``, only coils below about
+2 kVA have such a gap.
+
+- The relative part of 5e-4 admits a power flow that OpenDSS solved at its default
+  convergence tolerance of 1e-4. On a feeder with a 15 MW load and up to 29 %
+  voltage drop, such a solution missed the setpoint by up to 1.6e-4 of the load.
+  The other equation checks are stricter: on that feeder, from a voltage drop of 5 %, the
+  same solution fails the nodal balance. Solve at 1e-6 or tighter to have a result
+  checked.
+- The 0.05 W is five times the 0.01 W that Ipopt's tolerance of 1e-8 is worth on the
+  default 1 MVA power base. Raise `power_resolution_W` for a result solved on a
+  larger base.
+
 Current magnitudes (`cm_fr`, `cm_to`, `cm`, `cgm`) are redundant with the
 rectangular currents beside them. Wherever both are supplied, the limit
 checks use the magnitude of the rectangular current, which the equation
@@ -872,6 +907,7 @@ detail of one `W.SOL.CHECK_UNASSESSED`. Any entry keeps the verdict from being
 | `line_primitive_unavailable` | `line_end_currents` | The line has no usable impedance, or a conductor of exactly zero impedance, so the voltages do not determine its current |
 | `transformer_needs_ideal_coupling` | `terminal_kcl`, `transformer_winding_currents` | The leakage impedance is zero or too small to determine a winding current |
 | `voltages_do_not_resolve_current` | `terminal_kcl`, `line_end_currents`, `transformer_winding_currents`, `derived_currents` | The residual is not small against the physical current, but a relative voltage error of `kcl_rtol` or `branch_current_rtol` could explain it |
+| `power_not_resolved` | `load_setpoints_and_models`, `device_power` | The power of a device coil is off by more than a solved result leaves (`power_resolution_W`), but by less than `load_residual_abs` would fail |
 | `transformer_record_unreadable` | `terminal_kcl`, `transformer_winding_currents`, `ideal_connections` | The winding equations cannot be read from the case |
 | `unsupported_device_geometry` | `terminal_kcl`, `device_power` | The checker does not know the device's connection |
 | `missing_voltage`, `missing_device_current`, `missing_device_current_or_power`, `missing_line_current`, `missing_switch_current`, `missing_earth_current`, `missing_winding_current`, `missing_transformer_tap`, `invalid_transformer_tap`, `missing_dc_port_current` | the check that reads it | The result lacks the value, or reports one that cannot be read |

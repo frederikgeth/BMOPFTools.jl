@@ -438,6 +438,12 @@ unit = ""
 findings = ["E.SOL.LOAD_RESIDUAL", "E.SOL.LOAD_MODEL_RESIDUAL"]
 used_by = ["profile_solution", "solution_check"]
 
+["solution.power_resolution_W"]
+effect = "To pass, the power of a load coil against its setpoint or load law, or of any device coil against V·conj(I), may be off by at most this plus `load_residual_rtol` times the apparent power. A larger residual below the failure limit of its check, whose absolute part is `load_residual_abs`, is not assessed. A value of `load_residual_abs` or more has no effect."
+unit = "W, var"
+findings = ["W.SOL.CHECK_UNASSESSED"]
+used_by = ["profile_solution", "solution_check"]
+
 ["solution.pf_residual_rtol"]
 effect = "Reports an IBR coil off its constant power factor by more than this fraction of its rating, or off its Volt-var curve by more than this fraction of the base of the curve."
 unit = ""

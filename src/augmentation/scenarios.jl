@@ -162,7 +162,7 @@ _case_hash(net) = bytes2hex(SHA.sha256(Vector{UInt8}(_case_canonical(net))))
 Materialize and solve each scenario independently using the supplied `solve(net)`
 callback. Keep failed attempts as rows; interrupts propagate. Duplicate names are
 rejected. Rows contain exact in-memory case hashes, resolved settings, solver
-termination, and the standard independent solution profile. `completed` means
+termination, and the standard solution profile ([`profile_solution`](@ref)). `completed` means
 execution completed, not that feasibility or optimality was established. Full
 results are optional; no files are written. Record solver options separately in
 [`write_case_log`](@ref) when releasing results.

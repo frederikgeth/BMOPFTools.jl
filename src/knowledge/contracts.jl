@@ -2301,7 +2301,7 @@ Check the initial executable portion of scientific contract
 `claimed_solution_validity`. The result must report a
 claimed-feasible termination status and provide `vr`, `vi`, and `vm` for every
 declared bus terminal. The contract then reuses [`profile_solution`](@ref) to
-independently check:
+check, without the optimization model:
 
 - finiteness of the complete result tree; and
 - declared bus voltage-magnitude, sequence-voltage, and angle-difference

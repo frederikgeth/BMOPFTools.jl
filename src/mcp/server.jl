@@ -244,7 +244,7 @@ function _mcp_tool_definitions()
         _mcp_tool(
             "bmopf_verify_solution",
             "Verify a solver result against its case",
-            "Independently profile an existing OPF or power-flow result against its " *
+            "Check an existing OPF or power-flow result against its " *
             "BMOPF case (bounds, residuals, references) without running a solver. Report " *
             "the solver termination status separately from the recomputed E.SOL/W.SOL/I.SOL " *
             "Findings: an `optimal` label is not proof of validity. This server cannot " *

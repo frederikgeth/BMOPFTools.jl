@@ -207,6 +207,9 @@ const _UNASSESSED_ROW_TEXT = Dict(
     "voltages_do_not_resolve_current" =>
         "the residual is not small against the current there, but an error in the last digits of the " *
         "reported voltages could explain it, because an impedance there is very low",
+    "power_not_resolved" =>
+        "the power of the coil is off by less than solution.load_residual_abs, which would fail it, but by " *
+        "more than a solved result leaves (solution.power_resolution_W)",
     "custom_injection_current_not_reported" =>
         "the result records devices of a custom formulation (custom_injection) without the " *
         "terminals they connect to or their currents",

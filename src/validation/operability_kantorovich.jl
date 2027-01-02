@@ -7,9 +7,11 @@
 #     β = ‖J(x*)⁻¹‖₂ = 1/σ_min(J) ≤ 1/s,
 #     γ(R) a Lipschitz constant of J on the ball ‖x − x*‖₂ ≤ R.
 #
-# s is certified by a Cholesky factorization of JᵀJ − s²I, which exists
-# exactly when σ_min(J) > s: one sparse factorization in place of the one
-# solve per coordinate that the exact ‖J⁻¹‖∞ needs.
+# s comes from a Cholesky factorization of JᵀJ − s²I, which in exact
+# arithmetic exists exactly when σ_min(J) > s: one sparse factorization in
+# place of the one solve per coordinate that the exact ‖J⁻¹‖∞ needs. It is
+# computed in Float64 without bounding the rounding, so s is a numerical lower
+# bound, not a certificate.
 #
 # If h = β γ η ≤ 1/2 and r₀ = (1 − √(1 − 2h)) / (βγ) ≤ R, the equations have a
 # solution within r₀ of the candidate and no other within min(r₁, R),
@@ -52,11 +54,12 @@ function _nk_droop_bound(laws::Vector{_ModeledLaw}, lo::Float64, hi::Float64)
     total
 end
 
-# A certified lower bound s on σ_min(J): the largest of σ_est/2, σ_est/8,
+# A numerical lower bound s on σ_min(J): the largest of σ_est/2, σ_est/8,
 # σ_est/32 and σ_est/128 for which JᵀJ − s²I has a Cholesky factorization
 # (σ_est, from inverse iteration, is never below σ_min). `nothing` when none
 # does. The factorization succeeds exactly when the matrix is positive
-# definite, up to Float64 rounding in the factorization.
+# definite, up to Float64 rounding in forming and factorizing it, which is not
+# bounded here.
 function _certified_sigma_lower_bound(J::SparseMatrixCSC{Float64}, σ_est::Float64)
     (isfinite(σ_est) && σ_est > 0) || return nothing
     JtJ = sparse(transpose(J) * J)
@@ -110,7 +113,7 @@ function _operability_kantorovich(eq::FrozenDispatchEquilibrium, V::AbstractVect
     all(isfinite, step) || (out["reason"] = "factorization_not_finite"; return out)
     η = norm(step)
 
-    # β = ‖J⁻¹‖₂ ≤ 1/s with σ_min(J) ≥ s certified.
+    # β = ‖J⁻¹‖₂ ≤ 1/s with σ_min(J) ≥ s from the factorization.
     s_lo = _certified_sigma_lower_bound(J, sigma_min)
     s_lo === nothing && (out["reason"] = "sigma_min_not_certified"; return out)
     β = 1 / s_lo
