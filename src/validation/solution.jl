@@ -660,7 +660,6 @@ end
 # p_max box bound. These helpers re-derive that cap at the solved voltage in SI
 # (result voltages are always SI), matching the OPF gating exactly:
 #   - skipped for THREE_LEG (droop not applied there),
-#   - skipped when a power_factor sub-object is present (PF wins),
 #   - skipped for unsupported units/arity (OPF falls back to the p_max box).
 
 # Solved monitored-voltage magnitude (SI volts) for IBR phase terminal `t_ph`,
@@ -860,11 +859,11 @@ end
 # Effective volt-watt P upper bound (SI W) for IBR phase `idx`/terminal `t_ph` at
 # the solution, or `nothing` when no volt_watt curve governs this IBR (in which
 # case the caller keeps the static p_max box bound). `cp` is the resolved
-# control_profile dict; `pf_present` mirrors the OPF's PF-override gate.
-function _volt_watt_cap(inv, cp, pf_present::Bool, topo::String,
+# control_profile dict. The cap holds beside a constant power factor too.
+function _volt_watt_cap(inv, cp, topo::String,
                         idx::Int, t_ph, t_res, smax_arr, p_max_arr, n_phase::Int;
                         evidence::Bool=false, neutral_labels=nothing)
-    (cp isa Dict && !pf_present && topo != "THREE_LEG") || return nothing
+    (cp isa Dict && topo != "THREE_LEG") || return nothing
     vw = get(cp, "volt_watt", nothing)
     vw isa Dict || return nothing
     bps = _case_numbers(vw, "breakpoints")
@@ -897,6 +896,33 @@ function _modeled_volt_watt_cap(row, voltage)
     law === nothing && return nothing
     cap = first(_law_value(law, voltage))
     isfinite(cap) ? cap : nothing
+end
+
+# How far the reactive power `qg` of coil `idx` is from its declared Volt-var
+# law at the solved monitored voltage, as a row of `out["volt_var_compliance"]`,
+# or `nothing` when the voltage or the law cannot be read. The result is held to the curve its
+# `modeled_volt_var` record describes, smoothing included, because the smoothing
+# is a stated approximation of the law. Without a readable record it is held to
+# the declared curve. Under `droop_encoding = :convex_hull` the law is relaxed on
+# purpose and `droop_relaxation` reports the distance, so the row is not a check.
+function _volt_var_compliance(result, inv, inv_id, spec, base, topo, idx, t_ph, t_res,
+                              qg, labels, tol)
+    U = _ibr_droop_monitor_voltage(inv, spec.voltage_reference, topo, idx, t_ph, t_res, labels)
+    x, (q_absorb, q_inject) = spec.breakpoints, spec.q_limits
+    readable = U !== nothing && all(isfinite, (base, U, q_absorb, q_inject)) &&
+        all(isfinite, x) && all(>(0), diff(x))
+    readable || return nothing
+    row(block) = get(get(get(result, block, Dict()), inv_id, Dict()), string(idx), nothing)
+    exact = base * piecewise_linear_value(U, x, [q_inject, 0.0, 0.0, q_absorb])
+    law = _modeled_law(row("modeled_volt_var"), "baseline_var", "slope_var_per_V")
+    modeled = law === nothing ? nothing : first(_law_value(law, U))
+    deviation = qg - something(modeled, exact)
+    relaxed = row("droop_relaxation") !== nothing
+    Dict{String,Any}("ibr" => String(inv_id), "coil" => idx, "terminal" => t_ph,
+        "monitored_voltage_V" => U, "q_var" => qg, "exact_q_var" => exact,
+        "modeled_q_var" => modeled, "deviation_var" => deviation, "tolerance_var" => tol,
+        "law" => modeled === nothing ? "declared" : "modeled",
+        "status" => relaxed ? "relaxation" : abs(deviation) > tol ? "failed" : "passed")
 end
 
 # The single definition of "this Finding makes the verification fail": a
@@ -940,6 +966,7 @@ function _solution_check(inputs, findings::Vector{Finding};
     sol_cfg = _config_check_numbers(_config_section(config, "solution"), "solution";
         nonnegative=("loss_fraction_max", "init_rel_error_max", "earth_voltage_rise_max_v", "earth_voltage_rise_max_fraction"), at_least_one=("init_ratio_max",))
     out = Dict{String,Any}("controller_compliance"=>Dict{String,Any}[],
+                           "volt_var_compliance"=>Dict{String,Any}[],
                            "reactive_priority"=>Dict{String,Any}[],
                            "inapplicable_limits"=>Dict{String,Any}[])
     # Applicable rows of the checks that could not be assessed. Each one keeps
@@ -1833,6 +1860,39 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
             nothing
         end
 
+        # A declared law the solvers refuse (validation names it) leaves its row
+        # unassessed, so a supplied result does not pass unread.
+        declares_volt_var = cp isa Dict && get(cp, "volt_var", nothing) !== nothing
+        cp isa Dict && !isempty(_unmodeled_control_laws(cp)) && skip(
+            "load_setpoints_and_models", "control_law_not_modeled", "ibr '$inv_id'")
+
+        # The net active power of coils that share an isolated DC link.
+        if _ibr_dc_kind(inv) === :isolated
+            powers = [_evidence(get(_record(ph_res, t), "pg", nothing)) for (_, t) in phase_keys]
+            lo, hi = try
+                link = _ibr_dc_mode(inv)
+                link.p_min, link.p_max
+            catch err
+                err isa MethodError || rethrow()
+                NaN, NaN
+            end
+            if isempty(powers) || any(isnan, powers) || isnan(lo) || isnan(hi)
+                skip("declared_bounds_and_ratings", any(isnan, (lo, hi)) ? "unusable_limit" :
+                     "missing_device_current_or_power", "ibr '$inv_id' DC link")
+            else
+                # One absolute floor per coil: the bound is on their sum.
+                net_power = sum(powers)
+                if first(_bound_status(net_power, lo, hi; abs_floor=length(powers) * power_floor))
+                    n_inv_viol += 1
+                    push!(findings, Finding(ERROR, "E.SOL.IBR_VIOLATION", :solution, :ibr, inv_id,
+                        "IBR '$inv_id': the net active power of its coils, $(_fmt_mw(net_power)), " *
+                        "violates its DC-link range [$(_fmt_mw(lo)), $(_fmt_mw(hi))].",
+                        Dict{String,Any}("ibr"=>inv_id, "field"=>"p_dc", "value"=>net_power,
+                                         "lo"=>lo, "hi"=>hi)))
+                end
+            end
+        end
+
         for (idx, t_ph) in phase_keys
             tvals = get(ph_res, t_ph, nothing)
             tvals isa Dict || continue
@@ -1845,12 +1905,12 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
             # this IBR — i.e. hi = min(p_max, cap), mirroring the OPF.
             lo = idx <= length(p_min_arr) ? p_min_arr[idx] : nothing
             hi = idx <= length(p_max_arr) ? p_max_arr[idx] : nothing
-            vw = _volt_watt_cap(inv, cp, pf_val !== nothing, topo,
+            vw = _volt_watt_cap(inv, cp, topo,
                                     idx, t_ph, t_res, smax_arr, p_max_arr, n_phase;
                                     evidence=true, neutral_labels=device_labels)
             # A declared Volt-watt law whose cap cannot be evaluated: its limit
-            # on the output was not checked. A constant power factor replaces it.
-            vw === nothing && pf_val === nothing && cp isa Dict && get(cp, "volt_watt", nothing) !== nothing &&
+            # on the output was not checked.
+            vw === nothing && cp isa Dict && get(cp, "volt_watt", nothing) !== nothing &&
                 skip("declared_bounds_and_ratings", "volt_watt_cap_unavailable", "ibr '$inv_id' coil '$t_ph'")
             if vw !== nothing
                 hi = hi === nothing ? vw.cap : min(hi, vw.cap)
@@ -1971,6 +2031,29 @@ function _solution_checks!(out, skipped, findings, inputs, claim; config, tolera
                             Dict{String,Any}("ibr"=>inv_id,"terminal"=>t_ph,
                                              "cri"=>cri,"cii"=>cii,"i_mag"=>imag,"i_max"=>im)))
                     end
+                end
+            end
+
+            # The Volt-var law, an equality like the constant power factor.
+            if declares_volt_var
+                row = vv_rules === nothing ? nothing :
+                    let spec = vv_rules.rules.volt_var, base = _ibr_droop_base(:VAR_MAX, idx,
+                            smax_arr, p_max_arr, vv_rules.rules.p_avail_per)
+                        _volt_var_compliance(result, inv, inv_id, spec, base, topo, idx, t_ph,
+                            t_res, Float64(qg), device_labels,
+                            max(pf_resid_tol * abs(base), power_floor))
+                    end
+                if row === nothing
+                    skip("load_setpoints_and_models", "volt_var_law_unavailable",
+                         "ibr '$inv_id' coil '$t_ph'")
+                else
+                    push!(out["volt_var_compliance"], row)
+                    row["status"] == "failed" && push!(findings, Finding(ERROR,
+                        "E.SOL.IBR_VOLT_VAR_DEVIATION", :solution, :ibr, inv_id,
+                        "IBR '$inv_id' phase '$t_ph': qg = $(round(qg; digits=2)) var is " *
+                        "$(round(abs(row["deviation_var"]); digits=2)) var off its " *
+                        "$(row["law"]) Volt-var curve at " *
+                        "$(round(row["monitored_voltage_V"]; digits=2)) V.", row))
                 end
             end
 

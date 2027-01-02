@@ -48,10 +48,10 @@ fields, and a test checks the table against it.
 | `dc_p_ref` | number | W | | Reference active power of the DC droop |
 | `dc_droop` | number | V/W | | DC droop coefficient, nonnegative |
 | `dc_deadband` | number | V | | Half-width of the DC droop dead band, nonnegative |
-| `r_filter`, `x_filter` | number[] | Ω | | Filter resistance and reactance; accepted, not used by the OPF |
-| `b_filter_shunt` | number | S | | Filter shunt susceptance; accepted, not used by the OPF |
-| `grid_forming` | boolean | – | | Grid-forming operation; not used by the OPF, read only by a DC-island validation check |
-| `v_ref_internal` | number | V | | Internal voltage setpoint of a grid-forming unit; accepted, not used by the OPF |
+| `r_filter`, `x_filter` | number[] | Ω | | Filter resistance and reactance; accepted, not modeled (`W.INT.IBR_FILTER_NOT_MODELED`) |
+| `b_filter_shunt` | number | S | | Filter shunt susceptance; accepted, not modeled (`W.INT.IBR_FILTER_NOT_MODELED`) |
+| `grid_forming` | boolean | – | | Grid-forming operation; accepted, not modeled by the OPF or the power flow (`W.INT.GRID_FORMING_NOT_MODELED`) |
+| `v_ref_internal` | number | V | | Internal voltage setpoint of a grid-forming unit; accepted, not modeled (`W.INT.GRID_FORMING_NOT_MODELED`) |
 | `time_series` | object | – | | Parameter name → `time_series` ID; see [Time series](timeseries.md) |
 
 A **coil** is one independently controlled converter current: one per phase
@@ -100,7 +100,7 @@ fields and behaviors are BMOPFTools only:
   curve's `voltage_reference`.
 - **Filter and grid-forming fields** (`r_filter`, `x_filter`,
   `b_filter_shunt`, `grid_forming`, `v_ref_internal`) are accepted by the
-  schema and not used by the OPF.
+  schema and not modeled by the OPF or the power flow; validation reports them.
 
 ## Absent, zero and degenerate values
 
@@ -122,6 +122,9 @@ fields and behaviors are BMOPFTools only:
 | `p_avail` absent under a `P_AVAILABLE` Volt-Watt law | The base is zero, so $P\le0$ | `E.INT.VOLT_WATT_BASE_MISSING` | `ibr_volt_watt_inputs_tests.jl` |
 | `p_dc_min` or `p_dc_max` absent with `dc_link_coupled` | The OPF reads it as zero; augmentation fills it first | `W.DOM.IBR_DC_LINK_NO_CHARGE` (a `BATTERY` without `p_dc_min` whose coils may absorb) | `ibr_dc_link_default_tests.jl` |
 | `control_profile` names no profile | No control law | `E.INT.UNKNOWN_CONTROL_PROFILE` | `runtests.jl` |
+| `grid_forming = true`, or `v_ref_internal` set | Solved as grid-following; the unit holds no voltage | `W.INT.GRID_FORMING_NOT_MODELED` | `ibr_control_reporting_tests.jl` |
+| A nonzero filter field | The filter is left out | `W.INT.IBR_FILTER_NOT_MODELED` | `ibr_control_reporting_tests.jl` |
+| A DC setting that the configuration does not read, or a `p_avail` that no limit enforces | The field has no effect | `W.INT.IBR_SETTING_WITHOUT_EFFECT` | `ibr_control_reporting_tests.jl` |
 | `cost` absent | No objective term | – | – |
 | `prime_mover = "PV"` with a negative `p_min` | Built as given | `W.DOM.INV_PV_ABSORBS` | `runtests.jl` |
 | Unknown `topology` | The OPF build refuses the IBR with an `ArgumentError` | `W.SPEC.INV_TOPOLOGY` | `runtests.jl` |
@@ -146,6 +149,8 @@ profile are on [Control profiles](control-profile.md#Findings).
 | `W.SPEC.INV_TOPOLOGY`, `W.SPEC.INV_PRIME_MOVER` | W | Value outside the allowed set |
 | `W.SPEC.INV_TMAP_ARITY` | W | `terminal_map` length does not fit the topology |
 | `E.INT.NON_BOOLEAN_VALUE` | E | `grid_forming` or `dc_link_coupled` is not `true` or `false` |
+| `W.INT.GRID_FORMING_NOT_MODELED`, `W.INT.IBR_FILTER_NOT_MODELED` | W | Grid-forming or filter data, which no solver models |
+| `W.INT.IBR_SETTING_WITHOUT_EFFECT` | W | A field that the configuration of the unit leaves unread |
 | `E.INT.UNKNOWN_CONTROL_PROFILE` | E | `control_profile` names no profile |
 | `E.INT.VOLTAGE_AGGREGATION_INVALID` | E | `voltage_aggregation` is not `PER_PHASE` or `AVERAGE` |
 | `E.INT.VOLT_WATT_BASE_MISSING`, `E.INT.VOLT_WATT_BASE_NEGATIVE` | E | The Volt-Watt base the profile selects is absent or negative |
@@ -154,6 +159,7 @@ profile are on [Control profiles](control-profile.md#Findings).
 | `E.SOL.IBR_VIOLATION`, `I.SOL.IBR_ACTIVE` | E, I | Solved P, apparent power or current outside, or near, a limit |
 | `E.SOL.IBR_Q_VIOLATION`, `I.SOL.IBR_Q_ACTIVE` | E, I | Solved Q outside, or near, a declared bound |
 | `E.SOL.IBR_PF_DEVIATION` | E | Solved point off the constant-power-factor line |
+| `E.SOL.IBR_VOLT_VAR_DEVIATION` | E | Solved point off the Volt-VAr curve |
 
 ## Implementation in BMOPFTools
 
@@ -300,7 +306,9 @@ review bounds that augmentation added as well as authored ones.
   `InvControl` that uses those settings.
 - **Volt-Watt:** a cap $p_{r,k}\le\textcolor{red}{P^{\text{base}}_{r,k}}\,f^{\text{VW}}$
   on top of the `p_max` bound, so the tighter of the two applies
-  (`ibr_p_volt_watt`). `P_AVAILABLE` splits `p_avail` over the coils by
+  (`ibr_p_volt_watt`). It is stamped beside a constant power factor too: where
+  the cap binds, the reactive power falls with the active power along the
+  power-factor line. `P_AVAILABLE` splits `p_avail` over the coils by
   `_ibr_p_avail_per_coil`, the one rule shared with augmentation and
   `solution_check`: in proportion to `s_max`, and in equal shares when the
   ratings are missing, too few, invalid or negative, or sum to zero. A two-terminal `SINGLE_PHASE`
@@ -336,7 +344,9 @@ review bounds that augmentation added as well as authored ones.
     - a `volt_watt` without two breakpoints, two `p_limits`,
       `p_unit = "VA_FRACTION"` and `p_ref` in `S_MAX`/`P_MAX`/`P_AVAILABLE`;
     - a Volt-VAr or Volt-Watt law on a `THREE_LEG` unit;
-    - `power_factor` together with a curve;
+    - `power_factor` together with `volt_var`;
+    - a law no solver models (`watt_var`, `watt_pf`, `power_sharing`,
+      `sequence_current_limits`, `droop`, `gfm_voltage`);
     - an unknown `voltage_reference` or `voltage_aggregation`, or a `PP`
       reference on a `FOUR_LEG` unit with one phase;
     - `priority = "ACTIVE"`;
@@ -352,7 +362,8 @@ as the builder, including the smaller `i_max` entry of a `SINGLE_PHASE` unit
 and the neutral entry of a `FOUR_LEG` unit. It checks supplied Q values
 against the declared Q bounds with `E.SOL.IBR_Q_VIOLATION` and
 `I.SOL.IBR_Q_ACTIVE`, using the power-bound tolerance with a 1 var absolute
-floor; it does not authenticate the supplied result or substitute live
+floor. It checks the same control laws: the power-factor line, the Volt-VAr
+curve, the Volt-Watt cap and the DC-link range; it does not authenticate the supplied result or substitute live
 coefficient-provider values for case data. The aggregate `n_inv_violations`
 and `n_inv_active` counts include both P- and Q-bound Findings.
 
@@ -368,7 +379,7 @@ numerically stable `log1pexp`/`logistic` from
 JuMP nonlinear operator with analytic derivatives. The smoothing width is
 $\varepsilon = \texttt{volt\_var\_watt\_eps}\times$ the mean breakpoint
 voltage, with the default `volt_var_watt_eps = 2e-3` a keyword of
-[`solve_opf`](@ref); $\varepsilon\to0$ recovers the kinked curve. The smoothed
+[`solve_opf`](@ref), [`solve_pf`](@ref) and [`solve_feasibility_opf`](@ref); $\varepsilon\to0$ recovers the kinked curve. The smoothed
 curve differs from the exact one by up to about $\varepsilon\ln2$ times the
 segment slope at a breakpoint and by a negligible amount a few $\varepsilon$ away;
 the [Droop curve encodings](../relu_softplus_encoding.md) note derives the

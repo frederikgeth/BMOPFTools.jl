@@ -2415,9 +2415,10 @@ Ipopt; the default softplus encoding is monotone and convex. Set
 solver-specific and is not monotone or convex near each hinge, so validate its
 signed smoothing error and physical bounds. `volt_var_watt_eps` is the relative
 corner-smoothing (smaller → sharper kinks, larger → smoother). Breakpoint voltages are SI volts
-(phase-to-neutral) regardless of `per_unit`. Supported for `SINGLE_PHASE` and
-`FOUR_LEG` IBRs; for `THREE_LEG` (delta) the droop is ignored (box bounds
-retained) with a warning. Default characteristics for a region (e.g. AS/NZS
+of the quantity the law's `voltage_reference` names, regardless of `per_unit`.
+Supported for `SINGLE_PHASE` and `FOUR_LEG` IBRs; a curve on a `THREE_LEG` IBR
+is refused (`E.INT.DROOP_UNSUPPORTED`). A Volt-watt cap can stand beside a
+constant power factor; a Volt-var curve cannot. Default characteristics for a region (e.g. AS/NZS
 4777.2:2020 "Australia A" for Queensland) can be injected by `augment_case`
 via the `[augment.smart_ibr]` config section.
 
@@ -2480,7 +2481,7 @@ export solve_feasibility_opf
 """
     solve_pf(net::Dict{String,Any}; optimizer=<default>, t_index::Int=1,
              per_unit::Bool=true, s_base::Float64=1e6, scaling_policy=nothing,
-             softplus::Symbol=:user_defined,
+             volt_var_watt_eps::Float64=2e-3, softplus::Symbol=:user_defined,
              build_spec=OpfBuildSpec(), objective_scale=:auto,
              check::Symbol=:none, check_config) -> Dict{String,Any}
 
@@ -2508,7 +2509,8 @@ Requires JuMP and a compatible optimizer (same as `solve_opf`). The result dict 
 `"next_steps"` after a solve that did not succeed. The `check` keyword
 (`:none`, `:warn`, `:error`) runs [`analyze`](@ref) before the solve, with
 `check_config` as its configuration, as for `solve_opf`, and `:error` throws a [`CaseCheckError`](@ref) on ERROR Findings.
-For cases with Volt-var/Volt-watt profiles, pass `softplus=:builtin` explicitly
+`volt_var_watt_eps` is the relative smoothing width of the droop curves, as for
+`solve_opf`. For cases with Volt-var/Volt-watt profiles, pass `softplus=:builtin` explicitly
 when using a DiffOpt nonlinear wrapper; its current backend rejects the stable
 default's user-defined nonlinear operator. Pass `softplus=:swish` for a native
 `logistic`-based encoding on a solver that supports that primitive.

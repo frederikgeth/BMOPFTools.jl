@@ -222,11 +222,13 @@ A law stays at its solved setpoint, and
   phase-to-phase or phase-to-ground reference that differs from it);
 - the result does not record it, or the encoding relaxes it (`:convex_hull`);
 - the Volt-watt cap binds together with `p_max` or the rating, where the
-  active power is the smaller of two limits and has a kink.
+  active power is the smaller of two limits and has a kink;
+- the Volt-watt cap binds on a coil with a constant power factor, whose
+  reactive power would have to follow the active power.
 
 A Volt-watt cap that does not bind leaves the active power at its setpoint,
 which is what the law gives there. A constant power factor ties the reactive
-power to the held active power and needs no closure. `controllers = "frozen"`
+power to that held active power and needs no closure. `controllers = "frozen"`
 holds every setpoint at its solved value.
 
 ## [What else the report gives](@id operability-margins)

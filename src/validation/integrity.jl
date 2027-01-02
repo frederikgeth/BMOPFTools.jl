@@ -79,6 +79,8 @@ function integrity_check(net::Dict{String,Any},
         _check_ibr_priority!(findings, id, inv, profiles, net)
         _check_ibr_droop_device!(findings, id, inv, profiles, net)
         _check_dc_droop_coefficient!(findings, id, inv)
+        _check_ibr_unmodeled_fields!(findings, id, inv)
+        _check_ibr_settings_without_effect!(findings, id, inv, profiles)
     end
 
     # --- control_profile droop-law consistency ---
@@ -325,9 +327,9 @@ function integrity_check(net::Dict{String,Any},
     # network: every converter's AC bus should sit in an AC galvanic island that
     # carries its own AC voltage reference (source / grounding). A converter whose
     # AC bus is energized ONLY through the DC link — the dangling case
-    # "AC system — converter — dc line — converter — bare bus" — is flagged,
-    # unless that island hosts a grid-forming converter (which can set the AC
-    # reference itself).
+    # "AC system — converter — dc line — converter — bare bus" — is flagged. A
+    # `grid_forming` converter is no exception: the solvers do not model it
+    # (W.INT.GRID_FORMING_NOT_MODELED), so it holds no voltage there.
     if !isempty(dc_busset)
         island_of = Dict{String,Int}()
         for (i, comp) in enumerate(islands), b in comp
@@ -335,13 +337,6 @@ function integrity_check(net::Dict{String,Any},
         end
         referenced = Set(i for (i, comp) in enumerate(islands)
                          if any(b -> b in src_buses || b in grounded_buses, comp))
-        # AC islands made referenceable by a grid-forming converter.
-        for (_, inv) in get(net, "ibr", Dict())
-            inv isa Dict && get(inv, "grid_forming", false) === true || continue
-            ab = get(inv, "bus", nothing)
-            ab isa AbstractString && haskey(island_of, ab) &&
-                push!(referenced, island_of[ab])
-        end
         for (id, inv) in get(net, "ibr", Dict())
             inv isa Dict && haskey(inv, "dc_bus") || continue
             ab = get(inv, "bus", nothing)
@@ -350,10 +345,10 @@ function integrity_check(net::Dict{String,Any},
             push!(findings, Finding(WARNING, "W.INT.DC_FED_AC_ISLAND", :integrity,
                 :ibr, id,
                 "Converter '$id' feeds AC bus '$ab', whose AC island has no AC " *
-                "voltage reference (no source/grounding) and no grid-forming " *
-                "converter — it is energized only through the MVDC link " *
-                "(dangling / not embedded in a referenced AC system). If this is " *
-                "an intentional DC-fed feeder, mark a converter grid_forming.",
+                "voltage reference (no source/grounding) — it is energized only " *
+                "through the MVDC link (dangling / not embedded in a referenced AC " *
+                "system). The solvers do not model a grid-forming converter: if one " *
+                "holds the voltage of this island, represent it by a voltage_source.",
                 Dict{String,Any}("bus" => ab)))
         end
     end
@@ -537,6 +532,13 @@ end
 # with constant-PF, and the option subset the OPF builder currently supports.
 function _check_droop_profile!(findings::Vector{Finding}, cp_id, cp::Dict)
     has_pf = get(cp, "power_factor", nothing) isa Dict
+    unmodeled = _unmodeled_control_laws(cp)
+    isempty(unmodeled) || push!(findings, Finding(ERROR, "E.INT.CONTROL_LAW_UNSUPPORTED",
+        :integrity, :control_profile, cp_id,
+        "control_profile '$cp_id' declares $(join(unmodeled, ", ")), which no solver " *
+        "models. The OPF and the power flow refuse an IBR that uses the profile; " *
+        "remove the law to solve without it.",
+        Dict{String,Any}("laws" => unmodeled)))
     vv = get(cp, "volt_var",  nothing)
     vw = get(cp, "volt_watt", nothing)
     for (law, obj) in (("volt_var", vv), ("volt_watt", vw))
@@ -545,11 +547,11 @@ function _check_droop_profile!(findings::Vector{Finding}, cp_id, cp::Dict)
             "$law in '$cp_id' must be an object.", Dict{String,Any}("fields" => [law])))
     end
 
-    if has_pf && (vv isa Dict || vw isa Dict)
+    if has_pf && vv isa Dict
         push!(findings, Finding(ERROR, "E.INT.CONTROL_PROFILE_CONFLICT", :integrity,
             :control_profile, cp_id,
-            "control_profile '$cp_id' declares both power_factor and Volt-var/" *
-            "Volt-watt; these are mutually exclusive.",
+            "control_profile '$cp_id' declares both power_factor and volt_var; each " *
+            "fixes the reactive power, so only one can apply.",
             Dict{String,Any}()))
     end
 
@@ -653,6 +655,92 @@ function _check_dc_droop_coefficient!(findings::Vector{Finding}, id, inv::Dict)
     nothing
 end
 
+# Grid-forming and filter data the schema accepts and no solver uses. A filter
+# of zero impedance and susceptance is the model as built, so it is not reported.
+function _check_ibr_unmodeled_fields!(findings::Vector{Finding}, id, inv::Dict)
+    fields = String[]
+    get(inv, "grid_forming", false) === true && push!(fields, "grid_forming")
+    get(inv, "v_ref_internal", nothing) === nothing || push!(fields, "v_ref_internal")
+    isempty(fields) || push!(findings, Finding(WARNING, "W.INT.GRID_FORMING_NOT_MODELED",
+        :integrity, :ibr, id,
+        "IBR '$id' sets $(join(fields, " and ")), which the OPF and the power flow do " *
+        "not model: the unit is solved as grid-following and holds no voltage. " *
+        "Represent a unit that holds the voltage of its bus by a voltage_source.",
+        Dict{String,Any}("ibr" => String(id), "fields" => fields)))
+    zero_value(x) = x === nothing || (x isa Real && iszero(x)) ||
+        (x isa AbstractVector && all(zero_value, x))
+    filters = [f for f in ("r_filter", "x_filter", "b_filter_shunt")
+               if !zero_value(get(inv, f, nothing))]
+    isempty(filters) || push!(findings, Finding(WARNING, "W.INT.IBR_FILTER_NOT_MODELED",
+        :integrity, :ibr, id,
+        "IBR '$id' sets $(join(filters, ", ")), which the OPF and the power flow do not " *
+        "model: its powers and ratings apply at its bus, and the losses and reactive " *
+        "power of the filter are left out.",
+        Dict{String,Any}("ibr" => String(id), "fields" => filters)))
+    nothing
+end
+
+# Settings of an IBR that its own configuration leaves unread: a DC-link range
+# without an isolated coupled link, DC-side control settings without a DC port or
+# in a mode that does not use them, and an available power nothing enforces.
+function _check_ibr_settings_without_effect!(findings::Vector{Finding}, id, inv::Dict, profiles)
+    unread = Dict{String,String}()
+    declared(f) = get(inv, f, nothing) !== nothing
+    dc = _ibr_dc_kind(inv)
+    if dc !== :isolated
+        for f in ("p_dc_min", "p_dc_max")
+            declared(f) && (unread[f] = dc === :bus ? "dc_bus_sets_the_balance" :
+                                                      "dc_link_not_coupled")
+        end
+    end
+    mode = get(inv, "dc_control", nothing)        # absent is constant power
+    used = dc !== :bus ? () : mode == "V" ? ("dc_control", "dc_v_set") :
+           mode == "droop" ? ("dc_control", "dc_v_set", "dc_p_ref", "dc_droop", "dc_deadband") :
+           ("dc_control",)
+    for f in ("dc_control", "dc_v_set", "dc_p_ref", "dc_droop", "dc_deadband")
+        # The defaults say the same as leaving the field out.
+        default = f == "dc_control" ? "P" : f == "dc_deadband" ? 0 : nothing
+        declared(f) && !(f in used) && inv[f] != default &&
+            (unread[f] = dc === :bus ? "not_used_by_dc_control" : "no_dc_bus")
+    end
+    if _available_power_unenforced(inv, profiles)
+        unread["p_avail"] = "no_limit_enforces_it"
+    end
+    isempty(unread) && return nothing
+    fields = sort!(collect(keys(unread)))
+    push!(findings, Finding(WARNING, "W.INT.IBR_SETTING_WITHOUT_EFFECT", :integrity, :ibr, id,
+        "IBR '$id' sets $(join(fields, ", ")), which the OPF and the power flow do not " *
+        "read in its configuration: " *
+        join(("$f ($(replace(unread[f], '_' => ' ')))" for f in fields), ", ") * ".",
+        Dict{String,Any}("ibr" => String(id), "fields" => fields, "reasons" => unread)))
+    nothing
+end
+
+# Whether the limits a solve enforces let the unit produce more than `p_avail`.
+# The solvers bound P by p_max, by s_max and by an isolated DC link, and read
+# p_avail only as the base of a Volt-watt law.
+function _available_power_unenforced(inv, profiles)
+    available = get(inv, "p_avail", nothing)
+    available isa Real && !(available isa Bool) && isfinite(available) || return false
+    cp_id = get(inv, "control_profile", nothing)
+    cp = cp_id isa AbstractString ? get(profiles, cp_id, nothing) : nothing
+    vw = cp isa AbstractDict ? get(cp, "volt_watt", nothing) : nothing
+    vw isa AbstractDict && get(vw, "p_ref", nothing) == "P_AVAILABLE" && return false
+    total(f) = (v = get(inv, f, nothing);
+        v isa AbstractVector && !isempty(v) && all(x -> x isa Real && !isnan(x), v) ?
+            sum(Float64, v) : Inf)
+    link = try
+        _ibr_dc_mode(inv).p_max
+    catch err
+        err isa MethodError || rethrow()          # reported as an unreadable number
+        Inf
+    end
+    limit = min(total("p_max"), total("s_max"), link)
+    # p_max is often p_avail divided over the coils, and its sum is then p_avail
+    # up to rounding.
+    return limit > available && !isapprox(limit, available; rtol=1e-9)
+end
+
 # A device whose active Volt-watt law selects a base the device does not
 # declare (`s_max` for `S_MAX`, the default; `p_max` for `P_MAX`; `p_avail` for
 # `P_AVAILABLE`) gets a zero base in the builder and in solution_check
@@ -660,9 +748,8 @@ end
 # it as an error, since the model is then not what the data intends. Whether
 # the curve is active is decided by the builder's own resolvers
 # (`_ibr_active_laws`, `_volt_watt_spec`): a THREE_LEG device carries no droop,
-# a power factor drops the curves (E.INT.CONTROL_PROFILE_CONFLICT), and a curve
-# with an unsupported shape or option is refused (E.INT.VOLT_WATT_SHAPE,
-# E.INT.DROOP_UNSUPPORTED), so none of these is checked here.
+# and a curve with an unsupported shape or option is refused
+# (E.INT.VOLT_WATT_SHAPE, E.INT.DROOP_UNSUPPORTED), so neither is checked here.
 function _check_volt_watt_base!(findings::Vector{Finding}, id, inv::Dict, profiles)
     cp_id = get(inv, "control_profile", nothing)
     cp_id isa AbstractString || return nothing

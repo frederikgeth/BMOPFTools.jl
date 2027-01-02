@@ -78,9 +78,11 @@ end
                          v === nothing || k > length(v) ? nothing : Float64(v[k]))
         cp = get(s.profiles, get(inv, "control_profile", ""), D())
         pf = haskey(cp, "power_factor") ? cp["power_factor"]["pf"] : nothing
-        droop = pf === nothing && s.topo != "THREE_LEG"          # precedence
+        # No curve on THREE_LEG. A power factor fixes Q, so it excludes a
+        # Volt-var law, but not the cap a Volt-watt law puts on P (#525).
+        droop = s.topo != "THREE_LEG"
         vw = droop ? get(cp, "volt_watt", nothing) : nothing
-        vv = droop ? get(cp, "volt_var", nothing) : nothing
+        vv = droop && pf === nothing ? get(cp, "volt_var", nothing) : nothing
         # A fresh model per solve: a bounded solve that follows an unbounded one
         # on the same HiGHS model can come back with a stale status.
         build() = begin

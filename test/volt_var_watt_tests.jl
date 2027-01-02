@@ -529,8 +529,16 @@ const _OPFEXT = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
             (four(n -> n["control_profile"]["vv"]["volt_var"] = "curve"), unsupported, "object"),
             (four(n -> n["control_profile"]["vv"]["power_factor"] = D("pf" => 0.95)),
              "E.INT.CONTROL_PROFILE_CONFLICT", "power_factor"),
-            (four(n -> n["control_profile"]["vv"] = D("volt_watt" => vw(),
-                "power_factor" => D("pf" => 0.95))), "E.INT.CONTROL_PROFILE_CONFLICT", "volt_watt"),
+            (four(n -> n["control_profile"]["vv"] = D("volt_var" => n["control_profile"]["vv"]["volt_var"],
+                "volt_watt" => vw(), "power_factor" => D("pf" => 0.95))),
+             "E.INT.CONTROL_PROFILE_CONFLICT", "volt_var"),
+            # The laws the data model only reserves a name for, alone or beside
+            # a law that is modeled.
+            ((four(n -> n["control_profile"]["vv"] = D(law => D("x" => 1.0))),
+              "E.INT.CONTROL_LAW_UNSUPPORTED", law) for law in ("watt_var", "watt_pf",
+              "power_sharing", "sequence_current_limits", "droop", "gfm_voltage"))...,
+            (four(n -> n["control_profile"]["vv"]["watt_var"] = D("x" => 1.0)),
+             "E.INT.CONTROL_LAW_UNSUPPORTED", "watt_var"),
             (four(n -> n["ibr"]["pv1"]["control_profile"] = "missing"),
              "E.INT.UNKNOWN_CONTROL_PROFILE", "missing"),
             (four(n -> n["ibr"]["pv1"]["voltage_aggregation"] = "MEAN"),

@@ -141,10 +141,9 @@ them to be resolved, not a rule that either wins.
     `solution_check`. The Task Force may prefer another weighting,
     or a per-coil `p_avail`.
 12. **Combinations of laws.** The proposed text allows one reactive law per
-    profile and lets `volt_watt` combine with either. BMOPFTools reports
-    `power_factor` with any curve as an error, and if built uses the power
-    factor and drops both curves, so `power_factor` with `volt_watt` is
-    allowed by the text and not implemented.
+    profile and lets `volt_watt` combine with either. BMOPFTools does the same:
+    it applies `power_factor` with `volt_watt`, and refuses `power_factor` with
+    `volt_var`.
 13. **Field names.** `cost` here is `energy_cost_rate` on the published
     generator page. `prime_mover` is required and affects no equation.
 14. **Missing Volt-Watt base and order of `p_limits`.** The proposed text
@@ -162,7 +161,7 @@ them to be resolved, not a rule that either wins.
     A loss model (constant, or a function of the coil currents) is not
     proposed.
 16. **Smoothing.** The laws are piecewise linear. BMOPFTools solves a smoothed
-    version, and its power flow has no option to change the smoothing width.
+    version, whose width the OPF and the power flow take as an option.
     Whether a conforming implementation may smooth, and by how much, is not
     stated on the pages beyond the note in
     [Hinge form](control_profile.md#Hinge-form).

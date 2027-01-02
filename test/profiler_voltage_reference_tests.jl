@@ -513,14 +513,18 @@ isdefined(@__MODULE__, :_PG_PF) || include("profiler_test_helpers.jl")
         @test isempty(groups(vwatt(ref="S_MAX", s_max=3000.0)))              # a scalar is its one entry
         @test isempty(groups(vwatt(ref="P_MAX", p_max=["high"])))            # unreadable: not assumed zero
         @test length(groups(vwatt(limits=[0.0, 0.0], p_avail=1500.0))) == 1  # a curve that is zero throughout
-        # Read as the solver resolves it: unsupported or malformed laws, a
-        # constant power factor beside it, and THREE_LEG leave the box alone.
+        # Read as the solver resolves it: unsupported or malformed laws and
+        # THREE_LEG leave the box alone.
         @test isempty(groups(vwatt(ref="P_RATED", p_avail=0.0)))
         @test isempty(groups(vwatt(limits=[1.0], p_avail=0.0)))
         w3 = vwatt(p_avail=0.0); w3["ibr"]["pv"]["topology"] = "THREE_LEG"
         @test isempty(groups(w3))
         wpf = vwatt(p_avail=0.0); wpf["control_profile"]["cp"]["power_factor"] = Dict{String,Any}("pf" => 0.95)
         wpf["ibr"]["pv"]["q_min"] = [-500.0]; wpf["ibr"]["pv"]["q_max"] = [500.0]
+        # A constant power factor beside the cap: P = 0 then gives Q = 0, so no
+        # current ties the conductors (#525). With power available it may flow.
+        @test length(groups(wpf)) == 1
+        wpf["ibr"]["pv"]["p_avail"] = 1500.0
         @test isempty(groups(wpf))
         # A profile with no power-factor law leaves the Q range free.
         free = pfc(1.0); free["control_profile"]["cp"] = Dict{String,Any}()

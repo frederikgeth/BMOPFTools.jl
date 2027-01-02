@@ -298,6 +298,13 @@ dr_closed(op) = [(l["law"], l["reason"]) for l in get(op["equilibrium"]["provena
         rated = deepcopy(net); rated["ibr"]["pv"]["s_max"] = [hypot(Pcap(abs(v)), Qs(abs(v)))]
         op = check_operability(rated, res; config=dr_config("droop"))
         @test [f["reason"] for f in dr_frozen(op)] == ["rating_binding"]
+        # Under a constant power factor Q would follow the cap: frozen.
+        tied = deepcopy(net)
+        tied["control_profile"]["aus"]["power_factor"] = Dict{String,Any}("pf" => 0.95)
+        delete!(tied["control_profile"]["aus"], "volt_var")
+        op = check_operability(tied, res; config=dr_config("droop"))
+        @test [(f["law"], f["reason"]) for f in dr_frozen(op)] ==
+              [("volt_watt", "power_factor_ties_q")]
     end
 
     @testset "laws that stay frozen, with a reason" begin

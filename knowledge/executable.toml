@@ -1252,6 +1252,8 @@ source_paths = [
   "test/opf_domain_tests.jl",
   "test/opf_final_hardening_tests.jl",
   "test/controller_compliance_tests.jl",
+  "test/ibr_control_reporting_tests.jl",
+  "test/ibr_power_factor_volt_watt_tests.jl",
   "test/ibr_reactive_limits_tests.jl",
   "src/validation/power_factor.jl",
   "test/ibr_minimum_pf_tests.jl",

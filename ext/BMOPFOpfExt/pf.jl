@@ -111,7 +111,9 @@ power-flow working copy has had operational limit fields removed.
 For cases with Volt-var/Volt-watt profiles, `droop_encoding` selects the smooth
 surrogate of each kink (`:softplus` by default, `:quadratic_spline`,
 `:cubic_spline`, `:swish`;
-see [`build_opf_model`](@ref)). `softplus=:user_defined` uses the stable
+see [`build_opf_model`](@ref)), and `volt_var_watt_eps` its smoothing width
+relative to the mean breakpoint voltage, as in [`solve_opf`](@ref).
+`softplus=:user_defined` uses the stable
 registered nonlinear operator. Pass `softplus=:builtin` explicitly for current
 DiffOpt nonlinear wrappers; the built-in softplus expression has a narrower
 overflow-safe range. `softplus=:swish` is the legacy spelling of
@@ -128,6 +130,7 @@ function BMOPFTools.solve_pf(net::Dict{String,Any};
                                   BMOPFTools.AbstractOpfScalingPolicy,Nothing}=nothing,
                               softplus::Symbol=:user_defined,
                               droop_encoding::Symbol=:softplus,
+                              volt_var_watt_eps::Float64=2e-3,
                               build_spec::BMOPFTools.OpfBuildSpec=BMOPFTools.OpfBuildSpec(),
                               verbose::Bool=false,
                               solver_options=(),
@@ -149,6 +152,7 @@ function BMOPFTools.solve_pf(net::Dict{String,Any};
                      per_unit=per_unit, s_base=s_base, scaling_policy,
                      problem=:power_flow, objective_scale,
                      softplus=softplus, droop_encoding=droop_encoding,
+                     relu_eps=volt_var_watt_eps,
                      build_spec=build_spec,
                      configure! = scaled ? (m -> _configure_per_unit_constr_viol!(m, "solve_pf")) : nothing,
                      build! = ctx -> build_pf!(ctx; v_floor_pu=floor_pu),

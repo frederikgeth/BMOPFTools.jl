@@ -249,10 +249,10 @@ function _transformer_sides(subtype, t)::Vector{Tuple{String,String}}
 end
 
 # Whether a generator or IBR stands in for a missing voltage source: its power
-# can move (the rule by which the OPF accepts an island as supplied), or it is
-# declared grid-forming. A record that cannot be read does not.
+# can move (the rule by which the OPF accepts an island as supplied). Like the
+# solvers, it does not read `grid_forming`. A record that cannot be read does not
+# supply.
 function _supplies_island(d, profiles)::Bool
-    get(d, "grid_forming", false) === true && return true
     try
         unread(x) = x isa Real && isnan(x)
         any(f -> any(unread, get(d, f, ())), ("p_min", "p_max", "q_min", "q_max")) && return false

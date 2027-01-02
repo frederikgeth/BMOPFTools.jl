@@ -467,7 +467,7 @@
         "pf_residual_rtol": {
           "type": "number",
           "default": 0.001,
-          "description": "Reports a fixed-power-factor IBR whose residual, relative to its rating, exceeds this."
+          "description": "Reports an IBR coil off its constant power factor by more than this fraction of its rating, or off its Volt-var curve by more than this fraction of the base of the curve."
         },
         "equation_residuals": {
           "type": "boolean",
@@ -621,7 +621,7 @@
             "controllers": {
               "type": "string",
               "default": "droop",
-              "description": "`\"droop\"` replaces the solved reactive power of each IBR coil under Volt-var with the law the OPF modeled (the result's `modeled_volt_var`, smoothing included), and its solved active power with the Volt-watt cap (`modeled_volt_watt`) where the cap binds alone; a law that monitors a voltage other than the coil's own, that the result does not record, or whose cap binds together with `p_max` or the rating stays frozen and is listed in `equilibrium.provenance.droop_laws_frozen`. `\"frozen\"` holds every setpoint at its solved value."
+              "description": "`\"droop\"` replaces the solved reactive power of each IBR coil under Volt-var with the law the OPF modeled (the result's `modeled_volt_var`, smoothing included), and its solved active power with the Volt-watt cap (`modeled_volt_watt`) where the cap binds alone; a law that monitors a voltage other than the coil's own, that the result does not record, or whose cap binds together with `p_max` or the rating, or beside a constant power factor, stays frozen and is listed in `equilibrium.provenance.droop_laws_frozen`. `\"frozen\"` holds every setpoint at its solved value."
             },
             "droop_binding_rtol": {
               "type": "number",

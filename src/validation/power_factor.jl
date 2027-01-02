@@ -114,7 +114,8 @@ function _minimum_pf_configuration(net)
         end
         unsupported=setdiff(Set(keys(cp)),Set(["power_factor","volt_var","volt_watt","priority"]))
         droop=haskey(cp,"volt_var") || haskey(cp,"volt_watt")
-        if !isempty(unsupported) || (droop && (topo=="THREE_LEG" || constant!==nothing))
+        if !isempty(unsupported) || (droop && topo=="THREE_LEG") ||
+           (constant!==nothing && haskey(cp,"volt_var"))
             bad(id,"unsupported_control_combination"); continue
         end
         if !_minimum_pf_droop_supported(cp,inv,length(coilkeys))

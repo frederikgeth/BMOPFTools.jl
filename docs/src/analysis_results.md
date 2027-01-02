@@ -661,9 +661,9 @@ a transformer with its nameplate. Which side is downstream comes from the
 network, because `bus_from` and winding 1 are only the first side listed: with
 the transformer removed, a side that no longer reaches a source is downstream.
 A source is a voltage source. A connected part of the network without one, such
-as an islanded microgrid, uses instead its grid-forming units and the
-generators and IBRs whose power is not fixed by their data; `source_kinds` says
-which applied.
+as an islanded microgrid, uses instead the generators and IBRs whose power is
+not fixed by their data; `source_kinds` says which applied. An IBR's
+`grid_forming` flag plays no part, because the solvers do not model it.
 
 | Key | Type | Meaning |
 |---|---|---|

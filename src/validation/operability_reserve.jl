@@ -87,11 +87,6 @@ function _reserve_devices(net, result, rtol)
             cp = cp_id isa String ? get(profiles, cp_id, nothing) : nothing
             vv = cp isa AbstractDict ? get(cp, "volt_var", nothing) : nothing
             bps = vv isa AbstractDict ? Float64.(get(vv, "breakpoints", Float64[])) : Float64[]
-            pf_present = cp isa AbstractDict && (try
-                _constant_pf_value(cp) !== nothing
-            catch err
-                err isa ArgumentError || rethrow(); false
-            end)
             topo = get(dev, "topology", "FOUR_LEG")
             tm = Vector{String}(get(dev, "terminal_map", String[]))
             n_phase = topo == "SINGLE_PHASE" ? 1 : max(length(_phase_positions(tm, labels)), 1)
@@ -108,7 +103,7 @@ function _reserve_devices(net, result, rtol)
                 # The Volt-watt cap, as the profiler evaluates it, lowers the
                 # active power the unit may produce.
                 cap = !ibr || cp === nothing ? nothing :
-                      _volt_watt_cap(dev, cp, pf_present, topo, idx, t_ph, t_res, smax_arr,
+                      _volt_watt_cap(dev, cp, topo, idx, t_ph, t_res, smax_arr,
                                      pmax_arr, n_phase; neutral_labels=labels)
                 phi = cap === nothing ? pmax : pmax === nothing ? cap : min(pmax, cap)
                 scale = maximum(abs, filter(!isnothing, [smax, pmin, pmax, qmin, qmax, 1.0]))
