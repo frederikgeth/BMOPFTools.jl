@@ -21,6 +21,7 @@ function render_markdown(report::SummaryReport, io::IO; verbose::Bool=true)
     println(io, "---\n")
 
     _render_assessment_coverage(report, io; markdown=true)
+    _render_regional_checks(report, io; markdown=true)
     _md_inventory(report, io)
     _md_voltage_levels(report, io)
     _md_connectivity(report, io)

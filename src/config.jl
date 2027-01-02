@@ -294,7 +294,7 @@ function load_config(path::Union{AbstractString,Nothing}=nothing)::Dict{String,A
     _config_warn_retired(retired, " in $path")
     merged = _deep_merge(defaults, _config_normalize(_config_strip_retired(user), defaults))
     _solution_tolerances(merged)    # throws on a negative or non-finite tolerance
-    _config_check_country(merged["provenance"]["load_placement"]["region"], "provenance.load_placement.region")
+    _config_check_regions(merged)
     merged
 end
 
@@ -320,8 +320,7 @@ function _check_config(cfg::AbstractDict)
     problems, retired = _config_problems(cfg)
     _config_throw(problems, "")
     _config_warn_retired(retired, "")
-    region = get(get(get(cfg, "provenance", Dict()), "load_placement", Dict()), "region", "")
-    _config_check_country(region, "provenance.load_placement.region")
+    _config_check_regions(cfg)
     nothing
 end
 
@@ -464,6 +463,49 @@ function _config_check_country(value::AbstractString, path::AbstractString)
         "invalid BMOPFTools configuration:\n  - `$path` must be a two-letter code such as \"AU\" or \"GB\", " *
         "optionally with a suffix as in \"GB-NGED\", or empty; got $(repr(value))"))
     code
+end
+
+# The region codes whose form is checked when a configuration is read.
+function _config_check_regions(cfg::AbstractDict)
+    prov = get(cfg, "provenance", Dict{String,Any}())
+    _config_check_country(get(prov, "region", ""), "provenance.region")
+    _config_check_country(get(get(prov, "load_placement", Dict{String,Any}()), "region", ""),
+                          "provenance.load_placement.region")
+    nothing
+end
+
+# The region a regional check uses, in capitals, and where it comes from:
+#
+#   "check"   the check's own table, `provenance.<check>.region`
+#   "off"     that key is "none": the check is off whatever the shared region is
+#   "shared"  `provenance.region`
+#   "unset"   neither names a region
+#
+# The passes read their region here, so that a direct call of a pass and a call
+# through `analyze` agree.
+function _effective_region(cfg::AbstractDict, check::AbstractString)
+    prov = get(cfg, "provenance", nothing)
+    prov isa AbstractDict || return (region="", source="unset")
+    section = get(prov, check, nothing)
+    own = section isa AbstractDict ? uppercase(strip(get(section, "region", ""))) : ""
+    own == "NONE" && return (region="", source="off")
+    isempty(own) || return (region=own, source="check")
+    shared = _config_check_country(get(prov, "region", ""), "provenance.region")
+    isempty(shared) ? (region="", source="unset") : (region=shared, source="shared")
+end
+
+# `config` with `region` as the shared region; the caller's dictionary is not changed.
+function _config_with_region(config::AbstractDict, region::AbstractString)
+    code = _config_check_country(region, "region")
+    prov = get(config, "provenance", Dict{String,Any}())
+    given = _config_check_country(get(prov, "region", ""), "provenance.region")
+    isempty(given) || _canonical_region(given) == _canonical_region(code) || throw(ArgumentError(
+        "`region = $(repr(region))` contradicts `provenance.region = $(repr(given))` of the configuration"))
+    isempty(code) && return config
+    out = Dict{String,Any}(string(k) => v for (k, v) in config)
+    out["provenance"] = Dict{String,Any}(string(k) => v for (k, v) in prov)
+    out["provenance"]["region"] = code
+    out
 end
 
 # Convenience section accessors — used as default keyword values so each pass

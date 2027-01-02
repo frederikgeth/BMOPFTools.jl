@@ -183,7 +183,7 @@
 # provenance (source or labeled assumption); read-only, nothing writes them into a
 # case. No PSK claim, contract, Finding or JSON adapter.
 # match_transformer_unit and the opt-in provenance.transformer_reference check of
-# analyze (W.PROV.XFMR_Z_ATYPICAL, W.PROV.XFMR_XR_ATYPICAL, W.PROV.XFMR_LOSS_ATYPICAL,
+# analyze, run when a region is set (provenance.region or its own key) (W.PROV.XFMR_Z_ATYPICAL, W.PROV.XFMR_XR_ATYPICAL, W.PROV.XFMR_LOSS_ATYPICAL,
 # I.PROV.XFMR_Z_OFF_REFERENCE, I.PROV.XFMR_RATING_OFF_SERIES,
 # I.PROV.XFMR_REFERENCE_UNMATCHED; defined in
 # docs/src/findings.md) compare a case with those units; screening heuristics, not a
@@ -221,7 +221,7 @@
 # Read-only; conductor_wire_data returns a wire_data entry and writes nothing
 # into a case. No PSK claim, contract, Finding or JSON adapter.
 # match_conductor_type and the opt-in provenance.conductor_reference check of
-# analyze (W.PROV.CONDUCTOR_NAME_MISMATCH, I.PROV.CONDUCTOR_NAME_AMBIGUOUS;
+# analyze, run when a region is set (provenance.region or its own key) (W.PROV.CONDUCTOR_NAME_MISMATCH, I.PROV.CONDUCTOR_NAME_AMBIGUOUS;
 # defined in docs/src/findings.md) compare a linecode or wire_data entry whose
 # name carries a standard conductor's code with that conductor's resistance
 # band; a screening heuristic, not a scientific claim. No PSK claim, contract

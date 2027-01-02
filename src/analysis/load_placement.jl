@@ -33,7 +33,7 @@ const _PLACEMENT_SEARCH_NODES = 500         # nodes looked at around one bus; ke
 const _PLACEMENT_AREA_WITNESSES = 20        # areas listed in a Finding ...
 const _PLACEMENT_BUS_WITNESSES = 10         # ... and buses listed per area
 # Regions in which one connection commonly serves two customers (looped services).
-const _PLACEMENT_LOOPED_REGIONS = ("GB", "UK")
+const _PLACEMENT_LOOPED_REGIONS = ("GB",)
 
 # One low-voltage area after normalization. `adj[i][j]` is the length to neighbor
 # `j` and the line code of the segment at `i`.
@@ -57,7 +57,8 @@ function _placement_config(config)
                      "undetermined_load_share_max"))
     cfg["radius_min_m"] <= cfg["radius_max_m"] || throw(ArgumentError(
         "`provenance.load_placement.radius_min_m` must not exceed `radius_max_m`"))
-    cfg["region"] = _config_check_country(cfg["region"], "provenance.load_placement.region")
+    _config_check_country(cfg["region"], "provenance.load_placement.region")
+    cfg["region"] = _effective_region(config, "load_placement").region
     cfg
 end
 
@@ -392,7 +393,7 @@ _binomial_tail(n, total, share) =
 # All counts of the network for one reading of the undetermined shunts.
 function _placement_evaluate(areas, cfg; undetermined_is_empty=false, work=Ref(0))
     ends = _placement_ends(areas, cfg; undetermined_is_empty)
-    looped = !isempty(cfg["region"]) && first(split(cfg["region"], '-')) in _PLACEMENT_LOOPED_REGIONS
+    looped = any(r -> _type_region_applies(r, _canonical_region(cfg["region"])), _PLACEMENT_LOOPED_REGIONS)
     normal = looped ? 2 : 1
     spacings = Float64[s for (a, e) in zip(areas, ends) for s in _placement_spacings(a, e, work)]
     spacing = isempty(spacings) ? nothing : median(spacings)
@@ -580,7 +581,7 @@ function _report_placement!(findings, out, r, ix, cfg)
         push!(findings, Finding(severity, code, :provenance, :network, nothing, message, merge(base, detail)))
     n = r.n_load_buses
     several = r.normal == 1 ? "more than one customer" : "more than two customers"
-    assumed = isempty(cfg["region"]) ? " No region is set (`provenance.load_placement.region`), so the " *
+    assumed = isempty(cfg["region"]) ? " No region is set (`provenance.region`), so the " *
         "check uses its general limits, which assume one customer per connection." : ""
     records = out["records_per_customer"] == 1 ? " Each load record counts as one customer." :
         " $(out["records_per_customer"]) load records count as one customer, because at least half of the load buses hold that many."

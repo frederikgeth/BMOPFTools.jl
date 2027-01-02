@@ -2,8 +2,9 @@
 #
 # Compare each transformer's impedance, X/R, losses and rating with the
 # reference units of a declared region (data/transformer_types.toml). Opt-in:
-# with `provenance.transformer_reference.region = ""` (the default) nothing is
-# checked and no Finding is raised.
+# without a region (`provenance.region`, or the check's own
+# `provenance.transformer_reference.region`) nothing is checked and no Finding
+# is raised.
 
 # Impedance tolerance of a delivered unit against its declared value:
 # IEC 60076-1:2011 Table 1 item 3a and IEEE C57.12.00-2021 §9.2 both allow
@@ -78,12 +79,34 @@ end
 
 _ref_round(x) = round(x; sigdigits=3)
 
+# The units a case of `region` is compared with: those declared for it or for a
+# region it lies in, or else those of the regions within it (`AU` has units only
+# for two of its states). Only the check pools regions: it then compares with a
+# wider band. A pass that writes values needs the region of one unit.
+function _reference_units(region)
+    wanted = _canonical_region(region)
+    units = collect(values(_transformer_type_table()))
+    own = filter(u -> _type_region_applies(_canonical_region(u.region), wanted), units)
+    isempty(own) ? filter(u -> _type_region_applies(wanted, _canonical_region(u.region)), units) : own
+end
+
 function _check_transformer_reference(net::Dict{String,Any}, findings::Vector{Finding};
-                                      cfg::AbstractDict=_DEFAULT_CONFIG["provenance"]["transformer_reference"])
-    region = String(get(cfg, "region", ""))
+                                      cfg::AbstractDict=_DEFAULT_CONFIG["provenance"]["transformer_reference"],
+                                      region=_effective_region(
+                                          Dict("provenance" => Dict("transformer_reference" => cfg)),
+                                          "transformer_reference"))
+    region, source = region.region, region.source
     isempty(region) && return Dict{String,Any}("status" => "skipped",
-        "reason" => "no region declared (provenance.transformer_reference.region)")
-    region = _check_unit_region(region)
+        "reason" => source == "off" ? "turned off (provenance.transformer_reference.region)" :
+            "no region declared (provenance.region)")
+    units = _reference_units(region)
+    if isempty(units)
+        # A region asked for by this check is a mistake; the shared one is not.
+        source == "shared" || _check_unit_region(region)
+        return Dict{String,Any}("status" => "not_covered", "region" => region,
+            "reason" => "no reference transformer units for this region",
+            "available_regions" => _unit_regions())
+    end
     series = String.(collect(get(cfg, "series", String[])))
     rtol = Float64(get(cfg, "voltage_rtol", 0.03))
     xr_factor = Float64(get(cfg, "xr_band_factor", 2.0))
@@ -98,7 +121,7 @@ function _check_transformer_reference(net::Dict{String,Any}, findings::Vector{Fi
     by = Dict{String,Any}()
     unmatched = String[]; off_series = String[]; n_checked = 0
     off_reference = Dict{String,Any}[]
-    pool = _unit_pool(; region, series=isempty(series) ? nothing : series)
+    pool = _unit_pool_of(units, region; series=isempty(series) ? nothing : series)
     xfmrs = get(net, "transformer", Dict())
     for subtype in _UNIT_MATCH_SUBTYPES
         coll = get(xfmrs, subtype, nothing)

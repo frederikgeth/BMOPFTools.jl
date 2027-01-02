@@ -365,6 +365,20 @@ reserve_rtol = 1e-3
 tolerance = 0.15
 
 # ---------------------------------------------------------------------------
+# Region of the network  (report/regional_checks.jl)
+#
+# The checks that compare a case with one region's reference data read this
+# region: transformer_reference, conductor_reference and load_placement below.
+# `analyze(net; region="AU-QLD")` sets it for one call. A check's own `region`
+# takes precedence, and "none" there turns a transformer or conductor comparison
+# off. A region without reference data is reported as not covered. It is never
+# inferred from the case, selects no earthing profile, and writes nothing: the
+# augmentation passes have `region` keys of their own.
+# ---------------------------------------------------------------------------
+[provenance]
+region = ""             # two-letter code with an optional suffix, such as "AU-QLD", "GB", "US"
+
+# ---------------------------------------------------------------------------
 # Provenance: OpenDSS default-value fingerprints  (provenance/data_quality.jl)
 # Defaults OpenDSS substitutes for missing fields; flagged so users know a
 # value came from a tool default rather than real data. Tune to a utility's
@@ -391,11 +405,12 @@ length_leak_share_max = 0.5
 # Reference transformer units  (analysis/provenance/transformer_reference.jl)
 #
 # Opt-in: compare each transformer's impedance, X/R, losses and rating with the
-# reference units of one region (data/transformer_types.toml). With region = ""
-# (the default) nothing is checked. The impedance band also allows the IEC
+# reference units of one region (data/transformer_types.toml). Without a region
+# here or in [provenance] nothing is checked. "AU" stands for both Australian
+# regions, and "GB" is the same as "UK". The impedance band also allows the IEC
 # 60076-1 delivery tolerance, which is not configurable.
 [provenance.transformer_reference]
-region = ""             # "AU-QLD", "AU-WA", "UK", "EU", "US", or "" for none
+region = ""             # "AU-QLD", "AU-WA", "UK", "EU", "US"; "" for provenance.region, "none" for off
 series = []             # restrict to these series, in order of preference
 voltage_rtol = 0.03     # rated voltages within 3 % on both windings are compatible
 z_band_factor = 1.5     # impedance further than this factor outside the band is a warning
@@ -406,9 +421,9 @@ loss_tolerance = 0.15   # IEC 60076-1 Table 1 tolerance on a component loss
 #
 # Opt-in: compare each linecode and wire_data entry whose name identifies a
 # standard conductor of one region (data/conductor_types.toml) with that
-# conductor's resistance band. With region = "" (the default) nothing is checked.
+# conductor's resistance band. Without a region here or in [provenance] nothing is checked.
 [provenance.conductor_reference]
-region = ""             # "AU", "AU-QLD", "US", "GB", "GB-NGED", "DE", ..., or "" for none
+region = ""             # "AU", "AU-QLD", "US", "GB", "DE", ...; "" for provenance.region, "none" for off
 series = []             # restrict to these series
 resistance_rtol = 0.05  # widen each conductor's resistance band by this fraction
 temperature_min_C = 20.0  # the band runs from the DC resistance at this temperature ...
@@ -425,7 +440,7 @@ temperature_max_C = 90.0  # ... to the AC resistance at this one
 # one conversion method. The rates of flats, vacant ends, street lights and
 # looped services in the simulations behind them were assumed.
 [provenance.load_placement]
-region = ""                         # two-letter code; "GB" and "UK" allow two customers per connection
+region = ""                         # "" for provenance.region; "GB" and "UK" allow two customers per connection
 reference_share = 0.06              # of load buses: shared and paired with an empty end
 reference_share_mains = 0.09        # the same, counting loads on mains buses too
 reference_share_looped = 0.05       # replaces both for "GB" and "UK": buses with more than two customers
