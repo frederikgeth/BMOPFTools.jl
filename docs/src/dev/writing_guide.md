@@ -8,7 +8,8 @@ people and to coding agents alike. Before writing, decide the
 [exemplar page](#Exemplar-pages) of the same type. Use the
 [patterns to avoid](#Patterns-to-avoid) as a last editing pass. They catch
 surface habits; they do not catch a sentence that has quietly changed what a
-claim says.
+claim says. If the page has equations or figures, also read
+[Mathematics and figures](math_figures_guide.md).
 
 The [style guide](style_guide.md) covers code, spelling, and the Markdown rules
 that the docs build checks. This page does not repeat them. It uses the same
@@ -91,6 +92,73 @@ right page. List prerequisites (packages, data, solve time) in a
 `!!! note "Prerequisites"` admonition before the first code block, as
 [the SWER case study](../tutorial_swer.md) does.
 
+### Selection and length
+
+A page is finished when its reader can do the job named in the first
+paragraph, not when everything known about the topic is on it.
+
+- **Put the result first.** Give the answer, the command, or the rule, then
+  the reasons and the special cases.
+- **Cut what does not serve the page's job.** For each paragraph, ask what the
+  reader could not do without it. If the answer is nothing, delete it, or move
+  it to the page whose job it serves and link there.
+- **Know what each type leaves out.** A how-to guide omits teaching, background
+  and the options most readers do not need. An explanation omits instructions
+  and field-by-field description. Link to the page that has them.
+- **State a fact once.** Keep it on the page that owns it and link from the
+  others. Two copies drift apart.
+- **Never shorten a claim by dropping its domain, tolerance, or exception.**
+  Cut repetition, background, and asides instead.
+
+### Diagrams and tables
+
+Prefer a diagram or a table to a long passage of text. Before writing more
+than a paragraph of description, check whether the content has one of these
+shapes:
+
+| Content | Form | Instead of |
+|---|---|---|
+| A network, a connection, or where a quantity is measured | Circuit or one-line diagram | Listing what connects to what |
+| Steps with branches, or data passing between functions | Flow diagram | "If…, otherwise…" paragraphs |
+| Items compared on two or more attributes | Table | One paragraph per item |
+| A quantity that varies with another | Plot | Quoting values along the curve |
+| A reason, a derivation, or a qualification | Prose | A diagram of boxes with sentences in them |
+
+Introduce each figure or table with a sentence that says what it is for, and
+place it directly after the text that discusses it. The Markdown pages have no
+numbered captions, so the text next to a figure does the caption's work: it
+says how to read the figure, names the case and settings that produced it,
+explains any symbol the figure itself does not, and states what follows.
+
+Keep table cells to a phrase or a sentence. Put a longer qualification
+directly below the table.
+
+Before drawing a figure or writing an equation, read
+[Mathematics and figures](math_figures_guide.md). It covers axes, color, and
+alt text, and how to write inline and displayed math.
+
+### Worked examples
+
+A worked example has three parts: what is about to be computed, the code, and
+what the output means.
+
+- **Use the smallest case that shows the effect**, and say which fixture it is
+  and which of its features matters here.
+- **Introduce one new idea per code block.** Hide checks and plotting
+  boilerplate with `# hide`, unless the check is what the page teaches.
+- **Print only what the text discusses.** Select and round the values, with
+  units in the names or the text, instead of printing a whole result
+  dictionary.
+- **Interpret the output.** Say which value to look at, what it is compared
+  with (a limit, a rating, or another solve), and what it means for the
+  network or for the reader's next step. To call a value large, small, or
+  typical, give the reference that makes it so.
+
+For example, "The minimum voltage is 0.91 pu" leaves the reader to judge. "The
+lowest voltage is at the end of the feeder and is below the 0.94 pu limit
+declared in this case, so this operating point is not acceptable" tells them
+what was found.
+
 ### Voice
 
 - **Address the reader as "you"** in tutorials and how-to guides. Use "we"
@@ -98,12 +166,13 @@ right page. List prerequisites (packages, data, solve time) in a
   dictionary").
 - **Use the present tense and the active voice.** "`analyze` returns a
   report", not "a report will be returned by `analyze`".
-- **Write in paragraphs** in explanations and tutorials. Use a bulleted list
-  for steps, options, or items the reader will scan, not to break up an
-  argument.
+- **Write reasoning in paragraphs.** An argument needs connected sentences; a
+  bulleted list hides how its steps follow from each other. Use a list for
+  steps or items the reader will scan, and a
+  [diagram or table](#Diagrams-and-tables) for structure and comparison.
 - **Use bold rarely.** Bold a term where it is defined, the label of a list
-  item (as on this page), or the one warning a reader must not miss. If every paragraph has bold text,
-  none of it stands out.
+  item (as on this page), or the one warning a reader must not miss. If every
+  paragraph has bold text, none of it stands out.
 - **Keep sentences short and put the subject and its verb close together.**
   Start a sentence with what the reader already knows and end it with what is
   new.
@@ -153,32 +222,37 @@ The docs make claims about physics and numerics, and readers act on them.
   as does a link to an upstream issue next to the affected version.
   `scripts/check_docs_markdown.py` rejects the references.
 
-### Equations
-
-- Before an equation, say in one sentence what it means physically. A reader
-  who skips the equation should still follow the page.
-- Define every symbol, with its unit, at first use. Use the notation of the
-  [conventions page](../conventions.md) and the
-  [specification](../spec/index.md).
-- Write inline math as ``` ``x`` ``` and display math in a `math` code block,
-  as the style guide requires.
-
 ### Exemplar pages
 
-These pages show the conventions working. Read one before writing a page of
-the same type.
+These pages show the conventions working. Read the one for your page type
+before you start.
 
-- [Marginal prices at electrical ports](../dlmp_explained.md): an
-  explanation. It opens with a question an engineer would ask, what one more
+| Page type | Exemplar |
+|---|---|
+| Tutorial | [SWER case study](../tutorial_swer.md) |
+| How-to guide | [Tabulate, export and plot a result](../howto_results.md) |
+| Reference | [OPF solution exchange file](../solution_file_reference.md) |
+| Explanation | [Marginal prices at electrical ports](../dlmp_explained.md) |
+| Developer policy | [Test tolerances](style_guide.md#Test-tolerances) |
+
+What to notice in each:
+
+- **Marginal prices** opens with a question an engineer would ask, what one more
   kilowatt costs, and shows that the answer depends on which withdrawal is
   meant: phase to neutral, phase to earth, or balanced. A researcher can then
   follow the derivation, and each worked case is pinned by a test against
   evidence that does not read the engine's duals.
-- [SWER case study](../tutorial_swer.md): a tutorial. It defines the domain
+- **SWER case study** defines the domain
   term for readers new to it, cites its sources, and uses only numbers that
   the page computes.
-- [Test tolerances](style_guide.md#Test-tolerances): a policy. Every rule says
-  what sets it, and the page is honest about what the check cannot see.
+- **Tabulate, export and plot a result** names each section after a task. It
+  solves the same feeder at two load levels so that the tables change, says
+  after each output what it shows, and ends with what the tables leave out.
+- **OPF solution exchange file** puts the file layout in tables, checks one
+  file that passes and one that fails, and closes with what a passing file
+  does and does not establish.
+- **Test tolerances** says what sets every rule, and is honest about what the
+  check cannot see.
 
 ## Patterns to avoid
 
@@ -197,6 +271,8 @@ a qualification does more harm than any pattern below.
 | Groups of three adjectives | "smooth, exact, and numerically robust" | The one or two properties you can back with evidence |
 | Bold mid-sentence | "there is **no surviving branch**, and it is dropped" | Plain text; let the sentence carry the emphasis |
 | Chains of em dashes | Three asides in one paragraph | A period or a colon; at most one dash pair per paragraph |
+| Comparison written as prose | Three sentences that each describe one case by the same attributes | A table with one row per case |
+| Output without interpretation | A printed result followed by the next heading | Which value matters, compared with what, and what follows from it |
 | Stacked hedges | "This may potentially help in some cases" | One claim and its domain: "This helps when the feeder is radial" |
 | Summary paragraph that repeats the page | "In summary, this page showed…" | End with the next step or a link |
 | Headings as questions or slogans | "Why does this matter?" | A heading that names the content: "Effect on voltage limits" |
@@ -216,11 +292,13 @@ scope of the claim against the source before checking the style.
 > project the limit onto**, and it is simply dropped (`SWITCH_LIMIT_DROPPED`,
 > warning).
 >
-> **After:** Merging series-only segments gives the merged line the tighter
-> effective current rating of the segments, per conductor. An approximate
-> merge of π sections makes no promise about segment current limits. A
-> collapsed switch leaves no branch at all, so its limit is dropped and the
-> `SWITCH_LIMIT_DROPPED` warning is raised.
+> **After:** What happens to a current limit depends on what is merged:
+>
+> | Operation | Current limit afterward |
+> |---|---|
+> | Merge of series-only segments | The tighter effective rating of the segments, per conductor |
+> | Approximate merge of π sections | No promise about segment current limits |
+> | Collapse of a switch | Dropped, because no branch is left; the `SWITCH_LIMIT_DROPPED` warning is raised |
 
 > **Before:** This note documents how BMOPFTools encodes the droop so that the
 > OPF stays smooth, exact to a controllable tolerance, and numerically robust.
@@ -286,8 +364,20 @@ the diff to learn whether a public behavior changed.
   surface habits the most visible sign of compliance. The patterns are
   checked in review, after the claims.
 
+## Sources
+
+These rules draw on the following guides. Where one conflicts with a
+convention of this project, the project's convention applies.
+
+| Source | Used for |
+|---|---|
+| Google, developer documentation style guide: [tables](https://developers.google.com/style/tables), [images](https://developers.google.com/style/images) | Introducing tables and figures |
+| [Diátaxis](https://diataxis.fr) | Page types and what each leaves out |
+
 ## See also
 
+- [Mathematics and figures](math_figures_guide.md): the rules for pages with
+  equations, plots, or diagrams.
 - [Style guide](style_guide.md): code, spelling, and the Markdown build checks.
 - [Data model conventions](../conventions.md): units, identifiers, and the
   canonical names to use in prose.

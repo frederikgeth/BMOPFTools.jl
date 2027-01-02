@@ -295,6 +295,7 @@ makedocs(
                 "Contributing & workflow" => "dev/contributing.md",
                 "Style guide" => "dev/style_guide.md",
                 "Writing guide" => "dev/writing_guide.md",
+                "Mathematics & figures" => "dev/math_figures_guide.md",
                 "Versioning & the data model" => "dev/versioning.md",
                 "OPF engine: design & runtime contracts" => "dev/opf_engine.md",
                 "Engine contract: tables & solution arrays" => "dev/engine_contract.md",
