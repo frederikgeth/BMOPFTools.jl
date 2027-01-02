@@ -21,6 +21,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
+    "W.EXPORT.DSS_VOLTAGE_UNDETERMINED" => (
+        severity="WARNING",
+        namespace="EXPORT",
+        catalogue_section="EXPORT",
+        section_title="explicit conversion admission",
+        meaning="The case does not determine the rated voltage of a regulator, which OpenDSS needs and the regulator does not state. Export refuses, also with `allow_unverified_ratings=true`, unless no source feeds any of the units listed. Evidence lists the subtype, id and reason of each unit. See [rated voltage of a regulator](conversion.md#to-dss-regulator-voltage).",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
     "E.COMP.MISSING_REQUIRED" => (
         severity="ERROR",
         namespace="COMP",

@@ -331,6 +331,7 @@ end
         "src/infeasibility/infeasibility.jl" => ["_phase_vbounds" => "`_is_unlimited_entry`"],
         "src/infeasibility/preflight.jl" => [x => "infeasibility_preflight" for x in ("_BUS_VOLTAGE_MAGNITUDE_BOUNDS",
             "_has_voltage_magnitude_bound", "_check_constraint_conflicts", "_check_source_setpoints")],
+        "src/io/dss_regulator_voltages.jl" => [x => "field names only; written on the exported copy" for x in ("_DSS_PAIR_BAND", "_DSS_PHASE_BAND")],
         "src/io/migrate.jl" => ["_reject_scalar_v_bounds!" => "looks at the shape only"],
         "src/io/parse_bmopf.jl" => ["_resolve_component_ts!" => "`_is_unlimited_entry`"],
         "src/io/to_dss.jl" => [x => "compares entries with `isequal`, no arithmetic" for x in ("_BUS_PHASE_LIMITS", "_BUS_PAIR_LIMITS")],

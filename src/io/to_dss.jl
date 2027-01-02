@@ -24,6 +24,11 @@ from the order of the source and the lines that join it; `W.EXPORT.DSS_NODE_ASSI
 lists the terminals for which neither shows it. Merged polyphase sources are re-expanded
 as needed by the writer.
 
+A regulator (`single_phase_autotransformer`, `open_delta_regulator`) has no rated voltage,
+which OpenDSS needs. It gets the nominal voltage that the case gives its coils. Where the
+case does not determine one, the export is refused with
+`W.EXPORT.DSS_VOLTAGE_UNDETERMINED`; a regulator that no source feeds is only reported.
+
 `i_max` is written as the OpenDSS normal rating `normamps`. An emergency rating
 recorded by [`from_dss`](@ref) is written back as `emergamps` if the line still
 has the normal rating it was imported with; otherwise OpenDSS uses its default.
@@ -63,6 +68,9 @@ independent power-flow verification, with the returned fidelity warnings inspect
 - `ArgumentError` with `W.EXPORT.DSS_RATING_UNVERIFIED` unless the static AC
   re-import retains component/terminal correspondence and declared bounds/ratings,
   or the caller explicitly opts in. File exports refuse before touching `path`.
+- `ArgumentError` with `W.EXPORT.DSS_VOLTAGE_UNDETERMINED` if the case does not determine
+  the rated voltage of a regulator that a source feeds. `allow_unverified_ratings` does not
+  lift it.
 - `ErrorException` if PowerIO produces no DSS output (writer failure).
 
 # Example
@@ -106,8 +114,16 @@ function to_dss(net::Dict{String,Any};
             filter(field -> first(field) != "v_declared", bus) : bus for (id, bus) in src["bus"])
     end
 
+    # Regulators have no rated voltage of their own (dss_regulator_voltages.jl).
+    regulators = _dss_regulator_voltages(src, nodes)
+    undetermined = _dss_regulator_voltage_finding(regulators.undecided)
+    if undetermined !== nothing && any(_dss_rating_matters, regulators.undecided)
+        findings === nothing || push!(findings, undetermined)
+        throw(ArgumentError(undetermined.code * ": " * undetermined.message))
+    end
+
     io = IOBuffer()
-    write_bmopf(_with_dss_nodes(emitted, nodes), io)
+    write_bmopf(_state_dss_bands!(_with_dss_nodes(emitted, nodes), regulators.bands), io)
     json = String(take!(io))
 
     # PowerIO reads the BMOPF JSON and writes OpenDSS text, reporting every
@@ -120,7 +136,8 @@ function to_dss(net::Dict{String,Any};
     # through its legacy-draft path and flags once with READ.BMOPF.SCHEMA_LEGACY.
     # Every export carries it by construction and it names no fidelity loss, so
     # it is not reported; the OpenDSS cross-checks verify the legacy read.
-    diagnostics = filter(d -> d.code != "READ.BMOPF.SCHEMA_LEGACY",
+    # Nor is the loss of a voltage band that was only stated to PowerIO above.
+    diagnostics = filter(d -> d.code != "READ.BMOPF.SCHEMA_LEGACY" && !_is_stated_band(d, regulators.bands, src),
                          vcat(module_.diagnostics, emission.diagnostics))
     warnings_list = _powerio_diagnostic_line.(diagnostics)
 
@@ -133,10 +150,10 @@ function to_dss(net::Dict{String,Any};
     findings === nothing ||
         append!(findings, powerio_findings(_powerio_diagnostic_records(diagnostics)))
 
-    assigned = _dss_node_finding(nodes)
-    if assigned !== nothing
-        findings === nothing || push!(findings, assigned)
-        push!(warnings_list, assigned.code * ": " * assigned.message)
+    for f in (_dss_node_finding(nodes), undetermined)
+        f === nothing && continue
+        findings === nothing || push!(findings, f)
+        push!(warnings_list, f.code * ": " * f.message)
     end
 
     # Compare declarations only under identity component correspondence, and the
