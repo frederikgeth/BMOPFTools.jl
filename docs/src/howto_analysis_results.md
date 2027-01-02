@@ -95,6 +95,8 @@ println(length(each), " Findings after expand_findings")
 nothing # hide
 ```
 
+Treat the `detail` of a merged Finding as read-only too: for some codes the records in
+`detail["by_component"]` are built on each read.
 [Report consolidation](analysis.md#Report-consolidation) describes when this happens.
 
 ## Save a report
