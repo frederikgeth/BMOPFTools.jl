@@ -27,7 +27,7 @@ claims, evidence status, misconceptions, and stable PSK identities.
 - Threshold configuration (TOML): docs/src/config_reference.md (every key, generated), docs/src/howto_thresholds.md (how to change one); defaults config/default.toml
 - What analyze runs, in which order: docs/src/analysis.md; general and regional checks: docs/src/general_regional_checks.md, docs/src/howto_regional_checks.md (`region` keyword)
 - Accepting findings: docs/src/howto_accept_findings.md
-- Analysis result keys: docs/src/analysis_results.md
+- Analysis result keys: docs/src/analysis_results.md; reading and editing results in code: docs/src/howto_analysis_results.md
 - Scientific contracts: docs/src/scientific_contracts.md
 - JSON execution interface and recipes: docs/src/execution_interface.md
 - AI-assistant guidance: docs/src/ai_assistants.md

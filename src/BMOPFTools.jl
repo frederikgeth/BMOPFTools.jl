@@ -228,7 +228,10 @@ Assembled output of [`analyze`](@ref). Holds all section result dicts and
 the complete finding log. Passed to [`render`](@ref) for output.
 
 `results` maps section name → analysis output dict. Renderers walk this
-structure; the keys are stable across versions.
+structure; the keys listed in the result-key reference of the documentation are
+stable across versions. The results are for reading: some lists build their
+records on each read, so an edit to a record of such a list is lost. Edit
+`copy(list)` instead.
 """
 struct SummaryReport
     network_name::Union{String,Nothing}

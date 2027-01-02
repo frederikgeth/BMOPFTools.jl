@@ -148,6 +148,7 @@ makedocs(
                 "How-to" => [
                     "Configure thresholds (TOML)" => "howto_thresholds.md",
                     "Accept and track findings" => "howto_accept_findings.md",
+                    "Read, copy and edit analysis results" => "howto_analysis_results.md",
                     "Check a case against your region" => "howto_regional_checks.md",
                     "Compare earthing with a design practice" => "howto_earthing_profiles.md",
                     "Visualizing a case with Tellegen" => "visualization.md",

@@ -212,8 +212,8 @@ comparison basis, thresholds, `length_scales_impedance` and source references
 | `queue_complete` | `false` if any scan or capture is incomplete, the queue was truncated, or a discrepancy scan was disabled. |
 | `queue_truncated`, `n_items`, `n_captured_before_queue_limit`, `max_review_candidates` | Final-queue cap. |
 | `coverage` | Per candidate check: `status`, `reason`, `n_observed`, `n_captured`, `scan_complete`, `capture_complete`, `scope`, `domain_counts`. The `length_context` entry has the first six only. |
-| `items` | Ranked review items (below). |
-| `locations` | Location groups (below). |
+| `items` | Ranked review items (below); a [compact list](@ref howto-analysis-results). |
+| `locations` | Location groups (below); a compact list. |
 | `category_counts`, `disposition_counts`, `presentation_counts`, `review_status_counts` | Counts over captured items. |
 | `case_fingerprint`, `analysis_fingerprint` | Decision bindings (see [fingerprints](@ref Sidecar-dispositions)). |
 | `coordinate_context`, `analysis_settings` | Frame and metric coverage; the `[spatial]` settings used. |
