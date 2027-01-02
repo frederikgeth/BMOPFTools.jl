@@ -280,8 +280,37 @@ dir
 
 Here these are current components of the loads, of line `l23` at the far end
 of the feeder, and of the earth connections. The sign of the direction, and
-whether real or imaginary parts appear, can differ between builds. For such a
-case, the next tools are a convex relaxation or a global solver
+whether real or imaginary parts appear, can differ between builds.
+
+### Pay less for the curvature
+
+Both bounds above add curvature in a fixed pattern: one value for every
+coordinate, or one scaled by each coordinate's radius. The estimate can also
+search for the best pattern. It keeps the circuit equations through a penalty
+instead of eliminating them, gives every boxed variable its own shift, and
+adjusts the shifts until the bound stops rising. By default it does this only
+on large models, so ask for it:
+
+```@example gbound
+bs = BMOPFTools.bound_opf_global_optimum(cn; full_space=:always)
+@assert bs.diagnostics["full_space"]["route"] == "optimized_shift" # hide
+@assert max(bn.lower_bound, bnv.lower_bound) < bs.lower_bound < bs.candidate_objective # hide
+@assert bs.candidate_gap_relative < 0.5 * bn.candidate_gap_relative # hide
+@assert "I.GLOBAL.NEGATIVE_CURVATURE" in [f.code for f in bs.findings] # hide
+(gap_default = round(bn.candidate_gap_relative; digits=3),
+ gap_verified = round(bnv.candidate_gap_relative; digits=3),
+ gap_optimized = round(bs.candidate_gap_relative; digits=3),
+ factorizations = bs.diagnostics["full_space"]["factorizations"])
+```
+
+The gaps are relative to the objective or the bound, whichever is larger in
+magnitude. The optimized shifts leave a third of the gap of either bound above,
+for a few dozen sparse factorizations. The gap does not close, and the same Finding is still reported. Shifts leave the
+multipliers of the power rows as the solver returned them, which is one limit
+on what they can reach.
+[Reduce a gap caused by negative curvature](@ref global-bounds-curvature) lists
+what else to try; for a case like this one the next tools are a convex
+relaxation or a global solver
 (`scripts/global_optimality/certify_global_optimality.jl` runs Gurobi's
 nonconvex branch-and-bound on cases in its supported domain).
 

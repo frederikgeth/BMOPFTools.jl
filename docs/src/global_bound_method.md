@@ -14,8 +14,10 @@ One local OPF solve that you have already run gives a number that no
 feasible operating point can beat. When the solver has found the global
 optimum and the curvature test below passes, that number meets the
 candidate's objective up to the solver tolerance. When the test fails, it is
-still a valid, looser bound. Computing it costs a sparse factorization of the circuit equations
-and an eigenvalue or factorization problem, not a relaxation solve. The
+still a valid, looser bound. Computing it takes sparse factorizations and no
+relaxation solve: one factorization of the circuit equations and an eigenvalue
+problem where the test passes, and up to a few hundred factorizations where
+added curvature has to be optimized. The
 default result is a floating-point estimate; on small models the bound can
 be proved in exact rational arithmetic.
 
@@ -43,8 +45,9 @@ constraints from the solved JuMP model, and refuses a model with nonlinear
 rows or integer variables. That covers the explicit-neutral current-voltage
 OPF of unbalanced four-wire distribution feeders. On the 128 ENWL
 low-voltage feeders, solved with Ipopt at `tol = 1e-10`, it closes the gap
-for most operating points that import power and fails under strong export;
-at `tol = 1e-6` no gap falls below ``10^{-4}`` (Section 10).
+for most operating points that import power and leaves one under strong export.
+Optimized shifts reduce the gaps left open there from a median of 78 % to
+1.8 %, without closing them. At `tol = 1e-6` no gap falls below ``10^{-4}`` (Section 10).
 
 ## A two-point example
 
@@ -94,16 +97,17 @@ Each step uses only the ones before it.
 4. **Box bound when the test fails** (Section 4). A box that contains every
    feasible point makes the minimum of ``L`` finite again. Negative
    curvature and a nonzero ``g`` are paid for with the box size, by an
-   eigenvalue penalty or an αBB diagonal shift.
+   eigenvalue penalty or a diagonal shift, which adds just enough curvature
+   to make the function convex (the αBB construction).
 5. **Box construction** (Section 5). The box is derived only from rows the
    model contains: variable bounds, quadratic caps, power rows and
    bounds propagation.
 6. **Arithmetic** (Section 6). Everything is evaluated on the coefficients
    the solver received, with floating-point allowances or in exact
-   rationals. On large models the estimate first reaches the reduced
-   problem of step 3 without a basis, through a penalty on the circuit
-   laws, and falls back to the elimination where that does not give a
-   tight bound.
+   rationals. On large models the estimate first replaces the elimination
+   of step 3 by a penalty on the circuit laws, which needs no basis, and
+   where negative curvature keeps the gap open it optimizes the diagonal
+   shift of step 4, one value per variable.
 7. **Limits** (Sections 7 and 11). The result is a lower bound only, and a
    ceiling set by the Shor relaxation over the box caps what better
    multipliers can achieve (Proposition 1).
@@ -116,8 +120,8 @@ quite active, and residuals of the dualized rows) and the anchor correction
 feeders at `tol = 1e-6` complementarity is the largest part (Section 10).
 The third part is the price of the box: a nonzero reduced gradient ``g``
 costs up to ``\|g\| R``, which is again a tolerance effect, and negative
-curvature in ``M`` costs ``\tfrac12 |\lambda_{\min}| R^2``, where ``R`` is
-the box radius. Only negative curvature survives a tighter solve.
+curvature in ``M`` costs up to ``\tfrac12 |\lambda_{\min}| R^2``, where ``R``
+is the box radius. Only negative curvature survives a tighter solve.
 
 ## Inputs and outcomes
 
@@ -155,12 +159,14 @@ page](@ref global-bound-references) list them in full.
 | That condition as a test of OPF solutions (`testGlobalOpt`) | Molzahn, Lesieutre, DeMarco (2014) [ref. 30](references.md#refs); shipped with MATPOWER `sdp_pf` [ref. 49](references.md#refs) | Theorem 1, Section 8 |
 | Lagrangian bound of OPF at a local solver's multipliers | Phan (2012) [ref. 53](references.md#refs) | Sections 4 and 8 |
 | Rigorous bound from an approximate dual, paid for with primal bounds | Neumaier, Shcherbina (2004) [ref. 38](references.md#refs); Jansson, Chaykin, Keil (2008) [ref. 39](references.md#refs) | eigenvalue penalty, Section 4 |
-| Diagonal shift that convexifies over a box (αBB) | Adjiman, Dallwig, Floudas, Neumaier (1998) [ref. 60](references.md#refs) | shifted bound, Section 4 |
+| Diagonal shift that convexifies over a box (αBB) | Adjiman, Dallwig, Floudas, Neumaier (1998) [ref. 60](references.md#refs) | shifted bound, Section 4; optimized shifts, Section 6 |
+| Dual bound of a large sparse semidefinite program from a log-determinant barrier | Benson, Ye, Zhang (2000) [ref. 102](references.md#refs) | optimized shifts, Section 6 |
+| Diagonal of the inverse from a sparse factor | Erisman, Tinney (1975) [ref. 104](references.md#refs) | optimized shifts, Section 6 |
 | Box from the model's rows (feasibility-based bounds tightening) | Belotti, Cafieri, Lee, Liberti (2010) [ref. 44](references.md#refs) | Section 5 |
 | Ceiling of Lagrangian bounds for AC OPF | Zhang, Kim, Zavala (2022) [ref. 61](references.md#refs) | Proposition 1 |
-| Exact elimination of the circuit laws; box rules on the stored rows; exact-rational proof on the solver's coefficients; unbalanced four-wire scope | this note | Sections 3, 5, 6, 10 |
+| Exact elimination of the circuit laws; box rules on the stored rows; exact-rational proof on the solver's coefficients; optimized shifts on the penalized Lagrangian of a local OPF solve; unbalanced four-wire scope | this note | Sections 3, 5, 6, 10 |
 
-![Two columns joined by arrows. Inherited: Lagrangian bound at a local solver's multipliers in OPF (Phan 2012); KKT plus PSD Hessian test (Molzahn, Lesieutre, DeMarco 2014); rigorous bounds from approximate duals (Neumaier–Shcherbina 2004, Jansson et al. 2008); αBB diagonal shift (Adjiman et al. 1998); feasibility-based bounds tightening (Belotti et al. 2010). Added in this note: application to the unbalanced current-voltage OPF; the test along the circuit laws after exact elimination; the same bounding applied to the reduced Lagrangian of a local OPF solve, whether the test passes or not; a shift proved in exact rationals; a box from the solver model's own rows.](assets/global_bounds/flow_contributions.svg)
+![Two columns joined by arrows. Inherited: Lagrangian bound at a local solver's multipliers in OPF (Phan 2012); KKT plus PSD Hessian test (Molzahn, Lesieutre, DeMarco 2014); rigorous bounds from approximate duals (Neumaier–Shcherbina 2004, Jansson et al. 2008); αBB diagonal shift (Adjiman et al. 1998); feasibility-based bounds tightening (Belotti et al. 2010). Added in this note: application to the unbalanced current-voltage OPF; the test along the circuit laws after exact elimination; the same bounding applied to the reduced Lagrangian of a local OPF solve, whether the test passes or not; a shift proved in exact rationals, or chosen per variable on a large sparse model; a box from the solver model's own rows.](assets/global_bounds/flow_contributions.svg)
 
 *Figure 4.* Inherited ingredients (left) and what this note adds to each
 (right).
@@ -204,12 +210,10 @@ AC feasibility is NP-hard on tree networks (see the complexity section of
 the [bounds references](bounds/references.md)).
 
 We ask how much of the lower half of the bracket one local solve already
-provides. The computation reuses the solver's multipliers and costs a sparse
-factorization of the circuit equations plus an eigenvalue or factorization
-problem per decoupled block. On the reduced ENWL feeders (up to 9,374
-variables) the estimate takes between a quarter of the NLP solve's time
-and about ten times as long, and at most a few seconds
-([Performance](@ref global-bounds-performance)).
+provides. The computation reuses the solver's multipliers and needs sparse
+factorizations and, per decoupled block, an eigenvalue problem. Measured times
+for models of 92 to 186,116 variables, from hundredths of a second to
+40 seconds, are under [Performance](@ref global-bounds-performance).
 
 ## 2. Weak duality and the classical condition
 
@@ -524,6 +528,8 @@ since as rows they are dualized like any other. We obtain
 \mathrm{OPT} \;\ge\; \min_{|w_k| \le \rho_k}\; c + g^\top w + \tfrac12 w^\top M w .
 ```
 
+### Two ways to bound the minimum
+
 Minimizing a nonconvex quadratic over a box is itself NP-hard, so we bound
 this minimum from below in closed form, in one of two ways.
 
@@ -579,6 +585,8 @@ so-called hard case the supremum is approached only as ``M + \sigma I``
 becomes singular, so a strictly positive definite shift reaches it to within
 any margin rather than exactly.
 
+### The two treatments compared
+
 In one dimension both treatments are exact at their best. Take
 ``\varphi(w) = \tfrac12 w - \tfrac12 w^2`` on ``|w| \le 1``, so that ``c =
 0``, ``g = 0.5``, ``M = -1`` and ``\rho = 1``, with true minimum
@@ -611,7 +619,8 @@ diagonal shift needs ``(S_1 - 1)(1 + S_2) > 1`` and costs ``\tfrac12 (S_1 +
 the true −1. The model has no affine rows, so both paths work in the same
 coordinates: the estimate's eigenvalue penalty gives −71.4, and the verified
 path, whose two shift proposals are not the optimal diagonal shift, proves
-−2.52. (The objective's own box bound, −½ + 0 − 10 = −10.5, is larger than
+−2.52. The penalty route of Section 6, requested with `full_space = :always`,
+minimizes ``w_2`` out as above and reaches −1. (The objective's own box bound, −½ + 0 − 10 = −10.5, is larger than
 the first and is what the estimate returns; see below.)
 
 Back at the low-voltage point of the worked example, ``c = 3`` because the
@@ -647,7 +656,9 @@ bilinear load row.) A voltage floor ``V \ge 1/2`` acts differently: it caps
 point would give −1.5 as before. One limit improves the bound, the other
 excludes a solution.
 
-Finally, write ``\hat x`` for the solver's candidate, which need not be
+### Where the gap comes from
+
+Write ``\hat x`` for the solver's candidate, which need not be
 optimal or even exactly feasible. The gap between its objective
 ``f(\hat x)`` and the Lagrangian bound ``\mathrm{LB}`` (`terms["lagrangian_bound"]`)
 splits into parts that each have their own cause:
@@ -667,12 +678,26 @@ the candidate's nonbasic part and re-solves the basic variables so that the
 rows hold. The last part is the price of the box. A small reduced gradient
 costs ``\tfrac12 g^\top M^{-1} g`` when ``M`` is positive definite and up to
 ``\|g\| R`` otherwise, which is again a tolerance effect, while genuine
-negative curvature costs ``\tfrac12 |\lambda| R^2``. That last case means
-these multipliers cannot certify the point, and a relaxation or a global
-solver is the next tool. The result reports these parts under `terms`
+negative curvature costs up to ``\tfrac12 |\lambda| R^2``. In that last case
+these multipliers cannot certify the point through this charge. Optimized
+shifts (Section 6) reduce the charge; a relaxation or a global solver does not
+depend on the multipliers. The result reports these parts under `terms`
 (Section 6).
 
-The size of an eigenvalue does not say whether this last case applies. An
+The reported `candidate_gap` is measured against the returned bound, the
+larger of ``\mathrm{LB}`` and the objective's box bound. When the box bound
+wins, subtract its improvement over ``\mathrm{LB}`` from the sum above to
+recover the reported gap. At the low-voltage point of the worked example the
+candidate's objective is 3: the gap to the Lagrangian bound is
+``3 - (-1.5) = 4.5``, the box bound improves it by 1.5, and the reported gap
+is ``3 - 0 = 3``. When the Lagrangian bound refuses altogether, the box bound
+alone is returned (`diagnostics["lagrangian_refusal"]` keeps the reason) and
+the decomposition does not apply.
+
+### The negative-curvature finding
+
+A gap is open for a reason the user can act on or for one they cannot, and
+the size of an eigenvalue does not say which. An
 eigenvalue has units of objective per squared coordinate, so it changes with
 the unit of the coordinates and with the currency, while the bound does not.
 The estimate therefore compares amounts of money. Each decoupled block ``b``
@@ -766,7 +791,9 @@ the curvature could cost there. (A share above 1 means that the candidate is out
 a negative complementarity term then hides part of the gap.) Multipliers that are wrong, and not only loose, leave a gradient
 ``g_b`` whose charge grows with the first power of their error. That charge can
 exceed ``P`` while ``P`` still rules out closing the gap. The penalty route
-applies the same rule to its kept blocks (Section 6), and the verified path
+applies the same rule to its kept blocks (Section 6). With optimized shifts
+there is no block to charge, so the amount is what the added curvature takes
+off the bound at the candidate, and the finding has `cause = "shift"`. The verified path
 uses the smaller cost of the two scalings it tries: the uniform one above, and
 the one in coordinates divided by their radius; one of the two eigenvalues
 must be negative beyond its rounding. Each cost includes its rounding, so on a
@@ -775,16 +802,6 @@ rounding; it is an upper estimate there. The cost of its proved shift
 is not used, because that shift also balances the gradient. At the low-voltage point of the
 worked example ``P = \tfrac12 \cdot 1 \cdot 3^2 = 4.5``, which is the whole
 gap to the Lagrangian bound, ``3 - (-1.5)``.
-
-The reported `candidate_gap` is measured against the returned bound, the
-larger of ``\mathrm{LB}`` and the objective's box bound. When the box bound
-wins, subtract its improvement over ``\mathrm{LB}`` from the sum above to
-recover the reported gap. At the low-voltage point of the worked example the
-candidate's objective is 3: the gap to the Lagrangian bound is
-``3 - (-1.5) = 4.5``, the box bound improves it by 1.5, and the reported gap
-is ``3 - 0 = 3``. When the Lagrangian bound refuses altogether, the box bound
-alone is returned (`diagnostics["lagrangian_refusal"]` keeps the reason) and
-the decomposition does not apply.
 
 ### The ceiling of the Lagrangian bound
 
@@ -948,7 +965,11 @@ direction, and adding the limits the equipment really has restores the bound
 ## 6. The computation
 
 Everything so far is exact real arithmetic. To trust the number we must also
-account for how it is computed, starting with what is read.
+account for how it is computed: what is read from the solver, in which
+arithmetic the bound is evaluated, and how the circuit laws are handled on a
+model too large for the elimination.
+
+### From the stored model to the bound
 
 We compute on the coefficients the solver received, reading the finalized
 JuMP model's rows from the backend as raw MathOptInterface functions, with
@@ -984,6 +1005,8 @@ rounded down once. Whether ``M`` splits depends on the sparsity of
 ``\nabla^2 L`` and of ``B^{-1} A_{:,K}``; the elimination tends to couple
 coordinates, and the tutorial's feeder has a single block.
 
+### Estimate and verified path
+
 The two paths differ in arithmetic and in their choice of basis. The default
 `:estimate` evaluates every step in Float64 and subtracts allowances for
 rounding (``\gamma_n``-style bounds plus an underflow term per product
@@ -998,10 +1021,9 @@ largest coefficient of its row is left out of the basis when another column
 can take its place without losing rank: such a column (a current tied to the
 rest of the network only through line charging, for example) would make the
 basic block close to singular. The eigenvalue comes from an eigensolver whose
-own error is covered by a heuristic allowance. On the largest
-reduced ENWL feeder (9,374 variables) the estimate takes about a second. On
+own error is covered by a heuristic allowance. On
 models with more than `dense_limit` affine equalities the estimate first
-tries the penalty route described at the end of this section, which needs
+tries the [penalty route](#Without-a-basis:-the-penalized-Hessian), which needs
 no basis.
 
 The `:verified` path evaluates every step in exact rational arithmetic on the
@@ -1063,19 +1085,31 @@ coupled block, as in the two-variable example of Section 4.
 The elimination needs a basis of ``A`` and the block ``B^{-1} A_{:,K}``,
 which has one row per basic variable and one column per free coordinate and
 is dense. On a feeder model with 57,254 variables that is the expensive part
-of the estimate (145 s), and on one with 171,846 variables its workspace
-(58 GiB) exceeds the default limit; the measurements are under
-[Performance](@ref global-bounds-performance). The penalty route of Section 3
-reaches the same reduced problem with a sparse factorization of a matrix the
-size of the model. The estimate tries it first on models with more than
-`dense_limit` affine equalities.
+of the estimate (145 s, measured on 2026-12-14), and on one with 171,846
+variables its workspace (58 GiB) exceeds the default limit. The penalty route
+of Section 3 works on the full set of variables instead and needs only sparse
+factorizations of matrices the size of the model. The estimate tries it first
+on models with more than `dense_limit` affine equalities.
 
-**The penalized Lagrangian.** Here ``L`` dualizes every row, the circuit laws
-included, with the multipliers the solver reports, so that ``\nabla L`` is
-close to zero at the candidate ``\hat x``. Each affine equality is scaled by
-a power of two, which changes no rounding, so that its largest coefficient
-lies between 1 and 2; we write the scaled rows as ``\hat A x = \hat b``. For
-a weight ``\sigma > 0`` the penalty
+The route replaces the circuit laws by a penalty. What then remains is a
+quadratic over the box, and there are three ways to bound it, which differ in
+how they treat the directions without positive curvature:
+
+| Step | What it does with those directions | Work | Where it is tight |
+|:---|:---|:---|:---|
+| kept block | keeps the coordinates responsible and charges their curvature to a ball around their box | one solve per kept coordinate | no negative curvature along the circuit laws |
+| diagonal shift | adds the smallest curvature, at equal cost per kept coordinate, that makes the quadratic convex | a few factorizations | the same cases, when that cost is within the accepted gap |
+| optimized shifts | chooses an added curvature for every boxed variable, and new multipliers for the circuit laws, to raise the bound | up to 200 factorizations | also reduces the gap under negative curvature |
+
+The kept block comes first below, because the other two build on it.
+
+#### The penalized Lagrangian
+
+Here ``L`` dualizes every row, the circuit laws included, with the multipliers
+the solver reports, so that ``\nabla L`` is close to zero at the candidate
+``\hat x``. Each affine equality is scaled by a power of two, which changes no
+rounding, so that its largest coefficient lies between 1 and 2; we write the
+scaled rows as ``\hat A x = \hat b``. For a weight ``\sigma > 0`` the penalty
 ``\tfrac{\sigma}{2}\|\hat A x - \hat b\|^2`` is zero at every feasible point,
 so there
 
@@ -1089,7 +1123,9 @@ Any lower bound on ``q`` over a set that contains the feasible points is a
 lower bound on the objective, for every ``\sigma > 0``. The weight decides
 how good the bound is, not whether it holds.
 
-**The worked example again.** In the example of Section 3 the scaled row is
+#### The worked example without a basis
+
+In the example of Section 3 the scaled row is
 Ohm's law itself, ``V + rI = 1``, and in the order ``(V, I)``
 
 ```math
@@ -1125,13 +1161,13 @@ current after the voltage is minimized out of the penalized Lagrangian. It
 rises to the reduced curvature of Section 3 from below. At ``I = 1`` it is
 positive from ``\sigma = 4`` on; at ``I = 3`` no weight makes it positive.
 
-The low-voltage bound shows the price of this route. The elimination gives
-−1.5 there (Figure 1), and the penalty gives less for every weight, because
-the minimum over ``d_V`` ignored the voltage's box: ``d_V`` is free to
-leave Ohm's law at a cost proportional to ``\sigma``, and negative curvature
-makes that worthwhile. Where the curvature is nonnegative nothing is lost.
-The route is therefore tried first, and the elimination remains the method
-for negative curvature. The numbers above, from the solver's multipliers:
+The low-voltage bound shows what this loses under negative curvature. The
+elimination gives −1.5 there (Figure 1), and the penalty gives less for every
+weight, because the minimum over ``d_V`` ignored the voltage's box: ``d_V`` is
+free to leave Ohm's law at a cost proportional to ``\sigma``, and negative
+curvature makes that worthwhile. Where the curvature is nonnegative nothing is
+lost. The optimized shifts below recover the −1.5. The numbers above, from the
+solver's multipliers:
 
 ```@example gbnote
 using LinearAlgebra
@@ -1153,12 +1189,16 @@ high, low = sols
 [(σ = σ, high = penalty_route(high, σ), low = penalty_route(low, σ)) for σ in (2.0, 8.0, 1e6)]
 ```
 
-**Factored and kept coordinates.** In a network model the coordinates are
-split into a factored set ``U``, minimized out as the voltage was, and a
-kept set ``C`` of boxed coordinates, bounded over their box as the current
-was. With ``d = x - \hat x`` and ``g = \nabla q(\hat x)``, substitute
-``d_U = z + W d_C + e`` for a vector ``z``, a matrix ``W`` and a new free
-vector ``e``. This is a change of variables, valid for any ``z`` and ``W``:
+#### The kept block
+
+In a network model the coordinates are split into a factored set ``U``,
+minimized out as the voltage was, and a kept set ``C`` of boxed coordinates,
+bounded over their box as the current was. The identity below splits ``q``
+accordingly, into a quadratic in the kept coordinates and a remainder that is
+small when the linear solves are accurate. With ``d = x - \hat x`` and
+``g = \nabla q(\hat x)``, substitute ``d_U = z + W d_C + e`` for a vector
+``z``, a matrix ``W`` and a new free vector ``e``. This is a change of
+variables, valid for any ``z`` and ``W``:
 
 ```math
 \begin{aligned}
@@ -1204,20 +1244,21 @@ finite box cannot be kept, since it has no radius; its boxed neighbors in
 ``K`` are kept in its place, and when that leaves no positive definite block
 the route refuses.
 
-**Choosing the weight.** The example shows the lower limit: below a
-threshold the curvature left on the kept coordinates is negative. The route
-detects this before it forms ``M_C``, by counting the negative eigenvalues of
-``K`` from the signs of the pivots of an ``LDL^\top`` factorization of the
-unit-diagonal matrix shifted by ``10^{-6}`` (Sylvester's law of inertia; the
-shift keeps the pivots of flat directions away from zero, where the count
-would be unreliable). There is an upper limit too, and it comes from the
-arithmetic. A coordinate that only the Lagrangian curves has a pivot of
-order ``h/\sigma`` on the unit-diagonal scale, where ``h`` is the size of
-``\nabla^2 L``; when ``\sigma`` is large enough to push that below
-``\theta``, the coordinate is taken for flat. Between the two limits lies a
-window, and it can be narrow. On the 171,846-variable model, with the weight
-as a multiple of the largest entry of ``|\nabla^2 L|`` (measured on
-2026-12-14):
+#### The penalty weight
+
+The example shows the lower limit of the weight: below a threshold the
+curvature left on the kept coordinates is negative. The route detects this
+before it forms ``M_C``, by counting the negative eigenvalues of ``K`` from
+the signs of the pivots of an ``LDL^\top`` factorization of the unit-diagonal
+matrix shifted by ``10^{-6}`` (Sylvester's law of inertia; the shift keeps the
+pivots of flat directions away from zero, where the count would be
+unreliable). The upper limit comes from the arithmetic. A coordinate that only
+the Lagrangian curves has a pivot of order ``h/\sigma`` on the unit-diagonal
+scale, where ``h`` is the size of ``\nabla^2 L``; when ``\sigma`` is large
+enough to push that below ``\theta``, the coordinate is taken for flat.
+Between the two limits lies a window, and it can be narrow. On the
+171,846-variable model, with the weight as a multiple of the largest entry of
+``|\nabla^2 L|`` (measured on 2026-12-14):
 
 | weight | outcome |
 |---|---|
@@ -1228,14 +1269,149 @@ as a multiple of the largest entry of ``|\nabla^2 L|`` (measured on
 | 10⁶ | refused: no positive definite block (65,562 flagged) |
 
 The estimate therefore tries the weights 10² to 10⁸ in decades. Every weight
-that gives a bound gives a valid one, so the largest is kept. The trials
-stop at a bound within 10⁻⁴ (relative) of the candidate's objective, and
-when two consecutive weights leave the kept block with negative curvature
-that the larger weight did not halve: by the monotonicity seen in Figure 7,
-a larger weight is then not expected to remove it.
+that gives a bound gives a valid one, so the largest bound is kept. The trials
+stop at a bound within the accepted gap, 10⁻⁴ of the objective, and when two
+consecutive weights leave the kept block with negative curvature that the
+larger weight did not halve: by the monotonicity seen in Figure 7, a larger
+weight is then not expected to remove it.
 
-**What is bounded and what is estimated.** As in the rest of the estimate,
-computed quantities carry allowances, and not every allowance is a bound:
+#### A diagonal shift instead of the kept block
+
+Forming ``M_C`` takes one solve per kept coordinate. On the 171,846-variable
+model, with its 4,897 kept coordinates, that is nearly all of the route's time.
+The kept coordinates can be given curvature of their own instead. Inside the
+box the product ``(x_j - \ell_j)(u_j - x_j)`` of the distances to the two
+limits is nonnegative, so subtracting a multiple of it can only lower the
+function: for any ``s \ge 0`` on boxed coordinates and every ``x`` in the box,
+
+```math
+q(x) \;\ge\; q_s(x) := q(x) - \tfrac12 \sum_j s_j\, (x_j - \ell_j)(u_j - x_j),
+\qquad
+\nabla^2 q_s = K + S, \quad S = \operatorname{diag}(s).
+```
+
+This is the shifted bound of Section 4, written on the actual limits
+``\ell_j`` and ``u_j`` of each variable instead of a symmetric interval around
+the anchor. If ``K + S \succeq \theta D^2`` with ``\theta > 0``, the identity
+above bounds the minimum of ``q_s`` over all ``x`` with nothing kept, for one
+factorization and a few solves. The price is at most
+``\tfrac18 \sum_j s_j (u_j - \ell_j)^2``, reached where every variable is in the
+middle of its box.
+
+This step spreads the shift so that every kept coordinate has the same largest
+cost, and a bisection on a grid of quarter decades finds the smallest one whose
+Cholesky succeeds. The shift must exceed the threshold ``\theta`` on the scale
+of ``K``, so its cost is proportional to ``\theta`` and to the weight. The step
+therefore uses ``\theta = 10^{-11}`` in place of ``10^{-9}``, raised to three
+times the rounding allowances of the test where those are larger, and weights
+up to 10⁵ only.
+
+The diagonal shift runs before the kept block, on models where forming ``M_C``
+would be expensive, and its bound is used only when it is within the accepted
+gap.
+
+#### [Optimized shifts](@id global-bound-optimized-shifts)
+
+Under negative curvature the choice of ``s`` decides how tight the bound is,
+and the worked example shows what a good choice achieves. At the low-voltage
+solution take ``\sigma = 20``. Minimizing out the voltage leaves the orange
+curve of Figure 8, which bends down more than the Lagrangian along Ohm's law
+and gives the kept block's bound of −2.4. Now subtract
+``\tfrac{s}{2} I (4 - I)`` with ``s = 1.5``, and add ``\lambda = 6`` to the
+multiplier of Ohm's law, which changes nothing at a feasible point because
+Ohm's law holds there. The result is convex, and its free minimum is −1.5 at
+``I = 0``: the minimum of the Lagrangian over the box, as in Section 4. The
+two changes remove one loss each. The kept block loses 0.9 because the voltage
+gains by leaving Ohm's law; the new multiplier prices that departure, and the
+minimizer ``(V, I) = (1, 0)`` satisfies Ohm's law again. The shift removes the
+negative curvature, and it costs nothing at ``I = 0`` because it vanishes at
+the edge of the box.
+
+![The Lagrangian of the low-voltage solution along Ohm's law, concave and equal to −1.5 at I = 0; the penalized Lagrangian with the voltage minimized out, below it and equal to −2.4 at I = 0; and the same function with a shift on the current and a changed multiplier, convex with its free minimum −1.5 at I = 0.](assets/global_bounds/shift_on_current.svg)
+
+*Figure 8.* The low-voltage solution without a basis, at ``\sigma = 20``. The
+kept block bounds the orange curve over the box, at −2.4. The shift makes the
+function convex (green), and its free minimum is −1.5, the smallest value of
+the Lagrangian (black) in the box.
+
+Both numbers follow from the two-by-two matrix ``K`` above:
+
+```@example gbnote
+# Free minimum over (V, I) of the penalized Lagrangian at I = 3, with the shift
+# s on 0 ≤ I ≤ 4 and the multiplier of Ohm's law changed by λ.
+function shifted_bound(sol, σ, s, λ)
+    K = [σ σ*r-sol.y; σ*r-sol.y σ*r^2+s]
+    isposdef(K) || return -Inf
+    # gradient at the candidate: λ on Ohm's law, and the slope of the shift
+    g = [λ, λ * r - s / 2 * (4 - 2 * sol.I)]
+    return sol.I - s / 2 * sol.I * (4 - sol.I) - g' * (K \ g) / 2
+end
+@assert isapprox(penalty_route(low, 20.0).bound, -2.4; rtol = 1e-6)
+@assert isapprox(shifted_bound(low, 20.0, 1.5, 6.0), -1.5; rtol = 1e-6)
+@assert shifted_bound(low, 20.0, 3.0, 6.0) < -1.5          # a larger shift costs more
+@assert shifted_bound(low, 20.0, 1.0, 6.0) == -Inf         # too small: not convex
+(kept_block = round(penalty_route(low, 20.0).bound; digits = 3),
+ optimized = round(shifted_bound(low, 20.0, 1.5, 6.0); digits = 3),
+ larger_shift = round(shifted_bound(low, 20.0, 3.0, 6.0); digits = 3))
+```
+
+The bound does not pass −1.5 here, and the optimum is 1. The multiplier of the
+load row stays as the solver returned it, and the Lagrangian with that
+multiplier takes the value −1.5 inside the box, so no shift can do better.
+
+On a network model every boxed variable may get a shift. The inequality holds
+for every ``s \ge 0`` and every change ``\lambda`` of the multipliers of the
+circuit laws, so the best bound of this form is
+
+```math
+\max_{s \ge 0,\ \lambda}\ \min_x\; q(x) + \lambda^\top(\hat A x - \hat b)
+ - \tfrac12 \sum_j s_j\, (x_j - \ell_j)(u_j - x_j).
+```
+
+The inner minimum is a concave function of ``(s, \lambda)``, because it is a
+minimum of affine functions of them, and it is finite only where ``K + S`` is
+positive semidefinite. The maximization is the Lagrangian dual in which each
+box is written as the constraint ``(x_j - \ell_j)(u_j - x_j) \ge 0``. By the
+argument of Proposition 1 it cannot exceed the Shor relaxation of the model
+with those constraints.
+
+A large model rules out a semidefinite solver here, so the route uses a
+barrier that only needs sparse factorizations, as dual-scaling methods for
+semidefinite programs do ([ref. 102](references.md#refs)). It adds
+``\tfrac{\mu}{2} \log\det(K + S)``, which keeps ``K + S`` positive definite,
+and raises the sum for a decreasing sequence of ``\mu`` with a limited-memory
+quasi-Newton method ([ref. 103](references.md#refs)) in ``\log s`` and
+``\lambda``. With ``x^*`` the inner minimizer, ``Z = (K+S)^{-1}`` and ``c_j`` the
+center of the box, the derivative with respect to ``s_j`` is
+
+```math
+\tfrac12 \Bigl[ (x^*_j - c_j)^2 + \mu Z_{jj} - \tfrac14 (u_j - \ell_j)^2 \Bigr].
+```
+
+Without the barrier term it says when a shift should grow: when the minimizer
+lies outside that variable's box. Only the diagonal of ``Z`` is needed. It
+follows from the entries of ``Z`` on the pattern of the sparse Cholesky factor
+([ref. 104](references.md#refs)), at a cost comparable to the factorization, so
+no dense matrix is formed.
+
+At the optimum ``K + S`` is singular in the directions that limit the bound. A
+minimum computed with the plain solves is then wrong by more than the gap, so
+the iteration uses the matrix it has factored, ``K + S - \theta D^2``,
+throughout. What it returns is only a proposal: the bound is computed
+afterwards from ``s`` and ``\lambda``, with the definiteness test and the
+allowances of the diagonal shift. The iteration stops after
+`shift_factorizations` factorizations (200 by default), when the gap is
+closed, or when it no longer makes progress. It works at the weight 10⁴, and
+at 10⁵ when that gives no bound.
+
+A gap that remains has one of three causes: the multipliers of the other
+constraints, which are not changed; the relaxation itself; and an iteration
+that stopped early.
+
+#### Bounded and estimated quantities
+
+As in the rest of the estimate, computed quantities carry allowances, and not
+every allowance is a bound:
 
 | quantity | treatment |
 |---|---|
@@ -1245,6 +1421,9 @@ computed quantities carry allowances, and not every allowance is a bound:
 | rounding of ``K_{CC} + K_{CU} W`` | bounded entrywise and charged with each coordinate's box radius, ``\tfrac12 \rho^\top \lvert E \rvert \rho``; an entry of ``M_C`` not above its own rounding bound is dropped and charged the same way, so that coordinates coupled only through rounding keep their own radius |
 | the term ``W^\top R_W`` of ``M_C`` | estimated, not bounded |
 | eigenvalue of each kept block | eigensolver with a heuristic allowance, as in the basis elimination |
+
+The two kinds of shift form no kept block, so only the first three rows apply
+to them, and the estimated term does not occur.
 
 The kept block is a difference of terms of the size of ``\sigma``, so the
 eigenvalue of a flat kept coordinate is often negative by rounding alone. For
@@ -1268,26 +1447,48 @@ symmetric off-diagonal part is not observed; the factor 3 on the estimate is
 meant to cover it, and nothing proves that it does. Both figures are
 reported, in `diagnostics["full_space"]["kept_block_rounding"]`.
 
-**Choosing between the routes.** Both routes give valid bounds, so the
-estimate may take the larger (Figure 8). A bound from the penalty route
-within 10⁻⁴ (relative) of the candidate's objective is returned as it is.
-Otherwise the basis elimination runs as well: when the penalty route refused,
-its result is the answer, and when both gave a bound the larger is returned.
+#### [Order of the steps](@id global-bound-route-order)
 
-![A flow from the Lagrangian through a decision on the number of affine equalities to the two routes: the penalized Hessian without a basis, and the basis elimination. The penalty route's bound is returned when it is within 10⁻⁴ of the candidate; otherwise the basis elimination runs as well and the larger bound is returned.](assets/global_bounds/flow_two_routes.svg)
+Every step gives a valid bound, so the estimate may take the largest, and the
+order only decides the time (Figure 9). A bound counts as closed when it is
+within `gap_atol` plus 10⁻⁴ of the larger magnitude of objective and bound.
 
-*Figure 8.* The two routes of the estimate. The penalty route runs first on
-models with more than `dense_limit` affine equalities. The basis elimination
-runs when that route refuses or leaves a gap above 10⁻⁴, and also on every
-smaller model.
+1. **Diagonal shift**, at weights up to 10⁵, where the kept block would be
+   expensive.
+2. **Kept block**, over the weights in ascending order.
+3. **Optimized shifts**, when the gap is still open.
+
+Two signs during the first two steps show that the kept block will not close
+the gap: no small shift was enough at a weight where the kept block is
+expensive, or a weight had no positive definite factored block. The route then
+goes to the optimized shifts at once, and returns to the remaining weights
+only if the optimized shifts gained nothing. It does not take this shortcut
+when `gap_rtol` is below 10⁻⁴.
+
+The basis elimination follows unless the penalty route closed the gap or its
+bound comes from the optimized shifts. When the penalty route refused, the
+basis elimination's result is the answer; when both gave a bound, the larger is
+returned. After optimized shifts it is left out on models above `dense_limit`,
+because its charge is coarser: one eigenvalue for a whole curvature block over
+the ball around the box, against one shift per variable over the box itself.
+That is a cost rule from measurements and not a theorem. On the 25 reduced ENWL
+feeder solves with negative curvature the optimized shifts always gave the
+larger bound (Section 10). The basis elimination still runs when the
+objective's box bound is the larger one, or when the candidate violates a row
+by more than a normalized 10⁻⁶.
+
+![A flow from the Lagrangian through a decision on the number of affine equalities. Larger models enter the penalty route, whose three steps are tried while the gap is open: a diagonal shift where the kept block would be expensive, the kept block, and the optimized shifts. Its bound is returned when the gap is closed or the optimized shifts gave it; otherwise the basis elimination runs as well and the larger bound is returned. Smaller models go to the basis elimination directly.](assets/global_bounds/flow_two_routes.svg)
+
+*Figure 9.* The two routes of the estimate with the default
+`full_space = :auto`. With `:always`, smaller models enter the penalty route
+too, and the basis elimination also runs whenever a gap remains.
 
 On models whose Lagrangian is convex along the circuit laws the two routes
 agree: on the twelve reduced ENWL feeders of
 `scripts/global_bound/benchmark_enwl.jl`, in both of its scenarios, the
-penalty route gave a bound on 22 of the 24 runs, and its relative gap
+kept block gave a bound on 22 of the 24 runs, and its relative gap
 differed from the basis elimination's by less than 3·10⁻⁶ (measured on
-2026-12-14 with `full_space = :always`). On the other two, where the gap is
-large with either route, the elimination's bound was returned.
+2026-12-14 with `full_space = :always`). The other two have negative curvature.
 
 ## 7. What a lower bound proves
 
@@ -1437,50 +1638,61 @@ test. Closed forms cover tiny QCQPs whose optimum and bound are derived by
 hand: the worked example of Section 3 (the test sets "Global bound: one line,
 one load, two solutions (tech note)" and "Global bound: the objective's box
 bound beats weak multipliers"), the objective's box bound and the unboxed
-blocks of Section 5 and its zero-pivot proof on boxed blocks (with the
-cases where it refuses and the shift decides), the two-variable example with unequal
+blocks of Section 5 and its zero-pivot proof on boxed blocks (with the cases
+where it refuses and the shift decides), the two-variable example with unequal
 radii of Section 4, the wrong local optimum of ``\min x`` subject to
-``x^2 = 1``, adverse multipliers, dependent equalities and decoupled blocks.
-On random nonconvex models the bound must never exceed the exact objective of
+``x^2 = 1``, adverse multipliers, dependent equalities and decoupled blocks. On
+random nonconvex models the bound must never exceed the exact objective of
 points feasible by construction, and on the engine test cases it is compared
 with independent nonconvex branch-and-bound bounds from Gurobi. These checks
 form the records `global-bound-closed-form`, `global-bound-box-and-unboxed`,
 `global-bound-verified-unboxed`, `global-bound-verified-boxed-semidefinite`,
-`global-bound-gurobi` and
-`global-bound-verified` in [Verification methods & evidence](validation.md).
+`global-bound-gurobi`, `global-bound-verified`,
+`global-bound-full-space-stage`, `global-bound-diagonal-shift` and
+`global-bound-optimized-shifts` in
+[Verification methods & evidence](validation.md).
 
 ## 10. Closure on ENWL feeders
 
 The bound is useful only where its gap is small, and that depends on the
 operating point. We measured how often it is small on the 128 reduced ENWL
-low-voltage feeders of the BMOPF draft benchmark, whose models have 92 to
-9,374 variables. Each feeder is solved in two scenarios. In `base`, the DER
-keep their active-power capacity and get a reactive capability of power
-factor 0.9. In `der2`, the DER active-power capacity is doubled, which pushes
-many feeders into export. The objective is the active power imported at the
-source bus, so the solver uses all the DER power the limits allow. Each case
-is solved by Ipopt at `tol = 1e-6` and at `tol = 1e-10`, and
-`bound_opf_global_optimum` is called with its defaults (the estimate). The
-relative gap in this section is the candidate's objective minus the bound,
-divided by the objective's magnitude. The field `candidate_gap_relative`
-divides by the larger magnitude of the two instead, which gives the same value
-to within the gap itself where the gap is small, and a smaller one where the bound is far below a
-negative objective: 54 % for the 119 % below. The net import is close to zero
-or negative on many `der2` cases, so ratios of different cases are not
-comparable.
+low-voltage feeders of the BMOPF draft benchmark, whose models have 92 to 9,374
+variables. Each feeder is solved in two scenarios. In `base`, the DER keep
+their active-power capacity and get a reactive capability of power factor 0.9.
+In `der2`, the DER active-power capacity is doubled, which pushes many feeders
+into export. The objective is the active power imported at the source bus, so
+the solver uses all the DER power the limits allow. Each case is solved by
+Ipopt at `tol = 1e-6` and at `tol = 1e-10`, and bounded by the estimate twice:
+by the basis elimination alone (`full_space = :never`), and with the penalty
+route in front of it (`:always`). The default `:auto` uses the penalty route on
+the largest of these feeders only, those with more than 4,000 affine
+equalities. The relative gap in this section is the candidate's objective minus
+the bound, divided by the objective's magnitude. The field
+`candidate_gap_relative` divides by the larger magnitude of the two instead,
+which gives the same value to within the gap itself where the gap is small, and
+a smaller one where the bound is far below a negative objective: 18 % for the
+22 % below. The net import is close to zero or negative on many `der2` cases,
+so ratios of different cases are not comparable.
 
-| Ipopt `tol` | scenario | solves | locally solved | median gap | gap ≤ 1e-6 | gap ≤ 1e-4 | gap ≤ 1e-2 | negative curvature |
-|---|---|---|---|---|---|---|---|---|
-| 1e-6 | `base` | 128 | 127 | 2.1e-2 | 0 | 0 | 13 | 3 |
-| 1e-6 | `der2` | 128 | 128 | 2.6e-3 | 0 | 0 | 105 | 23 |
-| 1e-10 | `base` | 128 | 127 | 2.2e-6 | 13 | 125 | 125 | 3 |
-| 1e-10 | `der2` | 128 | 128 | 2.6e-7 | 104 | 105 | 105 | 23 |
+| Ipopt `tol` | scenario | `full_space` | median gap | gap ≤ 1e-6 | gap ≤ 1e-4 | gap ≤ 1e-2 | negative curvature |
+|---|---|---|---|---|---|---|---|
+| 1e-6 | `base` | `:never` | 2.1e-2 | 0 | 0 | 13 | 3 |
+| 1e-6 | `base` | `:always` | 2.1e-2 | 0 | 0 | 13 | 2 |
+| 1e-6 | `der2` | `:never` | 2.6e-3 | 0 | 0 | 106 | 23 |
+| 1e-6 | `der2` | `:always` | 2.6e-3 | 0 | 0 | 110 | 23 |
+| 1e-10 | `base` | `:never` | 2.2e-6 | 13 | 125 | 125 | 3 |
+| 1e-10 | `base` | `:always` | 2.1e-6 | 13 | 125 | 125 | 2 |
+| 1e-10 | `der2` | `:never` | 2.6e-7 | 104 | 105 | 105 | 23 |
+| 1e-10 | `der2` | `:always` | 2.6e-7 | 101 | 105 | 114 | 23 |
 
-The last column counts the solves with the finding
+Each row covers 128 solves. All are locally solved except one `base` case, which
+Ipopt reports as locally infeasible. With `:always` its bound lies above the
+objective of the infeasible point, and the table leaves that negative gap out
+of the counts. The last column counts the solves with the finding
 `I.GLOBAL.NEGATIVE_CURVATURE`. Every call returned `:bounded`.
 
 The numbers come from `scripts/global_bound/closure_enwl.jl`, run on
-2026-12-10; the feeder data is not part of this repository. They describe
+2027-01-02; the feeder data is not part of this repository. They describe
 these feeders, scenarios and this objective, and no others.
 
 Three observations follow.
@@ -1490,27 +1702,34 @@ has a gap below ``10^{-4}``. The complementarity term of Section 4 dominates
 there: an interior-point solver leaves a multiplier on every inactive limit,
 and their sum scales with the tolerance. At `tol = 1e-10` the median gap
 falls by about four orders of magnitude. The tighter solve took
-1.13 times as long in the median (timed while several solves shared
-the machine, so indicative only). Setting the small multipliers to zero
+1.13 times as long in the median (recorded on 2026-12-10 while several solves
+shared the machine, so indicative only). Setting the small multipliers to zero
 instead is not a substitute. In a trial on six feeders at `tol = 1e-6`, which
 no committed script reproduces, it loosened the bound on four: the reduced
 Hessian of these models is positive semidefinite but singular, so the reduced
 gradient that the change introduces is charged at first order, ``\|g\| R``,
 and that exceeded the complementarity it removed.
 
-Negative curvature decides whether the bound is useful at all. At
-`tol = 1e-10`, the 230 solves without the `I.GLOBAL.NEGATIVE_CURVATURE`
-finding have gaps between ``1.1 \times 10^{-7}`` and
-``2.2 \times 10^{-5}``. The 26 solves with it have gaps of 0.06 or more: 0.06
-to 40 for the 25 that Ipopt solved, and 103 for the one it reported as
-locally infeasible. No case lies in between: on these feeders the method
-either closes the gap or gives a bound too loose to act on. 23 of the 26 are
-`der2` cases.
+Negative curvature decides whether the gap closes. At `tol = 1e-10`, the 230
+solves without the finding have gaps between ``1.1 \times 10^{-7}`` and
+``2.2 \times 10^{-5}``. The 25 locally solved cases with it stay open by either
+route, 23 of them `der2` cases, but by very different amounts:
+
+| 25 solves with negative curvature | smallest gap | median gap | largest gap | gap ≤ 1 % | gap ≤ 5 % |
+|---|---|---|---|---|---|
+| basis elimination (`:never`) | 1.2e-2 | 0.78 | 8.4 | 0 | 0 |
+| penalty route (`:always`) | 3.0e-4 | 0.018 | 0.11 | 9 | 22 |
+
+The penalty route makes every one of the 25 gaps smaller, by a factor between
+9 and 240, and in all of them its bound comes from the optimized shifts. They
+charge each variable over its own limits. The basis elimination charges one
+eigenvalue over a ball, and that ball depends on which basis the
+factorization happens to select.
 
 The negative curvature comes from the constant-power load equations.
 `diagnostics["negative_curvature_sources"]` splits the curvature along the
-most negative direction by row name. Over the 25 locally solved
-cases with negative curvature at `tol = 1e-10`, the share of its negative
+most negative direction by row name. Over the same 25 cases, bounded by the
+basis elimination, the share of its negative
 part carried by each kind of row is:
 
 | rows | median share | minimum share |
@@ -1528,57 +1747,65 @@ relaxations of radial networks stop applying (see the exactness entries of
 the [bounds references](bounds/references.md)); we have not solved a
 relaxation on these feeders, so we report the pattern and do not claim the
 link. By Proposition 1, where the Shor relaxation over the box is not exact,
-no choice of multipliers or shift closes these gaps.
+no choice of multipliers or shift closes the remaining gaps.
 
-A loose bound does not mean a poor candidate. For the two smallest `der2`
+An open gap does not mean a poor candidate. For the two smallest `der2`
 cases with negative curvature, we handed the engine's own model to Gurobi's
 spatial branch and bound, with the package's implied box as variable bounds
 (`scripts/global_optimality/engine_model_bound.jl`, Gurobi 13.0.3,
 `MIPGap = 1e-6`, `FeasibilityTol = 1e-9`):
 
-| feeder (`der2`) | variables | Ipopt objective | estimate | Gurobi best objective | Gurobi bound | Gurobi status |
-|---|---|---|---|---|---|---|
-| `network_5_Feeder_4` | 1,106 | −0.0302569 | −0.0661636 | −0.0302650 | −0.0302650 | optimal, 63 s |
-| `network_13_Feeder_2` | 1,316 | −0.0459656 | −0.0487459 | −0.0459656 | −0.0462407 | time limit, 600 s |
+| feeder (`der2`) | variables | Ipopt objective | basis elimination | penalty route | Gurobi best objective | Gurobi bound | Gurobi status |
+|---|---|---|---|---|---|---|---|
+| `network_5_Feeder_4` | 1,106 | −0.0302569 | −0.0368315 | −0.0309766 | −0.0302650 | −0.0302650 | optimal, 63 s |
+| `network_13_Feeder_2` | 1,316 | −0.0459656 | −0.0465172 | −0.0459792 | −0.0459656 | −0.0462407 | time limit, 600 s |
 
-On the first feeder Gurobi's optimum is 0.027 % below Ipopt's objective,
-against a gap of 119 % from the estimate; we did not check whether that
-difference is a better feasible point or an effect of Gurobi's feasibility
-tolerance. On the second, Gurobi found no better point and its bound, not
-yet converged, places Ipopt's point within 0.6 % of the optimum, against
-6 % from the estimate. So on both feeders the local solver's point is within
-a fraction of a percent of the global optimum, and the estimate cannot show
-that. The Gurobi model is the engine's model, so this comparison checks the
-candidate and not the model. Gurobi needed one minute on the first feeder
-and did not finish in ten on the second, on models that Ipopt solves in a
-fraction of a second, and these are the smallest affected feeders, so a
-global solver is not a routine fallback there.
+On the first feeder Gurobi's optimum is 0.027 % below Ipopt's objective; we did
+not check whether that difference is a better feasible point or an effect of
+Gurobi's feasibility tolerance. The estimate leaves a gap of 22 % by the basis
+elimination and 2.4 % by the penalty route. On the second, Gurobi found no
+better point and its bound, not yet converged, places Ipopt's point within
+0.6 % of the optimum. The penalty route places it within 0.03 %, in under a
+second and as an estimate; the basis elimination within 1.2 %. So on both
+feeders the local solver's point is within a fraction of a percent of the
+global optimum, and the estimate shows that on one of them. The Gurobi model is
+the engine's model, so this comparison checks the candidate and not the model.
+Gurobi needed one minute on the first feeder and did not finish in ten on the
+second, on models that Ipopt solves in a fraction of a second, and these are
+the smallest affected feeders, so a global solver is not a routine fallback
+there.
 
 ### Larger models
 
-Beyond the ENWL feeders we measured four models from the same draft
-benchmark, at `tol = 1e-10` (2026-12-14, the 171,846-variable network again
-on 2026-12-21; the table with times is under
-[Performance](@ref global-bounds-performance)). Two have loads and
-generators only: a 3,410-bus MV/LV feeder with 57,254 variables, and an LV
-network with 171,846 variables. On both the penalty route of Section 6 gives
-the result, with relative gaps of 1.2·10⁻⁸ and 9.3·10⁻⁶. On the first the
-basis elimination alone leaves 5.9·10⁻⁴; on the second it refuses on its
-workspace. The other two are 3,410-bus feeders with PV, one of them with
-free transformer taps. Their Lagrangians have negative curvature along the
-circuit laws, the penalty route gives nothing useful, and the result is the
-objective's box bound, several times the objective away from the candidate.
-The pattern of the ENWL feeders thus carries over: the bound closes where
-the multipliers leave no negative curvature, at any size we tried, and does
-not close where they do.
+Beyond the ENWL feeders we measured larger models from the same draft
+benchmark, solved at `tol = 1e-10`, with the default settings (2027-01-02; times
+are under [Performance](@ref global-bounds-performance)):
+
+| model | variables | step that gave the bound | gap |
+|---|---|---|---|
+| 3,410-bus MV/LV feeder, loads and generators | 57,254 | diagonal shift | 2.7·10⁻⁷ |
+| LV network, loads only | 171,846 | diagonal shift | 1.7·10⁻⁵ |
+| 3,410-bus feeder, 30 % PV | 58,030 | optimized shifts | 6.5·10⁻⁵ |
+| 3,410-bus feeder, 60 % PV | 59,550 | optimized shifts | 2.8·10⁻² |
+| 3,410-bus feeder, 100 % PV | 61,498 | optimized shifts | 6.0·10⁻³ |
+| LV network, 60 % PV | 186,116 | optimized shifts | 4.2·10⁻² |
+| 3,410-bus feeder, 60 % PV and free transformer taps | 59,616 | none; objective's box bound | 3.7 |
+| 3,410-bus feeder, scenario `evening_stack_ev70` | 58,344 | none; objective's box bound | 114 |
+
+The pattern of the ENWL feeders carries over to these sizes. Without negative
+curvature the gap closes. With PV it stays open at a few percent or less, and
+closes in one case. In the last two rows the optimized shifts gain nothing and
+the basis elimination refuses, because the basic columns it selects are
+numerically dependent, so these models have no useful bound.
 
 For practice this gives a simple rule. Solve at a tight tolerance, and
 without relaxed variable bounds, before calling the bound (the Ipopt options
 are `BMOPFTools.GLOBAL_BOUND_IPOPT_OPTIONS`,
 [Solver tolerances](@ref global-bounds-tolerances)). A small gap then
-supports the candidate. The finding
-`I.GLOBAL.NEGATIVE_CURVATURE` with a large gap says that these multipliers
-cannot certify the point; it does not say that the point is poor.
+supports the candidate. When the finding `I.GLOBAL.NEGATIVE_CURVATURE` comes
+with a large gap, ask for the penalty route (`full_space = :always`) if it has
+not run. A gap that stays open says that these multipliers cannot certify the
+point; it does not say that the point is poor.
 
 ## 11. Open problems
 
@@ -1617,20 +1844,17 @@ Smaller improvements are within reach:
   in the worked example, so a box bound of 3/4 (Section 4);
 - shift only the boxed coordinates of a block that mixes boxed and unboxed
   ones, instead of relaxing their box (Section 5);
-- optimize the diagonal shift, which would close gaps like −2.52 against −1
-  in Section 4.
+- optimize the diagonal shift of the verified path, which now proposes two
+  fixed patterns; that would close gaps like −2.52 against −1 in Section 4.
 
-Negative curvature on large models is open on the computational side as
-well. The penalty route of Section 6 cannot charge it well, because it
-minimizes over the factored coordinates without their boxes, so such models
-fall to the basis elimination and its cost. On two of the 3,410-bus models
-with PV the elimination itself refuses, because the basic columns it selects
-are numerically dependent, and only the objective's box bound is returned. A
-penalty route that keeps a box on the factored coordinates, or a basis
-selection that survives those models, would each remove one of the two
-obstacles. The estimated rounding term of the penalty route (Section 6) is
-a third: computing the residual of its solves in extended precision would
-turn the estimate into a bound.
+On large models the optimized shifts of Section 6 leave three parts open. They
+change the multipliers of the circuit laws only, so re-optimizing those of the
+other constraints, above all the load power rows, is the natural extension.
+On the 3,410-bus feeder with PV and free transformer taps they gain nothing
+over the objective's box bound (Section 10), and we do not know whether the
+relaxation or the iteration is the limit there. The estimated rounding term of
+the kept block is the third: computing the residual of its solves in extended
+precision would turn the estimate into a bound.
 
 Three larger steps remain open. A verified feasible point near the candidate
 would supply the upper bound (Section 7).
@@ -1640,15 +1864,12 @@ node bound of a spatial branch and bound. Phan's ellipsoidal and rectangular
 branch and bound ([ref. 53](references.md#refs)) is the template, including
 its convergence theorems, which require node bounds whose gap vanishes as the
 node's width tends to zero. Phan's method closed every reported case at the
-root node, so subdivision was not exercised there. Our bound does not yet meet
-that requirement, because Section 4 symmetrizes each interval about the
+root node, so subdivision was not exercised there. The bound of Section 4 does
+not meet that requirement, because it symmetrizes each interval about the
 anchor: a narrow child box far from the original candidate keeps a large
-radius even as its width tends to zero. The fix is to apply αBB on the node's
-actual intervals ``[a_k, b_k]``, adding
-``\tfrac12 \sum_k S_k (w_k - a_k)(w_k - b_k)``, which is nonpositive on the
-node and vanishes at its corners. This is equivalent to re-anchoring at the
-box midpoint, and its maximum gap of ``\tfrac18 \sum_k S_k (b_k - a_k)^2``
-vanishes with the width. Proposition 1 then applies node by node, so
+radius even as its width tends to zero. The shifts of Section 6 do: they use
+the actual limits of each variable, and their cost of at most
+``\tfrac18 \sum_j s_j (u_j - \ell_j)^2`` vanishes with the width. Proposition 1 then applies node by node, so
 subdivision is what moves the Shor ceiling. Given verified node bounds and a
 verified feasible incumbent, the pruning rule itself is standard.
 
@@ -1701,6 +1922,12 @@ full list and also holds the other sources cited on this page.
   Dual Bound for Alternating Current Optimal Power Flow," *2022 IEEE Power &
   Energy Society General Meeting (PESGM)*, 2022, pp. 1–5,
   doi:10.1109/PESGM48719.2022.9917169.
+- [102] S. J. Benson, Y. Ye, X. Zhang, "Solving Large-Scale Sparse Semidefinite
+  Programs for Combinatorial Optimization," *SIAM Journal on Optimization*
+  10 (2) (2000) 443–461, doi:10.1137/S1052623497328008.
+- [104] A. M. Erisman, W. F. Tinney, "On computing certain elements of the
+  inverse of a sparse matrix," *Communications of the ACM* 18 (3) (1975)
+  177–179, doi:10.1145/360680.360704.
 
 !!! note "Reading route and scope"
     For usage, the result fields and the Finding codes, see

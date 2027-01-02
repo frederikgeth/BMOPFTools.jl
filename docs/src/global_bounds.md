@@ -38,8 +38,9 @@ the candidate is stationary and complementary, that minimum equals the
 candidate's objective, which is the classical sufficient condition behind
 MATPOWER's `testGlobalOpt` ([ref. 30](references.md#refs)); otherwise the box
 pays for the negative curvature and the residual gradient, and the bound is
-looser but still valid. On large models the estimate first reaches the same
-minimum without eliminating the circuit equations, through a penalty on them
+looser but still valid. On large models the estimate replaces the circuit
+equations by a penalty and, where negative curvature keeps the gap open,
+chooses added curvature variable by variable to raise the bound
 ([Large models](@ref global-bounds-large)). The tech note
 [Global lower bounds from local-solver multipliers](global_bound_method.md)
 derives this, works an example and reviews the literature; this page keeps to
@@ -151,7 +152,8 @@ This page writes the symbols except where it quotes the dictionary.
 | complementarity | At an exact optimum a limit that is not active has a zero multiplier. An interior-point solver leaves small ones; their sum, `terms["complementarity"]`, is the part of the gap that the solver tolerance causes. |
 | box | Finite lower and upper limits on every variable, taken from the model's own bounds and ratings. The Lagrangian is minimized over the circuit equations and the box. An **unboxed** coordinate has no such limit. |
 | radius | The distance from the candidate to the far side of the box, per coordinate. |
-| negative curvature | Along some direction that satisfies the circuit equations, the Lagrangian bends downward, so its minimum lies at the edge of the box, far below the candidate. The bound is then valid and loose. |
+| negative curvature | Along some direction that satisfies the circuit equations, the Lagrangian bends downward, so its minimum lies at the edge of the box, below the candidate. The bound is then valid and loose. |
+| shift | Curvature added to the Lagrangian so that it becomes convex, by a term that is zero or negative everywhere in the box. It keeps the bound valid and lowers it; the penalty route can optimize the shifts so that they lower it as little as possible. |
 | refuse | A step that cannot justify its result returns none and says why; the result is then `:indeterminate`, or the looser bound of another step. |
 | basis elimination, penalty route | The two ways the estimate handles the circuit equations ([Large models](@ref global-bounds-large)). |
 
@@ -167,7 +169,7 @@ in the result's `findings`.
 | `status = "bounded"`, gap between 0 and ``10^{-4}``, or `candidate_gap` between 0 and ``10^{-6}`` | By the estimate, no feasible point is cheaper than the candidate by more than the gap: the candidate is globally optimal to that gap, provided it is feasible. With `rigor = "verified"` the first half is proved. | Look at the candidate's constraint residuals with [`profile_solution`](@ref). Small residuals are evidence of feasibility, not a proof ([What a lower bound does not prove](@ref global-bounds-limits)). |
 | A negative gap, of any size | The candidate's objective lies below the bound, so the candidate is outside its limits. Against `rigor = "verified"` that is proved; against an estimate it is the likely reading. Relative values of ``-10^{-8}`` to ``-3\cdot10^{-7}`` come from Ipopt's `bound_relax_factor`. | Solve again with `bound_relax_factor = 0` and look at the candidate's residuals with [`profile_solution`](@ref). |
 | A larger gap and `I.GLOBAL.GAP_FROM_COMPLEMENTARITY` (`terms["complementarity"]` is at least half of it) | The solve is loosely converged: the solver left a multiplier on every inactive limit, or a residual on rows that carry a multiplier. | Solve again with the options of the [Quick start](@ref global-bounds-quick-start). |
-| A larger gap and `I.GLOBAL.NEGATIVE_CURVATURE` | Negative curvature alone keeps the gap to the Lagrangian bound open, so this method cannot close its gap with these multipliers. That can be a loss of the method: the charge covers a ball around the box. With `cause = "allowance"` in the detail, the charge is the method's own allowance, for rounding or for the margin of a proof, and no evidence of curvature. The detail gives its cost (`curvature_payment`, in objective units) and its `share` of the gap to the Lagrangian bound. The Finding says nothing about the point's quality: on the two ENWL feeders checked with a global solver, the point was within 0.6 % of the optimum while the estimate left gaps of 6 % and 119 % ([tech note, Section 10](@ref global-bound-method)). On those feeders it occurred mostly with doubled DER, and the load power rows carried most of the negative curvature. | Accept the point with that caveat, or bound it with a global solver on small models: `scripts/global_optimality/engine_model_bound.jl` hands the engine's model to Gurobi. `diagnostics["negative_curvature_sources"]`, where the basis elimination computed it, names the rows responsible. With `cause = "allowance"`, try another setting of `full_space` or `method`; none of them is tighter on every model. |
+| A larger gap and `I.GLOBAL.NEGATIVE_CURVATURE` | Negative curvature alone keeps the gap to the Lagrangian bound open. The Finding says nothing about the point's quality, and the gap may be a loss of the method ([next section](@ref global-bounds-curvature)). | Call the bound again with `full_space = :always`. If the gap stays open, accept the point with that caveat or use a global solver ([next section](@ref global-bounds-curvature)). |
 | `I.GLOBAL.NEGATIVE_CURVATURE` although the gap is between 0 and ``10^{-4}`` | The returned bound is the objective's box bound (`diagnostics["bound_source"] = "objective_box"`), and it closes the gap. The Finding describes the Lagrangian bound, which was lower and is not the one returned. | Read the gap as in the first row; nothing else is needed. |
 | `status = "indeterminate"` with `W.GLOBAL.UNBOXED_COORDINATE` | A variable has no finite limit, so the Lagrangian has no finite minimum along it. The detail names the variables. | Add the limits the equipment has, typically `q_min`/`q_max` on generators, or current and power ratings. |
 | `diagnostics["bound_source"] = "objective_box"` | The Lagrangian bound refused and the result is the objective's bound over the box, usually far below the candidate. | Read `diagnostics["lagrangian_refusal"]` and treat it as the row of this table that matches. |
@@ -179,7 +181,7 @@ in the result's `findings`.
 
 The figure gives the same rows as questions, in the order to ask them.
 
-![Five questions asked of a global-bound result from top to bottom, each with the action a matching answer leads to: no Lagrangian bound, read the Finding and add the missing limits or change the unsupported rows; a negative gap, solve with bound_relax_factor = 0 and check the candidate; a gap of at most 10⁻⁴, closed, check the candidate's feasibility; at least half of the gap is complementarity, solve again at tight solver tolerances; negative curvature reported, these multipliers cannot certify the point, use a global solver or a relaxation.](assets/global_bounds/flow_outcomes.svg)
+![Five questions asked of a global-bound result from top to bottom, each with the action a matching answer leads to: no Lagrangian bound, read the Finding and add the missing limits or change the unsupported rows; a negative gap, solve with bound_relax_factor = 0 and check the candidate; a gap of at most 10⁻⁴, closed, check the candidate's feasibility; at least half of the gap is complementarity, solve again at tight solver tolerances; negative curvature reported, these multipliers cannot certify the point, try full_space = :always, then a global solver or a relaxation.](assets/global_bounds/flow_outcomes.svg)
 
 The thresholds are the defaults of `solution.global_gap_rtol` and
 `solution.global_gap_abs`; if you configured other values, read the table with
@@ -187,6 +189,72 @@ them, and pass them as `gap_rtol` and `gap_atol` to
 [`BMOPFTools.bound_opf_global_optimum`](@ref) so that
 `I.GLOBAL.GAP_FROM_COMPLEMENTARITY` and `I.GLOBAL.NEGATIVE_CURVATURE` use them
 too (the `global_bound` keyword of `solve_opf` uses the defaults).
+
+## [Reduce a gap caused by negative curvature](@id global-bounds-curvature)
+
+The Finding `I.GLOBAL.NEGATIVE_CURVATURE` is common where generation exports
+power, and fixed loads carry most of the curvature on the ENWL feeders
+([tech note, Section 10](@ref global-bound-method)). The bound is still valid;
+what you can do is make the method pay less for the curvature.
+
+### Ask for the optimized shifts
+
+The optimized shifts run by default only on models with more
+than 4000 affine equalities. On a smaller model request them with
+`full_space = :always`, which the `global_bound` keyword of `solve_opf` does
+not take, so build the model first. Here the generators of the same feeder are
+paid to produce, which gives the Lagrangian negative curvature:
+
+```@example gbquick
+net = parse_bmopf(case)
+for g in values(net["generator"])
+    g["cost"] = -g["cost"]
+end
+ctx = build_opf_model(net; optimizer=Ipopt.Optimizer)
+foreach(((k, v),) -> set_attribute(opf_model(ctx), k, v), tight)
+set_silent(opf_model(ctx))
+optimize_opf!(ctx)
+loose = BMOPFTools.bound_opf_global_optimum(ctx)
+tighter = BMOPFTools.bound_opf_global_optimum(ctx; full_space=:always)
+@assert "I.GLOBAL.NEGATIVE_CURVATURE" in [f.code for f in loose.findings] # hide
+@assert tighter.diagnostics["full_space"]["route"] == "optimized_shift" # hide
+@assert loose.candidate_gap_relative > 0.4 && tighter.candidate_gap_relative < 0.2 # hide
+(default = round(loose.candidate_gap_relative; digits=3),
+ always = round(tighter.candidate_gap_relative; digits=3))
+```
+
+The gap falls from 43 % to 15 % of the objective here and does not close.
+On 25 solves of reduced ENWL feeders with negative curvature, the median gap
+fell from 78 % to 1.8 % (recorded on 2027-01-02,
+[tech note, Section 10](@ref global-bound-method)).
+
+### Spend more factorizations
+
+On large models the optimization can stop at its
+limit, `shift_factorizations = 200`. A larger value tightens the bound further,
+at a cost proportional to it ([Performance](@ref global-bounds-performance)).
+The optimization stops by itself when it makes no more progress.
+
+### Read the cause
+
+The Finding's detail has a `cause`:
+
+| `cause` | What keeps the gap open |
+|:---|:---|
+| `"curvature"` | The charge for negative curvature, over a ball around the box. |
+| `"shift"` | What the optimized shifts take off the bound. They ran already, so only a larger `shift_factorizations` is left to try. |
+| `"allowance"` | The method's own allowance, for rounding or for the margin of a proof. It is no evidence of curvature. Try another setting of `full_space` or `method`; none of them is tighter on every model. |
+
+The detail also gives the amount (`curvature_payment`, in objective units) and
+its `share` of the gap. `diagnostics["negative_curvature_sources"]`, where the
+basis elimination computed it, names the rows responsible.
+
+### Check the point with a global solver
+
+On small models
+`scripts/global_optimality/engine_model_bound.jl` hands the engine's model to
+Gurobi. On the two ENWL feeders checked that way the candidate was within
+0.6 % of the optimum, so an open gap is no evidence against the point.
 
 ## [Solver tolerances](@id global-bounds-tolerances)
 
@@ -272,17 +340,20 @@ shows how many parts there were.
 
 ## Limitations
 
-- Under negative curvature of the Lagrangian the bound is usually too loose
-  to act on, at every model size measured
-  ([tech note, Section 10](@ref global-bound-method)). On the ENWL feeders of
-  that study this was mostly the scenario with doubled DER.
+- Under negative curvature of the Lagrangian the gap usually stays open, and
+  the bound supports the candidate only to that gap
+  ([Reduce a gap caused by negative curvature](@ref global-bounds-curvature)).
+  On the ENWL feeders of the tech note this was mostly the scenario with doubled
+  DER, where 22 of 25 gaps came down to 5 % or less with
+  `full_space = :always`.
 - The bound never proves the candidate feasible
   ([What a lower bound does not prove](@ref global-bounds-limits)), and the
   default result is an estimate; the verified method is limited to small
   models ([Estimate and verified bound](@ref global-bounds-methods)).
-- On models whose basis elimination exceeds `max_workspace_bytes`, only the
-  penalty route remains, and it gives a bound only where the Lagrangian has
-  no negative curvature.
+- On models whose basis elimination exceeds `max_workspace_bytes` only the
+  penalty route remains. Where its optimized shifts gain nothing either, the
+  result is the objective's bound over the box. We measured that on a
+  3,410-bus feeder with PV and free transformer taps.
 - The package ships no convex relaxation (SDP, SOC or QC) and no global
   solver. Where the bound does not close, those are the next tools; the
   [tech note, Section 8](@ref global-bound-method) compares the approaches.

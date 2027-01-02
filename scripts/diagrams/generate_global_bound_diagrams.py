@@ -27,8 +27,12 @@ Writes ``docs/src/assets/global_bounds/*.svg``:
   curvature left on the current after the voltage is factored out of the
   penalized Hessian, 2yr − y²/σ, against the penalty weight σ, for both
   local solutions;
+* ``shift_on_current.svg``: the low-voltage solution without a basis: the
+  Lagrangian along Ohm's law, the penalized Lagrangian with the voltage
+  minimized out, and the same function with a shift on the current, whose free
+  minimum is the box minimum of the first;
 * ``flow_two_routes.svg``: the two routes of the estimate to a bound (the
-  penalized Hessian without a basis, and the basis elimination) and how the
+  penalty route with its three steps, and the basis elimination) and how the
   result is chosen between them;
 * ``flow_outcomes.svg``: for the reference page, the questions to ask of a
   result in order (is there a Lagrangian bound, is the gap negative, is it
@@ -258,7 +262,7 @@ def curvature_payment() -> Svg:
         y = 60 + 26 * k
         s.line(560, y, 594, y, color=c, width=2.0, dash=d)
         s.text(602, y + 4, label, size=12, color=INK)
-    s.text(560, 160, "dashed lines: the box |w| ≤ 1", size=12)
+    s.text(560, 160, "gray lines: the box |w| ≤ 1", size=12)
     s.text(560, 186, "dots: free minima of the", size=12)
     s.text(560, 204, "convex underestimators", size=12)
     s.text(560, 230, "eigenvalue bound here:", size=12)
@@ -403,7 +407,7 @@ def flow_contributions() -> Svg:
          "applied to the reduced Lagrangian of a",
          "local OPF solve, whether the test passes or not"),
         ("convexify with a diagonal", "shift on a box (αBB)", "Adjiman et al. (1998)",
-         "shift proved in exact rationals", "on the stored coefficients"),
+         "shift proved in exact rationals, or chosen", "per variable on a large sparse model"),
         ("feasibility-based bounds", "tightening (FBBT)", "Belotti et al. (2010)",
          "box derived from the solver", "model's own rows (caps, power rows)"),
     ]
@@ -422,7 +426,8 @@ def flow_contributions() -> Svg:
             "the circuit laws after exact elimination; the same bounding applied "
             "to the reduced Lagrangian of a local OPF solve, whether the test "
             "passes or not; a shift proved in exact "
-            "rational arithmetic; and a box derived from the solver model's own "
+            "rational arithmetic, or chosen per variable on a large sparse "
+            "model; and a box derived from the solver model's own "
             "rows.")
     lx, lw, rx, rw = 14, 330, 436, 330
     s.text(lx + lw / 2, 36, "Inherited", size=14, color=INK, anchor="middle", weight="bold")
@@ -490,52 +495,121 @@ def penalty_curvature() -> Svg:
     return s
 
 
+# The low-voltage solution with a shift on the current. With the penalty and a
+# change lam of Ohm's multiplier, minimizing over V at fixed I leaves a function
+# of I alone; the shift subtracts (s / 2) I (4 - I), zero at both ends of the box.
+SIGMA_SHIFT, S_SHIFT, LAM_SHIFT = 20.0, 1.5, 6.0
+
+
+def voltage_minimized(i, s=0.0, lam=0.0):
+    """min over V of the penalized Lagrangian at I = 3, with shift s on I."""
+    y, sig, d = multiplier(I_LV), SIGMA_SHIFT, i - I_LV
+    lo, hi = I_BOX
+    return (I_LV + 0.5 * sig * (R * d) ** 2 + lam * R * d
+            - ((sig * R - y) * d + lam) ** 2 / (2 * sig)
+            - 0.5 * s * (i - lo) * (hi - i))
+
+
+def shift_on_current() -> Svg:
+    s = Svg(760, 430, "A shift on the current at the low-voltage solution",
+            "The source current I from 0 to 4 on the horizontal axis. Black: the "
+            "Lagrangian of the solution at I = 3 along Ohm's law, a concave "
+            "parabola that is -1.5 at I = 0. Orange, dashed: the penalized "
+            "Lagrangian with weight 20 after the voltage is minimized out. It "
+            "bends down more and is -2.4 at I = 0, the bound of the kept block. "
+            "Green: the same function with the shift 1.5 on the current and the "
+            "multiplier of Ohm's law changed by 6. It is convex, lies below the "
+            "black curve inside the box, and its free minimum is -1.5 at I = 0, "
+            "the minimum of the black curve over the box.")
+    ax = ClippedAxes(s, 92, 30, 450, 330, (-0.5, 4.5), (-3.0, 3.5))
+    for i in I_BOX:
+        X1, Y1 = ax.px(i, ax.yr[0])
+        X2, Y2 = ax.px(i, ax.yr[1])
+        s.line(X1, Y1, X2, Y2, color="#d0d7de", width=1.0, dash="4 3")
+    ax.frame([0, 1, 2, 3, 4], [-3, -2, -1, 0, 1, 2, 3], "source current I (pu)", "value")
+    ax.polyline(lambda i: lagrangian(i, multiplier(I_LV)), color=INK, width=2.2)
+    ax.polyline(voltage_minimized, color=ORANGE, width=2.0, dash="7 4")
+    ax.polyline(lambda i: voltage_minimized(i, S_SHIFT, LAM_SHIFT), color=GREEN, width=2.0)
+    kept, best = voltage_minimized(0.0), voltage_minimized(0.0, S_SHIFT, LAM_SHIFT)
+    X, Y = ax.px(0.0, kept)
+    s.circle(X, Y, 4.0, fill=ORANGE)
+    s.text(X + 10, Y + 14, "−2.4", size=12, color=ORANGE)
+    X, Y = ax.px(0.0, best)
+    s.circle(X, Y, 4.0, fill=GREEN)
+    s.text(X - 6, Y - 9, "−1.5", size=12, color=GREEN, anchor="end")
+    X, Y = ax.px(I_LV, I_LV)
+    s.circle(X, Y, 5.0, fill=INK)
+    s.text(X - 8, Y - 8, "candidate", size=12, color=INK, anchor="end")
+    legend = [(INK, None, "L along Ohm's law"),
+              (ORANGE, "7 4", "V minimized out, σ = 20"),
+              (GREEN, None, "the same with s = 1.5, λ = 6")]
+    for k, (c, d, label) in enumerate(legend):
+        y = 60 + 26 * k
+        s.line(560, y, 590, y, color=c, width=2.0, dash=d)
+        s.text(597, y + 4, label, size=12, color=INK)
+    s.text(560, 160, "gray lines: the box 0 ≤ I ≤ 4", size=12)
+    s.text(560, 186, "dots at I = 0: the two bounds", size=12)
+    return s
+
+
 def flow_two_routes() -> Svg:
-    s = Svg(780, 360, "Two routes to the bound",
+    s = Svg(780, 486, "Two routes to the bound",
             "A flow from left to right. The Lagrangian and the model rows enter "
             "a decision: does the model have more affine equalities than "
-            "dense_limit? If not, the basis elimination gives the bound. If so, "
-            "the penalized stage runs first, without a basis. A bound within "
-            "0.0001 relative of the candidate is returned. A looser bound is "
-            "kept while the basis elimination also runs, and the larger of the "
-            "two is returned. If the stage refuses, because the penalized "
-            "Hessian has negative eigenvalues or no positive definite block is "
-            "found, the basis elimination gives the bound.")
-    flow_box(s, 12, 140, 132, 80, ["multipliers and", "rows, as solved"],
+            "dense_limit? If so, the penalty route runs first, without a basis, "
+            "in up to three steps, each tried while the gap is open: a diagonal "
+            "shift where the kept block would be expensive, the kept block, and "
+            "the optimized shifts. Its bound is returned when the gap is closed "
+            "or the optimized shifts gave the bound. If the route refuses, or "
+            "leaves the gap open in any other way, the basis elimination runs as "
+            "well and the larger bound is returned. Smaller models go to the "
+            "basis elimination directly.")
+    cy = 250
+    flow_box(s, 12, cy - 40, 128, 80, ["multipliers and", "rows, as solved"],
              head="Lagrangian", fill=BLUE_FILL, stroke=VAR)
-    cx, cy, dw, dh = 250, 180, 172, 116
+    cx, dw, dh = 238, 160, 116
     s.path(f"M {cx - dw / 2:g} {cy:g} L {cx:g} {cy - dh / 2:g} L {cx + dw / 2:g} {cy:g} "
            f"L {cx:g} {cy + dh / 2:g} Z", color=INK, width=1.4, fill=SOFT)
     s.text(cx, cy - 10, "more affine", size=12, color=INK, anchor="middle")
     s.text(cx, cy + 6, "equalities than", size=12, color=INK, anchor="middle")
     s.text(cx, cy + 22, "dense_limit ?", size=12, color=INK, anchor="middle")
-    flow_arrow(s, (147, cy), (cx - dw / 2 - 3, cy))
-    # the stage
-    sx, sw = 372, 178
-    flow_box(s, sx, 16, sw, 96, ["penalized Hessian,", "sparse Cholesky,",
-                                 "kept boxed coordinates"],
-             head="Without a basis", fill=GREEN_FILL, stroke=GREEN)
-    flow_arrow(s, (cx, cy - dh / 2), (cx, 64), (sx - 3, 64), color=GREEN,
-               label="yes", label_at=(cx + 20, 84))
+    flow_arrow(s, (143, cy), (cx - dw / 2 - 3, cy))
+    # the penalty route and its steps
+    sx, sw, top, sh = 346, 236, 14, 278
+    s.rect(sx, top, sw, sh, fill=GREEN_FILL, stroke=GREEN, width=1.4, rx=6)
+    s.text(sx + sw / 2, top + 21, "Penalty route, no basis", size=13, color=GREEN,
+           anchor="middle", weight="bold")
+    steps = [("1  Diagonal shift", "only where step 2 is expensive"),
+             ("2  Kept block", "over growing penalty weights"),
+             ("3  Optimized shifts", "one shift per boxed variable")]
+    bh, pitch = 56, 84
+    for k, (head, line) in enumerate(steps):
+        y = top + 36 + k * pitch
+        flow_box(s, sx + 12, y, sw - 24, bh, [line], head=head, fill="#ffffff")
+        if k:
+            flow_arrow(s, (sx + sw / 2, y - pitch + bh + 2), (sx + sw / 2, y - 3))
+            s.text(sx + sw / 2 + 10, y - 9, "gap still open", size=11, color=MUTE)
+    flow_arrow(s, (cx, cy - dh / 2), (cx, 100), (sx - 3, 100), color=GREEN,
+               label="yes", label_at=(cx + 20, 120))
     # the basis elimination
-    flow_box(s, sx, 248, sw, 96, ["sparse QR basis,", "reduced form c, g, M,",
+    by, bbh = 384, 88
+    flow_box(s, sx, by, sw, bbh, ["sparse QR basis,", "reduced form c, g, M,",
                                   "eigenvalue penalty"],
              head="Basis elimination", fill=ORANGE_FILL, stroke=ORANGE)
-    flow_arrow(s, (cx, cy + dh / 2), (cx, 296), (sx - 3, 296), color=ORANGE,
-               label="no", label_at=(cx + 18, 286))
-    # stage to basis: loose or refused
-    flow_arrow(s, (sx + sw / 2, 115), (sx + sw / 2, 245), color=MUTE, dash="4 3")
-    s.text(sx + sw / 2 + 8, 160, "refused, or more than", size=11, color=MUTE)
-    s.text(sx + sw / 2 + 8, 175, "10⁻⁴ below the candidate:", size=11, color=MUTE)
-    s.text(sx + sw / 2 + 8, 190, "the basis elimination", size=11, color=MUTE)
-    s.text(sx + sw / 2 + 8, 205, "runs as well", size=11, color=MUTE)
+    flow_arrow(s, (cx, cy + dh / 2), (cx, by + bbh / 2), (sx - 3, by + bbh / 2),
+               color=ORANGE, label="no", label_at=(cx + 18, by + bbh / 2 - 10))
+    flow_arrow(s, (sx + sw / 2, top + sh + 3), (sx + sw / 2, by - 3), color=MUTE, dash="4 3")
+    s.text(sx + sw / 2 + 10, 336, "refused, or gap open", size=11, color=MUTE)
+    s.text(sx + sw / 2 + 10, 351, "without a bound from step 3:", size=11, color=MUTE)
+    s.text(sx + sw / 2 + 10, 366, "both bounds, larger one kept", size=11, color=MUTE)
     # output
-    ox, ow = 640, 128
-    flow_box(s, ox, 128, ow, 104, ["the stage's bound", "if within 10⁻⁴,",
-                                   "else the larger", "of the two"],
-             head="Lower bound")
-    flow_arrow(s, (sx + sw, 64), (ox + ow / 2, 64), (ox + ow / 2, 125), color=GREEN)
-    flow_arrow(s, (sx + sw, 296), (ox + ow / 2, 296), (ox + ow / 2, 235), color=ORANGE)
+    ox, ow = 648, 120
+    flow_box(s, ox, cy - 32, ow, 64, ["at most OPT,", "up to rounding"], head="Lower bound")
+    xo = ox + ow / 2
+    flow_arrow(s, (sx + sw + 2, 100), (xo, 100), (xo, cy - 35), color=GREEN)
+    s.text(sx + sw + 10, 74, "gap closed, or", size=11, color=GREEN)
+    s.text(sx + sw + 10, 89, "bound from step 3", size=11, color=GREEN)
+    flow_arrow(s, (sx + sw + 2, by + bbh / 2), (xo, by + bbh / 2), (xo, cy + 35), color=ORANGE)
     return s
 
 
@@ -557,7 +631,7 @@ def flow_outcomes() -> Svg:
          "yes", "Loose multipliers", ["solve again at tight", "solver tolerances"],
          ORANGE, ORANGE_FILL),
         ("is negative curvature reported?", "I.GLOBAL.NEGATIVE_CURVATURE",
-         "yes", "These multipliers cannot certify", ["the point may still be good: use a",
+         "yes", "These multipliers cannot certify", ["try full_space = :always, then a",
                                                     "global solver or a relaxation"],
          ORANGE, ORANGE_FILL),
     ]
@@ -575,7 +649,8 @@ def flow_outcomes() -> Svg:
             "complementarity? Then the multipliers are loose: solve again at "
             "tight solver tolerances. Is negative curvature reported? Then "
             "these multipliers cannot certify the point, which may still be "
-            "good: use a global solver or a relaxation.")
+            "good: try full_space = :always, then a global solver or a "
+            "relaxation.")
     flow_box(s, 12, top, 106, qh, ["status, gap,", "Findings"], head="Result",
              fill=BLUE_FILL, stroke=VAR)
     flow_arrow(s, (121, top + qh / 2), (qx - 3, top + qh / 2))
@@ -600,6 +675,7 @@ FIGURES = {
     "flow_logic.svg": flow_logic,
     "flow_contributions.svg": flow_contributions,
     "penalty_curvature.svg": penalty_curvature,
+    "shift_on_current.svg": shift_on_current,
     "flow_two_routes.svg": flow_two_routes,
     "flow_outcomes.svg": flow_outcomes,
 }

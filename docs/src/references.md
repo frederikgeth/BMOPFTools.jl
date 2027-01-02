@@ -373,3 +373,12 @@ source on each of them. Those pages end with a References section; the
 101. P. J. Wolfs, "Capacity improvements for rural single wire earth return
      systems," in *Proc. 2005 International Power Engineering Conference
      (IPEC)*, Singapore, 2005, doi:10.1109/IPEC.2005.206925.
+102. S. J. Benson, Y. Ye, X. Zhang, "Solving Large-Scale Sparse Semidefinite
+     Programs for Combinatorial Optimization," *SIAM Journal on Optimization*
+     10 (2) (2000) 443–461, doi:10.1137/S1052623497328008.
+103. D. C. Liu, J. Nocedal, "On the limited memory BFGS method for large scale
+     optimization," *Mathematical Programming* 45 (1–3) (1989) 503–528,
+     doi:10.1007/BF01589116.
+104. A. M. Erisman, W. F. Tinney, "On computing certain elements of the
+     inverse of a sparse matrix," *Communications of the ACM* 18 (3) (1975)
+     177–179, doi:10.1145/360680.360704.

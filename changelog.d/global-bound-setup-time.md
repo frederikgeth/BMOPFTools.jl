@@ -1,0 +1,1 @@
+- `bound_opf_global_optimum` reads the model and derives the variable limits in less time: on a 96-period, 121-bus model 2.1 s instead of 5.0 s. Rows with the same quadratic form share one exact decomposition, and rows are read without a dictionary per row. Results are unchanged to the last bit.

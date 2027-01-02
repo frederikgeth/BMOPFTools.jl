@@ -257,6 +257,11 @@ stage is below it at a tenth of the basis elimination's time.
 """
 const _GB_FS_ACCEPT_GAP_RTOL = 1e-4
 
+# Largest normalized row violation of the candidate at which a large model
+# skips the basis elimination after the optimized shifts. A candidate that
+# meets every row this closely leaves no contradiction to find.
+const _GB_FS_SKIP_VIOLATION = 1e-6
+
 # The full-space stage first where it applies (`full_space = :always`, or
 # `:auto` on a model with more affine equalities than `dense_limit`). Its
 # bound is returned when its gap to the candidate is small; otherwise the
@@ -266,19 +271,34 @@ function _qcqp_lagrangian_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_b
                            multipliers=:solver, dense_limit::Int=4000,
                            max_basic_size::Int=typemax(Int),
                            max_workspace_bytes::Real=8 * 2.0^30,
-                           full_space::Symbol=:auto,
-                           gap_atol::Float64=_GB_OPEN_GAP_ATOL)
+                           full_space::Symbol=:auto, threads::Int=1,
+                           gap_atol::Float64=_GB_OPEN_GAP_ATOL,
+                           gap_rtol::Float64=_GB_FS_ACCEPT_GAP_RTOL,
+                           shift_factorizations::Int=_GB_FS_OPT_FACTORIZATIONS)
     full_space in (:auto, :always, :never) || throw(ArgumentError(
         "full_space must be :auto, :always or :never, got $(repr(full_space))"))
     fs = _gb_fs_wanted(snap, full_space, dense_limit) ?
         _gb_full_space_bound(snap, box; multipliers=multipliers,
                              max_workspace_bytes=max_workspace_bytes,
-                             gap_atol=gap_atol) : nothing
+                             threads=threads, gap_atol=gap_atol, gap_rtol=gap_rtol,
+                             shift_factorizations=shift_factorizations) : nothing
     fs_ok = fs !== nothing && fs.status == :bounded
     if fs_ok
         gap = fs.candidate_objective - fs.lower_bound
         gap <= BMOPFTools._global_gap_tolerance(fs.candidate_objective, fs.lower_bound;
             atol=gap_atol, rtol=_GB_FS_ACCEPT_GAP_RTOL) && return fs
+        # Not needed after the optimized shifts either, on a large model: the
+        # basis elimination charges one shift for a whole curvature block over
+        # the ball around the box, where the optimization chooses one for each
+        # coordinate over the box itself. It also proves contradictory
+        # equalities, so it still runs where the candidate violates a row.
+        d = fs.diagnostics
+        if d["full_space"]["route"] == "optimized_shift" && d["equality_rows"] > dense_limit &&
+           d["bound_source"] == "lagrangian" &&
+           d["max_candidate_violation"]["normalized"] <= _GB_FS_SKIP_VIOLATION
+            d["full_space"]["basis_path"] = "skipped"
+            return fs
+        end
     end
     res = _qcqp_basis_lower_bound(snap; box=box, multipliers=multipliers,
                                   dense_limit=dense_limit, max_basic_size=max_basic_size,
@@ -1024,6 +1044,41 @@ function _gb_negative_curvature_finding(res; gap_rtol::Float64=_GB_OPEN_GAP_RTOL
                 "coordinates" => big.coordinates)))
 end
 
+# `I.GLOBAL.NEGATIVE_CURVATURE` for a bound from optimized shifts, or `nothing`.
+# That route forms no matrix whose eigenvalues would show the curvature: the
+# shift is what makes the Hessian positive definite, and its cost at the
+# candidate is the payment. Same gap and threshold as `_gb_curvature_account`.
+function _gb_shift_cost_finding(res; gap_rtol::Float64, gap_atol::Float64)
+    fs = get(res.diagnostics, "full_space", nothing)
+    (fs !== nothing && get(fs, "route", nothing) == "optimized_shift" &&
+     res.diagnostics["elimination"] == "full_space") || return nothing
+    fstar = res.candidate_objective
+    lag = res.terms["lagrangian_bound"]
+    payment = fs["shift_cost"]
+    gap = fstar - lag
+    scale = _gb_objective_scale(res)
+    tolerance = BMOPFTools._global_gap_tolerance(fstar, lag; atol=gap_atol, rtol=gap_rtol)
+    (isfinite(gap) && gap > max(tolerance, gap_rtol * scale)) || return nothing
+    threshold = max(tolerance, gap_rtol * max(scale, gap))
+    payment > threshold || return nothing
+    returned = get(res.diagnostics, "bound_source", nothing) == "objective_box" ?
+        " The bound returned is the objective's bound over the box, which is larger." : ""
+    return _gb_finding(BMOPFTools.INFO, "I.GLOBAL.NEGATIVE_CURVATURE",
+        "The Lagrangian of the multipliers, with the penalty weight used, is not convex " *
+        "enough on its own: the curvature added to $(fs["shifted_coordinates"]) boxed " *
+        "coordinates lowers the Lagrangian bound by $(payment) at the candidate; the gap from " *
+        "the candidate's objective down to that bound is $(gap). The bound is still a lower " *
+        "bound, but this method cannot close its gap with these multipliers. This is expected " *
+        "where the problem is genuinely nonconvex, and does not mean that the candidate is " *
+        "poor." * returned;
+        detail=Dict{String,Any}("cause" => "shift",
+            "min_reduced_eigenvalue" => res.min_reduced_eigenvalue,
+            "matrix" => "none", "curvature_payment" => payment, "allowance_payment" => 0.0,
+            "lagrangian_gap" => gap, "share" => payment / gap, "objective_scale" => scale,
+            "gap_rtol" => gap_rtol, "gap_atol" => gap_atol, "threshold" => threshold,
+            "negative_blocks" => 0, "largest_block" => nothing))
+end
+
 # The bound on a snapshot the caller has taken; `t_snap` is the time the
 # snapshot took, reported in the result's runtime.
 function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
@@ -1031,10 +1086,14 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
         multipliers=:solver, dense_limit::Int=4000,
         max_basic_size::Int=typemax(Int), max_workspace_bytes::Real=8 * 2.0^30,
         max_variables::Int=200, shift_attempts::Int=20,
-        full_space::Symbol=:auto,
+        full_space::Symbol=:auto, threads::Integer=1,
+        shift_factorizations::Integer=_GB_FS_OPT_FACTORIZATIONS,
         gap_rtol::Real=_GB_OPEN_GAP_RTOL, gap_atol::Real=_GB_OPEN_GAP_ATOL)
     method in (:estimate, :verified) || throw(ArgumentError(
         "method must be :estimate or :verified, got $(repr(method))"))
+    threads >= 1 || throw(ArgumentError("threads must be at least 1, got $(threads)"))
+    shift_factorizations >= 0 || throw(ArgumentError(
+        "shift_factorizations must be nonnegative, got $(shift_factorizations)"))
     (isfinite(gap_rtol) && gap_rtol >= 0) || throw(ArgumentError(
         "gap_rtol must be finite and nonnegative, got $(gap_rtol)"))
     (isfinite(gap_atol) && gap_atol >= 0) || throw(ArgumentError(
@@ -1057,7 +1116,9 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
         _qcqp_lower_bound(snap; box=box, multipliers=multipliers,
                           dense_limit=dense_limit, max_basic_size=max_basic_size,
                           max_workspace_bytes=max_workspace_bytes, full_space=full_space,
-                          gap_atol=gap_atol)
+                          threads=Int(threads),
+                          gap_atol=gap_atol, gap_rtol=gap_rtol,
+                          shift_factorizations=Int(shift_factorizations))
     # Timed here and not taken from `res.seconds`, which covers only the stage
     # that produced `res`: the basis stage and the full-space stage may both run.
     t_bound = time() - t2
@@ -1122,6 +1183,8 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
         account === nothing || (res.diagnostics["curvature_allowance"] = account.allowance)
         nc = _gb_negative_curvature_finding(res; gap_rtol, gap_atol, account)
         nc === nothing || push!(findings, nc)
+        nc === nothing && (nc = _gb_shift_cost_finding(res; gap_rtol, gap_atol);
+                           nc === nothing || push!(findings, nc))
         cf = _gb_complementarity_finding(res.terms, fstar, res.diagnostics; gap_rtol, gap_atol)
         cf === nothing || push!(findings, cf)
     end

@@ -4283,7 +4283,7 @@ solve.
   - `"reduced_hessian"` (basis elimination and `method = :verified`): the
     Lagrangian Hessian on the affine feasible directions, in the free
     coordinates of the basis the route chose.
-  - `"kept_block"` (full-space stage, `diagnostics["elimination"]` is
+  - `"kept_block"` (penalty route, `diagnostics["elimination"]` is
     `"full_space"`): the block of the penalized Lagrangian Hessian left on the
     kept coordinates after the others are minimized out. It covers only those
     coordinates and depends on the penalty weight, so it is not comparable
@@ -4370,7 +4370,7 @@ const GLOBAL_BOUND_IPOPT_OPTIONS = ("tol" => 1e-10, "constr_viol_tol" => 1e-10,
     BMOPFTools.bound_opf_global_optimum(ctx; method=:estimate, multipliers=:solver,
         dense_limit=4000, max_basic_size=typemax(Int), max_workspace_bytes=8 * 2.0^30,
         max_variables=200, shift_attempts=20,
-        full_space=:auto, gap_rtol=1e-4, gap_atol=1e-6) -> OpfGlobalBound
+        full_space=:auto, threads=1, shift_factorizations=200, gap_rtol=1e-4, gap_atol=1e-6) -> OpfGlobalBound
 
 Return a lower bound on the **global** optimum of a solved OPF, computed
 from the local solution and its multipliers, in the objective's units. No
@@ -4435,24 +4435,36 @@ which, with both values in `terms["lagrangian_bound"]` and
   comparison-matrix bound on the elimination error and, where that bound
   refuses, a norm estimate from solves with the factors
   (`diagnostics["error_test"]` names the one used).
-- `full_space` — when the estimate tries its full-space stage before the
-  basis elimination: `:auto` (default) on a model with more affine equalities
-  than `dense_limit`, `:always`, or `:never`. The stage dualizes the affine
-  equalities too, adds a penalty that is zero on them, and factorizes the
-  penalized Lagrangian Hessian sparsely on every coordinate except a kept set
-  of boxed ones; it needs no basis. It gives a bound where the Lagrangian is
-  convex on the affine set apart from flat boxed coordinates, and refuses
-  where the penalized Hessian has negative eigenvalues; the basis elimination
-  then runs as before. It also runs when the stage's bound is below the
-  candidate by more than `gap_atol` plus 10⁻⁴ of the larger magnitude, and
-  the larger of the two bounds is returned. `diagnostics["elimination"]` is `"full_space"` when the stage
-  gave the result, and `diagnostics["full_space"]` describes the attempt.
-  Ignored with `method = :verified`.
+- `full_space` — when the estimate tries the penalty route before the basis
+  elimination: `:auto` (default) on a model with more affine equalities than
+  `dense_limit`, `:always`, or `:never`. The route replaces the affine
+  equalities by a penalty that is zero on them, and needs sparse
+  factorizations and no basis. It closes the gap where the Lagrangian is
+  convex on the affine set apart from flat boxed coordinates; under negative
+  curvature it optimizes an added curvature for each boxed variable
+  (`shift_factorizations`), which reduces the gap. The basis elimination runs
+  too when the route refuses or leaves a gap above `gap_atol` plus 10⁻⁴ of the
+  larger magnitude, and the larger bound is returned, except that a model
+  above `dense_limit` keeps the bound of the optimized shifts without it.
+  `diagnostics["elimination"]` is `"full_space"` when the route gave the
+  result, and `diagnostics["full_space"]` describes the attempt. The steps
+  and their order are in [Large models](@ref global-bounds-large). Ignored
+  with `method = :verified`.
 - `max_basic_size` — refuse (`:indeterminate`) models whose basic block is
   larger, to cap time and memory.
 - `max_workspace_bytes` — refuse models whose estimated dense workspace
   (T and |T|, the reduced Hessian and its rounding bound, the dense inverse,
   block temporaries) is larger, before anything large is allocated.
+- `threads` — most Julia tasks that form the kept block of the penalty route
+  at the same time, also capped by `Threads.nthreads()`. The default 1
+  runs no extra task. The result is the same for any value. Each task holds
+  its own dense arrays, so fewer run when more would exceed
+  `max_workspace_bytes`; `diagnostics["full_space"]["threads"]` is the number
+  used. Ignored by the basis elimination and with `method = :verified`.
+- `shift_factorizations` — most sparse factorizations spent on optimizing the
+  shifts (default 200; a few more compute the bound itself). 0 switches the
+  optimization off. It runs only in the penalty route, so pass
+  `full_space = :always` to use it on a model below `dense_limit`.
 - `max_variables`, `shift_attempts` — size limit of the verified path, and how
   many times it doubles a rejected proposed shift before it falls back to an
   exact Gershgorin shift. `shift_attempts = 0` disables only the shift; the
