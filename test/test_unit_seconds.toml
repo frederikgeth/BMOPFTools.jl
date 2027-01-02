@@ -139,6 +139,7 @@
 "selective_run_tests.jl" = 1.3
 "semantic_block_tests.jl" = 2.0
 "service_area_tests.jl" = 15.0
+"service_lines_tests.jl" = 15.0
 "service_phase_edit_opf_tests.jl" = 2.3
 "service_phase_edit_tests.jl" = 2.9
 "sideload_geolayer_tests.jl" = 4.5
