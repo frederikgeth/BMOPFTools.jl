@@ -1632,6 +1632,23 @@ gives the reason for each unit:
 A regulator that no source feeds (`no_supply`) is at 0 V whatever its rating. It is
 exported, with the same Finding as a warning.
 
+### [Neutral of a source bus](@id to-dss-source-neutral)
+
+The solvers hold the neutral of a voltage-source bus at 0 V, whether or not the bus lists it
+in `perfectly_grounded_terminals`. OpenDSS has no such rule. `to_dss` therefore writes that
+neutral as node 0, so the deck of a case is the same with and without the entry. The network
+that you pass is not changed. [`from_dss`](@ref) reads the neutral back as the perfectly
+grounded terminal `n_ref`.
+
+- The rule covers the neutral that the bus declares, and every other terminal of the bus whose
+  label is a neutral in `terminal_conventions`.
+- A shunt from that neutral to earth has no voltage across it, in the solvers and in the deck.
+  `W.DOM.SHUNT_ON_GROUNDED` reports it. To give the source an earthing impedance, put the
+  source on a bus of its own, as `from_dss` does for the source impedance.
+- The neutral of a bus without a source stays a conductor, node 4.
+
+There is no Finding for this, because the deck states what the solvers assume.
+
 ### [Straight-through conductor of a regulator](@id to-dss-regulator-link)
 
 The two sides of a regulator share a bushing. The solvers hold its two terminals at one
@@ -1646,7 +1663,7 @@ earth.
 500 A, where the solvers have none. A name that the case uses already gets a number. No
 line is added
 
-- between two perfectly grounded terminals, where it would only carry part of the earth
+- between two perfectly grounded terminals, the neutral of a source bus included, where it would only carry part of the earth
   current;
 - where another regulator already joins the same conductors, as in a wye bank;
 - where a closed switch, or a line of at most 1.5 mΩ (the impedance of a closed switch in

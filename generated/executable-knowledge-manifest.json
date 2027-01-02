@@ -374,6 +374,7 @@
     "test/dss_nodes_tests.jl",
     "test/dss_regulator_links_tests.jl",
     "test/dss_regulator_voltages_tests.jl",
+    "test/dss_source_neutral_tests.jl",
     "test/execution_interface_tests.jl",
     "test/fixtures/delta_wye_secondary_leakage.json",
     "test/fixtures/negative/claimed-feasible-invalid-solution/claimed-solved-result.json",

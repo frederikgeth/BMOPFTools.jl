@@ -65,13 +65,11 @@ function _dss_regulator_links(net::Dict{String,Any})
         end
     end
     isempty(bonds) && return (; bonds, omitted)
-    grounded = Set((string(id), t) for (id, bus) in _table(net, "bus") if bus isa AbstractDict
-                   for t in _labels(get(bus, "perfectly_grounded_terminals", nothing)))
     jumpers = _dss_jumpers(net)
     filter!(b -> b.from != b.to && !(minmax(b.from, b.to) in jumpers), bonds)
     # By subtype and id: a unit of each subtype may have the same id.
     keyed = [merge(b, (id=b.subtype * "." * b.id,)) for b in bonds]
-    redundant = _redundant_regulator_bonds(keyed, grounded)
+    redundant = _redundant_regulator_bonds(keyed, _grounded_terminals(net))
     return (; bonds=[b for (b, k) in zip(bonds, keyed) if !(k.id in redundant)], omitted)
 end
 
