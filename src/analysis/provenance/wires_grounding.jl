@@ -277,7 +277,7 @@ function _grounding_analysis(e::_Earthing, findings::Vector{Finding};
         nodes !== nothing && (n = _neutral(e, bus); n != 0 && n in nodes)
 
     # Grounding points: perfect grounding, grounding shunt on the neutral,
-    # or a voltage source that references the neutral (pins its potential).
+    # a transformer neutral impedance, or a voltage source on the bus (pins its neutral).
     grounded = Bool[n != 0 && haskey(e.ohm, n) for n in e.neutral]
     n_perfect = count(b -> e.neutral[b] in e.bus_grounded, nbuses)
 
@@ -533,8 +533,8 @@ end
 
 Info-level note for three-phase wye windings whose neutral (star point) is
 brought out at a bus that has neither a perfect ground nor a grounding impedance
-on it. A wye star point is the natural earthing point of the winding; if its bus
-carries no local ground, the zero-sequence potential is set only by whatever the
+on it, and no voltage source, which holds the neutral of its bus. A wye star
+point is the natural earthing point of the winding; if its bus carries no local ground, the zero-sequence potential is set only by whatever the
 neutral conductor reaches elsewhere (if anything) — easy to overlook and often an
 omission. Single-phase transformers (connected phase-to-neutral or phase-to-phase)
 are exempt: their neutral is a winding terminal, not a three-phase star point, so

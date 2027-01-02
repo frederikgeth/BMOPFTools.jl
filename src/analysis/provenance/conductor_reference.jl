@@ -2,14 +2,27 @@
 #
 # Compare each linecode and wire_data entry whose name identifies a standard
 # conductor (data/conductor_types.toml) with that conductor's resistance.
-# Opt-in: with `provenance.conductor_reference.region = ""` (the default)
-# nothing is checked and no Finding is raised.
+# Opt-in: without a region (`provenance.region`, or the check's own
+# `provenance.conductor_reference.region`) nothing is checked and no Finding is raised.
 
 function _check_conductor_reference(net::Dict{String,Any}, findings::Vector{Finding};
-                                    cfg::AbstractDict=_DEFAULT_CONFIG["provenance"]["conductor_reference"])
-    region = String(get(cfg, "region", ""))
+                                    cfg::AbstractDict=_DEFAULT_CONFIG["provenance"]["conductor_reference"],
+                                    region=_effective_region(
+                                        Dict("provenance" => Dict("conductor_reference" => cfg)),
+                                        "conductor_reference"))
+    region, source = region.region, region.source
     isempty(region) && return Dict{String,Any}("status" => "skipped",
-        "reason" => "no region declared (provenance.conductor_reference.region)")
+        "reason" => source == "off" ? "turned off (provenance.conductor_reference.region)" :
+            "no region declared (provenance.region)")
+    catalog_region = _canonical_region(region)
+    # A region asked for by this check is a mistake when no conductor applies in it;
+    # the shared one is not.
+    if isempty(conductor_types(; region=catalog_region))
+        source == "shared" || _no_region_data("conductor_reference", region, _conductor_regions(nothing))
+        return Dict{String,Any}("status" => "not_covered", "region" => region,
+            "reason" => "no standard conductors for this region",
+            "available_regions" => _conductor_regions(nothing))
+    end
     series = String.(collect(get(cfg, "series", String[])))
     rtol = Float64(get(cfg, "resistance_rtol", 0.05))
     trange = (Float64(get(cfg, "temperature_min_C", 20.0)), Float64(get(cfg, "temperature_max_C", 90.0)))
@@ -17,7 +30,7 @@ function _check_conductor_reference(net::Dict{String,Any}, findings::Vector{Find
         "provenance.conductor_reference.resistance_rtol must be in [0, 1), got $rtol"))
     trange[1] <= trange[2] || throw(ArgumentError(
         "provenance.conductor_reference.temperature_min_C must not exceed temperature_max_C"))
-    pool = _conductor_pool(; region, series = isempty(series) ? nothing : series)
+    pool = _conductor_pool(; region = catalog_region, series = isempty(series) ? nothing : series)
     by = Dict{String,Any}()
     ambiguous = String[]; n_matched = 0
     for kind in _CONDUCTOR_MATCH_KINDS
