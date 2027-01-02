@@ -12,6 +12,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String["PSK-000007"],
     ),
+    "W.EXPORT.DSS_NODE_ASSIGNED" => (
+        severity="WARNING",
+        namespace="EXPORT",
+        catalogue_section="EXPORT",
+        section_title="explicit conversion admission",
+        meaning="A terminal was exported on a free OpenDSS node, because neither its name, its role nor the lines that join it give it one, or another terminal of the bus has that node. The circuit is unchanged, but the node number does not say which phase or neutral the terminal is. Evidence lists the bus, terminal, node and reason. See [node numbers](conversion.md#to-dss-nodes).",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
     "E.COMP.MISSING_REQUIRED" => (
         severity="ERROR",
         namespace="COMP",

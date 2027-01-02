@@ -17,10 +17,12 @@ Convert a BMOPF network dict to OpenDSS text using
 DSS string and a vector of fidelity-loss warnings.
 
 The dict is serialized to BMOPF JSON (via [`write_bmopf`](@ref)) and handed to
-PowerIO's DSS writer. BMOPF terminal labels (`"a"`, `"b"`, `"c"`, `"n"`) are
-accepted by the writer and written as OpenDSS numeric nodes (`.1`, `.2`, `.3`,
-`.4`); the neutral is a numbered node, not ground (`.0`). Merged polyphase
-sources are re-expanded as needed by the writer.
+PowerIO's DSS writer. Every element uses one node number per terminal: phases a, b and
+c are nodes `.1`, `.2` and `.3`, on a lateral too, the neutral of a bus is `.4`, and a
+perfectly grounded terminal is `.0`. The phase of a terminal with another name is taken
+from the order of the source and the lines that join it; `W.EXPORT.DSS_NODE_ASSIGNED`
+lists the terminals for which neither shows it. Merged polyphase sources are re-expanded
+as needed by the writer.
 
 `i_max` is written as the OpenDSS normal rating `normamps`. An emergency rating
 recorded by [`from_dss`](@ref) is written back as `emergamps` if the line still
@@ -44,7 +46,7 @@ in OpenDSS — inspect `warnings` for anything the writer could not represent.
   admission Finding includes an `indeterminate` status and changed declarations.
 - `allow_unverified_ratings`: opt in to power-flow verification exports when the
   conservative identity-correspondence check cannot establish rating retention.
-  Default `false`. Equivalent circuits, renamed terminals, dynamic controls,
+  Default `false`. Equivalent circuits, dynamic controls,
   DC networks, and failed re-imports require opt-in. A successful declaration
   check does not certify electrical equivalence or OPF feasible sets.
 
@@ -84,6 +86,9 @@ function to_dss(net::Dict{String,Any};
         src["name"] = name
     end
     src = _materialize_inline_lines_for_export(src)
+    # One number per terminal for every element (dss_nodes.jl).
+    nodes = _dss_node_map(src)
+    src = _neutral_last(src, nodes)
 
     # PowerIO copies a draft constant power factor to OpenDSS unchanged, but the
     # two have opposite signs (see `_reverse_power_factor_sign`).
@@ -102,15 +107,15 @@ function to_dss(net::Dict{String,Any};
     end
 
     io = IOBuffer()
-    write_bmopf(emitted, io)
+    write_bmopf(_with_dss_nodes(emitted, nodes), io)
     json = String(take!(io))
 
     # PowerIO reads the BMOPF JSON and writes OpenDSS text, reporting every
     # fidelity loss its writer had to make.
     module_ = PowerIO.parse(IOBuffer(json); format="bmopf", name="network.bmopf.json")
     emission = PowerIO.emit(module_, "dss")
-    dss_text = _restore_dss_export_fidelity(
-        _write_dss_source_nominals(_write_dss_normal_ratings(emission.text), nominals.pairs), src)
+    dss_text = _write_dss_neutral_connections(_restore_dss_export_fidelity(
+        _write_dss_source_nominals(_write_dss_normal_ratings(emission.text), nominals.pairs), src), nodes)
     # `write_bmopf` writes this package's draft dialect, which PowerIO 0.12 reads
     # through its legacy-draft path and flags once with READ.BMOPF.SCHEMA_LEGACY.
     # Every export carries it by construction and it names no fidelity loss, so
@@ -128,10 +133,17 @@ function to_dss(net::Dict{String,Any};
     findings === nothing ||
         append!(findings, powerio_findings(_powerio_diagnostic_records(diagnostics)))
 
-    # Compare declarations only under identity component/terminal correspondence.
-    # Equivalent circuits need an explicit recovery map; never infer one from ids
-    # or voltages. PSK-000007: terminal behavior does not certify decision limits.
-    evidence = _dss_rating_evidence(src, dss_text)
+    assigned = _dss_node_finding(nodes)
+    if assigned !== nothing
+        findings === nothing || push!(findings, assigned)
+        push!(warnings_list, assigned.code * ": " * assigned.message)
+    end
+
+    # Compare declarations only under identity component correspondence, and the
+    # terminal correspondence of the node numbers written above. Equivalent circuits
+    # need an explicit recovery map; never infer one from ids or voltages.
+    # PSK-000007: terminal behavior does not certify decision limits.
+    evidence = _dss_rating_evidence(src, dss_text, nodes)
     if evidence["status"] != "passed"
         message = "DSS rating preservation is unverified; use " *
             "allow_unverified_ratings=true only for power-flow verification. " *
@@ -312,6 +324,9 @@ function _restore_dss_export_fidelity(text, net)
     replace(text,pattern=>join(commands,"\n")*"\nSolve")
 end
 
+_is_zero_shunt(shunt) = shunt isa AbstractDict &&
+    all(v -> v isa Real && iszero(v), (v for (k, v) in shunt if occursin(r"^[GB]_\d+_\d+$", k)))
+
 # This deliberately narrow declaration check makes no electrical-equivalence or
 # OPF-feasibility claim. Added/deleted/relabeled components or terminals are
 # indeterminate, even when their power-flow equivalent circuit is understood.
@@ -336,7 +351,10 @@ function _dss_rating_signature(net)
             signature[kind] = Dict(st => Dict(id => project(c) for (id,c) in bank)
                                    for (st,bank) in collection if !isempty(bank))
         else
-            signature[kind] = Dict(id => project(c) for (id,c) in collection)
+            # A shunt without admittance carries no current and no rating, and the writer
+            # leaves it out: the core of a transformer without no-load data is one.
+            signature[kind] = Dict(id => project(c) for (id,c) in collection if
+                !(kind == "shunt" && _is_zero_shunt(c)))
         end
     end
     for (id,line) in get(net, "line", Dict())
@@ -351,7 +369,71 @@ function _dss_rating_signature(net)
     signature
 end
 
-function _dss_rating_evidence(net, text)
+# The limits of a bus with one entry per phase, and with one per pair of phases.
+const _BUS_PHASE_LIMITS = ("v_min", "v_max", "vpn_min", "vpn_max")
+const _BUS_PAIR_LIMITS = ("vpp_min", "vpp_max")
+
+# State the terminals and limits of every bus in `signature` by terminal. The order in
+# which a bus lists its terminals says only which entry of a limit is whose. The map of a
+# component is not touched: its order assigns conductors, polarity and matrix entries.
+# `roles` and `neutrals` are those of the exported case for both networks.
+function _key_bus_limits_by_terminal!(signature, net, roles, neutrals)
+    for (id, bus) in get(net, "bus", Dict())
+        bus isa AbstractDict || continue
+        stated = signature["bus"][id]
+        listed = get(bus, "terminal_names", nothing)
+        listed isa AbstractVector && allunique(listed) || continue
+        phases = _bus_phase_terminals(roles, bus, get(neutrals, id, nothing))
+        pairs = [join(sort([phases[i], phases[j]]), "-")
+                 for i in eachindex(phases) for j in i+1:length(phases)]
+        for (fields, owners) in ((_BUS_PHASE_LIMITS, phases), (_BUS_PAIR_LIMITS, pairs)), field in fields
+            limit = get(stated, field, nothing)
+            limit isa AbstractVector || continue
+            # An array of another length has no owner for each entry, so its meaning
+            # depends on the listed order, which then stays part of the comparison.
+            stated[field] = length(limit) == length(owners) ? Dict{String,Any}(zip(owners, limit)) :
+                Dict{String,Any}("terminal_names" => listed, "entries" => limit)
+        end
+        for field in ("terminal_names", "perfectly_grounded_terminals")
+            get(stated, field, nothing) isa AbstractVector && (stated[field] = sort(string.(stated[field])))
+        end
+    end
+    signature
+end
+
+# The declarations of `net` that `target`, with the same labels, does not repeat.
+function _dss_rating_changes(net, target)
+    before, after = _dss_rating_signature(net), _dss_rating_signature(target)
+    # `from_dss` states the neutral of every bus; the exported case may leave it to the
+    # roles of its labels.
+    roles = _terminal_roles(net)
+    neutrals = Dict(id => _declared_bus_neutral(roles, bus) for (id, bus) in get(net, "bus", Dict()))
+    for (id, neutral) in neutrals
+        neutral === nothing || (before["bus"][id]["neutral_terminal"] = neutral)
+    end
+    _key_bus_limits_by_terminal!(before, net, roles, neutrals)
+    _key_bus_limits_by_terminal!(after, target, roles, neutrals)
+    changes = Dict{String,Any}[]
+    function compare(a, b, path)
+        if a isa AbstractDict && b isa AbstractDict
+            for key in sort!(collect(union(keys(a), keys(b))))
+                child = isempty(path) ? key : path * "." * key
+                if !haskey(a,key) || !haskey(b,key)
+                    push!(changes, Dict("path"=>child, "before"=>get(a,key,nothing),
+                                        "after"=>get(b,key,nothing)))
+                else
+                    compare(a[key], b[key], child)
+                end
+            end
+        elseif !isequal(a,b)
+            push!(changes, Dict("path"=>path, "before"=>a, "after"=>b))
+        end
+    end
+    compare(before, after, "")
+    changes
+end
+
+function _dss_rating_evidence(net, text, nodes=_dss_node_map(net))
     detail = Dict{String,Any}(
         "status" => "indeterminate", "knowledge_ids" => ["PSK-000007"],
         "domain" => "identity component and terminal correspondence; declared bounds and effective line current ratings",
@@ -373,7 +455,7 @@ function _dss_rating_evidence(net, text)
             # Admission evidence is returned below; avoid a second, noisy copy of
             # the re-import's console diagnostics during every export.
             with_logger(NullLogger()) do
-                from_dss(path)
+                _restore_dss_labels!(from_dss(path), nodes)
             end
         end
     catch err
@@ -382,24 +464,7 @@ function _dss_rating_evidence(net, text)
         detail["error_type"] = string(typeof(err))
         return detail
     end
-    before, after = _dss_rating_signature(net), _dss_rating_signature(target)
-    changes = Dict{String,Any}[]
-    function compare(a, b, path)
-        if a isa AbstractDict && b isa AbstractDict
-            for key in sort!(collect(union(keys(a), keys(b))))
-                child = isempty(path) ? key : path * "." * key
-                if !haskey(a,key) || !haskey(b,key)
-                    push!(changes, Dict("path"=>child, "before"=>get(a,key,nothing),
-                                        "after"=>get(b,key,nothing)))
-                else
-                    compare(a[key], b[key], child)
-                end
-            end
-        elseif !isequal(a,b)
-            push!(changes, Dict("path"=>path, "before"=>a, "after"=>b))
-        end
-    end
-    compare(before, after, "")
+    changes = _dss_rating_changes(net, target)
     detail["changes"] = changes
     detail["reason"] = isempty(changes) ? "identical_rating_declarations" : "declarations_or_correspondence_changed"
     detail["status"] = isempty(changes) ? "passed" : "indeterminate"

@@ -28,15 +28,6 @@ const _ROUNDTRIP_HELPERS_LOADED = true
 include(joinpath(@__DIR__, "voltage_comparison.jl"))
 isdefined(@__MODULE__, :ORACLE_PF_ATOL_V) || include(joinpath(@__DIR__, "tolerances.jl"))
 
-# Explicit reviewed correspondences apply only to the named checked-in fixtures.
-# External cases keep identity correspondence unless their caller supplies a map.
-const _ROUNDTRIP_NODE_MAPS = BMOPFTools.JSON3.read(
-    read(joinpath(@__DIR__, "data", "roundtrip_node_maps.json"), String), Dict{String,Any})
-function roundtrip_fixture_node_map(path)
-    dirname(abspath(path)) == normpath(joinpath(@__DIR__, "data", "pf_comparison")) || return nothing
-    get(_ROUNDTRIP_NODE_MAPS, first(splitext(basename(path))), nothing)
-end
-
 # ── Data structures ─────────────────────────────────────────────────────────
 
 """
@@ -774,8 +765,7 @@ function diagnose_case(dss_path::String; tier::Symbol=:A, has_ods::Bool=false,
         # Tighten transformer cases to atol=0.1 V, mirroring powerflow_comparison_tests.
         atol = occursin(r"_(dy|yd)_", stem) ? 0.1 : atol_v
         try
-            pf = pf_cross_check(dss_path, regen_path; atol, rtol=rtol_v,
-                node_map=roundtrip_fixture_node_map(dss_path))
+            pf = pf_cross_check(dss_path, regen_path; atol, rtol=rtol_v)
         catch e
             push!(errors, "pf_cross_check: $(sprint(showerror, e))")
             pf = PFResult(false, false, false, NaN, 0, Tuple{String,Float64}[],

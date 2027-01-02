@@ -6,25 +6,23 @@ using LinearAlgebra
 const RT_REVIEW = BMOPFTools.JSON3.read(
     read(joinpath(@__DIR__, "data", "roundtrip_review.json"), String), Dict{String,Any})
 
-_rt_mapped(node, mapping) = Tuple(split(get(mapping, join(node,"."), join(node,".")), "."; limit=2))
-
-function _rt_stamp!(entries, nodes, Y; mapping=Dict())
+function _rt_stamp!(entries, nodes, Y)
     for i in eachindex(nodes), j in eachindex(nodes)
-        key = (_rt_mapped(nodes[i],mapping), _rt_mapped(nodes[j],mapping))
+        key = (nodes[i], nodes[j])
         entries[key] = get(entries,key,0.0+0im) + Y[i,j]
     end
     entries
 end
 
-function _rt_shunts(net; lines=String[], mapping=Dict())
+function _rt_shunts(net; lines=String[])
     entries = Dict{Any,ComplexF64}()
     for shunt in values(get(net,"shunt",Dict()))
         nodes,Y = BMOPFTools._shunt_yprim(shunt)
-        _rt_stamp!(entries,nodes,Y;mapping)
+        _rt_stamp!(entries,nodes,Y)
     end
     for id in lines
         nodes,Y = line_yprim(net["line"][id],net["linecode"])
-        _rt_stamp!(entries,nodes,Y;mapping)
+        _rt_stamp!(entries,nodes,Y)
     end
     entries
 end
@@ -92,7 +90,7 @@ function _rt_tiny_impedance(a,b,id)
 end
 
 function check_reviewed_roundtrip(a,b,stem)
-    review=RT_REVIEW[stem]; mapping=review["terminal_map"]
+    review=RT_REVIEW[stem]
     # No original line is dropped, even when its code id changes. Match every
     # physical terminal and the complete primitive, including charging/mutuals.
     for (id,line) in get(a,"line",Dict())
@@ -102,7 +100,7 @@ function check_reviewed_roundtrip(a,b,stem)
         else
             na,ya=line_yprim(line,a["linecode"])
             nb,yb=line_yprim(b["line"][id],b["linecode"])
-            @test _rt_mapped.(na,Ref(mapping)) == nb
+            @test na == nb
             @test ya ≈ yb rtol=1e-12 atol=1e-12
         end
         for field in ("i_max","s_max")
@@ -118,12 +116,12 @@ function check_reviewed_roundtrip(a,b,stem)
     @test unique(round.(declared(a);sigdigits=9)) == unique(round.(declared(b);sigdigits=9))
     replacements=review["shunt_replacements"]
     @test Set(replacements["source_ids"]) == setdiff(keys(get(a,"shunt",Dict())),keys(get(b,"shunt",Dict())))
-    sa=_rt_shunts(a;mapping)
+    sa=_rt_shunts(a)
     sb=_rt_shunts(b;lines=replacements["target_lines"])
     for key in union(keys(sa),keys(sb))
         @test get(sa,key,0im) ≈ get(sb,key,0im) rtol=1e-12 atol=1e-12
     end
-    # Every retained ground relation survives the declared coordinate map. A
+    # Every retained ground relation survives on the same terminal. A
     # removed n_ref may be ignored only if no original element uses that node.
     function used(node,net)
         for kind in COMPONENT_TYPES
@@ -142,11 +140,11 @@ function check_reviewed_roundtrip(a,b,stem)
         false
     end
     for (id,bus) in a["bus"], t in get(bus,"perfectly_grounded_terminals",[])
-        node=(id,t); dest=_rt_mapped(node,mapping)
-        if t=="n_ref" && !(dest[2] in get(b["bus"][dest[1]],"terminal_names",[]))
+        node=(id,t)
+        if t=="n_ref" && !(node[2] in get(b["bus"][node[1]],"terminal_names",[]))
             @test !used(node,a)
         else
-            @test dest[2] in get(b["bus"][dest[1]],"perfectly_grounded_terminals",[])
+            @test node[2] in get(b["bus"][node[1]],"perfectly_grounded_terminals",[])
         end
     end
 end

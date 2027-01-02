@@ -849,12 +849,12 @@ A terminal with a neutral label starts at zero volts unless the network relation
 say otherwise. So does, with the exceptions below, a terminal that a shunt earths
 through a small resistance, whether it has a neutral label or not: at the bus's
 nominal voltage, the shunt draws at least 1 MVA and is mainly resistive. The
-shunt rule covers a neutral that has lost its label, as after `to_dss` and
-`from_dss` on a bus with fewer than three phases, where it comes back as terminal
-`b` or `c`. An unlabeled neutral earthed through a larger impedance, through a
+shunt rule covers a neutral without a label, as in an OpenDSS deck that numbers the
+nodes of a bus by position: on a bus with fewer than three phases the neutral is then
+terminal `b` or `c`. An unlabeled neutral earthed through a larger impedance, through a
 reactor, or through a line within the bus that is not a jumper, still starts at a
 phase voltage. `solve_opf` can then return `LOCALLY_INFEASIBLE` for a feasible
-case; this was seen in per unit on a round-tripped single-phase unit on phase b
+case; this was seen in per unit on a single-phase unit on phase b in such a deck,
 whose neutral is earthed just above the limit.
 
 The limit of 1 MVA is 53 mΩ on a 230 V bus, below the resistance of an ordinary

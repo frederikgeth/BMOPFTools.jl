@@ -523,6 +523,30 @@ open_question = "A coil connected outside its voltage band, such as one to groun
 fixtures = ["test/data/opendss_load_models/open_delta.dss"]
 
 [[row.evidence.check]]
+id = "to-dss-node-numbers"
+test = "test/to_dss_nodes_opendss_tests.jl"
+testsets = [
+  "to_dss nodes against OpenDSS",
+  "numbering by position fails the comparison",
+  "the neutral may stand anywhere in a terminal map",
+  "a name traced through the network",
+]
+question = "Does every terminal of an imported deck return to its own OpenDSS node through to_dss, whatever the case calls it?"
+observable = "the system admittance matrix by node name, as largest entry difference over the largest entry, and the complex voltage of every node, from OpenDSS on the original deck and on the deck that to_dss writes after from_dss, without a node map. Nine decks: laterals [c, n], [b, c] and [b], permuted nodes, a conductor that changes its node, one-phase elements on phases b and c, a three-wire delta, a split-phase unit and a single-phase unit with a neutral conductor; each also with its terminals called red, white, blue and mid, L1 to N, and 1 to 4"
+unit = "dimensionless, V"
+threshold = "TO_DSS_YBUS_RTOL (1e-8) on the admittance matrix; ORACLE_PF_ATOL_V or ORACLE_PF_RTOL, whichever is larger, on the voltages"
+origin = "recomputed_live"
+claim = "distinguishes"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: YMatrix.getYsparse() and Circuit.AllBusVolts() on the original deck"
+alternative = "Nodes numbered by the position of the terminal on its bus, and the lateral connected to another phase"
+rejects_alternative = true
+controls = ["numbering by position fails the comparison"]
+data_path = "Each deck is written in the test. OpenDSS reads it directly, and reads the deck that to_dss writes from the import."
+shared = "The deck, and OpenDSS as the solver of both versions. An error that from_dss and to_dss make in opposite directions would cancel; the import is compared with OpenDSS in other rows."
+open_question = "Inverters are compared by voltage alone. Ratings are not part of this check."
+
+[[row.evidence.check]]
 id = "allocated-load-import"
 test = "test/dss_ordered_properties_opendss_tests.jl"
 testsets = ["Allocated load power against OpenDSS"]
