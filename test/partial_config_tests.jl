@@ -119,6 +119,18 @@ end
         for path in tables(load_config())
             @test isequal(outcome(config=without(path)), default)
         end
+        # The thermal pass is off in the default recipe. It estimates `i_max` of a
+        # linecode with equal mutual resistances and 0.387 Ω/km left, a 50 mm² copper conductor.
+        lc = delete!(net["linecode"]["lc"], "i_max")
+        for i in 1:4, j in 1:4
+            lc["R_series_$(i)_$j"] = i == j ? 4.363e-4 : 4.93e-5      # Carson's earth return at 50 Hz
+            lc["X_series_$(i)_$j"] = i == j ? 3e-4 : 1e-4
+        end
+        recipe = AugmentationRecipe(apply_thermal=true, thermal_min_confidence=:low)
+        rated = outcome(; recipe)
+        @test haskey(rated[1]["linecode"]["lc"], "i_max")
+        @test isequal(outcome(; recipe, config=table()), rated)
+        @test isequal(outcome(; recipe, config=table("thermal" => table())), rated)
         # Snapping is off by default; switched on alone, it uses the packaged presets.
         snap = table("augment" => table("voltage_snap" => table("enabled" => true)))
         full = load_config(); full["augment"]["voltage_snap"]["enabled"] = true
