@@ -488,7 +488,8 @@ single empty end is reported by [`connectivity_analysis`](@ref).
 
 The block `"load_placement"` says whether loads share buses while service ends
 nearby have none. Its limits come from `config["provenance"]["load_placement"]`
-(see the [configuration reference](@ref config-reference)), and it is `"skipped"`
+and depend on the region there or in `provenance.region`
+(see the [configuration reference](@ref config-reference)). It is `"skipped"`
 without `voltage_levels`. It can raise `I.PROV.LOAD_PLACEMENT`,
 `I.PROV.LOAD_SHARED_BUSES`, `I.PROV.LOAD_RESOLUTION_MIXED` and
 `W.PROV.LOAD_PLACEMENT_UNASSESSED`.

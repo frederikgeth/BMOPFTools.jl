@@ -80,6 +80,13 @@ entry for `"AU-QLD"` does not apply in `"AU"` or `"AU-WA"`.
 _type_region_applies(entry_region::AbstractString, region::AbstractString) =
     region == entry_region || startswith(region, entry_region * "-")
 
+# The form in which the analysis compares region codes: capitals, and the ISO code
+# `GB` for `UK`. The libraries keep the codes of their files.
+function _canonical_region(region::AbstractString)
+    code = uppercase(strip(region))
+    _type_region_applies("UK", code) ? "GB" * code[3:end] : code
+end
+
 _type_ref_ok(raw, ref) = begin
     ref isa AbstractString || return false
     parts = split(ref, ":"; limit=2)

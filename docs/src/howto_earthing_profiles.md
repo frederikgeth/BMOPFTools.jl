@@ -4,7 +4,7 @@ The profiler judges the size of an earth tie by ratios that hold at any
 voltage and in any country (see
 [The size of an earth tie](@ref earth-tie-size)). It does not know which
 earthing practice your network follows, and it does not guess. This page shows
-how to tell it: you select a design-practice profile, and electrode values
+how to tell it (a [region setting](@ref howto-regional-checks) does not): you select a design-practice profile, and electrode values
 outside the bands of that practice are reported as
 `I.PROV.EARTH_OUTSIDE_PROFILE`.
 
