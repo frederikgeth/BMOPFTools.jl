@@ -304,4 +304,40 @@ end
         @test all(k -> !(get(b, k, nothing) isa AbstractVector) || length(b[k]) == 1,
                   ("v_min", "v_max", "vpn_min", "vpn_max", "va_nom"))
     end
+
+    # Everything that refers to a removed terminal of the leaf bus must stop the
+    # collapse, whichever table holds it; the same record on the kept phase, or on
+    # another bus, must not.
+    @testset "each kind of record at the leaf bus is seen" begin
+        rec(; kw...) = Dict{String,Any}(string(k) => v for (k, v) in kw)
+        put!(net, path, id, r) = (t = net; for k in path; t = get!(() -> Dict{String,Any}(), t, k); end; t[id] = r)
+        at(kind) = (net, b, tm) -> put!(net, [kind], "x", rec(bus=b, terminal_map=tm))
+        cases = [("terminal_referenced", (net, b, tm) -> put!(net, ["switch"], "x", rec(bus_from=b, bus_to="p",
+                     open_switch=true, terminal_map_from=tm, terminal_map_to=tm))),
+                 ("terminal_referenced", (net, b, tm) -> put!(net, ["switch"], "x", rec(bus_from="p", bus_to=b,
+                     open_switch=true, terminal_map_from=tm, terminal_map_to=tm))),
+                 (("multi_phase_equipment", at(k)) for k in ("generator", "ibr", "capacitor", "shunt"))...]
+        edit = ServicePhaseEdit(line_ids=["l3"], operation=:collapse, phase_by_line=Dict("l3" => "3"))
+        for (reason, add!) in cases
+            blocked = _sp_net(); add!(blocked, "c3", ["1", "n"])
+            err = try apply_scenario(blocked, edit); nothing catch e; e end
+            @test err isa ArgumentError && occursin(reason, err.msg)
+            for (b, tm) in (("c3", ["3", "n"]), ("c4", ["1", "n"]))
+                free = _sp_net(); add!(free, b, tm)
+                out, _ = apply_scenario(free, edit)
+                @test out["bus"]["c3"]["terminal_names"] == ["3", "n"]
+            end
+        end
+        # A transformer or a source makes the bus no leaf, so the index is read directly.
+        net = _sp_net()
+        put!(net, ["transformer", "single_phase"], "t", rec(bus_from="c3", bus_to="c4",
+            terminal_map_from=["1", "n"], terminal_map_to=["2", "n"]))
+        put!(net, ["transformer", "n_winding"], "w", rec(windings=[rec(bus="c1", terminal_map=["1", "n"]),
+            rec(bus="c2", terminal_map=["1", "n"])]))
+        ix = BMOPFTools._ServiceBusIndex(net)
+        @test ("", ["1", "n"]) in ix.branch_ends["c3"] && ("", ["2", "n"]) in ix.branch_ends["c4"]
+        @test ("", ["1", "n"]) in ix.branch_ends["c1"] && ("", ["1", "n"]) in ix.branch_ends["c2"]
+        @test ("l3", ["1", "2", "3", "n"]) in ix.branch_ends["c3"]
+        @test ix.sources["s"] == [["1", "2", "3"]]
+    end
 end
