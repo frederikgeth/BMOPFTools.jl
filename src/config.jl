@@ -396,6 +396,7 @@ The record of a configuration stored in `report.results[:config]`:
 Together with the package version this reproduces the thresholds behind a report.
 """
 function _config_record(cfg::AbstractDict)
+    cfg = _config_section(cfg)      # with the defaults that a partial dict leaves out
     Dict{String,Any}(
         "overrides" => _config_overrides!(Dict{String,Any}(), cfg, _PACKAGED_DEFAULTS, ""),
         "sha256" => _config_sha256(cfg),
@@ -413,7 +414,10 @@ defaults. A pass reads its thresholds through this, so a partial dict (a
 `thresholds=` argument naming only the keys a caller changes, or a config that
 predates a section) still finds every key, and each default is written once,
 in `config/default.toml`. The result is a fresh copy: changing it, at any
-depth, leaves the packaged defaults and `cfg` untouched.
+depth, leaves the packaged defaults and `cfg` untouched. A value on the path
+that is not a table throws an `ArgumentError` that names it: the defaults would
+hide the mistake. Keys inside the table are not checked here; `_check_config`
+does that at the entry points.
 """
 function _config_section(cfg::AbstractDict, path::AbstractString...)
     base = _PACKAGED_DEFAULTS
@@ -421,11 +425,14 @@ function _config_section(cfg::AbstractDict, path::AbstractString...)
         base = base[p]
     end
     given = cfg
-    for p in path
-        given = given isa AbstractDict ? get(given, p, nothing) : nothing
+    for (k, p) in enumerate(path)
+        haskey(given, p) || return deepcopy(base)
+        given = given[p]
+        given isa AbstractDict || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
+            "`$(join(path[1:k], "."))` must be a table, got $(repr(given))"))
     end
-    # `_deep_merge` shares the tables it does not override, so copy first.
-    deepcopy(given isa AbstractDict ? _deep_merge(base, given) : base)
+    # `_deep_merge` shares the tables it does not override, so copy.
+    deepcopy(_deep_merge(base, given))
 end
 
 """
@@ -519,9 +526,10 @@ function _config_with_region(config::AbstractDict, region::AbstractString)
 end
 
 # Convenience section accessors — used as default keyword values so each pass
-# stays decoupled from the file layout.
-_domain_thresholds(cfg=_DEFAULT_CONFIG) = cfg["domain_rules"]
-_thermal_cfg(cfg=_DEFAULT_CONFIG)       = cfg["thermal"]
+# stays decoupled from the file layout. Each merges over the packaged defaults,
+# so a configuration built by hand may leave out any table or key.
+_domain_thresholds(cfg=_DEFAULT_CONFIG) = _config_section(cfg, "domain_rules")
+_thermal_cfg(cfg=_DEFAULT_CONFIG)       = _config_section(cfg, "thermal")
 
 # Numeric keys of the `[solution]` section, merged over the packaged defaults
 # so that a partial dict still finds every key. Each must be a finite
@@ -549,19 +557,12 @@ function _solution_switch(cfg::AbstractDict, key::String)::Bool
     return value
 end
 
-# Guarded so a user TOML predating the section still resolves to packaged defaults.
-_feeder_length_cfg(cfg=_DEFAULT_CONFIG) =
-    get(get(cfg, "operational", Dict{String,Any}()), "feeder_length", Dict{String,Any}())
-_dss_defaults_cfg(cfg=_DEFAULT_CONFIG)  = cfg["provenance"]["dss_defaults"]
-_switch_like_cfg(cfg=_DEFAULT_CONFIG)   = cfg["provenance"]["switch_like"]
-_transformer_reference_cfg(cfg=_DEFAULT_CONFIG) = cfg["provenance"]["transformer_reference"]
-_conductor_reference_cfg(cfg=_DEFAULT_CONFIG) = cfg["provenance"]["conductor_reference"]
-_earthing_cfg(cfg=_DEFAULT_CONFIG)      = cfg["provenance"]["earthing"]
-# Guarded so a user TOML predating the [augment] section still resolves to the
-# packaged defaults (which always carry it via the deep-merge in load_config).
-_voltage_snap_cfg(cfg=_DEFAULT_CONFIG)  =
-    get(get(cfg, "augment", Dict{String,Any}()), "voltage_snap", Dict{String,Any}())
-_smart_ibr_cfg(cfg=_DEFAULT_CONFIG) =
-    get(get(cfg, "augment", Dict{String,Any}()), "smart_ibr", Dict{String,Any}())
-# Merged over the packaged defaults, so a partial config still finds every key.
+_feeder_length_cfg(cfg=_DEFAULT_CONFIG) = _config_section(cfg, "operational", "feeder_length")
+_dss_defaults_cfg(cfg=_DEFAULT_CONFIG)  = _config_section(cfg, "provenance", "dss_defaults")
+_switch_like_cfg(cfg=_DEFAULT_CONFIG)   = _config_section(cfg, "provenance", "switch_like")
+_transformer_reference_cfg(cfg=_DEFAULT_CONFIG) = _config_section(cfg, "provenance", "transformer_reference")
+_conductor_reference_cfg(cfg=_DEFAULT_CONFIG) = _config_section(cfg, "provenance", "conductor_reference")
+_earthing_cfg(cfg=_DEFAULT_CONFIG)      = _config_section(cfg, "provenance", "earthing")
+_voltage_snap_cfg(cfg=_DEFAULT_CONFIG)  = _config_section(cfg, "augment", "voltage_snap")
+_smart_ibr_cfg(cfg=_DEFAULT_CONFIG)     = _config_section(cfg, "augment", "smart_ibr")
 _placement_cfg(cfg=_DEFAULT_CONFIG) = _config_section(cfg, "augment", "placement")

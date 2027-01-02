@@ -28,6 +28,8 @@ function domain_rules_check(net::Dict{String,Any},
                              source::Dict{String,Any}=net)::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
     _analysis_memo_active() || return _with_analysis_memo(() -> domain_rules_check(net, findings; thresholds, source))
+    # `thresholds` may name only the keys that the caller changes.
+    thresholds = _domain_thresholds(Dict{String,Any}("domain_rules" => thresholds))
     net = _null_to_no_limit(_with_readable_numbers(net))
     # `source` is the case as given: `analyze` passes a view as `net`. Some checks report
     # a value that cannot be read by its shape.
@@ -84,7 +86,7 @@ end
 # Backwards-compatible handle on the domain-rules thresholds. These now live in
 # `config/default.toml` under `[domain_rules]`; this is a view of that section.
 # Pass a `thresholds=` (or `analyze(...; config=)`) to override per call.
-const _DEFAULT_THRESHOLDS = _domain_thresholds()
+const _DEFAULT_THRESHOLDS = _DEFAULT_CONFIG["domain_rules"]
 
 function _check_bus_voltage_bounds(net, findings, n_checks)
     # v_min/v_max are per-phase arrays (phase-to-ground); vn_max is the optional
