@@ -25,6 +25,10 @@ Pick the row that matches your goal.
 |---|---|---|
 | Learn the profiling loop on a small feeder | [Profile your first messy case](tutorial_profile_messy_case.md) | [Accept and track findings](howto_accept_findings.md) |
 | Know what the profiler says about your wiring and earthing practice | [System types & regional practice](tutorial_system_types.md) | [Grounding & neutral findings explained](grounding_findings.md) |
+| Compare a case with the equipment and practice of its region | [Check a case against your region](howto_regional_checks.md) | [General and regional checks](general_regional_checks.md) |
+| Know what `analyze` does and how to read its report | [Analysis & reports](analysis.md) | [Analysis result keys](analysis_results.md) |
+| Change a threshold | [Configure thresholds](howto_thresholds.md) | [Configuration reference](config_reference.md) |
+| Look at a case in the browser | [Visualizing a case with Tellegen](visualization.md) | [Spatial diagnostics & cleanup review](spatial_diagnostics.md) |
 | Import an OpenDSS deck and read the import's own records | [Porting an OpenDSS feeder](tutorial_opendss_port.md) | [Case study: findings triage at scale](tutorial_triage.md) |
 | Check line lengths against bus coordinates | [Spatial cleanup](tutorial_spatial_cleanup.md) | [Spatial diagnostics & cleanup review](spatial_diagnostics.md) |
 | Follow the whole pipeline from OpenDSS to a solved benchmark | [From OpenDSS to a solved OPF benchmark](tutorial_end_to_end.md) | [Case augmentation guide](augmentation.md) |
@@ -49,6 +53,8 @@ where to read. Run `explain_finding("CODE")` for the catalog entry of any code.
 | `W.GEO.` | line lengths against coordinates | [Spatial cleanup](tutorial_spatial_cleanup.md) |
 | `I.PROV.DSS_DEFAULT_`, `W.PROV.REGULATOR_PATTERN` | values an OpenDSS import may have filled in | [Porting an OpenDSS feeder](tutorial_opendss_port.md), [How network diagnostics work](methodology.md) |
 | `EMIT.`, `READ.`, `PARSE.` | what an OpenDSS import could not carry | [Ingest warnings](conversion.md#ingest-warnings) |
+| `W.PROV.XFMR_Z_ATYPICAL`, `W.PROV.XFMR_XR_ATYPICAL`, `W.PROV.XFMR_LOSS_ATYPICAL`, `I.PROV.XFMR_*`, `*.PROV.CONDUCTOR_NAME_*` | equipment data compared with one region | [Check a case against your region](howto_regional_checks.md) |
+| `I.PROV.EARTH_OUTSIDE_PROFILE` | an earth value compared with a practice | [Compare earthing with a design practice](howto_earthing_profiles.md) |
 | `I.PROV.` on linecodes and impedances | where the impedance data came from | [Impedance provenance hints](methodology.md#Impedance-provenance-hints) |
 | `I.PROV.LOAD_PLACEMENT`, `I.PROV.LOAD_SHARED_BUSES`, `I.PROV.LOAD_RESOLUTION_MIXED` | how loads are spread over the buses | [Load placement](analysis_results.md#Load-placement) |
 | `I.PROV.SERVICE_PHASE_MISMATCH` | whether service lines match the phases of their customers | [Service lines](analysis_results.md#Service-lines) |

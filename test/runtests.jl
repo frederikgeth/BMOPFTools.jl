@@ -2000,13 +2000,13 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         z2 = provenance_analysis(net2, Finding[])["earthing_zones"]
         @test z2[1]["protective_system_status"] == "indeterminate"
 
-        # Without neutral earths the phase-only source is still referenced to
-        # ground, but nothing earths the feeder neutral; no IT claim is made.
+        # Without electrodes the source still holds the neutral of its own bus at the
+        # reference, as it does its phases; no IT claim is made.
         net3 = deepcopy(net2)
         delete!(net3, "shunt")
         z3 = provenance_analysis(net3, Finding[])["earthing_zones"]
         @test z3[1]["star_earthing"] == "perfect"
-        @test isempty(z3[1]["neutral_earths"])
+        @test [(e["bus"], e["impedance_ohm"]) for e in z3[1]["neutral_earths"]] == [("a", 0.0)]
         @test z3[1]["protective_system_status"] == "indeterminate"
 
         # A phase-only voltage source pins phase-to-reference voltages, so it
@@ -2309,8 +2309,10 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         @test any(f -> f.code == "I.PROV.KRON_LIKELY", findings)
         @test !occursin("Kron", res["convention"])
 
-        # 4-wire with neutral conductor but no grounding → floating ERROR
+        # 4-wire with neutral conductor but no grounding → floating ERROR. Without the
+        # source, which would hold the neutral of its bus.
         float_net = deepcopy(kron_net)
+        delete!(float_net, "voltage_source")
         for b in values(float_net["bus"])
             b["terminal_names"] = ["1","2","3","n"]
         end
@@ -4110,6 +4112,7 @@ include("mcp_execution_tests.jl")
     include("connectivity_tables_tests.jl")
     include("voltage_levels_tables_tests.jl")
     include("earthing_tables_tests.jl")
+    include("source_neutral_earthing_tests.jl")
     include("voltage_reference_tables_tests.jl")
     include("node_use_tests.jl")
     include("line_and_size_checks_tests.jl")
@@ -4132,6 +4135,7 @@ include("mcp_execution_tests.jl")
     include("neutral_only_bus_graph_tests.jl")
 include("service_area_tests.jl")
     include("load_placement_tests.jl")
+    include("regional_checks_tests.jl")
     include("service_lines_tests.jl")
     include("earthing_zone_supply_tests.jl")
     include("neutral_earth_return_tests.jl")

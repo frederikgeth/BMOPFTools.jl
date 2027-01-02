@@ -54,12 +54,14 @@ _schema_ok(schema, d) = JSONSchema.validate(schema, _as_json(d)) === nothing
         ("unknown multi_boundary key", Dict("operational" => Dict("feeder_length" => Dict(
             "MV" => Dict("multi_boundary" => Dict("reach_lenght_m" => 1.0))))), false),
     ]
-    # The region of the load-placement check has a form as well as a kind.
+    # The shared region and that of the load-placement check have a form as well as a kind.
     for (region, ok) in (("", true), ("GB", true), ("gb", true), (" uk ", true), ("GB-NGED", true),
                          ("Britain", false), ("G", false), ("GB-", false), ("GBR", false))
-        cfg = Dict("provenance" => Dict("load_placement" => Dict("region" => region)))
-        accepted = try BMOPFTools._check_config(cfg); true catch e; e isa ArgumentError ? false : rethrow() end
-        @test accepted == _schema_ok(schema, cfg) == ok
+        for cfg in (Dict("provenance" => Dict("region" => region)),
+                    Dict("provenance" => Dict("load_placement" => Dict("region" => region))))
+            accepted = try BMOPFTools._check_config(cfg); true catch e; e isa ArgumentError ? false : rethrow() end
+            @test accepted == _schema_ok(schema, cfg) == ok
+        end
     end
     for (name, cfg, ok) in samples
         problems, _ = BMOPFTools._config_problems(cfg)

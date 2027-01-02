@@ -3,8 +3,9 @@
 Several checks compare a value with a threshold: a minimum power factor, a
 feeder length that looks implausible, the impedance below which a line looks
 like a switch. The defaults are order-of-magnitude norms, not standards. This
-page shows how to change one, and lists every threshold with the finding it
-drives.
+page shows how to change one and which are worth adapting first. The
+[configuration reference](config_reference.md) lists every setting with the
+Findings it drives.
 
 ## Change a threshold for one study
 
@@ -126,14 +127,17 @@ reach_long_m = 500.0
 The [feeder-length reference](analysis_results.md#Feeder-length-and-supply-boundaries)
 explains how reach is measured.
 
-The load-placement check assumes one customer per connection unless you name a
-jurisdiction where looped services are common. Declare the region in either
+The load-placement check assumes one customer per connection unless the region is
+one where looped services are common. Declare the region in either
 case, so that the message no longer says that general limits were assumed:
 
 ```toml
-[provenance.load_placement]
+[provenance]
 region = "GB"               # two customers per connection; "AU" and others allow one
 ```
+
+The same key compares transformers and conductors with the reference data of the region
+([Check a case against your region](@ref howto-regional-checks)).
 
 `GB` counts only buses with more than two customers and therefore misses most
 smaller errors. The [load-placement reference](analysis_results.md#Load-placement)

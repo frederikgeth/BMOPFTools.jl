@@ -781,7 +781,8 @@ terminal in none of the declared role lists does not change that: it is listed
 in the entry's `unclassified_terminals` and reported by
 `W.CONV.TERMINAL_UNCLASSIFIED`.
 `star_points` records terminal identities; `neutral_earths` separately records
-conductor-neutral paths. `star_R_ohm` retains its legacy key but reports impedance
+conductor-neutral paths, including the neutral of a voltage-source bus, which the
+source holds at 0 V. `star_R_ohm` retains its legacy key but reports impedance
 magnitude in ohms. Finite values remain finite on both sides of the old 1 Ω and
 200 Ω cutoffs. Those configuration keys remain readable for compatibility but
 no longer control this classification.

@@ -314,6 +314,10 @@ Look up your network's practice to see what to expect in the report.
 | Unearthed delta or IT island | referenced only through modeled shunt admittance; otherwise `E.INT.NO_VOLTAGE_REFERENCE` |
 | AC sections joined by a DC link | one connected network (`dc_links`) |
 
+All of this is read from the network itself, so you do not tell the profiler a region.
+A region is for comparing equipment data with what is usual there:
+[General and regional checks](@ref general-regional-checks) explains which checks use one.
+
 The profiler does not judge electrode values against a regional practice
 unless you ask: [Compare earthing with a design practice](@ref howto-earthing-profiles)
 shows how to select or define one.

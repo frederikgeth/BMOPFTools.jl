@@ -1,67 +1,89 @@
 # Analysis & reports
 
-This page is for anyone who has run [`analyze`](@ref) and wants to know what
-it checked and how to read what it returned. [`analyze`](@ref) runs sixteen
-passes over a network dict and returns a [`SummaryReport`](@ref) holding
-per-pass result dicts (`report.results`) and the combined finding log
-(`report.findings`). For time-series networks the snapshot at `t_index` is
-materialized first.
+This page is for anyone who has run [`analyze`](@ref) and wants to know what it
+did with the network, in which order, and how to read what it returned. It covers
+the steps of a run, the sixteen passes, the report, and how Findings are worded
+and merged. To find a tutorial or a how-to for a task, start at
+[Inspect and prepare cases](@ref inspect-prepare).
 
-The page covers what runs, what the report contains, how to read a finding and
-how the report is consolidated. The rest of the profiling material
-is organized by what you are trying to do:
+[`analyze`](@ref) takes a network dictionary or the path of a BMOPF JSON file and
+returns a [`SummaryReport`](@ref):
 
-| You want to | Read |
-|---|---|
-| Learn the loop on a small case: run, read, decide, fix, recheck | [Profile your first messy case](tutorial_profile_messy_case.md) |
-| See what the profiler says about your kind of network | [System types and regional practice](tutorial_system_types.md) |
-| Bring an OpenDSS feeder in and clean up what the import invented | [Porting an OpenDSS feeder](tutorial_opendss_port.md) |
-| Work through a large messy import end to end | [Findings triage case study](tutorial_triage.md) |
-| Work through coordinates and line lengths | [Spatial cleanup tutorial](tutorial_spatial_cleanup.md) |
-| Change a threshold | [Configure thresholds](howto_thresholds.md) |
-| Accept a finding and keep a record | [Accept and track findings](howto_accept_findings.md) |
-| Inspect a case visually, geographically or electrically | [Visualizing with Tellegen](visualization.md) |
-| Understand the physics behind a provenance, integrity or readiness check | [How network diagnostics work](methodology.md) |
-| Understand a grounding or neutral finding | [Grounding and neutral findings explained](grounding_findings.md) |
-| Understand what the spatial checks infer from coordinates | [Spatial diagnostics explanation](spatial_diagnostics.md) |
-| Look up a result key | [Analysis result keys](analysis_results.md) |
-| Look up a spatial setting or result key | [Spatial analysis settings & result keys](spatial_reference.md) |
-| Look up a finding code | [Finding-code reference](findings.md) |
+```julia
+report = analyze(net)                                     # a dictionary from parse_bmopf or from_dss
+report = analyze("case.json")                             # a file
+report = analyze(net; region = "AU-QLD")                  # also compare with regional reference data
+report = analyze(net; config = load_config("rules.toml")) # your thresholds
+```
+
+`report.results` holds one result dictionary per pass, and `report.findings` the
+Findings of all passes in one list.
+
+## What happens in a run
+
+![Flow of analyze: the network is prepared as a copy, eight passes describe it, eight passes judge it, the findings are gathered, and the report is returned. Thresholds and options enter the passes that use them, and regional reference data enters the service-area and provenance passes only when a region or an earthing profile is set.](assets/analysis/analysis_flow.svg)
+
+1. **Prepare.** The passes work on a prepared copy. For a time-series network it is
+   the snapshot at `t_index`. Terminal roles that the case leaves implicit are
+   worked out once, and a `null` limit is read as no limit.
+2. **Describe.** Eight passes establish what the network is: its components, its
+   voltage levels, what is connected to what, and where its data seems to come from.
+3. **Judge.** Eight passes hold it against requirements: the schema, plausible
+   values, consistent references, and what an optimal power flow needs.
+4. **Gather.** The report lists which checks could be made
+   (`results[:assessment]`), which comparisons with regional data were made
+   (`results[:regional_checks]`), and merges repeated Findings
+   ([Report consolidation](#Report-consolidation)).
+
+The split describes the purpose of a pass, not the kind of output: describing
+passes raise Findings too.
+
+A run does not change your network, does not solve a power flow or an OPF, and does
+not stop at an `ERROR` Finding. A case with errors gets a full report, but read its
+errors first, because later results build on the same data.
+
+Most of a run is independent of where the network is. Two passes can also compare
+the case with the reference data or practice of one region, and do so only when you
+ask. [General and regional checks](@ref general-regional-checks) explains the
+difference.
 
 ## The passes
 
-[`analyze`](@ref) runs these passes and stores each result under its key.
+The passes run in the order of the two tables. "Also reads" names what a pass takes
+from an earlier pass, and the configuration tables that change its outcome; all passes read the
+prepared network. Each pass is also a function you can call on its own. It then
+derives the voltage levels itself, except for `service_area_analysis`: pass it the result of
+`voltage_level_analysis` as `voltage_levels`, or it skips the load-placement and
+service-line checks.
 
-| `results` key | function | computes |
-|---|---|---|
-| `:inventory` | [`inventory_analysis`](@ref) | component counts, totals (load P/Q, generation capacity), per-type breakdowns |
-| `:voltage_levels` | [`voltage_level_analysis`](@ref) | BFS voltage propagation from sources through transformer ratios; level clustering; transformer transitions; level-crossing violations |
-| `:connectivity` | [`connectivity_analysis`](@ref) | components, radial/meshed verdict, degree and depth statistics, dangling buses, galvanic-zone phase topology (split-phase, SWER), transformer banks, cycle-rank decomposition, switch-state scenarios |
-| `:service_areas` | [`service_area_analysis`](@ref) | buses without equipment (dead ends, pass-through points, junctions), dead-end branches with their line length, the areas joined by lines and closed switches, what each transformer side reaches, and whether loads share buses while service ends nearby are empty |
-| `:diversity` | [`diversity_analysis`](@ref) | parameter spread per category (CV, duplicate tuples), phase imbalance, symmetry score |
-| `:operational` | [`operational_analysis`](@ref) | total load/generation, transformer utilization at nominal load (downstream BFS), line thermal-limit coverage |
-| `:load_models` | [`load_model_analysis`](@ref) | load model breakdown by type, voltage-dependent load count, exponential loads that are ZIP-equivalent (integer exponents), nonlinear loads on buses without a lower voltage bound |
-| `:provenance` | [`provenance_analysis`](@ref) | impedance classification (balance tiers, passivity, sign structure), wires per level / Kron likelihood, neutral grounding structure, earthing-system tags, OpenDSS default fingerprints, regulator patterns, the convention statement |
-| `:preflight` | [`infeasibility_preflight`](@ref) | generation adequacy, voltage-bound coverage, bound-pair conflicts (v/vpn/vpp/vpos, p, q), generators without an explicit reactive-power bound, topological risk |
-| `:schema` | [`schema_check`](@ref) | fields present but not in the data model (cataloged, not rejected) |
-| `:completeness` | [`completeness_check`](@ref) | required fields per component type, incl. transformer subtypes; optional-field coverage |
-| `:domain_rules` | [`domain_rules_check`](@ref) | numerical plausibility: bounds signs, power factors, costs, impedance diagonals, transformer step ratios, zero limits/lengths, angle units, load model coefficient validity |
-| `:redundancy` | [`redundancy_check`](@ref) | zero loads/shunts, mergeable loads and series lines (junction-aware), parallel line records, unused/duplicate linecodes |
-| `:integrity` | [`integrity_check`](@ref) | referential integrity, dimension consistency, padded matrices, voltage reference per galvanic island, wye-without-neutral, low-impedance lines, generator cost symmetry |
-| `:spec` | [`spec_conformance_check`](@ref) | TF-spec rules the JSON Schema cannot express: single source, configuration/arity, transformer map arities, terminal types, matrix storage |
-| `:benchmark` | [`benchmark_readiness_check`](@ref) | objective well-posedness, slack-only detection, bound/limit coverage, augmentation suggestions |
+### Passes that describe the network
 
-When buses carry coordinate fields, the connectivity pass also produces
-`results[:connectivity]["spatial"]`, the geospatial analysis
-([Spatial diagnostics](spatial_diagnostics.md)).
+| `results` key | Function | What it tells you | Also reads |
+|---|---|---|---|
+| `:inventory` | [`inventory_analysis`](@ref) | What is in the case: component counts, total load and generation capacity, breakdowns per type | |
+| `:voltage_levels` | [`voltage_level_analysis`](@ref) | Which nominal voltage each bus has, followed from the sources through the transformer ratios; the levels, the transitions between them, and lines that join two levels | |
+| `:connectivity` | [`connectivity_analysis`](@ref) | What is connected: components, radial or meshed, depth, dangling buses, galvanic zones and their phases, transformer banks, loops, switch states; with coordinates also `["spatial"]` ([Spatial diagnostics](spatial_diagnostics.md)) | voltage levels; `[spatial]` |
+| `:service_areas` | [`service_area_analysis`](@ref) | What each transformer supplies: buses without equipment, dead-end branches, areas joined by lines and closed switches, whether loads share buses while service ends nearby are empty, and whether service lines match the phases of the equipment behind them | voltage levels; `[provenance.load_placement]`, region |
+| `:diversity` | [`diversity_analysis`](@ref) | How varied the data is: parameter spread per category, duplicates, phase imbalance, symmetry | `[diversity]`, `provenance.dss_defaults.pf` |
+| `:operational` | [`operational_analysis`](@ref) | How the case is loaded: total load and generation, transformer utilization at nominal load, line-limit coverage, feeder lengths | `[operational]` |
+| `:load_models` | [`load_model_analysis`](@ref) | How loads respond to voltage: models by type, exponential loads that equal a ZIP load, nonlinear loads on buses without a lower voltage bound | |
+| `:provenance` | [`provenance_analysis`](@ref) | Where the data seems to come from: impedance classification, wires per level, neutral earthing, OpenDSS default values, regulator patterns, the convention statement, and comparison with regional references | voltage levels; `[provenance]`, region |
 
-After the passes, `analyze` builds two further result blocks:
+### Passes that judge it
 
-- `results[:assessment]`: the status of each tracked check (assessed, skipped,
-  inapplicable, indeterminate or unknown;
-  [Assessment coverage](analysis_results.md#Assessment-coverage));
-- `results[:consolidation]`: what report consolidation dropped or rolled up
-  ([below](#Report-consolidation)).
+| `results` key | Function | The question it answers | Also reads |
+|---|---|---|---|
+| `:preflight` | [`infeasibility_preflight`](@ref) | Can an OPF be feasible? Generation adequacy, voltage-bound coverage, conflicting bounds, generators without a reactive-power bound, topological risk | |
+| `:schema` | [`schema_check`](@ref) | Are there fields the data model does not know, or numbers that cannot be read? They are listed, not rejected | |
+| `:completeness` | [`completeness_check`](@ref) | Is a required field missing? Coverage of the optional ones | |
+| `:domain_rules` | [`domain_rules_check`](@ref) | Are the values plausible? Signs of bounds, power factors, costs, impedances, transformer ratios, zero limits and lengths, angle units, load-model coefficients | voltage levels; `[domain_rules]` |
+| `:redundancy` | [`redundancy_check`](@ref) | Is anything superfluous? Zero loads and shunts, mergeable loads and lines, parallel records, unused or duplicate linecodes | |
+| `:integrity` | [`integrity_check`](@ref) | Is the case consistent? References, dimensions, padded matrices, a voltage reference for every galvanic island, low-impedance lines | `[integrity]` |
+| `:spec` | [`spec_conformance_check`](@ref) | Does it follow the specification rules that the JSON Schema cannot express? Single source, configurations, transformer maps, terminal types, matrix storage | |
+| `:benchmark` | [`benchmark_readiness_check`](@ref) | Is it a meaningful OPF benchmark? A well-posed objective, more than a slack source, coverage of bounds and limits, augmentation suggestions | |
+
+The [result-key reference](analysis_results.md) lists the contents of each result, and the
+[configuration reference](config_reference.md) every setting.
 
 ## The report
 
@@ -83,8 +105,9 @@ results instead:
    and augmentation suggestions
 9. **Data quality summary**: every finding, grouped by severity
 
-The header repeats the convention statement, so a case's modeling assumptions
-are visible before any numbers. For the European four-wire fixture it reads:
+Above the sections, the report states which checks could be made and which regional
+checks ran. The header repeats the convention statement, so a case's modeling
+assumptions are visible before any numbers. For the European four-wire fixture it reads:
 
 ```@example convention
 using BMOPFTools

@@ -825,7 +825,7 @@ modeling conventions it encodes. The physics is in
 | `neutral_systems` | Vector | One record per shared neutral system (`id`, `n_zones`, `zone_anchors`, `n_buses`), referenced by `earthing_zones[*]["neutral_system"]` |
 | `earth_points` | Dict | One record per terminal tied to the ground reference (`points`), per conductor section that reaches an earth (`sections`), and the spread of finite impedances per role (`by_role`, ties on phase conductors left out). The fields are below the table |
 | `opendss_defaults` | Dict | `n_default_hits`, `default_z_linecodes`, `length_normalized` |
-| `transformer_reference` | Dict | `status` (`skipped` when no region is declared, else `checked`), `region`, `n_checked`, and `by_transformer`: per `subtype/id`, the match `status`, `unit`, `reason`, `band_units`, and the values compared with their bands (`z_full_pu`, `z_full_band_pu`, `z_half_pu`, `z_half_band_pu`, `xr`, `xr_band`, `load_loss_W`, `no_load_loss_W` and their limits) |
+| `transformer_reference` | Dict | `status` (`skipped` without a region, `not_covered` with `available_regions` when the package has no units for it, else `checked`), `region`, `n_checked`, and `by_transformer`: per `subtype/id`, the match `status`, `unit`, `reason`, `band_units`, and the values compared with their bands (`z_full_pu`, `z_full_band_pu`, `z_half_pu`, `z_half_band_pu`, `xr`, `xr_band`, `load_loss_W`, `no_load_loss_W` and their limits) |
 | `capacitor_like_shunts`, `reactor_like_shunts` | Dict | `n`, `ids` of shunts that look like capacitor or reactor banks |
 | `switch_like_lines` | Dict | `n`, `ids` of lines below the switch-like impedance thresholds |
 | `line_voltage_level_bridges` | Dict | `n`, `ids` of lines whose endpoints sit at different voltage levels |
@@ -1153,6 +1153,37 @@ ignores the entities it does not apply to: a check whose entities are all
 plus the checks you can act on.
 Passes without a complete coverage ledger appear only in JSON, as
 `<pass>_remaining_coverage` checks with status `unknown`.
+
+### Regional checks
+
+`results[:regional_checks]` records which comparisons with one region's reference
+data or practice were made.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `region` | String or `nothing` | The shared region: `analyze(net; region)` or `provenance.region` |
+| `checks` | Vector | One record each for `transformer_reference`, `conductor_reference`, `load_placement` and `earthing_profile` |
+
+Each record has `check`, `status`, `region` (the one the check used), `source`,
+`setting` (the check's own configuration key), `n_checked`, `n_entities`,
+`entity_unit` and `reason`. `n_checked` counts the transformers that a reference
+unit could be compared with, the conductor records whose name identifies a standard
+conductor, or the load buses judged. `n_entities` counts all transformers of the case, also those of subtypes
+without reference units (only `single_phase`, `center_tap`, `wye_delta` and `delta_wye`
+have them), or all conductor records; it is `nothing` for load placement. `available_regions` lists the regions with data
+when the status is `not_covered`, and `profile` names the earthing profile. Except for
+`check`, `status`, `setting`, `source` and `entity_unit`, a value that does not apply is `nothing`.
+
+| `status` | Meaning |
+|---|---|
+| `checked` | The comparison was made; `n_checked` may be 0 |
+| `general_limits` | Load placement was judged without a region |
+| `not_covered` | A region is set, but the package has no data for it |
+| `skipped` | No region or profile is set, or the check is turned off |
+| `inapplicable`, `indeterminate` | As the check itself reports, with the `reason` |
+
+`source` is `check` (the check's own key), `shared` (the shared region), `off` (the
+check's own key is `"none"`) or `unset`.
 
 ### Consolidation
 

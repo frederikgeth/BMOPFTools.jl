@@ -97,8 +97,9 @@ m = match_conductor_type(net, "linecode", "oak_4w"; region = "GB-NGED")
 m.named
 ```
 
-To check a whole case, set `provenance.conductor_reference.region` (and
-`series` where codes repeat) and run [`analyze`](@ref). An element whose name
+To check a whole case, run [`analyze`](@ref) with a region
+([Check a case against your region](@ref howto-regional-checks)). Where codes repeat, as here,
+set the check's own `region` and `series`. An element whose name
 and resistance disagree raises `W.PROV.CONDUCTOR_NAME_MISMATCH`:
 
 ```@example cond

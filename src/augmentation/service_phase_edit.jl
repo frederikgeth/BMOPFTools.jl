@@ -179,21 +179,57 @@ end
 _service_parent_phases(net, parent, roles) =
     [x for x in String.(net["bus"][parent]["terminal_names"]) if x in roles.phase]
 
-function _service_leaf_demand(net, leaf)
+# What the case connects to each bus, collected in one pass per edit so that a
+# service looks only at the records of its leaf bus. It holds references to the
+# records of `net`, which planning does not change.
+struct _ServiceBusIndex
+    branch_ends :: Dict{String,Vector{Tuple{String,Any}}}   # (line id or "", terminal map) per end
+    devices     :: Dict{String,Vector{Any}}                 # generator, ibr, capacitor, shunt
+    sources     :: Dict{String,Vector{Any}}                 # (terminal map) per voltage source
+    customers   :: Dict{String,Vector{Tuple{String,Any}}}   # (kind, record) of _CUSTOMER_EQUIPMENT
+    loads       :: Dict{String,Vector{Pair{String,Any}}}    # in the order of the load table
+end
+
+function _ServiceBusIndex(net)
+    ix = _ServiceBusIndex(Dict(), Dict(), Dict(), Dict(), Dict())
+    add!(table, c, key, x) = (b = get(c, key, nothing);
+        b isa AbstractString && push!(get!(() -> valtype(table)(), table, String(b)), x); nothing)
+    ends!(c, lid) = for (bus, map_) in (("bus_from", "terminal_map_from"), ("bus_to", "terminal_map_to"))
+        add!(ix.branch_ends, c, bus, (lid, get(c, map_, String[])))
+    end
+    records(kind) = (r for r in get(net, kind, Dict()) if r.second isa AbstractDict)
+    for (id, c) in records("line"); ends!(c, String(id)); end
+    for (_, c) in records("switch"); ends!(c, ""); end
+    for (subtype, sub) in records("transformer"), c in values(sub)
+        c isa AbstractDict || continue
+        subtype in WINDING_LIST_SUBTYPES || (ends!(c, ""); continue)
+        for w in get(c, "windings", [])
+            w isa AbstractDict && add!(ix.branch_ends, w, "bus", ("", get(w, "terminal_map", String[])))
+        end
+    end
+    for (_, c) in records("voltage_source"); add!(ix.sources, c, "bus", get(c, "terminal_map", String[])); end
+    for kind in ("generator", "ibr", "capacitor", "shunt"), (_, d) in records(kind)
+        add!(ix.devices, d, "bus", d)
+    end
+    for kind in _CUSTOMER_EQUIPMENT, (_, d) in records(kind); add!(ix.customers, d, "bus", (kind, d)); end
+    for (id, l) in records("load"); add!(ix.loads, l, "bus", Pair{String,Any}(String(id), l)); end
+    ix
+end
+_service_at(table, bus) = get(() -> valtype(table)(), table, bus)
+
+function _service_leaf_demand(index, leaf)
     s = 0.0
-    for l in values(get(net, "load", Dict()))
-        l isa AbstractDict && get(l, "bus", nothing) == leaf || continue
+    for (_, l) in _service_at(index.loads, leaf)
         s += abs(sum(complex.(Float64.(get(l, "p_nom", [0.0])), Float64.(get(l, "q_nom", [0.0])))))
     end
     s
 end
 
 # Parent phase of the one leaf phase that the customer equipment uses, or a reason.
-function _service_loaded_phase(net, lid, sh, roles, services)
+function _service_loaded_phase(net, index, lid, sh, roles, services)
     leaf = net["bus"][sh.leaf]
     used = Set{String}()
-    for kind in _CUSTOMER_EQUIPMENT, d in values(get(net, kind, Dict()))
-        d isa AbstractDict && get(d, "bus", nothing) == sh.leaf || continue
+    for (kind, d) in _service_at(index.customers, sh.leaf)
         union!(used, _used_phases(kind, d, roles, leaf))
     end
     length(used) == 1 || return nothing, "no_single_loaded_phase"
@@ -225,6 +261,7 @@ function _plan_edit(net, e::ServicePhaseEdit, plan::_ScenarioPlan)
     adj = tadj
     source_buses = Set(String(vs["bus"]) for vs in values(get(net, "voltage_source", Dict()))
                        if vs isa AbstractDict && get(vs, "bus", nothing) isa AbstractString)
+    index = _ServiceBusIndex(net)
     order = _grounding_bfs(net, tadj)
     rank = Dict(b => i for (i, b) in enumerate(order))
     reject(lid, reason) = _scenario_reject!(plan, e, explicit, "line", lid, reason)
@@ -270,11 +307,11 @@ function _plan_edit(net, e::ServicePhaseEdit, plan::_ScenarioPlan)
         end
         reasons = Dict{String,String}()
         for ph in phs
-            r, _, _ = _service_collapse(net, lid, line, sh, ph, roles, Dict{String,Int}(), "")
+            r, _, _ = _service_collapse(net, index, lid, line, sh, ph, roles, Dict{String,Int}(), "")
             r === nothing || (reasons[ph] = r)
         end
         if align
-            ph, r = _service_loaded_phase(net, lid, sh, roles, services)
+            ph, r = _service_loaded_phase(net, index, lid, sh, roles, services)
             r = something(r, get(reasons, something(ph, ""), nothing), Some(nothing))
             r === nothing || (reject(lid, r); delete!(shapes, lid); continue)
             allowed[lid] = [ph]
@@ -297,7 +334,7 @@ function _plan_edit(net, e::ServicePhaseEdit, plan::_ScenarioPlan)
     record = Dict{String,Any}()
     if e.assign === :balance_greedy
         totals = Dict{Tuple{Int,String},Float64}()
-        demand = Dict(lid => _service_leaf_demand(net, shapes[lid].leaf) for lid in ordered)
+        demand = Dict(lid => _service_leaf_demand(index, shapes[lid].leaf) for lid in ordered)
         greedy = sort(ordered; by = lid -> (-demand[lid], get(rank, shapes[lid].leaf, typemax(Int)), lid))
         for lid in greedy
             sh = shapes[lid]; isl = get(islands, sh.parent, 0)
@@ -359,7 +396,7 @@ function _plan_edit(net, e::ServicePhaseEdit, plan::_ScenarioPlan)
                 "$(plan.name): service moved from parent phase '$old' to '$ph' ($how)"))
             continue
         end
-        r, W, E = _service_collapse(net, lid, line, sh, ph, roles, clones,
+        r, W, E = _service_collapse(net, index, lid, line, sh, ph, roles, clones,
                                     "$(plan.name): collapsed to parent phase '$ph' and neutral ($how)")
         if r === nothing
             push!(selected, lid); append!(writes, W); append!(plan.entries, E)
@@ -382,7 +419,7 @@ end
 # Plan one collapse: returns (reason, writes, entries), with `reason ===
 # nothing` when the service supports it. Nothing is written here, so the
 # eligibility pre-pass can dry-run it, and a rejected service leaves no change.
-function _service_collapse(net, lid, line, sh, ph, roles, clones, note)
+function _service_collapse(net, index, lid, line, sh, ph, roles, clones, note)
     kφ = findfirst(k -> sh.tmp[k] == ph, sh.kph) |> i -> i === nothing ? nothing : sh.kph[i]
     kφ === nothing && return ("unresolved_terminal_roles", nothing, nothing)
     keep = [kφ, sh.kn]
@@ -398,36 +435,15 @@ function _service_collapse(net, lid, line, sh, ph, roles, clones, note)
     all(x -> x == lφ || x in removed, leaf_phases) || return ("leaf_has_other_phases", nothing, nothing)
     # Every reference to a removed terminal must go away with it, including
     # branches that do not energize the leaf (an open tie switch).
-    refs_removed(b, tm) = b == leaf && any(x -> String(x) in removed, tm)
-    for kind in ("line", "switch"), (id, c) in get(net, kind, Dict())
-        c isa AbstractDict && !(kind == "line" && id == lid) || continue
-        (refs_removed(get(c, "bus_from", nothing), get(c, "terminal_map_from", String[])) ||
-         refs_removed(get(c, "bus_to", nothing), get(c, "terminal_map_to", String[]))) &&
-            return ("terminal_referenced", nothing, nothing)
-    end
-    for (subtype, sub) in get(net, "transformer", Dict()), (_, c) in (sub isa AbstractDict ? sub : Dict())
-        c isa AbstractDict || continue
-        hit = subtype in WINDING_LIST_SUBTYPES ?
-            any(w -> w isa AbstractDict && refs_removed(get(w, "bus", nothing), get(w, "terminal_map", String[])),
-                get(c, "windings", [])) :
-            refs_removed(get(c, "bus_from", nothing), get(c, "terminal_map_from", String[])) ||
-            refs_removed(get(c, "bus_to", nothing), get(c, "terminal_map_to", String[]))
-        hit && return ("terminal_referenced", nothing, nothing)
-    end
-    for (_, c) in get(net, "voltage_source", Dict())
-        c isa AbstractDict && refs_removed(get(c, "bus", nothing), get(c, "terminal_map", String[])) &&
-            return ("terminal_referenced", nothing, nothing)
-    end
+    uses_removed(tm) = any(x -> String(x) in removed, tm)
+    any(((id, tm),) -> id != lid && uses_removed(tm), _service_at(index.branch_ends, leaf)) &&
+        return ("terminal_referenced", nothing, nothing)
+    any(uses_removed, _service_at(index.sources, leaf)) && return ("terminal_referenced", nothing, nothing)
     # Equipment at the leaf bus.
     W = _FieldWrite[]; E = TransformEntry[]
-    for kind in ("generator", "ibr", "capacitor", "shunt")
-        for (id, d) in get(net, kind, Dict())
-            d isa AbstractDict && get(d, "bus", nothing) == leaf || continue
-            any(x -> x in removed, String.(get(d, "terminal_map", String[]))) && return ("multi_phase_equipment", nothing, nothing)
-        end
-    end
-    for (id, l) in sort!(collect(get(net, "load", Dict())); by=first)
-        l isa AbstractDict && get(l, "bus", nothing) == leaf || continue
+    any(d -> uses_removed(get(d, "terminal_map", String[])), _service_at(index.devices, leaf)) &&
+        return ("multi_phase_equipment", nothing, nothing)
+    for (id, l) in sort(_service_at(index.loads, leaf); by=first)
         tm = String.(get(l, "terminal_map", String[]))
         any(x -> x in removed || x == lφ, tm) || continue
         get(l, "time_series", nothing) isa AbstractDict && !isempty(l["time_series"]) && return ("time_varying", nothing, nothing)
