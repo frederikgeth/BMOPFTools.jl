@@ -19,7 +19,7 @@ answer.
 | 1 | `:inventory` | `analysis/inventory.jl` | component counts, transformer phase labels |
 | 2 | `:voltage_levels` | `analysis/voltage_levels.jl` | level propagation, ratio consistency; high-leg units come from `analysis/transformer_banks.jl` |
 | 3 | `:connectivity` | `analysis/connectivity.jl` | graph, banks (`analysis/transformer_banks.jl`), DC links, zone classification, supply-phase consistency, switch scenarios, and the whole spatial pass (`analysis/spatial*.jl`) |
-| 4 | `:service_areas` | `analysis/service_areas.jl` | equipment-free buses, dead-end branches, the network on each side of a transformer (downstream sides from `analysis/transformer_downstream.jl`), loads on too few buses (`analysis/load_placement.jl`) |
+| 4 | `:service_areas` | `analysis/service_areas.jl` | equipment-free buses, dead-end branches, the network on each side of a transformer (downstream sides from `analysis/transformer_downstream.jl`), loads on too few buses (`analysis/load_placement.jl`), phases of the service lines (`analysis/service_lines.jl`) |
 | 5 | `:diversity` | `analysis/diversity.jl` | load and line parameter spread |
 | 6 | `:operational` | `analysis/operational.jl` | loading (downstream sides from `analysis/transformer_downstream.jl`), limit coverage, feeder reach (`analysis/feeder_reach.jl`) |
 | 7 | `:load_models` | `analysis/load_models.jl` | load-law inventory |

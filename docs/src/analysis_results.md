@@ -366,6 +366,7 @@ equipment.
 | `areas` | Vector | One record per area ([below](#Areas-and-transformer-sides)) |
 | `transformers` | Vector | One record per transformer ([below](#Areas-and-transformer-sides)) |
 | `load_placement` | Dict | Whether loads share buses while service ends nearby are empty ([below](#Load-placement)) |
+| `service_lines` | Dict | The likely service lines, and whether their phases match the equipment behind them ([below](#Service-lines)) |
 
 Dead ends are found by repeated removal: a bus without equipment that has at most
 one neighbor left is removed, until none remains. A chain or a small tree without
@@ -433,6 +434,49 @@ regulator it shows `transformer` and no `load`. Where no side can be called down
 | `multiple_sources` | Without the transformer, sources remain in more than one part |
 | `parallel_path` | Another path joins the two sides: a line, a closed tie between secondaries, or a second transformer |
 | `no_side_with_a_bus` | The record names no bus |
+
+### Service lines
+
+`results[:service_areas]["service_lines"]` lists the lines that look like service
+lines and compares their phase conductors with the phases of the equipment behind
+them. Three-phase customers usually have a three-phase service and single-phase
+customers a single-phase one.
+
+The data model does not mark service lines, so they are inferred from the graph. A
+service leads from a [service end](#Areas-and-transformer-sides) back through points
+without equipment to the first junction or to a busbar, a point where a transformer or source is
+connected. An end behind a point with equipment of its own and no other branch is
+taken as the last span of a main (`end_of_main`) and is not compared. Looped services,
+and services with several customers along them, are not found. Line length and line
+code are not read.
+
+The phase conductors are those of the last line before the customer. The phases used
+are those that the loads, generators and IBRs at the end connect to. A phase of a WYE
+load with zero power does not count when another phase has power and the load has no time series.
+
+| Key | Meaning |
+|---|---|
+| `status`, `reason` | `assessed`; `inapplicable` (`no_low_voltage_service_end`, `no_service_with_a_customer`); `indeterminate` (`unresolved_terminal_roles`, `unresolved_phase_conductors`); or `skipped` (`voltage_levels_not_supplied`) |
+| `n_services`, `n_compared` | Services found, and those whose phases were compared |
+| `n_three_phase`, `n_fewer_phases` | Compared services with three phase conductors, and with one or two |
+| `by_phase_match` | Compared services per `phase_match` |
+| `by_reason_not_compared` | The other services per `reason` |
+| `services` | One record per service |
+
+Each entry of `services` has `lines` (from the customer to the network), `buses` (at
+the customer), `attached_to` and `attached_position` (`junction`, `busbar`, or
+`pass_through` for the end of a main), `line_length_m` (`nothing` when a length is
+missing), `linecodes` and `n_lines_at_customer` (of the last span, which can be
+parallel lines), `phase_conductors`, `phases_used`, `n_customers` (the number of
+load, generator and IBR records), `phase_match` and `reason`.
+
+| `phase_match` | Meaning |
+|---|---|
+| `consistent` | None of the cases below |
+| `one_phase_used` | Three phase conductors, and all equipment is on one phase (`I.PROV.SERVICE_PHASE_MISMATCH`) |
+| `one_phase_pair_used` | Three phase conductors, and all equipment is between the same two phases (`I.PROV.SERVICE_PHASE_MISMATCH`) |
+| `phase_not_on_line` | Equipment uses a phase that the service does not have. `W.INT.FLOATING_LOAD_TERMINAL` reports it for a load |
+| `nothing` | Not compared; `reason` is `no_customer`, `end_of_main`, `relabeled_at_end` (a switch or zero-impedance line at the customer joins differently named terminals), `unresolved_phase_conductors` (none, or more than three, as with terminals `1` to `4` and no declared neutral) or `unresolved_terminal_roles` |
 
 ### Load placement
 

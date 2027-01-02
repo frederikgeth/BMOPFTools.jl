@@ -176,6 +176,8 @@
 # ServicePhaseEdit (#414) keeps the principal submatrix of retained service
 # conductors, which is not Kron reduction (PSK-000008); terminal relabeling is an
 # explicit permutation (PSK-000012); seeded draws are SHA-256 based; no contract.
+# I.PROV.SERVICE_PHASE_MISMATCH and assign = :loaded_phase compare and align service
+# conductors with the equipment behind them; a screening heuristic, no PSK claim.
 # Load-law presets (data/load_law_presets.toml) are literature data with page-level
 # provenance (Bokhari et al. 2014); no PSK claim or contract.
 # Reference transformer units (data/transformer_types.toml, transformer_unit /

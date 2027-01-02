@@ -134,6 +134,8 @@ function _render_connectivity(r::SummaryReport, io::IO; color::Bool=false)
     empty === nothing || _kv_row(io, "Buses without equipment", empty; indent=4)
     placement = _load_placement_summary(r)
     placement === nothing || _kv_row(io, "Load placement", placement; indent=4)
+    services = _service_line_phases_summary(r)
+    services === nothing || _kv_row(io, "Service lines", services; indent=4)
 
     depth = get(d, "tree_depth_max", nothing)
     depth !== nothing && _kv_row(io, "Max tree depth (hops)", depth; indent=2)
