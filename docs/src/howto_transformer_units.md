@@ -236,8 +236,9 @@ the edit in full.
 Two checks are worth running after a snap:
 
 - The [reference-unit check](findings.md) of [`analyze`](@ref)
-  (`provenance.transformer_reference.region`) compares every transformer with
-  the units of a region. A unit snapped at its own rating passes it, so a
+  (`analyze(net; region = "EU")`, see
+  [Check a case against your region](@ref howto-regional-checks)) compares every
+  transformer with the units of a region. A unit snapped at its own rating passes it, so a
   finding after the snap points at a transformer the pass did not touch.
 - The tests of this package simulate the factory tests on the snapped
   records: the short-circuit test returns the unit's impedance and load loss,
