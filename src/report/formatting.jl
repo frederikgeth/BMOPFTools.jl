@@ -163,6 +163,14 @@ function _load_placement_summary(r::SummaryReport)
     "$(t["n"])$which with a free service end nearby ($(percent(t["share"])), limit $(percent(t["reference_share"])))"
 end
 
+# One line on the phases of the service lines, or `nothing` where none was compared.
+function _service_line_phases_summary(r::SummaryReport)
+    d = get(get(r.results, :service_areas, Dict{String,Any}()), "service_lines", nothing)
+    d isa AbstractDict && get(d, "status", nothing) == "assessed" || return nothing
+    n = sum(k -> get(d["by_phase_match"], k, 0), _SERVICE_PHASE_MISMATCHES)
+    "$(d["n_compared"]) compared, $(d["n_three_phase"]) three-phase, $n of them with single-phase equipment only"
+end
+
 # "n (x %): …" for the buses without equipment, or `nothing` when the pass did
 # not run or the case has no bus.
 function _equipment_free_summary(r::SummaryReport)

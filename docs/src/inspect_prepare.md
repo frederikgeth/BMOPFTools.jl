@@ -49,6 +49,7 @@ where to read. Run `explain_finding("CODE")` for the catalog entry of any code.
 | `EMIT.`, `READ.`, `PARSE.` | what an OpenDSS import could not carry | [Ingest warnings](conversion.md#ingest-warnings) |
 | `I.PROV.` on linecodes and impedances | where the impedance data came from | [Impedance provenance hints](methodology.md#Impedance-provenance-hints) |
 | `I.PROV.LOAD_PLACEMENT`, `I.PROV.LOAD_SHARED_BUSES`, `I.PROV.LOAD_RESOLUTION_MIXED` | how loads are spread over the buses | [Load placement](analysis_results.md#Load-placement) |
+| `I.PROV.SERVICE_PHASE_MISMATCH` | whether service lines match the phases of their customers | [Service lines](analysis_results.md#Service-lines) |
 | `E.PRE.`, `W.PRE.`, `I.PRE.` | whether an OPF can be feasible | [Infeasibility diagnosis](tutorial_infeasibility.md) |
 | `E.SOL.`, `W.SOL.` | a solved result | [Trust but verify](tutorial_trust_but_verify.md) |
 | anything else | | the [finding-code reference](findings.md) |

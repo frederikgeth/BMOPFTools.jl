@@ -89,6 +89,7 @@ reason = "documented reading of an absent connection; required except on a sourc
 "ext/BMOPFOpfExt/variables.jl" = 3
 "src/analysis/feeder_reach.jl" = 1
 "src/analysis/load_models.jl" = 1
+"src/analysis/service_lines.jl" = 1
 "src/analysis/transformer_phase.jl" = 1
 "src/analysis/winding_limit_coverage.jl" = 1
 "src/augmentation/delta_load_edit.jl" = 1

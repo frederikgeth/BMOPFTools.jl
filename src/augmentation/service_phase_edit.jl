@@ -8,7 +8,7 @@
 # removed conductor carries no current. It is NOT a Kron reduction, which would
 # assume the removed conductors are grounded (PSK-000008).
 
-const _SERVICE_RULES = (:round_robin, :balance_greedy, :seeded_uniform)
+const _SERVICE_RULES = (:round_robin, :balance_greedy, :seeded_uniform, :loaded_phase)
 const _LINE_MATRIX_PREFIXES = ("R_series_", "X_series_", "G_from_", "G_to_", "B_from_", "B_to_")
 const _SEQUENCE_BOUND_FIELDS = ("vpos_min", "vpos_max", "vuf_max", "vneg_max", "vzero_max",
                                 "lvur_max", "pvur_max")
@@ -55,12 +55,22 @@ Phase choice
   `:balance_greedy` (largest leaf demand first, each to the phase with the
   least assigned demand so far in its galvanic island: the longest-processing-
   time heuristic, a baseline to phase-balancing optimization; it balances only
-  the demand of the selected services, not the existing loading), or
+  the demand of the selected services, not the existing loading),
+  `:loaded_phase` (only for `:collapse`: keep the one phase that the loads,
+  generators and IBRs at the leaf bus use, so that the line matches them and no
+  equipment changes phase; see below), or
   `:seeded_uniform` (a uniform draw per service from SHA-256 of
   `seed`, the edit and the line id: identical on every Julia version and
   platform). Every choice, including a service left on its phase, is recorded
   in the selection's `"choices"` (line, phase, rule, and the order, draw or
   running totals), in the preview and in the manifest.
+
+With `:loaded_phase`, `line_ids = :all` selects the services with three phase
+conductors and equipment on one phase that [`analyze`](@ref) reports as
+`I.PROV.SERVICE_PHASE_MISMATCH`, and no others. A service whose equipment uses
+no phase or several is not eligible (`no_single_loaded_phase`). Neither is one drawn
+as several lines of one linecode (`service_in_segments`), because only the
+last line would change: merge them with [`simplify_network`](@ref) first.
 
 Supported domain
 ----------------
@@ -103,6 +113,8 @@ _reason_hint(::ServicePhaseEdit, r::AbstractString) =
     r == "multi_phase_equipment" ? "remove or reconnect the multi-phase equipment at the leaf bus first" :
     r == "unequal_load_law" ? "make the leaf load's law identical on every phase first (LoadLawEdit)" :
     r == "geometry_linecode" ? "compile the geometry to a plain linecode first" :
+    r == "no_single_loaded_phase" ? "the equipment at the leaf bus must use exactly one phase; choose the phase with phase_by_line" :
+    r == "service_in_segments" ? "merge the lines of the service with simplify_network first" :
     r == "no_neutral_conductor" ? "the service needs a neutral conductor joining both buses' neutrals" : ""
 
 function _validate_edit(e::ServicePhaseEdit)
@@ -122,6 +134,8 @@ function _validate_edit(e::ServicePhaseEdit)
             throw(ArgumentError("assign must be one of $(_SERVICE_RULES), got :$(e.assign)"))
         (e.assign === :seeded_uniform) == (e.seed !== nothing) || throw(ArgumentError(
             "seed is required by, and only used with, assign = :seeded_uniform"))
+        e.assign === :loaded_phase && e.operation !== :collapse && throw(ArgumentError(
+            "assign = :loaded_phase is used only with operation = :collapse"))
     else
         e.seed === nothing || throw(ArgumentError("seed is used only with assign = :seeded_uniform"))
         e.line_ids isa Vector && Set(keys(e.phase_by_line)) == Set(e.line_ids) || throw(ArgumentError(
@@ -174,6 +188,25 @@ function _service_leaf_demand(net, leaf)
     s
 end
 
+# Parent phase of the one leaf phase that the customer equipment uses, or a reason.
+function _service_loaded_phase(net, lid, sh, roles, services)
+    leaf = net["bus"][sh.leaf]
+    used = Set{String}()
+    for kind in _CUSTOMER_EQUIPMENT, d in values(get(net, kind, Dict()))
+        d isa AbstractDict && get(d, "bus", nothing) == sh.leaf || continue
+        union!(used, _used_phases(kind, d, roles, leaf))
+    end
+    length(used) == 1 || return nothing, "no_single_loaded_phase"
+    k = findfirst(k -> sh.tml[k] in used, sh.kph)
+    k === nothing && return nothing, "no_single_loaded_phase"
+    lines = haskey(services, lid) ? services[lid]["lines"] : [lid]
+    if length(lines) > 1
+        code(id) = get(net["line"][id], "linecode", nothing)
+        code(lines[2]) == code(lid) && return nothing, "service_in_segments"
+    end
+    sh.tmp[sh.kph[k]], nothing
+end
+
 function _plan_edit(net, e::ServicePhaseEdit, plan::_ScenarioPlan)
     _validate_edit(e)
     lines = get(net, "line", Dict())
@@ -197,13 +230,18 @@ function _plan_edit(net, e::ServicePhaseEdit, plan::_ScenarioPlan)
     reject(lid, reason) = _scenario_reject!(plan, e, explicit, "line", lid, reason)
 
     # Eligible services, in breadth-first order of their leaf bus.
-    cands = explicit ? copy(e.line_ids) : sort!(collect(keys(lines)))
+    align = e.assign === :loaded_phase
+    services = align ? Dict(s["lines"][1] => s for s in _service_lines(net)) : Dict{String,Any}()
+    cands = explicit ? copy(e.line_ids) :
+        align ? sort!([l for (l, s) in services if s["phase_match"] == "one_phase_used"]) :
+        sort!(collect(keys(lines)))
     shapes = Dict{String,Any}()
     for lid in cands
         sh, reason = _service_shape(net, lid, lines[lid], roles, adj, source_buses)
         if sh === nothing
-            # Under :all, only leaf services are candidates; others are not reported.
-            (explicit || reason != "not_leaf_service") && reject(lid, reason)
+            # Under :all, only leaf services are candidates; others are not reported,
+            # unless the analysis named the line as a service.
+            (explicit || align || reason != "not_leaf_service") && reject(lid, reason)
             continue
         end
         nph = length(sh.kph)
@@ -234,6 +272,13 @@ function _plan_edit(net, e::ServicePhaseEdit, plan::_ScenarioPlan)
         for ph in phs
             r, _, _ = _service_collapse(net, lid, line, sh, ph, roles, Dict{String,Int}(), "")
             r === nothing || (reasons[ph] = r)
+        end
+        if align
+            ph, r = _service_loaded_phase(net, lid, sh, roles, services)
+            r = something(r, get(reasons, something(ph, ""), nothing), Some(nothing))
+            r === nothing || (reject(lid, r); delete!(shapes, lid); continue)
+            allowed[lid] = [ph]
+            continue
         end
         ok = [ph for ph in phs if !haskey(reasons, ph)]
         if isempty(ok)
@@ -275,6 +320,9 @@ function _plan_edit(net, e::ServicePhaseEdit, plan::_ScenarioPlan)
                     reject(lid, why[lid][ph]); continue
                 end
                 choice[lid] = ph
+            elseif align
+                choice[lid] = only(allowed[lid])
+                record[lid] = Dict{String,Any}("order" => i)
             elseif e.assign === :round_robin
                 # The i-th phase in turn, or the next allowed one after it.
                 start = mod1(i, length(phs))
@@ -287,7 +335,7 @@ function _plan_edit(net, e::ServicePhaseEdit, plan::_ScenarioPlan)
                 choice[lid] = ok[min(length(ok), floor(Int, u * length(ok)) + 1)]
                 record[lid] = Dict{String,Any}("order" => i, "draw" => u)
             end
-            length(allowed[lid]) < length(phs) && haskey(record, lid) &&
+            !align && length(allowed[lid]) < length(phs) && haskey(record, lid) &&
                 (record[lid]["allowed_phases"] = copy(allowed[lid]))
         end
     end

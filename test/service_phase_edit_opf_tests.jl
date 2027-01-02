@@ -87,4 +87,19 @@ end
         res = solve_pf(net; optimizer=opt)
         @test res["termination_status"] in SOLVED_STATUSES
     end
+
+    # Aligning a three-phase service with its one-phase load removes conductors that
+    # carry no current, so nothing that remains may change. The reference is the
+    # solved case before the edit.
+    @testset "aligning a service with its load keeps the solution" begin
+        base = _sp_service_case(["1", "2", "3", "n"], [0.0, 2000.0, 0.0], [0.0, 400.0, 0.0]; model="constant_power")
+        net, _ = apply_scenario(base, ServicePhaseEdit(line_ids=["svc"], operation=:collapse, assign=:loaded_phase))
+        @test net["bus"]["c"]["terminal_names"] == ["2", "n"]
+        r0 = solve_pf(base; optimizer=opt); r1 = solve_pf(net; optimizer=opt)
+        @test r0["termination_status"] in SOLVED_STATUSES && r1["termination_status"] in SOLVED_STATUSES
+        volt(r, t) = complex(r["bus"]["c"][t]["vr"], r["bus"]["c"][t]["vi"])
+        @test volt(r1, "2") ≈ volt(r0, "2") rtol=RTOL_SERVICE_SOLVED
+        @test volt(r1, "n") ≈ volt(r0, "n") rtol=RTOL_SERVICE_SOLVED
+        @test abs(volt(r0, "n")) > 0.1                     # the neutral does carry the load current
+    end
 end

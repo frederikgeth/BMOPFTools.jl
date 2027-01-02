@@ -2537,6 +2537,16 @@
       "knowledge_ids": []
     },
     {
+      "code": "I.PROV.SERVICE_PHASE_MISMATCH",
+      "severity": "INFO",
+      "namespace": "PROV",
+      "catalogue_section": "PROV",
+      "section_title": "provenance & conventions",
+      "meaning": "At least one likely low-voltage service line has three phase conductors while all loads, generators and IBRs behind it are on one phase, or between the same two phases. Two causes need different corrections. The line can have the wrong type, as when a conversion assigns one line type to every service: its impedance is then that of another cable. Or the customer can be three-phase and was recorded on one phase, which overstates unbalance and neutral current. `detail[\"all_services_three_phase\"]` is true when no compared service has fewer phases, which is consistent with the first cause, and `by_linecode` counts the line types. A three-phase service with one phase in use also exists, so the Finding is informational. To remove the unused conductors, apply [`ServicePhaseEdit`](@ref) with `operation = :collapse` and `assign = :loaded_phase`; services with equipment between two phases need a correction by hand. One Finding for the network, with the first 20 services in `detail[\"services\"]`; the full list is in `results[:service_areas][\"service_lines\"]`.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
       "code": "W.PROV.REGULATOR_PATTERN",
       "severity": "WARNING",
       "namespace": "PROV",
