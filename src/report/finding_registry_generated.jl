@@ -30,6 +30,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
+    "W.EXPORT.DSS_LINK_OMITTED" => (
+        severity="WARNING",
+        namespace="EXPORT",
+        catalogue_section="EXPORT",
+        section_title="explicit conversion admission",
+        meaning="The terminal maps of a regulator do not define the conductor that joins its two sides, so the exported deck isolates them and its voltages to earth can be wrong. Evidence lists the subtype and id of each unit. See [straight-through conductor of a regulator](conversion.md#to-dss-regulator-link).",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
     "E.COMP.MISSING_REQUIRED" => (
         severity="ERROR",
         namespace="COMP",

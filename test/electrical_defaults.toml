@@ -323,6 +323,7 @@ reason = "documented reading of an absent state (docs/src/spec/switch.md); E.SCH
 "src/augmentation/scenario_edits.jl" = 1
 "src/infeasibility/preflight.jl" = 1
 "src/infeasibility/transformer_headroom.jl" = 1
+"src/io/dss_regulator_links.jl" = 1
 "src/io/to_pmd.jl" = 1
 "src/io/ybus.jl" = 1
 "src/knowledge/contracts.jl" = 1

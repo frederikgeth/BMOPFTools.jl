@@ -137,8 +137,9 @@ math, don't tune the answer" claim stays honest:
   (left at the default `Normal`) are likewise untouched — neither changes the
   physics.
 - **The open-delta regulator fixture (`pf_open_delta_reg`) does not produce a
-  converged OpenDSS reference** (it stops at the iteration limit), so it is not
-  compared with OpenDSS: its test checks the regulated line-to-line voltages
+  converged OpenDSS reference** (it stops at the iteration limit, because the
+  deck leaves out the phase that the two units share; with that wire it
+  converges), so it is not compared with OpenDSS: its test checks the regulated line-to-line voltages
   against the taps only. The comparison helper refuses any non-converged OpenDSS
   solve. The converged open-delta decks in `test/data/opf_review_oracles/` carry
   the cross-engine check for this subtype.
