@@ -29,9 +29,9 @@ network itself, without a region
 
 | Check | Compares | With | Setting |
 |---|---|---|---|
-| Transformer reference units | impedance, X/R, losses and rating of each transformer | [reference units](@ref transformer-unit-reference) of the region | region |
+| Transformer reference units | impedance, X/R, losses and rating of each `single_phase`, `center_tap`, `wye_delta` and `delta_wye` transformer; others are counted as not comparable | [reference units](@ref transformer-unit-reference) of the region | region |
 | Standard conductors | the resistance of each linecode or wire whose name contains a conductor name | [standard conductors](@ref conductor-type-reference) of the region | region |
-| Load placement | the share of load buses that hold several customers | the customers one service connection supplies there: two with looped services, else one | region |
+| Load placement | the share of load buses that hold several customers | the customers one service connection supplies there: two where looped services (one connection feeding two customers) are common, else one | region |
 | Earthing practice | the ohm value of earth ties | the bands of one [earthing profile](@ref howto-earthing-profiles) | profile |
 
 Load placement is the one that runs without a region too, with general limits.
@@ -64,8 +64,9 @@ Markdown.parse(join(rows, "\n"))
 
 - A region with a suffix also uses the data of the region it lies in: `AU-VIC` has the
   conductors of `AU`.
-- `AU` has no transformer units of its own. It stands for the units of both Australian
-  regions together, which gives a wider band.
+- `AU` has no transformer units of its own. It stands for both Australian regions: each
+  transformer is compared with the units of either that match its voltages. The
+  Queensland three-phase units have a 433 V secondary and the Western Australian ones 415 V.
 - `GB` and `UK` mean the same.
 
 ## General does not mean free of assumptions
@@ -89,10 +90,11 @@ The voltage-level pass reads standard voltages too, those of 50 Hz or of 60 Hz s
 
 - **It is not a compliance check.** The reference units and conductors are typical
   equipment, not limits. A Finding asks you to look at a value, and a
-  case without one is not thereby shown to follow any code.
+  case without one may still break a local code.
 - **It sets no voltage limits.** Those come from the case, or from the
   [grid-code presets](grid_code_reference.md) when you add them to a case.
 - **It writes nothing.** Filling in transformer data or ratings is the work of
   [`augment_case`](@ref), whose passes have `region` settings of their own under `[augment]`.
   Comparing and writing are kept apart, so that setting a region for a report
-  cannot change a case. Those settings need the exact region of a unit: `AU` is refused.
+  cannot change a case. They also read region codes more strictly: the
+  transformer pass takes only the codes of the unit library, so `UK` and not `GB`, and it refuses `AU`.

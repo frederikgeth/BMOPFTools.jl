@@ -21,7 +21,7 @@ Findings of all passes in one list.
 
 ## What happens in a run
 
-![Flow of analyze: the network is prepared as a copy, eight passes describe it, eight passes judge it, the findings are gathered, and the report is returned. Thresholds and options enter all passes, and regional reference data enters the service-area and provenance passes only when a region or an earthing profile is set.](assets/analysis/analysis_flow.svg)
+![Flow of analyze: the network is prepared as a copy, eight passes describe it, eight passes judge it, the findings are gathered, and the report is returned. Thresholds and options enter the passes that use them, and regional reference data enters the service-area and provenance passes only when a region or an earthing profile is set.](assets/analysis/analysis_flow.svg)
 
 1. **Prepare.** The passes work on a prepared copy. For a time-series network it is
    the snapshot at `t_index`. Terminal roles that the case leaves implicit are
@@ -51,8 +51,10 @@ difference.
 
 The passes run in the order of the two tables. "Also reads" names what a pass takes
 from an earlier pass, and the configuration tables that change its outcome; all passes read the
-prepared network. Each pass is also a function you can call on its own, and it then
-derives the earlier results it needs itself.
+prepared network. Each pass is also a function you can call on its own. It then
+derives the voltage levels itself, except for `service_area_analysis`: pass it the result of
+`voltage_level_analysis` as `voltage_levels`, or it skips the load-placement and
+service-line checks.
 
 ### Passes that describe the network
 
@@ -61,8 +63,8 @@ derives the earlier results it needs itself.
 | `:inventory` | [`inventory_analysis`](@ref) | What is in the case: component counts, total load and generation capacity, breakdowns per type | |
 | `:voltage_levels` | [`voltage_level_analysis`](@ref) | Which nominal voltage each bus has, followed from the sources through the transformer ratios; the levels, the transitions between them, and lines that join two levels | |
 | `:connectivity` | [`connectivity_analysis`](@ref) | What is connected: components, radial or meshed, depth, dangling buses, galvanic zones and their phases, transformer banks, loops, switch states; with coordinates also `["spatial"]` ([Spatial diagnostics](spatial_diagnostics.md)) | voltage levels; `[spatial]` |
-| `:service_areas` | [`service_area_analysis`](@ref) | What each transformer supplies: buses without equipment, dead-end branches, areas joined by lines and closed switches, and whether loads share buses while service ends nearby are empty | voltage levels; `[provenance.load_placement]`, region |
-| `:diversity` | [`diversity_analysis`](@ref) | How varied the data is: parameter spread per category, duplicates, phase imbalance, symmetry | `[diversity]` |
+| `:service_areas` | [`service_area_analysis`](@ref) | What each transformer supplies: buses without equipment, dead-end branches, areas joined by lines and closed switches, whether loads share buses while service ends nearby are empty, and whether service lines match the phases of the equipment behind them | voltage levels; `[provenance.load_placement]`, region |
+| `:diversity` | [`diversity_analysis`](@ref) | How varied the data is: parameter spread per category, duplicates, phase imbalance, symmetry | `[diversity]`, `provenance.dss_defaults.pf` |
 | `:operational` | [`operational_analysis`](@ref) | How the case is loaded: total load and generation, transformer utilization at nominal load, line-limit coverage, feeder lengths | `[operational]` |
 | `:load_models` | [`load_model_analysis`](@ref) | How loads respond to voltage: models by type, exponential loads that equal a ZIP load, nonlinear loads on buses without a lower voltage bound | |
 | `:provenance` | [`provenance_analysis`](@ref) | Where the data seems to come from: impedance classification, wires per level, neutral earthing, OpenDSS default values, regulator patterns, the convention statement, and comparison with regional references | voltage levels; `[provenance]`, region |
