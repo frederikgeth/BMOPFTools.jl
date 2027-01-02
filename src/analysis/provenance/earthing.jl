@@ -42,8 +42,7 @@ struct _Earthing
     bus_grounded::Set{Int32}            # nodes in `perfectly_grounded_terminals`
     ties::Dict{Int32,_EarthTie}
     # Magnitude of the impedance to earth: the smallest of a perfect tie, the shunts in
-    # parallel and each transformer neutral. Unlike `ties`, it leaves out the neutral of
-    # a source bus that the source does not name.
+    # parallel and each transformer neutral.
     ohm::Dict{Int32,Float64}
     unassessed::Set{Int32}              # see `_unassessed_nodes!`
     conductors::Vector{_ConductorEdge}
@@ -182,8 +181,9 @@ function _collect_ties!(e::_Earthing)
         # The solver holds the neutral of a source bus at the reference, also when the
         # source lists only its phase terminals.
         neutral = _source_bus_neutral(tp, x, _bus_number!(x, bus))
-        neutral == 0 || neutral in held ||
-            _tie!(e, neutral, "voltage_source", id, (; pinned_neutral=true); perfect=true)
+        (neutral == 0 || neutral in held) && continue
+        _tie!(e, neutral, "voltage_source", id, (; pinned_neutral=true); perfect=true)
+        _lower_ohm!(e, neutral, 0.0)
     end
     _collect_shunt_ties!(e)
     for tie in _transformer_neutral_ties(e.records)
