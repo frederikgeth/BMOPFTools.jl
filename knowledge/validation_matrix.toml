@@ -547,6 +547,28 @@ shared = "The deck, and OpenDSS as the solver of both versions. An error that fr
 open_question = "Inverters are compared by voltage alone. Ratings are not part of this check."
 
 [[row.evidence.check]]
+id = "to-dss-regulator-voltage"
+test = "test/dss_regulator_voltages_opendss_tests.jl"
+testsets = [
+  "Regulator rated voltage against OpenDSS through to_dss",
+  "A regulator without a determined voltage is not exported",
+]
+question = "Does a regulator, which has no rated voltage in the case, come back to OpenDSS with a rating that leaves the voltages of the deck unchanged?"
+observable = "the complex voltage of every node, and kV of both windings of each regulator, from OpenDSS on the original deck and on the deck that to_dss writes after from_dss. Nine decks: behind a source impedance, with a generator beside the unit, two in series, two between phases in open delta, behind a delta-wye, a single-phase, a SWER and a split-phase transformer, and the lone_regulator fixture, which is also solved with solve_pf"
+unit = "V, kV"
+threshold = "ORACLE_PF_ATOL_V or ORACLE_PF_RTOL, whichever is larger, on the voltages; DSS_REGULATOR_KV_RTOL (1.5e-3) on the ratings"
+origin = "recomputed_live"
+claim = "distinguishes"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: Circuit.AllBusVolts() and Transformers.kV() on the original deck"
+alternative = "The same deck with the regulator rated at 1 V and its impedances in ohms unchanged"
+rejects_alternative = true
+controls = ["Regulator rated voltage against OpenDSS through to_dss"]
+data_path = "Each deck but the fixture is written in the test. OpenDSS reads it directly, and reads the deck that to_dss writes from the import."
+shared = "The deck, and OpenDSS as the solver of both versions."
+open_question = "An open_delta_regulator record is checked for its rating only, in dss_regulator_voltages_tests.jl: from_dss gives two single-phase units instead."
+
+[[row.evidence.check]]
 id = "allocated-load-import"
 test = "test/dss_ordered_properties_opendss_tests.jl"
 testsets = ["Allocated load power against OpenDSS"]

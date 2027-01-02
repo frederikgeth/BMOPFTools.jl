@@ -1589,6 +1589,39 @@ given for that `basekv`, so the source impedance in ohms is the same. A source t
 shares its set-point with a source of another nominal gets the set-point as
 `basekv` with `pu=1`: the voltage is the same, and the nominal is not in the deck.
 
+### [Rated voltage of a regulator](@id to-dss-regulator-voltage)
+
+An OpenDSS transformer winding has a rated voltage, `kv`. A
+[`single_phase_autotransformer`](spec/transformers/single_phase_autotransformer.md) or
+[`open_delta_regulator`](spec/transformers/open_delta_regulator.md) has none, because its
+equations do not use one. `to_dss` writes the nominal voltage of the conductors that the
+coil spans: the voltage to neutral for a coil from a phase to the neutral or earth, and the
+voltage between the two phases otherwise. It is the nominal that [`augment_case`](@ref)
+takes the voltage bounds from, traced from the [nominal of the
+sources](@ref source-nominal-voltage) through the transformer ratings. It can differ from
+the `kv` of an imported deck by the rounding of that rating, such as 2.4018 kV for 2.4 kV.
+The impedances in ohms are the same.
+
+The rating matters although the impedances do not depend on it: OpenDSS adds a small
+admittance to earth to each winding (`ppm_antifloat`) in proportion to `kva`/`kv`², and
+PowerIO takes the `kv` of a single-phase generator or inverter across the winding from it.
+
+Where the case does not determine the voltage, `to_dss` does not choose one. It refuses
+with `W.EXPORT.DSS_VOLTAGE_UNDETERMINED`, also with `allow_unverified_ratings=true`, and
+gives the reason for each unit:
+
+- `conflicting_levels`: the sources and the transformer ratings give the conductors
+  different voltages;
+- `floating_service`: a coil to the neutral or earth on a service that nothing refers to
+  earth, such as one phase of an unearthed delta;
+- `unsupported_connection`: the terminal maps do not say what the coil spans;
+- `shared_bus_band`: two units on one bus need different voltages to neutral, or between
+  phases, and PowerIO reads one of each per bus;
+- a reason for which `augment_case` [writes no voltage bounds](augmentation_reference.md#Nominal-voltage-of-each-conductor).
+
+A regulator that no source feeds (`no_supply`) is at 0 V whatever its rating. It is
+exported, with the same Finding as a warning.
+
 ### Rating-preservation guard
 
 By default, export re-imports the generated DSS and compares declared bounds and

@@ -99,6 +99,7 @@ These Findings are emitted by `to_dss`, including on refusal, rather than by
 |---|---|---|
 | `W.EXPORT.DSS_RATING_UNVERIFIED` | W | DSS re-import changes component/terminal correspondence or declared bounds/ratings, fails, or lies outside the static AC domain. Evidence reports `indeterminate`, changed source/target declarations when available, PowerIO version, unassessed dimensions and the upstream issue link. Default export refuses; explicit `allow_unverified_ratings=true` permits power-flow verification and retains the warning. It makes no OPF preservation claim. |
 | `W.EXPORT.DSS_NODE_ASSIGNED` | W | A terminal was exported on a free OpenDSS node, because neither its name, its role nor the lines that join it give it one, or another terminal of the bus has that node. The circuit is unchanged, but the node number does not say which phase or neutral the terminal is. Evidence lists the bus, terminal, node and reason. See [node numbers](conversion.md#to-dss-nodes). |
+| `W.EXPORT.DSS_VOLTAGE_UNDETERMINED` | W | The case does not determine the rated voltage of a regulator, which OpenDSS needs and the regulator does not state. Export refuses, also with `allow_unverified_ratings=true`, unless no source feeds any of the units listed. Evidence lists the subtype, id and reason of each unit. See [rated voltage of a regulator](conversion.md#to-dss-regulator-voltage). |
 
 ## COMP — completeness
 
