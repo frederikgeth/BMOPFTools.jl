@@ -116,8 +116,8 @@ def pruned_knots() -> Svg:
              "monitored voltage U (V)", "Q / rating", yfmt="{:.1f}", ylabel_top=True)
     left = segment_line(VV_U, VV_Q, 0)
     right = segment_line(VV_U, VV_Q, 2)
-    s.wire(*(ax.px(u, left(u)) for u in (200.0, 220.0)), color=ORANGE, width=1.6, dash="6 4")
-    s.wire(*(ax.px(u, right(u)) for u in (240.0, 265.0)), color=ORANGE, width=1.6, dash="6 4")
+    s.wire(*(ax.px(u, left(u)) for u in (201.0, 220.0)), color=ORANGE, width=1.6, dash="6 4")
+    s.wire(*(ax.px(u, right(u)) for u in (240.0, 259.4)), color=ORANGE, width=1.6, dash="6 4")
     ax.polyline(vv, color=INK, width=2.2)
     for x in (220.0, 240.0):
         dot(s, ax, x, vv(x), True, VAR)
@@ -154,7 +154,7 @@ def hypograph_panel(s, x0, lo, hi, title, chord):
     ax.polyline(vw, color=INK, width=2.2)
     Xs, Ys = ax.px(253.0, ax.yr[0])
     Xe, Ye = ax.px(253.0, ax.yr[1])
-    s.line(Xs, Ys, Xe, Ye, color=GREEN, width=1.2, dash="2 3")
+    s.line(Xs, Ys, Xe, Ye, color=INK, width=1.2, dash="2 3")
     for x in VW_U:
         inside = lo < x < hi
         dot(s, ax, x, vw(x), inside, VAR if inside else MUTE)
@@ -175,12 +175,12 @@ def volt_watt_hypograph() -> Svg:
             "ends at 265 volts and includes the 260 volt knot where the cap "
             "flattens again. A red chord joins two points of the region at 258 "
             "and 265 volts and passes above the cap near 260 volts, so the region "
-            "is not convex. A dotted green line marks the 253 volt supply "
+            "is not convex. A dotted line marks the 253 volt supply "
             "limit.")
     hypograph_panel(s, 80, 241.0, 258.0, "window to 258 V: convex", None)
     hypograph_panel(s, 430, 241.0, 265.0, "window to 265 V: not convex", (258.0, 265.0))
     s.text(80, 360, "filled dot: knot inside the window; hollow: outside. "
-           "Dotted green: 253 V supply limit.", size=12)
+           "Dotted line: 253 V supply limit.", size=12)
     s.text(80, 380, "A cap y ≤ f(U) is convex where f is concave: the 253 V corner "
            "is harmless, the 260 V corner is not.", size=12)
     return s

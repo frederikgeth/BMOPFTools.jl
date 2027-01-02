@@ -60,9 +60,10 @@ Geth and Deconinck 2022). A limit called `vpn_max` is meant to bound
 ``|V_{an}|``. A model that bounded ``|V_a|`` instead would still solve, and
 would still produce a plausible optimum.
 
-The fixture G1 is built to tell the two apart.
+The fixture G1 is built to tell the two apart. The two arrows at the right of
+the figure are the two voltages.
 
-![A 230 V source feeds bus busm and then bus buse over two four-wire lines. The neutral is earthed only at the source bus. A three-phase generator der_m sits at busm; a single-phase generator der_e is connected between phase a and the neutral at buse. At buse the limit bounds the phase-a-to-neutral voltage, which differs from the phase-a-to-earth voltage.](assets/verification-g1-feeder.svg)
+![A 230 V source feeds bus busm and then bus buse over two four-wire lines. The neutral is earthed only at the source bus. A three-phase generator der_m sits at busm; a single-phase generator der_e is connected between phase a and the neutral at buse. At buse the limit bounds the phase-a-to-neutral voltage, which differs from the phase-a-to-earth voltage.](assets/feeders/verification_g1.svg)
 
 `der_e` is paid to generate (cost −1 per kWh), so the optimizer raises its
 output until something stops it. Raising it raises ``|V_{an}|`` at `buse`. The

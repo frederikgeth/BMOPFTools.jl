@@ -19,6 +19,9 @@ module BMOPFRecipesBaseExt
 using BMOPFTools: BMOPFTools, ConductorLoading, VoltageProfile
 using RecipesBase: RecipesBase, @recipe, @series
 
+# One marker shape per terminal, so that the terminals differ without color.
+const _TERMINAL_MARKERS = (:circle, :diamond, :utriangle, :square, :dtriangle, :pentagon)
+
 @recipe function f(profile::VoltageProfile)
     t = profile.table
     xguide --> "distance from source (m)"
@@ -26,10 +29,11 @@ using RecipesBase: RecipesBase, @recipe, @series
                 all(==("phase_to_ground"), t.basis) ? "phase-to-ground voltage (V)" :
                 "voltage (V)")
     legend --> :best
-    for label in sort!(unique(t.terminal))
+    for (k, label) in enumerate(sort!(unique(t.terminal)))
         rows = findall(==(label), t.terminal)
         @series begin
             seriestype := :scatter
+            markershape --> _TERMINAL_MARKERS[mod1(k, length(_TERMINAL_MARKERS))]
             label := "terminal $label"
             t.distance[rows], t.v[rows]
         end

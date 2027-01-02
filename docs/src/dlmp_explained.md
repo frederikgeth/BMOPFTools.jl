@@ -384,8 +384,8 @@ c's (left panel):
 
 ![How one phase moves another](assets/prices/cross_phase.svg)
 
-*Both panels: 20 kW on phase a; gray is the voltage before the load, red a
-magnitude that rises, green one that falls. Left, neutral grounded at b2:
+*Both panels: 20 kW on phase a; gray is the voltage before the load, and the
+labels say which magnitudes rise and which fall. Left, neutral grounded at b2:
 the phase voltages are measured from earth, and the current on phase a adds
 ``-jX_m I_a`` to phases b and c. Right, floating neutral: the phase voltages
 are measured from the neutral point, which the load moves by ``r_n I_a``.*

@@ -175,7 +175,9 @@ _PROSE = re.compile(r"[A-Za-z]{3,}")
 def _script_tex(s: str, sup: bool) -> str:
     # A superscript of letters is a label (fr, to, d, w, eff) and is upright,
     # as on the pages; so is a subscript word (fr, sc). A subscript index
-    # (k, k-1, a, 1) stays math italic.
+    # (k, k-1, a, 1) stays math italic, and so does a pair of indices (ij, an).
+    if not sup and re.fullmatch(r"[i-n]{2}|[abc][abcn]", s):
+        return s
     if re.fullmatch(r"[A-Za-z]{2,}", s) or (sup and re.fullmatch(r"[A-Za-z]+", s)):
         return "\\mathrm{" + s + "}"
     return _base_tex(s)
@@ -245,16 +247,26 @@ _TEXT_ESCAPE = {"\\": "\\textbackslash{}", "{": "\\{", "}": "\\}", "$": "\\$",
 
 # A standalone letter in prose is a variable (``y = 2``, ``f(x)``, ``⊇ F``) and
 # is set in math italic, except the article and a unit: a letter after a
-# number (``1 V``), after ``in``/``per`` or after a slash (``/h``).
+# number or an interval (``1 V``, ``[0, 1] V``), after ``in``/``per``, after a slash (``/h``) or alone in
+# parentheses after a space (``voltage (V)``). The letter a is the article
+# unless it names a phase: joined to another terminal (``a-n``, ``[a, b]``,
+# ``a-earth``), after the word phase, or alone as a whole label.
+_UNIT = re.compile(r"(?:^|\s)\([VAWFHSm]\)")
+_PHASE_BEFORE = re.compile(r"(?:\bphase[ -]|(?<![A-Za-z])[A-Za-z][-–]|\[[A-Za-z], )$")
+_PHASE_AFTER = re.compile(r"(?:[-–](?:[A-Za-z](?![A-Za-z])|earth)|, [A-Za-z][\],])")
 _LONE = re.compile(r"(?<![A-Za-z0-9_'’])([A-Za-z])(\u0302?)(?![A-Za-z0-9_'’])")
 
 
 def _lone_letter_is_math(s: str, m: re.Match) -> bool:
-    if m.group(1) in "aA":
+    if _UNIT.match(s, max(m.start() - 2, 0)):
+        return False
+    if m.group(1) in "aA" and not (s.strip() == m.group(1)
+                                   or _PHASE_BEFORE.search(s[:m.start()])
+                                   or _PHASE_AFTER.match(s, m.end())):
         return False
     before = s[:m.start()].rstrip()
     if re.search(r"(?:^|[^A-Za-z])(?:in|per)$", before) \
-            or before[-1:] == "/" or before[-1:].isdigit():
+            or before[-1:] in ("/", "]") or before[-1:].isdigit():
         return False
     return True
 
@@ -742,6 +754,21 @@ def self_test() -> list[str]:
                         ("U_{a}", "complex_variable"), ("I^{dc}", "real_variable")):
         if symbol_kind(label) != kind:
             fails.append(f"symbol_kind({label!r}) is {symbol_kind(label)!r}, expected {kind!r}")
+    # A lone letter: units and the article are upright, variables and phases
+    # are math italic.
+    for label, italic in (("voltage U (V)", "U"), ("U (V)", "U"), ("depth (m)", ""),
+                          ("f(x)", "fx"), ("load a-n", "an"), ("coil a–c", "ac"),
+                          ("[a, n] or [a, b]", "anab"), ("phase a only", "a"),
+                          ("the phase-a current", "a"), ("a shunt from n", "n"),
+                          ("A cap", ""), ("a", "a"), ("a-earth", "a"), ("[207, 258] V", ""), ("30 A, b-n", "bn")):
+        got = "".join(re.findall(r"\\ensuremath\{([A-Za-z])\}", text_tex(label)))
+        if got != italic:
+            fails.append(f"text_tex({label!r}) sets {got!r} in math, expected {italic!r}")
+    # A pair of indices is italic, a word is upright.
+    for script, tex in (("ij", "ij"), ("an", "an"), ("fr", "\\mathrm{fr}"),
+                        ("sc", "\\mathrm{sc}")):
+        if _script_tex(script, False) != tex:
+            fails.append(f"subscript {script!r} is {_script_tex(script, False)!r}")
     # The cache key covers the preamble, so a preamble change re-renders.
     global _PREAMBLE
     saved, k0 = _PREAMBLE, LabelCache.key("x")

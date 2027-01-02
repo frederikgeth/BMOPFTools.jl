@@ -169,7 +169,7 @@ def two_solutions() -> Svg:
     s.rect(X1, Y1, X2 - X1, Y2 - Y1, fill="#f6f8fa", stroke="#d0d7de", width=1.0,
            dash="4 3")
     ax.frame([0, 1, 2, 3, 4], [-2, -1, 0, 1, 2, 3, 4],
-             "source current I (pu)", "value")
+             "source current I (pu)", "objective and L (pu)", ylabel_top=True)
     X0, Y0 = ax.px(ax.xr[0], 0.0)
     X3, _ = ax.px(ax.xr[1], 0.0)
     s.line(X0, Y0, X3, Y0, color="#d0d7de", width=1.0)
@@ -234,7 +234,7 @@ def curvature_payment() -> Svg:
         X2, Y2 = ax.px(w, ax.yr[1])
         s.line(X1, Y1, X2, Y2, color="#d0d7de", width=1.0, dash="4 3")
     ax.frame([-1.5, -1, -0.5, 0, 0.5, 1, 1.5], [-2, -1.5, -1, -0.5, 0, 0.5],
-             "free coordinate w", "value")
+             "free coordinate w", "reduced Lagrangian", ylabel_top=True)
     ax.polyline(phi, color=INK, width=2.2)
     ax.polyline(lambda w: shifted(w, s_opt), color=GREEN, width=2.0)
     ax.polyline(lambda w: shifted(w, s_big), color=ORANGE, width=2.0, dash="7 4")
@@ -458,7 +458,7 @@ def penalty_curvature() -> Svg:
             "reduced curvature +1. At the low-voltage solution (y = −2) it stays "
             "below the reduced curvature −1 for every weight and rises to it.")
     ax = ClippedAxes(s, 92, 30, 450, 300, (0.0, 5.0), (-3.0, 1.5))
-    ax.frame([], [-3, -2, -1, 0, 1], "penalty weight σ", "left on I")
+    ax.frame([], [-3, -2, -1, 0, 1], "penalty weight σ", "curvature on I", ylabel_top=True)
     for t in range(6):
         X, _ = ax.px(t, ax.yr[0])
         s.line(X, 330, X, 335, color=MUTE, width=1.0)
