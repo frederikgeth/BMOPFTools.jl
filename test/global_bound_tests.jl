@@ -141,6 +141,13 @@ end
     @test v.lower_bound <= -1.0
     @test v.lower_bound > box
     @test v.diagnostics["bound_source"] == "lagrangian"
+    # The penalty route minimizes w2 out, as the optimum does, and leaves
+    # −½w1² on |w1| ≤ 1: the kept block gives −1, the optimum.
+    p = _GBL._qcqp_lower_bound(snap; multipliers=:zero, full_space=:always)
+    @test p.status == :bounded
+    @test p.diagnostics["elimination"] == "full_space"
+    @test p.diagnostics["full_space"]["route"] == "kept_block"
+    @test _gb_tight(p.lower_bound, -1.0)
 end
 
 @testset "Global bound: convex QP is tight; zero multipliers are valid" begin

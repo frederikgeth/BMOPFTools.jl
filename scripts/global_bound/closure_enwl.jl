@@ -2,14 +2,16 @@
 #
 #   ENWL_DIR=~/path/to/ENWLbenchmark/reduced \
 #   julia --project=scripts --startup-file=no scripts/global_bound/closure_enwl.jl \
-#         --out closure.tsv [feeder ...]
+#         --out closure.tsv [--full-space auto|always|never] [--tol T] [feeder ...]
 #   julia --project=scripts --startup-file=no scripts/global_bound/closure_enwl.jl \
 #         --summarize closure.tsv [more.tsv ...]
 #
 # For every feeder (default: every `*.json` in ENWL_DIR), both scenarios of
 # benchmark_enwl.jl (`base`, `der2`) and Ipopt tolerances 1e-6 and 1e-10, it
 # solves the OPF, calls `bound_opf_global_optimum` with its defaults
-# (method = :estimate) and appends one tab-separated row to `--out`. The
+# (method = :estimate) and appends one tab-separated row to `--out`.
+# `--full-space always` runs the penalty route on these feeders, which are
+# below `dense_limit`; `--tol` keeps one of the two tolerances. The
 # scenario settings, the import objective and the other Ipopt options are
 # those of benchmark_enwl.jl, which this file includes.
 #
@@ -34,7 +36,7 @@ const COLUMNS = ["feeder", "scenario", "tol", "variables", "nlp", "status", "low
 
 cell(x) = x === nothing ? "NA" : replace(string(x), r"[\t\n]" => " ")
 
-function closure_case(path, scenario, tol)
+function closure_case(path, scenario, tol; full_space=:auto)
     net = scenario!(parse_bmopf(path), scenario)
     t_nlp = @elapsed begin
         ctx = build_opf_model(net; optimizer=Ipopt.Optimizer, model_hook! = import_objective!)
@@ -43,7 +45,7 @@ function closure_case(path, scenario, tol)
         end
         optimize_opf!(ctx)
     end
-    t_bound = @elapsed b = BMOPFTools.bound_opf_global_optimum(ctx)
+    t_bound = @elapsed b = BMOPFTools.bound_opf_global_optimum(ctx; full_space)
     d = b.diagnostics
     viol = get(d, "max_candidate_violation", nothing)
     src = get(d, "negative_curvature_sources", Dict{String,Float64}())
@@ -61,15 +63,15 @@ function closure_case(path, scenario, tol)
         join(("$k=$v" for (k, v) in sort(collect(src); by=last)), ";")]
 end
 
-function run_study(out, feeders)
+function run_study(out, feeders; full_space=:auto, tols=TOLS)
     dir = get(ENV, "ENWL_DIR", joinpath(homedir(),
         "Documents/GitHub/BMOPFDraftData/benchmarks/ENWLbenchmark/reduced"))
     isempty(feeders) && (feeders = sort(filter(endswith(".json"), readdir(dir))))
     open(out, "a") do io
-        for f in feeders, s in ("base", "der2"), tol in TOLS
+        for f in feeders, s in ("base", "der2"), tol in tols
             path = isfile(f) ? f : joinpath(dir, endswith(f, ".json") ? f : f * ".json")
             row = try
-                closure_case(path, s, tol)
+                closure_case(path, s, tol; full_space)
             catch err
                 [basename(f), s, tol, "error: " * sprint(showerror, err)[1:min(end, 200)]]
             end
@@ -115,7 +117,7 @@ function summarize(files)
     println("\n\n| share of the negative curvature | median | minimum |")
     println("|---|---|---|")
     S = filter(r -> num(r["tol"]) == minimum(TOLS) && occursin("NEGATIVE_CURVATURE", r["findings"]) &&
-                    r["nlp"] == "LOCALLY_SOLVED", rows)
+                    r["nlp"] == "LOCALLY_SOLVED" && !isempty(r["curvature_sources"]), rows)
     shares = Dict{String,Vector{Float64}}()
     for r in S
         src = Dict(String(a) => parse(Float64, b) for (a, b) in
@@ -135,9 +137,10 @@ function summarize(files)
         w = sort(vcat(v, zeros(length(S) - length(v))))
         @printf("| `%s` | %.3f | %.3f |\n", k, quantile_sorted(w, 0.5), w[1])
     end
-    println("\n(", length(S), " locally solved cases with negative curvature at tol ", minimum(TOLS), ")")
-    t = sort([num(r["t_nlp"]) for r in rows if num(r["tol"]) == 1e-10] ./
-             [num(r["t_nlp"]) for r in rows if num(r["tol"]) == 1e-6])
+    println("\n(", length(S), " locally solved cases with negative curvature and a basis elimination at tol ", minimum(TOLS), ")")
+    nlp(tol) = Dict((r["feeder"], r["scenario"]) => num(r["t_nlp"]) for r in rows if num(r["tol"]) == tol)
+    tight, loose = nlp(1e-10), nlp(1e-6)
+    t = sort([tight[k] / loose[k] for k in keys(tight) if haskey(loose, k)])
     isempty(t) || @printf("NLP time at tol 1e-10 over tol 1e-6: median %.2f, 90th percentile %.2f (concurrent runs)\n",
                           quantile_sorted(t, 0.5), quantile_sorted(t, 0.9))
 end
@@ -146,8 +149,21 @@ function closure_main(args)
     if !isempty(args) && args[1] == "--summarize"
         return summarize(args[2:end])
     end
-    (length(args) >= 2 && args[1] == "--out") || error("usage: --out FILE [feeder ...] | --summarize FILE ...")
-    run_study(args[2], args[3:end])
+    usage = "usage: --out FILE [--full-space MODE] [--tol T] [feeder ...] | --summarize FILE ..."
+    (length(args) >= 2 && args[1] == "--out") || error(usage)
+    full_space, tols, feeders = :auto, TOLS, String[]
+    i = 3
+    while i <= length(args)
+        if args[i] in ("--full-space", "--tol")
+            i < length(args) || error(usage)
+            args[i] == "--full-space" ? (full_space = Symbol(args[i + 1])) :
+                                        (tols = (parse(Float64, args[i + 1]),))
+            i += 2
+        else
+            push!(feeders, args[i]); i += 1
+        end
+    end
+    run_study(args[2], feeders; full_space, tols)
 end
 
 abspath(PROGRAM_FILE) == @__FILE__() && closure_main(ARGS)
