@@ -19,7 +19,7 @@ const _RL_CASES = [
     ("open delta BCAC", 1, () -> _rl_open_delta("BCAC")),
     ("open delta CABA", 1, () -> _rl_open_delta("CABA")),
     # The case of pf_open_delta_reg.dss, with the wire that the deck leaves out.
-    ("open delta with loads to neutral", 1, _net_open_delta_reg),
+    ("open delta with loads to neutral", 1, () -> _net_open_delta_reg()),
     ("beside a jumper", 0, () -> _rl_single(["a", "b"]; lines=["y" => _rl_line("s", "m", "b", 1e-3)])),
     ("open delta beside a conductor of 5 ohm", 1, () -> merge(_net_open_delta_reg(),
         _RL("line" => _RL("y" => _rl_line("src", "reg", "2", 5.0))))),
