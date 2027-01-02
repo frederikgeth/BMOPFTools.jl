@@ -15,12 +15,14 @@ function _check_conductor_reference(net::Dict{String,Any}, findings::Vector{Find
         "reason" => source == "off" ? "turned off (provenance.conductor_reference.region)" :
             "no region declared (provenance.region)")
     catalog_region = _canonical_region(region)
-    # A region asked for by this check is a mistake when no conductor applies in it
-    # (`_conductor_pool` throws); the shared one is not.
-    source == "shared" && isempty(conductor_types(; region=catalog_region)) &&
+    # A region asked for by this check is a mistake when no conductor applies in it;
+    # the shared one is not.
+    if isempty(conductor_types(; region=catalog_region))
+        source == "shared" || _no_region_data("conductor_reference", region, _conductor_regions(nothing))
         return Dict{String,Any}("status" => "not_covered", "region" => region,
             "reason" => "no standard conductors for this region",
             "available_regions" => _conductor_regions(nothing))
+    end
     series = String.(collect(get(cfg, "series", String[])))
     rtol = Float64(get(cfg, "resistance_rtol", 0.05))
     trange = (Float64(get(cfg, "temperature_min_C", 20.0)), Float64(get(cfg, "temperature_max_C", 90.0)))

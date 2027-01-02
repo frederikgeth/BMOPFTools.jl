@@ -1113,7 +1113,9 @@ Each record has `check`, `status`, `region` (the one the check used), `source`,
 `setting` (the check's own configuration key), `n_checked`, `n_entities`,
 `entity_unit` and `reason`. `n_checked` counts the transformers that a reference
 unit could be compared with, the conductor records whose name identifies a standard
-conductor, or the load buses judged. `available_regions` lists the regions with data
+conductor, or the load buses judged. `n_entities` counts all transformers of the case, also those of subtypes
+without reference units (only `single_phase`, `center_tap`, `wye_delta` and `delta_wye`
+have them), or all conductor records; it is `nothing` for load placement. `available_regions` lists the regions with data
 when the status is `not_covered`, and `profile` names the earthing profile. Except for
 `check`, `status`, `setting`, `source` and `entity_unit`, a value that does not apply is `nothing`.
 

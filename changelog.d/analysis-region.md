@@ -8,6 +8,7 @@
   and `AU` compares transformers with the units of both Australian regions. A shared region
   without reference data is reported as not covered instead of stopping the analysis.
   Both text reports state which regional checks ran, and `results[:regional_checks]`
-  holds the same. Without a region the Findings are unchanged. The
+  holds the same. Without a region the codes and severities of the Findings are unchanged; the message of
+  `I.PROV.LOAD_PLACEMENT` and `I.PROV.LOAD_SHARED_BUSES` names the new key. The
   configuration hash in `results[:config]` changes, because there is a new key. Checked with a bundled
   case that fits one Western Australian unit, and with the same case after its leakage reactance is tripled.

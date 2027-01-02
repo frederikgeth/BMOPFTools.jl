@@ -34,6 +34,10 @@ modeling assumptions explicit:
    grounding shunt, or a source that references the neutral). Floating
    neutral sections leave the zero-sequence path undefined.
 
+With a region set (`provenance.region`, or the `region` key of the check),
+transformers and named conductors are also compared with the reference data of that
+region; without one these two comparisons are `"skipped"`.
+
 The summary string under `"convention"` states the inferred modeling
 convention explicitly; renderers print it in the report.
 """

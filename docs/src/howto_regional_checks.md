@@ -1,7 +1,8 @@
 # [Check a case against your region](@id howto-regional-checks)
 
 Use this page when you know where a network is and want to compare its transformers,
-conductors and load placement with what is usual there. You need a
+conductors and load placement with what is usual there. By the end you can read which
+comparisons ran, and what to check when one raises a Finding. You need a
 case and its region. What the comparison rests on is explained in
 [General and regional checks](@ref general-regional-checks).
 
@@ -104,8 +105,10 @@ regional_lines(mixed)
 nothing # hide
 ```
 
-A region without data is an error when it is written in a check's own key. In the shared
-key it is not, because one region serves several checks.
+For these two checks, a region without data is an error when it is written in the check's own
+key. In the shared key it is not, because one region serves several checks. A `series` that
+the region does not have is an error in both cases, so remove a check's `series` when you
+change the region.
 
 ## Keep the region with the project
 

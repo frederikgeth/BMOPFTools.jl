@@ -729,7 +729,7 @@ findings = ["W.PROV.XFMR_Z_ATYPICAL", "I.PROV.XFMR_Z_OFF_REFERENCE", "W.PROV.XFM
 used_by = ["analyze", "provenance_analysis"]
 
 ["provenance.transformer_reference.series"]
-effect = "Restricts the comparison to these series of the region, in order of preference; empty uses every series of the region."
+effect = "Restricts the comparison to these series of the region, in order of preference; empty uses every series of the region. A series that the region does not have is an error, also for the shared region."
 unit = ""
 findings = ["W.PROV.XFMR_Z_ATYPICAL", "I.PROV.XFMR_Z_OFF_REFERENCE", "W.PROV.XFMR_XR_ATYPICAL", "W.PROV.XFMR_LOSS_ATYPICAL", "I.PROV.XFMR_RATING_OFF_SERIES", "I.PROV.XFMR_REFERENCE_UNMATCHED"]
 used_by = ["analyze", "provenance_analysis"]
@@ -766,7 +766,7 @@ findings = ["W.PROV.CONDUCTOR_NAME_MISMATCH", "I.PROV.CONDUCTOR_NAME_AMBIGUOUS"]
 used_by = ["analyze", "provenance_analysis"]
 
 ["provenance.conductor_reference.series"]
-effect = "Restricts the comparison to these series of the region; empty uses every series. Separates conductors of one code name in two series, such as AL3 and AL5 Oak."
+effect = "Restricts the comparison to these series of the region; empty uses every series. Separates conductors of one code name in two series, such as AL3 and AL5 Oak. A series that the region does not have is an error, also for the shared region."
 unit = ""
 findings = ["W.PROV.CONDUCTOR_NAME_MISMATCH", "I.PROV.CONDUCTOR_NAME_AMBIGUOUS"]
 used_by = ["analyze", "provenance_analysis"]
