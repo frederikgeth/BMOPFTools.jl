@@ -127,10 +127,11 @@ shapes:
 Introduce each figure or table with a sentence that says what it is for, and
 place it directly after the text that discusses it. On a reference page, a
 heading that names the contents of a table can take the place of the sentence.
-The Markdown pages have no
-numbered captions, so the text next to a figure does the caption's work: it
-says how to read the figure, names the case and settings that produced it,
-explains any symbol the figure itself does not, and states what follows.
+
+The Markdown pages have no numbered captions, so the text next to a figure does
+the caption's work: it says how to read the figure, names the case and settings
+that produced it, explains any symbol the figure itself does not, and states
+what follows.
 
 Keep table cells to a phrase or a sentence. Put a longer qualification
 directly below the table.
