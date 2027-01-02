@@ -670,7 +670,10 @@ ones: if the real service is another cable, assign its linecode yourself.
 If instead the customers are three-phase and were recorded on one phase, correct the
 load records. The case does not say which of the two is wrong. A service drawn as several
 lines of one linecode is skipped as `service_in_segments`; run
-[`simplify_network`](@ref) first.
+[`simplify_network`](@ref) first. Where the linecode changes on the way, only the line
+at the customer is taken as the service and the lines before it keep all their
+phases. A service without a neutral conductor is reported by the Finding but
+cannot be collapsed (`no_neutral_conductor`).
 
 ## Transformer reference-unit scenarios
 

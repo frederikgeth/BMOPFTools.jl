@@ -57,14 +57,17 @@ function _service_lines(net, ix, area_nodes)
         end
     end
 
-    # Phases used by each customer device, per end.
-    used = Dict{Int,Vector{Vector{String}}}()
+    # Phases used by each customer device, per end, and whether it is connected
+    # between two phases alone: a device on two phases and the neutral is not.
+    Device = @NamedTuple{phases::Vector{String}, between_two::Bool}
+    used = Dict{Int,Vector{Device}}()
     for kind in _CUSTOMER_EQUIPMENT, (_, d) in records(kind)
         b = d isa AbstractDict ? get(d, "bus", nothing) : nothing
         i = b isa AbstractString ? get(ix.bus_index, b, 0) : 0
         (i == 0 || !is_end[ix.node_of[i]] || roles === nothing) && continue
-        push!(get!(() -> Vector{String}[], used, ix.node_of[i]),
-              _used_phases(kind, d, roles, get(bus_records, b, nothing)))
+        phases = _used_phases(kind, d, roles, get(bus_records, b, nothing))
+        push!(get!(() -> Device[], used, ix.node_of[i]), (; phases,
+              between_two = length(phases) == 2 == length(_terminal_list(get(d, "terminal_map", nothing)))))
     end
 
     map(m for area in area_nodes for m in area if m.service_end) do m
@@ -88,8 +91,8 @@ function _service_lines(net, ix, area_nodes)
             code = get(line, "linecode", nothing)
             code isa AbstractString && push!(codes, String(code))
         end
-        devices = get(used, m.node, Vector{String}[])
-        phases = sort!(unique(reduce(vcat, devices; init=String[])))
+        devices = get(used, m.node, Device[])
+        phases = sort!(unique(p for dev in devices for p in dev.phases))
 
         reason = roles === nothing ? "unresolved_terminal_roles" :
                  attached.position === :pass_through ? "end_of_main" :
@@ -100,7 +103,7 @@ function _service_lines(net, ix, area_nodes)
                 !issubset(phases, conductors) ? "phase_not_on_line" :
                 length(conductors) < 3 ? "consistent" :
                 length(phases) == 1 ? "one_phase_used" :
-                length(phases) == 2 && all(==(2) ∘ length, devices) ? "one_phase_pair_used" :
+                length(phases) == 2 && all(dev -> dev.between_two, devices) ? "one_phase_pair_used" :
                 "consistent"
         Dict{String,Any}(
             "lines" => String[ix.branches[k].id for k in ids],

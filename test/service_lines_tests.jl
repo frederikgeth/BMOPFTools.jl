@@ -115,6 +115,9 @@ end # module
         pair = F.network()         # a single-phase load between two phases
         F.load!(pair, "la", "a", ["1", "2"])
         @test match(pair, "sa") == "one_phase_pair_used"
+        two = F.network()          # two phases and the neutral need three conductors
+        F.load!(two, "la", "a", ["1", "2", "n"]; config="WYE", p=[500.0, 500.0])
+        @test match(two, "sa") == "consistent"
         split = F.network()        # two conductors with one in use are not a three-phase service
         F.line!(split, "sb", "j1", "b"; tm=["1", "2", "n"]); split["bus"]["b"]["terminal_names"] = ["1", "2", "n"]
         @test match(split, "sb") == "consistent"
@@ -199,6 +202,12 @@ end # module
         out, mf = apply_scenario(net, align())
         @test only(mf.edit_selections)["selected"] == ["sd"]
         @test reasons(mf) == Dict("sa" => "service_in_segments")
+        # Another linecode marks another line: only the last one is the service.
+        net["linecode"]["main"] = F.code(4); net["line"]["sa0"]["linecode"] = "main"
+        last_, mfl = apply_scenario(net, align())
+        @test only(mfl.edit_selections)["selected"] |> sort == ["sa", "sd"]
+        @test last_["line"]["sa0"] == net["line"]["sa0"]
+        net["line"]["sa0"]["linecode"] = "c4"
         merged = simplify_network(net)
         done, _ = apply_scenario(merged, align())
         @test isempty(flagged(report(done)))
