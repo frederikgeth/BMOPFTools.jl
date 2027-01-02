@@ -108,7 +108,8 @@ end
         x = Dict{String,Any}("bus_from"=>"f", "bus_to"=>"t",
             "terminal_map_from"=>copy(terminals), "terminal_map_to"=>copy(terminals),
             "v_nom_from"=>400., "v_nom_to"=>200., "s_rating"=>10000.,
-            "g_no_load"=>.002, "b_no_load"=>-.004)
+            # Without series impedance the export has the core branch as a shunt.
+            "r_series_to"=>.01, "g_no_load"=>.002, "b_no_load"=>-.004)
         net = Dict{String,Any}("bus"=>Dict{String,Any}(b=>Dict{String,Any}("terminal_names"=>copy(terminals)) for b in ("f","t")),
             "transformer"=>Dict{String,Any}("single_phase"=>Dict{String,Any}("tx"=>x)))
         declared && (net["terminal_conventions"] = Dict("phase"=>phases, "neutral"=>[neutral], "earth"=>String[]))

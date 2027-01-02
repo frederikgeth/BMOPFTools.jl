@@ -2830,6 +2830,22 @@ data_path = "One deck. OpenDSS reads it directly; PowerModelsDistribution reads 
 shared = "The deck."
 open_question = "The test lists the other three decks with the reason: two contain an ibr, which to_pmd does not export, and one has several solutions."
 
+[[row.evidence.check]]
+id = "to-pmd-core-branch"
+test = "test/to_pmd_solve_tests.jl"
+question = "Does PowerModelsDistribution put the core branch of an exported two-winding unit at the right winding, with its sign and size?"
+testsets = ["sign, side and presence of the core branch, against OpenDSS"]
+observable = "complex node voltages of a loaded unit behind a line, for an inductive and a capacitive core branch, with and without series impedance: wye-delta, delta-wye, one, two and three single-phase coils, and a regulator at its nominal ratio"
+unit = "V"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl, with the core branch as constant-impedance loads, against PowerModelsDistribution 0.16, IVRENPowerModel, solved with Ipopt."
+data_path = "The network and the deck are written from one nameplate. PowerModelsDistribution reads the dictionary written by to_pmd."
+shared = "The nameplate values."
+negative_control = "The opposite sign of the susceptance fails the comparison."
+
 [row.not_applicable]
 empirical = "Import and export translate a model between formats; there is no measured quantity."
 

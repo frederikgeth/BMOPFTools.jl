@@ -58,7 +58,8 @@ BMOPFTools does not depend on PMD. Convert them to PMD's enums before calling
 """
 function to_pmd(net::Dict{String,Any};
                 frequency::Union{Nothing,Real}=nothing, sbase::Real=1e6)::Dict{String,Any}
-    net = _with_materialized_core_shunts(_checked_limits(net))
+    stated = _core_shunt_owners(net)
+    net = _with_core_shunts(_checked_limits(net))
     eng = Dict{String,Any}()
 
     # PMD requires this marker
@@ -119,6 +120,12 @@ function to_pmd(net::Dict{String,Any};
 
     haskey(net, "transformer") &&
         (eng["transformer"] = _transformers_to_pmd(net["transformer"], terminal_int_map, vscale, pscale; net))
+    # A skipped unit takes its core branch with it.
+    for (shunt, id) in _core_shunt_owners(net)
+        (haskey(stated, shunt) || haskey(eng["transformer"], id)) && continue
+        delete!(eng["shunt"], shunt)
+        isempty(eng["shunt"]) && delete!(eng, "shunt")
+    end
     _ground_winding_neutrals!(eng, net, terminal_int_map)
 
     # Capacitors are not mapped to PMD yet (they could become PMD shunts); skip
@@ -828,7 +835,8 @@ given reactance between every pair of windings. The bases are:
   unit: each winding's own voltage for `rw`, and that of winding 1 for `xsc`, which lists
   the pairs (1,2), (1,3), …, (2,3), …;
 - `noloadloss` and `cmag` are per unit of S/(n·v²) at winding 2, where the branch sits in
-  PMD as in OpenDSS and BMOPF. A capacitive branch has a negative `cmag`.
+  PMD as in OpenDSS and BMOPF, and v includes the tap of winding 2. A capacitive branch
+  has a negative `cmag`.
 
 Every winding gets the same `sm_nom`, since it is only a base here.
 """
@@ -857,8 +865,6 @@ function _wound_unit_to_pmd(xfmr::Dict{String,Any}, subtype::String, terminal_in
     leakage = [i == j ? x[1, i+1] : (x[1, i+1] + x[1, j+1] - x[i+1, j+1]) / 2 for i in 1:n-1, j in 1:n-1]
     all(iszero, leakage) || rank(leakage; rtol=_PMD_LEAKAGE_RANK_RTOL) == n - 1 || return "its " *
         "short-circuit reactances leave a combination of windings without leakage, and PMD 0.16 inverts their matrix"
-    all(iszero, leakage) && all(w -> iszero(w.r), windings) && !(iszero(g) && iszero(b)) &&
-        return "it has a core branch but no series impedance, and PMD 0.16 loses the branch then"
 
     # PMD 0.16 takes a polarity of -1 on winding 3 for a center-tapped unit that its own
     # OpenDSS reader wrote. It then sets start angles for two terminals at the bus and at all
@@ -876,8 +882,9 @@ function _wound_unit_to_pmd(xfmr::Dict{String,Any}, subtype::String, terminal_in
     pmd["sm_nom"] = fill(s / pscale, n)
     pmd["rw"] = [w.r / z for (w, z) in zip(windings, zbase)]
     pmd["xsc"] = [x[i, j] / zbase[1] for i in 1:n for j in i+1:n]
-    pmd["noloadloss"] = g * zbase[2]
-    pmd["cmag"] = iszero(b) ? 0.0 : -b * zbase[2]
+    z_core = zbase[2] * windings[2].tap^2
+    pmd["noloadloss"] = g * z_core
+    pmd["cmag"] = iszero(b) ? 0.0 : -b * z_core
     pmd["tm_set"] = [fill(w.tap, m) for w in windings]
     pmd["tm_fix"] = [fill(true, m) for _ in windings]
     pmd["status"] = "ENABLED"
@@ -950,13 +957,53 @@ function _n_winding_windings(xfmr::Dict{String,Any}, terminal_int_map::Dict)
     (windings, x, Float64(get(xfmr, "g_no_load", 0.0)), Float64(get(xfmr, "b_no_load", 0.0)))
 end
 
-# `parse_bmopf` turns a `no_load_shunt` into a shunt of the network. A network built in
-# memory can still have one, and its export needs the same.
-function _with_materialized_core_shunts(net::Dict{String,Any})
-    any(haskey(unit, "no_load_shunt") for units in values(get(net, "transformer", Dict())) if units isa AbstractDict
-        for unit in values(units) if unit isa AbstractDict) || return net
-    _materialize_transformer_core_shunts!(deepcopy(net))
+"""
+    _with_core_shunts(net)
+
+`net` with the core branches that PMD's transformer cannot hold as shunts at the
+terminals of the excited coils, which is where BMOPF has them. `net` itself is returned when there
+is none, and is never changed. These branches are:
+
+- a `no_load_shunt`, as in `parse_bmopf`. A network built in memory can still have one;
+- that of a unit without series impedance. PMD 0.16 attaches the branch to a line of
+  the unit's internal network, and that network has no line then;
+- that of a regulator, which is at the from side. PMD has it at winding 2;
+- that of a unit without a rating or voltage to state it per unit.
+"""
+function _with_core_shunts(net::Dict{String,Any})
+    units = [(subtype, id) for (subtype, table) in get(net, "transformer", Dict()) if table isa AbstractDict
+             for (id, unit) in table if unit isa AbstractDict && _core_needs_shunt(unit, subtype)]
+    isempty(units) && return net
+    net = deepcopy(net)
+    for (subtype, id) in units
+        unit = net["transformer"][subtype][id]
+        haskey(unit, "no_load_shunt") && continue
+        # `no_load_shunt` is per coil. These fields are the total of the coils, except for
+        # an n_winding unit and an open-delta regulator.
+        coils = subtype in ("wye_delta", "delta_wye") ? 3 : subtype != "single_phase" ? 1 :
+            length(_xfmr_winding_pairs(get(unit, "terminal_map_to", String[]), _pmd_side_neutral_labels(net, unit, "to")))
+        g, b = (Float64(pop!(unit, k, 0.0)) / coils for k in ("g_no_load", "b_no_load"))
+        unit["no_load_shunt"] = Dict{String,Any}("winding" => subtype in _REGULATOR_SUBTYPES ? 1 : 2, "g" => g, "b" => b)
+    end
+    _materialize_transformer_core_shunts!(net)
 end
+
+const _REGULATOR_SUBTYPES = ("single_phase_autotransformer", "open_delta_regulator")
+
+function _core_needs_shunt(unit, subtype)
+    haskey(unit, "no_load_shunt") && return true
+    set(d, k) = (v = get(d, k, nothing); v isa Real && !iszero(v))
+    set(unit, "g_no_load") || set(unit, "b_no_load") || return false
+    subtype in _REGULATOR_SUBTYPES && return true
+    if subtype in WINDING_LIST_SUBTYPES
+        return !any(w -> w isa AbstractDict && set(w, "r_winding"), get(unit, "windings", [])) &&
+               !any(x -> !(x isa Real) || !iszero(x), values(get(unit, "x_sc", Dict())))
+    end
+    all(k -> _positive_number(get(unit, k, nothing)), ("s_rating", "v_nom_to")) || return true
+    !any(k -> set(unit, k), keys(unit) ∩ _SERIES_IMPEDANCE_FIELDS)
+end
+
+const _SERIES_IMPEDANCE_FIELDS = ["$(q)_series$(side)" for q in ("r", "x") for side in ("", "_from", "_to", "_to_2")]
 
 """
     _ground_winding_neutrals!(eng, net, terminal_int_map)
@@ -1088,37 +1135,16 @@ function _transformer_to_pmd(xfmr::Dict{String,Any}, subtype::String,
         end
     end
 
-    # No-load branch: BMOPF g_no_load/b_no_load (S) → PMD noloadloss/cmag
-    # (both dimensionless, relative to s_rating). Legacy g/b are the total
-    # admittance across winding 2's coils, so use the TO coil voltage, not the
-    # primary voltage base. A three-phase wye bank uses V_LL/√3; delta uses V_LL.
-    has_g = haskey(xfmr, "g_no_load")
-    has_b = haskey(xfmr, "b_no_load")
-    # Regulator legacy shunts retain their separate FROM-winding convention.
-    regulator = subtype in ("single_phase_autotransformer", "open_delta_regulator")
-    voltage_key = regulator ? "v_nom_from" : "v_nom_to"
-    if (has_g || has_b) &&
-       haskey(xfmr, voltage_key) && haskey(xfmr, "s_rating") &&
-       Float64(xfmr["s_rating"]) > 0
-        vt    = Float64(xfmr[voltage_key])
-        s     = Float64(xfmr["s_rating"])
-        v_stamp = vt / _legacy_excitation_voltage_divisor(xfmr, subtype, neutral_labels)
-        if regulator
-            n_from_ph = count(t -> t != "n" && t != _GROUNDED_REFERENCE_LABEL, Vector{String}(get(xfmr, "terminal_map_from", String[])))
-            v_stamp = n_from_ph >= 3 ? vt / sqrt(3) : vt
-        end
-        y_base = s / v_stamp^2
-        G = has_g ? Float64(xfmr["g_no_load"]) : 0.0
-        B = has_b ? Float64(xfmr["b_no_load"]) : 0.0
-        pmd["noloadloss"] = G / y_base
-        # cmag is the magnetizing susceptance only — matching from_dss's
-        # recovery convention (g_no_load ← noloadloss, b_no_load ← cmag).
-        # Including G here (the old sqrt(G²+B²)) double-counted the core loss
-        # as magnetizing current after a DSS round trip, where B is 0.
-        pmd["cmag"]       = abs(B) / y_base
-    elseif has_g || has_b
-        @warn "Transformer: cannot convert g_no_load/b_no_load to PMD — " *
-              "missing $voltage_key or s_rating. No-load branch omitted."
+    # Core branch: the total admittance of the coils of winding 2 in S, on the voltage of
+    # one coil. PMD has `noloadloss` and `cmag` there too, per unit of the rating;
+    # an inductive branch has a negative susceptance and a positive `cmag`. A branch that
+    # PMD's transformer cannot hold is a shunt by now (`_with_core_shunts`).
+    if haskey(xfmr, "g_no_load") || haskey(xfmr, "b_no_load")
+        v_coil = Float64(xfmr["v_nom_to"]) / _legacy_excitation_voltage_divisor(xfmr, subtype, neutral_labels)
+        y_base = Float64(xfmr["s_rating"]) / v_coil^2
+        b = Float64(get(xfmr, "b_no_load", 0.0))
+        pmd["noloadloss"] = Float64(get(xfmr, "g_no_load", 0.0)) / y_base
+        pmd["cmag"] = iszero(b) ? 0.0 : -b / y_base
     end
 
     # Fixed off-nominal tap: BMOPF `tap` multiplies the from-side ratio

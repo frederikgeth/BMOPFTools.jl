@@ -1452,12 +1452,16 @@ How that branch is stored depends on where the case came from:
   leaving out the vector group, fails the same comparison. Wye-delta and
   `single_phase` units with one, two and three coils agree with
   [`solve_pf`](@ref) within the same tolerance.
-- **No-load branch**: `noloadloss = g_no_load / Y_base` and
-  `cmag = |b_no_load| / Y_base`, with `Y_base` on winding 2's coil voltage —
-  `cmag` carries the magnetizing susceptance only, so core loss is never
-  double-counted as magnetizing current. Only the legacy `g_no_load`/`b_no_load`
-  fields are converted; a core branch that was materialized as a
-  `powerio_core_*` shunt is exported as that shunt.
+- **Core branch**: `noloadloss = g_no_load / Y_base` and `cmag = -b_no_load / Y_base`,
+  with `Y_base` the rating over the square of the voltage of one coil of winding 2. An
+  inductive branch has a negative `b_no_load` and a positive `cmag`. A capacitive one has a
+  negative `cmag`, which PMD accepts. Core loss is not part of `cmag`.
+- **Core branch as a shunt**: in three cases the branch becomes a PMD shunt across the
+  excited coils, and `noloadloss` and `cmag` are 0. PMD 0.16 loses the branch of a unit
+  without series impedance. It puts that of a regulator at the to side, where BMOPF has it at the from
+  side. And without `s_rating` or `v_nom_to` there is no base. The shunt is the
+  same circuit, since the branch is at the terminals of the unit in both models. A
+  `no_load_shunt` and the separate `shunt` of an imported unit are exported as shunts too.
 - **Neutral grounding**: a nonzero `r/x_neutral_*` (OpenDSS `rneut`/`xneut`) is
   written as a shunt `<id>_neutral_from` or `<id>_neutral_to` at the winding's neutral
   terminal, and an explicit zero as a grounded terminal. The `rg` and `xg` of a PMD
@@ -1484,7 +1488,7 @@ winding, where ``V_w`` is the coil voltage of winding ``w``:
 | `sm_nom[w]` | ``S`` for every winding: a base, not a limit |
 | `rw[w]` | resistance of a coil, per unit of ``n V_w^2 / S`` |
 | `xsc` | reactance of the pairs (1,2), (1,3), …, (2,3), …, per unit of ``n V_1^2 / S`` |
-| `noloadloss`, `cmag` | conductance and negative susceptance of a coil of winding 2, per unit of ``S / (n V_2^2)`` |
+| `noloadloss`, `cmag` | conductance and negative susceptance of a coil of winding 2, per unit of ``S / (n t^2 V_2^2)`` for a tap ``t`` of that winding |
 | `tm_set[w]` | the fixed `tap` of a `center_tap` unit on winding 1, or the `tap_ratio` of an `n_winding` winding |
 
 PMD lists the neutral of a wye coil last, and its delta coil ``k`` runs from terminal
@@ -1510,8 +1514,7 @@ PMD lists the neutral of a wye coil last, and its delta coil ``k`` runs from ter
   The solvers of this package refuse these too;
 - a combination of its windings has no leakage reactance, although others have. PMD 0.16
   inverts the matrix of these reactances, and then gives wrong voltages or stops with an
-  error. A unit without any reactance is exported;
-- it has a core branch but no series impedance. PMD 0.16 loses the branch.
+  error. A unit without any reactance is exported.
 
 **Evidence.** The 15 decks of `test/data/pf_comparison` with such units are part of the
 comparison with OpenDSS [above](@ref to-pmd-terminals). Further decks cover each

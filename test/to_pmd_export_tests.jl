@@ -383,8 +383,6 @@ end
     wye(map) = _pmd_winding("lv", map, "WYE", 200.0, 0.004)
     hv = _pmd_winding("hv", ["a", "b", "c"], "DELTA", 1000.0, 0.1)
     two(w; x=1.0) = _pmd_windings(; windings=[hv, w], x_sc=Dict{String,Any}("1_2" => x))
-    lossless = [merge(w, Dict{String,Any}("r_winding" => 0.0)) for w in _pmd_windings()["windings"]]
-    ideal = Dict{String,Any}("1_2" => 0.0, "1_3" => 0.0, "2_3" => 0.0)
     for (subtype, unit, reason) in (
             ("center_tap", _pmd_split_phase(; s_rating=0.0), r"`s_rating` is not a positive number"),
             ("center_tap", _pmd_split_phase(; v_nom_to=0.0), r"no positive nominal voltage"),
@@ -397,14 +395,72 @@ end
             ("n_winding", _pmd_windings(; tap=1.05), r"tap of the whole unit"),
             ("n_winding", _pmd_windings(; r_neutral_to=1.0), r"neutral impedance"),
             # Windings 1 and 2 have no leakage between them, but each has to winding 3.
-            ("n_winding", _pmd_windings(; x_sc=Dict{String,Any}("1_2" => 0.0, "1_3" => 1.0, "2_3" => 1.0)), r"without leakage"),
-            ("n_winding", _pmd_windings(; windings=lossless, x_sc=ideal, g_no_load=0.05), r"loses the branch"))
+            ("n_winding", _pmd_windings(; x_sc=Dict{String,Any}("1_2" => 0.0, "1_3" => 1.0, "2_3" => 1.0)), r"without leakage"))
         net = _pmd_wound_net(subtype, unit)
         exported = @test_logs (:warn, r"skipping \w+ transformer 't'") (:warn, reason) match_mode = :any to_pmd(net)
         @test isempty(exported["transformer"])
     end
-    # The boundary of the last reason: without the core branch the ideal unit is exported.
-    @test haskey(to_pmd(_pmd_wound_net("n_winding", _pmd_windings(; windings=lossless, x_sc=ideal)))["transformer"], "t")
+end
+
+@testset "core branch" begin
+    # What the export says of the core branch of unit "t": its fields, and the shunt, if any.
+    function core(subtype, unit)
+        net = _pmd_wound_net(subtype, unit)
+        before = deepcopy(net)
+        pmd = to_pmd(net)
+        @test net == before
+        shunts = collect(values(get(pmd, "shunt", Dict())))
+        return [pmd["transformer"]["t"][k] for k in ("noloadloss", "cmag")], isempty(shunts) ? nothing : only(shunts)
+    end
+    impedance = Dict{String,Any}("r_series_to" => 0.004)
+    unit(from, to; kw...) = merge(Dict{String,Any}("bus_from" => "hv", "bus_to" => "lv", "s_rating" => 300e3,
+        "terminal_map_from" => from, "terminal_map_to" => to, "v_nom_from" => 1000.0, "v_nom_to" => 200.0),
+        Dict{String,Any}(String(k) => v for (k, v) in kw))
+    abc, abcn = ["a", "b", "c"], ["a", "b", "c", "n"]
+    star, ring = [1 0 0 -1; 0 1 0 -1; 0 0 1 -1; -1 -1 -1 3], [2 -1 -1; -1 2 -1; -1 -1 2]
+    # The branch of each coil is 0.02 + j0.05 S, so the total of n coils is n times that.
+    # Its base is 300e3/200² = 7.5 S on the line voltage, and three times that on l-n voltage.
+    for (subtype, from, to, coils, base, matrix) in (
+            ("wye_delta", abcn, abc, 3, 7.5, ring), ("delta_wye", abc, abcn, 3, 22.5, star),
+            ("single_phase", abcn, abcn, 3, 22.5, star), ("single_phase", ["a", "b", "n"], ["a", "b", "n"], 2, 22.5, star[[1, 2, 4], [1, 2, 4]] .- [0 0 0; 0 0 0; 0 0 1]),
+            ("single_phase", ["a", "n"], ["a", "n"], 1, 7.5, [1 -1; -1 1]), ("single_phase", ["a", "n"], ["a", "b"], 1, 7.5, [1 -1; -1 1]))
+        @testset "$subtype $(join(to))" begin
+            data = unit(from, to; g_no_load=0.02coils, b_no_load=0.05coils)
+            fields, shunt = core(subtype, merge(data, impedance))
+            @test fields ≈ [0.02coils, -0.05coils] ./ base rtol = RTOL_IDENTITY
+            @test shunt === nothing
+            fields, shunt = core(subtype, data)
+            @test fields == [0.0, 0.0]
+            @test shunt["bus"] == "lv"
+            @test shunt["connections"] == [Dict("a" => 1, "b" => 2, "c" => 3, "n" => 4)[t] for t in to]
+            @test shunt["gs"] ≈ 0.02 .* matrix rtol = RTOL_IDENTITY
+            @test shunt["bs"] ≈ 0.05 .* matrix rtol = RTOL_IDENTITY
+        end
+    end
+    # A unit that is skipped leaves no branch behind.
+    skipped = _pmd_wound_net("center_tap", _pmd_split_phase(; s_rating=0.0, no_load_shunt=Dict{String,Any}("winding" => 2, "g" => 0.05, "b" => 0.0)))
+    @test isempty(get(@test_logs((:warn, r"skipping center_tap"), match_mode = :any, to_pmd(skipped)), "shunt", Dict()))
+    # A unit without a core branch gets no shunt.
+    @test core("delta_wye", unit(abc, abcn; g_no_load=0.0)) == ([0.0, 0.0], nothing)
+    # A regulator has the branch at the from side, also with impedance and without a rating.
+    regulator = delete!(unit(["a", "n"], ["a", "n"]; g_no_load=0.02, r_series_from=0.1), "s_rating")
+    fields, shunt = core("single_phase_autotransformer", regulator)
+    @test fields == [0.0, 0.0] && shunt["bus"] == "hv"
+    @test shunt["gs"] ≈ 0.02 .* [1 -1; -1 1] rtol = RTOL_IDENTITY
+
+    # Units with a list of windings have the branch of one coil in their fields.
+    lossless = [merge(w, Dict{String,Any}("r_winding" => 0.0)) for w in _pmd_windings()["windings"]]
+    ideal = _pmd_windings(; windings=lossless, x_sc=Dict{String,Any}("1_2" => 0.0, "1_3" => 0.0, "2_3" => 0.0))
+    fields, shunt = core("n_winding", merge(ideal, Dict{String,Any}("g_no_load" => 0.02)))
+    @test fields == [0.0, 0.0] && shunt["bus"] == "lv"
+    @test shunt["gs"] ≈ 0.02 .* star rtol = RTOL_IDENTITY
+    @test core("n_winding", ideal) == ([0.0, 0.0], nothing)
+    zero_series = Dict{Symbol,Any}(Symbol(q, "_series_", side) => 0.0 for q in ("r", "x") for side in ("from", "to", "to_2"))
+    fields, shunt = core("center_tap", _pmd_split_phase(; zero_series..., g_no_load=0.02))
+    # Across the first half-winding, from leg "a" to the center.
+    at = [findfirst(==(t), shunt["connections"]) for t in (1, 4, 2)]
+    @test fields == [0.0, 0.0]
+    @test shunt["gs"][at, at] ≈ 0.02 .* [1 -1 0; -1 1 0; 0 0 0] rtol = RTOL_IDENTITY
 end
 
 @testset "limits" begin
