@@ -2822,7 +2822,7 @@
       "namespace": "INT",
       "catalogue_section": "INT",
       "section_title": "structural integrity",
-      "meaning": "An IBR sets `grid_forming = true` or a `v_ref_internal`. The OPF and the power flow do not model grid-forming operation: the unit is solved as grid-following and holds no voltage. `fields` lists what is set. **Fix:** represent a unit that holds the voltage of its bus by a `voltage_source`, or remove the fields.",
+      "meaning": "An IBR sets `grid_forming = true` or a `v_ref_internal`. The OPF and the power flow do not model grid-forming operation: the unit is solved as grid-following and holds no voltage. `fields` lists what is set. `voltage_source_connected` is `false` if no line, closed switch or transformer with a phase conductor joins the unit to a voltage source: nothing holds the voltage there, and `solve_pf` and `solve_opf` refuse a load or a fixed injection on that part unless a device with adjustable power supplies it. A flag that a time series makes `true` in any period counts; `false` and `null` set nothing. **Fix:** represent a unit that holds the voltage of its bus by a `voltage_source`, or remove the fields.",
       "contract_id": null,
       "knowledge_ids": []
     },

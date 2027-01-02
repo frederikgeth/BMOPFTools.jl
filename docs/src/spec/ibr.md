@@ -123,6 +123,9 @@ fields and behaviors are BMOPFTools only:
 | `p_dc_min` or `p_dc_max` absent with `dc_link_coupled` | The OPF reads it as zero; augmentation fills it first | `W.DOM.IBR_DC_LINK_NO_CHARGE` (a `BATTERY` without `p_dc_min` whose coils may absorb) | `ibr_dc_link_default_tests.jl` |
 | `control_profile` names no profile | No control law | `E.INT.UNKNOWN_CONTROL_PROFILE` | `runtests.jl` |
 | `grid_forming = true`, or `v_ref_internal` set | Solved as grid-following; the unit holds no voltage | `W.INT.GRID_FORMING_NOT_MODELED` | `ibr_control_reporting_tests.jl` |
+| The same unit on a part of the network without a voltage source | The flag is no supply: `solve_pf` and `solve_opf` refuse a load or a fixed injection that no device with adjustable power supplies | `W.INT.GRID_FORMING_NOT_MODELED` with `voltage_source_connected = false`, and `W.INT.DC_FED_AC_ISLAND` for a converter on a `dc_bus` | `grid_forming_supply_tests.jl` |
+| `grid_forming` absent or `false` | Grid-following, as modeled | – | `ibr_control_reporting_tests.jl` |
+| `grid_forming` or `v_ref_internal` is `null` | Refused; leave the field out instead | `E.INT.NON_BOOLEAN_VALUE`, `E.SCHEMA.TYPE` | `grid_forming_supply_tests.jl` |
 | A nonzero filter field | The filter is left out | `W.INT.IBR_FILTER_NOT_MODELED` | `ibr_control_reporting_tests.jl` |
 | A DC setting that the configuration does not read, or a `p_avail` that no limit enforces | The field has no effect | `W.INT.IBR_SETTING_WITHOUT_EFFECT` | `ibr_control_reporting_tests.jl` |
 | `cost` absent | No objective term | – | – |

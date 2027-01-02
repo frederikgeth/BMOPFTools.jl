@@ -34,10 +34,33 @@ end
             hit = only(_unused_hits(code; device...))
             @test hit.severity == BMOPFTools.WARNING
             @test hit.component_type == :ibr && hit.component_id == "pv"
-            @test hit.detail == Dict{String,Any}("ibr" => "pv", "fields" => fields)
+            @test hit.detail == Dict{String,Any}("ibr" => "pv", "fields" => fields,
+                                                 "voltage_source_connected" => true)
         end
         @test isempty(_unused_hits(code))
         @test isempty(_unused_hits(code; grid_forming=false))
+        # `null` sets nothing; other codes report it.
+        for (field, null_code) in ((:grid_forming, "E.INT.NON_BOOLEAN_VALUE"),
+                                   (:v_ref_internal, "E.SCHEMA.TYPE"))
+            net = _unused_net(; (field => nothing,)...)
+            codes = [f.code for f in analyze(net).findings]
+            @test !(code in codes) && null_code in codes
+        end
+    end
+
+    @testset "grid-forming flag in a time series" begin
+        # A profile multiplies the static flag, so it can only turn `true` off.
+        function reported(static, values; t_index=1)
+            net = _unused_net(grid_forming=static)
+            net["time_series"] = Dict{String,Any}("ts" => Dict{String,Any}(
+                "time" => collect(0.0:length(values)-1), "values" => values))
+            net["ibr"]["pv"]["time_series"] = Dict{String,Any}("grid_forming" => "ts")
+            any(f -> f.code == "W.INT.GRID_FORMING_NOT_MODELED", analyze(net; t_index).findings)
+        end
+        @test reported(true, [false, true]; t_index=1)
+        @test reported(true, [false, true]; t_index=2)
+        @test !reported(true, [false, false])
+        @test !reported(false, [true, true])
     end
 
     @testset "filter data" begin
@@ -48,6 +71,7 @@ end
         @test hit.detail["fields"] == ["x_filter", "b_filter_shunt"]
         @test isempty(_unused_hits(code))
         @test isempty(_unused_hits(code; r_filter=[0.0], x_filter=[0.0], b_filter_shunt=0.0))
+        @test isempty(_unused_hits(code; r_filter=nothing, b_filter_shunt=nothing))
     end
 
     @testset "DC settings the configuration does not read" begin

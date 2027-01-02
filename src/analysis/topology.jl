@@ -384,6 +384,19 @@ function _galvanic_zones(net::Dict{String,Any};
     end)
 end
 
+# The buses that lines, closed switches and transformers with a phase conductor join to a
+# voltage source. A DC link does not count: no AC voltage is held through it.
+_source_fed_buses(net::Dict{String,Any})::Set{String} = _memoized(:source_fed_buses, net) do
+    tp = _topology(net)
+    parent = collect(Int32, eachindex(tp.t.bus.id))
+    for b in tp.branches
+        b.neutral_only || b.kind == _DC_LINK_BRANCH || _join!(parent, b.from, b.to)
+    end
+    part, _ = _number_groups(parent)
+    fed = Set(part[b] for b in tp.t.voltage_source.bus if b != 0)
+    return Set{String}(tp.t.bus.id[i] for i in eachindex(part) if part[i] in fed)
+end
+
 """
     _classify_zones(net) -> Vector{NamedTuple}
 

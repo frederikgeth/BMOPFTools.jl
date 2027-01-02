@@ -79,7 +79,7 @@ function integrity_check(net::Dict{String,Any},
         _check_ibr_priority!(findings, id, inv, profiles, net)
         _check_ibr_droop_device!(findings, id, inv, profiles, net)
         _check_dc_droop_coefficient!(findings, id, inv)
-        _check_ibr_unmodeled_fields!(findings, id, inv)
+        _check_ibr_unmodeled_fields!(findings, id, inv, net, source)
         _check_ibr_settings_without_effect!(findings, id, inv, profiles)
     end
 
@@ -656,22 +656,41 @@ function _check_dc_droop_coefficient!(findings::Vector{Finding}, id, inv::Dict)
     nothing
 end
 
-# Grid-forming and filter data the schema accepts and no solver uses. A filter
-# of zero impedance and susceptance is the model as built, so it is not reported.
-function _check_ibr_unmodeled_fields!(findings::Vector{Finding}, id, inv::Dict)
+# Whether an IBR of the case as given is grid-forming in at least one period: a
+# profile multiplies the static flag.
+function _declares_grid_forming(given, source)
+    get(given, "grid_forming", nothing) === true || return false
+    name = get(_record(given, "time_series"), "grid_forming", nothing)
+    values = get(_record(_record(source, "time_series"), string(name)), "values", nothing)
+    return !(values isa AbstractVector) || any(v -> v === true, values)
+end
+
+# Grid-forming and filter data the schema accepts and no solver uses. They are read
+# from `source`, the case as given: `net` may be the snapshot of one period, and holds
+# NaN where the case has a `null`, which sets nothing (E.SCHEMA.TYPE reports it). A
+# filter of zero impedance and susceptance is the model as built, so it is not reported.
+function _check_ibr_unmodeled_fields!(findings::Vector{Finding}, id, inv::Dict, net, source)
+    given = get(_record(source, "ibr"), id, inv)
     fields = String[]
-    get(inv, "grid_forming", false) === true && push!(fields, "grid_forming")
-    get(inv, "v_ref_internal", nothing) === nothing || push!(fields, "v_ref_internal")
-    isempty(fields) || push!(findings, Finding(WARNING, "W.INT.GRID_FORMING_NOT_MODELED",
-        :integrity, :ibr, id,
-        "IBR '$id' sets $(join(fields, " and ")), which the OPF and the power flow do " *
-        "not model: the unit is solved as grid-following and holds no voltage. " *
-        "Represent a unit that holds the voltage of its bus by a voltage_source.",
-        Dict{String,Any}("ibr" => String(id), "fields" => fields)))
+    _declares_grid_forming(given, source) && push!(fields, "grid_forming")
+    get(given, "v_ref_internal", nothing) === nothing || push!(fields, "v_ref_internal")
+    if !isempty(fields)
+        fed = get(inv, "bus", nothing) in _source_fed_buses(net)
+        push!(findings, Finding(WARNING, "W.INT.GRID_FORMING_NOT_MODELED",
+            :integrity, :ibr, id,
+            "IBR '$id' sets $(join(fields, " and ")), which the OPF and the power flow do " *
+            "not model: the unit is solved as grid-following and holds no voltage. " *
+            (fed ? "" : "No voltage source is connected to its bus, so nothing holds the " *
+             "voltage there, and solve_pf and solve_opf refuse a load or a fixed injection " *
+             "on this part of the network unless a device with adjustable power supplies it. ") *
+            "Represent a unit that holds the voltage of its bus by a voltage_source.",
+            Dict{String,Any}("ibr" => String(id), "fields" => fields,
+                             "voltage_source_connected" => fed)))
+    end
     zero_value(x) = x === nothing || (x isa Real && iszero(x)) ||
         (x isa AbstractVector && all(zero_value, x))
     filters = [f for f in ("r_filter", "x_filter", "b_filter_shunt")
-               if !zero_value(get(inv, f, nothing))]
+               if !zero_value(get(given, f, nothing))]
     isempty(filters) || push!(findings, Finding(WARNING, "W.INT.IBR_FILTER_NOT_MODELED",
         :integrity, :ibr, id,
         "IBR '$id' sets $(join(filters, ", ")), which the OPF and the power flow do not " *
